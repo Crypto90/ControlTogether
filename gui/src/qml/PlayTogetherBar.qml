@@ -1358,7 +1358,8 @@ Rectangle {
         background: MenuGround {}
 
         MenuEntry {
-            visible: panel.inviteLan.length > 0
+            // With a relay both lead there: one entry is enough
+            visible: panel.inviteLan.length > 0 && panel.inviteLan !== panel.invitePublic
             enabled: visible
             iconName: "home"
             text: qsTr("For a friend in the same network")
@@ -1369,7 +1370,8 @@ Rectangle {
             visible: panel.invitePublic.length > 0
             enabled: visible
             iconName: "globe"
-            text: qsTr("For a friend over the internet")
+            text: panel.inviteLan === panel.invitePublic ? qsTr("For a friend, at home or elsewhere")
+                                                         : qsTr("For a friend over the internet")
             onTriggered: panel.copyText(panel.invitePublic)
         }
 

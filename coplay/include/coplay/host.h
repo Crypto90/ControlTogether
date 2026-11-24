@@ -20,6 +20,7 @@
 #include "meet.h"
 #include "mixer.h"
 #include "protocol.h"
+#include "relay.h"
 #include "socket.h"
 #include "video.h"
 #include "web.h"
@@ -79,6 +80,13 @@ struct HostConfig
 	WebConfig web;
 	/** Makes the WebRTC side instead of CreateWebGateway(). For tests. */
 	WebGatewayFactory web_factory;
+	/**
+	 * A relay of the host's own (relay.h): when set, every guest joins through it, also
+	 * those in a web browser, and this computer sends what they all get only once, to the
+	 * relay. The meeting point's note names the relay instead of this computer, and this
+	 * computer's own port lets nobody in.
+	 */
+	RelayKey relay;
 };
 
 /** How friends elsewhere can reach this host, as far as the host can tell. */
@@ -98,11 +106,15 @@ struct HostReach
 	 * whose own router is easy-going get in without a forwarded port.
 	 */
 	PortMapping mapping = PortMapping::Unknown;
+	/** Off when no relay is used; with one, public_address is the relay's. */
+	RelayState relay = RelayState::Off;
+	/** Why the relay cannot be used; empty unless relay is Failed. */
+	std::string relay_error;
 
 	bool operator==(const HostReach &o) const
 	{
 		return meet == o.meet && meet_error == o.meet_error && public_address == o.public_address
-			&& stun_silent == o.stun_silent && mapping == o.mapping;
+			&& stun_silent == o.stun_silent && mapping == o.mapping && relay == o.relay && relay_error == o.relay_error;
 	}
 };
 
@@ -415,7 +427,11 @@ class Host
 			std::deque<uint32_t> chat_up_seen; // its own numbers of what it wrote lately
 			/** Not 0: a guest in a web browser, reached through the WebRTC gateway under this id. */
 			uint64_t web_peer = 0;
-			/** Where the browser is, for Guests(). */
+			/** Not 0: a guest reached through the relay, under this id there. */
+			uint32_t relay_peer = 0;
+			/** In a web browser: through this host's gateway, or through the relay's. */
+			bool browser = false;
+			/** Where a guest is that is not reached over this host's socket, for Guests(). */
 			std::string web_address;
 			/** Since when packets for it have been piling up; 0 = they are not. */
 			uint64_t web_backlog_ms = 0;
@@ -453,6 +469,9 @@ class Host
 			std::vector<BlobRef> chat_images;
 			bool chat_marks_changed = false;
 			std::vector<KeyMouseUpdate> key_mouse;
+			/** What the relay asks to leave at the meeting point for browsers (relay_answers_set). */
+			bool relay_answers_set = false;
+			std::string relay_answers;
 		};
 
 		/** Whether a Hello gets a Welcome; see CheckAdmission(). */
@@ -497,7 +516,19 @@ class Host
 		void OnWebMessage(uint64_t peer_id, const uint8_t *data, size_t size);
 		void OnWebClosed(uint64_t peer_id);
 		void OnWebAnswers();
-		void HandleWebHello(uint64_t peer_id, const uint8_t *payload, size_t size, uint64_t now_ms, Deferred &d);
+		/** How a guest is reached that does not use this host's socket: its browser, or the relay. */
+		struct Gate
+		{
+			uint64_t web_peer = 0;
+			uint32_t relay_peer = 0;
+			bool browser = false;
+			std::string address;
+		};
+		/** A Hello that came through a gateway: this host's own for browsers, or the relay. */
+		void HandleGateHello(const Gate &gate, uint8_t version, const uint8_t *payload, size_t size, uint64_t now_ms, Deferred &d);
+		void SendGateFrame(const Gate &gate, PacketType type, const uint8_t *payload, size_t size);
+		/** The gateway is to let go of this guest a moment after what was sent last. */
+		void CloseGate(const Gate &gate, uint64_t now_ms);
 		/** On the meeting point's thread: notes that are not the app's own. */
 		void OnOtherNotes(const std::vector<std::string> &texts);
 		Guest *FindByWebPeer(uint64_t peer_id);
@@ -508,10 +539,11 @@ class Host
 		void Fire(Deferred &d);
 
 		bool SendToGuest(Guest &g, PacketType type, const std::vector<uint8_t> &payload);
+		/** One payload to several guests: those behind the relay get it with a single packet up the trunk. */
+		void SendToEach(const std::vector<Guest *> &to, PacketType type, const std::vector<uint8_t> &payload);
 		void SendState(Guest &g, uint64_t now_ms);
 		void BroadcastState(uint64_t now_ms);
 		void SendVideoConfig(Guest &g);
-		void SendFrame(Guest &g, const FrameCache::Entry &entry);
 		void SendBye(Guest &g, ByeReason reason);
 		void RemoveGuest(uint32_t conn_id, Deferred &d, const std::string &why);
 		void RequestKeyframe(uint64_t now_ms, Deferred &d);
@@ -640,6 +672,55 @@ class Host
 		std::vector<std::pair<uint64_t, uint64_t>> web_closing; // peer, when
 		/** Browsers whose note has been acted on: a note stays at the meeting point for a while. */
 		std::deque<uint64_t> web_seen;
+
+		// The relay (host_relay.cpp). relay_on is set before the network thread starts; the
+		// rest is with the mutex.
+		bool relay_on = false;
+		struct Trunk
+		{
+			RelayState state = RelayState::Off;
+			std::string error;
+			/** The relay's name looked up on a thread of its own: a name server may take seconds. */
+			struct Lookup;
+			std::shared_ptr<Lookup> lookup;
+			std::vector<Address> addresses;
+			size_t address_index = 0;
+			uint64_t resolved_ms = 0;
+			Key hello_key{};
+			Key welcome_key{};
+			HandshakeNonce nonce{};
+			uint64_t session = 0;
+			RelaySessionKeys keys;
+			uint32_t id = 0;
+			uint64_t counter = 0;
+			ReplayWindow replay;
+			uint64_t hello_ms = 0;
+			uint64_t attempt_ms = 0;
+			uint64_t rx_ms = 0;
+			uint64_t keepalive_ms = 0;
+			uint32_t keepalive_seq = 0;
+			/** Not 0: wait until then before asking again (it refused, or the name was not found). */
+			uint64_t retry_ms = 0;
+			bool web = false;
+			bool was_up = false;
+			std::string version;
+			std::string answers;
+		};
+		Trunk trunk;
+		void StartRelay();
+		void TickRelay(uint64_t now_ms, Deferred &d);
+		/** @return true if the datagram came from the relay's address (whatever it held) */
+		bool HandleRelayPacket(const uint8_t *data, size_t size, const Address &from, uint64_t now_ms, Deferred &d);
+		void HandleTrunkMessage(const uint8_t *data, size_t size, uint64_t now_ms, Deferred &d);
+		bool SendTrunk(const std::vector<uint8_t> &message);
+		void SendTrunkKeepalive(uint64_t now_ms);
+		void RelayFrame(uint32_t peer, PacketType type, const uint8_t *payload, size_t size);
+		void RelayFanout(uint64_t places, PacketType type, const std::vector<uint8_t> &payload);
+		void RelayClose(uint32_t peer);
+		/** What the meeting point's note says while a relay is used: the relay's addresses. */
+		void TickMeetRelay(uint64_t now_ms, Deferred &d);
+		void ForwardWebNotes(const std::vector<std::string> &texts);
+		Guest *FindByRelayPeer(uint32_t peer);
 };
 
 } // namespace coplay

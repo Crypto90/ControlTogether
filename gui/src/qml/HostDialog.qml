@@ -111,6 +111,8 @@ DialogView {
     }
     readonly property bool resting: !!chosen && chosen.state === "standby"
     readonly property bool publicRoom: !!Chiaki.settings.coplayHostPublic
+    /** "relay.example.org:9410" while guests are to join through a relay of the host's own, else empty. */
+    readonly property string relayAddress: Chiaki.settings.coplayRelayAddress || ""
     readonly property bool roomsOn: !!Chiaki.settings.coplayRoomsOn && !!Chiaki.settings.coplayMeetOn
 
     // The room as Join shows it to everybody else (StreamSession::CoPlayStartRoom
@@ -1335,12 +1337,13 @@ DialogView {
 
                             GridLayout {
                                 Layout.fillWidth: true
-                                columns: Math.max(1, Math.min(Chiaki.settings.coplayWebSupported ? 3 : 2, Math.floor((page.mainWidth + 10) / 270)))
+                                columns: Math.max(1, Math.min(Chiaki.settings.coplayWebSupported || dialog.relayAddress.length > 0 ? 3 : 2, Math.floor((page.mainWidth + 10) / 270)))
                                 columnSpacing: 10
                                 rowSpacing: 10
 
                                 C.ToggleRow {
-                                    visible: !!Chiaki.settings.coplayWebSupported
+                                    // With a relay, the relay takes the browsers
+                                    visible: !!Chiaki.settings.coplayWebSupported || dialog.relayAddress.length > 0
                                     iconName: "browser"
                                     title: qsTr("Browsers allowed")
                                     subtitle: qsTr("Friends without the app")
@@ -1376,6 +1379,94 @@ DialogView {
                                     subtitle: qsTr("No picture or sound here")
                                     checked: (Chiaki.settings.audioVideoDisabled & 0x02) !== 0
                                     onToggled: Chiaki.settings.audioVideoDisabled = checked ? 3 : 0
+                                }
+                            }
+
+                            // A relay of the host's own (docs/relay.md): for an upload too small for everybody
+                            C.Card {
+                                Layout.fillWidth: true
+                                radius: 16
+                                implicitHeight: relayColumn.implicitHeight + 26
+
+                                ColumnLayout {
+                                    id: relayColumn
+                                    anchors {
+                                        top: parent.top
+                                        left: parent.left
+                                        right: parent.right
+                                        topMargin: 13
+                                        leftMargin: 12
+                                        rightMargin: 14
+                                    }
+                                    spacing: 10
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 12
+
+                                        Rectangle {
+                                            Layout.preferredWidth: 34
+                                            Layout.preferredHeight: 34
+                                            Layout.alignment: Qt.AlignTop
+                                            radius: 10
+                                            color: Qt.rgba(0.49, 0.53, 1, 0.14)
+
+                                            C.Icon {
+                                                anchors.centerIn: parent
+                                                iconName: "cloud"
+                                                size: 18
+                                                color: C.Theme.headingSoft
+                                            }
+                                        }
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 1
+
+                                            Label {
+                                                Layout.fillWidth: true
+                                                text: qsTr("Your own relay")
+                                                color: C.Theme.text
+                                                font.pixelSize: 14
+                                                font.weight: Font.Bold
+                                            }
+
+                                            Label {
+                                                Layout.fillWidth: true
+                                                wrapMode: Text.WordWrap
+                                                color: C.Theme.textDim
+                                                font.pixelSize: 12
+                                                text: qsTr("For a small upload: a server of yours sends the game to every friend, so this computer sends it only once.")
+                                            }
+                                        }
+                                    }
+
+                                    C.Field {
+                                        Layout.fillWidth: true
+                                        Accessible.name: qsTr("Relay key")
+                                        hint: qsTr("Paste the key your relay printed: psrpt-relay://…")
+                                        echoMode: Chiaki.settings.streamerMode && readOnly ? TextInput.Password : TextInput.Normal
+                                        text: Chiaki.settings.coplayRelay || ""
+                                        onEditingFinished: Chiaki.settings.coplayRelay = text
+                                    }
+
+                                    Label {
+                                        Layout.fillWidth: true
+                                        visible: text.length > 0
+                                        wrapMode: Text.WordWrap
+                                        font.pixelSize: 12
+                                        color: (Chiaki.settings.coplayRelayProblem || "").length > 0 ? "#ffb4a2" : "#9ff0cc"
+                                        text: (Chiaki.settings.coplayRelayProblem || "").length > 0 ? Chiaki.settings.coplayRelayProblem
+                                              : dialog.relayAddress.length > 0
+                                                ? qsTr("Friends join through your relay at %1. Empty the field to have them join this computer again.").arg(dialog.relayAddress)
+                                                : ""
+                                    }
+
+                                    C.TextLink {
+                                        text: dialog.relayAddress.length > 0 ? qsTr("How the relay works…") : qsTr("Set up a relay…")
+                                        iconName: "external"
+                                        onClicked: Qt.openUrlExternally("https://github.com/Crypto90/PSRemotePlayTogether/blob/main/docs/relay.md")
+                                    }
                                 }
                             }
                         }
@@ -1635,6 +1726,8 @@ DialogView {
                                         onAction: Chiaki.settings.coplayLookupPublicAddress()
                                         note: {
                                             const meet = !!Chiaki.settings.coplayMeetOn;
+                                            if (dialog.relayAddress.length > 0)
+                                                return qsTr("For friends anywhere, also at home: they join through your relay at %1. Nothing to open on this computer.").arg(dialog.relayAddress);
                                             if (meet && invites.lookup === 1)
                                                 return qsTr("Finding your public address…");
                                             if (meet && invites.publicInvite.length > 0) {
@@ -1652,6 +1745,8 @@ DialogView {
                                     }
 
                                     Invite {
+                                        // With a relay, the invite above leads everybody there
+                                        visible: dialog.relayAddress.length === 0
                                         title: qsTr("Same network")
                                         dot: "#00f2ff"
                                         secret: Chiaki.settings.streamerMode
@@ -1669,7 +1764,7 @@ DialogView {
                                     }
 
                                     Invite {
-                                        visible: !!Chiaki.settings.coplayWebSupported && !!Chiaki.settings.coplayWebGuests
+                                        visible: (!!Chiaki.settings.coplayWebSupported || dialog.relayAddress.length > 0) && !!Chiaki.settings.coplayWebGuests
                                         title: qsTr("Web browser")
                                         dot: "#34d399"
                                         secret: Chiaki.settings.streamerMode
@@ -1700,7 +1795,9 @@ DialogView {
                                         wrapMode: Text.WordWrap
                                         color: "#9ff0cc"
                                         font.pixelSize: 12
-                                        text: qsTr("Friends get in through the meeting point: with most routers, no port to open.")
+                                        text: dialog.relayAddress.length > 0
+                                              ? qsTr("Friends find your relay through the meeting point: only the relay's ports need to be open.")
+                                              : qsTr("Friends get in through the meeting point: with most routers, no port to open.")
                                     }
                                 }
                             }

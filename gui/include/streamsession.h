@@ -151,6 +151,8 @@ class SdeckHapticsWorker;
 		QString coplay_secret;
 		QString coplay_name;
 		QString coplay_address;
+		/** A relay of the host's own: the key it printed; empty for none (coplay/relay.h). */
+		QString coplay_relay;
 		QString coplay_stun_server;
 		QString coplay_meet_server;
 		/** Guests may put the console to sleep when they leave. */

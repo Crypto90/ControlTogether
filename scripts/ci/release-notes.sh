@@ -56,6 +56,24 @@ row "Windows 10 / 11 (64-bit), without installing" "PSRemotePlayTogether-$VERSIO
 row "macOS 15 or newer (Apple silicon)" "PSRemotePlayTogether-$VERSION-macos-arm64.dmg" "Open, drag the app to Applications" "$@"
 row "Linux x86_64" "PSRemotePlayTogether-$VERSION-linux-x86_64.AppImage" "\`chmod +x\`, then run it" "$@"
 row "Linux arm64" "PSRemotePlayTogether-$VERSION-linux-aarch64.AppImage" "\`chmod +x\`, then run it" "$@"
+
+# The relay for a server of one's own: only when this release has it
+relay_rows="$(
+	row "Linux x86_64 (any distribution)" "psrpt-relay-$VERSION-linux-x86_64" "\`chmod +x\`, then run it" "$@"
+	row "Linux arm64 (Raspberry Pi 4/5, ARM servers)" "psrpt-relay-$VERSION-linux-arm64" "\`chmod +x\`, then run it" "$@"
+	row "Windows 10 / 11 (64-bit)" "psrpt-relay-$VERSION-windows-x64.exe" "Run it in a terminal" "$@"
+	row "macOS 15 or newer (Apple silicon)" "psrpt-relay-$VERSION-macos-arm64" "\`chmod +x\`, then run it in Terminal" "$@"
+)"
+if [ -n "$relay_rows" ]; then
+	echo
+	echo "### The relay, for a server of your own"
+	echo
+	echo "For a host whose upload is too small for everybody: the host sends the game once to a server of theirs, which serves every friend. One file, nothing to install; it prints a key that the host pastes into the app. Or with Docker: \`docker run -d --name psrpt-relay --restart unless-stopped --network host -v psrpt-relay:/data ghcr.io/$(echo "${REPO%%/*}" | tr "[:upper:]" "[:lower:]")/psrpt-relay:$VERSION\`. How to set it up: [docs/relay.md]($SERVER/$REPO/blob/v$VERSION/docs/relay.md)."
+	echo
+	echo "| System | File | How to start |"
+	echo "| --- | --- | --- |"
+	echo "$relay_rows"
+fi
 cat <<'NOTES'
 
 Every file has a `.sha256` next to it. Everybody who uses the app needs the same version. A friend who only wants to join needs no download: the host can send a link that opens in a web browser, and anybody can join a public room at **[crypto90.github.io/PSRemotePlayTogether](https://crypto90.github.io/PSRemotePlayTogether/)**.

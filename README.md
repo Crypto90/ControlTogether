@@ -238,6 +238,19 @@ For this the app asks a STUN server for your address on the internet (Google's b
 
 > 💡 **Still no way through?** Put everybody into one virtual network with a mesh VPN such as Tailscale or ZeroTier, enter your VPN address under **Settings → Network & invites → Own internet address** and send that invite.
 
+### A relay of your own, for a small upload
+
+Without one, your computer sends the game to every friend on its own: four friends at 15 Mbit/s take 60 Mbit/s of upload. With a **relay** on a server of yours (a rented virtual server, a Raspberry Pi at a friend's), your computer sends the game **once**, and the relay serves every friend, in the app and in a browser alike. Your upload stays the same however many play along.
+
+1. Download `psrpt-relay` for the server from the [release](https://github.com/Crypto90/PSRemotePlayTogether/releases) (one file for Linux, Windows or macOS), or run it with Docker:
+   ```bash
+   docker run -d --name psrpt-relay --restart unless-stopped --network host -v psrpt-relay:/data ghcr.io/crypto90/psrpt-relay
+   ```
+2. Start it, open the UDP ports **9410** and **9411** it names, and copy the key it prints (`docker logs psrpt-relay`).
+3. Paste the key on the **Host…** page under **Your own relay**. Invites, the meeting point and public rooms now lead your friends to the relay.
+
+Everything you decide stays with your app: who gets in, who plays, the chat, removing a player. The relay is yours alone; nothing of a session passes through gamernova.net. Your friends need nothing new, and learn the relay's address instead of yours. Setup, running it for good and what to know: [docs/relay.md](docs/relay.md).
+
 ### Join a friend
 
 Press **Join…** on the start page, paste the invite and press **Join**. Tick **With my controller only** if you sit in front of the same TV and need no picture or sound. If the host lets each player in, you see "Waiting for the host to let you in…" until they do. Or from the command line:

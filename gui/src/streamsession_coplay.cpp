@@ -22,6 +22,7 @@
 #include <coplay/client.h>
 #include <coplay/host.h>
 #include <coplay/invite.h>
+#include <coplay/relay.h>
 #include <coplay/socket.h>
 #include <coplay/video.h>
 
@@ -131,6 +132,8 @@ struct CoPlayState
 	coplay::Secret invite_secret{};
 	uint16_t invite_port = 0;
 	QString invite_address; // what the user wants in the invite, if anything
+	/** A relay of the host's own: every invite leads there, and its address replaces this computer's. */
+	QString relay_host;
 	QString invite_lan;
 	QString stun_server;
 	// Joining without a forwarded port: whether a meeting point is asked, and what
@@ -529,8 +532,23 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 			emit CoPlayNotice(tr("%1's browser cannot keep up with the picture. It stutters for them, and every new start costs everybody a little quality. %2 With the app instead of a browser, %1 gets the picture more directly.").arg(who, where));
 		}, Qt::QueuedConnection);
 	};
-	// Friends without the app join from a web browser; the meeting point leads them here
-	if(connect_info.coplay_web_guests && config.meet.Enabled() && coplay::WebGuestsSupported())
+	// A relay of the host's own serves the guests, so that this computer sends the session once
+	if(!connect_info.coplay_relay.isEmpty())
+	{
+		std::string relay_error;
+		if(coplay::DecodeRelayKey(connect_info.coplay_relay.toStdString(), config.relay, &relay_error))
+			CHIAKI_LOGI(GetChiakiLog(), "Play Together: guests join through the relay at %s:%u",
+				config.relay.host.c_str(), static_cast<unsigned>(config.relay.port));
+		else
+		{
+			config.relay = coplay::RelayKey();
+			CHIAKI_LOGE(GetChiakiLog(), "Play Together: the relay key in the settings does not work (%s); guests join this computer directly",
+				relay_error.c_str());
+		}
+	}
+	// Friends without the app join from a web browser; the meeting point leads them here (or, with
+	// a relay, to the relay, which has the WebRTC side then)
+	if(connect_info.coplay_web_guests && config.meet.Enabled() && (coplay::WebGuestsSupported() || config.relay.Valid()))
 	{
 		config.web.enabled = true;
 		config.web.stun_servers = config.meet.stun_servers;
@@ -595,8 +613,19 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 	coplay->invite_port = config.port;
 	coplay->invite_address = connect_info.coplay_address.trimmed();
 	coplay->stun_server = connect_info.coplay_stun_server;
-	QString local = QString::fromStdString(coplay::GuessLocalAddress());
-	coplay->invite_lan = CoPlayInviteFor(local.isEmpty() ? QStringLiteral("127.0.0.1") : local);
+	if(config.relay.Valid())
+	{
+		// Every invite names the relay: this computer's own port lets nobody in now
+		coplay->relay_host = QString::fromStdString(config.relay.host);
+		coplay->invite_port = config.relay.port;
+		coplay->invite_address = coplay->relay_host;
+		coplay->invite_lan = CoPlayInviteFor(coplay->relay_host);
+	}
+	else
+	{
+		QString local = QString::fromStdString(coplay::GuessLocalAddress());
+		coplay->invite_lan = CoPlayInviteFor(local.isEmpty() ? QStringLiteral("127.0.0.1") : local);
+	}
 	coplay->invite = coplay->invite_address.isEmpty() ? coplay->invite_lan : CoPlayInviteFor(coplay->invite_address);
 	// The invite for friends elsewhere appears when the address on the internet is found
 	connect(CoPlayPublicAddress::Instance(), &CoPlayPublicAddress::Changed, this, &StreamSession::CoPlayChanged);
@@ -1088,7 +1117,8 @@ QString StreamSession::GetCoPlayInvitePublic() const
 
 QString StreamSession::GetCoPlayInviteIPv6() const
 {
-	if(!IsCoPlayHosting())
+	// With a relay, this computer's own addresses lead nowhere
+	if(!IsCoPlayHosting() || !coplay->relay_host.isEmpty())
 		return QString();
 	// Without an IPv6 address there is no IPv6 invite, meeting point or not
 	const QString address = QString::fromStdString(coplay::GuessGlobalIPv6Address());
@@ -1105,9 +1135,24 @@ QString StreamSession::GetCoPlayInviteWeb() const
 
 QString StreamSession::GetCoPlayReachText() const
 {
-	if(!IsCoPlayHosting() || !coplay->meet_on)
+	if(!IsCoPlayHosting())
 		return QString();
 	const coplay::HostReach reach = coplay->host->Reach();
+	if(reach.relay != coplay::RelayState::Off)
+	{
+		const QString relay = QString::fromStdString(reach.public_address);
+		switch(reach.relay)
+		{
+			case coplay::RelayState::Ok:
+				return tr("Friends join through your relay at %1: this computer sends the game once, however many play along.").arg(relay);
+			case coplay::RelayState::Failed:
+				return tr("Your relay at %1 cannot be used: %2. Nobody can join until it works again.").arg(relay, QString::fromStdString(reach.relay_error));
+			default:
+				return tr("Connecting to your relay at %1… If this takes long, check that the relay runs and that its UDP port is open.").arg(relay);
+		}
+	}
+	if(!coplay->meet_on)
+		return QString();
 	const QString port = QString::number(coplay->invite_port);
 	switch(reach.meet)
 	{
@@ -1126,9 +1171,13 @@ QString StreamSession::GetCoPlayReachText() const
 
 bool StreamSession::GetCoPlayReachGood() const
 {
-	if(!IsCoPlayHosting() || !coplay->meet_on)
+	if(!IsCoPlayHosting())
 		return false;
 	const coplay::HostReach reach = coplay->host->Reach();
+	if(reach.relay != coplay::RelayState::Off)
+		return reach.relay == coplay::RelayState::Ok;
+	if(!coplay->meet_on)
+		return false;
 	return reach.meet == coplay::MeetState::Ok && reach.mapping != coplay::PortMapping::PerDestination
 		&& !(reach.public_address.empty() && reach.stun_silent);
 }
@@ -1184,7 +1233,8 @@ void StreamSession::coplayNewInvite()
 		QMutexLocker locker(&coplay->mutex);
 		coplay->invite_secret = secret;
 		const QString local = QString::fromStdString(coplay::GuessLocalAddress());
-		coplay->invite_lan = CoPlayInviteFor(local.isEmpty() ? QStringLiteral("127.0.0.1") : local);
+		coplay->invite_lan = CoPlayInviteFor(!coplay->relay_host.isEmpty() ? coplay->relay_host
+			: local.isEmpty() ? QStringLiteral("127.0.0.1") : local);
 		coplay->invite = coplay->invite_address.isEmpty() ? coplay->invite_lan : CoPlayInviteFor(coplay->invite_address);
 	}
 	// A public room: the list hands out the new one

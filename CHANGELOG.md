@@ -3,6 +3,10 @@
 What changed in each release of PSRemotePlayTogether. The section of a version
 becomes the "What's new" part of its release notes (`scripts/ci/release-notes.sh`).
 
+## Unreleased
+
+- **New: a relay of your own, for a small upload.** `psrpt-relay` runs on a server of yours (one file for Linux x86_64 and arm64, Windows and macOS, or `docker run ghcr.io/crypto90/psrpt-relay`). Your computer sends the game to it once, and it serves every friend, in the app and in a web browser alike, so your upload no longer grows with each friend. On first start it prints a key: paste it on the **Host…** page under **Your own relay**, and invites, the meeting point and public rooms lead your friends to the relay instead of your home address. Who gets in, who plays, the chat and removing a player stay with your app, which shows everybody as before; friends need nothing new. The relay asks your app only once for what got lost on the way to it, and answers each friend's lost packets itself. How to set it up: [docs/relay.md](docs/relay.md).
+
 ## 0.6.0
 
 - **New: friends, chats and status, in the app and in a web browser.** The people icon at the top of the start page opens your friends: who is online and what they play ("Playing Gran Turismo 7 with friends (2 / 4)"), when they are free, and **Join** next to everybody who hosts. Give your **friend link** to the people you want as friends; whoever has it can send you a request, and **Settings → Friends & chats → New friend link** stops the old one. No account and no e-mail address: you are your keys, kept on your devices.

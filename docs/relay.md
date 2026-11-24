@@ -1,0 +1,191 @@
+# A relay of your own
+
+Without a relay, the host's computer sends the game to every friend on its own:
+four friends at 15 Mbit/s each take 60 Mbit/s of upload, more than most home
+connections have. With a relay, the host sends the game **once**, to a server of
+their own, and the relay sends it on to every friend. The upload at home stays
+the same however many play along.
+
+```
+ without a relay                         with a relay
+
+ host ──15──► friend                     host ──15──► relay ──15──► friend
+  │  ──15──► friend                                     │  ──15──► friend
+  └──15──► friend                                       └──15──► friend
+   45 Mbit/s up at home                    15 Mbit/s up at home
+```
+
+The relay is one program, `psrpt-relay`, that runs on any server: a rented
+virtual server, a computer at a friend's with a good upload, a Raspberry Pi. It
+needs no installation and no account.
+
+## What it is, and what it is not
+
+- **It is yours.** Nothing of it runs on gamernova.net. The meeting point there
+  still only introduces players (it tells guests to go to the relay), and never
+  carries a session. Picture, sound and controllers go between your computer,
+  your relay and your friends.
+- **Toward your friends the relay is the host.** They join it with your invite,
+  in the app or in a web browser, exactly as they would join you. Friends need
+  nothing new: any app of the same version as yours works, and so does the page
+  for web browsers.
+- **Everything you decide stays with your app.** Who gets in, who plays, the chat,
+  removing and blocking a player, the room size: your app does all of it as
+  before, and shows every friend as before. The relay only passes everything on.
+- **It sees your sessions.** To let your friends in, the relay needs your
+  session's key, which your app gives it. Run it only on a server you trust, as
+  you would trust your own computer.
+
+## Setting it up
+
+1. **A server.** It needs a public IP address (or a router in front of it that
+   forwards two ports to it), and an upload of about the stream's bitrate times
+   the number of friends: 15 Mbit/s per friend at the PS5's default quality.
+   The relay itself needs very little: any small server or a Raspberry Pi 4 does.
+2. **The program.** Every [release](https://github.com/Crypto90/PSRemotePlayTogether/releases)
+   has `psrpt-relay` for Linux (x86_64 and arm64, any distribution), Windows and
+   macOS, one file each. Take the one of the **same version as your app**.
+3. **Start it.**
+
+   ```bash
+   chmod +x psrpt-relay-*-linux-x86_64
+   ./psrpt-relay-*-linux-x86_64
+   ```
+
+   On its first start it makes a key and prints it:
+
+   ```
+   A new key. Paste it into the app: Host a session, Your own relay.
+
+       psrpt-relay://203.0.113.7:9410/jfRj8XvN8Y_ExleFkQhVdfBP9vQgSpKeI46ZLRNCWJY
+
+   Open UDP ports 9410 (the host and guests in the app) and 9411 (guests in a web
+   browser) to this machine, in its firewall and in the router or cloud in front of it.
+   ```
+
+4. **Open the two UDP ports**, 9410 and 9411, in the server's firewall and, for a
+   rented server, in its provider's firewall ("security group"). At home, forward
+   them in the router to the machine that runs the relay.
+5. **Paste the key into the app:** **Host…**, under **Players**, **Your own relay**.
+   From then on every invite, the meeting point and a public room lead your
+   friends to the relay. Empty the field to have them join your computer again.
+
+While you share, the stream menu says whether the app is connected to the relay,
+and the relay prints who joins:
+
+```
+2026-11-24 20:31:02  A host connected
+2026-11-24 20:31:40  2 guests (1 in a web browser), 15.2 Mbit/s from the host, 30.1 Mbit/s to the guests
+```
+
+### With Docker
+
+```bash
+docker run -d --name psrpt-relay --restart unless-stopped --network host \
+    -v psrpt-relay:/data ghcr.io/crypto90/psrpt-relay
+docker logs psrpt-relay          # the key
+```
+
+`--network host` lets the relay use the server's ports directly, which is what
+guests in a web browser need. Without it, publish both ports
+(`-p 9410-9411:9410-9411/udp`) and, if the relay cannot tell its address, name it
+(`... ghcr.io/crypto90/psrpt-relay --address relay.example.org`). The key is kept
+in the `psrpt-relay` volume and survives updates. To build the image yourself:
+`docker build -t psrpt-relay -f scripts/relay/Dockerfile .` from the repository.
+
+### Running it for good (Linux, systemd)
+
+```ini
+# /etc/systemd/system/psrpt-relay.service
+[Unit]
+Description=PSRemotePlayTogether relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/psrpt-relay
+Environment=PSRPT_RELAY_DATA=/var/lib/psrpt-relay
+DynamicUser=yes
+StateDirectory=psrpt-relay
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo install -m 755 psrpt-relay-*-linux-x86_64 /usr/local/bin/psrpt-relay
+sudo systemctl enable --now psrpt-relay
+journalctl -u psrpt-relay        # the key
+```
+
+On Windows, run `psrpt-relay-…-windows-x64.exe` in a terminal (Windows asks once
+whether it may use the network: allow it). On a Mac the first start of a file
+from the internet is blocked: run `xattr -d com.apple.quarantine psrpt-relay-…`
+once, or allow it under **System Settings → Privacy & Security**.
+
+## Options
+
+| Option | |
+| :--- | :--- |
+| `--port N` | The UDP port for the host and guests in the app. Default 9410. |
+| `--web-port N` | The UDP port for guests in a web browser. Default: the one after `--port`; `0` takes no browsers. |
+| `--address NAME` | The name or address the relay is reached under, written into its key. Default: its address on the internet, as a STUN server sees it. A name such as `relay.example.org` stays valid when the address changes. |
+| `--data DIR` | Where the key is kept. Default `$PSRPT_RELAY_DATA`, else `~/.config/psrpt-relay` (`%APPDATA%\psrpt-relay` on Windows). |
+| `--new-key` | A new key: apps with the old one cannot use the relay any more. |
+| `--stun LIST` | STUN servers (`host:port`, separated by commas), or `off`. Default: the ones the app asks. |
+| `--max-guests N` | Guests at once, on their way in or in. Default 64. |
+| `--print-key` | Print the key and stop. |
+| `--version` | Print the version and the protocol it speaks. |
+
+## Good to know
+
+- **One session at a time.** A relay serves one sharing session. A second host
+  with the same key is told that the relay is busy and tries again until the first
+  one stops.
+- **The same version.** The relay has to speak the same co-play protocol as the
+  app. An app that finds a relay of another version says so; update the relay
+  with the app.
+- **The key.** Whoever has it can use your relay, that is your server's
+  bandwidth, but cannot join your sessions with it: that takes an invite. If it
+  got out, start the relay once with `--new-key` and paste the new key.
+- **What goes through it once.** The game's picture and sound, and the controller
+  feedback. Each friend's voice and webcam go to your computer and back to the
+  relay once, whoever listens; everything else between your app and a friend
+  (the session's state, the chat) is small.
+- **A little more delay.** A friend's controller now goes friend → relay → you
+  and the picture you → relay → friend. With a relay close to you or to your
+  friends that is a few milliseconds; a relay on another continent adds more.
+- **Lost packets.** The relay keeps the last seconds of the picture and sends a
+  friend what got lost on the way from the relay itself; what got lost on the way
+  from you to the relay it asks your app for once, for everybody who lacks it.
+- **Room size.** A room still holds at most 8 friends, with or without a relay;
+  what the relay changes is whether your upload can carry them.
+- **Addresses.** Your friends, and everybody who joins a public room, learn the
+  relay's address instead of yours. The relay knows your address, as your friends
+  would without it.
+
+## Trouble
+
+| The app says… | What to do |
+| :--- | :--- |
+| Connecting to your relay… (for long) | The relay does not run, or UDP port 9410 does not reach it. Check the firewall and the router or cloud in front of it, and that the address in the key is right. |
+| it is of another version | Download the relay of your app's version. |
+| it serves another sharing session | Another app shares through this relay right now. |
+| its name … cannot be found | The name in the key does not resolve. Check it, or use the address. |
+
+If the relay printed a key with an address of its own network (`192.168.…`), it
+could not find its address on the internet: start it with `--address` and its
+public address or name, or correct the address in the pasted key.
+
+## How it works
+
+The relay terminates every guest's connection itself, with the keys of that
+connection, exactly as a host does. Toward the host it keeps one encrypted
+connection, the trunk, sealed with keys made from the relay key: what every guest
+gets goes up the trunk once, marked with the places of the guests it is for; what
+the guests send comes down marked with who sent it. Browsers join through the
+meeting point as before: the host hands their notes to the relay, whose WebRTC
+side answers them. The trunk is described in
+[coplay/include/coplay/relay.h](../coplay/include/coplay/relay.h), the guests'
+protocol in [coplay/include/coplay/protocol.h](../coplay/include/coplay/protocol.h).

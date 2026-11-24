@@ -103,6 +103,12 @@ class QmlSettings : public QObject
     Q_PROPERTY(bool coplayHostEnabled READ coplayHostEnabled WRITE setCoplayHostEnabled NOTIFY coplayChanged)
     Q_PROPERTY(int coplayPort READ coplayPort WRITE setCoplayPort NOTIFY coplayChanged)
     Q_PROPERTY(QString coplayAddress READ coplayAddress WRITE setCoplayAddress NOTIFY coplayChanged)
+    /** The key of a relay of the user's own; empty: none. */
+    Q_PROPERTY(QString coplayRelay READ coplayRelay WRITE setCoplayRelay NOTIFY coplayChanged)
+    /** Why the relay key does not work, or empty. */
+    Q_PROPERTY(QString coplayRelayProblem READ coplayRelayProblem NOTIFY coplayChanged)
+    /** "relay.example.org:9410" while a working relay key is set, else empty. */
+    Q_PROPERTY(QString coplayRelayAddress READ coplayRelayAddress NOTIFY coplayChanged)
     Q_PROPERTY(QString coplayName READ coplayName WRITE setCoplayName NOTIFY coplayChanged)
     Q_PROPERTY(int coplayMixMode READ coplayMixMode WRITE setCoplayMixMode NOTIFY coplayChanged)
     /** A game on this computer: the picture's height (720, 1080, 1440, 2160). */
@@ -674,6 +680,10 @@ public:
     void setCoplayPort(int port);
     QString coplayAddress() const;
     void setCoplayAddress(const QString &address);
+    QString coplayRelay() const;
+    void setCoplayRelay(const QString &relay);
+    QString coplayRelayProblem() const;
+    QString coplayRelayAddress() const;
     QString coplayName() const;
     void setCoplayName(const QString &name);
     int coplayMixMode() const;
@@ -1072,7 +1082,10 @@ signals:
     void placeboChanged();
 
 private:
-    QString coplayInviteFor(const QString &host) const;
+    /** @param port the session's port; 0: the one in the settings */
+    QString coplayInviteFor(const QString &host, int port = 0) const;
+    /** With a relay every invite leads there, for friends at home and elsewhere alike. */
+    QString coplayRelayInvite(bool *relay) const;
     /** The key of the kind of session that is set up: the private one, or the public room's. */
     coplay::Secret coplayHostSecret() const;
 

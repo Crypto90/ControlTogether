@@ -367,6 +367,7 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 	this->coplay_secret = settings->GetCoPlaySecret();
 	this->coplay_name = settings->GetCoPlayName();
 	this->coplay_address = settings->GetCoPlayAddress();
+	this->coplay_relay = settings->GetCoPlayRelay().trimmed();
 	this->coplay_stun_server = settings->GetCoPlayStunServer();
 	this->coplay_meet_server = settings->GetCoPlayMeetServer();
 	this->coplay_guests_may_sleep = settings->GetCoPlayGuestsMaySleep();

@@ -266,6 +266,12 @@ class Settings : public QObject
 		QString GetCoPlayAddress() const		{ return settings.value("coplay/address").toString(); }
 		void SetCoPlayAddress(const QString &a)	{ settings.setValue("coplay/address", a); }
 		/**
+		 * A relay of the user's own (coplay/relay.h): the key it printed, "psrpt-relay://...";
+		 * empty = guests join this computer directly.
+		 */
+		QString GetCoPlayRelay() const			{ return settings.value("coplay/relay").toString(); }
+		void SetCoPlayRelay(const QString &r)	{ settings.setValue("coplay/relay", r); }
+		/**
 		 * Whom to ask for this computer's address on the internet: "host:port" of a STUN
 		 * server; empty = the built-in ones, "off" = nobody, ever.
 		 */

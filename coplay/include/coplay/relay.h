@@ -1,0 +1,402 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+
+#ifndef COPLAY_RELAY_H
+#define COPLAY_RELAY_H
+
+/*
+ * A relay: a small program that a host runs on a server of its own, for when
+ * the upload at home cannot carry the session to every guest.
+ *
+ * Toward the guests the relay is the host. They send their Hello to it, and it
+ * seals and opens their packets with the keys of their own connection, exactly
+ * as a host does (protocol.h); guests in a web browser connect to it over WebRTC
+ * (web.h). Toward the real host it keeps one connection, the trunk. What every
+ * guest gets (picture, sound, controller feedback, voices, webcams) goes up the
+ * trunk once and the relay hands it to each guest; what the guests send comes
+ * down the trunk to the host, marked with who sent it. Whatever a host decides
+ * (who gets in, at which place, the session state, the chat) stays with the
+ * host: the relay passes packets on and keeps nothing but the connections, and a
+ * few seconds of picture to send again what a guest has lost.
+ *
+ * The relay key. A relay makes a key on its first start and prints it together
+ * with the address it is reached under:
+ *
+ *     psrpt-relay://203.0.113.7:9410/<32 bytes, base64url>
+ *
+ * Whoever has the key can use the relay; a host pastes it into the app. The relay
+ * learns the invite's key of each session over the trunk, from the host: it needs
+ * it to let guests in.
+ *
+ * The trunk. Datagrams like those of protocol.h, with types of their own:
+ *
+ *     RelayHello    host -> relay, sealed like a Hello with HKDF(relay key, "psrpt relay hello"):
+ *                   host nonce (16), kRelayVersion, kProtocolVersion, the host's sharing session (u64)
+ *     RelayWelcome  relay -> host, sealed with HKDF(relay key, "psrpt relay welcome"):
+ *                   host nonce, relay nonce (16), trunk id (u32), kRelayVersion,
+ *                   kProtocolVersion, flags (TrunkFlags), the relay's version (Str8)
+ *     RelayRefuse   relay -> host, sealed like RelayWelcome:
+ *                   host nonce, reason (TrunkRefusal), kRelayVersion, kProtocolVersion, the relay's version
+ *     RelayData     both ways, sealed with keys for each direction derived from the
+ *                   relay key and both nonces; conn_id is the trunk id
+ *
+ * A hello carries nothing fresh: somebody who copied one off the network can send
+ * it again. So answering it changes nothing yet; the connection becomes the trunk
+ * (and replaces an earlier one) only with the host's first RelayData under the new
+ * keys, which only the host that sent that hello can seal. Likewise a guest's Hello
+ * is answered only until the guest has sent its first sealed packet.
+ *
+ * Every RelayData holds one message (TrunkMessage), whose first byte says what it
+ * is. Its datagrams may be a little larger than those to the guests
+ * (kTrunkMaxDatagram): a message carries a guest's packet with a few bytes in front.
+ *
+ * The relay understands as little of the guests' packets as it can: their header
+ * and seal, the handshake (Hello, Welcome, Reject, Waiting), video fragments and
+ * Nack (to answer the guests' requests for lost fragments itself). Whatever else
+ * the host and its guests say to each other passes through as it is, so that new
+ * packets and new fields need no new relay. A change to the parts it does
+ * understand needs a new kRelayVersion.
+ */
+
+#include <atomic>
+#include <cstdint>
+#include <deque>
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "crypto.h"
+#include "protocol.h"
+#include "socket.h"
+#include "stun.h"
+#include "web.h"
+
+namespace coplay {
+
+/** What the trunk speaks; a relay and a host have to agree on it, and on kProtocolVersion. */
+constexpr uint8_t kRelayVersion = 1;
+/** The largest datagram on the trunk: a guest's largest packet, with room for a few bytes in front. */
+constexpr size_t kTrunkMaxDatagram = 1300;
+constexpr size_t kTrunkMaxPayload = kTrunkMaxDatagram - kHeaderSize - kTagSize;
+/** A relay's port for guests in a web browser, when nothing else is said: the one after its own. */
+constexpr uint16_t kRelayWebPortOffset = 1;
+
+constexpr PacketType kRelayHello = static_cast<PacketType>(0x60);
+constexpr PacketType kRelayWelcome = static_cast<PacketType>(0x61);
+constexpr PacketType kRelayRefuse = static_cast<PacketType>(0x62);
+constexpr PacketType kRelayData = static_cast<PacketType>(0x63);
+
+enum TrunkFlags : uint8_t
+{
+	/** The relay takes guests in a web browser. */
+	kTrunkWeb = 1 << 0
+};
+
+enum class TrunkRefusal : uint8_t
+{
+	/** The relay speaks another kRelayVersion or kProtocolVersion: one of the two needs updating. */
+	Version = 1,
+	/** Another sharing session uses the relay right now. */
+	Busy = 2
+};
+
+enum class TrunkMessage : uint8_t
+{
+	// host -> relay
+	/** u32 number, the invite's key (16): sent twice a second; answered with KeepaliveAck. */
+	Keepalive = 0x01,
+	/** u32 peer, then a guest's packet: type (u8) and payload. */
+	Frame = 0x02,
+	/** u64 places (bit n: the guest at place n), then type and payload: for every guest named. */
+	Fanout = 0x03,
+	/**
+	 * u32 peer, u8 place, then a Welcome's payload as a browser gets it (no nonces). The relay
+	 * puts in the nonces and the connection's id of a guest in the app, and seals it.
+	 */
+	Welcome = 0x04,
+	/** u32 peer: the host is done with this guest (after the goodbye it sent). */
+	Close = 0x05,
+	/** Str16: a note a browser left at the meeting point (web.h), as it is. */
+	WebOffer = 0x06,
+	/** The host stops sharing; its goodbyes to the guests went out before. */
+	End = 0x07,
+
+	// relay -> host
+	/** u32 number of the keepalive, u16 guests, flags (TrunkFlags). */
+	KeepaliveAck = 0x81,
+	/**
+	 * u32 peer, u8 flags (1: in a web browser), Str8 where it is ("203.0.113.7:54321"),
+	 * u8 the protocol version it speaks, then its Hello's payload. Sent for every Hello
+	 * until the host has answered with a Welcome.
+	 */
+	Hello = 0x82,
+	/** u32 peer, then the guest's packet: type and payload. */
+	Packet = 0x83,
+	/** u32 peer: the guest is gone (its browser's connection ended, or it went silent). */
+	Gone = 0x84,
+	/** Str16: what the host is to leave at the meeting point for browsers on their way in; empty for nothing. */
+	WebAnswers = 0x85,
+	/** u32 peer: this guest's browser keeps falling behind the picture (HostCallbacks::on_guest_behind). */
+	Behind = 0x86,
+};
+
+/** What a host needs to use a relay: where it is, and the key that lets a host in. */
+struct RelayKey
+{
+	/** A name or an address, as guests and the host reach the relay. Empty: no relay. */
+	std::string host;
+	uint16_t port = kDefaultPort;
+	Key key{};
+
+	bool Valid() const { return !host.empty(); }
+};
+
+std::string EncodeRelayKey(const RelayKey &key);
+bool DecodeRelayKey(const std::string &text, RelayKey &key, std::string *error);
+/** The key in the form a relay keeps it in its file: base64url. */
+std::string RelayKeyToString(const Key &key);
+bool RelayKeyFromString(const std::string &text, Key &key);
+
+struct RelaySessionKeys
+{
+	Key host_to_relay;
+	Key relay_to_host;
+};
+Key DeriveRelayHelloKey(const Key &relay_key);
+Key DeriveRelayWelcomeKey(const Key &relay_key);
+RelaySessionKeys DeriveRelaySessionKeys(const Key &relay_key, const HandshakeNonce &host_nonce, const HandshakeNonce &relay_nonce);
+
+/** How far a host has got with its relay (HostReach). */
+enum class RelayState
+{
+	Off,
+	/** Not answered yet, or the connection was lost and is being made again. */
+	Connecting,
+	Ok,
+	/** The relay turned the host away, or its name cannot be found; see HostReach::relay_error. */
+	Failed
+};
+
+struct RelayConfig
+{
+	uint16_t port = kDefaultPort;
+	Key key{};
+	/** Guests in a web browser: enabled, the port they share (0: one of their own each), STUN servers. */
+	WebConfig web;
+	/** Makes the WebRTC side instead of CreateWebGateway(). For tests. */
+	WebGatewayFactory web_factory;
+	/** Asked for this relay's address on the internet (RelayStatus::public_address). Empty: nobody. */
+	std::vector<StunServer> stun_servers;
+	/** The host has been silent this long: the trunk is down, and another session may use the relay. */
+	uint32_t trunk_timeout_ms = 5000;
+	/** The trunk has been down this long: its guests are let go. */
+	uint32_t guests_without_host_ms = 20000;
+	/** A guest that has been silent this long is let go, and the host is told. */
+	uint32_t guest_timeout_ms = 20000;
+	/** At most this many guests at once, on their way in or in. */
+	size_t max_peers = 64;
+	/** What the relay says it is, for the host's log. */
+	std::string version;
+};
+
+struct RelayStatus
+{
+	bool host = false;
+	/** Guests that are in, and those of them in a web browser. */
+	size_t guests = 0;
+	size_t browsers = 0;
+	/** "203.0.113.7:9410" as a STUN server saw this relay; empty until one has answered. */
+	std::string public_address;
+	bool stun_gave_up = false;
+	bool web = false;
+	/** Payload bytes since the start: from the host, and to all guests together. */
+	uint64_t bytes_from_host = 0;
+	uint64_t bytes_to_guests = 0;
+	/** Video fragments that guests lost and the relay sent again itself, and those it asked the host for. */
+	uint64_t fragments_from_cache = 0;
+	uint64_t fragments_asked = 0;
+};
+
+struct RelayCallbacks
+{
+	/** Called on the relay's threads, never while a lock is held. */
+	std::function<void(const std::string &)> on_log;
+};
+
+class Relay
+{
+	public:
+		Relay(const RelayConfig &config, const RelayCallbacks &callbacks);
+		~Relay();
+		Relay(const Relay &) = delete;
+		Relay &operator=(const Relay &) = delete;
+
+		bool Start(std::string *error);
+		void Stop();
+		uint16_t Port() const { return socket.LocalPort(); }
+		RelayStatus Status();
+
+		/** Outgoing packet loss for tests: to the host and to the guests alike. */
+		void SetSimulatedLoss(double probability, uint32_t seed = 1) { socket.SetSimulatedLoss(probability, seed); }
+
+	private:
+		struct Peer
+		{
+			uint32_t id = 0;
+			/** Not 0: a guest in a web browser, under this id at the gateway. */
+			uint64_t web_peer = 0;
+			Address addr;
+			std::string where;
+			HandshakeNonce guest_nonce{};
+			HandshakeNonce host_nonce{};
+			/** The host has let it in: welcome_packet is what it gets for every further Hello. */
+			bool welcomed = false;
+			/** A guest in the app has sent a sealed packet: it has the Welcome, and Hellos are no longer answered. */
+			bool confirmed = false;
+			std::vector<uint8_t> welcome_packet;
+			SessionKeys keys;
+			uint64_t send_counter = 0;
+			ReplayWindow replay;
+			/** Its place in the session; 0 before the Welcome and once the host is done with it. */
+			uint8_t slot = 0;
+			uint64_t created_ms = 0;
+			uint64_t last_rx_ms = 0;
+			/** Not 0: the host is done with it, and it goes at this time. */
+			uint64_t closing_ms = 0;
+			// A browser whose connection cannot keep up with the picture, as in Host
+			uint64_t backlog_ms = 0;
+			bool starved = false;
+			bool awaiting_key = false;
+			uint32_t starved_count = 0;
+			uint64_t starved_since_ms = 0;
+			bool behind_told = false;
+		};
+
+		/** Things to do once the lock is released. */
+		struct Deferred
+		{
+			std::vector<std::string> logs;
+			std::vector<WebOffer> offers;
+			bool answers_changed = false;
+		};
+
+		void ThreadMain();
+		void Fire(Deferred &d);
+		void HandlePacket(const uint8_t *data, size_t size, const Address &from, uint64_t now_ms, Deferred &d);
+		void HandleTrunkHello(const uint8_t *data, size_t size, const Address &from, uint64_t now_ms, Deferred &d);
+		void HandleTrunkMessage(const uint8_t *data, size_t size, uint64_t now_ms, Deferred &d);
+		void HandleGuestHello(const uint8_t *data, size_t size, const PacketHeader &header, const Address &from, uint64_t now_ms);
+		/** A packet of a guest that is known to come from it, at most kMaxPayload. */
+		void FromGuest(Peer &p, PacketType type, const uint8_t *payload, size_t size, uint64_t now_ms);
+		void HandleNack(Peer &p, const uint8_t *payload, size_t size, uint64_t now_ms);
+		void Tick(uint64_t now_ms, Deferred &d);
+
+		bool SendTrunk(const std::vector<uint8_t> &message);
+		/** A packet to a guest that the host has let in. */
+		void SendToPeer(Peer &p, PacketType type, const uint8_t *payload, size_t size, uint64_t now_ms);
+		void SendRaw(Peer &p, const uint8_t *data, size_t size);
+		/** What a guest's place is to get of the picture: false while a browser cannot keep up. */
+		bool VideoFor(Peer &p, PacketType type, const uint8_t *payload, size_t size, uint64_t now_ms);
+		void KeepFragment(const uint8_t *payload, size_t size, uint32_t skip_peer, uint64_t now_ms);
+		void TellHostGone(uint32_t peer);
+		void RemovePeer(uint32_t id);
+		void DropAllPeers(Deferred &d, const std::string &why);
+		Peer *FindByNonce(const HandshakeNonce &nonce);
+		Peer *FindByWebPeer(uint64_t web_peer);
+		Peer *NewPeer(uint64_t now_ms);
+		void SetSecret(const Secret &secret);
+
+		// The gateway's thread
+		void OnWebMessage(uint64_t web_peer, const uint8_t *data, size_t size);
+		void OnWebClosed(uint64_t web_peer);
+		void OnWebAnswers();
+
+		RelayConfig config;
+		RelayCallbacks callbacks;
+		UdpSocket socket;
+		std::thread thread;
+		std::atomic<bool> running{false};
+		std::atomic<bool> stop_requested{false};
+		Key trunk_hello_key{};
+		Key trunk_welcome_key{};
+
+		std::mutex mutex;
+		// The trunk, all with the mutex
+		bool trunk_up = false;
+		Address host_addr;
+		HandshakeNonce host_nonce{};
+		uint32_t trunk_id = 0;
+		uint64_t host_session = 0;
+		RelaySessionKeys trunk_keys;
+		uint64_t trunk_counter = 0;
+		ReplayWindow trunk_replay;
+		uint64_t trunk_rx_ms = 0;
+		/** When the trunk went down, for letting its guests go; 0 while it is up or there are none. */
+		uint64_t trunk_down_ms = 0;
+		std::vector<uint8_t> trunk_welcome;
+		/**
+		 * Hellos that were answered and whose host has not yet sent anything under the new keys.
+		 * Only that makes the connection the trunk: a hello copied off the network and sent again
+		 * (it carries nothing fresh) gets an answer, but changes nothing.
+		 */
+		struct PendingTrunk
+		{
+			HandshakeNonce host_nonce{};
+			uint32_t id = 0;
+			uint64_t session = 0;
+			RelaySessionKeys keys;
+			std::vector<uint8_t> welcome;
+			uint64_t created_ms = 0;
+		};
+		std::vector<PendingTrunk> pending_trunks;
+		/** The trunk is this pending one from now on. */
+		void TakeTrunk(const PendingTrunk &p, const Address &from, uint64_t now_ms, Deferred &d);
+		uint64_t asked_cleaned_ms = 0;
+		bool have_secret = false;
+		Secret secret{};
+		Key hello_key{};
+		Key welcome_key{};
+
+		std::map<uint32_t, std::unique_ptr<Peer>> peers;
+		std::deque<HandshakeNonce> seen_nonces;
+
+		/** The last few seconds of the picture, to send again what a guest lost. */
+		struct CachedFrame
+		{
+			uint16_t count = 0;
+			std::vector<std::shared_ptr<const std::vector<uint8_t>>> fragments;
+		};
+		std::map<uint32_t, CachedFrame> video;
+		std::deque<uint32_t> video_order;
+		size_t video_bytes = 0;
+		/** Fragments asked of the host that the relay did not have, and the guests that wait for them. */
+		struct Asked
+		{
+			uint64_t at_ms = 0;
+			std::vector<uint32_t> peers;
+		};
+		std::map<uint64_t, Asked> asked; // frame << 16 | fragment
+
+		// Guests in a web browser: web is set before the thread starts and lives until it has ended
+		std::unique_ptr<WebGateway> web;
+		std::deque<uint64_t> web_seen;
+		std::string answers_text;
+		bool answers_dirty = false;
+		uint64_t answers_sent_ms = 0;
+		std::vector<std::pair<uint64_t, uint64_t>> web_closing; // gateway id, when
+
+		StunResolver stun_resolver;
+		StunProbe stun;
+
+		uint64_t bytes_from_host = 0;
+		uint64_t bytes_to_guests = 0;
+		uint64_t fragments_from_cache = 0;
+		uint64_t fragments_asked = 0;
+};
+
+} // namespace coplay
+
+#endif // COPLAY_RELAY_H

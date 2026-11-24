@@ -1,5 +1,7 @@
 # Builds PSRemotePlayTogether for Linux, Windows and macOS on every push to main,
 # and publishes a release when a tag like v1.2.3 is pushed. See docs/releasing.md.
+# The relay a host can run on a server of its own (docs/relay.md) is built for all
+# three as one file each, and as a container image for a release.
 #
 # Every build job is "run one script from scripts/ inside a public image or on
 # a stock runner", so a build can be reproduced on your own machine (the scripts
@@ -76,6 +78,38 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  relay-linux:
+    # The relay as one static file per processor type, built in Alpine (musl) on a runner of
+    # that type, so that it runs on any Linux of it
+    name: Relay for Linux (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Build
+        run: |
+          version="$(scripts/ci/version.sh)"
+          docker run --rm -v "$PWD:/work" -w /work -e PSRPT_VERSION="$version" \
+            docker.io/library/alpine:3.22 sh -c 'apk add --no-cache bash >/dev/null && scripts/ci/build-relay.sh linux'
+
+      - name: Keep the relay as an artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: relay-linux-${{ matrix.arch }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
   windows:
     name: Windows (cross-compiled)
     runs-on: ubuntu-24.04
@@ -113,6 +147,9 @@ jobs:
 
       - name: Build
         run: scripts/ci/build-windows.sh
+
+      - name: Build the relay
+        run: scripts/ci/build-relay.sh windows
 
       - name: Keep the zip as an artifact
         uses: actions/upload-artifact@v4
@@ -152,6 +189,9 @@ jobs:
           PSRPT_MAC_SIGN_PASSWORD: ${{ secrets.PSRPT_MAC_SIGN_PASSWORD }}
         run: scripts/release-macos.sh
 
+      - name: Build the relay
+        run: scripts/ci/build-relay.sh macos
+
       - name: Keep the dmg as an artifact
         uses: actions/upload-artifact@v4
         with:
@@ -165,7 +205,7 @@ jobs:
     # all its files at once, with the notes from CHANGELOG.md
     name: Publish the release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, windows, macos]
+    needs: [linux, windows, macos, relay-linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -184,3 +224,30 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/ci/github-release.sh release-files/*
+
+  relay-image:
+    # The relay as a container image for both processor types, for "docker run" on a server:
+    # nothing in it but the static files of relay-linux (scripts/relay/Dockerfile.release)
+    name: Publish the relay's container image
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [release]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Collect the relay builds
+        uses: actions/download-artifact@v4
+        with:
+          pattern: relay-linux-*
+          path: relay-files
+          merge-multiple: true
+
+      - name: Build and push the image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/relay-image.sh relay-files
