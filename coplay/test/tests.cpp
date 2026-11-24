@@ -1784,7 +1784,8 @@ TEST(net_input_reaches_host_and_is_merged)
 	guest_state.gyro[2] = 0.5f;
 	g.client->SetInput(guest_state);
 	CHECK(WaitFor([&] { return h.host->MixedInput().buttons == (kButtonCross | kButtonCircle); }, 1000));
-	CHECK(h.input_changes > before); // the host was told to fetch the new state
+	// the host was told to fetch the new state (the callback runs a moment after the input is in)
+	CHECK(WaitFor([&] { return h.input_changes > before; }, 1000));
 	PadState m = h.host->MixedInput();
 	CHECK(m.left_x == -20000 && m.left_y == 15000 && m.r2 == 180);
 	CHECK(m.gyro[2] == 0.5f);
@@ -1954,8 +1955,8 @@ TEST(net_each_player_on_a_controller_of_their_own)
 	b.client->SetInput(Pad(kButtonSquare, 0, 0, 0, 200));
 	CHECK(WaitFor([&] { return h.host->GuestInput(slot_a).buttons == kButtonCircle
 		&& h.host->GuestInput(slot_b).buttons == kButtonSquare; }, 1000));
-	// The host hears about it, although player 1 stays the same
-	CHECK(h.input_changes > before);
+	// The host hears about it, although player 1 stays the same (a moment after the input is in)
+	CHECK(WaitFor([&] { return h.input_changes > before; }, 1000));
 	CHECK(h.host->MixedInput().buttons == kButtonCross);
 	CHECK(h.host->GuestInput(slot_b).r2 == 200);
 	// everybody plays, on their own controller
@@ -6243,11 +6244,11 @@ TEST(friends_ratchet_conversation)
 		Sent x = send(i % 3 ? p.a : p.b, i % 3 ? p.ad_a : p.ad_b, "m" + std::to_string(i));
 		CHECK(receive(i % 3 ? p.b : p.a, i % 3 ? p.ad_b : p.ad_a, x, text) && text == "m" + std::to_string(i));
 	}
-	// far too many skipped messages are refused
-	Sent far;
+	// far too many skipped messages are refused (not named "far": the Windows headers define that as a macro)
+	Sent distant;
 	for(size_t i = 0; i < fc::kMaxSkippedKeys + 5; i++)
-		far = send(p.a, p.ad_a, "x");
-	CHECK(!receive(p.b, p.ad_b, far, text));
+		distant = send(p.a, p.ad_a, "x");
+	CHECK(!receive(p.b, p.ad_b, distant, text));
 }
 
 TEST(friends_envelope_round_trip)

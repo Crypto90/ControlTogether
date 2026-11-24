@@ -349,11 +349,11 @@ QJsonObject MakeEmbed(const coplay::ChatEmbed &embed, const QByteArray &image, c
 	QJsonObject out = texts;
 	if(!image.isEmpty() && room >= kMinPreviewImage)
 	{
-		const QByteArray small = CoPlayLinkPreview::Thumbnail(image, static_cast<size_t>(room));
-		if(!small.isEmpty())
+		const QByteArray fitted = CoPlayLinkPreview::Thumbnail(image, static_cast<size_t>(room));
+		if(!fitted.isEmpty())
 		{
 			QJsonObject pictured = texts;
-			pictured[QStringLiteral("image")] = QString::fromLatin1(small.toBase64());
+			pictured[QStringLiteral("image")] = QString::fromLatin1(fitted.toBase64());
 			pictured = CleanEmbed(pictured, text);
 			if(pictured.contains(QStringLiteral("image")) && size(pictured) <= kMaxMessageJson)
 				out = pictured;

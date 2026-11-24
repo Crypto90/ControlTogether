@@ -309,23 +309,23 @@ void QmlBackend::updateFriendsProfile()
     // One switch for the previews of links in every chat (Settings, Voice & webcam)
     friends_client->SetLinkPreviews(settings->GetCoPlayChatPreviews());
     // A small picture: the card goes into every request and has to stay small
-    QByteArray small;
+    QByteArray picture;
     QImage image(settings->GetCoPlayAvatar());
     if (!settings->GetCoPlayAvatar().isEmpty() && !image.isNull()) {
         image = image.scaled(72, 72, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation)
                     .convertToFormat(QImage::Format_RGB32);
         for (int quality = 85; quality >= 35; quality -= 10) {
-            small.clear();
-            QBuffer buffer(&small);
+            picture.clear();
+            QBuffer buffer(&picture);
             buffer.open(QIODevice::WriteOnly);
             image.save(&buffer, "JPEG", quality);
-            if (small.size() <= 4 * 1024)
+            if (picture.size() <= 4 * 1024)
                 break;
         }
-        if (small.size() > 4 * 1024)
-            small.clear();
+        if (picture.size() > 4 * 1024)
+            picture.clear();
     }
-    friends_client->SetProfile(settings->GetCoPlayName(), small);
+    friends_client->SetProfile(settings->GetCoPlayName(), picture);
 }
 
 QObject *QmlBackend::overlayLayoutSettings() const
