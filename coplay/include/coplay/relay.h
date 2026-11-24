@@ -18,6 +18,10 @@
  * host: the relay passes packets on and keeps nothing but the connections, and a
  * few seconds of picture to send again what a guest has lost.
  *
+ * A relay serves many sharing sessions at once, each through a trunk of its own;
+ * a guest belongs to the session whose invite opens its Hello, and a host reaches
+ * only the guests of its own session.
+ *
  * The relay link. A relay has an identity, an X25519 key pair it makes on its first
  * start, and prints a link with its address and the public half:
  *
@@ -112,7 +116,11 @@ enum class TrunkRefusal : uint8_t
 	/** The relay takes only hosts with an access key, and none came. */
 	KeyNeeded = 3,
 	/** The access key is not (or no longer) one of the relay's. */
-	KeyRefused = 4
+	KeyRefused = 4,
+	/** The access key has run out (RelayAccessKey::expires). */
+	KeyExpired = 5,
+	/** The relay serves as many sessions as it takes right now. */
+	Full = 6
 };
 
 enum class TrunkMessage : uint8_t
@@ -187,11 +195,28 @@ bool RelayAgree(const Key &own_private, const Key &other_public, Key &shared);
 std::string MakeRelayAccessKey();
 /** What may be an access key: 16 to 64 characters of base64url. */
 bool ValidRelayAccessKey(const std::string &text);
+/** What a relay keeps of an access key: SHA-256 of it, base64url. The key itself is not needed. */
+std::string RelayAccessKeyHash(const std::string &key);
 struct RelayAccessKey
 {
-	std::string key;
-	/** Whom it is for, as its owner wrote it; it may go into the relay's log, the key never does. */
+	/** RelayAccessKeyHash() of the key. */
+	std::string hash;
+	/** Whom it is for, as its owner wrote it ("Ko-fi: Ann"). */
 	std::string name;
+	/** Seconds since 1970 after which it lets no new session in; 0: never. */
+	uint64_t expires = 0;
+};
+/** What sessions with one access key used (since the relay started): for its owner, not for a log. */
+struct RelayKeyUsage
+{
+	std::string hash;
+	uint64_t sessions = 0;
+	/** Connected, in seconds. */
+	uint64_t seconds = 0;
+	uint64_t bytes_from_host = 0;
+	uint64_t bytes_to_guests = 0;
+	/** Seconds since 1970 of the last time a session with it was connected; 0: not yet. */
+	uint64_t last_used = 0;
 };
 
 struct RelaySessionKeys
@@ -240,15 +265,19 @@ struct RelayConfig
 	uint32_t guests_without_host_ms = 20000;
 	/** A guest that has been silent this long is let go, and the host is told. */
 	uint32_t guest_timeout_ms = 20000;
-	/** At most this many guests at once, on their way in or in. */
+	/** At most this many guests at once, on their way in or in, of all sessions together. */
 	size_t max_peers = 64;
+	/** At most this many sharing sessions at once. */
+	size_t max_sessions = 32;
 	/** What the relay says it is, for the host's log. */
 	std::string version;
 };
 
 struct RelayStatus
 {
+	/** Some host is connected; how many sharing sessions are. */
 	bool host = false;
+	size_t sessions = 0;
 	/** Guests that are in, and those of them in a web browser. */
 	size_t guests = 0;
 	size_t browsers = 0;
@@ -286,17 +315,24 @@ class Relay
 		const Key &Identity() const { return identity_public; }
 		/**
 		 * Who may use the relay from now on. A session whose access key is no longer among
-		 * them ends at once: its host is told, and its guests are let go.
+		 * them ends at once: its host is told, and its guests are let go. A key that has run
+		 * out lets no new session in; the one that runs goes on until it ends.
 		 */
 		void SetAccess(bool open, const std::vector<RelayAccessKey> &keys);
+		/** What the sessions of each access key used since the start. */
+		std::vector<RelayKeyUsage> Usage();
 
 		/** Outgoing packet loss for tests: to the host and to the guests alike. */
 		void SetSimulatedLoss(double probability, uint32_t seed = 1) { socket.SetSimulatedLoss(probability, seed); }
 
 	private:
+		struct Session;
+
 		struct Peer
 		{
 			uint32_t id = 0;
+			/** The sharing session it belongs to; it goes when that does. */
+			Session *session = nullptr;
 			/** Not 0: a guest in a web browser, under this id at the gateway. */
 			uint64_t web_peer = 0;
 			Address addr;
@@ -326,6 +362,56 @@ class Relay
 			bool behind_told = false;
 		};
 
+		/** The last few seconds of a session's picture, to send again what a guest lost. */
+		struct CachedFrame
+		{
+			uint16_t count = 0;
+			std::vector<std::shared_ptr<const std::vector<uint8_t>>> fragments;
+		};
+		/** Fragments asked of the host that the relay did not have, and the guests that wait for them. */
+		struct Asked
+		{
+			uint64_t at_ms = 0;
+			std::vector<uint32_t> peers;
+		};
+
+		/** One sharing session: its trunk to the host, and what the relay keeps for it. */
+		struct Session
+		{
+			/** The trunk: RelayData carries it as conn_id. A host that comes back gets a new one. */
+			uint32_t trunk_id = 0;
+			/** The host's own number of its sharing session (RelayHello). */
+			uint64_t host_session = 0;
+			Address host_addr;
+			HandshakeNonce host_nonce{};
+			RelaySessionKeys keys;
+			uint64_t counter = 0;
+			ReplayWindow replay;
+			std::vector<uint8_t> welcome;
+			bool up = false;
+			uint64_t rx_ms = 0;
+			/** When the trunk went quiet, for letting the guests go; 0 while it is up. */
+			uint64_t down_ms = 0;
+			/** The access key it came with (RelayAccessKeyHash()); empty: none. */
+			std::string access;
+			uint64_t counted_ms = 0;
+			// The invite's key, from the host's keepalives
+			bool have_secret = false;
+			Secret secret{};
+			Key hello_key{};
+			Key welcome_key{};
+			std::map<uint32_t, CachedFrame> video;
+			std::deque<uint32_t> video_order;
+			size_t video_bytes = 0;
+			std::map<uint64_t, Asked> asked; // frame << 16 | fragment
+			uint64_t asked_cleaned_ms = 0;
+			// Browsers whose notes came through this session's host
+			std::deque<uint64_t> web_seen;
+			std::string answers_text;
+			bool answers_dirty = false;
+			uint64_t answers_sent_ms = 0;
+		};
+
 		/** Things to do once the lock is released. */
 		struct Deferred
 		{
@@ -334,31 +420,57 @@ class Relay
 			bool answers_changed = false;
 		};
 
+		/**
+		 * Hellos that were answered and whose host has not yet sent anything under the new keys.
+		 * Only that makes the connection a trunk: a hello copied off the network and sent again
+		 * (it carries nothing fresh) gets an answer, but changes nothing.
+		 */
+		struct PendingTrunk
+		{
+			HandshakeNonce host_nonce{};
+			uint32_t id = 0;
+			uint64_t session = 0;
+			RelaySessionKeys keys;
+			std::vector<uint8_t> welcome;
+			uint64_t created_ms = 0;
+			std::string access;
+		};
+
 		void ThreadMain();
 		void Fire(Deferred &d);
 		void HandlePacket(const uint8_t *data, size_t size, const Address &from, uint64_t now_ms, Deferred &d);
 		void HandleTrunkHello(const uint8_t *data, size_t size, const Address &from, uint64_t now_ms, Deferred &d);
-		void HandleTrunkMessage(const uint8_t *data, size_t size, uint64_t now_ms, Deferred &d);
+		/** The connection is a session's trunk from now on: the same session's again, or a new one. */
+		Session *TakeTrunk(const PendingTrunk &p, const Address &from, uint64_t now_ms, Deferred &d);
+		void HandleTrunkMessage(Session &s, const uint8_t *data, size_t size, uint64_t now_ms, Deferred &d);
 		void HandleGuestHello(const uint8_t *data, size_t size, const PacketHeader &header, const Address &from, uint64_t now_ms);
 		/** A packet of a guest that is known to come from it, at most kMaxPayload. */
 		void FromGuest(Peer &p, PacketType type, const uint8_t *payload, size_t size, uint64_t now_ms);
 		void HandleNack(Peer &p, const uint8_t *payload, size_t size, uint64_t now_ms);
 		void Tick(uint64_t now_ms, Deferred &d);
+		void TickSession(Session &s, uint64_t now_ms, Deferred &d);
 
-		bool SendTrunk(const std::vector<uint8_t> &message);
+		bool SendTrunk(Session &s, const std::vector<uint8_t> &message);
 		/** A packet to a guest that the host has let in. */
 		void SendToPeer(Peer &p, PacketType type, const uint8_t *payload, size_t size, uint64_t now_ms);
 		void SendRaw(Peer &p, const uint8_t *data, size_t size);
 		/** What a guest's place is to get of the picture: false while a browser cannot keep up. */
 		bool VideoFor(Peer &p, PacketType type, const uint8_t *payload, size_t size, uint64_t now_ms);
-		void KeepFragment(const uint8_t *payload, size_t size, uint32_t skip_peer, uint64_t now_ms);
-		void TellHostGone(uint32_t peer);
+		void KeepFragment(Session &s, const uint8_t *payload, size_t size, uint32_t skip_peer, uint64_t now_ms);
+		void TellHostGone(Peer &p);
 		void RemovePeer(uint32_t id);
-		void DropAllPeers(Deferred &d, const std::string &why);
-		Peer *FindByNonce(const HandshakeNonce &nonce);
+		void DropPeers(Session &s);
+		/** The session ends here: its guests go, and nothing more is taken from its host. */
+		void EndSession(Session *s);
+		Session *FindSession(uint32_t trunk_id);
+		Peer *FindByNonce(const Session &s, const HandshakeNonce &nonce);
 		Peer *FindByWebPeer(uint64_t web_peer);
-		Peer *NewPeer(uint64_t now_ms);
-		void SetSecret(const Secret &secret);
+		Peer *NewPeer(Session &s, uint64_t now_ms);
+		void SetSecret(Session &s, const Secret &secret);
+		/** Whether an access key lets a new session in now, and why not. */
+		bool AccessAllows(const std::string &hash, uint64_t now_unix, TrunkRefusal &refusal) const;
+		/** Counts a session's connected time to its key. */
+		void CountTime(Session &s, uint64_t now_ms);
 
 		// The gateway's thread
 		void OnWebMessage(uint64_t web_peer, const uint8_t *data, size_t size);
@@ -375,79 +487,24 @@ class Relay
 		Key identity_public{};
 
 		std::mutex mutex;
-		// The trunk, all with the mutex
-		bool trunk_up = false;
-		Address host_addr;
-		HandshakeNonce host_nonce{};
-		uint32_t trunk_id = 0;
-		uint64_t host_session = 0;
-		RelaySessionKeys trunk_keys;
-		uint64_t trunk_counter = 0;
-		ReplayWindow trunk_replay;
-		uint64_t trunk_rx_ms = 0;
-		/** When the trunk went down, for letting its guests go; 0 while it is up or there are none. */
-		uint64_t trunk_down_ms = 0;
-		std::vector<uint8_t> trunk_welcome;
-		/** The access key the trunk's host came with (empty: none). */
-		std::string trunk_access;
-		// Who may use the relay (SetAccess()), with the mutex
+		// Everything below with the mutex
+		std::vector<std::unique_ptr<Session>> sessions;
+		std::vector<PendingTrunk> pending_trunks;
+		// Who may use the relay (SetAccess())
 		bool open = false;
-		std::map<std::string, std::string> access; // key -> name
-		/** Handshakes worked on in the current second: each costs a key agreement. */
+		std::map<std::string, RelayAccessKey> access; // by hash
+		std::map<std::string, RelayKeyUsage> usage;   // by hash
+		/** Hellos of hosts worked on in the current second: each costs a key agreement. */
 		uint32_t handshakes = 0;
 		uint64_t handshakes_second = 0;
-		/** Who a key is for, for the log: never the key itself. */
-		std::string AccessName(const std::string &key) const;
-		/**
-		 * Hellos that were answered and whose host has not yet sent anything under the new keys.
-		 * Only that makes the connection the trunk: a hello copied off the network and sent again
-		 * (it carries nothing fresh) gets an answer, but changes nothing.
-		 */
-		struct PendingTrunk
-		{
-			HandshakeNonce host_nonce{};
-			uint32_t id = 0;
-			uint64_t session = 0;
-			RelaySessionKeys keys;
-			std::vector<uint8_t> welcome;
-			uint64_t created_ms = 0;
-			std::string access;
-		};
-		std::vector<PendingTrunk> pending_trunks;
-		/** The trunk is this pending one from now on. */
-		void TakeTrunk(const PendingTrunk &p, const Address &from, uint64_t now_ms, Deferred &d);
-		uint64_t asked_cleaned_ms = 0;
-		bool have_secret = false;
-		Secret secret{};
-		Key hello_key{};
-		Key welcome_key{};
 
 		std::map<uint32_t, std::unique_ptr<Peer>> peers;
 		std::deque<HandshakeNonce> seen_nonces;
 
-		/** The last few seconds of the picture, to send again what a guest lost. */
-		struct CachedFrame
-		{
-			uint16_t count = 0;
-			std::vector<std::shared_ptr<const std::vector<uint8_t>>> fragments;
-		};
-		std::map<uint32_t, CachedFrame> video;
-		std::deque<uint32_t> video_order;
-		size_t video_bytes = 0;
-		/** Fragments asked of the host that the relay did not have, and the guests that wait for them. */
-		struct Asked
-		{
-			uint64_t at_ms = 0;
-			std::vector<uint32_t> peers;
-		};
-		std::map<uint64_t, Asked> asked; // frame << 16 | fragment
-
 		// Guests in a web browser: web is set before the thread starts and lives until it has ended
 		std::unique_ptr<WebGateway> web;
-		std::deque<uint64_t> web_seen;
-		std::string answers_text;
-		bool answers_dirty = false;
-		uint64_t answers_sent_ms = 0;
+		/** Which session a browser's note came through: the browser joins that one. */
+		std::map<uint64_t, Session *> web_sessions;
 		std::vector<std::pair<uint64_t, uint64_t>> web_closing; // gateway id, when
 
 		StunResolver stun_resolver;

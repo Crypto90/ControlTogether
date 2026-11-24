@@ -105,6 +105,12 @@ class QmlSettings : public QObject
     Q_PROPERTY(QString coplayAddress READ coplayAddress WRITE setCoplayAddress NOTIFY coplayChanged)
     /** The key of a relay of the user's own; empty: none. */
     Q_PROPERTY(QString coplayRelay READ coplayRelay WRITE setCoplayRelay NOTIFY coplayChanged)
+    /** Which relay: 0 none, 1 the project's (for supporters), 2 the user's own. */
+    Q_PROPERTY(int coplayRelayMode READ coplayRelayMode WRITE setCoplayRelayMode NOTIFY coplayChanged)
+    /** The supporter's key for the project's relay. */
+    Q_PROPERTY(QString coplayRelayKey READ coplayRelayKey WRITE setCoplayRelayKey NOTIFY coplayChanged)
+    /** Whether this build knows the project's relay. */
+    Q_PROPERTY(bool coplayProjectRelayOffered READ coplayProjectRelayOffered CONSTANT)
     /** Why the relay key does not work, or empty. */
     Q_PROPERTY(QString coplayRelayProblem READ coplayRelayProblem NOTIFY coplayChanged)
     /** "relay.example.org:9410" while a working relay key is set, else empty. */
@@ -683,6 +689,11 @@ public:
     QString coplayRelay() const;
     void setCoplayRelay(const QString &relay);
     QString coplayRelayProblem() const;
+    int coplayRelayMode() const;
+    void setCoplayRelayMode(int mode);
+    QString coplayRelayKey() const;
+    void setCoplayRelayKey(const QString &key);
+    bool coplayProjectRelayOffered() const;
     QString coplayRelayAddress() const;
     QString coplayName() const;
     void setCoplayName(const QString &name);

@@ -151,8 +151,10 @@ class SdeckHapticsWorker;
 		QString coplay_secret;
 		QString coplay_name;
 		QString coplay_address;
-		/** A relay of the host's own: the key it printed; empty for none (coplay/relay.h). */
+		/** The relay's link with its access key; empty for none (coplay/relay.h). */
 		QString coplay_relay;
+		/** It is the project's relay: if it turns the host away, the session goes on without it. */
+		bool coplay_relay_project = false;
 		QString coplay_stun_server;
 		QString coplay_meet_server;
 		/** Guests may put the console to sleep when they leave. */
@@ -602,6 +604,8 @@ class StreamSession : public QObject
 		/** The name the others know us by. */
 		QString CoPlayOwnName() const;
 		void CoPlayOnSharingStarted();
+		/** The project's relay was given up: the invites lead to this computer again, and the host is told why. */
+		void CoPlayCheckRelayGone();
 		QString CoPlayInviteFor(const QString &host) const;
 		void CoPlayOnHaptics(uint8_t *buf, size_t buf_size);
 		// A console on a capture card: the guests get the card's picture and sound

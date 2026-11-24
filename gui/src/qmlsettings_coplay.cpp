@@ -67,18 +67,11 @@ void QmlSettings::setCoplayAddress(const QString &address)
     emit coplayChanged();
 }
 
-/** The relay in the settings, if one is set and its key works. */
+/** The relay that is chosen in the settings (the project's or the user's own), if it can be used. */
 static bool RelayInSettings(Settings *settings, coplay::RelayLink &key, QString *problem = nullptr)
 {
-    const QString text = settings->GetCoPlayRelay().trimmed();
-    if (text.isEmpty())
-        return false;
-    std::string error;
-    if (coplay::DecodeRelayLink(text.toStdString(), key, &error))
-        return true;
-    if (problem)
-        *problem = QString::fromStdString(error);
-    return false;
+    const QString link = settings->GetCoPlayRelayLink(nullptr, problem);
+    return !link.isEmpty() && coplay::DecodeRelayLink(link.toStdString(), key, nullptr);
 }
 
 QString QmlSettings::coplayRelay() const
@@ -97,13 +90,55 @@ void QmlSettings::setCoplayRelay(const QString &relay)
     emit coplayChanged();
 }
 
+int QmlSettings::coplayRelayMode() const
+{
+    const int mode = settings->GetCoPlayRelayMode();
+    // A build without the project's relay never shows it chosen
+    return mode == 1 && !CoPlayProjectRelayOffered() ? 0 : mode;
+}
+
+void QmlSettings::setCoplayRelayMode(int mode)
+{
+    if (mode == settings->GetCoPlayRelayMode())
+        return;
+    settings->SetCoPlayRelayMode(mode);
+    emit coplayChanged();
+}
+
+QString QmlSettings::coplayRelayKey() const
+{
+    return settings->GetCoPlayRelayKey();
+}
+
+void QmlSettings::setCoplayRelayKey(const QString &key)
+{
+    QString text = key;
+    text.remove(QLatin1Char(' ')).remove(QLatin1Char('\n')).remove(QLatin1Char('\r')).remove(QLatin1Char('\t'));
+    if (text == settings->GetCoPlayRelayKey())
+        return;
+    settings->SetCoPlayRelayKey(text);
+    emit coplayChanged();
+}
+
+bool QmlSettings::coplayProjectRelayOffered() const
+{
+    return CoPlayProjectRelayOffered();
+}
+
 QString QmlSettings::coplayRelayProblem() const
 {
     coplay::RelayLink key;
     QString problem;
-    if (RelayInSettings(settings, key, &problem) || settings->GetCoPlayRelay().trimmed().isEmpty())
+    if (RelayInSettings(settings, key, &problem))
         return QString();
-    return tr("This is not a relay's link (%1). Copy the whole link the relay printed, starting with psrpt-relay://. Until then, friends join this computer directly.").arg(problem);
+    const int mode = coplayRelayMode();
+    if (mode == 1)
+        return settings->GetCoPlayRelayKey().trimmed().isEmpty()
+            ? tr("Paste your supporter key. Until then, friends join this computer directly.")
+            : tr("This is not a supporter key. Copy the whole key you were given. Until then, friends join this computer directly.");
+    if (mode == 2 && !settings->GetCoPlayRelay().trimmed().isEmpty())
+        return tr("This is not a relay's link (%1). Copy the whole link the relay printed, starting with psrpt-relay://. Until then, friends join this computer directly.").arg(problem);
+    return QString();
 }
 
 QString QmlSettings::coplayRelayAddress() const

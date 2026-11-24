@@ -192,6 +192,12 @@ target_include_directories(chiaki PRIVATE include)
 # Forks may register their own at dev.twitch.tv and set it here or with -DPSRPT_TWITCH_CLIENT_ID=...
 set(PSRPT_TWITCH_CLIENT_ID "r6c2otmrwul0sevqxk9nb9fzmnlkwk" CACHE STRING "Client id of the app at Twitch (dev.twitch.tv), for logging in")
 target_compile_definitions(chiaki PRIVATE PSRPT_TWITCH_CLIENT_ID="${PSRPT_TWITCH_CLIENT_ID}")
+# The project's relay for supporters (docs/relay-operator.md): where it is, and its identity, the
+# public half of its key pair, which "psrpt-relay link" prints at the end of its link. The Host page
+# offers it only with both; forks leave the address empty, or set their own.
+set(PSRPT_RELAY_ADDRESS "relay.gamernova.net:9410" CACHE STRING "host:port of the project's relay for supporters; empty: not offered")
+set(PSRPT_RELAY_IDENTITY "" CACHE STRING "The identity of the project's relay (the last part of its link); empty: not offered")
+target_compile_definitions(chiaki PRIVATE PSRPT_RELAY_ADDRESS="${PSRPT_RELAY_ADDRESS}" PSRPT_RELAY_IDENTITY="${PSRPT_RELAY_IDENTITY}")
 # Nayuki's QR code generator (MIT): the code to the room on the Play with us scene
 target_include_directories(chiaki PRIVATE ${CMAKE_SOURCE_DIR}/third-party/qrcodegen)
 

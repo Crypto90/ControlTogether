@@ -1384,8 +1384,15 @@ DialogView {
                                 }
                             }
 
-                            // A relay of the host's own (docs/relay.md): for an upload too small for everybody
+                            // A relay (docs/relay.md): for an upload too small for everybody. None, the
+                            // project's for supporters, or a server of the host's own.
                             C.Card {
+                                id: relayCard
+                                readonly property bool offered: !!Chiaki.settings.coplayProjectRelayOffered
+                                /** 0 none, 1 the project's, 2 the host's own (the setting) */
+                                readonly property int mode: Chiaki.settings.coplayRelayMode || 0
+                                /** The choices on screen: the project's only where this build knows it */
+                                readonly property var modes: offered ? [0, 1, 2] : [0, 2]
                                 Layout.fillWidth: true
                                 radius: 16
                                 implicitHeight: relayColumn.implicitHeight + 26
@@ -1427,7 +1434,7 @@ DialogView {
 
                                             Label {
                                                 Layout.fillWidth: true
-                                                text: qsTr("Your own relay")
+                                                text: qsTr("Relay")
                                                 color: C.Theme.text
                                                 font.pixelSize: 14
                                                 font.weight: Font.Bold
@@ -1438,13 +1445,38 @@ DialogView {
                                                 wrapMode: Text.WordWrap
                                                 color: C.Theme.textDim
                                                 font.pixelSize: 12
-                                                text: qsTr("For a small upload: a server of yours sends the game to every friend, so this computer sends it only once.")
+                                                text: relayCard.mode === 1
+                                                      ? qsTr("For supporters of the project: its server sends the game to every friend, so this computer sends it only once, and the room holds up to 16 friends.")
+                                                      : relayCard.mode === 2
+                                                        ? qsTr("A server of yours sends the game to every friend, so this computer sends it only once, and the room holds up to 16 friends.")
+                                                        : qsTr("Friends join this computer directly, and its upload carries them all. A relay helps when it cannot.")
                                             }
                                         }
                                     }
 
+                                    C.Segmented {
+                                        Layout.fillWidth: true
+                                        model: relayCard.offered ? [qsTr("Off"), qsTr("The project's relay"), qsTr("Your own relay")]
+                                                                 : [qsTr("Off"), qsTr("Your own relay")]
+                                        currentIndex: Math.max(0, relayCard.modes.indexOf(relayCard.mode))
+                                        onActivated: (index) => Chiaki.settings.coplayRelayMode = relayCard.modes[index]
+                                    }
+
+                                    // The project's relay: the supporter's key
                                     C.Field {
                                         Layout.fillWidth: true
+                                        visible: relayCard.mode === 1
+                                        Accessible.name: qsTr("Supporter key")
+                                        hint: qsTr("Your supporter key")
+                                        echoMode: readOnly ? TextInput.Password : TextInput.Normal
+                                        text: Chiaki.settings.coplayRelayKey || ""
+                                        onEditingFinished: Chiaki.settings.coplayRelayKey = text
+                                    }
+
+                                    // The host's own relay: the link it printed, with its access key
+                                    C.Field {
+                                        Layout.fillWidth: true
+                                        visible: relayCard.mode === 2
                                         Accessible.name: qsTr("Relay link")
                                         hint: qsTr("Paste the link your relay printed: psrpt-relay://…")
                                         echoMode: Chiaki.settings.streamerMode && readOnly ? TextInput.Password : TextInput.Normal
@@ -1454,23 +1486,34 @@ DialogView {
 
                                     Label {
                                         Layout.fillWidth: true
-                                        visible: text.length > 0
+                                        visible: relayCard.mode !== 0 && text.length > 0
                                         wrapMode: Text.WordWrap
                                         font.pixelSize: 12
                                         color: (Chiaki.settings.coplayRelayProblem || "").length > 0 ? "#ffb4a2" : "#9ff0cc"
                                         text: (Chiaki.settings.coplayRelayProblem || "").length > 0 ? Chiaki.settings.coplayRelayProblem
-                                              : dialog.relayAddress.length > 0
-                                                ? qsTr("Friends join through your relay at %1. Empty the field to have them join this computer again.").arg(dialog.relayAddress)
-                                                : ""
+                                              : relayCard.mode === 1
+                                                ? qsTr("Friends join through the project's relay. If it does not take the key, they join this computer directly.")
+                                                : dialog.relayAddress.length > 0
+                                                  ? qsTr("Friends join through your relay at %1.").arg(dialog.relayAddress)
+                                                  : ""
                                     }
 
                                     C.TextLink {
+                                        visible: relayCard.mode === 1
+                                        text: qsTr("Get a key: support the project")
+                                        iconName: "external"
+                                        onClicked: Qt.openUrlExternally("https://ko-fi.com/crypto90")
+                                    }
+
+                                    C.TextLink {
+                                        visible: relayCard.mode === 2
                                         text: dialog.relayAddress.length > 0 ? qsTr("How the relay works…") : qsTr("Set up a relay…")
                                         iconName: "external"
                                         onClicked: Qt.openUrlExternally("https://github.com/Crypto90/PSRemotePlayTogether/blob/main/docs/relay.md")
                                     }
                                 }
                             }
+
                         }
                     }
 

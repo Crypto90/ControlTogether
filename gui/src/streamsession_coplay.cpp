@@ -134,6 +134,11 @@ struct CoPlayState
 	QString invite_address; // what the user wants in the invite, if anything
 	/** A relay of the host's own: every invite leads there, and its address replaces this computer's. */
 	QString relay_host;
+	/** The project's relay, which the session goes on without if it turns the host away. */
+	bool relay_project = false;
+	/** What the invites name without a relay: this computer's port and the address the user set. */
+	uint16_t own_port = 0;
+	QString own_address;
 	QString invite_lan;
 	QString stun_server;
 	// Joining without a forwarded port: whether a meeting point is asked, and what
@@ -496,7 +501,10 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 	coplay->meet_on = config.meet.Enabled();
 	coplay->invite_meet = CoPlayMeet::InviteValue(connect_info.coplay_meet_server);
 	callbacks.on_reach_changed = [this] {
-		QMetaObject::invokeMethod(this, [this] { emit CoPlayChanged(); }, Qt::QueuedConnection);
+		QMetaObject::invokeMethod(this, [this] {
+			CoPlayCheckRelayGone();
+			emit CoPlayChanged();
+		}, Qt::QueuedConnection);
 	};
 	// A guest that leaves may send the console to sleep, if the host has said so
 	config.guests_may_sleep = connect_info.coplay_guests_may_sleep;
@@ -543,6 +551,9 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 				config.relay.host.c_str(), static_cast<unsigned>(config.relay.port));
 			// The relay's upload carries a larger room
 			config.max_guests = static_cast<size_t>(std::clamp(connect_info.coplay_max_guests, 1, static_cast<int>(coplay::kMaxGuests)));
+			// The project's relay may turn a key away: the session goes on without it then
+			config.relay_fallback = connect_info.coplay_relay_project;
+			coplay->relay_project = connect_info.coplay_relay_project;
 		}
 		else
 		{
@@ -618,6 +629,8 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 	coplay->invite_port = config.port;
 	coplay->invite_address = connect_info.coplay_address.trimmed();
 	coplay->stun_server = connect_info.coplay_stun_server;
+	coplay->own_port = config.port;
+	coplay->own_address = coplay->invite_address;
 	if(config.relay.Valid())
 	{
 		// Every invite names the relay: this computer's own port lets nobody in now
@@ -1138,12 +1151,43 @@ QString StreamSession::GetCoPlayInviteWeb() const
 		coplay::WebStunForLink(coplay->stun_server.toStdString())));
 }
 
+void StreamSession::CoPlayCheckRelayGone()
+{
+	// The project's relay turned the key away (or did not answer): the session goes on without it,
+	// and the invites lead to this computer again
+	if(!IsCoPlayHosting() || coplay->relay_host.isEmpty() || !coplay->host->Reach().relay_fallback)
+		return;
+	const coplay::HostReach reach = coplay->host->Reach();
+	{
+		QMutexLocker locker(&coplay->mutex);
+		coplay->relay_host.clear();
+		coplay->invite_port = coplay->own_port;
+		coplay->invite_address = coplay->own_address;
+		const QString local = QString::fromStdString(coplay::GuessLocalAddress());
+		coplay->invite_lan = CoPlayInviteFor(local.isEmpty() ? QStringLiteral("127.0.0.1") : local);
+		coplay->invite = coplay->invite_address.isEmpty() ? coplay->invite_lan : CoPlayInviteFor(coplay->invite_address);
+	}
+	// This computer's upload carries no larger room; who is in stays
+	if(coplay->host->MaxGuests() > coplay::kMaxGuestsOlderApps)
+		SetCoPlayMaxGuests(static_cast<int>(coplay::kMaxGuestsOlderApps));
+	// Friends elsewhere need this computer's address on the internet now
+	CoPlayOnSharingStarted();
+	const auto refusal = static_cast<coplay::TrunkRefusal>(reach.relay_refusal);
+	const bool key = refusal == coplay::TrunkRefusal::KeyNeeded || refusal == coplay::TrunkRefusal::KeyRefused
+		|| refusal == coplay::TrunkRefusal::KeyExpired;
+	CHIAKI_LOGW(GetChiakiLog(), "Play Together: the relay cannot be used (%s); guests join this computer directly",
+		reach.relay_error.c_str());
+	emit CoPlayNotice(key
+		? tr("This key is not valid or has run out, so the project's relay is not used. Your friends join this computer directly; your invites and room work as before.")
+		: tr("The project's relay cannot be used right now (%1). Your friends join this computer directly; your invites and room work as before.").arg(QString::fromStdString(reach.relay_error)));
+}
+
 QString StreamSession::GetCoPlayReachText() const
 {
 	if(!IsCoPlayHosting())
 		return QString();
 	const coplay::HostReach reach = coplay->host->Reach();
-	if(reach.relay != coplay::RelayState::Off)
+	if(reach.relay != coplay::RelayState::Off && !reach.relay_fallback)
 	{
 		const QString relay = QString::fromStdString(reach.public_address);
 		switch(reach.relay)
@@ -1157,6 +1201,10 @@ QString StreamSession::GetCoPlayReachText() const
 						return tr("Your relay at %1 needs an access key. Paste the link with the key its owner gave you; until then nobody can join.").arg(relay);
 					case coplay::TrunkRefusal::KeyRefused:
 						return tr("Your relay at %1 did not accept this access key, or it was revoked. Ask its owner for a new link; until then nobody can join.").arg(relay);
+					case coplay::TrunkRefusal::KeyExpired:
+						return tr("The access key for your relay at %1 has run out. Ask its owner for a new one; until then nobody can join.").arg(relay);
+					case coplay::TrunkRefusal::Full:
+						return tr("Your relay at %1 serves as many sessions as it takes right now. The app keeps trying; nobody can join until then.").arg(relay);
 					case coplay::TrunkRefusal::Busy:
 						return tr("Your relay at %1 serves another session right now. The app keeps trying; nobody can join until then.").arg(relay);
 					case coplay::TrunkRefusal::Version:
@@ -1191,7 +1239,7 @@ bool StreamSession::GetCoPlayReachGood() const
 	if(!IsCoPlayHosting())
 		return false;
 	const coplay::HostReach reach = coplay->host->Reach();
-	if(reach.relay != coplay::RelayState::Off)
+	if(reach.relay != coplay::RelayState::Off && !reach.relay_fallback)
 		return reach.relay == coplay::RelayState::Ok;
 	if(!coplay->meet_on)
 		return false;

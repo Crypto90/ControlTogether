@@ -84,13 +84,16 @@ bool Host::Start(std::string *error)
 {
 	if(running)
 		return true;
-	// With a relay this socket only talks to the relay: any free port does, nothing has to reach it
-	if(!socket.Bind(config.relay.Valid() ? 0 : config.port, error))
+	// With a relay this socket only talks to the relay: any free port does, nothing has to reach it.
+	// Unless the session may go on without the relay: then guests may come to it after all.
+	const bool own_port = !config.relay.Valid() || config.relay_fallback;
+	if(!socket.Bind(own_port ? config.port : 0, error) && (!config.relay.Valid() || !socket.Bind(0, error)))
 		return false;
 	stop_requested = false;
 	running = true;
 	meet_on = config.meet.Enabled();
 	relay_on = config.relay.Valid();
+	relay_fell_back = false;
 	if(relay_on)
 	{
 		std::lock_guard<std::mutex> lock(mutex);
@@ -116,8 +119,9 @@ bool Host::Start(std::string *error)
 				stun_resolver.Start(config.meet.stun_servers);
 		}
 		// Friends in a web browser find the host through the meeting point as well; with a
-		// relay they connect to the relay, which has a gateway of its own
-		if(config.web.enabled && !relay_on)
+		// relay they connect to the relay, which has a gateway of its own (and this one waits
+		// for the session going on without the relay)
+		if(config.web.enabled && (!relay_on || config.relay_fallback))
 		{
 			WebGateway::Callbacks wc;
 			wc.on_message = [this](uint64_t peer, const uint8_t *data, size_t size) { OnWebMessage(peer, data, size); };
@@ -125,7 +129,7 @@ bool Host::Start(std::string *error)
 			wc.on_answers_changed = [this]() { OnWebAnswers(); };
 			wc.on_log = callbacks.on_log;
 			web = config.web_factory ? config.web_factory(config.web, wc) : CreateWebGateway(config.web, wc);
-			web_on = web != nullptr;
+			web_on = web != nullptr && !relay_on;
 		}
 		// Before the network thread, which hands it the note; it asks nobody until it has one
 		meet_worker = std::make_unique<MeetWorker>(config.meet, config.secret, MeetRole::Host,
@@ -1214,6 +1218,14 @@ void Host::TickMeet(uint64_t now_ms, Deferred &d)
 HostReach Host::BuildReach()
 {
 	HostReach r;
+	// Gone on without the relay: the app says why
+	if(config.relay.Valid())
+	{
+		r.relay = trunk.state;
+		r.relay_error = trunk.error;
+		r.relay_refusal = trunk.refusal;
+		r.relay_fallback = relay_fell_back;
+	}
 	r.meet = meet_worker ? meet_worker->State() : MeetState::Off;
 	if(r.meet == MeetState::Failed)
 		r.meet_error = meet_worker->Error();
@@ -2242,6 +2254,9 @@ void Host::OnOtherNotes(const std::vector<std::string> &texts)
 
 void Host::OnWebAnswers()
 {
+	// With a relay, the relay answers browsers (this gateway only waits for going on without it)
+	if(relay_on)
+		return;
 	// On the gateway's own thread, which outlives this call: the gateway does too
 	WebGateway *gateway;
 	{

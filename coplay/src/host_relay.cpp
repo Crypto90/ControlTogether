@@ -48,7 +48,8 @@ void Host::StartRelay()
 	RandomBytes(reinterpret_cast<uint8_t *>(&trunk.session), sizeof(trunk.session));
 	if(!trunk.session)
 		trunk.session = 1;
-	NewTrunkAttempt(NowMs());
+	trunk.started_ms = NowMs();
+	NewTrunkAttempt(trunk.started_ms);
 	// From the start: the app shows the relay, not this computer
 	reach.relay = trunk.state;
 	reach.public_address = RelayText(config.relay);
@@ -224,6 +225,13 @@ void Host::TickRelay(uint64_t now_ms, Deferred &d)
 			trunk.refusal = 0;
 			NewTrunkAttempt(now_ms);
 		}
+		if(trunk.state == RelayState::Connecting && config.relay_fallback && !trunk.was_up
+			&& ElapsedMs(now_ms, trunk.started_ms) >= config.relay_fallback_ms)
+		{
+			trunk.error = "it does not answer";
+			FallBackFromRelay(now_ms, d, trunk.error);
+			return;
+		}
 		if(trunk.state == RelayState::Connecting)
 		{
 			if(ElapsedMs(now_ms, trunk.attempt_ms) >= kTrunkAddressMs && trunk.addresses.size() > 1)
@@ -279,6 +287,43 @@ void Host::TickRelay(uint64_t now_ms, Deferred &d)
 			d.reach_changed = true;
 		}
 	}
+}
+
+void Host::FallBackFromRelay(uint64_t now_ms, Deferred &d, const std::string &why)
+{
+	if(!relay_on)
+		return;
+	relay_on = false;
+	relay_fell_back = true;
+	trunk.state = RelayState::Failed;
+	if(trunk.error.empty())
+		trunk.error = why;
+	web_on = false;
+	// Guests it had through the relay are gone with it
+	std::vector<uint32_t> gone;
+	for(auto &entry : guests)
+	{
+		if(entry.second->relay_peer)
+			gone.push_back(entry.first);
+	}
+	for(uint32_t conn_id : gone)
+		RemoveGuest(conn_id, d, "left (the relay is no longer used)");
+	// From now on as without a relay: this computer's addresses at the meeting point, its own
+	// gateway for browsers
+	if(meet_on)
+	{
+		have_note = false;
+		meet_started_ms = now_ms;
+		stun = StunProbe();
+		if(!config.meet.stun_servers.empty())
+			stun_resolver.Start(config.meet.stun_servers);
+		d.relay_answers_set = true; // the relay's answers to browsers are of no use now
+		d.relay_answers.clear();
+	}
+	web_on = web != nullptr;
+	d.logs.push_back("The relay cannot be used (" + why + "): guests join this computer directly");
+	reach = BuildReach();
+	d.reach_changed = true;
 }
 
 void Host::TickMeetRelay(uint64_t now_ms, Deferred &d)
@@ -381,6 +426,16 @@ bool Host::HandleRelayPacket(const uint8_t *data, size_t size, const Address &fr
 				trunk.error = "it did not accept the access key in its link";
 				trunk.retry_ms = now_ms + kTrunkRefusedRetryMs;
 			}
+			else if(reason == static_cast<uint8_t>(TrunkRefusal::KeyExpired))
+			{
+				trunk.error = "the access key in its link has run out";
+				trunk.retry_ms = now_ms + kTrunkRefusedRetryMs;
+			}
+			else if(reason == static_cast<uint8_t>(TrunkRefusal::Full))
+			{
+				trunk.error = "it serves as many sessions as it takes right now";
+				trunk.retry_ms = now_ms + kTrunkBusyRetryMs;
+			}
 			else
 			{
 				trunk.error = "it is of another version" + (version.empty() ? std::string() : " (" + version + ")")
@@ -389,6 +444,9 @@ bool Host::HandleRelayPacket(const uint8_t *data, size_t size, const Address &fr
 					+ std::to_string(kRelayVersion) + ": update the relay to the app's version";
 				trunk.retry_ms = now_ms + kTrunkRefusedRetryMs;
 			}
+			// Where that is allowed, the session goes on without the relay
+			if(config.relay_fallback)
+				FallBackFromRelay(now_ms, d, trunk.error);
 			return true;
 		}
 		HandshakeNonce relay_nonce{};
@@ -522,6 +580,8 @@ void Host::HandleTrunkMessage(const uint8_t *data, size_t size, uint64_t now_ms,
 			}
 			for(uint32_t conn_id : gone)
 				RemoveGuest(conn_id, d, "left (the relay's access key was revoked)");
+			if(config.relay_fallback)
+				FallBackFromRelay(now_ms, d, trunk.error);
 			break;
 		}
 		default:

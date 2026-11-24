@@ -77,6 +77,15 @@ bool ValidRelayAccessKey(const std::string &text)
 	return true;
 }
 
+std::string RelayAccessKeyHash(const std::string &key)
+{
+	uint8_t digest[32];
+	unsigned int len = 0;
+	if(EVP_Digest(key.data(), key.size(), digest, &len, EVP_sha256(), nullptr) != 1 || len != sizeof(digest))
+		return std::string();
+	return Base64UrlEncode(digest, sizeof(digest));
+}
+
 std::string EncodeRelayLink(const RelayLink &link)
 {
 	std::string host = link.host;
@@ -280,13 +289,47 @@ bool OpenRelayHello(const Key &hello_key, const uint8_t *packet, size_t size, st
 
 // ------------------------------------------------------------------ the relay
 
+static uint64_t UnixSeconds()
+{
+	return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::seconds>(
+		std::chrono::system_clock::now().time_since_epoch()).count());
+}
+
 Relay::Relay(const RelayConfig &config_in, const RelayCallbacks &callbacks)
 	: config(config_in), callbacks(callbacks)
 {
 	RelayPublicKey(config.identity, identity_public);
 	open = config.open;
 	for(const RelayAccessKey &k : config.access_keys)
-		access[k.key] = k.name;
+		access[k.hash] = k;
+}
+
+Relay::~Relay()
+{
+	Stop();
+}
+
+bool Relay::AccessAllows(const std::string &hash, uint64_t now_unix, TrunkRefusal &refusal) const
+{
+	if(open)
+		return true;
+	if(hash.empty())
+	{
+		refusal = TrunkRefusal::KeyNeeded;
+		return false;
+	}
+	auto it = access.find(hash);
+	if(it == access.end())
+	{
+		refusal = TrunkRefusal::KeyRefused;
+		return false;
+	}
+	if(it->second.expires && now_unix > it->second.expires)
+	{
+		refusal = TrunkRefusal::KeyExpired;
+		return false;
+	}
+	return true;
 }
 
 void Relay::SetAccess(bool open_now, const std::vector<RelayAccessKey> &keys)
@@ -297,41 +340,56 @@ void Relay::SetAccess(bool open_now, const std::vector<RelayAccessKey> &keys)
 		open = open_now;
 		access.clear();
 		for(const RelayAccessKey &k : keys)
-			access[k.key] = k.name;
-		auto allowed = [&](const std::string &key) { return open || (!key.empty() && access.count(key)); };
+			access[k.hash] = k;
+		// Taken back: no new session with it, and the one with it ends. Run out: no new one.
+		auto revoked = [&](const std::string &hash) { return !open && (hash.empty() || !access.count(hash)); };
 		pending_trunks.erase(std::remove_if(pending_trunks.begin(), pending_trunks.end(),
-			[&](const PendingTrunk &p) { return !allowed(p.access); }), pending_trunks.end());
-		if(trunk_id && !allowed(trunk_access))
+			[&](const PendingTrunk &p) { return revoked(p.access); }), pending_trunks.end());
+		std::vector<Session *> ended;
+		for(auto &s : sessions)
 		{
-			// Its key was revoked: the session ends here, and the host is told why
+			if(s->trunk_id && revoked(s->access))
+				ended.push_back(s.get());
+		}
+		for(Session *s : ended)
+		{
 			std::vector<uint8_t> m(1, static_cast<uint8_t>(TrunkMessage::Revoked));
-			SendTrunk(m);
-			SendTrunk(m);
-			d.logs.push_back("The access key of the session was revoked: it ends");
-			DropAllPeers(d, std::string());
-			trunk_up = false;
-			trunk_id = 0;
-			have_secret = false;
-			host_session = 0;
-			trunk_down_ms = 0;
-			answers_text.clear();
-			answers_dirty = false;
+			SendTrunk(*s, m);
+			SendTrunk(*s, m);
+			d.logs.push_back("An access key was revoked: the session that used it ends");
+			EndSession(s);
 		}
 	}
 	Fire(d);
 }
 
-std::string Relay::AccessName(const std::string &key) const
+std::vector<RelayKeyUsage> Relay::Usage()
 {
-	if(key.empty())
-		return std::string();
-	auto it = access.find(key);
-	return it == access.end() || it->second.empty() ? std::string("a key without a name") : "\"" + it->second + "\"";
+	std::lock_guard<std::mutex> lock(mutex);
+	const uint64_t now = NowMs();
+	for(auto &s : sessions)
+		CountTime(*s, now);
+	std::vector<RelayKeyUsage> out;
+	for(const auto &entry : usage)
+		out.push_back(entry.second);
+	return out;
 }
 
-Relay::~Relay()
+void Relay::CountTime(Session &s, uint64_t now_ms)
 {
-	Stop();
+	if(s.access.empty())
+		return;
+	RelayKeyUsage &u = usage[s.access];
+	u.hash = s.access;
+	if(s.up && s.counted_ms)
+	{
+		const uint64_t ms = ElapsedMs(now_ms, s.counted_ms);
+		u.seconds += ms / 1000;
+		s.counted_ms += ms - ms % 1000;
+		u.last_used = UnixSeconds();
+	}
+	else
+		s.counted_ms = now_ms;
 }
 
 bool Relay::Start(std::string *error)
@@ -373,8 +431,12 @@ void Relay::Stop()
 	socket.Close();
 	{
 		std::lock_guard<std::mutex> lock(mutex);
+		const uint64_t now = NowMs();
+		for(auto &s : sessions)
+			CountTime(*s, now);
 		peers.clear();
-		trunk_up = false;
+		sessions.clear();
+		web_sessions.clear();
 	}
 	running = false;
 }
@@ -382,27 +444,34 @@ void Relay::Stop()
 RelayStatus Relay::Status()
 {
 	std::lock_guard<std::mutex> lock(mutex);
-	RelayStatus s;
-	s.host = trunk_up;
+	RelayStatus st;
+	for(const auto &s : sessions)
+	{
+		if(s->up)
+		{
+			st.host = true;
+			st.sessions++;
+		}
+	}
 	for(const auto &entry : peers)
 	{
 		const Peer &p = *entry.second;
 		if(p.welcomed && !p.closing_ms)
 		{
-			s.guests++;
-			s.browsers += p.web_peer != 0;
+			st.guests++;
+			st.browsers += p.web_peer != 0;
 		}
 	}
 	Address seen = stun.Public();
 	if(seen.IsValid())
-		s.public_address = seen.ToString();
-	s.stun_gave_up = stun.GaveUp();
-	s.web = web != nullptr;
-	s.bytes_from_host = bytes_from_host;
-	s.bytes_to_guests = bytes_to_guests;
-	s.fragments_from_cache = fragments_from_cache;
-	s.fragments_asked = fragments_asked;
-	return s;
+		st.public_address = seen.ToString();
+	st.stun_gave_up = stun.GaveUp();
+	st.web = web != nullptr;
+	st.bytes_from_host = bytes_from_host;
+	st.bytes_to_guests = bytes_to_guests;
+	st.fragments_from_cache = fragments_from_cache;
+	st.fragments_asked = fragments_asked;
+	return st;
 }
 
 void Relay::ThreadMain()
@@ -446,20 +515,34 @@ void Relay::Fire(Deferred &d)
 		OnWebAnswers();
 }
 
-bool Relay::SendTrunk(const std::vector<uint8_t> &message)
+Relay::Session *Relay::FindSession(uint32_t trunk_id)
 {
-	if(!trunk_up)
+	if(!trunk_id)
+		return nullptr;
+	for(auto &s : sessions)
+	{
+		if(s->trunk_id == trunk_id)
+			return s.get();
+	}
+	return nullptr;
+}
+
+bool Relay::SendTrunk(Session &s, const std::vector<uint8_t> &message)
+{
+	if(!s.up || !s.trunk_id)
 		return false;
 	std::vector<uint8_t> packet;
-	if(!SealPacket(trunk_keys.relay_to_host, kRelayData, trunk_id, ++trunk_counter, message.data(), message.size(), packet,
+	if(!SealPacket(s.keys.relay_to_host, kRelayData, s.trunk_id, ++s.counter, message.data(), message.size(), packet,
 			kTrunkMaxPayload))
 		return false;
-	return socket.SendTo(packet.data(), packet.size(), host_addr);
+	return socket.SendTo(packet.data(), packet.size(), s.host_addr);
 }
 
 void Relay::SendRaw(Peer &p, const uint8_t *data, size_t size)
 {
 	bytes_to_guests += size;
+	if(p.session && !p.session->access.empty())
+		usage[p.session->access].bytes_to_guests += size;
 	if(p.web_peer)
 	{
 		if(web)
@@ -519,11 +602,11 @@ bool Relay::VideoFor(Peer &p, PacketType type, const uint8_t *payload, size_t si
 	return true;
 }
 
-Relay::Peer *Relay::FindByNonce(const HandshakeNonce &nonce)
+Relay::Peer *Relay::FindByNonce(const Session &s, const HandshakeNonce &nonce)
 {
 	for(auto &entry : peers)
 	{
-		if(!entry.second->web_peer && entry.second->guest_nonce == nonce)
+		if(entry.second->session == &s && !entry.second->web_peer && entry.second->guest_nonce == nonce)
 			return entry.second.get();
 	}
 	return nullptr;
@@ -539,7 +622,7 @@ Relay::Peer *Relay::FindByWebPeer(uint64_t web_peer)
 	return nullptr;
 }
 
-Relay::Peer *Relay::NewPeer(uint64_t now_ms)
+Relay::Peer *Relay::NewPeer(Session &s, uint64_t now_ms)
 {
 	if(peers.size() >= config.max_peers)
 		return nullptr;
@@ -548,6 +631,7 @@ Relay::Peer *Relay::NewPeer(uint64_t now_ms)
 	{
 		RandomBytes(reinterpret_cast<uint8_t *>(&p->id), sizeof(p->id));
 	} while(p->id == 0 || peers.count(p->id));
+	p->session = &s;
 	p->created_ms = now_ms;
 	p->last_rx_ms = now_ms;
 	Peer *raw = p.get();
@@ -555,13 +639,13 @@ Relay::Peer *Relay::NewPeer(uint64_t now_ms)
 	return raw;
 }
 
-void Relay::TellHostGone(uint32_t peer)
+void Relay::TellHostGone(Peer &p)
 {
 	std::vector<uint8_t> m;
 	ByteWriter w(m);
 	w.U8(static_cast<uint8_t>(TrunkMessage::Gone));
-	w.U32(peer);
-	SendTrunk(m);
+	w.U32(p.id);
+	SendTrunk(*p.session, m);
 }
 
 void Relay::RemovePeer(uint32_t id)
@@ -569,39 +653,59 @@ void Relay::RemovePeer(uint32_t id)
 	auto it = peers.find(id);
 	if(it == peers.end())
 		return;
-	if(it->second->web_peer)
-		web_closing.emplace_back(it->second->web_peer, NowMs() + kCloseDelayMs);
-	for(auto &a : asked)
+	Peer &p = *it->second;
+	if(p.web_peer)
+	{
+		web_closing.emplace_back(p.web_peer, NowMs() + kCloseDelayMs);
+		web_sessions.erase(p.web_peer);
+	}
+	for(auto &a : p.session->asked)
 		a.second.peers.erase(std::remove(a.second.peers.begin(), a.second.peers.end(), id), a.second.peers.end());
 	peers.erase(it);
 }
 
-void Relay::DropAllPeers(Deferred &d, const std::string &why)
+void Relay::DropPeers(Session &s)
 {
-	if(!peers.empty() && !why.empty())
-		d.logs.push_back(why);
 	std::vector<uint32_t> ids;
 	for(const auto &entry : peers)
-		ids.push_back(entry.first);
+	{
+		if(entry.second->session == &s)
+			ids.push_back(entry.first);
+	}
 	for(uint32_t id : ids)
 		RemovePeer(id);
-	video.clear();
-	video_order.clear();
-	video_bytes = 0;
-	asked.clear();
+	s.video.clear();
+	s.video_order.clear();
+	s.video_bytes = 0;
+	s.asked.clear();
 }
 
-void Relay::SetSecret(const Secret &s)
+void Relay::EndSession(Session *s)
 {
-	if(have_secret && s == secret)
+	CountTime(*s, NowMs());
+	DropPeers(*s);
+	for(auto it = web_sessions.begin(); it != web_sessions.end();)
+	{
+		if(it->second == s)
+			it = web_sessions.erase(it);
+		else
+			++it;
+	}
+	sessions.erase(std::remove_if(sessions.begin(), sessions.end(),
+		[s](const std::unique_ptr<Session> &x) { return x.get() == s; }), sessions.end());
+}
+
+void Relay::SetSecret(Session &s, const Secret &secret)
+{
+	if(s.have_secret && secret == s.secret)
 		return;
-	have_secret = true;
-	secret = s;
-	hello_key = DeriveHelloKey(s);
-	welcome_key = DeriveWelcomeKey(s);
+	s.have_secret = true;
+	s.secret = secret;
+	s.hello_key = DeriveHelloKey(secret);
+	s.welcome_key = DeriveWelcomeKey(secret);
 	// Browsers on their way in were answered under the old key
-	web_seen.clear();
-	answers_dirty = true;
+	s.web_seen.clear();
+	s.answers_dirty = true;
 }
 
 void Relay::HandlePacket(const uint8_t *data, size_t size, const Address &from, uint64_t now_ms, Deferred &d)
@@ -620,34 +724,41 @@ void Relay::HandlePacket(const uint8_t *data, size_t size, const Address &from, 
 	if(header.type == kRelayData)
 	{
 		std::vector<uint8_t> payload;
-		if(!trunk_id || header.conn_id != trunk_id)
+		Session *s = FindSession(header.conn_id);
+		if(!s)
 		{
-			// The first packet of a host that was answered: only the host with the relay key that
-			// sent that very hello can seal it, so the connection is the trunk from now on
+			// The first packet of a host that was answered: only the host with the relay's link that
+			// sent that very hello can seal it, so the connection is a trunk from now on
 			auto pending = std::find_if(pending_trunks.begin(), pending_trunks.end(),
 				[&](const PendingTrunk &p) { return p.id == header.conn_id; });
 			if(pending == pending_trunks.end()
 				|| !OpenPacket(pending->keys.host_to_relay, data, size, payload, kTrunkMaxDatagram))
 				return;
 			const PendingTrunk taken = *pending;
-			TakeTrunk(taken, from, now_ms, d);
+			pending_trunks.erase(pending);
+			s = TakeTrunk(taken, from, now_ms, d);
+			if(!s)
+				return;
 		}
-		else if(!OpenPacket(trunk_keys.host_to_relay, data, size, payload, kTrunkMaxDatagram))
+		else if(!OpenPacket(s->keys.host_to_relay, data, size, payload, kTrunkMaxDatagram))
 			return;
-		if(!trunk_replay.Accept(header.counter))
+		if(!s->replay.Accept(header.counter))
 			return;
 		// Authenticated and fresh: follow the host if its address changed
-		host_addr = from;
-		trunk_rx_ms = now_ms;
-		if(!trunk_up)
+		s->host_addr = from;
+		s->rx_ms = now_ms;
+		if(!s->up)
 		{
 			// It had gone quiet for a while (a network hiccup) and is back on the same connection
-			trunk_up = true;
-			trunk_down_ms = 0;
-			d.logs.push_back("The host is back");
+			s->up = true;
+			s->down_ms = 0;
+			s->counted_ms = now_ms;
+			d.logs.push_back("A host is back");
 		}
 		bytes_from_host += payload.size();
-		HandleTrunkMessage(payload.data(), payload.size(), now_ms, d);
+		if(!s->access.empty())
+			usage[s->access].bytes_from_host += payload.size();
+		HandleTrunkMessage(*s, payload.data(), payload.size(), now_ms, d);
 		return;
 	}
 	if(header.type == PacketType::Hello)
@@ -697,13 +808,14 @@ void Relay::HandleTrunkHello(const uint8_t *data, size_t size, const Address &fr
 	r.Bytes(nonce.data(), nonce.size());
 	const uint8_t relay_version = r.U8();
 	const uint8_t protocol = r.U8();
-	const uint64_t session = r.U64();
+	const uint64_t host_session = r.U64();
 	if(!r.ok())
 		return;
-	// The access key; a host of an earlier build of this version sends none
 	const std::string key = r.remaining() ? r.Str8() : std::string();
 	if(!r.ok())
 		return;
+	// Only the hash is kept, and compared: the key itself goes no further than this
+	const std::string hash = key.empty() ? std::string() : RelayAccessKeyHash(key);
 
 	auto refuse = [&](TrunkRefusal reason) {
 		std::vector<uint8_t> body;
@@ -720,11 +832,14 @@ void Relay::HandleTrunkHello(const uint8_t *data, size_t size, const Address &fr
 
 	// The host repeats its hello until it has an answer. Nothing here changes anything: a hello
 	// carries nothing fresh, so it may as well be an old one sent again by somebody else. The
-	// connection becomes the trunk once the host sends under its keys (TakeTrunk()).
-	if(trunk_id && nonce == host_nonce)
+	// connection becomes a trunk once the host sends under its keys (TakeTrunk()).
+	for(auto &s : sessions)
 	{
-		socket.SendTo(trunk_welcome.data(), trunk_welcome.size(), from);
-		return;
+		if(s->trunk_id && s->host_nonce == nonce)
+		{
+			socket.SendTo(s->welcome.data(), s->welcome.size(), from);
+			return;
+		}
 	}
 	for(const PendingTrunk &p : pending_trunks)
 	{
@@ -737,39 +852,41 @@ void Relay::HandleTrunkHello(const uint8_t *data, size_t size, const Address &fr
 	if(relay_version != kRelayVersion || protocol != kProtocolVersion)
 	{
 		refuse(TrunkRefusal::Version);
-		d.logs.push_back("A host with another version tried to use this relay (co-play protocol "
-			+ std::to_string(protocol) + ", this relay speaks " + std::to_string(kProtocolVersion)
-			+ "): one of the two needs updating");
 		return;
 	}
-	// Only whom the owner let in: any host with the link, or one with an access key
-	if(!open)
+	// Only whom the owner lets in: every host with the link, or one with a key that has not run out
+	TrunkRefusal refusal = TrunkRefusal::KeyNeeded;
+	if(!AccessAllows(open ? std::string() : hash, UnixSeconds(), refusal))
 	{
-		if(key.empty())
+		refuse(refusal);
+		return;
+	}
+	// One sharing session per key at a time; the same session coming back keeps its place
+	const Session *same = nullptr;
+	size_t alive = 0;
+	for(const auto &s : sessions)
+	{
+		const bool s_alive = s->up && ElapsedMs(now_ms, s->rx_ms) < config.trunk_timeout_ms;
+		alive += s_alive;
+		if(s->host_session == host_session && s->access == (open ? std::string() : hash))
+			same = s.get();
+		else if(s_alive && !open && s->access == hash)
 		{
-			refuse(TrunkRefusal::KeyNeeded);
-			return;
-		}
-		if(!access.count(key))
-		{
-			refuse(TrunkRefusal::KeyRefused);
-			d.logs.push_back("A host came with an access key this relay does not have (any more)");
+			refuse(TrunkRefusal::Busy);
 			return;
 		}
 	}
-	// One sharing session at a time: another one waits until this one has gone quiet
-	const bool alive = trunk_up && ElapsedMs(now_ms, trunk_rx_ms) < config.trunk_timeout_ms;
-	if(alive && session != host_session)
+	if(!same && alive >= config.max_sessions)
 	{
-		refuse(TrunkRefusal::Busy);
+		refuse(TrunkRefusal::Full);
 		return;
 	}
 
 	PendingTrunk p;
 	p.host_nonce = nonce;
-	p.session = session;
+	p.session = host_session;
 	p.created_ms = now_ms;
-	p.access = open ? std::string() : key;
+	p.access = open ? std::string() : hash;
 	HandshakeNonce relay_nonce{};
 	if(!RandomBytes(relay_nonce.data(), relay_nonce.size()))
 		return;
@@ -777,7 +894,7 @@ void Relay::HandleTrunkHello(const uint8_t *data, size_t size, const Address &fr
 	while(in_use)
 	{
 		RandomBytes(reinterpret_cast<uint8_t *>(&p.id), sizeof(p.id));
-		in_use = p.id == 0 || p.id == trunk_id;
+		in_use = p.id == 0 || FindSession(p.id) != nullptr;
 		for(const PendingTrunk &other : pending_trunks)
 			in_use = in_use || other.id == p.id;
 	}
@@ -798,92 +915,124 @@ void Relay::HandleTrunkHello(const uint8_t *data, size_t size, const Address &fr
 		pending_trunks.erase(pending_trunks.begin());
 	pending_trunks.push_back(p);
 	socket.SendTo(p.welcome.data(), p.welcome.size(), from);
+	(void)d;
 }
 
-void Relay::TakeTrunk(const PendingTrunk &p, const Address &from, uint64_t now_ms, Deferred &d)
+Relay::Session *Relay::TakeTrunk(const PendingTrunk &p, const Address &from, uint64_t now_ms, Deferred &d)
 {
-	// The guests of another sharing session are of no use to this one; the same session coming
-	// back after its connection broke keeps its guests
-	const bool same_session = host_session != 0 && p.session == host_session;
-	if(!same_session)
+	// The same sharing session coming back after its connection broke keeps its guests. Another
+	// session of the same key (its app was started again) replaces the one that went quiet.
+	Session *s = nullptr;
+	std::vector<Session *> replaced;
+	for(auto &x : sessions)
 	{
-		DropAllPeers(d, "A new sharing session: the guests of the one before are let go");
-		have_secret = false;
+		if(x->host_session == p.session && x->access == p.access)
+			s = x.get();
+		else if(!p.access.empty() && x->access == p.access)
+			replaced.push_back(x.get());
 	}
-	d.logs.push_back(same_session ? std::string("The host is back")
-		: "A host connected" + (p.access.empty() ? std::string() : " with the access key " + AccessName(p.access)));
-	trunk_up = true;
-	trunk_down_ms = 0;
-	host_addr = from;
-	host_nonce = p.host_nonce;
-	host_session = p.session;
-	trunk_id = p.id;
-	trunk_keys = p.keys;
-	trunk_counter = 0;
-	trunk_replay = ReplayWindow();
-	trunk_rx_ms = now_ms;
-	trunk_welcome = p.welcome;
-	trunk_access = p.access;
-	answers_dirty = true;
-	pending_trunks.clear();
+	for(Session *x : replaced)
+		EndSession(x);
+	if(!s)
+	{
+		size_t alive = 0;
+		for(const auto &x : sessions)
+			alive += x->up && ElapsedMs(now_ms, x->rx_ms) < config.trunk_timeout_ms;
+		if(alive >= config.max_sessions)
+			return nullptr;
+		sessions.push_back(std::make_unique<Session>());
+		s = sessions.back().get();
+		s->host_session = p.session;
+		s->access = p.access;
+		d.logs.push_back("A host connected (" + std::to_string(sessions.size())
+			+ (sessions.size() == 1 ? " session)" : " sessions)"));
+		if(!p.access.empty())
+			usage[p.access].sessions++;
+	}
+	else
+		d.logs.push_back("A host is back");
+	s->up = true;
+	s->down_ms = 0;
+	s->host_addr = from;
+	s->host_nonce = p.host_nonce;
+	s->trunk_id = p.id;
+	s->keys = p.keys;
+	s->counter = 0;
+	s->replay = ReplayWindow();
+	s->rx_ms = now_ms;
+	s->counted_ms = now_ms;
+	s->welcome = p.welcome;
+	s->answers_dirty = true;
+	if(!p.access.empty())
+	{
+		RelayKeyUsage &u = usage[p.access];
+		u.hash = p.access;
+		u.last_used = UnixSeconds();
+	}
+	// What else this host asked for is of no use now
+	pending_trunks.erase(std::remove_if(pending_trunks.begin(), pending_trunks.end(),
+		[&](const PendingTrunk &x) { return x.session == p.session && x.access == p.access; }), pending_trunks.end());
+	return s;
 }
 
-void Relay::HandleTrunkMessage(const uint8_t *data, size_t size, uint64_t now_ms, Deferred &d)
+void Relay::HandleTrunkMessage(Session &s, const uint8_t *data, size_t size, uint64_t now_ms, Deferred &d)
 {
 	if(!size)
 		return;
 	ByteReader r(data + 1, size - 1);
+	// A peer of this session: a host reaches no other session's guests
+	auto own_peer = [&](uint32_t id) -> Peer * {
+		auto it = peers.find(id);
+		return it != peers.end() && it->second->session == &s ? it->second.get() : nullptr;
+	};
 	switch(static_cast<TrunkMessage>(data[0]))
 	{
 		case TrunkMessage::Keepalive: {
 			const uint32_t seq = r.U32();
-			Secret s{};
-			r.Bytes(s.data(), s.size());
+			Secret secret{};
+			r.Bytes(secret.data(), secret.size());
 			if(!r.ok())
 				break;
-			SetSecret(s);
+			SetSecret(s, secret);
 			uint16_t guests = 0;
 			for(const auto &entry : peers)
-				guests += entry.second->welcomed && !entry.second->closing_ms;
+				guests += entry.second->session == &s && entry.second->welcomed && !entry.second->closing_ms;
 			std::vector<uint8_t> m;
 			ByteWriter w(m);
 			w.U8(static_cast<uint8_t>(TrunkMessage::KeepaliveAck));
 			w.U32(seq);
 			w.U16(guests);
 			w.U8(web ? kTrunkWeb : 0);
-			SendTrunk(m);
+			SendTrunk(s, m);
 			break;
 		}
 		case TrunkMessage::Frame: {
 			const uint32_t id = r.U32();
 			const PacketType type = static_cast<PacketType>(r.U8());
-			if(!r.ok())
+			Peer *p = r.ok() ? own_peer(id) : nullptr;
+			if(!p)
 				break;
-			auto it = peers.find(id);
-			if(it == peers.end())
-				break;
-			Peer &p = *it->second;
 			if(type == PacketType::Reject || type == PacketType::Waiting)
 			{
 				// Answers to a Hello: sealed like a host seals them, with the guest's own nonce in front
 				std::vector<uint8_t> body(r.cursor(), r.cursor() + r.remaining());
-				if(p.web_peer)
+				if(p->web_peer)
 				{
 					body.insert(body.begin(), static_cast<uint8_t>(type));
-					SendRaw(p, body.data(), body.size());
+					SendRaw(*p, body.data(), body.size());
 					break;
 				}
-				if(body.size() < kHandshakeNonceSize)
+				if(body.size() < kHandshakeNonceSize || !s.have_secret)
 					break;
-				std::memcpy(body.data(), p.guest_nonce.data(), kHandshakeNonceSize);
+				std::memcpy(body.data(), p->guest_nonce.data(), kHandshakeNonceSize);
 				std::vector<uint8_t> packet;
-				if(SealHandshakePacket(welcome_key, type, body.data(), body.size(), packet))
-					SendRaw(p, packet.data(), packet.size());
+				if(SealHandshakePacket(s.welcome_key, type, body.data(), body.size(), packet))
+					SendRaw(*p, packet.data(), packet.size());
 				break;
 			}
 			if(type == PacketType::Video)
-				KeepFragment(r.cursor(), r.remaining(), p.id, now_ms);
-			SendToPeer(p, type, r.cursor(), r.remaining(), now_ms);
+				KeepFragment(s, r.cursor(), r.remaining(), p->id, now_ms);
+			SendToPeer(*p, type, r.cursor(), r.remaining(), now_ms);
 			break;
 		}
 		case TrunkMessage::Fanout: {
@@ -892,11 +1041,11 @@ void Relay::HandleTrunkMessage(const uint8_t *data, size_t size, uint64_t now_ms
 			if(!r.ok())
 				break;
 			if(type == PacketType::Video)
-				KeepFragment(r.cursor(), r.remaining(), 0, now_ms);
+				KeepFragment(s, r.cursor(), r.remaining(), 0, now_ms);
 			for(auto &entry : peers)
 			{
 				Peer &p = *entry.second;
-				if(p.slot && p.slot < 64 && (mask >> p.slot) & 1)
+				if(p.session == &s && p.slot && p.slot < 64 && (mask >> p.slot) & 1)
 					SendToPeer(p, type, r.cursor(), r.remaining(), now_ms);
 			}
 			break;
@@ -904,19 +1053,23 @@ void Relay::HandleTrunkMessage(const uint8_t *data, size_t size, uint64_t now_ms
 		case TrunkMessage::Welcome: {
 			const uint32_t id = r.U32();
 			const uint8_t slot = r.U8();
-			if(!r.ok() || !have_secret)
+			if(!r.ok() || !s.have_secret)
 				break;
-			auto it = peers.find(id);
-			if(it == peers.end())
+			Peer *pp = own_peer(id);
+			if(!pp)
 			{
-				TellHostGone(id);
+				std::vector<uint8_t> m;
+				ByteWriter w(m);
+				w.U8(static_cast<uint8_t>(TrunkMessage::Gone));
+				w.U32(id);
+				SendTrunk(s, m);
 				break;
 			}
-			Peer &p = *it->second;
+			Peer &p = *pp;
 			// One guest per place: whoever had it before is gone, whether or not that was said
 			for(auto &entry : peers)
 			{
-				if(entry.second.get() != &p && entry.second->slot == slot)
+				if(entry.second.get() != &p && entry.second->session == &s && entry.second->slot == slot)
 					entry.second->slot = 0;
 			}
 			p.slot = slot;
@@ -940,8 +1093,8 @@ void Relay::HandleTrunkMessage(const uint8_t *data, size_t size, uint64_t now_ms
 					conn[1] = static_cast<uint8_t>(p.id >> 16);
 					conn[2] = static_cast<uint8_t>(p.id >> 8);
 					conn[3] = static_cast<uint8_t>(p.id);
-					p.keys = DeriveSessionKeys(secret, p.guest_nonce, p.host_nonce);
-					if(!SealHandshakePacket(welcome_key, PacketType::Welcome, body.data(), body.size(), p.welcome_packet))
+					p.keys = DeriveSessionKeys(s.secret, p.guest_nonce, p.host_nonce);
+					if(!SealHandshakePacket(s.welcome_key, PacketType::Welcome, body.data(), body.size(), p.welcome_packet))
 						break;
 				}
 				p.welcomed = true;
@@ -952,42 +1105,39 @@ void Relay::HandleTrunkMessage(const uint8_t *data, size_t size, uint64_t now_ms
 		}
 		case TrunkMessage::Close: {
 			const uint32_t id = r.U32();
-			auto it = peers.find(id);
-			if(!r.ok() || it == peers.end())
+			Peer *p = r.ok() ? own_peer(id) : nullptr;
+			if(!p)
 				break;
 			// Out of everything sent to all at once from now on; what was sent to it alone still goes
-			it->second->slot = 0;
-			if(!it->second->closing_ms)
-				it->second->closing_ms = now_ms + kCloseDelayMs;
+			p->slot = 0;
+			if(!p->closing_ms)
+				p->closing_ms = now_ms + kCloseDelayMs;
 			break;
 		}
 		case TrunkMessage::WebOffer: {
 			const std::string text = r.Str16();
 			WebOffer offer;
-			if(!r.ok() || !web || !have_secret || !OpenWebOffer(secret, text, offer))
+			if(!r.ok() || !web || !s.have_secret || !OpenWebOffer(s.secret, text, offer))
 				break;
 			// A note stays at the meeting point for half a minute; the host hands it on each time it sees it
-			if(std::find(web_seen.begin(), web_seen.end(), offer.peer_id) != web_seen.end())
+			if(std::find(s.web_seen.begin(), s.web_seen.end(), offer.peer_id) != s.web_seen.end())
 				break;
-			web_seen.push_back(offer.peer_id);
-			if(web_seen.size() > kMaxWebSeen)
-				web_seen.pop_front();
-			d.logs.push_back("A guest is on the way in from a web browser");
+			// The same browser id through two sessions: the first one keeps it
+			auto taken = web_sessions.find(offer.peer_id);
+			if(taken != web_sessions.end() && taken->second != &s)
+				break;
+			s.web_seen.push_back(offer.peer_id);
+			if(s.web_seen.size() > kMaxWebSeen)
+				s.web_seen.pop_front();
+			web_sessions[offer.peer_id] = &s;
 			d.offers.push_back(offer);
 			break;
 		}
 		case TrunkMessage::End:
-			d.logs.push_back("The host stopped sharing");
-			DropAllPeers(d, std::string());
-			trunk_up = false;
-			trunk_id = 0; // nothing more on this connection
-			pending_trunks.clear();
-			have_secret = false;
-			host_session = 0;
-			trunk_down_ms = 0;
-			answers_text.clear();
-			answers_dirty = false;
-			break;
+			d.logs.push_back("A host stopped sharing (" + std::to_string(sessions.size() - 1)
+				+ (sessions.size() - 1 == 1 ? " session left)" : " sessions left)"));
+			EndSession(&s);
+			return; // s is gone
 		default:
 			break; // what a later host knows and this relay does not
 	}
@@ -995,15 +1145,23 @@ void Relay::HandleTrunkMessage(const uint8_t *data, size_t size, uint64_t now_ms
 
 void Relay::HandleGuestHello(const uint8_t *data, size_t size, const PacketHeader &header, const Address &from, uint64_t now_ms)
 {
-	if(!trunk_up || !have_secret)
-		return; // nobody to let it in: silence, as from a host that is not there
+	// Which session's invite opens it: that is the session the guest wants to join
 	std::vector<uint8_t> payload;
-	if(!OpenPacket(hello_key, data, size, payload) || payload.size() < kHandshakeNonceSize)
-		return;
+	Session *s = nullptr;
+	for(auto &x : sessions)
+	{
+		if(x->up && x->have_secret && OpenPacket(x->hello_key, data, size, payload))
+		{
+			s = x.get();
+			break;
+		}
+	}
+	if(!s || payload.size() < kHandshakeNonceSize)
+		return; // no host to let it in: silence, as from a host that is not there
 	HandshakeNonce nonce{};
 	std::memcpy(nonce.data(), payload.data(), nonce.size());
 
-	Peer *p = FindByNonce(nonce);
+	Peer *p = FindByNonce(*s, nonce);
 	if(p && p->welcomed)
 	{
 		// It has not seen the Welcome yet: answer it here, the host has said all there is. Once
@@ -1022,7 +1180,7 @@ void Relay::HandleGuestHello(const uint8_t *data, size_t size, const PacketHeade
 		// A Hello of a guest that is gone is a late duplicate or a replay
 		if(std::find(seen_nonces.begin(), seen_nonces.end(), nonce) != seen_nonces.end())
 			return;
-		p = NewPeer(now_ms);
+		p = NewPeer(*s, now_ms);
 		if(!p)
 			return;
 		p->guest_nonce = nonce;
@@ -1043,7 +1201,7 @@ void Relay::HandleGuestHello(const uint8_t *data, size_t size, const PacketHeade
 	w.Str8(p->where);
 	w.U8(header.version);
 	w.Bytes(payload.data(), payload.size());
-	SendTrunk(m);
+	SendTrunk(*s, m);
 }
 
 void Relay::FromGuest(Peer &p, PacketType type, const uint8_t *payload, size_t size, uint64_t now_ms)
@@ -1063,26 +1221,26 @@ void Relay::FromGuest(Peer &p, PacketType type, const uint8_t *payload, size_t s
 	w.U32(p.id);
 	w.U8(static_cast<uint8_t>(type));
 	w.Bytes(payload, size);
-	SendTrunk(m);
+	SendTrunk(*p.session, m);
 }
 
-void Relay::KeepFragment(const uint8_t *payload, size_t size, uint32_t skip_peer, uint64_t now_ms)
+void Relay::KeepFragment(Session &s, const uint8_t *payload, size_t size, uint32_t skip_peer, uint64_t now_ms)
 {
 	ByteReader r(payload, size);
 	VideoFragmentHeader h;
 	if(!ReadVideoFragmentHeader(r, h) || h.frag_count == 0 || h.frag_index >= h.frag_count)
 		return;
-	auto it = video.find(h.frame_seq);
-	if(it == video.end() || it->second.count != h.frag_count)
+	auto it = s.video.find(h.frame_seq);
+	if(it == s.video.end() || it->second.count != h.frag_count)
 	{
-		if(it == video.end())
-			video_order.push_back(h.frame_seq);
-		CachedFrame &f = video[h.frame_seq];
+		if(it == s.video.end())
+			s.video_order.push_back(h.frame_seq);
+		CachedFrame &f = s.video[h.frame_seq];
 		for(const auto &frag : f.fragments)
-			video_bytes -= frag ? frag->size() : 0;
+			s.video_bytes -= frag ? frag->size() : 0;
 		f.count = h.frag_count;
 		f.fragments.assign(h.frag_count, nullptr);
-		it = video.find(h.frame_seq);
+		it = s.video.find(h.frame_seq);
 	}
 	CachedFrame &f = it->second;
 	if(!f.fragments[h.frag_index])
@@ -1091,42 +1249,44 @@ void Relay::KeepFragment(const uint8_t *payload, size_t size, uint32_t skip_peer
 		// Whatever goes out of the cache is sent again: say so, as the host would
 		(*kept)[8] = static_cast<uint8_t>((*kept)[8] | kVideoRetransmit);
 		f.fragments[h.frag_index] = kept;
-		video_bytes += size;
+		s.video_bytes += size;
 	}
 	// Guests that asked for it while it was missing
 	const uint64_t keys[2] = { (static_cast<uint64_t>(h.frame_seq) << 16) | h.frag_index,
 		(static_cast<uint64_t>(h.frame_seq) << 16) | kNackWholeFrame };
 	for(uint64_t key : keys)
 	{
-		auto waiting = asked.find(key);
-		if(waiting == asked.end())
+		auto waiting = s.asked.find(key);
+		if(waiting == s.asked.end())
 			continue;
 		const auto &frag = f.fragments[h.frag_index];
 		for(uint32_t id : waiting->second.peers)
 		{
 			auto peer = peers.find(id);
-			if(id != skip_peer && peer != peers.end())
+			if(id != skip_peer && peer != peers.end() && peer->second->session == &s)
 				SendToPeer(*peer->second, PacketType::Video, frag->data(), frag->size(), now_ms);
 		}
 		if(key != keys[1])
-			asked.erase(waiting);
+			s.asked.erase(waiting);
 	}
-	// Only now that nothing points into the cache any more: room for what comes next
-	while(video_order.size() > kMaxCachedFrames || (video_bytes > kMaxCachedBytes && video_order.size() > 1))
+	// Only now that nothing points into the cache any more: room for what comes next. Each
+	// session keeps its own; together they stay within what one would keep times a few.
+	while(s.video_order.size() > kMaxCachedFrames || (s.video_bytes > kMaxCachedBytes && s.video_order.size() > 1))
 	{
-		auto old = video.find(video_order.front());
-		if(old != video.end())
+		auto old = s.video.find(s.video_order.front());
+		if(old != s.video.end())
 		{
 			for(const auto &frag : old->second.fragments)
-				video_bytes -= frag ? frag->size() : 0;
-			video.erase(old);
+				s.video_bytes -= frag ? frag->size() : 0;
+			s.video.erase(old);
 		}
-		video_order.pop_front();
+		s.video_order.pop_front();
 	}
 }
 
 void Relay::HandleNack(Peer &p, const uint8_t *payload, size_t size, uint64_t now_ms)
 {
+	Session &s = *p.session;
 	std::vector<NackEntry> entries;
 	ByteReader r(payload, size);
 	if(!ReadNack(r, entries))
@@ -1141,9 +1301,9 @@ void Relay::HandleNack(Peer &p, const uint8_t *payload, size_t size, uint64_t no
 		if(++asks > kMaxRetransmitFragmentsPerNack)
 			return false;
 		const uint64_t key = (static_cast<uint64_t>(frame) << 16) | fragment;
-		if(asked.size() >= kMaxAsked && !asked.count(key))
+		if(s.asked.size() >= kMaxAsked && !s.asked.count(key))
 			return true; // asked of the host as it is, as without a relay
-		Asked &a = asked[key];
+		Asked &a = s.asked[key];
 		const bool again = std::find(a.peers.begin(), a.peers.end(), p.id) != a.peers.end();
 		if(!again)
 			a.peers.push_back(p.id);
@@ -1158,8 +1318,8 @@ void Relay::HandleNack(Peer &p, const uint8_t *payload, size_t size, uint64_t no
 	{
 		NackEntry missing;
 		missing.frame_seq = e.frame_seq;
-		auto it = video.find(e.frame_seq);
-		if(it == video.end())
+		auto it = s.video.find(e.frame_seq);
+		if(it == s.video.end())
 		{
 			// Nothing of it here: lost on the way up, or too old for this relay
 			if(e.fragments.empty())
@@ -1221,7 +1381,44 @@ void Relay::HandleNack(Peer &p, const uint8_t *payload, size_t size, uint64_t no
 		if(!written)
 			break;
 		first += written;
-		SendTrunk(m);
+		SendTrunk(s, m);
+	}
+}
+
+void Relay::TickSession(Session &s, uint64_t now_ms, Deferred &d)
+{
+	CountTime(s, now_ms);
+	if(s.up && ElapsedMs(now_ms, s.rx_ms) >= config.trunk_timeout_ms)
+	{
+		s.up = false;
+		s.down_ms = now_ms;
+		d.logs.push_back("A host has gone quiet");
+	}
+	if(ElapsedMs(now_ms, s.asked_cleaned_ms) >= 100)
+	{
+		s.asked_cleaned_ms = now_ms;
+		for(auto it = s.asked.begin(); it != s.asked.end();)
+		{
+			if(ElapsedMs(now_ms, it->second.at_ms) > kAskedForgetMs)
+				it = s.asked.erase(it);
+			else
+				++it;
+		}
+	}
+	if(s.up && (s.answers_dirty || (!s.answers_text.empty() && ElapsedMs(now_ms, s.answers_sent_ms) >= kAnswersRepeatMs)))
+	{
+		if(s.answers_dirty)
+			d.answers_changed = true; // sealed again outside the lock, with the key it has now
+		else
+		{
+			s.answers_sent_ms = now_ms;
+			std::vector<uint8_t> m;
+			ByteWriter w(m);
+			w.U8(static_cast<uint8_t>(TrunkMessage::WebAnswers));
+			w.Str16(s.answers_text);
+			SendTrunk(s, m);
+		}
+		s.answers_dirty = false;
 	}
 }
 
@@ -1236,20 +1433,17 @@ void Relay::Tick(uint64_t now_ms, Deferred &d)
 	}
 	stun.Tick(socket, now_ms);
 
-	if(trunk_up && ElapsedMs(now_ms, trunk_rx_ms) >= config.trunk_timeout_ms)
+	std::vector<Session *> gone_sessions;
+	for(auto &s : sessions)
 	{
-		trunk_up = false;
-		trunk_down_ms = now_ms;
-		d.logs.push_back("The host has gone quiet");
+		TickSession(*s, now_ms, d);
+		if(!s->up && s->down_ms && ElapsedMs(now_ms, s->down_ms) >= config.guests_without_host_ms)
+			gone_sessions.push_back(s.get());
 	}
-	if(!trunk_up && trunk_down_ms && ElapsedMs(now_ms, trunk_down_ms) >= config.guests_without_host_ms)
+	for(Session *s : gone_sessions)
 	{
-		trunk_down_ms = 0;
-		DropAllPeers(d, "The host did not come back: its guests are let go");
-		trunk_id = 0;
-		have_secret = false;
-		host_session = 0;
-		answers_text.clear();
+		d.logs.push_back("A host did not come back: its guests are let go");
+		EndSession(s);
 	}
 
 	std::vector<uint32_t> gone;
@@ -1272,7 +1466,7 @@ void Relay::Tick(uint64_t now_ms, Deferred &d)
 	}
 	for(uint32_t id : silent)
 	{
-		TellHostGone(id);
+		TellHostGone(*peers[id]);
 		gone.push_back(id);
 	}
 	for(uint32_t id : gone)
@@ -1301,13 +1495,13 @@ void Relay::Tick(uint64_t now_ms, Deferred &d)
 				p.behind_told = true;
 				w.U8(static_cast<uint8_t>(TrunkMessage::Behind));
 				w.U32(p.id);
-				SendTrunk(m);
+				SendTrunk(*p.session, m);
 				m.clear();
 			}
 			w.U8(static_cast<uint8_t>(TrunkMessage::Packet));
 			w.U32(p.id);
 			w.U8(static_cast<uint8_t>(PacketType::KeyframeRequest));
-			SendTrunk(m);
+			SendTrunk(*p.session, m);
 		}
 		for(auto it = web_closing.begin(); it != web_closing.end();)
 		{
@@ -1322,37 +1516,10 @@ void Relay::Tick(uint64_t now_ms, Deferred &d)
 		}
 	}
 
-	if(ElapsedMs(now_ms, asked_cleaned_ms) >= 100)
-	{
-		asked_cleaned_ms = now_ms;
-		for(auto it = asked.begin(); it != asked.end();)
-		{
-			if(ElapsedMs(now_ms, it->second.at_ms) > kAskedForgetMs)
-				it = asked.erase(it);
-			else
-				++it;
-		}
-	}
 	// Hosts that never sent anything under the keys they were given
 	pending_trunks.erase(std::remove_if(pending_trunks.begin(), pending_trunks.end(), [&](const PendingTrunk &p) {
 		return ElapsedMs(now_ms, p.created_ms) > kPendingTrunkMs;
 	}), pending_trunks.end());
-
-	if(trunk_up && (answers_dirty || (!answers_text.empty() && ElapsedMs(now_ms, answers_sent_ms) >= kAnswersRepeatMs)))
-	{
-		if(answers_dirty)
-			d.answers_changed = true; // sealed again outside the lock, with the key it has now
-		else
-		{
-			answers_sent_ms = now_ms;
-			std::vector<uint8_t> m;
-			ByteWriter w(m);
-			w.U8(static_cast<uint8_t>(TrunkMessage::WebAnswers));
-			w.Str16(answers_text);
-			SendTrunk(m);
-		}
-		answers_dirty = false;
-	}
 }
 
 // ------------------------------------------------------------------ guests in a web browser
@@ -1369,7 +1536,7 @@ void Relay::OnWebMessage(uint64_t web_peer, const uint8_t *data, size_t size)
 	Peer *p = FindByWebPeer(web_peer);
 	if(type == PacketType::Hello)
 	{
-		if(size < 2 || !trunk_up || !have_secret)
+		if(size < 2)
 			return;
 		if(p && p->welcomed)
 		{
@@ -1380,7 +1547,11 @@ void Relay::OnWebMessage(uint64_t web_peer, const uint8_t *data, size_t size)
 		}
 		if(!p)
 		{
-			p = NewPeer(now);
+			// It joins the session whose host handed its note on
+			auto session = web_sessions.find(web_peer);
+			if(session == web_sessions.end() || !session->second->up || !session->second->have_secret)
+				return;
+			p = NewPeer(*session->second, now);
 			if(!p)
 				return;
 			p->web_peer = web_peer;
@@ -1396,7 +1567,7 @@ void Relay::OnWebMessage(uint64_t web_peer, const uint8_t *data, size_t size)
 		w.Str8(p->where);
 		w.U8(data[1]);
 		w.Bytes(data + 2, size - 2);
-		SendTrunk(m);
+		SendTrunk(*p->session, m);
 		return;
 	}
 	if(!p || !p->welcomed)
@@ -1410,43 +1581,57 @@ void Relay::OnWebClosed(uint64_t web_peer)
 	std::lock_guard<std::mutex> lock(mutex);
 	Peer *p = FindByWebPeer(web_peer);
 	if(!p)
+	{
+		web_sessions.erase(web_peer);
 		return;
+	}
 	if(p->welcomed && !p->closing_ms)
-		TellHostGone(p->id);
+		TellHostGone(*p);
 	RemovePeer(p->id);
 }
 
 void Relay::OnWebAnswers()
 {
 	WebGateway *gateway;
-	Secret key{};
 	{
 		std::lock_guard<std::mutex> lock(mutex);
 		gateway = web.get();
-		if(!gateway || !have_secret)
-			return;
-		key = secret;
 	}
-	// On the gateway's own thread, or the relay's without its lock
-	WebAnswers answers = gateway->Answers();
-	std::string text;
-	while(!answers.answers.empty() && !SealWebAnswers(key, answers, text))
-		answers.answers.pop_back();
-	if(answers.answers.empty())
-		text.clear();
-	std::lock_guard<std::mutex> lock(mutex);
-	if(!have_secret || key != secret)
-	{
-		answers_dirty = true; // sealed with a key that changed meanwhile
+	if(!gateway)
 		return;
+	// On the gateway's own thread, or the relay's without its lock. The gateway answers the
+	// browsers of every session; each host gets those of its own, sealed with its invite's key.
+	const WebAnswers all = gateway->Answers();
+	std::lock_guard<std::mutex> lock(mutex);
+	for(auto &s : sessions)
+	{
+		if(!s->have_secret)
+			continue;
+		WebAnswers own;
+		own.protocol = all.protocol;
+		own.fingerprint = all.fingerprint;
+		for(const WebAnswer &a : all.answers)
+		{
+			auto session = web_sessions.find(a.peer_id);
+			if(session != web_sessions.end() && session->second == s.get())
+				own.answers.push_back(a);
+		}
+		std::string text;
+		while(!own.answers.empty() && !SealWebAnswers(s->secret, own, text))
+			own.answers.pop_back();
+		if(own.answers.empty())
+			text.clear();
+		if(text == s->answers_text && !s->answers_dirty)
+			continue;
+		s->answers_text = text;
+		s->answers_sent_ms = NowMs();
+		s->answers_dirty = false;
+		std::vector<uint8_t> m;
+		ByteWriter w(m);
+		w.U8(static_cast<uint8_t>(TrunkMessage::WebAnswers));
+		w.Str16(text);
+		SendTrunk(*s, m);
 	}
-	answers_text = text;
-	answers_sent_ms = NowMs();
-	std::vector<uint8_t> m;
-	ByteWriter w(m);
-	w.U8(static_cast<uint8_t>(TrunkMessage::WebAnswers));
-	w.Str16(text);
-	SendTrunk(m);
 }
 
 } // namespace coplay

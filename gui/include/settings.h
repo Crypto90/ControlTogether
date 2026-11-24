@@ -194,6 +194,9 @@ enum class PlaceboToneMappingMetadata {
 	CieY
 };
 
+/** Whether this build knows the project's relay for supporters (gui/CMakeLists.txt). */
+bool CoPlayProjectRelayOffered();
+
 class Settings : public QObject
 {
 	Q_OBJECT
@@ -271,6 +274,24 @@ class Settings : public QObject
 		 */
 		QString GetCoPlayRelay() const			{ return settings.value("coplay/relay").toString(); }
 		void SetCoPlayRelay(const QString &r)	{ settings.setValue("coplay/relay", r); }
+		/** Which relay: 0 none, 1 the project's (with a supporter's key), 2 the user's own (GetCoPlayRelay()). */
+		int GetCoPlayRelayMode() const
+		{
+			const QVariant v = settings.value("coplay/relay_mode");
+			// Before there was a choice, a link meant the user's own relay
+			if(!v.isValid())
+				return GetCoPlayRelay().trimmed().isEmpty() ? 0 : 2;
+			return qBound(0, v.toInt(), 2);
+		}
+		void SetCoPlayRelayMode(int m)			{ settings.setValue("coplay/relay_mode", qBound(0, m, 2)); }
+		/** The supporter's access key for the project's relay. */
+		QString GetCoPlayRelayKey() const		{ return settings.value("coplay/relay_key").toString(); }
+		void SetCoPlayRelayKey(const QString &k)	{ settings.setValue("coplay/relay_key", k); }
+		/**
+		 * The relay that is set, as a link: the project's with the key, or the user's own; empty for
+		 * none. project says which; problem why a relay that is chosen does not work.
+		 */
+		QString GetCoPlayRelayLink(bool *project = nullptr, QString *problem = nullptr) const;
 		/**
 		 * Whom to ask for this computer's address on the internet: "host:port" of a STUN
 		 * server; empty = the built-in ones, "off" = nobody, ever.

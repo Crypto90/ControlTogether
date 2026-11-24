@@ -5,7 +5,7 @@
 // (coplay/include/coplay/relay.h, docs/relay.md).
 //
 // On its first start it makes its identity and an access key and prints its
-// link; the host pastes that link into the app.
+// link; the host pastes that link into the app. It serves many hosts at once.
 
 #include <coplay/invite.h>
 #include <coplay/relay.h>
@@ -21,6 +21,7 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -75,31 +76,32 @@ static void Usage()
 		"\n"
 		"A host whose upload cannot carry the session to every guest sends it once to\n"
 		"this relay, which serves all guests, in the app and in a web browser alike.\n"
+		"It serves many hosts at once, each with a session of its own.\n"
 		"\n"
-		"Usage: psrpt-relay [options]\n"
+		"Usage: psrpt-relay [options]                run the relay\n"
+		"       psrpt-relay key add LABEL [--expires YYYY-MM-DD | --days N]\n"
+		"                                            make an access key, print its link\n"
+		"       psrpt-relay key list                 the keys: label, expiry, last use, usage\n"
+		"       psrpt-relay key revoke LABEL         take back the keys with this label\n"
+		"       psrpt-relay link                     print the relay's link (without a key)\n"
 		"\n"
-		"  --port N            UDP port for the host and for guests in the app (default %u)\n"
+		"  --port N            UDP port for the hosts and for guests in the app (default %u)\n"
 		"  --web-port N        UDP port for guests in a web browser (default: the next one;\n"
 		"                      0: no guests in a web browser)\n"
 		"  --address NAME      the name or address this relay is reached under, for its links\n"
 		"                      (default: this machine's address on the internet, as a STUN\n"
 		"                      server sees it)\n"
-		"  --data DIR          where its identity and access keys are kept (default:\n"
-		"                      $PSRPT_RELAY_DATA, else %s)\n"
-		"\n"
-		"Who may use it. Without --open, only hosts with one of its access keys:\n"
+		"  --data DIR          where its identity, access keys and their usage are kept\n"
+		"                      (default: $PSRPT_RELAY_DATA, else %s)\n"
 		"  --open              every host that has the relay's link, without an access key\n"
-		"  --key KEY           also hosts with this access key (any number of times; not kept)\n"
-		"  --add-key NAME      make an access key for NAME, keep it, print its link, and stop\n"
-		"  --revoke-key WHO    take back the access key of that name (or that key), and stop;\n"
-		"                      a relay that runs notices within seconds\n"
-		"  --keys              list the access keys with their links, and stop\n"
-		"  --link              print the relay's link and stop\n"
+		"  --max-sessions N    hosts at once (default 32)\n"
+		"  --max-guests N      guests at once, of all hosts together (default 64)\n"
 		"  --new-identity      a new identity: every link made before stops working\n"
-		"\n"
 		"  --stun LIST         STUN servers, host:port separated by commas, or \"off\"\n"
-		"  --max-guests N      guests at once, on their way in or in (default 64)\n"
 		"  --version           print the version and stop\n"
+		"\n"
+		"Access keys are kept in keys.txt as hashes only: a key is shown once, when it is\n"
+		"made. A running relay reads keys.txt again within seconds.\n"
 		"\n"
 		"See https://github.com/Crypto90/PSRemotePlayTogether/blob/main/docs/relay.md\n",
 		PSRPT_RELAY_VERSION, static_cast<unsigned>(kDefaultPort),
@@ -135,8 +137,8 @@ static fs::path DefaultDataDir()
 }
 
 /**
- * Writes a file nobody else may read, not even for a moment (its identity and its access keys:
- * whoever has them can use the relay), and replaces the old one in one step.
+ * Writes a file nobody else may read, not even for a moment, and replaces the old one in one
+ * step: its identity, and what it knows of its keys.
  */
 static bool WritePrivateFile(const fs::path &file, const std::string &text)
 {
@@ -208,14 +210,68 @@ static bool LoadOrMakeIdentity(const fs::path &dir, bool renew, Key &identity, b
 	return true;
 }
 
-static const char kKeysHeader[] =
-	"# Access keys of this relay, one per line: the key, then whom it is for.\n"
-	"# A line taken out revokes its key; a running relay notices within seconds.\n";
+// ------------------------------------------------------------------ dates
 
-/** keys.txt: "<key> <name>" per line; "#" starts a comment. */
-static std::vector<RelayAccessKey> ReadKeys(const fs::path &file, std::vector<std::string> *problems = nullptr)
+/** Days since 1970-01-01 of a date (proleptic Gregorian). */
+static int64_t DaysFromCivil(int64_t y, unsigned m, unsigned d)
 {
-	std::vector<RelayAccessKey> keys;
+	y -= m <= 2;
+	const int64_t era = (y >= 0 ? y : y - 399) / 400;
+	const unsigned yoe = static_cast<unsigned>(y - era * 400);
+	const unsigned doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+	const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+	return era * 146097 + static_cast<int64_t>(doe) - 719468;
+}
+
+static std::string DateText(uint64_t unix_seconds)
+{
+	if(!unix_seconds)
+		return "-";
+	const std::time_t t = static_cast<std::time_t>(unix_seconds);
+	std::tm tm{};
+#ifdef _WIN32
+	gmtime_s(&tm, &t);
+#else
+	gmtime_r(&t, &tm);
+#endif
+	char buf[16];
+	std::strftime(buf, sizeof(buf), "%Y-%m-%d", &tm);
+	return buf;
+}
+
+/** "2026-12-24" as the last second of that day (UTC); 0 if it is no date. */
+static uint64_t ParseDateEnd(const std::string &text)
+{
+	int y = 0, m = 0, d = 0;
+	if(text.size() != 10 || std::sscanf(text.c_str(), "%4d-%2d-%2d", &y, &m, &d) != 3 || m < 1 || m > 12 || d < 1 || d > 31)
+		return 0;
+	const int64_t days = DaysFromCivil(y, static_cast<unsigned>(m), static_cast<unsigned>(d));
+	return days < 0 ? 0 : static_cast<uint64_t>(days) * 86400 + 86399;
+}
+
+static uint64_t NowUnix()
+{
+	return static_cast<uint64_t>(std::time(nullptr));
+}
+
+// ------------------------------------------------------------------ keys.txt and usage.txt
+
+/** A line of keys.txt: what the relay knows of one key. */
+struct KeptKey
+{
+	RelayAccessKey key;
+	uint64_t added = 0;
+};
+
+static const char kKeysHeader[] =
+	"# The access keys of this relay, one per line: its hash (the key itself is shown once, when it is\n"
+	"# made), when it was added, when it runs out (or -), whom it is for. Made, listed and taken back\n"
+	"# with \"psrpt-relay key add/list/revoke\"; a running relay reads this file again within seconds.\n";
+
+/** keys.txt. A line may also hold a key as it is (written by hand): it is kept as its hash. */
+static std::vector<KeptKey> ReadKeys(const fs::path &file, std::vector<std::string> *problems = nullptr)
+{
+	std::vector<KeptKey> keys;
 	std::ifstream in(file);
 	std::string line;
 	int number = 0;
@@ -224,36 +280,128 @@ static std::vector<RelayAccessKey> ReadKeys(const fs::path &file, std::vector<st
 		number++;
 		while(!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t'))
 			line.pop_back();
-		size_t start = line.find_first_not_of(" \t");
-		if(start == std::string::npos || line[start] == '#')
+		size_t pos = line.find_first_not_of(" \t");
+		if(pos == std::string::npos || line[pos] == '#')
 			continue;
-		line = line.substr(start);
-		const size_t space = line.find_first_of(" \t");
-		RelayAccessKey k;
-		k.key = line.substr(0, space);
-		if(space != std::string::npos)
-		{
-			const size_t name = line.find_first_not_of(" \t", space);
-			if(name != std::string::npos)
-				k.name = line.substr(name);
-		}
-		if(!ValidRelayAccessKey(k.key))
+		auto next_token = [&]() {
+			pos = line.find_first_not_of(" \t", pos);
+			if(pos == std::string::npos)
+				return std::string();
+			const size_t end = line.find_first_of(" \t", pos);
+			std::string token = line.substr(pos, end == std::string::npos ? std::string::npos : end - pos);
+			pos = end == std::string::npos ? line.size() : end;
+			return token;
+		};
+		KeptKey k;
+		const std::string first = next_token();
+		if(first.compare(0, 7, "sha256:") == 0 && first.size() == 7 + 43)
+			k.key.hash = first.substr(7);
+		else if(ValidRelayAccessKey(first))
+			k.key.hash = RelayAccessKeyHash(first);
+		else
 		{
 			if(problems)
 				problems->push_back("line " + std::to_string(number) + " of " + file.string() + " holds no access key");
 			continue;
 		}
+		// added=..., expires=..., then the label
+		for(;;)
+		{
+			const size_t before = pos;
+			const std::string token = next_token();
+			if(token.compare(0, 6, "added=") == 0)
+				k.added = ParseDateEnd(token.substr(6)) / 86400 * 86400;
+			else if(token.compare(0, 8, "expires=") == 0)
+				k.key.expires = token.substr(8) == "-" ? 0 : ParseDateEnd(token.substr(8));
+			else
+			{
+				pos = before;
+				break;
+			}
+		}
+		pos = line.find_first_not_of(" \t", pos);
+		if(pos != std::string::npos)
+			k.key.name = line.substr(pos);
 		keys.push_back(k);
 	}
 	return keys;
 }
 
-static bool WriteKeys(const fs::path &file, const std::vector<RelayAccessKey> &keys)
+static bool WriteKeys(const fs::path &file, const std::vector<KeptKey> &keys)
 {
 	std::string text = kKeysHeader;
-	for(const RelayAccessKey &k : keys)
-		text += k.key + (k.name.empty() ? std::string() : " " + k.name) + "\n";
+	for(const KeptKey &k : keys)
+		text += "sha256:" + k.key.hash + " added=" + (k.added ? DateText(k.added) : std::string("-"))
+			+ " expires=" + (k.key.expires ? DateText(k.key.expires) : std::string("-"))
+			+ (k.key.name.empty() ? std::string() : " " + k.key.name) + "\n";
 	return WritePrivateFile(file, text);
+}
+
+static std::vector<RelayAccessKey> AccessKeys(const std::vector<KeptKey> &kept)
+{
+	std::vector<RelayAccessKey> out;
+	for(const KeptKey &k : kept)
+		out.push_back(k.key);
+	return out;
+}
+
+/** usage.txt: what the sessions of each key used, kept across restarts. */
+static std::map<std::string, RelayKeyUsage> ReadUsage(const fs::path &file)
+{
+	std::map<std::string, RelayKeyUsage> out;
+	std::ifstream in(file);
+	std::string line;
+	while(std::getline(in, line))
+	{
+		if(line.compare(0, 7, "sha256:") != 0)
+			continue;
+		RelayKeyUsage u;
+		char hash[64] = { 0 };
+		unsigned long long sessions = 0, seconds = 0, from_host = 0, to_guests = 0, last = 0;
+		if(std::sscanf(line.c_str(), "sha256:%43s sessions=%llu seconds=%llu from_host=%llu to_guests=%llu last=%llu",
+				hash, &sessions, &seconds, &from_host, &to_guests, &last) != 6)
+			continue;
+		u.hash = hash;
+		u.sessions = sessions;
+		u.seconds = seconds;
+		u.bytes_from_host = from_host;
+		u.bytes_to_guests = to_guests;
+		u.last_used = last;
+		out[u.hash] = u;
+	}
+	return out;
+}
+
+static bool WriteUsage(const fs::path &file, const std::map<std::string, RelayKeyUsage> &usage)
+{
+	std::string text = "# What the sessions of each access key used, written by psrpt-relay while it runs.\n";
+	for(const auto &entry : usage)
+	{
+		const RelayKeyUsage &u = entry.second;
+		char line[256];
+		std::snprintf(line, sizeof(line), "sha256:%s sessions=%llu seconds=%llu from_host=%llu to_guests=%llu last=%llu\n",
+			u.hash.c_str(), static_cast<unsigned long long>(u.sessions), static_cast<unsigned long long>(u.seconds),
+			static_cast<unsigned long long>(u.bytes_from_host), static_cast<unsigned long long>(u.bytes_to_guests),
+			static_cast<unsigned long long>(u.last_used));
+		text += line;
+	}
+	return WritePrivateFile(file, text);
+}
+
+/** What was kept from before plus what this run counted. */
+static std::map<std::string, RelayKeyUsage> AddUsage(std::map<std::string, RelayKeyUsage> base, const std::vector<RelayKeyUsage> &now)
+{
+	for(const RelayKeyUsage &u : now)
+	{
+		RelayKeyUsage &b = base[u.hash];
+		b.hash = u.hash;
+		b.sessions += u.sessions;
+		b.seconds += u.seconds;
+		b.bytes_from_host += u.bytes_from_host;
+		b.bytes_to_guests += u.bytes_to_guests;
+		b.last_used = std::max(b.last_used, u.last_used);
+	}
+	return base;
 }
 
 /** What keys.txt looks like right now, to notice that it changed. */
@@ -286,6 +434,20 @@ static std::string Mbit(uint64_t bytes, double seconds)
 	return buf;
 }
 
+static std::string Gb(uint64_t bytes)
+{
+	char buf[32];
+	std::snprintf(buf, sizeof(buf), "%.1f", static_cast<double>(bytes) / 1e9);
+	return buf;
+}
+
+static std::string Hours(uint64_t seconds)
+{
+	char buf[32];
+	std::snprintf(buf, sizeof(buf), "%.1f", static_cast<double>(seconds) / 3600.0);
+	return buf;
+}
+
 int main(int argc, char **argv)
 {
 	uint16_t port = kDefaultPort;
@@ -294,14 +456,14 @@ int main(int argc, char **argv)
 	fs::path data_dir = DefaultDataDir();
 	bool new_identity = false;
 	bool open = false;
-	std::vector<RelayAccessKey> extra_keys; // --key: not kept
-	std::string add_key_for;
-	std::string revoke;
-	bool list_keys = false;
-	bool print_link = false;
 	std::string stun_text;
 	size_t max_peers = 64;
+	size_t max_sessions = 32;
 	bool port_given = false;
+	// A command instead of running: "key add LABEL", "key list", "key revoke LABEL", "link"
+	std::string command;
+	std::string command_arg;
+	uint64_t expires = 0;
 
 	for(int i = 1; i < argc; i++)
 	{
@@ -316,7 +478,7 @@ int main(int argc, char **argv)
 			return true;
 		};
 		std::string v;
-		if(a == "--help" || a == "-h")
+		if(a == "--help" || a == "-h" || a == "help")
 		{
 			Usage();
 			return 0;
@@ -326,6 +488,54 @@ int main(int argc, char **argv)
 			std::printf("psrpt-relay %s (co-play protocol %u, relay protocol %u)\n", PSRPT_RELAY_VERSION,
 				static_cast<unsigned>(kProtocolVersion), static_cast<unsigned>(kRelayVersion));
 			return 0;
+		}
+		else if(a == "key" && command.empty())
+		{
+			if(!value(v) || (v != "add" && v != "list" && v != "revoke"))
+			{
+				std::fprintf(stderr, "key add LABEL, key list or key revoke LABEL\n");
+				return 2;
+			}
+			command = "key " + v;
+			if(v != "list" && (!value(command_arg) || command_arg.empty()))
+				return 2;
+		}
+		else if(a == "link" && command.empty())
+			command = "link";
+		// The earlier spellings
+		else if(a == "--add-key")
+		{
+			command = "key add";
+			if(!value(command_arg))
+				return 2;
+		}
+		else if(a == "--revoke-key")
+		{
+			command = "key revoke";
+			if(!value(command_arg))
+				return 2;
+		}
+		else if(a == "--keys")
+			command = "key list";
+		else if(a == "--link" || a == "--print-key")
+			command = "link";
+		else if(a == "--expires")
+		{
+			if(!value(v) || !(expires = ParseDateEnd(v)))
+			{
+				std::fprintf(stderr, "--expires takes a date: YYYY-MM-DD\n");
+				return 2;
+			}
+		}
+		else if(a == "--days")
+		{
+			if(!value(v) || v.empty() || v.find_first_not_of("0123456789") != std::string::npos || std::atoi(v.c_str()) < 1)
+			{
+				std::fprintf(stderr, "--days takes a number of days\n");
+				return 2;
+			}
+			// To the end of the day that many days from today
+			expires = (NowUnix() / 86400 + static_cast<uint64_t>(std::atoi(v.c_str()))) * 86400 + 86399;
 		}
 		else if(a == "--port")
 		{
@@ -359,31 +569,6 @@ int main(int argc, char **argv)
 		}
 		else if(a == "--open")
 			open = true;
-		else if(a == "--key")
-		{
-			RelayAccessKey k;
-			if(!value(k.key) || !ValidRelayAccessKey(k.key))
-			{
-				std::fprintf(stderr, "--key takes an access key: 16 to 64 letters, digits, - and _\n");
-				return 2;
-			}
-			k.name = "--key";
-			extra_keys.push_back(k);
-		}
-		else if(a == "--add-key")
-		{
-			if(!value(add_key_for) || add_key_for.empty())
-				return 2;
-		}
-		else if(a == "--revoke-key")
-		{
-			if(!value(revoke) || revoke.empty())
-				return 2;
-		}
-		else if(a == "--keys")
-			list_keys = true;
-		else if(a == "--link" || a == "--print-key")
-			print_link = true;
 		else if(a == "--new-identity")
 			new_identity = true;
 		else if(a == "--stun")
@@ -391,14 +576,14 @@ int main(int argc, char **argv)
 			if(!value(stun_text))
 				return 2;
 		}
-		else if(a == "--max-guests")
+		else if(a == "--max-guests" || a == "--max-sessions")
 		{
 			if(!value(v) || v.find_first_not_of("0123456789") != std::string::npos || v.empty() || std::atoi(v.c_str()) < 1)
 			{
-				std::fprintf(stderr, "--max-guests takes a number\n");
+				std::fprintf(stderr, "%s takes a number\n", a.c_str());
 				return 2;
 			}
-			max_peers = static_cast<size_t>(std::atoi(v.c_str()));
+			(a == "--max-guests" ? max_peers : max_sessions) = static_cast<size_t>(std::atoi(v.c_str()));
 		}
 		else
 		{
@@ -448,40 +633,29 @@ int main(int argc, char **argv)
 	Key identity_public{};
 	RelayPublicKey(identity, identity_public);
 
-	// The access keys: kept in keys.txt, which its owner may also edit by hand
 	const fs::path keys_file = data_dir / "keys.txt";
-	std::error_code ec;
-	if(!fs::exists(keys_file, ec) && !open)
-	{
-		// The first start: one key, so that the relay is not open to strangers from the start
-		RelayAccessKey first;
-		first.key = MakeRelayAccessKey();
-		first.name = "first";
-		if(first.key.empty() || !WriteKeys(keys_file, { first }))
-		{
-			std::fprintf(stderr, "Cannot write %s. Name another folder with --data.\n", keys_file.string().c_str());
-			return 1;
-		}
-	}
+	const fs::path usage_file = data_dir / "usage.txt";
+	const fs::path link_file = data_dir / "link.txt";
 	std::vector<std::string> problems;
-	std::vector<RelayAccessKey> kept = ReadKeys(keys_file, &problems);
+	std::vector<KeptKey> kept = ReadKeys(keys_file, &problems);
 	for(const std::string &p : problems)
 		std::fprintf(stderr, "note: %s\n", p.c_str());
 
-	if(!revoke.empty())
+	if(command == "key revoke")
 	{
-		std::vector<RelayAccessKey> left;
+		std::vector<KeptKey> left;
 		size_t taken = 0;
-		for(const RelayAccessKey &k : kept)
+		for(const KeptKey &k : kept)
 		{
-			if(k.key == revoke || k.name == revoke)
+			// By its label, or by its key (whoever still has it)
+			if(k.key.name == command_arg || k.key.hash == RelayAccessKeyHash(command_arg))
 				taken++;
 			else
 				left.push_back(k);
 		}
 		if(!taken)
 		{
-			std::fprintf(stderr, "No access key of that name or with that key in %s.\n", keys_file.string().c_str());
+			std::fprintf(stderr, "No access key with that label in %s (psrpt-relay key list).\n", keys_file.string().c_str());
 			return 1;
 		}
 		if(!WriteKeys(keys_file, left))
@@ -493,12 +667,34 @@ int main(int argc, char **argv)
 			"that uses it. %zu access key%s left.\n", taken, taken == 1 ? "" : "s", left.size(), left.size() == 1 ? "" : "s");
 		return 0;
 	}
+	if(command == "key list")
+	{
+		if(kept.empty())
+		{
+			std::printf("No access keys in %s.\n", keys_file.string().c_str());
+			return 0;
+		}
+		// What a running relay counted lags by up to a minute
+		const std::map<std::string, RelayKeyUsage> used = ReadUsage(usage_file);
+		const uint64_t now = NowUnix();
+		std::printf("%-28s %-10s %-10s %-10s %8s %8s %10s\n", "LABEL", "ADDED", "EXPIRES", "LAST USED", "SESSIONS", "HOURS", "GB GUESTS");
+		for(const KeptKey &k : kept)
+		{
+			auto u = used.find(k.key.hash);
+			const RelayKeyUsage none;
+			const RelayKeyUsage &x = u == used.end() ? none : u->second;
+			std::string expiry = k.key.expires ? DateText(k.key.expires) : std::string("never");
+			if(k.key.expires && now > k.key.expires)
+				expiry += " (ran out)";
+			std::printf("%-28s %-10s %-10s %-10s %8llu %8s %10s\n", (k.key.name.empty() ? "(no label)" : k.key.name).c_str(),
+				DateText(k.added).c_str(), expiry.c_str(), DateText(x.last_used).c_str(),
+				static_cast<unsigned long long>(x.sessions), Hours(x.seconds).c_str(), Gb(x.bytes_to_guests).c_str());
+		}
+		return 0;
+	}
 
-	// The commands that only print links take the address and port the relay ran with last,
-	// unless they are given
-	const bool quiet_command = !add_key_for.empty() || list_keys || print_link;
-	const fs::path link_file = data_dir / "link.txt";
-	if(quiet_command)
+	// The commands that print links take the address and port the relay ran with last, unless given
+	if(!command.empty())
 	{
 		RelayLink last;
 		if(DecodeRelayLink(ReadFirstLine(link_file), last, nullptr) && last.identity == identity_public)
@@ -520,7 +716,7 @@ int main(int argc, char **argv)
 		if(StunQueryFirst(stun_servers, 2500, seen, &seen_port, &stun_error, StunFamily::IPv4)
 			|| StunQueryFirst(stun_servers, 2500, seen, &seen_port, &stun_error, StunFamily::Any))
 			address = seen;
-		else if(!quiet_command)
+		else if(command.empty())
 			Log("No STUN server answered (" + stun_error + ")");
 	}
 	if(address.empty())
@@ -540,42 +736,58 @@ int main(int argc, char **argv)
 		return EncodeRelayLink(l);
 	};
 
-	if(!add_key_for.empty())
-	{
-		RelayAccessKey k;
-		k.key = MakeRelayAccessKey();
-		k.name = add_key_for;
+	// A new key: shown here once, kept only as its hash
+	std::string first_key;
+	auto add_key = [&](const std::string &label, uint64_t until) {
+		KeptKey k;
+		const std::string key = MakeRelayAccessKey();
+		if(key.empty())
+			return std::string();
+		k.key.hash = RelayAccessKeyHash(key);
+		k.key.name = label;
+		k.key.expires = until;
+		k.added = NowUnix() / 86400 * 86400;
 		kept.push_back(k);
-		if(k.key.empty() || !WriteKeys(keys_file, kept))
+		return WriteKeys(keys_file, kept) ? key : std::string();
+	};
+	if(command == "key add")
+	{
+		const std::string key = add_key(command_arg, expires);
+		if(key.empty())
 		{
 			std::fprintf(stderr, "Cannot write %s.\n", keys_file.string().c_str());
 			return 1;
 		}
-		std::printf("%s\n", link_with(k.key).c_str());
+		std::printf("%s\n", link_with(key).c_str());
+		std::fprintf(stderr, "The link for %s%s%s. Give it to them now: only a hash of its key is kept, it cannot be shown again.\n",
+			command_arg.c_str(), expires ? ", until " : "", expires ? DateText(expires).c_str() : "");
 		return 0;
 	}
-	if(list_keys)
+	if(command == "link")
 	{
-		if(kept.empty())
-			std::printf("No access keys in %s.\n", keys_file.string().c_str());
-		for(const RelayAccessKey &k : kept)
-			std::printf("%s\n    %s\n", k.name.empty() ? "(no name)" : k.name.c_str(), link_with(k.key).c_str());
-		return 0;
-	}
-	if(print_link)
-	{
-		std::printf("%s\n", link_with(!open && kept.size() == 1 && extra_keys.empty() ? kept[0].key : std::string()).c_str());
+		std::printf("%s\n", link_with(std::string()).c_str());
 		return 0;
 	}
 
-	std::vector<RelayAccessKey> all = kept;
-	all.insert(all.end(), extra_keys.begin(), extra_keys.end());
+	std::error_code ec;
+	if(!fs::exists(keys_file, ec) && !open)
+	{
+		// The first start: one key, so that the relay is not open to strangers from the start
+		first_key = add_key("first", 0);
+		if(first_key.empty())
+		{
+			std::fprintf(stderr, "Cannot write %s. Name another folder with --data.\n", keys_file.string().c_str());
+			return 1;
+		}
+	}
+
 	RelayConfig config;
 	config.port = port;
 	config.identity = identity;
 	config.open = open;
-	config.access_keys = all;
+	config.access_keys = AccessKeys(kept);
 	config.max_peers = max_peers;
+	config.max_sessions = max_sessions;
 	config.version = PSRPT_RELAY_VERSION;
 	config.web.enabled = web_port != 0 && WebGuestsSupported();
 	config.web.port = static_cast<uint16_t>(web_port);
@@ -588,48 +800,46 @@ int main(int argc, char **argv)
 		std::fprintf(stderr, "Cannot open UDP port %u: %s\n", static_cast<unsigned>(port), error.c_str());
 		return 1;
 	}
-
-	// For --add-key, --keys and --link later: where this relay is reached (no key in it)
+	// For the commands that print links later: where this relay is reached (no key in it)
 	WritePrivateFile(link_file, link_with(std::string()) + "\n");
 
 	std::printf("psrpt-relay %s (co-play protocol %u)\n\n", PSRPT_RELAY_VERSION, static_cast<unsigned>(kProtocolVersion));
 	if(open)
 		std::printf("This relay takes every host that has its link. Paste it into the app\n"
-			"(Host a session, Your own relay):\n\n    %s\n\n", link_with(std::string()).c_str());
-	else if(all.size() == 1)
-		std::printf("%s Paste its link into the app (Host a session, Your own relay).\n"
-			"Only hosts with its access key get in:\n\n    %s\n\n", made ? "A new relay." : "This relay.",
-			link_with(all[0].key).c_str());
-	else if(all.empty())
-		std::printf("This relay has no access keys: no host gets in. Make one with --add-key NAME,\n"
-			"or start it with --open for every host that has its link.\n\n");
+			"(Host a session, Relay, Your own relay):\n\n    %s\n\n", link_with(std::string()).c_str());
+	else if(!first_key.empty())
+		std::printf("%s Paste its link into the app (Host a session, Relay, Your own relay). Only hosts\n"
+			"with an access key get in; this link has the first one, shown only now:\n\n    %s\n\n"
+			"More keys: psrpt-relay key add LABEL\n\n", made ? "A new relay." : "This relay.", link_with(first_key).c_str());
 	else
-		std::printf("This relay takes hosts with one of its %zu access keys. Their links: psrpt-relay --keys\n"
-			"A new one: psrpt-relay --add-key NAME\n\n", all.size());
+		std::printf("This relay takes hosts with one of its %zu access keys (psrpt-relay key list; a new one:\n"
+			"psrpt-relay key add LABEL). Its link, without a key:\n\n    %s\n\n", kept.size(), link_with(std::string()).c_str());
 	if(guessed)
 		std::printf("This machine's address on the internet could not be found out; the link names\n"
 			"%s. If hosts and guests reach this relay under another name or address,\n"
 			"start it with --address NAME.\n\n", address.c_str());
 	if(config.web.enabled)
-		std::printf("Open UDP ports %u (the host and guests in the app) and %u (guests in a web\n"
+		std::printf("Open UDP ports %u (the hosts and guests in the app) and %u (guests in a web\n"
 			"browser) to this machine, in its firewall and in the router or cloud in front of it.\n\n",
 			static_cast<unsigned>(port), static_cast<unsigned>(web_port));
 	else
 		std::printf("Open UDP port %u to this machine, in its firewall and in the router or cloud in\n"
 			"front of it.%s\n\n", static_cast<unsigned>(port),
 			WebGuestsSupported() ? "" : " This build takes no guests in a web browser.");
-	if(!open)
-		std::printf("Its access keys are kept in %s. Whoever has a link with one can use this\n"
-			"relay; take a line out to revoke it, or use --revoke-key NAME.\n\n", keys_file.string().c_str());
 	std::fflush(stdout);
 
 	std::signal(SIGINT, OnSignal);
 	std::signal(SIGTERM, OnSignal);
 
-	Log("Waiting for the host");
+	// What each key used: kept across restarts, written now and then and at the end
+	const std::map<std::string, RelayKeyUsage> usage_before = ReadUsage(usage_file);
+	auto save_usage = [&] { WriteUsage(usage_file, AddUsage(usage_before, relay.Usage())); };
+
+	Log("Waiting for hosts");
 	RelayStatus last = relay.Status();
 	auto last_report = std::chrono::steady_clock::now();
 	auto last_keys_check = last_report;
+	auto last_usage_save = last_report;
 	std::string keys_stamp = KeysStamp(keys_file);
 	uint64_t last_from_host = 0;
 	uint64_t last_to_guests = 0;
@@ -637,7 +847,7 @@ int main(int argc, char **argv)
 	{
 		std::this_thread::sleep_for(std::chrono::milliseconds(200));
 		const auto now = std::chrono::steady_clock::now();
-		// Keys added or revoked while it runs, by hand or with --add-key / --revoke-key
+		// Keys added or revoked while it runs, by hand or with "key add" / "key revoke"
 		if(now - last_keys_check >= std::chrono::seconds(2))
 		{
 			last_keys_check = now;
@@ -646,26 +856,31 @@ int main(int argc, char **argv)
 			{
 				keys_stamp = stamp;
 				std::vector<std::string> notes;
-				std::vector<RelayAccessKey> now_kept = ReadKeys(keys_file, &notes);
+				kept = ReadKeys(keys_file, &notes);
 				for(const std::string &n : notes)
 					Log(n);
-				std::vector<RelayAccessKey> now_all = now_kept;
-				now_all.insert(now_all.end(), extra_keys.begin(), extra_keys.end());
-				relay.SetAccess(open, now_all);
-				Log("Access keys read again: " + std::to_string(now_all.size()));
+				relay.SetAccess(open, AccessKeys(kept));
+				Log("Access keys read again: " + std::to_string(kept.size()));
 			}
+		}
+		if(now - last_usage_save >= std::chrono::seconds(60))
+		{
+			last_usage_save = now;
+			save_usage();
 		}
 		RelayStatus s = relay.Status();
 		const double seconds = std::chrono::duration<double>(now - last_report).count();
-		if(s.guests != last.guests || s.browsers != last.browsers || (s.host && seconds >= 60))
+		if(s.guests != last.guests || s.sessions != last.sessions || (s.host && seconds >= 60))
 		{
-			if(seconds >= 60 || s.guests != last.guests)
+			if(seconds >= 60 || s.guests != last.guests || s.sessions != last.sessions)
 			{
-				std::string line = std::to_string(s.guests) + (s.guests == 1 ? " guest" : " guests");
+				// How many, and how much: nothing about who the hosts are
+				std::string line = std::to_string(s.sessions) + (s.sessions == 1 ? " session, " : " sessions, ")
+					+ std::to_string(s.guests) + (s.guests == 1 ? " guest" : " guests");
 				if(s.browsers)
 					line += " (" + std::to_string(s.browsers) + " in a web browser)";
 				if(seconds >= 1)
-					line += ", " + Mbit(s.bytes_from_host - last_from_host, seconds) + " Mbit/s from the host, "
+					line += ", " + Mbit(s.bytes_from_host - last_from_host, seconds) + " Mbit/s from the hosts, "
 						+ Mbit(s.bytes_to_guests - last_to_guests, seconds) + " Mbit/s to the guests";
 				Log(line);
 			}
@@ -677,5 +892,6 @@ int main(int argc, char **argv)
 	}
 	Log("Stopping");
 	relay.Stop();
+	save_usage();
 	return 0;
 }

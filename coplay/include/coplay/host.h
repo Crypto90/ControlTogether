@@ -87,6 +87,15 @@ struct HostConfig
 	 * computer's own port lets nobody in.
 	 */
 	RelayLink relay;
+	/**
+	 * When the relay turns the host away (its key, its version, no room) or does not answer at
+	 * the start, the session goes on without it: guests join this computer as without a relay.
+	 * For a relay the user does not run themselves (the project's); with their own, they want
+	 * to see that it does not work instead.
+	 */
+	bool relay_fallback = false;
+	/** With relay_fallback: how long a relay that does not answer at the start is waited for. */
+	uint32_t relay_fallback_ms = 10000;
 };
 
 /** How friends elsewhere can reach this host, as far as the host can tell. */
@@ -112,12 +121,14 @@ struct HostReach
 	std::string relay_error;
 	/** When the relay turned the host away: why (TrunkRefusal), for the app's own words; else 0. */
 	uint8_t relay_refusal = 0;
+	/** The relay could not be used, and guests join this computer instead (HostConfig::relay_fallback). */
+	bool relay_fallback = false;
 
 	bool operator==(const HostReach &o) const
 	{
 		return meet == o.meet && meet_error == o.meet_error && public_address == o.public_address
 			&& stun_silent == o.stun_silent && mapping == o.mapping && relay == o.relay && relay_error == o.relay_error
-			&& relay_refusal == o.relay_refusal;
+			&& relay_refusal == o.relay_refusal && relay_fallback == o.relay_fallback;
 	}
 };
 
@@ -686,9 +697,12 @@ class Host
 		/** Browsers whose note has been acted on: a note stays at the meeting point for a while. */
 		std::deque<uint64_t> web_seen;
 
-		// The relay (host_relay.cpp). relay_on is set before the network thread starts; the
-		// rest is with the mutex.
-		bool relay_on = false;
+		// The relay (host_relay.cpp). relay_on is set before the network thread starts, and only
+		// ever switched off after that (FallBackFromRelay()); the rest is with the mutex.
+		std::atomic<bool> relay_on{false};
+		bool relay_fell_back = false;
+		/** The session goes on without the relay: guests join this computer from now on. */
+		void FallBackFromRelay(uint64_t now_ms, Deferred &d, const std::string &why);
 		struct Trunk
 		{
 			RelayState state = RelayState::Off;
@@ -714,6 +728,7 @@ class Host
 			ReplayWindow replay;
 			uint64_t hello_ms = 0;
 			uint64_t attempt_ms = 0;
+			uint64_t started_ms = 0;
 			uint64_t rx_ms = 0;
 			uint64_t keepalive_ms = 0;
 			uint32_t keepalive_seq = 0;
