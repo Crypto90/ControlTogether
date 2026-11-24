@@ -1,0 +1,4 @@
+# Only what scripts/relay/Dockerfile builds from: the project's version and the library
+*
+!CMakeLists.txt
+!coplay

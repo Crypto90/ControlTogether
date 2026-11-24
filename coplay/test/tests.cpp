@@ -13,6 +13,7 @@
 #include <coplay/media.h>
 #include <coplay/meet.h>
 #include <coplay/mixer.h>
+#include <coplay/relay.h>
 #include <coplay/socket.h>
 #include <coplay/stun.h>
 #include <coplay/supporter.h>
@@ -6563,6 +6564,1569 @@ TEST(net_browser_that_keeps_falling_behind_is_named_to_the_host_once)
 // ------------------------------------------------------------------ friends: the cryptography (docs/friends-protocol.md)
 
 namespace fc = coplay::friends;
+
+// ------------------------------------------------------------------ the relay
+
+TEST(relay_link_round_trip)
+{
+	RelayLink k;
+	k.host = "203.0.113.7";
+	k.port = 9410;
+	Key identity_private{};
+	CHECK(MakeRelayKeyPair(identity_private, k.identity));
+	const std::string text = EncodeRelayLink(k);
+	CHECK(text.compare(0, 14, "psrpt-relay://") == 0);
+	CHECK(text.find("203.0.113.7:9410/") != std::string::npos && text.find("?key=") == std::string::npos);
+	RelayLink back;
+	std::string error;
+	// pasted with the spaces and line breaks that come along
+	CHECK(DecodeRelayLink("  " + text + "\n", back, &error));
+	CHECK(back.host == k.host && back.port == 9410 && back.identity == k.identity && back.access.empty() && back.Valid());
+
+	// with an access key
+	k.access = MakeRelayAccessKey();
+	CHECK(ValidRelayAccessKey(k.access) && k.access.size() == 22);
+	CHECK(EncodeRelayLink(k).find("?key=" + k.access) != std::string::npos);
+	CHECK(DecodeRelayLink(EncodeRelayLink(k), back, &error) && back.access == k.access && back.identity == k.identity);
+	CHECK(MakeRelayAccessKey() != k.access);
+
+	k.host = "2001:db8::1";
+	k.port = 443;
+	CHECK(EncodeRelayLink(k).find("[2001:db8::1]:443/") != std::string::npos);
+	CHECK(DecodeRelayLink(EncodeRelayLink(k), back, &error) && back.host == "2001:db8::1" && back.port == 443);
+	k.host = "relay.example.org";
+	CHECK(DecodeRelayLink(EncodeRelayLink(k), back, &error) && back.host == "relay.example.org");
+	// without a port it is the usual one; parts after "?" that this version does not know are skipped
+	const std::string id = RelayKeyToString(k.identity);
+	CHECK(DecodeRelayLink("psrpt-relay://relay.example.org/" + id + "?later=1", back, &error) && back.port == kDefaultPort && back.access.empty());
+
+	// what is no relay link is told apart
+	CHECK(!DecodeRelayLink("psrpt://203.0.113.7:9410/" + id, back, &error) && !error.empty());
+	CHECK(!DecodeRelayLink("psrpt-relay://203.0.113.7:9410/" + id.substr(0, 20), back, &error));
+	CHECK(!DecodeRelayLink("psrpt-relay://:9410/" + id, back, &error));
+	CHECK(!DecodeRelayLink("psrpt-relay://-/" + id, back, &error));
+	CHECK(!DecodeRelayLink("psrpt-relay://203.0.113.7:70000/" + id, back, &error));
+	CHECK(!DecodeRelayLink("psrpt-relay://203.0.113.7:94x0/" + id, back, &error));
+	CHECK(!DecodeRelayLink("psrpt-relay://203.0.113.7:9410/" + id + "?key=short", back, &error));
+	CHECK(!DecodeRelayLink("psrpt-relay://203.0.113.7:9410/" + id + "?key=has spaces in it!!", back, &error));
+	CHECK(!DecodeRelayLink("", back, &error));
+	CHECK(!ValidRelayAccessKey("") && !ValidRelayAccessKey(std::string(65, 'a')) && ValidRelayAccessKey(std::string(64, 'a')));
+
+	// Both sides of a key agreement come to the same secret; another key pair does not
+	Key a_private{}, a_public{}, b_private{}, b_public{}, check{};
+	CHECK(MakeRelayKeyPair(a_private, a_public) && MakeRelayKeyPair(b_private, b_public));
+	CHECK(RelayPublicKey(a_private, check) && check == a_public);
+	Key ab{}, ba{}, ai{};
+	CHECK(RelayAgree(a_private, b_public, ab) && RelayAgree(b_private, a_public, ba) && ab == ba);
+	CHECK(RelayAgree(a_private, k.identity, ai) && ai != ab);
+	// a public key of small order gives nothing secret
+	Key zero{};
+	Key nothing{};
+	CHECK(!RelayAgree(a_private, zero, nothing));
+
+	// the trunk's keys depend on both nonces and differ per direction
+	HandshakeNonce a{}, b{};
+	a[0] = 1;
+	b[0] = 2;
+	RelaySessionKeys k1 = DeriveRelaySessionKeys(ab, a, b);
+	RelaySessionKeys k2 = DeriveRelaySessionKeys(ab, b, a);
+	CHECK(k1.host_to_relay != k1.relay_to_host);
+	CHECK(k1.host_to_relay != k2.host_to_relay);
+	CHECK(DeriveRelayHelloKey(ab, a_public, b_public) != DeriveRelayWelcomeKey(ab, a_public, b_public));
+
+	// A hello carries the public key in the clear, and only the right key opens the rest
+	std::vector<uint8_t> payload = { 1, 2, 3, 4 };
+	std::vector<uint8_t> hello;
+	const Key hello_key = DeriveRelayHelloKey(ab, a_public, b_public);
+	CHECK(SealRelayHello(hello_key, a_public, payload, hello));
+	Key seen{};
+	std::vector<uint8_t> opened;
+	CHECK(RelayHelloEphemeral(hello.data(), hello.size(), seen) && seen == a_public);
+	CHECK(OpenRelayHello(hello_key, hello.data(), hello.size(), opened) && opened == payload);
+	// another public key put in: the relay comes to another key, and nothing opens
+	hello[kHeaderSize + 3] ^= 1;
+	Key tampered{}, shared_tampered{};
+	CHECK(RelayHelloEphemeral(hello.data(), hello.size(), tampered) && tampered != a_public);
+	if(RelayAgree(b_private, tampered, shared_tampered))
+		CHECK(!OpenRelayHello(DeriveRelayHelloKey(shared_tampered, tampered, b_public), hello.data(), hello.size(), opened));
+}
+
+/** A relay on the loopback interface, with a stand-in for the WebRTC side if browsers are to come. */
+struct TestRelay
+{
+	RelayConfig config;
+	std::unique_ptr<Relay> relay;
+	std::shared_ptr<FakeGateway::Shared> web;
+	std::mutex mutex;
+	std::vector<std::string> logs;
+
+	explicit TestRelay(bool browsers = false, const std::function<void(RelayConfig &)> &tweak = nullptr)
+	{
+		config.port = 0;
+		Key identity_public{};
+		CHECK(MakeRelayKeyPair(config.identity, identity_public));
+		config.open = true; // the tests of access keys say otherwise
+		config.version = "test";
+		if(browsers)
+		{
+			web = std::make_shared<FakeGateway::Shared>();
+			config.web.enabled = true;
+			config.web_factory = [this](const WebConfig &, const WebGateway::Callbacks &cb) {
+				{
+					std::lock_guard<std::mutex> lock(web->mutex);
+					web->callbacks = cb;
+				}
+				return std::unique_ptr<WebGateway>(new FakeGateway(web));
+			};
+		}
+		if(tweak)
+			tweak(config);
+		RelayCallbacks cb;
+		cb.on_log = [this](const std::string &line) {
+			std::lock_guard<std::mutex> lock(mutex);
+			logs.push_back(line);
+		};
+		relay = std::make_unique<Relay>(config, cb);
+		std::string error;
+		bool ok = relay->Start(&error);
+		CHECK(ok);
+		if(!ok)
+			std::printf("    %s\n", error.c_str());
+	}
+	~TestRelay() { relay->Stop(); }
+
+	/** The relay's link, as it prints it, with an access key or without. */
+	RelayLink Link(const std::string &access = std::string()) const
+	{
+		RelayLink k;
+		k.host = "127.0.0.1";
+		k.port = relay->Port();
+		k.identity = relay->Identity();
+		k.access = access;
+		return k;
+	}
+
+	/** An invite as the app writes it with a relay: the relay's address, the session's key. */
+	Invite InviteFor(const TestHost &h) const
+	{
+		Invite invite;
+		invite.host = "127.0.0.1";
+		invite.port = relay->Port();
+		invite.secret = h.config.secret;
+		return invite;
+	}
+
+	bool Logged(const std::string &part)
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		for(const std::string &line : logs)
+		{
+			if(line.find(part) != std::string::npos)
+				return true;
+		}
+		return false;
+	}
+
+	/** As if a browser's data channel to the relay delivered this message. */
+	void FromBrowser(uint64_t peer, const std::vector<uint8_t> &frame)
+	{
+		WebGateway::Callbacks cb;
+		{
+			std::lock_guard<std::mutex> lock(web->mutex);
+			if(!web->alive)
+				return;
+			cb = web->callbacks;
+		}
+		cb.on_message(peer, frame.data(), frame.size());
+	}
+
+	std::vector<std::vector<uint8_t>> Sent(uint64_t peer, PacketType type)
+	{
+		std::vector<std::vector<uint8_t>> out;
+		std::lock_guard<std::mutex> lock(web->mutex);
+		for(const auto &frame : web->sent[peer])
+		{
+			if(!frame.empty() && frame[0] == static_cast<uint8_t>(type))
+				out.push_back(frame);
+		}
+		return out;
+	}
+};
+
+/** A host whose guests all come through the relay, connected to it. */
+static std::unique_ptr<TestHost> HostWithRelay(TestRelay &r, size_t max_guests = 4,
+	const std::function<void(HostConfig &)> &tweak = nullptr)
+{
+	auto h = std::make_unique<TestHost>(max_guests, std::vector<uint8_t>(), [&](HostConfig &c) {
+		c.relay = r.Link();
+		if(tweak)
+			tweak(c);
+	});
+	CHECK(WaitFor([&] { return h->host->Reach().relay == RelayState::Ok; }, 3000));
+	return h;
+}
+
+TEST(net_relay_serves_every_guest_from_one_stream)
+{
+	TestRelay r;
+	auto hp = HostWithRelay(r);
+	TestHost &h = *hp;
+	// What the app shows as this session's address is the relay's
+	CHECK(h.host->Reach().public_address == "127.0.0.1:" + std::to_string(r.relay->Port()));
+	CHECK(r.Logged("A host connected"));
+	FakeConsole console(h);
+	console.PushConfig();
+
+	TestGuest a(r.InviteFor(h), "Ann");
+	TestGuest b(r.InviteFor(h), "Ben");
+	TestGuest c(r.InviteFor(h), "Cleo");
+	std::string error;
+	CHECK(a.Connect(&error));
+	if(!error.empty())
+		std::printf("    %s\n", error.c_str());
+	CHECK(b.Connect());
+	CHECK(c.Connect());
+	CHECK(a.client->Welcome().slot == 1 && b.client->Welcome().slot == 2 && c.client->Welcome().slot == 3);
+	CHECK(a.client->Welcome().host_name == "Host" && a.client->Welcome().stream.width == 1280);
+
+	// The host sees each of them as it would without a relay
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 3; }, 3000));
+	std::vector<GuestInfo> guests = h.host->Guests();
+	CHECK(guests.size() == 3);
+	if(guests.size() == 3)
+	{
+		CHECK(guests[0].name == "Ann" && guests[1].name == "Ben" && guests[2].name == "Cleo");
+		CHECK(!guests[0].web && guests[0].controller == ControllerKind::Xbox);
+		CHECK(guests[0].address.compare(0, 10, "127.0.0.1:") == 0);
+	}
+	CHECK(WaitFor([&] {
+		return a.LastState().participants.size() == 4 && b.LastState().participants.size() == 4
+			&& c.LastState().participants.size() == 4;
+	}, 3000));
+	CHECK(a.LastState().your_slot == 1 && c.LastState().your_slot == 3);
+	CHECK(WaitFor([&] { return r.relay->Status().guests == 3; }, 2000));
+
+	// The host's own port lets nobody in while a relay is used
+	{
+		TestGuest direct(h.MakeInvite(), "Direct", kWantAll, 700);
+		CHECK(!direct.Connect());
+		CHECK(h.host->Guests().size() == 3);
+	}
+
+	// Everybody gets the whole picture, and the host sends it once
+	CHECK(WaitFor([&] { return h.keyframe_requests > 0; }, 2000));
+	const RelayStatus before = r.relay->Status();
+	const int total = 150;
+	for(int i = 0; i < total; i++)
+	{
+		console.PushFrame();
+		SleepMs(2);
+	}
+	CHECK(WaitFor([&] { return a.FrameCount() >= static_cast<size_t>(total) && b.FrameCount() >= static_cast<size_t>(total)
+		&& c.FrameCount() >= static_cast<size_t>(total); }, 4000));
+	CheckDecodable(a, console);
+	CheckDecodable(b, console);
+	CheckDecodable(c, console);
+	const RelayStatus after = r.relay->Status();
+	const uint64_t up = after.bytes_from_host - before.bytes_from_host;
+	const uint64_t down = after.bytes_to_guests - before.bytes_to_guests;
+	std::printf("    3 guests: %llu bytes up the trunk, %llu bytes to the guests\n",
+		static_cast<unsigned long long>(up), static_cast<unsigned long long>(down));
+	CHECK(down > up * 5 / 2);
+	CHECK(down < up * 4);
+
+	// What they press comes back to the host, each under its own place
+	a.client->SetInput(Pad(kButtonCross));
+	b.client->SetInput(Pad(kButtonCircle, 0, 0, 0, 200));
+	CHECK(WaitFor([&] { return h.host->MixedInput().buttons == (kButtonCross | kButtonCircle); }, 2000));
+	CHECK(h.host->MixedInput().r2 == 200);
+	InputsSnapshot inputs = h.host->Inputs();
+	CHECK(inputs.players.size() == 4);
+	if(inputs.players.size() == 4)
+		CHECK(inputs.players[1].slot == 1 && inputs.players[1].buttons == kButtonCross && inputs.players[2].buttons == kButtonCircle);
+
+	// Sound and controller feedback reach everybody
+	h.host->SetAudioHeader({ true, 2, 16, 48000, 480, 0 });
+	uint8_t opus[60] = { 7, 7, 7 };
+	for(int i = 0; i < 5; i++)
+		h.host->PushAudio(opus, sizeof(opus));
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> la(a.mutex), lc(c.mutex);
+		return a.audio.size() == 5 && c.audio.size() == 5;
+	}, 2000));
+	h.host->SetRumble(10, 200);
+	CHECK(WaitFor([&] {
+		const Feedback f = b.LastState().feedback;
+		return f.rumble_left == 10 && f.rumble_right == 200;
+	}, 2000));
+}
+
+TEST(net_relay_passes_on_chat_voice_and_webcams)
+{
+	TestRelay r;
+	auto hp = HostWithRelay(r);
+	TestHost &h = *hp;
+	const uint8_t want = kWantAll | kWantVoice | kWantCams;
+	TestGuest a(r.InviteFor(h), "Ann", want);
+	TestGuest b(r.InviteFor(h), "Ben", want);
+	CHECK(a.Connect() && b.Connect());
+	CHECK(WaitFor([&] { return a.LastState().participants.size() == 3 && b.LastState().participants.size() == 3; }, 3000));
+
+	// Chat: from a guest to the host and the other guest, and from the host to both
+	a.client->SendChat("hello through the relay", ChatEmbed(), {});
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(h.mutex);
+		return h.chats.size() == 1;
+	}, 2000));
+	CHECK(WaitFor([&] {
+		auto chats = b.Chats();
+		return chats.size() == 1 && chats[0].text == "hello through the relay" && chats[0].name == "Ann";
+	}, 2000));
+	h.host->SendChat("welcome", ChatEmbed(), {});
+	CHECK(WaitFor([&] { return a.Chats().size() == 2 && b.Chats().size() == 2; }, 2000));
+
+	// A voice goes to everybody but the speaker
+	a.client->SetMedia(kMediaVoice);
+	uint8_t frame[80] = { 1, 2, 3 };
+	for(int i = 0; i < 10; i++)
+	{
+		a.client->SendVoice(frame, sizeof(frame));
+		SleepMs(2);
+	}
+	CHECK(WaitFor([&] { return b.VoiceCount(1) == 10; }, 2000));
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(h.mutex);
+		return h.voice.size() == 10;
+	}, 2000));
+	CHECK(a.VoiceCount() == 0);
+	// and the host's own voice to both
+	for(int i = 0; i < 4; i++)
+		h.host->PushVoice(frame, sizeof(frame));
+	CHECK(WaitFor([&] { return a.VoiceCount(0) == 4 && b.VoiceCount(0) == 4; }, 2000));
+
+	// A webcam picture arrives whole
+	std::vector<uint8_t> picture(5000);
+	for(size_t i = 0; i < picture.size(); i++)
+		picture[i] = static_cast<uint8_t>(i * 7);
+	b.client->SetMedia(kMediaCamera);
+	b.client->SendCamFrame(picture.data(), picture.size());
+	CHECK(WaitFor([&] { return a.CamCount(2) == 1; }, 2000));
+	{
+		std::lock_guard<std::mutex> lock(a.mutex);
+		CHECK(!a.cams.empty() && a.cams[0].second == picture);
+	}
+	h.host->PushCamFrame(picture.data(), picture.size());
+	CHECK(WaitFor([&] { return a.CamCount(0) == 1 && b.CamCount(0) == 1; }, 2000));
+}
+
+TEST(net_relay_guests_leave_are_removed_and_hear_the_end)
+{
+	TestRelay r;
+	auto hp = HostWithRelay(r);
+	TestHost &h = *hp;
+	TestGuest a(r.InviteFor(h), "Ann");
+	TestGuest b(r.InviteFor(h), "Ben");
+	TestGuest c(r.InviteFor(h), "Cleo");
+	CHECK(a.Connect() && b.Connect() && c.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 3; }, 3000));
+
+	// One leaves on purpose: gone at once, for the host and for the others
+	a.client->Stop();
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 2; }, 2000));
+	CHECK(WaitFor([&] { return b.LastState().participants.size() == 3; }, 2000));
+	CHECK(WaitFor([&] { return r.relay->Status().guests == 2; }, 2000));
+
+	// The host removes one: it is told why
+	h.host->KickGuest(2);
+	CHECK(WaitFor([&] { return b.disconnects > 0; }, 2000));
+	CHECK(b.reason == DisconnectReason::Kicked);
+	CHECK(WaitFor([&] { return r.relay->Status().guests == 1; }, 2000));
+
+	// The same player coming back gets its place again
+	TestGuest again(r.InviteFor(h), "Ann again", kWantAll, 3000, {}, 77);
+	CHECK(again.Connect());
+	CHECK(again.client->Welcome().slot == 1);
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 2; }, 2000));
+
+	// The host stops sharing: everybody hears it, and the relay lets go of them
+	h.host->Stop();
+	CHECK(WaitFor([&] { return c.disconnects > 0 && again.disconnects > 0; }, 2000));
+	CHECK(c.reason == DisconnectReason::HostEnded);
+	CHECK(WaitFor([&] { return r.relay->Status().guests == 0 && !r.relay->Status().host; }, 2000));
+	CHECK(r.Logged("A host stopped sharing"));
+}
+
+TEST(net_relay_lets_in_only_whom_the_host_lets_in)
+{
+	TestRelay r;
+	auto hp = HostWithRelay(r, 4, [](HostConfig &c) {
+		c.join_policy = JoinPolicy::Ask;
+		c.pending_timeout_ms = 1500;
+	});
+	TestHost &h = *hp;
+
+	// Knocks at the relay, the host is asked, and lets it in
+	{
+		Knocker k(r.InviteFor(h), "Kim", 501);
+		CHECK(WaitFor([&] { return h.host->Pending().size() == 1; }, 3000));
+		CHECK(WaitFor([&] { return k.waiting.load(); }, 3000));
+		std::vector<PendingGuest> pending = h.host->Pending();
+		CHECK(pending.size() == 1 && pending[0].name == "Kim" && !pending[0].web);
+		h.host->Admit(pending[0].id, true);
+		CHECK(WaitFor([&] { return k.done == 1; }, 4000));
+		CHECK(WaitFor([&] { return h.host->Guests().size() == 1; }, 2000));
+	}
+	CHECK(WaitFor([&] { return h.host->Guests().empty(); }, 3000));
+
+	// One that is refused hears it
+	{
+		Knocker no(r.InviteFor(h), "Nope", 503);
+		CHECK(WaitFor([&] { return h.host->Pending().size() == 1; }, 3000));
+		h.host->Admit(h.host->Pending()[0].id, false);
+		CHECK(WaitFor([&] { return no.done == 2; }, 4000));
+		CHECK(no.error.find("did not let you in") != std::string::npos);
+	}
+
+	// Closed to newcomers: told so
+	h.host->SetLocked(true);
+	{
+		TestGuest late(r.InviteFor(h), "Late", kWantAll, 2000, {}, 504);
+		std::string error;
+		CHECK(!late.Connect(&error));
+		CHECK(error.find("closed") != std::string::npos);
+	}
+	h.host->SetLocked(false);
+
+	// Somebody with another session's invite gets no answer from the relay at all
+	Invite wrong = r.InviteFor(h);
+	wrong.secret = GenerateSecret();
+	TestGuest stranger(wrong, "Stranger", kWantAll, 700);
+	CHECK(!stranger.Connect());
+	CHECK(h.host->Pending().empty());
+
+	// A full room says so
+	TestRelay plain;
+	auto open_host = HostWithRelay(plain, 1);
+	TestGuest first(plain.InviteFor(*open_host), "First");
+	CHECK(first.Connect());
+	TestGuest full(plain.InviteFor(*open_host), "Full", kWantAll, 2000);
+	std::string error;
+	CHECK(!full.Connect(&error));
+	CHECK(error.find("full") != std::string::npos);
+}
+
+TEST(net_relay_video_survives_a_lossy_link)
+{
+	TestRelay r;
+	auto hp = HostWithRelay(r);
+	TestHost &h = *hp;
+	FakeConsole console(h);
+	console.PushConfig();
+	TestGuest a(r.InviteFor(h), "Ann");
+	TestGuest b(r.InviteFor(h), "Ben");
+	TestGuest c(r.InviteFor(h), "Cleo");
+	CHECK(a.Connect() && b.Connect() && c.Connect());
+	CHECK(WaitFor([&] { return h.keyframe_requests > 0 && h.host->Guests().size() == 3; }, 3000));
+
+	// 5% lost on the way up to the relay, and 5% of what the relay sends
+	h.host->SetSimulatedLoss(0.05, 7);
+	r.relay->SetSimulatedLoss(0.05, 11);
+	const int total = 300;
+	for(int i = 0; i < total; i++)
+	{
+		console.PushFrame();
+		SleepMs(5);
+	}
+	h.host->SetSimulatedLoss(0.0);
+	r.relay->SetSimulatedLoss(0.0);
+	SleepMs(400);
+	console.PushFrame(true);
+	uint64_t asked_by_guests = 0;
+	for(TestGuest *g : { &a, &b, &c })
+	{
+		CHECK(WaitFor([&] {
+			std::lock_guard<std::mutex> lock(g->mutex);
+			return !g->frames.empty() && g->frames.back().data == console.sent[console.count];
+		}, 4000));
+		size_t delivered = 0;
+		CheckDecodable(*g, console, &delivered);
+		ClientStats stats = g->client->Stats();
+		asked_by_guests += stats.video.nack_fragments;
+		std::printf("    5%% loss both ways: %zu of %d frames delivered, %llu fragments re-requested\n", delivered, total + 1,
+			static_cast<unsigned long long>(stats.video.nack_fragments));
+		CHECK(delivered >= static_cast<size_t>(total) * 95 / 100);
+	}
+	// What a guest lost after the relay comes from the relay's own copy; what was lost on the
+	// way up is missing for all three at once, and the host is asked for it once
+	const RelayStatus s = r.relay->Status();
+	std::printf("    the relay sent %llu fragments again itself and asked the host for %llu\n",
+		static_cast<unsigned long long>(s.fragments_from_cache), static_cast<unsigned long long>(s.fragments_asked));
+	CHECK(s.fragments_from_cache > 0);
+	CHECK(s.fragments_asked > 0 && s.fragments_asked < asked_by_guests / 2);
+	// Everybody stays in, and their controllers still reach the console
+	CHECK(h.host->Guests().size() == 3);
+	a.client->SetInput(Pad(kButtonSquare));
+	CHECK(WaitFor([&] { return h.host->MixedInput().buttons == kButtonSquare; }, 2000));
+}
+
+TEST(net_relay_serves_several_sessions_each_with_its_own_guests)
+{
+	TestRelay r;
+	auto first = HostWithRelay(r);
+	auto second = HostWithRelay(r);
+	CHECK(first->host->Reach().relay == RelayState::Ok && second->host->Reach().relay == RelayState::Ok);
+	CHECK(WaitFor([&] { return r.relay->Status().sessions == 2; }, 2000));
+	first->host->SetLocalMedia(0);
+	FakeConsole console_a(*first);
+	FakeConsole console_b(*second);
+	console_a.PushConfig();
+	console_b.PushConfig();
+
+	// Each invite leads into its own session, at the same relay
+	TestGuest ann(r.InviteFor(*first), "Ann");
+	TestGuest ben(r.InviteFor(*second), "Ben");
+	TestGuest cleo(r.InviteFor(*second), "Cleo");
+	CHECK(ann.Connect() && ben.Connect() && cleo.Connect());
+	CHECK(WaitFor([&] { return first->host->Guests().size() == 1 && second->host->Guests().size() == 2; }, 3000));
+	CHECK(ann.client->Welcome().slot == 1 && ben.client->Welcome().slot == 1 && cleo.client->Welcome().slot == 2);
+	CHECK(WaitFor([&] { return ann.LastState().participants.size() == 2 && ben.LastState().participants.size() == 3; }, 3000));
+
+	// What each host sends reaches its own guests only, though both have a guest at place 1
+	for(int i = 0; i < 60; i++)
+	{
+		console_a.PushFrame();
+		console_b.PushFrame();
+		SleepMs(2);
+	}
+	CHECK(WaitFor([&] { return ann.FrameCount() >= 60 && ben.FrameCount() >= 60 && cleo.FrameCount() >= 60; }, 4000));
+	CheckDecodable(ann, console_a);
+	CheckDecodable(ben, console_b);
+	CheckDecodable(cleo, console_b);
+	first->host->SendChat("for Ann only", ChatEmbed(), {});
+	CHECK(WaitFor([&] { return !ann.Chats().empty(); }, 2000));
+	SleepMs(200);
+	CHECK(ben.Chats().empty() && cleo.Chats().empty());
+
+	// And what each guest presses reaches its own host
+	ann.client->SetInput(Pad(kButtonCross));
+	ben.client->SetInput(Pad(kButtonCircle));
+	CHECK(WaitFor([&] { return first->host->MixedInput().buttons == kButtonCross; }, 2000));
+	CHECK(WaitFor([&] { return second->host->MixedInput().buttons == kButtonCircle; }, 2000));
+
+	// One stops: the other goes on
+	first->host->Stop();
+	CHECK(WaitFor([&] { return ann.disconnects > 0 && r.relay->Status().sessions == 1; }, 2000));
+	SleepMs(300);
+	CHECK(ben.disconnects == 0 && second->host->Guests().size() == 2);
+	CHECK(r.Logged("A host stopped sharing"));
+
+	// A host with the link of another relay gets no answer at all
+	RelayLink wrong = r.Link();
+	wrong.identity[0] ^= 1;
+	TestHost stranger(4, {}, [&](HostConfig &c) { c.relay = wrong; });
+	SleepMs(800);
+	CHECK(stranger.host->Reach().relay == RelayState::Connecting);
+}
+
+TEST(net_relay_one_session_per_key_and_as_many_as_it_takes)
+{
+	const std::string ann = MakeRelayAccessKey();
+	const std::string ben = MakeRelayAccessKey();
+	TestRelay r(false, [&](RelayConfig &c) {
+		c.open = false;
+		c.max_sessions = 2;
+		c.access_keys = { { RelayAccessKeyHash(ann), "Ko-fi: Ann" }, { RelayAccessKeyHash(ben), "Ko-fi: Ben" } };
+	});
+	auto first = HostWithRelay(r, 4, [&](HostConfig &c) { c.relay = r.Link(ann); });
+	// The same key for a second session while the first one runs: busy
+	{
+		TestHost again(4, {}, [&](HostConfig &c) { c.relay = r.Link(ann); });
+		CHECK(WaitFor([&] { return again.host->Reach().relay == RelayState::Failed; }, 3000));
+		CHECK(again.host->Reach().relay_refusal == static_cast<uint8_t>(TrunkRefusal::Busy));
+	}
+	// Another key: in
+	auto second = HostWithRelay(r, 4, [&](HostConfig &c) { c.relay = r.Link(ben); });
+	CHECK(second->host->Reach().relay == RelayState::Ok);
+	// A third session where it takes two: full
+	r.relay->SetAccess(true, {});
+	TestHost third(4, {}, [&](HostConfig &c) { c.relay = r.Link(); });
+	CHECK(WaitFor([&] { return third.host->Reach().relay == RelayState::Failed; }, 3000));
+	CHECK(third.host->Reach().relay_refusal == static_cast<uint8_t>(TrunkRefusal::Full));
+
+	// Each key's use is counted for whoever runs the relay
+	SleepMs(1200);
+	std::vector<RelayKeyUsage> usage = r.relay->Usage();
+	bool counted = false;
+	for(const RelayKeyUsage &u : usage)
+	{
+		if(u.account == RelayAccessKeyHash(ann))
+			counted = u.sessions == 1 && u.seconds >= 1 && u.bytes_from_host > 0 && u.last_used > 0;
+	}
+	CHECK(counted);
+}
+
+TEST(net_relay_key_that_ran_out_lets_no_new_session_in)
+{
+	const std::string ann = MakeRelayAccessKey();
+	TestRelay r(false, [&](RelayConfig &c) {
+		c.open = false;
+		RelayAccessKey k;
+		k.hash = RelayAccessKeyHash(ann);
+		k.name = "Ko-fi: Ann";
+		k.expires = 1; // long ago
+		c.access_keys = { k };
+	});
+	TestHost h(4, {}, [&](HostConfig &c) { c.relay = r.Link(ann); });
+	CHECK(WaitFor([&] { return h.host->Reach().relay == RelayState::Failed; }, 3000));
+	CHECK(h.host->Reach().relay_refusal == static_cast<uint8_t>(TrunkRefusal::KeyExpired));
+	CHECK(h.host->Reach().relay_error.find("run out") != std::string::npos);
+	CHECK(!h.host->Reach().relay_fallback);
+}
+
+TEST(net_project_relay_that_refuses_the_key_and_the_session_goes_on)
+{
+	// The project's relay: a key it does not take, and the session goes on without it
+	TestRelay r(false, [](RelayConfig &c) { c.open = false; });
+	FakeMeetingPoint point;
+	auto h = std::make_unique<TestHost>(4, std::vector<uint8_t>(), [&](HostConfig &c) {
+		c.relay = r.Link(MakeRelayAccessKey());
+		c.relay_fallback = true;
+		c.meet = TestMeet(point, {});
+	});
+	CHECK(WaitFor([&] { return h->host->Reach().relay_fallback; }, 3000));
+	HostReach reach = h->host->Reach();
+	CHECK(reach.relay == RelayState::Failed && reach.relay_refusal == static_cast<uint8_t>(TrunkRefusal::KeyRefused));
+	// Guests join this computer directly now, by its own address and through the meeting point
+	TestGuest direct(h->MakeInvite(), "Ann");
+	CHECK(direct.Connect());
+	CHECK(WaitFor([&] { return h->host->Guests().size() == 1; }, 2000));
+	// Its note at the meeting point names this computer now, not the relay (the test's meeting
+	// point asks no STUN server and names no own addresses, so the note lists none)
+	CHECK(WaitFor([&] { return h->host->Reach().meet == MeetState::Ok; }, 4000));
+	SleepMs(300);
+	{
+		std::lock_guard<std::mutex> lock(point.mutex);
+		int host_notes = 0;
+		for(const auto &room : point.rooms)
+		{
+			for(const auto &e : room.second)
+			{
+				MeetNote note;
+				if(e.role != "h" || !OpenMeetNote(h->config.secret, e.note, note))
+					continue;
+				host_notes++;
+				for(const MeetCandidate &c : note.candidates)
+					CHECK(c.address.Port() != r.relay->Port());
+			}
+		}
+		CHECK(host_notes == 1);
+	}
+	h.reset();
+
+	// A relay that does not answer at all: after a while, the same
+	UdpSocket nobody;
+	CHECK(nobody.Bind(0, nullptr));
+	RelayLink dead = r.Link();
+	dead.port = nobody.LocalPort();
+	TestHost alone(4, {}, [&](HostConfig &c) {
+		c.relay = dead;
+		c.relay_fallback = true;
+		c.relay_fallback_ms = 500;
+	});
+	CHECK(WaitFor([&] { return alone.host->Reach().relay_fallback; }, 3000));
+	TestGuest g(alone.MakeInvite(), "Ben");
+	CHECK(g.Connect());
+}
+
+TEST(net_relay_keeps_the_guests_when_the_host_comes_back)
+{
+	TestRelay r(false, [](RelayConfig &c) { c.trunk_timeout_ms = 600; });
+	auto hp = HostWithRelay(r);
+	TestHost &h = *hp;
+	TestGuest a(r.InviteFor(h), "Ann", kWantAll, 3000, {}, 0, 4000);
+	CHECK(a.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 1; }, 2000));
+
+	// Everything the host sends is lost for a second: the relay thinks it has gone
+	h.host->SetSimulatedLoss(1.0);
+	CHECK(WaitFor([&] { return r.Logged("A host has gone quiet"); }, 3000));
+	h.host->SetSimulatedLoss(0.0);
+	// It comes back over a new connection of the same session, and nobody had to leave
+	CHECK(WaitFor([&] { return r.relay->Status().host; }, 7000));
+	CHECK(WaitFor([&] { return r.Logged("A host is back"); }, 2000));
+	a.client->SetInput(Pad(kButtonTriangle));
+	CHECK(WaitFor([&] { return h.host->MixedInput().buttons == kButtonTriangle; }, 3000));
+	CHECK(a.disconnects == 0);
+	CHECK(h.host->Guests().size() == 1);
+}
+
+TEST(net_relay_meeting_point_names_the_relay_and_browsers_join_there)
+{
+	TestRelay r(true);
+	FakeMeetingPoint point;
+	auto hp = HostWithRelay(r, 4, [&](HostConfig &c) {
+		c.meet = TestMeet(point, {});
+		c.web.enabled = true;
+	});
+	TestHost &h = *hp;
+	const Secret secret = h.config.secret;
+	const std::string room = MeetRoomId(secret);
+	CHECK(WaitFor([&] { return h.host->Reach().meet == MeetState::Ok; }, 4000));
+	CHECK(WaitFor([&] { return h.host->WebGuestsOn(); }, 2000));
+
+	// The note at the meeting point names the relay, and nothing of the host
+	HttpPost post = point.Post();
+	auto visit = [&](uint64_t id, const std::string &text) {
+		HttpRequest request;
+		request.url = "https://meet.test/psrpt_meet.php";
+		request.body = MeetRequestBody(room, id, MeetRole::Guest, text);
+		HttpResponse response;
+		MeetReply reply;
+		if(post(request, response, nullptr) && response.status == 200)
+			ParseMeetReply(response.body, reply, nullptr);
+		return reply.notes;
+	};
+	bool found = false;
+	for(const std::string &text : visit(1, std::string()))
+	{
+		MeetNote note;
+		if(!OpenMeetNote(secret, text, note))
+			continue;
+		found = true;
+		CHECK(note.role == MeetRole::Host && note.candidates.size() == 1);
+		if(note.candidates.size() == 1)
+			CHECK(note.candidates[0].address.Port() == r.relay->Port() && note.candidates[0].address.Port() != h.host->Port());
+	}
+	CHECK(found);
+
+	// A guest whose invite names no address finds the relay there
+	{
+		Invite nameless = r.InviteFor(h);
+		nameless.host.clear();
+		TestGuest g(nameless, "Ann", kWantAll, 3000, {}, 0, 1500, [&](ClientConfig &c) { c.meet = TestMeet(point, {}); });
+		std::string error;
+		bool ok = g.Connect(&error);
+		CHECK(ok);
+		if(!ok)
+			std::printf("    %s\n", error.c_str());
+		CHECK(g.client->ViaMeetingPoint());
+		CHECK(WaitFor([&] { return h.host->Guests().size() == 1; }, 2000));
+	}
+	CHECK(WaitFor([&] { return h.host->Guests().empty(); }, 3000));
+
+	// A browser leaves its note; the host hands it to the relay, whose WebRTC side answers
+	WebOffer offer = SampleOffer();
+	std::string note;
+	CHECK(SealWebOffer(secret, offer, note));
+	visit(offer.peer_id, note);
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(r.web->mutex);
+		return r.web->offers.size() == 1;
+	}, 4000));
+	WebAnswers answers;
+	CHECK(WaitFor([&] {
+		for(const std::string &text : visit(offer.peer_id, note))
+		{
+			if(OpenWebAnswers(secret, text, answers))
+				return true;
+		}
+		return false;
+	}, 4000));
+	CHECK(answers.answers.size() == 1 && answers.answers[0].peer_id == offer.peer_id);
+	SleepMs(300);
+	{
+		// seen again and again at the meeting point, handed to the WebRTC side once
+		std::lock_guard<std::mutex> lock(r.web->mutex);
+		CHECK(r.web->offers.size() == 1);
+	}
+
+	// The browser connects to the relay and is a guest of the host like any other
+	const uint64_t peer = offer.peer_id;
+	{
+		std::lock_guard<std::mutex> lock(r.web->mutex);
+		r.web->connected.push_back(peer);
+	}
+	HelloPayload hello;
+	hello.name = "Pixel";
+	hello.want = kWantVideo | kWantAudio;
+	hello.controller = ControllerKind::DualSense;
+	std::vector<uint8_t> frame{ static_cast<uint8_t>(PacketType::Hello), kProtocolVersion };
+	ByteWriter hw(frame);
+	WriteHello(hw, hello);
+	r.FromBrowser(peer, frame);
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 1; }, 2000));
+	std::vector<GuestInfo> guests = h.host->Guests();
+	if(guests.size() == 1)
+		CHECK(guests[0].name == "Pixel" && guests[0].web && guests[0].address == "203.0.113.7:54321");
+	CHECK(WaitFor([&] { return r.Sent(peer, PacketType::Welcome).size() == 1; }, 2000));
+	CHECK(WaitFor([&] { return !r.Sent(peer, PacketType::State).empty(); }, 2000));
+	{
+		auto states = r.Sent(peer, PacketType::State);
+		SessionState s;
+		ByteReader sr(states.back().data() + 1, states.back().size() - 1);
+		CHECK(ReadSessionState(sr, s) && s.your_slot == 1 && s.participants.size() == 2);
+		if(s.participants.size() == 2)
+			CHECK(s.participants[1].flags & kParticipantWeb);
+	}
+	// its controller reaches the console, the picture reaches it
+	std::vector<uint8_t> input{ static_cast<uint8_t>(PacketType::Input) };
+	ByteWriter iw(input);
+	iw.U32(1);
+	WritePadState(iw, Pad(kButtonOptions));
+	r.FromBrowser(peer, input);
+	CHECK(WaitFor([&] { return h.host->MixedInput().buttons == kButtonOptions; }, 2000));
+	FakeConsole console(h);
+	console.PushConfig();
+	console.PushFrame(true);
+	CHECK(WaitFor([&] { return r.Sent(peer, PacketType::Video).size() >= 1; }, 2000));
+	CHECK(!r.Sent(peer, PacketType::VideoConfig).empty());
+
+	// Its connection ends: it is gone for the host at once
+	WebGateway::Callbacks cb;
+	{
+		std::lock_guard<std::mutex> lock(r.web->mutex);
+		cb = r.web->callbacks;
+	}
+	cb.on_closed(peer);
+	CHECK(WaitFor([&] { return h.host->Guests().empty(); }, 2000));
+}
+
+TEST(net_relay_browser_that_cannot_keep_up_waits_for_a_key_frame)
+{
+	TestRelay r(true);
+	FakeMeetingPoint point;
+	auto hp = HostWithRelay(r, 4, [&](HostConfig &c) {
+		c.web.enabled = true;
+		c.meet = TestMeet(point, {});
+	});
+	TestHost &h = *hp;
+	// The browser's note comes through the host, as always: it joins that host's session
+	WebOffer offer = SampleOffer();
+	std::string note;
+	CHECK(SealWebOffer(h.config.secret, offer, note));
+	{
+		HttpRequest request;
+		request.url = "https://meet.test/psrpt_meet.php";
+		request.body = MeetRequestBody(MeetRoomId(h.config.secret), offer.peer_id, MeetRole::Guest, note);
+		HttpResponse response;
+		point.Post()(request, response, nullptr);
+	}
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(r.web->mutex);
+		return r.web->offers.size() == 1;
+	}, 4000));
+	const uint64_t peer = offer.peer_id;
+	{
+		std::lock_guard<std::mutex> lock(r.web->mutex);
+		r.web->connected.push_back(peer);
+	}
+	HelloPayload hello;
+	hello.name = "Slow";
+	hello.want = kWantVideo;
+	std::vector<uint8_t> frame{ static_cast<uint8_t>(PacketType::Hello), kProtocolVersion };
+	ByteWriter hw(frame);
+	WriteHello(hw, hello);
+	r.FromBrowser(peer, frame);
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 1; }, 2000));
+	FakeConsole console(h);
+	console.PushConfig();
+	console.PushFrame(true);
+	CHECK(WaitFor([&] { return !r.Sent(peer, PacketType::Video).empty(); }, 2000));
+
+	// Its connection backs up: after a moment it gets no more picture
+	{
+		std::lock_guard<std::mutex> lock(r.web->mutex);
+		r.web->buffered[peer] = 500000;
+	}
+	console.PushFrame();
+	SleepMs(350);
+	const int requests = h.keyframe_requests;
+	const size_t held = r.Sent(peer, PacketType::Video).size();
+	for(int i = 0; i < 3; i++)
+		console.PushFrame();
+	SleepMs(50);
+	CHECK(r.Sent(peer, PacketType::Video).size() == held);
+
+	// It catches up: the relay asks the host for a key frame on its behalf, and sends nothing
+	// that cannot be decoded before it
+	{
+		std::lock_guard<std::mutex> lock(r.web->mutex);
+		r.web->buffered[peer] = 0;
+	}
+	CHECK(WaitFor([&] { return h.keyframe_requests > requests; }, 2000));
+	console.handled_keyframe_requests = h.keyframe_requests;
+	console.PushFrame(false); // a frame that needs the ones held back: not for it
+	SleepMs(50);
+	CHECK(r.Sent(peer, PacketType::Video).size() == held);
+	console.PushFrame(true);
+	CHECK(WaitFor([&] { return r.Sent(peer, PacketType::Video).size() > held; }, 2000));
+	auto video = r.Sent(peer, PacketType::Video);
+	if(video.size() > held)
+	{
+		VideoFragmentHeader vh;
+		ByteReader vr(video[held].data() + 1, video[held].size() - 1);
+		CHECK(ReadVideoFragmentHeader(vr, vh) && (vh.flags & kVideoKey));
+	}
+}
+
+/** A host's hello to a relay as it goes over the network, for sending it again as somebody else would. */
+static std::vector<uint8_t> RelayHelloPacket(const Key &identity, uint64_t session)
+{
+	std::vector<uint8_t> body;
+	ByteWriter w(body);
+	HandshakeNonce nonce{};
+	RandomBytes(nonce.data(), nonce.size());
+	w.Bytes(nonce.data(), nonce.size());
+	w.U8(kRelayVersion);
+	w.U8(kProtocolVersion);
+	w.U64(session);
+	w.Str8(std::string());
+	Key ephemeral_private{}, ephemeral_public{}, shared{};
+	MakeRelayKeyPair(ephemeral_private, ephemeral_public);
+	RelayAgree(ephemeral_private, identity, shared);
+	std::vector<uint8_t> packet;
+	SealRelayHello(DeriveRelayHelloKey(shared, ephemeral_public, identity), ephemeral_public, body, packet);
+	return packet;
+}
+
+TEST(net_relay_hellos_sent_again_change_nothing)
+{
+	TestRelay r;
+	Address relay_address;
+	CHECK(ParseAddress("127.0.0.1", r.relay->Port(), relay_address));
+	UdpSocket attacker;
+	CHECK(attacker.Bind(0, nullptr));
+
+	// While the relay is idle, an old hello sent again over and over does not keep a host out
+	const std::vector<uint8_t> old_hello = RelayHelloPacket(r.relay->Identity(), 4242);
+	std::atomic<bool> replaying{true};
+	std::thread replay([&] {
+		while(replaying)
+		{
+			attacker.SendTo(old_hello.data(), old_hello.size(), relay_address);
+			SleepMs(20);
+		}
+	});
+	SleepMs(100);
+	CHECK(!r.relay->Status().host);
+	auto hp = HostWithRelay(r);
+	TestHost &h = *hp;
+	CHECK(h.host->Reach().relay == RelayState::Ok);
+
+	// Nor does it take over the trunk of the running session, nor does one of its own session
+	TestGuest g(r.InviteFor(h), "Ann");
+	CHECK(g.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 1; }, 2000));
+	const std::vector<uint8_t> same_session = RelayHelloPacket(r.relay->Identity(), 0); // a session id the attacker guessed
+	for(int i = 0; i < 20; i++)
+	{
+		attacker.SendTo(same_session.data(), same_session.size(), relay_address);
+		SleepMs(10);
+	}
+	SleepMs(300);
+	g.client->SetInput(Pad(kButtonCross));
+	CHECK(WaitFor([&] { return h.host->MixedInput().buttons == kButtonCross; }, 2000));
+	SleepMs(1500);
+	CHECK(h.host->Reach().relay == RelayState::Ok && h.host->Guests().size() == 1 && g.disconnects == 0);
+	CHECK(r.relay->Status().sessions == 1);
+	replaying = false;
+	replay.join();
+}
+
+TEST(net_relay_takes_only_hosts_with_its_access_keys)
+{
+	const std::string alex = MakeRelayAccessKey();
+	const std::string sam = MakeRelayAccessKey();
+	TestRelay r(false, [&](RelayConfig &c) {
+		c.open = false;
+		c.access_keys = { { RelayAccessKeyHash(alex), "alex" }, { RelayAccessKeyHash(sam), "sam" } };
+	});
+
+	// Without a key, and with one the relay does not have: turned away, and told why
+	{
+		TestHost none(4, {}, [&](HostConfig &c) { c.relay = r.Link(); });
+		CHECK(WaitFor([&] { return none.host->Reach().relay == RelayState::Failed; }, 3000));
+		CHECK(none.host->Reach().relay_refusal == static_cast<uint8_t>(TrunkRefusal::KeyNeeded));
+	}
+	{
+		TestHost stranger(4, {}, [&](HostConfig &c) { c.relay = r.Link(MakeRelayAccessKey()); });
+		CHECK(WaitFor([&] { return stranger.host->Reach().relay == RelayState::Failed; }, 3000));
+		CHECK(stranger.host->Reach().relay_refusal == static_cast<uint8_t>(TrunkRefusal::KeyRefused));
+		CHECK(!stranger.host->Reach().relay_error.empty());
+	}
+
+	// With one of its keys: in
+	auto hp = HostWithRelay(r, 4, [&](HostConfig &c) { c.relay = r.Link(alex); });
+	TestHost &h = *hp;
+	CHECK(h.host->Reach().relay == RelayState::Ok && h.host->Reach().relay_refusal == 0);
+	TestGuest g(r.InviteFor(h), "Ann");
+	CHECK(g.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 1; }, 2000));
+	CHECK(WaitFor([&] {
+		for(const RelayKeyUsage &u : r.relay->Usage())
+		{
+			if(u.account == RelayAccessKeyHash(alex) && u.sessions == 1)
+				return true;
+		}
+		return false;
+	}, 2000));
+
+	// Another key taken back changes nothing for this session
+	r.relay->SetAccess(false, { { RelayAccessKeyHash(alex), "alex" } });
+	SleepMs(300);
+	CHECK(h.host->Reach().relay == RelayState::Ok && h.host->Guests().size() == 1);
+
+	// Its own key taken back: the session ends at the relay, the host is told and its guest goes
+	r.relay->SetAccess(false, {});
+	CHECK(WaitFor([&] { return h.host->Reach().relay == RelayState::Failed; }, 3000));
+	CHECK(h.host->Reach().relay_refusal == static_cast<uint8_t>(TrunkRefusal::KeyRefused));
+	CHECK(WaitFor([&] { return h.host->Guests().empty(); }, 2000));
+	CHECK(WaitFor([&] { return r.relay->Status().guests == 0 && !r.relay->Status().host; }, 2000));
+
+	// An open relay takes a host without a key
+	r.relay->SetAccess(true, {});
+	TestHost later(4, {}, [&](HostConfig &c) { c.relay = r.Link(); });
+	CHECK(WaitFor([&] { return later.host->Reach().relay == RelayState::Ok; }, 4000));
+
+	// The keys themselves never go into the relay's log
+	std::lock_guard<std::mutex> lock(r.mutex);
+	for(const std::string &line : r.logs)
+		CHECK(line.find(alex) == std::string::npos && line.find(sam) == std::string::npos);
+}
+
+/**
+ * A signed supporter key as the tests make it: what the payload says stands for what the
+ * project's verifier would find ("ok:<id>", "old:<id>" for one that ran out), and the signature
+ * is not looked at. The relay sees only what the check says.
+ */
+static std::string FakeSupporterKey(const std::string &payload)
+{
+	const std::string sig(64, 's');
+	return "psrpt-s1." + Base64UrlEncode(reinterpret_cast<const uint8_t *>(payload.data()), payload.size()) + "."
+		+ Base64UrlEncode(reinterpret_cast<const uint8_t *>(sig.data()), sig.size());
+}
+
+static RelayKeyCheck FakeSupporterCheck(const std::string &key)
+{
+	RelayKeyCheck check;
+	const size_t prefix = std::strlen("psrpt-s1.");
+	const size_t dot = key.find('.', prefix);
+	std::vector<uint8_t> raw;
+	if(key.compare(0, prefix, "psrpt-s1.") != 0 || dot == std::string::npos || !Base64UrlDecode(key.substr(prefix, dot - prefix), raw))
+		return check;
+	const std::string payload(raw.begin(), raw.end());
+	if(payload.compare(0, 3, "ok:") == 0)
+	{
+		check.valid = true;
+		check.id = payload.substr(3);
+	}
+	else if(payload.compare(0, 4, "old:") == 0)
+	{
+		check.refusal = TrunkRefusal::KeyExpired;
+		check.id = payload.substr(4);
+	}
+	return check;
+}
+
+TEST(relay_key_forms)
+{
+	// Plain keys of a relay's own list, as before
+	const std::string plain = MakeRelayAccessKey();
+	CHECK(ValidRelayAccessKey(plain) && !IsSupporterKey(plain));
+	CHECK(!ValidRelayAccessKey("short") && !ValidRelayAccessKey(std::string(65, 'a')));
+	// Signed supporter keys: "psrpt-s1." payload "." signature, base64url
+	const std::string signed_key = FakeSupporterKey("{\"v\":1,\"id\":\"0123456789abcdef\",\"exp\":1798761600}");
+	CHECK(IsSupporterKey(signed_key) && ValidRelayAccessKey(signed_key));
+	CHECK(signed_key.size() < 200);
+	CHECK(!IsSupporterKey("psrpt-s1."));
+	CHECK(!IsSupporterKey("psrpt-s1.abc"));
+	CHECK(!IsSupporterKey("psrpt-s1.abc."));
+	CHECK(!IsSupporterKey("psrpt-s1..abc"));
+	CHECK(!IsSupporterKey("psrpt-s1.a+c.abc"));
+	CHECK(!IsSupporterKey("psrpt-s2.abc.abc"));
+	CHECK(!IsSupporterKey("psrpt-s1." + std::string(200, 'a') + "." + std::string(60, 'b')));
+	CHECK(!ValidRelayAccessKey("psrpt-s1.abc.ab=c"));
+	// It travels in a relay's link like a plain key
+	RelayLink link;
+	link.host = "relay.example.net";
+	link.port = 9410;
+	Key pub{};
+	CHECK(MakeRelayKeyPair(link.identity, pub));
+	link.identity = pub;
+	link.access = signed_key;
+	RelayLink back;
+	CHECK(DecodeRelayLink(EncodeRelayLink(link), back, nullptr));
+	CHECK(back.access == signed_key);
+	// Until coplay's verifier comes in, the check with the project's key lets nothing in
+	Key project{};
+	CHECK(!CheckSupporterKey(signed_key, project, 1).valid);
+	CHECK(!CheckSupporterKey(plain, project, 1).valid);
+}
+
+TEST(relay_checks_supporter_keys_with_coplays_verifier)
+{
+	SupporterPrivateKey priv;
+	SupporterPublicKey pub;
+	CHECK(GenerateSupporterKeyPair(priv, pub));
+	Key relay_pub;
+	std::memcpy(relay_pub.data(), pub.data(), relay_pub.size());
+	const uint64_t now = 1800000000;
+	const std::string id = "00000000000000a1";
+	RelayKeyCheck c = CheckSupporterKey(IssueSupporterKey(priv, id, static_cast<int64_t>(now) + 3600), relay_pub, now);
+	CHECK(c.valid && c.id == id);
+	c = CheckSupporterKey(IssueSupporterKey(priv, id, static_cast<int64_t>(now) - 1), relay_pub, now);
+	CHECK(!c.valid && c.refusal == TrunkRefusal::KeyExpired && c.id == id);
+	SupporterPrivateKey other;
+	SupporterPublicKey other_pub;
+	CHECK(GenerateSupporterKeyPair(other, other_pub));
+	c = CheckSupporterKey(IssueSupporterKey(other, id, static_cast<int64_t>(now) + 3600), relay_pub, now);
+	CHECK(!c.valid && c.refusal == TrunkRefusal::KeyRefused);
+	c = CheckSupporterKey(MakeRelayAccessKey(), relay_pub, now);
+	CHECK(!c.valid && c.refusal == TrunkRefusal::KeyRefused);
+}
+
+TEST(net_relay_takes_signed_supporter_keys)
+{
+	const std::string plain = MakeRelayAccessKey();
+	const std::string ann = FakeSupporterKey("ok:00000000000000a1");
+	const std::string ben = FakeSupporterKey("ok:00000000000000b2");
+	const std::string gone = FakeSupporterKey("ok:00000000000000c3");
+	TestRelay r(false, [&](RelayConfig &c) {
+		c.open = false;
+		c.access_keys = { { RelayAccessKeyHash(plain), "friend" } };
+		c.check_supporter_key = FakeSupporterCheck;
+		c.revoked_supporter_ids = { "00000000000000c3" };
+	});
+
+	// Turned away, and told why: one that ran out, one whose signature does not hold, one revoked
+	{
+		TestHost old(4, {}, [&](HostConfig &c) { c.relay = r.Link(FakeSupporterKey("old:00000000000000d4")); });
+		CHECK(WaitFor([&] { return old.host->Reach().relay == RelayState::Failed; }, 3000));
+		CHECK(old.host->Reach().relay_refusal == static_cast<uint8_t>(TrunkRefusal::KeyExpired));
+	}
+	{
+		TestHost forged(4, {}, [&](HostConfig &c) { c.relay = r.Link(FakeSupporterKey("forged")); });
+		CHECK(WaitFor([&] { return forged.host->Reach().relay == RelayState::Failed; }, 3000));
+		CHECK(forged.host->Reach().relay_refusal == static_cast<uint8_t>(TrunkRefusal::KeyRefused));
+	}
+	{
+		TestHost revoked(4, {}, [&](HostConfig &c) { c.relay = r.Link(gone); });
+		CHECK(WaitFor([&] { return revoked.host->Reach().relay == RelayState::Failed; }, 3000));
+		CHECK(revoked.host->Reach().relay_refusal == static_cast<uint8_t>(TrunkRefusal::KeyRefused));
+	}
+
+	// A valid one: in, next to a host with a plain key of the relay's list
+	auto ap = HostWithRelay(r, 4, [&](HostConfig &c) { c.relay = r.Link(ann); });
+	TestHost &a = *ap;
+	auto pp = HostWithRelay(r, 4, [&](HostConfig &c) { c.relay = r.Link(plain); });
+	CHECK(r.relay->Status().sessions == 2);
+	TestGuest g(r.InviteFor(a), "Ann's friend");
+	CHECK(g.Connect());
+	CHECK(WaitFor([&] { return a.host->Guests().size() == 1; }, 2000));
+
+	// One session per supporter key at a time, as with plain keys
+	{
+		TestHost again(4, {}, [&](HostConfig &c) { c.relay = r.Link(ann); });
+		CHECK(WaitFor([&] { return again.host->Reach().relay == RelayState::Failed; }, 3000));
+		CHECK(again.host->Reach().relay_refusal == static_cast<uint8_t>(TrunkRefusal::Busy));
+	}
+
+	// Its use is counted under its id, never under the key
+	SleepMs(1200);
+	bool counted = false;
+	for(const RelayKeyUsage &u : r.relay->Usage())
+	{
+		CHECK(u.account.find(ann) == std::string::npos);
+		if(u.account == "id:00000000000000a1")
+			counted = u.sessions == 1 && u.seconds >= 1 && u.bytes_from_host > 0 && u.bytes_to_guests > 0;
+	}
+	CHECK(counted);
+
+	// Another id revoked changes nothing for it; its own ends the session at once
+	r.relay->SetRevokedSupporterIds({ "00000000000000c3", "00000000000000b2" });
+	SleepMs(300);
+	CHECK(a.host->Reach().relay == RelayState::Ok && a.host->Guests().size() == 1);
+	r.relay->SetRevokedSupporterIds({ "00000000000000c3", "00000000000000a1" });
+	CHECK(WaitFor([&] { return a.host->Reach().relay == RelayState::Failed; }, 3000));
+	CHECK(a.host->Reach().relay_refusal == static_cast<uint8_t>(TrunkRefusal::KeyRefused));
+	CHECK(WaitFor([&] { return a.host->Guests().empty(); }, 2000));
+	// The host with the plain key goes on; the plain keys read again leave the revocations as they are
+	CHECK(pp->host->Reach().relay == RelayState::Ok);
+	r.relay->SetAccess(false, { { RelayAccessKeyHash(plain), "friend" } });
+	SleepMs(300);
+	CHECK(pp->host->Reach().relay == RelayState::Ok);
+	{
+		TestHost still(4, {}, [&](HostConfig &c) { c.relay = r.Link(ann); });
+		CHECK(WaitFor([&] { return still.host->Reach().relay == RelayState::Failed; }, 3000));
+		CHECK(still.host->Reach().relay_refusal == static_cast<uint8_t>(TrunkRefusal::KeyRefused));
+	}
+	// Revoked no longer (b2 was taken back a moment ago, and is not now): in
+	auto bp = HostWithRelay(r, 4, [&](HostConfig &c) { c.relay = r.Link(ben); });
+	CHECK(bp->host->Reach().relay == RelayState::Ok);
+
+	// The keys themselves never go into the relay's log
+	std::lock_guard<std::mutex> lock(r.mutex);
+	for(const std::string &line : r.logs)
+		CHECK(line.find(ann) == std::string::npos && line.find(plain) == std::string::npos);
+}
+
+TEST(net_relay_without_the_project_key_takes_no_signed_keys)
+{
+	// A relay of one's own, started without the project's public key: a signed key is just unknown
+	TestRelay r(false, [](RelayConfig &c) { c.open = false; });
+	TestHost h(4, {}, [&](HostConfig &c) { c.relay = r.Link(FakeSupporterKey("ok:00000000000000a1")); });
+	CHECK(WaitFor([&] { return h.host->Reach().relay == RelayState::Failed; }, 3000));
+	CHECK(h.host->Reach().relay_refusal == static_cast<uint8_t>(TrunkRefusal::KeyRefused));
+	// A check that says valid but names no id lets nobody in either: there is nothing to count it under
+	TestRelay odd(false, [](RelayConfig &c) {
+		c.open = false;
+		c.check_supporter_key = [](const std::string &) { RelayKeyCheck k; k.valid = true; return k; };
+	});
+	TestHost o(4, {}, [&](HostConfig &c) { c.relay = odd.Link(FakeSupporterKey("ok:")); });
+	CHECK(WaitFor([&] { return o.host->Reach().relay == RelayState::Failed; }, 3000));
+	CHECK(o.host->Reach().relay_refusal == static_cast<uint8_t>(TrunkRefusal::KeyRefused));
+}
+
+TEST(net_relay_guest_hello_sent_again_does_not_move_its_stream)
+{
+	TestRelay r;
+	auto hp = HostWithRelay(r);
+	TestHost &h = *hp;
+	Address relay_address;
+	CHECK(ParseAddress("127.0.0.1", r.relay->Port(), relay_address));
+
+	// A guest in the app, by hand: its Hello, the Welcome, then sealed packets
+	UdpSocket guest;
+	CHECK(guest.Bind(0, nullptr));
+	HelloPayload hello;
+	RandomBytes(hello.guest_nonce.data(), hello.guest_nonce.size());
+	hello.name = "ByHand";
+	hello.want = kWantAll;
+	std::vector<uint8_t> body;
+	ByteWriter w(body);
+	WriteHello(w, hello);
+	std::vector<uint8_t> hello_packet;
+	CHECK(SealHandshakePacket(DeriveHelloKey(h.config.secret), PacketType::Hello, body.data(), body.size(), hello_packet));
+	uint8_t buf[2048];
+	WelcomePayload welcome;
+	bool welcomed = false;
+	for(int i = 0; i < 100 && !welcomed; i++)
+	{
+		guest.SendTo(hello_packet.data(), hello_packet.size(), relay_address);
+		Address from;
+		int n = guest.RecvFrom(buf, sizeof(buf), from, 20);
+		PacketHeader header;
+		std::vector<uint8_t> payload;
+		if(n > 0 && ParseHeader(buf, static_cast<size_t>(n), header) && header.type == PacketType::Welcome
+			&& OpenPacket(DeriveWelcomeKey(h.config.secret), buf, static_cast<size_t>(n), payload))
+		{
+			ByteReader rr(payload.data(), payload.size());
+			welcomed = ReadWelcome(rr, welcome) && welcome.guest_nonce == hello.guest_nonce && welcome.conn_id != 0;
+		}
+	}
+	CHECK(welcomed);
+	if(!welcomed)
+		return;
+	const SessionKeys keys = DeriveSessionKeys(h.config.secret, hello.guest_nonce, welcome.host_nonce);
+	uint64_t counter = 0;
+	auto send_ping = [&] {
+		std::vector<uint8_t> ping;
+		ByteWriter pw(ping);
+		pw.U32(1);
+		pw.U64(0);
+		pw.U8(kWantAll);
+		pw.U16(0);
+		pw.U8(0);
+		pw.U8(0);
+		pw.U8(kBatteryUnknown);
+		std::vector<uint8_t> packet;
+		SealPacket(keys.guest_to_host, PacketType::Ping, welcome.conn_id, ++counter, ping.data(), ping.size(), packet);
+		guest.SendTo(packet.data(), packet.size(), relay_address);
+	};
+	send_ping();
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 1; }, 2000));
+
+	// Somebody sends its Hello again from elsewhere: no answer there, and nothing of the session
+	UdpSocket elsewhere;
+	CHECK(elsewhere.Bind(0, nullptr));
+	for(int i = 0; i < 5; i++)
+		elsewhere.SendTo(hello_packet.data(), hello_packet.size(), relay_address);
+	h.host->SetRumble(1, 2); // a state goes out at once
+	int stray = 0;
+	for(int i = 0; i < 30; i++)
+	{
+		Address from;
+		if(elsewhere.RecvFrom(buf, sizeof(buf), from, 10) > 0)
+			stray++;
+	}
+	CHECK(stray == 0);
+	// The guest itself still gets the session
+	int got = 0;
+	for(int i = 0; i < 50 && got == 0; i++)
+	{
+		Address from;
+		int n = guest.RecvFrom(buf, sizeof(buf), from, 20);
+		PacketHeader header;
+		std::vector<uint8_t> payload;
+		if(n > 0 && ParseHeader(buf, static_cast<size_t>(n), header) && header.conn_id == welcome.conn_id
+			&& OpenPacket(keys.host_to_guest, buf, static_cast<size_t>(n), payload))
+			got++;
+	}
+	CHECK(got > 0);
+}
+
+// ------------------------------------------------------------------ rooms beyond 8 guests
+
+TEST(hello_says_what_the_app_can_do)
+{
+	HelloPayload h;
+	h.name = "New";
+	h.abilities = kAbilitiesOfThisVersion;
+	std::vector<uint8_t> buf;
+	ByteWriter w(buf);
+	WriteHello(w, h);
+	HelloPayload back;
+	ByteReader r(buf.data(), buf.size());
+	CHECK(ReadHello(r, back) && back.abilities == kAbilitiesOfThisVersion && (back.abilities & kAbilityBigRooms));
+	// An older app's Hello ends after the player id: it can do none of it
+	buf.pop_back();
+	ByteReader old(buf.data(), buf.size());
+	CHECK(ReadHello(old, back) && back.abilities == 0 && back.name == "New");
+}
+
+TEST(largest_room_fits_through_the_relay_too)
+{
+	// The session state of a full large room, with the longest names, in one packet for a guest
+	// and with the few bytes in front that the trunk adds
+	SessionState s;
+	for(uint8_t i = 0; i <= kMaxGuests; i++)
+		s.participants.push_back({ i, 0xff, std::string(kMaxNameLength, 'x') });
+	std::vector<uint8_t> buf;
+	ByteWriter w(buf);
+	WriteSessionState(w, s);
+	CHECK(buf.size() + 6 <= kTrunkMaxPayload);
+	SessionState back;
+	ByteReader r(buf.data(), buf.size());
+	CHECK(ReadSessionState(r, back) && back.participants.size() == kMaxGuests + 1 && back.participants.back().slot == kMaxGuests);
+	InputsSnapshot in;
+	for(uint8_t i = 0; i <= kMaxGuests; i++)
+		in.players.push_back(ToPlayerInput(i, Pad(kButtonCross)));
+	std::vector<uint8_t> ib;
+	ByteWriter iw(ib);
+	WriteInputs(iw, in);
+	InputsSnapshot in_back;
+	ByteReader ir(ib.data(), ib.size());
+	CHECK(ReadInputs(ir, in_back) && in_back.players.size() == kMaxGuests + 1);
+}
+
+/**
+ * A guest as an app before larger rooms joins: its Hello ends after the player id. By hand, over
+ * a socket of its own, to see what such an app would be sent.
+ */
+struct OlderGuest
+{
+	UdpSocket socket;
+	Address to;
+	Secret secret{};
+	SessionKeys keys;
+	uint32_t conn_id = 0;
+	uint64_t counter = 0;
+	size_t most_players = 0;
+	uint8_t highest_slot_seen = 0;
+
+	/** @return 0 if let in, else the reason of the Reject; 0xff for no answer */
+	uint8_t Join(const Address &host, const Secret &s, const std::string &name)
+	{
+		to = host;
+		secret = s;
+		socket.Bind(0, nullptr);
+		HelloPayload hello;
+		RandomBytes(hello.guest_nonce.data(), hello.guest_nonce.size());
+		hello.name = name;
+		hello.want = kWantAll;
+		std::vector<uint8_t> body;
+		ByteWriter w(body);
+		WriteHello(w, hello);
+		body.pop_back(); // what an older app sends: no abilities
+		std::vector<uint8_t> packet;
+		SealHandshakePacket(DeriveHelloKey(secret), PacketType::Hello, body.data(), body.size(), packet);
+		uint8_t buf[2048];
+		for(int i = 0; i < 100; i++)
+		{
+			socket.SendTo(packet.data(), packet.size(), to);
+			Address from;
+			const int n = socket.RecvFrom(buf, sizeof(buf), from, 20);
+			PacketHeader header;
+			std::vector<uint8_t> payload;
+			if(n <= 0 || !ParseHeader(buf, static_cast<size_t>(n), header)
+				|| !OpenPacket(DeriveWelcomeKey(secret), buf, static_cast<size_t>(n), payload))
+				continue;
+			if(header.type == PacketType::Reject && payload.size() > kHandshakeNonceSize)
+				return payload[kHandshakeNonceSize];
+			WelcomePayload welcome;
+			ByteReader r(payload.data(), payload.size());
+			if(header.type == PacketType::Welcome && ReadWelcome(r, welcome) && welcome.guest_nonce == hello.guest_nonce)
+			{
+				keys = DeriveSessionKeys(secret, hello.guest_nonce, welcome.host_nonce);
+				conn_id = welcome.conn_id;
+				highest_slot_seen = welcome.slot;
+				Ping();
+				return 0;
+			}
+		}
+		return 0xff;
+	}
+
+	void Ping()
+	{
+		std::vector<uint8_t> ping;
+		ByteWriter pw(ping);
+		pw.U32(1);
+		pw.U64(0);
+		pw.U8(kWantAll);
+		pw.U16(0);
+		pw.U8(0);
+		pw.U8(0);
+		pw.U8(kBatteryUnknown);
+		std::vector<uint8_t> packet;
+		SealPacket(keys.guest_to_host, PacketType::Ping, conn_id, ++counter, ping.data(), ping.size(), packet);
+		socket.SendTo(packet.data(), packet.size(), to);
+	}
+
+	/** Reads what comes for a while, as such an app would, and stays in. */
+	void Pump(int ms)
+	{
+		const uint64_t end = NowMs() + static_cast<uint64_t>(ms);
+		uint64_t last_ping = 0;
+		uint8_t buf[2048];
+		while(NowMs() < end)
+		{
+			if(NowMs() - last_ping > 200)
+			{
+				last_ping = NowMs();
+				Ping();
+			}
+			Address from;
+			const int n = socket.RecvFrom(buf, sizeof(buf), from, 10);
+			PacketHeader header;
+			std::vector<uint8_t> payload;
+			if(n <= 0 || !ParseHeader(buf, static_cast<size_t>(n), header) || header.type != PacketType::State
+				|| !OpenPacket(keys.host_to_guest, buf, static_cast<size_t>(n), payload))
+				continue;
+			SessionState s;
+			ByteReader r(payload.data(), payload.size());
+			if(!ReadSessionState(r, s))
+				continue;
+			most_players = std::max(most_players, s.participants.size());
+			for(const Participant &p : s.participants)
+				highest_slot_seen = std::max(highest_slot_seen, p.slot);
+		}
+	}
+};
+
+TEST(net_relay_room_of_twelve)
+{
+	TestRelay r;
+	auto hp = HostWithRelay(r, 12);
+	TestHost &h = *hp;
+	CHECK(h.host->MaxGuests() == 12);
+	const uint8_t want = kWantAll | kWantVoice | kWantInputs;
+	std::vector<std::unique_ptr<TestGuest>> gs;
+	for(int i = 0; i < 12; i++)
+	{
+		gs.push_back(std::make_unique<TestGuest>(r.InviteFor(h), "G" + std::to_string(i + 1), want));
+		std::string error;
+		CHECK(gs.back()->Connect(&error));
+		if(!error.empty())
+			std::printf("    %s\n", error.c_str());
+	}
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 12; }, 5000));
+	for(size_t i = 0; i < gs.size(); i++)
+		CHECK(gs[i]->client->Welcome().slot == i + 1);
+	// Everybody sees all 13, also those at places above 8
+	CHECK(WaitFor([&] {
+		for(auto &g : gs)
+		{
+			if(g->LastState().participants.size() != 13)
+				return false;
+		}
+		return true;
+	}, 5000));
+	// One room too many is full
+	TestGuest late(r.InviteFor(h), "Late", kWantAll, 2000);
+	std::string error;
+	CHECK(!late.Connect(&error) && error.find("full") != std::string::npos);
+
+	// What the twelfth presses and says reaches the host and the first
+	gs[11]->client->SetInput(Pad(kButtonTriangle));
+	CHECK(WaitFor([&] { return (h.host->MixedInput().buttons & kButtonTriangle) != 0; }, 2000));
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(gs[0]->mutex);
+		for(const InputsSnapshot &s : gs[0]->inputs)
+		{
+			for(const PlayerInput &p : s.players)
+			{
+				if(p.slot == 12 && p.buttons == kButtonTriangle)
+					return true;
+			}
+		}
+		return false;
+	}, 3000));
+	gs[11]->client->SetMedia(kMediaVoice);
+	uint8_t frame[40] = { 9 };
+	for(int i = 0; i < 5; i++)
+		gs[11]->client->SendVoice(frame, sizeof(frame));
+	CHECK(WaitFor([&] { return gs[0]->VoiceCount(12) == 5; }, 2000));
+	gs[10]->client->SendChat("from place eleven", ChatEmbed(), {});
+	CHECK(WaitFor([&] {
+		auto chats = gs[0]->Chats();
+		return !chats.empty() && chats.back().slot == 11 && chats.back().text == "from place eleven";
+	}, 2000));
+}
+
+TEST(net_older_apps_never_see_a_room_larger_than_theirs)
+{
+	// A room for 12 (with a relay the app allows it; the rule is the host's either way)
+	{
+		TestHost h(12);
+		Address host_address;
+		CHECK(ParseAddress("127.0.0.1", h.host->Port(), host_address));
+		std::vector<std::unique_ptr<TestGuest>> gs;
+		for(int i = 0; i < 9; i++)
+		{
+			gs.push_back(std::make_unique<TestGuest>(h.MakeInvite(), "New" + std::to_string(i + 1)));
+			CHECK(gs.back()->Connect());
+		}
+		CHECK(WaitFor([&] { return h.host->Guests().size() == 9; }, 4000));
+		// Nine are in: an older app could not show them, and hears that the room is full
+		OlderGuest old;
+		CHECK(old.Join(host_address, h.config.secret, "Old") == static_cast<uint8_t>(RejectReason::Full));
+		CHECK(h.host->Guests().size() == 9);
+	}
+	// An older app is in first: the room holds 8 guests, at places up to 8, while it is
+	{
+		TestHost h(12);
+		Address host_address;
+		CHECK(ParseAddress("127.0.0.1", h.host->Port(), host_address));
+		OlderGuest old;
+		CHECK(old.Join(host_address, h.config.secret, "Old") == 0);
+		old.Pump(200);
+		CHECK(WaitFor([&] { return h.host->Guests().size() == 1; }, 2000));
+		std::vector<std::unique_ptr<TestGuest>> gs;
+		for(int i = 0; i < 7; i++)
+		{
+			gs.push_back(std::make_unique<TestGuest>(h.MakeInvite(), "New" + std::to_string(i + 1)));
+			CHECK(gs.back()->Connect());
+			old.Pump(50);
+		}
+		TestGuest ninth(h.MakeInvite(), "Ninth", kWantAll, 2000);
+		std::string error;
+		CHECK(!ninth.Connect(&error) && error.find("full") != std::string::npos);
+		old.Pump(600);
+		CHECK(h.host->Guests().size() == 8);
+		CHECK(old.most_players == 9 && old.highest_slot_seen <= kMaxGuestsOlderApps);
+	}
+}
 
 TEST(friends_keys_sign_and_agree)
 {

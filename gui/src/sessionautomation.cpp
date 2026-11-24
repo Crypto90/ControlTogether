@@ -3,6 +3,8 @@
 #include "sessionautomation.h"
 #include "streamsession.h"
 
+#include <coplay/protocol.h>
+
 #include <QDateTime>
 #include <QJsonArray>
 
@@ -12,6 +14,9 @@
 static const QStringList kModes = { QStringLiteral("together"), QStringLiteral("one-at-a-time"), QStringLiteral("only-me"), QStringLiteral("each-their-own") };
 static const QStringList kPolicies = { QStringLiteral("pick-up"), QStringLiteral("host-decides"), QStringLiteral("turns") };
 static const QStringList kJoinPolicies = { QStringLiteral("ask"), QStringLiteral("watch-first"), QStringLiteral("open") };
+
+/** The most guests a room can have (with a relay). */
+static constexpr int kMost = static_cast<int>(coplay::kMaxGuests);
 
 static const QString kNoSession = QStringLiteral("no session is shared right now");
 
@@ -158,9 +163,11 @@ QString SessionAutomation::Act(const QString &action, const QJsonObject &args, Q
 	}
 	else if(action == QStringLiteral("max-guests"))
 	{
-		if(!Int(args, "count", 1, 8, n))
-			return QStringLiteral("\"count\" must be 1 to 8");
+		if(!Int(args, "count", 1, kMost, n))
+			return QStringLiteral("\"count\" must be 1 to %1").arg(kMost);
 		session->SetCoPlayMaxGuests(n);
+		if(session->GetCoPlayMaxGuests() != n)
+			return QStringLiteral("more than 8 friends need a relay (Host page, Relay)");
 	}
 	else if(action == QStringLiteral("new-invite"))
 	{
@@ -212,7 +219,7 @@ QString SessionAutomation::Act(const QString &action, const QJsonObject &args, Q
 	}
 	else if(action == QStringLiteral("give"))
 	{
-		if(!Int(args, "slot", 0, 8, n))
+		if(!Int(args, "slot", 0, kMost, n))
 			return QStringLiteral("\"slot\" must be a player's place (0 is you)");
 		session->coplayGiveControl(n);
 	}
@@ -237,7 +244,7 @@ QString SessionAutomation::Act(const QString &action, const QJsonObject &args, Q
 		for(const QJsonValue &v : places)
 		{
 			const double d = v.toDouble(-1);
-			if(!v.isDouble() || d < 0 || d > 8 || d != static_cast<double>(static_cast<int>(d)))
+			if(!v.isDouble() || d < 0 || d > kMost || d != static_cast<double>(static_cast<int>(d)))
 				return QStringLiteral("\"slots\" must be a list of players' places");
 			order.append(static_cast<int>(d));
 		}
@@ -247,14 +254,14 @@ QString SessionAutomation::Act(const QString &action, const QJsonObject &args, Q
 	}
 	else if(action == QStringLiteral("can-play"))
 	{
-		if(!Int(args, "slot", 1, 8, n) || !Bool(args, "allowed", on))
+		if(!Int(args, "slot", 1, kMost, n) || !Bool(args, "allowed", on))
 			return QStringLiteral("\"slot\" (a guest's place) and \"allowed\" (true or false) are needed");
 		session->coplaySetCanControl(n, on);
 	}
 	else if(action == QStringLiteral("kick"))
 	{
 		bool block = false;
-		if(!Int(args, "slot", 1, 8, n))
+		if(!Int(args, "slot", 1, kMost, n))
 			return QStringLiteral("\"slot\" must be a guest's place");
 		if(args.contains(QStringLiteral("block")) && !Bool(args, "block", block))
 			return QStringLiteral("\"block\" must be true or false");

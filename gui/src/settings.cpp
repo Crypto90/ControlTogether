@@ -10,6 +10,15 @@
 
 #include <chiaki/config.h>
 
+#include <coplay/relay.h>
+
+#ifndef PSRPT_RELAY_ADDRESS
+#define PSRPT_RELAY_ADDRESS ""
+#endif
+#ifndef PSRPT_RELAY_IDENTITY
+#define PSRPT_RELAY_IDENTITY ""
+#endif
+
 #define SETTINGS_VERSION 2
 static const int PORT_GUESS_COUNT_DEFAULT = 75;
 static const int PORT_GUESS_SOCKS_DEFAULT = 250;
@@ -2537,3 +2546,63 @@ QMap<int, Qt::Key> Settings::GetControllerMapping()
 	return result;
 }
 
+/** The project's relay as this build knows it: its address and identity (gui/CMakeLists.txt), or nothing. */
+static bool ProjectRelay(coplay::RelayLink &link)
+{
+	const std::string address = PSRPT_RELAY_ADDRESS;
+	const std::string identity = PSRPT_RELAY_IDENTITY;
+	if(address.empty() || identity.empty())
+		return false;
+	return coplay::DecodeRelayLink("psrpt-relay://" + address + "/" + identity, link, nullptr);
+}
+
+bool CoPlayProjectRelayOffered()
+{
+	coplay::RelayLink link;
+	return ProjectRelay(link);
+}
+
+QString Settings::GetCoPlayRelayLink(bool *project, QString *problem) const
+{
+	if(project)
+		*project = false;
+	const int mode = GetCoPlayRelayMode();
+	if(mode == 1)
+	{
+		coplay::RelayLink link;
+		if(!ProjectRelay(link))
+			return QString();
+		if(project)
+			*project = true;
+		// The key, or a whole link with it pasted in its place
+		std::string key = GetCoPlayRelayKey().trimmed().toStdString();
+		// Nothing of its own here: the supporter key of Settings → Supporter
+		if(key.empty())
+			key = GetSupporterKey().trimmed().toStdString();
+		coplay::RelayLink pasted;
+		if(coplay::DecodeRelayLink(key, pasted, nullptr))
+			key = pasted.access;
+		if(key.empty() || !coplay::ValidRelayAccessKey(key))
+		{
+			if(problem)
+				*problem = key.empty() ? QStringLiteral("no key") : QStringLiteral("not a key");
+			return QString();
+		}
+		link.access = key;
+		return QString::fromStdString(coplay::EncodeRelayLink(link));
+	}
+	if(mode == 2)
+	{
+		const QString text = GetCoPlayRelay().trimmed();
+		coplay::RelayLink link;
+		std::string error;
+		if(text.isEmpty() || !coplay::DecodeRelayLink(text.toStdString(), link, &error))
+		{
+			if(problem)
+				*problem = text.isEmpty() ? QStringLiteral("no link") : QString::fromStdString(error);
+			return QString();
+		}
+		return QString::fromStdString(coplay::EncodeRelayLink(link));
+	}
+	return QString();
+}

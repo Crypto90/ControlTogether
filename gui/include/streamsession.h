@@ -152,6 +152,10 @@ class SdeckHapticsWorker;
 		QString coplay_secret;
 		QString coplay_name;
 		QString coplay_address;
+		/** The relay's link with its access key; empty for none (coplay/relay.h). */
+		QString coplay_relay;
+		/** It is the project's relay: if it turns the host away, the session goes on without it. */
+		bool coplay_relay_project = false;
 		QString coplay_stun_server;
 		QString coplay_meet_server;
 		/** Guests may put the console to sleep when they leave. */
@@ -299,6 +303,8 @@ class StreamSession : public QObject
 	Q_PROPERTY(QString coplayRoomLink READ GetCoPlayRoomLink NOTIFY CoPlayChanged)
 	/** The host: how many friends may be in at once, changed while the session runs (1 to 8). */
 	Q_PROPERTY(int coplayMaxGuests READ GetCoPlayMaxGuests WRITE SetCoPlayMaxGuests NOTIFY CoPlayChanged)
+	/** The most coplayMaxGuests may be: more with a relay, whose upload carries them. */
+	Q_PROPERTY(int coplayMaxGuestsLimit READ GetCoPlayMaxGuestsLimit NOTIFY CoPlayChanged)
 	Q_PROPERTY(bool coplayVideoEnabled READ GetCoPlayVideoEnabled WRITE SetCoPlayVideoEnabled NOTIFY CoPlayChanged)
 	/** A guest whom the host lets use mouse and keyboard in the game on its computer. */
 	Q_PROPERTY(bool coplayKeyMouseAllowed READ GetCoPlayKeyMouseAllowed NOTIFY CoPlayChanged)
@@ -615,6 +621,8 @@ class StreamSession : public QObject
 		void CoPlayOnSharingStarted();
 		/** Supporters: tells the room links where one's room link leads now (the current invite). */
 		void CoPlayUpdateRoomLink();
+		/** The project's relay was given up: the invites lead to this computer again, and the host is told why. */
+		void CoPlayCheckRelayGone();
 		QString CoPlayInviteFor(const QString &host) const;
 		void CoPlayOnHaptics(uint8_t *buf, size_t buf_size);
 		// A console on a capture card: the guests get the card's picture and sound
@@ -730,6 +738,7 @@ class StreamSession : public QObject
 		void SetCoPlayMixMode(int mode);
 		int GetCoPlayMaxGuests() const;
 		void SetCoPlayMaxGuests(int max_guests);
+		int GetCoPlayMaxGuestsLimit() const;
 		/**
 		 * The host: a new invite while the session runs. The ones handed out before do not get
 		 * in any more; who is in stays. The new key is kept for later sessions (CoPlayNewKey).

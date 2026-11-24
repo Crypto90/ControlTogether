@@ -67,7 +67,14 @@ constexpr size_t kMaxVideoFrameSize = 2 * 1024 * 1024;
 constexpr size_t kMaxPayload = kMaxDatagram - kHeaderSize - kTagSize;
 
 constexpr size_t kMaxNameLength = 32;
-constexpr size_t kMaxGuests = 8;
+/**
+ * Guests in one room at most, and the highest place one can have. Apps before larger rooms
+ * read no more than kMaxGuestsOlderApps (they turn away a state with more players and a place
+ * above it); a guest whose Hello says kAbilityBigRooms reads up to kMaxGuests. A host lets a
+ * room grow beyond kMaxGuestsOlderApps only while every guest in it can read that.
+ */
+constexpr size_t kMaxGuests = 16;
+constexpr size_t kMaxGuestsOlderApps = 8;
 
 /** Upper bound for one Opus frame of a player's microphone. */
 constexpr size_t kMaxVoiceFrameSize = 1000;
@@ -753,10 +760,23 @@ struct HelloPayload
 	 */
 	uint64_t player_id = 0;
 	/**
-	 * The player's supporter key (supporter.h), or empty. After everything else: hosts that do
+	 * What this guest's app can do (HelloAbilities). At the end of the Hello: hosts that do not
+	 * know it never read that far, and a guest that does not send it can do none of it.
+	 */
+	uint8_t abilities = 0;
+	/**
+	 * The player's supporter key (supporter.h), or empty. After the abilities: hosts that do
 	 * not know it never read it. The host checks it and only says whether it is valid.
 	 */
 	std::string supporter_key;
+};
+
+enum HelloAbilities : uint8_t
+{
+	/** Reads rooms of up to kMaxGuests guests (otherwise kMaxGuestsOlderApps). */
+	kAbilityBigRooms = 1 << 0,
+	/** What this version of the app can do, and sends. */
+	kAbilitiesOfThisVersion = kAbilityBigRooms
 };
 
 void WriteHello(ByteWriter &w, const HelloPayload &h);

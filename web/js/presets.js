@@ -50,7 +50,7 @@ export const HUD_KEYS = (() => {
     key('pads_separate', false),
   ];
   // Where each player's controller goes when they are placed one by one: along the bottom
-  for (let slot = 0; slot <= 8; slot++) {
+  for (let slot = 0; slot <= 16; slot++) {
     keys.push(key(`pad${slot}_x`, Math.min(1.0, slot * 0.2), true));
     keys.push(key(`pad${slot}_y`, 1.0, true));
     keys.push(key(`pad${slot}_scale`, 100, true));

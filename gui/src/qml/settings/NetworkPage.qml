@@ -26,6 +26,8 @@ C.SettingsPage {
     /** The meeting point is asked: switched on and its address works. */
     readonly property bool meetOn: !!Chiaki.settings.coplayMeetOn
     readonly property bool meetSwitchedOff: isOff(Chiaki.settings.coplayMeetServer)
+    /** Friends join through a relay of the user's own (Host page, Your own relay): its address, else empty. */
+    readonly property string relayAddress: Chiaki.settings.coplayRelayAddress || ""
 
     /** Two columns where there is room for both. */
     readonly property bool wide: width >= 740
@@ -123,6 +125,8 @@ C.SettingsPage {
 
         /** "good", "wait" or "bad" */
         readonly property string tone: {
+            if (page.relayAddress.length > 0)
+                return "good";
             if (page.meetOn)
                 return page.lookup === 3 && !page.ownAddress ? "wait" : "good";
             if (!page.meetSwitchedOff)
@@ -174,7 +178,8 @@ C.SettingsPage {
                     color: banner.titleColour
                     font.pixelSize: 14
                     font.weight: Font.ExtraBold
-                    text: page.meetOn ? qsTr("Friends get in through the meeting point. No port to open.")
+                    text: page.relayAddress.length > 0 ? qsTr("Friends join through your relay at %1.").arg(page.relayAddress)
+                        : page.meetOn ? qsTr("Friends get in through the meeting point. No port to open.")
                         : !page.meetSwitchedOff ? qsTr("The address of your own meeting point does not work.")
                         : qsTr("The meeting point is off. Friends need a forwarded port.")
                 }
@@ -189,6 +194,9 @@ C.SettingsPage {
                     text: {
                         const direct = qsTr("Picture, sound and controllers go straight between you and your friends.");
                         const forward = qsTr("Forward UDP port %1 to this computer in your router.").arg(page.port);
+                        if (page.relayAddress.length > 0)
+                            return qsTr("Set on the Host page, under Your own relay. Picture, sound and controllers go between you, your relay and your friends; this computer needs no open port.")
+                                + (page.meetOn ? "" : " " + qsTr("Without the meeting point only invites lead there, and friends in a web browser cannot join."));
                         if (page.meetOn) {
                             if (page.ownAddress)
                                 return qsTr("Your invites carry the internet address you entered.") + " " + direct;

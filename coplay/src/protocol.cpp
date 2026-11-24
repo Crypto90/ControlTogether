@@ -453,6 +453,7 @@ void WriteHello(ByteWriter &w, const HelloPayload &h)
 	w.U8(h.media);
 	w.U8(h.battery);
 	w.U64(h.player_id);
+	w.U8(h.abilities);
 	if(!h.supporter_key.empty() && h.supporter_key.size() <= 255)
 		w.Str8(h.supporter_key);
 }
@@ -470,7 +471,9 @@ bool ReadHello(ByteReader &r, HelloPayload &h)
 	h.player_id = r.U64();
 	if(!r.ok())
 		return false;
-	// From versions that send one; a broken one counts as none
+	// Newer guests say what they can do; older ones end here
+	h.abilities = r.remaining() ? r.U8() : 0;
+	// Then a supporter key, from versions that send one; a broken one counts as none
 	if(r.remaining() > 0)
 	{
 		std::string key = r.Str8();

@@ -112,7 +112,7 @@ The time left of a turn counts down without events: work it out from
 |---|---|---|
 | `lock` | `{"locked": true}` | Nobody new gets in (who was in may come back) |
 | `join-policy` | `{"policy": "ask"}` | `ask`, `watch-first` or `open` |
-| `max-guests` | `{"count": 4}` | Room for 1 to 8 friends |
+| `max-guests` | `{"count": 4}` | Room for 1 to 8 friends, up to 16 with a relay |
 | `new-invite` | | A new invite; the old ones stop working, who is in stays. Answers with `invites` |
 | `start-over` | | **End for everyone, new invite**: every guest is told the session has ended, the chat starts empty, only the new invite gets in. The game goes on. Answers with `invites` |
 | `mode` | `{"mode": "one-at-a-time"}` | `together`, `one-at-a-time`, `only-me`, `each-their-own` (a game on this computer only) |

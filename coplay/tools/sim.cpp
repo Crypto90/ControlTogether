@@ -96,6 +96,7 @@ static void Usage()
 		"      --closed            behave as if behind a router without a forwarded port: what\n"
 		"                          comes from an address that was not sent to first is dropped\n"
 		"      --no-address        print an invite without an address (psrpt://-/...)\n"
+		"      --relay LINK        serve the guests through a relay (psrpt-relay): LINK is what it printed\n"
 		"      --public TITLE      a public room: put it on the list of --rooms (with --meet)\n"
 		"      --rooms URL         the list of public rooms (server/rooms/psrpt_rooms.php)\n"
 		"      --lang XX           the room's language (default en)\n"
@@ -173,6 +174,8 @@ struct Options
 	int web_port = 0;
 	bool closed = false;
 	bool no_address = false;
+	/** A relay's link (psrpt-relay): the guests join there. */
+	std::string relay;
 };
 
 static bool ParseOptions(int argc, char **argv, Options &o)
@@ -211,6 +214,7 @@ static bool ParseOptions(int argc, char **argv, Options &o)
 		else if(a == "--web-port") { if(!value(v)) return false; o.web_port = std::atoi(v.c_str()); }
 		else if(a == "--closed") o.closed = true;
 		else if(a == "--no-address") o.no_address = true;
+		else if(a == "--relay") { if(!value(o.relay)) return false; }
 		else if(a == "--voice") o.voice = true;
 		else if(a == "--chat") o.chat = true;
 		else if(a == "--guests-may-sleep") o.guests_may_sleep = true;
@@ -630,6 +634,11 @@ static int RunHost(const Options &o)
 	};
 	if(!MeetOptions(o, config.meet))
 		return 2;
+	if(!o.relay.empty() && !DecodeRelayLink(o.relay, config.relay, &error))
+	{
+		std::fprintf(stderr, "--relay: %s\n", error.c_str());
+		return 2;
+	}
 	std::string web_page;
 	if(!o.web.empty())
 	{
@@ -639,7 +648,8 @@ static int RunHost(const Options &o)
 			std::fprintf(stderr, "--web needs the address of the page (or \"default\") and a meeting point (--meet)\n");
 			return 2;
 		}
-		if(!WebGuestsSupported())
+		// With a relay, the relay takes the browsers
+		if(!WebGuestsSupported() && !config.relay.Valid())
 		{
 			std::fprintf(stderr, "--web: this build cannot take guests from a web browser (built without COPLAY_ENABLE_WEB)\n");
 			return 2;
@@ -652,11 +662,17 @@ static int RunHost(const Options &o)
 	cb.on_reach_changed = [&] {
 		HostReach r = host_for_reach->Reach();
 		std::lock_guard<std::mutex> lock(print_mutex);
-		std::printf("[host] meeting point: %s%s%s; address on the internet: %s; router: %s\n",
-			r.meet == MeetState::Ok ? "answers" : r.meet == MeetState::Failed ? "cannot be asked (" : "not asked yet",
-			r.meet == MeetState::Failed ? r.meet_error.c_str() : "", r.meet == MeetState::Failed ? ")" : "",
-			r.public_address.empty() ? (r.stun_silent ? "no STUN server answers" : "not known") : r.public_address.c_str(),
-			MappingText(r.mapping));
+		if(r.relay != RelayState::Off)
+			std::printf("[host] relay at %s: %s%s; meeting point: %s\n", r.public_address.c_str(),
+				r.relay == RelayState::Ok ? "connected" : r.relay == RelayState::Failed ? "cannot be used: " : "connecting",
+				r.relay_error.c_str(),
+				r.meet == MeetState::Ok ? "answers" : r.meet == MeetState::Failed ? "cannot be asked" : r.meet == MeetState::Off ? "off" : "not asked yet");
+		else
+			std::printf("[host] meeting point: %s%s%s; address on the internet: %s; router: %s\n",
+				r.meet == MeetState::Ok ? "answers" : r.meet == MeetState::Failed ? "cannot be asked (" : "not asked yet",
+				r.meet == MeetState::Failed ? r.meet_error.c_str() : "", r.meet == MeetState::Failed ? ")" : "",
+				r.public_address.empty() ? (r.stun_silent ? "no STUN server answers" : "not known") : r.public_address.c_str(),
+				MappingText(r.mapping));
 		std::fflush(stdout);
 	};
 	Host host(config, cb);
@@ -701,11 +717,20 @@ static int RunHost(const Options &o)
 
 	Invite invite;
 	if(!o.no_address)
-		invite.host = o.address;
-	invite.port = host.Port();
+		invite.host = config.relay.Valid() ? config.relay.host : o.address;
+	invite.port = config.relay.Valid() ? config.relay.port : host.Port();
 	invite.secret = config.secret;
 	invite.meet = MeetUrlToInvite(config.meet.url);
-	std::printf("Sharing on UDP port %u. Invite:\n\n    %s\n\n", host.Port(), EncodeInvite(invite).c_str());
+	if(config.relay.Valid())
+	{
+		// The relay says whether it takes browsers once it has answered
+		for(int waited = 0; waited < 5000 && host.Reach().relay == RelayState::Connecting && !g_quit; waited += 20)
+			std::this_thread::sleep_for(std::chrono::milliseconds(20));
+		std::printf("Sharing through the relay at %s:%u. Invite:\n\n    %s\n\n", config.relay.host.c_str(),
+			static_cast<unsigned>(config.relay.port), EncodeInvite(invite).c_str());
+	}
+	else
+		std::printf("Sharing on UDP port %u. Invite:\n\n    %s\n\n", host.Port(), EncodeInvite(invite).c_str());
 	if(host.WebGuestsOn())
 	{
 		// A meeting point that is not on HTTPS (a test on this machine) is named in full

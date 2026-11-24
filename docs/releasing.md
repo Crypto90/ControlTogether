@@ -12,8 +12,20 @@ machine.
 | Linux arm64 | "Linux AppImage (aarch64)", on an arm64 runner | `PSRemotePlayTogether-<version>-linux-aarch64.AppImage` |
 | Windows x64 | "Windows (cross-compiled)" | `PSRemotePlayTogether-<version>-windows-x64-setup.exe` (an installer, for the user alone) and `PSRemotePlayTogether-<version>-windows-x64.zip` (the same folder, unzip and run `PSRemotePlayTogether.exe`) |
 | macOS (Apple silicon) | "macOS dmg (arm64)", on a macOS 15 runner | `PSRemotePlayTogether-<version>-macos-arm64.dmg` |
+| The relay ([relay.md](relay.md)), Linux | "Relay for Linux (x86_64)" and "(arm64)", in Alpine on a runner of that type | `psrpt-relay-<version>-linux-x86_64`, `psrpt-relay-<version>-linux-arm64`: static, for any distribution |
+| The relay, Windows and macOS | a step of the Windows and of the macOS job | `psrpt-relay-<version>-windows-x64.exe`, `psrpt-relay-<version>-macos-arm64`: OpenSSL and the C++ runtime linked in |
+| The relay's container image | "Publish the relay's container image", for a tag only, after the release | `ghcr.io/crypto90/psrpt-relay:<version>` and `:latest`, for amd64 and arm64, made of the two Linux files |
 
-Every file comes with a `.sha256` next to it.
+Every file comes with a `.sha256` next to it. `scripts/ci/build-relay.sh linux|macos|windows`
+builds the relay as the jobs do and runs its tests on the way; its header says how
+to run the Linux one in Docker on your own machine.
+
+The relay's container image goes to the GitHub packages of the repository's owner. A new
+package there is private: after the first release with the relay, open it under **Your
+profile → Packages → psrpt-relay → Package settings** and make it public once, so that
+`docker run ghcr.io/crypto90/psrpt-relay` works for everybody. The relay has to speak the
+app's protocol: a relay of an older version turns a newer app away with a message saying so
+(and the other way round), so its files and image are part of every release.
 
 - **Every push to `main`** builds all four. The results can be downloaded for
   14 days from the run's page (Actions → the run → Artifacts). They are named

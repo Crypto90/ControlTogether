@@ -68,7 +68,7 @@ export async function fetchRooms(url) {
       picture = pictureAddress.toString();
     }
     // Who plays: an initial for each player, the host first, and their pictures where they have one
-    const initials = Array.from(text(r.initials, 40)).slice(0, 9).map((c) => (/^[\p{L}\p{N}]$/u.test(c) ? c : '?'));
+    const initials = Array.from(text(r.initials, 40)).slice(0, 17).map((c) => (/^[\p{L}\p{N}]$/u.test(c) ? c : '?'));
     const faces = initials.map((_, i) => {
       const name = Array.isArray(r.faces) ? text(r.faces[i], 16) : '';
       if (!/^[0-9a-f]{16}$/.test(name) || !ROOM_ID.test(id)) return '';
@@ -100,7 +100,7 @@ export async function fetchRooms(url) {
       initials,
       faces,
       // Who streams on Twitch: channel names only, the page builds the links itself
-      twitch: (Array.isArray(r.twitch) ? r.twitch : []).filter((t) => typeof t === 'string' && /^[a-z0-9_]{3,25}$/.test(t)).slice(0, 9),
+      twitch: (Array.isArray(r.twitch) ? r.twitch : []).filter((t) => typeof t === 'string' && /^[a-z0-9_]{3,25}$/.test(t)).slice(0, 17),
       since: Number(r.since) || 0,
     });
   }

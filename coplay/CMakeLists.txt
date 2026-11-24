@@ -16,6 +16,9 @@ endif()
 option(COPLAY_ENABLE_TESTS "Build the co-play tests" ON)
 option(COPLAY_ENABLE_SIM "Build coplay-sim, a simulated console for testing without a PlayStation" ON)
 option(COPLAY_ENABLE_WEB "Let friends join from a web browser (downloads and builds libdatachannel)" ON)
+# Built on its own (scripts/ci/build-relay.sh); the app's build has no use for it
+option(COPLAY_ENABLE_RELAY "Build psrpt-relay, the relay a host can run on a server of its own" ${COPLAY_STANDALONE})
+option(COPLAY_RELAY_STATIC "Link psrpt-relay statically, so that it is one file without libraries next to it" OFF)
 set(COPLAY_LIBDATACHANNEL_DIR "" CACHE PATH "A libdatachannel source tree to build instead of downloading one")
 
 add_library(coplay STATIC
@@ -29,6 +32,7 @@ add_library(coplay STATIC
 	include/coplay/meet.h
 	include/coplay/mixer.h
 	include/coplay/protocol.h
+	include/coplay/relay.h
 	include/coplay/socket.h
 	include/coplay/stun.h
 	include/coplay/supporter.h
@@ -40,11 +44,13 @@ add_library(coplay STATIC
 	src/friends_crypto.cpp
 	src/supporter.cpp
 	src/host.cpp
+	src/host_relay.cpp
 	src/invite.cpp
 	src/media.cpp
 	src/meet.cpp
 	src/mixer.cpp
 	src/protocol.cpp
+	src/relay.cpp
 	src/socket.cpp
 	src/stun.cpp
 	src/video.cpp
@@ -134,6 +140,36 @@ if(COPLAY_ENABLE_TESTS)
 		enable_testing()
 	endif()
 	add_test(NAME coplay COMMAND coplay-tests)
+endif()
+
+if(COPLAY_ENABLE_RELAY)
+	add_executable(psrpt-relay tools/relay.cpp)
+	target_link_libraries(psrpt-relay coplay)
+	# What the relay says it is: the app's version from the project's CMakeLists.txt, unless
+	# a build names another (a build between releases, say)
+	if(NOT PSRPT_RELAY_VERSION)
+		set(PSRPT_RELAY_VERSION "${PSRPT_VERSION}")
+	endif()
+	if(NOT PSRPT_RELAY_VERSION AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../CMakeLists.txt")
+		file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/../CMakeLists.txt" COPLAY_VERSION_LINES
+			REGEX "^set\\(PSRPT_VERSION_(MAJOR|MINOR|PATCH) [0-9]+\\)")
+		set(COPLAY_VERSION_PARTS "")
+		foreach(line IN LISTS COPLAY_VERSION_LINES)
+			string(REGEX REPLACE "^set\\(PSRPT_VERSION_[A-Z]+ ([0-9]+)\\).*" "\\1" part "${line}")
+			list(APPEND COPLAY_VERSION_PARTS "${part}")
+		endforeach()
+		list(JOIN COPLAY_VERSION_PARTS "." PSRPT_RELAY_VERSION)
+	endif()
+	target_compile_definitions(psrpt-relay PRIVATE PSRPT_RELAY_VERSION="${PSRPT_RELAY_VERSION}")
+	# One file with everything in it. macOS has no static system libraries; its C++ runtime comes
+	# with every Mac, and OpenSSL is linked in when OPENSSL_USE_STATIC_LIBS is set.
+	if(COPLAY_RELAY_STATIC AND NOT APPLE)
+		target_link_options(psrpt-relay PRIVATE -static)
+	endif()
+	# What a static OpenSSL needs of Windows itself
+	if(COPLAY_RELAY_STATIC AND WIN32)
+		target_link_libraries(psrpt-relay crypt32 ws2_32 bcrypt user32 advapi32)
+	endif()
 endif()
 
 if(COPLAY_ENABLE_SIM)

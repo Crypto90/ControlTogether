@@ -71,6 +71,8 @@ const PSRPT_ROOMS_TTL = 45;
 const PSRPT_ROOMS_POLL_MS = 15000;
 /** Rooms on the list at the same time. One takes about 600 bytes, and its picture up to PSRPT_ROOMS_PREVIEW_MAX. */
 const PSRPT_ROOMS_MAX = 500;
+/** Players in one room at most, the host with them: the app's kMaxGuests + 1 (16 guests through a relay). */
+const PSRPT_ROOMS_MAX_PLAYERS = 17;
 /** How often a host sends a picture of its game, in milliseconds. 0: no pictures, the list shows covers only. */
 const PSRPT_ROOMS_PREVIEW_MS = 45000;
 /** Largest picture taken, in bytes (a 320x180 JPEG is about 10 to 20 KB). */
@@ -457,11 +459,11 @@ if ($action === 'faces') {
         psrpt_rooms_answer(200, ['ok' => false, 'error' => 'announce the room first', 'poll' => $poll, 'preview' => $preview_ms]);
     }
     $list = $_POST['faces'] ?? '';
-    if (!is_string($list) || strlen($list) > 9 * ((int) ceil($face_max * 4 / 3) + 5) || !preg_match('/^[A-Za-z0-9_,-]*$/', $list)) {
+    if (!is_string($list) || strlen($list) > PSRPT_ROOMS_MAX_PLAYERS * ((int) ceil($face_max * 4 / 3) + 5) || !preg_match('/^[A-Za-z0-9_,-]*$/', $list)) {
         psrpt_rooms_answer(400, ['ok' => false, 'error' => 'malformed pictures']);
     }
     $parts = $list === '' ? [] : explode(',', $list);
-    if (count($parts) > 9) {
+    if (count($parts) > PSRPT_ROOMS_MAX_PLAYERS) {
         psrpt_rooms_answer(400, ['ok' => false, 'error' => 'malformed pictures']);
     }
     $names = [];
@@ -539,8 +541,8 @@ $title = psrpt_rooms_text($_POST['title'] ?? null, 60);
 $lang = $_POST['lang'] ?? '';
 $game = psrpt_rooms_text($_POST['game'] ?? '', 80);
 $host = psrpt_rooms_text($_POST['host'] ?? null, 32);
-$players = psrpt_rooms_int($_POST['players'] ?? null, 1, 9);
-$max = psrpt_rooms_int($_POST['max'] ?? null, 2, 9);
+$players = psrpt_rooms_int($_POST['players'] ?? null, 1, PSRPT_ROOMS_MAX_PLAYERS);
+$max = psrpt_rooms_int($_POST['max'] ?? null, 2, PSRPT_ROOMS_MAX_PLAYERS);
 $policy = $_POST['policy'] ?? '';
 $control = $_POST['control'] ?? 'all';
 $web = $_POST['web'] ?? '0';
@@ -563,8 +565,8 @@ if ($title === null || $title === '' || $host === null || $host === '' || $game 
     || ($web !== '0' && $web !== '1')
     || !is_string($title_id) || !preg_match('/^([A-Z]{4}[0-9]{5})?$/', $title_id)
     || !is_string($cover) || !preg_match('/^(https:\/\/image\.api\.playstation\.com\/[A-Za-z0-9._~\/%-]{1,300})?$/', $cover)
-    || !is_string($initials) || !preg_match('/^[\p{L}\p{N}?]{0,9}$/u', $initials) || mb_strlen($initials, 'UTF-8') > $players
-    || !is_string($twitch) || !preg_match('/^([a-z0-9_]{3,25}(,[a-z0-9_]{3,25}){0,8})?$/', $twitch)
+    || !is_string($initials) || !preg_match('/^[\p{L}\p{N}?]{0,' . PSRPT_ROOMS_MAX_PLAYERS . '}$/u', $initials) || mb_strlen($initials, 'UTF-8') > $players
+    || !is_string($twitch) || !preg_match('/^([a-z0-9_]{3,25}(,[a-z0-9_]{3,25}){0,' . (PSRPT_ROOMS_MAX_PLAYERS - 1) . '})?$/', $twitch)
     // No address in a listed invite: the host is found through the meeting point
     || !is_string($invite) || !preg_match('/^psrpt:\/\/-\/[A-Za-z0-9_-]{22}(\?meet=[A-Za-z0-9._~:\/%-]{1,200})?$/', $invite)) {
     psrpt_rooms_answer(400, ['ok' => false, 'error' => 'malformed room']);

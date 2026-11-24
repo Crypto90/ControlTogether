@@ -368,6 +368,8 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 	this->coplay_secret = settings->GetCoPlaySecret();
 	this->coplay_name = settings->GetCoPlayName();
 	this->coplay_address = settings->GetCoPlayAddress();
+	// The relay that is chosen: the project's (which the session may go on without) or the user's own
+	this->coplay_relay = settings->GetCoPlayRelayLink(&this->coplay_relay_project);
 	this->coplay_stun_server = settings->GetCoPlayStunServer();
 	this->coplay_meet_server = settings->GetCoPlayMeetServer();
 	this->coplay_guests_may_sleep = settings->GetCoPlayGuestsMaySleep();

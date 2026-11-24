@@ -89,9 +89,9 @@ bool ParseHeader(const uint8_t *packet, size_t size, PacketHeader &header)
 }
 
 static bool SealWithHeader(const Key &key, const uint8_t header[kHeaderSize], const uint8_t *payload,
-		size_t payload_size, std::vector<uint8_t> &out)
+		size_t payload_size, std::vector<uint8_t> &out, size_t max_payload = kMaxPayload)
 {
-	if(payload_size > kMaxPayload)
+	if(payload_size > max_payload)
 		return false;
 	out.resize(kHeaderSize + payload_size + kTagSize);
 	std::memcpy(out.data(), header, kHeaderSize);
@@ -126,7 +126,7 @@ static bool SealWithHeader(const Key &key, const uint8_t header[kHeaderSize], co
 }
 
 bool SealPacket(const Key &key, PacketType type, uint32_t conn_id, uint64_t counter,
-		const uint8_t *payload, size_t payload_size, std::vector<uint8_t> &out)
+		const uint8_t *payload, size_t payload_size, std::vector<uint8_t> &out, size_t max_payload)
 {
 	std::vector<uint8_t> header;
 	header.reserve(kHeaderSize);
@@ -135,7 +135,7 @@ bool SealPacket(const Key &key, PacketType type, uint32_t conn_id, uint64_t coun
 	w.U8(kProtocolVersion);
 	w.U32(conn_id);
 	w.U64(counter);
-	return SealWithHeader(key, header.data(), payload, payload_size, out);
+	return SealWithHeader(key, header.data(), payload, payload_size, out, max_payload);
 }
 
 bool SealHandshakePacket(const Key &key, PacketType type, const uint8_t *payload, size_t payload_size,
@@ -149,9 +149,9 @@ bool SealHandshakePacket(const Key &key, PacketType type, const uint8_t *payload
 	return SealWithHeader(key, header, payload, payload_size, out);
 }
 
-bool OpenPacket(const Key &key, const uint8_t *packet, size_t size, std::vector<uint8_t> &payload)
+bool OpenPacket(const Key &key, const uint8_t *packet, size_t size, std::vector<uint8_t> &payload, size_t max_datagram)
 {
-	if(size < kHeaderSize + kTagSize || size > kMaxDatagram)
+	if(size < kHeaderSize + kTagSize || size > max_datagram)
 		return false;
 	size_t payload_size = size - kHeaderSize - kTagSize;
 	payload.resize(payload_size);

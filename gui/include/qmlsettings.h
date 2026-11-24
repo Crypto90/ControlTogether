@@ -103,6 +103,18 @@ class QmlSettings : public QObject
     Q_PROPERTY(bool coplayHostEnabled READ coplayHostEnabled WRITE setCoplayHostEnabled NOTIFY coplayChanged)
     Q_PROPERTY(int coplayPort READ coplayPort WRITE setCoplayPort NOTIFY coplayChanged)
     Q_PROPERTY(QString coplayAddress READ coplayAddress WRITE setCoplayAddress NOTIFY coplayChanged)
+    /** The key of a relay of the user's own; empty: none. */
+    Q_PROPERTY(QString coplayRelay READ coplayRelay WRITE setCoplayRelay NOTIFY coplayChanged)
+    /** Which relay: 0 none, 1 the project's (for supporters), 2 the user's own. */
+    Q_PROPERTY(int coplayRelayMode READ coplayRelayMode WRITE setCoplayRelayMode NOTIFY coplayChanged)
+    /** The supporter's key for the project's relay. */
+    Q_PROPERTY(QString coplayRelayKey READ coplayRelayKey WRITE setCoplayRelayKey NOTIFY coplayChanged)
+    /** Whether this build knows the project's relay. */
+    Q_PROPERTY(bool coplayProjectRelayOffered READ coplayProjectRelayOffered CONSTANT)
+    /** Why the relay key does not work, or empty. */
+    Q_PROPERTY(QString coplayRelayProblem READ coplayRelayProblem NOTIFY coplayChanged)
+    /** "relay.example.org:9410" while a working relay key is set, else empty. */
+    Q_PROPERTY(QString coplayRelayAddress READ coplayRelayAddress NOTIFY coplayChanged)
     Q_PROPERTY(QString coplayName READ coplayName WRITE setCoplayName NOTIFY coplayChanged)
     Q_PROPERTY(int coplayMixMode READ coplayMixMode WRITE setCoplayMixMode NOTIFY coplayChanged)
     /** Who plays when one plays at a time, as last chosen (Settings::GetCoPlayControl()). */
@@ -689,6 +701,15 @@ public:
     void setCoplayPort(int port);
     QString coplayAddress() const;
     void setCoplayAddress(const QString &address);
+    QString coplayRelay() const;
+    void setCoplayRelay(const QString &relay);
+    QString coplayRelayProblem() const;
+    int coplayRelayMode() const;
+    void setCoplayRelayMode(int mode);
+    QString coplayRelayKey() const;
+    void setCoplayRelayKey(const QString &key);
+    bool coplayProjectRelayOffered() const;
+    QString coplayRelayAddress() const;
     QString coplayName() const;
     void setCoplayName(const QString &name);
     int coplayMixMode() const;
@@ -1113,7 +1134,10 @@ signals:
 private:
     /** Asks the room links whether a name is free (made when first needed). */
     class RoomLinks *room_links = nullptr;
-    QString coplayInviteFor(const QString &host) const;
+    /** @param port the session's port; 0: the one in the settings */
+    QString coplayInviteFor(const QString &host, int port = 0) const;
+    /** With a relay every invite leads there, for friends at home and elsewhere alike. */
+    QString coplayRelayInvite(bool *relay) const;
     /** The key of the kind of session that is set up: the private one, or the public room's. */
     coplay::Secret coplayHostSecret() const;
 

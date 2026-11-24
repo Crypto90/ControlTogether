@@ -142,7 +142,7 @@ int main()
 	// Malformed marks: what ReadChatMark refuses
 	std::printf("  ],\n  \"refused\": [\n");
 	const std::vector<std::string> bad = {
-		"00000001010900000001",            // slot 9
+		"00000001011100000001",            // slot 17: beyond kMaxGuests
 		"00000001040000000001",            // kind 4
 		"00000001030200000000",            // deleted, message 0
 		"0000000102000000000001" "04f09f94a5", // reaction on message 0

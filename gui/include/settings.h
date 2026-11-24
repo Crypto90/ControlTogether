@@ -194,6 +194,9 @@ enum class PlaceboToneMappingMetadata {
 	CieY
 };
 
+/** Whether this build knows the project's relay for supporters (gui/CMakeLists.txt). */
+bool CoPlayProjectRelayOffered();
+
 class Settings : public QObject
 {
 	Q_OBJECT
@@ -266,6 +269,30 @@ class Settings : public QObject
 		QString GetCoPlayAddress() const		{ return settings.value("coplay/address").toString(); }
 		void SetCoPlayAddress(const QString &a)	{ settings.setValue("coplay/address", a); }
 		/**
+		 * A relay of the user's own (coplay/relay.h): the key it printed, "psrpt-relay://...";
+		 * empty = guests join this computer directly.
+		 */
+		QString GetCoPlayRelay() const			{ return settings.value("coplay/relay").toString(); }
+		void SetCoPlayRelay(const QString &r)	{ settings.setValue("coplay/relay", r); }
+		/** Which relay: 0 none, 1 the project's (with a supporter's key), 2 the user's own (GetCoPlayRelay()). */
+		int GetCoPlayRelayMode() const
+		{
+			const QVariant v = settings.value("coplay/relay_mode");
+			// Before there was a choice, a link meant the user's own relay
+			if(!v.isValid())
+				return GetCoPlayRelay().trimmed().isEmpty() ? 0 : 2;
+			return qBound(0, v.toInt(), 2);
+		}
+		void SetCoPlayRelayMode(int m)			{ settings.setValue("coplay/relay_mode", qBound(0, m, 2)); }
+		/** The supporter's access key for the project's relay. */
+		QString GetCoPlayRelayKey() const		{ return settings.value("coplay/relay_key").toString(); }
+		void SetCoPlayRelayKey(const QString &k)	{ settings.setValue("coplay/relay_key", k); }
+		/**
+		 * The relay that is set, as a link: the project's with the key, or the user's own; empty for
+		 * none. project says which; problem why a relay that is chosen does not work.
+		 */
+		QString GetCoPlayRelayLink(bool *project = nullptr, QString *problem = nullptr) const;
+		/**
 		 * Whom to ask for this computer's address on the internet: "host:port" of a STUN
 		 * server; empty = the built-in ones, "off" = nobody, ever.
 		 */
@@ -303,9 +330,12 @@ class Settings : public QObject
 		// The own address a switched-off room list had, for when it is switched on again
 		QString GetCoPlayRoomsServerKept() const	{ return settings.value("coplay/rooms_server_kept").toString(); }
 		void SetCoPlayRoomsServerKept(const QString &s)	{ settings.setValue("coplay/rooms_server_kept", s); }
-		/** How many friends may join a session at the same time (1 to 8). */
-		int GetCoPlayMaxGuests() const			{ return qBound(1, settings.value("coplay/max_guests", 4).toInt(), 8); }
-		void SetCoPlayMaxGuests(int n)			{ settings.setValue("coplay/max_guests", qBound(1, n, 8)); }
+		/**
+		 * How many friends may join a session at the same time: 1 to 16 (coplay::kMaxGuests). More
+		 * than 8 only take effect with a relay (the session holds it to 8 without one).
+		 */
+		int GetCoPlayMaxGuests() const			{ return qBound(1, settings.value("coplay/max_guests", 4).toInt(), 16); }
+		void SetCoPlayMaxGuests(int n)			{ settings.setValue("coplay/max_guests", qBound(1, n, 16)); }
 		/** Guests may put the console to sleep when they leave. Off: only the host decides that. */
 		bool GetCoPlayGuestsMaySleep() const		{ return settings.value("coplay/guests_may_sleep", false).toBool(); }
 		void SetCoPlayGuestsMaySleep(bool on)		{ settings.setValue("coplay/guests_may_sleep", on); }

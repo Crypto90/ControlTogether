@@ -10,6 +10,7 @@
 
 #include <coplay/web.h>
 #include <coplay/invite.h>
+#include <coplay/relay.h>
 #include <coplay/socket.h>
 
 #include "overlayserver.h"
@@ -66,6 +67,89 @@ void QmlSettings::setCoplayAddress(const QString &address)
 {
     settings->SetCoPlayAddress(address.trimmed());
     emit coplayChanged();
+}
+
+/** The relay that is chosen in the settings (the project's or the user's own), if it can be used. */
+static bool RelayInSettings(Settings *settings, coplay::RelayLink &key, QString *problem = nullptr)
+{
+    const QString link = settings->GetCoPlayRelayLink(nullptr, problem);
+    return !link.isEmpty() && coplay::DecodeRelayLink(link.toStdString(), key, nullptr);
+}
+
+QString QmlSettings::coplayRelay() const
+{
+    return settings->GetCoPlayRelay();
+}
+
+void QmlSettings::setCoplayRelay(const QString &relay)
+{
+    // Spaces and line breaks come along when a key is copied out of a terminal
+    QString text = relay;
+    text.remove(QLatin1Char(' ')).remove(QLatin1Char('\n')).remove(QLatin1Char('\r')).remove(QLatin1Char('\t'));
+    if (text == settings->GetCoPlayRelay())
+        return;
+    settings->SetCoPlayRelay(text);
+    emit coplayChanged();
+}
+
+int QmlSettings::coplayRelayMode() const
+{
+    const int mode = settings->GetCoPlayRelayMode();
+    // A build without the project's relay never shows it chosen
+    return mode == 1 && !CoPlayProjectRelayOffered() ? 0 : mode;
+}
+
+void QmlSettings::setCoplayRelayMode(int mode)
+{
+    if (mode == settings->GetCoPlayRelayMode())
+        return;
+    settings->SetCoPlayRelayMode(mode);
+    emit coplayChanged();
+}
+
+QString QmlSettings::coplayRelayKey() const
+{
+    return settings->GetCoPlayRelayKey();
+}
+
+void QmlSettings::setCoplayRelayKey(const QString &key)
+{
+    QString text = key;
+    text.remove(QLatin1Char(' ')).remove(QLatin1Char('\n')).remove(QLatin1Char('\r')).remove(QLatin1Char('\t'));
+    if (text == settings->GetCoPlayRelayKey())
+        return;
+    settings->SetCoPlayRelayKey(text);
+    emit coplayChanged();
+}
+
+bool QmlSettings::coplayProjectRelayOffered() const
+{
+    return CoPlayProjectRelayOffered();
+}
+
+QString QmlSettings::coplayRelayProblem() const
+{
+    coplay::RelayLink key;
+    QString problem;
+    if (RelayInSettings(settings, key, &problem))
+        return QString();
+    const int mode = coplayRelayMode();
+    if (mode == 1)
+        return settings->GetCoPlayRelayKey().trimmed().isEmpty() && settings->GetSupporterKey().trimmed().isEmpty()
+            ? tr("Paste your supporter key (here or under Settings › Supporter). Until then, friends join this computer directly.")
+            : tr("This is not a supporter key. Copy the whole key you were given. Until then, friends join this computer directly.");
+    if (mode == 2 && !settings->GetCoPlayRelay().trimmed().isEmpty())
+        return tr("This is not a relay's link (%1). Copy the whole link the relay printed, starting with psrpt-relay://. Until then, friends join this computer directly.").arg(problem);
+    return QString();
+}
+
+QString QmlSettings::coplayRelayAddress() const
+{
+    coplay::RelayLink key;
+    if (!RelayInSettings(settings, key))
+        return QString();
+    const QString host = QString::fromStdString(key.host);
+    return (host.contains(QLatin1Char(':')) ? QStringLiteral("[%1]").arg(host) : host) + QLatin1Char(':') + QString::number(key.port);
 }
 
 QString QmlSettings::coplayName() const
@@ -310,7 +394,7 @@ QString QmlSettings::coplayLocalAddress() const
  * The invite that leads to this computer under the given address. Without an
  * address there is none, unless a meeting point is asked: then the invite says so.
  */
-QString QmlSettings::coplayInviteFor(const QString &host) const
+QString QmlSettings::coplayInviteFor(const QString &host, int port) const
 {
     const bool meet = coplayMeetOn();
     if (host.isEmpty() && !meet)
@@ -318,7 +402,8 @@ QString QmlSettings::coplayInviteFor(const QString &host) const
     coplay::Invite invite;
     invite.secret = coplayHostSecret();
     invite.host = host.toStdString();
-    int port = settings->GetCoPlayPort();
+    if (port <= 0)
+        port = settings->GetCoPlayPort();
     invite.port = static_cast<uint16_t>(port > 0 && port < 65536 ? port : coplay::kDefaultPort);
     if (meet)
         invite.meet = CoPlayMeet::InviteValue(settings->GetCoPlayMeetServer());
@@ -331,8 +416,19 @@ static QString LocalAddressOrLoopback()
     return address.isEmpty() ? QStringLiteral("127.0.0.1") : address;
 }
 
+QString QmlSettings::coplayRelayInvite(bool *relay) const
+{
+    coplay::RelayLink key;
+    *relay = RelayInSettings(settings, key);
+    return *relay ? coplayInviteFor(QString::fromStdString(key.host), key.port) : QString();
+}
+
 QString QmlSettings::coplayInvite() const
 {
+    bool relay = false;
+    const QString via_relay = coplayRelayInvite(&relay);
+    if (relay)
+        return via_relay;
     QString address = settings->GetCoPlayAddress();
     return coplayInviteFor(address.isEmpty() ? LocalAddressOrLoopback() : address);
 }
@@ -341,6 +437,10 @@ QString QmlSettings::coplayInvite() const
 
 QString QmlSettings::coplayInviteLan() const
 {
+    bool relay = false;
+    const QString via_relay = coplayRelayInvite(&relay);
+    if (relay)
+        return via_relay;
     return coplayInviteFor(LocalAddressOrLoopback());
 }
 
@@ -370,6 +470,10 @@ QString QmlSettings::coplayPublicLookupError() const
 
 QString QmlSettings::coplayInvitePublic() const
 {
+    bool relay = false;
+    const QString via_relay = coplayRelayInvite(&relay);
+    if (relay)
+        return via_relay;
     return coplayInviteFor(coplayPublicAddress());
 }
 
@@ -380,6 +484,10 @@ QString QmlSettings::coplayIPv6Address() const
 
 QString QmlSettings::coplayInviteIPv6() const
 {
+    // With a relay, this computer's own addresses lead nowhere
+    coplay::RelayLink key;
+    if (RelayInSettings(settings, key))
+        return QString();
     // Without an IPv6 address there is no IPv6 invite, meeting point or not
     const QString address = coplayIPv6Address();
     return address.isEmpty() ? QString() : coplayInviteFor(address);
@@ -730,7 +838,9 @@ QString QmlSettings::coplayWebDefault() const
 
 QString QmlSettings::coplayInviteWeb() const
 {
-    if (!coplay::WebGuestsSupported() || !settings->GetCoPlayWebGuests() || !coplayMeetOn())
+    // With a relay, the relay takes the browsers: this build needs no WebRTC of its own
+    coplay::RelayLink key;
+    if ((!coplay::WebGuestsSupported() && !RelayInSettings(settings, key)) || !settings->GetCoPlayWebGuests() || !coplayMeetOn())
         return QString();
     const coplay::Secret secret = coplayHostSecret();
     return QString::fromStdString(coplay::WebInviteLink(coplay::WebUrlFromText(settings->GetCoPlayWebUrl().toStdString()),

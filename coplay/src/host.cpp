@@ -86,11 +86,22 @@ bool Host::Start(std::string *error)
 {
 	if(running)
 		return true;
-	if(!socket.Bind(config.port, error))
+	// With a relay this socket only talks to the relay: any free port does, nothing has to reach it.
+	// Unless the session may go on without the relay: then guests may come to it after all.
+	const bool own_port = !config.relay.Valid() || config.relay_fallback;
+	if(!socket.Bind(own_port ? config.port : 0, error) && (!config.relay.Valid() || !socket.Bind(0, error)))
 		return false;
 	stop_requested = false;
 	running = true;
 	meet_on = config.meet.Enabled();
+	relay_on = config.relay.Valid();
+	relay_fell_back = false;
+	if(relay_on)
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		reach = HostReach();
+		StartRelay();
+	}
 	if(meet_on)
 	{
 		{
@@ -102,13 +113,17 @@ bool Host::Start(std::string *error)
 			stun = StunProbe();
 			punches.clear();
 			punched.clear();
-			reach = HostReach();
+			if(!relay_on)
+				reach = HostReach();
 			reach.meet = MeetState::Trying;
-			if(!config.meet.stun_servers.empty())
+			// With a relay nobody needs this computer's address: its note names the relay
+			if(!config.meet.stun_servers.empty() && !relay_on)
 				stun_resolver.Start(config.meet.stun_servers);
 		}
-		// Friends in a web browser find the host through the meeting point as well
-		if(config.web.enabled)
+		// Friends in a web browser find the host through the meeting point as well; with a
+		// relay they connect to the relay, which has a gateway of its own (and this one waits
+		// for the session going on without the relay)
+		if(config.web.enabled && (!relay_on || config.relay_fallback))
 		{
 			WebGateway::Callbacks wc;
 			wc.on_message = [this](uint64_t peer, const uint8_t *data, size_t size) { OnWebMessage(peer, data, size); };
@@ -116,7 +131,7 @@ bool Host::Start(std::string *error)
 			wc.on_answers_changed = [this]() { OnWebAnswers(); };
 			wc.on_log = callbacks.on_log;
 			web = config.web_factory ? config.web_factory(config.web, wc) : CreateWebGateway(config.web, wc);
-			web_on = web != nullptr;
+			web_on = web != nullptr && !relay_on;
 		}
 		// Before the network thread, which hands it the note; it asks nobody until it has one
 		meet_worker = std::make_unique<MeetWorker>(config.meet, config.secret, MeetRole::Host,
@@ -156,6 +171,13 @@ void Host::StopWith(ByeReason reason)
 				browsers = browsers || entry.second->web_peer != 0;
 			}
 		}
+		if(relay_on)
+		{
+			// After the goodbyes: the relay lets go of everybody, and of this session
+			std::vector<uint8_t> end(1, static_cast<uint8_t>(TrunkMessage::End));
+			SendTrunk(end);
+			SendTrunk(end);
+		}
 	}
 	stop_requested = true;
 	if(thread.joinable())
@@ -186,7 +208,10 @@ void Host::StopWith(ByeReason reason)
 		web_closing.clear();
 		web_seen.clear();
 		reach = HostReach();
+		trunk = Trunk();
+		web_on = false;
 	}
+	relay_on = false;
 	running = false;
 }
 
@@ -244,6 +269,9 @@ void Host::Fire(Deferred &d)
 	}
 	if(d.pending_changed && callbacks.on_pending_changed)
 		callbacks.on_pending_changed();
+	// Set before the network thread started and kept until it has ended
+	if(d.relay_answers_set && meet_worker)
+		meet_worker->SetExtraNote(d.relay_answers);
 	if(callbacks.on_voice)
 	{
 		for(const auto &v : d.voice)
@@ -277,6 +305,11 @@ void Host::Fire(Deferred &d)
 
 bool Host::SendToGuest(Guest &g, PacketType type, const std::vector<uint8_t> &payload)
 {
+	if(g.relay_peer)
+	{
+		RelayFrame(g.relay_peer, type, payload.data(), payload.size());
+		return true;
+	}
 	if(g.web_peer)
 	{
 		// A browser gets the packet without header and seal: its connection provides both
@@ -292,6 +325,20 @@ bool Host::SendToGuest(Guest &g, PacketType type, const std::vector<uint8_t> &pa
 	if(!SealPacket(g.keys.host_to_guest, type, g.conn_id, ++g.send_counter, payload.data(), payload.size(), packet))
 		return false;
 	return socket.SendTo(packet.data(), packet.size(), g.addr);
+}
+
+void Host::SendToEach(const std::vector<Guest *> &to, PacketType type, const std::vector<uint8_t> &payload)
+{
+	uint64_t places = 0;
+	for(Guest *g : to)
+	{
+		if(g->relay_peer && g->slot < 64)
+			places |= static_cast<uint64_t>(1) << g->slot;
+		else
+			SendToGuest(*g, type, payload);
+	}
+	if(places)
+		RelayFanout(places, type, payload);
 }
 
 void Host::SendBye(Guest &g, ByeReason reason)
@@ -358,6 +405,8 @@ void Host::RemoveGuest(uint32_t conn_id, Deferred &d, const std::string &why)
 	const uint8_t slot = g.slot;
 	if(g.web_peer)
 		web_closing.emplace_back(g.web_peer, NowMs() + kWebCloseDelayMs);
+	if(g.relay_peer)
+		RelayClose(g.relay_peer);
 	guests.erase(it);
 	if(was_confirmed)
 	{
@@ -501,16 +550,21 @@ void Host::HandleHello(const uint8_t *data, size_t size, const PacketHeader &hea
 		}
 	}
 
-	if(guests.size() >= config.max_guests)
+	uint8_t highest = 0;
+	const Room room = RoomFor(hello, highest);
+	if(room != Room::Fits)
 	{
+		if(room == Room::TooLargeForItsApp)
+			d.logs.push_back(CleanName(hello.name, 1) + " could not join: their app is older and shows no room this large");
 		reject(hello.guest_nonce.data(), RejectReason::Full);
 		return;
 	}
 
 	auto g = std::make_unique<Guest>();
-	g->slot = FreeSlot(previous_slot);
+	g->slot = FreeSlot(previous_slot, highest);
 	if(g->slot == 0)
 		return;
+	g->big_rooms = (hello.abilities & kAbilityBigRooms) != 0;
 	do
 	{
 		RandomBytes(reinterpret_cast<uint8_t *>(&g->conn_id), sizeof(g->conn_id));
@@ -564,6 +618,12 @@ void Host::HandleHello(const uint8_t *data, size_t size, const PacketHeader &hea
 
 void Host::HandlePacket(const uint8_t *data, size_t size, const Address &from, uint64_t now_ms, Deferred &d)
 {
+	// With a relay, this socket only talks to the relay: guests reach the session there
+	if(relay_on)
+	{
+		HandleRelayPacket(data, size, from, now_ms, d);
+		return;
+	}
 	// A STUN server telling this socket's address on the internet
 	if(meet_on && stun.Handle(data, size, from, now_ms))
 		return;
@@ -582,8 +642,8 @@ void Host::HandlePacket(const uint8_t *data, size_t size, const Address &from, u
 	if(it == guests.end())
 		return;
 	Guest &g = *it->second;
-	if(g.web_peer)
-		return; // a guest in a browser is not reached over this socket
+	if(g.web_peer || g.relay_peer)
+		return; // a guest in a browser or behind the relay is not reached over this socket
 
 	std::vector<uint8_t> payload;
 	if(!OpenPacket(g.keys.guest_to_host, data, size, payload))
@@ -600,11 +660,34 @@ void Host::HandlePacket(const uint8_t *data, size_t size, const Address &from, u
 	HandleGuestPacket(g, header.type, payload.data(), payload.size(), now_ms, d);
 }
 
-uint8_t Host::FreeSlot(uint8_t preferred)
+Host::Room Host::RoomFor(const HelloPayload &hello, uint8_t &highest)
 {
-	if(preferred && preferred <= config.max_guests && !FindBySlot(preferred))
+	const bool big = (hello.abilities & kAbilityBigRooms) != 0;
+	bool older_in = false;
+	uint8_t top = 0;
+	for(auto &entry : guests)
+	{
+		older_in = older_in || !entry.second->big_rooms;
+		top = std::max(top, entry.second->slot);
+	}
+	size_t limit = config.max_guests;
+	highest = static_cast<uint8_t>(std::min(config.max_guests, kMaxGuests));
+	if(!big || older_in)
+	{
+		limit = std::min(limit, kMaxGuestsOlderApps);
+		highest = static_cast<uint8_t>(std::min<size_t>(highest, kMaxGuestsOlderApps));
+		// It would not read who sits there, nor what they say
+		if(!big && (guests.size() >= kMaxGuestsOlderApps || top > kMaxGuestsOlderApps) && config.max_guests > kMaxGuestsOlderApps)
+			return Room::TooLargeForItsApp;
+	}
+	return guests.size() < limit ? Room::Fits : Room::Full;
+}
+
+uint8_t Host::FreeSlot(uint8_t preferred, uint8_t highest)
+{
+	if(preferred && preferred <= highest && !FindBySlot(preferred))
 		return preferred;
-	for(uint8_t slot = 1; slot <= config.max_guests; slot++)
+	for(uint8_t slot = 1; slot <= highest; slot++)
 	{
 		if(!FindBySlot(slot))
 			return slot;
@@ -621,8 +704,11 @@ void Host::ConfirmGuest(Guest &g, uint64_t now_ms, Deferred &d)
 	if(std::find(turn_order.begin(), turn_order.end(), g.slot) == turn_order.end())
 		turn_order.push_back(g.slot);
 	d.guests_changed = true;
-	if(g.web_peer)
-		d.logs.push_back(g.name + " joined from a web browser" + (g.web_address.empty() ? std::string() : " at " + g.web_address));
+	if(g.browser)
+		d.logs.push_back(g.name + " joined from a web browser" + (g.web_address.empty() ? std::string() : " at " + g.web_address)
+			+ (g.relay_peer ? " through the relay" : ""));
+	else if(g.relay_peer)
+		d.logs.push_back(g.name + " joined through the relay" + (g.web_address.empty() ? std::string() : " from " + g.web_address));
 	else
 		d.logs.push_back(g.name + " joined from " + g.addr.ToString());
 	blobs.Want(g.avatar);
@@ -787,12 +873,14 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 			w.U8(g.slot);
 			w.U32(seq);
 			w.Bytes(r.cursor(), r.remaining());
+			std::vector<Guest *> to;
 			for(auto &entry : guests)
 			{
 				Guest &other = *entry.second;
 				if(&other != &g && other.confirmed && (other.want & kWantVoice))
-					SendToGuest(other, PacketType::Voice, out);
+					to.push_back(&other);
 			}
+			SendToEach(to, PacketType::Voice, out);
 			d.voice.emplace_back(g.slot, std::vector<uint8_t>(r.cursor(), r.cursor() + r.remaining()));
 			break;
 		}
@@ -804,12 +892,14 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 			out.reserve(1 + size);
 			out.push_back(g.slot);
 			out.insert(out.end(), payload, payload + size);
+			std::vector<Guest *> to;
 			for(auto &entry : guests)
 			{
 				Guest &other = *entry.second;
 				if(&other != &g && other.confirmed && (other.want & kWantCams))
-					SendToGuest(other, PacketType::Cam, out);
+					to.push_back(&other);
 			}
+			SendToEach(to, PacketType::Cam, out);
 			if(g.cam.OnFragment(h, r.cursor(), r.remaining(), now_ms))
 				d.cams.emplace_back(g.slot, g.cam.Frame());
 			break;
@@ -1057,6 +1147,8 @@ void Host::Tick(uint64_t now_ms, Deferred &d)
 			SendState(g, now_ms);
 	}
 
+	if(relay_on)
+		TickRelay(now_ms, d);
 	if(meet_on)
 		TickMeet(now_ms, d);
 	if(web)
@@ -1067,6 +1159,11 @@ void Host::Tick(uint64_t now_ms, Deferred &d)
 
 void Host::TickMeet(uint64_t now_ms, Deferred &d)
 {
+	if(relay_on)
+	{
+		TickMeetRelay(now_ms, d);
+		return;
+	}
 	std::vector<Address> servers;
 	if(stun_resolver.Take(servers))
 	{
@@ -1146,6 +1243,14 @@ void Host::TickMeet(uint64_t now_ms, Deferred &d)
 HostReach Host::BuildReach()
 {
 	HostReach r;
+	// Gone on without the relay: the app says why
+	if(config.relay.Valid())
+	{
+		r.relay = trunk.state;
+		r.relay_error = trunk.error;
+		r.relay_refusal = trunk.refusal;
+		r.relay_fallback = relay_fell_back;
+	}
 	r.meet = meet_worker ? meet_worker->State() : MeetState::Off;
 	if(r.meet == MeetState::Failed)
 		r.meet_error = meet_worker->Error();
@@ -1165,6 +1270,9 @@ HostReach Host::Reach()
 
 void Host::OnMeetNotes(const std::vector<MeetNote> &notes)
 {
+	// With a relay the guests send to it, which nothing stands in front of
+	if(relay_on)
+		return;
 	bool newcomer = false;
 	{
 		std::lock_guard<std::mutex> lock(mutex);
@@ -1257,7 +1365,7 @@ void Host::SendState(Guest &g, uint64_t now_ms)
 		p.slot = other.slot;
 		p.flags = static_cast<uint8_t>((other.can_control ? kParticipantCanControl : 0) | (other.in_control ? kParticipantInControl : 0)
 			| (config.guests_may_sleep ? kParticipantMaySleep : 0) | (other.key_mouse_allowed ? kParticipantKeyMouse : 0)
-			| (config.guests_may_wake ? kParticipantMayWake : 0) | (other.web_peer ? kParticipantWeb : 0)
+			| (config.guests_may_wake ? kParticipantMayWake : 0) | (other.browser ? kParticipantWeb : 0)
 			| (other.supporter ? kParticipantSupporter : 0));
 		p.name = other.name;
 		p.controller = other.controller;
@@ -1307,17 +1415,6 @@ void Host::SendVideoConfig(Guest &g)
 	SendToGuest(g, PacketType::VideoConfig, payload);
 }
 
-void Host::SendFrame(Guest &g, const FrameCache::Entry &entry)
-{
-	uint32_t count = VideoFragmentCount(entry.data->size());
-	std::vector<uint8_t> fragment;
-	for(uint32_t i = 0; i < count; i++)
-	{
-		if(BuildVideoFragment(entry, i, false, fragment))
-			SendToGuest(g, PacketType::Video, fragment);
-	}
-}
-
 void Host::SetStreamInfo(const StreamInfo &info)
 {
 	std::lock_guard<std::mutex> lock(mutex);
@@ -1356,14 +1453,23 @@ void Host::PushVideo(const uint8_t *data, size_t size, int32_t frames_lost, bool
 			BumpSeq(video_config_id);
 			state_seq++;
 		}
+		std::vector<Guest *> to;
 		for(auto &entry : guests)
 		{
 			Guest &g = *entry.second;
 			if(g.confirmed && (g.want & kWantVideo))
 			{
-				SendVideoConfig(g);
+				to.push_back(&g);
 				g.awaiting_key = true; // nothing decodes across a parameter set change
 			}
+		}
+		if(!to.empty())
+		{
+			std::vector<uint8_t> payload;
+			ByteWriter w(payload);
+			w.U16(video_config_id);
+			w.Bytes(video_config.data(), video_config.size());
+			SendToEach(to, PacketType::VideoConfig, payload);
 		}
 		return;
 	}
@@ -1391,6 +1497,7 @@ void Host::PushVideo(const uint8_t *data, size_t size, int32_t frames_lost, bool
 	e.data = std::make_shared<const std::vector<uint8_t>>(data, data + size);
 	cache.Put(e);
 
+	std::vector<Guest *> to;
 	for(auto &entry : guests)
 	{
 		Guest &g = *entry.second;
@@ -1399,14 +1506,29 @@ void Host::PushVideo(const uint8_t *data, size_t size, int32_t frames_lost, bool
 		if(g.web_peer && WebHoldVideo(g, NowMs()))
 			continue; // more would only make the pile in front of its connection higher
 		if(kind == FrameKind::Key)
-		{
-			// Costs a few bytes and makes sure the guest can always start decoding here
-			SendVideoConfig(g);
 			g.awaiting_key = false;
-		}
 		else if(g.awaiting_key)
 			continue; // of no use to this guest yet
-		SendFrame(g, e);
+		to.push_back(&g);
+	}
+	if(to.empty())
+		return;
+	if(kind == FrameKind::Key && video_config_id)
+	{
+		// Costs a few bytes and makes sure every guest can always start decoding here
+		std::vector<uint8_t> payload;
+		ByteWriter w(payload);
+		w.U16(video_config_id);
+		w.Bytes(video_config.data(), video_config.size());
+		SendToEach(to, PacketType::VideoConfig, payload);
+	}
+	// Fragment by fragment to everybody: a guest behind the relay costs nothing more here
+	uint32_t count = VideoFragmentCount(e.data->size());
+	std::vector<uint8_t> fragment;
+	for(uint32_t i = 0; i < count; i++)
+	{
+		if(BuildVideoFragment(e, i, false, fragment))
+			SendToEach(to, PacketType::Video, fragment);
 	}
 }
 
@@ -1422,12 +1544,14 @@ void Host::PushAudio(const uint8_t *data, size_t size)
 	ByteWriter w(payload);
 	w.U32(++audio_seq);
 	w.Bytes(data, size);
+	std::vector<Guest *> to;
 	for(auto &entry : guests)
 	{
 		Guest &g = *entry.second;
 		if(g.confirmed && (g.want & kWantAudio))
-			SendToGuest(g, PacketType::Audio, payload);
+			to.push_back(&g);
 	}
+	SendToEach(to, PacketType::Audio, payload);
 }
 
 void Host::PushHaptics(const uint8_t *data, size_t size)
@@ -1442,12 +1566,14 @@ void Host::PushHaptics(const uint8_t *data, size_t size)
 	ByteWriter w(payload);
 	w.U32(++haptics_seq);
 	w.Bytes(data, size);
+	std::vector<Guest *> to;
 	for(auto &entry : guests)
 	{
 		Guest &g = *entry.second;
 		if(g.confirmed && (g.want & kWantHaptics))
-			SendToGuest(g, PacketType::Haptics, payload);
+			to.push_back(&g);
 	}
+	SendToEach(to, PacketType::Haptics, payload);
 }
 
 void Host::PushVoice(const uint8_t *data, size_t size)
@@ -1463,12 +1589,14 @@ void Host::PushVoice(const uint8_t *data, size_t size)
 	w.U8(0); // the host's slot
 	w.U32(++voice_seq);
 	w.Bytes(data, size);
+	std::vector<Guest *> to;
 	for(auto &entry : guests)
 	{
 		Guest &g = *entry.second;
 		if(g.confirmed && (g.want & kWantVoice))
-			SendToGuest(g, PacketType::Voice, payload);
+			to.push_back(&g);
 	}
+	SendToEach(to, PacketType::Voice, payload);
 }
 
 void Host::PushCamFrame(const uint8_t *data, size_t size)
@@ -1476,10 +1604,13 @@ void Host::PushCamFrame(const uint8_t *data, size_t size)
 	if(!data || !size || size > kMaxCamFrameSize || !running)
 		return;
 	std::lock_guard<std::mutex> lock(mutex);
-	bool any = false;
+	std::vector<Guest *> to;
 	for(auto &entry : guests)
-		any = any || (entry.second->confirmed && (entry.second->want & kWantCams));
-	if(!any)
+	{
+		if(entry.second->confirmed && (entry.second->want & kWantCams))
+			to.push_back(entry.second.get());
+	}
+	if(to.empty())
 		return;
 	uint32_t seq = ++cam_seq;
 	uint32_t count = CamFragmentCount(size);
@@ -1492,12 +1623,7 @@ void Host::PushCamFrame(const uint8_t *data, size_t size)
 		payload.clear();
 		payload.push_back(0); // the host's slot
 		payload.insert(payload.end(), fragment.begin(), fragment.end());
-		for(auto &entry : guests)
-		{
-			Guest &g = *entry.second;
-			if(g.confirmed && (g.want & kWantCams))
-				SendToGuest(g, PacketType::Cam, payload);
-		}
+		SendToEach(to, PacketType::Cam, payload);
 	}
 }
 
@@ -1742,6 +1868,9 @@ void Host::SetSecret(const Secret &secret)
 		// Addresses met through the old room are not sent to any more
 		punches.clear();
 		d.logs.push_back("New invite: the ones handed out before do not get in any more");
+		// The relay lets guests in with the invite's key: it gets the new one at once
+		if(relay_on)
+			SendTrunkKeepalive(NowMs());
 	}
 	// Set before the network thread started and kept until it has ended
 	if(meet_worker)
@@ -2479,8 +2608,8 @@ std::vector<GuestInfo> Host::Guests()
 		GuestInfo info;
 		info.slot = g.slot;
 		info.name = g.name;
-		info.address = g.web_peer ? g.web_address : g.addr.ToString();
-		info.web = g.web_peer != 0;
+		info.address = g.web_peer || g.relay_peer ? g.web_address : g.addr.ToString();
+		info.web = g.browser;
 		info.want = g.want;
 		info.controller = g.controller;
 		info.battery = g.battery;
@@ -2537,12 +2666,14 @@ void Host::SendInputs(uint64_t now_ms)
 	std::vector<uint8_t> payload;
 	ByteWriter w(payload);
 	WriteInputs(w, s);
+	std::vector<Guest *> to;
 	for(auto &entry : guests)
 	{
 		Guest &g = *entry.second;
 		if(g.confirmed && (g.want & kWantInputs))
-			SendToGuest(g, PacketType::Inputs, payload);
+			to.push_back(&g);
 	}
+	SendToEach(to, PacketType::Inputs, payload);
 }
 
 void Host::PollBlobs(uint64_t now_ms)
@@ -2597,6 +2728,12 @@ Host::Guest *Host::FindByWebPeer(uint64_t peer_id)
 
 void Host::OnOtherNotes(const std::vector<std::string> &texts)
 {
+	// With a relay, browsers connect to the relay: it answers their notes
+	if(relay_on)
+	{
+		ForwardWebNotes(texts);
+		return;
+	}
 	if(!web)
 		return;
 	for(const std::string &text : texts)
@@ -2626,6 +2763,9 @@ void Host::OnOtherNotes(const std::vector<std::string> &texts)
 
 void Host::OnWebAnswers()
 {
+	// With a relay, the relay answers browsers (this gateway only waits for going on without it)
+	if(relay_on)
+		return;
 	// On the gateway's own thread, which outlives this call: the gateway does too
 	WebGateway *gateway;
 	{
@@ -2661,7 +2801,15 @@ void Host::OnWebMessage(uint64_t peer_id, const uint8_t *data, size_t size)
 		uint64_t now = NowMs();
 		PacketType type = static_cast<PacketType>(data[0]);
 		if(type == PacketType::Hello)
-			HandleWebHello(peer_id, data + 1, size - 1, now, d);
+		{
+			if(size < 2)
+				return;
+			Gate gate;
+			gate.web_peer = peer_id;
+			gate.browser = true;
+			gate.address = web->PeerAddress(peer_id);
+			HandleGateHello(gate, data[1], data + 2, size - 2, now, d);
+		}
 		else if(Guest *g = FindByWebPeer(peer_id))
 		{
 			g->last_rx_ms = now;
@@ -2682,44 +2830,80 @@ void Host::OnWebClosed(uint64_t peer_id)
 	Fire(d);
 }
 
-void Host::HandleWebHello(uint64_t peer_id, const uint8_t *payload, size_t size, uint64_t now_ms, Deferred &d)
+void Host::SendGateFrame(const Gate &gate, PacketType type, const uint8_t *payload, size_t size)
 {
+	if(gate.relay_peer)
+	{
+		RelayFrame(gate.relay_peer, type, payload, size);
+		return;
+	}
+	// A browser gets the packet without header and seal: its connection provides both
+	if(!web || size > kMaxPayload)
+		return;
+	uint8_t frame[1 + kMaxPayload];
+	frame[0] = static_cast<uint8_t>(type);
+	if(size)
+		std::memcpy(frame + 1, payload, size);
+	web->Send(gate.web_peer, frame, 1 + size);
+}
+
+void Host::CloseGate(const Gate &gate, uint64_t now_ms)
+{
+	if(gate.relay_peer)
+		RelayClose(gate.relay_peer); // the relay waits a moment itself
+	else
+		web_closing.emplace_back(gate.web_peer, now_ms + kWebCloseDelayMs);
+}
+
+void Host::HandleGateHello(const Gate &gate, uint8_t version, const uint8_t *payload, size_t size, uint64_t now_ms, Deferred &d)
+{
+	// Answers as a browser gets them, without the guest's nonce, which the relay puts in for a
+	// guest in the app
 	auto reject = [&](RejectReason reason) {
-		uint8_t frame[2 + kHandshakeNonceSize] = { 0 };
-		frame[0] = static_cast<uint8_t>(PacketType::Reject);
-		frame[1 + kHandshakeNonceSize] = static_cast<uint8_t>(reason);
-		web->Send(peer_id, frame, sizeof(frame));
-		web_closing.emplace_back(peer_id, now_ms + kWebCloseDelayMs);
+		uint8_t body[kHandshakeNonceSize + 1] = { 0 };
+		body[kHandshakeNonceSize] = static_cast<uint8_t>(reason);
+		SendGateFrame(gate, PacketType::Reject, body, sizeof(body));
+		CloseGate(gate, now_ms);
+	};
+	auto send_welcome = [&](const Guest &g) {
+		if(!g.relay_peer)
+		{
+			web->Send(g.web_peer, g.welcome_packet.data(), g.welcome_packet.size());
+			return;
+		}
+		std::vector<uint8_t> m;
+		ByteWriter w(m);
+		w.U8(static_cast<uint8_t>(TrunkMessage::Welcome));
+		w.U32(g.relay_peer);
+		w.U8(g.slot);
+		w.Bytes(g.welcome_packet.data(), g.welcome_packet.size());
+		SendTrunk(m);
 	};
 
-	ByteReader r(payload, size);
-	uint8_t version = r.U8();
-	if(!r.ok())
-		return;
 	if(version != kProtocolVersion)
 	{
 		reject(RejectReason::Version);
 		return;
 	}
 	HelloPayload hello;
+	ByteReader r(payload, size);
 	if(!ReadHello(r, hello))
 		return;
 
-	// The page repeats its Hello until it hears a Welcome
-	if(Guest *known = FindByWebPeer(peer_id))
+	// The guest repeats its Hello until it hears a Welcome
+	if(Guest *known = gate.relay_peer ? FindByRelayPeer(gate.relay_peer) : FindByWebPeer(gate.web_peer))
 	{
-		web->Send(peer_id, known->welcome_packet.data(), known->welcome_packet.size());
+		send_welcome(*known);
 		return;
 	}
 
-	switch(CheckAdmission(hello, true, now_ms, d))
+	switch(CheckAdmission(hello, gate.browser, now_ms, d))
 	{
 		case Admission::In:
 			break;
 		case Admission::Wait: {
-			uint8_t frame[1 + kHandshakeNonceSize] = { 0 };
-			frame[0] = static_cast<uint8_t>(PacketType::Waiting);
-			web->Send(peer_id, frame, sizeof(frame));
+			const uint8_t nonce[kHandshakeNonceSize] = { 0 };
+			SendGateFrame(gate, PacketType::Waiting, nonce, sizeof(nonce));
 			return;
 		}
 		case Admission::Refused:
@@ -2744,25 +2928,33 @@ void Host::HandleWebHello(uint64_t peer_id, const uint8_t *payload, size_t size,
 			}
 		}
 	}
-	if(guests.size() >= config.max_guests)
+	uint8_t highest = 0;
+	const Room room = RoomFor(hello, highest);
+	if(room != Room::Fits)
 	{
+		if(room == Room::TooLargeForItsApp)
+			d.logs.push_back(CleanName(hello.name, 1) + " could not join: their " + (gate.browser ? "page" : "app")
+				+ " is older and shows no room this large");
 		reject(RejectReason::Full);
 		return;
 	}
 
 	auto g = std::make_unique<Guest>();
-	g->slot = FreeSlot(previous_slot);
+	g->slot = FreeSlot(previous_slot, highest);
 	if(g->slot == 0)
 	{
 		reject(RejectReason::Full);
 		return;
 	}
+	g->big_rooms = (hello.abilities & kAbilityBigRooms) != 0;
 	do
 	{
 		RandomBytes(reinterpret_cast<uint8_t *>(&g->conn_id), sizeof(g->conn_id));
 	} while(g->conn_id == 0 || guests.count(g->conn_id));
-	g->web_peer = peer_id;
-	g->web_address = web->PeerAddress(peer_id);
+	g->web_peer = gate.web_peer;
+	g->relay_peer = gate.relay_peer;
+	g->browser = gate.browser;
+	g->web_address = gate.address;
 	g->name = CleanName(hello.name, g->slot);
 	g->created_ms = now_ms;
 	g->last_rx_ms = now_ms;
@@ -2784,15 +2976,19 @@ void Host::HandleWebHello(uint64_t peer_id, const uint8_t *payload, size_t size,
 	welcome.host_name = config.name;
 	welcome.stream = stream;
 	welcome.audio = audio;
-	g->welcome_packet.push_back(static_cast<uint8_t>(PacketType::Welcome));
+	// For the relay without the type in front: it seals it for a guest in the app
+	if(!g->relay_peer)
+		g->welcome_packet.push_back(static_cast<uint8_t>(PacketType::Welcome));
 	ByteWriter w(g->welcome_packet);
 	WriteWelcome(w, welcome);
-	web->Send(peer_id, g->welcome_packet.data(), g->welcome_packet.size());
+	send_welcome(*g);
 
 	Guest &added = *g;
 	guests[added.conn_id] = std::move(g);
-	// Nobody but a holder of the invite gets this far, so the guest counts at once
-	ConfirmGuest(added, now_ms, d);
+	// Nobody but a holder of the invite gets this far. A browser counts at once; a guest in the
+	// app, as on this host's own socket, once its first sealed packet shows it has the Welcome.
+	if(added.browser)
+		ConfirmGuest(added, now_ms, d);
 }
 
 bool Host::WebHoldVideo(Guest &g, uint64_t now_ms)
