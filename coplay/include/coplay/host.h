@@ -434,6 +434,8 @@ class Host
 			uint32_t relay_peer = 0;
 			/** In a web browser: through this host's gateway, or through the relay's. */
 			bool browser = false;
+			/** Its app reads rooms of more than kMaxGuestsOlderApps guests (kAbilityBigRooms). */
+			bool big_rooms = false;
 			/** Where a guest is that is not reached over this host's socket, for Guests(). */
 			std::string web_address;
 			/** Since when packets for it have been piling up; 0 = they are not. */
@@ -513,7 +515,15 @@ class Host
 		/** The guest is in: it counts from now on. */
 		void ConfirmGuest(Guest &g, uint64_t now_ms, Deferred &d);
 		/** The lowest free place, or the one asked for if it is free; 0 if there is none. */
-		uint8_t FreeSlot(uint8_t preferred);
+		uint8_t FreeSlot(uint8_t preferred, uint8_t highest);
+		/** Whether a newcomer fits (RoomFor()). */
+		enum class Room { Fits, Full, TooLargeForItsApp };
+		/**
+		 * Whether a newcomer fits, and up to which place it may sit. An app that reads no rooms
+		 * beyond kMaxGuestsOlderApps never gets one: while one of them is in, or comes, the room
+		 * holds no more guests than that and no place above it.
+		 */
+		Room RoomFor(const HelloPayload &hello, uint8_t &highest);
 		void HandleNack(Guest &g, const uint8_t *payload, size_t size);
 		// Guests in a web browser. The three On... are called on the gateway's thread.
 		void OnWebMessage(uint64_t peer_id, const uint8_t *data, size_t size);

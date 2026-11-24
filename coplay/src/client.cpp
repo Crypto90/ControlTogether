@@ -109,6 +109,7 @@ bool Client::Connect(std::string *error)
 	hello.media = media;
 	hello.battery = battery;
 	hello.player_id = config.player_id;
+	hello.abilities = kAbilitiesOfThisVersion;
 	std::vector<uint8_t> body;
 	ByteWriter w(body);
 	WriteHello(w, hello);

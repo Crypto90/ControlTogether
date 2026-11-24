@@ -6960,6 +6960,259 @@ TEST(net_relay_guest_hello_sent_again_does_not_move_its_stream)
 	CHECK(got > 0);
 }
 
+// ------------------------------------------------------------------ rooms beyond 8 guests
+
+TEST(hello_says_what_the_app_can_do)
+{
+	HelloPayload h;
+	h.name = "New";
+	h.abilities = kAbilitiesOfThisVersion;
+	std::vector<uint8_t> buf;
+	ByteWriter w(buf);
+	WriteHello(w, h);
+	HelloPayload back;
+	ByteReader r(buf.data(), buf.size());
+	CHECK(ReadHello(r, back) && back.abilities == kAbilitiesOfThisVersion && (back.abilities & kAbilityBigRooms));
+	// An older app's Hello ends after the player id: it can do none of it
+	buf.pop_back();
+	ByteReader old(buf.data(), buf.size());
+	CHECK(ReadHello(old, back) && back.abilities == 0 && back.name == "New");
+}
+
+TEST(largest_room_fits_through_the_relay_too)
+{
+	// The session state of a full large room, with the longest names, in one packet for a guest
+	// and with the few bytes in front that the trunk adds
+	SessionState s;
+	for(uint8_t i = 0; i <= kMaxGuests; i++)
+		s.participants.push_back({ i, 0xff, std::string(kMaxNameLength, 'x') });
+	std::vector<uint8_t> buf;
+	ByteWriter w(buf);
+	WriteSessionState(w, s);
+	CHECK(buf.size() + 6 <= kTrunkMaxPayload);
+	SessionState back;
+	ByteReader r(buf.data(), buf.size());
+	CHECK(ReadSessionState(r, back) && back.participants.size() == kMaxGuests + 1 && back.participants.back().slot == kMaxGuests);
+	InputsSnapshot in;
+	for(uint8_t i = 0; i <= kMaxGuests; i++)
+		in.players.push_back(ToPlayerInput(i, Pad(kButtonCross)));
+	std::vector<uint8_t> ib;
+	ByteWriter iw(ib);
+	WriteInputs(iw, in);
+	InputsSnapshot in_back;
+	ByteReader ir(ib.data(), ib.size());
+	CHECK(ReadInputs(ir, in_back) && in_back.players.size() == kMaxGuests + 1);
+}
+
+/**
+ * A guest as an app before larger rooms joins: its Hello ends after the player id. By hand, over
+ * a socket of its own, to see what such an app would be sent.
+ */
+struct OlderGuest
+{
+	UdpSocket socket;
+	Address to;
+	Secret secret{};
+	SessionKeys keys;
+	uint32_t conn_id = 0;
+	uint64_t counter = 0;
+	size_t most_players = 0;
+	uint8_t highest_slot_seen = 0;
+
+	/** @return 0 if let in, else the reason of the Reject; 0xff for no answer */
+	uint8_t Join(const Address &host, const Secret &s, const std::string &name)
+	{
+		to = host;
+		secret = s;
+		socket.Bind(0, nullptr);
+		HelloPayload hello;
+		RandomBytes(hello.guest_nonce.data(), hello.guest_nonce.size());
+		hello.name = name;
+		hello.want = kWantAll;
+		std::vector<uint8_t> body;
+		ByteWriter w(body);
+		WriteHello(w, hello);
+		body.pop_back(); // what an older app sends: no abilities
+		std::vector<uint8_t> packet;
+		SealHandshakePacket(DeriveHelloKey(secret), PacketType::Hello, body.data(), body.size(), packet);
+		uint8_t buf[2048];
+		for(int i = 0; i < 100; i++)
+		{
+			socket.SendTo(packet.data(), packet.size(), to);
+			Address from;
+			const int n = socket.RecvFrom(buf, sizeof(buf), from, 20);
+			PacketHeader header;
+			std::vector<uint8_t> payload;
+			if(n <= 0 || !ParseHeader(buf, static_cast<size_t>(n), header)
+				|| !OpenPacket(DeriveWelcomeKey(secret), buf, static_cast<size_t>(n), payload))
+				continue;
+			if(header.type == PacketType::Reject && payload.size() > kHandshakeNonceSize)
+				return payload[kHandshakeNonceSize];
+			WelcomePayload welcome;
+			ByteReader r(payload.data(), payload.size());
+			if(header.type == PacketType::Welcome && ReadWelcome(r, welcome) && welcome.guest_nonce == hello.guest_nonce)
+			{
+				keys = DeriveSessionKeys(secret, hello.guest_nonce, welcome.host_nonce);
+				conn_id = welcome.conn_id;
+				highest_slot_seen = welcome.slot;
+				Ping();
+				return 0;
+			}
+		}
+		return 0xff;
+	}
+
+	void Ping()
+	{
+		std::vector<uint8_t> ping;
+		ByteWriter pw(ping);
+		pw.U32(1);
+		pw.U64(0);
+		pw.U8(kWantAll);
+		pw.U16(0);
+		pw.U8(0);
+		pw.U8(0);
+		pw.U8(kBatteryUnknown);
+		std::vector<uint8_t> packet;
+		SealPacket(keys.guest_to_host, PacketType::Ping, conn_id, ++counter, ping.data(), ping.size(), packet);
+		socket.SendTo(packet.data(), packet.size(), to);
+	}
+
+	/** Reads what comes for a while, as such an app would, and stays in. */
+	void Pump(int ms)
+	{
+		const uint64_t end = NowMs() + static_cast<uint64_t>(ms);
+		uint64_t last_ping = 0;
+		uint8_t buf[2048];
+		while(NowMs() < end)
+		{
+			if(NowMs() - last_ping > 200)
+			{
+				last_ping = NowMs();
+				Ping();
+			}
+			Address from;
+			const int n = socket.RecvFrom(buf, sizeof(buf), from, 10);
+			PacketHeader header;
+			std::vector<uint8_t> payload;
+			if(n <= 0 || !ParseHeader(buf, static_cast<size_t>(n), header) || header.type != PacketType::State
+				|| !OpenPacket(keys.host_to_guest, buf, static_cast<size_t>(n), payload))
+				continue;
+			SessionState s;
+			ByteReader r(payload.data(), payload.size());
+			if(!ReadSessionState(r, s))
+				continue;
+			most_players = std::max(most_players, s.participants.size());
+			for(const Participant &p : s.participants)
+				highest_slot_seen = std::max(highest_slot_seen, p.slot);
+		}
+	}
+};
+
+TEST(net_relay_room_of_twelve)
+{
+	TestRelay r;
+	auto hp = HostWithRelay(r, 12);
+	TestHost &h = *hp;
+	CHECK(h.host->MaxGuests() == 12);
+	const uint8_t want = kWantAll | kWantVoice | kWantInputs;
+	std::vector<std::unique_ptr<TestGuest>> gs;
+	for(int i = 0; i < 12; i++)
+	{
+		gs.push_back(std::make_unique<TestGuest>(r.InviteFor(h), "G" + std::to_string(i + 1), want));
+		std::string error;
+		CHECK(gs.back()->Connect(&error));
+		if(!error.empty())
+			std::printf("    %s\n", error.c_str());
+	}
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 12; }, 5000));
+	for(size_t i = 0; i < gs.size(); i++)
+		CHECK(gs[i]->client->Welcome().slot == i + 1);
+	// Everybody sees all 13, also those at places above 8
+	CHECK(WaitFor([&] {
+		for(auto &g : gs)
+		{
+			if(g->LastState().participants.size() != 13)
+				return false;
+		}
+		return true;
+	}, 5000));
+	// One room too many is full
+	TestGuest late(r.InviteFor(h), "Late", kWantAll, 2000);
+	std::string error;
+	CHECK(!late.Connect(&error) && error.find("full") != std::string::npos);
+
+	// What the twelfth presses and says reaches the host and the first
+	gs[11]->client->SetInput(Pad(kButtonTriangle));
+	CHECK(WaitFor([&] { return (h.host->MixedInput().buttons & kButtonTriangle) != 0; }, 2000));
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(gs[0]->mutex);
+		for(const InputsSnapshot &s : gs[0]->inputs)
+		{
+			for(const PlayerInput &p : s.players)
+			{
+				if(p.slot == 12 && p.buttons == kButtonTriangle)
+					return true;
+			}
+		}
+		return false;
+	}, 3000));
+	gs[11]->client->SetMedia(kMediaVoice);
+	uint8_t frame[40] = { 9 };
+	for(int i = 0; i < 5; i++)
+		gs[11]->client->SendVoice(frame, sizeof(frame));
+	CHECK(WaitFor([&] { return gs[0]->VoiceCount(12) == 5; }, 2000));
+	gs[10]->client->SendChat("from place eleven", ChatEmbed(), {});
+	CHECK(WaitFor([&] {
+		auto chats = gs[0]->Chats();
+		return !chats.empty() && chats.back().slot == 11 && chats.back().text == "from place eleven";
+	}, 2000));
+}
+
+TEST(net_older_apps_never_see_a_room_larger_than_theirs)
+{
+	// A room for 12 (with a relay the app allows it; the rule is the host's either way)
+	{
+		TestHost h(12);
+		Address host_address;
+		CHECK(ParseAddress("127.0.0.1", h.host->Port(), host_address));
+		std::vector<std::unique_ptr<TestGuest>> gs;
+		for(int i = 0; i < 9; i++)
+		{
+			gs.push_back(std::make_unique<TestGuest>(h.MakeInvite(), "New" + std::to_string(i + 1)));
+			CHECK(gs.back()->Connect());
+		}
+		CHECK(WaitFor([&] { return h.host->Guests().size() == 9; }, 4000));
+		// Nine are in: an older app could not show them, and hears that the room is full
+		OlderGuest old;
+		CHECK(old.Join(host_address, h.config.secret, "Old") == static_cast<uint8_t>(RejectReason::Full));
+		CHECK(h.host->Guests().size() == 9);
+	}
+	// An older app is in first: the room holds 8 guests, at places up to 8, while it is
+	{
+		TestHost h(12);
+		Address host_address;
+		CHECK(ParseAddress("127.0.0.1", h.host->Port(), host_address));
+		OlderGuest old;
+		CHECK(old.Join(host_address, h.config.secret, "Old") == 0);
+		old.Pump(200);
+		CHECK(WaitFor([&] { return h.host->Guests().size() == 1; }, 2000));
+		std::vector<std::unique_ptr<TestGuest>> gs;
+		for(int i = 0; i < 7; i++)
+		{
+			gs.push_back(std::make_unique<TestGuest>(h.MakeInvite(), "New" + std::to_string(i + 1)));
+			CHECK(gs.back()->Connect());
+			old.Pump(50);
+		}
+		TestGuest ninth(h.MakeInvite(), "Ninth", kWantAll, 2000);
+		std::string error;
+		CHECK(!ninth.Connect(&error) && error.find("full") != std::string::npos);
+		old.Pump(600);
+		CHECK(h.host->Guests().size() == 8);
+		CHECK(old.most_players == 9 && old.highest_slot_seen <= kMaxGuestsOlderApps);
+	}
+}
+
 TEST(friends_keys_sign_and_agree)
 {
 	fc::KeyPair a, b;

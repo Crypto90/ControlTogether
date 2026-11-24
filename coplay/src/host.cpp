@@ -529,16 +529,21 @@ void Host::HandleHello(const uint8_t *data, size_t size, const PacketHeader &hea
 		}
 	}
 
-	if(guests.size() >= config.max_guests)
+	uint8_t highest = 0;
+	const Room room = RoomFor(hello, highest);
+	if(room != Room::Fits)
 	{
+		if(room == Room::TooLargeForItsApp)
+			d.logs.push_back(CleanName(hello.name, 1) + " could not join: their app is older and shows no room this large");
 		reject(hello.guest_nonce.data(), RejectReason::Full);
 		return;
 	}
 
 	auto g = std::make_unique<Guest>();
-	g->slot = FreeSlot(previous_slot);
+	g->slot = FreeSlot(previous_slot, highest);
 	if(g->slot == 0)
 		return;
+	g->big_rooms = (hello.abilities & kAbilityBigRooms) != 0;
 	do
 	{
 		RandomBytes(reinterpret_cast<uint8_t *>(&g->conn_id), sizeof(g->conn_id));
@@ -633,11 +638,34 @@ void Host::HandlePacket(const uint8_t *data, size_t size, const Address &from, u
 	HandleGuestPacket(g, header.type, payload.data(), payload.size(), now_ms, d);
 }
 
-uint8_t Host::FreeSlot(uint8_t preferred)
+Host::Room Host::RoomFor(const HelloPayload &hello, uint8_t &highest)
 {
-	if(preferred && preferred <= config.max_guests && !FindBySlot(preferred))
+	const bool big = (hello.abilities & kAbilityBigRooms) != 0;
+	bool older_in = false;
+	uint8_t top = 0;
+	for(auto &entry : guests)
+	{
+		older_in = older_in || !entry.second->big_rooms;
+		top = std::max(top, entry.second->slot);
+	}
+	size_t limit = config.max_guests;
+	highest = static_cast<uint8_t>(std::min(config.max_guests, kMaxGuests));
+	if(!big || older_in)
+	{
+		limit = std::min(limit, kMaxGuestsOlderApps);
+		highest = static_cast<uint8_t>(std::min<size_t>(highest, kMaxGuestsOlderApps));
+		// It would not read who sits there, nor what they say
+		if(!big && (guests.size() >= kMaxGuestsOlderApps || top > kMaxGuestsOlderApps) && config.max_guests > kMaxGuestsOlderApps)
+			return Room::TooLargeForItsApp;
+	}
+	return guests.size() < limit ? Room::Fits : Room::Full;
+}
+
+uint8_t Host::FreeSlot(uint8_t preferred, uint8_t highest)
+{
+	if(preferred && preferred <= highest && !FindBySlot(preferred))
 		return preferred;
-	for(uint8_t slot = 1; slot <= config.max_guests; slot++)
+	for(uint8_t slot = 1; slot <= highest; slot++)
 	{
 		if(!FindBySlot(slot))
 			return slot;
@@ -2376,19 +2404,25 @@ void Host::HandleGateHello(const Gate &gate, uint8_t version, const uint8_t *pay
 			}
 		}
 	}
-	if(guests.size() >= config.max_guests)
+	uint8_t highest = 0;
+	const Room room = RoomFor(hello, highest);
+	if(room != Room::Fits)
 	{
+		if(room == Room::TooLargeForItsApp)
+			d.logs.push_back(CleanName(hello.name, 1) + " could not join: their " + (gate.browser ? "page" : "app")
+				+ " is older and shows no room this large");
 		reject(RejectReason::Full);
 		return;
 	}
 
 	auto g = std::make_unique<Guest>();
-	g->slot = FreeSlot(previous_slot);
+	g->slot = FreeSlot(previous_slot, highest);
 	if(g->slot == 0)
 	{
 		reject(RejectReason::Full);
 		return;
 	}
+	g->big_rooms = (hello.abilities & kAbilityBigRooms) != 0;
 	do
 	{
 		RandomBytes(reinterpret_cast<uint8_t *>(&g->conn_id), sizeof(g->conn_id));

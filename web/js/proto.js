@@ -127,7 +127,10 @@ export const MAX_PAYLOAD = 1232 - 14 - 16;
 export const VIDEO_FRAGMENT_SIZE = 1160;
 export const MAX_VIDEO_FRAME_SIZE = 2 * 1024 * 1024;
 export const MAX_NAME = 32;
-export const MAX_GUESTS = 8;
+/** Guests in a room at most (the app's kMaxGuests); the page says it reads that many (ABILITY_BIG_ROOMS). */
+export const MAX_GUESTS = 16;
+/** What the page can do, said at the end of its Hello (the app's HelloAbilities). */
+export const ABILITY_BIG_ROOMS = 1;
 export const MAX_VOICE_FRAME = 1000;
 export const CAM_FRAGMENT_SIZE = 1150;
 export const MAX_CAM_FRAME = 256 * 1024;
@@ -240,6 +243,7 @@ export function helloFrame({ nonce, want, controller, name, avatar, media, batte
   w.u8(media);
   w.u8(battery);
   w.bytes(playerId); // 8 random bytes, the same for as long as the page is open
+  w.u8(ABILITY_BIG_ROOMS); // reads rooms of up to MAX_GUESTS guests
   return w.done();
 }
 

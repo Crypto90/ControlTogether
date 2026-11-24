@@ -390,6 +390,7 @@ void WriteHello(ByteWriter &w, const HelloPayload &h)
 	w.U8(h.media);
 	w.U8(h.battery);
 	w.U64(h.player_id);
+	w.U8(h.abilities);
 }
 
 bool ReadHello(ByteReader &r, HelloPayload &h)
@@ -405,6 +406,8 @@ bool ReadHello(ByteReader &r, HelloPayload &h)
 	h.player_id = r.U64();
 	if(!r.ok())
 		return false;
+	// Newer guests say what they can do; older ones end here
+	h.abilities = r.remaining() ? r.U8() : 0;
 	h.controller = ControllerKindFromWire(controller);
 	return true;
 }

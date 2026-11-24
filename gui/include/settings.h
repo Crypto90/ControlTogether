@@ -309,9 +309,12 @@ class Settings : public QObject
 		// The own address a switched-off room list had, for when it is switched on again
 		QString GetCoPlayRoomsServerKept() const	{ return settings.value("coplay/rooms_server_kept").toString(); }
 		void SetCoPlayRoomsServerKept(const QString &s)	{ settings.setValue("coplay/rooms_server_kept", s); }
-		/** How many friends may join a session at the same time (1 to 8). */
-		int GetCoPlayMaxGuests() const			{ return qBound(1, settings.value("coplay/max_guests", 4).toInt(), 8); }
-		void SetCoPlayMaxGuests(int n)			{ settings.setValue("coplay/max_guests", qBound(1, n, 8)); }
+		/**
+		 * How many friends may join a session at the same time: 1 to 16 (coplay::kMaxGuests). More
+		 * than 8 only take effect with a relay (the session holds it to 8 without one).
+		 */
+		int GetCoPlayMaxGuests() const			{ return qBound(1, settings.value("coplay/max_guests", 4).toInt(), 16); }
+		void SetCoPlayMaxGuests(int n)			{ settings.setValue("coplay/max_guests", qBound(1, n, 16)); }
 		/** Guests may put the console to sleep when they leave. Off: only the host decides that. */
 		bool GetCoPlayGuestsMaySleep() const		{ return settings.value("coplay/guests_may_sleep", false).toBool(); }
 		void SetCoPlayGuestsMaySleep(bool on)		{ settings.setValue("coplay/guests_may_sleep", on); }

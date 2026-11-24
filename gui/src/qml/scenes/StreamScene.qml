@@ -529,15 +529,15 @@ Item {
 
                 GridLayout {
                     id: tiles
-                    readonly property int count: Math.max(1, Math.min(9, root.players.length))
+                    readonly property int count: Math.max(1, Math.min(17, root.players.length))
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    columns: count === 1 ? 1 : (count <= 4 ? 2 : 3)
+                    columns: count === 1 ? 1 : (count <= 4 ? 2 : (count <= 9 ? 3 : (count <= 16 ? 4 : 5)))
                     columnSpacing: 28
                     rowSpacing: 28
 
                     Repeater {
-                        model: root.players.slice(0, 9)
+                        model: root.players.slice(0, 17)
 
                         Rectangle {
                             id: tile

@@ -1272,17 +1272,19 @@ DialogView {
                                             }
 
                                             Label {
-                                                text: Chiaki.settings.coplayMaxGuests === 1 ? qsTr("You and 1 friend")
-                                                    : qsTr("You and up to %1 friends").arg(Chiaki.settings.coplayMaxGuests)
+                                                readonly property int friends: Math.min(Chiaki.settings.coplayMaxGuests, dialog.relayAddress.length > 0 ? 16 : 8)
+                                                text: friends === 1 ? qsTr("You and 1 friend")
+                                                    : qsTr("You and up to %1 friends").arg(friends)
                                                 color: C.Theme.textDim
                                                 font.pixelSize: 12
                                             }
                                         }
 
                                         C.Stepper {
-                                            value: Chiaki.settings.coplayMaxGuests + 1
+                                            // Up to 8 friends from this computer, 16 through a relay
+                                            to: dialog.relayAddress.length > 0 ? 17 : 9
+                                            value: Math.min(Chiaki.settings.coplayMaxGuests + 1, to)
                                             from: 2
-                                            to: 9
                                             lessText: qsTr("Fewer players")
                                             moreText: qsTr("More players")
                                             onMoved: (n) => Chiaki.settings.coplayMaxGuests = n - 1

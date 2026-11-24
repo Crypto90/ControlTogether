@@ -7,6 +7,8 @@
 #include "settings.h"
 #include "streamsession.h"
 
+#include <coplay/protocol.h>
+
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -141,7 +143,7 @@ QByteArray OverlayServer::ConfigJson() const
 	o["combined_x"] = qBound(0.0, settings->GetValue("overlay/combined_x", 0.0).toDouble(), 1.0);
 	o["combined_y"] = qBound(0.0, settings->GetValue("overlay/combined_y", 1.0).toDouble(), 1.0);
 	// Negative: not placed yet, the page lines such cards up along the top
-	for(int slot = 0; slot <= 8; slot++)
+	for(int slot = 0; slot <= static_cast<int>(coplay::kMaxGuests); slot++)
 	{
 		QString key = QString("p%1").arg(slot);
 		double x = settings->GetValue("overlay/" + key + "_x", -1.0).toDouble();

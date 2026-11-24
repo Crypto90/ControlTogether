@@ -286,6 +286,8 @@ class StreamSession : public QObject
 	Q_PROPERTY(int coplayMixMode READ GetCoPlayMixMode WRITE SetCoPlayMixMode NOTIFY CoPlayChanged)
 	/** The host: how many friends may be in at once, changed while the session runs (1 to 8). */
 	Q_PROPERTY(int coplayMaxGuests READ GetCoPlayMaxGuests WRITE SetCoPlayMaxGuests NOTIFY CoPlayChanged)
+	/** The most coplayMaxGuests may be: more with a relay, whose upload carries them. */
+	Q_PROPERTY(int coplayMaxGuestsLimit READ GetCoPlayMaxGuestsLimit NOTIFY CoPlayChanged)
 	Q_PROPERTY(bool coplayVideoEnabled READ GetCoPlayVideoEnabled WRITE SetCoPlayVideoEnabled NOTIFY CoPlayChanged)
 	/** A guest whom the host lets use mouse and keyboard in the game on its computer. */
 	Q_PROPERTY(bool coplayKeyMouseAllowed READ GetCoPlayKeyMouseAllowed NOTIFY CoPlayChanged)
@@ -705,6 +707,7 @@ class StreamSession : public QObject
 		void SetCoPlayMixMode(int mode);
 		int GetCoPlayMaxGuests() const;
 		void SetCoPlayMaxGuests(int max_guests);
+		int GetCoPlayMaxGuestsLimit() const;
 		/**
 		 * The host: a new invite while the session runs. The ones handed out before do not get
 		 * in any more; who is in stays. The new key is kept for later sessions (CoPlayNewKey).

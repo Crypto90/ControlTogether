@@ -315,7 +315,7 @@ void CoPlayRoomList::Refresh(const QString &setting)
 			for(const QJsonValue &login : r.value(QStringLiteral("twitch")).toArray())
 			{
 				const QString s = login.toString();
-				if(twitch_login.match(s).hasMatch() && !twitch.contains(s) && twitch.size() < 9)
+				if(twitch_login.match(s).hasMatch() && !twitch.contains(s) && twitch.size() < static_cast<int>(coplay::kMaxGuests) + 1)
 					twitch.append(s);
 			}
 			m[QStringLiteral("twitch")] = twitch;
@@ -343,7 +343,7 @@ void CoPlayRoomList::Refresh(const QString &setting)
 			QStringList initials;
 			for(uint code : r.value(QStringLiteral("initials")).toString().toUcs4())
 			{
-				if(initials.size() >= 9)
+				if(initials.size() >= static_cast<int>(coplay::kMaxGuests) + 1)
 					break;
 				const char32_t c = static_cast<char32_t>(code);
 				initials.append(QChar::isLetterOrNumber(c) ? QString::fromUcs4(&c, 1) : QStringLiteral("?"));

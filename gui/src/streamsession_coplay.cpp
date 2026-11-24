@@ -452,7 +452,8 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 	coplay->host_name = connect_info.coplay_name.trimmed().isEmpty() ? tr("Host") : connect_info.coplay_name.trimmed();
 	config.name = coplay->host_name.toStdString();
 	config.avatar = coplay->own_avatar;
-	config.max_guests = static_cast<size_t>(std::clamp(connect_info.coplay_max_guests, 1, static_cast<int>(coplay::kMaxGuests)));
+	// Up to 8 friends, more with a relay (below): this computer's upload carries no more
+	config.max_guests = static_cast<size_t>(std::clamp(connect_info.coplay_max_guests, 1, static_cast<int>(coplay::kMaxGuestsOlderApps)));
 
 	coplay::HostCallbacks callbacks;
 	// These arrive on the sharing thread; the work happens on ours
@@ -537,8 +538,12 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 	{
 		std::string relay_error;
 		if(coplay::DecodeRelayLink(connect_info.coplay_relay.toStdString(), config.relay, &relay_error))
+		{
 			CHIAKI_LOGI(GetChiakiLog(), "Play Together: guests join through the relay at %s:%u",
 				config.relay.host.c_str(), static_cast<unsigned>(config.relay.port));
+			// The relay's upload carries a larger room
+			config.max_guests = static_cast<size_t>(std::clamp(connect_info.coplay_max_guests, 1, static_cast<int>(coplay::kMaxGuests)));
+		}
 		else
 		{
 			config.relay = coplay::RelayLink();
@@ -1217,9 +1222,16 @@ int StreamSession::GetCoPlayMaxGuests() const
 	return static_cast<int>(coplay->host->MaxGuests());
 }
 
+int StreamSession::GetCoPlayMaxGuestsLimit() const
+{
+	// With a relay its upload carries the larger room; without one, this computer's does not
+	const bool relay = coplay && !coplay->relay_host.isEmpty();
+	return static_cast<int>(relay ? coplay::kMaxGuests : coplay::kMaxGuestsOlderApps);
+}
+
 void StreamSession::SetCoPlayMaxGuests(int max_guests)
 {
-	if(!IsCoPlayHosting() || max_guests < 1 || max_guests > static_cast<int>(coplay::kMaxGuests))
+	if(!IsCoPlayHosting() || max_guests < 1 || max_guests > GetCoPlayMaxGuestsLimit())
 		return;
 	if(static_cast<size_t>(max_guests) == coplay->host->MaxGuests())
 		return;

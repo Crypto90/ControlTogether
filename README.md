@@ -251,7 +251,7 @@ Without one, your computer sends the game to every friend on its own: four frien
 
 A relay takes only hosts whose link carries one of its **access keys** (it makes the first one; `--add-key NAME` makes more, `--revoke-key NAME` takes one back while it runs), or every host with `--open`.
 
-Everything you decide stays with your app: who gets in, who plays, the chat, removing a player. The relay is yours alone; nothing of a session passes through gamernova.net. Your friends need nothing new, and learn the relay's address instead of yours. Setup, running it for good and what to know: [docs/relay.md](docs/relay.md).
+With a relay a room holds up to **16 friends** instead of 8. Everything you decide stays with your app: who gets in, who plays, the chat, removing a player. The relay is yours alone; nothing of a session passes through gamernova.net. Your friends need nothing new, and learn the relay's address instead of yours. Setup, running it for good and what to know: [docs/relay.md](docs/relay.md).
 
 ### Join a friend
 
