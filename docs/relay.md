@@ -52,12 +52,13 @@ needs no installation and no account.
    ./psrpt-relay-*-linux-x86_64
    ```
 
-   On its first start it makes a key and prints it:
+   On its first start it makes its identity and an access key, and prints its link:
 
    ```
-   A new key. Paste it into the app: Host a session, Your own relay.
+   A new relay. Paste its link into the app (Host a session, Your own relay).
+   Only hosts with its access key get in:
 
-       psrpt-relay://203.0.113.7:9410/jfRj8XvN8Y_ExleFkQhVdfBP9vQgSpKeI46ZLRNCWJY
+       psrpt-relay://203.0.113.7:9410/lkVMSPmW…?key=Ge06…
 
    Open UDP ports 9410 (the host and guests in the app) and 9411 (guests in a web
    browser) to this machine, in its firewall and in the router or cloud in front of it.
@@ -66,7 +67,7 @@ needs no installation and no account.
 4. **Open the two UDP ports**, 9410 and 9411, in the server's firewall and, for a
    rented server, in its provider's firewall ("security group"). At home, forward
    them in the router to the machine that runs the relay.
-5. **Paste the key into the app:** **Host…**, under **Players**, **Your own relay**.
+5. **Paste the link into the app:** **Host…**, under **Players**, **Your own relay**.
    From then on every invite, the meeting point and a public room lead your
    friends to the relay. Empty the field to have them join your computer again.
 
@@ -83,14 +84,15 @@ and the relay prints who joins:
 ```bash
 docker run -d --name psrpt-relay --restart unless-stopped --network host \
     -v psrpt-relay:/data ghcr.io/crypto90/psrpt-relay
-docker logs psrpt-relay          # the key
+docker logs psrpt-relay          # the link
 ```
 
 `--network host` lets the relay use the server's ports directly, which is what
 guests in a web browser need. Without it, publish both ports
 (`-p 9410-9411:9410-9411/udp`) and, if the relay cannot tell its address, name it
-(`... ghcr.io/crypto90/psrpt-relay --address relay.example.org`). The key is kept
-in the `psrpt-relay` volume and survives updates. To build the image yourself:
+(`... ghcr.io/crypto90/psrpt-relay --address relay.example.org`). Its identity and
+access keys are kept in the `psrpt-relay` volume and survive updates; the commands
+below run in the container with `docker exec psrpt-relay /psrpt-relay --add-key NAME`. To build the image yourself:
 `docker build -t psrpt-relay -f scripts/relay/Dockerfile .` from the repository.
 
 ### Running it for good (Linux, systemd)
@@ -116,7 +118,7 @@ WantedBy=multi-user.target
 ```bash
 sudo install -m 755 psrpt-relay-*-linux-x86_64 /usr/local/bin/psrpt-relay
 sudo systemctl enable --now psrpt-relay
-journalctl -u psrpt-relay        # the key
+journalctl -u psrpt-relay        # the link
 ```
 
 On Windows, run `psrpt-relay-…-windows-x64.exe` in a terminal (Windows asks once
@@ -124,31 +126,64 @@ whether it may use the network: allow it). On a Mac the first start of a file
 from the internet is blocked: run `xattr -d com.apple.quarantine psrpt-relay-…`
 once, or allow it under **System Settings → Privacy & Security**.
 
+## Who may use it: access keys
+
+A relay takes only hosts whose link carries one of its **access keys**, so that a
+relay run for a few friends carries nobody else's traffic. It makes the first one
+on its first start. Every key has a name, the one of whom it is for; the name goes
+into the relay's log ("A host connected with the access key "alex""), the key
+never does, and it never goes to the guests.
+
+```bash
+psrpt-relay --add-key alex       # a new key for Alex: prints the link to give Alex
+psrpt-relay --keys               # every key with its link
+psrpt-relay --revoke-key alex    # take it back
+```
+
+The keys are kept in `keys.txt` next to the identity, one per line, the key and
+then the name, and the file may also be edited by hand. A relay that runs reads it
+again within two seconds when it changes: a new key works at once, and a revoked
+one ends the session that uses it at once (its host is told, its guests are let
+go). `--key KEY` adds a key for this run only.
+
+`--open` lets every host in that has the relay's link, without a key: for a relay
+meant for anybody. The link alone does not tell anybody else's sessions: each
+connection between a host and the relay is sealed with keys of its own, which only
+those two have.
+
+Whoever runs a relay for others (a relay for the project's supporters, say) keeps
+everything about who pays outside the relay: it only knows keys and their names.
+
 ## Options
 
 | Option | |
 | :--- | :--- |
 | `--port N` | The UDP port for the host and guests in the app. Default 9410. |
 | `--web-port N` | The UDP port for guests in a web browser. Default: the one after `--port`; `0` takes no browsers. |
-| `--address NAME` | The name or address the relay is reached under, written into its key. Default: its address on the internet, as a STUN server sees it. A name such as `relay.example.org` stays valid when the address changes. |
-| `--data DIR` | Where the key is kept. Default `$PSRPT_RELAY_DATA`, else `~/.config/psrpt-relay` (`%APPDATA%\psrpt-relay` on Windows). |
-| `--new-key` | A new key: apps with the old one cannot use the relay any more. |
+| `--address NAME` | The name or address the relay is reached under, written into its links. Default: its address on the internet, as a STUN server sees it. A name such as `relay.example.org` stays valid when the address changes. |
+| `--data DIR` | Where its identity (`identity.key`), access keys (`keys.txt`) and last link (`link.txt`) are kept. Default `$PSRPT_RELAY_DATA`, else `~/.config/psrpt-relay` (`%APPDATA%\psrpt-relay` on Windows). |
+| `--open` | Every host that has the link gets in, without an access key. |
+| `--key KEY` | A further access key, for this run only. |
+| `--add-key NAME` | A new access key for NAME, kept in `keys.txt`; prints its link and stops. |
+| `--revoke-key NAME` | Takes back the key of that name (or that key) and stops. |
+| `--keys` | Lists the access keys with their links and stops. |
+| `--link` | Prints the relay's link and stops (with the key, if it has exactly one). |
+| `--new-identity` | A new identity: every link made before stops working, also those with keys. |
 | `--stun LIST` | STUN servers (`host:port`, separated by commas), or `off`. Default: the ones the app asks. |
 | `--max-guests N` | Guests at once, on their way in or in. Default 64. |
-| `--print-key` | Print the key and stop. |
 | `--version` | Print the version and the protocol it speaks. |
 
 ## Good to know
 
 - **One session at a time.** A relay serves one sharing session. A second host
-  with the same key is told that the relay is busy and tries again until the first
+  that may use it is told that the relay is busy and tries again until the first
   one stops.
 - **The same version.** The relay has to speak the same co-play protocol as the
   app. An app that finds a relay of another version says so; update the relay
   with the app.
-- **The key.** Whoever has it can use your relay, that is your server's
-  bandwidth, but cannot join your sessions with it: that takes an invite. If it
-  got out, start the relay once with `--new-key` and paste the new key.
+- **A link with a key.** Whoever has it can use your relay, that is your server's
+  bandwidth, but cannot join your sessions with it: that takes an invite. If one
+  got out, revoke its key; `--new-identity` makes every link ever printed useless.
 - **What goes through it once.** The game's picture and sound, and the controller
   feedback. Each friend's voice and webcam go to your computer and back to the
   relay once, whoever listens; everything else between your app and a friend
@@ -169,20 +204,25 @@ once, or allow it under **System Settings → Privacy & Security**.
 
 | The app says… | What to do |
 | :--- | :--- |
-| Connecting to your relay… (for long) | The relay does not run, or UDP port 9410 does not reach it. Check the firewall and the router or cloud in front of it, and that the address in the key is right. |
+| Connecting to your relay… (for long) | The relay does not run, or UDP port 9410 does not reach it, or the link is of another relay (or one that made a new identity). Check the firewall and the router or cloud in front of it, and that the address in the link is right. |
+| needs an access key | The link has none, and the relay takes only hosts with one. Ask whoever runs it for a link with a key. |
+| did not accept this access key | The key is not (or no longer) one of the relay's: revoked, or from another relay. Ask for a new link. |
 | it is of another version | Download the relay of your app's version. |
 | it serves another sharing session | Another app shares through this relay right now. |
-| its name … cannot be found | The name in the key does not resolve. Check it, or use the address. |
+| its name … cannot be found | The name in the link does not resolve. Check it, or use the address. |
 
-If the relay printed a key with an address of its own network (`192.168.…`), it
+If the relay printed a link with an address of its own network (`192.168.…`), it
 could not find its address on the internet: start it with `--address` and its
-public address or name, or correct the address in the pasted key.
+public address or name, or correct the address in the pasted link.
 
 ## How it works
 
 The relay terminates every guest's connection itself, with the keys of that
 connection, exactly as a host does. Toward the host it keeps one encrypted
-connection, the trunk, sealed with keys made from the relay key: what every guest
+connection, the trunk: an X25519 key agreement between a key pair the app makes for
+each connection and the relay's identity, whose public half is in the link, gives
+both sides keys that nobody else has (and the relay checks the access key, which
+travels inside). What every guest
 gets goes up the trunk once, marked with the places of the guests it is for; what
 the guests send comes down marked with who sent it. Browsers join through the
 meeting point as before: the host hands their notes to the relay, whose WebRTC

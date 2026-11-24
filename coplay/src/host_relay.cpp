@@ -33,7 +33,7 @@ struct Host::Trunk::Lookup
 	std::string error;
 };
 
-static std::string RelayText(const RelayKey &key)
+static std::string RelayText(const RelayLink &key)
 {
 	std::string host = key.host;
 	if(host.find(':') != std::string::npos && host.front() != '[')
@@ -45,17 +45,30 @@ void Host::StartRelay()
 {
 	trunk = Trunk();
 	trunk.state = RelayState::Connecting;
-	trunk.hello_key = DeriveRelayHelloKey(config.relay.key);
-	trunk.welcome_key = DeriveRelayWelcomeKey(config.relay.key);
 	RandomBytes(reinterpret_cast<uint8_t *>(&trunk.session), sizeof(trunk.session));
 	if(!trunk.session)
 		trunk.session = 1;
-	RandomBytes(trunk.nonce.data(), trunk.nonce.size());
-	trunk.attempt_ms = NowMs();
+	NewTrunkAttempt(NowMs());
 	// From the start: the app shows the relay, not this computer
 	reach.relay = trunk.state;
 	reach.public_address = RelayText(config.relay);
 	reach.mapping = PortMapping::Stable;
+}
+
+void Host::NewTrunkAttempt(uint64_t now_ms)
+{
+	// A key pair for this attempt alone: what the relay answers is sealed for it, and a hello
+	// copied off the network gives nobody else the keys
+	RandomBytes(trunk.nonce.data(), trunk.nonce.size());
+	trunk.shared = Key{};
+	if(MakeRelayKeyPair(trunk.ephemeral_private, trunk.ephemeral_public)
+		&& RelayAgree(trunk.ephemeral_private, config.relay.identity, trunk.shared))
+	{
+		trunk.hello_key = DeriveRelayHelloKey(trunk.shared, trunk.ephemeral_public, config.relay.identity);
+		trunk.welcome_key = DeriveRelayWelcomeKey(trunk.shared, trunk.ephemeral_public, config.relay.identity);
+	}
+	trunk.attempt_ms = now_ms;
+	trunk.hello_ms = 0;
 }
 
 Host::Guest *Host::FindByRelayPeer(uint32_t peer)
@@ -199,9 +212,7 @@ void Host::TickRelay(uint64_t now_ms, Deferred &d)
 		{
 			trunk.state = RelayState::Connecting;
 			trunk.error.clear();
-			RandomBytes(trunk.nonce.data(), trunk.nonce.size());
-			trunk.attempt_ms = now_ms;
-			trunk.hello_ms = 0;
+			NewTrunkAttempt(now_ms);
 			web_on = false;
 			d.logs.push_back("The relay does not answer any more: connecting to it again");
 		}
@@ -210,9 +221,8 @@ void Host::TickRelay(uint64_t now_ms, Deferred &d)
 			// Asked again: maybe it has been updated, or the other session has ended
 			trunk.state = RelayState::Connecting;
 			trunk.retry_ms = 0;
-			RandomBytes(trunk.nonce.data(), trunk.nonce.size());
-			trunk.attempt_ms = now_ms;
-			trunk.hello_ms = 0;
+			trunk.refusal = 0;
+			NewTrunkAttempt(now_ms);
 		}
 		if(trunk.state == RelayState::Connecting)
 		{
@@ -230,8 +240,10 @@ void Host::TickRelay(uint64_t now_ms, Deferred &d)
 				w.U8(kRelayVersion);
 				w.U8(kProtocolVersion);
 				w.U64(trunk.session);
+				// The access key, inside the seal: only the relay of the link reads it
+				w.Str8(config.relay.access);
 				std::vector<uint8_t> packet;
-				if(SealHandshakePacket(trunk.hello_key, kRelayHello, body.data(), body.size(), packet))
+				if(SealRelayHello(trunk.hello_key, trunk.ephemeral_public, body, packet))
 					socket.SendTo(packet.data(), packet.size(), trunk.addresses[trunk.address_index]);
 			}
 		}
@@ -251,6 +263,7 @@ void Host::TickRelay(uint64_t now_ms, Deferred &d)
 		current.mapping = PortMapping::Stable;
 		current.relay = trunk.state;
 		current.relay_error = trunk.error;
+		current.relay_refusal = trunk.state == RelayState::Failed ? trunk.refusal : 0;
 		if(!(current == reach))
 		{
 			if(current.meet != reach.meet || current.meet_error != reach.meet_error)
@@ -351,10 +364,22 @@ bool Host::HandleRelayPacket(const uint8_t *data, size_t size, const Address &fr
 			if(trunk.state == RelayState::Failed)
 				return true;
 			trunk.state = RelayState::Failed;
+			trunk.refusal = reason;
 			if(reason == static_cast<uint8_t>(TrunkRefusal::Busy))
 			{
 				trunk.error = "it serves another sharing session right now";
 				trunk.retry_ms = now_ms + kTrunkBusyRetryMs;
+			}
+			else if(reason == static_cast<uint8_t>(TrunkRefusal::KeyNeeded))
+			{
+				// Its owner may add keys while it runs: asked again now and then
+				trunk.error = "it needs an access key, and its link has none";
+				trunk.retry_ms = now_ms + kTrunkRefusedRetryMs;
+			}
+			else if(reason == static_cast<uint8_t>(TrunkRefusal::KeyRefused))
+			{
+				trunk.error = "it did not accept the access key in its link";
+				trunk.retry_ms = now_ms + kTrunkRefusedRetryMs;
 			}
 			else
 			{
@@ -375,12 +400,13 @@ bool Host::HandleRelayPacket(const uint8_t *data, size_t size, const Address &fr
 		const std::string version = r.Str8();
 		if(!r.ok() || id == 0)
 			return true;
-		trunk.keys = DeriveRelaySessionKeys(config.relay.key, trunk.nonce, relay_nonce);
+		trunk.keys = DeriveRelaySessionKeys(trunk.shared, trunk.nonce, relay_nonce);
 		trunk.id = id;
 		trunk.counter = 0;
 		trunk.replay = ReplayWindow();
 		trunk.state = RelayState::Ok;
 		trunk.error.clear();
+		trunk.refusal = 0;
 		trunk.rx_ms = now_ms;
 		trunk.address_index = index;
 		trunk.web = (flags & kTrunkWeb) != 0;
@@ -479,6 +505,23 @@ void Host::HandleTrunkMessage(const uint8_t *data, size_t size, uint64_t now_ms,
 			g->web_behind_told = true;
 			d.behind.emplace_back(g->slot, g->name);
 			d.logs.push_back(g->name + "'s browser cannot keep up with the picture: it had to start over several times within seconds");
+			break;
+		}
+		case TrunkMessage::Revoked: {
+			// The relay's owner revoked the key: the relay has let go of the guests already
+			trunk.state = RelayState::Failed;
+			trunk.refusal = static_cast<uint8_t>(TrunkRefusal::KeyRefused);
+			trunk.error = "its owner revoked the access key in its link";
+			trunk.retry_ms = now_ms + kTrunkRefusedRetryMs;
+			web_on = false;
+			std::vector<uint32_t> gone;
+			for(auto &entry : guests)
+			{
+				if(entry.second->relay_peer)
+					gone.push_back(entry.first);
+			}
+			for(uint32_t conn_id : gone)
+				RemoveGuest(conn_id, d, "left (the relay's access key was revoked)");
 			break;
 		}
 		default:

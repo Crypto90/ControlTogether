@@ -18,26 +18,34 @@
  * host: the relay passes packets on and keeps nothing but the connections, and a
  * few seconds of picture to send again what a guest has lost.
  *
- * The relay key. A relay makes a key on its first start and prints it together
- * with the address it is reached under:
+ * The relay link. A relay has an identity, an X25519 key pair it makes on its first
+ * start, and prints a link with its address and the public half:
  *
- *     psrpt-relay://203.0.113.7:9410/<32 bytes, base64url>
+ *     psrpt-relay://203.0.113.7:9410/<public key, 32 bytes base64url>?key=<access key>
  *
- * Whoever has the key can use the relay; a host pastes it into the app. The relay
- * learns the invite's key of each session over the trunk, from the host: it needs
- * it to let guests in.
+ * A host pastes it into the app. Only the relay with that identity can answer a
+ * host, and each connection is sealed with keys of its own (forward secrecy): a
+ * relay that many hosts use shows none of them another's session. The access key
+ * is optional: a relay may take any host that has its link ("open"), or only hosts
+ * with one of the access keys it keeps; whoever runs it makes and revokes those.
+ * The access key goes to the relay inside the sealed hello and nowhere else. The
+ * relay learns the invite's key of each session over the trunk, from the host: it
+ * needs it to let guests in.
  *
  * The trunk. Datagrams like those of protocol.h, with types of their own:
  *
- *     RelayHello    host -> relay, sealed like a Hello with HKDF(relay key, "psrpt relay hello"):
- *                   host nonce (16), kRelayVersion, kProtocolVersion, the host's sharing session (u64)
- *     RelayWelcome  relay -> host, sealed with HKDF(relay key, "psrpt relay welcome"):
+ *     RelayHello    host -> relay: the header, then the host's ephemeral X25519 public
+ *                   key (32), then the payload sealed with HKDF(shared, "psrpt relay hello")
+ *                   where shared = X25519(ephemeral, identity):
+ *                   host nonce (16), kRelayVersion, kProtocolVersion, the host's sharing
+ *                   session (u64), the access key (Str8, empty for none)
+ *     RelayWelcome  relay -> host, sealed with HKDF(shared, "psrpt relay welcome"):
  *                   host nonce, relay nonce (16), trunk id (u32), kRelayVersion,
  *                   kProtocolVersion, flags (TrunkFlags), the relay's version (Str8)
  *     RelayRefuse   relay -> host, sealed like RelayWelcome:
  *                   host nonce, reason (TrunkRefusal), kRelayVersion, kProtocolVersion, the relay's version
  *     RelayData     both ways, sealed with keys for each direction derived from the
- *                   relay key and both nonces; conn_id is the trunk id
+ *                   shared secret and both nonces; conn_id is the trunk id
  *
  * A hello carries nothing fresh: somebody who copied one off the network can send
  * it again. So answering it changes nothing yet; the connection becomes the trunk
@@ -100,7 +108,11 @@ enum class TrunkRefusal : uint8_t
 	/** The relay speaks another kRelayVersion or kProtocolVersion: one of the two needs updating. */
 	Version = 1,
 	/** Another sharing session uses the relay right now. */
-	Busy = 2
+	Busy = 2,
+	/** The relay takes only hosts with an access key, and none came. */
+	KeyNeeded = 3,
+	/** The access key is not (or no longer) one of the relay's. */
+	KeyRefused = 4
 };
 
 enum class TrunkMessage : uint8_t
@@ -141,33 +153,60 @@ enum class TrunkMessage : uint8_t
 	WebAnswers = 0x85,
 	/** u32 peer: this guest's browser keeps falling behind the picture (HostCallbacks::on_guest_behind). */
 	Behind = 0x86,
+	/** The access key of this session was revoked: the trunk is gone, and its guests with it. */
+	Revoked = 0x87,
 };
 
-/** What a host needs to use a relay: where it is, and the key that lets a host in. */
-struct RelayKey
+/** What a host needs to use a relay: its link (the header of this file). */
+struct RelayLink
 {
 	/** A name or an address, as guests and the host reach the relay. Empty: no relay. */
 	std::string host;
 	uint16_t port = kDefaultPort;
-	Key key{};
+	/** The relay's identity, the public half: only that relay can answer. */
+	Key identity{};
+	/** An access key the relay's owner gave; empty for an open relay. */
+	std::string access;
 
 	bool Valid() const { return !host.empty(); }
 };
 
-std::string EncodeRelayKey(const RelayKey &key);
-bool DecodeRelayKey(const std::string &text, RelayKey &key, std::string *error);
-/** The key in the form a relay keeps it in its file: base64url. */
+std::string EncodeRelayLink(const RelayLink &link);
+bool DecodeRelayLink(const std::string &text, RelayLink &link, std::string *error);
+/** A 32-byte key in text form, as in a link and the relay's files: base64url. */
 std::string RelayKeyToString(const Key &key);
 bool RelayKeyFromString(const std::string &text, Key &key);
+
+/** A relay's identity, or a host's key for one hello: an X25519 key pair. */
+bool MakeRelayKeyPair(Key &private_key, Key &public_key);
+bool RelayPublicKey(const Key &private_key, Key &public_key);
+/** X25519; false for a public key that gives nothing secret. */
+bool RelayAgree(const Key &own_private, const Key &other_public, Key &shared);
+
+/** A new access key: 16 random bytes, base64url. */
+std::string MakeRelayAccessKey();
+/** What may be an access key: 16 to 64 characters of base64url. */
+bool ValidRelayAccessKey(const std::string &text);
+struct RelayAccessKey
+{
+	std::string key;
+	/** Whom it is for, as its owner wrote it; it may go into the relay's log, the key never does. */
+	std::string name;
+};
 
 struct RelaySessionKeys
 {
 	Key host_to_relay;
 	Key relay_to_host;
 };
-Key DeriveRelayHelloKey(const Key &relay_key);
-Key DeriveRelayWelcomeKey(const Key &relay_key);
-RelaySessionKeys DeriveRelaySessionKeys(const Key &relay_key, const HandshakeNonce &host_nonce, const HandshakeNonce &relay_nonce);
+/** The keys of one hello and its answer, from the secret the two sides share and both public keys. */
+Key DeriveRelayHelloKey(const Key &shared, const Key &ephemeral_public, const Key &identity);
+Key DeriveRelayWelcomeKey(const Key &shared, const Key &ephemeral_public, const Key &identity);
+RelaySessionKeys DeriveRelaySessionKeys(const Key &shared, const HandshakeNonce &host_nonce, const HandshakeNonce &relay_nonce);
+/** A RelayHello: the header, the host's ephemeral public key, then the payload sealed. */
+bool SealRelayHello(const Key &hello_key, const Key &ephemeral_public, const std::vector<uint8_t> &payload, std::vector<uint8_t> &out);
+bool RelayHelloEphemeral(const uint8_t *packet, size_t size, Key &ephemeral_public);
+bool OpenRelayHello(const Key &hello_key, const uint8_t *packet, size_t size, std::vector<uint8_t> &payload);
 
 /** How far a host has got with its relay (HostReach). */
 enum class RelayState
@@ -183,7 +222,12 @@ enum class RelayState
 struct RelayConfig
 {
 	uint16_t port = kDefaultPort;
-	Key key{};
+	/** The relay's identity, the private half (MakeRelayKeyPair()). */
+	Key identity{};
+	/** Any host that has the link gets in, access key or not. */
+	bool open = false;
+	/** Otherwise only hosts with one of these; see Relay::SetAccess(). */
+	std::vector<RelayAccessKey> access_keys;
 	/** Guests in a web browser: enabled, the port they share (0: one of their own each), STUN servers. */
 	WebConfig web;
 	/** Makes the WebRTC side instead of CreateWebGateway(). For tests. */
@@ -238,6 +282,13 @@ class Relay
 		void Stop();
 		uint16_t Port() const { return socket.LocalPort(); }
 		RelayStatus Status();
+		/** The relay's identity, the public half: what links name. */
+		const Key &Identity() const { return identity_public; }
+		/**
+		 * Who may use the relay from now on. A session whose access key is no longer among
+		 * them ends at once: its host is told, and its guests are let go.
+		 */
+		void SetAccess(bool open, const std::vector<RelayAccessKey> &keys);
 
 		/** Outgoing packet loss for tests: to the host and to the guests alike. */
 		void SetSimulatedLoss(double probability, uint32_t seed = 1) { socket.SetSimulatedLoss(probability, seed); }
@@ -320,8 +371,8 @@ class Relay
 		std::thread thread;
 		std::atomic<bool> running{false};
 		std::atomic<bool> stop_requested{false};
-		Key trunk_hello_key{};
-		Key trunk_welcome_key{};
+		/** The identity: what hosts seal their hello for. */
+		Key identity_public{};
 
 		std::mutex mutex;
 		// The trunk, all with the mutex
@@ -337,6 +388,16 @@ class Relay
 		/** When the trunk went down, for letting its guests go; 0 while it is up or there are none. */
 		uint64_t trunk_down_ms = 0;
 		std::vector<uint8_t> trunk_welcome;
+		/** The access key the trunk's host came with (empty: none). */
+		std::string trunk_access;
+		// Who may use the relay (SetAccess()), with the mutex
+		bool open = false;
+		std::map<std::string, std::string> access; // key -> name
+		/** Handshakes worked on in the current second: each costs a key agreement. */
+		uint32_t handshakes = 0;
+		uint64_t handshakes_second = 0;
+		/** Who a key is for, for the log: never the key itself. */
+		std::string AccessName(const std::string &key) const;
 		/**
 		 * Hellos that were answered and whose host has not yet sent anything under the new keys.
 		 * Only that makes the connection the trunk: a hello copied off the network and sent again
@@ -350,6 +411,7 @@ class Relay
 			RelaySessionKeys keys;
 			std::vector<uint8_t> welcome;
 			uint64_t created_ms = 0;
+			std::string access;
 		};
 		std::vector<PendingTrunk> pending_trunks;
 		/** The trunk is this pending one from now on. */

@@ -6015,49 +6015,88 @@ namespace fc = coplay::friends;
 
 // ------------------------------------------------------------------ the relay
 
-TEST(relay_key_round_trip)
+TEST(relay_link_round_trip)
 {
-	RelayKey k;
+	RelayLink k;
 	k.host = "203.0.113.7";
 	k.port = 9410;
-	CHECK(RandomBytes(k.key.data(), k.key.size()));
-	const std::string text = EncodeRelayKey(k);
+	Key identity_private{};
+	CHECK(MakeRelayKeyPair(identity_private, k.identity));
+	const std::string text = EncodeRelayLink(k);
 	CHECK(text.compare(0, 14, "psrpt-relay://") == 0);
-	CHECK(text.find("203.0.113.7:9410/") != std::string::npos);
-	RelayKey back;
+	CHECK(text.find("203.0.113.7:9410/") != std::string::npos && text.find("?key=") == std::string::npos);
+	RelayLink back;
 	std::string error;
 	// pasted with the spaces and line breaks that come along
-	CHECK(DecodeRelayKey("  " + text + "\n", back, &error));
-	CHECK(back.host == k.host && back.port == 9410 && back.key == k.key && back.Valid());
+	CHECK(DecodeRelayLink("  " + text + "\n", back, &error));
+	CHECK(back.host == k.host && back.port == 9410 && back.identity == k.identity && back.access.empty() && back.Valid());
+
+	// with an access key
+	k.access = MakeRelayAccessKey();
+	CHECK(ValidRelayAccessKey(k.access) && k.access.size() == 22);
+	CHECK(EncodeRelayLink(k).find("?key=" + k.access) != std::string::npos);
+	CHECK(DecodeRelayLink(EncodeRelayLink(k), back, &error) && back.access == k.access && back.identity == k.identity);
+	CHECK(MakeRelayAccessKey() != k.access);
 
 	k.host = "2001:db8::1";
 	k.port = 443;
-	CHECK(EncodeRelayKey(k).find("[2001:db8::1]:443/") != std::string::npos);
-	CHECK(DecodeRelayKey(EncodeRelayKey(k), back, &error) && back.host == "2001:db8::1" && back.port == 443);
+	CHECK(EncodeRelayLink(k).find("[2001:db8::1]:443/") != std::string::npos);
+	CHECK(DecodeRelayLink(EncodeRelayLink(k), back, &error) && back.host == "2001:db8::1" && back.port == 443);
 	k.host = "relay.example.org";
-	CHECK(DecodeRelayKey(EncodeRelayKey(k), back, &error) && back.host == "relay.example.org");
-	// without a port it is the usual one
-	CHECK(DecodeRelayKey("psrpt-relay://relay.example.org/" + RelayKeyToString(k.key), back, &error) && back.port == kDefaultPort);
+	CHECK(DecodeRelayLink(EncodeRelayLink(k), back, &error) && back.host == "relay.example.org");
+	// without a port it is the usual one; parts after "?" that this version does not know are skipped
+	const std::string id = RelayKeyToString(k.identity);
+	CHECK(DecodeRelayLink("psrpt-relay://relay.example.org/" + id + "?later=1", back, &error) && back.port == kDefaultPort && back.access.empty());
 
-	// what is no relay key is told apart
-	const std::string key = RelayKeyToString(k.key);
-	CHECK(!DecodeRelayKey("psrpt://203.0.113.7:9410/" + key, back, &error) && !error.empty());
-	CHECK(!DecodeRelayKey("psrpt-relay://203.0.113.7:9410/" + key.substr(0, 20), back, &error));
-	CHECK(!DecodeRelayKey("psrpt-relay://:9410/" + key, back, &error));
-	CHECK(!DecodeRelayKey("psrpt-relay://-/" + key, back, &error));
-	CHECK(!DecodeRelayKey("psrpt-relay://203.0.113.7:70000/" + key, back, &error));
-	CHECK(!DecodeRelayKey("psrpt-relay://203.0.113.7:94x0/" + key, back, &error));
-	CHECK(!DecodeRelayKey("", back, &error));
+	// what is no relay link is told apart
+	CHECK(!DecodeRelayLink("psrpt://203.0.113.7:9410/" + id, back, &error) && !error.empty());
+	CHECK(!DecodeRelayLink("psrpt-relay://203.0.113.7:9410/" + id.substr(0, 20), back, &error));
+	CHECK(!DecodeRelayLink("psrpt-relay://:9410/" + id, back, &error));
+	CHECK(!DecodeRelayLink("psrpt-relay://-/" + id, back, &error));
+	CHECK(!DecodeRelayLink("psrpt-relay://203.0.113.7:70000/" + id, back, &error));
+	CHECK(!DecodeRelayLink("psrpt-relay://203.0.113.7:94x0/" + id, back, &error));
+	CHECK(!DecodeRelayLink("psrpt-relay://203.0.113.7:9410/" + id + "?key=short", back, &error));
+	CHECK(!DecodeRelayLink("psrpt-relay://203.0.113.7:9410/" + id + "?key=has spaces in it!!", back, &error));
+	CHECK(!DecodeRelayLink("", back, &error));
+	CHECK(!ValidRelayAccessKey("") && !ValidRelayAccessKey(std::string(65, 'a')) && ValidRelayAccessKey(std::string(64, 'a')));
+
+	// Both sides of a key agreement come to the same secret; another key pair does not
+	Key a_private{}, a_public{}, b_private{}, b_public{}, check{};
+	CHECK(MakeRelayKeyPair(a_private, a_public) && MakeRelayKeyPair(b_private, b_public));
+	CHECK(RelayPublicKey(a_private, check) && check == a_public);
+	Key ab{}, ba{}, ai{};
+	CHECK(RelayAgree(a_private, b_public, ab) && RelayAgree(b_private, a_public, ba) && ab == ba);
+	CHECK(RelayAgree(a_private, k.identity, ai) && ai != ab);
+	// a public key of small order gives nothing secret
+	Key zero{};
+	Key nothing{};
+	CHECK(!RelayAgree(a_private, zero, nothing));
 
 	// the trunk's keys depend on both nonces and differ per direction
 	HandshakeNonce a{}, b{};
 	a[0] = 1;
 	b[0] = 2;
-	RelaySessionKeys k1 = DeriveRelaySessionKeys(k.key, a, b);
-	RelaySessionKeys k2 = DeriveRelaySessionKeys(k.key, b, a);
+	RelaySessionKeys k1 = DeriveRelaySessionKeys(ab, a, b);
+	RelaySessionKeys k2 = DeriveRelaySessionKeys(ab, b, a);
 	CHECK(k1.host_to_relay != k1.relay_to_host);
 	CHECK(k1.host_to_relay != k2.host_to_relay);
-	CHECK(DeriveRelayHelloKey(k.key) != DeriveRelayWelcomeKey(k.key));
+	CHECK(DeriveRelayHelloKey(ab, a_public, b_public) != DeriveRelayWelcomeKey(ab, a_public, b_public));
+
+	// A hello carries the public key in the clear, and only the right key opens the rest
+	std::vector<uint8_t> payload = { 1, 2, 3, 4 };
+	std::vector<uint8_t> hello;
+	const Key hello_key = DeriveRelayHelloKey(ab, a_public, b_public);
+	CHECK(SealRelayHello(hello_key, a_public, payload, hello));
+	Key seen{};
+	std::vector<uint8_t> opened;
+	CHECK(RelayHelloEphemeral(hello.data(), hello.size(), seen) && seen == a_public);
+	CHECK(OpenRelayHello(hello_key, hello.data(), hello.size(), opened) && opened == payload);
+	// another public key put in: the relay comes to another key, and nothing opens
+	hello[kHeaderSize + 3] ^= 1;
+	Key tampered{}, shared_tampered{};
+	CHECK(RelayHelloEphemeral(hello.data(), hello.size(), tampered) && tampered != a_public);
+	if(RelayAgree(b_private, tampered, shared_tampered))
+		CHECK(!OpenRelayHello(DeriveRelayHelloKey(shared_tampered, tampered, b_public), hello.data(), hello.size(), opened));
 }
 
 /** A relay on the loopback interface, with a stand-in for the WebRTC side if browsers are to come. */
@@ -6072,7 +6111,9 @@ struct TestRelay
 	explicit TestRelay(bool browsers = false, const std::function<void(RelayConfig &)> &tweak = nullptr)
 	{
 		config.port = 0;
-		CHECK(RandomBytes(config.key.data(), config.key.size()));
+		Key identity_public{};
+		CHECK(MakeRelayKeyPair(config.identity, identity_public));
+		config.open = true; // the tests of access keys say otherwise
 		config.version = "test";
 		if(browsers)
 		{
@@ -6102,12 +6143,14 @@ struct TestRelay
 	}
 	~TestRelay() { relay->Stop(); }
 
-	RelayKey Key() const
+	/** The relay's link, as it prints it, with an access key or without. */
+	RelayLink Link(const std::string &access = std::string()) const
 	{
-		RelayKey k;
+		RelayLink k;
 		k.host = "127.0.0.1";
 		k.port = relay->Port();
-		k.key = config.key;
+		k.identity = relay->Identity();
+		k.access = access;
 		return k;
 	}
 
@@ -6163,7 +6206,7 @@ static std::unique_ptr<TestHost> HostWithRelay(TestRelay &r, size_t max_guests =
 	const std::function<void(HostConfig &)> &tweak = nullptr)
 {
 	auto h = std::make_unique<TestHost>(max_guests, std::vector<uint8_t>(), [&](HostConfig &c) {
-		c.relay = r.Key();
+		c.relay = r.Link();
 		if(tweak)
 			tweak(c);
 	});
@@ -6480,14 +6523,14 @@ TEST(net_relay_serves_one_session_at_a_time_and_only_with_its_key)
 	auto first = HostWithRelay(r);
 
 	// A second host with the right key waits while the first one shares
-	TestHost second(4, {}, [&](HostConfig &c) { c.relay = r.Key(); });
+	TestHost second(4, {}, [&](HostConfig &c) { c.relay = r.Link(); });
 	CHECK(WaitFor([&] { return second.host->Reach().relay == RelayState::Failed; }, 3000));
 	CHECK(second.host->Reach().relay_error.find("another sharing session") != std::string::npos);
 	CHECK(first->host->Reach().relay == RelayState::Ok);
 
-	// A host with a wrong key gets no answer at all
-	RelayKey wrong = r.Key();
-	wrong.key[0] ^= 1;
+	// A host with the link of another relay gets no answer at all
+	RelayLink wrong = r.Link();
+	wrong.identity[0] ^= 1;
 	TestHost stranger(4, {}, [&](HostConfig &c) { c.relay = wrong; });
 	SleepMs(800);
 	CHECK(stranger.host->Reach().relay == RelayState::Connecting);
@@ -6712,7 +6755,7 @@ TEST(net_relay_browser_that_cannot_keep_up_waits_for_a_key_frame)
 }
 
 /** A host's hello to a relay as it goes over the network, for sending it again as somebody else would. */
-static std::vector<uint8_t> RelayHelloPacket(const Key &relay_key, uint64_t session)
+static std::vector<uint8_t> RelayHelloPacket(const Key &identity, uint64_t session)
 {
 	std::vector<uint8_t> body;
 	ByteWriter w(body);
@@ -6722,8 +6765,12 @@ static std::vector<uint8_t> RelayHelloPacket(const Key &relay_key, uint64_t sess
 	w.U8(kRelayVersion);
 	w.U8(kProtocolVersion);
 	w.U64(session);
+	w.Str8(std::string());
+	Key ephemeral_private{}, ephemeral_public{}, shared{};
+	MakeRelayKeyPair(ephemeral_private, ephemeral_public);
+	RelayAgree(ephemeral_private, identity, shared);
 	std::vector<uint8_t> packet;
-	SealHandshakePacket(DeriveRelayHelloKey(relay_key), kRelayHello, body.data(), body.size(), packet);
+	SealRelayHello(DeriveRelayHelloKey(shared, ephemeral_public, identity), ephemeral_public, body, packet);
 	return packet;
 }
 
@@ -6736,7 +6783,7 @@ TEST(net_relay_hellos_sent_again_change_nothing)
 	CHECK(attacker.Bind(0, nullptr));
 
 	// While the relay is idle, an old hello sent again over and over does not keep a host out
-	const std::vector<uint8_t> old_hello = RelayHelloPacket(r.config.key, 4242);
+	const std::vector<uint8_t> old_hello = RelayHelloPacket(r.relay->Identity(), 4242);
 	std::atomic<bool> replaying{true};
 	std::thread replay([&] {
 		while(replaying)
@@ -6755,7 +6802,7 @@ TEST(net_relay_hellos_sent_again_change_nothing)
 	TestGuest g(r.InviteFor(h), "Ann");
 	CHECK(g.Connect());
 	CHECK(WaitFor([&] { return h.host->Guests().size() == 1; }, 2000));
-	const std::vector<uint8_t> same_session = RelayHelloPacket(r.config.key, 0); // a session id the attacker guessed
+	const std::vector<uint8_t> same_session = RelayHelloPacket(r.relay->Identity(), 0); // a session id the attacker guessed
 	for(int i = 0; i < 20; i++)
 	{
 		attacker.SendTo(same_session.data(), same_session.size(), relay_address);
@@ -6769,6 +6816,60 @@ TEST(net_relay_hellos_sent_again_change_nothing)
 	CHECK(!r.Logged("A new sharing session"));
 	replaying = false;
 	replay.join();
+}
+
+TEST(net_relay_takes_only_hosts_with_its_access_keys)
+{
+	const std::string alex = MakeRelayAccessKey();
+	const std::string sam = MakeRelayAccessKey();
+	TestRelay r(false, [&](RelayConfig &c) {
+		c.open = false;
+		c.access_keys = { { alex, "alex" }, { sam, "sam" } };
+	});
+
+	// Without a key, and with one the relay does not have: turned away, and told why
+	{
+		TestHost none(4, {}, [&](HostConfig &c) { c.relay = r.Link(); });
+		CHECK(WaitFor([&] { return none.host->Reach().relay == RelayState::Failed; }, 3000));
+		CHECK(none.host->Reach().relay_refusal == static_cast<uint8_t>(TrunkRefusal::KeyNeeded));
+	}
+	{
+		TestHost stranger(4, {}, [&](HostConfig &c) { c.relay = r.Link(MakeRelayAccessKey()); });
+		CHECK(WaitFor([&] { return stranger.host->Reach().relay == RelayState::Failed; }, 3000));
+		CHECK(stranger.host->Reach().relay_refusal == static_cast<uint8_t>(TrunkRefusal::KeyRefused));
+		CHECK(!stranger.host->Reach().relay_error.empty());
+	}
+
+	// With one of its keys: in
+	auto hp = HostWithRelay(r, 4, [&](HostConfig &c) { c.relay = r.Link(alex); });
+	TestHost &h = *hp;
+	CHECK(h.host->Reach().relay == RelayState::Ok && h.host->Reach().relay_refusal == 0);
+	TestGuest g(r.InviteFor(h), "Ann");
+	CHECK(g.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 1; }, 2000));
+	CHECK(r.Logged("with the access key \"alex\""));
+
+	// Another key taken back changes nothing for this session
+	r.relay->SetAccess(false, { { alex, "alex" } });
+	SleepMs(300);
+	CHECK(h.host->Reach().relay == RelayState::Ok && h.host->Guests().size() == 1);
+
+	// Its own key taken back: the session ends at the relay, the host is told and its guest goes
+	r.relay->SetAccess(false, {});
+	CHECK(WaitFor([&] { return h.host->Reach().relay == RelayState::Failed; }, 3000));
+	CHECK(h.host->Reach().relay_refusal == static_cast<uint8_t>(TrunkRefusal::KeyRefused));
+	CHECK(WaitFor([&] { return h.host->Guests().empty(); }, 2000));
+	CHECK(WaitFor([&] { return r.relay->Status().guests == 0 && !r.relay->Status().host; }, 2000));
+
+	// An open relay takes a host without a key
+	r.relay->SetAccess(true, {});
+	TestHost later(4, {}, [&](HostConfig &c) { c.relay = r.Link(); });
+	CHECK(WaitFor([&] { return later.host->Reach().relay == RelayState::Ok; }, 4000));
+
+	// The keys themselves never go into the relay's log
+	std::lock_guard<std::mutex> lock(r.mutex);
+	for(const std::string &line : r.logs)
+		CHECK(line.find(alex) == std::string::npos && line.find(sam) == std::string::npos);
 }
 
 TEST(net_relay_guest_hello_sent_again_does_not_move_its_stream)

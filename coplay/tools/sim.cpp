@@ -91,7 +91,7 @@ static void Usage()
 		"      --closed            behave as if behind a router without a forwarded port: what\n"
 		"                          comes from an address that was not sent to first is dropped\n"
 		"      --no-address        print an invite without an address (psrpt://-/...)\n"
-		"      --relay KEY         serve the guests through a relay (psrpt-relay): KEY is what it printed\n"
+		"      --relay LINK        serve the guests through a relay (psrpt-relay): LINK is what it printed\n"
 		"      --public TITLE      a public room: put it on the list of --rooms (with --meet)\n"
 		"      --rooms URL         the list of public rooms (server/rooms/psrpt_rooms.php)\n"
 		"      --lang XX           the room's language (default en)\n"
@@ -164,7 +164,7 @@ struct Options
 	int web_port = 0;
 	bool closed = false;
 	bool no_address = false;
-	/** A relay's key (psrpt-relay): the guests join there. */
+	/** A relay's link (psrpt-relay): the guests join there. */
 	std::string relay;
 };
 
@@ -618,7 +618,7 @@ static int RunHost(const Options &o)
 	};
 	if(!MeetOptions(o, config.meet))
 		return 2;
-	if(!o.relay.empty() && !DecodeRelayKey(o.relay, config.relay, &error))
+	if(!o.relay.empty() && !DecodeRelayLink(o.relay, config.relay, &error))
 	{
 		std::fprintf(stderr, "--relay: %s\n", error.c_str());
 		return 2;

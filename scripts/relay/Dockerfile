@@ -4,7 +4,7 @@
 #   docker build -t psrpt-relay -f scripts/relay/Dockerfile .
 #   docker run -d --name psrpt-relay --restart unless-stopped --network host \
 #       -v psrpt-relay:/data psrpt-relay
-#   docker logs psrpt-relay        # the key to paste into the app
+#   docker logs psrpt-relay        # the link to paste into the app
 #
 # The released image (ghcr.io/crypto90/psrpt-relay) is the same, made from the files of
 # a release (Dockerfile.release).

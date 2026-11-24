@@ -1443,8 +1443,8 @@ DialogView {
 
                                     C.Field {
                                         Layout.fillWidth: true
-                                        Accessible.name: qsTr("Relay key")
-                                        hint: qsTr("Paste the key your relay printed: psrpt-relay://…")
+                                        Accessible.name: qsTr("Relay link")
+                                        hint: qsTr("Paste the link your relay printed: psrpt-relay://…")
                                         echoMode: Chiaki.settings.streamerMode && readOnly ? TextInput.Password : TextInput.Normal
                                         text: Chiaki.settings.coplayRelay || ""
                                         onEditingFinished: Chiaki.settings.coplayRelay = text

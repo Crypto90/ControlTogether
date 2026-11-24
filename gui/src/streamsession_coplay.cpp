@@ -536,13 +536,13 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 	if(!connect_info.coplay_relay.isEmpty())
 	{
 		std::string relay_error;
-		if(coplay::DecodeRelayKey(connect_info.coplay_relay.toStdString(), config.relay, &relay_error))
+		if(coplay::DecodeRelayLink(connect_info.coplay_relay.toStdString(), config.relay, &relay_error))
 			CHIAKI_LOGI(GetChiakiLog(), "Play Together: guests join through the relay at %s:%u",
 				config.relay.host.c_str(), static_cast<unsigned>(config.relay.port));
 		else
 		{
-			config.relay = coplay::RelayKey();
-			CHIAKI_LOGE(GetChiakiLog(), "Play Together: the relay key in the settings does not work (%s); guests join this computer directly",
+			config.relay = coplay::RelayLink();
+			CHIAKI_LOGE(GetChiakiLog(), "Play Together: the relay link in the settings does not work (%s); guests join this computer directly",
 				relay_error.c_str());
 		}
 	}
@@ -1146,7 +1146,19 @@ QString StreamSession::GetCoPlayReachText() const
 			case coplay::RelayState::Ok:
 				return tr("Friends join through your relay at %1: this computer sends the game once, however many play along.").arg(relay);
 			case coplay::RelayState::Failed:
-				return tr("Your relay at %1 cannot be used: %2. Nobody can join until it works again.").arg(relay, QString::fromStdString(reach.relay_error));
+				switch(static_cast<coplay::TrunkRefusal>(reach.relay_refusal))
+				{
+					case coplay::TrunkRefusal::KeyNeeded:
+						return tr("Your relay at %1 needs an access key. Paste the link with the key its owner gave you; until then nobody can join.").arg(relay);
+					case coplay::TrunkRefusal::KeyRefused:
+						return tr("Your relay at %1 did not accept this access key, or it was revoked. Ask its owner for a new link; until then nobody can join.").arg(relay);
+					case coplay::TrunkRefusal::Busy:
+						return tr("Your relay at %1 serves another session right now. The app keeps trying; nobody can join until then.").arg(relay);
+					case coplay::TrunkRefusal::Version:
+						return tr("Your relay at %1 is of another version: update it to this app's version. Nobody can join until then.").arg(relay);
+					default:
+						return tr("Your relay at %1 cannot be used: %2. Nobody can join until it works again.").arg(relay, QString::fromStdString(reach.relay_error));
+				}
 			default:
 				return tr("Connecting to your relay at %1… If this takes long, check that the relay runs and that its UDP port is open.").arg(relay);
 		}

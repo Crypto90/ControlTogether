@@ -4,6 +4,8 @@
 
 #include <coplay/video.h>
 
+#include <openssl/evp.h>
+
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
@@ -30,6 +32,8 @@ static const size_t kMaxAsked = 16384;
 /** Hosts answered whose first packet under the new keys has not come yet. */
 static const size_t kMaxPendingTrunks = 8;
 static const uint32_t kPendingTrunkMs = 10000;
+/** Hosts' hellos worked on per second at most: each costs a key agreement, whoever sent it. */
+static const uint32_t kMaxHandshakesPerSecond = 64;
 /** What the host is to leave at the meeting point for browsers goes up again this often while there is any. */
 static const uint32_t kAnswersRepeatMs = 2000;
 // A browser whose connection cannot keep up, as in Host
@@ -37,7 +41,7 @@ static const uint32_t kWebBacklogMs = 250;
 static const uint32_t kWebBehindCount = 3;
 static const uint32_t kWebBehindWindowMs = 20000;
 
-// ------------------------------------------------------------------ the key
+// ------------------------------------------------------------------ the link and the keys
 
 std::string RelayKeyToString(const Key &key)
 {
@@ -53,15 +57,38 @@ bool RelayKeyFromString(const std::string &text, Key &key)
 	return true;
 }
 
-std::string EncodeRelayKey(const RelayKey &key)
+std::string MakeRelayAccessKey()
 {
-	std::string host = key.host;
-	if(host.find(':') != std::string::npos && host.front() != '[')
-		host = "[" + host + "]";
-	return kRelayScheme + host + ":" + std::to_string(key.port) + "/" + RelayKeyToString(key.key);
+	uint8_t raw[16];
+	if(!RandomBytes(raw, sizeof(raw)))
+		return std::string();
+	return Base64UrlEncode(raw, sizeof(raw));
 }
 
-bool DecodeRelayKey(const std::string &text, RelayKey &key, std::string *error)
+bool ValidRelayAccessKey(const std::string &text)
+{
+	if(text.size() < 16 || text.size() > 64)
+		return false;
+	for(char c : text)
+	{
+		if(!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_'))
+			return false;
+	}
+	return true;
+}
+
+std::string EncodeRelayLink(const RelayLink &link)
+{
+	std::string host = link.host;
+	if(host.find(':') != std::string::npos && host.front() != '[')
+		host = "[" + host + "]";
+	std::string text = kRelayScheme + host + ":" + std::to_string(link.port) + "/" + RelayKeyToString(link.identity);
+	if(!link.access.empty())
+		text += "?key=" + link.access;
+	return text;
+}
+
+bool DecodeRelayLink(const std::string &text, RelayLink &link, std::string *error)
 {
 	auto fail = [error](const char *msg) {
 		if(error)
@@ -78,70 +105,177 @@ bool DecodeRelayKey(const std::string &text, RelayKey &key, std::string *error)
 	std::string s = text.substr(a, b - a);
 	const size_t scheme_len = std::strlen(kRelayScheme);
 	if(s.size() < scheme_len || s.compare(0, scheme_len, kRelayScheme) != 0)
-		return fail("A relay key starts with psrpt-relay://");
+		return fail("A relay's link starts with psrpt-relay://");
 	s = s.substr(scheme_len);
-	size_t slash = s.rfind('/');
+	// What follows a "?": "name=value" joined by "&"; names this version does not know are skipped
+	std::string access;
+	const size_t question = s.find('?');
+	if(question != std::string::npos)
+	{
+		const std::string extras = s.substr(question + 1);
+		s = s.substr(0, question);
+		size_t pos = 0;
+		while(pos <= extras.size())
+		{
+			size_t end = extras.find('&', pos);
+			if(end == std::string::npos)
+				end = extras.size();
+			const std::string pair = extras.substr(pos, end - pos);
+			pos = end + 1;
+			if(pair.compare(0, 4, "key=") == 0)
+			{
+				access = pair.substr(4);
+				if(!ValidRelayAccessKey(access))
+					return fail("The access key in the relay's link is malformed");
+			}
+		}
+	}
+	const size_t slash = s.rfind('/');
 	if(slash == std::string::npos)
-		return fail("The relay key is incomplete");
-	std::string authority = s.substr(0, slash);
+		return fail("The relay's link is incomplete");
+	const std::string authority = s.substr(0, slash);
 	std::string host;
 	std::string port_text;
 	if(!authority.empty() && authority.front() == '[')
 	{
-		size_t close = authority.find(']');
+		const size_t close = authority.find(']');
 		if(close == std::string::npos || (close + 1 < authority.size() && authority[close + 1] != ':'))
-			return fail("The address in the relay key is malformed");
+			return fail("The address in the relay's link is malformed");
 		host = authority.substr(1, close - 1);
 		if(close + 1 < authority.size())
 			port_text = authority.substr(close + 2);
 	}
 	else
 	{
-		size_t colon = authority.rfind(':');
+		const size_t colon = authority.rfind(':');
 		host = colon == std::string::npos ? authority : authority.substr(0, colon);
 		if(colon != std::string::npos)
 			port_text = authority.substr(colon + 1);
 	}
 	if(host.empty() || host == "-")
-		return fail("The relay key has no address");
+		return fail("The relay's link has no address");
 	uint16_t port = kDefaultPort;
 	if(!port_text.empty())
 	{
 		if(port_text.size() > 5 || port_text.find_first_not_of("0123456789") != std::string::npos)
-			return fail("The port in the relay key is not a number");
-		long v = std::strtol(port_text.c_str(), nullptr, 10);
+			return fail("The port in the relay's link is not a number");
+		const long v = std::strtol(port_text.c_str(), nullptr, 10);
 		if(v < 1 || v > 65535)
-			return fail("The port in the relay key is out of range");
+			return fail("The port in the relay's link is out of range");
 		port = static_cast<uint16_t>(v);
 	}
-	Key k{};
-	if(!RelayKeyFromString(s.substr(slash + 1), k))
-		return fail("The relay key's key is malformed");
-	key.host = host;
-	key.port = port;
-	key.key = k;
+	Key identity{};
+	if(!RelayKeyFromString(s.substr(slash + 1), identity))
+		return fail("The relay's link is damaged (its key part)");
+	link.host = host;
+	link.port = port;
+	link.identity = identity;
+	link.access = access;
 	return true;
 }
 
-Key DeriveRelayHelloKey(const Key &relay_key)
+bool MakeRelayKeyPair(Key &private_key, Key &public_key)
 {
-	return HkdfSha256(relay_key.data(), relay_key.size(), nullptr, 0, "psrpt relay hello");
+	EVP_PKEY_CTX *ctx = EVP_PKEY_CTX_new_id(EVP_PKEY_X25519, nullptr);
+	if(!ctx)
+		return false;
+	EVP_PKEY *pkey = nullptr;
+	bool ok = EVP_PKEY_keygen_init(ctx) == 1 && EVP_PKEY_keygen(ctx, &pkey) == 1;
+	size_t priv_len = private_key.size();
+	size_t pub_len = public_key.size();
+	ok = ok && EVP_PKEY_get_raw_private_key(pkey, private_key.data(), &priv_len) == 1 && priv_len == kKeySize
+		&& EVP_PKEY_get_raw_public_key(pkey, public_key.data(), &pub_len) == 1 && pub_len == kKeySize;
+	EVP_PKEY_free(pkey);
+	EVP_PKEY_CTX_free(ctx);
+	return ok;
 }
 
-Key DeriveRelayWelcomeKey(const Key &relay_key)
+bool RelayPublicKey(const Key &private_key, Key &public_key)
 {
-	return HkdfSha256(relay_key.data(), relay_key.size(), nullptr, 0, "psrpt relay welcome");
+	EVP_PKEY *pkey = EVP_PKEY_new_raw_private_key(EVP_PKEY_X25519, nullptr, private_key.data(), private_key.size());
+	if(!pkey)
+		return false;
+	size_t pub_len = public_key.size();
+	const bool ok = EVP_PKEY_get_raw_public_key(pkey, public_key.data(), &pub_len) == 1 && pub_len == kKeySize;
+	EVP_PKEY_free(pkey);
+	return ok;
 }
 
-RelaySessionKeys DeriveRelaySessionKeys(const Key &relay_key, const HandshakeNonce &host_nonce, const HandshakeNonce &relay_nonce)
+bool RelayAgree(const Key &own_private, const Key &other_public, Key &shared)
+{
+	EVP_PKEY *own = EVP_PKEY_new_raw_private_key(EVP_PKEY_X25519, nullptr, own_private.data(), own_private.size());
+	EVP_PKEY *other = EVP_PKEY_new_raw_public_key(EVP_PKEY_X25519, nullptr, other_public.data(), other_public.size());
+	EVP_PKEY_CTX *ctx = own ? EVP_PKEY_CTX_new(own, nullptr) : nullptr;
+	size_t len = shared.size();
+	bool ok = ctx && other && EVP_PKEY_derive_init(ctx) == 1 && EVP_PKEY_derive_set_peer(ctx, other) == 1
+		&& EVP_PKEY_derive(ctx, shared.data(), &len) == 1 && len == kKeySize;
+	EVP_PKEY_CTX_free(ctx);
+	EVP_PKEY_free(other);
+	EVP_PKEY_free(own);
+	// A public key of small order gives all zeros: nothing secret about that
+	uint8_t any = 0;
+	for(uint8_t b : shared)
+		any |= b;
+	return ok && any != 0;
+}
+
+static Key DeriveHandshakeKey(const Key &shared, const Key &ephemeral_public, const Key &identity, const char *info)
+{
+	uint8_t salt[2 * kKeySize];
+	std::memcpy(salt, ephemeral_public.data(), kKeySize);
+	std::memcpy(salt + kKeySize, identity.data(), kKeySize);
+	return HkdfSha256(shared.data(), shared.size(), salt, sizeof(salt), info);
+}
+
+Key DeriveRelayHelloKey(const Key &shared, const Key &ephemeral_public, const Key &identity)
+{
+	return DeriveHandshakeKey(shared, ephemeral_public, identity, "psrpt relay hello");
+}
+
+Key DeriveRelayWelcomeKey(const Key &shared, const Key &ephemeral_public, const Key &identity)
+{
+	return DeriveHandshakeKey(shared, ephemeral_public, identity, "psrpt relay welcome");
+}
+
+RelaySessionKeys DeriveRelaySessionKeys(const Key &shared, const HandshakeNonce &host_nonce, const HandshakeNonce &relay_nonce)
 {
 	uint8_t salt[2 * kHandshakeNonceSize];
 	std::memcpy(salt, host_nonce.data(), kHandshakeNonceSize);
 	std::memcpy(salt + kHandshakeNonceSize, relay_nonce.data(), kHandshakeNonceSize);
 	RelaySessionKeys k;
-	k.host_to_relay = HkdfSha256(relay_key.data(), relay_key.size(), salt, sizeof(salt), "psrpt relay host to relay");
-	k.relay_to_host = HkdfSha256(relay_key.data(), relay_key.size(), salt, sizeof(salt), "psrpt relay relay to host");
+	k.host_to_relay = HkdfSha256(shared.data(), shared.size(), salt, sizeof(salt), "psrpt relay host to relay");
+	k.relay_to_host = HkdfSha256(shared.data(), shared.size(), salt, sizeof(salt), "psrpt relay relay to host");
 	return k;
+}
+
+bool SealRelayHello(const Key &hello_key, const Key &ephemeral_public, const std::vector<uint8_t> &payload, std::vector<uint8_t> &out)
+{
+	std::vector<uint8_t> sealed;
+	if(!SealHandshakePacket(hello_key, kRelayHello, payload.data(), payload.size(), sealed))
+		return false;
+	// The key it was sealed with comes from the public key, which therefore goes in the clear;
+	// changing it changes the key, and opening fails
+	out.assign(sealed.begin(), sealed.begin() + kHeaderSize);
+	out.insert(out.end(), ephemeral_public.begin(), ephemeral_public.end());
+	out.insert(out.end(), sealed.begin() + kHeaderSize, sealed.end());
+	return true;
+}
+
+bool RelayHelloEphemeral(const uint8_t *packet, size_t size, Key &ephemeral_public)
+{
+	if(size < kHeaderSize + kKeySize + kTagSize || size > kMaxDatagram)
+		return false;
+	std::memcpy(ephemeral_public.data(), packet + kHeaderSize, kKeySize);
+	return true;
+}
+
+bool OpenRelayHello(const Key &hello_key, const uint8_t *packet, size_t size, std::vector<uint8_t> &payload)
+{
+	if(size < kHeaderSize + kKeySize + kTagSize || size > kMaxDatagram)
+		return false;
+	std::vector<uint8_t> sealed(packet, packet + kHeaderSize);
+	sealed.insert(sealed.end(), packet + kHeaderSize + kKeySize, packet + size);
+	return OpenPacket(hello_key, sealed.data(), sealed.size(), payload);
 }
 
 // ------------------------------------------------------------------ the relay
@@ -149,8 +283,50 @@ RelaySessionKeys DeriveRelaySessionKeys(const Key &relay_key, const HandshakeNon
 Relay::Relay(const RelayConfig &config_in, const RelayCallbacks &callbacks)
 	: config(config_in), callbacks(callbacks)
 {
-	trunk_hello_key = DeriveRelayHelloKey(config.key);
-	trunk_welcome_key = DeriveRelayWelcomeKey(config.key);
+	RelayPublicKey(config.identity, identity_public);
+	open = config.open;
+	for(const RelayAccessKey &k : config.access_keys)
+		access[k.key] = k.name;
+}
+
+void Relay::SetAccess(bool open_now, const std::vector<RelayAccessKey> &keys)
+{
+	Deferred d;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		open = open_now;
+		access.clear();
+		for(const RelayAccessKey &k : keys)
+			access[k.key] = k.name;
+		auto allowed = [&](const std::string &key) { return open || (!key.empty() && access.count(key)); };
+		pending_trunks.erase(std::remove_if(pending_trunks.begin(), pending_trunks.end(),
+			[&](const PendingTrunk &p) { return !allowed(p.access); }), pending_trunks.end());
+		if(trunk_id && !allowed(trunk_access))
+		{
+			// Its key was revoked: the session ends here, and the host is told why
+			std::vector<uint8_t> m(1, static_cast<uint8_t>(TrunkMessage::Revoked));
+			SendTrunk(m);
+			SendTrunk(m);
+			d.logs.push_back("The access key of the session was revoked: it ends");
+			DropAllPeers(d, std::string());
+			trunk_up = false;
+			trunk_id = 0;
+			have_secret = false;
+			host_session = 0;
+			trunk_down_ms = 0;
+			answers_text.clear();
+			answers_dirty = false;
+		}
+	}
+	Fire(d);
+}
+
+std::string Relay::AccessName(const std::string &key) const
+{
+	if(key.empty())
+		return std::string();
+	auto it = access.find(key);
+	return it == access.end() || it->second.empty() ? std::string("a key without a name") : "\"" + it->second + "\"";
 }
 
 Relay::~Relay()
@@ -498,15 +674,34 @@ void Relay::HandlePacket(const uint8_t *data, size_t size, const Address &from, 
 
 void Relay::HandleTrunkHello(const uint8_t *data, size_t size, const Address &from, uint64_t now_ms, Deferred &d)
 {
+	Key ephemeral{};
+	if(!RelayHelloEphemeral(data, size, ephemeral))
+		return;
+	if(now_ms / 1000 != handshakes_second)
+	{
+		handshakes_second = now_ms / 1000;
+		handshakes = 0;
+	}
+	if(++handshakes > kMaxHandshakesPerSecond)
+		return; // a flood: the host that means it asks again in half a second
+	Key shared{};
+	if(!RelayAgree(config.identity, ephemeral, shared))
+		return;
+	const Key hello_key_here = DeriveRelayHelloKey(shared, ephemeral, identity_public);
+	const Key welcome_key_here = DeriveRelayWelcomeKey(shared, ephemeral, identity_public);
 	std::vector<uint8_t> payload;
-	if(!OpenPacket(trunk_hello_key, data, size, payload))
-		return; // not a host with this relay's key: stay silent
+	if(!OpenRelayHello(hello_key_here, data, size, payload))
+		return; // not a host with this relay's link: stay silent
 	ByteReader r(payload.data(), payload.size());
 	HandshakeNonce nonce{};
 	r.Bytes(nonce.data(), nonce.size());
 	const uint8_t relay_version = r.U8();
 	const uint8_t protocol = r.U8();
 	const uint64_t session = r.U64();
+	if(!r.ok())
+		return;
+	// The access key; a host of an earlier build of this version sends none
+	const std::string key = r.remaining() ? r.Str8() : std::string();
 	if(!r.ok())
 		return;
 
@@ -519,7 +714,7 @@ void Relay::HandleTrunkHello(const uint8_t *data, size_t size, const Address &fr
 		w.U8(kProtocolVersion);
 		w.Str8(config.version);
 		std::vector<uint8_t> packet;
-		if(SealHandshakePacket(trunk_welcome_key, kRelayRefuse, body.data(), body.size(), packet))
+		if(SealHandshakePacket(welcome_key_here, kRelayRefuse, body.data(), body.size(), packet))
 			socket.SendTo(packet.data(), packet.size(), from);
 	};
 
@@ -547,6 +742,21 @@ void Relay::HandleTrunkHello(const uint8_t *data, size_t size, const Address &fr
 			+ "): one of the two needs updating");
 		return;
 	}
+	// Only whom the owner let in: any host with the link, or one with an access key
+	if(!open)
+	{
+		if(key.empty())
+		{
+			refuse(TrunkRefusal::KeyNeeded);
+			return;
+		}
+		if(!access.count(key))
+		{
+			refuse(TrunkRefusal::KeyRefused);
+			d.logs.push_back("A host came with an access key this relay does not have (any more)");
+			return;
+		}
+	}
 	// One sharing session at a time: another one waits until this one has gone quiet
 	const bool alive = trunk_up && ElapsedMs(now_ms, trunk_rx_ms) < config.trunk_timeout_ms;
 	if(alive && session != host_session)
@@ -559,6 +769,7 @@ void Relay::HandleTrunkHello(const uint8_t *data, size_t size, const Address &fr
 	p.host_nonce = nonce;
 	p.session = session;
 	p.created_ms = now_ms;
+	p.access = open ? std::string() : key;
 	HandshakeNonce relay_nonce{};
 	if(!RandomBytes(relay_nonce.data(), relay_nonce.size()))
 		return;
@@ -579,9 +790,9 @@ void Relay::HandleTrunkHello(const uint8_t *data, size_t size, const Address &fr
 	w.U8(kProtocolVersion);
 	w.U8(web ? kTrunkWeb : 0);
 	w.Str8(config.version);
-	if(!SealHandshakePacket(trunk_welcome_key, kRelayWelcome, body.data(), body.size(), p.welcome))
+	if(!SealHandshakePacket(welcome_key_here, kRelayWelcome, body.data(), body.size(), p.welcome))
 		return;
-	p.keys = DeriveRelaySessionKeys(config.key, nonce, relay_nonce);
+	p.keys = DeriveRelaySessionKeys(shared, nonce, relay_nonce);
 	// A few at once at most; the oldest goes first
 	if(pending_trunks.size() >= kMaxPendingTrunks)
 		pending_trunks.erase(pending_trunks.begin());
@@ -599,7 +810,8 @@ void Relay::TakeTrunk(const PendingTrunk &p, const Address &from, uint64_t now_m
 		DropAllPeers(d, "A new sharing session: the guests of the one before are let go");
 		have_secret = false;
 	}
-	d.logs.push_back(same_session ? "The host is back" : "A host connected");
+	d.logs.push_back(same_session ? std::string("The host is back")
+		: "A host connected" + (p.access.empty() ? std::string() : " with the access key " + AccessName(p.access)));
 	trunk_up = true;
 	trunk_down_ms = 0;
 	host_addr = from;
@@ -611,6 +823,7 @@ void Relay::TakeTrunk(const PendingTrunk &p, const Address &from, uint64_t now_m
 	trunk_replay = ReplayWindow();
 	trunk_rx_ms = now_ms;
 	trunk_welcome = p.welcome;
+	trunk_access = p.access;
 	answers_dirty = true;
 	pending_trunks.clear();
 }

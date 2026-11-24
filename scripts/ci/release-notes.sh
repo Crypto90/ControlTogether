@@ -68,7 +68,7 @@ if [ -n "$relay_rows" ]; then
 	echo
 	echo "### The relay, for a server of your own"
 	echo
-	echo "For a host whose upload is too small for everybody: the host sends the game once to a server of theirs, which serves every friend. One file, nothing to install; it prints a key that the host pastes into the app. Or with Docker: \`docker run -d --name psrpt-relay --restart unless-stopped --network host -v psrpt-relay:/data ghcr.io/$(echo "${REPO%%/*}" | tr "[:upper:]" "[:lower:]")/psrpt-relay:$VERSION\`. How to set it up: [docs/relay.md]($SERVER/$REPO/blob/v$VERSION/docs/relay.md)."
+	echo "For a host whose upload is too small for everybody: the host sends the game once to a server of theirs, which serves every friend. One file, nothing to install; it prints a link that the host pastes into the app, and takes only hosts with its access keys. Or with Docker: \`docker run -d --name psrpt-relay --restart unless-stopped --network host -v psrpt-relay:/data ghcr.io/$(echo "${REPO%%/*}" | tr "[:upper:]" "[:lower:]")/psrpt-relay:$VERSION\`. How to set it up: [docs/relay.md]($SERVER/$REPO/blob/v$VERSION/docs/relay.md)."
 	echo
 	echo "| System | File | How to start |"
 	echo "| --- | --- | --- |"

@@ -86,7 +86,7 @@ struct HostConfig
 	 * relay. The meeting point's note names the relay instead of this computer, and this
 	 * computer's own port lets nobody in.
 	 */
-	RelayKey relay;
+	RelayLink relay;
 };
 
 /** How friends elsewhere can reach this host, as far as the host can tell. */
@@ -110,11 +110,14 @@ struct HostReach
 	RelayState relay = RelayState::Off;
 	/** Why the relay cannot be used; empty unless relay is Failed. */
 	std::string relay_error;
+	/** When the relay turned the host away: why (TrunkRefusal), for the app's own words; else 0. */
+	uint8_t relay_refusal = 0;
 
 	bool operator==(const HostReach &o) const
 	{
 		return meet == o.meet && meet_error == o.meet_error && public_address == o.public_address
-			&& stun_silent == o.stun_silent && mapping == o.mapping && relay == o.relay && relay_error == o.relay_error;
+			&& stun_silent == o.stun_silent && mapping == o.mapping && relay == o.relay && relay_error == o.relay_error
+			&& relay_refusal == o.relay_refusal;
 	}
 };
 
@@ -686,9 +689,14 @@ class Host
 			std::vector<Address> addresses;
 			size_t address_index = 0;
 			uint64_t resolved_ms = 0;
+			// One attempt at the relay: a nonce, a key pair of its own, and what they give
+			HandshakeNonce nonce{};
+			Key ephemeral_private{};
+			Key ephemeral_public{};
+			Key shared{};
 			Key hello_key{};
 			Key welcome_key{};
-			HandshakeNonce nonce{};
+			uint8_t refusal = 0;
 			uint64_t session = 0;
 			RelaySessionKeys keys;
 			uint32_t id = 0;
@@ -708,6 +716,8 @@ class Host
 		};
 		Trunk trunk;
 		void StartRelay();
+		/** A new attempt at the relay: a new nonce and key pair; what was answered to the old one is ignored. */
+		void NewTrunkAttempt(uint64_t now_ms);
 		void TickRelay(uint64_t now_ms, Deferred &d);
 		/** @return true if the datagram came from the relay's address (whatever it held) */
 		bool HandleRelayPacket(const uint8_t *data, size_t size, const Address &from, uint64_t now_ms, Deferred &d);
