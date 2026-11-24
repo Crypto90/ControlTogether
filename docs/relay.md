@@ -164,6 +164,7 @@ Running a relay for others, such as the project's relay for supporters, is in
 | `--address NAME` | The name or address the relay is reached under, written into its links. Default: its address on the internet, as a STUN server sees it. A name such as `relay.example.org` stays valid when the address changes. |
 | `--data DIR` | Where its identity (`identity.key`), access keys (`keys.txt`), their usage (`usage.txt`) and last link (`link.txt`) are kept. Default `$PSRPT_RELAY_DATA`, else `~/.config/psrpt-relay` (`%APPDATA%\psrpt-relay` on Windows). |
 | `--open` | Every host that has the link gets in, without an access key. |
+| `--supporter-key KEY` | Also takes hosts with a signed supporter key of the project, checked with the project's public key `KEY` (or `$PSRPT_SUPPORTER_PUBKEY`). Only for the project's relay: see [relay-operator.md](relay-operator.md). |
 | `--max-sessions N` | Hosts at once. Default 32. |
 | `--max-guests N` | Guests at once, of all hosts together. Default 64. |
 | `--new-identity` | A new identity: every link made before stops working, also those with keys. |
@@ -172,6 +173,7 @@ Running a relay for others, such as the project's relay for supporters, is in
 | `key add LABEL [--days N \| --expires DATE]` | A new access key, kept as its hash; prints the link with it and stops. |
 | `key list` | The keys: label, added, expiry, last use, sessions, hours, traffic to the guests. |
 | `key revoke LABEL` | Takes back the keys with that label (or that key) and stops. |
+| `key revoke ID` | Takes back the signed supporter key with that id (16 hex digits): written to `revoked.txt`. |
 | `link` | Prints the relay's link without a key and stops. |
 
 ## Good to know

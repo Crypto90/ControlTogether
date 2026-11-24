@@ -1,14 +1,14 @@
 # Running the project's relay for supporters
 
 How to run `psrpt-relay` as **the project's relay**: the one the app offers on the
-Host page as **The project's relay (for supporters)**. A supporter gets an access
+Host page as **The project's relay (for supporters)**. A supporter gets a supporter
 key, pastes it there, and their friends join through the relay instead of their
 computer. Everybody else can still run a relay of their own for free
 ([relay.md](relay.md)); this page is for whoever runs the project's.
 
-The relay knows keys and how much each was used, nothing else: no names of
-players, no addresses in its log, nothing about payments. Who paid for a key is
-kept wherever the keys are handed out (Ko-fi), not on the relay.
+The relay knows keys by their id and how much each was used, nothing else: no
+names of players, no addresses in its log, nothing about payments. Who paid for a
+key is kept wherever the keys are handed out (Ko-fi), not on the relay.
 
 ## What it takes
 
@@ -55,6 +55,8 @@ the next ones away with "full"; their sessions go on without the relay.
    [Service]
    ExecStart=/usr/local/bin/psrpt-relay --address relay.gamernova.net --max-sessions 32 --max-guests 96
    Environment=PSRPT_RELAY_DATA=/var/lib/psrpt-relay
+   # The project's public key: the relay takes the supporter keys signed with its private half
+   Environment=PSRPT_SUPPORTER_PUBKEY=<the project's public key, 43 characters>
    User=psrpt-relay
    Group=psrpt-relay
    Restart=always
@@ -107,33 +109,38 @@ the next ones away with "full"; their sessions go on without the relay.
 
 ## Keys
 
+**Supporter keys are made with the project's key tool, not by the relay.** That
+tool holds the private half of the project's key and signs each key: it says the
+key's id (16 hex digits) and until when it is valid (`psrpt-s1.…`). The relay
+needs no list of them: it checks the signature with the project's public key
+(`PSRPT_SUPPORTER_PUBKEY` above) and the date, and lets in every valid key that is
+not revoked. The same key works on every relay started with that public key, and
+the private half never comes onto the server.
+
 ```bash
-# A key for a supporter, for a month: prints the link with the key, once
-sudo -u psrpt-relay psrpt-relay key add "Ko-fi: Ann" --days 31 --data /var/lib/psrpt-relay
-#   psrpt-relay://relay.gamernova.net:9410/lkVMSPmW2...?key=Ge06kq...
-
-# Who has a key, until when, when it was last used, and how much
+# Who used the relay, until when, when last, and how much (by the key's id)
 sudo -u psrpt-relay psrpt-relay key list --data /var/lib/psrpt-relay
-#   LABEL                ADDED      EXPIRES    LAST USED  SESSIONS  HOURS  GB GUESTS
-#   Ko-fi: Ann           2026-12-01 2027-01-01 2026-12-14        6   11.5       98.3
+#   LABEL                        ADDED      EXPIRES    LAST USED  SESSIONS  HOURS  GB GUESTS
+#   supporter 3f9a0c51e2b7d406   -          in the key 2026-12-14        6   11.5       98.3
 
-# Take one back: the session that uses it ends within seconds
-sudo -u psrpt-relay psrpt-relay key revoke "Ko-fi: Ann" --data /var/lib/psrpt-relay
+# Take one back before it runs out: by its id, the session that uses it ends within seconds
+sudo -u psrpt-relay psrpt-relay key revoke 3f9a0c51e2b7d406 --data /var/lib/psrpt-relay
 ```
 
-- Give the supporter **the key**, the part after `?key=` (the whole link works too):
-  they paste it on the Host page under **The project's relay**.
-- **A key is shown once.** `keys.txt` keeps only a hash of it, so a copy of the file
-  gives nobody a key. A supporter who lost theirs gets a new one (`key add`), and the
-  old one is revoked.
-- **Run out:** `--days N` or `--expires YYYY-MM-DD` (to the end of that day, UTC).
-  A key that ran out lets no new session in; a session that runs goes on until it
-  ends. Without either, a key never runs out. For a supporter who renews, add a new
-  key or edit the `expires=` date in `keys.txt`.
+- Give the supporter **the key** that the key tool printed: they paste it on the Host
+  page under **The project's relay**.
+- **Run out:** the date is in the key itself. A key that ran out lets no new session
+  in; a session that runs goes on until it ends. A supporter who renews gets a new
+  key from the key tool.
+- **Revoked:** `key revoke ID` writes the id to `revoked.txt` (one id per line; by
+  hand works too). The running relay reads it again within two seconds of a change:
+  no new session with that key, and the one that runs ends (its host is told, the
+  session goes on without the relay).
 - **One session per key at a time.** A second session with the same key while the
   first runs is told the relay is busy (and goes on without it).
-- The running relay reads `keys.txt` again within two seconds of a change, from
-  these commands or by hand.
+- **Plain keys** of the relay's own (`key add LABEL`, kept as hashes in `keys.txt`;
+  see [relay.md](relay.md)) work next to the supporter keys: for testing, or for a
+  friend of the project. On its first start the relay makes one called `first`.
 - **What the app says:** a key that is not valid or has run out, and the session goes
   on without the relay: the friends join the supporter's computer directly, as
   without one. Nothing breaks, it is only slower for a small upload.
@@ -145,13 +152,14 @@ In `/var/lib/psrpt-relay`, readable by the `psrpt-relay` user alone:
 | File | |
 | :--- | :--- |
 | `identity.key` | its identity: back it up |
-| `keys.txt` | the keys' hashes, when added, until when, and the label |
-| `usage.txt` | per key: sessions, hours connected, bytes from the host and to the guests, last use (written every minute) |
+| `keys.txt` | its plain keys: their hashes, when added, until when, and the label |
+| `revoked.txt` | the ids of supporter keys taken back |
+| `usage.txt` | per supporter key (by id) and plain key (by hash): sessions, hours connected, bytes from the host and to the guests, last use (written every minute) |
 | `link.txt` | its link without a key, for `key add` and `link` |
 
 Its log (journalctl) says how many sessions and guests there are and how much
-goes through, and when a key is turned away or revoked; never a label, a key or an
-address.
+goes through, and when a key is turned away or revoked; never a label, a key, an
+id or an address.
 
 ## Updating
 

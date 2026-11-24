@@ -13,6 +13,7 @@
 #include <coplay/stun.h>
 #include <coplay/web.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <csignal>
@@ -21,8 +22,10 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -83,6 +86,7 @@ static void Usage()
 		"                                            make an access key, print its link\n"
 		"       psrpt-relay key list                 the keys: label, expiry, last use, usage\n"
 		"       psrpt-relay key revoke LABEL         take back the keys with this label\n"
+		"       psrpt-relay key revoke ID            take back the signed supporter key with this id\n"
 		"       psrpt-relay link                     print the relay's link (without a key)\n"
 		"\n"
 		"  --port N            UDP port for the hosts and for guests in the app (default %u)\n"
@@ -94,6 +98,8 @@ static void Usage()
 		"  --data DIR          where its identity, access keys and their usage are kept\n"
 		"                      (default: $PSRPT_RELAY_DATA, else %s)\n"
 		"  --open              every host that has the relay's link, without an access key\n"
+		"  --supporter-key KEY also hosts with a signed supporter key of the project: KEY is\n"
+		"                      the project's public key (default: $PSRPT_SUPPORTER_PUBKEY)\n"
 		"  --max-sessions N    hosts at once (default 32)\n"
 		"  --max-guests N      guests at once, of all hosts together (default 64)\n"
 		"  --new-identity      a new identity: every link made before stops working\n"
@@ -101,7 +107,9 @@ static void Usage()
 		"  --version           print the version and stop\n"
 		"\n"
 		"Access keys are kept in keys.txt as hashes only: a key is shown once, when it is\n"
-		"made. A running relay reads keys.txt again within seconds.\n"
+		"made. Signed supporter keys are made with the project's key tool, not here; the\n"
+		"ids of the ones taken back are in revoked.txt. A running relay reads keys.txt and\n"
+		"revoked.txt again within seconds.\n"
 		"\n"
 		"See https://github.com/Crypto90/PSRemotePlayTogether/blob/main/docs/relay.md\n",
 		PSRPT_RELAY_VERSION, static_cast<unsigned>(kDefaultPort),
@@ -296,7 +304,7 @@ static std::vector<KeptKey> ReadKeys(const fs::path &file, std::vector<std::stri
 		const std::string first = next_token();
 		if(first.compare(0, 7, "sha256:") == 0 && first.size() == 7 + 43)
 			k.key.hash = first.substr(7);
-		else if(ValidRelayAccessKey(first))
+		else if(ValidRelayAccessKey(first) && !IsSupporterKey(first))
 			k.key.hash = RelayAccessKeyHash(first);
 		else
 		{
@@ -345,6 +353,28 @@ static std::vector<RelayAccessKey> AccessKeys(const std::vector<KeptKey> &kept)
 	return out;
 }
 
+/** Whether this is the id of a signed supporter key: 16 hex digits. */
+static bool SupporterIdText(const std::string &text)
+{
+	return text.size() == 16 && text.find_first_not_of("0123456789abcdefABCDEF") == std::string::npos;
+}
+
+static std::string Lower(std::string text)
+{
+	for(char &c : text)
+	{
+		if(c >= 'A' && c <= 'Z')
+			c = static_cast<char>(c - 'A' + 'a');
+	}
+	return text;
+}
+
+/** How an account is written in usage.txt: "sha256:" and a plain key's hash, or "id:" and an id. */
+static std::string AccountText(const std::string &account)
+{
+	return account.compare(0, 3, "id:") == 0 ? account : "sha256:" + account;
+}
+
 /** usage.txt: what the sessions of each key used, kept across restarts. */
 static std::map<std::string, RelayKeyUsage> ReadUsage(const fs::path &file)
 {
@@ -353,24 +383,58 @@ static std::map<std::string, RelayKeyUsage> ReadUsage(const fs::path &file)
 	std::string line;
 	while(std::getline(in, line))
 	{
-		if(line.compare(0, 7, "sha256:") != 0)
+		const size_t space = line.find(' ');
+		if(space == std::string::npos)
 			continue;
+		const std::string first = line.substr(0, space);
 		RelayKeyUsage u;
-		char hash[64] = { 0 };
-		unsigned long long sessions = 0, seconds = 0, from_host = 0, to_guests = 0, last = 0;
-		if(std::sscanf(line.c_str(), "sha256:%43s sessions=%llu seconds=%llu from_host=%llu to_guests=%llu last=%llu",
-				hash, &sessions, &seconds, &from_host, &to_guests, &last) != 6)
+		if(first.compare(0, 7, "sha256:") == 0 && first.size() == 7 + 43)
+			u.account = first.substr(7);
+		else if(first.compare(0, 3, "id:") == 0 && SupporterIdText(first.substr(3)))
+			u.account = "id:" + Lower(first.substr(3));
+		else
 			continue;
-		u.hash = hash;
+		unsigned long long sessions = 0, seconds = 0, from_host = 0, to_guests = 0, last = 0;
+		if(std::sscanf(line.c_str() + space, " sessions=%llu seconds=%llu from_host=%llu to_guests=%llu last=%llu",
+				&sessions, &seconds, &from_host, &to_guests, &last) != 5)
+			continue;
 		u.sessions = sessions;
 		u.seconds = seconds;
 		u.bytes_from_host = from_host;
 		u.bytes_to_guests = to_guests;
 		u.last_used = last;
-		out[u.hash] = u;
+		out[u.account] = u;
 	}
 	return out;
 }
+
+/** revoked.txt: the ids of signed supporter keys taken back, one per line. */
+static std::vector<std::string> ReadRevokedIds(const fs::path &file, std::vector<std::string> *problems = nullptr)
+{
+	std::vector<std::string> ids;
+	std::ifstream in(file);
+	std::string line;
+	int number = 0;
+	while(std::getline(in, line))
+	{
+		number++;
+		const size_t start = line.find_first_not_of(" \t");
+		if(start == std::string::npos || line[start] == '#')
+			continue;
+		const size_t end = line.find_first_of(" \t\r#", start);
+		const std::string id = line.substr(start, end == std::string::npos ? std::string::npos : end - start);
+		if(SupporterIdText(id))
+			ids.push_back(Lower(id));
+		else if(problems)
+			problems->push_back("line " + std::to_string(number) + " of " + file.string() + " holds no id of a supporter key");
+	}
+	return ids;
+}
+
+static const char kRevokedHeader[] =
+	"# Signed supporter keys taken back, by id (16 hex digits), one per line; anything after the id\n"
+	"# is a note. Written by \"psrpt-relay key revoke ID\" or by hand; a running relay reads this file\n"
+	"# again within seconds and ends the session that uses one of them.\n";
 
 static bool WriteUsage(const fs::path &file, const std::map<std::string, RelayKeyUsage> &usage)
 {
@@ -379,8 +443,8 @@ static bool WriteUsage(const fs::path &file, const std::map<std::string, RelayKe
 	{
 		const RelayKeyUsage &u = entry.second;
 		char line[256];
-		std::snprintf(line, sizeof(line), "sha256:%s sessions=%llu seconds=%llu from_host=%llu to_guests=%llu last=%llu\n",
-			u.hash.c_str(), static_cast<unsigned long long>(u.sessions), static_cast<unsigned long long>(u.seconds),
+		std::snprintf(line, sizeof(line), "%s sessions=%llu seconds=%llu from_host=%llu to_guests=%llu last=%llu\n",
+			AccountText(u.account).c_str(), static_cast<unsigned long long>(u.sessions), static_cast<unsigned long long>(u.seconds),
 			static_cast<unsigned long long>(u.bytes_from_host), static_cast<unsigned long long>(u.bytes_to_guests),
 			static_cast<unsigned long long>(u.last_used));
 		text += line;
@@ -393,8 +457,8 @@ static std::map<std::string, RelayKeyUsage> AddUsage(std::map<std::string, Relay
 {
 	for(const RelayKeyUsage &u : now)
 	{
-		RelayKeyUsage &b = base[u.hash];
-		b.hash = u.hash;
+		RelayKeyUsage &b = base[u.account];
+		b.account = u.account;
 		b.sessions += u.sessions;
 		b.seconds += u.seconds;
 		b.bytes_from_host += u.bytes_from_host;
@@ -404,7 +468,7 @@ static std::map<std::string, RelayKeyUsage> AddUsage(std::map<std::string, Relay
 	return base;
 }
 
-/** What keys.txt looks like right now, to notice that it changed. */
+/** What keys.txt (or revoked.txt) looks like right now, to notice that it changed. */
 static std::string KeysStamp(const fs::path &file)
 {
 	std::error_code ec;
@@ -460,6 +524,10 @@ int main(int argc, char **argv)
 	size_t max_peers = 64;
 	size_t max_sessions = 32;
 	bool port_given = false;
+	// The project's public key for signed supporter keys (Ed25519, base64url)
+	std::string supporter_key_text;
+	if(const char *env = std::getenv("PSRPT_SUPPORTER_PUBKEY"))
+		supporter_key_text = env;
 	// A command instead of running: "key add LABEL", "key list", "key revoke LABEL", "link"
 	std::string command;
 	std::string command_arg;
@@ -569,6 +637,11 @@ int main(int argc, char **argv)
 		}
 		else if(a == "--open")
 			open = true;
+		else if(a == "--supporter-key")
+		{
+			if(!value(supporter_key_text))
+				return 2;
+		}
 		else if(a == "--new-identity")
 			new_identity = true;
 		else if(a == "--stun")
@@ -590,6 +663,13 @@ int main(int argc, char **argv)
 			std::fprintf(stderr, "Unknown option %s (see --help)\n", a.c_str());
 			return 2;
 		}
+	}
+	Key supporter_public{};
+	const bool takes_supporter_keys = !supporter_key_text.empty();
+	if(takes_supporter_keys && !RelayKeyFromString(supporter_key_text, supporter_public))
+	{
+		std::fprintf(stderr, "--supporter-key (or PSRPT_SUPPORTER_PUBKEY) takes the project's public key: 43 characters of base64url\n");
+		return 2;
 	}
 	if(web_port < 0)
 		web_port = port < 65535 ? port + kRelayWebPortOffset : 0;
@@ -636,8 +716,10 @@ int main(int argc, char **argv)
 	const fs::path keys_file = data_dir / "keys.txt";
 	const fs::path usage_file = data_dir / "usage.txt";
 	const fs::path link_file = data_dir / "link.txt";
+	const fs::path revoked_file = data_dir / "revoked.txt";
 	std::vector<std::string> problems;
 	std::vector<KeptKey> kept = ReadKeys(keys_file, &problems);
+	std::vector<std::string> revoked_ids = ReadRevokedIds(revoked_file, &problems);
 	for(const std::string &p : problems)
 		std::fprintf(stderr, "note: %s\n", p.c_str());
 
@@ -653,9 +735,38 @@ int main(int argc, char **argv)
 			else
 				left.push_back(k);
 		}
+		if(!taken && SupporterIdText(command_arg))
+		{
+			// The id of a signed supporter key: the key stays valid elsewhere until this relay knows
+			const std::string id = Lower(command_arg);
+			for(const std::string &r : revoked_ids)
+			{
+				if(r == id)
+				{
+					std::printf("The supporter key %s was revoked already.\n", id.c_str());
+					return 0;
+				}
+			}
+			std::ifstream in(revoked_file);
+			std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+			if(text.empty())
+				text = kRevokedHeader;
+			if(text.back() != '\n')
+				text += "\n";
+			text += id + " " + DateText(NowUnix()) + "\n";
+			if(!WritePrivateFile(revoked_file, text))
+			{
+				std::fprintf(stderr, "Cannot write %s.\n", revoked_file.string().c_str());
+				return 1;
+			}
+			std::printf("Revoked the supporter key %s. A relay that runs turns it away within seconds, and ends\n"
+				"the session that uses it.\n", id.c_str());
+			return 0;
+		}
 		if(!taken)
 		{
-			std::fprintf(stderr, "No access key with that label in %s (psrpt-relay key list).\n", keys_file.string().c_str());
+			std::fprintf(stderr, "No access key with that label in %s, and no id of a supporter key (16 hex\n"
+				"digits; psrpt-relay key list).\n", keys_file.string().c_str());
 			return 1;
 		}
 		if(!WriteKeys(keys_file, left))
@@ -669,13 +780,19 @@ int main(int argc, char **argv)
 	}
 	if(command == "key list")
 	{
-		if(kept.empty())
+		// What a running relay counted lags by up to a minute
+		const std::map<std::string, RelayKeyUsage> used = ReadUsage(usage_file);
+		std::vector<const RelayKeyUsage *> supporters;
+		for(const auto &entry : used)
+		{
+			if(entry.first.compare(0, 3, "id:") == 0)
+				supporters.push_back(&entry.second);
+		}
+		if(kept.empty() && supporters.empty() && revoked_ids.empty())
 		{
 			std::printf("No access keys in %s.\n", keys_file.string().c_str());
 			return 0;
 		}
-		// What a running relay counted lags by up to a minute
-		const std::map<std::string, RelayKeyUsage> used = ReadUsage(usage_file);
 		const uint64_t now = NowUnix();
 		std::printf("%-28s %-10s %-10s %-10s %8s %8s %10s\n", "LABEL", "ADDED", "EXPIRES", "LAST USED", "SESSIONS", "HOURS", "GB GUESTS");
 		for(const KeptKey &k : kept)
@@ -689,6 +806,22 @@ int main(int argc, char **argv)
 			std::printf("%-28s %-10s %-10s %-10s %8llu %8s %10s\n", (k.key.name.empty() ? "(no label)" : k.key.name).c_str(),
 				DateText(k.added).c_str(), expiry.c_str(), DateText(x.last_used).c_str(),
 				static_cast<unsigned long long>(x.sessions), Hours(x.seconds).c_str(), Gb(x.bytes_to_guests).c_str());
+		}
+		// Signed supporter keys that were used here, and the ones revoked: their expiry is in the key
+		std::set<std::string> listed;
+		auto revoked = [&](const std::string &id) { return std::find(revoked_ids.begin(), revoked_ids.end(), id) != revoked_ids.end(); };
+		for(const RelayKeyUsage *x : supporters)
+		{
+			const std::string id = x->account.substr(3);
+			listed.insert(id);
+			std::printf("%-28s %-10s %-10s %-10s %8llu %8s %10s\n", ("supporter " + id).c_str(), "-",
+				revoked(id) ? "revoked" : "in the key", DateText(x->last_used).c_str(),
+				static_cast<unsigned long long>(x->sessions), Hours(x->seconds).c_str(), Gb(x->bytes_to_guests).c_str());
+		}
+		for(const std::string &id : revoked_ids)
+		{
+			if(listed.insert(id).second)
+				std::printf("%-28s %-10s %-10s %-10s %8d %8s %10s\n", ("supporter " + id).c_str(), "-", "revoked", "-", 0, "0.0", "0.0");
 		}
 		return 0;
 	}
@@ -786,6 +919,13 @@ int main(int argc, char **argv)
 	config.identity = identity;
 	config.open = open;
 	config.access_keys = AccessKeys(kept);
+	if(takes_supporter_keys)
+	{
+		config.check_supporter_key = [supporter_public](const std::string &key) {
+			return CheckSupporterKey(key, supporter_public, NowUnix());
+		};
+		config.revoked_supporter_ids = revoked_ids;
+	}
 	config.max_peers = max_peers;
 	config.max_sessions = max_sessions;
 	config.version = PSRPT_RELAY_VERSION;
@@ -814,6 +954,9 @@ int main(int argc, char **argv)
 	else
 		std::printf("This relay takes hosts with one of its %zu access keys (psrpt-relay key list; a new one:\n"
 			"psrpt-relay key add LABEL). Its link, without a key:\n\n    %s\n\n", kept.size(), link_with(std::string()).c_str());
+	if(takes_supporter_keys && !open)
+		std::printf("It also takes hosts with a signed supporter key of the project (%zu revoked:\n"
+			"%s).\n\n", revoked_ids.size(), revoked_file.string().c_str());
 	if(guessed)
 		std::printf("This machine's address on the internet could not be found out; the link names\n"
 			"%s. If hosts and guests reach this relay under another name or address,\n"
@@ -841,6 +984,7 @@ int main(int argc, char **argv)
 	auto last_keys_check = last_report;
 	auto last_usage_save = last_report;
 	std::string keys_stamp = KeysStamp(keys_file);
+	std::string revoked_stamp = KeysStamp(revoked_file);
 	uint64_t last_from_host = 0;
 	uint64_t last_to_guests = 0;
 	while(!g_stop)
@@ -861,6 +1005,17 @@ int main(int argc, char **argv)
 					Log(n);
 				relay.SetAccess(open, AccessKeys(kept));
 				Log("Access keys read again: " + std::to_string(kept.size()));
+			}
+			const std::string stamp_revoked = KeysStamp(revoked_file);
+			if(takes_supporter_keys && stamp_revoked != revoked_stamp)
+			{
+				revoked_stamp = stamp_revoked;
+				std::vector<std::string> notes;
+				revoked_ids = ReadRevokedIds(revoked_file, &notes);
+				for(const std::string &n : notes)
+					Log(n);
+				relay.SetRevokedSupporterIds(revoked_ids);
+				Log("Revoked supporter keys read again: " + std::to_string(revoked_ids.size()));
 			}
 		}
 		if(now - last_usage_save >= std::chrono::seconds(60))

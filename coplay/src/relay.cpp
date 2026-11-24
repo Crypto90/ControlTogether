@@ -65,16 +65,48 @@ std::string MakeRelayAccessKey()
 	return Base64UrlEncode(raw, sizeof(raw));
 }
 
-bool ValidRelayAccessKey(const std::string &text)
+static bool Base64UrlText(const std::string &text)
 {
-	if(text.size() < 16 || text.size() > 64)
-		return false;
 	for(char c : text)
 	{
 		if(!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_'))
 			return false;
 	}
-	return true;
+	return !text.empty();
+}
+
+static const char kSupporterKeyPrefix[] = "psrpt-s1.";
+
+bool IsSupporterKey(const std::string &text)
+{
+	// "psrpt-s1." payload "." signature: it has to fit the hello's access key (Str8)
+	const size_t prefix = std::strlen(kSupporterKeyPrefix);
+	if(text.size() <= prefix || text.size() > 250 || text.compare(0, prefix, kSupporterKeyPrefix) != 0)
+		return false;
+	const size_t dot = text.find('.', prefix);
+	return dot != std::string::npos && Base64UrlText(text.substr(prefix, dot - prefix)) && Base64UrlText(text.substr(dot + 1));
+}
+
+bool ValidRelayAccessKey(const std::string &text)
+{
+	if(IsSupporterKey(text))
+		return true;
+	return text.size() >= 16 && text.size() <= 64 && Base64UrlText(text);
+}
+
+RelayKeyCheck CheckSupporterKey(const std::string &key, const Key &public_key, uint64_t now_unix)
+{
+	// The one place where a signed supporter key is checked: coplay's verifier of supporter keys
+	// (supporter.h: the Ed25519 signature over the payload with public_key, v == 1, now < exp)
+	// takes this over. Until then the form is all that is read, and no key gets in.
+	(void)public_key;
+	(void)now_unix;
+	RelayKeyCheck check;
+	check.valid = false;
+	check.refusal = TrunkRefusal::KeyRefused;
+	if(!IsSupporterKey(key))
+		return check;
+	return check;
 }
 
 std::string RelayAccessKeyHash(const std::string &key)
@@ -302,6 +334,7 @@ Relay::Relay(const RelayConfig &config_in, const RelayCallbacks &callbacks)
 	open = config.open;
 	for(const RelayAccessKey &k : config.access_keys)
 		access[k.hash] = k;
+	revoked_ids = std::set<std::string>(config.revoked_supporter_ids.begin(), config.revoked_supporter_ids.end());
 }
 
 Relay::~Relay()
@@ -309,27 +342,89 @@ Relay::~Relay()
 	Stop();
 }
 
-bool Relay::AccessAllows(const std::string &hash, uint64_t now_unix, TrunkRefusal &refusal) const
+bool Relay::Admit(const std::string &key, uint64_t now_unix, std::string &account, TrunkRefusal &refusal) const
 {
+	account.clear();
 	if(open)
 		return true;
-	if(hash.empty())
+	if(key.empty())
 	{
 		refusal = TrunkRefusal::KeyNeeded;
 		return false;
 	}
+	// A plain key of the relay's own list
+	const std::string hash = RelayAccessKeyHash(key);
 	auto it = access.find(hash);
-	if(it == access.end())
+	if(it != access.end())
 	{
-		refusal = TrunkRefusal::KeyRefused;
-		return false;
+		if(it->second.expires && now_unix > it->second.expires)
+		{
+			refusal = TrunkRefusal::KeyExpired;
+			return false;
+		}
+		account = hash;
+		return true;
 	}
-	if(it->second.expires && now_unix > it->second.expires)
+	// A signed supporter key, where the relay takes them
+	if(config.check_supporter_key && IsSupporterKey(key))
 	{
-		refusal = TrunkRefusal::KeyExpired;
-		return false;
+		const RelayKeyCheck check = config.check_supporter_key(key);
+		if(!check.valid || check.id.empty())
+		{
+			refusal = check.valid ? TrunkRefusal::KeyRefused : check.refusal;
+			return false;
+		}
+		if(revoked_ids.count(check.id))
+		{
+			refusal = TrunkRefusal::KeyRefused;
+			return false;
+		}
+		account = "id:" + check.id;
+		return true;
 	}
-	return true;
+	refusal = TrunkRefusal::KeyRefused;
+	return false;
+}
+
+bool Relay::AccountRevoked(const std::string &account) const
+{
+	if(open)
+		return false;
+	if(account.compare(0, 3, "id:") == 0)
+		return revoked_ids.count(account.substr(3)) > 0;
+	return account.empty() || !access.count(account);
+}
+
+void Relay::EndRevokedSessions(Deferred &d)
+{
+	// Taken back: no new session with it, and the one with it ends. Run out: no new one.
+	pending_trunks.erase(std::remove_if(pending_trunks.begin(), pending_trunks.end(),
+		[&](const PendingTrunk &p) { return AccountRevoked(p.access); }), pending_trunks.end());
+	std::vector<Session *> ended;
+	for(auto &s : sessions)
+	{
+		if(s->trunk_id && AccountRevoked(s->access))
+			ended.push_back(s.get());
+	}
+	for(Session *s : ended)
+	{
+		std::vector<uint8_t> m(1, static_cast<uint8_t>(TrunkMessage::Revoked));
+		SendTrunk(*s, m);
+		SendTrunk(*s, m);
+		d.logs.push_back("An access key was revoked: the session that used it ends");
+		EndSession(s);
+	}
+}
+
+void Relay::SetRevokedSupporterIds(const std::vector<std::string> &ids)
+{
+	Deferred d;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		revoked_ids = std::set<std::string>(ids.begin(), ids.end());
+		EndRevokedSessions(d);
+	}
+	Fire(d);
 }
 
 void Relay::SetAccess(bool open_now, const std::vector<RelayAccessKey> &keys)
@@ -341,24 +436,7 @@ void Relay::SetAccess(bool open_now, const std::vector<RelayAccessKey> &keys)
 		access.clear();
 		for(const RelayAccessKey &k : keys)
 			access[k.hash] = k;
-		// Taken back: no new session with it, and the one with it ends. Run out: no new one.
-		auto revoked = [&](const std::string &hash) { return !open && (hash.empty() || !access.count(hash)); };
-		pending_trunks.erase(std::remove_if(pending_trunks.begin(), pending_trunks.end(),
-			[&](const PendingTrunk &p) { return revoked(p.access); }), pending_trunks.end());
-		std::vector<Session *> ended;
-		for(auto &s : sessions)
-		{
-			if(s->trunk_id && revoked(s->access))
-				ended.push_back(s.get());
-		}
-		for(Session *s : ended)
-		{
-			std::vector<uint8_t> m(1, static_cast<uint8_t>(TrunkMessage::Revoked));
-			SendTrunk(*s, m);
-			SendTrunk(*s, m);
-			d.logs.push_back("An access key was revoked: the session that used it ends");
-			EndSession(s);
-		}
+		EndRevokedSessions(d);
 	}
 	Fire(d);
 }
@@ -380,7 +458,7 @@ void Relay::CountTime(Session &s, uint64_t now_ms)
 	if(s.access.empty())
 		return;
 	RelayKeyUsage &u = usage[s.access];
-	u.hash = s.access;
+	u.account = s.access;
 	if(s.up && s.counted_ms)
 	{
 		const uint64_t ms = ElapsedMs(now_ms, s.counted_ms);
@@ -814,8 +892,7 @@ void Relay::HandleTrunkHello(const uint8_t *data, size_t size, const Address &fr
 	const std::string key = r.remaining() ? r.Str8() : std::string();
 	if(!r.ok())
 		return;
-	// Only the hash is kept, and compared: the key itself goes no further than this
-	const std::string hash = key.empty() ? std::string() : RelayAccessKeyHash(key);
+	// The key itself goes no further than Admit(): what is kept is whose it is (a hash or an id)
 
 	auto refuse = [&](TrunkRefusal reason) {
 		std::vector<uint8_t> body;
@@ -854,9 +931,10 @@ void Relay::HandleTrunkHello(const uint8_t *data, size_t size, const Address &fr
 		refuse(TrunkRefusal::Version);
 		return;
 	}
-	// Only whom the owner lets in: every host with the link, or one with a key that has not run out
+	// Only whom the owner lets in: every host with the link, or one with a key that is valid now
 	TrunkRefusal refusal = TrunkRefusal::KeyNeeded;
-	if(!AccessAllows(open ? std::string() : hash, UnixSeconds(), refusal))
+	std::string account;
+	if(!Admit(key, UnixSeconds(), account, refusal))
 	{
 		refuse(refusal);
 		return;
@@ -868,9 +946,9 @@ void Relay::HandleTrunkHello(const uint8_t *data, size_t size, const Address &fr
 	{
 		const bool s_alive = s->up && ElapsedMs(now_ms, s->rx_ms) < config.trunk_timeout_ms;
 		alive += s_alive;
-		if(s->host_session == host_session && s->access == (open ? std::string() : hash))
+		if(s->host_session == host_session && s->access == account)
 			same = s.get();
-		else if(s_alive && !open && s->access == hash)
+		else if(s_alive && !account.empty() && s->access == account)
 		{
 			refuse(TrunkRefusal::Busy);
 			return;
@@ -886,7 +964,7 @@ void Relay::HandleTrunkHello(const uint8_t *data, size_t size, const Address &fr
 	p.host_nonce = nonce;
 	p.session = host_session;
 	p.created_ms = now_ms;
-	p.access = open ? std::string() : hash;
+	p.access = account;
 	HandshakeNonce relay_nonce{};
 	if(!RandomBytes(relay_nonce.data(), relay_nonce.size()))
 		return;
@@ -966,7 +1044,7 @@ Relay::Session *Relay::TakeTrunk(const PendingTrunk &p, const Address &from, uin
 	if(!p.access.empty())
 	{
 		RelayKeyUsage &u = usage[p.access];
-		u.hash = p.access;
+		u.account = p.access;
 		u.last_used = UnixSeconds();
 	}
 	// What else this host asked for is of no use now

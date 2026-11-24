@@ -6607,7 +6607,7 @@ TEST(net_relay_one_session_per_key_and_as_many_as_it_takes)
 	bool counted = false;
 	for(const RelayKeyUsage &u : usage)
 	{
-		if(u.hash == RelayAccessKeyHash(ann))
+		if(u.account == RelayAccessKeyHash(ann))
 			counted = u.sessions == 1 && u.seconds >= 1 && u.bytes_from_host > 0 && u.last_used > 0;
 	}
 	CHECK(counted);
@@ -7013,7 +7013,7 @@ TEST(net_relay_takes_only_hosts_with_its_access_keys)
 	CHECK(WaitFor([&] {
 		for(const RelayKeyUsage &u : r.relay->Usage())
 		{
-			if(u.hash == RelayAccessKeyHash(alex) && u.sessions == 1)
+			if(u.account == RelayAccessKeyHash(alex) && u.sessions == 1)
 				return true;
 		}
 		return false;
@@ -7040,6 +7040,177 @@ TEST(net_relay_takes_only_hosts_with_its_access_keys)
 	std::lock_guard<std::mutex> lock(r.mutex);
 	for(const std::string &line : r.logs)
 		CHECK(line.find(alex) == std::string::npos && line.find(sam) == std::string::npos);
+}
+
+/**
+ * A signed supporter key as the tests make it: what the payload says stands for what the
+ * project's verifier would find ("ok:<id>", "old:<id>" for one that ran out), and the signature
+ * is not looked at. The relay sees only what the check says.
+ */
+static std::string FakeSupporterKey(const std::string &payload)
+{
+	const std::string sig(64, 's');
+	return "psrpt-s1." + Base64UrlEncode(reinterpret_cast<const uint8_t *>(payload.data()), payload.size()) + "."
+		+ Base64UrlEncode(reinterpret_cast<const uint8_t *>(sig.data()), sig.size());
+}
+
+static RelayKeyCheck FakeSupporterCheck(const std::string &key)
+{
+	RelayKeyCheck check;
+	const size_t prefix = std::strlen("psrpt-s1.");
+	const size_t dot = key.find('.', prefix);
+	std::vector<uint8_t> raw;
+	if(key.compare(0, prefix, "psrpt-s1.") != 0 || dot == std::string::npos || !Base64UrlDecode(key.substr(prefix, dot - prefix), raw))
+		return check;
+	const std::string payload(raw.begin(), raw.end());
+	if(payload.compare(0, 3, "ok:") == 0)
+	{
+		check.valid = true;
+		check.id = payload.substr(3);
+	}
+	else if(payload.compare(0, 4, "old:") == 0)
+	{
+		check.refusal = TrunkRefusal::KeyExpired;
+		check.id = payload.substr(4);
+	}
+	return check;
+}
+
+TEST(relay_key_forms)
+{
+	// Plain keys of a relay's own list, as before
+	const std::string plain = MakeRelayAccessKey();
+	CHECK(ValidRelayAccessKey(plain) && !IsSupporterKey(plain));
+	CHECK(!ValidRelayAccessKey("short") && !ValidRelayAccessKey(std::string(65, 'a')));
+	// Signed supporter keys: "psrpt-s1." payload "." signature, base64url
+	const std::string signed_key = FakeSupporterKey("{\"v\":1,\"id\":\"0123456789abcdef\",\"exp\":1798761600}");
+	CHECK(IsSupporterKey(signed_key) && ValidRelayAccessKey(signed_key));
+	CHECK(signed_key.size() < 200);
+	CHECK(!IsSupporterKey("psrpt-s1."));
+	CHECK(!IsSupporterKey("psrpt-s1.abc"));
+	CHECK(!IsSupporterKey("psrpt-s1.abc."));
+	CHECK(!IsSupporterKey("psrpt-s1..abc"));
+	CHECK(!IsSupporterKey("psrpt-s1.a+c.abc"));
+	CHECK(!IsSupporterKey("psrpt-s2.abc.abc"));
+	CHECK(!IsSupporterKey("psrpt-s1." + std::string(200, 'a') + "." + std::string(60, 'b')));
+	CHECK(!ValidRelayAccessKey("psrpt-s1.abc.ab=c"));
+	// It travels in a relay's link like a plain key
+	RelayLink link;
+	link.host = "relay.example.net";
+	link.port = 9410;
+	Key pub{};
+	CHECK(MakeRelayKeyPair(link.identity, pub));
+	link.identity = pub;
+	link.access = signed_key;
+	RelayLink back;
+	CHECK(DecodeRelayLink(EncodeRelayLink(link), back, nullptr));
+	CHECK(back.access == signed_key);
+	// Until coplay's verifier comes in, the check with the project's key lets nothing in
+	Key project{};
+	CHECK(!CheckSupporterKey(signed_key, project, 1).valid);
+	CHECK(!CheckSupporterKey(plain, project, 1).valid);
+}
+
+TEST(net_relay_takes_signed_supporter_keys)
+{
+	const std::string plain = MakeRelayAccessKey();
+	const std::string ann = FakeSupporterKey("ok:00000000000000a1");
+	const std::string ben = FakeSupporterKey("ok:00000000000000b2");
+	const std::string gone = FakeSupporterKey("ok:00000000000000c3");
+	TestRelay r(false, [&](RelayConfig &c) {
+		c.open = false;
+		c.access_keys = { { RelayAccessKeyHash(plain), "friend" } };
+		c.check_supporter_key = FakeSupporterCheck;
+		c.revoked_supporter_ids = { "00000000000000c3" };
+	});
+
+	// Turned away, and told why: one that ran out, one whose signature does not hold, one revoked
+	{
+		TestHost old(4, {}, [&](HostConfig &c) { c.relay = r.Link(FakeSupporterKey("old:00000000000000d4")); });
+		CHECK(WaitFor([&] { return old.host->Reach().relay == RelayState::Failed; }, 3000));
+		CHECK(old.host->Reach().relay_refusal == static_cast<uint8_t>(TrunkRefusal::KeyExpired));
+	}
+	{
+		TestHost forged(4, {}, [&](HostConfig &c) { c.relay = r.Link(FakeSupporterKey("forged")); });
+		CHECK(WaitFor([&] { return forged.host->Reach().relay == RelayState::Failed; }, 3000));
+		CHECK(forged.host->Reach().relay_refusal == static_cast<uint8_t>(TrunkRefusal::KeyRefused));
+	}
+	{
+		TestHost revoked(4, {}, [&](HostConfig &c) { c.relay = r.Link(gone); });
+		CHECK(WaitFor([&] { return revoked.host->Reach().relay == RelayState::Failed; }, 3000));
+		CHECK(revoked.host->Reach().relay_refusal == static_cast<uint8_t>(TrunkRefusal::KeyRefused));
+	}
+
+	// A valid one: in, next to a host with a plain key of the relay's list
+	auto ap = HostWithRelay(r, 4, [&](HostConfig &c) { c.relay = r.Link(ann); });
+	TestHost &a = *ap;
+	auto pp = HostWithRelay(r, 4, [&](HostConfig &c) { c.relay = r.Link(plain); });
+	CHECK(r.relay->Status().sessions == 2);
+	TestGuest g(r.InviteFor(a), "Ann's friend");
+	CHECK(g.Connect());
+	CHECK(WaitFor([&] { return a.host->Guests().size() == 1; }, 2000));
+
+	// One session per supporter key at a time, as with plain keys
+	{
+		TestHost again(4, {}, [&](HostConfig &c) { c.relay = r.Link(ann); });
+		CHECK(WaitFor([&] { return again.host->Reach().relay == RelayState::Failed; }, 3000));
+		CHECK(again.host->Reach().relay_refusal == static_cast<uint8_t>(TrunkRefusal::Busy));
+	}
+
+	// Its use is counted under its id, never under the key
+	SleepMs(1200);
+	bool counted = false;
+	for(const RelayKeyUsage &u : r.relay->Usage())
+	{
+		CHECK(u.account.find(ann) == std::string::npos);
+		if(u.account == "id:00000000000000a1")
+			counted = u.sessions == 1 && u.seconds >= 1 && u.bytes_from_host > 0 && u.bytes_to_guests > 0;
+	}
+	CHECK(counted);
+
+	// Another id revoked changes nothing for it; its own ends the session at once
+	r.relay->SetRevokedSupporterIds({ "00000000000000c3", "00000000000000b2" });
+	SleepMs(300);
+	CHECK(a.host->Reach().relay == RelayState::Ok && a.host->Guests().size() == 1);
+	r.relay->SetRevokedSupporterIds({ "00000000000000c3", "00000000000000a1" });
+	CHECK(WaitFor([&] { return a.host->Reach().relay == RelayState::Failed; }, 3000));
+	CHECK(a.host->Reach().relay_refusal == static_cast<uint8_t>(TrunkRefusal::KeyRefused));
+	CHECK(WaitFor([&] { return a.host->Guests().empty(); }, 2000));
+	// The host with the plain key goes on; the plain keys read again leave the revocations as they are
+	CHECK(pp->host->Reach().relay == RelayState::Ok);
+	r.relay->SetAccess(false, { { RelayAccessKeyHash(plain), "friend" } });
+	SleepMs(300);
+	CHECK(pp->host->Reach().relay == RelayState::Ok);
+	{
+		TestHost still(4, {}, [&](HostConfig &c) { c.relay = r.Link(ann); });
+		CHECK(WaitFor([&] { return still.host->Reach().relay == RelayState::Failed; }, 3000));
+		CHECK(still.host->Reach().relay_refusal == static_cast<uint8_t>(TrunkRefusal::KeyRefused));
+	}
+	// Revoked no longer (b2 was taken back a moment ago, and is not now): in
+	auto bp = HostWithRelay(r, 4, [&](HostConfig &c) { c.relay = r.Link(ben); });
+	CHECK(bp->host->Reach().relay == RelayState::Ok);
+
+	// The keys themselves never go into the relay's log
+	std::lock_guard<std::mutex> lock(r.mutex);
+	for(const std::string &line : r.logs)
+		CHECK(line.find(ann) == std::string::npos && line.find(plain) == std::string::npos);
+}
+
+TEST(net_relay_without_the_project_key_takes_no_signed_keys)
+{
+	// A relay of one's own, started without the project's public key: a signed key is just unknown
+	TestRelay r(false, [](RelayConfig &c) { c.open = false; });
+	TestHost h(4, {}, [&](HostConfig &c) { c.relay = r.Link(FakeSupporterKey("ok:00000000000000a1")); });
+	CHECK(WaitFor([&] { return h.host->Reach().relay == RelayState::Failed; }, 3000));
+	CHECK(h.host->Reach().relay_refusal == static_cast<uint8_t>(TrunkRefusal::KeyRefused));
+	// A check that says valid but names no id lets nobody in either: there is nothing to count it under
+	TestRelay odd(false, [](RelayConfig &c) {
+		c.open = false;
+		c.check_supporter_key = [](const std::string &) { RelayKeyCheck k; k.valid = true; return k; };
+	});
+	TestHost o(4, {}, [&](HostConfig &c) { c.relay = odd.Link(FakeSupporterKey("ok:")); });
+	CHECK(WaitFor([&] { return o.host->Reach().relay == RelayState::Failed; }, 3000));
+	CHECK(o.host->Reach().relay_refusal == static_cast<uint8_t>(TrunkRefusal::KeyRefused));
 }
 
 TEST(net_relay_guest_hello_sent_again_does_not_move_its_stream)

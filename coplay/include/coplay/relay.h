@@ -75,6 +75,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -193,8 +194,35 @@ bool RelayAgree(const Key &own_private, const Key &other_public, Key &shared);
 
 /** A new access key: 16 random bytes, base64url. */
 std::string MakeRelayAccessKey();
-/** What may be an access key: 16 to 64 characters of base64url. */
+/**
+ * What may be an access key: a plain one of the relay's own list (16 to 64 characters of
+ * base64url), or a signed supporter key ("psrpt-s1." payload "." signature, base64url).
+ */
 bool ValidRelayAccessKey(const std::string &text);
+/** Whether a key is in the form of a signed supporter key (it says nothing about its signature). */
+bool IsSupporterKey(const std::string &text);
+
+/**
+ * What the check of a signed supporter key says. Signed keys are the project's: one key a
+ * supporter uses everywhere, made with the project's key tool and checked with its public key,
+ * so that a relay needs no list of them (only of the ones revoked).
+ */
+struct RelayKeyCheck
+{
+	bool valid = false;
+	/** Why not: KeyRefused (malformed, wrong signature, unknown version) or KeyExpired. */
+	TrunkRefusal refusal = TrunkRefusal::KeyRefused;
+	/** The key's id (16 hex digits): what its use is counted under, and what a revocation names. */
+	std::string id;
+};
+/** Checks a signed supporter key; see RelayConfig::check_supporter_key. */
+using RelayKeyChecker = std::function<RelayKeyCheck(const std::string &key)>;
+/**
+ * The check with the project's public key (Ed25519, 32 bytes): the place where coplay's verifier
+ * of supporter keys (supporter.h) comes in. Until it does, it reads the key's form only and lets no
+ * key in ("not checked").
+ */
+RelayKeyCheck CheckSupporterKey(const std::string &key, const Key &public_key, uint64_t now_unix);
 /** What a relay keeps of an access key: SHA-256 of it, base64url. The key itself is not needed. */
 std::string RelayAccessKeyHash(const std::string &key);
 struct RelayAccessKey
@@ -209,7 +237,8 @@ struct RelayAccessKey
 /** What sessions with one access key used (since the relay started): for its owner, not for a log. */
 struct RelayKeyUsage
 {
-	std::string hash;
+	/** Whose: a plain key's hash, or "id:" and the id of a signed supporter key. */
+	std::string account;
 	uint64_t sessions = 0;
 	/** Connected, in seconds. */
 	uint64_t seconds = 0;
@@ -253,6 +282,14 @@ struct RelayConfig
 	bool open = false;
 	/** Otherwise only hosts with one of these; see Relay::SetAccess(). */
 	std::vector<RelayAccessKey> access_keys;
+	/**
+	 * And hosts with a signed supporter key this says is valid (CheckSupporterKey() with the
+	 * project's public key); empty: no signed keys are taken. Called on the relay's thread, at
+	 * most a few dozen times a second.
+	 */
+	RelayKeyChecker check_supporter_key;
+	/** Ids of signed supporter keys that were revoked; see Relay::SetRevokedSupporterIds(). */
+	std::vector<std::string> revoked_supporter_ids;
 	/** Guests in a web browser: enabled, the port they share (0: one of their own each), STUN servers. */
 	WebConfig web;
 	/** Makes the WebRTC side instead of CreateWebGateway(). For tests. */
@@ -319,6 +356,11 @@ class Relay
 		 * out lets no new session in; the one that runs goes on until it ends.
 		 */
 		void SetAccess(bool open, const std::vector<RelayAccessKey> &keys);
+		/**
+		 * Signed supporter keys that were revoked, by id: no new session with them, and the one
+		 * that runs ends at once.
+		 */
+		void SetRevokedSupporterIds(const std::vector<std::string> &ids);
 		/** What the sessions of each access key used since the start. */
 		std::vector<RelayKeyUsage> Usage();
 
@@ -392,7 +434,7 @@ class Relay
 			uint64_t rx_ms = 0;
 			/** When the trunk went quiet, for letting the guests go; 0 while it is up. */
 			uint64_t down_ms = 0;
-			/** The access key it came with (RelayAccessKeyHash()); empty: none. */
+			/** Whose key it came with (RelayKeyUsage::account); empty: none (an open relay). */
 			std::string access;
 			uint64_t counted_ms = 0;
 			// The invite's key, from the host's keepalives
@@ -467,8 +509,15 @@ class Relay
 		Peer *FindByWebPeer(uint64_t web_peer);
 		Peer *NewPeer(Session &s, uint64_t now_ms);
 		void SetSecret(Session &s, const Secret &secret);
-		/** Whether an access key lets a new session in now, and why not. */
-		bool AccessAllows(const std::string &hash, uint64_t now_unix, TrunkRefusal &refusal) const;
+		/**
+		 * Whether a host's access key lets a new session in now, and why not. account: whose use
+		 * it is counted as (a plain key's hash, "id:" and a signed key's id; empty on an open relay).
+		 */
+		bool Admit(const std::string &key, uint64_t now_unix, std::string &account, TrunkRefusal &refusal) const;
+		/** Whether the session of this account may no longer run (its key was revoked). */
+		bool AccountRevoked(const std::string &account) const;
+		/** Ends every session whose key was revoked, and tells its host. */
+		void EndRevokedSessions(Deferred &d);
 		/** Counts a session's connected time to its key. */
 		void CountTime(Session &s, uint64_t now_ms);
 
@@ -493,6 +542,7 @@ class Relay
 		// Who may use the relay (SetAccess())
 		bool open = false;
 		std::map<std::string, RelayAccessKey> access; // by hash
+		std::set<std::string> revoked_ids;
 		std::map<std::string, RelayKeyUsage> usage;   // by hash
 		/** Hellos of hosts worked on in the current second: each costs a key agreement. */
 		uint32_t handshakes = 0;
