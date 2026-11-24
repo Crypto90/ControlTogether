@@ -697,6 +697,30 @@ FocusScope {
         onFriendsRequested: streamMenu.friendsRequested()
     }
 
+    // ------------------------------------------------------------ who makes this, quietly above the dock
+
+    Label {
+        id: madeBy
+        visible: !streamMenu.narrow
+        x: streamMenu.margin + 6
+        y: dock.y - height - 8
+        width: Math.min(implicitWidth, dock.room - 12)
+        elide: Text.ElideRight
+        opacity: 0.85 * streamMenu.reveal
+        textFormat: Text.StyledText
+        font.pixelSize: 12
+        color: C.Theme.textDim
+        linkColor: C.Theme.headingSoft
+        text: qsTr("PSRemotePlayTogether %1 · powered by %2 · %3").arg(Qt.application.version)
+              .arg("<a href=\"https://gamernova.net/\">GamerNova.net</a>")
+              .arg("<a href=\"https://ko-fi.com/crypto90\"><font color=\"#ff8a87\">♥ Support</font></a>")
+        onLinkActivated: (link) => Qt.openUrlExternally(link)
+
+        HoverHandler {
+            cursorShape: madeBy.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor
+        }
+    }
+
     // ------------------------------------------------------------ bottom: sound, picture, quality, overlays
 
     Rectangle {

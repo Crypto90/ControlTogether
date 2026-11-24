@@ -32,6 +32,7 @@
 #include "controllermanager.h"
 #include "settings.h"
 
+#include <array>
 #include <atomic>
 #include <memory>
 
@@ -177,6 +178,11 @@ class SdeckHapticsWorker;
 		/** 0 = the port above the sharing port, -1 = any free one for each browser. */
 		int coplay_web_port = 0;
 		int coplay_mix_mode = 0;
+		/** Who plays when one plays at a time (Settings::GetCoPlayControl()). */
+		QVariantMap coplay_control;
+		/** The supporter key if it is valid now, and the name of one's room link (docs/supporters.md). */
+		QString coplay_supporter_key;
+		QString coplay_room_name;
 		/** The player's picture as image file bytes; shown to the others and in the overlay. */
 		QByteArray coplay_avatar;
 		// Talking to and seeing the other players
@@ -282,6 +288,15 @@ class StreamSession : public QObject
 	Q_PROPERTY(bool coplayReachGood READ GetCoPlayReachGood NOTIFY CoPlayChanged)
 	Q_PROPERTY(QVariantList coplayPlayers READ GetCoPlayPlayers NOTIFY CoPlayChanged)
 	Q_PROPERTY(int coplayMixMode READ GetCoPlayMixMode WRITE SetCoPlayMixMode NOTIFY CoPlayChanged)
+	/**
+	 * Who plays when one plays at a time: has (the host says), policy (0 whoever picks up, 1 the
+	 * host decides, 2 taking turns), holder and next (slots, -1 none), turnMs, leftMs as of `at`
+	 * (ms since the epoch), paused, mayPass, skipAbsent, noSystemButtons, order (slots), you (own
+	 * slot), and for the host hostTakesTurns.
+	 */
+	Q_PROPERTY(QVariantMap coplayControl READ GetCoPlayControl NOTIFY CoPlayChanged)
+	/** Supporters: the address of one's room link while it leads to this session; empty otherwise. */
+	Q_PROPERTY(QString coplayRoomLink READ GetCoPlayRoomLink NOTIFY CoPlayChanged)
 	/** The host: how many friends may be in at once, changed while the session runs (1 to 8). */
 	Q_PROPERTY(int coplayMaxGuests READ GetCoPlayMaxGuests WRITE SetCoPlayMaxGuests NOTIFY CoPlayChanged)
 	Q_PROPERTY(bool coplayVideoEnabled READ GetCoPlayVideoEnabled WRITE SetCoPlayVideoEnabled NOTIFY CoPlayChanged)
@@ -598,6 +613,8 @@ class StreamSession : public QObject
 		/** The name the others know us by. */
 		QString CoPlayOwnName() const;
 		void CoPlayOnSharingStarted();
+		/** Supporters: tells the room links where one's room link leads now (the current invite). */
+		void CoPlayUpdateRoomLink();
 		QString CoPlayInviteFor(const QString &host) const;
 		void CoPlayOnHaptics(uint8_t *buf, size_t buf_size);
 		// A console on a capture card: the guests get the card's picture and sound
@@ -700,6 +717,16 @@ class StreamSession : public QObject
 		bool GetCoPlayReachGood() const;
 		QVariantList GetCoPlayPlayers() const;
 		int GetCoPlayMixMode() const;
+		QVariantMap GetCoPlayControl() const;
+		QString GetCoPlayRoomLink() const;
+		/** The host's choices about who plays, applied to the session. */
+		void CoPlayApplyControl(const QVariantMap &choices);
+		/** Taking turns: tells this player half a minute before their turn begins. */
+		void CoPlayArmTurnNotice();
+		/** A new session key is in use: the invites, the public room, and who wants to know. */
+		void CoPlayUseSecret(const std::array<uint8_t, 16> &secret); // a coplay::Secret
+		/** Empties the chat (a new group). */
+		void CoPlayClearChat();
 		void SetCoPlayMixMode(int mode);
 		int GetCoPlayMaxGuests() const;
 		void SetCoPlayMaxGuests(int max_guests);
@@ -708,6 +735,11 @@ class StreamSession : public QObject
 		 * in any more; who is in stays. The new key is kept for later sessions (CoPlayNewKey).
 		 */
 		Q_INVOKABLE void coplayNewInvite();
+		/**
+		 * Host: starts over with a new group while the game goes on: a new invite, everybody
+		 * leaves (they are told the session has ended), the chat starts empty.
+		 */
+		Q_INVOKABLE void coplayStartOver();
 		bool GetCoPlayVideoEnabled() const;
 		bool GetCoPlayKeyMouseAllowed() const;
 		bool GetCoPlayKeyMouse() const;
@@ -794,6 +826,20 @@ class StreamSession : public QObject
 		/** A picture of the game (a small JPEG) for the list of public rooms. */
 		void CoPlayRoomPicture(const QByteArray &jpeg);
 		Q_INVOKABLE void coplaySetCanControl(int slot, bool allowed);
+		/** Host: who plays, any of policy, mayPass, turnMinutes, hostTakesTurns, skipAbsent, guestSystemButtons. */
+		Q_INVOKABLE void coplaySetControl(const QVariantMap &choices);
+		/** Host: this player plays now (a new turn). Guest in control: hands it to that player (0: the host). */
+		Q_INVOKABLE void coplayGiveControl(int slot);
+		/** Taking turns: the own turn ends, or for the host, the current one. */
+		Q_INVOKABLE void coplayEndTurn();
+		/** Host, taking turns: the clock stands still, or runs again. */
+		Q_INVOKABLE void coplayPauseTurns(bool paused);
+		/** Host, taking turns: more minutes for the current turn. */
+		Q_INVOKABLE void coplayExtendTurn(int minutes);
+		/** Host, taking turns: moves a player earlier (-1) or later (+1) in the order. */
+		Q_INVOKABLE void coplayMoveInTurns(int slot, int delta);
+		/** Host, taking turns: the order, by place; who it leaves out keeps their order after it. */
+		Q_INVOKABLE void coplaySetTurnOrder(const QVariantList &places);
 		Q_INVOKABLE void coplayCopyInvite();
 		Q_INVOKABLE void coplayCopyInviteLan();
 		Q_INVOKABLE void coplayCopyInvitePublic();

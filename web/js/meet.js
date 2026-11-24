@@ -6,8 +6,9 @@
 
 import { Reader, Writer, base64UrlDecode, base64UrlEncode, hex } from './bytes.js';
 import { PROTOCOL_VERSION } from './proto.js';
+import { DEFAULT_MEET_URL } from './servers.js';
 
-export const DEFAULT_MEET_URL = 'https://gamernova.net/api/psrpt_meet.php';
+export { DEFAULT_MEET_URL };
 
 const NOTE_MAGIC = 0x57;
 const NOTE_VERSION = 1;

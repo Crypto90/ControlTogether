@@ -60,6 +60,13 @@ const PSRPT_FRIENDS_CORS = '';
  * taken, the one the proxy added. Only ever used for the counters below, never stored.
  */
 const PSRPT_FRIENDS_CLIENT_HEADER = '';
+/**
+ * Web pages that may use this server from a browser, comma-separated origins such as
+ * 'https://example.org'. Empty: every page. A browser says which page a request comes from
+ * ("Origin"); one from any other page is refused with 403. The app sends no Origin and is never
+ * refused by this. Another project's page (a fork) is meant to use a friends server of its own.
+ */
+const PSRPT_FRIENDS_ORIGINS = '';
 /** The ban list, one fingerprint per line. Empty: banned.txt in the data folder. */
 const PSRPT_FRIENDS_BANNED = '';
 
@@ -2026,6 +2033,19 @@ if (PHP_SAPI === 'cli') {
     }
     fwrite(STDERR, "php psrpt_friends.php sweep    removes what has expired (the web server runs everything else)\n");
     exit(2);
+}
+
+// A page that is not on the list, if there is one (the app sends no Origin)
+$origins = trim((string) psrpt_friends_setting('PSRPT_FRIENDS_ORIGINS'));
+$origin = $_SERVER['HTTP_ORIGIN'] ?? null;
+if ($origins !== '' && is_string($origin)) {
+    $allowed = false;
+    foreach (explode(',', $origins) as $one) {
+        $allowed = $allowed || strcasecmp(rtrim(trim($one), '/'), $origin) === 0;
+    }
+    if (!$allowed) {
+        psrpt_friends_fail('origin', 403);
+    }
 }
 
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';

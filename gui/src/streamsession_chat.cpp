@@ -75,6 +75,16 @@ void StreamSession::CoPlayChatFini()
 	coplay_chat = nullptr;
 }
 
+void StreamSession::CoPlayClearChat()
+{
+	if(!coplay_chat)
+		return;
+	const bool previews = coplay_chat->previews;
+	*coplay_chat = CoPlayChatState();
+	coplay_chat->previews = previews;
+	emit CoPlayChatChanged();
+}
+
 QVariantList StreamSession::GetCoPlayChat() const
 {
 	return coplay_chat ? coplay_chat->messages : QVariantList();

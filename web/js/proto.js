@@ -31,6 +31,8 @@ export const PT = {
   ChatMarkAck: 0x1b,
   /** guest -> host: delete an own message for everybody (u32 seq); sent again until a ChatMark shows it. */
   ChatDeleteUp: 0x1c,
+  /** guest -> host: the player in control hands it on (controlUpFrame); sent a few times, acted on once. */
+  ControlUp: 0x1d,
   Video: 0x20,
   Audio: 0x21,
   Haptics: 0x22,
@@ -91,6 +93,8 @@ export const PARTICIPANT_KEY_MOUSE = 1 << 4;
 export const PARTICIPANT_MAY_WAKE = 1 << 5;
 /** Joined from a web browser, without the app. A host older than 0.5.3 does not say it. */
 export const PARTICIPANT_WEB = 1 << 6;
+/** Supports the project: the host checked the player's supporter key. A heart. */
+export const PARTICIPANT_SUPPORTER = 1 << 7;
 
 /** Asks the host to wake its sleeping console. */
 export function wakeFrame() {
@@ -293,7 +297,75 @@ export function readState(payload) {
     p.maySleep = (p.flags & PARTICIPANT_MAY_SLEEP) !== 0;
     s.participants.push(p);
   }
-  return r.ok ? s : null;
+  if (!r.ok) return null;
+  s.control = readControl(r);
+  return s.control ? s : null;
+}
+
+// ------------------------------------------------------------------ who plays, one at a time
+//
+// coplay/include/coplay/protocol.h (TurnPolicy, ControlState, ControlRequest). Sent after the
+// players of the session state; a host that does not know it sends none: whoever picks up plays.
+
+/** No player: nobody in control, nobody next. */
+export const NO_SLOT = 0xff;
+/** Whoever picks up while the player in control rests. */
+export const TURN_PICK_UP = 0;
+/** The host says who plays; with CONTROL_MAY_PASS that player may hand it on. */
+export const TURN_HOST_PICKS = 1;
+/** Everybody in turn, each for turnMs, or until they pass it on. */
+export const TURN_TURNS = 2;
+export const CONTROL_MAY_PASS = 1 << 0;
+export const CONTROL_PAUSED = 1 << 1;
+/** The guests' PS and Share (Create) buttons do not reach the console. */
+export const CONTROL_NO_SYSTEM_BUTTONS = 1 << 2;
+export const CONTROL_SKIP_ABSENT = 1 << 3;
+/** How long a player has to pick up before their turn passes on (CONTROL_SKIP_ABSENT). */
+export const TURN_PICK_UP_MS = 60000;
+/** The next player is told this long before their turn. */
+export const TURN_NOTICE_MS = 30000;
+export const CONTROL_PASS_TO = 1;
+export const CONTROL_END_TURN = 2;
+
+function noControl(has) {
+  return { has, policy: TURN_PICK_UP, flags: 0, holder: NO_SLOT, next: NO_SLOT, turnMs: 0, leftMs: 0, order: [],
+    mayPass: false, paused: false, noSystemButtons: false, skipAbsent: false };
+}
+
+/** What follows the players: who plays, or null if it is broken. */
+function readControl(r) {
+  if (r.remaining === 0) return noControl(false);
+  const c = noControl(true);
+  const policy = r.u8();
+  c.flags = r.u8();
+  c.holder = r.u8();
+  c.next = r.u8();
+  c.turnMs = r.u32();
+  c.leftMs = r.u32();
+  const count = r.u8();
+  if (!r.ok || count > MAX_GUESTS + 1) return null;
+  for (let i = 0; i < count; i++) c.order.push(r.u8());
+  if (!r.ok) return null;
+  if (policy <= TURN_TURNS) c.policy = policy;
+  else {
+    // A way of choosing that comes later: as far as this page can tell, whoever picks up
+    c.holder = c.next = NO_SLOT;
+  }
+  c.mayPass = (c.flags & CONTROL_MAY_PASS) !== 0;
+  c.paused = (c.flags & CONTROL_PAUSED) !== 0;
+  c.noSystemButtons = (c.flags & CONTROL_NO_SYSTEM_BUTTONS) !== 0;
+  c.skipAbsent = (c.flags & CONTROL_SKIP_ABSENT) !== 0;
+  return c;
+}
+
+/** Hands control on (CONTROL_PASS_TO, to a slot, 0 the host) or ends the own turn (CONTROL_END_TURN). */
+export function controlUpFrame(seq, action, slot = 0) {
+  const w = new Writer(5);
+  w.u8(PT.ControlUp);
+  w.u16(seq & 0xffff);
+  w.u8(action);
+  w.u8(slot & 0xff);
+  return w.done();
 }
 
 /** The touchpad's size as the console counts it. */

@@ -26,6 +26,8 @@ const INPUT_BURST_SPACING_MS = 4;
 const HOST_TIMEOUT_MS = 6000;
 const CHAT_RESEND_MS = 400;
 const CHAT_GIVE_UP_MS = 20000;
+/** A request to hand control on goes out again after this long, a few times. */
+const CONTROL_RESEND_MS = 120;
 
 /** Why joining did not work, in words for the person in front of the screen. */
 export class JoinError extends Error {
@@ -115,6 +117,9 @@ export class Session {
     this.readFirstMs = 0;
     this.reactionsOut = [];
     this.deletesOut = [];
+    /** Handing control on: sent a few times, until the state shows it is done. */
+    this.controlSeq = 0;
+    this.controlOut = null;
     this.timer = 0;
     this.abort = new AbortController();
     this.stats = { packets: 0, bytes: 0, audioFrames: 0 };
@@ -492,6 +497,27 @@ export class Session {
     this.send(P.chatDeleteUpFrame(seq));
   }
 
+  /**
+   * While this player is in control: hands it to another player (0: back to the host), where the
+   * host lets them (TURN_HOST_PICKS with CONTROL_MAY_PASS).
+   */
+  passControl(slot) {
+    this.sendControl(P.CONTROL_PASS_TO, slot);
+  }
+
+  /** While it is this player's turn (TURN_TURNS): ends it, the next player's begins. */
+  endTurn() {
+    this.sendControl(P.CONTROL_END_TURN, 0);
+  }
+
+  sendControl(action, slot) {
+    if (!this.connected || this.closed) return;
+    this.controlSeq = (this.controlSeq + 1) & 0xffff;
+    const payload = P.controlUpFrame(this.controlSeq, action, slot);
+    this.controlOut = { payload, left: 3, lastMs: nowMs() };
+    this.send(payload);
+  }
+
   /** Whether this player has given that reaction to a message, as the host last said. */
   reacted(seq, emoji) {
     const kinds = this.chatMarks.reactions.get(seq);
@@ -501,6 +527,12 @@ export class Session {
 
   /** Reactions and the read mark again, until the host's marks show them. */
   resendMarks(now) {
+    // Handing control on, a few times: the host acts on it once
+    if (this.controlOut && this.controlOut.left > 0 && now - this.controlOut.lastMs >= CONTROL_RESEND_MS) {
+      this.controlOut.left--;
+      this.controlOut.lastMs = now;
+      this.send(this.controlOut.payload);
+    }
     // Deleting, until the host's mark shows it (or given up like a message)
     this.deletesOut = this.deletesOut.filter((o) => now - o.firstMs <= CHAT_GIVE_UP_MS);
     for (const o of this.deletesOut) {
@@ -552,7 +584,10 @@ export class Session {
         if (!s) break;
         if (this.haveState && ((s.seq - this.state.seq) | 0) <= 0) break;
         this.haveState = true;
+        // When it came, so that a turn's clock can be counted down from it
+        s.receivedMs = nowMs();
         this.state = s;
+        if (this.controlOut && this.welcome && s.control.holder !== this.welcome.slot) this.controlOut = null;
         for (const p of s.participants) this.wantBlob(p.avatar);
         if (this.h.onState) this.h.onState(s);
         break;

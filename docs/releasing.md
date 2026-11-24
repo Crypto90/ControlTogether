@@ -199,8 +199,20 @@ AppImage is for the machine's own architecture.
 Friends can join from a web browser ([web-guests.md](web-guests.md)). The page
 they open is the folder `web/`: static files, nothing to build.
 `.github/workflows/pages.yml` publishes it to GitHub Pages at
-`https://crypto90.github.io/PSRemotePlayTogether/`, the address the app's
-**Web browser** invites lead to unless a host enters another one.
+`https://crypto90.github.io/PSRemotePlayTogether/`. Since 0.7.0 the app's
+**Web browser** invites lead to `https://play.gamernova.net/` (`PSRPT_PAGE_URL`,
+`web/js/servers.js`) unless a host enters another address: the GamerNova edge
+(BunkerWeb) passes that name on to the same GitHub Pages folder, so the page is
+published in one place only and never differs between the two addresses. Links of
+apps before 0.7.0 keep leading to the GitHub address, which stays.
+
+The two addresses are two origins: what a browser keeps for the page (its friends
+identity, recent sessions, settings) is kept apart for each. Somebody who moves from
+one to the other brings their friends along with **Link another device** or a backup.
+
+Both origins are on the list of pages that may use the servers on gamernova.net
+(`api/psrpt_*.config.php` there). A new address of the page has to go on that list
+before the app leads anybody to it.
 
 It is published whenever `web/` changes on `main` (and by hand: Actions → Web
 page → Run workflow). Hosts run released versions, the page is always the

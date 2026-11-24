@@ -57,7 +57,11 @@ declare(strict_types=1);
 
 // ------------------------------------------------------------------ settings
 //
-// Each one can also be set as an environment variable of the same name.
+// Each one can also be set as an environment variable of the same name, or in a file
+// psrpt_rooms.config.php next to this one that returns them as an array, for example
+//     <?php return ['PSRPT_ROOMS_DIR' => '/var/lib/psrpt-rooms', 'PSRPT_ROOMS_PER_ADDRESS' => 4];
+// (an environment variable wins over the file, the file over the value here), so that this file
+// can be replaced by a newer one as it is.
 
 /** Folder for the rooms. Empty: "psrpt-rooms" in the system's temporary folder. Must not be reachable from the web. */
 const PSRPT_ROOMS_DIR = '';
@@ -80,11 +84,50 @@ const PSRPT_ROOMS_FACE_MAX = 8192;
  * page only, empty for none (when a reverse proxy adds it already).
  */
 const PSRPT_ROOMS_CORS = '';
+/**
+ * Web pages that may use this list from a browser, comma-separated origins such as
+ * 'https://example.org'. Empty: every page. A browser says which page a request comes from
+ * ("Origin"); one from any other page is refused with 403. The app sends no Origin and is never
+ * refused by this. Another project's page (a fork) is meant to use a list of its own.
+ */
+const PSRPT_ROOMS_ORIGINS = '';
+/**
+ * Rooms that one address may have on the list at the same time; 0: no limit. Keeps one address
+ * from filling the list. Counted under a keyed hash of the address that changes every day and
+ * goes with the room; the address itself is written nowhere. Behind a reverse proxy name the
+ * header with the client's address in PSRPT_ROOMS_CLIENT_HEADER, or everybody counts as one.
+ */
+const PSRPT_ROOMS_PER_ADDRESS = 0;
+/** The header a reverse proxy passes the client's address in ('X-Forwarded-For', 'X-Real-IP'); empty: the connection's own. */
+const PSRPT_ROOMS_CLIENT_HEADER = '';
 
-function psrpt_rooms_setting(string $name, $default)
+/** The settings of psrpt_rooms.config.php next to this file, if there is one. */
+function psrpt_rooms_config(): array
+{
+    static $config = null;
+    if ($config === null) {
+        $file = __DIR__ . DIRECTORY_SEPARATOR . 'psrpt_rooms.config.php';
+        $read = is_file($file) ? include $file : [];
+        $config = is_array($read) ? $read : [];
+    }
+    return $config;
+}
+
+/** A setting from the environment, the config file or the default; '' when none of them has it. */
+function psrpt_rooms_raw_setting(string $name): string
 {
     $value = getenv($name);
     if ($value === false || $value === '') {
+        $config = psrpt_rooms_config();
+        $value = isset($config[$name]) && is_scalar($config[$name]) ? (string) $config[$name] : '';
+    }
+    return $value;
+}
+
+function psrpt_rooms_setting(string $name, $default)
+{
+    $value = psrpt_rooms_raw_setting($name);
+    if ($value === '') {
         return $default;
     }
     return is_int($default) ? max(1, (int) $value) : $value;
@@ -93,9 +136,65 @@ function psrpt_rooms_setting(string $name, $default)
 /** How often a host sends a picture, 0 for never; unlike the other numbers this one may be 0. */
 function psrpt_rooms_preview_ms(): int
 {
-    $value = getenv('PSRPT_ROOMS_PREVIEW_MS');
-    $ms = ($value === false || $value === '') ? PSRPT_ROOMS_PREVIEW_MS : (int) $value;
+    $value = psrpt_rooms_raw_setting('PSRPT_ROOMS_PREVIEW_MS');
+    $ms = $value === '' ? PSRPT_ROOMS_PREVIEW_MS : (int) $value;
     return $ms <= 0 ? 0 : max(15000, $ms);
+}
+
+/** Rooms one address may list at once, 0 for no limit (may be 0 as well). */
+function psrpt_rooms_per_address(): int
+{
+    $value = psrpt_rooms_raw_setting('PSRPT_ROOMS_PER_ADDRESS');
+    return max(0, $value === '' ? PSRPT_ROOMS_PER_ADDRESS : (int) $value);
+}
+
+/** Whether the request may come in: from the app (no Origin), or from a page on the list. */
+function psrpt_rooms_origin_allowed(): bool
+{
+    $list = trim((string) psrpt_rooms_setting('PSRPT_ROOMS_ORIGINS', PSRPT_ROOMS_ORIGINS));
+    $origin = $_SERVER['HTTP_ORIGIN'] ?? null;
+    if ($list === '' || !is_string($origin)) {
+        return true;
+    }
+    foreach (explode(',', $list) as $allowed) {
+        if (strcasecmp(rtrim(trim($allowed), '/'), $origin) === 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Who announces, for the limit per address: a keyed hash of the client's address that changes
+ * every day (the key is a random file in the folder). IPv6 by its first 64 bits.
+ */
+function psrpt_rooms_announcer(string $dir): string
+{
+    $address = '';
+    $header = (string) psrpt_rooms_setting('PSRPT_ROOMS_CLIENT_HEADER', PSRPT_ROOMS_CLIENT_HEADER);
+    if ($header !== '') {
+        $passed = $_SERVER['HTTP_' . strtoupper(str_replace('-', '_', $header))] ?? '';
+        $list = explode(',', is_string($passed) ? $passed : '');
+        $address = trim((string) end($list));
+    }
+    if (filter_var($address, FILTER_VALIDATE_IP) === false) {
+        $address = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+    }
+    if (filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false) {
+        $address = bin2hex(substr((string) inet_pton($address), 0, 8));
+    }
+    $key_path = $dir . DIRECTORY_SEPARATOR . 'key';
+    $key = @file_get_contents($key_path);
+    if (!is_string($key) || strlen($key) !== 32) {
+        $key = random_bytes(32);
+        $temp = $key_path . '.' . bin2hex(random_bytes(4)) . '.tmp';
+        if (@file_put_contents($temp, $key) === false || !@rename($temp, $key_path)) {
+            @unlink($temp);
+        }
+        $kept = @file_get_contents($key_path);
+        $key = is_string($kept) && strlen($kept) === 32 ? $kept : $key;
+    }
+    return hash_hmac('sha256', gmdate('Y-m-d') . ' ' . $address, $key);
 }
 
 function psrpt_rooms_cors(): void
@@ -231,6 +330,10 @@ function psrpt_rooms_read(string $dir, int $ttl): array
 }
 
 // ------------------------------------------------------------------ the request
+
+if (!psrpt_rooms_origin_allowed()) {
+    psrpt_rooms_answer(403, ['ok' => false, 'error' => 'this page may not use this list: a page of its own runs its own (one PHP file)']);
+}
 
 $ttl = (int) psrpt_rooms_setting('PSRPT_ROOMS_TTL', PSRPT_ROOMS_TTL);
 $poll = (int) psrpt_rooms_setting('PSRPT_ROOMS_POLL_MS', PSRPT_ROOMS_POLL_MS);
@@ -467,6 +570,8 @@ if ($title === null || $title === '' || $host === null || $host === '' || $game 
     psrpt_rooms_answer(400, ['ok' => false, 'error' => 'malformed room']);
 }
 
+$per_address = psrpt_rooms_per_address();
+$by = $existing !== null ? (string) ($existing['by'] ?? '') : ($per_address > 0 ? psrpt_rooms_announcer($dir) : '');
 if ($existing === null) {
     $count = 0;
     foreach (new FilesystemIterator($dir, FilesystemIterator::SKIP_DOTS) as $file) {
@@ -477,6 +582,17 @@ if ($existing === null) {
         if ($count >= $max_rooms) {
             header('Retry-After: 60');
             psrpt_rooms_answer(503, ['ok' => false, 'error' => 'the list is full, try again in a minute']);
+        }
+    }
+    // One address does not fill the list
+    if ($per_address > 0) {
+        $mine = 0;
+        foreach (psrpt_rooms_read($dir, $ttl) as $listed) {
+            $mine += ($listed['by'] ?? '') === $by ? 1 : 0;
+        }
+        if ($mine >= $per_address) {
+            header('Retry-After: 60');
+            psrpt_rooms_answer(429, ['ok' => false, 'error' => 'too many rooms from one address', 'code' => 'rate_limited', 'poll' => $poll, 'preview' => $preview_ms]);
         }
     }
 }
@@ -503,6 +619,9 @@ $room = [
     'created' => $existing !== null ? (int) $existing['created'] : time(),
     't' => time(),
 ];
+if ($by !== '') {
+    $room['by'] = $by;
+}
 $temp = $path . '.' . bin2hex(random_bytes(4)) . '.tmp';
 if (@file_put_contents($temp, json_encode($room, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) === false || !@rename($temp, $path)) {
     @unlink($temp);

@@ -42,6 +42,28 @@ Item {
     // "In control" only says something when not everybody is
     readonly property bool exclusive: shared && (session.coplayMixMode === 1 || session.coplayMixMode === 2)
     readonly property var talking: shared ? session.coplayTalking : ({})
+    /** Who plays when one plays at a time: the turn's clock on that player, "NEXT" on the next. */
+    readonly property var control: shared ? (session.coplayControl || ({})) : ({})
+    readonly property bool turns: shared && session.coplayMixMode === 1 && !!control.has && control.policy === 2
+    readonly property bool turnClock: turns && control.turnMs > 0
+    property real turnNow: Date.now()
+    readonly property real turnLeft: !turnClock ? 0 : control.paused ? control.leftMs
+                                     : Math.max(0, control.leftMs - (turnNow - control.at))
+    function clockText(ms) {
+        const total = Math.ceil(ms / 1000);
+        const h = Math.floor(total / 3600);
+        const m = Math.floor((total % 3600) / 60);
+        const ss = (total % 60 < 10 ? "0" : "") + (total % 60);
+        return h > 0 ? h + ":" + (m < 10 ? "0" : "") + m + ":" + ss : m + ":" + ss;
+    }
+    onControlChanged: turnNow = Date.now()
+
+    Timer {
+        interval: 250
+        repeat: true
+        running: hud.turnClock && !hud.control.paused
+        onTriggered: hud.turnNow = Date.now()
+    }
     readonly property int camSerial: shared ? session.coplayCamSerial : 0
 
     // Everybody in the session; alone it is just us, if that is wanted
@@ -433,6 +455,15 @@ Item {
                                     text: qsTr("HOST")
                                 }
 
+                                // Supports the project
+                                Text {
+                                    visible: !!chip.modelData.supporter
+                                    color: "#ff8a87"
+                                    font.pixelSize: 10
+                                    font.bold: true
+                                    text: "♥"
+                                }
+
                                 // Streams this session live right now (Twitch, say)
                                 Rectangle {
                                     visible: !!chip.modelData.live
@@ -450,6 +481,25 @@ Item {
                                         font.bold: true
                                         text: qsTr("LIVE")
                                     }
+                                }
+
+                                // Taking turns: the clock of whose turn it is, and who comes next
+                                Text {
+                                    visible: hud.turns && hud.control.holder === chip.modelData.slot
+                                    color: hud.control.paused ? "#f5b942" : (hud.turnClock && hud.turnLeft <= 30000 ? hud.red : hud.cyan)
+                                    font.pixelSize: 9
+                                    font.bold: true
+                                    text: !hud.turnClock ? qsTr("TURN") : hud.control.paused ? qsTr("PAUSED %1").arg(hud.clockText(hud.turnLeft))
+                                                                         : hud.clockText(hud.turnLeft)
+                                }
+
+                                Text {
+                                    visible: hud.turns && hud.control.next === chip.modelData.slot && hud.control.next !== hud.control.holder
+                                    color: hud.turnClock && hud.turnLeft <= 30000 ? "#f5b942" : "white"
+                                    opacity: hud.turnClock && hud.turnLeft <= 30000 ? 1 : 0.7
+                                    font.pixelSize: 9
+                                    font.bold: true
+                                    text: qsTr("NEXT")
                                 }
 
                                 Text {

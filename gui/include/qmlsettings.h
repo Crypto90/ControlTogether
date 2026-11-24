@@ -105,6 +105,21 @@ class QmlSettings : public QObject
     Q_PROPERTY(QString coplayAddress READ coplayAddress WRITE setCoplayAddress NOTIFY coplayChanged)
     Q_PROPERTY(QString coplayName READ coplayName WRITE setCoplayName NOTIFY coplayChanged)
     Q_PROPERTY(int coplayMixMode READ coplayMixMode WRITE setCoplayMixMode NOTIFY coplayChanged)
+    /** Who plays when one plays at a time, as last chosen (Settings::GetCoPlayControl()). */
+    Q_PROPERTY(QVariantMap coplayControl READ coplayControl WRITE setCoplayControl NOTIFY coplayChanged)
+    /**
+     * Supporters (docs/supporters.md): whether this build knows supporter keys, the key, what it
+     * says (QmlSettings::supporterStatus), the name of one's room link and its address.
+     */
+    Q_PROPERTY(bool supporterAvailable READ supporterAvailable CONSTANT)
+    Q_PROPERTY(QString supporterKey READ supporterKey WRITE setSupporterKey NOTIFY supporterChanged)
+    Q_PROPERTY(QVariantMap supporterStatus READ supporterStatus NOTIFY supporterChanged)
+    Q_PROPERTY(QString supporterRoomName READ supporterRoomName WRITE setSupporterRoomName NOTIFY supporterChanged)
+    Q_PROPERTY(QString supporterRoomLink READ supporterRoomLink NOTIFY supporterChanged)
+    /** The local automation interface (docs/automation.md): on or off, its port and its key. */
+    Q_PROPERTY(bool automationEnabled READ automationEnabled WRITE setAutomationEnabled NOTIFY automationChanged)
+    Q_PROPERTY(int automationPort READ automationPort WRITE setAutomationPort NOTIFY automationChanged)
+    Q_PROPERTY(QString automationToken READ automationToken NOTIFY automationChanged)
     /** A game on this computer: the picture's height (720, 1080, 1440, 2160). */
     Q_PROPERTY(int coplayPcHeight READ coplayPcHeight WRITE setCoplayPcHeight NOTIFY coplayChanged)
     Q_PROPERTY(bool coplayPcKeyMouse READ coplayPcKeyMouse WRITE setCoplayPcKeyMouse NOTIFY coplayChanged)
@@ -677,6 +692,25 @@ public:
     QString coplayName() const;
     void setCoplayName(const QString &name);
     int coplayMixMode() const;
+    QVariantMap coplayControl() const;
+    bool automationEnabled() const;
+    void setAutomationEnabled(bool on);
+    int automationPort() const;
+    void setAutomationPort(int port);
+    QString automationToken() const;
+    /** A new key for the automation interface: programs with the old one are refused from now on. */
+    Q_INVOKABLE void newAutomationToken();
+    Q_INVOKABLE void copyAutomationToken();
+    bool supporterAvailable() const;
+    QString supporterKey() const;
+    void setSupporterKey(const QString &key);
+    QVariantMap supporterStatus() const;
+    QString supporterRoomName() const;
+    void setSupporterRoomName(const QString &name);
+    QString supporterRoomLink() const;
+    Q_INVOKABLE void copySupporterRoomLink();
+    /** Whether a room link name is free for the key; answers with supporterRoomChecked. */
+    Q_INVOKABLE void checkSupporterRoomName(const QString &name);
     int coplayPcHeight() const;
     void setCoplayPcHeight(int height);
     bool coplayPcKeyMouse() const;
@@ -686,6 +720,7 @@ public:
     QVariantMap coplayCardTarget() const;
     void setCoplayCardTarget(const QVariantMap &target);
     void setCoplayMixMode(int mode);
+    void setCoplayControl(const QVariantMap &control);
     QString coplayLastInvite() const;
     void setCoplayLastInvite(const QString &invite);
     bool coplayControllerOnly() const;
@@ -983,6 +1018,10 @@ signals:
     void psnAccountIdChanged();
     void mouseTouchEnabledChanged();
     void keyboardEnabledChanged();
+    void automationChanged();
+    void supporterChanged();
+    /** checkSupporterRoomName(): free to take, already one's own, or why it could not be asked. */
+    void supporterRoomChecked(const QString &name, bool free, bool yours, const QString &error);
     void coplayChanged();
     void coplayRoomsChanged();
     void coplayRecentChanged();
@@ -1072,6 +1111,8 @@ signals:
     void placeboChanged();
 
 private:
+    /** Asks the room links whether a name is free (made when first needed). */
+    class RoomLinks *room_links = nullptr;
     QString coplayInviteFor(const QString &host) const;
     /** The key of the kind of session that is set up: the private one, or the public room's. */
     coplay::Secret coplayHostSecret() const;

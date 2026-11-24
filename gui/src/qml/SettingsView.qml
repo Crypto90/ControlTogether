@@ -56,6 +56,7 @@ DialogView {
         // What macOS has to allow: only on a Mac
         ...(Chiaki.permissions && Chiaki.permissions.supported
             ? [{ key: "permissions", group: qsTr("App"), title: qsTr("Permissions"), icon: "shield", file: "PermissionsPage.qml" }] : []),
+        { key: "supporter", group: qsTr("App"), title: qsTr("Supporter"), icon: "heart", file: "SupporterPage.qml" },
         { key: "updates", group: qsTr("App"), title: qsTr("Updates & logs"), icon: "info", file: "UpdatesPage.qml" }
     ]
     readonly property int pageIndex: Math.max(0, pages.findIndex((p) => p.key === page))

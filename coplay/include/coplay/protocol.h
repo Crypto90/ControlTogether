@@ -117,6 +117,11 @@ enum class PacketType : uint8_t
 	ChatMarkAck = 0x1B,
 	/** guest -> host: delete an own message for everybody (u32 seq); sent again until a ChatMark shows it. */
 	ChatDeleteUp = 0x1C,
+	/**
+	 * guest -> host: the player in control hands it on (ControlRequest). Sent a few times;
+	 * the host acts on each number once. Versions that do not know it ignore it.
+	 */
+	ControlUp = 0x1D,
 
 	Video = 0x20,           // host -> guest
 	Audio = 0x21,           // host -> guest
@@ -554,7 +559,9 @@ enum ParticipantFlags : uint8_t
 	/** The room stays while the console sleeps, and this player may wake it (PacketType::WakeUp). */
 	kParticipantMayWake = 1 << 5,
 	/** Joined from a web browser, without the app: everybody shows it on that player ("WEB"). */
-	kParticipantWeb = 1 << 6
+	kParticipantWeb = 1 << 6,
+	/** Supports the project: the host has checked the player's supporter key (supporter.h). A heart. */
+	kParticipantSupporter = 1 << 7
 };
 
 struct Participant
@@ -631,6 +638,86 @@ enum class MixMode : uint8_t
 	EachOwn = 3
 };
 
+/** No player: nobody in control, nobody next. */
+constexpr uint8_t kNoSlot = 0xff;
+
+/** Who plays in MixMode::LastActive (one at a time). */
+enum class TurnPolicy : uint8_t
+{
+	/** Whoever picks up while the player in control rests (as before there was a choice). */
+	PickUp = 0,
+	/** The host says who plays; with kControlMayPass that player may hand it on. */
+	HostPicks = 1,
+	/** Everybody in turn (ControlState::order), each for turn_ms, or until they pass it on. */
+	Turns = 2,
+};
+
+enum ControlFlags : uint8_t
+{
+	/** HostPicks: the player in control may hand it to somebody else, or back to the host. */
+	kControlMayPass = 1 << 0,
+	/** Turns: the clock stands still. */
+	kControlPaused = 1 << 1,
+	/** The guests' PS and Share (Create) buttons do not reach the console. */
+	kControlNoSystemButtons = 1 << 2,
+	/** Turns: who does not pick up within kTurnPickUpMs of their turn is skipped. */
+	kControlSkipAbsent = 1 << 3,
+};
+
+/** Turns: how long a player has to pick up before their turn passes on (kControlSkipAbsent). */
+constexpr uint32_t kTurnPickUpMs = 60000;
+/** Turns: the next player is told this long before their turn. */
+constexpr uint32_t kTurnNoticeMs = 30000;
+/** The longest turn a host may set, and how far it may be extended. */
+constexpr uint32_t kMaxTurnMs = 4 * 60 * 60 * 1000;
+
+/**
+ * Who plays and how control moves on. Sent after the participants of the session state:
+ * older versions do not read it and only see who is in control (kParticipantInControl).
+ */
+struct ControlState
+{
+	TurnPolicy policy = TurnPolicy::PickUp;
+	uint8_t flags = 0; // ControlFlags
+	/** HostPicks and Turns: who plays (0 the host); kNoSlot if the mode is another. */
+	uint8_t holder = kNoSlot;
+	/** Turns: whose turn comes next; kNoSlot if nobody else can play. */
+	uint8_t next = kNoSlot;
+	/** Turns: how long a turn is; 0: until it is passed on. */
+	uint32_t turn_ms = 0;
+	/** Turns with a clock: what is left of the current turn as this is sent. */
+	uint32_t left_ms = 0;
+	/** Turns: the order, by slot. */
+	std::vector<uint8_t> order;
+
+	bool operator==(const ControlState &o) const
+	{
+		return policy == o.policy && flags == o.flags && holder == o.holder && next == o.next && turn_ms == o.turn_ms
+			&& left_ms == o.left_ms && order == o.order;
+	}
+	bool operator!=(const ControlState &o) const { return !(*this == o); }
+};
+
+/** What a guest asks for with PacketType::ControlUp. */
+enum class ControlAction : uint8_t
+{
+	/** HostPicks with kControlMayPass: hand control to `slot` (0: back to the host). */
+	PassTo = 1,
+	/** Turns: end the own turn now; the next player's begins. */
+	EndTurn = 2,
+};
+
+struct ControlRequest
+{
+	/** Counts up with every request of this guest; the host acts on each number once. */
+	uint16_t seq = 0;
+	ControlAction action = ControlAction::PassTo;
+	uint8_t slot = 0;
+};
+
+void WriteControlRequest(ByteWriter &w, const ControlRequest &c);
+bool ReadControlRequest(ByteReader &r, ControlRequest &c);
+
 /** Snapshot the host sends to each guest on change and periodically. */
 struct SessionState
 {
@@ -642,6 +729,9 @@ struct SessionState
 	MixMode mix_mode = MixMode::Together;
 	uint8_t your_slot = 0;
 	std::vector<Participant> participants;
+	/** Sent by hosts that know it (has_control); before that, whoever picks up plays. */
+	bool has_control = false;
+	ControlState control;
 };
 
 void WriteSessionState(ByteWriter &w, const SessionState &s);
@@ -662,6 +752,11 @@ struct HelloPayload
 	 * appearing twice until the old one times out. 0 = none.
 	 */
 	uint64_t player_id = 0;
+	/**
+	 * The player's supporter key (supporter.h), or empty. After everything else: hosts that do
+	 * not know it never read it. The host checks it and only says whether it is valid.
+	 */
+	std::string supporter_key;
 };
 
 void WriteHello(ByteWriter &w, const HelloPayload &h);

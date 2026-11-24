@@ -3,6 +3,8 @@
 // Tests for the co-play library. The network tests run a real host and real
 // clients against each other over UDP on the loopback interface.
 
+#include <ctime>
+
 #include <coplay/blob.h>
 #include <coplay/client.h>
 #include <coplay/friends_crypto.h>
@@ -13,6 +15,7 @@
 #include <coplay/mixer.h>
 #include <coplay/socket.h>
 #include <coplay/stun.h>
+#include <coplay/supporter.h>
 #include <coplay/video.h>
 #include <coplay/web.h>
 
@@ -293,6 +296,100 @@ TEST(session_state_says_just_talk_in_words_older_apps_read)
 	StreamInfo console;
 	console.source = GameSource::Console;
 	CHECK(!console.TalkOnly());
+}
+
+TEST(session_state_says_who_plays_in_words_older_apps_skip)
+{
+	SessionState s;
+	s.state_seq = 5;
+	s.mix_mode = MixMode::LastActive;
+	s.your_slot = 1;
+	s.participants.push_back({ 0, kParticipantHost | kParticipantCanControl, "Nico" });
+	s.participants.push_back({ 1, kParticipantCanControl | kParticipantInControl, "Friend" });
+	s.has_control = true;
+	s.control.policy = TurnPolicy::Turns;
+	s.control.flags = kControlPaused | kControlNoSystemButtons | kControlSkipAbsent;
+	s.control.holder = 1;
+	s.control.next = 0;
+	s.control.turn_ms = 600000;
+	s.control.left_ms = 123456;
+	s.control.order = { 1, 0 };
+
+	std::vector<uint8_t> buf;
+	ByteWriter w(buf);
+	WriteSessionState(w, s);
+	SessionState t;
+	ByteReader r(buf.data(), buf.size());
+	CHECK(ReadSessionState(r, t));
+	CHECK(t.has_control && t.control == s.control);
+	CHECK(t.participants.size() == 2 && t.participants[1].name == "Friend");
+
+	// What older versions read: the same state, ending after the players
+	SessionState plain = s;
+	plain.has_control = false;
+	std::vector<uint8_t> old;
+	ByteWriter wo(old);
+	WriteSessionState(wo, plain);
+	CHECK(old.size() < buf.size() && std::equal(old.begin(), old.end(), buf.begin()));
+	ByteReader ro(old.data(), old.size());
+	CHECK(ReadSessionState(ro, t));
+	CHECK(!t.has_control && t.control.policy == TurnPolicy::PickUp && t.control.holder == kNoSlot);
+	// Cut inside the part about who plays: broken, not "whoever picks up"
+	for(size_t cut = old.size() + 1; cut < buf.size(); cut++)
+	{
+		ByteReader rc(buf.data(), cut);
+		CHECK(!ReadSessionState(rc, t));
+	}
+	// A way of choosing that comes later reads as "whoever picks up"
+	std::vector<uint8_t> later = buf;
+	later[old.size()] = 9;
+	ByteReader rl(later.data(), later.size());
+	CHECK(ReadSessionState(rl, t));
+	CHECK(t.has_control && t.control.policy == TurnPolicy::PickUp && t.control.holder == kNoSlot && t.control.next == kNoSlot);
+	// More that a later version adds behind it is skipped
+	std::vector<uint8_t> more = buf;
+	more.push_back(1);
+	more.push_back(2);
+	ByteReader rm(more.data(), more.size());
+	CHECK(ReadSessionState(rm, t));
+	CHECK(t.control == s.control);
+	// An order longer than the room is broken
+	std::vector<uint8_t> long_order = old;
+	ByteWriter wl(long_order);
+	wl.U8(2);
+	wl.U8(0);
+	wl.U8(0);
+	wl.U8(kNoSlot);
+	wl.U32(0);
+	wl.U32(0);
+	wl.U8(static_cast<uint8_t>(kMaxGuests + 2));
+	for(size_t i = 0; i < kMaxGuests + 2; i++)
+		wl.U8(static_cast<uint8_t>(i));
+	ByteReader rlo(long_order.data(), long_order.size());
+	CHECK(!ReadSessionState(rlo, t));
+}
+
+TEST(control_request_round_trip)
+{
+	ControlRequest c;
+	c.seq = 0xfffe;
+	c.action = ControlAction::PassTo;
+	c.slot = 3;
+	std::vector<uint8_t> buf;
+	ByteWriter w(buf);
+	WriteControlRequest(w, c);
+	ControlRequest d;
+	ByteReader r(buf.data(), buf.size());
+	CHECK(ReadControlRequest(r, d));
+	CHECK(d.seq == 0xfffe && d.action == ControlAction::PassTo && d.slot == 3);
+	buf[2] = 0;
+	ByteReader r0(buf.data(), buf.size());
+	CHECK(!ReadControlRequest(r0, d));
+	buf[2] = 3;
+	ByteReader r3(buf.data(), buf.size());
+	CHECK(!ReadControlRequest(r3, d));
+	ByteReader rs(buf.data(), 3);
+	CHECK(!ReadControlRequest(rs, d));
 }
 
 TEST(largest_session_state_fits_one_packet)
@@ -723,6 +820,60 @@ TEST(mixer_last_active_passes_control)
 	CHECK(mixer.Mix(810).buttons == kButtonSquare);
 	mixer.RemoveSource(1);
 	CHECK(mixer.Mix(811).buttons == kButtonTriangle);
+}
+
+TEST(mixer_fixed_holder_plays_whoever_else_presses)
+{
+	InputMixer::Config config;
+	config.handoff_ms = 300;
+	config.stale_ms = 100000;
+	InputMixer mixer(config);
+	mixer.SetMode(MixMode::LastActive);
+	mixer.SetSource(0, Pad(0), 0);
+	mixer.SetSource(1, Pad(0), 0);
+	mixer.SetSource(2, Pad(0), 0);
+	mixer.FixHolder(2);
+	CHECK(mixer.HolderFixed());
+	CHECK(mixer.InControl(2) && !mixer.InControl(0) && !mixer.InControl(1));
+
+	// The others press, nothing of it reaches the console, but it is seen
+	mixer.SetSource(1, Pad(kButtonCross), 10);
+	mixer.SetSource(0, Pad(kButtonCircle), 10);
+	CHECK(mixer.Mix(10) == PadState());
+	CHECK(mixer.LastActiveMs(1) == 10 && mixer.LastActiveMs(0) == 10 && mixer.LastActiveMs(2) == 0);
+	mixer.SetSource(2, Pad(kButtonSquare), 20);
+	CHECK(mixer.Mix(20).buttons == kButtonSquare);
+	CHECK(mixer.LastActiveMs(2) == 20);
+	// The game on the host's computer gets the player in control, also without the host
+	CHECK(mixer.MixWithout(0, 20).buttons == kButtonSquare);
+	CHECK(mixer.MixWithout(2, 20) == PadState());
+
+	// Another player: at once, however busy the one before was
+	mixer.FixHolder(1);
+	CHECK(mixer.Mix(21).buttons == kButtonCross);
+	CHECK(mixer.InControl(1) && !mixer.InControl(2));
+
+	// Gone: nobody plays until somebody else is given control
+	mixer.RemoveSource(1);
+	CHECK(mixer.Mix(22) == PadState());
+	CHECK(!mixer.InControl(1) && !mixer.InControl(0) && !mixer.InControl(2));
+	CHECK(mixer.MixWithout(0, 22) == PadState());
+
+	// Whoever picks up again: who played keeps it until they rest
+	mixer.FixHolder(2);
+	mixer.Mix(30);
+	mixer.UnfixHolder();
+	CHECK(!mixer.HolderFixed() && mixer.InControl(2));
+	CHECK(mixer.Mix(40).buttons == kButtonSquare);
+	mixer.SetSource(2, Pad(0), 50);
+	CHECK(mixer.Mix(100) == PadState() && mixer.InControl(2));
+	CHECK(mixer.Mix(400).buttons == kButtonCircle && mixer.InControl(0));
+
+	// In other modes a fixed holder changes nothing
+	mixer.FixHolder(2);
+	mixer.SetMode(MixMode::Together);
+	CHECK(mixer.Mix(500).buttons == kButtonCircle);
+	CHECK(mixer.InControl(0) && mixer.InControl(2));
 }
 
 // ---------------------------------------------------------------- video
@@ -1769,6 +1920,53 @@ TEST(net_new_invite_while_the_session_runs)
 	CHECK(WaitFor([&] { return (h.host->MixedInput().buttons & kButtonCircle) != 0; }, 1000));
 }
 
+TEST(net_host_starts_over_with_a_new_group)
+{
+	TestHost h(4, {}, [](HostConfig &c) { c.join_policy = JoinPolicy::WatchFirst; });
+	const Invite old_invite = h.MakeInvite();
+	TestGuest a(old_invite, "Ann", kWantAll, 3000, {}, 0x1111);
+	TestGuest b(old_invite, "Ben", kWantAll, 3000, {}, 0x2222);
+	CHECK(a.Connect() && b.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 2; }, 2000));
+	const uint8_t sa = a.client->Welcome().slot;
+	h.host->SetGuestCanControl(sa, true);
+	h.host->SetMixMode(MixMode::LastActive);
+	h.host->SetTurnPolicy(TurnPolicy::Turns);
+	h.host->GiveControl(sa);
+	CHECK(h.host->SendChat("the first group's secret plan", ChatEmbed(), {}).seq != 0);
+	CHECK(WaitFor([&] { return a.Chats().size() == 1; }, 2000));
+
+	Secret fresh = GenerateSecret();
+	h.host->StartOver(fresh);
+	// Everybody is gone at once, and told that the session has ended (they do not try again)
+	CHECK(h.host->Guests().empty());
+	CHECK(WaitFor([&] { return a.disconnects.load() == 1 && b.disconnects.load() == 1; }, 2000));
+	CHECK(a.reason == DisconnectReason::HostEnded && b.reason == DisconnectReason::HostEnded);
+	// The host plays again, the turns begin with it
+	ControlState c = h.host->Control();
+	CHECK(c.holder == 0 && c.order == std::vector<uint8_t>({ 0 }));
+	CHECK(h.host->HostInControl());
+	// The old invite gets no answer
+	TestGuest late(old_invite, "Late", kWantAll, 1200, {}, 0x3333);
+	CHECK(!late.Connect());
+	// The next group comes with the new one: no chat of the group before, and the host's
+	// choice to let Ann play is not remembered (watch first, as for anybody new)
+	Invite new_invite = old_invite;
+	new_invite.secret = fresh;
+	TestGuest again(new_invite, "Ann", kWantAll, 3000, {}, 0x1111);
+	TestGuest next(new_invite, "Cleo", kWantAll, 3000, {}, 0x4444);
+	CHECK(again.Connect() && next.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 2; }, 2000));
+	std::this_thread::sleep_for(std::chrono::milliseconds(300));
+	CHECK(again.Chats().empty() && next.Chats().empty());
+	for(const GuestInfo &g : h.host->Guests())
+		CHECK(!g.can_control);
+	CHECK(h.host->GetChatMarks().reactions.empty());
+	// The chat goes on for the new group
+	CHECK(h.host->SendChat("welcome, next group", ChatEmbed(), {}).seq != 0);
+	CHECK(WaitFor([&] { return again.Chats().size() == 1 && again.Chats()[0].text == "welcome, next group"; }, 2000));
+}
+
 TEST(net_input_reaches_host_and_is_merged)
 {
 	TestHost h;
@@ -1811,6 +2009,360 @@ TEST(net_input_reaches_host_and_is_merged)
 	CHECK(h.host->MixedInput().buttons == kButtonCross);
 	CHECK(WaitFor([&] { return g.LastState().mix_mode == MixMode::HostOnly; }, 1000));
 	h.host->SetMixMode(MixMode::Together);
+}
+
+/** The guests' latest word on who plays. */
+static ControlState GuestControl(TestGuest &g)
+{
+	return g.LastState().control;
+}
+
+static bool InControl(Host &host, uint8_t slot)
+{
+	if(slot == 0)
+		return host.HostInControl();
+	for(const GuestInfo &g : host.Guests())
+	{
+		if(g.slot == slot)
+			return g.in_control;
+	}
+	return false;
+}
+
+TEST(supporter_keys_are_signed_and_run_out)
+{
+	SupporterPrivateKey priv;
+	SupporterPublicKey pub;
+	CHECK(GenerateSupporterKeyPair(priv, pub));
+	SupporterPublicKey again;
+	CHECK(SupporterPublicFromPrivate(priv, again) && again == pub);
+	const std::string pub_text = SupporterPublicKeyToText(pub);
+	SupporterPublicKey parsed;
+	CHECK(SupporterPublicKeyFromText(pub_text, parsed) && parsed == pub);
+	CHECK(!SupporterPublicKeyFromText("", parsed) && !SupporterPublicKeyFromText("abc", parsed));
+
+	const std::string id = NewSupporterId();
+	CHECK(id.size() == 16 && id != NewSupporterId());
+	const int64_t now = 1800000000;
+	const std::string key = IssueSupporterKey(priv, id, now + 3600);
+	CHECK(key.compare(0, 9, "psrpt-s1.") == 0 && key.size() <= kMaxSupporterKeyText);
+	SupporterKey k;
+	CHECK(CheckSupporterKey(key, pub, now, {}, &k) == SupporterCheck::Valid);
+	CHECK(k.id == id && k.expires == now + 3600);
+	CHECK(CheckSupporterKey(key, pub_text, now, {}) == SupporterCheck::Valid);
+	// Runs out
+	CHECK(CheckSupporterKey(key, pub, now + 3600, {}, &k) == SupporterCheck::Expired && k.id == id);
+	// Withdrawn
+	CHECK(CheckSupporterKey(key, pub, now, { id }) == SupporterCheck::Revoked);
+	// Somebody else's key pair
+	SupporterPrivateKey other_priv;
+	SupporterPublicKey other_pub;
+	CHECK(GenerateSupporterKeyPair(other_priv, other_pub));
+	CHECK(CheckSupporterKey(key, other_pub, now, {}) == SupporterCheck::BadSignature);
+	CHECK(CheckSupporterKey(IssueSupporterKey(other_priv, id, now + 3600), pub, now, {}) == SupporterCheck::BadSignature);
+	// A longer life written into the payload breaks the signature
+	{
+		const size_t dot = key.find('.', 9);
+		std::vector<uint8_t> payload;
+		CHECK(Base64UrlDecode(key.substr(9, dot - 9), payload));
+		std::string p(payload.begin(), payload.end());
+		p.replace(p.find("\"exp\":") + 6, 1, "9");
+		std::string forged = "psrpt-s1." + Base64UrlEncode(reinterpret_cast<const uint8_t *>(p.data()), p.size()) + key.substr(dot);
+		CHECK(CheckSupporterKey(forged, pub, now, {}) == SupporterCheck::BadSignature);
+	}
+	// Not a key
+	for(const std::string &bad : { std::string(), std::string("psrpt-s1."), std::string("psrpt-s1.a.b"), std::string("psrpt-s2.") + key.substr(9),
+		key + ".x", key.substr(0, key.size() - 4), std::string(300, 'a') })
+		CHECK(CheckSupporterKey(bad, pub, now, {}) == SupporterCheck::Malformed);
+	// A build without the project's public key knows no supporters
+	CHECK(CheckSupporterKey(key, std::string(), now, {}) == SupporterCheck::NoPublicKey);
+	// The id is 16 lowercase hex digits; renewing keeps it
+	CHECK(IssueSupporterKey(priv, "XYZ", now + 10).empty());
+	CHECK(IssueSupporterKey(priv, "0123456789ABCDEF", now + 10).empty());
+	const std::string renewed = IssueSupporterKey(priv, id, now + 86400 * 31);
+	CHECK(CheckSupporterKey(renewed, pub, now + 7200, {}, &k) == SupporterCheck::Valid && k.id == id);
+}
+
+TEST(supporter_key_matches_a_known_signature)
+{
+	// RFC 8032 test 1's key pair: what every other verifier (PHP sodium, a relay) gets the same
+	const uint8_t seed[32] = { 0x9d, 0x61, 0xb1, 0x9d, 0xef, 0xfd, 0x5a, 0x60, 0xba, 0x84, 0x4a, 0xf4, 0x92, 0xec, 0x2c, 0xc4,
+		0x44, 0x49, 0xc5, 0x69, 0x7b, 0x32, 0x69, 0x19, 0x70, 0x3b, 0xac, 0x03, 0x1c, 0xae, 0x7f, 0x60 };
+	SupporterPrivateKey priv;
+	std::memcpy(priv.data(), seed, 32);
+	SupporterPublicKey pub;
+	CHECK(SupporterPublicFromPrivate(priv, pub));
+	CHECK(SupporterPublicKeyToText(pub) == "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo");
+	const std::string key = IssueSupporterKey(priv, "0123456789abcdef", 2000000000);
+	// Ed25519 is deterministic: the same key every time, and the one PHP's sodium makes
+	// (sodium_crypto_sign_detached with this seed), which the servers check with
+	CHECK(key == "psrpt-s1.eyJ2IjoxLCJpZCI6IjAxMjM0NTY3ODlhYmNkZWYiLCJleHAiOjIwMDAwMDAwMDB9."
+		"APLyhR-8sEAj2bApRe9t0kyuKdDn5mjX6tTTr_zBFmSEG_FHBK1UO-d-3ywxONeDccogfx8d_RQOJgkWsWhhBA");
+	CHECK(CheckSupporterKey(key, pub, 1999999999, {}) == SupporterCheck::Valid);
+}
+
+TEST(net_supporters_get_a_heart_the_host_has_checked)
+{
+	SupporterPrivateKey priv;
+	SupporterPublicKey pub;
+	CHECK(GenerateSupporterKeyPair(priv, pub));
+	const int64_t now = static_cast<int64_t>(std::time(nullptr));
+	const std::string good = IssueSupporterKey(priv, NewSupporterId(), now + 3600);
+	const std::string old = IssueSupporterKey(priv, NewSupporterId(), now - 10);
+	SupporterPrivateKey other_priv;
+	SupporterPublicKey other_pub;
+	CHECK(GenerateSupporterKeyPair(other_priv, other_pub));
+	const std::string foreign = IssueSupporterKey(other_priv, NewSupporterId(), now + 3600);
+
+	TestHost h(4, {}, [&](HostConfig &c) {
+		c.supporter_public_key = SupporterPublicKeyToText(pub);
+		c.own_supporter_key = good;
+	});
+	auto with_key = [](const std::string &key) { return [key](ClientConfig &c) { c.supporter_key = key; }; };
+	TestGuest a(h.MakeInvite(), "Ann", kWantAll, 3000, {}, 0, 1500, with_key(good));
+	TestGuest b(h.MakeInvite(), "Ben", kWantAll, 3000, {}, 0, 1500, with_key(old));
+	TestGuest c(h.MakeInvite(), "Cleo", kWantAll, 3000, {}, 0, 1500, with_key(foreign));
+	TestGuest d(h.MakeInvite(), "Dan");
+	CHECK(a.Connect() && b.Connect() && c.Connect() && d.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 4; }, 3000));
+	auto heart = [&](TestGuest &g, const std::string &name) {
+		for(const Participant &p : g.LastState().participants)
+		{
+			if(p.name == name)
+				return (p.flags & kParticipantSupporter) ? 1 : 0;
+		}
+		return -1;
+	};
+	CHECK(WaitFor([&] { return heart(d, "Ann") == 1 && heart(d, "Dan") == 0; }, 2000));
+	// Run out, made by somebody else, or none: no heart
+	CHECK(heart(d, "Ben") == 0 && heart(d, "Cleo") == 0);
+	// The host's own key
+	CHECK(heart(d, "Host") == 1);
+	h.host->SetOwnSupporterKey("");
+	CHECK(WaitFor([&] { return heart(a, "Host") == 0; }, 2000));
+	int supporters = 0;
+	for(const GuestInfo &g : h.host->Guests())
+		supporters += g.supporter ? 1 : 0;
+	CHECK(supporters == 1);
+
+	// A host without the project's key shows no hearts at all
+	TestHost plain;
+	TestGuest e(plain.MakeInvite(), "Eve", kWantAll, 3000, {}, 0, 1500, with_key(good));
+	CHECK(e.Connect());
+	CHECK(WaitFor([&] { return plain.host->Guests().size() == 1; }, 2000));
+	CHECK(!plain.host->Guests()[0].supporter);
+	CHECK(WaitFor([&] { return heart(e, "Eve") == 0; }, 2000));
+
+	// Older hosts read the Hello as before: the key comes after everything they know
+	HelloPayload hello;
+	hello.name = "Ann";
+	hello.player_id = 7;
+	hello.supporter_key = good;
+	std::vector<uint8_t> buf;
+	ByteWriter w(buf);
+	WriteHello(w, hello);
+	HelloPayload back;
+	ByteReader r(buf.data(), buf.size());
+	CHECK(ReadHello(r, back) && back.supporter_key == good && back.player_id == 7);
+	hello.supporter_key.clear();
+	std::vector<uint8_t> plain_buf;
+	ByteWriter pw(plain_buf);
+	WriteHello(pw, hello);
+	CHECK(plain_buf.size() + 1 + good.size() == buf.size() && std::equal(plain_buf.begin(), plain_buf.end(), buf.begin()));
+}
+
+TEST(net_host_decides_who_plays_and_who_may_pass_it_on)
+{
+	TestHost h;
+	TestGuest a(h.MakeInvite(), "Ann");
+	TestGuest b(h.MakeInvite(), "Ben");
+	CHECK(a.Connect() && b.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 2; }, 2000));
+	const uint8_t sa = a.client->Welcome().slot, sb = b.client->Welcome().slot;
+	h.host->SetMixMode(MixMode::LastActive);
+	h.host->SetTurnPolicy(TurnPolicy::HostPicks);
+	CHECK(WaitFor([&] { return a.LastState().has_control && GuestControl(a).policy == TurnPolicy::HostPicks; }, 1000));
+	// Nobody was playing: the host does
+	CHECK(GuestControl(a).holder == 0 && GuestControl(b).holder == 0 && h.host->HostInControl());
+
+	// Ann presses: nothing of it reaches the console
+	h.host->SetLocalInput(Pad(kButtonCircle));
+	a.client->SetInput(Pad(kButtonCross));
+	CHECK(WaitFor([&] { return h.host->Inputs().players.size() == 3 && h.host->Inputs().players[sa].buttons == kButtonCross; }, 1000));
+	CHECK(h.host->MixedInput().buttons == kButtonCircle);
+
+	// The host gives it to Ann: from now on only Ann plays, the host's own presses do not count
+	h.host->GiveControl(sa);
+	CHECK(h.host->MixedInput().buttons == kButtonCross);
+	CHECK(WaitFor([&] { return GuestControl(b).holder == sa && InControl(*h.host, sa); }, 1000));
+	CHECK(!h.host->HostInControl());
+	CHECK(WaitFor([&] {
+		SessionState s = b.LastState();
+		return s.participants.size() == 3 && (s.participants[sa].flags & kParticipantInControl) && !(s.participants[0].flags & kParticipantInControl);
+	}, 1000));
+
+	// Handing on is not allowed yet: Ann's request changes nothing
+	a.client->PassControl(sb);
+	std::this_thread::sleep_for(std::chrono::milliseconds(500));
+	CHECK(h.host->Control().holder == sa);
+	h.host->SetMayPass(true);
+	CHECK(WaitFor([&] { return (GuestControl(a).flags & kControlMayPass) != 0; }, 1000));
+	// Ben is not in control: he cannot take it
+	b.client->PassControl(sb);
+	std::this_thread::sleep_for(std::chrono::milliseconds(300));
+	CHECK(h.host->Control().holder == sa);
+	// Ann hands it to Ben
+	b.client->SetInput(Pad(kButtonTriangle));
+	a.client->PassControl(sb);
+	CHECK(WaitFor([&] { return h.host->Control().holder == sb && GuestControl(a).holder == sb; }, 1000));
+	CHECK(WaitFor([&] { return h.host->MixedInput().buttons == kButtonTriangle; }, 1000));
+	// Not to somebody who may not play
+	h.host->SetGuestCanControl(sa, false);
+	b.client->PassControl(sa);
+	std::this_thread::sleep_for(std::chrono::milliseconds(300));
+	CHECK(h.host->Control().holder == sb);
+	h.host->SetGuestCanControl(sa, true);
+	// Ben gives it back to the host
+	b.client->PassControl(0);
+	CHECK(WaitFor([&] { return h.host->Control().holder == 0 && h.host->HostInControl(); }, 1000));
+	CHECK(h.host->MixedInput().buttons == kButtonCircle);
+
+	// The player in control may not play any more, or leaves: the host plays
+	h.host->GiveControl(sb);
+	CHECK(InControl(*h.host, sb) || WaitFor([&] { return InControl(*h.host, sb); }, 1000));
+	h.host->SetGuestCanControl(sb, false);
+	CHECK(WaitFor([&] { return h.host->Control().holder == 0 && h.host->HostInControl(); }, 1000));
+	h.host->SetGuestCanControl(sb, true);
+	h.host->GiveControl(sa);
+	CHECK(WaitFor([&] { return InControl(*h.host, sa); }, 1000));
+	a.client->Stop();
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 1 && h.host->Control().holder == 0; }, 3000));
+	CHECK(h.host->HostInControl());
+
+	// Back to whoever picks up: everybody hears of it
+	h.host->SetTurnPolicy(TurnPolicy::PickUp);
+	CHECK(WaitFor([&] { return GuestControl(b).policy == TurnPolicy::PickUp && GuestControl(b).holder == kNoSlot; }, 1000));
+}
+
+TEST(net_turns_go_round_on_a_clock)
+{
+	TestHost h(4, {}, [](HostConfig &c) { c.turn_pick_up_ms = 700; });
+	TestGuest a(h.MakeInvite(), "Ann");
+	TestGuest b(h.MakeInvite(), "Ben");
+	CHECK(a.Connect() && b.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 2; }, 2000));
+	const uint8_t sa = a.client->Welcome().slot, sb = b.client->Welcome().slot;
+	h.host->SetSkipAbsent(false);
+	h.host->SetTurnLength(600);
+	h.host->SetMixMode(MixMode::LastActive);
+	h.host->SetTurnPolicy(TurnPolicy::Turns);
+	ControlState c = h.host->Control();
+	CHECK(c.policy == TurnPolicy::Turns && c.holder == 0 && c.next == sa);
+	CHECK(c.order == std::vector<uint8_t>({ 0, sa, sb }));
+	CHECK(c.turn_ms == 600 && c.left_ms > 300 && c.left_ms <= 600);
+	CHECK(WaitFor([&] { return GuestControl(a).holder == 0 && GuestControl(a).next == sa && GuestControl(a).left_ms > 0; }, 1000));
+
+	// Time is up: Ann's turn, then Ben's, then the host's again
+	CHECK(WaitFor([&] { return h.host->Control().holder == sa; }, 1500));
+	CHECK(WaitFor([&] { return GuestControl(b).holder == sa && GuestControl(b).next == sb; }, 1000));
+	CHECK(WaitFor([&] { return h.host->Control().holder == sb; }, 1500));
+	CHECK(WaitFor([&] { return h.host->Control().holder == 0; }, 1500));
+
+	// Without a clock a turn lasts until it is passed on
+	h.host->SetTurnLength(0);
+	h.host->GiveControl(sa);
+	std::this_thread::sleep_for(std::chrono::milliseconds(800));
+	c = h.host->Control();
+	CHECK(c.holder == sa && c.left_ms == 0 && c.turn_ms == 0);
+	// Only the player whose turn it is can end it
+	b.client->EndTurn();
+	std::this_thread::sleep_for(std::chrono::milliseconds(300));
+	CHECK(h.host->Control().holder == sa);
+	a.client->EndTurn();
+	CHECK(WaitFor([&] { return h.host->Control().holder == sb && GuestControl(a).holder == sb; }, 1000));
+	// The host skips one
+	h.host->NextTurn();
+	CHECK(h.host->Control().holder == 0);
+
+	// The host stops the clock: the turn does not end
+	h.host->SetTurnLength(500);
+	h.host->PauseTurns(true);
+	CHECK(WaitFor([&] { return (GuestControl(a).flags & kControlPaused) != 0; }, 1000));
+	std::this_thread::sleep_for(std::chrono::milliseconds(800));
+	c = h.host->Control();
+	CHECK(c.holder == 0 && c.left_ms == 500);
+	// More time, while it stands and while it runs
+	h.host->ExtendTurn(1000);
+	CHECK(h.host->Control().left_ms == 1500);
+	h.host->PauseTurns(false);
+	std::this_thread::sleep_for(std::chrono::milliseconds(700));
+	CHECK(h.host->Control().holder == 0);
+	CHECK(WaitFor([&] { return h.host->Control().holder == sa; }, 1500));
+
+	// Another order
+	h.host->SetTurnLength(0);
+	h.host->SetTurnOrder({ sb, 0, sa });
+	c = h.host->Control();
+	CHECK(c.order == std::vector<uint8_t>({ sb, 0, sa }) && c.next == sb);
+	CHECK(WaitFor([&] { return GuestControl(b).order == std::vector<uint8_t>({ sb, 0, sa }); }, 1000));
+	// The host only watches: its turns are skipped
+	h.host->SetHostTakesTurns(false);
+	c = h.host->Control();
+	CHECK(c.order == std::vector<uint8_t>({ sb, sa }) && c.holder == sa && c.next == sb);
+	h.host->NextTurn();
+	CHECK(h.host->Control().holder == sb && h.host->Control().next == sa);
+	// Who may not play is skipped too
+	h.host->SetGuestCanControl(sa, false);
+	c = h.host->Control();
+	CHECK(c.order == std::vector<uint8_t>({ sb }) && c.next == kNoSlot);
+	h.host->NextTurn();
+	CHECK(h.host->Control().holder == sb);
+	h.host->SetGuestCanControl(sa, true);
+
+	// Who does not pick up is skipped
+	h.host->SetSkipAbsent(true);
+	h.host->GiveControl(sa);
+	CHECK(WaitFor([&] { return h.host->Control().holder == sb; }, 2000));
+	// ... but not who plays
+	b.client->SetInput(Pad(kButtonCross));
+	std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+	CHECK(h.host->Control().holder == sb);
+	CHECK(h.host->MixedInput().buttons == kButtonCross);
+
+	// The player whose turn it is leaves: the next one's turn
+	b.client->Stop();
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 1 && h.host->Control().holder == sa; }, 3000));
+	CHECK(h.host->Control().order == std::vector<uint8_t>({ sa }));
+	// Nobody else: the host plays again while it watches otherwise
+	a.client->Stop();
+	CHECK(WaitFor([&] { return h.host->Guests().empty() && h.host->Control().holder == 0 && h.host->HostInControl(); }, 3000));
+}
+
+TEST(net_guests_ps_and_share_can_be_kept_from_the_console)
+{
+	TestHost h;
+	TestGuest g(h.MakeInvite(), "Friend");
+	CHECK(g.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 1; }, 2000));
+	g.client->SetInput(Pad(kButtonCross | kButtonPs | kButtonShare | kButtonOptions));
+	CHECK(WaitFor([&] { return h.host->MixedInput().buttons == (kButtonCross | kButtonPs | kButtonShare | kButtonOptions); }, 1000));
+	h.host->SetGuestSystemButtons(false);
+	CHECK(h.host->MixedInput().buttons == (kButtonCross | kButtonOptions));
+	CHECK(WaitFor([&] { return (GuestControl(g).flags & kControlNoSystemButtons) != 0; }, 1000));
+	// The host's own still work
+	h.host->SetLocalInput(Pad(kButtonPs));
+	CHECK(h.host->MixedInput().buttons == (kButtonCross | kButtonOptions | kButtonPs));
+	// Also for who comes later, and on a controller of their own
+	TestGuest later(h.MakeInvite(), "Later");
+	CHECK(later.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 2; }, 2000));
+	h.host->SetLocalInput(Pad(0));
+	later.client->SetInput(Pad(kButtonShare | kButtonSquare));
+	CHECK(WaitFor([&] { return (h.host->MixedInput().buttons & kButtonSquare) != 0; }, 1000));
+	CHECK(!(h.host->MixedInput().buttons & (kButtonShare | kButtonPs)));
+	h.host->SetGuestSystemButtons(true);
+	CHECK(WaitFor([&] { return (h.host->MixedInput().buttons & (kButtonShare | kButtonPs)) == (kButtonShare | kButtonPs); }, 1000));
+	CHECK(WaitFor([&] { return (GuestControl(g).flags & kControlNoSystemButtons) == 0; }, 1000));
 }
 
 TEST(protocol_key_mouse_roundtrip)

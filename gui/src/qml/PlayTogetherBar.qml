@@ -551,6 +551,14 @@ Rectangle {
                     }
 
                     Tag {
+                        // Supports the project (the host checked the key): a heart
+                        visible: !!tile.player.supporter
+                        color: Qt.rgba(255 / 255, 94 / 255, 91 / 255, 0.92)
+                        text: "♥"
+                        Accessible.name: qsTr("Supporter")
+                    }
+
+                    Tag {
                         // Joined from a web browser, without the app
                         visible: !!tile.player.web
                         color: Qt.rgba(16 / 255, 140 / 255, 98 / 255, 0.92)
@@ -779,6 +787,44 @@ Rectangle {
                         iconName: "refresh"
                         tip: qsTr("New invite")
                         onClicked: panel.openMenu(newInviteMenu, newInviteButton, "below")
+                    }
+                }
+
+                // Supporters: one's room link, which leads to this session while it runs
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: panel.hosting && (panel.session.coplayRoomLink || "").length > 0
+                    spacing: 8
+
+                    Text {
+                        text: "♥"
+                        font.pixelSize: 13
+                        color: "#ff8a87"
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        elide: Text.ElideMiddle
+                        textFormat: Text.PlainText
+                        font.pixelSize: 12
+                        color: C.Theme.textSoft
+                        text: (panel.session.coplayRoomLink || "").replace(/^https:\/\//, "")
+                    }
+
+                    C.PillButton {
+                        small: true
+                        iconName: roomLinkCopied.running ? "check" : "link"
+                        text: roomLinkCopied.running ? qsTr("Copied") : qsTr("Room link")
+                        Accessible.name: qsTr("Copy your room link")
+                        onClicked: {
+                            panel.copyText(panel.session.coplayRoomLink);
+                            roomLinkCopied.restart();
+                        }
+
+                        Timer {
+                            id: roomLinkCopied
+                            interval: 1500
+                        }
                     }
                 }
 
@@ -1021,17 +1067,19 @@ Rectangle {
                 }
             }
 
-            // ---------------------------------------- who controls
+            // ---------------------------------------- who controls, and who plays when one plays at a time
             ColumnLayout {
                 Layout.fillWidth: true
-                visible: panel.hosting
+                visible: panel.hosting || whoPlays.visible
                 spacing: 6
 
                 PanelLabel {
+                    visible: panel.hosting
                     text: qsTr("Who controls")
                 }
 
                 C.Segmented {
+                    visible: panel.hosting
                     Layout.fillWidth: true
                     implicitHeight: 38
                     // Each their own controller only for a game on this computer: a console takes one
@@ -1044,12 +1092,22 @@ Rectangle {
                 }
 
                 Text {
+                    visible: panel.hosting
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
                     font.pixelSize: 12
                     color: C.Theme.textDim
-                    text: [qsTr("Everybody's buttons count at the same time."), qsTr("Whoever moves takes over; the others rest."), qsTr("Your friends watch."),
+                    text: [qsTr("Everybody's buttons count at the same time."), qsTr("One player at a time, the others rest."), qsTr("Your friends watch."),
                            qsTr("Every player is a player of their own: you 1, your friends 2, 3 and 4.")][panel.hosting ? panel.session.coplayMixMode : 0] || ""
+                }
+
+                WhoPlays {
+                    id: whoPlays
+                    Layout.fillWidth: true
+                    Layout.topMargin: panel.hosting ? 6 : 0
+                    session: panel.session
+                    hosting: panel.hosting
+                    players: panel.players
                 }
             }
 
@@ -1428,6 +1486,40 @@ Rectangle {
                 panel.copyInvite();
             }
         }
+
+        MenuLine {}
+
+        // The next group: everybody out at once, and only the new invite gets in
+        Item {
+            implicitWidth: 300
+            implicitHeight: startOverText.implicitHeight
+            width: 300
+
+            Label {
+                id: startOverText
+                width: parent.width
+                leftPadding: 10
+                rightPadding: 10
+                topPadding: 6
+                bottomPadding: 6
+                wrapMode: Text.WordWrap
+                font.pixelSize: 13
+                color: C.Theme.textSoft
+                text: qsTr("Or start over for the next group: everybody leaves, the chat starts empty, the game goes on.")
+            }
+        }
+
+        MenuEntry {
+            danger: true
+            iconName: "leave"
+            text: qsTr("End for everyone, new invite")
+            onTriggered: {
+                panel.session.coplayStartOver();
+                panel.copyInvite();
+            }
+        }
+
+        MenuLine {}
 
         MenuEntry {
             iconName: "close"

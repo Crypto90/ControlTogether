@@ -41,8 +41,9 @@ Q_LOGGING_CATEGORY(lcFriends, "psrpt.friends", QtInfoMsg)
 namespace {
 
 const char kFileHead[] = "PSRPT-FRIENDS 1\n";
-const char kDefaultServer[] = "https://gamernova.net/api/psrpt_friends.php";
-const char kDefaultPage[] = "https://crypto90.github.io/PSRemotePlayTogether/";
+// The build's servers and page (PSRPT_SERVER_BASE and PSRPT_PAGE_URL in CMakeLists.txt)
+const char kDefaultServer[] = PSRPT_SERVER_BASE "psrpt_friends.php";
+const char kDefaultPage[] = PSRPT_PAGE_URL;
 /** One-time prekeys made at a time, and how few may be left on the server before more go up. */
 const int kPrekeyBatch = 50;
 const int kPrekeyLow = 20;

@@ -31,6 +31,8 @@ import { JoinError, Session } from './session.js';
 import { CLOSED, LOOKING, OPEN, RECENT_KEY, UNKNOWN, addJoined, consoleOf, joinedText, lookForHost, readRecent,
   removeRecent, writeRecent } from './recent.js';
 import { TouchControls } from './touch.js';
+import { TurnNotes, turnTags, whoPlays } from './turns.js';
+import { resolveRoomLink, roomLinkName } from './roomlinks.js';
 import { VoiceDialog } from './voicedialog.js';
 import { VideoPlayer } from './video.js';
 
@@ -44,6 +46,8 @@ const ROOMS_URL = (LOCAL && PARAMS.get('rooms')) || DEFAULT_ROOMS_URL;
 const LOCAL_MEET = LOCAL ? PARAMS.get('meet') || '' : '';
 // A friends server of one's own, for trying things out on this machine
 const LOCAL_FRIENDS = LOCAL ? PARAMS.get('friends') || '' : '';
+// Room links of one's own, for trying things out on this machine
+const LOCAL_LINKS = LOCAL ? PARAMS.get('links') || '' : '';
 /** What opens the stream menu, as the app names it. */
 const MENU_KEY = MAC ? '⌘O' : 'Ctrl+O';
 /** The same buttons as in the app, held together. */
@@ -146,6 +150,9 @@ let micMuted = false;
 let deafened = false;
 let controllerOnly = false;
 let lastState = null;
+/** Who plays when one plays at a time: the notes about one's turn, and the clock that ticks while a turn's runs. */
+let turnNotes = new TurnNotes();
+let turnTimer = 0;
 let feedback = { rumble: 0, trigger: 0, led: 0, player: 0 };
 let padTimer = 0;
 let slowTimer = 0;
@@ -828,10 +835,44 @@ function readInvite() {
     }
   }
   if (!text) return null;
+  // A supporter's room link: looked up first (openRoomLink())
+  const room = roomLinkName(text);
+  if (room) return { roomLinkName: room };
   const parsed = parseInvite(text, LOCAL);
   // What the list of sessions joined before keeps
   if (parsed) parsed.text = text.trim();
   return parsed;
+}
+
+/** A supporter's room link: where it leads right now, joined as that invite. */
+async function openRoomLink(name) {
+  const error = $('landing-error');
+  try {
+    // A reload looks it up again: the invite behind it may have changed
+    sessionStorage.setItem('psrpt.invite', '#r=' + name);
+  } catch (e) {
+    // only for this visit, then
+  }
+  show(ui.landing);
+  error.textContent = `Looking up the room link "${name}"…`;
+  error.hidden = false;
+  const r = LOCAL_LINKS ? await resolveRoomLink(name, LOCAL_LINKS) : await resolveRoomLink(name);
+  if (!r.ok || !r.live) {
+    error.textContent = r.error;
+    return;
+  }
+  let text = r.web || r.invite;
+  if (LOCAL_MEET && !text.includes('?meet=')) text += '?meet=' + LOCAL_MEET;
+  const parsed = parseInvite(text, LOCAL);
+  if (!parsed) {
+    error.textContent = 'The room link leads to an invite this page does not know. The app may be newer than this page.';
+    return;
+  }
+  error.hidden = true;
+  invite = parsed;
+  invite.text = text;
+  invite.roomLink = name;
+  showJoin();
 }
 
 // ------------------------------------------------------------------ the player's picture
@@ -1102,6 +1143,7 @@ function enterStage() {
   reconnecting = '';
   lastState = null;
   playersKey = '';
+  turnNotes = new TurnNotes();
   feedback = { rumble: 0, trigger: 0, led: 0, player: 0 };
   statsLast = { at: performance.now(), bytes: 0, shown: 0, fragments: 0, nacks: 0 };
   restartsSeen = { count: 0, times: [], told: false };
@@ -1191,6 +1233,8 @@ function leaveStage() {
   clearInterval(slowTimer);
   clearInterval(talkTimer);
   clearTimeout(idleTimer);
+  clearInterval(turnTimer);
+  turnTimer = 0;
   if (pad) pad.stopFeedback();
   dualsense.release();
   if (player) {
@@ -1474,6 +1518,7 @@ function playersNow() {
     // The WATCHING tag, as the app shows it: who may not play, and everybody but the host under "Only me"
     watching: !p.host && (!p.canControl || s.mixMode === P.MIX_HOST_ONLY),
     keyMouse: (p.flags & P.PARTICIPANT_KEY_MOUSE) !== 0,
+    supporter: (p.flags & P.PARTICIPANT_SUPPORTER) !== 0,
     onlyHost: !p.host && s.mixMode === P.MIX_HOST_ONLY,
     // Each their own controller: whether the host lets this one play at all, for the player menu's line
     eachOwn: s.mixMode === P.MIX_EACH_OWN,
@@ -1547,6 +1592,24 @@ function menuKeys() {
   return pad && pad.kind ? 'L1+R1+L3+R3' : MENU_KEY;
 }
 
+/** Who plays: the panel's part, the clock on the players, and the notes about one's own turn. */
+function showTurns() {
+  const s = lastState;
+  const now = performance.now();
+  const players = s ? playersNow() : [];
+  const w = s ? whoPlays(s, players, now) : null;
+  menu.setWhoPlays(w);
+  hud.setTurns(s ? turnTags(s, now) : null);
+  // "Your turn", and half a minute before it: looked at with every new state and every tick of the clock
+  if (s) for (const text of turnNotes.update(s, now).say) notice(text);
+  const ticking = !!w && !!w.running;
+  if (ticking && !turnTimer) turnTimer = setInterval(showTurns, 250);
+  else if (!ticking && turnTimer) {
+    clearInterval(turnTimer);
+    turnTimer = 0;
+  }
+}
+
 function wakeConsole() {
   if (!session) return;
   session.requestWake();
@@ -1597,6 +1660,7 @@ function onState(s) {
     if (!(p.media & P.MEDIA_CAMERA)) forgetCam(p.slot);
   }
   showPlayers();
+  showTurns();
   if (!before) syncMenu();
 }
 
@@ -2247,6 +2311,8 @@ function start() {
     },
     onCam: () => (camera.on ? stopCamera() : startCamera()),
     onWake: wakeConsole,
+    onEndTurn: () => session && session.endTurn(),
+    onPassControl: (slot) => session && session.passControl(slot),
     onVoiceSettings: () => {
       menu.close();
       voiceDialog.show();
@@ -2376,6 +2442,13 @@ function start() {
       $('landing-invite').value = '';
       return;
     }
+    // A supporter's room link
+    const room = roomLinkName($('landing-invite').value);
+    if (room) {
+      $('landing-invite').value = '';
+      openRoomLink(room);
+      return;
+    }
     const parsed = parseInvite($('landing-invite').value, LOCAL);
     if (!parsed) {
       error.textContent = 'That is not a link or invite of PSRemotePlayTogether. Copy the whole link your friend sent you.';
@@ -2412,6 +2485,10 @@ function start() {
     if (session || !ui.stage.hidden) return;
     const next = readInvite();
     if (!next) return;
+    if (next.roomLinkName) {
+      openRoomLink(next.roomLinkName);
+      return;
+    }
     invite = next;
     showJoin();
   });
@@ -2701,7 +2778,11 @@ function start() {
   // A friend link in the address is for the friends panel, not an invite
   const forFriends = friendsAddress();
   invite = readInvite();
-  if (invite) showJoin();
+  if (invite && invite.roomLinkName) {
+    const room = invite.roomLinkName;
+    invite = null;
+    openRoomLink(room);
+  } else if (invite) showJoin();
   else show(ui.landing);
   if (forFriends !== null) openFriends(forFriends);
   // A phone or tablet without a controller gets one on the screen

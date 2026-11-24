@@ -31,12 +31,14 @@ add_library(coplay STATIC
 	include/coplay/protocol.h
 	include/coplay/socket.h
 	include/coplay/stun.h
+	include/coplay/supporter.h
 	include/coplay/video.h
 	include/coplay/web.h
 	src/blob.cpp
 	src/client.cpp
 	src/crypto.cpp
 	src/friends_crypto.cpp
+	src/supporter.cpp
 	src/host.cpp
 	src/invite.cpp
 	src/media.cpp
@@ -125,6 +127,9 @@ if(COPLAY_ENABLE_TESTS)
 	# The test vectors of friends' cryptography for the browser's side (test/web/friends-vectors.json)
 	add_executable(friends-vectors tools/friends-vectors.cpp)
 	target_link_libraries(friends-vectors coplay)
+	# For whoever runs the project: its supporter key pair and the keys it hands out (docs/supporters.md)
+	add_executable(supporter-keys tools/supporter-keys.cpp)
+	target_link_libraries(supporter-keys coplay)
 	if(COPLAY_STANDALONE)
 		enable_testing()
 	endif()

@@ -88,6 +88,19 @@ read the answers if they carry the header `Access-Control-Allow-Origin`.
 `selftest.sh` says at its end whether a web page could use the meeting point
 it tested. The app itself does not care about any of this.
 
+**Which pages may use it.** `PSRPT_MEET_ORIGINS` lists the pages, as origins
+separated by commas (`https://example.org, https://example.net`). A browser
+says which page a request comes from, and one from any other page is answered
+with 403. Empty (the default) lets every page in. The app sends no origin and is
+never refused by this. Set it when your meeting point is meant for your own page
+only: another project's page then runs its own.
+
+**Settings in a file.** Every setting can also go into `psrpt_meet.config.php`
+next to the script, which returns them as an array
+(`<?php return ['PSRPT_MEET_ORIGINS' => 'https://example.org'];`). An
+environment variable wins over the file, the file over the constant in the
+script, so a newer `psrpt_meet.php` replaces the old one as it is.
+
 ## What it stores, and what it can see
 
 - Stored: per room a list of `id`, `role`, sealed note and time, for 30 seconds
@@ -120,7 +133,10 @@ infrastructure notes on 2026-11-20):
   outside), and the privacy note above (no personal data is stored; IP
   addresses only in the web server's usual log).
 - **Web browsers:** BunkerWeb adds `Access-Control-Allow-Origin: *` for the
-  whole site, so `PSRPT_MEET_CORS` stays empty there.
+  whole site, so `PSRPT_MEET_CORS` stays empty there. `api/psrpt_meet.config.php`
+  sets `PSRPT_MEET_ORIGINS` to this project's page and the site itself: the
+  servers there are for this project's app and page, and a fork's page brings
+  its own (README.md, "Forks and your own servers").
 - **STUN:** the app asks Google's and Cloudflare's STUN servers by default. The
   site runs its own (`turn.gamernova.net:3478`); a user can enter it under Play
   Together → STUN server. With a single server the app can no longer tell

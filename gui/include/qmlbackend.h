@@ -1,5 +1,7 @@
 #pragma once
 
+#include "automation.h"
+#include "sessionautomation.h"
 #include "streamsession.h"
 #include "pcsource.h"
 #include "discoverymanager.h"
@@ -82,6 +84,8 @@ class QmlBackend : public QObject
     Q_OBJECT
     Q_PROPERTY(QmlMainWindow* window READ qmlWindow CONSTANT)
     Q_PROPERTY(QmlSettings* settings READ qmlSettings CONSTANT)
+    /** The local automation interface: why it does not run although it is switched on, else empty. */
+    Q_PROPERTY(QString automationProblem READ automationProblem NOTIFY automationProblemChanged)
     // What is drawn on top of the game picture, and the OBS overlay: live values and presets
     Q_PROPERTY(QObject* hud READ hudSettings CONSTANT)
     Q_PROPERTY(QObject* overlayLayout READ overlayLayoutSettings CONSTANT)
@@ -357,6 +361,7 @@ public:
 
 signals:
     void sessionChanged(StreamSession *session);
+    void automationProblemChanged();
     /** A session that was running is over for good, as opposed to lost and being reconnected. */
     void sessionEnded();
     void reconnectingChanged();
@@ -454,6 +459,12 @@ private:
 
     Settings *settings = {};
     QmlSettings *settings_qml = {};
+    /** The local automation interface (docs/automation.md), and the session it answers for. */
+    AutomationServer *automation = {};
+    std::unique_ptr<SessionAutomation> automation_target;
+    QString automation_problem;
+    void applyAutomation();
+    QString automationProblem() const { return automation_problem; }
     QmlMainWindow *window = {};
     StreamSession *session = {};
     QThread *frame_thread = {};
@@ -513,6 +524,8 @@ private:
     std::weak_ptr<coplay::Client> coplay_join_client;
     /** Names this player to a host for as long as the app runs, see coplay::ClientConfig. */
     quint64 coplay_player_id = 0;
+    /** Resolves supporters' room links when one is joined (made when first needed). */
+    class RoomLinks *room_links = nullptr;
     class OverlayServer *overlay = {};
     QString update_version;
     QString update_url;

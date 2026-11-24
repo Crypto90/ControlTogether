@@ -127,6 +127,153 @@ C.SettingsPage {
 
     // ------------------------------------------------ showing them
 
+    // ---------------------------------------- the look: the app's own, or an installed look pack
+    C.SettingsGroup {
+        id: lookGroup
+        title: qsTr("Look")
+        note: qsTr("Colours, a background and music of their own, in your stream and in OBS alike.")
+        /** Why the last look could not be installed; empty when it could. */
+        property string problem: ""
+
+        C.SettingsRow {
+            title: qsTr("Looks")
+            subtitle: lookGroup.problem.length > 0 ? lookGroup.problem
+                      : qsTr("Packs come as one .psrptpack file each, on Ko-fi; supporters get all of them.")
+            keywords: qsTr("look theme pack skin colours background design psrptpack")
+            textMinimum: 150
+
+            C.PillButton {
+                small: true
+                iconName: "download"
+                text: qsTr("Install a look…")
+                onClicked: lookGroup.problem = page.scenes.installLook()
+            }
+
+            C.PillButton {
+                small: true
+                iconName: "heart"
+                text: qsTr("Get looks")
+                onClicked: Qt.openUrlExternally("https://ko-fi.com/crypto90/shop")
+            }
+        }
+
+        Flow {
+            Layout.fillWidth: true
+            Layout.margins: 14
+            spacing: 12
+
+            Repeater {
+                // The app's own first, then the installed ones
+                model: [{ id: "", name: qsTr("PSRemotePlayTogether"), author: qsTr("The app's own"), preview: "",
+                          colors: { ground: "#0c0a1d", accent: "#8c52ff", accent2: "#f0469b", ink: "#f3f1ff" } }]
+                       .concat(page.scenes ? page.scenes.looks : [])
+
+                QQC.AbstractButton {
+                    id: lookCard
+                    required property var modelData
+                    readonly property bool chosen: (page.scenes ? page.scenes.look : "") === modelData.id
+                    width: 200
+                    height: 150
+                    hoverEnabled: true
+                    focusPolicy: Qt.StrongFocus
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.checked: chosen
+                    Accessible.name: modelData.name
+                    onClicked: page.scenes.setLook(modelData.id)
+
+                    background: Rectangle {
+                        radius: 14
+                        color: lookCard.modelData.colors.ground || "#0c0a1d"
+                        border.width: lookCard.chosen ? 3 : (lookCard.visualFocus ? 2 : 1)
+                        border.color: lookCard.chosen ? C.Theme.focus : lookCard.visualFocus ? C.Theme.focus : C.Theme.lineStrong
+                        clip: true
+
+                        Image {
+                            anchors.fill: parent
+                            anchors.margins: 3
+                            visible: (lookCard.modelData.preview || "").length > 0
+                            source: lookCard.modelData.previewUrl || ""
+                            fillMode: Image.PreserveAspectCrop
+                            asynchronous: true
+                        }
+
+                        // Without a picture: its colours
+                        Row {
+                            visible: !(lookCard.modelData.preview || "").length
+                            anchors.centerIn: parent
+                            anchors.verticalCenterOffset: -18
+                            spacing: 8
+
+                            Repeater {
+                                model: ["accent", "accent2", "ink"]
+
+                                Rectangle {
+                                    required property string modelData
+                                    width: 26
+                                    height: 26
+                                    radius: 13
+                                    color: lookCard.modelData.colors[modelData] || "#ffffff"
+                                }
+                            }
+                        }
+                    }
+
+                    contentItem: Item {
+                        Rectangle {
+                            anchors {
+                                left: parent.left
+                                right: parent.right
+                                bottom: parent.bottom
+                                margins: 3
+                            }
+                            height: 46
+                            radius: 11
+                            color: Qt.rgba(0, 0, 0, 0.62)
+
+                            Column {
+                                anchors.verticalCenter: parent.verticalCenter
+                                x: 10
+                                width: parent.width - 20 - (removeLook.visible ? removeLook.width + 4 : 0)
+                                spacing: 1
+
+                                Text {
+                                    width: parent.width
+                                    elide: Text.ElideRight
+                                    textFormat: Text.PlainText
+                                    font.pixelSize: 13
+                                    font.weight: Font.ExtraBold
+                                    color: "#ffffff"
+                                    text: lookCard.modelData.name
+                                }
+
+                                Text {
+                                    width: parent.width
+                                    elide: Text.ElideRight
+                                    textFormat: Text.PlainText
+                                    font.pixelSize: 11
+                                    color: "#d9d5f2"
+                                    text: lookCard.chosen ? qsTr("In use") : (lookCard.modelData.author || "")
+                                }
+                            }
+
+                            C.IconButton {
+                                id: removeLook
+                                visible: lookCard.modelData.id.length > 0
+                                anchors.right: parent.right
+                                anchors.rightMargin: 4
+                                anchors.verticalCenter: parent.verticalCenter
+                                small: true
+                                iconName: "trash"
+                                tip: qsTr("Remove this look")
+                                onClicked: page.scenes.removeLook(lookCard.modelData.id)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     C.SettingsGroup {
         title: qsTr("While you stream")
         note: page.vulkan ? "" : qsTr("Scenes in the app's own stream need the Vulkan renderer (Picture → Rendering). In OBS they work either way.")

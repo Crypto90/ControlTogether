@@ -109,6 +109,7 @@ bool Client::Connect(std::string *error)
 	hello.media = media;
 	hello.battery = battery;
 	hello.player_id = config.player_id;
+	hello.supporter_key = config.supporter_key;
 	std::vector<uint8_t> body;
 	ByteWriter w(body);
 	WriteHello(w, hello);
@@ -469,6 +470,8 @@ void Client::SendVoice(const uint8_t *data, size_t size)
 // ------------------------------------------------------------------ chat
 
 static const uint32_t kChatResendMs = 400;
+/** A request to hand control on goes out again after this long, a few times. */
+static const uint32_t kControlResendMs = 120;
 static const uint32_t kChatGiveUpMs = 20000;
 static const size_t kChatSeenSize = 256;
 static const size_t kMaxChatImages = 24;
@@ -580,6 +583,34 @@ void Client::DeleteChat(uint32_t seq)
 	Send(PacketType::ChatDeleteUp, payload);
 }
 
+void Client::PassControl(uint8_t slot)
+{
+	SendControl(ControlAction::PassTo, slot);
+}
+
+void Client::EndTurn()
+{
+	SendControl(ControlAction::EndTurn, 0);
+}
+
+void Client::SendControl(ControlAction action, uint8_t slot)
+{
+	if(!connected || lost)
+		return;
+	std::vector<uint8_t> payload;
+	{
+		std::lock_guard<std::mutex> lock(chat_mutex);
+		control_out.seq++;
+		control_out.action = action;
+		control_out.slot = slot;
+		control_sends_left = 3;
+		control_sent_ms = NowMs();
+		ByteWriter w(payload);
+		WriteControlRequest(w, control_out);
+	}
+	Send(PacketType::ControlUp, payload);
+}
+
 ChatMarks Client::GetChatMarks()
 {
 	std::lock_guard<std::mutex> lock(chat_mutex);
@@ -636,6 +667,20 @@ void Client::ResendMarks(uint64_t now_ms)
 			read = read_wanted;
 		}
 	}
+	std::vector<uint8_t> control;
+	{
+		std::lock_guard<std::mutex> lock(chat_mutex);
+		// Handing control on, a few times: the host acts on it once
+		if(control_sends_left > 0 && ElapsedMs(now_ms, control_sent_ms) >= kControlResendMs)
+		{
+			control_sends_left--;
+			control_sent_ms = now_ms;
+			ByteWriter w(control);
+			WriteControlRequest(w, control_out);
+		}
+	}
+	if(!control.empty())
+		Send(PacketType::ControlUp, control);
 	for(const auto &payload : reactions)
 		Send(PacketType::ChatReactUp, payload);
 	for(uint32_t seq : deletes)
@@ -809,6 +854,12 @@ void Client::HandlePacket(const uint8_t *data, size_t size, const Address &from,
 				break;
 			have_state = true;
 			last_state_seq = s.state_seq;
+			if(s.has_control && s.control.holder != welcome.slot)
+			{
+				// Handed on: nothing more to ask
+				std::lock_guard<std::mutex> lock(chat_mutex);
+				control_sends_left = 0;
+			}
 			{
 				// Fetch the pictures we do not have yet
 				std::lock_guard<std::mutex> lock(blob_mutex);

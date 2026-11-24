@@ -73,6 +73,14 @@ struct HostConfig
 	JoinPolicy join_policy = JoinPolicy::Open;
 	/** A guest that knocked and stopped asking is forgotten after this long. */
 	uint32_t pending_timeout_ms = 8000;
+	/**
+	 * The project's public key for supporter keys (supporter.h, base64url); empty: nobody is
+	 * shown as a supporter. own_supporter_key is the host's own key (Host::SetOwnSupporterKey()).
+	 */
+	std::string supporter_public_key;
+	std::string own_supporter_key;
+	/** Turns: how long a player has to pick up before their turn passes on (Host::SetSkipAbsent()). */
+	uint32_t turn_pick_up_ms = kTurnPickUpMs;
 	/** Lets friends in without a forwarded port (meet.h). Off unless a URL and a way to ask it are given. */
 	MeetConfig meet;
 	/** Lets friends in who join from a web browser (web.h). Needs the meeting point. */
@@ -128,6 +136,8 @@ struct GuestInfo
 	std::string twitch;
 	/** The host lets it use mouse and keyboard (a game on the host's computer). */
 	bool key_mouse = false;
+	/** Its supporter key is valid (supporter.h). */
+	bool supporter = false;
 };
 
 /** What a guest's mouse and keyboard did since its last packet (Host::SetGuestKeyMouse). */
@@ -308,7 +318,45 @@ class Host
 		 * is forgotten. A guest whose connection breaks needs the new invite to come back.
 		 */
 		void SetSecret(const Secret &secret);
+		/**
+		 * Starts over with a new group, while the game goes on: from now on only the new key
+		 * gets in (SetSecret()), every guest is told the session has ended (ByeReason::HostEnded)
+		 * and is gone, the chat starts empty, and nobody is remembered as let in. Who is blocked
+		 * stays blocked. For a host who has one group after another.
+		 */
+		void StartOver(const Secret &secret);
 		void SetGuestCanControl(uint8_t slot, bool allowed);
+
+		/*
+		 * Who plays in MixMode::LastActive (one at a time); everybody is told (ControlState).
+		 * Slot 0 is the host. A guest who may not play (SetGuestCanControl) never gets control.
+		 */
+		/** HostPicks and Turns start with whoever is in control right now. */
+		void SetTurnPolicy(TurnPolicy policy);
+		/** HostPicks: this player plays now. Turns: it is this player's turn now (a new turn). */
+		void GiveControl(uint8_t slot);
+		/** HostPicks: whether the player in control may hand it on, or back to the host. */
+		void SetMayPass(bool allowed);
+		/** Turns: how long a turn is (0: until it is passed on); the current turn starts over with it. */
+		void SetTurnLength(uint32_t ms);
+		/** Turns: whether the host takes turns too, or only the guests do. */
+		void SetHostTakesTurns(bool takes);
+		/** Turns: whether who does not pick up within kTurnPickUpMs of their turn is skipped. */
+		void SetSkipAbsent(bool skip);
+		/** Turns: stops the clock, or starts it again. */
+		void PauseTurns(bool paused);
+		/** Turns: the next player's turn begins now. */
+		void NextTurn();
+		/** Turns: more time for the current turn (its clock). */
+		void ExtendTurn(uint32_t ms);
+		/** Turns: the order, by slot; players it leaves out keep their order after the ones it names. */
+		void SetTurnOrder(const std::vector<uint8_t> &slots);
+		/** Whether the guests' PS and Share (Create) buttons reach the console. */
+		void SetGuestSystemButtons(bool allowed);
+		/** Who plays and where the turns stand, as the guests are told. */
+		ControlState Control();
+		/** The host's own supporter key (empty: none); everybody sees the heart while it is valid. */
+		void SetOwnSupporterKey(const std::string &key);
 		/**
 		 * Lets a guest use mouse and keyboard (on_key_mouse), or not; everybody's list says so.
 		 * New guests get what SetKeyMouseForNewcomers() says.
@@ -426,6 +474,11 @@ class Host
 			uint64_t web_starved_since_ms = 0;
 			/** The host has been told that this guest keeps falling behind. */
 			bool web_behind_told = false;
+			/** Its supporter key was valid when it joined. */
+			bool supporter = false;
+			/** The number of the last ControlUp acted on. */
+			bool have_control_seq = false;
+			uint16_t last_control_seq = 0;
 		};
 
 		/** Things to do once the lock is released. */
@@ -481,6 +534,9 @@ class Host
 		/** The host's own choice of who plays and who watches, so that it holds when they come back. */
 		std::map<uint64_t, bool> control_choice;
 		bool locked = false;
+		/** Whether a supporter key is valid now, with the project's public key. */
+		bool SupporterValid(const std::string &key) const;
+		bool own_supporter = false;
 
 		void StopWith(ByeReason reason);
 		void ThreadMain();
@@ -516,6 +572,24 @@ class Host
 		void RemoveGuest(uint32_t conn_id, Deferred &d, const std::string &why);
 		void RequestKeyframe(uint64_t now_ms, Deferred &d);
 		void UpdateControl(uint64_t now_ms, Deferred &d);
+		/** What a guest may press: everything, nothing, or everything but PS and Share. */
+		InputMask GuestMask(const Guest &g) const;
+		/** Whether this player may get control (0: the host). */
+		bool MayHold(uint8_t slot);
+		/** Turns: whether this player takes turns. */
+		bool TakesTurns(uint8_t slot);
+		/** Turns: who comes after this player; kNoSlot if nobody else can. */
+		uint8_t NextInTurn(uint8_t after);
+		void StartTurn(uint8_t slot, uint64_t now_ms);
+		/** Turns: the next player's turn, or the same player's again if there is nobody else. */
+		void AdvanceTurn(uint64_t now_ms, Deferred &d, const std::string &why);
+		/** Gives the mixer the player in control, after it has changed what it may: the host, the turns. */
+		void FixControl(uint64_t now_ms);
+		void TickTurns(uint64_t now_ms, Deferred &d);
+		void HandleControlUp(Guest &g, ByteReader &r, uint64_t now_ms, Deferred &d);
+		ControlState BuildControl(uint64_t now_ms);
+		std::string SlotName(uint8_t slot);
+		void ControlChanged(uint64_t now_ms, Deferred &d);
 		void BuildInputs(uint64_t now_ms, InputsSnapshot &s);
 		void SendInputs(uint64_t now_ms);
 		void PollBlobs(uint64_t now_ms);
@@ -557,6 +631,25 @@ class Host
 		InputMixer mixer;
 		PadState last_reported_mix;
 		bool host_in_control = true;
+
+		// Who plays in MixMode::LastActive (SetTurnPolicy())
+		TurnPolicy turn_policy = TurnPolicy::PickUp;
+		bool may_pass = false;
+		bool host_takes_turns = true;
+		bool skip_absent = true;
+		bool guests_system_buttons = true;
+		uint32_t turn_ms = 10 * 60 * 1000;
+		/** By slot, 0 the host; everybody who is in, whether or not they may play. */
+		std::vector<uint8_t> turn_order{0};
+		/** HostPicks and Turns: who plays. */
+		uint8_t control_holder = 0;
+		bool turns_paused = false;
+		/** When the current turn ends while the clock runs, and what is left of it while it stands. */
+		uint64_t turn_ends_ms = 0;
+		uint32_t turn_left_ms = 0;
+		/** When the current turn began, and whether its player has pressed anything since. */
+		uint64_t turn_started_ms = 0;
+		bool turn_picked_up = false;
 
 		StreamInfo stream;
 		AudioHeader audio;

@@ -464,6 +464,19 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     friends_client->SetStorage(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/friends"), friends_secret);
     updateFriendsProfile();
     connect(settings_qml, &QmlSettings::coplayChanged, this, &QmlBackend::updateFriendsProfile);
+    // Programs on this computer that run the sessions (docs/automation.md): off unless switched on
+    automation = new AutomationServer(this);
+    automation->SetAppVersion(QCoreApplication::applicationVersion());
+    automation_target = std::make_unique<SessionAutomation>();
+    automation->SetTarget(automation_target.get());
+    connect(this, &QmlBackend::sessionChanged, this, [this](StreamSession *s) {
+        automation_target->SetSession(s);
+        if (s)
+            connect(s, &StreamSession::CoPlayChanged, automation, &AutomationServer::Changed, Qt::UniqueConnection);
+        automation->Changed();
+    });
+    connect(settings_qml, &QmlSettings::automationChanged, this, &QmlBackend::applyAutomation);
+    applyAutomation();
     // What this computer does, for the friends' status: the session, its game, the room to join
     connect(this, &QmlBackend::sessionChanged, this, [this](StreamSession *s) {
         if (s)
@@ -765,6 +778,24 @@ void QmlBackend::teardownSession()
     // 3) Safe now: schedule the deferred delete and drop the member.
     session->deleteLater();
     session = nullptr;
+}
+
+void QmlBackend::applyAutomation()
+{
+    // Started again with every change of its settings: a new key or port takes over at once
+    QString problem;
+    const QString token = settings->GetAutomationToken();
+    if (!settings->GetAutomationEnabled() || token.isEmpty()) {
+        automation->Stop();
+    } else {
+        const int port = settings->GetAutomationPort();
+        if (automation->Start(static_cast<quint16>(port), token, &problem))
+            qInfo() << "Local automation on 127.0.0.1:" << port;
+    }
+    if (problem != automation_problem) {
+        automation_problem = problem;
+        emit automationProblemChanged();
+    }
 }
 
 QmlMainWindow *QmlBackend::qmlWindow() const

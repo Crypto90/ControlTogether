@@ -347,6 +347,28 @@ class Settings : public QObject
 		void SetCoPlayKeepRoomAsleep(bool on)	{ settings.setValue("coplay/keep_room_asleep", on); }
 		void SetCoPlayPcKeyMouse(bool on)		{ settings.setValue("coplay/pc_keymouse", on); }
 		void SetCoPlayMixMode(int mode)			{ settings.setValue("coplay/mix_mode", mode); }
+		/**
+		 * Who plays when one plays at a time, as the host chose last: policy (0 whoever picks up,
+		 * 1 the host decides, 2 taking turns), mayPass, turnMinutes (0: until passed on),
+		 * hostTakesTurns, skipAbsent, and guestSystemButtons (the guests' PS and Share).
+		 */
+		QVariantMap GetCoPlayControl() const	{ return settings.value("coplay/control").toMap(); }
+		/**
+		 * The local automation interface (automation.h, docs/automation.md): off by default; on
+		 * 127.0.0.1 at this port, for programs that know the key.
+		 */
+		/** The supporter key (docs/supporters.md) and the name of one's room link; empty: none. */
+		QString GetSupporterKey() const			{ return settings.value("supporter/key").toString(); }
+		void SetSupporterKey(const QString &k)	{ settings.setValue("supporter/key", k); }
+		QString GetSupporterRoomName() const	{ return settings.value("supporter/room_name").toString(); }
+		void SetSupporterRoomName(const QString &n)	{ settings.setValue("supporter/room_name", n); }
+		bool GetAutomationEnabled() const		{ return settings.value("automation/enabled", false).toBool(); }
+		void SetAutomationEnabled(bool on)		{ settings.setValue("automation/enabled", on); }
+		int GetAutomationPort() const			{ return settings.value("automation/port", 9420).toInt(); }
+		void SetAutomationPort(int port)		{ settings.setValue("automation/port", port); }
+		QString GetAutomationToken() const		{ return settings.value("automation/token").toString(); }
+		void SetAutomationToken(const QString &t)	{ settings.setValue("automation/token", t); }
+		void SetCoPlayControl(const QVariantMap &c)	{ settings.setValue("coplay/control", c); }
 		QString GetCoPlayLastInvite() const		{ return settings.value("coplay/last_invite").toString(); }
 		void SetCoPlayLastInvite(const QString &i)	{ settings.setValue("coplay/last_invite", i); }
 		/** Sessions joined before, newest first, as JSON (coplayrecent.h). */

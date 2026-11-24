@@ -51,6 +51,12 @@ class LiveScenes : public QObject
 	Q_PROPERTY(QVariantMap data READ data NOTIFY dataChanged)
 	/** A word about a scene's music that could not be played as chosen: scene -> text. */
 	Q_PROPERTY(QVariantMap musicNotes READ musicNotes NOTIFY musicNotesChanged)
+	/** The looks installed (scenepacks.h, Installed()); the app's own is not among them. */
+	Q_PROPERTY(QVariantList looks READ looks NOTIFY lookChanged)
+	/** The look the scenes have: an installed pack's id, or "" for the app's own. */
+	Q_PROPERTY(QString look READ look NOTIFY lookChanged)
+	/** What the scenes are drawn with: colors (every role), background (file URL or ""). */
+	Q_PROPERTY(QVariantMap theme READ theme NOTIFY lookChanged)
 
 	public:
 		LiveScenes(Settings *settings, QObject *parent = nullptr);
@@ -84,6 +90,20 @@ class LiveScenes : public QObject
 		Q_INVOKABLE void removeMusicFile(const QString &scene, int index);
 
 		QVariantMap musicNotes() const { return music_notes; }
+		QVariantList looks() const;
+		QString look() const;
+		QVariantMap theme() const;
+		/** Gives the scenes a look ("" for the app's own). */
+		Q_INVOKABLE void setLook(const QString &id);
+		/** Asks for a .psrptpack file and installs it; gives why not, or "" when it worked (or was cancelled). */
+		Q_INVOKABLE QString installLook();
+		/** Installs a .psrptpack file; gives why not, or "". */
+		Q_INVOKABLE QString installLookFile(const QString &path);
+		Q_INVOKABLE void removeLook(const QString &id);
+		/** The look's background for the OBS pages; empty with none. */
+		QByteArray LookBackground(QByteArray *type) const;
+		/** A scene's own track: the look's, or the app's ("builtin"); type: its media type. */
+		QByteArray BuiltinMusic(const QString &scene, QByteArray *type) const;
 		/** A setting, for SceneMusic. */
 		QVariant Value(const QString &key) const { return map.value(key); }
 		/** Said once in the app (the Stream scenes page), never on the stream. */
@@ -121,6 +141,7 @@ class LiveScenes : public QObject
 		void dataChanged();
 		void valuesChanged();
 		void musicNotesChanged();
+		void lookChanged();
 
 	private:
 		void Store(const QString &key, const QVariant &value);

@@ -83,6 +83,7 @@ over the file, the file over the constant). With the file, a newer
 | `PSRPT_FRIENDS_DIR` | system temp + `psrpt-friends` | The data folder (above). |
 | `PSRPT_FRIENDS_POLL_MS` | 30000 | How often devices are asked to come back. Raise it to slow everybody down. |
 | `PSRPT_FRIENDS_CORS` | empty | `Access-Control-Allow-Origin` for the browser page (below). |
+| `PSRPT_FRIENDS_ORIGINS` | empty | The web pages that may use it from a browser, origins separated by commas; another page's requests get 403 (`origin`). Empty: every page. The app sends no origin and is never refused by this. |
 | `PSRPT_FRIENDS_CLIENT_HEADER` | empty | The header a reverse proxy passes the client's address in (below). |
 | `PSRPT_FRIENDS_BANNED` | `banned.txt` in the data folder | The ban list. |
 | `PSRPT_FRIENDS_CARD_DAYS` | 365 | Days a card stays when none of its devices has been here. |
@@ -296,7 +297,9 @@ refused to the web by the site's `.htaccess` as well as its own), not the
 container's temporary folder. BunkerWeb adds `Access-Control-Allow-Origin: *`
 for the whole site, so `PSRPT_FRIENDS_CORS` stays empty there, and Apache takes
 the client's address from BunkerWeb's `X-Real-IP` (mod_remoteip) already, so
-`PSRPT_FRIENDS_CLIENT_HEADER` stays empty too. PHP takes bodies of 500 MB there,
+`PSRPT_FRIENDS_CLIENT_HEADER` stays empty too. `PSRPT_FRIENDS_ORIGINS` lets only
+this project's page and the site use it from a browser: a fork's page brings its
+own friends server (README.md, "Forks and your own servers"). PHP takes bodies of 500 MB there,
 more than the 600 KB a link part needs. The site's rules for a new public entry
 point apply as for the meeting point (threat model, architecture overview,
 privacy note).

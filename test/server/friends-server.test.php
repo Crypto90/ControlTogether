@@ -1045,5 +1045,37 @@ serve($env_port, ['-t', $configured . '/site'], ['PSRPT_FRIENDS_DIR' => '', 'PSR
 $env_answer = json_decode((string) @file_get_contents('http://127.0.0.1:' . $env_port . '/psrpt_friends.php'), true);
 check('an environment variable wins over the file', ($env_answer['poll'] ?? null) === 50000, $env_answer);
 
+// ------------------------------------------------------------------ pages from elsewhere
+
+$origin_port = free_port();
+serve($origin_port, ['-t', $configured . '/site'], ['PSRPT_FRIENDS_DIR' => $configured . '/data', 'PSRPT_FRIENDS_ORIGINS' => 'https://crypto90.github.io'], $work . '/origins.log');
+$ask = function (?string $origin) use ($origin_port): array {
+    $headers = ['Content-Type: application/x-www-form-urlencoded'];
+    if ($origin !== null) {
+        $headers[] = 'Origin: ' . $origin;
+    }
+    $stream = @fopen('http://127.0.0.1:' . $origin_port . '/psrpt_friends.php', 'r', false, stream_context_create(['http' => [
+        'method' => 'POST', 'header' => implode("\r\n", $headers), 'ignore_errors' => true,
+        'content' => http_build_query(['op' => 'card_get', 'fp' => b64(random_bytes(16))])]]));
+    if ($stream === false) {
+        return [0, null];
+    }
+    $body = json_decode((string) stream_get_contents($stream), true);
+    $status = 0;
+    foreach (stream_get_meta_data($stream)['wrapper_data'] ?? [] as $line) {
+        if (is_string($line) && preg_match('/^HTTP\/\S+\s+([0-9]{3})/', $line, $m)) {
+            $status = (int) $m[1];
+        }
+    }
+    fclose($stream);
+    return [$status, $body];
+};
+[$status, $body] = $ask(null);
+check('the app (no Origin) is always let in', $status === 200 && ($body['error'] ?? '') === 'unknown', $body);
+[$status, $body] = $ask('https://crypto90.github.io');
+check('the page on the list is let in', $status === 200 && ($body['error'] ?? '') === 'unknown', $body);
+[$status, $body] = $ask('https://example.com');
+check('a page from elsewhere is refused', $status === 403 && ($body['error'] ?? '') === 'origin', [$status, $body]);
+
 echo "$checks checks, $failed failed\n";
 exit($failed === 0 ? 0 : 1);

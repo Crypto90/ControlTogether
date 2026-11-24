@@ -436,7 +436,7 @@ test('two browsers: a request, statuses, chats, a second device, a new link, unf
     assert.ok(a.enabled && b.enabled);
     assert.ok(a.online && b.online);
     assert.ok(a.link.startsWith('psrpt://friend/'));
-    assert.ok(b.webLink.startsWith('https://crypto90.github.io/PSRemotePlayTogether/#f='));
+    assert.ok(b.webLink.startsWith('https://play.gamernova.net/#f='));
     const fa = a.fingerprint;
     const fb = b.fingerprint;
     assert.ok(fa && fa !== fb);

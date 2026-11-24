@@ -28,10 +28,33 @@ Item {
     }
     readonly property string family: jakarta.status === FontLoader.Ready ? jakarta.font.family : ""
 
-    readonly property color ink: "#f3f1ff"
-    readonly property color soft: "#b9b4d6"
-    readonly property color dim: "#8f8aad"
-    readonly property color label: "#a9b0ff"
+    // The look (Settings › Stream scenes, scenepacks.h): the app's own colours unless a look
+    // pack sets others; the same roles as the OBS pages (res/overlay/scene.css)
+    readonly property var look: Chiaki.scenes ? (Chiaki.scenes.theme || ({})) : ({})
+    readonly property var lc: look.colors || ({})
+    /** A look's own background picture, in place of the ground and its glows. */
+    readonly property string backdrop: look.background || ""
+    function a(c, alpha) { return Qt.rgba(c.r, c.g, c.b, alpha); }
+    readonly property color ground: lc.ground || "#0c0a1d"
+    readonly property color groundDeep: lc.groundDeep || "#0a0918"
+    readonly property color groundRaised: lc.groundRaised || "#0f0c22"
+    readonly property color panel: lc.panel || "#15122b"
+    readonly property color shade: lc.shade || "#080614"
+    readonly property color ink: lc.ink || "#f3f1ff"
+    readonly property color inkSoft: lc.inkSoft || "#e7e4fa"
+    readonly property color body: lc.body || "#cfc9ec"
+    readonly property color lilac: lc.lilac || "#ddd0ff"
+    readonly property color soft: lc.soft || "#b9b4d6"
+    readonly property color dim: lc.dim || "#8f8aad"
+    readonly property color label: lc.label || "#a9b0ff"
+    readonly property color brandText: lc.brandText || "#cdb6ff"
+    readonly property color accent: lc.accent || "#8c52ff"
+    readonly property color accentDeep: lc.accentDeep || "#7a3cf5"
+    readonly property color accent2: lc.accent2 || "#f0469b"
+    readonly property color gradA: lc.gradA || "#a77bff"
+    readonly property color gradB: lc.gradB || "#f0469b"
+    readonly property color highlight: lc.highlight || "#00f2ff"
+    readonly property color highlightText: lc.highlightText || "#b8f9ff"
     readonly property color good: "#34d399"
     readonly property color wait: "#f5b942"
     readonly property color bad: "#f0466e"
@@ -93,8 +116,8 @@ Item {
             layer.enabled: true
             gradient: Gradient {
                 orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: "#a77bff" }
-                GradientStop { position: 1.0; color: "#f0469b" }
+                GradientStop { position: 0.0; color: root.gradA }
+                GradientStop { position: 1.0; color: root.gradB }
             }
         }
 
@@ -125,7 +148,7 @@ Item {
         T {
             anchors.verticalCenter: parent.verticalCenter
             text: "PSRemotePlayTogether"
-            color: "#cdb6ff"
+            color: root.brandText
             font.pixelSize: parent.size >= 64 ? 30 : 26
             font.weight: Font.ExtraBold
         }
@@ -170,7 +193,7 @@ Item {
                 id: pillText
                 anchors.verticalCenter: parent.verticalCenter
                 font.pixelSize: 22
-                color: parent.parent.tone === "good" ? "#d7fbe9" : parent.parent.tone === "wait" ? "#fde4a8" : "#e7e4fa"
+                color: parent.parent.tone === "good" ? "#d7fbe9" : parent.parent.tone === "wait" ? "#fde4a8" : root.inkSoft
             }
         }
     }
@@ -178,9 +201,9 @@ Item {
     component Card: Rectangle {
         property bool brand: false
         radius: 28
-        color: brand ? Qt.rgba(122 / 255, 60 / 255, 245 / 255, 0.16) : Qt.rgba(21 / 255, 18 / 255, 43 / 255, 0.88)
+        color: brand ? root.a(root.accentDeep, 0.16) : root.a(root.panel, 0.88)
         border.width: 1
-        border.color: brand ? Qt.rgba(140 / 255, 82 / 255, 255 / 255, 0.55) : Qt.rgba(1, 1, 1, 0.10)
+        border.color: brand ? root.a(root.accent, 0.55) : Qt.rgba(1, 1, 1, 0.10)
     }
 
     component Tag: Rectangle {
@@ -189,7 +212,7 @@ Item {
         implicitWidth: tagText.implicitWidth + 28
         implicitHeight: 34
         radius: 14
-        color: live ? "#e91916" : Qt.rgba(122 / 255, 60 / 255, 245 / 255, 0.9)
+        color: live ? "#e91916" : root.a(root.accentDeep, 0.9)
 
         T {
             id: tagText
@@ -204,7 +227,7 @@ Item {
     component Stack: Row {
         property int size: 56
         property int max: 5
-        property color edge: "#15122b"
+        property color edge: root.panel
         spacing: -Math.round(size / 4)
 
         Repeater {
@@ -234,12 +257,16 @@ Item {
         property real ay: 0
         property real bx: 1
         property real by: 1
-        property color ca: Qt.rgba(140 / 255, 82 / 255, 255 / 255, 0.30)
-        property color cb: Qt.rgba(240 / 255, 70 / 255, 155 / 255, 0.20)
+        property color ca: root.a(root.accent, 0.30)
+        property color cb: root.a(root.accent2, 0.20)
         anchors.fill: parent
-        color: "#0c0a1d"
+        color: root.ground
+
+        onCaChanged: glows.requestPaint()
+        onCbChanged: glows.requestPaint()
 
         Canvas {
+            id: glows
             anchors.fill: parent
             onPaint: {
                 const ctx = getContext("2d");
@@ -254,6 +281,16 @@ Item {
                 glow(parent.ax * width, parent.ay * height, 1100, parent.ca);
                 glow(parent.bx * width, parent.by * height, 950, parent.cb);
             }
+        }
+
+        // A look's own picture: in place of the ground and its glows, under everything else
+        Image {
+            anchors.fill: parent
+            visible: root.backdrop.length > 0
+            source: root.backdrop
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+            cache: true
         }
     }
 
@@ -428,7 +465,7 @@ Item {
                             font.family: root.family
                             font.pixelSize: 22
                             font.weight: Font.DemiBold
-                            color: "#cfc9ec"
+                            color: root.body
                             // The address is ours, never from a player: the only markup is the colour
                             text: root.joinWhat() + (root.joinWhere() ? "<font color=\"#ffffff\">" + root.joinWhere() + "</font>" : "")
                         }
@@ -455,8 +492,8 @@ Item {
                         radius: 4
                         gradient: Gradient {
                             orientation: Gradient.Horizontal
-                            GradientStop { position: 0.0; color: "#8c52ff" }
-                            GradientStop { position: 1.0; color: "#f0469b" }
+                            GradientStop { position: 0.0; color: root.accent }
+                            GradientStop { position: 1.0; color: root.accent2 }
                         }
                     }
                 }
@@ -476,8 +513,8 @@ Item {
 
         Item {
             Gradient2 {
-                ca: Qt.rgba(140 / 255, 82 / 255, 255 / 255, 0.26)
-                cb: Qt.rgba(240 / 255, 70 / 255, 155 / 255, 0.16)
+                ca: root.a(root.accent, 0.26)
+                cb: root.a(root.accent2, 0.16)
             }
 
             ColumnLayout {
@@ -547,7 +584,7 @@ Item {
                             Layout.preferredWidth: 100
                             Layout.preferredHeight: 100
                             radius: 28
-                            color: "#15122b"
+                            color: root.panel
                             clip: true
                             border.width: modelData.talking ? 4 : 1
                             border.color: modelData.talking ? root.good : Qt.rgba(1, 1, 1, 0.10)
@@ -578,7 +615,7 @@ Item {
                                 height: 52
                                 width: plateRow.implicitWidth + 36
                                 radius: 26
-                                color: Qt.rgba(8 / 255, 6 / 255, 20 / 255, 0.72)
+                                color: root.a(root.shade, 0.72)
 
                                 Row {
                                     id: plateRow
@@ -590,7 +627,7 @@ Item {
                                         anchors.verticalCenter: parent.verticalCenter
                                         iconName: tile.modelData.muted ? "mic-off" : "mic"
                                         size: 22
-                                        color: tile.modelData.talking ? root.good : (tile.modelData.muted ? root.bad : "#e7e4fa")
+                                        color: tile.modelData.talking ? root.good : (tile.modelData.muted ? root.bad : root.inkSoft)
                                     }
 
                                     T {
@@ -603,7 +640,7 @@ Item {
                                         anchors.verticalCenter: parent.verticalCenter
                                         visible: !!tile.modelData.host || !!tile.modelData.live
                                         text: tile.modelData.live ? qsTr("LIVE") : qsTr("HOST")
-                                        color: tile.modelData.live ? "#ff8a8a" : "#cdb6ff"
+                                        color: tile.modelData.live ? "#ff8a8a" : root.brandText
                                         font.pixelSize: 16
                                         font.weight: Font.ExtraBold
                                         font.letterSpacing: 1.6
@@ -618,7 +655,7 @@ Item {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 72
                     radius: 22
-                    color: Qt.rgba(21 / 255, 18 / 255, 43 / 255, 0.88)
+                    color: root.a(root.panel, 0.88)
                     border.width: 1
                     border.color: Qt.rgba(1, 1, 1, 0.10)
 
@@ -673,7 +710,7 @@ Item {
         Item {
             Rectangle {
                 anchors.fill: parent
-                color: "#0c0a1d"
+                color: root.ground
             }
 
             Image {
@@ -741,7 +778,7 @@ Item {
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.WordWrap
                     text: root.texts.brb_line || ""
-                    color: "#cfc9ec"
+                    color: root.body
                     font.pixelSize: 36
                     font.weight: Font.DemiBold
                 }
@@ -754,7 +791,7 @@ Item {
                 height: 88
                 width: whoRow.implicitWidth + 52
                 radius: 44
-                color: Qt.rgba(21 / 255, 18 / 255, 43 / 255, 0.82)
+                color: root.a(root.panel, 0.82)
                 border.width: 1
                 border.color: Qt.rgba(1, 1, 1, 0.12)
 
@@ -804,7 +841,7 @@ Item {
                 ay: 0
                 bx: 0
                 by: 1
-                cb: Qt.rgba(240 / 255, 70 / 255, 155 / 255, 0.18)
+                cb: root.a(root.accent2, 0.18)
             }
 
             ColumnLayout {
@@ -847,9 +884,9 @@ Item {
                                 Layout.preferredWidth: 60
                                 Layout.preferredHeight: 60
                                 radius: 30
-                                color: Qt.rgba(122 / 255, 60 / 255, 245 / 255, 0.28)
+                                color: root.a(root.accentDeep, 0.28)
                                 border.width: 1
-                                border.color: Qt.rgba(140 / 255, 82 / 255, 255 / 255, 0.7)
+                                border.color: root.a(root.accent, 0.7)
 
                                 T {
                                     anchors.centerIn: parent
@@ -863,7 +900,7 @@ Item {
                                 Layout.maximumWidth: 1920 - 208 - 640 - 96 - 84
                                 wrapMode: Text.WordWrap
                                 text: modelData
-                                color: "#e7e4fa"
+                                color: root.inkSoft
                                 font.pixelSize: 32
                                 font.weight: Font.DemiBold
                             }
@@ -882,7 +919,7 @@ Item {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 360 + cardBody.implicitHeight + 56
                     radius: 30
-                    color: "#15122b"
+                    color: root.panel
                     border.width: 1
                     border.color: Qt.rgba(1, 1, 1, 0.12)
                     clip: true
@@ -890,7 +927,7 @@ Item {
                     Rectangle {
                         width: 640
                         height: 360
-                        color: "#0f0c22"
+                        color: root.groundRaised
 
                         Image {
                             anchors.fill: parent
@@ -904,7 +941,7 @@ Item {
                             height: 40
                             width: liveRow.implicitWidth + 32
                             radius: 20
-                            color: Qt.rgba(8 / 255, 6 / 255, 20 / 255, 0.78)
+                            color: root.a(root.shade, 0.78)
 
                             Row {
                                 id: liveRow
@@ -957,8 +994,8 @@ Item {
 
                             Repeater {
                                 model: [
-                                    { text: root.d.mixText || "", fill: Qt.rgba(0, 242 / 255, 1, 0.12), ink: "#b8f9ff", on: true },
-                                    { text: root.d.policyText || "", fill: Qt.rgba(140 / 255, 82 / 255, 1, 0.2), ink: "#ddd0ff", on: !!root.d["public"] }, // "public" is a reserved word for Qt before 6.10: .public breaks the whole file there
+                                    { text: root.d.mixText || "", fill: root.a(root.highlight, 0.12), ink: root.highlightText, on: true },
+                                    { text: root.d.policyText || "", fill: root.a(root.accent, 0.2), ink: root.lilac, on: !!root.d["public"] }, // "public" is a reserved word for Qt before 6.10: .public breaks the whole file there
                                     { text: qsTr("Browsers welcome"), fill: Qt.rgba(52 / 255, 211 / 255, 153 / 255, 0.14), ink: "#c6f6e2", on: !!root.d.browsers }
                                 ].filter((c) => c.on && c.text)
 
@@ -1033,7 +1070,7 @@ Item {
                                     if (!n)
                                         return;
                                     const cell = width / n;
-                                    ctx.fillStyle = "#15122b";
+                                    ctx.fillStyle = root.panel;
                                     for (let y = 0; y < n; ++y) {
                                         const row = rows[y];
                                         for (let x = 0; x < row.length; ++x) {
@@ -1051,7 +1088,7 @@ Item {
 
                             T {
                                 text: (root.d.qrRows || []).length > 0 ? qsTr("Scan, or open") : qsTr("Want in?")
-                                color: "#cfc9ec"
+                                color: root.body
                                 font.pixelSize: 22
                             }
 
@@ -1077,7 +1114,7 @@ Item {
         Item {
             Rectangle {
                 anchors.fill: parent
-                color: "#0a0918"
+                color: root.groundDeep
             }
 
             Gradient2 {
@@ -1087,7 +1124,7 @@ Item {
                 bx: 0.5
                 by: 1
                 ca: Qt.rgba(245 / 255, 185 / 255, 66 / 255, 0.10)
-                cb: Qt.rgba(140 / 255, 82 / 255, 255 / 255, 0.18)
+                cb: root.a(root.accent, 0.18)
             }
 
             Brand {
@@ -1124,7 +1161,7 @@ Item {
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.WordWrap
                         text: root.texts.difficulties_line || ""
-                        color: "#cfc9ec"
+                        color: root.body
                         font.pixelSize: 36
                         font.weight: Font.DemiBold
                     }
@@ -1208,8 +1245,8 @@ Item {
                 ay: -0.2
                 bx: 0.5
                 by: 1.2
-                ca: Qt.rgba(140 / 255, 82 / 255, 255 / 255, 0.26)
-                cb: Qt.rgba(240 / 255, 70 / 255, 155 / 255, 0.24)
+                ca: root.a(root.accent, 0.26)
+                cb: root.a(root.accent2, 0.24)
             }
 
             Brand {
@@ -1285,12 +1322,12 @@ Item {
                     Stack {
                         size: 60
                         max: 6
-                        edge: "#0c0a1d"
+                        edge: root.ground
                     }
 
                     T {
                         text: qsTr("Played by %1").arg(root.names(root.d.seenNames || []))
-                        color: "#cfc9ec"
+                        color: root.body
                         font.pixelSize: 30
                         font.weight: Font.DemiBold
                     }
@@ -1308,9 +1345,9 @@ Item {
                     Layout.preferredHeight: 64
                     Layout.preferredWidth: nextRow.implicitWidth + 56
                     radius: 32
-                    color: Qt.rgba(122 / 255, 60 / 255, 245 / 255, 0.18)
+                    color: root.a(root.accentDeep, 0.18)
                     border.width: 1
-                    border.color: Qt.rgba(140 / 255, 82 / 255, 255 / 255, 0.6)
+                    border.color: root.a(root.accent, 0.6)
 
                     Row {
                         id: nextRow
@@ -1321,7 +1358,7 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             iconName: "calendar"
                             size: 26
-                            color: "#cdb6ff"
+                            color: root.brandText
                         }
 
                         T {

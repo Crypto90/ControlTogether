@@ -54,6 +54,10 @@ scripts/build-appimage.sh "$APPDIR_ROOT"
 
 echo "== Co-play tests"
 build_appimage/coplay/coplay-tests
+echo "== Local automation tests"
+build_appimage/gui/automation-test
+echo "== Look pack tests"
+build_appimage/gui/scenepacks-test
 
 mkdir -p dist
 OUT="dist/PSRemotePlayTogether-${VERSION}-linux-${ARCH}.AppImage"

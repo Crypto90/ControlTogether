@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include <streamsession.h>
+#include "supporterlinks.h"
 #include <settings.h>
 #include <controllermanager.h>
 #include <livestream.h>
@@ -385,6 +386,11 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 	this->coplay_web_url = settings->GetCoPlayWebUrl();
 	this->coplay_web_port = settings->GetCoPlayWebPort();
 	this->coplay_mix_mode = settings->GetCoPlayMixMode();
+	this->coplay_control = settings->GetCoPlayControl();
+	// Only a key that is valid now: the host shows the heart and keeps the room link with it
+	if(supporter::Valid(settings->GetSupporterKey()))
+		this->coplay_supporter_key = settings->GetSupporterKey().trimmed();
+	this->coplay_room_name = settings->GetSupporterRoomName();
 	QFile avatar_file(settings->GetCoPlayAvatar());
 	if(!settings->GetCoPlayAvatar().isEmpty() && avatar_file.open(QIODevice::ReadOnly))
 		this->coplay_avatar = avatar_file.read(64 * 1024);

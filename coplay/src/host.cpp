@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include <coplay/host.h>
+#include <coplay/supporter.h>
 
 #include <algorithm>
 #include <chrono>
@@ -73,6 +74,7 @@ Host::Host(const HostConfig &config_in, const HostCallbacks &callbacks)
 	welcome_key = DeriveWelcomeKey(config.secret);
 	mixer.SetSource(InputMixer::kHostSource, PadState(), NowMs());
 	own_avatar = blobs.Put(config.avatar);
+	own_supporter = SupporterValid(config.own_supporter_key);
 }
 
 Host::~Host()
@@ -357,6 +359,21 @@ void Host::RemoveGuest(uint32_t conn_id, Deferred &d, const std::string &why)
 	if(g.web_peer)
 		web_closing.emplace_back(g.web_peer, NowMs() + kWebCloseDelayMs);
 	guests.erase(it);
+	if(was_confirmed)
+	{
+		// Who played hands on: the next in turn, or the host
+		if(control_holder == slot)
+		{
+			if(turn_policy == TurnPolicy::Turns)
+			{
+				uint8_t next = NextInTurn(slot);
+				StartTurn(next == kNoSlot ? 0 : next, NowMs());
+			}
+			else
+				control_holder = 0;
+		}
+		turn_order.erase(std::remove(turn_order.begin(), turn_order.end(), slot), turn_order.end());
+	}
 	// Their read mark and reactions go: the slot may be somebody else's next
 	if(was_confirmed)
 	{
@@ -513,6 +530,7 @@ void Host::HandleHello(const uint8_t *data, size_t size, const PacketHeader &hea
 	g->controller = hello.controller;
 	g->battery = hello.battery;
 	g->player_id = hello.player_id;
+	g->supporter = SupporterValid(hello.supporter_key);
 	g->avatar = hello.avatar;
 	g->media = hello.media & kMediaOwnMask;
 	g->can_control = StartsInControl(hello.player_id);
@@ -599,7 +617,9 @@ void Host::ConfirmGuest(Guest &g, uint64_t now_ms, Deferred &d)
 	g.confirmed = true;
 	g.awaiting_key = true;
 	mixer.SetSource(g.slot, PadState(), now_ms);
-	mixer.SetMask(g.slot, g.can_control ? InputMask::All() : InputMask::None());
+	mixer.SetMask(g.slot, GuestMask(g));
+	if(std::find(turn_order.begin(), turn_order.end(), g.slot) == turn_order.end())
+		turn_order.push_back(g.slot);
 	d.guests_changed = true;
 	if(g.web_peer)
 		d.logs.push_back(g.name + " joined from a web browser" + (g.web_address.empty() ? std::string() : " at " + g.web_address));
@@ -852,6 +872,9 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 			DeleteFromLog(seq, g.slot, &g, now_ms, d);
 			break;
 		}
+		case PacketType::ControlUp:
+			HandleControlUp(g, r, now_ms, d);
+			break;
 		case PacketType::KeyframeRequest:
 			if(g.want & kWantVideo)
 				RequestKeyframe(now_ms, d);
@@ -959,6 +982,7 @@ void Host::HandleNack(Guest &g, const uint8_t *payload, size_t size)
 
 void Host::UpdateControl(uint64_t now_ms, Deferred &d)
 {
+	FixControl(now_ms);
 	PadState mix = mixer.Mix(now_ms);
 	if(mix != last_reported_mix)
 	{
@@ -1017,6 +1041,7 @@ void Host::Tick(uint64_t now_ms, Deferred &d)
 		d.keyframe_needed = true;
 	}
 
+	TickTurns(now_ms, d);
 	UpdateControl(now_ms, d);
 	SendInputs(now_ms);
 	PollBlobs(now_ms);
@@ -1215,7 +1240,7 @@ void Host::SendState(Guest &g, uint64_t now_ms)
 	Participant host;
 	host.slot = 0;
 	host.flags = static_cast<uint8_t>(kParticipantHost | kParticipantCanControl | kParticipantMaySleep
-		| (host_in_control ? kParticipantInControl : 0));
+		| (host_in_control ? kParticipantInControl : 0) | (own_supporter ? kParticipantSupporter : 0));
 	host.name = config.name;
 	host.avatar = own_avatar;
 	host.controller = config.controller;
@@ -1232,7 +1257,8 @@ void Host::SendState(Guest &g, uint64_t now_ms)
 		p.slot = other.slot;
 		p.flags = static_cast<uint8_t>((other.can_control ? kParticipantCanControl : 0) | (other.in_control ? kParticipantInControl : 0)
 			| (config.guests_may_sleep ? kParticipantMaySleep : 0) | (other.key_mouse_allowed ? kParticipantKeyMouse : 0)
-			| (config.guests_may_wake ? kParticipantMayWake : 0) | (other.web_peer ? kParticipantWeb : 0));
+			| (config.guests_may_wake ? kParticipantMayWake : 0) | (other.web_peer ? kParticipantWeb : 0)
+			| (other.supporter ? kParticipantSupporter : 0));
 		p.name = other.name;
 		p.controller = other.controller;
 		p.battery = other.battery;
@@ -1250,6 +1276,8 @@ void Host::SendState(Guest &g, uint64_t now_ms)
 	}
 	std::sort(s.participants.begin(), s.participants.end(),
 		[](const Participant &a, const Participant &b) { return a.slot < b.slot; });
+	s.has_control = true;
+	s.control = BuildControl(now_ms);
 
 	std::vector<uint8_t> payload;
 	ByteWriter w(payload);
@@ -1723,6 +1751,46 @@ void Host::SetSecret(const Secret &secret)
 	OnWebAnswers();
 }
 
+void Host::StartOver(const Secret &secret)
+{
+	// First the new key: nobody gets back in with the old one
+	SetSecret(secret);
+	Deferred d;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		std::vector<uint32_t> everybody;
+		for(auto &entry : guests)
+			everybody.push_back(entry.first);
+		for(uint32_t conn_id : everybody)
+		{
+			Guest &g = *guests[conn_id];
+			SendBye(g, ByeReason::HostEnded);
+			SendBye(g, ByeReason::HostEnded);
+			RemoveGuest(conn_id, d, "left: the session starts over");
+		}
+		admitted_players.clear();
+		control_choice.clear();
+		if(!knocks.empty())
+		{
+			knocks.clear();
+			d.pending_changed = true;
+		}
+		// What the group before said is not the next group's to read
+		chat_log.clear();
+		chat_marks = ChatMarks();
+		chat_deleted_by.clear();
+		d.chat_marks_changed = true;
+		turn_order.assign(1, 0);
+		control_holder = 0;
+		uint64_t now = NowMs();
+		if(turn_policy == TurnPolicy::Turns)
+			StartTurn(0, now);
+		d.logs.push_back("Started over: everybody left, only the new invite gets in");
+		ControlChanged(now, d);
+	}
+	Fire(d);
+}
+
 void Host::SetMixMode(MixMode mode)
 {
 	Deferred d;
@@ -1732,6 +1800,8 @@ void Host::SetMixMode(MixMode mode)
 			return;
 		mixer.SetMode(mode);
 		uint64_t now = NowMs();
+		if(mode == MixMode::LastActive && turn_policy == TurnPolicy::Turns)
+			StartTurn(control_holder, now);
 		state_seq++;
 		BroadcastState(now);
 		UpdateControl(now, d);
@@ -1787,7 +1857,7 @@ void Host::SetGuestCanControl(uint8_t slot, bool allowed)
 		// Holds when the player comes back, whatever the join policy says
 		if(g->player_id)
 			control_choice[g->player_id] = allowed;
-		mixer.SetMask(slot, allowed ? InputMask::All() : InputMask::None());
+		mixer.SetMask(slot, GuestMask(*g));
 		uint64_t now = NowMs();
 		state_seq++;
 		BroadcastState(now);
@@ -1795,6 +1865,444 @@ void Host::SetGuestCanControl(uint8_t slot, bool allowed)
 		d.guests_changed = true;
 	}
 	Fire(d);
+}
+
+// ------------------------------------------------------------------ who plays, one at a time
+
+InputMask Host::GuestMask(const Guest &g) const
+{
+	if(!g.can_control)
+		return InputMask::None();
+	InputMask mask = InputMask::All();
+	if(!guests_system_buttons)
+		mask.buttons &= ~static_cast<uint32_t>(kButtonPs | kButtonShare);
+	return mask;
+}
+
+bool Host::MayHold(uint8_t slot)
+{
+	if(slot == 0)
+		return true;
+	Guest *g = FindBySlot(slot);
+	return g && g->confirmed && g->can_control;
+}
+
+bool Host::TakesTurns(uint8_t slot)
+{
+	return slot == 0 ? host_takes_turns : MayHold(slot);
+}
+
+uint8_t Host::NextInTurn(uint8_t after)
+{
+	const size_t n = turn_order.size();
+	size_t start = 0;
+	auto it = std::find(turn_order.begin(), turn_order.end(), after);
+	if(it != turn_order.end())
+		start = static_cast<size_t>(it - turn_order.begin()) + 1;
+	for(size_t i = 0; i < n; i++)
+	{
+		uint8_t slot = turn_order[(start + i) % n];
+		if(slot != after && TakesTurns(slot))
+			return slot;
+	}
+	return kNoSlot;
+}
+
+void Host::StartTurn(uint8_t slot, uint64_t now_ms)
+{
+	control_holder = slot;
+	turn_started_ms = now_ms;
+	turn_picked_up = false;
+	turn_left_ms = turn_ms;
+	turn_ends_ms = now_ms + turn_ms;
+}
+
+std::string Host::SlotName(uint8_t slot)
+{
+	if(slot == 0)
+		return config.name;
+	Guest *g = FindBySlot(slot);
+	return g ? g->name : std::string("Somebody");
+}
+
+void Host::ControlChanged(uint64_t now_ms, Deferred &d)
+{
+	UpdateControl(now_ms, d);
+	state_seq++;
+	BroadcastState(now_ms);
+	d.guests_changed = true;
+}
+
+void Host::AdvanceTurn(uint64_t now_ms, Deferred &d, const std::string &why)
+{
+	uint8_t next = NextInTurn(control_holder);
+	if(next == kNoSlot)
+	{
+		// Nobody else can play: the same player's turn begins again
+		StartTurn(control_holder, now_ms);
+		if(!TakesTurns(control_holder))
+			control_holder = 0;
+	}
+	else
+	{
+		StartTurn(next, now_ms);
+		d.logs.push_back(why + SlotName(next) + "'s turn");
+	}
+	ControlChanged(now_ms, d);
+}
+
+void Host::FixControl(uint64_t now_ms)
+{
+	if(mixer.Mode() != MixMode::LastActive || turn_policy == TurnPolicy::PickUp)
+	{
+		mixer.UnfixHolder();
+		return;
+	}
+	bool changed = false;
+	if(!MayHold(control_holder))
+	{
+		// Who played may not any more (or is gone): the next in turn, or the host
+		if(turn_policy == TurnPolicy::Turns)
+		{
+			uint8_t next = NextInTurn(control_holder);
+			StartTurn(next == kNoSlot ? 0 : next, now_ms);
+		}
+		else
+			control_holder = 0;
+		changed = true;
+	}
+	else if(turn_policy == TurnPolicy::Turns && control_holder == 0 && !host_takes_turns)
+	{
+		// The host plays only while no guest can
+		uint8_t next = NextInTurn(0);
+		if(next != kNoSlot)
+		{
+			StartTurn(next, now_ms);
+			changed = true;
+		}
+	}
+	mixer.FixHolder(control_holder);
+	if(changed)
+	{
+		state_seq++;
+		BroadcastState(now_ms);
+	}
+}
+
+void Host::TickTurns(uint64_t now_ms, Deferred &d)
+{
+	if(mixer.Mode() != MixMode::LastActive || turn_policy != TurnPolicy::Turns || turns_paused)
+		return;
+	if(!turn_picked_up && mixer.LastActiveMs(control_holder) >= turn_started_ms && mixer.LastActiveMs(control_holder) != 0)
+		turn_picked_up = true;
+	if(turn_ms && now_ms >= turn_ends_ms)
+	{
+		AdvanceTurn(now_ms, d, "Time is up for " + SlotName(control_holder) + ": ");
+		return;
+	}
+	if(skip_absent && !turn_picked_up && now_ms - turn_started_ms >= config.turn_pick_up_ms && NextInTurn(control_holder) != kNoSlot)
+		AdvanceTurn(now_ms, d, SlotName(control_holder) + " did not pick up: ");
+}
+
+void Host::HandleControlUp(Guest &g, ByteReader &r, uint64_t now_ms, Deferred &d)
+{
+	ControlRequest c;
+	if(!ReadControlRequest(r, c) || !g.confirmed)
+		return;
+	if(g.have_control_seq && static_cast<int16_t>(c.seq - g.last_control_seq) <= 0)
+		return; // acted on already
+	g.have_control_seq = true;
+	g.last_control_seq = c.seq;
+	// Only the player in control hands it on
+	if(mixer.Mode() != MixMode::LastActive || control_holder != g.slot || !g.can_control)
+		return;
+	if(c.action == ControlAction::PassTo && turn_policy == TurnPolicy::HostPicks && may_pass)
+	{
+		if(c.slot == g.slot || !MayHold(c.slot))
+			return;
+		control_holder = c.slot;
+		d.logs.push_back(g.name + (c.slot == 0 ? " gave control back" : " handed control to " + SlotName(c.slot)));
+		ControlChanged(now_ms, d);
+	}
+	else if(c.action == ControlAction::EndTurn && turn_policy == TurnPolicy::Turns)
+		AdvanceTurn(now_ms, d, g.name + " ended their turn: ");
+}
+
+ControlState Host::BuildControl(uint64_t now_ms)
+{
+	ControlState c;
+	c.policy = turn_policy;
+	c.flags = static_cast<uint8_t>((may_pass ? kControlMayPass : 0) | (turns_paused ? kControlPaused : 0)
+		| (guests_system_buttons ? 0 : kControlNoSystemButtons) | (skip_absent ? kControlSkipAbsent : 0));
+	const bool one = mixer.Mode() == MixMode::LastActive && turn_policy != TurnPolicy::PickUp;
+	c.holder = one ? control_holder : kNoSlot;
+	if(turn_policy == TurnPolicy::Turns)
+	{
+		c.turn_ms = turn_ms;
+		if(one)
+		{
+			c.next = NextInTurn(control_holder);
+			if(turn_ms)
+				c.left_ms = turns_paused ? turn_left_ms : (turn_ends_ms > now_ms ? static_cast<uint32_t>(turn_ends_ms - now_ms) : 0);
+		}
+		for(uint8_t slot : turn_order)
+		{
+			if(TakesTurns(slot))
+				c.order.push_back(slot);
+		}
+	}
+	return c;
+}
+
+void Host::SetTurnPolicy(TurnPolicy policy)
+{
+	Deferred d;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		if(turn_policy == policy)
+			return;
+		uint64_t now = NowMs();
+		// Who plays right now goes on playing
+		uint8_t current = 0;
+		if(mixer.Mode() == MixMode::LastActive)
+		{
+			if(turn_policy != TurnPolicy::PickUp)
+				current = control_holder;
+			else
+			{
+				for(auto &entry : guests)
+				{
+					if(entry.second->in_control)
+						current = entry.second->slot;
+				}
+			}
+		}
+		turn_policy = policy;
+		turns_paused = false;
+		if(policy == TurnPolicy::Turns)
+			StartTurn(current, now);
+		else
+			control_holder = current;
+		ControlChanged(now, d);
+	}
+	Fire(d);
+}
+
+void Host::GiveControl(uint8_t slot)
+{
+	Deferred d;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		if(turn_policy == TurnPolicy::PickUp || !MayHold(slot))
+			return;
+		uint64_t now = NowMs();
+		if(turn_policy == TurnPolicy::Turns)
+			StartTurn(slot, now);
+		else if(control_holder == slot)
+			return;
+		else
+			control_holder = slot;
+		ControlChanged(now, d);
+	}
+	Fire(d);
+}
+
+void Host::SetMayPass(bool allowed)
+{
+	Deferred d;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		if(may_pass == allowed)
+			return;
+		may_pass = allowed;
+		ControlChanged(NowMs(), d);
+	}
+	Fire(d);
+}
+
+void Host::SetTurnLength(uint32_t ms)
+{
+	Deferred d;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		ms = ms > kMaxTurnMs ? kMaxTurnMs : ms;
+		if(turn_ms == ms)
+			return;
+		turn_ms = ms;
+		uint64_t now = NowMs();
+		if(turn_policy == TurnPolicy::Turns)
+		{
+			// The current turn starts over, with the new length
+			bool picked_up = turn_picked_up;
+			StartTurn(control_holder, now);
+			turn_picked_up = picked_up;
+		}
+		ControlChanged(now, d);
+	}
+	Fire(d);
+}
+
+void Host::SetHostTakesTurns(bool takes)
+{
+	Deferred d;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		if(host_takes_turns == takes)
+			return;
+		host_takes_turns = takes;
+		uint64_t now = NowMs();
+		if(!takes && turn_policy == TurnPolicy::Turns && control_holder == 0 && mixer.Mode() == MixMode::LastActive)
+		{
+			uint8_t next = NextInTurn(0);
+			if(next != kNoSlot)
+				StartTurn(next, now);
+		}
+		ControlChanged(now, d);
+	}
+	Fire(d);
+}
+
+void Host::SetSkipAbsent(bool skip)
+{
+	Deferred d;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		if(skip_absent == skip)
+			return;
+		skip_absent = skip;
+		// Counted from now: who had a minute to pick up had it without knowing
+		turn_started_ms = NowMs();
+		ControlChanged(NowMs(), d);
+	}
+	Fire(d);
+}
+
+void Host::PauseTurns(bool paused)
+{
+	Deferred d;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		if(turns_paused == paused)
+			return;
+		uint64_t now = NowMs();
+		if(paused)
+			turn_left_ms = turn_ends_ms > now ? static_cast<uint32_t>(turn_ends_ms - now) : 0;
+		else
+		{
+			turn_ends_ms = now + turn_left_ms;
+			// The time to pick up starts over too
+			turn_started_ms = now;
+		}
+		turns_paused = paused;
+		ControlChanged(now, d);
+	}
+	Fire(d);
+}
+
+void Host::NextTurn()
+{
+	Deferred d;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		if(turn_policy != TurnPolicy::Turns)
+			return;
+		AdvanceTurn(NowMs(), d, "");
+	}
+	Fire(d);
+}
+
+void Host::ExtendTurn(uint32_t ms)
+{
+	Deferred d;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		if(turn_policy != TurnPolicy::Turns || !turn_ms || !ms)
+			return;
+		uint64_t now = NowMs();
+		uint64_t left = turns_paused ? turn_left_ms : (turn_ends_ms > now ? turn_ends_ms - now : 0);
+		left += ms;
+		if(left > kMaxTurnMs)
+			left = kMaxTurnMs;
+		turn_left_ms = static_cast<uint32_t>(left);
+		turn_ends_ms = now + left;
+		ControlChanged(now, d);
+	}
+	Fire(d);
+}
+
+void Host::SetTurnOrder(const std::vector<uint8_t> &slots)
+{
+	Deferred d;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		std::vector<uint8_t> order;
+		for(uint8_t slot : slots)
+		{
+			bool known = std::find(turn_order.begin(), turn_order.end(), slot) != turn_order.end();
+			if(known && std::find(order.begin(), order.end(), slot) == order.end())
+				order.push_back(slot);
+		}
+		for(uint8_t slot : turn_order)
+		{
+			if(std::find(order.begin(), order.end(), slot) == order.end())
+				order.push_back(slot);
+		}
+		if(order == turn_order)
+			return;
+		turn_order = order;
+		ControlChanged(NowMs(), d);
+	}
+	Fire(d);
+}
+
+void Host::SetGuestSystemButtons(bool allowed)
+{
+	Deferred d;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		if(guests_system_buttons == allowed)
+			return;
+		guests_system_buttons = allowed;
+		for(auto &entry : guests)
+		{
+			if(entry.second->confirmed)
+				mixer.SetMask(entry.second->slot, GuestMask(*entry.second));
+		}
+		d.logs.push_back(allowed ? "Guests may press PS and Share again" : "The PS and Share buttons of guests do not reach the console");
+		ControlChanged(NowMs(), d);
+	}
+	Fire(d);
+}
+
+bool Host::SupporterValid(const std::string &key) const
+{
+	if(key.empty() || config.supporter_public_key.empty())
+		return false;
+	const int64_t now = static_cast<int64_t>(WallClockMs() / 1000);
+	return CheckSupporterKey(key, config.supporter_public_key, now, {}) == SupporterCheck::Valid;
+}
+
+void Host::SetOwnSupporterKey(const std::string &key)
+{
+	Deferred d;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		config.own_supporter_key = key;
+		const bool valid = SupporterValid(key);
+		if(valid == own_supporter)
+			return;
+		own_supporter = valid;
+		state_seq++;
+		BroadcastState(NowMs());
+		d.guests_changed = true;
+	}
+	Fire(d);
+}
+
+ControlState Host::Control()
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	return BuildControl(NowMs());
 }
 
 void Host::KickGuest(uint8_t slot, bool block)
@@ -1980,6 +2488,7 @@ std::vector<GuestInfo> Host::Guests()
 		info.can_control = g.can_control;
 		info.in_control = g.in_control;
 		info.key_mouse = g.key_mouse_allowed;
+		info.supporter = g.supporter;
 		info.rtt_ms = g.rtt_ms;
 		info.media = static_cast<uint8_t>(g.media | (g.silenced ? kMediaSilenced : 0));
 		if(blobs.Has(g.avatar))
@@ -2261,6 +2770,7 @@ void Host::HandleWebHello(uint64_t peer_id, const uint8_t *payload, size_t size,
 	g->controller = hello.controller;
 	g->battery = hello.battery;
 	g->player_id = hello.player_id;
+	g->supporter = SupporterValid(hello.supporter_key);
 	g->avatar = hello.avatar;
 	g->media = hello.media & kMediaOwnMask;
 	g->can_control = StartsInControl(hello.player_id);

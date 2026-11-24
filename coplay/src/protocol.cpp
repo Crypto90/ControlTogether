@@ -346,6 +346,21 @@ void WriteSessionState(ByteWriter &w, const SessionState &s)
 		w.U8(p.battery);
 		w.U8(p.player);
 	}
+	// From here on: read only by versions that know it, as far as there are bytes
+	if(s.has_control)
+	{
+		const ControlState &c = s.control;
+		w.U8(static_cast<uint8_t>(c.policy));
+		w.U8(c.flags);
+		w.U8(c.holder);
+		w.U8(c.next);
+		w.U32(c.turn_ms);
+		w.U32(c.left_ms);
+		size_t order = c.order.size() > kMaxGuests + 1 ? kMaxGuests + 1 : c.order.size();
+		w.U8(static_cast<uint8_t>(order));
+		for(size_t i = 0; i < order; i++)
+			w.U8(c.order[i]);
+	}
 }
 
 bool ReadSessionState(ByteReader &r, SessionState &s)
@@ -377,7 +392,55 @@ bool ReadSessionState(ByteReader &r, SessionState &s)
 		p.player = r.U8();
 		s.participants.push_back(std::move(p));
 	}
-	return r.ok();
+	if(!r.ok())
+		return false;
+	// Who plays, from hosts that send it. Something newer than this version knows is
+	// read as "whoever picks up", which is how the host's console still behaves for it.
+	if(r.remaining() > 0)
+	{
+		ControlState c;
+		uint8_t policy = r.U8();
+		c.flags = r.U8();
+		c.holder = r.U8();
+		c.next = r.U8();
+		c.turn_ms = r.U32();
+		c.left_ms = r.U32();
+		size_t order = r.U8();
+		if(!r.ok() || order > kMaxGuests + 1)
+			return false;
+		for(size_t i = 0; i < order; i++)
+			c.order.push_back(r.U8());
+		if(!r.ok())
+			return false;
+		if(policy <= static_cast<uint8_t>(TurnPolicy::Turns))
+			c.policy = static_cast<TurnPolicy>(policy);
+		else
+		{
+			c.policy = TurnPolicy::PickUp;
+			c.holder = c.next = kNoSlot;
+		}
+		s.has_control = true;
+		s.control = std::move(c);
+	}
+	return true;
+}
+
+void WriteControlRequest(ByteWriter &w, const ControlRequest &c)
+{
+	w.U16(c.seq);
+	w.U8(static_cast<uint8_t>(c.action));
+	w.U8(c.slot);
+}
+
+bool ReadControlRequest(ByteReader &r, ControlRequest &c)
+{
+	c.seq = r.U16();
+	uint8_t action = r.U8();
+	c.slot = r.U8();
+	if(!r.ok() || action < static_cast<uint8_t>(ControlAction::PassTo) || action > static_cast<uint8_t>(ControlAction::EndTurn))
+		return false;
+	c.action = static_cast<ControlAction>(action);
+	return true;
 }
 
 void WriteHello(ByteWriter &w, const HelloPayload &h)
@@ -390,6 +453,8 @@ void WriteHello(ByteWriter &w, const HelloPayload &h)
 	w.U8(h.media);
 	w.U8(h.battery);
 	w.U64(h.player_id);
+	if(!h.supporter_key.empty() && h.supporter_key.size() <= 255)
+		w.Str8(h.supporter_key);
 }
 
 bool ReadHello(ByteReader &r, HelloPayload &h)
@@ -405,6 +470,13 @@ bool ReadHello(ByteReader &r, HelloPayload &h)
 	h.player_id = r.U64();
 	if(!r.ok())
 		return false;
+	// From versions that send one; a broken one counts as none
+	if(r.remaining() > 0)
+	{
+		std::string key = r.Str8();
+		if(r.ok())
+			h.supporter_key = std::move(key);
+	}
 	h.controller = ControllerKindFromWire(controller);
 	return true;
 }

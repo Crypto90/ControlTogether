@@ -98,6 +98,20 @@ class InputMixer
 		/** Whether the state shows deliberate input (a button, a trigger, a stick outside the deadzone, a touch). */
 		bool IsActive(const PadState &state) const;
 
+		/**
+		 * MixMode::LastActive: only this source reaches the console, whoever else presses
+		 * what (the host decides who plays, or it is their turn). Nobody does while it is
+		 * not a source. UnfixHolder(): whoever picks up again.
+		 */
+		void FixHolder(uint32_t id);
+		void UnfixHolder();
+		bool HolderFixed() const { return fixed; }
+		/**
+		 * When Mix() last saw this source press something deliberately (see IsActive()),
+		 * whether or not it reached the console; 0 if never.
+		 */
+		uint64_t LastActiveMs(uint32_t id) const;
+
 	private:
 		struct Source
 		{
@@ -115,6 +129,8 @@ class InputMixer
 		std::map<uint32_t, Source> sources;
 		bool has_holder = false;
 		uint32_t holder = 0;
+		bool fixed = false;
+		uint32_t fixed_id = 0;
 };
 
 } // namespace coplay

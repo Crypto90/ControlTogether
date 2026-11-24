@@ -71,6 +71,11 @@ static void Usage()
 		"      --name NAME\n"
 		"      --avatar FILE       picture shown to the other players (image file, at most 48 KB)\n"
 		"      --mode together|last-active|host-only\n"
+		"      --who pick-up|host|turns  who plays with --mode last-active (default pick-up)\n"
+		"      --turn-seconds N    taking turns: how long a turn is (default 600; 0: no clock)\n"
+		"      --may-pass          the host decides: the player in control may hand it on\n"
+		"      --give N            the host decides: the player in place N plays from the start\n"
+		"      --no-system-buttons the guests' PS and Share do not reach the console\n"
 		"      --loss PERCENT      drop this share of outgoing packets\n"
 		"      --seconds N         stop after N seconds\n"
 		"      --voice             the host talks: a short tone every two seconds (needs Opus)\n"
@@ -141,6 +146,11 @@ struct Options
 {
 	std::vector<std::string> positional;
 	std::string codec, size = "1280x720", address = "127.0.0.1", secret, name, mode = "together", dump, avatar;
+	std::string who = "pick-up";
+	int turn_seconds = 600;
+	bool may_pass = false;
+	int give = -1;
+	bool no_system_buttons = false;
 	int fps = 60;
 	int port = kDefaultPort;
 	double loss = 0.0;
@@ -183,6 +193,11 @@ static bool ParseOptions(int argc, char **argv, Options &o)
 		else if(a == "--secret") { if(!value(o.secret)) return false; }
 		else if(a == "--name") { if(!value(o.name)) return false; }
 		else if(a == "--mode") { if(!value(o.mode)) return false; }
+		else if(a == "--who") { if(!value(o.who)) return false; }
+		else if(a == "--turn-seconds") { if(!value(v)) return false; o.turn_seconds = std::atoi(v.c_str()); }
+		else if(a == "--may-pass") o.may_pass = true;
+		else if(a == "--give") { if(!value(v)) return false; o.give = std::atoi(v.c_str()); }
+		else if(a == "--no-system-buttons") o.no_system_buttons = true;
 		else if(a == "--dump") { if(!value(o.dump)) return false; }
 		else if(a == "--avatar") { if(!value(o.avatar)) return false; }
 		else if(a == "--fps") { if(!value(v)) return false; o.fps = std::atoi(v.c_str()); }
@@ -553,6 +568,7 @@ static int RunHost(const Options &o)
 	std::atomic<bool> want_key{false};
 	std::atomic<bool> input_changed{true};
 	std::atomic<bool> guests_changed{false};
+	int give = o.give; // the host decides: who plays once they are here
 	std::mutex print_mutex;
 
 	HostCallbacks cb;
@@ -656,6 +672,13 @@ static int RunHost(const Options &o)
 		host.SetMixMode(MixMode::LastActive);
 	else if(o.mode == "host-only")
 		host.SetMixMode(MixMode::HostOnly);
+	host.SetTurnLength(static_cast<uint32_t>(o.turn_seconds < 0 ? 0 : o.turn_seconds) * 1000u);
+	host.SetMayPass(o.may_pass);
+	host.SetGuestSystemButtons(!o.no_system_buttons);
+	if(o.who == "host")
+		host.SetTurnPolicy(TurnPolicy::HostPicks);
+	else if(o.who == "turns")
+		host.SetTurnPolicy(TurnPolicy::Turns);
 	if(o.loss > 0)
 		host.SetSimulatedLoss(o.loss, 12345);
 
@@ -1134,6 +1157,23 @@ static int RunHost(const Options &o)
 					(g.media & kMediaMuted) ? " muted" : "", (g.media & kMediaCamera) ? ", webcam" : "",
 					(g.media & kMediaLive) ? ", LIVE" : "", (g.media & kMediaNoStreams) ? ", not in streams" : "", g.rtt_ms);
 			std::printf("\n");
+			// The host decides: the player in that place plays once they are here
+			if(give > 0)
+			{
+				for(auto &g : guests)
+				{
+					if(g.slot == give)
+					{
+						host.GiveControl(static_cast<uint8_t>(give));
+						std::printf("[host] %s plays now\n", g.name.c_str());
+						give = -1;
+					}
+				}
+			}
+			ControlState c = host.Control();
+			if(c.holder != kNoSlot)
+				std::printf("[host] who plays: #%u%s, next #%d, %u s left\n", c.holder, (c.flags & kControlPaused) ? " (paused)" : "",
+					c.next == kNoSlot ? -1 : static_cast<int>(c.next), c.left_ms / 1000);
 			std::fflush(stdout);
 		}
 

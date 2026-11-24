@@ -33,13 +33,15 @@
 import { base64UrlDecode, base64UrlEncode, bytesEqual, concat, hex, truncateUtf8 } from '../bytes.js';
 import { QUOTE_BYTES, mentions } from '../chatmarks.js';
 import { MAX_REACTION_KINDS, MAX_REACTIONS_PER_PLAYER, validReaction } from '../proto.js';
+import { DEFAULT_FRIENDS_URL, PAGE_URL } from '../servers.js';
 import { chatHtml, withEmoji } from './chattext.js';
 import * as fc from './crypto.js';
 import { publicFromPrivate } from './p256.js';
 import { WriteQueue } from './store.js';
 
-const DEFAULT_SERVER = 'https://gamernova.net/api/psrpt_friends.php';
-const DEFAULT_PAGE = 'https://crypto90.github.io/PSRemotePlayTogether/';
+// The page's servers and its own address (../servers.js)
+const DEFAULT_SERVER = DEFAULT_FRIENDS_URL;
+const DEFAULT_PAGE = PAGE_URL;
 /** One-time prekeys made at a time, and how few may be left on the server before more go up. */
 const PREKEY_BATCH = 50;
 const PREKEY_LOW = 20;

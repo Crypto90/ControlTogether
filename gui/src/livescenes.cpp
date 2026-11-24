@@ -2,6 +2,7 @@
 
 #include "livescenes.h"
 #include "scenemusic.h"
+#include "scenepacks.h"
 #include "settings.h"
 #include "streamsession.h"
 
@@ -34,7 +35,8 @@ struct Key
 	QVariant default_value;
 };
 
-const char kDefaultPage[] = "https://crypto90.github.io/PSRemotePlayTogether/";
+// The build's page (PSRPT_PAGE_URL in CMakeLists.txt)
+const char kDefaultPage[] = PSRPT_PAGE_URL;
 const char kAppPage[] = "https://github.com/Crypto90/PSRemotePlayTogether";
 
 qint64 NowMs()
@@ -101,6 +103,8 @@ LiveScenes::LiveScenes(Settings *settings, QObject *parent)
 		{ "music_ending_source", QStringLiteral("builtin") },
 		{ "music_ending_files", QStringList() },
 		{ "music_ending_shuffle", false },
+		// The look of the scenes: an installed pack's id, "" for the app's own (scenepacks.h)
+		{ "look", QString() },
 	};
 	for(const Key &k : keys)
 	{
@@ -783,6 +787,15 @@ void LiveScenes::Refresh()
 		music[s] = m;
 	}
 	page["music"] = music;
+	// The look: its colours, its background (by its id, so that a new look loads anew) and
+	// which tracks are the look's own (the pages ask for "builtin" either way)
+	const QVariantMap t = theme();
+	QVariantMap page_theme;
+	page_theme["colors"] = t.value(QStringLiteral("colors"));
+	page_theme["background"] = t.value(QStringLiteral("background")).toString().isEmpty() ? QString()
+		: QStringLiteral("/scene/look/background?v=%1").arg(look());
+	page_theme["id"] = look();
+	page["theme"] = page_theme;
 
 	const QByteArray json = QJsonDocument(QJsonObject::fromVariantMap(page)).toJson(QJsonDocument::Compact);
 	// The page's data names the picture by its number, so this covers a new picture too
@@ -836,16 +849,105 @@ void LiveScenes::SetMusicNote(const QString &scene, const QString &note)
 	emit musicNotesChanged();
 }
 
+// ------------------------------------------------------------------ looks
+
+QVariantList LiveScenes::looks() const
+{
+	return scenepacks::Installed(scenepacks::Folder());
+}
+
+QString LiveScenes::look() const
+{
+	const QString id = map.value(QStringLiteral("look")).toString();
+	// A look that was removed outside the app is the app's own again
+	return id.isEmpty() || scenepacks::Look(scenepacks::Folder(), id).isEmpty() ? QString() : id;
+}
+
+QVariantMap LiveScenes::theme() const
+{
+	const QVariantMap look_map = scenepacks::Look(scenepacks::Folder(), look());
+	QVariantMap t;
+	t[QStringLiteral("id")] = look();
+	t[QStringLiteral("colors")] = look_map.isEmpty() ? scenepacks::DefaultColors() : look_map.value(QStringLiteral("colors")).toMap();
+	const QString background = look_map.value(QStringLiteral("background")).toString();
+	t[QStringLiteral("background")] = background.isEmpty() ? QString() : QUrl::fromLocalFile(background).toString();
+	return t;
+}
+
+void LiveScenes::setLook(const QString &id)
+{
+	const QString chosen = id.isEmpty() || scenepacks::Look(scenepacks::Folder(), id).isEmpty() ? QString() : id;
+	if(chosen == map.value(QStringLiteral("look")).toString())
+		return;
+	map.insert(QStringLiteral("look"), chosen);
+	emit lookChanged();
+	Store(QStringLiteral("look"), chosen);
+}
+
+QString LiveScenes::installLookFile(const QString &path)
+{
+	QFile file(path);
+	if(!file.open(QIODevice::ReadOnly))
+		return tr("The file could not be opened.");
+	if(file.size() > scenepacks::kMaxPackFile)
+		return tr("This file is too large to be a pack.");
+	scenepacks::Pack pack;
+	QString error;
+	if(!scenepacks::Read(file.readAll(), pack, &error) || !scenepacks::Install(scenepacks::Folder(), pack, &error))
+		return error;
+	emit lookChanged();
+	setLook(pack.id);
+	return QString();
+}
+
+QString LiveScenes::installLook()
+{
+	const QString path = QFileDialog::getOpenFileName(nullptr, tr("Install a look"), QString(), tr("Looks (*.psrptpack)"));
+	return path.isEmpty() ? QString() : installLookFile(path);
+}
+
+void LiveScenes::removeLook(const QString &id)
+{
+	if(id == look())
+		setLook(QString());
+	scenepacks::Remove(scenepacks::Folder(), id);
+	emit lookChanged();
+}
+
+QByteArray LiveScenes::LookBackground(QByteArray *type) const
+{
+	const QString path = scenepacks::Look(scenepacks::Folder(), look()).value(QStringLiteral("background")).toString();
+	QFile file(path);
+	if(path.isEmpty() || !file.open(QIODevice::ReadOnly) || file.size() > scenepacks::kMaxBackground)
+		return QByteArray();
+	*type = path.endsWith(QLatin1String(".png")) ? "image/png" : "image/jpeg";
+	return file.readAll();
+}
+
+QByteArray LiveScenes::BuiltinMusic(const QString &scene, QByteArray *type) const
+{
+	// The look's own track for the scene, where it has one
+	const QString own = scenepacks::Look(scenepacks::Folder(), look()).value(QStringLiteral("music")).toMap().value(scene).toString();
+	if(!own.isEmpty())
+	{
+		QFile file(own);
+		if(file.open(QIODevice::ReadOnly) && file.size() <= scenepacks::kMaxMusic)
+		{
+			*type = own.endsWith(QLatin1String(".mp3")) ? "audio/mpeg" : own.endsWith(QLatin1String(".flac")) ? "audio/flac" : "audio/ogg";
+			return file.readAll();
+		}
+	}
+	QFile file(QStringLiteral(":/sounds/music-%1.flac").arg(scene));
+	*type = "audio/flac";
+	return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
 QByteArray LiveScenes::MusicFile(const QString &scene, const QString &which, QByteArray *type) const
 {
 	if(!SceneMusic::HasMusic(scene))
 		return QByteArray();
 	if(which == QLatin1String("builtin"))
-	{
-		QFile file(QStringLiteral(":/sounds/music-%1.flac").arg(scene));
-		*type = "audio/flac";
-		return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
-	}
+		return BuiltinMusic(scene, type);
 	bool ok = false;
 	const int index = which.toInt(&ok);
 	const QStringList files = map.value(QStringLiteral("music_%1_files").arg(scene)).toStringList();

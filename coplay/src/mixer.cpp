@@ -186,6 +186,8 @@ PadState InputMixer::MixWithout(uint32_t id, uint64_t now_ms) const
 			return out;
 		}
 		case MixMode::LastActive: {
+			if(fixed && sources.find(fixed_id) == sources.end())
+				return PadState();
 			if(!has_holder || holder == id)
 				return PadState();
 			auto it = sources.find(holder);
@@ -215,6 +217,18 @@ PadState InputMixer::Mix(uint64_t now_ms)
 			return out;
 		}
 		case MixMode::LastActive: {
+			if(fixed)
+			{
+				for(auto &entry : sources)
+				{
+					if(IsActive(Effective(entry.first, entry.second, now_ms)))
+						entry.second.last_active_ms = now_ms;
+				}
+				auto it = sources.find(fixed_id);
+				has_holder = it != sources.end();
+				holder = fixed_id;
+				return has_holder ? Effective(holder, it->second, now_ms) : PadState();
+			}
 			bool holder_active = false;
 			bool have_candidate = false;
 			uint32_t candidate = 0;
@@ -269,9 +283,35 @@ bool InputMixer::InControl(uint32_t id) const
 		case MixMode::EachOwn:
 			return true;
 		case MixMode::LastActive:
+			if(fixed)
+				return id == fixed_id;
 			return has_holder && holder == id;
 	}
 	return false;
+}
+
+void InputMixer::FixHolder(uint32_t id)
+{
+	fixed = true;
+	fixed_id = id;
+	has_holder = sources.find(id) != sources.end();
+	holder = id;
+}
+
+void InputMixer::UnfixHolder()
+{
+	if(!fixed)
+		return;
+	// Who played keeps playing until somebody else picks up
+	fixed = false;
+	has_holder = sources.find(fixed_id) != sources.end();
+	holder = fixed_id;
+}
+
+uint64_t InputMixer::LastActiveMs(uint32_t id) const
+{
+	auto it = sources.find(id);
+	return it == sources.end() ? 0 : it->second.last_active_ms;
 }
 
 } // namespace coplay

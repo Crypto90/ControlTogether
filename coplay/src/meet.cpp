@@ -12,7 +12,11 @@
 
 namespace coplay {
 
-const char *const kDefaultMeetUrl = "https://gamernova.net/api/psrpt_meet.php";
+#ifndef PSRPT_SERVER_BASE
+#define PSRPT_SERVER_BASE "https://gamernova.net/api/"
+#endif
+// The build's servers (PSRPT_SERVER_BASE in CMakeLists.txt)
+const char *const kDefaultMeetUrl = PSRPT_SERVER_BASE "psrpt_meet.php";
 
 static const uint8_t kNoteVersion = 1;
 static const size_t kMaxNotesPerReply = 32;

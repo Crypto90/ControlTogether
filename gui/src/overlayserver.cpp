@@ -319,6 +319,15 @@ void OverlayServer::Handle(QTcpSocket *socket, const QByteArray &method, const Q
 		else
 			Respond(socket, 200, "image/svg+xml", svg);
 	}
+	else if(path == "/scene/look/background")
+	{
+		QByteArray type;
+		QByteArray picture = scenes ? scenes->LookBackground(&type) : QByteArray();
+		if(picture.isEmpty())
+			Respond(socket, 404, "text/plain", "Not found");
+		else
+			Respond(socket, 200, type, picture);
+	}
 	else if(path == "/scene/game.jpg")
 	{
 		QByteArray jpeg = scenes ? scenes->GamePicture() : QByteArray();

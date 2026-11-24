@@ -3,6 +3,8 @@
 // Play Together settings as seen by the QML side.
 
 #include "qmlsettings.h"
+#include "automation.h"
+#include "supporterlinks.h"
 #include "coplayrooms.h"
 #include "coplayrecent.h"
 
@@ -137,6 +139,132 @@ int QmlSettings::coplayMixMode() const
 void QmlSettings::setCoplayMixMode(int mode)
 {
     settings->SetCoPlayMixMode(mode);
+    emit coplayChanged();
+}
+
+bool QmlSettings::supporterAvailable() const
+{
+    return supporter::Available();
+}
+
+QString QmlSettings::supporterKey() const
+{
+    return settings->GetSupporterKey();
+}
+
+void QmlSettings::setSupporterKey(const QString &key)
+{
+    const QString k = key.trimmed();
+    if (k == settings->GetSupporterKey())
+        return;
+    settings->SetSupporterKey(k);
+    emit supporterChanged();
+}
+
+QVariantMap QmlSettings::supporterStatus() const
+{
+    return supporter::Status(settings->GetSupporterKey());
+}
+
+QString QmlSettings::supporterRoomName() const
+{
+    return settings->GetSupporterRoomName();
+}
+
+void QmlSettings::setSupporterRoomName(const QString &name)
+{
+    const QString n = name.trimmed().toLower();
+    if (n == settings->GetSupporterRoomName() || (!n.isEmpty() && !supporter::ValidName(n)))
+        return;
+    settings->SetSupporterRoomName(n);
+    emit supporterChanged();
+}
+
+QString QmlSettings::supporterRoomLink() const
+{
+    const QString n = settings->GetSupporterRoomName();
+    return supporter::ValidName(n) ? supporter::LinkUrl(n) : QString();
+}
+
+void QmlSettings::copySupporterRoomLink()
+{
+    if (!supporterRoomLink().isEmpty())
+        QGuiApplication::clipboard()->setText(supporterRoomLink());
+}
+
+void QmlSettings::checkSupporterRoomName(const QString &name)
+{
+    const QString n = name.trimmed().toLower();
+    if (!supporter::ValidName(n)) {
+        emit supporterRoomChecked(n, false, false, tr("3 to 24 of a–z, 0–9 and -, starting and ending with a letter or digit."));
+        return;
+    }
+    if (!supporter::Valid(settings->GetSupporterKey())) {
+        emit supporterRoomChecked(n, false, false, tr("A room link needs a valid supporter key."));
+        return;
+    }
+    if (!room_links)
+        room_links = new RoomLinks(this);
+    room_links->Check(n, settings->GetSupporterKey(), [this, n](const RoomLinks::Answer &a) {
+        emit supporterRoomChecked(n, a.ok && a.free, a.ok && a.yours, a.ok ? QString() : a.error);
+    });
+}
+
+bool QmlSettings::automationEnabled() const
+{
+    return settings->GetAutomationEnabled();
+}
+
+void QmlSettings::setAutomationEnabled(bool on)
+{
+    if (on == settings->GetAutomationEnabled())
+        return;
+    // The first time on: a key of its own
+    if (on && settings->GetAutomationToken().isEmpty())
+        settings->SetAutomationToken(AutomationServer::NewToken());
+    settings->SetAutomationEnabled(on);
+    emit automationChanged();
+}
+
+int QmlSettings::automationPort() const
+{
+    return settings->GetAutomationPort();
+}
+
+void QmlSettings::setAutomationPort(int port)
+{
+    if (port < 1024 || port > 65535 || port == settings->GetAutomationPort())
+        return;
+    settings->SetAutomationPort(port);
+    emit automationChanged();
+}
+
+QString QmlSettings::automationToken() const
+{
+    return settings->GetAutomationToken();
+}
+
+void QmlSettings::copyAutomationToken()
+{
+    QGuiApplication::clipboard()->setText(settings->GetAutomationToken());
+}
+
+void QmlSettings::newAutomationToken()
+{
+    settings->SetAutomationToken(AutomationServer::NewToken());
+    emit automationChanged();
+}
+
+QVariantMap QmlSettings::coplayControl() const
+{
+    return settings->GetCoPlayControl();
+}
+
+void QmlSettings::setCoplayControl(const QVariantMap &control)
+{
+    if (control == settings->GetCoPlayControl())
+        return;
+    settings->SetCoPlayControl(control);
     emit coplayChanged();
 }
 

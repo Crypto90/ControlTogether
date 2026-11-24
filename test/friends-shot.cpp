@@ -528,7 +528,7 @@ int main(int argc, char **argv)
 
 	// Jonas hosts: his session as the app describes it (StreamSession::GetCoPlayInviteCard)
 	const QVariantMap jonas_card{ { QStringLiteral("invite"), QStringLiteral("psrpt://join/example") },
-		{ QStringLiteral("web"), QStringLiteral("https://crypto90.github.io/PSRemotePlayTogether/#j=example") },
+		{ QStringLiteral("web"), QStringLiteral("https://play.gamernova.net/#j=example") },
 		{ QStringLiteral("title"), QStringLiteral("Friday racing") }, { QStringLiteral("host"), QStringLiteral("Jonas") },
 		{ QStringLiteral("game"), QStringLiteral("Night Circuit 9") },
 		{ QStringLiteral("cover"), QStringLiteral("https://image.api.playstation.com/vulcan/stand-in/cover.png") },

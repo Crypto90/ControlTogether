@@ -403,6 +403,24 @@ export class Hud {
     if (before !== this.wantPads && this.onWantChange) this.onWantChange();
   }
 
+  /**
+   * Taking turns: whose turn, its clock and who is next (turns.js turnTags()), or null. While
+   * the clock runs only its text changes; whose turn it is and who is next draw the chips again.
+   */
+  setTurns(t) {
+    const before = this.turns;
+    this.turns = t;
+    const same = before && t && before.holder === t.holder && before.next === t.next && before.soon === t.soon;
+    if (same && this.turnTag && this.turnTag.isConnected) {
+      this.turnTag.textContent = t.text;
+      this.turnTag.className = 'hud-tag-turn' + (t.tone ? ' ' + t.tone : '');
+      return;
+    }
+    if (!before && !t) return;
+    this.turnTag = null;
+    this.rebuild();
+  }
+
   /** Who came and who went, as short notes; not for everybody who was already there. */
   notice() {
     if (!this.shared) {
@@ -496,7 +514,17 @@ export class Hud {
       const tags = el('div', 'hud-chip-tags');
       if (p.player > 0) tags.append(el('span', 'hud-tag-player', `P${p.player}`));
       if (p.host) tags.append(el('span', 'hud-tag-host', 'HOST'));
+      if (p.supporter) tags.append(el('span', 'hud-tag-supporter', '♥'));
       if (p.live) tags.append(el('span', 'hud-tag-live', 'LIVE'));
+      // Taking turns: the clock of whose turn it is, and who comes next (turns.js turnTags())
+      const t = this.turns;
+      let turnTag = null;
+      if (t && t.holder === p.slot) {
+        turnTag = el('span', 'hud-tag-turn' + (t.tone ? ' ' + t.tone : ''), t.text);
+        tags.append(turnTag);
+      }
+      if (t && t.next === p.slot) tags.append(el('span', 'hud-tag-next' + (t.soon ? ' soon' : ''), 'NEXT'));
+      if (turnTag) this.turnTag = turnTag;
       if (this.shared && (p.watching !== undefined ? p.watching : !p.canControl)) tags.append(el('span', 'hud-tag-watching', 'WATCHING'));
       if (p.muted || p.silenced) tags.append(el('span', 'hud-tag-muted', 'MUTED'));
       const b = battery();

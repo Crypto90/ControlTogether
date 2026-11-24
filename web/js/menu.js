@@ -53,6 +53,8 @@ const ICONS = {
   moon: [2, '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>'],
   info: [2, '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/>'],
   play: [0, '<path d="M7 4.5v15l12-7.5z" fill="currentColor"/>'],
+  // Next player, as the app's skip.svg
+  skip: [0, '<path d="M5 5.5v13l9.5-6.5z" fill="currentColor"/><rect x="16" y="5.5" width="3.2" height="13" rx="1" fill="currentColor"/>'],
   touch: [2, '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>'],
   // Circle on a PlayStation controller: what goes back to the game
   circle: [2.4, '<circle cx="12" cy="12" r="7"/>'],
@@ -254,6 +256,21 @@ export class StreamMenu {
     this.pictureRow = this.switchRow('Picture and sound', () => h.onPicture());
     room.append(roomHead, this.asleepRow, this.keyMouseRow, this.pictureRow);
 
+    // Who plays when one plays at a time: whose turn, its clock, handing on (js/turns.js)
+    this.whoBox = el('div', 'mwho');
+    this.whoTitle = el('div', 'mwho-title');
+    this.whoClock = el('div', 'mwho-clock');
+    const whoHead = el('div', 'mwho-head');
+    whoHead.append(this.whoTitle, this.whoClock);
+    this.whoHint = el('div', 'mwho-hint');
+    this.whoEnd = button('mpill', '', () => h.onEndTurn());
+    this.whoEnd.append(icon('skip', 15), el('span', '', 'End my turn'));
+    this.whoPass = el('div', 'mwho-pass');
+    this.whoNote = el('div', 'mwho-hint', 'The host keeps PS and Share to themselves.');
+    this.whoBox.append(el('div', 'mlabel', 'Who plays'), whoHead, this.whoHint, this.whoEnd, this.whoPass, this.whoNote);
+    this.whoBox.hidden = true;
+    this.whoKey = '';
+
     // Everybody who is here
     this.playersBox = el('div', 'mplayers');
     this.playersLabel = el('div', 'mlabel', 'Players');
@@ -324,7 +341,7 @@ export class StreamMenu {
     });
     this.chat.append(el('div', 'mchat-rule'), chatHead, this.chatList, form);
 
-    column.append(room, this.playersBox, this.own, this.camRow, this.chat);
+    column.append(room, this.whoBox, this.playersBox, this.own, this.camRow, this.chat);
     this.scroller.append(column);
     this.panel.append(this.scroller);
     // A player's menu stays with the player's tile
@@ -396,7 +413,20 @@ export class StreamMenu {
     this.dock.append(this.soundGroup, this.lines[0], this.pictureGroup, this.zoomGroup, this.lines[1],
       this.padGroup, this.lines[2], this.moreGroup);
 
-    r.append(this.dim, this.top, this.panel, this.dock);
+    // Who makes this, quietly above the dock, as in the app
+    this.madeBy = el('div', 'mmadeby');
+    const nova = el('a', '', 'GamerNova.net');
+    nova.href = 'https://gamernova.net/';
+    const support = el('a', 'mmadeby-support', '♥ Support');
+    support.href = 'https://ko-fi.com/crypto90';
+    for (const a of [nova, support]) {
+      a.target = '_blank';
+      a.rel = 'noopener';
+      a.tabIndex = -1;
+    }
+    support.title = 'Buy me a coffee on Ko-fi (opens in a new tab)';
+    this.madeBy.append('PSRemotePlayTogether · powered by ', nova, ' · ', support);
+    r.append(this.dim, this.top, this.panel, this.madeBy, this.dock);
     r.hidden = true;
   }
 
@@ -528,6 +558,8 @@ export class StreamMenu {
     this.panel.style.top = '';
     this.panel.style.height = '';
     this.dockLines(W < 800 ? W - 52 : W - 68 - this.panel.offsetWidth);
+    // The line about who makes this sits right above the dock, however many lines that has
+    r.style.setProperty('--m-dock-height', this.dock.offsetHeight + 'px');
 
     let stacked = false;
     if (W < 800) {
@@ -1165,6 +1197,11 @@ export class StreamMenu {
     if (p.keyMouse) tags.append(el('span', 'ptag keymouse', 'M+K'));
     if (p.live) tags.append(el('span', 'ptag live', 'LIVE'));
     if (p.host) tags.append(el('span', 'ptag host', 'HOST'));
+    if (p.supporter) {
+      const heart = el('span', 'ptag supporter', '♥');
+      heart.title = 'Supports the project';
+      tags.append(heart);
+    }
     if (p.web) tags.append(el('span', 'ptag web', 'WEB'));
     if (!p.canControl) tags.append(el('span', 'ptag watching', 'WATCHING'));
     parts.push(tags);
@@ -1200,6 +1237,43 @@ export class StreamMenu {
   }
 
   /** @param {Set<number>} talking */
+  /**
+   * Who plays when one plays at a time (turns.js whoPlays()), or null: nothing to say.
+   * Called again while a turn's clock runs; only what changed is drawn again.
+   */
+  setWhoPlays(w) {
+    const key = JSON.stringify(w && { ...w, passTo: (w.passTo || []).map((p) => [p.slot, p.name, p.avatarUrl || '']) });
+    if (key === this.whoKey) return;
+    const layout = !!this.whoKey !== !!key || !w || !this.lastWho || this.lastWho.one !== w.one
+      || (this.lastWho.passTo || []).length !== (w.passTo || []).length || this.lastWho.endTurn !== w.endTurn;
+    this.whoKey = key;
+    this.lastWho = w;
+    this.whoBox.hidden = !w;
+    if (!w) {
+      if (layout) this.layoutSoon();
+      return;
+    }
+    for (const n of Array.from(this.whoBox.children).slice(0, 3)) n.hidden = !w.one;
+    this.whoTitle.textContent = w.title || '';
+    this.whoTitle.classList.toggle('yours', !!w.youHold);
+    this.whoClock.textContent = w.clock || '';
+    this.whoClock.hidden = !w.clock;
+    this.whoClock.className = 'mwho-clock' + (w.tone ? ' ' + w.tone : '');
+    this.whoHint.textContent = w.hint || '';
+    this.whoHint.hidden = !w.one || !w.hint;
+    this.whoEnd.hidden = !w.endTurn;
+    const chips = (w.passTo || []).map((p) => {
+      const chip = button('mwho-chip', '', () => this.h.onPassControl(p.slot));
+      chip.append(face('mwho-face', p), el('span', '', nameOf(p) + (p.host ? ' (host)' : '')));
+      chip.setAttribute('aria-label', `Hand the controller to ${nameOf(p)}`);
+      return chip;
+    });
+    this.whoPass.replaceChildren(...chips);
+    this.whoPass.hidden = chips.length === 0;
+    this.whoNote.hidden = !w.noSystem;
+    if (layout) this.layoutSoon();
+  }
+
   setTalking(talking) {
     this.talking = talking;
     for (const [slot, t] of this.tiles) {

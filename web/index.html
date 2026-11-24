@@ -48,7 +48,9 @@
       <img src="img/logo.svg" alt="" width="40" height="40">
       <div class="appbar-name">
         <h1 class="grad">PSRemotePlayTogether</h1>
-        <p class="tagline">Experience a new way of playing together online.</p>
+        <p class="tagline">Experience a new way of playing together online.
+          <!-- The intro film with sound, on YouTube in a tab of its own: nothing of YouTube loads here -->
+          <a class="tagline-video" href="https://www.youtube.com/watch?v=wh1ecZi3z2U" target="_blank" rel="noopener" title="The intro film, under a minute, on YouTube (opens in a new tab)">▶ See how it works</a></p>
       </div>
       <!-- Friends: who is online, requests, chats (js/friends/panel.js). A number on it for what is new -->
       <button id="friends-button" class="icon-button appbar-friends" type="button" aria-label="Friends" title="Friends">
@@ -67,7 +69,7 @@
         </div>
         <h2 id="landing-title">Got a link from a friend?</h2>
       </div>
-      <p class="door-text">Paste it here. A link looks like <code>https://…/#AbCd…</code>; an invite from the app (<code>psrpt://…</code>) works too.</p>
+      <p class="door-text">Paste it here. A link looks like <code>https://…/#AbCd…</code>; an invite from the app (<code>psrpt://…</code>) and a supporter's room link (<code>…/#r=name</code>) work too.</p>
       <form id="landing-form" class="address">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>
         <input id="landing-invite" type="text" autocomplete="off" spellcheck="false" placeholder="Paste your link or invite" aria-label="Link or invite">
@@ -233,8 +235,11 @@
   </main>
 
   <footer class="foot">
-    <span>powered by <a href="https://gamernova.net/" target="_blank" rel="noopener">GamerNova.net</a></span>
+    <span>powered by <a href="https://gamernova.net/" target="_blank" rel="noopener">GamerNova.net</a>
+      · <a href="https://github.com/Crypto90/PSRemotePlayTogether#for-venues-lan-events-and-services" target="_blank" rel="noopener" title="Cafés, LAN events and services: what the app offers you, and hosted servers and help from the developer">For venues &amp; services</a></span>
     <span class="foot-pills">
+      <!-- A coffee for the developer: the same Ko-fi page as the app's "Support the project" -->
+      <a class="pill-link kofi" href="https://ko-fi.com/crypto90" target="_blank" rel="noopener" title="Buy me a coffee on Ko-fi (opens in a new tab)"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M12 20.5s-7.6-4.6-9.3-9.4A4.9 4.9 0 0 1 12 6.7a4.9 4.9 0 0 1 9.3 4.4c-1.7 4.8-9.3 9.4-9.3 9.4z"/></svg>Support the project</a>
       <a class="pill-link" href="https://github.com/Crypto90/PSRemotePlayTogether" target="_blank" rel="noopener">Get the app</a>
       <button id="install" class="pill-link" type="button" hidden title="Puts this page on your home screen or desktop. It then opens full screen, without the browser's bars.">Install this page</button>
     </span>

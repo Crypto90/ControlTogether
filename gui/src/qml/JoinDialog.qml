@@ -620,7 +620,7 @@ FocusScope {
                                     }
                                     visible: inviteField.length === 0 && inviteField.preeditText.length === 0
                                     elide: Text.ElideRight
-                                    text: qsTr("Paste the invite a friend sent you: psrpt://…")
+                                    text: qsTr("Paste the invite or room link a friend sent you")
                                     font.pixelSize: 15
                                     font.weight: Font.DemiBold
                                     color: C.Theme.textDim

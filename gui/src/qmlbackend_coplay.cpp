@@ -13,6 +13,7 @@
 
 #include "coplaymeet.h"
 #include "coplayrecent.h"
+#include "supporterlinks.h"
 
 #include <QClipboard>
 #include <QFile>
@@ -30,6 +31,29 @@ void QmlBackend::joinCoPlay(const QString &invite_text, const QString &name, boo
         return;
     if (session) {
         emit coplayJoinFinished(false, tr("Another session is already running."));
+        return;
+    }
+
+    // A supporter's room link: where it leads right now, then joined as that invite
+    const QString room = supporter::NameInLink(invite_text);
+    if (!room.isEmpty()) {
+        if (!room_links)
+            room_links = new RoomLinks(this);
+        coplay_joining = true;
+        emit coplayJoiningChanged();
+        room_links->Resolve(room, [this, room, name, controller_only](const RoomLinks::Answer &a) {
+            coplay_joining = false;
+            emit coplayJoiningChanged();
+            if (!a.ok) {
+                emit coplayJoinFinished(false, a.error);
+                return;
+            }
+            if (!a.live || a.invite.isEmpty()) {
+                emit coplayJoinFinished(false, tr("Nobody hosts on the room link \"%1\" right now. Try again when they have started.").arg(room));
+                return;
+            }
+            joinCoPlay(a.invite, name, controller_only);
+        });
         return;
     }
 
@@ -76,6 +100,9 @@ void QmlBackend::joinCoPlay(const QString &invite_text, const QString &name, boo
     while (!coplay_player_id)
         coplay_player_id = QRandomGenerator::system()->generate64();
     config.player_id = coplay_player_id;
+    // Supporters: the host shows a heart next to our name (it checks the key itself)
+    if (supporter::Valid(settings->GetSupporterKey()))
+        config.supporter_key = settings->GetSupporterKey().trimmed().toStdString();
 
     // A host without a forwarded port is met at the meeting point. The address in the
     // invite is tried all the same, and first.

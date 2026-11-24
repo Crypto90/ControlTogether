@@ -57,10 +57,11 @@ double SceneMusic::Wanted(QString *scene) const
 bool SceneMusic::OpenBuiltIn()
 {
 	own = false;
-	QFile file(QStringLiteral(":/sounds/music-%1.flac").arg(playing));
-	if(!file.open(QIODevice::ReadOnly))
+	// The look's own track for the scene, or the app's
+	QByteArray type;
+	builtin_file = scenes ? scenes->BuiltinMusic(playing, &type) : QByteArray();
+	if(builtin_file.isEmpty())
 		return false;
-	builtin_file = file.readAll();
 	stream = std::make_unique<sound::Stream>(builtin_file);
 	QString error;
 	if(!stream->Open(&error))

@@ -29,7 +29,11 @@ declare(strict_types=1);
 
 // ------------------------------------------------------------------ settings
 //
-// Each one can also be set as an environment variable of the same name.
+// Each one can also be set as an environment variable of the same name, or in a file
+// psrpt_meet.config.php next to this one that returns them as an array, for example
+//     <?php return ['PSRPT_MEET_DIR' => '/var/lib/psrpt-meet'];
+// (an environment variable wins over the file, the file over the value here), so that this file
+// can be replaced by a newer one as it is.
 
 /** Folder for the notes. Empty: "psrpt-meet" in the system's temporary folder. Must not be reachable from the web. */
 const PSRPT_MEET_DIR = '';
@@ -53,14 +57,53 @@ const PSRPT_MEET_MAX_NOTE = 1024;
  * reverse proxy adds the header already, because two of them count as none.
  */
 const PSRPT_MEET_CORS = '';
+/**
+ * Web pages that may use this meeting point from a browser, comma-separated origins such as
+ * 'https://example.org'. Empty: every page. A browser says which page a request comes from
+ * ("Origin"); one from any other page is refused with 403. The app sends no Origin and is never
+ * refused by this. Another project's page (a fork) is meant to use a meeting point of its own.
+ */
+const PSRPT_MEET_ORIGINS = '';
+
+/** The settings of psrpt_meet.config.php next to this file, if there is one. */
+function psrpt_meet_config(): array
+{
+    static $config = null;
+    if ($config === null) {
+        $file = __DIR__ . DIRECTORY_SEPARATOR . 'psrpt_meet.config.php';
+        $read = is_file($file) ? include $file : [];
+        $config = is_array($read) ? $read : [];
+    }
+    return $config;
+}
 
 function psrpt_meet_setting(string $name, $default)
 {
     $value = getenv($name);
     if ($value === false || $value === '') {
+        $config = psrpt_meet_config();
+        $value = isset($config[$name]) && is_scalar($config[$name]) ? (string) $config[$name] : '';
+    }
+    if ($value === '') {
         return $default;
     }
     return is_int($default) ? max(1, (int) $value) : $value;
+}
+
+/** Whether the request may come in: from the app (no Origin), or from a page on the list. */
+function psrpt_meet_origin_allowed(): bool
+{
+    $list = trim((string) psrpt_meet_setting('PSRPT_MEET_ORIGINS', PSRPT_MEET_ORIGINS));
+    $origin = $_SERVER['HTTP_ORIGIN'] ?? null;
+    if ($list === '' || !is_string($origin)) {
+        return true;
+    }
+    foreach (explode(',', $list) as $allowed) {
+        if (strcasecmp(rtrim(trim($allowed), '/'), $origin) === 0) {
+            return true;
+        }
+    }
+    return false;
 }
 
 function psrpt_meet_answer(int $status, array $lines): void
@@ -119,6 +162,10 @@ function psrpt_meet_sweep(string $dir, int $ttl): void
 }
 
 // ------------------------------------------------------------------ the request
+
+if (!psrpt_meet_origin_allowed()) {
+    psrpt_meet_answer(403, ['error this page may not use this meeting point: a page of its own runs its own (one PHP file)']);
+}
 
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 if ($method !== 'POST') {

@@ -30,6 +30,7 @@
         <file>HostDialog.qml</file>
         <file>JoinDialog.qml</file>
     <file>PlayTogetherBar.qml</file>
+    <file>WhoPlays.qml</file>
     <file>RegistDialog.qml</file>
     <file>SteamShortcutDialog.qml</file>
     <file>SettingsView.qml</file>
@@ -54,6 +55,7 @@
     <file>settings/PsnPage.qml</file>
     <file>settings/SetsPage.qml</file>
     <file>settings/PermissionsPage.qml</file>
+    <file>settings/SupporterPage.qml</file>
     <file>settings/UpdatesPage.qml</file>
     <file>DisplaySettingsDialog.qml</file>
     <file>PlaceboSettingsDialog.qml</file>

@@ -6,8 +6,9 @@
 // no address, and a cover can only be a picture on Sony's image server.
 
 import { PROTOCOL_VERSION } from './proto.js';
+import { DEFAULT_ROOMS_URL } from './servers.js';
 
-export const DEFAULT_ROOMS_URL = 'https://gamernova.net/api/psrpt_rooms.php';
+export { DEFAULT_ROOMS_URL };
 // As the list itself takes it: nothing that could end the address inside CSS or HTML
 const CONSOLES = ['ps5', 'ps4', 'pc', 'xbox'];
 const COVER = /^https:\/\/image\.api\.playstation\.com\/[A-Za-z0-9._~\/%-]{1,300}$/;

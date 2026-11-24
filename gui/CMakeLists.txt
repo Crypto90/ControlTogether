@@ -53,6 +53,14 @@ set(SOURCE_FILES
 	src/qmlmainwindow.cpp
 	include/qmlbackend.h
 	src/qmlbackend.cpp
+	include/automation.h
+	src/automation.cpp
+	include/sessionautomation.h
+	src/sessionautomation.cpp
+	include/supporterlinks.h
+	src/supporterlinks.cpp
+	include/scenepacks.h
+	src/scenepacks.cpp
 	include/qmlcontroller.h
 	src/qmlcontroller.cpp
 	include/qmlsettings.h
@@ -352,6 +360,14 @@ if(COPLAY_ENABLE_TESTS)
 	else()
 		target_link_libraries(friends-client-test ${CMAKE_DL_LIBS})
 	endif()
+	# The local automation interface over real sockets, with a stand-in session (test/automation.cpp)
+	add_executable(automation-test "${CMAKE_SOURCE_DIR}/test/automation.cpp" include/automation.h src/automation.cpp)
+	target_include_directories(automation-test PRIVATE include)
+	target_link_libraries(automation-test Qt::Core Qt::Network)
+	# Look packs for the stream scenes (test/scenepacks.cpp)
+	add_executable(scenepacks-test "${CMAKE_SOURCE_DIR}/test/scenepacks.cpp" include/scenepacks.h src/scenepacks.cpp)
+	target_include_directories(scenepacks-test PRIVATE include)
+	target_link_libraries(scenepacks-test Qt::Core Qt::Gui)
 	# Pictures of the friends panel with the app's QML, without the app (test/friends-shot.sh)
 	add_executable(friends-shot "${CMAKE_SOURCE_DIR}/test/friends-shot.cpp" include/friends.h src/friends.cpp include/keystore.h src/keystore.cpp
 		include/chattext.h src/chattext.cpp include/coplaylinkpreview.h src/coplaylinkpreview.cpp src/qml/qml.qrc res/resources.qrc)

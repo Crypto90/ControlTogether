@@ -53,6 +53,29 @@ addresses (with Copy), and every text. Texts take `{game}`, `{host}`, `{me}`,
 `{players}` and `{channel}`; a line whose name is not known is left out. They are kept in
 `scenes/<key>` of the settings.
 
+## Looks
+
+**Settings → Stream scenes → Look** gives the scenes another look: other colours, a
+background picture of its own and music of its own, in the app's stream and in OBS alike.
+The app's own look is always there; others come as look packs, one `.psrptpack` file each
+(on Ko-fi; supporters get all of them, see [supporters](supporters.md)). **Install a
+look…** takes such a file; a click on a look uses it, the bin removes it.
+
+- A look sets any of 20 colour roles (`gui/include/scenepacks.h`, `Roles()`): the ground,
+  panels, the texts, the accents and the gradient of the big titles. What it leaves out
+  stays the app's own. Green, amber, red and LIVE keep their meaning in every look, and the
+  QR code stays on light ground so that phones read it.
+- Its background picture (1920 × 1080) takes the place of the ground and its glows, under
+  everything else; Be right back's blurred game picture stays on top of it.
+- Its music replaces the app's own track of Starting soon, Be right back and Thanks for
+  watching where it has one; music files of one's own still win when chosen.
+- A pack is checked before it is installed: only its fixed file names (a background, a
+  preview, one track per scene), pictures that open, colours that are colours, sizes within
+  limits. It lives in the app's data folder under `scene-packs/<id>`; a newer version of
+  the same look replaces it.
+- `scripts/packs/make_looks.py` makes the project's own looks; `build/gui/scenepacks-test`
+  checks the format.
+
 ## Music
 
 Starting soon, Be right back and Thanks for watching have music: the app's own loops

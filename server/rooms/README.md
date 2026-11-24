@@ -149,11 +149,33 @@ it never hosts a room. It fetches the pictures the same way (and shows them from
 memory), so they need the header as well, and the page's
 Content-Security-Policy needs no address of the list.
 
+`PSRPT_ROOMS_ORIGINS` lists the pages that may use the list, as origins
+separated by commas; one from any other page is answered with 403, the app is
+never refused by this. Empty (the default) lets every page in.
+
+## One address, many rooms
+
+`PSRPT_ROOMS_PER_ADDRESS` limits the rooms one address may have on the list at
+the same time (0, the default: no limit). Without it, one address announcing a
+few hundred made-up rooms every 15 seconds could fill the list. The script keeps
+a keyed hash of the address with each room, under a key that changes every day,
+and the hash goes with the room; the address itself is written nowhere. A host
+that goes over it gets 429 and its room is not listed; the rooms it has keep
+going. Behind a reverse proxy that does not hand PHP the client's address, name
+the header it passes it in (`PSRPT_ROOMS_CLIENT_HEADER`, `X-Real-IP` or
+`X-Forwarded-For`), or every host counts as one address.
+
+Every setting can also go into `psrpt_rooms.config.php` next to the script,
+which returns them as an array; an environment variable wins over the file, the
+file over the constant in the script.
+
 ## What it stores, and what it can see
 
 - Stored: per room what the table above lists, a hash of the host's token, when
   the room was announced first and last, its newest picture and its players'
-  pictures, until 45 seconds after the last announcement. No IP addresses, no log.
+  pictures, until 45 seconds after the last announcement; with a limit per
+  address, also a keyed hash of the announcing address (the key changes every
+  day). No IP addresses, no log.
 - Everything in a room is public by design: the host chose to list it. What a
   room says is written by its host; the script only checks that it is text of
   the right length, without control characters, and that the invite names no
@@ -172,7 +194,11 @@ Next to the meeting point, as `api/psrpt_rooms.php`. Everything said about the
 meeting point there applies: BunkerWeb's rate limit for `^/api/.*\.php`, one
 web container (the temporary folder is fine, rooms live for 45 seconds),
 `Access-Control-Allow-Origin` from BunkerWeb (so `PSRPT_ROOMS_CORS` stays
-empty), and the site's rules for a new public entry point if the file goes into
+empty). `api/psrpt_rooms.config.php` lets only this project's page and the site
+use it from a browser (`PSRPT_ROOMS_ORIGINS`) and limits an address to 4 rooms
+(`PSRPT_ROOMS_PER_ADDRESS`; Apache takes the client's address from BunkerWeb's
+`X-Real-IP`, so no client header is needed). And the site's rules for a new
+public entry point apply if the file goes into
 the website's repository: a row in the threat model (public `GET` and `POST`
 without a session), a line in the architecture overview, and the privacy note
 above.

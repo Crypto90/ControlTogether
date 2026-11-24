@@ -340,6 +340,82 @@ C.SettingsPage {
                     }
                 }
             }
+
+            // Programs on this computer that run the sessions: a booking system, a stream deck, a script
+            C.SettingsGroup {
+                title: qsTr("Automation")
+
+                C.SettingsRow {
+                    title: qsTr("Local automation")
+                    subtitle: qsTr("Programs on this computer, such as a booking system or a stream deck, can run your sessions: lock, end, new invite, who plays. Only with the key below, never from a web page or another computer.")
+                    keywords: qsTr("automation api http local script booking stream deck remote control token key")
+                    textMinimum: 150
+                    switchItem: automationSwitch
+
+                    C.Toggle {
+                        id: automationSwitch
+                        Accessible.name: qsTr("Local automation")
+                        checked: !!Chiaki.settings.automationEnabled
+                        onToggled: Chiaki.settings.automationEnabled = checked
+                    }
+                }
+
+                C.SettingsRow {
+                    visible: !!Chiaki.settings.automationEnabled
+                    title: qsTr("Port")
+                    subtitle: Chiaki.automationProblem
+                              ? Chiaki.automationProblem
+                              : qsTr("At http://127.0.0.1:%1/v1/ – how to use it: docs/automation.md").arg(Chiaki.settings.automationPort)
+                    keywords: qsTr("automation port local")
+                    textMinimum: 150
+
+                    C.Field {
+                        Layout.preferredWidth: 96
+                        Accessible.name: qsTr("Automation port")
+                        validator: IntValidator { bottom: 1024; top: 65535 }
+                        inputMethodHints: Qt.ImhDigitsOnly
+                        text: Chiaki.settings.automationPort
+                        onEditingFinished: {
+                            if (acceptableInput)
+                                Chiaki.settings.automationPort = parseInt(text);
+                            else
+                                text = Chiaki.settings.automationPort;
+                        }
+                    }
+                }
+
+                C.SettingsRow {
+                    visible: !!Chiaki.settings.automationEnabled
+                    title: qsTr("Key")
+                    subtitle: qsTr("Programs send it with every request. A new key shuts out every program that has the old one.")
+                    keywords: qsTr("automation key token secret bearer")
+                    textMinimum: 150
+
+                    C.PillButton {
+                        small: true
+                        iconName: keyCopied.running ? "check" : "copy"
+                        text: keyCopied.running ? qsTr("Copied") : qsTr("Copy key")
+                        onClicked: {
+                            Chiaki.settings.copyAutomationToken();
+                            keyCopied.restart();
+                        }
+
+                        Timer {
+                            id: keyCopied
+                            interval: 1500
+                        }
+                    }
+
+                    C.PillButton {
+                        small: true
+                        kind: "danger"
+                        text: qsTr("New key…")
+                        onClicked: root.showConfirmDialog(qsTr("New key"),
+                            qsTr("Programs that have the old key cannot run your sessions any more. Make a new one?"),
+                            () => Chiaki.settings.newAutomationToken())
+                    }
+                }
+            }
         }
 
         C.SettingsGroup {

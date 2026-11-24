@@ -1,6 +1,8 @@
 <div align="center">
 
-![PSRemotePlayTogether in under a minute: friends' controllers play one game; shared from a PlayStation, a computer or an Xbox; invited with a link, in the app or a browser; voice chat, webcams and streaming built in](docs/images/intro.webp)
+[![PSRemotePlayTogether in under a minute: friends' controllers play one game; shared from a PlayStation, a computer or an Xbox; invited with a link, in the app or a browser; voice chat, webcams and streaming built in](docs/images/intro.webp)](https://www.youtube.com/watch?v=wh1ecZi3z2U)
+
+▶ **[Watch it with sound on YouTube](https://www.youtube.com/watch?v=wh1ecZi3z2U)** · [as a Short, upright](https://www.youtube.com/shorts/_WNZaSsU4YQ)
 
 <sub>The app's intro film. In the app it plays with music, on the first start and from <b>How it works</b> on the start page.</sub>
 
@@ -52,7 +54,7 @@ It also makes a great stream: the game picture is on your computer, so OBS shows
 
 Free, for Windows, macOS and Linux. Everybody who uses the app in a session needs the same version. A friend who only wants to join needs no download at all: the host can send a link that opens in a [web browser](#join-from-a-web-browser-without-the-app).
 
-> 🌐 No download, no account: **[crypto90.github.io/PSRemotePlayTogether](https://crypto90.github.io/PSRemotePlayTogether/)** opens an invite, or shows the [public rooms](#public-rooms) to join right in the browser.
+> 🌐 No download, no account: **[play.gamernova.net](https://play.gamernova.net/)** opens an invite, or shows the [public rooms](#public-rooms) to join right in the browser.
 
 | System | Download | How to start |
 | :--- | :---: | :--- |
@@ -111,7 +113,7 @@ Guests need **no PlayStation and no PSN account**. The invite contains the host'
   <tr>
     <td width="50%">
       <h3>🤝 Shared play, three ways</h3>
-      Everybody's controller is merged into the one Remote Play controller: <b>all at once</b>, <b>one at a time</b>, or <b>only the host</b> while guests watch. The host can switch during the game.
+      Everybody's controller is merged into the one Remote Play controller: <b>all at once</b>, <b>one at a time</b>, or <b>only the host</b> while guests watch. One at a time: whoever picks up, <b>who the host picks</b> (who may pass it on), or <b>taking turns</b> on a clock everybody sees. The host can switch during the game.
     </td>
     <td width="50%">
       <h3>🎮 Any controller</h3>
@@ -161,7 +163,7 @@ Guests need **no PlayStation and no PSN account**. The invite contains the host'
   <tr>
     <td width="50%">
       <h3>🌍 Public rooms, live</h3>
-      Host privately for your friends, or list your session as a public room with a title, a language and the game that runs. The list shows a <b>live picture</b> of every game and <b>who plays</b>, with their pictures. Search it by title, game, host or language, in the app or <a href="https://crypto90.github.io/PSRemotePlayTogether/">in a browser</a>, and join.
+      Host privately for your friends, or list your session as a public room with a title, a language and the game that runs. The list shows a <b>live picture</b> of every game and <b>who plays</b>, with their pictures. Search it by title, game, host or language, in the app or <a href="https://play.gamernova.net/">in a browser</a>, and join.
     </td>
     <td width="50%">
       <h3>🚦 You decide who gets in</h3>
@@ -201,7 +203,7 @@ Guests need **no PlayStation and no PSN account**. The invite contains the host'
 1. Register your console as in any Remote Play app: your PSN account and the PIN from the console's Remote Play settings.
 2. Press **Host…** on the start page. Everything about the session is set there, before it starts:
    - **Private**, only friends you send your invite to, or **Public**, listed for everybody (see [Public rooms](#public-rooms)). A public room also gets a title, a language, and **who gets in**: **Ask to join** (you approve each player first), **Join as viewers** (they play once you allow it), or **Join and play** (no approval, they play right away).
-   - How many friends, and **who controls**: **Together** (everybody's buttons count at the same time), **One at a time** (whoever moves takes over while the others rest), or **Only me** (your friends watch).
+   - How many friends, and **who controls**: **Together** (everybody's buttons count at the same time), **One at a time** (one player while the others rest), or **Only me** (your friends watch).
    - Whether friends without the app may join from a web browser, and whether guests may send the console to sleep when they leave.
    - **I play on the TV** if you watch the console on the TV and the computer should only send your controller and feed the overlays. Friends still get picture and sound.
 3. Copy an invite on the same page and send it: for a friend over the internet, in the same network, over IPv6, or a link for a web browser. A public room has an invite of its own there, to send friends straight to it.
@@ -255,7 +257,7 @@ A friend who does not want to install anything can play from a browser.
 1. Host: copy the **Web browser** invite (on the **Host…** page, and during a game in the stream menu → **Copy invite**). It is a link.
 2. Friend: open the link in a current **Chrome, Edge, Firefox or Safari**, enter a name, press a button on the controller so that the browser sees it, and press **Join**.
 
-The page is **[crypto90.github.io/PSRemotePlayTogether](https://crypto90.github.io/PSRemotePlayTogether/)**. Opened without an invite, it shows the public rooms, and an invite can be pasted there too.
+The page is **[play.gamernova.net](https://play.gamernova.net/)** (the same page is at [crypto90.github.io/PSRemotePlayTogether](https://crypto90.github.io/PSRemotePlayTogether/), where links of the app before 0.7.0 lead). Opened without an invite, it shows the public rooms, and an invite can be pasted there too.
 
 **On a phone or tablet it can sit on the home screen like an app.** In Chrome or Edge the page offers **Install this page** at its foot; on an iPhone or iPad it is **Share → Add to Home Screen**. It then opens full screen, without the browser's bars. It stays the page: nothing is kept on the device, so it is always the newest.
 
@@ -277,7 +279,7 @@ It can be switched off on the **Host…** page (**Browsers allowed**), and the p
 
 A session can be found by people you have never sent an invite to. Choose **Public** on the **Host…** page and give the room a title and a language; the game that runs on the console is shown by itself, with its picture from Sony's public catalog.
 
-- **Finding one:** **Join… → Public rooms** in the app, or [the page for web browsers](https://crypto90.github.io/PSRemotePlayTogether/) without an invite. Search by title, game, host or language, pick a language, and hide full rooms or rooms that ask to join; the app also sorts them by players, free places or age. Every room shows the game, who plays and how many, who controls (everybody together, one at a time, or only the host), how you get in (ask to join, join as viewer, or join and play), and whether browsers are welcome.
+- **Finding one:** **Join… → Public rooms** in the app, or [the page for web browsers](https://play.gamernova.net/) without an invite. Search by title, game, host or language, pick a language, and hide full rooms or rooms that ask to join; the app also sorts them by players, free places or age. Every room shows the game, who plays and how many, who controls (everybody together, one at a time, or only the host), how you get in (ask to join, join as viewer, or join and play), and whether browsers are welcome.
 - **Live:** every 45 seconds the host's app sends a small picture of the game, so the list shows what is happening right now, with the game's cover in the corner. **Live picture in the list** on the Host page switches it off; in streamer mode it is always off.
 - **Live on Twitch:** with **Show my stream in the room list** (Settings → Twitch, off by default), a room shows **On Twitch** while you stream, host or guest, with a **Watch** button for each channel. **Only rooms streaming on Twitch** finds them. The list keeps only channel names; the links to twitch.tv are made by the app and the page.
 - **Who plays:** each player as a small circle, with the picture they chose in the app, or the first letter of their name. The list never gets the other players' names.
@@ -298,6 +300,20 @@ Connect your controller **to your computer**, by Bluetooth or cable, not to the 
 ### While you play: the stream menu
 
 Press **Ctrl+O** (**⌘O** on macOS), or hold **L1 + R1 + L3 + R3** on the controller, to open the stream menu on top of the game. Play Together sits in a panel at the side: who knocks, who controls, the players with their webcams, your microphone, the others' voices and your webcam, and the chat. Sound, picture, quality and the overlays are in the bar at the bottom. The host can click a player to mute them for everybody, let them only watch, or remove them (with **Remove and block**, for the rest of the session), answer who wants to join, and close the session to newcomers.
+
+**One at a time**, the host chooses **who plays** there:
+
+- **Whoever picks up:** whoever moves takes over while the others rest.
+- **You decide:** only the player you pick plays; with **They may pass it on**, that player can hand the controller to somebody else, or back to you.
+- **Taking turns:** everybody in turn, 5, 10, 15 or 30 minutes each, or without a clock until the player passes it on. Everybody sees whose turn it is and the time left, the next player hears half a minute before. The host can change the order, pause, go to the next player, give 5 more minutes, take turns too or only watch, and skip who presses nothing for a minute.
+
+<div align="center">
+  <img src="docs/images/who-plays.png" alt="Who plays, one at a time: the host's taking turns with the clock and the order, the host deciding who plays, and a guest who is next" width="820">
+</div>
+
+**PS and Share for guests** keeps the console's menu and capture to the host, in every way of playing. And **End for everyone, new invite** (next to the invite) starts over for the next group: everybody leaves, the chat starts empty, only the new invite gets in, the game goes on.
+
+Programs on your own computer, a booking system or a stream deck, can do the same through the [local automation interface](docs/automation.md) (off unless you switch it on, under Settings → Network & invites).
 
 <div align="center">
   <img src="docs/images/screenshots/stream-menu.jpg" alt="The stream menu: the Play Together panel with the players, voice, webcam and chat, and the bar at the bottom" width="820">
@@ -494,6 +510,27 @@ It prints an invite to join with. With `--meet` and `--web` it also takes guests
 
 </details>
 
+### Forks and your own servers
+
+The app is free software: fork it, change it, run it as a service, as the licence allows. **The servers on gamernova.net are a different matter.** The meeting point, the room list and the friends server there are for this project's own app and page. They refuse web pages from other addresses, and a build that is not this project's is asked to bring its own servers. That is easy, each one is a single PHP file:
+
+- Run [server/meeting-point](server/meeting-point), [server/rooms](server/rooms) and [server/friends](server/friends) on your host. Each README says how, and a `psrpt_*.config.php` next to a file holds its settings.
+- Point your build at them: `cmake -DPSRPT_SERVER_BASE=https://example.org/api/ -DPSRPT_PAGE_URL=https://example.org/play/ ...` for the app, and the two lines of [`web/js/servers.js`](web/js/servers.js) for the page.
+- If your service is your own, say so on it ("not affiliated with PSRemotePlayTogether or GamerNova.net"), and offer your changes' source as the AGPL asks of a service.
+
+### For venues, LAN events and services
+
+Cafés, LAN parties, clubs and services that hand a console to one group after another can use PSRemotePlayTogether as it is: it is free, also commercially. **Taking turns** with a clock, **PS and Share for guests** off, **End for everyone, new invite** between groups, and the [local automation interface](docs/automation.md) for a booking system are made for that.
+
+What can be had on top, paid, from the developer:
+
+- **Hosted servers of your own** (meeting point, room list, friends server, relay) under your name, so that your guests never depend on gamernova.net and you need no server of your own;
+- **Setting it up**: the automation with your booking system or stream setup, ports, a capture card;
+- **What you need, built in**: features for your use, built into the free app, so that everybody gets them;
+- **Help first**: answers and fixes before anything else.
+
+Contact: **[crypto90@gamernova.net](mailto:crypto90@gamernova.net)**
+
 ---
 
 ## 💬 Community and help
@@ -513,6 +550,20 @@ If PSRemotePlayTogether gives you and your friends a good evening, or makes your
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-Donate-orange?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/crypto90)
 
 </div>
+
+### Become a supporter
+
+Everything in the app stays free, and so does running your own servers. A monthly supporter on Ko-fi gets a **supporter key** on top, for **Settings → Supporter**, which brings ([what each one does](docs/supporters.md)):
+
+- ♥ **next to your name** in every session;
+- **the project's relay**, for when your upload is too small for all your friends;
+- **a room link of your own**, `play.gamernova.net/#r=yourname`, that always leads to the session you are hosting, whatever invite it has;
+- **every look for your stream scenes**: colours, a background and music of their own (each one can also be bought on its own);
+- your name in the credits if you like, and a say in what comes next.
+
+### Sponsors
+
+Make capture cards, controllers, headsets or other things players use with PSRemotePlayTogether? Sponsor the project: your logo and a line about your product here and on [play.gamernova.net](https://play.gamernova.net/), a mention in the release notes, and an honest test of your hardware with the app. Write to **[crypto90@gamernova.net](mailto:crypto90@gamernova.net)**.
 
 ---
 

@@ -240,6 +240,29 @@
   opacity: 0.6;
 }
 
+/* Taking turns: the clock on whose turn it is, and who comes next */
+.hud-tag-turn {
+  color: var(--hud-cyan);
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-tag-turn.ending {
+  color: var(--hud-red);
+}
+
+.hud-tag-turn.paused {
+  color: #f5b942;
+}
+
+.hud-tag-next {
+  opacity: 0.7;
+}
+
+.hud-tag-next.soon {
+  opacity: 1;
+  color: #f5b942;
+}
+
 .hud-tag-muted {
   color: var(--hud-red);
 }
@@ -1161,6 +1184,103 @@
   gap: 10px;
 }
 
+/* Who plays when one plays at a time (the app's WhoPlays.qml, a guest's part) */
+.mwho {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mwho[hidden],
+.mwho [hidden] {
+  display: none;
+}
+
+.mwho-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.mwho-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 19px;
+}
+
+.mwho-title.yours {
+  color: var(--focus, #00f2ff);
+}
+
+.mwho-clock {
+  font-family: Menlo, ui-monospace, monospace;
+  font-size: 18px;
+  font-weight: 800;
+  color: #00f2ff;
+  font-variant-numeric: tabular-nums;
+}
+
+.mwho-clock.ending {
+  color: #f0466e;
+}
+
+.mwho-clock.paused {
+  color: #f5b942;
+}
+
+.mwho-hint {
+  color: var(--text-dim, #8f8aad);
+  font-size: 12px;
+  line-height: 15px;
+}
+
+.mwho .mpill {
+  align-self: flex-start;
+}
+
+.mwho-pass {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mwho-chip {
+  height: 36px;
+  padding: 0 12px 0 7px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-soft, #b9b4d6);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.mwho-chip:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+}
+
+.mwho-face {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, #8c52ff, #f0469b) center / cover;
+  color: white;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.mwho-face.picture {
+  background-size: cover;
+}
+
 /* The small capital heading over a part of the panel */
 .mlabel {
   color: var(--heading-soft);
@@ -1415,6 +1535,15 @@
 
 .ptag.keymouse {
   background: rgba(99, 102, 241, 0.92);
+}
+
+/* Supports the project (the host checked the key) */
+.ptag.supporter {
+  background: rgba(255, 94, 91, 0.92);
+}
+
+.hud-tag-supporter {
+  color: #ff8a87;
 }
 
 .ptag.web {
@@ -1788,6 +1917,44 @@
   border-radius: 18px;
   background: rgba(14, 11, 30, 0.92);
   transform: translateY(24px);
+}
+
+/* Who makes this, quietly above the dock (the app's line in StreamMenuContent.qml) */
+.mmadeby {
+  position: absolute;
+  left: 22px;
+  bottom: calc(16px + var(--m-dock-height, 52px) + 8px);
+  max-width: calc(100% - 60px - var(--m-panel));
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-dim, #8f8aad);
+  font-size: 12px;
+  /* Readable on a bright game picture too */
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  opacity: 0;
+  transition: opacity 220ms var(--m-ease);
+}
+
+.menu.open .mmadeby {
+  opacity: 0.85;
+}
+
+.mmadeby a {
+  color: var(--heading-soft);
+  text-decoration: none;
+}
+
+.mmadeby a:hover {
+  color: #ffffff;
+}
+
+.mmadeby .mmadeby-support {
+  color: #ff8a87;
+}
+
+.menu.narrow .mmadeby {
+  display: none;
 }
 
 .menu.narrow .mdock {

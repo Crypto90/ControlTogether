@@ -29,8 +29,10 @@
 #include "coplayrooms.h"
 #include "keymap.h"
 #include "pcsource.h"
+#include "supporterlinks.h"
 
 #include <QBuffer>
+#include <QDateTime>
 #include <QClipboard>
 #include <QGuiApplication>
 #include <QImage>
@@ -126,6 +128,25 @@ struct CoPlayState
 	QMutex mutex; // everything below
 	QVariantList players;
 	int mix_mode = 0;
+	/** Who plays, as the host said last, and when (ms since the epoch); a guest's. */
+	coplay::ControlState control;
+	bool has_control = false;
+	qint64 control_at_ms = 0;
+	/** The host's own choice: whether it takes turns too. */
+	bool host_takes_turns = true;
+	/** Supporters: one's room link and the key it is kept with (GUI thread); empty name: none. */
+	RoomLinks *room_links = nullptr;
+	QTimer *room_link_timer = nullptr;
+	QString room_link_name;
+	QString room_link_key;
+	bool room_link_live = false;
+	QString room_link_error;
+	/** The host's own supporter key is valid: the heart next to its name. */
+	bool own_supporter = false;
+	/** Taking turns: tells this player half a minute before their turn (GUI thread). */
+	QTimer *turn_notice = nullptr;
+	/** Whose turn it was when this player was last told that theirs is next. */
+	int turn_noticed_after = -2;
 	QString invite;
 	// What the invites are made of; set once before sharing starts
 	coplay::Secret invite_secret{};
@@ -449,6 +470,15 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 	coplay->host_name = connect_info.coplay_name.trimmed().isEmpty() ? tr("Host") : connect_info.coplay_name.trimmed();
 	config.name = coplay->host_name.toStdString();
 	config.avatar = coplay->own_avatar;
+	// Supporters: hearts for the keys that are valid, one's own room link
+	config.supporter_public_key = supporter::PublicKey().toStdString();
+	config.own_supporter_key = connect_info.coplay_supporter_key.toStdString();
+	coplay->own_supporter = !connect_info.coplay_supporter_key.isEmpty();
+	if(coplay->own_supporter && supporter::ValidName(connect_info.coplay_room_name))
+	{
+		coplay->room_link_name = connect_info.coplay_room_name;
+		coplay->room_link_key = connect_info.coplay_supporter_key;
+	}
 	config.max_guests = static_cast<size_t>(std::clamp(connect_info.coplay_max_guests, 1, static_cast<int>(coplay::kMaxGuests)));
 
 	coplay::HostCallbacks callbacks;
@@ -548,6 +578,8 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 	if(connect_info.coplay_mix_mode >= 0 && connect_info.coplay_mix_mode <= max_mode)
 		coplay->host->SetMixMode(static_cast<coplay::MixMode>(connect_info.coplay_mix_mode));
 	coplay->mix_mode = static_cast<int>(coplay->host->GetMixMode());
+	// Who plays when one plays at a time, as chosen last
+	CoPlayApplyControl(connect_info.coplay_control);
 
 	bool ps5 = chiaki_target_is_ps5(connect_info.target);
 	// What an invite to a friend shows (also without a public room): the title, the game and its picture
@@ -997,6 +1029,18 @@ void StreamSession::CoPlayStopHost()
 	if(!coplay)
 		return;
 	coplay->hosting = false;
+	if(!coplay->room_link_name.isEmpty() && coplay->room_link_live)
+	{
+		// Nobody hosts on the room link any more. Asked by an object of its own, which outlives
+		// the session and goes when the answer is in.
+		const QString name = coplay->room_link_name;
+		const QString key = coplay->room_link_key;
+		coplay->room_link_live = false;
+		QMetaObject::invokeMethod(qApp, [name, key] {
+			auto *links = new RoomLinks(qApp);
+			links->Clear(name, key, [links](const RoomLinks::Answer &) { links->deleteLater(); });
+		}, Qt::QueuedConnection);
+	}
 	if(coplay->room)
 	{
 		// Off the list: the request goes out after the session is gone
@@ -1174,12 +1218,215 @@ void StreamSession::SetCoPlayMaxGuests(int max_guests)
 	emit CoPlayChanged();
 }
 
+QVariantMap StreamSession::GetCoPlayControl() const
+{
+	QVariantMap m;
+	if(!coplay)
+		return m;
+	coplay::ControlState c;
+	bool has = false;
+	qint64 at = 0;
+	int you = 0;
+	bool host_takes_turns = true;
+	if(IsCoPlayHosting())
+	{
+		c = coplay->host->Control();
+		has = true;
+		at = QDateTime::currentMSecsSinceEpoch();
+		QMutexLocker locker(&coplay->mutex);
+		host_takes_turns = coplay->host_takes_turns;
+	}
+	else if(IsCoPlayGuest())
+	{
+		QMutexLocker locker(&coplay->mutex);
+		c = coplay->control;
+		has = coplay->has_control;
+		at = coplay->control_at_ms;
+		you = coplay->client->Welcome().slot;
+	}
+	auto slot = [](uint8_t s) { return s == coplay::kNoSlot ? -1 : static_cast<int>(s); };
+	m["has"] = has;
+	m["policy"] = static_cast<int>(c.policy);
+	m["holder"] = slot(c.holder);
+	m["next"] = slot(c.next);
+	m["turnMs"] = static_cast<qint64>(c.turn_ms);
+	m["leftMs"] = static_cast<qint64>(c.left_ms);
+	m["at"] = at;
+	m["paused"] = (c.flags & coplay::kControlPaused) != 0;
+	m["mayPass"] = (c.flags & coplay::kControlMayPass) != 0;
+	m["skipAbsent"] = (c.flags & coplay::kControlSkipAbsent) != 0;
+	m["noSystemButtons"] = (c.flags & coplay::kControlNoSystemButtons) != 0;
+	QVariantList order;
+	for(uint8_t s : c.order)
+		order.append(static_cast<int>(s));
+	m["order"] = order;
+	m["you"] = you;
+	m["hostTakesTurns"] = host_takes_turns;
+	return m;
+}
+
+void StreamSession::CoPlayArmTurnNotice()
+{
+	if(!coplay)
+		return;
+	const QVariantMap c = GetCoPlayControl();
+	const int you = c.value(QStringLiteral("you")).toInt();
+	const int holder = c.value(QStringLiteral("holder")).toInt();
+	const bool next = GetCoPlayMixMode() == static_cast<int>(coplay::MixMode::LastActive) && c.value(QStringLiteral("has")).toBool()
+		&& c.value(QStringLiteral("policy")).toInt() == static_cast<int>(coplay::TurnPolicy::Turns)
+		&& c.value(QStringLiteral("next")).toInt() == you && holder != you
+		&& c.value(QStringLiteral("turnMs")).toLongLong() > 0 && !c.value(QStringLiteral("paused")).toBool();
+	if(!coplay->turn_notice)
+	{
+		coplay->turn_notice = new QTimer(this);
+		coplay->turn_notice->setSingleShot(true);
+		connect(coplay->turn_notice, &QTimer::timeout, this, [this] {
+			const QVariantMap now = GetCoPlayControl();
+			coplay->turn_noticed_after = now.value(QStringLiteral("holder")).toInt();
+			emit CoPlayNotice(tr("Your turn in half a minute: get ready."));
+		});
+	}
+	coplay->turn_notice->stop();
+	// Once per turn of somebody else, however often the state comes
+	if(!next || coplay->turn_noticed_after == holder)
+		return;
+	const qint64 left = c.value(QStringLiteral("leftMs")).toLongLong() - (QDateTime::currentMSecsSinceEpoch() - c.value(QStringLiteral("at")).toLongLong());
+	if(left <= 0)
+		return;
+	coplay->turn_notice->start(static_cast<int>(std::max<qint64>(0, left - static_cast<qint64>(coplay::kTurnNoticeMs))));
+}
+
+void StreamSession::CoPlayApplyControl(const QVariantMap &choices)
+{
+	// Also right after the host is made, before it shares
+	if(!coplay || !coplay->host)
+		return;
+	coplay::Host &host = *coplay->host;
+	if(choices.contains(QStringLiteral("guestSystemButtons")))
+		host.SetGuestSystemButtons(choices.value(QStringLiteral("guestSystemButtons")).toBool());
+	if(choices.contains(QStringLiteral("mayPass")))
+		host.SetMayPass(choices.value(QStringLiteral("mayPass")).toBool());
+	if(choices.contains(QStringLiteral("turnMinutes")))
+	{
+		const int minutes = std::clamp(choices.value(QStringLiteral("turnMinutes")).toInt(), 0, 240);
+		host.SetTurnLength(static_cast<uint32_t>(minutes) * 60000u);
+	}
+	if(choices.contains(QStringLiteral("hostTakesTurns")))
+	{
+		const bool takes = choices.value(QStringLiteral("hostTakesTurns")).toBool();
+		{
+			QMutexLocker locker(&coplay->mutex);
+			coplay->host_takes_turns = takes;
+		}
+		host.SetHostTakesTurns(takes);
+	}
+	if(choices.contains(QStringLiteral("skipAbsent")))
+		host.SetSkipAbsent(choices.value(QStringLiteral("skipAbsent")).toBool());
+	if(choices.contains(QStringLiteral("policy")))
+	{
+		const int policy = choices.value(QStringLiteral("policy")).toInt();
+		if(policy >= 0 && policy <= static_cast<int>(coplay::TurnPolicy::Turns))
+			host.SetTurnPolicy(static_cast<coplay::TurnPolicy>(policy));
+	}
+}
+
+void StreamSession::coplaySetControl(const QVariantMap &choices)
+{
+	if(!IsCoPlayHosting())
+		return;
+	CoPlayApplyControl(choices);
+	CoPlayUpdatePlayers();
+	emit CoPlayChanged();
+}
+
+void StreamSession::coplayGiveControl(int slot)
+{
+	if(!coplay || slot < 0 || slot > static_cast<int>(coplay::kMaxGuests))
+		return;
+	if(IsCoPlayHosting())
+		coplay->host->GiveControl(static_cast<uint8_t>(slot));
+	else if(IsCoPlayGuest())
+		coplay->client->PassControl(static_cast<uint8_t>(slot));
+}
+
+void StreamSession::coplayEndTurn()
+{
+	if(!coplay)
+		return;
+	if(IsCoPlayHosting())
+		coplay->host->NextTurn();
+	else if(IsCoPlayGuest())
+		coplay->client->EndTurn();
+}
+
+void StreamSession::coplayPauseTurns(bool paused)
+{
+	if(IsCoPlayHosting())
+		coplay->host->PauseTurns(paused);
+}
+
+void StreamSession::coplayExtendTurn(int minutes)
+{
+	if(IsCoPlayHosting() && minutes > 0 && minutes <= 240)
+		coplay->host->ExtendTurn(static_cast<uint32_t>(minutes) * 60000u);
+}
+
+void StreamSession::coplayMoveInTurns(int slot, int delta)
+{
+	if(!IsCoPlayHosting() || (delta != -1 && delta != 1))
+		return;
+	std::vector<uint8_t> order = coplay->host->Control().order;
+	auto it = std::find(order.begin(), order.end(), static_cast<uint8_t>(slot));
+	if(it == order.end())
+		return;
+	const long index = it - order.begin();
+	const long to = index + delta;
+	if(to < 0 || to >= static_cast<long>(order.size()))
+		return;
+	std::swap(order[static_cast<size_t>(index)], order[static_cast<size_t>(to)]);
+	coplay->host->SetTurnOrder(order);
+}
+
+void StreamSession::coplaySetTurnOrder(const QVariantList &places)
+{
+	if(!IsCoPlayHosting())
+		return;
+	std::vector<uint8_t> order;
+	for(const QVariant &v : places)
+	{
+		const int slot = v.toInt();
+		if(slot >= 0 && slot <= static_cast<int>(coplay::kMaxGuests))
+			order.push_back(static_cast<uint8_t>(slot));
+	}
+	coplay->host->SetTurnOrder(order);
+}
+
 void StreamSession::coplayNewInvite()
 {
 	if(!IsCoPlayHosting())
 		return;
 	const coplay::Secret secret = coplay::GenerateSecret();
 	coplay->host->SetSecret(secret);
+	CoPlayUseSecret(secret);
+	CHIAKI_LOGI(GetChiakiLog(), "Play Together: new invite; the ones handed out before do not get in any more");
+}
+
+void StreamSession::coplayStartOver()
+{
+	if(!IsCoPlayHosting())
+		return;
+	const coplay::Secret secret = coplay::GenerateSecret();
+	coplay->host->StartOver(secret);
+	CoPlayUseSecret(secret);
+	// The chat starts empty, as it does for the guests to come
+	CoPlayClearChat();
+	CHIAKI_LOGI(GetChiakiLog(), "Play Together: started over; everybody left, only the new invite gets in");
+}
+
+static_assert(std::is_same<coplay::Secret, std::array<uint8_t, 16>>::value, "CoPlayUseSecret takes a coplay::Secret");
+
+void StreamSession::CoPlayUseSecret(const std::array<uint8_t, 16> &secret)
+{
 	{
 		QMutexLocker locker(&coplay->mutex);
 		coplay->invite_secret = secret;
@@ -1193,8 +1440,9 @@ void StreamSession::coplayNewInvite()
 		coplay->room_info.invite = CoPlayInviteFor(QString());
 		CoPlayUpdateRoom();
 	}
-	CHIAKI_LOGI(GetChiakiLog(), "Play Together: new invite; the ones handed out before do not get in any more");
 	emit CoPlayNewKey(QString::fromStdString(coplay::SecretToString(secret)), coplay->is_public);
+	// The room link leads to the new invite at once
+	CoPlayUpdateRoomLink();
 	emit CoPlayChanged();
 }
 
@@ -1475,6 +1723,7 @@ void StreamSession::CoPlayUpdatePlayers()
 		me["you"] = true;
 		me["canControl"] = true;
 		me["inControl"] = coplay->host->HostInControl();
+		me["supporter"] = coplay->own_supporter;
 		me["video"] = true;
 		me["controller"] = coplay->own_controller.load();
 		me["battery"] = coplay->own_battery.load();
@@ -1505,6 +1754,7 @@ void StreamSession::CoPlayUpdatePlayers()
 			p["mutedHere"] = coplay->voice->PlayerMuted(g.slot);
 			p["player"] = PcPlayerOf(g.slot);
 			p["keyMouse"] = g.key_mouse;
+			p["supporter"] = g.supporter;
 			players.append(p);
 		}
 	}
@@ -1514,6 +1764,7 @@ void StreamSession::CoPlayUpdatePlayers()
 		coplay->mix_mode = static_cast<int>(coplay->host->GetMixMode());
 	}
 	CoPlaySyncPlayers(players);
+	CoPlayArmTurnNotice();
 	if(coplay->room)
 	{
 		coplay->room_info.players = static_cast<int>(players.size());
@@ -1562,6 +1813,52 @@ void StreamSession::CoPlayOnSharingStarted()
 	// Sharing is the user's word that it may be asked for; nothing to ask if they wrote one down.
 	if(coplay->invite_address.isEmpty())
 		CoPlayPublicAddress::Instance()->LookupIfStale(coplay->stun_server);
+	CoPlayUpdateRoomLink();
+}
+
+QString StreamSession::GetCoPlayRoomLink() const
+{
+	if(!coplay || coplay->room_link_name.isEmpty() || !coplay->room_link_live)
+		return QString();
+	return supporter::LinkUrl(coplay->room_link_name);
+}
+
+void StreamSession::CoPlayUpdateRoomLink()
+{
+	if(!coplay || coplay->room_link_name.isEmpty() || !IsCoPlayHosting())
+		return;
+	if(!coplay->room_links)
+	{
+		coplay->room_links = new RoomLinks(this);
+		coplay->room_link_timer = new QTimer(this);
+		coplay->room_link_timer->setSingleShot(true);
+		connect(coplay->room_link_timer, &QTimer::timeout, this, [this] { CoPlayUpdateRoomLink(); });
+	}
+	// The invite that works from anywhere: through the meeting point when it is asked, else the address
+	QString invite;
+	{
+		QMutexLocker locker(&coplay->mutex);
+		invite = coplay->meet_on ? CoPlayInviteFor(QString()) : coplay->invite;
+	}
+	const QString web = GetCoPlayInviteWeb();
+	if(invite.isEmpty())
+		return;
+	coplay->room_links->Set(coplay->room_link_name, coplay->room_link_key, invite, web, [this](const RoomLinks::Answer &a) {
+		if(!coplay)
+			return;
+		const bool was_live = coplay->room_link_live;
+		coplay->room_link_live = a.ok;
+		if(!a.ok && a.error != coplay->room_link_error)
+		{
+			CHIAKI_LOGW(GetChiakiLog(), "Play Together: the room link could not be kept: %s", qPrintable(a.error));
+			emit CoPlayNotice(tr("Your room link does not lead here: %1").arg(a.error));
+		}
+		coplay->room_link_error = a.ok ? QString() : a.error;
+		// Sent again while the session is shared, also after an error (the server may be back)
+		coplay->room_link_timer->start(a.ok ? a.refresh_ms : 60000);
+		if(was_live != coplay->room_link_live)
+			emit CoPlayChanged();
+	});
 }
 
 void StreamSession::CoPlayOnEvent(ChiakiEvent *event)
@@ -1916,6 +2213,8 @@ void StreamSession::CoPlayStartGuest()
 			m["keyMouse"] = (p.flags & coplay::kParticipantKeyMouse) != 0;
 			// Joined from a web browser: the host says so of every guest
 			m["web"] = (p.flags & coplay::kParticipantWeb) != 0;
+			// Supports the project: the host checked the key
+			m["supporter"] = (p.flags & coplay::kParticipantSupporter) != 0;
 			m["controller"] = static_cast<int>(p.controller);
 			m["battery"] = static_cast<int>(p.battery);
 			m["player"] = static_cast<int>(p.player);
@@ -2020,6 +2319,28 @@ void StreamSession::CoPlayStartGuest()
 			QMetaObject::invokeMethod(this, [this] { emit CoPlayChanged(); }, Qt::QueuedConnection);
 
 		coplay->participants = s.participants;
+		// Who plays: the clock counts down from now
+		bool turn_came = false;
+		{
+			QMutexLocker locker(&coplay->mutex);
+			const bool was_holder = coplay->has_control && coplay->control.holder == s.your_slot;
+			const bool holder = s.has_control && s.control.holder == s.your_slot;
+			turn_came = holder && !was_holder && coplay->has_control;
+			coplay->control = s.control;
+			coplay->has_control = s.has_control;
+			coplay->control_at_ms = QDateTime::currentMSecsSinceEpoch();
+		}
+		if(turn_came)
+		{
+			const bool turns = s.control.policy == coplay::TurnPolicy::Turns;
+			QMetaObject::invokeMethod(this, [this, turns] {
+				emit CoPlayNotice(turns ? tr("Your turn: the controller is yours now.") : tr("You have the controller now."));
+			}, Qt::QueuedConnection);
+		}
+		QMetaObject::invokeMethod(this, [this] {
+			emit CoPlayChanged();
+			CoPlayArmTurnNotice();
+		}, Qt::QueuedConnection);
 		rebuild_players(s.your_slot, static_cast<int>(s.mix_mode));
 	};
 	callbacks.on_avatar = [this, rebuild_players](const coplay::BlobRef &) {

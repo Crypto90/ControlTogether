@@ -37,6 +37,8 @@ struct ClientConfig
 	uint64_t player_id = 0;
 	/** MediaFlags we start with; see Client::SetMedia(). */
 	uint8_t media = 0;
+	/** Our supporter key (supporter.h), or empty: the host shows a heart next to our name. */
+	std::string supporter_key;
 	uint32_t connect_timeout_ms = 5000;
 	/** How long a guest waits for the host to let it in (JoinPolicy::Ask on the host). */
 	uint32_t admission_timeout_ms = 120000;
@@ -181,6 +183,13 @@ class Client
 		void DeleteChat(uint32_t seq);
 		/** Who read how far, and the reactions, as the host told us. */
 		ChatMarks GetChatMarks();
+		/**
+		 * While we are in control (ControlState::holder): hand it to another player (0: back
+		 * to the host), where the host lets us (TurnPolicy::HostPicks, kControlMayPass).
+		 */
+		void PassControl(uint8_t slot);
+		/** While it is our turn (TurnPolicy::Turns): end it, the next player's begins. */
+		void EndTurn();
 		ClientStats Stats();
 		BlobRef OwnAvatar() const { return own_avatar; }
 		/** A player's picture, or null if it is not (yet) here. */
@@ -303,6 +312,11 @@ class Client
 			uint64_t last_ms = 0;
 		};
 		std::vector<PendingDelete> deletes_out;
+		/** A request to hand control on: sent a few times, until the state shows it is done. */
+		void SendControl(ControlAction action, uint8_t slot);
+		ControlRequest control_out;
+		int control_sends_left = 0;
+		uint64_t control_sent_ms = 0;
 		// Network thread only
 		std::deque<uint32_t> chat_seen;
 		uint64_t last_chat_resend_ms = 0;

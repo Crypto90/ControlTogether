@@ -14,7 +14,11 @@
 
 namespace coplay {
 
-const char *const kDefaultWebUrl = "https://crypto90.github.io/PSRemotePlayTogether/";
+#ifndef PSRPT_PAGE_URL
+#define PSRPT_PAGE_URL "https://play.gamernova.net/"
+#endif
+// The build's page (PSRPT_PAGE_URL in CMakeLists.txt)
+const char *const kDefaultWebUrl = PSRPT_PAGE_URL;
 
 static const uint8_t kWebNoteMagic = 0x57; // 'W'
 static const uint8_t kWebNoteVersion = 1;

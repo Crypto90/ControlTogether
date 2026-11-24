@@ -117,6 +117,9 @@
     <file alias="ui/more.svg">ui/more.svg</file>
     <file alias="ui/people.svg">ui/people.svg</file>
     <file alias="ui/play.svg">ui/play.svg</file>
+    <file alias="ui/pause.svg">ui/pause.svg</file>
+    <file alias="ui/skip.svg">ui/skip.svg</file>
+    <file alias="ui/hand-on.svg">ui/hand-on.svg</file>
     <file alias="ui/plus.svg">ui/plus.svg</file>
     <file alias="ui/power.svg">ui/power.svg</file>
     <file alias="ui/refresh.svg">ui/refresh.svg</file>

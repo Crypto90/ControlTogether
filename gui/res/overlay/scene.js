@@ -375,7 +375,7 @@ function ending(d) {
   if (d.nextLine) {
     const c = el('div', 'end-chip brand-chip');
     const cal = svg(ICON_CAL, 26);
-    cal.setAttribute('stroke', '#cdb6ff');
+    cal.style.stroke = 'var(--brand-text)';
     c.append(cal, document.createTextNode(d.nextLine));
     bottom.append(c);
   }
@@ -409,9 +409,17 @@ function render() {
     builtKey = '';
     return;
   }
-  const key = layoutKey(data, id);
+  const background = (data.theme && data.theme.background) || '';
+  const key = layoutKey(data, id) + background;
   if (key !== builtKey) {
-    stage.replaceChildren(make(data));
+    const scene = make(data);
+    // A look's own picture, under everything the scene draws
+    if (background.startsWith('/scene/look/background')) {
+      const bg = el('div', 'look-bg');
+      bg.style.backgroundImage = `url("${background}")`;
+      scene.prepend(bg);
+    }
+    stage.replaceChildren(scene);
     builtKey = key;
   }
   for (const e of stage.querySelectorAll('[data-bind]')) e.textContent = data[e.dataset.bind];
@@ -436,7 +444,7 @@ function demoData(real) {
     playerCount: 4, maxPlayers: 5, freePlaces: 1, inVoice: 4, hostName: 'Nova', ownName: 'Nova',
     game: 'Your game', roomTitle: 'Late night boss practice', public: true, browsers: true,
     mixText: 'Everybody plays together', policyText: 'Ask to join',
-    joinMode: 'web', joinShown: 'crypto90.github.io/PSRemotePlayTogether', qr: '/scene/qr.svg?demo=1',
+    joinMode: 'web', joinShown: 'play.gamernova.net', qr: '/scene/qr.svg?demo=1',
     steps: ['Open the link below in Chrome, Edge, Firefox or Safari.',
       'Pick “Late night boss practice” under Public rooms.',
       'Plug in a controller and knock – Nova lets you in.'],
@@ -450,6 +458,34 @@ function demoData(real) {
 }
 
 let real = null;
+/** The roles of a look (scenepacks.h): CSS variable names, and those that also come as r,g,b. */
+const LOOK_ROLES = {
+  ground: 'ground', groundDeep: 'ground-deep', groundRaised: 'ground-raised', panel: 'panel', shade: 'shade', ink: 'ink',
+  inkSoft: 'ink-soft', body: 'body', lilac: 'lilac', soft: 'soft', dim: 'dim', label: 'label', brandText: 'brand-text',
+  accent: 'accent', accentDeep: 'accent-deep', accent2: 'accent2', gradA: 'grad-a', gradB: 'grad-b', highlight: 'highlight',
+  highlightText: 'highlight-text',
+};
+let lookKey = '';
+
+/** The look's colours into the page's variables (only what changed, and only #rrggbb). */
+function applyLook(theme) {
+  const colors = (theme && theme.colors) || {};
+  const key = JSON.stringify(colors);
+  if (key === lookKey) return;
+  lookKey = key;
+  const root = document.documentElement.style;
+  for (const [role, name] of Object.entries(LOOK_ROLES)) {
+    const c = colors[role];
+    if (typeof c !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(c)) {
+      root.removeProperty(`--${name}`);
+      root.removeProperty(`--${name}-rgb`);
+      continue;
+    }
+    root.setProperty(`--${name}`, c);
+    root.setProperty(`--${name}-rgb`, [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)).join(','));
+  }
+}
+
 function receive(json) {
   try {
     real = JSON.parse(json);
@@ -457,6 +493,7 @@ function receive(json) {
     return;
   }
   data = demo ? demoData(real) : real;
+  applyLook(data.theme);
   render();
 }
 if (demo) {

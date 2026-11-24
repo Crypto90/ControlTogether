@@ -1483,6 +1483,18 @@ h3 {
   color: #ffffff;
 }
 
+/* Ko-fi's own coral, as "Support the project" in the app's footer */
+.pill-link.kofi {
+  border-color: rgba(255, 94, 91, 0.6);
+  background: rgba(255, 94, 91, 0.12);
+  color: #ffb3b1;
+}
+
+.pill-link.kofi:hover {
+  background: rgba(255, 94, 91, 0.22);
+  color: #ffffff;
+}
+
 /* The same pill as a button: "Install this page" */
 button.pill-link {
   font: inherit;
@@ -2972,4 +2984,17 @@ kbd {
   .dialog {
     padding: 18px 16px;
   }
+}
+
+/* The intro film on YouTube, next to the tagline */
+.tagline-video {
+  margin-left: 8px;
+  color: var(--heading-soft, #a9b0ff);
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.tagline-video:hover {
+  color: #ffffff;
 }
