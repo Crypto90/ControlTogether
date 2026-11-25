@@ -300,6 +300,21 @@ check('rooms count: ten rooms, two of them a supporter\'s, one on a PS5, the oth
     && ($counts['on_unknown'] ?? null) === 9 && ($counts['peak_rooms'] ?? null) === 10 && ($counts['peak_players'] ?? null) === 13, $counts);
 check('rooms count: no key in the count', strpos((string) @file_get_contents($work . '/stats2/rooms-' . $day . '.json'), 'psrpt-s1.') === false);
 
+// Game computers (docs/game-computer.md): counted apart, as a part of the computers' rooms
+[$s] = $announce('gc pc', ['console' => 'pc', 'gc' => '1']);
+check('game computer: a room on one is listed', $s === 200, $s);
+$announce('gc xbox', ['console' => 'xbox', 'gc' => '1']);
+$announce('pc', ['console' => 'pc']);
+$announce('gc ps5?', ['console' => 'ps5', 'gc' => '1']);
+[$s] = $announce('gc bad', ['console' => 'pc', 'gc' => '2']);
+check('game computer: a mark that is not 0 or 1 makes the room malformed', $s === 400, $s);
+$counts = $rooms_counts('stats2');
+check('rooms count: game computers are a part of the computers (pc and xbox), nothing else',
+    ($counts['rooms'] ?? null) === 14 && ($counts['on_pc'] ?? null) === 2 && ($counts['on_xbox'] ?? null) === 1
+    && ($counts['on_gc'] ?? null) === 2 && ($counts['on_ps5'] ?? null) === 2, $counts);
+$list = json_decode(call($rooms2, 'GET')[1], true)['rooms'] ?? [];
+check('game computer: the list itself says nothing new', count($list) > 0 && array_keys($list[0]) === array_merge($before, ['supporter']), $list[0] ?? null);
+
 // ------------------------------------------------------------------ nothing counted without the setting
 
 call($base3 . 'psrpt_meet.php', 'POST', ['room' => b64(random_bytes(16))] + $note);

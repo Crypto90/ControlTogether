@@ -205,12 +205,14 @@ Then the script keeps one small file per day there, `rooms-YYYY-MM-DD.json` (UTC
 
 ```json
 {"v":1,"day":"2026-11-25","rooms":12,"supporter_rooms":3,"peak_rooms":4,"peak_players":11,
- "on_ps5":8,"on_ps4":1,"on_pc":2,"on_xbox":0,"on_unknown":1}
+ "on_ps5":8,"on_ps4":1,"on_pc":2,"on_xbox":0,"on_unknown":1,"on_gc":1}
 ```
 
 - `rooms`: rooms put on the list that day; `supporter_rooms` of them by a
   supporter (a valid key); `on_…` what their games ran on (`unknown`: an app too
-  old to say).
+  old to say). `on_gc` counts the rooms of `on_pc` and `on_xbox` whose computer was
+  a game computer (psrpt-host, the app's `gc=1`, from 0.8.0): a part of them, not
+  a kind of its own. Days counted before have no `on_gc`.
 - `peak_rooms`, `peak_players`: the most rooms on the list at once, and the most
   players in them at once, counted whenever a room came or one grew.
 

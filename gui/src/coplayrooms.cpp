@@ -580,6 +580,8 @@ void CoPlayRoomAnnouncer::Announce()
 	form.addQueryItem(QStringLiteral("cover"), room.cover);
 	form.addQueryItem(QStringLiteral("initials"), room.initials);
 	form.addQueryItem(QStringLiteral("twitch"), room.twitch);
+	if(room.game_computer)
+		form.addQueryItem(QStringLiteral("gc"), QStringLiteral("1"));
 	// A supporter's room gets a heart and comes first: only on the project's own list, and only
 	// while the key is valid (an older list does not know the field and lists the room as before)
 	if(!supporter_key.isEmpty() && CoPlayRooms::IsProjectList(url) && supporter::Valid(supporter_key))

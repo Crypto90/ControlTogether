@@ -742,6 +742,7 @@ void StreamSession::CoPlayStartRoom(const StreamSessionConnectInfo &connect_info
 	room.console = talk_room ? QString()
 		: pc_source ? (connect_info.pc_target.value(QStringLiteral("xbox")).toBool() ? QStringLiteral("xbox") : QStringLiteral("pc"))
 		: chiaki_target_is_ps5(connect_info.target) ? QStringLiteral("ps5") : QStringLiteral("ps4");
+	room.game_computer = gc_remote && !talk_room;
 	room.host = coplay->host_name;
 	room.policy = JoinPolicyName(coplay->join_policy);
 	room.control = ControlName(coplay->host->GetMixMode());
