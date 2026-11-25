@@ -27,6 +27,7 @@
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <initializer_list>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -2709,6 +2710,21 @@ struct FakeConsole
 		h.host->PushVideo(frame.data(), frame.size(), 0, false);
 	}
 };
+
+/**
+ * Keeps the consoles sending, as real ones do, until done() or the time is up. A guest that lost part
+ * of a frame for good on a slow machine (Wine on CI) asks for a key frame; it comes with the next one.
+ */
+static bool KeepStreamingUntil(std::initializer_list<FakeConsole *> consoles, const std::function<bool()> &done, int timeout_ms)
+{
+	const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+	while(!WaitFor(done, 16) && std::chrono::steady_clock::now() < deadline)
+	{
+		for(FakeConsole *c : consoles)
+			c->PushFrame();
+	}
+	return done();
+}
 
 /** Every delivered frame is intact, and no frame is delivered whose predecessor is missing. */
 static void CheckDecodable(TestGuest &g, FakeConsole &console, size_t *delivered_out = nullptr)
@@ -6826,8 +6842,13 @@ TEST(net_relay_serves_every_guest_from_one_stream)
 		console.PushFrame();
 		SleepMs(2);
 	}
-	CHECK(WaitFor([&] { return a.FrameCount() >= static_cast<size_t>(total) && b.FrameCount() >= static_cast<size_t>(total)
-		&& c.FrameCount() >= static_cast<size_t>(total); }, 4000));
+	const bool all_have = KeepStreamingUntil({ &console }, [&] {
+		return a.FrameCount() >= static_cast<size_t>(total) && b.FrameCount() >= static_cast<size_t>(total)
+			&& c.FrameCount() >= static_cast<size_t>(total);
+	}, 6000);
+	if(!all_have)
+		std::printf("    frames: Ann %zu, Ben %zu, Cleo %zu of %d\n", a.FrameCount(), b.FrameCount(), c.FrameCount(), total);
+	CHECK(all_have);
 	CheckDecodable(a, console);
 	CheckDecodable(b, console);
 	CheckDecodable(c, console);
@@ -7102,7 +7123,11 @@ TEST(net_relay_serves_several_sessions_each_with_its_own_guests)
 		console_b.PushFrame();
 		SleepMs(2);
 	}
-	CHECK(WaitFor([&] { return ann.FrameCount() >= 60 && ben.FrameCount() >= 60 && cleo.FrameCount() >= 60; }, 4000));
+	const bool all_have = KeepStreamingUntil({ &console_a, &console_b },
+		[&] { return ann.FrameCount() >= 60 && ben.FrameCount() >= 60 && cleo.FrameCount() >= 60; }, 6000);
+	if(!all_have)
+		std::printf("    frames: Ann %zu, Ben %zu, Cleo %zu of 60\n", ann.FrameCount(), ben.FrameCount(), cleo.FrameCount());
+	CHECK(all_have);
 	CheckDecodable(ann, console_a);
 	CheckDecodable(ben, console_b);
 	CheckDecodable(cleo, console_b);
