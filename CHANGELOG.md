@@ -7,6 +7,7 @@ becomes the "What's new" part of its release notes (`scripts/ci/release-notes.sh
 
 - **The Host page's Room size no longer breaks out of its box.** From three players on, the + button slid out of the card next to **Who controls**; the number and its buttons now share the line with **Room size**, and "You and up to … friends" sits below.
 - **The whole game picture in a web browser again.** In Chrome and Edge on Windows the page could show only the top left two thirds of the picture, enlarged, so that it looked too wide and cut off, and **Fit**, **Zoom**, **Stretch** and full screen changed nothing. The page now draws the picture on an ordinary canvas that has the picture's size from the start (it used a low-latency mode of the browser that kept the canvas at its first size). This is in the page itself, so it reaches everybody who joins in a browser without an update of the app.
+- **The stream menu and the question when ending a session show in front of the game on Windows.** With the OpenGL renderer they are windows of their own, and on Windows and Linux they, the chat, friends, the display options and the note while reconnecting belonged to a window that is never on screen. So **Ctrl+O** seemed to do nothing, and **End session** could leave its question out of sight while it held every key and click, so that the picture seemed frozen until the app was closed from the taskbar. They now belong to the stream window, as the display on the game picture already did, and that question sits in the middle of the game picture.
 
 ## 0.7.0
 

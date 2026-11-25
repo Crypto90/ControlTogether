@@ -16,8 +16,9 @@ Window {
 
     // A window that never takes the focus only stays in front of the stream window if it
     // belongs to it. view.hostWindow is the scene's own window, which is never on screen:
-    // macOS keeps this kind of window in front anyway, elsewhere it has to be the real one.
-    transientParent: Qt.platform.os === "osx" ? view.hostWindow : Chiaki.window
+    // macOS keeps this kind of window in front anyway, elsewhere it has to be the real one
+    // (view.streamWindow, which the stream's other windows belong to as well).
+    transientParent: view.streamWindow
     color: "transparent"
     // While playing every click and key goes through to the game
     flags: content.editing
@@ -37,8 +38,8 @@ Window {
             if (editing) {
                 hudWindow.requestActivate();
                 forceActiveFocus();
-            } else if (hudWindow.view.hostWindow) {
-                hudWindow.view.hostWindow.requestActivate();
+            } else if (hudWindow.view.streamWindow) {
+                hudWindow.view.streamWindow.requestActivate();
             }
         }
     }

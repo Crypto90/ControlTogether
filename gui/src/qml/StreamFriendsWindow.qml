@@ -11,7 +11,7 @@ Window {
     required property Item view
     property bool open: false
 
-    transientParent: view.hostWindow
+    transientParent: view.streamWindow
     flags: Qt.Tool | Qt.FramelessWindowHint
     color: "transparent"
     width: Math.min(460, Math.max(320, view.width - 40))
@@ -27,8 +27,8 @@ Window {
             panel.show("");
         } else {
             panel.close();
-            if (view.hostWindow)
-                view.hostWindow.requestActivate();
+            if (view.streamWindow)
+                view.streamWindow.requestActivate();
         }
     }
 

@@ -19,7 +19,7 @@ Window {
     property bool open: false
     readonly property var session: Chiaki.session
 
-    transientParent: view.hostWindow
+    transientParent: view.streamWindow
     flags: Qt.Tool | Qt.FramelessWindowHint
     color: "transparent"
     width: Math.min(400, Math.max(300, view.width - 40))
@@ -36,8 +36,8 @@ Window {
             if (session)
                 session.coplayMarkChatRead();
             chat.toEnd();
-        } else if (view.hostWindow) {
-            view.hostWindow.requestActivate();
+        } else if (view.streamWindow) {
+            view.streamWindow.requestActivate();
         }
     }
 
