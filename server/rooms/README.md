@@ -198,6 +198,27 @@ Every setting can also go into `psrpt_rooms.config.php` next to the script,
 which returns them as an array; an environment variable wins over the file, the
 file over the constant in the script.
 
+## Counting the day's rooms
+
+Off unless `PSRPT_ROOMS_STATS_DIR` names a folder (not reachable from the web).
+Then the script keeps one small file per day there, `rooms-YYYY-MM-DD.json` (UTC):
+
+```json
+{"v":1,"day":"2026-11-25","rooms":12,"supporter_rooms":3,"peak_rooms":4,"peak_players":11,
+ "on_ps5":8,"on_ps4":1,"on_pc":2,"on_xbox":0,"on_unknown":1}
+```
+
+- `rooms`: rooms put on the list that day; `supporter_rooms` of them by a
+  supporter (a valid key); `on_…` what their games ran on (`unknown`: an app too
+  old to say).
+- `peak_rooms`, `peak_players`: the most rooms on the list at once, and the most
+  players in them at once, counted whenever a room came or one grew.
+
+Numbers only: no title, game, name, id or address. The same folder can hold the
+meeting point's counts (`PSRPT_MEET_STATS_DIR`, `meet-…` files): every public
+room is also a session there, so the day's private sessions are about the
+meeting point's `sessions` less the list's `rooms`.
+
 ## What it stores, and what it can see
 
 - Stored: per room what the table above lists, a hash of the host's token, when
@@ -205,7 +226,8 @@ file over the constant in the script.
   pictures, until 45 seconds after the last announcement; with a limit per
   address, also a keyed hash of the announcing address (the key changes every
   day). Of a supporter key only whether it was valid, never the key or its id.
-  No IP addresses, no log.
+  No IP addresses, no log. With `PSRPT_ROOMS_STATS_DIR` set, also the day's
+  counts (above): numbers only.
 - Everything in a room is public by design: the host chose to list it. What a
   room says is written by its host; the script only checks that it is text of
   the right length, without control characters, and that the invite names no
@@ -230,7 +252,9 @@ use it from a browser (`PSRPT_ROOMS_ORIGINS`), limits an address to 4 rooms
 `X-Real-IP`, so no client header is needed), and has the project's public key
 (`PSRPT_SUPPORTER_PUBKEY`) and the room links' list of withdrawn keys
 (`psrpt_links_data/revoked.txt`, `PSRPT_SUPPORTER_REVOKED`), so that one
-withdrawn id counts for both. And the site's rules for a new
+withdrawn id counts for both. It counts the day's rooms into
+`psrpt_stats_data/` (`PSRPT_ROOMS_STATS_DIR`), next to the meeting point's
+counts; the site's admin panel shows them. And the site's rules for a new
 public entry point apply if the file goes into
 the website's repository: a row in the threat model (public `GET` and `POST`
 without a session), a line in the architecture overview, and the privacy note

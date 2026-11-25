@@ -11,7 +11,9 @@
 //
 // The notes are sealed with a key that only the people with the invite have.
 // This script cannot read them, and the name of a "room" cannot be turned back
-// into that key. It stores no IP addresses and writes no log of its own.
+// into that key. It stores no IP addresses and writes no log of its own. With
+// PSRPT_MEET_STATS_DIR set it counts, per day, how many sessions met here: numbers
+// only, nothing about which session or who.
 //
 // One file, no dependencies, PHP 7.4 or newer. README.md next to it says how to
 // install it and what to tell a reverse proxy. The protocol is described in
@@ -64,6 +66,12 @@ const PSRPT_MEET_CORS = '';
  * refused by this. Another project's page (a fork) is meant to use a meeting point of its own.
  */
 const PSRPT_MEET_ORIGINS = '';
+/**
+ * Folder for a count of each day, one small file per day (UTC): how many sessions began here, how
+ * many guests found their host here, and the most sessions at once. Numbers only: no room, note,
+ * id or address. Empty: nothing is counted. Must not be reachable from the web.
+ */
+const PSRPT_MEET_STATS_DIR = '';
 
 /** The settings of psrpt_meet.config.php next to this file, if there is one. */
 function psrpt_meet_config(): array
@@ -161,6 +169,71 @@ function psrpt_meet_sweep(string $dir, int $ttl): void
     }
 }
 
+/** The folder for the day's counts, created on first use; null when nothing is counted. */
+function psrpt_meet_stats_dir(): ?string
+{
+    $dir = (string) psrpt_meet_setting('PSRPT_MEET_STATS_DIR', PSRPT_MEET_STATS_DIR);
+    if ($dir === '' || (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir))) {
+        return null;
+    }
+    return is_writable($dir) ? $dir : null;
+}
+
+/**
+ * Adds to the day's count: $add to what is there, $most kept as the day's highest. Never in the way
+ * of a note: what cannot be counted is not counted.
+ */
+function psrpt_meet_count(string $stats, array $add, array $most = []): void
+{
+    $day = gmdate('Y-m-d');
+    $handle = @fopen($stats . DIRECTORY_SEPARATOR . 'meet-' . $day . '.json', 'c+');
+    if (!$handle) {
+        return;
+    }
+    if (flock($handle, LOCK_EX)) {
+        $read = json_decode((string) stream_get_contents($handle), true);
+        $counts = ['v' => 1, 'day' => $day, 'sessions' => 0, 'guests' => 0, 'peak' => 0];
+        foreach (is_array($read) ? $read : [] as $name => $value) {
+            if (isset($counts[$name]) && is_int($value) && $name !== 'v') {
+                $counts[$name] = $value;
+            }
+        }
+        $counts['day'] = $day;
+        foreach ($add as $name => $value) {
+            $counts[$name] += $value;
+        }
+        foreach ($most as $name => $value) {
+            $counts[$name] = max($counts[$name], $value);
+        }
+        rewind($handle);
+        ftruncate($handle, 0);
+        fwrite($handle, json_encode($counts));
+        fflush($handle);
+        flock($handle, LOCK_UN);
+    }
+    fclose($handle);
+}
+
+/** Sessions here right now: rooms with a host's note that is not too old. */
+function psrpt_meet_sessions_now(string $dir, int $ttl): int
+{
+    $now = time();
+    $sessions = 0;
+    foreach (new FilesystemIterator($dir, FilesystemIterator::SKIP_DOTS) as $file) {
+        if (!$file->isFile() || $file->getExtension() !== 'room' || $file->getMTime() < $now - $ttl) {
+            continue;
+        }
+        $entries = json_decode((string) @file_get_contents($file->getPathname()), true);
+        foreach (is_array($entries) ? $entries : [] as $entry) {
+            if (is_array($entry) && ($entry['role'] ?? '') === 'h' && is_int($entry['t'] ?? null) && $now - $entry['t'] <= $ttl) {
+                $sessions++;
+                break;
+            }
+        }
+    }
+    return $sessions;
+}
+
 // ------------------------------------------------------------------ the request
 
 if (!psrpt_meet_origin_allowed()) {
@@ -253,6 +326,9 @@ if (!$handle) {
 }
 
 $entries = [];
+// For the day's count: whether a host was here already, and the sender
+$had_host = false;
+$was_here = false;
 $raw = stream_get_contents($handle);
 if (is_string($raw) && $raw !== '') {
     $decoded = json_decode($raw, true);
@@ -261,8 +337,12 @@ if (is_string($raw) && $raw !== '') {
             if (is_array($entry) && isset($entry['id'], $entry['role'], $entry['note'], $entry['t'])
                 && is_string($entry['id']) && is_string($entry['note']) && is_int($entry['t'])
                 && ($entry['role'] === 'h' || $entry['role'] === 'g')
-                && $entry['id'] !== $id          // the sender's own note is replaced below
-                && $now - $entry['t'] <= $ttl) { // and what is too old is forgotten
+                && $now - $entry['t'] <= $ttl) { // what is too old is forgotten
+                $had_host = $had_host || $entry['role'] === 'h';
+                if ($entry['id'] === $id) {
+                    $was_here = true;
+                    continue; // the sender's own note is replaced below
+                }
                 $entries[] = $entry;
             }
         }
@@ -308,5 +388,13 @@ if ($entries) {
 }
 flock($handle, LOCK_UN);
 fclose($handle);
+
+// The day's count: a host's first note opens a session, a guest's first note where a host is finds it
+$stats = $note !== '' ? psrpt_meet_stats_dir() : null;
+if ($stats !== null && $role === 'h' && !$had_host) {
+    psrpt_meet_count($stats, ['sessions' => 1], ['peak' => psrpt_meet_sessions_now($dir, $ttl)]);
+} elseif ($stats !== null && $role === 'g' && !$was_here && $had_host) {
+    psrpt_meet_count($stats, ['guests' => 1]);
+}
 
 psrpt_meet_answer(200, $lines);

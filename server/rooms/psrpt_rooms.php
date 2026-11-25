@@ -12,7 +12,8 @@
 // nothing of a session ever passes through this file. A listed invite names no
 // address: the host is found through the meeting point, so the list does not
 // publish anybody's address either. It stores no IP addresses and writes no log
-// of its own.
+// of its own. With PSRPT_ROOMS_STATS_DIR set it counts, per day, how many rooms
+// were listed: numbers only, nothing about which room or who.
 //
 // One file, no dependencies, PHP 7.4 or newer. README.md next to it says how to
 // install it. The project: https://github.com/Crypto90/PSRemotePlayTogether
@@ -114,6 +115,13 @@ const PSRPT_ROOMS_CLIENT_HEADER = '';
 const PSRPT_SUPPORTER_PUBKEY = '';
 /** A file with withdrawn supporter ids, one per line: the room links' own. Empty: none. */
 const PSRPT_SUPPORTER_REVOKED = '';
+/**
+ * Folder for a count of each day, one small file per day (UTC): how many rooms were listed (and of
+ * them supporters' rooms, and on which kind of console), and the most rooms and players at once.
+ * Numbers only: no title, game, name, id or address. Empty: nothing is counted. Must not be
+ * reachable from the web.
+ */
+const PSRPT_ROOMS_STATS_DIR = '';
 
 /** The settings of psrpt_rooms.config.php next to this file, if there is one. */
 function psrpt_rooms_config(): array
@@ -396,6 +404,71 @@ function psrpt_rooms_read(string $dir, int $ttl): array
         }
     }
     return $rooms;
+}
+
+/** The folder for the day's counts, created on first use; null when nothing is counted. */
+function psrpt_rooms_stats_dir(): ?string
+{
+    $dir = (string) psrpt_rooms_setting('PSRPT_ROOMS_STATS_DIR', PSRPT_ROOMS_STATS_DIR);
+    if ($dir === '' || (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir))) {
+        return null;
+    }
+    return is_writable($dir) ? $dir : null;
+}
+
+/**
+ * Adds to the day's count: $add to what is there, $most kept as the day's highest. Never in the way
+ * of a room: what cannot be counted is not counted.
+ */
+function psrpt_rooms_count(string $stats, array $add, array $most = []): void
+{
+    $day = gmdate('Y-m-d');
+    $handle = @fopen($stats . DIRECTORY_SEPARATOR . 'rooms-' . $day . '.json', 'c+');
+    if (!$handle) {
+        return;
+    }
+    if (flock($handle, LOCK_EX)) {
+        $read = json_decode((string) stream_get_contents($handle), true);
+        $counts = ['v' => 1, 'day' => $day, 'rooms' => 0, 'supporter_rooms' => 0, 'peak_rooms' => 0, 'peak_players' => 0,
+            'on_ps5' => 0, 'on_ps4' => 0, 'on_pc' => 0, 'on_xbox' => 0, 'on_unknown' => 0];
+        foreach (is_array($read) ? $read : [] as $name => $value) {
+            if (isset($counts[$name]) && is_int($value) && $name !== 'v') {
+                $counts[$name] = $value;
+            }
+        }
+        $counts['day'] = $day;
+        foreach ($add as $name => $value) {
+            $counts[$name] += $value;
+        }
+        foreach ($most as $name => $value) {
+            $counts[$name] = max($counts[$name], $value);
+        }
+        rewind($handle);
+        ftruncate($handle, 0);
+        fwrite($handle, json_encode($counts));
+        fflush($handle);
+        flock($handle, LOCK_UN);
+    }
+    fclose($handle);
+}
+
+/** The rooms on the list right now and the players in them, without touching anything. */
+function psrpt_rooms_now(string $dir, int $ttl): array
+{
+    $now = time();
+    $rooms = 0;
+    $players = 0;
+    foreach (new FilesystemIterator($dir, FilesystemIterator::SKIP_DOTS) as $file) {
+        if (!$file->isFile() || $file->getExtension() !== 'room' || $file->getMTime() < $now - $ttl) {
+            continue;
+        }
+        $room = json_decode((string) @file_get_contents($file->getPathname()), true);
+        if (is_array($room) && isset($room['t'], $room['players']) && $now - (int) $room['t'] <= $ttl) {
+            $rooms++;
+            $players += (int) $room['players'];
+        }
+    }
+    return ['rooms' => $rooms, 'players' => $players];
 }
 
 // ------------------------------------------------------------------ the request
@@ -704,5 +777,16 @@ $temp = $path . '.' . bin2hex(random_bytes(4)) . '.tmp';
 if (@file_put_contents($temp, json_encode($room, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) === false || !@rename($temp, $path)) {
     @unlink($temp);
     psrpt_rooms_answer(503, ['ok' => false, 'error' => 'the list cannot keep the room']);
+}
+// The day's count: a room that is new on the list, or more players than before (the most at once
+// can only grow then)
+$stats = ($existing === null || $players > (int) ($existing['players'] ?? 0)) ? psrpt_rooms_stats_dir() : null;
+if ($stats !== null) {
+    $now_listed = psrpt_rooms_now($dir, $ttl);
+    $add = [];
+    if ($existing === null) {
+        $add = ['rooms' => 1, 'supporter_rooms' => $supporter ? 1 : 0, 'on_' . ($console === '' ? 'unknown' : $console) => 1];
+    }
+    psrpt_rooms_count($stats, $add, ['peak_rooms' => $now_listed['rooms'], 'peak_players' => $now_listed['players']]);
 }
 psrpt_rooms_answer(200, ['ok' => true, 'poll' => $poll, 'preview' => $preview_ms]);

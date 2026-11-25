@@ -101,10 +101,31 @@ next to the script, which returns them as an array
 environment variable wins over the file, the file over the constant in the
 script, so a newer `psrpt_meet.php` replaces the old one as it is.
 
+## Counting the day's sessions
+
+Off unless `PSRPT_MEET_STATS_DIR` names a folder (not reachable from the web).
+Then the script keeps one small file per day there, `meet-YYYY-MM-DD.json` (UTC):
+
+```json
+{"v":1,"day":"2026-11-25","sessions":42,"guests":97,"peak":6}
+```
+
+- `sessions`: sessions that began here: a host's note in a room where no host's
+  note was. A host that is gone for more than 30 seconds and comes back counts
+  again. Public rooms are among them (they always use the meeting point).
+- `guests`: guests who found their host here, each once per room.
+- `peak`: the most sessions here at once, counted whenever one began.
+
+Numbers only: no room, note, id or address goes into the file, and nothing about
+a single session can be read from it. Sessions whose hosts switched the meeting
+point off, and those of apps that use another meeting point, are not counted.
+The files are not removed; one takes under 100 bytes.
+
 ## What it stores, and what it can see
 
 - Stored: per room a list of `id`, `role`, sealed note and time, for 30 seconds
-  after the note was last posted. No IP addresses, no names, no log.
+  after the note was last posted. No IP addresses, no names, no log. With
+  `PSRPT_MEET_STATS_DIR` set, also the day's counts (above): numbers only.
 - The notes are sealed with a key derived from the invite; the script cannot
   open them. The room name is derived from the invite's key in one direction
   only and is of no use for joining.
@@ -137,6 +158,10 @@ infrastructure notes on 2026-11-20):
   sets `PSRPT_MEET_ORIGINS` to this project's page and the site itself: the
   servers there are for this project's app and page, and a fork's page brings
   its own (README.md, "Forks and your own servers").
+- **The day's counts:** `api/psrpt_meet.config.php` sets `PSRPT_MEET_STATS_DIR`
+  to `psrpt_stats_data/` in the document root (kept like the site's other data,
+  closed to the web); the site's admin panel shows them in its
+  PSRemotePlayTogether tab.
 - **STUN:** the app asks Google's and Cloudflare's STUN servers by default. The
   site runs its own (`turn.gamernova.net:3478`); a user can enter it under Play
   Together → STUN server. With a single server the app can no longer tell

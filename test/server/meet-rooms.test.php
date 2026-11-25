@@ -5,6 +5,8 @@
 // protects itself runs them: browser pages only from the list of origins, the app always, a
 // settings file next to the script, and the room list's limit of rooms per address. Then the
 // room list with the project's public key: supporters' rooms marked and first, other keys not.
+// Last, the day's counts (PSRPT_MEET_STATS_DIR, PSRPT_ROOMS_STATS_DIR): numbers only, and nothing
+// at all without the setting.
 //
 //   php test/server/meet-rooms.test.php
 //
@@ -21,9 +23,11 @@ copy($root . '/server/meeting-point/psrpt_meet.php', $work . '/site/psrpt_meet.p
 copy($root . '/server/rooms/psrpt_rooms.php', $work . '/site/psrpt_rooms.php');
 // The settings as a site would keep them, next to the scripts
 file_put_contents($work . '/site/psrpt_meet.config.php', "<?php return ['PSRPT_MEET_DIR' => " . var_export($work . '/meet', true)
-    . ", 'PSRPT_MEET_ORIGINS' => 'https://crypto90.github.io, https://gamernova.net/'];\n");
+    . ", 'PSRPT_MEET_ORIGINS' => 'https://crypto90.github.io, https://gamernova.net/', 'PSRPT_MEET_STATS_DIR' => "
+    . var_export($work . '/stats', true) . "];\n");
 file_put_contents($work . '/site/psrpt_rooms.config.php', "<?php return ['PSRPT_ROOMS_DIR' => " . var_export($work . '/rooms', true)
-    . ", 'PSRPT_ROOMS_ORIGINS' => 'https://crypto90.github.io', 'PSRPT_ROOMS_PER_ADDRESS' => 2];\n");
+    . ", 'PSRPT_ROOMS_ORIGINS' => 'https://crypto90.github.io', 'PSRPT_ROOMS_PER_ADDRESS' => 2, 'PSRPT_ROOMS_STATS_DIR' => "
+    . var_export($work . '/stats', true) . "];\n");
 
 // The second site: the room list with the project's public key (here a key pair of the test's own)
 // and the room links' list of withdrawn ids
@@ -39,7 +43,15 @@ mkdir($work . '/supporters', 0700, true);
 copy($root . '/server/rooms/psrpt_rooms.php', $work . '/supporters/psrpt_rooms.php');
 file_put_contents($work . '/revoked.txt', "00000000000000ff\n");
 file_put_contents($work . '/supporters/psrpt_rooms.config.php', "<?php return ['PSRPT_ROOMS_DIR' => " . var_export($work . '/rooms2', true)
-    . ", 'PSRPT_SUPPORTER_PUBKEY' => " . var_export($public, true) . ", 'PSRPT_SUPPORTER_REVOKED' => " . var_export($work . '/revoked.txt', true) . "];\n");
+    . ", 'PSRPT_SUPPORTER_PUBKEY' => " . var_export($public, true) . ", 'PSRPT_SUPPORTER_REVOKED' => " . var_export($work . '/revoked.txt', true)
+    . ", 'PSRPT_ROOMS_STATS_DIR' => " . var_export($work . '/stats2', true) . "];\n");
+
+// The third site: both as they come, with only their folders set: they count nothing
+mkdir($work . '/plain', 0700, true);
+copy($root . '/server/meeting-point/psrpt_meet.php', $work . '/plain/psrpt_meet.php');
+copy($root . '/server/rooms/psrpt_rooms.php', $work . '/plain/psrpt_rooms.php');
+file_put_contents($work . '/plain/psrpt_meet.config.php', "<?php return ['PSRPT_MEET_DIR' => " . var_export($work . '/meet3', true) . "];\n");
+file_put_contents($work . '/plain/psrpt_rooms.config.php', "<?php return ['PSRPT_ROOMS_DIR' => " . var_export($work . '/rooms3', true) . "];\n");
 
 /** PHP's built-in server for a folder: [process, base address]. */
 function serve(string $folder, string $log): array
@@ -49,7 +61,8 @@ function serve(string $folder, string $log): array
     fclose($socket);
     $port = (int) substr((string) strrchr($name, ':'), 1);
     // Only the settings files count: nothing of the environment this test runs in
-    $env = ['PSRPT_MEET_DIR' => '', 'PSRPT_ROOMS_DIR' => '', 'PSRPT_SUPPORTER_PUBKEY' => '', 'PSRPT_SUPPORTER_REVOKED' => ''] + getenv();
+    $env = ['PSRPT_MEET_DIR' => '', 'PSRPT_ROOMS_DIR' => '', 'PSRPT_SUPPORTER_PUBKEY' => '', 'PSRPT_SUPPORTER_REVOKED' => '',
+        'PSRPT_MEET_STATS_DIR' => '', 'PSRPT_ROOMS_STATS_DIR' => ''] + getenv();
     $process = proc_open([PHP_BINARY, '-d', 'display_errors=0', '-d', 'log_errors=1', '-d', 'error_reporting=-1', '-S', '127.0.0.1:' . $port, '-t', $folder],
         [0 => ['file', '/dev/null', 'r'], 1 => ['file', $log, 'a'], 2 => ['file', $log, 'a']], $pipes, null, $env);
     for ($i = 0; $i < 100; $i++) {
@@ -66,6 +79,7 @@ function serve(string $folder, string $log): array
 $log = $work . '/server.log';
 [$process, $base] = serve($work . '/site', $log);
 [$process2, $base2] = serve($work . '/supporters', $log);
+[$process3, $base3] = serve($work . '/plain', $log);
 
 $checks = 0;
 $failed = 0;
@@ -125,6 +139,33 @@ check('meet: and asking first does not help', $status === 403, $status);
 check('meet: a page without an origin of its own ("null") is refused', $status === 403, $status);
 check('meet: the folder from the settings file is used', is_dir($work . '/meet'));
 
+// The day's count: a session opens with its host's first note, not with each one after
+$day = gmdate('Y-m-d');
+$meet_counts = function () use ($work, $day): array {
+    return json_decode((string) @file_get_contents($work . '/stats/meet-' . $day . '.json'), true) ?: [];
+};
+$counts = $meet_counts();
+check('meet count: the host that posted four times is one session, and the only one', ($counts['sessions'] ?? null) === 1 && ($counts['peak'] ?? null) === 1, $counts);
+$meet = $base . 'psrpt_meet.php';
+$guest = ['role' => 'g', 'id' => bin2hex(random_bytes(8)), 'note' => b64(random_bytes(40))] + $note;
+call($meet, 'POST', $guest);
+call($meet, 'POST', $guest);
+check('meet count: a guest that finds its host is counted once, however often it posts', ($meet_counts()['guests'] ?? null) === 1, $meet_counts());
+$nobody = ['room' => b64(random_bytes(16)), 'id' => bin2hex(random_bytes(8))] + $guest;
+call($meet, 'POST', $nobody);
+check('meet count: a guest whose host is not there is not', ($meet_counts()['guests'] ?? null) === 1, $meet_counts());
+$second = ['room' => b64(random_bytes(16)), 'id' => bin2hex(random_bytes(8))] + $note;
+call($meet, 'POST', $second);
+check('meet count: a second session, and two at once', ($meet_counts()['sessions'] ?? null) === 2 && ($meet_counts()['peak'] ?? null) === 2, $meet_counts());
+call($meet, 'POST', ['note' => ''] + $second);
+call($meet, 'POST', $second);
+check('meet count: a host that stopped and shares again opens a new one', ($meet_counts()['sessions'] ?? null) === 3 && ($meet_counts()['peak'] ?? null) === 2, $meet_counts());
+$text = (string) @file_get_contents($work . '/stats/meet-' . $day . '.json');
+check('meet count: numbers only, nothing of a room, an id or a note',
+    array_keys($meet_counts()) === ['v', 'day', 'sessions', 'guests', 'peak'] && strpos($text, $note['room']) === false
+    && strpos($text, $note['id']) === false && strpos($text, hash('sha256', $note['room'])) === false && strpos($text, $guest['id']) === false, $text);
+check('meet count: only the count of the day in its folder', array_map('basename', glob($work . '/stats/*') ?: []) === ['meet-' . $day . '.json'], glob($work . '/stats/*'));
+
 // ------------------------------------------------------------------ the room list
 
 function room(string $id, string $token): array
@@ -160,6 +201,23 @@ foreach (glob($work . '/rooms/*') ?: [] as $file) {
     $stored .= (string) @file_get_contents($file);
 }
 check('rooms: the address is kept nowhere, only its keyed hash', strpos($stored, '127.0.0.1') === false && strpos($stored, '"by":"') !== false);
+
+$rooms_counts = function (string $folder) use ($work, $day): array {
+    return json_decode((string) @file_get_contents($work . '/' . $folder . '/rooms-' . $day . '.json'), true) ?: [];
+};
+$counts = $rooms_counts('stats');
+check('rooms count: three rooms listed, the refused one not, at most two at once with two players',
+    ($counts['rooms'] ?? null) === 3 && ($counts['peak_rooms'] ?? null) === 2 && ($counts['peak_players'] ?? null) === 2
+    && ($counts['on_unknown'] ?? null) === 3 && ($counts['supporter_rooms'] ?? null) === 0, $counts);
+call($base . 'psrpt_rooms.php', 'POST', ['players' => '3'] + room($ids[0], $tokens[0]));
+$counts = $rooms_counts('stats');
+check('rooms count: more players in a room raise the most at once, and it is not a new room',
+    ($counts['peak_players'] ?? null) === 4 && ($counts['rooms'] ?? null) === 3, $counts);
+call($base . 'psrpt_rooms.php', 'POST', ['players' => '1'] + room($ids[0], $tokens[0]));
+check('rooms count: and fewer do not lower it', ($rooms_counts('stats')['peak_players'] ?? null) === 4, $rooms_counts('stats'));
+$text = (string) @file_get_contents($work . '/stats/rooms-' . $day . '.json');
+check('rooms count: numbers only, no title, game, name or id', strpos($text, 'Evening') === false && strpos($text, 'Nova') === false
+    && strpos($text, 'A game') === false && strpos($text, $ids[0]) === false, $text);
 
 // ------------------------------------------------------------------ supporters' rooms
 
@@ -202,7 +260,7 @@ foreach ($not_marked as $what => $bad) {
 }
 [$s, $b] = $announce('array', ['supporter' => [$valid]]);
 check('supporters: a key sent as a list is no key, and the room is listed all the same', $s === 200, [$s, $b]);
-[$s, $b] = $announce('full', ['supporter' => $valid, 'players' => '4', 'max' => '4']);
+[$s, $b] = $announce('full', ['supporter' => $valid, 'players' => '4', 'max' => '4', 'console' => 'ps5']);
 check('supporters: a full room with a valid key is listed', $s === 200, [$s, $b]);
 
 $list = json_decode(call($rooms2, 'GET')[1], true)['rooms'] ?? [];
@@ -236,6 +294,21 @@ check('supporters: no key, id or part of a key in the data folder', $leaks === [
 $text = (string) @file_get_contents($log);
 check('supporters: nor in the log', strpos($text, 'psrpt-s1.') === false && strpos($text, 'a1a1a1a1a1a1a1a1') === false && strpos($text, $valid_sig) === false);
 
+$counts = $rooms_counts('stats2');
+check('rooms count: ten rooms, two of them a supporter\'s, one on a PS5, the others from apps that do not say',
+    ($counts['rooms'] ?? null) === 10 && ($counts['supporter_rooms'] ?? null) === 2 && ($counts['on_ps5'] ?? null) === 1
+    && ($counts['on_unknown'] ?? null) === 9 && ($counts['peak_rooms'] ?? null) === 10 && ($counts['peak_players'] ?? null) === 13, $counts);
+check('rooms count: no key in the count', strpos((string) @file_get_contents($work . '/stats2/rooms-' . $day . '.json'), 'psrpt-s1.') === false);
+
+// ------------------------------------------------------------------ nothing counted without the setting
+
+call($base3 . 'psrpt_meet.php', 'POST', ['room' => b64(random_bytes(16))] + $note);
+[$s] = call($base3 . 'psrpt_rooms.php', 'POST', room(bin2hex(random_bytes(8)), bin2hex(random_bytes(16))));
+$written = array_merge(glob($work . '/meet3/*') ?: [], glob($work . '/rooms3/*') ?: []);
+check('no setting: a session and a room are kept as before', $s === 200 && count($written) === 2, $written);
+check('no setting: and nothing is counted anywhere', array_filter($written, fn(string $f): bool => substr($f, -5) === '.json') === []
+    && count(glob($work . '/*/meet-*.json') ?: []) === 1 && count(glob($work . '/*/rooms-*.json') ?: []) === 2, glob($work . '/*/*.json'));
+
 $text = (string) @file_get_contents($log);
 check('no warning, notice or error', preg_match('/(Warning|Notice|Deprecated|Fatal error|Parse error)/', $text) === 0, $text);
 
@@ -243,6 +316,8 @@ proc_terminate($process);
 proc_close($process);
 proc_terminate($process2);
 proc_close($process2);
+proc_terminate($process3);
+proc_close($process3);
 $remove = function (string $path) use (&$remove): void {
     if (is_dir($path) && !is_link($path)) {
         foreach (scandir($path) ?: [] as $name) {
