@@ -8084,9 +8084,16 @@ void QmlMainWindow::captureLiveFrame(const struct pl_frame *image)
 
 bool QmlMainWindow::handleShortcut(QKeyEvent *event)
 {
+    // A shortcut acts once for each press. Held a moment longer, the system repeats the key
+    // (after about half a second): Ctrl+O then opened the stream menu and closed it again
+    // at once, and Ctrl+M or F11 flipped back and forth. The repeats are still taken here, so
+    // that they do not reach the game or the menu either.
+    const bool repeat = event->isAutoRepeat();
     if (event->modifiers() == Qt::NoModifier) {
         switch (event->key()) {
         case Qt::Key_F11:
+            if (repeat)
+                return true;
             if (windowState() != Qt::WindowFullScreen)
                 fullscreenTime();
             else
@@ -8108,27 +8115,29 @@ bool QmlMainWindow::handleShortcut(QKeyEvent *event)
 
     switch (event->key()) {
     case Qt::Key_S:
-        if (has_video)
+        if (has_video && !repeat)
             setVideoMode(videoMode() == VideoMode::Stretch ? VideoMode::Normal : VideoMode::Stretch);
         return true;
     case Qt::Key_Z:
-        if (has_video)
+        if (has_video && !repeat)
             setVideoMode(videoMode() == VideoMode::Zoom ? VideoMode::Normal : VideoMode::Zoom);
         return true;
     case Qt::Key_M:
-        if (session)
+        if (session && !repeat)
             session->ToggleMute();
         return true;
     case Qt::Key_O:
-        emit menuRequested();
+        if (!repeat)
+            emit menuRequested();
         return true;
     case Qt::Key_T:
-        if (session && session->IsCoPlayActive())
+        if (session && session->IsCoPlayActive() && !repeat)
             emit chatRequested();
         return true;
     case Qt::Key_Q:
 #ifndef Q_OS_MACOS
-        close();
+        if (!repeat)
+            close();
 #endif
         return true;
     default:

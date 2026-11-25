@@ -13,6 +13,14 @@ Item {
     id: view
 
     readonly property var hostWindow: view.Window.window
+    // What the stream's own windows (the stream menu and its questions with the OpenGL renderer,
+    // the chat, friends, the display options, the reconnect note) belong to, and what gets the
+    // keys back when they close. hostWindow is this scene's window, which is never on screen:
+    // macOS keeps a window that belongs to it in front of the game anyway, elsewhere it has to be
+    // the real stream window, as the display found out (StreamHudWindow). Belonging to the hidden
+    // one, the menu did not show over the game on Windows, and the question when ending the
+    // session (which holds every key and click until it is answered) stayed out of sight.
+    readonly property var streamWindow: Qt.platform.os === "osx" ? hostWindow : Chiaki.window
     property bool sessionError: false
     property bool sessionLoading: true
     property list<Item> restoreFocusItems
@@ -93,8 +101,12 @@ Item {
     function updateSeparateDialogGeometry(width, height) {
         if (!useSeparateMenuWindow || !hostWindow)
             return;
-        separateDialogX = Math.round(hostWindow.x + (hostWindow.width - width) / 2);
-        separateDialogY = Math.round(hostWindow.y + (hostWindow.height - height) / 2);
+        // In the middle of the game picture where it is on the screen, as the menu's window is
+        // placed. The scene's own window (hostWindow) is never on screen, so its x and y say
+        // nothing about where the stream window is (nobody moves it along)
+        const topLeft = view.mapToGlobal(0, 0);
+        separateDialogX = Math.round(topLeft.x + (view.width - width) / 2);
+        separateDialogY = Math.round(topLeft.y + (view.height - height) / 2);
     }
 
     function updateOverlayInteractionActive() {
@@ -922,7 +934,7 @@ Item {
     // session during this time as well.
     Window {
         id: reconnectBanner
-        transientParent: view.hostWindow
+        transientParent: view.streamWindow
         flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus | Qt.NoDropShadowWindowHint
         color: "transparent"
         width: reconnectRow.implicitWidth + 32
@@ -990,7 +1002,7 @@ Item {
 
     StreamMenuWindow {
         id: separateMenuWindow
-        transientParent: view.hostWindow
+        transientParent: view.streamWindow
         x: separateMenuX
         y: separateMenuY
         width: separateMenuWidth > 0 ? separateMenuWidth : view.width
@@ -1024,8 +1036,8 @@ Item {
             view.hud.editing = true;
         }
         onCloseAnimationFinished: {
-            if (view.hostWindow)
-                view.hostWindow.requestActivate();
+            if (view.streamWindow)
+                view.streamWindow.requestActivate();
             menuController.closing = false;
             view.updateOverlayInteractionActive();
         }
@@ -1121,7 +1133,7 @@ Item {
         visible: false
         flags: Qt.Dialog | Qt.FramelessWindowHint
         color: "transparent"
-        transientParent: view.hostWindow
+        transientParent: view.streamWindow
         modality: Qt.ApplicationModal
         x: separateDialogX
         y: separateDialogY
@@ -1257,7 +1269,7 @@ Item {
         visible: false
         flags: Qt.Dialog | Qt.FramelessWindowHint
         color: "transparent"
-        transientParent: view.hostWindow
+        transientParent: view.streamWindow
         modality: Qt.ApplicationModal
         x: separateDialogX
         y: separateDialogY

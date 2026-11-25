@@ -408,7 +408,8 @@ export class VideoPlayer {
    */
   constructor(canvas, handlers) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
+    // Made at the first frame, once the canvas has the picture's size (see draw())
+    this.ctx = null;
     this.handlers = handlers;
     this.decoder = null;
     this.codec = CODEC_H264;
@@ -526,6 +527,13 @@ export class VideoPlayer {
       this.canvas.height = h;
       this.handlers.onSize(w, h);
     }
+    // A plain canvas, without the low-latency hint ("desynchronized"), which makes the browser
+    // show the canvas in a way of its own. A friend on Windows (0.7.0, Chromium) saw only the
+    // top left two thirds of the picture, enlarged, whatever Fit, Zoom, Stretch or full screen
+    // said: what is seen when the canvas is shown at the page's starting 1280x720 while the
+    // picture is drawn at 1920x1080. The context is also made only now, at the picture's
+    // size, so that it never starts at another one.
+    if (!this.ctx) this.ctx = this.canvas.getContext('2d', { alpha: false });
     this.ctx.drawImage(frame, 0, 0, w, h);
     frame.close();
     this.stats.shown++;

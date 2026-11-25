@@ -405,7 +405,7 @@ Item {
                 wrapMode: Text.WordWrap
                 color: "#f5b942"
                 font.pixelSize: 13
-                text: qsTr("Nothing on the game picture? On Windows this display needs the Vulkan renderer: Settings > Video > Renderer.")
+                text: qsTr("Nothing on the game picture? On Windows this display needs the Vulkan renderer: Settings > Picture > Renderer.")
             }
         }
 

@@ -52,6 +52,9 @@ Window {
 
     Shortcut {
         sequence: "Ctrl+O"
+        // Once for each press: the key held a moment longer must not close the menu that this
+        // very press opened (it repeats, and this window has the keys once it is open)
+        autoRepeat: false
         onActivated: {
             if (streamMenuWindow.open)
                 streamMenuWindow.closeRequested();

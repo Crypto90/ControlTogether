@@ -19,7 +19,7 @@ Window {
     /** The user wants to drag the elements on the game picture into place. */
     signal arrangeRequested()
 
-    transientParent: view.hostWindow
+    transientParent: view.streamWindow
     flags: Qt.Tool | Qt.FramelessWindowHint
     color: "transparent"
     width: Math.max(360, Math.min(view.width - 60, 1000))
@@ -33,8 +33,8 @@ Window {
             // In front of the display on the game picture, which is a window too
             raise();
             requestActivate();
-        } else if (view.hostWindow) {
-            view.hostWindow.requestActivate();
+        } else if (view.streamWindow) {
+            view.streamWindow.requestActivate();
         }
     }
 

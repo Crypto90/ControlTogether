@@ -379,6 +379,7 @@ Item {
 
         Shortcut {
             sequence: "Ctrl+O"
+            autoRepeat: false
             onActivated: root.closeDialog()
         }
 
@@ -409,6 +410,7 @@ Item {
 
         Shortcut {
             sequence: "Ctrl+O"
+            autoRepeat: false
             onActivated: root.closeDialog()
         }
 
@@ -439,6 +441,7 @@ Item {
 
         Shortcut {
             sequence: "Ctrl+O"
+            autoRepeat: false
             onActivated: root.closeDialog()
         }
 
