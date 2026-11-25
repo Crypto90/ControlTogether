@@ -12,6 +12,11 @@
 #include <openssl/evp.h>
 #include <openssl/hmac.h>
 #include <openssl/sha.h>
+// Some builds of OpenSSL define U64(C) as C##ULL in these headers, which takes the name of
+// ByteWriter's and ByteReader's own U64 (Linux x86_64 in CI)
+#ifdef U64
+#undef U64
+#endif
 
 #include <algorithm>
 #include <cstring>

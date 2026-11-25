@@ -39,6 +39,10 @@
 #include <vector>
 
 #include <openssl/bn.h>
+// Some builds of OpenSSL define U64(C) as C##ULL, which takes the name of ByteWriter's U64
+#ifdef U64
+#undef U64
+#endif
 
 using namespace coplay;
 
