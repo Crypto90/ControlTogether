@@ -2182,7 +2182,11 @@ TEST(net_host_decides_who_plays_and_who_may_pass_it_on)
 	const uint8_t sa = a.client->Welcome().slot, sb = b.client->Welcome().slot;
 	h.host->SetMixMode(MixMode::LastActive);
 	h.host->SetTurnPolicy(TurnPolicy::HostPicks);
-	CHECK(WaitFor([&] { return a.LastState().has_control && GuestControl(a).policy == TurnPolicy::HostPicks; }, 1000));
+	// Both hear of it (each on their own: on a slow machine one may be a moment later)
+	CHECK(WaitFor([&] {
+		return a.LastState().has_control && GuestControl(a).policy == TurnPolicy::HostPicks
+			&& GuestControl(b).policy == TurnPolicy::HostPicks;
+	}, 1000));
 	// Nobody was playing: the host does
 	CHECK(GuestControl(a).holder == 0 && GuestControl(b).holder == 0 && h.host->HostInControl());
 
