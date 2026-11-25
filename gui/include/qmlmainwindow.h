@@ -498,6 +498,22 @@ private:
     QSize live_overlay_size;
     VkSemaphore live_overlay_sem = VK_NULL_HANDLE;
     uint64_t live_overlay_sem_value = 0;
+
+    // The smaller picture for guests (smallerpicture.h): the game picture alone, never a scene or
+    // the display, drawn once more at its size as NV12 and read back without waiting for it.
+    // Render thread only (qmlmainwindow_smaller.cpp).
+    void captureSmallerFrame(const struct pl_frame *image);
+    void collectSmallerReadbacks(bool wait);
+    void releaseSmallerCapture();
+    pl_renderer smaller_renderer = {};
+    pl_tex smaller_y = {};
+    pl_tex smaller_uv = {};
+    int smaller_width = 0;
+    int smaller_height = 0;
+    LiveReadback smaller_readback[3];
+    int smaller_readback_next = 0;
+    std::vector<uint8_t> smaller_sync_y;
+    std::vector<uint8_t> smaller_sync_uv;
     bool live_overlay_wait = false;
     QAtomicInteger<int> live_scene_active = 0;
     bool quick_frame = false;

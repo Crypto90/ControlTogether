@@ -33,6 +33,8 @@ export const PT = {
   ChatDeleteUp: 0x1c,
   /** guest -> host: the player in control hands it on (controlUpFrame); sent a few times, acted on once. */
   ControlUp: 0x1d,
+  /** Which picture this guest wants (pictureUpFrame). Hosts before 0.8.0 ignore it. */
+  PictureUp: 0x1e,
   Video: 0x20,
   Audio: 0x21,
   Haptics: 0x22,
@@ -45,6 +47,8 @@ export const PT = {
   ChatUpAck: 0x29,
   /** host -> guest, answered with ChatMarkAck: how far somebody has read, or a reaction. */
   ChatMark: 0x2a,
+  /** Which picture this guest gets, and why (readPicture). Only from hosts that offer a choice. */
+  Picture: 0x2b,
   Nack: 0x30,
   KeyframeRequest: 0x31,
   Bye: 0x40,
@@ -111,6 +115,80 @@ export const CONTROLLER_DUALSENSE = 1;
 export const CONTROLLER_XBOX = 2;
 export const CONTROLLER_OTHER = 3;
 export const CONTROLLER_DUALSHOCK4 = 4;
+
+// ------------------------------------------------------------------ pictures
+//
+// The console's picture as it is (the original), or a smaller one the host makes (H.264, at most
+// 720 lines). Each numbers its frames in a range of its own (the top two bits of the frame's
+// number) and its parameter sets too (the top bit of the VideoConfig id): protocol.h, PictureStep.
+
+export const STEP_ORIGINAL = 0;
+export const STEP_SMALLER = 1;
+export const CONFIG_STEP_BIT = 0x8000;
+
+/** Which picture a frame belongs to, by its number. */
+export function frameStep(frameSeq) {
+  return frameSeq >>> 30 === 1 ? STEP_SMALLER : STEP_ORIGINAL;
+}
+
+/** Which picture parameter sets belong to, by their VideoConfig id. */
+export function configStep(id) {
+  return id & CONFIG_STEP_BIT ? STEP_SMALLER : STEP_ORIGINAL;
+}
+
+/** What a guest asks for: the host decides, the original, the smaller one. */
+export const PICTURE_AUTO = 0;
+export const PICTURE_ORIGINAL = 1;
+export const PICTURE_SMALLER = 2;
+/** This browser cannot decode the original picture (H.265): Auto gives it the smaller one. */
+export const PICTURE_CANNOT_DECODE_ORIGINAL = 1 << 0;
+/** The host offers the smaller picture (its setting). */
+export const PICTURE_OFFERED = 1 << 0;
+/** Why a guest gets its picture, by PictureReason. */
+export const PICTURE_REASONS = ['chosen', 'smooth', 'behind', 'loss', 'cannotDecode', 'notOffered', 'unavailable', 'trying'];
+const PICTURE_CHOICES = ['auto', 'original', 'smaller'];
+
+export function pictureUpFrame(choice, flags = 0) {
+  return new Uint8Array([PT.PictureUp, choice, flags]);
+}
+
+function readPictureFormat(r) {
+  const f = {};
+  f.codec = r.u8();
+  f.width = r.u16();
+  f.height = r.u16();
+  f.fps = r.u8();
+  f.kbps = r.u32();
+  return f;
+}
+
+/**
+ * @returns {{choice: string, step: string, target: string, reason: string, offered: boolean, retryMs: number,
+ *   original: object, smaller: object}|null}
+ */
+export function readPicture(payload) {
+  const r = new Reader(payload);
+  const choice = r.u8();
+  const step = r.u8();
+  const target = r.u8();
+  const reason = r.u8();
+  const flags = r.u8();
+  const retryMs = r.u32();
+  const original = readPictureFormat(r);
+  const smaller = readPictureFormat(r);
+  if (!r.ok || choice > 2 || step > 1 || target > 1 || original.codec > CODEC_H265_HDR || smaller.codec > CODEC_H265_HDR) return null;
+  return {
+    choice: PICTURE_CHOICES[choice],
+    step: step === STEP_SMALLER ? 'smaller' : 'original',
+    target: target === STEP_SMALLER ? 'smaller' : 'original',
+    // A reason of a later version reads as the one that says least
+    reason: PICTURE_REASONS[reason] || 'chosen',
+    offered: (flags & PICTURE_OFFERED) !== 0,
+    retryMs,
+    original,
+    smaller,
+  };
+}
 
 export const CODEC_H264 = 0;
 export const CODEC_H265 = 1;

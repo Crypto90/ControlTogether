@@ -385,6 +385,8 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 	this->coplay_join_policy = settings->GetCoPlayJoinPolicy();
 	this->coplay_rooms_server = settings->GetCoPlayRoomsServer();
 	this->coplay_web_guests = settings->GetCoPlayWebGuests();
+	// On where the graphics card has an encoder, until the host says otherwise
+	this->coplay_offer_smaller = settings->GetCoPlayOfferSmaller(!PcSource::HardwareEncoder().empty());
 	this->coplay_web_url = settings->GetCoPlayWebUrl();
 	this->coplay_web_port = settings->GetCoPlayWebPort();
 	this->coplay_upnp = settings->GetCoPlayUpnp();

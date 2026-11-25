@@ -341,6 +341,13 @@ class Settings : public QObject
 		void SetCoPlayGuestsMaySleep(bool on)		{ settings.setValue("coplay/guests_may_sleep", on); }
 		bool GetCoPlayWebGuests() const			{ return settings.value("coplay/web_guests", true).toBool(); }
 		void SetCoPlayWebGuests(bool on)			{ settings.setValue("coplay/web_guests", on); }
+		/** The picture this computer asks for as a guest: 0 Auto, 1 the original, 2 the smaller one (coplay::PictureChoice). */
+		int GetCoPlayPicture() const			{ return qBound(0, settings.value("coplay/picture", 0).toInt(), 2); }
+		void SetCoPlayPicture(int choice)		{ settings.setValue("coplay/picture", qBound(0, choice, 2)); }
+		/** Guests may get a smaller picture this computer encodes. Unset: on where the graphics card has an encoder. */
+		bool HasCoPlayOfferSmaller() const		{ return settings.contains("coplay/offer_smaller"); }
+		bool GetCoPlayOfferSmaller(bool fallback) const	{ return settings.value("coplay/offer_smaller", fallback).toBool(); }
+		void SetCoPlayOfferSmaller(bool on)		{ settings.setValue("coplay/offer_smaller", on); }
 		/**
 		 * The UDP port all browser guests come in on, for a host who forwards ports:
 		 * 0 = the one above the sharing port, -1 = any free one for each browser.

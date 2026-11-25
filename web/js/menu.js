@@ -12,6 +12,7 @@
 
 import { appendWithLinks, button, el } from './dom.js';
 import { BTN, CONTROLLER_XBOX } from './proto.js';
+import { PICTURE_CHOICES, pictureWords } from './picture.js';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
@@ -217,7 +218,10 @@ export class StreamMenu {
     this.chipRate = el('span', 'mbadge play');
     this.chipLoss = el('span', 'mbadge');
     this.chipDropped = el('span', 'mbadge bad');
-    this.conn.append(this.dot, this.where, this.chipRate, this.chipLoss, this.chipDropped);
+    // Which picture this guest gets from the host (a host that offers a choice says so)
+    this.chipPicture = el('span', 'mbadge');
+    this.chipPicture.hidden = true;
+    this.conn.append(this.dot, this.where, this.chipRate, this.chipLoss, this.chipDropped, this.chipPicture);
 
     const exits = el('div', 'mexits');
     this.resumeButton = button('mresume', '', () => this.close());
@@ -389,6 +393,21 @@ export class StreamMenu {
       this.zoomText);
     this.zoomGroup.hidden = true;
 
+    // Which picture the host sends: Auto, its console's own, or a smaller one it makes
+    this.hostPictureGroup = el('div', 'mgroup');
+    this.hostSeg = el('div', 'mseg');
+    this.hostSeg.setAttribute('role', 'radiogroup');
+    this.hostSeg.setAttribute('aria-label', 'Picture from the host');
+    this.hostSeg.title = 'Picture from the host: Auto takes the original while your connection carries it';
+    this.hostButtons = PICTURE_CHOICES.map((label, choice) => {
+      const b = button('', label, () => h.onHostPicture(choice));
+      b.setAttribute('role', 'radio');
+      this.hostSeg.append(b);
+      return b;
+    });
+    this.hostPictureGroup.append(this.hostSeg);
+    this.hostPictureGroup.hidden = true;
+
     // The controller, and what is shown on the game picture
     this.padGroup = el('div', 'mgroup');
     this.controllerButton = this.dockButton({ icon: 'gamepad', text: 'Controller', chevron: true });
@@ -409,9 +428,13 @@ export class StreamMenu {
 
     // Thin upright lines between the parts, while the dock is on one line
     this.lines = [el('div', 'mline'), el('div', 'mline'), el('div', 'mline')];
-    this.sections = [[this.soundGroup], [this.pictureGroup, this.zoomGroup], [this.padGroup], [this.moreGroup]];
-    this.dock.append(this.soundGroup, this.lines[0], this.pictureGroup, this.zoomGroup, this.lines[1],
+    this.sections = [[this.soundGroup], [this.pictureGroup, this.zoomGroup, this.hostPictureGroup], [this.padGroup], [this.moreGroup]];
+    this.dock.append(this.soundGroup, this.lines[0], this.pictureGroup, this.zoomGroup, this.hostPictureGroup, this.lines[1],
       this.padGroup, this.lines[2], this.moreGroup);
+
+    // Which picture, and why: right above the dock (and the line about who makes this)
+    this.pictureLine = el('div', 'mpicture');
+    this.pictureLine.hidden = true;
 
     // Who makes this, quietly above the dock, as in the app
     this.madeBy = el('div', 'mmadeby');
@@ -426,7 +449,7 @@ export class StreamMenu {
     }
     support.title = 'Buy me a coffee on Ko-fi (opens in a new tab)';
     this.madeBy.append('PSRemotePlayTogether · powered by ', nova, ' · ', support);
-    r.append(this.dim, this.top, this.panel, this.madeBy, this.dock);
+    r.append(this.dim, this.top, this.panel, this.pictureLine, this.madeBy, this.dock);
     r.hidden = true;
   }
 
@@ -564,7 +587,8 @@ export class StreamMenu {
     let stacked = false;
     if (W < 800) {
       const top = this.top.offsetTop + this.top.offsetHeight + 12;
-      const bottom = this.dock.offsetTop - 12;
+      // Room for the line about the picture between the panel and the dock
+      const bottom = this.dock.offsetTop - 12 - (this.pictureLine.hidden ? 0 : this.pictureLine.offsetHeight + 6);
       if (bottom - top < 200) stacked = true;
       else {
         this.panel.style.top = top + 'px';
@@ -671,8 +695,8 @@ export class StreamMenu {
     }
     // Writing: left and right move in the text
     if (from === this.chatInput && (dir === 'left' || dir === 'right')) return false;
-    // Fit, Zoom, Stretch: left and right go from one to the next first
-    if (from.parentElement === this.segmented && (dir === 'left' || dir === 'right')) {
+    // Fit, Zoom, Stretch (and Auto, Original, Smaller): left and right go from one to the next first
+    if ((from.parentElement === this.segmented || from.parentElement === this.hostSeg) && (dir === 'left' || dir === 'right')) {
       const beside = dir === 'left' ? from.previousElementSibling : from.nextElementSibling;
       if (beside) {
         this.focus(beside);
@@ -1317,6 +1341,29 @@ export class StreamMenu {
   /** What opens the menu, for the lines that name it. */
   setMenuKey(text) {
     this.menuKey = text;
+  }
+
+  /**
+   * Which picture this guest gets from the host, and why (the app's words, picture.js).
+   * @param {object|null} p what the host said last (proto.js readPicture); null: a host without a choice
+   * @param {number} choice what this guest asks for: P.PICTURE_AUTO, _ORIGINAL, _SMALLER
+   */
+  setHostPicture(p, choice) {
+    const w = pictureWords(p);
+    this.chipPicture.hidden = !p;
+    this.chipPicture.textContent = w.badge;
+    this.chipPicture.title = w.line;
+    this.chipPicture.classList.toggle('wait', w.smaller);
+    this.hostPictureGroup.hidden = !p || !w.offered;
+    this.hostButtons.forEach((b, i) => {
+      b.classList.toggle('chosen', i === choice);
+      b.setAttribute('aria-checked', i === choice ? 'true' : 'false');
+    });
+    this.pictureLine.hidden = !p;
+    this.pictureLine.textContent = w.line;
+    this.pictureLine.title = w.line;
+    this.layoutSoon();
+    this.recoverSoon();
   }
 
   /** @param {'fit'|'zoom'|'stretch'} mode @param {number} zoom -1..4 */

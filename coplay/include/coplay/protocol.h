@@ -129,6 +129,12 @@ enum class PacketType : uint8_t
 	 * the host acts on each number once. Versions that do not know it ignore it.
 	 */
 	ControlUp = 0x1D,
+	/**
+	 * guest -> host: which picture this guest wants (PictureRequest). Sent when it changes and
+	 * again until a Picture shows it. Hosts that do not know it ignore it: the guest gets the
+	 * original picture, as everybody did before there was a choice.
+	 */
+	PictureUp = 0x1E,
 
 	Video = 0x20,           // host -> guest
 	Audio = 0x21,           // host -> guest
@@ -142,6 +148,11 @@ enum class PacketType : uint8_t
 	ChatUpAck = 0x29,       // host -> guest
 	/** host -> guest, answered with ChatMarkAck: how far somebody has read, a reaction, a message deleted (ChatMark). */
 	ChatMark = 0x2A,
+	/**
+	 * host -> guest, only to guests that sent PictureUp: which picture it gets, and why
+	 * (PictureState). Sent when that changes and every few seconds.
+	 */
+	Picture = 0x2B,
 
 	Nack = 0x30,            // guest -> host
 	KeyframeRequest = 0x31, // guest -> host
@@ -823,6 +834,145 @@ inline uint32_t VideoFragmentCount(size_t total_size)
 {
 	return total_size == 0 ? 0 : static_cast<uint32_t>((total_size + kVideoFragmentSize - 1) / kVideoFragmentSize);
 }
+
+/*
+ * Pictures. The console's picture goes to the guests as it is: the original. A host can also
+ * offer a smaller picture that it encodes itself from what it decodes (H.264, at most 720 lines,
+ * about a third of the bit rate), for guests whose connection cannot carry the original. Each
+ * picture is a step; a step is encoded once, however many guests get it.
+ *
+ * Each step numbers its frames in a range of its own (the top two bits of frame_seq) and its
+ * parameter sets too (the top bit of the VideoConfig id): a relay's cache keeps them apart, and a
+ * guest knows from a VideoConfig which step the frames after it belong to. A guest that switches
+ * gets the new step's VideoConfig and key frame and nothing more of the old one. Guests that do
+ * not know steps only ever get the original, whose numbers stay where they always were.
+ */
+enum class PictureStep : uint8_t
+{
+	Original = 0,
+	Smaller = 1
+};
+constexpr size_t kPictureSteps = 2;
+constexpr unsigned kFrameStepShift = 30;
+constexpr uint32_t kFrameSeqMask = (1u << kFrameStepShift) - 1;
+constexpr uint16_t kVideoConfigStepBit = 0x8000;
+
+inline PictureStep FrameStep(uint32_t frame_seq)
+{
+	return (frame_seq >> kFrameStepShift) == 1 ? PictureStep::Smaller : PictureStep::Original;
+}
+
+inline PictureStep ConfigStep(uint16_t config_id)
+{
+	return (config_id & kVideoConfigStepBit) ? PictureStep::Smaller : PictureStep::Original;
+}
+
+/** What a guest asks for (PictureUp). */
+enum class PictureChoice : uint8_t
+{
+	/** The host decides: the original while the connection carries it, else the smaller one. */
+	Auto = 0,
+	Original = 1,
+	Smaller = 2
+};
+
+enum PictureRequestFlags : uint8_t
+{
+	/** This guest cannot decode the original picture (a browser without H.265): Auto gives it the smaller one. */
+	kPictureCannotDecodeOriginal = 1 << 0
+};
+
+struct PictureRequest
+{
+	PictureChoice choice = PictureChoice::Auto;
+	uint8_t flags = 0; // PictureRequestFlags
+};
+
+void WritePictureRequest(ByteWriter &w, const PictureRequest &p);
+bool ReadPictureRequest(ByteReader &r, PictureRequest &p);
+
+/** Why a guest gets the picture it gets (PictureState::reason). */
+enum class PictureReason : uint8_t
+{
+	/** The guest asked for this one. */
+	Chosen = 0,
+	/** Auto: the connection carries the original. */
+	AutoSmooth = 1,
+	/** Auto: the guest fell behind the original again and again (its picture had to start over). */
+	AutoBehind = 2,
+	/** Auto: too much of the original got lost on the way. */
+	AutoLoss = 3,
+	/** Auto: the guest cannot decode the original (kPictureCannotDecodeOriginal). */
+	AutoCannotDecode = 4,
+	/** The host offers only the original. */
+	NotOffered = 5,
+	/** The host offers the smaller picture, but cannot make it right now (no encoder, no picture). */
+	Unavailable = 6,
+	/** Auto: after a while of smooth play, the original is tried again. */
+	AutoTrying = 7
+};
+constexpr uint8_t kPictureReasonLast = static_cast<uint8_t>(PictureReason::AutoTrying);
+
+enum PictureStateFlags : uint8_t
+{
+	/** The host offers the smaller picture (its setting), whether or not it can make it right now. */
+	kPictureOffered = 1 << 0
+};
+
+/** One step as a guest gets it. */
+struct PictureFormat
+{
+	VideoCodec codec = VideoCodec::H264;
+	uint16_t width = 0;
+	uint16_t height = 0;
+	uint8_t fps = 0;
+	/** The bit rate the host aims at; 0: the console's own, not known. */
+	uint32_t kbps = 0;
+
+	bool operator==(const PictureFormat &o) const
+	{
+		return codec == o.codec && width == o.width && height == o.height && fps == o.fps && kbps == o.kbps;
+	}
+};
+
+/** What a guest gets (Picture). */
+struct PictureState
+{
+	/** What the guest asked for, as the host has it. */
+	PictureChoice choice = PictureChoice::Auto;
+	/** What it gets now. */
+	PictureStep step = PictureStep::Original;
+	/** What it gets from the next key frame of that step on; step when nothing changes. */
+	PictureStep target = PictureStep::Original;
+	PictureReason reason = PictureReason::AutoSmooth;
+	uint8_t flags = 0; // PictureStateFlags
+	/** Auto on the smaller picture: the original is tried again in about this long; 0: not planned. */
+	uint32_t retry_ms = 0;
+	PictureFormat original;
+	/** Zeros while the host does not offer it. */
+	PictureFormat smaller;
+
+	bool operator==(const PictureState &o) const
+	{
+		return choice == o.choice && step == o.step && target == o.target && reason == o.reason && flags == o.flags
+			&& retry_ms == o.retry_ms && original == o.original && smaller == o.smaller;
+	}
+	bool operator!=(const PictureState &o) const { return !(*this == o); }
+};
+
+void WritePictureState(ByteWriter &w, const PictureState &s);
+bool ReadPictureState(ByteReader &r, PictureState &s);
+
+/**
+ * The size of the smaller picture for a picture of this size: 720 lines (540 for a picture of 720
+ * lines or fewer), the same shape, even numbers, the width a multiple of 16.
+ */
+void SmallerPictureSize(uint16_t width, uint16_t height, uint16_t &out_width, uint16_t &out_height);
+/** The bit rate the smaller picture aims at, in kbit/s: 4500 at 720p60, less for fewer pixels. */
+uint32_t SmallerPictureKbps(uint16_t width, uint16_t height, uint8_t fps);
+
+/** The codec of parameter sets (a VideoConfig): an H.264 SPS or PPS, or an H.265 VPS; fallback if neither. */
+VideoCodec CodecOfConfig(const uint8_t *data, size_t size, VideoCodec fallback);
 
 /** One entry of a Nack packet. An empty list of fragments asks for the whole frame. */
 struct NackEntry

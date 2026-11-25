@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import org.streetpea.chiaking
 
 import "../controls" as C
+import "../picturewords.js" as PictureWords
 
 // Picture: how the stream window opens, how the picture is decoded and drawn, and what
 // this screen can show (what was the Display dialog). Two columns where there is room.
@@ -271,6 +272,47 @@ C.SettingsPage {
                         Accessible.name: qsTr("Zero-copy")
                         checked: Chiaki.settings.useZeroCopy
                         onToggled: Chiaki.settings.useZeroCopy = checked
+                    }
+                }
+            }
+
+            C.SettingsGroup {
+                title: qsTr("Playing together")
+
+                C.SettingsRow {
+                    title: qsTr("Picture at a friend's")
+                    subtitle: qsTr("Auto takes the console's own picture while your connection carries it, else a smaller one the host makes. Also in the stream menu.")
+                    keywords: qsTr("picture quality smaller original auto 720p bitrate guest host stutter")
+
+                    C.Segmented {
+                        Accessible.name: qsTr("Picture at a friend's")
+                        model: PictureWords.PICTURE_CHOICES
+                        currentIndex: Chiaki.settings.coplayPicture
+                        onActivated: (index) => {
+                            Chiaki.settings.coplayPicture = index;
+                            if (Chiaki.session && Chiaki.session.coplayGuest)
+                                Chiaki.session.setCoPlayPictureChoice(index);
+                        }
+                    }
+                }
+
+                C.SettingsRow {
+                    title: qsTr("Offer a smaller picture")
+                    subtitle: Chiaki.settings.coplayPictureEncoder.length > 0
+                        ? qsTr("Friends whose connection cannot carry your console's picture get one of 720 lines, made by your graphics card while one of them gets it.")
+                        : qsTr("Friends whose connection cannot carry your console's picture get one of 720 lines. This computer has no encoder on its graphics card: it costs one or two processor cores while a friend gets it.")
+                    keywords: qsTr("smaller picture 720p encoder guests host bitrate upload offer")
+                    switchItem: offerSmaller
+
+                    C.Toggle {
+                        id: offerSmaller
+                        Accessible.name: qsTr("Offer a smaller picture")
+                        checked: Chiaki.settings.coplayOfferSmaller
+                        onToggled: {
+                            Chiaki.settings.coplayOfferSmaller = checked;
+                            if (Chiaki.session && Chiaki.session.coplayHosting)
+                                Chiaki.session.setCoPlayOfferSmaller(checked);
+                        }
                     }
                 }
             }

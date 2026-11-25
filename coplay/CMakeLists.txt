@@ -31,6 +31,7 @@ add_library(coplay STATIC
 	include/coplay/media.h
 	include/coplay/meet.h
 	include/coplay/mixer.h
+	include/coplay/picture.h
 	include/coplay/protocol.h
 	include/coplay/relay.h
 	include/coplay/socket.h
@@ -49,6 +50,7 @@ add_library(coplay STATIC
 	src/media.cpp
 	src/meet.cpp
 	src/mixer.cpp
+	src/picture.cpp
 	src/protocol.cpp
 	src/relay.cpp
 	src/socket.cpp

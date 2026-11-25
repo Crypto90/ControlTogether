@@ -663,6 +663,62 @@ namespace {
 using FrameSource = PcFrameSource;
 
 /** A picture that moves and says which frame it is, for trying everything out without a game. */
+/** Pictures handed over from outside (PcFrameFeed): the host's own decoded game picture. */
+class FeedSource : public FrameSource
+{
+	public:
+		FeedSource(std::shared_ptr<PcFrameFeed> feed, int width, int height, AVPixelFormat format)
+			: feed(std::move(feed)), width(width), height(height), format(format) {}
+
+		AVFrame *Next(bool *ended, std::string *error) override
+		{
+			(void)ended;
+			(void)error;
+			AVFrame *nv12 = feed->Take(100);
+			if(!nv12)
+				return nullptr;
+			if(nv12->width != width || nv12->height != height)
+			{
+				av_frame_free(&nv12); // of a size from before: the next one is right
+				return nullptr;
+			}
+			if(format == AV_PIX_FMT_NV12)
+				return nv12;
+			// Planar for a software encoder
+			AVFrame *f = av_frame_alloc();
+			f->format = format;
+			f->width = width;
+			f->height = height;
+			if(!f || av_frame_get_buffer(f, 0) < 0)
+			{
+				av_frame_free(&f);
+				av_frame_free(&nv12);
+				return nullptr;
+			}
+			for(int row = 0; row < height; row++)
+				memcpy(f->data[0] + row * f->linesize[0], nv12->data[0] + row * nv12->linesize[0], static_cast<size_t>(width));
+			for(int row = 0; row < height / 2; row++)
+			{
+				const uint8_t *uv = nv12->data[1] + row * nv12->linesize[1];
+				uint8_t *u = f->data[1] + row * f->linesize[1];
+				uint8_t *v = f->data[2] + row * f->linesize[2];
+				for(int x = 0; x < width / 2; x++)
+				{
+					u[x] = uv[2 * x];
+					v[x] = uv[2 * x + 1];
+				}
+			}
+			av_frame_free(&nv12);
+			return f;
+		}
+
+	private:
+		std::shared_ptr<PcFrameFeed> feed;
+		int width;
+		int height;
+		AVPixelFormat format;
+};
+
 class TestSource : public FrameSource
 {
 	public:
@@ -888,6 +944,62 @@ const EncoderChoice kEncoders[] = {
 	{ "libx264", false, AV_PIX_FMT_YUV420P, "preset=ultrafast:tune=zerolatency:forced-idr=1" },
 	{ "libopenh264", false, AV_PIX_FMT_YUV420P, "rc_mode=bitrate:allow_skip_frames=0" },
 };
+
+/** Whether an encoder of the table works in software (the system's or FFmpeg's own). */
+static bool InSoftware(const EncoderChoice &c)
+{
+	return strcmp(c.name, "libx264") == 0 || strcmp(c.name, "libopenh264") == 0
+		|| (strcmp(c.name, "h264_mf") == 0 && !strstr(c.options, "hw_encoding=1"));
+}
+
+/** Whether an encoder on the graphics card opens here, for pictures in memory. */
+static bool HardwareEncoderOpens(const EncoderChoice &c)
+{
+	const AVCodec *codec = avcodec_find_encoder_by_name(c.name);
+	AVCodecContext *ctx = codec ? avcodec_alloc_context3(codec) : nullptr;
+	if(!ctx)
+		return false;
+	ctx->width = 640;
+	ctx->height = 360;
+	ctx->time_base = AVRational{1, 1000};
+	ctx->framerate = AVRational{60, 1};
+	ctx->bit_rate = 2000000;
+	ctx->max_b_frames = 0;
+	ctx->pix_fmt = c.input;
+	AVBufferRef *frames = nullptr;
+	if(c.upload != AV_HWDEVICE_TYPE_NONE)
+	{
+		AVBufferRef *device = nullptr;
+		if(av_hwdevice_ctx_create(&device, c.upload, nullptr, nullptr, 0) >= 0)
+			frames = av_hwframe_ctx_alloc(device);
+		av_buffer_unref(&device);
+		auto fc = frames ? reinterpret_cast<AVHWFramesContext *>(frames->data) : nullptr;
+		if(!fc)
+		{
+			avcodec_free_context(&ctx);
+			return false;
+		}
+		fc->format = AV_PIX_FMT_VAAPI;
+		fc->sw_format = c.input;
+		fc->width = ctx->width;
+		fc->height = ctx->height;
+		if(av_hwframe_ctx_init(frames) < 0)
+		{
+			av_buffer_unref(&frames);
+			avcodec_free_context(&ctx);
+			return false;
+		}
+		ctx->pix_fmt = AV_PIX_FMT_VAAPI;
+		ctx->sw_pix_fmt = c.input;
+		ctx->hw_frames_ctx = frames;
+	}
+	AVDictionary *opts = nullptr;
+	av_dict_parse_string(&opts, c.options, "=", ":", 0);
+	const bool ok = avcodec_open2(ctx, codec, &opts) >= 0;
+	av_dict_free(&opts);
+	avcodec_free_context(&ctx);
+	return ok;
+}
 
 /** The NAL units of an Annex B buffer: offset of the unit (after its start code) and its length. */
 static std::vector<std::pair<size_t, size_t>> NalUnits(const uint8_t *data, size_t size)
@@ -1168,6 +1280,16 @@ struct PcCapture::Private
 	bool OpenSource(bool on_card, AVPixelFormat input, std::string *error)
 	{
 		source.reset();
+		if(config.feed)
+		{
+			if(on_card)
+			{
+				*error = "the pictures come in memory";
+				return false;
+			}
+			source = std::make_unique<FeedSource>(config.feed, config.width, config.height, input);
+			return true;
+		}
 		if(config.target.kind == QLatin1String("test"))
 		{
 			if(on_card)
@@ -1752,3 +1874,69 @@ void PcPortal::Open(const QString &token, std::function<void(const Stream &strea
 	done(Stream(), QCoreApplication::translate("PcSource", "This system has no screen sharing to ask."));
 }
 #endif
+
+// ------------------------------------------------------------------ pictures from outside
+
+std::string PcSource::HardwareEncoder()
+{
+	static std::once_flag once;
+	static std::string found;
+	std::call_once(once, [] {
+		for(const EncoderChoice &c : kEncoders)
+		{
+			// The pictures come in memory; the same encoder also takes them from the card
+			if(c.on_card || InSoftware(c) || !avcodec_find_encoder_by_name(c.name))
+				continue;
+			if(HardwareEncoderOpens(c))
+			{
+				found = c.name;
+				break;
+			}
+		}
+	});
+	return found;
+}
+
+PcFrameFeed::~PcFrameFeed()
+{
+	if(latest)
+		av_frame_free(&latest);
+}
+
+void PcFrameFeed::Push(const uint8_t *y, int y_stride, const uint8_t *uv, int uv_stride, int width, int height)
+{
+	if(!y || !uv || width <= 0 || height <= 0)
+		return;
+	AVFrame *f = av_frame_alloc();
+	if(!f)
+		return;
+	f->format = AV_PIX_FMT_NV12;
+	f->width = width & ~1;
+	f->height = height & ~1;
+	if(av_frame_get_buffer(f, 0) < 0)
+	{
+		av_frame_free(&f);
+		return;
+	}
+	for(int row = 0; row < f->height; row++)
+		memcpy(f->data[0] + row * f->linesize[0], y + static_cast<size_t>(row) * y_stride, static_cast<size_t>(f->width));
+	for(int row = 0; row < f->height / 2; row++)
+		memcpy(f->data[1] + row * f->linesize[1], uv + static_cast<size_t>(row) * uv_stride, static_cast<size_t>(f->width));
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		if(latest)
+			av_frame_free(&latest);
+		latest = f;
+	}
+	count++;
+	changed.notify_one();
+}
+
+AVFrame *PcFrameFeed::Take(int timeout_ms)
+{
+	std::unique_lock<std::mutex> lock(mutex);
+	changed.wait_for(lock, std::chrono::milliseconds(timeout_ms), [this] { return latest != nullptr; });
+	AVFrame *f = latest;
+	latest = nullptr;
+	return f;
+}

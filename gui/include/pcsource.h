@@ -12,10 +12,15 @@
 #include <QString>
 #include <QVariantMap>
 
+#include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
+
+struct AVFrame;
 
 namespace PcSource {
 
@@ -89,6 +94,12 @@ void PictureSize(const Target &target, int height, int *width_out, int *height_o
 /** The bit rate for a picture of that size, in kbit/s: 15 Mbit/s for 1080p at 60, more for more. */
 int BitrateFor(int width, int height, int fps);
 
+/**
+ * The H.264 encoder on the graphics card that PcCapture would use ("h264_videotoolbox"), or
+ * empty if there is none and it would encode in software. Tried once, then remembered.
+ */
+std::string HardwareEncoder();
+
 /** The window or screen again, by what was chosen earlier: the same handle, or the same program and title. */
 Target Find(const Target &chosen);
 
@@ -116,6 +127,32 @@ Game DetectGame(const Target &target);
 } // namespace PcSource
 
 /**
+ * Pictures handed to a PcCapture from outside instead of a window or a device (Config::feed):
+ * the host's own decoded game picture, for the smaller picture its guests can get. Any thread.
+ */
+class PcFrameFeed
+{
+	public:
+		PcFrameFeed() = default;
+		~PcFrameFeed();
+		PcFrameFeed(const PcFrameFeed &) = delete;
+		PcFrameFeed &operator=(const PcFrameFeed &) = delete;
+
+		/** One picture, NV12 (BT.709, limited range); the newest replaces one not taken yet. */
+		void Push(const uint8_t *y, int y_stride, const uint8_t *uv, int uv_stride, int width, int height);
+		/** The newest picture, waiting up to timeout_ms for one; null if none came. The caller frees it. */
+		AVFrame *Take(int timeout_ms);
+		/** Pictures handed over so far. */
+		uint64_t Count() const { return count; }
+
+	private:
+		std::mutex mutex;
+		std::condition_variable changed;
+		AVFrame *latest = nullptr;
+		std::atomic<uint64_t> count{0};
+};
+
+/**
  * Captures the picture and the sound of a Target and encodes them for the guests: H.264
  * from the graphics card's encoder (no B-frames, steady bit rate, a key frame when asked),
  * Opus at 48 kHz stereo in frames of 10 ms, as a console sends it.
@@ -135,6 +172,8 @@ class PcCapture
 			/** Linux: the stream the system's screen sharing gave (PcPortal::Stream); the fd stays the caller's. */
 			int portal_fd = -1;
 			quint32 portal_node = 0;
+			/** Not null: the pictures come from here, NV12 at width x height (the target is only named). */
+			std::shared_ptr<PcFrameFeed> feed;
 		};
 
 		/** Called from the capture's own threads. */

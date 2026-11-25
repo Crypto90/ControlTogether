@@ -170,7 +170,7 @@ const cams = new Map(); // slot -> what is collected of that player's webcam
 const camShown = new Map(); // slot -> the pictures on screen, to give their memory back
 let statsLast = { at: 0, bytes: 0, shown: 0, fragments: 0, nacks: 0 };
 let numbers = { mbps: '0.0', fps: 0, loss: 0 };
-const prefs = { volume: 100, voiceVolume: 100, haptics: 1, camSize: 1, mode: 'fit', zoom: 0, stats: false, noStreams: false, showCams: true };
+const prefs = { volume: 100, voiceVolume: 100, haptics: 1, camSize: 1, mode: 'fit', zoom: 0, stats: false, noStreams: false, showCams: true, picture: P.PICTURE_AUTO };
 
 // ------------------------------------------------------------------ small helpers
 
@@ -1036,12 +1036,15 @@ function makeSession() {
     playerId: playerId(),
     avatar,
     want: wantFlags(),
+    // The picture it asks for: the host decides (Auto), its console's own, or a smaller one it makes
+    picture: prefs.picture,
   }, {
     onStatus: connectingStatus,
     onState,
     onVideoConfig: (config) => {
       if (player) player.setConfig(config);
     },
+    onPicture: () => syncHostPicture(),
     onVideoFrame: (frame) => {
       if (player) player.push(frame);
     },
@@ -1198,7 +1201,17 @@ function makePlayer() {
       if (session) session.requestKeyframe();
     },
     onSize: () => applyPicture(),
-    onError: (text) => notice(text),
+    onError: (text) => {
+      // It cannot play the console's own picture (H.265): Auto takes the smaller one the host makes
+      if (player && player.codec !== P.CODEC_H264 && session) {
+        session.setPicture(prefs.picture, true);
+        if (session.picture && session.picture.offered && prefs.picture !== P.PICTURE_ORIGINAL) {
+          notice('This browser cannot play the host\'s original picture (H.265): you get the smaller one.');
+          return;
+        }
+      }
+      notice(text);
+    },
   });
   player.setCodec(session.welcome.stream.codec);
 }
@@ -1702,6 +1715,8 @@ function buildStats() {
   };
   return {
     rate: row('rate', 'Mbps'),
+    // Second, as in the app: which picture from the host
+    picture: row('blue', 'original picture'),
     fps: row('blue', 'frames per second'),
     rtt: row('blue', 'to the host and back'),
     loss: row('red', 'packet loss'),
@@ -1735,6 +1750,14 @@ function updateStats() {
   statRows.loss.textContent = `${numbers.loss.toFixed(1)}%`;
   statRows.dropped.textContent = String(player ? player.stats.skipped : 0);
   statRows.lost.textContent = String(a.dropped);
+  // Which picture from the host: its lines, and which one (only a host that offers a choice says)
+  const p = session.picture;
+  const f = p ? (p.step === 'smaller' ? p.smaller : p.original) : null;
+  statRows.picture.parentElement.hidden = !p;
+  if (p) {
+    statRows.picture.textContent = f && f.height ? `${f.height}p` : '–';
+    statRows.picture.nextElementSibling.textContent = p.step === 'smaller' ? 'smaller picture' : 'original picture';
+  }
 }
 
 /** Like in the app: not while the menu is in front, and not without a picture. */
@@ -2149,9 +2172,24 @@ function syncController() {
   });
 }
 
+/** Which picture the host sends, and why: in the menu and the stats. */
+function syncHostPicture() {
+  if (menu) menu.setHostPicture(session ? session.picture : null, prefs.picture);
+  statsLast.at = 0;
+}
+
+/** Auto, the original or the smaller picture, from now on (the app's Settings → Picture too). */
+function setHostPicture(choice) {
+  prefs.picture = choice;
+  remember('psrpt.picture', String(choice));
+  if (session) session.setPicture(choice);
+  syncHostPicture();
+}
+
 function syncMenu() {
   if (!menu) return;
   syncConnection();
+  syncHostPicture();
   syncVoice();
   menu.setSound(prefs.volume, prefs.voiceVolume, Sound.supported());
   menu.setPicture(prefs.mode, prefs.zoom, !!document.fullscreenElement, prefs.stats, hasPicture(), VideoPlayer.supported());
@@ -2277,6 +2315,8 @@ function start() {
   prefs.zoom = Number(recall('psrpt.zoom', '-1'));
   if (!Number.isFinite(prefs.zoom)) prefs.zoom = -1;
   prefs.stats = recall('psrpt.stats') === '1';
+  prefs.picture = [P.PICTURE_AUTO, P.PICTURE_ORIGINAL, P.PICTURE_SMALLER].includes(Number(recall('psrpt.picture', '0')))
+    ? Number(recall('psrpt.picture', '0')) : P.PICTURE_AUTO;
   sound.setGameVolume(prefs.volume / 100);
   sound.setVoiceVolume(prefs.voiceVolume / 100);
   pad.hapticsScale = prefs.haptics;
@@ -2335,6 +2375,7 @@ function start() {
     },
     onVolume: setVolume,
     onPictureMode: (mode) => setPicture(mode, prefs.zoom),
+    onHostPicture: (choice) => setHostPicture(choice),
     onZoom: (zoom) => setPicture('zoom', zoom),
     onFullscreen: () => {
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});

@@ -3,6 +3,10 @@
 What changed in each release of PSRemotePlayTogether. The section of a version
 becomes the "What's new" part of its release notes (`scripts/ci/release-notes.sh`).
 
+## 0.8.0
+
+- **New: a smaller picture for friends whose connection cannot carry the console's.** Every guest, in the app and in a web browser, chooses in the stream menu (in the app also under **Settings → Picture → Playing together**): **Auto**, the default, **Original** (the console's picture as it is) or **Smaller** (720p at the console's frame rate, H.264, about 4.5 Mbit/s instead of 15). Auto starts on the original, moves a friend to the smaller picture when their picture keeps starting over or loses too much on the way, and tries the original again after a minute of smooth play (after each try that fails it waits twice as long, up to 16 minutes). A browser that cannot play the console's H.265 gets the smaller picture with Auto. The menu and the stats say which picture you get and why. Your computer makes the smaller picture once for every friend who gets it, from the game picture it shows (never your scenes or overlays), and only while one does; a friend on it no longer makes the console start the picture over for everybody, and with a relay each picture goes up once. **Settings → Picture → Offer a smaller picture** is on where your graphics card has an encoder and off where it would cost one or two processor cores. Friends and hosts on an older version keep the original picture, as before. How it works: [docs/web-guests.md](docs/web-guests.md#the-original-picture-or-a-smaller-one).
+
 ## 0.7.1
 
 - **Every alert is a tall card now.** A resub's or a cheer's message and a reward's text no longer turn the alert into the wide card: they get the same tall card as every other alert, with the viewer's initial and the kind's emblem as a badge on top, the tier as a chip, a resub's months as bars and the words in a bubble below (up to five lines; the last line of a long message is no longer cut in half). In the app's stream and in OBS alike. Very long names get a smaller size and stay on one line.

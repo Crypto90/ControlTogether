@@ -106,6 +106,12 @@ class FrameAssembler
 
 		/** Drops everything and waits for a key frame. */
 		void Reset();
+		/**
+		 * Drops everything and waits for the key frame that is on its way: the host switched this
+		 * guest to another picture, whose parameter sets come right before its key frame. Asked
+		 * for only if it does not come within keyframe_interval_ms.
+		 */
+		void ResetForKeyOnItsWay(uint64_t now_ms);
 
 		/** @return false if the fragment is malformed */
 		bool OnFragment(const VideoFragmentHeader &header, const uint8_t *data, size_t size, uint64_t now_ms);
@@ -121,6 +127,11 @@ class FrameAssembler
 
 		/** Lets retry timing follow the measured round trip time. */
 		void SetRttMs(uint32_t rtt_ms);
+		/**
+		 * Takes only frames of this step (PictureStep, by their frame_seq); -1: all. What still comes
+		 * of a step that was left (late, or sent again) would otherwise look like frames far ahead.
+		 */
+		void SetStep(int step) { only_step = step; }
 
 		bool WaitingForKey() const { return waiting_for_key; }
 		const Stats &GetStats() const { return stats; }
@@ -158,6 +169,7 @@ class FrameAssembler
 		uint64_t last_keyframe_request_ms = 0;
 		bool keyframe_request_due = true;
 		uint32_t rtt_ms = 0;
+		int only_step = -1;
 		/** When a whole-frame Nack was last sent for a frame of which nothing has arrived. */
 		std::map<uint32_t, uint64_t> missing_nack_ms;
 };

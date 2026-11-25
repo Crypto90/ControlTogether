@@ -2688,6 +2688,7 @@ QmlMainWindow::~QmlMainWindow()
 
     if (pl_gpu gpu = placeboGpu()) {
         releaseLiveCapture();
+        releaseSmallerCapture();
         destroyLiveOverlay();
         if (render_backend == RenderBackend::Vulkan && live_overlay_sem)
             pl_vulkan_sem_destroy(gpu, &live_overlay_sem);
@@ -7762,6 +7763,8 @@ void QmlMainWindow::render()
     close_started_frame(true);
     // Going live: the same picture once more at stream size, after the screen got its own
     captureLiveFrame(bypass_frame_queue ? &direct_render_frame : hint_frame);
+    // And for guests who get the smaller picture: the game alone
+    captureSmallerFrame(bypass_frame_queue ? &direct_render_frame : hint_frame);
 
     if (startup_video_visible_refresh_pending.loadAcquire() != 0) {
         loading_transition_complete.storeRelease(1);

@@ -100,6 +100,8 @@ void QmlBackend::joinCoPlay(const QString &invite_text, const QString &name, boo
     while (!coplay_player_id)
         coplay_player_id = QRandomGenerator::system()->generate64();
     config.player_id = coplay_player_id;
+    // The picture we ask for: the console's, a smaller one the host makes, or the host decides
+    config.picture.choice = static_cast<coplay::PictureChoice>(settings->GetCoPlayPicture());
     // Supporters: the host shows a heart next to our name (it checks the key itself)
     if (supporter::Valid(settings->GetSupporterKey()))
         config.supporter_key = settings->GetSupporterKey().trimmed().toStdString();

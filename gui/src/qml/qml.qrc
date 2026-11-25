@@ -5,6 +5,7 @@
     <file>MainView.qml</file>
     <file>IntroView.qml</file>
     <file>intro/Film.js</file>
+    <file>picturewords.js</file>
     <file>intro/IntroBackdrop.qml</file>
     <file>intro/IntroFilm.qml</file>
     <file>intro/IntroGame.qml</file>

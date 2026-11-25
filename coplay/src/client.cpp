@@ -15,6 +15,9 @@ static const uint32_t kFirstNoteWaitMs = 500;
 /** More addresses than this are not tried for one host. */
 static const size_t kMaxTargets = 24;
 static const uint32_t kPingIntervalMs = 500;
+/** Which picture we want: sent this often until the host says it has it, then this often. */
+static const uint32_t kPictureUpIntervalMs = 300;
+static const uint32_t kPictureUpRefreshMs = 5000;
 static const uint32_t kFastPingIntervalMs = 100;
 static const uint32_t kFastPings = 5;
 /** Refresh of an unchanged controller state; must stay well below the host's stale time. */
@@ -23,7 +26,7 @@ static const uint32_t kInputRefreshMs = 40;
 static const int kInputBurst = 3;
 static const uint32_t kInputBurstSpacingMs = 4;
 
-Client::Client(const ClientConfig &config) : config(config), assembler(config.assembler)
+Client::Client(const ClientConfig &config) : config(config), assembler(config.assembler), picture_request(config.picture)
 {
 	hello_key = DeriveHelloKey(config.invite.secret);
 	welcome_key = DeriveWelcomeKey(config.invite.secret);
@@ -772,6 +775,45 @@ void Client::SendPing(uint64_t now_ms)
 	(void)now_ms;
 }
 
+void Client::SetPicture(const PictureRequest &request)
+{
+	std::lock_guard<std::mutex> lock(picture_mutex);
+	if(request.choice == picture_request.choice && request.flags == picture_request.flags)
+		return;
+	picture_request = request;
+	picture_due = true;
+	picture_up_ms = 0;
+}
+
+PictureRequest Client::PictureWanted()
+{
+	std::lock_guard<std::mutex> lock(picture_mutex);
+	return picture_request;
+}
+
+bool Client::Picture(PictureState &out)
+{
+	std::lock_guard<std::mutex> lock(picture_mutex);
+	out = picture;
+	return have_picture;
+}
+
+void Client::SendPicture(uint64_t now_ms)
+{
+	std::vector<uint8_t> payload;
+	{
+		std::lock_guard<std::mutex> lock(picture_mutex);
+		// Until the host has it, often; after that now and then, so that a lost change still arrives
+		const uint32_t interval = picture_due ? kPictureUpIntervalMs : kPictureUpRefreshMs;
+		if(picture_up_ms && now_ms - picture_up_ms < interval)
+			return;
+		picture_up_ms = now_ms;
+		ByteWriter w(payload);
+		WritePictureRequest(w, picture_request);
+	}
+	Send(PacketType::PictureUp, payload);
+}
+
 BlobData Client::Avatar(const BlobHash &hash)
 {
 	std::lock_guard<std::mutex> lock(blob_mutex);
@@ -1023,10 +1065,21 @@ void Client::HandlePacket(const uint8_t *data, size_t size, const Address &from,
 				break;
 			if(have_video_config && id == video_config_id)
 				break;
+			const bool other_step = have_video_config && ConfigStep(id) != ConfigStep(video_config_id);
 			have_video_config = true;
 			video_config_id = id;
-			// Frames encoded against the old parameter sets are of no use any more
-			assembler.Reset();
+			{
+				std::lock_guard<std::mutex> lock(picture_mutex);
+				// Frames encoded against the old parameter sets are of no use any more. Switched to
+				// another picture: its key frame comes right behind, nobody needs to ask for one.
+				if(have_picture && other_step)
+					assembler.ResetForKeyOnItsWay(now_ms);
+				else
+					assembler.Reset();
+				// A host that has pictures numbers each one apart: what still comes of the other is dropped
+				if(have_picture)
+					assembler.SetStep(static_cast<int>(ConfigStep(id)));
+			}
 			if(callbacks.on_video_config)
 				callbacks.on_video_config(r.cursor(), r.remaining());
 			break;
@@ -1115,6 +1168,25 @@ void Client::HandlePacket(const uint8_t *data, size_t size, const Address &from,
 				callbacks.on_cam_frame(slot, cam_in[slot].Frame());
 			break;
 		}
+		case PacketType::Picture: {
+			PictureState state;
+			if(!ReadPictureState(r, state))
+				break;
+			bool changed;
+			{
+				std::lock_guard<std::mutex> lock(picture_mutex);
+				changed = !have_picture || state != picture;
+				if(!have_picture && have_video_config)
+					assembler.SetStep(static_cast<int>(ConfigStep(video_config_id)));
+				have_picture = true;
+				picture = state;
+				if(state.choice == picture_request.choice)
+					picture_due = false;
+			}
+			if(changed && callbacks.on_picture)
+				callbacks.on_picture(state);
+			break;
+		}
 		case PacketType::Bye: {
 			uint8_t reason = r.U8();
 			lost = true;
@@ -1185,6 +1257,7 @@ void Client::Tick(uint64_t now_ms)
 	}
 
 	ResendChats(now_ms);
+	SendPicture(now_ms);
 
 	if(now_ms - last_blob_poll_ms >= 50)
 	{

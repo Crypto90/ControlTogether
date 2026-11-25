@@ -231,6 +231,7 @@ nothing to install.
 | `js/camera.js` | the own webcam and player picture |
 | `js/hud.js`, `js/presets.js` | the display on the game picture and its presets |
 | `js/menu.js` | the stream menu |
+| `js/picture.js` | which picture from the host, and why, in the app's words (`gui/src/qml/picturewords.js`) |
 | `js/options.js` | the options of the display |
 | `js/rooms.js` | the list of public rooms |
 | `js/app.js` | the page itself, and the session's chat |
@@ -246,6 +247,78 @@ It is published to GitHub Pages by `.github/workflows/pages.yml` whenever
 with an older app is told to update; a page left open across an update of the
 host says to reload. When the protocol changes, hosts that have not updated
 yet cannot take browser guests until they do.
+
+## The original picture, or a smaller one
+
+Every guest, in the app and in a browser, chooses which picture the host sends
+it, in the stream menu (**Auto**, **Original**, **Smaller**, next to Fit, Zoom
+and Stretch) and in the app also under **Settings → Picture → Playing
+together**:
+
+- **Original**: the console's picture as it is, as before. A PS5 at home sends
+  1080p60 at about 15 Mbit/s, usually H.265.
+- **Smaller**: a picture the host's computer makes from the one it shows: 720
+  lines (540 for a console that sends 720) at the console's frame rate, H.264,
+  about 4.5 Mbit/s. Never the host's scenes or the display on top: the game
+  alone, HDR mapped to ordinary colours.
+- **Auto**, the default: the original while the connection carries it.
+
+The menu says which one a guest gets and why, in a badge next to the bitrate
+("Smaller picture") and a line above the dock ("Smaller picture, 1280×720 ·
+Auto: your connection could not keep up with the original. The original is
+tried again in 41 s."); the stats on the picture show it too ("720p smaller
+picture"). The app and the page use the very same words
+(`test/web/picture.test.mjs` keeps them alike).
+
+**Auto** (`coplay/src/picture.cpp`, on the host, so that it decides alike for
+the app and the page) starts on the original. Trouble is a picture that had to
+start over for the guest (it asked for a key frame, or its browser fell so far
+behind that the host held the picture back), or four seconds in which it had to
+ask for more than 8 % of the picture again. Once is a hiccup; again within 20
+seconds moves the guest to the smaller picture. After a minute without trouble
+it tries the original again; when that fails within 45 seconds, the next try
+waits twice as long, up to 16 minutes, and a try that holds starts the waiting
+over at a minute. The first three seconds after a start or a switch do not
+count: a new start always costs a key frame. A browser that cannot play the
+console's H.265 says so, and Auto gives it the smaller picture for good.
+
+**On the host.** **Settings → Picture → Offer a smaller picture** is on where
+the graphics card has an H.264 encoder (VideoToolbox, NVENC, AMF, Quick Sync,
+VA-API: the same table as for a game on this computer, `gui/src/pcsource.cpp`)
+and off where it would encode with x264, which costs one or two processor cores
+at 720p60. Off, every guest gets the original and is told that the host offers
+only that. The host encodes the smaller picture once, however many guests get
+it, and only while at least one does or is about to (`gui/src/smallerpicture.cpp`):
+the stream window draws the decoded game picture a second time at 720p as NV12
+and reads it back without waiting, as going live does
+(`gui/src/qmlmainwindow_smaller.cpp`). A host that shows no picture itself (a
+game on this computer, Controller only) cannot make it; guests who want it are
+told so and get the original.
+
+**On the wire** (`coplay/include/coplay/protocol.h`, `PictureStep`): a guest
+sends `PictureUp` (its choice) until a `Picture` from the host shows it, and
+now and then after that; the host answers only guests that sent one, with which
+picture they get, which they are about to get, and why. Each picture numbers
+its frames in a range of its own (the top two bits of the frame number) and its
+parameter sets too (the top bit of the VideoConfig id): a relay's cache keeps
+them apart, and a guest drops what still comes of the picture it left. A switch
+waits for a key frame of the new picture, which comes with its parameter sets;
+the guest's decoder follows their codec (the app's FFmpeg decoder and the page's
+WebCodecs alike). Key frames are per picture: a guest on the smaller one that
+falls behind asks the host's encoder, not the console, so it no longer makes
+the picture start over for everybody. With a relay each picture that is in use
+goes up once. Hosts and guests from before 0.8.0 ignore the new messages: such
+a guest gets the original, and so does a new guest from such a host.
+
+To try it on one machine, give `coplay-sim host` a second, H.264 stream as the
+smaller picture and let guests choose (see below):
+
+```bash
+ffmpeg -f lavfi -i testsrc2=size=1920x1080:rate=60 -t 20 -c:v libx265 -b:v 15M -x265-params keyint=60:bframes=0 -f hevc original.h265
+ffmpeg -f lavfi -i testsrc2=size=1920x1080:rate=60 -t 20 -vf scale=1280:720 -c:v libx264 -tune zerolatency -g 60 -b:v 4500k -f h264 smaller.h264
+build/coplay/coplay-sim host original.h265 --size 1920x1080 --smaller smaller.h264
+build/coplay/coplay-sim guest psrpt://… --picture smaller
+```
 
 ## Public rooms
 
@@ -344,10 +417,22 @@ HTTPS is only accepted by the page when the page itself is opened from
 browser's console for a look inside (the session, the decoder's counters).
 
 `build/coplay/coplay-tests web` and `... browser` run the tests of the notes
-and of the host's side, with a stand-in for WebRTC.
+and of the host's side, with a stand-in for WebRTC; `... picture` those of the
+original and the smaller picture.
+
+With `--smaller smaller.h264` the host offers a smaller picture (see "The
+original picture, or a smaller one"); the page then shows **Auto**, **Original**
+and **Smaller** in its menu, and `coplay-sim guest … --picture smaller` joins
+on it from the app's side at the same time.
 
 ## Not done
 
+- The smaller picture is encoded with hardware only where it was tried: a Mac
+  (VideoToolbox). NVENC, AMF, Quick Sync and VA-API come from the table that
+  serves a game on this computer, but were not tried for it; nor were real
+  networks, only the simulator's losses and a browser on the same machine.
+- The smaller picture is drawn by the host's stream window: while that window
+  is not drawn (minimized, say), the smaller picture stands still.
 - The DualSense opened directly is checked against its report layout with built
   reports (`node --experimental-default-type=module --test test/web/*.test.mjs`,
   also run before the page is published), not yet with a real controller.
