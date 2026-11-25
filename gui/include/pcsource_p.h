@@ -78,9 +78,14 @@ std::unique_ptr<PcSoundSource> OpenSound(const PcCapture::Config &config, PcSamp
 #if defined(__linux__)
 namespace PcLinux {
 QString Unsupported();
+/** Whether this user's gamescope runs (Steam Deck's Game Mode): its picture is a target ("node"). */
+bool GamescopeRunning();
 QList<PcSource::Target> Targets();
 PcSource::Game DetectGame(const PcSource::Target &target);
-/** The picture of a stream the system's screen sharing gave (Config::portal_fd and portal_node). */
+/**
+ * The picture of a stream the system's screen sharing gave (Config::portal_fd and portal_node),
+ * or of the PipeWire node a "node" target names (gamescope's).
+ */
 std::unique_ptr<PcFrameSource> OpenVideo(const PcCapture::Config &config, AVPixelFormat format, std::string *error);
 /** The game's own sound, else every program's but this app's and voice chats'. */
 std::unique_ptr<PcSoundSource> OpenSound(const PcCapture::Config &config, PcSamples samples, PcSoundInfo *info, std::string *error);

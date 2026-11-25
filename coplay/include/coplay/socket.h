@@ -76,6 +76,8 @@ class UdpSocket
 		uint16_t LocalPort() const;
 		/** Whether IPv6 addresses can be sent to from this socket. */
 		bool HasIPv6() const { return kind == Kind::Both || kind == Kind::IPv6; }
+		/** Lets this socket send to broadcast addresses (looking for game computers, gamecomputer.h). */
+		bool EnableBroadcast();
 
 		/** Safe to call from several threads at once. */
 		bool SendTo(const uint8_t *data, size_t size, const Address &to);

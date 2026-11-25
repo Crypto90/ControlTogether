@@ -1,0 +1,290 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+
+// psrpt-host: a game computer for PSRemotePlayTogether (docs/game-computer.md). A computer
+// that runs it can be found, paired and played on from the app as if it were a console.
+
+#include "hostservice.h"
+#include "hoststore.h"
+#include "hostsystem.h"
+
+#include "pcsource.h"
+#include "virtualpads.h"
+
+#include <QCoreApplication>
+#include <QDateTime>
+#include <QPair>
+#include <QThread>
+
+#include <csignal>
+#include <cstdio>
+
+#ifndef PSRPT_VERSION
+#define PSRPT_VERSION "dev"
+#endif
+
+namespace {
+
+void Out(const QString &text)
+{
+	std::fputs(text.toUtf8().constData(), stdout);
+	std::fputs("\n", stdout);
+	std::fflush(stdout);
+}
+
+void Err(const QString &text)
+{
+	std::fputs(text.toUtf8().constData(), stderr);
+	std::fputs("\n", stderr);
+	std::fflush(stderr);
+}
+
+const char kUsage[] =
+	"psrpt-host: this computer as a game computer for PSRemotePlayTogether.\n"
+	"The app on another computer finds it, pairs once with a PIN, and plays on it like on a console.\n"
+	"\n"
+	"  psrpt-host install           start it with your login from now on, and now\n"
+	"  psrpt-host uninstall         stop it and take it out again\n"
+	"  psrpt-host pair              show the PIN for pairing an app (and wait until it is used)\n"
+	"  psrpt-host apps              the paired apps\n"
+	"  psrpt-host apps remove WHICH remove one (its number in the list, or its name)\n"
+	"  psrpt-host status            whether it runs, and how it is set\n"
+	"  psrpt-host set name NAME     the name the apps show (empty: the computer's own)\n"
+	"  psrpt-host set kind KIND     its picture: steamdeck, steammachine, tower, minipc, laptop, macmini, macbook\n"
+	"  psrpt-host set port PORT     the UDP port (9413)\n"
+	"  psrpt-host targets           the windows and screens it can share\n"
+	"  psrpt-host run               the service itself, in this window (what install starts)\n"
+	"\n"
+	"More: https://github.com/Crypto90/PSRemotePlayTogether/blob/main/docs/game-computer.md\n";
+
+QString Grouped(const QString &pin)
+{
+	return pin.size() == 8 ? pin.left(4) + QLatin1Char(' ') + pin.mid(4) : pin;
+}
+
+QString Ago(const QDateTime &t)
+{
+	if(!t.isValid())
+		return QStringLiteral("never");
+	return t.toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm"));
+}
+
+int Run(HostStore &store)
+{
+	if(const qint64 pid = store.RunningPid(); pid && pid != QCoreApplication::applicationPid())
+	{
+		Err(QStringLiteral("psrpt-host runs already (process %1). Stop it first, or use that one.").arg(pid));
+		return 1;
+	}
+	HostService service(&store);
+	QString error;
+	if(!service.Start(&error))
+	{
+		Err(error);
+		return 1;
+	}
+	// Ends cleanly when the system or launchd says so
+	auto quit = [](int) { QMetaObject::invokeMethod(QCoreApplication::instance(), &QCoreApplication::quit, Qt::QueuedConnection); };
+	std::signal(SIGINT, quit);
+	std::signal(SIGTERM, quit);
+	const int code = QCoreApplication::exec();
+	service.Stop();
+	return code;
+}
+
+int Pair(HostStore &store)
+{
+	bool opened = false;
+	const HostStore::Pin pin = store.OpenPin(HostStore::kPinSeconds, &opened);
+	const qint64 left = pin.expires - QDateTime::currentSecsSinceEpoch();
+	Out(QStringLiteral("PIN for pairing:  %1").arg(Grouped(pin.pin)));
+	Out(QStringLiteral("In the app, choose this game computer and type the PIN. It works for %1 more minute(s).")
+		.arg(qMax<qint64>(1, (left + 59) / 60)));
+	if(!store.RunningPid())
+		Out(QStringLiteral("Note: psrpt-host does not run right now. Start it (psrpt-host install, or psrpt-host run) before you pair."));
+	// Waits until it is used, runs out, or Ctrl+C
+	auto known = [](const QList<HostStore::App> &apps) {
+		QList<QPair<coplay::GameComputerId, coplay::Key>> list;
+		for(const HostStore::App &a : apps)
+			list.append({ a.id, a.key });
+		return list;
+	};
+	const auto before = known(store.LoadApps());
+	while(true)
+	{
+		QThread::msleep(500);
+		// A new pairing (or the same app paired anew, with a new key)
+		for(const HostStore::App &a : store.LoadApps())
+		{
+			if(!before.contains(QPair<coplay::GameComputerId, coplay::Key>(a.id, a.key)))
+			{
+				Out(QStringLiteral("Paired with \"%1\".").arg(a.name));
+				return 0;
+			}
+		}
+		HostStore::Pin now;
+		const bool up = store.LoadPin(now) && now.pin == pin.pin;
+		if(up && now.Valid(QDateTime::currentSecsSinceEpoch()))
+			continue;
+		if(up && now.tries <= 0)
+			Err(QStringLiteral("The PIN was typed wrong too often. Run psrpt-host pair again for a new one."));
+		else if(up)
+			Err(QStringLiteral("The PIN ran out. Run psrpt-host pair again for a new one."));
+		else
+			Err(QStringLiteral("The PIN is no longer up (a new one was made, or it was used). Run psrpt-host pair again."));
+		return 1;
+	}
+}
+
+int Apps(HostStore &store, const QStringList &args)
+{
+	if(args.size() >= 2 && args.at(0) == QLatin1String("remove"))
+	{
+		const QString which = args.mid(1).join(QLatin1Char(' '));
+		const int gone = store.RemoveApps(which);
+		if(gone == 0)
+		{
+			Err(QStringLiteral("No paired app is called \"%1\" or has that number. psrpt-host apps lists them.").arg(which));
+			return 1;
+		}
+		Out(QStringLiteral("Removed. It cannot play here any more until it pairs again."));
+		return 0;
+	}
+	const QList<HostStore::App> apps = store.LoadApps();
+	if(apps.isEmpty())
+	{
+		Out(QStringLiteral("No app is paired yet. Pair one: psrpt-host pair"));
+		return 0;
+	}
+	int i = 1;
+	for(const HostStore::App &a : apps)
+		Out(QStringLiteral("%1. %2  (paired %3, last played %4)").arg(i++).arg(a.name, Ago(a.paired), Ago(a.last_seen)));
+	return 0;
+}
+
+int Status(HostStore &store)
+{
+	const HostStore::Settings s = store.LoadSettings();
+	const qint64 pid = store.RunningPid();
+	Out(pid ? QStringLiteral("Runs: yes (process %1)").arg(pid) : QStringLiteral("Runs: no"));
+	Out(QStringLiteral("Starts with the login: %1").arg(HostSystem::ServiceInstalled()
+		? QStringLiteral("yes (%1)").arg(HostSystem::ServiceFile()) : QStringLiteral("no (psrpt-host install)")));
+	Out(QStringLiteral("Name: %1%2").arg(s.name.isEmpty() ? HostSystem::ComputerName() : s.name,
+		s.name.isEmpty() ? QStringLiteral(" (the computer's)") : QString()));
+	Out(QStringLiteral("Kind: %1%2").arg(s.kind.isEmpty() ? HostSystem::DetectKind() : s.kind,
+		s.kind.isEmpty() ? QStringLiteral(" (found by itself)") : QString()));
+	Out(QStringLiteral("Port: %1 (UDP)").arg(s.port));
+	Out(QStringLiteral("Paired apps: %1").arg(store.LoadApps().size()));
+	const QString unsupported = PcSource::Unsupported();
+	Out(QStringLiteral("Sharing the picture: %1").arg(unsupported.isEmpty() ? QStringLiteral("possible") : unsupported));
+	const QString pads = VirtualPads::Problem();
+	Out(QStringLiteral("Controllers for the players: %1").arg(pads.isEmpty() ? QStringLiteral("possible") : pads));
+	if(!pads.isEmpty() && !VirtualPads::FixCommand().isEmpty())
+		Out(QStringLiteral("  To allow them: %1").arg(VirtualPads::FixCommand()));
+	if(!pads.isEmpty() && !VirtualPads::DriverUrl().isEmpty())
+		Out(QStringLiteral("  The driver: %1").arg(VirtualPads::DriverUrl()));
+	Out(QStringLiteral("Settings and paired apps: %1").arg(store.Dir()));
+	return 0;
+}
+
+int Set(HostStore &store, const QStringList &args)
+{
+	if(args.isEmpty())
+	{
+		Err(QStringLiteral("psrpt-host set name|kind|port VALUE"));
+		return 2;
+	}
+	HostStore::Settings s = store.LoadSettings();
+	const QString what = args.at(0);
+	const QString value = args.mid(1).join(QLatin1Char(' ')).trimmed();
+	if(what == QLatin1String("name"))
+		s.name = value.left(64);
+	else if(what == QLatin1String("kind"))
+	{
+		if(!value.isEmpty() && !HostSystem::Kinds().contains(value))
+		{
+			Err(QStringLiteral("Kinds: %1 (or nothing: found by itself)").arg(HostSystem::Kinds().join(QStringLiteral(", "))));
+			return 2;
+		}
+		s.kind = value;
+	}
+	else if(what == QLatin1String("port"))
+	{
+		bool ok = false;
+		const int port = value.toInt(&ok);
+		if(!ok || port < 1024 || port > 65535)
+		{
+			Err(QStringLiteral("A port from 1024 to 65535."));
+			return 2;
+		}
+		s.port = static_cast<quint16>(port);
+	}
+	else
+	{
+		Err(QStringLiteral("psrpt-host set name|kind|port VALUE"));
+		return 2;
+	}
+	if(!store.SaveSettings(s))
+	{
+		Err(QStringLiteral("Could not write the settings in %1.").arg(store.Dir()));
+		return 1;
+	}
+	Out(store.RunningPid() ? QStringLiteral("Set. It counts from the service's next start (psrpt-host install starts it anew).")
+		: QStringLiteral("Set."));
+	return 0;
+}
+
+int Targets()
+{
+	const QString unsupported = PcSource::Unsupported();
+	if(!unsupported.isEmpty())
+		Out(QStringLiteral("Note: %1").arg(unsupported));
+	for(const PcSource::Target &t : PcSource::Targets())
+		Out(QStringLiteral("%1  %2%3%4").arg(t.kind, -7).arg(t.title, t.app.isEmpty() ? QString() : QStringLiteral("  (%1)").arg(t.app),
+			t.game ? QStringLiteral("  [game]") : QString()));
+	return 0;
+}
+
+} // namespace
+
+int main(int argc, char *argv[])
+{
+	QCoreApplication app(argc, argv);
+	QCoreApplication::setApplicationName(QStringLiteral("psrpt-host"));
+	QCoreApplication::setApplicationVersion(QStringLiteral(PSRPT_VERSION));
+	QStringList args = QCoreApplication::arguments().mid(1);
+	const QString command = args.isEmpty() ? QString() : args.takeFirst();
+	// The service started by the system has no console; the commands borrow the one they come from
+	if(command != QLatin1String("run"))
+		HostSystem::AttachConsole();
+
+	if(command == QLatin1String("--version") || command == QLatin1String("version"))
+	{
+		Out(QStringLiteral("psrpt-host %1").arg(QStringLiteral(PSRPT_VERSION)));
+		return 0;
+	}
+	HostStore store;
+	if(command == QLatin1String("run"))
+		return Run(store);
+	if(command == QLatin1String("pair"))
+		return Pair(store);
+	if(command == QLatin1String("apps"))
+		return Apps(store, args);
+	if(command == QLatin1String("status"))
+		return Status(store);
+	if(command == QLatin1String("set"))
+		return Set(store, args);
+	if(command == QLatin1String("targets"))
+		return Targets();
+	if(command == QLatin1String("install") || command == QLatin1String("uninstall"))
+	{
+		QString message;
+		const bool ok = command == QLatin1String("install") ? HostSystem::InstallService(&message)
+			: HostSystem::UninstallService(&message);
+		(ok ? Out : Err)(message);
+		if(ok && command == QLatin1String("install") && store.LoadApps().isEmpty())
+			Out(QStringLiteral("Next: pair the app. In the app this computer shows up by itself; choose it, then type the PIN it shows (or the one psrpt-host pair shows)."));
+		return ok ? 0 : 1;
+	}
+	std::fputs(kUsage, command.isEmpty() || command == QLatin1String("help") || command == QLatin1String("--help") ? stdout : stderr);
+	return command.isEmpty() || command == QLatin1String("help") || command == QLatin1String("--help") ? 0 : 2;
+}

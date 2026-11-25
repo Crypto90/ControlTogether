@@ -1,0 +1,528 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+
+#include "hostservice.h"
+#include "hostsystem.h"
+
+#include "pcsource.h"
+#include "virtualpads.h"
+
+#include <QCoreApplication>
+#include <QDateTime>
+
+#include <algorithm>
+#include <cstdio>
+
+#ifndef _WIN32
+#include <unistd.h>
+#endif
+
+#ifndef PSRPT_VERSION
+#define PSRPT_VERSION "dev"
+#endif
+
+namespace {
+
+/** How often the game on the shared screen is looked for again. */
+constexpr int kGameCheckMs = 15000;
+
+coplay::GameComputerTarget ToGc(const PcSource::Target &t)
+{
+	coplay::GameComputerTarget g;
+	g.kind = t.kind.toStdString();
+	g.handle = t.handle;
+	g.title = t.title.toStdString();
+	g.app = t.app.toStdString();
+	g.pid = t.pid;
+	g.width = static_cast<uint16_t>(qBound(0, t.width, 65535));
+	g.height = static_cast<uint16_t>(qBound(0, t.height, 65535));
+	g.game = t.game;
+	g.xbox = t.xbox;
+	g.token = t.token.toStdString();
+	return g;
+}
+
+PcSource::Target FromGc(const coplay::GameComputerTarget &g)
+{
+	QVariantMap m;
+	m[QStringLiteral("kind")] = QString::fromStdString(g.kind);
+	m[QStringLiteral("handle")] = QString::number(g.handle);
+	m[QStringLiteral("title")] = QString::fromStdString(g.title);
+	m[QStringLiteral("app")] = QString::fromStdString(g.app);
+	m[QStringLiteral("pid")] = g.pid;
+	m[QStringLiteral("width")] = g.width;
+	m[QStringLiteral("height")] = g.height;
+	m[QStringLiteral("game")] = g.game;
+	m[QStringLiteral("xbox")] = g.xbox;
+	m[QStringLiteral("token")] = QString::fromStdString(g.token);
+	return PcSource::Target::FromMap(m);
+}
+
+/** What a game computer shares when the app leaves it the choice: like a console, its whole screen. */
+PcSource::Target DefaultTarget(const QString &portal_token)
+{
+	const QList<PcSource::Target> all = PcSource::Targets();
+	// Trying it out without a game (PSRPT_PC_SOURCE_TEST): the test picture comes first
+	for(const PcSource::Target &t : all)
+	{
+		if(t.kind == QLatin1String("test"))
+			return t;
+	}
+	for(const PcSource::Target &t : all)
+	{
+		// Steam Deck's Game Mode
+		if(t.kind == QLatin1String("node"))
+			return t;
+	}
+	for(const PcSource::Target &t : all)
+	{
+		if(t.kind == QLatin1String("screen"))
+			return t;
+	}
+	for(const PcSource::Target &t : all)
+	{
+		if(t.kind == QLatin1String("portal"))
+		{
+			PcSource::Target p = t;
+			p.token = portal_token;
+			return p;
+		}
+	}
+	return PcSource::Target();
+}
+
+} // namespace
+
+HostService::HostService(HostStore *store, QObject *parent) : QObject(parent), store(store)
+{
+}
+
+HostService::~HostService()
+{
+	Stop();
+}
+
+void HostService::Log(const QString &line) const
+{
+	const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+	std::fprintf(stdout, "%s %s\n", qPrintable(stamp), line.toUtf8().constData());
+	std::fflush(stdout);
+}
+
+bool HostService::Start(QString *error)
+{
+	settings = store->LoadSettings();
+	info.id = settings.id;
+	info.name = (settings.name.isEmpty() ? HostSystem::ComputerName() : settings.name).toStdString();
+	info.kind = (settings.kind.isEmpty() ? HostSystem::DetectKind() : settings.kind).toStdString();
+	info.system = HostSystem::SystemName().toStdString();
+	info.version = PSRPT_VERSION;
+	info.port = settings.port;
+	ReloadApps();
+
+	coplay::GameComputerServerConfig config;
+	config.port = settings.port;
+	config.info = info;
+	config.find_app = [this](const coplay::GameComputerId &id, coplay::GcPairedApp &out) {
+		std::lock_guard<std::mutex> lock(apps_mutex);
+		for(const HostStore::App &a : apps)
+		{
+			if(a.id == id)
+			{
+				out.id = a.id;
+				out.name = a.name.toStdString();
+				out.key = a.key;
+				return true;
+			}
+		}
+		return false;
+	};
+	const bool can_notify = HostSystem::CanNotify();
+	config.open_pin = [this, can_notify](const std::string &app, bool &shown, uint32_t &seconds) {
+		bool opened = false;
+		const HostStore::Pin pin = store->OpenPin(HostStore::kPinSeconds, &opened);
+		shown = can_notify;
+		const qint64 left = pin.expires - QDateTime::currentSecsSinceEpoch();
+		seconds = left > 0 ? static_cast<uint32_t>(left) : 0;
+		const QString name = QString::fromStdString(app);
+		QMetaObject::invokeMethod(this, [this, name]() { ShowPin(name); }, Qt::QueuedConnection);
+	};
+	config.take_pin_try = [this](std::string &pin, bool &no_tries) {
+		QString p;
+		if(!store->TakePinTry(p, no_tries))
+			return false;
+		pin = p.toStdString();
+		return true;
+	};
+	config.on_paired = [this](const coplay::GcPairedApp &app) {
+		HostStore::App a;
+		a.id = app.id;
+		a.name = QString::fromStdString(app.name);
+		a.key = app.key;
+		a.paired = QDateTime::currentDateTimeUtc();
+		store->AddApp(a);
+		store->ClearPin();
+		{
+			std::lock_guard<std::mutex> lock(apps_mutex);
+			apps.erase(std::remove_if(apps.begin(), apps.end(), [&](const HostStore::App &o) { return o.id == a.id; }), apps.end());
+			apps.append(a);
+		}
+		QMetaObject::invokeMethod(this, [this, a]() {
+			Log(QStringLiteral("Paired with \"%1\".").arg(a.name));
+			apps_changed = store->AppsChanged();
+			CheckPin();
+		}, Qt::QueuedConnection);
+	};
+	config.list_targets = []() {
+		std::vector<coplay::GameComputerTarget> list;
+		for(const PcSource::Target &t : PcSource::Targets())
+			list.push_back(ToGc(t));
+		return list;
+	};
+	config.on_session_request = [this](const coplay::GcPairedApp &app, const coplay::GcHello &hello) {
+		QMetaObject::invokeMethod(this, [this, app, hello]() { StartSession(app, hello); }, Qt::QueuedConnection);
+	};
+	config.on_pads = [this](const std::vector<coplay::PadState> &states) {
+		std::lock_guard<std::mutex> lock(pads_mutex);
+		if(!pads)
+			return;
+		for(int i = 0; i < pad_count && i < static_cast<int>(states.size()); i++)
+			pads->Set(i, states[static_cast<size_t>(i)]);
+	};
+	config.on_keyframe_request = [this]() {
+		std::lock_guard<std::mutex> lock(pads_mutex);
+		if(capture)
+			capture->RequestKeyframe();
+	};
+	config.on_session_end = [this](const std::string &why) {
+		const QString text = QString::fromStdString(why);
+		QMetaObject::invokeMethod(this, [this, text]() { EndSession(text); }, Qt::QueuedConnection);
+	};
+	config.on_log = [this](const std::string &line) { Log(QString::fromStdString(line)); };
+	server = std::make_unique<coplay::GameComputerServer>(config);
+	std::string err;
+	if(!server->Start(&err))
+	{
+		*error = QStringLiteral("Port %1 (UDP) is not free: %2. Another psrpt-host may run already.")
+			.arg(settings.port).arg(QString::fromStdString(err));
+		server.reset();
+		return false;
+	}
+	store->WritePid();
+
+	connect(&apps_timer, &QTimer::timeout, this, &HostService::ReloadApps);
+	apps_timer.start(2000);
+	connect(&game_timer, &QTimer::timeout, this, &HostService::CheckGame);
+	game_timer.start(kGameCheckMs);
+	connect(&pin_timer, &QTimer::timeout, this, &HostService::CheckPin);
+	pin_timer.start(1000);
+
+	Log(QStringLiteral("psrpt-host %1: \"%2\" (%3, %4), UDP port %5, %6 paired app(s). Pair an app: psrpt-host pair")
+		.arg(QStringLiteral(PSRPT_VERSION), QString::fromStdString(info.name), QString::fromStdString(info.kind),
+			QString::fromStdString(info.system)).arg(server->Port()).arg(apps.size()));
+	const QString unsupported = PcSource::Unsupported();
+	if(!unsupported.isEmpty())
+		Log(QStringLiteral("Note: %1").arg(unsupported));
+	if(const QString problem = VirtualPads::Problem(); !problem.isEmpty())
+		Log(QStringLiteral("Note: no controllers for the players: %1").arg(problem));
+	return true;
+}
+
+void HostService::Stop()
+{
+	StopCapture();
+	if(server)
+	{
+		server->Stop();
+		server.reset();
+		store->ClearPid();
+	}
+	HostSystem::HidePin();
+}
+
+void HostService::ReloadApps()
+{
+	const QDateTime changed = store->AppsChanged();
+	if(changed == apps_changed && !apps.isEmpty())
+		return;
+	apps_changed = changed;
+	const QList<HostStore::App> now = store->LoadApps();
+	QList<coplay::GameComputerId> gone;
+	{
+		std::lock_guard<std::mutex> lock(apps_mutex);
+		for(const HostStore::App &a : apps)
+		{
+			if(std::none_of(now.begin(), now.end(), [&](const HostStore::App &n) { return n.id == a.id && n.key == a.key; }))
+				gone.append(a.id);
+		}
+		apps = now;
+	}
+	// Removed with `psrpt-host apps remove`: one that plays now stops at once
+	for(const coplay::GameComputerId &id : gone)
+	{
+		if(server)
+			server->Unpaired(id);
+	}
+}
+
+void HostService::StartSession(const coplay::GcPairedApp &app, const coplay::GcHello &hello)
+{
+	StopCapture();
+	const int session = ++session_number;
+	app_name = QString::fromStdString(hello.app_name.empty() ? app.name : hello.app_name);
+	app_id = app.id;
+	PcSource::Target target;
+	if(hello.target.kind.empty())
+		target = DefaultTarget(settings.portal_token);
+	else
+	{
+		const PcSource::Target chosen = FromGc(hello.target);
+		target = chosen.Valid() ? PcSource::Find(chosen) : PcSource::Target();
+		if(!target.Valid())
+		{
+			server->RejectSession(coplay::GcRejectReason::CannotShare,
+				QStringLiteral("\"%1\" is not open on the game computer any more. Choose again what to share.")
+					.arg(QString::fromStdString(hello.target.title)).toStdString());
+			return;
+		}
+	}
+	if(!target.Valid())
+	{
+		const QString why = PcSource::Unsupported();
+		server->RejectSession(coplay::GcRejectReason::CannotShare,
+			(why.isEmpty() ? QStringLiteral("The game computer has nothing to share.") : why).toStdString());
+		return;
+	}
+	Log(QStringLiteral("\"%1\" wants to play: sharing %2").arg(app_name, target.title));
+	if(target.kind == QLatin1String("portal"))
+	{
+		// Linux: the system's screen sharing asks on this computer's screen, or shares what it
+		// shared last time without asking
+		portal = std::make_shared<PcPortal>();
+		portal->Open(target.token, [this, target, hello, session](const PcPortal::Stream &stream, const QString &error) {
+			if(session != session_number)
+			{
+#ifndef _WIN32
+				if(stream.fd >= 0)
+					::close(stream.fd);
+#endif
+				return;
+			}
+			if(stream.fd < 0)
+			{
+				server->RejectSession(coplay::GcRejectReason::CannotShare, (error.isEmpty()
+					? QStringLiteral("Nobody chose what to share on the game computer's screen.")
+					: QStringLiteral("The game computer's screen sharing did not start: %1").arg(error)).toStdString());
+				portal.reset();
+				return;
+			}
+			portal_fd = stream.fd;
+			PcSource::Target shared = target;
+			shared.token = stream.token;
+			shared.width = stream.width;
+			shared.height = stream.height;
+			if(!stream.token.isEmpty() && stream.token != settings.portal_token)
+			{
+				settings.portal_token = stream.token;
+				HostStore::Settings saved = store->LoadSettings();
+				saved.portal_token = stream.token;
+				store->SaveSettings(saved);
+			}
+			StartCapture(shared, hello, session);
+		});
+		return;
+	}
+	StartCapture(target, hello, session);
+}
+
+void HostService::StartCapture(const PcSource::Target &target, const coplay::GcHello &hello, int session)
+{
+	if(session != session_number)
+		return;
+	title = target.title;
+	shared_target = target.ToMap();
+	// The players' controllers; without the driver or uinput they watch
+	pads_problem.clear();
+	std::unique_ptr<VirtualPads> new_pads;
+	int count = 0;
+	if(hello.pads > 0 && target.kind != QLatin1String("device"))
+	{
+		new_pads = std::make_unique<VirtualPads>();
+		std::string error;
+		if(new_pads->Open(&error))
+		{
+			count = qBound(1, static_cast<int>(hello.pads), VirtualPads::kMaxPads);
+			new_pads->SetCount(count);
+			new_pads->on_rumble = [this](int index, uint8_t left, uint8_t right) {
+				if(server && index >= 0)
+					server->SetRumble(static_cast<size_t>(index), left, right);
+			};
+		}
+		else
+		{
+			pads_problem = QString::fromStdString(error);
+			new_pads.reset();
+			Log(QStringLiteral("No controllers for the players: %1").arg(pads_problem));
+		}
+	}
+
+	const int wanted_height = hello.height > 0 ? hello.height : settings.height;
+	PcSource::PictureSize(target, wanted_height, &width, &height);
+	fps = hello.fps > 0 ? hello.fps : settings.fps;
+	PcCapture::Config config;
+	config.target = target;
+	config.width = width;
+	config.height = height;
+	config.fps = fps;
+	config.video_kbps = hello.kbps > 0 ? static_cast<int>(hello.kbps) : PcSource::BitrateFor(width, height, fps);
+	config.portal_fd = portal_fd;
+	config.portal_node = 0;
+	PcCapture::Callbacks callbacks;
+	callbacks.on_video = [this](const uint8_t *data, size_t size) {
+		if(server)
+			server->PushVideo(data, size);
+	};
+	callbacks.on_audio = [this](const uint8_t *data, size_t size) {
+		if(server)
+			server->PushAudio(data, size);
+	};
+	callbacks.on_error = [this, session](const std::string &why) {
+		const QString text = QString::fromStdString(why);
+		QMetaObject::invokeMethod(this, [this, text, session]() {
+			if(session != session_number)
+				return;
+			Log(QStringLiteral("Sharing stopped: %1").arg(text));
+			if(server)
+				server->EndSession(coplay::GcByeReason::SharingEnded, QStringLiteral("Sharing stopped on the game computer: %1").arg(text).toStdString());
+			StopCapture();
+		}, Qt::QueuedConnection);
+	};
+	callbacks.on_log = [this](const std::string &line) { Log(QString::fromStdString(line)); };
+	auto new_capture = std::make_unique<PcCapture>(config, callbacks);
+	std::string error;
+	if(!new_capture->Start(&error))
+	{
+		Log(QStringLiteral("The picture cannot be shared: %1").arg(QString::fromStdString(error)));
+		server->RejectSession(coplay::GcRejectReason::CannotShare,
+			QStringLiteral("The game computer cannot share its picture: %1").arg(QString::fromStdString(error)).toStdString());
+		if(new_pads)
+			new_pads->Close();
+		StopCapture();
+		return;
+	}
+	{
+		std::lock_guard<std::mutex> lock(pads_mutex);
+		capture = std::move(new_capture);
+		pads = std::move(new_pads);
+		pad_count = pads ? count : 0;
+	}
+	coplay::AudioHeader audio;
+	audio.valid = true;
+	audio.channels = PcCapture::kAudioChannels;
+	audio.bits = 16;
+	audio.rate = PcCapture::kAudioRate;
+	audio.frame_size = PcCapture::kAudioFrameSamples;
+	CheckGame();
+	server->AcceptSession(Status(), audio);
+	store->Seen(app_id);
+	Log(QStringLiteral("Playing with \"%1\": %2x%3 at %4 fps, %5, %6 controller(s)")
+		.arg(app_name).arg(width).arg(height).arg(fps)
+		.arg(QString::fromStdString(capture->Encoder())).arg(pad_count));
+}
+
+void HostService::EndSession(const QString &why)
+{
+	if(capture || pads || portal)
+		Log(QStringLiteral("The session ended: %1").arg(why));
+	StopCapture();
+}
+
+void HostService::StopCapture()
+{
+	std::unique_ptr<PcCapture> old_capture;
+	std::unique_ptr<VirtualPads> old_pads;
+	{
+		std::lock_guard<std::mutex> lock(pads_mutex);
+		old_capture = std::move(capture);
+		old_pads = std::move(pads);
+		pad_count = 0;
+	}
+	// Outside the lock: stopping waits for the capture's threads, which send through the server
+	if(old_capture)
+		old_capture->Stop();
+	if(old_pads)
+		old_pads->Close();
+#ifndef _WIN32
+	if(portal_fd >= 0)
+	{
+		::close(portal_fd);
+		portal_fd = -1;
+	}
+#endif
+	portal.reset();
+	game.clear();
+	if(server)
+		server->SetGame(std::string());
+}
+
+void HostService::CheckGame()
+{
+	{
+		std::lock_guard<std::mutex> lock(pads_mutex);
+		if(!capture)
+			return;
+	}
+	// The program of a shared window, or the game started last on a whole screen
+	const QString found = PcSource::DetectGame(PcSource::Target::FromMap(shared_target)).title;
+	if(found == game)
+		return;
+	game = found;
+	if(server)
+	{
+		server->SetGame(game.toStdString());
+		server->SetStatus(Status());
+	}
+	if(!game.isEmpty())
+		Log(QStringLiteral("Playing %1").arg(game));
+}
+
+coplay::GcStatus HostService::Status() const
+{
+	coplay::GcStatus s;
+	s.width = static_cast<uint16_t>(qBound(0, width, 65535));
+	s.height = static_cast<uint16_t>(qBound(0, height, 65535));
+	s.fps = static_cast<uint8_t>(qBound(0, fps, 255));
+	s.title = title.toStdString();
+	s.game = game.toStdString();
+	s.pads = static_cast<uint8_t>(pad_count);
+	s.pads_problem = pads_problem.toStdString();
+	if(capture)
+	{
+		s.encoder = capture->Encoder();
+		s.sound = capture->SoundSource();
+	}
+	return s;
+}
+
+void HostService::ShowPin(const QString &asking)
+{
+	HostStore::Pin pin;
+	if(!store->LoadPin(pin) || !pin.Valid(QDateTime::currentSecsSinceEpoch()))
+		return;
+	const int left = static_cast<int>(pin.expires - QDateTime::currentSecsSinceEpoch());
+	HostSystem::ShowPin(pin.pin, asking, left);
+	pin_shown = pin.pin;
+	Log(QStringLiteral("\"%1\" asks to pair: the PIN is on the screen (also: psrpt-host pair)").arg(asking));
+}
+
+void HostService::CheckPin()
+{
+	if(pin_shown.isEmpty())
+		return;
+	HostStore::Pin pin;
+	const bool up = store->LoadPin(pin) && pin.pin == pin_shown && pin.Valid(QDateTime::currentSecsSinceEpoch());
+	if(!up)
+	{
+		HostSystem::HidePin();
+		pin_shown.clear();
+	}
+}

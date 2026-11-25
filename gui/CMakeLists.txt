@@ -135,18 +135,11 @@ set(SOURCE_FILES
 	src/qmlsvgprovider.cpp
 	include/systemdinhibit.h
 	src/systemdinhibit.cpp
-	include/pcsource.h
-	include/pcsource_p.h
-	src/pcsource.cpp
 	src/pcdevice.cpp
-	include/pcscale.h
-	src/pcscale.cpp
 	include/keymap.h
 	src/keymap.cpp
 	include/pcinput.h
 	src/pcinput.cpp
-	include/virtualpads.h
-	src/virtualpads.cpp
 	)
 set(RESOURCE_FILES "")
 
@@ -223,22 +216,34 @@ if(CHIAKI_LIB_MINIUPNPC_EXTERNAL_PROJECT)
 	target_include_directories(chiaki PRIVATE "${MINIUPNPC_PREFIX_INCLUDE_DIR}")
 endif()
 
-# This computer as the game source (docs/pc-source.md): the sound goes out as Opus
+# This computer as the game source (docs/pc-source.md): capture, encoding and the virtual
+# controllers, in a library of their own that the app and psrpt-host share (a game computer,
+# docs/game-computer.md). Capture devices (pcdevice.cpp) need Qt Multimedia: each program
+# builds that file itself, psrpt-host without them.
 find_package(Opus REQUIRED)
-target_include_directories(chiaki PRIVATE ${Opus_INCLUDE_DIRS})
-target_link_libraries(chiaki ${Opus_LIBRARIES})
+add_library(psrpt-pc STATIC
+	include/pcsource.h
+	include/pcsource_p.h
+	src/pcsource.cpp
+	include/pcscale.h
+	src/pcscale.cpp
+	include/virtualpads.h
+	src/virtualpads.cpp
+)
+target_include_directories(psrpt-pc PUBLIC include ${Opus_INCLUDE_DIRS})
+target_link_libraries(psrpt-pc PUBLIC coplay Qt::Core FFMPEG::avcodec FFMPEG::avutil ${Opus_LIBRARIES})
 if(WIN32)
 	# A window or a screen through FFmpeg's capture filters (Windows Graphics Capture)
 	find_package(FFMPEG COMPONENTS avfilter)
 	if(TARGET FFMPEG::avfilter)
-		target_link_libraries(chiaki FFMPEG::avfilter)
-		target_compile_definitions(chiaki PRIVATE PSRPT_PC_CAPTURE_FILTERS=1)
+		target_link_libraries(psrpt-pc PUBLIC FFMPEG::avfilter)
+		target_compile_definitions(psrpt-pc PRIVATE PSRPT_PC_CAPTURE_FILTERS=1)
 		message(STATUS "Sharing a game on this computer: capture through FFmpeg ${FFMPEG_VERSION}")
 	else()
 		message(WARNING "FFmpeg has no libavfilter: sharing a game on this computer is off")
 	endif()
 	# Windows, the program's name and its sound
-	target_link_libraries(chiaki dwmapi ole32 version)
+	target_link_libraries(psrpt-pc PUBLIC dwmapi ole32 version)
 	# The players' controllers as Xbox 360 controllers of the ViGEmBus driver: ViGEmClient
 	# (MIT), the library that talks to it, at a fixed commit (the project is archived)
 	include(FetchContent)
@@ -263,18 +268,19 @@ if(WIN32)
 		target_compile_options(vigemclient PRIVATE -Wno-pragma-pack)
 	endif()
 	target_link_libraries(vigemclient PUBLIC setupapi)
-	target_link_libraries(chiaki vigemclient)
+	target_link_libraries(psrpt-pc PUBLIC vigemclient)
+	target_compile_definitions(psrpt-pc PRIVATE PSRPT_VIGEM=1)
 	# The charge of Xbox controllers over Bluetooth, which XInput does not give
 	target_sources(chiaki PRIVATE src/padbattery_win.cpp)
 	target_link_libraries(chiaki cfgmgr32)
-	target_compile_definitions(chiaki PRIVATE PSRPT_VIGEM=1)
 elseif(APPLE)
 	# A window or a screen and its sound through ScreenCaptureKit (macOS 13 and later)
-	target_sources(chiaki PRIVATE src/pcsource_mac.mm src/pcinput_mac.mm)
+	target_sources(psrpt-pc PRIVATE src/pcsource_mac.mm)
+	target_sources(chiaki PRIVATE src/pcinput_mac.mm)
 	set_source_files_properties(src/pcsource_mac.mm src/pcinput_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-	target_link_libraries(chiaki "-framework ScreenCaptureKit" "-framework CoreMedia" "-framework CoreVideo"
+	target_link_libraries(psrpt-pc PUBLIC "-framework ScreenCaptureKit" "-framework CoreMedia" "-framework CoreVideo"
 		"-framework CoreGraphics" "-framework AppKit" "-framework ApplicationServices")
-	target_compile_definitions(chiaki PRIVATE PSRPT_PC_SCREENCAPTUREKIT=1)
+	target_compile_definitions(psrpt-pc PRIVATE PSRPT_PC_SCREENCAPTUREKIT=1)
 	message(STATUS "Sharing a game on this computer: ScreenCaptureKit")
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 	# The system's screen sharing (xdg-desktop-portal over D-Bus) and PipeWire, which is opened
@@ -282,15 +288,45 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 	find_package(PkgConfig REQUIRED)
 	pkg_check_modules(PIPEWIRE libpipewire-0.3)
 	if(PIPEWIRE_FOUND AND Qt6DBus_FOUND)
-		target_sources(chiaki PRIVATE src/pcsource_linux.cpp)
-		target_include_directories(chiaki PRIVATE ${PIPEWIRE_INCLUDE_DIRS})
-		target_link_libraries(chiaki ${CMAKE_DL_LIBS})
-		target_compile_definitions(chiaki PRIVATE PSRPT_PC_PIPEWIRE=1)
+		target_sources(psrpt-pc PRIVATE src/pcsource_linux.cpp)
+		target_include_directories(psrpt-pc PRIVATE ${PIPEWIRE_INCLUDE_DIRS})
+		target_link_libraries(psrpt-pc PUBLIC Qt::DBus ${CMAKE_DL_LIBS})
+		target_compile_definitions(psrpt-pc PRIVATE PSRPT_PC_PIPEWIRE=1)
 		message(STATUS "Sharing a game on this computer: PipeWire ${PIPEWIRE_VERSION} headers")
 	else()
 		message(WARNING "No PipeWire headers (libpipewire-0.3-dev) or Qt D-Bus: sharing a game on this computer is off")
 	endif()
 endif()
+target_link_libraries(chiaki psrpt-pc)
+
+# A game computer (docs/game-computer.md): psrpt-host, the service that lets a paired app play
+# on this computer as on a console. No window of its own: on Windows a program without a
+# console (it borrows the one it is started from, for its commands)
+add_executable(psrpt-host WIN32
+	host/main.cpp
+	host/hostservice.h
+	host/hostservice.cpp
+	host/hoststore.h
+	host/hoststore.cpp
+	host/hostsystem.h
+	host/hostsystem.cpp
+	src/pcdevice.cpp
+)
+target_include_directories(psrpt-host PRIVATE host)
+target_link_libraries(psrpt-host psrpt-pc Qt::Core)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND Qt6DBus_FOUND)
+	# The PIN as a notification on the desktop (org.freedesktop.Notifications)
+	target_link_libraries(psrpt-host Qt::DBus)
+	target_compile_definitions(psrpt-host PRIVATE PSRPT_HOST_DBUS=1)
+endif()
+if(APPLE)
+	# Next to the app in its bundle (Contents/MacOS), with the bundle's frameworks
+	set_target_properties(psrpt-host PROPERTIES INSTALL_RPATH "@executable_path/../Frameworks")
+elseif(WIN32)
+	target_link_libraries(psrpt-host advapi32 user32)
+endif()
+install(TARGETS psrpt-host RUNTIME DESTINATION bin)
+
 if(CHIAKI_ENABLE_CLI)
 	add_definitions(-DCHIAKI_ENABLE_CLI)
 	target_link_libraries(chiaki chiaki-cli-lib)

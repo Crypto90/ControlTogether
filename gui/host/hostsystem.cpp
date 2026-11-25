@@ -1,0 +1,455 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+
+#include "hostsystem.h"
+#include "hoststore.h"
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QProcess>
+#include <QSaveFile>
+#include <QStandardPaths>
+#include <QSysInfo>
+
+#include <cstdio>
+
+#if defined(_WIN32)
+#include <windows.h>
+#include <QSettings>
+#include <thread>
+#elif defined(__APPLE__)
+#include <sys/sysctl.h>
+#include <unistd.h>
+#else
+#include <unistd.h>
+#endif
+
+#if PSRPT_HOST_DBUS
+#include <QDBusConnection>
+#include <QDBusConnectionInterface>
+#include <QDBusMessage>
+#include <QDBusReply>
+#include <QVariantMap>
+#endif
+
+namespace {
+
+/** Runs a program and waits for it; its output in `output`. */
+bool Run(const QString &program, const QStringList &args, QString *output = nullptr, int timeout_ms = 15000)
+{
+	QProcess p;
+	p.setProcessChannelMode(QProcess::MergedChannels);
+	p.start(program, args);
+	if(!p.waitForFinished(timeout_ms))
+	{
+		p.kill();
+		p.waitForFinished(1000);
+		if(output)
+			*output = QStringLiteral("%1 did not finish").arg(program);
+		return false;
+	}
+	if(output)
+		*output = QString::fromLocal8Bit(p.readAll()).trimmed();
+	return p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0;
+}
+
+#if !defined(_WIN32)
+QString ReadLine(const QString &path)
+{
+	QFile f(path);
+	if(!f.open(QIODevice::ReadOnly))
+		return QString();
+	return QString::fromUtf8(f.readLine()).trimmed();
+}
+#endif
+
+const char *kServiceLabel = "net.gamernova.psrpt-host";
+
+} // namespace
+
+QString HostSystem::SystemName()
+{
+#if defined(_WIN32)
+	return QStringLiteral("windows");
+#elif defined(__APPLE__)
+	return QStringLiteral("macos");
+#else
+	return QStringLiteral("linux");
+#endif
+}
+
+QString HostSystem::ComputerName()
+{
+#if defined(__APPLE__)
+	// The name people gave it ("Nico's Mac mini"), not the network's
+	QString name;
+	if(Run(QStringLiteral("/usr/sbin/scutil"), { QStringLiteral("--get"), QStringLiteral("ComputerName") }, &name, 3000)
+		&& !name.isEmpty())
+		return name;
+#endif
+	QString host = QSysInfo::machineHostName();
+	if(host.endsWith(QLatin1String(".local")))
+		host.chop(6);
+#if !defined(_WIN32) && !defined(__APPLE__)
+	if(host.isEmpty() || host == QLatin1String("localhost"))
+		host = ReadLine(QStringLiteral("/etc/hostname"));
+#endif
+	return host.isEmpty() ? QStringLiteral("Game computer") : host;
+}
+
+QStringList HostSystem::Kinds()
+{
+	return { QStringLiteral("steamdeck"), QStringLiteral("steammachine"), QStringLiteral("tower"), QStringLiteral("minipc"),
+		QStringLiteral("laptop"), QStringLiteral("macmini"), QStringLiteral("macbook") };
+}
+
+QString HostSystem::DetectKind()
+{
+#if defined(_WIN32)
+	// SteamOS' hardware with Windows on it, by what its firmware says
+	QSettings bios(QStringLiteral("HKEY_LOCAL_MACHINE\\HARDWARE\\DESCRIPTION\\System\\BIOS"), QSettings::NativeFormat);
+	const QString vendor = bios.value(QStringLiteral("SystemManufacturer")).toString();
+	const QString product = bios.value(QStringLiteral("SystemProductName")).toString();
+	if(vendor.contains(QLatin1String("Valve"), Qt::CaseInsensitive))
+	{
+		if(product.contains(QLatin1String("Jupiter"), Qt::CaseInsensitive) || product.contains(QLatin1String("Galileo"), Qt::CaseInsensitive))
+			return QStringLiteral("steamdeck");
+		return QStringLiteral("steammachine");
+	}
+	// With a battery: a laptop
+	SYSTEM_POWER_STATUS power{};
+	if(GetSystemPowerStatus(&power) && power.BatteryFlag != 128 && power.BatteryFlag != 255)
+		return QStringLiteral("laptop");
+	return QStringLiteral("tower");
+#elif defined(__APPLE__)
+	char model[128] = {};
+	size_t size = sizeof(model) - 1;
+	QString hw;
+	if(sysctlbyname("hw.model", model, &size, nullptr, 0) == 0)
+		hw = QString::fromLatin1(model);
+	if(hw.startsWith(QLatin1String("MacBook")))
+		return QStringLiteral("macbook");
+	if(hw.startsWith(QLatin1String("Macmini")))
+		return QStringLiteral("macmini");
+	// Newer ones are all "MacNN,N": the model's name says what it is
+	QString profile;
+	Run(QStringLiteral("/usr/sbin/system_profiler"), { QStringLiteral("SPHardwareDataType") }, &profile, 8000);
+	if(profile.contains(QLatin1String("Model Name: MacBook")))
+		return QStringLiteral("macbook");
+	if(profile.contains(QLatin1String("Model Name: Mac Pro")))
+		return QStringLiteral("tower");
+	// Mac mini, Mac Studio, iMac: a desktop Mac
+	return QStringLiteral("macmini");
+#else
+	const QString vendor = ReadLine(QStringLiteral("/sys/class/dmi/id/sys_vendor"));
+	const QString product = ReadLine(QStringLiteral("/sys/class/dmi/id/product_name"));
+	if(vendor.contains(QLatin1String("Valve"), Qt::CaseInsensitive))
+	{
+		if(product == QLatin1String("Jupiter") || product == QLatin1String("Galileo"))
+			return QStringLiteral("steamdeck");
+		return QStringLiteral("steammachine");
+	}
+	// SMBIOS' chassis types
+	const int chassis = ReadLine(QStringLiteral("/sys/class/dmi/id/chassis_type")).toInt();
+	switch(chassis)
+	{
+		case 8: case 9: case 10: case 14: case 30: case 31: case 32:
+			return QStringLiteral("laptop");
+		case 35: case 36:
+			return QStringLiteral("minipc");
+		default:
+			break;
+	}
+	// A battery is the other sign of a laptop
+	if(QDir(QStringLiteral("/sys/class/power_supply")).entryList({ QStringLiteral("BAT*") }, QDir::AllEntries).size() > 0)
+		return QStringLiteral("laptop");
+	return QStringLiteral("tower");
+#endif
+}
+
+// ------------------------------------------------------------------ the PIN on the screen
+
+#if PSRPT_HOST_DBUS
+static uint g_notification = 0;
+#endif
+#if defined(_WIN32)
+static const wchar_t kPinTitle[] = L"PSRemotePlayTogether: PIN for pairing";
+#endif
+
+bool HostSystem::CanNotify()
+{
+#if PSRPT_HOST_DBUS
+	QDBusConnection bus = QDBusConnection::sessionBus();
+	return bus.isConnected() && bus.interface() && bus.interface()->isServiceRegistered(QStringLiteral("org.freedesktop.Notifications"));
+#elif defined(__APPLE__) || defined(_WIN32)
+	return true;
+#else
+	return false;
+#endif
+}
+
+static QString PinGrouped(const QString &pin)
+{
+	return pin.size() == 8 ? pin.left(4) + QLatin1Char(' ') + pin.mid(4) : pin;
+}
+
+void HostSystem::ShowPin(const QString &pin, const QString &app_name, int seconds)
+{
+	const QString title = QStringLiteral("PIN for pairing: %1").arg(PinGrouped(pin));
+	const QString body = QStringLiteral("\"%1\" wants to play on this game computer. Type this PIN in the app. It works for %2 minutes.")
+		.arg(app_name.isEmpty() ? QStringLiteral("An app") : app_name).arg(qMax(1, (seconds + 59) / 60));
+#if PSRPT_HOST_DBUS
+	QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.Notifications"),
+		QStringLiteral("/org/freedesktop/Notifications"), QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("Notify"));
+	QVariantMap hints;
+	// Critical: it stays until it is used or taken away
+	hints[QStringLiteral("urgency")] = QVariant::fromValue<uchar>(2);
+	m << QStringLiteral("PSRemotePlayTogether") << g_notification << QStringLiteral("input-gaming") << title << body
+		<< QStringList() << hints << seconds * 1000;
+	QDBusReply<uint> reply = QDBusConnection::sessionBus().call(m, QDBus::Block, 3000);
+	if(reply.isValid())
+		g_notification = reply.value();
+#elif defined(__APPLE__)
+	auto quoted = [](QString s) { return QLatin1Char('"') + s.replace(QLatin1Char('\\'), QLatin1String("\\\\")).replace(QLatin1Char('"'), QLatin1String("\\\"")) + QLatin1Char('"'); };
+	QProcess::startDetached(QStringLiteral("/usr/bin/osascript"), { QStringLiteral("-e"),
+		QStringLiteral("display notification %1 with title %2 sound name \"Glass\"").arg(quoted(body), quoted(title)) });
+#elif defined(_WIN32)
+	HidePin();
+	const std::wstring text = (title + QStringLiteral("\n\n") + body).toStdWString();
+	// A window of its own that stays in front, on a thread of its own: the service goes on
+	std::thread([text]() {
+		MessageBoxW(nullptr, text.c_str(), kPinTitle, MB_OK | MB_ICONINFORMATION | MB_TOPMOST | MB_SETFOREGROUND);
+	}).detach();
+#else
+	Q_UNUSED(title);
+	Q_UNUSED(body);
+#endif
+}
+
+void HostSystem::HidePin()
+{
+#if PSRPT_HOST_DBUS
+	if(g_notification)
+	{
+		QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.Notifications"),
+			QStringLiteral("/org/freedesktop/Notifications"), QStringLiteral("org.freedesktop.Notifications"),
+			QStringLiteral("CloseNotification"));
+		m << g_notification;
+		QDBusConnection::sessionBus().call(m, QDBus::NoBlock);
+		g_notification = 0;
+	}
+#elif defined(_WIN32)
+	if(HWND w = FindWindowW(nullptr, kPinTitle))
+		PostMessageW(w, WM_CLOSE, 0, 0);
+#endif
+}
+
+// ------------------------------------------------------------------ starting with the session
+
+QStringList HostSystem::ServiceCommand()
+{
+	// Inside an AppImage this program sits in a folder that is gone once it ends: the AppImage
+	// itself is what starts it again (it hands "psrpt-host ..." to this program)
+	const QString appimage = qEnvironmentVariable("APPIMAGE");
+	if(!appimage.isEmpty())
+		return { appimage, QStringLiteral("psrpt-host"), QStringLiteral("run") };
+	return { QCoreApplication::applicationFilePath(), QStringLiteral("run") };
+}
+
+QString HostSystem::ServiceFile()
+{
+#if defined(_WIN32)
+	return QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run, \"PSRemotePlayTogether game computer\"");
+#elif defined(__APPLE__)
+	return QDir::homePath() + QStringLiteral("/Library/LaunchAgents/%1.plist").arg(QLatin1String(kServiceLabel));
+#else
+	QString base = qEnvironmentVariable("XDG_CONFIG_HOME");
+	if(base.isEmpty())
+		base = QDir::homePath() + QStringLiteral("/.config");
+	return base + QStringLiteral("/systemd/user/psrpt-host.service");
+#endif
+}
+
+#if defined(_WIN32)
+static const char kRunKey[] = "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+static const char kRunValue[] = "PSRemotePlayTogether game computer";
+
+static QString QuotedCommand(const QStringList &command)
+{
+	QStringList parts;
+	for(const QString &c : command)
+		parts.append(c.contains(QLatin1Char(' ')) ? QLatin1Char('"') + QDir::toNativeSeparators(c) + QLatin1Char('"') : QDir::toNativeSeparators(c));
+	return parts.join(QLatin1Char(' '));
+}
+#endif
+
+bool HostSystem::ServiceInstalled()
+{
+#if defined(_WIN32)
+	QSettings run(QString::fromLatin1(kRunKey), QSettings::NativeFormat);
+	return run.contains(QString::fromLatin1(kRunValue));
+#else
+	return QFileInfo::exists(ServiceFile());
+#endif
+}
+
+bool HostSystem::InstallService(QString *message)
+{
+	const QStringList command = ServiceCommand();
+#if defined(_WIN32)
+	{
+		QSettings run(QString::fromLatin1(kRunKey), QSettings::NativeFormat);
+		run.setValue(QString::fromLatin1(kRunValue), QuotedCommand(command));
+		run.sync();
+		if(run.status() != QSettings::NoError)
+		{
+			*message = QStringLiteral("Windows did not take the entry for starting with your login.");
+			return false;
+		}
+	}
+	if(HostStore().RunningPid())
+	{
+		*message = QStringLiteral("It starts with your Windows login from now on, and it already runs.");
+		return true;
+	}
+	const bool started = QProcess::startDetached(command.first(), command.mid(1));
+	*message = started ? QStringLiteral("It starts with your Windows login from now on, and runs now.")
+		: QStringLiteral("It starts with your Windows login from now on, but could not be started now.");
+	return true;
+#elif defined(__APPLE__)
+	const QString path = ServiceFile();
+	QDir().mkpath(QFileInfo(path).absolutePath());
+	QString args;
+	for(const QString &c : command)
+		args += QStringLiteral("\t\t<string>%1</string>\n").arg(c.toHtmlEscaped());
+	const QString log = QDir::homePath() + QStringLiteral("/Library/Logs/psrpt-host.log");
+	const QString plist = QStringLiteral(
+		"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+		"<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+		"<plist version=\"1.0\">\n<dict>\n"
+		"\t<key>Label</key>\n\t<string>%1</string>\n"
+		"\t<key>ProgramArguments</key>\n\t<array>\n%2\t</array>\n"
+		"\t<key>RunAtLoad</key>\n\t<true/>\n"
+		"\t<key>KeepAlive</key>\n\t<dict>\n\t\t<key>SuccessfulExit</key>\n\t\t<false/>\n\t</dict>\n"
+		"\t<key>ProcessType</key>\n\t<string>Interactive</string>\n"
+		"\t<key>StandardOutPath</key>\n\t<string>%3</string>\n"
+		"\t<key>StandardErrorPath</key>\n\t<string>%3</string>\n"
+		"</dict>\n</plist>\n").arg(QLatin1String(kServiceLabel), args, log.toHtmlEscaped());
+	QSaveFile f(path);
+	if(!f.open(QIODevice::WriteOnly) || f.write(plist.toUtf8()) < 0 || !f.commit())
+	{
+		*message = QStringLiteral("Could not write %1.").arg(path);
+		return false;
+	}
+	const QString domain = QStringLiteral("gui/%1").arg(getuid());
+	// Loaded again if it was: the new file counts
+	Run(QStringLiteral("/bin/launchctl"), { QStringLiteral("bootout"), domain + QLatin1Char('/') + QLatin1String(kServiceLabel) });
+	QString out;
+	if(!Run(QStringLiteral("/bin/launchctl"), { QStringLiteral("bootstrap"), domain, path }, &out))
+	{
+		*message = QStringLiteral("Written to %1, but launchctl did not start it: %2").arg(path, out);
+		return false;
+	}
+	*message = QStringLiteral("It starts with your login from now on (%1), and runs now. Its log: %2").arg(path, log);
+	return true;
+#else
+	const QString path = ServiceFile();
+	QDir().mkpath(QFileInfo(path).absolutePath());
+	QStringList quoted;
+	for(const QString &c : command)
+		quoted.append(c.contains(QLatin1Char(' ')) ? QLatin1Char('"') + c + QLatin1Char('"') : c);
+	const QString unit = QStringLiteral(
+		"[Unit]\n"
+		"Description=PSRemotePlayTogether game computer (psrpt-host)\n"
+		"Documentation=https://github.com/Crypto90/PSRemotePlayTogether/blob/main/docs/game-computer.md\n"
+		"After=graphical-session.target pipewire.service\n"
+		"Wants=pipewire.service\n"
+		"\n"
+		"[Service]\n"
+		"ExecStart=%1\n"
+		"Restart=always\n"
+		"RestartSec=5\n"
+		"\n"
+		"[Install]\n"
+		"WantedBy=default.target\n").arg(quoted.join(QLatin1Char(' ')));
+	QSaveFile f(path);
+	if(!f.open(QIODevice::WriteOnly) || f.write(unit.toUtf8()) < 0 || !f.commit())
+	{
+		*message = QStringLiteral("Could not write %1.").arg(path);
+		return false;
+	}
+	QString out;
+	Run(QStringLiteral("systemctl"), { QStringLiteral("--user"), QStringLiteral("daemon-reload") }, &out);
+	if(!Run(QStringLiteral("systemctl"), { QStringLiteral("--user"), QStringLiteral("enable"), QStringLiteral("--now"),
+			QStringLiteral("psrpt-host.service") }, &out))
+	{
+		*message = QStringLiteral("Written to %1, but systemd did not start it: %2").arg(path, out);
+		return false;
+	}
+	// A running one is started anew, with this program
+	Run(QStringLiteral("systemctl"), { QStringLiteral("--user"), QStringLiteral("restart"), QStringLiteral("psrpt-host.service") });
+	*message = QStringLiteral("It starts with your login from now on (%1), and runs now. Its log: journalctl --user -u psrpt-host").arg(path);
+	return true;
+#endif
+}
+
+bool HostSystem::UninstallService(QString *message)
+{
+#if defined(_WIN32)
+	{
+		QSettings run(QString::fromLatin1(kRunKey), QSettings::NativeFormat);
+		run.remove(QString::fromLatin1(kRunValue));
+	}
+	HostStore store;
+	if(const qint64 pid = store.RunningPid())
+	{
+		if(HANDLE h = OpenProcess(PROCESS_TERMINATE, FALSE, static_cast<DWORD>(pid)))
+		{
+			TerminateProcess(h, 0);
+			CloseHandle(h);
+		}
+		store.ClearPid();
+	}
+	*message = QStringLiteral("It no longer starts with your Windows login, and it has stopped.");
+	return true;
+#elif defined(__APPLE__)
+	const QString domain = QStringLiteral("gui/%1").arg(getuid());
+	Run(QStringLiteral("/bin/launchctl"), { QStringLiteral("bootout"), domain + QLatin1Char('/') + QLatin1String(kServiceLabel) });
+	const QString path = ServiceFile();
+	if(QFileInfo::exists(path) && !QFile::remove(path))
+	{
+		*message = QStringLiteral("Stopped, but %1 could not be removed.").arg(path);
+		return false;
+	}
+	*message = QStringLiteral("Stopped, and it no longer starts with your login.");
+	return true;
+#else
+	Run(QStringLiteral("systemctl"), { QStringLiteral("--user"), QStringLiteral("disable"), QStringLiteral("--now"),
+		QStringLiteral("psrpt-host.service") });
+	const QString path = ServiceFile();
+	if(QFileInfo::exists(path) && !QFile::remove(path))
+	{
+		*message = QStringLiteral("Stopped, but %1 could not be removed.").arg(path);
+		return false;
+	}
+	Run(QStringLiteral("systemctl"), { QStringLiteral("--user"), QStringLiteral("daemon-reload") });
+	*message = QStringLiteral("Stopped, and it no longer starts with your login.");
+	return true;
+#endif
+}
+
+void HostSystem::AttachConsole()
+{
+#if defined(_WIN32)
+	// A program without a console of its own: what it prints goes to the window it was started from
+	if(::AttachConsole(ATTACH_PARENT_PROCESS))
+	{
+		FILE *f = nullptr;
+		freopen_s(&f, "CONOUT$", "w", stdout);
+		freopen_s(&f, "CONOUT$", "w", stderr);
+		freopen_s(&f, "CONIN$", "r", stdin);
+		std::fputs("\n", stdout);
+	}
+#endif
+}

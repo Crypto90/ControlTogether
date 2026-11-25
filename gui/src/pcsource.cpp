@@ -94,7 +94,7 @@ PcSource::Target PcSource::Target::FromMap(const QVariantMap &m)
 	Target t;
 	t.kind = m.value(QStringLiteral("kind")).toString();
 	if(t.kind != QLatin1String("window") && t.kind != QLatin1String("screen") && t.kind != QLatin1String("portal")
-		&& t.kind != QLatin1String("test") && t.kind != QLatin1String("device"))
+		&& t.kind != QLatin1String("node") && t.kind != QLatin1String("test") && t.kind != QLatin1String("device"))
 		return Target();
 	t.handle = m.value(QStringLiteral("handle")).toString().toULongLong();
 	t.title = m.value(QStringLiteral("title")).toString();
@@ -616,8 +616,9 @@ PcSource::Target PcSource::Find(const Target &chosen)
 		return TestSourceWanted() ? TestTarget() : Target();
 	if(chosen.kind == QLatin1String("device"))
 		return PcDevice::Find(chosen);
-	// The system asks, or shares what it was told last time: nothing to look for here
-	if(chosen.kind == QLatin1String("portal"))
+	// The system asks, or shares what it was told last time, or gamescope's picture (a PipeWire
+	// node by its name): nothing to look for here
+	if(chosen.kind == QLatin1String("portal") || chosen.kind == QLatin1String("node"))
 		return chosen;
 	const QList<Target> all = Targets();
 	for(const Target &t : all)
