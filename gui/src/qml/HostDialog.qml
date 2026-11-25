@@ -1245,11 +1245,13 @@ DialogView {
                                     Layout.preferredWidth: playersGrid.sideBySide ? 230 : -1
                                     Layout.fillHeight: true
                                     radius: 16
-                                    implicitWidth: friendsRow.implicitWidth + 24
-                                    implicitHeight: friendsRow.implicitHeight + 16
+                                    implicitWidth: friendsColumn.implicitWidth + 24
+                                    implicitHeight: friendsColumn.implicitHeight + 16
 
-                                    RowLayout {
-                                        id: friendsRow
+                                    // The title and the stepper on one line, what it means below across the whole
+                                    // card: "You and up to 16 friends" does not fit beside the stepper in 230 px
+                                    ColumnLayout {
+                                        id: friendsColumn
                                         anchors {
                                             left: parent.left
                                             right: parent.right
@@ -1257,37 +1259,43 @@ DialogView {
                                             leftMargin: 14
                                             rightMargin: 10
                                         }
-                                        spacing: 10
+                                        spacing: 2
 
-                                        ColumnLayout {
+                                        RowLayout {
                                             Layout.fillWidth: true
-                                            spacing: 1
+                                            spacing: 10
 
                                             // Everybody counts, you too: "2" is you and one friend, as the room list counts
                                             Label {
+                                                id: roomSizeTitle
+                                                Layout.fillWidth: true
+                                                elide: Text.ElideRight
                                                 text: qsTr("Room size")
                                                 color: C.Theme.text
                                                 font.pixelSize: 14
                                                 font.weight: Font.ExtraBold
                                             }
 
-                                            Label {
-                                                readonly property int friends: Math.min(Chiaki.settings.coplayMaxGuests, dialog.relayAddress.length > 0 ? 16 : 8)
-                                                text: friends === 1 ? qsTr("You and 1 friend")
-                                                    : qsTr("You and up to %1 friends").arg(friends)
-                                                color: C.Theme.textDim
-                                                font.pixelSize: 12
+                                            C.Stepper {
+                                                Accessible.name: roomSizeTitle.text
+                                                // Up to 8 friends from this computer, 16 through a relay
+                                                to: dialog.relayAddress.length > 0 ? 17 : 9
+                                                value: Math.min(Chiaki.settings.coplayMaxGuests + 1, to)
+                                                from: 2
+                                                lessText: qsTr("Fewer players")
+                                                moreText: qsTr("More players")
+                                                onMoved: (n) => Chiaki.settings.coplayMaxGuests = n - 1
                                             }
                                         }
 
-                                        C.Stepper {
-                                            // Up to 8 friends from this computer, 16 through a relay
-                                            to: dialog.relayAddress.length > 0 ? 17 : 9
-                                            value: Math.min(Chiaki.settings.coplayMaxGuests + 1, to)
-                                            from: 2
-                                            lessText: qsTr("Fewer players")
-                                            moreText: qsTr("More players")
-                                            onMoved: (n) => Chiaki.settings.coplayMaxGuests = n - 1
+                                        Label {
+                                            readonly property int friends: Math.min(Chiaki.settings.coplayMaxGuests, dialog.relayAddress.length > 0 ? 16 : 8)
+                                            Layout.fillWidth: true
+                                            wrapMode: Text.WordWrap
+                                            text: friends === 1 ? qsTr("You and 1 friend")
+                                                : qsTr("You and up to %1 friends").arg(friends)
+                                            color: C.Theme.textDim
+                                            font.pixelSize: 12
                                         }
                                     }
                                 }

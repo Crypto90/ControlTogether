@@ -3,6 +3,10 @@
 What changed in each release of PSRemotePlayTogether. The section of a version
 becomes the "What's new" part of its release notes (`scripts/ci/release-notes.sh`).
 
+## 0.7.1
+
+- **The Host page's Room size no longer breaks out of its box.** From three players on, the + button slid out of the card next to **Who controls**; the number and its buttons now share the line with **Room size**, and "You and up to … friends" sits below.
+
 ## 0.7.0
 
 - **New: a relay of your own, for a small upload.** `psrpt-relay` runs on a server of yours (one file for Linux x86_64 and arm64, Windows and macOS, or `docker run ghcr.io/crypto90/psrpt-relay`). Your computer sends the game to it once, and it serves every friend, in the app and in a web browser alike, so your upload no longer grows with each friend. On first start it prints its link: paste it on the **Host…** page under **Your own relay**, and invites, the meeting point and public rooms lead your friends to the relay instead of your home address. A relay serves many hosts at once and takes only hosts with one of its **access keys** (`psrpt-relay key add/list/revoke`, while it runs; a key may run out after a date, and what each key used is counted for whoever runs the relay), or anybody with `--open`; each connection to it is sealed with keys of its own. Who gets in, who plays, the chat and removing a player stay with your app, which shows everybody as before; friends need nothing new. The relay asks your app only once for what got lost on the way to it, and answers each friend's lost packets itself. How to set it up: [docs/relay.md](docs/relay.md).
