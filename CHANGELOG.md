@@ -6,6 +6,7 @@ becomes the "What's new" part of its release notes (`scripts/ci/release-notes.sh
 ## 0.7.1
 
 - **The Host page's Room size no longer breaks out of its box.** From three players on, the + button slid out of the card next to **Who controls**; the number and its buttons now share the line with **Room size**, and "You and up to … friends" sits below.
+- **The whole game picture in a web browser again.** In Chrome and Edge on Windows the page could show only the top left two thirds of the picture, enlarged, so that it looked too wide and cut off, and **Fit**, **Zoom**, **Stretch** and full screen changed nothing. The page now draws the picture on an ordinary canvas that has the picture's size from the start (it used a low-latency mode of the browser that kept the canvas at its first size). This is in the page itself, so it reaches everybody who joins in a browser without an update of the app.
 
 ## 0.7.0
 
