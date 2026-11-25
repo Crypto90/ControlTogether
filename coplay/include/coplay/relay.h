@@ -47,7 +47,9 @@
  *                   host nonce, relay nonce (16), trunk id (u32), kRelayVersion,
  *                   kProtocolVersion, flags (TrunkFlags), the relay's version (Str8)
  *     RelayRefuse   relay -> host, sealed like RelayWelcome:
- *                   host nonce, reason (TrunkRefusal), kRelayVersion, kProtocolVersion, the relay's version
+ *                   host nonce, reason (TrunkRefusal), kRelayVersion, kProtocolVersion, the relay's version,
+ *                   then the reason again in full (TrunkRefusal; earlier relays send none): where it
+ *                   is newer than an app may know, `reason` is the nearest older one (OlderAppsRefusal())
  *     RelayData     both ways, sealed with keys for each direction derived from the
  *                   shared secret and both nonces; conn_id is the trunk id
  *
@@ -121,8 +123,23 @@ enum class TrunkRefusal : uint8_t
 	/** The access key has run out (RelayAccessKey::expires). */
 	KeyExpired = 5,
 	/** The relay serves as many sessions as it takes right now. */
-	Full = 6
+	Full = 6,
+	/**
+	 * The sessions of this access key sent their share for this month to their guests
+	 * (RelayConfig::key_month_bytes): no relay for it until the 1st of the next month (UTC).
+	 * Apps built before it came do not know it; they get KeyExpired (OlderAppsRefusal()).
+	 */
+	KeyOverShare = 7
 };
+
+/**
+ * What a refusal is for an app that does not know it yet: the nearest older reason, which goes in
+ * the first reason byte of a RelayRefuse. A reason an app does not know reads as "another version".
+ */
+constexpr TrunkRefusal OlderAppsRefusal(TrunkRefusal reason)
+{
+	return reason == TrunkRefusal::KeyOverShare ? TrunkRefusal::KeyExpired : reason;
+}
 
 enum class TrunkMessage : uint8_t
 {
@@ -162,7 +179,11 @@ enum class TrunkMessage : uint8_t
 	WebAnswers = 0x85,
 	/** u32 peer: this guest's browser keeps falling behind the picture (HostCallbacks::on_guest_behind). */
 	Behind = 0x86,
-	/** The access key of this session was revoked: the trunk is gone, and its guests with it. */
+	/**
+	 * The access key of this session may no longer be used: the trunk is gone, and its guests with
+	 * it. Then u8 why (TrunkRefusal): KeyRefused (revoked; also when nothing follows, from earlier
+	 * relays) or KeyOverShare (its share for the month is used up). Earlier apps read no further: revoked.
+	 */
 	Revoked = 0x87,
 };
 
@@ -246,7 +267,17 @@ struct RelayKeyUsage
 	uint64_t bytes_to_guests = 0;
 	/** Seconds since 1970 of the last time a session with it was connected; 0: not yet. */
 	uint64_t last_used = 0;
+	/**
+	 * The calendar month (UTC) that month_bytes_to_guests is of, as year * 100 + month (202611);
+	 * 0: none yet. Unlike the counts above, these two include what came before the relay started
+	 * (RelayConfig::month_before): they are what the share (RelayConfig::key_month_bytes) counts.
+	 */
+	uint32_t month = 0;
+	uint64_t month_bytes_to_guests = 0;
 };
+
+/** The calendar month (UTC) of a time in Unix seconds, as year * 100 + month (202611). */
+uint32_t RelayMonthOf(uint64_t unix_seconds);
 
 struct RelaySessionKeys
 {
@@ -290,6 +321,18 @@ struct RelayConfig
 	RelayKeyChecker check_supporter_key;
 	/** Ids of signed supporter keys that were revoked; see Relay::SetRevokedSupporterIds(). */
 	std::vector<std::string> revoked_supporter_ids;
+	/**
+	 * A fair-use share per access key (a plain key, or a signed key's id): once its sessions have
+	 * sent this many bytes to their guests in a calendar month (UTC), no new session with it gets
+	 * in, and the one that runs ends; its host is told (TrunkRefusal::KeyOverShare) and goes on
+	 * without the relay. From the 1st of the next month it is let in again. 0: no share. Sessions
+	 * without a key (an open relay) are not counted, and have none.
+	 */
+	uint64_t key_month_bytes = 0;
+	/** What each key sent to its guests in a month before the relay started (RelayKeyUsage::month, month_bytes_to_guests). */
+	std::vector<RelayKeyUsage> month_before;
+	/** The wall clock in Unix seconds (expiry, months); empty: the system's. For tests. */
+	std::function<uint64_t()> clock;
 	/** Guests in a web browser: enabled, the port they share (0: one of their own each), STUN servers. */
 	WebConfig web;
 	/** Makes the WebRTC side instead of CreateWebGateway(). For tests. */
@@ -361,7 +404,7 @@ class Relay
 		 * that runs ends at once.
 		 */
 		void SetRevokedSupporterIds(const std::vector<std::string> &ids);
-		/** What the sessions of each access key used since the start. */
+		/** What the sessions of each access key used since the start, and in this month (RelayKeyUsage::month). */
 		std::vector<RelayKeyUsage> Usage();
 
 		/** Outgoing packet loss for tests: to the host and to the guests alike. */
@@ -520,6 +563,14 @@ class Relay
 		void EndRevokedSessions(Deferred &d);
 		/** Counts a session's connected time to its key. */
 		void CountTime(Session &s, uint64_t now_ms);
+		/** Unix seconds, from RelayConfig::clock or the system. */
+		uint64_t WallClock() const;
+		/** An account's bytes to the guests this month; a count of an earlier month starts over. */
+		uint64_t &MonthBytes(RelayKeyUsage &u);
+		/** Whether an account's sessions have sent their share for this month (RelayConfig::key_month_bytes). */
+		bool OverShare(const std::string &account);
+		/** Ends every session whose key has sent its share, and tells its host. */
+		void EndSessionsOverShare(Deferred &d);
 
 		// The gateway's thread
 		void OnWebMessage(uint64_t web_peer, const uint8_t *data, size_t size);
@@ -544,6 +595,8 @@ class Relay
 		std::map<std::string, RelayAccessKey> access; // by hash
 		std::set<std::string> revoked_ids;
 		std::map<std::string, RelayKeyUsage> usage;   // by hash
+		/** The calendar month now (RelayMonthOf()), read from the clock once per round. */
+		uint32_t month_now = 0;
 		/** Hellos of hosts worked on in the current second: each costs a key agreement. */
 		uint32_t handshakes = 0;
 		uint64_t handshakes_second = 0;

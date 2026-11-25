@@ -15,6 +15,7 @@
 #include <QTimer>
 #include <QVariantMap>
 
+class QNetworkAccessManager;
 class Settings;
 class StreamSession;
 
@@ -51,10 +52,28 @@ class LiveScenes : public QObject
 	Q_PROPERTY(QVariantMap data READ data NOTIFY dataChanged)
 	/** A word about a scene's music that could not be played as chosen: scene -> text. */
 	Q_PROPERTY(QVariantMap musicNotes READ musicNotes NOTIFY musicNotesChanged)
-	/** The looks installed (scenepacks.h, Installed()); the app's own is not among them. */
+	/**
+	 * The looks installed (scenepacks.h, Installed()); the app's own is not among them. Each with
+	 * `locked`: it came with a membership and no valid supporter key is set (scenepacks::Usable()),
+	 * so it is listed but cannot be chosen.
+	 */
 	Q_PROPERTY(QVariantList looks READ looks NOTIFY lookChanged)
-	/** The look the scenes have: an installed pack's id, or "" for the app's own. */
+	/**
+	 * The project's looks released so far (server/looks/psrpt_looks.php): id, name, version,
+	 * size, previewUrl, installed, update (a newer one than the installed), busy (being fetched),
+	 * owned (a code redeemed here covers it), locked (the installed one is locked, as in looks),
+	 * shopUrl (its item on Ko-fi, or the shop).
+	 */
+	Q_PROPERTY(QVariantList storeLooks READ storeLooks NOTIFY storeChanged)
+	/** Why the project's looks could not be listed or fetched; empty when all is well. */
+	Q_PROPERTY(QString storeProblem READ storeProblem NOTIFY storeChanged)
+	/**
+	 * The look the scenes have: an installed pack's id, or "" for the app's own. Also "" while the
+	 * chosen one is locked: it stays chosen (lockedLook) and comes back by itself with a valid key.
+	 */
 	Q_PROPERTY(QString look READ look NOTIFY lookChanged)
+	/** The chosen look while it is locked, {id, name}; empty when the chosen look is in use. */
+	Q_PROPERTY(QVariantMap lockedLook READ lockedLook NOTIFY lookChanged)
 	/** What the scenes are drawn with: colors (every role), background (file URL or ""). */
 	Q_PROPERTY(QVariantMap theme READ theme NOTIFY lookChanged)
 
@@ -92,7 +111,14 @@ class LiveScenes : public QObject
 		QVariantMap musicNotes() const { return music_notes; }
 		QVariantList looks() const;
 		QString look() const;
+		QVariantMap lockedLook() const;
 		QVariantMap theme() const;
+		/**
+		 * Checks again whether the looks of a membership may be used (a valid supporter key, and
+		 * which looks were bought here): at start, when the key changes or a code brings looks, and
+		 * every hour, so that a key that runs out while the app is open takes effect.
+		 */
+		void CheckSupporter();
 		/** Gives the scenes a look ("" for the app's own). */
 		Q_INVOKABLE void setLook(const QString &id);
 		/** Asks for a .psrptpack file and installs it; gives why not, or "" when it worked (or was cancelled). */
@@ -100,8 +126,19 @@ class LiveScenes : public QObject
 		/** Installs a .psrptpack file; gives why not, or "". */
 		Q_INVOKABLE QString installLookFile(const QString &path);
 		Q_INVOKABLE void removeLook(const QString &id);
+		QVariantList storeLooks() const;
+		QString storeProblem() const { return store_problem; }
+		/** Asks the project for its looks again. */
+		Q_INVOKABLE void refreshStore();
+		/**
+		 * Fetches one of the project's looks, installs it and uses it: as this installation when a
+		 * code redeemed here covers it, with the supporter key otherwise.
+		 */
+		Q_INVOKABLE void installStoreLook(const QString &id);
 		/** The look's background for the OBS pages; empty with none. */
 		QByteArray LookBackground(QByteArray *type) const;
+		/** The look's face for the scenes' headings, for the OBS pages; empty when it has none for them. */
+		QByteArray LookFont(QByteArray *type) const;
 		/** A scene's own track: the look's, or the app's ("builtin"); type: its media type. */
 		QByteArray BuiltinMusic(const QString &scene, QByteArray *type) const;
 		/** A setting, for SceneMusic. */
@@ -142,15 +179,26 @@ class LiveScenes : public QObject
 		void valuesChanged();
 		void musicNotesChanged();
 		void lookChanged();
+		void storeChanged();
 
 	private:
 		void Store(const QString &key, const QVariant &value);
 		void Refresh();
 		void UpdateTimer();
 		void BuildQr(const QString &url);
+		/** The chosen look as Installed() lists it, or empty (none chosen, or gone). */
+		QVariantMap ChosenLook() const;
 
 		Settings *settings;
+		/** As CheckSupporter() last found them: a valid supporter key is set, the looks bought here. */
+		bool supporter_valid = false;
+		QStringList looks_redeemed;
+		QTimer supporter_timer;
 		QQmlPropertyMap map;
+		QNetworkAccessManager *store_net = nullptr;
+		QVariantList store_list;
+		QString store_problem;
+		QSet<QString> store_busy;
 		QVariantMap music_notes;
 		class SceneMusic *music = nullptr;
 		QPointer<StreamSession> session;
@@ -176,6 +224,10 @@ class LiveScenes : public QObject
 		QVariantList qr_rows;
 		QVariantMap qml_data;
 		QByteArray page_json;
+		/** The look's face on the headings (theme()): its font, loaded once; -1 with none. */
+		mutable QString face_key;
+		mutable QString face_family;
+		mutable int face_font_id = -1;
 };
 
 #endif // CHIAKI_LIVESCENES_H

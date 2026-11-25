@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
 // The public rooms as the page lists them (web/js/rooms.js): the app's four orders,
-// full rooms last whatever the order, and before that the rooms a browser can join.
+// full rooms last whatever the order, and before that the rooms a browser can join;
+// among those, supporters' rooms first.
 // Run: node --test test/web
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { filterRooms } from '../../web/js/rooms.js';
+import { fetchRooms, filterRooms } from '../../web/js/rooms.js';
 
 function room(title, players, max, since, extra = {}) {
   return { title, game: '', host: 'H', lang: 'en', console: 'ps5', players, max, since, full: players >= max, web: true,
@@ -35,4 +36,33 @@ test('the four orders of the app, full rooms last', () => {
 test('the filters still apply', () => {
   assert.deepEqual(filterRooms(rooms, { hideFull: true }).map((r) => r.title), ['b', 'a', 'c', 'app only']);
   assert.deepEqual(filterRooms(rooms, { search: 'app' }).map((r) => r.title), ['app only']);
+});
+
+test('supporters\' rooms first among the ones a browser can join, in every order; full rooms still last', () => {
+  const withSupporters = [
+    ...rooms,
+    room('supporter', 1, 6, 5, { supporter: true }),
+    room('supporter, app only', 1, 6, 5, { supporter: true, web: false }),
+    room('supporter, full', 4, 4, 5, { supporter: true }),
+  ];
+  const titles = (sort) => filterRooms(withSupporters, { sort }).map((r) => r.title);
+  assert.deepEqual(titles(0), ['supporter', 'b', 'a', 'c', 'supporter, app only', 'app only', 'supporter, full', 'full']);
+  assert.deepEqual(titles(3), ['supporter', 'c', 'a', 'b', 'supporter, app only', 'app only', 'supporter, full', 'full']);
+  // without supporters the order is the one of before
+  assert.deepEqual(filterRooms(rooms, { sort: 0 }).map((r) => r.title), ['b', 'a', 'c', 'app only', 'full']);
+});
+
+test('a room is a supporter\'s only when the list says true', async () => {
+  const listed = (extra) => ({ id: '0123456789abcdef', title: 'T', lang: 'en', game: '', host: 'H', players: 1, max: 4, policy: 'ask',
+    control: 'all', web: true, invite: 'psrpt://-/AAAAAAAAAAAAAAAAAAAAAA', proto: 0, since: 1, ...extra });
+  const before = globalThis.fetch;
+  globalThis.fetch = async () => ({ json: async () => ({ v: 1, ok: true, poll: 15000, rooms: [
+    listed({ supporter: true }), listed({ supporter: 1 }), listed({ supporter: 'true' }), listed({}),
+  ] }) });
+  try {
+    const { rooms: read } = await fetchRooms('https://example.org/psrpt_rooms.php');
+    assert.deepEqual(read.map((r) => r.supporter), [true, false, false, false]);
+  } finally {
+    globalThis.fetch = before;
+  }
 });

@@ -26,6 +26,19 @@ namespace CoPlayRooms
 QString DefaultUrl();
 
 /**
+ * The project's own list, next to its meeting point (PSRPT_SERVER_BASE), whatever the
+ * environment or the settings say.
+ */
+QString ProjectUrl();
+
+/**
+ * Whether an address is the project's own list: the only one a supporter key goes to, as the
+ * room links only ever go to the project's (supporter::LinksUrl). Another list could use the key
+ * on the project's relay and room links.
+ */
+bool IsProjectList(const QString &url);
+
+/**
  * The list a setting names: empty is the built-in one, "off" is none (an empty
  * result), "example.org/rooms.php" gets https:// in front. Empty as well for what
  * is no address.
@@ -64,7 +77,10 @@ class CoPlayRoomList : public QObject
 
 		/** Reads the list from the server the setting names. */
 		void Refresh(const QString &setting);
-		/** Each room: id, title, lang, game, host, players, max, policy, control, web, invite, proto, titleId, cover, since, full, compatible. */
+		/**
+		 * Each room: id, title, lang, game, host, players, max, policy, control, web, invite, proto, titleId, cover, since,
+		 * full, compatible, supporter (its host supports the project: the list checked the key).
+		 */
 		QVariantList Rooms() const { return rooms; }
 		int GetState() const { return state; }
 		QString Error() const { return error; }
@@ -147,6 +163,12 @@ class CoPlayRoomAnnouncer : public QObject
 		 * or an empty one for a player without a picture. Sent when they change.
 		 */
 		void SetFaces(const QList<QByteArray> &faces);
+		/**
+		 * The host's supporter key (docs/supporters.md): sent with each announcement while it is
+		 * valid, and only to the project's own list (IsProjectList), which then shows a heart next
+		 * to the room and lists it first. Any other list never gets it.
+		 */
+		void SetSupporterKey(const QString &key);
 
 	signals:
 		void Changed();
@@ -161,6 +183,8 @@ class CoPlayRoomAnnouncer : public QObject
 		QString url;
 		QString id;
 		QString token;
+		/** Empty unless the list is the project's own. */
+		QString supporter_key;
 		Room room;
 		bool have_room = false;
 		bool listed = true;

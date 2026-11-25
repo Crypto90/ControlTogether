@@ -109,6 +109,8 @@ static void Usage()
 		"      --face A.jpg        the host's picture for the list (a JPEG of at most 128x128); the\n"
 		"                          guests' own pictures go along where they are such JPEGs too,\n"
 		"                          the others show their initial there\n"
+		"      --supporter KEY     send a supporter key with the room, as the app does with the\n"
+		"                          project's own list: a list with its public key shows a heart\n"
 		"      --policy ask|watch|open  who gets in (default open); \"ask\" lets each one in\n"
 		"                          after --admit-after seconds, or refuses with --refuse\n"
 		"      --admit-after N     seconds before a guest that knocks is let in (default 3)\n"
@@ -163,7 +165,7 @@ struct Options
 	bool guests_may_sleep = false;
 	bool no_streams = false;
 	bool talk = false;
-	std::string room_title, rooms, lang = "en", game = "Simulator", policy = "open", title_id, cover, preview, face;
+	std::string room_title, rooms, lang = "en", game = "Simulator", policy = "open", title_id, cover, preview, face, supporter;
 	int admit_after = 3;
 	bool refuse = false;
 	int max_guests = 4;
@@ -228,6 +230,7 @@ static bool ParseOptions(int argc, char **argv, Options &o)
 		else if(a == "--cover") { if(!value(o.cover)) return false; }
 		else if(a == "--preview") { if(!value(o.preview)) return false; }
 		else if(a == "--face") { if(!value(o.face)) return false; }
+		else if(a == "--supporter") { if(!value(o.supporter)) return false; }
 		else if(a == "--policy") { if(!value(o.policy)) return false; }
 		else if(a == "--admit-after") { if(!value(v)) return false; o.admit_after = std::atoi(v.c_str()); }
 		else if(a == "--refuse") o.refuse = true;
@@ -862,6 +865,8 @@ static int RunHost(const Options &o)
 				{ "web", host.WebGuestsOn() ? "1" : "0" }, { "invite", EncodeInvite(listed_invite) },
 				{ "proto", std::to_string(kProtocolVersion) },
 				{ "title_id", o.title_id }, { "cover", o.cover } });
+			if(!o.supporter.empty())
+				fields.push_back({ "supporter", o.supporter });
 		}
 		HttpRequest request;
 		request.url = o.rooms;

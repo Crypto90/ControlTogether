@@ -66,11 +66,16 @@ and a switch for all sounds; **Wait during Be right back**; hidden words.
   text) is the wide card of the design "Alert on stream"; every other alert is its kind's
   own card of "All alerts", with its emblem and colour (`gui/src/qml/scenes/StreamAlert.qml`,
   for OBS `gui/res/overlay/alerts.js`, `http://localhost:9412/alerts`).
+- **A look dresses them**: the look of the stream scenes (**Settings → Stream scenes →
+  Look**) gives the cards its colours and may bring its own alert sounds, how cards come and
+  go and what flies around them, in the app's stream and in OBS alike (see
+  [stream scenes](stream-scenes.md), "Alerts in a look").
 - **Sounds**: `gui/res/sounds/*.flac`, made by `scripts/sounds/make_alert_sounds.py` (see
   `gui/res/sounds/NOTICE.md`). Decoded with FFmpeg (`sounddecoder.cpp`) into the stream's
   mix, played here with Qt Multimedia when the alerts show on this screen too or for a Test
   or a slider. The OBS page plays them itself (`/alerts/sound/<kind>`, by kind only) at the
-  level the app sends; tick "Control audio via OBS".
+  level the app sends; tick "Control audio via OBS". "The app's" sound is the look's where
+  the look in use brings one.
 - **Chat sound**: a soft sound for new messages in Twitch's chat and the room's chat, never
   for one's own, at most one every 1.5 s. On by default, here only; **Also on stream** (off
   by default) puts it into the stream and the OBS alerts page.

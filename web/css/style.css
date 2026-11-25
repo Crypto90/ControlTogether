@@ -1151,6 +1151,25 @@ h3 {
   white-space: nowrap;
 }
 
+/* A supporter's room: the title, then a heart that the ellipsis never takes */
+.room-title.supporter {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.room-title-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.room-heart {
+  flex: none;
+  font-size: 15px;
+  color: #ff8a87;
+}
+
 .room-sub,
 .head-sub {
   margin: 0;

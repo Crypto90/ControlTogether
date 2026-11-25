@@ -335,6 +335,20 @@ static uint64_t UnixSeconds()
 		std::chrono::system_clock::now().time_since_epoch()).count());
 }
 
+uint32_t RelayMonthOf(uint64_t unix_seconds)
+{
+	// The civil date of a day since 1970 (proleptic Gregorian), without the C library's time zones
+	const int64_t z = static_cast<int64_t>(unix_seconds / 86400) + 719468;
+	const int64_t era = z / 146097;
+	const unsigned doe = static_cast<unsigned>(z - era * 146097);
+	const unsigned yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+	const unsigned doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+	const unsigned mp = (5 * doy + 2) / 153;
+	const unsigned m = mp < 10 ? mp + 3 : mp - 9;
+	const int64_t y = static_cast<int64_t>(yoe) + era * 400 + (m <= 2);
+	return static_cast<uint32_t>(y * 100 + m);
+}
+
 Relay::Relay(const RelayConfig &config_in, const RelayCallbacks &callbacks)
 	: config(config_in), callbacks(callbacks)
 {
@@ -343,6 +357,64 @@ Relay::Relay(const RelayConfig &config_in, const RelayCallbacks &callbacks)
 	for(const RelayAccessKey &k : config.access_keys)
 		access[k.hash] = k;
 	revoked_ids = std::set<std::string>(config.revoked_supporter_ids.begin(), config.revoked_supporter_ids.end());
+	// What the keys sent this month before this start: the share counts across restarts
+	month_now = RelayMonthOf(WallClock());
+	for(const RelayKeyUsage &before : config.month_before)
+	{
+		if(before.account.empty() || before.month != month_now)
+			continue;
+		RelayKeyUsage &u = usage[before.account];
+		u.account = before.account;
+		u.month = before.month;
+		u.month_bytes_to_guests = before.month_bytes_to_guests;
+	}
+}
+
+uint64_t Relay::WallClock() const
+{
+	return config.clock ? config.clock() : UnixSeconds();
+}
+
+uint64_t &Relay::MonthBytes(RelayKeyUsage &u)
+{
+	if(u.month != month_now)
+	{
+		u.month = month_now;
+		u.month_bytes_to_guests = 0;
+	}
+	return u.month_bytes_to_guests;
+}
+
+bool Relay::OverShare(const std::string &account)
+{
+	if(!config.key_month_bytes || account.empty())
+		return false;
+	auto it = usage.find(account);
+	return it != usage.end() && MonthBytes(it->second) >= config.key_month_bytes;
+}
+
+void Relay::EndSessionsOverShare(Deferred &d)
+{
+	if(!config.key_month_bytes)
+		return;
+	pending_trunks.erase(std::remove_if(pending_trunks.begin(), pending_trunks.end(),
+		[&](const PendingTrunk &p) { return OverShare(p.access); }), pending_trunks.end());
+	std::vector<Session *> ended;
+	for(auto &s : sessions)
+	{
+		if(s->trunk_id && OverShare(s->access))
+			ended.push_back(s.get());
+	}
+	for(Session *s : ended)
+	{
+		// As with a revoked key, and why: apps built before the share read no further than the type
+		const std::vector<uint8_t> m = { static_cast<uint8_t>(TrunkMessage::Revoked),
+			static_cast<uint8_t>(TrunkRefusal::KeyOverShare) };
+		SendTrunk(*s, m);
+		SendTrunk(*s, m);
+		d.logs.push_back("An access key has sent its share for this month: the session that used it ends");
+		EndSession(s);
+	}
 }
 
 Relay::~Relay()
@@ -416,7 +488,8 @@ void Relay::EndRevokedSessions(Deferred &d)
 	}
 	for(Session *s : ended)
 	{
-		std::vector<uint8_t> m(1, static_cast<uint8_t>(TrunkMessage::Revoked));
+		const std::vector<uint8_t> m = { static_cast<uint8_t>(TrunkMessage::Revoked),
+			static_cast<uint8_t>(TrunkRefusal::KeyRefused) };
 		SendTrunk(*s, m);
 		SendTrunk(*s, m);
 		d.logs.push_back("An access key was revoked: the session that used it ends");
@@ -472,7 +545,7 @@ void Relay::CountTime(Session &s, uint64_t now_ms)
 		const uint64_t ms = ElapsedMs(now_ms, s.counted_ms);
 		u.seconds += ms / 1000;
 		s.counted_ms += ms - ms % 1000;
-		u.last_used = UnixSeconds();
+		u.last_used = WallClock();
 	}
 	else
 		s.counted_ms = now_ms;
@@ -628,7 +701,11 @@ void Relay::SendRaw(Peer &p, const uint8_t *data, size_t size)
 {
 	bytes_to_guests += size;
 	if(p.session && !p.session->access.empty())
-		usage[p.session->access].bytes_to_guests += size;
+	{
+		RelayKeyUsage &u = usage[p.session->access];
+		u.bytes_to_guests += size;
+		MonthBytes(u) += size;
+	}
 	if(p.web_peer)
 	{
 		if(web)
@@ -906,10 +983,11 @@ void Relay::HandleTrunkHello(const uint8_t *data, size_t size, const Address &fr
 		std::vector<uint8_t> body;
 		ByteWriter w(body);
 		w.Bytes(nonce.data(), nonce.size());
-		w.U8(static_cast<uint8_t>(reason));
+		w.U8(static_cast<uint8_t>(OlderAppsRefusal(reason)));
 		w.U8(kRelayVersion);
 		w.U8(kProtocolVersion);
 		w.Str8(config.version);
+		w.U8(static_cast<uint8_t>(reason)); // in full, for the apps that know it
 		std::vector<uint8_t> packet;
 		if(SealHandshakePacket(welcome_key_here, kRelayRefuse, body.data(), body.size(), packet))
 			socket.SendTo(packet.data(), packet.size(), from);
@@ -942,9 +1020,15 @@ void Relay::HandleTrunkHello(const uint8_t *data, size_t size, const Address &fr
 	// Only whom the owner lets in: every host with the link, or one with a key that is valid now
 	TrunkRefusal refusal = TrunkRefusal::KeyNeeded;
 	std::string account;
-	if(!Admit(key, UnixSeconds(), account, refusal))
+	if(!Admit(key, WallClock(), account, refusal))
 	{
 		refuse(refusal);
+		return;
+	}
+	// A key that has sent its share for this month waits for the next one
+	if(OverShare(account))
+	{
+		refuse(TrunkRefusal::KeyOverShare);
 		return;
 	}
 	// One sharing session per key at a time; the same session coming back keeps its place
@@ -1053,7 +1137,7 @@ Relay::Session *Relay::TakeTrunk(const PendingTrunk &p, const Address &from, uin
 	{
 		RelayKeyUsage &u = usage[p.access];
 		u.account = p.access;
-		u.last_used = UnixSeconds();
+		u.last_used = WallClock();
 	}
 	// What else this host asked for is of no use now
 	pending_trunks.erase(std::remove_if(pending_trunks.begin(), pending_trunks.end(),
@@ -1518,6 +1602,10 @@ void Relay::Tick(uint64_t now_ms, Deferred &d)
 		stun.SetServers(servers);
 	}
 	stun.Tick(socket, now_ms);
+
+	// A new month gives every key its share again; a session that sent its share ends
+	month_now = RelayMonthOf(WallClock());
+	EndSessionsOverShare(d);
 
 	std::vector<Session *> gone_sessions;
 	for(auto &s : sessions)

@@ -145,7 +145,8 @@ psrpt-relay key revoke alex                 # take it back
 once, when it is made. A relay that runs reads the file again within two seconds
 when it changes: a new key works at once, a revoked one ends the session that uses
 it at once (its host is told, its guests are let go), and one that ran out lets no
-new session in. What each key used is counted in `usage.txt`.
+new session in. What each key used is counted in `usage.txt`; with `--key-month-gb N`
+a key that has sent N GB to its guests this month gets no relay until the 1st.
 
 `--open` lets every host in that has the relay's link, without a key: for a relay
 meant for anybody. The link alone does not tell anybody else's sessions: each
@@ -167,13 +168,14 @@ Running a relay for others, such as the project's relay for supporters, is in
 | `--supporter-key KEY` | Also takes hosts with a signed supporter key of the project, checked with the project's public key `KEY` (or `$PSRPT_SUPPORTER_PUBKEY`). Only for the project's relay: see [relay-operator.md](relay-operator.md). |
 | `--max-sessions N` | Hosts at once. Default 32. |
 | `--max-guests N` | Guests at once, of all hosts together. Default 64. |
+| `--key-month-gb N` | A fair-use share per access key: once the sessions of one key have sent N GB to their guests in a calendar month (UTC), it gets no relay until the 1st of the next; the session that crosses it ends. Counted in `usage.txt`, across restarts. Default 0: no share. See [relay-operator.md](relay-operator.md#a-share-per-key-and-month). |
 | `--new-identity` | A new identity: every link made before stops working, also those with keys. |
 | `--stun LIST` | STUN servers (`host:port`, separated by commas), or `off`. Default: the ones the app asks. |
 | `--version` | Print the version and the protocol it speaks. |
 | `key add LABEL [--days N \| --expires DATE]` | A new access key, kept as its hash; prints the link with it and stops. |
-| `key list` | The keys: label, added, expiry, last use, sessions, hours, traffic to the guests. |
+| `key list` | The keys: label, added, expiry, last use, sessions, hours, traffic to the guests, and this month's traffic against the share. |
 | `key revoke LABEL` | Takes back the keys with that label (or that key) and stops. |
-| `key revoke ID` | Takes back the signed supporter key with that id (16 hex digits): written to `revoked.txt`. |
+| `key revoke ID` | Takes back the signed supporter key with that id (16 hex digits): written to `revoked.txt`. The relay also reads `revoked-shared.txt` next to it, where the project's relay fetches the project's list. |
 | `link` | Prints the relay's link without a key and stops. |
 
 ## Good to know
@@ -216,6 +218,7 @@ Running a relay for others, such as the project's relay for supporters, is in
 | Connecting to your relay… (for long) | The relay does not run, or UDP port 9410 does not reach it, or the link is of another relay (or one that made a new identity). Check the firewall and the router or cloud in front of it, and that the address in the link is right. |
 | needs an access key | The link has none, and the relay takes only hosts with one. Ask whoever runs it for a link with a key. |
 | did not accept this access key | The key is not (or no longer) one of the relay's: revoked, or from another relay. Ask for a new link. |
+| used its share for this month | The relay gives each key a share a month (`--key-month-gb`), and this one has used it. It works again from the 1st (UTC). |
 | it is of another version | Download the relay of your app's version. |
 | it serves another sharing session | Another app shares through this relay right now. |
 | its name … cannot be found | The name in the link does not resolve. Check it, or use the address. |

@@ -10,14 +10,44 @@ taken away from anybody without one.
 | | What | Where |
 |---|---|---|
 | ♥ | A heart next to your name in every session, for everybody to see | everywhere you play |
-| Relay | The project's relay, for when your upload is too small for all your friends | Settings → Network & invites → Relay |
+| Supporter rooms first | Your public rooms come first in the room list, with a ♥ next to them | Join → Public rooms, and the page for web browsers |
+| Relay | The project's relay, for when your upload is too small for all your friends (fair use: 500 GB to your friends a month, about 25 hours with three at PS5 quality; beyond it they join your computer directly until the 1st) | Settings → Network & invites → Relay |
 | Room link | `https://play.gamernova.net/#r=yourname`: one address that always leads to the session you host, whatever invite it has | Settings → Supporter |
-| Looks | Every look for the stream scenes: colours, a background and music of their own, in your stream and in OBS (each can also be bought on its own) | Settings → Stream scenes → Look |
+| Room link in your stream | Play with us and the other scenes show your room link with its QR code: viewers scan it and land in your session | by itself, while you host |
+| Looks | Every look of the project for the stream scenes while your membership runs, installed in the app with one click, and a new one every week: colours, a background and music of their own, in your stream and in OBS. Each can also be bought on its own, and a look bought stays yours for good | Settings → Stream scenes → Look → From the project |
+| The app's name off your scenes | PSRemotePlayTogether and its icon in the corner of the scenes, if you like them gone | Settings → Stream scenes → Look |
 | Credits | Your name in the credits if you like, and polls about what comes next | Ko-fi |
 
+On Ko-fi there are three ways to support: **Supporter** (4 € a month, or 40 € for a
+year), **Streamer** (9 € a month, with a look made just for you once a year and your
+wishes first) and **Venue** (29 € a month, for LAN cafés and events: a key and a room
+link for each of up to 4 consoles, and help with the automation). Every one of them
+comes with a supporter key; what the key does is the same for all.
+
 The key goes into **Settings → Supporter**. The app checks it there, by itself:
-nothing is sent anywhere to check it. It runs out on the date it shows; the next
-month's support brings the next key, which keeps your room link.
+nothing is sent anywhere to check it.
+
+### Getting and keeping your key
+
+Right after your first payment on Ko-fi the project's website e-mails you a **code**
+(`XXXX-XXXX-XXXX-XXXX`). Enter it under **Settings → Supporter**, where the key goes
+(or under **Settings → Stream scenes → Look → Redeem a code**): your app redeems it at
+the project's server and puts your supporter key in place. You wait for nobody.
+
+- **It renews by itself.** A key runs a month (until the 8th of the next month). While
+  your membership runs, your app fetches the next key on its own, a few days before the
+  old one runs out; the Supporter page says "The key renews by itself while your
+  membership runs". Your id stays the same, and with it your room link.
+- **On up to three computers** with the same code. A **Venue** membership has a key
+  for each of up to 4 consoles: each computer that enters the code gets its own.
+- **Cancelling** on Ko-fi takes nothing away at once: the key works until its date, and so
+  do the looks it installed; the Supporter page then says that your membership has ended. Come back within 90 days
+  and you keep your id and your room link; enter the code again if you got a new one.
+- **A key typed in by hand** (one the project sent you itself) stays as it is: the app
+  never renews or replaces it.
+- The app sends the code and a token of its own (32 random bytes, made once, never
+  shown) only to the project's server, never to another one. The server keeps no
+  e-mail address: it finds your membership again by a keyed hash of it.
 
 ### The room link
 
@@ -30,11 +60,41 @@ join** on the Host page you let each one in. One name at a time: taking another
 one frees the first. After your support ends, the link says so, and the name stays
 yours for 90 days.
 
+### The project's looks
+
+**Settings → Stream scenes → Look → From the project** lists the project's looks
+that are not in your app yet (and newer versions of those that are). As a supporter
+you install one with a click: your app fetches it from the project's server with your
+key (`server/looks/psrpt_looks.php`), which checks the key as the room links do and
+keeps nothing about you but a count for the day's limit. A new look comes every week;
+it shows up there by itself. Without a key the same list leads to each look's item on
+Ko-fi; a look bought there comes as a code (see [Bought on
+Ko-fi](stream-scenes.md#bought-on-ko-fi)). The app sends the key only to the project's
+own server, never to another one.
+
+The looks you installed with your key work **while your membership runs**: while a valid
+supporter key is in Settings → Supporter. Once it has run out (or is removed), they stay
+installed and listed with a lock, your scenes and alerts show the app's own look, and
+the one you chose comes back by itself, without a new download, as soon as there is a
+valid key again. A look you also bought on its own (its code redeemed in this app) stays
+yours for good, and so does every look bought without a membership. The app knows this
+offline, from the stamp in each look (`licensee`) and the key's date.
+
 ### The heart
 
 A host shows the heart next to a player whose key it has checked, and next to its
 own name. Hosts and players with a version before 0.7.0 see no hearts. A build of
 somebody else (a fork) knows no supporters.
+
+### Supporter rooms first
+
+While you host a public room, your app sends your key with it to the project's
+room list, which checks it as the room links do. Your room then has a ♥ next to
+its title and comes first in the list, in the app and on the page for web
+browsers; full rooms still come last. The app sends the key only to the
+project's own list, never to one you set under **Settings → Network & invites →
+Public rooms**: there your room is listed as before, without the heart. The list
+keeps only that the key was valid, never the key itself.
 
 ## How the keys work
 
@@ -47,8 +107,9 @@ payload:   {"v":1,"id":"<16 hex digits>","exp":<Unix seconds>}
 signature: Ed25519 (RFC 8032) over the payload's bytes
 ```
 
-The app (`coplay/include/coplay/supporter.h`), the relay and the room links
-(`server/links/psrpt_links.php`, PHP's sodium) check the same way; the tests hold
+The app (`coplay/include/coplay/supporter.h`), the relay, the room links
+(`server/links/psrpt_links.php`, PHP's sodium) and the room list
+(`server/rooms/psrpt_rooms.php`) check the same way; the tests hold
 all of them to the same key (`supporter_key_matches_a_known_signature`). The id
 says who it is and stays the same in every renewed key; `exp` says until when.
 The public key is built into the app (`PSRPT_SUPPORTER_PUBKEY`) and set on the
@@ -67,10 +128,59 @@ build/coplay/supporter-keys new ~/PSRemotePlayTogether-supporter.key
 ```
 
 It prints the public key. It goes into the build (`-DPSRPT_SUPPORTER_PUBKEY=...`,
-the default in `CMakeLists.txt`), into `api/psrpt_links.config.php` on the
-website (`PSRPT_SUPPORTER_PUBKEY`) and into the relay's settings.
+the default in `CMakeLists.txt`), into `api/psrpt_links.config.php` and
+`api/psrpt_rooms.config.php` on the website (`PSRPT_SUPPORTER_PUBKEY`) and into
+the relay's settings.
 
-**A new supporter** (a monthly supporter on Ko-fi):
+**Every year: the pool.** Supporters get their keys without you, from keys you sign
+ahead at home: the private key never goes to the website. Ko-fi tells the website of
+every payment (its Ko-fi webhook, `api/psrpt_kofi.php`); a membership gets ids of the
+pool, its keys month by month (`server/looks/README.md`, "Memberships").
+
+```bash
+build/coplay/supporter-keys pool ~/PSRemotePlayTogether-supporter.key ~/psrpt-pool.txt --ids 300 --until 2027-12
+```
+
+It signs, for each of the ids, one key per month up to that month. Run it again with the
+same file to add ids or months: its lines stay, and keys that ran out long ago go. Never
+start a new file for the website: the memberships' ids would have no keys any more.
+
+Then put it on the website. **In the admin panel** (gamernova.net → Admin →
+PSRemotePlayTogether → Supporter key pool → *Upload the pool*): choose `~/psrpt-pool.txt`.
+The website checks the whole file before it replaces anything - every key signed with the
+project's key for its line, every id of its pool and every id it handed out still in it,
+and keys that reach at least as far as before - and refuses it otherwise, saying why (a
+new file with other ids, a file signed with another key, an older copy). It answers with
+the ids, how many are new, and the month the keys reach. One thing to know: until the hop
+between the website's proxy and its server is encrypted, the file crosses it unencrypted;
+scp does not.
+
+**Without the panel** (or on a server of your own): upload it over the old one with scp,
+owned by the web server's user (33 on the Docker servers). Nothing checks the file on this way:
+
+```bash
+scp ~/psrpt-pool.txt <you>@<server>:<site folder>/psrpt_looks_codes/pool.txt.new
+ssh <you>@<server> 'cd <site folder>/psrpt_looks_codes && chown 33:33 pool.txt.new && chmod 600 pool.txt.new && mv pool.txt.new pool.txt'
+```
+
+**Lost `~/psrpt-pool.txt`?** The website's `pool.txt` is its second copy. Download it back
+before you extend it, never start a new one:
+
+```bash
+scp <you>@<server>:<site folder>/psrpt_looks_codes/pool.txt ~/psrpt-pool.txt
+chmod 600 ~/psrpt-pool.txt
+```
+
+The file holds valid keys: keep your copy private. The website e-mails you, at most once a
+day, when fewer than 20 ids are left, when the keys reach less than two months ahead, or
+when a membership waits for an id; `php api/psrpt_looks.php pool` on the server says the
+same. Do the run each year well before the last month (and add ids when they run low).
+
+**By hand** (a supporter whose payment Ko-fi did not tell the website about, a gift):
+`php api/psrpt_kofi.php grant <their e-mail address> <tier> <days>` on the server makes a
+membership and prints its code to send them. `php api/psrpt_kofi.php member <e-mail
+address or Ko-fi name>` shows one, `revoke` ends it and withdraws its ids. A key outside
+the shop, made with the private key:
 
 ```bash
 build/coplay/supporter-keys issue ~/PSRemotePlayTogether-supporter.key --days 35
@@ -91,9 +201,16 @@ supporter.
 **Checking a key** somebody sends: `supporter-keys check <public key> <key>`.
 
 **Withdrawing a key** (it was shared publicly, a payment was taken back): put its id
-on a line of its own in the revocation file the room links and the relay read
-(`PSRPT_SUPPORTER_REVOKED`). The app does not read that list: a withdrawn key keeps
+on a line of its own in the revocation file the room links, the room list and the
+relay read (`PSRPT_SUPPORTER_REVOKED`, the website's `psrpt_links_data/revoked.txt`).
+The room links and the room list go by it at once; the project's relay fetches it every
+five minutes (docs/relay-operator.md). The app does not read that list: a withdrawn key keeps
 its heart until it runs out, which is never longer than its days.
+
+**Looks bought on Ko-fi** need nothing by hand either: the webhook e-mails each buyer a code
+([Bought on Ko-fi](stream-scenes.md#bought-on-ko-fi)). For a buyer whose e-mail got lost,
+and for a code to withdraw, the looks server has two commands (`issue` and `find`, in
+`server/looks/README.md`).
 
 ### What it does not do
 
@@ -101,5 +218,10 @@ its heart until it runs out, which is never longer than its days.
   show any heart it likes. The heart is a thank-you, not proof of anything. What
   costs real money (the relay's bandwidth, the room links' server) is checked on
   the project's servers.
-- Keys are not tied to an account, an e-mail address or a device. Somebody who
-  shares their key shares their extras; a key that turns up publicly is withdrawn.
+- Keys are not tied to an account or a device. The shop finds a membership again by a
+  keyed hash of the e-mail address of the Ko-fi payment, and never stores the address.
+  Somebody who shares their key or code shares their extras; a key that turns up
+  publicly is withdrawn (`revoke`).
+- A key fetches at most 60 looks a day from the project's server, and every look it
+  fetches carries the key's id. A look file that turns up in public names the key, which
+  is then withdrawn. The looks are not open source: see docs/stream-scenes.md.

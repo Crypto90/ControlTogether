@@ -18,6 +18,9 @@
 // how to install it. The project: https://github.com/Crypto90/PSRemotePlayTogether
 //
 // Reading (GET):
+//     ?v=1&revoked=1
+//   answer: text/plain, the ids of withdrawn supporter keys, one per line (PSRPT_SUPPORTER_REVOKED):
+//           the one list the project's relay and other servers fetch, so that a key is withdrawn in one place
 //     ?v=1&name=<name>
 //   answer: {"v":1,"ok":true,"name":"nico","live":true,"invite":"psrpt://...","web":"https://...#...","since":<Unix time>}
 //           {"v":1,"ok":true,"name":"nico","live":false} while nobody hosts on it
@@ -93,6 +96,7 @@ function psrpt_links_cors(): void
     }
 }
 
+/** @return never */
 function psrpt_links_answer(int $status, array $body): void
 {
     http_response_code($status);
@@ -249,6 +253,19 @@ if ($method !== 'POST') {
     if (($_GET['v'] ?? '1') !== '1') {
         psrpt_links_answer(400, ['ok' => false, 'error' => 'these room links only know version 1 of the protocol']);
     }
+    if (($_GET['revoked'] ?? '') === '1') {
+        // Only well-formed ids leave: whatever else the file holds stays in it
+        $revoked_file = (string) psrpt_links_setting('PSRPT_SUPPORTER_REVOKED', PSRPT_SUPPORTER_REVOKED);
+        $lines = $revoked_file !== '' && is_file($revoked_file) ? (file($revoked_file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: []) : [];
+        $ids = array_values(array_unique(array_filter(array_map('trim', $lines), fn ($l) => (bool) preg_match('/^[0-9a-f]{16}$/', $l))));
+        http_response_code(200);
+        header('Content-Type: text/plain; charset=utf-8');
+        header('Cache-Control: no-store');
+        header('X-Content-Type-Options: nosniff');
+        psrpt_links_cors();
+        echo implode("\n", $ids) . ($ids ? "\n" : '');
+        exit;
+    }
     $name = psrpt_links_name($_GET['name'] ?? null);
     if ($name === null) {
         psrpt_links_answer(400, ['ok' => false, 'error' => 'a room link is 3 to 24 of a-z, 0-9 and -']);
@@ -328,7 +345,7 @@ if ($owned !== null && ($owned['name'] ?? '') !== $name) {
     $old_path = psrpt_links_path($dir, 'link', (string) $owned['name']);
     $old = psrpt_links_read($old_path);
     if ($old !== null && ($old['id'] ?? '') === $supporter['id']) {
-        @unlink($old_path);
+        @unlink($old_path); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - the data folder plus a sha256 hash and a fixed ending, never a name itself
     }
 }
 $since = $mine && ($link['invite'] ?? '') === $invite ? (int) ($link['since'] ?? time()) : time();

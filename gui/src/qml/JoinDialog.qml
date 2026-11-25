@@ -355,8 +355,9 @@ FocusScope {
                 (a, b) => a.since - b.since,
                 (a, b) => b.since - a.since,
             ][sort];
-            // Full rooms last, whatever the order
-            return list.sort((a, b) => (a.full === b.full ? by(a, b) : (a.full ? 1 : -1)));
+            // Full rooms last, whatever the order; before them, and among them, supporters' rooms first
+            const supporter = (r) => (r.supporter ? 1 : 0);
+            return list.sort((a, b) => (a.full === b.full ? (supporter(b) - supporter(a) || by(a, b)) : (a.full ? 1 : -1)));
         }
 
         /** What a room's game runs on, as its badge says; empty from an older host. */
@@ -1630,14 +1631,43 @@ FocusScope {
                                 Layout.alignment: Qt.AlignVCenter
                                 spacing: 4
 
-                                Text {
+                                RowLayout {
                                     Layout.fillWidth: true
-                                    elide: Text.ElideRight
-                                    textFormat: Text.PlainText
-                                    font.pixelSize: 16
-                                    font.weight: Font.ExtraBold
-                                    color: C.Theme.text
-                                    text: roomCard.modelData.title
+                                    spacing: 6
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        Layout.maximumWidth: implicitWidth
+                                        elide: Text.ElideRight
+                                        textFormat: Text.PlainText
+                                        font.pixelSize: 16
+                                        font.weight: Font.ExtraBold
+                                        color: C.Theme.text
+                                        text: roomCard.modelData.title
+                                    }
+
+                                    // Its host supports the project (the list checked the key): a heart, as next to names in a session
+                                    Text {
+                                        visible: !!roomCard.modelData.supporter
+                                        textFormat: Text.PlainText
+                                        font.pixelSize: 15
+                                        font.weight: Font.ExtraBold
+                                        color: "#ff8a87"
+                                        text: "♥"
+                                        Accessible.role: Accessible.StaticText
+                                        Accessible.name: qsTr("Hosted by a supporter of the project")
+                                        ToolTip.visible: heartHover.hovered
+                                        ToolTip.delay: 400
+                                        ToolTip.text: qsTr("Hosted by a supporter of the project")
+
+                                        HoverHandler {
+                                            id: heartHover
+                                        }
+                                    }
+
+                                    Item {
+                                        Layout.fillWidth: true
+                                    }
                                 }
 
                                 Text {

@@ -129,6 +129,8 @@ set(SOURCE_FILES
 	src/coplaymeet.cpp
 	src/coplayrooms.cpp
 	src/coplayrecent.cpp
+	include/coplayupnp.h
+	src/coplayupnp.cpp
 	include/qmlsvgprovider.h
 	src/qmlsvgprovider.cpp
 	include/systemdinhibit.h
@@ -204,7 +206,7 @@ target_compile_definitions(chiaki PRIVATE PSRPT_TWITCH_CLIENT_ID="${PSRPT_TWITCH
 # public half of its key pair, which "psrpt-relay link" prints at the end of its link. The Host page
 # offers it only with both; forks leave the address empty, or set their own.
 set(PSRPT_RELAY_ADDRESS "relay.gamernova.net:9410" CACHE STRING "host:port of the project's relay for supporters; empty: not offered")
-set(PSRPT_RELAY_IDENTITY "" CACHE STRING "The identity of the project's relay (the last part of its link); empty: not offered")
+set(PSRPT_RELAY_IDENTITY "FoLgF8nv4XGv1fZpf1NjW_EbN1ERLuo9bD20F1NO3D0" CACHE STRING "The identity of the project's relay (the last part of its link); empty: not offered")
 target_compile_definitions(chiaki PRIVATE PSRPT_RELAY_ADDRESS="${PSRPT_RELAY_ADDRESS}" PSRPT_RELAY_IDENTITY="${PSRPT_RELAY_IDENTITY}")
 # Nayuki's QR code generator (MIT): the code to the room on the Play with us scene
 target_include_directories(chiaki PRIVATE ${CMAKE_SOURCE_DIR}/third-party/qrcodegen)
@@ -215,6 +217,11 @@ target_link_libraries(chiaki PkgConfig::LIBPLACEBO placebo-libav-impl)
 
 target_link_libraries(chiaki chiaki-lib)
 target_link_libraries(chiaki coplay)
+# Opening the ports on the router while sharing (coplayupnp.h) uses miniupnpc, which chiaki-lib
+# links already; the headers of one built here (CHIAKI_LIB_MINIUPNPC_EXTERNAL_PROJECT) are only its own
+if(CHIAKI_LIB_MINIUPNPC_EXTERNAL_PROJECT)
+	target_include_directories(chiaki PRIVATE "${MINIUPNPC_PREFIX_INCLUDE_DIR}")
+endif()
 
 # This computer as the game source (docs/pc-source.md): the sound goes out as Opus
 find_package(Opus REQUIRED)
@@ -373,7 +380,16 @@ if(COPLAY_ENABLE_TESTS)
 	# Look packs for the stream scenes (test/scenepacks.cpp)
 	add_executable(scenepacks-test "${CMAKE_SOURCE_DIR}/test/scenepacks.cpp" include/scenepacks.h src/scenepacks.cpp)
 	target_include_directories(scenepacks-test PRIVATE include)
-	target_link_libraries(scenepacks-test Qt::Core Qt::Gui)
+	# coplay: supporter keys of the test's own, for the looks of a membership
+	target_link_libraries(scenepacks-test coplay Qt::Core Qt::Gui)
+	# Opening the ports on the router (test/coplayupnp.cpp); with test/upnp/fake_igd.py as the router
+	add_executable(coplayupnp-test "${CMAKE_SOURCE_DIR}/test/coplayupnp.cpp" include/coplayupnp.h src/coplayupnp.cpp)
+	target_include_directories(coplayupnp-test PRIVATE include)
+	# miniupnpc as chiaki-lib finds it
+	target_link_libraries(coplayupnp-test chiaki-lib)
+	if(CHIAKI_LIB_MINIUPNPC_EXTERNAL_PROJECT)
+		target_include_directories(coplayupnp-test PRIVATE "${MINIUPNPC_PREFIX_INCLUDE_DIR}")
+	endif()
 	# Pictures of the friends panel with the app's QML, without the app (test/friends-shot.sh)
 	add_executable(friends-shot "${CMAKE_SOURCE_DIR}/test/friends-shot.cpp" include/friends.h src/friends.cpp include/keystore.h src/keystore.cpp
 		include/chattext.h src/chattext.cpp include/coplaylinkpreview.h src/coplaylinkpreview.cpp src/qml/qml.qrc res/resources.qrc)

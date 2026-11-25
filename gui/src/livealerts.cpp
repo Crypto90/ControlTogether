@@ -3,11 +3,15 @@
 #include "livealerts.h"
 #include "livescenes.h"
 #include "livestream.h"
+#include "scenepacks.h"
 #include "settings.h"
 
 #include <QApplication>
+#include <QColor>
 #include <QDateTime>
 #include <QFileDialog>
+#include <QFont>
+#include <QFontDatabase>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -192,6 +196,10 @@ LiveAlerts::LiveAlerts(Settings *settings, LiveScenes *scenes, QObject *parent)
 #ifdef CHIAKI_HAVE_MULTIMEDIA
 	local = new LocalSounds(this);
 #endif
+	// A look dresses the alerts too, and a new one does so at once
+	LoadLook();
+	if(scenes)
+		connect(scenes, &LiveScenes::lookChanged, this, &LiveAlerts::LoadLook);
 	UpdatePage();
 }
 
@@ -332,7 +340,7 @@ void LiveAlerts::OnTwitchEvent(const QString &type, const QJsonObject &e)
 		kind = QStringLiteral("sub");
 		d["label"] = tr("Subscribed");
 		d["chip"] = Tier(e.value("tier").toString());
-		d["setLabel"] = tr("Subscribed · %1").arg(d["chip"].toString());
+		d["setLabelTail"] = QStringLiteral(" · ") + d["chip"].toString();
 		d["name"] = name();
 		d["detail"] = tr("First month – welcome aboard");
 		d["count"] = 1;
@@ -342,7 +350,8 @@ void LiveAlerts::OnTwitchEvent(const QString &type, const QJsonObject &e)
 		kind = QStringLiteral("resub");
 		const int months = e.value("cumulative_months").toInt(1);
 		const int streak = e.value("streak_months").toInt(0);
-		d["label"] = tr("Resub · %1 months").arg(months);
+		d["label"] = tr("Resub");
+		d["labelTail"] = QStringLiteral(" · ") + tr("%1 months").arg(months);
 		d["chip"] = Tier(e.value("tier").toString());
 		d["name"] = name();
 		d["detail"] = streak > 1 ? tr("%1 months in a row").arg(streak) : tr("%1 months").arg(months);
@@ -395,7 +404,9 @@ void LiveAlerts::OnTwitchEvent(const QString &type, const QJsonObject &e)
 		kind = QStringLiteral("points");
 		const QJsonObject reward = e.value("reward").toObject();
 		const int cost = reward.value("cost").toInt(0);
-		d["label"] = cost > 0 ? tr("Channel points · %1").arg(cost) : tr("Channel points");
+		d["label"] = tr("Channel points");
+		if(cost > 0)
+			d["labelTail"] = QStringLiteral(" · %1").arg(cost);
 		QString title = reward.value("title").toString();
 		if(title.isEmpty())
 			title = reward.value("type").toString().replace(QLatin1Char('_'), QLatin1Char(' '));
@@ -595,22 +606,18 @@ void LiveAlerts::Push(const QString &kind, QVariantMap d)
 	if(!k || !map.value(kind + QStringLiteral("_on")).toBool())
 		return;
 	d["kind"] = kind;
+	// The label's words, which a look's skin may put its own in place of (Dress()); counts stay
+	d["labelWords"] = d.value("label");
 	d["id"] = static_cast<qulonglong>(++serial);
 	if(test_next)
 		d["test"] = true;
-	d["color"] = QString::fromLatin1(k->color);
-	d["color2"] = QString::fromLatin1(k->color2);
-	d["ink"] = QString::fromLatin1(k->ink);
+	Dress(d);
 	d["icon"] = QString::fromLatin1(k->icon);
 	d["face"] = QString::fromLatin1(k->face);
 	d["emblem"] = QString::fromLatin1(k->emblem);
-	d["bar1"] = QString::fromLatin1(k->bar1);
-	d["bar2"] = QString::fromLatin1(k->bar2);
 	// Something to read (a resub's or a cheer's message, a reward's text): the wide card of
 	// "Alert on stream"; everything else: the kind's own card of "All alerts"
 	d["wide"] = !d.value("message").toString().isEmpty();
-	if(!d.contains("setLabel"))
-		d["setLabel"] = d.value("label");
 	d["seconds"] = std::clamp(map.value(kind + QStringLiteral("_seconds")).toInt(), 2, 30);
 	const QString who = d.value("name").toString();
 	d["initial"] = who.isEmpty() ? QStringLiteral("?") : who.left(1).toUpper();
@@ -714,7 +721,147 @@ void LiveAlerts::UpdatePage()
 	// Chat sounds that go to the stream: the page plays each new one once
 	o["chatSounds"] = chat_count;
 	o["chatVolume"] = Level(QStringLiteral("chat"));
+	// How the cards look and move: the look's, or the app's own; the skin's files from this server
+	QVariantMap page_style = look_style;
+	QVariantMap page_skin = page_style.value(QStringLiteral("skin")).toMap();
+	if(page_skin.value(QStringLiteral("on")).toBool())
+	{
+		page_skin[QStringLiteral("base")] = QStringLiteral("/alerts/skin/");
+		if(!page_skin.value(QStringLiteral("fontFamily")).toString().isEmpty())
+		{
+			page_skin[QStringLiteral("fontFamily")] = QStringLiteral("PSRPT Skin");
+			page_skin[QStringLiteral("fontUrl")] = QStringLiteral("/alerts/skin/font?v=") + QString::fromLatin1(QUrl::toPercentEncoding(page_skin.value(QStringLiteral("v")).toString()));
+		}
+	}
+	page_style[QStringLiteral("skin")] = page_skin;
+	o["style"] = QJsonObject::fromVariantMap(page_style);
 	page_json = QJsonDocument(o).toJson(QJsonDocument::Compact);
+}
+
+// ------------------------------------------------------------------ the look
+
+void LiveAlerts::LoadLook()
+{
+	const QString id = scenes ? scenes->look() : QString();
+	const QVariantMap look = id.isEmpty() ? QVariantMap() : scenepacks::Look(scenepacks::Folder(), id);
+	const QByteArray key = QJsonDocument(QJsonObject::fromVariantMap(look)).toJson(QJsonDocument::Compact);
+	if(!look_key.isNull() && key == look_key)
+		return;
+	look_key = key;
+	const bool on = !look.isEmpty();
+
+	// What the look sets, resolved against its colours, the app's own for the rest (scenepacks.h)
+	QVariantMap style = scenepacks::ResolvedAlertStyle(look);
+	look_kinds = style.take(QStringLiteral("kinds")).toMap();
+	LoadSkin(look, style);
+
+	// Which kinds have the look's own sound ("chat" too), for the settings to say so
+	look_sounds = look.value(QStringLiteral("alertSounds")).toMap();
+	QVariantList with_sound;
+	for(const Kind &k : kKinds)
+	{
+		if(look_sounds.contains(QString::fromLatin1(k.sound)))
+			with_sound.append(QString::fromLatin1(k.id));
+	}
+	if(look_sounds.contains(QStringLiteral("chat")))
+		with_sound.append(QStringLiteral("chat"));
+	style[QStringLiteral("lookName")] = look.value(QStringLiteral("name")).toString();
+	style[QStringLiteral("lookSounds")] = with_sound;
+	look_style = style;
+
+	// Its sounds are heard from the next alert on; the one up and those waiting take its colours
+	sound_cache.clear();
+	Dress(shown);
+	for(Alert &a : queue)
+		Dress(a.data);
+	emit styleChanged();
+	emit currentChanged();
+	UpdatePage();
+}
+
+void LiveAlerts::LoadSkin(const QVariantMap &look, QVariantMap &style)
+{
+	QVariantMap skin = style.value(QStringLiteral("skin")).toMap();
+	const bool on = skin.value(QStringLiteral("on")).toBool();
+	look_titles = on ? skin.value(QStringLiteral("titles")).toMap() : QVariantMap();
+	skin_dir = on ? scenepacks::Folder() + QLatin1Char('/') + look.value(QStringLiteral("id")).toString() : QString();
+	// Its font, for the alerts only: the app's own texts never ask for its family
+	if(skin_font_id >= 0)
+		QFontDatabase::removeApplicationFont(skin_font_id);
+	skin_font_id = -1;
+	QString family;
+	const QString font = look.value(QStringLiteral("skinFiles")).toMap().value(QStringLiteral("font")).toString();
+	if(on && !font.isEmpty())
+	{
+		QFile file(font);
+		if(file.open(QIODevice::ReadOnly) && file.size() <= scenepacks::kMaxSkinFont)
+		{
+			skin_font_id = QFontDatabase::addApplicationFontFromData(file.readAll());
+			family = QFontDatabase::applicationFontFamilies(skin_font_id).value(0);
+			// Glyphs the face lacks come from the app's own font
+			if(!family.isEmpty())
+				QFont::insertSubstitution(family, QStringLiteral("Plus Jakarta Sans"));
+			if(family.isEmpty())
+				qCWarning(chiakiGui).noquote() << "Alerts: the look's font cannot be used";
+		}
+	}
+	skin[QStringLiteral("fontFamily")] = family;
+	// Its files where they are, for StreamAlert.qml (the OBS page has them from the overlay server)
+	skin[QStringLiteral("base")] = on ? QUrl::fromLocalFile(skin_dir + QLatin1Char('/')).toString() : QString();
+	style[QStringLiteral("skin")] = skin;
+}
+
+QByteArray LiveAlerts::SkinFile(const QString &name, QByteArray *type) const
+{
+	if(skin_dir.isEmpty())
+		return QByteArray();
+	static const QRegularExpression names(QStringLiteral("^(skin-frame\\.png|skin-medal\\.png|skin-texture\\.(png|jpg)|skin-icon-([a-z]{2,10})\\.png|skin-decor-[1-8]\\.png|font)$"));
+	const QRegularExpressionMatch m = names.match(name);
+	if(!m.hasMatch() || (!m.captured(3).isEmpty() && !scenepacks::AlertKinds().contains(m.captured(3))))
+		return QByteArray();
+	QString file = name;
+	if(name == QLatin1String("font"))
+	{
+		// Only with its licence text, as it was installed
+		if(!QFileInfo::exists(skin_dir + QStringLiteral("/skin-font-licence.txt")))
+			return QByteArray();
+		file = QFileInfo::exists(skin_dir + QStringLiteral("/skin-font.ttf")) ? QStringLiteral("skin-font.ttf") : QStringLiteral("skin-font.otf");
+	}
+	QFile f(skin_dir + QLatin1Char('/') + file);
+	if(!f.open(QIODevice::ReadOnly) || f.size() > scenepacks::kMaxSkinFont)
+		return QByteArray();
+	*type = file.endsWith(QLatin1String(".png")) ? "image/png" : file.endsWith(QLatin1String(".jpg")) ? "image/jpeg"
+		: file.endsWith(QLatin1String(".otf")) ? "font/otf" : "font/ttf";
+	return f.readAll();
+}
+
+void LiveAlerts::Dress(QVariantMap &d) const
+{
+	const Kind *k = FindKind(d.value(QStringLiteral("kind")).toString());
+	if(!k)
+		return;
+	// The label: the skin's words for the kind, or the app's; what the app adds (months, a tier) stays
+	const QString title = look_titles.value(QString::fromLatin1(k->id)).toString();
+	const QString words = title.isEmpty() ? d.value(QStringLiteral("labelWords"), d.value(QStringLiteral("label"))).toString() : title;
+	d["label"] = words + d.value(QStringLiteral("labelTail")).toString();
+	d["setLabel"] = d.contains(QStringLiteral("setLabelTail")) ? words + d.value(QStringLiteral("setLabelTail")).toString() : d.value(QStringLiteral("label"));
+	const QVariantList own = look_kinds.value(QString::fromLatin1(k->id)).toList();
+	if(own.size() == 3)
+	{
+		// A look's colours for the kind: its colour, second colour and light label colour; the
+		// card's bar runs from the one to the other
+		d["color"] = own[0];
+		d["color2"] = own[1];
+		d["ink"] = own[2];
+		d["bar1"] = own[0];
+		d["bar2"] = own[1];
+		return;
+	}
+	d["color"] = QString::fromLatin1(k->color);
+	d["color2"] = QString::fromLatin1(k->color2);
+	d["ink"] = QString::fromLatin1(k->ink);
+	d["bar1"] = QString::fromLatin1(k->bar1);
+	d["bar2"] = QString::fromLatin1(k->bar2);
 }
 
 // ------------------------------------------------------------------ sound
@@ -749,6 +896,18 @@ QByteArray LiveAlerts::SoundFile(const QString &kind, QByteArray *type) const
 					: ext == QLatin1String("flac") ? "audio/flac" : "audio/ogg";
 			}
 			return own.readAll();
+		}
+	}
+	// The app's own: the active look's, where it brings one (scenepacks.h, AlertSounds())
+	const QString look_sound = look_sounds.value(app_sound).toString();
+	if(!look_sound.isEmpty())
+	{
+		QFile file(look_sound);
+		if(file.open(QIODevice::ReadOnly) && file.size() <= scenepacks::kMaxAlertSound)
+		{
+			if(type)
+				*type = look_sound.endsWith(QLatin1String(".mp3")) ? "audio/mpeg" : look_sound.endsWith(QLatin1String(".flac")) ? "audio/flac" : "audio/ogg";
+			return file.readAll();
 		}
 	}
 	QFile file(QStringLiteral(":/sounds/%1.flac").arg(app_sound));

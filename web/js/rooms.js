@@ -102,6 +102,8 @@ export async function fetchRooms(url) {
       // Who streams on Twitch: channel names only, the page builds the links itself
       twitch: (Array.isArray(r.twitch) ? r.twitch : []).filter((t) => typeof t === 'string' && /^[a-z0-9_]{3,25}$/.test(t)).slice(0, 17),
       since: Number(r.since) || 0,
+      // Its host supports the project: the list checked the key (a heart, and first in the list)
+      supporter: r.supporter === true,
     });
   }
   return { rooms, poll: Math.min(60000, Math.max(5000, Number(answer.poll) || 15000)) };
@@ -123,7 +125,8 @@ const ORDERS = [
 /**
  * The rooms a search shows: every word in the title, the game, the host or the language, in
  * the chosen language and order (`sort`, as the app's). Full rooms last, as in the app; before
- * that, the ones a browser can join, which only a browser has to ask.
+ * that, the ones a browser can join, which only a browser has to ask; among those, supporters'
+ * rooms first, as in the app.
  */
 export function filterRooms(rooms, { search = '', lang = '', system = '', hideFull = false, openOnly = false, twitchOnly = false, sort = 0 } = {}) {
   const words = search.toLowerCase().split(/\s+/).filter((w) => w);
@@ -139,7 +142,8 @@ export function filterRooms(rooms, { search = '', lang = '', system = '', hideFu
     })
     .sort((a, b) => {
       const can = (r) => (r.web && r.compatible ? 0 : 1);
+      const supporter = (r) => (r.supporter ? 0 : 1);
       const by = ORDERS[sort] || ORDERS[0];
-      return (a.full === b.full ? 0 : a.full ? 1 : -1) || can(a) - can(b) || by(a, b);
+      return (a.full === b.full ? 0 : a.full ? 1 : -1) || can(a) - can(b) || supporter(a) - supporter(b) || by(a, b);
     });
 }

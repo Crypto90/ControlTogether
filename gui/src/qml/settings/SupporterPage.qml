@@ -36,9 +36,12 @@ C.SettingsPage {
     /** What a supporter gets: each with a title and a line, as the app's options read. */
     readonly property var perks: [
         { icon: "heart", title: qsTr("A heart next to your name"), text: qsTr("In every session you host or join, for everybody to see.") },
+        { icon: "globe", title: qsTr("Your rooms first"), text: qsTr("Your public rooms come first in the room list, with a heart, in the app and in web browsers.") },
         { icon: "wifi", title: qsTr("The project's relay"), text: qsTr("When your upload is too small for all your friends: Settings › Network & invites › Relay.") },
         { icon: "link", title: qsTr("A room link of your own"), text: qsTr("One address that always leads to the session you host, whatever invite it has. Below.") },
-        { icon: "layers", title: qsTr("Every look for your stream scenes"), text: qsTr("Colours, a background and music of their own, in your stream and in OBS: Settings › Stream scenes › Look. Each one can also be bought on its own.") },
+        { icon: "broadcast", title: qsTr("Your room link in your stream"), text: qsTr("Play with us and the other scenes show your room link with its QR code: viewers scan it and land in your session.") },
+        { icon: "layers", title: qsTr("Every look, and a new one every week"), text: qsTr("Colours, a background and music of their own, in your stream and in OBS: Settings › Stream scenes › Look. They work while you're a supporter, and new ones come to supporters first; a look bought on its own stays yours for good.") },
+        { icon: "eye", title: qsTr("The app's name off your scenes"), text: qsTr("If you like: Settings › Stream scenes › Look.") },
         { icon: "people", title: qsTr("Credits and a say"), text: qsTr("Your name in the credits if you like, and polls about what comes next, on Ko-fi.") }
     ]
 
@@ -51,19 +54,25 @@ C.SettingsPage {
             subtitle: qsTr("This build of the app knows no supporter keys. The project's own builds do.")
         }
 
+        // The key, or the code from the e-mail of a membership in its place (redeemed for the key)
         C.SettingsRow {
+            readonly property bool here: Chiaki.settings.codeWhere === "supporter"
             visible: !!Chiaki.settings.supporterAvailable
             title: qsTr("Key")
-            subtitle: page.status.text ? page.status.text : qsTr("Paste the key you got with your support. It starts with psrpt-s1.")
-            keywords: qsTr("supporter key ko-fi support donate thanks")
+            subtitle: here && Chiaki.settings.codeBusy ? qsTr("Redeeming the code…")
+                    : here && Chiaki.settings.codeNote.length > 0 ? Chiaki.settings.codeNote
+                    : page.status.text ? page.status.text
+                    : qsTr("Enter the code from the e-mail of your Ko-fi membership, or paste a key you were given. A key starts with psrpt-s1.")
+            keywords: qsTr("supporter key code redeem ko-fi support donate thanks membership")
             textMinimum: 150
 
             C.Field {
+                id: keyField
                 Layout.preferredWidth: 360
                 Layout.fillWidth: true
-                Accessible.name: qsTr("Supporter key")
-                hint: qsTr("psrpt-s1.…")
-                echoMode: activeFocus ? TextInput.Normal : TextInput.Password
+                Accessible.name: qsTr("Supporter key or code")
+                hint: qsTr("psrpt-s1.… or ABCD-EFGH-JKLM-NPQR")
+                echoMode: activeFocus || Chiaki.settings.isShopCode(text) ? TextInput.Normal : TextInput.Password
                 text: Chiaki.settings.supporterKey
                 onEditingFinished: Chiaki.settings.supporterKey = text
             }
@@ -72,7 +81,7 @@ C.SettingsPage {
         C.SettingsRow {
             visible: !!Chiaki.settings.supporterAvailable && !page.valid
             title: qsTr("Get a key")
-            subtitle: qsTr("Support the project monthly on Ko-fi; your key comes with the thank-you message.")
+            subtitle: qsTr("Support the project on Ko-fi, from 4 € a month or 40 € a year. A code comes by e-mail right away: enter it above, and your key renews by itself.")
             textMinimum: 150
 
             C.PillButton {

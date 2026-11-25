@@ -33,10 +33,12 @@ All from the app (`gui/src/livescenes.cpp`, `Chiaki.scenes`):
 - **The game**: its name as the console reports it, and a picture of it (640 × 360) taken
   from the stream every few seconds while a scene shows it.
 - **The room**: title, how it is played, who gets in, browsers, free places (when
-  hosting). How to get in depends on the room: a public room with browsers allowed shows
-  the page for browsers (and a QR code to it), a public room without them the app's page,
-  and a private session "ask in the chat for an invite". Scenes never show an address or
-  an invite.
+  hosting). How to get in depends on the room: a supporter's own room link, while it leads
+  to this session, comes first (public room or not, with a QR code to it; in a browser
+  when browsers are allowed, otherwise pasted into the app's Join). Without one, a public
+  room with browsers allowed shows the page for browsers (and a QR code to it), a public
+  room without them the app's page, and a private session "ask in the chat for an invite".
+  Scenes never show an address or an invite.
 - **Times**: the countdown of Starting soon starts when the scene is picked (and again
   from the stream menu), the break of Be right back likewise; Thanks for watching counts
   from the start of the session, across a console reconnect.
@@ -57,9 +59,13 @@ addresses (with Copy), and every text. Texts take `{game}`, `{host}`, `{me}`,
 
 **Settings → Stream scenes → Look** gives the scenes another look: other colours, a
 background picture of its own and music of its own, in the app's stream and in OBS alike.
-The app's own look is always there; others come as look packs, one `.psrptpack` file each
-(on Ko-fi; supporters get all of them, see [supporters](supporters.md)). **Install a
-look…** takes such a file; a click on a look uses it, the bin removes it.
+The app's own look is always there; others come as look packs, one `.psrptpack` file each.
+The project's looks are sold on Ko-fi, and supporters get all of them while their
+membership runs (see [supporters](supporters.md)). **Install a look…** takes such a file; a
+click on a look uses it, the bin removes it. **From the project**, below the installed ones,
+lists the project's looks that are not here yet (or newer than the one here): a supporter, or
+a buyer whose code covers it, installs one with a click; everybody else finds it on Ko-fi
+(`server/looks/psrpt_looks.php`).
 
 - A look sets any of 20 colour roles (`gui/include/scenepacks.h`, `Roles()`): the ground,
   panels, the texts, the accents and the gradient of the big titles. What it leaves out
@@ -70,11 +76,188 @@ look…** takes such a file; a click on a look uses it, the bin removes it.
 - Its music replaces the app's own track of Starting soon, Be right back and Thanks for
   watching where it has one; music files of one's own still win when chosen.
 - A pack is checked before it is installed: only its fixed file names (a background, a
-  preview, one track per scene), pictures that open, colours that are colours, sizes within
-  limits. It lives in the app's data folder under `scene-packs/<id>`; a newer version of
+  preview, one track per scene, the alerts' sounds), pictures that open, colours that are
+  colours, sizes within limits. A pack from the project's looks carries who it was fetched
+  for (`licensee`: the supporter key's id, or `o-` and a hash of the Ko-fi order behind a
+  code) and may carry its terms (`licence`); both stay
+  with the installed look and are never shown. It lives in the app's data folder under `scene-packs/<id>`; a newer version of
   the same look replaces it.
-- `scripts/packs/make_looks.py` makes the project's own looks; `build/gui/scenepacks-test`
-  checks the format.
+- Anybody can make a look of their own in this format; `build/gui/scenepacks-test` checks
+  it. The project's own looks are made outside this repository.
+- **The project's looks are not open source.** The format and the app are (AGPL); the
+  looks themselves are © Nico Sprang (Crypto90), GamerNova.net, licensed to their buyers and to
+  supporters for their own streams and videos. They are not in this repository, and a
+  fork may not ship them. Each one says so in its `licence` field.
+- **Looks of a membership work while it runs.** A look is "included with the membership"
+  when its `licensee` (above) is a supporter key's id and its id is not among the looks bought
+  here (`looks/redeemed`). It works only while a valid supporter key is set, any valid one,
+  checked offline by its signature and date (a withdrawn key cannot be known offline). Without
+  one it stays installed and listed with a lock and the line "Included while you're a
+  supporter. Renew your membership on Ko-fi, or buy this look on its own.", with a button to
+  its own item on Ko-fi; it cannot be chosen, and From the project offers no Install or Update
+  for it. If it is the look in use, the scenes and the alerts fall back to the app's own, in
+  the app's stream and in OBS alike; it stays chosen (`scenes/look`), the Looks row says why,
+  and it comes back by itself, without a new download, once there is a valid key again. The
+  app checks at start, whenever the key changes or a code brings looks, and every hour, so
+  that a key that runs out while the app is open takes effect (`LiveScenes::CheckSupporter()`,
+  `scenepacks::Usable()`).
+- **Looks bought on their own stay for good:** those bought on Ko-fi (`licensee` `o-…`), a
+  look both bought and installed with the key, looks installed from a file without a
+  `licensee`, and the app's own always work.
+- **The look's face on the headings:** a look that brings a face (`skin-font.ttf|otf` with
+  `skin-font-licence.txt`, see "Alert skins") may set the scenes' big titles in it, the
+  streamer's own wording too, with a top-level object
+  `"typeface": {"scenes": true, "case": "none", "tracking": 0, "size": 1.0, "weight": 700}`:
+  `case` `upper`, `lower` or `none`, `tracking` −2…12 px, `size` 0.8–1.25 times the app's
+  heading size, `weight` 100–900; what is out of range or not known falls back, `scenes`
+  is off unless set, and without a font nothing changes. Everything smaller (channel, join
+  lines, the QR code's text, the "Play with us" cards, the app's name) stays in the app's
+  font, and so do glyphs the face lacks. A long title breaks into lines in the app as in
+  OBS. The app loads the face for the scenes only (`LiveScenes::theme()`, `typeface`); OBS
+  gets it from `/scene/look/font`.
+- **The app's name in the scenes** (in the same group): PSRemotePlayTogether and its icon
+  in the corner of each scene. A supporter may switch them off (`scenes/show_brand`);
+  without a valid supporter key they always show.
+
+### Bought on Ko-fi
+
+A look bought in the project's shop on Ko-fi comes as a **personal code**, not as a file:
+right after the payment the project's website e-mails it to the address of the Ko-fi
+order, `XXXX-XXXX-XXXX-XXXX`, one code for all the looks of that order.
+
+1. Open PSRemotePlayTogether 0.7.0 or newer.
+2. **Settings → Stream scenes → Look → Redeem a code**: enter the code, choose **Redeem**.
+3. The looks it covers show under **From the project** with **Install** (and later
+   **Update**); a click installs one and uses it.
+
+- The code works on **up to three computers** of yours. Each installation of the app makes
+  an owner token of its own once (32 random bytes, kept in the settings as `looks/owner` and
+  never shown) and sends it with the code; the server binds the code to it. A fourth computer
+  is refused. Keep the e-mail: on a new computer you redeem the code again.
+- The app keeps the ids of the looks it redeemed (`looks/redeemed`): a removed look stays
+  installable from **From the project**, without the code.
+- **A bought look stays yours for good**, also without a membership, and also when it was
+  first installed with a supporter key: its id in `looks/redeemed` makes it a bought one.
+  Only the looks that came with a membership alone need a valid supporter key (Looks, above).
+- Every pack the server hands out for a code names the order (`licensee` above). A pack that
+  turns up in public leads to its order, and its code is withdrawn.
+- The app sends the code and its owner token only to the project's own server
+  (`server/looks/psrpt_looks.php`, built in like the room links), never to another one.
+- A code of a Ko-fi **membership** (or one that holds looks and a membership) redeems in the
+  same row, or under **Settings → Supporter** where the key goes: its supporter key goes
+  there, and renews by itself ([supporters](supporters.md#getting-and-keeping-your-key)).
+- How the website makes the codes, and what whoever runs it can do by hand (a code for a
+  buyer whose e-mail got lost, finding and withdrawing the code behind a leaked pack):
+  `server/looks/README.md`.
+
+### Alerts in a look
+
+A look can also dress the stream alerts (**Settings → Alerts**: follows, subs, raids and
+the rest), in the app's stream and in OBS alike. Whenever a look is in use, the cards take
+its panel, text and accent colours. Everything below is optional: a look without it keeps
+the app's own sounds and the way the app's cards come and go, and older looks keep working.
+
+- **Sounds:** `alert-<sound>.ogg|flac|mp3`, one per sound the app has: `follow`,
+  `subscribe`, `resub`, `giftsubs`, `bits`, `raid`, `channelpoints`, `hypetrain`, `poll`,
+  `prediction`, `goal`, `charity`, `shoutout`, `adbreak` and `chat`, each at most 2 MB and
+  really of its kind (Ogg, FLAC, or MP3 with an ID3 tag or an MPEG frame). An alert whose
+  sound is set to the app's own plays the look's instead, here and in OBS
+  (`/alerts/sound/<kind>`); a file of one's own still wins, and so does "no sound".
+  **Settings → Alerts** names it: the choice reads "The look's" where the look brings one.
+- **How they look and move:** an object `alerts` in the pack:
+
+  ```json
+  "alerts": {
+    "entrance": "pop",
+    "particles": "petals",
+    "particleColors": ["#ffc8dd", "#cdb4ff"],
+    "glow": 0.4,
+    "speed": 0.9,
+    "shake": false,
+    "kinds": { "follow": ["#ffc8dd", "#cdb4ff", "#fff0f6"], "raid": ["#b8f2d0", "#cdb4ff", "#effff6"] }
+  }
+  ```
+
+  | Field | Values | Default |
+  |---|---|---|
+  | `entrance` | how a card comes and goes: `slide`, `pop`, `drop`, `rise`, `zoom`, `swing`, `flicker`, `glitch`, `wipe`, `typewriter` (the big line writes itself) | `slide` |
+  | `particles` | what flies around a card, behind it: `sparkles` (the app's six, still), `stars`, `snow`, `petals`, `embers`, `bubbles`, `pixels`, `sparks`, `confetti`, `notes`, `leaves`, `raindrops`, `bats`, `glints`, `bolts`, `none` | `sparkles` |
+  | `particleColors` | 1 to 4 colours `#rrggbb`, taken by turns | the look's `accent`, `accent2`, `highlight`, `gradA` |
+  | `glow` | 0 to 1: the halo behind a card in the kind's colour; 0.5 is the app's own, above it a wide halo joins | 0.5 |
+  | `speed` | 0.6 to 1.6: slower or quicker comings and goings, and particles | 1 |
+  | `shake` | a short shake once the big ones are there (raids, hype trains, five gifted subs or more) | `false` |
+  | `kinds` | per kind (`follow`, `sub`, `resub`, `gift`, `bits`, `raid`, `points`, `hype`, `poll`, `prediction`, `goal`, `charity`, `shoutout`, `ad`) its colour, second colour and light label colour; the card's bar runs from the first to the second | the app's own |
+
+  Unknown values (and keys) fall back to the defaults and never refuse a pack, so a pack
+  made for a later app still opens: a name not known, a number out of its range (held at
+  its end), a colour that is not `#rrggbb` (left out), a kind's colours that are not three.
+
+- **How it works:** `scenepacks::AlertStyle()` cleans the object; `LiveAlerts` (`style`,
+  also in the data of `/alerts/data`) adds the card's colours from the look's roles and
+  takes it anew when the look changes, without restarting anything. How a card moves and
+  every particle's place and shape are worked out from the time since it came by one
+  script, `gui/src/qml/scenes/AlertMotion.js`, which `StreamAlert.qml` imports and the OBS
+  page loads as `/alertmotion.js`, so both look and move the same. The particles are drawn
+  shapes (Qt Quick Shapes in the app, SVG in OBS), a few dozen at most; a card that follows
+  another comes once the one before has gone.
+
+#### Alert skins
+
+A look may draw the alert card itself: a brass plaque with rivets, a weathered frame with a
+candle, an 8-bit window, a CRT terminal. The pack brings the pictures and says how they are
+used (`alerts.skin`); it never brings code. Without a skin the card stays the app's own, in
+the look's colours.
+
+- **Files** (base64 in `files`, checked like the alert sounds: a file too large, too big a
+  picture or not what its name says refuses the pack):
+
+  | File | What | At most |
+  |---|---|---|
+  | `skin-frame.png` | the card's ground and frame, a 9-slice with alpha; with it the app's ground, border and shadow are off | 2560 × 2560, 1.5 MB |
+  | `skin-medal.png` | the `badge` layout's medallion, drawn 300 px across | 1024 × 1024, 600 KB |
+  | `skin-texture.png` / `.jpg` | tiled over the frame's middle, under the content | 512 × 512, 512 KB |
+  | `skin-icon-<kind>.png` | a kind's icon, drawn as it is; a kind without one keeps the app's | 512 × 512, 300 KB each |
+  | `skin-decor-1.png` … `-8.png` | decorations | 2048 px on the long side, 600 KB each |
+  | `skin-font.ttf` / `.otf` | the alerts' face (and the scenes' headings, see "Looks") | 1.5 MB |
+  | `skin-font-licence.txt` | the font's licence, UTF-8; without it the font is left out | 8 KB |
+
+- **How it is drawn** (`alerts.skin`, every field optional):
+
+  | Field | Values | Default |
+  |---|---|---|
+  | `layout` | `card` (980 wide, icon 176 on the left), `banner` (1240, icon 150), `plaque` (760, icon 200 on top), `badge` (a 300 px medallion over the top third of a 760 px strip that holds the label, the name, the detail line and the bar; a viewer's message below it), `screen` (1000, a window: the label in its title bar, `pad[0]` high) | `card` |
+  | `frame` | `slice` (insets in image px), `pad` (content insets in drawn px), `scale` 0.25–1 (0.5: art drawn at 2×), `edges` `stretch` or `round` (repeats a pattern a whole number of times) | 48, 36, 0.5, `stretch` |
+  | `texture` | `opacity` 0–1, `scale` 0.25–1 | 0.35, the frame's scale |
+  | `font` | `label`, `name`, `message`: which texts take the face | true, true, false |
+  | `label`, `name`, `message` | `case`, `tracking` −2…12 px, `weight` 100–900, `size` 0.7–1.6, `italic`, `color`, `outline` {`color`, `width` 0–6}, `shadow` {`color`, `alpha`, `x`, `y`, `blur` 0–24}, `glow` {`color`, `blur` 0–32}; `name` also `gradient` [two colours] | the app's |
+  | `icon` | `size` 0.5–1.6, `motion` (`none`, `spin`, `bob`, `pulse`, `swing`, `flicker`), `period` 0.3–20 s | 1, `none`, 2 |
+  | `bar` | `style` (`line`, `thick`, `dots`, `segments`, `none`), `radius` | `line`, 99 |
+  | `decor` | up to 8: `file` (`skin-decor-N`), `anchor` (an edge or corner, `center`, `behind`; in `badge` of the whole badge, from the medal's top edge to the bottom of what is under the strip), `x`, `y` (its middle from the anchor, px), `w` (its width; its height follows the picture), `rotate`, `layer` (`front`, `back`), `motion` (`none`, `spin`, `sway`, `bob`, `flicker`, `pulse`, `flash`, `drift`, `swing`), `reverse` (the other way round: two gears that mesh), `period` 0.3–20 s, `phase` 0–1, `kinds` (none: all) | – |
+  | `titles` | a kind's label words, at most 32 characters; months, tiers and amounts stay | the app's |
+  | `backdrop` | `type` (`none`, `vignette`, `rays`, `flash`, `fog`, `scanlines`, `spotlight`, `glow`) behind the card while it is up, `color`, `strength` 0–1, `kinds` | `none` |
+  | `big` | `kinds` drawn larger by `scale` 1–1.5, from the card's top edge | none, 1.15 |
+  | `chip` | the count chip (gift ×N, months, a hype train's level): `color` its ground, `text` its text | `accent2`, and a text that reads on it (white or the look's `shade`, at least 4.5:1) |
+  | `margin` | `top` 0–200: drawn px of room above the card (a crown, a lamp); the card moves down, and when it or a `big` kind would then end below the alerts' 620 px it is drawn smaller to fit | 0 |
+  | `screen` | `scanlines`: `true` or `false` for the `screen` layout | on without a frame of its own, off with one |
+
+  Colours are `#rrggbb` or one of the look's 20 roles by name. Values out of range are held
+  at their end, values not known fall back; neither refuses a pack. `flash` (backdrop and
+  decoration) flashes at most twice and never more often than every two seconds.
+
+- **The big line:** an amount (bits) is never cut, it shrinks to fit beside its unit; a name
+  or title takes one line (down to 80 % of its size), then two, and ends in an ellipsis only
+  when even that is not enough.
+- **Entrances** for skins, each with its exit: `unroll` (opens from its middle line like a
+  scroll, a rod at each edge), `stamp` (down hard, then a burst of dust), `flip` (a turn in
+  perspective), `assemble` (blocks fly together into it), `mist` (out of a blur and a drift).
+- **How it works:** `scenepacks::SkinStyle()` cleans the object and
+  `ResolvedAlertStyle()` puts in the look's colours and which files it has; `LiveAlerts` loads
+  the font for the alerts only and hands the style to `StreamAlert.qml` and `/alerts/data`.
+  `skinLayout()` of `AlertMotion.js` lays the card out once per alert as a list of
+  primitives (boxes, the 9-slice, the texture, pictures, texts, the bar), which both
+  renderers draw the same; the overlay server hands the files out by their fixed names only
+  (`/alerts/skin/<file>`, the font at `/alerts/skin/font`). **Settings → Alerts** says
+  which look dresses the alerts, with a way to the Stream scenes page where it is chosen.
 
 ## Music
 

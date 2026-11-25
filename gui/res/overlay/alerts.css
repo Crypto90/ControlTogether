@@ -1,17 +1,32 @@
 /* The alert card of qml/scenes/StreamAlert.qml, for OBS: the design "Alert on stream", every
    kind with its own emblem and colour from "All alerts". */
 
+/* The card's colours: the app's own, unless a look dresses the alerts (docs/stream-scenes.md,
+   "Alerts in a look"). alerts.js sets these from the data's style.card, by what they colour. */
+:root {
+  --a-panel: #120f27; --a-panel-rgb: 18,15,39;
+  --a-bubble: #2a2350; --a-bubble-tint: #3a2f2a;
+  --a-face-a: #3a2a7a; --a-face-b: #1a1436; --a-emblem-a: #1d1838;
+  --a-ink: #f3f1ff; --a-letter: #efe7ff; --a-body: #cfc9ec; --a-soft: #b9b4d6; --a-more-ink: #e7e4fa;
+  --a-shade-rgb: 8,6,20;
+  --a-times: #f0469b; --a-times-ink: #ffffff; --a-ring: #a77bff;
+  --a-frame-0: #00f2ff; --a-frame-0-rgb: 0,242,255; --a-frame-1: #8c52ff; --a-frame-2: #f0469b; --a-frame-2-rgb: 240,70,155; --a-frame-3: #f5b942;
+  --a-timebar-0: #00f2ff; --a-timebar-1: #8c52ff; --a-timebar-2: #f0469b;
+  --a-grad-0: #a77bff; --a-grad-1: #f0469b;
+}
+
 .shade {
   position: absolute;
   left: 0;
   top: 0;
   width: 1920px;
   height: 620px;
-  background-image: linear-gradient(180deg, rgba(8,6,20,0.62), rgba(8,6,20,0));
+  background-image: linear-gradient(180deg, rgba(var(--a-shade-rgb),0.62), rgba(var(--a-shade-rgb),0));
   opacity: 0;
-  transition: opacity 220ms;
 }
-.sparkles { position: absolute; left: 0; top: 0; opacity: 0; transition: opacity 220ms; }
+/* What flies around the card (alerts.js, particles): behind it, in the top 620 px */
+.particles { position: absolute; left: 0; top: 0; width: 1920px; height: 620px; opacity: 0; }
+.particles .pt { position: absolute; left: 0; top: 0; overflow: visible; transform-origin: 50px 50px; }
 
 .alert {
   position: absolute;
@@ -22,15 +37,25 @@
   flex-direction: column;
   align-items: center;
   gap: 18px;
+  color: var(--a-ink);
+  /* Where it is, how it is turned and how much of it shows: alerts.js, after alertmotion.js */
+  top: 64px;
   opacity: 0;
-  transition: opacity 220ms, top 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
-.up .alert { opacity: 1; top: 64px; }
 .alert.set { left: 740px; width: 440px; }
-.up .shade, .up .sparkles { opacity: 1; }
+/* Behind the card: the halo of a look with much glow, and the glitch's two coloured ghosts */
+.alert .halo, .alert .ghost { position: absolute; left: 0; top: 0; z-index: -1; pointer-events: none; }
+.alert .ghost { opacity: 0; }
+/* A glitch's bar across it */
+.alert .scan { position: absolute; left: 0; top: 0; height: 8px; opacity: 0; pointer-events: none;
+  background-image: linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,0.55) 20%, rgba(var(--a-frame-0-rgb),0.7) 50%, rgba(255,255,255,0.55) 80%, rgba(255,255,255,0)); }
+/* The wipe's bright edge */
+.edge { position: absolute; left: 0; top: 0; width: 6px; border-radius: 3px; opacity: 0; pointer-events: none;
+  background-image: linear-gradient(180deg, rgba(255,255,255,0), #ffffff 18%, var(--a-frame-0) 50%, #ffffff 82%, rgba(255,255,255,0));
+  box-shadow: 0 0 22px 4px rgba(var(--a-frame-0-rgb), 0.6); }
 
-.frame { width: 980px; box-sizing: border-box; padding: 3px; border-radius: 44px; background-image: linear-gradient(120deg, #00f2ff 0%, #8c52ff 38%, #f0469b 72%, #f5b942 100%); }
-.inner { position: relative; overflow: hidden; border-radius: 41px; background-color: #120f27; padding: 40px 48px 34px; display: flex; flex-direction: column; gap: 24px; }
+.frame { width: 980px; box-sizing: border-box; padding: 3px; border-radius: 44px; background-image: linear-gradient(120deg, var(--a-frame-0) 0%, var(--a-frame-1) 38%, var(--a-frame-2) 72%, var(--a-frame-3) 100%); }
+.inner { position: relative; overflow: hidden; border-radius: 41px; background-color: var(--a-panel); padding: 40px 48px 34px; display: flex; flex-direction: column; gap: 24px; }
 /* The two rings of the app's icon, faint, in the corner */
 .inner .rings { position: absolute; right: -30px; top: -20px; width: 300px; height: 200px; opacity: 0.12; pointer-events: none;
   background: radial-gradient(circle at 110px 100px, transparent 70px, #fff 70px, #fff 86px, transparent 86px),
@@ -40,29 +65,29 @@
 .face { position: relative; width: 176px; height: 176px; flex-shrink: 0; }
 .ring { width: 176px; height: 176px; box-sizing: border-box; padding: 6px; border-radius: 88px; }
 .inside { width: 164px; height: 164px; border-radius: 82px; display: flex; align-items: center; justify-content: center; }
-.inside.initial { background-image: linear-gradient(160deg, #3a2a7a, #1a1436); font-size: 76px; font-weight: 800; color: #efe7ff; }
-.inside.emblem, .inside.level { background-image: linear-gradient(160deg, #1d1838, #120f27); }
+.inside.initial { background-image: linear-gradient(160deg, var(--a-face-a), var(--a-face-b)); font-size: 76px; font-weight: 800; color: var(--a-letter); }
+.inside.emblem, .inside.level { background-image: linear-gradient(160deg, var(--a-emblem-a), var(--a-panel)); }
 .inside.level { flex-direction: column; gap: 4px; }
 .inside .lvl { font-size: 18px; font-weight: 800; letter-spacing: 0.2em; color: #ffd6e8; }
 .inside .lvln { font-size: 76px; line-height: 0.9; font-weight: 800; letter-spacing: -0.04em; background-image: linear-gradient(90deg, #f0469b, #f5b942); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.badge { position: absolute; right: -14px; bottom: -6px; width: 84px; height: 84px; box-sizing: border-box; border-radius: 42px; background: #120f27; border: 4px solid; display: flex; align-items: center; justify-content: center; }
+.badge { position: absolute; right: -14px; bottom: -6px; width: 84px; height: 84px; box-sizing: border-box; border-radius: 42px; background: var(--a-panel); border: 4px solid; display: flex; align-items: center; justify-content: center; }
 .badge.star { background: none; border: none; }
 .badge.star img { position: absolute; left: 0; top: 0; }
 .badge .n { position: absolute; left: 0; top: 20px; width: 84px; text-align: center; font-size: 28px; font-weight: 800; color: #ffffff; }
-.badge .times { position: absolute; right: -18px; top: -16px; height: 38px; padding: 0 11px; box-sizing: border-box; border-radius: 19px; background: #f0469b; border: 3px solid #120f27; display: flex; align-items: center; font-size: 22px; font-weight: 800; color: #ffffff; }
+.badge .times { position: absolute; right: -18px; top: -16px; height: 38px; padding: 0 11px; box-sizing: border-box; border-radius: 19px; background: var(--a-times); border: 3px solid var(--a-panel); display: flex; align-items: center; font-size: 22px; font-weight: 800; color: var(--a-times-ink); }
 
 .words { display: flex; flex-direction: column; gap: 10px; flex-grow: 1; min-width: 0; }
 .labelrow { display: flex; align-items: center; gap: 14px; }
 .kind { font-size: 22px; font-weight: 800; letter-spacing: 0.24em; text-transform: uppercase; white-space: nowrap; }
-.chiprow { height: 34px; padding: 0 14px; border-radius: 17px; display: flex; align-items: center; font-size: 18px; font-weight: 800; color: #efe7ff; white-space: nowrap; }
+.chiprow { height: 34px; padding: 0 14px; border-radius: 17px; display: flex; align-items: center; font-size: 18px; font-weight: 800; color: var(--a-letter); white-space: nowrap; }
 .title { font-size: 92px; line-height: 0.98; font-weight: 800; letter-spacing: -0.035em; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .title.long { font-size: 56px; }
-.title.gradient { background-image: linear-gradient(90deg, #a77bff, #f0469b); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.title.gradient { background-image: linear-gradient(90deg, var(--a-grad-0), var(--a-grad-1)); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .big { display: flex; align-items: baseline; gap: 14px; min-width: 0; }
 .big .v { font-size: 92px; line-height: 0.98; font-weight: 800; letter-spacing: -0.035em; color: #ffd27a; white-space: nowrap; }
 .big .u { font-size: 30px; font-weight: 800; }
 .detailrow { display: flex; align-items: center; gap: 16px; margin-top: 4px; }
-.detail { font-size: 26px; font-weight: 700; color: #cfc9ec; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 640px; }
+.detail { font-size: 26px; font-weight: 700; color: var(--a-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 640px; }
 .detail.short { max-width: 420px; }
 .stat { font-size: 44px; line-height: 1; font-weight: 800; }
 .statunit { font-size: 22px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 560px; align-self: flex-end; padding-bottom: 4px; }
@@ -72,33 +97,33 @@
 .prog div { height: 16px; border-radius: 8px; }
 .steps { display: flex; gap: 6px; }
 .steps span { width: 96px; height: 16px; border-radius: 8px; background: rgba(255,255,255,0.10); }
-.note { font-size: 22px; font-weight: 600; color: #b9b4d6; }
+.note { font-size: 22px; font-weight: 600; color: var(--a-soft); }
 
 .say { position: relative; margin-left: 212px; }
-.say .tip { position: absolute; left: 34px; top: -9px; width: 20px; height: 20px; background-color: #2a2350; transform: rotate(45deg); border-radius: 3px; }
-.say .text { position: relative; border-radius: 24px; background-color: #2a2350; padding: 20px 28px; font-size: 30px; line-height: 1.35; font-weight: 600; color: #f3f1ff; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.say.tint .tip, .say.tint .text { background-color: #3a2f2a; }
+.say .tip { position: absolute; left: 34px; top: -9px; width: 20px; height: 20px; background-color: var(--a-bubble); transform: rotate(45deg); border-radius: 3px; }
+.say .text { position: relative; border-radius: 24px; background-color: var(--a-bubble); padding: 20px 28px; font-size: 30px; line-height: 1.35; font-weight: 600; color: var(--a-ink); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.say.tint .tip, .say.tint .text { background-color: var(--a-bubble-tint); }
 .timebar { height: 6px; border-radius: 3px; background: rgba(255,255,255,0.08); overflow: hidden; }
-.timebar div { height: 6px; border-radius: 3px; background-image: linear-gradient(90deg, #00f2ff, #8c52ff 45%, #f0469b); }
+.timebar div { height: 6px; border-radius: 3px; background-image: linear-gradient(90deg, var(--a-timebar-0), var(--a-timebar-1) 45%, var(--a-timebar-2)); }
 
-.more { display: flex; align-items: center; gap: 12px; height: 46px; padding: 0 20px 0 10px; border-radius: 23px; background-color: rgba(8,6,20,0.72); border: 1px solid rgba(255,255,255,0.12); font-size: 19px; font-weight: 700; color: #e7e4fa; }
+.more { display: flex; align-items: center; gap: 12px; height: 46px; padding: 0 20px 0 10px; border-radius: 23px; background-color: rgba(var(--a-shade-rgb),0.72); border: 1px solid rgba(255,255,255,0.12); font-size: 19px; font-weight: 700; color: var(--a-more-ink); }
 .more .heads { display: flex; }
-.more .heads span { width: 30px; height: 30px; box-sizing: border-box; border-radius: 15px; border: 2px solid #120f27; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 800; color: #120f27; }
+.more .heads span { width: 30px; height: 30px; box-sizing: border-box; border-radius: 15px; border: 2px solid var(--a-panel); display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 800; color: var(--a-panel); }
 .more .heads span + span { margin-left: -10px; }
 
 /* The kind's own card of "All alerts" */
-.setcard { width: 440px; box-sizing: border-box; position: relative; overflow: hidden; border-radius: 30px; background-color: #120f27; border: 1.5px solid; padding: 24px 28px 26px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; }
+.setcard { width: 440px; box-sizing: border-box; position: relative; overflow: hidden; border-radius: 30px; background-color: var(--a-panel); border: 1.5px solid; padding: 24px 28px 26px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; }
 .setcard .emblem { position: relative; width: 132px; height: 132px; display: flex; align-items: center; justify-content: center; }
 .setcard .emblem .ring { position: absolute; left: 0; top: 0; }
 .setcard .emblem .n { position: absolute; left: 0; width: 132px; text-align: center; font-size: 30px; font-weight: 800; color: #ffffff; }
-.setcard .emblem .times { position: absolute; right: -10px; top: 0; height: 44px; padding: 0 12px; border-radius: 22px; background-color: #f0469b; display: flex; align-items: center; font-size: 24px; font-weight: 800; color: #ffffff; }
+.setcard .emblem .times { position: absolute; right: -10px; top: 0; height: 44px; padding: 0 12px; border-radius: 22px; background-color: var(--a-times); display: flex; align-items: center; font-size: 24px; font-weight: 800; color: var(--a-times-ink); }
 .setcard .emblem.level { flex-direction: column; gap: 12px; }
 .setcard .emblem .lvl { font-size: 18px; font-weight: 800; letter-spacing: 0.2em; color: #ffd6e8; }
 .setcard .emblem .lvln { font-size: 76px; line-height: 0.9; font-weight: 800; letter-spacing: -0.04em; background-image: linear-gradient(90deg, #f0469b, #f5b942); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .setcard .sc-label { font-size: 16px; font-weight: 800; letter-spacing: 0.22em; text-transform: uppercase; }
 .setcard .sc-who { font-size: 40px; line-height: 1.05; font-weight: 800; letter-spacing: -0.02em; max-width: 100%; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .setcard .sc-who.long { font-size: 30px; }
-.setcard .sc-who.gradient { font-size: 44px; background-image: linear-gradient(90deg, #a77bff, #f0469b); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.setcard .sc-who.gradient { font-size: 44px; background-image: linear-gradient(90deg, var(--a-grad-0), var(--a-grad-1)); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .setcard .bigrow { display: flex; align-items: baseline; gap: 10px; }
 .setcard .bigrow .v { font-size: 52px; line-height: 1; font-weight: 800; letter-spacing: -0.03em; color: #ffd27a; }
 .setcard .bigrow .u { font-size: 22px; font-weight: 800; }
@@ -107,9 +132,31 @@
 .setcard .statrow .u { font-size: 20px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .setcard .sc-steps { display: flex; gap: 6px; width: 100%; }
 .setcard .sc-steps span { flex-grow: 1; height: 16px; border-radius: 8px; background: rgba(255,255,255,0.10); }
-.setcard .sc-line { font-size: 20px; font-weight: 600; color: #b9b4d6; overflow-wrap: anywhere; }
-.setcard .sc-line.strong { font-weight: 700; color: #f3f1ff; }
+.setcard .sc-line { font-size: 20px; font-weight: 600; color: var(--a-soft); overflow-wrap: anywhere; }
+.setcard .sc-line.strong { font-weight: 700; color: var(--a-ink); }
 .setcard .sc-line.bits { font-size: 22px; }
-.setcard .sc-note { font-size: 18px; font-weight: 600; color: #b9b4d6; }
+.setcard .sc-note { font-size: 18px; font-weight: 600; color: var(--a-soft); }
 .setcard .cardbar { width: 100%; height: 5px; margin-top: 10px; border-radius: 3px; background: rgba(255,255,255,0.08); overflow: hidden; }
 .setcard .cardbar div { height: 5px; border-radius: 3px; }
+
+/* A look's skin (alerts.js, skinElement()): the card drawn from primitives at their places */
+.alert.skin { display: block; }
+.alert.skin .skinbox, .alert.skin .sb, .alert.skin .si, .alert.skin .st, .alert.skin .sbar { position: absolute; box-sizing: border-box; }
+.alert.skin .skinbox { pointer-events: none; }
+.alert.skin .nine { border-style: solid; border-color: transparent; }
+.alert.skin .si { object-fit: contain; }
+.alert.skin .sp { position: absolute; width: 1px; height: 1px; overflow: visible; }
+.alert.skin .stl { position: absolute; inset: 0; box-sizing: border-box; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.alert.skin .stl.wrap { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; }
+.alert.skin .stl.number { overflow: visible; text-overflow: clip; }
+/* The skin's backdrop, behind everything (not .backdrop: scene.css has one), and the entrances' rods, dust and blocks */
+.skin-back { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; pointer-events: none; }
+.skin-back .roll { position: absolute; left: 0; width: 1920px; height: 120px; }
+.skin-back .fog { position: absolute; width: 1100px; height: 360px; }
+.skin-back .rays { position: absolute; left: 0; top: 0; overflow: visible; transform-origin: 960px 300px; }
+.rod { position: absolute; height: 10px; border-radius: 5px; opacity: 0; pointer-events: none;
+  background-image: linear-gradient(180deg, #ffffff, var(--a-frame-1) 45%, var(--a-frame-2)); }
+.dust div { position: absolute; background: radial-gradient(closest-side, rgba(var(--a-body-rgb, 207,201,236),0.55), rgba(var(--a-body-rgb, 207,201,236),0) 70%); }
+.blocks div { position: absolute; box-sizing: border-box; border-radius: 4px; background: var(--a-panel); border: 2px solid var(--a-frame-1); }
+/* An app's icon in the kind's colours of a look (alerts.js, icon()) */
+.tinted { -webkit-mask-size: contain; mask-size: contain; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-position: center; mask-position: center; }

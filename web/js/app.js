@@ -520,8 +520,18 @@ function roomCard(room) {
   const main = el('div', 'room-main');
 
   const body = el('div', 'room-body');
-  body.append(el('h3', 'room-title', room.title), el('p', 'room-sub', roomLine(room)),
-    fillBadges(el('div', 'badges'), room));
+  const title = el('h3', 'room-title', room.title);
+  if (room.supporter) {
+    // Its host supports the project (the list checked the key): a heart, as next to names in a session
+    title.replaceChildren(el('span', 'room-title-text', room.title));
+    const heart = el('span', 'room-heart', '♥');
+    heart.title = 'Hosted by a supporter of the project';
+    heart.setAttribute('role', 'img');
+    heart.setAttribute('aria-label', 'Hosted by a supporter of the project');
+    title.classList.add('supporter');
+    title.append(heart);
+  }
+  body.append(title, el('p', 'room-sub', roomLine(room)), fillBadges(el('div', 'badges'), room));
 
   // Who plays (their pictures, or their initials where they have none) and how many, of how many
   const players = el('div', 'room-players' + (room.full ? ' full' : ''));

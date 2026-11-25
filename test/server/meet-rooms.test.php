@@ -3,11 +3,14 @@
 //
 // The meeting point and the room list (server/meeting-point, server/rooms) as a server that
 // protects itself runs them: browser pages only from the list of origins, the app always, a
-// settings file next to the script, and the room list's limit of rooms per address.
+// settings file next to the script, and the room list's limit of rooms per address. Then the
+// room list with the project's public key: supporters' rooms marked and first, other keys not.
 //
 //   php test/server/meet-rooms.test.php
 //
-// Starts PHP's built-in server with copies of both files in a folder of its own.
+// Starts PHP's built-in server with copies of both files in a folder of its own, and a second
+// one with the room list as a site with supporter keys runs it. Makes its own supporter key pair
+// with sodium, the way coplay's supporter keys are signed.
 
 declare(strict_types=1);
 
@@ -22,22 +25,47 @@ file_put_contents($work . '/site/psrpt_meet.config.php', "<?php return ['PSRPT_M
 file_put_contents($work . '/site/psrpt_rooms.config.php', "<?php return ['PSRPT_ROOMS_DIR' => " . var_export($work . '/rooms', true)
     . ", 'PSRPT_ROOMS_ORIGINS' => 'https://crypto90.github.io', 'PSRPT_ROOMS_PER_ADDRESS' => 2];\n");
 
-$socket = stream_socket_server('tcp://127.0.0.1:0');
-$name = (string) stream_socket_get_name($socket, false);
-fclose($socket);
-$port = (int) substr((string) strrchr($name, ':'), 1);
-$log = $work . '/server.log';
-$process = proc_open([PHP_BINARY, '-d', 'display_errors=0', '-d', 'log_errors=1', '-d', 'error_reporting=-1', '-S', '127.0.0.1:' . $port, '-t', $work . '/site'],
-    [0 => ['file', '/dev/null', 'r'], 1 => ['file', $log, 'a'], 2 => ['file', $log, 'a']], $pipes, null, ['PSRPT_MEET_DIR' => '', 'PSRPT_ROOMS_DIR' => ''] + getenv());
-for ($i = 0; $i < 100; $i++) {
-    $probe = @fsockopen('127.0.0.1', $port, $errno, $error, 0.2);
-    if ($probe) {
-        fclose($probe);
-        break;
+// The second site: the room list with the project's public key (here a key pair of the test's own)
+// and the room links' list of withdrawn ids
+$pair = sodium_crypto_sign_keypair();
+$secret = sodium_crypto_sign_secretkey($pair);
+$b64 = fn(string $bin): string => rtrim(strtr(base64_encode($bin), '+/', '-_'), '=');
+$public = $b64(sodium_crypto_sign_publickey($pair));
+$key = function (string $id, int $exp, ?string $with = null) use ($secret, $b64): string {
+    $payload = '{"v":1,"id":"' . $id . '","exp":' . $exp . '}';
+    return 'psrpt-s1.' . $b64($payload) . '.' . $b64(sodium_crypto_sign_detached($payload, $with ?? $secret));
+};
+mkdir($work . '/supporters', 0700, true);
+copy($root . '/server/rooms/psrpt_rooms.php', $work . '/supporters/psrpt_rooms.php');
+file_put_contents($work . '/revoked.txt', "00000000000000ff\n");
+file_put_contents($work . '/supporters/psrpt_rooms.config.php', "<?php return ['PSRPT_ROOMS_DIR' => " . var_export($work . '/rooms2', true)
+    . ", 'PSRPT_SUPPORTER_PUBKEY' => " . var_export($public, true) . ", 'PSRPT_SUPPORTER_REVOKED' => " . var_export($work . '/revoked.txt', true) . "];\n");
+
+/** PHP's built-in server for a folder: [process, base address]. */
+function serve(string $folder, string $log): array
+{
+    $socket = stream_socket_server('tcp://127.0.0.1:0');
+    $name = (string) stream_socket_get_name($socket, false);
+    fclose($socket);
+    $port = (int) substr((string) strrchr($name, ':'), 1);
+    // Only the settings files count: nothing of the environment this test runs in
+    $env = ['PSRPT_MEET_DIR' => '', 'PSRPT_ROOMS_DIR' => '', 'PSRPT_SUPPORTER_PUBKEY' => '', 'PSRPT_SUPPORTER_REVOKED' => ''] + getenv();
+    $process = proc_open([PHP_BINARY, '-d', 'display_errors=0', '-d', 'log_errors=1', '-d', 'error_reporting=-1', '-S', '127.0.0.1:' . $port, '-t', $folder],
+        [0 => ['file', '/dev/null', 'r'], 1 => ['file', $log, 'a'], 2 => ['file', $log, 'a']], $pipes, null, $env);
+    for ($i = 0; $i < 100; $i++) {
+        $probe = @fsockopen('127.0.0.1', $port, $errno, $error, 0.2);
+        if ($probe) {
+            fclose($probe);
+            break;
+        }
+        usleep(50000);
     }
-    usleep(50000);
+    return [$process, 'http://127.0.0.1:' . $port . '/'];
 }
-$base = 'http://127.0.0.1:' . $port . '/';
+
+$log = $work . '/server.log';
+[$process, $base] = serve($work . '/site', $log);
+[$process2, $base2] = serve($work . '/supporters', $log);
 
 $checks = 0;
 $failed = 0;
@@ -133,11 +161,88 @@ foreach (glob($work . '/rooms/*') ?: [] as $file) {
 }
 check('rooms: the address is kept nowhere, only its keyed hash', strpos($stored, '127.0.0.1') === false && strpos($stored, '"by":"') !== false);
 
+// ------------------------------------------------------------------ supporters' rooms
+
+// What a room said before supporters: a reader that does not know "supporter" finds all of it
+$before = ['id', 'title', 'lang', 'game', 'host', 'players', 'max', 'policy', 'control', 'web', 'invite', 'proto', 'title_id', 'console',
+    'cover', 'initials', 'twitch', 'faces', 'preview', 'since'];
+$valid = $key('a1a1a1a1a1a1a1a1', time() + 3600);
+[$s, $b] = call($base . 'psrpt_rooms.php', 'POST', ['supporter' => $valid] + room($ids[0], $tokens[0]));
+check('supporters: a list without the project\'s public key takes a room with a key as any other', $s === 200, [$s, $b]);
+$list = json_decode(call($base . 'psrpt_rooms.php', 'GET')[1], true)['rooms'] ?? [];
+check('supporters: ... and marks no room', count($list) === 2 && array_column($list, 'supporter') === [false, false], $list);
+check('supporters: every field of before is still there, and only "supporter" is new',
+    count($list) > 0 && array_keys($list[0]) === array_merge($before, ['supporter']), $list[0] ?? null);
+
+$rooms2 = $base2 . 'psrpt_rooms.php';
+$room_ids = [];
+$announce = function (string $what, array $extra = []) use ($rooms2, &$room_ids): array {
+    $room_ids[$what] = bin2hex(random_bytes(8));
+    return call($rooms2, 'POST', $extra + room($room_ids[$what], str_repeat(substr($room_ids[$what], 0, 8), 4)));
+};
+[$s, $b] = $announce('plain');
+check('supporters: a room without a key is listed as before', $s === 200 && json_decode($b, true)['ok'] === true, [$s, $b]);
+sleep(1); // open longer than the others: first of the rooms without a mark
+[$s, $b] = $announce('supporter', ['supporter' => $valid]);
+check('supporters: a room with a valid key is listed', $s === 200 && json_decode($b, true)['ok'] === true, [$s, $b]);
+// A key whose payload was changed (a later expiry) keeps the old signature
+[, $valid_payload, $valid_sig] = explode('.', $valid);
+$other = sodium_crypto_sign_secretkey(sodium_crypto_sign_keypair());
+$not_marked = [
+    'forged' => $key('b2b2b2b2b2b2b2b2', time() + 3600, $other),
+    'changed' => 'psrpt-s1.' . $b64('{"v":1,"id":"a1a1a1a1a1a1a1a1","exp":' . (time() + 999999) . '}') . '.' . $valid_sig,
+    'expired' => $key('c3c3c3c3c3c3c3c3', time() - 5),
+    'revoked' => $key('00000000000000ff', time() + 3600),
+    'not a key' => 'psrpt-s1.abc.def',
+    'empty' => '',
+];
+foreach ($not_marked as $what => $bad) {
+    [$s, $b] = $announce($what, ['supporter' => $bad]);
+    check("supporters: a room with a key that is $what is listed all the same", $s === 200 && json_decode($b, true)['ok'] === true, [$s, $b]);
+}
+[$s, $b] = $announce('array', ['supporter' => [$valid]]);
+check('supporters: a key sent as a list is no key, and the room is listed all the same', $s === 200, [$s, $b]);
+[$s, $b] = $announce('full', ['supporter' => $valid, 'players' => '4', 'max' => '4']);
+check('supporters: a full room with a valid key is listed', $s === 200, [$s, $b]);
+
+$list = json_decode(call($rooms2, 'GET')[1], true)['rooms'] ?? [];
+$by_id = array_flip($room_ids);
+$order = array_map(fn(array $r): string => $by_id[$r['id']] ?? '?', $list);
+$marked = array_map(fn(array $r): string => $by_id[$r['id']] ?? '?', array_filter($list, fn(array $r): bool => ($r['supporter'] ?? null) === true));
+check('supporters: only the rooms with a valid key are marked', array_values($marked) === ['supporter', 'full'], $order);
+check('supporters: the supporter\'s room comes first, then the others as before (open longest first), full rooms last',
+    count($order) === 10 && $order[0] === 'supporter' && $order[1] === 'plain' && $order[9] === 'full', $order);
+check('supporters: the mark is true or false, nothing else', array_unique(array_map(fn(array $r) => gettype($r['supporter'] ?? null), $list)) === ['boolean'], $list);
+
+// The key is checked with every announcement: without it again, the mark goes
+call($rooms2, 'POST', room($room_ids['supporter'], str_repeat(substr($room_ids['supporter'], 0, 8), 4)));
+$list = json_decode(call($rooms2, 'GET')[1], true)['rooms'] ?? [];
+$order = array_map(fn(array $r): string => $by_id[$r['id']] ?? '?', $list);
+check('supporters: announced without the key, the room has no mark and takes its place among the others',
+    $order[0] === 'plain' && !in_array(true, array_column(array_slice($list, 0, 9), 'supporter'), true), $order);
+
+// Only the mark is kept: never the key, its id, its payload or its signature, nor of the keys not taken
+$stored = '';
+foreach (glob($work . '/rooms2/*') ?: [] as $file) {
+    $stored .= (string) @file_get_contents($file);
+}
+$leaks = [];
+foreach (array_merge([$valid, $valid_payload, $valid_sig, 'a1a1a1a1a1a1a1a1', 'psrpt-s1.'], array_filter(array_values($not_marked))) as $secret_part) {
+    if (strpos($stored, $secret_part) !== false) {
+        $leaks[] = $secret_part;
+    }
+}
+check('supporters: no key, id or part of a key in the data folder', $leaks === [] && strpos($stored, '"supporter":true') !== false, $leaks);
+$text = (string) @file_get_contents($log);
+check('supporters: nor in the log', strpos($text, 'psrpt-s1.') === false && strpos($text, 'a1a1a1a1a1a1a1a1') === false && strpos($text, $valid_sig) === false);
+
 $text = (string) @file_get_contents($log);
 check('no warning, notice or error', preg_match('/(Warning|Notice|Deprecated|Fatal error|Parse error)/', $text) === 0, $text);
 
 proc_terminate($process);
 proc_close($process);
+proc_terminate($process2);
+proc_close($process2);
 $remove = function (string $path) use (&$remove): void {
     if (is_dir($path) && !is_link($path)) {
         foreach (scandir($path) ?: [] as $name) {

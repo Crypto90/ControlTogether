@@ -91,6 +91,11 @@ $web = 'https://play.gamernova.net/#AAAAAAAAAAAAAAAAAAAAAA?meet=https://gamernov
 
 [$s, $b] = call($url, 'GET', ['v' => '1', 'name' => 'nico']);
 check('an unknown link: 404', $s === 404, [$s, $b]);
+// The one list of withdrawn keys, for the relay and the other servers: well-formed ids only
+file_put_contents($work . '/revoked.txt', "00000000000000ff\nnot an id\n00000000000000ff\n0123456789abcdef\n");
+$revoked = (string) @file_get_contents($url . '?v=1&revoked=1');
+check('the withdrawn ids, one per line, nothing else', $revoked === "00000000000000ff\n0123456789abcdef\n", $revoked);
+file_put_contents($work . '/revoked.txt', "00000000000000ff\n");
 [$s, $b] = call($url, 'POST', ['v' => '1', 'action' => 'set', 'name' => 'nico', 'invite' => $invite]);
 check('without a key nobody claims a name', $s === 403, [$s, $b]);
 [$s, $b] = call($url, 'POST', ['v' => '1', 'action' => 'set', 'name' => 'nico', 'key' => 'psrpt-s1.abc.def', 'invite' => $invite]);

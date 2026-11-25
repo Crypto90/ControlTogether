@@ -7787,6 +7787,253 @@ TEST(net_relay_without_the_project_key_takes_no_signed_keys)
 	CHECK(o.host->Reach().relay_refusal == static_cast<uint8_t>(TrunkRefusal::KeyRefused));
 }
 
+TEST(relay_month_of_a_time)
+{
+	CHECK(RelayMonthOf(0) == 197001);
+	CHECK(RelayMonthOf(946684799) == 199912);  // 1999-12-31 23:59:59
+	CHECK(RelayMonthOf(951868800) == 200003);  // 2000-03-01, after a leap day
+	CHECK(RelayMonthOf(1709208000) == 202402); // 2024-02-29
+	CHECK(RelayMonthOf(1796083199) == 202611); // the last second of November 2026
+	CHECK(RelayMonthOf(1796083200) == 202612); // December 1st, 00:00 UTC
+	CHECK(RelayMonthOf(1800000000) == 202701);
+}
+
+/** What a key's sessions used, as the relay counts it; an empty one if nothing yet. */
+static RelayKeyUsage UsageOf(TestRelay &r, const std::string &account)
+{
+	for(const RelayKeyUsage &u : r.relay->Usage())
+	{
+		if(u.account == account)
+			return u;
+	}
+	return RelayKeyUsage();
+}
+
+TEST(net_relay_share_per_key_and_month)
+{
+	// The last minute of November (UTC), and a small share: a few frames' worth
+	std::atomic<uint64_t> clock{ 1796083140 };
+	const uint64_t share = 300000;
+	const std::string ann = MakeRelayAccessKey();
+	const std::string ben = MakeRelayAccessKey();
+	TestRelay r(false, [&](RelayConfig &c) {
+		c.open = false;
+		c.access_keys = { { RelayAccessKeyHash(ann), "Ann" }, { RelayAccessKeyHash(ben), "Ben" } };
+		c.key_month_bytes = share;
+		c.clock = [&clock] { return clock.load(); };
+	});
+
+	// Under the share it works as without one
+	auto ap = HostWithRelay(r, 4, [&](HostConfig &c) { c.relay = r.Link(ann); });
+	TestHost &a = *ap;
+	auto bp = HostWithRelay(r, 4, [&](HostConfig &c) { c.relay = r.Link(ben); });
+	TestGuest ga(r.InviteFor(a), "Ann's friend");
+	TestGuest gb(r.InviteFor(*bp), "Ben's friend");
+	CHECK(ga.Connect());
+	CHECK(gb.Connect());
+	CHECK(WaitFor([&] { return a.host->Guests().size() == 1 && bp->host->Guests().size() == 1; }, 3000));
+	FakeConsole console(a);
+	console.PushConfig();
+	CHECK(WaitFor([&] { return a.keyframe_requests > 0; }, 2000));
+	for(int i = 0; i < 4; i++)
+	{
+		console.PushFrame();
+		SleepMs(5);
+	}
+	CHECK(WaitFor([&] { return ga.FrameCount() >= 4; }, 3000));
+	RelayKeyUsage u = UsageOf(r, RelayAccessKeyHash(ann));
+	CHECK(u.month == 202611 && u.month_bytes_to_guests > 0 && u.month_bytes_to_guests < share);
+	CHECK(u.month_bytes_to_guests == u.bytes_to_guests);
+	CHECK(a.host->Reach().relay == RelayState::Ok && a.host->Guests().size() == 1);
+
+	// A running session that crosses its share ends there: its host is told why, and its guest goes
+	for(int i = 0; i < 300 && a.host->Reach().relay == RelayState::Ok; i++)
+	{
+		console.PushFrame();
+		SleepMs(5);
+	}
+	CHECK(WaitFor([&] { return a.host->Reach().relay == RelayState::Failed; }, 3000));
+	CHECK(a.host->Reach().relay_refusal == static_cast<uint8_t>(TrunkRefusal::KeyOverShare));
+	CHECK(a.host->Reach().relay_error.find("share for this month") != std::string::npos);
+	CHECK(WaitFor([&] { return a.host->Guests().empty(); }, 2000));
+	CHECK(r.Logged("its share for this month"));
+	CHECK(UsageOf(r, RelayAccessKeyHash(ann)).month_bytes_to_guests >= share);
+	// Another key's session goes on
+	CHECK(bp->host->Reach().relay == RelayState::Ok && bp->host->Guests().size() == 1);
+
+	// Over its share, a new session with the key is turned away and told why
+	{
+		TestHost again(4, {}, [&](HostConfig &c) { c.relay = r.Link(ann); });
+		CHECK(WaitFor([&] { return again.host->Reach().relay == RelayState::Failed; }, 3000));
+		CHECK(again.host->Reach().relay_refusal == static_cast<uint8_t>(TrunkRefusal::KeyOverShare));
+		CHECK(again.host->Reach().relay_error.find("share for this month") != std::string::npos);
+		CHECK(!again.host->Reach().relay_fallback);
+	}
+	// With the project's relay, the session goes on without it: friends join this computer
+	{
+		TestHost project(4, {}, [&](HostConfig &c) {
+			c.relay = r.Link(ann);
+			c.relay_fallback = true;
+		});
+		CHECK(WaitFor([&] { return project.host->Reach().relay_fallback; }, 3000));
+		CHECK(project.host->Reach().relay_refusal == static_cast<uint8_t>(TrunkRefusal::KeyOverShare));
+		TestGuest direct(project.MakeInvite(), "Cleo");
+		CHECK(direct.Connect());
+	}
+
+	// The 1st of the next month: the key has its share again
+	clock = 1796083200 + 5;
+	auto next = HostWithRelay(r, 4, [&](HostConfig &c) { c.relay = r.Link(ann); });
+	CHECK(next->host->Reach().relay == RelayState::Ok);
+	u = UsageOf(r, RelayAccessKeyHash(ann));
+	CHECK(u.month == 202612 && u.month_bytes_to_guests < share);
+	CHECK(u.bytes_to_guests >= share); // what it used in all stays
+}
+
+TEST(net_relay_share_counts_across_restarts_and_is_off_without_the_option)
+{
+	const uint64_t now = 1800000000; // January 2027
+	const std::string ann = MakeRelayAccessKey();
+	RelayKeyUsage before;
+	before.account = RelayAccessKeyHash(ann);
+	before.month = 202701;
+	before.month_bytes_to_guests = 500000;
+	auto setup = [&](RelayConfig &c, uint64_t share, const RelayKeyUsage &kept) {
+		c.open = false;
+		c.access_keys = { { RelayAccessKeyHash(ann), "Ann" } };
+		c.key_month_bytes = share;
+		c.month_before = { kept };
+		c.clock = [now] { return now; };
+	};
+
+	// What the key sent this month before the relay started counts: over the share, turned away
+	{
+		TestRelay r(false, [&](RelayConfig &c) { setup(c, 400000, before); });
+		TestHost h(4, {}, [&](HostConfig &c) { c.relay = r.Link(ann); });
+		CHECK(WaitFor([&] { return h.host->Reach().relay == RelayState::Failed; }, 3000));
+		CHECK(h.host->Reach().relay_refusal == static_cast<uint8_t>(TrunkRefusal::KeyOverShare));
+		CHECK(UsageOf(r, RelayAccessKeyHash(ann)).month_bytes_to_guests == 500000);
+	}
+	// What it sent in an earlier month does not
+	{
+		RelayKeyUsage december = before;
+		december.month = 202612;
+		TestRelay r(false, [&](RelayConfig &c) { setup(c, 400000, december); });
+		auto h = HostWithRelay(r, 4, [&](HostConfig &c) { c.relay = r.Link(ann); });
+		CHECK(h->host->Reach().relay == RelayState::Ok);
+	}
+	// Without the option nothing changes: the month is counted on, nobody is turned away
+	{
+		TestRelay r(false, [&](RelayConfig &c) { setup(c, 0, before); });
+		auto hp = HostWithRelay(r, 4, [&](HostConfig &c) { c.relay = r.Link(ann); });
+		TestHost &h = *hp;
+		TestGuest g(r.InviteFor(h), "Ben");
+		CHECK(g.Connect());
+		FakeConsole console(h);
+		console.PushConfig();
+		CHECK(WaitFor([&] { return h.keyframe_requests > 0; }, 2000));
+		for(int i = 0; i < 20; i++)
+		{
+			console.PushFrame();
+			SleepMs(5);
+		}
+		CHECK(WaitFor([&] { return g.FrameCount() >= 20; }, 3000));
+		SleepMs(100);
+		CHECK(h.host->Reach().relay == RelayState::Ok && h.host->Guests().size() == 1);
+		const RelayKeyUsage u = UsageOf(r, RelayAccessKeyHash(ann));
+		CHECK(u.month == 202701 && u.month_bytes_to_guests == 500000 + u.bytes_to_guests);
+		CHECK(!r.Logged("share"));
+	}
+}
+
+/**
+ * Sends a relay a host's hello with this access key and returns what it answers, opened: as an app
+ * of any version reads it.
+ */
+static bool RelayAnswerTo(TestRelay &r, const std::string &access, PacketType &type, std::vector<uint8_t> &payload)
+{
+	UdpSocket app;
+	Address relay_address;
+	if(!app.Bind(0, nullptr) || !ParseAddress("127.0.0.1", r.relay->Port(), relay_address))
+		return false;
+	std::vector<uint8_t> body;
+	ByteWriter w(body);
+	HandshakeNonce nonce{};
+	RandomBytes(nonce.data(), nonce.size());
+	w.Bytes(nonce.data(), nonce.size());
+	w.U8(kRelayVersion);
+	w.U8(kProtocolVersion);
+	w.U64(77);
+	w.Str8(access);
+	const Key identity = r.relay->Identity();
+	Key ephemeral_private{}, ephemeral_public{}, shared{};
+	if(!MakeRelayKeyPair(ephemeral_private, ephemeral_public) || !RelayAgree(ephemeral_private, identity, shared))
+		return false;
+	std::vector<uint8_t> hello;
+	if(!SealRelayHello(DeriveRelayHelloKey(shared, ephemeral_public, identity), ephemeral_public, body, hello))
+		return false;
+	const Key welcome_key = DeriveRelayWelcomeKey(shared, ephemeral_public, identity);
+	for(int i = 0; i < 20; i++)
+	{
+		app.SendTo(hello.data(), hello.size(), relay_address);
+		uint8_t buf[2048];
+		Address from;
+		const int n = app.RecvFrom(buf, sizeof(buf), from, 100);
+		PacketHeader header;
+		if(n > 0 && ParseHeader(buf, static_cast<size_t>(n), header) && OpenPacket(welcome_key, buf, static_cast<size_t>(n), payload))
+		{
+			type = header.type;
+			return true;
+		}
+	}
+	return false;
+}
+
+TEST(net_relay_share_reads_as_a_key_that_ran_out_in_older_apps)
+{
+	const std::string ann = MakeRelayAccessKey();
+	RelayKeyUsage used;
+	used.account = RelayAccessKeyHash(ann);
+	used.month = 202701;
+	used.month_bytes_to_guests = 1000;
+	TestRelay r(false, [&](RelayConfig &c) {
+		c.open = false;
+		c.access_keys = { { RelayAccessKeyHash(ann), "Ann" } };
+		c.key_month_bytes = 1000;
+		c.month_before = { used };
+		c.clock = [] { return uint64_t(1800000000); };
+	});
+	// An app built before the share reads the first reason and stops after the relay's version: "the key has
+	// run out", and the project's relay goes on without it. The full reason follows for the others.
+	PacketType type = PacketType::Hello;
+	std::vector<uint8_t> payload;
+	CHECK(RelayAnswerTo(r, ann, type, payload) && type == kRelayRefuse);
+	{
+		ByteReader rd(payload.data(), payload.size());
+		HandshakeNonce nonce{};
+		rd.Bytes(nonce.data(), nonce.size());
+		const uint8_t reason = rd.U8();
+		rd.U8();
+		rd.U8();
+		CHECK(rd.Str8() == "test");
+		CHECK(rd.ok() && reason == static_cast<uint8_t>(TrunkRefusal::KeyExpired));
+		CHECK(rd.remaining() == 1 && rd.U8() == static_cast<uint8_t>(TrunkRefusal::KeyOverShare));
+	}
+	// Every other reason is the same in both
+	CHECK(RelayAnswerTo(r, std::string(), type, payload) && type == kRelayRefuse);
+	{
+		ByteReader rd(payload.data(), payload.size());
+		HandshakeNonce nonce{};
+		rd.Bytes(nonce.data(), nonce.size());
+		const uint8_t reason = rd.U8();
+		rd.U8();
+		rd.U8();
+		rd.Str8();
+		CHECK(rd.ok() && reason == static_cast<uint8_t>(TrunkRefusal::KeyNeeded));
+		CHECK(rd.remaining() == 1 && rd.U8() == static_cast<uint8_t>(TrunkRefusal::KeyNeeded));
+	}
+}
+
 TEST(net_relay_guest_hello_sent_again_does_not_move_its_stream)
 {
 	TestRelay r;

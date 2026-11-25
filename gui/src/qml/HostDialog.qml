@@ -1649,13 +1649,33 @@ DialogView {
                                         Layout.fillWidth: true
                                         spacing: 4
 
-                                        Label {
+                                        RowLayout {
                                             Layout.fillWidth: true
-                                            elide: Text.ElideRight
-                                            color: C.Theme.text
-                                            font.pixelSize: 15
-                                            font.weight: Font.ExtraBold
-                                            text: dialog.roomTitle
+                                            spacing: 6
+
+                                            Label {
+                                                Layout.fillWidth: true
+                                                Layout.maximumWidth: implicitWidth
+                                                elide: Text.ElideRight
+                                                color: C.Theme.text
+                                                font.pixelSize: 15
+                                                font.weight: Font.ExtraBold
+                                                text: dialog.roomTitle
+                                            }
+
+                                            // A supporter's room has a heart and comes first, in the project's own list
+                                            Label {
+                                                visible: !!(Chiaki.settings.supporterStatus || {}).valid && !!Chiaki.settings.coplayRoomsProject
+                                                color: "#ff8a87"
+                                                font.pixelSize: 14
+                                                font.weight: Font.ExtraBold
+                                                text: "♥"
+                                                Accessible.name: qsTr("Hosted by a supporter of the project")
+                                            }
+
+                                            Item {
+                                                Layout.fillWidth: true
+                                            }
                                         }
 
                                         Label {

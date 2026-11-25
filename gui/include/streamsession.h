@@ -181,6 +181,8 @@ class SdeckHapticsWorker;
 		QString coplay_web_url;
 		/** 0 = the port above the sharing port, -1 = any free one for each browser. */
 		int coplay_web_port = 0;
+		/** While sharing, ask the router (UPnP) to forward the sharing port and the port for browsers. */
+		bool coplay_upnp = true;
 		int coplay_mix_mode = 0;
 		/** Who plays when one plays at a time (Settings::GetCoPlayControl()). */
 		QVariantMap coplay_control;
@@ -619,6 +621,19 @@ class StreamSession : public QObject
 		/** The name the others know us by. */
 		QString CoPlayOwnName() const;
 		void CoPlayOnSharingStarted();
+		// The router forwards the sharing port and the browsers' while sharing (coplayupnp.h)
+		void CoPlayOpenPorts();
+		/** May be called from any thread. */
+		void CoPlayClosePorts();
+		/** On our own thread: what the router said, into the session log once and to the stream menu. */
+		void CoPlayPortsChanged();
+		/**
+		 * What the stream menu says about the router's ports; empty if nothing. open: every port is
+		 * forwarded to this computer; no_public: the router has no internet address of its own.
+		 */
+		QString CoPlayPortsText(bool *open, bool *no_public) const;
+		/** The router's own address on the internet while it forwards the sharing port here, else empty. */
+		QString CoPlayRouterAddress() const;
 		/** Supporters: tells the room links where one's room link leads now (the current invite). */
 		void CoPlayUpdateRoomLink();
 		/** The project's relay was given up: the invites lead to this computer again, and the host is told why. */

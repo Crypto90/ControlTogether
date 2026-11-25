@@ -74,6 +74,8 @@ QmlSettings::QmlSettings(Settings *settings, QObject *parent)
     connect(CoPlayRoomList::Instance(), &CoPlayRoomList::Changed, this, &QmlSettings::coplayRoomsChanged);
     coplay_recent = new CoPlayRecent(settings, this);
     connect(coplay_recent, &CoPlayRecent::Changed, this, &QmlSettings::coplayRecentChanged);
+    // A supporter key from a membership asks for the next one by itself (qmlsettings_coplay.cpp)
+    StartSupporterRenewal();
 }
 
 bool QmlSettings::remotePlayAsk() const

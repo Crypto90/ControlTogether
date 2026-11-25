@@ -402,10 +402,19 @@ bool Host::HandleRelayPacket(const uint8_t *data, size_t size, const Address &fr
 			return true; // an answer to an earlier hello, or once more to this one
 		if(header.type == kRelayRefuse)
 		{
-			const uint8_t reason = r.U8();
+			uint8_t reason = r.U8();
 			const uint8_t relay_version = r.U8();
 			const uint8_t protocol = r.U8();
 			const std::string version = r.Str8();
+			// The reason in full, from relays that send it: the first one is for apps that may not know it
+			if(r.ok() && r.remaining())
+			{
+				const uint8_t full = r.U8();
+				// One this app does not know (from a later relay) leaves the nearest older one
+				if(r.ok() && full >= static_cast<uint8_t>(TrunkRefusal::Version)
+					&& full <= static_cast<uint8_t>(TrunkRefusal::KeyOverShare))
+					reason = full;
+			}
 			if(trunk.state == RelayState::Failed)
 				return true;
 			trunk.state = RelayState::Failed;
@@ -435,6 +444,11 @@ bool Host::HandleRelayPacket(const uint8_t *data, size_t size, const Address &fr
 			{
 				trunk.error = "it serves as many sessions as it takes right now";
 				trunk.retry_ms = now_ms + kTrunkBusyRetryMs;
+			}
+			else if(reason == static_cast<uint8_t>(TrunkRefusal::KeyOverShare))
+			{
+				trunk.error = "the access key in its link has used its share for this month";
+				trunk.retry_ms = now_ms + kTrunkRefusedRetryMs;
 			}
 			else
 			{
@@ -566,10 +580,14 @@ void Host::HandleTrunkMessage(const uint8_t *data, size_t size, uint64_t now_ms,
 			break;
 		}
 		case TrunkMessage::Revoked: {
-			// The relay's owner revoked the key: the relay has let go of the guests already
+			// The relay's owner revoked the key, or it has sent its share for the month (later relays
+			// say which): the relay has let go of the guests already
+			const uint8_t why = r.remaining() ? r.U8() : static_cast<uint8_t>(TrunkRefusal::KeyRefused);
+			const bool share = why == static_cast<uint8_t>(TrunkRefusal::KeyOverShare);
 			trunk.state = RelayState::Failed;
-			trunk.refusal = static_cast<uint8_t>(TrunkRefusal::KeyRefused);
-			trunk.error = "its owner revoked the access key in its link";
+			trunk.refusal = static_cast<uint8_t>(share ? TrunkRefusal::KeyOverShare : TrunkRefusal::KeyRefused);
+			trunk.error = share ? "the access key in its link has used its share for this month"
+				: "its owner revoked the access key in its link";
 			trunk.retry_ms = now_ms + kTrunkRefusedRetryMs;
 			web_on = false;
 			std::vector<uint32_t> gone;
@@ -579,7 +597,8 @@ void Host::HandleTrunkMessage(const uint8_t *data, size_t size, uint64_t now_ms,
 					gone.push_back(entry.first);
 			}
 			for(uint32_t conn_id : gone)
-				RemoveGuest(conn_id, d, "left (the relay's access key was revoked)");
+				RemoveGuest(conn_id, d, share ? "left (the relay's access key used its share for this month)"
+					: "left (the relay's access key was revoked)");
 			if(config.relay_fallback)
 				FallBackFromRelay(now_ms, d, trunk.error);
 			break;

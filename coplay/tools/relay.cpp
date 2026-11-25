@@ -19,6 +19,7 @@
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
@@ -102,14 +103,18 @@ static void Usage()
 		"                      the project's public key (default: $PSRPT_SUPPORTER_PUBKEY)\n"
 		"  --max-sessions N    hosts at once (default 32)\n"
 		"  --max-guests N      guests at once, of all hosts together (default 64)\n"
+		"  --key-month-gb N    a fair-use share: once the sessions of one access key have sent\n"
+		"                      N GB to their guests in a calendar month (UTC), it gets no relay\n"
+		"                      until the 1st of the next (default 0: no share)\n"
 		"  --new-identity      a new identity: every link made before stops working\n"
 		"  --stun LIST         STUN servers, host:port separated by commas, or \"off\"\n"
 		"  --version           print the version and stop\n"
 		"\n"
 		"Access keys are kept in keys.txt as hashes only: a key is shown once, when it is\n"
 		"made. Signed supporter keys are made with the project's key tool, not here; the\n"
-		"ids of the ones taken back are in revoked.txt. A running relay reads keys.txt and\n"
-		"revoked.txt again within seconds.\n"
+		"ids of the ones taken back are in revoked.txt, and in revoked-shared.txt when the\n"
+		"project's shared list is fetched there. A running relay reads keys.txt and both\n"
+		"lists again within seconds.\n"
 		"\n"
 		"See https://github.com/Crypto90/PSRemotePlayTogether/blob/main/docs/relay.md\n",
 		PSRPT_RELAY_VERSION, static_cast<unsigned>(kDefaultPort),
@@ -403,9 +408,32 @@ static std::map<std::string, RelayKeyUsage> ReadUsage(const fs::path &file)
 		u.bytes_from_host = from_host;
 		u.bytes_to_guests = to_guests;
 		u.last_used = last;
+		// This month's count, for the share (earlier relays neither wrote nor read it)
+		unsigned long long month = 0, month_to_guests = 0;
+		const char *month_at = std::strstr(line.c_str() + space, " month=");
+		if(month_at && std::sscanf(month_at, " month=%llu month_to_guests=%llu", &month, &month_to_guests) == 2
+			&& month <= 999912)
+		{
+			u.month = static_cast<uint32_t>(month);
+			u.month_bytes_to_guests = month_to_guests;
+		}
 		out[u.account] = u;
 	}
 	return out;
+}
+
+/** The share per key and month that the running relay wrote into usage.txt, in bytes; 0: none. */
+static uint64_t ReadShare(const fs::path &file)
+{
+	std::ifstream in(file);
+	std::string line;
+	while(std::getline(in, line))
+	{
+		unsigned long long bytes = 0;
+		if(line.compare(0, 6, "share ") == 0 && std::sscanf(line.c_str(), "share month_to_guests=%llu", &bytes) == 1)
+			return bytes;
+	}
+	return 0;
 }
 
 /** revoked.txt: the ids of signed supporter keys taken back, one per line. */
@@ -431,28 +459,40 @@ static std::vector<std::string> ReadRevokedIds(const fs::path &file, std::vector
 	return ids;
 }
 
+/** The ids in both lists, revoked.txt (this relay's own) and revoked-shared.txt (the project's), once each. */
+static std::vector<std::string> AllRevoked(const std::vector<std::string> &own, const std::vector<std::string> &shared)
+{
+	std::set<std::string> all(own.begin(), own.end());
+	all.insert(shared.begin(), shared.end());
+	return std::vector<std::string>(all.begin(), all.end());
+}
+
 static const char kRevokedHeader[] =
 	"# Signed supporter keys taken back, by id (16 hex digits), one per line; anything after the id\n"
 	"# is a note. Written by \"psrpt-relay key revoke ID\" or by hand; a running relay reads this file\n"
 	"# again within seconds and ends the session that uses one of them.\n";
 
-static bool WriteUsage(const fs::path &file, const std::map<std::string, RelayKeyUsage> &usage)
+static bool WriteUsage(const fs::path &file, const std::map<std::string, RelayKeyUsage> &usage, uint64_t share)
 {
-	std::string text = "# What the sessions of each access key used, written by psrpt-relay while it runs.\n";
+	std::string text = "# What the sessions of each access key used, written by psrpt-relay while it runs: in all, and\n"
+		"# bytes to the guests in the calendar month (UTC) named, which the share per key counts.\n";
+	if(share)
+		text += "share month_to_guests=" + std::to_string(static_cast<unsigned long long>(share)) + "\n";
 	for(const auto &entry : usage)
 	{
 		const RelayKeyUsage &u = entry.second;
-		char line[256];
-		std::snprintf(line, sizeof(line), "%s sessions=%llu seconds=%llu from_host=%llu to_guests=%llu last=%llu\n",
+		char line[320];
+		std::snprintf(line, sizeof(line), "%s sessions=%llu seconds=%llu from_host=%llu to_guests=%llu last=%llu month=%u month_to_guests=%llu\n",
 			AccountText(u.account).c_str(), static_cast<unsigned long long>(u.sessions), static_cast<unsigned long long>(u.seconds),
 			static_cast<unsigned long long>(u.bytes_from_host), static_cast<unsigned long long>(u.bytes_to_guests),
-			static_cast<unsigned long long>(u.last_used));
+			static_cast<unsigned long long>(u.last_used), static_cast<unsigned>(u.month),
+			static_cast<unsigned long long>(u.month_bytes_to_guests));
 		text += line;
 	}
 	return WritePrivateFile(file, text);
 }
 
-/** What was kept from before plus what this run counted. */
+/** What was kept from before plus what this run counted; this month's count is the relay's own (it began with the one before). */
 static std::map<std::string, RelayKeyUsage> AddUsage(std::map<std::string, RelayKeyUsage> base, const std::vector<RelayKeyUsage> &now)
 {
 	for(const RelayKeyUsage &u : now)
@@ -464,6 +504,11 @@ static std::map<std::string, RelayKeyUsage> AddUsage(std::map<std::string, Relay
 		b.bytes_from_host += u.bytes_from_host;
 		b.bytes_to_guests += u.bytes_to_guests;
 		b.last_used = std::max(b.last_used, u.last_used);
+		if(u.month && u.month >= b.month)
+		{
+			b.month = u.month;
+			b.month_bytes_to_guests = u.month_bytes_to_guests;
+		}
 	}
 	return base;
 }
@@ -512,6 +557,18 @@ static std::string Hours(uint64_t seconds)
 	return buf;
 }
 
+/** "3 minutes ago", "2 hours ago": how long since something happened. */
+static std::string AgoText(int64_t seconds)
+{
+	if(seconds < 60)
+		return "just now";
+	if(seconds < 2 * 3600)
+		return std::to_string(seconds / 60) + (seconds / 60 == 1 ? " minute ago" : " minutes ago");
+	if(seconds < 2 * 86400)
+		return std::to_string(seconds / 3600) + " hours ago";
+	return std::to_string(seconds / 86400) + " days ago";
+}
+
 int main(int argc, char **argv)
 {
 	uint16_t port = kDefaultPort;
@@ -523,6 +580,9 @@ int main(int argc, char **argv)
 	std::string stun_text;
 	size_t max_peers = 64;
 	size_t max_sessions = 32;
+	// The share per key and month, in bytes to the guests; 0: none
+	uint64_t key_month_bytes = 0;
+	bool key_month_given = false;
 	bool port_given = false;
 	// The project's public key for signed supporter keys (Ed25519, base64url)
 	std::string supporter_key_text;
@@ -649,6 +709,16 @@ int main(int argc, char **argv)
 			if(!value(stun_text))
 				return 2;
 		}
+		else if(a == "--key-month-gb")
+		{
+			if(!value(v) || v.empty() || v.size() > 9 || v.find_first_not_of("0123456789") != std::string::npos)
+			{
+				std::fprintf(stderr, "--key-month-gb takes a number of GB (0: no share)\n");
+				return 2;
+			}
+			key_month_bytes = static_cast<uint64_t>(std::strtoull(v.c_str(), nullptr, 10)) * 1000000000ULL;
+			key_month_given = true;
+		}
 		else if(a == "--max-guests" || a == "--max-sessions")
 		{
 			if(!value(v) || v.find_first_not_of("0123456789") != std::string::npos || v.empty() || std::atoi(v.c_str()) < 1)
@@ -717,9 +787,12 @@ int main(int argc, char **argv)
 	const fs::path usage_file = data_dir / "usage.txt";
 	const fs::path link_file = data_dir / "link.txt";
 	const fs::path revoked_file = data_dir / "revoked.txt";
+	// The project's shared list of withdrawn supporter keys, fetched here by a timer (relay-operator.md)
+	const fs::path shared_revoked_file = data_dir / "revoked-shared.txt";
 	std::vector<std::string> problems;
 	std::vector<KeptKey> kept = ReadKeys(keys_file, &problems);
 	std::vector<std::string> revoked_ids = ReadRevokedIds(revoked_file, &problems);
+	std::vector<std::string> shared_revoked_ids = ReadRevokedIds(shared_revoked_file, &problems);
 	for(const std::string &p : problems)
 		std::fprintf(stderr, "note: %s\n", p.c_str());
 
@@ -782,19 +855,38 @@ int main(int argc, char **argv)
 	{
 		// What a running relay counted lags by up to a minute
 		const std::map<std::string, RelayKeyUsage> used = ReadUsage(usage_file);
+		const std::vector<std::string> all_revoked = AllRevoked(revoked_ids, shared_revoked_ids);
 		std::vector<const RelayKeyUsage *> supporters;
 		for(const auto &entry : used)
 		{
 			if(entry.first.compare(0, 3, "id:") == 0)
 				supporters.push_back(&entry.second);
 		}
-		if(kept.empty() && supporters.empty() && revoked_ids.empty())
+		if(kept.empty() && supporters.empty() && all_revoked.empty())
 		{
 			std::printf("No access keys in %s.\n", keys_file.string().c_str());
 			return 0;
 		}
 		const uint64_t now = NowUnix();
-		std::printf("%-28s %-10s %-10s %-10s %8s %8s %10s\n", "LABEL", "ADDED", "EXPIRES", "LAST USED", "SESSIONS", "HOURS", "GB GUESTS");
+		const uint32_t month = RelayMonthOf(now);
+		// The share: as given here, else as the running relay wrote it into usage.txt
+		const uint64_t share = key_month_given ? key_month_bytes : ReadShare(usage_file);
+		auto this_month = [&](const RelayKeyUsage &x) {
+			const uint64_t bytes = x.month == month ? x.month_bytes_to_guests : 0;
+			std::string text = Gb(bytes);
+			if(share)
+			{
+				text += " of " + std::to_string(static_cast<unsigned long long>(share / 1000000000ULL));
+				if(bytes >= share)
+					text += " (used up)";
+			}
+			return text;
+		};
+		if(share)
+			std::printf("Share per key: %llu GB to the guests a month. This month: %04u-%02u (UTC); it starts over on the 1st.\n\n",
+				static_cast<unsigned long long>(share / 1000000000ULL), month / 100, month % 100);
+		std::printf("%-28s %-10s %-10s %-10s %8s %8s %10s  %s\n", "LABEL", "ADDED", "EXPIRES", "LAST USED", "SESSIONS", "HOURS",
+			"GB GUESTS", "GB THIS MONTH");
 		for(const KeptKey &k : kept)
 		{
 			auto u = used.find(k.key.hash);
@@ -803,26 +895,42 @@ int main(int argc, char **argv)
 			std::string expiry = k.key.expires ? DateText(k.key.expires) : std::string("never");
 			if(k.key.expires && now > k.key.expires)
 				expiry += " (ran out)";
-			std::printf("%-28s %-10s %-10s %-10s %8llu %8s %10s\n", (k.key.name.empty() ? "(no label)" : k.key.name).c_str(),
+			std::printf("%-28s %-10s %-10s %-10s %8llu %8s %10s  %s\n", (k.key.name.empty() ? "(no label)" : k.key.name).c_str(),
 				DateText(k.added).c_str(), expiry.c_str(), DateText(x.last_used).c_str(),
-				static_cast<unsigned long long>(x.sessions), Hours(x.seconds).c_str(), Gb(x.bytes_to_guests).c_str());
+				static_cast<unsigned long long>(x.sessions), Hours(x.seconds).c_str(), Gb(x.bytes_to_guests).c_str(),
+				this_month(x).c_str());
 		}
 		// Signed supporter keys that were used here, and the ones revoked: their expiry is in the key
 		std::set<std::string> listed;
-		auto revoked = [&](const std::string &id) { return std::find(revoked_ids.begin(), revoked_ids.end(), id) != revoked_ids.end(); };
+		auto revoked = [&](const std::string &id) { return std::find(all_revoked.begin(), all_revoked.end(), id) != all_revoked.end(); };
 		for(const RelayKeyUsage *x : supporters)
 		{
 			const std::string id = x->account.substr(3);
 			listed.insert(id);
-			std::printf("%-28s %-10s %-10s %-10s %8llu %8s %10s\n", ("supporter " + id).c_str(), "-",
+			std::printf("%-28s %-10s %-10s %-10s %8llu %8s %10s  %s\n", ("supporter " + id).c_str(), "-",
 				revoked(id) ? "revoked" : "in the key", DateText(x->last_used).c_str(),
-				static_cast<unsigned long long>(x->sessions), Hours(x->seconds).c_str(), Gb(x->bytes_to_guests).c_str());
+				static_cast<unsigned long long>(x->sessions), Hours(x->seconds).c_str(), Gb(x->bytes_to_guests).c_str(),
+				this_month(*x).c_str());
 		}
-		for(const std::string &id : revoked_ids)
+		for(const std::string &id : all_revoked)
 		{
 			if(listed.insert(id).second)
-				std::printf("%-28s %-10s %-10s %-10s %8d %8s %10s\n", ("supporter " + id).c_str(), "-", "revoked", "-", 0, "0.0", "0.0");
+				std::printf("%-28s %-10s %-10s %-10s %8d %8s %10s  %s\n", ("supporter " + id).c_str(), "-", "revoked", "-", 0, "0.0",
+					"0.0", "-");
 		}
+		// Where the revocations come from, and how fresh the project's list is
+		std::printf("\nRevoked supporter keys: %zu in %s", revoked_ids.size(), revoked_file.string().c_str());
+		std::error_code ec;
+		if(fs::exists(shared_revoked_file, ec))
+		{
+			// The file is written anew after every fetch that worked: its time is the last good one
+			const auto written = fs::last_write_time(shared_revoked_file, ec);
+			const auto age = ec ? std::chrono::seconds(0)
+				: std::chrono::duration_cast<std::chrono::seconds>(fs::file_time_type::clock::now() - written);
+			std::printf(", %zu in the project's list (%s, fetched %s)", shared_revoked_ids.size(),
+				shared_revoked_file.string().c_str(), ec ? "at an unknown time" : AgoText(static_cast<int64_t>(age.count())).c_str());
+		}
+		std::printf(".\n");
 		return 0;
 	}
 
@@ -914,6 +1022,10 @@ int main(int argc, char **argv)
 		}
 	}
 
+	// What each key used: kept across restarts, written now and then and at the end. This month's
+	// count goes into the relay, for the share.
+	const std::map<std::string, RelayKeyUsage> usage_before = ReadUsage(usage_file);
+
 	RelayConfig config;
 	config.port = port;
 	config.identity = identity;
@@ -924,10 +1036,13 @@ int main(int argc, char **argv)
 		config.check_supporter_key = [supporter_public](const std::string &key) {
 			return CheckSupporterKey(key, supporter_public, NowUnix());
 		};
-		config.revoked_supporter_ids = revoked_ids;
+		config.revoked_supporter_ids = AllRevoked(revoked_ids, shared_revoked_ids);
 	}
 	config.max_peers = max_peers;
 	config.max_sessions = max_sessions;
+	config.key_month_bytes = key_month_bytes;
+	for(const auto &entry : usage_before)
+		config.month_before.push_back(entry.second);
 	config.version = PSRPT_RELAY_VERSION;
 	config.web.enabled = web_port != 0 && WebGuestsSupported();
 	config.web.port = static_cast<uint16_t>(web_port);
@@ -955,8 +1070,12 @@ int main(int argc, char **argv)
 		std::printf("This relay takes hosts with one of its %zu access keys (psrpt-relay key list; a new one:\n"
 			"psrpt-relay key add LABEL). Its link, without a key:\n\n    %s\n\n", kept.size(), link_with(std::string()).c_str());
 	if(takes_supporter_keys && !open)
-		std::printf("It also takes hosts with a signed supporter key of the project (%zu revoked:\n"
-			"%s).\n\n", revoked_ids.size(), revoked_file.string().c_str());
+		std::printf("It also takes hosts with a signed supporter key of the project (%zu revoked: %s,\n"
+			"and %s, the project's list where it is fetched).\n\n", config.revoked_supporter_ids.size(),
+			revoked_file.string().c_str(), shared_revoked_file.string().c_str());
+	if(key_month_bytes && !open)
+		std::printf("Each access key may send %llu GB a month (UTC) to its guests; then it gets no relay\n"
+			"until the 1st (psrpt-relay key list shows the use).\n\n", static_cast<unsigned long long>(key_month_bytes / 1000000000ULL));
 	if(guessed)
 		std::printf("This machine's address on the internet could not be found out; the link names\n"
 			"%s. If hosts and guests reach this relay under another name or address,\n"
@@ -974,9 +1093,7 @@ int main(int argc, char **argv)
 	std::signal(SIGINT, OnSignal);
 	std::signal(SIGTERM, OnSignal);
 
-	// What each key used: kept across restarts, written now and then and at the end
-	const std::map<std::string, RelayKeyUsage> usage_before = ReadUsage(usage_file);
-	auto save_usage = [&] { WriteUsage(usage_file, AddUsage(usage_before, relay.Usage())); };
+	auto save_usage = [&] { WriteUsage(usage_file, AddUsage(usage_before, relay.Usage()), key_month_bytes); };
 
 	Log("Waiting for hosts");
 	RelayStatus last = relay.Status();
@@ -984,7 +1101,10 @@ int main(int argc, char **argv)
 	auto last_keys_check = last_report;
 	auto last_usage_save = last_report;
 	std::string keys_stamp = KeysStamp(keys_file);
-	std::string revoked_stamp = KeysStamp(revoked_file);
+	// Both lists of revoked supporter keys: this relay's own, and the project's fetched next to it
+	auto revoked_stamps = [&] { return KeysStamp(revoked_file) + "|" + KeysStamp(shared_revoked_file); };
+	std::string revoked_stamp = revoked_stamps();
+	std::vector<std::string> all_revoked = config.revoked_supporter_ids;
 	uint64_t last_from_host = 0;
 	uint64_t last_to_guests = 0;
 	while(!g_stop)
@@ -1006,16 +1126,23 @@ int main(int argc, char **argv)
 				relay.SetAccess(open, AccessKeys(kept));
 				Log("Access keys read again: " + std::to_string(kept.size()));
 			}
-			const std::string stamp_revoked = KeysStamp(revoked_file);
+			const std::string stamp_revoked = revoked_stamps();
 			if(takes_supporter_keys && stamp_revoked != revoked_stamp)
 			{
 				revoked_stamp = stamp_revoked;
 				std::vector<std::string> notes;
 				revoked_ids = ReadRevokedIds(revoked_file, &notes);
+				shared_revoked_ids = ReadRevokedIds(shared_revoked_file, &notes);
 				for(const std::string &n : notes)
 					Log(n);
-				relay.SetRevokedSupporterIds(revoked_ids);
-				Log("Revoked supporter keys read again: " + std::to_string(revoked_ids.size()));
+				// The project's list is written anew after every fetch: said only when it changed
+				const std::vector<std::string> now_revoked = AllRevoked(revoked_ids, shared_revoked_ids);
+				if(now_revoked != all_revoked)
+				{
+					all_revoked = now_revoked;
+					relay.SetRevokedSupporterIds(all_revoked);
+					Log("Revoked supporter keys read again: " + std::to_string(all_revoked.size()));
+				}
 			}
 		}
 		if(now - last_usage_save >= std::chrono::seconds(60))

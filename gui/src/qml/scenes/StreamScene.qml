@@ -17,6 +17,14 @@ Item {
     property string scene: ""
     readonly property var d: Chiaki.scenes ? Chiaki.scenes.data : ({})
     readonly property var texts: d.texts || ({})
+    // The look's face on the big headings (theme.typeface): its family, case, tracking, size, weight
+    readonly property var face: (Chiaki.scenes && Chiaki.scenes.theme ? Chiaki.scenes.theme.typeface : null) || ({})
+    readonly property bool faceOn: !!face.on && !!face.family
+    readonly property real faceSize: faceOn ? Math.min(1.25, Math.max(0.8, face.size || 1)) : 1
+    function heading(text) {
+        const t = text || "";
+        return !faceOn ? t : face["case"] === "upper" ? t.toUpperCase() : face["case"] === "lower" ? t.toLowerCase() : t;
+    }
     readonly property var players: d.players || []
 
     width: 1920
@@ -70,7 +78,7 @@ Item {
         if (d.joinMode === "web")
             return qsTr("Join from your browser, no download: ");
         if (d.joinMode === "app")
-            return qsTr("Get the app and find the room: ");
+            return d.joinLink ? qsTr("Get the app and join with: ") : qsTr("Get the app and find the room: ");
         return qsTr("Ask in the chat for an invite.");
     }
     function joinWhere() {
@@ -92,6 +100,7 @@ Item {
         id: grad
         property alias text: gradLabel.text
         property alias font: gradLabel.font
+        property alias horizontalAlignment: gradLabel.horizontalAlignment
         property real wrapWidth: 0
         implicitWidth: gradLabel.width
         implicitHeight: gradLabel.height
@@ -103,8 +112,9 @@ Item {
             textFormat: Text.PlainText
             lineHeight: 0.98
             color: "white"
-            font.family: root.family
-            font.weight: Font.ExtraBold
+            font.family: root.faceOn ? root.face.family : root.family
+            font.weight: root.faceOn ? root.face.weight : Font.ExtraBold
+            font.letterSpacing: root.faceOn ? root.face.tracking : 0
             visible: false
             layer.enabled: true
         }
@@ -136,6 +146,8 @@ Item {
     component Brand: Row {
         property int size: 56
         spacing: 20
+        // A supporter may hide the app's name and icon (Settings › Stream scenes)
+        visible: root.d.showBrand !== false
 
         Image {
             anchors.verticalCenter: parent.verticalCenter
@@ -351,8 +363,10 @@ Item {
 
                 Grad {
                     Layout.topMargin: 24
-                    text: root.texts.starting_title || ""
-                    font.pixelSize: 88
+                    // A long title of the streamer's own breaks into lines, as on the OBS page
+                    wrapWidth: 1920 - 104 - 104 - 600 - 96
+                    text: root.heading(root.texts.starting_title)
+                    font.pixelSize: 88 * root.faceSize
                 }
 
                 T {
@@ -530,6 +544,7 @@ Item {
                     spacing: 20
 
                     Image {
+                        visible: root.d.showBrand !== false
                         Layout.preferredWidth: 56
                         Layout.preferredHeight: 56
                         sourceSize: Qt.size(112, 112)
@@ -542,9 +557,11 @@ Item {
 
                         T {
                             Layout.fillWidth: true
-                            text: root.texts.lobby_title || ""
-                            font.pixelSize: 40
-                            font.weight: Font.ExtraBold
+                            text: root.heading(root.texts.lobby_title)
+                            font.pixelSize: 40 * root.faceSize
+                            font.weight: root.faceOn ? root.face.weight : Font.ExtraBold
+                            font.family: root.faceOn ? root.face.family : root.family
+                            font.letterSpacing: root.faceOn ? root.face.tracking : 0
                         }
 
                         T {
@@ -767,8 +784,10 @@ Item {
 
                 Grad {
                     Layout.alignment: Qt.AlignHCenter
-                    text: root.texts.brb_title || ""
-                    font.pixelSize: 150
+                    wrapWidth: 1920 - 208
+                    horizontalAlignment: Text.AlignHCenter
+                    text: root.heading(root.texts.brb_title)
+                    font.pixelSize: 150 * root.faceSize
                 }
 
                 T {
@@ -854,8 +873,8 @@ Item {
 
                 Grad {
                     wrapWidth: 1920 - 208 - 640 - 96
-                    text: root.texts.play_title || ""
-                    font.pixelSize: 112
+                    text: root.heading(root.texts.play_title)
+                    font.pixelSize: 112 * root.faceSize
                 }
 
                 T {
@@ -1149,9 +1168,14 @@ Item {
 
                     T {
                         Layout.alignment: Qt.AlignHCenter
-                        text: root.texts.difficulties_title || ""
-                        font.pixelSize: 120
-                        font.weight: Font.ExtraBold
+                        Layout.maximumWidth: 1920 - 208
+                        wrapMode: Text.WordWrap
+                        horizontalAlignment: Text.AlignHCenter
+                        text: root.heading(root.texts.difficulties_title)
+                        font.pixelSize: 120 * root.faceSize
+                        font.weight: root.faceOn ? root.face.weight : Font.ExtraBold
+                        font.family: root.faceOn ? root.face.family : root.family
+                        font.letterSpacing: root.faceOn ? root.face.tracking : 0
                     }
 
                     T {
@@ -1260,8 +1284,10 @@ Item {
 
                 Grad {
                     Layout.alignment: Qt.AlignHCenter
-                    text: root.texts.ending_title || ""
-                    font.pixelSize: 150
+                    wrapWidth: 1920 - 208
+                    horizontalAlignment: Text.AlignHCenter
+                    text: root.heading(root.texts.ending_title)
+                    font.pixelSize: 150 * root.faceSize
                 }
 
                 RowLayout {

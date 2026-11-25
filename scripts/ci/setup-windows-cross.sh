@@ -146,6 +146,7 @@ if [ ! -f "$ROOT/ffmpeg/lib/pkgconfig/libavfilter.pc" ]; then
 			--enable-decoder=h264_cuvid --enable-decoder=hevc_cuvid \
 			--enable-hwaccel=h264_vulkan --enable-hwaccel=hevc_vulkan \
 			--enable-hwaccel=h264_d3d11va --enable-hwaccel=hevc_d3d11va \
+			--enable-hwaccel=h264_d3d11va2 --enable-hwaccel=hevc_d3d11va2 \
 			--enable-hwaccel=h264_nvdec --enable-hwaccel=hevc_nvdec \
 			--enable-cuvid --enable-nvdec --enable-ffnvcodec \
 			--enable-encoder=aac \
@@ -160,6 +161,12 @@ if [ ! -f "$ROOT/ffmpeg/lib/pkgconfig/libavfilter.pc" ]; then
 			--enable-avfilter --enable-filter=buffer,buffersink,gfxcapture,ddagrab,scale_d3d11,hwdownload,format
 		grep -qE '^#define CONFIG_GFXCAPTURE_FILTER 1' config_components.h \
 			|| { echo "error: FFmpeg was configured without the gfxcapture filter" >&2; exit 1; }
+		# The app asks FFmpeg for Direct3D 11 through a device context: that is the d3d11va2 hwaccel
+		# (the older d3d11va one has none), without it "d3d11va" decoding fails on every Windows PC
+		for h in H264_D3D11VA2 HEVC_D3D11VA2; do
+			grep -qE "^#define CONFIG_${h}_HWACCEL 1" config_components.h \
+				|| { echo "error: FFmpeg was configured without the ${h} hwaccel" >&2; exit 1; }
+		done
 		make -j"$(nproc)" >/dev/null
 		make install >/dev/null
 	)

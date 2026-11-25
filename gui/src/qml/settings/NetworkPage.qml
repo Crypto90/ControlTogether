@@ -320,6 +320,26 @@ C.SettingsPage {
                         }
                     }
                 }
+
+                // UPnP while sharing (coplayupnp.h); what the router said shows in the stream menu
+                C.SettingsRow {
+                    readonly property bool twoPorts: !!Chiaki.settings.coplayWebSupported && !!Chiaki.settings.coplayWebGuests
+                                                     && Chiaki.settings.coplayWebPort >= 0
+                    title: qsTr("Open the ports on the router by itself")
+                    subtitle: twoPorts
+                              ? qsTr("While you share, the app asks your router (UPnP) to forward these two ports, and closes them when you stop. Some routers have this turned off.")
+                              : qsTr("While you share, the app asks your router (UPnP) to forward this port, and closes it when you stop. Some routers have this turned off.")
+                    keywords: qsTr("upnp igd automatic port forwarding router open ports nat")
+                    switchItem: upnpSwitch
+                    textMinimum: 150
+
+                    C.Toggle {
+                        id: upnpSwitch
+                        Accessible.name: qsTr("Open the ports on the router by itself")
+                        checked: !!Chiaki.settings.coplayUpnp
+                        onToggled: Chiaki.settings.coplayUpnp = checked
+                    }
+                }
             }
 
             C.SettingsGroup {

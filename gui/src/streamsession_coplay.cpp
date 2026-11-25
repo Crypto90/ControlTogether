@@ -28,6 +28,7 @@
 
 #include "coplaymeet.h"
 #include "coplayrooms.h"
+#include "coplayupnp.h"
 #include "keymap.h"
 #include "pcsource.h"
 #include "supporterlinks.h"
@@ -168,6 +169,15 @@ struct CoPlayState
 	std::string invite_meet;
 	/** The page friends in a web browser open; empty if this session takes none. */
 	std::string web_page;
+	/** The UDP port all browsers come in on; 0 when they take none, or a port of their own each. */
+	uint16_t web_port = 0;
+	/**
+	 * The router opens the sharing port and the browsers' while this session is shared
+	 * (coplayupnp.h); null if the host does not let the app ask. Made before any thread runs.
+	 */
+	std::unique_ptr<CoPlayPortMapping> ports;
+	/** What the session log said last about them, so that it says each outcome once. */
+	QString ports_logged;
 	// A public room (coplayrooms.h): on the list while it is shared, with its own key
 	bool is_public = false;
 	CoPlayRoomAnnouncer *room = nullptr; // a child of the session
@@ -604,6 +614,17 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 			web_port = config.port < 65535 ? config.port + 1 : 0;
 		config.web.port = web_port > 0 && web_port < 65536 ? static_cast<uint16_t>(web_port) : 0;
 		coplay->web_page = coplay::WebUrlFromText(connect_info.coplay_web_url.toStdString());
+		// The browsers' port on this computer, when this computer has the WebRTC side
+		coplay->web_port = coplay::WebGuestsSupported() ? config.web.port : 0;
+	}
+	if(connect_info.coplay_upnp)
+	{
+		// Made now, before any thread of the session runs; the router is asked once sharing has started
+		coplay->ports = std::make_unique<CoPlayPortMapping>([this] {
+			QMetaObject::invokeMethod(this, [this] { CoPlayPortsChanged(); }, Qt::QueuedConnection);
+		});
+		// The app may end before the session is taken apart; the router is told all the same
+		connect(qApp, &QCoreApplication::aboutToQuit, this, [this] { CoPlayClosePorts(); });
 	}
 	coplay->host = std::make_unique<coplay::Host>(config, callbacks);
 
@@ -701,6 +722,8 @@ void StreamSession::CoPlayStartRoom(const StreamSessionConnectInfo &connect_info
 		return;
 	}
 	coplay->room = new CoPlayRoomAnnouncer(url, this);
+	// A supporter's room has a heart and comes first in the project's own list (no other list gets the key)
+	coplay->room->SetSupporterKey(connect_info.coplay_supporter_key);
 	connect(coplay->room, &CoPlayRoomAnnouncer::Changed, this, [this]() {
 		if(!coplay || !coplay->room)
 			return;
@@ -1094,6 +1117,8 @@ void StreamSession::CoPlayStopHost()
 		coplay->room->deleteLater();
 		coplay->room = nullptr;
 	}
+	// The router stops forwarding the ports the app opened (a session that shares again opens them again)
+	CoPlayClosePorts();
 	if(!coplay->host)
 		return;
 	// Guests wait for a host that is getting its console back, or that keeps its room while the
@@ -1174,7 +1199,9 @@ QString StreamSession::GetCoPlayInvitePublic() const
 	// otherwise the one that was looked up, which the settings and every session share
 	if(!coplay->invite_address.isEmpty())
 		return CoPlayInviteFor(coplay->invite_address);
-	return CoPlayInviteFor(CoPlayPublicAddress::Instance()->Address());
+	const QString looked_up = CoPlayPublicAddress::Instance()->Address();
+	// None found (address lookup off, or no answer): the router says its own while it forwards the port
+	return CoPlayInviteFor(looked_up.isEmpty() ? CoPlayRouterAddress() : looked_up);
 }
 
 QString StreamSession::GetCoPlayInviteIPv6() const
@@ -1221,9 +1248,12 @@ void StreamSession::CoPlayCheckRelayGone()
 		|| refusal == coplay::TrunkRefusal::KeyExpired;
 	CHIAKI_LOGW(GetChiakiLog(), "Play Together: the relay cannot be used (%s); guests join this computer directly",
 		reach.relay_error.c_str());
-	emit CoPlayNotice(key
-		? tr("This key is not valid or has run out, so the project's relay is not used. Your friends join this computer directly; your invites and room work as before.")
-		: tr("The project's relay cannot be used right now (%1). Your friends join this computer directly; your invites and room work as before.").arg(QString::fromStdString(reach.relay_error)));
+	if(refusal == coplay::TrunkRefusal::KeyOverShare)
+		emit CoPlayNotice(tr("The project's relay: this key used its share for this month. Your friends join your computer directly until the 1st; your invites and room work as before."));
+	else
+		emit CoPlayNotice(key
+			? tr("This key is not valid or has run out, so the project's relay is not used. Your friends join this computer directly; your invites and room work as before.")
+			: tr("The project's relay cannot be used right now (%1). Your friends join this computer directly; your invites and room work as before.").arg(QString::fromStdString(reach.relay_error)));
 }
 
 QString StreamSession::GetCoPlayReachText() const
@@ -1247,6 +1277,8 @@ QString StreamSession::GetCoPlayReachText() const
 						return tr("Your relay at %1 did not accept this access key, or it was revoked. Ask its owner for a new link; until then nobody can join.").arg(relay);
 					case coplay::TrunkRefusal::KeyExpired:
 						return tr("The access key for your relay at %1 has run out. Ask its owner for a new one; until then nobody can join.").arg(relay);
+					case coplay::TrunkRefusal::KeyOverShare:
+						return tr("The access key for your relay at %1 used its share for this month. It works again from the 1st; until then nobody can join.").arg(relay);
 					case coplay::TrunkRefusal::Full:
 						return tr("Your relay at %1 serves as many sessions as it takes right now. The app keeps trying; nobody can join until then.").arg(relay);
 					case coplay::TrunkRefusal::Busy:
@@ -1260,21 +1292,39 @@ QString StreamSession::GetCoPlayReachText() const
 				return tr("Connecting to your relay at %1… If this takes long, check that the relay runs and that its UDP port is open.").arg(relay);
 		}
 	}
+	// What the router said when asked to open the ports by itself (coplayupnp.h)
+	bool open = false;
+	bool no_public = false;
+	const QString router = CoPlayPortsText(&open, &no_public);
+	auto both = [](const QString &first, const QString &then) {
+		return then.isEmpty() ? first : first + QLatin1Char(' ') + then;
+	};
 	if(!coplay->meet_on)
-		return QString();
+		return router;
 	const QString port = QString::number(coplay->invite_port);
 	switch(reach.meet)
 	{
 		case coplay::MeetState::Failed:
-			return tr("The meeting point cannot be reached: friends over the internet need UDP port %1 forwarded to this computer.").arg(port);
+			if(open)
+				return tr("The meeting point cannot be reached, so friends in a web browser cannot find you. Your router forwards UDP port %1 to this computer, so friends with the app get in with the Internet invite.").arg(port);
+			if(no_public)
+				return both(tr("The meeting point cannot be reached, so friends over the internet cannot find you."), router);
+			return both(tr("The meeting point cannot be reached: friends over the internet need UDP port %1 forwarded to this computer.").arg(port), router);
 		case coplay::MeetState::Ok:
+			// Forwarded to this computer: friends get in whatever the routers are like
+			if(open)
+				return router;
 			if(reach.mapping == coplay::PortMapping::PerDestination)
-				return tr("Your router gives every connection a new port (symmetric NAT). Friends with an ordinary router may still get in; if not, forward UDP port %1.").arg(port);
+				return both(no_public
+					? tr("Your router gives every connection a new port (symmetric NAT). Friends with an ordinary router may still get in.")
+					: tr("Your router gives every connection a new port (symmetric NAT). Friends with an ordinary router may still get in; if not, forward UDP port %1.").arg(port), router);
 			if(reach.public_address.empty() && reach.stun_silent)
-				return tr("No STUN server answers, so friends cannot be told this computer's address on the internet. Over IPv6 it may still work; otherwise forward UDP port %1.").arg(port);
-			return tr("Friends over the internet can join without a forwarded port, through the meeting point.");
+				return both(no_public
+					? tr("No STUN server answers, so friends cannot be told this computer's address on the internet. Over IPv6 it may still work.")
+					: tr("No STUN server answers, so friends cannot be told this computer's address on the internet. Over IPv6 it may still work; otherwise forward UDP port %1.").arg(port), router);
+			return both(tr("Friends over the internet can join without a forwarded port, through the meeting point."), router);
 		default:
-			return QString();
+			return router;
 	}
 }
 
@@ -1285,10 +1335,218 @@ bool StreamSession::GetCoPlayReachGood() const
 	const coplay::HostReach reach = coplay->host->Reach();
 	if(reach.relay != coplay::RelayState::Off && !reach.relay_fallback)
 		return reach.relay == coplay::RelayState::Ok;
+	bool open = false;
+	bool no_public = false;
+	CoPlayPortsText(&open, &no_public);
 	if(!coplay->meet_on)
-		return false;
+		return open;
+	if(open && reach.meet != coplay::MeetState::Failed)
+		return true;
 	return reach.meet == coplay::MeetState::Ok && reach.mapping != coplay::PortMapping::PerDestination
 		&& !(reach.public_address.empty() && reach.stun_silent);
+}
+
+/** "UDP port 9410", "UDP ports 9410 and 9411". */
+static QString PortWords(QList<uint16_t> ports)
+{
+	std::sort(ports.begin(), ports.end());
+	QStringList numbers;
+	for(uint16_t port : ports)
+		numbers.append(QString::number(port));
+	if(numbers.size() <= 1)
+		return StreamSession::tr("UDP port %1").arg(numbers.value(0));
+	const QString last = numbers.takeLast();
+	return StreamSession::tr("UDP ports %1 and %2").arg(numbers.join(QStringLiteral(", ")), last);
+}
+
+QString StreamSession::CoPlayPortsText(bool *open, bool *no_public) const
+{
+	*open = false;
+	*no_public = false;
+	if(!coplay || !coplay->ports)
+		return QString();
+	const CoPlayPortMapping::Status s = coplay->ports->GetStatus();
+	// Nothing while the router is being asked: it takes a few seconds
+	if(s.state != CoPlayPortMapping::State::Done || s.ports.empty())
+		return QString();
+	QList<uint16_t> asked, opened, forwarded, taken, refused;
+	QString other;
+	QString refusal;
+	for(const CoPlayPortMapping::PortResult &p : s.ports)
+	{
+		asked.append(p.port);
+		switch(p.outcome)
+		{
+			case CoPlayPortMapping::Outcome::Opened:
+				opened.append(p.port);
+				break;
+			case CoPlayPortMapping::Outcome::Forwarded:
+				forwarded.append(p.port);
+				break;
+			case CoPlayPortMapping::Outcome::Taken:
+				taken.append(p.port);
+				if(other.isEmpty())
+					other = QString::fromStdString(p.other);
+				break;
+			case CoPlayPortMapping::Outcome::Refused:
+				refused.append(p.port);
+				if(refusal.isEmpty())
+					refusal = QString::fromStdString(p.detail);
+				break;
+			default:
+				break;
+		}
+	}
+	switch(s.problem)
+	{
+		case CoPlayPortMapping::Problem::NoRouter:
+			return tr("Your router did not answer when asked to open the ports (UPnP is off there, or it has none). If a friend cannot connect, forward %1 to this computer yourself.").arg(PortWords(asked));
+		case CoPlayPortMapping::Problem::NoPublicAddress:
+			*no_public = true;
+			return tr("Your router has no internet address of its own (%1): it is behind your provider's network or another router, so forwarding ports cannot help on this connection. Where a friend cannot get in, a relay helps (Host page, Your own relay).")
+				.arg(QString::fromStdString(s.external_address));
+		default:
+			break;
+	}
+	QStringList out;
+	const bool all = taken.isEmpty() && refused.isEmpty() && opened.size() + forwarded.size() == asked.size();
+	if(!opened.isEmpty() || !forwarded.isEmpty())
+	{
+		const QString what = PortWords(opened + forwarded);
+		if(all)
+		{
+			*open = true;
+			out.append(forwarded.isEmpty()
+				? tr("The app opened %1 on your router for this session, so friends get in whatever their own router is like.").arg(what)
+				: tr("Your router forwards %1 to this computer, so friends get in whatever their own router is like.").arg(what));
+		}
+		else
+			out.append(forwarded.isEmpty()
+				? tr("The app opened %1 on your router for this session.").arg(what)
+				: tr("Your router forwards %1 to this computer.").arg(what));
+	}
+	if(!taken.isEmpty())
+		out.append(other.isEmpty()
+			? tr("Your router already forwards %1 to another device, so the app left it alone. If a friend cannot connect, change that in the router, or choose another port under Settings → Network & invites.").arg(PortWords(taken))
+			: tr("Your router already forwards %1 to another computer (%2), so the app left it alone. If a friend cannot connect, change that in the router, or choose another port under Settings → Network & invites.").arg(PortWords(taken), other));
+	if(!refused.isEmpty())
+		out.append(tr("Your router did not open %1 (%2). If a friend cannot connect, forward it to this computer yourself.").arg(PortWords(refused), refusal));
+	return out.join(QLatin1Char(' '));
+}
+
+QString StreamSession::CoPlayRouterAddress() const
+{
+	if(!coplay || !coplay->ports)
+		return QString();
+	const CoPlayPortMapping::Status s = coplay->ports->GetStatus();
+	if(s.state != CoPlayPortMapping::State::Done || s.problem != CoPlayPortMapping::Problem::None || s.ports.empty())
+		return QString();
+	// The sharing port comes first
+	const CoPlayPortMapping::Outcome first = s.ports.front().outcome;
+	if(first != CoPlayPortMapping::Outcome::Opened && first != CoPlayPortMapping::Outcome::Forwarded)
+		return QString();
+	uint8_t bytes[4];
+	if(!CoPlayPortMapping::ParseIPv4(s.external_address, bytes) || CoPlayPortMapping::IsPrivateAddress(s.external_address))
+		return QString();
+	return QString::fromStdString(s.external_address);
+}
+
+void StreamSession::CoPlayOpenPorts()
+{
+	// Not with a relay: friends come in there, and this computer needs no open port
+	if(!IsCoPlayHosting() || !coplay->ports || !coplay->relay_host.isEmpty())
+		return;
+	std::vector<uint16_t> ports{ coplay->host->Port() };
+	if(coplay->web_port)
+		ports.push_back(coplay->web_port);
+	coplay->ports->Open(ports);
+}
+
+void StreamSession::CoPlayClosePorts()
+{
+	if(!coplay || !coplay->ports)
+		return;
+	const CoPlayPortMapping::Status s = coplay->ports->GetStatus();
+	coplay->ports->Close();
+	for(const CoPlayPortMapping::PortResult &p : s.ports)
+	{
+		if(p.outcome == CoPlayPortMapping::Outcome::Opened)
+		{
+			CHIAKI_LOGI(GetChiakiLog(), "Play Together: the router stops forwarding the ports the app opened");
+			break;
+		}
+	}
+}
+
+/** For the session log, in one line; empty when there is nothing to say. */
+static QString PortsLogLine(const CoPlayPortMapping::Status &s, bool *problem)
+{
+	*problem = false;
+	QStringList numbers;
+	for(const CoPlayPortMapping::PortResult &p : s.ports)
+		numbers.append(QString::number(p.port));
+	const QString router = s.router.empty() ? QStringLiteral("the router") : QStringLiteral("the router at %1").arg(QString::fromStdString(s.router));
+	switch(s.state)
+	{
+		case CoPlayPortMapping::State::Off:
+			return QString();
+		case CoPlayPortMapping::State::Working:
+			return QStringLiteral("asking the router to forward UDP %1 to this computer (UPnP)").arg(numbers.join(QStringLiteral(", ")));
+		default:
+			break;
+	}
+	*problem = true;
+	if(s.problem == CoPlayPortMapping::Problem::NoRouter)
+		return QStringLiteral("no router answered the UPnP search (off there, or none); UDP %1 is not opened by itself").arg(numbers.join(QStringLiteral(", ")));
+	if(s.problem == CoPlayPortMapping::Problem::NoPublicAddress)
+		return QStringLiteral("%1 has no internet address of its own (%2): no port asked for, forwarding cannot help")
+			.arg(router, QString::fromStdString(s.external_address));
+	*problem = false;
+	QStringList parts;
+	for(const CoPlayPortMapping::PortResult &p : s.ports)
+	{
+		const QString port = QStringLiteral("UDP %1 ").arg(p.port);
+		switch(p.outcome)
+		{
+			case CoPlayPortMapping::Outcome::Opened:
+				parts.append(port + (p.lease_s
+					? QStringLiteral("opened for %1 (lease %2 s, renewed)").arg(QString::fromStdString(s.lan_address)).arg(p.lease_s)
+					: QStringLiteral("opened for %1 (no lease: taken back when sharing stops)").arg(QString::fromStdString(s.lan_address))));
+				break;
+			case CoPlayPortMapping::Outcome::Forwarded:
+				parts.append(port + QStringLiteral("already forwarded to this computer, left as it is"));
+				break;
+			case CoPlayPortMapping::Outcome::Taken:
+				*problem = true;
+				parts.append(port + QStringLiteral("forwarded to another device (%1), left alone")
+					.arg(p.other.empty() ? QStringLiteral("not named") : QString::fromStdString(p.other)));
+				break;
+			case CoPlayPortMapping::Outcome::Refused:
+				*problem = true;
+				parts.append(port + QStringLiteral("refused (%1: %2)").arg(p.error).arg(QString::fromStdString(p.detail)));
+				break;
+			default:
+				break;
+		}
+	}
+	return QStringLiteral("%1: %2").arg(router, parts.join(QStringLiteral("; ")));
+}
+
+void StreamSession::CoPlayPortsChanged()
+{
+	if(!coplay || !coplay->ports)
+		return;
+	bool problem = false;
+	const QString line = PortsLogLine(coplay->ports->GetStatus(), &problem);
+	if(!line.isEmpty() && line != coplay->ports_logged)
+	{
+		if(problem)
+			CHIAKI_LOGW(GetChiakiLog(), "Play Together: %s", qPrintable(line));
+		else
+			CHIAKI_LOGI(GetChiakiLog(), "Play Together: %s", qPrintable(line));
+	}
+	coplay->ports_logged = line;
+	emit CoPlayChanged();
 }
 
 QVariantList StreamSession::GetCoPlayPlayers() const
@@ -1935,6 +2193,8 @@ void StreamSession::CoPlayOnSharingStarted()
 	// Sharing is the user's word that it may be asked for; nothing to ask if they wrote one down.
 	if(coplay->invite_address.isEmpty())
 		CoPlayPublicAddress::Instance()->LookupIfStale(coplay->stun_server);
+	// And the router forwards the ports while sharing, if the host lets the app ask it
+	CoPlayOpenPorts();
 	CoPlayUpdateRoomLink();
 }
 

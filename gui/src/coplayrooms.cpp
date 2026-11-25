@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include "coplayrooms.h"
+#include "supporterlinks.h"
 
 #include <coplay/meet.h>
 #include <coplay/protocol.h>
@@ -60,9 +61,23 @@ QString CoPlayRooms::DefaultUrl()
 		if(url.isValid() && (url.scheme() == QLatin1String("https") || url.scheme() == QLatin1String("http")))
 			return replaced;
 	}
+	return ProjectUrl();
+}
+
+QString CoPlayRooms::ProjectUrl()
+{
 	// Next to the meeting point, on the same server
 	QString meet = QString::fromLatin1(coplay::kDefaultMeetUrl);
 	return meet.replace(QStringLiteral("psrpt_meet.php"), QStringLiteral("psrpt_rooms.php"));
+}
+
+bool CoPlayRooms::IsProjectList(const QString &url)
+{
+	// Exactly that address: the same scheme, host, port and path, no query
+	const QUrl given(url.trimmed());
+	const QUrl project(ProjectUrl());
+	return given.isValid() && !given.host().isEmpty() && project.isValid()
+		&& given.adjusted(QUrl::NormalizePathSegments) == project.adjusted(QUrl::NormalizePathSegments);
 }
 
 QString CoPlayRooms::UrlFromSetting(const QString &setting)
@@ -373,6 +388,8 @@ void CoPlayRoomList::Refresh(const QString &setting)
 			while(faces.size() < initials.size())
 				faces.append(QString());
 			m[QStringLiteral("faces")] = faces;
+			// The host supports the project: the list checked its key (only the project's own list gets keys)
+			m[QStringLiteral("supporter")] = r.value(QStringLiteral("supporter")).toBool();
 			list.append(m);
 		}
 		rooms = list;
@@ -481,6 +498,12 @@ void CoPlayRoomAnnouncer::SetFaces(const QList<QByteArray> &list)
 		faces_soon.start();
 }
 
+void CoPlayRoomAnnouncer::SetSupporterKey(const QString &key)
+{
+	// Never to a list of somebody else's: it could use the key on the project's relay and room links
+	supporter_key = CoPlayRooms::IsProjectList(url) ? key.trimmed() : QString();
+}
+
 void CoPlayRoomAnnouncer::SendFaces()
 {
 	if(!listed || !announced || url.isEmpty() || faces_sent)
@@ -557,6 +580,10 @@ void CoPlayRoomAnnouncer::Announce()
 	form.addQueryItem(QStringLiteral("cover"), room.cover);
 	form.addQueryItem(QStringLiteral("initials"), room.initials);
 	form.addQueryItem(QStringLiteral("twitch"), room.twitch);
+	// A supporter's room gets a heart and comes first: only on the project's own list, and only
+	// while the key is valid (an older list does not know the field and lists the room as before)
+	if(!supporter_key.isEmpty() && CoPlayRooms::IsProjectList(url) && supporter::Valid(supporter_key))
+		form.addQueryItem(QStringLiteral("supporter"), supporter_key);
 	QNetworkRequest request = Request(QUrl(url));
 	request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
 	// Characters such as "+" and "&" in a title must arrive as they are

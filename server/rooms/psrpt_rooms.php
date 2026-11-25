@@ -21,8 +21,10 @@
 //     ?v=1
 //   answer (application/json):
 //     {"v":1,"poll":15000,"rooms":[{"id","title","lang","game","host","players","max",
-//      "policy","control","web","invite","proto","title_id","console","cover","initials","twitch","preview","since"}, ...]}
+//      "policy","control","web","invite","proto","title_id","console","cover","initials","twitch","preview","since",
+//      "supporter"}, ...]}
 //   "preview" is 0, or when the room's host last sent a picture of its game (Unix time).
+//   "supporter": the host supports the project (it sent a valid supporter key); those rooms come first.
 //   The picture itself (image/jpeg):
 //     ?v=1&preview=<id>&t=<that time>
 //   "faces": for each player (as "initials"), the name of their picture, or "" for none;
@@ -37,10 +39,13 @@
 //         console=<ps5|ps4|pc|xbox: what the game runs on, optional>
 //         initials=<one letter or digit (or "?") for each player, the host first, optional>
 //         twitch=<the Twitch logins of the players who stream there right now and want it shown,
-//                 the host first, comma-separated, at most 9, optional>
+//                 the host first, comma-separated, at most 17, optional>
+//         supporter=<the host's supporter key (docs/supporters.md), optional>
 //   (control: everybody plays at once, one at a time, only the host, or each player on a controller of
 //   their own (a game on the host's computer). A cover can only be
-//   a picture on Sony's image server, so that the list never makes a viewer load anything else.)
+//   a picture on Sony's image server, so that the list never makes a viewer load anything else.
+//   A supporter key is checked as the room links check it, with the project's public key alone; the
+//   room keeps only the mark, never the key. Without a valid one the room is listed as before.)
 //     v=1 action=preview id=<16 hex> token=<32 hex> image=<JPEG, base64url without padding>
 //   (a small picture of the game, at most 640x360 and PSRPT_ROOMS_PREVIEW_MAX bytes; only for a
 //   room that is on the list, and at most one every half PSRPT_ROOMS_PREVIEW_MS)
@@ -102,6 +107,13 @@ const PSRPT_ROOMS_ORIGINS = '';
 const PSRPT_ROOMS_PER_ADDRESS = 0;
 /** The header a reverse proxy passes the client's address in ('X-Forwarded-For', 'X-Real-IP'); empty: the connection's own. */
 const PSRPT_ROOMS_CLIENT_HEADER = '';
+/**
+ * The project's public key for supporter keys (base64url, 32 bytes), as the room links have it.
+ * A room whose host sends a valid key is marked as a supporter's and comes first. Empty: no room is.
+ */
+const PSRPT_SUPPORTER_PUBKEY = '';
+/** A file with withdrawn supporter ids, one per line: the room links' own. Empty: none. */
+const PSRPT_SUPPORTER_REVOKED = '';
 
 /** The settings of psrpt_rooms.config.php next to this file, if there is one. */
 function psrpt_rooms_config(): array
@@ -257,6 +269,61 @@ function psrpt_rooms_int($value, int $low, int $high): ?int
     return $number >= $low && $number <= $high ? $number : null;
 }
 
+function psrpt_rooms_b64($text): ?string
+{
+    if (!is_string($text) || !preg_match('/^[A-Za-z0-9_-]+$/', $text)) {
+        return null;
+    }
+    $bin = base64_decode(strtr($text, '-_', '+/'), true);
+    return $bin === false ? null : $bin;
+}
+
+/**
+ * A supporter key's id and expiry when it is valid now; a string saying why not otherwise.
+ * Exactly what the room links take (psrpt_links_supporter() in server/links/psrpt_links.php)
+ * and coplay's CheckSupporterKey() (supporter.h). Only the answer is used: the key, and its id,
+ * are kept nowhere and written to no log.
+ *
+ * @return array{id: string, exp: int}|string
+ */
+function psrpt_rooms_supporter($key)
+{
+    if (!function_exists('sodium_crypto_sign_verify_detached')) {
+        return 'this server cannot check supporter keys (PHP without sodium)';
+    }
+    $pub = psrpt_rooms_b64((string) psrpt_rooms_setting('PSRPT_SUPPORTER_PUBKEY', PSRPT_SUPPORTER_PUBKEY));
+    if ($pub === null || strlen($pub) !== SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES) {
+        return 'this server takes no supporter keys';
+    }
+    if (!is_string($key) || strlen($key) > 200 || strncmp($key, 'psrpt-s1.', 9) !== 0) {
+        return 'this is not a supporter key';
+    }
+    $parts = explode('.', substr($key, 9));
+    if (count($parts) !== 2) {
+        return 'this is not a supporter key';
+    }
+    $payload = psrpt_rooms_b64($parts[0]);
+    $sig = psrpt_rooms_b64($parts[1]);
+    if ($payload === null || $sig === null || strlen($sig) !== SODIUM_CRYPTO_SIGN_BYTES
+        || !preg_match('/^\{"v":1,"id":"([0-9a-f]{16})","exp":([1-9][0-9]{0,11})\}$/', $payload, $m)) {
+        return 'this is not a supporter key';
+    }
+    if (!sodium_crypto_sign_verify_detached($sig, $payload, $pub)) {
+        return 'this key was not made by the project';
+    }
+    $revoked_file = (string) psrpt_rooms_setting('PSRPT_SUPPORTER_REVOKED', PSRPT_SUPPORTER_REVOKED);
+    if ($revoked_file !== '' && is_file($revoked_file)) {
+        $revoked = file($revoked_file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [];
+        if (in_array($m[1], array_map('trim', $revoked), true)) {
+            return 'this key was withdrawn';
+        }
+    }
+    if ((int) $m[2] <= time()) {
+        return 'this key has run out';
+    }
+    return ['id' => $m[1], 'exp' => (int) $m[2]];
+}
+
 /** The picture of a room's game next to the room's file: same name, ".jpg". */
 function psrpt_rooms_picture_path(string $room_path): string
 {
@@ -408,13 +475,16 @@ if ($method !== 'POST') {
             'faces' => $room['faces'] ?? [],
             'preview' => $preview_ms > 0 ? (int) ($room['preview'] ?? 0) : 0,
             'since' => max(0, $now - (int) $room['created']),
+            // Its host sent a valid supporter key with its last announcement (only the mark is kept)
+            'supporter' => ($room['supporter'] ?? false) === true,
         ];
     }
-    // The ones that have room for more first, then the ones that have been open longest
+    // The ones that have room for more first, supporters' rooms first among them, then the ones
+    // that have been open longest
     usort($list, function (array $a, array $b): int {
         $full_a = $a['players'] >= $a['max'] ? 1 : 0;
         $full_b = $b['players'] >= $b['max'] ? 1 : 0;
-        return $full_a <=> $full_b ?: $b['since'] <=> $a['since'];
+        return $full_a <=> $full_b ?: (int) $b['supporter'] <=> (int) $a['supporter'] ?: $b['since'] <=> $a['since'];
     });
     psrpt_rooms_answer(200, ['ok' => true, 'poll' => $poll, 'rooms' => $list]);
 }
@@ -571,6 +641,10 @@ if ($title === null || $title === '' || $host === null || $host === '' || $game 
     || !is_string($invite) || !preg_match('/^psrpt:\/\/-\/[A-Za-z0-9_-]{22}(\?meet=[A-Za-z0-9._~:\/%-]{1,200})?$/', $invite)) {
     psrpt_rooms_answer(400, ['ok' => false, 'error' => 'malformed room']);
 }
+// A supporter's room, when its host sent a key that is valid now. A missing, damaged, forged,
+// withdrawn or expired one lists the room as before. Checked again with every announcement.
+$supporter_key = $_POST['supporter'] ?? '';
+$supporter = is_string($supporter_key) && $supporter_key !== '' && is_array(psrpt_rooms_supporter($supporter_key));
 
 $per_address = psrpt_rooms_per_address();
 $by = $existing !== null ? (string) ($existing['by'] ?? '') : ($per_address > 0 ? psrpt_rooms_announcer($dir) : '');
@@ -618,6 +692,8 @@ $room = [
     'cover' => $cover,
     'initials' => $initials,
     'twitch' => $twitch === '' ? [] : array_values(array_unique(explode(',', $twitch))),
+    // Only the mark: never the key or its id
+    'supporter' => $supporter,
     'created' => $existing !== null ? (int) $existing['created'] : time(),
     't' => time(),
 ];

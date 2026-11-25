@@ -128,6 +128,15 @@ class QmlSettings : public QObject
     Q_PROPERTY(QVariantMap supporterStatus READ supporterStatus NOTIFY supporterChanged)
     Q_PROPERTY(QString supporterRoomName READ supporterRoomName WRITE setSupporterRoomName NOTIFY supporterChanged)
     Q_PROPERTY(QString supporterRoomLink READ supporterRoomLink NOTIFY supporterChanged)
+    /**
+     * Codes of the project's shop on Ko-fi (redeemCode()): one is being redeemed, what came of the
+     * last one in words, whether that says why it brought nothing, and where it was entered
+     * ("supporter" or "look"), so that the note shows there.
+     */
+    Q_PROPERTY(bool codeBusy READ codeBusy NOTIFY codeChanged)
+    Q_PROPERTY(QString codeNote READ codeNote NOTIFY codeChanged)
+    Q_PROPERTY(bool codeFailed READ codeFailed NOTIFY codeChanged)
+    Q_PROPERTY(QString codeWhere READ codeWhere NOTIFY codeChanged)
     /** The local automation interface (docs/automation.md): on or off, its port and its key. */
     Q_PROPERTY(bool automationEnabled READ automationEnabled WRITE setAutomationEnabled NOTIFY automationChanged)
     Q_PROPERTY(int automationPort READ automationPort WRITE setAutomationPort NOTIFY automationChanged)
@@ -171,6 +180,8 @@ class QmlSettings : public QObject
     Q_PROPERTY(QString coplayRoomsServer READ coplayRoomsServer WRITE setCoplayRoomsServer NOTIFY coplayChanged)
     Q_PROPERTY(QString coplayRoomsDefault READ coplayRoomsDefault CONSTANT)
     Q_PROPERTY(bool coplayRoomsOn READ coplayRoomsOn NOTIFY coplayChanged)
+    /** The room list is the project's own: the only one a supporter's room gets its heart in. */
+    Q_PROPERTY(bool coplayRoomsProject READ coplayRoomsProject NOTIFY coplayChanged)
     /** The own address the room list had before it was switched off ("" for the default). */
     Q_PROPERTY(QString coplayRoomsServerKept READ coplayRoomsServerKept NOTIFY coplayChanged)
     Q_PROPERTY(QVariantList coplayLanguages READ coplayLanguages CONSTANT)
@@ -181,6 +192,8 @@ class QmlSettings : public QObject
     Q_PROPERTY(QString coplayRoomsError READ coplayRoomsError NOTIFY coplayRoomsChanged)
     Q_PROPERTY(QString coplayWebUrl READ coplayWebUrl WRITE setCoplayWebUrl NOTIFY coplayChanged)
     Q_PROPERTY(int coplayWebPort READ coplayWebPort WRITE setCoplayWebPort NOTIFY coplayChanged)
+    /** While sharing, ask the router (UPnP) to forward the two ports (coplayupnp.h). */
+    Q_PROPERTY(bool coplayUpnp READ coplayUpnp WRITE setCoplayUpnp NOTIFY coplayChanged)
     Q_PROPERTY(QString coplayWebDefault READ coplayWebDefault CONSTANT)
     Q_PROPERTY(QString coplayInviteWeb READ coplayInviteWeb NOTIFY coplayChanged)
     Q_PROPERTY(QString coplayAvatarUrl READ coplayAvatarUrl NOTIFY coplayChanged)
@@ -732,6 +745,19 @@ public:
     Q_INVOKABLE void copySupporterRoomLink();
     /** Whether a room link name is free for the key; answers with supporterRoomChecked. */
     Q_INVOKABLE void checkSupporterRoomName(const QString &name);
+    bool codeBusy() const { return code_busy; }
+    QString codeNote() const { return code_note; }
+    bool codeFailed() const { return code_failed; }
+    QString codeWhere() const { return code_where; }
+    /** Whether the text is a code of the shop (XXXX-XXXX-XXXX-XXXX) rather than a key. */
+    Q_INVOKABLE bool isShopCode(const QString &text) const;
+    /**
+     * Redeems a code from the e-mail of a Ko-fi order for this installation, at the project's own
+     * server: its looks become installable (Settings › Stream scenes › Look), a membership's key
+     * goes into Settings › Supporter and renews by itself. A key typed in by hand is replaced only
+     * from the Supporter page (where = "supporter"), where the code was typed in its place.
+     */
+    Q_INVOKABLE void redeemCode(const QString &text, const QString &where);
     int coplayPcHeight() const;
     void setCoplayPcHeight(int height);
     bool coplayPcKeyMouse() const;
@@ -810,6 +836,7 @@ public:
     QString coplayRoomsDefault() const;
     /** Whether there is a list of public rooms at all (the setting is not "off"). */
     bool coplayRoomsOn() const;
+    bool coplayRoomsProject() const;
     QString coplayRoomsServerKept() const;
     QVariantList coplayLanguages() const;
     QVariantList coplayRooms() const;
@@ -843,6 +870,8 @@ public:
     /** The UDP port browsers come in on: 0 = one above the sharing port, -1 = any free one each. */
     int coplayWebPort() const;
     void setCoplayWebPort(int port);
+    bool coplayUpnp() const;
+    void setCoplayUpnp(bool on);
     /**
      * The link for a friend's browser. Empty when browsers cannot join: switched off,
      * not part of this build, or no meeting point (it is what leads a browser to the host).
@@ -1043,6 +1072,9 @@ signals:
     void supporterChanged();
     /** checkSupporterRoomName(): free to take, already one's own, or why it could not be asked. */
     void supporterRoomChecked(const QString &name, bool free, bool yours, const QString &error);
+    void codeChanged();
+    /** A code brought looks: the project's looks are to be listed again. */
+    void codeRedeemed();
     void coplayChanged();
     void coplayRoomsChanged();
     void coplayRecentChanged();
@@ -1134,6 +1166,21 @@ signals:
 private:
     /** Asks the room links whether a name is free (made when first needed). */
     class RoomLinks *room_links = nullptr;
+    /** Redeems codes and renews a membership's key (made when first needed). */
+    class ShopCodes *shop_codes = nullptr;
+    bool code_busy = false;
+    QString code_note;
+    bool code_failed = false;
+    QString code_where;
+    /** A key from a membership: asked for anew once a day while it runs out within 10 days. */
+    class QTimer *renew_timer = nullptr;
+    qint64 renew_asked_ms = 0;
+    void StartSupporterRenewal();
+    void RenewSupporterKeyIfDue();
+    /** A key that runs out (or becomes valid) by the clock: the pages are told, as when it is typed in. */
+    int supporter_valid_seen = -1;
+    void CheckSupporterValidity();
+    ShopCodes *Shop();
     /** @param port the session's port; 0: the one in the settings */
     QString coplayInviteFor(const QString &host, int port = 0) const;
     /** With a relay every invite leads there, for friends at home and elsewhere alike. */

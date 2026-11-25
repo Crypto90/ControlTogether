@@ -285,6 +285,26 @@ void OverlayServer::Handle(QTcpSocket *socket, const QByteArray &method, const Q
 		ServeResource(socket, "/alerts.html", false);
 	else if(path == "/alerts.css" || path == "/alerts.js")
 		ServeResource(socket, path, false);
+	// The files of the look's alert skin, by their fixed names only, and its font
+	else if(path.startsWith("/alerts/skin/"))
+	{
+		QByteArray type;
+		QByteArray data = alerts ? alerts->SkinFile(path.mid(13), &type) : QByteArray();
+		if(data.isEmpty())
+			Respond(socket, 404, "text/plain", "Not found");
+		else
+			Respond(socket, 200, type, data);
+	}
+	// How the cards come and go and what flies around them: one script for this page and the
+	// app's own stream (qml/scenes/StreamAlert.qml), so that both move the same
+	else if(path == "/alertmotion.js")
+	{
+		QFile file(QStringLiteral(":/scenes/AlertMotion.js"));
+		if(file.open(QIODevice::ReadOnly))
+			Respond(socket, 200, MimeType(path), file.readAll(), false);
+		else
+			Respond(socket, 404, "text/plain", "Not found");
+	}
 	else if(path == "/alerts/data")
 		Respond(socket, 200, "application/json", alerts ? alerts->PageJson() : QByteArray("{}"));
 	else if(path.startsWith("/alerts/sound/"))
@@ -320,6 +340,16 @@ void OverlayServer::Handle(QTcpSocket *socket, const QByteArray &method, const Q
 			Respond(socket, 404, "text/plain", "Not found");
 		else
 			Respond(socket, 200, "image/svg+xml", svg);
+	}
+	// The look's face for the scenes' headings
+	else if(path == "/scene/look/font")
+	{
+		QByteArray type;
+		QByteArray font = scenes ? scenes->LookFont(&type) : QByteArray();
+		if(font.isEmpty())
+			Respond(socket, 404, "text/plain", "Not found");
+		else
+			Respond(socket, 200, type, font);
 	}
 	else if(path == "/scene/look/background")
 	{

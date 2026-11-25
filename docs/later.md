@@ -5,19 +5,25 @@ Ideas that are agreed on but not scheduled yet.
 ## Joining without opening router ports
 
 Hole punching through a meeting point is done (version 0.1.3,
-`docs/nat-traversal.md`). What is left:
+`docs/nat-traversal.md`), and so is opening the two ports on the router over
+UPnP while sharing (0.7.0, "The router opens the ports" there). What is left:
 
-- **Automatic port opening (UPnP / NAT-PMP / PCP).** While sharing, the app asks
-  the router to forward the Play Together port (UDP 9410 by default) and removes
-  the forward when sharing stops. Works on most home routers with UPnP on,
-  needs no server, and would also help a host behind a symmetric NAT of its
-  own router. Does not help on connections without a public IPv4 address of
-  their own (DS-Lite, carrier NAT). A first draft (`coplayupnp.h/.cpp`, built
-  on miniupnpc like chiaki's PSN code) exists in the worktree of the
-  public-address work and was never wired in.
-- **A relay for the stream itself** is deliberately not planned (decided on
-  2026-11-20): it would cost server bandwidth, several Mbit/s per friend.
-  Connections that hole punching cannot make need the forwarded port or a VPN.
+- **NAT-PMP / PCP.** The same as UPnP for routers that speak only these
+  (Apple's AirPort, some newer routers and providers' boxes): ask for the
+  forwarding, renew it, take it back. PCP can also ask a provider's carrier-grade
+  NAT, where UPnP cannot help; few providers allow it. Would sit next to
+  `gui/src/coplayupnp.cpp` (libnatpmp, or the few packets by hand).
+- **IPv6 pinholes** (UPnP's WANIPv6FirewallControl): over IPv6 hole punching
+  gets through home routers' firewalls already, so only worth it if a router
+  turns up that blocks it.
+- **UPnP with real routers.** Tested against a stand-in router only
+  (`test/upnp/fake_igd.py`); FritzBox, Speedport, Vodafone's boxes and an
+  OpenWrt router with miniupnpd are the ones to try.
+- **A relay for the stream itself** was first ruled out (2026-11-20) for its
+  bandwidth, several Mbit/s per friend. It came in 0.7.0 as an option: a host's
+  own relay, or the project's relay for supporters (`docs/relay.md`).
+  Connections that hole punching cannot make need the forwarded port, a relay
+  or a VPN.
 
 ## Joining from a web browser
 

@@ -5,6 +5,7 @@
 #include "scenepacks.h"
 #include "settings.h"
 #include "streamsession.h"
+#include "supporterlinks.h"
 
 #include "qrcodegen.hpp"
 
@@ -13,17 +14,23 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QFont>
+#include <QFontDatabase>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QSaveFile>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QRegularExpression>
 #include <QUrl>
+#include <QUrlQuery>
 
 #include <algorithm>
 
@@ -105,6 +112,8 @@ LiveScenes::LiveScenes(Settings *settings, QObject *parent)
 		{ "music_ending_shuffle", false },
 		// The look of the scenes: an installed pack's id, "" for the app's own (scenepacks.h)
 		{ "look", QString() },
+		// The app's name and icon in the corner of the scenes; only a supporter may hide them
+		{ "show_brand", true },
 	};
 	for(const Key &k : keys)
 	{
@@ -125,6 +134,13 @@ LiveScenes::LiveScenes(Settings *settings, QObject *parent)
 	music = new SceneMusic(this, this);
 	timer.setInterval(250);
 	connect(&timer, &QTimer::timeout, this, &LiveScenes::Refresh);
+	// The looks of a membership work while a valid supporter key is set (scenepacks::Usable()):
+	// known from the start, and checked again every hour for a key that runs out meanwhile
+	supporter_valid = supporter::Valid(settings->GetSupporterKey());
+	looks_redeemed = settings->GetLooksRedeemed();
+	supporter_timer.setInterval(60 * 60 * 1000);
+	connect(&supporter_timer, &QTimer::timeout, this, &LiveScenes::CheckSupporter);
+	supporter_timer.start();
 	Refresh();
 }
 
@@ -668,7 +684,29 @@ void LiveScenes::Refresh()
 	const QString last_step = policy == 2 ? tr("Plug in a controller and join – you play right away.")
 		: policy == 1 ? tr("Plug in a controller and join – %1 lets you play.").arg(host_for_steps)
 		: tr("Plug in a controller and knock – %1 lets you in.").arg(host_for_steps);
-	if(is_public && web)
+	// A supporter's own room link, while it leads to this session: shown and in the QR code in
+	// place of the room list, public room or not (docs/supporters.md)
+	const QString room_link = hosting ? session->GetCoPlayRoomLink() : QString();
+	d["joinLink"] = !room_link.isEmpty();
+	if(!room_link.isEmpty())
+	{
+		join_url = room_link;
+		if(web)
+		{
+			steps << tr("Open the link below in Chrome, Edge, Firefox or Safari.")
+			      << tr("It leads straight to this session, no download.")
+			      << last_step;
+			d["joinMode"] = QStringLiteral("web");
+		}
+		else
+		{
+			steps << tr("Get PSRemotePlayTogether, free for Windows, macOS and Linux.")
+			      << tr("Join → paste the link below.")
+			      << last_step;
+			d["joinMode"] = QStringLiteral("app");
+		}
+	}
+	else if(is_public && web)
 	{
 		QString page = session->GetCoPlayWebPage();
 		join_url = page.isEmpty() ? QString::fromLatin1(kDefaultPage) : page;
@@ -694,6 +732,8 @@ void LiveScenes::Refresh()
 	}
 	d["steps"] = steps;
 	d["joinUrl"] = join_url;
+	// The app's name in the corner: a supporter may hide it
+	d["showBrand"] = map.value("show_brand").toBool() || !supporter::Valid(settings->GetSupporterKey());
 	d["joinShown"] = ShownUrl(join_url);
 	BuildQr(join_url);
 	d["qrRows"] = qr_rows;
@@ -795,6 +835,12 @@ void LiveScenes::Refresh()
 	page_theme["background"] = t.value(QStringLiteral("background")).toString().isEmpty() ? QString()
 		: QStringLiteral("/scene/look/background?v=%1").arg(look());
 	page_theme["id"] = look();
+	// The look's face on the big headings, from the overlay server (/scene/look/font)
+	QVariantMap page_face = t.value(QStringLiteral("typeface")).toMap();
+	page_face.remove(QStringLiteral("family"));
+	page_face[QStringLiteral("url")] = page_face.value(QStringLiteral("on")).toBool()
+		? QStringLiteral("/scene/look/font?v=%1").arg(look()) : QString();
+	page_theme["typeface"] = page_face;
 	page["theme"] = page_theme;
 
 	const QByteArray json = QJsonDocument(QJsonObject::fromVariantMap(page)).toJson(QJsonDocument::Compact);
@@ -853,14 +899,51 @@ void LiveScenes::SetMusicNote(const QString &scene, const QString &note)
 
 QVariantList LiveScenes::looks() const
 {
-	return scenepacks::Installed(scenepacks::Folder());
+	QVariantList list = scenepacks::Installed(scenepacks::Folder());
+	for(QVariant &v : list)
+	{
+		QVariantMap m = v.toMap();
+		m[QStringLiteral("locked")] = !scenepacks::Usable(m, looks_redeemed, supporter_valid);
+		v = m;
+	}
+	return list;
+}
+
+QVariantMap LiveScenes::ChosenLook() const
+{
+	const QString id = map.value(QStringLiteral("look")).toString();
+	return id.isEmpty() ? QVariantMap() : scenepacks::Look(scenepacks::Folder(), id);
 }
 
 QString LiveScenes::look() const
 {
-	const QString id = map.value(QStringLiteral("look")).toString();
-	// A look that was removed outside the app is the app's own again
-	return id.isEmpty() || scenepacks::Look(scenepacks::Folder(), id).isEmpty() ? QString() : id;
+	// A look that was removed outside the app is the app's own again, and so is one of a
+	// membership without a valid supporter key: that one stays chosen and comes back with a key
+	const QVariantMap chosen = ChosenLook();
+	return chosen.isEmpty() || !scenepacks::Usable(chosen, looks_redeemed, supporter_valid) ? QString()
+		: chosen.value(QStringLiteral("id")).toString();
+}
+
+QVariantMap LiveScenes::lockedLook() const
+{
+	const QVariantMap chosen = ChosenLook();
+	if(chosen.isEmpty() || scenepacks::Usable(chosen, looks_redeemed, supporter_valid))
+		return QVariantMap();
+	return QVariantMap { { QStringLiteral("id"), chosen.value(QStringLiteral("id")) }, { QStringLiteral("name"), chosen.value(QStringLiteral("name")) } };
+}
+
+void LiveScenes::CheckSupporter()
+{
+	const bool valid = supporter::Valid(settings->GetSupporterKey());
+	const QStringList redeemed = settings->GetLooksRedeemed();
+	if(valid == supporter_valid && redeemed == looks_redeemed)
+		return;
+	supporter_valid = valid;
+	looks_redeemed = redeemed;
+	// The scenes, the alerts and the OBS pages: the chosen look, or the app's own while it is locked
+	emit lookChanged();
+	emit storeChanged();
+	Refresh();
 }
 
 QVariantMap LiveScenes::theme() const
@@ -871,13 +954,53 @@ QVariantMap LiveScenes::theme() const
 	t[QStringLiteral("colors")] = look_map.isEmpty() ? scenepacks::DefaultColors() : look_map.value(QStringLiteral("colors")).toMap();
 	const QString background = look_map.value(QStringLiteral("background")).toString();
 	t[QStringLiteral("background")] = background.isEmpty() ? QString() : QUrl::fromLocalFile(background).toString();
+	// The look's face on the big headings, when it brings one and wants it there (scenepacks.h)
+	QVariantMap face = look_map.value(QStringLiteral("typeface")).toMap();
+	const QString font = look_map.value(QStringLiteral("skinFiles")).toMap().value(QStringLiteral("font")).toString();
+	const QString key = face.value(QStringLiteral("scenes")).toBool() ? font : QString();
+	if(key != face_key)
+	{
+		// Loaded once per font, for the scenes only: the app's own texts never ask for its family
+		face_key = key;
+		if(face_font_id >= 0)
+			QFontDatabase::removeApplicationFont(face_font_id);
+		face_font_id = -1;
+		face_family.clear();
+		QFile file(key);
+		if(!key.isEmpty() && file.open(QIODevice::ReadOnly) && file.size() <= scenepacks::kMaxSkinFont)
+		{
+			face_font_id = QFontDatabase::addApplicationFontFromData(file.readAll());
+			face_family = QFontDatabase::applicationFontFamilies(face_font_id).value(0);
+			// Glyphs the face lacks come from the app's own font
+			if(!face_family.isEmpty())
+				QFont::insertSubstitution(face_family, QStringLiteral("Plus Jakarta Sans"));
+		}
+	}
+	face[QStringLiteral("on")] = !face_family.isEmpty();
+	face[QStringLiteral("family")] = face_family;
+	t[QStringLiteral("typeface")] = face;
 	return t;
+}
+
+QByteArray LiveScenes::LookFont(QByteArray *type) const
+{
+	const QVariantMap look_map = scenepacks::Look(scenepacks::Folder(), look());
+	if(!look_map.value(QStringLiteral("typeface")).toMap().value(QStringLiteral("scenes")).toBool())
+		return QByteArray();
+	const QString path = look_map.value(QStringLiteral("skinFiles")).toMap().value(QStringLiteral("font")).toString();
+	QFile file(path);
+	if(path.isEmpty() || !file.open(QIODevice::ReadOnly) || file.size() > scenepacks::kMaxSkinFont)
+		return QByteArray();
+	*type = path.endsWith(QLatin1String(".otf")) ? "font/otf" : "font/ttf";
+	return file.readAll();
 }
 
 void LiveScenes::setLook(const QString &id)
 {
-	const QString chosen = id.isEmpty() || scenepacks::Look(scenepacks::Folder(), id).isEmpty() ? QString() : id;
-	if(chosen == map.value(QStringLiteral("look")).toString())
+	const QVariantMap look_map = id.isEmpty() ? QVariantMap() : scenepacks::Look(scenepacks::Folder(), id);
+	const QString chosen = look_map.isEmpty() ? QString() : id;
+	// A look of a membership without a valid supporter key stays listed, but cannot be chosen
+	if(chosen == map.value(QStringLiteral("look")).toString() || (!look_map.isEmpty() && !scenepacks::Usable(look_map, looks_redeemed, supporter_valid)))
 		return;
 	map.insert(QStringLiteral("look"), chosen);
 	emit lookChanged();
@@ -908,10 +1031,173 @@ QString LiveScenes::installLook()
 
 void LiveScenes::removeLook(const QString &id)
 {
-	if(id == look())
+	// The chosen one, also while it is locked: the app's own from here on
+	if(!id.isEmpty() && id == map.value(QStringLiteral("look")).toString())
 		setLook(QString());
 	scenepacks::Remove(scenepacks::Folder(), id);
 	emit lookChanged();
+}
+
+// ------------------------------------------------------------------ the project's looks
+
+/**
+ * Where the project's looks are (server/looks/psrpt_looks.php). Built in, never a setting: the
+ * supporter key, the owner token and the codes go there and nowhere else, as with the room links.
+ */
+static QString LooksUrl()
+{
+	return supporter::LooksUrl();
+}
+
+/** The server's error, or what went wrong on the way, in words. */
+static QString StoreError(QNetworkReply *reply, const QByteArray &body)
+{
+	const QString said = QJsonDocument::fromJson(body).object().value(QStringLiteral("error")).toString();
+	if(!said.isEmpty())
+		return said;
+	const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+	return status ? LiveScenes::tr("The looks answered with %1.").arg(status) : reply->errorString();
+}
+
+QVariantList LiveScenes::storeLooks() const
+{
+	QMap<QString, int> installed;
+	QSet<QString> locked;
+	for(const QVariant &v : scenepacks::Installed(scenepacks::Folder()))
+	{
+		const QVariantMap m = v.toMap();
+		installed.insert(m.value(QStringLiteral("id")).toString(), std::max(1, m.value(QStringLiteral("version")).toInt()));
+		// Installed with the membership, and no valid key: no Install or Update, as in looks()
+		if(!scenepacks::Usable(m, looks_redeemed, supporter_valid))
+			locked.insert(m.value(QStringLiteral("id")).toString());
+	}
+	const QStringList redeemed = settings->GetLooksRedeemed();
+	QVariantList out;
+	for(const QVariant &v : store_list)
+	{
+		QVariantMap m = v.toMap();
+		const QString id = m.value(QStringLiteral("id")).toString();
+		const int version = std::max(1, m.value(QStringLiteral("version")).toInt());
+		m[QStringLiteral("installed")] = installed.contains(id);
+		m[QStringLiteral("update")] = installed.contains(id) && installed.value(id) < version;
+		m[QStringLiteral("busy")] = store_busy.contains(id);
+		m[QStringLiteral("owned")] = redeemed.contains(id);
+		m[QStringLiteral("locked")] = locked.contains(id) && !redeemed.contains(id);
+		const QString kofi = m.value(QStringLiteral("kofi")).toString();
+		m[QStringLiteral("shopUrl")] = kofi.isEmpty() ? QStringLiteral("https://ko-fi.com/crypto90/shop") : QStringLiteral("https://ko-fi.com/s/") + kofi;
+		m[QStringLiteral("previewUrl")] = m.value(QStringLiteral("preview")).toBool()
+			? LooksUrl() + QStringLiteral("?v=1&preview=") + QString::fromLatin1(QUrl::toPercentEncoding(id)) : QString();
+		out.append(m);
+	}
+	return out;
+}
+
+void LiveScenes::refreshStore()
+{
+	if(!store_net)
+		store_net = new QNetworkAccessManager(this);
+	QUrl url(LooksUrl());
+	QUrlQuery q;
+	q.addQueryItem(QStringLiteral("v"), QStringLiteral("1"));
+	url.setQuery(q);
+	QNetworkRequest request(url);
+	request.setTransferTimeout(15000);
+	QNetworkReply *reply = store_net->get(request);
+	connect(reply, &QNetworkReply::finished, this, [this, reply] {
+		reply->deleteLater();
+		const QByteArray body = reply->readAll();
+		const QJsonObject o = QJsonDocument::fromJson(body).object();
+		if(reply->error() != QNetworkReply::NoError || !o.value(QStringLiteral("ok")).toBool())
+		{
+			store_problem = tr("The project's looks could not be listed: %1").arg(StoreError(reply, body));
+			emit storeChanged();
+			return;
+		}
+		static const QRegularExpression id_re(QStringLiteral("^[a-z0-9][a-z0-9-]{0,39}$"));
+		static const QRegularExpression kofi_re(QStringLiteral("^[a-z0-9]{1,40}$"));
+		QVariantList list;
+		for(const QJsonValue &v : o.value(QStringLiteral("looks")).toArray())
+		{
+			const QJsonObject look = v.toObject();
+			const QString id = look.value(QStringLiteral("id")).toString();
+			if(!id_re.match(id).hasMatch())
+				continue;
+			// Its item in the Ko-fi shop, for whoever has neither a key nor a code for it
+			const QString kofi = look.value(QStringLiteral("kofi")).toString();
+			list.append(QVariantMap {
+				{ QStringLiteral("id"), id },
+				{ QStringLiteral("name"), look.value(QStringLiteral("name")).toString().left(60) },
+				{ QStringLiteral("version"), look.value(QStringLiteral("version")).toInt(1) },
+				{ QStringLiteral("size"), look.value(QStringLiteral("size")).toDouble() },
+				{ QStringLiteral("preview"), look.value(QStringLiteral("preview")).toBool() },
+				{ QStringLiteral("kofi"), kofi_re.match(kofi).hasMatch() ? kofi : QString() },
+			});
+		}
+		store_list = list;
+		store_problem.clear();
+		emit storeChanged();
+	});
+}
+
+void LiveScenes::installStoreLook(const QString &id)
+{
+	// A look bought on Ko-fi comes as this installation (its pack then names the order), any other
+	// with the supporter key
+	const bool owned = settings->GetLooksRedeemed().contains(id);
+	const QString key = settings->GetSupporterKey();
+	if(store_busy.contains(id))
+		return;
+	if(!owned && !supporter::Valid(key))
+	{
+		// Said, never a click that does nothing: the key may have run out while the page was open
+		store_problem = tr("This look needs a valid supporter key (Settings › Supporter), or its code from Ko-fi.");
+		CheckSupporter();
+		emit storeChanged();
+		return;
+	}
+	if(!store_net)
+		store_net = new QNetworkAccessManager(this);
+	QByteArray body = "v=1&action=get&id=" + QUrl::toPercentEncoding(id)
+		+ (owned ? "&owner=" + QUrl::toPercentEncoding(supporter::OwnerToken(settings)) : "&key=" + QUrl::toPercentEncoding(key));
+	QNetworkRequest request{QUrl(LooksUrl())};
+	request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
+	request.setTransferTimeout(120000);
+	QNetworkReply *reply = store_net->post(request, body);
+	// A pack is at most kMaxPackFile: whatever says it is larger is not one
+	connect(reply, &QNetworkReply::downloadProgress, this, [reply](qint64 received, qint64 total) {
+		if(received > scenepacks::kMaxPackFile || total > scenepacks::kMaxPackFile)
+			reply->abort();
+	});
+	store_busy.insert(id);
+	emit storeChanged();
+	connect(reply, &QNetworkReply::finished, this, [this, reply, id] {
+		reply->deleteLater();
+		store_busy.remove(id);
+		const QByteArray bytes = reply->readAll();
+		const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+		scenepacks::Pack pack;
+		QString error;
+		if(reply->error() != QNetworkReply::NoError || status != 200)
+			error = StoreError(reply, bytes);
+		else if(!scenepacks::Read(bytes, pack, &error))
+			error = error.isEmpty() ? tr("It is not a look.") : error;
+		else if(pack.id != id)
+			error = tr("The look that came is not the one asked for.");
+		else
+			scenepacks::Install(scenepacks::Folder(), pack, &error);
+		if(!error.isEmpty())
+		{
+			store_problem = tr("The look could not be installed: %1").arg(error);
+			emit storeChanged();
+			return;
+		}
+		store_problem.clear();
+		// Fetched with the key it was just checked by: the looks of the membership know it too
+		CheckSupporter();
+		emit lookChanged();
+		setLook(pack.id);
+		emit storeChanged();
+	});
 }
 
 QByteArray LiveScenes::LookBackground(QByteArray *type) const

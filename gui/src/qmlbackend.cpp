@@ -428,6 +428,10 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     live_scenes = new LiveScenes(settings, this);
     connect(this, &QmlBackend::sessionChanged, live_scenes, &LiveScenes::SetSession);
     connect(this, &QmlBackend::reconnectingChanged, live_scenes, [this]() { live_scenes->SetReconnecting(reconnecting()); });
+    // The looks of a membership work while a valid supporter key is set: again when the key
+    // changes (typed in, redeemed, renewed) or a code brings looks bought on their own
+    connect(settings_qml, &QmlSettings::supporterChanged, live_scenes, &LiveScenes::CheckSupporter);
+    connect(settings_qml, &QmlSettings::codeRedeemed, live_scenes, &LiveScenes::CheckSupporter);
     twitch = new TwitchClient(settings, this);
     live_alerts = new LiveAlerts(settings, live_scenes, this);
     connect(twitch, &TwitchClient::Event, live_alerts, &LiveAlerts::OnTwitchEvent);

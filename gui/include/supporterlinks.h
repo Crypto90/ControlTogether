@@ -5,11 +5,13 @@
 
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QVariantMap>
 
 #include <functional>
 
 class QNetworkAccessManager;
+class Settings;
 
 /*
  * Supporters in the app (docs/supporters.md): whether the key in the settings is valid with the
@@ -36,8 +38,54 @@ QString LinkUrl(const QString &name);
 bool ValidName(const QString &name);
 /** The name in "https://play.gamernova.net/#r=nico" (or any text with "#r=nico"); empty if none. */
 QString NameInLink(const QString &text);
+/**
+ * Where the project's looks and the codes of its shop are (server/looks/psrpt_looks.php). Built in,
+ * never a setting: the supporter key, the owner token and the codes go there and nowhere else.
+ */
+QString LooksUrl();
+/**
+ * This installation's owner token for the looks server (server/looks/README.md): 32 random bytes in
+ * base64url, made the first time it is needed and kept in the settings ("looks/owner"), never shown.
+ */
+QString OwnerToken(Settings *settings);
+/** A code from the e-mail of a Ko-fi order in its form XXXX-XXXX-XXXX-XXXX (any case, dashes or spaces typed), or "". */
+QString CodeIn(const QString &text);
 
 } // namespace supporter
+
+/**
+ * Redeems codes of the project's shop and renews supporter keys from a membership, at the looks
+ * server (server/looks/psrpt_looks.php, actions redeem and renew); answers on the thread it lives on.
+ */
+class ShopCodes : public QObject
+{
+	Q_OBJECT
+
+	public:
+		explicit ShopCodes(QObject *parent = nullptr);
+
+		struct Answer
+		{
+			bool ok = false;
+			/** The looks the code covers (redeem). */
+			QStringList looks;
+			/** The code's or the installation's membership: "", "active", "ended", "waiting" or "full". */
+			QString member;
+			/** With an active membership: the supporter key, and until when it is paid (Unix seconds). */
+			QString key;
+			qint64 until = 0;
+			/** Why not, in words. */
+			QString error;
+		};
+		using Done = std::function<void(const Answer &)>;
+
+		void Redeem(const QString &code, const QString &owner, Done done);
+		void Renew(const QString &owner, Done done);
+
+	private:
+		void Post(const QByteArray &body, Done done);
+		QNetworkAccessManager *net;
+};
 
 /** Talks to the room links: one per user of them, answers on the thread it lives on. */
 class RoomLinks : public QObject

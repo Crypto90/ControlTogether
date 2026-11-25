@@ -213,9 +213,11 @@ export class Session {
     while (!opened && !this.closed) {
       const elapsed = nowMs() - started;
       if (failed || (answered && nowMs() - answeredMs > 25000)) {
+        // Said as in the app (coplay/src/client.cpp), with the port browsers come in on
         throw new JoinError('The host is sharing, but no connection could be made through your two routers. '
           + 'That happens when a router gives every connection a new port (mobile networks often do), or blocks this kind of traffic. '
-          + 'Another network on your side may work, or the app instead of the browser if the host has a forwarded port.', 'routers');
+          + 'What helps: your home Wi-Fi instead of mobile data, or the host forwarding the port for browsers to their computer: '
+          + 'one above their sharing port, UDP 9411 by default (Settings → Network & invites in the app).', 'routers');
       }
       if (!answered && elapsed > 20000) {
         if (meetFailures > 3 && !hostSeen) {

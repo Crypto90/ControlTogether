@@ -27,6 +27,8 @@
 .look-bg {
   position: absolute;
   inset: 0;
+  /* behind the scene's own text and cards, which are not all positioned (.scene isolates it) */
+  z-index: -1;
   background-position: center;
   background-size: cover;
   background-repeat: no-repeat;
@@ -53,6 +55,7 @@ html, body {
 .scene {
   position: absolute;
   inset: 0;
+  isolation: isolate;
   box-sizing: border-box;
   overflow: hidden;
   background-color: var(--ground);
@@ -345,3 +348,16 @@ html, body {
 .end-chip { display: flex; align-items: center; gap: 14px; height: 64px; padding: 0 28px; border-radius: 32px; font-size: 26px; font-weight: 700; }
 .end-chip.brand-chip { background: rgba(var(--accent-deep-rgb),0.18); border: 1px solid rgba(var(--accent-rgb),0.6); }
 .end-chip.plain { background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.14); }
+
+/* The look's face on the big headings (scene.js, applyFace()): the app's font for glyphs it lacks */
+.face .scene h1, .face .lobby .titles .t {
+  font-family: "PSRPT Face", "Plus Jakarta Sans", system-ui, sans-serif;
+  font-weight: var(--face-weight);
+  letter-spacing: var(--face-tracking);
+  text-transform: var(--face-case);
+}
+.face .starting h1 { font-size: calc(88px * var(--face-size)); }
+.face .lobby .titles .t { font-size: calc(40px * var(--face-size)); }
+.face .brb h1, .face .ending h1 { font-size: calc(150px * var(--face-size)); }
+.face .play h1 { font-size: calc(112px * var(--face-size)); }
+.face .difficulties h1 { font-size: calc(120px * var(--face-size)); }

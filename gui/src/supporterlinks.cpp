@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include "supporterlinks.h"
+#include "settings.h"
 
 #include <coplay/supporter.h>
 
 #include <QDateTime>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QUrlQuery>
 
@@ -59,6 +62,7 @@ QVariantMap Status(const QString &key)
 		QDateTime::currentSecsSinceEpoch(), {}, &k);
 	const QString until = k.expires ? QDateTime::fromSecsSinceEpoch(k.expires).date().toString(Qt::ISODate) : QString();
 	m[QStringLiteral("until")] = until;
+	m[QStringLiteral("expires")] = static_cast<qint64>(k.expires);
 	m[QStringLiteral("id")] = QString::fromStdString(k.id);
 	m[QStringLiteral("valid")] = check == coplay::SupporterCheck::Valid;
 	switch(check)
@@ -115,6 +119,39 @@ QString NameInLink(const QString &text)
 	const QRegularExpressionMatch m = re.match(text.trimmed());
 	const QString name = m.hasMatch() ? m.captured(1) : QString();
 	return ValidName(name) ? name : QString();
+}
+
+QString LooksUrl()
+{
+	return QStringLiteral(PSRPT_SERVER_BASE) + QStringLiteral("psrpt_looks.php");
+}
+
+QString OwnerToken(Settings *settings)
+{
+	QString owner = settings->GetLooksOwner();
+	if(owner.length() != 43)
+	{
+		QByteArray raw(32, Qt::Uninitialized);
+		for(int i = 0; i < raw.size(); i++)
+			raw[i] = static_cast<char>(QRandomGenerator::system()->bounded(256));
+		owner = QString::fromLatin1(raw.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals));
+		settings->SetLooksOwner(owner);
+	}
+	return owner;
+}
+
+QString CodeIn(const QString &text)
+{
+	// 16 of 32 letters: no 0, 1, I or O, which are easily mixed up (server/looks/psrpt_looks.php)
+	QString plain = text.trimmed().toUpper();
+	if(plain.startsWith(QLatin1String("PSRPT-")))
+		return QString();
+	static const QRegularExpression sep(QStringLiteral("[\\s-]"));
+	plain.remove(sep);
+	static const QRegularExpression re(QStringLiteral("^[2-9A-HJ-NP-Z]{16}$"));
+	if(!re.match(plain).hasMatch())
+		return QString();
+	return plain.mid(0, 4) + QLatin1Char('-') + plain.mid(4, 4) + QLatin1Char('-') + plain.mid(8, 4) + QLatin1Char('-') + plain.mid(12, 4);
 }
 
 } // namespace supporter
@@ -187,4 +224,45 @@ void RoomLinks::Clear(const QString &name, const QString &key, Done done)
 void RoomLinks::Check(const QString &name, const QString &key, Done done)
 {
 	Post({ { QStringLiteral("action"), QStringLiteral("check") }, { QStringLiteral("name"), name }, { QStringLiteral("key"), key } }, done);
+}
+
+ShopCodes::ShopCodes(QObject *parent) : QObject(parent), net(new QNetworkAccessManager(this)) {}
+
+void ShopCodes::Post(const QByteArray &body, Done done)
+{
+	QNetworkRequest request{QUrl(supporter::LooksUrl())};
+	request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
+	request.setTransferTimeout(15000);
+	QNetworkReply *reply = net->post(request, body);
+	connect(reply, &QNetworkReply::finished, this, [reply, done] {
+		reply->deleteLater();
+		Answer a;
+		const QJsonObject o = QJsonDocument::fromJson(reply->readAll()).object();
+		const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+		static const QRegularExpression id_re(QStringLiteral("^[a-z0-9][a-z0-9-]{0,39}$"));
+		a.ok = reply->error() == QNetworkReply::NoError && o.value(QStringLiteral("ok")).toBool();
+		for(const QJsonValue &v : o.value(QStringLiteral("looks")).toArray())
+		{
+			if(id_re.match(v.toString()).hasMatch())
+				a.looks.append(v.toString());
+		}
+		a.member = o.value(QStringLiteral("member")).toString();
+		a.key = o.value(QStringLiteral("key")).toString().trimmed();
+		a.until = static_cast<qint64>(o.value(QStringLiteral("until")).toDouble());
+		a.error = o.value(QStringLiteral("error")).toString();
+		if(!a.ok && a.error.isEmpty())
+			a.error = status ? QObject::tr("The project's server answered with %1.").arg(status) : reply->errorString();
+		if(done)
+			done(a);
+	});
+}
+
+void ShopCodes::Redeem(const QString &code, const QString &owner, Done done)
+{
+	Post("v=1&action=redeem&code=" + QUrl::toPercentEncoding(code) + "&owner=" + QUrl::toPercentEncoding(owner), done);
+}
+
+void ShopCodes::Renew(const QString &owner, Done done)
+{
+	Post("v=1&action=renew&owner=" + QUrl::toPercentEncoding(owner), done);
 }

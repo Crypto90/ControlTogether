@@ -18,12 +18,15 @@ port (or use a mesh VPN) as before.
   punching*.
 - The meeting point stores a few hundred bytes per session for half a minute.
   It cannot read the notes and never sees a session key.
+- Since 0.7.0 the app also asks the host's router to forward the sharing port and
+  the port for browsers while it shares (UPnP, see "The router opens the ports"
+  below). Where the router does, every row of the table below becomes the first one.
 
 ## What works and what does not
 
 | Host's connection | Guest's connection | Result |
 | --- | --- | --- |
-| Port forwarded, or public address | anything | direct, as before |
+| Port forwarded (by hand, or by the app through UPnP), or public address | anything | direct, as before |
 | Ordinary home router, no port forwarded | ordinary home router | hole punching |
 | DS-Lite / carrier NAT that keeps one port per socket | ordinary router | hole punching (IPv4), or IPv6 if both have it |
 | IPv6 on both sides, firewalls closed | | hole punching over IPv6 |
@@ -32,10 +35,11 @@ port (or use a mesh VPN) as before.
 | Symmetric NAT | symmetric NAT | **does not work** |
 | A firewall that blocks UDP altogether (some companies, schools, hotels) | | **does not work** |
 
-Only a relay that carries the whole stream would close the last three rows. That
-is several Mbit/s per guest for as long as they play, and it is deliberately not
-part of this project. The app says which case it is in (see "What the app
-shows"), so that a host knows when forwarding the port is still necessary.
+Only a relay that carries the whole stream closes the last three rows. That is
+several Mbit/s per guest for as long as they play, so it is optional: a host's
+own relay, or the project's relay for supporters (`docs/relay.md`). The app says
+which case it is in (see "What the app shows"), so that a host knows when
+forwarding the port or a relay is still necessary.
 
 Mobile networks and some fibre providers use symmetric NAT; most cable and DSL
 routers do not.
@@ -142,6 +146,52 @@ answer with "the invite is malformed":
   A guest's app then sends its request, which always has the same form, to that
   address: HTTPS only, and the address cannot carry a query.
 
+## The router opens the ports (UPnP)
+
+Since 0.7.0. Hole punching cannot get through every pair of routers (the table
+above); a forwarded port can. Most home routers let a program on the network ask
+for a forwarding (UPnP IGD), so the app does that itself while it shares,
+instead of the host looking up how their router does it.
+
+- **When.** Once the session is shared, for the sharing port (UDP 9410 unless
+  changed) and the port all browsers come in on (UDP 9411, one above, see
+  `docs/web-guests.md`), the same number outside and in, to the computer's
+  address in its own network. Not with a relay: friends come in there, and this
+  computer needs no open port. When the session ends, both forwardings are taken
+  back; also when the app quits in the middle of a session (`aboutToQuit`, and
+  once more when the program ends, `gui/src/coplayupnp.cpp`).
+- **Leases.** Each forwarding is asked for with a lease of one hour and renewed
+  after half of it (or of what the router says it keeps it for, never more
+  often than every 30 seconds). A router that answers 725
+  (OnlyPermanentLeasesSupported), 402 or 501 to a lease is asked again for a
+  forwarding without an end, which is then only taken back when sharing stops. An
+  app that crashes leaves a leased forwarding for at most an hour.
+- **Nothing of somebody else's is touched.** Before asking, the app looks at what
+  the router has for the port. Forwarded to another computer (or the router
+  answers 718, ConflictInMappingEntry): left alone, and the host is told where it
+  goes. Forwarded by hand to this computer: left exactly as it is, never taken
+  back. A forwarding of this app's own (its description starts with
+  `PSRemotePlayTogether`, left behind by a session that ended without taking it
+  back) is renewed and taken back like a new one.
+- **No public address of its own.** The router says its own address on the
+  internet side. Is that one of a private network or of carrier-grade NAT (10/8,
+  172.16/12, 192.168/16, 100.64/10, DS-Lite's 192.0.0/24, 0.0.0.0 for a router
+  that is not connected), a forwarding on it would lead no further than the next
+  router: nothing is asked for, and the host is told that forwarding cannot help
+  on this connection. A public one is the address of the Internet invite when the
+  address lookup (STUN) found none.
+- **Never in the way.** Everything runs on one thread of its own, one request
+  after the other: the search for the router takes at most two seconds, each
+  request to it a few. Nothing waits for it; the meeting point and hole punching
+  work as before, side by side with it.
+- **The setting.** Settings → Network & invites → **Open the ports on the router
+  by itself**, on by default. The outcome is in the session log and in the stream
+  menu (below).
+
+Not done: NAT-PMP and PCP (Apple's and newer routers' protocols for the same, see
+`docs/later.md`), and IPv6 pinholes (WANIPv6FirewallControl): over IPv6 hole
+punching gets through home routers' firewalls already.
+
 ## What the app shows
 
 In the stream menu, while sharing, one of:
@@ -155,13 +205,40 @@ In the stream menu, while sharing, one of:
 - "The meeting point cannot be reached: friends over the internet need UDP port
   9410 forwarded to this computer."
 
+followed by what the router said when it was asked to open the ports:
+
+- Opened: "The app opened UDP ports 9410 and 9411 on your router for this
+  session, so friends get in whatever their own router is like." This replaces
+  the lines above (except that without the meeting point friends in a web browser
+  cannot find the host).
+- Already forwarded by hand: "Your router forwards UDP ports 9410 and 9411 to
+  this computer, so friends get in whatever their own router is like."
+- UPnP off, or no router answers: "Your router did not answer when asked to open
+  the ports (UPnP is off there, or it has none). If a friend cannot connect,
+  forward UDP ports 9410 and 9411 to this computer yourself."
+- Forwarded to another computer: "Your router already forwards UDP port 9411 to
+  another computer (192.168.1.77), so the app left it alone. If a friend cannot
+  connect, change that in the router, or choose another port under Settings →
+  Network & invites."
+- Refused: "Your router did not open UDP port 9410 (Action not authorized). If a
+  friend cannot connect, forward it to this computer yourself."
+- No public address: "Your router has no internet address of its own
+  (100.64.12.34): it is behind your provider's network or another router, so
+  forwarding ports cannot help on this connection. Where a friend cannot get in,
+  a relay helps (Host page, Your own relay)." The lines above then leave out
+  "forward UDP port 9410".
+
 Play Together has a field for the meeting point next to the STUN server. Empty
 is the default, `off` never contacts one (neither when sharing nor when
 joining).
 
 A guest that cannot get through is told which of the cases it was: no answer at
 all, host not at the meeting point, or host found but no way through the two
-routers.
+routers. In that last case the app and the page for browsers say what helps:
+"What helps: your home Wi-Fi instead of mobile data, or the host forwarding UDP
+port 9410 to their computer (Settings → Network & invites), or the same VPN for
+both of you." The page names the port for browsers instead, "UDP 9411 unless they
+changed it", since its link does not carry it.
 
 ## Being a good citizen towards the server
 
@@ -187,9 +264,20 @@ What one machine cannot show is how real routers behave. That needs a host and a
 guest on two different internet connections, neither with a forwarded port; see
 "Trying it with a friend" in `server/meeting-point/README.md`.
 
+Opening the ports on the router: `build/gui/coplayupnp-test` checks what needs no
+router (which addresses are not of the internet, leases and their renewal).
+`python3 test/upnp/fake_igd.py build/gui/coplayupnp-test` runs it against a
+stand-in router (SSDP and the WANIPConnection calls, on the loopback interface
+only, so that no real router is ever asked) in ten cases: both ports opened,
+renewed and taken back; a router that only takes forwardings without an end; a
+port forwarded to another computer, listed or only answered with 718; one
+forwarded by hand to this computer; one left behind by the app; carrier-grade
+NAT; the app quitting in the middle of a session; a router that forgets
+everything while sharing; no router at all. Not tried yet with real routers.
+
 ## Not done
 
-- UPnP / NAT-PMP / PCP (asking the router to open the port). Independent of
-  this and still in `docs/later.md`.
-- A relay. By decision.
+- NAT-PMP / PCP (asking routers that do not speak UPnP to open the port), see
+  `docs/later.md`. UPnP is done (above).
+- A relay is not part of hole punching: it is the host's choice (`docs/relay.md`).
 - Guessing the next port of a symmetric NAT. Unreliable, and noisy for routers.

@@ -81,6 +81,7 @@ reads another one when `DEFAULT_ROOMS_URL` in `web/js/rooms.js` names it.
 | `web` | Whether browsers can join. |
 | `invite` | `psrpt://-/KEY`, plus `?meet=` when the host uses another meeting point. |
 | `proto` | The version of the session protocol; a room of another version is shown, but cannot be joined. |
+| `supporter` | `true` when the host supports the project: its app sent a valid supporter key with the room (below). The app and the page show a ♥ next to the title and list the room first. `false` for everybody else, as before. |
 
 The key in a listed invite is the room's own, not the host's private invite:
 the app makes a new one for every public session. Whoever has it can only
@@ -92,14 +93,16 @@ to newcomers or remove and block a player for the rest of the session.
 ```text
 GET  ?v=1
   → {"v":1,"ok":true,"poll":15000,"rooms":[{"id","title","lang","game","host","players","max",
-     "policy","control","web","invite","proto","title_id","console","cover","preview","since"}, ...]}
+     "policy","control","web","invite","proto","title_id","console","cover","initials","twitch",
+     "faces","preview","since","supporter"}, ...]}
 GET  ?v=1&preview=<id>&t=<time>
   → the room's picture (image/jpeg), 404 when it has none
 GET  ?v=1&face=<id>&h=<name>
   → a player's picture (image/jpeg)
 
 POST v=1 action=announce id=<16 hex> token=<32 hex> title= lang= game= host= players= max=
-     policy= control= web=0|1 invite= proto= [title_id=] [console=] [cover=]
+     policy= control= web=0|1 invite= proto= [title_id=] [console=] [cover=] [initials=] [twitch=]
+     [supporter=<supporter key>]
 POST v=1 action=preview id=<16 hex> token=<32 hex> image=<JPEG, base64url without padding>
 POST v=1 action=faces id=<16 hex> token=<32 hex> faces=<for each player: a JPEG or nothing, base64url, comma-separated>
 POST v=1 action=remove id=<16 hex> token=<32 hex>
@@ -121,6 +124,32 @@ goes at once.
 The first announce of an id keeps a hash of its token; only that host can
 change or remove the room afterwards (403 otherwise). A host's app makes a new
 id and token for every session.
+
+The list puts the rooms that have room for more first, the supporters' rooms
+first among them, and then the ones open longest. Full rooms come last, the
+supporters' first among them too.
+
+## Supporters' rooms
+
+People who support the project have a supporter key
+([docs/supporters.md](../../docs/supporters.md)). A host's app sends it with
+its room (`supporter=`), but only to the project's own list, the built-in
+address: never to a list somebody else runs, which could use the key on the
+project's relay and room links. The list checks the key as the room links do,
+with the project's public key alone: the signature, the list of withdrawn
+keys, the date it runs out. A valid key marks the room (`"supporter":true`),
+and the app and the page show a ♥ next to it and list it first.
+
+- `PSRPT_SUPPORTER_PUBKEY`: the project's public key (base64url, as in
+  `CMakeLists.txt`). Empty (the default): no room is marked.
+- `PSRPT_SUPPORTER_REVOKED`: the file with withdrawn ids, one per line; the
+  same one the room links read. Empty: none.
+
+The key is checked again with every announcement, so a key that runs out or is
+withdrawn loses its mark within 15 seconds. A key that is not valid, or none,
+lists the room as before, without a mark; so do apps older than 0.7.0. The
+list keeps only the mark: never the key or its id, and it writes them to no
+log. It needs PHP's `sodium` (in PHP since 7.2); without it no room is marked.
 
 ## What to tell a reverse proxy or web application firewall
 
@@ -175,7 +204,8 @@ file over the constant in the script.
   the room was announced first and last, its newest picture and its players'
   pictures, until 45 seconds after the last announcement; with a limit per
   address, also a keyed hash of the announcing address (the key changes every
-  day). No IP addresses, no log.
+  day). Of a supporter key only whether it was valid, never the key or its id.
+  No IP addresses, no log.
 - Everything in a room is public by design: the host chose to list it. What a
   room says is written by its host; the script only checks that it is text of
   the right length, without control characters, and that the invite names no
@@ -195,9 +225,12 @@ meeting point there applies: BunkerWeb's rate limit for `^/api/.*\.php`, one
 web container (the temporary folder is fine, rooms live for 45 seconds),
 `Access-Control-Allow-Origin` from BunkerWeb (so `PSRPT_ROOMS_CORS` stays
 empty). `api/psrpt_rooms.config.php` lets only this project's page and the site
-use it from a browser (`PSRPT_ROOMS_ORIGINS`) and limits an address to 4 rooms
+use it from a browser (`PSRPT_ROOMS_ORIGINS`), limits an address to 4 rooms
 (`PSRPT_ROOMS_PER_ADDRESS`; Apache takes the client's address from BunkerWeb's
-`X-Real-IP`, so no client header is needed). And the site's rules for a new
+`X-Real-IP`, so no client header is needed), and has the project's public key
+(`PSRPT_SUPPORTER_PUBKEY`) and the room links' list of withdrawn keys
+(`psrpt_links_data/revoked.txt`, `PSRPT_SUPPORTER_REVOKED`), so that one
+withdrawn id counts for both. And the site's rules for a new
 public entry point apply if the file goes into
 the website's repository: a row in the threat model (public `GET` and `POST`
 without a session), a line in the architecture overview, and the privacy note
@@ -216,7 +249,12 @@ build/coplay/coplay-sim host video.h264 --name Nova --stun off \
 
 `--preview` sends that JPEG as the room's picture, as often as the list asks;
 `--face small.jpg` gives the simulated host a picture in the list. Guests from
-`coplay-sim guest INVITE --name Mia` show as initials.
+`coplay-sim guest INVITE --name Mia` show as initials. `--supporter KEY` sends a
+supporter key with the room: with a key pair of your own
+(`build/coplay/supporter-keys new pair.key`, then `issue pair.key --days 1`) and
+`PSRPT_SUPPORTER_PUBKEY` set to its public key, the room gets its heart, in the
+app and in the browser. The app sends its own key only to the project's list,
+never to this one.
 
 The simulated host lists its room, lets each player in after ten seconds
 (`--refuse` turns them away instead) and takes the room off the list when it

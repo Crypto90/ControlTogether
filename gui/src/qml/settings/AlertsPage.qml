@@ -16,6 +16,9 @@ C.SettingsPage {
 
     readonly property var alerts: Chiaki.alerts
     readonly property var values: alerts ? alerts.values : ({})
+    /** The look of the stream scenes dresses the alerts too, and may bring sounds of its own. */
+    readonly property var style: alerts ? (alerts.style || ({})) : ({})
+    readonly property var lookSounds: style.lookSounds || []
     readonly property string obsUrl: Chiaki.overlayUrl ? (Chiaki.overlayUrl.endsWith("/") ? Chiaki.overlayUrl : Chiaki.overlayUrl + "/") + "alerts" : ""
 
     function set(key, value) {
@@ -45,6 +48,23 @@ C.SettingsPage {
                 small: true
                 text: qsTr("Twitch")
                 onClicked: page.openPage("twitch", "", false)
+            }
+        }
+
+        // A look of the stream scenes dresses the alerts too: said here, chosen there
+        C.SettingsRow {
+            visible: !!page.style.look
+            title: qsTr("Dressed by “%1”").arg(page.style.lookName || "")
+            subtitle: page.style.skin && page.style.skin.on
+                      ? qsTr("The look of your stream scenes gives the alerts its card, type, icons and how they come and go, here and in OBS.")
+                      : qsTr("The look of your stream scenes gives the alerts its colours, here and in OBS.")
+            keywords: qsTr("look skin theme pack style")
+            textMinimum: 200
+
+            C.PillButton {
+                small: true
+                text: qsTr("Stream scenes")
+                onClicked: page.openPage("scenes", "", false)
             }
         }
 
@@ -145,7 +165,9 @@ C.SettingsPage {
 
         C.SettingsRow {
             title: qsTr("Chat sound")
-            subtitle: qsTr("A soft sound when somebody writes, in Twitch's chat or the room's – never for your own messages, at most one every 1.5 seconds.")
+            subtitle: page.lookSounds.indexOf("chat") >= 0
+                      ? qsTr("A soft sound when somebody writes, in Twitch's chat or the room's – never for your own messages, at most one every 1.5 seconds. The look “%1” brings its own.").arg(page.style.lookName || "")
+                      : qsTr("A soft sound when somebody writes, in Twitch's chat or the room's – never for your own messages, at most one every 1.5 seconds.")
             keywords: qsTr("chat message sound ding notification volume")
             textMinimum: 200
             switchItem: chatSound
@@ -201,6 +223,8 @@ C.SettingsPage {
                 required property var modelData
                 readonly property string id: modelData.id
                 readonly property string sound: page.values[id + "_sound"] || "app"
+                /** The active look brings its own sound for this kind: it plays in place of the app's. */
+                readonly property bool lookSound: page.lookSounds.indexOf(id) >= 0
                 Layout.fillWidth: true
                 spacing: 0
 
@@ -229,11 +253,14 @@ C.SettingsPage {
                     sub: true
                     enabled: kindToggle.checked
                     title: qsTr("Sound")
-                    subtitle: kindRows.sound !== "app" && kindRows.sound !== "none" ? kindRows.sound.split(/[\\/]/).pop() : ""
+                    subtitle: kindRows.sound === "none" ? ""
+                              : kindRows.sound !== "app" ? kindRows.sound.split(/[\\/]/).pop()
+                              : kindRows.lookSound ? qsTr("The look “%1” brings its own for it.").arg(page.style.lookName || "")
+                              : qsTr("The app's own; a look that brings its own plays that instead.")
                     textMinimum: 120
 
                     C.Segmented {
-                        model: [qsTr("The app's"), qsTr("None"), qsTr("Own…")]
+                        model: [kindRows.lookSound ? qsTr("The look's") : qsTr("The app's"), qsTr("None"), qsTr("Own…")]
                         currentIndex: kindRows.sound === "app" ? 0 : (kindRows.sound === "none" ? 1 : 2)
                         onActivated: (index) => {
                             if (index === 0)

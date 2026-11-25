@@ -29,6 +29,7 @@
 #include <QImage>
 #include <QImageReader>
 #include <QStandardPaths>
+#include <QTimer>
 #include <QUrl>
 
 bool QmlSettings::coplayHostEnabled() const
@@ -239,15 +240,182 @@ QString QmlSettings::supporterKey() const
 void QmlSettings::setSupporterKey(const QString &key)
 {
     const QString k = key.trimmed();
+    // The code from the e-mail of a membership goes where the key goes: it is redeemed for the key
+    if (!supporter::CodeIn(k).isEmpty()) {
+        redeemCode(k, QStringLiteral("supporter"));
+        return;
+    }
     if (k == settings->GetSupporterKey())
         return;
+    // A key typed in by hand is the user's own: never renewed, never replaced by itself
     settings->SetSupporterKey(k);
+    settings->SetSupporterFromCode(false);
+    settings->SetSupporterEnded(false);
     emit supporterChanged();
+    if (code_where == QLatin1String("supporter") && !code_note.isEmpty()) {
+        code_note.clear();
+        emit codeChanged();
+    }
 }
 
 QVariantMap QmlSettings::supporterStatus() const
 {
-    return supporter::Status(settings->GetSupporterKey());
+    QVariantMap m = supporter::Status(settings->GetSupporterKey());
+    const bool from_code = settings->GetSupporterFromCode() && !settings->GetSupporterKey().trimmed().isEmpty();
+    const bool ended = from_code && settings->GetSupporterEnded();
+    const QString state = m.value(QStringLiteral("state")).toString();
+    const QString until = m.value(QStringLiteral("until")).toString();
+    m[QStringLiteral("fromCode")] = from_code;
+    m[QStringLiteral("ended")] = ended;
+    m[QStringLiteral("renews")] = from_code && !ended;
+    if (from_code && state == QLatin1String("valid"))
+        m[QStringLiteral("text")] = ended
+            ? tr("Your membership has ended: thank you for your support! The key works until %1.").arg(until)
+            : tr("Thank you! You are a supporter until %1. The key renews by itself while your membership runs.").arg(until);
+    else if (from_code && state == QLatin1String("expired"))
+        m[QStringLiteral("text")] = ended
+            ? tr("This key ran out on %1, after your membership ended. Support the project again on Ko-fi, and your next key comes by itself.").arg(until)
+            : tr("This key ran out on %1. While your membership runs, the next one comes by itself within a day.").arg(until);
+    return m;
+}
+
+bool QmlSettings::isShopCode(const QString &text) const
+{
+    return !supporter::CodeIn(text).isEmpty();
+}
+
+ShopCodes *QmlSettings::Shop()
+{
+    if (!shop_codes)
+        shop_codes = new ShopCodes(this);
+    return shop_codes;
+}
+
+void QmlSettings::redeemCode(const QString &text, const QString &where)
+{
+    if (code_busy)
+        return;
+    code_where = where;
+    const QString code = supporter::CodeIn(text);
+    if (code.isEmpty()) {
+        code_failed = true;
+        code_note = tr("That is not a code. A code has 16 letters and digits, like ABCD-EFGH-JKLM-NPQR in the e-mail of your order.");
+        emit codeChanged();
+        return;
+    }
+    code_busy = true;
+    code_note.clear();
+    emit codeChanged();
+    const bool replace_own = where == QLatin1String("supporter");
+    Shop()->Redeem(code, supporter::OwnerToken(settings), [this, replace_own](const ShopCodes::Answer &a) {
+        code_busy = false;
+        if (!a.ok) {
+            code_failed = true;
+            code_note = tr("The code could not be redeemed: %1").arg(a.error);
+            emit codeChanged();
+            return;
+        }
+        QStringList said;
+        // Its looks stay installable here, also once removed (Settings › Stream scenes › Look)
+        if (!a.looks.isEmpty()) {
+            QStringList redeemed = settings->GetLooksRedeemed();
+            for (const QString &id : a.looks)
+                if (!redeemed.contains(id))
+                    redeemed.append(id);
+            settings->SetLooksRedeemed(redeemed);
+            said << tr("Your looks wait under Settings › Stream scenes › Look › From the project.");
+            emit codeRedeemed();
+        }
+        // A membership's key: in Settings › Supporter, renewed by itself. A valid key of one's own stays
+        // unless the code was typed in its place.
+        const bool own_key = supporter::Valid(settings->GetSupporterKey()) && !settings->GetSupporterFromCode();
+        if (a.member == QLatin1String("active") && supporter::Valid(a.key)) {
+            if (own_key && !replace_own) {
+                said << tr("The code also holds a supporter key; yours stays. To use the membership's key instead, enter the code under Settings › Supporter.");
+            } else {
+                settings->SetSupporterKey(a.key);
+                settings->SetSupporterFromCode(true);
+                settings->SetSupporterEnded(false);
+                said << tr("Your supporter key is in place, and renews by itself while your membership runs.");
+                emit supporterChanged();
+            }
+        } else if (a.member == QLatin1String("waiting")) {
+            if (!own_key) {
+                settings->SetSupporterFromCode(true);
+                settings->SetSupporterEnded(false);
+                renew_asked_ms = 0;
+                emit supporterChanged();
+            }
+            said << tr("Your supporter key is being prepared: the app fetches it by itself within a day.");
+        } else if (a.member == QLatin1String("ended")) {
+            said << tr("The membership of this code has ended.");
+        } else if (a.member == QLatin1String("full")) {
+            said << tr("Its supporter key is in use on as many computers as the membership has.");
+        }
+        code_failed = said.isEmpty();
+        code_note = said.isEmpty() ? tr("The code brought nothing new.") : tr("Redeemed. %1").arg(said.join(QLatin1Char(' ')));
+        emit codeChanged();
+    });
+}
+
+void QmlSettings::StartSupporterRenewal()
+{
+    renew_timer = new QTimer(this);
+    renew_timer->setInterval(60 * 60 * 1000);
+    connect(renew_timer, &QTimer::timeout, this, &QmlSettings::RenewSupporterKeyIfDue);
+    renew_timer->start();
+    // At start, once the app is up
+    QTimer::singleShot(20000, this, &QmlSettings::RenewSupporterKeyIfDue);
+    // A key runs out at a moment of its own, also while the app is open: checked every minute
+    QTimer *validity_timer = new QTimer(this);
+    validity_timer->setInterval(60 * 1000);
+    connect(validity_timer, &QTimer::timeout, this, &QmlSettings::CheckSupporterValidity);
+    validity_timer->start();
+    CheckSupporterValidity();
+}
+
+void QmlSettings::CheckSupporterValidity()
+{
+    const int valid = supporter::Valid(settings->GetSupporterKey()) ? 1 : 0;
+    const bool changed = supporter_valid_seen >= 0 && valid != supporter_valid_seen;
+    supporter_valid_seen = valid;
+    // The Supporter and Look pages, and the looks of a membership (LiveScenes::CheckSupporter)
+    if (changed)
+        emit supporterChanged();
+}
+
+void QmlSettings::RenewSupporterKeyIfDue()
+{
+    // Only a key from a membership's code, never one typed in by hand; once a day while it runs out
+    // within 10 days (or has none yet), and not for a key that ran out long ago
+    if (!settings->GetSupporterFromCode() || !supporter::Available())
+        return;
+    const qint64 now = QDateTime::currentSecsSinceEpoch();
+    const QVariantMap status = supporter::Status(settings->GetSupporterKey());
+    const qint64 expires = status.value(QStringLiteral("expires")).toLongLong();
+    const bool none = settings->GetSupporterKey().trimmed().isEmpty() || status.value(QStringLiteral("state")).toString() == QLatin1String("invalid");
+    if (!none && (expires - now > 10 * 86400 || now - expires > 100 * 86400))
+        return;
+    const qint64 now_ms = QDateTime::currentMSecsSinceEpoch();
+    if (renew_asked_ms && now_ms - renew_asked_ms < 20 * 3600 * 1000LL)
+        return;
+    renew_asked_ms = now_ms;
+    Shop()->Renew(supporter::OwnerToken(settings), [this, expires](const ShopCodes::Answer &a) {
+        if (!a.ok || !settings->GetSupporterFromCode())
+            return;
+        if (a.member == QLatin1String("active") && supporter::Valid(a.key)) {
+            const qint64 next = supporter::Status(a.key).value(QStringLiteral("expires")).toLongLong();
+            if (a.key != settings->GetSupporterKey() && next >= expires) {
+                settings->SetSupporterKey(a.key);
+                settings->SetSupporterEnded(false);
+                emit supporterChanged();
+            }
+        } else if (a.member == QLatin1String("ended") && !settings->GetSupporterEnded()) {
+            // The app keeps its key until it runs out
+            settings->SetSupporterEnded(true);
+            emit supporterChanged();
+        }
+    });
 }
 
 QString QmlSettings::supporterRoomName() const
@@ -710,6 +878,11 @@ bool QmlSettings::coplayRoomsOn() const
     return !CoPlayRooms::UrlFromSetting(settings->GetCoPlayRoomsServer()).isEmpty();
 }
 
+bool QmlSettings::coplayRoomsProject() const
+{
+    return CoPlayRooms::IsProjectList(CoPlayRooms::UrlFromSetting(settings->GetCoPlayRoomsServer()));
+}
+
 QVariantList QmlSettings::coplayLanguages() const
 {
     return CoPlayRooms::Languages();
@@ -827,6 +1000,19 @@ void QmlSettings::setCoplayWebPort(int port)
     if (port == settings->GetCoPlayWebPort())
         return;
     settings->SetCoPlayWebPort(port);
+    emit coplayChanged();
+}
+
+bool QmlSettings::coplayUpnp() const
+{
+    return settings->GetCoPlayUpnp();
+}
+
+void QmlSettings::setCoplayUpnp(bool on)
+{
+    if (on == settings->GetCoPlayUpnp())
+        return;
+    settings->SetCoPlayUpnp(on);
     emit coplayChanged();
 }
 

@@ -51,7 +51,11 @@ const ICON_CLOCK = '<circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"
 const ICON_WIFI = '<path d="M2 8.5a15 15 0 0 1 20 0"></path><path d="M5 12a10.5 10.5 0 0 1 14 0"></path><path d="M8.5 15.5a5.5 5.5 0 0 1 7 0"></path><circle cx="12" cy="19" r="1"></circle>';
 const ICON_CAL = '<rect x="3" y="5" width="18" height="16" rx="3"></rect><path d="M3 10h18"></path><path d="M8 3v4"></path><path d="M16 3v4"></path>';
 
+// Whether the app's name and icon show in the corner: a supporter may hide them (showBrand)
+let showBrand = true;
+
 function brand(big) {
+  if (!showBrand) return el('div', 'brand-none');
   const b = el('div', big ? 'brand big' : 'brand');
   const img = el('img');
   img.src = '/scene/logo.svg';
@@ -88,7 +92,7 @@ function textIf(cls, text) {
 
 function joinText(d) {
   if (d.joinMode === 'web') return ['Join from your browser, no download: ', d.joinShown];
-  if (d.joinMode === 'app') return ['Get the app and find the room: ', d.joinShown];
+  if (d.joinMode === 'app') return [d.joinLink ? 'Get the app and join with: ' : 'Get the app and find the room: ', d.joinShown];
   return ['Ask in the chat for an invite.', ''];
 }
 
@@ -163,7 +167,7 @@ function lobby(d) {
   titles.append(el('div', 't', d.texts.lobby_title));
   const sub = [d.roomTitle, d.texts.lobby_line].filter((x) => x).join(' · ');
   if (sub) titles.append(el('div', 's', sub));
-  top.append(img, titles, el('div', 'grow'));
+  top.append(...(showBrand ? [img] : []), titles, el('div', 'grow'));
   if (d.inVoice > 0) {
     const pill = el('div', 'pill good');
     pill.append(el('span', 'dot good'), document.createTextNode(`${d.inVoice} in voice chat`));
@@ -395,7 +399,8 @@ function layoutKey(d, id) {
   const players = (d.players || []).map((p) => [p.slot, p.name, p.avatarUrl, p.camUrl, p.host, p.live]);
   return JSON.stringify([id, players, d.texts, d.game, d.roomTitle, d.steps, d.joinMode, d.joinShown, d.qr,
     d.gamePicture, d.mixText, d.policyText, d.browsers, d.public, d.playerCount, d.maxPlayers, d.freePlaces,
-    d.inVoice, d.breakMinutes, d.togetherText, d.seenNames, d.connection, d.nextLine, d.channelLine, d.hostName]);
+    d.inVoice, d.breakMinutes, d.togetherText, d.seenNames, d.connection, d.nextLine, d.channelLine, d.hostName,
+    d.joinLink, d.showBrand]);
 }
 
 function render() {
@@ -412,6 +417,7 @@ function render() {
   const background = (data.theme && data.theme.background) || '';
   const key = layoutKey(data, id) + background;
   if (key !== builtKey) {
+    showBrand = data.showBrand !== false;
     const scene = make(data);
     // A look's own picture, under everything the scene draws
     if (background.startsWith('/scene/look/background')) {
@@ -467,8 +473,39 @@ const LOOK_ROLES = {
 };
 let lookKey = '';
 
+/**
+ * The look's face on the big headings (theme.typeface, docs/stream-scenes.md "Looks"): its font from
+ * the overlay server, the app's own font for the glyphs it lacks.
+ */
+let faceKey = '';
+function applyFace(face) {
+  const f = face && face.on && face.url ? face : null;
+  const key = f ? JSON.stringify(f) : '';
+  if (key === faceKey) return;
+  faceKey = key;
+  const root = document.documentElement;
+  let rule = document.getElementById('look-face');
+  if (!f) {
+    root.classList.remove('face');
+    if (rule) rule.remove();
+    return;
+  }
+  if (!rule) {
+    rule = document.createElement('style');
+    rule.id = 'look-face';
+    document.head.append(rule);
+  }
+  rule.textContent = `@font-face { font-family: "PSRPT Face"; src: url("${f.url}"); }`;
+  root.style.setProperty('--face-size', String(Math.min(1.25, Math.max(0.8, Number(f.size) || 1))));
+  root.style.setProperty('--face-tracking', `${Math.min(12, Math.max(-2, Number(f.tracking) || 0))}px`);
+  root.style.setProperty('--face-weight', String(Math.min(900, Math.max(100, Number(f.weight) || 700))));
+  root.style.setProperty('--face-case', f.case === 'upper' ? 'uppercase' : f.case === 'lower' ? 'lowercase' : 'none');
+  root.classList.add('face');
+}
+
 /** The look's colours into the page's variables (only what changed, and only #rrggbb). */
 function applyLook(theme) {
+  applyFace(theme && theme.typeface);
   const colors = (theme && theme.colors) || {};
   const key = JSON.stringify(colors);
   if (key === lookKey) return;

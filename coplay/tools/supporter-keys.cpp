@@ -17,6 +17,15 @@
 //       (their room link stays theirs).
 //   supporter-keys check <public-key> <key>
 //       Says whether a key is valid, its id and until when.
+//   supporter-keys pool <private-key-file> <pool-file> --ids N --until YYYY-MM
+//       Signs keys ahead for the shop, so that a supporter who pays on Ko-fi gets their key at
+//       once, without the private key ever being on the server. The pool holds N ids, and for
+//       each id one key per month up to that month. A month's key runs until the 8th of the
+//       next month, 00:00 UTC (a week for a late renewal). Run it again with the same file to add
+//       ids or months: the lines in it stay, keys that ran out more than 35 days ago go. Each
+//       line is "<id> <YYYY-MM> <expiry, Unix seconds> <key>". The server hands each paying
+//       supporter one id and, month by month, that id's next key. The keys in the file are
+//       valid keys: keep it private, like the keys you hand out.
 
 #include <coplay/crypto.h>
 #include <coplay/supporter.h>
@@ -46,8 +55,208 @@ static int Usage()
 		"supporter-keys new <private-key-file>\n"
 		"supporter-keys public <private-key-file>\n"
 		"supporter-keys issue <private-key-file> (--days N | --until YYYY-MM-DD) [--id ID]\n"
-		"supporter-keys check <public-key> <key>\n");
+		"supporter-keys check <public-key> <key>\n"
+		"supporter-keys pool <private-key-file> <pool-file> --ids N --until YYYY-MM\n");
 	return 2;
+}
+
+static bool ReadPrivate(const char *path, SupporterPrivateKey &priv);
+static std::string Date(int64_t t);
+
+static int64_t MonthStart(int month_index)
+{
+	std::tm tm{};
+	tm.tm_year = month_index / 12 - 1900;
+	tm.tm_mon = month_index % 12;
+	tm.tm_mday = 1;
+#ifdef _WIN32
+	return static_cast<int64_t>(_mkgmtime(&tm));
+#else
+	return static_cast<int64_t>(timegm(&tm));
+#endif
+}
+
+static int MonthIndexOf(int64_t t)
+{
+	std::time_t tt = static_cast<std::time_t>(t);
+	std::tm tm{};
+#ifdef _WIN32
+	gmtime_s(&tm, &tt);
+#else
+	gmtime_r(&tt, &tm);
+#endif
+	return (tm.tm_year + 1900) * 12 + tm.tm_mon;
+}
+
+static std::string MonthText(int month_index)
+{
+	char buf[16];
+	std::snprintf(buf, sizeof(buf), "%04d-%02d", month_index / 12, month_index % 12 + 1);
+	return buf;
+}
+
+static bool ParseMonth(const std::string &text, int &month_index)
+{
+	int year = 0, month = 0;
+	char rest = 0;
+	if(text.size() != 7 || std::sscanf(text.c_str(), "%4d-%2d%c", &year, &month, &rest) != 2 || year < 2000 || year > 9999 || month < 1 || month > 12)
+		return false;
+	month_index = year * 12 + month - 1;
+	return true;
+}
+
+/** The key for one month runs until the 8th of the next month, 00:00 UTC. */
+static int64_t PoolExpiry(int month_index)
+{
+	return MonthStart(month_index + 1) + 7 * 86400;
+}
+
+struct PoolLine
+{
+	std::string id;
+	int month = 0;
+	int64_t expires = 0;
+	std::string key;
+};
+
+static int Pool(int argc, char **argv)
+{
+	if(argc < 4)
+		return Usage();
+	SupporterPrivateKey priv;
+	SupporterPublicKey pub;
+	if(!ReadPrivate(argv[2], priv) || !SupporterPublicFromPrivate(priv, pub))
+		return 1;
+	const std::string path = argv[3];
+	long want_ids = -1;
+	int until = -1;
+	for(int i = 4; i + 1 < argc; i += 2)
+	{
+		const std::string opt = argv[i];
+		const std::string val = argv[i + 1];
+		if(opt == "--ids")
+			want_ids = std::strtol(val.c_str(), nullptr, 10);
+		else if(opt == "--until")
+		{
+			if(!ParseMonth(val, until))
+				return Usage();
+		}
+		else
+			return Usage();
+	}
+	const int64_t now = static_cast<int64_t>(std::time(nullptr));
+	const int this_month = MonthIndexOf(now);
+	if(want_ids < 1 || want_ids > 10000 || until < this_month || until > this_month + 60)
+	{
+		std::fprintf(stderr, "Say how many ids (--ids 1..10000) and up to which month (--until YYYY-MM, from this month to 5 years ahead)\n");
+		return 2;
+	}
+
+	// What the file holds already: each line must be a key of this private key, or nothing is written
+	std::vector<PoolLine> lines;
+	std::vector<std::string> ids;
+	std::set<std::string> known;
+	size_t dropped = 0;
+	{
+		std::ifstream in(path);
+		std::string text;
+		size_t number = 0;
+		while(std::getline(in, text))
+		{
+			number++;
+			if(text.empty() || text[0] == '#')
+				continue;
+			char id[64] = {}, month[16] = {}, key[kMaxSupporterKeyText + 1] = {};
+			long long expires = 0;
+			PoolLine line;
+			SupporterKey checked;
+			if(std::sscanf(text.c_str(), "%63s %15s %lld %200s", id, month, &expires, key) != 4 || !ParseMonth(month, line.month)
+				|| CheckSupporterKey(key, pub, 0, {}, &checked) != SupporterCheck::Valid || checked.id != id
+				|| checked.expires != expires || expires != PoolExpiry(line.month))
+			{
+				std::fprintf(stderr, "%s, line %zu: not a key of this private key, or changed. Nothing written.\n", path.c_str(), number);
+				return 1;
+			}
+			if(known.insert(id).second)
+				ids.push_back(id);
+			if(expires < now - 35 * 86400)
+			{
+				dropped++;
+				continue;
+			}
+			line.id = id;
+			line.expires = expires;
+			line.key = key;
+			lines.push_back(line);
+		}
+	}
+
+	const size_t had_ids = ids.size();
+	while(ids.size() < static_cast<size_t>(want_ids))
+	{
+		const std::string id = NewSupporterId();
+		if(id.size() == 16 && known.insert(id).second)
+			ids.push_back(id);
+	}
+
+	// For every id, the months after its last key up to `until`
+	size_t added = 0;
+	for(const std::string &id : ids)
+	{
+		int last = this_month - 1;
+		for(const PoolLine &line : lines)
+			if(line.id == id && line.month > last)
+				last = line.month;
+		for(int month = last + 1; month <= until; month++)
+		{
+			PoolLine line;
+			line.id = id;
+			line.month = month;
+			line.expires = PoolExpiry(month);
+			line.key = IssueSupporterKey(priv, id, line.expires);
+			if(line.key.empty())
+			{
+				std::fprintf(stderr, "Could not sign a key. Nothing written.\n");
+				return 1;
+			}
+			lines.push_back(line);
+			added++;
+		}
+	}
+
+	std::string out = "# PSRemotePlayTogether supporter keys signed ahead for the shop (docs/supporters.md).\n"
+		"# Every line is a valid key: keep this file private. <id> <month> <expiry> <key>\n";
+	for(const std::string &id : ids)
+		for(const PoolLine &line : lines)
+			if(line.id == id)
+				out += line.id + " " + MonthText(line.month) + " " + std::to_string(line.expires) + " " + line.key + "\n";
+
+	const std::string tmp = path + ".new";
+#ifndef _WIN32
+	unlink(tmp.c_str());
+	int fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600);
+	bool ok = fd >= 0 && write(fd, out.data(), out.size()) == static_cast<ssize_t>(out.size());
+	if(fd >= 0)
+		close(fd);
+	ok = ok && rename(tmp.c_str(), path.c_str()) == 0;
+#else
+	bool ok;
+	{
+		std::ofstream file(tmp, std::ios::binary | std::ios::trunc);
+		file << out;
+		ok = file.good();
+	}
+	std::remove(path.c_str());
+	ok = ok && std::rename(tmp.c_str(), path.c_str()) == 0;
+#endif
+	if(!ok)
+	{
+		std::fprintf(stderr, "Could not write %s\n", path.c_str());
+		return 1;
+	}
+	std::printf("%s: %zu ids (%zu new), keys up to %s (until %s); %zu keys added, %zu that ran out removed.\n", path.c_str(), ids.size(),
+		ids.size() - had_ids, MonthText(until).c_str(), Date(PoolExpiry(until)).c_str(), added, dropped);
+	return 0;
 }
 
 static bool ReadPrivate(const char *path, SupporterPrivateKey &priv)
@@ -186,6 +395,8 @@ int main(int argc, char **argv)
 		std::fprintf(stderr, "id %s, valid until %s\n", id.c_str(), Date(expires).c_str());
 		return 0;
 	}
+	if(cmd == "pool")
+		return Pool(argc, argv);
 	if(cmd == "check" && argc >= 4)
 	{
 		SupporterKey key;

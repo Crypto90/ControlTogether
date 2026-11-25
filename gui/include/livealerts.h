@@ -49,6 +49,14 @@ class LiveAlerts : public QObject
 	/** The next few waiting: {initial, color, icon, face}. */
 	Q_PROPERTY(QVariantList next READ next NOTIFY currentChanged)
 	Q_PROPERTY(bool paused READ paused WRITE setPaused NOTIFY currentChanged)
+	/**
+	 * How the cards look and move, the active look's (docs/stream-scenes.md, "Alerts in a look")
+	 * or the app's own, the same for StreamAlert.qml and the OBS page: {look (a look is on),
+	 * entrance, particles, particleColors (1 to 4), glow, speed, shake, card (the card's colours
+	 * by what they colour: panel, ink, frame, ...), lookName, lookSounds (the kinds, and "chat",
+	 * whose "app" sound is the look's own)}.
+	 */
+	Q_PROPERTY(QVariantMap style READ style NOTIFY styleChanged)
 
 	public:
 		LiveAlerts(Settings *settings, LiveScenes *scenes, QObject *parent = nullptr);
@@ -61,6 +69,7 @@ class LiveAlerts : public QObject
 		int waiting() const { return static_cast<int>(queue.size()); }
 		QVariantList next() const;
 		bool paused() const { return is_paused; }
+		QVariantMap style() const { return look_style; }
 		void setPaused(bool paused);
 
 		Q_INVOKABLE void set(const QString &key, const QVariant &value);
@@ -78,8 +87,16 @@ class LiveAlerts : public QObject
 		void OnTwitchEvent(const QString &type, const QJsonObject &event);
 		/** The alert as data for the OBS page (/alerts). */
 		QByteArray PageJson() const { return page_json; }
-		/** The sound of a kind ("chat": the chat sound), for the OBS page; type: its media type. */
+		/**
+		 * The sound of a kind ("chat": the chat sound), for the OBS page; type: its media type. The
+		 * app's own is the active look's where it has one; an own file or "none" always win.
+		 */
 		QByteArray SoundFile(const QString &kind, QByteArray *type = nullptr) const;
+		/**
+		 * A file of the active look's alert skin, for the OBS page (/alerts/skin/<name>): only the
+		 * skin's own names (scenepacks.h), "font" for its font; type: its media type. Empty with none.
+		 */
+		QByteArray SkinFile(const QString &name, QByteArray *type) const;
 		/**
 		 * A chat message came in (the room's or Twitch's), not one of the streamer's own: the
 		 * chat sound, here and, if wanted, on the stream; at most one every 1.5 s.
@@ -94,6 +111,7 @@ class LiveAlerts : public QObject
 		void currentChanged();
 		void leftChanged();
 		void valuesChanged();
+		void styleChanged();
 
 	private:
 		struct Alert
@@ -112,6 +130,12 @@ class LiveAlerts : public QObject
 		/** The kind's level now, 0..100, with the master level and mute. */
 		int Level(const QString &kind) const;
 		bool Held() const;
+		/** The active look's alerts (LiveScenes::look()): style, colours and sounds, anew when it changes. */
+		void LoadLook();
+		/** A kind's colours into an alert: the look's for it, or the app's own. */
+		void Dress(QVariantMap &d) const;
+		/** The look's skin into the style: where its files are, its font loaded for the alerts. */
+		void LoadSkin(const QVariantMap &look, QVariantMap &style);
 
 		Settings *settings;
 		QPointer<LiveScenes> scenes;
@@ -124,6 +148,15 @@ class LiveAlerts : public QObject
 		QTimer timer;
 		quint64 serial = 0;
 		QByteArray page_json;
+		QVariantMap look_style;
+		/** The look's colours by kind ({kind: [colour, second, label]}) and its sounds ({sound: path}). */
+		QVariantMap look_kinds;
+		/** The skin's words for the kinds' labels; its folder; its font (QFontDatabase), -1 with none. */
+		QVariantMap look_titles;
+		QString skin_dir;
+		int skin_font_id = -1;
+		QVariantMap look_sounds;
+		QByteArray look_key;
 		/** Decoded sounds, 48 kHz stereo. */
 		QHash<QString, std::shared_ptr<const std::vector<int16_t>>> sound_cache;
 		/** Plays on this computer (Qt Multimedia); null without it. */

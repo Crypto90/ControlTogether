@@ -347,6 +347,9 @@ class Settings : public QObject
 		 */
 		int GetCoPlayWebPort() const				{ return settings.value("coplay/web_port", 0).toInt(); }
 		void SetCoPlayWebPort(int port)			{ settings.setValue("coplay/web_port", port); }
+		/** While sharing, the app asks the router (UPnP) to forward the sharing port and the port for browsers. */
+		bool GetCoPlayUpnp() const				{ return settings.value("coplay/upnp", true).toBool(); }
+		void SetCoPlayUpnp(bool on)				{ settings.setValue("coplay/upnp", on); }
 		QString GetCoPlayWebUrl() const			{ return settings.value("coplay/web_url").toString(); }
 		void SetCoPlayWebUrl(const QString &s)	{ settings.setValue("coplay/web_url", s); }
 		QString GetCoPlaySecret() const			{ return settings.value("coplay/secret").toString(); }
@@ -392,6 +395,22 @@ class Settings : public QObject
 		void SetSupporterKey(const QString &k)	{ settings.setValue("supporter/key", k); }
 		QString GetSupporterRoomName() const	{ return settings.value("supporter/room_name").toString(); }
 		void SetSupporterRoomName(const QString &n)	{ settings.setValue("supporter/room_name", n); }
+		/**
+		 * Looks bought on Ko-fi (server/looks/README.md): this installation's owner token (32 random
+		 * bytes, base64url; made once, never shown) and the ids of the looks its redeemed codes cover.
+		 */
+		QString GetLooksOwner() const			{ return settings.value("looks/owner").toString(); }
+		void SetLooksOwner(const QString &t)	{ settings.setValue("looks/owner", t); }
+		QStringList GetLooksRedeemed() const	{ return settings.value("looks/redeemed").toStringList(); }
+		void SetLooksRedeemed(const QStringList &ids)	{ settings.setValue("looks/redeemed", ids); }
+		/**
+		 * The supporter key came from a code of a membership (it renews by itself while the membership
+		 * runs; a key typed in by hand never), and whether the server said the membership has ended.
+		 */
+		bool GetSupporterFromCode() const		{ return settings.value("supporter/from_code", false).toBool(); }
+		void SetSupporterFromCode(bool on)		{ settings.setValue("supporter/from_code", on); }
+		bool GetSupporterEnded() const			{ return settings.value("supporter/ended", false).toBool(); }
+		void SetSupporterEnded(bool ended)		{ settings.setValue("supporter/ended", ended); }
 		bool GetAutomationEnabled() const		{ return settings.value("automation/enabled", false).toBool(); }
 		void SetAutomationEnabled(bool on)		{ settings.setValue("automation/enabled", on); }
 		int GetAutomationPort() const			{ return settings.value("automation/port", 9420).toInt(); }

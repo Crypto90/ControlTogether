@@ -153,11 +153,19 @@ bool Client::Connect(std::string *error)
 			return std::string("No answer from the host. Check the invite, and that the host is sharing and reachable on its port.");
 		if(host_found)
 		{
+			// Said as on the page for browsers (web/js/session.js), with the port of the invite
 			std::string msg = "The host is sharing, but no connection could be made through your two routers. "
-				"That happens when a router gives every connection a new port, or blocks this kind of traffic. "
-				"It works when the host forwards the port of the invite, or when you both use the same VPN.";
+				"That happens when a router gives every connection a new port (mobile networks often do), or blocks this kind of traffic.";
 			if(stun.Mapping() == PortMapping::PerDestination)
 				msg += " Your own router is one of that kind.";
+			// An invite without an address carries no port either
+			const std::string port = !config.invite.host.empty()
+				? "UDP port " + std::to_string(static_cast<unsigned>(config.invite.port))
+				: "the sharing port (UDP " + std::to_string(static_cast<unsigned>(kDefaultPort)) + " unless they changed it)";
+			// The invite may lead to a relay, which a guest cannot tell: the forwarding helps only a host
+			// that shares from their own computer
+			msg += " What helps: your home Wi-Fi instead of mobile data, or, when the host shares from their own computer, "
+				"them forwarding " + port + " there (Settings → Network & invites), or the same VPN for both of you.";
 			return msg;
 		}
 		std::string msg = targets.empty() && !lookup_error.empty() ? lookup_error + ". " : std::string();

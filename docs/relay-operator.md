@@ -26,7 +26,9 @@ guests send back (little). A session with three friends at PS5 quality is about
 45 Mbit/s out and 15 in, 20 GB per hour out. Ten such sessions at once need about
 450 Mbit/s of upload on the server; a supporter who plays 20 hours a month with
 three friends uses about 400 GB of traffic. `psrpt-relay key list` shows what each
-key really used.
+key really used. So that one key cannot use up what is meant for all, each key has a
+fair-use share a month ([below](#a-share-per-key-and-month)): 500 GB on the project's
+relay.
 
 The relay itself needs little else: a small virtual server (1 to 2 CPU cores,
 512 MB of memory) carries dozens of sessions; the network card and the traffic
@@ -53,7 +55,7 @@ the next ones away with "full"; their sessions go on without the relay.
    Wants=network-online.target
 
    [Service]
-   ExecStart=/usr/local/bin/psrpt-relay --address relay.gamernova.net --max-sessions 32 --max-guests 96
+   ExecStart=/usr/local/bin/psrpt-relay --address relay.gamernova.net --max-sessions 32 --max-guests 96 --key-month-gb 500
    Environment=PSRPT_RELAY_DATA=/var/lib/psrpt-relay
    # The project's public key: the relay takes the supporter keys signed with its private half
    Environment=PSRPT_SUPPORTER_PUBKEY=<the project's public key, 43 characters>
@@ -118,10 +120,15 @@ not revoked. The same key works on every relay started with that public key, and
 the private half never comes onto the server.
 
 ```bash
-# Who used the relay, until when, when last, and how much (by the key's id)
+# Who used the relay, until when, when last, how much, and how much of this month's share
 sudo -u psrpt-relay psrpt-relay key list --data /var/lib/psrpt-relay
-#   LABEL                        ADDED      EXPIRES    LAST USED  SESSIONS  HOURS  GB GUESTS
-#   supporter 3f9a0c51e2b7d406   -          in the key 2026-12-14        6   11.5       98.3
+#   Share per key: 500 GB to the guests a month. This month: 2026-12 (UTC); it starts over on the 1st.
+#
+#   LABEL                        ADDED      EXPIRES    LAST USED  SESSIONS    HOURS  GB GUESTS  GB THIS MONTH
+#   supporter 3f9a0c51e2b7d406   -          in the key 2026-12-14        6     11.5       98.3  41.2 of 500
+#
+#   Revoked supporter keys: 0 in /var/lib/psrpt-relay/revoked.txt, 3 in the project's list
+#   (/var/lib/psrpt-relay/revoked-shared.txt, fetched 2 minutes ago).
 
 # Take one back before it runs out: by its id, the session that uses it ends within seconds
 sudo -u psrpt-relay psrpt-relay key revoke 3f9a0c51e2b7d406 --data /var/lib/psrpt-relay
@@ -132,10 +139,12 @@ sudo -u psrpt-relay psrpt-relay key revoke 3f9a0c51e2b7d406 --data /var/lib/psrp
 - **Run out:** the date is in the key itself. A key that ran out lets no new session
   in; a session that runs goes on until it ends. A supporter who renews gets a new
   key from the key tool.
-- **Revoked:** `key revoke ID` writes the id to `revoked.txt` (one id per line; by
-  hand works too). The running relay reads it again within two seconds of a change:
-  no new session with that key, and the one that runs ends (its host is told, the
-  session goes on without the relay).
+- **Revoked:** usually in one place for everything, the project's list (below):
+  within five minutes it applies here too. `key revoke ID` revokes on this relay
+  alone: it writes the id to `revoked.txt` (one id per line; by hand works too). The
+  running relay reads both lists again within two seconds of a change: no new session
+  with that key, and the one that runs ends (its host is told, the session goes on
+  without the relay).
 - **One session per key at a time.** A second session with the same key while the
   first runs is told the relay is busy (and goes on without it).
 - **Plain keys** of the relay's own (`key add LABEL`, kept as hashes in `keys.txt`;
@@ -145,6 +154,105 @@ sudo -u psrpt-relay psrpt-relay key revoke 3f9a0c51e2b7d406 --data /var/lib/psrp
   on without the relay: the friends join the supporter's computer directly, as
   without one. Nothing breaks, it is only slower for a small upload.
 
+## A share per key and month
+
+`--key-month-gb N` gives every key a fair-use share: once the sessions of one key
+(a supporter key by its id, or a plain key) have sent N GB to their guests in a
+calendar month (UTC), it gets no relay until the 1st of the next month. A session
+that crosses the share ends there; its host is told and goes on without the relay,
+exactly as with a withdrawn key, and a new session with the key is turned away. The
+app says: *The project's relay: this key used its share for this month. Your friends
+join your computer directly until the 1st.* Development builds from before the share
+hear that the key has run out, and go on without the relay as well.
+
+The count is kept in `usage.txt` (written every minute and when the relay stops), so
+it survives a restart; `key list` shows each key's use this month against the share.
+Without the option (0, the default for anybody's own relay) there is no share; an
+open relay counts no keys and has none. The project's relay runs with 500 GB: about
+25 hours a month with three friends at PS5 quality, 75 with one.
+
+## One list of withdrawn keys
+
+A supporter key is withdrawn in one place: the website's
+`psrpt_links_data/revoked.txt` (`PSRPT_SUPPORTER_REVOKED`), which the room links, the
+room list and the looks read. The website hands that list out at
+`https://gamernova.net/api/psrpt_links.php?v=1&revoked=1` (one id per line), and a
+systemd timer on the relay's server fetches it every five minutes into
+`revoked-shared.txt` next to the relay's own `revoked.txt`. The relay reads both:
+within five minutes of a line on the website, the key gets no relay either, and a
+session with it ends.
+
+- The fetch writes to a temporary file, checks that every line is an id (16 hex
+  digits; an empty list is fine) and only then moves it into place. A fetch that
+  fails, or an answer that is not such a list, keeps the last good list.
+- It never touches `revoked.txt`: `key revoke ID` on the relay keeps working, and a
+  key taken off the website's list is let in again unless it is also in
+  `revoked.txt`.
+- `key list` says how many ids each list holds and when the project's list was last
+  fetched.
+
+The fetch, `/usr/local/libexec/psrpt-relay-fetch-revoked URL FOLDER`, runs as the
+relay's own user, as hardened as the relay:
+
+```bash
+#!/bin/bash
+set -euo pipefail
+url="$1"
+dir="$2"
+umask 077
+tmp="$(mktemp "$dir/.revoked-shared.XXXXXX")"
+trap 'rm -f "$tmp" "$tmp.list"' EXIT
+curl --fail --silent --show-error --proto '=https' --max-time 30 --max-filesize 1000000 \
+	--output "$tmp" "$url"
+if grep -qvxE '[0-9a-f]{16}' "$tmp"; then
+	echo "The answer is not a list of key ids: the last good list stays." >&2
+	exit 1
+fi
+{ echo "# The project's list of withdrawn supporter keys, fetched from $url"; cat "$tmp"; } > "$tmp.list"
+mv -f "$tmp.list" "$dir/revoked-shared.txt"
+```
+
+`/etc/systemd/system/psrpt-relay-revoked.service` and `psrpt-relay-revoked.timer`:
+
+```ini
+[Unit]
+Description=Fetch the project's list of withdrawn supporter keys for psrpt-relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/psrpt-relay-fetch-revoked "https://gamernova.net/api/psrpt_links.php?v=1&revoked=1" /var/lib/psrpt-relay
+User=psrpt-relay
+Group=psrpt-relay
+ProtectSystem=strict
+ReadWritePaths=/var/lib/psrpt-relay
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+```
+
+```ini
+[Unit]
+Description=Fetch the project's list of withdrawn supporter keys for psrpt-relay every 5 minutes
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=5min
+RandomizedDelaySec=20s
+
+[Install]
+WantedBy=timers.target
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now psrpt-relay-revoked.timer
+sudo systemctl start psrpt-relay-revoked.service    # once now; then every 5 minutes
+systemctl list-timers psrpt-relay-revoked.timer     # when next
+journalctl -u psrpt-relay-revoked -n 5              # what the last fetches said
+```
+
 ## What it keeps
 
 In `/var/lib/psrpt-relay`, readable by the `psrpt-relay` user alone:
@@ -153,8 +261,9 @@ In `/var/lib/psrpt-relay`, readable by the `psrpt-relay` user alone:
 | :--- | :--- |
 | `identity.key` | its identity: back it up |
 | `keys.txt` | its plain keys: their hashes, when added, until when, and the label |
-| `revoked.txt` | the ids of supporter keys taken back |
-| `usage.txt` | per supporter key (by id) and plain key (by hash): sessions, hours connected, bytes from the host and to the guests, last use (written every minute) |
+| `revoked.txt` | the ids of supporter keys taken back on this relay (`key revoke ID`) |
+| `revoked-shared.txt` | the project's list of withdrawn keys, fetched by the timer (written anew each time) |
+| `usage.txt` | per supporter key (by id) and plain key (by hash): sessions, hours connected, bytes from the host and to the guests, last use, and the bytes to the guests this month (written every minute) |
 | `link.txt` | its link without a key, for `key add` and `link` |
 
 Its log (journalctl) says how many sessions and guests there are and how much
@@ -173,4 +282,5 @@ sudo systemctl restart psrpt-relay
 ```
 
 Sessions that run during the restart lose the relay for a few seconds and come
-back by themselves; identity, keys and usage stay.
+back by themselves; identity, keys, revocations and usage (with this month's count)
+stay.

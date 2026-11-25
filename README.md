@@ -226,8 +226,8 @@ Usually not.
 | Your friends are… | What the host does |
 | :--- | :--- |
 | in the same network or the same VPN | Nothing. Send the **Same network** invite. |
-| somewhere on the internet | With most routers: nothing. Send the **Internet** invite. The two apps find each other through a small **meeting point** on the internet and then connect directly. |
-| somewhere on the internet, and it does not connect | Forward **UDP port 9410** to your computer in your router. That always works, and it is used by itself as soon as it is there. The port can be changed under **Settings → Network & invites**. |
+| somewhere on the internet | With most routers: nothing. Send the **Internet** invite. The two apps find each other through a small **meeting point** on the internet and then connect directly. And while you share, the app asks your router to forward its ports by itself (UPnP) and closes them when you stop; the stream menu says whether the router did. |
+| somewhere on the internet, and it does not connect | Forward **UDP port 9410** to your computer in your router (if it has UPnP off, the app cannot do it for you). That always works, and it is used by itself as soon as it is there. The port can be changed under **Settings → Network & invites**, where **Open the ports on the router by itself** switches the UPnP part off. |
 | in a web browser, and it does not connect | Forward **UDP port 9411** as well: browsers come in on a port of their own, one above the sharing port. |
 
 Guests never open a port.
@@ -477,7 +477,7 @@ Roughly the Remote Play bitrate per guest, plus 0.4 to 2.5 Mbit/s per webcam and
 - **The picture is cut off at the edges?** Stream menu → **Picture** → **Fit**.
 
 **Do I have to forward a port in my router?**
-Usually not: with most routers friends get in by themselves, through the meeting point. If a friend cannot connect, forwarding UDP port 9410 always works. See [Does the host have to open a port?](#does-the-host-have-to-open-a-port)
+Usually not: with most routers friends get in by themselves, through the meeting point, and while you share the app asks your router to forward its ports by itself (UPnP). If a friend cannot connect and your router has UPnP off, forwarding UDP port 9410 always works. See [Does the host have to open a port?](#does-the-host-have-to-open-a-port)
 
 **What does the meeting point learn about us?**
 The IP addresses of the computers that ask it, like any web server. It cannot read the notes the apps leave there, never sees the session's key, and no picture, sound or controller data passes through it. The **Meeting point** switch under **Settings → Network & invites** turns it off; then the forwarded port is the only way in.
@@ -570,13 +570,20 @@ If PSRemotePlayTogether gives you and your friends a good evening, or makes your
 
 ### Become a supporter
 
-Everything in the app stays free, and so does running your own servers. A monthly supporter on Ko-fi gets a **supporter key** on top, for **Settings → Supporter**, which brings ([what each one does](docs/supporters.md)):
+Everything in the app stays free, and so does running your own servers. A supporter on [Ko-fi](https://ko-fi.com/crypto90) gets a **supporter key** on top, for **Settings → Supporter**, which brings ([what each one does](docs/supporters.md)):
 
-- ♥ **next to your name** in every session;
+- ♥ **next to your name** in every session, and **your public rooms first** in the room list, with a ♥;
 - **the project's relay**, for when your upload is too small for all your friends;
-- **a room link of your own**, `play.gamernova.net/#r=yourname`, that always leads to the session you are hosting, whatever invite it has;
-- **every look for your stream scenes**: colours, a background and music of their own (each one can also be bought on its own);
+- **a room link of your own**, `play.gamernova.net/#r=yourname`, that always leads to the session you are hosting, whatever invite it has, **also in your stream**: Play with us and the other scenes show it with its QR code, so viewers scan it and land in your session;
+- **every look for your stream scenes** while you're a supporter: colours, a background, music, alerts and a typeface of their own, and **a new one every week**, first for supporters (each one can also be bought on its own, and then stays yours for good);
+- **the app's name off your scenes**, if you like;
 - your name in the credits if you like, and a say in what comes next.
+
+| On Ko-fi | | |
+| :--- | :--- | :--- |
+| **Supporter** | 4 € a month, or 40 € a year | everything above |
+| **Streamer** | 9 € a month | everything above, a look made just for you once a year (your colours, your name), and your wishes first |
+| **Venue** | 29 € a month | for LAN cafés and events: a key and a room link for each of up to 4 consoles, and help with setting up the [automation](docs/automation.md) |
 
 ### Sponsors
 
@@ -588,7 +595,7 @@ Make capture cards, controllers, headsets or other things players use with PSRem
 
 PSRemotePlayTogether is built on [chiaki-ng](https://github.com/streetpea/chiaki-ng) by Street Pea and contributors, which continues [Chiaki](https://git.sr.ht/~thestr4ng3r/chiaki) by Florian Märkl. The controller skins of the overlay are from [CryptoPad](https://github.com/Crypto90/CryptoPad). Guests in a web browser reach the host through [libdatachannel](https://github.com/paullouisageneau/libdatachannel) by Paul-Louis Ageneau (MPL 2.0), with libjuice and usrsctp. The stream scenes use the font [Plus Jakarta Sans](https://github.com/tokotype/PlusJakartaSans) (SIL Open Font License, `gui/res/fonts/OFL.txt`) and Project Nayuki's [QR code generator](https://www.nayuki.io/page/qr-code-generator-library) (MIT, `third-party/qrcodegen`).
 
-Licensed under the [GNU Affero General Public License v3](COPYING) with the OpenSSL exception chiaki uses (see `LICENSES/`). The app is free, and so is its source code: it is all in this repository.
+Licensed under the [GNU Affero General Public License v3](COPYING) with the OpenSSL exception chiaki uses (see `LICENSES/`). The app is free, and so is its source code: it is all in this repository. The project's looks for the stream scenes are the exception: they are not in this repository and not open source (© Nico Sprang (Crypto90), GamerNova.net), licensed to their buyers and to supporters for their own streams, and a fork may not ship them.
 
 This project is not endorsed or certified by Sony Interactive Entertainment. PlayStation, PS5, PS4, DualSense and DualShock are trademarks of Sony Interactive Entertainment. Game titles are named as examples only and belong to their owners.
 

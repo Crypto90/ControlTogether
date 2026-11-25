@@ -286,9 +286,23 @@ port (9411)** unless another is set under **Settings → Network & invites → U
 browsers**. Forwarded to the host's computer, it lets a browser in whatever
 the friend's router is like.
 
+Since 0.7.0 the app asks the router to forward both ports by itself while it
+shares (UPnP, **Settings → Network & invites → Open the ports on the router by
+itself**, on by default) and takes the forwardings back when sharing stops; the
+stream menu says whether the router did. See "The router opens the ports" in
+[nat-traversal.md](nat-traversal.md). Where the router has UPnP off, the host
+forwards them by hand as before.
+
 If that port is in use by something else on the host's computer, the app says
 so in the session's log and gives every browser a port of its own instead,
 which works with ordinary routers but cannot be forwarded.
+
+A browser that cannot get through says what helps, so that the friend can pass
+it on: their home Wi-Fi instead of mobile data, or the host forwarding the port
+for browsers, "UDP 9411 unless they changed it (Settings → Network & invites in
+the app)". The page does not know the host's port for browsers (the link does not
+carry it), so it names the default; the app says the same about the sharing port
+of its invite.
 
 The link carries the host's choice of STUN server (`&stun=host:port`, or
 `&stun=off`) when the host has set one under Settings → Network & invites; otherwise the page

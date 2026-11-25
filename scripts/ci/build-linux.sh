@@ -58,6 +58,8 @@ echo "== Local automation tests"
 build_appimage/gui/automation-test
 echo "== Look pack tests"
 build_appimage/gui/scenepacks-test
+echo "== Opening the ports on the router (the parts without a router)"
+build_appimage/gui/coplayupnp-test
 
 mkdir -p dist
 OUT="dist/PSRemotePlayTogether-${VERSION}-linux-${ARCH}.AppImage"
