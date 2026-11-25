@@ -27,7 +27,12 @@
 #include <unistd.h>
 #endif
 
+#if defined(__APPLE__)
+#include <IOKit/pwr_mgt/IOPMLib.h>
+#endif
+
 #if PSRPT_HOST_DBUS
+#include "systemdinhibit.h"
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
 #include <QDBusMessage>
@@ -449,6 +454,39 @@ bool HostSystem::UninstallService(QString *message)
 	Run(QStringLiteral("systemctl"), { QStringLiteral("--user"), QStringLiteral("daemon-reload") });
 	*message = QStringLiteral("Stopped, and it no longer starts with your login.");
 	return true;
+#endif
+}
+
+void HostSystem::KeepAwake(bool on)
+{
+#if PSRPT_HOST_DBUS
+	// The app's own inhibitor, held as long as somebody plays: no suspend, no idle action
+	static SystemdInhibit *inhibit = nullptr;
+	if(!inhibit)
+		inhibit = new SystemdInhibit(QStringLiteral("psrpt-host"), QStringLiteral("An app plays on this game computer"),
+			QStringLiteral("sleep:idle"), QStringLiteral("block"), QCoreApplication::instance());
+	if(on)
+	{
+		inhibit->release();
+		inhibit->inhibit();
+	}
+	else
+		inhibit->release();
+#elif defined(__APPLE__)
+	static IOPMAssertionID display = kIOPMNullAssertionID;
+	if(on && display == kIOPMNullAssertionID)
+		IOPMAssertionCreateWithName(kIOPMAssertPreventUserIdleDisplaySleep, kIOPMAssertionLevelOn,
+			CFSTR("An app plays on this game computer"), &display);
+	else if(!on && display != kIOPMNullAssertionID)
+	{
+		IOPMAssertionRelease(display);
+		display = kIOPMNullAssertionID;
+	}
+#elif defined(_WIN32)
+	// For the calling thread: the main one, which lives as long as the service
+	SetThreadExecutionState(on ? (ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED) : ES_CONTINUOUS);
+#else
+	Q_UNUSED(on);
 #endif
 }
 

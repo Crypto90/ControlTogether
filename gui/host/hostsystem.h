@@ -42,6 +42,13 @@ bool InstallService(QString *message);
 /** Stops it and takes it out again. */
 bool UninstallService(QString *message);
 
+/**
+ * Keeps the computer and its screen awake while an app plays on it (on), or lets them sleep
+ * again (off): a logind inhibitor on Linux and SteamOS, an assertion on a Mac, the execution
+ * state on Windows. Call it on the main thread.
+ */
+void KeepAwake(bool on);
+
 /** Asks a running psrpt-host to end (SIGTERM; on Windows it is ended). */
 void StopProcess(qint64 pid);
 

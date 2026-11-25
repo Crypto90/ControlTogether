@@ -317,13 +317,17 @@ add_executable(psrpt-host WIN32
 target_include_directories(psrpt-host PRIVATE host)
 target_link_libraries(psrpt-host psrpt-pc Qt::Core)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND Qt6DBus_FOUND)
-	# The PIN as a notification on the desktop (org.freedesktop.Notifications)
+	# The PIN as a notification on the desktop (org.freedesktop.Notifications), and the app's
+	# logind inhibitor that keeps the computer awake while an app plays
+	target_sources(psrpt-host PRIVATE include/systemdinhibit.h src/systemdinhibit.cpp)
 	target_link_libraries(psrpt-host Qt::DBus)
-	target_compile_definitions(psrpt-host PRIVATE PSRPT_HOST_DBUS=1)
+	target_compile_definitions(psrpt-host PRIVATE PSRPT_HOST_DBUS=1 CHIAKI_HAVE_DBUS)
 endif()
 if(APPLE)
 	# Next to the app in its bundle (Contents/MacOS), with the bundle's frameworks
 	set_target_properties(psrpt-host PROPERTIES INSTALL_RPATH "@executable_path/../Frameworks")
+	# Staying awake while an app plays
+	target_link_libraries(psrpt-host "-framework IOKit" "-framework CoreFoundation")
 elseif(WIN32)
 	target_link_libraries(psrpt-host advapi32 user32)
 endif()

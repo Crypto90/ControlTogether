@@ -120,6 +120,21 @@ choice. The game computer's sound is yours as well as your friends'.
 
 One app plays on a game computer at a time. While it is busy its card says who plays.
 
+While an app plays on it, the game computer stays awake and keeps its screen on (a logind
+inhibitor on Linux and SteamOS, an assertion on a Mac, Windows' own setting), even when nobody
+touches it; afterwards it sleeps as it is set to.
+
+### Player order on a Steam Deck (and with a controller at the game computer)
+
+The game numbers the controllers in the order the game computer has them. On a Steam Deck the
+Deck's own controls are always there and come first, so in Game Mode your controller from the
+app is most likely the game's **player 2**, and your friends players 3, 4 and 5. The same
+happens on any game computer with a controller plugged in. To make yours player 1, change the
+order in Steam: with several controllers connected, Steam's Quick Access menu (the **…**
+button) and its controller settings let you reorder them. For a game that takes one player
+only, it does not matter: every connected controller plays player 1 in most of them.
+(Not tried on a Deck yet: please report what Steam shows there.)
+
 ## On the network
 
 - The game computer listens on **UDP 9413** (`psrpt-host set port PORT` for another). The
@@ -172,6 +187,7 @@ To forget the paired apps too, delete its settings folder (above).
   Linux desktop, somebody has to answer the system's question on its screen once.
 - **Friends cannot play:** `psrpt-host status` says why (no ViGEmBus on Windows, no uinput
   access on Linux, a Mac). The app says it too when the session starts.
+- **You are player 2:** see [Player order](#player-order-on-a-steam-deck-and-with-a-controller-at-the-game-computer).
 - **Some anti-cheat systems** refuse virtual controllers.
 
 ## What has been tried, and what not yet
@@ -186,7 +202,7 @@ The protocol (finding, pairing, the session, loss of packets, taking over, remov
 is covered by the library's tests on every system the CI builds.
 
 Not tried yet: a real **Steam Deck** (Game Mode's gamescope picture, Desktop Mode's screen
-sharing, uinput there), **SteamOS** on a Steam Machine, a real **Windows** PC (capture,
+sharing, uinput there, the player order, whether Game Mode's own sleep respects the inhibitor), **SteamOS** on a Steam Machine, a real **Windows** PC (capture,
 ViGEmBus, the Run entry, the firewall question, the installer and update stopping it), a
 Linux desktop's systemd unit and notifications, real games, and two different computers on a
 real network. Please report how it goes.

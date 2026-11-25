@@ -458,6 +458,11 @@ void HostService::StartCapture(const PcSource::Target &target, const coplay::GcH
 		return;
 	}
 	store->Seen(app_id);
+	// Nobody may be at this computer: it stays awake while the app plays
+	HostSystem::KeepAwake(true);
+	if(info.kind == "steamdeck" && pad_count > 0)
+		Log(QStringLiteral("Note: the Deck's own controls are the game's first controller, so the app's player 1 may be player 2 "
+			"in the game. Steam can reorder the controllers (Quick Access menu, controller settings)."));
 	Log(QStringLiteral("Playing with \"%1\": %2x%3 at %4 fps, %5, %6 controller(s)")
 		.arg(app_name).arg(width).arg(height).arg(fps)
 		.arg(QString::fromStdString(capture->Encoder())).arg(pad_count));
@@ -496,6 +501,7 @@ void HostService::StopCapture()
 	game.clear();
 	if(server)
 		server->SetGame(std::string());
+	HostSystem::KeepAwake(false);
 }
 
 void HostService::CheckGame()
