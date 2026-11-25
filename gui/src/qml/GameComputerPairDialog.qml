@@ -62,7 +62,7 @@ DialogView {
             text: dialog.onScreen
                   ? qsTr("%1 shows an 8-digit PIN on its screen now. Type it here to pair this app with it, once.").arg(dialog.gcName)
                   : qsTr("%1 has a PIN ready. Type it here to pair this app with it, once.").arg(dialog.gcName)
-            footnote: qsTr("No PIN on its screen (a Steam Deck in Game Mode, a computer without a desktop)? Run psrpt-host pair on it, in a terminal or over SSH: it shows the same PIN. The PIN works for 5 minutes.")
+            footnote: qsTr("On a Steam Deck in Game Mode it shows over the game. No PIN on its screen (a computer without a desktop)? Run psrpt-host pair on it, in a terminal or over SSH: it shows the same PIN. The PIN works for 5 minutes.")
 
             ColumnLayout {
                 width: Math.min(512, page.width - 80)

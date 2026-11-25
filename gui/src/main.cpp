@@ -22,6 +22,7 @@ int main(int argc, char *argv[]) { return real_main(argc, argv); }
 #include <qmlbackend.h>
 #include <tray.h>
 #include <autostart.h>
+#include <pinoverlay.h>
 #include <QSettings>
 #include <QTimer>
 #include <QApplication>
@@ -194,6 +195,9 @@ int real_main(int argc, char *argv[])
 	if(argc >= 2 && strcmp(argv[1], "psrpt-host") == 0)
 		return RunGameComputerService(argc, argv);
 #endif
+	// A game computer's PIN over Steam's Game Mode, for psrpt-host (pinoverlay.h)
+	if(argc >= 2 && strcmp(argv[1], kPinOverlayArgument) == 0)
+		return RunPinOverlay(argc, argv);
 #ifndef _WIN32
 	// A send on a connection that is gone or that a firewall (LuLu) blocks raises SIGPIPE,
 	// which would end the app; ignored, the send just fails with EPIPE and says so

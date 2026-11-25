@@ -31,6 +31,10 @@
 #include <IOKit/pwr_mgt/IOPMLib.h>
 #endif
 
+#if defined(__linux__) && PSRPT_PC_PIPEWIRE
+#include "pcsource_p.h"
+#endif
+
 #if PSRPT_HOST_DBUS
 #include "systemdinhibit.h"
 #include <QDBusConnection>
@@ -186,8 +190,66 @@ static uint g_notification = 0;
 static const wchar_t kPinTitle[] = L"PSRemotePlayTogether: PIN for pairing";
 #endif
 
+#if defined(__linux__)
+/** The app's program next to this one: it draws the PIN over Steam's Game Mode (pinoverlay.h). */
+static QString OverlayProgram()
+{
+	return QCoreApplication::applicationDirPath() + QStringLiteral("/PSRemotePlayTogether");
+}
+
+/** Steam's Game Mode runs (gamescope), and the app's program is there to draw over it. */
+static bool GameModeOverlay()
+{
+#if PSRPT_PC_PIPEWIRE
+	return PcLinux::GamescopeRunning() && QFileInfo(OverlayProgram()).isExecutable();
+#else
+	return false;
+#endif
+}
+
+/**
+ * Where gamescope's X11 windows are: the display Steam itself runs on, read from Steam's
+ * environment (this service, started by systemd, may have none or another).
+ */
+static QProcessEnvironment GameModeEnvironment()
+{
+	QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+	const uid_t me = getuid();
+	for(const QString &pid : QDir(QStringLiteral("/proc")).entryList(QDir::Dirs | QDir::NoDotAndDotDot))
+	{
+		if(ReadLine(QStringLiteral("/proc/%1/comm").arg(pid)) != QLatin1String("steam")
+			|| QFileInfo(QStringLiteral("/proc/%1").arg(pid)).ownerId() != me)
+			continue;
+		QFile environ(QStringLiteral("/proc/%1/environ").arg(pid));
+		if(!environ.open(QIODevice::ReadOnly))
+			continue;
+		for(const QByteArray &entry : environ.readAll().split('\0'))
+		{
+			for(const char *key : { "DISPLAY", "XAUTHORITY" })
+			{
+				const QByteArray prefix = QByteArray(key) + '=';
+				if(entry.startsWith(prefix))
+					env.insert(QString::fromLatin1(key), QString::fromLocal8Bit(entry.mid(prefix.size())));
+			}
+		}
+		break;
+	}
+	if(!env.contains(QStringLiteral("DISPLAY")))
+		env.insert(QStringLiteral("DISPLAY"), QStringLiteral(":0"));
+	env.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("xcb"));
+	return env;
+}
+
+static QProcess *g_overlay = nullptr;
+#endif
+
 bool HostSystem::CanNotify()
 {
+#if defined(__linux__)
+	// Game Mode shows no notifications: the PIN is drawn over the game instead
+	if(GameModeOverlay())
+		return true;
+#endif
 #if PSRPT_HOST_DBUS
 	QDBusConnection bus = QDBusConnection::sessionBus();
 	return bus.isConnected() && bus.interface() && bus.interface()->isServiceRegistered(QStringLiteral("org.freedesktop.Notifications"));
@@ -205,6 +267,17 @@ static QString PinGrouped(const QString &pin)
 
 void HostSystem::ShowPin(const QString &pin, const QString &app_name, int seconds)
 {
+#if defined(__linux__)
+	if(GameModeOverlay())
+	{
+		HidePin();
+		g_overlay = new QProcess();
+		g_overlay->setProcessEnvironment(GameModeEnvironment());
+		g_overlay->setProcessChannelMode(QProcess::ForwardedChannels);
+		g_overlay->start(OverlayProgram(), { QStringLiteral("--gamescope-pin"), pin, app_name, QString::number(seconds) });
+		return;
+	}
+#endif
 	const QString title = QStringLiteral("PIN for pairing: %1").arg(PinGrouped(pin));
 	const QString body = QStringLiteral("\"%1\" wants to play on this game computer. Type this PIN in the app. It works for %2 minutes.")
 		.arg(app_name.isEmpty() ? QStringLiteral("An app") : app_name).arg(qMax(1, (seconds + 59) / 60));
@@ -238,6 +311,17 @@ void HostSystem::ShowPin(const QString &pin, const QString &app_name, int second
 
 void HostSystem::HidePin()
 {
+#if defined(__linux__)
+	if(g_overlay)
+	{
+		g_overlay->terminate();
+		if(!g_overlay->waitForFinished(2000))
+			g_overlay->kill();
+		g_overlay->waitForFinished(1000);
+		delete g_overlay;
+		g_overlay = nullptr;
+	}
+#endif
 #if PSRPT_HOST_DBUS
 	if(g_notification)
 	{

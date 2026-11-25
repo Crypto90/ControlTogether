@@ -48,8 +48,9 @@ your login from now on, and starts it now.
    chmod +x ~/Applications/PSRemotePlayTogether-*.AppImage
    ~/Applications/PSRemotePlayTogether-*.AppImage psrpt-host install
    ```
-3. Pair your app now, while you are in Desktop Mode: its PIN shows as a notification here
-   (see [Pairing](#pairing)). Then go back to Game Mode: it keeps running there.
+3. Go back to Game Mode: it keeps running there. Pair your app whenever you like (see
+   [Pairing](#pairing)): in Game Mode the PIN shows over the game, in Desktop Mode as a
+   notification.
 
 **Linux:** the same with the AppImage. It installs a systemd user unit
 (`~/.config/systemd/user/psrpt-host.service`); its log is `journalctl --user -u psrpt-host`.
@@ -87,8 +88,12 @@ its kind and **Not paired yet**. Choose **Pair**:
 
 - On its screen, a notification shows an **8-digit PIN** (Linux and SteamOS desktops,
   Windows, macOS).
-- No screen to look at (a Steam Deck in Game Mode, a computer without a desktop, over SSH)?
-  Run `psrpt-host pair` on it: it shows the same PIN and waits until it is used.
+- On a **Steam Deck in Game Mode** (and SteamOS on other computers), which shows no
+  notifications, the PIN appears in a card over the game instead, drawn by gamescope above
+  everything the way MangoHud's overlay is. It goes away once the PIN is used or after
+  5 minutes, and it takes no buttons from the game.
+- No screen to look at (a computer without a desktop, over SSH)? Run `psrpt-host pair` on
+  it: it shows the same PIN and waits until it is used.
 
 Type the PIN in the app. That is all, once per app. The PIN works for 5 minutes and for 5
 tries; a new one: **Show a new PIN**, or `psrpt-host pair` again.
@@ -202,7 +207,8 @@ The protocol (finding, pairing, the session, loss of packets, taking over, remov
 is covered by the library's tests on every system the CI builds.
 
 Not tried yet: a real **Steam Deck** (Game Mode's gamescope picture, Desktop Mode's screen
-sharing, uinput there, the player order, whether Game Mode's own sleep respects the inhibitor), **SteamOS** on a Steam Machine, a real **Windows** PC (capture,
+sharing, uinput there, the player order, whether Game Mode's own sleep respects the inhibitor,
+the PIN over Game Mode: its window and its mark were checked on an X server, not under gamescope), **SteamOS** on a Steam Machine, a real **Windows** PC (capture,
 ViGEmBus, the Run entry, the firewall question, the installer and update stopping it), a
 Linux desktop's systemd unit and notifications, real games, and two different computers on a
 real network. Please report how it goes.

@@ -102,7 +102,7 @@ On the Host page, **This computer** stands next to your consoles: Windows 10 200
 A **game computer** is a computer you play on from another one, as if it were a PlayStation: a **Steam Deck**, a **Steam Machine**, a gaming PC, a mini PC, a laptop or a Mac. It runs `psrpt-host`, a small program without a window that comes with every download of the app. Your app finds it on your network, next to your consoles, with a drawing of its kind:
 
 1. On the game computer, once: `psrpt-host install` (Steam Deck and Linux: `./PSRemotePlayTogether-….AppImage psrpt-host install`; Windows: `psrpt-host.exe install` in the app's folder; Mac: `/Applications/PSRemotePlayTogether.app/Contents/MacOS/psrpt-host install`). It starts with your login from then on.
-2. In the app, **Pair** on its card, and type the 8-digit PIN it shows on its screen (or that `psrpt-host pair` shows over SSH, say on a Steam Deck in Game Mode). Only paired apps can ever connect.
+2. In the app, **Pair** on its card, and type the 8-digit PIN it shows on its screen (on a Steam Deck in Game Mode right over the game; without a screen, `psrpt-host pair` shows it over SSH). Only paired apps can ever connect.
 3. **Play**, or choose it on the **Host…** page: your friends join as they join a console, and with **Each their own controller** they are players 2, 3 and 4 on it.
 
 It shares its whole screen, as a console does (on a Steam Deck in Game Mode the game screen itself), or a window of your choice. Controllers become Xbox controllers there (uinput on Linux and SteamOS, ViGEmBus on Windows); on a Mac everybody watches. Nothing of it passes through gamernova.net. Setup, removal, the network and what has been tried: [docs/game-computer.md](docs/game-computer.md).

@@ -137,6 +137,8 @@ set(SOURCE_FILES
 	src/qmlsvgprovider.cpp
 	include/systemdinhibit.h
 	src/systemdinhibit.cpp
+	include/pinoverlay.h
+	src/pinoverlay.cpp
 	src/pcdevice.cpp
 	include/keymap.h
 	src/keymap.cpp
@@ -293,7 +295,8 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 		target_sources(psrpt-pc PRIVATE src/pcsource_linux.cpp)
 		target_include_directories(psrpt-pc PRIVATE ${PIPEWIRE_INCLUDE_DIRS})
 		target_link_libraries(psrpt-pc PUBLIC Qt::DBus ${CMAKE_DL_LIBS})
-		target_compile_definitions(psrpt-pc PRIVATE PSRPT_PC_PIPEWIRE=1)
+		# Public: psrpt-host asks whether Steam's Game Mode runs (PcLinux::GamescopeRunning())
+		target_compile_definitions(psrpt-pc PUBLIC PSRPT_PC_PIPEWIRE=1)
 		message(STATUS "Sharing a game on this computer: PipeWire ${PIPEWIRE_VERSION} headers")
 	else()
 		message(WARNING "No PipeWire headers (libpipewire-0.3-dev) or Qt D-Bus: sharing a game on this computer is off")
