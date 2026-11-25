@@ -380,8 +380,11 @@ class GameComputerServer
 		/** The game it runs now, for the search answers. */
 		void SetGame(const std::string &game);
 
-		/** The session asked for (on_session_request) can start: this is what it gets. */
-		void AcceptSession(const GcStatus &status, const AudioHeader &audio);
+		/**
+		 * The session asked for (on_session_request) can start: this is what it gets. False if
+		 * nobody waits for it any more (the app gave up): then stop what was started for it.
+		 */
+		bool AcceptSession(const GcStatus &status, const AudioHeader &audio);
 		void RejectSession(GcRejectReason reason, const std::string &text);
 		/** Ends the session, telling the app why. */
 		void EndSession(GcByeReason reason, const std::string &text);

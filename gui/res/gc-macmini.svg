@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- PSRemotePlayTogether: a small desktop like a Mac mini, drawn for the app's game computers (docs/game-computer.md).
+     No logos. The light shows through the body: light_on ready, light_standby in use, light_off not found. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="168" viewBox="0 0 120 56" version="1.1">
+  <g id="layer1">
+    <path id="light_off" style="fill:#3a3456;fill-opacity:1;stroke:none" d="M 26 42 H 94 A 3.5 3.5 0 0 1 94 49 H 26 A 3.5 3.5 0 0 1 26 42 Z M 22.2 38 A 2.2 2.2 0 1 0 17.8 38 A 2.2 2.2 0 1 0 22.2 38 Z" />
+    <path id="light_standby" style="fill:#ffae2f;fill-opacity:1;stroke:none" d="M 26 42 H 94 A 3.5 3.5 0 0 1 94 49 H 26 A 3.5 3.5 0 0 1 26 42 Z M 22.2 38 A 2.2 2.2 0 1 0 17.8 38 A 2.2 2.2 0 1 0 22.2 38 Z" />
+    <path id="light_on" style="fill:#00a7ff;fill-opacity:1;stroke:none" d="M 26 42 H 94 A 3.5 3.5 0 0 1 94 49 H 26 A 3.5 3.5 0 0 1 26 42 Z M 22.2 38 A 2.2 2.2 0 1 0 17.8 38 A 2.2 2.2 0 1 0 22.2 38 Z" />
+    <path id="console" style="fill:#000000;fill-opacity:1;fill-rule:evenodd;stroke:none" d="M 19 8 H 101 A 9 9 0 0 1 110 17 V 37 A 9 9 0 0 1 101 46 H 19 A 9 9 0 0 1 10 37 V 17 A 9 9 0 0 1 19 8 Z M 21.6 38 A 1.6 1.6 0 1 0 18.4 38 A 1.6 1.6 0 1 0 21.6 38 Z M 28.6 36 H 31.4 A 1.6 1.6 0 0 1 33 37.6 V 37.6 A 1.6 1.6 0 0 1 31.4 39.2 H 28.6 A 1.6 1.6 0 0 1 27 37.6 V 37.6 A 1.6 1.6 0 0 1 28.6 36 Z M 37.6 36 H 40.4 A 1.6 1.6 0 0 1 42 37.6 V 37.6 A 1.6 1.6 0 0 1 40.4 39.2 H 37.6 A 1.6 1.6 0 0 1 36 37.6 V 37.6 A 1.6 1.6 0 0 1 37.6 36 Z M 49.0 37.6 A 1.5 1.5 0 1 0 46.0 37.6 A 1.5 1.5 0 1 0 49.0 37.6 Z" />
+  </g>
+</svg>

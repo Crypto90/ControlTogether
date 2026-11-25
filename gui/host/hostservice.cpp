@@ -183,9 +183,28 @@ bool HostService::Start(QString *error)
 	};
 	config.on_pads = [this](const std::vector<coplay::PadState> &states) {
 		std::lock_guard<std::mutex> lock(pads_mutex);
-		if(!pads)
+		// psrpt-host run --verbose: every player's buttons as they change, for finding faults
+		if(verbose)
+		{
+			for(size_t i = 0; i < states.size() && i < logged_buttons.size(); i++)
+			{
+				if(states[i].buttons != logged_buttons[i])
+				{
+					logged_buttons[i] = states[i].buttons;
+					Log(QStringLiteral("Player %1 presses %2").arg(i + 1).arg(QString::number(states[i].buttons, 16)));
+				}
+			}
+		}
+		if(!pads || states.empty())
 			return;
-		for(int i = 0; i < pad_count && i < static_cast<int>(states.size()); i++)
+		// As many controllers as the app sends: one, or four with each their own controller
+		const int wanted = qBound(1, static_cast<int>(states.size()), VirtualPads::kMaxPads);
+		if(wanted != pad_count)
+		{
+			pads->SetCount(wanted);
+			pad_count = wanted;
+		}
+		for(int i = 0; i < pad_count; i++)
 			pads->Set(i, states[static_cast<size_t>(i)]);
 	};
 	config.on_keyframe_request = [this]() {
@@ -222,8 +241,12 @@ bool HostService::Start(QString *error)
 	const QString unsupported = PcSource::Unsupported();
 	if(!unsupported.isEmpty())
 		Log(QStringLiteral("Note: %1").arg(unsupported));
+#ifdef __APPLE__
+	Log(QStringLiteral("Note: no controllers for the players on a Mac (macOS lets programs add game controllers only with a permission Apple gives out itself): they watch."));
+#else
 	if(const QString problem = VirtualPads::Problem(); !problem.isEmpty())
 		Log(QStringLiteral("Note: no controllers for the players: %1").arg(problem));
+#endif
 	return true;
 }
 
@@ -360,6 +383,11 @@ void HostService::StartCapture(const PcSource::Target &target, const coplay::GcH
 		else
 		{
 			pads_problem = QString::fromStdString(error);
+#ifdef __APPLE__
+			// The app's own words are for its host, who plays on the Mac itself; here nobody does
+			pads_problem = QStringLiteral("A Mac lets programs add game controllers only with a permission Apple gives out itself. "
+				"Somebody at the Mac can play with its own controller or keyboard.");
+#endif
 			new_pads.reset();
 			Log(QStringLiteral("No controllers for the players: %1").arg(pads_problem));
 		}
@@ -422,7 +450,13 @@ void HostService::StartCapture(const PcSource::Target &target, const coplay::GcH
 	audio.rate = PcCapture::kAudioRate;
 	audio.frame_size = PcCapture::kAudioFrameSamples;
 	CheckGame();
-	server->AcceptSession(Status(), audio);
+	if(!server->AcceptSession(Status(), audio))
+	{
+		// The app gave up waiting meanwhile
+		Log(QStringLiteral("\"%1\" no longer waits: the picture stops again").arg(app_name));
+		StopCapture();
+		return;
+	}
 	store->Seen(app_id);
 	Log(QStringLiteral("Playing with \"%1\": %2x%3 at %4 fps, %5, %6 controller(s)")
 		.arg(app_name).arg(width).arg(height).arg(fps)

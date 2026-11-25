@@ -60,6 +60,12 @@ QString StreamSession::GetPcSourceName() const
 
 void StreamSession::PcStart()
 {
+	// A game computer: the picture comes from there (streamsession_gc.cpp)
+	if(gc_remote)
+	{
+		GcStart();
+		return;
+	}
 	const PcSource::Target chosen = PcSource::Target::FromMap(pc_target);
 	const PcSource::Target target = PcSource::Find(chosen);
 	if(!target.Valid())
@@ -170,6 +176,11 @@ void StreamSession::PcStart()
 
 void StreamSession::PcStop()
 {
+	if(gc_remote)
+	{
+		GcStop();
+		return;
+	}
 	// Nothing a guest held stays held
 	pc_input.reset();
 	pc_key_mouse_guests.clear();
@@ -214,6 +225,13 @@ void StreamSession::PcFinish(ChiakiQuitReason reason, const QString &why)
 
 void StreamSession::PcPlugPads()
 {
+	// A game computer plugs as many as the controllers it gets (GcUpdatePads())
+	if(gc_remote)
+	{
+		PcAssignPlayers();
+		GcUpdatePads();
+		return;
+	}
 	if(!pc_source || !pc_pads)
 		return;
 	coplay::Host *host = CoPlayHost();
@@ -307,6 +325,11 @@ void StreamSession::coplaySetPlayerNumber(int slot, int number)
 
 void StreamSession::PcUpdatePads()
 {
+	if(gc_remote)
+	{
+		GcUpdatePads();
+		return;
+	}
 	if(!pc_pads)
 		return;
 	coplay::Host *host = IsCoPlayHosting() ? CoPlayHost() : nullptr;

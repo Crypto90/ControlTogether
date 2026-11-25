@@ -19,9 +19,11 @@
 #include <QSettings>
 #include <thread>
 #elif defined(__APPLE__)
+#include <csignal>
 #include <sys/sysctl.h>
 #include <unistd.h>
 #else
+#include <csignal>
 #include <unistd.h>
 #endif
 
@@ -64,7 +66,9 @@ QString ReadLine(const QString &path)
 }
 #endif
 
+#if defined(__APPLE__)
 const char *kServiceLabel = "net.gamernova.psrpt-host";
+#endif
 
 } // namespace
 
@@ -294,13 +298,56 @@ bool HostSystem::ServiceInstalled()
 #endif
 }
 
-bool HostSystem::InstallService(QString *message)
+QString HostSystem::ServiceDefinition()
 {
 	const QStringList command = ServiceCommand();
 #if defined(_WIN32)
+	return QuotedCommand(command);
+#elif defined(__APPLE__)
+	QString args;
+	for(const QString &c : command)
+		args += QStringLiteral("\t\t<string>%1</string>\n").arg(c.toHtmlEscaped());
+	const QString log = QDir::homePath() + QStringLiteral("/Library/Logs/psrpt-host.log");
+	return QStringLiteral(
+		"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+		"<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+		"<plist version=\"1.0\">\n<dict>\n"
+		"\t<key>Label</key>\n\t<string>%1</string>\n"
+		"\t<key>ProgramArguments</key>\n\t<array>\n%2\t</array>\n"
+		"\t<key>RunAtLoad</key>\n\t<true/>\n"
+		"\t<key>KeepAlive</key>\n\t<dict>\n\t\t<key>SuccessfulExit</key>\n\t\t<false/>\n\t</dict>\n"
+		"\t<key>ProcessType</key>\n\t<string>Interactive</string>\n"
+		"\t<key>StandardOutPath</key>\n\t<string>%3</string>\n"
+		"\t<key>StandardErrorPath</key>\n\t<string>%3</string>\n"
+		"</dict>\n</plist>\n").arg(QLatin1String(kServiceLabel), args, log.toHtmlEscaped());
+#else
+	QStringList quoted;
+	for(const QString &c : command)
+		quoted.append(c.contains(QLatin1Char(' ')) ? QLatin1Char('"') + c + QLatin1Char('"') : c);
+	return QStringLiteral(
+		"[Unit]\n"
+		"Description=PSRemotePlayTogether game computer (psrpt-host)\n"
+		"Documentation=https://github.com/Crypto90/PSRemotePlayTogether/blob/main/docs/game-computer.md\n"
+		"After=graphical-session.target pipewire.service\n"
+		"Wants=pipewire.service\n"
+		"\n"
+		"[Service]\n"
+		"ExecStart=%1\n"
+		"Restart=always\n"
+		"RestartSec=5\n"
+		"\n"
+		"[Install]\n"
+		"WantedBy=default.target\n").arg(quoted.join(QLatin1Char(' ')));
+#endif
+}
+
+bool HostSystem::InstallService(QString *message)
+{
+#if defined(_WIN32)
+	const QStringList command = ServiceCommand();
 	{
 		QSettings run(QString::fromLatin1(kRunKey), QSettings::NativeFormat);
-		run.setValue(QString::fromLatin1(kRunValue), QuotedCommand(command));
+		run.setValue(QString::fromLatin1(kRunValue), ServiceDefinition());
 		run.sync();
 		if(run.status() != QSettings::NoError)
 		{
@@ -320,22 +367,7 @@ bool HostSystem::InstallService(QString *message)
 #elif defined(__APPLE__)
 	const QString path = ServiceFile();
 	QDir().mkpath(QFileInfo(path).absolutePath());
-	QString args;
-	for(const QString &c : command)
-		args += QStringLiteral("\t\t<string>%1</string>\n").arg(c.toHtmlEscaped());
-	const QString log = QDir::homePath() + QStringLiteral("/Library/Logs/psrpt-host.log");
-	const QString plist = QStringLiteral(
-		"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-		"<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
-		"<plist version=\"1.0\">\n<dict>\n"
-		"\t<key>Label</key>\n\t<string>%1</string>\n"
-		"\t<key>ProgramArguments</key>\n\t<array>\n%2\t</array>\n"
-		"\t<key>RunAtLoad</key>\n\t<true/>\n"
-		"\t<key>KeepAlive</key>\n\t<dict>\n\t\t<key>SuccessfulExit</key>\n\t\t<false/>\n\t</dict>\n"
-		"\t<key>ProcessType</key>\n\t<string>Interactive</string>\n"
-		"\t<key>StandardOutPath</key>\n\t<string>%3</string>\n"
-		"\t<key>StandardErrorPath</key>\n\t<string>%3</string>\n"
-		"</dict>\n</plist>\n").arg(QLatin1String(kServiceLabel), args, log.toHtmlEscaped());
+	const QString plist = ServiceDefinition();
 	QSaveFile f(path);
 	if(!f.open(QIODevice::WriteOnly) || f.write(plist.toUtf8()) < 0 || !f.commit())
 	{
@@ -351,28 +383,13 @@ bool HostSystem::InstallService(QString *message)
 		*message = QStringLiteral("Written to %1, but launchctl did not start it: %2").arg(path, out);
 		return false;
 	}
-	*message = QStringLiteral("It starts with your login from now on (%1), and runs now. Its log: %2").arg(path, log);
+	*message = QStringLiteral("It starts with your login from now on (%1), and runs now. Its log: %2")
+		.arg(path, QDir::homePath() + QStringLiteral("/Library/Logs/psrpt-host.log"));
 	return true;
 #else
 	const QString path = ServiceFile();
 	QDir().mkpath(QFileInfo(path).absolutePath());
-	QStringList quoted;
-	for(const QString &c : command)
-		quoted.append(c.contains(QLatin1Char(' ')) ? QLatin1Char('"') + c + QLatin1Char('"') : c);
-	const QString unit = QStringLiteral(
-		"[Unit]\n"
-		"Description=PSRemotePlayTogether game computer (psrpt-host)\n"
-		"Documentation=https://github.com/Crypto90/PSRemotePlayTogether/blob/main/docs/game-computer.md\n"
-		"After=graphical-session.target pipewire.service\n"
-		"Wants=pipewire.service\n"
-		"\n"
-		"[Service]\n"
-		"ExecStart=%1\n"
-		"Restart=always\n"
-		"RestartSec=5\n"
-		"\n"
-		"[Install]\n"
-		"WantedBy=default.target\n").arg(quoted.join(QLatin1Char(' ')));
+	const QString unit = ServiceDefinition();
 	QSaveFile f(path);
 	if(!f.open(QIODevice::WriteOnly) || f.write(unit.toUtf8()) < 0 || !f.commit())
 	{
@@ -404,11 +421,7 @@ bool HostSystem::UninstallService(QString *message)
 	HostStore store;
 	if(const qint64 pid = store.RunningPid())
 	{
-		if(HANDLE h = OpenProcess(PROCESS_TERMINATE, FALSE, static_cast<DWORD>(pid)))
-		{
-			TerminateProcess(h, 0);
-			CloseHandle(h);
-		}
+		StopProcess(pid);
 		store.ClearPid();
 	}
 	*message = QStringLiteral("It no longer starts with your Windows login, and it has stopped.");
@@ -439,16 +452,28 @@ bool HostSystem::UninstallService(QString *message)
 #endif
 }
 
+void HostSystem::StopProcess(qint64 pid)
+{
+#if defined(_WIN32)
+	if(HANDLE h = OpenProcess(PROCESS_TERMINATE, FALSE, static_cast<DWORD>(pid)))
+	{
+		TerminateProcess(h, 0);
+		CloseHandle(h);
+	}
+#else
+	kill(static_cast<pid_t>(pid), SIGTERM);
+#endif
+}
+
 void HostSystem::AttachConsole()
 {
 #if defined(_WIN32)
 	// A program without a console of its own: what it prints goes to the window it was started from
 	if(::AttachConsole(ATTACH_PARENT_PROCESS))
 	{
-		FILE *f = nullptr;
-		freopen_s(&f, "CONOUT$", "w", stdout);
-		freopen_s(&f, "CONOUT$", "w", stderr);
-		freopen_s(&f, "CONIN$", "r", stdin);
+		std::freopen("CONOUT$", "w", stdout);
+		std::freopen("CONOUT$", "w", stderr);
+		std::freopen("CONIN$", "r", stdin);
 		std::fputs("\n", stdout);
 	}
 #endif

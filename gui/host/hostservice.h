@@ -16,6 +16,7 @@
 #include <QTimer>
 #include <QVariantMap>
 
+#include <array>
 #include <atomic>
 #include <memory>
 #include <mutex>
@@ -35,6 +36,8 @@ class HostService : public QObject
 
 		bool Start(QString *error);
 		void Stop();
+		/** Logs what the players press (psrpt-host run --verbose). */
+		void SetVerbose(bool on) { verbose = on; }
 
 	private:
 		HostStore *store;
@@ -66,6 +69,8 @@ class HostService : public QObject
 		/** Counts sessions, so that a late answer of the system's screen sharing is for this one. */
 		int session_number = 0;
 		std::mutex pads_mutex;
+		bool verbose = false;
+		std::array<uint32_t, 4> logged_buttons{};
 		QTimer game_timer;
 		QTimer pin_timer;
 		QString pin_shown;

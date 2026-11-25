@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
+#include <coplay/gamecomputer.h>
 #include <settings.h>
 #include <SDL.h>
 #include <QFile>
@@ -2605,4 +2606,16 @@ QString Settings::GetCoPlayRelayLink(bool *project, QString *problem) const
 		return QString::fromStdString(coplay::EncodeRelayLink(link));
 	}
 	return QString();
+}
+
+QString Settings::GetGameComputerAppId()
+{
+	QString id = settings.value("gamecomputers/app_id").toString();
+	coplay::GameComputerId parsed{};
+	if(!coplay::GameComputerIdFromString(id.toStdString(), parsed))
+	{
+		id = QString::fromStdString(coplay::GameComputerIdToString(coplay::RandomGameComputerId()));
+		settings.setValue("gamecomputers/app_id", id);
+	}
+	return id;
 }

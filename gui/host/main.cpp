@@ -43,7 +43,9 @@ const char kUsage[] =
 	"The app on another computer finds it, pairs once with a PIN, and plays on it like on a console.\n"
 	"\n"
 	"  psrpt-host install           start it with your login from now on, and now\n"
+	"  psrpt-host install --print   only show what install would write, and where\n"
 	"  psrpt-host uninstall         stop it and take it out again\n"
+	"  psrpt-host stop              stop the running one (it starts again with the next login)\n"
 	"  psrpt-host pair              show the PIN for pairing an app (and wait until it is used)\n"
 	"  psrpt-host apps              the paired apps\n"
 	"  psrpt-host apps remove WHICH remove one (its number in the list, or its name)\n"
@@ -52,7 +54,7 @@ const char kUsage[] =
 	"  psrpt-host set kind KIND     its picture: steamdeck, steammachine, tower, minipc, laptop, macmini, macbook\n"
 	"  psrpt-host set port PORT     the UDP port (9413)\n"
 	"  psrpt-host targets           the windows and screens it can share\n"
-	"  psrpt-host run               the service itself, in this window (what install starts)\n"
+	"  psrpt-host run [--verbose]   the service itself, in this window (what install starts)\n"
 	"\n"
 	"More: https://github.com/Crypto90/PSRemotePlayTogether/blob/main/docs/game-computer.md\n";
 
@@ -76,6 +78,7 @@ int Run(HostStore &store)
 		return 1;
 	}
 	HostService service(&store);
+	service.SetVerbose(QCoreApplication::arguments().contains(QStringLiteral("--verbose")));
 	QString error;
 	if(!service.Start(&error))
 	{
@@ -89,6 +92,28 @@ int Run(HostStore &store)
 	const int code = QCoreApplication::exec();
 	service.Stop();
 	return code;
+}
+
+int Stop(HostStore &store)
+{
+	const qint64 pid = store.RunningPid();
+	if(!pid)
+	{
+		Out(QStringLiteral("psrpt-host does not run."));
+		return 0;
+	}
+	HostSystem::StopProcess(pid);
+	// Gone within a few seconds (it ends its session first)
+	for(int i = 0; i < 50 && store.RunningPid(); i++)
+		QThread::msleep(100);
+	if(store.RunningPid())
+	{
+		Err(QStringLiteral("psrpt-host (process %1) did not stop.").arg(pid));
+		return 1;
+	}
+	store.ClearPid();
+	Out(QStringLiteral("Stopped."));
+	return 0;
 }
 
 int Pair(HostStore &store)
@@ -176,7 +201,11 @@ int Status(HostStore &store)
 	Out(QStringLiteral("Paired apps: %1").arg(store.LoadApps().size()));
 	const QString unsupported = PcSource::Unsupported();
 	Out(QStringLiteral("Sharing the picture: %1").arg(unsupported.isEmpty() ? QStringLiteral("possible") : unsupported));
+#ifdef __APPLE__
+	const QString pads = QStringLiteral("none on a Mac (macOS lets programs add game controllers only with a permission Apple gives out itself): the players watch");
+#else
 	const QString pads = VirtualPads::Problem();
+#endif
 	Out(QStringLiteral("Controllers for the players: %1").arg(pads.isEmpty() ? QStringLiteral("possible") : pads));
 	if(!pads.isEmpty() && !VirtualPads::FixCommand().isEmpty())
 		Out(QStringLiteral("  To allow them: %1").arg(VirtualPads::FixCommand()));
@@ -267,6 +296,8 @@ int main(int argc, char *argv[])
 		return Run(store);
 	if(command == QLatin1String("pair"))
 		return Pair(store);
+	if(command == QLatin1String("stop"))
+		return Stop(store);
 	if(command == QLatin1String("apps"))
 		return Apps(store, args);
 	if(command == QLatin1String("status"))
@@ -275,6 +306,13 @@ int main(int argc, char *argv[])
 		return Set(store, args);
 	if(command == QLatin1String("targets"))
 		return Targets();
+	if(command == QLatin1String("install") && args.contains(QStringLiteral("--print")))
+	{
+		// What it would write, and where, without writing it
+		Out(HostSystem::ServiceFile());
+		Out(HostSystem::ServiceDefinition());
+		return 0;
+	}
 	if(command == QLatin1String("install") || command == QLatin1String("uninstall"))
 	{
 		QString message;

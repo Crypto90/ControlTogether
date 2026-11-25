@@ -140,11 +140,11 @@ void GameComputerServer::SetGame(const std::string &game)
 	d->game = game;
 }
 
-void GameComputerServer::AcceptSession(const GcStatus &status, const AudioHeader &audio)
+bool GameComputerServer::AcceptSession(const GcStatus &status, const AudioHeader &audio)
 {
 	std::lock_guard<std::mutex> lock(d->mutex);
 	if(d->phase != SessionPhase::Starting)
-		return;
+		return false;
 	GcWelcome w;
 	w.app_nonce = d->hello.nonce;
 	RandomBytes(w.gc_nonce.data(), w.gc_nonce.size());
@@ -164,7 +164,7 @@ void GameComputerServer::AcceptSession(const GcStatus &status, const AudioHeader
 	d->welcome.clear();
 	if(!SealHandshakePacket(DeriveGcWelcomeKey(d->app.key), static_cast<PacketType>(GcPacket::Welcome), payload.data(),
 			payload.size(), d->welcome))
-		return;
+		return false;
 	d->keys = DeriveGcSessionKeys(d->app.key, w.app_nonce, w.gc_nonce);
 	d->send_counter = 0;
 	d->replay = ReplayWindow();
@@ -178,6 +178,7 @@ void GameComputerServer::AcceptSession(const GcStatus &status, const AudioHeader
 	d->phase = SessionPhase::Active;
 	d->socket.SendTo(d->welcome.data(), d->welcome.size(), d->app_address);
 	d->Log("playing with \"" + d->app.name + "\" from " + d->app_address.ToString());
+	return true;
 }
 
 void GameComputerServer::RejectSession(GcRejectReason reason, const std::string &text)
@@ -691,7 +692,7 @@ void GameComputerServer::Private::HandleHandshake(const uint8_t *data, size_t si
 		config.on_session_end(ended);
 	if(request)
 	{
-		Log("\"" + paired.name + "\" wants to play");
+		Log("\"" + (h.app_name.empty() ? paired.name : h.app_name) + "\" wants to play");
 		if(config.on_session_request)
 			config.on_session_request(paired, h);
 		else

@@ -32,6 +32,8 @@ void HidePin();
 
 /** The command that starts the service: this program, or the AppImage it came in. */
 QStringList ServiceCommand();
+/** What `install` writes there: the LaunchAgent's plist, the systemd unit, or the Run entry. */
+QString ServiceDefinition();
 /** Where the user service is written, for the docs and `status`. */
 QString ServiceFile();
 bool ServiceInstalled();
@@ -39,6 +41,9 @@ bool ServiceInstalled();
 bool InstallService(QString *message);
 /** Stops it and takes it out again. */
 bool UninstallService(QString *message);
+
+/** Asks a running psrpt-host to end (SIGTERM; on Windows it is ended). */
+void StopProcess(qint64 pid);
 
 /** Windows: writes the commands' output to the console they were started from. */
 void AttachConsole();

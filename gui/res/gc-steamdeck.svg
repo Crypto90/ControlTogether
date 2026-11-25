@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- PSRemotePlayTogether: a handheld game computer like the Steam Deck, drawn for the app's game computers (docs/game-computer.md).
+     No logos. The light shows through the body: light_on ready, light_standby in use, light_off not found. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="192" viewBox="0 0 160 64" version="1.1">
+  <g id="layer1">
+    <path id="light_off" style="fill:#3a3456;fill-opacity:1;stroke:none" d="M 47 12 H 113 V 50 H 47 Z" />
+    <path id="light_standby" style="fill:#ffae2f;fill-opacity:1;stroke:none" d="M 47 12 H 113 V 50 H 47 Z" />
+    <path id="light_on" style="fill:#00a7ff;fill-opacity:1;stroke:none" d="M 47 12 H 113 V 50 H 47 Z" />
+    <path id="console" style="fill:#000000;fill-opacity:1;fill-rule:evenodd;stroke:none" d="M 22 8 H 138 C 150 8 157 15 158 26 L 159 44 C 160 54 154 60 146 60 C 138 60 134 56 128 52 H 32 C 26 56 22 60 14 60 C 6 60 0 54 1 44 L 2 26 C 3 15 10 8 22 8 Z M 50 13 H 110 A 2 2 0 0 1 112 15 V 47 A 2 2 0 0 1 110 49 H 50 A 2 2 0 0 1 48 47 V 15 A 2 2 0 0 1 50 13 Z M 36.5 20.5 A 5.5 5.5 0 1 0 25.5 20.5 A 5.5 5.5 0 1 0 36.5 20.5 Z M 134.5 20.5 A 5.5 5.5 0 1 0 123.5 20.5 A 5.5 5.5 0 1 0 134.5 20.5 Z M 25 31 H 35 A 3 3 0 0 1 38 34 V 42 A 3 3 0 0 1 35 45 H 25 A 3 3 0 0 1 22 42 V 34 A 3 3 0 0 1 25 31 Z M 125 31 H 135 A 3 3 0 0 1 138 34 V 42 A 3 3 0 0 1 135 45 H 125 A 3 3 0 0 1 122 42 V 34 A 3 3 0 0 1 125 31 Z M 11 18.5 H 15 V 15 H 17.5 V 18.5 H 21 V 21 H 17.5 V 24.5 H 15 V 21 H 11 Z M 145.6 16 A 1.6 1.6 0 1 0 142.4 16 A 1.6 1.6 0 1 0 145.6 16 Z M 145.6 25 A 1.6 1.6 0 1 0 142.4 25 A 1.6 1.6 0 1 0 145.6 25 Z M 141.1 20.5 A 1.6 1.6 0 1 0 137.9 20.5 A 1.6 1.6 0 1 0 141.1 20.5 Z M 150.1 20.5 A 1.6 1.6 0 1 0 146.9 20.5 A 1.6 1.6 0 1 0 150.1 20.5 Z" />
+  </g>
+</svg>

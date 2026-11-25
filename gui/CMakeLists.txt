@@ -30,6 +30,7 @@ set(SOURCE_FILES
 	src/streamsession.cpp
 	src/streamsession_coplay.cpp
 	src/streamsession_pc.cpp
+	src/streamsession_gc.cpp
 	include/sessionlog.h
 	src/sessionlog.cpp
 	include/settings.h
@@ -67,6 +68,7 @@ set(SOURCE_FILES
 	src/qmlsettings.cpp
 	src/qmlsettings_coplay.cpp
 	src/qmlbackend_coplay.cpp
+	src/qmlbackend_gc.cpp
 	src/qmlbackend_display.cpp
 	src/qmlbackend_update.cpp
 	include/presetsettings.h
@@ -413,6 +415,10 @@ if(COPLAY_ENABLE_TESTS)
 	add_executable(automation-test "${CMAKE_SOURCE_DIR}/test/automation.cpp" include/automation.h src/automation.cpp)
 	target_include_directories(automation-test PRIVATE include)
 	target_link_libraries(automation-test Qt::Core Qt::Network)
+	# What a game computer's service keeps: its PIN, its paired apps (test/hoststore.cpp)
+	add_executable(hoststore-test "${CMAKE_SOURCE_DIR}/test/hoststore.cpp" host/hoststore.h host/hoststore.cpp)
+	target_include_directories(hoststore-test PRIVATE host)
+	target_link_libraries(hoststore-test coplay Qt::Core)
 	# Look packs for the stream scenes (test/scenepacks.cpp)
 	add_executable(scenepacks-test "${CMAKE_SOURCE_DIR}/test/scenepacks.cpp" include/scenepacks.h src/scenepacks.cpp)
 	target_include_directories(scenepacks-test PRIVATE include)

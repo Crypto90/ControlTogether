@@ -244,6 +244,32 @@ Item {
         stack.push(consolePinDialogComponent, {consoleIndex: consoleIndex, consoleMac: consoleMac || ""});
     }
 
+    /** What kind of computer a game computer is, in words (its drawing shows it too). */
+    function gameComputerKindName(kind) {
+        switch (kind) {
+        case "steamdeck": return qsTr("Steam Deck");
+        case "steammachine": return qsTr("Steam Machine");
+        case "minipc": return qsTr("Mini PC");
+        case "laptop": return qsTr("Laptop");
+        case "macmini": return qsTr("Mac");
+        case "macbook": return qsTr("MacBook");
+        case "tower": return qsTr("PC");
+        default: return qsTr("Computer");
+        }
+    }
+
+    /** A game computer (docs/game-computer.md): typing the PIN it shows, once. */
+    function showGameComputerPairDialog(id, name, onScreen, seconds) {
+        if (stack.currentItem && stack.currentItem.gcId === id && stack.currentItem.onScreen !== undefined)
+            return;
+        stack.push(gameComputerPairDialogComponent, {gcId: id, gcName: name, onScreen: onScreen, seconds: seconds});
+    }
+
+    /** What a game computer shares: its whole screen, or one of its windows or screens. */
+    function showGameComputerShareDialog(id, name, current) {
+        stack.push(gameComputerShareDialogComponent, {gcId: id, gcName: name, current: current || {}});
+    }
+
     function showSteamShortcutDialog(fromReminder) {
         stack.push(steamShortcutDialogComponent, {fromReminder: fromReminder});
     }
@@ -623,6 +649,16 @@ Item {
             }
         }
 
+        function onGameComputerPinShown(id, name, onScreen, seconds) {
+            root.showGameComputerPairDialog(id, name, onScreen, seconds);
+        }
+
+        function onGameComputerPairFailed(id, text) {
+            // Without the PIN page open (it says so itself): the start page's notice
+            if (!(stack.currentItem && stack.currentItem.gcId === id))
+                root.showInfoDialog(qsTr("Pairing"), text);
+        }
+
         function onWakeupStartInitiated() {
             stack.replace(stack.get(0), autoConnectViewComponent, {}, StackView.Immediate);
         }
@@ -686,6 +722,16 @@ Item {
     Component {
         id: placeboColorMappingDialogComponent
         PlaceboColorMappingDialog { }
+    }
+
+    Component {
+        id: gameComputerPairDialogComponent
+        GameComputerPairDialog { }
+    }
+
+    Component {
+        id: gameComputerShareDialogComponent
+        GameComputerShareDialog { }
     }
 
     Component {

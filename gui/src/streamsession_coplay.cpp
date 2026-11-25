@@ -2055,6 +2055,20 @@ void StreamSession::coplayCopyInviteWeb()
 		QGuiApplication::clipboard()->setText(invite);
 }
 
+void StreamSession::CoPlaySetPictureSize(int width, int height, int fps)
+{
+	if(!coplay || !coplay->host)
+		return;
+	coplay::StreamInfo info = coplay->console_stream;
+	info.codec = coplay::VideoCodec::H264;
+	info.width = static_cast<uint16_t>(std::clamp(width, 0, 65535));
+	info.height = static_cast<uint16_t>(std::clamp(height, 0, 65535));
+	if(fps > 0)
+		info.fps = static_cast<uint8_t>(std::clamp(fps, 1, 255));
+	coplay->console_stream = info;
+	coplay->host->SetStreamInfo(info);
+}
+
 void StreamSession::SendControllerState(ChiakiControllerState *state)
 {
 	if(coplay)
@@ -2070,9 +2084,12 @@ void StreamSession::SendControllerState(ChiakiControllerState *state)
 	if(pc_source)
 	{
 		// The host's own controllers reach the game on this computer directly; they still
-		// count for who is in control and for what the others see the host press
+		// count for who is in control and for what the others see the host press. On a game
+		// computer they are player 1 there (streamsession_gc.cpp).
 		if(IsCoPlayHosting())
 			coplay->host->SetLocalInput(ToPad(*state));
+		if(gc_remote && gc_own_pad)
+			*gc_own_pad = ToPad(*state);
 		PcUpdatePads();
 		return;
 	}

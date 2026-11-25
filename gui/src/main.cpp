@@ -46,10 +46,6 @@ int main(int argc, char *argv[]) { return real_main(argc, argv); }
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
 #endif
-#ifdef _WIN32
-#include <process.h>
-#include <windows.h>
-#endif
 #include <string>
 #include <vector>
 
@@ -158,36 +154,14 @@ static void ImportChiakiSettings()
 	own.sync();
 }
 
+#ifndef _WIN32
 /**
  * A game computer (docs/game-computer.md): "PSRemotePlayTogether psrpt-host ..." runs the
- * psrpt-host program that sits next to this one. Inside an AppImage nothing else can reach it.
+ * psrpt-host program that sits next to this one: inside an AppImage nothing else can reach it.
+ * (On Windows psrpt-host.exe is started directly, from the app's folder.)
  */
 static int RunGameComputerService(int argc, char *argv[])
 {
-#if defined(_WIN32)
-	wchar_t own[MAX_PATH] = {};
-	GetModuleFileNameW(nullptr, own, MAX_PATH);
-	std::wstring path(own);
-	path = path.substr(0, path.find_last_of(L"\\/") + 1) + L"psrpt-host.exe";
-	std::vector<std::wstring> wide;
-	for(int i = 2; i < argc; i++)
-	{
-		const int n = MultiByteToWideChar(CP_UTF8, 0, argv[i], -1, nullptr, 0);
-		std::wstring w(n > 0 ? n - 1 : 0, L'\0');
-		if(n > 1)
-			MultiByteToWideChar(CP_UTF8, 0, argv[i], -1, w.data(), n);
-		wide.push_back(L"\"" + w + L"\"");
-	}
-	std::vector<const wchar_t *> args;
-	args.push_back(path.c_str());
-	for(const std::wstring &w : wide)
-		args.push_back(w.c_str());
-	args.push_back(nullptr);
-	const intptr_t code = _wspawnv(_P_WAIT, path.c_str(), args.data());
-	if(code < 0)
-		fprintf(stderr, "psrpt-host is not next to this program\n");
-	return code < 0 ? 1 : static_cast<int>(code);
-#else
 	std::string own;
 #if defined(__APPLE__)
 	char buf[PATH_MAX] = {};
@@ -211,13 +185,15 @@ static int RunGameComputerService(int argc, char *argv[])
 	execv(path.c_str(), args.data());
 	fprintf(stderr, "psrpt-host is not next to this program (%s)\n", path.c_str());
 	return 1;
-#endif
 }
+#endif
 
 int real_main(int argc, char *argv[])
 {
+#ifndef _WIN32
 	if(argc >= 2 && strcmp(argv[1], "psrpt-host") == 0)
 		return RunGameComputerService(argc, argv);
+#endif
 #ifndef _WIN32
 	// A send on a connection that is gone or that a firewall (LuLu) blocks raises SIGPIPE,
 	// which would end the app; ignored, the send just fails with EPIPE and says so

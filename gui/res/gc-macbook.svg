@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- PSRemotePlayTogether: a thin laptop like a MacBook, drawn for the app's game computers (docs/game-computer.md).
+     No logos. The light shows through the body: light_on ready, light_standby in use, light_off not found. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="252" viewBox="0 0 140 84" version="1.1">
+  <g id="layer1">
+    <path id="light_off" style="fill:#3a3456;fill-opacity:1;stroke:none" d="M 24.5 6.5 H 115.5 V 67.5 H 24.5 Z" />
+    <path id="light_standby" style="fill:#ffae2f;fill-opacity:1;stroke:none" d="M 24.5 6.5 H 115.5 V 67.5 H 24.5 Z" />
+    <path id="light_on" style="fill:#00a7ff;fill-opacity:1;stroke:none" d="M 24.5 6.5 H 115.5 V 67.5 H 24.5 Z" />
+    <path id="console" style="fill:#000000;fill-opacity:1;fill-rule:evenodd;stroke:none" d="M 28 4 H 112 A 6 6 0 0 1 118 10 V 72 H 22 V 10 A 6 6 0 0 1 28 4 Z M 28.0 7.5 H 112.0 A 2.5 2.5 0 0 1 114.5 10.0 V 64.0 A 2.5 2.5 0 0 1 112.0 66.5 H 28.0 A 2.5 2.5 0 0 1 25.5 64.0 V 10.0 A 2.5 2.5 0 0 1 28.0 7.5 Z M 4 73.5 H 136 V 76 A 3 3 0 0 1 133 79 H 7 A 3 3 0 0 1 4 76 Z M 63 73.5 A 7 3.2 0 0 0 77 73.5 Z" />
+  </g>
+</svg>
