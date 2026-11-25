@@ -228,7 +228,7 @@ the look's colours.
   | `layout` | `plaque` (760, icon 200 on top), `badge` (a 300 px medallion over the top third of a 760 px strip that holds the label, the name, the detail line and the bar; a viewer's message below it), and the wide ones `card` (980 wide, icon 176 on the left), `banner` (1240, icon 150), `screen` (1000, a window: the label in its title bar, `pad[0]` high). The project's looks use only the tall `plaque` and `badge` | `plaque` |
   | `frame` | `slice` (insets in image px), `pad` (content insets in drawn px), `scale` 0.25–1 (0.5: art drawn at 2×), `edges` `stretch` or `round` (repeats a pattern a whole number of times) | 48, 36, 0.5, `stretch` |
   | `texture` | `opacity` 0–1, `scale` 0.25–1 | 0.35, the frame's scale |
-  | `font` | `label`, `name`, `message`: which texts take the face | true, true, false |
+  | `font` | `label`, `name`, `message`: which texts take the face. `advances`: the face's advance widths for U+0020 … U+00FF in 1/1000 em, 224 numbers (0 where it has no glyph), so a name or a message wraps and shrinks where the face really needs it; without them the app guesses the face a little wider than its own | true, true, false, none |
   | `label`, `name`, `message` | `case`, `tracking` −2…12 px, `weight` 100–900, `size` 0.7–1.6, `italic`, `color`, `outline` {`color`, `width` 0–6}, `shadow` {`color`, `alpha`, `x`, `y`, `blur` 0–24}, `glow` {`color`, `blur` 0–32}; `name` also `gradient` [two colours] | the app's |
   | `icon` | `size` 0.5–1.6, `motion` (`none`, `spin`, `bob`, `pulse`, `swing`, `flicker`), `period` 0.3–20 s | 1, `none`, 2 |
   | `bar` | `style` (`line`, `thick`, `dots`, `segments`, `none`), `radius` | `line`, 99 |
@@ -237,7 +237,7 @@ the look's colours.
   | `backdrop` | `type` (`none`, `vignette`, `rays`, `flash`, `fog`, `scanlines`, `spotlight`, `glow`) behind the card while it is up, `color`, `strength` 0–1, `kinds` | `none` |
   | `big` | `kinds` drawn larger by `scale` 1–1.5, from the card's top edge | none, 1.15 |
   | `chip` | the count chip (gift ×N, months, a hype train's level): `color` its ground, `text` its text | `accent2`, and a text that reads on it (white or the look's `shade`, at least 4.5:1) |
-  | `margin` | `top` 0–200: drawn px of room above the card (a crown, a lamp); the card moves down, and when it or a `big` kind would then end below the alerts' 620 px it is drawn smaller to fit | 0 |
+  | `margin` | `top` 0–200: drawn px of room above the card (a crown, a lamp); the card moves down. Whatever the margin, a card (or a `big` kind) that would end below the alerts' 620 px is drawn smaller to fit, at least half | 0 |
   | `screen` | `scanlines`: `true` or `false` for the `screen` layout | on without a frame of its own, off with one |
 
   Colours are `#rrggbb` or one of the look's 20 roles by name. Values out of range are held

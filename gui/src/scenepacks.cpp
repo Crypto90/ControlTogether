@@ -227,12 +227,22 @@ QVariantMap SkinStyle(const QJsonValue &skin)
 	const QJsonObject frame = o.value("frame").toObject();
 	s["frame"] = QVariantMap { { "slice", Insets(frame.value("slice"), 48, kMaxSkinFrameSide / 2) }, { "pad", Insets(frame.value("pad"), 36, 240) },
 		{ "scale", Number(frame, "scale", 0.5, 0.25, 1.0) }, { "edges", Choice(frame, "edges", { "stretch", "round" }, "stretch") } };
-	// The texture's scale: 0 is the frame's own (or 0.5 without a frame)
+	// The texture's scale: 0 is the frame's own (or 0.5 without a frame), and stays 0 when a cleaned
+	// style is cleaned again; a scale given is held in 0.25 … 1
 	const QJsonObject texture = o.value("texture").toObject();
-	s["texture"] = QVariantMap { { "opacity", Number(texture, "opacity", 0.35, 0, 1) }, { "scale", Number(texture, "scale", 0, 0.25, 1.0) } };
+	const double texture_scale = Number(texture, "scale", 0, 0, 1.0);
+	s["texture"] = QVariantMap { { "opacity", Number(texture, "opacity", 0.35, 0, 1) },
+		{ "scale", texture_scale > 0 ? std::max(texture_scale, 0.25) : 0.0 } };
+	// The face's advance widths for U+0020 … U+00FF in 1/1000 em (0 where it has no glyph), so the
+	// renderers know where its texts wrap; without all 224 of them they guess (AlertMotion.js)
 	const QJsonObject font = o.value("font").toObject();
+	QVariantList advances;
+	const QJsonArray given = font.value("advances").toArray();
+	if(given.size() == kFaceAdvances)
+		for(const QJsonValue &v : given)
+			advances.append(std::clamp(v.toDouble(), 0.0, 3000.0));
 	s["font"] = QVariantMap { { "label", font.value("label").toBool(true) }, { "name", font.value("name").toBool(true) },
-		{ "message", font.value("message").toBool(false) } };
+		{ "message", font.value("message").toBool(false) }, { "advances", advances } };
 	s["label"] = TextStyle(o.value("label"), "upper", 4, 800, false);
 	s["name"] = TextStyle(o.value("name"), "none", -1, 800, true);
 	s["message"] = TextStyle(o.value("message"), "none", 0, 600, false);

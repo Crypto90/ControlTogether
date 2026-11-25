@@ -461,6 +461,56 @@ int main(int argc, char **argv)
 			&& rs.value("files").toMap().value("icons").toList().size() == 2 && rs.value("files").toMap().value("texture").toMap().value("w").toInt() == 64
 			&& rs.value("v") == "brass-1.0");
 
+		// A texture without a scale of its own is drawn at the frame's (0), also once the look is
+		// installed and its cleaned style read again (that read made it 0.25, half the frame's 0.5)
+		{
+			QJsonObject t = o;
+			QJsonObject ta = t["alerts"].toObject();
+			QJsonObject ts = ta["skin"].toObject();
+			ts["texture"] = QJsonObject { { "opacity", 0.4 } };
+			ta["skin"] = ts;
+			t["alerts"] = ta;
+			Check("a texture without a scale has the frame's", Read(t, &pack).isEmpty()
+				&& qAbs(pack.alerts.value("skin").toMap().value("texture").toMap().value("scale").toDouble()) < 1e-9);
+			Check("... also once installed and read again", scenepacks::Install(folder, pack, &error)
+				&& qAbs(scenepacks::ResolvedAlertStyle(scenepacks::Look(folder, "brass")).value("skin").toMap().value("texture").toMap()
+					.value("scale").toDouble()) < 1e-9,
+				QString::number(scenepacks::ResolvedAlertStyle(scenepacks::Look(folder, "brass")).value("skin").toMap().value("texture").toMap()
+					.value("scale").toDouble()));
+			Read(o, &pack);
+			scenepacks::Install(folder, pack, &error);
+		}
+
+		// The face's advance widths: all 224 kept (held in 0 … 3000), also once installed and read
+		// again; another count is none
+		{
+			auto advances_of = [](const QVariantMap &skin) { return skin.value("font").toMap().value("advances").toList(); };
+			auto with_font = [&o](const QJsonObject &font) {
+				QJsonObject t = o;
+				QJsonObject ta = t["alerts"].toObject();
+				QJsonObject ts = ta["skin"].toObject();
+				ts["font"] = font;
+				ta["skin"] = ts;
+				t["alerts"] = ta;
+				return t;
+			};
+			QJsonArray adv;
+			for(int i = 0; i < 224; i++)
+				adv.append(i == 1 ? 9000 : 500 + i);
+			Check("a face's advance widths are kept", Read(with_font(QJsonObject { { "advances", adv } }), &pack).isEmpty()
+				&& advances_of(pack.alerts.value("skin").toMap()).size() == 224
+				&& advances_of(pack.alerts.value("skin").toMap()).value(2).toDouble() == 502
+				&& advances_of(pack.alerts.value("skin").toMap()).value(1).toDouble() == 3000);
+			Check("... also once installed and read again", scenepacks::Install(folder, pack, &error)
+				&& advances_of(scenepacks::ResolvedAlertStyle(scenepacks::Look(folder, "brass")).value("skin").toMap()).size() == 224
+				&& advances_of(scenepacks::ResolvedAlertStyle(scenepacks::Look(folder, "brass")).value("skin").toMap()).value(2).toDouble() == 502, error);
+			adv.removeLast();
+			Check("... and 223 of them are none", Read(with_font(QJsonObject { { "advances", adv } }), &pack).isEmpty()
+				&& advances_of(pack.alerts.value("skin").toMap()).isEmpty());
+			Read(o, &pack);
+			scenepacks::Install(folder, pack, &error);
+		}
+
 		// Not what its name says, too large, too big a picture, a name a pack may not have
 		auto with_skin_file = [&o](const QString &name, const QByteArray &data) {
 			QJsonObject x = o;

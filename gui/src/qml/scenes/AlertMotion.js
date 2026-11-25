@@ -1015,20 +1015,73 @@ function estWidth(text, size, weight) {
     return w * size * ((weight || 400) >= 700 ? 1.05 : 1);
 }
 
+/**
+ * The advance widths of a look's face (font.advances: U+0020 … U+00FF in 1/1000 em, measured from
+ * the face when the pack was made), or null when the pack has none.
+ */
+function faceAdvances(skin) {
+    var adv = skin && skin.font ? skin.font.advances : null;
+    return adv && adv.length === 224 ? adv : null;
+}
+
+/** How wide a text is at `size`: from the face's own widths `adv` where it has them, else guessed. */
+function textWidth(text, size, weight, adv) {
+    if (!adv)
+        return estWidth(text, size, weight);
+    var w = 0, t = String(text || '');
+    for (var i = 0; i < t.length; i++) {
+        var c = t.charCodeAt(i), v = c >= 32 && c < 256 ? adv[c - 32] : 0;
+        w += v > 0 ? v / 1000 : estWidth(t.charAt(i), 1, weight);
+    }
+    return w * size;
+}
+
+/**
+ * A text that takes two lines, with its break chosen so both read well: at the space that makes the
+ * two lines most alike; without one, after a _ - . / that leaves neither line longer than 70 % of the
+ * text; else at the letter nearest the middle. Never a line wider than `width`. Without it a long
+ * name broke where the first line was full and left a letter or two below.
+ */
+function balanceTwo(text, size, weight, adv, width, tracking) {
+    var t = String(text || '');
+    if (t.length < 2 || t.indexOf('\n') >= 0)
+        return t;
+    var tr = tracking || 0, total = textWidth(t, size, weight, adv) + tr * t.length, spaceW = textWidth(' ', size, weight, adv) + tr;
+    var best = [-1, -1, -1], cost = [1e9, 1e9, 1e9], acc = 0;
+    for (var i = 1; i < t.length; i++) {
+        acc += textWidth(t.charAt(i - 1), size, weight, adv) + tr;
+        var space = t.charAt(i) === ' ';
+        var right = total - acc - (space ? spaceW : 0);
+        if (Math.max(acc, right) * 1.03 > width)
+            continue;
+        var c = Math.abs(acc - right);
+        // 0: at a space, 1: after a separator, 2: anywhere
+        var tier = space ? 0 : '_-./'.indexOf(t.charAt(i - 1)) >= 0 && Math.max(acc, right) <= total * 0.7 ? 1 : 2;
+        if (c < cost[tier]) {
+            cost[tier] = c;
+            best[tier] = i;
+        }
+    }
+    var at = best[0] >= 0 ? best[0] : best[1] >= 0 ? best[1] : best[2];
+    if (at < 0)
+        return t;
+    return t.slice(0, at) + '\n' + t.slice(t.charAt(at) === ' ' ? at + 1 : at);
+}
+
 /** The largest size up to `base` (and not below `least`) at which a line fits `width`. */
-function fitSize(text, base, least, width, tracking, weight) {
+function fitSize(text, base, least, width, tracking, weight, adv) {
     var n = textLength(text);
-    var one = estWidth(text, 1, weight);
+    var one = textWidth(text, 1, weight, adv) * (adv ? 1.03 : 1);
     if (one <= 0)
         return base;
     return Math.max(least, Math.min(base, (width - (tracking || 0) * n) / one));
 }
 
-/** How many lines a text takes in `width` at `size`, at most `most`. */
-function lineCount(text, size, width, weight, most) {
-    var words = String(text || '').split(/\s+/), lines = 1, x = 0, space = estWidth(' ', size, weight);
+/** How many lines a text takes in `width` at `size`, at most `most` (`adv`: the face's widths, or null). */
+function lineCount(text, size, width, weight, most, adv) {
+    var words = String(text || '').split(/\s+/), lines = 1, x = 0, space = textWidth(' ', size, weight, adv);
     for (var i = 0; i < words.length; i++) {
-        var w = estWidth(words[i], size, weight) * 1.06;
+        var w = textWidth(words[i], size, weight, adv) * (adv ? 1.03 : 1.06);
         if (x > 0 && x + space + w > width) {
             lines++;
             x = 0;
@@ -1080,7 +1133,8 @@ function skinTop(style) {
 
 /**
  * How large a card of height `h` is drawn: `big` for the big kinds, and never past the alerts'
- * 620 px when the skin asks for room above it or draws it bigger (then smaller, to fit).
+ * 620 px (then smaller, to fit, at least half). This holds for every skin, also one that asks for
+ * no room above its card, so a long message is drawn alike whichever look is on.
  */
 function fitScale(style, a, h) {
     var b = bigScale(style, a);
@@ -1088,8 +1142,7 @@ function fitScale(style, a, h) {
     if (!skin.on || !(h > 0))
         return b;
     var room = 620 - skinTop(style);
-    var asked = (skin.margin && skin.margin.top > 0) || b > 1;
-    return asked && h * b > room ? Math.max(0.5, room / h) : b;
+    return h * b > room ? Math.max(0.5, room / h) : b;
 }
 
 /** The card is drawn bigger for these kinds (`big` of the skin): the factor, 1 for the others. */
@@ -1176,12 +1229,14 @@ function textOf(role, text, box, base, opts, skin, defColor) {
     var tracking = useSkin ? (st.tracking === undefined ? (o.tracking || 0) : st.tracking) : (o.tracking || 0);
     var shown = useSkin ? caseOf(text, st['case'] || 'none') : String(text);
     var font = useSkin && skin && skin.fontFamily && skin.font && skin.font[role] ? 'skin' : 'app';
-    // A look's face is often wider than the app's: room for that in the guess
+    // A look's face is measured with its own widths; without them it is guessed a little wider than the app's
+    var adv = font === 'skin' ? faceAdvances(skin) : null;
+    var k = font === 'skin' && !adv ? 1.18 : 1;
     if (o.fit)
-        size = fitSize(shown, size, size * (o.least || 0.55), box.w / (font === 'skin' ? 1.18 : 1), tracking, weight);
+        size = fitSize(shown, size, size * (o.least || 0.55), box.w / k, tracking, weight, adv);
     var lines = o.lines || 1;
     if (lines > 1)
-        lines = lineCount(shown, size, box.w - tracking * 2, weight, lines);
+        lines = lineCount(shown, size * k, box.w - tracking * 2, weight, lines, adv);
     var lh = Math.round(size * (o.lh || 1.22));
     return {
         t: 'text', x: box.x, y: box.y, w: box.w, h: lh * lines, s: Math.round(size * 10) / 10, lh: lh, lines: lines, text: shown,
@@ -1320,8 +1375,10 @@ function skinLayout(a, style, waiting, next) {
         y += h0;
     }
 
+    /** The small line over the name: a little smaller rather than cut when a look's words and a count are long. */
     function labelText(x0, w0, size, align, tracking) {
-        it = textOf('label', label, { x: x0, y: y, w: w0 }, size, { weight: 800, align: align, tracking: tracking, lh: 1.3 }, skin, kink);
+        it = textOf('label', label, { x: x0, y: y, w: w0 }, size, { weight: 800, align: align, tracking: tracking, lh: 1.3, fit: true, least: 0.72 },
+            skin, kink);
         content.push(it);
         y += it.h;
     }
@@ -1340,7 +1397,9 @@ function skinLayout(a, style, waiting, next) {
             var num = textOf('name', main, { x: x0, y: y, w: avail }, size, { weight: 800, align: 'left', fit: true, least: 0.3, lh: 1.14, main: true },
                 skin, '#ffd27a');
             // Its width guessed on the generous side, a face's digits may be wider: never an ellipsis
-            var nw = Math.min(avail, (estWidth(num.text, num.s, num.weight) + num.tracking * textLength(num.text)) * (num.font === 'skin' ? 1.25 : 1.1));
+            var nadv = num.font === 'skin' ? faceAdvances(skin) : null;
+            var nw = Math.min(avail, (textWidth(num.text, num.s, num.weight, nadv) + num.tracking * textLength(num.text))
+                * (num.font === 'skin' ? (nadv ? 1.06 : 1.25) : 1.1));
             var nx = align === 'center' ? x0 + (w0 - nw - (unit ? 14 : 0) - uw) / 2 : x0;
             num.x = nx;
             num.w = nw + 60;
@@ -1352,18 +1411,20 @@ function skinLayout(a, style, waiting, next) {
             return;
         }
         var t = textOf('name', main || '', { x: x0, y: y, w: w0 }, size, { weight: 800, align: align, lh: 1.14, main: true, grad: nameGrad }, skin, nameColor);
-        var factor = t.font === 'skin' ? 1.18 : 1;
+        var adv = t.font === 'skin' ? faceAdvances(skin) : null;
+        var factor = t.font === 'skin' && !adv ? 1.18 : 1;
         var n = textLength(t.text);
-        var unitWidth = estWidth(t.text, 1, t.weight) * factor;
+        var unitWidth = textWidth(t.text, 1, t.weight, adv) * factor * (adv ? 1.03 : 1);
         var one = unitWidth > 0 ? (w0 - t.tracking * n) / unitWidth : t.s;
         if (one >= t.s * 0.8) {
             t.s = Math.round(Math.min(t.s, one) * 10) / 10;
         } else {
             var s2 = t.s * 0.8;
-            while (s2 > t.s * (least || 0.4) && lineCount(t.text, s2 * factor, w0 - t.tracking * 2, t.weight, 3) > 2)
+            while (s2 > t.s * (least || 0.4) && lineCount(t.text, s2 * factor, w0 - t.tracking * 2, t.weight, 3, adv) > 2)
                 s2 *= 0.94;
             t.s = Math.round(s2 * 10) / 10;
             t.lines = 2;
+            t.text = balanceTwo(t.text, t.s * factor, t.weight, adv, w0, t.tracking);
         }
         t.lh = Math.round(t.s * (t.lines > 1 ? 1.06 : 1.14));
         t.h = t.lh * t.lines;

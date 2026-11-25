@@ -118,7 +118,7 @@
 .alert.skin .si { object-fit: contain; }
 .alert.skin .sp { position: absolute; width: 1px; height: 1px; overflow: visible; }
 .alert.skin .stl { position: absolute; inset: 0; box-sizing: border-box; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.alert.skin .stl.wrap { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; }
+.alert.skin .stl.wrap { white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; }
 .alert.skin .stl.number { overflow: visible; text-overflow: clip; }
 /* The skin's backdrop, behind everything (not .backdrop: scene.css has one), and the entrances' rods, dust and blocks */
 .skin-back { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; pointer-events: none; }

@@ -60,6 +60,8 @@ constexpr qint64 kMaxSkinTexture = 512 * 1024;
 constexpr int kMaxSkinTextureSide = 512;
 constexpr qint64 kMaxSkinIcon = 300 * 1024;
 constexpr int kMaxSkinIconSide = 512;
+/** A face's advance widths in a skin's `font.advances`: one for each of U+0020 … U+00FF. */
+constexpr int kFaceAdvances = 224;
 constexpr qint64 kMaxSkinDecor = 600 * 1024;
 constexpr int kMaxSkinDecorSide = 2048;
 constexpr qint64 kMaxSkinFont = 1536 * 1024;
