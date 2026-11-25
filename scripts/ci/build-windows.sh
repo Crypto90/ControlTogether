@@ -32,7 +32,7 @@ cmake -S . -B "$BUILD_DIR" -G Ninja \
 	-DCHIAKI_ENABLE_CLI=OFF \
 	-DCHIAKI_ENABLE_TESTS=OFF \
 	-DCHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER=ON
-cmake --build "$BUILD_DIR" --target chiaki coplay-tests coplay-sim
+cmake --build "$BUILD_DIR" --target chiaki psrpt-host coplay-tests coplay-sim
 
 echo "== Packaging"
 rm -rf dist/"$PACKAGE"
@@ -40,6 +40,7 @@ mkdir -p dist
 python3 scripts/ci/deploy-windows.py \
 	--root "$PSRPT_WIN_ROOT" \
 	--exe "$BUILD_DIR/gui/$PACKAGE.exe" \
+	--extra "$BUILD_DIR/gui/psrpt-host.exe" \
 	--search-dir "$BUILD_DIR/third-party/cpp-steam-tools" \
 	--qml-dir gui/src/qml \
 	--out "dist/$PACKAGE"
@@ -56,6 +57,8 @@ if command -v wine >/dev/null; then
 	rm "dist/$PACKAGE/coplay-tests.exe"
 	# "list" prints the registered consoles and exits; every DLL has to load for that
 	( cd "dist/$PACKAGE" && wine "$PACKAGE.exe" list )
+	# A game computer's service (docs/game-computer.md): it starts, every DLL it needs is there
+	( cd "dist/$PACKAGE" && PSRPT_HOST_DIR="$(mktemp -d)" wine psrpt-host.exe --version )
 else
 	echo "note: wine is not installed, the Windows binaries were not run"
 fi

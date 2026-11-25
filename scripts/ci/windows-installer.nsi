@@ -159,6 +159,12 @@ Section "Install"
     Abort "${APP} is still running."
   app_closed:
 
+  ; A game computer's service (docs/game-computer.md) runs from this folder: it stops for the
+  ; update, and starts again below where it starts with the login
+  IfFileExists "$INSTDIR\psrpt-host.exe" 0 +3
+    ExecWait '"$INSTDIR\psrpt-host.exe" stop'
+    Sleep 500
+
   ; An older version goes first: what it had and the new one has not would otherwise stay
   IfFileExists "$INSTDIR\${EXE}" 0 +2
     RMDir /r "$INSTDIR"
@@ -185,6 +191,11 @@ Section "Install"
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
   IntFmt $0 "0x%08X" $0
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "EstimatedSize" "$0"
+
+  ; The game computer's service again, if it starts with the login (psrpt-host install)
+  ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "PSRemotePlayTogether game computer"
+  StrCmp $0 "" +2
+    Exec '"$INSTDIR\psrpt-host.exe" run'
 SectionEnd
 
 ; ---------------------------------------------------------------- removing
@@ -201,6 +212,11 @@ Section "Uninstall"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
   ; Starting with the computer (Settings, General) ends with the app
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "PSRemotePlayTogether"
+  ; So does a game computer's service (psrpt-host install); its paired apps stay in %APPDATA%
+  IfFileExists "$INSTDIR\psrpt-host.exe" 0 +3
+    ExecWait '"$INSTDIR\psrpt-host.exe" stop'
+    Sleep 500
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "PSRemotePlayTogether game computer"
 
   ; The app's folder, and only if the app is in it. Settings, invites and logs are not in
   ; here and stay: installing again finds them.

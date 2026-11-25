@@ -254,6 +254,12 @@ std::string WindowsSwapScript()
 		"\"%PSRPT_UPDATE_SYS%\\ping.exe\" -n 2 127.0.0.1 >nul",
 		"goto wait",
 		":gone",
+		// A game computer's service (psrpt-host, docs/game-computer.md) runs from the app's folder
+		// and holds it: it stops for the swap and starts again after it
+		"set PSRPT_UPDATE_HOST=0",
+		"\"%PSRPT_UPDATE_SYS%\\taskkill.exe\" /F /IM psrpt-host.exe >nul 2>&1",
+		"if not errorlevel 1 set PSRPT_UPDATE_HOST=1",
+		"if \"%PSRPT_UPDATE_HOST%\"==\"1\" \"%PSRPT_UPDATE_SYS%\\ping.exe\" -n 2 127.0.0.1 >nul",
 		"if exist \"%PSRPT_UPDATE_OLD%\" rmdir /s /q \"%PSRPT_UPDATE_OLD%\"",
 		// The old folder aside; something may still hold it for a moment. What tells is whether
 		// the folder is where it should be, not what move says of itself.
@@ -283,12 +289,14 @@ std::string WindowsSwapScript()
 		"goto failed",
 		":done",
 		"start \"\" /d \"%PSRPT_UPDATE_APP%\" \"%PSRPT_UPDATE_APP%\\%PSRPT_UPDATE_EXE%\"",
+		"if \"%PSRPT_UPDATE_HOST%\"==\"1\" start \"\" /d \"%PSRPT_UPDATE_APP%\" \"%PSRPT_UPDATE_APP%\\psrpt-host.exe\" run",
 		"rmdir /s /q \"%PSRPT_UPDATE_OLD%\" >nul 2>&1",
 		"rmdir /s /q \"%PSRPT_UPDATE_STAGE%\" >nul 2>&1",
 		"goto end",
 		":failed",
 		"rmdir /s /q \"%PSRPT_UPDATE_STAGE%\" >nul 2>&1",
 		"if exist \"%PSRPT_UPDATE_APP%\\%PSRPT_UPDATE_EXE%\" start \"\" /d \"%PSRPT_UPDATE_APP%\" \"%PSRPT_UPDATE_APP%\\%PSRPT_UPDATE_EXE%\"",
+		"if \"%PSRPT_UPDATE_HOST%\"==\"1\" if exist \"%PSRPT_UPDATE_APP%\\psrpt-host.exe\" start \"\" /d \"%PSRPT_UPDATE_APP%\" \"%PSRPT_UPDATE_APP%\\psrpt-host.exe\" run",
 		"goto end",
 		":giveup",
 		"rmdir /s /q \"%PSRPT_UPDATE_STAGE%\" >nul 2>&1",

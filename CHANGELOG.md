@@ -3,6 +3,13 @@
 What changed in each release of PSRemotePlayTogether. The section of a version
 becomes the "What's new" part of its release notes (`scripts/ci/release-notes.sh`).
 
+## 0.8.0
+
+- **New: a game computer.** Play on your **Steam Deck**, a **Steam Machine**, a gaming PC, a mini PC, a laptop or a Mac from another computer, as if it were a PlayStation. `psrpt-host`, a small program without a window that comes with the app (next to `PSRemotePlayTogether.exe`, inside the Mac app and the AppImage), runs on it: `psrpt-host install` makes it start with your login (a systemd user unit on Linux and SteamOS, a LaunchAgent on a Mac, Windows' Run entry), `psrpt-host uninstall` takes it out again. Your app finds it on the network next to your consoles, with a drawing of its kind, or by its address (**Add console**).
+- **Paired once with a PIN.** **Pair** on its card: it shows an 8-digit PIN on its screen, or `psrpt-host pair` shows it in a terminal or over SSH (a Steam Deck in Game Mode). The PIN never travels: both sides prove they know it, and each app gets a key of its own. Only paired apps can connect; `psrpt-host apps` lists and removes them.
+- **Played like a console, with friends.** **Play** shows its screen and sound and makes your controller its player 1. On the **Host…** page it stands among the consoles: friends join as they join a PlayStation session, in the app or in a browser, and with **Each their own controller** they are players 2, 3 and 4 there (Xbox controllers through uinput on Linux and SteamOS, ViGEmBus on Windows; on a Mac everybody watches). The game it runs shows on its card and in the room.
+- **Its whole screen or one window.** A game computer shares its whole screen, as a console does (on a Steam Deck in Game Mode, the game screen straight from the system), or one of its windows or screens: **What it shares…** in its card's menu lists what it has. See [docs/game-computer.md](docs/game-computer.md).
+
 ## 0.7.1
 
 - **Every alert is a tall card now.** A resub's or a cheer's message and a reward's text no longer turn the alert into the wide card: they get the same tall card as every other alert, with the viewer's initial and the kind's emblem as a badge on top, the tier as a chip, a resub's months as bars and the words in a bubble below (up to five lines; the last line of a long message is no longer cut in half). In the app's stream and in OBS alike. Very long names get a smaller size and stay on one line.
