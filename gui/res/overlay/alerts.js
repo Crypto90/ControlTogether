@@ -116,7 +116,8 @@ function mix(a, b, t) {
   return `rgb(${c(16)}, ${c(8)}, ${c(0)})`;
 }
 
-/** Who it is about: the viewer's initial with the emblem as a badge, the emblem, or the hype level. */
+/** Who it is about: the viewer's initial with the emblem as a badge, the emblem, or the hype level; the tall
+    card's size (132 px across, CSS .setcard .face). */
 function face(a) {
   const c1 = a.color || '#8c52ff';
   const c2 = a.color2 || '#f0469b';
@@ -125,7 +126,7 @@ function face(a) {
   ring.style.backgroundImage = `linear-gradient(180deg, ${c1}, ${c2})`;
   const inside = el('div', 'inside ' + (a.face || 'initial'));
   if (a.face === 'emblem') {
-    inside.append(icon(a.icon, 104, [c1, c2]));
+    inside.append(icon(a.icon, 78, [c1, c2]));
   } else if (a.face === 'level') {
     inside.append(el('div', 'lvl', 'LEVEL'), el('div', 'lvln', a.level || 1));
   } else {
@@ -136,10 +137,10 @@ function face(a) {
   if ((a.face || 'initial') === 'initial') {
     const badge = el('div', 'badge' + (a.icon === 'star-badge' ? ' star' : ''));
     if (a.icon !== 'star-badge') badge.style.borderColor = c1;
-    badge.append(icon(a.icon, a.icon === 'star-badge' ? 84 : 50, [c1, c2]));
+    badge.append(icon(a.icon, a.icon === 'star-badge' ? 60 : 32, [c1, c2]));
     if (a.icon === 'star-badge' && a.count > 0) {
       const n = el('div', 'n', a.count);
-      if (a.count > 99) n.style.fontSize = '20px';
+      if (a.count > 99) n.style.fontSize = '15px';
       badge.append(n);
     }
     if (a.kind === 'gift' && a.count > 0) badge.append(el('div', 'times', `×${a.count}`));
@@ -183,18 +184,29 @@ function timeBar(a, data, cls, from, to) {
   return time;
 }
 
-/** The kind's own card of "All alerts": its emblem large on top, then what happened. */
+/**
+ * The kind's own card of "All alerts": its emblem large on top, then what happened. An alert with
+ * something to read (a resub's or a cheer's message, a reward's text) is the same tall card with what
+ * the design "Alert on stream" gave it: the viewer's initial in the kind's two colours with the
+ * emblem as its badge, the tier as a chip, the months as bars, the words in a bubble and the second
+ * colour's glow.
+ */
 function setCard(a, data) {
   const c1 = a.color || '#8c52ff';
+  const c2 = a.color2 || '#f0469b';
   const ink = a.ink || '#d8c6ff';
+  const talk = !!a.message;
   const wrap = el('div', 'alert set');
-  const box = el('div', 'setcard');
+  const box = el('div', 'setcard' + (talk ? ' talk' : ''));
   box.style.borderColor = rgba(c1, 0.55);
-  box.style.backgroundImage = `radial-gradient(360px 220px at 50% 0%, ${rgba(c1, a.kind === 'follow' ? 0.22 : 0.28)}, ${rgba(c1, 0)} 75%)`;
+  box.style.backgroundImage = `radial-gradient(360px 220px at 50% 0%, ${rgba(c1, a.kind === 'follow' ? 0.22 : 0.28)}, ${rgba(c1, 0)} 75%)`
+    + (talk ? `, radial-gradient(420px 220px at 100% 100%, ${rgba(c2, 0.16)}, ${rgba(c2, 0)} 70%)` : '');
   box.style.boxShadow = `0 0 50px ${rgba(c1, Math.min(1, 0.3 * halo(style.glow).shadow))}, 0 24px 60px rgba(0,0,0,0.5)`;
 
   const emblem = el('div', 'emblem');
-  if (a.kind === 'hype') {
+  if (talk) {
+    emblem.append(face(a));
+  } else if (a.kind === 'hype') {
     emblem.append(el('div', 'lvl', 'LEVEL'), el('div', 'lvln', a.level || 1));
     emblem.classList.add('level');
   } else {
@@ -223,9 +235,18 @@ function setCard(a, data) {
   }
   box.append(emblem);
 
-  const label = el('div', 'sc-label', a.setLabel || a.label || '');
+  const label = el('div', 'sc-label', (talk ? a.label : a.setLabel || a.label) || '');
   label.style.color = ink;
-  box.append(label);
+  if (talk && a.chip) {
+    const row = el('div', 'sc-labelrow');
+    const chip = el('div', 'sc-chip', a.chip);
+    chip.style.background = rgba(c1, 0.22);
+    chip.style.border = `1px solid ${rgba(c1, 0.6)}`;
+    row.append(label, chip);
+    box.append(row);
+  } else {
+    box.append(label);
+  }
   if (a.big) {
     const big = el('div', 'bigrow');
     const u = el('span', 'u', a.bigUnit || '');
@@ -234,7 +255,9 @@ function setCard(a, data) {
     box.append(big);
   } else if (a.kind !== 'hype') {
     const title = el('div', 'sc-who' + (a.titleGradient ? ' gradient' : ''), a.title || a.name || '');
-    if ((a.title || a.name || '').length > 18 && !a.titleGradient) title.classList.add('long');
+    // Twitch names reach 25 characters: smaller in two steps, so that one stays on one line
+    const n = (a.title || a.name || '').length;
+    if (n > 18 && !a.titleGradient) title.classList.add(n > 22 ? 'longer' : 'long');
     box.append(title);
   }
   if (a.stat) {
@@ -263,7 +286,25 @@ function setCard(a, data) {
     box.append(steps);
   }
   if (!a.stat && a.detail) box.append(el('div', 'sc-line' + (['bits', 'points', 'hype'].includes(a.kind) ? ' strong' : '') + (a.kind === 'bits' ? ' bits' : ''), a.detail));
+  // A resub's months, as bars, beside a viewer's words (the card without them has its ring)
+  if (talk && a.bars > 0) {
+    const bars = el('div', 'sc-bars');
+    for (let i = 0; i < 12; i++) {
+      const b = el('span');
+      if (i < a.bars) b.style.background = mix('#c4a6ff', '#f0469b', i / 12);
+      bars.append(b);
+    }
+    box.append(bars);
+  }
   if (a.note) box.append(el('div', 'sc-note', a.note));
+  // What the viewer wrote, in a bubble that points up at them
+  if (talk) {
+    const say = el('div', 'sc-say' + (a.messageTint ? ' tint' : ''));
+    const bubble = el('div', 'bubble');
+    bubble.append(el('div', 'text', a.message));
+    say.append(el('div', 'tip'), bubble);
+    box.append(say);
+  }
   box.append(timeBar(a, data, 'cardbar', a.bar1 || c1, a.bar2 || c1));
   wrap.append(box);
   if (data.waiting > 0) wrap.append(more(data));
@@ -496,103 +537,7 @@ function backdropElement(a) {
 
 function cardElement(a, data) {
   if (style.skin && style.skin.on) return skinElement(a, data);
-  if (!a.wide) return setCard(a, data);
-  const c1 = a.color || '#8c52ff';
-  const c2 = a.color2 || '#f0469b';
-  const ink = a.ink || '#d8c6ff';
-  const wrap = el('div', 'alert');
-  const frame = el('div', 'frame');
-  frame.style.boxShadow = `0 0 60px ${rgba(c1, Math.min(1, 0.45 * halo(style.glow).shadow))}, 0 30px 80px rgba(0,0,0,0.55)`;
-  const inner = el('div', 'inner');
-  inner.style.backgroundImage = `radial-gradient(700px 300px at 18% 0%, ${rgba(c1, 0.30)}, ${rgba(c1, 0)} 70%), radial-gradient(600px 260px at 100% 100%, ${rgba(c2, 0.18)}, ${rgba(c2, 0)} 70%)`;
-  inner.append(el('div', 'rings'));
-
-  const top = el('div', 'top');
-  const words = el('div', 'words');
-  const labelRow = el('div', 'labelrow');
-  const kind = el('div', 'kind', a.label || '');
-  kind.style.color = ink;
-  labelRow.append(kind);
-  if (a.chip) {
-    const chip = el('div', 'chiprow', a.chip);
-    chip.style.background = rgba(c1, 0.22);
-    chip.style.border = `1px solid ${rgba(c1, 0.6)}`;
-    labelRow.append(chip);
-  }
-  words.append(labelRow);
-
-  if (a.big) {
-    const big = el('div', 'big');
-    const u = el('div', 'u', a.bigUnit || '');
-    u.style.color = ink;
-    big.append(el('div', 'v', a.big), u);
-    words.append(big);
-  } else {
-    const title = el('div', 'title' + (a.titleGradient ? ' gradient' : ''), a.title || a.name || '');
-    if ((a.title || '').length > 28) title.classList.add('long');
-    words.append(title);
-  }
-
-  const detailRow = el('div', 'detailrow');
-  if (a.stat) {
-    const v = el('div', 'stat', a.stat);
-    v.style.color = mix(c1, '#ffffff', 0.35);
-    const u = el('div', 'statunit', a.statUnit || '');
-    u.style.color = ink;
-    detailRow.append(v, u);
-  } else if (a.detail) {
-    detailRow.append(el('div', 'detail' + (a.bars > 0 ? ' short' : ''), a.detail));
-  }
-  if (a.bars > 0) {
-    const bars = el('div', 'bars');
-    for (let i = 0; i < 12; i++) {
-      const b = el('span');
-      if (i < a.bars) b.style.background = mix('#c4a6ff', '#f0469b', i / 12);
-      bars.append(b);
-    }
-    detailRow.append(bars);
-  }
-  if (typeof a.progress === 'number' && a.progress >= 0) {
-    const p = el('div', 'prog');
-    const f = el('div');
-    f.style.width = `${Math.max(6, Math.round(a.progress * 100))}%`;
-    f.style.backgroundImage = `linear-gradient(90deg, ${c1}, ${c2})`;
-    p.append(f);
-    detailRow.append(p);
-  }
-  if (detailRow.childNodes.length) words.append(detailRow);
-  if (typeof a.segments === 'number') {
-    const steps = el('div', 'steps');
-    const level = a.level || 1;
-    const first = Math.max(1, level - 2);
-    for (let i = 0; i < 5; i++) {
-      const step = first + i;
-      const fill = step <= level ? 1 : (step === level + 1 ? a.segments : 0);
-      const s = el('span');
-      const from = mix('#f0469b', '#f5a35a', Math.min(1, i * 0.22));
-      const to = mix('#f36a86', '#f5a35a', Math.min(1, (i + 1) * 0.22));
-      if (fill >= 1) s.style.backgroundImage = `linear-gradient(90deg, ${from}, ${to})`;
-      else if (fill > 0) s.style.backgroundImage = `linear-gradient(90deg, ${from} ${Math.round(fill * 100)}%, rgba(255,255,255,0.10) ${Math.round(fill * 100)}%)`;
-      steps.append(s);
-    }
-    words.append(steps);
-  }
-  if (a.note) words.append(el('div', 'note', a.note));
-  top.append(face(a), words);
-  inner.append(top);
-
-  if (a.message) {
-    const say = el('div', 'say' + (a.messageTint ? ' tint' : ''));
-    say.append(el('div', 'tip'), el('div', 'text', a.message));
-    inner.append(say);
-  }
-
-  inner.append(timeBar(a, data, 'timebar'));
-
-  frame.append(inner);
-  wrap.append(frame);
-  if (data.waiting > 0) wrap.append(more(data));
-  return wrap;
+  return setCard(a, data);
 }
 
 // ------------------------------------------------------------------ coming and going
@@ -636,9 +581,9 @@ function extras(s) {
   s.wrap.prepend(s.halo, s.ghosts[0], s.ghosts[1]);
   s.wrap.append(s.scan);
   s.dyn = s.wrap.dyn || null;
-  s.title = s.dyn ? null : s.wrap.querySelector(s.a.big ? '.big .v, .bigrow .v' : '.title, .sc-who');
+  s.title = s.dyn ? null : s.wrap.querySelector(s.a.big ? '.bigrow .v' : '.sc-who');
   s.text = s.dyn ? ((s.dyn.main[0] && s.dyn.main[0].it.text) || '') : mainText(s.a);
-  s.radius = s.dyn ? s.dyn.lay.radius : (s.a.wide ? 44 : 30);
+  s.radius = s.dyn ? s.dyn.lay.radius : 30;
   s.typed = null;
   s.boxKey = '';
 }

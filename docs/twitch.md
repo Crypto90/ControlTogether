@@ -62,10 +62,12 @@ switch, sound (the app's, none, or an own file), volume, time on screen, minimum
 subs, bits, raid viewers, charity amount), **Test** (also heard here). On top: one level
 and a switch for all sounds; **Wait during Be right back**; hidden words.
 
-- **Cards**: an alert with something to read (a resub's or a cheer's message, a reward's
-  text) is the wide card of the design "Alert on stream"; every other alert is its kind's
-  own card of "All alerts", with its emblem and colour (`gui/src/qml/scenes/StreamAlert.qml`,
-  for OBS `gui/res/overlay/alerts.js`, `http://localhost:9412/alerts`).
+- **Cards**: every alert is its kind's own tall card of "All alerts", with its emblem and
+  colour, 440 px wide. One with something to read (a resub's or a cheer's message, a
+  reward's text) shows the viewer's initial with the kind's emblem as a badge, the tier as a
+  chip, a resub's months as bars and the words in a bubble below, up to five lines
+  (`gui/src/qml/scenes/StreamAlert.qml`, for OBS `gui/res/overlay/alerts.js`,
+  `http://localhost:9412/alerts`).
 - **A look dresses them**: the look of the stream scenes (**Settings → Stream scenes →
   Look**) gives the cards its colours and may bring its own alert sounds, how cards come and
   go and what flies around them, in the app's stream and in OBS alike (see

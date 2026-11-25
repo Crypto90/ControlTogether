@@ -615,8 +615,9 @@ void LiveAlerts::Push(const QString &kind, QVariantMap d)
 	d["icon"] = QString::fromLatin1(k->icon);
 	d["face"] = QString::fromLatin1(k->face);
 	d["emblem"] = QString::fromLatin1(k->emblem);
-	// Something to read (a resub's or a cheer's message, a reward's text): the wide card of
-	// "Alert on stream"; everything else: the kind's own card of "All alerts"
+	// Something to read (a resub's or a cheer's message, a reward's text): the kind's own tall card
+	// of "All alerts" with the viewer's face, chip, bars and the words in a bubble (StreamAlert.qml,
+	// alerts.js); a look's skin lays out its own (AlertMotion.js, skinLayout()).
 	d["wide"] = !d.value("message").toString().isEmpty();
 	d["seconds"] = std::clamp(map.value(kind + QStringLiteral("_seconds")).toInt(), 2, 30);
 	const QString who = d.value("name").toString();

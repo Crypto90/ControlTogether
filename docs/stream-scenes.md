@@ -225,7 +225,7 @@ the look's colours.
 
   | Field | Values | Default |
   |---|---|---|
-  | `layout` | `card` (980 wide, icon 176 on the left), `banner` (1240, icon 150), `plaque` (760, icon 200 on top), `badge` (a 300 px medallion over the top third of a 760 px strip that holds the label, the name, the detail line and the bar; a viewer's message below it), `screen` (1000, a window: the label in its title bar, `pad[0]` high) | `card` |
+  | `layout` | `plaque` (760, icon 200 on top), `badge` (a 300 px medallion over the top third of a 760 px strip that holds the label, the name, the detail line and the bar; a viewer's message below it), and the wide ones `card` (980 wide, icon 176 on the left), `banner` (1240, icon 150), `screen` (1000, a window: the label in its title bar, `pad[0]` high). The project's looks use only the tall `plaque` and `badge` | `plaque` |
   | `frame` | `slice` (insets in image px), `pad` (content insets in drawn px), `scale` 0.25–1 (0.5: art drawn at 2×), `edges` `stretch` or `round` (repeats a pattern a whole number of times) | 48, 36, 0.5, `stretch` |
   | `texture` | `opacity` 0–1, `scale` 0.25–1 | 0.35, the frame's scale |
   | `font` | `label`, `name`, `message`: which texts take the face | true, true, false |

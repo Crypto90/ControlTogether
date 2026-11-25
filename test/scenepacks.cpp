@@ -530,7 +530,7 @@ int main(int argc, char **argv)
 		x["alerts"] = QJsonObject { { "skin", bad } };
 		Check("a skin with values not known is read", Read(x, &pack).isEmpty(), Read(x));
 		const QVariantMap b = pack.alerts.value("skin").toMap();
-		Check("... its layout and frame fall back, numbers are held in range", b.value("layout") == "card"
+		Check("... its layout and frame fall back, numbers are held in range", b.value("layout") == "plaque"
 			&& b.value("frame").toMap().value("slice").toList() == QVariantList({ 48, 48, 48, 48 })
 			&& b.value("frame").toMap().value("pad").toList() == QVariantList({ 12, 12, 12, 12 })
 			&& qAbs(b.value("frame").toMap().value("scale").toDouble() - 1.0) < 1e-9
@@ -610,7 +610,7 @@ int main(int argc, char **argv)
 			&& none.value("card").toMap().value("panel") == "#120f27" && none.value("entrance") == "slide");
 		const QVariantMap before = scenepacks::ResolvedAlertStyle(scenepacks::Look(folder, "old-look"));
 		Check("an older look has no skin", !before.value("skin").toMap().value("on").toBool() && before.value("look").toBool()
-			&& before.value("skin").toMap().value("layout") == "card",
+			&& before.value("skin").toMap().value("layout") == "plaque",
 			QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(before.value("skin").toMap())).toJson(QJsonDocument::Compact)).left(400));
 	}
 

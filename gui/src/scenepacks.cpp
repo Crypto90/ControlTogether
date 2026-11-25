@@ -221,7 +221,9 @@ QVariantMap SkinStyle(const QJsonValue &skin)
 	QVariantMap s;
 	// Cleaning a cleaned one again keeps what it was (pack.json holds it cleaned)
 	s["given"] = skin.isObject() && o.value("given").toBool(true);
-	s["layout"] = Choice(o, "layout", SkinLayouts(), SkinLayouts().first());
+	// Every alert is a tall card unless the skin asks for another shape: without a layout, or with one
+	// not known, the plaque (AlertMotion.js, skinLayout())
+	s["layout"] = Choice(o, "layout", SkinLayouts(), QStringLiteral("plaque"));
 	const QJsonObject frame = o.value("frame").toObject();
 	s["frame"] = QVariantMap { { "slice", Insets(frame.value("slice"), 48, kMaxSkinFrameSide / 2) }, { "pad", Insets(frame.value("pad"), 36, 240) },
 		{ "scale", Number(frame, "scale", 0.5, 0.25, 1.0) }, { "edges", Choice(frame, "edges", { "stretch", "round" }, "stretch") } };

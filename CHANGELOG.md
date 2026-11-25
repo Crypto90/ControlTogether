@@ -5,6 +5,7 @@ becomes the "What's new" part of its release notes (`scripts/ci/release-notes.sh
 
 ## 0.7.1
 
+- **Every alert is a tall card now.** A resub's or a cheer's message and a reward's text no longer turn the alert into the wide card: they get the same tall card as every other alert, with the viewer's initial and the kind's emblem as a badge on top, the tier as a chip, a resub's months as bars and the words in a bubble below (up to five lines; the last line of a long message is no longer cut in half). In the app's stream and in OBS alike. Very long names get a smaller size and stay on one line.
 - **The Host page's Room size no longer breaks out of its box.** From three players on, the + button slid out of the card next to **Who controls**; the number and its buttons now share the line with **Room size**, and "You and up to … friends" sits below.
 
 ## 0.7.0

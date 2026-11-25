@@ -8,11 +8,12 @@ import "../controls" as C
 import "AlertMotion.js" as M
 
 // The alert on top of the stream (Chiaki.alerts.current), 1920 x 1080 like the scenes, at
-// the top centre with "N more coming up" under it. An alert with something to read (a
-// resub's or a cheer's message, a reward's text) is the wide card of the design "Alert on
-// stream"; every other one is its kind's own card of "All alerts", with its emblem and
-// colour. The same cards are the OBS page /alerts (res/overlay/alerts.js). Names and
-// messages come from viewers: plain text only.
+// the top centre with "N more coming up" under it. Every alert is its kind's own tall card of
+// "All alerts", with its emblem and colour; one with something to read (a resub's or a cheer's
+// message, a reward's text) has on it what the design "Alert on stream" gave it: the viewer's
+// initial with the emblem as a badge, the tier chip, the months as bars, the words in a bubble.
+// The same cards are the OBS page /alerts (res/overlay/alerts.js). Names and messages come
+// from viewers: plain text only.
 //
 // A look dresses them (docs/stream-scenes.md, "Alerts in a look"; Chiaki.alerts.style): the
 // card's colours, how it comes and goes, and what flies around it. How they move is
@@ -190,8 +191,8 @@ Item {
     readonly property color c2: a.color2 || "#f0469b"
     readonly property color ink: a.ink || "#d8c6ff"
     readonly property string face: a.face || "initial"
-    /** The wide card ("Alert on stream"), or the kind's own card ("All alerts"). */
-    readonly property bool wide: !!a.wide
+    /** Something to read on the card: the viewer's face, chip, bars and bubble join the kind's own card. */
+    readonly property bool talk: !!a.message
 
     FontLoader {
         id: jakarta
@@ -750,11 +751,11 @@ Item {
 
     Item {
         id: card
-        x: root.engine ? (1920 - root.lay.w) / 2 : (root.wide ? 470 : (1920 - 440) / 2)
+        x: root.engine ? (1920 - root.lay.w) / 2 : (1920 - 440) / 2
         // A skin may ask for room above the card (margin.top)
         y: root.engine ? M.skinTop(root.style) : 64
-        width: root.engine ? root.lay.w : (root.wide ? 980 : 440)
-        height: root.engine ? root.lay.h : (root.wide ? frame.height : setFrame.height)
+        width: root.engine ? root.lay.w : 440
+        height: root.engine ? root.lay.h : setFrame.height
         visible: root.up
         opacity: root.cs.o
         transform: [
@@ -831,457 +832,17 @@ Item {
                 x: (index === 0 ? -1 : 1) * root.cs.ghost
                 width: card.width
                 height: card.height
-                radius: root.engine ? root.lay.radius : (root.wide ? 44 : 30)
+                radius: root.engine ? root.lay.radius : 30
                 color: root.alpha(index === 0 ? root.frame0 : root.frame2, 0.85)
                 opacity: root.cs.ghost > 0 ? 0.6 : 0
                 visible: root.cs.ghost > 0
             }
         }
 
-        // The gradient frame of the design, with a glow in the kind's colour
-        Rectangle {
-            id: frame
-            visible: root.wide && !root.engine
-            width: parent.width
-            height: body.implicitHeight + 40 + 34 + 6
-            radius: 44
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: root.frame0 }
-                GradientStop { position: 0.38; color: root.frame1 }
-                GradientStop { position: 0.72; color: root.frame2 }
-                GradientStop { position: 1.0; color: root.frame3 }
-            }
-            layer.enabled: true
-            layer.effect: MultiEffect {
-                shadowEnabled: true
-                shadowColor: root.alpha(root.c1, Math.min(1, 0.42 * root.halo.shadow))
-                shadowBlur: 1.0
-                shadowScale: 1.04
-                shadowVerticalOffset: 10
-            }
-
-            Rectangle {
-                id: inner
-                anchors.fill: parent
-                anchors.margins: 3
-                radius: 41
-                color: root.panel
-                clip: true
-
-                // Glows in the kind's two colours (the design's radial gradients)
-                Glow {
-                    x: 176 - 700
-                    y: -700
-                    size: 1400
-                    squash: 300 / 700
-                    color: root.alpha(root.c1, 0.30)
-                }
-                Glow {
-                    x: parent.width - 600
-                    y: parent.height - 600
-                    size: 1200
-                    squash: 260 / 600
-                    color: root.alpha(root.c2, 0.18)
-                }
-
-                // The two rings of the app's icon, faint, in the corner
-                Shape {
-                    x: parent.width - 270
-                    y: -20
-                    opacity: 0.12
-                    ShapePath {
-                        strokeColor: "white"
-                        strokeWidth: 16
-                        fillColor: "transparent"
-                        PathAngleArc { centerX: 110; centerY: 100; radiusX: 78; radiusY: 78; startAngle: 0; sweepAngle: 360 }
-                    }
-                    ShapePath {
-                        strokeColor: "white"
-                        strokeWidth: 16
-                        fillColor: "transparent"
-                        PathAngleArc { centerX: 196; centerY: 100; radiusX: 78; radiusY: 78; startAngle: 0; sweepAngle: 360 }
-                    }
-                }
-
-                Column {
-                    id: body
-                    x: 48
-                    y: 40
-                    width: parent.width - 96
-                    spacing: 24
-
-                    Row {
-                        width: parent.width
-                        spacing: 36
-
-                        // Who it is about: the viewer's initial with the emblem as a badge,
-                        // the emblem itself, or the hype train's level
-                        Item {
-                            id: faceBox
-                            width: 176
-                            height: 176
-
-                            Rectangle {
-                                anchors.fill: parent
-                                radius: 88
-                                gradient: Gradient {
-                                    orientation: Gradient.Vertical
-                                    GradientStop { position: 0.0; color: root.c1 }
-                                    GradientStop { position: 1.0; color: root.c2 }
-                                }
-
-                                Rectangle {
-                                    anchors.fill: parent
-                                    anchors.margins: 6
-                                    radius: width / 2
-                                    gradient: Gradient {
-                                        GradientStop { position: 0.0; color: root.face === "initial" ? root.faceA : root.emblemA }
-                                        GradientStop { position: 1.0; color: root.face === "initial" ? root.faceB : root.panel }
-                                    }
-
-                                    T {
-                                        visible: root.face === "initial"
-                                        anchors.centerIn: parent
-                                        text: root.a.initial || "?"
-                                        font.pixelSize: 76
-                                        color: root.letter
-                                    }
-
-                                    Icon {
-                                        visible: root.face === "emblem"
-                                        anchors.centerIn: parent
-                                        name: root.face === "emblem" ? (root.a.icon || "") : ""
-                                        size: 104
-                                    }
-
-                                    Column {
-                                        visible: root.face === "level"
-                                        anchors.centerIn: parent
-                                        spacing: 4
-                                        T {
-                                            anchors.horizontalCenter: parent.horizontalCenter
-                                            font.pixelSize: 18
-                                            font.letterSpacing: 18 * 0.2
-                                            color: "#ffd6e8"
-                                            text: qsTr("LEVEL")
-                                        }
-                                        C.GradientText {
-                                            anchors.horizontalCenter: parent.horizontalCenter
-                                            from: "#f0469b"
-                                            to: "#f5b942"
-                                            font.family: root.family
-                                            font.pixelSize: 76
-                                            font.weight: Font.ExtraBold
-                                            font.letterSpacing: -3
-                                            text: root.a.level || 1
-                                        }
-                                    }
-                                }
-                            }
-
-                            // The badge: the sub star with the months, or the kind's emblem on a dark disc
-                            Item {
-                                visible: root.face === "initial"
-                                x: parent.width - 70
-                                y: parent.height - 78
-                                width: 84
-                                height: 84
-
-                                Rectangle {
-                                    visible: root.a.icon !== "star-badge"
-                                    anchors.fill: parent
-                                    radius: 42
-                                    color: root.panel
-                                    border.width: 4
-                                    border.color: root.c1
-                                }
-                                Icon {
-                                    anchors.centerIn: parent
-                                    name: root.face === "initial" ? (root.a.icon || "") : ""
-                                    size: root.a.icon === "star-badge" ? 84 : 50
-                                }
-                                T {
-                                    visible: root.a.icon === "star-badge" && (root.a.count || 0) > 0
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    y: 22
-                                    font.pixelSize: (root.a.count || 0) > 99 ? 20 : 28
-                                    text: root.a.count || ""
-                                }
-                                // Gifts: how many
-                                Rectangle {
-                                    visible: root.a.kind === "gift" && (root.a.count || 0) > 0
-                                    x: parent.width - width + 18
-                                    y: -16
-                                    height: 38
-                                    width: giftCount.implicitWidth + 22
-                                    radius: 19
-                                    color: root.times
-                                    border.width: 3
-                                    border.color: root.panel
-                                    T {
-                                        id: giftCount
-                                        anchors.centerIn: parent
-                                        color: root.timesInk
-                                        font.pixelSize: 22
-                                        text: "×" + (root.a.count || 0)
-                                    }
-                                }
-                            }
-                        }
-
-                        Column {
-                            width: parent.width - 176 - 36
-                            anchors.verticalCenter: faceBox.verticalCenter
-                            spacing: 10
-
-                            Row {
-                                spacing: 14
-                                T {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: root.a.label || ""
-                                    font.pixelSize: 22
-                                    font.letterSpacing: 22 * 0.24
-                                    font.capitalization: Font.AllUppercase
-                                    color: root.ink
-                                }
-                                Rectangle {
-                                    visible: !!root.a.chip
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    height: 34
-                                    width: chipText.implicitWidth + 28
-                                    radius: 17
-                                    color: root.alpha(root.c1, 0.22)
-                                    border.width: 1
-                                    border.color: root.alpha(root.c1, 0.6)
-                                    T {
-                                        id: chipText
-                                        anchors.centerIn: parent
-                                        text: root.a.chip || ""
-                                        font.pixelSize: 18
-                                        color: root.letter
-                                    }
-                                }
-                            }
-
-                            // The big line: bits, a reward, a question, or the viewer's name
-                            Row {
-                                visible: !!root.a.big
-                                spacing: 14
-                                T {
-                                    id: bigText
-                                    text: root.a.big ? root.shownMain : ""
-                                    font.pixelSize: 92
-                                    font.letterSpacing: -3
-                                    color: "#ffd27a"
-                                }
-                                T {
-                                    anchors.baseline: bigText.baseline
-                                    text: root.a.bigUnit || ""
-                                    font.pixelSize: 30
-                                    color: root.ink
-                                }
-                            }
-                            T {
-                                visible: !root.a.big && !root.a.titleGradient
-                                width: parent.width
-                                text: root.shownMain
-                                font.pixelSize: (root.a.title || "").length > 28 ? 56 : 92
-                                font.letterSpacing: -3
-                                lineHeight: 0.98
-                                wrapMode: Text.WordWrap
-                                maximumLineCount: 2
-                            }
-                            C.GradientText {
-                                visible: !!root.a.titleGradient
-                                width: Math.min(implicitWidth, parent.width)
-                                from: root.grad0
-                                to: root.grad1
-                                font.family: root.family
-                                font.pixelSize: 92
-                                font.weight: Font.ExtraBold
-                                font.letterSpacing: -3
-                                text: root.a.titleGradient ? root.shownMain : ""
-                            }
-
-                            Row {
-                                spacing: 16
-                                topPadding: 4
-
-                                // A number: raid viewers, a donation
-                                T {
-                                    id: statText
-                                    visible: !!root.a.stat
-                                    text: root.a.stat || ""
-                                    font.pixelSize: 44
-                                    color: Qt.lighter(root.c1, 1.25)
-                                }
-                                T {
-                                    visible: !!root.a.stat
-                                    anchors.baseline: statText.baseline
-                                    width: Math.min(implicitWidth, 560)
-                                    text: root.a.statUnit || ""
-                                    font.pixelSize: 22
-                                    font.weight: Font.Bold
-                                    color: root.ink
-                                }
-                                T {
-                                    visible: text.length > 0 && !root.a.stat
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: Math.min(implicitWidth, (root.a.bars || 0) > 0 ? 420 : 640)
-                                    text: root.a.detail || ""
-                                    font.pixelSize: 26
-                                    font.weight: Font.Bold
-                                    color: root.body
-                                }
-
-                                // A resub's months, as bars
-                                Row {
-                                    visible: (root.a.bars || 0) > 0
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    spacing: 5
-                                    Repeater {
-                                        model: 12
-                                        Rectangle {
-                                            required property int index
-                                            width: 14
-                                            height: 22
-                                            radius: 4
-                                            color: index < (root.a.bars || 0) ? Qt.tint("#c4a6ff", Qt.rgba(240 / 255, 70 / 255, 155 / 255, index / 12)) : Qt.rgba(1, 1, 1, 0.10)
-                                        }
-                                    }
-                                }
-
-                                // A goal's progress
-                                Rectangle {
-                                    visible: root.a.progress !== undefined && root.a.progress >= 0
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: 260
-                                    height: 16
-                                    radius: 8
-                                    color: Qt.rgba(1, 1, 1, 0.10)
-                                    Rectangle {
-                                        width: Math.max(16, parent.width * (root.a.progress || 0))
-                                        height: parent.height
-                                        radius: 8
-                                        gradient: Gradient {
-                                            orientation: Gradient.Horizontal
-                                            GradientStop { position: 0.0; color: root.c1 }
-                                            GradientStop { position: 1.0; color: root.c2 }
-                                        }
-                                    }
-                                }
-                            }
-
-                            // A hype train's five steps
-                            Row {
-                                id: steps
-                                visible: root.a.segments !== undefined
-                                spacing: 6
-                                readonly property int level: root.a.level || 1
-                                readonly property int first: Math.max(1, level - 2)
-                                Repeater {
-                                    model: 5
-                                    Rectangle {
-                                        required property int index
-                                        readonly property int step: steps.first + index
-                                        readonly property real fill: step <= steps.level ? 1 : (step === steps.level + 1 ? (root.a.segments || 0) : 0)
-                                        width: 96
-                                        height: 16
-                                        radius: 8
-                                        color: Qt.rgba(1, 1, 1, 0.10)
-                                        clip: true
-                                        Rectangle {
-                                            visible: parent.fill > 0
-                                            width: Math.max(16, parent.width * parent.fill)
-                                            height: 16
-                                            radius: 8
-                                            gradient: Gradient {
-                                                orientation: Gradient.Horizontal
-                                                GradientStop { position: 0; color: Qt.tint("#f0469b", Qt.rgba(245 / 255, 165 / 255, 90 / 255, index * 0.22)) }
-                                                GradientStop { position: 1; color: Qt.tint("#f36a86", Qt.rgba(245 / 255, 165 / 255, 90 / 255, (index + 1) * 0.22)) }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            T {
-                                visible: !!root.a.note
-                                text: root.a.note || ""
-                                font.pixelSize: 22
-                                font.weight: Font.DemiBold
-                                color: root.soft
-                            }
-                        }
-                    }
-
-                    // What the viewer wrote
-                    Item {
-                        visible: !!root.a.message
-                        x: 212
-                        width: parent.width - 212
-                        height: bubble.height
-
-                        Rectangle {
-                            x: 34
-                            y: -9
-                            width: 20
-                            height: 20
-                            rotation: 45
-                            radius: 3
-                            color: bubble.color
-                        }
-
-                        Rectangle {
-                            id: bubble
-                            width: parent.width
-                            height: messageText.implicitHeight + 40
-                            radius: 24
-                            color: root.a.messageTint ? root.bubbleTint : root.bubble
-
-                            T {
-                                id: messageText
-                                x: 28
-                                y: 20
-                                width: parent.width - 56
-                                wrapMode: Text.WordWrap
-                                maximumLineCount: 3
-                                lineHeight: 1.1
-                                text: root.a.message || ""
-                                font.pixelSize: 30
-                                font.weight: Font.DemiBold
-                            }
-                        }
-                    }
-
-                    // How long it stays
-                    Rectangle {
-                        width: parent.width
-                        height: 6
-                        radius: 3
-                        color: Qt.rgba(1, 1, 1, 0.08)
-
-                        Rectangle {
-                            width: parent.width * (Chiaki.alerts && root.phase !== "out" ? Chiaki.alerts.left : 0)
-                            height: 6
-                            radius: 3
-                            gradient: Gradient {
-                                orientation: Gradient.Horizontal
-                                GradientStop { position: 0.0; color: root.timebar0 }
-                                GradientStop { position: 0.45; color: root.timebar1 }
-                                GradientStop { position: 1.0; color: root.timebar2 }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
         // The kind's own card of "All alerts": its emblem large on top, then what happened
         Rectangle {
             id: setFrame
-            visible: !root.wide && !root.engine
+            visible: !root.engine
             width: 440
             height: setColumn.implicitHeight + 24 + 26
             radius: 30
@@ -1307,6 +868,15 @@ Item {
                     squash: 220 / 360
                     color: root.alpha(root.c1, root.a.kind === "follow" ? 0.22 : 0.28)
                 }
+                // With a viewer's words: the second colour's glow from below
+                Glow {
+                    visible: root.talk
+                    x: parent.width - 420
+                    y: parent.height - 220
+                    size: 840
+                    squash: 220 / 420
+                    color: root.alpha(root.c2, 0.16)
+                }
             }
 
             Column {
@@ -1321,8 +891,76 @@ Item {
                     width: parent.width
                     height: 132
 
+                    // With a viewer's words: their initial in the kind's two colours, the emblem as its badge
+                    Item {
+                        visible: root.talk
+                        anchors.centerIn: parent
+                        width: 132
+                        height: 132
+
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: 66
+                            gradient: Gradient {
+                                GradientStop { position: 0.0; color: root.c1 }
+                                GradientStop { position: 1.0; color: root.c2 }
+                            }
+                            Rectangle {
+                                anchors.fill: parent
+                                anchors.margins: 5
+                                radius: width / 2
+                                gradient: Gradient {
+                                    GradientStop { position: 0.0; color: root.face === "initial" ? root.faceA : root.emblemA }
+                                    GradientStop { position: 1.0; color: root.face === "initial" ? root.faceB : root.panel }
+                                }
+                                T {
+                                    visible: root.face === "initial"
+                                    anchors.centerIn: parent
+                                    text: root.a.initial || "?"
+                                    font.pixelSize: 58
+                                    color: root.letter
+                                }
+                                Icon {
+                                    visible: root.face === "emblem"
+                                    anchors.centerIn: parent
+                                    name: root.talk && root.face === "emblem" ? (root.a.icon || "") : ""
+                                    size: 78
+                                }
+                            }
+                        }
+
+                        // The badge: the sub star with the months, or the kind's emblem on a dark disc
+                        Item {
+                            visible: root.face === "initial"
+                            x: parent.width - 50
+                            y: parent.height - 56
+                            width: 60
+                            height: 60
+                            Rectangle {
+                                visible: root.a.icon !== "star-badge"
+                                anchors.fill: parent
+                                radius: 30
+                                color: root.panel
+                                border.width: 3
+                                border.color: root.c1
+                            }
+                            Icon {
+                                anchors.centerIn: parent
+                                name: root.talk && root.face === "initial" ? (root.a.icon || "") : ""
+                                size: root.a.icon === "star-badge" ? 60 : 32
+                            }
+                            T {
+                                visible: root.a.icon === "star-badge" && (root.a.count || 0) > 0
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                y: 15
+                                font.pixelSize: (root.a.count || 0) > 99 ? 15 : 20
+                                text: root.a.count || ""
+                            }
+                        }
+                    }
+
                     Column {
-                        visible: root.a.kind === "hype"
+                        visible: root.a.kind === "hype" && !root.talk
                         anchors.centerIn: parent
                         spacing: 12
                         T {
@@ -1346,7 +984,7 @@ Item {
 
                     Icon {
                         id: bigEmblem
-                        visible: root.a.kind !== "hype"
+                        visible: root.a.kind !== "hype" && !root.talk
                         anchors.centerIn: parent
                         // The kinds without an emblem of their own in the design show their element's icon
                         size: String(root.a.emblem || "").endsWith("-big") ? 132 : 104
@@ -1355,7 +993,7 @@ Item {
 
                     // A resub: how far into the year of months, as a ring
                     Shape {
-                        visible: root.a.kind === "resub"
+                        visible: root.a.kind === "resub" && !root.talk
                         x: (parent.width - 132) / 2
                         width: 132
                         height: 132
@@ -1373,7 +1011,7 @@ Item {
 
                     // The number on a sub's star, a resub's months
                     T {
-                        visible: (root.a.kind === "sub" || root.a.kind === "resub") && (root.a.count || 0) > 0
+                        visible: (root.a.kind === "sub" || root.a.kind === "resub") && (root.a.count || 0) > 0 && !root.talk
                         anchors.horizontalCenter: parent.horizontalCenter
                         y: root.a.kind === "sub" ? 46 : 47
                         font.pixelSize: (root.a.count || 0) > 99 ? 24 : 30
@@ -1382,7 +1020,7 @@ Item {
 
                     // Gift subs: how many
                     Rectangle {
-                        visible: root.a.kind === "gift" && (root.a.count || 0) > 0
+                        visible: root.a.kind === "gift" && (root.a.count || 0) > 0 && !root.talk
                         x: parent.width / 2 + 66 + 10 - width
                         y: 0
                         height: 44
@@ -1400,13 +1038,48 @@ Item {
                 }
 
                 T {
+                    visible: !root.talk || !root.a.chip
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     font.pixelSize: 16
                     font.letterSpacing: 16 * 0.22
                     font.capitalization: Font.AllUppercase
                     color: root.ink
-                    text: root.a.setLabel || root.a.label || ""
+                    text: (root.talk ? root.a.label : (root.a.setLabel || root.a.label)) || ""
+                }
+                // With a viewer's words: the label and the tier as a chip beside it
+                Row {
+                    visible: root.talk && !!root.a.chip
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    spacing: 10
+                    T {
+                        id: talkLabel
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.min(implicitWidth, setColumn.width - talkChip.width - 10)
+                        elide: Text.ElideRight
+                        font.pixelSize: 16
+                        font.letterSpacing: 16 * 0.22
+                        font.capitalization: Font.AllUppercase
+                        color: root.ink
+                        text: root.a.label || ""
+                    }
+                    Rectangle {
+                        id: talkChip
+                        anchors.verticalCenter: parent.verticalCenter
+                        height: 26
+                        width: chipLabel.implicitWidth + 20
+                        radius: 13
+                        color: root.alpha(root.c1, 0.22)
+                        border.width: 1
+                        border.color: root.alpha(root.c1, 0.6)
+                        T {
+                            id: chipLabel
+                            anchors.centerIn: parent
+                            font.pixelSize: 14
+                            color: root.letter
+                            text: root.a.chip || ""
+                        }
+                    }
                 }
 
                 // Bits: how many
@@ -1437,7 +1110,9 @@ Item {
                     wrapMode: Text.WordWrap
                     maximumLineCount: 2
                     lineHeight: 1.05
-                    font.pixelSize: (root.a.title || root.a.name || "").length > 18 ? 30 : 40
+                    // Twitch names reach 25 characters: smaller in two steps, so that one stays on one line
+                    readonly property int chars: (root.a.title || root.a.name || "").length
+                    font.pixelSize: chars > 22 ? 25 : chars > 18 ? 30 : 40
                     font.letterSpacing: -0.8
                     text: root.shownMain
                 }
@@ -1451,7 +1126,7 @@ Item {
                     font.pixelSize: 44
                     font.weight: Font.ExtraBold
                     font.letterSpacing: -0.9
-                    text: root.a.titleGradient && !root.wide ? root.shownMain : ""
+                    text: root.a.titleGradient ? root.shownMain : ""
                 }
 
                 // A number: raid viewers, a donation
@@ -1522,6 +1197,24 @@ Item {
                     color: strong ? root.cardInk : root.soft
                     text: root.a.detail || ""
                 }
+                // A resub's months, as bars, beside a viewer's words (the card without them has its ring)
+                Row {
+                    visible: root.talk && (root.a.bars || 0) > 0
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    spacing: 4
+                    topPadding: 2
+                    Repeater {
+                        model: 12
+                        Rectangle {
+                            required property int index
+                            width: 12
+                            height: 18
+                            radius: 3
+                            color: index < (root.a.bars || 0) ? Qt.tint("#c4a6ff", Qt.rgba(240 / 255, 70 / 255, 155 / 255, index / 12)) : Qt.rgba(1, 1, 1, 0.10)
+                        }
+                    }
+                }
+
                 T {
                     visible: !!root.a.note
                     width: parent.width
@@ -1530,6 +1223,45 @@ Item {
                     font.weight: Font.DemiBold
                     color: root.soft
                     text: root.a.note || ""
+                }
+
+                // What the viewer wrote: a bubble pointing up at them, five lines at most
+                Item {
+                    visible: root.talk
+                    width: parent.width
+                    height: visible ? talkBubble.height + 10 : 0
+
+                    Rectangle {
+                        x: (parent.width - width) / 2
+                        y: 10 - 8
+                        width: 18
+                        height: 18
+                        rotation: 45
+                        radius: 3
+                        color: talkBubble.color
+                    }
+                    Rectangle {
+                        id: talkBubble
+                        y: 10
+                        width: parent.width
+                        height: talkText.implicitHeight + 28
+                        radius: 20
+                        color: root.a.messageTint ? root.bubbleTint : root.bubble
+                        T {
+                            id: talkText
+                            x: 18
+                            y: 14
+                            width: parent.width - 36
+                            horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 5
+                            elide: Text.ElideRight
+                            lineHeight: 1.12
+                            font.pixelSize: 22
+                            font.weight: Font.DemiBold
+                            text: root.talk ? (root.a.message || "") : ""
+                        }
+                    }
                 }
 
                 Item { width: 1; height: 10 }

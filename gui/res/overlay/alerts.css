@@ -32,7 +32,7 @@
   position: absolute;
   left: 470px;
   top: 24px;
-  width: 980px;
+  width: 980px; /* a look's skin sets its own; the app's own cards are .alert.set */
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -54,64 +54,13 @@
   background-image: linear-gradient(180deg, rgba(255,255,255,0), #ffffff 18%, var(--a-frame-0) 50%, #ffffff 82%, rgba(255,255,255,0));
   box-shadow: 0 0 22px 4px rgba(var(--a-frame-0-rgb), 0.6); }
 
-.frame { width: 980px; box-sizing: border-box; padding: 3px; border-radius: 44px; background-image: linear-gradient(120deg, var(--a-frame-0) 0%, var(--a-frame-1) 38%, var(--a-frame-2) 72%, var(--a-frame-3) 100%); }
-.inner { position: relative; overflow: hidden; border-radius: 41px; background-color: var(--a-panel); padding: 40px 48px 34px; display: flex; flex-direction: column; gap: 24px; }
-/* The two rings of the app's icon, faint, in the corner */
-.inner .rings { position: absolute; right: -30px; top: -20px; width: 300px; height: 200px; opacity: 0.12; pointer-events: none;
-  background: radial-gradient(circle at 110px 100px, transparent 70px, #fff 70px, #fff 86px, transparent 86px),
-              radial-gradient(circle at 196px 100px, transparent 70px, #fff 70px, #fff 86px, transparent 86px); }
-.top { position: relative; display: flex; align-items: center; gap: 36px; }
-
-.face { position: relative; width: 176px; height: 176px; flex-shrink: 0; }
-.ring { width: 176px; height: 176px; box-sizing: border-box; padding: 6px; border-radius: 88px; }
-.inside { width: 164px; height: 164px; border-radius: 82px; display: flex; align-items: center; justify-content: center; }
-.inside.initial { background-image: linear-gradient(160deg, var(--a-face-a), var(--a-face-b)); font-size: 76px; font-weight: 800; color: var(--a-letter); }
-.inside.emblem, .inside.level { background-image: linear-gradient(160deg, var(--a-emblem-a), var(--a-panel)); }
-.inside.level { flex-direction: column; gap: 4px; }
-.inside .lvl { font-size: 18px; font-weight: 800; letter-spacing: 0.2em; color: #ffd6e8; }
-.inside .lvln { font-size: 76px; line-height: 0.9; font-weight: 800; letter-spacing: -0.04em; background-image: linear-gradient(90deg, #f0469b, #f5b942); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.badge { position: absolute; right: -14px; bottom: -6px; width: 84px; height: 84px; box-sizing: border-box; border-radius: 42px; background: var(--a-panel); border: 4px solid; display: flex; align-items: center; justify-content: center; }
-.badge.star { background: none; border: none; }
-.badge.star img { position: absolute; left: 0; top: 0; }
-.badge .n { position: absolute; left: 0; top: 20px; width: 84px; text-align: center; font-size: 28px; font-weight: 800; color: #ffffff; }
-.badge .times { position: absolute; right: -18px; top: -16px; height: 38px; padding: 0 11px; box-sizing: border-box; border-radius: 19px; background: var(--a-times); border: 3px solid var(--a-panel); display: flex; align-items: center; font-size: 22px; font-weight: 800; color: var(--a-times-ink); }
-
-.words { display: flex; flex-direction: column; gap: 10px; flex-grow: 1; min-width: 0; }
-.labelrow { display: flex; align-items: center; gap: 14px; }
-.kind { font-size: 22px; font-weight: 800; letter-spacing: 0.24em; text-transform: uppercase; white-space: nowrap; }
-.chiprow { height: 34px; padding: 0 14px; border-radius: 17px; display: flex; align-items: center; font-size: 18px; font-weight: 800; color: var(--a-letter); white-space: nowrap; }
-.title { font-size: 92px; line-height: 0.98; font-weight: 800; letter-spacing: -0.035em; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
-.title.long { font-size: 56px; }
-.title.gradient { background-image: linear-gradient(90deg, var(--a-grad-0), var(--a-grad-1)); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.big { display: flex; align-items: baseline; gap: 14px; min-width: 0; }
-.big .v { font-size: 92px; line-height: 0.98; font-weight: 800; letter-spacing: -0.035em; color: #ffd27a; white-space: nowrap; }
-.big .u { font-size: 30px; font-weight: 800; }
-.detailrow { display: flex; align-items: center; gap: 16px; margin-top: 4px; }
-.detail { font-size: 26px; font-weight: 700; color: var(--a-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 640px; }
-.detail.short { max-width: 420px; }
-.stat { font-size: 44px; line-height: 1; font-weight: 800; }
-.statunit { font-size: 22px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 560px; align-self: flex-end; padding-bottom: 4px; }
-.bars { display: flex; gap: 5px; }
-.bars span { width: 14px; height: 22px; border-radius: 4px; background: rgba(255,255,255,0.10); }
-.prog { width: 260px; height: 16px; border-radius: 8px; background: rgba(255,255,255,0.10); overflow: hidden; }
-.prog div { height: 16px; border-radius: 8px; }
-.steps { display: flex; gap: 6px; }
-.steps span { width: 96px; height: 16px; border-radius: 8px; background: rgba(255,255,255,0.10); }
-.note { font-size: 22px; font-weight: 600; color: var(--a-soft); }
-
-.say { position: relative; margin-left: 212px; }
-.say .tip { position: absolute; left: 34px; top: -9px; width: 20px; height: 20px; background-color: var(--a-bubble); transform: rotate(45deg); border-radius: 3px; }
-.say .text { position: relative; border-radius: 24px; background-color: var(--a-bubble); padding: 20px 28px; font-size: 30px; line-height: 1.35; font-weight: 600; color: var(--a-ink); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.say.tint .tip, .say.tint .text { background-color: var(--a-bubble-tint); }
-.timebar { height: 6px; border-radius: 3px; background: rgba(255,255,255,0.08); overflow: hidden; }
-.timebar div { height: 6px; border-radius: 3px; background-image: linear-gradient(90deg, var(--a-timebar-0), var(--a-timebar-1) 45%, var(--a-timebar-2)); }
-
 .more { display: flex; align-items: center; gap: 12px; height: 46px; padding: 0 20px 0 10px; border-radius: 23px; background-color: rgba(var(--a-shade-rgb),0.72); border: 1px solid rgba(255,255,255,0.12); font-size: 19px; font-weight: 700; color: var(--a-more-ink); }
 .more .heads { display: flex; }
 .more .heads span { width: 30px; height: 30px; box-sizing: border-box; border-radius: 15px; border: 2px solid var(--a-panel); display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 800; color: var(--a-panel); }
 .more .heads span + span { margin-left: -10px; }
 
-/* The kind's own card of "All alerts" */
+/* The kind's own card of "All alerts"; with a viewer's words (.talk) also their face, the tier chip, the
+   months as bars and the words in a bubble, from the design "Alert on stream" */
 .setcard { width: 440px; box-sizing: border-box; position: relative; overflow: hidden; border-radius: 30px; background-color: var(--a-panel); border: 1.5px solid; padding: 24px 28px 26px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; }
 .setcard .emblem { position: relative; width: 132px; height: 132px; display: flex; align-items: center; justify-content: center; }
 .setcard .emblem .ring { position: absolute; left: 0; top: 0; }
@@ -123,6 +72,7 @@
 .setcard .sc-label { font-size: 16px; font-weight: 800; letter-spacing: 0.22em; text-transform: uppercase; }
 .setcard .sc-who { font-size: 40px; line-height: 1.05; font-weight: 800; letter-spacing: -0.02em; max-width: 100%; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .setcard .sc-who.long { font-size: 30px; }
+.setcard .sc-who.longer { font-size: 25px; }
 .setcard .sc-who.gradient { font-size: 44px; background-image: linear-gradient(90deg, var(--a-grad-0), var(--a-grad-1)); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .setcard .bigrow { display: flex; align-items: baseline; gap: 10px; }
 .setcard .bigrow .v { font-size: 52px; line-height: 1; font-weight: 800; letter-spacing: -0.03em; color: #ffd27a; }
@@ -138,6 +88,27 @@
 .setcard .sc-note { font-size: 18px; font-weight: 600; color: var(--a-soft); }
 .setcard .cardbar { width: 100%; height: 5px; margin-top: 10px; border-radius: 3px; background: rgba(255,255,255,0.08); overflow: hidden; }
 .setcard .cardbar div { height: 5px; border-radius: 3px; }
+.setcard.talk { gap: 9px; }
+.setcard .face { position: relative; width: 132px; height: 132px; }
+.setcard .face .ring { width: 132px; height: 132px; box-sizing: border-box; padding: 5px; border-radius: 66px; }
+.setcard .face .inside { width: 122px; height: 122px; border-radius: 61px; display: flex; align-items: center; justify-content: center; }
+.setcard .face .inside.initial { background-image: linear-gradient(160deg, var(--a-face-a), var(--a-face-b)); font-size: 58px; font-weight: 800; color: var(--a-letter); }
+.setcard .face .inside.emblem, .setcard .face .inside.level { background-image: linear-gradient(160deg, var(--a-emblem-a), var(--a-panel)); }
+.setcard .face .badge { position: absolute; right: -10px; bottom: -4px; width: 60px; height: 60px; box-sizing: border-box; border-radius: 30px; background: var(--a-panel); border: 3px solid; display: flex; align-items: center; justify-content: center; }
+.setcard .face .badge.star { background: none; border: none; }
+.setcard .face .badge.star img, .setcard .face .badge.star .tinted { position: absolute; left: 0; top: 0; }
+.setcard .face .badge .n { position: absolute; left: 0; top: 15px; width: 60px; text-align: center; font-size: 20px; font-weight: 800; color: #ffffff; }
+.setcard .sc-labelrow { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px 10px; max-width: 100%; }
+.setcard .sc-chip { height: 26px; padding: 0 10px; border-radius: 13px; display: flex; align-items: center; font-size: 14px; font-weight: 800; color: var(--a-letter); white-space: nowrap; }
+.setcard .sc-bars { display: flex; gap: 4px; margin-top: 2px; }
+.setcard .sc-bars span { width: 12px; height: 18px; border-radius: 3px; background: rgba(255,255,255,0.10); }
+/* What the viewer wrote: a bubble pointing up at them, five lines at most */
+.setcard .sc-say { position: relative; width: 100%; margin-top: 10px; }
+.setcard .sc-say .tip { position: absolute; left: 50%; top: -8px; width: 18px; height: 18px; margin-left: -9px; background-color: var(--a-bubble); transform: rotate(45deg); border-radius: 3px; }
+.setcard .sc-say .bubble { position: relative; border-radius: 20px; background-color: var(--a-bubble); padding: 14px 18px; }
+.setcard .sc-say .text { font-size: 22px; line-height: 1.35; font-weight: 600; color: var(--a-ink); overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+.setcard .sc-say.tint .tip, .setcard .sc-say.tint .bubble { background-color: var(--a-bubble-tint); }
 
 /* A look's skin (alerts.js, skinElement()): the card drawn from primitives at their places */
 .alert.skin { display: block; }

@@ -1203,9 +1203,9 @@ function skinLayout(a, style, waiting, next) {
     var cc = style.card || {};
     var files = skin.files || {};
     var c1 = a.color || '#8c52ff', c2 = a.color2 || '#f0469b', kink = a.ink || '#d8c6ff';
-    // The sizes the looks' art is drawn for (docs/stream-scenes.md, "Alert skins"): the card is the
-    // wide one of "Alert on stream" for every kind
-    var layout = skin.layout || 'card';
+    // The sizes the looks' art is drawn for (docs/stream-scenes.md, "Alert skins"). Without a layout
+    // a skin is the tall plaque, as every alert of the app's own; "card" is the wide one (980 px)
+    var layout = skin.layout || 'plaque';
     if (layout === 'card')
         layout = 'wide';
     var hasFrame = !!files.frame;
