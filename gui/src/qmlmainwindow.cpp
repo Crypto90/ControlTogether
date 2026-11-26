@@ -2851,6 +2851,24 @@ void QmlMainWindow::releaseInput()
     updateMouseCatch();
 }
 
+void QmlMainWindow::setSceneInput(bool pointer, bool keys)
+{
+    keys = keys && pointer;
+    if (pointer == scene_pointer && keys == scene_keys)
+        return;
+    const bool keys_now = keys && !scene_keys;
+    scene_pointer = pointer;
+    scene_keys = keys;
+    // What was held for the game is let go: its releases would go to the scene
+    if (keys_now && backend && backend->keyMouse() && !backend->keyMouse()->trying())
+        backend->keyMouse()->ReleaseAll();
+    if (pointer)
+        setCursor(Qt::ArrowCursor);
+    else if (session && has_video && !grab_input && settings->GetHideCursor())
+        setCursor(Qt::BlankCursor);
+    updateMouseCatch();
+}
+
 void QmlMainWindow::requestOverlayUpdate()
 {
     scheduleUpdate(true, UpdateRequestReason::Unknown);
@@ -8174,7 +8192,7 @@ QmlMainWindow::MouseCatch QmlMainWindow::wantedMouseCatch() const
     // Trying mouse and keyboard as a controller in the settings needs no game
     if (key_mouse && key_mouse->trying())
         return key_mouse->aim() ? MouseCatch::Pad : MouseCatch::None;
-    if (!session || grab_input)
+    if (!session || grab_input || scene_pointer)
         return MouseCatch::None;
     if (session->CoPlayKeyMouseCapturing())
         return MouseCatch::Game;
@@ -8366,7 +8384,7 @@ bool QmlMainWindow::event(QEvent *event)
     case QEvent::MouseButtonRelease:
         if (static_cast<QMouseEvent*>(event)->source() != Qt::MouseEventNotSynthesized)
             return true;
-        if (session && !grab_input) {
+        if (session && !grab_input && !scene_pointer) {
             if (event->type() == QEvent::MouseMove)
                 session->HandleMouseMoveEvent(static_cast<QMouseEvent*>(event), width(), height());
             else if (event->type() == QEvent::MouseButtonPress)
@@ -8380,14 +8398,15 @@ bool QmlMainWindow::event(QEvent *event)
     case QEvent::Wheel:
         // Mouse wheel and trackpad scrolling for the menus and dialogs. While a game is
         // streaming without a menu open there is nothing to scroll.
-        if (session && !grab_input)
+        if (session && !grab_input && !scene_pointer)
             return true;
         QGuiApplication::sendEvent(quick_window, event);
         return true;
     case QEvent::MouseButtonDblClick:
         if(!settings->GetFullscreenDoubleClickEnabled())
             break;
-        if (session && !grab_input) {
+        // On a scene that takes clicks, two of them are two clicks
+        if (session && !grab_input && !scene_pointer) {
             if (windowState() != Qt::WindowFullScreen)
                 fullscreenTime();
             else
@@ -8398,7 +8417,7 @@ bool QmlMainWindow::event(QEvent *event)
         if (handleShortcut(static_cast<QKeyEvent*>(event)))
             return true;
     case QEvent::KeyRelease:
-        if (session && !grab_input) {
+        if (session && !grab_input && !scene_keys) {
             QKeyEvent *e = static_cast<QKeyEvent*>(event);
             if (!e->spontaneous()) {
                 QGuiApplication::sendEvent(quick_window, event);
@@ -8413,7 +8432,7 @@ bool QmlMainWindow::event(QEvent *event)
     case QEvent::TouchBegin:
     case QEvent::TouchUpdate:
     case QEvent::TouchEnd:
-        if (session && !grab_input) {
+        if (session && !grab_input && !scene_pointer) {
             session->HandleTouchEvent(static_cast<QTouchEvent*>(event), width(), height());
             return true;
         }

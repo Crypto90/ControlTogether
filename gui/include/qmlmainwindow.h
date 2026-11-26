@@ -155,6 +155,11 @@ public:
     Q_INVOKABLE void releaseInput();
     Q_INVOKABLE void requestOverlayUpdate();
     Q_INVOKABLE void setOverlayInteractionActive(bool active);
+    /**
+     * A stream scene on this screen that takes input (the lobby, StreamView): the mouse and touch
+     * go to it instead of the game, and with `keys` (Just talk: no game shared) the keyboard too.
+     */
+    Q_INVOKABLE void setSceneInput(bool pointer, bool keys);
     Q_INVOKABLE void setStatsOverlayActive(bool active);
     Q_INVOKABLE void noteLoadingTransitionComplete();
     Q_INVOKABLE void presentStartupWarmupFrame(unsigned width, unsigned height, bool hdr);
@@ -334,6 +339,9 @@ private:
     bool keep_video = false;
     RenderBackend render_backend = RenderBackend::Vulkan;
     int grab_input = 0;
+    /** setSceneInput(): the scene on the screen has the pointer, and the keys. */
+    bool scene_pointer = false;
+    bool scene_keys = false;
     /**
      * The mouse caught for a game: the pointer stays where it is and is not seen, and this
      * window takes how far the mouse moved instead. For a guest who plays the host's game with
