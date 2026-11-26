@@ -191,6 +191,13 @@ const PSRPT_LOOKS_MOVE_TRIES = 5;
 const PSRPT_LOOKS_CHOOSE_PER_DAY = 20;
 /** Web pages that may ask for skins and redeem (the page for web browsers), comma-separated origins; empty: none. */
 const PSRPT_LOOKS_ORIGINS = '';
+/**
+ * The header "Access-Control-Allow-Origin" for those pages: "origin" sends the asking page's own origin
+ * back (a server of one's own with no proxy in front), another value is sent as it is ("*" or one
+ * origin); empty when a reverse proxy adds it, as gamernova.net's does (two such headers and a browser
+ * refuses the answer), as PSRPT_LINKS_CORS in psrpt_links.php.
+ */
+const PSRPT_LOOKS_CORS = '';
 /** The most a next look's tease (<id>-tease.png, at most 12 x 7) may weigh; a larger one is left out. */
 const PSRPT_LOOKS_TEASE_BYTES = 2048;
 
@@ -215,17 +222,29 @@ function psrpt_looks_setting(string $name, string $default): string
     return $value === '' ? $default : $value;
 }
 
-/** @return never */
 /** The page's origin when PSRPT_LOOKS_ORIGINS lets it ask (psrpt_looks_origin()), else "". */
 $GLOBALS['psrpt_looks_cors'] = '';
 
+/** For a page PSRPT_LOOKS_ORIGINS lets ask: the CORS header, as PSRPT_LOOKS_CORS says (none when a proxy adds it). */
+function psrpt_looks_cors_header(): void
+{
+    if ($GLOBALS['psrpt_looks_cors'] === '') {
+        return;
+    }
+    $cors = psrpt_looks_setting('PSRPT_LOOKS_CORS', PSRPT_LOOKS_CORS);
+    if ($cors === 'origin') {
+        header('Access-Control-Allow-Origin: ' . $GLOBALS['psrpt_looks_cors']);
+        header('Vary: Origin');
+    } elseif ($cors !== '' && preg_match('/^(\*|https?:\/\/[A-Za-z0-9.:\[\]-]+)$/', $cors)) {
+        header('Access-Control-Allow-Origin: ' . $cors);
+    }
+}
+
+/** @return never */
 function psrpt_looks_answer(int $status, array $body): void
 {
     http_response_code($status);
-    if ($GLOBALS['psrpt_looks_cors'] !== '') {
-        header('Access-Control-Allow-Origin: ' . $GLOBALS['psrpt_looks_cors']);
-        header('Vary: Origin');
-    }
+    psrpt_looks_cors_header();
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store');
     header('X-Content-Type-Options: nosniff');
@@ -2080,10 +2099,7 @@ if ($method !== 'POST') {
             psrpt_looks_answer(404, ['ok' => false, 'error' => 'no such skin']);
         }
         $file = $dir . DIRECTORY_SEPARATOR . basename($id) . '.psrptskin';
-        if ($GLOBALS['psrpt_looks_cors'] !== '') {
-            header('Access-Control-Allow-Origin: ' . $GLOBALS['psrpt_looks_cors']);
-            header('Vary: Origin');
-        }
+        psrpt_looks_cors_header();
         header('Content-Type: application/octet-stream');
         header('Content-Length: ' . (string) filesize($file));
         header('Cache-Control: public, max-age=3600');

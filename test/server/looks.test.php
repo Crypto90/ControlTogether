@@ -39,6 +39,8 @@ $work = %WORK%;
 return ['PSRPT_LOOKS_DIR' => $work . '/looks', 'PSRPT_SUPPORTER_PUBKEY' => %PUBKEY%, 'PSRPT_SUPPORTER_REVOKED' => $work . '/revoked.txt',
     'PSRPT_LOOKS_PER_KEY_DAY' => 3, 'PSRPT_LOOKS_MOVES_PER_DAY' => 5, 'PSRPT_LOOKS_CHOOSE_PER_DAY' => 6,
     'PSRPT_LOOKS_ORIGINS' => is_file($work . '/page-origins') ? 'https://play.gamernova.net, https://crypto90.github.io/' : '',
+    // A server of its own with no proxy in front: the page's origin back (gamernova.net leaves it to BunkerWeb)
+    'PSRPT_LOOKS_CORS' => is_file($work . '/page-origins') ? 'origin' : '',
     'PSRPT_LOOKS_MAIL_KEY' => is_file($work . '/no-mailer') ? '' : 'test-mark-key',
     'PSRPT_LOOKS_MAILER' => is_file($work . '/no-mailer') ? null : function (string $to, string $subject, string $text) use ($work): bool {
         return !is_file($work . '/mail-fails')
