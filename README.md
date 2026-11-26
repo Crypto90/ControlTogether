@@ -586,7 +586,7 @@ Everything in the app stays free, and so does running your own servers. A suppor
 
 - ♥ **next to your name** in every session, and **your public rooms first** in the room list, with a ♥;
 - **the project's relay**, for when your upload is too small for all your friends;
-- **a room link of your own**, `play.gamernova.net/#r=yourname`, that always leads to the session you are hosting, whatever invite it has, **also in your stream**: Play with us and the other scenes show it with its QR code, so viewers scan it and land in your session;
+- **a room link of your own**, `play.gamernova.net/r/yourname`, that always leads to the session you are hosting, whatever invite it has, with a preview of its own in chat apps, **also in your stream**: Play with us and the other scenes show it with its QR code, so viewers scan it and land in your session;
 - **every look for your stream scenes** while you're a supporter: colours, a background, music, alerts and a typeface of their own, and **a new one every week**, first for supporters (each one can also be bought on its own, and then stays yours for good);
 - **the app's name off your scenes**, if you like;
 - your name in the credits if you like, and a say in what comes next.

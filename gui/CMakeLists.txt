@@ -438,6 +438,12 @@ if(COPLAY_ENABLE_TESTS)
 	target_include_directories(scenepacks-test PRIVATE include)
 	# coplay: supporter keys of the test's own, for the looks of a membership
 	target_link_libraries(scenepacks-test coplay Qt::Core Qt::Gui)
+	# Supporters' room links: the address the app writes and the names it reads (test/supporterlinks.cpp);
+	# chiaki-lib's headers only, which settings.h includes
+	add_executable(supporterlinks-test "${CMAKE_SOURCE_DIR}/test/supporterlinks.cpp" include/supporterlinks.h src/supporterlinks.cpp)
+	target_include_directories(supporterlinks-test PRIVATE include $<TARGET_PROPERTY:chiaki-lib,INTERFACE_INCLUDE_DIRECTORIES>)
+	target_link_libraries(supporterlinks-test coplay Qt::Core Qt::Network)
+	add_test(NAME supporterlinks COMMAND supporterlinks-test)
 	# Opening the ports on the router (test/coplayupnp.cpp); with test/upnp/fake_igd.py as the router
 	add_executable(coplayupnp-test "${CMAKE_SOURCE_DIR}/test/coplayupnp.cpp" include/coplayupnp.h src/coplayupnp.cpp)
 	target_include_directories(coplayupnp-test PRIVATE include)

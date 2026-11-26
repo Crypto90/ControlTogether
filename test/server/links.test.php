@@ -106,6 +106,7 @@ check('a free name says so', $s === 200 && $b['free'] === true && $b['yours'] ==
 check('a supporter claims it', $s === 200 && $b['ok'] === true && $b['refresh'] === 1000, [$s, $b]);
 [$s, $b] = call($url, 'GET', ['v' => '1', 'name' => 'nico']);
 check('and it leads to the session', $s === 200 && $b['live'] === true && $b['invite'] === $invite && $b['web'] === $web && $b['since'] > 0, [$s, $b]);
+check('... spelt as its name when no spelling came', ($b['spelling'] ?? null) === 'nico', $b);
 [$s, $b] = call($url, 'GET', ['v' => '1', 'name' => 'nico'], ['Origin: https://play.gamernova.net']);
 check('the project\'s page reads it', $s === 200 && $b['live'] === true, [$s, $b]);
 [$s, $b] = call($url, 'GET', ['v' => '1', 'name' => 'nico'], ['Origin: https://example.com']);
@@ -137,8 +138,30 @@ check('... and the old one is free again', $s === 404, $s);
 [$s, $b] = call($url, 'POST', ['v' => '1', 'action' => 'set', 'name' => 'nico', 'key' => $ben, 'invite' => $invite]);
 check('... for somebody else', $s === 200, [$s, $b]);
 
+// The owner's spelling: the same name, capitals where its owner wants them
+[$s, $b] = call($url, 'POST', ['v' => '1', 'action' => 'set', 'name' => 'nico', 'key' => $ben, 'invite' => $invite, 'spelling' => 'NiCo']);
+check('the owner sends a spelling', $s === 200, [$s, $b]);
+[$s, $b] = call($url, 'GET', ['v' => '1', 'name' => 'nico']);
+check('... and the link says it', $s === 200 && ($b['spelling'] ?? null) === 'NiCo' && $b['name'] === 'nico', [$s, $b]);
+[$s, $b] = call($url, 'GET', ['v' => '1', 'name' => 'NICO']);
+check('the link typed with capitals is the same link', $s === 200 && $b['name'] === 'nico' && $b['live'] === true, [$s, $b]);
+[$s, $b] = call($url, 'POST', ['v' => '1', 'action' => 'set', 'name' => 'nico', 'key' => $ben, 'invite' => $invite]);
+[$s, $b] = call($url, 'GET', ['v' => '1', 'name' => 'nico']);
+check('an app that sends none (0.8.0) keeps it', ($b['spelling'] ?? null) === 'NiCo', [$s, $b]);
+foreach (['Nico2', 'Ni-co', 'Ni<o', "N\u{0130}CO", 'nico ', ' Nico', ''] as $wrong) {
+    [$s, $b] = call($url, 'POST', ['v' => '1', 'action' => 'set', 'name' => 'nico', 'key' => $ben, 'invite' => $invite, 'spelling' => $wrong]);
+    [, $read] = call($url, 'GET', ['v' => '1', 'name' => 'nico']);
+    check("not a spelling of nico: '$wrong', the invite is kept all the same", $s === 200 && ($read['spelling'] ?? null) === 'NiCo', [$s, $b, $read]);
+}
+call($url, 'POST', ['v' => '1', 'action' => 'clear', 'name' => 'nico', 'key' => $ben]);
+[$s, $b] = call($url, 'GET', ['v' => '1', 'name' => 'nico']);
+check('not hosting keeps the spelling', $s === 200 && $b['live'] === false && ($b['spelling'] ?? null) === 'NiCo', [$s, $b]);
+[$s, $b] = call($url, 'POST', ['v' => '1', 'action' => 'set', 'name' => 'nico', 'key' => $ben, 'invite' => $invite, 'spelling' => 'nico']);
+[, $b] = call($url, 'GET', ['v' => '1', 'name' => 'nico']);
+check('and small letters again', ($b['spelling'] ?? null) === 'nico', $b);
+
 // Names
-foreach (['ab', 'Nico', '-nico', 'nico-', 'ni--co', str_repeat('a', 25), 'nico.x', ''] as $bad) {
+foreach (['ab', 'N1--co', '-nico', 'nico-', 'ni--co', str_repeat('a', 25), 'nico.x', ''] as $bad) {
     [$s] = call($url, 'GET', ['v' => '1', 'name' => $bad]);
     check("not a name: '$bad'", $s === 400, $s);
 }

@@ -1,19 +1,43 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
 // Supporters' room links (server/links/psrpt_links.php, docs/supporters.md): an address such as
-// https://play.gamernova.net/#r=nico that always leads to the session its owner hosts right
+// https://play.gamernova.net/r/nico that always leads to the session its owner hosts right
 // now. The page asks the room links where it leads and joins that invite, as the app does
 // (gui/src/supporterlinks.cpp).
+//
+// Opened in a browser, "/r/nico" reaches a server first: on play.gamernova.net the room's
+// preview for chat apps (server/links/psrpt_room_preview.php), elsewhere the page's 404.html
+// (js/notfound.js). Both send the browser on to the page as "#r=nico", which is also what
+// room links of 0.8.0 and before say.
 
 import { DEFAULT_LINKS_URL } from './servers.js';
 
 const NAME = /^[a-z0-9][a-z0-9-]{1,22}[a-z0-9]$/;
 
-/** The name in a room link ("…#r=nico", "#r=nico", "r=nico"); '' if the text is none. */
+/**
+ * The name in a room link: an address whose path ends in "/r/nico" ("https://play.gamernova.net/r/nico",
+ * "/r/nico", "r/nico"), or the form before 0.8.1 ("…#r=nico", "#r=nico", "r=nico"); '' if the text is none.
+ * The path counts only before a "?" or "#": an invite may carry an address of its own behind them.
+ * Typed with capitals ("/r/Nico", as a room's preview spells its owner's name) it is the same link.
+ */
 export function roomLinkName(text) {
-  const m = /(?:^|#)r=([a-z0-9-]{3,24})(?:[&?]|$)/.exec(String(text ?? '').trim());
-  const name = m ? m[1] : '';
+  const t = String(text ?? '').trim();
+  const m = /(?:^|\/)r\/([A-Za-z0-9-]{3,24})\/?$/.exec(t.split(/[?#]/)[0]) || /(?:^|#)r=([A-Za-z0-9-]{3,24})(?:[&?]|$)/.exec(t);
+  const name = m ? m[1].toLowerCase() : '';
   return NAME.test(name) && !name.includes('--') ? name : '';
+}
+
+/**
+ * Where a room link's address in the browser leads: "<the page>#r=<name>" for a path that ends in
+ * "/r/<name>" (with the page's own folder before it, as on crypto90.github.io/PSRemotePlayTogether/),
+ * or '' for any other path. For 404.html (js/notfound.js), which GitHub Pages answers unknown paths with.
+ * @param {string} pathname location.pathname
+ */
+export function roomLinkPage(pathname) {
+  const m = /^((?:\/[A-Za-z0-9._~-]+)*\/)r\/([A-Za-z0-9-]{3,24})\/?$/.exec(String(pathname ?? ''));
+  const name = m ? m[2].toLowerCase() : '';
+  if (!m || !NAME.test(name) || name.includes('--')) return '';
+  return `${m[1]}#r=${name}`;
 }
 
 /**

@@ -1,0 +1,74 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL -->
+<!--
+  The pictures behind a room link's preview (server/links/psrpt_room_preview.php): the design the
+  project chose for "<Name>'s room", 1200 x 630, as web/img/og-source.html draws the page's own
+  preview. Drawn with headless Chrome by render.sh next to this file, never served:
+
+    #base        everything but the name: the picture the server writes the name into (base.png)
+    #avatar      the circle for the name's initial, without the letter, on nothing (avatar.png)
+    #room=nico   the whole picture as the design has it, to hold the server's drawing against
+
+  Nothing of a session in it (no game, no players, no "Open now"): a chat app keeps a preview for
+  days. Loads nothing from outside the repository: the app's icon and the app's own font.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<title>Room link preview</title>
+<style>
+  @font-face { font-family: Jakarta; src: url("../../../gui/res/fonts/PlusJakartaSans.ttf"); font-weight: 200 800; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1200px; height: 630px; overflow: hidden; }
+  body { position: relative; font-family: Jakarta, system-ui, sans-serif; color: #ffffff;
+    background:
+      radial-gradient(800px 560px at 0% 0%, rgba(98, 58, 190, 0.6), transparent 70%),
+      radial-gradient(700px 520px at 100% 100%, rgba(240, 70, 155, 0.3), transparent 70%),
+      radial-gradient(600px 420px at 82% 40%, rgba(0, 242, 255, 0.1), transparent 70%),
+      #0c0a1d; }
+  .left { position: absolute; left: 72px; top: 70px; width: 700px; }
+  .brand { display: flex; align-items: center; gap: 18px; font-size: 30px; font-weight: 800; }
+  .brand img { width: 64px; height: 64px; border-radius: 16px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 0 30px rgba(140, 82, 255, 0.4); }
+  .brand span { background: linear-gradient(90deg, #b18cff, #f0469b); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .host { display: flex; align-items: center; gap: 20px; margin-top: 60px; }
+  .av { flex: none; width: 96px; height: 96px; border-radius: 50%; display: grid; place-items: center; font-size: 46px; font-weight: 800;
+    background: linear-gradient(135deg, #8c52ff, #f0469b); box-shadow: 0 0 0 5px rgba(140, 82, 255, 0.35), 0 0 40px rgba(140, 82, 255, 0.55); }
+  h1 { font-size: 72px; line-height: 1.04; font-weight: 800; letter-spacing: -1.5px; }
+  p { margin-top: 26px; font-size: 30px; line-height: 1.35; color: #c9c4e6; font-weight: 600; }
+  .art { position: absolute; right: 56px; top: 110px; width: 360px; height: 410px; }
+  .art .glow { position: absolute; inset: 20px; border-radius: 50%; background: radial-gradient(closest-side, rgba(140, 82, 255, 0.55), rgba(140, 82, 255, 0.12) 60%, transparent); }
+  .art img { position: absolute; left: 40px; top: 50px; width: 280px; height: 280px; border-radius: 64px; filter: drop-shadow(0 20px 26px rgba(0, 0, 0, 0.6));
+    box-shadow: 0 30px 60px rgba(0, 0, 0, 0.55), 0 0 60px rgba(140, 82, 255, 0.45); }
+  .foot { position: absolute; left: 72px; bottom: 54px; font-size: 24px; font-weight: 800; letter-spacing: 1px; color: #00f2ff; }
+  /* #avatar: the circle alone, in the middle of 200 x 200, on nothing */
+  body.avatar { width: 200px; height: 200px; background: transparent; }
+  body.avatar .av { position: absolute; left: 52px; top: 52px; }
+</style>
+</head>
+<body>
+  <div class="left">
+    <div class="brand"><img src="../../../web/img/logo.svg" alt=""><span>PSRemotePlayTogether</span></div>
+  </div>
+  <div class="art"><div class="glow"></div><img src="../../../web/img/logo.svg" alt=""></div>
+  <div class="foot">play.gamernova.net</div>
+  <script>
+    const mode = decodeURIComponent(location.hash.slice(1));
+    if (mode === 'avatar') {
+      document.documentElement.style.background = 'transparent';
+      document.body.className = 'avatar';
+      document.body.innerHTML = '<div class="av"></div>';
+    } else if (mode.startsWith('room=')) {
+      const room = mode.slice(5);
+      const host = document.createElement('div');
+      host.className = 'host';
+      host.innerHTML = '<div class="av"></div><h1></h1>';
+      host.firstChild.textContent = room.charAt(0).toUpperCase();
+      host.lastChild.textContent = room + '’s room';
+      const p = document.createElement('p');
+      p.append('Join from your browser or the app,', document.createElement('br'), 'whenever ' + room + ' plays.');
+      document.querySelector('.left').append(host, p);
+    }
+  </script>
+</body>
+</html>

@@ -104,7 +104,13 @@ QString LinksUrl()
 
 QString LinkUrl(const QString &name)
 {
-	return QStringLiteral(PSRPT_PAGE_URL) + QStringLiteral("#r=") + name;
+	// "/r/<name>": a path, which a chat app's preview fetcher sends to the server, so that the link
+	// gets a preview of its own (server/links/psrpt_room_preview.php); what follows a "#" never
+	// leaves the browser. The page's 404.html takes it where no server answers it (docs/supporters.md)
+	QString page = QStringLiteral(PSRPT_PAGE_URL);
+	if(!page.endsWith(QLatin1Char('/')))
+		page += QLatin1Char('/');
+	return page + QStringLiteral("r/") + name;
 }
 
 bool ValidName(const QString &name)
@@ -113,12 +119,28 @@ bool ValidName(const QString &name)
 	return re.match(name).hasMatch() && !name.contains(QStringLiteral("--"));
 }
 
+bool ValidSpelling(const QString &spelling, const QString &name)
+{
+	// Letters of a-z and A-Z only: QString::toLower() also makes a "k" of the Kelvin sign
+	static const QRegularExpression re(QStringLiteral("^[A-Za-z0-9-]{3,24}$"));
+	return ValidName(name) && re.match(spelling).hasMatch() && spelling.toLower() == name;
+}
+
 QString NameInLink(const QString &text)
 {
-	// As the page reads one (web/js/roomlinks.js): "…#r=nico", "#r=nico" or "r=nico"
-	static const QRegularExpression re(QStringLiteral("(?:^|#)r=([a-z0-9-]{3,24})(?:[&?]|$)"));
-	const QRegularExpressionMatch m = re.match(text.trimmed());
-	const QString name = m.hasMatch() ? m.captured(1) : QString();
+	// As the page reads one (web/js/roomlinks.js): "…/r/nico", "/r/nico" or "r/nico", in the
+	// address's path only (an invite's "#…" or "?…" may hold a path of its own); and as links of
+	// 0.8.0 and before say it, "…#r=nico", "#r=nico" or "r=nico"
+	const QString t = text.trimmed();
+	static const QRegularExpression in_path(QStringLiteral("(?:^|/)r/([A-Za-z0-9-]{3,24})/?$"));
+	static const QRegularExpression after_hash(QStringLiteral("(?:^|#)r=([A-Za-z0-9-]{3,24})(?:[&?]|$)"));
+	static const QRegularExpression query_or_hash(QStringLiteral("[?#]"));
+	const qsizetype end = t.indexOf(query_or_hash);
+	QRegularExpressionMatch m = in_path.match(end < 0 ? t : t.left(end));
+	if(!m.hasMatch())
+		m = after_hash.match(t);
+	// Typed with capitals, the same link (an owner's spelling in a preview may lead people to type it so)
+	const QString name = m.hasMatch() ? m.captured(1).toLower() : QString();
 	return ValidName(name) ? name : QString();
 }
 
@@ -226,10 +248,12 @@ void RoomLinks::Post(const QVariantMap &fields, Done done)
 	});
 }
 
-void RoomLinks::Set(const QString &name, const QString &key, const QString &invite, const QString &web, Done done)
+void RoomLinks::Set(const QString &name, const QString &spelling, const QString &key, const QString &invite, const QString &web, Done done)
 {
+	// Always a spelling, the name itself for none: the server keeps the one it has when none comes (an app of 0.8.0)
 	Post({ { QStringLiteral("action"), QStringLiteral("set") }, { QStringLiteral("name"), name }, { QStringLiteral("key"), key },
-		{ QStringLiteral("invite"), invite }, { QStringLiteral("web"), web } }, done);
+		{ QStringLiteral("invite"), invite }, { QStringLiteral("web"), web },
+		{ QStringLiteral("spelling"), supporter::ValidSpelling(spelling, name) ? spelling : name } }, done);
 }
 
 void RoomLinks::Clear(const QString &name, const QString &key, Done done)

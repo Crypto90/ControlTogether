@@ -434,6 +434,11 @@ the `#` (the key, who invites) never reaches the preview's fetcher, and a chat
 app keeps a preview for days, so nothing of a session belongs in it (no game,
 no players, no "Open now"). `test/web/manifest.test.mjs` checks that.
 
+A supporter's room link, `https://play.gamernova.net/r/<name>`, is the one
+exception: its path reaches the server, which answers with that room's own preview,
+the name and nothing else ([server/links](../server/links/README.md#the-rooms-preview)).
+Where no server answers `/r/`, the page's `404.html` sends it on to `#r=<name>`.
+
 The picture, `web/img/og.png` (1200 x 630), is drawn from
 `web/img/og-source.html` with headless Chrome and made a PNG of 256 colours:
 

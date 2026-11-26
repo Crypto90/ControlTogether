@@ -1,0 +1,42 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL -->
+<!--
+  What GitHub Pages answers for an address that has no file. A supporter's room link,
+  …/r/<name> (docs/supporters.md), comes here wherever no server answers it first: on
+  crypto90.github.io/PSRemotePlayTogether/, and on play.gamernova.net until its edge sends /r/
+  to the room's preview (server/links/psrpt_room_preview.php). js/notfound.js sends it on to the
+  page as "#r=<name>". The script and the style are named from "/r/<name>": one folder up is the
+  page's own folder, wherever it is served from. The preview tags are the page's own (index.html),
+  for a chat app that reads them from an answer 404.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>PSRemotePlayTogether</title>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="PSRemotePlayTogether">
+<meta property="og:title" content="Play together from your browser">
+<meta property="og:description" content="Your friend shares their game: open the link, plug in a controller and play along. Same picture, same sound, nothing to install.">
+<meta property="og:image" content="https://play.gamernova.net/img/og.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="PSRemotePlayTogether: play together from your browser. Same picture, same sound, your own controller.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Play together from your browser">
+<meta name="twitter:description" content="Your friend shares their game: open the link, plug in a controller and play along. Same picture, same sound, nothing to install.">
+<meta name="twitter:image" content="https://play.gamernova.net/img/og.png">
+<link rel="stylesheet" href="../css/style.css">
+<script type="module" src="../js/notfound.js"></script>
+</head>
+<body>
+<main class="notfound">
+  <p id="notfound">There is nothing at this address. <a href="https://play.gamernova.net/">Open PSRemotePlayTogether</a></p>
+</main>
+</body>
+</html>

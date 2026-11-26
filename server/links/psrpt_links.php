@@ -3,7 +3,7 @@
 //
 // PSRemotePlayTogether room links.
 //
-// A supporter's own address, such as https://play.gamernova.net/#r=nico, that always leads
+// A supporter's own address, such as https://play.gamernova.net/r/nico, that always leads
 // to the session they host right now, whatever invite it has (docs/supporters.md). The host's
 // app tells this file the session's invite while it shares and takes it back when it stops;
 // the page and the app ask for it by the link's name and join as with the invite itself.
@@ -22,18 +22,23 @@
 //   answer: text/plain, the ids of withdrawn supporter keys, one per line (PSRPT_SUPPORTER_REVOKED):
 //           the one list the project's relay and other servers fetch, so that a key is withdrawn in one place
 //     ?v=1&name=<name>
-//   answer: {"v":1,"ok":true,"name":"nico","live":true,"invite":"psrpt://...","web":"https://...#...","since":<Unix time>}
-//           {"v":1,"ok":true,"name":"nico","live":false} while nobody hosts on it
+//   answer: {"v":1,"ok":true,"name":"nico","spelling":"Nico","live":true,"invite":"psrpt://...","web":"https://...#...","since":<Unix time>}
+//           {"v":1,"ok":true,"name":"nico","spelling":"Nico","live":false} while nobody hosts on it
+//           (the name in any capitals is the same link: "Nico" asks for "nico")
 //           404 {"v":1,"ok":false,"error":"no such room link"}
 //           410 {"v":1,"ok":false,"error":"..."} when the support behind it has ended
 // A host (POST, form fields):
 //     v=1 action=set name=<name> key=<supporter key> invite=<psrpt://...> web=<https://...#..., optional>
-//         (claims the name the first time; a key whose id has another name moves it to this one)
+//         spelling=<the name as its owner writes it, "Nico", optional>
+//         (claims the name the first time; a key whose id has another name moves it to this one;
+//         without a spelling, the one kept so far stays)
 //     v=1 action=clear name=<name> key=<supporter key>      (not hosting any more)
 //     v=1 action=check name=<name> key=<supporter key>      (whether the name is free or already this key's)
 //   answer: {"v":1,"ok":true,"name":"nico","refresh":300000} or {"v":1,"ok":false,"error":"..."}
 //   ("refresh": how often, in milliseconds, a host sends its invite again while it shares)
-// A name is 3 to 24 of a-z, 0-9 and "-", starting and ending with a letter or digit.
+// A name is 3 to 24 of a-z, 0-9 and "-", starting and ending with a letter or digit. Its spelling is the
+// same name with capitals where its owner wants them, and nothing else: what the room's preview says
+// (psrpt_room_preview.php), "Nico's room"; the link itself stays in small letters.
 
 declare(strict_types=1);
 
@@ -144,6 +149,15 @@ function psrpt_links_dir(): ?string
 function psrpt_links_name($value): ?string
 {
     if (!is_string($value) || !preg_match('/^[a-z0-9][a-z0-9-]{1,22}[a-z0-9]$/', $value) || strpos($value, '--') !== false) {
+        return null;
+    }
+    return $value;
+}
+
+/** The name as its owner writes it: the same letters, digits and dashes, only capitals may differ; null otherwise. */
+function psrpt_links_spelling($value, string $name): ?string
+{
+    if (!is_string($value) || !preg_match('/^[A-Za-z0-9-]{3,24}$/', $value) || strtolower($value) !== $name) {
         return null;
     }
     return $value;
@@ -266,7 +280,9 @@ if ($method !== 'POST') {
         echo implode("\n", $ids) . ($ids ? "\n" : '');
         exit;
     }
-    $name = psrpt_links_name($_GET['name'] ?? null);
+    // A link typed with capitals is the same link
+    $asked = $_GET['name'] ?? null;
+    $name = psrpt_links_name(is_string($asked) && preg_match('/^[A-Za-z0-9-]{3,24}$/', $asked) ? strtolower($asked) : $asked);
     if ($name === null) {
         psrpt_links_answer(400, ['ok' => false, 'error' => 'a room link is 3 to 24 of a-z, 0-9 and -']);
     }
@@ -278,7 +294,7 @@ if ($method !== 'POST') {
         psrpt_links_answer(410, ['ok' => false, 'error' => 'the support behind this room link has ended']);
     }
     $live = ($link['invite'] ?? '') !== '' && (int) ($link['updated'] ?? 0) >= time() - $ttl;
-    $answer = ['ok' => true, 'name' => $name, 'live' => $live];
+    $answer = ['ok' => true, 'name' => $name, 'spelling' => psrpt_links_spelling($link['spelling'] ?? null, $name) ?? $name, 'live' => $live];
     if ($live) {
         $answer['invite'] = $link['invite'];
         if (($link['web'] ?? '') !== '') {
@@ -349,7 +365,10 @@ if ($owned !== null && ($owned['name'] ?? '') !== $name) {
     }
 }
 $since = $mine && ($link['invite'] ?? '') === $invite ? (int) ($link['since'] ?? time()) : time();
-$ok = psrpt_links_write($path, ['name' => $name, 'id' => $supporter['id'], 'exp' => $supporter['exp'],
+// The spelling sent; without one (an app of 0.8.0), the owner's kept so far; else the name itself
+$spelling = psrpt_links_spelling($_POST['spelling'] ?? null, $name)
+    ?? ($mine ? psrpt_links_spelling($link['spelling'] ?? null, $name) : null) ?? $name;
+$ok = psrpt_links_write($path, ['name' => $name, 'spelling' => $spelling, 'id' => $supporter['id'], 'exp' => $supporter['exp'],
     'invite' => $invite, 'web' => $web, 'since' => $since, 'updated' => time()])
     && psrpt_links_write($owner_path, ['name' => $name]);
 if (!$ok) {

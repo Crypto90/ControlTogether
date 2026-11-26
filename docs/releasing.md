@@ -243,6 +243,13 @@ the page that reads it reaches `main`, or before the release that brings it:
 otherwise the page and the app say the list could not be read, and nobody can
 host a public room. The same goes for any later change to the list's requests.
 
+The same for supporters' room links since 0.8.1, `https://play.gamernova.net/r/<name>`:
+`api/psrpt_room_preview.php` on gamernova.net and the route that passes `/r/` of
+play.gamernova.net on to it (BunkerWeb) come before the release that writes such
+links ([server/links](../server/links/README.md#the-rooms-preview)). Without the route
+the link still reaches the page through its `404.html`, unless the edge answers
+GitHub's 404 with an error page of its own.
+
 This needs Pages switched on once: repository **Settings → Pages → Build and
 deployment → Source: GitHub Actions**.
 

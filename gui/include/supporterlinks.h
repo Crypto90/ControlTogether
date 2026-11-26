@@ -32,11 +32,20 @@ bool Valid(const QString &key);
 QString PublicKey();
 /** Where the room links are kept. */
 QString LinksUrl();
-/** The address of a room link: the page with "#r=<name>". */
+/** The address of a room link: the page's address with "r/<name>", https://play.gamernova.net/r/nico. */
 QString LinkUrl(const QString &name);
 /** A room link's name: 3 to 24 of a-z, 0-9 and -, starting and ending with a letter or digit. */
 bool ValidName(const QString &name);
-/** The name in "https://play.gamernova.net/#r=nico" (or any text with "#r=nico"); empty if none. */
+/**
+ * The name as its owner writes it, which the room's preview says ("Nico's room"): the same letters,
+ * digits and dashes as the name, only capitals may differ.
+ */
+bool ValidSpelling(const QString &spelling, const QString &name);
+/**
+ * The name in "https://play.gamernova.net/r/nico" (any address whose path ends in "/r/nico"), or in
+ * the room links of 0.8.0 and before, "https://play.gamernova.net/#r=nico"; empty if none. Typed
+ * with capitals ("/r/Nico") it is the same name, in small letters.
+ */
 QString NameInLink(const QString &text);
 /**
  * Where the project's looks and the codes of its shop are (server/looks/psrpt_looks.php). Built in,
@@ -134,8 +143,11 @@ class RoomLinks : public QObject
 
 		/** Where a room link leads right now. */
 		void Resolve(const QString &name, Done done);
-		/** Claims the name with the key (the first time) and says where it leads. */
-		void Set(const QString &name, const QString &key, const QString &invite, const QString &web, Done done);
+		/**
+		 * Claims the name with the key (the first time) and says where it leads; spelling: the name as
+		 * its owner writes it (ValidSpelling()), for the room's preview, or empty for the name itself.
+		 */
+		void Set(const QString &name, const QString &spelling, const QString &key, const QString &invite, const QString &web, Done done);
 		/** Says that nobody hosts on it any more. */
 		void Clear(const QString &name, const QString &key, Done done = nullptr);
 		/** Whether the name is free for this key, or already its own. */
