@@ -4083,7 +4083,7 @@ html.pad-nav .plobby-tile:focus {
   }
 
   .cn-dust i {
-    transform: translateY(calc(-1 * var(--h) * 0.5));
+    top: var(--y);
     opacity: 0.25;
   }
 

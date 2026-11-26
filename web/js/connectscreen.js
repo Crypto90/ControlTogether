@@ -210,6 +210,7 @@ export class ConnectScreen {
       const d = node('i');
       const rnd = (k) => frac(Math.sin(i * 127.1 + k * 311.7) * 43758.5453);
       d.style.setProperty('--x', `${(rnd(1) * 100).toFixed(2)}%`);
+      d.style.setProperty('--y', `${(rnd(2) * 100).toFixed(2)}%`);
       d.style.setProperty('--s', (1 + 1.8 * rnd(4)).toFixed(2));
       d.style.setProperty('--rise', `${(36 + 64 * rnd(3)).toFixed(1)}s`);
       d.style.setProperty('--twinkle', `${(4 + 4 * rnd(6)).toFixed(1)}s`);
@@ -385,7 +386,7 @@ export class ConnectScreen {
     const H = this.root.clientHeight;
     if (!W || !H) return;
     // As the app's scene; on a phone held upright the two ends fill its width instead
-    const u = W < H ? Math.min(W / 700, H / 540) : Math.min(W / 960, H / 540);
+    const u = W < H ? Math.min(W / 760, H / 540) : Math.min(W / 960, H / 540);
     // Words never get smaller than readable
     const tu = Math.max(u, 0.95);
     const style = this.root.style;
