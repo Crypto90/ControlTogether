@@ -80,6 +80,8 @@
     <file>scenes/StreamAlert.qml</file>
     <file>scenes/AlertMotion.js</file>
     <file>scenes/TwitchLayer.qml</file>
+    <file>connect/ConnectScene.qml</file>
+    <file>connect/DotPulse.qml</file>
     <file>StreamHudWindow.qml</file>
     <file>StreamDisplayPanel.qml</file>
     <file>StreamSettingsWindow.qml</file>
