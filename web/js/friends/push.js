@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
-// Notifications from friends while the page is closed (docs/friends.md, "Web only"): the
+// Notifications from friends (docs/friends.md, "Web only"). While the page is closed: the
 // browser's push messages, which only come to a page with a service worker. The one this page
 // registers (../../push-sw.js) does only that and nothing for loading the page, and only once
-// the player switches notifications on in the friends settings: the browser asks for the
-// permission then, not before. Switching them off takes the subscription and the worker away.
+// the player switches notifications on (General): the browser asks for the permission then, not
+// before. Switching them off takes the subscription and the worker away. While the page is open
+// but not in front, showNow() shows what the friends client tells, as the app's tray does.
 //
-// The friends server sends an empty push, signed with its own key (VAPID): the browser's push
-// service learns that something is new and nothing else.
+// The friends server's push is signed with its own key (VAPID) and sealed for this browser
+// (RFC 8291): the browser's push service learns that something is new and nothing else. What it
+// carries is which friend's device wrote or which group's box got a message, which the server
+// sees anyway; never what.
 
 import { pushSupport } from './view.js';
 
@@ -31,6 +34,66 @@ export function support() {
 /** "granted", "denied" or "default" ("" where there are no notifications). */
 export function permission() {
   return typeof globalThis.Notification === 'function' ? Notification.permission : '';
+}
+
+/** Whether this browser shows notifications from pages at all (an iPhone only for one on the home screen). */
+export function shows() {
+  return typeof globalThis.Notification === 'function';
+}
+
+/** Asks for the permission where it is not given yet; resolves to whether notifications may show. */
+export async function allow() {
+  if (!shows()) return false;
+  let asked = permission();
+  if (asked !== 'granted' && asked !== 'denied') {
+    try {
+      asked = await Notification.requestPermission();
+    } catch (e) {
+      asked = 'denied';
+    }
+  }
+  return asked === 'granted';
+}
+
+/** The tag of a notification: one per chat, so that a newer one takes the older one's place (the worker's too). */
+export function tagFor(kind, chat) {
+  if (kind === 'request') return 'psrpt-request';
+  if (kind === 'hosting') return `psrpt-hosting-${chat}`;
+  return chat ? `psrpt-chat-${chat}` : 'psrpt-friends';
+}
+
+/**
+ * Shows a notification of the system while the page is open but not in front: through the
+ * service worker where there is one (Chrome on Android takes no other), else as a Notification.
+ * A click brings the page to the front and calls `onClick`.
+ */
+export async function showNow(title, body, tag, chat, onClick) {
+  if (permission() !== 'granted') return;
+  const options = { body, tag, icon: 'img/icon-192.png', badge: 'img/icon-192.png', data: { chat } };
+  const reg = await registration();
+  if (reg && reg.active) {
+    try {
+      // A click goes to the worker, which brings this page to the front at that chat
+      await reg.showNotification(title, options);
+      return;
+    } catch (e) {
+      // as a Notification, then
+    }
+  }
+  try {
+    const n = new Notification(title, options);
+    n.onclick = () => {
+      try {
+        window.focus();
+      } catch (e) {
+        // as it is
+      }
+      n.close();
+      onClick(chat);
+    };
+  } catch (e) {
+    // a browser that wants them from a worker only
+  }
 }
 
 async function registration() {
@@ -95,15 +158,7 @@ export async function switchOn(client) {
   const can = support();
   if (can === 'home') return 'On an iPhone or iPad, add this page to your home screen first: Share, then Add to Home Screen (iOS 16.4 or later).';
   if (can !== 'ok') return 'This browser cannot show notifications while the page is closed.';
-  let asked = permission();
-  if (asked !== 'granted') {
-    try {
-      asked = await Notification.requestPermission();
-    } catch (e) {
-      asked = 'denied';
-    }
-  }
-  if (asked !== 'granted') return 'Notifications are blocked for this page. They can be allowed in the browser\'s settings for the site.';
+  if (!(await allow())) return 'Notifications are blocked for this page. They can be allowed in the browser\'s settings for the site.';
   const key = await client.pushKey();
   if (!key) return 'The friends server cannot be reached right now.';
   let reg;
@@ -160,12 +215,18 @@ export async function refresh(client) {
   await client.setPush(keysOf(sub));
 }
 
-/** A click on a notification while the page is open: `onOpen` shows the friends. */
-export function listen(onOpen) {
+/**
+ * What the worker tells the open page: a click on a notification (`onOpen(chat)` shows the
+ * friends, at that chat if there is one), and a push that came (`onPush()`: fetch at once).
+ */
+export function listen(onOpen, onPush = () => {}) {
   const container = globalThis.navigator && navigator.serviceWorker;
   if (!container) return;
   container.addEventListener('message', (e) => {
-    if (e.data && e.data.type === 'psrpt-friends') onOpen();
+    const d = e.data;
+    if (!d) return;
+    if (d.type === 'psrpt-friends') onOpen(typeof d.chat === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(d.chat) ? d.chat : '');
+    else if (d.type === 'psrpt-push') onPush();
   });
   container.startMessages();
 }

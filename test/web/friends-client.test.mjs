@@ -80,7 +80,8 @@ function friendsServer() {
       // Every player here comes from one address: the limits per address an hour are raised
       env: { ...process.env, PSRPT_FRIENDS_DIR: path.join(work, 'data'), PSRPT_FRIENDS_IDENTITIES_PER_HOUR: '1000',
         PSRPT_FRIENDS_REQUESTS_PER_HOUR: '1000', PSRPT_FRIENDS_BUNDLES_PER_HOUR: '10000', PSRPT_FRIENDS_GROUP_CHANGES_PER_HOUR: '1000',
-        PSRPT_FRIENDS_GROUPS_PER_HOUR: '1000', PSRPT_FRIENDS_LINKS_PER_HOUR: '1000', PSRPT_FRIENDS_REPORTS_PER_HOUR: '100' },
+        PSRPT_FRIENDS_GROUPS_PER_HOUR: '1000', PSRPT_FRIENDS_LINKS_PER_HOUR: '1000', PSRPT_FRIENDS_REPORTS_PER_HOUR: '100',
+        PSRPT_FRIENDS_CODE_LOOKUPS_PER_HOUR: '1000', PSRPT_FRIENDS_CODE_PUTS_PER_HOUR: '1000' },
       stdio: ['ignore', log, log],
     });
     cleanup.push(() => {
@@ -458,12 +459,29 @@ test('two browsers: a request, statuses, chats, a second device, a new link, unf
     const elsewhere = await a.lookUp(b.link.replace(/\?at=.*$/, ''));
     assert.ok(!elsewhere.ok && elsewhere.error.includes('another friends server'));
 
+    // ---- friend codes: twelve digits for the link, shown once the server has them
+    assert.match(a.friendCode, /^[0-9]{4} [0-9]{4} [0-9]{4}$/);
+    assert.match(b.friendCode, /^[0-9]{4} [0-9]{4} [0-9]{4}$/);
+    assert.notEqual(a.friendCode, b.friendCode);
+    assert.equal(a.friendCode, fc.formatFriendCode(await fc.friendCode(h((await a.store.load()).lk))));
+    const byCode = await a.lookUp(b.friendCode);
+    assert.ok(byCode.ok && byCode.name === 'Bob' && byCode.fp === fb);
+    assert.equal(byCode.link, b.link);
+    assert.ok((await a.lookUp(b.friendCode.replaceAll(' ', '-'))).ok);
+    // Still typing: nothing yet, and no error
+    assert.deepEqual(await a.lookUp('1234 56'), { ok: false, fp: '', name: '', avatar: '', error: '', link: '' });
+    assert.equal((await a.lookUp('1234 5678 9012 3')).error, 'A friend code has 12 digits.');
+    assert.equal((await a.lookUp(a.friendCode)).error, 'That is your own friend code.');
+    assert.equal((await a.lookUp('0000 0000 0001')).error, 'Nobody has this friend code. Check the digits with them.');
+    assert.equal((await a.lookUp('not a link')).error, 'That is no friend code or link.');
+
     // ---- a request, and a yes
     let requestsSeen = 0;
     b.addEventListener('request', (ev) => {
       if (ev.detail.fp === fa && ev.detail.name === 'Alice') requestsSeen++;
     });
-    await a.sendRequest(b.link, 'Hi Bob, from the forum');
+    // By the code, as typed
+    await a.sendRequest(b.friendCode, 'Hi Bob, from the forum');
     await settle(a, b);
     const out = entry(a.requests, 'fp', fb);
     assert.ok(out.fp && !out.incoming && !out.unsent);
@@ -572,6 +590,8 @@ test('two browsers: a request, statuses, chats, a second device, a new link, unf
     assert.equal(a2.fingerprint, fa);
     assert.equal(a2.myState, 'busy');
     await settle(a, a2, b);
+    // The same link key: the same friend code, put again from here
+    assert.ok(a2.friendCode && a2.friendCode === a.friendCode);
     await refresh(b, a);
     assert.equal(entry(a2.friends, 'fp', fb).name, 'Bob');
     // Bob writes once: both of Alice's devices have it
@@ -617,11 +637,18 @@ test('two browsers: a request, statuses, chats, a second device, a new link, unf
     assert.equal(kept.device.spk.ecdh.extractable, false);
     assert.equal(Object.values(kept.device.opks)[0].ecdh.extractable, false);
 
-    // ---- a new link: the old one leads nowhere, the friends stay
+    // ---- a new link: the old one leads nowhere, the friends stay; a new friend code with it
     const oldLink = b.link;
+    const oldCode = b.friendCode;
     await b.newLink();
     await settle(b);
     assert.notEqual(b.link, oldLink);
+    assert.ok(b.friendCode && b.friendCode !== oldCode);
+    // Asked anew (Alice's second device never looked it up): the server has it no more
+    assert.equal((await a2.lookUp(oldCode)).error, 'Nobody has this friend code. Check the digits with them.');
+    assert.ok(!(await a.lookUp(oldCode)).ok);
+    const newCode = await a2.lookUp(b.friendCode);
+    assert.ok(newCode.ok && newCode.name === 'Bob' && newCode.link === b.link);
     await a.lookUp(oldLink);
     assert.ok(!looked.ok);
     await a.lookUp(b.link);
@@ -669,6 +696,78 @@ test('two browsers: a request, statuses, chats, a second device, a new link, unf
 
     // ---- every envelope went out after its ratchet was stored
     assert.deepEqual(early, []);
+  });
+
+test('friend codes: the next one when another identity has it, none from a server that does not know them, gone when switched off',
+  { timeout: 120000 }, async (t) => {
+    if (!PHP) {
+      t.skip('php is not installed');
+      return;
+    }
+    const { url } = await friendsServer();
+    /** A fetch that answers code_put and code_get itself, as the test asks (null: the server's answer). */
+    const answering = (answer) => async (to, init) => {
+      const op = new URLSearchParams(init.body).get('op');
+      const own = answer(op, new URLSearchParams(init.body));
+      return own ? new Response(JSON.stringify({ poll: 30000, ...own }), { status: 200 }) : fetch(to, init);
+    };
+
+    // The first code of the link key is another identity's: the second one goes up and shows
+    let refused = 0;
+    const e = new FriendsClient({ timers: false, fetch: answering((op, form) => {
+      if (op !== 'code_put' || !form.get('alias') || refused) return null;
+      refused++;
+      return { ok: false, error: 'box_taken' };
+    }) });
+    e.store = new MemoryStore();
+    await e.setStorage(e.store);
+    await e.setServer(url);
+    await e.setProfile('Eve');
+    await e.enable();
+    await settle(e);
+    const lk = h((await e.store.load()).lk);
+    assert.equal(refused, 1);
+    assert.equal(e.friendCode, fc.formatFriendCode(await fc.friendCode(lk, 1)));
+    const f = await makeClient(url, 'Finn');
+    await f.enable();
+    await settle(f);
+    const found = await f.lookUp(e.friendCode);
+    assert.ok(found.ok && found.name === 'Eve' && found.fp === e.fingerprint);
+    // Restarted, it keeps the second code and puts nothing again for days
+    let puts = 0;
+    const again = new FriendsClient({ timers: false, fetch: answering((op) => {
+      if (op === 'code_put') puts++;
+      return null;
+    }) });
+    await again.setServer(url);
+    await again.setStorage(e.store);
+    await again.refresh();
+    await settle(again);
+    assert.equal(again.friendCode, e.friendCode);
+    assert.equal(puts, 0);
+    again.close();
+
+    // A server that does not know friend codes yet: no code shown, and a code typed says so
+    const old = new FriendsClient({ timers: false, fetch: answering((op) => (op === 'code_put' || op === 'code_get'
+      ? { ok: false, error: 'unknown_op' } : null)) });
+    old.store = new MemoryStore();
+    await old.setStorage(old.store);
+    await old.setServer(url);
+    await old.setProfile('Olga');
+    await old.enable();
+    await settle(old);
+    assert.ok(old.enabled && old.link);
+    assert.equal(old.friendCode, '');
+    assert.equal((await old.lookUp(f.friendCode)).error, 'This friends server does not know friend codes yet. Use their friend link.');
+    old.close();
+
+    // Switched off on its only device: the code goes from the server
+    const code = f.friendCode;
+    assert.ok(code);
+    await f.disable();
+    await settle(f);
+    assert.equal((await e.lookUp(code)).error, 'Nobody has this friend code. Check the digits with them.');
+    e.close();
   });
 
 // ------------------------------------------------------------------ more of what the app does
@@ -1368,6 +1467,10 @@ function startPeer(url, name, seconds) {
         await sleep(50);
       }
     },
+    /** A line on its input ("code <digits>"). */
+    say(text) {
+      if (proc.exitCode === null) proc.stdin.write(`${text}\n`);
+    },
     async quit() {
       if (proc.exitCode === null) {
         proc.stdin.write('quit\n');
@@ -1405,8 +1508,17 @@ test('the page and the app: a request the app takes, statuses, and chats both wa
   const looked = await c.lookUp(link);
   assert.ok(looked.ok && looked.name === 'Mara');
 
-  // ---- the request goes to the app, which says yes
-  await c.sendRequest(link, 'Hi from the browser');
+  // ---- friend codes: the app's opens in the page, the page's in the app
+  const peerCode = (await peer.line((l) => l.startsWith('CODE '))).slice(5);
+  assert.match(peerCode, /^[0-9]{4} [0-9]{4} [0-9]{4}$/);
+  const byCode = await c.lookUp(peerCode);
+  assert.ok(byCode.ok && byCode.name === 'Mara' && byCode.fp === peerFp && byCode.link === link);
+  assert.match(c.friendCode, /^[0-9]{4} [0-9]{4} [0-9]{4}$/);
+  peer.say(`code ${c.friendCode}`);
+  await peer.line((l) => l === `LOOKED ${c.fingerprint} Bea in a browser`);
+
+  // ---- the request goes to the app (by its code), which says yes
+  await c.sendRequest(peerCode, 'Hi from the browser');
   await settle(c);
   const out = entry(c.requests, 'fp', peerFp);
   assert.ok(out.fp && !out.unsent && out.name === 'Mara');

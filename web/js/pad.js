@@ -8,8 +8,16 @@
 
 import * as P from './proto.js';
 import { Converter, LAYOUTS, keyInput } from './keypad.js';
+import { DEFAULT_BY_POSITION, DpadTouch, faceSwap, readMapped } from './controllers.js';
 
-/** Where the buttons of a "standard" gamepad go. */
+/**
+ * Keys, the mouse and the controls on the screen count as a controller while they play: something
+ * held now, or played within this long. Then the player has none again, for everybody's display, as
+ * in the app (StreamSession::KeyMouseChanged). A real controller counts while it is connected.
+ */
+export const PLAYED_MS = 30000;
+
+/** Where the buttons of a "standard" gamepad go (the first four in pairs: 0/1, 2/3). */
 const STANDARD_BUTTONS = [
   [0, P.BTN.Cross],
   [1, P.BTN.Circle],
@@ -71,7 +79,8 @@ export class Pad {
     this.playing = () => true;
     /** The key that catches the mouse for aiming and lets it go was pressed (set by the page). */
     this.onMouseKey = null;
-    this.keyboardUsed = false;
+    /** When the keys, the mouse or the controls on the screen last played (performance.now()); 0: not yet. */
+    this.playedAt = 0;
     // The mouse as the touchpad: one finger, and whether the touchpad is pressed
     this.mouseFinger = null;
     this.mouseTouchId = 0;
@@ -90,6 +99,14 @@ export class Pad {
     this.hapticAtMs = 0;
     this.hapticsScale = 1;
     this.applied = { strong: 0, weak: 0, at: 0 };
+    /** Controllers taught their buttons (Controllers → Teach…), by the name the browser gives each (controllers.js). */
+    this.mappings = {};
+    /** "Buttons by position" (Controllers), as the app: off, the labels count. */
+    this.byPosition = DEFAULT_BY_POSITION;
+    /** "Touchpad from the D-pad" (Controllers): applied last, to everything together, while a game is on the screen. */
+    this.dpadTouch = new DpadTouch();
+    /** The buttons of the last read() before the D-pad became the touchpad: what the menus go by. */
+    this.rawButtons = 0;
     this.onKeyDown = (e) => this.key(e, true);
     this.onKeyUp = (e) => this.key(e, false);
     this.onBlur = () => {
@@ -106,7 +123,10 @@ export class Pad {
     const input = keyInput(e);
     // A key always comes up, whatever happened since it went down
     if (!down) {
-      if (this.keypad.press(input, false)) e.preventDefault();
+      if (this.keypad.press(input, false)) {
+        e.preventDefault();
+        this.playedAt = performance.now();
+      }
       return;
     }
     if (!this.keyboardOn || !this.playing() || this.typing()) return;
@@ -123,7 +143,7 @@ export class Pad {
       if (this.onMouseKey) this.onMouseKey();
       return;
     }
-    this.keyboardUsed = true;
+    this.playedAt = performance.now();
   }
 
   /**
@@ -169,18 +189,33 @@ export class Pad {
         kind = controllerKind(g.id);
         label = g.id;
       }
-      // Anything but the standard layout would need a mapping of its own; most
-      // controllers are reported in the standard one
-      for (const [index, bit] of STANDARD_BUTTONS) {
-        if (g.buttons[index] && g.buttons[index].pressed) pad.buttons |= bit;
+      let lx;
+      let ly;
+      let rx;
+      let ry;
+      const taught = this.mappings[g.id];
+      if (taught) {
+        // A controller taught its buttons here: what it was taught replaces the browser's layout
+        const m = readMapped(g, taught);
+        pad.buttons |= m.buttons;
+        pad.l2 = Math.max(pad.l2, m.l2);
+        pad.r2 = Math.max(pad.r2, m.r2);
+        ({ lx, ly, rx, ry } = m);
+      } else {
+        // The standard layout goes by position; by label, Nintendo's A and B, X and Y change places
+        const swap = faceSwap(g.id, this.byPosition);
+        for (const [index, bit] of STANDARD_BUTTONS) {
+          if (!g.buttons[index] || !g.buttons[index].pressed) continue;
+          pad.buttons |= swap && index < 4 ? STANDARD_BUTTONS[index ^ 1][1] : bit;
+        }
+        if (g.buttons[6]) pad.l2 = Math.max(pad.l2, trigger(g.buttons[6].value));
+        if (g.buttons[7]) pad.r2 = Math.max(pad.r2, trigger(g.buttons[7].value));
+        const axes = g.axes;
+        lx = stick(axes[0] || 0);
+        ly = stick(axes[1] || 0);
+        rx = stick(axes[2] || 0);
+        ry = stick(axes[3] || 0);
       }
-      if (g.buttons[6]) pad.l2 = Math.max(pad.l2, trigger(g.buttons[6].value));
-      if (g.buttons[7]) pad.r2 = Math.max(pad.r2, trigger(g.buttons[7].value));
-      const axes = g.axes;
-      const lx = stick(axes[0] || 0);
-      const ly = stick(axes[1] || 0);
-      const rx = stick(axes[2] || 0);
-      const ry = stick(axes[3] || 0);
       // Of several controllers the one that is moved further counts
       if (Math.abs(lx) + Math.abs(ly) > Math.abs(pad.lx) + Math.abs(pad.ly)) {
         pad.lx = lx;
@@ -230,13 +265,22 @@ export class Pad {
     }
 
     if (this.touch) this.touch.apply(pad);
+    // Playing with the keys, the mouse or the controls on the screen right now: it counts from now
+    const touch = this.touch;
+    if (keys.buttons || keys.l2 || keys.r2 || keys.lx || keys.ly || keys.rx || keys.ry || this.mouseFinger || this.mouseTouchPress
+        || (touch && touch.visible && (touch.pointers.size || touch.fingers.size))) {
+      this.playedAt = performance.now();
+    }
+    // The D-pad as the touchpad, as the app does it with everything together; only in a game
+    this.rawButtons = pad.buttons;
+    if (this.playing()) this.dpadTouch.apply(pad, performance.now());
     return pad;
   }
 
   /** What the player holds, for the others to see: a controller, the keyboard or the screen. */
   get shownKind() {
     if (this.kind) return this.kind;
-    if (this.keyboardUsed || (this.touch && this.touch.used)) return P.CONTROLLER_OTHER;
+    if (this.playedAt && performance.now() - this.playedAt < PLAYED_MS) return P.CONTROLLER_OTHER;
     return P.CONTROLLER_NONE;
   }
 

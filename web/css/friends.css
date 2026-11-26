@@ -543,6 +543,20 @@
   color: var(--text-dim);
 }
 
+.fr-mylink[hidden] {
+  display: none;
+}
+
+/* The own friend code, large: read out or typed by somebody else */
+.fr-mycode {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  color: var(--focus);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 /* A request: theirs to answer (purple), ours waiting */
 .fr-request {
   display: flex;
@@ -1618,18 +1632,20 @@
 
 /* What is new in a muted chat: counted, but dimmed */
 .fr-count.muted {
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.14);
   color: var(--text-soft);
 }
 
-/* The chat's name with the bell crossed out after it */
-.fr-chat-name {
-  min-width: 0;
+/* Under the chat's name: the bell crossed out and "Muted until 21:30", as the app has it */
+.fr-chat-muted {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--text-dim);
 }
 
-.fr-chat-name b {
-  min-width: 0;
+.fr-chat-muted[hidden] {
+  display: none;
 }

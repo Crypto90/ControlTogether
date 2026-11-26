@@ -3,14 +3,17 @@
 // Voice & webcam: the app's settings page of that name (gui/src/qml/settings/VoicePage.qml),
 // with the same rows and words: taking part in the voice chat, starting muted, the others'
 // volume, the microphone test with its mark, the speaker test, the webcam's picture size, the
-// picture itself as the others would get it, and whether the others' webcams show. Nothing
-// of the tests is sent anywhere. "Leave me out of their streams" is on the app's Live
-// streaming page, which a browser does not have: it is here, under its own heading.
+// picture itself as the others would get it, whether it is on when a session starts, whether
+// the others' webcams show, and "Leave me out of their streams", as the app's page has them.
+// The microphone and the camera are chosen here where the browser lists them (the app chooses
+// its microphone under Sound & Wi-Fi, which a browser does not have); the speakers stay the
+// browser's or the system's. Nothing of the tests is sent anywhere.
 //
 // Before joining and during a session alike (the stream menu opens it).
 
 import { DeviceCheck, MIC_GATE } from './devicecheck.js';
-import { el } from './dom.js';
+import { canList, chosenDevices, deviceChoices, listDevices } from './devices.js';
+import { el, select, setOptions } from './dom.js';
 import { icon } from './menu.js';
 import { group, pill, row, segmented, slider, toggle } from './setparts.js';
 
@@ -25,8 +28,9 @@ export class VoiceDialog {
    * @param {() => number} h.cameraSize the webcam's picture size, an index into CAMERA_SIZES
    * @param {(index: number) => void} h.onCameraSize
    * @param {() => boolean} h.playing a session is running: it has the devices
-   * @param {() => {voice: boolean, startMuted: boolean, voiceVolume: number, showCams: boolean, noStreams: boolean, canVoice: boolean}} h.prefs
-   * @param {(name: string, value: boolean|number) => void} h.onPref one of those changed
+   * @param {() => {voice: boolean, startMuted: boolean, voiceVolume: number, showCams: boolean, noStreams: boolean, camOn: boolean, canVoice: boolean}} h.prefs
+   * @param {(name: string, value: boolean|number|string) => void} h.onPref one of those changed, or
+   *   'micDevice' / 'cameraDevice' (a device id, '' for the system's default)
    */
   constructor(dialog, body, h) {
     this.dialog = dialog;
@@ -34,11 +38,18 @@ export class VoiceDialog {
     this.h = h;
     this.check = new DeviceCheck(() => this.refresh());
     dialog.addEventListener('close', () => this.check.stopAll());
+    // A device plugged in or out while the window is open shows in the lists
+    if (canList() && navigator.mediaDevices.addEventListener) {
+      navigator.mediaDevices.addEventListener('devicechange', () => {
+        if (this.dialog.open) this.listDevices();
+      });
+    }
     this.build();
   }
 
   show() {
     this.refresh();
+    this.listDevices();
     if (this.dialog.showModal) this.dialog.showModal();
     else this.dialog.setAttribute('open', '');
   }
@@ -91,13 +102,27 @@ export class VoiceDialog {
       (v) => this.h.onPref('voiceVolume', v));
     this.volumeRow = row({ title: 'Volume of the others', textMin: 140, controls: [this.volumeSlider] });
 
+    // The microphone to use, where the browser lists its devices; the speakers are the browser's
+    this.micSelect = select('ctl-select set-device-select', [['', 'System default']], (id) => {
+      this.h.onPref('micDevice', id);
+      this.listDevices();
+    });
+    this.micSelect.setAttribute('aria-label', 'Microphone');
+    this.devicesRow = row({ title: 'Microphone and speakers', subtitle: ' ', controls: canList() ? [this.micSelect] : [] });
     const voice = group('Voice chat', [
-      this.voiceRow, this.mutedRow, this.volumeRow,
-      row({ title: 'Microphone and speakers', subtitle: 'The ones your browser uses: choose them in the browser, or in your system\'s sound settings.', controls: [] }),
+      this.voiceRow, this.mutedRow, this.volumeRow, this.devicesRow,
       devices, this.micRow, this.speakerRow, tip,
     ]);
 
     // ---- webcam
+    this.cameraSelect = select('ctl-select set-device-select', [['', 'System default']], (id) => {
+      this.h.onPref('cameraDevice', id);
+      // The picture shown is the one of the chosen camera
+      if (check.cameraTesting) check.startCamera(this.h.cameraSize());
+      this.listDevices();
+    });
+    this.cameraSelect.setAttribute('aria-label', 'Camera');
+    this.cameraSelectRow = row({ title: 'Camera', subtitle: ' ', textMin: 120, controls: canList() ? [this.cameraSelect] : [] });
     this.sizeSeg = segmented('Picture size', ['Small', 'Medium', 'Large'], this.h.cameraSize(), (index) => {
       this.h.onCameraSize(index);
       // The picture shown is the one that would be sent
@@ -116,9 +141,11 @@ export class VoiceDialog {
     const frame = el('div', 'set-preview-frame');
     frame.append(this.previewImage, this.previewWait);
     this.preview.append(frame);
+    this.camOnSwitch = toggle('Webcam on when a session starts', prefs.camOn, (on) => this.h.onPref('camOn', on));
+    const camOnRow = row({ title: 'On when a session starts', subtitle: 'While you play, the stream menu switches it on and off.', textMin: 180, switch: this.camOnSwitch });
     this.camsSwitch = toggle('Show the other players\' webcams', prefs.showCams, (on) => this.h.onPref('showCams', on));
     const camsRow = row({ title: 'Show the other players\' webcams', textMin: 180, switch: this.camsSwitch });
-    const webcam = group('Webcam', [this.sizeRow, this.cameraRow, this.preview, camsRow]);
+    const webcam = group('Webcam', [this.cameraSelectRow, this.sizeRow, this.cameraRow, this.preview, camOnRow, camsRow]);
 
     this.streamsSwitch = toggle('Leave me out of their streams', prefs.noStreams, (on) => this.h.onPref('noStreams', on));
     const streams = group('When others go live', [row({
@@ -132,6 +159,32 @@ export class VoiceDialog {
     this.refresh();
   }
 
+  /**
+   * The microphones and cameras the browser lists, in the two lists; their names only once the
+   * page was allowed one of them (a test, or joining with voice or webcam).
+   */
+  async listDevices() {
+    const all = await listDevices();
+    const fill = (s, row, kind, chosen, none) => {
+      if (!all) {
+        row.setSubtitle(none);
+        return;
+      }
+      const { choices, named } = deviceChoices(all, kind, chosen);
+      setOptions(s, choices.map((c) => [c.id, c.name]));
+      s.value = chosen;
+      return named;
+    };
+    const micNamed = fill(this.micSelect, this.devicesRow, 'audioinput', chosenDevices.mic,
+      'The ones your browser uses: choose them in the browser, or in your system\'s sound settings.');
+    const camNamed = fill(this.cameraSelect, this.cameraSelectRow, 'videoinput', chosenDevices.camera,
+      'The one your browser uses: choose it in the browser, or in your system\'s settings.');
+    if (!all) return;
+    this.devicesRow.setSubtitle(micNamed ? 'The microphone the voice chat uses. The speakers are the ones your browser or your system plays on.'
+      : 'The browser names its microphones once you allow one: test it below. The speakers are the ones your browser or your system plays on.');
+    this.cameraSelectRow.setSubtitle(camNamed ? '' : 'The browser names its cameras once you allow one: show your picture below.');
+  }
+
   refresh() {
     const check = this.check;
     const playing = this.h.playing();
@@ -143,12 +196,18 @@ export class VoiceDialog {
     this.mutedSwitch.checked = prefs.startMuted;
     this.volumeSlider.set(prefs.voiceVolume);
     this.camsSwitch.checked = prefs.showCams;
+    this.camOnSwitch.checked = !!prefs.camOn;
     this.streamsSwitch.checked = prefs.noStreams;
     if (playing && (check.micTesting || check.speakerTesting || check.cameraTesting)) {
       check.stopAll();
       return;
     }
 
+    // Allowed a device just now: the browser names them from now on
+    if ((check.micName || check.cameraPicture) && !this.named) {
+      this.named = true;
+      this.listDevices();
+    }
     this.micName.textContent = check.micName || 'The microphone your browser is set to use';
     this.micRow.setSubtitle(playing ? 'While you play, the stream menu shows how loud you are.'
       : check.micError ? `The microphone could not be opened: ${check.micError}`

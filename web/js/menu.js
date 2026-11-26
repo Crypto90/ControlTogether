@@ -10,16 +10,51 @@
 // those: the controller (controls on the screen, rumble, DualSense, the keyboard),
 // full screen and the numbers of the connection.
 
-import { appendWithLinks, button, el } from './dom.js';
+import { splitMentions } from './chatmarks.js';
+import { RUMBLE_NAMES } from './controllers.js';
+import { button, el } from './dom.js';
 import { BTN, CONTROLLER_XBOX } from './proto.js';
+import { VERSION } from './version.js';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 /** One colour per place in the session, the same as in the big chat. */
 const SLOT_COLORS = ['#b18cff', '#00f2ff', '#34d399', '#f472b6', '#fbbf24', '#60a5fa', '#fb923c', '#a3e635', '#e879f9'];
 
-/** How strongly the console's rumble and haptics are felt. */
-const RUMBLE = [[0, 'Rumble off'], [0.5, 'Rumble weak'], [1, 'Rumble normal'], [2, 'Rumble strong']];
+/**
+ * Rumble strength, the app's six steps (Controllers → Rumble strength), as the app's stream menu
+ * lists them under Controller: "Rumble off" … "Rumble very strong".
+ */
+const RUMBLE = RUMBLE_NAMES.map((name, level) => [level, `Rumble ${name.toLowerCase()}`]);
+
+/**
+ * A message's text in the panel's chat: links, and "@Name" of somebody in the session marked as
+ * in the big chat, as the app's panel marks them (chattext::Html).
+ */
+function appendMessage(parent, text, names) {
+  const s = String(text ?? '');
+  const marked = (part) => {
+    for (const piece of splitMentions(part, names)) {
+      if (piece.name) parent.append(el('span', 'cv-at', piece.text));
+      else parent.append(piece.text);
+    }
+  };
+  const pattern = /https?:\/\/[^\s<>"']+/g;
+  let last = 0;
+  for (const match of s.matchAll(pattern)) {
+    // What ends a sentence is not part of the address, as in the app
+    const address = match[0].replace(/[.,;:!?)\]}]+$/, '');
+    if (!address.includes('://') || address.endsWith('://')) continue;
+    if (match.index > last) marked(s.slice(last, match.index));
+    const a = el('a', '', address);
+    a.href = address;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    parent.append(a);
+    last = match.index + address.length;
+  }
+  if (last < s.length) marked(s.slice(last));
+}
 
 /** What this browser sends of its webcam, by the index the page keeps. */
 
@@ -158,7 +193,7 @@ export class StreamMenu {
     /** The open list: {el, owner, where, fill, kind, slot}. */
     this.popup = null;
     this.voice = { voice: false, voiceOn: false, micMuted: false, deafened: false, cam: false, camOn: false, camSize: 1, pictureOff: false, pictureSwitch: false, keyMouse: false, keyMouseOn: false, noStreams: false };
-    this.controller = { touch: false, haptics: 1, dualsense: false, dualsenseOn: false, note: '', padKind: 0 };
+    this.controller = { touch: false, rumble: 3, dualsense: false, dualsenseOn: false, note: '', padKind: 0 };
     this.presets = { names: [], active: 0 };
     this.hasSound = true;
     this.hideTimer = 0;
@@ -400,12 +435,16 @@ export class StreamMenu {
     // How the stream is shown on this screen
     this.moreGroup = el('div', 'mgroup');
     this.fullButton = this.dockButton({ icon: 'fullscreen', tip: 'Full screen', onClick: () => h.onFullscreen() });
-    this.statsButton = this.dockButton({ icon: 'stats', tip: 'Stats on the picture', onClick: () => h.onStats() });
+    // The app's "Stream statistics while playing", switched here as in the app's dock
+    this.statsButton = this.dockButton({ icon: 'stats', tip: 'Stream statistics while playing', onClick: () => h.onStats() });
     // Mouse and keyboard as a controller: whether the mouse aims while playing.
     // Its keys and how it aims are under Controller → Keyboard & mouse
     this.aimButton = this.dockButton({ icon: 'keyboard', text: 'Mouse aims', onClick: () => h.onMouseAims() });
     this.aimButton.hidden = true;
-    this.moreGroup.append(this.aimButton, this.fullButton, this.statsButton);
+    // This player's controller out of the game and off everybody's display, and back, as in the app
+    this.controllerOffButton = this.dockButton({ icon: 'gamepad', text: 'Disconnect controller', onClick: () => h.onControllerOff() });
+    this.controllerOffButton.hidden = true;
+    this.moreGroup.append(this.controllerOffButton, this.aimButton, this.fullButton, this.statsButton);
 
     // Thin upright lines between the parts, while the dock is on one line
     this.lines = [el('div', 'mline'), el('div', 'mline'), el('div', 'mline')];
@@ -425,7 +464,8 @@ export class StreamMenu {
       a.tabIndex = -1;
     }
     support.title = 'Buy me a coffee on Ko-fi (opens in a new tab)';
-    this.madeBy.append('PSRemotePlayTogether · powered by ', nova, ' · ', support);
+    // The version this page was made with, as the app shows its own
+    this.madeBy.append(`PSRemotePlayTogether ${VERSION} · powered by `, nova, ' · ', support);
     r.append(this.dim, this.top, this.panel, this.madeBy, this.dock);
     r.hidden = true;
   }
@@ -927,7 +967,10 @@ export class StreamMenu {
     if (t) this.openMenu(t.tile, 'beside', (m) => this.playerMenu(m, slot), { kind: 'player', slot });
   }
 
-  /** The controller: on the screen, how strongly it rumbles, a DualSense, the keyboard. */
+  /**
+   * The controller, as the app's Controller list: how strongly it rumbles, Controllers…, Keyboard &
+   * mouse…; and what only a browser has: the controls on the screen, a DualSense opened directly.
+   */
   controllerMenu(m) {
     const c = this.controller;
     if (c.note) {
@@ -936,13 +979,14 @@ export class StreamMenu {
     }
     this.entry(m, { icon: 'touch', text: 'Controls on the screen', chosen: c.touch, onClick: () => this.h.onTouch() });
     this.menuLine(m);
-    for (const [value, label] of RUMBLE) {
-      this.entry(m, { text: label, radio: true, chosen: Number(c.haptics) === value, onClick: () => this.h.onHaptics(value) });
+    for (const [level, label] of RUMBLE) {
+      this.entry(m, { text: label, radio: true, chosen: Number(c.rumble) === level, onClick: () => this.h.onRumble(level) });
     }
     this.menuLine(m);
     if (c.dualsense) {
       this.entry(m, { icon: 'gamepad', text: 'DualSense…', chosen: c.dualsenseOn, onClick: () => this.h.onDualSense() });
     }
+    this.entry(m, { icon: 'gamepad', text: 'Controllers…', onClick: () => this.h.onControllers() });
     this.entry(m, { icon: 'keyboard', text: 'Keyboard & mouse…', onClick: () => this.h.onKeys() });
   }
 
@@ -955,6 +999,9 @@ export class StreamMenu {
     if (names.length) this.menuLine(m);
     this.entry(m, { icon: 'layers', text: 'Arrange', onClick: () => this.h.onArrange() });
     this.entry(m, { icon: 'sliders', text: 'Options…', onClick: () => this.h.onOptions() });
+    // What a guest finds beside this in the app's dock, and a browser cannot do
+    this.menuLine(m);
+    m.append(el('div', 'mmenu-note', 'Going live, stream scenes and alerts, and the picture\'s quality and display settings are in the app only.'));
   }
 
   // ------------------------------------------------------------ the chat
@@ -973,7 +1020,7 @@ export class StreamMenu {
     const name = el('b', '', m.name || `Player ${m.slot + 1}`);
     name.style.color = SLOT_COLORS[m.slot % SLOT_COLORS.length];
     line.append(name, '  ');
-    if (m.text) appendWithLinks(line, m.text);
+    if (m.text) appendMessage(line, m.text, this.players.map((p) => p.name).filter(Boolean));
     else if (m.embed) {
       const a = el('a', '', m.embed.title || m.embed.url);
       a.href = m.embed.url;
@@ -1329,7 +1376,7 @@ export class StreamMenu {
     this.pictureGroup.hidden = !canPicture;
     this.fullButton.hidden = !hasPicture;
     this.statsButton.hidden = !hasPicture;
-    this.moreGroup.hidden = !hasPicture && this.aimButton.hidden;
+    this.moreGroup.hidden = !hasPicture && this.aimButton.hidden && this.controllerOffButton.hidden;
     for (const [m, b] of Object.entries(this.modeButtons)) {
       b.classList.toggle('chosen', m === mode);
       b.setAttribute('aria-checked', m === mode ? 'true' : 'false');
@@ -1354,7 +1401,7 @@ export class StreamMenu {
    */
   setMouseAim(shown, on, key) {
     this.aimButton.hidden = !shown;
-    this.moreGroup.hidden = this.fullButton.hidden && this.aimButton.hidden;
+    this.moreGroup.hidden = this.fullButton.hidden && this.aimButton.hidden && this.controllerOffButton.hidden;
     this.aimButton.classList.toggle('checked', !!on);
     this.aimButton.setAttribute('aria-pressed', on ? 'true' : 'false');
     this.aimButton.title = !on ? 'Aim with the mouse and walk with the keys, as in a game on a computer'
@@ -1363,7 +1410,24 @@ export class StreamMenu {
     this.layoutSoon();
   }
 
-  /** @param {object} c {touch, haptics, dualsense, dualsenseOn, note, padKind} */
+  /**
+   * "Disconnect controller" in the dock, as in the app: while it is off, the game gets nothing from
+   * this player's controller, keys or the controls on the screen, and nobody sees a controller for them.
+   * @param {boolean} shown in a session
+   * @param {boolean} off disconnected now
+   */
+  setControllerOff(shown, off) {
+    const b = this.controllerOffButton;
+    b.hidden = !shown;
+    this.moreGroup.hidden = this.fullButton.hidden && this.aimButton.hidden && b.hidden;
+    b.label.textContent = off ? 'Connect controller' : 'Disconnect controller';
+    b.title = off ? 'Your controller is disconnected: the game gets nothing from it, and nobody sees it. Connect it again to play.'
+      : 'Your controller stops playing and leaves everybody\'s display, until you connect it again.';
+    b.setAttribute('aria-label', b.title);
+    this.layoutSoon();
+  }
+
+  /** @param {object} c {touch, rumble (0..5), dualsense, dualsenseOn, note, padKind} */
   setController(c) {
     const before = this.controller;
     this.controller = c;

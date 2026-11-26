@@ -4,6 +4,8 @@
 // the browser (WebCodecs) and played through one mixer on the audio thread.
 // The own microphone goes the other way.
 
+import { micConstraints } from './devices.js';
+
 const RATE = 48000;
 const VOICE_FRAME = 960; // 20 ms
 /** A voice frame quieter than this is not sent ... */
@@ -218,10 +220,8 @@ export class Sound {
     if (!this.context) return 'The sound has not been started.';
     if (!Sound.canSpeak()) return 'This browser cannot send a microphone (it lacks WebCodecs audio encoding).';
     try {
-      this.micStream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
-        video: false,
-      });
+      // The microphone chosen under Voice & webcam, where it is there
+      this.micStream = await navigator.mediaDevices.getUserMedia({ audio: micConstraints(), video: false });
     } catch (e) {
       this.micStream = null;
       return e && e.name === 'NotAllowedError' ? 'The browser was not allowed to use the microphone.'

@@ -213,11 +213,14 @@ export class Session {
     while (!opened && !this.closed) {
       const elapsed = nowMs() - started;
       if (failed || (answered && nowMs() - answeredMs > 25000)) {
-        // Said as in the app (coplay/src/client.cpp), with the port browsers come in on
+        // Said as in the app (coplay/src/client.cpp), with the port browsers come in on. The link
+        // may lead to a relay, which a guest cannot tell: forwarding helps only a host that shares
+        // from their own computer
         throw new JoinError('The host is sharing, but no connection could be made through your two routers. '
           + 'That happens when a router gives every connection a new port (mobile networks often do), or blocks this kind of traffic. '
-          + 'What helps: your home Wi-Fi instead of mobile data, or the host forwarding the port for browsers to their computer: '
-          + 'one above their sharing port, UDP 9411 by default (Settings → Network & invites in the app).', 'routers');
+          + 'What helps: your home Wi-Fi instead of mobile data, or, when the host shares from their own computer, '
+          + 'them forwarding the port for browsers there (one above their sharing port, UDP 9411 unless they changed it; '
+          + 'Settings → Network & invites in the app), or the same VPN for both of you.', 'routers');
       }
       if (!answered && elapsed > 20000) {
         if (meetFailures > 3 && !hostSeen) {
@@ -225,7 +228,7 @@ export class Session {
         }
         if (hostSeen) {
           throw new JoinError('The host is sharing, but its app did not answer a web browser. '
-            + 'It needs a version that lets friends join from a browser, with that switched on under Play Together.', 'no-web');
+            + 'It needs a version that lets friends join from a browser, with "Browsers allowed" switched on on its Host page.', 'no-web');
         }
         throw new JoinError('No answer from the host, and it is not at the meeting point either. Check the link, and that the host is sharing right now.', 'no-host');
       }

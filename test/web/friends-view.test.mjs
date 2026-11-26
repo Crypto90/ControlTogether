@@ -6,8 +6,14 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import * as V from '../../web/js/friends/view.js';
+import { notificationsLine } from '../../web/js/generaldialog.js';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 test('the Friends button: what is new, who is online, its words', () => {
   const fr = {
@@ -97,18 +103,23 @@ test('the places of a session and the invite card\'s words', () => {
   assert.equal(V.placesText(4, 4), 'Full: 4 / 4');
 
   assert.deepEqual(['ps5', 'ps4', 'pc', 'xbox', 'wii', undefined].map(V.consoleName), ['PS5', 'PS4', 'PC', 'Xbox', '', '']);
-  assert.equal(V.controlText({ control: 'all' }), 'Everybody plays together');
-  assert.equal(V.controlText({ control: 'turns' }), 'One plays at a time');
-  assert.equal(V.controlText({ control: 'host' }), 'Only the host plays');
-  assert.equal(V.controlText({ control: 'each' }), 'Each their own controller');
+  // The Host page's words (Who controls, Who gets in), as the rooms' badges and the app's InviteCard.qml
+  assert.equal(V.controlText({ control: 'all' }), 'Together');
+  assert.equal(V.controlText({ control: 'turns' }), 'One at a time');
+  assert.equal(V.controlText({ control: 'host' }), 'Only me');
+  assert.equal(V.controlText({ control: 'each' }), 'Each their own');
   assert.equal(V.controlText({ control: 'all', talk: true }), '');
   assert.equal(V.controlText({}), '');
+  assert.deepEqual(V.controlWords({ control: 'host' }), ['Only me', 'Only the host plays; the others watch.']);
+  assert.deepEqual(V.controlWords({ control: 'all' }), ['Together', 'Everybody\'s buttons count at the same time.']);
   assert.equal(V.doorText({ policy: 'ask' }), 'Ask to join');
   assert.equal(V.doorText({ policy: 'ask', talk: true }), 'Ask to join');
   assert.equal(V.doorText({ policy: 'open', talk: true }), 'Join and talk');
-  assert.equal(V.doorText({ policy: 'watch' }), 'Join as viewer');
+  assert.equal(V.doorText({ policy: 'watch' }), 'Join as viewers');
   assert.equal(V.doorText({ policy: 'open' }), 'Join and play');
   assert.equal(V.doorText({}), '');
+  assert.deepEqual(V.doorWords({ policy: 'watch' }), ['Join as viewers', 'You watch until the host lets you play.']);
+  assert.deepEqual(V.doorWords({}), ['', '']);
   assert.equal(V.inviteLine({ talk: true, game: 'X' }), 'Just talking, no game');
   assert.equal(V.inviteLine({ game: 'Night Circuit 9', host: 'Jonas' }), 'Night Circuit 9');
   assert.equal(V.inviteLine({ host: 'Jonas' }), 'Hosted by Jonas');
@@ -161,4 +172,68 @@ test('notifications while the page is closed: where a browser can have them', ()
   // An iPad says it is a Mac, but has a touch screen
   assert.equal(V.pushSupport({ ua: mac, platform: 'MacIntel', touchPoints: 5, ...all }), 'home');
   assert.equal(V.pushSupport({ ua: mac, platform: 'MacIntel', touchPoints: 0, ...all }), 'ok');
+});
+
+test('a chat\'s row, its muted line and its ⋯ menu: as the app has them', () => {
+  // Nothing new: no badge, the last line dimmed
+  assert.deepEqual(V.chatRowEnd({ unread: 0, mentions: 0, muted: false }), { loud: false, badge: '', quiet: false });
+  assert.deepEqual(V.chatRowEnd({ unread: 3, mentions: 0, muted: false }), { loud: true, badge: '3', quiet: false });
+  // Up to 99, in any chat
+  assert.equal(V.chatRowEnd({ unread: 150, mentions: 0, muted: false }).badge, '99+');
+  // A mention of this player: "@", also in a chat that is not muted
+  assert.deepEqual(V.chatRowEnd({ unread: 4, mentions: 1, muted: false }), { loud: true, badge: '@', quiet: false });
+  assert.deepEqual(V.chatRowEnd({ unread: 4, mentions: 1, muted: true }), { loud: true, badge: '@', quiet: false });
+  // Muted: counted, dimmed, and the last line does not stand out
+  assert.deepEqual(V.chatRowEnd({ unread: 4, mentions: 0, muted: true }), { loud: false, badge: '4', quiet: true });
+
+  assert.equal(V.mutedText(0), '');
+  assert.equal(V.mutedText(8640000000000000), 'Muted');
+  assert.equal(V.mutedText(new Date(2026, 10, 25, 21, 30).getTime()), 'Muted until 21:30');
+  assert.equal(V.mutedText(new Date(2026, 10, 26, 7, 5).getTime()), 'Muted until 07:05');
+
+  const labels = (c) => V.chatMenuEntries(c).map(([label]) => label);
+  // The app's order: Members, Mute, Plan, Safety code, then Report and what ends the chat
+  assert.deepEqual(labels({ group: false, friend: true, muted: false }), ['Mute for 1 hour', 'Mute for 8 hours', 'Mute until I turn it back on',
+    'Plan a time…', 'Safety code…', 'Report…', 'Remove as friend…', 'Block…']);
+  assert.deepEqual(labels({ group: true, friend: false, muted: true }), ['Members…', 'Unmute', 'Plan a time…', 'Report…', 'Leave group…']);
+  assert.deepEqual(V.chatMenuEntries({ group: true, friend: false, muted: false }).map(([, what]) => what),
+    ['members', 'mute1', 'mute8', 'muteForever', 'plan', 'report', 'leave']);
+});
+
+test('notifications: what they say, as the app\'s tray says it, and the line on the game picture', () => {
+  // Who wrote, and in which group; not what, unless the player wants the words
+  assert.deepEqual(V.notifyText('message', { name: 'Mara', text: 'hi there' }), { title: 'Mara', body: 'New message' });
+  assert.deepEqual(V.notifyText('message', { name: 'Mara', text: 'hi  there\n you' }, { group: 'Friday racing', words: true }),
+    { title: 'Mara in Friday racing', body: 'hi there you' });
+  assert.equal(V.notifyText('message', { name: 'Mara', text: 'x'.repeat(300) }, { words: true }).body.length, 200);
+  assert.deepEqual(V.notifyText('message', { name: '', text: '' }, { words: true }), { title: 'A friend', body: 'New message' });
+  assert.deepEqual(V.notifyText('request', { name: 'Tom' }), { title: 'Friend request', body: 'Tom wants to be your friend.' });
+  assert.deepEqual(V.notifyText('request', {}), { title: 'Friend request', body: 'Somebody wants to be your friend.' });
+  assert.deepEqual(V.notifyText('hosting', { name: 'Jonas', title: 'Friday racing' }), { title: 'Jonas is hosting', body: 'Friday racing' });
+  assert.deepEqual(V.notifyText('hosting', { name: 'Jonas' }), { title: 'Jonas is hosting', body: 'Join from the friends list.' });
+
+  assert.equal(V.noticeLine('message', { name: 'Mara', text: 'secret' }), 'Mara: New message');
+  assert.equal(V.noticeLine('message', { name: 'Mara' }, { group: 'Friday racing' }), 'Mara in Friday racing: New message');
+  assert.equal(V.noticeLine('message', { name: 'Mara', mention: true }), 'Mara mentioned you');
+  assert.equal(V.noticeLine('message', { name: 'Mara', mention: true }, { group: 'Friday racing' }), 'Mara mentioned you in Friday racing');
+  assert.equal(V.noticeLine('request', { name: 'Tom' }), 'Tom wants to be your friend.');
+  assert.equal(V.noticeLine('hosting', { name: 'Jonas', title: 'Friday racing' }), 'Jonas is hosting: Friday racing');
+  assert.equal(V.noticeLine('hosting', { name: 'Jonas' }), 'Jonas is hosting');
+});
+
+test('the Notifications row under General: the app\'s words, or what keeps them from this browser', () => {
+  const app = 'Friend requests, new messages and friends who start hosting. Never while you are Busy; while you play, only on the game picture.';
+  // The same line as the app's GeneralPage.qml
+  const qml = fs.readFileSync(path.join(root, 'gui', 'src', 'qml', 'settings', 'GeneralPage.qml'), 'utf8');
+  assert.ok(qml.includes(`qsTr("${app}")`));
+  const n = { can: 'ok', shows: true, denied: false, on: false, problem: '' };
+  assert.equal(notificationsLine(n), app);
+  assert.equal(notificationsLine({ ...n, on: true }), app);
+  // No pushes for a closed page here: only while it is open
+  assert.equal(notificationsLine({ ...n, can: 'none' }), `${app} This browser shows them only while the page is open.`);
+  assert.equal(notificationsLine({ ...n, can: 'home', shows: false }),
+    'On an iPhone or iPad, add this page to your home screen first: Share, then Add to Home Screen (iOS 16.4 or later).');
+  assert.equal(notificationsLine({ ...n, can: 'none', shows: false }), 'This browser shows no notifications from pages.');
+  assert.equal(notificationsLine({ ...n, denied: true }), 'Notifications are blocked for this page. They can be allowed in the browser\'s settings for the site.');
+  assert.equal(notificationsLine({ ...n, problem: 'Something went wrong.' }), 'Something went wrong.');
 });

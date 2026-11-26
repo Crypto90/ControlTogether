@@ -55,6 +55,9 @@ const STATUS_MAX_AGE_MS = 10 * 60 * 1000;
 const DAY_MS = 24 * 3600 * 1000;
 /** Signed prekeys are renewed after a week; the one before stays usable. */
 const SPK_RENEW_MS = 7 * DAY_MS;
+/** The friend code's alias is put again this often (the server keeps it 30 days), and tried again this long after a failure. */
+const CODE_REFRESH_MS = 3 * DAY_MS;
+const CODE_RETRY_MS = 10 * 60 * 1000;
 const MESSAGES_KEPT = 500;
 const CARD_CACHE_MS = 10 * 60 * 1000;
 const POLL_VISIBLE_MS = 30000;
@@ -527,6 +530,10 @@ export class FriendsClient extends EventTarget {
   /** The push subscription last given to the server, and the group boxes it was given with. */
   #pushSub = null;
   #pushGroups = '';
+  /** The own friend code's alias on its way to the server. */
+  #codeBusy = false;
+  /** Friend codes looked up, and the links they stand for (digits -> link); not kept. */
+  #codeLinks = new Map();
 
   /**
    * @param {{fetch?: Function, timers?: boolean}} options timers: false asks the server only on
@@ -602,8 +609,14 @@ export class FriendsClient extends EventTarget {
         // Everything starts again on the other server: the card, the prekeys, the boxes
         this.#state.server = this.server;
         delete this.#state.device.next_opk;
+        // The friend code goes to the other server too
+        if (isObject(this.#state.code)) {
+          delete this.#state.code.at;
+          delete this.#state.code.tried;
+        }
         this.#cardFetched.clear();
         this.#statuses.clear();
+        this.#codeLinks.clear();
         await this.#save();
         this.#publishCard();
       }
@@ -702,6 +715,14 @@ export class FriendsClient extends EventTarget {
   /** The own friend link for a web browser. */
   get webLink() {
     return this.#enabled ? `${DEFAULT_PAGE}#f=${this.#linkPart()}` : '';
+  }
+
+  /** The own friend code, twelve digits for the link, as shown ("1234 5678 9012"); empty until the server has it. */
+  get friendCode() {
+    const c = this.#state.code;
+    // Shown once the server has it: a code it does not know would lead nowhere
+    if (!this.#enabled || !isObject(c) || c.lk !== this.#state.lk || !(num(c.at) > 0)) return '';
+    return fc.formatFriendCode(str(c.digits));
   }
 
   /** Linking another device: "" (not), "waiting", "code" (both show linkCode), "sending", "receiving", "done", "failed". */
@@ -1053,36 +1074,143 @@ export class FriendsClient extends EventTarget {
   // ---------------------------------------------------------------- friend links and requests
 
   /**
-   * Looks a friend link up: { ok, fp, name, avatar, error }, also as a 'looked' event.
+   * Looks a friend link or friend code up: { ok, fp, name, avatar, error, link }, also as a
+   * 'looked' event; link is the friend link a code stands for. Fewer than twelve digits (still
+   * typing) answer not ok, without an error.
    */
-  lookUp(link) {
+  lookUp(text) {
     return this.#task(async () => {
-      const looked = (ok, fp, name, avatar, error) => {
-        const detail = { ok, fp, name, avatar, error };
+      const looked = (ok, fp, name, avatar, error, link = '') => {
+        const detail = { ok, fp, name, avatar, error, link };
         this.#emit('looked', detail);
         return detail;
       };
+      let link = String(text ?? '').trim();
+      const code = fc.parseFriendCode(link);
+      const fromCode = this.#enabled && code.kind !== 0;
+      if (fromCode) {
+        // Still typing: nothing to say yet
+        if (code.kind === 1) return looked(false, '', '', '', '');
+        if (code.kind === 3) return looked(false, '', '', '', 'A friend code has 12 digits.');
+        const resolved = await this.#resolveCode(code.digits);
+        if (!resolved.link) return looked(false, '', '', '', resolved.error);
+        link = resolved.link;
+      }
       const parsed = parseFriendLink(link);
-      if (!this.#enabled || !parsed) return looked(false, '', '', '', 'That is no friend link.');
+      if (!this.#enabled || !parsed) return looked(false, '', '', '', 'That is no friend code or link.');
       const fp = b64(parsed.fp);
       // Friends meet on one server: a link from another one leads nowhere here
       if ((parsed.at || DEFAULT_SERVER) !== this.#server) {
         return looked(false, fp, '', '',
           `This link is for another friends server (${parsed.at || 'the default one'}). Both of you need the same one: Settings → Friends.`);
       }
-      if (fp === this.#state.fp) return looked(false, fp, '', '', 'That is your own friend link.');
+      if (fp === this.#state.fp) return looked(false, fp, '', '', fromCode ? 'That is your own friend code.' : 'That is your own friend link.');
       const { ok, answer } = await this.#call('card_get', { fp });
       const card = ok ? await this.#decode(answer.card) : null;
       const json = card && bytesEqual(card.fp, parsed.fp) ? await fc.openProfile(parsed.lk, parsed.fp, card.profile) : null;
-      if (json === null) return looked(false, fp, '', '', 'Nobody uses this link any more.');
+      if (json === null) return looked(false, fp, '', '', fromCode ? 'Nobody uses this friend code any more.' : 'Nobody uses this link any more.');
       const profile = parseObject(json);
-      return looked(true, fp, str(profile.name).slice(0, 32), pictureUrl(profile.avatar), '');
+      return looked(true, fp, str(profile.name).slice(0, 32), pictureUrl(profile.avatar), '', link);
     });
   }
 
-  /** Asks the owner of a friend link to become friends. */
+  /** The friend link a friend code stands for, from the server: { link } or { error }. */
+  async #resolveCode(digits) {
+    const known = this.#codeLinks.get(digits);
+    if (known) return { link: known };
+    const generation = this.#generation;
+    const alias = await fc.friendCodeAlias(digits);
+    if (generation !== this.#generation || !this.#enabled) return { error: 'Friends are off in this browser.' };
+    const { ok, answer } = await this.#call('code_get', { alias: b64(alias.id) });
+    const data = ok ? unb64(answer.data) : null;
+    const opened = data ? await fc.openCodeLink(alias, data) : null;
+    if (opened) {
+      // The link it stands for, on this server: codes are looked up where they were put
+      let link = `psrpt://friend/${b64(opened.fp)}.${b64(opened.lk)}`;
+      if (this.#server !== DEFAULT_SERVER) link += `?at=${percentEncode(this.#server)}`;
+      this.#codeLinks.set(digits, link);
+      return { link };
+    }
+    if (ok || answer.error === 'unknown') return { error: 'Nobody has this friend code. Check the digits with them.' };
+    if (answer.error === 'rate_limited') {
+      return { error: 'Too many friend codes were tried from this network in the last hour. Try again later, or use their friend link.' };
+    }
+    if (answer.error === 'unknown_op') return { error: 'This friends server does not know friend codes yet. Use their friend link.' };
+    return { error: 'The friends server does not answer. Try again in a moment.' };
+  }
+
+  /** Puts the own friend code's alias when the link key changed, or it was put days ago; force: also right after a failure. */
+  async #putCode(force = false) {
+    if (!this.#enabled || this.#codeBusy) return;
+    const lkHex = str(this.#state.lk);
+    const lk = unhex(lkHex, 16);
+    if (!lk) return;
+    let c = isObject(this.#state.code) ? this.#state.code : {};
+    if (c.lk !== lkHex) {
+      // A new link key (or the first time): a new code, which replaces the one before on the server
+      c = { lk: lkHex, n: 0 };
+      this.#state.code = c;
+      this.#changed();
+      await this.#save();
+    }
+    // Put lately; or failed lately, unless asked now (the card has just gone up)
+    const now = Date.now();
+    if (now - num(c.at) < CODE_REFRESH_MS || (!force && now - num(c.tried) < CODE_RETRY_MS)) return;
+    this.#codeBusy = true;
+    const generation = this.#generation;
+    const n = num(c.n);
+    let again = false;
+    try {
+      const digits = await fc.friendCode(lk, n);
+      let alias = c.digits === digits ? { id: unhex(c.alias, 32), key: unhex(c.key, 32) } : null;
+      if (!alias || !alias.id || !alias.key) alias = await fc.friendCodeAlias(digits);
+      const id = this.#identity();
+      // Switched off, or another link meanwhile
+      const current = () => generation === this.#generation && this.#enabled && this.#state.code === c && c.lk === this.#state.lk
+        && num(c.n) === n;
+      if (!id || !current()) {
+        again = generation === this.#generation && this.#enabled;
+        return;
+      }
+      const data = await fc.sealCodeLink(alias, id.fp, lk);
+      c.digits = digits;
+      c.alias = hex(alias.id);
+      c.key = hex(alias.key);
+      await this.#save();
+      const { ok, answer } = await this.#call('code_put', { alias: b64(alias.id), data: b64(data) }, true);
+      if (!current()) {
+        again = generation === this.#generation && this.#enabled;
+        return;
+      }
+      if (ok) {
+        c.at = Date.now();
+        delete c.tried;
+      } else if (answer.error === 'box_taken' && n + 1 < fc.FRIEND_CODE_CANDIDATES) {
+        // Another identity has this code: the next one of this link key
+        this.#state.code = { lk: lkHex, n: n + 1 };
+        again = true;
+      } else {
+        // Tried again in a while (a server that does not know codes yet answers unknown_op)
+        c.tried = Date.now();
+      }
+      this.#changed();
+      await this.#save();
+    } finally {
+      this.#codeBusy = false;
+    }
+    if (again) await this.#putCode(true);
+  }
+
+  /** Asks the owner of a friend link (or friend code) to become friends. */
   sendRequest(link, text) {
     return this.#task(async () => {
+      // A friend code: the link it stands for (looked up once already, as a rule)
+      const code = fc.parseFriendCode(String(link ?? '').trim());
+      if (this.#enabled && code.kind === 2) {
+        const resolved = await this.#resolveCode(code.digits);
+        if (!resolved.link) return;
+        link = resolved.link;
+      }
       const parsed = parseFriendLink(link);
       if (!this.#enabled || !parsed || (parsed.at || DEFAULT_SERVER) !== this.#server) return;
       const key = b64(parsed.fp);
@@ -2287,7 +2415,8 @@ export class FriendsClient extends EventTarget {
   async #bundle() {
     const bundle = {};
     for (const [k, v] of Object.entries(this.#state)) {
-      if (k !== 'device' && k !== 'sessions' && k !== 'bundle_opks' && k !== 'identity' && k !== 'groups') bundle[k] = v;
+      // The friend code comes from the link key; each device puts it on the server it uses
+      if (k !== 'device' && k !== 'sessions' && k !== 'bundle_opks' && k !== 'identity' && k !== 'groups' && k !== 'code') bundle[k] = v;
     }
     const id = this.#state.identity;
     // As the app writes it: the private scalars as hex
@@ -2338,6 +2467,7 @@ export class FriendsClient extends EventTarget {
     restored.device = { id: hex(fc.randomBytes(8)) };
     delete restored.sessions;
     delete restored.bundle_opks;
+    delete restored.code;
     const groups = isObject(restored.groups) ? restored.groups : {};
     for (const g of Object.values(groups)) {
       if (!isObject(g)) continue;
@@ -2909,6 +3039,8 @@ export class FriendsClient extends EventTarget {
 
   async #pollOnce() {
     if (!this.#enabled) return;
+    // The friend code's alias, when it is due
+    this.#spawn(this.#putCode());
     const device = b64(this.#ownDevice() || new Uint8Array(0));
     const lk = unhex(this.#state.lk, 16);
     await Promise.all([
@@ -3062,7 +3194,11 @@ export class FriendsClient extends EventTarget {
     const mine = { id: mineId, kind: DEVICE_KIND_WEB, spkId, spk: dev.spk.pub, spkSig: await fc.signPrekey(id, mineId, spkId, dev.spk.pub) };
     devices = devices.filter((d) => !bytesEqual(d.id, mineId) && hex(d.id) !== without);
     if (!leaving) devices.unshift(mine);
-    if (!devices.length) return;
+    if (!devices.length) {
+      // The last device goes: its friend code with it (the card runs out by itself)
+      if (leaving) await this.#call('code_put', { alias: '' }, true);
+      return;
+    }
     devices = devices.slice(0, fc.MAX_DEVICES);
     const profile = { name: this.#profileName };
     if (this.#profileAvatar) profile.avatar = standardBase64(this.#profileAvatar);
@@ -3086,6 +3222,8 @@ export class FriendsClient extends EventTarget {
     // The request box of the current link, and the own devices' token
     const box = b64(await fc.requestBox(unhex(this.#state.lk, 16) || new Uint8Array(16)));
     this.#spawn(this.#call('requests_set', { box }, true));
+    // The friend code of the current link: the card is on the server now, the code's alias goes with it
+    this.#spawn(this.#putCode(true));
     this.#spawn(tokenHash(this.#state.self_token).then((hash) => this.#call('token_add', { hash }, true)));
     // The first one-time prekeys; later ones when the server says it has few left
     if (this.#state.device.next_opk === undefined) this.#spawn(this.#topUpPrekeys());
@@ -3594,6 +3732,8 @@ export class FriendsClient extends EventTarget {
         if (typeof p.lk === 'string') this.#state.lk = p.lk;
         this.#changed();
         await this.#save();
+        // A new link key from another own device: its friend code here too
+        if (typeof p.lk === 'string') this.#spawn(this.#putCode());
       }
       return;
     }

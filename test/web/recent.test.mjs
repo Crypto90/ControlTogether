@@ -12,7 +12,7 @@ import { base64UrlEncode } from '../../web/js/bytes.js';
 import { parseInvite } from '../../web/js/meet.js';
 import {
   CLOSED, MAX_RECENT, OPEN, UNKNOWN, addJoined, consoleOf, isHostNote, joinedText, lookForHost, readRecent,
-  removeRecent, writeRecent,
+  removeRecent, roomOfInvite, writeRecent,
 } from '../../web/js/recent.js';
 
 function key(n) {
@@ -130,4 +130,21 @@ test('when it was joined, in the app\'s words', () => {
   assert.equal(joinedText(now - 26 * 3600000, now), 'Joined yesterday');
   assert.equal(joinedText(now - 5 * 86400000, now), 'Joined 5 days ago');
   assert.ok(joinedText(now - 40 * 86400000, now).startsWith('Joined on '));
+});
+
+test('a public room is found by its invite, also as a link of the page, as the app finds it', () => {
+  const k = key(9);
+  const rooms = [
+    { invite: `psrpt://-/${key(3)}`, title: 'Other', game: 'X' },
+    { invite: `psrpt://-/${k}?meet=meet.example.org/m.php`, title: 'Kart night', game: 'Mario Kart', cover: '' },
+  ];
+  assert.equal(roomOfInvite(rooms, `https://play.example.org/#${k}`).title, 'Kart night');
+  assert.equal(roomOfInvite(rooms, `psrpt://203.0.113.7:9410/${k}`).game, 'Mario Kart');
+  assert.equal(roomOfInvite(rooms, `#${key(4)}`), null);
+  assert.equal(roomOfInvite(rooms, 'nonsense'), null);
+  assert.equal(roomOfInvite(null, `#${k}`), null);
+  // Joined with the invite, the room's title and game go into the list as from the list itself
+  const list = addJoined([], `#${k}`, 'Mara', 'ps5', roomOfInvite(rooms, `#${k}`), 1000);
+  assert.equal(list[0].title, 'Kart night');
+  assert.equal(list[0].game, 'Mario Kart');
 });

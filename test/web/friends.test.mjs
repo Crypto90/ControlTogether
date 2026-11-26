@@ -564,6 +564,41 @@ test('the backup file, sealed as the C++ does and opened only with its passphras
   }
 });
 
+test('friend codes: the digits of a link key, their alias and the link sealed under it, as the C++ makes them', async () => {
+  const c = V.friend_code;
+  const lk = h(c.link_key);
+  assert.equal(c.link_key, V.names.link_key);
+  for (const [n, code] of c.codes.entries()) assert.equal(await fc.friendCode(lk, n), code, `candidate ${n}`);
+  assert.match(c.codes[0], /^[0-9]{12}$/);
+  assert.equal(fc.formatFriendCode(c.codes[0]), c.shown);
+  // A link key whose first six bytes are over the limit: the next six count, on both sides
+  assert.equal(await fc.friendCode(h(c.rejected_link_key)), c.rejected_code);
+  assert.equal(c.iterations, fc.FRIEND_CODE_ITERATIONS);
+  const alias = await fc.friendCodeAlias(c.codes[0]);
+  assert.equal(hex(alias.id), c.alias);
+  assert.equal(hex(alias.key), c.key);
+  assert.equal(hex(await fc.sealCodeLink(alias, h(c.fp), lk, randomFrom(12))), c.data);
+  const opened = await fc.openCodeLink(alias, h(c.data));
+  assert.equal(hex(opened.fp), c.fp);
+  assert.equal(hex(opened.lk), c.link_key);
+  // Another code's alias, another id, changed bytes: nothing
+  const other = await fc.friendCodeAlias(c.codes[1], 1000);
+  assert.equal(await fc.openCodeLink(other, h(c.data)), null);
+  assert.equal(await fc.openCodeLink({ id: other.id, key: alias.key }, h(c.data)), null);
+  const changed = h(c.data);
+  changed[30] ^= 1;
+  assert.equal(await fc.openCodeLink(alias, changed), null);
+  assert.equal(await fc.openCodeLink(alias, new Uint8Array(20)), null);
+  // What was typed: spaces and dashes do not count, anything else is no code
+  assert.deepEqual(fc.parseFriendCode('1234 5678-9012'), { kind: 2, digits: '123456789012' });
+  assert.equal(fc.parseFriendCode(' 1234 56').kind, 1);
+  assert.equal(fc.parseFriendCode('1234567890123').kind, 3);
+  assert.equal(fc.parseFriendCode('psrpt://friend/abc.def').kind, 0);
+  assert.equal(fc.parseFriendCode('1234 5678 901x').kind, 0);
+  assert.equal(fc.parseFriendCode(' - ').kind, 0);
+  assert.equal(fc.parseFriendCode('１２３４５６７８９０１２').kind, 0);
+});
+
 test('the message a request to the server is signed over', () => {
   const r = V.request;
   assert.equal(str(fc.requestMessage(r.op, r.t, r.fields)), r.message);

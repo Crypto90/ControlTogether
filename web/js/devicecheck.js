@@ -7,6 +7,7 @@
 
 import { GATE_RMS } from './audio.js';
 import { Camera } from './camera.js';
+import { micConstraints } from './devices.js';
 
 const RATE = 48000;
 /** A test ends by itself after this long: nobody leaves a microphone or a camera open by forgetting it. */
@@ -116,10 +117,7 @@ export class DeviceCheck {
     this.onChange();
     try {
       // The same microphone, treated the same way, as the voice chat opens
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
-        video: false,
-      });
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: micConstraints(), video: false });
       if (!this.micTesting) {
         for (const track of stream.getTracks()) track.stop();
         return;

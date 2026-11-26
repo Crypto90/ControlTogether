@@ -833,6 +833,11 @@ h3 {
 /* ---------------------------------------------------------------- public rooms */
 
 /* Finding a room beside the list, as on the app's Join page */
+.rooms.side-sticky .rooms-side {
+  position: sticky;
+  top: 20px;
+}
+
 .rooms {
   display: grid;
   grid-template-columns: minmax(260px, 290px) minmax(0, 1fr);
@@ -840,10 +845,12 @@ h3 {
   align-items: start;
 }
 
-/* Beside the list: finding a room, and who joins (the app's "You join as") */
+/*
+ * Beside the list: finding a room, and who joins (the app's "You join as"). It stays in view
+ * while the list scrolls past, as in the app, only where it fits the window's height (js/app.js
+ * sets side-sticky); otherwise it scrolls with the page, so that nothing of it is out of reach.
+ */
 .rooms-side {
-  position: sticky;
-  top: 20px;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -1387,11 +1394,17 @@ h3 {
   box-shadow: 0 0 8px rgba(52, 211, 153, 0.6);
 }
 
-/* Waiting at the host's door: amber, as on the room being joined in the app */
-.card.joining {
-  border-color: rgba(245, 185, 66, 0.7);
-  background: #1b1631;
-  box-shadow: 0 0 0 4px rgba(245, 185, 66, 0.1);
+/*
+ * Joining: amber, as in the app, on the card of the room being joined, or under the invite (with
+ * a line around it, as the app's)
+ */
+.room .wait-strip {
+  margin-top: 0;
+}
+
+.wait-strip.invite-wait {
+  margin-top: 14px;
+  border: 1px solid rgba(245, 185, 66, 0.45);
 }
 
 .wait-strip {
@@ -3016,4 +3029,351 @@ kbd {
 
 .tagline-video:hover {
   color: #ffffff;
+}
+
+/* ---------------------------------------------------------------- Controllers and General (js/controllersdialog.js, js/generaldialog.js) */
+
+/*
+ * The app's ControllersPage.qml and GeneralPage.qml as windows of this page, and the teaching
+ * of a controller (ControllerMappingDialog.qml): the controllers connected now, key caps of a
+ * combination, four choices of a button, the grid of buttons to teach and the card that waits
+ * for a controller's button.
+ */
+.ctl-pads {
+  display: flex;
+  flex-direction: column;
+}
+
+.ctl-pad {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 18px;
+}
+
+.ctl-pad + .ctl-pad {
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.ctl-pads + .set-row {
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.ctl-pad-tile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: rgba(140, 82, 255, 0.16);
+  color: #cdb6ff;
+}
+
+.ctl-pad-tile.other {
+  background: rgba(245, 185, 66, 0.12);
+  color: #fbd98c;
+}
+
+.ctl-pad-tile.none {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-dim);
+}
+
+.ctl-pad-texts {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.ctl-pad-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.ctl-pad-note {
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--text-dim);
+}
+
+/* A link in a line of text, as the app's TextLink */
+:where(.dialog) button.ctl-link {
+  min-height: 0;
+  height: auto;
+  margin-top: 2px;
+  padding: 2px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--heading-soft);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+:where(.dialog) button.ctl-link:hover:not(:disabled) {
+  background: transparent;
+  color: #ffffff;
+}
+
+/* Its charge: a small battery and a word, or Ready when the browser does not say */
+.ctl-charge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.ctl-cell {
+  position: relative;
+  width: 21px;
+  height: 12px;
+  margin-right: 3px;
+  border: 1.5px solid rgba(255, 255, 255, 0.45);
+  border-radius: 3px;
+}
+
+.ctl-cell::after {
+  content: "";
+  position: absolute;
+  top: 2.5px;
+  right: -5px;
+  width: 2px;
+  height: 4px;
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.45);
+}
+
+.ctl-cell-fill {
+  position: absolute;
+  top: 1.5px;
+  bottom: 1.5px;
+  left: 1.5px;
+  border-radius: 1.5px;
+}
+
+/* Buttons and rumble on the left, the touchpad from the D-pad on the right, where there is room */
+.ctl-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px 20px;
+  align-items: start;
+}
+
+.ctl-column {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+@media (min-width: 820px) {
+  .ctl-split {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.ctl-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.ctl-group-note {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+/* A combination's buttons as key caps, "+" between them */
+.ctl-caps-slot,
+.ctl-caps {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.ctl-plus {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.ctl-none {
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+/* Up to four buttons, one choice each */
+.ctl-selects {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ctl-selects.two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+:where(.dialog) select.ctl-select {
+  width: auto;
+  min-width: 120px;
+  height: 36px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+
+/* Teaching a controller its buttons: the buttons in a grid, two of the controller's for each */
+.ctl-grid-about {
+  margin: 0 0 4px;
+}
+
+.ctl-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 8px 10px;
+}
+
+.ctl-tile {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 50px;
+  padding: 0 8px 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.ctl-tile-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+:where(.dialog) button.ctl-slot {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 92px;
+  min-height: 0;
+  height: 34px;
+  padding: 0 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  background: var(--field);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+:where(.dialog) button.ctl-slot.empty {
+  border-color: rgba(255, 255, 255, 0.09);
+  background: transparent;
+  color: var(--text-dim);
+  font-weight: 700;
+}
+
+:where(.dialog) button.ctl-slot:hover:not(:disabled) {
+  border-color: rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+/* Waiting for a controller's button, or what came of it */
+.dialog.ask-card.ctl-wait {
+  width: min(460px, calc(100vw - 32px));
+  padding: 24px;
+}
+
+.ctl-wait-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.ctl-wait-tile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: rgba(140, 82, 255, 0.16);
+  color: #cdb6ff;
+}
+
+.ctl-wait[data-tone="done"] .ctl-wait-tile {
+  background: rgba(52, 211, 153, 0.14);
+  color: #9ff0cc;
+}
+
+.ctl-wait-words h2 {
+  font-size: 18px;
+}
+
+.dialog.ask-card.ctl-wait .ctl-wait-words p {
+  margin: 6px 0 0;
+}
+
+.ctl-wait-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.ctl-wait-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--wait);
+  animation: ctl-wait 1.3s ease-in-out infinite;
+}
+
+@keyframes ctl-wait {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+.ctl-wait-text {
+  flex: 1 1 auto;
+  font-size: 13px;
+  font-weight: 700;
+  color: #fbd98c;
+}
+
+.ctl-wait-gap {
+  flex: 1 1 auto;
+}
+
+/* ---- The controller outside the game (js/padnav.js): the focus it moves shows its ring, as the keys' */
+.pad-nav :where(.front, .dialog, .ask-veil) :focus {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* The microphone and the camera to choose, under Voice & webcam */
+:where(.dialog) select.set-device-select {
+  max-width: 260px;
 }

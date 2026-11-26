@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
-// Friends in the page: who is online and what they play, friend requests, a friend link to add
+// Friends in the page: who is online and what they play, friend requests, a friend code or link to add
 // somebody, the chats with friends and groups, plans, and the friends settings. A panel on the
 // right of the window, over the page and over the game, as the app's
 // gui/src/qml/FriendsPanel.qml; the invite card in a chat is the app's InviteCard.qml, the plan
@@ -14,7 +14,7 @@
 //
 // What only a browser has: its keys live in this browser, which the page says the first time
 // and offers the backup at once; one tab of the page at a time is this browser's device; and
-// notifications while the page is closed come through ./push.js.
+// notifications come through ./push.js (switched on under General, as the app's are).
 //
 // Names, texts and everything else from other players goes in as text (textContent), never as
 // HTML; the only HTML is a message's own, which ./chattext.js has escaped.
@@ -31,6 +31,8 @@ import * as V from './view.js';
 
 /** Kept in localStorage while friends are on, so that the page starts them at once next time. */
 const ON_KEY = 'psrpt.friends';
+/** Kept in localStorage while notifications are wanted (General, Notifications). */
+const NOTIFY_KEY = 'psrpt.notify';
 
 function remember(key, value) {
   try {
@@ -250,10 +252,14 @@ export function inviteCard(c, { mine, person, live, time, onJoin }) {
   const badges = el('div', 'badges');
   const consoleName = V.consoleName(c.console);
   if (consoleName) badges.append(el('span', 'badge system', consoleName));
-  const control = V.controlText(c);
-  if (control) badges.append(el('span', 'badge play', control));
-  const door = V.doorText(c);
-  if (door) badges.append(el('span', 'badge door', door));
+  // Who controls and who gets in, in the Host page's words, with the line that says what that means
+  for (const [cls, [text, line]] of [['badge play', V.controlWords(c)], ['badge door', V.doorWords(c)]]) {
+    if (!text) continue;
+    const b = el('span', cls, text);
+    b.title = line;
+    b.setAttribute('aria-description', line);
+    badges.append(b);
+  }
   if (c.web) badges.append(el('span', 'badge web', 'Browsers welcome'));
   if (badges.childElementCount) body.append(badges);
 
@@ -345,8 +351,11 @@ export class FriendsPanel {
    * @param {string} [o.server] a friends server of one's own, for trying things out on this machine
    * @param {(card: object, name: string) => void} o.onJoin joins a friend's session
    * @param {(news: number, online: number) => void} [o.onCount] what the Friends buttons show changed
-   * @param {(kind: string, detail: object) => void} [o.onEvent] a request, a message or a friend hosting, while the panel is closed
+   * @param {(kind: string, detail: object, more: {group: string}) => void} [o.onEvent] a request, a message or a
+   *   friend hosting, while the panel is not in front and the player is not Busy (more.group: the group a message is in)
+   * @param {() => boolean} [o.notifyWords] notifications show the words (General)
    * @param {() => void} [o.onClose] the panel has closed
+   * @param {() => void} [o.onNotifications] where notifications stand changed (General shows it)
    */
   constructor(o) {
     this.o = o;
@@ -371,9 +380,14 @@ export class FriendsPanel {
     this.profile = { name: '', avatarUrl: '', small: null, ready: Promise.resolve() };
     this.activity = '';
     this.drawn = {};
+    /** The browser has a push subscription (notifications while the page is closed). */
     this.pushOn = false;
+    /** The friends server was told to forget it while this player is Busy (no pushes then). */
+    this.pushQuiet = false;
     this.pushProblem = '';
     this.pushBusy = false;
+    /** Notifications are wanted (General): they show once the browser allows them. */
+    this.notifyWanted = recall(NOTIFY_KEY) === '1';
     this.serverEditing = false;
     this.returnFocus = null;
     /** The window for linking a device while it is open. */
@@ -387,8 +401,10 @@ export class FriendsPanel {
     document.addEventListener('visibilitychange', () => {
       if (this.isOpen) this.render();
     });
-    // A click on a notification while the page is open
-    push.listen(() => this.show());
+    // A click on a notification while the page is open (at its chat), or a push that came: fetched at once
+    push.listen((chat) => this.show(chat), () => {
+      if (this.started && this.fr.enabled) this.fr.refresh();
+    });
     // Friends that were on last time start at once: the button shows what is new
     if (recall(ON_KEY) === '1') this.start();
   }
@@ -404,10 +420,110 @@ export class FriendsPanel {
       await this.fr.setProfile(this.profile.name, this.profile.small);
       if (this.activity) await this.fr.setActivity(this.activity);
       this.pushOn = this.fr.enabled && (await push.isOn());
-      if (this.pushOn) push.refresh(this.fr);
+      // Switched on before notifications moved to General: wanted
+      if (this.pushOn && !this.notifyWanted) {
+        this.notifyWanted = true;
+        remember(NOTIFY_KEY, '1');
+      }
+      if (this.pushOn) {
+        // Busy: the server keeps no address to push to; otherwise it hears it again
+        this.pushQuiet = this.fr.myState === 'busy';
+        if (this.pushQuiet) this.fr.setPush(null);
+        else push.refresh(this.fr);
+      }
+      this.pushKnown = true;
       this.changed();
     })();
     return this.started;
+  }
+
+  // ------------------------------------------------------------ notifications
+
+  /** Whether notifications show: wanted, and allowed by the browser. */
+  get notifyOn() {
+    return this.notifyWanted && push.permission() === 'granted';
+  }
+
+  /** Where notifications stand, for General's row (js/generaldialog.js). */
+  notifications() {
+    return {
+      on: this.notifyOn,
+      working: this.pushBusy,
+      can: push.support(),
+      shows: push.shows(),
+      denied: push.permission() === 'denied',
+      problem: this.pushProblem,
+    };
+  }
+
+  /**
+   * Switches notifications on or off (General): the browser's permission, and while friends are
+   * on the push subscription for a closed page where the browser has one.
+   */
+  async setNotifications(on) {
+    if (this.pushBusy) return;
+    this.pushBusy = true;
+    this.pushProblem = '';
+    this.notified();
+    if (on) {
+      if (!(await push.allow())) {
+        this.pushProblem = push.shows() ? 'Notifications are blocked for this page. They can be allowed in the browser\'s settings for the site.' : '';
+      } else {
+        this.notifyWanted = true;
+        remember(NOTIFY_KEY, '1');
+        await this.start();
+        await this.subscribe();
+      }
+    } else {
+      this.notifyWanted = false;
+      remember(NOTIFY_KEY, null);
+      if (this.pushOn || (await push.isOn())) await push.switchOff(this.fr);
+      this.pushOn = false;
+      this.pushQuiet = false;
+    }
+    this.pushBusy = false;
+    this.notified();
+  }
+
+  /** The push subscription, while notifications are wanted and friends are on, where the browser has pushes. */
+  async subscribe() {
+    if (!this.notifyOn || !this.fr.enabled || push.support() !== 'ok' || this.subscribing) return;
+    this.subscribing = true;
+    const problem = await push.switchOn(this.fr);
+    this.subscribing = false;
+    this.pushOn = !problem;
+    // A page that is open still shows them: only a closed one misses out
+    if (problem) this.pushProblem = `${problem} While this page is open, notifications show all the same.`;
+    this.pushQuiet = false;
+    this.syncPush();
+  }
+
+  /** Busy silences the pushes too: the friends server forgets where to push, and hears it again afterwards. */
+  syncPush() {
+    if (!this.pushOn || !this.fr.enabled) return;
+    const busy = this.fr.myState === 'busy';
+    if (busy === this.pushQuiet) return;
+    this.pushQuiet = busy;
+    if (busy) this.fr.setPush(null);
+    else push.refresh(this.fr);
+  }
+
+  notified() {
+    if (this.o.onNotifications) this.o.onNotifications();
+  }
+
+  /**
+   * A notification of the system for what the friends client told, while the page is not in
+   * front, as the app's tray shows one while its window is not (not during a session: the page
+   * says it on the game picture then, as the app does).
+   */
+  notify(kind, d, more = {}) {
+    if (!this.notifyOn) return;
+    if (document.visibilityState === 'visible' && document.hasFocus()) return;
+    const words = !!(this.o.notifyWords && this.o.notifyWords());
+    const { title, body } = V.notifyText(kind, d, { group: more.group || '', words });
+    const chat = kind === 'message' ? String(d.chat || '') : kind === 'hosting' ? String(d.fp || '') : '';
+    push.showNow(title, body, push.tagFor(kind, chat), chat, (c) => this.show(c));
   }
 
   /** What friends see of this player: the profile's name and picture (JPEG bytes). */
@@ -504,13 +620,24 @@ export class FriendsPanel {
   }
 
   event(kind, detail) {
+    // Busy: nothing at all, not on the game picture either, as in the app
+    if (this.fr.myState === 'busy') return;
     // In front already: the panel shows it
     if (this.isOpen && document.visibilityState === 'visible') return;
-    if (this.o.onEvent) this.o.onEvent(kind, detail);
+    const g = kind === 'message' && detail && detail.chat ? this.fr.group(detail.chat) : null;
+    if (this.o.onEvent) this.o.onEvent(kind, detail, { group: g ? g.name : '' });
   }
 
   changed() {
     remember(ON_KEY, this.fr.enabled ? '1' : null);
+    this.syncPush();
+    // Friends came on (switched on, restored, linked) while notifications are wanted: the
+    // subscription for a closed page, once each time
+    if (this.pushKnown && this.fr.enabled && !this.pushTried && this.notifyOn && !this.pushOn) {
+      this.pushTried = true;
+      this.subscribe().then(() => this.notified());
+    }
+    if (!this.fr.enabled) this.pushTried = false;
     if (this.fr.enabled && this.pendingLink && this.isOpen) this.takePendingLink();
     if (this.o.onCount) this.o.onCount(this.news, this.online);
     if (this.isOpen) this.render();
@@ -688,7 +815,7 @@ export class FriendsPanel {
     this.requestsList = el('div', 'fr-list');
     this.requestsList.dataset.name = 'requests';
     this.friendsHead = heading('FRIENDS');
-    this.noFriends = el('p', 'fr-empty', 'No friends yet. Send your friend link to somebody, or paste theirs above.');
+    this.noFriends = el('p', 'fr-empty', 'No friends yet. Give somebody your friend code or link, or enter theirs above.');
     this.friendsList = el('div', 'fr-list');
     this.friendsList.dataset.name = 'friends';
     this.friendsTab.append(this.requestsHead, this.requestsList, this.friendsHead, this.noFriends, this.friendsList);
@@ -707,10 +834,10 @@ export class FriendsPanel {
     return f;
   }
 
-  /** Add a friend with their link; one's own link to give out. */
+  /** Add a friend with their code or link; one's own code and link to give out. */
   buildAdd() {
     const c = el('div', 'fr-card fr-add');
-    this.linkField = field('link', 'Paste their friend link');
+    this.linkField = field('link', 'Their friend code or link');
     this.linkField.input.addEventListener('input', () => this.lookSoon(350));
     this.lookErrorLine = el('p', 'fr-error');
     this.lookedRow = el('div', 'fr-looked');
@@ -720,7 +847,7 @@ export class FriendsPanel {
     this.noteField = field(null, 'A line for them (optional): who you are', 200);
     this.alreadyLine = el('p', 'fr-already');
     this.requestButton = pillButton('primary', 'Send friend request', 'plus', () => {
-      this.fr.sendRequest(this.linkField.input.value.trim(), this.noteField.input.value.trim());
+      this.fr.sendRequest((this.looked && this.looked.link) || this.linkField.input.value.trim(), this.noteField.input.value.trim());
       this.linkField.input.value = '';
       this.noteField.input.value = '';
       this.looked = null;
@@ -729,31 +856,48 @@ export class FriendsPanel {
     });
     this.requestButton.classList.add('fr-request-button');
 
+    // One's own code: twelve digits, easy to say or type (once the server has it)
+    this.codeRow = el('div', 'fr-mylink');
+    const codeWords = el('div', 'fr-mylink-words');
+    this.codeLabel = el('b', '', 'Your friend code');
+    this.codeDigits = el('span', 'fr-mycode');
+    codeWords.append(this.codeLabel, this.codeDigits,
+      el('small', '', 'Easy to tell somebody: they type it in under Add a friend. Whoever has it can send you a request.'));
+    const codeCopy = pillButton('', 'Copy', 'copy', () => this.copy(this.fr.friendCode, 'code'));
+    codeCopy.setAttribute('aria-label', 'Copy your friend code');
+    this.codeRow.append(codeWords, codeCopy);
+
     const mine = el('div', 'fr-mylink');
     const words = el('div', 'fr-mylink-words');
     this.linkLabel = el('b', '', 'Your friend link');
     words.append(this.linkLabel, el('small', '', 'Give it to the people you want as friends. Whoever has it can send you a request.'));
     const anchor = el('span', 'fr-anchor');
     const copy = pillButton('', 'Copy', 'copy', () => menuUnder(copy, [
-      ['For the app', () => this.copy(this.fr.link)],
-      ['For a web browser', () => this.copy(this.fr.webLink)],
+      ['For the app', () => this.copy(this.fr.link, 'link')],
+      ['For a web browser', () => this.copy(this.fr.webLink, 'link')],
     ]));
     copy.setAttribute('aria-haspopup', 'menu');
     anchor.append(copy);
     mine.append(words, anchor);
     c.append(el('div', 'fr-card-title', 'Add a friend'), this.linkField, this.lookErrorLine, this.lookedRow, this.noteField,
-      this.alreadyLine, this.requestButton, el('div', 'fr-rule'), mine);
+      this.alreadyLine, this.requestButton, el('div', 'fr-rule'), this.codeRow, mine);
     return c;
   }
 
-  async copy(text) {
+  /** Copies the own code or link; its title says Copied for a moment. */
+  async copy(text, what) {
     if (!text || !(await copyText(text))) return;
     clearTimeout(this.copiedTimer);
-    this.linkLabel.textContent = 'Copied';
-    this.linkLabel.classList.add('copied');
+    const labels = [[this.codeLabel, 'code', 'Your friend code'], [this.linkLabel, 'link', 'Your friend link']];
+    for (const [label, which, words] of labels) {
+      label.textContent = which === what ? 'Copied' : words;
+      label.classList.toggle('copied', which === what);
+    }
     this.copiedTimer = setTimeout(() => {
-      this.linkLabel.textContent = 'Your friend link';
-      this.linkLabel.classList.remove('copied');
+      for (const [label, , words] of labels) {
+        label.textContent = words;
+        label.classList.remove('copied');
+      }
     }, 1800);
   }
 
@@ -771,7 +915,7 @@ export class FriendsPanel {
       }
       const r = await this.fr.lookUp(text);
       if (seq !== this.lookSeq || !r) return;
-      this.looked = r.ok ? { fp: r.fp, name: r.name || 'Somebody without a name', avatar: r.avatar } : null;
+      this.looked = r.ok ? { fp: r.fp, name: r.name || 'Somebody without a name', avatar: r.avatar, link: r.link } : null;
       this.lookError = r.ok ? '' : r.error;
       this.render();
     }, ms);
@@ -785,16 +929,13 @@ export class FriendsPanel {
     this.chatAvatar = avatar(38);
     this.chatTile = groupTile(38);
     const words = el('div', 'fr-chat-who');
-    this.chatName = el('b', '');
+    this.chatName = el('b', 'fr-chat-name');
     this.chatState = el('small', '');
-    // Muted (this browser's own): a bell crossed out after the name
-    const nameRow = el('span', 'fr-chat-name');
-    this.chatMuted = icon('bellOff', 15, 'fr-muted-icon');
-    this.chatMuted.setAttribute('aria-hidden', 'false');
-    this.chatMuted.setAttribute('role', 'img');
-    this.chatMuted.setAttribute('aria-label', 'Muted');
-    nameRow.append(this.chatName, this.chatMuted);
-    words.append(nameRow, this.chatState);
+    // Muted (this browser's own): under the name, with a bell crossed out, "Muted until 21:30"
+    this.chatMuted = el('span', 'fr-chat-muted');
+    this.chatMutedText = el('span', '');
+    this.chatMuted.append(icon('bellOff', 12, 'fr-muted-icon'), this.chatMutedText);
+    words.append(this.chatName, this.chatMuted, this.chatState);
     this.chatJoin = pillButton('success', 'Join', '', () => {
       const f_ = this.chatFriend();
       if (f_ && f_.room) this.join(f_.room, f_.name);
@@ -860,29 +1001,27 @@ export class FriendsPanel {
     return this.chat && this.fr.enabled ? this.fr.group(this.chat) : null;
   }
 
-  /** The chat's ⋯ menu, as the app's: what fits a friend's chat or a group's. */
+  /** The chat's ⋯ menu, in the app's order (view.js chatMenuEntries): what fits a friend's chat or a group's. */
   chatMenu() {
     const g = this.chatGroup();
     const f = this.chatFriend();
-    const entries = [];
-    if (g) entries.push(['Members…', () => this.openSheet('members')]);
-    entries.push(['Plan a time…', () => this.openSheet('plan')]);
-    if (!g && f) entries.push(['Safety code…', () => this.showSafetyCode(f)]);
     // Muting is this browser's own: nothing is sent
     const chat = this.chat;
-    if (this.fr.mutedUntil(chat)) entries.push(['Unmute', () => this.fr.setMute(chat, 0)]);
-    else {
-      entries.push(['Mute for 1 hour', () => this.fr.setMute(chat, Date.now() + 3600000)]);
-      entries.push(['Mute for 8 hours', () => this.fr.setMute(chat, Date.now() + 8 * 3600000)]);
-      entries.push(['Mute until I turn it back on', () => this.fr.setMute(chat, MUTE_FOREVER)]);
-    }
-    entries.push(['Report…', () => this.askReport()]);
-    if (g) entries.push(['Leave group…', () => this.askLeave(g)]);
-    if (!g && f) {
-      entries.push(['Remove as friend…', () => this.askUnfriend(f)]);
-      entries.push(['Block…', () => this.askBlock(f.fp, f.name)]);
-    }
-    return entries;
+    const does = {
+      members: () => this.openSheet('members'),
+      unmute: () => this.fr.setMute(chat, 0),
+      mute1: () => this.fr.setMute(chat, Date.now() + 3600000),
+      mute8: () => this.fr.setMute(chat, Date.now() + 8 * 3600000),
+      muteForever: () => this.fr.setMute(chat, MUTE_FOREVER),
+      plan: () => this.openSheet('plan'),
+      safety: () => this.showSafetyCode(f),
+      report: () => this.askReport(),
+      leave: () => this.askLeave(g),
+      unfriend: () => this.askUnfriend(f),
+      block: () => this.askBlock(f.fp, f.name),
+    };
+    return V.chatMenuEntries({ group: !!g, friend: !!f, muted: this.fr.mutedUntil(chat) > 0 })
+      .map(([label, what]) => [label, does[what]]);
   }
 
   // ---------------------------------------------------- sheets: a new group, a group's members, a plan
@@ -1070,20 +1209,14 @@ export class FriendsPanel {
       row({ title: 'Read receipts', subtitle: 'Friends see when you have read their messages, and you see when they have read yours. Off: neither.', switch: this.readSwitch }),
     ]);
 
-    // ---- Notifications while the page is closed: a browser's own
-    this.pushSwitch = toggle('Notifications while this page is closed', false, (on) => {
-      this.pushSwitch.checked = !on;
-      this.setPush(on);
-    });
-    this.pushRow = row({ title: 'Notifications while this page is closed', subtitle: ' ', switch: this.pushSwitch });
-    this.pushGroup = group('Notifications', [this.pushRow]);
+    // (Notifications are under General, as the app has them: js/generaldialog.js)
 
     // ---- The friend link
     this.linkGroup = group('Your friend link', [row({
       title: 'New friend link',
-      subtitle: 'The link you gave out stops working, so nobody can send you requests with it any more. Your friends stay.',
+      subtitle: 'A new link and a new friend code: the ones you gave out stop working, so nobody can send you requests with them any more. Your friends stay.',
       controls: [pill('ghost', 'New link…', 'refresh', async () => {
-        if (await ask('Make a new friend link?', 'Whoever has your old link can no longer send you a request. Your friends stay your friends.')) this.fr.newLink();
+        if (await ask('Make a new friend link?', 'Whoever has your old link or code can no longer send you a request. Your friends stay your friends.')) this.fr.newLink();
       })],
     })]);
 
@@ -1134,7 +1267,7 @@ export class FriendsPanel {
     this.serverRow = row({ title: 'The default server', subtitle: ' ', textMin: 150, controls: [this.serverOwn, this.serverInput, this.serverDefault] });
     this.serverGroup = group('Friends server', [this.serverRow]);
 
-    scroll.append(friendsGroup, this.seeGroup, this.pushGroup, this.linkGroup, this.devicesGroup, this.backupGroup, this.blockedGroup,
+    scroll.append(friendsGroup, this.seeGroup, this.linkGroup, this.devicesGroup, this.backupGroup, this.blockedGroup,
       this.serverGroup);
     f.append(top, about, scroll);
     return f;
@@ -1233,27 +1366,12 @@ export class FriendsPanel {
     if (this.pushOn) {
       await push.switchOff(this.fr);
       this.pushOn = false;
+      this.pushQuiet = false;
     }
     this.chat = '';
     this.sheet = '';
     await this.fr.disable();
     this.face = 'main';
-    this.render();
-  }
-
-  async setPush(on) {
-    if (this.pushBusy) return;
-    this.pushBusy = true;
-    this.pushProblem = '';
-    this.render();
-    if (on) {
-      this.pushProblem = await push.switchOn(this.fr);
-      this.pushOn = !this.pushProblem;
-    } else {
-      await push.switchOff(this.fr);
-      this.pushOn = false;
-    }
-    this.pushBusy = false;
     this.render();
   }
 
@@ -1476,6 +1594,10 @@ export class FriendsPanel {
 
     // Add a friend: their name, and Send unless they are a friend already
     const typed = this.linkField.input.value.trim().length > 0;
+    const code = fr.friendCode;
+    this.codeRow.hidden = !code;
+    this.codeDigits.textContent = code;
+    this.codeDigits.setAttribute('aria-label', `Your friend code: ${code}`);
     this.lookErrorLine.textContent = this.lookError;
     this.lookErrorLine.hidden = !(this.lookError && typed);
     const looked = !!this.looked && typed;
@@ -1582,20 +1704,22 @@ export class FriendsPanel {
       pic.set(c.avatar, c.title, state);
     }
     const col = el('span', 'fr-chatrow-words');
+    // As the app's row: the name, a bell crossed out after it while muted, the time; under them the
+    // last line and the badge ("@" for a mention of this player, else how many, dimmed while muted)
     const top = el('span', 'fr-chatrow-top');
-    top.append(el('b', '', c.title || 'A former friend'), el('small', '', V.timeText(c.at, now)));
-    const bottom = el('span', 'fr-chatrow-bottom');
-    // Muted: a bell crossed out, and what is new counts only dimmed (a mention of this player still shows)
-    const loud = c.muted ? c.mentions > 0 : c.unread > 0;
-    bottom.append(el('small', loud ? 'unread' : '', c.last));
+    top.append(el('b', '', c.title || 'A former friend'));
     if (c.muted) {
-      const bell = icon('bellOff', 14, 'fr-muted-icon');
+      const bell = icon('bellOff', 13, 'fr-muted-icon');
       bell.setAttribute('aria-hidden', 'false');
       bell.setAttribute('role', 'img');
       bell.setAttribute('aria-label', 'Muted');
-      bottom.append(bell);
+      top.append(bell);
     }
-    if (c.unread > 0) bottom.append(el('span', 'fr-count' + (c.muted && !c.mentions ? ' muted' : ''), c.muted && c.mentions ? '@' : V.badgeText(c.unread)));
+    top.append(el('small', '', V.timeText(c.at, now)));
+    const bottom = el('span', 'fr-chatrow-bottom');
+    const end = V.chatRowEnd(c);
+    bottom.append(el('small', end.loud ? 'unread' : '', c.last));
+    if (end.badge) bottom.append(el('span', 'fr-count' + (end.quiet ? ' muted' : ''), end.badge));
     col.append(top, bottom);
     b.append(pic, col);
     return b;
@@ -1610,7 +1734,9 @@ export class FriendsPanel {
     if (g) this.chatTile.set(g.left);
     else this.chatAvatar.set(f ? f.avatar : '', f ? f.name : '?', f ? f.state : '');
     this.chatName.textContent = g ? g.name : f ? f.name : 'No longer a friend';
-    this.chatMuted.toggleAttribute('hidden', !fr.mutedUntil(this.chat));
+    const mutedText = V.mutedText(fr.mutedUntil(this.chat));
+    this.chatMutedText.textContent = mutedText;
+    this.chatMuted.hidden = !mutedText;
     this.chatState.textContent = g ? (g.left ? 'You are no longer in this group' : V.membersText(g.members.length))
       : f ? V.stateText(f) : 'Messages can no longer be sent';
     this.chatJoin.hidden = !(f && f.room && f.room.invite);
@@ -1642,7 +1768,7 @@ export class FriendsPanel {
     const reply = this.chatInput.reply;
     if (reply && !messages.some((m) => String(m.id) === reply.id && !m.deleted)) this.chatInput.setReply(null);
     const key = JSON.stringify([this.chat, messages.map((m) => [m.id, m.state, m.votes, m.name, m.reactions, m.deleted, m.quoted, m.mention]),
-      [...readers], lives, person, members, avatars, names, new Date(now).toDateString()]);
+      [...readers], lives, person, members, avatars, names, open, new Date(now).toDateString()]);
     if (this.drawn.messages === key) return;
     const otherChat = this.drawn.messagesChat !== this.chat;
     if (otherChat) {
@@ -1655,7 +1781,7 @@ export class FriendsPanel {
     this.drawn.messagesChat = this.chat;
     const had = this.messageList.contains(document.activeElement) ? document.activeElement.dataset.key : '';
     this.messageList.replaceChildren(...messages.map((m, i) => this.message(m, i, messages,
-      { live: lives[i], person, now, group: g, readers: readers.get(i) || [], avatar: avatars[m.from] || '', names })));
+      { live: lives[i], person, now, group: g, readers: readers.get(i) || [], avatar: avatars[m.from] || '', names, canWrite: open })));
     if (had) {
       const again = this.messageList.querySelector(`[data-key="${CSS.escape(had)}"]`);
       if (again) again.focus({ preventScroll: true });
@@ -1664,7 +1790,7 @@ export class FriendsPanel {
     this.stickToEnd = false;
   }
 
-  message(m, index, messages, { live, person, now, group: g, readers, avatar: picture, names }) {
+  message(m, index, messages, { live, person, now, group: g, readers, avatar: picture, names, canWrite }) {
     // A note of the group: in the middle, small
     if (m.system) return el('div', 'fr-system', m.text || '');
     const mine = m.mine === true;
@@ -1711,8 +1837,9 @@ export class FriendsPanel {
         this.reactingTo = m.id;
         this.reactPicker.open();
       },
-      onReply: () => this.chatInput.setReply({ id: key, name: mine ? this.fr.profileName || 'You' : m.name || 'A member',
-        text: oneLine(m.text || '') }),
+      // Only where one can still write, as the app; "Replying to yourself" for one's own, as the app says it
+      onReply: canWrite ? () => this.chatInput.setReply({ id: key, name: mine ? 'yourself' : m.name || 'a member',
+        text: oneLine(m.text || '') }) : null,
       onDelete: mine ? async () => {
         if (await askDelete()) this.fr.deleteMessage(chat, m.id);
       } : null,
@@ -1841,24 +1968,13 @@ export class FriendsPanel {
     this.onRow.setSubtitle(on ? 'Your keys and chats are kept in this browser.' : fr.problem || 'Switched off: no friends server is asked.');
     this.restoreRow.hidden = on;
     this.joinRow.hidden = on;
-    for (const g of [this.seeGroup, this.pushGroup, this.linkGroup, this.backupGroup, this.serverGroup]) {
+    for (const g of [this.seeGroup, this.linkGroup, this.backupGroup, this.serverGroup]) {
       g.classList.toggle('off', !on);
       g.inert = !on;
     }
     this.statusSwitch.checked = fr.showStatus !== 'nobody';
     this.gameSwitch.checked = fr.showGame;
     this.readSwitch.checked = fr.readReceipts;
-
-    // Notifications: what this browser can, and whether they are on
-    const can = push.support();
-    this.pushSwitch.checked = this.pushOn;
-    this.pushSwitch.disabled = this.pushBusy || can === 'none' || (can === 'home' && !this.pushOn);
-    const denied = push.permission() === 'denied';
-    this.pushRow.setSubtitle(this.pushProblem
-      || (can === 'home' ? 'On an iPhone or iPad, add this page to your home screen first: Share, then Add to Home Screen (iOS 16.4 or later).'
-        : can === 'none' ? 'This browser cannot show notifications while the page is closed.'
-          : denied && !this.pushOn ? 'Notifications are blocked for this page. They can be allowed in the browser\'s settings for the site.'
-            : 'Your browser tells you when something new comes from your friends. It does not say who or what: that you see here.'));
 
     // The own devices
     this.devicesGroup.hidden = !on;

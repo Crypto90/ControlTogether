@@ -89,7 +89,10 @@ test('nothing of the page is kept on the device', () => {
   assert.deepEqual(listened, ['notificationclick', 'push']);
   assert.ok(!/\bself\s*\.\s*on[a-z]+\s*=/.test(worker), 'push-sw.js sets an on… handler');
   assert.ok(!/['"`]fetch['"`]|\bfetch\s*\(/.test(worker), 'push-sw.js answers or makes fetches');
-  assert.ok(!/\bcaches\b|\bCache(Storage)?\b|\bindexedDB\b/.test(worker), 'push-sw.js keeps something');
+  assert.ok(!/\bcaches\b|\bCache(Storage)?\b/.test(worker), 'push-sw.js keeps something');
+  // It reads the names the page keeps for its friends, and writes nothing there
+  assert.ok(!/readwrite|versionchange|\.(put|add|delete|clear|createObjectStore|deleteObjectStore)\s*\(|deleteDatabase/.test(worker),
+    'push-sw.js changes what the page keeps');
   assert.ok(!/importScripts|\bimport\s*\(|^\s*import\s/m.test(worker), 'push-sw.js loads code');
   assert.ok(!/skipWaiting|clients\s*\.\s*claim/.test(worker), 'push-sw.js takes over pages');
 });

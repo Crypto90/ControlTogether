@@ -482,8 +482,9 @@ export function chatInputRow(o) {
     input.focus();
   });
   replyClose.append(icon('close', 14));
-  replyClose.setAttribute('aria-label', 'Do not reply');
-  replyClose.title = 'Do not reply';
+  // The app's words (ChatComposer.qml)
+  replyClose.setAttribute('aria-label', 'Don\'t reply');
+  replyClose.title = 'Don\'t reply';
   replyBar.append(icon('reply', 16, 'cv-reply-icon'), replyWords, replyClose);
   /** @param {{name: string, text: string}|null} target and whatever the owner keeps with it */
   function setReply(target) {

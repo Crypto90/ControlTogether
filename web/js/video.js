@@ -397,6 +397,14 @@ export class FramePacer {
 }
 
 /**
+ * How many frames wait, on average, as the app works it out for its statistics
+ * (QmlMainWindow::updateQueueDepthAverage): each new count weighs 15 %.
+ */
+export function depthAverage(current, depth) {
+  return current * 0.85 + depth * 0.15;
+}
+
+/**
  * Decodes the frames and draws them. A frame is shown at the screen's next
  * refresh after it was decoded; which one, when more than one is ready, is the
  * FramePacer's business.
@@ -422,6 +430,14 @@ export class VideoPlayer {
     this.timestamp = 0;
     this.unsupported = '';
     this.stats = { decoded: 0, shown: 0, skipped: 0, errors: 0, queue: 0 };
+    /**
+     * For "Stream statistics while playing", as the app counts them: how many frames wait to be
+     * shown on average (decoded or still in the decoder), and how long the last one shown waited
+     * after it was decoded (ms).
+     */
+    this.queueAverage = 0;
+    this.frameAgeMs = 0;
+    this.decodedAt = new WeakMap();
   }
 
   static supported() {
@@ -507,10 +523,12 @@ export class VideoPlayer {
 
   onFrame(frame) {
     this.stats.decoded++;
+    this.decodedAt.set(frame, performance.now());
     for (const old of this.pacer.offer(frame)) {
       old.close();
       this.stats.skipped++;
     }
+    this.queueAverage = depthAverage(this.queueAverage, this.pacer.length + (this.decoder ? this.decoder.decodeQueueSize : 0));
     if (!this.rafId) this.rafId = requestAnimationFrame(() => this.draw());
   }
 
@@ -535,6 +553,8 @@ export class VideoPlayer {
     // size, so that it never starts at another one.
     if (!this.ctx) this.ctx = this.canvas.getContext('2d', { alpha: false });
     this.ctx.drawImage(frame, 0, 0, w, h);
+    const decoded = this.decodedAt.get(frame);
+    if (decoded !== undefined) this.frameAgeMs = performance.now() - decoded;
     frame.close();
     this.stats.shown++;
   }

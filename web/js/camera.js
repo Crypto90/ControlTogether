@@ -4,6 +4,7 @@
 // second, and from there to the other players. Each picture stands on its
 // own, so a lost one is simply skipped.
 
+import { cameraConstraints } from './devices.js';
 import { MAX_CAM_FRAME } from './proto.js';
 
 /** The same three sizes the app offers. */
@@ -54,6 +55,8 @@ export class Camera {
         this.stream = await navigator.mediaDevices.getUserMedia({
           audio: false,
           video: {
+            // The camera chosen under Voice & webcam, where it is there
+            ...cameraConstraints(),
             width: { ideal: this.size.width },
             height: { ideal: this.size.height },
             aspectRatio: { ideal: 16 / 9 },

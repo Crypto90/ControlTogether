@@ -10,11 +10,19 @@ import { base64UrlDecode, base64UrlEncode } from './bytes.js';
 import { CAMERA_SIZES, Camera, makeAvatar } from './camera.js';
 import { mentions, oneLine, placeRoomReaders, roomReactions, roomRunStarts } from './chatmarks.js';
 import { askDelete, chatInputRow, chatMessage, emojiPicker, flashMessage } from './chatview.js';
+import { ControllersDialog } from './controllersdialog.js';
+import {
+  MENU_CAPS, applyControllerPrefs, chosenButtons, comboHeld, controllerPrefEntry, generalPrefEntry, readControllerPrefs,
+  readGeneralPrefs, rumbleScale,
+} from './controllers.js';
+import { DEVICES_KEYS, chosenDevices } from './devices.js';
 import { button, el } from './dom.js';
+import { GeneralDialog } from './generaldialog.js';
+import { PadKeys, cancelDialog, escapeFocused, moveIn, pressFocused, topDialog } from './padnav.js';
 import { DualSense } from './dualsense.js';
 import { parseFriendLink } from './friends/client.js';
 import { FriendsPanel, info } from './friends/panel.js';
-import { buttonTip, badgeText, guestActivity, roomOfCard } from './friends/view.js';
+import { buttonTip, badgeText, guestActivity, noticeLine, roomOfCard } from './friends/view.js';
 import { Hud } from './hud.js';
 import { parseInvite } from './meet.js';
 import { StreamMenu, icon } from './menu.js';
@@ -29,7 +37,7 @@ import { DEFAULT_ROOMS_URL, LANGUAGES, consoleName, fetchRooms, filterRooms, lan
 import { KeyMouse } from './keymouse.js';
 import { JoinError, Session } from './session.js';
 import { CLOSED, LOOKING, OPEN, RECENT_KEY, UNKNOWN, addJoined, consoleOf, joinedText, lookForHost, readRecent,
-  removeRecent, writeRecent } from './recent.js';
+  removeRecent, roomOfInvite, writeRecent } from './recent.js';
 import { TouchControls } from './touch.js';
 import { TurnNotes, turnTags, whoPlays } from './turns.js';
 import { resolveRoomLink, roomLinkName } from './roomlinks.js';
@@ -50,8 +58,6 @@ const LOCAL_FRIENDS = LOCAL ? PARAMS.get('friends') || '' : '';
 const LOCAL_LINKS = LOCAL ? PARAMS.get('links') || '' : '';
 /** What opens the stream menu, as the app names it. */
 const MENU_KEY = MAC ? '⌘O' : 'Ctrl+O';
-/** The same buttons as in the app, held together. */
-const MENU_COMBO = P.BTN.L1 | P.BTN.R1 | P.BTN.L3 | P.BTN.R3;
 /** After a lost connection the page keeps trying to get back in for this long. */
 /** As long as the app tries to get back to the host, one attempt every 2 seconds. */
 const REJOIN_MS = 90000;
@@ -64,7 +70,6 @@ const ui = {
   recent: $('recent'),
   recentList: $('recent-list'),
   join: $('card-join'),
-  connecting: $('card-connecting'),
   message: $('card-message'),
   stage: $('stage'),
   screen: $('screen'),
@@ -126,10 +131,30 @@ let player = null;
 /** Mouse and keyboard for a game on the host's computer, when the host lets this player. */
 let keyMouse = null;
 let keyMouseAllowed = false;
+/** "Disconnect controller" in the menu: the game gets an empty pad from this player, and the others see none. */
+let controllerOff = false;
+/** What the menu's button shows now, so that it is told only when that changes. */
+let controllerOffShown = '';
 /** The mouse as a stick of the player's controller (mouseaim.js), and the window where that is set up. */
 let mouseAim = null;
 let keysDialog = null;
 let voiceDialog = null;
+let controllersDialog = null;
+let generalDialog = null;
+/** The settings of the windows Controllers and General, as this browser keeps them (controllers.js). */
+let cprefs = null;
+let gprefs = null;
+/** The controller outside the game: before joining, in the page's windows, on the question when leaving. */
+const padKeys = new PadKeys();
+/**
+ * A join under way, while the front page shows it as the app's Join page does: on the card of the
+ * room being joined, or under the invite ({seq, from: 'room'|'recent'|'invite', room, key, title,
+ * waiting}); null otherwise. joinSeq tells a join that was cancelled meanwhile.
+ */
+let joining = null;
+let joinSeq = 0;
+/** The stream menu's buttons were held together (the app opens the menu when they are let go). */
+let menuComboHeld = false;
 /** The two switches beside the converter (Keyboard & mouse): as the app starts, both on. */
 const keySwitches = { keyboard: true, mouseTouch: true };
 /** The mouse was given to a menu or the chat and is to be caught again afterwards. */
@@ -162,7 +187,6 @@ let wakeLock = null;
 let leaving = false;
 let reconnecting = '';
 let unread = 0;
-let comboHeld = false;
 let playersKey = ''; // who was drawn last, see showPlayers()
 const mySent = new Set();
 const blobUrls = new Map(); // picture name -> object URL
@@ -170,18 +194,19 @@ const cams = new Map(); // slot -> what is collected of that player's webcam
 const camShown = new Map(); // slot -> the pictures on screen, to give their memory back
 let statsLast = { at: 0, bytes: 0, shown: 0, fragments: 0, nacks: 0 };
 let numbers = { mbps: '0.0', fps: 0, loss: 0 };
-const prefs = { volume: 100, voiceVolume: 100, haptics: 1, camSize: 1, mode: 'fit', zoom: 0, stats: false, noStreams: false, showCams: true };
+const prefs = { volume: 100, voiceVolume: 100, camSize: 1, camOn: false, mode: 'fit', zoom: 0, stats: false, noStreams: false, showCams: true };
 
 // ------------------------------------------------------------------ small helpers
 
 function show(card) {
   // Another card: from its top, not from where the list of rooms was scrolled to
   if (card.hidden) window.scrollTo(0, 0);
-  for (const c of [ui.landing, ui.join, ui.connecting, ui.message]) c.hidden = c !== card;
+  for (const c of [ui.landing, ui.join, ui.message]) c.hidden = c !== card;
   ui.front.hidden = false;
   ui.stage.hidden = true;
   // The rooms and "You join as" go with the door for a link and with an invite's card, as on the
-  // app's Join page; while joining and after, they wait
+  // app's Join page, also while joining (you can keep looking around meanwhile); on the card of a
+  // session that has ended they wait
   ui.rooms.hidden = card !== ui.landing && card !== ui.join;
   if (!ui.rooms.hidden) {
     startRooms();
@@ -266,8 +291,12 @@ function recentCard(entry) {
   body.append(el('h3', 'room-title', name), el('p', 'room-sub', recentLine(entry)), badges);
 
   const action = el('div', 'room-action');
-  // Also when nobody is seen: a host without a meeting point is only found by trying
-  const join = button(status === CLOSED ? 'ghost' : 'primary', 'Join', () => joinRecent(entry));
+  // Also when nobody is seen: a host without a meeting point is only found by trying. While one
+  // session is being joined, the Join buttons rest, and this one says how far it is, as in the app
+  const here = !!joining && joining.from === 'recent' && joining.key === entry.key;
+  const join = button(status === CLOSED ? 'ghost' : 'primary', here ? (joining.waiting ? 'Knocking…' : 'Connecting…') : 'Join',
+    () => joinRecent(entry));
+  join.disabled = !!joining;
   join.dataset.recent = entry.key + ' join';
   join.setAttribute('aria-label', `Join: ${name}`);
   const forget = button('icon-button small', '', () => {
@@ -295,13 +324,16 @@ function renderRecent() {
   const focused = active && active.dataset ? active.dataset.recent : undefined;
   ui.recentList.replaceChildren(...recent.map(recentCard));
   if (focused) {
-    const again = Array.from(ui.recentList.querySelectorAll('button')).find((b) => b.dataset.recent === focused);
+    const again = Array.from(ui.recentList.querySelectorAll('button')).find((b) => b.dataset.recent === focused && !b.disabled);
     if (again) again.focus();
+    // Its Join button rests while joining: on to the way out, as in the app
+    else if (joining) focusJoinCancel();
   }
 }
 
 /** One of the sessions joined before: like a link from a friend, with the invite it had then. */
 function joinRecent(entry) {
+  if (joining) return;
   const parsed = parseInvite(entry.invite, LOCAL);
   if (!parsed) return;
   invite = parsed;
@@ -312,7 +344,7 @@ function joinRecent(entry) {
   } catch (e) {
     // only for this visit, then
   }
-  join();
+  join({ from: 'recent', key: entry.key, title: entry.title || '' });
 }
 
 // ------------------------------------------------------------------ public rooms
@@ -373,13 +405,29 @@ function showRoomsUpdated() {
     : roomsLoading ? 'Loading…' : '';
 }
 
+/**
+ * How a room is played and how one gets in: the Host page's words (Who controls, Who gets in),
+ * with the line that says what each means, as the app's room cards have them.
+ */
 const CONTROL = {
-  all: 'Everybody plays together',
-  turns: 'One plays at a time',
-  host: 'Only the host plays',
-  each: 'Each their own controller',
+  all: ['Together', 'Everybody\'s buttons count at the same time.'],
+  turns: ['One at a time', 'Whoever moves takes over; the others rest.'],
+  host: ['Only me', 'Only the host plays; the others watch.'],
+  each: ['Each their own', 'Every player is a player of their own. For games with local multiplayer.'],
 };
-const POLICY = { ask: 'Ask to join', watch: 'Join as viewer', open: 'Join and play' };
+const POLICY = {
+  ask: ['Ask to join', 'The host lets each player in first.'],
+  watch: ['Join as viewers', 'You watch until the host lets you play.'],
+  open: ['Join and play', 'No asking: you play right away.'],
+};
+
+/** A badge with the line that says what it means, for the pointer and for screen readers. */
+function badge(cls, [text, line]) {
+  const b = el('span', cls, text);
+  b.title = line;
+  b.setAttribute('aria-description', line);
+  return b;
+}
 
 /** How long a room has been open, as the app says it. */
 function openFor(seconds) {
@@ -500,8 +548,10 @@ function fillBadges(badges, room) {
   badges.replaceChildren();
   // A friend's session (from a join card) says less than a public room: no language, no Twitch
   if (room.lang !== undefined) badges.append(el('span', 'badge', languageName(room.lang)));
-  if (CONTROL[room.control]) badges.append(el('span', 'badge play', CONTROL[room.control]));
-  if (POLICY[room.policy]) badges.append(el('span', 'badge door', room.talk && room.policy !== 'ask' ? 'Join and talk' : POLICY[room.policy]));
+  if (CONTROL[room.control]) badges.append(badge('badge play', CONTROL[room.control]));
+  if (POLICY[room.policy]) {
+    badges.append(room.talk && room.policy !== 'ask' ? el('span', 'badge door', 'Join and talk') : badge('badge door', POLICY[room.policy]));
+  }
   if (room.console) badges.prepend(el('span', 'badge system', consoleName(room.console)));
   if (room.web) badges.append(el('span', 'badge web', 'Browsers welcome'));
   // The host is live on Twitch: not the same as the "Live" picture of the game
@@ -549,8 +599,11 @@ function roomCard(room) {
   players.append(line, el('span', 'sr-only', `${room.players} of ${room.max} players${room.full ? ', full' : ''}`));
 
   const action = el('div', 'room-action');
-  const join = button(can ? 'primary' : 'ghost', room.full ? 'Full' : 'Join', () => joinRoom(room));
-  join.disabled = !can;
+  // The other rooms' Join buttons rest while one is being joined, as in the app
+  const here = !!joining && joining.from === 'room' && joining.room === room.invite;
+  const join = button(can ? 'primary' : 'ghost', room.full ? 'Full' : here ? (joining.waiting ? 'Knocking…' : 'Connecting…') : 'Join',
+    () => joinRoom(room));
+  join.disabled = !can || !!joining;
   join.dataset.room = room.invite;
   join.setAttribute('aria-label', `${room.full ? 'Full' : 'Join'}: ${room.title}`);
   action.append(join);
@@ -568,7 +621,33 @@ function roomCard(room) {
 
   main.append(roomCover(room), body, players, action);
   card.append(main);
+  // Knocking: who we wait for, and a way out, on the room's own card
+  if (here) {
+    const strip = waitStrip(!joining.waiting ? 'Looking for the host…'
+      : room.host ? `Waiting for ${room.host} to let you in…` : `Waiting for the host of "${room.title}" to let you in…`,
+    joining.waiting && room.host ? `${room.host} sees your name. You can keep looking around meanwhile.` : '');
+    strip.cancel.dataset.room = room.invite + ' cancel';
+    card.classList.add('joining');
+    card.append(strip.el);
+  }
   return card;
+}
+
+/**
+ * What happens while joining, as the app shows it on the room's card or under the invite: a
+ * spinner, one line (and one more while knocking), and Cancel.
+ */
+function waitStrip(title, line = '') {
+  const strip = el('div', 'wait-strip');
+  strip.append(el('span', 'spin'));
+  strip.firstChild.setAttribute('aria-hidden', 'true');
+  const text = el('div', 'wait-text');
+  text.setAttribute('role', 'status');
+  text.append(el('b', '', title));
+  if (line) text.append(el('span', '', line));
+  const cancel = button('ghost small join-cancel', 'Cancel', cancelJoin);
+  strip.append(text, cancel);
+  return { el: strip, cancel };
 }
 
 /** Every room again: no words, any language, full ones and those that ask. */
@@ -596,10 +675,12 @@ function renderRooms() {
   };
   // Nothing new: the cards stay. Leaving the search field says "change" once more, and a list
   // drawn anew under the pointer would swallow the click on one of its buttons.
-  const key = JSON.stringify([roomsReadAt, filters]);
+  const joinKey = joining ? [joining.from, joining.room, joining.waiting] : null;
+  const key = JSON.stringify([roomsReadAt, filters, joinKey]);
   if (roomsDrawn.list === roomList && roomsDrawn.key === key) return;
-  roomsDrawn = { list: roomList, key };
   const shown = filterRooms(roomList, filters);
+  // The room being joined says so on its own card while it is in the list; otherwise it is said under the invite
+  roomsDrawn = { list: roomList, key, joiningShown: !!joining && joining.from === 'room' && shown.some((r) => r.invite === joining.room) };
   $('rooms-count').textContent = !roomsReadAt ? ''
     : shown.length === roomList.length ? (roomList.length === 1 ? '1 room' : `${roomList.length} rooms`) : `${shown.length} of ${roomList.length}`;
   // The list is drawn anew every few seconds: the keys find the same room's button again
@@ -619,12 +700,16 @@ function renderRooms() {
   if (focused !== null) {
     const again = Array.from(list.querySelectorAll('button')).find((b) => (b.dataset.room || '') === focused && !b.disabled);
     if (again) again.focus();
+    // A Join button that rests while joining: on to the way out, as in the app
+    else if (joining) focusJoinCancel();
     else $('rooms-search').focus();
   }
+  showInviteWait();
 }
 
 /** A room from the list: like a link from a friend, to its host. */
 function joinRoom(room) {
+  if (joining) return;
   let text = room.invite;
   // A meeting point of one's own, for trying things out on this machine
   if (LOCAL_MEET && !text.includes('?meet=')) text += '?meet=' + LOCAL_MEET;
@@ -638,7 +723,7 @@ function joinRoom(room) {
   } catch (e) {
     // only for this visit, then
   }
-  join();
+  join({ from: 'room', room: room.invite, title: room.title });
 }
 
 /**
@@ -646,6 +731,7 @@ function joinRoom(room) {
  * list, with the page's link of it where the host's app gave one (the app joins at once too).
  */
 function joinFriendRoom(card, name) {
+  if (joining) return;
   if (session || !ui.stage.hidden) {
     info('You are in a session', `Leave this session first, then join ${card.title || 'your friend\'s'}.`);
     return;
@@ -679,30 +765,33 @@ function showFriendsCount(news, online) {
 }
 
 /**
- * A friend link opened in the page ("#f=…") or a click on a notification ("#friends"): taken
- * out of the address, as an invite is. The link, "" for the friends alone, or null.
+ * A friend link opened in the page ("#f=…") or a click on a notification ("#friends", or
+ * "#friends=<chat>" for a friend's or a group's chat): taken out of the address, as an invite
+ * is. {link, chat} (both "" for the friends alone), or null.
  */
 function friendsAddress() {
   const hash = location.hash;
-  if (!hash.startsWith('#f=') && hash !== '#friends') return null;
+  const chat = /^#friends=([A-Za-z0-9_-]{1,64})$/.exec(hash);
+  if (!hash.startsWith('#f=') && hash !== '#friends' && !chat) return null;
   try {
     history.replaceState(null, '', location.pathname + location.search);
   } catch (e) {
     // a file opened from disk
   }
+  if (chat) return { link: '', chat: chat[1] };
   // The link as it was opened, for the field it goes into
-  return hash === '#friends' ? '' : location.origin + location.pathname + hash;
+  return { link: hash.startsWith('#f=') ? location.origin + location.pathname + hash : '', chat: '' };
 }
 
-function openFriends(link) {
-  if (link) friends.showLink(link);
-  else friends.show();
+function openFriends(where) {
+  if (where.link) friends.showLink(where.link);
+  else friends.show(where.chat);
 }
 
 function openFriendsFromAddress() {
-  const link = friendsAddress();
-  if (link === null) return false;
-  openFriends(link);
+  const where = friendsAddress();
+  if (where === null) return false;
+  openFriends(where);
   return true;
 }
 
@@ -752,8 +841,12 @@ function notice(text) {
   setTimeout(() => n.remove(), 7700);
 }
 
-/** @param {boolean} [bad] something went wrong (red), rather than simply being over */
-function message(title, text, retryLabel = 'Try again', bad = true) {
+/**
+ * A session has ended without the player leaving: what happened, OK, and Join again, which
+ * joins the same invite at once, as the app's card says it.
+ * @param {boolean} [bad] something went wrong (red), rather than simply being over
+ */
+function message(title, text, retryLabel = 'Join again', bad = true) {
   $('message-title').textContent = title;
   $('message-text').textContent = text;
   $('message-text').classList.toggle('problem', bad);
@@ -762,9 +855,12 @@ function message(title, text, retryLabel = 'Try again', bad = true) {
   $('message-retry').focus();
 }
 
-/** Something on the page has the keys and the controller right now, as the stream menu has in the app. */
+/**
+ * Something on the page has the keys and the controller right now, as the stream menu has in the
+ * app: the menu, arranging the display, the question when leaving, and a window of the page.
+ */
 function grabbed() {
-  return !!(menu && (menu.open || menu.closing)) || !!(hud && hud.editing);
+  return !!(menu && (menu.open || menu.closing)) || !!(hud && hud.editing) || !$('sleep-ask').hidden || !!topDialog();
 }
 
 /** The keyboard is not the game's: somebody writes, or a window of the page is open. */
@@ -854,35 +950,55 @@ function readInvite() {
   return parsed;
 }
 
-/** A supporter's room link: where it leads right now, joined as that invite. */
-async function openRoomLink(name) {
-  const error = $('landing-error');
+/**
+ * A supporter's room link: where it leads right now, then joined as that invite. Pasted (`now`),
+ * it joins at once, as the app's Join does; opened as the page's address, it shows the invite with
+ * Join, because a browser lets a page start its sound only from a click. While it is looked up,
+ * the front page says so with Cancel, as while joining.
+ */
+async function openRoomLink(name, now = false) {
+  if (joining) return;
   try {
     // A reload looks it up again: the invite behind it may have changed
     sessionStorage.setItem('psrpt.invite', '#r=' + name);
   } catch (e) {
     // only for this visit, then
   }
-  show(ui.landing);
-  error.textContent = `Looking up the room link "${name}"…`;
-  error.hidden = false;
+  if (ui.landing.hidden && ui.join.hidden) show(ui.landing);
+  frontError('');
+  const seq = ++joinSeq;
+  joining = { seq, from: 'invite', room: '', key: '', title: '', waiting: false };
+  showJoining();
+  focusJoinCancel();
   const r = LOCAL_LINKS ? await resolveRoomLink(name, LOCAL_LINKS) : await resolveRoomLink(name);
+  if (seq !== joinSeq) return; // cancelled meanwhile
+  joining = null;
+  showJoining();
   if (!r.ok || !r.live) {
-    error.textContent = r.error;
+    frontError(r.error);
     return;
   }
   let text = r.web || r.invite;
   if (LOCAL_MEET && !text.includes('?meet=')) text += '?meet=' + LOCAL_MEET;
   const parsed = parseInvite(text, LOCAL);
   if (!parsed) {
-    error.textContent = 'The room link leads to an invite this page does not know. The app may be newer than this page.';
+    frontError('The room link leads to an invite this page does not know. The app may be newer than this page.');
     return;
   }
-  error.hidden = true;
   invite = parsed;
   invite.text = text;
   invite.roomLink = name;
-  showJoin();
+  if (now) join();
+  else showJoin();
+}
+
+/** Why joining did not work, under the invite or the field for one, as the app shows it ('' takes it away). */
+function frontError(text) {
+  const where = !ui.join.hidden ? $('join-error') : $('landing-error');
+  for (const p of [$('join-error'), $('landing-error')]) {
+    p.hidden = p !== where || !text;
+    if (p === where) p.textContent = text;
+  }
 }
 
 // ------------------------------------------------------------------ the player's picture
@@ -1008,7 +1124,8 @@ function wantFlags() {
     if (Sound.supported()) want |= P.WANT_AUDIO;
   }
   if (voiceOn && Sound.supported()) want |= P.WANT_VOICE;
-  if (prefs.haptics > 0) want |= P.WANT_HAPTICS;
+  // The game's haptics, as rumble, unless Rumble strength is off
+  if (rumbleScale(cprefs.rumble) > 0) want |= P.WANT_HAPTICS;
   // A guest only gets the others' inputs when it asks for them
   if (hud && hud.wantPads) want |= P.WANT_INPUTS;
   return want;
@@ -1024,6 +1141,25 @@ function mediaFlags() {
 
 function applyWant() {
   if (session) session.setWant(wantFlags());
+}
+
+/**
+ * The menu's "Disconnect controller": in a session, while there is something to disconnect (a
+ * controller, the keyboard as one, the controls on the screen) or it is off, as in the app.
+ */
+function syncControllerOff() {
+  const something = !!pad && (!!pad.kind || pad.keyboardOn || !!(touch && touch.visible));
+  const shown = !!session && (something || controllerOff);
+  const now = `${shown}:${controllerOff}`;
+  if (!menu || now === controllerOffShown) return;
+  controllerOffShown = now;
+  menu.setControllerOff(shown, controllerOff);
+}
+
+/** The controller as the others see it: none while it is disconnected in the menu. */
+function shownController(s) {
+  if (controllerOff) s.setController(P.CONTROLLER_NONE, P.BATTERY_UNKNOWN);
+  else s.setController(pad.shownKind, pad.battery);
 }
 
 function makeSession() {
@@ -1061,24 +1197,79 @@ function makeSession() {
   s.setMedia(mediaFlags());
   if (pad) {
     pad.read();
-    s.setController(pad.shownKind, pad.battery);
+    shownController(s);
   }
   return s;
 }
 
-/** What happens on the way in; for a room from the list the host has a name. */
-/**
- * What happens while joining, in the app's two lines: looking for the host, or waiting at its
- * door; the page's own steps under it, small.
- */
+/** What happens on the way in: looking for the host, or waiting at its door, as the app says it. */
 function connectingStatus(text) {
-  const host = invite && invite.room ? invite.room.host : '';
+  if (!joining) return;
   const waiting = text === 'Waiting for the host to let you in…';
-  $('connecting-text').textContent = waiting ? (host ? `Waiting for ${host} to let you in…` : text) : 'Looking for the host…';
-  // Under the strip; the line under the title (connecting-sub) is the room's, as fillHead() writes it
-  $('connecting-step').textContent = waiting
-    ? (host ? `${host} sees your name.` : 'The host sees your name.')
-    : `${text} The connection goes straight from your browser to your friend's computer.`;
+  if (waiting === joining.waiting) return;
+  joining.waiting = waiting;
+  showJoining();
+}
+
+/** The front page as it is while joining, or no longer: the cards of the rooms and recent sessions, and the strip under the invite. */
+function showJoining() {
+  renderRooms();
+  renderRecent();
+  showInviteWait();
+  // The invite's Join rests while joining, and says "Connecting…" while it is the one joining, as in the app
+  const byInvite = !!joining && joining.from === 'invite';
+  for (const b of [$('join-button'), $('landing-form').querySelector('button[type="submit"]')]) {
+    b.disabled = !!joining;
+    b.textContent = byInvite ? 'Connecting…' : 'Join';
+  }
+}
+
+/**
+ * Joined with an invite (a link, a recent session, or a room that is not in the list right now):
+ * what happens and a way out, under the invite, as the app's Join page has it.
+ */
+let inviteWait = null;
+function showInviteWait() {
+  const wanted = !!joining && !roomsDrawn.joiningShown;
+  const title = !joining ? '' : !joining.waiting ? 'Looking for the host…'
+    : joining.title ? `Waiting for the host of "${joining.title}" to let you in…` : 'Waiting for the host to let you in…';
+  const where = !ui.join.hidden ? ui.join : ui.landing;
+  if (!wanted || !inviteWait || inviteWait.title !== title || inviteWait.where !== where) {
+    const hadFocus = !!inviteWait && inviteWait.el.contains(document.activeElement);
+    if (inviteWait) inviteWait.el.remove();
+    inviteWait = null;
+    if (!wanted) return;
+    inviteWait = { ...waitStrip(title), title, where };
+    inviteWait.el.classList.add('invite-wait');
+    // Under the invite's card head, or under the field for a link
+    if (where === ui.join) $('join-error').before(inviteWait.el);
+    else $('landing-form').after(inviteWait.el);
+    if (hadFocus) inviteWait.cancel.focus();
+  }
+}
+
+/** The way out of a join under way gets the focus: on the room's card, or under the invite. */
+function focusJoinCancel() {
+  const strip = roomsDrawn.joiningShown ? $('rooms-list').querySelector('.join-cancel') : inviteWait && inviteWait.cancel;
+  if (strip) strip.focus();
+}
+
+/**
+ * Cancel while joining, also while the browser still asks for the microphone: the join stops
+ * where it is, and the front page is as it was.
+ */
+function cancelJoin() {
+  if (!joining) return;
+  const hadFocus = document.activeElement && document.activeElement.classList.contains('join-cancel');
+  joinSeq++;
+  joining = null;
+  const s = session;
+  session = null;
+  syncControllerOff();
+  if (s) s.close();
+  sound.stopMic();
+  showJoining();
+  if (hadFocus) $(ui.join.hidden ? 'landing-invite' : 'join-button').focus();
 }
 
 /** The microphone, for a player who is in the voice chat. */
@@ -1088,7 +1279,15 @@ async function openMic() {
   sound.setMicMuted(micMuted);
 }
 
-async function join() {
+/**
+ * Joins the invite. The front page stays meanwhile, with the rooms and the recent sessions, as on
+ * the app's Join page: the room's card, the recent session's Join or a strip under the invite says
+ * how far it is, with Cancel. `from` says where Join was pressed: {from: 'room', room: its
+ * invite, title}, {from: 'recent', key, title}, or nothing for the invite itself.
+ */
+async function join(from = {}) {
+  // One at a time, as in the app
+  if (joining) return;
   if (!invite) {
     // Nothing to join with: back to where a link can be pasted
     show(ui.landing);
@@ -1098,6 +1297,9 @@ async function join() {
     showJoin('This browser has no WebRTC, which the connection to the host needs. A current Chrome, Edge, Firefox or Safari has it.');
     return;
   }
+  // A new session starts with the controller connected, as in the app; getting the same one back
+  // after a dropped connection (rejoin) keeps it as it was, as the app's session does
+  controllerOff = false;
   remember('psrpt.name', $('join-name').value.trim());
   controllerOnly = $('join-controller-only').checked;
   // Voice & webcam says whether to take part and how to start, as the app's settings
@@ -1106,17 +1308,25 @@ async function join() {
   remember('psrpt.controllerOnly', controllerOnly ? '1' : '0');
   leaving = false;
   reconnecting = '';
-  fillHead('connecting');
-  connectingStatus('Getting ready…');
-  $('connecting-hint').textContent = `Press ${pad && pad.kind ? 'L1+R1+L3+R3' : MENU_KEY} to open stream menu`;
-  show(ui.connecting);
-  // The Join button is gone: the keys go on to the way out, as in the app
-  $('connecting-cancel').focus();
+  // From a card of a session that has ended: back to the invite, where it says how far it is
+  if (ui.landing.hidden && ui.join.hidden) showJoin();
+  const seq = ++joinSeq;
+  joining = { seq, from: from.from || 'invite', room: from.room || '', key: from.key || '', title: from.title || '', waiting: false };
+  frontError('');
+  showJoining();
+  // The Join button rests: the keys go on to the way out, as in the app
+  focusJoinCancel();
 
   // Now, while this is still the click on "Join": browsers start sound only then
   const soundOk = await sound.start();
+  if (seq !== joinSeq) return; // cancelled meanwhile
   if (voiceOn && soundOk) await openMic();
   else if (voiceOn) voiceOn = false;
+  // Cancelled while the browser asked for the microphone
+  if (seq !== joinSeq) {
+    sound.stopMic();
+    return;
+  }
 
   session = makeSession();
   const mine = session;
@@ -1125,25 +1335,34 @@ async function join() {
   } catch (e) {
     if (mine !== session) return; // cancelled, or another attempt has taken over
     session = null;
+    joining = null;
+    syncControllerOff();
     sound.stopMic();
     // As in the app: why, under the invite; Join again is the way to try again
-    if (e instanceof JoinError && e.kind === 'cancelled') showJoin();
-    else showJoin(e && e.message ? e.message : String(e));
+    showJoining();
+    if (!(e instanceof JoinError && e.kind === 'cancelled')) showJoin(e && e.message ? e.message : String(e));
     return;
   }
   if (mine !== session) {
     mine.close();
     return;
   }
-  // For the list of sessions joined before: who hosted it, and on what
+  joining = null;
+  // For the list of sessions joined before: who hosted it, and on what; a public room's title and
+  // game also when it was joined with its invite rather than from the list, as the app does
   if (invite.text) {
-    recent = addJoined(recent, invite.text, mine.welcome.hostName, consoleOf(mine.welcome.stream), invite.room || null,
-      Date.now(), LOCAL);
+    recent = addJoined(recent, invite.text, mine.welcome.hostName, consoleOf(mine.welcome.stream),
+      invite.room || roomOfInvite(roomList, invite.text, LOCAL), Date.now(), LOCAL);
     if (recent.length) recentStatus.set(recent[0].key, OPEN);
     saveRecent();
   }
+  // Each session starts with the D-pad as the D-pad, as in the app
+  if (pad.dpadTouch) pad.dpadTouch.reset();
+  padKeys.settle();
   enterStage();
   if (hasPicture() && !soundOk && sound.problem) notice(sound.problem);
+  // Voice & webcam: "On when a session starts"
+  if (prefs.camOn && Camera.supported() && !camera.on) startCamera();
 }
 
 function enterStage() {
@@ -1286,6 +1505,7 @@ function leave(sleepConsole = false) {
   $('sleep-ask').hidden = true;
   if (session) session.close(sleepConsole === true);
   session = null;
+  syncControllerOff();
   leaveStage();
   showJoin();
 }
@@ -1297,9 +1517,13 @@ function maySleep() {
   return !!(me && me.maySleep && session && session.connected && !reconnecting);
 }
 
-/** Leaving from the menu: like the app, it asks about the console's sleep first where a guest may decide that. */
+/**
+ * Leaving from the menu: like the app, it asks about the console's sleep first where a guest may
+ * decide that, unless General → Closing the stream says "Leave it on". The question has the keys
+ * and the controller until it is answered, with the focus on Sleep, as in the app.
+ */
 function askLeave() {
-  if (!maySleep()) {
+  if (!maySleep() || gprefs.closing === 'on') {
     leave();
     return;
   }
@@ -1307,6 +1531,7 @@ function askLeave() {
   $('sleep-ask-text').textContent = `Put ${host && host.name ? host.name : 'the host'}'s console into sleep mode?\nThat ends the session for everybody.`;
   menu.close();
   $('sleep-ask').hidden = false;
+  padKeys.settle();
   $('sleep-ask-yes').focus();
 }
 
@@ -1314,11 +1539,19 @@ function askLeave() {
 function onClosed(reason) {
   if (leaving) return;
   session = null;
+  syncControllerOff();
   if (reason === 'kicked' || reason === 'ended') {
     leaveStage();
     message(reason === 'kicked' ? 'You were removed' : 'The session is over',
       reason === 'kicked' ? 'The host removed you from the session.' : 'The host has stopped sharing. When they share again, the same link lets you back in.',
       'Join again', reason === 'kicked');
+    return;
+  }
+  // General → Reconnect by itself, switched off: the connection is gone, and Join again tries
+  if (!gprefs.reconnect) {
+    leaveStage();
+    message('The connection was lost', reason === 'reconnecting' ? 'The host lost the connection to its console.'
+      : 'The connection to the host was lost.');
     return;
   }
   // The connection broke, or the host is getting its console back: try to return
@@ -1345,6 +1578,7 @@ async function rejoin(text) {
     } catch (e) {
       if (leaving || attempt !== session) return;
       session = null;
+      syncControllerOff();
       lastProblem = e && e.message ? e.message : String(e);
       // A full session or a wrong version does not get better by waiting
       if (e instanceof JoinError && ['full', 'version', 'unsupported', 'refused', 'locked'].includes(e.kind)) break;
@@ -1365,6 +1599,7 @@ async function rejoin(text) {
   }
   if (leaving) return;
   session = null;
+  syncControllerOff();
   leaveStage();
   message('The connection was lost', lastProblem || 'The connection to the host was lost.');
 }
@@ -1452,15 +1687,76 @@ function padTick() {
     }
   }
   const state = pad.read();
-  session.setController(pad.shownKind, pad.battery);
-  // The same buttons as in the app open and close the stream menu
-  const combo = (state.buttons & MENU_COMBO) === MENU_COMBO;
-  if (combo && !comboHeld) menu.toggle(true);
-  comboHeld = combo;
-  // In the menu the controller moves through it: the D-pad or the stick, Cross presses, Circle goes back
-  if (menu.open && !hud.editing) menu.padInput(state.buttons, state.lx, state.ly);
-  // While the menu is open or the display is arranged, nothing goes to the game
-  session.setPad(grabbed() ? P.emptyPad() : state);
+  // The buttons as they are on the controller, also while its D-pad swipes on the touchpad
+  const raw = pad.rawButtons !== undefined ? pad.rawButtons : state.buttons;
+  shownController(session);
+  syncControllerOff();
+  // The buttons of General → Stream menu on the controller open and close the stream menu when
+  // they are let go again, as in the app; not while a window of the page or the question is in front
+  const combo = gprefs.menuOn && comboHeld(raw, gprefs.menuButtons);
+  if (!combo && menuComboHeld && !topDialog() && $('sleep-ask').hidden) menu.toggle(true);
+  menuComboHeld = combo;
+  // In the menu the controller moves through it: the D-pad or the stick, Cross presses, Circle goes
+  // back; in a window of the page and on the question when leaving it moves through those
+  if (menu.open && !hud.editing) {
+    menu.padInput(raw, state.lx, state.ly);
+    padKeys.settle();
+  } else navStep(raw, state.lx, state.ly);
+  // While the menu, the question when leaving or a window of the page is open, or the display is
+  // arranged, or the controller is disconnected, nothing goes to the game
+  session.setPad(grabbed() || controllerOff ? P.emptyPad() : state);
+}
+
+// ------------------------------------------------------------------ the controller outside the game
+
+/**
+ * Where the controller moves the focus right now, as the app's controller moves through its
+ * pages: a window of the page, the question when leaving, or the front page before joining and
+ * on the card of a session that has ended; null while the game or the stream menu has it.
+ */
+function navScope() {
+  // The friends' panel and a controller being taught its buttons take what they need themselves
+  if (friends && friends.isOpen) return null;
+  if (controllersDialog && controllersDialog.capturing) return null;
+  const d = topDialog();
+  if (d) return d;
+  if (!ui.stage.hidden) return $('sleep-ask').hidden ? null : $('sleep-ask');
+  return ui.front;
+}
+
+/** Where the focus goes in a scope when nothing there has it: where the app's page starts. */
+function navStart(scope) {
+  if (scope === $('sleep-ask')) return $('sleep-ask-yes');
+  if (scope !== ui.front) return null;
+  if (joining) return document.querySelector('.join-cancel');
+  if (!ui.message.hidden) return $('message-retry');
+  if (!ui.join.hidden) return $('join-button');
+  return $('landing-invite');
+}
+
+/** One reading of the controller outside the game. */
+function navStep(buttons, lx, ly) {
+  const k = padKeys.step(buttons, lx, ly, performance.now());
+  const scope = navScope();
+  if (!scope) return;
+  if (k.move) moveIn(scope, k.move, navStart(scope));
+  if (k.press) pressFocused(scope);
+  if (k.back) navBack(scope);
+  // Options joins, as the Menu key on the app's Join page
+  if (k.menu && scope === ui.front && !joining) {
+    if (!ui.join.hidden) join();
+    else if (!ui.landing.hidden && $('landing-invite').value.trim()) $('landing-form').requestSubmit();
+  }
+}
+
+/** Circle: what Escape does there, or the way back, as on the app's pages. */
+function navBack(scope) {
+  if (escapeFocused()) return;
+  if (scope.tagName === 'DIALOG') cancelDialog(scope);
+  else if (scope === $('sleep-ask')) $('sleep-ask').hidden = true;
+  else if (joining) cancelJoin();
+  else if (!ui.message.hidden) $('message-ok').click();
+  else if (!ui.join.hidden) $('join-back').click();
 }
 
 /** When the picture last had to start over, for telling a hiccup from a connection that cannot carry it. */
@@ -1597,9 +1893,13 @@ function showAsleep(s) {
     : 'The room stays. The host can wake the console.';
 }
 
-/** What opens the stream menu here: the controller's buttons while one is connected, else the keys. */
+/**
+ * What opens the stream menu here: the controller's buttons (General → Stream menu on the
+ * controller) while one is connected, else the keys.
+ */
 function menuKeys() {
-  return pad && pad.kind ? 'L1+R1+L3+R3' : MENU_KEY;
+  const caps = gprefs && gprefs.menuOn ? chosenButtons(gprefs.menuButtons).map((n) => MENU_CAPS[n]) : [];
+  return pad && pad.kind && caps.length ? caps.join('+') : MENU_KEY;
 }
 
 /** Who plays: the panel's part, the clock on the players, and the notes about one's own turn. */
@@ -1700,10 +2000,11 @@ function buildStats() {
     ui.stats.append(r);
     return value;
   };
+  // The app's rows (StreamView.qml, "Stream statistics while playing"), in its order and colours
   return {
     rate: row('rate', 'Mbps'),
-    fps: row('blue', 'frames per second'),
-    rtt: row('blue', 'to the host and back'),
+    queue: row('blue', 'queue depth avg'),
+    age: row('blue', 'pending frame age'),
     loss: row('red', 'packet loss'),
     dropped: row('red', 'dropped frames'),
     lost: row('red', 'lost frames'),
@@ -1730,8 +2031,8 @@ function updateStats() {
   if (ui.stats.hidden) return;
   if (!statRows) statRows = buildStats();
   statRows.rate.textContent = numbers.mbps;
-  statRows.fps.textContent = String(numbers.fps);
-  statRows.rtt.textContent = `${Math.round(session.rttMs)} ms`;
+  statRows.queue.textContent = (player ? player.queueAverage : 0).toFixed(1);
+  statRows.age.textContent = `${Math.round(player ? player.frameAgeMs : 0)} ms`;
   statRows.loss.textContent = `${numbers.loss.toFixed(1)}%`;
   statRows.dropped.textContent = String(player ? player.stats.skipped : 0);
   statRows.lost.textContent = String(a.dropped);
@@ -2043,7 +2344,8 @@ function drawRoomChat() {
       // Reactions, replies and deleting need the host's number for the message
       canReact: !!m.seq && !m.pending,
       onReact: (emoji) => roomReact(m.seq, emoji),
-      onReply: m.seq && !m.pending ? () => roomInput.setReply({ seq: m.seq, name: m.name, text: oneLine(m.text) }) : null,
+      // "Replying to yourself" for one's own, as the app's RoomChat says it
+      onReply: m.seq && !m.pending ? () => roomInput.setReply({ seq: m.seq, name: m.mine ? 'yourself' : m.name, text: oneLine(m.text) }) : null,
       onDelete: m.mine && m.seq && !m.pending ? () => roomDelete(m.seq) : null,
       onMore: () => {
         roomReactingTo = m.seq;
@@ -2141,12 +2443,32 @@ function syncController() {
   $('menu-handle-key').textContent = menuKeys();
   menu.setController({
     touch: !!(touch && touch.visible),
-    haptics: prefs.haptics,
+    rumble: cprefs.rumble,
     dualsense: DualSense.supported(),
     dualsenseOn: dualsense.connected,
     note: controllerNote(),
     padKind: pad ? pad.kind : 0,
   });
+}
+
+/** A setting of the window Controllers has changed, or the stream menu's quick Rumble strength. */
+function setControllerPref(name, value) {
+  const entry = controllerPrefEntry(name, value);
+  if (entry) remember(entry[0], entry[1]);
+  cprefs = { ...cprefs, [name]: value };
+  applyControllerPrefs(pad, cprefs);
+  if (name === 'rumble') applyWant();
+  if (menu) syncController();
+  if (controllersDialog && $('controllers').open) controllersDialog.refresh();
+}
+
+/** A setting of the window General has changed. */
+function setGeneralPref(name, value) {
+  const entry = generalPrefEntry(name, value);
+  if (entry) remember(entry[0], entry[1]);
+  gprefs = { ...gprefs, [name]: value };
+  // What the lines that name the stream menu's buttons say
+  if (menu) syncController();
 }
 
 function syncMenu() {
@@ -2269,8 +2591,10 @@ function start() {
   // What the player set the last time
   prefs.volume = Number(recall('psrpt.volume', '100'));
   prefs.voiceVolume = Number(recall('psrpt.voiceVolume', '100'));
-  prefs.haptics = Number(recall('psrpt.haptics', '1'));
   prefs.camSize = Number(recall('psrpt.camSize', '1'));
+  prefs.camOn = recall('psrpt.camOn') === '1';
+  chosenDevices.mic = recall(DEVICES_KEYS.mic);
+  chosenDevices.camera = recall(DEVICES_KEYS.camera);
   prefs.noStreams = recall('psrpt.noStreams') === '1';
   prefs.showCams = recall('psrpt.cams', '1') !== '0';
   prefs.mode = ['fit', 'zoom', 'stretch'].includes(recall('psrpt.pictureMode')) ? recall('psrpt.pictureMode') : 'fit';
@@ -2279,7 +2603,18 @@ function start() {
   prefs.stats = recall('psrpt.stats') === '1';
   sound.setGameVolume(prefs.volume / 100);
   sound.setVoiceVolume(prefs.voiceVolume / 100);
-  pad.hapticsScale = prefs.haptics;
+  // Controllers and General, as the app's settings pages of those names: rumble, buttons by
+  // position, the touchpad from the D-pad, taught controllers; leaving, reconnecting, the menu's buttons
+  const kept = (key) => {
+    try {
+      return localStorage.getItem(key);
+    } catch (e) {
+      return null;
+    }
+  };
+  cprefs = readControllerPrefs(kept);
+  gprefs = readGeneralPrefs(kept);
+  applyControllerPrefs(pad, cprefs);
   const stored = recall('psrpt.avatar');
   if (stored) setAvatar(base64UrlDecode(stored), false);
 
@@ -2347,11 +2682,11 @@ function start() {
       showStats();
     },
     onTouch: () => setTouch(!touch.visible, false),
-    onHaptics: (value) => {
-      prefs.haptics = value;
-      pad.hapticsScale = value;
-      remember('psrpt.haptics', value);
-      applyWant();
+    // The quick choice of Rumble strength, the same setting as under Controllers
+    onRumble: (level) => setControllerPref('rumble', level),
+    onControllers: () => {
+      menu.close();
+      controllersDialog.show();
     },
     onDualSense: async () => {
       if (dualsense.connected) dualsense.detach();
@@ -2364,6 +2699,15 @@ function start() {
     onKeys: () => {
       menu.close();
       keysDialog.show();
+    },
+    onControllerOff: () => {
+      controllerOff = !controllerOff;
+      if (session && pad) {
+        shownController(session);
+        // Let go of everything held right now, so nothing stays pressed in the game
+        if (controllerOff) session.setPad(P.emptyPad());
+      }
+      syncControllerOff();
     },
     onMouseAims: () => {
       setAim(!pad.keypad.options.aim);
@@ -2414,13 +2758,15 @@ function start() {
     server: LOCAL_FRIENDS,
     onJoin: joinFriendRoom,
     onCount: showFriendsCount,
-    // During a game, what the app's tray would say shows on the picture, as the app's notices do
-    onEvent: (kind, d) => {
-      if (ui.stage.hidden) return;
-      const who = d.name || (kind === 'request' ? 'Somebody' : 'A friend');
-      if (kind === 'request') notice(`${who} wants to be your friend.`);
-      else if (kind === 'message') notice(d.mention ? `${who} mentioned you` : `${who}: New message`);
-      else if (kind === 'hosting') notice(d.title ? `${who} is hosting: ${d.title}` : `${who} is hosting`);
+    // During a game, what the app's tray would say shows on the picture, as the app's notices do;
+    // otherwise a notification of the system while the page is not in front (General, Notifications)
+    onEvent: (kind, d, more) => {
+      if (!ui.stage.hidden) notice(noticeLine(kind, d, more));
+      else friends.notify(kind, d, more);
+    },
+    notifyWords: () => !!(gprefs && gprefs.notifyWords),
+    onNotifications: () => {
+      if (generalDialog) generalDialog.refresh();
     },
   });
   $('friends-button').addEventListener('click', () => friends.show());
@@ -2441,9 +2787,21 @@ function start() {
   }
   for (const radio of document.querySelectorAll('input[name="rooms-order"]')) radio.addEventListener('change', renderRooms);
   $('rooms-refresh').addEventListener('click', refreshRooms);
+  // Finding a room and "You join as" stay in view while the list scrolls past, as in the app, only
+  // where they fit the window's height (JoinDialog.qml stickyAside): otherwise their foot would be out of reach
+  const side = ui.rooms.querySelector('.rooms-side');
+  const syncSide = () => {
+    const fits = side.offsetHeight + 20 + 24 <= window.innerHeight;
+    ui.rooms.classList.toggle('side-sticky', window.innerWidth >= 900 && fits);
+  };
+  window.addEventListener('resize', syncSide);
+  if (typeof ResizeObserver === 'function') new ResizeObserver(syncSide).observe(side);
+  syncSide();
 
   $('landing-form').addEventListener('submit', (e) => {
     e.preventDefault();
+    // One join at a time, as in the app
+    if (joining) return;
     const error = $('landing-error');
     // A friend link: to the friends, to add them
     if (parseFriendLink($('landing-invite').value)) {
@@ -2452,11 +2810,11 @@ function start() {
       $('landing-invite').value = '';
       return;
     }
-    // A supporter's room link
+    // A supporter's room link: looked up, then joined at once, as the app's Join does
     const room = roomLinkName($('landing-invite').value);
     if (room) {
       $('landing-invite').value = '';
-      openRoomLink(room);
+      openRoomLink(room, true);
       return;
     }
     const parsed = parseInvite($('landing-invite').value, LOCAL);
@@ -2492,7 +2850,7 @@ function start() {
   // Another link opened in this tab while it is not in a session
   window.addEventListener('hashchange', () => {
     if (openFriendsFromAddress()) return;
-    if (session || !ui.stage.hidden) return;
+    if (session || joining || !ui.stage.hidden) return;
     const next = readInvite();
     if (!next) return;
     if (next.roomLinkName) {
@@ -2528,14 +2886,18 @@ function start() {
     }
     await setAvatar(data, true);
   });
-  $('connecting-cancel').addEventListener('click', () => {
-    const s = session;
-    session = null;
-    if (s) s.close();
-    sound.stopMic();
-    showJoin();
-  });
-  $('message-retry').addEventListener('click', () => (invite ? showJoin() : show(ui.landing)));
+  // A session that has ended: Join again joins the same invite at once, OK goes back to it, as the app's card
+  $('message-retry').addEventListener('click', () => (invite ? join() : show(ui.landing)));
+  $('message-ok').addEventListener('click', () => (invite ? showJoin() : show(ui.landing)));
+
+  // The controller outside the game, before joining (in a session the controller's own tick sees to it)
+  setInterval(() => {
+    if (session && !ui.stage.hidden) return;
+    const s = pad.read();
+    navStep(pad.rawButtons !== undefined ? pad.rawButtons : s.buttons, s.lx, s.ly);
+  }, 16);
+  // The focus ring the controller shows goes once the mouse or a finger is used
+  document.addEventListener('pointerdown', () => document.documentElement.classList.remove('pad-nav'), true);
 
   // The controller the browser sees, before joining and in the menu
   setInterval(() => {
@@ -2633,6 +2995,7 @@ function start() {
       voiceVolume: prefs.voiceVolume,
       showCams: prefs.showCams,
       noStreams: prefs.noStreams,
+      camOn: prefs.camOn,
       canVoice: Sound.supported(),
     }),
     onPref: (name, value) => {
@@ -2647,12 +3010,42 @@ function start() {
         prefs.noStreams = !!value;
         remember('psrpt.noStreams', value ? '1' : '0');
         syncVoice();
+      } else if (name === 'camOn') {
+        prefs.camOn = !!value;
+        remember('psrpt.camOn', value ? '1' : '0');
+      } else if (name === 'micDevice' || name === 'cameraDevice') {
+        // The microphone or the camera this page opens from now on (the next time it opens them)
+        const which = name === 'micDevice' ? 'mic' : 'camera';
+        chosenDevices[which] = String(value || '');
+        if (value) remember(DEVICES_KEYS[which], value);
+        else forget(DEVICES_KEYS[which]);
       }
     },
   });
-  $('join-voice-check').addEventListener('click', () => voiceDialog.show());
   $('voice-close').addEventListener('click', () => voice.close());
   $('keys-close').addEventListener('click', () => keys.close());
+  // Controllers and General: the app's settings pages of those names, as far as a browser has them
+  controllersDialog = new ControllersDialog($('controllers'), $('controllers-body'), pad, {
+    prefs: () => cprefs,
+    onPref: setControllerPref,
+    onKeys: () => {
+      $('controllers').close();
+      keysDialog.show();
+    },
+  });
+  generalDialog = new GeneralDialog($('general'), $('general-body'), {
+    prefs: () => gprefs,
+    onPref: setGeneralPref,
+    // Kept by the friends panel, which has the push subscription and what the friends tell
+    notifications: () => friends.notifications(),
+    onNotifications: (on) => friends.setNotifications(on),
+  });
+  $('controllers-close').addEventListener('click', () => $('controllers').close());
+  $('general-close').addEventListener('click', () => $('general').close());
+  // Under "You join as", in the order of the app's settings: General, Controllers, Keyboard & mouse, Voice & webcam
+  $('join-general').addEventListener('click', () => generalDialog.show());
+  $('join-controllers').addEventListener('click', () => controllersDialog.show());
+  $('join-voice-check').addEventListener('click', () => voiceDialog.show());
 
 
   // ------------------------------------------------ keys and the mouse

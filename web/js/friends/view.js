@@ -32,6 +32,86 @@ export function badgeText(n) {
   return n > 99 ? '99+' : String(n);
 }
 
+/**
+ * The end of a chat's row in the list of chats, as the app's FriendsPanel.qml draws it: whether
+ * its last line stands out (what is new; in a muted chat only a mention of this player), and
+ * the badge: "@" for a mention of this player, else how many are unread (up to 99+), dimmed in
+ * a muted chat without a mention; no badge with nothing unread.
+ * @param {{unread: number, mentions: number, muted: boolean}} c
+ * @returns {{loud: boolean, badge: string, quiet: boolean}}
+ */
+export function chatRowEnd(c) {
+  const unread = (c && c.unread) || 0;
+  const mentions = (c && c.mentions) || 0;
+  const muted = !!(c && c.muted);
+  return {
+    loud: muted ? mentions > 0 : unread > 0,
+    badge: unread > 0 ? (mentions > 0 ? '@' : badgeText(unread)) : '',
+    quiet: muted && mentions === 0,
+  };
+}
+
+/** Under a muted chat's name: "Muted", or "Muted until 21:30" (ms since 1970; 0: not muted, ""). */
+export function mutedText(until) {
+  if (!(until > 0)) return '';
+  // Until turned back on: the end of time, as far as a clock goes
+  return until > 9e14 ? 'Muted' : `Muted until ${hourText(until)}`;
+}
+
+/**
+ * The chat's ⋯ menu, in the app's order (FriendsPanel.qml): Members (a group), muting, Plan a
+ * time, Safety code (a friend), Report, then Leave (a group) or Remove and Block (a friend).
+ * Each entry is [label, what]; the panel does what `what` names.
+ * @param {{group: boolean, friend: boolean, muted: boolean, checked?: boolean}} c
+ */
+export function chatMenuEntries(c) {
+  const out = [];
+  if (c.group) out.push(['Members…', 'members']);
+  // Muting is this device's own: nothing is sent
+  if (c.muted) out.push(['Unmute', 'unmute']);
+  else out.push(['Mute for 1 hour', 'mute1'], ['Mute for 8 hours', 'mute8'], ['Mute until I turn it back on', 'muteForever']);
+  out.push(['Plan a time…', 'plan']);
+  if (!c.group && c.friend) out.push(['Safety code…', 'safety']);
+  out.push(['Report…', 'report']);
+  if (c.group) out.push(['Leave group…', 'leave']);
+  if (!c.group && c.friend) out.push(['Remove as friend…', 'unfriend'], ['Block…', 'block']);
+  return out;
+}
+
+/**
+ * What a notification of the system says, as the app's tray (gui/src/tray.cpp) says it: who
+ * wrote (and in which group), not what, unless the player wants the words.
+ * @param {'request'|'message'|'hosting'} kind
+ * @param {{name?: string, text?: string, title?: string}} d what the friends client told
+ * @param {{group?: string, words?: boolean}} [o] the group's name for a message in a group; the words wanted
+ * @returns {{title: string, body: string}}
+ */
+export function notifyText(kind, d, o = {}) {
+  const name = String((d && d.name) || '').trim();
+  if (kind === 'request') return { title: 'Friend request', body: `${name || 'Somebody'} wants to be your friend.` };
+  if (kind === 'hosting') {
+    return { title: `${name || 'A friend'} is hosting`, body: (d && d.title) || 'Join from the friends list.' };
+  }
+  const who = name || 'A friend';
+  let body = 'New message';
+  const text = String((d && d.text) || '').replace(/\s+/g, ' ').trim();
+  if (o.words && text) body = text.length > 200 ? `${text.slice(0, 199)}…` : text;
+  return { title: o.group ? `${who} in ${o.group}` : who, body };
+}
+
+/**
+ * The same as one line on the game picture during a session (the app's notice there, the page's
+ * at the top of the picture): never the words.
+ */
+export function noticeLine(kind, d, o = {}) {
+  const name = String((d && d.name) || '').trim();
+  if (kind === 'request') return `${name || 'Somebody'} wants to be your friend.`;
+  if (kind === 'hosting') return d && d.title ? `${name || 'A friend'} is hosting: ${d.title}` : `${name || 'A friend'} is hosting`;
+  const who = name || 'A friend';
+  if (d && d.mention) return o.group ? `${who} mentioned you in ${o.group}` : `${who} mentioned you`;
+  return `${o.group ? `${who} in ${o.group}` : who}: New message`;
+}
+
 /** What the button says on hover and to screen readers. */
 export function buttonTip(news, online) {
   if (news > 0) return `Friends: ${news} new`;
@@ -129,19 +209,36 @@ export function consoleName(kind) {
   return { ps5: 'PS5', ps4: 'PS4', pc: 'PC', xbox: 'Xbox' }[kind] || '';
 }
 
-/** How the session is played (the cyan badge); empty for a session without a game. */
+/**
+ * How the session is played (the cyan badge), in the Host page's words (Who controls), with the
+ * line that says what it means, as the rooms' badges have them; empty for a session without a game.
+ */
 export function controlText(card) {
-  if (!card || card.talk || !card.control) return '';
-  return { turns: 'One plays at a time', host: 'Only the host plays', each: 'Each their own controller' }[card.control]
-    || 'Everybody plays together';
+  return controlWords(card)[0];
 }
 
-/** How one gets in (the purple badge). */
+/** [the badge, the line that says what it means]; empty strings for a session without a game. */
+export function controlWords(card) {
+  if (!card || card.talk || !card.control) return ['', ''];
+  return {
+    turns: ['One at a time', 'Whoever moves takes over; the others rest.'],
+    host: ['Only me', 'Only the host plays; the others watch.'],
+    each: ['Each their own', 'Every player is a player of their own. For games with local multiplayer.'],
+  }[card.control] || ['Together', 'Everybody\'s buttons count at the same time.'];
+}
+
+/** How one gets in (the purple badge), in the Host page's words (Who gets in). */
 export function doorText(card) {
-  if (!card || !card.policy) return '';
-  if (card.policy === 'ask') return 'Ask to join';
-  if (card.talk) return 'Join and talk';
-  return card.policy === 'watch' ? 'Join as viewer' : 'Join and play';
+  return doorWords(card)[0];
+}
+
+/** [the badge, the line that says what it means]. */
+export function doorWords(card) {
+  if (!card || !card.policy) return ['', ''];
+  if (card.policy === 'ask') return ['Ask to join', 'The host lets each player in first.'];
+  if (card.talk) return ['Join and talk', 'No asking: you talk right away.'];
+  return card.policy === 'watch' ? ['Join as viewers', 'You watch until the host lets you play.']
+    : ['Join and play', 'No asking: you play right away.'];
 }
 
 /** The line under the invite's title. */

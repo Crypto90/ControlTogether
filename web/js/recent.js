@@ -105,6 +105,17 @@ export function removeRecent(list, key) {
   return list.filter((e) => e.key !== key);
 }
 
+/**
+ * The public room of the list whose invite is this one (the same key), or null: its title, game
+ * and cover go into the list of sessions joined before also when it was joined with its invite,
+ * a recent session or a link rather than from the list, as the app does (CoPlayRecent::Joined).
+ */
+export function roomOfInvite(rooms, invite, pageIsLocal = false) {
+  const key = keyOf(invite, pageIsLocal);
+  if (!key || !Array.isArray(rooms)) return null;
+  return rooms.find((r) => r && typeof r.invite === 'string' && keyOf(r.invite, pageIsLocal) === key) || null;
+}
+
 /** "ps5", "ps4", "pc" or "xbox" for what a host's welcome says about its game (proto.js readStreamInfo). */
 export function consoleOf(stream) {
   if (!stream) return '';

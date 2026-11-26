@@ -50,7 +50,7 @@
         <h1 class="grad">PSRemotePlayTogether</h1>
         <p class="tagline">Experience a new way of playing together online.
           <!-- The intro film with sound, on YouTube in a tab of its own: nothing of YouTube loads here -->
-          <a class="tagline-video" href="https://www.youtube.com/watch?v=wh1ecZi3z2U" target="_blank" rel="noopener" title="The intro film, under a minute, on YouTube (opens in a new tab)">▶ See how it works</a></p>
+          <a class="tagline-video" href="https://www.youtube.com/watch?v=wh1ecZi3z2U" target="_blank" rel="noopener" title="The intro film, under a minute, on YouTube (opens in a new tab)">▶ How it works</a></p>
       </div>
       <!-- Friends: who is online, requests, chats (js/friends/panel.js). A number on it for what is new -->
       <button id="friends-button" class="icon-button appbar-friends" type="button" aria-label="Friends" title="Friends">
@@ -150,7 +150,7 @@
         <div class="card you-card" aria-labelledby="you-title">
           <h3 id="you-title" class="label">You join as</h3>
           <div class="who">
-            <button id="join-avatar" class="avatar" type="button" title="Choose your picture" aria-label="Choose your picture"></button>
+            <button id="join-avatar" class="avatar" type="button" title="Choose a picture" aria-label="Choose a picture"></button>
             <div class="who-fields">
               <input id="join-name" type="text" maxlength="32" autocomplete="nickname" spellcheck="false" placeholder="Your name, for the other players" aria-label="Your name">
               <div class="row">
@@ -170,9 +170,12 @@
             <span id="pad-status-text">Press any button on your controller so that the browser sees it.</span>
           </div>
           <p id="join-warning" class="problem warn" hidden></p>
+          <!-- The app's settings pages a guest has, in the app's order -->
           <div class="row you-more">
-            <button id="join-voice-check" class="ghost small" type="button">Voice &amp; webcam…</button>
+            <button id="join-general" class="ghost small" type="button">General…</button>
+            <button id="join-controllers" class="ghost small" type="button">Controllers…</button>
             <button id="join-keys" class="ghost small" type="button">Keyboard &amp; mouse…</button>
+            <button id="join-voice-check" class="ghost small" type="button">Voice &amp; webcam…</button>
           </div>
         </div>
       </div>
@@ -195,41 +198,22 @@
             </button>
           </span>
         </div>
-        <p class="rooms-about">Sessions their hosts want to be found. Join one like with a link: you connect to the host directly. Some rooms ask to join first; in others you join as a viewer or join and play.</p>
+        <p class="rooms-about">Sessions their hosts want to be found. Join one like with an invite: you connect to the host directly. Some rooms ask to join first; in others you join as a viewer or join and play.</p>
         <p id="rooms-problem" class="problem warn" hidden></p>
         <div id="rooms-list" class="rooms-list"></div>
       </div>
     </section>
 
-    <!-- On the way in: waiting at the host's door, as on the room being joined in the app -->
-    <section id="card-connecting" class="card solo joining" aria-labelledby="connecting-title" hidden>
-      <div class="head">
-        <div id="connecting-tile" class="tile" aria-hidden="true">
-          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M15 3h3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-3"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/></svg>
-        </div>
-        <div id="connecting-cover" hidden></div>
-        <div class="head-text">
-          <h2 id="connecting-title">You are invited to play</h2>
-          <p id="connecting-sub" class="head-sub" hidden></p>
-        </div>
-      </div>
-      <div class="wait-strip">
-        <span class="spin" aria-hidden="true"></span>
-        <div class="wait-text" role="status">
-          <b id="connecting-text">Looking for the host…</b>
-          <span id="connecting-step">The connection goes straight from your browser to your friend's computer.</span>
-        </div>
-        <button id="connecting-cancel" class="ghost small" type="button">Cancel</button>
-      </div>
-      <p id="connecting-hint" class="hint"></p>
-    </section>
+    <!-- While joining, the page stays as it is, as the app's Join page: the room's card, or a strip
+         under the invite, says how far it is (js/app.js waitStrip) -->
 
-    <!-- It did not work, or it is over -->
+    <!-- The session has ended without the player leaving: what happened, OK, and Join again, as the app's card -->
     <section id="card-message" class="card solo" aria-labelledby="message-title" hidden>
       <h2 id="message-title">That did not work</h2>
       <p id="message-text" class="message-text"></p>
       <div class="row end">
-        <button id="message-retry" class="primary" type="button">Try again</button>
+        <button id="message-ok" class="ghost" type="button">OK</button>
+        <button id="message-retry" class="primary" type="button">Join again</button>
       </div>
     </section>
   </main>
@@ -335,6 +319,28 @@
   <div id="voice-body" class="set-body"></div>
   <div class="row end">
     <button id="voice-close" class="primary" type="button">Close</button>
+  </div>
+</dialog>
+
+<!-- ============================================================ controllers -->
+<!-- The app's settings page of the same name, as far as a browser has it; built by js/controllersdialog.js -->
+<dialog id="controllers" class="dialog settings" aria-labelledby="controllers-title">
+  <h2 id="controllers-title">Controllers</h2>
+  <p>The controllers your browser sees, how their buttons work, and how much they rumble.</p>
+  <div id="controllers-body" class="set-body"></div>
+  <div class="row end">
+    <button id="controllers-close" class="primary" type="button">Close</button>
+  </div>
+</dialog>
+
+<!-- ============================================================ general -->
+<!-- The parts of the app's General page a browser has; built by js/generaldialog.js -->
+<dialog id="general" class="dialog settings" aria-labelledby="general-title">
+  <h2 id="general-title">General</h2>
+  <p>Notifications, what happens when a session ends, and while you stream.</p>
+  <div id="general-body" class="set-body"></div>
+  <div class="row end">
+    <button id="general-close" class="primary" type="button">Close</button>
   </div>
 </dialog>
 
