@@ -100,6 +100,40 @@ Id16 StatusBox(const Key32 &epoch_key, uint32_t utc_day);
 /** Five groups of five digits, the same for both friends: "12345 67890 ..." */
 std::string SafetyCode(const Id16 &fp_a, const Id16 &fp_b);
 
+// ------------------------------------------------------------------ friend codes
+
+/** PBKDF2 rounds from a friend code to its alias: a browser takes a fraction of a second. */
+constexpr uint32_t kFriendCodeIterations = 200000;
+/** Candidates a client tries when another identity has the alias of a code (box_taken). */
+constexpr uint32_t kFriendCodeCandidates = 8;
+
+/**
+ * The friend code of a link key: twelve digits (no spaces), candidate n (0, or the next when
+ * another identity has the alias of the one before). x = HKDF(-, LK, "psrpt friend code" || u32 n, 60);
+ * the first u48 of x[6i..6i+6] below 281 * 10^12, mod 10^12.
+ */
+std::string FriendCode(const Id16 &link_key, uint32_t n = 0);
+/** "1234 5678 9012" */
+std::string FormatFriendCode(const std::string &digits);
+/**
+ * What was typed, as a friend code: spaces and dashes left out. 0 no code (other characters),
+ * 1 fewer than twelve digits (still typing), 2 a code (digits filled in), 3 more than twelve.
+ */
+int ParseFriendCode(const std::string &text, std::string &digits);
+
+/** Where a friend code points on the server: the alias id (what the server sees) and the key that opens it. */
+struct CodeAlias
+{
+	Key32 id{};
+	Key32 key{};
+};
+
+/** K = PBKDF2(digits, "psrpt friend code", iterations, 32); x = HKDF(-, K, "psrpt code alias", 64): id x[0..32], key x[32..64]. */
+CodeAlias FriendCodeAlias(const std::string &digits, uint32_t iterations = kFriendCodeIterations);
+/** What the alias holds: nonce || Seal(key, nonce, id, FP || LK). */
+bool SealCodeLink(const CodeAlias &alias, const Id16 &fp, const Id16 &link_key, Bytes &out, const RandomSource &rnd = nullptr);
+bool OpenCodeLink(const CodeAlias &alias, const Bytes &data, Id16 &fp, Id16 &link_key);
+
 // ------------------------------------------------------------------ identity and card
 
 struct Identity

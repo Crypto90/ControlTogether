@@ -296,6 +296,36 @@ int main()
 		add("request", "{\"op\":\"status_put\",\"t\":\"1795000000\",\"fields\":{\"note\":\"abc\",\"fp\":\"def\"},\"message\":" + Quote(std::string(m.begin(), m.end())) + "}");
 	}
 
+	// ---- friend codes: Bob's code from the link key, its alias, the link sealed under it
+	{
+		const std::string digits = FriendCode(link_key, 0);
+		// A link key whose first six bytes are above the limit, so that the next ones count
+		Id16 rejected{};
+		for(uint32_t i = 0;; i++)
+		{
+			Bytes seed = Label("psrpt vector code");
+			ByteWriter w(seed);
+			w.U32(i);
+			const Key32 h = Sha256(seed);
+			std::memcpy(rejected.data(), h.data(), 16);
+			std::string info = "psrpt friend code";
+			info.append(4, '\0');
+			const Bytes x = Hkdf(Bytes(), B(rejected), info, 60);
+			uint64_t v = 0;
+			for(int j = 0; j < 6; j++)
+				v = (v << 8) | x[j];
+			if(v >= 281000000000000ull)
+				break;
+		}
+		const CodeAlias alias = FriendCodeAlias(digits);
+		Bytes data;
+		SealCodeLink(alias, bob.fp, link_key, data, f.Random());
+		add("friend_code", "{\"link_key\":\"" + Hex(link_key) + "\",\"codes\":[" + Quote(digits) + "," + Quote(FriendCode(link_key, 1)) + ","
+			+ Quote(FriendCode(link_key, 2)) + "],\"shown\":" + Quote(FormatFriendCode(digits)) + ",\"rejected_link_key\":\"" + Hex(rejected)
+			+ "\",\"rejected_code\":" + Quote(FriendCode(rejected, 0)) + ",\"iterations\":" + std::to_string(kFriendCodeIterations) + ",\"alias\":\""
+			+ Hex(alias.id) + "\",\"key\":\"" + Hex(alias.key) + "\",\"fp\":\"" + Hex(bob.fp) + "\",\"data\":\"" + Hex(data) + "\"}");
+	}
+
 	std::printf("{\n");
 	for(size_t i = 0; i < parts.size(); i++)
 		std::printf("  %s%s\n", parts[i].c_str(), i + 1 < parts.size() ? "," : "");

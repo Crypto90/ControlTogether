@@ -95,6 +95,10 @@ over the file, the file over the constant). With the file, a newer
 | `PSRPT_FRIENDS_MAX_REQUESTS` | 50 | Requests waiting in one request box. |
 | `PSRPT_FRIENDS_MAX_REQUEST_NOTE` | 65536 | Largest request, bytes (it carries the sender's card). |
 | `PSRPT_FRIENDS_REQUESTS_PER_HOUR` | 30 | Requests one address may drop in an hour; a request to a player with three devices is three. |
+| `PSRPT_FRIENDS_CODE_DAYS` | 30 | Days a friend code's alias stays after its owner last put it (the apps put theirs again every few days); a replaced one is held this long for its identity. |
+| `PSRPT_FRIENDS_MAX_CODE` | 256 | Largest friend code alias, bytes (the sealed link is 60). |
+| `PSRPT_FRIENDS_CODE_LOOKUPS_PER_HOUR` | 20 | Friend codes one address may look up in an hour, found or not. Keep it low: it is what makes guessing codes hopeless. |
+| `PSRPT_FRIENDS_CODE_PUTS_PER_HOUR` | 60 | Friend code aliases one address may put in an hour. |
 | `PSRPT_FRIENDS_INBOX_DAYS` | 30 | Days an undelivered message waits. |
 | `PSRPT_FRIENDS_MAX_INBOX` | 1000 | Messages waiting in one device's inbox. |
 | `PSRPT_FRIENDS_MAX_NOTE` | 8192 | Largest message in an inbox or a group box, bytes. |
@@ -161,10 +165,17 @@ somewhere else, and a browser only lets the page read the answers if they carry
 
 **Push messages** for players who only use a browser: when something lands in
 a device's inbox, an identity's request box, or a group box a browser asked to
-hear about, the server sends an **empty** Web Push message ("something is new")
-to the browser's push service, signed with the server's own key (VAPID, an
-ES256 JWT for the push service's origin, valid 12 hours, `TTL: 86400`). The
-browser's service worker then fetches what is new and opens it itself. The
+hear about, the server sends a Web Push message to the browser's push service,
+signed with the server's own key (VAPID, an ES256 JWT for the push service's
+origin, valid 12 hours, `TTL: 86400`). It says who wrote and where (the
+sender's fingerprint, the group box, or "a request"), which the server sees on
+every note anyway, never what; and it is sealed for the browser alone (Web
+Push encryption, RFC 8291, which needs PHP's `openssl_pkey_derive`; without it
+the message goes empty), so the push service learns only that something is
+new. The page's service worker names the friend and the group from what the
+browser keeps, and opens that chat on a click. Nothing is pushed for a
+player's own notes from their other devices, nor for the notes members send
+each other through a group box (sender keys, the group's changes). The
 server makes its key pair the first time it needs it and keeps it in
 `server.json` in the data folder (readable for its own user only);
 `op=push_key` answers the public half. Keep that file when you move the server:
@@ -188,12 +199,13 @@ value, never after anything a client wrote:
 
 | What | Where | Kept |
 | --- | --- | --- |
-| A player's card, and what the server knows about it (seq, the public signing key, the device ids, the request box, hashes of the write tokens, when one of its devices was last here) | `ids/<fingerprint>/card`, `meta.json` | a year after the last signed request of its devices |
+| A player's card, and what the server knows about it (seq, the public signing key, the device ids, the request box, hashes of the write tokens, its friend code's alias, when one of its devices was last here) | `ids/<fingerprint>/card`, `meta.json` | a year after the last signed request of its devices |
 | One-time prekeys (public halves) | `ids/<fingerprint>/opk-<device>` | until fetched, at most 100 per device |
 | Messages waiting for a device | `ids/<fingerprint>/inbox-<device>/` | until the device takes them away, at most 30 days |
 | The status note | `ids/<fingerprint>/status.json` | 3 minutes |
 | A browser's push subscription (its push service address and keys, and which group boxes it wants to hear about) | `ids/<fingerprint>/push-<device>.json` | until removed, or the push service says it is gone |
 | Friend requests | `requests/<box>/` | 14 days, at most 50 |
+| Friend code aliases: the identity it belongs to and the friend link, sealed (the server never sees the code); one per identity | `codes/<alias>.json` | 30 days after the last put; a replaced one without its link, 30 days |
 | Group messages, the group's owner key (public) and the hash of its write token | `groups/<box>/` | 30 days, at most 2000; the box 30 days after its last use |
 | Link boxes | `links/<box>/` | 2 minutes after the last write |
 | Reports | `reports/` | 90 days |

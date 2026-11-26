@@ -88,6 +88,18 @@ const PSRPT_FRIENDS_MAX_REQUESTS = 50;
 const PSRPT_FRIENDS_MAX_REQUEST_NOTE = 65536;
 /** Requests one address may drop in an hour. A request to a player with three devices is three. */
 const PSRPT_FRIENDS_REQUESTS_PER_HOUR = 30;
+/**
+ * Days a friend code's alias stays after its owner last put it (the apps put theirs again every
+ * few days while they run). An alias that was replaced or taken away is held this long for its
+ * identity: nobody else can take a code that was given out soon after.
+ */
+const PSRPT_FRIENDS_CODE_DAYS = 30;
+/** Largest friend code alias, in bytes (the sealed link it stands for is 60). */
+const PSRPT_FRIENDS_MAX_CODE = 256;
+/** Friend codes one address may look up in an hour, found or not: guessing them stays hopeless. */
+const PSRPT_FRIENDS_CODE_LOOKUPS_PER_HOUR = 20;
+/** Friend code aliases one address may put in an hour. */
+const PSRPT_FRIENDS_CODE_PUTS_PER_HOUR = 60;
 /** Days an undelivered message waits in an inbox. */
 const PSRPT_FRIENDS_INBOX_DAYS = 30;
 /** Messages waiting in one device's inbox. */
@@ -216,7 +228,7 @@ function psrpt_friends_now_ms(): int
 // ------------------------------------------------------------------ answers
 
 $GLOBALS['psrpt_friends_locks'] = [];   // file locks held, let go before answering
-$GLOBALS['psrpt_friends_pushes'] = [];  // "fp:device" (hex) to send a push message to, once answered
+$GLOBALS['psrpt_friends_pushes'] = [];  // "fp:device" (hex) to send a push message to, once answered => what it says
 $GLOBALS['psrpt_friends_sweep'] = false; // whether to sweep everything, once answered
 $GLOBALS['psrpt_friends_fields'] = [];
 
@@ -263,7 +275,7 @@ function psrpt_friends_answer(int $status, array $body): void
             flush();
         }
         // Taken out first: should any of it end in an answer of its own, that one does nothing more
-        $pushes = array_keys($GLOBALS['psrpt_friends_pushes']);
+        $pushes = $GLOBALS['psrpt_friends_pushes'];
         $sweep = $GLOBALS['psrpt_friends_sweep'];
         $GLOBALS['psrpt_friends_pushes'] = [];
         $GLOBALS['psrpt_friends_sweep'] = false;
@@ -809,8 +821,8 @@ function psrpt_friends_identity_folder(string $fp): string
 
 /**
  * What the server knows of an identity: seq, iks (hex), devices (hex), used (when one of its
- * devices was last here), box (its request box, hex or empty), tokens (hashes, hex). Null when
- * it has no card of it, or one nobody has used for a year.
+ * devices was last here), box (its request box, hex or empty), tokens (hashes, hex), code (its
+ * friend code's alias, hex or empty). Null when it has no card of it, or one nobody has used for a year.
  */
 function psrpt_friends_identity(string $fp): ?array
 {
@@ -821,6 +833,7 @@ function psrpt_friends_identity(string $fp): ?array
     }
     $meta['box'] = is_string($meta['box'] ?? null) ? $meta['box'] : '';
     $meta['tokens'] = is_array($meta['tokens'] ?? null) ? $meta['tokens'] : [];
+    $meta['code'] = is_string($meta['code'] ?? null) && preg_match('/^[0-9a-f]{64}$/', $meta['code']) ? $meta['code'] : '';
     return $meta;
 }
 
@@ -1082,14 +1095,29 @@ function psrpt_friends_push_devices(string $fp): array
     return $targets;
 }
 
-function psrpt_friends_queue_push(array $targets): void
+/**
+ * Push messages to send once answered, to devices as "fp:device" (hex), each saying `$what`:
+ * ['k' => 'm', 'f' => sender] for a note in an inbox, ['k' => 'g', 'b' => box, 'f' => sender]
+ * for a group message, ['k' => 'r'] for a request (fingerprints and box names in base64url).
+ * Only what this server sees of every note anyway; sealed for the browser (psrpt_friends_push_seal).
+ */
+function psrpt_friends_queue_push(array $targets, array $what = []): void
 {
     foreach ($targets as $target) {
-        $GLOBALS['psrpt_friends_pushes'][$target] = true;
+        $GLOBALS['psrpt_friends_pushes'][$target] = $what;
     }
 }
 
-/** Sends an empty push message to each device ("fp:device", hex) that has a subscription; after the answer. */
+/** The sender's fingerprint in an envelope (byte 2 on; docs/friends-protocol.md, "Envelopes"), or null. */
+function psrpt_friends_envelope_sender(string $note): ?string
+{
+    return strlen($note) >= 18 && $note[0] === "\x01" && ($note[1] === "\x01" || $note[1] === "\x02") ? substr($note, 2, 16) : null;
+}
+
+/**
+ * Sends a push message to each device ("fp:device", hex => what it says) that has a
+ * subscription; after the answer.
+ */
 function psrpt_friends_push_all(array $targets): void
 {
     $keys = psrpt_friends_keys();
@@ -1098,8 +1126,8 @@ function psrpt_friends_push_all(array $targets): void
         return;
     }
     $sent = 0;
-    foreach ($targets as $target) {
-        if ($sent >= PSRPT_FRIENDS_MAX_PUSHES || !preg_match('/^([0-9a-f]{32}):([0-9a-f]{16})$/', $target, $m)) {
+    foreach ($targets as $target => $what) {
+        if ($sent >= PSRPT_FRIENDS_MAX_PUSHES || !preg_match('/^([0-9a-f]{32}):([0-9a-f]{16})$/', (string) $target, $m)) {
             continue;
         }
         $subscription = psrpt_friends_read_json(psrpt_friends_push_path($m[1], $m[2]));
@@ -1107,8 +1135,17 @@ function psrpt_friends_push_all(array $targets): void
         if (!is_string($endpoint) || !psrpt_friends_endpoint_allowed($endpoint)) {
             continue;
         }
+        // Sealed for the browser; where that cannot be done, empty (the page then says only that something is new)
+        $body = '';
+        if (is_array($what) && $what) {
+            $p256dh = psrpt_friends_unb64((string) ($subscription['p256dh'] ?? ''));
+            $auth = psrpt_friends_unb64((string) ($subscription['auth'] ?? ''));
+            $sealed = $p256dh !== null && $auth !== null
+                ? psrpt_friends_push_seal((string) json_encode($what, JSON_UNESCAPED_SLASHES), $p256dh, $auth) : null;
+            $body = $sealed ?? '';
+        }
         $sent++;
-        $status = psrpt_friends_push_one($endpoint, $private, $keys['vapid_public']);
+        $status = psrpt_friends_push_one($endpoint, $private, $keys['vapid_public'], $body);
         if ($status === 404 || $status === 410) {
             // The browser has dropped the subscription
             $lock = psrpt_friends_lock(psrpt_friends_path('ids', $m[1]));
@@ -1122,10 +1159,51 @@ function psrpt_friends_push_all(array $targets): void
 }
 
 /**
- * One empty Web Push message (RFC 8030, VAPID as in RFC 8292): no body, so nothing to seal, and
- * the push service learns only that something is new. The answer's status, 0 if none came.
+ * A push message's body sealed for the browser alone (Web Push, RFC 8291: aes128gcm as in RFC
+ * 8188, with a key agreed between a key made for this message and the subscription's p256dh,
+ * and its auth secret): the push service can open nothing, and since every body is padded to
+ * the same size it cannot tell one kind from another either. Null where this PHP cannot do it.
  */
-function psrpt_friends_push_one(string $endpoint, $private, string $public): int
+function psrpt_friends_push_seal(string $plain, string $ua_public, string $auth): ?string
+{
+    $peer = psrpt_friends_public_key($ua_public);
+    if ($peer === null || strlen($auth) !== 16 || strlen($plain) > 100
+        || !function_exists('openssl_pkey_derive') || !function_exists('hash_hkdf')) {
+        return null;
+    }
+    $pair = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
+    $details = $pair ? openssl_pkey_get_details($pair) : false;
+    $shared = $pair ? @openssl_pkey_derive($peer, $pair) : false;
+    while (openssl_error_string() !== false) {
+        // OpenSSL keeps its errors in a queue; what failed is answered by the null below
+    }
+    if (!$details || !is_string($shared) || strlen($shared) !== 32) {
+        return null;
+    }
+    $as_public = "\x04" . str_pad($details['ec']['x'], 32, "\x00", STR_PAD_LEFT) . str_pad($details['ec']['y'], 32, "\x00", STR_PAD_LEFT);
+    // RFC 8291, 3.3 and 3.4: the input key from the agreement and the auth secret, then the
+    // content key and the nonce from it and a salt of this message's own
+    $ikm = hash_hkdf('sha256', $shared, 32, "WebPush: info\x00" . $ua_public . $as_public, $auth);
+    $salt = random_bytes(16);
+    $cek = hash_hkdf('sha256', $ikm, 16, "Content-Encoding: aes128gcm\x00", $salt);
+    $nonce = hash_hkdf('sha256', $ikm, 12, "Content-Encoding: nonce\x00", $salt);
+    // One record: the text, the delimiter of the last record, and zeros up to one size for all
+    $record = str_pad($plain . "\x02", 128, "\x00");
+    $tag = '';
+    $sealed = openssl_encrypt($record, 'aes-128-gcm', $cek, OPENSSL_RAW_DATA, $nonce, $tag, '', 16);
+    if (!is_string($sealed) || strlen($tag) !== 16) {
+        return null;
+    }
+    // The header (RFC 8188, 2.1): salt, record size, the sender's key as its id
+    return $salt . pack('N', 4096) . chr(65) . $as_public . $sealed . $tag;
+}
+
+/**
+ * One Web Push message (RFC 8030, VAPID as in RFC 8292): `$body` sealed by
+ * psrpt_friends_push_seal(), or empty; the push service learns only that something is new. The
+ * answer's status, 0 if none came.
+ */
+function psrpt_friends_push_one(string $endpoint, $private, string $public, string $body = ''): int
 {
     $parts = parse_url($endpoint);
     $default_port = $parts['scheme'] === 'https' ? 443 : 80;
@@ -1142,15 +1220,19 @@ function psrpt_friends_push_one(string $endpoint, $private, string $public): int
     }
     $headers = [
         'TTL: 86400',
-        'Content-Length: 0',
+        'Content-Length: ' . strlen($body),
         'Authorization: vapid t=' . $input . '.' . psrpt_friends_b64($raw) . ', k=' . $public,
     ];
+    if ($body !== '') {
+        $headers[] = 'Content-Encoding: aes128gcm';
+        $headers[] = 'Content-Type: application/octet-stream';
+    }
     $use_curl = function_exists('curl_init') && !(psrpt_friends_testing() && getenv('PSRPT_FRIENDS_TEST_NO_CURL') === '1');
     if ($use_curl) {
         $curl = curl_init($endpoint);
         curl_setopt_array($curl, [
             CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => '',
+            CURLOPT_POSTFIELDS => $body,
             CURLOPT_HTTPHEADER => $headers,
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_FOLLOWLOCATION => false,
@@ -1166,7 +1248,7 @@ function psrpt_friends_push_one(string $endpoint, $private, string $public): int
     $context = stream_context_create(['http' => [
         'method' => 'POST',
         'header' => implode("\r\n", $headers),
-        'content' => '',
+        'content' => $body,
         'timeout' => 5,
         'ignore_errors' => true,
         'follow_location' => 0,
@@ -1218,7 +1300,7 @@ function psrpt_friends_card_put(): void
                 psrpt_friends_remove($folder . DIRECTORY_SEPARATOR . $name);
             }
         }
-        $meta = ['box' => '', 'tokens' => [], 'devices' => []];
+        $meta = ['box' => '', 'tokens' => [], 'devices' => [], 'code' => ''];
     }
     psrpt_friends_put($folder . DIRECTORY_SEPARATOR . 'card', $card);
     foreach (array_diff($meta['devices'], $parsed['devices']) as $gone) {
@@ -1231,6 +1313,7 @@ function psrpt_friends_card_put(): void
         'used' => psrpt_friends_now(),
         'box' => $meta['box'],
         'tokens' => $meta['tokens'],
+        'code' => $meta['code'],
     ]);
     psrpt_friends_ok(['seq' => $parsed['seq']]);
 }
@@ -1379,8 +1462,82 @@ function psrpt_friends_request_put(): void
     psrpt_friends_take('request', 'PSRPT_FRIENDS_REQUESTS_PER_HOUR');
     psrpt_friends_room_left();
     psrpt_friends_add_note($folder, $notes, $note);
-    psrpt_friends_queue_push(psrpt_friends_push_devices($owner));
+    psrpt_friends_queue_push(psrpt_friends_push_devices($owner), ['k' => 'r']);
     psrpt_friends_ok();
+}
+
+/**
+ * A friend code's alias: fp (its identity, hex), t (when it was put, or taken away), data
+ * (base64url; empty for one that was replaced or taken away, held for its identity). Null when
+ * there is none, or it ran out.
+ */
+function psrpt_friends_code(string $alias): ?array
+{
+    $entry = psrpt_friends_read_json(psrpt_friends_path('codes', bin2hex($alias) . '.json'));
+    if ($entry === null || !is_string($entry['fp'] ?? null) || !preg_match('/^[0-9a-f]{32}$/', $entry['fp'])
+        || !is_int($entry['t'] ?? null) || !is_string($entry['data'] ?? null)
+        || $entry['t'] < psrpt_friends_now() - psrpt_friends_int('PSRPT_FRIENDS_CODE_DAYS') * 86400) {
+        return null;
+    }
+    return $entry;
+}
+
+/**
+ * The identity's one friend code alias from now on (docs/friends-protocol.md, "Friend codes"):
+ * the one before is held for it, no longer served. An empty alias takes it away.
+ */
+function psrpt_friends_code_put(): void
+{
+    [$fp, $meta] = psrpt_friends_signed_identity('code_put');
+    $alias = psrpt_friends_bytes('alias', 0, 32);
+    if ($alias !== '' && strlen($alias) !== 32) {
+        psrpt_friends_malformed();
+    }
+    $data = $alias === '' ? '' : psrpt_friends_bytes('data', 12 + 16, psrpt_friends_int('PSRPT_FRIENDS_MAX_CODE'));
+    psrpt_friends_take('code_put', 'PSRPT_FRIENDS_CODE_PUTS_PER_HOUR');
+    $folder = psrpt_friends_path('codes');
+    psrpt_friends_lock($folder);
+    if ($alias !== '') {
+        $entry = psrpt_friends_code($alias);
+        if ($entry !== null && $entry['fp'] !== bin2hex($fp)) {
+            psrpt_friends_fail('box_taken');
+        }
+        psrpt_friends_room_left();
+    }
+    if ($meta['code'] !== '' && $meta['code'] !== bin2hex($alias)) {
+        // The code before stops working; its alias stays this identity's a while
+        $old = psrpt_friends_code((string) hex2bin($meta['code']));
+        if ($old !== null && $old['fp'] === bin2hex($fp)) {
+            psrpt_friends_put_json(psrpt_friends_path('codes', $meta['code'] . '.json'), ['fp' => bin2hex($fp), 't' => psrpt_friends_now(), 'data' => '']);
+        }
+    }
+    if ($alias !== '') {
+        psrpt_friends_put_json(psrpt_friends_path('codes', bin2hex($alias) . '.json'),
+            ['fp' => bin2hex($fp), 't' => psrpt_friends_now(), 'data' => psrpt_friends_b64($data)]);
+    }
+    if ($meta['code'] !== bin2hex($alias)) {
+        $meta['code'] = bin2hex($alias);
+        psrpt_friends_put_identity($fp, $meta);
+    }
+    psrpt_friends_ok();
+}
+
+/** What a friend code stands for, sealed: anybody with the alias may ask, a few times an hour, found or not. */
+function psrpt_friends_code_get(): void
+{
+    $alias = psrpt_friends_bytes('alias', 32, 32);
+    psrpt_friends_take('code_get', 'PSRPT_FRIENDS_CODE_LOOKUPS_PER_HOUR');
+    $entry = psrpt_friends_code($alias);
+    if ($entry === null || $entry['data'] === '') {
+        psrpt_friends_fail('unknown');
+    }
+    // Only the alias its identity has now, of an identity still here and not banned
+    $owner = (string) hex2bin($entry['fp']);
+    $meta = psrpt_friends_identity($owner);
+    if ($meta === null || $meta['code'] !== bin2hex($alias) || psrpt_friends_banned($owner)) {
+        psrpt_friends_fail('unknown');
+    }
+    psrpt_friends_ok(['data' => $entry['data']]);
 }
 
 function psrpt_friends_token_change(string $op): void
@@ -1436,7 +1593,12 @@ function psrpt_friends_inbox_put(): void
     psrpt_friends_room_left();
     psrpt_friends_mkdir($inbox);
     psrpt_friends_add_note($inbox, $notes, $note);
-    psrpt_friends_queue_push([bin2hex($fp) . ':' . bin2hex($device)]);
+    // Who wrote, as the envelope says it in the open; nothing for what one's own other devices
+    // send along (one's own messages written there): that is nothing new to tell of
+    $sender = psrpt_friends_envelope_sender($note);
+    if ($sender !== $fp) {
+        psrpt_friends_queue_push([bin2hex($fp) . ':' . bin2hex($device)], $sender === null ? [] : ['k' => 'm', 'f' => psrpt_friends_b64($sender)]);
+    }
     psrpt_friends_ok();
 }
 
@@ -1679,7 +1841,7 @@ function psrpt_friends_group_put(): void
     $envelope = strlen($note) >= 2 && ($note[1] === "\x01" || $note[1] === "\x02");
     $writer_at = $envelope ? 2 : 17;
     psrpt_friends_refuse_banned_sender($note, $writer_at);
-    [, $folder, $meta] = psrpt_friends_open_group();
+    [$box, $folder, $meta] = psrpt_friends_open_group();
     psrpt_friends_room_left();
     $id = $meta['next'];
     psrpt_friends_put($folder . DIRECTORY_SEPARATOR . sprintf('%012d-%010d.note', $id, psrpt_friends_now()), $note);
@@ -1690,15 +1852,19 @@ function psrpt_friends_group_put(): void
     $meta['next'] = $id + 1;
     $meta['used'] = psrpt_friends_now();
     psrpt_friends_put_json($folder . DIRECTORY_SEPARATOR . 'meta.json', $meta);
-    // Everybody whose browser asked for it, except the device that wrote
-    $writer = strlen($note) >= $writer_at + 24 ? bin2hex(substr($note, $writer_at, 16)) . '-' . bin2hex(substr($note, $writer_at + 16, 8)) : '';
-    $targets = [];
-    foreach (psrpt_friends_names($folder . DIRECTORY_SEPARATOR . 'push', '/^[0-9a-f]{32}-[0-9a-f]{16}$/') as $name) {
-        if ($name !== $writer) {
-            $targets[] = str_replace('-', ':', $name);
+    // A group message: everybody whose browser asked for it, except the device that wrote. Not
+    // the envelopes between members (sender keys, the group's changes): nothing to tell of
+    if (!$envelope && strlen($note) >= $writer_at + 24) {
+        $writer_fp = substr($note, $writer_at, 16);
+        $writer = bin2hex($writer_fp) . '-' . bin2hex(substr($note, $writer_at + 16, 8));
+        $targets = [];
+        foreach (psrpt_friends_names($folder . DIRECTORY_SEPARATOR . 'push', '/^[0-9a-f]{32}-[0-9a-f]{16}$/') as $name) {
+            if ($name !== $writer) {
+                $targets[] = str_replace('-', ':', $name);
+            }
         }
+        psrpt_friends_queue_push($targets, ['k' => 'g', 'b' => psrpt_friends_b64($box), 'f' => psrpt_friends_b64($writer_fp)]);
     }
-    psrpt_friends_queue_push($targets);
     psrpt_friends_ok(['id' => $id]);
 }
 
@@ -1975,6 +2141,23 @@ function psrpt_friends_sweep(bool $everything, bool $force = false): void
         psrpt_friends_remove_temp(psrpt_friends_request_folder($box));
     }
 
+    // Friend code aliases that ran out, and those of identities that are gone
+    $codes = psrpt_friends_path('codes');
+    $handle = is_dir($codes) ? @fopen($codes . DIRECTORY_SEPARATOR . '.lock', 'c') : false;
+    if ($handle && flock($handle, LOCK_EX | LOCK_NB)) {
+        foreach (psrpt_friends_names($codes, '/^[0-9a-f]{64}\.json$/') as $name) {
+            $entry = psrpt_friends_code((string) hex2bin(substr($name, 0, 64)));
+            if ($entry === null || psrpt_friends_identity((string) hex2bin($entry['fp'])) === null) {
+                @unlink($codes . DIRECTORY_SEPARATOR . $name);
+            }
+        }
+        psrpt_friends_remove_temp($codes);
+        flock($handle, LOCK_UN);
+    }
+    if ($handle) {
+        fclose($handle);
+    }
+
     foreach (psrpt_friends_names(psrpt_friends_path('groups'), '/^[0-9a-f]{32}$/') as $box_hex) {
         $box = (string) hex2bin($box_hex);
         if (psrpt_friends_group($box) === null) {
@@ -2106,6 +2289,12 @@ switch ($fields['op'] ?? '') {
         break;
     case 'request_put':
         psrpt_friends_request_put();
+        break;
+    case 'code_put':
+        psrpt_friends_code_put();
+        break;
+    case 'code_get':
+        psrpt_friends_code_get();
         break;
     case 'token_add':
     case 'token_remove':

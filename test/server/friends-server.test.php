@@ -86,7 +86,7 @@ function serve(int $port, array $args, array $env, string $log)
 file_put_contents($work . '/push/receiver.php', '<?php
 $headers = array_change_key_case(function_exists("getallheaders") ? getallheaders() : [], CASE_LOWER);
 file_put_contents(__DIR__ . "/received.jsonl", json_encode(["method" => $_SERVER["REQUEST_METHOD"], "uri" => $_SERVER["REQUEST_URI"],
-    "headers" => $headers, "body" => file_get_contents("php://input")]) . "\n", FILE_APPEND | LOCK_EX);
+    "headers" => $headers, "body" => base64_encode(file_get_contents("php://input"))]) . "\n", FILE_APPEND | LOCK_EX);
 http_response_code(strpos($_SERVER["REQUEST_URI"], "/gone") !== false ? 410 : 201);
 ');
 $push_port = free_port();
@@ -112,6 +112,8 @@ $server_env = [
     'PSRPT_FRIENDS_REPORTS_PER_HOUR' => '2',
     'PSRPT_FRIENDS_BUNDLES_PER_HOUR' => '40',
     'PSRPT_FRIENDS_MAX_TOKENS' => '3',
+    'PSRPT_FRIENDS_CODE_LOOKUPS_PER_HOUR' => '5',
+    'PSRPT_FRIENDS_CODE_PUTS_PER_HOUR' => '8',
 ];
 $port = free_port();
 serve($port, ['-t', dirname($script)], $server_env, $work . '/server.log');
@@ -346,7 +348,9 @@ function received(): array
     global $work;
     $lines = @file($work . '/push/received.jsonl', FILE_IGNORE_NEW_LINES) ?: [];
     return array_map(function (string $line): array {
-        return json_decode($line, true);
+        $push = json_decode($line, true);
+        $push['body'] = base64_decode((string) $push['body']);
+        return $push;
     }, $lines);
 }
 
@@ -634,6 +638,77 @@ expect('the new one takes requests', request_put($new_box, $envelope));
 check('its requests start anew', count(bob_inbox_get(['box' => b64($new_box)])['json']['notes'] ?? []) === 1);
 expect('a request too large is too big (an honest client can send one)', request_put($new_box, random_bytes(65537)), 'too_big');
 
+// ------------------------------------------------------------------ friend codes
+
+$fcv = $vectors['friend_code'];
+$code_alias = (string) hex2bin($fcv['alias']);
+$code_data = (string) hex2bin($fcv['data']);
+// A third hand works the alias out as the clients do: PBKDF2, HKDF, AES-GCM of PHP's own
+$code_k = hash_pbkdf2('sha256', $fcv['codes'][0], 'psrpt friend code', (int) $fcv['iterations'], 32, true);
+$code_x = hash_hkdf('sha256', $code_k, 64, 'psrpt code alias', '');
+check('the alias of a friend code is worked out as the clients do (vector)', substr($code_x, 0, 32) === $code_alias
+    && substr($code_x, 32) === (string) hex2bin($fcv['key']));
+$code_plain = openssl_decrypt(substr($code_data, 12, -16), 'aes-256-gcm', substr($code_x, 32), OPENSSL_RAW_DATA, substr($code_data, 0, 12),
+    substr($code_data, -16), $code_alias);
+check('what the alias holds is the friend link, sealed as the clients seal it (vector)',
+    $code_plain === (string) hex2bin($fcv['fp']) . (string) hex2bin($vectors['names']['link_key']));
+
+function code_put(array $identity, string $alias, string $data = '', array $headers = []): array
+{
+    $fields = ['fp' => b64($identity['fp']), 'alias' => b64($alias)];
+    if ($data !== '') {
+        $fields['data'] = b64($data);
+    }
+    return post(signed('code_put', $fields, $identity['iks']), $headers);
+}
+
+function code_get(string $alias, array $headers = []): array
+{
+    return post(['op' => 'code_get', 'alias' => b64($alias)], $headers);
+}
+
+$looker = ['X-Forwarded-For: 198.51.100.21'];
+expect('code_get of a code nobody has', code_get($code_alias, $looker), 'unknown');
+expect('code_put', code_put($bob, $code_alias, $code_data));
+$answer = code_get($code_alias, $looker);
+expect('code_get finds it', $answer);
+check('code_get answers what was put, byte for byte', unb64((string) ($answer['json']['data'] ?? '')) === $code_data, $answer['body']);
+expect('code_put of an alias another identity has', code_put($alice, $code_alias, random_bytes(60)), 'box_taken');
+expect('code_put signed by another identity is refused',
+    post(signed('code_put', ['fp' => b64($bob['fp']), 'alias' => b64(random_bytes(32)), 'data' => b64(random_bytes(60))], $alice['iks'])), 'bad_signature');
+expect('an alias of 16 bytes is malformed', code_put($bob, random_bytes(16), random_bytes(60)), 'malformed', 400);
+expect('an alias without what it holds is malformed', code_put($bob, random_bytes(32)), 'malformed', 400);
+expect('what an alias holds is at most 256 bytes', code_put($bob, random_bytes(32), random_bytes(257)), 'malformed', 400);
+expect('and at least a nonce and a tag', code_put($bob, random_bytes(32), random_bytes(20)), 'malformed', 400);
+expect('code_get of an alias of the wrong length is malformed', code_get(random_bytes(31), $looker), 'malformed', 400);
+check('a code still found after refusals', unb64((string) (code_get($code_alias, $looker)['json']['data'] ?? '')) === $code_data);
+// A new code: the one before stops working, and stays Bob's
+$code_alias2 = random_bytes(32);
+$code_data2 = random_bytes(60);
+expect('code_put of a new code (a new friend link)', code_put($bob, $code_alias2, $code_data2));
+expect('the code before is gone', code_get($code_alias, $looker), 'unknown');
+check('the new one is there', unb64((string) (code_get($code_alias2, $looker)['json']['data'] ?? '')) === $code_data2);
+// Five lookups an hour from one address here (PSRPT_FRIENDS_CODE_LOOKUPS_PER_HOUR), found or not
+expect('lookups from one address are limited, found or not', code_get($code_alias2, $looker), 'rate_limited');
+expect('a code nobody has counts the same', code_get(random_bytes(32), $looker), 'rate_limited');
+$looker = ['X-Forwarded-For: 198.51.100.22'];
+expect('another address may still look', code_get($code_alias2, $looker));
+expect('nobody else can take a code Bob gave out before', code_put($alice, $code_alias, random_bytes(60)), 'box_taken');
+expect('Bob can take it back', code_put($bob, $code_alias, $code_data));
+expect('and the newer one is gone then', code_get($code_alias2, $looker), 'unknown');
+// Alice's code survives a new card of hers; taken away, it is gone
+$alice_code = random_bytes(32);
+expect('Alice puts a code', code_put($alice, $alice_code, random_bytes(60)));
+expect('a new card of Alice', card_put($alice, make_card($alice, 2, [[$alice_device, $alice_spk]])));
+expect('her code still works after it', code_get($alice_code, $looker));
+expect('code_put without an alias takes the code away', code_put($alice, ''));
+expect('it is gone', code_get($alice_code, $looker), 'unknown');
+check('the server keeps it for her a while, without what it held',
+    (json_decode((string) @file_get_contents($data . '/codes/' . bin2hex($alice_code) . '.json'), true)['data'] ?? null) === '');
+expect('code_put of an identity without a card', code_put(new_identity(), random_bytes(32), random_bytes(60)), 'unknown');
+expect('the eighth code_put of the hour from one address', code_put($bob, $code_alias, $code_data));
+expect('code puts are limited per address', code_put($bob, $code_alias, $code_data), 'rate_limited');
+
 // ------------------------------------------------------------------ tokens and inboxes
 
 $token = random_bytes(16);
@@ -826,12 +901,16 @@ expect('card_put of a new identity', card_put($carol, make_card($carol, 1, [[$ca
 expect('its status', post(signed('status_put', ['fp' => b64($carol['fp']), 'box' => b64(status_box($carol)), 'note' => b64('carol')], $carol['iks'])));
 $carol_token = random_bytes(16);
 post(signed('token_add', ['fp' => b64($carol['fp']), 'hash' => b64(hash('sha256', $carol_token, true))], $carol['iks']));
+$carol_code = random_bytes(32);
+expect('her friend code', code_put($carol, $carol_code, random_bytes(60)));
 file_put_contents($data . '/banned.txt', "# banned on 2026-11-23\n\n" . b64($carol['fp']) . "   # sent spam\n" . bin2hex(random_bytes(16)) . "\n");
 expect('a banned identity cannot put its card', card_put($carol, make_card($carol, 2, [[$carol_device, new_key()['pub']]])), 'banned');
 expect('nor its status', post(signed('status_put', ['fp' => b64($carol['fp']), 'box' => b64(status_box($carol)), 'note' => b64('carol')], $carol['iks'])), 'banned');
 expect('nor read its inbox', post(signed('inbox_get', ['fp' => b64($carol['fp']), 'device' => b64($carol_device)], $carol['iks'])), 'banned');
 expect('nobody gets its card', post(['op' => 'card_get', 'fp' => b64($carol['fp'])]), 'unknown');
 expect('nor a bundle', post(['op' => 'bundle_get', 'fp' => b64($carol['fp'])]), 'unknown');
+expect('its friend code leads nowhere', code_get($carol_code), 'unknown');
+expect('nor can it put one', code_put($carol, random_bytes(32), random_bytes(60)), 'banned');
 check('nor its status', (status_get([$carol])['json']['notes'] ?? null) === []);
 $from_carol = substr($envelope, 0, 2) . $carol['fp'] . substr($envelope, 18);
 expect('its messages are refused', inbox_put($token, $from_carol), 'banned');
@@ -864,11 +943,44 @@ check('push_key answers the server\'s public key', strlen($push_key) === 65 && $
 check('push_key answers the same key each time', unb64((string) (post(['op' => 'push_key'])['json']['key'] ?? '')) === $push_key);
 check('the server\'s keys are readable for it only', (fileperms($data . '/server.json') & 0777) === 0600);
 
+// The browser's side of the subscription: its key pair and auth secret, to open what is pushed
+$browser_key = new_key();
+$browser_auth = random_bytes(16);
+
 function push_set(string $endpoint, array $more = []): array
 {
-    global $bob, $bob_device;
+    global $bob, $bob_device, $browser_key, $browser_auth;
     return post(signed('push_set', ['fp' => b64($bob['fp']), 'device' => b64($bob_device), 'endpoint' => $endpoint,
-        'p256dh' => b64(new_key()['pub']), 'auth' => b64(random_bytes(16))] + $more, $bob['iks']));
+        'p256dh' => b64($browser_key['pub']), 'auth' => b64($browser_auth)] + $more, $bob['iks']));
+}
+
+/**
+ * Opens a push message's body as a browser does (RFC 8291 with RFC 8188's aes128gcm), with the
+ * subscription's private key and auth secret: the text, or null if it does not open.
+ */
+function open_push(string $body): ?string
+{
+    global $browser_key, $browser_auth;
+    if (strlen($body) < 21) {
+        return null;
+    }
+    $salt = substr($body, 0, 16);
+    $id_length = ord($body[20]);
+    $as_public = substr($body, 21, $id_length);
+    $sealed = substr($body, 21 + $id_length);
+    if ($id_length !== 65 || strlen($sealed) < 17) {
+        return null;
+    }
+    $shared = openssl_pkey_derive(openssl_pkey_get_public(public_pem($as_public)), openssl_pkey_get_private($browser_key['pem']));
+    $ikm = hash_hkdf('sha256', (string) $shared, 32, "WebPush: info\x00" . $browser_key['pub'] . $as_public, $browser_auth);
+    $cek = hash_hkdf('sha256', $ikm, 16, "Content-Encoding: aes128gcm\x00", $salt);
+    $nonce = hash_hkdf('sha256', $ikm, 12, "Content-Encoding: nonce\x00", $salt);
+    $plain = openssl_decrypt(substr($sealed, 0, -16), 'aes-128-gcm', $cek, OPENSSL_RAW_DATA, $nonce, substr($sealed, -16));
+    if (!is_string($plain)) {
+        return null;
+    }
+    $plain = rtrim($plain, "\x00");
+    return substr($plain, -1) === "\x02" ? substr($plain, 0, -1) : null;
 }
 
 $subscription = $data . '/ids/' . bin2hex($bob['fp']) . '/push-' . bin2hex($bob_device) . '.json';
@@ -882,8 +994,12 @@ $answer = push_set($push_base . '/push/bob', ['groups' => b64($group_box) . '.' 
 expect('push_set', $answer);
 check('push_set for the group boxes there are', ($answer['json']['groups'] ?? null) === 1, $answer['body']);
 
-/** Checks a push message as a push service would: empty, TTL, VAPID with the server's key, a valid ES256 JWT for its origin. */
-function check_push(string $what, ?array $push, string $path): void
+/**
+ * Checks a push message as a push service would: TTL, VAPID with the server's key, a valid ES256
+ * JWT for its origin; and as the browser would: sealed for it (aes128gcm), always the same size,
+ * and saying `$says` (or nothing at all: null).
+ */
+function check_push(string $what, ?array $push, string $path, ?array $says = null): void
 {
     global $push_base, $push_key;
     check("$what: a push message arrives", $push !== null);
@@ -892,7 +1008,18 @@ function check_push(string $what, ?array $push, string $path): void
     }
     $headers = $push['headers'];
     check("$what: at the subscription's address", $push['method'] === 'POST' && $push['uri'] === $path, $push);
-    check("$what: empty", $push['body'] === '' && ($headers['content-length'] ?? '0') === '0', $push);
+    if ($says === null) {
+        check("$what: empty", $push['body'] === '' && ($headers['content-length'] ?? '0') === '0', $push);
+    } else {
+        check("$what: sealed for the browser", ($headers['content-encoding'] ?? '') === 'aes128gcm'
+            && ($headers['content-length'] ?? '') === (string) strlen($push['body']), $headers);
+        // salt, record size, key id, one padded record with its tag: one size for every kind
+        check("$what: always the same size", strlen($push['body']) === 16 + 4 + 1 + 65 + 128 + 16, strlen($push['body']));
+        check("$what: the push service cannot read it", strpos($push['body'], '"k"') === false);
+        $text = open_push($push['body']);
+        check("$what: the browser opens it", $text !== null);
+        check("$what: it says who and where, nothing else", json_decode((string) $text, true) === $says, $text);
+    }
     check("$what: TTL a day", ($headers['ttl'] ?? '') === '86400', $headers);
     $ok = preg_match('/^vapid t=([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+), k=([A-Za-z0-9_-]+)$/', (string) ($headers['authorization'] ?? ''), $m);
     check("$what: Authorization is vapid t=..., k=...", $ok === 1, $headers['authorization'] ?? '');
@@ -912,18 +1039,23 @@ function check_push(string $what, ?array $push, string $path): void
 $before = count(received());
 expect('a message for a device with a subscription', inbox_put($token, $envelope));
 $pushes = wait_pushes($before + 1);
-check_push('a message', $pushes[$before] ?? null, '/push/bob');
+check_push('a message', $pushes[$before] ?? null, '/push/bob', ['k' => 'm', 'f' => b64($alice['fp'])]);
 expect('a request for an identity with a subscription', request_put($new_box, $envelope));
 $pushes = wait_pushes($before + 2);
-check_push('a request', $pushes[$before + 1] ?? null, '/push/bob');
+check_push('a request', $pushes[$before + 1] ?? null, '/push/bob', ['k' => 'r']);
 expect('a group message for a subscribed group box', group('group_put', $group_box, $token2, ['note' => b64($group_message)]));
 $pushes = wait_pushes($before + 3);
-check_push('a group message', $pushes[$before + 2] ?? null, '/push/bob');
+check_push('a group message', $pushes[$before + 2] ?? null, '/push/bob', ['k' => 'g', 'b' => b64($group_box), 'f' => b64($alice['fp'])]);
 $from_bob = substr($group_message, 0, 17) . $bob['fp'] . $bob_device . substr($group_message, 41);
 expect('a group message of the subscribed device itself', group('group_put', $group_box, $token2, ['note' => b64($from_bob)]));
 expect('a status (no push for that)', post(signed('status_put', ['fp' => b64($bob['fp']), 'box' => b64(status_box($bob)), 'note' => b64('s')], $bob['iks'])));
+// What one's own other device sends along, and what the members send each other through the box (sender keys, the group's changes)
+$own_envelope = substr($envelope, 0, 2) . $bob['fp'] . substr($envelope, 18);
+expect('a note from Bob\'s own other device', inbox_put($token, $own_envelope));
+expect('an envelope between the members in the group box', group('group_put', $group_box, $token2, ['note' => b64($envelope)]));
 usleep(500000);
-check('the writer\'s own device gets no push, nor does a status', count(received()) === $before + 3, count(received()) - $before);
+check('no push for the writer\'s own device, a status, one\'s own notes, nor the envelopes in a group box',
+    count(received()) === $before + 3, count(received()) - $before);
 
 // Without curl: the same message through PHP's own streams
 $port2 = free_port();
@@ -932,7 +1064,7 @@ $answer = post(['op' => 'inbox_put', 'fp' => b64($bob['fp']), 'device' => $bob_d
     'http://127.0.0.1:' . $port2 . '/psrpt_friends.php');
 expect('a message through a server without curl', $answer);
 $pushes = wait_pushes($before + 4);
-check_push('without curl', $pushes[$before + 3] ?? null, '/push/bob');
+check_push('without curl', $pushes[$before + 3] ?? null, '/push/bob', ['k' => 'm', 'f' => b64($alice['fp'])]);
 
 expect('push_set to an address that answers "gone"', push_set($push_base . '/gone/bob'));
 inbox_put($token, $envelope);
@@ -992,13 +1124,19 @@ $notes = bob_inbox_get(['box' => b64($new_box)])['json']['notes'] ?? [];
 post(signed('inbox_ack', ['fp' => b64($bob['fp']), 'box' => b64($new_box), 'ids' => implode(',', array_column($notes, 'id'))], $bob['iks']));
 inbox_put($token, $envelope);
 request_put($new_box, $envelope);
+$alice_code = random_bytes(32);
+expect('a friend code put now', code_put($alice, $alice_code, random_bytes(60)));
+expect('Bob\'s put again now', code_put($bob, $code_alias, $code_data));
 advance(13 * 86400);
 check('a request waits 14 days', count(bob_inbox_get(['box' => b64($new_box)])['json']['notes'] ?? []) === 1);
 advance(2 * 86400);
 check('and then it is gone', (bob_inbox_get(['box' => b64($new_box)])['json']['notes'] ?? null) === []);
 check('a message waits longer', count(bob_inbox_get()['json']['notes'] ?? []) === 1);
+expect('Bob puts his friend code again after 15 days', code_put($bob, $code_alias, $code_data));
 advance(16 * 86400);
 check('30 days, and then it is gone', (bob_inbox_get()['json']['notes'] ?? null) === []);
+expect('a friend code nobody put again for 30 days is gone', code_get($alice_code), 'unknown');
+expect('one put again meanwhile stays', code_get($code_alias));
 expect('a group box nobody used for 30 days is gone', group('group_get', $group_box, $token2, ['after' => '0']), 'unknown');
 expect('a group box of that name can be made again',
     post(['op' => 'group_new', 'box' => b64($group_box), 'owner' => b64($owner['pub']), 'hash' => b64(hash('sha256', $token1, true))]));
@@ -1011,6 +1149,7 @@ check('the sweep forgets signed requests whose time is past', count(glob($data .
 check('the sweep removes the counters of hours gone by', count(glob($data . '/rate/*') ?: []) === 0, glob($data . '/rate/*'));
 check('the sweep removes link boxes', count(glob($data . '/links/*') ?: []) === 0);
 check('the sweep removes group boxes nobody uses', count(glob($data . '/groups/*') ?: []) === 0, glob($data . '/groups/*'));
+check('the sweep removes friend codes that ran out', count(glob($data . '/codes/*') ?: []) === 0, glob($data . '/codes/*'));
 check('a card nobody used for less than a year stays', is_file($data . '/ids/' . bin2hex($bob['fp']) . '/card'));
 advance(275 * 86400);
 expect('a card used 335 days ago is still there', post(['op' => 'card_get', 'fp' => b64($bob['fp'])]));

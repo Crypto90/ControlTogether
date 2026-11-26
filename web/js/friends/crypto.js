@@ -268,6 +268,74 @@ export async function safetyCode(a, b) {
   return groups.join(' ');
 }
 
+// ------------------------------------------------------------------ friend codes
+
+/** PBKDF2 rounds from a friend code to its alias: a browser takes a fraction of a second. */
+export const FRIEND_CODE_ITERATIONS = 200000;
+/** Candidates a client tries when another identity has the alias of a code (box_taken). */
+export const FRIEND_CODE_CANDIDATES = 8;
+
+/**
+ * The friend code of a link key: twelve digits (no spaces), candidate n (0, or the next when
+ * another identity has the alias of the one before). x = HKDF(-, LK, "psrpt friend code" || u32 n, 60);
+ * the first u48 of x[6i..6i+6] below 281 * 10^12, mod 10^12.
+ */
+export async function friendCode(linkKey, n = 0) {
+  const x = await hkdf(null, linkKey, concat(utf8('psrpt friend code'), u32(n)), 60);
+  // The largest multiple of 10^12 a u48 holds: below it, mod 10^12 is uniform. A u48 is exact in a number
+  let v = 0;
+  for (let i = 0; i < 10; i++) {
+    v = 0;
+    for (let j = 0; j < 6; j++) v = v * 256 + x[6 * i + j];
+    if (v < 281e12) break;
+  }
+  return String(v % 1e12).padStart(12, '0');
+}
+
+/** "1234 5678 9012" */
+export function formatFriendCode(digits) {
+  return /^[0-9]{12}$/.test(digits) ? `${digits.slice(0, 4)} ${digits.slice(4, 8)} ${digits.slice(8)}` : digits;
+}
+
+/**
+ * What was typed, as a friend code: spaces and dashes left out. kind 0 no code (other
+ * characters), 1 fewer than twelve digits (still typing), 2 a code, 3 more than twelve.
+ * @returns {{kind: number, digits: string}}
+ */
+export function parseFriendCode(text) {
+  const s = String(text ?? '');
+  if (!/^[0-9 \t-]*$/.test(s)) return { kind: 0, digits: '' };
+  const digits = s.replace(/[ \t-]/g, '');
+  if (!digits) return { kind: 0, digits: '' };
+  return { kind: digits.length < 12 ? 1 : digits.length === 12 ? 2 : 3, digits };
+}
+
+/**
+ * Where a friend code points on the server: K = PBKDF2(digits, "psrpt friend code", rounds, 32);
+ * x = HKDF(-, K, "psrpt code alias", 64): the alias id x[0..32] (what the server sees), the key x[32..64].
+ * @returns {Promise<{id: Uint8Array, key: Uint8Array}>}
+ */
+export async function friendCodeAlias(digits, iterations = FRIEND_CODE_ITERATIONS) {
+  const key = await subtle().importKey('raw', utf8(digits), 'PBKDF2', false, ['deriveBits']);
+  const k = new Uint8Array(await subtle().deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: utf8('psrpt friend code'), iterations },
+    key, 256));
+  const x = await hkdf(null, k, 'psrpt code alias', 64);
+  return { id: x.slice(0, 32), key: x.slice(32) };
+}
+
+/** What the alias holds: nonce || Seal(key, nonce, id, FP || LK). */
+export async function sealCodeLink(alias, fp, linkKey, rnd) {
+  const nonce = await random(rnd, 12);
+  return concat(nonce, await seal(alias.key, nonce, alias.id, concat(fp, linkKey)));
+}
+
+/** @returns {Promise<{fp: Uint8Array, lk: Uint8Array}|null>} null if it does not open */
+export async function openCodeLink(alias, data) {
+  if (!(data instanceof Uint8Array) || data.length < 12 + 16) return null;
+  const plain = await open(alias.key, data.subarray(0, 12), alias.id, data.subarray(12));
+  return plain && plain.length >= 32 ? { fp: plain.slice(0, 16), lk: plain.slice(16, 32) } : null;
+}
+
 // ------------------------------------------------------------------ identity and card
 
 /**

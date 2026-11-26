@@ -426,6 +426,93 @@ std::string SafetyCode(const Id16 &a, const Id16 &b)
 	return out;
 }
 
+// ------------------------------------------------------------------ friend codes
+
+std::string FriendCode(const Id16 &link_key, uint32_t n)
+{
+	std::string info = "psrpt friend code";
+	info += static_cast<char>(n >> 24);
+	info += static_cast<char>(n >> 16);
+	info += static_cast<char>(n >> 8);
+	info += static_cast<char>(n);
+	const Bytes x = Hkdf(Bytes(), B(link_key), info, 60);
+	// The largest multiple of 10^12 a u48 holds: below it, mod 10^12 is uniform
+	const uint64_t limit = 281000000000000ull;
+	uint64_t v = 0;
+	for(size_t i = 0; i < 10; i++)
+	{
+		v = 0;
+		for(size_t j = 0; j < 6; j++)
+			v = (v << 8) | x[6 * i + j];
+		if(v < limit)
+			break;
+	}
+	char text[16];
+	std::snprintf(text, sizeof(text), "%012llu", static_cast<unsigned long long>(v % 1000000000000ull));
+	return text;
+}
+
+std::string FormatFriendCode(const std::string &digits)
+{
+	if(digits.size() != 12)
+		return digits;
+	return digits.substr(0, 4) + " " + digits.substr(4, 4) + " " + digits.substr(8, 4);
+}
+
+int ParseFriendCode(const std::string &text, std::string &digits)
+{
+	digits.clear();
+	for(char c : text)
+	{
+		if(c >= '0' && c <= '9')
+			digits += c;
+		else if(c != ' ' && c != '-' && c != '\t')
+		{
+			digits.clear();
+			return 0;
+		}
+	}
+	if(digits.empty())
+		return 0;
+	return digits.size() < 12 ? 1 : digits.size() == 12 ? 2 : 3;
+}
+
+CodeAlias FriendCodeAlias(const std::string &digits, uint32_t iterations)
+{
+	static const char salt[] = "psrpt friend code";
+	const Key32 k = Pbkdf2(digits, reinterpret_cast<const uint8_t *>(salt), sizeof(salt) - 1, iterations);
+	const Bytes x = Hkdf(Bytes(), B(k), "psrpt code alias", 64);
+	CodeAlias out;
+	std::memcpy(out.id.data(), x.data(), 32);
+	std::memcpy(out.key.data(), x.data() + 32, 32);
+	return out;
+}
+
+bool SealCodeLink(const CodeAlias &alias, const Id16 &fp, const Id16 &link_key, Bytes &out, const RandomSource &rnd)
+{
+	uint8_t nonce[12];
+	if(!Rnd(rnd, nonce, sizeof(nonce)))
+		return false;
+	Bytes sealed;
+	if(!Seal(alias.key.data(), nonce, B(alias.id), Cat({ B(fp), B(link_key) }), sealed))
+		return false;
+	out.assign(nonce, nonce + 12);
+	out.insert(out.end(), sealed.begin(), sealed.end());
+	return true;
+}
+
+bool OpenCodeLink(const CodeAlias &alias, const Bytes &data, Id16 &fp, Id16 &link_key)
+{
+	if(data.size() < 12 + 16)
+		return false;
+	Bytes plain;
+	if(!Open(alias.key.data(), data.data(), B(alias.id), Bytes(data.begin() + 12, data.end()), plain) || plain.size() < 32)
+		return false;
+	std::memcpy(fp.data(), plain.data(), 16);
+	std::memcpy(link_key.data(), plain.data() + 16, 16);
+	return true;
+}
+
 // ------------------------------------------------------------------ identity and card
 
 bool CompleteIdentity(Identity &id)

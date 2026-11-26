@@ -46,9 +46,51 @@ Version of this protocol: 1.
   `https://<page>/#f=<FP>.<LK>` and `psrpt://friend/<FP>.<LK>`; `?at=<server>` follows for a server
   other than the default, as with invites.
 - **Request box** `RB = H("psrpt requests" || LK)[0..16]`. A new link key is a new request box.
+- **Friend code**: twelve digits that stand for the friend link (below, "Friend codes"). A new link
+  key is a new friend code.
 - **Safety code** of a friendship: the two fingerprints in byte order, `lo` and `hi`;
   `h = H("psrpt safety" || lo || hi)`; five groups of five digits, group `i` being
   `u32(h[4i..4i+4]) mod 100000` with leading zeros. Both friends see the same code.
+
+## Friend codes
+
+A friend code is easier to say or type than a link: twelve digits, shown as `1234 5678 9012`.
+It only points to the friend link; whoever types it ends up with `FP` and `LK` as if they had the
+link. The server keeps the link sealed under a name worked out from the code, and never sees the
+code.
+
+- **The code** comes from the link key, so that every device of an identity shows the same one
+  without telling each other, and a new link key makes a new one:
+  `x = HKDF(-, LK, "psrpt friend code" || u32 n, 60)`; of the ten `u48(x[6i..6i+6])`, `i` = 0 to 9,
+  the first below 281 · 10^12, mod 10^12, as twelve digits with leading zeros (if none is below it,
+  a chance under 10^-27, the last one). Below that limit the digits are uniform. `n` is 0, or the
+  next number when the server says another identity has the alias of code `n` (`box_taken`): up to
+  7. The digits come from `LK`, which is random (`Rand(16)`), so they are as random as a code drawn
+  by itself; whoever has the link can work them out, but that one has the link already.
+- **The alias**: `K = PBKDF2-HMAC-SHA256(the twelve digits as ASCII, salt "psrpt friend code",
+  200 000 rounds, 32 bytes)`; `y = HKDF(-, K, "psrpt code alias", 64)`; the alias id
+  `A = y[0..32]` and the alias key `AK = y[32..64]`. One PBKDF2 block, so that whoever tries codes
+  pays what a client pays (a 64-byte PBKDF2 would cost a client two blocks and an attacker one).
+  200 000 rounds take about 0.2 s in a browser on a computer, under a second on a phone.
+- **What the alias holds**: `data = nonce || Seal(AK, nonce, A, FP || LK)` with `nonce = Rand(12)`,
+  60 bytes. A client that opens more than 32 bytes takes the first 32.
+- **Putting it**: every device of the identity puts the alias of the current code with `code_put`
+  (signed: the server knows whose alias it is, not the code or the link): once the card is on the server, whenever the link key changes (on **New friend link**,
+  or when another own device sends the new key in `own`), and again when the last put is three days
+  old (the server keeps it 30 days); after a failure, again ten minutes later. A device shows the
+  code only once the server took its alias (a server without codes answers `unknown_op`: no code
+  shows, the link works). When the last device of an identity switches friends off, it takes the
+  alias away (`code_put` with an empty `alias`). A backup and linking a device carry no code: it
+  comes from the link key on each device.
+- **Looking one up**: a client takes what was typed as a code if it is only digits, spaces and
+  dashes; fewer than twelve digits is still typing (no answer, no error), more is an error ("A friend
+  code has 12 digits."). It works
+  out `A` and `AK`, asks `code_get` with `A`, opens `data` and goes on with `FP` and `LK` exactly as
+  with a link, on its own server (a code is looked up where it was put).
+- **Guessing** codes: the server answers 20 lookups an hour from one address, found or not. A list
+  of alias ids (a copy of the server's data) is turned back into codes only by trying the 10^12
+  codes with 200 000 PBKDF2 rounds each. Either way, a code found gives a friend link, which lets
+  its holder send a request and no more.
 
 ## Devices
 
@@ -363,6 +405,8 @@ same way with the group's owner key instead of `IKs`, and carries no `fp`.
 | `prekeys_put` | yes | `device`, `keys` (`u32 id || pub` repeated) | adds one-time prekeys, at most 100 kept |
 | `requests_set` | yes | `box` | the identity's request box from now on (the old one goes) |
 | `request_put` | no | `box`, `note` | drops an envelope into a request box; a few per hour from one address |
+| `code_put` | yes | `alias` (32 bytes, or empty), `data` (28 to 256 bytes; not with an empty `alias`) | the identity's one friend code alias from now on; the one before stops working. An empty `alias` takes it away. 60 an hour from one address |
+| `code_get` | no | `alias` | what the alias holds; 20 an hour from one address, found or not |
 | `token_add` / `token_remove` | yes | `hash` | a write token's hash for the identity's inboxes |
 | `inbox_put` | no | `fp`, `device`, `token`, `note` | drops an envelope into a device's inbox if `H(token)` is one of the identity's |
 | `inbox_get` | yes | `device`, (`box` for the request box) | the notes waiting, with their ids; for a device inbox also `prekeys`, how many one-time prekeys of it are left |
@@ -395,6 +439,7 @@ Besides `ok` and `poll`. Binary values are base64url, as in requests.
 | `token_add` / `token_remove` | `"tokens"`: how many the identity has now |
 | `inbox_get` | `"notes": [{"id": "<text>", "note": "<envelope>"}, ...]` oldest first, `"more"`: true when not all fitted (at most 200 notes, about 2 MB, per answer); for a device inbox also `"prekeys": n` |
 | `inbox_ack` | `"removed"`: how many went |
+| `code_get` | `"data"`: what the alias holds (base64url) |
 | `status_get` | `"notes": {"<box as asked>": "<status note>", ...}`, the fresh ones only |
 | `group_put` | `"id"`: the message's id (a number counting up per box) |
 | `group_get` | `"notes": [{"id": <number>, "note": "<group message>"}, ...]` with ids above `after`, oldest first, `"more"` as above |
@@ -422,6 +467,12 @@ Details:
   would be kept, the oldest go.
 - `requests_set` with an empty `box` leaves the identity without one. A box another identity has is
   refused. The old box goes, with the requests still in it.
+- `code_put`: an alias another identity has is refused as `box_taken`, and so is one another
+  identity had in the last 30 days (replaced or taken away: the server keeps it for that identity
+  without its data), so that a code given out cannot be taken over soon after. An alias stays 30
+  days after its last `code_put`. `code_get` answers `unknown` for an alias that is not there, ran
+  out, was replaced or taken away, or whose identity is gone or banned; refused or not, every
+  `code_get` counts for the address (`rate_limited` with `"retry"` after 20).
 - `inbox_put` and `request_put` refuse an envelope whose sender (bytes 2 to 18) is banned,
   `group_put` a group message whose writer (bytes 17 to 33) is banned. A write token is checked as
   `H(token)` over the token's bytes (not its base64url text).
@@ -441,23 +492,43 @@ Details:
 ### Push (web only)
 
 When something is dropped into an inbox, a request box or a group box whose device has a push
-subscription, the server sends an **empty** Web Push message to its endpoint: `TTL: 86400`, no body,
+subscription, the server sends a Web Push message to its endpoint: `TTL: 86400`,
 `Authorization: vapid t=<JWT>, k=<server's public key>` with an ES256 JWT for the endpoint's origin
 (`aud`), expiring in 12 hours. The server makes its VAPID key pair once and keeps it in its data
 folder; `op=push_key` answers with the public key for the page's subscription.
+
+The body says who wrote and where, never what, and only what the server sees of every note anyway:
+a JSON object, `{"k":"m","f":<sender's FP>}` for a note in a device's inbox (the FP from the
+envelope's bytes 2 to 18), `{"k":"g","b":<group box>,"f":<writer's FP>}` for a group message, and
+`{"k":"r"}` for a note in a request box (fingerprints and box names in base64url). It is sealed for
+the browser alone as Web Push asks (RFC 8291: `Content-Encoding: aes128gcm` as in RFC 8188, one
+record of 128 bytes with the delimiter 2 and zeros after the JSON, record size 4096, a key pair
+made for the message, the subscription's `p256dh` and `auth`), so the push service learns
+nothing but that something is new, and every body has the same size (230 bytes). A server whose
+PHP cannot seal (no `openssl_pkey_derive`) sends the message empty, as servers before 0.8.0 did.
+
+No push goes for what wakes nobody: a note in an inbox from the identity's own other device (its
+own messages, written there), an envelope between members in a group box (sender keys, the group's
+changes), nor to the device that wrote a group message. The page's service worker (`web/push-sw.js`)
+reads the names this browser keeps for its friends and groups (IndexedDB, read only) and says
+"Mara" or "Mara in Friday racing"; for an empty push or a sender it does not know, only that
+something is new.
 
 ### Limits
 
 As in `docs/friends.md`: cards a year after the last use, one-time prekeys until used (100 per
 device), request boxes 50 notes for 14 days, inboxes 1000 notes of at most 8 KB for 30 days, status
-notes 3 minutes, group boxes 30 days and 2000 notes, link boxes 2 minutes and 4 MB, reports 90 days.
+notes 3 minutes, group boxes 30 days and 2000 notes, link boxes 2 minutes and 4 MB, reports 90 days,
+friend code aliases 30 days after the last put (one per identity, 256 bytes).
 
 ## Test vectors
 
 `coplay/tools/friends-vectors.cpp` writes `test/web/friends-vectors.json` from fixed keys and fixed
 "random" bytes: fingerprints, link and box names, a card and its signatures, an X3DH (with and
 without a one-time prekey), a run of ratchet messages in both directions, a
-sender-key chain, a status note, the six-digit link code and a backup file. Messages out of order,
+sender-key chain, a status note, the six-digit link code, a backup file, and a friend code (three
+candidates of a link key, one of a link key whose first six bytes are over the limit, its alias
+with the real 200 000 rounds, and the link sealed under it). Messages out of order,
 skipped keys and their limits are checked by the tests on each side rather than by the vectors. `coplay/test` checks the C++ side
 against them, `test/web/friends.test.mjs` the browser's. ECDSA signatures are random each time (in
 WebCrypto too), so the vectors carry signatures to verify, not to make again; everything else,
