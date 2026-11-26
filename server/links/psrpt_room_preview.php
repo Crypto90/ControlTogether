@@ -619,7 +619,7 @@ if (PHP_SAPI === 'cli') {
         fwrite(STDERR, "this PHP cannot draw the picture: it needs GD with FreeType and JPEG, and the folder psrpt_room_preview/\n");
         exit(1);
     }
-    file_put_contents((string) $args[2], $jpeg);
+    file_put_contents((string) $args[2], $jpeg); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - the command line only (PHP_SAPI cli): the operator names the file to draw into, no web request reaches it
     exit(0);
 }
 
@@ -665,7 +665,7 @@ if ($picture) {
     header("Content-Security-Policy: default-src 'none'");
     header('Content-Length: ' . strlen($jpeg));
     if ($method !== 'HEAD') {
-        echo $jpeg;
+        echo $jpeg; // nosemgrep: php.lang.security.injection.echoed-request.echoed-request - the JPEG drawn here, as image/jpeg with nosniff and default-src 'none', never HTML; the name in it is checked by psrpt_room_preview_asked()
     }
     exit;
 }
