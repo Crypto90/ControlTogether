@@ -16,7 +16,8 @@ C.ModalDialog {
     property string later: ""
     property bool answered: false
 
-    size: "medium"
+    // Three answers side by side: Remind me later, Don't ask again and the yes
+    size: "wide"
     tertiaryText: qsTr("Remind me later")
     secondaryText: qsTr("Don't ask again")
     closeWith: "close"

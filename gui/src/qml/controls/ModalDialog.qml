@@ -476,14 +476,17 @@ QQC.Dialog {
             x: 24
             y: (flick.visible ? flick.y + flick.height : head.y + head.height) + 22
             width: box.cardWidth - 48
-            height: Math.max(tertiary.visible ? tertiary.implicitHeight : 0, secondary.visible ? secondary.implicitHeight : 0,
-                             primary.visible ? primary.implicitHeight : 0)
+            /** The quiet answer and the others don't fit on one line: it goes under them. */
+            readonly property bool stacked: tertiary.visible && tertiary.implicitWidth + 16 + answersRow.implicitWidth > width
+            readonly property real rowHeight: Math.max(secondary.visible ? secondary.implicitHeight : 0, primary.visible ? primary.implicitHeight : 0)
+            height: stacked ? rowHeight + 6 + tertiary.implicitHeight
+                            : Math.max(tertiary.visible ? tertiary.implicitHeight : 0, rowHeight)
 
             ModalButton {
                 id: tertiary
                 visible: box.tertiaryText.length > 0
                 anchors.left: parent.left
-                anchors.verticalCenter: parent.verticalCenter
+                y: foot.stacked ? foot.rowHeight + 6 : Math.round((foot.height - height) / 2)
                 kind: "text"
                 text: box.tertiaryText
                 glyph: box.glyph("pyramid")
@@ -492,8 +495,9 @@ QQC.Dialog {
             }
 
             Row {
+                id: answersRow
                 anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
+                y: foot.stacked ? 0 : Math.round((foot.height - height) / 2)
                 spacing: 10
 
                 ModalButton {
