@@ -2101,7 +2101,7 @@ if ($method !== 'POST') {
         $file = $dir . DIRECTORY_SEPARATOR . basename($id) . '.psrptskin';
         psrpt_looks_cors_header();
         header('Content-Type: application/octet-stream');
-        header('Content-Length: ' . (string) filesize($file));
+        header('Content-Length: ' . (string) filesize($file)); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - an id of a-z, 0-9 and -, listed in skins.json, under basename()
         header('Cache-Control: public, max-age=3600');
         header('X-Content-Type-Options: nosniff');
         header("Content-Security-Policy: default-src 'none'");
