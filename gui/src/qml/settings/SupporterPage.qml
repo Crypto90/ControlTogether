@@ -51,6 +51,7 @@ C.SettingsPage {
         { icon: "link", title: qsTr("A room link of your own"), text: qsTr("One address that always leads to the session you host, whatever invite it has. Below.") },
         { icon: "broadcast", title: qsTr("Your room link in your stream"), text: qsTr("Play with us and the other scenes show your room link with its QR code: viewers scan it and land in your session.") },
         { icon: "layers", title: qsTr("Every look, and a new one every week"), text: qsTr("Colours, a background and music of their own, in your stream and in OBS: Settings › Stream scenes › Look. They work while you're a supporter, and new ones come to supporters first; a look bought on its own stays yours for good.") },
+        { icon: "gamepad", title: qsTr("Every controller skin"), text: qsTr("Everybody in your sessions sees your controller in the skin you choose, on their game picture, in their stream and in OBS: Settings › Controller skins. A skin bought on its own stays yours for good.") },
         { icon: "eye", title: qsTr("The app's name off your scenes"), text: qsTr("If you like: Settings › Stream scenes › Look.") },
         { icon: "people", title: qsTr("Credits and a say"), text: qsTr("Your name in the credits if you like, and polls about what comes next, on Ko-fi.") }
     ]

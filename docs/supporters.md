@@ -15,6 +15,7 @@ taken away from anybody without one.
 | Room link | `https://play.gamernova.net/r/yourname`: one address that always leads to the session you host, whatever invite it has, with a preview of its own in chat apps | Settings → Supporter |
 | Room link in your stream | Play with us and the other scenes show your room link with its QR code: viewers scan it and land in your session | by itself, while you host |
 | Looks | Every look of the project for the stream scenes while your membership runs, installed in the app with one click, and a new one every week: colours, a background and music of their own, in your stream and in OBS. Each can also be bought on its own, and a look bought stays yours for good | Settings → Stream scenes → Look → From the project |
+| Controller skins | Every controller skin of the project, also the new ones: everybody in your sessions sees yours, on their game picture, in their stream and in OBS ([controller-skins.md](controller-skins.md)). Each can also be bought on its own, with its look, or four of your choice, and a skin bought stays yours for good | Settings → Controller skins |
 | The app's name off your scenes | PSRemotePlayTogether and its icon in the corner of the scenes, if you like them gone | Settings → Stream scenes → Look |
 | Credits | Your name in the credits if you like, and polls about what comes next | Ko-fi |
 
