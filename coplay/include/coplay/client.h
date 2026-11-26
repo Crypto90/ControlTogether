@@ -50,6 +50,8 @@ struct ClientConfig
 	/** The session counts as lost after this long without a packet from the host. */
 	uint32_t host_timeout_ms = 6000;
 	FrameAssembler::Config assembler;
+	/** Which picture we want (PictureUp); see Client::SetPicture(). */
+	PictureRequest picture;
 	/**
 	 * Finds a host that has no forwarded port (meet.h). Off unless a URL and a way to
 	 * ask it are given. The address in the invite is always tried as well.
@@ -93,6 +95,8 @@ struct ClientCallbacks
 	std::function<void(const BlobRef &)> on_chat_image;
 	/** Somebody read further or reacted to a message; see Client::GetChatMarks(). */
 	std::function<void()> on_chat_marks;
+	/** Which picture we get and why (only hosts that offer a choice say so); see Client::Picture(). */
+	std::function<void(const PictureState &)> on_picture;
 	/** Not called after Stop(). */
 	std::function<void(DisconnectReason)> on_disconnected;
 };
@@ -161,6 +165,11 @@ class Client
 		void SetMedia(uint8_t media);
 		/** The Twitch login to show in the host's public room list, or empty; see MediaFlags. */
 		void SetTwitch(const std::string &login);
+		/** Which picture we want: told to the host until it says it has it. */
+		void SetPicture(const PictureRequest &request);
+		PictureRequest PictureWanted();
+		/** Which picture we get; false while the host has not said (an older host: the original). */
+		bool Picture(PictureState &out);
 		uint8_t Media() const { return media; }
 		/** One Opus frame of our microphone. */
 		void SendVoice(const uint8_t *data, size_t size);
@@ -207,6 +216,7 @@ class Client
 		bool Send(PacketType type, const std::vector<uint8_t> &payload);
 		void SendInput(uint64_t now_ms);
 		void SendPing(uint64_t now_ms);
+		void SendPicture(uint64_t now_ms);
 		void ResendChats(uint64_t now_ms);
 		void ResendMarks(uint64_t now_ms);
 
@@ -252,6 +262,13 @@ class Client
 		std::atomic<uint32_t> voice_seq{0};
 		std::atomic<uint32_t> cam_seq{0};
 		std::atomic<uint32_t> rtt_ms{0};
+		// The picture we want and the one we get, with picture_mutex
+		std::mutex picture_mutex;
+		PictureRequest picture_request;
+		bool picture_due = true;
+		uint64_t picture_up_ms = 0;
+		bool have_picture = false;
+		PictureState picture;
 		double loss_probability = 0.0;
 		uint32_t loss_seed = 1;
 		UdpSocket::Filter simulated_filter = UdpSocket::Filter::None;

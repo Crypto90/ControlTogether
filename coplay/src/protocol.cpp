@@ -842,4 +842,120 @@ bool ReadChatMessage(ByteReader &r, ChatMessage &m)
 	return true;
 }
 
+// ------------------------------------------------------------------ pictures
+
+void WritePictureRequest(ByteWriter &w, const PictureRequest &p)
+{
+	w.U8(static_cast<uint8_t>(p.choice));
+	w.U8(p.flags);
+}
+
+bool ReadPictureRequest(ByteReader &r, PictureRequest &p)
+{
+	const uint8_t choice = r.U8();
+	const uint8_t flags = r.U8();
+	if(!r.ok() || choice > static_cast<uint8_t>(PictureChoice::Smaller))
+		return false;
+	p.choice = static_cast<PictureChoice>(choice);
+	p.flags = flags;
+	return true;
+}
+
+static void WritePictureFormat(ByteWriter &w, const PictureFormat &f)
+{
+	w.U8(static_cast<uint8_t>(f.codec));
+	w.U16(f.width);
+	w.U16(f.height);
+	w.U8(f.fps);
+	w.U32(f.kbps);
+}
+
+static bool ReadPictureFormat(ByteReader &r, PictureFormat &f)
+{
+	const uint8_t codec = r.U8();
+	f.width = r.U16();
+	f.height = r.U16();
+	f.fps = r.U8();
+	f.kbps = r.U32();
+	if(!r.ok() || codec > static_cast<uint8_t>(VideoCodec::H265Hdr))
+		return false;
+	f.codec = static_cast<VideoCodec>(codec);
+	return true;
+}
+
+void WritePictureState(ByteWriter &w, const PictureState &s)
+{
+	w.U8(static_cast<uint8_t>(s.choice));
+	w.U8(static_cast<uint8_t>(s.step));
+	w.U8(static_cast<uint8_t>(s.target));
+	w.U8(static_cast<uint8_t>(s.reason));
+	w.U8(s.flags);
+	w.U32(s.retry_ms);
+	WritePictureFormat(w, s.original);
+	WritePictureFormat(w, s.smaller);
+}
+
+bool ReadPictureState(ByteReader &r, PictureState &s)
+{
+	const uint8_t choice = r.U8();
+	const uint8_t step = r.U8();
+	const uint8_t target = r.U8();
+	const uint8_t reason = r.U8();
+	s.flags = r.U8();
+	s.retry_ms = r.U32();
+	if(!r.ok() || choice > static_cast<uint8_t>(PictureChoice::Smaller) || step >= kPictureSteps || target >= kPictureSteps)
+		return false;
+	if(!ReadPictureFormat(r, s.original) || !ReadPictureFormat(r, s.smaller))
+		return false;
+	s.choice = static_cast<PictureChoice>(choice);
+	s.step = static_cast<PictureStep>(step);
+	s.target = static_cast<PictureStep>(target);
+	// A reason of a later version reads as the one that says least
+	s.reason = reason > kPictureReasonLast ? PictureReason::Chosen : static_cast<PictureReason>(reason);
+	return true;
+}
+
+void SmallerPictureSize(uint16_t width, uint16_t height, uint16_t &out_width, uint16_t &out_height)
+{
+	if(!width || !height)
+	{
+		width = 1920;
+		height = 1080;
+	}
+	// 720 lines, or 540 for a picture that has no more than 720 already; never more than it has
+	unsigned lines = height > 720 ? 720 : 540;
+	lines = std::min<unsigned>(lines, height) & ~1u;
+	unsigned columns = static_cast<unsigned>(std::lround(static_cast<double>(lines) * width / height));
+	columns = std::max(16u, (columns + 8) & ~15u);
+	out_width = static_cast<uint16_t>(std::min<unsigned>(columns, 0xfff0));
+	out_height = static_cast<uint16_t>(std::max(16u, lines));
+}
+
+uint32_t SmallerPictureKbps(uint16_t width, uint16_t height, uint8_t fps)
+{
+	const double pixels = static_cast<double>(width) * height * std::max<unsigned>(10, fps ? fps : 60);
+	const double base = 1280.0 * 720.0 * 60.0;
+	const double kbps = 4500.0 * std::pow(pixels / base, 0.8);
+	return static_cast<uint32_t>(std::clamp(std::lround(kbps), 1500L, 6000L));
+}
+
+VideoCodec CodecOfConfig(const uint8_t *data, size_t size, VideoCodec fallback)
+{
+	for(size_t i = 0; data && i + 3 < size; i++)
+	{
+		if(data[i] != 0 || data[i + 1] != 0 || data[i + 2] != 1)
+			continue;
+		const uint8_t nal = data[i + 3];
+		// The two never meet: an H.265 VPS (0x40) is no H.264 type 7 or 8, an H.264 SPS (0x67) no H.265 32..34
+		const unsigned h264 = nal & 0x1f;
+		const unsigned h265 = (nal >> 1) & 0x3f;
+		if(h264 == 7 || h264 == 8)
+			return VideoCodec::H264;
+		if(h265 >= 32 && h265 <= 34)
+			return fallback == VideoCodec::H265Hdr ? VideoCodec::H265Hdr : VideoCodec::H265;
+		return fallback;
+	}
+	return fallback;
+}
+
 } // namespace coplay

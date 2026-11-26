@@ -1035,6 +1035,12 @@
   color: #ffc2d1;
 }
 
+/* The smaller picture from the host: amber, as the app's "wait" */
+.mbadge.wait {
+  background: rgba(245, 185, 66, 0.12);
+  color: #fbd98c;
+}
+
 .mbadge.squeezed {
   display: none;
 }
@@ -1955,6 +1961,39 @@
 
 .menu.narrow .mmadeby {
   display: none;
+}
+
+/* Which picture from the host, and why: above the line about who makes this (the app's line in StreamMenuContent.qml) */
+.mpicture {
+  position: absolute;
+  left: 22px;
+  bottom: calc(16px + var(--m-dock-height, 52px) + 8px + 22px);
+  max-width: calc(100% - 60px - var(--m-panel));
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: #e7e4fa;
+  font-size: 12px;
+  font-weight: 700;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  opacity: 0;
+  transition: opacity 220ms var(--m-ease);
+}
+
+.menu.open .mpicture {
+  opacity: 0.9;
+}
+
+/* Narrow: no line about who makes this, the panel ends above this one */
+.menu.narrow .mpicture {
+  bottom: calc(16px + var(--m-dock-height, 52px) + 8px);
+  max-width: calc(100% - 44px);
+}
+
+.menu.stacked .mpicture {
+  position: static;
+  margin: 8px 22px 0;
+  white-space: normal;
 }
 
 .menu.narrow .mdock {
@@ -2927,6 +2966,10 @@
   align-items: baseline;
   gap: 5px;
   font-size: 15px;
+}
+
+.stat[hidden] {
+  display: none;
 }
 
 .stat b {

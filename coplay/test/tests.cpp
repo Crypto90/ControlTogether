@@ -14,6 +14,7 @@
 #include <coplay/media.h>
 #include <coplay/meet.h>
 #include <coplay/mixer.h>
+#include <coplay/picture.h>
 #include <coplay/relay.h>
 #include <coplay/socket.h>
 #include <coplay/stun.h>
@@ -1327,6 +1328,9 @@ struct TestHost
 	std::atomic<int> sleep_requests{0};
 	std::atomic<int> pending_changes{0};
 	std::atomic<int> behind{0};
+	/** The smaller picture: -1 never said, else whether it is wanted; and its key frames asked for. */
+	std::atomic<int> smaller_wanted{-1};
+	std::atomic<int> smaller_keyframe_requests{0};
 	std::mutex mutex;
 	std::string sleep_name; // who asked for the console to sleep
 	std::string behind_name; // whose browser cannot keep up
@@ -1353,6 +1357,8 @@ struct TestHost
 		cb.on_reach_changed = [this] { reach_changes++; };
 		cb.on_input_changed = [this] { input_changes++; };
 		cb.on_keyframe_needed = [this] { keyframe_requests++; };
+		cb.on_smaller_wanted = [this](bool on) { smaller_wanted = on ? 1 : 0; };
+		cb.on_smaller_keyframe_needed = [this] { smaller_keyframe_requests++; };
 		cb.on_guests_changed = [this] { guest_changes++; };
 		cb.on_pending_changed = [this] { pending_changes++; };
 		cb.on_guest_behind = [this](uint8_t, const std::string &name) {
@@ -1431,6 +1437,7 @@ struct TestGuest
 	std::vector<std::pair<uint8_t, std::vector<uint8_t>>> cams;  // slot, picture
 	std::vector<ChatMessage> chats;
 	std::vector<BlobRef> chat_images;
+	std::vector<PictureState> pictures;
 
 	~TestGuest() { client->Stop(); } // callbacks use the members below
 
@@ -1472,6 +1479,10 @@ struct TestGuest
 			cb.on_video_frame = [this](const AssembledFrame &f) {
 				std::lock_guard<std::mutex> lock(mutex);
 				frames.push_back(f);
+			};
+			cb.on_picture = [this](const PictureState &p) {
+				std::lock_guard<std::mutex> lock(mutex);
+				pictures.push_back(p);
 			};
 			cb.on_audio = [this](const uint8_t *d, size_t n) {
 				std::lock_guard<std::mutex> lock(mutex);
@@ -6118,9 +6129,12 @@ struct WebTestHost
 	std::shared_ptr<FakeGateway::Shared> web = std::make_shared<FakeGateway::Shared>();
 	std::unique_ptr<TestHost> h;
 
-	explicit WebTestHost(size_t max_guests = 4, JoinPolicy policy = JoinPolicy::Open)
+	explicit WebTestHost(size_t max_guests = 4, JoinPolicy policy = JoinPolicy::Open,
+		const std::function<void(HostConfig &)> &tweak = nullptr)
 	{
-		h = std::make_unique<TestHost>(max_guests, std::vector<uint8_t>(), [this, policy](HostConfig &c) {
+		h = std::make_unique<TestHost>(max_guests, std::vector<uint8_t>(), [this, policy, tweak](HostConfig &c) {
+			if(tweak)
+				tweak(c);
 			c.join_policy = policy;
 			c.meet = TestMeet(point, {});
 			c.web.enabled = true;
@@ -9448,6 +9462,727 @@ TEST(gc_a_quiet_app_ends_the_session)
 	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 3000));
 	std::lock_guard<std::mutex> lock(rig.mutex);
 	CHECK(rig.ended.size() == 1 && rig.ended[0].find("went quiet") != std::string::npos);
+}
+
+// ---------------------------------------------------------------- pictures: original and smaller
+
+TEST(picture_messages_round_trip)
+{
+	PictureRequest req;
+	req.choice = PictureChoice::Smaller;
+	req.flags = kPictureCannotDecodeOriginal;
+	std::vector<uint8_t> buf;
+	ByteWriter w(buf);
+	WritePictureRequest(w, req);
+	PictureRequest back;
+	ByteReader r(buf.data(), buf.size());
+	CHECK(ReadPictureRequest(r, back) && back.choice == PictureChoice::Smaller && back.flags == kPictureCannotDecodeOriginal);
+	// a choice of a later version is not taken
+	buf[0] = 9;
+	ByteReader bad(buf.data(), buf.size());
+	CHECK(!ReadPictureRequest(bad, back));
+
+	PictureState st;
+	st.choice = PictureChoice::Auto;
+	st.step = PictureStep::Smaller;
+	st.target = PictureStep::Original;
+	st.reason = PictureReason::AutoTrying;
+	st.flags = kPictureOffered;
+	st.retry_ms = 41000;
+	st.original = { VideoCodec::H265, 1920, 1080, 60, 0 };
+	st.smaller = { VideoCodec::H264, 1280, 720, 60, 4500 };
+	buf.clear();
+	ByteWriter w2(buf);
+	WritePictureState(w2, st);
+	buf.push_back(0x77); // what a later version adds is not read
+	PictureState got;
+	ByteReader r2(buf.data(), buf.size());
+	CHECK(ReadPictureState(r2, got) && got == st);
+	// a reason of a later version reads as the one that says least
+	buf[3] = 200;
+	ByteReader r3(buf.data(), buf.size());
+	CHECK(ReadPictureState(r3, got) && got.reason == PictureReason::Chosen);
+	// a step that does not exist is refused
+	buf[1] = 2;
+	ByteReader r4(buf.data(), buf.size());
+	CHECK(!ReadPictureState(r4, got));
+}
+
+TEST(picture_steps_number_apart)
+{
+	CHECK(FrameStep(1) == PictureStep::Original && FrameStep(kFrameSeqMask) == PictureStep::Original);
+	CHECK(FrameStep((1u << kFrameStepShift) | 5) == PictureStep::Smaller);
+	CHECK(ConfigStep(0x7fff) == PictureStep::Original && ConfigStep(0x8001) == PictureStep::Smaller);
+
+	uint16_t w = 0, h = 0;
+	SmallerPictureSize(1920, 1080, w, h);
+	CHECK(w == 1280 && h == 720);
+	SmallerPictureSize(3840, 2160, w, h);
+	CHECK(w == 1280 && h == 720);
+	SmallerPictureSize(1280, 720, w, h);
+	CHECK(w == 960 && h == 540);
+	SmallerPictureSize(0, 0, w, h);
+	CHECK(w == 1280 && h == 720);
+	SmallerPictureSize(2560, 1080, w, h); // wide: the same shape, width a multiple of 16
+	CHECK(h == 720 && w % 16 == 0 && w >= 1696 && w <= 1712);
+	CHECK(SmallerPictureKbps(1280, 720, 60) == 4500);
+	CHECK(SmallerPictureKbps(1280, 720, 30) < 4500 && SmallerPictureKbps(1280, 720, 30) >= 1500);
+	CHECK(SmallerPictureKbps(960, 540, 60) < 4500);
+
+	auto h264 = H264Config();
+	CHECK(CodecOfConfig(h264.data(), h264.size(), VideoCodec::H265) == VideoCodec::H264);
+	std::vector<uint8_t> h265 = { 0, 0, 0, 1, 0x40, 0x01, 0x0c, 0, 0, 0, 1, 0x42, 0x01, 0x01 };
+	CHECK(CodecOfConfig(h265.data(), h265.size(), VideoCodec::H264) == VideoCodec::H265);
+	CHECK(CodecOfConfig(h265.data(), h265.size(), VideoCodec::H265Hdr) == VideoCodec::H265Hdr);
+	CHECK(CodecOfConfig(nullptr, 0, VideoCodec::H265) == VideoCodec::H265);
+}
+
+TEST(assembler_takes_only_its_step)
+{
+	FrameAssembler a;
+	a.SetStep(static_cast<int>(PictureStep::Original));
+	auto feed = [&](uint32_t seq, bool key) {
+		auto frame = key ? H264Key(100, seq) : H264Delta(100, seq);
+		VideoFragmentHeader h;
+		h.frame_seq = seq;
+		h.frag_count = 1;
+		h.total_size = static_cast<uint32_t>(frame.size());
+		h.flags = key ? kVideoKey : 0;
+		a.OnFragment(h, frame.data(), frame.size(), 0);
+	};
+	const uint32_t smaller = 1u << kFrameStepShift;
+	feed(10, true);
+	feed(11, false);
+	// a frame of the other step, sent again late: not taken, nothing waits for the frames in between
+	feed(smaller | 40, false);
+	feed(12, false);
+	AssembledFrame f;
+	size_t n = 0;
+	while(a.PopReady(f))
+		n++;
+	CHECK(n == 3 && !a.WaitingForKey());
+	std::vector<NackEntry> nacks;
+	bool need_key = false;
+	a.Poll(1000, nacks, need_key);
+	CHECK(nacks.empty() && !need_key);
+
+	// switched: frames of the smaller step from its key frame on
+	a.Reset();
+	a.SetStep(static_cast<int>(PictureStep::Smaller));
+	feed(13, false); // the original, late
+	feed(smaller | 41, true);
+	feed(smaller | 42, false);
+	n = 0;
+	while(a.PopReady(f))
+	{
+		CHECK(FrameStep(f.frame_seq) == PictureStep::Smaller);
+		n++;
+	}
+	CHECK(n == 2);
+}
+
+TEST(assembler_waits_for_the_key_frame_of_a_switch)
+{
+	// Switched to another picture: its key frame comes right behind its parameter sets
+	FrameAssembler a;
+	a.ResetForKeyOnItsWay(1000);
+	std::vector<NackEntry> nacks;
+	bool need_key = true;
+	a.Poll(1100, nacks, need_key);
+	CHECK(!need_key && a.WaitingForKey());
+	// It does not come: asked for after all
+	a.Poll(1600, nacks, need_key);
+	CHECK(need_key);
+	// An ordinary start asks at once
+	FrameAssembler b;
+	b.Reset();
+	b.Poll(1000, nacks, need_key);
+	CHECK(need_key);
+}
+
+static AutoPicture::Config FastAuto()
+{
+	AutoPicture::Config c;
+	c.settle_ms = 3000;
+	return c;
+}
+
+TEST(auto_picture_one_hiccup_is_no_reason_to_move)
+{
+	AutoPicture a(FastAuto());
+	uint64_t t = 1000000;
+	a.Reset(t);
+	CHECK(a.Want() == PictureStep::Original && a.Reason() == PictureReason::AutoSmooth);
+	t += 5000;
+	a.OnRestart(t);
+	a.Tick(t);
+	CHECK(a.Want() == PictureStep::Original);
+	// the next one long after is another hiccup
+	t += 25000;
+	a.OnRestart(t);
+	a.Tick(t);
+	CHECK(a.Want() == PictureStep::Original);
+	// but again within seconds: the connection cannot carry the original
+	t += 4000;
+	a.OnBehind(t);
+	a.Tick(t);
+	CHECK(a.Want() == PictureStep::Smaller && a.Reason() == PictureReason::AutoBehind && a.Moves() == 1);
+}
+
+TEST(auto_picture_ignores_trouble_while_it_settles)
+{
+	AutoPicture a(FastAuto());
+	uint64_t t = 50000;
+	a.Reset(t);
+	// a start always takes a key frame or two
+	a.OnRestart(t + 100);
+	a.OnRestart(t + 900);
+	a.OnRestart(t + 2500);
+	a.Tick(t + 2600);
+	CHECK(a.Want() == PictureStep::Original);
+	// as does a switch
+	t += 10000;
+	a.OnSwitched(PictureStep::Original, t);
+	a.OnRestart(t + 200);
+	a.OnRestart(t + 1200);
+	a.Tick(t + 1300);
+	CHECK(a.Want() == PictureStep::Original);
+}
+
+TEST(auto_picture_tries_the_original_again_after_smooth_play)
+{
+	AutoPicture a(FastAuto());
+	uint64_t t = 0;
+	a.Reset(t);
+	t = 10000;
+	a.OnRestart(t);
+	a.OnRestart(t + 1000);
+	CHECK(a.Want() == PictureStep::Smaller);
+	t += 1500;
+	a.OnSwitched(PictureStep::Smaller, t);
+	// trouble on the smaller picture too: the minute starts over
+	a.OnRestart(t + 20000);
+	a.Tick(t + 70000);
+	CHECK(a.Want() == PictureStep::Smaller);
+	CHECK(a.RetryInMs(t + 70000) > 0 && a.RetryInMs(t + 70000) <= 10000);
+	a.Tick(t + 80000);
+	CHECK(a.Want() == PictureStep::Original && a.Reason() == PictureReason::AutoTrying);
+	CHECK(a.RetryInMs(t + 80000) == 0);
+	// the original came; 45 seconds without trouble and the try has worked
+	t += 80500;
+	a.OnSwitched(PictureStep::Original, t);
+	a.Tick(t + 44000);
+	CHECK(a.Reason() == PictureReason::AutoTrying);
+	a.Tick(t + 46000);
+	CHECK(a.Want() == PictureStep::Original && a.Reason() == PictureReason::AutoSmooth);
+	CHECK(a.RetryWaitMs() == 60000 && a.FailedTries() == 0);
+}
+
+TEST(auto_picture_waits_longer_after_each_failed_try)
+{
+	AutoPicture::Config c = FastAuto();
+	AutoPicture a(c);
+	uint64_t t = 0;
+	a.Reset(t);
+	t = 10000;
+	a.OnRestart(t);
+	a.OnRestart(t + 500);
+	CHECK(a.Want() == PictureStep::Smaller);
+	uint32_t expected = c.retry_ms;
+	for(int round = 0; round < 8; round++)
+	{
+		// smooth on the smaller picture until the try
+		a.OnSwitched(PictureStep::Smaller, t);
+		CHECK(a.RetryWaitMs() == expected);
+		t += expected;
+		a.Tick(t);
+		CHECK(a.Want() == PictureStep::Original);
+		// the original fails again after a few seconds
+		a.OnSwitched(PictureStep::Original, t);
+		a.OnRestart(t + 5000);
+		a.OnRestart(t + 8000);
+		a.Tick(t + 8000);
+		CHECK(a.Want() == PictureStep::Smaller && a.FailedTries() == static_cast<uint32_t>(round + 1));
+		t += 8000;
+		expected = std::min(c.max_retry_ms, expected * 2);
+	}
+	CHECK(a.RetryWaitMs() == c.max_retry_ms);
+	// one try that holds starts the waiting over
+	a.OnSwitched(PictureStep::Smaller, t);
+	t += a.RetryWaitMs();
+	a.Tick(t);
+	a.OnSwitched(PictureStep::Original, t);
+	a.Tick(t + c.trial_ms + 1);
+	CHECK(a.Want() == PictureStep::Original && a.RetryWaitMs() == c.retry_ms);
+}
+
+TEST(auto_picture_does_not_flap_on_a_connection_that_cannot_carry_the_original)
+{
+	// Two hours of a connection that breaks the original every five seconds and carries the
+	// smaller picture fine; the host switches as soon as Auto says (a key frame takes 100 ms)
+	AutoPicture::Config c = FastAuto();
+	AutoPicture a(c);
+	uint64_t t = 0;
+	a.Reset(t);
+	PictureStep on = PictureStep::Original;
+	uint64_t switch_at = 0;
+	uint64_t last_switch = 0;
+	uint64_t shortest_smaller = UINT64_MAX;
+	int switches = 0;
+	for(t = 100; t < 2ull * 3600 * 1000; t += 100)
+	{
+		if(on == PictureStep::Original && t % 5000 == 0)
+			a.OnRestart(t);
+		a.Tick(t);
+		if(a.Want() != on && !switch_at)
+			switch_at = t + 100;
+		if(switch_at && t >= switch_at)
+		{
+			if(on == PictureStep::Smaller)
+				shortest_smaller = std::min(shortest_smaller, t - last_switch);
+			on = a.Want();
+			a.OnSwitched(on, t);
+			last_switch = t;
+			switch_at = 0;
+			switches++;
+		}
+	}
+	std::printf("    %d switches in two hours, at least %llu s on the smaller picture each time\n", switches,
+		static_cast<unsigned long long>(shortest_smaller / 1000));
+	// down, up, down, ... with waits of 1, 2, 4, 8, 16, 16, ... minutes
+	CHECK(switches >= 6 && switches <= 24);
+	CHECK(shortest_smaller >= c.retry_ms);
+	CHECK(a.RetryWaitMs() == c.max_retry_ms);
+}
+
+TEST(auto_picture_moves_on_steady_loss)
+{
+	AutoPicture::Config c = FastAuto();
+	AutoPicture a(c);
+	uint64_t t = 0;
+	a.Reset(t);
+	// 2 % lost: fine
+	for(int i = 0; i < 10; i++)
+	{
+		a.OnSent(2000);
+		a.OnNack(40);
+		t += c.loss_window_ms;
+		a.Tick(t);
+	}
+	CHECK(a.Want() == PictureStep::Original);
+	// few fragments say nothing
+	for(int i = 0; i < 3; i++)
+	{
+		a.OnSent(100);
+		a.OnNack(50);
+		t += c.loss_window_ms;
+		a.Tick(t);
+	}
+	CHECK(a.Want() == PictureStep::Original);
+	// 12 %, window after window
+	a.OnSent(2000);
+	a.OnNack(240);
+	t += c.loss_window_ms;
+	a.Tick(t);
+	CHECK(a.Want() == PictureStep::Original);
+	a.OnSent(2000);
+	a.OnNack(240);
+	t += c.loss_window_ms;
+	a.Tick(t);
+	CHECK(a.Want() == PictureStep::Smaller && a.Reason() == PictureReason::AutoLoss);
+}
+
+TEST(auto_picture_for_a_guest_that_cannot_decode_the_original)
+{
+	AutoPicture a(FastAuto());
+	a.Reset(0);
+	a.SetCannotDecode(true, 10);
+	CHECK(a.Want() == PictureStep::Smaller && a.Reason() == PictureReason::AutoCannotDecode);
+	a.Tick(3 * 3600 * 1000);
+	CHECK(a.Want() == PictureStep::Smaller && a.RetryInMs(3 * 3600 * 1000) == 0);
+	a.Reset(3 * 3600 * 1000); // and so it stays when it chooses Auto again
+	CHECK(a.Want() == PictureStep::Smaller);
+}
+
+/** The host's own encoder of the smaller picture, as the app runs it. */
+struct FakeSmaller
+{
+	TestHost &h;
+	std::map<uint32_t, std::vector<uint8_t>> sent;
+	uint32_t count = 0;
+	int handled_keyframe_requests = 0;
+	std::mt19937 rng{ 456 };
+	bool config_sent = false;
+
+	explicit FakeSmaller(TestHost &h) : h(h) {}
+
+	static std::vector<uint8_t> Config() { return MakeNal({ 0x67 }, 16, 99); }
+
+	void PushFrame()
+	{
+		if(h.smaller_wanted != 1)
+		{
+			config_sent = false;
+			return;
+		}
+		// An encoder that starts gives its parameter sets first, then a key frame
+		const bool key = !config_sent || h.smaller_keyframe_requests > handled_keyframe_requests;
+		handled_keyframe_requests = h.smaller_keyframe_requests;
+		if(!config_sent)
+		{
+			auto c = Config();
+			h.host->PushSmallerVideo(c.data(), c.size());
+			config_sent = true;
+		}
+		size_t size = key ? 8000 + rng() % 8000 : 500 + rng() % 3000;
+		auto frame = key ? H264Key(size, rng()) : H264Delta(size, rng());
+		sent[++count] = frame;
+		h.host->PushSmallerVideo(frame.data(), frame.size());
+	}
+};
+
+/** Which of two streams each frame a guest got came from: 'o' the console's, 's' the smaller one, '?' neither. */
+static std::string FrameSources(TestGuest &g, FakeConsole &console, FakeSmaller &smaller)
+{
+	std::map<std::vector<uint8_t>, char> index;
+	for(auto &e : console.sent)
+		index[e.second] = 'o';
+	for(auto &e : smaller.sent)
+		index[e.second] = 's';
+	std::lock_guard<std::mutex> lock(g.mutex);
+	std::string out;
+	for(const AssembledFrame &f : g.frames)
+	{
+		auto it = index.find(f.data);
+		out.push_back(it == index.end() ? '?' : it->second);
+	}
+	return out;
+}
+
+static PictureState LastPicture(TestGuest &g)
+{
+	PictureState p;
+	g.client->Picture(p);
+	return p;
+}
+
+static std::function<void(ClientConfig &)> Choosing(PictureChoice choice)
+{
+	return [choice](ClientConfig &c) { c.picture.choice = choice; };
+}
+
+TEST(net_picture_each_guest_gets_the_step_it_chose)
+{
+	TestHost h(4, {}, [](HostConfig &c) { c.offer_smaller = true; });
+	FakeConsole console(h);
+	FakeSmaller smaller(h);
+	console.PushConfig();
+	TestGuest a(h.MakeInvite(), "Small", kWantAll, 3000, {}, 0, 1500, Choosing(PictureChoice::Smaller));
+	TestGuest b(h.MakeInvite(), "Big", kWantAll, 3000, {}, 0, 1500, Choosing(PictureChoice::Original));
+	TestGuest c(h.MakeInvite(), "Auto");
+	CHECK(a.Connect() && b.Connect() && c.Connect());
+	CHECK(WaitFor([&] { return h.smaller_wanted == 1; }, 3000));
+
+	auto both = [&] {
+		console.PushFrame();
+		smaller.PushFrame();
+	};
+	const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(8);
+	auto enough = [&] {
+		const std::string sa = FrameSources(a, console, smaller);
+		return LastPicture(a).step == PictureStep::Smaller && std::count(sa.begin(), sa.end(), 's') >= 40
+			&& b.FrameCount() >= 40 && c.FrameCount() >= 40;
+	};
+	while(!enough() && std::chrono::steady_clock::now() < deadline)
+	{
+		both();
+		SleepMs(8);
+	}
+	CHECK(enough());
+	const std::string sa = FrameSources(a, console, smaller);
+	const std::string sb = FrameSources(b, console, smaller);
+	const std::string sc = FrameSources(c, console, smaller);
+	// The one who asked for the smaller picture: perhaps the console's at first, then the smaller one only
+	const size_t first_small = sa.find('s');
+	CHECK(first_small != std::string::npos && sa.find_first_not_of('s', first_small) == std::string::npos);
+	CHECK(sa.find('?') == std::string::npos);
+	{
+		std::lock_guard<std::mutex> lock(a.mutex);
+		CHECK(first_small < a.frames.size() && a.frames[first_small].key);
+	}
+	// The others: the console's own, all of it
+	CHECK(sb.find_first_not_of('o') == std::string::npos && sc.find_first_not_of('o') == std::string::npos);
+	CheckDecodable(b, console);
+	CheckDecodable(c, console);
+	// And each is told
+	PictureState pa = LastPicture(a), pb = LastPicture(b), pc = LastPicture(c);
+	CHECK(pa.step == PictureStep::Smaller && pa.reason == PictureReason::Chosen && (pa.flags & kPictureOffered));
+	// The console's picture here is 1280x720: the smaller one has 540 lines
+	CHECK(pa.smaller.width == 960 && pa.smaller.height == 540 && pa.smaller.codec == VideoCodec::H264 && pa.smaller.kbps > 0);
+	CHECK(pb.step == PictureStep::Original && pb.reason == PictureReason::Chosen);
+	CHECK(pc.step == PictureStep::Original && pc.reason == PictureReason::AutoSmooth && pc.choice == PictureChoice::Auto);
+	std::vector<GuestInfo> guests = h.host->Guests();
+	CHECK(guests.size() == 3 && guests[0].picture == PictureStep::Smaller && guests[0].picture_known
+		&& guests[1].picture == PictureStep::Original);
+
+	// Changing one's mind: back to the original at its next key frame; then nobody needs the encoder
+	a.client->SetPicture(PictureRequest{ PictureChoice::Original, 0 });
+	const auto back = std::chrono::steady_clock::now() + std::chrono::seconds(6);
+	while(!(LastPicture(a).step == PictureStep::Original && h.smaller_wanted == 0) && std::chrono::steady_clock::now() < back)
+	{
+		both();
+		SleepMs(8);
+	}
+	CHECK(LastPicture(a).step == PictureStep::Original && h.smaller_wanted == 0);
+}
+
+TEST(net_picture_browser_key_frames_come_from_its_own_step)
+{
+	WebTestHost t(4, JoinPolicy::Open, [](HostConfig &c) { c.offer_smaller = true; });
+	Host &host = *t.h->host;
+	t.Join(1, "Small");
+	t.Join(2, "Big");
+	t.Join(3, "Old"); // an app from before the choice: never says what it wants
+	CHECK(WaitFor([&] { return host.Guests().size() == 3; }, 2000));
+	auto choose = [&](uint64_t peer, PictureChoice choice) {
+		std::vector<uint8_t> up{ static_cast<uint8_t>(PacketType::PictureUp) };
+		ByteWriter w(up);
+		WritePictureRequest(w, PictureRequest{ choice, 0 });
+		t.FromBrowser(peer, up);
+	};
+	auto last_picture = [&](uint64_t peer) {
+		PictureState p;
+		auto sent = t.Sent(peer, PacketType::Picture);
+		if(!sent.empty())
+		{
+			ByteReader r(sent.back().data() + 1, sent.back().size() - 1);
+			ReadPictureState(r, p);
+		}
+		return p;
+	};
+	auto frames_of = [&](uint64_t peer, PictureStep step) {
+		size_t n = 0;
+		for(const auto &f : t.Sent(peer, PacketType::Video))
+		{
+			VideoFragmentHeader h;
+			ByteReader r(f.data() + 1, f.size() - 1);
+			if(ReadVideoFragmentHeader(r, h) && FrameStep(h.frame_seq) == step)
+				n++;
+		}
+		return n;
+	};
+	auto configs_of = [&](uint64_t peer, PictureStep step) {
+		size_t n = 0;
+		for(const auto &f : t.Sent(peer, PacketType::VideoConfig))
+		{
+			ByteReader r(f.data() + 1, f.size() - 1);
+			if(ConfigStep(r.U16()) == step)
+				n++;
+		}
+		return n;
+	};
+	choose(1, PictureChoice::Smaller);
+	choose(2, PictureChoice::Original);
+	CHECK(WaitFor([&] { return t.h->smaller_wanted == 1; }, 2000));
+	CHECK(last_picture(1).target == PictureStep::Smaller && last_picture(1).step == PictureStep::Original);
+	CHECK(t.Count(3, PacketType::Picture) == 0);
+
+	auto console_config = H264Config();
+	auto key = H264Key(3000, 1);
+	auto delta = H264Delta(1500, 2);
+	auto small_config = FakeSmaller::Config();
+	auto small_key = H264Key(2000, 3);
+	auto small_delta = H264Delta(700, 4);
+	host.PushVideo(console_config.data(), console_config.size(), 0, false);
+	host.PushVideo(key.data(), key.size(), 0, false);
+	// Until its first key frame, the smaller picture reaches nobody, and the one waiting for it keeps the console's
+	host.PushSmallerVideo(small_config.data(), small_config.size());
+	host.PushSmallerVideo(small_delta.data(), small_delta.size());
+	CHECK(configs_of(1, PictureStep::Smaller) == 0 && frames_of(1, PictureStep::Smaller) == 0);
+	CHECK(frames_of(1, PictureStep::Original) == VideoFragmentCount(key.size()));
+	host.PushSmallerVideo(small_key.data(), small_key.size());
+	CHECK(configs_of(1, PictureStep::Smaller) == 1 && frames_of(1, PictureStep::Smaller) == VideoFragmentCount(small_key.size()));
+	host.PushSmallerVideo(small_delta.data(), small_delta.size());
+	host.PushVideo(delta.data(), delta.size(), 0, false);
+	CHECK(frames_of(1, PictureStep::Original) == VideoFragmentCount(key.size())); // no more of the console's
+	CHECK(frames_of(1, PictureStep::Smaller) == VideoFragmentCount(small_key.size()) + VideoFragmentCount(small_delta.size()));
+	for(uint64_t peer : { 2, 3 })
+	{
+		CHECK(frames_of(peer, PictureStep::Smaller) == 0 && configs_of(peer, PictureStep::Smaller) == 0);
+		CHECK(frames_of(peer, PictureStep::Original) == VideoFragmentCount(key.size()) + VideoFragmentCount(delta.size()));
+	}
+	CHECK(WaitFor([&] { return last_picture(1).step == PictureStep::Smaller; }, 2000));
+
+	// Its picture breaks: the key frame comes from the host's encoder, the console is not asked
+	SleepMs(450);
+	const int console_before = t.h->keyframe_requests;
+	const int smaller_before = t.h->smaller_keyframe_requests;
+	t.FromBrowser(1, { static_cast<uint8_t>(PacketType::KeyframeRequest) });
+	CHECK(WaitFor([&] { return t.h->smaller_keyframe_requests > smaller_before; }, 2000));
+	SleepMs(50);
+	CHECK(t.h->keyframe_requests == console_before);
+	// The others' go to the console
+	t.FromBrowser(2, { static_cast<uint8_t>(PacketType::KeyframeRequest) });
+	CHECK(WaitFor([&] { return t.h->keyframe_requests > console_before; }, 2000));
+
+	// Back to the original: it waits for the console's key frame and keeps the smaller picture until then
+	choose(1, PictureChoice::Original);
+	CHECK(WaitFor([&] { return last_picture(1).target == PictureStep::Original; }, 2000));
+	const size_t small_so_far = frames_of(1, PictureStep::Smaller);
+	host.PushSmallerVideo(small_delta.data(), small_delta.size());
+	CHECK(frames_of(1, PictureStep::Smaller) == small_so_far + VideoFragmentCount(small_delta.size()));
+	const size_t original_so_far = frames_of(1, PictureStep::Original);
+	host.PushVideo(delta.data(), delta.size(), 0, false);
+	CHECK(frames_of(1, PictureStep::Original) == original_so_far);
+	host.PushVideo(key.data(), key.size(), 0, false);
+	CHECK(frames_of(1, PictureStep::Original) == original_so_far + VideoFragmentCount(key.size()));
+	CHECK(configs_of(1, PictureStep::Original) >= 2);
+	host.PushSmallerVideo(small_delta.data(), small_delta.size());
+	CHECK(frames_of(1, PictureStep::Smaller) == small_so_far + VideoFragmentCount(small_delta.size()));
+	CHECK(WaitFor([&] { return t.h->smaller_wanted == 0; }, 2000));
+}
+
+TEST(net_picture_not_offered_or_not_available)
+{
+	WebTestHost t;
+	Host &host = *t.h->host;
+	t.Join(1, "Small");
+	CHECK(WaitFor([&] { return host.Guests().size() == 1; }, 2000));
+	std::vector<uint8_t> up{ static_cast<uint8_t>(PacketType::PictureUp) };
+	ByteWriter w(up);
+	WritePictureRequest(w, PictureRequest{ PictureChoice::Smaller, 0 });
+	t.FromBrowser(1, up);
+	auto last_picture = [&] {
+		PictureState p;
+		auto sent = t.Sent(1, PacketType::Picture);
+		if(!sent.empty())
+		{
+			ByteReader r(sent.back().data() + 1, sent.back().size() - 1);
+			ReadPictureState(r, p);
+		}
+		return p;
+	};
+	// Off (the host's setting): the original, and it is told why
+	CHECK(WaitFor([&] { return t.Count(1, PacketType::Picture) > 0; }, 2000));
+	PictureState p = last_picture();
+	CHECK(p.reason == PictureReason::NotOffered && p.target == PictureStep::Original && !(p.flags & kPictureOffered));
+	CHECK(p.choice == PictureChoice::Smaller && p.smaller.width == 0);
+	SleepMs(50);
+	CHECK(t.h->smaller_wanted == -1 && t.h->smaller_keyframe_requests == 0);
+
+	// On: wanted at once
+	host.SetOfferSmaller(true);
+	CHECK(WaitFor([&] { return t.h->smaller_wanted == 1; }, 2000));
+	CHECK(WaitFor([&] { return last_picture().target == PictureStep::Smaller && (last_picture().flags & kPictureOffered); }, 2000));
+	// The app cannot make it: the original, for now
+	host.SmallerUnavailable("no encoder");
+	CHECK(WaitFor([&] { return t.h->smaller_wanted == 0; }, 2000));
+	p = last_picture();
+	CHECK(p.reason == PictureReason::Unavailable && p.target == PictureStep::Original && (p.flags & kPictureOffered));
+	// Switched off and on again: another chance
+	host.SetOfferSmaller(false);
+	host.SetOfferSmaller(true);
+	CHECK(WaitFor([&] { return t.h->smaller_wanted == 1; }, 2000));
+}
+
+TEST(net_picture_auto_moves_a_browser_that_keeps_falling_behind)
+{
+	WebTestHost t(4, JoinPolicy::Open, [](HostConfig &c) {
+		c.offer_smaller = true;
+		c.auto_picture.settle_ms = 0;
+	});
+	Host &host = *t.h->host;
+	const uint64_t peer = 4;
+	t.Join(peer, "Slow");
+	CHECK(WaitFor([&] { return host.Guests().size() == 1; }, 2000));
+	std::vector<uint8_t> up{ static_cast<uint8_t>(PacketType::PictureUp) };
+	ByteWriter w(up);
+	WritePictureRequest(w, PictureRequest{ PictureChoice::Auto, 0 });
+	t.FromBrowser(peer, up);
+	auto config = H264Config();
+	auto key = H264Key(3000, 1);
+	auto delta = H264Delta(1500, 2);
+	host.PushVideo(config.data(), config.size(), 0, false);
+	host.PushVideo(key.data(), key.size(), 0, false);
+	auto pile = [&](size_t bytes) {
+		std::lock_guard<std::mutex> lock(t.web->mutex);
+		t.web->buffered[peer] = bytes;
+	};
+	// Twice its connection cannot keep up, each time after the picture had started over
+	for(int round = 0; round < 2; round++)
+	{
+		pile(50000);
+		host.PushVideo(delta.data(), delta.size(), 0, false);
+		SleepMs(320);
+		host.PushVideo(delta.data(), delta.size(), 0, false); // held back from here on
+		pile(0);
+		SleepMs(30);
+		host.PushVideo(key.data(), key.size(), 0, false);
+	}
+	CHECK(WaitFor([&] { return t.h->smaller_wanted == 1; }, 2000));
+	PictureState p;
+	CHECK(WaitFor([&] {
+		auto sent = t.Sent(peer, PacketType::Picture);
+		if(sent.empty())
+			return false;
+		ByteReader r(sent.back().data() + 1, sent.back().size() - 1);
+		return ReadPictureState(r, p) && p.target == PictureStep::Smaller;
+	}, 2000));
+	CHECK(p.reason == PictureReason::AutoBehind && p.choice == PictureChoice::Auto);
+}
+
+TEST(net_relay_sends_each_picture_up_once)
+{
+	TestRelay r;
+	auto hp = HostWithRelay(r, 4, [](HostConfig &c) { c.offer_smaller = true; });
+	TestHost &h = *hp;
+	FakeConsole console(h);
+	FakeSmaller smaller(h);
+	console.PushConfig();
+	TestGuest a(r.InviteFor(h), "Ann", kWantAll, 3000, {}, 0, 1500, Choosing(PictureChoice::Smaller));
+	TestGuest b(r.InviteFor(h), "Ben", kWantAll, 3000, {}, 0, 1500, Choosing(PictureChoice::Smaller));
+	TestGuest c(r.InviteFor(h), "Cleo", kWantAll, 3000, {}, 0, 1500, Choosing(PictureChoice::Original));
+	CHECK(a.Connect() && b.Connect() && c.Connect());
+	// Both on the smaller picture first
+	const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(6);
+	while(!(LastPicture(a).step == PictureStep::Smaller && LastPicture(b).step == PictureStep::Smaller && c.FrameCount() > 0)
+		&& std::chrono::steady_clock::now() < deadline)
+	{
+		console.PushFrame();
+		smaller.PushFrame();
+		SleepMs(8);
+	}
+	CHECK(LastPicture(a).step == PictureStep::Smaller && LastPicture(b).step == PictureStep::Smaller);
+	SleepMs(100);
+	const RelayStatus before = r.relay->Status();
+	const size_t a0 = a.FrameCount(), b0 = b.FrameCount(), c0 = c.FrameCount();
+	uint64_t original_bytes = 0, smaller_bytes = 0;
+	const int total = 120;
+	for(int i = 0; i < total; i++)
+	{
+		console.PushFrame();
+		smaller.PushFrame();
+		original_bytes += console.sent[console.count].size();
+		smaller_bytes += smaller.sent[smaller.count].size();
+		SleepMs(4);
+	}
+	CHECK(WaitFor([&] {
+		return a.FrameCount() >= a0 + total && b.FrameCount() >= b0 + total && c.FrameCount() >= c0 + total;
+	}, 4000));
+	SleepMs(100);
+	const RelayStatus after = r.relay->Status();
+	const double up = static_cast<double>(after.bytes_from_host - before.bytes_from_host);
+	const double down = static_cast<double>(after.bytes_to_guests - before.bytes_to_guests);
+	std::printf("    pictures: %llu bytes original, %llu smaller; %.0f up the trunk, %.0f to the guests\n",
+		static_cast<unsigned long long>(original_bytes), static_cast<unsigned long long>(smaller_bytes), up, down);
+	// Up: each picture once (with headers, a little audio and state); down: the smaller one twice
+	CHECK(up > 0.95 * static_cast<double>(original_bytes + smaller_bytes));
+	CHECK(up < 1.25 * static_cast<double>(original_bytes + smaller_bytes));
+	CHECK(down > 0.95 * static_cast<double>(original_bytes + 2 * smaller_bytes));
+	const std::string sa = FrameSources(a, console, smaller);
+	CHECK(sa.substr(a0).find_first_not_of('s') == std::string::npos);
+	const std::string sc = FrameSources(c, console, smaller);
+	CHECK(sc.find_first_not_of('o') == std::string::npos);
 }
 
 int main(int argc, char **argv)

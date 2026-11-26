@@ -3,6 +3,7 @@
 // Play Together settings as seen by the QML side.
 
 #include "qmlsettings.h"
+#include "pcsource.h"
 #include "automation.h"
 #include "supporterlinks.h"
 #include "coplayrooms.h"
@@ -1192,6 +1193,38 @@ void QmlSettings::setCoplayWebGuests(bool enabled)
         return;
     settings->SetCoPlayWebGuests(enabled);
     emit coplayChanged();
+}
+
+int QmlSettings::coplayPicture() const
+{
+    return settings->GetCoPlayPicture();
+}
+
+void QmlSettings::setCoplayPicture(int choice)
+{
+    if (choice == settings->GetCoPlayPicture())
+        return;
+    settings->SetCoPlayPicture(choice);
+    emit coplayChanged();
+}
+
+bool QmlSettings::coplayOfferSmaller() const
+{
+    // Until the host chooses: on where the graphics card has an encoder, off where it would cost the processor
+    return settings->GetCoPlayOfferSmaller(!PcSource::HardwareEncoder().empty());
+}
+
+void QmlSettings::setCoplayOfferSmaller(bool offer)
+{
+    if (settings->HasCoPlayOfferSmaller() && offer == coplayOfferSmaller())
+        return;
+    settings->SetCoPlayOfferSmaller(offer);
+    emit coplayChanged();
+}
+
+QString QmlSettings::coplayPictureEncoder() const
+{
+    return QString::fromStdString(PcSource::HardwareEncoder());
 }
 
 QString QmlSettings::coplayWebUrl() const

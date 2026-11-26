@@ -4,7 +4,7 @@
 // (FrameAssembler, a port of coplay/src/video.cpp), frames are decoded by the
 // browser's own decoder (WebCodecs) and drawn onto a canvas.
 
-import { CODEC_H264, MAX_VIDEO_FRAME_SIZE, VIDEO_FRAGMENT_SIZE, VIDEO_KEY, VIDEO_RECOVERED } from './proto.js';
+import { CODEC_H264, CODEC_H265, CODEC_H265_HDR, MAX_VIDEO_FRAME_SIZE, VIDEO_FRAGMENT_SIZE, VIDEO_KEY, VIDEO_RECOVERED, frameStep } from './proto.js';
 
 /**
  * Puts fragments back together and hands out frames strictly in order. A
@@ -31,6 +31,11 @@ export class FrameAssembler {
     this.lastDeliveredCaptureMs = 0;
     this.lastKeyframeRequestMs = 0;
     this.rttMs = 0;
+    /**
+     * Only frames of this picture (STEP_ORIGINAL, STEP_SMALLER, by their number); -1: all. What still
+     * comes of a picture that was left (late, or sent again) would otherwise look like frames far ahead.
+     */
+    this.step = -1;
     // restarts: how often the picture had to start over with a key frame after it had been running
     this.stats = { fragments: 0, duplicates: 0, delivered: 0, dropped: 0, nackFragments: 0, keyframeRequests: 0, restarts: 0 };
   }
@@ -44,6 +49,17 @@ export class FrameAssembler {
     this.keyframeRequestDue = true;
     this.lostSinceDelivery = 0;
     this.recoveredPending = false;
+  }
+
+  /**
+   * Drops everything and waits for the key frame that is on its way: the host switched this guest
+   * to another picture, whose parameter sets come right before its key frame. Asked for only if
+   * it does not come within keyframeIntervalMs.
+   */
+  resetForKeyOnItsWay(nowMs) {
+    this.reset();
+    this.keyframeRequestDue = false;
+    this.lastKeyframeRequestMs = nowMs;
   }
 
   get nackInterval() {
@@ -65,6 +81,7 @@ export class FrameAssembler {
     const expected = h.fragIndex + 1 < h.fragCount ? VIDEO_FRAGMENT_SIZE
       : h.totalSize - (h.fragCount - 1) * VIDEO_FRAGMENT_SIZE;
     if (h.data.length !== expected) return false;
+    if (this.step >= 0 && frameStep(h.frameSeq) !== this.step) return true; // of the picture it had before
     this.stats.fragments++;
 
     if (!this.waitingForKey && h.frameSeq < this.nextSeq) {
@@ -319,6 +336,24 @@ const hex2 = (v) => v.toString(16).padStart(2, '0');
  * The name a browser's decoder wants for the stream, read from its parameter sets.
  * @returns {string[]} names to try, the most fitting first; empty if the parameter sets make no sense
  */
+/**
+ * The codec of parameter sets: an H.264 SPS or PPS, or an H.265 VPS; the fallback if neither. A host
+ * that offers a smaller picture sends it in H.264, whatever the console's own is (protocol.h,
+ * CodecOfConfig).
+ */
+export function codecOfConfig(config, fallback) {
+  for (let i = 0; i + 3 < config.length; i++) {
+    if (config[i] !== 0 || config[i + 1] !== 0 || config[i + 2] !== 1) continue;
+    const nal = config[i + 3];
+    const h264 = nal & 0x1f;
+    const h265 = (nal >> 1) & 0x3f;
+    if (h264 === 7 || h264 === 8) return CODEC_H264;
+    if (h265 >= 32 && h265 <= 34) return fallback === CODEC_H265_HDR ? CODEC_H265_HDR : CODEC_H265;
+    return fallback;
+  }
+  return fallback;
+}
+
 export function codecStrings(codec, config) {
   const units = nalUnits(config);
   if (codec === CODEC_H264) {
@@ -421,6 +456,8 @@ export class VideoPlayer {
     this.handlers = handlers;
     this.decoder = null;
     this.codec = CODEC_H264;
+    /** The console's codec, as the host's state says: what parameter sets of H.265 are (HDR or not). */
+    this.streamCodec = CODEC_H264;
     this.config = null;
     this.codecName = '';
     this.configured = false;
@@ -444,19 +481,24 @@ export class VideoPlayer {
     return typeof VideoDecoder === 'function' && typeof EncodedVideoChunk === 'function';
   }
 
+  /** The console's codec. The parameter sets say which codec they are; only HDR comes from here. */
   setCodec(codec) {
-    if (codec !== this.codec) {
-      this.codec = codec;
+    if (codec === this.streamCodec) return;
+    this.streamCodec = codec;
+    const actual = this.config ? codecOfConfig(this.config, codec) : codec;
+    if (actual !== this.codec) {
+      this.codec = actual;
       this.configured = false;
       if (this.config) this.setConfig(this.config);
     }
   }
 
-  /** New parameter sets: the decoder starts over. */
+  /** New parameter sets: the decoder starts over, with their codec (the host's smaller picture is H.264). */
   async setConfig(config) {
     this.config = config.slice();
     this.configured = false;
     this.needKey = true;
+    this.codec = codecOfConfig(this.config, this.streamCodec);
     const names = codecStrings(this.codec, this.config);
     const tried = [];
     for (const name of names) {

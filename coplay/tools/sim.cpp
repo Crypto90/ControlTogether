@@ -98,6 +98,8 @@ static void Usage()
 		"                          comes from an address that was not sent to first is dropped\n"
 		"      --no-address        print an invite without an address (psrpt://-/...)\n"
 		"      --relay LINK        serve the guests through a relay (psrpt-relay): LINK is what it printed\n"
+		"      --smaller FILE      offer a smaller picture: this H.264 stream, sent as the host's own\n"
+		"                          encoder would, while a guest gets it (docs/web-guests.md)\n"
 		"      --public TITLE      a public room: put it on the list of --rooms (with --meet)\n"
 		"      --rooms URL         the list of public rooms (server/rooms/psrpt_rooms.php)\n"
 		"      --lang XX           the room's language (default en)\n"
@@ -126,6 +128,7 @@ static void Usage()
 		"      --name NAME\n"
 		"      --avatar FILE       picture shown to the other players\n"
 		"      --no-video          controller only\n"
+		"      --picture auto|original|smaller  which picture to ask for (default auto)\n"
 		"      --dump FILE         write the received video stream to FILE\n"
 		"      --press             press and release Cross once per second\n"
 		"      --meet URL|default  find the host through this meeting point as well (needs curl)\n"
@@ -195,6 +198,9 @@ struct Options
 	bool no_address = false;
 	/** A relay's link (psrpt-relay): the guests join there. */
 	std::string relay;
+	/** Host: an H.264 stream to send as the smaller picture (offered then); guest: which picture it asks for. */
+	std::string smaller;
+	std::string picture = "auto";
 };
 
 static bool ParseOptions(int argc, char **argv, Options &o)
@@ -234,6 +240,8 @@ static bool ParseOptions(int argc, char **argv, Options &o)
 		else if(a == "--closed") o.closed = true;
 		else if(a == "--no-address") o.no_address = true;
 		else if(a == "--relay") { if(!value(o.relay)) return false; }
+		else if(a == "--smaller") { if(!value(o.smaller)) return false; }
+		else if(a == "--picture") { if(!value(o.picture)) return false; }
 		else if(a == "--voice") o.voice = true;
 		else if(a == "--chat") o.chat = true;
 		else if(a == "--guests-may-sleep") o.guests_may_sleep = true;
@@ -571,6 +579,18 @@ static int RunHost(const Options &o)
 		}
 	}
 	std::printf("Loaded %zu pictures (%zu key frames) from %s\n", pictures, keys, path.c_str());
+	// The smaller picture, as the host's own encoder would make it: H.264, sent while a guest gets it
+	std::vector<StreamItem> smaller_items;
+	if(!o.smaller.empty())
+	{
+		smaller_items = LoadStream(o.smaller, false, error);
+		if(smaller_items.empty())
+		{
+			std::fprintf(stderr, "--smaller: %s\n", error.c_str());
+			return 1;
+		}
+		std::printf("Offering a smaller picture from %s\n", o.smaller.c_str());
+	}
 
 	HostConfig config;
 	config.port = static_cast<uint16_t>(o.port);
@@ -590,6 +610,9 @@ static int RunHost(const Options &o)
 		config.secret = GenerateSecret();
 
 	std::atomic<bool> want_key{false};
+	std::atomic<bool> smaller_wanted{false};
+	std::atomic<bool> smaller_key{false};
+	config.offer_smaller = !smaller_items.empty();
 	std::atomic<bool> input_changed{true};
 	std::atomic<bool> guests_changed{false};
 	int give = o.give; // the host decides: who plays once they are here
@@ -597,6 +620,12 @@ static int RunHost(const Options &o)
 
 	HostCallbacks cb;
 	cb.on_keyframe_needed = [&] { want_key = true; };
+	cb.on_smaller_wanted = [&](bool on) {
+		smaller_wanted = on;
+		std::printf("[host] the smaller picture is %s\n", on ? "wanted: sending it" : "no longer wanted: stopped");
+		std::fflush(stdout);
+	};
+	cb.on_smaller_keyframe_needed = [&] { smaller_key = true; };
 	cb.on_input_changed = [&] { input_changed = true; };
 	cb.on_guests_changed = [&] { guests_changed = true; };
 	// What the guests say and show, counted per player
@@ -824,6 +853,8 @@ static int RunHost(const Options &o)
 	auto next_frame = start;
 	auto next_10ms = start;
 	size_t pos = 0;
+	size_t smaller_pos = 0;
+	bool smaller_running = false;
 	uint64_t ticks_10ms = 0;
 	bool rumbling = false;
 
@@ -1085,6 +1116,43 @@ static int RunHost(const Options &o)
 			}
 			host.PushVideo(items[pos].data.data(), items[pos].data.size(), 0, false);
 			pos = (pos + 1) % items.size();
+
+			// The smaller picture, at the same pace, while a guest gets it: an encoder that starts
+			// begins with its parameter sets and a key frame, and gives one when asked
+			if(!smaller_items.empty())
+			{
+				if(!smaller_wanted)
+					smaller_running = false;
+				else
+				{
+					if(!smaller_running)
+					{
+						smaller_running = true;
+						smaller_pos = 0;
+						smaller_key = false;
+					}
+					else if(smaller_key.exchange(false))
+					{
+						size_t probe = smaller_pos;
+						for(size_t n = 0; n < smaller_items.size(); n++)
+						{
+							if(!smaller_items[probe].config && smaller_items[probe].key)
+								break;
+							probe = (probe + 1) % smaller_items.size();
+						}
+						if(probe > 0 && smaller_items[probe - 1].config)
+							probe--;
+						smaller_pos = probe;
+					}
+					while(smaller_items[smaller_pos].config)
+					{
+						host.PushSmallerVideo(smaller_items[smaller_pos].data.data(), smaller_items[smaller_pos].data.size());
+						smaller_pos = (smaller_pos + 1) % smaller_items.size();
+					}
+					host.PushSmallerVideo(smaller_items[smaller_pos].data.data(), smaller_items[smaller_pos].data.size());
+					smaller_pos = (smaller_pos + 1) % smaller_items.size();
+				}
+			}
 		}
 
 		if(now >= next_10ms)
@@ -1199,7 +1267,8 @@ static int RunHost(const Options &o)
 			std::lock_guard<std::mutex> lock(print_mutex);
 			std::printf("[host] %zu guest(s):", guests.size());
 			for(auto &g : guests)
-				std::printf("  #%u %s (%s%s%s%s%s%s%s, %u ms)", g.slot, g.name.c_str(), (g.want & kWantVideo) ? "video" : "controller only",
+				std::printf("  #%u %s (%s%s%s%s%s%s%s%s, %u ms)", g.slot, g.name.c_str(), (g.want & kWantVideo) ? "video" : "controller only",
+					!g.picture_known ? "" : g.picture == PictureStep::Smaller ? " smaller" : " original",
 					g.in_control ? ", in control" : "", (g.media & kMediaVoice) ? ", voice" : "",
 					(g.media & kMediaMuted) ? " muted" : "", (g.media & kMediaCamera) ? ", webcam" : "",
 					(g.media & kMediaLive) ? ", LIVE" : "", (g.media & kMediaNoStreams) ? ", not in streams" : "", g.rtt_ms);
@@ -1265,6 +1334,15 @@ static int RunGuest(const Options &o)
 	}
 	config.name = o.name.empty() ? "Simulated guest" : o.name;
 	config.want = o.no_video ? 0 : kWantAll;
+	if(o.picture == "original")
+		config.picture.choice = PictureChoice::Original;
+	else if(o.picture == "smaller")
+		config.picture.choice = PictureChoice::Smaller;
+	else if(o.picture != "auto")
+	{
+		std::fprintf(stderr, "--picture: auto, original or smaller\n");
+		return 2;
+	}
 	config.controller = ControllerKind::Xbox;
 	if(!o.avatar.empty())
 		config.avatar = ReadFile(o.avatar);
@@ -1354,6 +1432,25 @@ static int RunGuest(const Options &o)
 			std::fflush(stdout);
 		}
 	};
+	std::string picture_seen = "original";
+	std::string picture_line;
+	cb.on_picture = [&](const PictureState &p) {
+		static const char *reasons[] = { "chosen", "Auto: smooth", "Auto: fell behind", "Auto: loss", "Auto: cannot decode",
+			"not offered", "cannot be made right now", "Auto: trying the original" };
+		const PictureFormat &f = p.step == PictureStep::Smaller ? p.smaller : p.original;
+		std::lock_guard<std::mutex> lock(mutex);
+		picture_seen = p.step == PictureStep::Smaller ? "smaller" : "original";
+		char line[200];
+		std::snprintf(line, sizeof(line), "[guest] picture: %s %ux%u (%s%s)%s", picture_seen.c_str(), f.width, f.height,
+			reasons[static_cast<int>(p.reason) % 8], p.target != p.step ? ", switching" : "",
+			(p.flags & kPictureOffered) ? "" : " - the host offers only the original");
+		// The time until the original is tried again changes with every refresh: said only when the rest does
+		if(picture_line == line)
+			return;
+		picture_line = line;
+		std::printf("%s\n", line);
+		std::fflush(stdout);
+	};
 	cb.on_disconnected = [&](DisconnectReason r) {
 		static const char *reasons[] = { "the host ended the session", "removed by the host", "connection to the host lost" };
 		std::printf("[guest] disconnected: %s\n", reasons[static_cast<int>(r)]);
@@ -1381,8 +1478,8 @@ static int RunGuest(const Options &o)
 		ClientStats stats = client.Stats();
 		{
 			std::lock_guard<std::mutex> lock(mutex);
-			std::printf("[guest] %3d s  %3llu fps  %6.2f Mbit/s  rtt %u ms  frames %llu (key %llu, dropped %llu)  re-requested %llu  audio %llu  haptics %llu\n",
-				second, static_cast<unsigned long long>(frames - last_frames),
+			std::printf("[guest] %3d s  %-8s %3llu fps  %6.2f Mbit/s  rtt %u ms  frames %llu (key %llu, dropped %llu)  re-requested %llu  audio %llu  haptics %llu\n",
+				second, picture_seen.c_str(), static_cast<unsigned long long>(frames - last_frames),
 				(video_bytes - last_bytes) * 8 / 1000000.0, stats.rtt_ms,
 				static_cast<unsigned long long>(frames), static_cast<unsigned long long>(key_frames),
 				static_cast<unsigned long long>(stats.video.frames_dropped),

@@ -49,6 +49,21 @@ static uint64_t WallClockMs()
 }
 /** A requested key frame that has not shown up after this long is requested again. */
 static const uint32_t kKeyframeOutstandingMs = 1000;
+/** A guest that knows pictures is told which one it gets at least this often. */
+static const uint32_t kPictureRefreshMs = 2000;
+/** The smaller picture is wanted and none has come after this long: it cannot be made right now. */
+static const uint32_t kSmallerStartMs = 6000;
+/** And it is asked for again after this long. */
+static const uint32_t kSmallerRetryMs = 60000;
+
+/** The next VideoConfig id of a step: in the step's own range (kVideoConfigStepBit), never 0. */
+static uint16_t NextConfigId(PictureStep step, uint16_t id)
+{
+	uint16_t n = static_cast<uint16_t>((id & ~kVideoConfigStepBit) + 1);
+	if(n >= kVideoConfigStepBit)
+		n = 1;
+	return static_cast<uint16_t>(n | (step == PictureStep::Smaller ? kVideoConfigStepBit : 0));
+}
 
 static std::string CleanName(const std::string &name, uint8_t slot)
 {
@@ -75,6 +90,7 @@ Host::Host(const HostConfig &config_in, const HostCallbacks &callbacks)
 	mixer.SetSource(InputMixer::kHostSource, PadState(), NowMs());
 	own_avatar = blobs.Put(config.avatar);
 	own_supporter = SupporterValid(config.own_supporter_key);
+	offer_smaller = config.offer_smaller;
 }
 
 Host::~Host()
@@ -210,6 +226,12 @@ void Host::StopWith(ByeReason reason)
 		reach = HostReach();
 		trunk = Trunk();
 		web_on = false;
+		// The console's parameter sets stay for the next start; the smaller picture starts over
+		const uint16_t smaller_id = steps[static_cast<size_t>(PictureStep::Smaller)].config_id;
+		steps[static_cast<size_t>(PictureStep::Smaller)] = StepVideo();
+		steps[static_cast<size_t>(PictureStep::Smaller)].config_id = smaller_id;
+		smaller_wanted = false;
+		smaller_frames = false;
 	}
 	relay_on = false;
 	running = false;
@@ -299,6 +321,10 @@ void Host::Fire(Deferred &d)
 	}
 	if(d.keyframe_needed && callbacks.on_keyframe_needed)
 		callbacks.on_keyframe_needed();
+	if(d.smaller_wanted_changed && callbacks.on_smaller_wanted)
+		callbacks.on_smaller_wanted(d.smaller_wanted);
+	if(d.smaller_keyframe_needed && callbacks.on_smaller_keyframe_needed)
+		callbacks.on_smaller_keyframe_needed();
 	if(d.input_changed && callbacks.on_input_changed)
 		callbacks.on_input_changed();
 }
@@ -366,20 +392,30 @@ Host::Guest *Host::FindBySlot(uint8_t slot)
 	return nullptr;
 }
 
-void Host::RequestKeyframe(uint64_t now_ms, Deferred &d)
+void Host::RequestKeyframe(PictureStep step, uint64_t now_ms, Deferred &d)
 {
-	// One is already on its way from the console; it serves this request as well
-	if(keyframe_outstanding && now_ms - last_keyframe_request_ms < kKeyframeOutstandingMs)
+	StepVideo &s = steps[static_cast<size_t>(step)];
+	// One is already on its way from the console (or the encoder); it serves this request as well
+	if(s.keyframe_outstanding && now_ms - s.last_keyframe_request_ms < kKeyframeOutstandingMs)
 		return;
-	if(now_ms - last_keyframe_request_ms >= config.keyframe_min_interval_ms || last_keyframe_request_ms == 0)
+	if(now_ms - s.last_keyframe_request_ms >= config.keyframe_min_interval_ms || s.last_keyframe_request_ms == 0)
 	{
-		last_keyframe_request_ms = now_ms;
-		keyframe_pending = false;
-		keyframe_outstanding = true;
-		d.keyframe_needed = true;
+		s.last_keyframe_request_ms = now_ms;
+		s.keyframe_pending = false;
+		s.keyframe_outstanding = true;
+		if(step == PictureStep::Original)
+			d.keyframe_needed = true;
+		else
+			d.smaller_keyframe_needed = true;
 	}
 	else
-		keyframe_pending = true;
+		s.keyframe_pending = true;
+}
+
+void Host::RequestKeyframeFor(Guest &g, uint64_t now_ms, Deferred &d)
+{
+	// A guest on its way to another step starts there: a key frame of its own step would be of no use for long
+	RequestKeyframe(g.target, now_ms, d);
 }
 
 void Host::RemoveGuest(uint32_t conn_id, Deferred &d, const std::string &why)
@@ -589,6 +625,7 @@ void Host::HandleHello(const uint8_t *data, size_t size, const PacketHeader &hea
 	g->media = hello.media & kMediaOwnMask;
 	g->can_control = StartsInControl(hello.player_id);
 	g->key_mouse_allowed = key_mouse_for_newcomers;
+	g->auto_picture = AutoPicture(config.auto_picture);
 	if(hello.player_id)
 		admitted_players.insert(hello.player_id);
 
@@ -715,7 +752,7 @@ void Host::ConfirmGuest(Guest &g, uint64_t now_ms, Deferred &d)
 	if(g.want & kWantVideo)
 	{
 		SendVideoConfig(g);
-		RequestKeyframe(now_ms, d);
+		RequestKeyframeFor(g, now_ms, d);
 	}
 	state_seq++;
 	BroadcastState(now_ms);
@@ -850,7 +887,7 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 				{
 					g.awaiting_key = true;
 					SendVideoConfig(g);
-					RequestKeyframe(now_ms, d);
+					RequestKeyframeFor(g, now_ms, d);
 				}
 			}
 			std::vector<uint8_t> pong;
@@ -967,8 +1004,35 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 			break;
 		case PacketType::KeyframeRequest:
 			if(g.want & kWantVideo)
-				RequestKeyframe(now_ms, d);
+			{
+				// Its picture broke: Auto hears of it once, until a key frame has reached it again
+				if(!g.restart_counted)
+				{
+					g.restart_counted = true;
+					g.auto_picture.OnRestart(now_ms);
+				}
+				RequestKeyframeFor(g, now_ms, d);
+			}
 			break;
+		case PacketType::PictureUp: {
+			PictureRequest request;
+			if(!ReadPictureRequest(r, request) || !g.confirmed)
+				break;
+			const bool first = !g.picture_known;
+			const bool auto_again = request.choice == PictureChoice::Auto
+				&& (first || g.picture_request.choice != PictureChoice::Auto);
+			g.picture_known = true;
+			g.picture_request = request;
+			if(auto_again)
+				g.auto_picture.Reset(now_ms);
+			g.auto_picture.SetCannotDecode((request.flags & kPictureCannotDecodeOriginal) != 0, now_ms);
+			UpdatePicture(g, now_ms, d);
+			// Answered at once, so that it stops asking
+			g.picture_dirty = true;
+			if(first)
+				d.guests_changed = true;
+			break;
+		}
 		case PacketType::BlobRequest: {
 			BlobHash hash;
 			uint16_t index;
@@ -1040,9 +1104,13 @@ void Host::HandleNack(Guest &g, const uint8_t *payload, size_t size)
 		return;
 	size_t budget = kMaxRetransmitFragmentsPerNack;
 	std::vector<uint8_t> fragment;
+	// What it lost, for Auto: a whole frame counts as its fragments where they are known
+	uint32_t asked = 0;
 	for(const NackEntry &e : entries)
 	{
-		const FrameCache::Entry *entry = cache.Find(e.frame_seq);
+		const FrameCache::Entry *entry = steps[static_cast<size_t>(FrameStep(e.frame_seq))].cache.Find(e.frame_seq);
+		asked += e.fragments.empty() ? (entry ? VideoFragmentCount(entry->data->size()) : 1)
+			: static_cast<uint32_t>(e.fragments.size());
 		if(!entry)
 			continue; // too old; the guest will ask for a key frame
 		uint32_t count = VideoFragmentCount(entry->data->size());
@@ -1068,6 +1136,7 @@ void Host::HandleNack(Guest &g, const uint8_t *payload, size_t size)
 		if(!budget)
 			break;
 	}
+	g.auto_picture.OnNack(asked);
 }
 
 void Host::UpdateControl(uint64_t now_ms, Deferred &d)
@@ -1123,13 +1192,21 @@ void Host::Tick(uint64_t now_ms, Deferred &d)
 	for(uint32_t conn_id : timed_out)
 		RemoveGuest(conn_id, d, "timed out");
 
-	if(keyframe_pending && now_ms - last_keyframe_request_ms >= config.keyframe_min_interval_ms)
+	for(size_t i = 0; i < kPictureSteps; i++)
 	{
-		keyframe_pending = false;
-		keyframe_outstanding = true;
-		last_keyframe_request_ms = now_ms;
-		d.keyframe_needed = true;
+		StepVideo &s = steps[i];
+		if(s.keyframe_pending && now_ms - s.last_keyframe_request_ms >= config.keyframe_min_interval_ms)
+		{
+			s.keyframe_pending = false;
+			s.keyframe_outstanding = true;
+			s.last_keyframe_request_ms = now_ms;
+			if(i == static_cast<size_t>(PictureStep::Original))
+				d.keyframe_needed = true;
+			else
+				d.smaller_keyframe_needed = true;
+		}
 	}
+	TickPictures(now_ms, d);
 
 	TickTurns(now_ms, d);
 	UpdateControl(now_ms, d);
@@ -1323,7 +1400,7 @@ void Host::SendState(Guest &g, uint64_t now_ms)
 	s.state_seq = state_seq;
 	s.stream = stream;
 	s.audio = audio;
-	s.video_config_id = video_config_id;
+	s.video_config_id = steps[static_cast<size_t>(g.step)].config_id;
 	s.feedback = feedback;
 	s.mix_mode = mixer.Mode();
 	s.your_slot = g.slot;
@@ -1406,12 +1483,13 @@ void Host::BroadcastState(uint64_t now_ms)
 
 void Host::SendVideoConfig(Guest &g)
 {
-	if(!video_config_id)
+	const StepVideo &s = steps[static_cast<size_t>(g.step)];
+	if(!s.config_id)
 		return;
 	std::vector<uint8_t> payload;
 	ByteWriter w(payload);
-	w.U16(video_config_id);
-	w.Bytes(video_config.data(), video_config.size());
+	w.U16(s.config_id);
+	w.Bytes(s.config.data(), s.config.size());
 	SendToGuest(g, PacketType::VideoConfig, payload);
 }
 
@@ -1441,23 +1519,42 @@ void Host::PushVideo(const uint8_t *data, size_t size, int32_t frames_lost, bool
 	if(!data || !size || size > kMaxVideoFrameSize)
 		return;
 	std::lock_guard<std::mutex> lock(mutex);
-	FrameKind kind = ClassifyFrame(stream.codec, data, size);
+	PushStepVideo(PictureStep::Original, data, size, frames_lost, recovered);
+}
+
+void Host::PushSmallerVideo(const uint8_t *data, size_t size)
+{
+	if(!data || !size || size > kMaxVideoFrameSize)
+		return;
+	std::lock_guard<std::mutex> lock(mutex);
+	// What an encoder still had on its way after nobody wanted it any more
+	if(!smaller_wanted)
+		return;
+	smaller_frames = true;
+	PushStepVideo(PictureStep::Smaller, data, size, 0, false);
+}
+
+void Host::PushStepVideo(PictureStep step, const uint8_t *data, size_t size, int32_t frames_lost, bool recovered)
+{
+	StepVideo &s = steps[static_cast<size_t>(step)];
+	const VideoCodec codec = step == PictureStep::Original ? stream.codec : VideoCodec::H264;
+	FrameKind kind = ClassifyFrame(codec, data, size);
 
 	if(kind == FrameKind::Config)
 	{
 		if(size > kMaxPayload - 2)
 			return; // cannot happen with real parameter sets
-		if(video_config.size() != size || std::memcmp(video_config.data(), data, size) != 0 || !video_config_id)
+		if(s.config.size() != size || std::memcmp(s.config.data(), data, size) != 0 || !s.config_id)
 		{
-			video_config.assign(data, data + size);
-			BumpSeq(video_config_id);
+			s.config.assign(data, data + size);
+			s.config_id = NextConfigId(step, s.config_id);
 			state_seq++;
 		}
 		std::vector<Guest *> to;
 		for(auto &entry : guests)
 		{
 			Guest &g = *entry.second;
-			if(g.confirmed && (g.want & kWantVideo))
+			if(g.confirmed && (g.want & kWantVideo) && g.step == step)
 			{
 				to.push_back(&g);
 				g.awaiting_key = true; // nothing decodes across a parameter set change
@@ -1467,20 +1564,21 @@ void Host::PushVideo(const uint8_t *data, size_t size, int32_t frames_lost, bool
 		{
 			std::vector<uint8_t> payload;
 			ByteWriter w(payload);
-			w.U16(video_config_id);
-			w.Bytes(video_config.data(), video_config.size());
+			w.U16(s.config_id);
+			w.Bytes(s.config.data(), s.config.size());
 			SendToEach(to, PacketType::VideoConfig, payload);
 		}
 		return;
 	}
 
 	if(kind == FrameKind::Key)
-		keyframe_outstanding = false;
+		s.keyframe_outstanding = false;
 
 	bool any = false;
 	for(auto &entry : guests)
 	{
-		if(entry.second->confirmed && (entry.second->want & kWantVideo))
+		const Guest &g = *entry.second;
+		if(g.confirmed && (g.want & kWantVideo) && (g.step == step || g.target == step))
 		{
 			any = true;
 			break;
@@ -1489,46 +1587,238 @@ void Host::PushVideo(const uint8_t *data, size_t size, int32_t frames_lost, bool
 	if(!any)
 		return;
 
+	const uint64_t now = NowMs();
 	FrameCache::Entry e;
-	e.frame_seq = next_frame_seq++;
+	// Each step in a range of its own: a relay's cache and the guests tell them apart
+	e.frame_seq = (static_cast<uint32_t>(step) << kFrameStepShift) | (s.next_seq & kFrameSeqMask);
+	s.next_seq = (s.next_seq + 1) & kFrameSeqMask;
+	if(!s.next_seq)
+		s.next_seq = 1;
 	e.flags = static_cast<uint8_t>((kind == FrameKind::Key ? kVideoKey : 0) | (recovered ? kVideoRecovered : 0));
 	e.frames_lost = static_cast<uint8_t>(frames_lost < 0 ? 0 : (frames_lost > 255 ? 255 : frames_lost));
-	e.capture_ms = static_cast<uint32_t>(NowMs());
+	e.capture_ms = static_cast<uint32_t>(now);
 	e.data = std::make_shared<const std::vector<uint8_t>>(data, data + size);
-	cache.Put(e);
+	s.cache.Put(e);
 
+	const uint32_t count = VideoFragmentCount(e.data->size());
 	std::vector<Guest *> to;
 	for(auto &entry : guests)
 	{
 		Guest &g = *entry.second;
 		if(!g.confirmed || !(g.want & kWantVideo))
 			continue;
-		if(g.web_peer && WebHoldVideo(g, NowMs()))
+		const bool switching = g.step != step && g.target == step;
+		if(g.step != step && !switching)
+			continue;
+		if(g.web_peer && WebHoldVideo(g, now))
 			continue; // more would only make the pile in front of its connection higher
+		if(switching)
+		{
+			// Another step from here on: at a key frame, with its parameter sets in front
+			if(kind != FrameKind::Key || !s.config_id)
+				continue;
+			g.step = step;
+			g.picture_dirty = true;
+			g.auto_picture.OnSwitched(step, now);
+		}
 		if(kind == FrameKind::Key)
+		{
 			g.awaiting_key = false;
+			g.restart_counted = false;
+		}
 		else if(g.awaiting_key)
 			continue; // of no use to this guest yet
+		g.auto_picture.OnSent(count);
 		to.push_back(&g);
 	}
 	if(to.empty())
 		return;
-	if(kind == FrameKind::Key && video_config_id)
+	if(kind == FrameKind::Key && s.config_id)
 	{
 		// Costs a few bytes and makes sure every guest can always start decoding here
 		std::vector<uint8_t> payload;
 		ByteWriter w(payload);
-		w.U16(video_config_id);
-		w.Bytes(video_config.data(), video_config.size());
+		w.U16(s.config_id);
+		w.Bytes(s.config.data(), s.config.size());
 		SendToEach(to, PacketType::VideoConfig, payload);
 	}
-	// Fragment by fragment to everybody: a guest behind the relay costs nothing more here
-	uint32_t count = VideoFragmentCount(e.data->size());
+	// Fragment by fragment to everybody on this step: a guest behind the relay costs nothing more here
 	std::vector<uint8_t> fragment;
 	for(uint32_t i = 0; i < count; i++)
 	{
 		if(BuildVideoFragment(e, i, false, fragment))
 			SendToEach(to, PacketType::Video, fragment);
+	}
+}
+
+// ------------------------------------------------------------------ pictures
+
+void Host::SetOfferSmaller(bool offer)
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	if(offer == offer_smaller)
+		return;
+	offer_smaller = offer;
+	// Switched on again: the encoder is given another chance at once
+	if(offer)
+		smaller_unavailable_until_ms = 0;
+	for(auto &entry : guests)
+		entry.second->picture_dirty = true;
+}
+
+bool Host::OfferSmaller()
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	return offer_smaller;
+}
+
+void Host::SmallerUnavailable(const std::string &why)
+{
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		smaller_unavailable_until_ms = NowMs() + kSmallerRetryMs;
+		for(auto &entry : guests)
+			entry.second->picture_dirty = true;
+	}
+	if(callbacks.on_log)
+		callbacks.on_log("The smaller picture cannot be made (" + why + "): guests get the original");
+}
+
+static PictureFormat SmallerFormatOf(const StreamInfo &stream)
+{
+	PictureFormat f;
+	f.codec = VideoCodec::H264;
+	SmallerPictureSize(stream.width, stream.height, f.width, f.height);
+	f.fps = stream.fps ? stream.fps : 60;
+	f.kbps = SmallerPictureKbps(f.width, f.height, f.fps);
+	return f;
+}
+
+PictureFormat Host::SmallerFormat()
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	return SmallerFormatOf(stream);
+}
+
+bool Host::SmallerWanted()
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	return smaller_wanted;
+}
+
+void Host::UpdatePicture(Guest &g, uint64_t now_ms, Deferred &d)
+{
+	if(!g.picture_known)
+		return; // an older app: the original, always
+	if(g.picture_request.choice == PictureChoice::Auto)
+		g.auto_picture.Tick(now_ms);
+	const bool available = now_ms >= smaller_unavailable_until_ms && !stream.TalkOnly();
+	PictureStep want = PictureStep::Original;
+	PictureReason why = PictureReason::Chosen;
+	if(!offer_smaller)
+		why = PictureReason::NotOffered;
+	else if(g.picture_request.choice == PictureChoice::Original)
+		why = PictureReason::Chosen;
+	else if(!available)
+		why = PictureReason::Unavailable;
+	else if(g.picture_request.choice == PictureChoice::Smaller)
+		want = PictureStep::Smaller;
+	else
+	{
+		want = g.auto_picture.Want();
+		why = g.auto_picture.Reason();
+	}
+	if(why != g.picture_reason)
+	{
+		g.picture_reason = why;
+		g.picture_dirty = true;
+	}
+	if(want == g.target)
+		return;
+	g.target = want;
+	g.picture_dirty = true;
+	// The switch happens at the next key frame of that step: one is asked for. Back to the step it
+	// has before that came, it simply stays.
+	if(want != g.step && (g.want & kWantVideo))
+		RequestKeyframe(want, now_ms, d);
+	d.logs.push_back(g.name + (want == PictureStep::Smaller ? " gets the smaller picture" : " gets the original picture")
+		+ (g.picture_request.choice == PictureChoice::Auto ? " (Auto)" : ""));
+}
+
+PictureState Host::BuildPicture(Guest &g, uint64_t now_ms)
+{
+	PictureState p;
+	p.choice = g.picture_request.choice;
+	p.step = g.step;
+	p.target = g.target;
+	p.reason = g.picture_reason;
+	p.flags = offer_smaller ? kPictureOffered : 0;
+	if(p.choice == PictureChoice::Auto && g.step == PictureStep::Smaller && g.target == PictureStep::Smaller)
+		p.retry_ms = g.auto_picture.RetryInMs(now_ms);
+	p.original.codec = stream.codec;
+	p.original.width = stream.width;
+	p.original.height = stream.height;
+	p.original.fps = stream.fps;
+	if(offer_smaller)
+		p.smaller = SmallerFormatOf(stream);
+	return p;
+}
+
+void Host::TickPictures(uint64_t now_ms, Deferred &d)
+{
+	bool wanted = false;
+	for(auto &entry : guests)
+	{
+		Guest &g = *entry.second;
+		if(!g.confirmed || !g.picture_known)
+			continue;
+		UpdatePicture(g, now_ms, d);
+		if((g.want & kWantVideo) && (g.step == PictureStep::Smaller || g.target == PictureStep::Smaller))
+			wanted = true;
+		PictureState now_state = BuildPicture(g, now_ms);
+		// The time left until a try changes all the time: it goes out with the next refresh
+		PictureState a = now_state;
+		PictureState b = g.picture_sent;
+		a.retry_ms = b.retry_ms = 0;
+		const bool changed = a != b;
+		if(changed || g.picture_dirty || now_ms - g.picture_sent_ms >= kPictureRefreshMs)
+		{
+			std::vector<uint8_t> payload;
+			ByteWriter w(payload);
+			WritePictureState(w, now_state);
+			SendToGuest(g, PacketType::Picture, payload);
+			if(changed && (a.step != b.step || a.reason != b.reason))
+				d.guests_changed = true;
+			g.picture_sent = now_state;
+			g.picture_sent_ms = now_ms;
+			g.picture_dirty = false;
+		}
+	}
+	if(wanted != smaller_wanted)
+	{
+		smaller_wanted = wanted;
+		d.smaller_wanted_changed = true;
+		d.smaller_wanted = wanted;
+		if(wanted)
+		{
+			smaller_wanted_ms = now_ms;
+			smaller_frames = false;
+		}
+		else
+		{
+			// Started again later, it begins with new parameter sets and a key frame
+			StepVideo &s = steps[static_cast<size_t>(PictureStep::Smaller)];
+			const uint16_t id = s.config_id;
+			s = StepVideo();
+			s.config_id = id;
+		}
+	}
+	// Wanted, but nothing comes (no encoder, no picture to encode): the original for everybody for now
+	if(smaller_wanted && !smaller_frames && now_ms - smaller_wanted_ms > kSmallerStartMs
+		&& now_ms >= smaller_unavailable_until_ms)
+	{
+		smaller_unavailable_until_ms = now_ms + kSmallerRetryMs;
+		d.logs.push_back("The smaller picture did not come: guests get the original for now");
 	}
 }
 
@@ -2618,6 +2908,9 @@ std::vector<GuestInfo> Host::Guests()
 		info.in_control = g.in_control;
 		info.key_mouse = g.key_mouse_allowed;
 		info.supporter = g.supporter;
+		info.picture = g.step;
+		info.picture_reason = g.picture_reason;
+		info.picture_known = g.picture_known;
 		info.rtt_ms = g.rtt_ms;
 		info.media = static_cast<uint8_t>(g.media | (g.silenced ? kMediaSilenced : 0));
 		if(blobs.Has(g.avatar))
@@ -2967,6 +3260,7 @@ void Host::HandleGateHello(const Gate &gate, uint8_t version, const uint8_t *pay
 	g->media = hello.media & kMediaOwnMask;
 	g->can_control = StartsInControl(hello.player_id);
 	g->key_mouse_allowed = key_mouse_for_newcomers;
+	g->auto_picture = AutoPicture(config.auto_picture);
 	if(hello.player_id)
 		admitted_players.insert(hello.player_id);
 
@@ -3004,6 +3298,11 @@ bool Host::WebHoldVideo(Guest &g, uint64_t now_ms)
 		// Nothing more until what waits has gone out; then the stream starts over with a key frame
 		g.web_starved = true;
 		g.awaiting_key = true;
+		if(!g.restart_counted)
+		{
+			g.restart_counted = true;
+			g.auto_picture.OnBehind(now_ms);
+		}
 	}
 	return g.web_starved;
 }
@@ -3034,7 +3333,7 @@ void Host::TickWeb(uint64_t now_ms, Deferred &d)
 				+ std::to_string(g.web_starved_count) + " times within " + std::to_string(kWebBehindWindowMs / 1000) + " s");
 		}
 		if(g.want & kWantVideo)
-			RequestKeyframe(now_ms, d);
+			RequestKeyframeFor(g, now_ms, d);
 	}
 	for(auto it = web_closing.begin(); it != web_closing.end();)
 	{

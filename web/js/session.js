@@ -18,6 +18,9 @@ const ADMISSION_TIMEOUT_MS = 120000;
 const PING_INTERVAL_MS = 500;
 const FAST_PING_INTERVAL_MS = 100;
 const FAST_PINGS = 5;
+/** Which picture this guest wants: sent this often until the host says it has it, then this often. */
+const PICTURE_UP_INTERVAL_MS = 300;
+const PICTURE_UP_REFRESH_MS = 5000;
 /** Refresh of an unchanged controller state; must stay well below the host's stale time. */
 const INPUT_REFRESH_MS = 40;
 /** A changed state is sent this many times in quick succession to survive packet loss. */
@@ -96,6 +99,13 @@ export class Session {
     this.assembler.nackDelayMs = 20;
     this.videoConfigId = 0;
     this.haveVideoConfig = false;
+    // Which picture this guest wants (setPicture), told until the host has it; what it gets
+    this.pictureChoice = options.picture !== undefined ? options.picture : P.PICTURE_AUTO;
+    this.pictureFlags = 0;
+    this.pictureDue = true;
+    this.pictureUpMs = 0;
+    /** What the host said last (P.readPicture), or null: an older host, the original. */
+    this.picture = null;
     this.haveAudio = false;
     this.lastAudioSeq = 0;
     this.voiceIn = new Map();
@@ -566,6 +576,27 @@ export class Session {
     this.send(new Uint8Array([P.PT.KeyframeRequest]));
   }
 
+  /**
+   * Which picture this guest wants (P.PICTURE_AUTO, _ORIGINAL, _SMALLER), and whether it cannot
+   * decode the original at all: told to the host until it says it has it.
+   */
+  setPicture(choice, cannotDecodeOriginal = this.pictureFlags !== 0) {
+    const flags = cannotDecodeOriginal ? P.PICTURE_CANNOT_DECODE_ORIGINAL : 0;
+    if (choice === this.pictureChoice && flags === this.pictureFlags) return;
+    this.pictureChoice = choice;
+    this.pictureFlags = flags;
+    this.pictureDue = true;
+    this.pictureUpMs = 0;
+  }
+
+  /** Until the host has it, often; then now and then, so that a lost change still arrives (coplay Client). */
+  sendPicture(now) {
+    const interval = this.pictureDue ? PICTURE_UP_INTERVAL_MS : PICTURE_UP_REFRESH_MS;
+    if (this.pictureUpMs && now - this.pictureUpMs < interval) return;
+    this.pictureUpMs = now;
+    this.send(P.pictureUpFrame(this.pictureChoice, this.pictureFlags));
+  }
+
   // ------------------------------------------------------------------ receiving
 
   onMessage(data) {
@@ -601,11 +632,26 @@ export class Session {
         if (payload.length < 3) break;
         const id = (payload[0] << 8) | payload[1];
         if (!id || (this.haveVideoConfig && id === this.videoConfigId)) break;
+        const otherStep = this.haveVideoConfig && P.configStep(id) !== P.configStep(this.videoConfigId);
         this.haveVideoConfig = true;
         this.videoConfigId = id;
-        // Frames encoded against the old parameter sets are of no use any more
-        this.assembler.reset();
-        if (this.h.onVideoConfig) this.h.onVideoConfig(payload.subarray(2));
+        // Frames encoded against the old parameter sets are of no use any more. Switched to another
+        // picture: its key frame comes right behind, nobody needs to ask for one.
+        if (this.picture && otherStep) this.assembler.resetForKeyOnItsWay(now);
+        else this.assembler.reset();
+        // A host that has pictures numbers each one apart: what still comes of the other is dropped
+        if (this.picture) this.assembler.step = P.configStep(id);
+        if (this.h.onVideoConfig) this.h.onVideoConfig(payload.subarray(2), P.configStep(id));
+        break;
+      }
+      case P.PT.Picture: {
+        const p = P.readPicture(payload);
+        if (!p) break;
+        const changed = JSON.stringify(p) !== JSON.stringify(this.picture);
+        if (!this.picture && this.haveVideoConfig) this.assembler.step = P.configStep(this.videoConfigId);
+        this.picture = p;
+        if (p.choice === ['auto', 'original', 'smaller'][this.pictureChoice]) this.pictureDue = false;
+        if (changed && this.h.onPicture) this.h.onPicture(p);
         break;
       }
       case P.PT.Video: {
@@ -820,6 +866,7 @@ export class Session {
     }
 
     this.resendMarks(now);
+    this.sendPicture(now);
 
     if (now - this.lastBlobPollMs >= 50) {
       this.lastBlobPollMs = now;

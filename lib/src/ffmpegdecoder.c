@@ -2,6 +2,7 @@
 #include <chiaki/ffmpegdecoder.h>
 #include <chiaki/time.h>
 #include <libavcodec/avcodec.h>
+#include <libavutil/hwcontext.h>
 #include <libavutil/pixdesc.h>
 #include <math.h>
 
@@ -131,6 +132,59 @@ CHIAKI_EXPORT void chiaki_ffmpeg_decoder_fini(ChiakiFfmpegDecoder *decoder)
 		av_buffer_unref(&decoder->hw_device_ctx);
 	chiaki_mutex_unlock(&decoder->mutex);
 	chiaki_mutex_fini(&decoder->mutex);
+}
+
+CHIAKI_EXPORT ChiakiErrorCode chiaki_ffmpeg_decoder_set_codec(ChiakiFfmpegDecoder *decoder, ChiakiCodec codec)
+{
+	const AVCodec *av_codec = avcodec_find_decoder(chiaki_codec_av_codec_id(codec));
+	if(!av_codec)
+	{
+		CHIAKI_LOGE(decoder->log, "%s Codec not available", chiaki_codec_name(codec));
+		return CHIAKI_ERR_UNKNOWN;
+	}
+	AVCodecContext *context = avcodec_alloc_context3(av_codec);
+	if(!context)
+		return CHIAKI_ERR_MEMORY;
+	chiaki_mutex_lock(&decoder->mutex);
+	enum AVPixelFormat hw_pix_fmt = AV_PIX_FMT_NONE;
+	if(decoder->hw_device_ctx)
+	{
+		const enum AVHWDeviceType type = ((AVHWDeviceContext *)decoder->hw_device_ctx->data)->type;
+		for(int i = 0;; i++)
+		{
+			const AVCodecHWConfig *config = avcodec_get_hw_config(av_codec, i);
+			if(!config)
+				break;
+			if(config->methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX && config->device_type == type)
+			{
+				hw_pix_fmt = config->pix_fmt;
+				break;
+			}
+		}
+		if(hw_pix_fmt != AV_PIX_FMT_NONE)
+			context->hw_device_ctx = av_buffer_ref(decoder->hw_device_ctx);
+		else
+			CHIAKI_LOGW(decoder->log, "The hardware decoder cannot decode %s: decoding it in software", chiaki_codec_name(codec));
+	}
+	context->framerate = decoder->synthetic_framerate;
+	context->pkt_timebase = decoder->synthetic_time_base;
+	context->time_base = decoder->synthetic_time_base;
+	if(avcodec_open2(context, av_codec, NULL) < 0)
+	{
+		chiaki_mutex_unlock(&decoder->mutex);
+		avcodec_free_context(&context);
+		CHIAKI_LOGE(decoder->log, "Failed to open codec context for %s", chiaki_codec_name(codec));
+		return CHIAKI_ERR_UNKNOWN;
+	}
+	avcodec_free_context(&decoder->codec_context);
+	decoder->codec_context = context;
+	decoder->av_codec = av_codec;
+	if(hw_pix_fmt != AV_PIX_FMT_NONE)
+		decoder->hw_pix_fmt = hw_pix_fmt;
+	decoder->hdr_enabled = codec == CHIAKI_CODEC_H265_HDR;
+	chiaki_mutex_unlock(&decoder->mutex);
+	CHIAKI_LOGI(decoder->log, "Decoding %s from now on", chiaki_codec_name(codec));
+	return CHIAKI_ERR_SUCCESS;
 }
 
 CHIAKI_EXPORT bool chiaki_ffmpeg_decoder_video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool frame_recovered, void *user)

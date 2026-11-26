@@ -626,6 +626,8 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 		// The app may end before the session is taken apart; the router is told all the same
 		connect(qApp, &QCoreApplication::aboutToQuit, this, [this] { CoPlayClosePorts(); });
 	}
+	// Guests may get a smaller picture this computer makes (streamsession_picture.cpp)
+	CoPlayPictureHost(config, callbacks, connect_info);
 	coplay->host = std::make_unique<coplay::Host>(config, callbacks);
 
 	// Each on a controller of their own only works for a game on this computer
@@ -1122,6 +1124,7 @@ void StreamSession::CoPlayStopHost()
 	CoPlayClosePorts();
 	if(!coplay->host)
 		return;
+	CoPlayPictureStop();
 	// Guests wait for a host that is getting its console back, or that keeps its room while the
 	// console sleeps or wakes, and leave one that is done
 	if(reconnect_wanted || keep_guests)
@@ -2557,7 +2560,9 @@ void StreamSession::CoPlayStartGuest()
 	};
 
 	coplay::ClientCallbacks callbacks;
-	callbacks.on_video_config = [feed_decoder](const uint8_t *data, size_t size) {
+	callbacks.on_video_config = [this, feed_decoder](const uint8_t *data, size_t size) {
+		// The host may switch us between its pictures, which may differ in codec
+		CoPlayGuestCodecFor(data, size);
 		feed_decoder(data, size, 0, false);
 	};
 	callbacks.on_video_frame = [this, feed_decoder](const coplay::AssembledFrame &frame) {
@@ -2788,6 +2793,7 @@ void StreamSession::CoPlayStartGuest()
 		CoPlayGuestLost(reason);
 	};
 	// Kept: a connection that replaces this one is started with the same
+	CoPlayPictureGuest(callbacks);
 	coplay->client_callbacks = callbacks;
 	coplay->client->SetTwitch(coplay_room_twitch.toStdString());
 	coplay->client->Start(callbacks);
@@ -2974,6 +2980,7 @@ void StreamSession::CoPlayRejoinFinished(const std::shared_ptr<CoPlayRejoin> &jo
 
 	// What was switched while we were away went to the old connection
 	client->SetWant(coplay->client->Want());
+	client->SetPicture(coplay->client->PictureWanted());
 	client->SetMedia(coplay->client->Media());
 	client->SetController(static_cast<coplay::ControllerKind>(coplay->own_controller.load()));
 	{

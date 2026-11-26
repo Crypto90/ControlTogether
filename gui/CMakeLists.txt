@@ -89,6 +89,10 @@ set(SOURCE_FILES
 	src/introsound.cpp
 	include/livestream.h
 	src/livestream.cpp
+	include/smallerpicture.h
+	src/smallerpicture.cpp
+	src/qmlmainwindow_smaller.cpp
+	src/streamsession_picture.cpp
 	include/livecontroller.h
 	src/livecontroller.cpp
 	include/keystore.h

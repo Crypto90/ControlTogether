@@ -120,6 +120,13 @@ void FrameAssembler::Reset()
 	recovered_pending = false;
 }
 
+void FrameAssembler::ResetForKeyOnItsWay(uint64_t now_ms)
+{
+	Reset();
+	keyframe_request_due = false;
+	last_keyframe_request_ms = now_ms;
+}
+
 void FrameAssembler::SetRttMs(uint32_t rtt)
 {
 	rtt_ms = rtt;
@@ -148,6 +155,8 @@ bool FrameAssembler::OnFragment(const VideoFragmentHeader &h, const uint8_t *dat
 		: h.total_size - static_cast<size_t>(h.frag_count - 1) * kVideoFragmentSize;
 	if(size != expected)
 		return false;
+	if(only_step >= 0 && static_cast<int>(FrameStep(h.frame_seq)) != only_step)
+		return true; // of the step it had before: of no use any more
 
 	stats.fragments++;
 

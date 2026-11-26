@@ -190,6 +190,12 @@ class QmlSettings : public QObject
     Q_PROPERTY(QString coplayMeetDefault READ coplayMeetDefault CONSTANT)
     Q_PROPERTY(bool coplayWebSupported READ coplayWebSupported CONSTANT)
     Q_PROPERTY(bool coplayWebGuests READ coplayWebGuests WRITE setCoplayWebGuests NOTIFY coplayChanged)
+    /** As a guest: 0 Auto, 1 the original picture, 2 the smaller one. */
+    Q_PROPERTY(int coplayPicture READ coplayPicture WRITE setCoplayPicture NOTIFY coplayChanged)
+    /** As a host: guests may get a smaller picture this computer encodes. */
+    Q_PROPERTY(bool coplayOfferSmaller READ coplayOfferSmaller WRITE setCoplayOfferSmaller NOTIFY coplayChanged)
+    /** The encoder on the graphics card that makes it ("h264_videotoolbox"); empty: in software. */
+    Q_PROPERTY(QString coplayPictureEncoder READ coplayPictureEncoder CONSTANT)
     Q_PROPERTY(bool coplayGuestsMaySleep READ coplayGuestsMaySleep WRITE setCoplayGuestsMaySleep NOTIFY coplayChanged)
     Q_PROPERTY(bool coplayKeepRoomAsleep READ coplayKeepRoomAsleep WRITE setCoplayKeepRoomAsleep NOTIFY coplayChanged)
     Q_PROPERTY(int coplayMaxGuests READ coplayMaxGuests WRITE setCoplayMaxGuests NOTIFY coplayChanged)
@@ -918,6 +924,11 @@ public:
     /** Whether this build can take them at all. */
     bool coplayWebSupported() const;
     bool coplayWebGuests() const;
+    int coplayPicture() const;
+    void setCoplayPicture(int choice);
+    bool coplayOfferSmaller() const;
+    void setCoplayOfferSmaller(bool offer);
+    QString coplayPictureEncoder() const;
     void setCoplayWebGuests(bool enabled);
     /** The page they open; empty is the built-in one. */
     QString coplayWebUrl() const;

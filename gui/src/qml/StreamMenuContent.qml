@@ -7,6 +7,7 @@ import QtQuick.Window
 import org.streetpea.chiaking
 
 import "controls" as C
+import "picturewords.js" as PictureWords
 
 // The stream menu (⌘O / Ctrl+O, or the controller combo), laid over the game picture:
 // the connection and the two ways out along the top, Play Together in a panel at the
@@ -46,6 +47,8 @@ FocusScope {
     readonly property bool padConnected: Chiaki.controllers.length > 0
     /** The game's picture shows on this computer: not controller only. */
     readonly property bool pictureShown: !!session && !session.pictureOff
+    /** Which picture the host sends this guest, and why, in the page's words (streamsession_picture.cpp). */
+    readonly property var hostPicture: PictureWords.pictureWords(guest ? session.coplayPicture : null)
 
     // ------------------------------------------------------------ where things go
 
@@ -499,6 +502,13 @@ FocusScope {
                     text: qsTr("%1 dropped").arg(Chiaki.window.droppedFrames)
                 }
 
+                // Which picture the host sends (a host that offers a choice says so)
+                C.Badge {
+                    visible: streamMenu.hostPicture.badge.length > 0
+                    tone: streamMenu.hostPicture.smaller ? "wait" : "neutral"
+                    text: streamMenu.hostPicture.badge
+                }
+
                 // Going live: on air (red), on its way (amber), or why it stopped
                 C.Badge {
                     readonly property var stats: Chiaki.live.stats
@@ -695,7 +705,8 @@ FocusScope {
         x: streamMenu.narrow ? streamMenu.margin : streamMenu.width - streamMenu.margin - width
         y: streamMenu.narrow ? topBar.y + topBar.height + 12 : streamMenu.margin
         width: streamMenu.panelWidth
-        readonly property int room: Math.max(120, (streamMenu.narrow ? dock.y - 12 : streamMenu.height - streamMenu.margin) - y)
+        readonly property int room: Math.max(120, (streamMenu.narrow ? dock.y - 12 - (pictureLine.visible ? pictureLine.height + 6 : 0)
+            : streamMenu.height - streamMenu.margin) - y)
         height: active ? room : Math.min(room, wantedHeight)
         tileColumns: Math.max(2, Math.floor((width - 2 * inset + 8) / 168))
         opacity: streamMenu.reveal
@@ -703,6 +714,22 @@ FocusScope {
         onChatRequested: streamMenu.chatRequested()
         onFriendsRequested: streamMenu.friendsRequested()
         onVoiceSettingsRequested: streamMenu.voiceSettingsRequested()
+    }
+
+    // ------------------------------------------------------------ which picture from the host, and why
+
+    Label {
+        id: pictureLine
+        visible: streamMenu.hostPicture.line.length > 0
+        x: streamMenu.margin + 6
+        y: (madeBy.visible ? madeBy.y : dock.y) - height - 6
+        width: Math.min(implicitWidth, dock.room - 12)
+        elide: Text.ElideRight
+        opacity: 0.9 * streamMenu.reveal
+        font.pixelSize: 12
+        font.weight: Font.Bold
+        color: C.Theme.text
+        text: streamMenu.hostPicture.line
     }
 
     // ------------------------------------------------------------ who makes this, quietly above the dock
@@ -754,6 +781,7 @@ FocusScope {
             /** The width of the dock on one line, with the lines between the groups. */
             readonly property real lineWidth: soundGroup.implicitWidth + pictureGroup.implicitWidth
                 + (zoomGroup.visible ? zoomGroup.implicitWidth + spacing : 0)
+                + (hostPictureGroup.visible ? hostPictureGroup.implicitWidth + spacing : 0)
                 + qualityGroup.implicitWidth + moreGroup.implicitWidth + 3 * 3 + 6 * spacing
             /** It wraps: no lines between the groups then. */
             readonly property bool wrapped: lineWidth > width + 0.5
@@ -855,6 +883,25 @@ FocusScope {
                         if (z === -1)
                             return qsTr("No black bars");
                         return (z >= 0 ? z + 1 : z).toFixed(2) + " ×";
+                    }
+                }
+            }
+
+            // Which picture the host sends: Auto, its console's own, or a smaller one it makes
+            Row {
+                id: hostPictureGroup
+                visible: streamMenu.hostPicture.offered
+
+                C.Segmented {
+                    implicitHeight: 36
+                    Accessible.name: qsTr("Picture from the host")
+                    Accessible.description: qsTr("Auto takes the original while your connection carries it")
+                    model: PictureWords.PICTURE_CHOICES
+                    currentIndex: Chiaki.settings.coplayPicture
+                    onActivated: (index) => {
+                        Chiaki.settings.coplayPicture = index;
+                        if (streamMenu.session)
+                            streamMenu.session.setCoPlayPictureChoice(index);
                     }
                 }
             }

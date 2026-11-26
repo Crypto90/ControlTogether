@@ -388,6 +388,29 @@ Item {
                     }
                 }
 
+                // Which picture the host sends (a host that offers a choice says so), as on the page
+                Label {
+                    id: hostPictureStat
+                    readonly property var picture: Chiaki.session && Chiaki.session.coplayGuest ? Chiaki.session.coplayPicture : ({})
+                    readonly property var format: picture.step === "smaller" ? picture.smaller : picture.original
+                    Layout.alignment: Qt.AlignRight
+                    visible: !!picture.step
+                    text: picture.step === "smaller" ? qsTr("smaller picture") : qsTr("original picture")
+                    font.pixelSize: 15
+
+                    Label {
+                        anchors {
+                            right: parent.left
+                            baseline: parent.baseline
+                            rightMargin: 5
+                        }
+                        text: hostPictureStat.format && hostPictureStat.format.height ? hostPictureStat.format.height + "p" : "–"
+                        font.bold: true
+                        color: "#90caf9"
+                        font.pixelSize: 18
+                    }
+                }
+
                 Label {
                     Layout.alignment: Qt.AlignRight
                     text: qsTr("queue depth avg")

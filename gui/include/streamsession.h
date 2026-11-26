@@ -72,6 +72,7 @@ class PcPortal;
 class VirtualPads;
 namespace coplay { class GameComputerClient; struct GcStatus; struct PadState; }
 namespace coplay { class Client; class Host; struct ClientConfig; enum class DisconnectReason; struct ChatMessage; struct ChatEmbed; struct BlobRef; struct ChatMarks; }
+namespace coplay { struct HostConfig; struct HostCallbacks; struct ClientCallbacks; }
 struct CoPlayState;
 struct CoPlayChatState;
 struct CoPlayRejoin;
@@ -180,6 +181,8 @@ class SdeckHapticsWorker;
 		QString coplay_rooms_server;
 		/** Let friends in who join from a web browser, and the page they open (empty: the built-in one). */
 		bool coplay_web_guests = true;
+		/** Guests may get a smaller picture this computer encodes (coplay::HostConfig::offer_smaller). */
+		bool coplay_offer_smaller = false;
 		QString coplay_web_url;
 		/** 0 = the port above the sharing port, -1 = any free one for each browser. */
 		int coplay_web_port = 0;
@@ -363,6 +366,12 @@ class StreamSession : public QObject
 	Q_PROPERTY(int coplayChatUnread READ GetCoPlayChatUnread NOTIFY CoPlayChatChanged)
 	/** An unread message mentions this player ("@" and their name). */
 	Q_PROPERTY(bool coplayChatMentioned READ GetCoPlayChatMentioned NOTIFY CoPlayChatChanged)
+	/**
+	 * Which picture (streamsession_picture.cpp). A guest: what the host said, as the page reads it
+	 * (choice, step, target, reason, offered, retryMs, original, smaller); empty from a host without
+	 * a choice. A host: offered, running, encoder, guests (on the smaller one), width, height, kbps.
+	 */
+	Q_PROPERTY(QVariantMap coplayPicture READ GetCoPlayPicture NOTIFY CoPlayChanged)
 
 	private:
 		SessionLog log;
@@ -675,6 +684,18 @@ class StreamSession : public QObject
 		void CoPlayOnChatImage(const coplay::BlobRef &ref);
 		/** The connection to the host, whichever it is right now (see joining again). */
 		std::shared_ptr<coplay::Client> CoPlayClient() const;
+		// Pictures: the original and the smaller one (streamsession_picture.cpp)
+		void CoPlayPictureHost(coplay::HostConfig &config, coplay::HostCallbacks &callbacks, const StreamSessionConnectInfo &connect_info);
+		void CoPlaySmallerWanted(bool wanted);
+		void CoPlayPictureStop();
+		void CoPlayPictureGuest(coplay::ClientCallbacks &callbacks);
+		/** A guest: the decoder follows the codec of the parameter sets the host sends. */
+		void CoPlayGuestCodecFor(const uint8_t *config, size_t size);
+		/** A guest: what the host said of its picture last, as coplayPicture shows it; empty before. */
+		QVariantMap coplay_picture;
+		/** A guest: the codec the decoder decodes now (ChiakiCodec), and the one of the original picture. */
+		std::atomic<int> coplay_decoder_codec{-1};
+		int coplay_original_codec = 0;
 		/** The sharing side, if we share. */
 		coplay::Host *CoPlayHost() const;
 		/** The name the others know us by. */
@@ -804,6 +825,11 @@ class StreamSession : public QObject
 		QVariantList GetCoPlayPlayers() const;
 		int GetCoPlayMixMode() const;
 		QVariantMap GetCoPlayControl() const;
+		QVariantMap GetCoPlayPicture() const;
+		/** A guest: Auto (0), the original (1) or the smaller picture (2), from now on. */
+		Q_INVOKABLE void setCoPlayPictureChoice(int choice);
+		/** A host: whether guests may get the smaller picture, from now on. */
+		Q_INVOKABLE void setCoPlayOfferSmaller(bool offer);
 		QString GetCoPlayRoomLink() const;
 		/** The host's choices about who plays, applied to the session. */
 		void CoPlayApplyControl(const QVariantMap &choices);

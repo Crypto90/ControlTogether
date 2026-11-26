@@ -19,6 +19,7 @@
 #include "media.h"
 #include "meet.h"
 #include "mixer.h"
+#include "picture.h"
 #include "protocol.h"
 #include "relay.h"
 #include "socket.h"
@@ -104,6 +105,13 @@ struct HostConfig
 	bool relay_fallback = false;
 	/** With relay_fallback: how long a relay that does not answer at the start is waited for. */
 	uint32_t relay_fallback_ms = 10000;
+	/**
+	 * Guests may get a smaller picture that this computer encodes (PictureStep::Smaller), see
+	 * Host::SetOfferSmaller(). Off: everybody gets the console's picture as it is.
+	 */
+	bool offer_smaller = false;
+	/** Auto's thresholds for every guest that leaves the choice of picture to the host. */
+	AutoPicture::Config auto_picture;
 };
 
 /** How friends elsewhere can reach this host, as far as the host can tell. */
@@ -164,6 +172,10 @@ struct GuestInfo
 	bool key_mouse = false;
 	/** Its supporter key is valid (supporter.h). */
 	bool supporter = false;
+	/** The picture it gets, and why; picture_known: its app can choose (it sent PictureUp). */
+	PictureStep picture = PictureStep::Original;
+	PictureReason picture_reason = PictureReason::Chosen;
+	bool picture_known = false;
 };
 
 /** What a guest's mouse and keyboard did since its last packet (Host::SetGuestKeyMouse). */
@@ -223,6 +235,14 @@ struct HostCallbacks
 	 * for each guest; a lower bitrate for the session is what helps.
 	 */
 	std::function<void(uint8_t slot, const std::string &name)> on_guest_behind;
+	/**
+	 * The smaller picture is wanted (a guest gets it, or is about to): start encoding it and hand
+	 * it over with Host::PushSmallerVideo(), at Host::SmallerFormat(); or nobody wants it any more:
+	 * stop. One encode for all guests that get it.
+	 */
+	std::function<void(bool wanted)> on_smaller_wanted;
+	/** A guest needs a key frame of the smaller picture. */
+	std::function<void()> on_smaller_keyframe_needed;
 	std::function<void(const std::string &)> on_log;
 };
 
@@ -257,6 +277,26 @@ class Host
 
 		/** One buffer exactly as the console's video receiver delivers it. */
 		void PushVideo(const uint8_t *data, size_t size, int32_t frames_lost, bool recovered);
+		/**
+		 * One access unit of the smaller picture (H.264, Annex B), as an encoder gives it: the
+		 * parameter sets on their own first, as the console sends them, then the frames.
+		 */
+		void PushSmallerVideo(const uint8_t *data, size_t size);
+		/**
+		 * Whether guests may get the smaller picture. Off: everybody gets the original, and guests
+		 * that asked for the smaller one are told that the host does not offer it.
+		 */
+		void SetOfferSmaller(bool offer);
+		bool OfferSmaller();
+		/**
+		 * The smaller picture cannot be made (no encoder, no picture to encode): guests that want it
+		 * get the original, and are told so. It is asked for again after a minute.
+		 */
+		void SmallerUnavailable(const std::string &why);
+		/** The smaller picture as the guests get it: its size for this stream (SmallerPictureSize()), H.264. */
+		PictureFormat SmallerFormat();
+		/** Whether a guest gets the smaller picture or is about to (HostCallbacks::on_smaller_wanted). */
+		bool SmallerWanted();
 		/** One Opus frame. */
 		void PushAudio(const uint8_t *data, size_t size);
 		/** One frame of raw haptics PCM. */
@@ -511,6 +551,20 @@ class Host
 			/** The number of the last ControlUp acted on. */
 			bool have_control_seq = false;
 			uint16_t last_control_seq = 0;
+			// Its picture. Older apps never say what they want: the original, always.
+			bool picture_known = false;
+			PictureRequest picture_request;
+			/** What it gets now, and what it gets from the next key frame of that step on. */
+			PictureStep step = PictureStep::Original;
+			PictureStep target = PictureStep::Original;
+			PictureReason picture_reason = PictureReason::Chosen;
+			AutoPicture auto_picture;
+			/** What it was told last (Picture), and when. */
+			PictureState picture_sent;
+			uint64_t picture_sent_ms = 0;
+			bool picture_dirty = false;
+			/** Its picture started over and Auto has heard of it; again only after a key frame reached it. */
+			bool restart_counted = true;
 		};
 
 		/** Things to do once the lock is released. */
@@ -530,6 +584,10 @@ class Host
 			uint8_t sleep_slot = 0;
 			std::string sleep_name;
 			std::vector<std::string> logs;
+			/** A key frame of the smaller picture is needed; the smaller picture is wanted, or no longer. */
+			bool smaller_keyframe_needed = false;
+			bool smaller_wanted_changed = false;
+			bool smaller_wanted = false;
 			/** Guests in a browser that keep falling behind: slot and name. */
 			std::vector<std::pair<uint8_t, std::string>> behind;
 			std::vector<std::pair<uint8_t, std::vector<uint8_t>>> voice; // slot, Opus frame
@@ -624,9 +682,18 @@ class Host
 		void SendState(Guest &g, uint64_t now_ms);
 		void BroadcastState(uint64_t now_ms);
 		void SendVideoConfig(Guest &g);
+		/** One buffer of a step's picture, to the guests that get that step (and those switching to it at a key frame). */
+		void PushStepVideo(PictureStep step, const uint8_t *data, size_t size, int32_t frames_lost, bool recovered);
+		/** Which picture a guest is to get, by its choice, Auto and what the host offers; asks for the key frame a switch needs. */
+		void UpdatePicture(Guest &g, uint64_t now_ms, Deferred &d);
+		PictureState BuildPicture(Guest &g, uint64_t now_ms);
+		void TickPictures(uint64_t now_ms, Deferred &d);
 		void SendBye(Guest &g, ByeReason reason);
 		void RemoveGuest(uint32_t conn_id, Deferred &d, const std::string &why);
-		void RequestKeyframe(uint64_t now_ms, Deferred &d);
+		/** A key frame of one step: the console's, or the host's own encoder's. */
+		void RequestKeyframe(PictureStep step, uint64_t now_ms, Deferred &d);
+		/** The key frame this guest needs: of the step it is switching to, else of its own. */
+		void RequestKeyframeFor(Guest &g, uint64_t now_ms, Deferred &d);
 		void UpdateControl(uint64_t now_ms, Deferred &d);
 		/** What a guest may press: everything, nothing, or everything but PS and Share. */
 		InputMask GuestMask(const Guest &g) const;
@@ -727,17 +794,29 @@ class Host
 		uint32_t state_seq = 1;
 		uint64_t fast_state_until_ms = 0;
 
-		std::vector<uint8_t> video_config;
-		uint16_t video_config_id = 0;
-		FrameCache cache;
-		uint32_t next_frame_seq = 1;
+		/** One picture the guests can get (PictureStep): its parameter sets, frames and key frame requests. */
+		struct StepVideo
+		{
+			std::vector<uint8_t> config;
+			uint16_t config_id = 0;
+			FrameCache cache;
+			uint32_t next_seq = 1;
+			uint64_t last_keyframe_request_ms = 0;
+			bool keyframe_pending = false;
+			bool keyframe_outstanding = false;
+		};
+		StepVideo steps[kPictureSteps];
+		bool offer_smaller = false;
+		/** Somebody gets the smaller picture or is about to; since when, and whether a frame of it came since. */
+		bool smaller_wanted = false;
+		uint64_t smaller_wanted_ms = 0;
+		bool smaller_frames = false;
+		/** Not 0: the smaller picture cannot be made; asked for again from then on. */
+		uint64_t smaller_unavailable_until_ms = 0;
 		uint32_t audio_seq = 0;
 		uint32_t haptics_seq = 0;
 		uint32_t voice_seq = 0;
 		uint32_t cam_seq = 0;
-		uint64_t last_keyframe_request_ms = 0;
-		bool keyframe_pending = false;
-		bool keyframe_outstanding = false;
 
 		BlobStore blobs;
 		BlobRef own_avatar;
