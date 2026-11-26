@@ -13,14 +13,14 @@ C.SettingsPage {
     title: qsTr("Game computer")
     description: qsTr("Let your other computers play on this one, like on a console: its screen and sound, and controllers for up to four players, also with friends.")
 
-    readonly property QtObject gc: Chiaki.thisComputer
-    readonly property var status: gc ? gc.status : ({})
-    readonly property bool known: gc ? gc.known : false
-    readonly property bool on: gc ? gc.enabled : false
+    readonly property QtObject thisPc: Chiaki.thisComputer
+    readonly property var status: thisPc ? thisPc.status : ({})
+    readonly property bool known: thisPc ? thisPc.known : false
+    readonly property bool on: thisPc ? thisPc.enabled : false
     readonly property bool runs: !!status.runs
     readonly property var apps: status.apps || []
 
-    Component.onCompleted: if (page.gc) page.gc.refresh()
+    Component.onCompleted: if (page.thisPc) page.thisPc.refresh()
 
     /** For a link to another page: the settings window does it (SettingsView.openPage). */
     function openPage(key, rowTitle, byKeys) {
@@ -45,7 +45,7 @@ C.SettingsPage {
 
         C.SettingsRow {
             title: qsTr("Use this computer as a game computer")
-            subtitle: !page.gc || !page.gc.available ? qsTr("psrpt-host, the game computer, does not come with this copy of the app.")
+            subtitle: !page.thisPc || !page.thisPc.available ? qsTr("psrpt-host, the game computer, does not come with this copy of the app.")
                       : !page.known ? qsTr("Asking psrpt-host…")
                       : page.on && page.runs ? qsTr("On. It runs in the background, also when this app is closed, and starts with your login. Your other computers show it on their start page.")
                       : page.on ? qsTr("On, but it does not run right now. It starts with your next login, or switch it off and on.")
@@ -55,17 +55,17 @@ C.SettingsPage {
 
             C.Toggle {
                 Accessible.name: qsTr("Use this computer as a game computer")
-                enabled: !!page.gc && page.gc.available && page.known && !page.gc.busy
+                enabled: !!page.thisPc && page.thisPc.available && page.known && !page.thisPc.busy
                 checked: page.on
-                onToggled: page.gc.setEnabled(checked)
+                onToggled: page.thisPc.setEnabled(checked)
             }
         }
 
         C.SettingsRow {
-            visible: !!page.gc && page.gc.message.length > 0
+            visible: !!page.thisPc && page.thisPc.message.length > 0
             sub: true
-            title: page.gc && page.gc.busy ? qsTr("Working on it…") : qsTr("What psrpt-host says")
-            subtitle: page.gc ? page.gc.message : ""
+            title: page.thisPc && page.thisPc.busy ? qsTr("Working on it…") : qsTr("What psrpt-host says")
+            subtitle: page.thisPc ? page.thisPc.message : ""
             textMinimum: 200
         }
 
@@ -119,7 +119,7 @@ C.SettingsPage {
                 small: true
                 iconName: "copy"
                 text: qsTr("Copy the command")
-                onClicked: page.gc.copy(page.status.controllersFix)
+                onClicked: page.thisPc.copy(page.status.controllersFix)
             }
         }
 
@@ -157,10 +157,10 @@ C.SettingsPage {
                     small: true
                     iconName: "trash"
                     text: qsTr("Remove")
-                    enabled: !page.gc.busy
+                    enabled: !page.thisPc.busy
                     onClicked: root.showConfirmDialog(qsTr("Remove %1?").arg(modelData.name || qsTr("this app")),
                         qsTr("It can no longer play on this computer, until it pairs again with a new PIN."),
-                        () => page.gc.removeApp(index), null,
+                        () => page.thisPc.removeApp(index), null,
                         { kind: "danger", icon: "remove-person", kicker: qsTr("Game computer"), yes: qsTr("Remove"), no: qsTr("Cancel") })
                 }
             }
@@ -182,44 +182,44 @@ C.SettingsPage {
             C.Toggle {
                 visible: !!page.status.updatesItself
                 Accessible.name: qsTr("Updates itself")
-                enabled: !page.gc.busy
+                enabled: !page.thisPc.busy
                 checked: !!page.status.updates
-                onToggled: page.gc.setUpdates(checked)
+                onToggled: page.thisPc.setUpdates(checked)
             }
         }
     }
 
     C.SettingsGroup {
-        visible: !!page.gc && page.gc.available
+        visible: !!page.thisPc && page.thisPc.available
         title: qsTr("Found by your other computers")
 
         C.SettingsRow {
             title: qsTr("Say that the app is open here")
-            subtitle: (page.gc && page.gc.system === "linux"
+            subtitle: (page.thisPc && page.thisPc.system === "linux"
                        ? qsTr("While this computer is no game computer, your other computers see that the app is open here, and how to make it one.")
                        : qsTr("While this computer is no game computer, your other computers see that the app is open here, and how to make it one. Your firewall may ask about it once."))
-                      + (page.gc && page.gc.answering ? " " + qsTr("Answering now.") : "")
+                      + (page.thisPc && page.thisPc.answering ? " " + qsTr("Answering now.") : "")
             keywords: qsTr("found discovery network answer search other computers")
             textMinimum: 200
 
             C.Toggle {
                 Accessible.name: qsTr("Say that the app is open here")
-                checked: !!page.gc && page.gc.answerSearches
-                onToggled: page.gc.answerSearches = checked
+                checked: !!page.thisPc && page.thisPc.answerSearches
+                onToggled: page.thisPc.answerSearches = checked
             }
         }
 
         C.SettingsRow {
             sub: true
             title: qsTr("Without the app")
-            subtitle: qsTr("On SteamOS and Linux, one command in a terminal (on a Steam Deck: Konsole) makes a computer a game computer without the app: %1").arg(page.gc ? page.gc.installCommand : "")
+            subtitle: qsTr("On SteamOS and Linux, one command in a terminal (on a Steam Deck: Konsole) makes a computer a game computer without the app: %1").arg(page.thisPc ? page.thisPc.installCommand : "")
             textMinimum: 200
 
             C.PillButton {
                 small: true
                 iconName: "copy"
                 text: qsTr("Copy the command")
-                onClicked: page.gc.copy(page.gc.installCommand)
+                onClicked: page.thisPc.copy(page.thisPc.installCommand)
             }
         }
     }
