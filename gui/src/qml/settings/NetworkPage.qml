@@ -355,8 +355,8 @@ C.SettingsPage {
                         small: true
                         kind: "danger"
                         text: qsTr("New invites…")
-                        onClicked: root.showConfirmDialog(qsTr("New invites"),
-                            qsTr("Invites you handed out before stop working. Make new ones?"),
+                        onClicked: root.showConfirmDialog(qsTr("Make new invites?"),
+                            qsTr("Invites you handed out before stop working."),
                             () => {
                                 // A private session that runs takes the new key at once (the stream menu does the same)
                                 const s = Chiaki.session;
@@ -364,7 +364,8 @@ C.SettingsPage {
                                     s.coplayNewInvite();
                                 else
                                     Chiaki.settings.coplayNewKey();
-                            })
+                            }, null,
+                            { kind: "danger", icon: "link", kicker: qsTr("Network & invites"), yes: qsTr("Make new invites"), no: qsTr("Cancel") })
                     }
                 }
             }
@@ -438,9 +439,10 @@ C.SettingsPage {
                         small: true
                         kind: "danger"
                         text: qsTr("New key…")
-                        onClicked: root.showConfirmDialog(qsTr("New key"),
-                            qsTr("Programs that have the old key cannot run your sessions any more. Make a new one?"),
-                            () => Chiaki.settings.newAutomationToken())
+                        onClicked: root.showConfirmDialog(qsTr("Make a new key?"),
+                            qsTr("Programs that have the old key cannot run your sessions any more."),
+                            () => Chiaki.settings.newAutomationToken(), null,
+                            { kind: "danger", icon: "key", kicker: qsTr("Automation"), yes: qsTr("Make a new key"), no: qsTr("Cancel") })
                     }
                 }
             }

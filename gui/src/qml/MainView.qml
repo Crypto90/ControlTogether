@@ -97,11 +97,13 @@ Pane {
         {
             root.initialAsk = true;
             if(Chiaki.settings.addSteamShortcutAsk && (typeof Chiaki.createSteamShortcut === "function"))
-                root.showRemindDialog(qsTr("Official Steam artwork + controller layout"), qsTr("Would you like to either create a new non-Steam game for PSRemotePlayTogether\nor update an existing non-Steam game with the official artwork and controller layout?") + "\n\n" + qsTr("(Note: If you select no now and want to do this later, click the button or press L3 from the main menu.)"), false, () => root.showSteamShortcutDialog(true));
+                root.showRemindDialog(qsTr("Add it to Steam?"), qsTr("A non-Steam game for PSRemotePlayTogether with the official artwork and controller layout: a new one, or an existing one updated."),
+                    false, () => root.showSteamShortcutDialog(true),
+                    { kicker: qsTr("Steam"), icon: "gamepad", yes: qsTr("Set it up"), later: qsTr("Later: the Steam button on the start page, or L3 there.") });
             else if(Chiaki.settings.remotePlayAsk)
             {
                 if(!Chiaki.settings.psnRefreshToken || !Chiaki.settings.psnAuthToken || !Chiaki.settings.psnAuthTokenExpiry || !Chiaki.settings.psnAccountId)
-                    root.showRemindDialog(qsTr("Remote Play via PSN"), qsTr("Would you like to connect to PSN?\nThis enables:\n- Automatic registration\n- Playing outside of your home network without port forwarding?") + "\n\n" + qsTr("(If you say no now and want it later: Settings › Away from home (PSN).)"), true, () => root.showPSNTokenDialog(false));
+                    root.showPsnReminder();
                 else
                     Chiaki.settings.remotePlayAsk = false;
             }
@@ -115,7 +117,8 @@ Pane {
     Keys.onReturnPressed: if (hostsView.currentItem) hostsView.currentItem.connectToHost()
     Keys.onYesPressed: if (hostsView.currentItem) hostsView.currentItem.wakeUpHost()
     Keys.onNoPressed: if (hostsView.currentItem) hostsView.currentItem.deleteHost()
-    Keys.onEscapePressed: root.showConfirmDialog(qsTr("Quit"), qsTr("Are you sure you want to quit?"), () => Qt.quit())
+    Keys.onEscapePressed: root.showConfirmDialog(qsTr("Quit the app?"), "", () => Qt.quit(), null,
+        { kind: "neutral", icon: "power", kicker: qsTr("PSRemotePlayTogether"), yes: qsTr("Quit"), no: qsTr("Stay"), size: "small" })
     Keys.onPressed: (event) => {
         if (event.modifiers)
             return;
@@ -1410,11 +1413,14 @@ Pane {
 
                             function deleteHost() {
                                 if (isGameComputer)
-                                    root.showConfirmDialog(qsTr("Forget game computer"), qsTr("Forget %1? To play on it again, pair it again with the PIN it shows.").arg(modelData.name), () => {Chiaki.deleteHost(index)});
+                                    root.showConfirmDialog(qsTr("Forget %1?").arg(modelData.name), qsTr("To play on it again, pair it again with the PIN it shows."), () => {Chiaki.deleteHost(index)}, null,
+                                        { kind: "danger", icon: "monitor", kicker: qsTr("Game computer"), yes: qsTr("Forget"), no: qsTr("Cancel") });
                                 else if (modelData.manual)
-                                    root.showConfirmDialog(qsTr("Delete Console"), qsTr("Are you sure you want to delete this console?"), () => {Chiaki.deleteHost(index)});
+                                    root.showConfirmDialog(qsTr("Delete this console?"), qsTr("It goes from the start page. To play on it again, add it again by its address."), () => {Chiaki.deleteHost(index)}, null,
+                                        { kind: "danger", kicker: qsTr("Your consoles"), yes: qsTr("Delete"), no: qsTr("Cancel") });
                                 else if (modelData.discovered && !modelData.registered)
-                                    root.showConfirmDialog(qsTr("Hide Console"), qsTr("Are you sure you want to hide this console?") + "\n\n" + qsTr("You can show it again under Settings › Your consoles › Hidden from the start page."), () => Chiaki.hideHost(modelData.mac, modelData.name));
+                                    root.showConfirmDialog(qsTr("Hide this console?"), qsTr("You can show it again under Settings › Your consoles › Hidden from the start page."), () => Chiaki.hideHost(modelData.mac, modelData.name), null,
+                                        { kind: "neutral", icon: "eye", kicker: qsTr("Your consoles"), yes: qsTr("Hide"), no: qsTr("Cancel") });
                             }
 
                             function setConsolePin() {

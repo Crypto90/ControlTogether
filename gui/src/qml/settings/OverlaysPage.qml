@@ -312,9 +312,9 @@ C.SettingsPage {
                 danger: true
                 text: qsTr("Delete…")
                 enabled: presetRow.names.length > 1
-                onTriggered: root.showConfirmDialog(qsTr("Delete the preset"),
-                    qsTr("Delete the preset “%1”?").arg(presetRow.current),
-                    () => presetRow.group.removePreset())
+                onTriggered: root.showConfirmDialog(qsTr("Delete the preset “%1”?").arg(presetRow.current), "",
+                    () => presetRow.group.removePreset(), null,
+                    { kind: "danger", kicker: qsTr("Overlays & OBS"), yes: qsTr("Delete"), no: qsTr("Cancel"), size: "small" })
             }
 
             QQC.MenuSeparator {
@@ -331,9 +331,10 @@ C.SettingsPage {
             MenuEntry {
                 iconName: "refresh"
                 text: qsTr("Start over with the built-in presets…")
-                onTriggered: root.showConfirmDialog(qsTr("Start over"),
-                    qsTr("Throw all presets away, your own ones too, and start over with the built-in ones?"),
-                    () => presetRow.group.resetAll())
+                onTriggered: root.showConfirmDialog(qsTr("Start over with the built-in presets?"),
+                    qsTr("All presets are thrown away, your own ones too."),
+                    () => presetRow.group.resetAll(), null,
+                    { kind: "danger", icon: "refresh", kicker: qsTr("Overlays & OBS"), yes: qsTr("Start over"), no: qsTr("Cancel") })
             }
         }
     }

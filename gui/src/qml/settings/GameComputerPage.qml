@@ -160,7 +160,8 @@ C.SettingsPage {
                     enabled: !page.gc.busy
                     onClicked: root.showConfirmDialog(qsTr("Remove %1?").arg(modelData.name || qsTr("this app")),
                         qsTr("It can no longer play on this computer, until it pairs again with a new PIN."),
-                        () => page.gc.removeApp(index))
+                        () => page.gc.removeApp(index), null,
+                        { kind: "danger", icon: "remove-person", kicker: qsTr("Game computer"), yes: qsTr("Remove"), no: qsTr("Cancel") })
                 }
             }
         }

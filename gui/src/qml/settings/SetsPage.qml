@@ -82,7 +82,7 @@ C.SettingsPage {
         const index = row.index;
         renaming = "";
         if (!Chiaki.settings.renameProfile(from, to))
-            root.showConfirmDialog(qsTr("Rename set"), qsTr("The set “%1” could not be renamed.").arg(from), () => {});
+            root.showInfoDialog(qsTr("Not renamed"), qsTr("The set “%1” could not be renamed.").arg(from), { kind: "warning", kicker: qsTr("Sets") });
         if (byKeys)
             refocusRow(index, newButton);
     }
@@ -356,13 +356,14 @@ C.SettingsPage {
                             const byKeys = visualFocus;
                             const index = setRow.index;
                             const name = setRow.modelData;
-                            root.showConfirmDialog(qsTr("Delete set"),
-                                qsTr("Delete the set “%1”? Its settings, consoles and PSN login go with it.").arg(name),
+                            root.showConfirmDialog(qsTr("Delete the set “%1”?").arg(name),
+                                qsTr("Its settings, consoles and PSN login go with it."),
                                 () => {
                                     Chiaki.settings.deleteProfile(name);
                                     if (byKeys)
                                         page.refocusRow(index, newButton);
-                                });
+                                }, null,
+                                { kind: "danger", kicker: qsTr("Sets"), yes: qsTr("Delete"), no: qsTr("Cancel") });
                         }
                     }
                 }

@@ -70,13 +70,14 @@ C.SettingsPage {
 
     /** A change that needs a new start: asks first, then changes it and restarts the app. */
     function changeAndRestart(change) {
-        root.showConfirmDialog(qsTr("Restart"),
-            qsTr("This change needs a new start of PSRemotePlayTogether. Restart now?"),
+        root.showConfirmDialog(qsTr("Restart PSRemotePlayTogether?"),
+            qsTr("This change needs a new start of the app."),
             () => {
                 change();
                 if (Chiaki.settings.restartApplication())
                     Qt.quit();
-            });
+            }, null,
+            { kind: "neutral", icon: "refresh", kicker: qsTr("Picture"), yes: qsTr("Restart now"), no: qsTr("Cancel") });
     }
 
     /** One choice of "Your screen": its name over its list. */

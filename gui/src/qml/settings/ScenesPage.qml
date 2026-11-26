@@ -1200,7 +1200,8 @@ C.SettingsPage {
                 enabled: !Chiaki.settings.releaseBusy
                 onClicked: root.showConfirmDialog(qsTr("Remove this computer from your purchases?"),
                     qsTr("It gives up its place on every code redeemed here, and a supporter key from a membership goes from it. The looks stay installed here, without updates. Redeeming the code again takes a place back, if one is free."),
-                    () => Chiaki.settings.releasePurchases())
+                    () => Chiaki.settings.releasePurchases(), null,
+                    { kind: "danger", icon: "remove-person", kicker: qsTr("Bought on Ko-fi"), yes: qsTr("Remove"), no: qsTr("Cancel") })
             }
         }
 
