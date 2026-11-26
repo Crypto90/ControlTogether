@@ -592,15 +592,15 @@ check('a membership notes how many days its last payment was for: a month, a yea
 // stay; the day each id was added noted beside it (the website's admin panel shows it)
 $dates = (string) @file_get_contents($work . '/revoked.txt.dates');
 check('"revoke" notes the day it withdrew the id', strpos($dates, $id1 . ' ' . gmdate('Y-m-d') . "\n") !== false, $dates);
-[$list] = $lib('return psrpt_looks_revoked($in[0]);', [$work . '/revoked.txt']);
-check('the withdrawn ids in the file\'s order, with their days where known', $list === ['00000000000000ff' => '', $id1 => gmdate('Y-m-d')], $list);
+[$revoked_ids] = $lib('return psrpt_looks_revoked($in[0]);', [$work . '/revoked.txt']);
+check('the withdrawn ids in the file\'s order, with their days where known', $revoked_ids === ['00000000000000ff' => '', $id1 => gmdate('Y-m-d')], $revoked_ids);
 file_put_contents($work . '/revoked.txt', "# withdrawn by hand\n", FILE_APPEND);
 [$ok] = $lib('return psrpt_looks_revoked_change($in[0], ["c3c3c3c3c3c3c3c3", "c3c3c3c3c3c3c3c3", "not an id", $in[1]], ["00000000000000ff"], time());', [$work . '/revoked.txt', $id1]);
 $text = (string) file_get_contents($work . '/revoked.txt');
 check('ids added once, one taken out, the other lines as they were', $ok === true && $text === $id1 . "\n# withdrawn by hand\nc3c3c3c3c3c3c3c3\n", $text);
-[$list] = $lib('return psrpt_looks_revoked($in[0]);', [$work . '/revoked.txt']);
-check('a new id with today, the one taken out without its day', $list === [$id1 => gmdate('Y-m-d'), 'c3c3c3c3c3c3c3c3' => gmdate('Y-m-d')]
-    && strpos((string) file_get_contents($work . '/revoked.txt.dates'), '00000000000000ff') === false, $list);
+[$revoked_ids] = $lib('return psrpt_looks_revoked($in[0]);', [$work . '/revoked.txt']);
+check('a new id with today, the one taken out without its day', $revoked_ids === [$id1 => gmdate('Y-m-d'), 'c3c3c3c3c3c3c3c3' => gmdate('Y-m-d')]
+    && strpos((string) file_get_contents($work . '/revoked.txt.dates'), '00000000000000ff') === false, $revoked_ids);
 [$s] = call($url, 'POST', ['v' => '1', 'action' => 'get', 'id' => 'neon-night', 'key' => $key('00000000000000ff', time() + 3600)]);
 [$s2] = call($url, 'POST', ['v' => '1', 'action' => 'get', 'id' => 'neon-night', 'key' => $key('c3c3c3c3c3c3c3c3', time() + 3600)]);
 check('the server reads the changed list at once', $s === 200 && $s2 === 403, [$s, $s2]);
@@ -949,6 +949,57 @@ check('a released skin\'s file, for anybody', $s === 200 && $raw === $skin_file(
 foreach (['monday-skin', 'later-skin', 'early-bird', 'no-file', '../escape', 'secret.txt'] as $sid) {
     [$s, $raw] = call($url, 'GET', ['v' => '1', 'skin' => $sid]);
     check("no file of $sid", $s === 404 && strpos($raw, 'skin of') === false, [$s, substr($raw, 0, 40)]);
+}
+
+// The next look's skin is teased with it ("next"."skin"): its tease alone, never its id, name or Ko-fi item;
+// none without its tease or its file, none for a skin of a later look
+$plain_skins = (string) file_get_contents($work . '/looks/skins.json');
+$looks_now['looks'][count($looks_now['looks']) - 1]['hint'] = 'Rain on the first day of the week.';
+$looks_now['looks'][] = ['id' => 'later-look', 'name' => 'Later Look', 'from' => gmdate('Y-m-d', time() + 20 * 86400), 'hint' => 'Further off.'];
+file_put_contents($work . '/looks/looks.json', json_encode($looks_now));
+file_put_contents($work . '/looks/later-look.psrptpack', '{"psrptpack":1}');
+$teased_skins = json_decode($plain_skins, true);
+$teased_skins['skins'][] = ['id' => 'later-look-skin', 'name' => 'Later Look Skin', 'family' => 'look', 'look' => 'later-look', 'kofi' => 'CD34'];
+file_put_contents($work . '/looks/skins.json', json_encode($teased_skins));
+file_put_contents($work . '/looks/later-look-skin.psrptskin', $skin_file('later-look-skin'));
+file_put_contents($work . '/looks/later-look-skin-tease.png', $png(5, 4));
+file_put_contents($work . '/looks/monday-skin-tease.png', $png(9, 7, 'Monday Skin, monday-skin'));
+file_put_contents($work . '/looks/later-skin-tease.png', $png(9, 7));
+[$b, $raw, $headers] = $list();
+$next = $b['next'] ?? null;
+check('the next look\'s skin is teased with it: "skin" with its tease and nothing else', is_array($next) && ($next['from'] ?? '') === $look_day
+    && array_keys($next) === ['from', 'hint', 'skin'] && is_array($next['skin'] ?? null) && array_keys($next['skin']) === ['tease'], $next);
+$skin_tease = base64_decode((string) (($next['skin'] ?? [])['tease'] ?? ''), true);
+check('its tease is the skin\'s picture, without the text written into the file', $skin_tease === $png(9, 7), strlen((string) $skin_tease));
+$leaks = [];
+foreach (['the id' => 'monday-skin', 'the name' => 'monday skin', 'the Ko-fi item of a later one' => 'cd34', 'a later one' => 'later-look-skin'] as $what => $needle) {
+    foreach (['the answer' => $raw, 'the headers' => $headers, 'the tease' => (string) $skin_tease] as $where => $text) {
+        if (stripos($text, $needle) !== false || stripos(str_replace(['-', ' '], '', $text), str_replace(['-', ' '], '', $needle)) !== false) {
+            $leaks[] = "$what in $where";
+        }
+    }
+}
+check('nothing of the skin leaks: no id or name, in the answer, its headers or the tease', $leaks === [], $leaks);
+check('and the skin is still not listed', !in_array('monday-skin', array_column($b['skins'] ?? [], 'id'), true));
+rename($work . '/looks/monday-skin.psrptskin', $work . '/looks/monday-skin.away');
+$next = $list()[0]['next'] ?? null;
+check('no skin teased while its file is not there', is_array($next) && ($next['from'] ?? '') === $look_day && !array_key_exists('skin', $next), $next);
+rename($work . '/looks/monday-skin.away', $work . '/looks/monday-skin.psrptskin');
+foreach (['missing' => null, 'larger than 2 KB' => $png(9, 7, str_repeat('x', 2100)), '13 wide' => $png(13, 7), 'a JPEG' => "\xFF\xD8\xFF\xE0" . str_repeat('z', 200)] as $what => $bytes) {
+    @unlink($work . '/looks/monday-skin-tease.png');
+    if ($bytes !== null) {
+        file_put_contents($work . '/looks/monday-skin-tease.png', $bytes);
+    }
+    $next = $list()[0]['next'] ?? null;
+    check("no skin teased when its tease is $what, not the later look's skin either, the rest of \"next\" still there", is_array($next)
+        && ($next['from'] ?? '') === $look_day && !array_key_exists('skin', $next), $next);
+}
+file_put_contents($work . '/looks/skins.json', $plain_skins);
+array_pop($looks_now['looks']);
+unset($looks_now['looks'][count($looks_now['looks']) - 1]['hint']);
+file_put_contents($work . '/looks/looks.json', json_encode($looks_now));
+foreach (['later-look.psrptpack', 'later-look-skin.psrptskin', 'later-look-skin-tease.png', 'monday-skin-tease.png', 'later-skin-tease.png'] as $gone) {
+    @unlink($work . '/looks/' . $gone);
 }
 
 // Codes: a skin on its own, a look with its skin, skins to choose (credits)

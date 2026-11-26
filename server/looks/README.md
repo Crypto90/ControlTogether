@@ -68,7 +68,7 @@ only there, never to a server of somebody else's.
 | `looks.json` | the list: `{"looks":[{"id":"neon-night","name":"Neon Night","version":1,"from":"2026-12-01","kofi":"70827d3b8c","hint":"Rain on a city that never sleeps."}, ...]}` |
 | `<id>.psrptpack` | the pack |
 | `<id>.jpg` | its preview, 640 × 360 (optional) |
-| `<id>-tease.png` | its tease: a PNG of at most 12 × 7 pixels and 2 KB, made with the pack (optional) |
+| `<id>-tease.png` | its tease: a PNG of at most 12 × 7 pixels and 2 KB, made with the pack (optional); also a look's skin's, under the skin's id |
 
 - **`from`** is the day (UTC) from which the look is listed and handed out. Leave it out to
   release a look at once.
@@ -116,12 +116,26 @@ The list (`GET ?v=1`) also says what comes next, ahead of its day, as `"next"`:
 - The app shows it as a blurred card, "Coming Monday", with the hint and the days left
   ([docs/stream-scenes.md](../../docs/stream-scenes.md#the-look-of-the-week)). Apps before 0.8.0
   do not know `"next"` and pass it by.
+- **Its skin, teased with it:** when a controller skin of `skins.json` is made for that look
+  (`"look"`), its file is in the folder and `<skin id>-tease.png` is a tease as above (a PNG of at
+  most 12 × 7 and 2 KB, with only the chunks of its picture), `"next"` also has
+  `"skin":{"tease":"<base64 of the PNG>"}`, and nothing else of the skin: never its id, name,
+  version or Ko-fi item. Of several skins for that look, the first in `skins.json` with a tease.
+  Without the file, or with a tease that is missing, too large or no PNG, there is no `"skin"`; a
+  skin of a later look is never teased. The app's and the page's **Controller skins** show it as a
+  card like the look's ([docs/controller-skins.md](../../docs/controller-skins.md#having-them)).
+  `promo/skins/make-skins.cjs` writes the teases next to the skins' files.
+
+```json
+"next":{"from":"2026-12-14","hint":"Paper, string and a windy hill.","tease":"iVBORw0KGgo...","skin":{"tease":"iVBORw0KGgo..."}}
+```
 
 ### Controller skins
 
 The same folder holds the controller skins ([docs/controller-skins.md](../../docs/controller-skins.md)):
 `skins.json` and one `<id>.psrptskin` each, as `promo/skins/make-skins.cjs build` writes them, signed
-with the project's content key (this file hands them out; the app and the page check them).
+with the project's content key (this file hands them out; the app and the page check them), and for
+each skin made for a look its `<id>-tease.png` (see [The next look](#the-next-look)).
 
 ```json
 {"skins":[{"id":"night-drive","name":"Night Drive","version":1,"family":"look","look":"neon-night","kofi":"..."},
@@ -297,7 +311,7 @@ mail mark of the order's address, `$skins` skin ids and `$skin_credits` skins th
 
 ```
 GET  ?v=1                  {"v":1,"ok":true,"looks":[{"id","name","version","size","from","preview","kofi"}],
-                            "next":{"from","hint","tease"}} ("next" and "tease" only when there is one)
+                            "next":{"from","hint","tease","skin":{"tease"}}} ("next", "tease" and "skin" only when there is one)
 GET  ?v=1&preview=<id>     image/jpeg
 POST v=1 action=get id=<id> key=<supporter key>
 POST v=1 action=get id=<id> owner=<owner token>
@@ -366,5 +380,8 @@ its own and a looks folder. It checks:
   the tease (whose text chunks are dropped); no tease when it is missing, over 2 KB, larger than
   12 × 7, not a PNG or broken; a hint that names the look, runs over 80 characters or a line counts
   as none; no `"next"` without a hint;
+- the next look's skin: `"skin"` with its tease alone (its text chunks dropped), no id or name of it
+  in the answer, its headers or the tease; none without its file, or when its tease is missing, over
+  2 KB, larger than 12 × 7 or not a PNG; never the tease of a later look's skin;
 - that no other file of the folder is handed out;
 - that web pages are refused.

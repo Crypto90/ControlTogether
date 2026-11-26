@@ -1,5 +1,7 @@
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Layouts
+import QtQuick.Shapes
 import QtQuick.Controls as QQC
 
 import org.streetpea.chiaking
@@ -22,6 +24,11 @@ C.SettingsPage {
     readonly property bool supporter: skins ? skins.supporter : false
     readonly property var credits: skins ? skins.credits : []
     readonly property var colours: skins ? skins.colours : []
+    /** The skin of next week's look, by its tease, the look's hint and day alone (LiveSkins::nextSkin). */
+    readonly property var nextSkin: skins ? (skins.nextSkin || {}) : ({})
+    readonly property bool hasNextSkin: !!page.nextSkin.from && (page.nextSkin.tease || "").length > 0
+    /** The yellow of what is to come, as the Look page's. */
+    readonly property color soon: "#ffe04a"
     /** Which controller the cards show the skins on: "ds" (PS5), "ds4" (PS4) or "xb" (Xbox); here only. */
     property string shape: "ds"
     /** The skins by id, for names. */
@@ -187,6 +194,239 @@ C.SettingsPage {
                             color: card.owned || card.choosable ? C.Theme.focus : "#ffb3d4"
                             text: card.actionText
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * The skin of next week's look, ahead of its day, as the Look page teases the look (ScenesPage's
+     * TeaserCard): its tease blurred where a skin's controller stands, a "?" and the look's hint, and
+     * when it comes, with its look. Nothing to click: the server keeps its name and picture until then.
+     */
+    component SkinTeaser: Item {
+        id: skinTeaser
+        width: 200
+        height: 180
+        Accessible.role: Accessible.StaticText
+        Accessible.name: qsTr("A skin with next week's look, %1, %2. A hint: %3").arg(page.nextSkin.date || "")
+                         .arg(page.nextSkin.when || "").arg(page.nextSkin.hint || "")
+
+        // The card's ground, the tease blurred on it, all within the rounded edge
+        Item {
+            id: teaseArt
+            anchors.fill: parent
+            anchors.margins: 3
+            layer.enabled: true
+            layer.effect: MultiEffect {
+                maskEnabled: true
+                maskSource: teaseMask
+                maskThresholdMin: 0.5
+                maskSpreadAtMin: 1.0
+            }
+
+            Rectangle {
+                anchors.fill: parent
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: "#221a44" }
+                    GradientStop { position: 1.0; color: "#0e0b20" }
+                }
+            }
+
+            // Where a skin's controller stands on its card (SkinCard: the PS5 shape at 0.2)
+            Image {
+                id: skinTeaseImage
+                x: (parent.width - width) / 2
+                y: 3
+                width: 174
+                height: 135
+                visible: false
+                source: page.nextSkin.tease || ""
+                fillMode: Image.Stretch
+                smooth: true
+            }
+
+            MultiEffect {
+                anchors.fill: skinTeaseImage
+                source: skinTeaseImage
+                blurEnabled: true
+                blurMax: 32
+                blur: 1.0
+                saturation: 0.2
+                brightness: -0.04
+            }
+
+            // A soft veil, darker in the middle where the hint is
+            Rectangle {
+                anchors.centerIn: parent
+                anchors.verticalCenterOffset: -18
+                width: parent.width * 0.85
+                height: 80
+                radius: height / 2
+                color: Qt.rgba(12 / 255, 10 / 255, 29 / 255, 0.32)
+                layer.enabled: true
+                layer.effect: MultiEffect {
+                    blurEnabled: true
+                    blurMax: 32
+                    blur: 1.0
+                }
+            }
+        }
+
+        Rectangle {
+            id: teaseMask
+            anchors.fill: teaseArt
+            radius: 11
+            visible: false
+            layer.enabled: true
+        }
+
+        // A dashed edge in the yellow of what is to come
+        Shape {
+            anchors.fill: parent
+            layer.enabled: true
+            layer.samples: 4
+
+            ShapePath {
+                fillColor: "transparent"
+                strokeColor: Qt.rgba(1, 224 / 255, 74 / 255, 0.55)
+                strokeWidth: 1
+                strokeStyle: ShapePath.DashLine
+                dashPattern: [4, 3]
+                startX: 14.5
+                startY: 0.5
+                PathLine { x: skinTeaser.width - 14.5; y: 0.5 }
+                PathArc { x: skinTeaser.width - 0.5; y: 14.5; radiusX: 14; radiusY: 14 }
+                PathLine { x: skinTeaser.width - 0.5; y: skinTeaser.height - 14.5 }
+                PathArc { x: skinTeaser.width - 14.5; y: skinTeaser.height - 0.5; radiusX: 14; radiusY: 14 }
+                PathLine { x: 14.5; y: skinTeaser.height - 0.5 }
+                PathArc { x: 0.5; y: skinTeaser.height - 14.5; radiusX: 14; radiusY: 14 }
+                PathLine { x: 0.5; y: 14.5 }
+                PathArc { x: 14.5; y: 0.5; radiusX: 14; radiusY: 14 }
+            }
+        }
+
+        // "Coming Monday": the weekday it comes out, in the user's language
+        Rectangle {
+            x: 10
+            y: 10
+            width: skinSoonRow.implicitWidth + 18
+            height: 22
+            radius: 8
+            color: Qt.rgba(12 / 255, 10 / 255, 29 / 255, 0.8)
+            border.width: 1
+            border.color: Qt.rgba(1, 224 / 255, 74 / 255, 0.6)
+
+            Row {
+                id: skinSoonRow
+                anchors.centerIn: parent
+                spacing: 5
+
+                C.Icon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    iconName: "clock"
+                    size: 12
+                    color: page.soon
+                }
+
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
+                    font.pixelSize: 11
+                    font.weight: Font.ExtraBold
+                    font.capitalization: Font.AllUppercase
+                    font.letterSpacing: 0.6
+                    color: page.soon
+                    text: qsTr("Coming %1").arg(page.nextSkin.weekday || "")
+                }
+            }
+        }
+
+        // The clue: a question mark and the look's hint
+        Column {
+            x: 14
+            y: 42
+            width: parent.width - 28
+            spacing: 2
+
+            Text {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                textFormat: Text.PlainText
+                font.pixelSize: 22
+                font.weight: Font.ExtraBold
+                color: page.soon
+                text: "?"
+            }
+
+            Text {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                maximumLineCount: 2
+                elide: Text.ElideRight
+                textFormat: Text.PlainText
+                font.pixelSize: 12
+                font.weight: Font.Bold
+                font.italic: true
+                lineHeight: 1.05
+                color: C.Theme.text
+                style: Text.Raised
+                styleColor: Qt.rgba(0, 0, 0, 0.45)
+                text: "“" + (page.nextSkin.hint || "") + "”"
+            }
+        }
+
+        Rectangle {
+            anchors {
+                left: parent.left
+                right: parent.right
+                bottom: parent.bottom
+                margins: 3
+            }
+            height: 46
+            radius: 11
+            color: Qt.rgba(0, 0, 0, 0.62)
+
+            Column {
+                anchors.verticalCenter: parent.verticalCenter
+                x: 10
+                width: parent.width - 20
+                spacing: 1
+
+                Text {
+                    width: parent.width
+                    elide: Text.ElideRight
+                    textFormat: Text.PlainText
+                    font.pixelSize: 13
+                    font.weight: Font.ExtraBold
+                    color: "#ffffff"
+                    text: qsTr("With next week's look")
+                }
+
+                Row {
+                    width: parent.width
+                    spacing: 0
+
+                    Text {
+                        id: skinDayText
+                        visible: (page.nextSkin.day || "").length > 0
+                        textFormat: Text.PlainText
+                        font.pixelSize: 11
+                        font.weight: Font.DemiBold
+                        color: Qt.rgba(1, 1, 1, 0.72)
+                        text: (page.nextSkin.day || "") + " · "
+                    }
+
+                    Text {
+                        width: parent.width - (skinDayText.visible ? skinDayText.implicitWidth : 0)
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                        font.pixelSize: 11
+                        font.weight: Font.Bold
+                        color: page.soon
+                        text: page.supporter ? qsTr("yours %1").arg(page.nextSkin.when || "") : (page.nextSkin.when || "")
                     }
                 }
             }
@@ -513,7 +753,9 @@ C.SettingsPage {
                 required property var modelData
                 readonly property var members: page.list.filter((s) => (s.family || "own") === familyBox.modelData.key
                                                                     && page.ownTop.every((o) => o.id !== s.id))
-                visible: familyBox.members.length > 0
+                /** The looks' skins end with the one of next week's look, teased. */
+                readonly property bool teased: familyBox.modelData.key === "look" && page.hasNextSkin
+                visible: familyBox.members.length > 0 || familyBox.teased
                 Layout.fillWidth: true
                 Layout.leftMargin: 14
                 Layout.rightMargin: 14
@@ -547,6 +789,10 @@ C.SettingsPage {
                         model: familyBox.members
 
                         SkinCard {}
+                    }
+
+                    SkinTeaser {
+                        visible: familyBox.teased
                     }
                 }
             }

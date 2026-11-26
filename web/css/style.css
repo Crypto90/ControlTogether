@@ -4381,6 +4381,104 @@ kbd {
   color: #ffb3d4;
 }
 
+/* The skin of next week's look, ahead of its day (SkinsPage.qml's SkinTeaser): its tease blurred where a
+   skin's controller stands, a dashed edge in the yellow of what is to come, a "?" and the look's hint */
+.skin-card-teaser {
+  border: 1px dashed rgba(255, 224, 74, 0.55);
+  cursor: default;
+}
+
+.skin-card-tease {
+  position: absolute;
+  top: 6px;
+  left: calc(50% - 87px);
+  width: 174px;
+  height: 135px;
+  filter: blur(14px) saturate(1.2) brightness(0.96);
+  transform: scale(1.06);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.skin-card-teaser > .skin-card-soon,
+.skin-card-teaser > .skin-card-clue,
+.skin-card-teaser > .skin-card-bar {
+  z-index: 2;
+}
+
+.skin-card-teaser::before {
+  /* A soft veil, darker in the middle where the hint is */
+  content: '';
+  position: absolute;
+  left: 7.5%;
+  right: 7.5%;
+  top: 32px;
+  height: 80px;
+  border-radius: 40px;
+  background: rgba(12, 10, 29, 0.32);
+  filter: blur(16px);
+  z-index: 1;
+}
+
+.skin-card-soon {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  height: 22px;
+  padding: 0 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 224, 74, 0.6);
+  background: rgba(12, 10, 29, 0.8);
+  color: #ffe04a;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+}
+
+.skin-card-clue {
+  position: absolute;
+  top: 42px;
+  left: 14px;
+  right: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  text-align: center;
+}
+
+.skin-card-mark {
+  color: #ffe04a;
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.skin-card-hint {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: var(--text, #f3f1ff);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
+}
+
+.skin-card-when {
+  color: #ffe04a;
+}
+
+.skin-card-day {
+  color: rgba(255, 255, 255, 0.72);
+  font-weight: 600;
+}
+
 /* Where more skins come from, as the Look page's "More looks" */
 .skin-card-more {
   display: flex;

@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const web = path.join(here, '..', '..', 'web', 'js');
 const P = await import(path.join(web, 'proto.js'));
-const { Skins, checkSupporterKey, codeIn } = await import(path.join(web, 'skins.js'));
+const { Skins, checkSupporterKey, codeIn, nextSkinOf, comingDay, hintLine } = await import(path.join(web, 'skins.js'));
 const V = JSON.parse(fs.readFileSync(path.join(here, 'look-vectors.json'), 'utf8'));
 const fixture = JSON.parse(fs.readFileSync(path.join(here, '..', 'fixtures', 'skin.json'), 'utf8'));
 
@@ -147,4 +147,56 @@ test('a supporter key is checked in the browser, as the app checks it', async ()
   assert.equal((await checkSupporterKey('psrpt-s1.nope', pub, now)).valid, false);
   assert.equal(codeIn('abcd-efgh-jklm-npqr'), 'ABCD-EFGH-JKLM-NPQR');
   assert.equal(codeIn('ABCD-EFGH-JKLM-NPQ1'), '');
+});
+
+/** A PNG of w x h (RGBA), as make-skins.cjs writes a tease; `extra` chunks go before its picture. */
+function png(w, h, extra = '') {
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(zlib.crc32(Buffer.concat([Buffer.from(type, 'latin1'), data])));
+    return Buffer.concat([len, Buffer.from(type, 'latin1'), data, crc]);
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(w, 0);
+  head.writeUInt32BE(h, 4);
+  head[8] = 8;
+  head[9] = 6;
+  const raw = Buffer.alloc(h * (1 + 4 * w), 0x80);
+  for (let y = 0; y < h; y++) raw[y * (1 + 4 * w)] = 0;
+  return Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), chunk('IHDR', head),
+    extra ? chunk('tEXt', Buffer.from(extra)) : Buffer.alloc(0), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+
+test('the skin of next week\'s look, teased as the app teases it', async () => {
+  const now = new Date('2026-12-01T12:00:00Z');
+  const tease = png(9, 7).toString('base64');
+  const next = { from: '2026-12-07', hint: 'Rain  on a city\nthat never sleeps.', skin: { tease } };
+  assert.deepEqual(nextSkinOf(next, now), { from: '2026-12-07', hint: 'Rain on a city that never sleeps.', tease: 'data:image/png;base64,' + tease });
+  // Only with a day after today, a hint and a tease that is a PNG of at most 12 x 7 and 2 KB
+  for (const [what, bad] of [['no skin', { skin: undefined }], ['a tease of the look only', { skin: undefined, tease }],
+    ['today', { from: '2026-12-01' }], ['a day gone', { from: '2026-11-30' }], ['no day', { from: 'next monday' }], ['no such day', { from: '2026-02-30' }],
+    ['no hint', { hint: '  \n ' }], ['13 wide', { skin: { tease: png(13, 7).toString('base64') } }], ['8 high', { skin: { tease: png(9, 8).toString('base64') } }],
+    ['over 2 KB', { skin: { tease: png(9, 7, 'x'.repeat(2100)).toString('base64') } }], ['no base64', { skin: { tease: 'not base64!' } }],
+    ['a JPEG', { skin: { tease: Buffer.from('\xff\xd8\xff\xe0' + 'z'.repeat(40), 'latin1').toString('base64') } }]]) {
+    assert.equal(nextSkinOf(Object.assign({}, next, bad), now), null, what);
+  }
+  assert.equal(nextSkinOf(null, now), null);
+  assert.equal(hintLine('x'.repeat(81)), 'x'.repeat(79) + '\u2026');
+  // The day as the app says it: English words in the order of the reader's country
+  const gb = comingDay('2026-12-07', now, 'de-DE');
+  assert.equal(gb.day, '7 Dec');
+  assert.equal(gb.weekday, 'Monday');
+  assert.equal(comingDay('2026-12-07', now, 'en-US').day, 'Dec 7');
+  assert.equal(comingDay('2026-12-07', now, '').day, '7 Dec');
+  assert.equal(comingDay('2026-12-07', new Date('2026-12-07T00:00:00Z')).when, 'today');
+  // The list's "next" reaches the page's Skins, and nothing of it is ever a skin of the list
+  const server = fakeServer(new Map());
+  const skins = new Skins({ storage: memoryStorage(), url: 'https://looks.example/psrpt_looks.php',
+    fetcher: async (url, o) => (String(url).endsWith('?v=1') ? { ok: true, status: 200, json: async () => ({ v: 1, ok: true, looks: [], skins: [],
+      next: { from: '2999-01-04', hint: 'Far off.', skin: { tease } } }) } : server.fetcher(url, o)) });
+  await skins.refresh();
+  assert.equal(skins.nextSkin.hint, 'Far off.');
+  assert.equal(skins.list.length, 0);
 });

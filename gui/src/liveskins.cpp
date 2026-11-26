@@ -4,6 +4,7 @@
 #include "settings.h"
 #include "skins.h"
 #include "supporterlinks.h"
+#include "weeklylook.h"
 
 #include <QDir>
 #include <QFile>
@@ -235,6 +236,13 @@ void LiveSkins::refresh()
 			fresh.append(line.toVariantMap());
 		}
 		list = fresh;
+		// The skin of next week's look: its tease and the look's day and hint, nothing that names it
+		const weeklylook::Answer answer = weeklylook::Parse(o, QDateTime::currentDateTimeUtc().date());
+		const QByteArray picture = weeklylook::TeasePicture(weeklylook::Tease(answer.next.value(QStringLiteral("skinTease")).toByteArray()));
+		next_skin.clear();
+		if(!picture.isEmpty())
+			next_skin = QVariantMap{ { QStringLiteral("from"), answer.next.value(QStringLiteral("from")) }, { QStringLiteral("hint"), answer.next.value(QStringLiteral("hint")) },
+				{ QStringLiteral("tease"), QStringLiteral("data:image/png;base64,") + QString::fromLatin1(picture.toBase64()) } };
 		QDir().mkpath(Folder());
 		QSaveFile kept(Folder() + QStringLiteral("/list.json"));
 		if(kept.open(QIODevice::WriteOnly))
@@ -262,6 +270,25 @@ void LiveSkins::refresh()
 				TakeCode(code, a.skins, a.skin_credits);
 		});
 	}
+}
+
+QVariantMap LiveSkins::nextSkin() const
+{
+	// As the Look page tells the look (LiveScenes::nextLook): out by now, the list has the skin
+	const QDate day = weeklylook::Day(next_skin.value(QStringLiteral("from")).toString());
+	const QDateTime now = QDateTime::currentDateTime();
+	if(!day.isValid() || day <= now.toUTC().date())
+		return QVariantMap();
+	const QLocale locale = weeklylook::Locale();
+	const weeklylook::Countdown left = weeklylook::Until(day, now);
+	QVariantMap m = next_skin;
+	m[QStringLiteral("day")] = weeklylook::ShortDay(day, locale);
+	m[QStringLiteral("date")] = weeklylook::LongDay(day, locale);
+	m[QStringLiteral("weekday")] = locale.dayName(day.dayOfWeek());
+	m[QStringLiteral("days")] = left.days;
+	m[QStringLiteral("when")] = left.when == weeklylook::When::Today ? tr("today")
+		: left.when == weeklylook::When::Tomorrow ? tr("tomorrow") : tr("in %1 days").arg(left.days);
+	return m;
 }
 
 void LiveSkins::Fetch(const QString &id, int version)

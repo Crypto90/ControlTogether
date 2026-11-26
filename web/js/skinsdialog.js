@@ -8,8 +8,9 @@
 
 import { el } from './dom.js';
 import { SkinPadView } from './skinpad.js';
-import { FREE_COLOURS } from './skins.js';
+import { FREE_COLOURS, comingDay } from './skins.js';
 import { PadView } from './hud.js';
+import { icon } from './menu.js';
 import { ask, group, pill, row, segmented } from './setparts.js';
 
 const FAMILIES = [
@@ -114,11 +115,12 @@ export class SkinsDialog {
     const mineCards = ownTop.map((s) => this.card(s, credits));
     if (!skins.supporter) mineCards.push(this.moreCard());
     if (mineCards.length) section(skins.supporter ? 'Your skin' : 'Your skins', '', mineCards);
-    // The project's skins, by family
+    // The project's skins, by family; the looks' skins end with the one of next week's look, teased
     for (const family of FAMILIES) {
       const members = skins.list.filter((s) => (s.family || 'own') === family.key && !ownTop.includes(s));
-      if (!members.length) continue;
-      section(skins.supporter ? `${family.title}, included for you` : family.title, family.note, members.map((s) => this.card(s, credits)));
+      const teased = family.key === 'look' && skins.nextSkin ? [this.teaserCard(skins.nextSkin)] : [];
+      if (!members.length && !teased.length) continue;
+      section(skins.supporter ? `${family.title}, included for you` : family.title, family.note, members.map((s) => this.card(s, credits)).concat(teased));
     }
     parts.push(g);
     // ---- codes and the supporter key: in the app on its Supporter page
@@ -206,6 +208,31 @@ export class SkinsDialog {
     }
     return this.cardShell(picture, colour ? colourName(colour) : 'As each of them chooses', inUse ? 'In use' : 'Use · free',
       { chosen: inUse, onClick: inUse ? null : () => this.setMine(value) });
+  }
+
+  /**
+   * The skin of next week's look, ahead of its day, as the app teases it (SkinsPage.qml's SkinTeaser):
+   * its tease blurred where a skin's controller stands, a "?" and the look's hint, and when it comes,
+   * with its look. Nothing to click: the server keeps its name and picture until then.
+   */
+  teaserCard(next) {
+    const when = comingDay(next.from);
+    const card = el('div', 'skin-card skin-card-teaser');
+    card.setAttribute('role', 'img');
+    card.setAttribute('aria-label', `A skin with next week's look, ${when.date}, ${when.when}. A hint: ${next.hint}`);
+    const tease = el('img', 'skin-card-tease');
+    tease.alt = '';
+    tease.src = next.tease;
+    const soon = el('span', 'skin-card-soon');
+    soon.append(icon('clock', 12), el('span', '', `Coming ${when.weekday}`));
+    const clue = el('div', 'skin-card-clue');
+    clue.append(el('b', 'skin-card-mark', '?'), el('i', 'skin-card-hint', `“${next.hint}”`));
+    const line = el('small', 'skin-card-line skin-card-when');
+    line.append(el('span', 'skin-card-day', `${when.day} · `), this.skins.supporter ? `yours ${when.when}` : when.when);
+    const bar = el('div', 'skin-card-bar');
+    bar.append(el('b', 'skin-card-name', 'With next week\'s look'), line);
+    card.append(tease, soon, clue, bar);
+    return card;
   }
 
   /** Where more skins come from, as the Look page's "More looks". */

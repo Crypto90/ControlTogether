@@ -45,6 +45,8 @@
 //                         others on "from", or at once without one)
 //     <id>.psrptskin     the skin's file, signed with the project's content key (made with
 //                        promo/skins/make-skins.cjs; this file hands it out, it does not check it)
+//     <id>-tease.png     for a skin made for a look, optional: its tease as a look's (at most 12 x 7
+//                        and 2 KB), shown with the look's hint ahead of the look's day
 // The codes folder (PSRPT_LOOKS_CODES_DIR; unless set, "codes" in the looks folder) holds what
 // was bought on Ko-fi. None of it can be made again: keep the folder, and back it up.
 //     <sha256 of the code>.json      {"v":1,"looks":["neon-night"],"skins":["night-drive"],"skin_credits":<n>,
@@ -77,7 +79,10 @@
 //                          ("next": the soonest look after today that has its pack and a hint, and only
 //                          its day, its hint and its tease, never its id, name, version, size or Ko-fi
 //                          item; "tease" only when <id>-tease.png is a PNG of at most 12 x 7 and 2 KB,
-//                          handed on with nothing but its picture; no "next" when no look qualifies)
+//                          handed on with nothing but its picture; no "next" when no look qualifies;
+//                          "next":{...,"skin":{"tease":"<base64 of the PNG>"}} when a skin of skins.json is
+//                          made for that look and <skin id>-tease.png is such a picture: only its tease,
+//                          never the skin's id, name, version or Ko-fi item)
 //                          and "skins":[{"id","name","version","family","look","size","kofi"}], the released skins
 //     ?v=1&preview=<id>    a released look's preview, image/jpeg
 //     ?v=1&skin=<id>       a released skin's file, to anybody (the app's picker draws not-owned skins from it)
@@ -483,9 +488,11 @@ function psrpt_looks_tease(string $dir, string $id): ?string
  * What everybody may know of the next look ahead of its day: the soonest one after today (UTC) that
  * has its pack and a hint, as {"from", "hint", "tease"} ("tease" only with psrpt_looks_tease()), or null
  * when none does. Nothing else of it: not its id, name, version, size, Ko-fi item or preview, which
- * stay as hidden as its pack until its day.
+ * stay as hidden as its pack until its day. A skin made for it (skins.json, with its file) is teased
+ * along as "skin": {"tease"}, its <skin id>-tease.png with the same checks, and nothing else of it
+ * either: no id, name, version or Ko-fi item; no "skin" without such a picture.
  *
- * @return array{from: string, hint: string, tease?: string}|null
+ * @return array{from: string, hint: string, tease?: string, skin?: array{tease: string}}|null
  */
 function psrpt_looks_next(string $dir): ?array
 {
@@ -505,7 +512,19 @@ function psrpt_looks_next(string $dir): ?array
         return null;
     }
     $tease = psrpt_looks_tease($dir, $soonest['id']);
-    return ['from' => $soonest['from'], 'hint' => $soonest['hint']] + ($tease !== null ? ['tease' => base64_encode($tease)] : []);
+    // Its skin, if one is made for it: the first in skins.json with its file and its tease
+    $skin_tease = null;
+    foreach (psrpt_looks_skins_list($dir) as $id => $skin) {
+        if ($skin['look'] === $soonest['id'] && is_file($dir . DIRECTORY_SEPARATOR . basename($id) . '.psrptskin')) {
+            $skin_tease = psrpt_looks_tease($dir, $id);
+            if ($skin_tease !== null) {
+                break;
+            }
+        }
+    }
+    return ['from' => $soonest['from'], 'hint' => $soonest['hint']]
+        + ($tease !== null ? ['tease' => base64_encode($tease)] : [])
+        + ($skin_tease !== null ? ['skin' => ['tease' => base64_encode($skin_tease)]] : []);
 }
 
 /**

@@ -30,6 +30,13 @@ and in the stream menu of the page for web browsers.
   from my purchases** are there too.
 - A skin made for a look is never out before its look: the server hands nothing of it out (list, file,
   codes, choosing) until the look's day in its `looks.json`.
+- **Teased with its look.** Ahead of that day, as the next look is teased on the Look page, the app's
+  and the page's **Controller skins** show a card for its skin at the end of **From our looks**: its
+  tease blurred where a skin's controller stands, "Coming Monday", a "?" with the look's hint, and
+  **With next week's look** with its day and the days left ("yours" for a supporter). Nothing to
+  click, and nothing that names it: the server sends only the tease, a picture of 9 × 7 pixels made
+  from the skin on the PS5 controller (`"next"."skin"`, [server/looks/README.md](../server/looks/README.md#the-next-look)),
+  no id, name or file before the day.
 
 ## How the others see it
 

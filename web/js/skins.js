@@ -28,6 +28,71 @@ export function codeIn(text) {
   return /^[2-9A-HJ-NP-Z]{16}$/.test(s) ? s.match(/.{4}/g).join('-') : '';
 }
 
+/** A tease: a PNG of at most this many bytes and 12 x 7 pixels (the app's weeklylook.h, the server's PSRPT_LOOKS_TEASE_BYTES). */
+const TEASE_BYTES = 2048;
+
+/** A hint as the app shows it (weeklylook::Hint): one line, spaces made single, at most 80 characters (cut with "…"); '' for none. */
+export function hintLine(text) {
+  if (typeof text !== 'string') return '';
+  const line = text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim();
+  const chars = Array.from(line);
+  return chars.length <= 80 ? line : chars.slice(0, 79).join('').trim() + '\u2026';
+}
+
+/**
+ * The skin made for next week's look, as the server's list tells it ahead of the look's day
+ * ("next": {"from", "hint", "skin": {"tease"}}, server/looks/README.md): {from, hint, tease (a data: URL
+ * of its PNG)}, or null. Checked as the app checks it (weeklylook.cpp): a day after today (UTC), a
+ * hint, a PNG of at most 12 x 7 pixels and 2 KB. Nothing else of the skin is ever in the list.
+ */
+export function nextSkinOf(next, now = new Date()) {
+  if (!next || typeof next !== 'object') return null;
+  const from = typeof next.from === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(next.from) ? next.from : '';
+  const at = from ? new Date(from + 'T00:00:00Z') : null;
+  if (!at || Number.isNaN(at.getTime()) || at.toISOString().slice(0, 10) !== from || from <= now.toISOString().slice(0, 10)) return null;
+  const hint = hintLine(next.hint);
+  const tease = next.skin && typeof next.skin === 'object' && typeof next.skin.tease === 'string' ? next.skin.tease : '';
+  if (!hint || !tease || tease.length > 4 * TEASE_BYTES || !/^[A-Za-z0-9+/]+={0,2}$/.test(tease)) return null;
+  let bytes;
+  try {
+    bytes = Uint8Array.from(atob(tease), (c) => c.charCodeAt(0));
+  } catch (e) {
+    return null;
+  }
+  const word = (i) => ((bytes[i] << 24) | (bytes[i + 1] << 16) | (bytes[i + 2] << 8) | bytes[i + 3]) >>> 0;
+  const png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((b, i) => bytes[i] === b)
+    && String.fromCharCode(...bytes.slice(12, 16)) === 'IHDR';
+  if (!png || bytes.length > TEASE_BYTES || word(16) < 1 || word(16) > 12 || word(20) < 1 || word(20) > 7) return null;
+  return { from, hint, tease: 'data:image/png;base64,' + tease };
+}
+
+/**
+ * When a look comes out (at 00:00 UTC of `from`), as the app says it (weeklylook.h): its day short and
+ * long and its weekday in English words, in the order of the reader's country ("7 Dec", "Dec 7"), and
+ * how far off it is in calendar days where it is read: {day, date, weekday, days, when}.
+ */
+export function comingDay(from, now = new Date(), language = (globalThis.navigator && globalThis.navigator.language) || '') {
+  const release = new Date(from + 'T00:00:00Z');
+  const region = (/^[A-Za-z]{2,3}(?:-[A-Za-z]{4})?[-_]([A-Za-z]{2})(?:$|[-_])/.exec(language) || [])[1];
+  let locale = region ? 'en-' + region.toUpperCase() : 'en-GB';
+  try {
+    new Intl.DateTimeFormat(locale);
+  } catch (e) {
+    locale = 'en-GB';
+  }
+  const format = (o) => new Intl.DateTimeFormat(locale, { timeZone: 'UTC', ...o }).format(release);
+  // The calendar day each moment falls on here
+  const local = (t) => Date.UTC(t.getFullYear(), t.getMonth(), t.getDate());
+  const days = now >= release ? 0 : Math.max(0, Math.round((local(release) - local(now)) / 86400000));
+  return {
+    day: format({ day: 'numeric', month: 'short' }),
+    date: format({ weekday: 'long', day: 'numeric', month: 'long' }),
+    weekday: format({ weekday: 'long' }),
+    days,
+    when: days === 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`,
+  };
+}
+
 /**
  * Whether a supporter key is valid now, checked here with the project's public key alone as the app
  * does (coplay/supporter.h): {valid, until} or {valid: false, why}.
@@ -70,6 +135,8 @@ export class Skins {
     this.publicKey = publicKey;
     /** The released skins: {id, name, family, look, version, kofi}. */
     this.list = [];
+    /** The skin of next week's look, ahead of its day: {from, hint, tease}, or null (nextSkinOf). */
+    this.nextSkin = null;
     /** id -> the skin read and checked, and its file */
     this.files = new Map();
     this.supporter = false;
@@ -245,6 +312,8 @@ export class Skins {
       .filter((s) => s && typeof s.id === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(s.id))
       .map((s) => ({ id: s.id, name: String(s.name || s.id).slice(0, 60), family: String(s.family || 'own'), look: String(s.look || ''),
         version: Number(s.version) || 1, kofi: /^[a-z0-9]{1,40}$/.test(s.kofi || '') ? s.kofi : '' }));
+    // The skin of next week's look: its tease, the look's day and hint, nothing that names it
+    this.nextSkin = nextSkinOf(answer.next);
     this.changed();
     for (const c of this.credits) {
       this.post({ action: 'redeem', code: c.code, owner: this.owner }).then((a) => {

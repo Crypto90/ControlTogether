@@ -41,6 +41,12 @@ class LiveSkins : public QObject
 	/** Why the list could not be fetched, or ""; what came of the last choice, or "". */
 	Q_PROPERTY(QString problem READ problem NOTIFY changed)
 	Q_PROPERTY(QString note READ note NOTIFY changed)
+	/**
+	 * The skin made for next week's look, ahead of the look's day, as the look itself is teased: {tease
+	 * (a data: URL of its tease made large), hint (the look's), from, day, date, weekday, days, when};
+	 * empty without one. Never its id or name: the server tells neither before the day.
+	 */
+	Q_PROPERTY(QVariantMap nextSkin READ nextSkin NOTIFY changed)
 
 	public:
 		LiveSkins(Settings *settings, QObject *parent = nullptr);
@@ -55,6 +61,7 @@ class LiveSkins : public QObject
 		bool busy() const { return fetching > 0 || choosing; }
 		QString problem() const { return problem_text; }
 		QString note() const { return note_text; }
+		QVariantMap nextSkin() const;
 
 		/** Fetches the list and the files not here yet, and asks again what the codes with credits hold. */
 		Q_INVOKABLE void refresh();
@@ -104,6 +111,8 @@ class LiveSkins : public QObject
 		bool supporter_valid = false;
 		QString problem_text;
 		QString note_text;
+		/** The next look's skin as the list told it: {from, hint, tease (data: URL)}, or empty. */
+		QVariantMap next_skin;
 };
 
 #endif // CHIAKI_LIVESKINS_H
