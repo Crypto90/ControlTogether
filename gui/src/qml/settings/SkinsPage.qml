@@ -22,6 +22,8 @@ C.SettingsPage {
     readonly property bool supporter: skins ? skins.supporter : false
     readonly property var credits: skins ? skins.credits : []
     readonly property var colours: skins ? skins.colours : []
+    /** Which controller the cards show the skins on: "ds" (PS5), "ds4" (PS4) or "xb" (Xbox); here only. */
+    property string shape: "ds"
     /** The skins by id, for names. */
     readonly property var byId: {
         const out = {};
@@ -29,6 +31,12 @@ C.SettingsPage {
             out[s.id] = s;
         return out;
     }
+    /**
+     * One's own at the top, as the Look page shows the installed looks: a buyer's skins; for a supporter
+     * (every skin is theirs) only the one in use, the rest wait by family below as "included for you".
+     */
+    readonly property var ownTop: page.supporter ? page.list.filter((s) => page.mine === "skin:" + s.id)
+                                                 : page.list.filter((s) => !!s.owned)
     /** The families, as the shop has them. */
     readonly property var families: [
         { key: "look", title: qsTr("From our looks"), note: qsTr("Each in the spirit of one of our stream looks, and out on the same day as its look. A look does not include its skin; its item on Ko-fi has it as an option.") },
@@ -48,8 +56,12 @@ C.SettingsPage {
         }
     }
 
+    /** A free colour's name for people: "PS5 (cosmic red)" is "Cosmic Red". */
     function colourName(c) {
-        return c === "PS5" ? qsTr("White") : String(c).replace("PS5 (", "").replace(")", "");
+        if (c === "PS5")
+            return qsTr("White");
+        return String(c).replace("PS5 (", "").replace(")", "").split(" ")
+            .map((w) => w.length > 0 && w[0] >= "a" && w[0] <= "z" ? w[0].toUpperCase() + w.slice(1) : w).join(" ");
     }
 
     /** How a skin not one's own can be had, in words. */
@@ -59,142 +71,277 @@ C.SettingsPage {
             : qsTr("Included for supporters, or buy it on its own.");
     }
 
-    component SkinCard: Rectangle {
+    /**
+     * One skin, as the Look page shows one of the project's looks (ScenesPage's StoreCard): the skin
+     * drawn on the card, a dark bar at its foot with the name and one line saying what a click does,
+     * and the whole card is the button: Use, In use, Choose (skins to choose) or its item on Ko-fi.
+     */
+    component SkinCard: QQC.AbstractButton {
         id: card
         required property var modelData
         readonly property bool owned: !!modelData.owned
         readonly property bool chosen: page.mine === "skin:" + modelData.id
         readonly property bool here: (modelData.store || "").length > 0
-        width: 218
-        height: cardColumn.implicitHeight + 20
-        radius: 14
-        color: "#0c0a1d"
-        border.width: chosen ? 3 : 1
-        border.color: chosen ? C.Theme.focus : C.Theme.lineStrong
+        /** Not one's own, but the code has skins to choose. */
+        readonly property bool choosable: !card.owned && page.credits.length > 0 && !page.supporter
+        readonly property string actionText: !card.here ? qsTr("Fetching…")
+            : card.chosen ? qsTr("In use")
+            : card.owned ? qsTr("Use")
+            : card.choosable ? qsTr("Choose with your code")
+            : qsTr("3 € on Ko-fi")
+        width: 200
+        height: 180
+        enabled: card.here && (!card.chosen) && !(card.choosable && page.skins.busy)
+        hoverEnabled: true
+        focusPolicy: Qt.StrongFocus
+        Accessible.role: Accessible.Button
+        Accessible.name: card.modelData.name + ". " + card.actionText
+        Accessible.description: card.owned ? "" : page.howToGet(card.modelData)
+        onClicked: {
+            if (card.owned)
+                page.skins.mine = "skin:" + card.modelData.id;
+            else if (card.choosable)
+                root.showConfirmDialog(qsTr("Choose %1?").arg(card.modelData.name),
+                    qsTr("It takes one of the skins to choose of your code ending in %1, and becomes yours for good, on all the computers of that code. This can't be changed.").arg(page.credits[0].code),
+                    () => page.skins.choose(page.credits[0].code, card.modelData.id));
+            else
+                Qt.openUrlExternally(card.modelData.kofi ? "https://ko-fi.com/s/" + card.modelData.kofi : "https://ko-fi.com/crypto90/shop");
+        }
 
-        ColumnLayout {
-            id: cardColumn
-            anchors {
-                left: parent.left
-                right: parent.right
-                top: parent.top
-                margins: 10
-            }
-            spacing: 6
+        background: Rectangle {
+            radius: 14
+            color: C.Theme.card
+            border.width: card.visualFocus || card.chosen ? 2 : 1
+            border.color: card.visualFocus || card.hovered || card.chosen ? C.Theme.focus : C.Theme.lineStrong
+            clip: true
 
-            Item {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 152
-
-                C.SkinPad {
-                    anchors.centerIn: parent
-                    visible: card.here
-                    store: card.modelData.store || ""
-                    shape: "ds"
-                    factor: 0.245
-                    opacity: card.owned ? 1 : 0.85
+            // A soft light behind the controller, as a look's preview has a picture
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: 3
+                radius: 11
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: "#221a44" }
+                    GradientStop { position: 1.0; color: "#0e0b20" }
                 }
-
-                Text {
-                    anchors.centerIn: parent
-                    visible: !card.here
-                    color: C.Theme.textDim
-                    font.pixelSize: 12
-                    text: qsTr("Fetching…")
-                }
             }
+        }
 
-            Text {
-                Layout.fillWidth: true
-                textFormat: Text.PlainText
-                font.pixelSize: 15
-                font.weight: Font.Bold
-                color: C.Theme.text
-                elide: Text.ElideRight
-                text: card.modelData.name
-            }
-
-            Text {
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                textFormat: Text.PlainText
-                font.pixelSize: 12
-                color: C.Theme.textSoft
-                text: card.chosen ? qsTr("Yours, and what everybody sees.")
-                      : card.owned ? (page.supporter ? qsTr("Included for you as a supporter.") : qsTr("Yours for good."))
-                      : page.howToGet(card.modelData)
+        contentItem: Item {
+            // The skin itself, as a look's card shows its preview
+            C.SkinPad {
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: 6
+                visible: card.here
+                store: card.modelData.store || ""
+                shape: page.shape
+                factor: 0.2
+                opacity: card.owned ? 1 : 0.9
             }
 
-            Flow {
-                Layout.fillWidth: true
-                spacing: 6
-
-                C.PillButton {
-                    visible: card.owned && !card.chosen
-                    small: true
-                    iconName: "check"
-                    text: qsTr("Use")
-                    enabled: card.here
-                    onClicked: page.skins.mine = "skin:" + card.modelData.id
+            Rectangle {
+                anchors {
+                    left: parent.left
+                    right: parent.right
+                    bottom: parent.bottom
+                    margins: 3
                 }
+                height: 46
+                radius: 11
+                color: Qt.rgba(0, 0, 0, 0.62)
 
-                // Skins to choose: one credit, for good, after asking
-                C.PillButton {
-                    visible: !card.owned && page.credits.length > 0 && !page.supporter
-                    small: true
-                    kind: "primary"
-                    iconName: "plus"
-                    text: qsTr("Choose")
-                    enabled: !page.skins.busy
-                    onClicked: root.showConfirmDialog(qsTr("Choose %1?").arg(card.modelData.name),
-                        qsTr("It takes one of the skins to choose of your code ending in %1, and becomes yours for good, on all the computers of that code. This can't be changed.").arg(page.credits[0].code),
-                        () => page.skins.choose(page.credits[0].code, card.modelData.id))
-                }
+                Column {
+                    anchors.verticalCenter: parent.verticalCenter
+                    x: 10
+                    width: parent.width - 20
+                    spacing: 1
 
-                C.PillButton {
-                    visible: !card.owned
-                    small: true
-                    iconName: "heart"
-                    text: qsTr("On Ko-fi")
-                    onClicked: Qt.openUrlExternally(card.modelData.kofi ? "https://ko-fi.com/s/" + card.modelData.kofi : "https://ko-fi.com/crypto90/shop")
+                    Text {
+                        width: parent.width
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                        font.pixelSize: 13
+                        font.weight: Font.ExtraBold
+                        color: "#ffffff"
+                        text: card.modelData.name
+                    }
+
+                    Row {
+                        width: parent.width
+                        spacing: 4
+
+                        C.Icon {
+                            visible: card.chosen
+                            anchors.verticalCenter: parent.verticalCenter
+                            iconName: "check"
+                            size: 12
+                            color: C.Theme.focus
+                        }
+
+                        Text {
+                            width: parent.width - (card.chosen ? 16 : 0)
+                            elide: Text.ElideRight
+                            textFormat: Text.PlainText
+                            font.pixelSize: 11
+                            font.weight: Font.Bold
+                            color: card.owned || card.choosable ? C.Theme.focus : "#ffb3d4"
+                            text: card.actionText
+                        }
+                    }
                 }
             }
         }
     }
 
+    /**
+     * A free choice, as a card like the skins': as each of them chooses, or one of the free colours.
+     * Free colours are drawn as the PS5 controller on every game picture, so they show as one here.
+     */
+    component FreeCard: QQC.AbstractButton {
+        id: free
+        /** "" (as each of them chooses) or "colour:<name>". */
+        required property string value
+        readonly property string colour: free.value.startsWith("colour:") ? free.value.substring(7) : ""
+        readonly property bool inUse: page.mine === free.value
+        readonly property string actionText: free.inUse ? qsTr("In use") : qsTr("Use · free")
+        width: 200
+        height: 180
+        enabled: !free.inUse
+        hoverEnabled: true
+        focusPolicy: Qt.StrongFocus
+        Accessible.role: Accessible.Button
+        Accessible.name: nameText.text + ". " + free.actionText
+        onClicked: page.skins.mine = free.value
+
+        background: Rectangle {
+            radius: 14
+            color: C.Theme.card
+            border.width: free.visualFocus || free.inUse ? 2 : 1
+            border.color: free.visualFocus || free.hovered || free.inUse ? C.Theme.focus : C.Theme.lineStrong
+            clip: true
+
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: 3
+                radius: 11
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: "#221a44" }
+                    GradientStop { position: 1.0; color: "#0e0b20" }
+                }
+            }
+        }
+
+        contentItem: Item {
+            C.PlayerPad {
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: 6
+                player: ({ look: free.colour.length > 0 ? "colour" : "", skin: "", lookColour: free.colour, controller: 1 })
+                colours: page.colours
+                factor: 0.2
+                opacity: free.colour.length > 0 ? 1 : 0.55
+            }
+
+            // As each of them chooses: everybody's own colour, so a question mark over the plain one
+            Text {
+                visible: free.colour.length === 0
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: 36
+                font.pixelSize: 40
+                font.weight: Font.ExtraBold
+                color: "#ffffff"
+                text: "?"
+            }
+
+            Rectangle {
+                anchors {
+                    left: parent.left
+                    right: parent.right
+                    bottom: parent.bottom
+                    margins: 3
+                }
+                height: 46
+                radius: 11
+                color: Qt.rgba(0, 0, 0, 0.62)
+
+                Column {
+                    anchors.verticalCenter: parent.verticalCenter
+                    x: 10
+                    width: parent.width - 20
+                    spacing: 1
+
+                    Text {
+                        id: nameText
+                        width: parent.width
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                        font.pixelSize: 13
+                        font.weight: Font.ExtraBold
+                        color: "#ffffff"
+                        text: free.colour.length > 0 ? page.colourName(free.colour) : qsTr("As each of them chooses")
+                    }
+
+                    Row {
+                        width: parent.width
+                        spacing: 4
+
+                        C.Icon {
+                            visible: free.inUse
+                            anchors.verticalCenter: parent.verticalCenter
+                            iconName: "check"
+                            size: 12
+                            color: C.Theme.focus
+                        }
+
+                        Text {
+                            width: parent.width - (free.inUse ? 16 : 0)
+                            elide: Text.ElideRight
+                            textFormat: Text.PlainText
+                            font.pixelSize: 11
+                            font.weight: Font.Bold
+                            color: C.Theme.focus
+                            text: free.actionText
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------- the skin: a free colour, or one of the project's skins
     C.SettingsGroup {
-        title: qsTr("Your controller")
+        id: skinGroup
+        title: qsTr("Skin")
+        note: qsTr("Seen by everybody in your sessions: on their game picture, in their stream and in OBS alike.")
 
         C.SettingsRow {
-            title: page.shown.kind === "skin" ? (page.byId[page.shown.skin] || {}).name || qsTr("Your skin")
-                   : page.shown.kind === "colour" ? qsTr("%1, a free colour").arg(page.colourName(page.shown.colour))
-                   : qsTr("As each of them chooses")
-            subtitle: page.shown.kind === "none"
-                      ? qsTr("Everybody sees your controller in the colour they chose for themselves, as before. Choose a colour or a skin, and they see yours, on 0.8.1 and newer.")
-                      : qsTr("Everybody in your sessions sees it on the shape of the controller you hold: on their game picture, in their stream and in OBS, on 0.8.1 and newer.")
-            keywords: qsTr("controller skin look colour own everybody sees")
-            textMinimum: 220
+            title: qsTr("Skins")
+            subtitle: page.supporter
+                      ? qsTr("Every skin covers the PS5, the PS4 and the Xbox controller, on the one you hold. As a supporter every skin is yours, also the new ones.")
+                      : qsTr("Every skin covers the PS5, the PS4 and the Xbox controller, on the one you hold. The project's skins are 3 € each on Ko-fi and stay yours for good, or every one while you're a supporter.")
+            keywords: qsTr("controller skin look colour own everybody sees ko-fi")
+            textMinimum: 150
 
-            C.PlayerPad {
-                player: ({ look: page.shown.kind === "skin" ? "skin" : page.shown.kind === "colour" ? "colour" : "",
-                           skin: page.shown.store || "", lookColour: page.shown.colour || "", controller: 1 })
-                colours: page.colours
-                factor: 0.22
+            C.PillButton {
+                small: true
+                iconName: "key"
+                text: qsTr("Redeem a code…")
+                onClicked: page.openPage("supporter", qsTr("Redeem a code"), false)
             }
         }
 
         C.SettingsRow {
-            title: qsTr("A free colour")
-            subtitle: qsTr("Free for everybody. Or choose a skin below.")
-            keywords: qsTr("free colour color white black controller")
-            textMinimum: 220
+            sub: true
+            title: qsTr("Shown on")
+            subtitle: page.shape === "ds" ? qsTr("Every skin covers the three controllers: everybody sees yours on the one you hold.")
+                      : qsTr("Every skin covers the three controllers. The free colours are drawn as the PS5 controller on every game picture.")
+            keywords: qsTr("controller type ps5 ps4 xbox shape dualsense dualshock")
+            textMinimum: 150
 
-            C.Dropdown {
-                readonly property var values: [""].concat(page.colours.map((c) => "colour:" + c))
-                Accessible.name: qsTr("A free colour")
-                model: [qsTr("None: as each of them chooses")].concat(page.colours.map((c) => page.colourName(c)))
-                currentIndex: Math.max(0, values.indexOf(page.mine.startsWith("skin:") ? "" : page.mine))
-                onActivated: (index) => page.skins.mine = values[index]
+            C.Segmented {
+                readonly property var values: ["ds", "ds4", "xb"]
+                model: [qsTr("PS5"), qsTr("PS4"), qsTr("Xbox")]
+                currentIndex: values.indexOf(page.shape)
+                onActivated: (index) => page.shape = values[index]
             }
         }
 
@@ -203,7 +350,7 @@ C.SettingsPage {
             sub: true
             title: page.skins && page.skins.problem ? qsTr("Not all skins are here") : qsTr("Done")
             subtitle: page.skins ? (page.skins.problem || page.skins.note) : ""
-            textMinimum: 220
+            textMinimum: 150
 
             C.PillButton {
                 visible: page.skins && page.skins.problem.length > 0
@@ -213,69 +360,203 @@ C.SettingsPage {
                 onClicked: page.skins.refresh()
             }
         }
-    }
 
-    C.SettingsGroup {
-        visible: page.credits.length > 0 && !page.supporter
-        title: qsTr("Skins to choose")
-
+        // Skins to choose (a code's credits): how many are left, chosen one by one from the cards below
         Repeater {
-            model: page.credits
+            model: page.supporter ? [] : page.credits
 
             C.SettingsRow {
                 required property var modelData
+                sub: true
                 title: qsTr("%n skin(s) to choose", "", modelData.left)
                 subtitle: qsTr("From your code ending in %1. Choose them one by one, any time, from the skins below that are not yours yet. A choice is for good.").arg(modelData.code)
                 keywords: qsTr("choose skins credits pack code")
-                textMinimum: 220
+                textMinimum: 150
             }
         }
-    }
 
-    C.SettingsGroup {
-        visible: page.supporter
-        title: qsTr("Every skin is yours")
+        // Free for everybody, first, as the Look page shows the app's own look first
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: 14
+            Layout.rightMargin: 14
+            Layout.topMargin: 14
+            spacing: 10
 
-        C.SettingsRow {
-            title: qsTr("Thank you for your support")
-            subtitle: qsTr("With your supporter key every skin is yours, also the new ones, while you are a supporter.")
-            textMinimum: 220
-        }
-    }
-
-    Repeater {
-        model: page.families
-
-        C.SettingsGroup {
-            id: familyGroup
-            required property var modelData
-            readonly property var members: page.list.filter((s) => (s.family || "own") === familyGroup.modelData.key)
-            visible: members.length > 0
-            title: modelData.title
-            note: modelData.note
+            Text {
+                Layout.fillWidth: true
+                textFormat: Text.PlainText
+                font.pixelSize: 13
+                font.weight: Font.ExtraBold
+                color: C.Theme.headingSoft
+                text: qsTr("Free colours · for everybody")
+            }
 
             Flow {
                 Layout.fillWidth: true
-                Layout.margins: 14
                 spacing: 12
 
                 Repeater {
-                    model: familyGroup.members
+                    model: [""].concat(page.colours.map((c) => "colour:" + c))
 
-                    SkinCard {}
+                    FreeCard {
+                        required property string modelData
+                        value: modelData
+                    }
                 }
             }
         }
-    }
 
-    C.SettingsGroup {
-        title: qsTr("Bought on Ko-fi")
+        // One's skins, then where more come from
+        Text {
+            Layout.fillWidth: true
+            Layout.leftMargin: 14
+            Layout.topMargin: 4
+            visible: page.ownTop.length > 0 || !page.supporter
+            textFormat: Text.PlainText
+            font.pixelSize: 13
+            font.weight: Font.ExtraBold
+            color: C.Theme.headingSoft
+            text: page.supporter ? qsTr("Your skin") : qsTr("Your skins")
+        }
+
+        Flow {
+            Layout.fillWidth: true
+            Layout.leftMargin: 14
+            Layout.rightMargin: 14
+            Layout.bottomMargin: 14
+            Layout.topMargin: -4
+            visible: page.ownTop.length > 0 || !page.supporter
+            spacing: 12
+
+            Repeater {
+                model: page.ownTop
+
+                SkinCard {}
+            }
+
+            QQC.AbstractButton {
+                id: moreSkins
+                visible: !page.supporter
+                width: 200
+                height: 180
+                hoverEnabled: true
+                focusPolicy: Qt.StrongFocus
+                Accessible.role: Accessible.Link
+                Accessible.name: moreTitle.text + ". " + moreLine.text
+                onClicked: Qt.openUrlExternally("https://ko-fi.com/crypto90/shop")
+
+                background: Rectangle {
+                    radius: 14
+                    color: moreSkins.hovered ? C.Theme.raised : C.Theme.card
+                    border.width: moreSkins.visualFocus ? 2 : 1
+                    border.color: moreSkins.visualFocus ? C.Theme.focus : C.Theme.lineStrong
+                }
+
+                contentItem: Column {
+                    spacing: 6
+                    topPadding: 34
+                    leftPadding: 14
+                    rightPadding: 14
+
+                    Rectangle {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: 44
+                        height: 44
+                        radius: 22
+                        gradient: Gradient {
+                            orientation: Gradient.Horizontal
+                            GradientStop { position: 0; color: C.Theme.brandFrom }
+                            GradientStop { position: 1; color: C.Theme.brandTo }
+                        }
+
+                        Image {
+                            anchors.centerIn: parent
+                            width: 22
+                            height: 22
+                            sourceSize: Qt.size(44, 44)
+                            source: C.Theme.iconBase + "plus.svg"
+                        }
+                    }
+
+                    Text {
+                        id: moreTitle
+                        width: parent.width - 28
+                        horizontalAlignment: Text.AlignHCenter
+                        textFormat: Text.PlainText
+                        font.pixelSize: 13
+                        font.weight: Font.ExtraBold
+                        color: C.Theme.text
+                        text: qsTr("More skins")
+                    }
+
+                    Text {
+                        id: moreLine
+                        width: parent.width - 28
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.WordWrap
+                        textFormat: Text.PlainText
+                        font.pixelSize: 11
+                        color: C.Theme.textSoft
+                        text: qsTr("3 € each, or every one while you're a supporter.")
+                    }
+                }
+            }
+        }
+
+        // The project's skins, by family, as the Look page lists the project's looks
+        Repeater {
+            model: page.families
+
+            ColumnLayout {
+                id: familyBox
+                required property var modelData
+                readonly property var members: page.list.filter((s) => (s.family || "own") === familyBox.modelData.key
+                                                                    && page.ownTop.every((o) => o.id !== s.id))
+                visible: familyBox.members.length > 0
+                Layout.fillWidth: true
+                Layout.leftMargin: 14
+                Layout.rightMargin: 14
+                Layout.bottomMargin: 14
+                spacing: 10
+
+                Text {
+                    Layout.fillWidth: true
+                    textFormat: Text.PlainText
+                    font.pixelSize: 13
+                    font.weight: Font.ExtraBold
+                    color: C.Theme.headingSoft
+                    text: page.supporter ? qsTr("%1, included for you").arg(familyBox.modelData.title) : familyBox.modelData.title
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    Layout.topMargin: -6
+                    wrapMode: Text.WordWrap
+                    textFormat: Text.PlainText
+                    font.pixelSize: 11
+                    color: C.Theme.textSoft
+                    text: familyBox.modelData.note
+                }
+
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: 12
+
+                    Repeater {
+                        model: familyBox.members
+
+                        SkinCard {}
+                    }
+                }
+            }
+        }
 
         C.SettingsRow {
             title: qsTr("Redeem a code")
-            subtitle: qsTr("Bought a skin, a look with its skin, or skins to choose? Enter the code from the e-mail of your order under Settings › Supporter › Bought on Ko-fi.")
+            subtitle: qsTr("Bought a skin, a look with its skin, or skins to choose on Ko-fi? Enter the code from the e-mail of your order under Settings › Supporter › Bought on Ko-fi: its skins then wait here.")
             keywords: qsTr("redeem code ko-fi bought buy purchase skin")
-            textMinimum: 220
+            textMinimum: 150
 
             C.TextLink {
                 text: qsTr("Redeem a code")

@@ -6,10 +6,11 @@
 // choose (each choice confirmed, for good), and what the app keeps on other pages: Redeem a code and
 // the supporter key, since the page has no Supporter page (docs/controller-skins.md).
 
-import { el, select } from './dom.js';
+import { el } from './dom.js';
 import { SkinPadView } from './skinpad.js';
 import { FREE_COLOURS } from './skins.js';
-import { ask, group, pill, row } from './setparts.js';
+import { PadView } from './hud.js';
+import { ask, group, pill, row, segmented } from './setparts.js';
 
 const FAMILIES = [
   { key: 'look', title: 'From our looks', note: 'Each in the spirit of one of our stream looks, and out on the same day as its look. A look does not include its skin; its item on Ko-fi has it as an option.' },
@@ -17,7 +18,10 @@ const FAMILIES = [
   { key: 'own', title: 'Our own', note: 'Materials no controller is made of.' },
 ];
 
-const colourName = (c) => (c === 'PS5' ? 'White' : String(c).replace('PS5 (', '').replace(')', ''));
+/** A free colour's name for people: "PS5 (cosmic red)" is "Cosmic Red", as the app says it. */
+const colourName = (c) => (c === 'PS5' ? 'White' : String(c).replace('PS5 (', '').replace(')', '')
+  .split(' ').map((w) => (/^[a-z]/.test(w) ? w[0].toUpperCase() + w.slice(1) : w)).join(' '));
+const SHAPES = [['ds', 'PS5'], ['ds4', 'PS4'], ['xb', 'Xbox']];
 
 export class SkinsDialog {
   /**
@@ -33,6 +37,8 @@ export class SkinsDialog {
     this.skins = skins;
     this.h = h;
     this.note = '';
+    /** Which controller the cards show the skins on, here only: "ds", "ds4" or "xb". */
+    this.shape = 'ds';
     skins.onChange = () => {
       if (this.dialog.open) this.draw();
     };
@@ -70,55 +76,51 @@ export class SkinsDialog {
     const shown = this.shown();
     const byId = new Map(skins.list.map((s) => [s.id, s]));
     const parts = [];
-
-    // ---- your controller
-    const title = shown.kind === 'skin' ? (byId.get(shown.id) || { name: 'Your skin' }).name
-      : shown.kind === 'colour' ? `${colourName(shown.colour)}, a free colour` : 'As each of them chooses';
-    const preview = el('div', 'skin-preview');
-    if (shown.kind === 'skin') preview.append(new SkinPadView(skins.files.get(shown.id).skin, 'ds', 0.22).el);
-    const values = [''].concat(FREE_COLOURS.map((c) => 'colour:' + c));
-    const colour = select('gcombo', ['None: as each of them chooses'].concat(FREE_COLOURS.map(colourName)), (value, index) => this.setMine(values[index]));
-    colour.setAttribute('aria-label', 'A free colour');
-    colour.selectedIndex = Math.max(0, values.indexOf(skins.mine.startsWith('skin:') ? '' : skins.mine));
+    // ---- the skin: as the Look page lists looks, a row that says how, then cards
+    const credits = skins.supporter ? [] : skins.credits;
+    const shapeSeg = segmented('Shown on', SHAPES.map(([, label]) => label), SHAPES.findIndex(([k]) => k === this.shape), (index) => {
+      this.shape = SHAPES[index][0];
+      this.draw();
+    });
     const rows = [
-      row({ title, subtitle: shown.kind === 'none'
-        ? 'Everybody sees your controller in the colour they chose for themselves, as before. Choose a colour or a skin, and they see yours, on 0.8.1 and newer.'
-        : 'Everybody in your sessions sees it on the shape of the controller you hold: on their game picture, in their stream and in OBS, on 0.8.1 and newer.',
-      controls: [preview], textMin: 220 }),
-      row({ title: 'A free colour', subtitle: 'Free for everybody. Or choose a skin below.', controls: [colour], textMin: 220 }),
+      row({ title: 'Skins', textMin: 150, subtitle: skins.supporter
+        ? 'Every skin covers the PS5, the PS4 and the Xbox controller, on the one you hold. As a supporter every skin is yours, also the new ones.'
+        : 'Every skin covers the PS5, the PS4 and the Xbox controller, on the one you hold. The project\'s skins are 3 € each on Ko-fi and stay yours for good, or every one while you\'re a supporter.' }),
+      row({ title: 'Shown on', sub: true, textMin: 150, controls: [shapeSeg], subtitle: this.shape === 'ds'
+        ? 'Every skin covers the three controllers: everybody sees yours on the one you hold.'
+        : 'Every skin covers the three controllers. The free colours are drawn as the PS5 controller on every game picture.' }),
     ];
     if (skins.problem || this.note) {
       const again = pill('ghost', 'Try again', 'refresh', () => skins.refresh().then(() => this.fetchFiles()));
       again.hidden = !skins.problem;
-      rows.push(row({ title: skins.problem ? 'Not all skins are here' : 'Done', subtitle: skins.problem || this.note, sub: true, controls: [again], textMin: 220 }));
+      rows.push(row({ title: skins.problem ? 'Not all skins are here' : 'Done', subtitle: skins.problem || this.note, sub: true, controls: [again], textMin: 150 }));
     }
-    parts.push(group('Your controller', rows));
-
-    // ---- skins to choose, or all of them for supporters
-    const credits = skins.supporter ? [] : skins.credits;
-    if (credits.length) {
-      parts.push(group('Skins to choose', credits.map((c) => row({
-        title: c.left === 1 ? '1 skin to choose' : `${c.left} skins to choose`,
-        subtitle: `From your code ending in ${c.end}. Choose them one by one, any time, from the skins below that are not yours yet. A choice is for good.`,
-        textMin: 220,
-      }))));
+    for (const c of credits) {
+      rows.push(row({ title: c.left === 1 ? '1 skin to choose' : `${c.left} skins to choose`, sub: true, textMin: 150,
+        subtitle: `From your code ending in ${c.end}. Choose them one by one, any time, from the skins below that are not yours yet. A choice is for good.` }));
     }
-    if (skins.supporter) {
-      parts.push(group('Every skin is yours', [row({ title: 'Thank you for your support',
-        subtitle: 'With your supporter key every skin is yours, also the new ones, while you are a supporter.', textMin: 220 })]));
-    }
-
-    // ---- the skins by family
-    for (const family of FAMILIES) {
-      const members = skins.list.filter((s) => (s.family || 'own') === family.key);
-      if (!members.length) continue;
+    const g = group('Skin', rows);
+    const section = (title, note, cards) => {
+      g.card.append(el('h4', 'skin-section', title));
+      if (note) g.card.append(el('p', 'skin-family-note', note));
       const grid = el('div', 'skin-grid');
-      for (const s of members) grid.append(this.card(s, credits));
-      const g = group(family.title, []);
-      g.card.append(el('p', 'skin-family-note', family.note), grid);
-      parts.push(g);
+      grid.append(...cards);
+      g.card.append(grid);
+    };
+    // Free for everybody, first, as the Look page shows the app's own look first
+    section('Free colours · for everybody', '', [''].concat(FREE_COLOURS.map((c) => 'colour:' + c)).map((v) => this.freeCard(v)));
+    // One's own skins (for a supporter only the one in use), then where more come from
+    const ownTop = skins.supporter ? skins.list.filter((s) => skins.mine === 'skin:' + s.id) : skins.list.filter((s) => skins.isOwned(s.id));
+    const mineCards = ownTop.map((s) => this.card(s, credits));
+    if (!skins.supporter) mineCards.push(this.moreCard());
+    if (mineCards.length) section(skins.supporter ? 'Your skin' : 'Your skins', '', mineCards);
+    // The project's skins, by family
+    for (const family of FAMILIES) {
+      const members = skins.list.filter((s) => (s.family || 'own') === family.key && !ownTop.includes(s));
+      if (!members.length) continue;
+      section(skins.supporter ? `${family.title}, included for you` : family.title, family.note, members.map((s) => this.card(s, credits)));
     }
-
+    parts.push(g);
     // ---- codes and the supporter key: in the app on its Supporter page
     const code = el('input', 'gfield');
     code.placeholder = 'ABCD-EFGH-JKLM-NPQR';
@@ -155,41 +157,64 @@ export class SkinsDialog {
     this.body.replaceChildren(...parts);
   }
 
+  /** A card as the app draws one (SkinsPage.qml): the picture, and a bar with the name and what a click does. */
+  cardShell(picture, name, line, { chosen = false, buy = false, onClick = null } = {}) {
+    const card = el('button', 'skin-card' + (chosen ? ' chosen' : ''));
+    card.type = 'button';
+    card.disabled = !onClick;
+    const pic = el('div', 'skin-card-picture');
+    if (picture) pic.append(picture);
+    const bar = el('div', 'skin-card-bar');
+    bar.append(el('b', 'skin-card-name', name), el('small', 'skin-card-line' + (buy ? ' buy' : ''), (chosen ? '✓ ' : '') + line));
+    card.append(pic, bar);
+    card.setAttribute('aria-label', `${name}. ${line}`);
+    if (onClick) card.addEventListener('click', onClick);
+    return card;
+  }
+
   card(s, credits) {
     const skins = this.skins;
     const f = skins.files.get(s.id);
     const owned = skins.isOwned(s.id);
     const chosen = skins.mine === 'skin:' + s.id;
-    const card = el('div', 'skin-card' + (chosen ? ' chosen' : ''));
-    const picture = el('div', 'skin-card-picture');
-    if (f) picture.append(new SkinPadView(f.skin, 'ds', 0.245).el);
-    else picture.append(el('span', 'skin-card-wait', 'Fetching…'));
-    card.append(picture, el('b', 'skin-card-name', s.name));
-    const line = chosen ? 'Yours, and what everybody sees.'
-      : owned ? (skins.supporter ? 'Included for you as a supporter.' : 'Yours for good.')
-      : s.family === 'look' ? 'Included for supporters, or buy it on its own or with its look.'
-      : 'Included for supporters, or buy it on its own.';
-    card.append(el('small', 'skin-card-line', line));
-    const buttons = el('div', 'skin-card-buttons');
-    if (owned && !chosen) {
-      const use = pill('ghost', 'Use', 'check', () => this.setMine('skin:' + s.id));
-      use.disabled = !f;
-      buttons.append(use);
-    }
-    if (!owned && credits.length) {
-      buttons.append(pill('primary', 'Choose', 'plus', async () => {
+    const choosable = !owned && credits.length > 0;
+    const picture = f ? new SkinPadView(f.skin, this.shape, 0.2).el : el('span', 'skin-card-wait', 'Fetching…');
+    const line = !f ? 'Fetching…' : chosen ? 'In use' : owned ? 'Use' : choosable ? 'Choose with your code' : '3 € on Ko-fi';
+    const onClick = !f || chosen ? null
+      : owned ? () => this.setMine('skin:' + s.id)
+      : choosable ? async () => {
         const yes = await ask(`Choose ${s.name}?`,
           `It takes one of the skins to choose of your code ending in ${credits[0].end}, and becomes yours for good, on all the computers and browsers of that code. This can't be changed.`);
         if (!yes) return;
         const a = await skins.choose(credits[0].end, s.id);
         this.note = a.ok ? 'Yours for good.' : `It could not be chosen: ${a.error}`;
         this.draw();
-      }));
+      }
+      : () => window.open(s.kofi ? 'https://ko-fi.com/s/' + s.kofi : 'https://ko-fi.com/crypto90/shop', '_blank', 'noopener');
+    return this.cardShell(picture, s.name, line, { chosen, buy: !owned && !choosable && !!f, onClick });
+  }
+
+  /** A free choice: as each of them chooses, or a free colour (always the PS5 controller, as on the game picture). */
+  freeCard(value) {
+    const colour = value.startsWith('colour:') ? value.slice(7) : '';
+    const inUse = this.skins.mine === value;
+    const pad = new PadView(colour || 'PS5', 0.2).el;
+    let picture = pad;
+    if (!colour) {
+      picture = el('div', 'skin-card-any');
+      picture.append(pad, el('span', 'skin-card-question', '?'));
     }
-    if (!owned) {
-      buttons.append(pill('ghost', 'On Ko-fi', 'heart', () => window.open(s.kofi ? 'https://ko-fi.com/s/' + s.kofi : 'https://ko-fi.com/crypto90/shop', '_blank', 'noopener')));
-    }
-    card.append(buttons);
+    return this.cardShell(picture, colour ? colourName(colour) : 'As each of them chooses', inUse ? 'In use' : 'Use · free',
+      { chosen: inUse, onClick: inUse ? null : () => this.setMine(value) });
+  }
+
+  /** Where more skins come from, as the Look page's "More looks". */
+  moreCard() {
+    const card = el('button', 'skin-card skin-card-more');
+    card.type = 'button';
+    const plus = el('span', 'skin-card-plus', '+');
+    card.append(plus, el('b', 'skin-card-name', 'More skins'), el('small', 'skin-card-more-line', '3 € each, or every one while you\'re a supporter.'));
+    card.addEventListener('click', () => window.open('https://ko-fi.com/crypto90/shop', '_blank', 'noopener'));
     return card;
   }
 }

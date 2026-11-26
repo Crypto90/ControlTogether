@@ -4250,66 +4250,161 @@ kbd {
   width: min(960px, calc(100vw - 24px));
 }
 
-.skin-preview {
-  min-width: 178px;
-  display: flex;
-  justify-content: flex-end;
+.skin-section {
+  margin: 16px 14px 0;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--heading-soft, #a9b0ff);
 }
 
 .skin-family-note {
-  margin: 12px 16px 0;
+  margin: 2px 14px 0;
   color: var(--text-soft, #c9c4e6);
-  font-size: 13px;
+  font-size: 11px;
 }
 
 .skin-grid {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
-  padding: 12px 14px 14px;
+  padding: 10px 14px 6px;
 }
 
+.skin-grid:last-child {
+  padding-bottom: 14px;
+}
+
+/* A skin as the app's Look page shows a look (SkinsPage.qml): the picture, a dark bar at its foot with
+   the name and one line saying what a click does, and the whole card is the button */
 .skin-card {
-  width: 218px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px;
+  position: relative;
+  width: 200px;
+  height: 180px;
+  padding: 0;
   border-radius: 14px;
-  background: #0c0a1d;
-  border: 1px solid var(--line-strong, rgba(255, 255, 255, 0.18));
+  border: 1px solid var(--line-strong, rgba(255, 255, 255, 0.14));
+  background: linear-gradient(180deg, #221a44, #0e0b20) padding-box, var(--card, #15122b);
+  box-shadow: inset 0 0 0 3px var(--card, #15122b);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.skin-card:hover:not(:disabled),
+.skin-card:focus-visible {
+  border-color: var(--focus, #00f2ff);
+  outline: none;
+}
+
+.skin-card:disabled {
+  cursor: default;
+  /* The card in use is not clickable, but never dimmed as other disabled buttons are */
+  opacity: 1;
+  color: inherit;
 }
 
 .skin-card.chosen {
-  border: 3px solid var(--focus, #8c52ff);
-  padding: 8px;
+  border: 2px solid var(--focus, #00f2ff);
 }
 
 .skin-card-picture {
-  height: 152px;
+  position: absolute;
+  top: 6px;
+  left: 0;
+  right: 0;
   display: flex;
-  align-items: center;
   justify-content: center;
 }
 
 .skin-card-wait {
-  color: var(--text-dim, #8f8aa8);
+  margin-top: 50px;
+  color: var(--text-dim, #8f8aad);
   font-size: 12px;
+}
+
+.skin-card-any {
+  position: relative;
+  opacity: 1;
+}
+
+.skin-card-any .pad {
+  opacity: 0.55;
+}
+
+.skin-card-question {
+  position: absolute;
+  top: 26px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 40px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.skin-card-bar {
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  bottom: 3px;
+  height: 46px;
+  border-radius: 11px;
+  background: rgba(0, 0, 0, 0.62);
+  padding: 0 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
 }
 
 .skin-card-name {
-  font-size: 15px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .skin-card-line {
-  color: var(--text-soft, #c9c4e6);
-  font-size: 12px;
-  line-height: 1.35;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--focus, #00f2ff);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.skin-card-buttons {
+.skin-card-line.buy {
+  color: #ffb3d4;
+}
+
+/* Where more skins come from, as the Look page's "More looks" */
+.skin-card-more {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: center;
   gap: 6px;
-  margin-top: auto;
+  padding: 34px 14px 0;
+  background: var(--card, #15122b);
+  box-shadow: none;
+  text-align: center;
+}
+
+.skin-card-plus {
+  width: 44px;
+  height: 44px;
+  border-radius: 22px;
+  background: linear-gradient(90deg, var(--brand-from, #8c52ff), var(--brand-to, #f0469b));
+  color: #ffffff;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 44px;
+}
+
+.skin-card-more-line {
+  color: var(--text-soft, #b9b4d6);
+  font-size: 11px;
 }

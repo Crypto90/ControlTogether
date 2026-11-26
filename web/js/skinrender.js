@@ -14,7 +14,7 @@
 // groups, gradients and patterns, a list of attributes, no text, no links, no scripts, no styles.
 
 /** The project's content key for skins (base64url, 32 bytes); empty: this page draws no skins. */
-export const SKIN_PUBLIC_KEY = '';
+export const SKIN_PUBLIC_KEY = 'kF57pEeza3fAG7yGRxYH6Y5x5u-fBM2wB0jsH2KrLA0';
 
 export const SKIN_FORMAT = 1;
 export const SKIN_SHAPES = ['ds', 'ds4', 'xb'];
