@@ -15,8 +15,8 @@ static const QStringList kModes = { QStringLiteral("together"), QStringLiteral("
 static const QStringList kPolicies = { QStringLiteral("pick-up"), QStringLiteral("host-decides"), QStringLiteral("turns") };
 static const QStringList kJoinPolicies = { QStringLiteral("ask"), QStringLiteral("watch-first"), QStringLiteral("open") };
 
-/** The most guests a room can have (with a relay). */
-static constexpr int kMost = static_cast<int>(coplay::kMaxGuests);
+/** The most guests a room can have (with a relay): 15, a room of 16 with the host. */
+static constexpr int kMost = static_cast<int>(coplay::kRoomGuests);
 
 static const QString kNoSession = QStringLiteral("no session is shared right now");
 
@@ -167,7 +167,7 @@ QString SessionAutomation::Act(const QString &action, const QJsonObject &args, Q
 			return QStringLiteral("\"count\" must be 1 to %1").arg(kMost);
 		session->SetCoPlayMaxGuests(n);
 		if(session->GetCoPlayMaxGuests() != n)
-			return QStringLiteral("more than 8 friends need a relay (Host page, Relay)");
+			return QStringLiteral("more than %1 friends need a relay (Host page, Relay)").arg(static_cast<int>(coplay::kRoomGuestsDirect));
 	}
 	else if(action == QStringLiteral("new-invite"))
 	{

@@ -1295,7 +1295,7 @@ DialogView {
                                     implicitHeight: friendsColumn.implicitHeight + 16
 
                                     // The title and the stepper on one line, what it means below across the whole
-                                    // card: "You and up to 16 friends" does not fit beside the stepper in 230 px
+                                    // card: "You and up to 15 friends" does not fit beside the stepper in 230 px
                                     ColumnLayout {
                                         id: friendsColumn
                                         anchors {
@@ -1324,8 +1324,8 @@ DialogView {
 
                                             C.Stepper {
                                                 Accessible.name: roomSizeTitle.text
-                                                // Up to 8 friends from this computer, 16 through a relay
-                                                to: dialog.relayAddress.length > 0 ? 17 : 9
+                                                // A room of 8 from this computer, 16 through a relay, you with them
+                                                to: dialog.relayAddress.length > 0 ? 16 : 8
                                                 value: Math.min(Chiaki.settings.coplayMaxGuests + 1, to)
                                                 from: 2
                                                 lessText: qsTr("Fewer players")
@@ -1335,7 +1335,7 @@ DialogView {
                                         }
 
                                         Label {
-                                            readonly property int friends: Math.min(Chiaki.settings.coplayMaxGuests, dialog.relayAddress.length > 0 ? 16 : 8)
+                                            readonly property int friends: Math.min(Chiaki.settings.coplayMaxGuests, dialog.relayAddress.length > 0 ? 15 : 7)
                                             Layout.fillWidth: true
                                             wrapMode: Text.WordWrap
                                             text: friends === 1 ? qsTr("You and 1 friend")
@@ -1500,9 +1500,9 @@ DialogView {
                                                 color: C.Theme.textDim
                                                 font.pixelSize: 12
                                                 text: relayCard.mode === 1
-                                                      ? qsTr("For supporters of the project: its server sends the game to every friend, so this computer sends it only once, and the room holds up to 16 friends.")
+                                                      ? qsTr("For supporters of the project: its server sends the game to every friend, so this computer sends it only once, and a room holds up to 16 players, you included.")
                                                       : relayCard.mode === 2
-                                                        ? qsTr("A server of yours sends the game to every friend, so this computer sends it only once, and the room holds up to 16 friends.")
+                                                        ? qsTr("A server of yours sends the game to every friend, so this computer sends it only once, and a room holds up to 16 players, you included.")
                                                         : qsTr("Friends join this computer directly, and its upload carries them all. A relay helps when it cannot.")
                                             }
                                         }
