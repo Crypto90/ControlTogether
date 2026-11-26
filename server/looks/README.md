@@ -11,6 +11,12 @@ the app shows the looks released so far, with their previews, under **From the p
 
 A look is released on a day of its own, so that a new one comes every week.
 
+A buyer can always get their purchase back by themselves, with the **e-mail address** of the Ko-fi
+order, never with the code alone (see [Getting a purchase back](#getting-a-purchase-back)): a new
+code for a lost one, a code moved to a new computer when its three places are taken, and a
+computer that gives up its places before it is sold or reset. A code that went round still gets
+nobody past its three installations.
+
 A code can also carry a **membership** bought on Ko-fi (see [Memberships](#memberships)): the
 installation that redeems it gets a supporter key from a pool the project signed ahead, and the
 app asks for the next key by itself while the membership runs. The project's private key is never
@@ -31,8 +37,13 @@ What it keeps: no IP addresses, no keys and no log of its own.
 - A count per key or installation and day (UTC), stored under a hash, for the day's limit
   (`PSRPT_LOOKS_PER_KEY_DAY`, 60: every look twice over). After that the key or the installation
   gets 429 until the next day, and counts older than yesterday are cleared by themselves.
-- For each code: the looks it covers, a hash of the order's id, when it was made, and hashes of the
-  owner tokens that redeemed it. Never the code itself, an e-mail address or a name.
+- For each code: the looks it covers, a hash of the order's id, when it was made, hashes of the
+  owner tokens that redeemed it and when it last saw each of them (to the day), and the **mail
+  mark** of the order's e-mail address: a keyed hash of it (HMAC-SHA256 with `PSRPT_LOOKS_MAIL_KEY`),
+  made by the shop's webhook. While a move waits: a hash of its number. Never the code itself, an
+  e-mail address or a name.
+- For each e-mail address that asked for a new code, and each code a number was sent for: a count
+  for the day under a hash, for the limits, cleared after a day.
 - For each membership: its tier, how many places it pays for and until when, its pool ids and the
   hashes of the owner tokens on each, under a keyed hash of the buyer's e-mail address (with a keyed
   hash of the Ko-fi name). The shop's webhook makes those hashes; the address itself is never stored.
@@ -54,9 +65,10 @@ only there, never to a server of somebody else's.
 
 | File | What |
 |---|---|
-| `looks.json` | the list: `{"looks":[{"id":"neon-night","name":"Neon Night","version":1,"from":"2026-12-01","kofi":"70827d3b8c"}, ...]}` |
+| `looks.json` | the list: `{"looks":[{"id":"neon-night","name":"Neon Night","version":1,"from":"2026-12-01","kofi":"70827d3b8c","hint":"Rain on a city that never sleeps."}, ...]}` |
 | `<id>.psrptpack` | the pack |
 | `<id>.jpg` | its preview, 640 × 360 (optional) |
+| `<id>-tease.png` | its tease: a PNG of at most 12 × 7 pixels and 2 KB, made with the pack (optional) |
 
 - **`from`** is the day (UTC) from which the look is listed and handed out. Leave it out to
   release a look at once.
@@ -68,11 +80,42 @@ only there, never to a server of somebody else's.
   not served either.
 - **`version`** goes up with a newer pack of the same look. The app then offers **Update** to
   whoever has the older one.
+- **`hint`** is one line of at most 80 characters about the look that **never names it**, told
+  before its day (see [The next look](#the-next-look)). A hint over 80 characters, over more than
+  one line, or with the look's name or id in it (as words in any case, or a name of several words
+  run together) counts as none.
+- **`accent`** is the look's accent colour, `#rrggbb`: the list hands it to the app as
+  `"colors":{"accent":…}` of a released look, so the card of a look not installed yet wears its
+  ribbon and glow in its own colour. A look's accent is never sent before its day.
+- **`<id>-tease.png`** is made by the looks' build with the pack: the look's picture shrunk to at
+  most 12 × 7 pixels, a blur of its colours and nothing more. One over 2 KB
+  (`PSRPT_LOOKS_TEASE_BYTES`), larger than 12 × 7, or not a PNG is left out.
 - The folder must not be served to the web. The file puts an `.htaccess` with
   `Require all denied` into it as well.
 
-To release a new look: copy its pack and preview into the folder, and add its line to
-`looks.json` with the day and its Ko-fi item's code.
+To release a new look: copy its pack, preview and tease into the folder, and add its line to
+`looks.json` with the day, its Ko-fi item's code and its hint. Put it there a week ahead: the
+looks released so far tell the next one's day and hint from then on.
+
+### The next look
+
+The list (`GET ?v=1`) also says what comes next, ahead of its day, as `"next"`:
+
+```json
+{"v":1,"ok":true,"looks":[...],"next":{"from":"2026-12-14","hint":"Paper, string and a windy hill.","tease":"iVBORw0KGgo..."}}
+```
+
+- It is the **soonest look after today** (UTC) whose pack is in the folder and that has a hint;
+  of two on the same day, the first in `looks.json`. With none, there is no `"next"`.
+- It has **only** the day, the hint and the tease (base64 of the PNG). Never the look's id,
+  name, version, size, Ko-fi item or preview: those stay as hidden as its pack, and its pack and
+  preview still answer 404 `no such look` / `no such preview` until its day, as a look that does
+  not exist. The tease goes out with only the chunks of its picture (`IHDR`, `PLTE`, `tRNS`,
+  `IDAT`, `IEND`): a name, a date or a program written into the file does not go along.
+- `"tease"` is left out when the file is missing, over 2 KB, larger than 12 × 7 or not a PNG.
+- The app shows it as a blurred card, "Coming Monday", with the hint and the days left
+  ([docs/stream-scenes.md](../../docs/stream-scenes.md#the-look-of-the-week)). Apps before 0.8.0
+  do not know `"next"` and pass it by.
 
 ## The codes folder
 
@@ -82,13 +125,17 @@ looks no longer install on a new computer.
 
 | File | What |
 |---|---|
-| `<sha256 of the code>.json` | `{"v":1,"looks":["neon-night"],"order":"<sha256 of the order id>","created":<Unix time>,"owners":["<sha256 of an owner token>", ...]}` |
+| `<sha256 of the code>.json` | `{"v":1,"looks":["neon-night"],"order":"<sha256 of the order id>","created":<Unix time>,"owners":["<sha256 of an owner token>", ...],"mail":"<mail mark>","seen":{"<sha256 of an owner token>":<Unix time>}}` |
 | `owners/<sha256 of an owner token>.json` | `{"codes":["<sha256 of a code>", ...]}`: the codes that installation redeemed |
+| `limits/<YYYY-MM-DD>/<sha256>` | the day's count of new codes for one address, or of numbers for one code |
 | `members/<name>.json` | a membership (below); `<name>` is a keyed hash of the buyer's e-mail address |
 | `pool.txt` | the supporter keys signed ahead (`PSRPT_SUPPORTER_POOL`) |
 | `pool-used.txt` | every pool id ever given to a membership, one per line: an id is never given twice |
 
-A code with a membership has `"member":"<name>"` too.
+A code with a membership has `"member":"<name>"` too. While a move waits for its number, a code has
+`"move":{"owner":"<sha256 of the token>","number":"<hash of the number>","until":<Unix time>,"tries":<n>}`.
+A code that a new one replaced (lost) keeps only `{"v":1,"replaced":<Unix time>}`: redeeming it
+answers that it was replaced.
 
 A code is 16 of 32 letters and digits (no 0, 1, I or O), `XXXX-XXXX-XXXX-XXXX`: 80 bits from the
 system's random source. Guessing one is no way in, and the edge's limit per address stands in front
@@ -101,19 +148,64 @@ gamernova.net's Docker servers: `docker compose exec -u www-data web bash -c "cd
 ```bash
 php psrpt_looks.php issue <order> <look id> [<look id> ...]   # a new code for these looks, printed
 php psrpt_looks.php find <o-... | order>                      # the codes behind a stamp or an order
+php psrpt_looks.php mail <order | code> <e-mail address>      # the address's mark on the codes of an order, or one code
 php psrpt_looks.php pool                                      # ids left in the pool, and how far its keys reach
 php psrpt_looks.php member <supporter id>                     # the membership that has this id
 php psrpt_looks.php revoke <supporter id>                     # ends it and withdraws its ids
 ```
 
-- **A buyer's e-mail got lost:** `issue` with the Ko-fi transaction id of their order and the looks,
-  and send them the code. Its packs name the same order as the first code's.
+- **A buyer's e-mail got lost:** they ask for a new code in the app (**Lost your code?**), when
+  their code has the mark. For an order from before the marks: `mail` with the Ko-fi transaction id
+  of the order (or the code) and the address it was paid with, once; from then on lost and move work
+  for it. Or `issue` with the transaction id and the looks, and send them the code: its packs name
+  the same order as the first code's.
 - **A pack turned up in public:** `find` with its `licensee` (`o-…`) shows the code's file; the
   order is the one whose transaction id `find` also leads to. **Deleting the code's file withdraws
   it**: none of its installations gets that look again.
 - **A supporter key turned up in public, or a payment was taken back:** `revoke` with its id ends
   the membership and writes its ids into the file of withdrawn keys (`PSRPT_SUPPORTER_REVOKED`),
   which every server of the project reads.
+
+## Getting a purchase back
+
+The e-mail address of the Ko-fi order proves a purchase. The file never stores it: each code carries
+its **mail mark**, `hash_hmac('sha256', 'psrpt-kofi-email:' . mb_strtolower(trim($address)), $key)`
+(`psrpt_looks_mail_mark()`), the same formula and key as the shop's webhook uses for its own marks
+(`psrpt_kofi_fingerprint()` on gamernova.net). The webhook passes the mark to
+`psrpt_looks_code_create()`; a typed address is turned into its mark the same way and compared.
+
+It needs two settings, both only in `psrpt_looks.config.php` (or the key as an environment
+variable): **`PSRPT_LOOKS_MAIL_KEY`**, the key (the website's `PSRPT_KOFI_FINGERPRINT_KEY`), and
+**`PSRPT_LOOKS_MAILER`**, a function `fn(string $to, string $subject, string $text): bool` that
+sends a plain-text e-mail (UTF-8) and says whether it went out. Without both, `lost`, `move` and
+`move_confirm` answer 501 `"code":"unavailable"` and nothing else changes; redeeming then says that a
+full code cannot be moved.
+
+- **A lost code** (`lost`, the address): every code with that address's mark gets a new code in its
+  place: the same looks, order and membership, the same installations (their lists point at the
+  new code) and when it saw them. All of them go to the address in one e-mail. Only once the e-mail
+  went out do the old codes stop working; if the mailer fails, nothing changes.
+- **A code in use on all its computers** (`move`, the code, the installation's token and the
+  address): when the address is the code's, a number of 6 digits (`random_int`) goes to it; the
+  code keeps only a hash of it with the installation, for an hour. `move_confirm` with the number
+  puts the installation in the place of the one the code **saw longest ago** (each code notes, at
+  most once a day, when an installation redeemed, fetched a pack or renewed its key; one it never
+  saw since this came counts as oldest). That one leaves the code's list and a membership's place,
+  and keeps what it installed, without updates. Five wrong numbers make the number void; a new
+  number replaces the one before. No link to click: mail scanners open links by themselves.
+- **A computer being sold or reset** (`release`, the token): it gives up its places on every code it
+  redeemed, and a membership's place. It needs no mail and works without the two settings.
+- **Membership codes** move like any other: the place the computer used longest ago had in the
+  membership goes to the new one, which gets the membership's key at once. The old one keeps its
+  key until that runs out, but gets no new one.
+- **Nobody learns which addresses bought:** `lost` and `move` answer the same `{"v":1,"ok":true}`
+  whatever they find, and they answer before they look (the answer goes out whole, with its
+  length, and the work goes on after it), so that the time it takes says nothing either.
+- **Limits:** `PSRPT_LOOKS_LOST_PER_DAY` (3) new codes per address and day; `PSRPT_LOOKS_MOVES_PER_DAY`
+  (3) numbers per code and day, so a wrong number is a guess among a million, at most 15 a day.
+  Beyond them the same answer, and no e-mail. `lost` reads every code's file once per request (a
+  quick text search first): fine for some thousands of codes.
+- **Orders from before the marks** get theirs with `mail` (above).
 
 ## Memberships
 
@@ -166,16 +258,23 @@ variable wins over the file, and the file over the constant.
 | `PSRPT_LOOKS_CODES_DIR` | `codes` in the looks folder | The codes folder: keep it, back it up |
 | `PSRPT_LOOKS_OWNERS_PER_CODE` | 3 | Installations one code works on (one place of a membership) |
 | `PSRPT_SUPPORTER_POOL` | `pool.txt` in the codes folder | The supporter keys signed ahead |
+| `PSRPT_LOOKS_MAIL_KEY` | (none) | The key of the mail marks: the shop's webhook's (secret); without it no lost and no move |
+| `PSRPT_LOOKS_MAILER` | (none) | Only in `psrpt_looks.config.php`: `fn(string $to, string $subject, string $text): bool`, sends a plain-text e-mail |
+| `PSRPT_LOOKS_LOST_PER_DAY` | 3 | New codes one e-mail address may ask for per day (UTC) |
+| `PSRPT_LOOKS_MOVES_PER_DAY` | 3 | Numbers for moving one code per day (UTC) |
+| `PSRPT_LOOKS_TEASE_BYTES` | 2048 | Only as the constant: the most a next look's tease may weigh |
 
 Another file of the project's own can use its functions without answering a request: it defines
 `PSRPT_LOOKS_LIBRARY` and includes the file. The shop's webhook does that to make its codes
-(`psrpt_looks_code_create()`), to find the looks of an order (`psrpt_looks_list()`), to pay
-memberships (`psrpt_looks_member_pay()`) and to see the pool (`psrpt_looks_pool_state()`).
+(`psrpt_looks_code_create($codes, $looks, $order, $member, $mail)`, `$mail` being the mail mark of the
+order's address), to find the looks of an order (`psrpt_looks_list()`), to pay memberships
+(`psrpt_looks_member_pay()`) and to see the pool (`psrpt_looks_pool_state()`).
 
 ## Protocol
 
 ```
-GET  ?v=1                  {"v":1,"ok":true,"looks":[{"id","name","version","size","from","preview","kofi"}]}
+GET  ?v=1                  {"v":1,"ok":true,"looks":[{"id","name","version","size","from","preview","kofi"}],
+                            "next":{"from","hint","tease"}} ("next" and "tease" only when there is one)
 GET  ?v=1&preview=<id>     image/jpeg
 POST v=1 action=get id=<id> key=<supporter key>
 POST v=1 action=get id=<id> owner=<owner token>
@@ -183,10 +282,23 @@ POST v=1 action=get id=<id> owner=<owner token>
 POST v=1 action=redeem code=<code> owner=<owner token>
                            {"v":1,"ok":true,"looks":["neon-night", ...]}, or {"v":1,"ok":false,"error":"..."};
                            a code with a membership adds "member" ("active", "ended", "waiting" or "full"),
-                           and while it is active "key" and "until" (paid until, Unix seconds)
+                           and while it is active "key" and "until" (paid until, Unix seconds);
+                           403 {"code":"full","move":<bool: movable here>} when its places are taken,
+                           410 {"code":"replaced"} for a code a new one replaced
 POST v=1 action=renew owner=<owner token>
                            {"v":1,"ok":true,"member":"active","key":"psrpt-s1...","until":<Unix seconds>},
                            "member":"ended" or "waiting", or 404 when no membership was redeemed there
+POST v=1 action=lost email=<address>
+                           {"v":1,"ok":true} always (400 for something that is no address)
+POST v=1 action=move code=<code> owner=<owner token> email=<address>
+                           {"v":1,"ok":true} always (400 for a malformed code, token or address)
+POST v=1 action=move_confirm code=<code> owner=<owner token> number=<6 digits>
+                           as redeem when it moved; or 403 {"code":"wrong","left":<tries>},
+                           403 {"code":"tries"} (the fifth wrong one: void), 410 {"code":"expired"},
+                           404 {"code":"none"} (no number for this installation), 400 for no 6 digits
+                           (lost, move, move_confirm: 501 {"code":"unavailable"} without the mail settings)
+POST v=1 action=release owner=<owner token>
+                           {"v":1,"ok":true,"released":<codes it was on>}
 ```
 
 The app asks with `renew` at its start and once a day while its key from a code runs out within 10
@@ -207,10 +319,23 @@ its own and a looks folder. It checks:
 - the pack for an installation only for the looks its codes cover, stamped with the order;
 - that a deleted code file withdraws the code, and that the codes folder keeps no code, token or
   order id;
+- getting a purchase back: the mail mark stored with a code (the webhook's formula, never the
+  address); 501 for lost and move without a mailer, while release works; lost replacing every code
+  of an address in one e-mail, the old ones refused, the installations and their lists carried over,
+  nothing changed when the mail fails; the same answer for an address that bought nothing; three a
+  day per address; move with a right, a wrong and an expired number, on another installation, and
+  void after five wrong ones; the place of the installation seen longest ago (or never); seen noted
+  once a day on a pack's fetch; the limit of numbers; release of every place; `mail` by order and by
+  code; a membership's code moved with its place; no address in the codes folder;
 - memberships: the key of the month that covers the paid time, three installations on one place and
   one each on a venue's four, a renewal's later key, a lower tier, a lapsed membership, an empty and
   a short pool, `pool`, `member` and `revoke`, ids never given twice, and that a membership is
   forgotten 90 days after its paid time;
 - that a look before its day stays hidden;
+- the next look: the soonest after today with its pack and a hint, never a released one; only its
+  day, hint and tease, with no id, name, Ko-fi item, preview or size in the answer, its headers or
+  the tease (whose text chunks are dropped); no tease when it is missing, over 2 KB, larger than
+  12 × 7, not a PNG or broken; a hint that names the look, runs over 80 characters or a line counts
+  as none; no `"next"` without a hint;
 - that no other file of the folder is handed out;
 - that web pages are refused.

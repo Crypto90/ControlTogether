@@ -4,13 +4,15 @@
 // The looks for supporters and buyers (server/looks/psrpt_looks.php) as a server runs them: the
 // list and the previews for everybody, a pack only for a valid supporter key or to an installation
 // that redeemed a code for it, every pack stamped with whom it is for, looks before their day
-// hidden, web pages refused, nothing that is not a released look's file handed out, nothing
-// personal kept.
+// hidden (the next one told only by its day, its hint and its tease), web pages refused, nothing that is not a released look's file handed out, nothing
+// personal kept; and a purchase got back with the e-mail address of its order (lost, move,
+// release), never with the code alone.
 //
 //   php test/server/looks.test.php
 //
 // Makes its own supporter key pair with sodium, the way coplay's supporter keys are signed, and
-// its own codes with the file's command for whoever runs it.
+// its own codes with the file's command for whoever runs it. Its mailer writes each e-mail into a
+// file instead of sending it.
 
 declare(strict_types=1);
 
@@ -29,9 +31,20 @@ $key = function (string $id, int $exp, ?string $with = null) use ($secret, $b64)
     return 'psrpt-s1.' . $b64($payload) . '.' . $b64(sodium_crypto_sign_detached($payload, $with ?? $secret));
 };
 file_put_contents($work . '/revoked.txt', "00000000000000ff\n");
-file_put_contents($work . '/site/psrpt_looks.config.php', "<?php return ['PSRPT_LOOKS_DIR' => " . var_export($work . '/looks', true)
-    . ", 'PSRPT_SUPPORTER_PUBKEY' => " . var_export($public, true) . ", 'PSRPT_SUPPORTER_REVOKED' => " . var_export($work . '/revoked.txt', true)
-    . ", 'PSRPT_LOOKS_PER_KEY_DAY' => 3];\n");
+// The mail marks' key, and a mailer that writes each e-mail into mail.log (as the website's
+// psrpt_looks.config.php gives its own): with a file mail-fails it fails, with no-mailer both are left out
+$config = <<<'PHP'
+<?php
+$work = %WORK%;
+return ['PSRPT_LOOKS_DIR' => $work . '/looks', 'PSRPT_SUPPORTER_PUBKEY' => %PUBKEY%, 'PSRPT_SUPPORTER_REVOKED' => $work . '/revoked.txt',
+    'PSRPT_LOOKS_PER_KEY_DAY' => 3, 'PSRPT_LOOKS_MOVES_PER_DAY' => 5,
+    'PSRPT_LOOKS_MAIL_KEY' => is_file($work . '/no-mailer') ? '' : 'test-mark-key',
+    'PSRPT_LOOKS_MAILER' => is_file($work . '/no-mailer') ? null : function (string $to, string $subject, string $text) use ($work): bool {
+        return !is_file($work . '/mail-fails')
+            && file_put_contents($work . '/mail.log', json_encode(['to' => $to, 'subject' => $subject, 'text' => $text]) . "\n", FILE_APPEND) !== false;
+    }];
+PHP;
+file_put_contents($work . '/site/psrpt_looks.config.php', strtr($config, ['%WORK%' => var_export($work, true), '%PUBKEY%' => var_export($public, true)]));
 
 // Looks: two released, one on a day in the future, one listed without its pack
 $pack = json_encode(['psrptpack' => 1, 'id' => 'neon-night', 'name' => 'Neon Night', 'files' => []]) . str_repeat(' ', 5000);
@@ -149,6 +162,146 @@ check('not a look before its day, not even for a supporter', $s === 404, $s);
 check('no other file of the folder', $s === 404 && strpos($raw, 'not a look') === false, [$s, $raw]);
 [$s] = call($url, 'POST', ['v' => '1', 'action' => 'list', 'key' => $ann]);
 check('an unknown action', $s === 400, $s);
+
+// The next look ahead of its day ("next" in the list): only its day, its hint and its tease, the
+// soonest one after today with its pack and a hint; never anything that names it
+check('no "next" while no look after today has a hint', !array_key_exists('next', call($url, 'GET', ['v' => '1'])[2] ?? []));
+/** A PNG of w x h, with a text chunk in it when $text is given (as a picture tool may write one). */
+$png = function (int $w, int $h, string $text = ''): string {
+    $chunk = fn (string $type, string $data): string => pack('N', strlen($data)) . $type . $data . pack('N', crc32($type . $data));
+    $rows = '';
+    for ($y = 0; $y < $h; $y++) {
+        $rows .= "\0";
+        for ($x = 0; $x < $w; $x++) {
+            $rows .= chr(40 + $x * 15) . chr(20 + $y * 25) . chr(200 - $x * 10);
+        }
+    }
+    return "\x89PNG\r\n\x1a\n" . $chunk('IHDR', pack('NNCCCCC', $w, $h, 8, 2, 0, 0, 0))
+        . ($text !== '' ? $chunk('tEXt', "Title\0" . $text) : '') . $chunk('IDAT', (string) gzcompress($rows)) . $chunk('IEND', '');
+};
+$day = fn (int $days): string => gmdate('Y-m-d', time() + $days * 86400);
+$plain_looks = (string) file_get_contents($work . '/looks/looks.json');
+$hidden = ['id' => 'sky-balloons', 'name' => 'Sky Balloons', 'kofi' => 'f00dcafe42'];
+$hidden_pack = json_encode(['psrptpack' => 1, 'id' => 'sky-balloons', 'name' => 'Sky Balloons', 'files' => []]);
+$hidden_pack .= str_repeat(' ', 4321 - strlen($hidden_pack));
+file_put_contents($work . '/looks/sky-balloons.psrptpack', $hidden_pack);
+file_put_contents($work . '/looks/sky-balloons.jpg', "\xFF\xD8\xFF\xE0" . str_repeat('y', 100));
+file_put_contents($work . '/looks/sky-balloons-tease.png', $png(12, 7, 'Sky Balloons, sky-balloons, f00dcafe42'));
+foreach (['no-hint', 'no-pack-yet', 'today-look', 'past-look'] as $other) {
+    if ($other !== 'no-pack-yet') {
+        file_put_contents($work . "/looks/$other.psrptpack", json_encode(['psrptpack' => 1, 'id' => $other, 'files' => []]));
+    }
+    file_put_contents($work . "/looks/$other-tease.png", $png(12, 7));
+}
+$hint = 'Paper, string and a windy hill.';
+$set_next = function (array $changes = []) use ($work, $day, $hint): void {
+    $looks = [
+        ['id' => 'neon-night', 'name' => 'Neon Night', 'version' => 2, 'from' => '2020-01-01', 'kofi' => '70827d3b8c', 'hint' => 'Released long ago.'],
+        ['id' => 'ember', 'name' => 'Ember', 'kofi' => '05630451B1', 'accent' => '#FF7A1A'],
+        ['id' => 'later', 'name' => 'Later', 'from' => $day(40), 'hint' => 'Further off still.'],
+        ['id' => 'no-pack-yet', 'name' => 'No Pack Yet', 'from' => $day(1), 'hint' => 'Its pack is not there.'],
+        ['id' => 'no-hint', 'name' => 'No Hint', 'from' => $day(2)],
+        ['id' => 'sky-balloons', 'name' => 'Sky Balloons', 'version' => 7, 'from' => $day(6), 'kofi' => 'f00dcafe42', 'hint' => $hint, 'accent' => '#ab12cd'],
+        ['id' => 'today-look', 'name' => 'Today Look', 'from' => gmdate('Y-m-d'), 'hint' => 'Out today.', 'accent' => 'orange'],
+        ['id' => 'past-look', 'name' => 'Past Look', 'from' => $day(-3), 'hint' => 'Out three days ago.'],
+    ];
+    foreach ($looks as &$look) {
+        $look = array_merge($look, $changes[$look['id']] ?? []);
+        $look = array_filter($look, fn ($v) => $v !== null);
+    }
+    unset($look);
+    file_put_contents($work . '/looks/looks.json', json_encode(['looks' => $looks]));
+};
+/** The list with its raw text and its headers. */
+$list = function () use ($url): array {
+    $stream = @fopen($url . '?v=1', 'r', false, stream_context_create(['http' => ['ignore_errors' => true, 'timeout' => 10]]));
+    if ($stream === false) {
+        return [null, '', ''];
+    }
+    $raw = (string) stream_get_contents($stream);
+    $headers = implode("\n", array_filter(stream_get_meta_data($stream)['wrapper_data'] ?? [], 'is_string'));
+    fclose($stream);
+    $json = json_decode($raw, true);
+    return [is_array($json) ? $json : null, $raw, $headers];
+};
+$set_next();
+[$b, $raw, $headers] = $list();
+$next = $b['next'] ?? null;
+check('"next" is the soonest look after today with its pack and a hint', is_array($next) && ($next['from'] ?? '') === $day(6) && ($next['hint'] ?? '') === $hint, $next);
+check('"next" has its day, its hint and its tease, nothing else', is_array($next) && array_keys($next) === ['from', 'hint', 'tease'], $next);
+$tease = base64_decode((string) ($next['tease'] ?? ''), true);
+$size = is_string($tease) ? @getimagesizefromstring($tease) : false;
+check('the tease is the PNG of 12 x 7', is_array($size) && $size[0] === 12 && $size[1] === 7 && $size[2] === IMAGETYPE_PNG, $size);
+$leaks = [];
+foreach (['the id' => 'sky-balloons', 'the name' => 'sky balloons', 'the name run together' => 'skyballoons', 'the Ko-fi item' => 'f00dcafe42',
+    'its preview' => 'preview=sky', 'its size' => '4321'] as $what => $needle) {
+    foreach (['the answer' => $raw, 'the headers' => $headers, 'the tease' => (string) $tease] as $where => $text) {
+        if (stripos($text, $needle) !== false || stripos(str_replace(['-', ' '], '', $text), str_replace(['-', ' '], '', $needle)) !== false) {
+            $leaks[] = "$what in $where";
+        }
+    }
+}
+check('nothing of the next look leaks: no id, name, Ko-fi item, preview or size, in the answer, its headers or the tease', $leaks === [], $leaks);
+check('no version, size, name, id or Ko-fi field in "next"', !array_intersect(array_keys((array) $next), ['id', 'name', 'version', 'size', 'kofi', 'preview', 'shopUrl']), $next);
+check('the tease goes without the text written into the file', is_string($tease) && strpos($tease, 'tEXt') === false && strlen($tease) < filesize($work . '/looks/sky-balloons-tease.png'), strlen((string) $tease));
+$by_id = array_column($b['looks'] ?? [], null, 'id');
+check('a released look carries its accent colour, in lower case, for its card in the app', (($by_id['ember']['colors'] ?? [])['accent'] ?? '') === '#ff7a1a', $by_id['ember'] ?? null);
+check('an accent that is not #rrggbb is left out', !isset($by_id['today-look']['colors']), $by_id['today-look'] ?? null);
+check('the next look\'s accent goes nowhere before its day', stripos($raw, 'ab12cd') === false && !isset(((array) $next)['colors']), $next);
+$ids = array_column($b['looks'] ?? [], 'id');
+check('the list itself still has only the released looks', $ids === ['neon-night', 'ember', 'today-look', 'past-look'], $ids);
+check('a released look is never "next", hint or not', !in_array($next['from'] ?? '', [gmdate('Y-m-d'), $day(-3), '2020-01-01'], true));
+[$s, , $bb] = call($url, 'POST', ['v' => '1', 'action' => 'get', 'id' => 'sky-balloons', 'key' => $ann]);
+check('its pack stays "no such look" until its day', $s === 404 && ($bb['error'] ?? '') === 'no such look', [$s, $bb]);
+[$s] = call($url, 'GET', ['v' => '1', 'preview' => 'sky-balloons']);
+check('and its preview too', $s === 404, $s);
+
+// The tease left out, "next" still there: none, too heavy, too large, not a PNG, broken
+$tease_cases = ['missing' => null, 'larger than 2 KB' => $png(12, 7, str_repeat('x', 2100)), '13 wide' => $png(13, 7), '8 high' => $png(12, 8),
+    'a JPEG' => "\xFF\xD8\xFF\xE0" . str_repeat('z', 200), 'broken' => substr($png(12, 7), 0, -6) . 'XXXXXX'];
+foreach ($tease_cases as $what => $bytes) {
+    @unlink($work . '/looks/sky-balloons-tease.png');
+    if ($bytes !== null) {
+        file_put_contents($work . '/looks/sky-balloons-tease.png', $bytes);
+    }
+    $next = $list()[0]['next'] ?? null;
+    check("no tease when it is $what, the rest of \"next\" still there", is_array($next) && !array_key_exists('tease', $next)
+        && ($next['from'] ?? '') === $day(6) && ($next['hint'] ?? '') === $hint, $next);
+}
+file_put_contents($work . '/looks/sky-balloons-tease.png', $png(4, 3));
+$next = $list()[0]['next'] ?? null;
+check('a smaller tease is fine', is_array($next) && is_array(@getimagesizefromstring((string) base64_decode((string) ($next['tease'] ?? ''), true))), $next);
+
+// A hint that names its look, runs over 80 characters or over a line is no hint: the next one with a hint
+foreach (['names the look' => 'Sky balloons over a windy hill.', 'runs the name together' => 'Skyballoons over a windy hill.',
+    'names the id' => 'See you at sky-balloons!', 'is too long' => str_repeat('a', 81), 'has two lines' => "Paper and string.\nA windy hill.",
+    'is not text' => ['Paper'], 'is empty' => '   '] as $what => $bad) {
+    $set_next(['sky-balloons' => ['hint' => $bad]]);
+    $next = $list()[0]['next'] ?? null;
+    check("a hint that $what is no hint", ($next['from'] ?? '') === $day(40) && ($next['hint'] ?? '') === 'Further off still.', $next);
+}
+$set_next(['sky-balloons' => ['hint' => str_repeat('é', 80)]]);
+check('80 characters are fine, whatever their bytes', (($list()[0]['next'] ?? [])['from'] ?? '') === $day(6));
+$set_next(['sky-balloons' => ['hint' => 'Remember the embers.'], 'ember' => ['from' => $day(3), 'hint' => 'Remember the night.']]);
+check('a word that only contains the name is fine', (($list()[0]['next'] ?? [])['from'] ?? '') === $day(3));
+
+// No hint anywhere after today: no "next" at all; the look of today is listed, never "next"
+$set_next(['sky-balloons' => ['hint' => null], 'later' => ['hint' => null], 'no-pack-yet' => ['hint' => null]]);
+[$b, $raw] = $list();
+check('no "next" without a hint, nothing of the hidden ones in the answer', is_array($b) && !array_key_exists('next', $b)
+    && stripos($raw, 'sky') === false && stripos($raw, 'later') === false && stripos($raw, 'no-hint') === false, $raw);
+$set_next(['sky-balloons' => ['from' => gmdate('Y-m-d')]]);
+[$b] = $list();
+check('on its day a look is listed, and "next" is the one after it', in_array('sky-balloons', array_column($b['looks'] ?? [], 'id'), true)
+    && (($b['next'] ?? [])['from'] ?? '') === $day(40), $b['next'] ?? null);
+file_put_contents($work . '/looks/looks.json', $plain_looks);
+foreach (['sky-balloons', 'no-hint', 'today-look', 'past-look'] as $other) {
+    @unlink($work . "/looks/$other.psrptpack");
+}
+foreach (['sky-balloons', 'no-hint', 'no-pack-yet', 'today-look', 'past-look'] as $other) {
+    @unlink($work . "/looks/$other-tease.png");
+}
+@unlink($work . '/looks/sky-balloons.jpg');
 
 // The day's limit per key: 3 here, the first fetch above counts, refusals do not
 [$s] = call($url, 'POST', ['v' => '1', 'action' => 'get', 'id' => 'neon-night', 'key' => $ann]);
@@ -516,6 +669,244 @@ check('nor one without an id given to a membership', ($r['why'] ?? '') === 'lost
     [$key('c3c3c3c3c3c3c3c3', time() + 3600), $key('d5d5d5d5d5d5d5d5', time() - 60)]);
 check('a withdrawn or run-out key is still the project\'s, but valid nowhere', ($both[0]['id'] ?? '') === 'c3c3c3c3c3c3c3c3' && $both[1] === 'this key was withdrawn'
     && ($both[2]['id'] ?? '') === 'd5d5d5d5d5d5d5d5' && $both[3] === 'this key has run out', $both);
+
+// Restoring a purchase. The e-mail address of the Ko-fi order proves it, never the code alone; it is
+// kept only as a keyed hash (the mail mark, the shop's webhook's formula), and mail goes out only on request
+$mark = fn (string $address): string => hash_hmac('sha256', 'psrpt-kofi-email:' . mb_strtolower(trim($address)), 'test-mark-key');
+$mails = function () use ($work): array {
+    $all = array_map(fn ($l) => json_decode($l, true), @file($work . '/mail.log', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: []);
+    @unlink($work . '/mail.log');
+    return $all;
+};
+$code_path = fn (string $code): string => $work . '/looks/codes/' . hash('sha256', $code) . '.json';
+$record_of = fn (string $code): array => json_decode((string) @file_get_contents($code_path($code)), true) ?: [];
+$edit_record = function (string $code, callable $change) use ($code_path): void {
+    file_put_contents($code_path($code), json_encode($change(json_decode((string) file_get_contents($code_path($code)), true)), JSON_UNESCAPED_SLASHES));
+};
+$index_of = fn (string $owner): array => json_decode((string) @file_get_contents($work . '/looks/codes/owners/' . hash('sha256', $owner) . '.json'), true)['codes'] ?? [];
+$post = fn (array $fields) => call($url, 'POST', ['v' => '1'] + $fields);
+$codes_in = fn (string $text): array => preg_match_all('/[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}/', $text, $m) ? $m[0] : [];
+$number_in = fn (array $mail): string => preg_match('/\b([0-9]{6})\b/', (string) ($mail['text'] ?? ''), $m) ? $m[1] : '';
+$buyers = array_map(fn () => $b64(random_bytes(32)), range(0, 9));
+$h = fn (string $owner): string => hash('sha256', $owner);
+
+[$same] = $lib('return [psrpt_looks_mail_mark("test-mark-key", "  Buyer@Example.COM "), psrpt_looks_mail_mark("another-key", "buyer@example.com")];');
+check('the mail mark is the shop\'s keyed hash of the address, in lower case and trimmed', ($same[0] ?? '') === $mark('buyer@example.com')
+    && ($same[1] ?? '') !== ($same[0] ?? ''), $same);
+[$cm] = $lib('return psrpt_looks_code_create($codes, ["neon-night", "ember"], "kofi-order-0100", "", $in[0]);', [$mark('buyer@example.com')]);
+[$cm2] = $lib('return psrpt_looks_code_create($codes, ["ember"], "kofi-order-0101", "", $in[0]);', [$mark('buyer@example.com')]);
+[$plain] = $lib('return psrpt_looks_code_create($codes, ["ember"], "kofi-order-0102");');
+$cm = (string) $cm;
+$cm2 = (string) $cm2;
+$plain = (string) $plain;
+check('a code from the shop keeps the mark of its order\'s address, never the address', ($record_of($cm)['mail'] ?? '') === $mark('buyer@example.com')
+    && strpos((string) file_get_contents($code_path($cm)), 'example') === false && !isset($record_of($plain)['mail']), [$record_of($cm), $record_of($plain)]);
+foreach ([0, 1, 2] as $i) {
+    $redeem($cm, $buyers[$i]);
+    $redeem($plain, $buyers[$i + 4]);
+}
+check('redeeming notes when the code saw each installation', count($record_of($cm)['seen'] ?? []) === 3
+    && abs(($record_of($cm)['seen'][$h($buyers[0])] ?? 0) - time()) < 60, $record_of($cm));
+
+// Without the key and the mailer (as before this was added): no lost and no move, and a full code says it cannot move
+touch($work . '/no-mailer');
+[$s, , $b] = $redeem($cm, $buyers[3]);
+check('without a mailer a full code says it cannot be moved', $s === 403 && ($b['code'] ?? '') === 'full' && ($b['move'] ?? null) === false, [$s, $b]);
+foreach (['lost' => ['email' => 'buyer@example.com'], 'move' => ['code' => $cm, 'owner' => $buyers[3], 'email' => 'buyer@example.com'],
+    'move_confirm' => ['code' => $cm, 'owner' => $buyers[3], 'number' => '123456']] as $what => $fields) {
+    [$s, , $b] = $post(['action' => $what] + $fields);
+    check("without a mailer, $what answers 501", $s === 501 && ($b['ok'] ?? null) === false && ($b['code'] ?? '') === 'unavailable', [$s, $b]);
+}
+[$s, , $b] = $post(['action' => 'release', 'owner' => $buyers[9]]);
+check('release needs no mailer, and an installation without codes releases nothing', $s === 200 && ($b['released'] ?? -1) === 0, [$s, $b]);
+check('and no e-mail went out', $mails() === []);
+unlink($work . '/no-mailer');
+[$s, , $b] = $redeem($cm, $buyers[3]);
+[$s2, , $b2] = $redeem($plain, $buyers[7]);
+check('a full code with the mark can be moved, one without cannot', $s === 403 && ($b['code'] ?? '') === 'full' && ($b['move'] ?? null) === true
+    && $s2 === 403 && ($b2['move'] ?? null) === false, [$b, $b2]);
+
+// A lost code: a new one in its place for each code of the address, in one e-mail; the old ones stop working
+[$s, , $b] = $post(['action' => 'lost', 'email' => 'not an address']);
+check('lost wants an e-mail address', $s === 400, [$s, $b]);
+[$s, $raw_unknown] = $post(['action' => 'lost', 'email' => 'nobody@example.org']);
+check('an address that bought nothing: the usual answer, and no e-mail', $s === 200 && $mails() === [], [$s, $raw_unknown]);
+[$s, $raw_known] = $post(['action' => 'lost', 'email' => ' BUYER@example.com ']);
+$sent = $mails();
+check('an address that bought: the very same answer', $s === 200 && $raw_known === $raw_unknown && $raw_known === '{"v":1,"ok":true}', [$raw_known, $raw_unknown]);
+$new = $codes_in((string) ($sent[0]['text'] ?? ''));
+check('one e-mail to the address as typed, with a new code for each of its codes', count($sent) === 1 && ($sent[0]['to'] ?? '') === 'BUYER@example.com'
+    && count($new) === 2 && !in_array($cm, $new, true) && !in_array($cm2, $new, true) && strpos((string) ($sent[0]['text'] ?? ''), 'Neon Night, Ember') !== false, $sent);
+$cm_new = '';
+foreach (explode("\n", (string) ($sent[0]['text'] ?? '')) as $line) {
+    if (strpos($line, 'Neon Night') !== false) {
+        $cm_new = $codes_in($line)[0] ?? '';
+    }
+}
+[$s, , $b] = $redeem($cm, $buyers[0]);
+[$s2, , $b2] = $redeem($cm2, $buyers[5]);
+check('the old codes no longer redeem, and say they were replaced', $s === 410 && ($b['code'] ?? '') === 'replaced' && $s2 === 410, [$s, $b, $s2]);
+check('the replaced code keeps nothing but when', array_keys($record_of($cm)) === ['v', 'replaced'], $record_of($cm));
+$rec = $record_of($cm_new);
+check('the new code has the old one\'s looks, order, mark, installations and when it saw them', ($rec['looks'] ?? null) === ['neon-night', 'ember']
+    && ($rec['order'] ?? '') === hash('sha256', 'kofi-order-0100') && ($rec['mail'] ?? '') === $mark('buyer@example.com')
+    && ($rec['owners'] ?? null) === [$h($buyers[0]), $h($buyers[1]), $h($buyers[2])] && count($rec['seen'] ?? []) === 3, $rec);
+check('the installations\' lists point at the new code', $index_of($buyers[0]) === [hash('sha256', $cm_new)], $index_of($buyers[0]));
+[$s, $raw] = $own('neon-night', $buyers[0]);
+[$s2, , $b2] = $redeem($cm_new, $buyers[1]);
+[$s3, , $b3] = $redeem($cm_new, $buyers[3]);
+check('its computers keep working with it, and a fourth is still refused', $s === 200 && strpos($raw, '{"licensee":"' . $order_stamp('kofi-order-0100') . '",') === 0
+    && $s2 === 200 && $s3 === 403, [$s, $s2, $b2, $s3]);
+// A mailer that fails: nothing changes
+$files_before = array_map('file_get_contents', glob($work . '/looks/codes/*.json') ?: []);
+touch($work . '/mail-fails');
+$post(['action' => 'lost', 'email' => 'buyer@example.com']);
+unlink($work . '/mail-fails');
+$files_after = array_map('file_get_contents', glob($work . '/looks/codes/*.json') ?: []);
+[$s] = $redeem($cm_new, $buyers[0]);
+check('when the e-mail cannot be sent, the codes stay as they were', $s === 200 && $mails() === [] && $files_after === $files_before, count($files_after));
+// Three a day per address: the third goes out, the fourth gets the same answer and no e-mail
+$post(['action' => 'lost', 'email' => 'buyer@example.com']);
+$sent = $mails();
+[$s, $raw] = $post(['action' => 'lost', 'email' => 'buyer@example.com']);
+check('three new codes a day per address, then the same answer without an e-mail', count($sent) === 1 && $s === 200 && $raw === $raw_unknown && $mails() === [], [$sent, $raw]);
+foreach (explode("\n", (string) ($sent[0]['text'] ?? '')) as $line) {
+    if (strpos($line, 'Neon Night') !== false) {
+        $cm = $codes_in($line)[0] ?? '';
+    }
+}
+check('the codes went round again', $cm !== '' && $cm !== $cm_new && ($record_of($cm)['owners'] ?? null) === [$h($buyers[0]), $h($buyers[1]), $h($buyers[2])], $record_of($cm));
+
+// Moving a full code to a new computer: a number to the order's address, typed in the new computer
+$move = fn (string $owner, string $email) => $post(['action' => 'move', 'code' => $cm, 'owner' => $owner, 'email' => $email]);
+$confirm = fn (string $owner, string $number) => $post(['action' => 'move_confirm', 'code' => $cm, 'owner' => $owner, 'number' => $number]);
+[$s, $raw] = $move($buyers[3], 'someone@else.example');
+check('another address: the usual answer, and no number', $s === 200 && $raw === $raw_unknown && $mails() === [], [$s, $raw]);
+[$s, $raw] = $move($buyers[3], 'Buyer@Example.com');
+$sent = $mails();
+$number = $number_in($sent[0] ?? []);
+check('the order\'s address: the same answer, and a number of six digits to it', $s === 200 && $raw === $raw_unknown && count($sent) === 1
+    && ($sent[0]['to'] ?? '') === 'Buyer@Example.com' && $number !== '', $sent);
+check('the code keeps a hash of the number, never the number', !preg_match('/(?<![0-9])' . $number . '(?![0-9])/', (string) file_get_contents($code_path($cm)))
+    && ($record_of($cm)['move']['owner'] ?? '') === $h($buyers[3]), $record_of($cm));
+$wrong = sprintf('%06d', ((int) $number + 1) % 1000000);
+[$s, , $b] = $confirm($buyers[3], $wrong);
+check('a wrong number, with the tries left', $s === 403 && ($b['code'] ?? '') === 'wrong' && ($b['left'] ?? 0) === 4, [$s, $b]);
+[$s] = $confirm($buyers[3], '12a456');
+check('six digits or nothing', $s === 400, $s);
+[$s, , $b] = $confirm($buyers[4], $number);
+check('the number works only on the computer it was asked for on', $s === 404 && ($b['code'] ?? '') === 'none', [$s, $b]);
+$edit_record($cm, function (array $r): array {
+    $r['move']['until'] = time() - 1;
+    return $r;
+});
+[$s, , $b] = $confirm($buyers[3], $number);
+[$s2, , $b2] = $confirm($buyers[3], $number);
+check('after an hour the number has run out, and then is gone', $s === 410 && ($b['code'] ?? '') === 'expired' && $s2 === 404, [$s, $b, $s2]);
+// Five wrong numbers make it void
+$move($buyers[3], 'buyer@example.com');
+$number = $number_in($mails()[0] ?? []);
+$wrong = sprintf('%06d', ((int) $number + 1) % 1000000);
+$said = [];
+foreach (range(1, 5) as $try) {
+    [$s, , $b] = $confirm($buyers[3], $wrong);
+    $said[] = [$s, $b['code'] ?? '', $b['left'] ?? null];
+}
+[$s, , $b] = $confirm($buyers[3], $number);
+check('the fifth wrong number makes it void, the right one comes too late', $said === [[403, 'wrong', 4], [403, 'wrong', 3], [403, 'wrong', 2], [403, 'wrong', 1], [403, 'tries', null]]
+    && $s === 404, [$said, $s, $b]);
+// The right number: this computer takes the place of the one seen longest ago (never seen counts as oldest)
+$edit_record($cm, function (array $r) use ($h, $buyers): array {
+    $r['seen'] = [$h($buyers[0]) => time(), $h($buyers[1]) => time() - 3 * 86400];
+    return $r;
+});
+$move($buyers[3], 'buyer@example.com');
+[$s, , $b] = $confirm($buyers[3], $number_in($mails()[0] ?? []));
+check('the right number moves the code here and answers as redeeming does', $s === 200 && ($b['looks'] ?? null) === ['neon-night', 'ember'], [$s, $b]);
+check('in the place of the one never seen', ($record_of($cm)['owners'] ?? null) === [$h($buyers[0]), $h($buyers[1]), $h($buyers[3])]
+    && !isset($record_of($cm)['seen'][$h($buyers[2])]) && !isset($record_of($cm)['move']), $record_of($cm));
+[$s, , $b] = $own('neon-night', $buyers[2]);
+[$s2] = $own('neon-night', $buyers[3]);
+[$s3, , $b3] = $redeem($cm, $buyers[2]);
+check('the computer that made room gets no more updates, and cannot take its place back by itself', $s === 403 && $s2 === 200 && $s3 === 403
+    && !in_array(hash('sha256', $cm), $index_of($buyers[2]), true) && in_array(hash('sha256', $cm), $index_of($buyers[3]), true), [$s, $s2, $s3, $b3]);
+$move($buyers[4], 'buyer@example.com');
+$confirm($buyers[4], $number_in($mails()[0] ?? []));
+check('the next move takes the place of the one seen longest ago', ($record_of($cm)['owners'] ?? null) === [$h($buyers[0]), $h($buyers[3]), $h($buyers[4])], $record_of($cm));
+// A code notes an installation at most once a day, also when it fetches a pack
+$edit_record($cm, function (array $r) use ($h, $buyers): array {
+    $r['seen'][$h($buyers[0])] = time() - 2 * 86400;
+    return $r;
+});
+$own('neon-night', $buyers[0]);
+$fresh = $record_of($cm)['seen'][$h($buyers[0])] ?? 0;
+$edit_record($cm, function (array $r) use ($h, $buyers): array {
+    $r['seen'][$h($buyers[0])] = time() - 3600;
+    return $r;
+});
+$own('ember', $buyers[0]);
+check('fetching a pack notes the installation once a day, no more', abs($fresh - time()) < 60 && ($record_of($cm)['seen'][$h($buyers[0])] ?? 0) <= time() - 3590, [$fresh, $record_of($cm)]);
+// Five numbers a code and day here (PSRPT_LOOKS_MOVES_PER_DAY): the sixth gets the same answer, and no e-mail
+$move($buyers[5], 'buyer@example.com');
+$sent = $mails();
+[$s, $raw] = $move($buyers[6], 'buyer@example.com');
+check('a limit of numbers per code and day', count($sent) === 1 && $s === 200 && $raw === $raw_unknown && $mails() === [], [$sent, $raw]);
+
+// Release: a computer being sold or reset gives up its places on all its codes
+[$s, , $b] = $post(['action' => 'release', 'owner' => $buyers[4]]);
+check('release gives up every place of the installation', $s === 200 && ($b['released'] ?? 0) === 2
+    && !in_array($h($buyers[4]), $record_of($cm)['owners'] ?? [], true) && !in_array($h($buyers[4]), $record_of($plain)['owners'] ?? [], true)
+    && !isset($record_of($cm)['seen'][$h($buyers[4])]) && !is_file($work . '/looks/codes/owners/' . $h($buyers[4]) . '.json'), [$s, $b, $record_of($cm)]);
+[$s] = $own('ember', $buyers[4]);
+[$s2] = $redeem($plain, $buyers[7]);
+check('it gets no more updates, and another computer can take the place', $s === 403 && $s2 === 200, [$s, $s2]);
+[$s, , $b] = $post(['action' => 'release', 'owner' => 'abc']);
+check('no release without a token', $s === 400, [$s, $b]);
+
+// The operator puts the mark on an order from before (by its order or by a code), then the buyer can restore it
+[$st, $out, $err] = $cli(['mail', 'kofi-order-0102', 'Late@Buyer.example']);
+check('"mail" puts the mark on the codes of an order', $st === 0 && strpos($out, '1 code(s)') !== false && ($record_of($plain)['mail'] ?? '') === $mark('late@buyer.example'), [$st, $out, $err]);
+[$st, $out] = $cli(['issue', 'kofi-order-0103', 'neon-night']);
+$issued = $codes_in($out)[0] ?? '';
+[$st2, $out2, $err2] = $cli(['mail', strtolower($issued), 'late@buyer.example']);
+[$st3] = $cli(['mail', 'kofi-order-9999', 'late@buyer.example']);
+[$st4] = $cli(['mail', 'kofi-order-0103', 'not an address']);
+check('or on one code; nothing for an unknown order or a wrong address', $st2 === 0 && ($record_of($issued)['mail'] ?? '') === $mark('late@buyer.example')
+    && $st3 === 1 && $st4 === 1, [$st2, $out2, $err2, $st3, $st4]);
+[, $out] = $cli(['find', 'kofi-order-0103']);
+check('"find" says whether a code has the mark', strpos($out, 'with the mark of its e-mail address') !== false, $out);
+touch($work . '/no-mailer');
+[$st, , $err] = $cli(['mail', 'kofi-order-0102', 'late@buyer.example']);
+unlink($work . '/no-mailer');
+check('"mail" needs the key', $st === 1 && strpos($err, 'PSRPT_LOOKS_MAIL_KEY') !== false, [$st, $err]);
+$post(['action' => 'lost', 'email' => 'late@buyer.example']);
+$sent = $mails();
+[$s] = $own('ember', $buyers[5]);
+check('then lost works for it: both codes, and the computers keep their looks', count($sent) === 1 && count($codes_in((string) ($sent[0]['text'] ?? ''))) === 2
+    && $s === 200 && ($redeem($plain, $buyers[5])[0] ?? 0) === 410, $sent);
+
+// A membership's code moves too: the computer that made room leaves the membership's place
+file_put_contents($work . '/looks/codes/pool.txt', $pool_text([bin2hex(random_bytes(8))], 3));
+$pay(7, 'Supporter', 1, 31);
+[$cmm] = $lib('return psrpt_looks_code_create($codes, [], "kofi-member-7", $in[0], $in[1]);', [$members[7], $mark('member@example.com')]);
+$cmm = (string) $cmm;
+foreach ([6, 7, 8] as $i) {
+    $redeem($cmm, $buyers[$i]);
+}
+[$s, , $b] = $redeem($cmm, $buyers[9]);
+$edit_record($cmm, function (array $r) use ($h, $buyers): array {
+    $r['seen'] = [$h($buyers[6]) => time(), $h($buyers[8]) => time()];
+    return $r;
+});
+$post(['action' => 'move', 'code' => $cmm, 'owner' => $buyers[9], 'email' => 'member@example.com']);
+[$s2, , $b2] = $post(['action' => 'move_confirm', 'code' => $cmm, 'owner' => $buyers[9], 'number' => $number_in($mails()[0] ?? [])]);
+[$place] = $lib('return psrpt_looks_member_read($codes, $in[0])["places"][0] ?? null;', [$members[7]]);
+[$s3] = $renew($buyers[7]);
+check('a membership\'s code moves: its key here, the place passed on', $s === 403 && ($b['move'] ?? null) === true && $s2 === 200 && ($b2['member'] ?? '') === 'active'
+    && ($b2['key'] ?? '') !== '' && ($place['owners'] ?? null) === [$h($buyers[6]), $h($buyers[8]), $h($buyers[9])] && $s3 === 404, [$b, $b2, $place, $s3]);
+
+check('the codes folder keeps no e-mail address', array_filter(array_merge(glob($work . '/looks/codes/*.json') ?: [], glob($work . '/looks/codes/*/*') ?: []),
+    fn ($f) => is_file($f) && preg_match('/example|buyer\.example/i', (string) file_get_contents($f))) === []);
 
 // Web pages are refused, whatever they ask
 [$s] = call($url, 'GET', ['v' => '1'], ['Origin: https://play.gamernova.net']);

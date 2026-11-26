@@ -16,20 +16,37 @@
 // and the app asks for the next one by itself while the membership runs. This file keeps no IP
 // addresses, no e-mail addresses and no log.
 //
+// A buyer can always get their purchase back, while a code alone that went around gets nobody
+// further than its three installations: the e-mail address of the Ko-fi order is the proof, kept
+// only as a keyed hash (the "mail mark", psrpt_looks_mail_mark(): the same as the shop's webhook
+// makes, with the same key). With it a lost code is replaced by a new one sent to that address
+// (action lost), and a code in use on all its computers moves to a new one with a number sent there
+// (move, move_confirm). Mail goes out only when asked for, and only to an address that bought.
+//
 // One file, no dependencies but PHP's sodium (PHP 7.4 or newer). README.md next to it says
 // how to install it. The project: https://github.com/Crypto90/PSRemotePlayTogether
 //
 // The looks folder (PSRPT_LOOKS_DIR) holds, next to each other:
-//     looks.json         {"looks":[{"id":"neon-night","name":"Neon Night","version":1,"from":"2026-12-01","kofi":"70827d3b8c"}, ...]}
+//     looks.json         {"looks":[{"id":"neon-night","name":"Neon Night","version":1,"from":"2026-12-01","kofi":"70827d3b8c",
+//                                   "hint":"Rain on a city that never sleeps."}, ...]}
 //                        ("from": the day, UTC, from which it is handed out; left out: at once.
-//                         "kofi": the code of its item in the Ko-fi shop, ko-fi.com/s/<code>)
+//                         "kofi": the code of its item in the Ko-fi shop, ko-fi.com/s/<code>.
+//                         "hint": one line of at most 80 characters that never names the look,
+//                         told ahead of its day; see "next" below)
 //     <id>.psrptpack     the pack
 //     <id>.jpg           its preview (640 x 360), optional
+//     <id>-tease.png     a picture of at most 12 x 7 pixels and 2 KB, made with the pack, optional:
+//                        a blur of colour shown ahead of its day with the hint
 // The codes folder (PSRPT_LOOKS_CODES_DIR; unless set, "codes" in the looks folder) holds what
 // was bought on Ko-fi. None of it can be made again: keep the folder, and back it up.
 //     <sha256 of the code>.json      {"v":1,"looks":["neon-night"],"order":"<sha256 of the order id>","created":<Unix time>,
-//                                     "owners":["<sha256 of an owner token>", ...],"member":"<a membership's name>"}
+//                                     "owners":["<sha256 of an owner token>", ...],"member":"<a membership's name>",
+//                                     "mail":"<the mail mark of the order's e-mail address>",
+//                                     "seen":{"<sha256 of an owner token>":<Unix time, at most a day old>},
+//                                     "move":{"owner":"<sha256 of a token>","number":"<a hash of the number>","until":<Unix time>,"tries":<n>}}
+//                                    a code replaced by a new one (lost): {"v":1,"replaced":<Unix time>}
 //     owners/<sha256 of a token>.json  {"codes":["<sha256 of a code>", ...]}
+//     limits/<YYYY-MM-DD>/<sha256>    how often an address asked for a new code, or a code for a number, that day
 //     members/<name>.json             a membership: {"v":1,"tier":"Venue","want":4,"until":<paid until, Unix time>,
 //                                     "name":"<a keyed hash of the Ko-fi name>","created":..,"period":<days the last payment was for>,
 //                                     "places":[{"id":"<supporter id>","until":<Unix time>,"owners":["<sha256 of a token>"]}]}
@@ -46,7 +63,12 @@
 // (PSRPT_SUPPORTER_REVOKED), "<that file>.dates" notes the day each id was added: "<id> <YYYY-MM-DD>" a line.
 //
 // Reading (GET):
-//     ?v=1                 the released looks: {"v":1,"ok":true,"looks":[{"id","name","version","size","from","preview","kofi"}]}
+//     ?v=1                 the released looks: {"v":1,"ok":true,"looks":[{"id","name","version","size","from","preview","kofi"}],
+//                          "next":{"from":"YYYY-MM-DD","hint":"...","tease":"<base64 of the PNG>"}}
+//                          ("next": the soonest look after today that has its pack and a hint, and only
+//                          its day, its hint and its tease, never its id, name, version, size or Ko-fi
+//                          item; "tease" only when <id>-tease.png is a PNG of at most 12 x 7 and 2 KB,
+//                          handed on with nothing but its picture; no "next" when no look qualifies)
 //     ?v=1&preview=<id>    a released look's preview, image/jpeg
 // The app (POST, form fields):
 //     v=1 action=get id=<id> key=<supporter key>
@@ -57,12 +79,32 @@
 //   answer: {"v":1,"ok":true,"looks":["neon-night", ...]} with the looks the code covers, and for a
 //           code with a membership "member" ("active", "ended", "waiting" or "full") and while it is
 //           active "key" (a supporter key) and "until" (paid until, Unix time); or an error
-//   (403 once PSRPT_LOOKS_OWNERS_PER_CODE other installations redeemed it; a membership of more
-//    places takes one installation for each)
+//   (403 "code":"full" once PSRPT_LOOKS_OWNERS_PER_CODE other installations redeemed it, with
+//    "move": whether it can be moved here (action move); a membership of more places takes one
+//    installation for each. 410 "code":"replaced" for a code that lost replaced by a new one)
 //     v=1 action=renew owner=<owner token>
 //   answer: {"v":1,"ok":true,"member":"active","key":"psrpt-s1...","until":<Unix time>}, or "member"
 //           "ended" (the app keeps its key until it runs out) or "waiting"; 404 with no membership
+//     v=1 action=lost email=<address>
+//   answer: {"v":1,"ok":true}, always the same: each code of that address gets a new one in its place
+//           (same looks and membership, same installations), all mailed to it in one e-mail, and the
+//           old ones stop working; nothing when the address bought nothing, or asked
+//           PSRPT_LOOKS_LOST_PER_DAY times today already
+//     v=1 action=move code=<code> owner=<owner token> email=<address>
+//   answer: {"v":1,"ok":true}, always the same: when the address is the code's, a number of 6 digits
+//           goes to it (PSRPT_LOOKS_MOVES_PER_DAY a code and day), valid for an hour
+//     v=1 action=move_confirm code=<code> owner=<owner token> number=<6 digits>
+//   answer: as redeem, with this installation in the place of the one seen longest ago; or 403
+//           "code":"wrong" with "left" (tries), 403 "tries" (the fifth wrong one: the number is void),
+//           410 "expired", 404 "none" (no number for this installation)
+//   (lost, move and move_confirm need PSRPT_LOOKS_MAIL_KEY and PSRPT_LOOKS_MAILER; without them 501
+//    "code":"unavailable")
+//     v=1 action=release owner=<owner token>
+//   answer: {"v":1,"ok":true,"released":<codes>}: the installation gives up its places on all its
+//           codes (a computer being sold or reset); what it installed stays, without updates
 // An owner token is 32 random bytes in base64url that an installation of the app makes once.
+// A code notes when each of its installations last asked (redeem, get, renew; at most once a day):
+// a move takes the place of the one seen longest ago, or of one never seen since this was added.
 //
 // A membership's key: of the pool's keys for the installation's id, the one that runs out first but
 // not before the paid time. One place of one id takes up to PSRPT_LOOKS_OWNERS_PER_CODE
@@ -82,6 +124,9 @@
 //                                                          buyer whose e-mail got lost: <order> is the
 //                                                          Ko-fi transaction id)
 //     php psrpt_looks.php find <o-... | order>             the codes behind a stamp or an order
+//     php psrpt_looks.php mail <order | code> <e-mail>     puts the mail mark of the order's address on its
+//                                                          codes (orders from before lost and move), so
+//                                                          that the buyer can restore them by themselves
 //     php psrpt_looks.php pool                             how many ids are left, and how far the keys reach
 //     php psrpt_looks.php pool skip <n>                    after a restore: the next n ids are never given
 //     php psrpt_looks.php member <supporter id>            the membership that has this id
@@ -109,6 +154,21 @@ const PSRPT_LOOKS_CODES_DIR = '';
 const PSRPT_LOOKS_OWNERS_PER_CODE = 3;
 /** The supporter keys signed ahead for memberships (supporter-keys pool); private, backed up. Empty: "pool.txt" in the codes folder. */
 const PSRPT_SUPPORTER_POOL = '';
+/**
+ * The key of the mail marks: the same as the shop's webhook makes them with (on gamernova.net its
+ * PSRPT_KOFI_FINGERPRINT_KEY). Secret. Empty: no lost and no move. With it, the file also needs
+ * PSRPT_LOOKS_MAILER in psrpt_looks.config.php: a function (string $to, string $subject, string $text): bool
+ * that sends a plain-text e-mail.
+ */
+const PSRPT_LOOKS_MAIL_KEY = '';
+/** New codes one e-mail address may ask for per day (UTC); beyond that the same answer, and no mail. */
+const PSRPT_LOOKS_LOST_PER_DAY = 3;
+/** Numbers for moving one code that may be mailed per day (UTC). */
+const PSRPT_LOOKS_MOVES_PER_DAY = 3;
+/** Wrong numbers a move takes before it is void. */
+const PSRPT_LOOKS_MOVE_TRIES = 5;
+/** The most a next look's tease (<id>-tease.png, at most 12 x 7) may weigh; a larger one is left out. */
+const PSRPT_LOOKS_TEASE_BYTES = 2048;
 
 function psrpt_looks_config(): array
 {
@@ -141,6 +201,39 @@ function psrpt_looks_answer(int $status, array $body): void
     header('X-Robots-Tag: noindex, nofollow');
     echo json_encode(['v' => 1] + $body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
+}
+
+/**
+ * Answers at once and goes on afterwards: for lost and move, whose answer is the same whatever they
+ * find, so that neither it nor how long it took says whether an address bought anything. The answer
+ * goes out whole (its length said, not compressed) before the work starts; the caller exits.
+ */
+function psrpt_looks_answer_first(int $status, array $body): void
+{
+    ignore_user_abort(true);
+    if (ini_get('zlib.output_compression')) {
+        @ini_set('zlib.output_compression', '0');
+    }
+    if (function_exists('apache_setenv')) {
+        @apache_setenv('no-gzip', '1');
+    }
+    $text = (string) json_encode(['v' => 1] + $body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    http_response_code($status);
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    header('X-Content-Type-Options: nosniff');
+    header('X-Robots-Tag: noindex, nofollow');
+    header('Content-Length: ' . strlen($text));
+    header('Connection: close');
+    echo $text;
+    if (function_exists('fastcgi_finish_request')) {
+        fastcgi_finish_request();
+        return;
+    }
+    while (ob_get_level() > 0) {
+        @ob_end_flush();
+    }
+    flush();
 }
 
 function psrpt_looks_b64($text): ?string
@@ -218,9 +311,11 @@ function psrpt_looks_id($value): ?string
 
 /**
  * Every look of looks.json with a well-formed id and day, released or not, with or without its pack:
- * "kofi" is the code of its item in the Ko-fi shop, or "".
+ * "kofi" is the code of its item in the Ko-fi shop, or "", and "hint" its hint as psrpt_looks_hint()
+ * lets it through, or "", and "accent" its accent colour (#rrggbb, for the app's card of a look not
+ * installed yet), or "".
  *
- * @return array<string, array{id: string, name: string, version: int, from: string, kofi: string}>
+ * @return array<string, array{id: string, name: string, version: int, from: string, kofi: string, hint: string, accent: string}>
  */
 function psrpt_looks_list(string $dir): array
 {
@@ -246,9 +341,121 @@ function psrpt_looks_list(string $dir): array
             'version' => max(1, (int) ($look['version'] ?? 1)),
             'from' => $from,
             'kofi' => is_string($kofi) && preg_match('/^[a-z0-9]{1,40}$/i', $kofi) ? strtolower($kofi) : '',
+            'hint' => psrpt_looks_hint($look['hint'] ?? null, $id, $name !== '' ? $name : $id),
+            'accent' => is_string($look['accent'] ?? null) && preg_match('/^#[0-9a-f]{6}$/i', $look['accent']) ? strtolower($look['accent']) : '',
         ];
     }
     return $looks;
+}
+
+/** Lower case words of letters and digits, one space between them and one on each end. */
+function psrpt_looks_words(string $text): string
+{
+    $lower = function_exists('mb_strtolower') ? mb_strtolower($text, 'UTF-8') : strtolower($text);
+    return ' ' . trim((string) preg_replace('/[^\p{L}\p{N}]+/u', ' ', $lower)) . ' ';
+}
+
+/**
+ * A look's hint as it may be told ahead of its day: one line of at most 80 characters that names the
+ * look neither by its name nor by its id (as words in any case, or a name of several words run
+ * together); "" otherwise, and then the look has no hint.
+ */
+function psrpt_looks_hint($hint, string $id, string $name): string
+{
+    if (!is_string($hint) || !preg_match('//u', $hint)) {
+        return '';
+    }
+    $hint = trim($hint);
+    $length = function_exists('mb_strlen') ? mb_strlen($hint, 'UTF-8') : strlen($hint);
+    if ($hint === '' || $length > 80 || preg_match('/[\x00-\x1F\x7F\x{2028}\x{2029}]/u', $hint)) {
+        return '';
+    }
+    $words = psrpt_looks_words($hint);
+    $joined = str_replace(' ', '', $words);
+    foreach ([$name, str_replace('-', ' ', $id)] as $own) {
+        $own = psrpt_looks_words($own);
+        if (trim($own) !== '' && (strpos($words, $own) !== false
+            || (substr_count(trim($own), ' ') > 0 && strpos($joined, str_replace(' ', '', $own)) !== false))) {
+            return '';
+        }
+    }
+    return $hint;
+}
+
+/**
+ * A look's tease, <id>-tease.png: a PNG of at most 12 x 7 pixels and PSRPT_LOOKS_TEASE_BYTES, handed on
+ * with only the chunks of its picture (IHDR, PLTE, tRNS, IDAT, IEND), so that no text or date written
+ * into the file goes along; null when there is none, or it is anything else.
+ */
+function psrpt_looks_tease(string $dir, string $id): ?string
+{
+    // basename(): an id never names another folder
+    $file = $dir . DIRECTORY_SEPARATOR . basename($id) . '-tease.png';
+    $size = is_file($file) ? filesize($file) : false;
+    if ($size === false || $size > PSRPT_LOOKS_TEASE_BYTES) {
+        return null;
+    }
+    $png = @file_get_contents($file); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - an id of a-z, 0-9 and -, listed in looks.json, under basename()
+    if (!is_string($png) || strncmp($png, "\x89PNG\r\n\x1a\n", 8) !== 0) {
+        return null;
+    }
+    $kept = substr($png, 0, 8);
+    $at = 8;
+    $total = strlen($png);
+    $header = false;
+    while ($at + 12 <= $total) {
+        $length = unpack('N', substr($png, $at, 4))[1];
+        $type = substr($png, $at + 4, 4);
+        if ($length > $total - $at - 12
+            || pack('N', crc32($type . substr($png, $at + 8, $length))) !== substr($png, $at + 8 + $length, 4)) {
+            return null;
+        }
+        if (!$header) {
+            // The first chunk says its size: 1 to 12 wide, 1 to 7 high
+            $pixels = $type === 'IHDR' && $length === 13 ? unpack('Nwidth/Nheight', substr($png, $at + 8, 8)) : null;
+            if (!$pixels || $pixels['width'] < 1 || $pixels['width'] > 12 || $pixels['height'] < 1 || $pixels['height'] > 7) {
+                return null;
+            }
+            $header = true;
+        }
+        if (in_array($type, ['IHDR', 'PLTE', 'tRNS', 'IDAT', 'IEND'], true)) {
+            $kept .= substr($png, $at, 12 + $length);
+        }
+        $at += 12 + $length;
+        if ($type === 'IEND') {
+            return $kept;
+        }
+    }
+    return null;
+}
+
+/**
+ * What everybody may know of the next look ahead of its day: the soonest one after today (UTC) that
+ * has its pack and a hint, as {"from", "hint", "tease"} ("tease" only with psrpt_looks_tease()), or null
+ * when none does. Nothing else of it: not its id, name, version, size, Ko-fi item or preview, which
+ * stay as hidden as its pack until its day.
+ *
+ * @return array{from: string, hint: string, tease?: string}|null
+ */
+function psrpt_looks_next(string $dir): ?array
+{
+    $today = gmdate('Y-m-d');
+    $soonest = null;
+    foreach (psrpt_looks_list($dir) as $id => $look) {
+        if ($look['from'] === '' || $look['from'] <= $today || $look['hint'] === ''
+            || !is_file($dir . DIRECTORY_SEPARATOR . basename($id) . '.psrptpack')) {
+            continue;
+        }
+        // Two on the same day: the first in looks.json
+        if ($soonest === null || $look['from'] < $soonest['from']) {
+            $soonest = $look;
+        }
+    }
+    if ($soonest === null) {
+        return null;
+    }
+    $tease = psrpt_looks_tease($dir, $soonest['id']);
+    return ['from' => $soonest['from'], 'hint' => $soonest['hint']] + ($tease !== null ? ['tease' => base64_encode($tease)] : []);
 }
 
 /**
@@ -273,7 +480,8 @@ function psrpt_looks_released(string $dir): array
             'from' => $look['from'],
             'size' => (int) filesize($pack),
             'preview' => is_file($dir . DIRECTORY_SEPARATOR . basename($id) . '.jpg'),
-        ] + ($look['kofi'] !== '' ? ['kofi' => $look['kofi']] : []);
+        ] + ($look['kofi'] !== '' ? ['kofi' => $look['kofi']] : [])
+            + ($look['accent'] !== '' ? ['colors' => ['accent' => $look['accent']]] : []);
     }
     return $released;
 }
@@ -322,17 +530,26 @@ function psrpt_looks_stamp(string $order_hash): string
 /**
  * A new code for these looks, bought with this order (a Ko-fi transaction id, kept only as its
  * hash), and for a membership ($member: its name, psrpt_looks_member_pay()) when given: 16 of the
- * 32 letters, 80 bits from the system's random source. Gives the code, or null when it could not
- * be stored.
+ * 32 letters, 80 bits from the system's random source. $mail is the mail mark of the order's e-mail
+ * address (psrpt_looks_mail_mark(), 64 hex digits; the shop's webhook makes it): with it the buyer
+ * can get a new code and move it to a new computer by themselves. Gives the code, or null when it
+ * could not be stored.
  */
-function psrpt_looks_code_create(string $codes, array $looks, string $order, string $member = ''): ?string
+function psrpt_looks_code_create(string $codes, array $looks, string $order, string $member = '', string $mail = ''): ?string
+{
+    return psrpt_looks_code_store($codes, ['v' => 1, 'looks' => array_values($looks), 'order' => hash('sha256', $order), 'created' => time(), 'owners' => []]
+        + (preg_match('/^[0-9a-f]{64}$/', $member) ? ['member' => $member] : [])
+        + (preg_match('/^[0-9a-f]{64}$/', $mail) ? ['mail' => $mail] : []));
+}
+
+/** Stores a code's record under a new code it makes for it; gives the code, or null when it could not be stored. */
+function psrpt_looks_code_store(string $codes, array $data): ?string
 {
     if (!is_dir($codes) && !@mkdir($codes, 0700, true) && !is_dir($codes)) {
         return null;
     }
     psrpt_looks_deny($codes);
-    $record = (string) json_encode(['v' => 1, 'looks' => array_values($looks), 'order' => hash('sha256', $order),
-        'created' => time(), 'owners' => []] + (preg_match('/^[0-9a-f]{64}$/', $member) ? ['member' => $member] : []), JSON_UNESCAPED_SLASHES);
+    $record = (string) json_encode($data, JSON_UNESCAPED_SLASHES);
     $letters = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
     for ($try = 0; $try < 3; $try++) {
         $code = '';
@@ -408,22 +625,441 @@ function psrpt_looks_replace(string $file, string $text): bool
 
 /**
  * Whom a pack of this look is for when an installation asks for it with its owner token: the
- * stamp of the first code it redeemed that covers the look and is not withdrawn, or null.
+ * stamp of the first code it redeemed that covers the look and is not withdrawn, or null. With
+ * $now, the code notes that it saw the installation (psrpt_looks_seen_touch()).
  */
-function psrpt_looks_covered(string $codes, string $owner, string $id): ?string
+function psrpt_looks_covered(string $codes, string $owner, string $id, int $now = 0): ?string
 {
-    $index = json_decode((string) @file_get_contents($codes . DIRECTORY_SEPARATOR . 'owners' . DIRECTORY_SEPARATOR . $owner . '.json'), true);
-    foreach (is_array($index) && is_array($index['codes'] ?? null) ? $index['codes'] : [] as $code_hash) {
-        if (!is_string($code_hash) || !preg_match('/^[0-9a-f]{64}$/', $code_hash)) {
-            continue;
-        }
+    foreach (psrpt_looks_index($codes, $owner) as $code_hash) {
         $record = json_decode((string) @file_get_contents($codes . DIRECTORY_SEPARATOR . $code_hash . '.json'), true);
         if (is_array($record) && is_array($record['looks'] ?? null) && is_array($record['owners'] ?? null)
             && is_string($record['order'] ?? null) && in_array($id, $record['looks'], true) && in_array($owner, $record['owners'], true)) {
+            if ($now > 0) {
+                psrpt_looks_seen_touch($codes, $code_hash, $record, $owner, $now);
+            }
             return psrpt_looks_stamp($record['order']);
         }
     }
     return null;
+}
+
+/** The hashes of the codes an installation redeemed (owners/<its hash>.json). @return list<string> */
+function psrpt_looks_index(string $codes, string $owner): array
+{
+    $index = json_decode((string) @file_get_contents($codes . DIRECTORY_SEPARATOR . 'owners' . DIRECTORY_SEPARATOR . $owner . '.json'), true); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - the codes folder and a sha256 hash of the token, never the caller's text
+    $list = [];
+    foreach (is_array($index) && is_array($index['codes'] ?? null) ? $index['codes'] : [] as $code_hash) {
+        if (is_string($code_hash) && preg_match('/^[0-9a-f]{64}$/', $code_hash)) {
+            $list[] = $code_hash;
+        }
+    }
+    return $list;
+}
+
+/**
+ * Changes an installation's list of its codes: $add in the place of $remove (or at its end), or
+ * $remove taken out ($add ""). Gives whether it was stored.
+ */
+function psrpt_looks_index_change(string $codes, string $owner, string $add, string $remove = ''): bool
+{
+    $dir = $codes . DIRECTORY_SEPARATOR . 'owners';
+    $locked = (is_dir($dir) || @mkdir($dir, 0700, true) || is_dir($dir)) ? psrpt_looks_lock($dir . DIRECTORY_SEPARATOR . $owner . '.json', true) : null;
+    if ($locked === null) {
+        return false;
+    }
+    [$handle, $index] = $locked;
+    $list = is_array($index['codes'] ?? null) ? array_values(array_filter($index['codes'], 'is_string')) : [];
+    $before = $list;
+    $at = $remove !== '' ? array_search($remove, $list, true) : false;
+    if ($at !== false) {
+        array_splice($list, (int) $at, 1, $add !== '' && !in_array($add, $list, true) ? [$add] : []);
+    } elseif ($add !== '' && !in_array($add, $list, true)) {
+        $list[] = $add;
+    }
+    return psrpt_looks_unlock($handle, $list === $before ? null : ['codes' => $list]);
+}
+
+/** A code that works: not replaced by a new one, and with looks or a membership. */
+function psrpt_looks_live(array $record): bool
+{
+    return !isset($record['replaced']) && ((is_array($record['looks'] ?? null) && $record['looks']) || is_string($record['member'] ?? null));
+}
+
+/** When a code last saw each of its installations: [owner hash => Unix time]. @return array<string, int> */
+function psrpt_looks_seen_of(array $record): array
+{
+    $seen = [];
+    foreach (is_array($record['seen'] ?? null) ? $record['seen'] : [] as $owner => $time) {
+        if (is_string($owner) && preg_match('/^[0-9a-f]{64}$/', $owner) && is_int($time)) {
+            $seen[$owner] = $time;
+        }
+    }
+    return $seen;
+}
+
+/** Whether the code's note of when it last saw the installation is a day old or older (or missing). */
+function psrpt_looks_seen_stale(array $record, string $owner, int $now): bool
+{
+    return (psrpt_looks_seen_of($record)[$owner] ?? 0) <= $now - 86400;
+}
+
+/**
+ * Notes in a code that it saw one of its installations now, at most once a day: $record is the code
+ * as just read, so that a fresh note costs no write.
+ */
+function psrpt_looks_seen_touch(string $codes, string $code_hash, array $record, string $owner, int $now): void
+{
+    if (!psrpt_looks_seen_stale($record, $owner, $now)) {
+        return;
+    }
+    $locked = psrpt_looks_lock($codes . DIRECTORY_SEPARATOR . $code_hash . '.json', false);
+    if ($locked === null) {
+        return;
+    }
+    [$handle, $record] = $locked;
+    if (!psrpt_looks_live($record) || !in_array($owner, (array) ($record['owners'] ?? []), true) || !psrpt_looks_seen_stale($record, $owner, $now)) {
+        psrpt_looks_unlock($handle);
+        return;
+    }
+    $record['seen'] = [$owner => $now] + psrpt_looks_seen_of($record);
+    psrpt_looks_unlock($handle, $record);
+}
+
+/** Of a code's installations, the one it saw longest ago: one never seen first, then the first one bound. */
+function psrpt_looks_oldest(array $owners, array $seen): string
+{
+    $oldest = '';
+    foreach ($owners as $owner) {
+        if ($oldest === '' || ($seen[$owner] ?? 0) < ($seen[$oldest] ?? 0)) {
+            $oldest = $owner;
+        }
+    }
+    return $oldest;
+}
+
+/** How many installations a code takes: PSRPT_LOOKS_OWNERS_PER_CODE, or one for each place of a larger membership. */
+function psrpt_looks_most(string $codes, string $member): int
+{
+    return max(1, (int) psrpt_looks_setting('PSRPT_LOOKS_OWNERS_PER_CODE', (string) PSRPT_LOOKS_OWNERS_PER_CODE),
+        $member !== '' ? (int) (psrpt_looks_member_read($codes, $member)['want'] ?? 0) : 0);
+}
+
+// ------------------------------------------------------------------ the buyer's e-mail address
+
+/**
+ * The mail mark of an e-mail address: a keyed hash of it, never the address. The very formula of the
+ * shop's webhook (psrpt_kofi_fingerprint($key, 'email', $address) on gamernova.net), so that the marks
+ * it puts on the codes and the ones made here from a typed address are the same.
+ */
+function psrpt_looks_mail_mark(string $key, string $address): string
+{
+    $address = trim($address);
+    return hash_hmac('sha256', 'psrpt-kofi-email:' . (function_exists('mb_strtolower') ? mb_strtolower($address) : strtolower($address)), $key);
+}
+
+/** An e-mail address as typed (trimmed), or null: no spaces or control characters, one @, a dot in the domain, at most 254 characters. */
+function psrpt_looks_address($text): ?string
+{
+    if (!is_string($text)) {
+        return null;
+    }
+    $address = trim($text);
+    return strlen($address) <= 254 && preg_match('/^[^\s@\x00-\x1f\x7f]+@[^\s@\x00-\x1f\x7f.][^\s@\x00-\x1f\x7f]*\.[^\s@\x00-\x1f\x7f]+$/u', $address) === 1
+        ? $address : null;
+}
+
+/**
+ * The key of the mail marks and the mailer, from the settings (the mailer only from psrpt_looks.config.php,
+ * as PSRPT_LOOKS_MAILER: a function (string $to, string $subject, string $text): bool). Null without
+ * either: then the file offers no lost and no move.
+ *
+ * @return array{0: string, 1: callable}|null
+ */
+function psrpt_looks_mail_setup(): ?array
+{
+    $key = psrpt_looks_setting('PSRPT_LOOKS_MAIL_KEY', PSRPT_LOOKS_MAIL_KEY);
+    $mailer = psrpt_looks_config()['PSRPT_LOOKS_MAILER'] ?? null;
+    return $key !== '' && is_callable($mailer) ? [$key, $mailer] : null;
+}
+
+/**
+ * For lost, move and move_confirm: the mail marks' key and the mailer, or the answer 501 when this
+ * server has not both (the e-mail address of the order is what proves a purchase there).
+ *
+ * @return array{0: string, 1: callable}
+ */
+function psrpt_looks_mail_ready(): array
+{
+    $mail = psrpt_looks_mail_setup();
+    if ($mail === null) {
+        psrpt_looks_answer(501, ['ok' => false, 'code' => 'unavailable', 'error' => 'this server does not offer that']);
+    }
+    return $mail;
+}
+
+/** Sends a plain-text e-mail with the configured mailer; false when it said so, or failed. */
+function psrpt_looks_send(callable $mailer, string $to, string $subject, string $text): bool
+{
+    try {
+        return $mailer($to, $subject, $text) === true;
+    } catch (Throwable $e) {
+        return false;
+    }
+}
+
+/**
+ * Counts one more of something limited per day (UTC), under a hash of $name in limits/<day>/; days
+ * before yesterday are cleared on the way. Gives false, and counts nothing, once $most were counted
+ * today (or when it cannot count).
+ */
+function psrpt_looks_limit(string $codes, string $name, int $most, int $now): bool
+{
+    $limits = $codes . DIRECTORY_SEPARATOR . 'limits';
+    $day = $limits . DIRECTORY_SEPARATOR . gmdate('Y-m-d', $now);
+    if (!is_dir($day) && !@mkdir($day, 0700, true) && !is_dir($day)) {
+        return false;
+    }
+    foreach (glob($limits . DIRECTORY_SEPARATOR . '????-??-??', GLOB_ONLYDIR) ?: [] as $old) {
+        if (basename($old) < gmdate('Y-m-d', $now - 86400)) {
+            foreach (glob($old . DIRECTORY_SEPARATOR . '*') ?: [] as $file) {
+                @unlink($file);
+            }
+            @rmdir($old);
+        }
+    }
+    $handle = @fopen($day . DIRECTORY_SEPARATOR . hash('sha256', $name), 'c+');
+    if ($handle === false) {
+        return false;
+    }
+    if (!flock($handle, LOCK_EX)) {
+        fclose($handle);
+        return false;
+    }
+    $count = (int) stream_get_contents($handle);
+    $ok = $count < $most;
+    if ($ok) {
+        ftruncate($handle, 0);
+        rewind($handle);
+        fwrite($handle, (string) ($count + 1));
+        fflush($handle);
+    }
+    flock($handle, LOCK_UN);
+    fclose($handle);
+    return $ok;
+}
+
+/** What a code holds, in words for an e-mail: its looks' names, and a membership. */
+function psrpt_looks_code_words(array $record, array $names): string
+{
+    $words = [];
+    foreach (is_array($record['looks'] ?? null) ? $record['looks'] : [] as $id) {
+        if (is_string($id)) {
+            $words[] = $names[$id]['name'] ?? $id;
+        }
+    }
+    if (is_string($record['member'] ?? null)) {
+        $words[] = 'your membership\'s supporter key';
+    }
+    return implode(', ', $words);
+}
+
+/**
+ * A lost code: every code that works and carries this mail mark gets a new code in its place, with
+ * the same looks, order and membership and the same installations (their lists point at the new
+ * one), and all of them go to $address in one e-mail. Only once that was sent do the old codes stop
+ * working ({"v":1,"replaced":...}); if it could not be sent, nothing changes. $dir: the looks
+ * folder, for the looks' names. Gives how many codes were replaced.
+ */
+function psrpt_looks_lost(string $codes, string $dir, string $mark, string $address, callable $mailer, int $now): int
+{
+    $found = [];
+    foreach (glob($codes . DIRECTORY_SEPARATOR . '*.json') ?: [] as $file) {
+        $hash = basename($file, '.json');
+        $raw = preg_match('/^[0-9a-f]{64}$/', $hash) ? @file_get_contents($file) : false;
+        if (!is_string($raw) || strpos($raw, $mark) === false) {
+            continue;
+        }
+        $locked = psrpt_looks_lock($file, false);
+        if ($locked === null) {
+            continue;
+        }
+        [$handle, $record] = $locked;
+        if (!psrpt_looks_live($record) || !is_string($record['mail'] ?? null) || !hash_equals($record['mail'], $mark)) {
+            psrpt_looks_unlock($handle);
+            continue;
+        }
+        $found[$hash] = [$handle, $record];
+    }
+    $made = [];
+    foreach ($found as $hash => [, $record]) {
+        $new = $record;
+        unset($new['move']);
+        $new['created'] = $now;
+        $code = psrpt_looks_code_store($codes, $new);
+        if ($code === null) {
+            break;
+        }
+        $made[$hash] = $code;
+    }
+    $names = psrpt_looks_list($dir);
+    $lines = '';
+    foreach ($made as $hash => $code) {
+        $lines .= '    ' . $code . '    ' . psrpt_looks_code_words($found[$hash][1], $names) . "\n";
+    }
+    $one = count($made) === 1;
+    $sent = $found && count($made) === count($found) && psrpt_looks_send($mailer, $address,
+        $one ? 'Your new code for PSRemotePlayTogether' : 'Your new codes for PSRemotePlayTogether',
+        "Hello,\n\n"
+        . "a new code was asked for in PSRemotePlayTogether for what this address bought on Ko-fi, most likely by you.\n\n"
+        . ($one ? "Your new code:\n\n" : "Your new codes:\n\n") . $lines . "\n"
+        . ($one ? 'It replaces your old code, which no longer works.' : 'They replace your old codes, which no longer work.')
+        . " The computers where you redeemed it before keep what they have, with updates: nothing to do there.\n"
+        . "On another computer, enter it in the app under Settings > Stream scenes > Look > Redeem a code.\n\n"
+        . "If you did not ask for it, you may ignore this e-mail: only this address gets the new code, and your purchases stay yours.\n\n"
+        . "PSRemotePlayTogether\nhttps://github.com/Crypto90/PSRemotePlayTogether\n");
+    if (!$sent) {
+        foreach ($made as $code) {
+            @unlink(psrpt_looks_code_file($codes, $code));
+        }
+        foreach ($found as [$handle]) {
+            psrpt_looks_unlock($handle);
+        }
+        return 0;
+    }
+    foreach ($found as $hash => [$handle, $record]) {
+        $new_hash = hash('sha256', $made[$hash]);
+        foreach (is_array($record['owners'] ?? null) ? $record['owners'] : [] as $owner) {
+            if (is_string($owner) && preg_match('/^[0-9a-f]{64}$/', $owner)) {
+                psrpt_looks_index_change($codes, $owner, $new_hash, $hash);
+            }
+        }
+        psrpt_looks_unlock($handle, ['v' => 1, 'replaced' => $now]);
+    }
+    return count($made);
+}
+
+/** A number for a move, as the code keeps it: a hash of it with the code and the installation, never the number. */
+function psrpt_looks_move_hash(string $code_hash, string $owner, string $number): string
+{
+    return hash('sha256', 'psrpt-looks-move:' . $code_hash . ':' . $owner . ':' . $number);
+}
+
+/** Takes an installation out of a membership's places, so that another one can take its place. */
+function psrpt_looks_member_drop(string $codes, string $member, string $owner): void
+{
+    $lock = psrpt_looks_member_file($codes, $member) === null ? null : psrpt_looks_members_lock($codes);
+    if ($lock === null) {
+        return;
+    }
+    try {
+        $record = psrpt_looks_member_read($codes, $member);
+        if ($record === null) {
+            return;
+        }
+        $changed = false;
+        foreach ($record['places'] as $i => $place) {
+            if (in_array($owner, $place['owners'], true)) {
+                $record['places'][$i]['owners'] = array_values(array_diff($place['owners'], [$owner]));
+                $changed = true;
+            }
+        }
+        if ($changed) {
+            psrpt_looks_member_write($codes, $member, $record);
+        }
+    } finally {
+        flock($lock, LOCK_UN);
+        fclose($lock);
+    }
+}
+
+/**
+ * An installation gives up its places on all the codes it redeemed (a computer being sold or reset):
+ * it goes from each code's installations and a membership's places, and its list of codes goes. Its
+ * owner token stays valid: redeeming a code again takes a place again. Gives how many codes it was
+ * on, or null when its list could not be changed.
+ */
+function psrpt_looks_release(string $codes, string $owner): ?int
+{
+    $released = [];
+    foreach (psrpt_looks_index($codes, $owner) as $code_hash) {
+        $locked = psrpt_looks_lock($codes . DIRECTORY_SEPARATOR . $code_hash . '.json', false);
+        if ($locked === null) {
+            $released[] = $code_hash;
+            continue;
+        }
+        [$handle, $record] = $locked;
+        $owners = is_array($record['owners'] ?? null) ? array_values(array_filter($record['owners'], 'is_string')) : [];
+        $member = is_string($record['member'] ?? null) ? $record['member'] : '';
+        $mine = in_array($owner, $owners, true);
+        if ($mine) {
+            $record['owners'] = array_values(array_diff($owners, [$owner]));
+            $seen = psrpt_looks_seen_of($record);
+            unset($seen[$owner]);
+            if ($seen) {
+                $record['seen'] = $seen;
+            } else {
+                unset($record['seen']);
+            }
+        }
+        if (is_array($record['move'] ?? null) && ($record['move']['owner'] ?? '') === $owner) {
+            unset($record['move']);
+            $mine = true;
+        }
+        psrpt_looks_unlock($handle, $mine ? $record : null);
+        if ($member !== '') {
+            psrpt_looks_member_drop($codes, $member, $owner);
+        }
+        $released[] = $code_hash;
+    }
+    $file = $codes . DIRECTORY_SEPARATOR . 'owners' . DIRECTORY_SEPARATOR . $owner . '.json';
+    $locked = is_file($file) ? psrpt_looks_lock($file, false) : null;
+    if ($locked !== null) {
+        [$handle, $index] = $locked;
+        $left = array_values(array_diff(is_array($index['codes'] ?? null) ? array_filter($index['codes'], 'is_string') : [], $released));
+        if (!psrpt_looks_unlock($handle, ['codes' => $left])) {
+            return null;
+        }
+        if (!$left) {
+            @unlink($file);
+        }
+    }
+    return count($released);
+}
+
+/**
+ * Puts a mail mark on the codes of an order (its Ko-fi transaction id), or on one code: for orders
+ * from before the marks. Codes replaced by new ones are left out. Gives how many got it.
+ */
+function psrpt_looks_code_mark(string $codes, string $what, string $mark): int
+{
+    $files = [];
+    $code = psrpt_looks_code($what);
+    if ($code !== null && is_file(psrpt_looks_code_file($codes, $code))) {
+        $files[] = psrpt_looks_code_file($codes, $code);
+    } else {
+        $order = hash('sha256', trim($what));
+        foreach (glob($codes . DIRECTORY_SEPARATOR . '*.json') ?: [] as $file) {
+            $record = json_decode((string) @file_get_contents($file), true);
+            if (is_array($record) && ($record['order'] ?? null) === $order) {
+                $files[] = $file;
+            }
+        }
+    }
+    $marked = 0;
+    foreach ($files as $file) {
+        $locked = psrpt_looks_lock($file, false);
+        if ($locked === null) {
+            continue;
+        }
+        [$handle, $record] = $locked;
+        if (!psrpt_looks_live($record)) {
+            psrpt_looks_unlock($handle);
+            continue;
+        }
+        $record['mail'] = $mark;
+        $marked += psrpt_looks_unlock($handle, $record) ? 1 : 0;
+    }
+    return $marked;
 }
 
 // ------------------------------------------------------------------ memberships
@@ -1157,10 +1793,31 @@ function psrpt_looks_cli(array $args): int
             $found++;
             fwrite(STDOUT, $file . "\n    " . implode(', ', array_filter((array) ($record['looks'] ?? []), 'is_string'))
                 . '; made ' . gmdate('Y-m-d H:i', (int) ($record['created'] ?? 0)) . ' UTC; on ' . count((array) ($record['owners'] ?? []))
-                . ' installation(s); its packs name ' . psrpt_looks_stamp($order) . "\n");
+                . ' installation(s); ' . (is_string($record['mail'] ?? null) ? 'with' : 'without') . ' the mark of its e-mail address; its packs name '
+                . psrpt_looks_stamp($order) . "\n");
         }
         fwrite(STDOUT, $found === 0 ? "no code\n" : "deleting a code's file withdraws it\n");
         return $found === 0 ? 1 : 0;
+    }
+    if ($command === 'mail' && count($args) === 3 && trim((string) $args[1]) !== '') {
+        // An order from before the marks: its buyer can then get a new code, and move it, by themselves
+        $key = psrpt_looks_setting('PSRPT_LOOKS_MAIL_KEY', PSRPT_LOOKS_MAIL_KEY);
+        if ($key === '') {
+            fwrite(STDERR, "PSRPT_LOOKS_MAIL_KEY is not set: the key the shop's webhook makes its e-mail marks with\n");
+            return 1;
+        }
+        $address = psrpt_looks_address((string) $args[2]);
+        if ($address === null) {
+            fwrite(STDERR, "that is not an e-mail address\n");
+            return 1;
+        }
+        $marked = psrpt_looks_code_mark($codes, (string) $args[1], psrpt_looks_mail_mark($key, $address));
+        if ($marked === 0) {
+            fwrite(STDERR, "no code of that order, nor such a code\n");
+            return 1;
+        }
+        fwrite(STDOUT, "the mark of the address is on $marked code(s) now: its buyer can get a new code and move it by themselves\n");
+        return 0;
     }
     if ($command === 'pool' && count($args) === 3 && $args[1] === 'skip' && (int) $args[2] >= 1) {
         // After a restore: ids given after the backup are not in the ledger any more. Ids are given
@@ -1204,10 +1861,34 @@ function psrpt_looks_cli(array $args): int
     }
     fwrite(STDERR, "usage: php psrpt_looks.php issue <order> <look id> [<look id> ...]\n"
         . "       php psrpt_looks.php find <o-... | order>\n"
+        . "       php psrpt_looks.php mail <order | code> <e-mail address of the order>\n"
         . "       php psrpt_looks.php pool [skip <n>]\n"
         . "       php psrpt_looks.php member <supporter id>\n"
         . "       php psrpt_looks.php revoke <supporter id>\n");
     return 2;
+}
+
+/**
+ * The answer to a redeemed (or moved) code: the installation's list of its codes gets the code, so
+ * that it fetches the looks and renews its key later without the code (should this fail, redeeming
+ * the code again mends it); then the code's looks, and a membership's key.
+ *
+ * @return never
+ */
+function psrpt_looks_redeemed(string $codes, string $owner, string $code_hash, array $looks, string $member): void
+{
+    if (!psrpt_looks_index_change($codes, $owner, $code_hash)) {
+        psrpt_looks_answer(503, ['ok' => false, 'error' => 'this code cannot be redeemed right now, try again']);
+    }
+    psrpt_looks_answer(200, ['ok' => true, 'looks' => $looks] + ($member !== '' ? psrpt_looks_member_key($codes, $member, $owner, true, time()) : []));
+}
+
+/** A code's looks (well-formed ids) and its membership's name, or "". @return array{0: list<string>, 1: string} */
+function psrpt_looks_code_holds(string $codes, array $record): array
+{
+    $looks = is_array($record['looks'] ?? null) ? array_values(array_filter($record['looks'], fn ($l) => psrpt_looks_id($l) !== null)) : [];
+    $member = is_string($record['member'] ?? null) && psrpt_looks_member_file($codes, $record['member']) !== null ? $record['member'] : '';
+    return [$looks, $member];
 }
 
 // ------------------------------------------------------------------ the request
@@ -1251,7 +1932,9 @@ if ($method !== 'POST') {
         readfile($file); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - an id of a-z, 0-9 and -, listed in looks.json, under basename()
         exit;
     }
-    psrpt_looks_answer(200, ['ok' => true, 'looks' => array_values($released)]);
+    // The next look: its day, its hint and its tease, nothing that names it (psrpt_looks_next())
+    $next = psrpt_looks_next($dir);
+    psrpt_looks_answer(200, ['ok' => true, 'looks' => array_values($released)] + ($next !== null ? ['next' => $next] : []));
 }
 
 if (($_POST['v'] ?? '') !== '1') {
@@ -1276,43 +1959,39 @@ if ($action === 'redeem') {
         psrpt_looks_answer(404, ['ok' => false, 'error' => 'this code is not known; check it against the e-mail']);
     }
     [$handle, $record] = $locked;
-    $looks = is_array($record['looks'] ?? null) ? array_values(array_filter($record['looks'], fn ($l) => psrpt_looks_id($l) !== null)) : [];
+    if (isset($record['replaced'])) {
+        psrpt_looks_unlock($handle);
+        psrpt_looks_answer(410, ['ok' => false, 'code' => 'replaced', 'error' => 'this code was replaced by a new one, sent by e-mail; enter the newest code']);
+    }
+    [$looks, $member] = psrpt_looks_code_holds($codes, $record);
     $owners = is_array($record['owners'] ?? null) ? array_values(array_filter($record['owners'], 'is_string')) : [];
-    $member = is_string($record['member'] ?? null) && psrpt_looks_member_file($codes, $record['member']) !== null ? $record['member'] : '';
     if (!$looks && $member === '') {
         psrpt_looks_unlock($handle);
         psrpt_looks_answer(503, ['ok' => false, 'error' => 'this code cannot be read right now, try again']);
     }
+    $now = time();
     if (!in_array($owner, $owners, true)) {
         // A membership of more places (a venue) takes one installation for each
-        $most = max(1, (int) psrpt_looks_setting('PSRPT_LOOKS_OWNERS_PER_CODE', (string) PSRPT_LOOKS_OWNERS_PER_CODE),
-            $member !== '' ? (int) (psrpt_looks_member_read($codes, $member)['want'] ?? 0) : 0);
+        $most = psrpt_looks_most($codes, $member);
         if (count($owners) >= $most) {
             psrpt_looks_unlock($handle);
-            psrpt_looks_answer(403, ['ok' => false, 'error' => "this code is already in use on $most computers; it works on no more"]);
+            // Movable here when the buyer can prove the order with its e-mail address (move)
+            psrpt_looks_answer(403, ['ok' => false, 'code' => 'full',
+                'move' => psrpt_looks_mail_setup() !== null && is_string($record['mail'] ?? null) && preg_match('/^[0-9a-f]{64}$/', $record['mail']) === 1,
+                'error' => "this code is already in use on $most computers; it works on no more"]);
         }
         $record['owners'] = array_merge($owners, [$owner]);
+        $record['seen'] = [$owner => $now] + psrpt_looks_seen_of($record);
         if (!psrpt_looks_unlock($handle, $record)) {
             psrpt_looks_answer(503, ['ok' => false, 'error' => 'this code cannot be redeemed right now, try again']);
         }
+    } elseif (psrpt_looks_seen_stale($record, $owner, $now)) {
+        $record['seen'] = [$owner => $now] + psrpt_looks_seen_of($record);
+        psrpt_looks_unlock($handle, $record);
     } else {
         psrpt_looks_unlock($handle);
     }
-    // The installation's list of its codes, so that it fetches the looks and renews its key later
-    // without the code. Should this fail, redeeming the code again mends it.
-    $owners_dir = $codes . DIRECTORY_SEPARATOR . 'owners';
-    $indexed = (is_dir($owners_dir) || @mkdir($owners_dir, 0700, true) || is_dir($owners_dir))
-        ? psrpt_looks_lock($owners_dir . DIRECTORY_SEPARATOR . $owner . '.json', true) : null;
-    if ($indexed === null) {
-        psrpt_looks_answer(503, ['ok' => false, 'error' => 'this code cannot be redeemed right now, try again']);
-    }
-    [$handle, $index] = $indexed;
-    $list = is_array($index['codes'] ?? null) ? array_values(array_filter($index['codes'], 'is_string')) : [];
-    $code_hash = hash('sha256', $code);
-    if (!psrpt_looks_unlock($handle, in_array($code_hash, $list, true) ? null : ['codes' => array_merge($list, [$code_hash])])) {
-        psrpt_looks_answer(503, ['ok' => false, 'error' => 'this code cannot be redeemed right now, try again']);
-    }
-    psrpt_looks_answer(200, ['ok' => true, 'looks' => $looks] + ($member !== '' ? psrpt_looks_member_key($codes, $member, $owner, true, time()) : []));
+    psrpt_looks_redeemed($codes, $owner, hash('sha256', $code), $looks, $member);
 }
 
 if ($action === 'renew') {
@@ -1322,15 +2001,14 @@ if ($action === 'renew') {
     if ($owner === null) {
         psrpt_looks_answer(400, ['ok' => false, 'error' => 'the app sent no token of its own; update the app']);
     }
-    $index = json_decode((string) @file_get_contents($codes . DIRECTORY_SEPARATOR . 'owners' . DIRECTORY_SEPARATOR . $owner . '.json'), true); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - the codes folder and a sha256 hash of the token, never the caller's text
     $best = null;
-    foreach (is_array($index) && is_array($index['codes'] ?? null) ? $index['codes'] : [] as $code_hash) {
-        $record = is_string($code_hash) && preg_match('/^[0-9a-f]{64}$/', $code_hash)
-            ? json_decode((string) @file_get_contents($codes . DIRECTORY_SEPARATOR . $code_hash . '.json'), true) : null; // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - 64 hex digits checked just before, in the codes folder
+    foreach (psrpt_looks_index($codes, $owner) as $code_hash) {
+        $record = json_decode((string) @file_get_contents($codes . DIRECTORY_SEPARATOR . $code_hash . '.json'), true); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - 64 hex digits (psrpt_looks_index()), in the codes folder
         $member = is_array($record) && is_string($record['member'] ?? null) ? $record['member'] : '';
         if ($member === '' || psrpt_looks_member_file($codes, $member) === null || !in_array($owner, (array) ($record['owners'] ?? []), true)) {
             continue;
         }
+        psrpt_looks_seen_touch($codes, $code_hash, $record, $owner, time());
         $answer = psrpt_looks_member_key($codes, $member, $owner, true, time());
         if ($answer['member'] === 'active' && ($best === null || $best['member'] !== 'active' || $answer['until'] > $best['until'])) {
             $best = $answer;
@@ -1344,6 +2022,155 @@ if ($action === 'renew') {
     psrpt_looks_answer(200, ['ok' => true] + $best);
 }
 
+if ($action === 'release') {
+    // A computer being sold or reset: this installation gives up its places on all its codes, so that
+    // another computer can take them. What it installed stays, without updates.
+    $owner = psrpt_looks_owner($_POST['owner'] ?? null);
+    if ($owner === null) {
+        psrpt_looks_answer(400, ['ok' => false, 'error' => 'the app sent no token of its own; update the app']);
+    }
+    $released = psrpt_looks_release($codes, $owner);
+    if ($released === null) {
+        psrpt_looks_answer(503, ['ok' => false, 'error' => 'this computer cannot be removed right now, try again']);
+    }
+    psrpt_looks_answer(200, ['ok' => true, 'released' => $released]);
+}
+
+if ($action === 'lost') {
+    // A lost code: a new one for each code of the address, sent there. The same answer whatever it
+    // finds, given before it looks, so that nobody learns which addresses bought
+    [$mail_key, $mailer] = psrpt_looks_mail_ready();
+    $address = psrpt_looks_address($_POST['email'] ?? null);
+    if ($address === null) {
+        psrpt_looks_answer(400, ['ok' => false, 'error' => 'this is not an e-mail address']);
+    }
+    $mark = psrpt_looks_mail_mark($mail_key, $address);
+    psrpt_looks_answer_first(200, ['ok' => true]);
+    $now = time();
+    if (psrpt_looks_limit($codes, 'lost:' . $mark, max(1, (int) psrpt_looks_setting('PSRPT_LOOKS_LOST_PER_DAY', (string) PSRPT_LOOKS_LOST_PER_DAY)), $now)) {
+        psrpt_looks_lost($codes, $dir, $mark, $address, $mailer, $now);
+    }
+    exit;
+}
+
+if ($action === 'move') {
+    // A code in use on all its computers, to be moved to this one: a number goes to the order's
+    // address. The same answer whatever it finds, given before it looks
+    [$mail_key, $mailer] = psrpt_looks_mail_ready();
+    $owner = psrpt_looks_owner($_POST['owner'] ?? null);
+    if ($owner === null) {
+        psrpt_looks_answer(400, ['ok' => false, 'error' => 'the app sent no token of its own; update the app']);
+    }
+    $code = psrpt_looks_code($_POST['code'] ?? null);
+    if ($code === null) {
+        psrpt_looks_answer(400, ['ok' => false, 'error' => 'this is not a code: a code has 16 letters and digits, such as ABCD-EFGH-JKLM-NPQR']);
+    }
+    $address = psrpt_looks_address($_POST['email'] ?? null);
+    if ($address === null) {
+        psrpt_looks_answer(400, ['ok' => false, 'error' => 'this is not an e-mail address']);
+    }
+    $mark = psrpt_looks_mail_mark($mail_key, $address);
+    psrpt_looks_answer_first(200, ['ok' => true]);
+    $now = time();
+    $code_hash = hash('sha256', $code);
+    $locked = psrpt_looks_lock(psrpt_looks_code_file($codes, $code), false);
+    if ($locked === null) {
+        exit;
+    }
+    [$handle, $record] = $locked;
+    if (!psrpt_looks_live($record) || !is_string($record['mail'] ?? null) || !hash_equals($record['mail'], $mark)
+        || !psrpt_looks_limit($codes, 'move:' . $code_hash, max(1, (int) psrpt_looks_setting('PSRPT_LOOKS_MOVES_PER_DAY', (string) PSRPT_LOOKS_MOVES_PER_DAY)), $now)) {
+        psrpt_looks_unlock($handle);
+        exit;
+    }
+    // A new number replaces one sent before, for whichever installation
+    $number = sprintf('%06d', random_int(0, 999999));
+    $record['move'] = ['owner' => $owner, 'number' => psrpt_looks_move_hash($code_hash, $owner, $number), 'until' => $now + 3600, 'tries' => 0];
+    if (psrpt_looks_unlock($handle, $record)) {
+        psrpt_looks_send($mailer, $address, 'Your number for PSRemotePlayTogether: ' . $number,
+            "Hello,\n\n"
+            . 'somebody asked in PSRemotePlayTogether to move your code ending in ' . substr($code, -4) . " to another computer, most likely you.\n\n"
+            . "Your number:\n\n    " . $number . "\n\n"
+            . "Type it in the app on that computer within an hour. That computer then takes the place of the one you used longest ago: "
+            . "what that one installed stays there, but gets no more updates.\n\n"
+            . "If you did not ask for it, you may ignore this e-mail: nothing changes without the number.\n\n"
+            . "PSRemotePlayTogether\nhttps://github.com/Crypto90/PSRemotePlayTogether\n");
+    }
+    exit;
+}
+
+if ($action === 'move_confirm') {
+    // The number from the e-mail: this installation takes the place of the one seen longest ago
+    psrpt_looks_mail_ready();
+    $owner = psrpt_looks_owner($_POST['owner'] ?? null);
+    if ($owner === null) {
+        psrpt_looks_answer(400, ['ok' => false, 'error' => 'the app sent no token of its own; update the app']);
+    }
+    $code = psrpt_looks_code($_POST['code'] ?? null);
+    if ($code === null) {
+        psrpt_looks_answer(400, ['ok' => false, 'error' => 'this is not a code: a code has 16 letters and digits, such as ABCD-EFGH-JKLM-NPQR']);
+    }
+    $number = is_string($_POST['number'] ?? null) ? (string) preg_replace('/\s+/', '', $_POST['number']) : '';
+    if (!preg_match('/^[0-9]{6}$/', $number)) {
+        psrpt_looks_answer(400, ['ok' => false, 'error' => 'the number from the e-mail has 6 digits']);
+    }
+    $none = ['ok' => false, 'code' => 'none', 'error' => 'no number was sent for this code to this computer; ask for one'];
+    $locked = psrpt_looks_lock(psrpt_looks_code_file($codes, $code), false);
+    if ($locked === null) {
+        psrpt_looks_answer(404, $none);
+    }
+    [$handle, $record] = $locked;
+    $move = $record['move'] ?? null;
+    if (!psrpt_looks_live($record) || !is_array($move) || ($move['owner'] ?? '') !== $owner || !is_string($move['number'] ?? null)) {
+        psrpt_looks_unlock($handle);
+        psrpt_looks_answer(404, $none);
+    }
+    $now = time();
+    $code_hash = hash('sha256', $code);
+    if ((int) ($move['until'] ?? 0) < $now) {
+        unset($record['move']);
+        psrpt_looks_unlock($handle, $record);
+        psrpt_looks_answer(410, ['ok' => false, 'code' => 'expired', 'error' => 'this number has run out; ask for a new one']);
+    }
+    if (!hash_equals($move['number'], psrpt_looks_move_hash($code_hash, $owner, $number))) {
+        $tries = (int) ($move['tries'] ?? 0) + 1;
+        if ($tries >= PSRPT_LOOKS_MOVE_TRIES) {
+            unset($record['move']);
+            psrpt_looks_unlock($handle, $record);
+            psrpt_looks_answer(403, ['ok' => false, 'code' => 'tries', 'error' => 'that was the ' . PSRPT_LOOKS_MOVE_TRIES . 'th wrong number: this one no longer works; ask for a new one']);
+        }
+        $record['move']['tries'] = $tries;
+        psrpt_looks_unlock($handle, $record);
+        psrpt_looks_answer(403, ['ok' => false, 'code' => 'wrong', 'left' => PSRPT_LOOKS_MOVE_TRIES - $tries, 'error' => 'this is not the number from the e-mail']);
+    }
+    unset($record['move']);
+    [$looks, $member] = psrpt_looks_code_holds($codes, $record);
+    $owners = is_array($record['owners'] ?? null) ? array_values(array_filter($record['owners'], 'is_string')) : [];
+    $seen = psrpt_looks_seen_of($record);
+    $dropped = '';
+    if (!in_array($owner, $owners, true)) {
+        if (count($owners) >= psrpt_looks_most($codes, $member)) {
+            $dropped = psrpt_looks_oldest($owners, $seen);
+            $owners = array_values(array_diff($owners, [$dropped]));
+            unset($seen[$dropped]);
+        }
+        $owners[] = $owner;
+    }
+    $record['owners'] = $owners;
+    $record['seen'] = [$owner => $now] + $seen;
+    if (!psrpt_looks_unlock($handle, $record)) {
+        psrpt_looks_answer(503, ['ok' => false, 'error' => 'this code cannot be moved right now, try again']);
+    }
+    // The installation that made room: the code goes from its list, and from a membership's places
+    if ($dropped !== '') {
+        psrpt_looks_index_change($codes, $dropped, '', $code_hash);
+        if ($member !== '') {
+            psrpt_looks_member_drop($codes, $member, $dropped);
+        }
+    }
+    psrpt_looks_redeemed($codes, $owner, $code_hash, $looks, $member);
+}
+
 if ($action !== 'get') {
     psrpt_looks_answer(400, ['ok' => false, 'error' => 'unknown action']);
 }
@@ -1354,7 +2181,7 @@ if ($id === null || !isset($released[$id])) {
 if (($_POST['key'] ?? '') === '' && ($_POST['owner'] ?? '') !== '') {
     // A look bought on Ko-fi: a code this installation redeemed covers it
     $owner = psrpt_looks_owner($_POST['owner']);
-    $licensee = $owner === null ? null : psrpt_looks_covered($codes, $owner, $id);
+    $licensee = $owner === null ? null : psrpt_looks_covered($codes, $owner, $id, time());
     if ($owner === null || $licensee === null) {
         psrpt_looks_answer(403, ['ok' => false, 'error' => 'no code redeemed in this app covers this look']);
     }
