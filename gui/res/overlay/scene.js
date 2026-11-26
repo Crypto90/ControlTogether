@@ -156,9 +156,15 @@ function starting(d) {
   return s;
 }
 
+// The lobby: everybody as tiles, laid out as the app's own screen has it (Chiaki.scenes'
+// lobbyLayout: all alike, who talks big, or one person big). The tiles stay with their people
+// and move to new places (updateLobby()), so that webcams keep running; the same layouts as
+// the app (qml/scenes/LobbyLayout.js) and the browser page (web/js/lobbylayout.js).
+const ICON_MIC_OFF = '<path d="M3 3l18 18"></path><path d="M9 9v2a3 3 0 0 0 5.1 2.1"></path><path d="M15 9.3V6a3 3 0 0 0-5.7-1.3"></path><path d="M5 11a7 7 0 0 0 11.4 5.4"></path><path d="M19 11a7 7 0 0 1-.4 2.3"></path><path d="M12 18v3"></path>';
+
 function lobby(d) {
   const s = el('div', 'scene lobby');
-  const top = el('div', 'row');
+  const top = el('div', 'lobby-head');
   const img = el('img');
   img.src = '/scene/logo.svg';
   img.alt = 'PSRemotePlayTogether';
@@ -168,36 +174,14 @@ function lobby(d) {
   const sub = [d.roomTitle, d.texts.lobby_line].filter((x) => x).join(' · ');
   if (sub) titles.append(el('div', 's', sub));
   top.append(...(showBrand ? [img] : []), titles, el('div', 'grow'));
-  if (d.inVoice > 0) {
-    const pill = el('div', 'pill good');
-    pill.append(el('span', 'dot good'), document.createTextNode(`${d.inVoice} in voice chat`));
-    top.append(pill);
-  }
+  const pill = el('div', 'pill good voice');
+  const count = el('span');
+  count.dataset.voice = '';
+  pill.append(el('span', 'dot good'), count);
+  top.append(pill);
 
   const tiles = el('div', 'tiles');
-  const n = Math.max(1, d.players.length);
-  const cols = n === 1 ? 1 : (n <= 4 ? 2 : 3);
-  tiles.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
-  tiles.style.gridTemplateRows = `repeat(${Math.ceil(n / cols)}, minmax(0, 1fr))`;
-  for (const p of d.players.slice(0, 9)) {
-    const t = el('div', 'tile');
-    t.dataset.slot = p.slot;
-    if (p.camUrl) {
-      const cam = el('img', 'cam');
-      cam.src = p.camUrl;
-      cam.alt = `Webcam of ${p.name}`;
-      t.append(cam);
-    } else {
-      t.append(avatar(p));
-    }
-    const plate = el('div', 'nameplate');
-    plate.append(svg(ICON_MIC, 22), el('div', 'n', p.name));
-    plate.firstChild.setAttribute('class', 'mic');
-    if (p.live) plate.append(el('div', 'r live', 'LIVE'));
-    else if (p.host) plate.append(el('div', 'r', 'HOST'));
-    t.append(plate);
-    tiles.append(t);
-  }
+  tiles.dataset.lobby = '';
 
   const bar = el('div', 'bottom-bar');
   if (d.gamePicture) {
@@ -219,6 +203,203 @@ function lobby(d) {
 
   s.append(top, tiles, bar);
   return s;
+}
+
+// ---- lobby layout (shared) begin
+/** Tiles between square-ish and wide: webcams look right in them, pictures sit in the middle. */
+const LOBBY_MIN_ASPECT = 0.8;
+const LOBBY_MAX_ASPECT = 1.9;
+/** Of two grids with tiles of about the same size, the one nearer this shape wins. */
+const LOBBY_BEST_ASPECT = 1.6;
+
+/** The best grid for n tiles in width x height: columns, rows and the size of each tile. */
+function lobbyGridFit(n, width, height, gap) {
+  let best = null;
+  for (let c = 1; c <= Math.max(1, n); c++) {
+    const r = Math.ceil(n / c);
+    const cw = (width - (c - 1) * gap) / c;
+    const ch = (height - (r - 1) * gap) / r;
+    if (cw <= 0 || ch <= 0) continue;
+    let w = cw;
+    let h = ch;
+    if (w / h > LOBBY_MAX_ASPECT) w = h * LOBBY_MAX_ASPECT;
+    else if (w / h < LOBBY_MIN_ASPECT) h = w / LOBBY_MIN_ASPECT;
+    // Larger tiles win, a little less the further they are from 16:10; then fewer empty places
+    const shape = 1 - 0.25 * Math.abs(Math.log(w / h / LOBBY_BEST_ASPECT));
+    const score = w * h * shape - (c * r - n) * 0.001;
+    if (!best || score > best.score) best = { columns: c, rows: r, w, h, score };
+  }
+  return best || { columns: 1, rows: 1, w: Math.max(0, width), h: Math.max(0, height), score: 0 };
+}
+
+/**
+ * The tiles of `slots` in a grid inside the box, into `out` (slot -> {x, y, w, h}). Rows hold
+ * the same number or one more (17: 5, 4, 4, 4), each row in the middle.
+ */
+function lobbyGrid(slots, x, y, width, height, gap, out) {
+  const n = slots.length;
+  if (n === 0) return out;
+  const fit = lobbyGridFit(n, width, height, gap);
+  const rows = fit.rows;
+  const base = Math.floor(n / rows);
+  const extra = n % rows;
+  const top = y + (height - (rows * fit.h + (rows - 1) * gap)) / 2;
+  let i = 0;
+  for (let row = 0; row < rows; row++) {
+    const k = row < extra ? base + 1 : base;
+    const left = x + (width - (k * fit.w + (k - 1) * gap)) / 2;
+    for (let j = 0; j < k; j++, i++) {
+      out[slots[i]] = { x: left + j * (fit.w + gap), y: top + row * (fit.h + gap), w: fit.w, h: fit.h, big: false };
+    }
+  }
+  return out;
+}
+
+/**
+ * Where everybody goes. mode: "grid", or "talker" / "one" with `big` (a slot) shown big; a big
+ * slot that is not among `slots` gives the grid. Returns slot -> {x, y, w, h, big}.
+ */
+function lobbyPlaces(slots, width, height, mode, big, gap) {
+  const out = {};
+  const n = slots.length;
+  if (n === 0 || width <= 0 || height <= 0) return out;
+  if (mode === 'grid' || n === 1 || slots.indexOf(big) < 0) return lobbyGrid(slots, 0, 0, width, height, gap, out);
+  const others = slots.filter((s) => s !== big);
+  // Beside in a wide window, below in one that stands upright; wider for more people
+  const beside = width / height >= 1.15;
+  const share = others.length <= 3 ? 0.2 : (others.length <= 8 ? 0.26 : 0.32);
+  const stripGap = Math.max(6, Math.round(gap * 0.6));
+  let bigBox;
+  if (beside) {
+    const strip = Math.max(Math.min(width * 0.45, 150), width * share);
+    bigBox = { x: 0, y: 0, w: width - strip - gap, h: height };
+    lobbyGrid(others, width - strip, 0, strip, height, stripGap, out);
+  } else {
+    const strip = Math.max(Math.min(height * 0.45, 110), height * share);
+    bigBox = { x: 0, y: 0, w: width, h: height - strip - gap };
+    lobbyGrid(others, 0, height - strip, width, strip, stripGap, out);
+  }
+  let w = bigBox.w;
+  let h = bigBox.h;
+  if (w / h > LOBBY_MAX_ASPECT) w = h * LOBBY_MAX_ASPECT;
+  else if (w / h < 1) h = w;
+  out[big] = { x: bigBox.x + (bigBox.w - w) / 2, y: bigBox.y + (bigBox.h - h) / 2, w, h, big: true };
+  return out;
+}
+
+/** The order in which keys and a controller go through the tiles: big first, then as placed. */
+function lobbyOrder(places) {
+  return Object.keys(places).map(Number).sort((a, b) => {
+    const pa = places[a];
+    const pb = places[b];
+    if (pa.big !== pb.big) return pa.big ? -1 : 1;
+    return Math.abs(pa.y - pb.y) > 1 ? pa.y - pb.y : pa.x - pb.x;
+  });
+}
+
+/**
+ * From the tile `from` in a direction ("left", "right", "up", "down"): the nearest tile that
+ * way, or -1. Nearness counts the way across twice, so that Down goes to the row below.
+ */
+function lobbyStep(places, from, direction) {
+  const a = places[from];
+  if (!a) return -1;
+  const ax = a.x + a.w / 2;
+  const ay = a.y + a.h / 2;
+  let best = -1;
+  let bestCost = Infinity;
+  for (const key of Object.keys(places)) {
+    const slot = Number(key);
+    if (slot === from) continue;
+    const b = places[key];
+    const dx = b.x + b.w / 2 - ax;
+    const dy = b.y + b.h / 2 - ay;
+    const along = direction === 'left' ? -dx : direction === 'right' ? dx : direction === 'up' ? -dy : dy;
+    const across = direction === 'left' || direction === 'right' ? Math.abs(dy) : Math.abs(dx);
+    if (along <= 1) continue;
+    const cost = along + across * 2;
+    if (cost < bestCost) {
+      bestCost = cost;
+      best = slot;
+    }
+  }
+  return best;
+}
+// ---- lobby layout (shared) end
+
+/** A tile's inside: the webcam or the picture (the initial in the look's colours), and the name plate. */
+function lobbyTileInside(t, p) {
+  t.replaceChildren();
+  if (p.camUrl) {
+    const cam = el('img', 'cam');
+    cam.src = p.camUrl;
+    cam.alt = `Webcam of ${p.name}`;
+    t.append(cam);
+  } else {
+    t.append(avatar(p));
+  }
+  const plate = el('div', 'nameplate');
+  const mic = svg(ICON_MIC, 22);
+  mic.setAttribute('class', 'mic on');
+  const off = svg(ICON_MIC_OFF, 22);
+  off.setAttribute('class', 'mic off');
+  plate.append(mic, off, el('div', 'n', p.name));
+  if (p.live) plate.append(el('div', 'r live', 'LIVE'));
+  else if (p.host) plate.append(el('div', 'r', 'HOST'));
+  t.append(plate);
+}
+
+/** The lobby's tiles to everybody here, in their places; called with every piece of data. */
+function updateLobby(d) {
+  const box = stage.querySelector('[data-lobby]');
+  if (!box) return;
+  const voice = stage.querySelector('[data-voice]');
+  if (voice) {
+    voice.textContent = `${d.inVoice || 0} in voice chat`;
+    voice.parentElement.hidden = !(d.inVoice > 0);
+  }
+  const players = (d.players || []).slice(0, 17);
+  const have = new Map([...box.children].map((t) => [t.dataset.slot, t]));
+  const mode = d.lobbyLayout || 'grid';
+  const big = mode === 'one' ? d.lobbyFocus : (mode === 'talker' ? d.speaker : -1);
+  const gap = players.length > 9 ? 18 : 28;
+  const places = lobbyPlaces(players.map((p) => p.slot), box.clientWidth, box.clientHeight, mode, big, gap);
+  for (const p of players) {
+    let t = have.get(String(p.slot));
+    have.delete(String(p.slot));
+    const key = JSON.stringify([p.name, p.avatarUrl, p.camUrl, p.host, p.live, p.initial]);
+    if (!t) {
+      t = el('div', 'tile new');
+      t.dataset.slot = p.slot;
+      box.append(t);
+      // In place first, then in sight: it fades in where it belongs
+      requestAnimationFrame(() => requestAnimationFrame(() => t.classList.remove('new')));
+    }
+    t.classList.remove('gone');
+    if (t.dataset.key !== key) {
+      t.dataset.key = key;
+      lobbyTileInside(t, p);
+    }
+    const r = places[p.slot];
+    if (r) {
+      const plate = Math.max(26, Math.min(r.big ? 64 : 54, r.h * 0.16));
+      t.style.left = `${r.x}px`;
+      t.style.top = `${r.y}px`;
+      t.style.width = `${r.w}px`;
+      t.style.height = `${r.h}px`;
+      t.style.setProperty('--plate', `${plate}px`);
+      t.style.setProperty('--r', `${Math.max(10, Math.min(28, Math.min(r.w, r.h) * 0.09))}px`);
+      t.style.setProperty('--av', `${Math.max(28, Math.min(r.big ? 280 : 200, r.h * (r.big ? 0.46 : 0.5), r.w * 0.6))}px`);
+      t.classList.toggle('big', !!r.big);
+      t.classList.toggle('small', r.w <= 150);
+    }
+  }
+  // Who left fades where they were
+  for (const t of have.values()) {
+    if (t.classList.contains('gone')) continue;
+    t.classList.add('gone');
+    setTimeout(() => { if (t.classList.contains('gone')) t.remove(); }, 320);
+  }
 }
 
 function brb(d) {
@@ -394,8 +575,14 @@ const SCENES = { starting, lobby, brb, play, difficulties, ending };
 
 // ------------------------------------------------------------------ keeping it up to date
 
-/** What decides the layout; the countdown and who talks change in place. */
+/**
+ * What decides the layout; the countdown and who talks change in place, and the lobby's people
+ * too (updateLobby()), so that its webcams keep running while people come, go and move.
+ */
 function layoutKey(d, id) {
+  if (id === 'lobby') {
+    return JSON.stringify([id, d.texts, d.game, d.roomTitle, d.joinMode, d.joinShown, d.gamePicture, d.joinLink, d.showBrand]);
+  }
   const players = (d.players || []).map((p) => [p.slot, p.name, p.avatarUrl, p.camUrl, p.host, p.live]);
   return JSON.stringify([id, players, d.texts, d.game, d.roomTitle, d.steps, d.joinMode, d.joinShown, d.qr,
     d.gamePicture, d.mixText, d.policyText, d.browsers, d.public, d.playerCount, d.maxPlayers, d.freePlaces,
@@ -428,6 +615,7 @@ function render() {
     stage.replaceChildren(scene);
     builtKey = key;
   }
+  if (id === 'lobby') updateLobby(data);
   for (const e of stage.querySelectorAll('[data-bind]')) e.textContent = data[e.dataset.bind];
   for (const e of stage.querySelectorAll('[data-width]')) e.style.width = `${Math.round((data[e.dataset.width] || 0) * 100)}%`;
   const bySlot = new Map((data.players || []).map((p) => [String(p.slot), p]));
