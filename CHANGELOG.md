@@ -3,6 +3,12 @@
 What changed in each release of PSRemotePlayTogether. The section of a version
 becomes the "What's new" part of its release notes (`scripts/ci/release-notes.sh`).
 
+## 0.8.1
+
+- **A friend's browser says who invites them.** The app's link for web browsers now carries your name and your console after the key (`…/#KEY?n=Crypto90&c=ps5`), so the page shows "Crypto90 invites you to play" with the console and **Open now** before your friend joins. It stays behind the "#": no server and no chat app's preview ever sees it. Older links work as before, and the page and app of 0.8.0 open the new ones too.
+- **A new invite page in the browser, made for phones.** The invite comes first: who invites, one line on what happens, then your name, controller, **Voice** and **Webcam**, and **Join**, which stays at the foot of a phone's screen. A room's invite shows the game's picture, who plays and the places still free. Public rooms come below as cards with the game's picture, found with one row (search, language, console, order and **Filters**); on a phone, under an invite, they wait behind **Browse public rooms**. A link cut short says so and what to do; a host who is not sharing yet shows **Not open right now**, and the page checks again by itself.
+- **Shared links get a proper preview** in chat apps: the same picture and words for every link, nothing about a session, since chat apps keep a preview for days.
+
 ## 0.8.0
 
 - **New: a game computer.** Play on your **Steam Deck**, a **Steam Machine**, a gaming PC, a mini PC, a laptop or a Mac from another computer, as if it were a PlayStation. `psrpt-host`, a small program without a window that comes with the app (next to `PSRemotePlayTogether.exe`, inside the Mac app and the AppImage), runs on it: `psrpt-host install` makes it start with your login (a systemd user unit on Linux and SteamOS, a LaunchAgent on a Mac, Windows' Run entry), `psrpt-host uninstall` takes it out again. Your app finds it on the network next to your consoles, with a drawing of its kind, or by its address (**Add console**).

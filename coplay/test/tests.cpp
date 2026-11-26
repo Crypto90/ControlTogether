@@ -648,6 +648,41 @@ TEST(invite_round_trip)
 	CHECK(!DecodeInvite("https://play.gamernova.net/#short", b, &error));
 	CHECK(!DecodeInvite("https://example.org/#" + key + "?meet=bad%20address", b, &error));
 
+	// Who invites, as the page's link says it after the key: read, and nothing else changes
+	CHECK(DecodeInvite("https://play.gamernova.net/#" + key + "?n=Crypto90&c=ps5", b, &error));
+	CHECK(b.host.empty() && b.secret == a.secret && b.meet.empty() && b.host_name == "Crypto90" && b.console == "ps5");
+	// also after a "&" right behind the key, and with the meeting point and STUN server around it
+	CHECK(DecodeInvite("https://play.gamernova.net/#" + key + "&n=Crypto90&c=ps4", b, &error));
+	CHECK(b.secret == a.secret && b.host_name == "Crypto90" && b.console == "ps4");
+	CHECK(DecodeInvite("https://e.org/#" + key + "?meet=meet.example.org/m.php&n=Lea%20M%C3%BCller&stun=off&c=pc", b, &error));
+	CHECK(b.meet == "meet.example.org/m.php" && b.host_name == "Lea M\xc3\xbcller" && b.console == "pc");
+	CHECK(DecodeInvite("https://e.org/#" + key + "?n=Lea&meet=meet.example.org/m.php", b, &error));
+	CHECK(b.meet == "meet.example.org/m.php" && b.host_name == "Lea");
+	// a name's encoded "&", "?" and "=" stay in the name and do not become additions
+	CHECK(DecodeInvite("https://e.org/#" + key + "?n=A%26meet%3Devil.example%3Fx&c=xbox", b, &error));
+	CHECK(b.meet.empty() && b.host_name == "A&meet=evil.example?x" && b.console == "xbox");
+	// untrusted words: no control characters or direction marks, spaces run together, 32 characters at most
+	CHECK(DecodeInvite("https://e.org/#" + key + "?n=%20%20Bad%0A%1B%5B31mName%E2%80%AE%20%20x%09&c=ps6", b, &error));
+	CHECK(b.host_name == "Bad [31mName x" && b.console.empty());
+	CHECK(DecodeInvite("https://e.org/#" + key + "?n=" + std::string(40, 'a'), b, &error));
+	CHECK(b.host_name == std::string(32, 'a'));
+	CHECK(DecodeInvite("https://e.org/#" + key + "?n=%FF%FEok%C3", b, &error));
+	CHECK(b.host_name == "ok");
+	// a link without them says nothing, and they never make a link of what is none
+	CHECK(DecodeInvite("https://play.gamernova.net/#" + key, b, &error));
+	CHECK(b.host_name.empty() && b.console.empty());
+	CHECK(!DecodeInvite("https://play.gamernova.net/#n=Crypto90&c=ps5", b, &error));
+	CHECK(!DecodeInvite("https://play.gamernova.net/#r=nico&n=Crypto90", b, &error));
+
+	CHECK(CleanInviteName("  Nico \t  Sp ") == "Nico Sp");
+	CHECK(CleanInviteName("\xe2\x80\x8f\xe2\x81\xa6x") == "x");
+	// 32 characters, not bytes
+	std::string umlauts;
+	for(int i = 0; i < 40; i++)
+		umlauts += "\xc3\xa4";
+	CHECK(CleanInviteName(umlauts).size() == 64);
+	CHECK(CleanInviteConsole("ps5") == "ps5" && CleanInviteConsole("PS5").empty() && CleanInviteConsole("gc").empty());
+
 	// two generated secrets differ
 	CHECK(GenerateSecret() != GenerateSecret());
 }
@@ -6024,6 +6059,23 @@ TEST(web_session_description_and_link)
 	CHECK(WebInviteLink("https://example.org/play/", secret, "", "off") == "https://example.org/play/#" + key + "?stun=off");
 	CHECK(WebInviteLink("https://example.org/play/", secret, "m.example.org/m.php", "stun.example.org:3478")
 		== "https://example.org/play/#" + key + "?meet=m.example.org/m.php&stun=stun.example.org:3478");
+	// Who invites and on what, right after the key, behind a "?" that older pages and apps skip
+	CHECK(WebInviteLink("https://example.org/play/", secret, "", "", "Crypto90", "ps5")
+		== "https://example.org/play/#" + key + "?n=Crypto90&c=ps5");
+	CHECK(WebInviteLink("https://example.org/play/", secret, "m.example.org/m.php", "off", "Lea M\xc3\xbcller & Co", "pc")
+		== "https://example.org/play/#" + key + "?n=Lea%20M%C3%BCller%20%26%20Co&c=pc&meet=m.example.org/m.php&stun=off");
+	CHECK(WebInviteLink("https://example.org/play/", secret, "", "", "  ", "") == "https://example.org/play/#" + key);
+	CHECK(WebInviteLink("https://example.org/play/", secret, "", "", "", "ps9") == "https://example.org/play/#" + key);
+	CHECK(WebInviteLink("https://example.org/play/", secret, "", "", std::string(40, 'x'), "")
+		== "https://example.org/play/#" + key + "?n=" + std::string(32, 'x'));
+	{
+		// and the app reads back what it writes
+		Invite back;
+		std::string error;
+		CHECK(DecodeInvite(WebInviteLink("https://example.org/play/", secret, "m.example.org/m.php", "off", "Lea M\xc3\xbcller & Co", "xbox"),
+			back, &error));
+		CHECK(back.secret == secret && back.meet == "m.example.org/m.php" && back.host_name == "Lea M\xc3\xbcller & Co" && back.console == "xbox");
+	}
 	CHECK(WebStunForLink("").empty() && WebStunForLink("  ").empty());
 	CHECK(WebStunForLink("off") == "off" && WebStunForLink(" OFF ") == "off");
 	CHECK(WebStunForLink("stun.example.org") == "stun.example.org:3478");

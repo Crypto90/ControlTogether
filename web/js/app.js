@@ -24,7 +24,7 @@ import { parseFriendLink } from './friends/client.js';
 import { FriendsPanel, info } from './friends/panel.js';
 import { buttonTip, badgeText, guestActivity, noticeLine, roomOfCard } from './friends/view.js';
 import { Hud } from './hud.js';
-import { parseInvite } from './meet.js';
+import { cleanName, parseInvite } from './meet.js';
 import { StreamMenu, icon } from './menu.js';
 import { OverlayOptions } from './options.js';
 import { inputLabel } from './keypad.js';
@@ -70,6 +70,9 @@ const ui = {
   recent: $('recent'),
   recentList: $('recent-list'),
   join: $('card-join'),
+  you: $('you'),
+  youCard: $('you-card'),
+  dock: $('join-dock'),
   message: $('card-message'),
   stage: $('stage'),
   screen: $('screen'),
@@ -84,6 +87,9 @@ const ui = {
   chat: $('chat'),
   chatList: $('chat-list'),
 };
+
+/** The door of an invite while nothing is known of its host (index.html #join-tile). */
+const DOOR_ICON = document.querySelector('#join-tile svg').cloneNode(true);
 
 /** The row to write in (as in the friends' chats) and all emoji for a reaction. */
 const roomInput = chatInputRow({
@@ -208,13 +214,58 @@ function show(card) {
   // app's Join page, also while joining (you can keep looking around meanwhile); on the card of a
   // session that has ended they wait
   ui.rooms.hidden = card !== ui.landing && card !== ui.join;
+  placeYou();
   if (!ui.rooms.hidden) {
     startRooms();
     startRecent();
+    renderRecent();
+    showRoomsBrowse();
   } else {
     stopRooms();
     stopRecent();
   }
+}
+
+/**
+ * Where "You join as" goes, and what the front page is now (a class of #front, for its look):
+ * in the card of a friend's invite (view-invite), in a card of its own under a room's invite
+ * (view-room) and under the field for a link (view-landing); away on the card of a session that
+ * has ended (view-message). Join comes with it under an invite, at the foot of a phone's screen.
+ */
+function placeYou() {
+  const view = !ui.message.hidden ? 'message' : ui.join.hidden ? 'landing' : headRoom() ? 'room' : 'invite';
+  for (const v of ['landing', 'invite', 'room', 'message']) ui.front.classList.toggle('view-' + v, v === view);
+  const slot = view === 'invite' ? $('you-in-invite') : $('you-in-card');
+  if (ui.you.parentElement !== slot) {
+    const hadFocus = ui.you.contains(document.activeElement) ? document.activeElement : null;
+    slot.append(ui.you);
+    if (hadFocus) hadFocus.focus({ preventScroll: true });
+  }
+  ui.youCard.hidden = view !== 'landing' && view !== 'room';
+  ui.dock.hidden = view !== 'invite' && view !== 'room';
+  syncDocked();
+}
+
+/** On a phone Join stays at the foot of the screen: the page keeps that much room at its end, and scrolls things clear of it. */
+function syncDocked() {
+  const docked = !ui.dock.hidden && getComputedStyle(ui.dock).position === 'fixed';
+  ui.front.classList.toggle('docked', docked);
+  const height = docked ? Math.ceil(ui.dock.getBoundingClientRect().height) : 0;
+  document.documentElement.style.setProperty('--dock-h', `${height}px`);
+  document.documentElement.style.scrollPaddingBottom = docked ? `${height + 8}px` : '';
+}
+
+/**
+ * Under an invite on a phone, the public rooms wait behind one button ("Browse public rooms"),
+ * so that the invite and its Join come first; on a computer they are there at once, as on the
+ * app's Join page. Pressed once, they stay for this invite.
+ */
+let roomsBrowsed = false;
+function showRoomsBrowse() {
+  const collapsible = !ui.join.hidden && !roomsBrowsed;
+  ui.rooms.classList.toggle('collapsible', collapsible);
+  $('rooms-browse').setAttribute('aria-expanded', String(!collapsible));
+  $('rooms-title').textContent = ui.join.hidden ? 'Public rooms' : 'Or find a public room';
 }
 
 // ------------------------------------------------------------------ sessions joined before
@@ -241,7 +292,10 @@ function stopRecent() {
 }
 
 function lookRecent() {
-  for (const entry of recent) {
+  // The invite on the screen too, when it was not joined before: whether its host shares now
+  const extra = inviteKey() && invite.text && !recent.some((e) => e.key === inviteKey())
+    ? [{ key: inviteKey(), invite: invite.text }] : [];
+  for (const entry of [...recent, ...extra]) {
     if (recentLooking.has(entry.key)) continue;
     recentLooking.add(entry.key);
     if (!recentStatus.has(entry.key)) recentStatus.set(entry.key, LOOKING);
@@ -250,6 +304,7 @@ function lookRecent() {
       if (recentStatus.get(entry.key) === result) return;
       recentStatus.set(entry.key, result);
       if (recentTimer) renderRecent();
+      if (entry.key === inviteKey() && !ui.join.hidden) fillInvite();
     });
   }
 }
@@ -319,10 +374,15 @@ function recentCard(entry) {
 }
 
 function renderRecent() {
-  ui.recent.hidden = recent.length === 0;
+  // Under an invite: the other sessions, for the one who meant another ("Not the session you
+  // meant?"); the invite's own is the card above with its Join
+  const shown = inviteKey() && !ui.join.hidden ? recent.filter((e) => e.key !== inviteKey()) : recent;
+  ui.recent.hidden = shown.length === 0;
+  $('recent-title').textContent = ui.join.hidden ? 'Recent sessions' : 'Not the session you meant?';
+  $('recent-about').hidden = !ui.join.hidden;
   const active = document.activeElement;
   const focused = active && active.dataset ? active.dataset.recent : undefined;
-  ui.recentList.replaceChildren(...recent.map(recentCard));
+  ui.recentList.replaceChildren(...shown.map(recentCard));
   if (focused) {
     const again = Array.from(ui.recentList.querySelectorAll('button')).find((b) => b.dataset.recent === focused && !b.disabled);
     if (again) again.focus();
@@ -387,8 +447,11 @@ async function refreshRooms() {
     }
   } catch (e) {
     const problem = $('rooms-problem');
-    problem.textContent = `The list of public rooms could not be read${e && e.message ? ': ' + e.message : '.'}`;
+    // In plain words; what went wrong exactly is for the pointer and the console
+    problem.textContent = 'The list of public rooms could not be read right now. The page tries again by itself; Refresh tries at once.';
+    problem.title = e && e.message ? e.message : '';
     problem.hidden = false;
+    console.warn('public rooms:', e);
   } finally {
     roomsLoading = false;
     refresh.classList.remove('loading');
@@ -449,8 +512,10 @@ function roomLine(room) {
  * host's app found one, otherwise its initial on the brand gradient.
  */
 function roomCover(room) {
-  const cover = el('div', 'cover', (room.game || room.title || '?').trim().charAt(0).toUpperCase());
+  const cover = el('div', 'cover', initialOf(room.game || room.title || '?'));
   cover.setAttribute('aria-hidden', 'true');
+  // The game's name over its picture, where the picture is wide (the cards of a wider window, a room's invite)
+  if (room.game) cover.append(el('span', 'gname', room.game));
   if (room.cover) {
     // Only ever Sony's image server (rooms.js), as the page's Content-Security-Policy says
     const img = el('img');
@@ -482,6 +547,12 @@ function roomCover(room) {
     });
   }
   return cover;
+}
+
+/** The first letter of a name, as the app's pictures without a picture show it (a whole emoji, not half of one). */
+function initialOf(name) {
+  const first = Array.from(String(name || '').trim())[0] || '?';
+  return first.toUpperCase();
 }
 
 /** The players of a room as small circles: up to five, or four and "+N". */
@@ -623,9 +694,10 @@ function roomCard(room) {
   card.append(main);
   // Knocking: who we wait for, and a way out, on the room's own card
   if (here) {
-    const strip = waitStrip(!joining.waiting ? 'Looking for the host…'
+    const strip = waitStrip(joining.mic ? 'Your browser asks for the microphone…' : !joining.waiting ? 'Looking for the host…'
       : room.host ? `Waiting for ${room.host} to let you in…` : `Waiting for the host of "${room.title}" to let you in…`,
-    joining.waiting && room.host ? `${room.host} sees your name. You can keep looking around meanwhile.` : '');
+    joining.mic ? 'Allow it to talk with the others, or block it to only listen.'
+      : joining.waiting && room.host ? `${room.host} sees your name. You can keep looking around meanwhile.` : '');
     strip.cancel.dataset.room = room.invite + ' cancel';
     card.classList.add('joining');
     card.append(strip.el);
@@ -650,6 +722,40 @@ function waitStrip(title, line = '') {
   return { el: strip, cancel };
 }
 
+/** Filters: a small window under its button, or a sheet from the foot of a phone's screen. */
+function openRoomsSheet() {
+  const sheet = $('rooms-sheet');
+  if (sheet.open) return;
+  if (matchMedia('(max-width: 639px)').matches) sheet.showModal();
+  else {
+    // Under its button, inside the row
+    const button = $('rooms-filters');
+    const row = $('rooms-find');
+    sheet.style.left = `${Math.max(0, Math.min(button.offsetLeft, row.clientWidth - 300))}px`;
+    sheet.style.right = 'auto';
+    sheet.show();
+  }
+  $('rooms-filters').setAttribute('aria-expanded', 'true');
+  padKeys.settle();
+  const first = sheet.querySelector('select, input');
+  if (first) first.focus();
+}
+
+/** @param {boolean} [refocus] the focus goes back to Filters (not when a click elsewhere closed it) */
+function closeRoomsSheet(refocus = true) {
+  const sheet = $('rooms-sheet');
+  if (!sheet.open) return;
+  sheet.close();
+  $('rooms-filters').setAttribute('aria-expanded', 'false');
+  if (refocus) $('rooms-filters').focus();
+}
+
+/** Whether a pointer event lies inside an element's box (for the backdrop of a modal sheet, which is the sheet itself). */
+function insideBox(n, e) {
+  const r = n.getBoundingClientRect();
+  return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+}
+
 /** Every room again: no words, any language, full ones and those that ask. */
 function showAllRooms() {
   $('rooms-search').value = '';
@@ -658,8 +764,31 @@ function showAllRooms() {
   $('rooms-hide-full').checked = false;
   $('rooms-open-only').checked = false;
   $('rooms-twitch-only').checked = false;
+  closeRoomsSheet();
   renderRooms();
   $('rooms-search').focus();
+}
+
+/** The shape of a room while the list is read the first time, so that nothing jumps when it comes. */
+function roomSkeleton() {
+  const card = el('article', 'room skeleton');
+  card.setAttribute('aria-hidden', 'true');
+  const main = el('div', 'room-main');
+  const cover = el('div', 'cover');
+  const body = el('div', 'room-body');
+  body.append(el('span', 'skeleton-line wide'), el('span', 'skeleton-line'), el('span', 'skeleton-line short'));
+  main.append(cover, body);
+  card.append(main);
+  return card;
+}
+
+/** How many of the choices behind Filters leave rooms out (on a phone also language, console and order). */
+function filtersOn() {
+  let n = ['rooms-hide-full', 'rooms-open-only', 'rooms-twitch-only'].filter((id) => $(id).checked).length;
+  if ($('rooms-sheet-choices').contains($('rooms-choices'))) {
+    n += ['rooms-lang', 'rooms-console'].filter((id) => $(id).value).length + ($('rooms-order').value !== '0' ? 1 : 0);
+  }
+  return n;
 }
 
 function renderRooms() {
@@ -671,21 +800,32 @@ function renderRooms() {
     hideFull: $('rooms-hide-full').checked,
     openOnly: $('rooms-open-only').checked,
     twitchOnly: $('rooms-twitch-only').checked,
-    sort: Number((document.querySelector('input[name="rooms-order"]:checked') || { value: 0 }).value),
+    sort: Number($('rooms-order').value) || 0,
   };
+  const on = filtersOn();
+  $('rooms-filters-count').textContent = on ? String(on) : '';
+  $('rooms-filters-count').hidden = !on;
+  $('rooms-filters').setAttribute('aria-label', on ? `Filters, ${on} on` : 'Filters');
+  // A room on the list may be the invite on the screen: its card shows what the list says of it
+  if (!ui.join.hidden && invite && !invite.room) fillInvite();
   // Nothing new: the cards stay. Leaving the search field says "change" once more, and a list
   // drawn anew under the pointer would swallow the click on one of its buttons.
-  const joinKey = joining ? [joining.from, joining.room, joining.waiting] : null;
-  const key = JSON.stringify([roomsReadAt, filters, joinKey]);
+  const joinKey = joining ? [joining.from, joining.room, joining.waiting, !!joining.mic] : null;
+  const failed = !$('rooms-problem').hidden;
+  const key = JSON.stringify([roomsReadAt, filters, joinKey, failed]);
   if (roomsDrawn.list === roomList && roomsDrawn.key === key) return;
   const shown = filterRooms(roomList, filters);
   // The room being joined says so on its own card while it is in the list; otherwise it is said under the invite
   roomsDrawn = { list: roomList, key, joiningShown: !!joining && joining.from === 'room' && shown.some((r) => r.invite === joining.room) };
   $('rooms-count').textContent = !roomsReadAt ? ''
     : shown.length === roomList.length ? (roomList.length === 1 ? '1 room' : `${roomList.length} rooms`) : `${shown.length} of ${roomList.length}`;
+  $('rooms-browse-count').textContent = !roomsReadAt ? '' : `${roomList.length} open`;
   // The list is drawn anew every few seconds: the keys find the same room's button again
   const focused = list.contains(document.activeElement) ? document.activeElement.dataset.room || '' : null;
   const items = shown.map(roomCard);
+  // Read for the first time: the shape of a few rooms, unless the list could not be read
+  if (!roomsReadAt && !failed) items.push(roomSkeleton(), roomSkeleton(), roomSkeleton());
+  list.setAttribute('aria-busy', String(!roomsReadAt && !failed));
   if (!shown.length && roomsReadAt) {
     items.push(el('div', 'rooms-empty', roomList.length
       ? 'No room matches. Try other words, another language, or show all rooms.'
@@ -947,6 +1087,8 @@ function readInvite() {
   const parsed = parseInvite(text, LOCAL);
   // What the list of sessions joined before keeps
   if (parsed) parsed.text = text.trim();
+  // Something else behind the "#": a link cut short, say. Said at the field for a link
+  else return { broken: text };
   return parsed;
 }
 
@@ -967,7 +1109,7 @@ async function openRoomLink(name, now = false) {
   if (ui.landing.hidden && ui.join.hidden) show(ui.landing);
   frontError('');
   const seq = ++joinSeq;
-  joining = { seq, from: 'invite', room: '', key: '', title: '', waiting: false };
+  joining = { seq, from: 'invite', room: '', key: '', title: '', waiting: false, lookup: name };
   showJoining();
   focusJoinCancel();
   const r = LOCAL_LINKS ? await resolveRoomLink(name, LOCAL_LINKS) : await resolveRoomLink(name);
@@ -976,6 +1118,8 @@ async function openRoomLink(name, now = false) {
   showJoining();
   if (!r.ok || !r.live) {
     frontError(r.error);
+    // The way on: the same link in the field, so that Join tries again; or a room of the list
+    if (!ui.landing.hidden) $('landing-invite').value = `${location.origin}${location.pathname}#r=${name}`;
     return;
   }
   let text = r.web || r.invite;
@@ -990,6 +1134,18 @@ async function openRoomLink(name, now = false) {
   invite.roomLink = name;
   if (now) join();
   else showJoin();
+}
+
+/** A link that is no invite (cut short, say): said at the field for a link, with the way on. */
+function showBroken() {
+  try {
+    sessionStorage.removeItem('psrpt.invite');
+  } catch (e) {
+    // nothing kept, then
+  }
+  show(ui.landing);
+  frontError('That link is not complete: part of it is missing. Ask your friend to send it again, or copy the whole link and paste it here. You can also join one of the public rooms below.');
+  $('landing-invite').focus({ preventScroll: true });
 }
 
 /** Why joining did not work, under the invite or the field for one, as the app shows it ('' takes it away). */
@@ -1036,49 +1192,174 @@ function showAvatar() {
 
 // ------------------------------------------------------------------ before joining
 
-/**
- * The head of the join and the waiting card: a room from the list shows its cover, what it is
- * and its badges, as its card in the list; an invite from a friend the app's Join door.
- */
-function fillHead(prefix) {
-  const room = invite.room;
-  // Joined before: whose session it is and when, where a public room tells more
-  const before = !room && invite.recent;
-  $(`${prefix}-title`).textContent = room ? `Join “${room.title}”`
-    : before && before.title ? `Join “${before.title}”`
-    : before && before.host ? `Join ${before.host}` : 'You are invited to play';
-  $(`${prefix}-tile`).hidden = !!room;
-  const cover = $(`${prefix}-cover`);
-  cover.replaceChildren(...(room ? [roomCover(room)] : []));
-  cover.hidden = !room;
-  const sub = $(`${prefix}-sub`);
-  sub.textContent = room ? roomLine(room) : before ? recentLine(before) : '';
-  sub.hidden = !room && !before;
-  const badges = $(`${prefix}-badges`);
-  if (badges) {
-    if (room) fillBadges(badges, room);
-    else badges.replaceChildren();
-    badges.hidden = !room;
-  }
+/** The invite's key, which tells sessions apart; '' without an invite. */
+function inviteKey() {
+  return invite && invite.secret ? base64UrlEncode(invite.secret) : '';
 }
 
 /**
- * An invite from a link, ready to join: what it is, and Join. Who joins and how is beside the
- * rooms, as on the app's Join page. `error` is why the last try did not work, shown here as the
- * app shows it under the invite.
+ * The room an invite is for: the one it was joined from (the list, a friend's card), or the one
+ * on the list of public rooms with the same key (a room's link, or an invite of a listed room).
+ */
+function headRoom() {
+  if (!invite) return null;
+  return invite.room || roomOfInvite(roomList, invite.text || '', LOCAL);
+}
+
+/** Who invites, as far as the page knows: the name the host's app put in the link, or the one it gave when joined before. */
+function inviteHost() {
+  const before = invite.recent;
+  const name = cleanName(invite.hostName || (before && before.host) || '');
+  return { name, console: invite.console || (before && before.console) || '' };
+}
+
+/** How many play in a room, and how many places are free: "3 of 4 · 1 place free". */
+function placesLine(room) {
+  const free = Math.max(0, room.max - room.players);
+  return `${room.players} of ${room.max} · ${room.full || !free ? 'full' : free === 1 ? '1 place free' : `${free} places free`}`;
+}
+
+let inviteDrawn = '';
+/**
+ * The invite's card: a room shows its game's picture, its title, host, language and console,
+ * who plays and its badges (as its card on the list); a friend's invite who invites ("Crypto90
+ * invites you to play", from the link or from when it was joined before) with "Open now" and
+ * the console, or "You are invited to play" while nothing is known. Join says whom it joins.
+ * Every name is untrusted text: only ever textContent.
+ */
+function fillInvite() {
+  if (!invite) return;
+  const room = headRoom();
+  const before = !room ? invite.recent : null;
+  const host = inviteHost();
+  const status = recentStatus.has(inviteKey()) ? recentStatus.get(inviteKey()) : UNKNOWN;
+  const drawn = JSON.stringify([room, before, host, status, inviteKey()]);
+  if (drawn === inviteDrawn) return;
+  inviteDrawn = drawn;
+  const placedRoom = ui.front.classList.contains('view-room');
+  if (!!room !== placedRoom && !ui.join.hidden) placeYou();
+
+  const cover = $('join-cover');
+  cover.replaceChildren(...(room ? [roomCover(room)] : []));
+  cover.hidden = !room;
+  const face = $('join-tile');
+  face.hidden = !!room;
+  face.classList.toggle('door', !host.name);
+  if (host.name) face.textContent = initialOf(host.name);
+  else if (!face.querySelector('svg')) face.replaceChildren(DOOR_ICON.cloneNode(true));
+
+  const kicker = $('join-kicker');
+  kicker.hidden = !!room || !host.name;
+  const title = $('join-title');
+  title.textContent = room ? room.title : host.name || 'You are invited to play';
+  if (room && room.supporter) {
+    // Its host supports the project: the heart of its card on the list
+    const heart = el('span', 'room-heart', '♥');
+    heart.title = 'Hosted by a supporter of the project';
+    heart.setAttribute('role', 'img');
+    heart.setAttribute('aria-label', 'Hosted by a supporter of the project');
+    title.append(' ', heart);
+  }
+
+  // A room: who hosts, in what language, on what; joined before: what it was, and when
+  const sub = $('join-sub');
+  if (room) {
+    const line = [room.host, room.lang !== undefined ? languageName(room.lang) : '', consoleName(room.console)].filter(Boolean).join(' · ');
+    sub.replaceChildren(el('span', 'host-face', initialOf(room.host)), el('span', '', line));
+    sub.firstChild.setAttribute('aria-hidden', 'true');
+  } else if (before) {
+    const what = [before.title && before.title !== `${before.host}'s session` ? before.title : '', before.game ? `plays ${before.game}` : ''];
+    sub.replaceChildren(el('span', '', [...what.filter(Boolean), joinedText(before.joined)].join(' · ')));
+  } else sub.replaceChildren();
+  sub.hidden = !sub.textContent;
+
+  // Who plays in a room, and the places still free
+  const players = $('join-players');
+  players.replaceChildren();
+  if (room && room.max > 0) {
+    const faces = room.initials.length ? roomFaces(room) : el('span', 'faces');
+    const free = Math.min(3, Math.max(0, room.max - room.players));
+    for (let i = 0; i < free; i++) faces.append(el('span', 'face free'));
+    faces.setAttribute('aria-hidden', 'true');
+    players.append(faces, el('span', '', placesLine(room)));
+  }
+  players.hidden = !players.childElementCount;
+
+  // Open now, how it is played and how one gets in; for a friend's invite: open now, and on what
+  const badges = $('join-badges');
+  badges.replaceChildren();
+  const open = room ? OPEN : status;
+  if (open !== UNKNOWN) {
+    const tone = open === OPEN ? ' good' : open === LOOKING ? ' wait' : '';
+    badges.append(el('span', 'badge dot' + tone, open === OPEN ? 'Open now' : open === LOOKING ? 'Checking…' : 'Not open right now'));
+  }
+  if (room) {
+    if (CONTROL[room.control]) badges.append(badge('badge play', CONTROL[room.control]));
+    if (POLICY[room.policy]) badges.append(room.talk && room.policy !== 'ask' ? el('span', 'badge door', 'Join and talk') : badge('badge door', POLICY[room.policy]));
+    if (room.twitch && room.twitch.length) {
+      const live = el('span', 'badge twitch', room.twitch.length > 1 ? `${room.twitch.length} on Twitch` : 'On Twitch');
+      live.prepend(el('i'));
+      badges.append(live);
+    }
+    if (room.web === false) badges.append(el('span', 'badge', 'App only'));
+  } else if (host.console) badges.append(el('span', 'badge system', consoleName(host.console)));
+  badges.hidden = !badges.childElementCount;
+
+  // What happens, and what to do while the host is not there
+  const name = room ? room.host : host.name;
+  $('join-what').textContent = open === CLOSED
+    ? `${name || 'The host'} is not sharing right now. Join once they have started: this page checks every few seconds, and says “Open now” then.`
+    : room ? '' : name ? `You see and hear ${name}’s game, and your controller plays along in it. Nothing to install.`
+      : 'You see and hear your friend’s game, and your controller plays along in it. Nothing to install.';
+  $('join-what').hidden = !$('join-what').textContent;
+  syncJoinButton();
+}
+
+/** Join, saying whom it joins, and the line under it: how one gets in. */
+function syncJoinButton() {
+  if (!invite) return;
+  const room = headRoom();
+  const host = inviteHost();
+  const byInvite = !!joining && joining.from === 'invite';
+  $('join-button-text').textContent = byInvite ? (joining.waiting ? 'Knocking…' : 'Connecting…')
+    : room ? 'Join the room' : host.name ? `Join ${host.name}` : 'Join';
+  $('join-button').setAttribute('aria-label', byInvite ? $('join-button-text').textContent
+    : room ? `Join the room “${room.title}”` : host.name ? `Join ${host.name}` : 'Join');
+  const policy = room && POLICY[room.policy] ? POLICY[room.policy][1] : '';
+  // A room this page cannot join, as its card on the list says: Join rests
+  const blocked = !!room && (room.web === false || room.compatible === false);
+  $('join-button').disabled = !!joining || blocked;
+  $('join-dock-sub').textContent = room && room.web === false ? 'App only: this room takes players of the app, not browsers.'
+    : room && room.compatible === false ? 'Needs another version of the app: the host has to update before browsers can join.'
+      : room && room.full ? 'Full right now: Join works again once a place is free.'
+        : policy || 'Some hosts let you in after a knock.';
+}
+
+/**
+ * An invite from a link, ready to join: what it is, who joins, and Join. `error` is why the
+ * last try did not work, shown right over Join, as the app shows it under the invite.
  */
 function showJoin(error = '') {
   if (!invite) {
     show(ui.landing);
     return;
   }
-  if (!invite.room && !invite.recent) invite.recent = recent.find((e) => e.key === base64UrlEncode(invite.secret)) || null;
-  fillHead('join');
+  if (!invite.room && !invite.recent) invite.recent = recent.find((e) => e.key === inviteKey()) || null;
+  inviteDrawn = '';
+  const fresh = ui.join.hidden;
+  if (fresh) roomsBrowsed = false;
   const problem = $('join-error');
   problem.textContent = error;
   problem.hidden = !error;
   show(ui.join);
-  $('join-button').focus();
+  lookRecent();
+  fillInvite();
+  placeYou();
+  // Keys and a controller start at Join; a finger gets no ring around it (a controller's first
+  // press brings the focus to Join all the same, navStart)
+  if (!matchMedia('(pointer: coarse)').matches) $('join-button').focus({ preventScroll: true });
+  else if (ui.front.contains(document.activeElement)) document.activeElement.blur();
+  if (error) problem.scrollIntoView({ block: 'nearest' });
 }
 
 /** "You join as": the name, the picture, controller only, and what this browser cannot do. */
@@ -1101,6 +1382,20 @@ function fillYou() {
   warning.textContent = problems.join(' ');
   showAvatar();
   syncNoName();
+  syncQuick();
+}
+
+/** Voice and Webcam under "You join as": the same settings as in the window Voice & webcam. */
+function syncQuick() {
+  const voice = $('join-voice');
+  voice.checked = recall('psrpt.voice') === '1' && Sound.supported();
+  voice.disabled = !Sound.supported();
+  voice.closest('label').title = Sound.supported() ? '' : 'This browser cannot play sound, so there is no voice chat here.';
+  const cam = $('join-webcam');
+  const on = prefs.camOn && Camera.supported();
+  cam.setAttribute('aria-pressed', String(on));
+  cam.disabled = !Camera.supported();
+  $('join-webcam-text').textContent = on ? 'Webcam on' : 'Webcam off';
 }
 
 function syncNoName() {
@@ -1221,10 +1516,10 @@ function showJoining() {
   showInviteWait();
   // The invite's Join rests while joining, and says "Connecting…" while it is the one joining, as in the app
   const byInvite = !!joining && joining.from === 'invite';
-  for (const b of [$('join-button'), $('landing-form').querySelector('button[type="submit"]')]) {
-    b.disabled = !!joining;
-    b.textContent = byInvite ? 'Connecting…' : 'Join';
-  }
+  const paste = $('landing-form').querySelector('button[type="submit"]');
+  paste.disabled = !!joining;
+  paste.textContent = byInvite && !joining.lookup && !ui.landing.hidden ? 'Connecting…' : 'Join';
+  syncJoinButton();
 }
 
 /**
@@ -1234,20 +1529,30 @@ function showJoining() {
 let inviteWait = null;
 function showInviteWait() {
   const wanted = !!joining && !roomsDrawn.joiningShown;
-  const title = !joining ? '' : !joining.waiting ? 'Looking for the host…'
-    : joining.title ? `Waiting for the host of "${joining.title}" to let you in…` : 'Waiting for the host to let you in…';
+  const host = invite && !ui.join.hidden ? (headRoom() ? headRoom().host : inviteHost().name) : '';
+  const title = !joining ? '' : joining.lookup ? `Looking up the room link “${joining.lookup}”…`
+    : joining.mic ? 'Your browser asks for the microphone…'
+    : !joining.waiting ? 'Looking for the host…'
+      : host ? `Waiting for ${host} to let you in…`
+        : joining.title ? `Waiting for the host of "${joining.title}" to let you in…` : 'Waiting for the host to let you in…';
+  const line = !joining ? '' : joining.mic ? 'Allow it to talk with the others, or block it to only listen.'
+    : joining.waiting ? `${host || 'The host'} sees your name. You can keep looking around meanwhile.` : '';
   const where = !ui.join.hidden ? ui.join : ui.landing;
   if (!wanted || !inviteWait || inviteWait.title !== title || inviteWait.where !== where) {
     const hadFocus = !!inviteWait && inviteWait.el.contains(document.activeElement);
     if (inviteWait) inviteWait.el.remove();
     inviteWait = null;
-    if (!wanted) return;
-    inviteWait = { ...waitStrip(title), title, where };
+    if (!wanted) {
+      syncDocked();
+      return;
+    }
+    inviteWait = { ...waitStrip(title, line), title, where };
     inviteWait.el.classList.add('invite-wait');
-    // Under the invite's card head, or under the field for a link
-    if (where === ui.join) $('join-error').before(inviteWait.el);
+    // Right over the invite's Join (at the foot of a phone's screen), or under the field for a link
+    if (where === ui.join) $('join-button').before(inviteWait.el);
     else $('landing-form').after(inviteWait.el);
     if (hadFocus) inviteWait.cancel.focus();
+    syncDocked();
   }
 }
 
@@ -1323,8 +1628,16 @@ async function join(from = {}) {
   // Now, while this is still the click on "Join": browsers start sound only then
   const soundOk = await sound.start();
   if (seq !== joinSeq) return; // cancelled meanwhile
-  if (voiceOn && soundOk) await openMic();
-  else if (voiceOn) voiceOn = false;
+  if (voiceOn && soundOk) {
+    // The browser asks for the microphone: said where Join was, as long as it asks
+    joining.mic = true;
+    showJoining();
+    await openMic();
+    if (joining && joining.seq === seq) {
+      joining.mic = false;
+      showJoining();
+    }
+  } else if (voiceOn) voiceOn = false;
   // Cancelled while the browser asked for the microphone
   if (seq !== joinSeq) {
     sound.stopMic();
@@ -1343,7 +1656,9 @@ async function join(from = {}) {
     sound.stopMic();
     // As in the app: why, under the invite; Join again is the way to try again
     showJoining();
-    if (!(e instanceof JoinError && e.kind === 'cancelled')) showJoin(e && e.message ? e.message : String(e));
+    // Nobody there at all: the link may be an old one, replaced by a new invite since
+    const more = e instanceof JoinError && e.kind === 'no-host' ? ' If they have made a new invite since, ask them for the new link.' : '';
+    if (!(e instanceof JoinError && e.kind === 'cancelled')) showJoin((e && e.message ? e.message : String(e)) + more);
     return;
   }
   if (mine !== session) {
@@ -2822,22 +3137,67 @@ function start() {
       return option;
     }));
   $('rooms-lang').firstElementChild.value = '';
-  for (const id of ['rooms-search', 'rooms-lang', 'rooms-console', 'rooms-hide-full', 'rooms-open-only', 'rooms-twitch-only']) {
+  for (const id of ['rooms-search', 'rooms-lang', 'rooms-console', 'rooms-order', 'rooms-hide-full', 'rooms-open-only', 'rooms-twitch-only']) {
     $(id).addEventListener('input', renderRooms);
     $(id).addEventListener('change', renderRooms);
   }
-  for (const radio of document.querySelectorAll('input[name="rooms-order"]')) radio.addEventListener('change', renderRooms);
   $('rooms-refresh').addEventListener('click', refreshRooms);
-  // Finding a room and "You join as" stay in view while the list scrolls past, as in the app, only
-  // where they fit the window's height (JoinDialog.qml stickyAside): otherwise their foot would be out of reach
-  const side = ui.rooms.querySelector('.rooms-side');
-  const syncSide = () => {
-    const fits = side.offsetHeight + 20 + 24 <= window.innerHeight;
-    ui.rooms.classList.toggle('side-sticky', window.innerWidth >= 900 && fits);
+  // Filters: under the button on a computer (the controller moves in it as in a window of the
+  // page), a sheet from the foot of the screen on a phone, with language, console and order in it
+  const sheet = $('rooms-sheet');
+  $('rooms-filters').addEventListener('click', () => (sheet.open ? closeRoomsSheet() : openRoomsSheet()));
+  $('rooms-sheet-close').addEventListener('click', () => closeRoomsSheet());
+  $('rooms-sheet-done').addEventListener('click', () => closeRoomsSheet());
+  $('rooms-sheet-reset').addEventListener('click', showAllRooms);
+  sheet.addEventListener('close', () => $('rooms-filters').setAttribute('aria-expanded', 'false'));
+  // Escape, and a click beside the small window, close it (the sheet on a phone closes by itself)
+  sheet.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && sheet.open) {
+      e.preventDefault();
+      e.stopPropagation();
+      closeRoomsSheet();
+    }
+  });
+  sheet.addEventListener('cancel', (e) => {
+    e.preventDefault();
+    closeRoomsSheet();
+  });
+  document.addEventListener('pointerdown', (e) => {
+    if (!sheet.open) return;
+    const inside = sheet.contains(e.target) || $('rooms-filters').contains(e.target);
+    // A modal sheet: a click on its backdrop lands on the dialog itself
+    if (!inside || (e.target === sheet && sheet.matches(':modal') && !insideBox(sheet, e))) closeRoomsSheet(false);
+  });
+  // On a phone the public rooms under an invite wait behind one button
+  $('rooms-browse').addEventListener('click', () => {
+    roomsBrowsed = true;
+    showRoomsBrowse();
+    $('rooms-title').scrollIntoView({ block: 'start', behavior: 'smooth' });
+    $('rooms-search').focus({ preventScroll: true });
+  });
+  // Where a phone and a computer differ in what goes where: Keyboard & mouse (beside Join on a
+  // computer, under More options on a phone), and language, console and order (in the row, or in the sheet)
+  const narrow = matchMedia('(max-width: 639px)');
+  const placeNarrow = () => {
+    if (sheet.open) closeRoomsSheet(false);
+    if (narrow.matches) {
+      $('join-voice-check').before($('join-keys'));
+      $('rooms-sheet-choices').append($('rooms-choices'));
+    } else {
+      $('join-more-button').before($('join-keys'));
+      $('rooms-filters').before($('rooms-choices'));
+    }
+    $('join-keys').classList.toggle('you-opt', !narrow.matches);
+    $('join-keys').classList.toggle('small', narrow.matches);
+    $('join-keys').lastElementChild.textContent = narrow.matches ? 'Keyboard & mouse…' : 'Keyboard & mouse';
+    renderRooms();
+    syncDocked();
   };
-  window.addEventListener('resize', syncSide);
-  if (typeof ResizeObserver === 'function') new ResizeObserver(syncSide).observe(side);
-  syncSide();
+  narrow.addEventListener('change', placeNarrow);
+  placeNarrow();
+  // Join at the foot of a phone's screen: the page keeps room for it as it grows (a strip while joining)
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => syncDocked()).observe(ui.dock);
+  window.addEventListener('resize', syncDocked);
 
   $('landing-form').addEventListener('submit', (e) => {
     e.preventDefault();
@@ -2898,6 +3258,10 @@ function start() {
       openRoomLink(next.roomLinkName);
       return;
     }
+    if (next.broken) {
+      showBroken();
+      return;
+    }
     invite = next;
     showJoin();
   });
@@ -2927,6 +3291,23 @@ function start() {
     }
     await setAvatar(data, true);
   });
+  // More options under "You join as": opened and closed in place
+  $('join-more-button').addEventListener('click', () => {
+    const open = $('join-more').hidden;
+    $('join-more').hidden = !open;
+    $('join-more-button').setAttribute('aria-expanded', String(open));
+    if (open) $('join-more').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  });
+  // Voice and Webcam: the switches of the window Voice & webcam, at hand
+  $('join-voice').addEventListener('change', () => {
+    remember('psrpt.voice', $('join-voice').checked ? '1' : '0');
+  });
+  $('join-webcam').addEventListener('click', () => {
+    prefs.camOn = !prefs.camOn;
+    remember('psrpt.camOn', prefs.camOn ? '1' : '0');
+    syncQuick();
+  });
+
   // A session that has ended: Join again joins the same invite at once, OK goes back to it, as the app's card
   $('message-retry').addEventListener('click', () => (invite ? join() : show(ui.landing)));
   $('message-ok').addEventListener('click', () => (invite ? showJoin() : show(ui.landing)));
@@ -2949,11 +3330,13 @@ function start() {
     pad.read();
     const line = $('pad-status');
     line.classList.toggle('ok', !!pad.kind);
+    const title = pad.kind ? `${controllerName(pad.kind)} ready` : 'No controller yet';
     const text = pad.kind
-      ? `${controllerName(pad.kind)} connected.`
+      ? 'Your controller plays as soon as you are in.'
       : TouchControls.likely()
-        ? 'No controller? You get one on the screen. Or pair one and press a button on it.'
-        : 'Press any button on your controller so that the browser sees it. No controller? The keyboard works too.';
+        ? 'You get one on the screen. Or connect one and press a button on it.'
+        : 'Press a button on it so that the browser sees it. The keyboard works too.';
+    if ($('pad-status-title').textContent !== title) $('pad-status-title').textContent = title;
     if ($('pad-status-text').textContent !== text) $('pad-status-text').textContent = text;
   }, 400);
 
@@ -3054,7 +3437,9 @@ function start() {
       } else if (name === 'camOn') {
         prefs.camOn = !!value;
         remember('psrpt.camOn', value ? '1' : '0');
-      } else if (name === 'micDevice' || name === 'cameraDevice') {
+      }
+      // Voice and Webcam under "You join as" say the same
+      if (name === 'voice' || name === 'camOn') syncQuick(); else if (name === 'micDevice' || name === 'cameraDevice') {
         // The microphone or the camera this page opens from now on (the next time it opens them)
         const which = name === 'micDevice' ? 'mic' : 'camera';
         chosenDevices[which] = String(value || '');
@@ -3226,6 +3611,9 @@ function start() {
     const room = invite.roomLinkName;
     invite = null;
     openRoomLink(room);
+  } else if (invite && invite.broken) {
+    invite = null;
+    showBroken();
   } else if (invite) showJoin();
   else show(ui.landing);
   if (forFriends !== null) openFriends(forFriends);

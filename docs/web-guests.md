@@ -13,6 +13,13 @@ server only helps the two find each other.
   `https://<page>/#<key>`. The page is a folder of static files (`web/` in this
   repository). The key is the session's key, the same one the app's invites
   carry.
+- After the key the link says who invites, so that the page can say "Crypto90
+  invites you to play" before joining: `#<key>?n=Crypto90&c=ps5` (the host's
+  name as set in the app, at most 32 characters, and the console: `ps5`, `ps4`,
+  `pc` or `xbox`). Like the key it stays behind the `#`, which a browser never
+  sends to a server or a chat app's preview. The page and the app's Join read
+  it as words only (no control characters, shown as text); pages and apps
+  up to 0.8.0 skip it, which is why it follows a `?` and not a `&`.
 - The page and the host each leave a sealed note at the **meeting point** (the
   one that lets the app join without a forwarded port, see
   [nat-traversal.md](nat-traversal.md)) and then connect to each other with
@@ -417,6 +424,25 @@ There is no service worker, on purpose: nothing of the page is kept on the devic
 kept there could be older than the host's app expects (see "The page for web browsers" in
 [releasing.md](releasing.md)), and the page is of no use without a connection anyway.
 `test/web/manifest.test.mjs` checks the manifest, the pictures and that it stays that way.
+
+## Link previews
+
+A chat app that shows a preview of a shared link reads the page's Open Graph
+tags (`og:title`, `og:description`, `og:image`, `twitter:card` in
+`web/index.html`). They are the same for every link, on purpose: what follows
+the `#` (the key, who invites) never reaches the preview's fetcher, and a chat
+app keeps a preview for days, so nothing of a session belongs in it (no game,
+no players, no "Open now"). `test/web/manifest.test.mjs` checks that.
+
+The picture, `web/img/og.png` (1200 x 630), is drawn from
+`web/img/og-source.html` with headless Chrome and made a PNG of 256 colours:
+
+```bash
+P=$(mktemp -d) && "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new \
+  --disable-gpu --hide-scrollbars --allow-file-access-from-files --user-data-dir="$P" --no-first-run \
+  --force-device-scale-factor=1 --window-size=1200,630 --screenshot="$P/og.png" "file://$PWD/web/img/og-source.html" \
+  && ffmpeg -y -i "$P/og.png" -vf "split[a][b];[a]palettegen=max_colors=256:stats_mode=full[p];[b][p]paletteuse=dither=sierra2_4a" web/img/og.png
+```
 
 ## Trying it on one machine
 

@@ -191,6 +191,8 @@ h3 {
 /* The app bar: the icon, the name and what it is */
 .appbar {
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  /* Installed on a phone, the page reaches under the status bar and the notch */
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
 }
 
 .appbar-in {
@@ -718,18 +720,6 @@ h3 {
   gap: 14px;
 }
 
-/* The join and waiting cards: a lone title in line with the icon, a room's lines from the top */
-.head {
-  display: flex;
-  align-items: flex-start;
-  gap: 14px;
-}
-
-.head .head-text {
-  min-height: 48px;
-  justify-content: center;
-}
-
 .landing h2 {
   font-size: 28px;
   font-weight: 800;
@@ -832,133 +822,23 @@ h3 {
 
 /* ---------------------------------------------------------------- public rooms */
 
-/* Finding a room beside the list, as on the app's Join page */
-.rooms.side-sticky .rooms-side {
-  position: sticky;
-  top: 20px;
-}
-
+/* Sessions joined before, then the public rooms: under the invite, or under the field for a link */
 .rooms {
-  display: grid;
-  grid-template-columns: minmax(260px, 290px) minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   gap: 24px;
-  align-items: start;
+  width: 100%;
+  min-width: 0;
 }
 
-/*
- * Beside the list: finding a room, and who joins (the app's "You join as"). It stays in view
- * while the list scrolls past, as in the app, only where it fits the window's height (js/app.js
- * sets side-sticky); otherwise it scrolls with the page, so that nothing of it is out of reach.
- */
-.rooms-side {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
+/* Under an invite, the rooms are a way on, not the page: a little narrower, as the app's Join page */
+.front.view-invite .rooms,
+.front.view-room .rooms {
+  max-width: 1200px;
+  margin: 0 auto;
 }
 
-.rooms-aside,
-.you-card {
-  padding: 16px;
-}
-
-.you-card .who {
-  gap: 12px;
-}
-
-:where(.front) .you-card button.avatar {
-  width: 48px;
-  height: 48px;
-  font-size: 21px;
-}
-
-.you-card .toggle {
-  margin-top: 12px;
-}
-
-.you-noname {
-  margin: 8px 0 0;
-  font-size: 13px;
-  color: var(--text-soft);
-}
-
-.you-card .status-line {
-  margin-top: 12px;
-}
-
-.you-card .problem {
-  margin: 12px 0 0;
-}
-
-.row.you-more {
-  margin-top: 12px;
-}
-
-/* The order of the rooms: a row with a round mark each, as the app's */
-.order {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.choice {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 34px;
-  padding: 0 10px;
-  border-radius: 10px;
-  font-size: 13px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.choice:hover {
-  background: rgba(255, 255, 255, 0.05);
-}
-
-.choice:has(input:checked) {
-  background: rgba(140, 82, 255, 0.16);
-}
-
-.choice input {
-  width: 16px;
-  height: 16px;
-  margin: 0;
-  accent-color: #a77bff;
-}
-
-.find {
-  display: grid;
-  gap: 12px;
-  margin-top: 12px;
-}
-
-.search {
-  position: relative;
-}
-
-.search svg {
-  position: absolute;
-  left: 13px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: var(--text-soft);
-  pointer-events: none;
-}
-
-:where(.front) .search input[type="search"] {
-  padding-left: 38px;
-}
-
-.filters {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding-top: 8px;
-  border-top: 1px solid rgba(255, 255, 255, 0.07);
-}
-
-.rooms-main {
+.rooms-body {
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -978,9 +858,14 @@ h3 {
   letter-spacing: -0.01em;
 }
 
-.rooms-count {
-  font-size: 13px;
+/* "12 rooms", "3 of 12": a quiet pill beside the title */
+.rooms-count:not(:empty) {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
   color: var(--text-soft);
+  font-size: 13px;
+  font-weight: 700;
 }
 
 .rooms-fresh {
@@ -998,12 +883,194 @@ h3 {
   color: var(--text-dim);
 }
 
+/* On a phone under an invite: the public rooms behind one button (js/app.js sets collapsible) */
+:where(.front) button.rooms-browse {
+  display: none;
+  justify-content: flex-start;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 0 14px 0 16px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 14px;
+  background: transparent;
+  color: var(--text-soft);
+  font-size: 15px;
+}
+
+.rooms-browse-text {
+  flex: 1 1 auto;
+  text-align: left;
+}
+
+.rooms-browse-count:not(:empty) {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 13px;
+}
+
+/* Finding a room: search, language, console, order and Filters in one row, as the app's list */
+.find-row {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.search {
+  position: relative;
+}
+
+.search svg {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-soft);
+  pointer-events: none;
+}
+
+:where(.front) .search input[type="search"] {
+  height: 40px;
+  padding-left: 40px;
+  border-radius: 999px;
+}
+
+.find-row .search {
+  flex: 1 1 260px;
+  min-width: 200px;
+  max-width: 440px;
+}
+
+.find-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.find-field {
+  display: block;
+  min-width: 0;
+}
+
+/* In the row the choices say what they are themselves ("All languages"): their labels are for screen readers */
+.find-row .find-choices .field-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+:where(.front) .find-row .find-choices select {
+  width: auto;
+  max-width: 220px;
+  height: 40px;
+  padding-left: 14px;
+  border-color: rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.06);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+:where(.front) .find-row button.find-more {
+  min-height: 40px;
+  padding: 0 14px;
+  font-size: 14px;
+}
+
+.find-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--button);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.find-caret {
+  margin-left: -2px;
+  color: var(--text-soft);
+}
+
+/* Filters: a small window under the button (a sheet from the foot of the screen on a phone) */
+.dialog.find-sheet {
+  width: 300px;
+  max-width: calc(100vw - 32px);
+  padding: 16px 16px 14px;
+}
+
+.dialog.find-sheet[open]:not(:modal) {
+  position: absolute;
+  inset: calc(100% + 8px) 0 auto auto;
+  margin: 0;
+  z-index: 20;
+}
+
+.find-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.dialog.find-sheet h2 {
+  font-size: 18px;
+}
+
+.find-row .find-sheet .find-choices {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.find-row .find-sheet .find-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.find-row .find-sheet .find-choices .field-label {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip: auto;
+}
+
+:where(.front) .find-row .find-sheet .find-choices select {
+  width: 100%;
+  max-width: none;
+  height: var(--touch);
+  border-radius: var(--radius-field);
+  background-color: var(--field);
+}
+
+.find-sheet .filters {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.find-sheet .row.end {
+  margin-top: 12px;
+}
+
 /* Sessions joined before, above the public rooms, as on the app's Join page */
 .recent {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  margin-bottom: 18px;
 }
 
 .recent h2 {
@@ -1029,7 +1096,7 @@ h3 {
   min-height: 34px;
 }
 
-.rooms-main .problem {
+.rooms-body .problem {
   margin: 4px 0 0;
 }
 
@@ -1051,6 +1118,38 @@ h3 {
 
 :where(.front) button.rooms-show-all {
   align-self: center;
+}
+
+/* While the list is read the first time: the shape of a few rooms, so that nothing jumps */
+.room.skeleton {
+  pointer-events: none;
+}
+
+.skeleton .cover,
+.skeleton-line {
+  background: rgba(255, 255, 255, 0.06);
+  animation: skeleton 1.4s ease-in-out infinite;
+}
+
+.skeleton-line {
+  display: block;
+  height: 12px;
+  border-radius: 6px;
+}
+
+.skeleton-line.wide {
+  width: 70%;
+  height: 16px;
+}
+
+.skeleton-line.short {
+  width: 45%;
+}
+
+@keyframes skeleton {
+  50% {
+    opacity: 0.45;
+  }
 }
 
 /* One room: the game's picture, what it is, how many play, Join */
@@ -1297,48 +1396,358 @@ h3 {
   text-align: right;
 }
 
-/* ---------------------------------------------------------------- joining */
 
-.head h2 {
+
+/* The game's name over a room's picture: on the cards of a wider window and over a room's invite */
+.cover .gname {
+  display: none;
+}
+
+/* A wider window: the public rooms as cards in a grid, the game's picture across the top */
+@media (min-width: 720px) {
+  #rooms-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 16px;
+  }
+
+  #rooms-list .room {
+    gap: 0;
+    padding: 0;
+    overflow: hidden;
+  }
+
+  #rooms-list .room-main {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto 1fr auto;
+    grid-template-areas: "cover cover" "body body" "players action";
+    flex: 1 1 auto;
+    gap: 0;
+    align-items: center;
+  }
+
+  #rooms-list .room .cover {
+    grid-area: cover;
+    width: 100%;
+    height: 120px;
+    border-radius: 0;
+    color: rgba(255, 255, 255, 0.4);
+    font-size: 52px;
+  }
+
+  #rooms-list .cover .gname {
+    display: block;
+  }
+
+  /* "Live" in the corner above, the game's name below */
+  #rooms-list .live-badge {
+    top: 10px;
+    bottom: auto;
+    left: 10px;
+  }
+
+  #rooms-list .room-body {
+    grid-area: body;
+    align-self: start;
+    padding: 12px 14px 4px;
+  }
+
+  #rooms-list .room-players {
+    grid-area: players;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    min-width: 0;
+    padding: 8px 14px 14px;
+  }
+
+  #rooms-list .room-action {
+    grid-area: action;
+    padding: 8px 14px 14px;
+  }
+
+  #rooms-list .room .wait-strip {
+    margin: 0 12px 12px;
+  }
+
+  #rooms-list .rooms-empty,
+  #rooms-list .rooms-show-all {
+    grid-column: 1 / -1;
+  }
+
+  #rooms-list .skeleton .room-body {
+    gap: 10px;
+    padding: 14px;
+  }
+}
+
+.cover .gname {
+  position: absolute;
+  z-index: 2;
+  left: 14px;
+  right: 14px;
+  bottom: 10px;
+  overflow: hidden;
+  color: #ffffff;
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1.2;
+  text-align: left;
+  text-overflow: ellipsis;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.7);
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------- an invite */
+
+/*
+ * One card in the middle: who invites (or the room), one line on what happens, who joins, and
+ * Join right under it (js/app.js showJoin, fillInvite). On a phone Join stays at the foot of the
+ * screen. The state of the front page is a class of #front: view-landing, view-invite (a
+ * friend's invite), view-room (a room's), view-message.
+ */
+.invite,
+.front.view-room .you-card {
+  width: 100%;
+  max-width: 660px;
+  margin: 0 auto;
+}
+
+.invite {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px 26px 26px;
+  overflow: hidden;
+  border-color: rgba(177, 140, 255, 0.35);
+  background: linear-gradient(180deg, rgba(140, 82, 255, 0.16), rgba(21, 18, 43, 0) 170px), var(--card);
+}
+
+/* A room: its game's picture across the top of the card */
+.invite-cover {
+  position: relative;
+  height: 168px;
+  margin: -24px -26px 0;
+}
+
+.invite-cover .cover {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  color: rgba(255, 255, 255, 0.4);
+  font-size: 64px;
+}
+
+.invite-cover .cover.live {
+  width: 100%;
+}
+
+.invite-cover .live-badge {
+  top: 12px;
+  bottom: auto;
+  left: 14px;
+  z-index: 2;
+}
+
+.invite-cover .cover .gname {
+  display: block;
+  left: 20px;
+  bottom: 14px;
+  font-size: 22px;
+}
+
+.invite-cover .cover::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  background: linear-gradient(180deg, transparent 45%, rgba(12, 10, 29, 0.7));
+  pointer-events: none;
+}
+
+.invite-who {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  padding-right: 40px;
+}
+
+.front.view-room .invite-who {
+  padding-right: 0;
+}
+
+/* The host's initial with a soft light, or the door while nothing is known of the host */
+.invite-face {
+  flex: none;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, var(--brand-from), var(--brand-to));
+  box-shadow: 0 0 0 3px rgba(140, 82, 255, 0.35), 0 0 26px rgba(140, 82, 255, 0.5);
+  color: #ffffff;
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.invite-face.door {
+  border-radius: 16px;
+  background: rgba(124, 134, 255, 0.16);
+  box-shadow: none;
+  color: var(--heading-soft);
+}
+
+.invite .head-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 4px;
+}
+
+.invite-kicker {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+
+.card.invite h2 {
+  font-size: 30px;
+  line-height: 1.15;
   overflow-wrap: anywhere;
 }
 
-.head .cover {
-  width: 64px;
-  height: 64px;
+.front.view-room .card.invite h2 {
+  font-size: 24px;
 }
 
-.head-sub {
+.invite .head-sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   white-space: normal;
+  font-size: 14px;
 }
 
-.intro {
-  margin-top: 14px;
-  font-size: 14.5px;
+/* The host's initial, small, in front of a room's line */
+.host-face {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, var(--brand-from), var(--brand-to));
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.invite .badges {
+  margin-top: 4px;
+  gap: 6px;
+}
+
+.invite .badge {
+  min-height: 26px;
+  padding: 3px 11px;
+  border-radius: 13px;
+  font-size: 13px;
+}
+
+/* Who plays in a room, and the places that are free */
+.invite-players {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+
+.invite-players .face {
+  width: 28px;
+  height: 28px;
+  font-size: 12px;
+  margin-left: -8px;
+}
+
+.invite-players .face:first-child {
+  margin-left: 0;
+}
+
+.face.free {
+  border: 2px dashed rgba(255, 255, 255, 0.25);
+  background: transparent;
+}
+
+:where(.front) .invite button.invite-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+}
+
+.front.view-room .invite button.invite-close {
+  border-color: rgba(255, 255, 255, 0.2);
+  background: rgba(12, 10, 29, 0.55);
+}
+
+.invite .intro {
+  margin: 0;
+  font-size: 15px;
   color: var(--text-soft);
 }
 
-.join-label {
-  margin-top: 22px;
+.you-slot:empty {
+  display: none;
 }
 
-.who {
+.invite .you-slot {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+/* ---------------------------------------------------------------- who joins */
+
+.you-card .label {
+  margin-bottom: 12px;
+}
+
+.front.view-room .you-card {
+  margin-top: -14px;
+}
+
+.you {
   display: flex;
-  gap: 16px;
-  align-items: center;
-  margin-top: 12px;
+  flex-direction: column;
+  gap: 14px;
 }
 
-.who-fields {
-  flex: 1;
+.you-line {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+}
+
+.you-line .who {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
   min-width: 0;
+  margin: 0;
+}
+
+.you-line .status-row {
+  flex: 1.1 1 0;
 }
 
 /* The player's picture, or their initial on the brand gradient */
 :where(.front) button.avatar {
   flex: none;
-  width: 76px;
-  height: 76px;
   min-height: 0;
   padding: 0;
   border: 2px solid var(--line-strong);
@@ -1347,7 +1756,6 @@ h3 {
   background-size: cover;
   background-position: center;
   color: #ffffff;
-  font-size: 34px;
   font-weight: 800;
 }
 
@@ -1356,43 +1764,294 @@ h3 {
   filter: brightness(1.08);
 }
 
-.who .row {
-  margin-top: 8px;
+:where(.front) .you button.avatar {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  overflow: visible;
+  font-size: 20px;
 }
 
-/* What the browser sees of the controller */
-.status-line {
+/* The pen on the picture: it changes it */
+.you button.avatar::after {
+  content: "";
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--popup) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%23e7e4fa' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20l4-1 11-11-3-3L5 16z'/%3E%3C/svg%3E") center / 11px no-repeat;
+}
+
+:where(.front) .you input[type="text"] {
+  height: 48px;
+  font-size: 16px;
+}
+
+/* What the browser sees of the controller: amber until one is seen, then green with a tick */
+.status-row {
   display: flex;
-  gap: 10px;
   align-items: center;
-  margin-top: 14px;
-  padding: 11px 14px;
+  gap: 12px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 8px 12px;
   border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--field);
+  border-radius: 12px;
+  background: var(--card-high);
+}
+
+.status-icon {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--wait);
+}
+
+.status-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.status-text b {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.status-text small {
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--text-dim);
+}
+
+.status-ok {
+  display: none;
+  color: var(--good);
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.status-row.ok .status-icon {
+  color: var(--good);
+}
+
+.status-row.ok .status-ok {
+  display: block;
+}
+
+.you-noname {
+  margin: -6px 0 0;
+  font-size: 13px;
+  color: var(--text-soft);
+}
+
+.you .problem {
+  margin: 0;
+}
+
+/* Join: wide, the one thing that starts something here */
+.join-dock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+:where(.front) .join-dock button.join-big {
+  width: 100%;
+  min-height: 58px;
+  padding: 0 22px;
+  border-radius: 16px;
+  font-size: 19px;
+  box-shadow: 0 10px 30px rgba(201, 45, 123, 0.35);
+}
+
+#join-button-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.join-arrow {
+  flex: none;
+}
+
+:where(.front) .join-dock button.join-big:disabled {
+  opacity: 0.6;
+  box-shadow: none;
+}
+
+.join-dock-sub {
+  font-size: 12.5px;
+  color: var(--text-dim);
+  text-align: center;
+}
+
+/* While joining, what happens, right where Join is */
+.join-dock .wait-strip {
+  margin: 0;
+  border: 1px solid rgba(245, 185, 66, 0.45);
+  background: #221b16;
+}
+
+/* The options under Join: small, as words with an icon */
+.you-opts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 20px;
+}
+
+:where(.front) .you-opts button.you-opt {
+  min-height: 36px;
+  padding: 0 4px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
   color: var(--text-soft);
   font-size: 14px;
-  font-weight: 600;
+  gap: 7px;
 }
 
-.status-line .dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--text-dim);
+:where(.front) .you-opts button.you-opt:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
 }
 
-.status-line.ok {
-  border-color: rgba(52, 211, 153, 0.35);
-  background: rgba(52, 211, 153, 0.1);
+:where(.front) .you-opts button.you-opt.more {
+  color: var(--focus);
+}
+
+:where(.front) .you-opts button.you-opt[aria-pressed="true"] {
   color: #9ff0cc;
 }
 
-.status-line.ok .dot {
-  background: var(--good);
-  box-shadow: 0 0 8px rgba(52, 211, 153, 0.6);
+/* Voice: the switch of the app's Voice & webcam, "take part in the voice chat" */
+.you-voice {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  color: var(--text-soft);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
 }
+
+.you-voice .status-icon {
+  width: auto;
+  height: auto;
+  background: none;
+  color: inherit;
+}
+
+.you-voice .toggle-text b {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.you-voice .toggle-text small {
+  display: none;
+}
+
+.you-voice input {
+  flex: none;
+  position: relative;
+  width: 36px;
+  height: 22px;
+  margin: 0;
+  border-radius: 11px;
+  background: #3a3458;
+  -webkit-appearance: none;
+  appearance: none;
+  cursor: pointer;
+  transition: background-color 0.12s;
+}
+
+.you-voice input::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #cfcbe6;
+  transition: transform 0.12s ease-out, background-color 0.12s;
+}
+
+.you-voice input:checked {
+  background: var(--button);
+}
+
+.you-voice input:checked::before {
+  transform: translateX(14px);
+  background: #ffffff;
+}
+
+.you-voice input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.you-voice input:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* More options: the rest of "You join as", and the app's settings pages a guest has */
+.you-more {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 14px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--field);
+}
+
+.you-more .toggle {
+  min-height: 52px;
+  padding: 2px 0;
+}
+
+.you-more-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Keyboard & mouse among the settings (on a phone): a word like the others, without its icon */
+.you-more-row #join-keys svg {
+  display: none;
+}
+
+.you-more-label {
+  flex: 0 0 100%;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: var(--heading-soft);
+}
+
+/* The start page: who joins under the field for a link, its options from the left */
+.front.view-landing .you-opts {
+  justify-content: flex-start;
+}
+
+/* ---------------------------------------------------------------- joining */
 
 /*
  * Joining: amber, as in the app, on the card of the room being joined, or under the invite (with
@@ -1471,6 +2130,7 @@ h3 {
   color: #ffc2d1;
 }
 
+
 /* ---------------------------------------------------------------- the footer */
 
 .foot {
@@ -1481,7 +2141,7 @@ h3 {
   width: 100%;
   max-width: 1400px;
   margin: 0 auto;
-  padding: 14px var(--gutter) 18px;
+  padding: 14px var(--gutter) calc(18px + env(safe-area-inset-bottom, 0px));
   font-size: 13px;
   color: var(--text-dim);
 }
@@ -1555,30 +2215,13 @@ button.pill-link {
 /* ---------------------------------------------------------------- narrower windows */
 
 @media (max-width: 899px) {
-  .rooms {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .rooms-side {
-    position: static;
-  }
-
   .steps {
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
   }
 }
 
-/* As the app: above the list, finding a room and who joins side by side */
-@media (min-width: 600px) and (max-width: 899px) {
-  .rooms-side {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-items: start;
-  }
-}
-
-/* A phone: 16 px at the sides, players and Join below a room */
+/* A phone: 16 px at the sides, players and Join below a room, Join of an invite at the foot of the screen */
 @media (max-width: 639px) {
   :root {
     --gutter: 16px;
@@ -1589,9 +2232,14 @@ button.pill-link {
     padding-bottom: 12px;
   }
 
+  /* The tagline makes way for the name and the friends */
+  .tagline {
+    font-size: 12px;
+  }
+
   .page {
     gap: 22px;
-    padding-top: 18px;
+    padding-top: 16px;
   }
 
   .card {
@@ -1654,27 +2302,8 @@ button.pill-link {
     grid-column: 3;
   }
 
-  .head .cover {
-    width: 56px;
-    height: 56px;
-  }
-
-  .head .head-text {
-    min-height: 42px;
-  }
-
   .card h2 {
     font-size: 20px;
-  }
-
-  .who {
-    align-items: flex-start;
-  }
-
-  :where(.front) button.avatar {
-    width: 64px;
-    height: 64px;
-    font-size: 28px;
   }
 
   .wait-strip {
@@ -1699,12 +2328,227 @@ button.pill-link {
     flex: none;
     text-align: center;
   }
+
+  /* The invite: who, what, who joins, each on lines of their own */
+  .invite {
+    gap: 14px;
+    padding: 18px 18px 20px;
+  }
+
+  .invite-cover {
+    margin: -18px -18px 0;
+  }
+
+  .invite-who {
+    gap: 14px;
+  }
+
+  .invite-face {
+    width: 60px;
+    height: 60px;
+    font-size: 26px;
+  }
+
+  .card.invite h2 {
+    font-size: 24px;
+  }
+
+  .front.view-room .card.invite h2 {
+    font-size: 22px;
+  }
+
+  :where(.front) .invite button.invite-close {
+    top: 12px;
+    right: 12px;
+  }
+
+  .invite .intro {
+    font-size: 14.5px;
+  }
+
+  .you-line {
+    flex-direction: column;
+  }
+
+  .you-line .status-row {
+    flex: none;
+  }
+
+  /* Voice as a row with its switch; Webcam and More options as two buttons side by side */
+  .you-opts {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .you-voice {
+    grid-column: 1 / -1;
+    gap: 12px;
+    min-height: 48px;
+    padding: 8px 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--card-high);
+    color: var(--text);
+  }
+
+  .you-voice .status-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--text-soft);
+  }
+
+  .you-voice .toggle-text {
+    flex: 1 1 auto;
+  }
+
+  .you-voice .toggle-text b {
+    font-size: 15px;
+  }
+
+  .you-voice .toggle-text small {
+    display: block;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-dim);
+  }
+
+  .you-voice input {
+    width: 44px;
+    height: 26px;
+    border-radius: 13px;
+  }
+
+  .you-voice input::before {
+    width: 20px;
+    height: 20px;
+  }
+
+  .you-voice input:checked::before {
+    transform: translateX(18px);
+  }
+
+  :where(.front) .you-opts button.you-opt,
+  :where(.front) .you-opts button.you-opt.more {
+    min-height: 44px;
+    padding: 0 10px;
+    border: 1px solid var(--line-strong);
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.03);
+    color: var(--text);
+  }
+
+  /* Join at the foot of the screen, over the page, clear of the home bar */
+  .front.view-invite .join-dock,
+  .front.view-room .join-dock {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 30;
+    padding: 18px max(16px, env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    background: linear-gradient(180deg, rgba(12, 10, 29, 0), rgba(12, 10, 29, 0.96) 22px);
+  }
+
+  /* So that the dock never covers the end of the page */
+  .front.docked {
+    padding-bottom: var(--dock-h, 120px);
+  }
+
+  /* The public rooms behind one button under an invite, until it is pressed */
+  .rooms.collapsible button.rooms-browse {
+    display: flex;
+  }
+
+  .rooms.collapsible .rooms-body {
+    display: none;
+  }
+
+  /* Searching takes the row; language, console, order and the switches are in the sheet */
+  .find-row .search {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: none;
+  }
+
+  :where(.front) .find-row button.find-more {
+    min-height: var(--touch);
+  }
+
+  .dialog.find-sheet:modal {
+    inset: auto 0 0 0;
+    width: 100%;
+    max-width: 100%;
+    max-height: 88vh;
+    margin: 0;
+    padding: 18px 16px calc(16px + env(safe-area-inset-bottom));
+    border-width: 1px 0 0;
+    border-radius: 22px 22px 0 0;
+    overflow-y: auto;
+  }
+
+  :where(.front) .find-sheet .find-choices select {
+    width: 100%;
+  }
+
+  .recent-room .cover {
+    width: 44px;
+    height: 44px;
+    font-size: 19px;
+  }
 }
 
 /* A small phone: the whole bar for the link */
 @media (max-width: 420px) {
   .address > svg {
     display: none;
+  }
+
+  .tagline {
+    display: none;
+  }
+}
+
+/* A phone on its side: little height. Join stays at the foot of the screen there too, smaller */
+@media (max-height: 500px) and (min-width: 640px) and (pointer: coarse) {
+  .page {
+    padding-top: 14px;
+  }
+
+  .invite-cover {
+    height: 120px;
+  }
+
+  .front.view-invite .join-dock,
+  .front.view-room .join-dock {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 30;
+    align-items: center;
+    padding: 14px max(16px, env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    background: linear-gradient(180deg, rgba(12, 10, 29, 0), rgba(12, 10, 29, 0.96) 18px);
+  }
+
+  .front.view-invite .join-dock > *,
+  .front.view-room .join-dock > * {
+    width: 100%;
+    max-width: 608px;
+  }
+
+  :where(.front) .join-dock button.join-big {
+    min-height: 50px;
+  }
+
+  .join-dock-sub {
+    display: none;
+  }
+
+  .front.docked {
+    padding-bottom: var(--dock-h, 80px);
   }
 }
 
@@ -1724,6 +2568,11 @@ button.pill-link {
   .check {
     min-height: var(--touch);
   }
+
+  :where(.front) .you-opts button.you-opt,
+  .you-voice {
+    min-height: var(--touch);
+  }
 }
 
 /* No zooming in on a field on a phone */
@@ -1739,13 +2588,21 @@ button.pill-link {
     animation-duration: 2.4s;
   }
 
+  .skeleton .cover,
+  .skeleton-line {
+    animation: none;
+  }
+
   .toggle input,
   .toggle input::before,
+  .you-voice input,
+  .you-voice input::before,
   :where(.front, .dialog, .friends) button,
   .room {
     transition: none;
   }
 }
+
 
 /* ---------------------------------------------------------------- playing */
 

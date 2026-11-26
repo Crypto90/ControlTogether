@@ -89,6 +89,112 @@ static std::string PercentDecoded(const std::string &s)
 	return out;
 }
 
+/** The length of the UTF-8 sequence that starts at s[i], or 0 where none starts. */
+static size_t Utf8Length(const std::string &s, size_t i)
+{
+	const unsigned char c = static_cast<unsigned char>(s[i]);
+	size_t n = c < 0x80 ? 1 : (c & 0xe0) == 0xc0 ? 2 : (c & 0xf0) == 0xe0 ? 3 : (c & 0xf8) == 0xf0 ? 4 : 0;
+	if(n == 0 || i + n > s.size())
+		return 0;
+	uint32_t cp = n == 1 ? c : n == 2 ? (c & 0x1f) : n == 3 ? (c & 0x0f) : (c & 0x07);
+	for(size_t k = 1; k < n; k++)
+	{
+		const unsigned char t = static_cast<unsigned char>(s[i + k]);
+		if((t & 0xc0) != 0x80)
+			return 0;
+		cp = (cp << 6) | (t & 0x3f);
+	}
+	// The shortest form only, no halves of a pair, nothing past the last character
+	static const uint32_t kLeast[] = { 0, 0, 0x80, 0x800, 0x10000 };
+	if(cp < kLeast[n] || (cp >= 0xd800 && cp <= 0xdfff) || cp > 0x10ffff)
+		return 0;
+	return n;
+}
+
+/** The character that starts at s[i] (Utf8Length() bytes long). */
+static uint32_t Utf8At(const std::string &s, size_t i, size_t n)
+{
+	const unsigned char c = static_cast<unsigned char>(s[i]);
+	uint32_t cp = n == 1 ? c : n == 2 ? (c & 0x1f) : n == 3 ? (c & 0x0f) : (c & 0x07);
+	for(size_t k = 1; k < n; k++)
+		cp = (cp << 6) | (static_cast<unsigned char>(s[i + k]) & 0x3f);
+	return cp;
+}
+
+std::string CleanInviteName(const std::string &text)
+{
+	std::string out;
+	size_t count = 0;
+	bool gap = false;
+	for(size_t i = 0; i < text.size() && count < kInviteNameMax;)
+	{
+		const size_t n = Utf8Length(text, i);
+		if(n == 0)
+		{
+			i++; // not UTF-8: left out
+			continue;
+		}
+		const uint32_t cp = Utf8At(text, i, n);
+		const size_t at = i;
+		i += n;
+		// Spaces of any kind count as one
+		if(cp == ' ' || cp == '\t' || cp == '\n' || cp == '\r' || cp == 0xa0 || cp == 0x3000 || (cp >= 0x2000 && cp <= 0x200a))
+		{
+			gap = !out.empty();
+			continue;
+		}
+		// Control characters, and marks that turn the writing direction around what follows
+		if(cp < 0x20 || (cp >= 0x7f && cp <= 0x9f) || cp == 0x200e || cp == 0x200f || (cp >= 0x202a && cp <= 0x202e)
+			|| (cp >= 0x2066 && cp <= 0x2069) || cp == 0x061c || cp == 0xfeff)
+			continue;
+		if(gap)
+		{
+			if(count + 1 >= kInviteNameMax)
+				break;
+			out += ' ';
+			count++;
+			gap = false;
+		}
+		out.append(text, at, n);
+		count++;
+	}
+	return out;
+}
+
+std::string CleanInviteConsole(const std::string &text)
+{
+	return text == "ps5" || text == "ps4" || text == "pc" || text == "xbox" ? text : std::string();
+}
+
+/**
+ * Takes the host's name and console ("n=", "c=") out of what follows the key, before the
+ * rest is percent-decoded, so that a name may hold an encoded "&", "?" or "=". The other
+ * additions stay as they were, behind a "?" (a link may start them with "&" after the key).
+ */
+static std::string TakeHostParts(const std::string &s, std::string &name, std::string &console)
+{
+	const size_t start = s.find_first_of("?&");
+	if(start == std::string::npos)
+		return s;
+	std::string kept;
+	size_t pos = start + 1;
+	while(pos <= s.size())
+	{
+		size_t end = s.find('&', pos);
+		if(end == std::string::npos)
+			end = s.size();
+		const std::string part = s.substr(pos, end - pos);
+		pos = end + 1;
+		if(part.compare(0, 2, "n=") == 0)
+			name = CleanInviteName(PercentDecoded(part.substr(2)));
+		else if(part.compare(0, 2, "c=") == 0)
+			console = CleanInviteConsole(PercentDecoded(part.substr(2)));
+		else if(!part.empty())
+			kept += (kept.empty() ? "?" : "&") + part;
+	}
+	return s.substr(0, start) + kept;
+}
+
 bool DecodeInvite(const std::string &text, Invite &invite, std::string *error)
 {
 	auto fail = [error](const char *msg) {
@@ -99,11 +205,13 @@ bool DecodeInvite(const std::string &text, Invite &invite, std::string *error)
 	static const char kNoInvite[] = "That is not a link or invite of PSRemotePlayTogether. Copy the whole link your friend sent you.";
 
 	std::string s = Trim(text);
-	// The page for web browsers' link ("https://…/#KEY?meet=…&stun=…"), as the page reads it
-	// (web/js/meet.js parseInvite): what stands behind the last "#"
+	// The page for web browsers' link ("https://…/#KEY?n=…&c=…&meet=…&stun=…"), as the page
+	// reads it (web/js/meet.js parseInvite): what stands behind the last "#"
 	const size_t hash = s.rfind('#');
+	std::string host_name;
+	std::string console;
 	if(hash != std::string::npos)
-		s = PercentDecoded(s.substr(hash + 1));
+		s = PercentDecoded(TakeHostParts(s.substr(hash + 1), host_name, console));
 	const size_t scheme_len = std::strlen(kScheme);
 	const size_t scheme = s.find(kScheme);
 	if(scheme != std::string::npos)
@@ -208,6 +316,8 @@ bool DecodeInvite(const std::string &text, Invite &invite, std::string *error)
 	invite.port = port;
 	invite.secret = secret;
 	invite.meet = meet;
+	invite.host_name = host_name;
+	invite.console = console;
 	return true;
 }
 

@@ -149,6 +149,15 @@ export function focusWithRing(n) {
 }
 
 /**
+ * Whether `n` stands in a row of controls side by side (data-pad-across: the public rooms'
+ * search, language, console, order and Filters), where left and right go from one to the next
+ * as in a toolbar, and a list there takes its next entry with Cross. Not in a window of the page.
+ */
+export function across(n) {
+  return !!(n && n.closest && n.closest('[data-pad-across]') && !n.closest('dialog'));
+}
+
+/**
  * One step of the controller in `scope`. `start` is where the focus goes when nothing in the
  * scope has it. Returns whether the step was taken.
  */
@@ -161,7 +170,8 @@ export function moveIn(scope, dir, start) {
     return true;
   }
   // A value on a line and a list to choose from: left and right change them, as the arrow keys do
-  if ((dir === 'left' || dir === 'right') && changeValue(now, dir === 'right' ? 1 : -1)) return true;
+  // (in a row of controls side by side they go on to the next one)
+  if ((dir === 'left' || dir === 'right') && !across(now) && changeValue(now, dir === 'right' ? 1 : -1)) return true;
   const others = all.filter((n) => n !== now);
   const at = nearestIndex(now.getBoundingClientRect(), others.map((n) => ({ rect: n.getBoundingClientRect() })), dir);
   if (at >= 0) focusWithRing(others[at]);
@@ -169,8 +179,11 @@ export function moveIn(scope, dir, start) {
   return true;
 }
 
-/** A slider one step on, or the next entry of a list; false for anything else. */
-export function changeValue(n, by) {
+/**
+ * A slider one step on, or the next entry of a list; false for anything else.
+ * @param {boolean} [wrap] after the last entry of a list comes the first again
+ */
+export function changeValue(n, by, wrap = false) {
   if (n.tagName === 'INPUT' && n.type === 'range') {
     const step = Number(n.step) || 1;
     const min = Number(n.min);
@@ -185,7 +198,7 @@ export function changeValue(n, by) {
   if (n.tagName === 'SELECT') {
     const options = Array.from(n.options).filter((o) => !o.disabled);
     const i = options.findIndex((o) => o.selected);
-    const next = options[Math.max(0, Math.min(options.length - 1, i + by))];
+    const next = options[wrap ? (i + by + options.length) % options.length : Math.max(0, Math.min(options.length - 1, i + by))];
     if (!next || next.selected) return true;
     n.value = next.value;
     n.dispatchEvent(new Event('input', { bubbles: true }));
@@ -202,6 +215,11 @@ export function pressFocused(scope) {
   document.documentElement.classList.add('pad-nav');
   if (n.tagName === 'INPUT' && (n.type === 'checkbox' || n.type === 'radio')) {
     n.click();
+    return true;
+  }
+  // A list in a row of controls: its next entry, round and round
+  if (n.tagName === 'SELECT' && across(n)) {
+    changeValue(n, 1, true);
     return true;
   }
   if (n.tagName === 'INPUT' && n.type === 'text' && n.form) {

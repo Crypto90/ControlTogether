@@ -283,19 +283,64 @@ export function answerSdp(mid, fingerprint, answer) {
 
 // ------------------------------------------------------------------ the link
 
+/** At most this many characters of a host's name come from a link (coplay::kInviteNameMax). */
+export const NAME_MAX = 32;
+const CONSOLES = ['ps5', 'ps4', 'pc', 'xbox'];
+// Control characters, and marks that turn the writing direction around what follows
+// eslint-disable-next-line no-control-regex
+const UNSEEN = /[\u0000-\u001f\u007f-\u009f؜‎‏‪-‮⁦-⁩﻿]/g;
+
+/**
+ * A host's name as a link may carry it (coplay::CleanInviteName): no control characters or
+ * marks that turn the writing direction, spaces run together, trimmed, at most NAME_MAX
+ * characters. Only ever shown as text.
+ */
+export function cleanName(text) {
+  const words = String(text ?? '').replace(/[\s 　 - ]+/gu, ' ').replace(UNSEEN, '').replace(/ +/g, ' ').trim();
+  return Array.from(words).slice(0, NAME_MAX).join('').trim();
+}
+
+/**
+ * Takes the host's name and console ("n=", "c=") out of what follows the key, before the rest
+ * is decoded, so that a name may hold an encoded "&", "?" or "=". The other additions stay as
+ * they were, behind a "?" (a link may start them with "&" right after the key).
+ */
+function takeHost(s) {
+  const host = { name: '', console: '' };
+  const start = s.search(/[?&]/);
+  if (start < 0) return { rest: s, host };
+  const kept = [];
+  for (const part of s.slice(start + 1).split('&')) {
+    if (part.startsWith('n=') || part.startsWith('c=')) {
+      let value = part.slice(2);
+      try {
+        value = decodeURIComponent(value);
+      } catch (e) {
+        // taken as it is
+      }
+      if (part[0] === 'n') host.name = cleanName(value);
+      else host.console = CONSOLES.includes(value) ? value : '';
+    } else if (part) kept.push(part);
+  }
+  return { rest: s.slice(0, start) + (kept.length ? '?' + kept.join('&') : ''), host };
+}
+
 /**
  * Reads what stands behind the "#" of the page's address, or what a friend
  * pasted: the whole link, the key alone, "KEY?meet=example.org/meet.php", or a
  * whole invite of the app ("psrpt://203.0.113.7:9410/KEY?meet=...").
  * The host can also say whom the browser may ask for its address on the
  * internet: "&stun=stun.example.org:3478", or "&stun=off" for nobody.
- * @returns {{secret: Uint8Array, meetUrl: string, stun: string}|null}
+ * And who invites, for the page to say so before joining: "?n=Name&c=ps5" (also
+ * "&n=…" right after the key). Pages up to 0.8.0 skip those after a "?".
+ * @returns {{secret: Uint8Array, meetUrl: string, stun: string, hostName: string, console: string}|null}
  */
 export function parseInvite(text, pageIsLocal = false) {
   let s = (text || '').trim();
   // The whole link a friend sent ("https://…/#KEY?meet=…"): what stands behind the "#"
   const hash = s.lastIndexOf('#');
-  if (hash >= 0) s = s.slice(hash + 1);
+  let host = { name: '', console: '' };
+  if (hash >= 0) ({ rest: s, host } = takeHost(s.slice(hash + 1)));
   try {
     s = decodeURIComponent(s);
   } catch (e) {
@@ -331,5 +376,5 @@ export function parseInvite(text, pageIsLocal = false) {
     else if (/^[A-Za-z0-9._~\/:%\[\]-]+$/.test(meet) && !meet.includes('//')) meetUrl = 'https://' + meet;
     else meetUrl = '';
   }
-  return meetUrl ? { secret, meetUrl, stun } : null;
+  return meetUrl ? { secret, meetUrl, stun, hostName: host.name, console: host.console } : null;
 }

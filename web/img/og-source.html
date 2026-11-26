@@ -1,0 +1,48 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL -->
+<!--
+  The picture a chat app shows for a link to the page (og.png, 1200 x 630, index.html "og:image").
+  The same for every link: nothing of a session in it (no game, no players, no "Open now"), since
+  a preview is kept for days and the invite behind the "#" never reaches its fetcher. Drawn with
+  headless Chrome, see docs/web-guests.md "Link previews". Loads nothing from outside the
+  repository: the app's icon beside it and the app's own font.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<title>Link preview</title>
+<style>
+  @font-face { font-family: Jakarta; src: url("../../gui/res/fonts/PlusJakartaSans.ttf"); font-weight: 200 800; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1200px; height: 630px; overflow: hidden; }
+  body { position: relative; font-family: Jakarta, system-ui, sans-serif; color: #ffffff;
+    background:
+      radial-gradient(800px 560px at 0% 0%, rgba(98, 58, 190, 0.6), transparent 70%),
+      radial-gradient(700px 520px at 100% 100%, rgba(240, 70, 155, 0.3), transparent 70%),
+      radial-gradient(600px 420px at 82% 40%, rgba(0, 242, 255, 0.1), transparent 70%),
+      #0c0a1d; }
+  .left { position: absolute; left: 72px; top: 70px; width: 700px; }
+  .brand { display: flex; align-items: center; gap: 18px; font-size: 30px; font-weight: 800; }
+  .brand img { width: 64px; height: 64px; border-radius: 16px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 0 30px rgba(140, 82, 255, 0.4); }
+  .brand span { background: linear-gradient(90deg, #b18cff, #f0469b); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  h1 { margin-top: 64px; font-size: 76px; line-height: 1.04; font-weight: 800; letter-spacing: -1.5px; }
+  h1 em { font-style: normal; background: linear-gradient(90deg, #00f2ff, #8fb4ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  p { margin-top: 26px; font-size: 30px; line-height: 1.35; color: #c9c4e6; font-weight: 600; }
+  .art { position: absolute; right: 56px; top: 110px; width: 360px; height: 410px; }
+  .art .glow { position: absolute; inset: 20px; border-radius: 50%; background: radial-gradient(closest-side, rgba(140, 82, 255, 0.55), rgba(140, 82, 255, 0.12) 60%, transparent); }
+  .art img { position: absolute; left: 40px; top: 50px; width: 280px; height: 280px; border-radius: 64px; filter: drop-shadow(0 20px 26px rgba(0, 0, 0, 0.6));
+    box-shadow: 0 30px 60px rgba(0, 0, 0, 0.55), 0 0 60px rgba(140, 82, 255, 0.45); }
+  .foot { position: absolute; left: 72px; bottom: 54px; font-size: 24px; font-weight: 800; letter-spacing: 1px; color: #00f2ff; }
+</style>
+</head>
+<body>
+  <div class="left">
+    <div class="brand"><img src="logo.svg" alt=""><span>PSRemotePlayTogether</span></div>
+    <h1>Play together<br>from your <em>browser</em></h1>
+    <p>Same picture, same sound,<br>your own controller. Nothing to install.</p>
+  </div>
+  <div class="art"><div class="glow"></div><img src="logo.svg" alt=""></div>
+  <div class="foot">play.gamernova.net</div>
+</body>
+</html>

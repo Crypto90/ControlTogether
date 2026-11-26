@@ -16,6 +16,26 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data: https://image.api.playstation.com; media-src 'self' blob:; worker-src 'self' blob:; connect-src https: http://127.0.0.1:* http://localhost:*; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>PSRemotePlayTogether</title>
 <meta name="description" content="Join a friend's shared game from your browser, on a PlayStation, a PC or an Xbox: same picture, same sound, your own controller.">
+<!--
+  What a chat app shows for a shared link. The same for every link: what stands behind the "#"
+  (the invite, who invites) never reaches the preview's fetcher, and a preview is kept for days,
+  so nothing of a session belongs here (no game, no players, no "Open now"). The picture is
+  drawn from img/og-source.html (docs/web-guests.md "Link previews").
+-->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="PSRemotePlayTogether">
+<meta property="og:title" content="Play together from your browser">
+<meta property="og:description" content="Your friend shares their game: open the link, plug in a controller and play along. Same picture, same sound, nothing to install.">
+<meta property="og:url" content="https://play.gamernova.net/">
+<meta property="og:image" content="https://play.gamernova.net/img/og.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="PSRemotePlayTogether: play together from your browser. Same picture, same sound, your own controller.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Play together from your browser">
+<meta name="twitter:description" content="Your friend shares their game: open the link, plug in a controller and play along. Same picture, same sound, nothing to install.">
+<meta name="twitter:image" content="https://play.gamernova.net/img/og.png">
 <link rel="icon" href="img/logo.svg" type="image/svg+xml">
 <!--
   On a home screen: the page can be installed (Chrome and Edge offer it, on an iPhone or iPad
@@ -83,124 +103,108 @@
       </ol>
     </section>
 
-    <!-- An invite from a link: ready to join. Who joins and how is beside the rooms below, as on
-         the app's Join page, where the invite stands in the address bar -->
-    <section id="card-join" class="card solo invite" aria-labelledby="join-title" hidden>
-      <div class="head">
-        <div id="join-tile" class="tile" aria-hidden="true">
+    <!--
+      An invite from a link: who invites (or the room), one line on what happens, and who joins with
+      Join right under it, as one card (on a phone Join stays at the foot of the screen while the
+      page scrolls). Recent sessions and the public rooms come after it.
+    -->
+    <section id="card-join" class="card invite" aria-labelledby="join-title" hidden>
+      <!-- A room: its game's picture across the top -->
+      <div id="join-cover" class="invite-cover" hidden></div>
+      <div class="invite-who">
+        <!-- The host's initial, or the door while nothing is known of the host -->
+        <div id="join-tile" class="invite-face door" aria-hidden="true">
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M15 3h3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-3"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/></svg>
         </div>
-        <div id="join-cover" hidden></div>
         <div class="head-text">
+          <p id="join-kicker" class="invite-kicker" hidden>invites you to play</p>
           <h2 id="join-title">You are invited to play</h2>
           <p id="join-sub" class="head-sub" hidden></p>
+          <div id="join-players" class="invite-players" hidden></div>
           <div id="join-badges" class="badges" hidden></div>
         </div>
+        <!-- Not this one: back to where a link is pasted, as the app's Back -->
+        <button id="join-back" class="icon-button small invite-close" type="button" aria-label="Close this invite" title="Close this invite and paste another link">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
       </div>
-      <p class="intro">You get your friend's game picture and sound, and your controller plays along in their game.</p>
-      <p id="join-error" class="problem" role="alert" hidden></p>
-      <div class="row end">
-        <button id="join-back" class="ghost" type="button">Back</button>
-        <span class="row-gap" aria-hidden="true"></span>
-        <button id="join-button" class="brand big" type="button">Join</button>
-      </div>
+      <p id="join-what" class="intro">You see and hear your friend’s game, and your controller plays along in it. Nothing to install.</p>
+      <!-- "You join as" goes here for a friend's invite (js/app.js placeYou) -->
+      <div id="you-in-invite" class="you-slot"></div>
     </section>
 
-    <!-- Or somebody's public room: finding one beside the list, as on the app's Join page -->
-    <section id="card-rooms" class="rooms" aria-labelledby="rooms-title" hidden>
-      <div class="rooms-side">
-        <div class="card rooms-aside">
-          <h3 class="label">Find a room</h3>
-          <div class="find">
-            <div class="search">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-              <input id="rooms-search" type="search" autocomplete="off" spellcheck="false" placeholder="Title, game or host" aria-label="Search the public rooms">
-            </div>
-            <div class="field">
-              <label class="field-label" for="rooms-lang">Language</label>
-              <select id="rooms-lang"></select>
-            </div>
-            <div class="field">
-              <label class="field-label" for="rooms-console">Console</label>
-              <select id="rooms-console">
-                <option value="">All consoles</option>
-                <option value="ps5">PS5</option>
-                <option value="ps4">PS4</option>
-                <option value="pc">PC</option>
-                <option value="xbox">Xbox</option>
-              </select>
-            </div>
-            <div class="field">
-              <span class="field-label" id="rooms-order-label">Order</span>
-              <div class="order" role="radiogroup" aria-labelledby="rooms-order-label">
-                <label class="choice"><input type="radio" name="rooms-order" value="0" checked><span>Most players</span></label>
-                <label class="choice"><input type="radio" name="rooms-order" value="1"><span>Most free places</span></label>
-                <label class="choice"><input type="radio" name="rooms-order" value="2"><span>Newest</span></label>
-                <label class="choice"><input type="radio" name="rooms-order" value="3"><span>Open longest</span></label>
-              </div>
-            </div>
-            <div class="filters">
-              <label class="check"><input id="rooms-hide-full" type="checkbox"><span>Hide full rooms</span></label>
-              <label class="check"><input id="rooms-open-only" type="checkbox"><span>Hide rooms that ask to join</span></label>
-              <label class="check"><input id="rooms-twitch-only" type="checkbox"><span>Only rooms streaming on Twitch</span></label>
-            </div>
-          </div>
-        </div>
-        <!-- Who joins, and how: the app's "You join as", with what a browser needs besides -->
-        <div class="card you-card" aria-labelledby="you-title">
-          <h3 id="you-title" class="label">You join as</h3>
-          <div class="who">
-            <button id="join-avatar" class="avatar" type="button" title="Choose a picture" aria-label="Choose a picture"></button>
-            <div class="who-fields">
+    <!--
+      Who joins, and how: the app's "You join as", with what a browser needs besides. In the card of
+      a friend's invite, or a card of its own under a room and on the start page.
+    -->
+    <section id="you-card" class="card you-card" aria-labelledby="you-title" hidden>
+      <h3 id="you-title" class="label">You join as</h3>
+      <div id="you-in-card" class="you-slot">
+        <div id="you" class="you">
+          <div class="you-line">
+            <div class="who">
+              <button id="join-avatar" class="avatar" type="button" title="Choose a picture" aria-label="Choose a picture"></button>
               <input id="join-name" type="text" maxlength="32" autocomplete="nickname" spellcheck="false" placeholder="Your name, for the other players" aria-label="Your name">
-              <div class="row">
-                <button id="join-avatar-choose" class="ghost small" type="button">Choose picture…</button>
-                <button id="join-avatar-remove" class="ghost small" type="button" hidden>Remove</button>
-                <input id="join-avatar-file" type="file" accept="image/*" hidden>
-              </div>
+            </div>
+            <!-- What the browser sees of the controller -->
+            <div id="pad-status" class="status-row" role="status">
+              <span class="status-icon" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="2.5" y="7" width="19" height="10" rx="4"/><path d="M7 10.5v3M5.5 12h3"/><circle cx="16.5" cy="11" r="1"/><circle cx="18.5" cy="13" r="1"/></svg>
+              </span>
+              <span class="status-text"><b id="pad-status-title">No controller yet</b><small id="pad-status-text">Press a button on it so that the browser sees it.</small></span>
+              <span class="status-ok" aria-hidden="true">✓</span>
             </div>
           </div>
-          <p id="join-noname" class="you-noname" hidden>You have no name yet: the others will see "Guest".</p>
-          <label class="toggle">
-            <span class="toggle-text"><b>With my controller only</b><small>No picture or sound: I sit in front of the same TV</small></span>
-            <input id="join-controller-only" type="checkbox" role="switch">
-          </label>
-          <div id="pad-status" class="status-line" role="status">
-            <span class="dot" aria-hidden="true"></span>
-            <span id="pad-status-text">Press any button on your controller so that the browser sees it.</span>
-          </div>
+          <p id="join-noname" class="you-noname" hidden>You have no name yet: the others will see “Guest”.</p>
+          <!-- What this browser cannot do, and why the last try did not work: right over Join -->
           <p id="join-warning" class="problem warn" hidden></p>
-          <!-- The app's settings pages a guest has, in the app's order -->
-          <div class="row you-more">
-            <button id="join-general" class="ghost small" type="button">General…</button>
-            <button id="join-controllers" class="ghost small" type="button">Controllers…</button>
-            <button id="join-keys" class="ghost small" type="button">Keyboard &amp; mouse…</button>
-            <button id="join-voice-check" class="ghost small" type="button">Voice &amp; webcam…</button>
+          <p id="join-error" class="problem" role="alert" hidden></p>
+          <!-- Join: under who joins; on a phone at the foot of the screen, in reach of the thumb -->
+          <div id="join-dock" class="join-dock" hidden>
+            <button id="join-button" class="brand join-big" type="button"><span id="join-button-text">Join</span><svg class="join-arrow" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+            <p id="join-dock-sub" class="join-dock-sub">Some hosts let you in after a knock.</p>
+          </div>
+          <div id="you-opts" class="you-opts">
+            <label class="you-voice">
+              <span class="status-icon" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+              </span>
+              <span class="toggle-text"><b>Voice</b><small>Talk with the others while you play</small></span>
+              <input id="join-voice" type="checkbox" role="switch">
+            </label>
+            <button id="join-webcam" class="ghost you-opt" type="button" aria-pressed="false" title="Your webcam goes on as you join, and the others see you">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3"/></svg>
+              <span id="join-webcam-text">Webcam off</span>
+            </button>
+            <button id="join-keys" class="ghost you-opt" type="button">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="2" y="7" width="20" height="11" rx="2"/><path d="M8 15h8M6 11h.01M10 11h.01M14 11h.01M18 11h.01"/></svg>
+              <span>Keyboard &amp; mouse</span>
+            </button>
+            <button id="join-more-button" class="ghost you-opt more" type="button" aria-expanded="false" aria-controls="join-more">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+              <span>More options</span>
+            </button>
+          </div>
+          <!-- More options: the rest of "You join as", and the app's settings pages a guest has, in the app's order -->
+          <div id="join-more" class="you-more" hidden>
+            <label class="toggle">
+              <span class="toggle-text"><b>With my controller only</b><small>No picture or sound: I sit in front of the same TV</small></span>
+              <input id="join-controller-only" type="checkbox" role="switch">
+            </label>
+            <div class="you-more-row">
+              <span class="you-more-label">Your picture</span>
+              <button id="join-avatar-choose" class="ghost small" type="button">Choose picture…</button>
+              <button id="join-avatar-remove" class="ghost small" type="button" hidden>Remove</button>
+              <input id="join-avatar-file" type="file" accept="image/*" hidden>
+            </div>
+            <div id="join-windows" class="you-more-row">
+              <span class="you-more-label">Settings</span>
+              <button id="join-general" class="ghost small" type="button">General…</button>
+              <button id="join-controllers" class="ghost small" type="button">Controllers…</button>
+              <button id="join-voice-check" class="ghost small" type="button">Voice &amp; webcam…</button>
+            </div>
           </div>
         </div>
-      </div>
-
-      <div class="rooms-main">
-        <!-- Sessions joined before, as on the app's Join page: kept in this browser only -->
-        <div id="recent" class="recent" hidden>
-          <h2 id="recent-title">Recent sessions</h2>
-          <p class="rooms-about">The sessions you joined. An invite stays the same until its host makes a new one, so you can join again here. “Open now” means the host is sharing it right now.</p>
-          <div id="recent-list" class="rooms-list" aria-labelledby="recent-title"></div>
-        </div>
-
-        <div class="rooms-head">
-          <h2 id="rooms-title">Public rooms</h2>
-          <span id="rooms-count" class="rooms-count"></span>
-          <span class="rooms-fresh">
-            <span id="rooms-updated"></span>
-            <button id="rooms-refresh" class="icon-button small" type="button" aria-label="Refresh" title="Refresh">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg>
-            </button>
-          </span>
-        </div>
-        <p class="rooms-about">Sessions their hosts want to be found. Join one like with an invite: you connect to the host directly. Some rooms ask to join first; in others you join as a viewer or join and play.</p>
-        <p id="rooms-problem" class="problem warn" hidden></p>
-        <div id="rooms-list" class="rooms-list"></div>
       </div>
     </section>
 
@@ -214,6 +218,92 @@
       <div class="row end">
         <button id="message-ok" class="ghost" type="button">OK</button>
         <button id="message-retry" class="primary" type="button">Join again</button>
+      </div>
+    </section>
+
+    <!-- Sessions joined before, and the public rooms: after the invite or the field for a link -->
+    <section id="card-rooms" class="rooms" aria-labelledby="rooms-title" hidden>
+      <!-- Sessions joined before, as on the app's Join page: kept in this browser only -->
+      <div id="recent" class="recent" hidden>
+        <h2 id="recent-title">Recent sessions</h2>
+        <p id="recent-about" class="rooms-about">The sessions you joined. An invite stays the same until its host makes a new one, so you can join again here. “Open now” means the host is sharing it right now.</p>
+        <div id="recent-list" class="rooms-list recent-list" aria-labelledby="recent-title"></div>
+      </div>
+
+      <!-- On a phone under an invite: the public rooms behind one button, so that Join stays first -->
+      <button id="rooms-browse" class="rooms-browse" type="button" aria-controls="rooms-body" aria-expanded="false">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+        <span class="rooms-browse-text">Browse public rooms</span>
+        <span id="rooms-browse-count" class="rooms-browse-count"></span>
+      </button>
+
+      <div id="rooms-body" class="rooms-body">
+        <div class="rooms-head">
+          <h2 id="rooms-title">Public rooms</h2>
+          <span id="rooms-count" class="rooms-count"></span>
+          <span class="rooms-fresh">
+            <span id="rooms-updated"></span>
+            <button id="rooms-refresh" class="icon-button small" type="button" aria-label="Refresh" title="Refresh">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg>
+            </button>
+          </span>
+        </div>
+        <p class="rooms-about">Sessions their hosts want to be found. Join one like with an invite: you connect to the host directly. Some rooms ask to join first; in others you join as a viewer or join and play.</p>
+
+        <!-- Finding a room: one row; on a phone the choices are in a sheet behind Filters (js/app.js placeChoices) -->
+        <div id="rooms-find" class="find-row" role="search" aria-label="Find a room" data-pad-across>
+          <div class="search">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input id="rooms-search" type="search" autocomplete="off" spellcheck="false" placeholder="Title, game or host" aria-label="Search the public rooms">
+          </div>
+          <div id="rooms-choices" class="find-choices">
+            <label class="find-field"><span class="field-label">Language</span><select id="rooms-lang"></select></label>
+            <label class="find-field"><span class="field-label">Console</span>
+              <select id="rooms-console">
+                <option value="">All consoles</option>
+                <option value="ps5">PS5</option>
+                <option value="ps4">PS4</option>
+                <option value="pc">PC</option>
+                <option value="xbox">Xbox</option>
+              </select>
+            </label>
+            <label class="find-field"><span class="field-label">Order</span>
+              <select id="rooms-order">
+                <option value="0">Most players</option>
+                <option value="1">Most free places</option>
+                <option value="2">Newest</option>
+                <option value="3">Open longest</option>
+              </select>
+            </label>
+          </div>
+          <button id="rooms-filters" class="ghost find-more" type="button" aria-haspopup="dialog" aria-controls="rooms-sheet" aria-expanded="false">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 6h16M7 12h10M10 18h4"/></svg>
+            <span>Filters</span><span id="rooms-filters-count" class="find-count" hidden></span>
+            <svg class="find-caret" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
+          <!-- Filters: under the button on a computer, a sheet from the foot of the screen on a phone -->
+          <dialog id="rooms-sheet" class="dialog find-sheet" aria-labelledby="rooms-sheet-title">
+            <div class="find-sheet-head">
+              <h2 id="rooms-sheet-title">Filters</h2>
+              <button id="rooms-sheet-close" class="icon-button small" type="button" aria-label="Close" title="Close">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg>
+              </button>
+            </div>
+            <!-- Language, console and order come in here on a phone -->
+            <div id="rooms-sheet-choices" class="find-sheet-choices"></div>
+            <div class="filters">
+              <label class="check"><input id="rooms-hide-full" type="checkbox"><span>Hide full rooms</span></label>
+              <label class="check"><input id="rooms-open-only" type="checkbox"><span>Hide rooms that ask to join</span></label>
+              <label class="check"><input id="rooms-twitch-only" type="checkbox"><span>Only rooms streaming on Twitch</span></label>
+            </div>
+            <div class="row end">
+              <button id="rooms-sheet-reset" class="ghost small" type="button">Show all rooms</button>
+              <button id="rooms-sheet-done" class="primary small" type="button">Done</button>
+            </div>
+          </dialog>
+        </div>
+        <p id="rooms-problem" class="problem warn" hidden></p>
+        <div id="rooms-list" class="rooms-list" aria-labelledby="rooms-title"></div>
       </div>
     </section>
   </main>

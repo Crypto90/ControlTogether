@@ -786,9 +786,10 @@ static int RunHost(const Options &o)
 		std::string meet = invite.meet;
 		if(meet.empty() && config.meet.url != kDefaultMeetUrl)
 			meet = config.meet.url;
-		// "--stun off" also keeps the browser from asking anybody
+		// "--stun off" also keeps the browser from asking anybody. Who invites, as the app's link says
+		// it: the name given with --name, and a PS5 (none for a session without a game)
 		std::printf("For a web browser:\n\n    %s\n\n",
-			WebInviteLink(web_page, config.secret, meet, WebStunForLink(o.stun)).c_str());
+			WebInviteLink(web_page, config.secret, meet, WebStunForLink(o.stun), o.name, o.talk ? "" : "ps5").c_str());
 	}
 	std::fflush(stdout);
 

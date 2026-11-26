@@ -1222,8 +1222,11 @@ QString StreamSession::GetCoPlayInviteWeb() const
 {
 	if(!IsCoPlayHosting() || coplay->web_page.empty() || !coplay->host->WebGuestsOn())
 		return QString();
+	// Who invites and on what, for the page to say before joining (behind the "#": never seen by
+	// a server or a chat app's preview). Only a name the host set: none rather than "Host"
 	return QString::fromStdString(coplay::WebInviteLink(coplay->web_page, coplay->invite_secret, coplay->invite_meet,
-		coplay::WebStunForLink(coplay->stun_server.toStdString())));
+		coplay::WebStunForLink(coplay->stun_server.toStdString()), coplay->own_name.toStdString(),
+		coplay->console.toStdString()));
 }
 
 void StreamSession::CoPlayCheckRelayGone()

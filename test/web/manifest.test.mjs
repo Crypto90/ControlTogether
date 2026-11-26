@@ -96,3 +96,48 @@ test('nothing of the page is kept on the device', () => {
   assert.ok(!/importScripts|\bimport\s*\(|^\s*import\s/m.test(worker), 'push-sw.js loads code');
   assert.ok(!/skipWaiting|clients\s*\.\s*claim/.test(worker), 'push-sw.js takes over pages');
 });
+
+/** The content of a <meta> of the page, by its property or name. */
+function meta(key) {
+  const tag = page.match(new RegExp(`<meta (?:property|name)="${key.replace(/[.:]/g, '\\$&')}" content="([^"]*)">`));
+  return tag ? tag[1] : null;
+}
+
+test('a shared link gets a preview: title, words, a large picture', () => {
+  assert.equal(meta('og:type'), 'website');
+  assert.equal(meta('og:site_name'), 'PSRemotePlayTogether');
+  assert.ok(meta('og:title'), 'og:title');
+  assert.ok(meta('og:description'), 'og:description');
+  assert.equal(meta('og:url'), 'https://play.gamernova.net/');
+  assert.equal(meta('twitter:card'), 'summary_large_image');
+  // Chat apps fetch the picture on their own: an absolute address on the page's own host
+  const image = meta('og:image');
+  assert.equal(image, 'https://play.gamernova.net/img/og.png');
+  assert.equal(meta('twitter:image'), image);
+  const file = path.join(web, new URL(image).pathname);
+  assert.deepEqual(pngSize(file), [1200, 630]);
+  assert.equal(meta('og:image:width'), '1200');
+  assert.equal(meta('og:image:height'), '630');
+  assert.ok(fs.statSync(file).size < 300 * 1024, 'og.png is small enough for every chat app');
+});
+
+test('the preview says nothing of a session: chat apps keep it for days', () => {
+  // The same for every link (what follows the "#" never reaches a preview's fetcher): no game,
+  // no players, no "Open now", nothing the page fills in later
+  for (const key of ['og:title', 'og:description', 'og:image:alt', 'twitter:title', 'twitter:description']) {
+    const words = meta(key) || '';
+    assert.ok(!/open now|players?\b|\d+ of \d+|invites you/i.test(words), `${key}: ${words}`);
+  }
+  // The picture's source has no script that could make one of its own per link
+  const source = fs.readFileSync(path.join(web, 'img', 'og-source.html'), 'utf8');
+  assert.ok(!/<script/i.test(source), 'og-source.html runs no script');
+  // and loads nothing from outside the repository
+  const refs = [...source.matchAll(/(?:src|href)="([^"]+)"|url\("?([^")]+)"?\)/g)].map((m) => m[1] || m[2]);
+  assert.ok(refs.length >= 2);
+  const repo = path.join(web, '..');
+  for (const ref of refs) {
+    assert.ok(!/^[a-z]+:/i.test(ref) && !ref.startsWith('//'), `${ref} is not in the repository`);
+    const target = path.resolve(path.join(web, 'img'), ref);
+    assert.ok(target.startsWith(repo + path.sep) && fs.existsSync(target), `${ref} is missing`);
+  }
+});

@@ -402,13 +402,47 @@ std::string WebUrlFromText(const std::string &text, const std::string &default_u
 	return "https://" + s;
 }
 
+/** Everything but letters, digits and "-._~" as "%XX", byte by byte (a name's UTF-8 too). */
+static std::string PercentEncoded(const std::string &s)
+{
+	static const char kHex[] = "0123456789ABCDEF";
+	std::string out;
+	for(char ch : s)
+	{
+		const unsigned char c = static_cast<unsigned char>(ch);
+		if((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '.' || c == '_' || c == '~')
+			out += ch;
+		else
+		{
+			out += '%';
+			out += kHex[c >> 4];
+			out += kHex[c & 15];
+		}
+	}
+	return out;
+}
+
 std::string WebInviteLink(const std::string &page_url, const Secret &secret, const std::string &meet,
-		const std::string &stun)
+		const std::string &stun, const std::string &host_name, const std::string &console)
 {
 	if(page_url.empty())
 		return std::string();
 	std::string link = page_url + "#" + SecretToString(secret);
 	char separator = '?';
+	// Who invites, for the page to say before joining. Behind the "#", so it never reaches a
+	// server or a chat app's preview; behind a "?", so that older pages and apps skip it
+	const std::string name = CleanInviteName(host_name);
+	if(!name.empty())
+	{
+		link += std::string(1, separator) + "n=" + PercentEncoded(name);
+		separator = '&';
+	}
+	const std::string kind = CleanInviteConsole(console);
+	if(!kind.empty())
+	{
+		link += std::string(1, separator) + "c=" + kind;
+		separator = '&';
+	}
 	if(!meet.empty())
 	{
 		link += std::string(1, separator) + "meet=" + meet;

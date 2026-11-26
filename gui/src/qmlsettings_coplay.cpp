@@ -1281,9 +1281,11 @@ QString QmlSettings::coplayInviteWeb() const
     if ((!coplay::WebGuestsSupported() && !RelayInSettings(settings, key)) || !settings->GetCoPlayWebGuests() || !coplayMeetOn())
         return QString();
     const coplay::Secret secret = coplayHostSecret();
+    // Who invites, for the page to say before joining; the console is only known once a session is shared
     return QString::fromStdString(coplay::WebInviteLink(coplay::WebUrlFromText(settings->GetCoPlayWebUrl().toStdString()),
         secret, CoPlayMeet::InviteValue(settings->GetCoPlayMeetServer()),
-        coplay::WebStunForLink(settings->GetCoPlayStunServer().toStdString())));
+        coplay::WebStunForLink(settings->GetCoPlayStunServer().toStdString()),
+        settings->GetCoPlayName().trimmed().toStdString()));
 }
 
 void QmlSettings::coplayCopyInviteWeb()

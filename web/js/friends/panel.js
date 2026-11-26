@@ -739,10 +739,12 @@ export class FriendsPanel {
       // What a browser cannot promise (docs/friends.md, "Web only")
       el('p', 'fr-private-web', 'In a web browser, your keys are only as safe as the page that is loaded. The app is the safer place for players who want the most.'));
     this.offProblem = el('p', 'fr-problem');
+    // Opened with a friend link, or from a notification of a chat: what switching on leads to
+    this.offWhy = el('p', 'fr-off-why');
     this.onButton = pillButton('brand', 'Switch on friends', 'people', () => this.switchOn(), false);
     this.onButton.classList.add('fr-on-button');
     const restore = textLink('From a backup or my other device…', () => this.openSettings());
-    col.append(top, words, privacy, this.offProblem, this.onButton, restore,
+    col.append(top, words, privacy, this.offProblem, this.offWhy, this.onButton, restore,
       el('p', 'fr-off-foot', 'Friends see the name and picture of your profile.'));
     scroll.append(col);
     f.append(scroll);
@@ -1558,6 +1560,9 @@ export class FriendsPanel {
     const problem = this.fr.problem;
     this.offProblem.textContent = problem;
     this.offProblem.hidden = !problem;
+    this.offWhy.textContent = this.pendingLink ? 'Switch on friends to add the friend whose link you opened.'
+      : this.chat ? 'Switch on friends, or bring them from your other device, to read that chat.' : '';
+    this.offWhy.hidden = !this.offWhy.textContent;
     // Another tab of the page is this browser's device
     this.onButton.disabled = /another tab/.test(problem);
   }

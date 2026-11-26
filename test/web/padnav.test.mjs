@@ -103,3 +103,45 @@ test('down goes to the next row, and there to what is closest to the side', () =
   // From the switch on, the next row's button and switch: the switch right under it
   assert.equal(nearestIndex({ left: 862, top: 374, width: 44, height: 26 }, items.slice(1), 'down'), 1);
 });
+
+/** A list as the page has one: a <select> with its entries, in a row of controls side by side or not. */
+function fakeSelect(values, chosen, { inRow = false, inDialog = false } = {}) {
+  const options = values.map((value) => ({ value, disabled: false, selected: value === chosen }));
+  const changes = [];
+  const n = {
+    tagName: 'SELECT',
+    options,
+    get value() {
+      return options.find((o) => o.selected).value;
+    },
+    set value(v) {
+      for (const o of options) o.selected = o.value === v;
+    },
+    closest: (sel) => (sel === '[data-pad-across]' ? (inRow ? {} : null) : sel === 'dialog' ? (inDialog ? {} : null) : null),
+    dispatchEvent: (e) => changes.push(e.type),
+  };
+  return { n, changes };
+}
+
+test('in a row of controls, Cross takes a list\'s next entry, round and round', async () => {
+  const { across, changeValue, pressFocused } = await import('../../web/js/padnav.js');
+  const { n, changes } = fakeSelect(['', 'ps5', 'ps4'], 'ps4', { inRow: true });
+  assert.equal(across(n), true);
+  globalThis.document = { activeElement: n, body: {}, documentElement: { classList: { add() {} } } };
+  try {
+    assert.equal(pressFocused(null), true);
+    assert.equal(n.value, '', 'after the last comes the first');
+    assert.deepEqual(changes, ['input', 'change']);
+    pressFocused(null);
+    assert.equal(n.value, 'ps5');
+  } finally {
+    delete globalThis.document;
+  }
+  // Elsewhere left and right change it, and stop at the ends, as before
+  const other = fakeSelect(['a', 'b'], 'b');
+  assert.equal(across(other.n), false);
+  assert.equal(changeValue(other.n, 1), true);
+  assert.equal(other.n.value, 'b');
+  // In a window of the page (the filters on a phone) it is no row of controls
+  assert.equal(across(fakeSelect(['a'], 'a', { inRow: true, inDialog: true }).n), false);
+});

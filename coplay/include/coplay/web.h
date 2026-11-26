@@ -131,12 +131,18 @@ std::string WebOfferToSdp(const WebOffer &offer);
 
 /**
  * The link a friend opens: the page, and behind a "#" (the part a browser keeps
- * to itself) the invite's key and, if it is not the default one, the meeting point.
+ * to itself) the invite's key, who invites ("?n=Name&c=ps5", so that the page can say
+ * so before joining) and, if it is not the default one, the meeting point:
+ * "https://…/#KEY?n=Nico&c=ps5&meet=…&stun=…". Older pages and apps skip what they do
+ * not know after the "?".
  * @param meet as in Invite::meet
  * @param stun what WebStunForLink() made of the host's setting; empty for the page's own choice
+ * @param host_name the host's own name; cleaned (CleanInviteName), left out when empty
+ * @param console "ps5", "ps4", "pc" or "xbox"; anything else is left out
  */
 std::string WebInviteLink(const std::string &page_url, const Secret &secret, const std::string &meet,
-		const std::string &stun = std::string());
+		const std::string &stun = std::string(), const std::string &host_name = std::string(),
+		const std::string &console = std::string());
 
 /**
  * What a link says about the STUN server a browser asks for its address on the

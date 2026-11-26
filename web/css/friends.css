@@ -330,6 +330,18 @@
   color: var(--text-dim);
 }
 
+.fr-off-why {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid rgba(167, 123, 255, 0.45);
+  border-radius: 14px;
+  background: rgba(140, 82, 255, 0.12);
+  color: #e2d6ff;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+}
+
 .fr-off .fr-problem {
   font-size: 13px;
 }
