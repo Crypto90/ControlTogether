@@ -138,22 +138,87 @@ export function pill(kind, text, iconName, onClick, { small = true, iconAfter = 
   return b;
 }
 
-/** A question in front of everything, as the app asks it: Yes or No. Resolves to the answer. */
-export function ask(title, text) {
+const ASK_ICONS = { question: 'help', info: 'info', warning: 'alert', danger: 'trash', done: 'check', neutral: 'help' };
+const ASK_KINDS = Object.keys(ASK_ICONS);
+
+/**
+ * What a question shows, as the app's box (gui/src/qml/controls/ModalDialog.qml) would: its kind
+ * and the badge's icon, the small line above the title, the paragraphs, and the answers named by
+ * what they do (the first red where it can't be undone).
+ * @param {string} title
+ * @param {string} text paragraphs apart by a blank line
+ * @param {{kind?: string, kicker?: string, icon?: string, yes?: string, no?: string, danger?: boolean,
+ *   size?: 'small'|'medium'|'wide', focus?: 'yes'|'no'}} [o]
+ */
+export function askShape(title, text, o = {}) {
+  const kind = ASK_KINDS.includes(o.kind) ? o.kind : 'question';
+  const paragraphs = String(text || '').split(/\n\s*\n/).map((t) => t.trim()).filter((t) => t.length > 0);
+  const length = paragraphs.join(' ').length;
+  return {
+    kind,
+    icon: o.icon || ASK_ICONS[kind],
+    kicker: o.kicker || '',
+    title: String(title || ''),
+    paragraphs,
+    // As the app's ConfirmDialog: long texts wide, a title alone small
+    size: o.size || (length > 260 ? 'wide' : length > 0 ? 'medium' : 'small'),
+    yes: o.yes || 'Continue',
+    no: o.no || 'Cancel',
+    danger: o.danger !== undefined ? !!o.danger : kind === 'danger',
+    focus: o.focus === 'no' ? 'no' : 'yes',
+  };
+}
+
+/**
+ * A question in front of everything, in the app's card: a badge for its kind, the small line
+ * above the title, a × (as Cancel), and the answers named by what they do. Escape cancels; a
+ * click beside the card does nothing. Resolves to true for the first answer.
+ * @param {string} title
+ * @param {string} text
+ * @param {Parameters<typeof askShape>[2]} [o]
+ */
+export function ask(title, text, o = {}) {
+  const shape = askShape(title, text, o);
   return new Promise((resolve) => {
-    const d = el('dialog', 'dialog ask-card');
-    const no = button('pill ghost', 'No', () => d.close('no'));
-    const yes = button('pill primary', 'Yes', () => d.close('yes'));
-    const buttons = el('div', 'ask-card-buttons');
-    buttons.append(no, yes);
-    d.append(el('h2', '', title), el('p', '', text), buttons);
+    const d = el('dialog', `dialog modal-card k-${shape.kind} s-${shape.size}`);
+    const id = 'modal-' + Math.random().toString(36).slice(2, 10);
+    d.setAttribute('aria-labelledby', id + '-t');
+    if (shape.paragraphs.length) d.setAttribute('aria-describedby', id + '-b');
+
+    const badge = el('div', `modal-badge ${shape.kind}`);
+    badge.append(icon(shape.icon, 22));
+    const titles = el('div', 'modal-titles');
+    if (shape.kicker) titles.append(el('div', 'modal-kicker', shape.kicker));
+    const h = el('h2', '', shape.title);
+    h.id = id + '-t';
+    titles.append(h);
+    const x = button('modal-x', '', () => d.close('no'));
+    x.setAttribute('aria-label', 'Close');
+    x.append(icon('close', 14));
+    const head = el('div', 'modal-head');
+    head.append(badge, titles, x);
+
+    const body = el('div', 'modal-body');
+    body.id = id + '-b';
+    body.append(...shape.paragraphs.map((t) => el('p', '', t)));
+
+    const no = button('modal-btn secondary', shape.no, () => d.close('no'));
+    const yes = button(`modal-btn ${shape.danger ? 'danger' : 'primary'}`, shape.yes, () => d.close('yes'));
+    const foot = el('div', 'modal-foot');
+    foot.append(no, yes);
+
+    d.append(head);
+    if (shape.paragraphs.length) d.append(body);
+    d.append(foot);
     d.addEventListener('close', () => {
       d.remove();
       resolve(d.returnValue === 'yes');
     });
+    // Its own keys: Escape cancels, nothing behind it gets them
+    d.addEventListener('keydown', (e) => e.stopPropagation());
     document.body.append(d);
     d.showModal();
-    yes.focus();
+    (shape.focus === 'no' ? no : yes).focus();
   });
 }
 

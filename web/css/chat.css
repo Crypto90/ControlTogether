@@ -864,19 +864,6 @@ button.cv-mention:hover:not(:disabled) {
   white-space: nowrap;
 }
 
-/* "Delete" in the question */
-button.cv-danger {
-  border-color: transparent;
-  background: var(--bad);
-  color: #ffffff;
-  font-weight: 800;
-}
-
-button.cv-danger:hover:not(:disabled) {
-  background: var(--bad);
-  filter: brightness(1.1);
-}
-
 /* The session chat's badge when a new message names this player */
 .munread.mention {
   background: #b18cff;
