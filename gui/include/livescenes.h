@@ -94,6 +94,14 @@ class LiveScenes : public QObject
 	Q_PROPERTY(QVariantMap lockedLook READ lockedLook NOTIFY lookChanged)
 	/** What the scenes are drawn with: colors (every role), background (file URL or ""). */
 	Q_PROPERTY(QVariantMap theme READ theme NOTIFY lookChanged)
+	/**
+	 * How the lobby lays out its people on this computer, and so in its own stream and in OBS:
+	 * "grid" (all alike), "talker" (who talks is big, the others in a strip) or "one" (lobbyFocus
+	 * is big). Grid and talker are kept (scenes/lobby_layout); one person lasts while they are there.
+	 */
+	Q_PROPERTY(QString lobbyLayout READ lobbyLayout NOTIFY lobbyChanged)
+	/** With "one": the place (slot) of who is big; -1 otherwise. */
+	Q_PROPERTY(int lobbyFocus READ lobbyFocus NOTIFY lobbyChanged)
 
 	public:
 		LiveScenes(Settings *settings, QObject *parent = nullptr);
@@ -113,6 +121,15 @@ class LiveScenes : public QObject
 		Q_INVOKABLE QString fill(const QString &text) const;
 		/** Addresses of the scenes for OBS, by id, or empty while the overlay server is off. */
 		Q_INVOKABLE QVariantMap obsUrls() const;
+		QString lobbyLayout() const;
+		int lobbyFocus() const { return lobbyLayout() == QLatin1String("one") ? lobby_focus : -1; }
+		/**
+		 * The lobby's layout: "grid" or "talker", kept; or "one", for who talks now, else the
+		 * host, else the first.
+		 */
+		Q_INVOKABLE void setLobbyLayout(const QString &layout);
+		/** One person big in the lobby; -1 back to the grid or "talker", whichever was chosen. */
+		Q_INVOKABLE void focusLobby(int slot);
 		/** Puts an address on the clipboard (for OBS). */
 		Q_INVOKABLE void copy(const QString &text) const;
 		/**
@@ -207,8 +224,20 @@ class LiveScenes : public QObject
 		void lookChanged();
 		void storeChanged();
 		void weeklyNoticeChanged();
+		void lobbyChanged();
 
 	private:
+		/**
+		 * Who the lobby shows big with "talker": who talks; on to another one who talks only after
+		 * a moment, so that two talking at once do not make it jump back and forth, and kept while
+		 * nobody talks. -1 until somebody talked.
+		 */
+		struct Speaker
+		{
+			int slot = -1;
+			qint64 since_ms = 0;
+			void Update(const QList<int> &talking, const QList<int> &present, qint64 now_ms);
+		};
 		void Store(const QString &key, const QVariant &value);
 		void Refresh();
 		void UpdateTimer();
@@ -265,6 +294,13 @@ class LiveScenes : public QObject
 		class SceneMusic *music = nullptr;
 		QPointer<StreamSession> session;
 		QString scene = QStringLiteral("game");
+		/** Just talk (no game shared): the lobby came up by itself once in this session. */
+		bool talk_lobby_done = false;
+		/** "One person" is chosen: who; -1 shows the layout of scenes/lobby_layout. */
+		int lobby_focus = -1;
+		/** Who talks for everybody's eyes (streams), and leaving oneself out (one's own screen). */
+		Speaker speaker_all;
+		Speaker speaker_others;
 		bool reconnecting = false;
 		QString game;
 		QString overlay_url;

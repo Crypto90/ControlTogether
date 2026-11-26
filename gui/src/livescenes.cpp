@@ -116,6 +116,8 @@ LiveScenes::LiveScenes(Settings *settings, QObject *parent)
 		{ "look", QString() },
 		// The app's name and icon in the corner of the scenes; only a supporter may hide them
 		{ "show_brand", true },
+		// How the lobby lays out its people: "grid" or "talker" (lobbyLayout())
+		{ "lobby_layout", QStringLiteral("grid") },
 	};
 	for(const Key &k : keys)
 	{
@@ -204,6 +206,80 @@ void LiveScenes::show(const QString &id)
 	Refresh();
 }
 
+QString LiveScenes::lobbyLayout() const
+{
+	if(lobby_focus >= 0)
+		return QStringLiteral("one");
+	return map.value("lobby_layout").toString() == QLatin1String("talker") ? QStringLiteral("talker") : QStringLiteral("grid");
+}
+
+void LiveScenes::setLobbyLayout(const QString &layout)
+{
+	if(layout == QLatin1String("one"))
+	{
+		// Who talks now (oneself last), else the host, else the first who is here
+		int pick = -1;
+		int host = -1;
+		int first_other = -1;
+		int first = -1;
+		for(const QVariant &v : qml_data.value("players").toList())
+		{
+			const QVariantMap p = v.toMap();
+			const int slot = p.value("slot").toInt();
+			if(first < 0)
+				first = slot;
+			if(!p.value("you").toBool() && first_other < 0)
+				first_other = slot;
+			if(p.value("host").toBool())
+				host = slot;
+		}
+		pick = speaker_others.slot >= 0 ? speaker_others.slot : speaker_all.slot;
+		if(pick < 0)
+			pick = host >= 0 ? host : (first_other >= 0 ? first_other : first);
+		focusLobby(pick);
+		return;
+	}
+	if(layout != QLatin1String("grid") && layout != QLatin1String("talker"))
+		return;
+	const bool was_one = lobby_focus >= 0;
+	lobby_focus = -1;
+	if(map.value("lobby_layout").toString() != layout)
+	{
+		map.insert(QStringLiteral("lobby_layout"), layout);
+		Store(QStringLiteral("lobby_layout"), layout);
+	}
+	else if(was_one)
+	{
+		emit lobbyChanged();
+		Refresh();
+	}
+}
+
+void LiveScenes::focusLobby(int slot)
+{
+	const int wanted = slot < 0 ? -1 : slot;
+	if(wanted == lobby_focus)
+		return;
+	lobby_focus = wanted;
+	emit lobbyChanged();
+	Refresh();
+}
+
+void LiveScenes::Speaker::Update(const QList<int> &talking, const QList<int> &present, qint64 now_ms)
+{
+	if(slot >= 0 && !present.contains(slot))
+		slot = -1;
+	// Nobody talks, or the one shown still does: it stays
+	if(talking.isEmpty() || talking.contains(slot))
+		return;
+	// Somebody else talks: on to them once the one before was shown for a moment
+	if(slot < 0 || now_ms - since_ms >= 1500)
+	{
+		slot = talking.first();
+		since_ms = now_ms;
+	}
+}
+
 void LiveScenes::restartCountdown()
 {
 	countdown_end_ms = NowMs() + static_cast<qint64>(std::max(1, map.value("countdown_minutes").toInt())) * 60000;
@@ -224,6 +300,8 @@ void LiveScenes::Store(const QString &key, const QVariant &value)
 	emit valuesChanged();
 	if(key == QLatin1String("auto_difficulties"))
 		emit sceneChanged();
+	if(key == QLatin1String("lobby_layout"))
+		emit lobbyChanged();
 	Refresh();
 }
 
@@ -243,6 +321,14 @@ void LiveScenes::SetSession(StreamSession *new_session)
 		seen_names.clear();
 		seen_slots.clear();
 		game_picture.clear();
+		talk_lobby_done = false;
+		speaker_all = Speaker();
+		speaker_others = Speaker();
+		if(lobby_focus >= 0)
+		{
+			lobby_focus = -1;
+			emit lobbyChanged();
+		}
 	}
 	else
 	{
@@ -621,6 +707,17 @@ void LiveScenes::BuildQr(const QString &url)
 void LiveScenes::Refresh()
 {
 	const qint64 now = NowMs();
+	// Just talk (nobody shares a game): the lobby comes up by itself, once a session, for the
+	// host and every guest; the stream menu's Scenes go back to the plain view
+	if(session && !talk_lobby_done && session->GetCoPlayTalkOnly())
+	{
+		talk_lobby_done = true;
+		if(scene == QLatin1String("game"))
+		{
+			scene = QStringLiteral("lobby");
+			emit sceneChanged();
+		}
+	}
 	QVariantMap d;
 	d["scene"] = shown();
 	d["chosen"] = scene;
@@ -632,6 +729,9 @@ void LiveScenes::Refresh()
 	int in_voice = 0;
 	QString host_name;
 	QString own_name;
+	// For the lobby's layouts: who is here and who talks, all of them and without oneself
+	QList<int> present_all, present_others, talking_all, talking_others;
+	int host_slot = -1;
 	if(session)
 	{
 		QVariantList list = session->GetCoPlayPlayers();
@@ -662,9 +762,21 @@ void LiveScenes::Refresh()
 			if(m["voice"].toBool())
 				in_voice++;
 			if(m["host"].toBool())
+			{
 				host_name = m["name"].toString();
+				host_slot = slot;
+			}
 			if(you)
 				own_name = m["name"].toString();
+			present_all.append(slot);
+			if(!you)
+				present_others.append(slot);
+			if(m["talking"].toBool())
+			{
+				talking_all.append(slot);
+				if(!you)
+					talking_others.append(slot);
+			}
 
 			QVariantMap qml = m;
 			qml["avatarUrl"] = left_out ? QString() : p.value("avatarUrl").toString();
@@ -686,6 +798,30 @@ void LiveScenes::Refresh()
 	}
 	d["players"] = players;
 	d["playerCount"] = players.size();
+
+	// ---- the lobby's layout: who is big
+	speaker_all.Update(talking_all, present_all, now);
+	speaker_others.Update(talking_others, present_others, now);
+	if(lobby_focus >= 0 && !present_all.contains(lobby_focus))
+	{
+		// Who was big has left: back to the layout chosen
+		lobby_focus = -1;
+		emit lobbyChanged();
+	}
+	// Until somebody talked: the host, else the first (without oneself where others are)
+	auto speaker = [&](const Speaker &sp, const QList<int> &present) {
+		if(sp.slot >= 0)
+			return sp.slot;
+		if(host_slot >= 0 && present.contains(host_slot))
+			return host_slot;
+		if(!present.isEmpty())
+			return present.first();
+		return present_all.isEmpty() ? -1 : present_all.first();
+	};
+	d["lobbyLayout"] = lobbyLayout();
+	d["lobbyFocus"] = lobbyFocus();
+	d["speaker"] = speaker(speaker_all, present_all);
+	d["speakerOthers"] = speaker(speaker_others, present_others);
 	d["inVoice"] = in_voice;
 	d["hostName"] = host_name;
 	d["ownName"] = own_name;
