@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+
+#ifndef CHIAKI_LIVESKINS_H
+#define CHIAKI_LIVESKINS_H
+
+#include <QObject>
+#include <QStringList>
+#include <QVariantList>
+#include <QVariantMap>
+
+class QNetworkAccessManager;
+class ShopCodes;
+class Settings;
+
+/**
+ * Controller skins for the settings page and the session (docs/controller-skins.md): the released
+ * skins of the project's server (server/looks/psrpt_looks.php), their files fetched and kept in the
+ * data folder (skins/), which of them are this installation's (all of them with a valid supporter
+ * key; bought ones for good), the codes that still hold skins to choose, and one's own look, which
+ * everybody in a session sees. QML: Chiaki.skins.
+ */
+class LiveSkins : public QObject
+{
+	Q_OBJECT
+	/**
+	 * The released skins: {id, name, family, look, owned, store}, store the id of its file in
+	 * skins::Store once it is here (for image://skin/), "" while it is fetched.
+	 */
+	Q_PROPERTY(QVariantList skins READ skins NOTIFY changed)
+	/** One's own look: "" (none), "colour:<free colour>" or "skin:<id>". */
+	Q_PROPERTY(QString mine READ mine WRITE setMine NOTIFY changed)
+	/** What the others see of it now: {kind: "none"|"colour"|"skin", colour, skin (id), store}. */
+	Q_PROPERTY(QVariantMap shown READ shown NOTIFY changed)
+	/** A valid supporter key: every skin is one's own. */
+	Q_PROPERTY(bool supporter READ supporter NOTIFY changed)
+	/** Codes with skins still to choose: {code (its last four), left}. */
+	Q_PROPERTY(QVariantList credits READ credits NOTIFY changed)
+	/** The free colours (folders of the CryptoPad pictures), "PS5" being white. */
+	Q_PROPERTY(QStringList colours READ colours CONSTANT)
+	Q_PROPERTY(bool busy READ busy NOTIFY changed)
+	/** Why the list could not be fetched, or ""; what came of the last choice, or "". */
+	Q_PROPERTY(QString problem READ problem NOTIFY changed)
+	Q_PROPERTY(QString note READ note NOTIFY changed)
+
+	public:
+		LiveSkins(Settings *settings, QObject *parent = nullptr);
+
+		QVariantList skins() const;
+		QString mine() const;
+		void setMine(const QString &value);
+		QVariantMap shown() const;
+		bool supporter() const;
+		QVariantList credits() const;
+		QStringList colours() const;
+		bool busy() const { return fetching > 0 || choosing; }
+		QString problem() const { return problem_text; }
+		QString note() const { return note_text; }
+
+		/** Fetches the list and the files not here yet, and asks again what the codes with credits hold. */
+		Q_INVOKABLE void refresh();
+		/** Spends one of the code's credits (its last four, as in credits) on this skin, for good. */
+		Q_INVOKABLE void choose(const QString &code_end, const QString &skin);
+		/** What QML needs to stack a skin of skins::Store (skins::Store::Describe). */
+		Q_INVOKABLE QVariantMap describe(const QString &store) const;
+
+		/** What a redeemed code brought (QmlSettings::TakeRedeemed): its skins, and how many it may still choose. */
+		void TakeCode(const QString &code, const QStringList &skins, int credits);
+		/**
+		 * One's own look for a session: kind (coplay::LookKind as int: 0 none, 1 colour, 2 skin), the
+		 * colour, and for a skin its signed file.
+		 */
+		int OwnLookKind() const;
+		QString OwnColour() const;
+		QByteArray OwnSkinFile() const;
+		/**
+		 * The same from the settings and the files kept, for a session started anywhere: kind (0 none,
+		 * 1 a free colour, 2 a skin), the colour, and for a skin its file (only one that is one's own
+		 * and the project's).
+		 */
+		static int OwnLook(Settings *settings, QString *colour, QByteArray *file);
+
+	signals:
+		void changed();
+
+	public slots:
+		/** The supporter key changed: which skins are one's own may have. */
+		void CheckSupporter();
+
+	private:
+		bool Owned(const QString &id) const;
+		QString FilePath(const QString &id, int version) const;
+		void LoadKept();
+		void Fetch(const QString &id, int version);
+
+		Settings *settings;
+		QNetworkAccessManager *net;
+		ShopCodes *shop;
+		/** The released skins from the server, in its order: {id, name, family, look, version}. */
+		QVariantList list;
+		/** Skin id -> id in skins::Store, for those whose file is here. */
+		QVariantMap stored;
+		int fetching = 0;
+		bool choosing = false;
+		bool supporter_valid = false;
+		QString problem_text;
+		QString note_text;
+};
+
+#endif // CHIAKI_LIVESKINS_H

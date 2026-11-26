@@ -93,22 +93,6 @@ C.SettingsPage {
             where: "supporter"
         }
 
-        // A lost code has one place, for looks and memberships alike: Settings › Stream scenes › Look
-        C.SettingsRow {
-            visible: !!Chiaki.settings.supporterAvailable
-            sub: true
-            title: qsTr("Lost your code?")
-            subtitle: qsTr("A new one comes to the e-mail address you paid with on Ko-fi, under Settings › Stream scenes › Look. Your computers keep working with it.")
-            keywords: qsTr("lost code forgot e-mail new code restore membership")
-            textMinimum: 150
-
-            C.TextLink {
-                text: qsTr("Get a new code")
-                iconName: "chevron-right"
-                onClicked: page.openPage("scenes", qsTr("Lost your code?"), false)
-            }
-        }
-
         C.SettingsRow {
             visible: !!Chiaki.settings.supporterAvailable && !page.valid
             title: qsTr("Get a key")
@@ -141,6 +125,9 @@ C.SettingsPage {
             }
         }
     }
+
+    // Codes bought on Ko-fi, for looks, controller skins and memberships alike
+    BoughtGroup {}
 
     C.SettingsGroup {
         visible: !!Chiaki.settings.supporterAvailable

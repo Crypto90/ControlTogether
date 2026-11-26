@@ -62,6 +62,8 @@ set(SOURCE_FILES
 	src/supporterlinks.cpp
 	include/skins.h
 	src/skins.cpp
+	include/liveskins.h
+	src/liveskins.cpp
 	include/skinprovider.h
 	src/skinprovider.cpp
 	include/scenepacks.h

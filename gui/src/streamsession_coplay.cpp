@@ -32,6 +32,7 @@
 #include "keymap.h"
 #include "pcsource.h"
 #include "supporterlinks.h"
+#include "skins.h"
 
 #include <QBuffer>
 #include <QDateTime>
@@ -202,6 +203,9 @@ struct CoPlayState
 	QString own_name;
 	std::vector<uint8_t> own_avatar;
 	coplay::BlobRef own_avatar_ref;
+	/** How our own controller looks (LiveSkins::OwnLook), as everybody sees it. */
+	coplay::PlayerLook own_look;
+	coplay::BlobData own_skin;
 	std::atomic<int> own_controller{0};
 	std::atomic<int> own_battery{255};
 	int battery_ticks = 0;
@@ -274,6 +278,31 @@ static QString AvatarId(const coplay::BlobRef &ref)
 	if(!ref.Valid())
 		return QString();
 	return QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(ref.hash.data()), static_cast<int>(ref.hash.size())).toHex());
+}
+
+/**
+ * How a player's controller looks, for QML (controls/SkinPad.qml) and the overlay: "look" ("", "colour",
+ * "skin"), "lookColour", and "skin", the skin's id in skins::Store once its file is here and the project's.
+ */
+static void LookToMap(QVariantMap &m, const coplay::PlayerLook &look, const coplay::BlobData &skin_file)
+{
+	m["look"] = QString();
+	m["lookColour"] = QString();
+	m["skin"] = QString();
+	if(look.kind == coplay::LookKind::Colour)
+	{
+		m["look"] = QStringLiteral("colour");
+		m["lookColour"] = QString::fromStdString(look.colour);
+	}
+	else if(look.kind == coplay::LookKind::Skin && skin_file)
+	{
+		const QString id = skins::Store::Instance().Add(QByteArray(reinterpret_cast<const char *>(skin_file->data()), static_cast<qsizetype>(skin_file->size())));
+		if(!id.isEmpty())
+		{
+			m["look"] = QStringLiteral("skin");
+			m["skin"] = id;
+		}
+	}
 }
 
 static bool AvatarHash(const QString &id, coplay::BlobHash &hash)
@@ -455,6 +484,13 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 		coplay->own_avatar.assign(connect_info.coplay_avatar.constBegin(), connect_info.coplay_avatar.constEnd());
 		coplay->own_avatar_ref = coplay::MakeBlobRef(coplay->own_avatar);
 	}
+	coplay->own_look.kind = static_cast<coplay::LookKind>(connect_info.coplay_look);
+	coplay->own_look.colour = connect_info.coplay_look_colour.toStdString();
+	if(!connect_info.coplay_skin.isEmpty())
+	{
+		coplay->own_skin = std::make_shared<const std::vector<uint8_t>>(connect_info.coplay_skin.constBegin(), connect_info.coplay_skin.constEnd());
+		coplay->own_look.skin = coplay::MakeBlobRef(*coplay->own_skin);
+	}
 
 	coplay->voice = std::make_unique<VoiceChat>(GetChiakiLog());
 	coplay->voice->SetVolume(connect_info.coplay_voice_volume);
@@ -493,6 +529,11 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 	// Supporters: hearts for the keys that are valid, one's own room link
 	config.supporter_public_key = supporter::PublicKey().toStdString();
 	config.own_supporter_key = connect_info.coplay_supporter_key.toStdString();
+	// Controller skins: the guests' are passed on only once checked with the project's content key
+	config.skin_public_key = skins::PublicKey().toStdString();
+	config.own_look.kind = static_cast<coplay::LookKind>(connect_info.coplay_look);
+	config.own_look.colour = connect_info.coplay_look_colour.toStdString();
+	config.own_skin.assign(connect_info.coplay_skin.constBegin(), connect_info.coplay_skin.constEnd());
 	coplay->own_supporter = !connect_info.coplay_supporter_key.isEmpty();
 	if(coplay->own_supporter && supporter::ValidName(connect_info.coplay_room_name))
 	{
@@ -2139,6 +2180,10 @@ void StreamSession::CoPlayUpdatePlayers()
 		me["battery"] = coplay->own_battery.load();
 		me["avatar"] = AvatarId(coplay->own_avatar_ref);
 		me["avatarUrl"] = AvatarUrl(coplay->host->Avatar(coplay->own_avatar_ref.hash));
+		{
+			const coplay::PlayerLook own = coplay->host->OwnLook();
+			LookToMap(me, own, own.kind == coplay::LookKind::Skin ? coplay->host->Avatar(own.skin.hash) : nullptr);
+		}
 		MediaToMap(me, coplay->host->LocalMedia());
 		me["mutedHere"] = false;
 		players.append(me);
@@ -2159,6 +2204,7 @@ void StreamSession::CoPlayUpdatePlayers()
 			p["battery"] = static_cast<int>(g.battery);
 			p["avatar"] = AvatarId(g.avatar);
 			p["avatarUrl"] = g.avatar.Valid() ? AvatarUrl(coplay->host->Avatar(g.avatar.hash)) : QString();
+			LookToMap(p, g.look, g.look.kind == coplay::LookKind::Skin ? coplay->host->Avatar(g.look.skin.hash) : nullptr);
 			MediaToMap(p, g.media);
 			p["twitch"] = QString::fromStdString(g.twitch);
 			p["mutedHere"] = coplay->voice->PlayerMuted(g.slot);
@@ -2636,6 +2682,11 @@ void StreamSession::CoPlayStartGuest()
 			coplay::BlobData data = p.avatar.Valid() ? coplay->client->Avatar(p.avatar.hash) : nullptr;
 			m["avatar"] = data ? AvatarId(p.avatar) : QString();
 			m["avatarUrl"] = AvatarUrl(data);
+			// Our own skin we have; the others' once they are here (on_skin)
+			coplay::BlobData skin_file = p.look.kind != coplay::LookKind::Skin ? nullptr
+				: p.slot == your_slot && coplay->own_skin && p.look.skin == coplay->own_look.skin ? coplay->own_skin
+				: coplay->client->Avatar(p.look.skin.hash);
+			LookToMap(m, p.look, skin_file);
 			MediaToMap(m, p.media);
 			m["mutedHere"] = coplay->voice->PlayerMuted(p.slot);
 			players.append(m);
@@ -2756,6 +2807,15 @@ void StreamSession::CoPlayStartGuest()
 			CoPlayArmTurnNotice();
 		}, Qt::QueuedConnection);
 		rebuild_players(s.your_slot, static_cast<int>(s.mix_mode));
+	};
+	callbacks.on_skin = [this, rebuild_players](const coplay::BlobRef &) {
+		// A controller skin arrived: the list draws it now
+		int mode;
+		{
+			QMutexLocker locker(&coplay->mutex);
+			mode = coplay->mix_mode;
+		}
+		rebuild_players(coplay->client->Welcome().slot, mode);
 	};
 	callbacks.on_avatar = [this, rebuild_players](const coplay::BlobRef &) {
 		// A picture arrived: the list can show it now
@@ -3199,6 +3259,10 @@ QJsonObject StreamSession::OverlayState()
 		o["controller"] = p.value("controller").toInt();
 		o["battery"] = p.value("battery", 255).toInt();
 		o["avatar"] = p.value("avatar").toString();
+		// How their controller looks: the overlay draws their skin from /skin/<id> (overlayserver.cpp)
+		o["look"] = p.value("look").toString();
+		o["lookColour"] = p.value("lookColour").toString();
+		o["skin"] = p.value("skin").toString();
 		o["voice"] = p.value("voice").toBool();
 		o["muted"] = p.value("muted").toBool() || p.value("silenced").toBool();
 		o["camera"] = p.value("camera").toBool();
@@ -3703,6 +3767,7 @@ QVariantMap StreamSession::coplayOwnPlayer()
 	if(coplay->own_avatar_ref.Valid())
 		data = std::make_shared<const std::vector<uint8_t>>(coplay->own_avatar);
 	me["avatarUrl"] = AvatarUrl(data);
+	LookToMap(me, coplay->own_look, coplay->own_skin);
 	me["live"] = coplay->live;
 	return me;
 }

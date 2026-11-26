@@ -13,6 +13,7 @@
 #include <QStandardPaths>
 #include "livecontroller.h"
 #include "livescenes.h"
+#include "liveskins.h"
 #include "livealerts.h"
 #include "devicecheck.h"
 #include "keymouse.h"
@@ -165,6 +166,11 @@ QObject *QmlBackend::hudSettings() const
 QObject *QmlBackend::liveController() const
 {
     return live_controller;
+}
+
+QObject *QmlBackend::liveSkins() const
+{
+    return live_skins;
 }
 
 QObject *QmlBackend::liveScenes() const

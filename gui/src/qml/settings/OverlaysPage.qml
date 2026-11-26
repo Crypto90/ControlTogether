@@ -775,17 +775,19 @@ C.SettingsPage {
             }
 
             C.SettingsRow {
-                title: qsTr("Controller colour")
-                subtitle: qsTr("For the controllers drawn on the game picture.")
-                keywords: qsTr("skin color dualsense pad hud")
+                title: qsTr("Their controllers on your screen")
+                subtitle: qsTr("Their own looks: each player's controller skin or colour, as they chose it under Settings › Controller skins. Or one colour for everybody, on your screen only.")
+                keywords: qsTr("skin skins color colour dualsense pad hud controller look own one colour all")
                 textMinimum: 120
 
                 C.Dropdown {
-                    // The PS5 controllers of Chiaki.settings.overlaySkins; "auto" is the white one
-                    readonly property var skins: (Chiaki.settings.overlaySkins || []).filter((s) => String(s).startsWith("PS5"))
-                    Accessible.name: qsTr("Controller colour")
-                    model: skins.map((s) => s === "PS5" ? qsTr("White") : page.capitalised(s.replace("PS5 (", "").replace(")", "")))
-                    currentIndex: Math.max(0, skins.indexOf(!page.hud.skin || page.hud.skin === "auto" ? "PS5" : page.hud.skin))
+                    // "own" (and the old "auto"): each player's own look; a PS5 colour of
+                    // Chiaki.settings.overlaySkins: that one colour for all, here
+                    readonly property var skins: ["own"].concat((Chiaki.settings.overlaySkins || []).filter((s) => String(s).startsWith("PS5")))
+                    Accessible.name: qsTr("Their controllers on your screen")
+                    model: skins.map((s) => s === "own" ? qsTr("Their own looks") : s === "PS5" ? qsTr("All white")
+                                     : qsTr("All %1").arg(page.capitalised(s.replace("PS5 (", "").replace(")", ""))))
+                    currentIndex: Math.max(0, skins.indexOf(!page.hud.skin || page.hud.skin === "auto" ? "own" : page.hud.skin))
                     onActivated: (index) => page.setHud("skin", skins[index])
                 }
             }

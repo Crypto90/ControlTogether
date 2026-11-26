@@ -2,6 +2,7 @@
 
 #include <streamsession.h>
 #include "supporterlinks.h"
+#include "liveskins.h"
 #include <settings.h>
 #include <controllermanager.h>
 #include <livestream.h>
@@ -401,6 +402,7 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 		this->coplay_supporter_key = settings->GetSupporterKey().trimmed();
 	this->coplay_room_name = settings->GetSupporterRoomName();
 	this->coplay_room_spelling = settings->GetSupporterRoomSpelling();
+	this->coplay_look = LiveSkins::OwnLook(settings, &this->coplay_look_colour, &this->coplay_skin);
 	QFile avatar_file(settings->GetCoPlayAvatar());
 	if(!settings->GetCoPlayAvatar().isEmpty() && avatar_file.open(QIODevice::ReadOnly))
 		this->coplay_avatar = avatar_file.read(64 * 1024);

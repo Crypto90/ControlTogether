@@ -328,7 +328,7 @@ void QmlSettings::redeemCode(const QString &text, const QString &where)
                 code_movable = a.movable;
                 code_note = a.movable
                     ? tr("This code is in use on all its computers. To use it here instead of on the one you used longest ago, move it with the e-mail address of your order.")
-                    : tr("This code is in use on all its computers. On one you no longer use, choose Settings › Stream scenes › Look › Remove this computer from my purchases; then redeem it here again.");
+                    : tr("This code is in use on all its computers. On one you no longer use, choose Settings › Supporter › Bought on Ko-fi › Remove this computer from my purchases; then redeem it here again.");
             } else if (a.reason == QLatin1String("replaced")) {
                 code_note = tr("This code was replaced by a new one, which came by e-mail. Enter the newest code.");
             } else {
@@ -337,13 +337,22 @@ void QmlSettings::redeemCode(const QString &text, const QString &where)
             emit codeChanged();
             return;
         }
-        TakeRedeemed(a.looks, a.member, a.key, replace_own, tr("Redeemed."));
+        TakeRedeemed(a.looks, a.member, a.key, replace_own, tr("Redeemed."), code_last, a.skins, a.skin_credits);
     });
 }
 
-void QmlSettings::TakeRedeemed(const QStringList &looks, const QString &member, const QString &key, bool replace_own, const QString &lead)
+void QmlSettings::TakeRedeemed(const QStringList &looks, const QString &member, const QString &key, bool replace_own, const QString &lead,
+    const QString &code, const QStringList &skins, int skin_credits)
 {
     QStringList said;
+    // Controller skins: those it covers are this computer's for good; skins it may still choose wait there
+    if (!skins.isEmpty() || skin_credits > 0) {
+        emit skinsRedeemed(code, skins, skin_credits);
+        if (skin_credits > 0)
+            said << tr("You may choose %n controller skin(s) under Settings › Controller skins.", nullptr, skin_credits);
+        else
+            said << tr("Your controller skins wait under Settings › Controller skins.");
+    }
     // Its looks stay installable here, also once removed (Settings › Stream scenes › Look)
     if (!looks.isEmpty()) {
         QStringList redeemed = settings->GetLooksRedeemed();
@@ -396,7 +405,8 @@ static QString AddressIn(const QString &text)
 
 bool QmlSettings::hasPurchases() const
 {
-    return !settings->GetLooksRedeemed().isEmpty() || (settings->GetSupporterFromCode() && !settings->GetSupporterKey().trimmed().isEmpty());
+    return !settings->GetLooksRedeemed().isEmpty() || !settings->GetSkinsOwned().isEmpty() || !settings->GetSkinCredits().isEmpty()
+        || (settings->GetSupporterFromCode() && !settings->GetSupporterKey().trimmed().isEmpty());
 }
 
 bool QmlSettings::looksTellMe() const
@@ -480,7 +490,7 @@ void QmlSettings::confirmMove(const QString &number)
             move_sent = false;
             move_failed = false;
             move_note.clear();
-            TakeRedeemed(a.looks, a.member, a.key, replace_own, tr("Moved to this computer."));
+            TakeRedeemed(a.looks, a.member, a.key, replace_own, tr("Moved to this computer."), code_last, a.skins, a.skin_credits);
             return;
         }
         move_failed = true;
@@ -557,6 +567,10 @@ void QmlSettings::releasePurchases()
         // The looks stay installed and usable, but are no longer this computer's to install or update;
         // a membership's key goes with its place
         settings->SetLooksRedeemed(QStringList());
+        // Its skins go with its places, and so does choosing more of them here
+        settings->SetSkinsOwned(QStringList());
+        settings->SetSkinCredits(QVariantMap());
+        emit skinsRedeemed(QString(), QStringList(), 0);
         if (settings->GetSupporterFromCode()) {
             settings->SetSupporterKey(QString());
             settings->SetSupporterFromCode(false);

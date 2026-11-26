@@ -59,6 +59,8 @@
     <file>settings/PermissionsPage.qml</file>
     <file>settings/SupporterPage.qml</file>
     <file>settings/MoveCodeRow.qml</file>
+    <file>settings/SkinsPage.qml</file>
+    <file>settings/BoughtGroup.qml</file>
     <file>settings/UpdatesPage.qml</file>
     <file>DisplaySettingsDialog.qml</file>
     <file>PlaceboSettingsDialog.qml</file>
@@ -82,6 +84,8 @@
     <file>StreamSettingsWindow.qml</file>
     <file>DisplayOptions.qml</file>
     <file>controls/PadView.qml</file>
+    <file>controls/SkinPad.qml</file>
+    <file>controls/PlayerPad.qml</file>
     <file>controls/Avatar.qml</file>
         <file>controls/FormCard.qml</file>
         <file>controls/SettingsSection.qml</file>
