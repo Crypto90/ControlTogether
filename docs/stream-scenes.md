@@ -12,7 +12,7 @@ the app (designs: the "Stream scenes" canvas). Each exists twice, after the same
 | Scene | id | Shows |
 | --- | --- | --- |
 | Starting soon | `starting` | countdown, title and line, who is in the room (HOST / LIVE), how to play along, channel |
-| Lobby | `lobby` | everybody's webcam (or picture), who talks, muted, voice chat count, the game picture and name, how to play along |
+| Lobby | `lobby` | everybody's webcam (or picture) in a grid, who talks or one person big, muted, voice chat count, the game picture and name, how to play along (see below) |
 | Be right back | `brb` | blurred picture of the game, "back in about N min", line, players and game |
 | Play with us | `play` | steps to join, the room (live picture, title, game, how it is played and who gets in), free places, QR code |
 | Technical difficulties | `difficulties` | console (or host) connection, voice chat, players |
@@ -20,6 +20,51 @@ the app (designs: the "Stream scenes" canvas). Each exists twice, after the same
 
 `/scene/current` shows whichever scene is picked in the stream menu, and nothing while
 the game is on: one Browser Source for all of them, switched from the app.
+
+## The lobby
+
+The lobby holds up to 16 people with the host (a room through a relay), and 17 without
+overlapping, for a room of a 0.8.0 host. It lays them out in one of three ways, chosen on
+the screen of whoever looks at it (`Chiaki.scenes.lobbyLayout`, the same layouts in
+`qml/scenes/LobbyLayout.js`, `res/overlay/scene.js` and `web/js/lobbylayout.js`, checked
+to be the same text by `test/web/lobbylayout.test.mjs`):
+
+- **Grid**: everybody alike, as large as the window lets them be, near 16:10; rows hold
+  the same number or one more, each in the middle (16 people: 4 × 4).
+- **Who talks**: who talks is big, the others in a strip beside (below, in a window that
+  stands upright). It moves on to another one only after a moment, so that two who talk
+  at once do not make it jump, and keeps the last one while nobody talks; on one's own
+  screen without viewers, oneself is left out.
+- **One person**: whom one clicked is big, the others in the strip.
+
+On the app's own screen the lobby takes the mouse (also over a game, while it is up) and
+fills the window, never smaller than half its 1920-wide design, so that it reads the same
+in a small window: a click or a tap on somebody shows them big, another click or Escape
+shows everybody, and the switch in its head chooses the layout. A controller goes through
+the people with the D-pad, A shows somebody big, B goes back, L1 / R1 change the layout.
+Grid and Who talks are kept (`scenes/lobby_layout`), One person lasts while they are
+there. **The stream follows the screen:** what the streamer chooses is what the app's own
+live stream and OBS show, so the streamer can put somebody in the picture with a click.
+The switch and its line are only on the screen; the stream has the lobby's foot with how
+to join instead.
+
+People come and go without the others jumping: the tiles stay with their people (and their
+webcams keep running) and move to their new places. Every colour comes from the look
+(green, amber, red and LIVE keep their meaning), the heading in the look's face, and text
+always sits on a panel or a shade, so that it reads on a look's background picture.
+
+### Just talk
+
+A session without a game (**Just talk** on the Host page) opens on the lobby by itself,
+for the host and every guest, in each one's own look, with a note for a moment: "No game
+is shared · ⌘O opens the stream menu". **Scenes** in the stream menu is always there in
+Just talk, also without a live stream or OBS: Lobby, Starting soon, Be right back, Thanks
+for watching and **Plain view** (the "Just talking" screen with the voices, webcams and the
+chat). In Just talk the keyboard goes to the lobby too, and the scenes show with the
+OpenGL renderer as well, since there is no game picture to draw them over.
+
+The page for web browsers has the same lobby for Just talk, in the app's own look (the
+page has no looks); its stream menu has a **Lobby** switch for the plain view.
 `?demo=1` fills a scene with made-up players and a public room, to set it up in OBS
 without a session.
 

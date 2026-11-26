@@ -47,7 +47,7 @@ server only helps the two find each other.
 | The game's haptics | as rumble, as strong as **Rumble strength** says (Controllers, or the stream menu's Controller list, the same in the app); a browser cannot play a DualSense's haptics |
 | Voice chat | yes, both ways |
 | Text chat | yes, with emoji, reactions to messages, the readers' pictures under the last message they read, replies, `@` mentions and deleting one's own messages for everybody; the previews of links the others post show, but a link posted from a browser gets none: a page cannot open other sites, and the host's app does not open links for browser guests on purpose (anybody in a public room could make it open addresses in the host's own network) |
-| Just talk (no game) | yes: the host's **Just talk** shows "Just talking" in the browser as in the app |
+| Just talk (no game) | yes: the lobby, as in the app (everybody as tiles, Grid / Who talks / One person, a click shows somebody big), in the app's own look; the stream menu's **Lobby** switch gives the plain "Just talking" screen |
 | Webcams | the others' and the own |
 | Player pictures | shown, and a browser guest can choose one of its own |
 | The display on the game picture, the stream menu, chat, options | the app's, see below |
