@@ -12,7 +12,7 @@ import QtQuick.Shapes
 // Escape or Circle cancels (cancelWith), Triangle the tertiary answer, ←/→/Tab move the
 // ring, ↑/↓ scroll the body. Text never takes the keys.
 QQC.Dialog {
-    id: modal
+    id: box
 
     /** "question", "info", "warning", "danger", "done", "neutral" or "app" (the app's own icon). */
     property string kind: "question"
@@ -90,19 +90,19 @@ QQC.Dialog {
             }
             restoreFocus();
             primaryChosen();
-            modal.accept();
+            box.accept();
         } else if (which === "secondary") {
             restoreFocus();
             secondaryChosen();
-            modal.reject();
+            box.reject();
         } else if (which === "tertiary") {
             restoreFocus();
             tertiaryChosen();
-            modal.close();
+            box.close();
         } else {
             restoreFocus();
             dismissed();
-            modal.close();
+            box.close();
         }
     }
 
@@ -198,7 +198,7 @@ QQC.Dialog {
                     focalX: 40
                     focalY: 20
                     centerRadius: 170
-                    GradientStop { position: 0.0; color: modal.glowColour }
+                    GradientStop { position: 0.0; color: box.glowColour }
                     GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0) }
                 }
                 startX: 0
@@ -230,7 +230,7 @@ QQC.Dialog {
     contentItem: FocusScope {
         id: frame
         /** Head, body and foot as they measure: the card's height. */
-        readonly property real maxHeight: (modal.parent ? modal.parent.height : 800) - 48
+        readonly property real maxHeight: (box.parent ? box.parent.height : 800) - 48
         readonly property real fixedHeight: 24 + head.height + (foot.visible ? 22 + foot.height : 0) + 20
         readonly property real bodyNeeded: bodyContent.implicitHeight
         readonly property real bodyHeight: bodyNeeded <= 0 ? 0 : Math.max(Math.min(bodyNeeded, maxHeight - fixedHeight - 14), Math.min(bodyNeeded, 72))
@@ -241,35 +241,35 @@ QQC.Dialog {
             focus: true
             Keys.onPressed: (event) => {
                 const k = event.key;
-                if (!modal.takesKeys) {
+                if (!box.takesKeys) {
                     event.accepted = true;
                     return;
                 }
                 if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) {
                     // Without a primary (a task at work) Return gives nothing until the ring is moved
-                    if (modal.ring >= 0 && modal.ring < modal.answers.length) {
-                        if (modal.answers[modal.ring] !== "primary" || modal.primaryEnabled)
-                            modal.choose(modal.answers[modal.ring]);
+                    if (box.ring >= 0 && box.ring < box.answers.length) {
+                        if (box.answers[box.ring] !== "primary" || box.primaryEnabled)
+                            box.choose(box.answers[box.ring]);
                     }
-                    else if (modal.answers.length === 0)
-                        modal.choose("close");
+                    else if (box.answers.length === 0)
+                        box.choose("close");
                 } else if (k === Qt.Key_Escape || k === Qt.Key_Back) {
-                    modal.choose(modal.cancelWith === "secondary" && modal.secondaryText.length > 0 ? "secondary" : "close");
+                    box.choose(box.cancelWith === "secondary" && box.secondaryText.length > 0 ? "secondary" : "close");
                 } else if (k === Qt.Key_Yes) {
-                    if (modal.tertiaryText.length > 0)
-                        modal.choose("tertiary");
+                    if (box.tertiaryText.length > 0)
+                        box.choose("tertiary");
                 } else if (k === Qt.Key_Left || k === Qt.Key_Backtab) {
-                    if (modal.ring < 0)
-                        modal.ring = modal.answers.length - 1;
-                    else if (modal.ringShown)
-                        modal.ring = Math.max(0, modal.ring - 1);
-                    modal.ringShown = true;
+                    if (box.ring < 0)
+                        box.ring = box.answers.length - 1;
+                    else if (box.ringShown)
+                        box.ring = Math.max(0, box.ring - 1);
+                    box.ringShown = true;
                 } else if (k === Qt.Key_Right || k === Qt.Key_Tab) {
-                    if (modal.ring < 0)
-                        modal.ring = modal.answers.length - 1;
-                    else if (modal.ringShown)
-                        modal.ring = Math.min(modal.answers.length - 1, modal.ring + 1);
-                    modal.ringShown = true;
+                    if (box.ring < 0)
+                        box.ring = box.answers.length - 1;
+                    else if (box.ringShown)
+                        box.ring = Math.min(box.answers.length - 1, box.ring + 1);
+                    box.ringShown = true;
                 } else if (k === Qt.Key_Up) {
                     flick.contentY = Math.max(0, flick.contentY - 60);
                 } else if (k === Qt.Key_Down) {
@@ -286,7 +286,7 @@ QQC.Dialog {
             id: head
             x: 24
             y: 24
-            width: modal.cardWidth - 48
+            width: box.cardWidth - 48
             height: Math.max(46, titles.height)
 
             Rectangle {
@@ -294,19 +294,19 @@ QQC.Dialog {
                 width: 46
                 height: 46
                 radius: 15
-                visible: modal.kind !== "app"
-                color: modal.kind === "info" ? Qt.rgba(124 / 255, 134 / 255, 1, 0.16)
-                     : modal.kind === "danger" ? Qt.rgba(240 / 255, 70 / 255, 110 / 255, 0.15)
-                     : modal.kind === "warning" ? Qt.rgba(245 / 255, 185 / 255, 66 / 255, 0.14)
-                     : modal.kind === "done" ? Qt.rgba(52 / 255, 211 / 255, 153 / 255, 0.14)
-                     : modal.kind === "neutral" ? Qt.rgba(1, 1, 1, 0.07) : "transparent"
-                border.width: modal.kind === "question" ? 0 : 1
-                border.color: modal.kind === "info" ? Qt.rgba(124 / 255, 134 / 255, 1, 0.35)
-                            : modal.kind === "danger" ? Qt.rgba(240 / 255, 70 / 255, 110 / 255, 0.4)
-                            : modal.kind === "warning" ? Qt.rgba(245 / 255, 185 / 255, 66 / 255, 0.38)
-                            : modal.kind === "done" ? Qt.rgba(52 / 255, 211 / 255, 153 / 255, 0.38)
+                visible: box.kind !== "app"
+                color: box.kind === "info" ? Qt.rgba(124 / 255, 134 / 255, 1, 0.16)
+                     : box.kind === "danger" ? Qt.rgba(240 / 255, 70 / 255, 110 / 255, 0.15)
+                     : box.kind === "warning" ? Qt.rgba(245 / 255, 185 / 255, 66 / 255, 0.14)
+                     : box.kind === "done" ? Qt.rgba(52 / 255, 211 / 255, 153 / 255, 0.14)
+                     : box.kind === "neutral" ? Qt.rgba(1, 1, 1, 0.07) : "transparent"
+                border.width: box.kind === "question" ? 0 : 1
+                border.color: box.kind === "info" ? Qt.rgba(124 / 255, 134 / 255, 1, 0.35)
+                            : box.kind === "danger" ? Qt.rgba(240 / 255, 70 / 255, 110 / 255, 0.4)
+                            : box.kind === "warning" ? Qt.rgba(245 / 255, 185 / 255, 66 / 255, 0.38)
+                            : box.kind === "done" ? Qt.rgba(52 / 255, 211 / 255, 153 / 255, 0.38)
                             : Qt.rgba(1, 1, 1, 0.12)
-                gradient: modal.kind === "question" ? brandGradient : null
+                gradient: box.kind === "question" ? brandGradient : null
 
                 Gradient {
                     id: brandGradient
@@ -318,17 +318,17 @@ QQC.Dialog {
                 Icon {
                     anchors.centerIn: parent
                     size: 22
-                    iconName: modal.iconName.length > 0 ? modal.iconName
-                        : modal.kind === "info" ? "info" : modal.kind === "warning" ? "alert"
-                        : modal.kind === "danger" ? "trash" : modal.kind === "done" ? "check" : "help"
-                    color: modal.kind === "info" ? Theme.headingSoft : modal.kind === "danger" ? "#ff7a98"
-                         : modal.kind === "warning" ? Theme.wait : modal.kind === "done" ? Theme.good
-                         : modal.kind === "neutral" ? "#e6e2ff" : "#ffffff"
+                    iconName: box.iconName.length > 0 ? box.iconName
+                        : box.kind === "info" ? "info" : box.kind === "warning" ? "alert"
+                        : box.kind === "danger" ? "trash" : box.kind === "done" ? "check" : "help"
+                    color: box.kind === "info" ? Theme.headingSoft : box.kind === "danger" ? "#ff7a98"
+                         : box.kind === "warning" ? Theme.wait : box.kind === "done" ? Theme.good
+                         : box.kind === "neutral" ? "#e6e2ff" : "#ffffff"
                 }
             }
 
             Image {
-                visible: modal.kind === "app"
+                visible: box.kind === "app"
                 width: 46
                 height: 46
                 sourceSize: Qt.size(92, 92)
@@ -338,25 +338,25 @@ QQC.Dialog {
             Column {
                 id: titles
                 x: 60
-                width: parent.width - 60 - (modal.closeButton ? 40 : 0)
+                width: parent.width - 60 - (box.closeButton ? 40 : 0)
                 spacing: 3
                 topPadding: 1
 
                 Text {
                     width: parent.width
-                    visible: modal.kicker.length > 0
-                    text: modal.kicker.toUpperCase()
+                    visible: box.kicker.length > 0
+                    text: box.kicker.toUpperCase()
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
                     font.pixelSize: 11
                     font.weight: Font.ExtraBold
                     font.letterSpacing: 1.4
-                    color: modal.kickerColour
+                    color: box.kickerColour
                 }
 
                 Text {
                     width: parent.width
-                    text: modal.title
+                    text: box.title
                     textFormat: Text.PlainText
                     wrapMode: Text.WordWrap
                     lineHeight: 1.12
@@ -368,7 +368,7 @@ QQC.Dialog {
 
             QQC.AbstractButton {
                 id: closeX
-                visible: modal.closeButton
+                visible: box.closeButton
                 anchors.right: parent.right
                 anchors.rightMargin: -6
                 y: -4
@@ -378,7 +378,7 @@ QQC.Dialog {
                 focusPolicy: Qt.NoFocus
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Close")
-                onClicked: modal.choose(modal.closeWith === "secondary" && modal.secondaryText.length > 0 ? "secondary" : "close")
+                onClicked: box.choose(box.closeWith === "secondary" && box.secondaryText.length > 0 ? "secondary" : "close")
 
                 background: Rectangle {
                     radius: 16
@@ -398,9 +398,9 @@ QQC.Dialog {
         // ---- body: the text, then the pieces; scrolls when the window is small
         Flickable {
             id: flick
-            x: 24 + (modal.bodyBesideBadge ? 60 : 0)
+            x: 24 + (box.bodyBesideBadge ? 60 : 0)
             y: head.y + head.height + 14
-            width: modal.bodyWidth
+            width: box.bodyWidth
             height: frame.bodyHeight
             visible: frame.bodyHeight > 0
             clip: true
@@ -415,7 +415,7 @@ QQC.Dialog {
                 spacing: 10
 
                 Repeater {
-                    model: modal.text.length > 0 ? modal.text.split(/\n\s*\n/) : []
+                    model: box.text.length > 0 ? box.text.split(/\n\s*\n/) : []
 
                     Text {
                         required property string modelData
@@ -453,7 +453,7 @@ QQC.Dialog {
 
         Rectangle {
             visible: flick.interactive
-            x: modal.cardWidth - 12
+            x: box.cardWidth - 12
             y: flick.y
             width: 4
             height: flick.height
@@ -472,23 +472,23 @@ QQC.Dialog {
         // ---- foot: a quiet answer on the left, the others on the right
         Item {
             id: foot
-            visible: modal.answers.length > 0
+            visible: box.answers.length > 0
             x: 24
             y: (flick.visible ? flick.y + flick.height : head.y + head.height) + 22
-            width: modal.cardWidth - 48
+            width: box.cardWidth - 48
             height: Math.max(tertiary.visible ? tertiary.implicitHeight : 0, secondary.visible ? secondary.implicitHeight : 0,
                              primary.visible ? primary.implicitHeight : 0)
 
             ModalButton {
                 id: tertiary
-                visible: modal.tertiaryText.length > 0
+                visible: box.tertiaryText.length > 0
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
                 kind: "text"
-                text: modal.tertiaryText
-                glyph: modal.glyph("pyramid")
-                ringed: modal.ringShown && modal.answers[modal.ring] === "tertiary"
-                onClicked: modal.choose("tertiary")
+                text: box.tertiaryText
+                glyph: box.glyph("pyramid")
+                ringed: box.ringShown && box.answers[box.ring] === "tertiary"
+                onClicked: box.choose("tertiary")
             }
 
             Row {
@@ -498,24 +498,24 @@ QQC.Dialog {
 
                 ModalButton {
                     id: secondary
-                    visible: modal.secondaryText.length > 0
+                    visible: box.secondaryText.length > 0
                     kind: "secondary"
-                    text: modal.secondaryText
-                    glyph: modal.glyph("moon")
-                    ringed: modal.ringShown && modal.answers[modal.ring] === "secondary"
-                    onClicked: modal.choose("secondary")
+                    text: box.secondaryText
+                    glyph: box.glyph("moon")
+                    ringed: box.ringShown && box.answers[box.ring] === "secondary"
+                    onClicked: box.choose("secondary")
                 }
 
                 ModalButton {
                     id: primary
-                    visible: modal.primaryText.length > 0
-                    kind: modal.danger ? "danger" : "primary"
-                    enabled: modal.primaryEnabled
+                    visible: box.primaryText.length > 0
+                    kind: box.danger ? "danger" : "primary"
+                    enabled: box.primaryEnabled
                     opacity: enabled ? 1 : 0.55
-                    text: modal.primaryText
-                    glyph: modal.glyph("cross")
-                    ringed: modal.ringShown && modal.answers[modal.ring] === "primary"
-                    onClicked: modal.choose("primary")
+                    text: box.primaryText
+                    glyph: box.glyph("cross")
+                    ringed: box.ringShown && box.answers[box.ring] === "primary"
+                    onClicked: box.choose("primary")
                 }
             }
         }
