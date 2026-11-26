@@ -57,6 +57,32 @@ row "macOS 15 or newer (Apple silicon)" "PSRemotePlayTogether-$VERSION-macos-arm
 row "Linux x86_64" "PSRemotePlayTogether-$VERSION-linux-x86_64.AppImage" "\`chmod +x\`, then run it" "$@"
 row "Linux arm64" "PSRemotePlayTogether-$VERSION-linux-aarch64.AppImage" "\`chmod +x\`, then run it" "$@"
 
+# The game computer alone, for a Steam Deck or another Linux computer: only when this release has it
+host_rows="$(
+	row "SteamOS, Linux x86_64 (Steam Deck, Steam Machine, PCs)" "psrpt-host-$VERSION-linux-x86_64.AppImage" "\`chmod +x\`, then \`./psrpt-host-$VERSION-linux-x86_64.AppImage install\`" "$@"
+	row "Linux arm64" "psrpt-host-$VERSION-linux-aarch64.AppImage" "\`chmod +x\`, then \`./psrpt-host-$VERSION-linux-aarch64.AppImage install\`" "$@"
+)"
+if [ -n "$host_rows" ]; then
+	echo
+	echo "### A game computer: psrpt-host alone, for SteamOS and Linux"
+	echo
+	echo "To play on a Steam Deck, a Steam Machine or a Linux PC from another computer, as on a console, it runs \`psrpt-host\`. It comes with every download of the app; on SteamOS and Linux it also comes on its own, much smaller than the app, and then updates itself. In Desktop Mode, in Konsole (or any terminal), for you alone and without sudo:"
+	echo
+	if have "install-psrpt-host.sh" "$@"; then
+		echo '```bash'
+		echo "curl -fsSL $SERVER/$REPO/releases/latest/download/install-psrpt-host.sh | bash"
+		echo '```'
+		echo
+		echo "It downloads the file below for your processor, checks its sum, keeps it at \`~/.local/share/psrpt-host/psrpt-host.AppImage\` and starts it with your login. Or by hand:"
+		echo
+	fi
+	echo "| System | File | How to start |"
+	echo "| --- | --- | --- |"
+	echo "$host_rows"
+	echo
+	echo "Then pair your app with it: [docs/game-computer.md]($SERVER/$REPO/blob/v$VERSION/docs/game-computer.md)."
+fi
+
 # The relay for a server of one's own: only when this release has it
 relay_rows="$(
 	row "Linux x86_64 (any distribution)" "psrpt-relay-$VERSION-linux-x86_64" "\`chmod +x\`, then run it" "$@"

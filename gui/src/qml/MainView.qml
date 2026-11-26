@@ -1240,6 +1240,8 @@ Pane {
                             /** A game computer (docs/game-computer.md): a computer with psrpt-host, paired instead of registered. */
                             readonly property bool isGameComputer: !!modelData.gameComputer
                             readonly property bool busy: modelData.state === "busy"
+                            /** A game computer older than this app (docs/game-computer.md): Update asks it, or says how. */
+                            readonly property bool outdated: isGameComputer && !!modelData.outdated
                             readonly property bool canWake: !isGameComputer && !!modelData.registered && !psn && !modelData.discovered
                             readonly property bool canRemove: isGameComputer ? (!!modelData.paired || !!modelData.manual)
                                                                  : (!!modelData.manual || (!!modelData.discovered && !modelData.registered))
@@ -1280,9 +1282,20 @@ Pane {
                                 root.showGameComputerShareDialog(modelData.gcId, modelData.name, modelData.target);
                             }
 
+                            /**
+                             * A paired game computer that updates itself is asked to; for any other,
+                             * how to update it there
+                             */
+                            function updateGameComputer() {
+                                if (modelData.updates && modelData.paired)
+                                    Chiaki.updateGameComputer(modelData.gcId);
+                                else
+                                    root.showGameComputerUpdateHelp(modelData.name, modelData.system, modelData.version, !!modelData.updates);
+                            }
+
                             /** The card's buttons, left to right, for the arrows and the D-pad. */
                             function actions() {
-                                return [mainButton, pinButton, menuButton];
+                                return [mainButton, updateButton, pinButton, menuButton];
                             }
 
                             function focusAction(column) {
@@ -1419,6 +1432,14 @@ Pane {
                                             text: delegate.isGameComputer ? (modelData.registered ? qsTr("Paired") : qsTr("Not paired yet"))
                                                   : (modelData.registered ? qsTr("Registered") : qsTr("Not registered yet"))
                                         }
+
+                                        // Its psrpt-host is older than this app
+                                        C.Badge {
+                                            visible: delegate.outdated
+                                            dot: true
+                                            tone: "wait"
+                                            text: qsTr("Update available")
+                                        }
                                     }
 
                                     Label {
@@ -1488,6 +1509,14 @@ Pane {
                                     Row {
                                         Layout.alignment: Qt.AlignRight
                                         spacing: 6
+
+                                        PageButton {
+                                            id: updateButton
+                                            visible: delegate.outdated
+                                            small: true
+                                            text: qsTr("Update")
+                                            onClicked: delegate.updateGameComputer()
+                                        }
 
                                         PageButton {
                                             id: pinButton

@@ -41,6 +41,12 @@
  * the picture, or Reject), then the session's own keys from the pair key and both nonces, as
  * in protocol.h. The picture travels in the fragments of co-play's video (video.h, with the
  * same Nack and key frame requests), the sound as Opus frames.
+ *
+ * Updating (from 0.8.1): a game computer that can put a newer version in its own place says
+ * "host-update:1" when it is looked for. A paired app may then ask it to (UpdateAsk, sealed like
+ * a TargetsAsk); it answers at once (UpdateReply) and updates once nobody plays on it. Older
+ * game computers neither say it nor know the packet (they leave packets they do not know
+ * unanswered), and older apps pass over the line they do not know.
  */
 
 #include <array>
@@ -95,6 +101,10 @@ enum class GcPacket : uint8_t
 	Reject = 0x94,
 	/** gc -> app, sealed with the welcome key: one window or screen each. */
 	Targets = 0x95,
+	/** app -> gc, like TargetsAsk (from 0.8.1): please update, once nobody plays on you. */
+	UpdateAsk = 0x96,
+	/** gc -> app, sealed with the welcome key: whether it will (GcUpdateAnswer). */
+	UpdateReply = 0x97,
 
 	// app -> gc, in a session
 	Pads = 0xA0,
@@ -129,6 +139,17 @@ enum class GcPairRefusal : uint8_t
 	NoPin = 1,
 	/** The PIN had its tries: a new one is needed. */
 	NoTriesLeft = 2,
+};
+
+/** What a game computer answers to an UpdateAsk. */
+enum class GcUpdateAnswer : uint8_t
+{
+	/** It looks for a newer version now and puts it in place once nobody plays on it, then starts anew. */
+	WillUpdate = 1,
+	/** It came with the app there (Windows, a Mac, the app's AppImage): updating the app updates it. */
+	WithTheApp = 2,
+	/** It cannot now (the text says why). */
+	Cannot = 3,
 };
 
 enum class GcByeReason : uint8_t
@@ -166,6 +187,8 @@ struct GameComputerInfo
 	std::string busy_with;
 	/** The app version of psrpt-host ("0.8.0"). */
 	std::string version;
+	/** It can put a newer version in its own place when a paired app asks (UpdateAsk); from 0.8.1. */
+	bool updates = false;
 	/** Its address, as the answer came from (filled in by the finder). */
 	std::string address;
 };
@@ -358,6 +381,11 @@ struct GameComputerServerConfig
 	std::function<void()> on_keyframe_request;
 	/** The session ended (the app left, went quiet, or another took over). */
 	std::function<void(const std::string &why)> on_session_end;
+	/**
+	 * A paired app asks it to update (UpdateAsk). Answers at once, on the network thread; the
+	 * update itself happens elsewhere. Without it the answer is Cannot.
+	 */
+	std::function<GcUpdateAnswer(const GcPairedApp &app, std::string &text)> on_update_request;
 	std::function<void(const std::string &line)> on_log;
 	/** The app counts as gone after this long without a packet. */
 	uint32_t app_timeout_ms = 6000;
@@ -466,6 +494,13 @@ GcPairOutcome PairWithGameComputer(const Address &to, const GameComputerId &app_
 /** The windows and screens a paired game computer can share; false without an answer. */
 bool ListGameComputerTargets(const Address &to, const GameComputerId &app_id, const Key &pair_key,
 		std::vector<GameComputerTarget> &out, uint32_t timeout_ms, std::string *error);
+
+/**
+ * Asks a paired game computer that says it can (GameComputerInfo::updates) to update once
+ * nobody plays on it. False without an answer (`error`: "not paired", "no answer").
+ */
+bool AskGameComputerToUpdate(const Address &to, const GameComputerId &app_id, const Key &pair_key,
+		GcUpdateAnswer &answer, std::string &text, uint32_t timeout_ms, std::string *error);
 
 struct GameComputerClientConfig
 {

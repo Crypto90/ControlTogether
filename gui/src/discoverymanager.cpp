@@ -861,6 +861,7 @@ void DiscoveryManager::SearchGameComputers()
 			m[QStringLiteral("busy")] = info.busy;
 			m[QStringLiteral("busyWith")] = QString::fromStdString(info.busy_with);
 			m[QStringLiteral("version")] = QString::fromStdString(info.version);
+			m[QStringLiteral("updates")] = info.updates;
 			m[QStringLiteral("seenMs")] = now;
 			const auto by_name = asked.find(info.address);
 			if(by_name != asked.end())

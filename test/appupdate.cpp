@@ -102,6 +102,117 @@ static void AppImages()
 	CHECK(AppImageTarget("/home/me/psrpt-0.5.0.AppImage", "", asset) == "/home/me/psrpt-0.5.0.AppImage");
 }
 
+static void SwapScript()
+{
+	const std::string script = AppImageSwapScript();
+	// Everything it works on comes as an argument, quoted wherever it is used
+	for(const char *arg : { "$1", "$2", "$3", "$4" })
+	{
+		for(size_t at = script.find(arg); at != std::string::npos; at = script.find(arg, at + 1))
+			CHECK(at > 0 && script[at - 1] == '"' && script[at + 2] == '"');
+	}
+	CHECK(!Has(script, "$@") && !Has(script, "$*") && !Has(script, "`") && !Has(script, "$("));
+	// It waits for the app, removes the old file only if there is one to remove, moves the game
+	// computer's service only when told, and starts the new app last
+	const size_t wait = script.find("while kill -0 \"$1\"");
+	const size_t remove = script.find("if [ -n \"$3\" ]; then rm -f \"$3\"; fi");
+	const size_t host = script.find("if [ \"$4\" = 1 ]; then \"$2\" psrpt-host install >/dev/null 2>&1 || true; fi");
+	const size_t start = script.find("exec \"$2\"");
+	CHECK(wait != std::string::npos && remove != std::string::npos && host != std::string::npos && start != std::string::npos);
+	CHECK(wait < remove && remove < host && host < start);
+	CHECK(script.size() == start + std::string("exec \"$2\"").size());
+	// One line: it is handed to sh -c
+	CHECK(!Has(script, "\n"));
+}
+
+static void Versions()
+{
+	CHECK(ReleaseVersion("v0.8.1") == "0.8.1");
+	CHECK(ReleaseVersion("0.8.1") == "0.8.1");
+	CHECK(ReleaseVersion("v1.10.0") == "1.10.0");
+	CHECK(ReleaseVersion("v0.8.1-rc1").empty());
+	CHECK(ReleaseVersion("v0.8.1/../x").empty());
+	CHECK(ReleaseVersion("v").empty() && ReleaseVersion("").empty() && ReleaseVersion("v.1").empty() && ReleaseVersion("v1..2").empty());
+	CHECK(NewerVersion("0.8.1", "0.8.0"));
+	CHECK(NewerVersion("0.10.0", "0.9.9"));
+	CHECK(NewerVersion("1.0", "0.99.99"));
+	CHECK(NewerVersion("0.8.0.1", "0.8.0"));
+	CHECK(!NewerVersion("0.8.0", "0.8.0"));
+	CHECK(!NewerVersion("0.8", "0.8.0") && !NewerVersion("0.8.0", "0.8"));
+	CHECK(!NewerVersion("0.7.9", "0.8.0"));
+	// A build that is no release ("dev", "dev-1fb8b07") is never offered anything, and offers nothing
+	CHECK(!NewerVersion("0.8.1", "dev") && !NewerVersion("dev", "0.8.0") && !NewerVersion("0.8.1", ""));
+	// A part too long to count is not a crash
+	CHECK(NewerVersion("99999999999999999999.0", "0.8.0") && !NewerVersion("0.8.0", "99999999999999999999.0"));
+}
+
+static void TestServer()
+{
+	CHECK(TestServerPrefix("http://127.0.0.1:8123/latest.json") == "http://127.0.0.1:8123/");
+	CHECK(TestServerPrefix("http://localhost:8123/x/latest.json") == "http://localhost:8123/");
+	CHECK(TestServerPrefix("HTTP://LOCALHOST:8123/latest.json") == "http://localhost:8123/");
+	CHECK(TestServerPrefix("http://[::1]:8123/latest.json") == "http://[::1]:8123/");
+	CHECK(TestServerPrefix("https://127.0.0.1/latest.json") == "https://127.0.0.1/");
+	CHECK(TestServerPrefix("http://127.0.0.1:8123?x") == "http://127.0.0.1:8123/");
+	// Anywhere else, nothing besides the project's releases is followed
+	CHECK(TestServerPrefix("https://api.github.com/repos/Crypto90/PSRemotePlayTogether/releases/latest").empty());
+	CHECK(TestServerPrefix("http://192.168.1.5:8123/latest.json").empty());
+	CHECK(TestServerPrefix("http://127.0.0.1.evil.example/latest.json").empty());
+	CHECK(TestServerPrefix("http://127.0.0.1@evil.example/latest.json").empty());
+	CHECK(TestServerPrefix("http://evil.example\\@127.0.0.1/").empty());
+	CHECK(TestServerPrefix("http://127.0.0.1:80x/").empty());
+	CHECK(TestServerPrefix("ftp://127.0.0.1/latest.json").empty());
+	CHECK(TestServerPrefix("file:///tmp/latest.json").empty());
+	CHECK(TestServerPrefix("").empty());
+	// What it gives is what TrustedUrl takes
+	const std::string also = TestServerPrefix("http://127.0.0.1:8123/latest.json");
+	CHECK(TrustedUrl("http://127.0.0.1:8123/v0.8.1/psrpt-host-0.8.1-linux-x86_64.AppImage", also));
+	CHECK(!TrustedUrl("http://127.0.0.1:8124/v0.8.1/psrpt-host-0.8.1-linux-x86_64.AppImage", also));
+}
+
+static void HostDownload()
+{
+	CHECK(HostAssetName("0.8.1", "x86_64") == "psrpt-host-0.8.1-linux-x86_64.AppImage");
+	CHECK(HostAssetName("0.8.1", "arm64") == "psrpt-host-0.8.1-linux-aarch64.AppImage");
+	CHECK(HostAssetName("0.8.1", "i386").empty() && HostAssetName("", "x86_64").empty());
+	CHECK(HostAssetName("0.8.1-rc1", "x86_64").empty() && HostAssetName("../0.8.1", "x86_64").empty());
+
+	// Its place: XDG_DATA_HOME if it is an absolute path, else under the home
+	CHECK(HostAppImagePath("", "/home/deck") == "/home/deck/.local/share/psrpt-host/psrpt-host.AppImage");
+	CHECK(HostAppImagePath("", "/home/deck/") == "/home/deck/.local/share/psrpt-host/psrpt-host.AppImage");
+	CHECK(HostAppImagePath("/data/me", "/home/deck") == "/data/me/psrpt-host/psrpt-host.AppImage");
+	CHECK(HostAppImagePath("/data/me/", "/home/deck") == "/data/me/psrpt-host/psrpt-host.AppImage");
+	CHECK(HostAppImagePath("relative/data", "/home/deck") == "/home/deck/.local/share/psrpt-host/psrpt-host.AppImage");
+	CHECK(HostAppImagePath("", "").empty() && HostAppImagePath("", "relative").empty());
+	CHECK(HostUnitPath("", "/home/deck") == "/home/deck/.config/systemd/user/psrpt-host.service");
+	CHECK(HostUnitPath("/cfg", "/home/deck") == "/cfg/systemd/user/psrpt-host.service");
+
+	// The program a unit starts, as psrpt-host writes it (gui/host/hostsystem.cpp) and as a person might
+	const std::string unit =
+		"[Unit]\nDescription=PSRemotePlayTogether game computer (psrpt-host)\n\n[Service]\n"
+		"ExecStart=/home/deck/Downloads/PSRemotePlayTogether-0.8.0-linux-x86_64.AppImage psrpt-host run\nRestart=always\n";
+	CHECK(UnitProgram(unit) == "/home/deck/Downloads/PSRemotePlayTogether-0.8.0-linux-x86_64.AppImage");
+	CHECK(UnitProgram("[Service]\r\nExecStart=\"/home/deck/My Games/psrpt.AppImage\" psrpt-host run\r\n") == "/home/deck/My Games/psrpt.AppImage");
+	CHECK(UnitProgram("[Service]\n  ExecStart = x\nExecStart=-/opt/psrpt-host run\n") == "/opt/psrpt-host");
+	CHECK(UnitProgram("ExecStart=/home/deck/100%%/psrpt-host.AppImage run") == "/home/deck/100%/psrpt-host.AppImage");
+	CHECK(UnitProgram("ExecStart=/home/deck/.local/share/psrpt-host/psrpt-host.AppImage") == "/home/deck/.local/share/psrpt-host/psrpt-host.AppImage");
+	CHECK(UnitProgram("[Service]\n#ExecStart=/old\nRestart=always\n").empty());
+	CHECK(UnitProgram("ExecStart=\"/unclosed run").empty());
+	CHECK(UnitProgram("").empty());
+
+	// A unit left pointing at an AppImage of the app that an update removed
+	const std::string running = "/home/deck/Downloads/PSRemotePlayTogether-0.8.1-linux-x86_64.AppImage";
+	CHECK(StaleAppUnit(unit, running, false));
+	// Not while the file is there, not when it is the running one, not for anything but the app's own AppImages
+	CHECK(!StaleAppUnit(unit, running, true));
+	CHECK(!StaleAppUnit(unit, "/home/deck/Downloads/PSRemotePlayTogether-0.8.0-linux-x86_64.AppImage", false));
+	CHECK(!StaleAppUnit("ExecStart=/home/deck/.local/share/psrpt-host/psrpt-host.AppImage run", running, false));
+	CHECK(!StaleAppUnit("ExecStart=/home/deck/psrpt.AppImage psrpt-host run", running, false));
+	CHECK(!StaleAppUnit("ExecStart=/usr/bin/psrpt-host run", running, false));
+	CHECK(!StaleAppUnit("", running, false));
+	CHECK(!StaleAppUnit(unit, "", false));
+}
+
 static void WindowsScript()
 {
 	const std::string script = WindowsSwapScript();
@@ -261,6 +372,10 @@ int main()
 	Addresses();
 	Sums();
 	AppImages();
+	SwapScript();
+	Versions();
+	TestServer();
+	HostDownload();
 	WindowsScript();
 	Changelog();
 	Html();

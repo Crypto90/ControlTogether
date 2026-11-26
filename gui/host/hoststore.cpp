@@ -139,6 +139,7 @@ HostStore::Settings HostStore::LoadSettings() const
 	s.portal_token = o.value(QStringLiteral("portal_token")).toString();
 	s.height = std::clamp(o.value(QStringLiteral("height")).toInt(1080), 360, 2160);
 	s.fps = std::clamp(o.value(QStringLiteral("fps")).toInt(60), 15, 120);
+	s.updates = o.value(QStringLiteral("updates")).toBool(true);
 	if(!o.contains(QStringLiteral("id")))
 	{
 		QJsonObject n = o;
@@ -165,6 +166,8 @@ bool HostStore::SaveSettings(const Settings &s) const
 		o[QStringLiteral("height")] = s.height;
 	if(s.fps != 60)
 		o[QStringLiteral("fps")] = s.fps;
+	if(!s.updates)
+		o[QStringLiteral("updates")] = false;
 	return WriteJson("host.json", QJsonDocument(o).toJson());
 }
 

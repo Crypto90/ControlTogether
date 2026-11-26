@@ -102,6 +102,8 @@ void Draw(QPainter &p, const QSize &size, const PinText &t, const QString &famil
 	QPainterPath digits;
 	const QFontMetricsF m(big);
 	digits.addText(QPointF(card.left() + pad, y + m.ascent()), big, Grouped(t.pin));
+	// A glyph's outlines may overlap (the font's 4, 5, 8): filled as one, without notches where they cross
+	digits.setFillRule(Qt::WindingFill);
 	QLinearGradient brand(digits.boundingRect().topLeft(), digits.boundingRect().topRight());
 	brand.setColorAt(0, QColor(140, 82, 255));
 	brand.setColorAt(1, QColor(240, 70, 155));

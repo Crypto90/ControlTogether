@@ -3,12 +3,18 @@
 #include "hostsystem.h"
 #include "hoststore.h"
 
+#include "appupdate.h"
+
+#include <coplay/gamecomputer.h>
+
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
 #include <QSaveFile>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QSysInfo>
 
@@ -16,14 +22,16 @@
 
 #if defined(_WIN32)
 #include <windows.h>
-#include <QSettings>
 #include <thread>
 #elif defined(__APPLE__)
 #include <csignal>
+#include <sys/stat.h>
 #include <sys/sysctl.h>
 #include <unistd.h>
 #else
 #include <csignal>
+#include <cstdio>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -191,9 +199,15 @@ static const wchar_t kPinTitle[] = L"PSRemotePlayTogether: PIN for pairing";
 #endif
 
 #if defined(__linux__)
-/** The app's program next to this one: it draws the PIN over Steam's Game Mode (pinoverlay.h). */
+/**
+ * The program that draws the PIN over Steam's Game Mode (pinoverlay.h): psrpt-pin-overlay in
+ * psrpt-host's own AppImage, the app's program in the app's.
+ */
 static QString OverlayProgram()
 {
+	const QString own = QCoreApplication::applicationDirPath() + QStringLiteral("/psrpt-pin-overlay");
+	if(QFileInfo(own).isExecutable())
+		return own;
 	return QCoreApplication::applicationDirPath() + QStringLiteral("/PSRemotePlayTogether");
 }
 
@@ -343,12 +357,158 @@ void HostSystem::HidePin()
 QStringList HostSystem::ServiceCommand()
 {
 	// Inside an AppImage this program sits in a folder that is gone once it ends: the AppImage
-	// itself is what starts it again (it hands "psrpt-host ..." to this program)
+	// itself is what starts it again (the app's hands "psrpt-host ..." to this program)
 	const QString appimage = qEnvironmentVariable("APPIMAGE");
 	if(!appimage.isEmpty())
+	{
+		// Its own download, from where it stays (install puts it there): nothing in front of the command
+		if(!CameWithApp() && !OwnDownloadPath().isEmpty())
+			return { OwnDownloadPath(), QStringLiteral("run") };
 		return { appimage, QStringLiteral("psrpt-host"), QStringLiteral("run") };
+	}
 	return { QCoreApplication::applicationFilePath(), QStringLiteral("run") };
 }
+
+QString HostSystem::OwnProgram()
+{
+	const QString appimage = qEnvironmentVariable("APPIMAGE");
+	return appimage.isEmpty() ? QCoreApplication::applicationFilePath() : appimage;
+}
+
+bool HostSystem::CameWithApp()
+{
+#if defined(_WIN32)
+	return QFileInfo::exists(QCoreApplication::applicationDirPath() + QStringLiteral("/PSRemotePlayTogether.exe"));
+#else
+	return QFileInfo::exists(QCoreApplication::applicationDirPath() + QStringLiteral("/PSRemotePlayTogether"));
+#endif
+}
+
+QString HostSystem::OwnDownloadPath()
+{
+	// Linux and SteamOS have it. (On a Mac nothing sets APPIMAGE, so it only counts there when
+	// tried out by hand with a made-up AppImage.)
+#if !defined(_WIN32)
+	return QString::fromStdString(appupdate::HostAppImagePath(qEnvironmentVariable("XDG_DATA_HOME").toStdString(),
+		QDir::homePath().toStdString()));
+#else
+	return QString();
+#endif
+}
+
+bool HostSystem::OwnDownload()
+{
+	return !qEnvironmentVariable("APPIMAGE").isEmpty() && !CameWithApp();
+}
+
+QString HostSystem::FileIdentity(const QString &path)
+{
+#if defined(_WIN32)
+	const QFileInfo info(path);
+	if(!info.exists())
+		return QString();
+	return QStringLiteral("%1 %2 %3").arg(info.size()).arg(info.lastModified().toMSecsSinceEpoch())
+		.arg(info.birthTime().toMSecsSinceEpoch());
+#else
+	struct stat st{};
+	if(::stat(QFile::encodeName(path).constData(), &st) != 0)
+		return QString();
+#if defined(__APPLE__)
+	const qint64 changed = static_cast<qint64>(st.st_mtimespec.tv_sec) * 1000000000 + st.st_mtimespec.tv_nsec;
+#else
+	const qint64 changed = static_cast<qint64>(st.st_mtim.tv_sec) * 1000000000 + st.st_mtim.tv_nsec;
+#endif
+	return QStringLiteral("%1:%2 %3 %4").arg(static_cast<qulonglong>(st.st_dev)).arg(static_cast<qulonglong>(st.st_ino))
+		.arg(static_cast<qint64>(st.st_size)).arg(changed);
+#endif
+}
+
+QString HostSystem::InstalledProgram()
+{
+#if defined(_WIN32)
+	return QString();
+#elif defined(__APPLE__)
+	if(!QFileInfo::exists(ServiceFile()))
+		return QString();
+	const QStringList args = QSettings(ServiceFile(), QSettings::NativeFormat).value(QStringLiteral("ProgramArguments")).toStringList();
+	return args.isEmpty() ? QString() : args.first();
+#else
+	QFile unit(ServiceFile());
+	if(!unit.open(QIODevice::ReadOnly))
+		return QString();
+	return QString::fromStdString(appupdate::UnitProgram(unit.read(64 * 1024).toStdString()));
+#endif
+}
+
+bool HostSystem::StartedAsService()
+{
+#if defined(_WIN32)
+	return false;
+#elif defined(__APPLE__)
+	// launchd names the job a program belongs to in its environment
+	return qEnvironmentVariable("XPC_SERVICE_NAME") == QLatin1String(kServiceLabel);
+#else
+	// systemd puts a service's processes in a control group of the service's name
+	QFile cgroup(QStringLiteral("/proc/self/cgroup"));
+	return cgroup.open(QIODevice::ReadOnly) && cgroup.readAll().contains("/psrpt-host.service");
+#endif
+}
+
+void HostSystem::ReloadServiceDefinition()
+{
+#if !defined(_WIN32) && !defined(__APPLE__)
+	Run(QStringLiteral("systemctl"), { QStringLiteral("--user"), QStringLiteral("daemon-reload") });
+#endif
+}
+
+#if !defined(_WIN32)
+/**
+ * Whether an app plays on the running service now: asked the way an app asks (its search answer
+ * says busy), so that a service of any version answers. A session is never cut by `install`.
+ */
+static bool PlaysNow()
+{
+	HostStore store;
+	if(!store.RunningPid())
+		return false;
+	coplay::Address here;
+	if(!coplay::ParseAddress("127.0.0.1", store.LoadSettings().port, here))
+		return false;
+	const std::vector<coplay::GameComputerInfo> found = coplay::FindGameComputers({ here }, 700);
+	return !found.empty() && found.front().busy;
+}
+#endif
+
+#if defined(__linux__)
+/** Its own download into the place where it stays: written next to it, then put in place in one step. */
+static bool PlaceOwnDownload(const QString &from, const QString &place, QString *error)
+{
+	if(QFileInfo(from).canonicalFilePath() == QFileInfo(place).canonicalFilePath())
+		return true;
+	if(!QDir().mkpath(QFileInfo(place).absolutePath()))
+	{
+		*error = QStringLiteral("Could not make the folder %1.").arg(QFileInfo(place).absolutePath());
+		return false;
+	}
+	const QString part = place + QStringLiteral(".part-%1").arg(QCoreApplication::applicationPid());
+	QFile::remove(part);
+	if(!QFile::copy(from, part))
+	{
+		*error = QStringLiteral("Could not copy %1 to %2.").arg(from, place);
+		return false;
+	}
+	QFile::setPermissions(part, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner
+		| QFileDevice::ReadGroup | QFileDevice::ExeGroup | QFileDevice::ReadOther | QFileDevice::ExeOther);
+	// Over one that runs, too: it goes on running from the old file until it starts anew
+	if(std::rename(QFile::encodeName(part).constData(), QFile::encodeName(place).constData()) != 0)
+	{
+		QFile::remove(part);
+		*error = QStringLiteral("Could not put it in place at %1.").arg(place);
+		return false;
+	}
+	return true;
+}
+#endif
 
 QString HostSystem::ServiceFile()
 {
@@ -411,8 +571,12 @@ QString HostSystem::ServiceDefinition()
 		"</dict>\n</plist>\n").arg(QLatin1String(kServiceLabel), args, log.toHtmlEscaped());
 #else
 	QStringList quoted;
-	for(const QString &c : command)
+	for(QString c : command)
+	{
+		// systemd's specifiers begin with a %
+		c.replace(QLatin1Char('%'), QStringLiteral("%%"));
 		quoted.append(c.contains(QLatin1Char(' ')) ? QLatin1Char('"') + c + QLatin1Char('"') : c);
+	}
 	return QStringLiteral(
 		"[Unit]\n"
 		"Description=PSRemotePlayTogether game computer (psrpt-host)\n"
@@ -464,6 +628,13 @@ bool HostSystem::InstallService(QString *message)
 		return false;
 	}
 	const QString domain = QStringLiteral("gui/%1").arg(getuid());
+	if(PlaysNow())
+	{
+		// Not now: the session goes on, and the service starts anew once nobody plays on it
+		*message = QStringLiteral("It starts with your login from now on (%1). An app plays on it right now, so the running one "
+			"goes on; it changes to this version once nobody plays on it, at the latest with your next login.").arg(path);
+		return true;
+	}
 	// Loaded again if it was: the new file counts
 	Run(QStringLiteral("/bin/launchctl"), { QStringLiteral("bootout"), domain + QLatin1Char('/') + QLatin1String(kServiceLabel) });
 	QString out;
@@ -476,6 +647,20 @@ bool HostSystem::InstallService(QString *message)
 		.arg(path, QDir::homePath() + QStringLiteral("/Library/Logs/psrpt-host.log"));
 	return true;
 #else
+	// Its own download, wherever it was downloaded to: a copy where it stays, and that copy is
+	// what the service starts (the downloaded file can go)
+	QString placed;
+	if(OwnDownload() && !OwnDownloadPath().isEmpty())
+	{
+		QString error;
+		if(!PlaceOwnDownload(qEnvironmentVariable("APPIMAGE"), OwnDownloadPath(), &error))
+		{
+			*message = error;
+			return false;
+		}
+		if(QFileInfo(qEnvironmentVariable("APPIMAGE")).canonicalFilePath() != QFileInfo(OwnDownloadPath()).canonicalFilePath())
+			placed = QStringLiteral(" It is kept at %1 now (the file you started can go); its commands: %1 COMMAND.").arg(OwnDownloadPath());
+	}
 	const QString path = ServiceFile();
 	QDir().mkpath(QFileInfo(path).absolutePath());
 	const QString unit = ServiceDefinition();
@@ -493,9 +678,18 @@ bool HostSystem::InstallService(QString *message)
 		*message = QStringLiteral("Written to %1, but systemd did not start it: %2").arg(path, out);
 		return false;
 	}
+	if(PlaysNow())
+	{
+		// Not now: the session goes on, and the service starts anew once nobody plays on it
+		*message = QStringLiteral("It starts with your login from now on (%1).%2 An app plays on it right now, so the running one "
+			"goes on; it changes to this version once nobody plays on it, at the latest with your next login. "
+			"Its log: journalctl --user -u psrpt-host").arg(path, placed);
+		return true;
+	}
 	// A running one is started anew, with this program
 	Run(QStringLiteral("systemctl"), { QStringLiteral("--user"), QStringLiteral("restart"), QStringLiteral("psrpt-host.service") });
-	*message = QStringLiteral("It starts with your login from now on (%1), and runs now. Its log: journalctl --user -u psrpt-host").arg(path);
+	*message = QStringLiteral("It starts with your login from now on (%1), and runs now.%2 Its log: journalctl --user -u psrpt-host")
+		.arg(path, placed);
 	return true;
 #endif
 }

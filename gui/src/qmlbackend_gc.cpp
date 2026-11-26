@@ -4,6 +4,7 @@
 // paired with the PIN they show, and played on like a console (streamsession_gc.cpp).
 
 #include "qmlbackend.h"
+#include "appupdate.h"
 #include "discoverymanager.h"
 #include "qmlmainwindow.h"
 #include "settings.h"
@@ -12,6 +13,7 @@
 #include <coplay/crypto.h>
 #include <coplay/gamecomputer.h>
 
+#include <QCoreApplication>
 #include <QPointer>
 #include <QSet>
 #include <QSysInfo>
@@ -97,6 +99,10 @@ QVariantList QmlBackend::gameComputerHosts() const
 		m[QStringLiteral("busyWith")] = f.value(QStringLiteral("busyWith"));
 		m[QStringLiteral("app")] = f.value(QStringLiteral("game"));
 		m[QStringLiteral("version")] = f.value(QStringLiteral("version"));
+		// Older than this app: its card offers Update where it updates itself, and says how where not
+		m[QStringLiteral("outdated")] = discovered && appupdate::NewerVersion(QCoreApplication::applicationVersion().toStdString(),
+			f.value(QStringLiteral("version")).toString().toStdString());
+		m[QStringLiteral("updates")] = discovered && f.value(QStringLiteral("updates")).toBool();
 		m[QStringLiteral("target")] = s.value(QStringLiteral("target")).toMap();
 		m[QStringLiteral("display")] = true;
 		m[QStringLiteral("ps5")] = false;
@@ -349,6 +355,45 @@ void QmlBackend::setGameComputerTarget(const QString &id, const QVariantMap &tar
 		v = m;
 	}
 	settings->SetGameComputers(stored);
+}
+
+void QmlBackend::updateGameComputer(const QString &id)
+{
+	const QVariantMap e = gameComputerEntry(id);
+	const QVariantMap s = FindById(settings->GetGameComputers(), id);
+	if(e.isEmpty())
+		return;
+	const QString name = e.value(QStringLiteral("name")).toString();
+	std::vector<uint8_t> key;
+	if(!coplay::Base64UrlDecode(s.value(QStringLiteral("key")).toString().toStdString(), key) || key.size() != coplay::kKeySize)
+	{
+		emit gameComputerUpdateAnswer(id, name, -1, QString());
+		return;
+	}
+	coplay::Key pair_key{};
+	std::copy(key.begin(), key.end(), pair_key.begin());
+	const QString address = e.value(QStringLiteral("address")).toString();
+	const QVariantMap f = FindById(discovery_manager.GetGameComputers(), id);
+	const quint16 port = static_cast<quint16>(f.value(QStringLiteral("port"), s.value(QStringLiteral("port"), coplay::kGameComputerPort)).toUInt());
+	coplay::GameComputerId app_id{};
+	coplay::GameComputerIdFromString(settings->GetGameComputerAppId().toStdString(), app_id);
+	QPointer<QmlBackend> self(this);
+	std::thread([self, id, name, address, port, app_id, pair_key]() {
+		coplay::Address to;
+		coplay::GcUpdateAnswer answer = coplay::GcUpdateAnswer::Cannot;
+		std::string text, error = "no answer";
+		const bool ok = ResolveOne(address, port, to) && coplay::AskGameComputerToUpdate(to, app_id, pair_key, answer, text, 3000, &error);
+		const int said = ok ? static_cast<int>(answer) : error == "not paired" ? -1 : 0;
+		const QString words = QString::fromStdString(text);
+		QMetaObject::invokeMethod(self, [self, id, name, said, words]() {
+			if(!self)
+				return;
+			// It has forgotten this app: the key here is no use any more
+			if(said == -1)
+				self->gameComputerNotPaired(id);
+			emit self->gameComputerUpdateAnswer(id, name, said, words);
+		}, Qt::QueuedConnection);
+	}).detach();
 }
 
 void QmlBackend::gameComputerNotPaired(const QString &id)

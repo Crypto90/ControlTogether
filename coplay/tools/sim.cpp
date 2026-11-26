@@ -145,6 +145,10 @@ static void Usage()
 		"    Pairs with a game computer: asks it to show a PIN (or takes the one given),\n"
 		"    reads it from the input, and prints the app id and pair key for gc-play.\n"
 		"\n"
+		"coplay-sim gc-update <address> --app-id ID --key KEY\n"
+		"    Asks a paired game computer to update itself once nobody plays on it (from 0.8.1),\n"
+		"    as the app's Update does, and prints its answer.\n"
+		"\n"
 		"coplay-sim gc-play <address> --app-id ID --key KEY [options]\n"
 		"    Plays on a paired game computer without showing anything, and prints statistics.\n"
 		"      --pads N            controllers to plug in there (default 1, up to 4)\n"
@@ -1591,8 +1595,9 @@ static int RunGameComputer(int argc, char **argv)
 		}
 		const auto found = coplay::FindGameComputers(to, 1000);
 		for(const coplay::GameComputerInfo &g : found)
-			std::printf("%s  %s  (%s, %s)  %s:%u  psrpt-host %s%s%s\n", coplay::GameComputerIdToString(g.id).c_str(),
+			std::printf("%s  %s  (%s, %s)  %s:%u  psrpt-host %s%s%s%s\n", coplay::GameComputerIdToString(g.id).c_str(),
 				g.name.c_str(), g.kind.c_str(), g.system.c_str(), g.address.c_str(), g.port, g.version.c_str(),
+				g.updates ? " (updates itself)" : "",
 				g.game.empty() ? "" : ("  playing " + g.game).c_str(), g.busy ? ("  busy: " + g.busy_with).c_str() : "");
 		if(found.empty())
 			std::printf("No game computer answered.\n");
@@ -1650,7 +1655,7 @@ static int RunGameComputer(int argc, char **argv)
 			coplay::Base64UrlEncode(outcome.key.data(), outcome.key.size()).c_str());
 		return 0;
 	}
-	if(command != "gc-play")
+	if(command != "gc-play" && command != "gc-update")
 	{
 		Usage();
 		return 2;
@@ -1660,6 +1665,21 @@ static int RunGameComputer(int argc, char **argv)
 	{
 		std::fprintf(stderr, "--key is the pair key gc-pair printed\n");
 		return 2;
+	}
+	if(command == "gc-update")
+	{
+		coplay::Key pair_key{};
+		std::copy(key.begin(), key.end(), pair_key.begin());
+		coplay::GcUpdateAnswer answer = coplay::GcUpdateAnswer::Cannot;
+		std::string text, error;
+		if(!coplay::AskGameComputerToUpdate(to, app_id, pair_key, answer, text, 3000, &error))
+		{
+			std::fprintf(stderr, "No answer: %s\n", error.c_str());
+			return 1;
+		}
+		std::printf("%s: %s\n", answer == coplay::GcUpdateAnswer::WillUpdate ? "It updates"
+			: answer == coplay::GcUpdateAnswer::WithTheApp ? "It comes with the app" : "It cannot", text.c_str());
+		return answer == coplay::GcUpdateAnswer::WillUpdate ? 0 : 1;
 	}
 	coplay::GameComputerClientConfig config;
 	config.address = to;

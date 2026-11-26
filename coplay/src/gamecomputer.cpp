@@ -63,6 +63,8 @@ std::string GameComputerInfoText(const GameComputerInfo &info)
 		s << "running-app-name:" << LineValue(info.game, 120) << "\n";
 	if(info.busy && !info.busy_with.empty())
 		s << "busy-with:" << LineValue(info.busy_with, 64) << "\n";
+	if(info.updates)
+		s << "host-update:1\n";
 	return s.str();
 }
 
@@ -111,6 +113,9 @@ bool ParseGameComputerInfo(const uint8_t *data, size_t size, GameComputerInfo &o
 			info.game = value;
 		else if(key == "busy-with")
 			info.busy_with = value;
+		else if(key == "host-update")
+			info.updates = value == "1";
+		// Any other key is one of a newer version: passed over
 	}
 	if(!ours || !has_id)
 		return false;
@@ -827,6 +832,70 @@ bool ListGameComputerTargets(const Address &to, const GameComputerId &app_id, co
 	}
 	for(auto &e : got)
 		out.push_back(e.second);
+	return true;
+}
+
+bool AskGameComputerToUpdate(const Address &to, const GameComputerId &app_id, const Key &pair_key,
+		GcUpdateAnswer &answer, std::string &text, uint32_t timeout_ms, std::string *error)
+{
+	UdpSocket socket;
+	if(!socket.OpenFor(to, error))
+		return false;
+	HandshakeNonce nonce{};
+	RandomBytes(nonce.data(), nonce.size());
+	std::vector<uint8_t> payload;
+	{
+		ByteWriter w(payload);
+		w.U8(kGameComputerVersion);
+		w.Bytes(nonce.data(), nonce.size());
+	}
+	std::vector<uint8_t> packet;
+	if(!SealGcHandshake(GcPacket::UpdateAsk, app_id, DeriveGcHelloKey(pair_key), payload, packet))
+		return false;
+	const Key welcome_key = DeriveGcWelcomeKey(pair_key);
+	bool not_paired = false;
+	const bool done = Exchange(socket, to, packet, timeout_ms, 600, [&](const uint8_t *data, size_t size) {
+		if(size >= 2 && static_cast<GcPacket>(data[0]) == GcPacket::Reject && data[1] == kGameComputerVersion)
+		{
+			// In the clear: this app is not (any more) one it knows
+			ByteReader r(data + 2, size - 2);
+			GameComputerId id{};
+			r.Bytes(id.data(), id.size());
+			if(r.ok() && id == app_id && static_cast<GcRejectReason>(r.U8()) == GcRejectReason::NotPaired && r.ok())
+			{
+				not_paired = true;
+				return true;
+			}
+			return false;
+		}
+		std::vector<uint8_t> plain;
+		if(size < 1 || static_cast<GcPacket>(data[0]) != GcPacket::UpdateReply || !OpenPacket(welcome_key, data, size, plain))
+			return false;
+		ByteReader r(plain.data(), plain.size());
+		HandshakeNonce echo{};
+		if(r.U8() != kGameComputerVersion || !r.Bytes(echo.data(), echo.size()) || echo != nonce)
+			return false;
+		const uint8_t said = r.U8();
+		const std::string words = r.Str16();
+		if(!r.ok())
+			return false;
+		answer = said == static_cast<uint8_t>(GcUpdateAnswer::WillUpdate) ? GcUpdateAnswer::WillUpdate
+			: said == static_cast<uint8_t>(GcUpdateAnswer::WithTheApp) ? GcUpdateAnswer::WithTheApp : GcUpdateAnswer::Cannot;
+		text = words;
+		return true;
+	});
+	if(not_paired)
+	{
+		if(error)
+			*error = "not paired";
+		return false;
+	}
+	if(!done)
+	{
+		if(error)
+			*error = "no answer";
+		return false;
+	}
 	return true;
 }
 

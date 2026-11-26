@@ -225,6 +225,197 @@ std::string AppImageTarget(const std::string &current_path, const std::string &o
 	return current_path;
 }
 
+std::string AppImageSwapScript()
+{
+	// Every path comes as an argument, quoted wherever it is used: nothing in a name is read as sh
+	static const char *const lines[] = {
+		"while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done",
+		"if [ -n \"$3\" ]; then rm -f \"$3\"; fi",
+		// A game computer's service started from the old AppImage moves to the new one: its unit
+		// says the new file, and it starts anew from it (not while an app plays on it)
+		"if [ \"$4\" = 1 ]; then \"$2\" psrpt-host install >/dev/null 2>&1 || true; fi",
+		"exec \"$2\"",
+	};
+	std::string script;
+	for(const char *line : lines)
+	{
+		if(!script.empty())
+			script += "; ";
+		script += line;
+	}
+	return script;
+}
+
+std::string ReleaseVersion(const std::string &tag)
+{
+	std::string version = tag;
+	if(!version.empty() && version[0] == 'v')
+		version = version.substr(1);
+	if(version.empty() || version.front() == '.' || version.back() == '.' || version.find("..") != std::string::npos)
+		return std::string();
+	for(char c : version)
+	{
+		if(!std::isdigit(static_cast<unsigned char>(c)) && c != '.')
+			return std::string();
+	}
+	return version;
+}
+
+bool NewerVersion(const std::string &a, const std::string &b)
+{
+	if(ReleaseVersion(a) != a || ReleaseVersion(b) != b || a.empty() || b.empty())
+		return false;
+	auto parts = [](const std::string &v) {
+		std::vector<unsigned long> out;
+		std::istringstream in(v);
+		std::string part;
+		while(std::getline(in, part, '.'))
+			out.push_back(part.size() > 9 ? 999999999ul : std::stoul(part));
+		return out;
+	};
+	const std::vector<unsigned long> x = parts(a), y = parts(b);
+	for(size_t i = 0; i < x.size() || i < y.size(); i++)
+	{
+		const unsigned long p = i < x.size() ? x[i] : 0, q = i < y.size() ? y[i] : 0;
+		if(p != q)
+			return p > q;
+	}
+	return false;
+}
+
+std::string TestServerPrefix(const std::string &check_url)
+{
+	const std::string lower = Lower(check_url);
+	std::string scheme;
+	if(StartsWith(lower, "http://"))
+		scheme = "http://";
+	else if(StartsWith(lower, "https://"))
+		scheme = "https://";
+	else
+		return std::string();
+	const size_t end = lower.find_first_of("/?#", scheme.size());
+	const std::string authority = lower.substr(scheme.size(), end == std::string::npos ? std::string::npos : end - scheme.size());
+	// No user in front of the host: "http://127.0.0.1@example.com/" is example.com
+	if(authority.empty() || authority.find('@') != std::string::npos || authority.find('\\') != std::string::npos)
+		return std::string();
+	std::string host, port;
+	if(authority[0] == '[')
+	{
+		const size_t close = authority.find(']');
+		if(close == std::string::npos)
+			return std::string();
+		host = authority.substr(1, close - 1);
+		port = authority.substr(close + 1);
+	}
+	else
+	{
+		const size_t colon = authority.find(':');
+		host = authority.substr(0, colon);
+		port = colon == std::string::npos ? std::string() : authority.substr(colon);
+	}
+	if(!port.empty())
+	{
+		if(port[0] != ':' || port.size() < 2 || port.size() > 6)
+			return std::string();
+		for(size_t i = 1; i < port.size(); i++)
+		{
+			if(!std::isdigit(static_cast<unsigned char>(port[i])))
+				return std::string();
+		}
+	}
+	if(host != "127.0.0.1" && host != "localhost" && host != "::1")
+		return std::string();
+	return scheme + authority + "/";
+}
+
+std::string HostAssetName(const std::string &version, const std::string &cpu)
+{
+	if(version.empty() || ReleaseVersion(version) != version)
+		return std::string();
+	if(cpu == "x86_64")
+		return "psrpt-host-" + version + "-linux-x86_64.AppImage";
+	if(cpu == "arm64")
+		return "psrpt-host-" + version + "-linux-aarch64.AppImage";
+	return std::string();
+}
+
+namespace
+{
+
+/** An XDG base folder: the variable if it holds an absolute path (the specification says to ignore any other), else under the home. */
+std::string XdgBase(const std::string &variable, const std::string &home, const std::string &fallback)
+{
+	if(!variable.empty() && variable[0] == '/')
+		return variable;
+	if(home.empty() || home[0] != '/')
+		return std::string();
+	return (home.back() == '/' ? home.substr(0, home.size() - 1) : home) + fallback;
+}
+
+} // namespace
+
+std::string HostAppImagePath(const std::string &xdg_data_home, const std::string &home)
+{
+	const std::string base = XdgBase(xdg_data_home, home, "/.local/share");
+	if(base.empty())
+		return std::string();
+	return (base.back() == '/' ? base : base + "/") + "psrpt-host/psrpt-host.AppImage";
+}
+
+std::string HostUnitPath(const std::string &xdg_config_home, const std::string &home)
+{
+	const std::string base = XdgBase(xdg_config_home, home, "/.config");
+	if(base.empty())
+		return std::string();
+	return (base.back() == '/' ? base : base + "/") + "systemd/user/psrpt-host.service";
+}
+
+std::string UnitProgram(const std::string &unit)
+{
+	for(const std::string &raw : Lines(unit))
+	{
+		const std::string line = Trimmed(raw);
+		if(!StartsWith(line, "ExecStart="))
+			continue;
+		std::string value = Trimmed(line.substr(std::strlen("ExecStart=")));
+		// systemd's marks in front of the program ("-", "@", "+", "!", ":")
+		while(!value.empty() && std::strchr("-@+!:", value[0]))
+			value = value.substr(1);
+		std::string program;
+		if(!value.empty() && value[0] == '"')
+		{
+			const size_t close = value.find('"', 1);
+			if(close == std::string::npos)
+				return std::string();
+			program = value.substr(1, close - 1);
+		}
+		else
+			program = value.substr(0, value.find_first_of(" \t"));
+		// A % is written %% (systemd's specifiers begin with one)
+		std::string out;
+		for(size_t i = 0; i < program.size(); i++)
+		{
+			out += program[i];
+			if(program[i] == '%' && i + 1 < program.size() && program[i + 1] == '%')
+				i++;
+		}
+		return out;
+	}
+	return std::string();
+}
+
+bool StaleAppUnit(const std::string &unit, const std::string &running_appimage, bool program_exists)
+{
+	const std::string program = UnitProgram(unit);
+	if(program.empty() || program_exists || program == running_appimage || running_appimage.empty())
+		return false;
+	// Only one of the app's own AppImages, as the releases name them: anything else is the user's
+	const std::string name = FileName(program);
+	const std::string start = "PSRemotePlayTogether-", end = ".AppImage";
+	return name.size() > start.size() + end.size() && StartsWith(name, start)
+		&& name.compare(name.size() - end.size(), end.size(), end) == 0;
+}
+
 std::string WindowsSwapScript()
 {
 	// Plain ASCII and the same for every update. The folders are in the environment

@@ -87,6 +87,7 @@ struct GameComputerServer::Private
 	void SendSealedReject(const Address &to, const Key &pair_key, const HandshakeNonce &nonce, GcRejectReason reason,
 			const std::string &text);
 	void SendTargets(const Address &to, const Key &pair_key, const HandshakeNonce &nonce);
+	void SendUpdateReply(const Address &to, const GcPairedApp &app, const HandshakeNonce &nonce);
 	/** With mutex held. */
 	bool SendSessionLocked(GcPacket type, const std::vector<uint8_t> &payload);
 	void SendStatusLocked();
@@ -365,6 +366,7 @@ void GameComputerServer::Private::Handle(const uint8_t *data, size_t size, const
 			return;
 		case GcPacket::Hello:
 		case GcPacket::TargetsAsk:
+		case GcPacket::UpdateAsk:
 			HandleHandshake(data, size, from);
 			return;
 		case GcPacket::Pads:
@@ -572,6 +574,26 @@ void GameComputerServer::Private::SendSealedReject(const Address &to, const Key 
 		socket.SendTo(out.data(), out.size(), to);
 }
 
+void GameComputerServer::Private::SendUpdateReply(const Address &to, const GcPairedApp &app, const HandshakeNonce &nonce)
+{
+	std::string text;
+	GcUpdateAnswer answer = GcUpdateAnswer::Cannot;
+	if(config.on_update_request)
+		answer = config.on_update_request(app, text);
+	else
+		text = "This game computer does not update itself.";
+	std::vector<uint8_t> payload;
+	ByteWriter w(payload);
+	w.U8(kGameComputerVersion);
+	w.Bytes(nonce.data(), nonce.size());
+	w.U8(static_cast<uint8_t>(answer));
+	w.Str16(TruncateUtf8(text, 600));
+	std::vector<uint8_t> out;
+	if(SealHandshakePacket(DeriveGcWelcomeKey(app.key), static_cast<PacketType>(GcPacket::UpdateReply), payload.data(),
+			payload.size(), out))
+		socket.SendTo(out.data(), out.size(), to);
+}
+
 void GameComputerServer::Private::SendTargets(const Address &to, const Key &pair_key, const HandshakeNonce &nonce)
 {
 	std::vector<GameComputerTarget> targets;
@@ -627,6 +649,14 @@ void GameComputerServer::Private::HandleHandshake(const uint8_t *data, size_t si
 		if(r.U8() != kGameComputerVersion || !r.Bytes(nonce.data(), nonce.size()))
 			return;
 		SendTargets(from, paired.key, nonce);
+		return;
+	}
+	if(type == GcPacket::UpdateAsk)
+	{
+		HandshakeNonce nonce{};
+		if(r.U8() != kGameComputerVersion || !r.Bytes(nonce.data(), nonce.size()))
+			return;
+		SendUpdateReply(from, paired, nonce);
 		return;
 	}
 	GcHello h;

@@ -7,7 +7,8 @@
 #   docker run --rm -v "$PWD:/work" -w /work \
 #       docker.io/streetpea/chiaki-ng-builder:qt6.9.3 scripts/ci/build-linux.sh
 #
-# Result: dist/PSRemotePlayTogether-<version>-linux-<arch>.AppImage
+# Result: dist/PSRemotePlayTogether-<version>-linux-<arch>.AppImage, and the game computer
+# alone (docs/game-computer.md): dist/psrpt-host-<version>-linux-<arch>.AppImage
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
@@ -111,6 +112,66 @@ HOME="$SMOKE_HOME" XDG_CONFIG_HOME="$SMOKE_HOME/.config" PSRPT_HOST_DIR="$SMOKE_
 rm -rf "$SMOKE_HOME"
 
 ( cd dist && sha256sum "$(basename "$OUT")" > "$(basename "$OUT").sha256" )
+
+echo "== The game computer alone: psrpt-host's own AppImage"
+scripts/build-host-appimage.sh "${PSRPT_HOST_APPDIR:-/tmp/psrpt-host-appdir}"
+HOST_OUT="dist/psrpt-host-${VERSION}-linux-${ARCH}.AppImage"
+mv appimage/psrpt-host.AppImage "$HOST_OUT"
+chmod +x "$HOST_OUT"
+
+echo "== Checking that psrpt-host's own AppImage starts"
+SMOKE_HOME="$(mktemp -d)"
+HOST_PATH="$PWD/$HOST_OUT"
+mkdir -p "$SMOKE_HOME/run" && chmod 700 "$SMOKE_HOME/run"
+# (APPIMAGE as the AppImage's runtime sets it when it mounts itself, which a container cannot)
+smoke() {
+	HOME="$SMOKE_HOME" XDG_CONFIG_HOME="$SMOKE_HOME/.config" XDG_DATA_HOME="$SMOKE_HOME/.local/share" \
+		XDG_RUNTIME_DIR="$SMOKE_HOME/run" PSRPT_HOST_DIR="$SMOKE_HOME/psrpt-host" APPIMAGE="$HOST_PATH" \
+		"$HOST_PATH" --appimage-extract-and-run "$@"
+}
+# Every argument goes to psrpt-host, with or without the app's "psrpt-host" in front
+smoke --version | tee "$SMOKE_HOME/version.txt"
+case "$VERSION" in
+	[0-9]*) expected="psrpt-host $VERSION" ;;
+	# A build that is no release says the version of CMakeLists.txt
+	*) expected="psrpt-host $(awk '/^set\(PSRPT_VERSION_(MAJOR|MINOR|PATCH) / { sub(/\).*/, "", $2); printf "%s%s", (n++ ? "." : ""), $2 }' CMakeLists.txt)" ;;
+esac
+grep -qx "$expected" "$SMOKE_HOME/version.txt" || { echo "psrpt-host's own AppImage does not say \"$expected\"" >&2; exit 1; }
+smoke psrpt-host --version
+# What install would write: the unit starts the copy without a version in its name
+smoke install --print | tee "$SMOKE_HOME/install.txt"
+grep -q "^ExecStart=$SMOKE_HOME/.local/share/psrpt-host/psrpt-host.AppImage run$" "$SMOKE_HOME/install.txt" \
+	|| { echo "install --print does not start psrpt-host.AppImage from its place" >&2; exit 1; }
+# The PIN over Game Mode draws with the libraries in the AppImage (into a picture: no X server here)
+PSRPT_PIN_OVERLAY_PNG="$SMOKE_HOME/pin.png" smoke --gamescope-pin 12345678 "CI" 60
+[ -s "$SMOKE_HOME/pin.png" ] || { echo "the PIN overlay drew nothing" >&2; exit 1; }
+# Nothing it needs is left out: every program and Qt plugin in it finds its libraries, and the
+# TLS plugin is there for its own update over https
+(
+	cd "$SMOKE_HOME"
+	"$HOST_PATH" --appimage-extract >/dev/null
+	missing="$(find squashfs-root/usr/bin squashfs-root/usr/plugins -type f \( -name 'psrpt-*' -o -name '*.so' \) -print0 \
+		| xargs -0 -n1 ldd 2>/dev/null | grep 'not found' | sort -u || true)"
+	if [ -n "$missing" ]; then
+		echo "Libraries missing in psrpt-host's own AppImage:" >&2
+		echo "$missing" >&2
+		exit 1
+	fi
+	[ -n "$(find squashfs-root/usr/plugins/tls -name '*openssl*' 2>/dev/null)" ] \
+		|| { echo "no OpenSSL TLS plugin: psrpt-host could not update itself" >&2; exit 1; }
+	[ -n "$(find squashfs-root/usr/plugins/platforms -name '*xcb*' 2>/dev/null)" ] \
+		|| { echo "no xcb platform plugin: no PIN over Game Mode" >&2; exit 1; }
+	echo "Size: $(du -h "$HOST_PATH" | cut -f1) (unpacked $(du -sh squashfs-root | cut -f1))"
+)
+rm -rf "$SMOKE_HOME"
+( cd dist && sha256sum "$(basename "$HOST_OUT")" > "$(basename "$HOST_OUT").sha256" )
+
+# The install command's script for SteamOS and Linux, filled in with this build's sum (the
+# release's own is written by the release job with both): it has to be valid sh
+scripts/ci/host-installer.sh "$VERSION" dist /tmp/psrpt-install-check.sh --only "$ARCH"
+sh -n /tmp/psrpt-install-check.sh
+bash -n /tmp/psrpt-install-check.sh
+rm -f /tmp/psrpt-install-check.sh
 
 # The checkout belongs to the user the job runs as
 if [ -n "${SUDO_UID:-}" ]; then

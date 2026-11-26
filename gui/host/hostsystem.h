@@ -32,6 +32,31 @@ void HidePin();
 
 /** The command that starts the service: this program, or the AppImage it came in. */
 QStringList ServiceCommand();
+/** The file the service starts from: the AppImage it came in ($APPIMAGE), else this program. */
+QString OwnProgram();
+/** It came with the app (the app's program is next to this one), not as a download of its own. */
+bool CameWithApp();
+/**
+ * Linux: where its own download (psrpt-host-<version>-linux-<cpu>.AppImage) goes and stays, so
+ * that the service always starts the same file: ~/.local/share/psrpt-host/psrpt-host.AppImage
+ * (appupdate::HostAppImagePath()). "" on Windows.
+ */
+QString OwnDownloadPath();
+/** It runs from its own download (an AppImage without the app), wherever that file is. */
+bool OwnDownload();
+/** What tells one file at `path` from another put there later (device, inode, size, time); "" if nothing is there. */
+QString FileIdentity(const QString &path);
+/** The program the installed service starts (the unit's ExecStart, the LaunchAgent's first argument); "" if none, and on Windows. */
+QString InstalledProgram();
+/**
+ * This process is the installed service, started by systemd or launchd, which start it again
+ * when it ends with kRestartCode. Not on Windows, and not for `psrpt-host run` in a terminal.
+ */
+bool StartedAsService();
+/** systemd reads the unit again before the service starts anew (it may name another program now). */
+void ReloadServiceDefinition();
+/** The exit code with which the service asks to be started anew (launchd only restarts it after a failure). */
+constexpr int kRestartCode = 75;
 /** What `install` writes there: the LaunchAgent's plist, the systemd unit, or the Run entry. */
 QString ServiceDefinition();
 /** Where the user service is written, for the docs and `status`. */

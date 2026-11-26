@@ -10,13 +10,21 @@ machine.
 | --- | --- | --- |
 | Linux x86_64 | "Linux AppImage (x86_64)" | `PSRemotePlayTogether-<version>-linux-x86_64.AppImage` |
 | Linux arm64 | "Linux AppImage (aarch64)", on an arm64 runner | `PSRemotePlayTogether-<version>-linux-aarch64.AppImage` |
+| A game computer alone ([game-computer.md](game-computer.md)), Linux and SteamOS | the same two jobs, after the app's AppImage (`scripts/build-host-appimage.sh`) | `psrpt-host-<version>-linux-x86_64.AppImage`, `psrpt-host-<version>-linux-aarch64.AppImage`: psrpt-host and the PIN's card for Game Mode, without the app |
+| The install command for those | "Publish the release", for a tag only (`scripts/ci/host-installer.sh`) | `install-psrpt-host.sh`, with the release's version and the two AppImages' sums written into it, for `curl -fsSL https://github.com/Crypto90/PSRemotePlayTogether/releases/latest/download/install-psrpt-host.sh \| bash` |
 | Windows x64 | "Windows (cross-compiled)" | `PSRemotePlayTogether-<version>-windows-x64-setup.exe` (an installer, for the user alone) and `PSRemotePlayTogether-<version>-windows-x64.zip` (the same folder, unzip and run `PSRemotePlayTogether.exe`) |
 | macOS (Apple silicon) | "macOS dmg (arm64)", on a macOS 15 runner | `PSRemotePlayTogether-<version>-macos-arm64.dmg` |
 | The relay ([relay.md](relay.md)), Linux | "Relay for Linux (x86_64)" and "(arm64)", in Alpine on a runner of that type | `psrpt-relay-<version>-linux-x86_64`, `psrpt-relay-<version>-linux-arm64`: static, for any distribution |
 | The relay, Windows and macOS | a step of the Windows and of the macOS job | `psrpt-relay-<version>-windows-x64.exe`, `psrpt-relay-<version>-macos-arm64`: OpenSSL and the C++ runtime linked in |
 | The relay's container image | "Publish the relay's container image", for a tag only, after the release | `ghcr.io/crypto90/psrpt-relay:<version>` and `:latest`, for amd64 and arm64, made of the two Linux files |
 
-Every file comes with a `.sha256` next to it. `scripts/ci/build-relay.sh linux|macos|windows`
+Every file comes with a `.sha256` next to it. The install command's script has a fixed name, so
+that `releases/latest/download/install-psrpt-host.sh` is always the latest release's; it only
+installs the AppImages of its own release, whose sums it carries. The Linux jobs build psrpt-host's
+own AppImage and check it in the container (it starts, `install --print` points the unit at
+`~/.local/share/psrpt-host/psrpt-host.AppImage`, the PIN's card draws, no library is missing,
+the TLS plugin for its update is there), and check that the install script made with their own
+sum is valid `sh`. `scripts/ci/build-relay.sh linux|macos|windows`
 builds the relay as the jobs do and runs its tests on the way; its header says how
 to run the Linux one in Docker on your own machine.
 
@@ -137,9 +145,18 @@ How a version takes the old one's place:
 Where the app cannot replace itself, the page says why and offers the download
 page instead.
 
-**Trying it without a release.** `PSRPT_UPDATE_CHECK_URL` makes the app ask
-another address than GitHub's for the latest release. If that address is on
-this computer (`127.0.0.1` or `localhost`), files it names there are followed
+**A game computer.** psrpt-host's own AppImage (Linux, SteamOS) updates itself
+by the same rules (`gui/host/hostupdate.cpp`): it takes
+`psrpt-host-<version>-linux-<cpu>.AppImage` of the latest release and its `.sha256`, so a
+release without those two files leaves game computers on their version. A psrpt-host that
+came with the app is updated with the app: on Linux the app's step after the swap moves the
+game computer's systemd unit to the new AppImage (`appupdate::AppImageSwapScript()`), on a
+Mac psrpt-host starts anew from the new bundle once nobody plays on it, and on Windows the
+swap script and the installer stop and start it.
+
+**Trying it without a release.** `PSRPT_UPDATE_CHECK_URL` makes the app (and psrpt-host)
+ask another address than GitHub's for the latest release. If that address is on
+this computer (`127.0.0.1`, `localhost` or `::1`), files it names there are followed
 too. Serve a JSON file like GitHub's answer (`tag_name`, `body`, and `assets`
 with `name` and `browser_download_url` for the file and its `.sha256`) from a
 local web server, and start a copy of the app with the variable set: a copy,
@@ -191,6 +208,10 @@ a new app to macOS one last time; from then on updates keep their permissions.
 An Apple Developer ID certificate (with a paid Apple developer account) works
 the same way and can later also be notarised.
 
+The install command's script can be tried the same way: `scripts/ci/host-installer.sh VERSION DIR`
+writes it from the `.sha256` files in `DIR`, and `PSRPT_HOST_RELEASE_URL` makes it download
+from a server of your own (the sums it carries stay the same, so it installs nothing else).
+
 ## Reproducing a CI build locally
 
 The Linux and Windows jobs only run one script inside a public container
@@ -204,7 +225,7 @@ docker run --rm -v "$PWD:/work" -w /work docker.io/streetpea/chiaki-ng-builder:q
 docker run --rm -v "$PWD:/work" -w /work debian:trixie scripts/ci/build-windows.sh
 ```
 
-The results land in `dist/`. Both also work on an arm64 machine (an Apple
+The results land in `dist/` (the Linux build also makes psrpt-host's own AppImage there). Both also work on an arm64 machine (an Apple
 silicon Mac, for example); the Windows build is for x64 either way, the
 AppImage is for the machine's own architecture.
 

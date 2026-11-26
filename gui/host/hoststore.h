@@ -5,7 +5,7 @@
 
 // What psrpt-host keeps (docs/game-computer.md), in one folder of the user's:
 //
-//   host.json   its id, and the name, kind and port it was given (`psrpt-host set`)
+//   host.json   its id, and the name, kind, port and updates it was given (`psrpt-host set`)
 //   apps.json   the paired apps: id, name, pair key, when paired, when last seen
 //   pin.json    the PIN that is up for pairing, until when, and the tries it has left
 //   host.pid    the running service's process id
@@ -41,6 +41,8 @@ class HostStore
 			/** The picture's height and frame rate when the app leaves it to the game computer. */
 			int height = 1080;
 			int fps = 60;
+			/** Its own download (Linux, SteamOS) updates itself; `psrpt-host set updates off` stops that. */
+			bool updates = true;
 		};
 		/** Makes the id on the first call and keeps it. */
 		Settings LoadSettings() const;

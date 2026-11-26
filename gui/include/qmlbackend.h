@@ -251,6 +251,11 @@ public:
     Q_INVOKABLE void requestGameComputerTargets(const QString &id);
     /** What it shares from now on: one of its windows or screens, or an empty map for its whole screen. */
     Q_INVOKABLE void setGameComputerTarget(const QString &id, const QVariantMap &target);
+    /**
+     * One that is older than this app (its entry's outdated) and updates itself (updates): asks
+     * it to update once nobody plays on it; then gameComputerUpdateAnswer.
+     */
+    Q_INVOKABLE void updateGameComputer(const QString &id);
     // This computer as the game source (pcsource.h)
     /** The windows and screens that can be shared, as PcSource::Target::ToMap(). */
     Q_INVOKABLE QVariantList pcTargets() const;
@@ -419,6 +424,11 @@ signals:
     void gameComputerPairFailed(const QString &id, const QString &message);
     /** What it can share (as PcSource::Target::ToMap()), or why there is no list. */
     void gameComputerTargets(const QString &id, const QVariantList &targets, const QString &error);
+    /**
+     * Its answer to updateGameComputer: 1 it updates once nobody plays, 2 it comes with the app
+     * there, 3 it cannot (`text` says why), 0 no answer, -1 it does not know this app any more.
+     */
+    void gameComputerUpdateAnswer(const QString &id, const QString &name, int answer, const QString &text);
     void psnLoginAccountIdDone(const QString &accountId);
     void psnLoginAccountIdError(const QString &error);
 

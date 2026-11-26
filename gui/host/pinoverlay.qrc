@@ -1,0 +1,10 @@
+<!DOCTYPE RCC>
+<!-- What the PIN's card needs of the app's resources (gui/res/resources.qrc), at the same names -->
+<RCC version="1.0">
+  <qresource prefix="/icons">
+    <file alias="ui/app-icon.svg">../res/ui/app-icon.svg</file>
+  </qresource>
+  <qresource prefix="/fonts">
+    <file alias="PlusJakartaSans.ttf">../res/fonts/PlusJakartaSans.ttf</file>
+  </qresource>
+</RCC>

@@ -12,6 +12,7 @@
 
 #include <coplay/gamecomputer.h>
 
+#include <QDateTime>
 #include <QObject>
 #include <QTimer>
 #include <QVariantMap>
@@ -21,6 +22,7 @@
 #include <memory>
 #include <mutex>
 
+class HostUpdater;
 class PcCapture;
 class PcPortal;
 class VirtualPads;
@@ -84,6 +86,31 @@ class HostService : public QObject
 		void ShowPin(const QString &app_name);
 		void CheckPin();
 		void Log(const QString &line) const;
+
+		/** An app plays on it (or waits for its picture), or a PIN is up for pairing. */
+		bool Busy() const;
+
+		// A newer version of itself (hostupdate.h): its own download looks for one now and then,
+		// and when a paired app asks; put in place only while nobody plays
+		std::unique_ptr<HostUpdater> updater;
+		/** The download it may replace; "" if it does not update itself. Read on the network thread too. */
+		QString own_appimage;
+		QTimer update_timer;
+		/** A check that waits until nobody plays. */
+		bool update_waits = false;
+		/** The version put in place, which it starts anew as: no second download meanwhile. */
+		QString updated_to;
+		void CheckUpdate(bool asked);
+		void UpdateFinished(int result, const QString &version, const QString &text);
+
+		// Starting anew when its program was replaced (an update of the app or of itself), as the
+		// service it was installed as, once nobody plays
+		QString start_program;
+		QString start_identity;
+		QDateTime started;
+		QTimer restart_timer;
+		bool told_replaced = false;
+		void CheckRestart();
 };
 
 #endif // PSRPT_HOSTSERVICE_H

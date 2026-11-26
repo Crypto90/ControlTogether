@@ -6,12 +6,14 @@
 #include "hostservice.h"
 #include "hoststore.h"
 #include "hostsystem.h"
+#include "hostupdate.h"
 
 #include "pcsource.h"
 #include "virtualpads.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
+#include <QFileInfo>
 #include <QPair>
 #include <QThread>
 
@@ -53,6 +55,8 @@ const char kUsage[] =
 	"  psrpt-host set name NAME     the name the apps show (empty: the computer's own)\n"
 	"  psrpt-host set kind KIND     its picture: steamdeck, steammachine, tower, minipc, laptop, macmini, macbook\n"
 	"  psrpt-host set port PORT     the UDP port (9413)\n"
+	"  psrpt-host set updates on|off  whether its own download updates itself (on)\n"
+	"  psrpt-host update            look for a newer version now and put it in place\n"
 	"  psrpt-host targets           the windows and screens it can share\n"
 	"  psrpt-host run [--verbose]   the service itself, in this window (what install starts)\n"
 	"\n"
@@ -198,6 +202,13 @@ int Status(HostStore &store)
 	Out(QStringLiteral("Kind: %1%2").arg(s.kind.isEmpty() ? HostSystem::DetectKind() : s.kind,
 		s.kind.isEmpty() ? QStringLiteral(" (found by itself)") : QString()));
 	Out(QStringLiteral("Port: %1 (UDP)").arg(s.port));
+	Out(QStringLiteral("Version: %1").arg(QStringLiteral(PSRPT_VERSION)));
+	if(!HostUpdater::OwnAppImage().isEmpty())
+		Out(s.updates ? QStringLiteral("Updates itself: yes, it looks every %1 hours and updates when nobody plays (psrpt-host set updates off)")
+				.arg(HostUpdater::kEveryHours)
+			: QStringLiteral("Updates itself: no (psrpt-host set updates on); psrpt-host update does it now"));
+	else
+		Out(QStringLiteral("Updates itself: no. %1").arg(HostUpdater::WhyNot()));
 	Out(QStringLiteral("Paired apps: %1").arg(store.LoadApps().size()));
 	const QString unsupported = PcSource::Unsupported();
 	Out(QStringLiteral("Sharing the picture: %1").arg(unsupported.isEmpty() ? QStringLiteral("possible") : unsupported));
@@ -219,7 +230,7 @@ int Set(HostStore &store, const QStringList &args)
 {
 	if(args.isEmpty())
 	{
-		Err(QStringLiteral("psrpt-host set name|kind|port VALUE"));
+		Err(QStringLiteral("psrpt-host set name|kind|port|updates VALUE"));
 		return 2;
 	}
 	HostStore::Settings s = store.LoadSettings();
@@ -247,9 +258,34 @@ int Set(HostStore &store, const QStringList &args)
 		}
 		s.port = static_cast<quint16>(port);
 	}
+	else if(what == QLatin1String("updates"))
+	{
+		const QString v = value.toLower();
+		if(v == QLatin1String("on") || v == QLatin1String("yes") || v == QLatin1String("true"))
+			s.updates = true;
+		else if(v == QLatin1String("off") || v == QLatin1String("no") || v == QLatin1String("false"))
+			s.updates = false;
+		else
+		{
+			Err(QStringLiteral("psrpt-host set updates on, or off"));
+			return 2;
+		}
+		if(!store.SaveSettings(s))
+		{
+			Err(QStringLiteral("Could not write the settings in %1.").arg(store.Dir()));
+			return 1;
+		}
+		// The service reads it at each look, no new start needed
+		if(HostUpdater::OwnAppImage().isEmpty())
+			Out(QStringLiteral("Set. Note: %1").arg(HostUpdater::WhyNot()));
+		else
+			Out(s.updates ? QStringLiteral("Set: it updates itself again, when nobody plays.")
+				: QStringLiteral("Set: it no longer updates itself. psrpt-host update, or Update in an app, still does."));
+		return 0;
+	}
 	else
 	{
-		Err(QStringLiteral("psrpt-host set name|kind|port VALUE"));
+		Err(QStringLiteral("psrpt-host set name|kind|port|updates VALUE"));
 		return 2;
 	}
 	if(!store.SaveSettings(s))
@@ -260,6 +296,34 @@ int Set(HostStore &store, const QStringList &args)
 	Out(store.RunningPid() ? QStringLiteral("Set. It counts from the service's next start (psrpt-host install starts it anew).")
 		: QStringLiteral("Set."));
 	return 0;
+}
+
+int Update(HostStore &store)
+{
+	if(HostUpdater::OwnAppImage().isEmpty())
+	{
+		Err(HostUpdater::WhyNot());
+		return 1;
+	}
+	Out(QStringLiteral("Looking for a newer version (this is %1)...").arg(QStringLiteral(PSRPT_VERSION)));
+	HostUpdater updater;
+	int result = HostUpdater::Failed;
+	QObject::connect(&updater, &HostUpdater::finished, [&result](int r, const QString &, const QString &text) {
+		result = r;
+		(r == HostUpdater::Failed ? Err : Out)(text);
+		QCoreApplication::quit();
+	});
+	updater.Check();
+	QCoreApplication::exec();
+	if(result == HostUpdater::Updated)
+	{
+		// The service sees it and starts anew from it (HostService::CheckRestart)
+		if(store.RunningPid() && HostSystem::ServiceInstalled())
+			Out(QStringLiteral("The running service starts anew as the new version within a few minutes, once nobody plays here."));
+		else if(store.RunningPid())
+			Out(QStringLiteral("The psrpt-host that runs now goes on as it is: start it again for the new version."));
+	}
+	return result == HostUpdater::Failed ? 1 : 0;
 }
 
 int Targets()
@@ -306,9 +370,14 @@ int main(int argc, char *argv[])
 		return Set(store, args);
 	if(command == QLatin1String("targets"))
 		return Targets();
+	if(command == QLatin1String("update"))
+		return Update(store);
 	if(command == QLatin1String("install") && args.contains(QStringLiteral("--print")))
 	{
 		// What it would write, and where, without writing it
+		if(HostSystem::OwnDownload() && !HostSystem::OwnDownloadPath().isEmpty()
+			&& QFileInfo(qEnvironmentVariable("APPIMAGE")).canonicalFilePath() != QFileInfo(HostSystem::OwnDownloadPath()).canonicalFilePath())
+			Out(QStringLiteral("(it puts itself at %1 first)").arg(HostSystem::OwnDownloadPath()));
 		Out(HostSystem::ServiceFile());
 		Out(HostSystem::ServiceDefinition());
 		return 0;
@@ -321,6 +390,20 @@ int main(int argc, char *argv[])
 		(ok ? Out : Err)(message);
 		if(ok && command == QLatin1String("install") && store.LoadApps().isEmpty())
 			Out(QStringLiteral("Next: pair the app. In the app this computer shows up by itself; choose it, then type the PIN it shows (or the one psrpt-host pair shows)."));
+		// Its own download stays where it is: what to delete to remove it all (only its own
+		// folder as a whole, never the folder a downloaded file happens to be in)
+		if(ok && command == QLatin1String("uninstall") && HostSystem::OwnDownload())
+		{
+			QStringList files;
+			const QString place = HostSystem::OwnDownloadPath();
+			if(!place.isEmpty() && QFileInfo::exists(place))
+				files.append(QStringLiteral("\"%1\"").arg(QFileInfo(place).absolutePath()));
+			const QString running = QFileInfo(qEnvironmentVariable("APPIMAGE")).canonicalFilePath();
+			if(!running.isEmpty() && running != QFileInfo(place).canonicalFilePath())
+				files.append(QStringLiteral("\"%1\"").arg(running));
+			files.append(QStringLiteral("\"%1\"").arg(store.Dir()));
+			Out(QStringLiteral("To remove it all: rm -r %1 (the last: its settings and paired apps).").arg(files.join(QLatin1Char(' '))));
+		}
 		return ok ? 0 : 1;
 	}
 	std::fputs(kUsage, command.isEmpty() || command == QLatin1String("help") || command == QLatin1String("--help") ? stdout : stderr);

@@ -8,6 +8,7 @@
 // replace itself. Settings > Updates & logs has the switch for the check.
 
 #include "qmlbackend.h"
+#include "appupdate.h"
 #include "appupdater.h"
 #include "qmlmainwindow.h"
 #include "settings.h"
@@ -73,13 +74,10 @@ void QmlBackend::checkForUpdate()
         // Its files and its notes, for updating from inside the app. Asked of a server on this
         // computer for trying it out, files from that server are followed too, and from no other:
         // the variable cannot point the app at files somewhere else
+        // (the same rule as a game computer's own update, appupdate.h)
         QString also;
-        if (qEnvironmentVariableIsSet("PSRPT_UPDATE_CHECK_URL")) {
-            const QUrl asked(address);
-            const QString host = asked.host();
-            if (host == QLatin1String("127.0.0.1") || host == QLatin1String("localhost") || host == QLatin1String("::1"))
-                also = asked.scheme() + QStringLiteral("://") + asked.authority() + QLatin1Char('/');
-        }
+        if (qEnvironmentVariableIsSet("PSRPT_UPDATE_CHECK_URL"))
+            also = QString::fromStdString(appupdate::TestServerPrefix(address.toStdString()));
         app_updater->SetRelease(update_version, release.value("assets").toArray(), release.value("body").toString(), also);
         qCInfo(chiakiGui) << "Update check: version" << update_version << "is available, this is" << mine.toString();
         emit updateChanged();

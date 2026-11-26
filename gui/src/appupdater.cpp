@@ -108,6 +108,70 @@ bool CanChange(const QString &dir)
 }
 #endif
 
+#ifndef Q_OS_WIN
+/**
+ * The environment for a program started from the running AppImage that is not part of it:
+ * what the AppImage put into it for itself points into the old one.
+ */
+QProcessEnvironment OutsideEnvironment()
+{
+	QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+	const QString appdir = environment.value(QStringLiteral("APPDIR"));
+	if(!appdir.isEmpty())
+	{
+		const QStringList names = environment.keys();
+		for(const QString &name : names)
+		{
+			const QString value = environment.value(name);
+			if(!value.contains(appdir))
+				continue;
+			QStringList kept;
+			const QStringList parts = value.split(QLatin1Char(':'));
+			for(const QString &piece : parts)
+			{
+				if(!piece.contains(appdir))
+					kept.append(piece);
+			}
+			if(kept.isEmpty())
+				environment.remove(name);
+			else
+				environment.insert(name, kept.join(QLatin1Char(':')));
+		}
+	}
+	for(const char *name : { "APPIMAGE", "APPDIR", "ARGV0", "OWD" })
+		environment.remove(QLatin1String(name));
+	return environment;
+}
+
+/** The game computer's systemd user unit (docs/game-computer.md), whether or not it is there. */
+QString HostUnitFile()
+{
+	return QString::fromStdString(appupdate::HostUnitPath(qEnvironmentVariable("XDG_CONFIG_HOME").toStdString(),
+		QDir::homePath().toStdString()));
+}
+
+/** What the unit says, "" if there is none. */
+QString HostUnitText()
+{
+	QFile unit(HostUnitFile());
+	if(!unit.open(QIODevice::ReadOnly))
+		return QString();
+	return QString::fromUtf8(unit.read(64 * 1024));
+}
+
+/** Whether the game computer's service starts from the AppImage at `appimage` (as $APPIMAGE says it, or the file itself). */
+bool HostRunsFrom(const QString &appimage)
+{
+	const QString program = QString::fromStdString(appupdate::UnitProgram(HostUnitText().toStdString()));
+	if(program.isEmpty())
+		return false;
+	if(program == appimage)
+		return true;
+	const QString a = QFileInfo(program).canonicalFilePath(), b = QFileInfo(appimage).canonicalFilePath();
+	return !a.isEmpty() && a == b;
+}
+#endif
+
 #ifdef Q_OS_MACOS
 /** The bundle of the running app ("…/PSRemotePlayTogether.app"), or "" if it does not run from one. */
 QString RunningBundle()
@@ -134,6 +198,33 @@ AppUpdater::AppUpdater(QObject *parent)
 	if(!where.isEmpty() && !version.isEmpty() && QDir(where) == QDir(QCoreApplication::applicationDirPath())
 		&& listed.value(QStringLiteral("DisplayVersion")).toString() != version)
 		listed.setValue(QStringLiteral("DisplayVersion"), version);
+#elif !defined(Q_OS_MACOS)
+	// A game computer's service (docs/game-computer.md) whose unit names an AppImage of the app
+	// that is gone: an update before 0.8.1 removed the old AppImage and left the unit as it was,
+	// so the service would no longer start. It moves to the AppImage that runs now.
+	const QString appimage = qEnvironmentVariable("APPIMAGE");
+	if(!appimage.isEmpty())
+	{
+		const std::string unit = HostUnitText().toStdString();
+		const QString program = QString::fromStdString(appupdate::UnitProgram(unit));
+		if(appupdate::StaleAppUnit(unit, appimage.toStdString(), program.isEmpty() || QFileInfo::exists(program)))
+		{
+			auto *repair = new QProcess(this);
+			repair->setProcessEnvironment(OutsideEnvironment());
+			repair->setProcessChannelMode(QProcess::MergedChannels);
+			repair->setWorkingDirectory(QDir::homePath());
+			connect(repair, &QProcess::finished, repair, [repair, program](int code) {
+				std::fprintf(stderr, "The game computer's service started from %s, which is gone; it moves to this AppImage (%s): %s\n",
+					qPrintable(program), code == 0 ? "done" : "failed", qPrintable(QString::fromLocal8Bit(repair->readAll()).simplified()));
+				repair->deleteLater();
+			});
+			connect(repair, &QProcess::errorOccurred, repair, [repair](QProcess::ProcessError error) {
+				if(error == QProcess::FailedToStart)
+					repair->deleteLater();
+			});
+			repair->start(appimage, { QStringLiteral("psrpt-host"), QStringLiteral("install") });
+		}
+	}
 #endif
 }
 
@@ -654,39 +745,17 @@ bool AppUpdater::InstallAppImage(const QString &file, const QString &current, co
 		return false;
 	}
 	// What the running AppImage put into the environment for itself points into the old one: not for the new one
-	QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-	const QString appdir = environment.value(QStringLiteral("APPDIR"));
-	if(!appdir.isEmpty())
-	{
-		const QStringList names = environment.keys();
-		for(const QString &name : names)
-		{
-			const QString value = environment.value(name);
-			if(!value.contains(appdir))
-				continue;
-			QStringList kept;
-			const QStringList parts = value.split(QLatin1Char(':'));
-			for(const QString &piece : parts)
-			{
-				if(!piece.contains(appdir))
-					kept.append(piece);
-			}
-			if(kept.isEmpty())
-				environment.remove(name);
-			else
-				environment.insert(name, kept.join(QLatin1Char(':')));
-		}
-	}
-	for(const char *name : { "APPIMAGE", "APPDIR", "ARGV0", "OWD" })
-		environment.remove(QLatin1String(name));
+	const QProcessEnvironment environment = OutsideEnvironment();
 
-	// Once this app has closed: the old file goes if the new one has another name, and the new one starts
+	// Once this app has closed: the old file goes if the new one has another name, a game
+	// computer's service that starts from the old one moves to the new one (its unit would
+	// otherwise name a file that is gone), and the new app starts
 	const QString remove = target != now.absoluteFilePath() ? now.absoluteFilePath() : QString();
+	const bool host = HostRunsFrom(current) || HostRunsFrom(now.absoluteFilePath());
 	QProcess start;
 	start.setProgram(QStringLiteral("/bin/sh"));
-	start.setArguments({ QStringLiteral("-c"),
-		QStringLiteral("while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; if [ -n \"$3\" ]; then rm -f \"$3\"; fi; exec \"$2\""),
-		QStringLiteral("sh"), QString::number(pid), target, remove });
+	start.setArguments({ QStringLiteral("-c"), QString::fromStdString(appupdate::AppImageSwapScript()),
+		QStringLiteral("sh"), QString::number(pid), target, remove, host ? QStringLiteral("1") : QStringLiteral("0") });
 	start.setProcessEnvironment(environment);
 	// Not wherever the running AppImage is unpacked to: that goes away with it
 	start.setWorkingDirectory(QFileInfo(target).absolutePath());

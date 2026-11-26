@@ -9064,6 +9064,18 @@ TEST(gc_discovery_text_round_trip)
 	CHECK(back.busy);
 	CHECK(back.busy_with == "Nico's MacBook");
 	CHECK(back.version == "0.8.0");
+	// Says that it updates itself only when it does (0.8.1 on), and an answer without it is as before
+	CHECK(text.find("host-update") == std::string::npos);
+	CHECK(!back.updates);
+	info.updates = true;
+	const std::string updating = GameComputerInfoText(info);
+	CHECK(updating.find("\nhost-update:1\n") != std::string::npos);
+	CHECK(ParseGameComputerInfo(reinterpret_cast<const uint8_t *>(updating.data()), updating.size(), back));
+	CHECK(back.updates && back.version == "0.8.0" && back.name == "Living room PC");
+	// A line a later version may add is passed over, as 0.8.0 passes over host-update
+	const std::string later = updating + "host-something-new:yes\nno colon here\n";
+	CHECK(ParseGameComputerInfo(reinterpret_cast<const uint8_t *>(later.data()), later.size(), back));
+	CHECK(back.updates && back.busy && back.id == info.id);
 
 	// A console's answer (host-type PS5) is not a game computer
 	const std::string console = "HTTP/1.1 200 Ok\nhost-id:" + GameComputerIdToString(info.id)
@@ -9270,6 +9282,86 @@ TEST(gc_lists_what_there_is_to_share)
 	}
 	CHECK(ListGameComputerTargets(rig.Where(), app, paired.key, list, 2000, &error));
 	CHECK(list.empty());
+}
+
+TEST(gc_a_paired_app_asks_it_to_update)
+{
+	GcRig rig;
+	std::atomic<int> asked{0};
+	std::string asked_by;
+	GcUpdateAnswer answer = GcUpdateAnswer::Cannot;
+	std::string text;
+	std::string error;
+	const GameComputerId app = RandomGameComputerId();
+	// Without the service's word: it cannot
+	GcPairOutcome paired = rig.Pair(app);
+	CHECK(paired.result == GcPairResult::Paired);
+	CHECK(AskGameComputerToUpdate(rig.Where(), app, paired.key, answer, text, 2000, &error));
+	CHECK(answer == GcUpdateAnswer::Cannot && !text.empty());
+
+	// A service that updates itself (a new server, as the service makes one at its start)
+	rig.server->Stop();
+	rig.config.on_update_request = [&](const GcPairedApp &from, std::string &words) {
+		asked++;
+		{
+			std::lock_guard<std::mutex> lock(rig.mutex);
+			asked_by = from.name;
+		}
+		words = "once nobody plays";
+		return GcUpdateAnswer::WillUpdate;
+	};
+	rig.server.reset(new GameComputerServer(rig.config));
+	CHECK(rig.server->Start(&error));
+	CHECK(AskGameComputerToUpdate(rig.Where(), app, paired.key, answer, text, 2000, &error));
+	CHECK(answer == GcUpdateAnswer::WillUpdate && text == "once nobody plays");
+	CHECK(asked >= 1);
+	{
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		CHECK(asked_by == "MacBook");
+	}
+
+	// Only a paired app: an unknown one hears that it is not paired, and nothing is asked
+	const int before = asked;
+	CHECK(!AskGameComputerToUpdate(rig.Where(), RandomGameComputerId(), paired.key, answer, text, 1500, &error));
+	CHECK(error == "not paired");
+	// A known app's id with a wrong key is no better
+	Key wrong = paired.key;
+	wrong[0] ^= 1;
+	CHECK(!AskGameComputerToUpdate(rig.Where(), app, wrong, answer, text, 1500, &error));
+	CHECK(error == "not paired");
+	CHECK(asked == before);
+	// A request in the clear, or one passed off as another kind of packet, is not even answered
+	std::vector<uint8_t> payload;
+	{
+		ByteWriter w(payload);
+		w.U8(kGameComputerVersion);
+		HandshakeNonce nonce{};
+		w.Bytes(nonce.data(), nonce.size());
+	}
+	std::vector<uint8_t> packet;
+	CHECK(SealGcHandshake(GcPacket::TargetsAsk, app, DeriveGcHelloKey(paired.key), payload, packet));
+	packet[0] = static_cast<uint8_t>(GcPacket::UpdateAsk);
+	UdpSocket socket;
+	CHECK(socket.OpenFor(rig.Where(), nullptr));
+	socket.SendTo(packet.data(), packet.size(), rig.Where());
+	uint8_t buf[2048];
+	Address from;
+	CHECK(socket.RecvFrom(buf, sizeof(buf), from, 400) <= 0);
+	CHECK(asked == before);
+
+	// A packet it does not know is left unanswered, as 0.8.0 leaves an UpdateAsk: nothing else changes
+	GcRig old_one;
+	GcPairOutcome old_pair = old_one.Pair(app);
+	CHECK(old_pair.result == GcPairResult::Paired);
+	std::vector<uint8_t> unknown;
+	CHECK(SealGcHandshake(static_cast<GcPacket>(0x9F), app, DeriveGcHelloKey(old_pair.key), payload, unknown));
+	UdpSocket other;
+	CHECK(other.OpenFor(old_one.Where(), nullptr));
+	other.SendTo(unknown.data(), unknown.size(), old_one.Where());
+	CHECK(other.RecvFrom(buf, sizeof(buf), from, 400) <= 0);
+	// And it still answers what it knows
+	std::vector<GameComputerTarget> list;
+	CHECK(ListGameComputerTargets(old_one.Where(), app, old_pair.key, list, 2000, &error));
 }
 
 TEST(gc_session_handshake)

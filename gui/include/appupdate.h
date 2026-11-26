@@ -49,6 +49,56 @@ std::string Sha256FromDigest(const std::string &digest);
 std::string AppImageTarget(const std::string &current_path, const std::string &old_version, const std::string &asset_name);
 
 /**
+ * Linux: the step (for sh) that runs once the app has closed. Everything it works on comes as
+ * its arguments, never as part of the script: $1 the app's process, $2 the new AppImage, $3
+ * the old one to remove ("" if the new one took its place), $4 "1" if a game computer's
+ * service (psrpt-host, docs/game-computer.md) starts from the old one: it moves to the new one
+ * (`<new AppImage> psrpt-host install`). Then the new app starts.
+ */
+std::string AppImageSwapScript();
+
+/** The version of a release's tag ("v1.2.3" -> "1.2.3"); "" unless it is a plain version (digits and dots). */
+std::string ReleaseVersion(const std::string &tag);
+
+/** Whether the plain version `a` is newer than `b` ("0.10.0" than "0.9.9"); false if either is not plain. */
+bool NewerVersion(const std::string &a, const std::string &b);
+
+/**
+ * PSRPT_UPDATE_CHECK_URL, for trying an update against a server of one's own: the beginning of
+ * the addresses on that server that are followed too ("http://127.0.0.1:8123/"). Only for a
+ * server on this computer (127.0.0.1, localhost, ::1); "" for any other address.
+ */
+std::string TestServerPrefix(const std::string &check_url);
+
+// ---- the game computer's own download (docs/game-computer.md), for Linux and SteamOS
+
+/**
+ * psrpt-host alone, without the app, as the releases name it: "psrpt-host-<version>-linux-x86_64.AppImage"
+ * (`cpu` as Qt names it: "x86_64", "arm64"). "" where the releases have none.
+ */
+std::string HostAssetName(const std::string &version, const std::string &cpu);
+
+/**
+ * Where the install command (install-psrpt-host.sh) and `psrpt-host install` put it, without a
+ * version in its name so that the service always starts the same file:
+ * `${XDG_DATA_HOME:-$HOME/.local/share}/psrpt-host/psrpt-host.AppImage`. "" without a home.
+ */
+std::string HostAppImagePath(const std::string &xdg_data_home, const std::string &home);
+
+/** psrpt-host's systemd user unit: `${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/psrpt-host.service`. */
+std::string HostUnitPath(const std::string &xdg_config_home, const std::string &home);
+
+/** The program a systemd unit starts: the first word of its ExecStart, without quotes; "" if it has none. */
+std::string UnitProgram(const std::string &unit);
+
+/**
+ * At the app's start, from an AppImage: whether the game computer's unit starts an AppImage of
+ * the app that is gone (`program_exists` false), so that the running one should take its place.
+ * Updates before 0.8.1 removed the old AppImage and left the unit pointing at it.
+ */
+bool StaleAppUnit(const std::string &unit, const std::string &running_appimage, bool program_exists);
+
+/**
  * Windows: the script (for cmd) that puts the new folder of the app in the old one's place
  * once the app has closed, starts the app again, and puts the old folder back if that could
  * not be done. A running program's folder cannot be replaced, so this happens after the app.

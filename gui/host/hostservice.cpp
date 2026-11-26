@@ -2,12 +2,14 @@
 
 #include "hostservice.h"
 #include "hostsystem.h"
+#include "hostupdate.h"
 
 #include "pcsource.h"
 #include "virtualpads.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
+#include <QFileInfo>
 
 #include <algorithm>
 #include <cstdio>
@@ -24,6 +26,12 @@ namespace {
 
 /** How often the game on the shared screen is looked for again. */
 constexpr int kGameCheckMs = 15000;
+/** Its own download looks for a newer version this long after it starts, and then every few hours. */
+constexpr int kFirstUpdateCheckMs = 2 * 60 * 1000;
+/** How often it looks whether its program was replaced, and whether a waiting update can go ahead. */
+constexpr int kRestartCheckMs = 60 * 1000;
+/** Never starts anew sooner than this after it started: a system that starts the old program again would make it go round. */
+constexpr qint64 kRestartNotBeforeSecs = 120;
 
 coplay::GameComputerTarget ToGc(const PcSource::Target &t)
 {
@@ -117,6 +125,9 @@ bool HostService::Start(QString *error)
 	info.system = HostSystem::SystemName().toStdString();
 	info.version = PSRPT_VERSION;
 	info.port = settings.port;
+	// Its own download says that it can update itself, and a paired app may ask it to
+	own_appimage = HostUpdater::OwnAppImage();
+	info.updates = !own_appimage.isEmpty();
 	ReloadApps();
 
 	coplay::GameComputerServerConfig config;
@@ -217,6 +228,23 @@ bool HostService::Start(QString *error)
 		QMetaObject::invokeMethod(this, [this, text]() { EndSession(text); }, Qt::QueuedConnection);
 	};
 	config.on_log = [this](const std::string &line) { Log(QString::fromStdString(line)); };
+	const QString why_not = HostUpdater::WhyNot();
+	config.on_update_request = [this, why_not](const coplay::GcPairedApp &app, std::string &text) {
+		if(own_appimage.isEmpty())
+		{
+			text = why_not.toStdString();
+			return coplay::GcUpdateAnswer::WithTheApp;
+		}
+		const QString name = QString::fromStdString(app.name);
+		QMetaObject::invokeMethod(this, [this, name]() {
+			if(!updater || updater->Working() || !updated_to.isEmpty())
+				return;
+			Log(QStringLiteral("\"%1\" asks for the newest version").arg(name));
+			CheckUpdate(true);
+		}, Qt::QueuedConnection);
+		text = "It looks for the newest version now and puts it in place once nobody plays here.";
+		return coplay::GcUpdateAnswer::WillUpdate;
+	};
 	server = std::make_unique<coplay::GameComputerServer>(config);
 	std::string err;
 	if(!server->Start(&err))
@@ -235,12 +263,32 @@ bool HostService::Start(QString *error)
 	connect(&pin_timer, &QTimer::timeout, this, &HostService::CheckPin);
 	pin_timer.start(1000);
 
+	// What it was started from, to see when that is replaced
+	start_program = HostSystem::OwnProgram();
+	start_identity = HostSystem::FileIdentity(start_program);
+	started = QDateTime::currentDateTimeUtc();
+	connect(&restart_timer, &QTimer::timeout, this, &HostService::CheckRestart);
+	restart_timer.start(kRestartCheckMs);
+	if(!own_appimage.isEmpty())
+	{
+		updater = std::make_unique<HostUpdater>();
+		connect(updater.get(), &HostUpdater::finished, this, &HostService::UpdateFinished);
+		connect(&update_timer, &QTimer::timeout, this, [this]() {
+			update_timer.setInterval(HostUpdater::kEveryHours * 3600 * 1000);
+			CheckUpdate(false);
+		});
+		update_timer.start(kFirstUpdateCheckMs);
+	}
+
 	Log(QStringLiteral("psrpt-host %1: \"%2\" (%3, %4), UDP port %5, %6 paired app(s). Pair an app: psrpt-host pair")
 		.arg(QStringLiteral(PSRPT_VERSION), QString::fromStdString(info.name), QString::fromStdString(info.kind),
 			QString::fromStdString(info.system)).arg(server->Port()).arg(apps.size()));
 	const QString unsupported = PcSource::Unsupported();
 	if(!unsupported.isEmpty())
 		Log(QStringLiteral("Note: %1").arg(unsupported));
+	Log(own_appimage.isEmpty() ? QStringLiteral("Updates: %1").arg(HostUpdater::WhyNot())
+		: settings.updates ? QStringLiteral("Updates: it looks for a newer version every %1 hours and updates itself when nobody plays (psrpt-host set updates off).").arg(HostUpdater::kEveryHours)
+		: QStringLiteral("Updates: switched off (psrpt-host set updates on); psrpt-host update, or an app, still updates it."));
 #ifdef __APPLE__
 	Log(QStringLiteral("Note: no controllers for the players on a Mac (macOS lets programs add game controllers only with a permission Apple gives out itself): they watch."));
 #else
@@ -252,6 +300,9 @@ bool HostService::Start(QString *error)
 
 void HostService::Stop()
 {
+	restart_timer.stop();
+	update_timer.stop();
+	updater.reset();
 	StopCapture();
 	if(server)
 	{
@@ -565,4 +616,78 @@ void HostService::CheckPin()
 		HostSystem::HidePin();
 		pin_shown.clear();
 	}
+}
+
+bool HostService::Busy() const
+{
+	return (server && server->InSession()) || !pin_shown.isEmpty();
+}
+
+void HostService::CheckUpdate(bool asked)
+{
+	// Already in place: it starts anew as that version once nobody plays (CheckRestart)
+	if(!updater || updater->Working() || !updated_to.isEmpty())
+		return;
+	// Switched off: only when an app asks (or psrpt-host update, which does it itself)
+	if(!asked && !store->LoadSettings().updates)
+		return;
+	if(Busy())
+	{
+		// Once nobody plays (CheckRestart looks every minute)
+		update_waits = true;
+		return;
+	}
+	update_waits = false;
+	updater->Check([this]() { return Busy(); });
+}
+
+void HostService::UpdateFinished(int result, const QString &version, const QString &text)
+{
+	Log(QStringLiteral("Update: %1").arg(text));
+	if(result == HostUpdater::Busy)
+		update_waits = true;
+	else if(result == HostUpdater::Updated)
+	{
+		updated_to = version;
+		CheckRestart();
+	}
+}
+
+void HostService::CheckRestart()
+{
+#ifndef _WIN32
+	if(update_waits && !Busy())
+		CheckUpdate(true);
+	if(Busy() || (updater && updater->Working()))
+		return;
+	QString why;
+	const QString installed = HostSystem::InstalledProgram();
+#ifndef __APPLE__
+	// The service starts another program now (the app's update moved it to its new AppImage).
+	// Not on a Mac: launchd keeps the definition it loaded until the next login
+	if(!installed.isEmpty() && installed != start_program
+		&& QFileInfo(installed).canonicalFilePath() != QFileInfo(start_program).canonicalFilePath()
+		&& QFileInfo(installed).isExecutable())
+		why = QStringLiteral("the service starts %1 now").arg(installed);
+#endif
+	// Its program was replaced by a newer one (its own update, or the app's)
+	const QString now = HostSystem::FileIdentity(start_program);
+	if(why.isEmpty() && !now.isEmpty() && now != start_identity)
+		why = QStringLiteral("%1 was replaced by a newer one").arg(start_program);
+	if(why.isEmpty())
+		return;
+	if(!HostSystem::StartedAsService() || installed.isEmpty())
+	{
+		// Started by hand: nothing would start it again
+		if(!told_replaced)
+			Log(QStringLiteral("Note: %1. Start psrpt-host again for the new version.").arg(why));
+		told_replaced = true;
+		return;
+	}
+	if(started.secsTo(QDateTime::currentDateTimeUtc()) < kRestartNotBeforeSecs)
+		return;
+	Log(QStringLiteral("Starting anew, nobody plays: %1.").arg(why));
+	HostSystem::ReloadServiceDefinition();
+	QCoreApplication::exit(HostSystem::kRestartCode);
+#endif
 }

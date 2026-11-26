@@ -321,10 +321,15 @@ add_executable(psrpt-host WIN32
 	host/hoststore.cpp
 	host/hostsystem.h
 	host/hostsystem.cpp
+	host/hostupdate.h
+	host/hostupdate.cpp
+	include/appupdate.h
+	src/appupdate.cpp
 	src/pcdevice.cpp
 )
 target_include_directories(psrpt-host PRIVATE host)
-target_link_libraries(psrpt-host psrpt-pc Qt::Core)
+# Qt Network: its own download on Linux and SteamOS updates itself (host/hostupdate.h)
+target_link_libraries(psrpt-host psrpt-pc Qt::Core Qt::Network)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND Qt6DBus_FOUND)
 	# The PIN as a notification on the desktop (org.freedesktop.Notifications), and the app's
 	# logind inhibitor that keeps the computer awake while an app plays
@@ -341,6 +346,15 @@ elseif(WIN32)
 	target_link_libraries(psrpt-host advapi32 user32)
 endif()
 install(TARGETS psrpt-host RUNTIME DESTINATION bin)
+
+# The PIN over Steam's Game Mode for psrpt-host's own AppImage, which has no app to draw it
+# (pinoverlay.h): the app's own code, with its icon and font, and nothing else of the app.
+# scripts/build-host-appimage.sh puts it next to psrpt-host; the app's packages leave it out.
+if(NOT WIN32)
+	add_executable(psrpt-pin-overlay host/pinoverlay_main.cpp include/pinoverlay.h src/pinoverlay.cpp host/pinoverlay.qrc)
+	target_include_directories(psrpt-pin-overlay PRIVATE include)
+	target_link_libraries(psrpt-pin-overlay Qt::Gui Qt::Svg ${CMAKE_DL_LIBS})
+endif()
 
 if(CHIAKI_ENABLE_CLI)
 	add_definitions(-DCHIAKI_ENABLE_CLI)

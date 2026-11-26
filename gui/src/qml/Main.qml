@@ -271,6 +271,35 @@ Item {
         stack.push(gameComputerShareDialogComponent, {gcId: id, gcName: name, current: current || {}});
     }
 
+    /** The command that installs psrpt-host on its own on Linux and SteamOS (scripts/install-psrpt-host.sh.in). */
+    readonly property string gameComputerInstallCommand: "curl -fsSL https://github.com/Crypto90/PSRemotePlayTogether/releases/latest/download/install-psrpt-host.sh | bash"
+
+    /**
+     * How a game computer older than this app is updated where it does not do it itself: by
+     * its system. `updates`: it updates itself, but this app is not paired with it.
+     */
+    function showGameComputerUpdateHelp(name, system, version, updates) {
+        const older = qsTr("%1 has psrpt-host %2, this app is %3.").arg(name).arg(version || "?").arg(Qt.application.version);
+        let text = older + "\n\n";
+        let command = "";
+        if (updates) {
+            text += qsTr("It updates itself: pair this app with it, and Update here asks it to, once nobody plays on it. Or, on %1 itself, run its update command.").arg(name);
+            command = "~/.local/share/psrpt-host/psrpt-host.AppImage update";
+        } else if (system === "windows") {
+            text += qsTr("Update the app on %1: psrpt-host comes with it, and the app's update stops it and starts the new one.").arg(name);
+        } else if (system === "macos") {
+            text += qsTr("Update the app on %1: psrpt-host comes with it, and moves to the new version once nobody plays on it, at the latest with the next login there.").arg(name);
+        } else {
+            text += qsTr("On %1, open a terminal (on a Steam Deck: Konsole, in Desktop Mode) and run this once. It installs psrpt-host on its own, which updates itself from then on; the pairing stays. (Or update the app there, if psrpt-host came with it.)").arg(name);
+            command = gameComputerInstallCommand;
+        }
+        gameComputerUpdateDialog.title = qsTr("Update %1").arg(name);
+        gameComputerUpdateDialog.text = text;
+        gameComputerUpdateDialog.command = command;
+        gameComputerUpdateDialog.restoreFocusItem = Window.window.activeFocusItem;
+        gameComputerUpdateDialog.open();
+    }
+
     function showSteamShortcutDialog(fromReminder) {
         stack.push(steamShortcutDialogComponent, {fromReminder: fromReminder});
     }
@@ -652,6 +681,10 @@ Item {
         id: confirmDialog
     }
 
+    GameComputerUpdateDialog {
+        id: gameComputerUpdateDialog
+    }
+
     RemindDialog {
         id: remindDialog
     }
@@ -771,6 +804,22 @@ Item {
             // Without the PIN page open (it says so itself): the start page's notice
             if (!(stack.currentItem && stack.currentItem.gcId === id))
                 root.showInfoDialog(qsTr("Pairing"), text);
+        }
+
+        // A game computer's answer to Update on its card
+        function onGameComputerUpdateAnswer(id, name, answer, text) {
+            const entry = Chiaki.hosts.find(h => h.gameComputer && h.gcId === id) || {};
+            if (answer === 1)
+                root.showInfoDialog(qsTr("Updating %1").arg(name),
+                    qsTr("%1 looks for the newest version now and puts it in place once nobody plays on it. Then it starts anew, which takes a moment: its card shows the new version.").arg(name));
+            else if (answer === 2)
+                root.showGameComputerUpdateHelp(name, entry.system || "", entry.version || "", false);
+            else if (answer === -1)
+                root.showInfoDialog(qsTr("Update %1").arg(name), qsTr("%1 does not know this app any more: pair again, then Update.").arg(name));
+            else if (answer === 0)
+                root.showInfoDialog(qsTr("Update %1").arg(name), qsTr("%1 does not answer. Is psrpt-host running there?").arg(name));
+            else
+                root.showInfoDialog(qsTr("Update %1").arg(name), text || qsTr("%1 cannot update itself right now.").arg(name));
         }
 
         function onWakeupStartInitiated() {

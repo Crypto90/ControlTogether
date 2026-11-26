@@ -2,7 +2,8 @@
 
 A **game computer** is a computer that you play on from another one, as if it were a
 PlayStation: a Steam Deck, a Steam Machine, a gaming PC, a mini PC, a laptop, a Mac. It runs
-`psrpt-host`, a small program without a window that comes with the app. The app on your
+`psrpt-host`, a small program without a window that comes with the app (and on SteamOS and
+Linux also as a download of its own, which keeps itself up to date). The app on your
 other computer finds it on your network, pairs with it once with a PIN, and plays on it:
 you see and hear its screen, and your controller is its player 1.
 
@@ -40,19 +41,44 @@ on Windows, Linux or macOS.
 inside the Mac app, and inside the Linux AppImage. `psrpt-host install` makes it start with
 your login from now on, and starts it now.
 
-**Steam Deck / SteamOS** (in Desktop Mode, once):
+On SteamOS and Linux it also comes **on its own**, without the app:
+`psrpt-host-<version>-linux-x86_64.AppImage` (and `…-linux-aarch64.AppImage`), much smaller
+than the app's AppImage (188 MB with everything the app needs). That one keeps itself up to
+date (see [Updates](#updates)).
+
+**Steam Deck / SteamOS** (in Desktop Mode, once): open **Konsole** and run
+
+```bash
+curl -fsSL https://github.com/Crypto90/PSRemotePlayTogether/releases/latest/download/install-psrpt-host.sh | bash
+```
+
+It checks that it is on Linux and which processor it has, downloads psrpt-host's own AppImage
+of the latest release, checks it against the SHA-256 sum written into the script when the
+release was made, keeps it at `~/.local/share/psrpt-host/psrpt-host.AppImage` and runs its
+`install`. Everything is yours alone: no `sudo`, nothing outside your home folder (SteamOS's
+system is read-only anyway). Running the command again updates it; a psrpt-host that started
+from the app's AppImage until then is replaced by it, and the pairings stay. Then go back to
+Game Mode: it keeps running there. Pair your app whenever you like (see [Pairing](#pairing)):
+in Game Mode the PIN shows over the game, in Desktop Mode as a notification.
+
+Its commands are `~/.local/share/psrpt-host/psrpt-host.AppImage COMMAND` (or `psrpt-host
+COMMAND` where `~/.local/bin` is on your `PATH`: the script puts a link there then).
+
+*Or with the app's AppImage*, as before 0.8.1:
 
 1. Download the AppImage from the [releases](https://github.com/Crypto90/PSRemotePlayTogether/releases/latest) into `~/Applications`.
-2. Open **Konsole** and run (with the file name you downloaded):
+2. In **Konsole** (with the file name you downloaded):
    ```bash
    chmod +x ~/Applications/PSRemotePlayTogether-*.AppImage
    ~/Applications/PSRemotePlayTogether-*.AppImage psrpt-host install
    ```
-3. Go back to Game Mode: it keeps running there. Pair your app whenever you like (see
-   [Pairing](#pairing)): in Game Mode the PIN shows over the game, in Desktop Mode as a
-   notification.
 
-**Linux:** the same with the AppImage. It installs a systemd user unit
+*Or psrpt-host's own AppImage by hand*: download `psrpt-host-<version>-linux-<cpu>.AppImage`,
+`chmod +x` it and run it with `install`. It puts a copy of itself at
+`~/.local/share/psrpt-host/psrpt-host.AppImage`, which the service starts; the downloaded
+file can go.
+
+**Linux:** the same, with the command or an AppImage. It installs a systemd user unit
 (`~/.config/systemd/user/psrpt-host.service`); its log is `journalctl --user -u psrpt-host`.
 
 **Windows:** install the app (or unzip it), then in a Command Prompt:
@@ -78,8 +104,33 @@ is `~/Library/Logs/psrpt-host.log`. The first time something is shared, macOS as
 Screen Recording permission for `psrpt-host`.
 
 `psrpt-host install --print` only shows what it would write, and where, without installing
-anything. After the app was updated, `psrpt-host install` once more starts the new version
-(Windows does this by itself).
+anything. If an app plays on it while you run `install`, the session goes on: the running one
+changes to the new version once nobody plays on it.
+
+### Updates
+
+The app on your other computer shows a game computer whose psrpt-host is older than the app
+with **Update available** on its card. **Update** there asks one that updates itself to do so;
+for any other it says how.
+
+- **psrpt-host's own AppImage** (SteamOS, Linux) updates itself. A few minutes after it starts
+  and then every 6 hours it asks GitHub for the latest release, by the same rules as the app's
+  own update: only the project's release files, over https, and only a file whose SHA-256 is the
+  one the release gives (GitHub's digest of it and the `.sha256` next to it). It downloads its
+  own file, never while an app plays on it, puts it in its place in one step and starts anew,
+  which takes a few seconds, again only when nobody plays. `psrpt-host update` does it now (the
+  running service then starts anew within a few minutes, once nobody plays),
+  `psrpt-host set updates off` stops it doing it by itself (`on` again); **Update** in the app
+  and `psrpt-host update` still work then.
+- **With the app's AppImage** the app's own update brings the new psrpt-host: the update moves
+  the service to the new AppImage (its unit says the new file) and starts it anew, not while an
+  app plays on it. (Before 0.8.1, an update removed the old AppImage and left the unit pointing at
+  it, so the game computer no longer started; the app of 0.8.1 repairs such a unit when it
+  starts.) Or switch to psrpt-host's own AppImage with the command above.
+- **Windows:** the app's update and the installer stop psrpt-host and start the new one.
+- **macOS:** after the app's update, psrpt-host notices that its program was replaced and starts
+  anew as the new version once nobody plays on it (launchd starts it again). A psrpt-host of 0.8.0
+  does not know that yet: it changes with the next login, or with `psrpt-host install` once more.
 
 ## Pairing
 
@@ -163,10 +214,14 @@ only, it does not matter: every connected controller plays player 1 in most of t
 | `psrpt-host set name NAME` | the name the apps show (nothing: the computer's own) |
 | `psrpt-host set kind KIND` | its drawing: `steamdeck`, `steammachine`, `tower`, `minipc`, `laptop`, `macmini`, `macbook` (nothing: found by itself) |
 | `psrpt-host set port PORT` | the UDP port |
+| `psrpt-host set updates on` / `off` | whether its own AppImage updates itself (on unless switched off; [Updates](#updates)) |
+| `psrpt-host update` | looks for a newer version now and puts it in place (its own AppImage only); the service starts anew as it once nobody plays |
 | `psrpt-host targets` | the windows and screens it can share |
 | `psrpt-host run [--verbose]` | the service itself in this window (what install starts); `--verbose` logs what each player presses |
 
-From the AppImage, every command is `PSRemotePlayTogether-….AppImage psrpt-host COMMAND`.
+From the app's AppImage, every command is `PSRemotePlayTogether-….AppImage psrpt-host COMMAND`;
+from its own, `~/.local/share/psrpt-host/psrpt-host.AppImage COMMAND` (the `psrpt-host` in
+between works there too).
 
 Its settings and the paired apps are in `~/.config/psrpt-host` (Linux), `~/Library/Application
 Support/psrpt-host` (macOS) or `%APPDATA%\psrpt-host` (Windows), readable only by you.
@@ -177,9 +232,12 @@ Support/psrpt-host` (macOS) or `%APPDATA%\psrpt-host` (Windows), readable only b
 psrpt-host uninstall
 ```
 
-(from the AppImage: `….AppImage psrpt-host uninstall`; on Windows `psrpt-host.exe uninstall`.)
+(from the app's AppImage: `….AppImage psrpt-host uninstall`; from its own:
+`~/.local/share/psrpt-host/psrpt-host.AppImage uninstall`; on Windows `psrpt-host.exe uninstall`.)
 It stops, and no longer starts with your login. Uninstalling the app on Windows does the same.
-To forget the paired apps too, delete its settings folder (above).
+psrpt-host's own AppImage stays where it is until you delete it: `rm -r ~/.local/share/psrpt-host`
+(and `rm ~/.local/bin/psrpt-host` if the install command made that link). To forget the paired
+apps too, delete its settings folder (above).
 
 ## When something does not work
 
@@ -206,6 +264,22 @@ command-line client all four players arrived. An app that goes quiet ends its se
 The protocol (finding, pairing, the session, loss of packets, taking over, removing an app)
 is covered by the library's tests on every system the CI builds.
 
+Tried for 0.8.1 (2026-11-26), on a Mac and in Linux containers, not yet on a Steam Deck:
+the install command in Alpine Linux (busybox `sh` with `wget`, and `bash` with `curl`) against
+a local server standing in for GitHub, with stand-ins for the AppImages: a fresh install, again
+(nothing downloaded), the next release, a file whose sum is wrong (thrown away, the old one
+stays), a missing file, both processors, as root (refused), `~/.local/bin` on the `PATH`, and the
+script cut short (nothing runs). psrpt-host's `install` on Linux (Debian, with a stand-in for
+`systemctl`): its own AppImage from Downloads (copied to its place, the unit starts that), from
+its place, the app's AppImage under a name with a space and a `%`. The app's step after its
+update, under `dash`. psrpt-host updating itself, on the Mac with a made-up AppImage and a local
+server: the update, a wrong digest, a wrong `.sha256`, no sum, the same version, a pre-release,
+a file on another server (all refused); asked by a paired app (an unpaired one is turned away);
+a request during a session waits for its end; a session of three minutes was not interrupted,
+and the service started anew (exit 75, as for launchd) within a minute after it. psrpt-host's own
+AppImage itself is built by the CI only: what is in it, its size, and the PIN over Game Mode
+from it are proven there and on a Deck.
+
 Not tried yet: a real **Steam Deck** (Game Mode's gamescope picture, Desktop Mode's screen
 sharing, uinput there, the player order, whether Game Mode's own sleep respects the inhibitor,
 the PIN over Game Mode: its window and its mark were checked on an X server, not under gamescope), **SteamOS** on a Steam Machine, a real **Windows** PC (capture,
@@ -219,8 +293,21 @@ real network. Please report how it goes.
   (discovery text on UDP like a PS5's, CPace pairing, a Hello sealed with a key from the pair
   key, then co-play's video fragments with Nack and key frame requests, Opus sound, up to four
   controllers, the motors and the game in a status every second). Tests: `coplay-tests gc_`.
+- Updates (0.8.1): a game computer that updates itself says `host-update:1` in its discovery
+  text; a paired app asks it with `UpdateAsk` (0x96, sealed with the hello key like a
+  `TargetsAsk`), answered by `UpdateReply` (0x97, sealed with the welcome key). The protocol's
+  version stays 1: an app of 0.8.0 passes over the line it does not know, and a game computer of
+  0.8.0 leaves the packet unanswered (the app only sends it to one that says `host-update:1`). A
+  recorded `UpdateAsk` sent again only makes the game computer look for an update.
 - Without the app: `coplay-sim gc-find`, `coplay-sim gc-pair ADDRESS`, `coplay-sim gc-play
-  ADDRESS --app-id … --key … --pads 4 --press`.
+  ADDRESS --app-id … --key … --pads 4 --press`, `coplay-sim gc-update ADDRESS --app-id … --key …`.
+- psrpt-host's own AppImage: `scripts/build-host-appimage.sh` (psrpt-host and
+  `psrpt-pin-overlay`, the PIN's card for Game Mode from the app's own code, with Qt Gui and the
+  xcb platform), built and checked by `scripts/ci/build-linux.sh`. The install command's script
+  is `scripts/install-psrpt-host.sh.in`, which `scripts/ci/host-installer.sh` fills in for each
+  release. The update itself: `gui/host/hostupdate.cpp`, with the rules of the app's update in
+  `gui/src/appupdate.cpp` (tests: `test/appupdate.cpp`). Trying it: `PSRPT_UPDATE_CHECK_URL`
+  pointing at a server on this computer, as for the app (docs/releasing.md).
 - The service: `gui/host/` (`psrpt-host`). It reuses the app's "This computer" source
   ([pc-source.md](pc-source.md)): the capture code is a library (`psrpt-pc`) that both link.
 - The app's side: `gui/src/streamsession_gc.cpp` (a "This computer" session whose capture is

@@ -220,6 +220,11 @@ jobs:
           path: release-files
           merge-multiple: true
 
+      - name: Write the install command's script
+        # install-psrpt-host.sh, for "curl … | bash" on SteamOS and Linux (docs/game-computer.md),
+        # with this release's version and the sums of psrpt-host's own AppImages in it
+        run: scripts/ci/host-installer.sh "${GITHUB_REF_NAME#v}" release-files
+
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}

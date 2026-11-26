@@ -1,0 +1,95 @@
+#!/bin/bash
+# psrpt-host's own AppImage (docs/game-computer.md): the game computer alone, for a Steam Deck,
+# a Steam Machine or any Linux computer, without the app (no Qt Quick, no WebEngine, no FFmpeg
+# libraries of the app's own). What is in it:
+#
+#   usr/bin/psrpt-host          the service and its commands (Qt Core, D-Bus, Network)
+#   usr/bin/psrpt-pin-overlay   the PIN over Steam's Game Mode (Qt Gui with the xcb platform),
+#                               which the app's AppImage draws with the app's own program
+#   AppRun                      every argument goes to psrpt-host: "… install", "… pair";
+#                               "… psrpt-host install" works too, as with the app's AppImage
+#
+# Run by scripts/ci/build-linux.sh after scripts/build-appimage.sh, which built both programs
+# (build_appimage/gui) and fetched linuxdeploy and its Qt plugin (appimage/). Result:
+# appimage/psrpt-host.AppImage.
+#
+#   scripts/build-host-appimage.sh [APPDIR]
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+ROOT="$PWD"
+
+appdir="${1:-$ROOT/appimage/host-appdir}"
+ARCH="$(uname -m)"
+if [ "$ARCH" = "aarch64" ]; then
+	GCC_STRING="gcc_arm64"
+else
+	GCC_STRING="gcc_64"
+fi
+# The Qt the programs were built against, as build-appimage.sh finds it
+QT_DIR="$(find "${QT_PATH:?}" -maxdepth 1 -type d -name "${QT_VERSION:?}")"
+export PATH="$QT_DIR/$GCC_STRING/bin:$PATH"
+export LD_LIBRARY_PATH="$QT_DIR/$GCC_STRING/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
+for program in psrpt-host psrpt-pin-overlay; do
+	if [ ! -x "build_appimage/gui/$program" ]; then
+		echo "build_appimage/gui/$program is missing: run scripts/build-appimage.sh first" >&2
+		exit 1
+	fi
+done
+for tool in linuxdeploy linuxdeploy-plugin-qt; do
+	if [ ! -x "appimage/$tool-$ARCH.AppImage" ]; then
+		echo "appimage/$tool-$ARCH.AppImage is missing: run scripts/build-appimage.sh first" >&2
+		exit 1
+	fi
+done
+
+rm -rf "$appdir"
+mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications"
+install -m 755 build_appimage/gui/psrpt-host build_appimage/gui/psrpt-pin-overlay "$appdir/usr/bin/"
+
+# AppImages need a desktop entry and an icon; it is no app to start from a menu
+cat > "$appdir/usr/share/applications/psrpt-host.desktop" <<'DESKTOP'
+[Desktop Entry]
+Type=Application
+Name=psrpt-host
+Comment=This computer as a game computer for PSRemotePlayTogether
+Exec=psrpt-host
+Icon=psrpt-host
+Terminal=true
+NoDisplay=true
+Categories=Game;
+DESKTOP
+cp gui/res/ui/app-icon.svg appimage/psrpt-host.svg
+
+cat > appimage/psrpt-host-AppRun <<'APPRUN'
+#!/bin/sh
+# psrpt-host's own AppImage (docs/game-computer.md): every argument goes to psrpt-host
+here="${APPDIR:-$(dirname "$(readlink -f "$0")")}"
+case "${1:-}" in
+	# The app's AppImage takes "psrpt-host COMMAND": the same here, for whoever is used to it
+	psrpt-host) shift ;;
+	# The PIN over Steam's Game Mode, which psrpt-host starts (pinoverlay.h)
+	--gamescope-pin) exec "$here/usr/bin/psrpt-pin-overlay" "$@" ;;
+esac
+exec "$here/usr/bin/psrpt-host" "$@"
+APPRUN
+chmod 755 appimage/psrpt-host-AppRun
+
+cd appimage
+# Only what the two programs need: the xcb platform for the PIN's window, and the offscreen one,
+# with which the build checks that the PIN's card draws with the libraries in the AppImage
+export EXTRA_PLATFORM_PLUGINS="libqoffscreen.so"
+unset EXTRA_QT_MODULES QML_SOURCES_PATHS
+LDAI_OUTPUT="psrpt-host-$ARCH.AppImage" ./linuxdeploy-"$ARCH".AppImage \
+	--appdir="$appdir" \
+	-e "$appdir/usr/bin/psrpt-host" \
+	-e "$appdir/usr/bin/psrpt-pin-overlay" \
+	-d "$appdir/usr/share/applications/psrpt-host.desktop" \
+	-i psrpt-host.svg \
+	--custom-apprun=psrpt-host-AppRun \
+	--plugin qt \
+	--exclude-library='libva*' \
+	--exclude-library='libvulkan*' \
+	--output appimage
+mv "psrpt-host-$ARCH.AppImage" psrpt-host.AppImage
+ls -l psrpt-host.AppImage

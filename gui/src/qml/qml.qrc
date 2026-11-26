@@ -66,6 +66,7 @@
     <file>ConsolePinDialog.qml</file>
     <file>GameComputerPairDialog.qml</file>
     <file>GameComputerShareDialog.qml</file>
+    <file>GameComputerUpdateDialog.qml</file>
     <file>PSNLoginDialog.qml</file>
     <file>PSNTokenDialog.qml</file>
     <file>ControllerMappingDialog.qml</file>
