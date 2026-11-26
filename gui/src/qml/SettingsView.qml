@@ -50,6 +50,7 @@ DialogView {
         { key: "vieweractions", group: qsTr("Play Together"), title: qsTr("Viewer actions"), icon: "gamepad", file: "ViewerActionsPage.qml" },
         { key: "twitch_elements", group: qsTr("Play Together"), title: qsTr("Twitch elements"), icon: "tv", file: "TwitchElementsPage.qml" },
         { key: "network", group: qsTr("Play Together"), title: qsTr("Network & invites"), icon: "globe", file: "NetworkPage.qml" },
+        { key: "gamecomputer", group: qsTr("Play Together"), title: qsTr("Game computer"), icon: "console", file: "GameComputerPage.qml" },
         { key: "consoles", group: qsTr("Consoles"), title: qsTr("Your consoles"), icon: "console", file: "ConsolesPage.qml" },
         { key: "psn", group: qsTr("Consoles"), title: qsTr("Away from home (PSN)"), icon: "cloud", file: "PsnPage.qml" },
         { key: "sets", group: qsTr("App"), title: qsTr("Setting sets"), icon: "copies", file: "SetsPage.qml" },

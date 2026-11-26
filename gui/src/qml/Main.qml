@@ -300,6 +300,25 @@ Item {
         gameComputerUpdateDialog.open();
     }
 
+    /**
+     * How another computer becomes a game computer (docs/game-computer.md): from the start page's
+     * search card and the card of a computer where the app is open but is no game computer.
+     * `name`: that computer's name, or "" for any.
+     */
+    function showGameComputerHowTo(name) {
+        const there = name ? name : qsTr("your Steam Deck or PC");
+        let text = qsTr("Play its games from here, like a console's, also with friends: make %1 a game computer.").arg(there) + "\n\n"
+            + qsTr("1. Open PSRemotePlayTogether on %1 (on a Steam Deck: in Desktop Mode).").arg(there) + "\n"
+            + qsTr("2. Settings › Game computer: switch on Use this computer as a game computer.") + "\n"
+            + qsTr("3. It shows up here by itself. Choose Pair, and type the PIN it shows.") + "\n\n"
+            + qsTr("No app there? On SteamOS and Linux this one command in a terminal (on a Steam Deck: Konsole) does it, without the app. On Windows and a Mac, install the app there: the game computer comes with it.");
+        gameComputerUpdateDialog.title = name ? qsTr("Make %1 a game computer").arg(name) : qsTr("Play on your Steam Deck or PC");
+        gameComputerUpdateDialog.text = text;
+        gameComputerUpdateDialog.command = gameComputerInstallCommand;
+        gameComputerUpdateDialog.restoreFocusItem = Window.window.activeFocusItem;
+        gameComputerUpdateDialog.open();
+    }
+
     function showSteamShortcutDialog(fromReminder) {
         stack.push(steamShortcutDialogComponent, {fromReminder: fromReminder});
     }

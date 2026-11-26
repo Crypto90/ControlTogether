@@ -1210,6 +1210,149 @@ Pane {
                     }
                 }
 
+                // This computer could be the one with the games: once, on SteamOS, Windows and Linux
+                // (GameComputerSetup::showHint); Not now or the switch take it away for good
+                Rectangle {
+                    Layout.fillWidth: true
+                    visible: !!Chiaki.thisComputer && Chiaki.thisComputer.showHint
+                    implicitHeight: hintRow.implicitHeight + 32
+                    radius: 18
+                    color: Qt.rgba(140 / 255, 82 / 255, 255 / 255, 0.10)
+                    border.width: 1
+                    border.color: Qt.rgba(140 / 255, 82 / 255, 255 / 255, 0.45)
+
+                    RowLayout {
+                        id: hintRow
+                        anchors {
+                            left: parent.left
+                            right: parent.right
+                            verticalCenter: parent.verticalCenter
+                            leftMargin: 18
+                            rightMargin: 16
+                        }
+                        spacing: 14
+
+                        C.Icon {
+                            Layout.alignment: Qt.AlignTop
+                            Layout.topMargin: 2
+                            iconName: "console"
+                            size: 22
+                            color: C.Theme.headingSoft
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 4
+
+                            Label {
+                                Layout.fillWidth: true
+                                wrapMode: Text.WordWrap
+                                font.pixelSize: 15
+                                font.weight: Font.ExtraBold
+                                color: C.Theme.text
+                                text: qsTr("Play on this computer from your other devices?")
+                            }
+
+                            Label {
+                                Layout.fillWidth: true
+                                wrapMode: Text.WordWrap
+                                font.pixelSize: 13
+                                lineHeight: 1.15
+                                color: C.Theme.textSoft
+                                text: qsTr("Make it a game computer: your other computers play its games like a console's, also with friends. It runs in the background, also when this app is closed.")
+                            }
+                        }
+
+                        PageButton {
+                            Layout.alignment: Qt.AlignVCenter
+                            small: true
+                            kind: "primary"
+                            iconName: "console"
+                            text: qsTr("Switch on")
+                            enabled: !Chiaki.thisComputer.busy
+                            onClicked: {
+                                Chiaki.thisComputer.setEnabled(true);
+                                root.showSettingsDialog("gamecomputer");
+                            }
+                        }
+
+                        PageButton {
+                            Layout.alignment: Qt.AlignVCenter
+                            small: true
+                            text: qsTr("Not now")
+                            onClicked: Chiaki.thisComputer.dismissHint()
+                        }
+                    }
+                }
+
+                // Computers where the app is open but which are no game computers (yet): what to do there
+                Repeater {
+                    model: Chiaki.openApps || []
+
+                    Rectangle {
+                        id: openAppCard
+                        required property var modelData
+                        Layout.fillWidth: true
+                        implicitHeight: openAppRow.implicitHeight + 32
+                        radius: 18
+                        color: Qt.rgba(1, 1, 1, 0.03)
+                        border.width: 1
+                        border.color: Qt.rgba(1, 1, 1, 0.12)
+
+                        RowLayout {
+                            id: openAppRow
+                            anchors {
+                                left: parent.left
+                                right: parent.right
+                                verticalCenter: parent.verticalCenter
+                                leftMargin: 18
+                                rightMargin: 16
+                            }
+                            spacing: 14
+
+                            C.Icon {
+                                Layout.alignment: Qt.AlignTop
+                                Layout.topMargin: 2
+                                iconName: "console"
+                                size: 22
+                                color: C.Theme.textSoft
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 4
+
+                                Label {
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.WordWrap
+                                    textFormat: Text.PlainText
+                                    font.pixelSize: 15
+                                    font.weight: Font.ExtraBold
+                                    color: C.Theme.text
+                                    text: qsTr("%1 has PSRemotePlayTogether open").arg(openAppCard.modelData.name || openAppCard.modelData.address)
+                                }
+
+                                Label {
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.WordWrap
+                                    font.pixelSize: 13
+                                    lineHeight: 1.15
+                                    color: C.Theme.textSoft
+                                    text: qsTr("But it is no game computer yet. To play on it from here, switch it on there: Settings › Game computer. Then it shows up here, ready to pair.")
+                                }
+                            }
+
+                            PageButton {
+                                Layout.alignment: Qt.AlignVCenter
+                                small: true
+                                iconName: "info"
+                                text: qsTr("How")
+                                onClicked: root.showGameComputerHowTo(openAppCard.modelData.name || "")
+                            }
+                        }
+                    }
+                }
+
                 GridLayout {
                     Layout.fillWidth: true
                     columns: consolePane.wide && consolePane.shownConsoles > 1 ? 2 : 1
@@ -1642,6 +1785,13 @@ Pane {
                                 iconName: "search"
                                 text: qsTr("Search this network")
                                 onClicked: Chiaki.discoveryEnabled = true
+                            }
+
+                            // A computer as the console: how one becomes a game computer
+                            PageButton {
+                                iconName: "console"
+                                text: qsTr("Play on your Steam Deck or PC")
+                                onClicked: root.showGameComputerHowTo("")
                             }
                         }
 
