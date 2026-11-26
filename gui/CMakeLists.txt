@@ -60,6 +60,10 @@ set(SOURCE_FILES
 	src/sessionautomation.cpp
 	include/supporterlinks.h
 	src/supporterlinks.cpp
+	include/skins.h
+	src/skins.cpp
+	include/skinprovider.h
+	src/skinprovider.cpp
 	include/scenepacks.h
 	src/scenepacks.cpp
 	include/qmlcontroller.h
