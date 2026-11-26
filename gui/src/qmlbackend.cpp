@@ -3,6 +3,7 @@
 #include "livescenes.h"
 #include "livealerts.h"
 #include "devicecheck.h"
+#include "gamecomputersetup.h"
 #include "keymouse.h"
 #include "appupdater.h"
 #include "macpermissions.h"
@@ -455,6 +456,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     connect(twitch, &TwitchClient::Event, viewer_actions, &ViewerActions::OnTwitchEvent);
     connect(this, &QmlBackend::sessionChanged, viewer_actions, &ViewerActions::SetSession);
     device_check = new DeviceCheck(settings, this);
+    this_computer = new GameComputerSetup(this);
     permissions = new MacPermissions(&discovery_manager, this);
     intro_sound = new IntroSound(settings, this);
     // Friends belong to the player, not to a setting set: one folder for all of them. Their

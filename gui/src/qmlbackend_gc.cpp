@@ -6,6 +6,7 @@
 #include "qmlbackend.h"
 #include "appupdate.h"
 #include "discoverymanager.h"
+#include "gamecomputersetup.h"
 #include "qmlmainwindow.h"
 #include "settings.h"
 #include "streamsession.h"
@@ -113,6 +114,9 @@ QVariantList QmlBackend::gameComputerHosts() const
 	};
 	for(const QVariantMap &f : found)
 	{
+		// An app open on a computer that is no game computer (0.8.1): openApps(), not a card of its own
+		if(f.value(QStringLiteral("openApp")).toBool())
+			continue;
 		const QString id = f.value(QStringLiteral("id")).toString();
 		listed.insert(id);
 		out.append(entry(id, f, FindById(stored, id)));
@@ -131,10 +135,29 @@ QVariantList QmlBackend::gameComputerHosts() const
 	return out;
 }
 
+QVariantList QmlBackend::openApps() const
+{
+	QVariantList out;
+	const QString own = GameComputerSetup::OpenAppId();
+	for(const QVariantMap &f : discovery_manager.GetGameComputers())
+	{
+		// Not this app itself, answering on this computer
+		if(!f.value(QStringLiteral("openApp")).toBool() || f.value(QStringLiteral("id")).toString() == own)
+			continue;
+		QVariantMap m;
+		for(const char *key : { "id", "name", "kind", "system", "address", "version" })
+			m[QString::fromLatin1(key)] = f.value(QString::fromLatin1(key));
+		out.append(m);
+	}
+	return out;
+}
+
 bool QmlBackend::isGameComputerAddress(const QString &address) const
 {
 	for(const QVariantMap &f : discovery_manager.GetGameComputers())
 	{
+		if(f.value(QStringLiteral("openApp")).toBool())
+			continue;
 		if(f.value(QStringLiteral("address")).toString() == address || f.value(QStringLiteral("asked")).toString() == address)
 			return true;
 	}

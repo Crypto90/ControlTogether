@@ -14,6 +14,9 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QPair>
 #include <QThread>
 
@@ -52,6 +55,7 @@ const char kUsage[] =
 	"  psrpt-host apps              the paired apps\n"
 	"  psrpt-host apps remove WHICH remove one (its number in the list, or its name)\n"
 	"  psrpt-host status            whether it runs, and how it is set\n"
+	"  psrpt-host status --json     the same for the app's Settings › Game computer\n"
 	"  psrpt-host set name NAME     the name the apps show (empty: the computer's own)\n"
 	"  psrpt-host set kind KIND     its picture: steamdeck, steammachine, tower, minipc, laptop, macmini, macbook\n"
 	"  psrpt-host set port PORT     the UDP port (9413)\n"
@@ -187,6 +191,54 @@ int Apps(HostStore &store, const QStringList &args)
 	int i = 1;
 	for(const HostStore::App &a : apps)
 		Out(QStringLiteral("%1. %2  (paired %3, last played %4)").arg(i++).arg(a.name, Ago(a.paired), Ago(a.last_seen)));
+	return 0;
+}
+
+/**
+ * What `status` says, for the app (Settings › Game computer, gui/src/gamecomputersetup.cpp): one
+ * JSON object on one line. Keys are only ever added; the app passes over the ones it does not know.
+ */
+int StatusJson(HostStore &store)
+{
+	const HostStore::Settings s = store.LoadSettings();
+	QJsonObject o;
+	o[QStringLiteral("version")] = QStringLiteral(PSRPT_VERSION);
+	o[QStringLiteral("runs")] = store.RunningPid() != 0;
+	o[QStringLiteral("installed")] = HostSystem::ServiceInstalled();
+	o[QStringLiteral("serviceFile")] = HostSystem::ServiceFile();
+	o[QStringLiteral("installedProgram")] = HostSystem::InstalledProgram();
+	o[QStringLiteral("ownDownloadPath")] = HostSystem::OwnDownloadPath();
+	o[QStringLiteral("name")] = s.name.isEmpty() ? HostSystem::ComputerName() : s.name;
+	o[QStringLiteral("kind")] = s.kind.isEmpty() ? HostSystem::DetectKind() : s.kind;
+	o[QStringLiteral("system")] = HostSystem::SystemName();
+	o[QStringLiteral("port")] = static_cast<int>(s.port);
+	const bool updates_itself = !HostUpdater::OwnAppImage().isEmpty();
+	o[QStringLiteral("updatesItself")] = updates_itself;
+	o[QStringLiteral("updates")] = s.updates;
+	o[QStringLiteral("updatesWhyNot")] = updates_itself ? QString() : HostUpdater::WhyNot();
+	QJsonArray apps;
+	for(const HostStore::App &a : store.LoadApps())
+	{
+		apps.append(QJsonObject{
+			{ QStringLiteral("name"), a.name },
+			{ QStringLiteral("paired"), a.paired.toString(Qt::ISODate) },
+			{ QStringLiteral("lastSeen"), a.last_seen.isValid() ? a.last_seen.toString(Qt::ISODate) : QString() },
+		});
+	}
+	o[QStringLiteral("apps")] = apps;
+	o[QStringLiteral("picture")] = PcSource::Unsupported();
+#ifdef __APPLE__
+	o[QStringLiteral("controllers")] = QStringLiteral("none on a Mac (macOS lets programs add game controllers only with a permission Apple gives out itself): the players watch");
+	o[QStringLiteral("controllersOnMac")] = true;
+#else
+	o[QStringLiteral("controllers")] = VirtualPads::Problem();
+	o[QStringLiteral("controllersFix")] = VirtualPads::FixCommand();
+	o[QStringLiteral("controllersDriver")] = VirtualPads::DriverUrl();
+#endif
+	o[QStringLiteral("dir")] = store.Dir();
+	std::fputs(QJsonDocument(o).toJson(QJsonDocument::Compact).constData(), stdout);
+	std::fputs("\n", stdout);
+	std::fflush(stdout);
 	return 0;
 }
 
@@ -365,7 +417,7 @@ int main(int argc, char *argv[])
 	if(command == QLatin1String("apps"))
 		return Apps(store, args);
 	if(command == QLatin1String("status"))
-		return Status(store);
+		return args.contains(QStringLiteral("--json")) ? StatusJson(store) : Status(store);
 	if(command == QLatin1String("set"))
 		return Set(store, args);
 	if(command == QLatin1String("targets"))

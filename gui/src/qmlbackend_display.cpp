@@ -5,6 +5,7 @@
 
 #include "qmlbackend.h"
 #include "friends.h"
+#include "gamecomputersetup.h"
 #include <QApplication>
 #include <QBuffer>
 #include <QDate>
@@ -195,6 +196,11 @@ QObject *QmlBackend::viewerActionsObject() const
 QObject *QmlBackend::deviceCheckObject() const
 {
     return device_check;
+}
+
+QObject *QmlBackend::thisComputerObject() const
+{
+    return this_computer;
 }
 
 QObject *QmlBackend::permissionsObject() const
