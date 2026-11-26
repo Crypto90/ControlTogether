@@ -1091,7 +1091,6 @@ Item {
 
                 Connect.DotPulse {
                     Layout.alignment: Qt.AlignVCenter
-                    dot: 4.5
                     running: reconnectBanner.visible
                 }
 

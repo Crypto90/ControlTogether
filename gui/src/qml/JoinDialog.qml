@@ -8,6 +8,7 @@ import QtQuick.Shapes
 import org.streetpea.chiaking
 
 import "controls" as C
+import "connect" as Connect
 
 // Join: a friend's session with the invite they sent, or a public room from the list,
 // both on one page: the invite sits in the title bar like an address, the rooms below.
@@ -680,12 +681,9 @@ FocusScope {
                     }
                     spacing: 12
 
-                    BusyIndicator {
-                        Layout.preferredWidth: 22
-                        Layout.preferredHeight: 22
-                        padding: 0
+                    Connect.DotPulse {
+                        Layout.alignment: Qt.AlignVCenter
                         running: inviteWaiting.visible
-                        Material.accent: C.Theme.wait
                     }
 
                     Text {
@@ -1976,12 +1974,9 @@ FocusScope {
                                 }
                                 spacing: 12
 
-                                BusyIndicator {
-                                    Layout.preferredWidth: 22
-                                    Layout.preferredHeight: 22
-                                    padding: 0
+                                Connect.DotPulse {
+                                    Layout.alignment: Qt.AlignVCenter
                                     running: roomCard.joiningHere
-                                    Material.accent: C.Theme.wait
                                 }
 
                                 ColumnLayout {
