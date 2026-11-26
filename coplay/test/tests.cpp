@@ -2373,12 +2373,15 @@ TEST(net_turns_go_round_on_a_clock)
 	h.host->SetTurnLength(500);
 	h.host->PauseTurns(true);
 	CHECK(WaitFor([&] { return (GuestControl(a).flags & kControlPaused) != 0; }, 1000));
+	// What was left when it stopped: a slow computer (Wine on CI) lets a few ms run before the pause
+	const uint32_t paused_left = h.host->Control().left_ms;
+	CHECK(paused_left > 300 && paused_left <= 500);
 	std::this_thread::sleep_for(std::chrono::milliseconds(800));
 	c = h.host->Control();
-	CHECK(c.holder == 0 && c.left_ms == 500);
+	CHECK(c.holder == 0 && c.left_ms == paused_left);
 	// More time, while it stands and while it runs
 	h.host->ExtendTurn(1000);
-	CHECK(h.host->Control().left_ms == 1500);
+	CHECK(h.host->Control().left_ms == paused_left + 1000);
 	h.host->PauseTurns(false);
 	std::this_thread::sleep_for(std::chrono::milliseconds(700));
 	CHECK(h.host->Control().holder == 0);
