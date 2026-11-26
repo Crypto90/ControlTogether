@@ -577,28 +577,64 @@ Item {
         }
     }
 
+    /** Nobody shares a game ("Just talk" on the Host page): voices, webcams and the chat only. */
+    readonly property bool talkOnly: !!Chiaki.session && Chiaki.session.coplayTalkOnly
+    /** Viewers see the scenes: the app's own live stream, or OBS through the overlay. */
+    readonly property bool scenesWatched: Chiaki.live.live || !!Chiaki.settings.overlayEnabled
+    /** What opens the stream menu here, for the lines that name it. */
+    readonly property string menuKeys: Chiaki.controllers.length ? Chiaki.settings.stringForStreamMenuShortcut()
+                                                                 : (Qt.platform.os === "osx" ? "⌘O" : "Ctrl+O")
+
     // A stream scene chosen in the stream menu (Starting soon, Be right back, ...) on this
     // screen too, as the viewers see it, under the stream menu. Not the Technical difficulties
     // the app puts up by itself while getting a lost connection back: that state shows here
-    // anyway. Needs the scene drawn over the game, so not with OpenGL (the note says it there).
-    readonly property bool localSceneUp: !useSeparateMenuWindow && !!Chiaki.scenes
+    // anyway. Over a game it needs a renderer other than OpenGL (the note says it there); in
+    // Just talk there is no game picture, so OpenGL draws it too. Just talk opens on the lobby
+    // by itself (LiveScenes), for the host and every guest, in their own look.
+    readonly property bool localSceneUp: (!useSeparateMenuWindow || view.talkOnly) && !!Chiaki.scenes
                  && Chiaki.scenes.current !== "" && Chiaki.scenes.current !== "game"
+    /** The lobby on this screen takes clicks and taps on its people, and in Just talk the keys too. */
+    readonly property bool lobbyTakesInput: view.localSceneUp && Chiaki.scenes.current === "lobby"
+                 && !view.sessionLoading && !view.sessionError && view.StackView.status === StackView.Active
+    onLobbyTakesInputChanged: updateSceneInput()
+    onTalkOnlyChanged: updateSceneInput()
+    Component.onDestruction: Chiaki.window.setSceneInput(false, false)
+
+    function updateSceneInput() {
+        Chiaki.window.setSceneInput(lobbyTakesInput, lobbyTakesInput && talkOnly);
+        // Arrows, Return and Escape, and a controller's buttons, for its people
+        if (lobbyTakesInput && talkOnly && localSceneLoader.item && !menuController.open)
+            localSceneLoader.item.sceneItem.forceActiveFocus();
+    }
+
     Loader {
+        id: localSceneLoader
         anchors.fill: parent
         active: view.localSceneUp
+        onLoaded: view.updateSceneInput()
         sourceComponent: Component {
             Rectangle {
-                color: "#07060f"
+                readonly property Item sceneItem: localScene
+                color: localScene.ground
 
                 StreamScene {
-                    // As large as 16:9 makes it, in the middle
-                    readonly property real fit: Math.min(parent.width / 1920, parent.height / 1080)
-                    x: (parent.width - 1920 * fit) / 2
-                    y: (parent.height - 1080 * fit) / 2
+                    id: localScene
+                    // The lobby fills the window and stays readable in a small one (its people
+                    // lay themselves out in any size); the other scenes are 16:9 in the middle
+                    readonly property bool fills: scene === "lobby"
+                    readonly property real fit: fills ? Math.max(0.5, Math.min(parent.width / 1920, parent.height / 1080))
+                                                      : Math.min(parent.width / 1920, parent.height / 1080)
+                    width: fills ? parent.width / fit : 1920
+                    height: fills ? parent.height / fit : 1080
+                    x: fills ? 0 : (parent.width - 1920 * fit) / 2
+                    y: fills ? 0 : (parent.height - 1080 * fit) / 2
                     scale: fit
                     transformOrigin: Item.TopLeft
                     scene: Chiaki.scenes ? Chiaki.scenes.current : ""
-                    enabled: false
+                    interactive: view.lobbyTakesInput
+                    viewers: view.scenesWatched
+                    note: view.talkOnly && fills ? qsTr("No game is shared · %1 opens the stream menu").arg(view.menuKeys) : ""
+                    enabled: interactive
                 }
             }
         }
@@ -656,10 +692,11 @@ Item {
         }
     }
 
-    // Nobody shares a game ("Just talk" on the Host page): voices, webcams and the chat only
+    // Nobody shares a game ("Just talk" on the Host page) and the plain view is chosen (stream
+    // menu → Scenes): voices, webcams and the chat only. Gives way to any scene.
     Rectangle {
         anchors.fill: parent
-        visible: !!Chiaki.session && Chiaki.session.coplayTalkOnly
+        visible: view.talkOnly && !view.localSceneUp
         color: "#07060f"
 
         ColumnLayout {
@@ -690,10 +727,7 @@ Item {
                 wrapMode: Text.WordWrap
                 font.pixelSize: 17
                 color: "#d4d4e8"
-                text: {
-                    const menu = Chiaki.controllers.length ? Chiaki.settings.stringForStreamMenuShortcut() : (Qt.platform.os === "osx" ? "⌘O" : "Ctrl+O");
-                    return qsTr("No game is shared. Voice chat, webcams and the chat work as in a game: %1 opens the stream menu.").arg(menu);
-                }
+                text: qsTr("No game is shared. Voice chat, webcams and the chat work as in a game: %1 opens the stream menu, where Scenes shows the lobby again.").arg(view.menuKeys)
             }
         }
     }
@@ -846,11 +880,13 @@ Item {
         }
     }
 
-    // While a scene is up, the streamer sees which one and how to get back to the game
+    // While a scene is up, the streamer sees which one and how to get back to the game. In Just
+    // talk without viewers the lobby says it for a moment itself; the other scenes say the way back.
     Rectangle {
         // Not over the stream menu, whose Scenes button says it there
         visible: ((liveOverlayLoader.active && liveOverlayLoader.sceneUp) || view.localSceneUp)
                  && !menuController.open && !menuController.closing
+                 && (!view.talkOnly || view.scenesWatched || (!!Chiaki.scenes && Chiaki.scenes.current !== "lobby"))
         anchors.horizontalCenter: parent.horizontalCenter
         y: 16
         height: 40
@@ -871,6 +907,10 @@ Item {
                 const list = Chiaki.scenes ? Chiaki.scenes.scenes : [];
                 const found = list.find((s) => s.id === id);
                 // Shown here as well: only the way back is news
+                if (view.localSceneUp && id === Chiaki.scenes.current && view.talkOnly && !view.scenesWatched)
+                    return qsTr("Back to the lobby: %1 opens the stream menu → Scenes → Lobby").arg(view.menuKeys);
+                if (view.localSceneUp && id === Chiaki.scenes.current && view.talkOnly)
+                    return qsTr("Your viewers see this too · Other scenes: stream menu → Scenes");
                 if (view.localSceneUp && id === Chiaki.scenes.current)
                     return qsTr("Your viewers see this too · Back to the game: stream menu → Scenes → The game");
                 return qsTr("Viewers see: %1").arg(found ? found.name : id);

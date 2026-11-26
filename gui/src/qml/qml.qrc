@@ -75,6 +75,8 @@
     <file>PsnView.qml</file>
     <file>StreamHud.qml</file>
     <file>scenes/StreamScene.qml</file>
+    <file>scenes/SceneLobby.qml</file>
+    <file>scenes/LobbyLayout.js</file>
     <file>scenes/StreamAlert.qml</file>
     <file>scenes/AlertMotion.js</file>
     <file>scenes/TwitchLayer.qml</file>

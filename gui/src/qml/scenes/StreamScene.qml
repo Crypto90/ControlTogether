@@ -15,6 +15,17 @@ Item {
 
     /** "starting", "lobby", "brb", "play", "difficulties" or "ending". */
     property string scene: ""
+    /**
+     * On this computer's own screen (StreamView), where the lobby takes clicks, keys and a
+     * controller and shows its layout switch; never in the stream or OBS.
+     */
+    property bool interactive: false
+    /** Viewers see this (the app's own stream, OBS, or the screen while either runs): the lobby's foot for them. */
+    property bool viewers: true
+    /** A word for a moment at the foot of the lobby (StreamView: Just talk and the stream menu's keys). */
+    property string note: ""
+    /** Webcams of the session: goes up with every frame, so that their pictures move. */
+    readonly property int camSerial: Chiaki.session ? Chiaki.session.coplayCamSerial : 0
     readonly property var d: Chiaki.scenes ? Chiaki.scenes.data : ({})
     readonly property var texts: d.texts || ({})
     // The look's face on the big headings (theme.typeface): its family, case, tracking, size, weight
@@ -308,7 +319,15 @@ Item {
 
     // ------------------------------------------------------------ the scenes
 
+    // Keys and a controller reach the lobby through here (StreamView gives this its focus)
+    Keys.onPressed: (event) => {
+        event.accepted = false;
+        if (sceneLoader.item && typeof sceneLoader.item.keyPress === "function")
+            sceneLoader.item.keyPress(event);
+    }
+
     Loader {
+        id: sceneLoader
         anchors.fill: parent
         sourceComponent: root.scene === "starting" ? starting
                        : root.scene === "lobby" ? lobby
@@ -525,194 +544,9 @@ Item {
     Component {
         id: lobby
 
-        Item {
-            Gradient2 {
-                ca: root.a(root.accent, 0.26)
-                cb: root.a(root.accent2, 0.16)
-            }
-
-            ColumnLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 88
-                anchors.rightMargin: 88
-                anchors.topMargin: 64
-                anchors.bottomMargin: 64
-                spacing: 40
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 20
-
-                    Image {
-                        visible: root.d.showBrand !== false
-                        Layout.preferredWidth: 56
-                        Layout.preferredHeight: 56
-                        sourceSize: Qt.size(112, 112)
-                        source: "qrc:/icons/ui/app-icon.svg"
-                    }
-
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 2
-
-                        T {
-                            Layout.fillWidth: true
-                            text: root.heading(root.texts.lobby_title)
-                            font.pixelSize: 40 * root.faceSize
-                            font.weight: root.faceOn ? root.face.weight : Font.ExtraBold
-                            font.family: root.faceOn ? root.face.family : root.family
-                            font.letterSpacing: root.faceOn ? root.face.tracking : 0
-                        }
-
-                        T {
-                            Layout.fillWidth: true
-                            visible: text.length > 0
-                            text: [root.d.roomTitle || "", root.texts.lobby_line || ""].filter((x) => x).join(" · ")
-                            color: root.soft
-                            font.pixelSize: 22
-                            font.weight: Font.DemiBold
-                        }
-                    }
-
-                    Pill {
-                        visible: (root.d.inVoice || 0) > 0
-                        tone: "good"
-                        text: qsTr("%1 in voice chat").arg(root.d.inVoice || 0)
-                    }
-                }
-
-                GridLayout {
-                    id: tiles
-                    readonly property int count: Math.max(1, Math.min(17, root.players.length))
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    columns: count === 1 ? 1 : (count <= 4 ? 2 : (count <= 9 ? 3 : (count <= 16 ? 4 : 5)))
-                    columnSpacing: 28
-                    rowSpacing: 28
-
-                    Repeater {
-                        model: root.players.slice(0, 17)
-
-                        Rectangle {
-                            id: tile
-                            required property var modelData
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            Layout.preferredWidth: 100
-                            Layout.preferredHeight: 100
-                            radius: 28
-                            color: root.panel
-                            clip: true
-                            border.width: modelData.talking ? 4 : 1
-                            border.color: modelData.talking ? root.good : Qt.rgba(1, 1, 1, 0.10)
-
-                            Image {
-                                anchors.fill: parent
-                                anchors.margins: tile.border.width
-                                visible: !!tile.modelData.camUrl
-                                cache: false
-                                fillMode: Image.PreserveAspectCrop
-                                source: tile.modelData.camUrl || ""
-                            }
-
-                            C.Avatar {
-                                anchors.centerIn: parent
-                                visible: !tile.modelData.camUrl
-                                width: Math.min(200, parent.height * 0.5)
-                                height: width
-                                source: tile.modelData.avatarUrl || ""
-                                name: tile.modelData.name || ""
-                                ringWidth: 4
-                                ringColor: Qt.rgba(1, 1, 1, 0.14)
-                            }
-
-                            Rectangle {
-                                x: 24
-                                y: parent.height - 22 - height
-                                height: 52
-                                width: plateRow.implicitWidth + 36
-                                radius: 26
-                                color: root.a(root.shade, 0.72)
-
-                                Row {
-                                    id: plateRow
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    x: 16
-                                    spacing: 12
-
-                                    C.Icon {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        iconName: tile.modelData.muted ? "mic-off" : "mic"
-                                        size: 22
-                                        color: tile.modelData.talking ? root.good : (tile.modelData.muted ? root.bad : root.inkSoft)
-                                    }
-
-                                    T {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        text: tile.modelData.name
-                                        font.pixelSize: 26
-                                    }
-
-                                    T {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        visible: !!tile.modelData.host || !!tile.modelData.live
-                                        text: tile.modelData.live ? qsTr("LIVE") : qsTr("HOST")
-                                        color: tile.modelData.live ? "#ff8a8a" : root.brandText
-                                        font.pixelSize: 16
-                                        font.weight: Font.ExtraBold
-                                        font.letterSpacing: 1.6
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 72
-                    radius: 22
-                    color: root.a(root.panel, 0.88)
-                    border.width: 1
-                    border.color: Qt.rgba(1, 1, 1, 0.10)
-
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 28
-                        anchors.rightMargin: 28
-                        spacing: 20
-
-                        Image {
-                            visible: !!root.d.gamePicture
-                            Layout.preferredWidth: 96
-                            Layout.preferredHeight: 54
-                            fillMode: Image.PreserveAspectCrop
-                            source: root.d.gamePicture || ""
-                        }
-
-                        Text {
-                            visible: !!root.d.game
-                            textFormat: Text.StyledText
-                            font.family: root.family
-                            font.pixelSize: 24
-                            font.weight: Font.DemiBold
-                            color: root.soft
-                            text: qsTr("Next up: %1").arg("<font color=\"#f3f1ff\"><b>" + root.escaped(root.d.game || "") + "</b></font>")
-                        }
-
-                        Item { Layout.fillWidth: true }
-
-                        Text {
-                            textFormat: Text.StyledText
-                            font.family: root.family
-                            font.pixelSize: 22
-                            font.weight: Font.DemiBold
-                            color: root.soft
-                            text: root.joinWhat() + (root.joinWhere() ? "<font color=\"#ffffff\">" + root.joinWhere() + "</font>" : "")
-                        }
-                    }
-                }
-            }
+        // Its own file: the layouts, the switch, and clicks, keys and a controller
+        SceneLobby {
+            scene: root
         }
     }
 
