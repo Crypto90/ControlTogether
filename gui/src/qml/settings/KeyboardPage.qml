@@ -21,6 +21,12 @@ C.SettingsPage {
     description: qsTr("Play with the keyboard as a controller, and with the mouse too: walk with the keys and aim with the mouse, as in a game on a computer.")
 
     readonly property var km: Chiaki.keyMouse
+    /** Shown in front of the game (StreamSettingsWindow.qml): the game itself is where to try it then. */
+    property bool inSession: false
+    /** Asks before something is replaced; the window in front of the game asks in that window. */
+    property var confirm: function(title, text, callback) {
+        root.showConfirmDialog(title, text, callback);
+    }
     /** Function → [{ label, kind }, …]. */
     readonly property var bound: km.bindings
 
@@ -584,14 +590,14 @@ C.SettingsPage {
 
                         QQC.MenuItem {
                             text: qsTr("Mouse and WASD, as in games on a computer")
-                            onTriggered: root.showConfirmDialog(qsTr("Mouse and WASD"),
+                            onTriggered: page.confirm(qsTr("Mouse and WASD"),
                                                                 qsTr("Every key and mouse button gets what games on a computer give it: WASD walks, the mouse aims, the left button fires, the right one aims, Space jumps. What you set yourself is replaced, and the mouse aims from now on."),
                                                                 () => page.km.applyLayout("shooter"))
                         }
 
                         QQC.MenuItem {
                             text: qsTr("Keys only, as the app came")
-                            onTriggered: root.showConfirmDialog(qsTr("Keys only"),
+                            onTriggered: page.confirm(qsTr("Keys only"),
                                                                 qsTr("Every button gets the key it came with: the arrows for the D-pad, Return for Cross, the number keys for the shoulders. What you set yourself is replaced, and the mouse no longer aims."),
                                                                 () => page.km.applyLayout("classic"))
                         }
@@ -846,7 +852,8 @@ C.SettingsPage {
         color: C.Theme.card
         border.width: page.km.trying ? 2 : 1
         border.color: page.km.trying ? C.Theme.brandFrom : C.Theme.line
-        enabled: Chiaki.settings.keyboardEnabled
+        // In a session the game is right behind: that is where to try it
+        enabled: Chiaki.settings.keyboardEnabled && !page.inSession
         opacity: enabled ? 1 : 0.5
 
         GridLayout {
@@ -886,7 +893,8 @@ C.SettingsPage {
                     lineHeight: 1.15
                     color: page.km.trying ? C.Theme.text : C.Theme.textSoft
                     font.pixelSize: 14
-                    text: !page.km.trying ? tryCard.subtitle
+                    text: page.inSession ? qsTr("In a session, the game itself shows what your keys and your mouse do.")
+                          : !page.km.trying ? tryCard.subtitle
                           : page.km.caught ? qsTr("Your keys and your mouse are the controller now, and the mouse is caught. Escape ends it.")
                                            : qsTr("Your keys are the controller now. Escape ends it.")
                 }

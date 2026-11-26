@@ -119,11 +119,14 @@ TrayIcon::TrayIcon(FriendsClient *friends_client, QmlSettings *qml_settings, Qml
 	if(friends)
 	{
 		connect(friends, &FriendsClient::changed, this, &TrayIcon::Update);
+		// What the page for web browsers says too (web/js/friends/view.js notifyText, noticeLine)
 		connect(friends, &FriendsClient::requestArrived, this, [this](const QString &fp, const QString &name) {
-			Notify(tr("Friend request"), tr("%1 wants to be your friend.").arg(name.isEmpty() ? tr("Somebody") : name), fp);
+			const QString line = tr("%1 wants to be your friend.").arg(name.isEmpty() ? tr("Somebody") : name);
+			Notify(tr("Friend request"), line, fp, line);
 		});
-		connect(friends, &FriendsClient::messageArrived, this, [this](const QString &chat, const QString &name, const QString &text) {
-			QString title = name.isEmpty() ? tr("A friend") : name;
+		connect(friends, &FriendsClient::messageArrived, this, [this](const QString &chat, const QString &name, const QString &text, bool mention) {
+			const QString who = name.isEmpty() ? tr("A friend") : name;
+			QString group;
 			if(this->friends)
 			{
 				for(const QVariant &entry : this->friends->Chats())
@@ -132,10 +135,11 @@ TrayIcon::TrayIcon(FriendsClient *friends_client, QmlSettings *qml_settings, Qml
 					if(c.value(QStringLiteral("id")).toString() != chat)
 						continue;
 					if(c.value(QStringLiteral("kind")).toString() == QLatin1String("group"))
-						title = tr("%1 in %2").arg(title, c.value(QStringLiteral("title")).toString());
+						group = c.value(QStringLiteral("title")).toString();
 					break;
 				}
 			}
+			const QString title = group.isEmpty() ? who : tr("%1 in %2").arg(who, group);
 			// Who wrote, not what, unless the player wants the words
 			QString body = tr("New message");
 			if(this->settings && this->settings->notificationWords() && !text.trimmed().isEmpty())
@@ -144,11 +148,15 @@ TrayIcon::TrayIcon(FriendsClient *friends_client, QmlSettings *qml_settings, Qml
 				if(body.size() > 200)
 					body = body.left(199) + QChar(0x2026);
 			}
-			Notify(title, body, chat);
+			// On the game picture: never the words
+			const QString line = mention ? (group.isEmpty() ? tr("%1 mentioned you").arg(who) : tr("%1 mentioned you in %2").arg(who, group))
+				: tr("%1: New message").arg(title);
+			Notify(title, body, chat, line);
 		});
 		connect(friends, &FriendsClient::friendHosting, this, [this](const QString &fp, const QString &name, const QString &title) {
-			Notify(tr("%1 is hosting").arg(name.isEmpty() ? tr("A friend") : name),
-				title.isEmpty() ? tr("Join from the friends list.") : title, fp);
+			const QString who = name.isEmpty() ? tr("A friend") : name;
+			Notify(tr("%1 is hosting").arg(who), title.isEmpty() ? tr("Join from the friends list.") : title, fp,
+				title.isEmpty() ? tr("%1 is hosting").arg(who) : tr("%1 is hosting: %2").arg(who, title));
 		});
 	}
 	if(settings)
@@ -230,6 +238,11 @@ void TrayIcon::WaitForTray()
 		return;
 	}
 	showWindow();
+}
+
+void TrayIcon::setPanelOpen(bool open)
+{
+	panels_open = std::max(0, panels_open + (open ? 1 : -1));
 }
 
 void TrayIcon::SetPlaying(bool on)
@@ -390,11 +403,21 @@ void TrayIcon::Activated(QSystemTrayIcon::ActivationReason reason)
 	}
 }
 
-void TrayIcon::Notify(const QString &title, const QString &text, const QString &chat)
+void TrayIcon::Notify(const QString &title, const QString &text, const QString &chat, const QString &line)
 {
-	if(!settings || !settings->notifications() || playing)
-		return;
+	// Busy: nothing at all, not on the game picture either
 	if(friends && friends->MyState() == QLatin1String("busy"))
+		return;
+	// During a session: one line on the game picture instead, as the app's other notices there
+	// (and the page's for web browsers), whether the system's notifications are on or not
+	if(playing)
+	{
+		// The friends beside the game show it themselves
+		if(!line.isEmpty() && panels_open == 0)
+			emit sessionNotice(line);
+		return;
+	}
+	if(!settings || !settings->notifications())
 		return;
 	if(!tray->isVisible() || !QSystemTrayIcon::supportsMessages())
 		return;

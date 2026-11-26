@@ -33,6 +33,16 @@ C.SettingsPage {
         }
     }
 
+    /** For a link to another page: the settings window does it (SettingsView.openPage). */
+    function openPage(key, rowTitle, byKeys) {
+        for (let p = page.parent; p; p = p.parent) {
+            if (typeof p.openPage === "function") {
+                p.openPage(key, rowTitle, byKeys);
+                return;
+            }
+        }
+    }
+
     /** What a supporter gets: each with a title and a line, as the app's options read. */
     readonly property var perks: [
         { icon: "heart", title: qsTr("A heart next to your name"), text: qsTr("In every session you host or join, for everybody to see.") },
@@ -75,6 +85,27 @@ C.SettingsPage {
                 echoMode: activeFocus || Chiaki.settings.isShopCode(text) ? TextInput.Normal : TextInput.Password
                 text: Chiaki.settings.supporterKey
                 onEditingFinished: Chiaki.settings.supporterKey = text
+            }
+        }
+
+        // The membership's code just entered is in use on all its computers: moved here with the order's e-mail address
+        MoveCodeRow {
+            where: "supporter"
+        }
+
+        // A lost code has one place, for looks and memberships alike: Settings › Stream scenes › Look
+        C.SettingsRow {
+            visible: !!Chiaki.settings.supporterAvailable
+            sub: true
+            title: qsTr("Lost your code?")
+            subtitle: qsTr("A new one comes to the e-mail address you paid with on Ko-fi, under Settings › Stream scenes › Look. Your computers keep working with it.")
+            keywords: qsTr("lost code forgot e-mail new code restore membership")
+            textMinimum: 150
+
+            C.TextLink {
+                text: qsTr("Get a new code")
+                iconName: "chevron-right"
+                onClicked: page.openPage("scenes", qsTr("Lost your code?"), false)
             }
         }
 

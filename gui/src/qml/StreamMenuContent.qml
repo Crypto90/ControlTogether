@@ -31,6 +31,10 @@ FocusScope {
     signal mainViewRequested()
     signal chatRequested()
     signal friendsRequested()
+    /** A settings page in front of the game (StreamSettingsWindow.qml): Voice & webcam, Keyboard & mouse, Controllers. */
+    signal voiceSettingsRequested()
+    signal keysSettingsRequested()
+    signal controllersSettingsRequested()
     /** Drag the things on the game picture into place. */
     signal arrangeRequested()
 
@@ -40,6 +44,8 @@ FocusScope {
     readonly property bool together: !!session && session.coplayActive
     readonly property bool hosting: together && session.coplayHosting
     readonly property bool padConnected: Chiaki.controllers.length > 0
+    /** The game's picture shows on this computer: not controller only. */
+    readonly property bool pictureShown: !!session && !session.pictureOff
 
     // ------------------------------------------------------------ where things go
 
@@ -88,6 +94,7 @@ FocusScope {
 
     function closeMenus() {
         panel.closeMenus();
+        controllerMenu.close();
         overlaysMenu.close();
         qualityCombo.popup.close();
     }
@@ -695,6 +702,7 @@ FocusScope {
         transform: Translate { x: streamMenu.narrow ? 0 : (1 - streamMenu.reveal) * 40; y: streamMenu.narrow ? (1 - streamMenu.reveal) * 16 : 0 }
         onChatRequested: streamMenu.chatRequested()
         onFriendsRequested: streamMenu.friendsRequested()
+        onVoiceSettingsRequested: streamMenu.voiceSettingsRequested()
     }
 
     // ------------------------------------------------------------ who makes this, quietly above the dock
@@ -919,6 +927,54 @@ FocusScope {
                     onClicked: streamMenu.placeboSettingsRequested()
                 }
 
+                // The controller: how strongly it rumbles, and its settings pages in front of the game,
+                // as the page for web browsers has them in its stream menu
+                DockButton {
+                    id: controllerButton
+                    iconName: "gamepad"
+                    text: qsTr("Controller")
+                    chevron: true
+                    onClicked: panel.openMenu(controllerMenu, controllerButton, "above", streamMenu)
+
+                    C.Menu {
+                        id: controllerMenu
+                        property var placement: null
+                        onAboutToShow: if (placement) placement()
+                        padding: 6
+                        font.pixelSize: 14
+                        background: PlayTogetherBar.MenuGround {}
+
+                        // Settings → Controllers → Rumble strength (Chiaki.settings.rumbleHapticsIntensity, 0 off … 5)
+                        Instantiator {
+                            model: [qsTr("Rumble off"), qsTr("Rumble very weak"), qsTr("Rumble weak"), qsTr("Rumble normal"),
+                                    qsTr("Rumble strong"), qsTr("Rumble very strong")]
+                            delegate: PlayTogetherBar.MenuEntry {
+                                required property int index
+                                required property string modelData
+                                text: modelData
+                                chosen: Chiaki.settings.rumbleHapticsIntensity === index
+                                onTriggered: Chiaki.settings.rumbleHapticsIntensity = index
+                            }
+                            onObjectAdded: (index, object) => controllerMenu.insertItem(index, object)
+                            onObjectRemoved: (index, object) => controllerMenu.removeItem(object)
+                        }
+
+                        PlayTogetherBar.MenuLine {}
+
+                        PlayTogetherBar.MenuEntry {
+                            iconName: "gamepad"
+                            text: qsTr("Controllers…")
+                            onTriggered: streamMenu.controllersSettingsRequested()
+                        }
+
+                        PlayTogetherBar.MenuEntry {
+                            iconName: "keyboard"
+                            text: qsTr("Keyboard & mouse…")
+                            onTriggered: streamMenu.keysSettingsRequested()
+                        }
+                    }
+                }
+
                 DockButton {
                     id: overlaysButton
                     iconName: "layers"
@@ -1088,6 +1144,21 @@ FocusScope {
                 }
 
                 DockButton {
+                    id: controllerOffButton
+                    // This player's controller out of the game and off everybody's display, and back
+                    // (session.coplayControllerOff). Not for the host of "This computer": its own
+                    // controllers reach the game on that computer directly
+                    readonly property bool off: streamMenu.connected && streamMenu.session.coplayControllerOff
+                    visible: streamMenu.connected && !(streamMenu.session.pcSource && !streamMenu.guest)
+                             && (streamMenu.padConnected || Chiaki.settings.keyboardEnabled || off)
+                    iconName: "gamepad"
+                    text: off ? qsTr("Connect controller") : qsTr("Disconnect controller")
+                    tip: off ? qsTr("Your controller is disconnected: the game gets nothing from it, and nobody sees it. Connect it again to play.")
+                             : qsTr("Your controller stops playing and leaves everybody's display, until you connect it again.")
+                    onClicked: streamMenu.session.coplayControllerOff = !off
+                }
+
+                DockButton {
                     id: mouseAimButton
                     // Mouse and keyboard as a controller: whether the mouse aims while playing.
                     // Its keys and how it aims are under Settings → Keyboard & mouse
@@ -1100,6 +1171,26 @@ FocusScope {
                            ? qsTr("While you play, the mouse is caught and aims. %1 lets it go and catches it again.").arg(Chiaki.keyMouse.catchKey)
                            : qsTr("While you play, the mouse is caught and aims. This menu lets it go.")
                     onClicked: Chiaki.keyMouse.aim = !Chiaki.keyMouse.aim
+                }
+
+                // The stream window full screen and back, as F11 or a double click on the picture
+                DockButton {
+                    id: fullscreenButton
+                    visible: streamMenu.pictureShown
+                    checked: Chiaki.window.visibility === Window.FullScreen
+                    iconName: "fullscreen"
+                    tip: checked ? qsTr("Leave full screen") : qsTr("Full screen")
+                    onClicked: Chiaki.window.toggleFullscreen()
+                }
+
+                // Settings → Sound & Wi-Fi → Stream statistics while playing, at hand
+                DockButton {
+                    id: statsButton
+                    visible: streamMenu.pictureShown
+                    checked: Chiaki.settings.showStreamStats
+                    iconName: "stats"
+                    tip: qsTr("Stream statistics while playing")
+                    onClicked: Chiaki.settings.showStreamStats = !Chiaki.settings.showStreamStats
                 }
 
                 DockButton {

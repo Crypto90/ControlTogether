@@ -117,6 +117,12 @@ class KeyMouse : public QObject
 		Q_INVOKABLE void applyLayout(const QString &name);
 		/** The points of one of the curves that have a name. */
 		Q_INVOKABLE QVariantList namedCurve(const QString &name) const;
+		/**
+		 * A window other than the app's own, where the Keyboard & mouse page shows too (a settings
+		 * page in front of the game, StreamSettingsWindow.qml): the key, mouse button or wheel notch
+		 * that chooses an input is taken there as well.
+		 */
+		Q_INVOKABLE void listenIn(QObject *window);
 
 		// ---- for the window
 
@@ -142,6 +148,9 @@ class KeyMouse : public QObject
 		bool Binds(int key) const;
 		/** Whether anything bound was pressed since the last ReleaseAll(): the keyboard counts as a controller then. */
 		bool Used() const { return used; }
+
+	protected:
+		bool eventFilter(QObject *watched, QEvent *event) override;
 
 	signals:
 		void bindingsChanged();

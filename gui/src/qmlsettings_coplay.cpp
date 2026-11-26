@@ -28,6 +28,7 @@
 #include <QGuiApplication>
 #include <QImage>
 #include <QImageReader>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QTimer>
 #include <QUrl>
@@ -252,10 +253,15 @@ void QmlSettings::setSupporterKey(const QString &key)
     settings->SetSupporterFromCode(false);
     settings->SetSupporterEnded(false);
     emit supporterChanged();
-    if (code_where == QLatin1String("supporter") && !code_note.isEmpty()) {
+    // A key typed in by hand ends what a code typed there before said, and an offer to move it
+    if (code_where == QLatin1String("supporter")) {
         code_note.clear();
-        emit codeChanged();
+        code_movable = false;
+        move_sent = false;
+        move_note.clear();
     }
+    // Whether this computer has purchases (hasPurchases) may have changed with it
+    emit codeChanged();
 }
 
 QVariantMap QmlSettings::supporterStatus() const
@@ -293,9 +299,13 @@ ShopCodes *QmlSettings::Shop()
 
 void QmlSettings::redeemCode(const QString &text, const QString &where)
 {
-    if (code_busy)
+    if (code_busy || move_busy)
         return;
     code_where = where;
+    // A new code starts over: no move of the one before
+    code_movable = false;
+    move_sent = false;
+    move_note.clear();
     const QString code = supporter::CodeIn(text);
     if (code.isEmpty()) {
         code_failed = true;
@@ -303,6 +313,7 @@ void QmlSettings::redeemCode(const QString &text, const QString &where)
         emit codeChanged();
         return;
     }
+    code_last = code;
     code_busy = true;
     code_note.clear();
     emit codeChanged();
@@ -311,49 +322,252 @@ void QmlSettings::redeemCode(const QString &text, const QString &where)
         code_busy = false;
         if (!a.ok) {
             code_failed = true;
-            code_note = tr("The code could not be redeemed: %1").arg(a.error);
+            if (a.reason == QLatin1String("full")) {
+                // In use on all its computers: moved here with the e-mail address of the order, where the server can
+                code_movable = a.movable;
+                code_note = a.movable
+                    ? tr("This code is in use on all its computers. To use it here instead of on the one you used longest ago, move it with the e-mail address of your order.")
+                    : tr("This code is in use on all its computers. On one you no longer use, choose Settings › Stream scenes › Look › Remove this computer from my purchases; then redeem it here again.");
+            } else if (a.reason == QLatin1String("replaced")) {
+                code_note = tr("This code was replaced by a new one, which came by e-mail. Enter the newest code.");
+            } else {
+                code_note = tr("The code could not be redeemed: %1").arg(a.error);
+            }
             emit codeChanged();
             return;
         }
-        QStringList said;
-        // Its looks stay installable here, also once removed (Settings › Stream scenes › Look)
-        if (!a.looks.isEmpty()) {
-            QStringList redeemed = settings->GetLooksRedeemed();
-            for (const QString &id : a.looks)
-                if (!redeemed.contains(id))
-                    redeemed.append(id);
-            settings->SetLooksRedeemed(redeemed);
-            said << tr("Your looks wait under Settings › Stream scenes › Look › From the project.");
-            emit codeRedeemed();
+        TakeRedeemed(a.looks, a.member, a.key, replace_own, tr("Redeemed."));
+    });
+}
+
+void QmlSettings::TakeRedeemed(const QStringList &looks, const QString &member, const QString &key, bool replace_own, const QString &lead)
+{
+    QStringList said;
+    // Its looks stay installable here, also once removed (Settings › Stream scenes › Look)
+    if (!looks.isEmpty()) {
+        QStringList redeemed = settings->GetLooksRedeemed();
+        for (const QString &id : looks)
+            if (!redeemed.contains(id))
+                redeemed.append(id);
+        settings->SetLooksRedeemed(redeemed);
+        said << tr("Your looks wait under Settings › Stream scenes › Look › From the project.");
+        emit codeRedeemed();
+    }
+    // A membership's key: in Settings › Supporter, renewed by itself. A valid key of one's own stays
+    // unless the code was typed in its place.
+    const bool own_key = supporter::Valid(settings->GetSupporterKey()) && !settings->GetSupporterFromCode();
+    if (member == QLatin1String("active") && supporter::Valid(key)) {
+        if (own_key && !replace_own) {
+            said << tr("The code also holds a supporter key; yours stays. To use the membership's key instead, enter the code under Settings › Supporter.");
+        } else {
+            settings->SetSupporterKey(key);
+            settings->SetSupporterFromCode(true);
+            settings->SetSupporterEnded(false);
+            said << tr("Your supporter key is in place, and renews by itself while your membership runs.");
+            emit supporterChanged();
         }
-        // A membership's key: in Settings › Supporter, renewed by itself. A valid key of one's own stays
-        // unless the code was typed in its place.
-        const bool own_key = supporter::Valid(settings->GetSupporterKey()) && !settings->GetSupporterFromCode();
-        if (a.member == QLatin1String("active") && supporter::Valid(a.key)) {
-            if (own_key && !replace_own) {
-                said << tr("The code also holds a supporter key; yours stays. To use the membership's key instead, enter the code under Settings › Supporter.");
-            } else {
-                settings->SetSupporterKey(a.key);
-                settings->SetSupporterFromCode(true);
-                settings->SetSupporterEnded(false);
-                said << tr("Your supporter key is in place, and renews by itself while your membership runs.");
-                emit supporterChanged();
-            }
-        } else if (a.member == QLatin1String("waiting")) {
-            if (!own_key) {
-                settings->SetSupporterFromCode(true);
-                settings->SetSupporterEnded(false);
-                renew_asked_ms = 0;
-                emit supporterChanged();
-            }
-            said << tr("Your supporter key is being prepared: the app fetches it by itself within a day.");
-        } else if (a.member == QLatin1String("ended")) {
-            said << tr("The membership of this code has ended.");
-        } else if (a.member == QLatin1String("full")) {
-            said << tr("Its supporter key is in use on as many computers as the membership has.");
+    } else if (member == QLatin1String("waiting")) {
+        if (!own_key) {
+            settings->SetSupporterFromCode(true);
+            settings->SetSupporterEnded(false);
+            renew_asked_ms = 0;
+            emit supporterChanged();
         }
-        code_failed = said.isEmpty();
-        code_note = said.isEmpty() ? tr("The code brought nothing new.") : tr("Redeemed. %1").arg(said.join(QLatin1Char(' ')));
+        said << tr("Your supporter key is being prepared: the app fetches it by itself within a day.");
+    } else if (member == QLatin1String("ended")) {
+        said << tr("The membership of this code has ended.");
+    } else if (member == QLatin1String("full")) {
+        said << tr("Its supporter key is in use on as many computers as the membership has.");
+    }
+    code_failed = said.isEmpty();
+    code_note = said.isEmpty() ? tr("The code brought nothing new.") : lead + QLatin1Char(' ') + said.join(QLatin1Char(' '));
+    release_note.clear();
+    emit codeChanged();
+}
+
+/** An e-mail address as typed, trimmed, or "" when it cannot be one (the server checks it again). */
+static QString AddressIn(const QString &text)
+{
+    const QString address = text.trimmed();
+    static const QRegularExpression re(QStringLiteral("^[^\\s@]+@[^\\s@.][^\\s@]*\\.[^\\s@]+$"));
+    return address.length() <= 254 && re.match(address).hasMatch() ? address : QString();
+}
+
+bool QmlSettings::hasPurchases() const
+{
+    return !settings->GetLooksRedeemed().isEmpty() || (settings->GetSupporterFromCode() && !settings->GetSupporterKey().trimmed().isEmpty());
+}
+
+bool QmlSettings::looksTellMe() const
+{
+    return settings->GetLooksTellMe();
+}
+
+void QmlSettings::setLooksTellMe(bool on)
+{
+    if (on == settings->GetLooksTellMe())
+        return;
+    settings->SetLooksTellMe(on);
+    emit looksWeeklyChanged();
+}
+
+bool QmlSettings::looksAutoInstall() const
+{
+    return settings->GetLooksAutoInstall();
+}
+
+void QmlSettings::setLooksAutoInstall(bool on)
+{
+    if (on == settings->GetLooksAutoInstall())
+        return;
+    settings->SetLooksAutoInstall(on);
+    emit looksWeeklyChanged();
+}
+
+void QmlSettings::askMoveNumber(const QString &email)
+{
+    if (move_busy || code_busy || code_last.isEmpty())
+        return;
+    const QString address = AddressIn(email);
+    if (address.isEmpty()) {
+        move_failed = true;
+        move_note = tr("That is not an e-mail address. Type the one you paid with on Ko-fi.");
+        emit codeChanged();
+        return;
+    }
+    move_busy = true;
+    move_note.clear();
+    emit codeChanged();
+    Shop()->Move(code_last, supporter::OwnerToken(settings), address, [this, address](const ShopCodes::Answer &a) {
+        move_busy = false;
+        move_failed = !a.ok;
+        if (!a.ok) {
+            move_note = a.reason == QLatin1String("unavailable")
+                ? tr("The project's server cannot move codes yet. On a computer you no longer use, remove it from your purchases instead.")
+                : tr("No number could be sent: %1").arg(a.error);
+        } else {
+            // The same answer whether or not it is the order's address: the server never says which addresses bought
+            move_sent = true;
+            move_note = tr("If %1 is the address of your order, a number is on its way to it. Type it here within an hour.").arg(address);
+        }
+        emit codeChanged();
+    });
+}
+
+void QmlSettings::confirmMove(const QString &number)
+{
+    if (move_busy || code_busy || code_last.isEmpty())
+        return;
+    QString digits = number;
+    static const QRegularExpression space(QStringLiteral("\\s"));
+    digits.remove(space);
+    static const QRegularExpression six(QStringLiteral("^[0-9]{6}$"));
+    if (!six.match(digits).hasMatch()) {
+        move_failed = true;
+        move_note = tr("The number in the e-mail has 6 digits.");
+        emit codeChanged();
+        return;
+    }
+    move_busy = true;
+    move_note.clear();
+    emit codeChanged();
+    const bool replace_own = code_where == QLatin1String("supporter");
+    Shop()->MoveConfirm(code_last, supporter::OwnerToken(settings), digits, [this, replace_own](const ShopCodes::Answer &a) {
+        move_busy = false;
+        if (a.ok) {
+            code_movable = false;
+            move_sent = false;
+            move_failed = false;
+            move_note.clear();
+            TakeRedeemed(a.looks, a.member, a.key, replace_own, tr("Moved to this computer."));
+            return;
+        }
+        move_failed = true;
+        if (a.reason == QLatin1String("wrong")) {
+            move_note = a.left == 1 ? tr("That is not the number in the e-mail. One more try.")
+                                    : tr("That is not the number in the e-mail. %1 more tries.").arg(qMax(0, a.left));
+        } else if (a.reason == QLatin1String("tries")) {
+            move_sent = false;
+            move_note = tr("That was the fifth wrong number, so this one no longer works. Send a new one.");
+        } else if (a.reason == QLatin1String("expired")) {
+            move_sent = false;
+            move_note = tr("This number has run out: it works for an hour. Send a new one.");
+        } else if (a.reason == QLatin1String("none")) {
+            move_sent = false;
+            move_note = tr("No number is waiting for this computer. Send a new one.");
+        } else {
+            move_note = tr("The code could not be moved: %1").arg(a.error);
+        }
+        emit codeChanged();
+    });
+}
+
+void QmlSettings::newMoveNumber()
+{
+    if (move_busy)
+        return;
+    move_sent = false;
+    move_failed = false;
+    move_note.clear();
+    emit codeChanged();
+}
+
+void QmlSettings::sendLostCode(const QString &email)
+{
+    if (lost_busy)
+        return;
+    const QString address = AddressIn(email);
+    if (address.isEmpty()) {
+        lost_note = tr("That is not an e-mail address. Type the one you paid with on Ko-fi.");
+        emit codeChanged();
+        return;
+    }
+    lost_busy = true;
+    lost_note.clear();
+    emit codeChanged();
+    Shop()->Lost(address, [this](const ShopCodes::Answer &a) {
+        lost_busy = false;
+        if (!a.ok) {
+            lost_note = a.reason == QLatin1String("unavailable")
+                ? tr("The project's server cannot send new codes yet. Write to the project on Ko-fi with your order, and you get your code.")
+                : tr("Nothing could be sent: %1").arg(a.error);
+        } else {
+            // The same answer whether or not the address bought: the server never says which did
+            lost_note = tr("If this address bought looks or a membership on Ko-fi, a new code is on its way to it. Your computers keep working with it.");
+        }
+        emit codeChanged();
+    });
+}
+
+void QmlSettings::releasePurchases()
+{
+    if (release_busy)
+        return;
+    release_busy = true;
+    release_note.clear();
+    emit codeChanged();
+    Shop()->Release(supporter::OwnerToken(settings), [this](const ShopCodes::Answer &a) {
+        release_busy = false;
+        if (!a.ok) {
+            release_note = tr("This computer could not be removed: %1").arg(a.error);
+            emit codeChanged();
+            return;
+        }
+        // The looks stay installed and usable, but are no longer this computer's to install or update;
+        // a membership's key goes with its place
+        settings->SetLooksRedeemed(QStringList());
+        if (settings->GetSupporterFromCode()) {
+            settings->SetSupporterKey(QString());
+            settings->SetSupporterFromCode(false);
+            settings->SetSupporterEnded(false);
+            emit supporterChanged();
+        }
+        code_note.clear();
+        code_movable = false;
+        move_sent = false;
+        move_note.clear();
+        release_note = tr("Done: this computer is no longer on your purchases. Its looks stay installed, without updates. To take a place here again, redeem your code.");
+        emit codeRedeemed();
         emit codeChanged();
     });
 }
@@ -901,6 +1115,11 @@ int QmlSettings::coplayRoomsState() const
 QString QmlSettings::coplayRoomsError() const
 {
     return CoPlayRoomList::Instance()->Error();
+}
+
+int QmlSettings::coplayRoomsPoll() const
+{
+    return CoPlayRoomList::Instance()->PollMs();
 }
 
 void QmlSettings::coplayRefreshRooms()

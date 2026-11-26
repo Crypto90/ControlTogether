@@ -41,7 +41,7 @@ void QmlBackend::joinCoPlay(const QString &invite_text, const QString &name, boo
             room_links = new RoomLinks(this);
         coplay_joining = true;
         emit coplayJoiningChanged();
-        room_links->Resolve(room, [this, room, name, controller_only](const RoomLinks::Answer &a) {
+        room_links->Resolve(room, [this, room, name, controller_only, link = invite_text.trimmed()](const RoomLinks::Answer &a) {
             coplay_joining = false;
             emit coplayJoiningChanged();
             if (!a.ok) {
@@ -52,7 +52,10 @@ void QmlBackend::joinCoPlay(const QString &invite_text, const QString &name, boo
                 emit coplayJoinFinished(false, tr("Nobody hosts on the room link \"%1\" right now. Try again when they have started.").arg(room));
                 return;
             }
+            // Joining again later goes by the room link, which leads to whatever its owner hosts then
+            coplay_room_link_text = link;
             joinCoPlay(a.invite, name, controller_only);
+            coplay_room_link_text.clear();
         });
         return;
     }
@@ -65,6 +68,7 @@ void QmlBackend::joinCoPlay(const QString &invite_text, const QString &name, boo
     }
     QString player = name.trimmed().left(static_cast<int>(coplay::kMaxNameLength));
     settings->SetCoPlayLastInvite(invite_text.trimmed());
+    coplay_join_text = coplay_room_link_text.isEmpty() ? invite_text.trimmed() : coplay_room_link_text;
     settings->SetCoPlayName(player);
     settings->SetCoPlayControllerOnly(controller_only);
 

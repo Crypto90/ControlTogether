@@ -59,14 +59,32 @@ class LiveScenes : public QObject
 	 */
 	Q_PROPERTY(QVariantList looks READ looks NOTIFY lookChanged)
 	/**
-	 * The project's looks released so far (server/looks/psrpt_looks.php): id, name, version,
-	 * size, previewUrl, installed, update (a newer one than the installed), busy (being fetched),
-	 * owned (a code redeemed here covers it), locked (the installed one is locked, as in looks),
-	 * shopUrl (its item on Ko-fi, or the shop).
+	 * The project's looks released so far (server/looks/psrpt_looks.php), newest first: id, name,
+	 * version, size, previewUrl, installed, update (a newer one than the installed), busy (being
+	 * fetched), owned (a code redeemed here covers it), locked (the installed one is locked, as in
+	 * looks), shopUrl (its item on Ko-fi, or the shop); and for the look of the week (weeklylook.h)
+	 * from ("YYYY-MM-DD" or ""), day ("7 Dec" in the user's locale, or ""), isNew (out within the last
+	 * 7 days, by UTC date), tried (chosen here at least once), ribbon ("New this week": new, and not
+	 * installed or never chosen), byItself (it came by itself to a supporter), accent (its colour:
+	 * the list's or the installed pack's, or "").
 	 */
 	Q_PROPERTY(QVariantList storeLooks READ storeLooks NOTIFY storeChanged)
 	/** Why the project's looks could not be listed or fetched; empty when all is well. */
 	Q_PROPERTY(QString storeProblem READ storeProblem NOTIFY storeChanged)
+	/**
+	 * The next look as the project's list tells it ahead of its day: empty with none; else from
+	 * ("YYYY-MM-DD"), day ("14 Dec"), date ("Monday, 14 December"), weekday ("Monday"), all in the
+	 * user's locale, hint, tease (its picture, a data: URL, or ""), days (left, in calendar days
+	 * where the user is) and when ("in 6 days", "tomorrow", "today"). Nothing that names the look:
+	 * the server keeps that until its day.
+	 */
+	Q_PROPERTY(QVariantMap nextLook READ nextLook NOTIFY storeChanged)
+	/**
+	 * This week's look is due its notice in the main window (once per look, never during a session):
+	 * id, name, previewUrl, accent, and the next look's hint and weekday ("" without); empty with none.
+	 * Shown with weeklyNoticeShown().
+	 */
+	Q_PROPERTY(QVariantMap weeklyNotice READ weeklyNotice NOTIFY weeklyNoticeChanged)
 	/**
 	 * The look the scenes have: an installed pack's id, or "" for the app's own. Also "" while the
 	 * chosen one is locked: it stays chosen (lockedLook) and comes back by itself with a valid key.
@@ -135,6 +153,14 @@ class LiveScenes : public QObject
 		 * code redeemed here covers it, with the supporter key otherwise.
 		 */
 		Q_INVOKABLE void installStoreLook(const QString &id);
+		/** The same without using it: it waits among the looks until it is chosen (the notice's Install). */
+		Q_INVOKABLE void addStoreLook(const QString &id);
+		QVariantMap nextLook() const;
+		QVariantMap weeklyNotice() const { return weekly_notice; }
+		/** The notice of this look is on the screen: never again for it. */
+		Q_INVOKABLE void weeklyNoticeShown(const QString &id);
+		/** Tell me on Monday or installing by themselves was switched (QmlSettings::looksWeeklyChanged). */
+		void WeeklySettingsChanged();
 		/** The look's background for the OBS pages; empty with none. */
 		QByteArray LookBackground(QByteArray *type) const;
 		/** The look's face for the scenes' headings, for the OBS pages; empty when it has none for them. */
@@ -180,6 +206,7 @@ class LiveScenes : public QObject
 		void musicNotesChanged();
 		void lookChanged();
 		void storeChanged();
+		void weeklyNoticeChanged();
 
 	private:
 		void Store(const QString &key, const QVariant &value);
@@ -188,6 +215,28 @@ class LiveScenes : public QObject
 		void BuildQr(const QString &url);
 		/** The chosen look as Installed() lists it, or empty (none chosen, or gone). */
 		QVariantMap ChosenLook() const;
+		/** Fetches and installs one of the project's looks; uses it when `use`; `by_itself`: a supporter's new look, quietly. */
+		void InstallStore(const QString &id, bool use, bool by_itself);
+		/**
+		 * The look of the week after the list came, the settings changed or a session ended: a
+		 * supporter's new looks by themselves, then the notice; both wait while a session runs.
+		 */
+		void AfterStore();
+		void InstallNextByItself();
+		/** Whether the project's list is asked for without the page: for the notice or installing by themselves. */
+		bool WeeklyWanted() const;
+		/**
+		 * Whether this installation uses stream scenes, as far as its settings tell: a look chosen now
+		 * or ever, one installed, the overlay for OBS on, or live streaming set up (a stream key
+		 * saved, or Twitch signed in).
+		 */
+		bool UsesScenes() const;
+		/** At the start, every 6 hours and when a session ends: the project's list, unless a session runs. */
+		void RefreshDue();
+		/** Every hour: a new day (UTC or where the user is) changes what is new and the days left. */
+		void CheckDay();
+		/** Adds an id to a list of the settings (looks/tried, ...). */
+		void Remember(QStringList (Settings::*get)() const, void (Settings::*set)(const QStringList &), const QString &id);
 
 		Settings *settings;
 		/** As CheckSupporter() last found them: a valid supporter key is set, the looks bought here. */
@@ -199,6 +248,19 @@ class LiveScenes : public QObject
 		QVariantList store_list;
 		QString store_problem;
 		QSet<QString> store_busy;
+		/** The next look as the list told it: from, hint, tease (a data: URL or ""); empty with none. */
+		QVariantMap store_next;
+		/** Every 6 hours (first shortly after the start): RefreshDue(). */
+		QTimer store_timer;
+		/** A refresh, or what follows one (AfterStore()), waits for the session to end. */
+		bool store_due = false;
+		bool weekly_due = false;
+		/** A supporter's new looks to install by themselves, one after the other. */
+		QStringList by_itself_queue;
+		QVariantMap weekly_notice;
+		/** The days CheckDay() last saw: UTC and where the user is. */
+		QDate day_utc;
+		QDate day_local;
 		QVariantMap music_notes;
 		class SceneMusic *music = nullptr;
 		QPointer<StreamSession> session;

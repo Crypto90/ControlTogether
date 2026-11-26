@@ -327,27 +327,6 @@ C.SettingsPage {
         }
     }
 
-    // ------------------------------------------------ the others' streams
-
-    C.SettingsGroup {
-        title: qsTr("When others go live")
-
-        C.SettingsRow {
-            title: qsTr("Leave me out of their streams")
-            subtitle: qsTr("Your voice, webcam and name stay out of what the other players stream. Players with an older version of the app do not know this yet.")
-            keywords: qsTr("privacy consent opt out stream twitch")
-            textMinimum: 200
-            switchItem: leaveOut
-
-            C.Toggle {
-                id: leaveOut
-                Accessible.name: qsTr("Leave me out of their streams")
-                checked: !!page.values.leave_me_out
-                onToggled: page.set("leave_me_out", checked)
-            }
-        }
-    }
-
     // ------------------------------------------------ while live
 
     C.SettingsGroup {

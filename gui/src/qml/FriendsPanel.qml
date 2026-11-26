@@ -7,7 +7,7 @@ import org.streetpea.chiaking
 
 import "controls" as C
 
-// Friends: who is online and what they play, friend requests, a friend link to add
+// Friends: who is online and what they play, friend requests, a friend code or link to add
 // somebody, and the chats with friends. A panel on the right of the window, over the
 // page. Everything that is sealed, sent and kept is FriendsClient's (friends.h,
 // Chiaki.friends); this only shows it and passes on what the player does.
@@ -26,6 +26,8 @@ Popup {
     property var looked: null
     property string lookError: ""
     property bool looking: false
+    /** What was copied last: "code" or "link" (its title says Copied for a moment). */
+    property string copiedWhat: ""
     /** The messages of the open chat, read again whenever the friends change. */
     property var messages: []
     /** The message being answered: id, name, text; null if none. */
@@ -95,6 +97,56 @@ Popup {
         open();
     }
 
+    /**
+     * Asks before something that cannot be undone: over the main window, or beside the game in
+     * the friends' own window (StreamFriendsWindow.qml), which puts its own question here.
+     */
+    property var confirm: function(title, text, callback) {
+        root.showConfirmDialog(title, text, callback);
+    }
+    /** Says something, with OK: over the main window, or beside the game in the friends' own window. */
+    property var inform: function(title, text) {
+        root.showInfoDialog(title, text);
+    }
+    /** The friends settings: the settings window's Friends & chats page, or over the game its own window. */
+    property var openSettings: function() {
+        panel.close();
+        root.showSettingsDialog("friends");
+    }
+
+    /** A friend link to look up, from the Join field: taken once friends are on. */
+    property string pendingLink: ""
+
+    /** Opens the panel with a friend link to add (the Join field takes them, as the page's does). */
+    function showLink(link) {
+        pendingLink = (link || "").trim();
+        show("");
+        takePendingLink();
+    }
+
+    function takePendingLink() {
+        if (!pendingLink || !fr || !fr.enabled)
+            return;
+        sheet = "";
+        chat = "";
+        tab = 0;
+        linkField.text = pendingLink;
+        pendingLink = "";
+        lookTimer.restart();
+        linkField.forceActiveFocus(Qt.TabFocusReason);
+    }
+
+    /** The tray hears while a panel is open: it shows what comes itself, also beside the game. */
+    property bool toldTray: false
+    function tellTray(open) {
+        if (open === toldTray || !Chiaki.tray)
+            return;
+        toldTray = open;
+        Chiaki.tray.setPanelOpen(open);
+    }
+    onClosed: tellTray(false)
+    Component.onDestruction: tellTray(false)
+
     function friendFor(fp) {
         const list = fr ? fr.friends : [];
         for (let i = 0; i < list.length; ++i) {
@@ -129,7 +181,7 @@ Popup {
 
     function askReport() {
         const who = chatGroup ? chatGroup.name : (chatFriend ? chatFriend.name : qsTr("this chat"));
-        root.showConfirmDialog(qsTr("Report %1?").arg(who),
+        panel.confirm(qsTr("Report %1?").arg(who),
             qsTr("The last ten messages others wrote here go, opened, to the people who run the friends server. Nobody else gets to read them, and the server could not read them before. You can block somebody as well."),
             () => {
                 const ids = [];
@@ -142,7 +194,7 @@ Popup {
     }
 
     function askLeave() {
-        root.showConfirmDialog(qsTr("Leave %1?").arg(chatGroup.name),
+        panel.confirm(qsTr("Leave %1?").arg(chatGroup.name),
             qsTr("You no longer get its messages. The chat so far stays on this computer."),
             () => fr.leaveGroup(chat));
     }
@@ -235,11 +287,12 @@ Popup {
         reactionPicker.open();
     }
 
-    function copyText(text) {
+    function copyText(text, what) {
         clipboard.text = text;
         clipboard.selectAll();
         clipboard.copy();
         clipboard.text = "";
+        copiedWhat = what;
         copied.restart();
     }
 
@@ -251,18 +304,30 @@ Popup {
     function joinRoom(room) {
         if (!room || !room.invite)
             return;
+        // Said here: beside the game, the main window's note would be behind it
+        if (Chiaki.session) {
+            inform(qsTr("You are in a session"), qsTr("Leave this session first, then join %1.").arg(room.title || qsTr("your friend's")));
+            return;
+        }
         close();
         root.joinFriendRoom(room);
     }
 
+    /** The keys and a controller start at the first control of what shows. */
+    function focusFirst() {
+        const first = contentItem ? contentItem.nextItemInFocusChain(true) : null;
+        if (first)
+            first.forceActiveFocus(Qt.TabFocusReason);
+    }
+
     function showSafetyCode(f) {
-        root.showConfirmDialog(qsTr("Safety code with %1").arg(f.name),
+        panel.confirm(qsTr("Safety code with %1").arg(f.name),
             qsTr("%1\n\nCompare these numbers with the ones %2 sees, in person or in a session. If they are the same, your chats go straight to %2 and nobody is in between.\n\nMark %2 as checked?").arg(f.safety).arg(f.name),
             () => fr.setChecked(f.fp, true));
     }
 
     function askUnfriend(f) {
-        root.showConfirmDialog(qsTr("Remove %1 as a friend?").arg(f.name),
+        panel.confirm(qsTr("Remove %1 as a friend?").arg(f.name),
             qsTr("%1 no longer sees your status, and you no longer see theirs. Your chat stays on this computer. You can become friends again with a new request.").arg(f.name),
             () => {
                 if (chat === f.fp)
@@ -272,7 +337,7 @@ Popup {
     }
 
     function askBlock(fp, name) {
-        root.showConfirmDialog(qsTr("Block %1?").arg(name || qsTr("this player")),
+        panel.confirm(qsTr("Block %1?").arg(name || qsTr("this player")),
             qsTr("%1 can no longer send you messages or friend requests, and no longer sees your status. They are not told.").arg(name || qsTr("This player")),
             () => {
                 if (chat === fp)
@@ -324,6 +389,7 @@ Popup {
     height: parent ? parent.height : 640
 
     onOpened: {
+        tellTray(true);
         if (fr && fr.enabled)
             fr.refresh();
         readMessages();
@@ -368,10 +434,13 @@ Popup {
         target: panel.fr
         function onChanged() {
             panel.readMessages();
+            // Switched on meanwhile: the friend link from the Join field goes into its field now
+            if (panel.pendingLink && panel.opened)
+                panel.takePendingLink();
         }
-        function onLinkLooked(ok, fp, name, avatar, error) {
+        function onLinkLooked(ok, fp, name, avatar, error, link) {
             panel.looking = false;
-            panel.looked = ok ? { fp: fp, name: name || qsTr("Somebody without a name"), avatar: avatar } : null;
+            panel.looked = ok ? { fp: fp, name: name || qsTr("Somebody without a name"), avatar: avatar, link: link } : null;
             panel.lookError = ok ? "" : error;
         }
     }
@@ -476,6 +545,9 @@ Popup {
     contentItem: Item {
         Material.theme: Material.Dark
         Material.accent: C.Theme.brandFrom
+
+        // A controller's Circle is an Escape the app makes, which no shortcut sees: it closes too
+        Keys.onEscapePressed: panel.close()
 
         // ---------------------------------------------------- switched off
         Flickable {
@@ -612,10 +684,7 @@ Popup {
                 C.TextLink {
                     Layout.alignment: Qt.AlignHCenter
                     text: qsTr("From a backup or my other device…")
-                    onClicked: {
-                        panel.close();
-                        root.showSettingsDialog("friends");
-                    }
+                    onClicked: panel.openSettings()
                 }
 
                 Label {
@@ -662,10 +731,7 @@ Popup {
                     C.IconButton {
                         iconName: "sliders"
                         tip: qsTr("Friends settings")
-                        onClicked: {
-                            panel.close();
-                            root.showSettingsDialog("friends");
-                        }
+                        onClicked: panel.openSettings()
                     }
 
                     C.IconButton {
@@ -763,7 +829,7 @@ Popup {
                         visible: panel.tab === 0
                         spacing: 4
 
-                        // Add a friend with their link; one's own link to give out
+                        // Add a friend with their code or link; one's own code and link to give out
                         Rectangle {
                             Layout.fillWidth: true
                             radius: C.Theme.radiusCard - 6
@@ -794,7 +860,7 @@ Popup {
                                     id: linkField
                                     Layout.fillWidth: true
                                     iconName: "link"
-                                    hint: qsTr("Paste their friend link")
+                                    hint: qsTr("Their friend code or link")
                                     onTextChanged: lookTimer.restart()
                                 }
 
@@ -856,7 +922,7 @@ Popup {
                                     iconName: "plus"
                                     text: qsTr("Send friend request")
                                     onClicked: {
-                                        panel.fr.sendRequest(linkField.text.trim(), noteField.text.trim());
+                                        panel.fr.sendRequest(panel.looked.link || linkField.text.trim(), noteField.text.trim());
                                         linkField.clear();
                                         noteField.clear();
                                         panel.looked = null;
@@ -870,6 +936,54 @@ Popup {
                                     color: C.Theme.line
                                 }
 
+                                // One's own code: twelve digits, easy to say or type (once the server has it)
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    visible: panel.fr.friendCode.length > 0
+                                    spacing: 8
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 1
+
+                                        Label {
+                                            readonly property bool justCopied: copied.running && panel.copiedWhat === "code"
+                                            textFormat: Text.PlainText
+                                            text: justCopied ? qsTr("Copied") : qsTr("Your friend code")
+                                            font.pixelSize: 13
+                                            font.bold: true
+                                            color: justCopied ? C.Theme.good : C.Theme.text
+                                        }
+
+                                        Label {
+                                            textFormat: Text.PlainText
+                                            text: panel.fr.friendCode
+                                            font.pixelSize: 22
+                                            font.weight: Font.ExtraBold
+                                            font.letterSpacing: 1.5
+                                            color: C.Theme.focus
+                                            Accessible.name: qsTr("Your friend code: %1").arg(panel.fr.friendCode)
+                                        }
+
+                                        Label {
+                                            textFormat: Text.PlainText
+                                            Layout.fillWidth: true
+                                            wrapMode: Text.WordWrap
+                                            font.pixelSize: 12
+                                            color: C.Theme.textDim
+                                            text: qsTr("Easy to tell somebody: they type it in under Add a friend. Whoever has it can send you a request.")
+                                        }
+                                    }
+
+                                    C.PillButton {
+                                        small: true
+                                        iconName: "copy"
+                                        text: qsTr("Copy")
+                                        Accessible.name: qsTr("Copy your friend code")
+                                        onClicked: panel.copyText(panel.fr.friendCode, "code")
+                                    }
+                                }
+
                                 RowLayout {
                                     Layout.fillWidth: true
                                     spacing: 8
@@ -879,11 +993,12 @@ Popup {
                                         spacing: 1
 
                                         Label {
+                                            readonly property bool justCopied: copied.running && panel.copiedWhat === "link"
                                             textFormat: Text.PlainText
-                                            text: copied.running ? qsTr("Copied") : qsTr("Your friend link")
+                                            text: justCopied ? qsTr("Copied") : qsTr("Your friend link")
                                             font.pixelSize: 13
                                             font.bold: true
-                                            color: copied.running ? C.Theme.good : C.Theme.text
+                                            color: justCopied ? C.Theme.good : C.Theme.text
                                         }
 
                                         Label {
@@ -908,11 +1023,11 @@ Popup {
 
                                             MenuItem {
                                                 text: qsTr("For the app")
-                                                onTriggered: panel.copyText(panel.fr.link)
+                                                onTriggered: panel.copyText(panel.fr.link, "link")
                                             }
                                             MenuItem {
                                                 text: qsTr("For a web browser")
-                                                onTriggered: panel.copyText(panel.fr.webLink)
+                                                onTriggered: panel.copyText(panel.fr.webLink, "link")
                                             }
                                         }
                                     }
@@ -1042,7 +1157,7 @@ Popup {
                             wrapMode: Text.WordWrap
                             font.pixelSize: 13
                             color: C.Theme.textDim
-                            text: qsTr("No friends yet. Send your friend link to somebody, or paste theirs above.")
+                            text: qsTr("No friends yet. Give somebody your friend code or link, or enter theirs above.")
                         }
 
                         Repeater {
@@ -1287,11 +1402,13 @@ Popup {
                                                 Layout.fillWidth: true
                                                 elide: Text.ElideRight
                                                 font.pixelSize: 12
-                                                color: chatRow.modelData.unread > 0 ? C.Theme.text : C.Theme.textDim
+                                                // What is new stands out; in a muted chat only a mention of you
+                                                color: (chatRow.modelData.muted ? chatRow.modelData.mentions > 0 : chatRow.modelData.unread > 0)
+                                                       ? C.Theme.text : C.Theme.textDim
                                                 text: chatRow.modelData.last
                                             }
 
-                                            // How many are unread: dimmed in a muted chat, "@" for a mention of you
+                                            // How many are unread (up to 99+): dimmed in a muted chat, "@" for a mention of you
                                             Rectangle {
                                                 readonly property bool quiet: !!chatRow.modelData.muted && !(chatRow.modelData.mentions > 0)
                                                 visible: chatRow.modelData.unread > 0
@@ -1307,7 +1424,8 @@ Popup {
                                                     font.pixelSize: 11
                                                     font.bold: true
                                                     color: parent.quiet ? C.Theme.textSoft : "white"
-                                                    text: chatRow.modelData.mentions > 0 ? "@" : chatRow.modelData.unread
+                                                    text: chatRow.modelData.mentions > 0 ? "@"
+                                                          : chatRow.modelData.unread > 99 ? "99+" : chatRow.modelData.unread
                                                 }
                                             }
                                         }
@@ -1902,13 +2020,13 @@ Popup {
                                         }
                                         MenuItem {
                                             text: qsTr("Remove from the group…")
-                                            onTriggered: root.showConfirmDialog(qsTr("Remove %1?").arg(memberRow.modelData.name),
+                                            onTriggered: panel.confirm(qsTr("Remove %1?").arg(memberRow.modelData.name),
                                                 qsTr("%1 no longer gets the group's messages. They can be added again.").arg(memberRow.modelData.name),
                                                 () => panel.fr.removeFromGroup(panel.chat, memberRow.modelData.fp, false))
                                         }
                                         MenuItem {
                                             text: qsTr("Remove and ban…")
-                                            onTriggered: root.showConfirmDialog(qsTr("Ban %1?").arg(memberRow.modelData.name),
+                                            onTriggered: panel.confirm(qsTr("Ban %1?").arg(memberRow.modelData.name),
                                                 qsTr("%1 no longer gets the group's messages, and nobody but an admin can add them again.").arg(memberRow.modelData.name),
                                                 () => panel.fr.removeFromGroup(panel.chat, memberRow.modelData.fp, true))
                                         }

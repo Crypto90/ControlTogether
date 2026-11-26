@@ -692,6 +692,22 @@ void KeyMouse::applyLayout(const QString &name)
 	setAim(shooter);
 }
 
+void KeyMouse::listenIn(QObject *window)
+{
+	if(window)
+		window->installEventFilter(this);
+}
+
+bool KeyMouse::eventFilter(QObject *watched, QEvent *event)
+{
+	// As the app's window does it (QmlMainWindow::keyMouseEvent): keys only from the keyboard
+	const QEvent::Type type = event->type();
+	const bool key_event = type == QEvent::KeyPress || type == QEvent::KeyRelease || type == QEvent::ShortcutOverride;
+	if((!key_event || event->spontaneous()) && ListenEvent(event))
+		return true;
+	return QObject::eventFilter(watched, event);
+}
+
 bool KeyMouse::ListenEvent(QEvent *event)
 {
 	// The button that chose an input comes up again: that is not a click on anything

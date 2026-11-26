@@ -32,6 +32,8 @@
 #define STEAMDECK_HAPTIC_INTERVAL_MS 10 // check every interval
 #define STEAMDECK_HAPTIC_CONNECT_DELAY_MS 1100
 #define NEW_DPAD_TOUCH_INTERVAL_MS 500
+// Keys and the mouse count as a controller this long after they last played (web/js/pad.js PLAYED_MS)
+static constexpr int kKeyboardPlayedMs = 30000;
 #define DPAD_TOUCH_UPDATE_INTERVAL_MS 10
 #define STEAMDECK_HAPTIC_PACKETS_PER_ANALYSIS 4 // send packets every interval * packets per analysis
 #define RUMBLE_HAPTICS_PACKETS_PER_RUMBLE 3
@@ -1220,10 +1222,33 @@ void StreamSession::KeyMouseChanged()
 	keymouse_state.left_y = pad.left_y;
 	keymouse_state.right_x = pad.right_x;
 	keymouse_state.right_y = pad.right_y;
-	if(!keyboard_played && key_mouse->Used())
+	if(key_mouse->Used())
 	{
-		keyboard_played = true;
-		CoPlayUpdateControllerKind();
+		// Every change of what the keys and the mouse hold counts as playing: half a minute more
+		if(!keyboard_idle)
+		{
+			keyboard_idle = new QTimer(this);
+			keyboard_idle->setSingleShot(true);
+			keyboard_idle->setInterval(kKeyboardPlayedMs);
+			connect(keyboard_idle, &QTimer::timeout, this, [this]() {
+				const bool held = keymouse_state.buttons || keymouse_state.l2_state || keymouse_state.r2_state
+					|| keymouse_state.left_x || keymouse_state.left_y || keymouse_state.right_x || keymouse_state.right_y;
+				if(held)
+				{
+					keyboard_idle->start();
+					return;
+				}
+				// Nothing played for a while: no controller for this player again, on everybody's display
+				keyboard_active = false;
+				CoPlayUpdateControllerKind();
+			});
+		}
+		keyboard_idle->start();
+		if(!keyboard_active)
+		{
+			keyboard_active = true;
+			CoPlayUpdateControllerKind();
+		}
 	}
 	SendFeedbackState();
 }

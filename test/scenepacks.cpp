@@ -5,10 +5,14 @@
 // replacing and removing, and that nothing in a pack becomes a path of its own. Alerts in a
 // look: their sounds and their `alerts` object, what falls back, and that older packs still read.
 // Looks of a membership: usable only with a valid supporter key, unless bought (FromMembership()).
+// The look of the week (weeklylook.h): new for seven days by UTC date, newest first, the countdown in
+// calendar days where it is read, short and long days in the locale's order, the hint and the tease
+// as the server's answer gives them, which look gets the notice and which install by themselves.
 //
 //   build/gui/scenepacks-test
 
 #include "scenepacks.h"
+#include "weeklylook.h"
 
 #include <coplay/supporter.h>
 
@@ -22,6 +26,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTemporaryDir>
+#include <QTimeZone>
 
 #include <cstdio>
 
@@ -718,6 +723,148 @@ int main(int argc, char **argv)
 			&& scenepacks::Usable(bought, none, false));
 		Check("no stamp (a file of one's own): usable without a key", !scenepacks::FromMembership(file, none) && scenepacks::Usable(file, none, false));
 		Check("the app's own: usable without a key", !scenepacks::FromMembership(QVariantMap(), none) && scenepacks::Usable(QVariantMap(), none, false));
+	}
+
+	// ---- the look of the week (weeklylook.h): what the app makes of the project's list
+	{
+		using weeklylook::Day;
+		const QDate monday = Day("2026-12-07");
+		Check("a day as looks.json writes it", monday == QDate(2026, 12, 7) && !Day("").isValid() && !Day("2026-12-7").isValid()
+			&& !Day("2026-13-01").isValid() && !Day(" 2026-12-07").isValid());
+		Check("new on its day and the six after it, by UTC date", weeklylook::IsNew(monday, monday) && weeklylook::IsNew(monday, monday.addDays(6))
+			&& !weeklylook::IsNew(monday, monday.addDays(7)) && !weeklylook::IsNew(monday, monday.addDays(-1)) && !weeklylook::IsNew(QDate(), monday));
+
+		auto look = [](const char *id, const char *from) {
+			return QVariant(QVariantMap{ { "id", id }, { "from", from } });
+		};
+		auto ids = [](const QVariantList &list) {
+			QStringList out;
+			for(const QVariant &v : list)
+				out.append(v.toMap().value("id").toString());
+			return out.join(' ');
+		};
+		QVariantList list{ look("royal", "2026-11-25"), look("old", ""), look("sky", "2026-12-07"), look("light", "2026-11-30"),
+			look("twin-a", "2026-11-16"), look("twin-b", "2026-11-16"), look("broken", "soon") };
+		weeklylook::SortNewestFirst(list);
+		Check("newest first, the same day in the server's order, none or a broken day last", ids(list) == "sky light royal twin-a twin-b old broken", ids(list));
+
+		// Until 00:00 UTC of the day, in calendar days where it is read
+		const QTimeZone berlin = QTimeZone::fromSecondsAheadOfUtc(3600);
+		const QTimeZone new_york = QTimeZone::fromSecondsAheadOfUtc(-5 * 3600);
+		const QDate next = Day("2026-12-14");
+		auto until = [&](const QDate &day, int hour, const QTimeZone &zone) {
+			return weeklylook::Until(next, QDateTime(day, QTime(hour, 0), zone));
+		};
+		auto is = [](weeklylook::Countdown c, weeklylook::When when, int days) { return c.when == when && c.days == days; };
+		using weeklylook::When;
+		Check("a week ahead: in 7 days", is(until(monday, 10, berlin), When::Days, 7) && is(until(monday, 10, QTimeZone::utc()), When::Days, 7));
+		Check("on Saturday: in 2 days", is(until(Day("2026-12-12"), 23, berlin), When::Days, 2));
+		Check("on Sunday: tomorrow", is(until(Day("2026-12-13"), 0, berlin), When::Tomorrow, 1) && is(until(Day("2026-12-13"), 23, berlin), When::Tomorrow, 1));
+		Check("at 00:30 on Monday in Berlin, half an hour before: today", is(until(next, 0, berlin), When::Today, 0)
+			&& is(weeklylook::Until(next, QDateTime(next, QTime(0, 30), berlin)), When::Today, 0));
+		Check("on Sunday evening in New York it comes at 19:00: today", is(until(Day("2026-12-13"), 10, new_york), When::Today, 0)
+			&& is(until(Day("2026-12-12"), 10, new_york), When::Tomorrow, 1));
+		Check("once it is out: today", is(until(next, 2, QTimeZone::utc()), When::Today, 0) && is(until(Day("2026-12-20"), 2, berlin), When::Today, 0));
+
+		const QLocale gb(QLocale::English, QLocale::UnitedKingdom), us(QLocale::English, QLocale::UnitedStates), de(QLocale::German, QLocale::Germany);
+		Check("a short day in the locale's order", weeklylook::ShortDay(monday, gb) == "7 Dec" && weeklylook::ShortDay(monday, us) == "Dec 7",
+			weeklylook::ShortDay(monday, gb) + " / " + weeklylook::ShortDay(monday, us) + " / " + weeklylook::ShortDay(monday, de));
+		Check("... German with its dots", weeklylook::ShortDay(monday, de).startsWith("7. Dez"), weeklylook::ShortDay(monday, de));
+		Check("a long day with its weekday, no year", weeklylook::LongDay(next, gb).contains("Monday") && weeklylook::LongDay(next, gb).contains("14 December")
+			&& !weeklylook::LongDay(next, gb).contains("2026") && weeklylook::LongDay(next, us) == "Monday, December 14",
+			weeklylook::LongDay(next, gb) + " / " + weeklylook::LongDay(next, us) + " / " + weeklylook::LongDay(next, de));
+		for(const QLocale &l : { QLocale(QLocale::Spanish, QLocale::Spain), QLocale(QLocale::French, QLocale::France), QLocale(QLocale::Japanese, QLocale::Japan),
+			QLocale(QLocale::Russian, QLocale::Russia), QLocale(QLocale::Hungarian, QLocale::Hungary), QLocale(QLocale::Korean, QLocale::SouthKorea) })
+		{
+			const QString s = weeklylook::ShortDay(next, l), lg = weeklylook::LongDay(next, l);
+			Check("no year in any locale, the day always there", !s.contains("2026") && !lg.contains("2026") && !lg.contains("26")
+				&& s.contains("14") && lg.contains("14") && !s.trimmed().isEmpty(), l.name() + ": " + s + " / " + lg);
+		}
+
+		const QLocale en_de(QLocale::English, QLocale::Germany);
+		Check("English words in the user's country's order", weeklylook::ShortDay(monday, en_de) == "7 Dec" && weeklylook::LongDay(next, en_de) == "Monday, 14 December",
+			weeklylook::ShortDay(monday, en_de) + " / " + weeklylook::LongDay(next, en_de));
+		Check("... the app's language, never another one in an English sentence", weeklylook::Locale().language() == QLocale::English);
+		Check("a Russian long day without its year's letter", weeklylook::LongDay(next, QLocale(QLocale::Russian, QLocale::Russia)) == QString::fromUtf8("понедельник, 14 декабря"),
+			weeklylook::LongDay(next, QLocale(QLocale::Russian, QLocale::Russia)));
+		Check("a hint is one line of single spaces", weeklylook::Hint("  Paper,\nstring\tand a windy hill.  ") == "Paper, string and a windy hill.");
+		const QString long_hint = QString(90, QChar(u'é'));
+		Check("... at most 80 characters, cut with …", weeklylook::Hint(long_hint).size() == 80 && weeklylook::Hint(long_hint).endsWith(QChar(0x2026))
+			&& weeklylook::Hint(QString(80, QChar(u'a'))) == QString(80, QChar(u'a')));
+
+		auto png = [](int w, int h) {
+			QImage image(w, h, QImage::Format_RGB32);
+			image.fill(QColor(200, 120, 60));
+			QByteArray bytes;
+			QBuffer buffer(&bytes);
+			buffer.open(QIODevice::WriteOnly);
+			image.save(&buffer, "PNG");
+			return bytes;
+		};
+		Check("a tease of 12 x 7 or smaller", !weeklylook::Tease(png(12, 7)).isNull() && !weeklylook::Tease(png(3, 2)).isNull());
+		Check("... not larger, not 2 KB or more, not a JPEG", weeklylook::Tease(png(13, 7)).isNull() && weeklylook::Tease(png(12, 8)).isNull()
+			&& weeklylook::Tease(png(12, 7) + QByteArray(2100, 'x')).isNull() && weeklylook::Tease(Picture(12, 7, "JPEG")).isNull()
+			&& weeklylook::Tease(QByteArray()).isNull());
+		const QImage shown = QImage::fromData(weeklylook::TeasePicture(weeklylook::Tease(png(12, 7))), "PNG");
+		Check("... shown eight times as large", shown.width() == 96 && shown.height() == 56);
+
+		// The server's answer
+		const QDate today = Day("2026-12-07");
+		auto answer = [&](const QJsonObject &next) {
+			QJsonObject o;
+			o["ok"] = true;
+			o["looks"] = QJsonArray{
+				QJsonObject{ { "id", "royal-velvet" }, { "name", "Royal Velvet" }, { "from", "2026-11-25" }, { "kofi", "05630451b1" } },
+				QJsonObject{ { "id", "sky-balloons" }, { "name", "Sky Balloons" }, { "from", "2026-12-07" }, { "colors", QJsonObject{ { "accent", "#FF9A55" } } } },
+				QJsonObject{ { "id", "../escape" }, { "name", "Escape" } },
+				QJsonObject{ { "id", "lighthouse" }, { "name", "Lighthouse" }, { "from", "2026-11-30" }, { "kofi", "Not A Code!" }, { "colors", QJsonObject{ { "accent", "red" } } } },
+			};
+			if(!next.isEmpty())
+				o["next"] = next;
+			return weeklylook::Parse(o, today);
+		};
+		const QString tease = QString::fromLatin1(png(12, 7).toBase64());
+		weeklylook::Answer a = answer(QJsonObject{ { "from", "2026-12-14" }, { "hint", "Paper, string and a windy hill." }, { "tease", tease } });
+		Check("the list: well-formed looks, newest first", ids(a.looks) == "sky-balloons lighthouse royal-velvet", ids(a.looks));
+		Check("... with their day, Ko-fi item and accent where they are right", a.looks.value(0).toMap().value("accent") == "#ff9a55"
+			&& a.looks.value(1).toMap().value("accent").toString().isEmpty() && a.looks.value(1).toMap().value("kofi").toString().isEmpty()
+			&& a.looks.value(2).toMap().value("kofi") == "05630451b1" && a.looks.value(2).toMap().value("from") == "2026-11-25");
+		Check("the next look: its day, hint and tease", a.next.value("from") == "2026-12-14" && a.next.value("hint") == "Paper, string and a windy hill."
+			&& !weeklylook::Tease(a.next.value("tease").toByteArray()).isNull());
+		a = answer(QJsonObject{ { "from", "2026-12-14" }, { "hint", "Paper." }, { "tease", QString::fromLatin1(png(20, 7).toBase64()) } });
+		Check("... a tease that is too large is left out, the rest stays", a.next.value("hint") == "Paper." && a.next.value("tease").toByteArray().isEmpty());
+		a = answer(QJsonObject{ { "from", "2026-12-14" }, { "hint", "Paper." }, { "tease", "not base64 at all!" } });
+		Check("... so is one that is no base64", a.next.value("hint") == "Paper." && a.next.value("tease").toByteArray().isEmpty());
+		Check("no next without a hint, for a day that is out, or none", answer(QJsonObject{ { "from", "2026-12-14" }, { "hint", " \n " } }).next.isEmpty()
+			&& answer(QJsonObject{ { "from", "2026-12-07" }, { "hint", "Out today." } }).next.isEmpty()
+			&& answer(QJsonObject{ { "from", "2026-12-01" }, { "hint", "Gone." } }).next.isEmpty()
+			&& answer(QJsonObject{ { "from", "next monday" }, { "hint", "Soon." } }).next.isEmpty() && answer(QJsonObject()).next.isEmpty());
+
+		// The notice: the newest new one, once, never for one chosen here before
+		a = answer(QJsonObject());
+		Check("a notice for the look of the week", weeklylook::NoticeFor(a.looks, today, {}, {}) == "sky-balloons"
+			&& weeklylook::NoticeFor(a.looks, today.addDays(6), {}, {}) == "sky-balloons");
+		Check("... once", weeklylook::NoticeFor(a.looks, today, { "sky-balloons" }, {}).isEmpty());
+		Check("... not for one chosen already", weeklylook::NoticeFor(a.looks, today, {}, { "sky-balloons" }).isEmpty());
+		Check("... not a week later, nor for older ones", weeklylook::NoticeFor(a.looks, today.addDays(7), {}, {}).isEmpty());
+
+		// By themselves for a supporter: the new one, once; then the updates
+		QVariantList flagged = a.looks;
+		auto flag = [&](int i, bool installed, bool update) {
+			QVariantMap m = flagged[i].toMap();
+			m["installed"] = installed;
+			m["update"] = update;
+			flagged[i] = m;
+		};
+		flag(0, false, false);
+		flag(1, true, true);
+		flag(2, false, false);
+		Check("installs the new one, then the updates, never older looks not installed", weeklylook::ToInstall(flagged, today, {}).join(' ') == "sky-balloons lighthouse",
+			weeklylook::ToInstall(flagged, today, {}).join(' '));
+		Check("... a new one that was here before and was removed stays removed", weeklylook::ToInstall(flagged, today, { "sky-balloons" }).join(' ') == "lighthouse");
+		flag(0, true, false);
+		flag(1, true, false);
+		Check("... nothing once all is there", weeklylook::ToInstall(flagged, today, {}).isEmpty());
 	}
 
 	std::printf("%d checks, %d failed\n", checks, failed);

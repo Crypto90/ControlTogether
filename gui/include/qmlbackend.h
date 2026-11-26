@@ -396,6 +396,8 @@ signals:
     /** A newer release exists, and the user has not said "later" to it yet. */
     void updateFound(const QString &version);
     void coplayJoinFinished(bool ok, const QString &message);
+    /** A guest's session is over (the host ended it, or removed us): what to say, and the invite to join again with. */
+    void coplaySessionOver(const QString &title, const QString &text, const QString &invite);
     void sessionPinDialogRequested();
     void sessionStopDialogRequested();
     void registDialogRequested(const QString &host, bool ps5, const QString &duid);
@@ -524,6 +526,10 @@ private:
     std::weak_ptr<coplay::Client> coplay_join_client;
     /** Names this player to a host for as long as the app runs, see coplay::ClientConfig. */
     quint64 coplay_player_id = 0;
+    /** What the session was joined with, a room link as it was given: for "Join again". */
+    QString coplay_join_text;
+    /** A room link is being joined as the invite it leads to: the link is what to join again with. */
+    QString coplay_room_link_text;
     /** Resolves supporters' room links when one is joined (made when first needed). */
     class RoomLinks *room_links = nullptr;
     class OverlayServer *overlay = {};

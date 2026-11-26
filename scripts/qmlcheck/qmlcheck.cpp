@@ -12,9 +12,11 @@
 // module is a stand-in, so what the pages read from it is not checked. Exits with 1 if a
 // file does not compile.
 #include <QDirIterator>
+#include <QFile>
 #include <QGuiApplication>
 #include <QQmlComponent>
 #include <QQmlEngine>
+#include <QRegularExpression>
 #include <QResource>
 
 #include <cstdio>
@@ -70,8 +72,27 @@ int main(int argc, char **argv)
 	}
 	files.sort();
 	int bad = 0;
+	// The app's names come from its module, which every file that uses them must import: without it
+	// a file still compiles, and only fails when it runs ("ReferenceError: Chiaki is not defined";
+	// the friends panel in a session showed nothing for that from 0.6.0 to 0.8.0)
+	const QRegularExpression comments(QStringLiteral("/\\*.*?\\*/|//[^\\n]*"), QRegularExpression::DotMatchesEverythingOption);
+	const QRegularExpression uses(QStringLiteral("\\bChiaki(Window|Settings|Session)?\\b"));
+	const QRegularExpression imports(QStringLiteral("^\\s*import\\s+org\\.streetpea\\.chiaking\\b"), QRegularExpression::MultilineOption);
 	for(const QString &path : files)
 	{
+		QFile file(path);
+		if(file.open(QIODevice::ReadOnly))
+		{
+			const QString text = QString::fromUtf8(file.readAll());
+			QString code = text;
+			code.remove(comments);
+			if(code.contains(uses) && !text.contains(imports))
+			{
+				bad++;
+				printf("qrc%s: uses the app's names (Chiaki) without import org.streetpea.chiaking\n", qPrintable(path));
+				continue;
+			}
+		}
 		QQmlComponent component(&engine, QUrl(QStringLiteral("qrc") + path));
 		if(component.status() == QQmlComponent::Ready)
 			continue;

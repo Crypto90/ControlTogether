@@ -55,7 +55,10 @@ QString CodeIn(const QString &text);
 
 /**
  * Redeems codes of the project's shop and renews supporter keys from a membership, at the looks
- * server (server/looks/psrpt_looks.php, actions redeem and renew); answers on the thread it lives on.
+ * server (server/looks/psrpt_looks.php, actions redeem and renew). A buyer gets a purchase back with
+ * the e-mail address of the Ko-fi order: a new code for a lost one (lost), a code in use on all its
+ * computers moved to this one with a number sent to that address (move, move_confirm); and this
+ * installation gives up its places on its codes (release). Answers on the thread it lives on.
  */
 class ShopCodes : public QObject
 {
@@ -76,11 +79,29 @@ class ShopCodes : public QObject
 			qint64 until = 0;
 			/** Why not, in words. */
 			QString error;
+			/**
+			 * Why not, for the app: "full" (redeem: in use on all its computers), "replaced" (a new code
+			 * took its place), "wrong", "tries", "expired" or "none" (move_confirm), "unavailable" (the
+			 * server offers no lost and no move), "rate_limited"; or "".
+			 */
+			QString reason;
+			/** Redeem said "full": the code can be moved here with the e-mail address of its order. */
+			bool movable = false;
+			/** move_confirm said "wrong": the tries left. */
+			int left = -1;
 		};
 		using Done = std::function<void(const Answer &)>;
 
 		void Redeem(const QString &code, const QString &owner, Done done);
 		void Renew(const QString &owner, Done done);
+		/** A new code for each code of the address, sent to it; answers ok whether or not it bought. */
+		void Lost(const QString &email, Done done);
+		/** A number to the address of the code's order, for moving the code to this installation. */
+		void Move(const QString &code, const QString &owner, const QString &email, Done done);
+		/** The number from the e-mail: answers as Redeem when the code moved here. */
+		void MoveConfirm(const QString &code, const QString &owner, const QString &number, Done done);
+		/** This installation gives up its places on all its codes. */
+		void Release(const QString &owner, Done done);
 
 	private:
 		void Post(const QByteArray &body, Done done);

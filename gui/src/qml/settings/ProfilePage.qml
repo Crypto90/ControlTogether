@@ -15,7 +15,7 @@ C.SettingsPage {
 
     /** The name as it is typed; it is saved when the field is left. */
     readonly property string typedName: nameField.text.trim()
-    /** Without a name the others see "Host" (or "Somebody" when you join). */
+    /** Without a name the others see "Host" (or "Guest" when you join). */
     readonly property string shownName: typedName || qsTr("Host")
     readonly property string picture: Chiaki.settings.coplayAvatarUrl || ""
     /** A game one of the consoles is running, for the line in the public rooms. */
@@ -239,7 +239,7 @@ C.SettingsPage {
                         id: nameHint
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
-                        text: qsTr("No name? The others see “Host” when you host, and “Somebody” when you join.")
+                        text: qsTr("No name? The others see “Host” when you host, and “Guest” when you join.")
                         color: C.Theme.textDim
                         font.pixelSize: 12
                     }

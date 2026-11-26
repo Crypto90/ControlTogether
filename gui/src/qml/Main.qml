@@ -147,6 +147,7 @@ Item {
     function showStreamView() {
         // A notice from before would stay on the game picture, where nothing can close it
         infoDialog.close();
+        weeklyLookNotice.close();
         stack.replace(stack.get(0), streamViewComponent);
     }
 
@@ -259,6 +260,11 @@ Item {
     /** Friends: the panel with the lists, or at a friend's chat (their fingerprint). */
     function showFriends(fp = "") {
         friendsPanel.show(fp);
+    }
+
+    /** A friend link (from the Join field): the friends, with the link looked up to add them. */
+    function showFriendLink(link) {
+        friendsPanel.showLink(link);
     }
 
     /** A friend's session from their status or a join card: joined like an invite. */
@@ -532,6 +538,86 @@ Item {
         }
     }
 
+    // A guest's session is over because the host ended it or removed them (Chiaki.coplaySessionOver):
+    // said on a card that stays, with Join again, as on the page for web browsers. Shown once the
+    // stream has gone. Return or Cross joins again, Escape or Circle is OK.
+    PopupCard {
+        id: sessionOverDialog
+        property alias text: sessionOverLabel.text
+        /** What the session was joined with: an invite, a page's link or a room link. */
+        property string invite: ""
+        /** Said while the stream was still on the screen: opens once it has gone. */
+        property bool pending: false
+
+        function showNow() {
+            pending = false;
+            open();
+        }
+
+        onOpened: sessionOverLabel.forceActiveFocus(Qt.TabFocusReason)
+        onClosed: sessionOverLabel.focus = false
+
+        ColumnLayout {
+            spacing: 20
+
+            Text {
+                id: sessionOverLabel
+                textFormat: Text.PlainText
+                Layout.preferredWidth: Math.min(implicitWidth, 460)
+                wrapMode: Text.WordWrap
+                lineHeight: 1.2
+                color: Theme.textSoft
+                font.pixelSize: 14
+                Keys.onEscapePressed: sessionOverDialog.close()
+                Keys.onReturnPressed: sessionOverJoin.clicked()
+            }
+
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                spacing: 10
+
+                GlyphButton {
+                    text: qsTr("OK")
+                    glyph: root.controllerButton("moon")
+                    onClicked: sessionOverDialog.close()
+                }
+
+                GlyphButton {
+                    id: sessionOverJoin
+                    text: qsTr("Join again")
+                    primary: true
+                    glyph: root.controllerButton("cross")
+                    onClicked: {
+                        const invite = sessionOverDialog.invite;
+                        sessionOverDialog.close();
+                        if (Chiaki.session)
+                            return;
+                        stack.push(joinDialogComponent, invite ? { page: 0, startInvite: invite, startTitle: "" } : { page: 0 });
+                    }
+                }
+            }
+        }
+    }
+
+    Connections {
+        target: Chiaki
+
+        function onCoplaySessionOver(title, text, invite) {
+            sessionOverDialog.title = title;
+            sessionOverDialog.text = text;
+            sessionOverDialog.invite = invite;
+            if (Chiaki.session)
+                sessionOverDialog.pending = true;
+            else
+                sessionOverDialog.showNow();
+        }
+
+        function onSessionChanged() {
+            if (!Chiaki.session && sessionOverDialog.pending)
+                Qt.callLater(sessionOverDialog.showNow);
+        }
+    }
+
     FriendsPanel {
         id: friendsPanel
     }
@@ -542,6 +628,34 @@ Item {
 
     RemindDialog {
         id: remindDialog
+    }
+
+    // This week's look, once per look (Chiaki.scenes.weeklyNotice): on the start page only, never
+    // during a session or over another question; until then it waits
+    WeeklyLookNotice {
+        id: weeklyLookNotice
+        onSeeIt: {
+            close();
+            root.showSettingsDialog("scenes", qsTr("Looks"));
+        }
+    }
+
+    function showWeeklyLookNotice() {
+        const look = Chiaki.scenes ? Chiaki.scenes.weeklyNotice : null;
+        if (!look || !look.id || Chiaki.session || weeklyLookNotice.visible || stack.depth > 1
+            || !stack.currentItem || stack.currentItem.objectName !== "mainView" || confirmDialog.visible || infoDialog.visible
+            || sessionOverDialog.visible || remindDialog.visible || friendsPanel.visible)
+            return;
+        weeklyLookNotice.look = look;
+        weeklyLookNotice.open();
+        Chiaki.scenes.weeklyNoticeShown(look.id);
+    }
+
+    Timer {
+        interval: 2000
+        repeat: true
+        running: !!(Chiaki.scenes && Chiaki.scenes.weeklyNotice && Chiaki.scenes.weeklyNotice.id)
+        onTriggered: root.showWeeklyLookNotice()
     }
 
     // The tray (tray.h) has opened the window: for a click on a notification (that chat, or the
@@ -630,7 +744,10 @@ Item {
 
     Component {
         id: mainViewComponent
-        MainView { }
+        MainView {
+            // For the notices that wait for the start page (showWeeklyLookNotice)
+            objectName: "mainView"
+        }
     }
 
     Component {

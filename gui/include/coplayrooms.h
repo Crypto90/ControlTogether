@@ -84,6 +84,8 @@ class CoPlayRoomList : public QObject
 		QVariantList Rooms() const { return rooms; }
 		int GetState() const { return state; }
 		QString Error() const { return error; }
+		/** How often the list asks to be read while somebody looks at it (its "poll"), 5 to 60 s; 15 s until it said. */
+		int PollMs() const { return poll_ms; }
 
 	signals:
 		void Changed();
@@ -93,6 +95,7 @@ class CoPlayRoomList : public QObject
 		QNetworkAccessManager *network = nullptr;
 		QVariantList rooms;
 		int state = Idle;
+		int poll_ms = 15000;
 		QString error;
 		quint64 generation = 0;
 };

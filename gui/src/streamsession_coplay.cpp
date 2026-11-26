@@ -2057,6 +2057,9 @@ void StreamSession::coplayCopyInviteWeb()
 
 void StreamSession::SendControllerState(ChiakiControllerState *state)
 {
+	// Disconnected in the stream menu: the game gets an idle controller from this player
+	if(controller_off)
+		chiaki_controller_state_set_idle(state);
 	if(coplay)
 	{
 		QMutexLocker locker(&coplay->mutex);
@@ -2798,11 +2801,12 @@ void StreamSession::CoPlayGuestLost(coplay::DisconnectReason reason)
 {
 	switch(reason)
 	{
+		// Not a passing note: a card that stays, with Join again, as on the page for web browsers
 		case coplay::DisconnectReason::HostEnded:
-			emit CoPlayNotice(tr("The host ended the session."));
+			emit CoPlayEnded(false);
 			break;
 		case coplay::DisconnectReason::Kicked:
-			emit CoPlayNotice(tr("The host removed you from the session."));
+			emit CoPlayEnded(true);
 			break;
 		case coplay::DisconnectReason::Timeout:
 			emit CoPlayNotice(tr("The connection to the host was lost."));
@@ -2992,6 +2996,22 @@ void StreamSession::CoPlayCancelRejoin()
 
 // ------------------------------------------------------------------ overlay
 
+void StreamSession::SetCoPlayControllerOff(bool off)
+{
+	if(off == controller_off)
+		return;
+	controller_off = off;
+	if(off)
+	{
+		// Let go of everything held right now, so nothing stays pressed in the game
+		ChiakiControllerState idle;
+		chiaki_controller_state_set_idle(&idle);
+		SendControllerState(&idle);
+	}
+	CoPlayUpdateControllerKind();
+	emit CoPlayChanged();
+}
+
 void StreamSession::CoPlayUpdateControllerKind()
 {
 	if(!coplay)
@@ -3028,7 +3048,7 @@ void StreamSession::CoPlayUpdateControllerKind()
 	}
 #endif
 	// Playing with the keyboard counts as having a controller, as in the browser
-	if(kind == coplay::ControllerKind::None && keyboard_played)
+	if(kind == coplay::ControllerKind::None && keyboard_active)
 		kind = coplay::ControllerKind::Other;
 	// The charge of the controller that is running out first; on a cable if all are
 	int battery = 255;
@@ -3042,6 +3062,12 @@ void StreamSession::CoPlayUpdateControllerKind()
 			battery = level;
 	}
 #endif
+	// Disconnected in the stream menu: no controller, as far as the others see
+	if(controller_off)
+	{
+		kind = coplay::ControllerKind::None;
+		battery = 255;
+	}
 	bool kind_changed = coplay->own_controller.exchange(static_cast<int>(kind)) != static_cast<int>(kind);
 	bool battery_changed = coplay->own_battery.exchange(battery) != battery;
 	if(!kind_changed && !battery_changed)

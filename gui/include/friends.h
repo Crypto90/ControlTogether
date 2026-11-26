@@ -46,6 +46,8 @@ class FriendsClient : public QObject
 	/** The own friend link, for the app (psrpt://friend/...) and for a browser. */
 	Q_PROPERTY(QString link READ Link NOTIFY changed)
 	Q_PROPERTY(QString webLink READ WebLink NOTIFY changed)
+	/** The own friend code, twelve digits for the link, as shown ("1234 5678 9012"); empty until the server has it. */
+	Q_PROPERTY(QString friendCode READ FriendCodeText NOTIFY changed)
 	/** Linking another device: "" (not), "waiting" (for the other device), "code" (both show linkCode),
 	 *  "sending", "receiving", "done", "failed". */
 	Q_PROPERTY(QString linkState READ LinkState NOTIFY changed)
@@ -101,6 +103,7 @@ class FriendsClient : public QObject
 		QString Problem() const { return problem; }
 		QString Link() const;
 		QString WebLink() const;
+		QString FriendCodeText() const;
 		QVariantList Friends() const;
 		QVariantList Requests() const;
 		QVariantList Blocked() const;
@@ -131,8 +134,18 @@ class FriendsClient : public QObject
 		/** Asks the server now: requests, messages, statuses. */
 		Q_INVOKABLE void refresh();
 
-		/** A friend link: looks it up and answers with linkLooked(ok, fp, name, avatar, error). */
+		/**
+		 * A friend link or friend code: looks it up and answers with linkLooked(ok, fp, name, avatar,
+		 * error, link), link being the friend link a code stands for. Fewer than twelve digits (still
+		 * typing) answer not ok, without an error.
+		 */
 		Q_INVOKABLE void lookUp(const QString &link);
+		/**
+		 * Whether a text is a friend link (psrpt://friend/…, a page's https://…/#f=…, or the part
+		 * after it): the Join field hands those to the friends, as the page's field does.
+		 */
+		Q_INVOKABLE bool isFriendLink(const QString &text) const;
+		/** A request to the owner of a friend link or friend code. */
 		Q_INVOKABLE void sendRequest(const QString &link, const QString &text);
 		/** A request that did not go out (or got no answer), once more. */
 		Q_INVOKABLE void resendRequest(const QString &fp);
@@ -217,10 +230,11 @@ class FriendsClient : public QObject
 
 	signals:
 		void changed();
-		void linkLooked(bool ok, const QString &fp, const QString &name, const QString &avatar, const QString &error);
+		void linkLooked(bool ok, const QString &fp, const QString &name, const QString &avatar, const QString &error, const QString &link);
 		/** For notifications: a request came, a message came, a friend started hosting. */
 		void requestArrived(const QString &fp, const QString &name);
-		void messageArrived(const QString &chat, const QString &name, const QString &text);
+		/** A message to tell of (not in a muted chat, unless it mentions this player: `mention`). */
+		void messageArrived(const QString &chat, const QString &name, const QString &text, bool mention);
 		void friendHosting(const QString &fp, const QString &name, const QString &title);
 
 	private:
@@ -244,6 +258,12 @@ class FriendsClient : public QObject
 		void PublishCard(const QString &without = QString(), std::function<void()> after = nullptr);
 		void TopUpPrekeys();
 		void PutStatus();
+		/** Puts the own friend code's alias when the link key changed, or it was put days ago; force: also right after a failure. */
+		void PutCode(bool force = false);
+		/** The friend link a friend code stands for (from the server), or why there is none. */
+		void ResolveCode(const QString &digits, std::function<void(const QString &link, const QString &error)> done);
+		/** A friend link looked up: the name and picture behind it. from_code: what was typed was a code. */
+		void LookUpLink(const QString &link, bool from_code);
 
 		// ---- conversations with friends' devices
 		bool Identity(coplay::friends::Identity &out) const;
@@ -365,6 +385,10 @@ class FriendsClient : public QObject
 		bool status_again = false;
 		/** The status note was taken away (invisible, or shown to nobody). */
 		bool status_hidden = false;
+		/** The own friend code's alias on its way to the server. */
+		bool code_busy = false;
+		/** Friend codes looked up, and the links they stand for (digits -> link); not kept. */
+		QHash<QString, QString> code_links;
 		qint64 last_status_put = 0;
 };
 

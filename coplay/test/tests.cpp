@@ -616,6 +616,29 @@ TEST(invite_round_trip)
 	CHECK(!DecodeInvite("psrpt://:9410/" + SecretToString(a.secret), b, &error));
 	CHECK(!DecodeInvite("psrpt://[::1:9410/" + SecretToString(a.secret), b, &error));
 
+	// The page for web browsers' link, as the page itself reads it: no address, the meeting point finds the host
+	const std::string key = SecretToString(a.secret);
+	CHECK(DecodeInvite("https://play.gamernova.net/#" + key, b, &error));
+	CHECK(b.host.empty() && b.secret == a.secret && b.meet.empty());
+	CHECK(DecodeInvite(" https://example.org/web/#" + key + "?meet=meet.example.org/psrpt_meet.php&stun=off\n", b, &error));
+	CHECK(b.host.empty() && b.secret == a.secret && b.meet == "meet.example.org/psrpt_meet.php");
+	CHECK(DecodeInvite("https://example.org/#" + key + "%3Fmeet%3Dhttps%3A%2F%2Fmeet.example.org%2Fm.php", b, &error));
+	CHECK(b.meet == "meet.example.org/m.php");
+	// The key alone, and an invite of the app behind a "#"
+	CHECK(DecodeInvite(key, b, &error));
+	CHECK(b.host.empty() && b.secret == a.secret);
+	CHECK(DecodeInvite("https://example.org/#psrpt://203.0.113.7:9410/" + key, b, &error));
+	CHECK(b.host == "203.0.113.7" && b.secret == a.secret);
+	CHECK(DecodeInvite("Join me: psrpt://-/" + key, b, &error));
+	CHECK(b.host.empty() && b.secret == a.secret);
+	// A friend link, a room link, a page without a key and a short key are no invites
+	CHECK(!DecodeInvite("https://play.gamernova.net/#f=" + key, b, &error));
+	CHECK(error.find("not a link or invite") != std::string::npos);
+	CHECK(!DecodeInvite("https://play.gamernova.net/#r=nico", b, &error));
+	CHECK(!DecodeInvite("https://play.gamernova.net/", b, &error));
+	CHECK(!DecodeInvite("https://play.gamernova.net/#short", b, &error));
+	CHECK(!DecodeInvite("https://example.org/#" + key + "?meet=bad%20address", b, &error));
+
 	// two generated secrets differ
 	CHECK(GenerateSecret() != GenerateSecret());
 }
@@ -8766,6 +8789,41 @@ TEST(friends_codes_links_and_backup)
 	// the message a request is signed over
 	const fc::Bytes m = fc::RequestMessage("status_put", "123", { { "note", "N" }, { "fp", "F" } });
 	CHECK(std::string(m.begin(), m.end()) == "psrpt friends 1\nstatus_put\n123\nfp=F\nnote=N\n");
+}
+
+TEST(friends_friend_codes)
+{
+	fc::Id16 lk{}, other{};
+	lk.fill(3);
+	other.fill(4);
+	// Twelve digits, the same every time for a link key, another for another key or candidate
+	const std::string code = fc::FriendCode(lk);
+	CHECK(code.size() == 12 && code.find_first_not_of("0123456789") == std::string::npos);
+	CHECK(code == fc::FriendCode(lk, 0) && code != fc::FriendCode(lk, 1) && code != fc::FriendCode(other));
+	CHECK(fc::FormatFriendCode("123456789012") == "1234 5678 9012");
+	// What was typed: spaces and dashes do not count, anything else is no code
+	std::string digits;
+	CHECK(fc::ParseFriendCode("1234 5678-9012", digits) == 2 && digits == "123456789012");
+	CHECK(fc::ParseFriendCode(" 1234 56", digits) == 1);
+	CHECK(fc::ParseFriendCode("1234567890123", digits) == 3);
+	CHECK(fc::ParseFriendCode("psrpt://friend/abc.def", digits) == 0);
+	CHECK(fc::ParseFriendCode("1234 5678 901x", digits) == 0);
+	CHECK(fc::ParseFriendCode(" - ", digits) == 0);
+	// The alias: the link sealed under it opens with the same code only (few rounds here, for speed)
+	const fc::CodeAlias alias = fc::FriendCodeAlias(code, 1000);
+	CHECK(alias.id != alias.key);
+	fc::Id16 fp{};
+	fp.fill(9);
+	fc::Bytes data;
+	CHECK(fc::SealCodeLink(alias, fp, lk, data) && data.size() == 12 + 32 + 16);
+	fc::Id16 fp_out{}, lk_out{};
+	CHECK(fc::OpenCodeLink(fc::FriendCodeAlias(code, 1000), data, fp_out, lk_out) && fp_out == fp && lk_out == lk);
+	CHECK(!fc::OpenCodeLink(fc::FriendCodeAlias(fc::FriendCode(other), 1000), data, fp_out, lk_out));
+	fc::CodeAlias moved = alias;
+	moved.id[0] ^= 1;
+	CHECK(!fc::OpenCodeLink(moved, data, fp_out, lk_out));
+	data.back() ^= 1;
+	CHECK(!fc::OpenCodeLink(alias, data, fp_out, lk_out));
 }
 
 int main(int argc, char **argv)

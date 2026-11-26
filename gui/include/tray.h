@@ -28,7 +28,8 @@ class QMenu;
  *
  * Shown while friends are on, while closing the window keeps the app in the tray, and whenever
  * the window is hidden in it. Notifications only come while the icon is shown, never while the
- * player is Busy or plays, and not while the window is in front.
+ * player is Busy or plays, and not while the window is in front. During a session they are a
+ * line on the game picture instead (sessionNotice), unless the player is Busy.
  *
  * Exposed to QML as Chiaki.tray; what the app does with a chat to open or a room to join is the
  * QML's (openChatRequested, joinRequested).
@@ -66,6 +67,9 @@ class TrayIcon : public QObject
 		 */
 		static bool HandOver(bool tray);
 
+		/** A friends panel opened (true) or closed (false): while one is open it shows what comes itself. */
+		Q_INVOKABLE void setPanelOpen(bool open);
+
 		Q_INVOKABLE void showWindow();
 		Q_INVOKABLE void hideToTray();
 		/** Quits the app; a running session is asked to end first, as with closing the window. */
@@ -79,6 +83,8 @@ class TrayIcon : public QObject
 		void joinRequested(const QVariantMap &room);
 		/** The window was opened from the tray. */
 		void showWindowRequested();
+		/** During a session, what a notification would say: one line for the game picture. */
+		void sessionNotice(const QString &line);
 
 	protected:
 		bool eventFilter(QObject *watched, QEvent *event) override;
@@ -91,7 +97,8 @@ class TrayIcon : public QObject
 		void Update();
 		void UpdateMenu();
 		QIcon StatusIcon(const QString &state);
-		void Notify(const QString &title, const QString &text, const QString &chat);
+		/** A notification (title, text; a click opens `chat`), or during a session `line` on the game picture. */
+		void Notify(const QString &title, const QString &text, const QString &chat, const QString &line);
 		void Listen(bool on);
 		void Activated(QSystemTrayIcon::ActivationReason reason);
 
@@ -119,6 +126,8 @@ class TrayIcon : public QObject
 		bool shown_once = false;
 		bool hidden = false;
 		bool playing = false;
+		/** How many friends panels are open (the window's, and the one beside the game). */
+		int panels_open = 0;
 		/** The app quits: a close lets the window go. */
 		bool quitting = false;
 		/** The QML asked to quit (Qt.quit()), which arrives as a close of the window. */

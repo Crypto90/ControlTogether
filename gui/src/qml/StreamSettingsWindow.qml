@@ -1,0 +1,281 @@
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Controls
+import QtQuick.Controls.Material
+import QtQuick.Window
+
+import org.streetpea.chiaking
+
+import "controls" as C
+
+// One page of the settings while a game is running, opened from the stream menu: Voice & webcam
+// (the panel's "Voice & webcam…"), Keyboard & mouse and Controllers (the dock's Controller list),
+// as the page for web browsers opens them from its stream menu, and Friends & chats (the friends
+// beside the game, StreamFriendsWindow.qml). A window of its own in front of the game picture,
+// like the display options (StreamDisplayPanel.qml), so that it shows with every renderer and
+// takes the keyboard while it is open; the game gets it back when it closes.
+// The pages are the settings window's own (settings/*.qml), told that they are in a session.
+//
+// While it is open it also holds the controller, as the stream menu does and as the page for web
+// browsers does with its windows over the game: the game gets an idle pad, and the controller
+// moves through the page (Up and Down along its controls, Cross presses, Circle closes).
+Window {
+    id: win
+
+    /** The stream view: gives the place of the game picture on screen. */
+    required property Item view
+    /** The page shown, by the settings window's keys: "voice", "keyboard", "controllers" or "friends"; "" when closed. */
+    property string page: ""
+
+    readonly property var pages: ({
+        voice: { title: qsTr("Voice & webcam"), file: "settings/VoicePage.qml" },
+        keyboard: { title: qsTr("Keyboard & mouse"), file: "settings/KeyboardPage.qml" },
+        controllers: { title: qsTr("Controllers"), file: "settings/ControllersPage.qml" },
+        friends: { title: qsTr("Friends & chats"), file: "settings/FriendsPage.qml" }
+    })
+    readonly property var shown: pages[page] || null
+
+    function close() {
+        page = "";
+    }
+
+    /** This window holds the controller (StreamView.grabInput) while it shows. */
+    property bool holding: false
+
+    function hold(on) {
+        if (on === holding)
+            return;
+        holding = on;
+        if (on)
+            view.grabInput(null);
+        else
+            view.releaseInput();
+    }
+
+    function inside(item, ancestor) {
+        for (let p = item; p; p = p.parent) {
+            if (p === ancestor)
+                return true;
+        }
+        return false;
+    }
+
+    /** The keys and the controller start at the page's first control. */
+    function focusFirst() {
+        const first = flick.contentItem.nextItemInFocusChain(true);
+        if (first && inside(first, flick))
+            first.forceActiveFocus(Qt.TabFocusReason);
+    }
+
+    /** The control with the keys on it (or its row) stays in view. */
+    function keepInView(item) {
+        if (!item || !inside(item, flick.contentItem))
+            return;
+        let row = item;
+        for (let p = item; p && p !== flick.contentItem; p = p.parent) {
+            if (p.isSettingRow === true) {
+                row = p;
+                break;
+            }
+        }
+        const top = row.mapToItem(flick.contentItem, 0, 0).y;
+        const bottom = top + row.height;
+        const max = Math.max(0, flick.contentHeight - flick.height);
+        if (top - 12 < flick.contentY)
+            flick.contentY = Math.max(0, Math.min(max, top - 12));
+        else if (bottom + 12 > flick.contentY + flick.height)
+            flick.contentY = Math.max(0, Math.min(max, bottom + 12 - flick.height));
+    }
+
+    onActiveFocusItemChanged: keepInView(activeFocusItem)
+
+    transientParent: view.streamWindow
+    flags: Qt.Tool | Qt.FramelessWindowHint
+    color: "transparent"
+    width: Math.max(360, Math.min(view.width - 60, 980))
+    height: Math.max(300, Math.min(view.height - 60, 780))
+    x: view.streamGlobalX + Math.round((view.width - width) / 2)
+    y: view.streamGlobalY + Math.round((view.height - height) / 2)
+    visible: !!shown && !!Chiaki.session
+
+    onVisibleChanged: {
+        hold(visible);
+        if (visible) {
+            // In front of the display on the game picture, which is a window too
+            raise();
+            requestActivate();
+        } else {
+            page = "";
+            if (view.streamWindow)
+                view.streamWindow.requestActivate();
+        }
+    }
+
+    // A key or mouse button chosen on the Keyboard & mouse page is taken here too
+    Component.onCompleted: Chiaki.keyMouse.listenIn(win)
+
+    Shortcut {
+        sequence: StandardKey.Cancel
+        // Not while the Keyboard & mouse page waits for a key: Escape keeps the old one there
+        enabled: !Chiaki.keyMouse.listening
+        onActivated: win.close()
+    }
+
+    Rectangle {
+        id: frame
+        anchors.fill: parent
+        radius: 18
+        color: Qt.rgba(13 / 255, 11 / 255, 31 / 255, 0.97)
+        border.width: 1
+        border.color: "#8c52ff"
+        clip: true
+
+        Material.theme: Material.Dark
+        Material.accent: "#8c52ff"
+        Material.primary: "#161230"
+        Material.background: "#0d0b1f"
+
+        // A controller's Circle is an Escape the app makes, which the shortcut above does not see;
+        // what no control took closes the window (not while a key is being chosen)
+        Keys.onEscapePressed: (event) => {
+            if (!Chiaki.keyMouse.listening)
+                win.close();
+            event.accepted = true;
+        }
+        // Up or Down while nothing has the keys: into the page again
+        Keys.onPressed: (event) => {
+            if ((event.key === Qt.Key_Up || event.key === Qt.Key_Down) && !win.inside(win.activeFocusItem, flick.contentItem)) {
+                win.focusFirst();
+                event.accepted = true;
+            }
+        }
+
+        /** For a link on one page to another (ControllersPage's "Keyboard & mouse"), as the settings window has it. */
+        function openPage(key, rowTitle, byKeys) {
+            if (win.pages[key])
+                win.page = key;
+        }
+
+        RowLayout {
+            id: header
+            anchors {
+                left: parent.left
+                right: parent.right
+                top: parent.top
+                leftMargin: 22
+                rightMargin: 12
+                topMargin: 10
+            }
+            height: 48
+
+            Label {
+                Layout.fillWidth: true
+                font.pixelSize: 13
+                opacity: 0.6
+                text: qsTr("Settings · changes apply at once")
+            }
+
+            ToolButton {
+                text: "×"
+                font.pixelSize: 26
+                Accessible.name: qsTr("Close")
+                onClicked: win.close()
+            }
+        }
+
+        Flickable {
+            id: flick
+            anchors {
+                left: parent.left
+                right: parent.right
+                top: header.bottom
+                bottom: parent.bottom
+                margins: 18
+                topMargin: 0
+            }
+            contentWidth: width
+            contentHeight: loader.height + 18
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar {
+                policy: flick.contentHeight > flick.height ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
+            }
+
+            Loader {
+                id: loader
+                width: flick.width - 14
+                height: item ? item.implicitHeight : 0
+                active: win.visible
+                source: win.shown ? win.shown.file : ""
+                onLoaded: {
+                    item.width = Qt.binding(() => loader.width);
+                    item.inSession = true;
+                    // Keyboard & mouse asks before it replaces every key, Friends & chats before it
+                    // switches off or makes a new link: in this window, not behind it
+                    if (item.confirm !== undefined) {
+                        item.confirm = function(title, text, callback) {
+                            confirmDialog.title = title;
+                            confirmDialog.text = text;
+                            confirmDialog.callback = callback;
+                            confirmDialog.rejectCallback = null;
+                            confirmDialog.restoreFocusItem = win.activeFocusItem;
+                            confirmDialog.open();
+                        };
+                    }
+                    // Friends & chats says how a backup went
+                    if (item.inform !== undefined) {
+                        item.inform = function(title, text) {
+                            infoCard.title = title;
+                            infoText.text = text;
+                            infoCard.restoreFocusItem = win.activeFocusItem;
+                            infoCard.open();
+                        };
+                    }
+                    flick.contentY = 0;
+                    // The keys and the controller start at the page's first control
+                    Qt.callLater(win.focusFirst);
+                }
+            }
+        }
+
+        ConfirmDialog {
+            id: confirmDialog
+        }
+
+        // A note in front of the game, with OK (Main.qml's info note, here)
+        C.PopupCard {
+            id: infoCard
+            property Item restoreFocusItem
+            onOpened: infoText.forceActiveFocus(Qt.TabFocusReason)
+            onClosed: {
+                if (restoreFocusItem)
+                    restoreFocusItem.forceActiveFocus(Qt.TabFocusReason);
+                infoText.focus = false;
+            }
+
+            ColumnLayout {
+                spacing: 20
+
+                Text {
+                    id: infoText
+                    textFormat: Text.PlainText
+                    Layout.preferredWidth: Math.min(implicitWidth, 480)
+                    wrapMode: Text.WordWrap
+                    lineHeight: 1.2
+                    color: C.Theme.textSoft
+                    font.pixelSize: 14
+                    Keys.onEscapePressed: infoCard.close()
+                    Keys.onReturnPressed: infoCard.close()
+                }
+
+                C.GlyphButton {
+                    Layout.alignment: Qt.AlignRight
+                    text: qsTr("OK")
+                    primary: true
+                    glyph: root.controllerButton("cross")
+                    onClicked: infoCard.close()
+                }
+            }
+        }
+    }
+}

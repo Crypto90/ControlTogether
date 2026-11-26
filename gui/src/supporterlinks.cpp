@@ -115,7 +115,8 @@ bool ValidName(const QString &name)
 
 QString NameInLink(const QString &text)
 {
-	static const QRegularExpression re(QStringLiteral("#r=([a-z0-9-]{3,24})(?:[&?]|$)"));
+	// As the page reads one (web/js/roomlinks.js): "…#r=nico", "#r=nico" or "r=nico"
+	static const QRegularExpression re(QStringLiteral("(?:^|#)r=([a-z0-9-]{3,24})(?:[&?]|$)"));
 	const QRegularExpressionMatch m = re.match(text.trimmed());
 	const QString name = m.hasMatch() ? m.captured(1) : QString();
 	return ValidName(name) ? name : QString();
@@ -186,10 +187,25 @@ void RoomLinks::Resolve(const QString &name, Done done)
 	QNetworkRequest request(url);
 	request.setTransferTimeout(15000);
 	QNetworkReply *reply = net->get(request);
-	connect(reply, &QNetworkReply::finished, this, [reply, done] {
+	connect(reply, &QNetworkReply::finished, this, [reply, done, name] {
 		reply->deleteLater();
+		const bool answered = reply->error() == QNetworkReply::NoError || reply->bytesAvailable() > 0;
+		RoomLinks::Answer a = Read(reply);
+		// In sentences, as the page for web browsers says them (web/js/roomlinks.js), not the server's words
+		if(!a.ok)
+		{
+			const QString said = a.error;
+			if(!answered)
+				a.error = QObject::tr("The room link could not be looked up. Check your connection and try again.");
+			else if(said == QLatin1String("no such room link"))
+				a.error = QObject::tr("There is no room link \"%1\".").arg(name);
+			else if(said == QLatin1String("the support behind this room link has ended"))
+				a.error = QObject::tr("The room link \"%1\" is not in use any more.").arg(name);
+			else if(said.startsWith(QLatin1String("The room links answered with")) || said.isEmpty())
+				a.error = QObject::tr("The room link could not be looked up.");
+		}
 		if(done)
-			done(Read(reply));
+			done(a);
 	});
 }
 
@@ -250,6 +266,9 @@ void ShopCodes::Post(const QByteArray &body, Done done)
 		a.key = o.value(QStringLiteral("key")).toString().trimmed();
 		a.until = static_cast<qint64>(o.value(QStringLiteral("until")).toDouble());
 		a.error = o.value(QStringLiteral("error")).toString();
+		a.reason = o.value(QStringLiteral("code")).toString();
+		a.movable = o.value(QStringLiteral("move")).toBool();
+		a.left = o.value(QStringLiteral("left")).toInt(-1);
 		if(!a.ok && a.error.isEmpty())
 			a.error = status ? QObject::tr("The project's server answered with %1.").arg(status) : reply->errorString();
 		if(done)
@@ -265,4 +284,26 @@ void ShopCodes::Redeem(const QString &code, const QString &owner, Done done)
 void ShopCodes::Renew(const QString &owner, Done done)
 {
 	Post("v=1&action=renew&owner=" + QUrl::toPercentEncoding(owner), done);
+}
+
+void ShopCodes::Lost(const QString &email, Done done)
+{
+	Post("v=1&action=lost&email=" + QUrl::toPercentEncoding(email), done);
+}
+
+void ShopCodes::Move(const QString &code, const QString &owner, const QString &email, Done done)
+{
+	Post("v=1&action=move&code=" + QUrl::toPercentEncoding(code) + "&owner=" + QUrl::toPercentEncoding(owner)
+		+ "&email=" + QUrl::toPercentEncoding(email), done);
+}
+
+void ShopCodes::MoveConfirm(const QString &code, const QString &owner, const QString &number, Done done)
+{
+	Post("v=1&action=move_confirm&code=" + QUrl::toPercentEncoding(code) + "&owner=" + QUrl::toPercentEncoding(owner)
+		+ "&number=" + QUrl::toPercentEncoding(number), done);
+}
+
+void ShopCodes::Release(const QString &owner, Done done)
+{
+	Post("v=1&action=release&owner=" + QUrl::toPercentEncoding(owner), done);
 }

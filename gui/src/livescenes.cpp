@@ -6,6 +6,7 @@
 #include "settings.h"
 #include "streamsession.h"
 #include "supporterlinks.h"
+#include "weeklylook.h"
 
 #include "qrcodegen.hpp"
 
@@ -22,6 +23,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLocale>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -140,7 +142,22 @@ LiveScenes::LiveScenes(Settings *settings, QObject *parent)
 	looks_redeemed = settings->GetLooksRedeemed();
 	supporter_timer.setInterval(60 * 60 * 1000);
 	connect(&supporter_timer, &QTimer::timeout, this, &LiveScenes::CheckSupporter);
+	// The look of the week: a new day changes what is new and the days left
+	connect(&supporter_timer, &QTimer::timeout, this, &LiveScenes::CheckDay);
 	supporter_timer.start();
+	// A look chosen before the app kept the looks tried: tried
+	if(!map.value(QStringLiteral("look")).toString().isEmpty())
+		Remember(&Settings::GetLooksTried, &Settings::SetLooksTried, map.value(QStringLiteral("look")).toString());
+	// The project's list without the page: shortly after the start, then every 6 hours, for the
+	// notice of a new look and a supporter's looks by themselves (RefreshDue())
+	day_utc = QDateTime::currentDateTimeUtc().date();
+	day_local = QDate::currentDate();
+	store_timer.setInterval(20 * 1000);
+	connect(&store_timer, &QTimer::timeout, this, [this] {
+		store_timer.setInterval(6 * 60 * 60 * 1000);
+		RefreshDue();
+	});
+	store_timer.start();
 	Refresh();
 }
 
@@ -240,6 +257,19 @@ void LiveScenes::SetSession(StreamSession *new_session)
 	}
 	UpdateTimer();
 	Refresh();
+	// What waited for the session to end: the project's list, a new look's notice, a supporter's
+	// looks by themselves; a moment later, once the stream has gone
+	if(!session && (store_due || weekly_due))
+	{
+		QTimer::singleShot(5000, this, [this] {
+			if(session)
+				return;
+			if(store_due)
+				RefreshDue();
+			else if(weekly_due)
+				AfterStore();
+		});
+	}
 }
 
 void LiveScenes::SetGame(const QString &name)
@@ -1005,6 +1035,12 @@ void LiveScenes::setLook(const QString &id)
 	map.insert(QStringLiteral("look"), chosen);
 	emit lookChanged();
 	Store(QStringLiteral("look"), chosen);
+	// Chosen once: no longer "New this week" among the installed ones, and no notice for it
+	if(!chosen.isEmpty() && !settings->GetLooksTried().contains(chosen))
+	{
+		Remember(&Settings::GetLooksTried, &Settings::SetLooksTried, chosen);
+		emit storeChanged();
+	}
 }
 
 QString LiveScenes::installLookFile(const QString &path)
@@ -1018,8 +1054,10 @@ QString LiveScenes::installLookFile(const QString &path)
 	QString error;
 	if(!scenepacks::Read(file.readAll(), pack, &error) || !scenepacks::Install(scenepacks::Folder(), pack, &error))
 		return error;
+	Remember(&Settings::GetLooksArrived, &Settings::SetLooksArrived, pack.id);
 	emit lookChanged();
 	setLook(pack.id);
+	emit storeChanged();
 	return QString();
 }
 
@@ -1062,16 +1100,23 @@ static QString StoreError(QNetworkReply *reply, const QByteArray &body)
 QVariantList LiveScenes::storeLooks() const
 {
 	QMap<QString, int> installed;
+	QMap<QString, QString> accents;
 	QSet<QString> locked;
 	for(const QVariant &v : scenepacks::Installed(scenepacks::Folder()))
 	{
 		const QVariantMap m = v.toMap();
 		installed.insert(m.value(QStringLiteral("id")).toString(), std::max(1, m.value(QStringLiteral("version")).toInt()));
+		accents.insert(m.value(QStringLiteral("id")).toString(), m.value(QStringLiteral("colors")).toMap().value(QStringLiteral("accent")).toString());
 		// Installed with the membership, and no valid key: no Install or Update, as in looks()
 		if(!scenepacks::Usable(m, looks_redeemed, supporter_valid))
 			locked.insert(m.value(QStringLiteral("id")).toString());
 	}
 	const QStringList redeemed = settings->GetLooksRedeemed();
+	// The look of the week: new by UTC date as the server counts, chosen here at least once
+	const QDate today = QDateTime::currentDateTimeUtc().date();
+	const QStringList tried = settings->GetLooksTried();
+	const QStringList by_themselves = settings->GetLooksByThemselves();
+	const QLocale locale = weeklylook::Locale();
 	QVariantList out;
 	for(const QVariant &v : store_list)
 	{
@@ -1087,6 +1132,15 @@ QVariantList LiveScenes::storeLooks() const
 		m[QStringLiteral("shopUrl")] = kofi.isEmpty() ? QStringLiteral("https://ko-fi.com/crypto90/shop") : QStringLiteral("https://ko-fi.com/s/") + kofi;
 		m[QStringLiteral("previewUrl")] = m.value(QStringLiteral("preview")).toBool()
 			? LooksUrl() + QStringLiteral("?v=1&preview=") + QString::fromLatin1(QUrl::toPercentEncoding(id)) : QString();
+		const QDate from = weeklylook::Day(m.value(QStringLiteral("from")).toString());
+		const bool fresh = weeklylook::IsNew(from, today);
+		m[QStringLiteral("day")] = from.isValid() ? weeklylook::ShortDay(from, locale) : QString();
+		m[QStringLiteral("isNew")] = fresh;
+		m[QStringLiteral("tried")] = tried.contains(id);
+		m[QStringLiteral("ribbon")] = fresh && (!installed.contains(id) || !tried.contains(id));
+		m[QStringLiteral("byItself")] = installed.contains(id) && by_themselves.contains(id);
+		if(m.value(QStringLiteral("accent")).toString().isEmpty())
+			m[QStringLiteral("accent")] = accents.value(id);
 		out.append(m);
 	}
 	return out;
@@ -1113,33 +1167,34 @@ void LiveScenes::refreshStore()
 			emit storeChanged();
 			return;
 		}
-		static const QRegularExpression id_re(QStringLiteral("^[a-z0-9][a-z0-9-]{0,39}$"));
-		static const QRegularExpression kofi_re(QStringLiteral("^[a-z0-9]{1,40}$"));
-		QVariantList list;
-		for(const QJsonValue &v : o.value(QStringLiteral("looks")).toArray())
+		// The released looks newest first, and the next one by its day, hint and tease alone (weeklylook.h)
+		const weeklylook::Answer answer = weeklylook::Parse(o, QDateTime::currentDateTimeUtc().date());
+		store_list = answer.looks;
+		store_next.clear();
+		if(!answer.next.isEmpty())
 		{
-			const QJsonObject look = v.toObject();
-			const QString id = look.value(QStringLiteral("id")).toString();
-			if(!id_re.match(id).hasMatch())
-				continue;
-			// Its item in the Ko-fi shop, for whoever has neither a key nor a code for it
-			const QString kofi = look.value(QStringLiteral("kofi")).toString();
-			list.append(QVariantMap {
-				{ QStringLiteral("id"), id },
-				{ QStringLiteral("name"), look.value(QStringLiteral("name")).toString().left(60) },
-				{ QStringLiteral("version"), look.value(QStringLiteral("version")).toInt(1) },
-				{ QStringLiteral("size"), look.value(QStringLiteral("size")).toDouble() },
-				{ QStringLiteral("preview"), look.value(QStringLiteral("preview")).toBool() },
-				{ QStringLiteral("kofi"), kofi_re.match(kofi).hasMatch() ? kofi : QString() },
-			});
+			store_next = answer.next;
+			const QByteArray picture = weeklylook::TeasePicture(weeklylook::Tease(answer.next.value(QStringLiteral("tease")).toByteArray()));
+			store_next[QStringLiteral("tease")] = picture.isEmpty() ? QString()
+				: QStringLiteral("data:image/png;base64,") + QString::fromLatin1(picture.toBase64());
 		}
-		store_list = list;
 		store_problem.clear();
 		emit storeChanged();
+		AfterStore();
 	});
 }
 
 void LiveScenes::installStoreLook(const QString &id)
+{
+	InstallStore(id, true, false);
+}
+
+void LiveScenes::addStoreLook(const QString &id)
+{
+	InstallStore(id, false, false);
+}
+
+void LiveScenes::InstallStore(const QString &id, bool use, bool by_itself)
 {
 	// A look bought on Ko-fi comes as this installation (its pack then names the order), any other
 	// with the supporter key
@@ -1149,6 +1204,8 @@ void LiveScenes::installStoreLook(const QString &id)
 		return;
 	if(!owned && !supporter::Valid(key))
 	{
+		if(by_itself)
+			return;
 		// Said, never a click that does nothing: the key may have run out while the page was open
 		store_problem = tr("This look needs a valid supporter key (Settings › Supporter), or its code from Ko-fi.");
 		CheckSupporter();
@@ -1170,7 +1227,7 @@ void LiveScenes::installStoreLook(const QString &id)
 	});
 	store_busy.insert(id);
 	emit storeChanged();
-	connect(reply, &QNetworkReply::finished, this, [this, reply, id] {
+	connect(reply, &QNetworkReply::finished, this, [this, reply, id, use, by_itself] {
 		reply->deleteLater();
 		store_busy.remove(id);
 		const QByteArray bytes = reply->readAll();
@@ -1187,17 +1244,188 @@ void LiveScenes::installStoreLook(const QString &id)
 			scenepacks::Install(scenepacks::Folder(), pack, &error);
 		if(!error.isEmpty())
 		{
-			store_problem = tr("The look could not be installed: %1").arg(error);
+			// One by itself is tried again with the next list, without a word on the page
+			if(!by_itself)
+				store_problem = tr("The look could not be installed: %1").arg(error);
 			emit storeChanged();
+			if(by_itself)
+				InstallNextByItself();
 			return;
 		}
-		store_problem.clear();
+		if(!by_itself)
+			store_problem.clear();
+		// Installed here once: one removed later is not installed by itself again
+		Remember(&Settings::GetLooksArrived, &Settings::SetLooksArrived, pack.id);
+		if(by_itself)
+			Remember(&Settings::GetLooksByThemselves, &Settings::SetLooksByThemselves, pack.id);
 		// Fetched with the key it was just checked by: the looks of the membership know it too
 		CheckSupporter();
 		emit lookChanged();
-		setLook(pack.id);
+		if(use)
+			setLook(pack.id);
 		emit storeChanged();
+		if(by_itself)
+			InstallNextByItself();
 	});
+}
+
+// ------------------------------------------------------------------ the look of the week
+
+QVariantMap LiveScenes::nextLook() const
+{
+	const QDate day = weeklylook::Day(store_next.value(QStringLiteral("from")).toString());
+	const QDateTime now = QDateTime::currentDateTime();
+	// Out by now: the next list has it among the others
+	if(!day.isValid() || day <= now.toUTC().date())
+		return QVariantMap();
+	const QLocale locale = weeklylook::Locale();
+	const weeklylook::Countdown left = weeklylook::Until(day, now);
+	QVariantMap m = store_next;
+	m[QStringLiteral("day")] = weeklylook::ShortDay(day, locale);
+	m[QStringLiteral("date")] = weeklylook::LongDay(day, locale);
+	m[QStringLiteral("weekday")] = locale.dayName(day.dayOfWeek());
+	m[QStringLiteral("days")] = left.days;
+	m[QStringLiteral("when")] = left.when == weeklylook::When::Today ? tr("today")
+		: left.when == weeklylook::When::Tomorrow ? tr("tomorrow") : tr("in %1 days").arg(left.days);
+	return m;
+}
+
+bool LiveScenes::UsesScenes() const
+{
+	return !map.value(QStringLiteral("look")).toString().isEmpty() || !settings->GetLooksTried().isEmpty()
+		|| !scenepacks::Installed(scenepacks::Folder()).isEmpty() || settings->GetOverlayEnabled()
+		|| settings->GetValue(QStringLiteral("live/live-stream-key-twitch_saved"), false).toBool()
+		|| settings->GetValue(QStringLiteral("live/live-stream-key-custom_saved"), false).toBool()
+		|| !settings->GetValue(QStringLiteral("twitch/login")).toString().isEmpty();
+}
+
+bool LiveScenes::WeeklyWanted() const
+{
+	return settings->GetLooksTellMe() || (supporter_valid && settings->GetLooksAutoInstall()) || UsesScenes();
+}
+
+void LiveScenes::RefreshDue()
+{
+	if(session)
+	{
+		store_due = true;
+		return;
+	}
+	store_due = false;
+	// Nobody to tell and nothing to install: the list waits for the page
+	if(WeeklyWanted())
+		refreshStore();
+}
+
+void LiveScenes::CheckDay()
+{
+	const QDate utc = QDateTime::currentDateTimeUtc().date();
+	const QDate local = QDate::currentDate();
+	if(utc == day_utc && local == day_local)
+		return;
+	day_utc = utc;
+	day_local = local;
+	emit storeChanged();
+	// The next look is out: the list has it now
+	const QDate next = weeklylook::Day(store_next.value(QStringLiteral("from")).toString());
+	if(next.isValid() && next <= utc)
+		RefreshDue();
+}
+
+void LiveScenes::WeeklySettingsChanged()
+{
+	emit storeChanged();
+	if(store_list.isEmpty())
+		RefreshDue();
+	else
+		AfterStore();
+}
+
+void LiveScenes::AfterStore()
+{
+	// Never during a session: an install could make the stream stutter, a notice would cover the game
+	if(session)
+	{
+		weekly_due = true;
+		return;
+	}
+	weekly_due = false;
+	const QDate today = QDateTime::currentDateTimeUtc().date();
+	if(supporter_valid && settings->GetLooksAutoInstall())
+	{
+		by_itself_queue = weeklylook::ToInstall(storeLooks(), today, settings->GetLooksArrived());
+		InstallNextByItself();
+	}
+	if(weekly_notice.isEmpty() && (UsesScenes() || settings->GetLooksTellMe()))
+	{
+		const QString id = weeklylook::NoticeFor(store_list, today, settings->GetLooksNoticed(), settings->GetLooksTried());
+		for(const QVariant &v : storeLooks())
+		{
+			const QVariantMap look = v.toMap();
+			if(id.isEmpty() || look.value(QStringLiteral("id")).toString() != id)
+				continue;
+			const QVariantMap next = nextLook();
+			weekly_notice = QVariantMap {
+				{ QStringLiteral("id"), id },
+				{ QStringLiteral("name"), look.value(QStringLiteral("name")) },
+				{ QStringLiteral("previewUrl"), look.value(QStringLiteral("previewUrl")) },
+				{ QStringLiteral("accent"), look.value(QStringLiteral("accent")) },
+				{ QStringLiteral("hint"), next.value(QStringLiteral("hint")).toString() },
+				{ QStringLiteral("weekday"), next.value(QStringLiteral("weekday")).toString() },
+			};
+			emit weeklyNoticeChanged();
+			break;
+		}
+	}
+}
+
+void LiveScenes::InstallNextByItself()
+{
+	if(session)
+	{
+		// The rest when the session is over
+		if(!by_itself_queue.isEmpty())
+			weekly_due = true;
+		return;
+	}
+	if(!supporter_valid || !settings->GetLooksAutoInstall())
+	{
+		by_itself_queue.clear();
+		return;
+	}
+	// One at a time; one being fetched already (a click) is left to that
+	while(!by_itself_queue.isEmpty())
+	{
+		const QString id = by_itself_queue.takeFirst();
+		if(store_busy.contains(id))
+			continue;
+		InstallStore(id, false, true);
+		return;
+	}
+}
+
+void LiveScenes::weeklyNoticeShown(const QString &id)
+{
+	if(id.isEmpty())
+		return;
+	Remember(&Settings::GetLooksNoticed, &Settings::SetLooksNoticed, id);
+	if(weekly_notice.value(QStringLiteral("id")).toString() == id)
+	{
+		weekly_notice.clear();
+		emit weeklyNoticeChanged();
+	}
+}
+
+void LiveScenes::Remember(QStringList (Settings::*get)() const, void (Settings::*set)(const QStringList &), const QString &id)
+{
+	QStringList ids = (settings->*get)();
+	if(id.isEmpty() || ids.contains(id))
+		return;
+	ids.append(id);
+	// Only the last ones: the oldest looks no longer matter
+	while(ids.size() > 200)
+		ids.removeFirst();
+	(settings->*set)(ids);
 }
 
 QByteArray LiveScenes::LookBackground(QByteArray *type) const

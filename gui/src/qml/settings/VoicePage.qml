@@ -14,6 +14,8 @@ C.SettingsPage {
     title: qsTr("Voice & webcam")
     description: qsTr("Everybody in a shared session can talk to and see each other, whether you host or join.")
 
+    /** Shown in front of the game (StreamSettingsWindow.qml): no links to the settings window's other pages there. */
+    property bool inSession: false
     /** Side by side where there is room for two groups next to each other. */
     readonly property bool twoColumns: width >= 760
     /** The cameras to choose from (Chiaki.settings.coplayCameraDevices()), looked up when the page is shown. */
@@ -193,6 +195,7 @@ C.SettingsPage {
 
                             C.TextLink {
                                 id: soundLink
+                                visible: !page.inSession
                                 text: qsTr("Change in Sound & Wi-Fi")
                                 onClicked: page.openPage("sound", qsTr("Speakers"), soundLink.visualFocus)
                             }
@@ -351,6 +354,7 @@ C.SettingsPage {
 
             // Chat messages on the game picture (Chiaki.hud.values.chat) live on Overlays & OBS, as the webcams there do
             Flow {
+                visible: !page.inSession
                 Layout.fillWidth: true
                 Layout.topMargin: -10
                 Layout.leftMargin: 4
@@ -520,6 +524,7 @@ C.SettingsPage {
 
             // Whether the webcams sit on the game picture (Chiaki.hud.values.cams_show) lives on Overlays & OBS
             Flow {
+                visible: !page.inSession
                 Layout.fillWidth: true
                 Layout.topMargin: -10
                 Layout.leftMargin: 4
@@ -540,6 +545,31 @@ C.SettingsPage {
                     text: qsTr("Overlays & OBS")
                     onClicked: page.openPage("overlays", qsTr("Webcams in a corner"), overlaysLink.visualFocus)
                 }
+            }
+        }
+    }
+
+    // ------------------------------------------------ the others' streams
+    //
+    // Here rather than under Live streaming: it is about your voice, webcam and name, and the
+    // page for web browsers has it here too (Chiaki.live keeps it, livecontroller.cpp)
+
+    C.SettingsGroup {
+        visible: !!Chiaki.live
+        title: qsTr("When others go live")
+
+        C.SettingsRow {
+            title: qsTr("Leave me out of their streams")
+            subtitle: qsTr("Your voice, webcam and name stay out of what the other players stream. Players with an older version of the app do not know this yet.")
+            keywords: qsTr("privacy consent opt out stream twitch")
+            textMinimum: 200
+            switchItem: leaveOut
+
+            C.Toggle {
+                id: leaveOut
+                Accessible.name: qsTr("Leave me out of their streams")
+                checked: !!Chiaki.live && !!Chiaki.live.values.leave_me_out
+                onToggled: Chiaki.live.set("leave_me_out", checked)
             }
         }
     }

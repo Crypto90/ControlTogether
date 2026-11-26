@@ -534,6 +534,18 @@ Item {
                 menuController.close();
                 friendsWindow.open = true;
             }
+            onVoiceSettingsRequested: {
+                menuController.close();
+                settingsWindow.page = "voice";
+            }
+            onKeysSettingsRequested: {
+                menuController.close();
+                settingsWindow.page = "keyboard";
+            }
+            onControllersSettingsRequested: {
+                menuController.close();
+                settingsWindow.page = "controllers";
+            }
             onArrangeRequested: {
                 menuController.close();
                 view.hud.editing = true;
@@ -915,9 +927,17 @@ Item {
         view: view
     }
 
-    // Friends, from the stream menu: beside the picture, as the chat
+    // Friends, from the stream menu: beside the picture, as the chat. Its settings open in
+    // front of the game too, as the other settings pages there
     StreamFriendsWindow {
         id: friendsWindow
+        view: view
+        onSettingsRequested: settingsWindow.page = "friends"
+    }
+
+    // Voice & webcam, Keyboard & mouse and Controllers, opened from the stream menu
+    StreamSettingsWindow {
+        id: settingsWindow
         view: view
     }
 
@@ -1030,6 +1050,18 @@ Item {
         onFriendsRequested: {
             menuController.close();
             friendsWindow.open = true;
+        }
+        onVoiceSettingsRequested: {
+            menuController.close();
+            settingsWindow.page = "voice";
+        }
+        onKeysSettingsRequested: {
+            menuController.close();
+            settingsWindow.page = "keyboard";
+        }
+        onControllersSettingsRequested: {
+            menuController.close();
+            settingsWindow.page = "controllers";
         }
         onArrangeRequested: {
             menuController.close();

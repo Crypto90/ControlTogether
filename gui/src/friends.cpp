@@ -23,6 +23,7 @@
 #include <QNetworkRequest>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QThreadPool>
 #include <QUrl>
 #include <QUrlQuery>
 
@@ -53,6 +54,9 @@ const qint64 kStatusPutMs = 60 * 1000;
 const qint64 kDayMs = 24ll * 3600 * 1000;
 /** Signed prekeys are renewed after a week; the one before stays usable for 30 days. */
 const qint64 kSpkRenewMs = 7 * kDayMs;
+/** The friend code's alias is put again this often (the server keeps it 30 days), and tried again this long after a failure. */
+const qint64 kCodeRefreshMs = 3 * kDayMs;
+const qint64 kCodeRetryMs = 10 * 60 * 1000;
 const int kMessagesKept = 500;
 
 qint64 NowMs()
@@ -536,9 +540,15 @@ void FriendsClient::SetServer(const QString &url)
 		QJsonObject dev = state.value(QStringLiteral("device")).toObject();
 		dev.remove(QStringLiteral("next_opk"));
 		state[QStringLiteral("device")] = dev;
+		// The friend code goes to the other server too
+		QJsonObject code = state.value(QStringLiteral("code")).toObject();
+		code.remove(QStringLiteral("at"));
+		code.remove(QStringLiteral("tried"));
+		state[QStringLiteral("code")] = code;
 		Save();
 		card_fetched.clear();
 		statuses.clear();
+		code_links.clear();
 		PublishCard();
 	}
 	emit changed();
@@ -869,6 +879,15 @@ void FriendsClient::PublishCard(const QString &without, std::function<void()> af
 			card.devices.insert(card.devices.begin(), mine);
 		if(card.devices.empty())
 		{
+			// The last device goes: its friend code with it (the card runs out by itself)
+			if(leaving)
+			{
+				Call(QStringLiteral("code_put"), { { QStringLiteral("alias"), QString() } }, true, [after](bool, const QJsonObject &) {
+					if(after)
+						after();
+				});
+				return;
+			}
 			if(after)
 				after();
 			return;
@@ -909,6 +928,8 @@ void FriendsClient::PublishCard(const QString &without, std::function<void()> af
 			fc::Id16 lk{};
 			Unhex(state.value(QStringLiteral("lk")).toString(), lk);
 			Call(QStringLiteral("requests_set"), { { QStringLiteral("box"), B64(fc::RequestBox(lk)) } }, true, nullptr);
+			// The friend code of the current link: the card is on the server now, the code's alias goes with it
+			PutCode(true);
 			fc::Bytes token;
 			UnB64(state.value(QStringLiteral("self_token")).toString(), token);
 			const fc::Key32 h = fc::Sha256(token);
@@ -1035,6 +1056,8 @@ void FriendsClient::Poll()
 {
 	if(!enabled)
 		return;
+	// The friend code's alias, when it is due
+	PutCode();
 	const QJsonObject dev = state.value(QStringLiteral("device")).toObject();
 	const QString device = B64(ToBytes(QByteArray::fromHex(dev.value(QStringLiteral("id")).toString().toLatin1())));
 	// The inbox of this device
@@ -1243,6 +1266,17 @@ QString FriendsClient::WebLink() const
 	if(server != QLatin1String(kDefaultServer))
 		link += QStringLiteral("?at=") + QString::fromLatin1(QUrl::toPercentEncoding(server));
 	return link;
+}
+
+QString FriendsClient::FriendCodeText() const
+{
+	if(!enabled)
+		return QString();
+	const QJsonObject c = state.value(QStringLiteral("code")).toObject();
+	// Shown once the server has it: a code it does not know would lead nowhere
+	if(c.value(QStringLiteral("lk")).toString() != state.value(QStringLiteral("lk")).toString() || c.value(QStringLiteral("at")).toDouble() <= 0)
+		return QString();
+	return QString::fromStdString(fc::FormatFriendCode(c.value(QStringLiteral("digits")).toString().toStdString()));
 }
 
 static QString AvatarUrl(const QJsonObject &f)
@@ -1519,41 +1553,231 @@ static bool ParseFriendLink(const QString &text, fc::Id16 &fp, fc::Id16 &lk, QSt
 	return true;
 }
 
-void FriendsClient::lookUp(const QString &link)
+bool FriendsClient::isFriendLink(const QString &text) const
+{
+	fc::Id16 fp{}, lk{};
+	return ParseFriendLink(text, fp, lk, nullptr);
+}
+
+void FriendsClient::lookUp(const QString &text)
+{
+	std::string digits;
+	const int code = fc::ParseFriendCode(text.trimmed().toStdString(), digits);
+	if(!enabled || code == 0)
+	{
+		LookUpLink(text, false);
+		return;
+	}
+	// Still typing: nothing to say yet
+	if(code == 1)
+	{
+		emit linkLooked(false, QString(), QString(), QString(), QString(), QString());
+		return;
+	}
+	if(code == 3)
+	{
+		emit linkLooked(false, QString(), QString(), QString(), tr("A friend code has 12 digits."), QString());
+		return;
+	}
+	ResolveCode(QString::fromStdString(digits), [this](const QString &link, const QString &error) {
+		if(link.isEmpty())
+			emit linkLooked(false, QString(), QString(), QString(), error, QString());
+		else
+			LookUpLink(link, true);
+	});
+}
+
+void FriendsClient::LookUpLink(const QString &link, bool from_code)
 {
 	fc::Id16 fp{}, lk{};
 	QString at;
 	if(!enabled || !ParseFriendLink(link, fp, lk, &at))
 	{
-		emit linkLooked(false, QString(), QString(), QString(), tr("That is no friend link."));
+		emit linkLooked(false, QString(), QString(), QString(), tr("That is no friend code or link."), QString());
 		return;
 	}
 	// Friends meet on one server: a link from another one leads nowhere here
 	if((at.isEmpty() ? QString::fromLatin1(kDefaultServer) : at) != server)
 	{
 		emit linkLooked(false, B64(fp), QString(), QString(),
-			tr("This link is for another friends server (%1). Both of you need the same one: Settings → Friends.").arg(at.isEmpty() ? tr("the default one") : at));
+			tr("This link is for another friends server (%1). Both of you need the same one: Settings → Friends.").arg(at.isEmpty() ? tr("the default one") : at),
+			QString());
 		return;
 	}
 	if(B64(fp) == OwnFp(state))
 	{
-		emit linkLooked(false, B64(fp), QString(), QString(), tr("That is your own friend link."));
+		emit linkLooked(false, B64(fp), QString(), QString(), from_code ? tr("That is your own friend code.") : tr("That is your own friend link."), QString());
 		return;
 	}
-	Call(QStringLiteral("card_get"), { { QStringLiteral("fp"), B64(fp) } }, false, [this, fp, lk](bool ok, const QJsonObject &answer) {
+	Call(QStringLiteral("card_get"), { { QStringLiteral("fp"), B64(fp) } }, false, [this, fp, lk, link, from_code](bool ok, const QJsonObject &answer) {
 		fc::Bytes bytes;
 		fc::Card card;
 		std::string json;
 		if(!ok || !UnB64(answer.value(QStringLiteral("card")).toString(), bytes) || !fc::DecodeCard(bytes, card) || card.fp != fp
 			|| !fc::OpenProfile(lk, fp, card.profile, json))
 		{
-			emit linkLooked(false, B64(fp), QString(), QString(), tr("Nobody uses this link any more."));
+			emit linkLooked(false, B64(fp), QString(), QString(),
+				from_code ? tr("Nobody uses this friend code any more.") : tr("Nobody uses this link any more."), QString());
 			return;
 		}
 		const QJsonObject profile = QJsonDocument::fromJson(QByteArray::fromStdString(json)).object();
 		const QString avatar = profile.value(QStringLiteral("avatar")).toString();
 		emit linkLooked(true, B64(fp), profile.value(QStringLiteral("name")).toString().left(32),
-			avatar.isEmpty() ? QString() : QStringLiteral("data:image/jpeg;base64,") + avatar, QString());
+			avatar.isEmpty() ? QString() : QStringLiteral("data:image/jpeg;base64,") + avatar, QString(), link.trimmed());
+	});
+}
+
+// ------------------------------------------------------------------ friend codes
+
+/** A friend code's alias, worked out on another thread (PBKDF2 takes a moment) and handed back on this one. */
+static void DeriveAlias(QPointer<QObject> owner, const std::string &digits, std::function<void(const fc::CodeAlias &)> done)
+{
+	QThreadPool::globalInstance()->start([owner, digits, done]() {
+		const fc::CodeAlias alias = fc::FriendCodeAlias(digits);
+		QMetaObject::invokeMethod(QCoreApplication::instance(), [owner, alias, done]() {
+			if(owner)
+				done(alias);
+		}, Qt::QueuedConnection);
+	});
+}
+
+void FriendsClient::ResolveCode(const QString &digits, std::function<void(const QString &, const QString &)> done)
+{
+	const QString known = code_links.value(digits);
+	if(!known.isEmpty())
+	{
+		done(known, QString());
+		return;
+	}
+	const int gen = generation;
+	pending_calls++;
+	DeriveAlias(this, digits.toStdString(), [this, gen, digits, done](const fc::CodeAlias &alias) {
+		pending_calls--;
+		if(gen != generation || !enabled)
+		{
+			done(QString(), tr("Friends are off on this computer."));
+			return;
+		}
+		Call(QStringLiteral("code_get"), { { QStringLiteral("alias"), B64(alias.id) } }, false, [this, alias, digits, done](bool ok, const QJsonObject &answer) {
+			fc::Bytes data;
+			fc::Id16 fp{}, lk{};
+			if(ok && UnB64(answer.value(QStringLiteral("data")).toString(), data) && fc::OpenCodeLink(alias, data, fp, lk))
+			{
+				// The link it stands for, on this server: codes are looked up where they were put
+				QString link = QStringLiteral("psrpt://friend/%1.%2").arg(B64(fp), B64(lk));
+				if(server != QLatin1String(kDefaultServer))
+					link += QStringLiteral("?at=") + QString::fromLatin1(QUrl::toPercentEncoding(server));
+				code_links.insert(digits, link);
+				done(link, QString());
+				return;
+			}
+			const QString error = answer.value(QStringLiteral("error")).toString();
+			if(ok || error == QLatin1String("unknown"))
+				done(QString(), tr("Nobody has this friend code. Check the digits with them."));
+			else if(error == QLatin1String("rate_limited"))
+				done(QString(), tr("Too many friend codes were tried from this network in the last hour. Try again later, or use their friend link."));
+			else if(error == QLatin1String("unknown_op"))
+				done(QString(), tr("This friends server does not know friend codes yet. Use their friend link."));
+			else
+				done(QString(), tr("The friends server does not answer. Try again in a moment."));
+		});
+	});
+}
+
+void FriendsClient::PutCode(bool force)
+{
+	if(!enabled || code_busy)
+		return;
+	const QString lk_hex = state.value(QStringLiteral("lk")).toString();
+	fc::Id16 lk{};
+	if(!Unhex(lk_hex, lk))
+		return;
+	QJsonObject c = state.value(QStringLiteral("code")).toObject();
+	if(c.value(QStringLiteral("lk")).toString() != lk_hex)
+	{
+		// A new link key (or the first time): a new code, which replaces the one before on the server
+		c = QJsonObject{ { QStringLiteral("lk"), lk_hex }, { QStringLiteral("n"), 0 } };
+		state[QStringLiteral("code")] = c;
+		Save();
+		emit changed();
+	}
+	// Put lately; or failed lately, unless asked now (the card has just gone up)
+	const qint64 now = NowMs();
+	if(now - static_cast<qint64>(c.value(QStringLiteral("at")).toDouble()) < kCodeRefreshMs
+		|| (!force && now - static_cast<qint64>(c.value(QStringLiteral("tried")).toDouble()) < kCodeRetryMs))
+		return;
+	code_busy = true;
+	const int gen = generation;
+	const int n = c.value(QStringLiteral("n")).toInt();
+	const QString digits = QString::fromStdString(fc::FriendCode(lk, static_cast<uint32_t>(n)));
+	auto put = [this, gen, lk_hex, n, digits](const fc::CodeAlias &alias) {
+		QJsonObject c = state.value(QStringLiteral("code")).toObject();
+		if(gen != generation || !enabled || c.value(QStringLiteral("lk")).toString() != lk_hex || c.value(QStringLiteral("n")).toInt() != n)
+		{
+			// Switched off, or another link meanwhile
+			code_busy = false;
+			if(gen == generation && enabled)
+				PutCode();
+			return;
+		}
+		fc::Id16 fp{}, lk{};
+		fc::Bytes data;
+		if(!UnB64(OwnFp(state), fp) || !Unhex(lk_hex, lk) || !fc::SealCodeLink(alias, fp, lk, data))
+		{
+			code_busy = false;
+			return;
+		}
+		c[QStringLiteral("digits")] = digits;
+		c[QStringLiteral("alias")] = Hex(alias.id);
+		c[QStringLiteral("key")] = Hex(alias.key);
+		state[QStringLiteral("code")] = c;
+		Save();
+		Call(QStringLiteral("code_put"), { { QStringLiteral("alias"), B64(alias.id) }, { QStringLiteral("data"), B64(data) } }, true,
+			[this, gen, lk_hex, n](bool ok, const QJsonObject &answer) {
+				code_busy = false;
+				if(gen != generation || !enabled)
+					return;
+				QJsonObject c = state.value(QStringLiteral("code")).toObject();
+				if(c.value(QStringLiteral("lk")).toString() != lk_hex || c.value(QStringLiteral("n")).toInt() != n)
+				{
+					PutCode();
+					return;
+				}
+				if(ok)
+				{
+					c[QStringLiteral("at")] = static_cast<double>(NowMs());
+					c.remove(QStringLiteral("tried"));
+					state[QStringLiteral("code")] = c;
+					Save();
+					emit changed();
+					return;
+				}
+				if(answer.value(QStringLiteral("error")).toString() == QLatin1String("box_taken") && static_cast<uint32_t>(n + 1) < fc::kFriendCodeCandidates)
+				{
+					// Another identity has this code: the next one of this link key
+					state[QStringLiteral("code")] = QJsonObject{ { QStringLiteral("lk"), lk_hex }, { QStringLiteral("n"), n + 1 } };
+					Save();
+					emit changed();
+					PutCode(true);
+					return;
+				}
+				// Tried again in a while (a server that does not know codes yet answers unknown_op)
+				c[QStringLiteral("tried")] = static_cast<double>(NowMs());
+				state[QStringLiteral("code")] = c;
+				Save();
+			});
+	};
+	fc::CodeAlias alias;
+	if(c.value(QStringLiteral("digits")).toString() == digits && Unhex(c.value(QStringLiteral("alias")).toString(), alias.id)
+		&& Unhex(c.value(QStringLiteral("key")).toString(), alias.key))
+	{
+		put(alias);
+		return;
+	}
+	pending_calls++;
+	DeriveAlias(this, digits.toStdString(), [this, put](const fc::CodeAlias &derived) {
+		pending_calls--;
+		put(derived);
 	});
 }
 
@@ -1577,6 +1801,16 @@ static QString TokenHash(const QString &token)
 
 void FriendsClient::sendRequest(const QString &link, const QString &text)
 {
+	// A friend code: the link it stands for (looked up once already, as a rule)
+	std::string digits;
+	if(enabled && fc::ParseFriendCode(link.trimmed().toStdString(), digits) == 2)
+	{
+		ResolveCode(QString::fromStdString(digits), [this, text](const QString &resolved, const QString &) {
+			if(!resolved.isEmpty())
+				sendRequest(resolved, text);
+		});
+		return;
+	}
 	fc::Id16 fp{}, lk{};
 	QString at;
 	if(!enabled || !ParseFriendLink(link, fp, lk, &at) || (at.isEmpty() ? QString::fromLatin1(kDefaultServer) : at) != server)
@@ -2182,9 +2416,10 @@ QVariantList FriendsClient::mentionable(const QString &chat) const
 
 void FriendsClient::Notify(const QString &chat, const QString &name, const QString &text)
 {
-	if(Muted(chat) && !chattext::Mentions(text, profile_name))
+	const bool mention = chattext::Mentions(text, profile_name);
+	if(Muted(chat) && !mention)
 		return;
-	emit messageArrived(chat, name, text);
+	emit messageArrived(chat, name, text, mention);
 }
 
 void FriendsClient::sendJoin(const QString &chat, const QVariantMap &r)
@@ -2865,6 +3100,8 @@ void FriendsClient::HandlePayload(const QString &from, const QJsonObject &p, boo
 			if(p.value(QStringLiteral("lk")).isString())
 				state[QStringLiteral("lk")] = p.value(QStringLiteral("lk"));
 			Save();
+			// A new link key from another own device: its friend code here too
+			PutCode();
 			emit changed();
 		}
 		return;
@@ -4154,6 +4391,8 @@ QJsonObject FriendsClient::Bundle() const
 	bundle.remove(QStringLiteral("device"));
 	bundle.remove(QStringLiteral("sessions"));
 	bundle.remove(QStringLiteral("bundle_opks"));
+	// The friend code comes from the link key; each device puts it on the server it uses
+	bundle.remove(QStringLiteral("code"));
 	QJsonObject groups = bundle.value(QStringLiteral("groups")).toObject();
 	for(auto it = groups.begin(); it != groups.end(); ++it)
 	{
@@ -4207,6 +4446,7 @@ bool FriendsClient::RestoreFrom(QJsonObject restored)
 	dev[QStringLiteral("id")] = Hex(device);
 	restored[QStringLiteral("device")] = dev;
 	restored[QStringLiteral("server")] = ServerAddress();
+	restored.remove(QStringLiteral("code"));
 	const QJsonObject before = state;
 	state = restored;
 	// The keys have to be the identity the bundle names

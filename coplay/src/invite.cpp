@@ -62,6 +62,33 @@ static std::string Trim(const std::string &s)
 	return s.substr(a, b - a);
 }
 
+/** "%41" as "A", as a browser's address bar may have written it; what is no such pair stays as it is. */
+static std::string PercentDecoded(const std::string &s)
+{
+	auto hex = [](char c) -> int {
+		if(c >= '0' && c <= '9')
+			return c - '0';
+		if(c >= 'a' && c <= 'f')
+			return c - 'a' + 10;
+		if(c >= 'A' && c <= 'F')
+			return c - 'A' + 10;
+		return -1;
+	};
+	std::string out;
+	out.reserve(s.size());
+	for(size_t i = 0; i < s.size(); i++)
+	{
+		if(s[i] == '%' && i + 2 < s.size() && hex(s[i + 1]) >= 0 && hex(s[i + 2]) >= 0)
+		{
+			out += static_cast<char>(hex(s[i + 1]) * 16 + hex(s[i + 2]));
+			i += 2;
+		}
+		else
+			out += s[i];
+	}
+	return out;
+}
+
 bool DecodeInvite(const std::string &text, Invite &invite, std::string *error)
 {
 	auto fail = [error](const char *msg) {
@@ -69,12 +96,28 @@ bool DecodeInvite(const std::string &text, Invite &invite, std::string *error)
 			*error = msg;
 		return false;
 	};
+	static const char kNoInvite[] = "That is not a link or invite of PSRemotePlayTogether. Copy the whole link your friend sent you.";
 
 	std::string s = Trim(text);
+	// The page for web browsers' link ("https://…/#KEY?meet=…&stun=…"), as the page reads it
+	// (web/js/meet.js parseInvite): what stands behind the last "#"
+	const size_t hash = s.rfind('#');
+	if(hash != std::string::npos)
+		s = PercentDecoded(s.substr(hash + 1));
 	const size_t scheme_len = std::strlen(kScheme);
-	if(s.size() < scheme_len || s.compare(0, scheme_len, kScheme) != 0)
-		return fail("An invite starts with psrpt://");
-	s = s.substr(scheme_len);
+	const size_t scheme = s.find(kScheme);
+	if(scheme != std::string::npos)
+		s = s.substr(scheme + scheme_len);
+	else
+	{
+		// The key alone, maybe with additions: it names no address, the host is found at the
+		// meeting point, as with a public room's invite. Anything else is no invite at all.
+		const std::string key = s.substr(0, s.find('?'));
+		Secret probe{};
+		if(key.empty() || !SecretFromString(key, probe))
+			return fail(kNoInvite);
+		s = "-/" + s;
+	}
 
 	// What follows a "?" are additions, "name=value" joined by "&". Names that this
 	// version does not know are skipped, so that a later one can add more.
@@ -95,6 +138,9 @@ bool DecodeInvite(const std::string &text, Invite &invite, std::string *error)
 			if(pair.compare(0, 5, "meet=") == 0)
 			{
 				meet = pair.substr(5);
+				// A page's link may name the meeting point with its scheme; an invite never does
+				if(meet.compare(0, 8, "https://") == 0)
+					meet = meet.substr(8);
 				if(!IsInviteMeetAddress(meet))
 					return fail("The meeting point in the invite is malformed");
 			}

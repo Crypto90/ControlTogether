@@ -140,6 +140,8 @@ public:
 
     void fullscreenTime();
     void normalTime();
+    /** Full screen or back, as F11 or a double click does it: the stream menu's Full screen. */
+    Q_INVOKABLE void toggleFullscreen();
 
     bool isStreamWindowAdjustable() { return is_stream_window_adjustable; }
     void setStreamWindowAdjustable(bool adjustable) { is_stream_window_adjustable = adjustable; }

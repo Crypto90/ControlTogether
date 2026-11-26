@@ -331,22 +331,52 @@ Item {
                         visible: text !== ""
                         text: invite.consoleName(invite.card.console)
                     }
+                    // Who controls and who gets in, in the Host page's words, with a line saying
+                    // what that means for whoever joins (as the rooms' cards, and the page's invite card)
                     C.Badge {
+                        readonly property string tip: invite.card.control === "turns" ? qsTr("Whoever moves takes over; the others rest.")
+                            : invite.card.control === "host" ? qsTr("Only the host plays; the others watch.")
+                            : invite.card.control === "each" ? qsTr("Every player is a player of their own. For games with local multiplayer.")
+                            : qsTr("Everybody's buttons count at the same time.")
                         small: true
                         tone: "play"
                         visible: !invite.card.talk && !!invite.card.control
-                        text: invite.card.control === "turns" ? qsTr("One plays at a time")
-                            : invite.card.control === "host" ? qsTr("Only the host plays")
-                            : invite.card.control === "each" ? qsTr("Each their own controller")
-                            : qsTr("Everybody plays together")
+                        text: invite.card.control === "turns" ? qsTr("One at a time")
+                            : invite.card.control === "host" ? qsTr("Only me")
+                            : invite.card.control === "each" ? qsTr("Each their own")
+                            : qsTr("Together")
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: text
+                        Accessible.description: tip
+                        ToolTip.visible: controlHover.hovered
+                        ToolTip.text: tip
+                        ToolTip.delay: 500
+
+                        HoverHandler {
+                            id: controlHover
+                        }
                     }
                     C.Badge {
+                        readonly property string tip: invite.card.policy === "ask" ? qsTr("The host lets each player in first.")
+                            : invite.card.talk ? qsTr("No asking: you talk right away.")
+                            : invite.card.policy === "watch" ? qsTr("You watch until the host lets you play.")
+                            : qsTr("No asking: you play right away.")
                         small: true
                         tone: "door"
                         visible: !!invite.card.policy
                         text: invite.card.policy === "ask" ? qsTr("Ask to join")
                             : invite.card.talk ? qsTr("Join and talk")
-                            : invite.card.policy === "watch" ? qsTr("Join as viewer") : qsTr("Join and play")
+                            : invite.card.policy === "watch" ? qsTr("Join as viewers") : qsTr("Join and play")
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: text
+                        Accessible.description: tip
+                        ToolTip.visible: doorHover.hovered
+                        ToolTip.text: tip
+                        ToolTip.delay: 500
+
+                        HoverHandler {
+                            id: doorHover
+                        }
                     }
                     C.Badge {
                         small: true

@@ -308,6 +308,12 @@ class StreamSession : public QObject
 	/** The most coplayMaxGuests may be: more with a relay, whose upload carries them. */
 	Q_PROPERTY(int coplayMaxGuestsLimit READ GetCoPlayMaxGuestsLimit NOTIFY CoPlayChanged)
 	Q_PROPERTY(bool coplayVideoEnabled READ GetCoPlayVideoEnabled WRITE SetCoPlayVideoEnabled NOTIFY CoPlayChanged)
+	/**
+	 * This player's controller is disconnected from the game (the stream menu's "My controller"):
+	 * the game gets nothing from it or the keyboard, and everybody's display shows no controller for
+	 * this player, until it is connected again. The app's own menus still follow it.
+	 */
+	Q_PROPERTY(bool coplayControllerOff READ GetCoPlayControllerOff WRITE SetCoPlayControllerOff NOTIFY CoPlayChanged)
 	/** A guest whom the host lets use mouse and keyboard in the game on its computer. */
 	Q_PROPERTY(bool coplayKeyMouseAllowed READ GetCoPlayKeyMouseAllowed NOTIFY CoPlayChanged)
 	/** That guest plays with mouse and keyboard now: this window takes them for the game. */
@@ -413,8 +419,15 @@ class StreamSession : public QObject
 		float trigger_override;
 		float haptic_override;
 		bool keyboard_controller_enabled;
-		/** The keyboard has played as a controller: then this player has one, as far as the others see. */
-		bool keyboard_played = false;
+		/**
+		 * The keyboard and the mouse play as a controller right now: something held, or played within
+		 * kKeyboardPlayedMs. Then this player has one, as far as the others see; after that none again
+		 * (a real controller counts while it is connected). The same on the page (web/js/pad.js).
+		 */
+		bool keyboard_active = false;
+		QTimer *keyboard_idle = nullptr;
+		/** coplayControllerOff: the game gets an idle controller from this player, and the others see none. */
+		bool controller_off = false;
 		bool mouse_touch_enabled;
 		bool dpad_regular;
 		bool dpad_regular_touch_switched;
@@ -765,6 +778,8 @@ class StreamSession : public QObject
 		 */
 		Q_INVOKABLE void coplayStartOver();
 		bool GetCoPlayVideoEnabled() const;
+		bool GetCoPlayControllerOff() const { return controller_off; }
+		void SetCoPlayControllerOff(bool off);
 		bool GetCoPlayKeyMouseAllowed() const;
 		bool GetCoPlayKeyMouse() const;
 		void SetCoPlayKeyMouse(bool on);
@@ -978,6 +993,8 @@ class StreamSession : public QObject
 		void coplayChatMessage(const QVariantMap &message);
 		/** Something the user should be told, e.g. that the port for sharing is taken. */
 		void CoPlayNotice(const QString &text);
+		/** A guest's session is over: the host ended it, or removed this guest (kicked). */
+		void CoPlayEnded(bool kicked);
 		/** coplayNewInvite() made a new key: the private sessions' one, or the public room's. */
 		void CoPlayNewKey(const QString &key, bool public_room);
 		/** Host: a guest left and asked for the console to be put to sleep, and guests may. */

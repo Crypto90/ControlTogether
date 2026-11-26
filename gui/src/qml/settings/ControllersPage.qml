@@ -29,6 +29,11 @@ C.SettingsPage {
     readonly property var switchButtons: [Chiaki.settings.dpadTouchShortcut1, Chiaki.settings.dpadTouchShortcut2,
         Chiaki.settings.dpadTouchShortcut3, Chiaki.settings.dpadTouchShortcut4].filter((b) => b > 0)
     property bool changingSwitch: false
+    /**
+     * Shown in front of the game (StreamSettingsWindow.qml): teaching a controller opens a page of
+     * its own over the app's window, which is the game's now, so it waits until the session is over.
+     */
+    property bool inSession: false
 
     /** Chiaki.settings.rumbleHapticsIntensity: 0 off … 5 very strong. */
     readonly property var rumbleNames: [qsTr("Off"), qsTr("Very weak"), qsTr("Weak"), qsTr("Normal"), qsTr("Strong"), qsTr("Very strong")]
@@ -307,9 +312,10 @@ C.SettingsPage {
 
         C.SettingsRow {
             title: qsTr("Teach a controller its buttons")
-            subtitle: qsTr("For a controller whose buttons mix up: you show it which button is which. Reset gives it back the buttons it came with.")
+            subtitle: page.inSession ? qsTr("Outside a session, under Settings → Controllers.")
+                                     : qsTr("For a controller whose buttons mix up: you show it which button is which. Reset gives it back the buttons it came with.")
             keywords: qsTr("map mapping remap change mapping capture layout wrong buttons reset steam input")
-            enabled: Chiaki.controllers.length > 0
+            enabled: Chiaki.controllers.length > 0 && !page.inSession
 
             C.PillButton {
                 id: teachButton

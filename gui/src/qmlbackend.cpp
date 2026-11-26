@@ -432,6 +432,8 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     // changes (typed in, redeemed, renewed) or a code brings looks bought on their own
     connect(settings_qml, &QmlSettings::supporterChanged, live_scenes, &LiveScenes::CheckSupporter);
     connect(settings_qml, &QmlSettings::codeRedeemed, live_scenes, &LiveScenes::CheckSupporter);
+    // The look of the week: Tell me on Monday, a supporter's looks by themselves
+    connect(settings_qml, &QmlSettings::looksWeeklyChanged, live_scenes, &LiveScenes::WeeklySettingsChanged);
     twitch = new TwitchClient(settings, this);
     live_alerts = new LiveAlerts(settings, live_scenes, this);
     connect(twitch, &TwitchClient::Event, live_alerts, &LiveAlerts::OnTwitchEvent);
@@ -493,6 +495,12 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
         TrayIcon *tray_icon = new TrayIcon(friends_client, settings_qml, window, this);
         tray = tray_icon;
         connect(this, &QmlBackend::sessionChanged, tray_icon, [tray_icon](StreamSession *s) { tray_icon->SetPlaying(s != nullptr); });
+        // During a session, a friend's request, message or hosting is a notice on the game picture,
+        // as the session's own notices (CoPlayNotice) and the page's for web browsers
+        connect(tray_icon, &TrayIcon::sessionNotice, this, [this](const QString &line) {
+            if (session)
+                emit error(tr("Friends"), line);
+        });
     }
     // While playing, the session has the microphone, the speakers and the webcam
     connect(this, &QmlBackend::sessionChanged, device_check, [this]() {
@@ -1752,6 +1760,14 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
     });
     connect(session, &StreamSession::CoPlayNotice, this, [this](const QString &text) {
         emit error(tr("Play Together"), text);
+    });
+    // Said as on the page for web browsers, on a card that stays until answered, with Join again
+    connect(session, &StreamSession::CoPlayEnded, this, [this](bool kicked) {
+        if (kicked)
+            emit coplaySessionOver(tr("You were removed"), tr("The host removed you from the session."), coplay_join_text);
+        else
+            emit coplaySessionOver(tr("The session is over"),
+                tr("The host has stopped sharing. When they share again, the same invite lets you back in."), coplay_join_text);
     });
 
     // A guest left and asked for the console to sleep, which the host has allowed: the same

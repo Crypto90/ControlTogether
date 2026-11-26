@@ -6,8 +6,8 @@ import org.streetpea.chiaking
 
 import "../controls" as C
 
-// Friends & chats: switched on or off on this computer, what friends see of you, the
-// friend link, the backup file, the friends server and who is blocked. The friends
+// Friends & chats: switched on or off on this computer, what friends see of you, a new
+// friend link (and code), the backup file, the friends server and who is blocked. The friends
 // themselves and the chats are in the friends panel (FriendsPanel.qml).
 C.SettingsPage {
     id: page
@@ -17,6 +17,17 @@ C.SettingsPage {
     readonly property var fr: Chiaki.friends
     readonly property bool on: !!fr && fr.enabled
     readonly property bool twoColumns: width >= 760
+
+    /** Opened in a session, over the game (StreamSettingsWindow.qml). */
+    property bool inSession: false
+    /** Asks before something that cannot be undone; over the game, the window there asks itself. */
+    property var confirm: function(title, text, callback) {
+        root.showConfirmDialog(title, text, callback);
+    }
+    /** Says how something went, with OK; over the game, the window there says it itself. */
+    property var inform: function(title, text) {
+        root.showInfoDialog(title, text);
+    }
 
     /** What the passphrase card is asked for: "save" or "restore". */
     property string backupMode: ""
@@ -45,9 +56,9 @@ C.SettingsPage {
         if (result === "cancel")
             return;
         if (result.length > 0)
-            root.showInfoDialog(backupMode === "save" ? qsTr("Backup not saved") : qsTr("Backup not restored"), result);
+            page.inform(backupMode === "save" ? qsTr("Backup not saved") : qsTr("Backup not restored"), result);
         else
-            root.showInfoDialog(backupMode === "save" ? qsTr("Backup saved") : qsTr("Friends restored"),
+            page.inform(backupMode === "save" ? qsTr("Backup saved") : qsTr("Friends restored"),
                 backupMode === "save"
                     ? qsTr("Keep the file and the passphrase apart. With both, anybody can be you to your friends.")
                     : qsTr("This computer is now one of your devices. Your friends get to know it the next time they write."));
@@ -87,7 +98,7 @@ C.SettingsPage {
                                 return;
                             }
                             checked = true;
-                            root.showConfirmDialog(qsTr("Switch off friends on this computer?"),
+                            page.confirm(qsTr("Switch off friends on this computer?"),
                                 qsTr("Your friends, chats and keys on this computer are deleted. Your friends keep you in their list, but this computer no longer gets messages. Save a backup first to keep them."),
                                 () => page.fr.disable());
                         }
@@ -183,7 +194,7 @@ C.SettingsPage {
 
                 C.SettingsRow {
                     title: qsTr("Friends can join my sessions")
-                    subtitle: qsTr("While you host, friends see your session with Join. They come in as the session allows: asking first, as viewers, or to play.")
+                    subtitle: qsTr("While you host, friends see your session with Join. They come in as the session's Who gets in says: Ask to join, Join as viewers or Join and play.")
                     keywords: qsTr("join session room invite friends")
                     switchItem: joinToggle
 
@@ -202,15 +213,15 @@ C.SettingsPage {
 
                 C.SettingsRow {
                     title: qsTr("New friend link")
-                    subtitle: qsTr("The link you gave out stops working, so nobody can send you requests with it any more. Your friends stay.")
-                    keywords: qsTr("link new reset spam requests")
+                    subtitle: qsTr("A new link and a new friend code: the ones you gave out stop working, so nobody can send you requests with them any more. Your friends stay.")
+                    keywords: qsTr("link code new reset spam requests")
 
                     C.PillButton {
                         small: true
                         iconName: "refresh"
                         text: qsTr("New link…")
-                        onClicked: root.showConfirmDialog(qsTr("Make a new friend link?"),
-                            qsTr("Whoever has your old link can no longer send you a request. Your friends stay your friends."),
+                        onClicked: page.confirm(qsTr("Make a new friend link?"),
+                            qsTr("Whoever has your old link or code can no longer send you a request. Your friends stay your friends."),
                             () => page.fr.newLink())
                     }
                 }
@@ -242,7 +253,7 @@ C.SettingsPage {
                         C.TextLink {
                             visible: !modelData.me
                             text: qsTr("Remove…")
-                            onClicked: root.showConfirmDialog(qsTr("Remove this device?"),
+                            onClicked: page.confirm(qsTr("Remove this device?"),
                                 qsTr("Your friends no longer send to it. A device that still has your keys could put itself back: for a lost one, a backup on a new device and a new friend link are safer."),
                                 () => page.fr.removeDevice(modelData.id))
                         }

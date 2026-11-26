@@ -95,7 +95,7 @@ C.SettingsPage {
             title: qsTr("Notifications")
             subtitle: Chiaki.tray && !Chiaki.tray.notificationsPossible
                       ? qsTr("This desktop shows no notifications from apps.")
-                      : qsTr("Friend requests, new messages and friends who start hosting. Never while you are Busy or playing.")
+                      : qsTr("Friend requests, new messages and friends who start hosting. Never while you are Busy; while you play, only on the game picture.")
             keywords: qsTr("notify alert toast message request")
             switchItem: notifications
 

@@ -25,6 +25,7 @@
     <file>ChatDeleteDialog.qml</file>
     <file>ConfirmDialog.qml</file>
     <file>RemindDialog.qml</file>
+    <file>WeeklyLookNotice.qml</file>
     <file>DialogView.qml</file>
     <file>ManualHostDialog.qml</file>
         <file>HostDialog.qml</file>
@@ -56,6 +57,7 @@
     <file>settings/SetsPage.qml</file>
     <file>settings/PermissionsPage.qml</file>
     <file>settings/SupporterPage.qml</file>
+    <file>settings/MoveCodeRow.qml</file>
     <file>settings/UpdatesPage.qml</file>
     <file>DisplaySettingsDialog.qml</file>
     <file>PlaceboSettingsDialog.qml</file>
@@ -73,6 +75,7 @@
     <file>scenes/TwitchLayer.qml</file>
     <file>StreamHudWindow.qml</file>
     <file>StreamDisplayPanel.qml</file>
+    <file>StreamSettingsWindow.qml</file>
     <file>DisplayOptions.qml</file>
     <file>controls/PadView.qml</file>
     <file>controls/Avatar.qml</file>

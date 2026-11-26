@@ -137,6 +137,29 @@ class QmlSettings : public QObject
     Q_PROPERTY(QString codeNote READ codeNote NOTIFY codeChanged)
     Q_PROPERTY(bool codeFailed READ codeFailed NOTIFY codeChanged)
     Q_PROPERTY(QString codeWhere READ codeWhere NOTIFY codeChanged)
+    /**
+     * Getting a purchase back with the e-mail address of the Ko-fi order (server/looks/README.md):
+     * the code last redeemed is in use on all its computers and can be moved here (askMoveNumber(),
+     * confirmMove()), a number was sent for it, what came of it in words; a new code for a lost one
+     * (sendLostCode()); this computer giving up its places (releasePurchases()); and whether it has
+     * any (looks or a supporter key from a code).
+     */
+    Q_PROPERTY(bool codeMovable READ codeMovable NOTIFY codeChanged)
+    Q_PROPERTY(bool moveBusy READ moveBusy NOTIFY codeChanged)
+    Q_PROPERTY(bool moveSent READ moveSent NOTIFY codeChanged)
+    Q_PROPERTY(QString moveNote READ moveNote NOTIFY codeChanged)
+    Q_PROPERTY(bool moveFailed READ moveFailed NOTIFY codeChanged)
+    Q_PROPERTY(bool lostBusy READ lostBusy NOTIFY codeChanged)
+    Q_PROPERTY(QString lostNote READ lostNote NOTIFY codeChanged)
+    Q_PROPERTY(bool releaseBusy READ releaseBusy NOTIFY codeChanged)
+    Q_PROPERTY(QString releaseNote READ releaseNote NOTIFY codeChanged)
+    Q_PROPERTY(bool hasPurchases READ hasPurchases NOTIFY codeChanged)
+    /**
+     * The look of the week (docs/stream-scenes.md): a notice when a new look comes, also without
+     * using stream scenes ("Tell me on Monday"), and a supporter's new looks installed by themselves.
+     */
+    Q_PROPERTY(bool looksTellMe READ looksTellMe WRITE setLooksTellMe NOTIFY looksWeeklyChanged)
+    Q_PROPERTY(bool looksAutoInstall READ looksAutoInstall WRITE setLooksAutoInstall NOTIFY looksWeeklyChanged)
     /** The local automation interface (docs/automation.md): on or off, its port and its key. */
     Q_PROPERTY(bool automationEnabled READ automationEnabled WRITE setAutomationEnabled NOTIFY automationChanged)
     Q_PROPERTY(int automationPort READ automationPort WRITE setAutomationPort NOTIFY automationChanged)
@@ -190,6 +213,8 @@ class QmlSettings : public QObject
     Q_PROPERTY(QVariantList coplayRecent READ coplayRecent NOTIFY coplayRecentChanged)
     Q_PROPERTY(int coplayRoomsState READ coplayRoomsState NOTIFY coplayRoomsChanged)
     Q_PROPERTY(QString coplayRoomsError READ coplayRoomsError NOTIFY coplayRoomsChanged)
+    /** How often the Join page reads the list again: what the list asks for, 5 to 60 s. */
+    Q_PROPERTY(int coplayRoomsPoll READ coplayRoomsPoll NOTIFY coplayRoomsChanged)
     Q_PROPERTY(QString coplayWebUrl READ coplayWebUrl WRITE setCoplayWebUrl NOTIFY coplayChanged)
     Q_PROPERTY(int coplayWebPort READ coplayWebPort WRITE setCoplayWebPort NOTIFY coplayChanged)
     /** While sharing, ask the router (UPnP) to forward the two ports (coplayupnp.h). */
@@ -758,6 +783,37 @@ public:
      * from the Supporter page (where = "supporter"), where the code was typed in its place.
      */
     Q_INVOKABLE void redeemCode(const QString &text, const QString &where);
+    bool codeMovable() const { return code_movable; }
+    bool moveBusy() const { return move_busy; }
+    bool moveSent() const { return move_sent; }
+    QString moveNote() const { return move_note; }
+    bool moveFailed() const { return move_failed; }
+    bool lostBusy() const { return lost_busy; }
+    QString lostNote() const { return lost_note; }
+    bool releaseBusy() const { return release_busy; }
+    QString releaseNote() const { return release_note; }
+    bool hasPurchases() const;
+    bool looksTellMe() const;
+    void setLooksTellMe(bool on);
+    bool looksAutoInstall() const;
+    void setLooksAutoInstall(bool on);
+    /**
+     * The code last redeemed is in use on all its computers: a number goes to the e-mail address of
+     * its Ko-fi order (when it is that address), for confirmMove() here. The computer used longest
+     * ago then gives up its place.
+     */
+    Q_INVOKABLE void askMoveNumber(const QString &email);
+    /** The number from that e-mail: the code moves here and is redeemed, as with redeemCode(). */
+    Q_INVOKABLE void confirmMove(const QString &number);
+    /** Back to the e-mail address, for a new number. */
+    Q_INVOKABLE void newMoveNumber();
+    /** A new code for each code of the address goes to it; the computers keep working with them. */
+    Q_INVOKABLE void sendLostCode(const QString &email);
+    /**
+     * This computer gives up its places on all its codes (one being sold or reset): its installed
+     * looks stay, without updates; a supporter key from a code goes, since its place goes too.
+     */
+    Q_INVOKABLE void releasePurchases();
     int coplayPcHeight() const;
     void setCoplayPcHeight(int height);
     bool coplayPcKeyMouse() const;
@@ -842,6 +898,7 @@ public:
     QVariantList coplayRooms() const;
     int coplayRoomsState() const;
     QString coplayRoomsError() const;
+    int coplayRoomsPoll() const;
     /** Reads the list of public rooms again. */
     Q_INVOKABLE void coplayRefreshRooms();
     QVariantList coplayRecent() const;
@@ -1075,6 +1132,7 @@ signals:
     void codeChanged();
     /** A code brought looks: the project's looks are to be listed again. */
     void codeRedeemed();
+    void looksWeeklyChanged();
     void coplayChanged();
     void coplayRoomsChanged();
     void coplayRecentChanged();
@@ -1172,6 +1230,22 @@ private:
     QString code_note;
     bool code_failed = false;
     QString code_where;
+    /** The code last redeemed, in its one form: what a move moves. */
+    QString code_last;
+    bool code_movable = false;
+    bool move_busy = false;
+    bool move_sent = false;
+    QString move_note;
+    bool move_failed = false;
+    bool lost_busy = false;
+    QString lost_note;
+    bool release_busy = false;
+    QString release_note;
+    /**
+     * What a redeemed (or moved) code brought (its looks, a membership's state and key), into the
+     * settings; `lead` starts the note.
+     */
+    void TakeRedeemed(const QStringList &looks, const QString &member, const QString &key, bool replace_own, const QString &lead);
     /** A key from a membership: asked for anew once a day while it runs out within 10 days. */
     class QTimer *renew_timer = nullptr;
     qint64 renew_asked_ms = 0;

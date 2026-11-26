@@ -63,6 +63,12 @@ FocusScope {
 
     function join(invite, title, fromList = false) {
         errorLabel.text = "";
+        // A friend link: to the friends, to add them, as the page's field takes one
+        if (!fromList && Chiaki.friends && Chiaki.friends.isFriendLink(invite)) {
+            inviteField.text = "";
+            root.showFriendLink(invite.trim());
+            return;
+        }
         joiningTitle = title;
         joiningRoom = fromList ? invite : "";
         joiningRecent = "";
@@ -262,9 +268,9 @@ FocusScope {
         }
     }
 
-    // The list stays fresh while it is looked at
+    // The list stays fresh while it is looked at, as often as the list itself asks (5 to 60 s)
     Timer {
-        interval: 15000
+        interval: Chiaki.settings.coplayRoomsPoll || 15000
         repeat: true
         running: dialog.visible && !dialog.joining
         onTriggered: Chiaki.settings.coplayRefreshRooms()
@@ -630,7 +636,7 @@ FocusScope {
                                 Text {
                                     id: inviteAbout
                                     visible: false
-                                    text: qsTr("Paste the invite your friend sent you. You get their picture and sound, and your controller plays along on their console.")
+                                    text: qsTr("Paste the invite your friend sent you. You get their picture and sound, and your controller plays along in their game.")
                                 }
                             }
                         }
@@ -1731,19 +1737,48 @@ FocusScope {
                                         small: true
                                         text: rooms.languageName(roomCard.modelData.lang)
                                     }
+                                    // Who controls and who gets in, in the Host page's words, with a line
+                                    // saying what that means for whoever joins (the same on the page for browsers)
                                     C.Badge {
+                                        readonly property string tip: roomCard.modelData.control === "turns" ? qsTr("Whoever moves takes over; the others rest.")
+                                            : roomCard.modelData.control === "host" ? qsTr("Only the host plays; the others watch.")
+                                            : roomCard.modelData.control === "each" ? qsTr("Every player is a player of their own. For games with local multiplayer.")
+                                            : qsTr("Everybody's buttons count at the same time.")
                                         small: true
                                         tone: "play"
-                                        text: roomCard.modelData.control === "turns" ? qsTr("One plays at a time")
-                                            : roomCard.modelData.control === "host" ? qsTr("Only the host plays")
-                                            : roomCard.modelData.control === "each" ? qsTr("Each their own controller")
-                                            : qsTr("Everybody plays together")
+                                        text: roomCard.modelData.control === "turns" ? qsTr("One at a time")
+                                            : roomCard.modelData.control === "host" ? qsTr("Only me")
+                                            : roomCard.modelData.control === "each" ? qsTr("Each their own")
+                                            : qsTr("Together")
+                                        Accessible.role: Accessible.StaticText
+                                        Accessible.name: text
+                                        Accessible.description: tip
+                                        ToolTip.visible: controlHover.hovered
+                                        ToolTip.text: tip
+                                        ToolTip.delay: 500
+
+                                        HoverHandler {
+                                            id: controlHover
+                                        }
                                     }
                                     C.Badge {
+                                        readonly property string tip: roomCard.modelData.policy === "ask" ? qsTr("The host lets each player in first.")
+                                            : roomCard.modelData.policy === "watch" ? qsTr("You watch until the host lets you play.")
+                                            : qsTr("No asking: you play right away.")
                                         small: true
                                         tone: "door"
                                         text: roomCard.modelData.policy === "ask" ? qsTr("Ask to join")
-                                            : roomCard.modelData.policy === "watch" ? qsTr("Join as viewer") : qsTr("Join and play")
+                                            : roomCard.modelData.policy === "watch" ? qsTr("Join as viewers") : qsTr("Join and play")
+                                        Accessible.role: Accessible.StaticText
+                                        Accessible.name: text
+                                        Accessible.description: tip
+                                        ToolTip.visible: doorHover.hovered
+                                        ToolTip.text: tip
+                                        ToolTip.delay: 500
+
+                                        HoverHandler {
+                                            id: doorHover
+                                        }
                                     }
                                     C.Badge {
                                         small: true

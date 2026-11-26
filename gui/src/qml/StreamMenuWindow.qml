@@ -22,6 +22,9 @@ Window {
     signal displayPanelRequested()
     signal chatRequested()
     signal friendsRequested()
+    signal voiceSettingsRequested()
+    signal keysSettingsRequested()
+    signal controllersSettingsRequested()
     signal arrangeRequested()
     signal closeAnimationFinished()
 
@@ -91,6 +94,9 @@ Window {
         onMainViewRequested: streamMenuWindow.mainViewRequested()
         onChatRequested: streamMenuWindow.chatRequested()
         onFriendsRequested: streamMenuWindow.friendsRequested()
+        onVoiceSettingsRequested: streamMenuWindow.voiceSettingsRequested()
+        onKeysSettingsRequested: streamMenuWindow.keysSettingsRequested()
+        onControllersSettingsRequested: streamMenuWindow.controllersSettingsRequested()
         onArrangeRequested: streamMenuWindow.arrangeRequested()
     }
 }

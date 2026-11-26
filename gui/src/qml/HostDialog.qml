@@ -136,9 +136,9 @@ DialogView {
     }
     readonly property bool roomWeb: !!Chiaki.settings.coplayWebSupported && !!Chiaki.settings.coplayWebGuests
     /** How the room is played, by Chiaki.settings.coplayMixMode, in the words of the room list. */
-    readonly property var controlNames: [qsTr("Everybody plays together"), qsTr("One plays at a time"), qsTr("Only the host plays"), qsTr("Each their own controller")]
+    readonly property var controlNames: [qsTr("Together"), qsTr("One at a time"), qsTr("Only me"), qsTr("Each their own")]
     /** How one gets in, by Chiaki.settings.coplayJoinPolicy, in the words of the room list. */
-    readonly property var doorNames: [qsTr("Ask to join"), qsTr("Join as viewer"), qsTr("Join and play")]
+    readonly property var doorNames: [qsTr("Ask to join"), qsTr("Join as viewers"), qsTr("Join and play")]
     /** What each way of controlling means, under the choice. */
     readonly property var controlHints: [qsTr("Everybody's buttons count at the same time."), qsTr("Whoever moves takes over; the others rest."), qsTr("Your friends watch."), qsTr("Every player is a player of their own: you 1, your friends 2, 3 and 4. For games with local multiplayer.")]
     /** Each their own controller only for a game on this computer: a console takes one. */

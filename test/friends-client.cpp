@@ -7,12 +7,14 @@
 // temporary folders.
 //
 // A request and a yes, statuses, chats both ways, link previews, a second device of the same
-// identity from a backup, a new friend link, unfriending and blocking, and the state read again
-// after a restart. The second argument is the web server's folder: the pages whose links get a
+// identity from a backup, friend codes, a new friend link, unfriending and blocking, and the
+// state read again after a restart. The second argument is the web server's folder: the pages whose links get a
 // preview are written there.
 //
 // With --peer it is instead the app on the other side for another client's test (the browser's,
-// test/web/friends-client.test.mjs): it prints "LINK <friend link>" and "FP <fingerprint>",
+// test/web/friends-client.test.mjs): it prints "LINK <friend link>", "FP <fingerprint>" and
+// "CODE <friend code>", looks up a friend code that comes on its input as "code <digits>"
+// ("LOOKED <fp> <name>", or "LOOKED - <why not>"),
 // accepts every request ("ACCEPTED <fp>"), answers every message with "echo: <text>" as a reply
 // to it ("GOT <fp> <text>"; "QUOTE <fp> <text>" if the message was itself a reply, with the
 // text it quotes), deletes its last echo when asked "delete your echo" ("DELETED <id>"), says
@@ -93,6 +95,32 @@ static void Refresh(std::initializer_list<FriendsClient *> clients)
 	}
 }
 
+/** What a lookup of a friend code or link said. */
+struct Looked
+{
+	bool ok = false;
+	QString fp, name, error, link;
+};
+
+/** Looks up a friend code or link and waits for the answer. */
+static Looked LookUp(FriendsClient &c, const QString &text)
+{
+	Looked out;
+	bool came = false;
+	const QMetaObject::Connection connection = QObject::connect(&c, &FriendsClient::linkLooked,
+		[&](bool ok, const QString &fp, const QString &name, const QString &, const QString &error, const QString &link) {
+			out = { ok, fp, name, error, link };
+			came = true;
+		});
+	c.lookUp(text);
+	QElapsedTimer t;
+	t.start();
+	while(!came && t.elapsed() < 20000)
+		Spin(20);
+	QObject::disconnect(connection);
+	return out;
+}
+
 static QVariantMap Entry(const QVariantList &list, const QString &key, const QString &value)
 {
 	for(const QVariant &v : list)
@@ -125,8 +153,12 @@ static int Peer(const QString &server, const QString &folder, const QString &nam
 	Settle({ &peer });
 	peer.SetActivity(QStringLiteral("Playing Peer Game on PS5"), QVariantMap());
 	Settle({ &peer });
-	std::printf("LINK %s\nFP %s\n", qPrintable(peer.Link()), qPrintable(peer.Fingerprint()));
+	std::printf("LINK %s\nFP %s\nCODE %s\n", qPrintable(peer.Link()), qPrintable(peer.Fingerprint()), qPrintable(peer.FriendCodeText()));
 	std::fflush(stdout);
+	QObject::connect(&peer, &FriendsClient::linkLooked, [](bool ok, const QString &fp, const QString &name, const QString &, const QString &error) {
+		std::printf("LOOKED %s %s\n", ok ? qPrintable(fp) : "-", ok ? qPrintable(name) : qPrintable(error));
+		std::fflush(stdout);
+	});
 	QObject::connect(&peer, &FriendsClient::messageArrived, [&](const QString &chat, const QString &, const QString &text) {
 		std::printf("GOT %s %s\n", qPrintable(chat), qPrintable(text));
 		const QVariantList messages = peer.messages(chat);
@@ -162,6 +194,8 @@ static int Peer(const QString &server, const QString &folder, const QString &nam
 		char line[256] = {};
 		if(!std::fgets(line, sizeof(line), stdin) || std::strncmp(line, "quit", 4) == 0)
 			quit = true;
+		else if(std::strncmp(line, "code ", 5) == 0)
+			peer.lookUp(QString::fromUtf8(line + 5).trimmed());
 	});
 	QElapsedTimer t;
 	t.start();
@@ -254,6 +288,12 @@ int main(int argc, char **argv)
 	CHECK(a.Online() && b.Online());
 	CHECK(a.Link().startsWith(QStringLiteral("psrpt://friend/")));
 	CHECK(b.WebLink().contains(QStringLiteral("#f=")));
+	// The Join field hands a friend link to the friends, the app's and the page's alike; an
+	// invite, a page's invite link or a room link stays with joining
+	CHECK(a.isFriendLink(b.Link()) && a.isFriendLink(b.WebLink()) && a.isFriendLink(QStringLiteral("  ") + b.Link() + QStringLiteral(" ")));
+	CHECK(a.isFriendLink(b.WebLink().mid(b.WebLink().indexOf(QStringLiteral("#f=")) + 3)));
+	CHECK(!a.isFriendLink(QStringLiteral("psrpt://join/abc")) && !a.isFriendLink(QStringLiteral("https://play.gamernova.net/#r=nico")));
+	CHECK(!a.isFriendLink(QStringLiteral("https://play.gamernova.net/#AAAAAAAAAAAAAAAAAAAAAA")) && !a.isFriendLink(QString()));
 	const QString fa = a.Fingerprint(), fb = b.Fingerprint();
 	CHECK(!fa.isEmpty() && fa != fb);
 
@@ -270,6 +310,21 @@ int main(int argc, char **argv)
 	a.lookUp(QStringLiteral("not a link"));
 	Settle({ &a });
 	CHECK(!looked);
+
+	// ---- friend codes: twelve digits for the link, shown once the server has them
+	const QString code_a = a.FriendCodeText(), code_b = b.FriendCodeText();
+	CHECK(code_a.size() == 14 && code_a[4] == QLatin1Char(' ') && code_a[9] == QLatin1Char(' '));
+	CHECK(code_b.size() == 14 && code_a != code_b);
+	Looked by_code = LookUp(a, code_b);
+	CHECK(by_code.ok && by_code.name == QLatin1String("Bob") && by_code.fp == fb && by_code.link == b.Link());
+	CHECK(LookUp(a, QString(code_b).replace(QLatin1Char(' '), QLatin1Char('-'))).ok);
+	// Still typing: nothing yet, and no error
+	by_code = LookUp(a, QStringLiteral("1234 56"));
+	CHECK(!by_code.ok && by_code.error.isEmpty());
+	CHECK(LookUp(a, QStringLiteral("1234 5678 9012 3")).error == QLatin1String("A friend code has 12 digits."));
+	CHECK(LookUp(a, code_a).error == QLatin1String("That is your own friend code."));
+	CHECK(LookUp(a, QStringLiteral("0000 0000 0001")).error == QLatin1String("Nobody has this friend code. Check the digits with them."));
+	CHECK(LookUp(a, QStringLiteral("not a link")).error == QLatin1String("That is no friend code or link."));
 
 	// ---- a request, and a yes
 	int requests_seen = 0;
@@ -421,6 +476,8 @@ int main(int argc, char **argv)
 	CHECK(a2.restoreBackup(backup, QStringLiteral("correct horse battery")));
 	CHECK(a2.Fingerprint() == fa);
 	Settle({ &a, &a2, &b });
+	// The same link key: the same friend code, put again from here
+	CHECK(!a2.FriendCodeText().isEmpty() && a2.FriendCodeText() == a.FriendCodeText());
 	Refresh({ &b, &a });
 	CHECK(Entry(a2.Friends(), QStringLiteral("fp"), fb).value(QStringLiteral("name")).toString() == QLatin1String("Bob"));
 	// Bob writes once: both of Alice's devices have it
@@ -722,11 +779,18 @@ int main(int argc, char **argv)
 		CHECK(a.group(gid).value(QStringLiteral("members")).toList().size() == 1);
 	}
 
-	// ---- a new link: the old one leads nowhere, the friends stay
+	// ---- a new link: the old one leads nowhere, the friends stay; a new friend code with it
 	const QString old_link = b.Link();
+	const QString old_code = b.FriendCodeText();
 	b.newLink();
 	Settle({ &b });
 	CHECK(b.Link() != old_link);
+	CHECK(!b.FriendCodeText().isEmpty() && b.FriendCodeText() != old_code);
+	// Asked anew (Alice's second device never looked it up): the server has it no more
+	CHECK(LookUp(a2, old_code).error == QLatin1String("Nobody has this friend code. Check the digits with them."));
+	CHECK(!LookUp(a, old_code).ok);
+	by_code = LookUp(a2, b.FriendCodeText());
+	CHECK(by_code.ok && by_code.name == QLatin1String("Bob") && by_code.link == b.Link());
 	a.lookUp(old_link);
 	Settle({ &a });
 	CHECK(!looked);
@@ -757,6 +821,34 @@ int main(int argc, char **argv)
 	Settle({ &a });
 	Refresh({ &b });
 	CHECK(b.Requests().isEmpty() && b.Friends().isEmpty());
+
+	// ---- by friend code: Dana adds Alice with the twelve digits only
+	{
+		FriendsClient d;
+		d.SetStorage(dir.filePath(QStringLiteral("d")), QString());
+		d.SetServer(server);
+		d.SetProfile(QStringLiteral("Dana"), QByteArray());
+		d.enable();
+		Settle({ &d });
+		const Looked alice_by_code = LookUp(d, a.FriendCodeText());
+		CHECK(alice_by_code.ok && alice_by_code.name == QLatin1String("Alice") && alice_by_code.fp == fa);
+		d.sendRequest(a.FriendCodeText().remove(QLatin1Char(' ')), QStringLiteral("Your code from the stream"));
+		Settle({ &d });
+		CHECK(Entry(d.Requests(), QStringLiteral("fp"), fa).value(QStringLiteral("name")).toString() == QLatin1String("Alice"));
+		Refresh({ &a });
+		CHECK(Entry(a.Requests(), QStringLiteral("fp"), d.Fingerprint()).value(QStringLiteral("text")).toString() == QLatin1String("Your code from the stream"));
+		a.accept(d.Fingerprint());
+		Settle({ &a, &d });
+		Refresh({ &d, &a });
+		CHECK(Entry(d.Friends(), QStringLiteral("fp"), fa).value(QStringLiteral("name")).toString() == QLatin1String("Alice"));
+		CHECK(Entry(a.Friends(), QStringLiteral("fp"), d.Fingerprint()).value(QStringLiteral("name")).toString() == QLatin1String("Dana"));
+		// Switched off on her only device: her code goes from the server
+		const QString code_d = d.FriendCodeText();
+		CHECK(!code_d.isEmpty());
+		d.disable();
+		Settle({ &d });
+		CHECK(LookUp(b, code_d).error == QLatin1String("Nobody has this friend code. Check the digits with them."));
+	}
 
 	// ---- off: nothing left in the folder
 	a2.disable();

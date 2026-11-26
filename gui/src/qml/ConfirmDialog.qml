@@ -42,7 +42,8 @@ C.PopupCard {
             id: label
             // Names of friends and players come into these texts: never rich text
             textFormat: Text.PlainText
-            Layout.preferredWidth: Math.min(implicitWidth, 460)
+            // Narrower in a narrow window (the friends beside the game)
+            Layout.preferredWidth: Math.min(implicitWidth, 460, dialog.parent ? dialog.parent.width - 96 : 460)
             wrapMode: Text.WordWrap
             lineHeight: 1.2
             color: C.Theme.textSoft

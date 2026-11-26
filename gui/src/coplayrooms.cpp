@@ -395,6 +395,8 @@ void CoPlayRoomList::Refresh(const QString &setting)
 		rooms = list;
 		state = Loaded;
 		error.clear();
+		// How often the list wants to be read while it is looked at, as the page for browsers takes it
+		poll_ms = qBound(5000, answer.value(QStringLiteral("poll")).toInt(kDefaultPollMs), 60000);
 		emit Changed();
 	});
 }

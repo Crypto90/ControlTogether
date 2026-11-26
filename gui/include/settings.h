@@ -404,6 +404,25 @@ class Settings : public QObject
 		QStringList GetLooksRedeemed() const	{ return settings.value("looks/redeemed").toStringList(); }
 		void SetLooksRedeemed(const QStringList &ids)	{ settings.setValue("looks/redeemed", ids); }
 		/**
+		 * The look of the week (docs/stream-scenes.md): a notice when a new look comes also without using
+		 * stream scenes ("Tell me on Monday"), a supporter's new looks installed by themselves (on unless
+		 * switched off), and the ids of the looks chosen here at least once, of those whose notice was
+		 * shown, of those installed here at least once (one removed is not installed by itself again),
+		 * and of those that came by themselves.
+		 */
+		bool GetLooksTellMe() const				{ return settings.value("looks/tell_me", false).toBool(); }
+		void SetLooksTellMe(bool on)			{ settings.setValue("looks/tell_me", on); }
+		bool GetLooksAutoInstall() const		{ return settings.value("looks/auto_install", true).toBool(); }
+		void SetLooksAutoInstall(bool on)		{ settings.setValue("looks/auto_install", on); }
+		QStringList GetLooksTried() const		{ return settings.value("looks/tried").toStringList(); }
+		void SetLooksTried(const QStringList &ids)	{ settings.setValue("looks/tried", ids); }
+		QStringList GetLooksNoticed() const		{ return settings.value("looks/noticed").toStringList(); }
+		void SetLooksNoticed(const QStringList &ids)	{ settings.setValue("looks/noticed", ids); }
+		QStringList GetLooksArrived() const		{ return settings.value("looks/arrived").toStringList(); }
+		void SetLooksArrived(const QStringList &ids)	{ settings.setValue("looks/arrived", ids); }
+		QStringList GetLooksByThemselves() const	{ return settings.value("looks/by_themselves").toStringList(); }
+		void SetLooksByThemselves(const QStringList &ids)	{ settings.setValue("looks/by_themselves", ids); }
+		/**
 		 * The supporter key came from a code of a membership (it renews by itself while the membership
 		 * runs; a key typed in by hand never), and whether the server said the membership has ended.
 		 */

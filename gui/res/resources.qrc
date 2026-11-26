@@ -131,6 +131,8 @@
     <file alias="ui/bell-off.svg">ui/bell-off.svg</file>
     <file alias="ui/shield.svg">ui/shield.svg</file>
     <file alias="ui/sliders.svg">ui/sliders.svg</file>
+    <file alias="ui/fullscreen.svg">ui/fullscreen.svg</file>
+    <file alias="ui/stats.svg">ui/stats.svg</file>
     <file alias="ui/monitor.svg">ui/monitor.svg</file>
     <file alias="ui/gauge.svg">ui/gauge.svg</file>
     <file alias="ui/keyboard.svg">ui/keyboard.svg</file>

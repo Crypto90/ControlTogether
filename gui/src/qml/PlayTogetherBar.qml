@@ -20,6 +20,8 @@ Rectangle {
     signal chatRequested()
     /** Friends: the friends panel beside the picture (StreamFriendsWindow.qml). */
     signal friendsRequested()
+    /** Voice & webcam: its settings page in front of the game (StreamSettingsWindow.qml). */
+    signal voiceSettingsRequested()
 
     readonly property var session: Chiaki.session
     readonly property bool active: !!session && session.coplayActive
@@ -1195,6 +1197,37 @@ Rectangle {
                 }
             }
 
+            // ---------------------------------------- the rest of voice and webcam, and friends
+            // As on the page for web browsers: the others' volume, the webcam's size and being
+            // left out of streams on the settings page of that name, in front of the game
+            RowLayout {
+                Layout.fillWidth: true
+                visible: panel.active
+                spacing: 8
+
+                C.PillButton {
+                    small: true
+                    implicitHeight: 30
+                    iconName: "sliders"
+                    text: qsTr("Voice & webcam…")
+                    onClicked: panel.voiceSettingsRequested()
+                }
+
+                C.PillButton {
+                    visible: !!Chiaki.friends && Chiaki.friends.enabled
+                    small: true
+                    implicitHeight: 30
+                    iconName: "people"
+                    text: qsTr("Friends")
+                    Accessible.name: qsTr("Open your friends")
+                    onClicked: panel.friendsRequested()
+                }
+
+                Item {
+                    Layout.fillWidth: true
+                }
+            }
+
             // ---------------------------------------- the chat
             ColumnLayout {
                 Layout.fillWidth: true
@@ -1256,15 +1289,6 @@ Rectangle {
                         onClicked: panel.chatRequested()
                     }
 
-                    C.PillButton {
-                        visible: !!Chiaki.friends && Chiaki.friends.enabled
-                        small: true
-                        implicitHeight: 30
-                        iconName: "people"
-                        text: qsTr("Friends")
-                        Accessible.name: qsTr("Open your friends")
-                        onClicked: panel.friendsRequested()
-                    }
                 }
 
                 // The last messages, newest at the bottom; older ones go out at the top

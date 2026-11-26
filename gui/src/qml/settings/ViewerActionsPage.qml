@@ -1,6 +1,8 @@
 import QtQuick
 import QtQuick.Layouts
 
+import org.streetpea.chiaking
+
 import "../controls" as C
 
 // Viewer actions: a channel point reward of the app's own, bits, a sub, a follow or a raid

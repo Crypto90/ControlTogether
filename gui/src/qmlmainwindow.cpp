@@ -5492,6 +5492,14 @@ void QmlMainWindow::normalTime()
     });
 }
 
+void QmlMainWindow::toggleFullscreen()
+{
+    if(windowState() != Qt::WindowFullScreen)
+        fullscreenTime();
+    else
+        normalTime();
+}
+
 void QmlMainWindow::fullscreenTime()
 {
     if(windowState() == Qt::WindowFullScreen)

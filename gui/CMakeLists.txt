@@ -101,6 +101,8 @@ set(SOURCE_FILES
 	src/chattext.cpp
 	include/livescenes.h
 	src/livescenes.cpp
+	include/weeklylook.h
+	src/weeklylook.cpp
 	include/websocketclient.h
 	src/websocketclient.cpp
 	include/twitch.h
@@ -377,8 +379,9 @@ if(COPLAY_ENABLE_TESTS)
 	add_executable(automation-test "${CMAKE_SOURCE_DIR}/test/automation.cpp" include/automation.h src/automation.cpp)
 	target_include_directories(automation-test PRIVATE include)
 	target_link_libraries(automation-test Qt::Core Qt::Network)
-	# Look packs for the stream scenes (test/scenepacks.cpp)
-	add_executable(scenepacks-test "${CMAKE_SOURCE_DIR}/test/scenepacks.cpp" include/scenepacks.h src/scenepacks.cpp)
+	# Look packs for the stream scenes and the look of the week (test/scenepacks.cpp)
+	add_executable(scenepacks-test "${CMAKE_SOURCE_DIR}/test/scenepacks.cpp" include/scenepacks.h src/scenepacks.cpp
+		include/weeklylook.h src/weeklylook.cpp)
 	target_include_directories(scenepacks-test PRIVATE include)
 	# coplay: supporter keys of the test's own, for the looks of a membership
 	target_link_libraries(scenepacks-test coplay Qt::Core Qt::Gui)

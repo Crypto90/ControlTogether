@@ -1,5 +1,7 @@
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Layouts
+import QtQuick.Shapes
 import QtQuick.Controls as QQC
 
 import org.streetpea.chiaking
@@ -46,6 +48,667 @@ C.SettingsPage {
             Accessible.name: textRow.title
             text: page.values[textRow.key] || ""
             onEditingFinished: page.set(textRow.key, text)
+        }
+    }
+
+
+    // ---------------------------------------- the look of the week (Chiaki.scenes.storeLooks, nextLook)
+
+    /** The project's looks by id, for the installed ones: their day, whether they are new, their colour. */
+    readonly property var storeLooks: scenes ? scenes.storeLooks : []
+    readonly property var storeById: {
+        const byId = {};
+        for (const l of storeLooks)
+            byId[l.id] = l;
+        return byId;
+    }
+    readonly property bool supporter: !!(Chiaki.settings.supporterStatus || {}).valid
+    /** Next week's look: its day, hint and tease only (LiveScenes::nextLook). */
+    readonly property var nextLook: scenes ? (scenes.nextLook || {}) : ({})
+    readonly property bool hasNext: !!nextLook.from
+    /** A supporter's new looks install by themselves: next week's comes by itself. */
+    readonly property bool comesByItself: supporter && Chiaki.settings.looksAutoInstall
+    /** The yellow of what is still to come. */
+    readonly property color soon: "#ffe04a"
+
+    /** Dark letters on a light colour, white ones on a dark colour. */
+    function inkOn(c) {
+        return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b > 0.55 ? "#1d0e05" : "#ffffff";
+    }
+
+    /** "New this week": on a look of the project while it is new, on an installed one until it is chosen. */
+    component NewRibbon: Rectangle {
+        id: ribbon
+        property color accent: C.Theme.focus
+        readonly property color fill: Qt.tint(accent, Qt.rgba(1, 1, 1, 0.25))
+        x: 10
+        y: 10
+        width: ribbonRow.implicitWidth + 17
+        height: 22
+        radius: 8
+        color: fill
+
+        Row {
+            id: ribbonRow
+            anchors.centerIn: parent
+            spacing: 5
+
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 6
+                height: 6
+                radius: 3
+                color: page.inkOn(ribbon.fill)
+                opacity: 0.55
+            }
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                font.pixelSize: 11
+                font.weight: Font.ExtraBold
+                font.capitalization: Font.AllUppercase
+                font.letterSpacing: 0.6
+                color: page.inkOn(ribbon.fill)
+                text: qsTr("New this week")
+            }
+        }
+    }
+
+    /** A soft glow in the look's colour around a card that is new. */
+    component NewGlow: Item {
+        id: glow
+        property color accent: C.Theme.focus
+        anchors.fill: parent
+        z: -2
+
+        Rectangle {
+            id: glowShape
+            anchors.fill: parent
+            anchors.margins: 3
+            radius: 14
+            color: glow.accent
+            visible: false
+            layer.enabled: true
+        }
+
+        MultiEffect {
+            anchors.fill: glowShape
+            source: glowShape
+            blurEnabled: true
+            blurMax: 24
+            blur: 1.0
+            opacity: 0.75
+        }
+    }
+
+    /** The second line of a card: the day (dim) and what it says next to it. */
+    component DayLine: Row {
+        id: dayLine
+        property string day
+        property string text
+        property color color: C.Theme.focus
+        spacing: 0
+
+        Text {
+            id: dayText
+            visible: dayLine.day.length > 0
+            textFormat: Text.PlainText
+            font.pixelSize: 11
+            font.weight: Font.DemiBold
+            color: Qt.rgba(1, 1, 1, 0.72)
+            text: dayLine.day + " · "
+        }
+
+        Text {
+            width: dayLine.width - (dayText.visible ? dayText.implicitWidth : 0)
+            elide: Text.ElideRight
+            textFormat: Text.PlainText
+            font.pixelSize: 11
+            font.weight: Font.Bold
+            color: dayLine.color
+            text: dayLine.text
+        }
+    }
+
+    /** A look installed here (or the app's own): a click uses it. */
+    component LookCard: QQC.AbstractButton {
+        id: lookCard
+        required property var modelData
+        /** Came with a membership, and no valid supporter key is set: listed, but it cannot be chosen. */
+        readonly property bool locked: !!modelData.locked
+        readonly property bool chosen: (page.scenes ? page.scenes.look : "") === modelData.id
+        /** As the project's list knows it: its day, new or not, its own item on Ko-fi. */
+        readonly property var store: page.storeById[modelData.id] || ({})
+        /** New this week and never chosen here. */
+        readonly property bool fresh: !!store.ribbon && !locked && !chosen
+        readonly property color accent: store.accent || (modelData.colors || {}).accent || C.Theme.focus
+        /** Its own item on Ko-fi, as the project's list knows it; else the shop. */
+        readonly property string shopUrl: store.shopUrl || "https://ko-fi.com/crypto90/shop"
+        width: 200
+        height: 150
+        hoverEnabled: true
+        focusPolicy: Qt.StrongFocus
+        Accessible.role: Accessible.RadioButton
+        Accessible.checked: chosen
+        Accessible.name: lookCard.fresh ? modelData.name + ". " + qsTr("New this week") : modelData.name
+        Accessible.description: locked ? lockLine.text : lookCard.fresh ? qsTr("Not tried yet") : ""
+        onClicked: if (!locked) page.scenes.setLook(modelData.id)
+
+        NewGlow {
+            visible: lookCard.fresh
+            accent: lookCard.accent
+        }
+
+        background: Rectangle {
+            radius: 14
+            color: lookCard.modelData.colors.ground || "#0c0a1d"
+            border.width: lookCard.chosen ? 3 : lookCard.fresh || lookCard.visualFocus ? 2 : 1
+            border.color: lookCard.chosen || lookCard.visualFocus ? C.Theme.focus : lookCard.fresh ? lookCard.accent : C.Theme.lineStrong
+            clip: true
+
+            Image {
+                anchors.fill: parent
+                anchors.margins: 3
+                visible: (lookCard.modelData.preview || "").length > 0
+                source: lookCard.modelData.previewUrl || ""
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
+                opacity: lookCard.locked ? 0.3 : 1
+            }
+
+            // Without a picture: its colours
+            Row {
+                visible: !(lookCard.modelData.preview || "").length
+                anchors.centerIn: parent
+                anchors.verticalCenterOffset: -18
+                opacity: lookCard.locked ? 0.3 : 1
+                spacing: 8
+
+                Repeater {
+                    model: ["accent", "accent2", "ink"]
+
+                    Rectangle {
+                        required property string modelData
+                        width: 26
+                        height: 26
+                        radius: 13
+                        color: lookCard.modelData.colors[modelData] || "#ffffff"
+                    }
+                }
+            }
+        }
+
+        contentItem: Item {
+            NewRibbon {
+                visible: lookCard.fresh
+                accent: lookCard.accent
+            }
+
+            Rectangle {
+                visible: !lookCard.locked
+                anchors {
+                    left: parent.left
+                    right: parent.right
+                    bottom: parent.bottom
+                    margins: 3
+                }
+                height: 46
+                radius: 11
+                color: Qt.rgba(0, 0, 0, 0.62)
+
+                Column {
+                    anchors.verticalCenter: parent.verticalCenter
+                    x: 10
+                    width: parent.width - 20 - (removeLook.visible ? removeLook.width + 4 : 0)
+                    spacing: 1
+
+                    Text {
+                        width: parent.width
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                        font.pixelSize: 13
+                        font.weight: Font.ExtraBold
+                        color: "#ffffff"
+                        text: lookCard.modelData.name
+                    }
+
+                    // In use; new and not tried yet, with its day; or who made it
+                    DayLine {
+                        width: parent.width
+                        day: lookCard.fresh && !lookCard.chosen ? (lookCard.store.day || "") : ""
+                        color: lookCard.chosen || lookCard.fresh ? C.Theme.focus : C.Theme.textSoft
+                        text: lookCard.chosen ? qsTr("In use") : lookCard.fresh ? qsTr("Not tried yet") : (lookCard.modelData.author || "")
+                    }
+                }
+
+                C.IconButton {
+                    id: removeLook
+                    visible: lookCard.modelData.id.length > 0
+                    anchors.right: parent.right
+                    anchors.rightMargin: 4
+                    anchors.verticalCenter: parent.verticalCenter
+                    small: true
+                    iconName: "trash"
+                    tip: qsTr("Remove this look")
+                    onClicked: page.scenes.removeLook(lookCard.modelData.id)
+                }
+            }
+
+            // Locked: a lock, why in plain words, and the look's own item on Ko-fi
+            Rectangle {
+                visible: lookCard.locked
+                anchors.fill: parent
+                anchors.margins: 3
+                radius: 11
+                color: Qt.rgba(0, 0, 0, 0.55)
+
+                Row {
+                    id: lockTitle
+                    x: 10
+                    y: 10
+                    width: parent.width - 20
+                    spacing: 6
+
+                    C.Icon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        iconName: "lock"
+                        size: 14
+                        color: "#ffffff"
+                    }
+
+                    Text {
+                        width: parent.width - 20
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                        font.pixelSize: 13
+                        font.weight: Font.ExtraBold
+                        color: "#ffffff"
+                        text: lookCard.modelData.name
+                    }
+                }
+
+                Text {
+                    id: lockLine
+                    x: 10
+                    width: parent.width - 20
+                    anchors.top: lockTitle.bottom
+                    anchors.topMargin: 4
+                    anchors.bottom: lockActions.top
+                    anchors.bottomMargin: 4
+                    wrapMode: Text.WordWrap
+                    elide: Text.ElideRight
+                    textFormat: Text.PlainText
+                    font.pixelSize: 11
+                    color: "#d9d5f2"
+                    text: qsTr("Included while you're a supporter. Renew your membership on Ko-fi, or buy this look on its own.")
+                }
+
+                Item {
+                    id: lockActions
+                    x: 7
+                    width: parent.width - 14
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 7
+                    height: buyLook.implicitHeight
+
+                    C.PillButton {
+                        id: buyLook
+                        small: true
+                        iconName: "external"
+                        text: qsTr("3 € on Ko-fi")
+                        onClicked: Qt.openUrlExternally(lookCard.shopUrl)
+                    }
+
+                    C.IconButton {
+                        anchors.right: parent.right
+                        small: true
+                        iconName: "trash"
+                        tip: qsTr("Remove this look")
+                        onClicked: page.scenes.removeLook(lookCard.modelData.id)
+                    }
+                }
+            }
+        }
+    }
+
+    /** One of the project's looks not here yet (or newer): Install, Update, or its item on Ko-fi. */
+    component StoreCard: QQC.AbstractButton {
+        id: storeCard
+        required property var modelData
+        /** Installed here with the membership, and no valid supporter key: no Update, only Ko-fi. */
+        readonly property bool locked: !!storeCard.modelData.locked
+        // A supporter has every look; a buyer the ones a code redeemed here covers
+        readonly property bool owned: (page.supporter && !storeCard.locked) || !!storeCard.modelData.owned
+        readonly property string actionText: storeCard.modelData.busy ? qsTr("Installing…")
+            : !storeCard.owned ? qsTr("3 € on Ko-fi")
+            : storeCard.modelData.update ? qsTr("Update") : qsTr("Install")
+        /** New this week: the ribbon and a glow in its colour. */
+        readonly property bool fresh: !!storeCard.modelData.isNew
+        readonly property color accent: storeCard.modelData.accent || C.Theme.focus
+        width: 200
+        height: 150
+        enabled: !storeCard.modelData.busy
+        hoverEnabled: true
+        focusPolicy: Qt.StrongFocus
+        Accessible.role: Accessible.Button
+        Accessible.name: storeCard.modelData.name + ". " + (storeCard.fresh ? qsTr("New this week") + ". " : "")
+                         + (storeCard.modelData.day ? storeCard.modelData.day + ". " : "") + storeCard.actionText
+        Accessible.description: storeCard.locked ? qsTr("Included while you're a supporter. Renew your membership on Ko-fi, or buy this look on its own.") : ""
+        onClicked: {
+            if (storeCard.owned)
+                page.scenes.installStoreLook(storeCard.modelData.id);
+            else
+                Qt.openUrlExternally(storeCard.modelData.shopUrl || "https://ko-fi.com/crypto90/shop");
+        }
+
+        NewGlow {
+            visible: storeCard.fresh
+            accent: storeCard.accent
+        }
+
+        background: Rectangle {
+            radius: 14
+            color: C.Theme.card
+            border.width: storeCard.visualFocus || storeCard.fresh ? 2 : 1
+            border.color: storeCard.visualFocus || storeCard.hovered ? C.Theme.focus : storeCard.fresh ? storeCard.accent : C.Theme.lineStrong
+            clip: true
+
+            Image {
+                anchors.fill: parent
+                anchors.margins: 3
+                visible: (storeCard.modelData.previewUrl || "").length > 0
+                source: storeCard.modelData.previewUrl || ""
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
+                opacity: storeCard.modelData.busy || storeCard.locked ? 0.5 : 1
+            }
+        }
+
+        contentItem: Item {
+            NewRibbon {
+                visible: storeCard.fresh
+                accent: storeCard.accent
+            }
+
+            Rectangle {
+                anchors {
+                    left: parent.left
+                    right: parent.right
+                    bottom: parent.bottom
+                    margins: 3
+                }
+                height: 46
+                radius: 11
+                color: Qt.rgba(0, 0, 0, 0.62)
+
+                Column {
+                    anchors.verticalCenter: parent.verticalCenter
+                    x: 10
+                    width: parent.width - 20
+                    spacing: 1
+
+                    Text {
+                        width: parent.width
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                        font.pixelSize: 13
+                        font.weight: Font.ExtraBold
+                        color: "#ffffff"
+                        text: storeCard.modelData.name
+                    }
+
+                    Row {
+                        width: parent.width
+                        spacing: 4
+
+                        // Locked: it came with the membership, as the installed one above says
+                        C.Icon {
+                            visible: storeCard.locked
+                            anchors.verticalCenter: parent.verticalCenter
+                            iconName: "lock"
+                            size: 12
+                            color: "#ffb3d4"
+                        }
+
+                        // Its day, and what a click does
+                        DayLine {
+                            width: parent.width - (storeCard.locked ? 16 : 0)
+                            day: storeCard.modelData.day || ""
+                            color: storeCard.owned ? C.Theme.focus : "#ffb3d4"
+                            text: storeCard.actionText
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Next week's look, ahead of its day: its tease blurred, a "?" and its hint, and when it comes.
+     * Nothing to click: the server keeps its name and pictures until that day.
+     */
+    component TeaserCard: Item {
+        id: teaser
+        readonly property bool hasTease: (page.nextLook.tease || "").length > 0
+        width: 200
+        height: 150
+        Accessible.role: Accessible.StaticText
+        Accessible.name: qsTr("Next week's look, %1, %2. A hint: %3").arg(page.nextLook.date || "")
+                         .arg(page.comesByItself ? qsTr("comes by itself") : (page.nextLook.when || "")).arg(page.nextLook.hint || "")
+
+        // The picture: the tease blurred, or the app's colours without one
+        Item {
+            id: art
+            anchors.fill: parent
+            anchors.margins: 3
+            layer.enabled: true
+            layer.effect: MultiEffect {
+                maskEnabled: true
+                maskSource: artMask
+                maskThresholdMin: 0.5
+                maskSpreadAtMin: 1.0
+            }
+
+            Rectangle {
+                anchors.fill: parent
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: "#2a1d5c" }
+                    GradientStop { position: 1.0; color: "#0f0c22" }
+                }
+            }
+
+            Rectangle {
+                visible: !teaser.hasTease
+                anchors.fill: parent
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0.0; color: Qt.rgba(140 / 255, 82 / 255, 1, 0.30) }
+                    GradientStop { position: 1.0; color: Qt.rgba(240 / 255, 70 / 255, 155 / 255, 0.18) }
+                }
+            }
+
+            Image {
+                id: teaseImage
+                anchors.fill: parent
+                visible: false
+                source: page.nextLook.tease || ""
+                fillMode: Image.Stretch
+                smooth: true
+            }
+
+            MultiEffect {
+                anchors.fill: parent
+                visible: teaser.hasTease
+                source: teaseImage
+                scale: 1.18
+                blurEnabled: true
+                blurMax: 32
+                blur: 1.0
+                saturation: 0.2
+                brightness: -0.04
+            }
+
+            // A soft veil, darker in the middle where the hint is
+            Rectangle {
+                anchors.fill: parent
+                color: Qt.rgba(12 / 255, 10 / 255, 29 / 255, 0.16)
+            }
+
+            Rectangle {
+                anchors.centerIn: parent
+                anchors.verticalCenterOffset: -10
+                width: parent.width * 0.85
+                height: parent.height * 0.6
+                radius: height / 2
+                color: Qt.rgba(12 / 255, 10 / 255, 29 / 255, 0.32)
+                layer.enabled: true
+                layer.effect: MultiEffect {
+                    blurEnabled: true
+                    blurMax: 32
+                    blur: 1.0
+                }
+            }
+        }
+
+        Rectangle {
+            id: artMask
+            anchors.fill: art
+            radius: 11
+            visible: false
+            layer.enabled: true
+        }
+
+        // A dashed edge in the yellow of what is to come
+        Shape {
+            anchors.fill: parent
+            layer.enabled: true
+            layer.samples: 4
+
+            ShapePath {
+                fillColor: "transparent"
+                strokeColor: Qt.rgba(1, 224 / 255, 74 / 255, 0.55)
+                strokeWidth: 1
+                strokeStyle: ShapePath.DashLine
+                dashPattern: [4, 3]
+                startX: 14.5
+                startY: 0.5
+                PathLine { x: teaser.width - 14.5; y: 0.5 }
+                PathArc { x: teaser.width - 0.5; y: 14.5; radiusX: 14; radiusY: 14 }
+                PathLine { x: teaser.width - 0.5; y: teaser.height - 14.5 }
+                PathArc { x: teaser.width - 14.5; y: teaser.height - 0.5; radiusX: 14; radiusY: 14 }
+                PathLine { x: 14.5; y: teaser.height - 0.5 }
+                PathArc { x: 0.5; y: teaser.height - 14.5; radiusX: 14; radiusY: 14 }
+                PathLine { x: 0.5; y: 14.5 }
+                PathArc { x: 14.5; y: 0.5; radiusX: 14; radiusY: 14 }
+            }
+        }
+
+        // "Coming Monday": the weekday it comes out, in the user's language
+        Rectangle {
+            x: 10
+            y: 10
+            width: soonRow.implicitWidth + 18
+            height: 22
+            radius: 8
+            color: Qt.rgba(12 / 255, 10 / 255, 29 / 255, 0.8)
+            border.width: 1
+            border.color: Qt.rgba(1, 224 / 255, 74 / 255, 0.6)
+
+            Row {
+                id: soonRow
+                anchors.centerIn: parent
+                spacing: 5
+
+                C.Icon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    iconName: "clock"
+                    size: 12
+                    color: page.soon
+                }
+
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
+                    font.pixelSize: 11
+                    font.weight: Font.ExtraBold
+                    font.capitalization: Font.AllUppercase
+                    font.letterSpacing: 0.6
+                    color: page.soon
+                    text: qsTr("Coming %1").arg(page.nextLook.weekday || "")
+                }
+            }
+        }
+
+        // The clue: a question mark and the hint
+        Column {
+            x: 14
+            y: 38
+            width: parent.width - 28
+            spacing: 2
+
+            Text {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                textFormat: Text.PlainText
+                font.pixelSize: 22
+                font.weight: Font.ExtraBold
+                color: page.soon
+                text: "?"
+            }
+
+            Text {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                maximumLineCount: 2
+                elide: Text.ElideRight
+                textFormat: Text.PlainText
+                font.pixelSize: 12
+                font.weight: Font.Bold
+                font.italic: true
+                lineHeight: 1.05
+                color: C.Theme.text
+                style: Text.Raised
+                styleColor: Qt.rgba(0, 0, 0, 0.45)
+                text: "“" + (page.nextLook.hint || "") + "”"
+            }
+        }
+
+        Rectangle {
+            anchors {
+                left: parent.left
+                right: parent.right
+                bottom: parent.bottom
+                margins: 3
+            }
+            height: 46
+            radius: 11
+            color: Qt.rgba(0, 0, 0, 0.62)
+
+            Column {
+                anchors.verticalCenter: parent.verticalCenter
+                x: 10
+                width: parent.width - 20
+                spacing: 1
+
+                Text {
+                    width: parent.width
+                    elide: Text.ElideRight
+                    textFormat: Text.PlainText
+                    font.pixelSize: 13
+                    font.weight: Font.ExtraBold
+                    color: "#ffffff"
+                    text: qsTr("Next week's look")
+                }
+
+                DayLine {
+                    width: parent.width
+                    day: page.nextLook.day || ""
+                    color: page.soon
+                    text: page.comesByItself ? qsTr("comes by itself") : (page.nextLook.when || "")
+                }
+            }
         }
     }
 
@@ -160,211 +823,42 @@ C.SettingsPage {
         }
 
         Flow {
+            id: installedFlow
+            /** The installed looks that are new this week and never chosen: first, newest first. */
+            readonly property var installed: page.scenes ? page.scenes.looks : []
+            readonly property var fresh: installedFlow.installed
+                .filter(l => !l.locked && (page.storeById[l.id] || {}).ribbon && l.id !== (page.scenes ? page.scenes.look : ""))
+                .sort((a, b) => (page.storeById[b.id].from || "").localeCompare(page.storeById[a.id].from || ""))
+            readonly property var rest: installedFlow.installed.filter(l => installedFlow.fresh.every(f => f.id !== l.id))
             Layout.fillWidth: true
             Layout.margins: 14
             spacing: 12
 
             Repeater {
-                // The app's own first, then the installed ones
+                // The app's own first, then the installed ones that are new this week
                 model: [{ id: "", name: qsTr("PSRemotePlayTogether"), author: qsTr("The app's own"), preview: "",
                           colors: { ground: "#0c0a1d", accent: "#8c52ff", accent2: "#f0469b", ink: "#f3f1ff" } }]
-                       .concat(page.scenes ? page.scenes.looks : [])
+                       .concat(installedFlow.fresh)
 
-                QQC.AbstractButton {
-                    id: lookCard
-                    required property var modelData
-                    /** Came with a membership, and no valid supporter key is set: listed, but it cannot be chosen. */
-                    readonly property bool locked: !!modelData.locked
-                    readonly property bool chosen: (page.scenes ? page.scenes.look : "") === modelData.id
-                    /** Its own item on Ko-fi, as the project's list knows it; else the shop. */
-                    readonly property string shopUrl: {
-                        const own = (page.scenes ? page.scenes.storeLooks : []).find(l => l.id === lookCard.modelData.id);
-                        return own && own.shopUrl ? own.shopUrl : "https://ko-fi.com/crypto90/shop";
-                    }
-                    width: 200
-                    height: 150
-                    hoverEnabled: true
-                    focusPolicy: Qt.StrongFocus
-                    Accessible.role: Accessible.RadioButton
-                    Accessible.checked: chosen
-                    Accessible.name: modelData.name
-                    Accessible.description: locked ? lockLine.text : ""
-                    onClicked: if (!locked) page.scenes.setLook(modelData.id)
+                LookCard { }
+            }
 
-                    background: Rectangle {
-                        radius: 14
-                        color: lookCard.modelData.colors.ground || "#0c0a1d"
-                        border.width: lookCard.chosen ? 3 : (lookCard.visualFocus ? 2 : 1)
-                        border.color: lookCard.chosen ? C.Theme.focus : lookCard.visualFocus ? C.Theme.focus : C.Theme.lineStrong
-                        clip: true
+            // Next week's look, here when From the project shows nothing (a supporter who has every look)
+            TeaserCard {
+                visible: page.hasNext && storeBox.missing.length === 0
+            }
 
-                        Image {
-                            anchors.fill: parent
-                            anchors.margins: 3
-                            visible: (lookCard.modelData.preview || "").length > 0
-                            source: lookCard.modelData.previewUrl || ""
-                            fillMode: Image.PreserveAspectCrop
-                            asynchronous: true
-                            opacity: lookCard.locked ? 0.3 : 1
-                        }
+            Repeater {
+                model: installedFlow.rest
 
-                        // Without a picture: its colours
-                        Row {
-                            visible: !(lookCard.modelData.preview || "").length
-                            anchors.centerIn: parent
-                            anchors.verticalCenterOffset: -18
-                            opacity: lookCard.locked ? 0.3 : 1
-                            spacing: 8
-
-                            Repeater {
-                                model: ["accent", "accent2", "ink"]
-
-                                Rectangle {
-                                    required property string modelData
-                                    width: 26
-                                    height: 26
-                                    radius: 13
-                                    color: lookCard.modelData.colors[modelData] || "#ffffff"
-                                }
-                            }
-                        }
-                    }
-
-                    contentItem: Item {
-                        Rectangle {
-                            visible: !lookCard.locked
-                            anchors {
-                                left: parent.left
-                                right: parent.right
-                                bottom: parent.bottom
-                                margins: 3
-                            }
-                            height: 46
-                            radius: 11
-                            color: Qt.rgba(0, 0, 0, 0.62)
-
-                            Column {
-                                anchors.verticalCenter: parent.verticalCenter
-                                x: 10
-                                width: parent.width - 20 - (removeLook.visible ? removeLook.width + 4 : 0)
-                                spacing: 1
-
-                                Text {
-                                    width: parent.width
-                                    elide: Text.ElideRight
-                                    textFormat: Text.PlainText
-                                    font.pixelSize: 13
-                                    font.weight: Font.ExtraBold
-                                    color: "#ffffff"
-                                    text: lookCard.modelData.name
-                                }
-
-                                Text {
-                                    width: parent.width
-                                    elide: Text.ElideRight
-                                    textFormat: Text.PlainText
-                                    font.pixelSize: 11
-                                    color: "#d9d5f2"
-                                    text: lookCard.chosen ? qsTr("In use") : (lookCard.modelData.author || "")
-                                }
-                            }
-
-                            C.IconButton {
-                                id: removeLook
-                                visible: lookCard.modelData.id.length > 0
-                                anchors.right: parent.right
-                                anchors.rightMargin: 4
-                                anchors.verticalCenter: parent.verticalCenter
-                                small: true
-                                iconName: "trash"
-                                tip: qsTr("Remove this look")
-                                onClicked: page.scenes.removeLook(lookCard.modelData.id)
-                            }
-                        }
-
-                        // Locked: a lock, why in plain words, and the look's own item on Ko-fi
-                        Rectangle {
-                            visible: lookCard.locked
-                            anchors.fill: parent
-                            anchors.margins: 3
-                            radius: 11
-                            color: Qt.rgba(0, 0, 0, 0.55)
-
-                            Row {
-                                id: lockTitle
-                                x: 10
-                                y: 10
-                                width: parent.width - 20
-                                spacing: 6
-
-                                C.Icon {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    iconName: "lock"
-                                    size: 14
-                                    color: "#ffffff"
-                                }
-
-                                Text {
-                                    width: parent.width - 20
-                                    elide: Text.ElideRight
-                                    textFormat: Text.PlainText
-                                    font.pixelSize: 13
-                                    font.weight: Font.ExtraBold
-                                    color: "#ffffff"
-                                    text: lookCard.modelData.name
-                                }
-                            }
-
-                            Text {
-                                id: lockLine
-                                x: 10
-                                width: parent.width - 20
-                                anchors.top: lockTitle.bottom
-                                anchors.topMargin: 4
-                                anchors.bottom: lockActions.top
-                                anchors.bottomMargin: 4
-                                wrapMode: Text.WordWrap
-                                elide: Text.ElideRight
-                                textFormat: Text.PlainText
-                                font.pixelSize: 11
-                                color: "#d9d5f2"
-                                text: qsTr("Included while you're a supporter. Renew your membership on Ko-fi, or buy this look on its own.")
-                            }
-
-                            Item {
-                                id: lockActions
-                                x: 7
-                                width: parent.width - 14
-                                anchors.bottom: parent.bottom
-                                anchors.bottomMargin: 7
-                                height: buyLook.implicitHeight
-
-                                C.PillButton {
-                                    id: buyLook
-                                    small: true
-                                    iconName: "external"
-                                    text: qsTr("3 € on Ko-fi")
-                                    onClicked: Qt.openUrlExternally(lookCard.shopUrl)
-                                }
-
-                                C.IconButton {
-                                    anchors.right: parent.right
-                                    small: true
-                                    iconName: "trash"
-                                    tip: qsTr("Remove this look")
-                                    onClicked: page.scenes.removeLook(lookCard.modelData.id)
-                                }
-                            }
-                        }
-                    }
-                }
+                LookCard { }
             }
 
             // After the looks: where more come from. The shop on Ko-fi; a supporter has every look
             // included and installed in the app (From the project above), and a new one every week
             QQC.AbstractButton {
                 id: moreLooks
-                readonly property bool supporter: !!(Chiaki.settings.supporterStatus || {}).valid
+                readonly property bool supporter: page.supporter
                 visible: !supporter
                 width: 200
                 height: 150
@@ -434,11 +928,11 @@ C.SettingsPage {
         }
 
         // The project's looks (server/looks/psrpt_looks.php) that are not here yet, or newer than
-        // the one here: a supporter installs them with a click, everybody else finds them on Ko-fi
+        // the one here, newest first: a supporter installs them with a click, everybody else finds
+        // them on Ko-fi. Next week's look first, by its day and hint alone
         ColumnLayout {
             id: storeBox
-            readonly property bool supporter: !!(Chiaki.settings.supporterStatus || {}).valid
-            readonly property var missing: page.scenes ? page.scenes.storeLooks.filter(l => !l.installed || l.update) : []
+            readonly property var missing: page.storeLooks.filter(l => !l.installed || l.update)
             readonly property string problem: page.scenes ? page.scenes.storeProblem : ""
             Layout.fillWidth: true
             Layout.leftMargin: 14
@@ -455,7 +949,7 @@ C.SettingsPage {
                 font.pixelSize: 13
                 font.weight: Font.ExtraBold
                 color: C.Theme.headingSoft
-                text: storeBox.supporter ? qsTr("From the project, included for you") : qsTr("From the project")
+                text: page.supporter ? qsTr("From the project, included for you · newest first") : qsTr("From the project · newest first")
             }
 
             Text {
@@ -472,107 +966,138 @@ C.SettingsPage {
                 Layout.fillWidth: true
                 spacing: 12
 
+                TeaserCard {
+                    visible: page.hasNext
+                }
+
                 Repeater {
                     model: storeBox.missing
 
-                    QQC.AbstractButton {
-                        id: storeCard
-                        required property var modelData
-                        /** Installed here with the membership, and no valid supporter key: no Update, only Ko-fi. */
-                        readonly property bool locked: !!storeCard.modelData.locked
-                        // A supporter has every look; a buyer the ones a code redeemed here covers
-                        readonly property bool owned: (storeBox.supporter && !storeCard.locked) || !!storeCard.modelData.owned
-                        readonly property string actionText: storeCard.modelData.busy ? qsTr("Installing…")
-                            : !storeCard.owned ? qsTr("3 € on Ko-fi")
-                            : storeCard.modelData.update ? qsTr("Update") : qsTr("Install")
-                        width: 200
-                        height: 150
-                        enabled: !storeCard.modelData.busy
-                        hoverEnabled: true
-                        focusPolicy: Qt.StrongFocus
-                        Accessible.role: Accessible.Button
-                        Accessible.name: storeCard.modelData.name + ". " + storeCard.actionText
-                        Accessible.description: storeCard.locked ? qsTr("Included while you're a supporter. Renew your membership on Ko-fi, or buy this look on its own.") : ""
-                        onClicked: {
-                            if (storeCard.owned)
-                                page.scenes.installStoreLook(storeCard.modelData.id);
-                            else
-                                Qt.openUrlExternally(storeCard.modelData.shopUrl || "https://ko-fi.com/crypto90/shop");
-                        }
+                    StoreCard { }
+                }
+            }
+        }
 
-                        background: Rectangle {
-                            radius: 14
-                            color: C.Theme.card
-                            border.width: storeCard.visualFocus ? 2 : 1
-                            border.color: storeCard.visualFocus || storeCard.hovered ? C.Theme.focus : C.Theme.lineStrong
-                            clip: true
+        // A supporter's new looks install by themselves (Chiaki.scenes, AfterStore()): on unless switched off
+        C.SettingsRow {
+            id: byThemselvesRow
+            visible: page.supporter
+            title: qsTr("Install new looks by themselves")
+            subtitle: qsTr("Each Monday's look comes into this list on its own while you're a supporter. You choose when to use it.")
+            keywords: qsTr("automatic install new look weekly monday supporter download")
+            textMinimum: 200
+            switchItem: byThemselvesToggle
 
-                            Image {
-                                anchors.fill: parent
-                                anchors.margins: 3
-                                visible: (storeCard.modelData.previewUrl || "").length > 0
-                                source: storeCard.modelData.previewUrl || ""
-                                fillMode: Image.PreserveAspectCrop
-                                asynchronous: true
-                                opacity: storeCard.modelData.busy || storeCard.locked ? 0.5 : 1
-                            }
-                        }
+            C.Toggle {
+                id: byThemselvesToggle
+                Accessible.name: qsTr("Install new looks by themselves")
+                checked: Chiaki.settings.looksAutoInstall
+                onToggled: Chiaki.settings.looksAutoInstall = checked
+            }
+        }
 
-                        contentItem: Item {
-                            Rectangle {
-                                anchors {
-                                    left: parent.left
-                                    right: parent.right
-                                    bottom: parent.bottom
-                                    margins: 3
-                                }
-                                height: 46
-                                radius: 11
-                                color: Qt.rgba(0, 0, 0, 0.62)
+        // When next week's look comes: the days left, and Tell me on Monday (a notice in the main
+        // window that day, also without stream scenes); for a supporter whose looks install by
+        // themselves, that it does
+        Rectangle {
+            id: countdown
+            Layout.fillWidth: true
+            Layout.leftMargin: 14
+            Layout.rightMargin: 14
+            Layout.topMargin: byThemselvesRow.visible ? 6 : 0
+            Layout.bottomMargin: 16
+            visible: page.hasNext
+            implicitHeight: countdownRow.implicitHeight + 24
+            radius: 12
+            color: C.Theme.cardHigh
+            border.width: 1
+            border.color: Qt.rgba(1, 224 / 255, 74 / 255, 0.28)
 
-                                Column {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    x: 10
-                                    width: parent.width - 20
-                                    spacing: 1
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: 1
+                radius: 11
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0.0; color: Qt.rgba(1, 224 / 255, 74 / 255, 0.10) }
+                    GradientStop { position: 0.7; color: Qt.rgba(1, 224 / 255, 74 / 255, 0) }
+                }
+            }
 
-                                    Text {
-                                        width: parent.width
-                                        elide: Text.ElideRight
-                                        textFormat: Text.PlainText
-                                        font.pixelSize: 13
-                                        font.weight: Font.ExtraBold
-                                        color: "#ffffff"
-                                        text: storeCard.modelData.name
-                                    }
+            RowLayout {
+                id: countdownRow
+                anchors {
+                    left: parent.left
+                    right: parent.right
+                    verticalCenter: parent.verticalCenter
+                    leftMargin: 14
+                    rightMargin: 14
+                }
+                spacing: 14
 
-                                    Row {
-                                        width: parent.width
-                                        spacing: 4
+                Column {
+                    Layout.preferredWidth: 46
+                    Layout.alignment: Qt.AlignVCenter
 
-                                        // Locked: it came with the membership, as the installed one above says
-                                        C.Icon {
-                                            visible: storeCard.locked
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            iconName: "lock"
-                                            size: 12
-                                            color: "#ffb3d4"
-                                        }
-
-                                        Text {
-                                            width: parent.width - (storeCard.locked ? 16 : 0)
-                                            elide: Text.ElideRight
-                                            textFormat: Text.PlainText
-                                            font.pixelSize: 11
-                                            font.weight: Font.Bold
-                                            color: storeCard.owned ? C.Theme.focus : "#ffb3d4"
-                                            text: storeCard.actionText
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                    Text {
+                        visible: (page.nextLook.days || 0) > 0
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        textFormat: Text.PlainText
+                        font.pixelSize: 22
+                        font.weight: Font.ExtraBold
+                        color: page.soon
+                        text: String(page.nextLook.days || 0)
                     }
+
+                    C.Icon {
+                        visible: !(page.nextLook.days || 0)
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        iconName: "clock"
+                        size: 22
+                        color: page.soon
+                    }
+
+                    Text {
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        textFormat: Text.PlainText
+                        font.pixelSize: 11
+                        font.weight: Font.Bold
+                        font.capitalization: Font.AllUppercase
+                        font.letterSpacing: 0.6
+                        color: C.Theme.textDim
+                        text: !(page.nextLook.days || 0) ? qsTr("today") : page.nextLook.days === 1 ? qsTr("day") : qsTr("days")
+                    }
+                }
+
+                Text {
+                    id: countdownText
+                    readonly property string date: "<b><font color=\"" + C.Theme.text + "\">" + (page.nextLook.date || "").replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</font></b>"
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignVCenter
+                    wrapMode: Text.WordWrap
+                    textFormat: Text.StyledText
+                    font.pixelSize: 13
+                    lineHeight: 1.15
+                    color: C.Theme.textSoft
+                    text: page.comesByItself
+                          ? qsTr("Next week's look installs itself on %1, ready for your stream. One hint until then: the card above.").arg(countdownText.date)
+                          : qsTr("Next week's look comes on %1. One hint until then: the card above. Its name and pictures stay on the server, locked, until that morning.").arg(countdownText.date)
+                }
+
+                // A notice in the main window the day it comes, also without stream scenes
+                C.PillButton {
+                    readonly property bool on: Chiaki.settings.looksTellMe
+                    visible: !page.comesByItself
+                    Layout.alignment: Qt.AlignVCenter
+                    small: true
+                    kind: on ? "primary" : "ghost"
+                    iconName: on ? "check" : "bell"
+                    text: qsTr("Tell me on %1").arg(page.nextLook.weekday || "")
+                    Accessible.checkable: true
+                    Accessible.checked: on
+                    onClicked: Chiaki.settings.looksTellMe = !on
                 }
             }
         }
@@ -615,6 +1140,67 @@ C.SettingsPage {
                 text: redeemRow.busy ? qsTr("Redeeming…") : qsTr("Redeem")
                 enabled: !redeemRow.busy && codeField.text.trim().length > 0
                 onClicked: Chiaki.settings.redeemCode(codeField.text, "look")
+            }
+        }
+
+        // The code just entered is in use on all its computers: moved here with the order's e-mail address
+        MoveCodeRow {
+            where: "look"
+        }
+
+        // A lost code: a new one goes to the e-mail address of the order (Chiaki.settings.sendLostCode), for
+        // looks and memberships alike; the computers that use the old one keep working with the new one.
+        // The one place for it: the Supporter page leads here.
+        C.SettingsRow {
+            id: lostRow
+            readonly property bool busy: Chiaki.settings.lostBusy
+            sub: true
+            title: qsTr("Lost your code?")
+            subtitle: Chiaki.settings.lostNote.length > 0 ? Chiaki.settings.lostNote
+                      : qsTr("A new code comes to the e-mail address you paid with on Ko-fi, for looks and memberships alike. It replaces the old one, and your computers keep working with it.")
+            keywords: qsTr("lost code forgot e-mail new code restore purchase reinstall order ko-fi membership")
+            textMinimum: 200
+
+            C.Field {
+                id: lostField
+                Layout.preferredWidth: 240
+                Accessible.name: qsTr("E-mail address of your order")
+                hint: qsTr("E-mail address of your order")
+                inputMethodHints: Qt.ImhEmailCharactersOnly | Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
+                onAccepted: if (lostButton.enabled) lostButton.clicked()
+            }
+
+            C.PillButton {
+                id: lostButton
+                small: true
+                iconName: "send"
+                text: lostRow.busy ? qsTr("Sending…") : qsTr("Send me a new code")
+                enabled: !lostRow.busy && lostField.text.trim().length > 0
+                onClicked: Chiaki.settings.sendLostCode(lostField.text)
+            }
+        }
+
+        // A computer being sold or reset gives up its places on the codes redeemed here
+        // (Chiaki.settings.releasePurchases), so that another one can take them
+        C.SettingsRow {
+            readonly property bool done: Chiaki.settings.releaseNote.length > 0
+            visible: Chiaki.settings.hasPurchases || done
+            title: qsTr("Remove this computer from my purchases")
+            subtitle: done ? Chiaki.settings.releaseNote
+                      : qsTr("Before you sell or reset this computer: it gives up its place on your codes, so that another computer can take it. Its looks stay installed here, without updates.")
+            keywords: qsTr("remove computer release give up place sell reset purchases code membership")
+            textMinimum: 200
+
+            C.PillButton {
+                visible: Chiaki.settings.hasPurchases
+                small: true
+                kind: "danger"
+                iconName: "leave"
+                text: Chiaki.settings.releaseBusy ? qsTr("Removing…") : qsTr("Remove…")
+                enabled: !Chiaki.settings.releaseBusy
+                onClicked: root.showConfirmDialog(qsTr("Remove this computer from your purchases?"),
+                    qsTr("It gives up its place on every code redeemed here, and a supporter key from a membership goes from it. The looks stay installed here, without updates. Redeeming the code again takes a place back, if one is free."),
+                    () => Chiaki.settings.releasePurchases())
             }
         }
 

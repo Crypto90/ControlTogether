@@ -31,6 +31,12 @@ struct Invite
 };
 
 std::string EncodeInvite(const Invite &invite);
+/**
+ * Reads an invite as the app writes it, and also what the page for web browsers takes
+ * (web/js/meet.js parseInvite): its link "https://…/#secret?meet=…&stun=…" (what stands
+ * behind the last "#", percent-decoded; an invite there counts too), or the secret alone. A
+ * link or secret names no address: the host is found through the meeting point.
+ */
 bool DecodeInvite(const std::string &text, Invite &invite, std::string *error);
 
 Secret GenerateSecret();
