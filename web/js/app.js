@@ -1119,7 +1119,7 @@ async function openRoomLink(name, now = false) {
   if (!r.ok || !r.live) {
     frontError(r.error);
     // The way on: the same link in the field, so that Join tries again; or a room of the list
-    if (!ui.landing.hidden) $('landing-invite').value = `${location.origin}${location.pathname}#r=${name}`;
+    if (!ui.landing.hidden) $('landing-invite').value = `${location.origin}${location.pathname.replace(/[^/]*$/, '')}r/${name}`;
     return;
   }
   let text = r.web || r.invite;

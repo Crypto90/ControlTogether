@@ -194,6 +194,7 @@ class SdeckHapticsWorker;
 		/** The supporter key if it is valid now, and the name of one's room link (docs/supporters.md). */
 		QString coplay_supporter_key;
 		QString coplay_room_name;
+		QString coplay_room_spelling;
 		/** The player's picture as image file bytes; shown to the others and in the overlay. */
 		QByteArray coplay_avatar;
 		// Talking to and seeing the other players

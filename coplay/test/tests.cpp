@@ -644,6 +644,8 @@ TEST(invite_round_trip)
 	CHECK(!DecodeInvite("https://play.gamernova.net/#f=" + key, b, &error));
 	CHECK(error.find("not a link or invite") != std::string::npos);
 	CHECK(!DecodeInvite("https://play.gamernova.net/#r=nico", b, &error));
+	CHECK(!DecodeInvite("https://play.gamernova.net/r/nico", b, &error));
+	CHECK(!DecodeInvite("https://play.gamernova.net/r/the-longest-room-name-24", b, &error));
 	CHECK(!DecodeInvite("https://play.gamernova.net/", b, &error));
 	CHECK(!DecodeInvite("https://play.gamernova.net/#short", b, &error));
 	CHECK(!DecodeInvite("https://example.org/#" + key + "?meet=bad%20address", b, &error));

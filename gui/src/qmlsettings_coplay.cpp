@@ -635,15 +635,20 @@ void QmlSettings::RenewSupporterKeyIfDue()
 
 QString QmlSettings::supporterRoomName() const
 {
-    return settings->GetSupporterRoomName();
+    // As one wrote it ("Nico"): the link itself is in small letters (supporterRoomLink)
+    const QString name = settings->GetSupporterRoomName();
+    const QString spelling = settings->GetSupporterRoomSpelling();
+    return supporter::ValidSpelling(spelling, name) ? spelling : name;
 }
 
 void QmlSettings::setSupporterRoomName(const QString &name)
 {
-    const QString n = name.trimmed().toLower();
-    if (n == settings->GetSupporterRoomName() || (!n.isEmpty() && !supporter::ValidName(n)))
+    const QString typed = name.trimmed();
+    const QString n = typed.toLower();
+    if ((n == settings->GetSupporterRoomName() && typed == supporterRoomName()) || (!n.isEmpty() && !supporter::ValidName(n)))
         return;
     settings->SetSupporterRoomName(n);
+    settings->SetSupporterRoomSpelling(supporter::ValidSpelling(typed, n) && typed != n ? typed : QString());
     emit supporterChanged();
 }
 
@@ -663,7 +668,7 @@ void QmlSettings::checkSupporterRoomName(const QString &name)
 {
     const QString n = name.trimmed().toLower();
     if (!supporter::ValidName(n)) {
-        emit supporterRoomChecked(n, false, false, tr("3 to 24 of a–z, 0–9 and -, starting and ending with a letter or digit."));
+        emit supporterRoomChecked(n, false, false, tr("3 to 24 of a–z, A–Z, 0–9 and -, starting and ending with a letter or digit."));
         return;
     }
     if (!supporter::Valid(settings->GetSupporterKey())) {

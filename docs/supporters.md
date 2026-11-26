@@ -12,7 +12,7 @@ taken away from anybody without one.
 | ♥ | A heart next to your name in every session, for everybody to see | everywhere you play |
 | Supporter rooms first | Your public rooms come first in the room list, with a ♥ next to them | Join → Public rooms, and the page for web browsers |
 | Relay | The project's relay, for when your upload is too small for all your friends (fair use: 500 GB to your friends a month, about 25 hours with three at PS5 quality; beyond it they join your computer directly until the 1st) | Settings → Network & invites → Relay |
-| Room link | `https://play.gamernova.net/#r=yourname`: one address that always leads to the session you host, whatever invite it has | Settings → Supporter |
+| Room link | `https://play.gamernova.net/r/yourname`: one address that always leads to the session you host, whatever invite it has, with a preview of its own in chat apps | Settings → Supporter |
 | Room link in your stream | Play with us and the other scenes show your room link with its QR code: viewers scan it and land in your session | by itself, while you host |
 | Looks | Every look of the project for the stream scenes while your membership runs, installed in the app with one click, and a new one every week: colours, a background and music of their own, in your stream and in OBS. Each can also be bought on its own, and a look bought stays yours for good | Settings → Stream scenes → Look → From the project |
 | The app's name off your scenes | PSRemotePlayTogether and its icon in the corner of the scenes, if you like them gone | Settings → Stream scenes → Look |
@@ -63,6 +63,30 @@ invite**. Anybody who has the link can join like with an invite; with **Ask to
 join** on the Host page you let each one in. One name at a time: taking another
 one frees the first. After your support ends, the link says so, and the name stays
 yours for 90 days.
+
+**Its preview.** Shared in a chat app that shows previews of links, the room link
+shows a preview of its own: "YourName’s room · PSRemotePlayTogether",
+"Join from your browser or the app, whenever YourName plays." and a picture with your
+name in it, with capitals where you typed them in **Settings → Supporter** (the link
+itself stays in small letters, and typed with capitals it is the same link). Only your link's name is in it, never anything about a session (no game,
+no players, no "Open now"), because a chat app keeps a preview for days. The server
+draws the picture from the name alone (`server/links/psrpt_room_preview.php`); while
+your support has ended, the link shows the page's own preview instead.
+
+**The address since 0.8.1** is `https://play.gamernova.net/r/yourname`. A chat app's
+preview fetcher sends the path (`/r/yourname`) to the server, so the server can answer
+with your room's preview; what follows a `#` never leaves the browser. Opened in a
+browser, the server sends it on to the page as `https://play.gamernova.net/#r=yourname`,
+which looks it up. Where no server answers `/r/` first (the page's other address,
+`https://crypto90.github.io/PSRemotePlayTogether/r/yourname`), the page's `404.html`
+does the same. The links of 0.8.0 and before, `https://play.gamernova.net/#r=yourname`,
+keep working everywhere, with the page's own preview.
+
+The app and the page of 0.8.0 do not read the new address when it is **pasted** into
+their Join: there they say it is no invite. Opened in a browser it works for everybody,
+whatever their version. A friend on 0.8.0 who pastes your link into the app's Join
+updates the app, or opens the link in a browser, or pastes the old form
+(`…/#r=yourname`).
 
 ### The project's looks
 

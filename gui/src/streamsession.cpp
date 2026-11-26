@@ -400,6 +400,7 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 	if(supporter::Valid(settings->GetSupporterKey()))
 		this->coplay_supporter_key = settings->GetSupporterKey().trimmed();
 	this->coplay_room_name = settings->GetSupporterRoomName();
+	this->coplay_room_spelling = settings->GetSupporterRoomSpelling();
 	QFile avatar_file(settings->GetCoPlayAvatar());
 	if(!settings->GetCoPlayAvatar().isEmpty() && avatar_file.open(QIODevice::ReadOnly))
 		this->coplay_avatar = avatar_file.read(64 * 1024);

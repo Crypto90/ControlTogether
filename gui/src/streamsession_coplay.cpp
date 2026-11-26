@@ -140,6 +140,8 @@ struct CoPlayState
 	RoomLinks *room_links = nullptr;
 	QTimer *room_link_timer = nullptr;
 	QString room_link_name;
+	/** The name as its owner writes it, for the room's preview (supporter::ValidSpelling()); may be empty. */
+	QString room_link_spelling;
 	QString room_link_key;
 	bool room_link_live = false;
 	QString room_link_error;
@@ -495,6 +497,7 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 	if(coplay->own_supporter && supporter::ValidName(connect_info.coplay_room_name))
 	{
 		coplay->room_link_name = connect_info.coplay_room_name;
+		coplay->room_link_spelling = connect_info.coplay_room_spelling;
 		coplay->room_link_key = connect_info.coplay_supporter_key;
 	}
 	// Up to 8 friends, more with a relay (below): this computer's upload carries no more
@@ -2252,7 +2255,7 @@ void StreamSession::CoPlayUpdateRoomLink()
 	const QString web = GetCoPlayInviteWeb();
 	if(invite.isEmpty())
 		return;
-	coplay->room_links->Set(coplay->room_link_name, coplay->room_link_key, invite, web, [this](const RoomLinks::Answer &a) {
+	coplay->room_links->Set(coplay->room_link_name, coplay->room_link_spelling, coplay->room_link_key, invite, web, [this](const RoomLinks::Answer &a) {
 		if(!coplay)
 			return;
 		const bool was_live = coplay->room_link_live;

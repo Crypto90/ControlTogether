@@ -4234,3 +4234,12 @@ kbd {
 :where(.dialog) select.set-device-select {
   max-width: 260px;
 }
+
+/* 404.html: an address without a file. A room link goes on to the page by itself (js/notfound.js) */
+.notfound {
+  max-width: 32rem;
+  margin: 0 auto;
+  padding: 4rem 16px;
+  text-align: center;
+  line-height: 1.5;
+}

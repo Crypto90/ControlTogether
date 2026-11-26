@@ -412,6 +412,9 @@ class Settings : public QObject
 		void SetSupporterKey(const QString &k)	{ settings.setValue("supporter/key", k); }
 		QString GetSupporterRoomName() const	{ return settings.value("supporter/room_name").toString(); }
 		void SetSupporterRoomName(const QString &n)	{ settings.setValue("supporter/room_name", n); }
+		/** The room link's name as one writes it ("Nico" for "nico"): its preview says it so; the link stays in small letters. */
+		QString GetSupporterRoomSpelling() const	{ return settings.value("supporter/room_spelling").toString(); }
+		void SetSupporterRoomSpelling(const QString &n)	{ settings.setValue("supporter/room_spelling", n); }
 		/**
 		 * Looks bought on Ko-fi (server/looks/README.md): this installation's owner token (32 random
 		 * bytes, base64url; made once, never shown) and the ids of the looks its redeemed codes cover.
