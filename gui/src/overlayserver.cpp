@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include "overlayserver.h"
+#include "skins.h"
 #include "livescenes.h"
 #include "livealerts.h"
 #include "twitchelements.h"
@@ -451,6 +452,27 @@ void OverlayServer::Handle(QTcpSocket *socket, const QByteArray &method, const Q
 			// The address contains the picture's hash, so it never changes
 			Respond(socket, 200, type, data, true);
 		}
+	}
+	else if(path.startsWith("/skin/"))
+	{
+		// A player's controller skin (docs/controller-skins.md): /skin/<id>.json what it is stacked from,
+		// /skin/<id>/<shape>/<picture>.svg each picture; the id is the file's hash, so it never changes
+		static const QRegularExpression json_re(QStringLiteral("^/skin/([0-9a-f]{16})\\.json$"));
+		static const QRegularExpression svg_re(QStringLiteral("^/skin/([0-9a-f]{16})/(ds|ds4|xb)/([a-z0-9.]{3,20})\\.svg$"));
+		const QRegularExpressionMatch json_m = json_re.match(path);
+		const QRegularExpressionMatch svg_m = svg_re.match(path);
+		if(json_m.hasMatch() && skins::Store::Instance().Has(json_m.captured(1)))
+			Respond(socket, 200, "application/json", QJsonDocument(QJsonObject::fromVariantMap(skins::Store::Instance().Describe(json_m.captured(1)))).toJson(QJsonDocument::Compact), true);
+		else if(svg_m.hasMatch())
+		{
+			const QString svg = skins::Store::Instance().Sprite(svg_m.captured(1), svg_m.captured(2), svg_m.captured(3));
+			if(svg.isEmpty())
+				Respond(socket, 404, "text/plain", "Not found");
+			else
+				Respond(socket, 200, "image/svg+xml", svg.toUtf8(), true);
+		}
+		else
+			Respond(socket, 404, "text/plain", "Not found");
 	}
 	else if(path.startsWith("/pad/"))
 	{
