@@ -13,6 +13,9 @@ C.PopupCard {
     property string command: ""
     property bool copied: false
     property Item restoreFocusItem
+    // Two items inside (the clipboard's and the column), so the card takes its size from the column itself
+    contentWidth: column.implicitWidth
+    contentHeight: column.implicitHeight
 
     onOpened: {
         copied = false;
@@ -39,6 +42,7 @@ C.PopupCard {
     }
 
     ColumnLayout {
+        id: column
         spacing: 16
 
         Text {
