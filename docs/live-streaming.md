@@ -27,9 +27,9 @@ a steady frame rate. A full picture goes out every two seconds, as Twitch wants 
 
 ## Being left out
 
-**Leave me out of their streams** (Settings → Live streaming; in the browser the
-**In streams / Not in streams** switch with the other own switches) tells the other
-players' apps to keep this player out of their streams:
+**Leave me out of their streams** (Settings → Voice & webcam → When others go live; in a
+web browser the same row in its **Voice & webcam**) tells the other players' apps to keep
+this player out of their streams:
 
 - their voice is not mixed into the stream,
 - their webcam is not shown,

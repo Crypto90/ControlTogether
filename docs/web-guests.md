@@ -30,10 +30,14 @@ server only helps the two find each other.
 | Controller | yes, through the Gamepad API |
 | Keyboard and mouse as a controller | yes, as in the app: **Keyboard & mouse** is the app's settings page of that name, row for row (the mouse aims with the same speeds, acceleration curve, dead zone and smoothing; every key and mouse button can be set; **Try it here**), **Mouse aims** is in the stream menu and F8 catches the mouse and lets it go. The same conversion as the app's, checked against it. Esc stays the browser's: it always gives the mouse back |
 | The mouse as the touchpad | yes, as in the app: dragging on the picture swipes, another mouse button presses it |
-| Voice & webcam settings | yes: **Voice & webcam** under "You join as" and in the stream menu is the app's settings page of that name: taking part in the voice chat, starting muted, the others' volume (up to 200 %), the microphone meter and mark, the chime (left, right, both), the webcam's size and picture, the others' webcams, and "Leave me out of their streams" |
+| Voice & webcam settings | yes: **Voice & webcam** under "You join as" and in the stream menu is the app's settings page of that name: taking part in the voice chat, starting muted, the others' volume (up to 200 %), the microphone (chosen there where the browser lists its devices) with its meter and mark, the chime (left, right, both), the camera, the webcam's size and picture, **On when a session starts**, the others' webcams, and "Leave me out of their streams" (in the app on the same page) |
+| Controller settings | yes: **Controllers** under "You join as" and in the stream menu's **Controller** list is the app's settings page of that name: the controllers the browser sees, **Teach a controller its buttons** (kept in the browser, for each controller), **Buttons by position**, **Rumble strength** (the app's six steps), and **Touchpad from the D-pad** with its step and its buttons |
+| General settings | the parts of the app's **General** page a browser has: **Notifications** with **Show the words in notifications** (the app's rows and words; see "Friends" below), **Closing the stream** (Ask me, or Leave it on: the console's sleep is not asked about), **Reconnect by itself**, and **Stream menu on the controller** with up to four buttons |
+| Friends | as in the app (docs/friends.md, "Web only"): the same panel, chats, ⋯ menu in the same order, the same rows ("@" for a mention, up to 99+, a bell crossed out after a muted chat's name, "Muted until 21:30" under it in the chat), Reply only where one can still write. **Notifications** while the page is open but not in front name who wrote and where and open that chat on a click; while it is closed they come by push and say who and where, not what (a browser has to open the messages first), and never while the player is Busy. During a session they show on the game picture instead, as in the app. The join field takes a friend link too, as the app's Join field does. A browser cannot host, so "Friends can join my sessions" and "Invite to my session" are the app's |
+| The controller outside the game | as in the app: the D-pad or the left stick move through the page before joining, its windows, the question when leaving and the card when a session has ended; Cross presses, Circle goes back, Options joins |
 | Without a controller, on a phone or tablet | controls on the screen; the picture is the touchpad |
 | Rumble | where the browser has it (Chrome, Edge, Safari) |
-| The game's haptics | as rumble; the strength is set in the stream menu |
+| The game's haptics | as rumble, as strong as **Rumble strength** says (Controllers, or the stream menu's Controller list, the same in the app); a browser cannot play a DualSense's haptics |
 | Voice chat | yes, both ways |
 | Text chat | yes, with emoji, reactions to messages, the readers' pictures under the last message they read, replies, `@` mentions and deleting one's own messages for everybody; the previews of links the others post show, but a link posted from a browser gets none: a page cannot open other sites, and the host's app does not open links for browser guests on purpose (anybody in a public room could make it open addresses in the host's own network) |
 | Just talk (no game) | yes: the host's **Just talk** shows "Just talking" in the browser as in the app |
@@ -41,9 +45,9 @@ server only helps the two find each other.
 | Player pictures | shown, and a browser guest can choose one of its own |
 | The display on the game picture, the stream menu, chat, options | the app's, see below |
 | Controller only (no picture and sound) | yes, like in the app |
-| Putting the console to sleep when leaving | asked like in the app, where the host has allowed it for guests |
+| Putting the console to sleep when leaving | asked like in the app, where the host has allowed it for guests, unless General → Closing the stream says Leave it on; the controller answers it too |
 | Public rooms | the list, searched and filtered like in the app, on the page opened without an invite |
-| Waiting at the door | yes, when the host lets each player in |
+| Waiting at the door | yes, when the host lets each player in: as in the app, the room's card says "Knocking…", the rest of the page stays to look around, and Cancel stops it, also while the browser still asks for the microphone |
 | Touchpad, motion sensors, adaptive triggers, light bar | with a DualSense the browser opens directly (WebHID: Chrome and Edge); new and little tested |
 | A host's forwarded port | a second one, for browsers (see "Routers" below) |
 
@@ -75,8 +79,12 @@ app: logic against numbers made by the app's own code (`test/web/keypad-vectors.
 Where a browser cannot do what the app does, the page says so at that place.
 Today that is: Esc always gives the mouse back and leaves full screen, so it
 cannot be a button of the controller; the mouse can only be caught right after a
-click or a key press; microphone, speakers and camera are chosen in the browser
-or the system, not on the page; and nothing that needs the app to host.
+click or a key press; the speakers are chosen in the browser or the system, not
+on the page, and microphones and cameras have names in its lists only once the
+browser was allowed one of them; a controller is read only while the page is in
+front, and a DualSense's haptics become rumble; going live, stream scenes and
+alerts, and the picture's quality and display settings are the app's only (the
+stream menu's **Overlays** list says so); and nothing that needs the app to host.
 
 ## On the game picture: the app's own
 
@@ -94,22 +102,27 @@ app, piece by piece, from the app's own sources:
 - **The stream menu** (`StreamMenuContent.qml`, `PlayTogetherBar.qml`): the
   connection, voice chat and webcam, everybody as tiles (a click mutes a
   player for oneself), sound, picture (fit, zoom, stretch) and the presets of
-  the display. It opens with **Ctrl+O** (**⌘O** on a Mac), with
-  **L1+R1+L3+R3** on the controller, and with the **Menu** button that shows
-  while the mouse moves, because a page cannot count on a keyboard. While it
-  is open nothing goes to the game, as in the app.
+  the display. It opens with **Ctrl+O** (**⌘O** on a Mac), with the
+  controller's buttons of General → **Stream menu on the controller**
+  (**L1+R1+L3+R3** unless they were changed; as in the app, it opens when they
+  are let go), and with the **Menu** button that shows while the mouse moves,
+  because a page cannot count on a keyboard. While it is open nothing goes to
+  the game, as in the app. The dock has the app's **Controller** list (rumble
+  strength, **Controllers…**, **Keyboard & mouse…**), **Full screen** and the
+  **Stream statistics while playing** with the app's numbers, the panel
+  **Voice & webcam…**; the app's stream menu has the same.
 - **The chat** (`StreamChatPanel.qml` with `RoomChat.qml`; messages and emoji
   as `ChatBubble.qml` and `EmojiPicker.qml` draw them, the same as in the
   friends' chats) and **the options**
   (`StreamDisplayPanel.qml`, the "On the game picture" card of
   `DisplayOptions.qml`), opened from the stream menu.
 
-What differs, on purpose: the menu has no card for the renderer's quality and
-no microphone of the console, which a guest does not have in the app either.
-It has one card more, **Controller**, for what the app keeps in its settings:
-controls on the screen, how strong the game's haptics rumble, the DualSense,
-the keyboard's keys. Settings and presets are kept in the browser
-(`localStorage`), so they are per browser and not shared with the app.
+What differs, on purpose: the menu has no quality of the renderer and no
+microphone of the console (the console's microphone a guest does not have in
+the app either). Its **Controller** list has two lines more than the app's:
+**Controls on the screen** and **DualSense…**, which only a browser needs.
+Settings and presets are kept in the browser (`localStorage`), so they are per
+browser and not shared with the app.
 
 When the app's display changes, the page has to follow by hand: sizes, colours
 and wording are written out in `web/js/hud.js`, `web/js/menu.js`,
@@ -222,7 +235,10 @@ nothing to install.
 | `js/session.js` | the connection and the protocol |
 | `js/video.js` | putting frames back together, decoding, drawing |
 | `js/keypad.js`, `js/mouseaim.js`, `js/keysdialog.js` | keyboard and mouse as a controller: the conversion (a port of `gui/src/keymousepad.cpp`), catching the mouse, and the window **Keyboard & mouse** (a port of `gui/src/qml/settings/KeyboardPage.qml`) |
-| `js/devicecheck.js`, `js/voicedialog.js` | trying microphone, speakers and webcam (a port of `gui/src/devicecheck.cpp`), and the window **Voice & webcam** |
+| `js/devicecheck.js`, `js/voicedialog.js`, `js/devices.js` | trying microphone, speakers and webcam (a port of `gui/src/devicecheck.cpp`), the window **Voice & webcam**, and the microphone and camera chosen there |
+| `js/controllers.js`, `js/controllersdialog.js`, `js/generaldialog.js` | the controller settings (rumble strength, buttons by position, the touchpad from the D-pad, a controller taught its buttons, the stream menu's buttons; ports of `ControllersPage.qml`, `GeneralPage.qml`, `ControllerMappingDialog.qml` and `StreamSession`), and the windows **Controllers** and **General** |
+| `js/padnav.js` | the controller outside the game: moving through the page as the app's controller moves through its pages (`gui/src/qmlcontroller.cpp`) |
+| `js/version.js` | the version the stream menu names, the same as `PSRPT_VERSION` (a test checks it) |
 | `js/setparts.js` | the pieces the app's settings pages are made of (group, row, switch, slider, …), for those two windows |
 | `js/audio.js`, `js/audio-worklet.js` | game sound, voices, the microphone |
 | `js/pad.js` | controller and keyboard |
@@ -251,7 +267,8 @@ yet cannot take browser guests until they do.
 
 Opened without an invite, the page shows the list of public rooms
 ([server/rooms](../server/rooms)), the same list as the app's **Join → Public
-rooms**, read again every 15 seconds while it is open: search by title, game,
+rooms**, read again while it is open as often as the list asks (every 15
+seconds unless it says otherwise, 5 to 60), as the app does: search by title, game,
 host or language, a language to choose, and switches to hide full rooms and
 rooms where the host lets each player in. Rooms that take browsers come first;
 the ones whose host has switched browsers off ("App only"), that are full, or
@@ -261,9 +278,13 @@ that speak another version of the protocol are listed but cannot be joined.
 invite, which names no address, and finds the host through the meeting point.
 The list never sees anything of the session. A host who lets each player in
 answers the browser's hello with "wait" instead of "welcome"; the page then
-says "Waiting for the host to let you in…" and keeps waiting for up to two
-minutes. Turned away, or at a room closed to newcomers, it says so and does
-not try again by itself.
+says on the room's card, as the app does, "Waiting for <host> to let you in…"
+and "Knocking…", and keeps waiting for up to two minutes while the rest of the
+page stays to look around. Turned away, or at a room closed to newcomers, it
+says so and does not try again by itself. A supporter's room link pasted at the
+top is looked up and joined at once, as in the app; opened as the page's own
+address it shows its Join first, because a browser starts a page's sound only
+from a click.
 
 The list's address is `DEFAULT_ROOMS_URL` in `js/rooms.js`. Opened from
 `127.0.0.1` or `localhost`, the page also takes `?rooms=` and `?meet=` from its
@@ -297,12 +318,13 @@ If that port is in use by something else on the host's computer, the app says
 so in the session's log and gives every browser a port of its own instead,
 which works with ordinary routers but cannot be forwarded.
 
-A browser that cannot get through says what helps, so that the friend can pass
-it on: their home Wi-Fi instead of mobile data, or the host forwarding the port
-for browsers, "UDP 9411 unless they changed it (Settings → Network & invites in
-the app)". The page does not know the host's port for browsers (the link does not
-carry it), so it names the default; the app says the same about the sharing port
-of its invite.
+A browser that cannot get through says what helps, in the app's words, so that
+the friend can pass it on: their home Wi-Fi instead of mobile data, or, when the
+host shares from their own computer (not through a relay), the host forwarding
+the port for browsers, "UDP 9411 unless they changed it; Settings → Network &
+invites in the app", or the same VPN for both. The page does not know the host's
+port for browsers (the link does not carry it), so it names the default; the app
+says the same about the sharing port of its invite.
 
 The link carries the host's choice of STUN server (`&stun=host:port`, or
 `&stun=off`) when the host has set one under Settings → Network & invites; otherwise the page
@@ -353,5 +375,13 @@ and of the host's side, with a stand-in for WebRTC.
   also run before the page is published), not yet with a real controller.
 - Controllers other than a DualSense opened directly show no battery in a
   browser: the Gamepad API does not tell it.
-- A browser guest does not see which of the others came in through a browser
-  (the host's app marks them "WEB").
+- Teaching a controller its buttons, the touchpad from the D-pad and moving
+  through the page with the controller are checked with built controller states
+  (`test/web/controllers.test.mjs`, `test/web/padnav.test.mjs`), not yet with
+  real controllers in every browser.
+- Friends' notifications are checked with a stand-in for the browser's push
+  service and its service worker (`test/web/friends-push.test.mjs`, which also
+  opens the sealed pushes as RFC 8291's example says a browser does), not yet
+  with real pushes from Chrome's, Firefox's or Apple's push services, nor on a
+  phone. A notification while the page is open in another tab is not checked in
+  a browser that allows notifications yet.

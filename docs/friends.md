@@ -61,6 +61,11 @@ in the tray, and moderation: blocking people, and removing and banning them from
   other than the default; about 50 characters. The **link key** opens the name and picture the
   player put on their card for whoever has the link: the server keeps them sealed and cannot read
   them. Copied, shown as a QR code, or sent along with an invite.
+- **The friend code.** Twelve digits for the friend link (`1234 5678 9012`), to say over voice
+  chat or type on a phone. It comes from the link key, so all devices of a player show the same
+  one, and a new link makes a new code. The server keeps the link sealed under a name worked out
+  from the code (with many PBKDF2 rounds) and never sees the code; it answers a few lookups an
+  hour per address, so nobody finds codes by trying them.
 - **Name and picture** are the ones of the player's profile (as in sessions) and go only to
   friends, sealed.
 - **Kept safe:** in the app, the private keys go into the system's password store (`keystore.h`:
@@ -87,7 +92,14 @@ in the tray, and moderation: blocking people, and removing and banning them from
 
 - **By link:** opening a friend link shows whose it is (name and picture, opened with the link
   key) and **Add as friend**. The request is the first message of a conversation (below) with each
-  of that player's devices, dropped into their **request box** on the server.
+  of that player's devices, dropped into their **request box** on the server. A friend link pasted
+  into the field for invites (the app's Join, the page's "Got a link from a friend?") opens the
+  friends with it under **Add a friend**, in the app as on the page.
+- **By code:** the field under **Add a friend** takes the twelve digits too (spaces and dashes
+  do not matter). The app or page looks the code up, gets the link it stands for, and goes on as
+  with the link: name and picture, then the request. **Your friend code** is shown above **Your
+  friend link** in the friends panel, with **Copy**, once the server has it (a server of an older
+  version knows no codes: then none shows, and links work as before).
 - **In a session:** the menu of a player's tile gets **Add as friend**. The request goes over the
   session's own connection, peer to peer; the server is not needed for it.
 - **A request** carries the sender's card, name, picture and a line of text. Accepting answers in
@@ -98,8 +110,9 @@ in the tray, and moderation: blocking people, and removing and banning them from
   keys change has to be confirmed again.
 - **Against spam:** a request box takes requests only from somebody who knows the link (it is not
   listed anywhere), a few per hour from one address, and a few dozen in all; requests are dropped
-  after two weeks. **New friend link** makes a new request box and link key: the old link stops
-  working, the friends stay.
+  after two weeks. **New friend link** makes a new request box and link key, and so a new friend
+  code: the old link and code stop working, the friends stay. A friend code that was replaced stays
+  its player's for 30 days, so that nobody else takes it over meanwhile.
 
 ### 3. Status and activity
 
@@ -111,7 +124,7 @@ in the tray, and moderation: blocking people, and removing and banning them from
 - **Joining from the friends list:** a friend who hosts can let friends in with one click. Their
   status then carries the session's invite, sealed for friends only; **Join** works like a recent
   session. Setting: **Friends can join my sessions** (on or off); how they come in is the session's
-  own rule (ask to join, as viewers, or to play).
+  own rule (**Ask to join**, **Join as viewers** or **Join and play**).
 - **How it travels:** each player keeps one status note on the server, sealed with their **friends
   key**, which every friend got over the private conversation. A status is out of date within three
   minutes anyway, so it needs no ratchet: the friends key moves on every day (a stolen day key reads
@@ -155,8 +168,10 @@ in the tray, and moderation: blocking people, and removing and banning them from
   there), mention someone with `@` and their name (offered as soon as `@` is typed in a group; the
   mentioned player gets a notification even in a muted chat), carry reactions, and be deleted for
   everybody by its writer (a stand-in "Message deleted" stays). A chat or group can be muted for an
-  hour, 8 hours or until turned back on, on each device by itself. In a browser, a closed page only
-  gets an empty push ("something new from your friends"), so muting cannot keep that one quiet.
+  hour, 8 hours or until turned back on, on each device by itself; the chat says "Muted" or "Muted
+  until 21:30" under its name, and its row in the list of chats a bell crossed out after the name.
+  In a browser, a closed page has to show a notification for every push it gets (WebKit and
+  Chrome insist), so muting can only make that one silent: no sound, no buzz.
 - **History** stays on the devices (the app: a file in its data folder; a browser: IndexedDB). The
   server keeps nothing it has delivered. A newly linked device gets the history from the device that
   links it, if the player wants; the backup file can carry it too.
@@ -205,9 +220,15 @@ in the tray, and moderation: blocking people, and removing and banning them from
 - **Notifications** from the system (Qt's tray notifications: toasts on Windows, the notification
   centre on macOS, `org.freedesktop.Notifications` on Linux) for: a new message, a friend request,
   a friend who starts hosting (a choice per friend), a plan's reminder. A click opens that chat.
-  Busy and a running game silence them; during a session they show on the picture as the app's
-  own notices instead. A notification says who wrote, not what, unless the player chooses
-  **Show the words in notifications**.
+  The setting is **Notifications** under Settings → General ("Friend requests, new messages and
+  friends who start hosting. Never while you are Busy; while you play, only on the game
+  picture."), with **Show the words in notifications** under it; the page has the same two rows
+  under its own General. Busy silences everything. During a session they show on the game picture
+  instead, as one line among the app's own notices ("Mara: New message", "Mara mentioned you in
+  Friday racing", "Tom wants to be your friend.", "Jonas is hosting: Friday racing"), whether the
+  system's notifications are on or not, and not while the friends beside the game are open. A
+  notification says who wrote (and in which group), not what, unless the player chooses
+  **Show the words in notifications**; the line on the picture never has the words.
 
 ### 8. Web only
 
@@ -218,20 +239,36 @@ A player who never installs the app uses the browser page for everything:
   once, because clearing the browser's data would lose them. **Link a device** works between
   browsers, and between a browser and the app, in both directions.
 - **Friends, chats, statuses and plans** are the same as in the app, in the same places of the page
-  (the start of the page next to the rooms, and in the stream menu during a session).
+  (the start of the page next to the rooms, and in the stream menu during a session). During a
+  session the friends are in front of the game in both, and hold the controller while they are
+  open, as the stream menu does: the game gets an idle pad, the controller moves through them, and
+  their questions (Block, Remove, Report, Leave, Safety code) and the friends settings open in
+  front of the game too.
 - **They cannot host**, which a browser cannot do, but they can join friends' rooms from the
   friends list, be invited from a chat, and show "In Mara's room".
 - **Online only while the page is open.** A browser runs nothing for a closed page. Their status
   says "Online in a web browser" while a tab is open, and expires like the app's otherwise. What
   arrives meanwhile waits in the browser's inbox and is opened next time.
-- **Notifications** while the page is closed need the browser's push messages, which only come to a
-  page with a service worker. The page has none on purpose (it must always be the newest). The way
-  out: a service worker that does **only** push and leaves loading the page alone, so the page stays
-  fresh. The friends server sends an empty push ("something is new") through the browser's push
-  service, signed with the server's own key (VAPID; plain PHP with OpenSSL can do that); the service
-  worker fetches the inbox, opens what it can and shows the notification. The browser's push service
-  learns nothing but that something is new. On an iPhone or iPad this works for the page installed
-  on the home screen only (iOS 16.4 and later): the page says so.
+- **Notifications** are switched on under the page's **General**, in the app's words. While the page
+  is open but not in front, it shows them itself, as the app's tray does: who wrote and where
+  ("Mara in Friday racing"), the words only if wanted, and a click opens that chat. While the page
+  is closed they need the browser's push messages, which only come to a page with a service worker.
+  The page has none on purpose (it must always be the newest). The way out: a service worker that
+  does **only** push and leaves loading the page alone, so the page stays fresh. The friends server
+  sends the push through the browser's push service, signed with the server's own key (VAPID;
+  plain PHP with OpenSSL can do that) and sealed for that browser alone (Web Push encryption, RFC
+  8291), so the push service learns nothing but that something is new. What it carries is only
+  what the server sees of every note anyway: which friend's device wrote, which group's box got a
+  message, or that a request came (docs/friends-protocol.md, "Push"). The service worker reads the
+  names this browser keeps (IndexedDB, read only, nothing written) and shows "Mara" or "Mara in
+  Friday racing" with "Something new in your chat"; a click opens that chat. It cannot say what,
+  nor tell a message from a reaction: the notes stay sealed until the page opens them, and opening
+  them in the worker would make two copies of the ratchets. A page that is open in another tab
+  hears of the push and fetches at once, and its own notification (with the words, if wanted)
+  takes the worker's place. **Busy** silences pushes too: while the player is Busy the page tells
+  the friends server to forget where to push (the server learns that this browser wants no pushes
+  for a while, not why), and tells it again afterwards. On an iPhone or iPad this works for the page
+  installed on the home screen only (iOS 16.4 and later): the page says so.
 - **The page on another server:** the page is on GitHub Pages, the friends server elsewhere; the
   server answers with the header that lets the page read it, as the meeting point does.
 - **What a browser cannot promise:** keys in a web page are only as safe as the page that is
@@ -252,6 +289,7 @@ behind a reverse proxy.
 | One-time prekeys | until used | 100 per device |
 | Link boxes (linking a device) | 2 minutes | a few per hour from one address |
 | Request boxes | requests 14 days | 50 waiting, a few per hour from one address |
+| Friend code aliases | 30 days after the last put (the apps put theirs every few days) | 1 per identity, 256 bytes; 20 lookups an hour from one address |
 | Status notes | 3 minutes | 1 per identity, 2 KB |
 | Inboxes (one per device) | 30 days undelivered | 1000 notes, 8 KB each |
 | Group boxes | until all members' devices have them, at most 30 days | 2000 notes |
@@ -298,3 +336,12 @@ the test vectors in `test/`, run by both the app's tests and the page's.
   setting to use another or none.
 - **The review:** people from the open-source cryptography community (a paid review if there is a
   budget), and phase 1 first as a test with a few players.
+
+## Decided (2026-11-25)
+
+- **Friend codes**, because a number is easier to tell somebody than a link: twelve digits that
+  only point to the friend link. Shown next to the link, typed into the same field. They come from
+  the link key rather than being drawn on their own, so that a player's devices never disagree
+  about the code and a backup or a linked device needs nothing new. The server keeps the link
+  sealed under an alias worked out from the code (PBKDF2, 200 000 rounds) and limits lookups per
+  address. The exact construction: docs/friends-protocol.md, "Friend codes".

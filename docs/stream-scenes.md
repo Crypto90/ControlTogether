@@ -63,9 +63,10 @@ The app's own look is always there; others come as look packs, one `.psrptpack` 
 The project's looks are sold on Ko-fi, and supporters get all of them while their
 membership runs (see [supporters](supporters.md)). **Install a look…** takes such a file; a
 click on a look uses it, the bin removes it. **From the project**, below the installed ones,
-lists the project's looks that are not here yet (or newer than the one here): a supporter, or
-a buyer whose code covers it, installs one with a click; everybody else finds it on Ko-fi
-(`server/looks/psrpt_looks.php`).
+lists the project's looks that are not here yet (or newer than the one here), newest first: a
+supporter, or a buyer whose code covers it, installs one with a click; everybody else finds it
+on Ko-fi (`server/looks/psrpt_looks.php`). A new one comes every Monday (see "The look of the
+week" below).
 
 - A look sets any of 20 colour roles (`gui/include/scenepacks.h`, `Roles()`): the ground,
   panels, the texts, the accents and the gradient of the big titles. What it leaves out
@@ -119,6 +120,71 @@ a buyer whose code covers it, installs one with a click; everybody else finds it
   in the corner of each scene. A supporter may switch them off (`scenes/show_brand`);
   without a valid supporter key they always show.
 
+### The look of the week
+
+A new look of the project comes out every Monday: its day (`from` in the server's `looks.json`,
+UTC) is when the server starts listing and handing it out. The app (`LiveScenes`, the logic in
+`gui/src/weeklylook.cpp`, tested in `build/gui/scenepacks-test`) shows it like this:
+
+- **Every card of From the project has its day**, "7 Dec · 3 € on Ko-fi", and the list is
+  newest first. Days are written in English, the language of the app's texts, in the order of
+  the user's country ("7 Dec" in Britain or Germany, "Dec 7" in the US), so that no weekday or
+  month of another language stands in an English sentence.
+- **New this week**: a look out within the last 7 days, counted by UTC date as the server does,
+  has a ribbon and a glow in its own colour (`colors.accent` where the list gives it or of the
+  installed pack; the app's focus colour otherwise: the list carries no colours today, so a look
+  not installed yet glows in it). On a card of From the project while it is new; on an installed
+  one while it is new and was never chosen here, whose line then says "Not tried yet". Such a
+  look comes right after the app's own among the installed ones. The looks chosen at least once
+  are kept in `looks/tried`.
+- **Next week's look, "Coming Monday"**: the weekday is the one its day falls on. The card comes
+  first under From the project (among the installed ones, after the new ones, when From the
+  project has nothing to offer, as for a supporter who has every look): the look's tease (a
+  picture of 12 × 7 pixels) blurred, a soft veil, a "?" and the hint in italics; below, "Next
+  week's look" with its day and "in 5 days", "tomorrow" or "today", or "comes by itself" for a
+  supporter whose looks install by themselves. The days are counted to 00:00 UTC of its day, in
+  calendar days where the user is: Monday 00:00 UTC is Sunday evening in New York, where it says
+  "today" on Sunday. Without a tease the card is a gradient in the app's colours. It leads
+  nowhere: there is nothing of the look to show yet.
+- **The countdown** under the list: the days left in large, when it comes ("Monday, 30
+  November"), and **Tell me on Monday** (`looks/tell_me`), which brings the notice below also to
+  somebody who does not use stream scenes. For a supporter whose looks install by themselves it
+  says that it installs itself instead, without the button.
+- **Install new looks by themselves** (only shown to a valid supporter, `looks/auto_install`, on
+  unless switched off): with each list, this week's look when it is not here, then the updates of
+  the looks installed, one after the other with the supporter key, as Install does, but without
+  using them: choosing one stays with the player. Never while a session runs (a pack of up to 40
+  MB read and unpacked could make the stream stutter): it waits for the session to end. A look
+  installed here once (`looks/arrived`) and removed is not installed by itself again; the ones
+  that came by themselves are kept in `looks/by_themselves`.
+- **The notice, once per look**: when the list has a look out within the last 7 days that has had
+  no notice yet (`looks/noticed`) and was never chosen here, the main window shows a card on the
+  start page with its picture, "New look this week", its name and a line ("Scenes, alerts and music
+  of its own for your stream.", for a supporter "Included for you as a supporter."), ending with
+  "Next Monday: “<hint>”" when the next look's hint is known. **See it** opens Settings › Stream
+  scenes at the looks; a supporter has **Install** instead (the look installs without being used),
+  or **Ready to use** once it is here (which opens the looks too); **Not now** closes it. Never
+  during a session, over another question, the intro or another page: it waits until the start
+  page is free. Only for those who use stream scenes, as far as the settings tell: a look chosen now
+  or before (`scenes/look`, `looks/tried`), a look installed, the overlay for OBS on, a stream key
+  saved for going live, or Twitch signed in; or who chose Tell me on Monday.
+- **When the app asks for the list**: when the page opens, as before; and, without the page, 20
+  seconds after the start and every 6 hours while the app runs, but only when a notice or an
+  install could follow (stream scenes used, Tell me on Monday, or a supporter whose looks install
+  by themselves), and never during a session (then once it is over). Every hour the app also looks
+  at the date: a new day changes what is new and the days left, and once next week's day has come
+  the list is asked for again.
+
+**Why next week's look cannot leak.** Until its day the server treats the look as one that does
+not exist: its pack and its preview answer 404 "no such look" / "no such preview", as for any
+unknown id. The list tells only `"next": {"from", "hint", "tease"}` of the soonest look after
+today that has its pack and a hint: never its id, name, version, size, Ko-fi item or preview.
+The hint is one line of at most 80 characters, and the server drops one that has the look's name
+or id in it. The tease is at most 12 × 7 pixels and 2 KB, a blur of colour that shows nothing, and
+the server hands it on with only the chunks of its picture, so a name or date written into the
+file stays behind. `test/server/looks.test.php` fails if any of those leak, in the answer, its
+headers or the tease. The app keeps nothing of the next look but what it shows.
+
 ### Bought on Ko-fi
 
 A look bought in the project's shop on Ko-fi comes as a **personal code**, not as a file:
@@ -133,7 +199,30 @@ order, `XXXX-XXXX-XXXX-XXXX`, one code for all the looks of that order.
 - The code works on **up to three computers** of yours. Each installation of the app makes
   an owner token of its own once (32 random bytes, kept in the settings as `looks/owner` and
   never shown) and sends it with the code; the server binds the code to it. A fourth computer
-  is refused. Keep the e-mail: on a new computer you redeem the code again.
+  is refused. On a new computer you redeem the code again.
+- **Your purchase is always yours to get back** (0.8.0), with the e-mail address you paid with
+  on Ko-fi, never with the code alone. A code that went round gets nobody past its three
+  computers.
+  - **Lost your code?** Right below **Redeem a code**: type that address and choose **Send me
+    a new code**. Every code of that address gets a new one in its place, all in one e-mail to
+    it; the old ones stop working, and the computers that used them keep working with the new
+    ones (with updates). The app always says the same, "If this address bought looks or a
+    membership on Ko-fi, a new code is on its way", so nobody learns which addresses bought.
+    Three a day per address.
+  - **All three places taken** (a reinstalled system or reset settings count as a new
+    computer)? When redeeming says so, **Move it to this computer** shows below: type the
+    address, **Send a number**, and type the 6-digit number from the e-mail within an hour,
+    then **Move**. This computer takes the place of the one used longest ago (each code notes,
+    at most once a day, when it last saw each computer); that one keeps its looks, without
+    updates. Five wrong numbers make a number void; three numbers a day per code. No link to
+    click: mail scanners open links by themselves.
+  - **Remove this computer from my purchases** (in the same group, once this computer has
+    redeemed a code): before you sell or reset it, it gives up its places on every code it
+    redeemed, so that another computer can take them. Its looks stay installed, without
+    updates; a membership's supporter key goes from it, since its place goes too.
+  - Codes from orders before 0.8.0 need the address attached once by the project
+    (`server/looks/README.md`, `mail`); until then they can be neither replaced nor moved this
+    way, and the app says how to free a place instead.
 - The app keeps the ids of the looks it redeemed (`looks/redeemed`): a removed look stays
   installable from **From the project**, without the code.
 - **A bought look stays yours for good**, also without a membership, and also when it was
@@ -147,8 +236,9 @@ order, `XXXX-XXXX-XXXX-XXXX`, one code for all the looks of that order.
   same row, or under **Settings → Supporter** where the key goes: its supporter key goes
   there, and renews by itself ([supporters](supporters.md#getting-and-keeping-your-key)).
 - How the website makes the codes, and what whoever runs it can do by hand (a code for a
-  buyer whose e-mail got lost, finding and withdrawing the code behind a leaked pack):
-  `server/looks/README.md`.
+  buyer whose e-mail got lost, attaching the address of an older order, finding and
+  withdrawing the code behind a leaked pack): `server/looks/README.md`. The server keeps no
+  e-mail address, only a keyed hash of it with each code, and mails only when asked to.
 
 ### Alerts in a look
 

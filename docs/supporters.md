@@ -39,7 +39,11 @@ the project's server and puts your supporter key in place. You wait for nobody.
   old one runs out; the Supporter page says "The key renews by itself while your
   membership runs". Your id stays the same, and with it your room link.
 - **On up to three computers** with the same code. A **Venue** membership has a key
-  for each of up to 4 consoles: each computer that enters the code gets its own.
+  for each of up to 4 consoles: each computer that enters the code gets its own. A lost
+  code, a computer that replaces one of them and a computer you sell work as for bought
+  looks, with the e-mail address you paid with ([Bought on Ko-fi](stream-scenes.md#bought-on-ko-fi)):
+  a moved code takes the place of the computer used longest ago, which keeps its key until
+  that runs out but gets no new one.
 - **Cancelling** on Ko-fi takes nothing away at once: the key works until its date, and so
   do the looks it installed; the Supporter page then says that your membership has ended. Come back within 90 days
   and you keep your id and your room link; enter the code again if you got a new one.
@@ -208,8 +212,9 @@ five minutes (docs/relay-operator.md). The app does not read that list: a withdr
 its heart until it runs out, which is never longer than its days.
 
 **Looks bought on Ko-fi** need nothing by hand either: the webhook e-mails each buyer a code
-([Bought on Ko-fi](stream-scenes.md#bought-on-ko-fi)). For a buyer whose e-mail got lost,
-and for a code to withdraw, the looks server has two commands (`issue` and `find`, in
+([Bought on Ko-fi](stream-scenes.md#bought-on-ko-fi)). A buyer whose e-mail got lost gets
+a new code by themselves, sent to the order's address; for a code to withdraw, and for an
+order from before that, the looks server has commands (`find`, `mail` and `issue`, in
 `server/looks/README.md`).
 
 ### What it does not do

@@ -280,7 +280,7 @@ The page is **[play.gamernova.net](https://play.gamernova.net/)** (the same page
 
 The browser gets the same picture and sound and its controller plays along like everybody else's. Voice chat, text chat, webcams (the friend's own too), a player picture and rumble work as well. Without a controller, keyboard and mouse play as one, exactly as in the app: **Keyboard & mouse** on the page is the app's settings page of that name, the mouse aims and every key and mouse button can be changed. **Voice & webcam** there tries the microphone, the speakers and the webcam before joining. A phone or tablet gets controls on the screen.
 
-On the game picture it looks and works like the app: the same display of players, webcams and controllers with the same presets and the same way of arranging them, the same stream menu, chat and options. The stream menu opens with **Ctrl+O** (**⌘O** on a Mac), with **L1+R1+L3+R3** on the controller, or with the **Menu** button that shows when the mouse moves.
+On the game picture it looks and works like the app: the same display of players, webcams and controllers with the same presets and the same way of arranging them, the same stream menu, chat and options. The stream menu opens with **Ctrl+O** (**⌘O** on a Mac), with **L1+R1+L3+R3** on the controller (other buttons under **General**, as in the app), or with the **Menu** button that shows when the mouse moves. **Controllers** and **General** there are the app's settings pages of those names, as far as a browser has them, and the controller moves through the page as it moves through the app.
 
 The connection goes straight from the browser to the host's computer (WebRTC), set up through the same meeting point the app uses; nothing of the session passes through a server. The key of the session stands behind the `#` of the link, which a browser never sends anywhere, and the page takes it out of the address bar as soon as it is opened.
 
@@ -473,7 +473,7 @@ Roughly the Remote Play bitrate per guest, plus 0.4 to 2.5 Mbit/s per webcam and
 - **The host on a cable**, to the router and, if possible, the console too. Wi-Fi between host and console is a common reason for a picture that stutters for everybody.
 - **Enough upload:** the host sends the bitrate once to every friend.
 - **The app is more direct than a browser.** A browser's connection slows down whenever packets get lost, so a high bitrate can reach a friend in a browser late or in bursts. With the app, or with a lower bitrate, it is smooth. In a browser: Chrome or Edge, hardware acceleration switched on, the tab in front.
-- **Look at the numbers:** the stream menu shows them on the picture (in the app: **Settings → Sound & Wi-Fi → Stream statistics while playing**; in a browser: **Stats on the picture**). Packet loss or a long way "to the host and back" point to the connection, dropped frames to a computer that cannot decode fast enough.
+- **Look at the numbers:** **Stats** in the stream menu's dock shows them on the picture, in the app and in a browser alike (in the app also **Settings → Sound & Wi-Fi → Stream statistics while playing**). Packet loss points to the connection; a long queue, old frames and dropped frames to a computer that cannot decode or draw fast enough.
 - **The picture is cut off at the edges?** Stream menu → **Picture** → **Fit**.
 
 **Do I have to forward a port in my router?**

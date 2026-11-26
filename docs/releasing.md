@@ -35,7 +35,9 @@ app's protocol: a relay of an older version turns a newer app away with a messag
 
 ## Publishing a release
 
-1. Set the version: `PSRPT_VERSION_*` in the top-level `CMakeLists.txt`.
+1. Set the version: `PSRPT_VERSION_*` in the top-level `CMakeLists.txt`, and the same number
+   in `web/js/version.js`, which the page for web browsers shows in its stream menu
+   (`test/web/version.test.mjs` fails until both say the same).
 2. Describe it: add a `## <version>` section at the top of `CHANGELOG.md`. That
    section becomes the "What's new" part of the release notes.
 3. If QML changed, compile it with the Qt of the Windows and Linux builds (see
