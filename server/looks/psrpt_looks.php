@@ -37,9 +37,18 @@
 //     <id>.jpg           its preview (640 x 360), optional
 //     <id>-tease.png     a picture of at most 12 x 7 pixels and 2 KB, made with the pack, optional:
 //                        a blur of colour shown ahead of its day with the hint
+//     skins.json         the controller skins (docs/controller-skins.md):
+//                        {"skins":[{"id":"night-drive","name":"Night Drive","version":1,"family":"look","look":"neon-night",
+//                                   "kofi":"..."}, {"id":"walnut",...,"family":"classic","from":"2026-12-01"}, ...]}
+//                        (a skin made for a look, "look": released with that look, on its day here in
+//                         looks.json and only once its pack is there, never on a day of its own; the
+//                         others on "from", or at once without one)
+//     <id>.psrptskin     the skin's file, signed with the project's content key (made with
+//                        promo/skins/make-skins.cjs; this file hands it out, it does not check it)
 // The codes folder (PSRPT_LOOKS_CODES_DIR; unless set, "codes" in the looks folder) holds what
 // was bought on Ko-fi. None of it can be made again: keep the folder, and back it up.
-//     <sha256 of the code>.json      {"v":1,"looks":["neon-night"],"order":"<sha256 of the order id>","created":<Unix time>,
+//     <sha256 of the code>.json      {"v":1,"looks":["neon-night"],"skins":["night-drive"],"skin_credits":<n>,
+//                                     "order":"<sha256 of the order id>","created":<Unix time>,
 //                                     "owners":["<sha256 of an owner token>", ...],"member":"<a membership's name>",
 //                                     "mail":"<the mail mark of the order's e-mail address>",
 //                                     "seen":{"<sha256 of an owner token>":<Unix time, at most a day old>},
@@ -69,14 +78,17 @@
 //                          its day, its hint and its tease, never its id, name, version, size or Ko-fi
 //                          item; "tease" only when <id>-tease.png is a PNG of at most 12 x 7 and 2 KB,
 //                          handed on with nothing but its picture; no "next" when no look qualifies)
+//                          and "skins":[{"id","name","version","family","look","size","kofi"}], the released skins
 //     ?v=1&preview=<id>    a released look's preview, image/jpeg
+//     ?v=1&skin=<id>       a released skin's file, to anybody (the app's picker draws not-owned skins from it)
 // The app (POST, form fields):
 //     v=1 action=get id=<id> key=<supporter key>
 //     v=1 action=get id=<id> owner=<owner token>      (a look that a code redeemed there covers)
 //   answer: the pack itself (application/octet-stream), or {"v":1,"ok":false,"error":"..."}
 //   (429 once the key or the installation fetched PSRPT_LOOKS_PER_KEY_DAY packs today, UTC)
 //     v=1 action=redeem code=<XXXX-XXXX-XXXX-XXXX> owner=<owner token>
-//   answer: {"v":1,"ok":true,"looks":["neon-night", ...]} with the looks the code covers, and for a
+//   answer: {"v":1,"ok":true,"looks":["neon-night", ...],"skins":[...],"skin_credits":<n>} with the looks the
+//           code covers, the released skins it covers and the skins it may still choose; and for a
 //           code with a membership "member" ("active", "ended", "waiting" or "full") and while it is
 //           active "key" (a supporter key) and "until" (paid until, Unix time); or an error
 //   (403 "code":"full" once PSRPT_LOOKS_OWNERS_PER_CODE other installations redeemed it, with
@@ -99,10 +111,17 @@
 //           410 "expired", 404 "none" (no number for this installation)
 //   (lost, move and move_confirm need PSRPT_LOOKS_MAIL_KEY and PSRPT_LOOKS_MAILER; without them 501
 //    "code":"unavailable")
+//     v=1 action=choose code=<code> owner=<owner token> skin=<id>
+//   answer: as redeem: one of the code's skin credits spent on a released skin it does not cover yet, for
+//           good and for every installation of the code; 403 "code":"none" without credits left, 409
+//           "code":"covered" for a skin it covers already, 404 for no such skin (or not out yet); 429 after
+//           PSRPT_LOOKS_CHOOSE_PER_DAY a code and day
 //     v=1 action=release owner=<owner token>
 //   answer: {"v":1,"ok":true,"released":<codes>}: the installation gives up its places on all its
 //           codes (a computer being sold or reset); what it installed stays, without updates
 // An owner token is 32 random bytes in base64url that an installation of the app makes once.
+// The page for web browsers (another origin, PSRPT_LOOKS_ORIGINS) may ask for the list, a skin's file,
+// redeem, choose and renew, for the skins of its players; packs and everything else are for the app alone.
 // A code notes when each of its installations last asked (redeem, get, renew; at most once a day):
 // a move takes the place of the one seen longest ago, or of one never seen since this was added.
 //
@@ -120,7 +139,8 @@
 // An id is 1 to 40 of a-z, 0-9 and "-", starting with a letter or digit.
 //
 // For whoever runs it, on the command line (as the web server's user):
-//     php psrpt_looks.php issue <order> <id> [<id> ...]    a new code for these looks, printed (for a
+//     php psrpt_looks.php issue <order> <id> [<id> ...]    a new code for these looks (skins as skin:<id>, skins to
+//                                                          choose as credits:<n>), printed (for a
 //                                                          buyer whose e-mail got lost: <order> is the
 //                                                          Ko-fi transaction id)
 //     php psrpt_looks.php find <o-... | order>             the codes behind a stamp or an order
@@ -167,6 +187,10 @@ const PSRPT_LOOKS_LOST_PER_DAY = 3;
 const PSRPT_LOOKS_MOVES_PER_DAY = 3;
 /** Wrong numbers a move takes before it is void. */
 const PSRPT_LOOKS_MOVE_TRIES = 5;
+/** Skins one code may choose with its credits per day (UTC). */
+const PSRPT_LOOKS_CHOOSE_PER_DAY = 20;
+/** Web pages that may ask for skins and redeem (the page for web browsers), comma-separated origins; empty: none. */
+const PSRPT_LOOKS_ORIGINS = '';
 /** The most a next look's tease (<id>-tease.png, at most 12 x 7) may weigh; a larger one is left out. */
 const PSRPT_LOOKS_TEASE_BYTES = 2048;
 
@@ -192,9 +216,16 @@ function psrpt_looks_setting(string $name, string $default): string
 }
 
 /** @return never */
+/** The page's origin when PSRPT_LOOKS_ORIGINS lets it ask (psrpt_looks_origin()), else "". */
+$GLOBALS['psrpt_looks_cors'] = '';
+
 function psrpt_looks_answer(int $status, array $body): void
 {
     http_response_code($status);
+    if ($GLOBALS['psrpt_looks_cors'] !== '') {
+        header('Access-Control-Allow-Origin: ' . $GLOBALS['psrpt_looks_cors']);
+        header('Vary: Origin');
+    }
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store');
     header('X-Content-Type-Options: nosniff');
@@ -486,6 +517,78 @@ function psrpt_looks_released(string $dir): array
     return $released;
 }
 
+/**
+ * Every skin of skins.json with a well-formed id: "look" the look it is made for (it comes out with it),
+ * "from" its own day for any other ("" at once).
+ *
+ * @return array<string, array{id: string, name: string, version: int, family: string, look: string, from: string, kofi: string}>
+ */
+function psrpt_looks_skins_list(string $dir): array
+{
+    $raw = @file_get_contents($dir . DIRECTORY_SEPARATOR . 'skins.json');
+    $data = is_string($raw) ? json_decode($raw, true) : null;
+    $skins = [];
+    foreach (is_array($data) && is_array($data['skins'] ?? null) ? $data['skins'] : [] as $skin) {
+        if (!is_array($skin)) {
+            continue;
+        }
+        $id = psrpt_looks_id($skin['id'] ?? null);
+        $look = isset($skin['look']) ? psrpt_looks_id($skin['look']) : '';
+        $from = is_string($skin['from'] ?? null) ? $skin['from'] : '';
+        if ($id === null || $look === null || ($from !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $from))) {
+            continue;
+        }
+        $name = is_string($skin['name'] ?? null) ? trim($skin['name']) : '';
+        $name = function_exists('mb_substr') ? mb_substr($name, 0, 60) : substr($name, 0, 60);
+        $family = is_string($skin['family'] ?? null) && preg_match('/^[a-z]{1,20}$/', $skin['family']) ? $skin['family'] : 'own';
+        $kofi = $skin['kofi'] ?? null;
+        $skins[$id] = [
+            'id' => $id,
+            'name' => $name !== '' ? $name : $id,
+            'version' => max(1, (int) ($skin['version'] ?? 1)),
+            'family' => $family,
+            'look' => $look,
+            // A look's skin never has a day of its own: its look's day is the only one
+            'from' => $look !== '' ? '' : $from,
+            'kofi' => is_string($kofi) && preg_match('/^[a-z0-9]{1,40}$/i', $kofi) ? strtolower($kofi) : '',
+        ];
+    }
+    return $skins;
+}
+
+/**
+ * The skins out today, with their files: a look's skin only once its look is released (on its day in
+ * looks.json, with its pack there: $released_looks, psrpt_looks_released()); any other on its "from".
+ * Before that nothing of a skin is handed out: not in the list, not its file, not to a code.
+ */
+function psrpt_looks_skins_released(string $dir, array $released_looks): array
+{
+    $today = gmdate('Y-m-d');
+    $out = [];
+    foreach (psrpt_looks_skins_list($dir) as $id => $skin) {
+        $file = $dir . DIRECTORY_SEPARATOR . basename($id) . '.psrptskin';
+        if ($skin['look'] !== '' ? !isset($released_looks[$skin['look']]) : $skin['from'] > $today) {
+            continue;
+        }
+        if (!is_file($file)) {
+            continue;
+        }
+        $out[$id] = ['id' => $id, 'name' => $skin['name'], 'version' => $skin['version'], 'family' => $skin['family']]
+            + ($skin['look'] !== '' ? ['look' => $skin['look']] : [])
+            + ['size' => (int) filesize($file)]
+            + ($skin['kofi'] !== '' ? ['kofi' => $skin['kofi']] : []);
+    }
+    return $out;
+}
+
+/** A code's skins (well-formed ids) and its credits for skins still to choose. @return array{0: list<string>, 1: int} */
+function psrpt_looks_code_skins(array $record): array
+{
+    $skins = is_array($record['skins'] ?? null) ? array_values(array_filter($record['skins'], fn ($s) => psrpt_looks_id($s) !== null)) : [];
+    $credits = is_int($record['skin_credits'] ?? null) ? max(0, min(1000, $record['skin_credits'])) : 0;
+    return [$skins, $credits];
+}
+
 /** Puts "Require all denied" into a folder, should it end up under the web root after all. */
 function psrpt_looks_deny(string $dir): void
 {
@@ -535,9 +638,11 @@ function psrpt_looks_stamp(string $order_hash): string
  * can get a new code and move it to a new computer by themselves. Gives the code, or null when it
  * could not be stored.
  */
-function psrpt_looks_code_create(string $codes, array $looks, string $order, string $member = '', string $mail = ''): ?string
+function psrpt_looks_code_create(string $codes, array $looks, string $order, string $member = '', string $mail = '', array $skins = [], int $skin_credits = 0): ?string
 {
     return psrpt_looks_code_store($codes, ['v' => 1, 'looks' => array_values($looks), 'order' => hash('sha256', $order), 'created' => time(), 'owners' => []]
+        + ($skins ? ['skins' => array_values(array_filter($skins, fn ($s) => psrpt_looks_id($s) !== null))] : [])
+        + ($skin_credits > 0 ? ['skin_credits' => min(1000, $skin_credits)] : [])
         + (preg_match('/^[0-9a-f]{64}$/', $member) ? ['member' => $member] : [])
         + (preg_match('/^[0-9a-f]{64}$/', $mail) ? ['mail' => $mail] : []));
 }
@@ -682,7 +787,8 @@ function psrpt_looks_index_change(string $codes, string $owner, string $add, str
 /** A code that works: not replaced by a new one, and with looks or a membership. */
 function psrpt_looks_live(array $record): bool
 {
-    return !isset($record['replaced']) && ((is_array($record['looks'] ?? null) && $record['looks']) || is_string($record['member'] ?? null));
+    return !isset($record['replaced']) && ((is_array($record['looks'] ?? null) && $record['looks']) || is_string($record['member'] ?? null)
+        || (is_array($record['skins'] ?? null) && $record['skins']) || (is_int($record['skin_credits'] ?? null) && $record['skin_credits'] > 0));
 }
 
 /** When a code last saw each of its installations: [owner hash => Unix time]. @return array<string, int> */
@@ -856,6 +962,13 @@ function psrpt_looks_code_words(array $record, array $names): string
         if (is_string($id)) {
             $words[] = $names[$id]['name'] ?? $id;
         }
+    }
+    [$skins, $credits] = psrpt_looks_code_skins($record);
+    foreach ($skins as $id) {
+        $words[] = 'the controller skin ' . $id;
+    }
+    if ($credits > 0) {
+        $words[] = $credits === 1 ? 'one controller skin to choose' : $credits . ' controller skins to choose';
     }
     if (is_string($record['member'] ?? null)) {
         $words[] = 'your membership\'s supporter key';
@@ -1765,21 +1878,33 @@ function psrpt_looks_cli(array $args): int
     $codes = psrpt_looks_codes_dir($dir);
     $command = (string) ($args[0] ?? '');
     if ($command === 'issue' && count($args) >= 3 && trim((string) $args[1]) !== '') {
+        // Looks by their ids, skins as skin:<id>, skins to choose as credits:<n>
         $known = psrpt_looks_list($dir);
+        $known_skins = psrpt_looks_skins_list($dir);
         $looks = [];
+        $skins = [];
+        $credits = 0;
         foreach (array_slice($args, 2) as $id) {
-            if (!isset($known[(string) $id])) {
-                fwrite(STDERR, 'looks.json has no look "' . $id . "\"\n");
+            $id = (string) $id;
+            if (preg_match('/^credits:([1-9][0-9]{0,2})$/', $id, $m)) {
+                $credits += (int) $m[1];
+            } elseif (strncmp($id, 'skin:', 5) === 0 && isset($known_skins[substr($id, 5)])) {
+                $skins[substr($id, 5)] = substr($id, 5);
+            } elseif (isset($known[$id])) {
+                $looks[$id] = $id;
+            } else {
+                fwrite(STDERR, 'looks.json has no look "' . $id . '" (skins as skin:<id> from skins.json, skins to choose as credits:<n>)' . "\n");
                 return 1;
             }
-            $looks[(string) $id] = (string) $id;
         }
-        $code = psrpt_looks_code_create($codes, array_values($looks), trim((string) $args[1]));
+        $code = psrpt_looks_code_create($codes, array_values($looks), trim((string) $args[1]), '', '', array_values($skins), $credits);
         if ($code === null) {
             fwrite(STDERR, "the code could not be stored in $codes\n");
             return 1;
         }
-        fwrite(STDOUT, $code . "\n" . 'for ' . implode(', ', $looks) . '; its packs name ' . psrpt_looks_stamp(hash('sha256', trim((string) $args[1]))) . "\n");
+        fwrite(STDOUT, $code . "\n" . 'for ' . implode(', ', array_merge($looks, array_map(fn ($s) => 'skin ' . $s, $skins)))
+            . ($credits > 0 ? ($looks || $skins ? ', ' : '') . $credits . ' skin(s) to choose' : '')
+            . '; its packs name ' . psrpt_looks_stamp(hash('sha256', trim((string) $args[1]))) . "\n");
         return 0;
     }
     if ($command === 'find' && count($args) === 2) {
@@ -1875,12 +2000,16 @@ function psrpt_looks_cli(array $args): int
  *
  * @return never
  */
-function psrpt_looks_redeemed(string $codes, string $owner, string $code_hash, array $looks, string $member): void
+function psrpt_looks_redeemed(string $codes, string $owner, string $code_hash, array $looks, string $member, array $record = [], array $skins_released = []): void
 {
     if (!psrpt_looks_index_change($codes, $owner, $code_hash)) {
         psrpt_looks_answer(503, ['ok' => false, 'error' => 'this code cannot be redeemed right now, try again']);
     }
-    psrpt_looks_answer(200, ['ok' => true, 'looks' => $looks] + ($member !== '' ? psrpt_looks_member_key($codes, $member, $owner, true, time()) : []));
+    // Only skins that are out: a code for a look's skin says nothing of it before the look's day
+    [$skins, $credits] = psrpt_looks_code_skins($record);
+    $skins = array_values(array_filter($skins, fn ($s) => isset($skins_released[$s])));
+    psrpt_looks_answer(200, ['ok' => true, 'looks' => $looks, 'skins' => $skins, 'skin_credits' => $credits]
+        + ($member !== '' ? psrpt_looks_member_key($codes, $member, $owner, true, time()) : []));
 }
 
 /** A code's looks (well-formed ids) and its membership's name, or "". @return array{0: list<string>, 1: string} */
@@ -1901,9 +2030,20 @@ if (defined('PSRPT_LOOKS_LIBRARY')) {
 if (PHP_SAPI === 'cli') {
     exit(psrpt_looks_cli(array_slice((array) ($_SERVER['argv'] ?? []), 1)));
 }
-// Web pages have no business here: only the app asks, and it sends no Origin
+// Web pages have no business here but the page for web browsers, for the skins of its players
+// (PSRPT_LOOKS_ORIGINS): the list, a skin's file, redeem, choose and renew. The app sends no Origin.
 if (isset($_SERVER['HTTP_ORIGIN'])) {
-    psrpt_looks_answer(403, ['ok' => false, 'error' => 'the looks are for the app, not for web pages']);
+    $origin = (string) $_SERVER['HTTP_ORIGIN'];
+    $allowed = false;
+    foreach (explode(',', psrpt_looks_setting('PSRPT_LOOKS_ORIGINS', PSRPT_LOOKS_ORIGINS)) as $page) {
+        $page = rtrim(trim($page), '/');
+        $allowed = $allowed || ($page !== '' && strcasecmp($page, $origin) === 0 && preg_match('#^https?://[A-Za-z0-9.:\[\]-]+$#', $origin));
+    }
+    $what = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' ? (string) ($_POST['action'] ?? '') : (isset($_GET['preview']) ? 'preview' : 'list');
+    if (!$allowed || !in_array($what, ['list', 'redeem', 'choose', 'renew'], true)) {
+        psrpt_looks_answer(403, ['ok' => false, 'error' => 'the looks are for the app, not for web pages']);
+    }
+    $GLOBALS['psrpt_looks_cors'] = $origin;
 }
 $dir = psrpt_looks_setting('PSRPT_LOOKS_DIR', PSRPT_LOOKS_DIR);
 if ($dir === '' || !is_dir($dir)) {
@@ -1912,6 +2052,7 @@ if ($dir === '' || !is_dir($dir)) {
 // Never served, should the folder end up under the web root after all
 psrpt_looks_deny($dir);
 $released = psrpt_looks_released($dir);
+$skins_released = psrpt_looks_skins_released($dir, $released);
 
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 if ($method !== 'POST') {
@@ -1932,9 +2073,29 @@ if ($method !== 'POST') {
         readfile($file); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - an id of a-z, 0-9 and -, listed in looks.json, under basename()
         exit;
     }
+    if (isset($_GET['skin'])) {
+        // A released skin's file, to anybody: it travels to everybody in a session anyway
+        $id = psrpt_looks_id($_GET['skin']);
+        if ($id === null || !isset($skins_released[$id])) {
+            psrpt_looks_answer(404, ['ok' => false, 'error' => 'no such skin']);
+        }
+        $file = $dir . DIRECTORY_SEPARATOR . basename($id) . '.psrptskin';
+        if ($GLOBALS['psrpt_looks_cors'] !== '') {
+            header('Access-Control-Allow-Origin: ' . $GLOBALS['psrpt_looks_cors']);
+            header('Vary: Origin');
+        }
+        header('Content-Type: application/octet-stream');
+        header('Content-Length: ' . (string) filesize($file));
+        header('Cache-Control: public, max-age=3600');
+        header('X-Content-Type-Options: nosniff');
+        header("Content-Security-Policy: default-src 'none'");
+        readfile($file); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - an id of a-z, 0-9 and -, listed in skins.json, under basename()
+        exit;
+    }
     // The next look: its day, its hint and its tease, nothing that names it (psrpt_looks_next())
     $next = psrpt_looks_next($dir);
-    psrpt_looks_answer(200, ['ok' => true, 'looks' => array_values($released)] + ($next !== null ? ['next' => $next] : []));
+    psrpt_looks_answer(200, ['ok' => true, 'looks' => array_values($released), 'skins' => array_values($skins_released)]
+        + ($next !== null ? ['next' => $next] : []));
 }
 
 if (($_POST['v'] ?? '') !== '1') {
@@ -1964,8 +2125,9 @@ if ($action === 'redeem') {
         psrpt_looks_answer(410, ['ok' => false, 'code' => 'replaced', 'error' => 'this code was replaced by a new one, sent by e-mail; enter the newest code']);
     }
     [$looks, $member] = psrpt_looks_code_holds($codes, $record);
+    [$code_skins, $code_credits] = psrpt_looks_code_skins($record);
     $owners = is_array($record['owners'] ?? null) ? array_values(array_filter($record['owners'], 'is_string')) : [];
-    if (!$looks && $member === '') {
+    if (!$looks && $member === '' && !$code_skins && $code_credits === 0) {
         psrpt_looks_unlock($handle);
         psrpt_looks_answer(503, ['ok' => false, 'error' => 'this code cannot be read right now, try again']);
     }
@@ -1991,7 +2153,54 @@ if ($action === 'redeem') {
     } else {
         psrpt_looks_unlock($handle);
     }
-    psrpt_looks_redeemed($codes, $owner, hash('sha256', $code), $looks, $member);
+    psrpt_looks_redeemed($codes, $owner, hash('sha256', $code), $looks, $member, $record, $skins_released);
+}
+
+if ($action === 'choose') {
+    // One of the code's skin credits (a pack of skins of the buyer's choice) spent on a skin: only on a
+    // released one it does not cover yet, under the code's lock, for good and for all its installations
+    $owner = psrpt_looks_owner($_POST['owner'] ?? null);
+    if ($owner === null) {
+        psrpt_looks_answer(400, ['ok' => false, 'error' => 'the app sent no token of its own; update the app']);
+    }
+    $code = psrpt_looks_code($_POST['code'] ?? null);
+    if ($code === null) {
+        psrpt_looks_answer(400, ['ok' => false, 'error' => 'this is not a code: a code has 16 letters and digits, such as ABCD-EFGH-JKLM-NPQR']);
+    }
+    $skin = psrpt_looks_id($_POST['skin'] ?? null);
+    if ($skin === null || !isset($skins_released[$skin])) {
+        psrpt_looks_answer(404, ['ok' => false, 'error' => 'no such skin']);
+    }
+    $code_hash = hash('sha256', $code);
+    if (!psrpt_looks_limit($codes, 'choose:' . $code_hash, max(1, (int) psrpt_looks_setting('PSRPT_LOOKS_CHOOSE_PER_DAY', (string) PSRPT_LOOKS_CHOOSE_PER_DAY)), time())) {
+        psrpt_looks_answer(429, ['ok' => false, 'code' => 'rate_limited', 'error' => 'this code chose enough skins for today; try again tomorrow']);
+    }
+    $locked = psrpt_looks_lock(psrpt_looks_code_file($codes, $code), false);
+    if ($locked === null) {
+        psrpt_looks_answer(404, ['ok' => false, 'error' => 'this code is not known; check it against the e-mail']);
+    }
+    [$handle, $record] = $locked;
+    $owners = is_array($record['owners'] ?? null) ? $record['owners'] : [];
+    if (!psrpt_looks_live($record) || !in_array($owner, $owners, true)) {
+        psrpt_looks_unlock($handle);
+        psrpt_looks_answer(403, ['ok' => false, 'code' => 'not_redeemed', 'error' => 'redeem this code in this app first']);
+    }
+    [$code_skins, $code_credits] = psrpt_looks_code_skins($record);
+    if (in_array($skin, $code_skins, true)) {
+        psrpt_looks_unlock($handle);
+        psrpt_looks_answer(409, ['ok' => false, 'code' => 'covered', 'error' => 'this code has this skin already']);
+    }
+    if ($code_credits < 1) {
+        psrpt_looks_unlock($handle);
+        psrpt_looks_answer(403, ['ok' => false, 'code' => 'none', 'error' => 'this code has no skins left to choose']);
+    }
+    $record['skins'] = array_merge($code_skins, [$skin]);
+    $record['skin_credits'] = $code_credits - 1;
+    if (!psrpt_looks_unlock($handle, $record)) {
+        psrpt_looks_answer(503, ['ok' => false, 'error' => 'this skin cannot be chosen right now, try again']);
+    }
+    [$looks, $member] = psrpt_looks_code_holds($codes, $record);
+    psrpt_looks_redeemed($codes, $owner, $code_hash, $looks, $member, $record, $skins_released);
 }
 
 if ($action === 'renew') {
@@ -2168,7 +2377,7 @@ if ($action === 'move_confirm') {
             psrpt_looks_member_drop($codes, $member, $dropped);
         }
     }
-    psrpt_looks_redeemed($codes, $owner, $code_hash, $looks, $member);
+    psrpt_looks_redeemed($codes, $owner, $code_hash, $looks, $member, $record, $skins_released);
 }
 
 if ($action !== 'get') {

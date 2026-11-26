@@ -117,6 +117,26 @@ The list (`GET ?v=1`) also says what comes next, ahead of its day, as `"next"`:
   ([docs/stream-scenes.md](../../docs/stream-scenes.md#the-look-of-the-week)). Apps before 0.8.0
   do not know `"next"` and pass it by.
 
+### Controller skins
+
+The same folder holds the controller skins ([docs/controller-skins.md](../../docs/controller-skins.md)):
+`skins.json` and one `<id>.psrptskin` each, as `promo/skins/make-skins.cjs build` writes them, signed
+with the project's content key (this file hands them out; the app and the page check them).
+
+```json
+{"skins":[{"id":"night-drive","name":"Night Drive","version":1,"family":"look","look":"neon-night","kofi":"..."},
+          {"id":"walnut","name":"Walnut","version":1,"family":"classic"}]}
+```
+
+- **A skin made for a look (`"look"`) comes out with that look and never before:** on the look's day
+  in `looks.json`, once its pack is there. A day of its own in `skins.json` counts for nothing. Until
+  then nothing of it is handed out: not in the list, not its file, not named to a code that covers it
+  (redeem), not choosable with credits. A look `looks.json` does not list keeps its skin hidden.
+- Any other skin comes out on its `"from"`, or at once without one.
+- `GET ?v=1` lists the released ones as `"skins"` (id, name, version, family, look, size, kofi), and
+  `GET ?v=1&skin=<id>` hands out a released skin's file to anybody: it travels to everybody in a
+  session anyway, and the app's picker draws skins from it before they are bought.
+
 ## The codes folder
 
 `PSRPT_LOOKS_CODES_DIR` (unless set, `codes` in the looks folder) holds the codes. Unlike the packs
@@ -125,7 +145,7 @@ looks no longer install on a new computer.
 
 | File | What |
 |---|---|
-| `<sha256 of the code>.json` | `{"v":1,"looks":["neon-night"],"order":"<sha256 of the order id>","created":<Unix time>,"owners":["<sha256 of an owner token>", ...],"mail":"<mail mark>","seen":{"<sha256 of an owner token>":<Unix time>}}` |
+| `<sha256 of the code>.json` | `{"v":1,"looks":["neon-night"],"skins":["night-drive"],"skin_credits":0,"order":"<sha256 of the order id>","created":<Unix time>,"owners":["<sha256 of an owner token>", ...],"mail":"<mail mark>","seen":{"<sha256 of an owner token>":<Unix time>}}` |
 | `owners/<sha256 of an owner token>.json` | `{"codes":["<sha256 of a code>", ...]}`: the codes that installation redeemed |
 | `limits/<YYYY-MM-DD>/<sha256>` | the day's count of new codes for one address, or of numbers for one code |
 | `members/<name>.json` | a membership (below); `<name>` is a keyed hash of the buyer's e-mail address |
@@ -263,11 +283,13 @@ variable wins over the file, and the file over the constant.
 | `PSRPT_LOOKS_LOST_PER_DAY` | 3 | New codes one e-mail address may ask for per day (UTC) |
 | `PSRPT_LOOKS_MOVES_PER_DAY` | 3 | Numbers for moving one code per day (UTC) |
 | `PSRPT_LOOKS_TEASE_BYTES` | 2048 | Only as the constant: the most a next look's tease may weigh |
+| `PSRPT_LOOKS_CHOOSE_PER_DAY` | 20 | Skins one code may choose with its credits per day (UTC) |
+| `PSRPT_LOOKS_ORIGINS` | (none) | The page for web browsers, comma-separated origins (`https://play.gamernova.net, https://crypto90.github.io`): it may ask for the list, a skin, redeem, choose and renew; everything else stays the app's |
 
 Another file of the project's own can use its functions without answering a request: it defines
 `PSRPT_LOOKS_LIBRARY` and includes the file. The shop's webhook does that to make its codes
-(`psrpt_looks_code_create($codes, $looks, $order, $member, $mail)`, `$mail` being the mail mark of the
-order's address), to find the looks of an order (`psrpt_looks_list()`), to pay memberships
+(`psrpt_looks_code_create($codes, $looks, $order, $member, $mail, $skins, $skin_credits)`, `$mail` being the
+mail mark of the order's address, `$skins` skin ids and `$skin_credits` skins the buyer still chooses), to find the looks of an order (`psrpt_looks_list()`), to pay memberships
 (`psrpt_looks_member_pay()`) and to see the pool (`psrpt_looks_pool_state()`).
 
 ## Protocol
@@ -305,6 +327,12 @@ The app asks with `renew` at its start and once a day while its key from a code 
 days, and stores the key it gets as its supporter key. A key typed in by hand is never renewed.
 
 An owner token is 32 random bytes in base64url without padding (43 characters).
+
+`choose` (`code`, `owner`, `skin`) spends one of a code's skin credits (a pack of skins of the buyer's
+choice) on a released skin the code does not cover yet: for good, under the code's lock, and for
+every installation of the code; it answers as `redeem`. 403 `none` without credits, 409 `covered`,
+404 for a skin that is not out, 429 after `PSRPT_LOOKS_CHOOSE_PER_DAY`. `redeem` answers `"skins"`
+(the released skins the code covers) and `"skin_credits"` next to `"looks"`.
 
 ## Tests
 

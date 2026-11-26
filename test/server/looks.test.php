@@ -37,7 +37,8 @@ $config = <<<'PHP'
 <?php
 $work = %WORK%;
 return ['PSRPT_LOOKS_DIR' => $work . '/looks', 'PSRPT_SUPPORTER_PUBKEY' => %PUBKEY%, 'PSRPT_SUPPORTER_REVOKED' => $work . '/revoked.txt',
-    'PSRPT_LOOKS_PER_KEY_DAY' => 3, 'PSRPT_LOOKS_MOVES_PER_DAY' => 5,
+    'PSRPT_LOOKS_PER_KEY_DAY' => 3, 'PSRPT_LOOKS_MOVES_PER_DAY' => 5, 'PSRPT_LOOKS_CHOOSE_PER_DAY' => 6,
+    'PSRPT_LOOKS_ORIGINS' => is_file($work . '/page-origins') ? 'https://play.gamernova.net, https://crypto90.github.io/' : '',
     'PSRPT_LOOKS_MAIL_KEY' => is_file($work . '/no-mailer') ? '' : 'test-mark-key',
     'PSRPT_LOOKS_MAILER' => is_file($work . '/no-mailer') ? null : function (string $to, string $subject, string $text) use ($work): bool {
         return !is_file($work . '/mail-fails')
@@ -907,6 +908,153 @@ check('a membership\'s code moves: its key here, the place passed on', $s === 40
 
 check('the codes folder keeps no e-mail address', array_filter(array_merge(glob($work . '/looks/codes/*.json') ?: [], glob($work . '/looks/codes/*/*') ?: []),
     fn ($f) => is_file($f) && preg_match('/example|buyer\.example/i', (string) file_get_contents($f))) === []);
+
+// Controller skins (docs/controller-skins.md): released ones listed and handed out to anybody; a look's
+// skin only with its look, on the look's day in looks.json and with its pack there, never on a day of its
+// own; codes that cover skins, and credits a buyer spends on skins of their choice
+$look_day = gmdate('Y-m-d', time() + 6 * 86400);
+$looks_now = json_decode((string) file_get_contents($work . '/looks/looks.json'), true);
+$looks_now['looks'][] = ['id' => 'monday-look', 'name' => 'Monday Look', 'from' => $look_day];
+file_put_contents($work . '/looks/looks.json', json_encode($looks_now));
+file_put_contents($work . '/looks/monday-look.psrptpack', '{"psrptpack":1}');
+$skin_file = fn (string $id) => "PSKN\x01" . str_repeat("\x07", 64) . "\x00\x00\x01\x00" . 'skin of ' . $id;
+foreach (['night-drive', 'monday-skin', 'walnut', 'pixel-quest', 'early-bird', 'later-skin', 'no-look-skin'] as $sid) {
+    file_put_contents($work . '/looks/' . $sid . '.psrptskin', $skin_file($sid));
+}
+file_put_contents($work . '/looks/skins.json', json_encode(['skins' => [
+    ['id' => 'night-drive', 'name' => 'Night Drive', 'family' => 'look', 'look' => 'neon-night', 'kofi' => 'AB12'],
+    // Its look comes out next Monday: the skin with it, whatever day it says itself
+    ['id' => 'monday-skin', 'name' => 'Monday Skin', 'family' => 'look', 'look' => 'monday-look', 'from' => '2020-01-01'],
+    ['id' => 'walnut', 'name' => 'Walnut', 'family' => 'classic'],
+    ['id' => 'pixel-quest', 'name' => 'Pixel Quest', 'family' => 'own', 'from' => '2020-02-02'],
+    ['id' => 'later-skin', 'name' => 'Later Skin', 'family' => 'own', 'from' => gmdate('Y-m-d', time() + 9 * 86400)],
+    // A look looks.json lists but whose pack is not there, and one it does not list at all
+    ['id' => 'early-bird', 'name' => 'Early Bird', 'family' => 'look', 'look' => 'missing'],
+    ['id' => 'no-look-skin', 'name' => 'No Look', 'family' => 'look', 'look' => 'not-in-looks-json'],
+    ['id' => 'no-file', 'name' => 'No File', 'family' => 'own'],
+    ['id' => '../escape', 'name' => 'Escape'],
+]]));
+[$s, , $b] = call($url, 'GET', ['v' => '1']);
+$skin_ids = array_column($b['skins'] ?? [], 'id');
+check('the released skins are listed, with the looks', $s === 200 && $skin_ids === ['night-drive', 'walnut', 'pixel-quest'] && count($b['looks'] ?? []) > 0, $skin_ids);
+$first = ($b['skins'] ?? [[]])[0];
+check('with name, family, look, size and Ko-fi item', ($first['name'] ?? '') === 'Night Drive' && ($first['family'] ?? '') === 'look' && ($first['look'] ?? '') === 'neon-night'
+    && ($first['size'] ?? 0) === strlen($skin_file('night-drive')) && ($first['kofi'] ?? '') === 'ab12', $first);
+check('a look\'s skin is nowhere before its look\'s day: not by id, name or anything', strpos(json_encode($b), 'monday') === false && strpos(json_encode($b), 'Monday Skin') === false, $b);
+check('nor a look\'s skin without its look\'s pack, or of a look looks.json does not have', !array_intersect($skin_ids, ['early-bird', 'no-look-skin', 'later-skin', 'no-file']), $skin_ids);
+[$s, $raw, , $type] = call($url, 'GET', ['v' => '1', 'skin' => 'walnut']);
+check('a released skin\'s file, for anybody', $s === 200 && $raw === $skin_file('walnut') && $type === 'application/octet-stream', [$s, $type]);
+foreach (['monday-skin', 'later-skin', 'early-bird', 'no-file', '../escape', 'secret.txt'] as $sid) {
+    [$s, $raw] = call($url, 'GET', ['v' => '1', 'skin' => $sid]);
+    check("no file of $sid", $s === 404 && strpos($raw, 'skin of') === false, [$s, substr($raw, 0, 40)]);
+}
+
+// Codes: a skin on its own, a look with its skin, skins to choose (credits)
+[$st, $out, $err] = $cli(['issue', 'kofi-order-0201', 'skin:walnut']);
+check('a code for one skin', $st === 0 && preg_match($code_re, $out, $m) === 1, [$st, $out, $err]);
+$code_skin = $m[0] ?? '';
+[$st, $out] = $cli(['issue', 'kofi-order-0202', 'neon-night', 'skin:night-drive']);
+check('a code for a look with its skin', $st === 0 && preg_match($code_re, $out, $m) === 1, [$st, $out]);
+$code_both = $m[0] ?? '';
+[$st, $out] = $cli(['issue', 'kofi-order-0203', 'credits:4']);
+check('a code with four skins to choose', $st === 0 && preg_match($code_re, $out, $m) === 1 && strpos($out, '4 skin(s) to choose') !== false, [$st, $out]);
+$code_credits = $m[0] ?? '';
+[$st, $out] = $cli(['issue', 'kofi-order-0204', 'monday-look', 'skin:monday-skin']);
+check('a code for next Monday\'s look with its skin', $st === 0 && preg_match($code_re, $out, $m) === 1, [$st, $out]);
+$code_monday = $m[0] ?? '';
+[$st, , $err] = $cli(['issue', 'kofi-order-0205', 'skin:no-such-skin']);
+check('no code for a skin skins.json does not have', $st === 1, [$st, $err]);
+$skin_owner = $b64(random_bytes(32));
+$redeem = fn (string $c, string $o) => call($url, 'POST', ['v' => '1', 'action' => 'redeem', 'code' => $c, 'owner' => $o]);
+[$s, , $b] = $redeem($code_skin, $skin_owner);
+check('a skin\'s code redeems: no looks, the skin', $s === 200 && ($b['looks'] ?? null) === [] && ($b['skins'] ?? null) === ['walnut'] && ($b['skin_credits'] ?? null) === 0, [$s, $b]);
+[$s, , $b] = $redeem($code_both, $skin_owner);
+check('the look\'s add-on: the look and its skin', $s === 200 && ($b['looks'] ?? null) === ['neon-night'] && ($b['skins'] ?? null) === ['night-drive'], [$s, $b]);
+[$s, , $b] = $redeem($code_monday, $skin_owner);
+check('next Monday\'s skin is not named before its day, by a code that covers it either', $s === 200 && ($b['skins'] ?? null) === [] && strpos(json_encode($b), 'monday-skin') === false, [$s, $b]);
+[$s, , $b] = $redeem($code_credits, $skin_owner);
+check('four skins to choose', $s === 200 && ($b['skins'] ?? null) === [] && ($b['skin_credits'] ?? null) === 4, [$s, $b]);
+$choose = fn (string $c, string $o, string $sid) => call($url, 'POST', ['v' => '1', 'action' => 'choose', 'code' => $c, 'owner' => $o, 'skin' => $sid]);
+[$s, , $b] = $choose($code_credits, $skin_owner, 'pixel-quest');
+check('one chosen: for good, one credit less', $s === 200 && ($b['skins'] ?? null) === ['pixel-quest'] && ($b['skin_credits'] ?? null) === 3, [$s, $b]);
+[$s, , $b] = $choose($code_credits, $skin_owner, 'pixel-quest');
+check('not the same one twice', $s === 409 && ($b['code'] ?? '') === 'covered', [$s, $b]);
+[$s, , $b] = $choose($code_credits, $skin_owner, 'monday-skin');
+check('not next Monday\'s skin before its day', $s === 404, [$s, $b]);
+foreach (['later-skin', 'early-bird', 'no-such-skin', '../escape'] as $sid) {
+    [$s] = $choose($code_credits, $skin_owner, $sid);
+    check("not $sid", $s === 404, $s);
+}
+[$s, , $b] = $choose($code_credits, $b64(random_bytes(32)), 'walnut');
+check('only an installation that redeemed the code chooses', $s === 403 && ($b['code'] ?? '') === 'not_redeemed', [$s, $b]);
+[$s, , $b] = $choose($code_skin, $skin_owner, 'night-drive');
+check('a code without credits chooses nothing', $s === 403 && ($b['code'] ?? '') === 'none', [$s, $b]);
+$other_owner = $b64(random_bytes(32));
+$redeem($code_credits, $other_owner);
+[$s, , $b] = $choose($code_credits, $other_owner, 'walnut');
+check('another installation of the code chooses on, and gets what was chosen', $s === 200 && ($b['skins'] ?? null) === ['pixel-quest', 'walnut'] && ($b['skin_credits'] ?? null) === 2, [$s, $b]);
+[$s, , $b] = $redeem($code_credits, $skin_owner);
+check('the first sees the same', ($b['skins'] ?? null) === ['pixel-quest', 'walnut'] && ($b['skin_credits'] ?? null) === 2, $b);
+$choose($code_credits, $skin_owner, 'night-drive');
+[$s, , $b] = $redeem($code_credits, $skin_owner);
+check('until none are left', ($b['skin_credits'] ?? null) === 1 && count($b['skins'] ?? []) === 3, $b);
+// The day's limit of choices per code (6 here; the refusals above counted too)
+$tries = 0;
+do {
+    [$s] = $choose($code_credits, $skin_owner, 'pixel-quest');
+    $tries++;
+} while ($s !== 429 && $tries < 10);
+check('choosing is limited per code and day', $s === 429 && $tries < 10, [$s, $tries]);
+// A lost code's new code keeps its skins and credits
+[$lost_out] = $lib('return psrpt_looks_code_words(["skins" => ["walnut"], "skin_credits" => 2], []);', []);
+check('a lost code\'s e-mail names its skins and credits', strpos((string) $lost_out, 'walnut') !== false && strpos((string) $lost_out, '2 controller skins to choose') !== false, $lost_out);
+
+// On the look's day: listed, handed out, named to its code and choosable
+$looks_now['looks'][count($looks_now['looks']) - 1]['from'] = gmdate('Y-m-d');
+file_put_contents($work . '/looks/looks.json', json_encode($looks_now));
+[$s, , $b] = call($url, 'GET', ['v' => '1']);
+check('on its look\'s day the skin is listed', in_array('monday-skin', array_column($b['skins'] ?? [], 'id'), true), array_column($b['skins'] ?? [], 'id'));
+[$s, $raw] = call($url, 'GET', ['v' => '1', 'skin' => 'monday-skin']);
+check('and handed out', $s === 200 && $raw === $skin_file('monday-skin'), $s);
+[$s, , $b] = $redeem($code_monday, $skin_owner);
+check('and named to the code that covers it', ($b['skins'] ?? null) === ['monday-skin'], $b);
+unlink($work . '/looks/monday-look.psrptpack');
+[$s, , $b] = call($url, 'GET', ['v' => '1']);
+check('a look whose pack is gone takes its skin with it', !in_array('monday-skin', array_column($b['skins'] ?? [], 'id'), true));
+
+// The page for web browsers (PSRPT_LOOKS_ORIGINS): the list, a skin, redeem, choose and renew; nothing else
+touch($work . '/page-origins');
+$page = ['Origin: https://play.gamernova.net'];
+$cors = function (string $method, array $fields, array $headers) use ($url): array {
+    $context = stream_context_create(['http' => ['method' => $method, 'ignore_errors' => true, 'timeout' => 10,
+        'header' => implode("\r\n", array_merge(['Content-Type: application/x-www-form-urlencoded'], $headers)),
+        'content' => $method === 'POST' ? http_build_query($fields) : '']]);
+    $stream = @fopen($method === 'GET' ? $url . '?' . http_build_query($fields) : $url, 'r', false, $context);
+    $head = $stream ? implode("\n", stream_get_meta_data($stream)['wrapper_data'] ?? []) : '';
+    if ($stream) {
+        fclose($stream);
+    }
+    preg_match('/^HTTP\/\S+\s+([0-9]{3})/', $head, $m);
+    return [(int) ($m[1] ?? 0), $head];
+};
+[$s, $head] = $cors('GET', ['v' => '1'], $page);
+check('the page gets the list, with its origin allowed', $s === 200 && stripos($head, 'Access-Control-Allow-Origin: https://play.gamernova.net') !== false, $head);
+[$s, $head] = $cors('GET', ['v' => '1', 'skin' => 'walnut'], ['Origin: https://crypto90.github.io']);
+check('and a skin, also on its other address', $s === 200 && stripos($head, 'Access-Control-Allow-Origin: https://crypto90.github.io') !== false, $head);
+$page_owner = $b64(random_bytes(32));
+[$s, $head] = $cors('POST', ['v' => '1', 'action' => 'redeem', 'code' => $code_skin, 'owner' => $page_owner], $page);
+check('and redeems', $s === 200 && stripos($head, 'Access-Control-Allow-Origin') !== false, $head);
+[$s] = $cors('POST', ['v' => '1', 'action' => 'get', 'id' => 'neon-night', 'key' => $ann], $page);
+check('but never a pack', $s === 403);
+[$s] = $cors('GET', ['v' => '1', 'preview' => 'neon-night'], $page);
+check('nor a look\'s preview', $s === 403);
+[$s] = $cors('POST', ['v' => '1', 'action' => 'release', 'owner' => $page_owner], $page);
+check('nor anything else', $s === 403);
+[$s] = $cors('GET', ['v' => '1'], ['Origin: https://evil.example']);
+check('another page gets nothing', $s === 403);
+[$s, $head] = $cors('GET', ['v' => '1'], []);
+check('the app, without an Origin, gets no such header', $s === 200 && stripos($head, 'Access-Control-Allow-Origin') === false, $head);
+unlink($work . '/page-origins');
 
 // Web pages are refused, whatever they ask
 [$s] = call($url, 'GET', ['v' => '1'], ['Origin: https://play.gamernova.net']);
