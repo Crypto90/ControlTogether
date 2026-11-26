@@ -331,17 +331,15 @@
 <div id="stage" class="stage" hidden>
   <canvas id="screen" width="1280" height="720"></canvas>
 
-  <div id="stage-note" class="stage-note" hidden>
-    <div id="stage-note-title" class="stage-note-title"></div>
-    <div id="stage-note-text" class="stage-note-text"></div>
-  </div>
+  <!-- From being let in to the first picture, as the app's connecting screen; also while the
+       host's console sleeps, with the controller only, and when the connection is lost
+       (js/connectscreen.js) -->
+  <div id="connect" class="connect" hidden></div>
 
-  <!-- The console sleeps and the room stays: who may wakes it -->
+  <!-- Just talk without the lobby: nobody shares a game -->
   <div id="asleep" class="asleep" hidden>
-    <div id="asleep-moon" class="asleep-moon" aria-hidden="true">☾</div>
-    <div id="asleep-title" class="asleep-title">The console is asleep</div>
-    <!-- As in the app: the console is woken from the stream menu -->
-    <div id="asleep-spin" class="banner-spin" aria-hidden="true" hidden></div>
+    <div id="asleep-moon" class="asleep-moon" aria-hidden="true">💬</div>
+    <div id="asleep-title" class="asleep-title">Just talking</div>
     <div id="asleep-text" class="asleep-text"></div>
   </div>
 
@@ -356,7 +354,7 @@
   <div id="caught-note" class="caught-note" role="status"></div>
 
   <div id="banner" class="banner" hidden>
-    <span class="banner-spin" aria-hidden="true"></span>
+    <span class="dot-pulse" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
     <span id="banner-text" class="banner-text"></span>
     <button id="banner-leave" class="banner-leave" type="button">Leave</button>
   </div>
