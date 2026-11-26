@@ -410,6 +410,74 @@ void QmlRegist::regist_cb(ChiakiRegistEvent *event, void *user)
     }
 }
 
+/**
+ * What the connecting screen says when a session ends by mistake: a plain title that names what
+ * it connected to, one line on what to do, and the library's own words below it for support
+ * ("Details: Ctrl failed to connect"). The app's own reasons (a game computer, sharing this
+ * computer, a guest's session) are already plain sentences and are said as they are.
+ */
+static void quitWords(StreamSession *s, ChiakiQuitReason reason, const QString &reason_str,
+    QString &title, QString &text, QString &detail)
+{
+    const QString tech = QString::fromUtf8(chiaki_quit_reason_string(reason));
+    detail.clear();
+    if (s && s->IsCoPlayGuest()) {
+        const QString host = s->GetNickname().isEmpty() ? QmlBackend::tr("the host") : s->GetNickname();
+        title = QmlBackend::tr("The session with %1 ended").arg(host);
+        text = reason_str.isEmpty() ? QmlBackend::tr("The connection to the host was lost.") : reason_str;
+        return;
+    }
+    if (s && (s->IsGameComputer() || s->IsPcSource())) {
+        title = s->IsGameComputer()
+            ? QmlBackend::tr("Couldn’t play on %1").arg(s->GetGameComputerName().isEmpty() ? QmlBackend::tr("the game computer") : s->GetGameComputerName())
+            : QmlBackend::tr("Sharing this computer stopped");
+        text = reason_str;
+        // "Sharing this computer stopped: …" says its title twice
+        if (text.startsWith(title + QStringLiteral(": ")))
+            text = text.mid(title.size() + 2);
+        if (text.isEmpty())
+            text = QmlBackend::tr("It stopped without saying why. Try again.");
+        return;
+    }
+    const QString name = s && !s->GetNickname().isEmpty() ? s->GetNickname() : QmlBackend::tr("the console");
+    detail = QmlBackend::tr("Details: %1").arg(tech) + (reason_str.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(reason_str));
+    switch (reason) {
+    case CHIAKI_QUIT_REASON_SESSION_REQUEST_UNKNOWN:
+    case CHIAKI_QUIT_REASON_SESSION_REQUEST_CONNECTION_REFUSED:
+    case CHIAKI_QUIT_REASON_CTRL_UNKNOWN:
+    case CHIAKI_QUIT_REASON_CTRL_CONNECT_FAILED:
+    case CHIAKI_QUIT_REASON_CTRL_CONNECTION_REFUSED:
+        title = QmlBackend::tr("Couldn’t reach %1").arg(name);
+        text = QmlBackend::tr("It did not answer. Check that it is on or in rest mode, and that Remote Play is allowed on it.");
+        break;
+    case CHIAKI_QUIT_REASON_SESSION_REQUEST_RP_IN_USE:
+        title = QmlBackend::tr("%1 is in use").arg(name);
+        text = QmlBackend::tr("Remote Play already runs on it from another device. End it there, then try again.");
+        break;
+    case CHIAKI_QUIT_REASON_SESSION_REQUEST_RP_CRASH:
+        title = QmlBackend::tr("Remote Play stopped on %1").arg(name);
+        text = QmlBackend::tr("Remote Play on the console crashed. Restart the console, then try again.");
+        break;
+    case CHIAKI_QUIT_REASON_SESSION_REQUEST_RP_VERSION_MISMATCH:
+        title = QmlBackend::tr("%1 speaks another Remote Play version").arg(name);
+        text = QmlBackend::tr("Update the console’s system software and this app, then try again.");
+        break;
+    case CHIAKI_QUIT_REASON_STREAM_CONNECTION_REMOTE_DISCONNECTED:
+        title = QmlBackend::tr("%1 ended the stream").arg(name);
+        text = QmlBackend::tr("The console closed the connection, for example when it went to rest mode or someone started playing on it.");
+        break;
+    case CHIAKI_QUIT_REASON_PSN_REGIST_FAILED:
+        title = QmlBackend::tr("Couldn’t connect to %1 over the internet").arg(name);
+        text = QmlBackend::tr("Registering through PlayStation Network did not work. Check your PSN sign-in, then try again.");
+        break;
+    case CHIAKI_QUIT_REASON_STREAM_CONNECTION_UNKNOWN:
+    default:
+        title = QmlBackend::tr("The connection to %1 broke off").arg(name);
+        text = QmlBackend::tr("The picture stopped coming. Try again. If it happens often, a cable or a lower bitrate helps.");
+        break;
+    }
+}
+
 QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     : QObject(window)
     , settings(settings)
@@ -1723,10 +1791,9 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         asleep_room_pending = false;
 
         if (chiaki_quit_reason_is_error(reason)) {
-            QString m = tr("Chiaki Session has quit") + ":\n" + chiaki_quit_reason_string(reason);
-            if (!reason_str.isEmpty())
-                m += "\n" + tr("Reason") + ": \"" + reason_str + "\"";
-            emit sessionError(tr("Session has quit"), m);
+            QString title, text, detail;
+            quitWords(session_for_connections, reason, reason_str, title, text, detail);
+            emit sessionError(title, text, detail);
         }
 
         finishSession();

@@ -54,11 +54,12 @@ Item {
         controller: { mode: "controller", device: "ps5", title: "Controller only",
                       subtitle: "The game is on your TV. This computer sends your controller and feeds the overlays.\nFriends who join still get picture and sound.\nTo get picture and sound back, switch off \"Controller only\" under Play Together before you connect.",
                       hints: menuHint },
-        failed: { mode: "failed", device: "ps5", title: "Session has quit",
-                  subtitle: "Chiaki Session has quit:\nConnection to the console failed\nReason: \"The console did not answer.\"",
-                  action: "Back to your consoles" },
-        guestfailed: { mode: "failed", device: "ps5", title: "Session has quit",
-                       subtitle: "Chiaki Session has quit:\nThe host ended the session", action: "Back" },
+        // as QmlBackend's quitWords() says them
+        failed: { mode: "failed", device: "ps5", title: "Couldn’t reach Wohnzimmer",
+                  subtitle: "It did not answer. Check that it is on or in rest mode, and that Remote Play is allowed on it.",
+                  detail: "Details: Ctrl failed to connect", action: "Back to your consoles" },
+        guestfailed: { mode: "failed", device: "ps5", title: "The session with Mara ended",
+                       subtitle: "The host ended the session.", action: "Back" },
     })
     readonly property var shown: looks[now] || looks.connecting
 
@@ -80,6 +81,7 @@ Item {
         device: root.shown.device
         title: root.shown.title
         subtitle: root.shown.subtitle || ""
+        detail: root.shown.detail || ""
         steps: root.shown.steps || []
         step: root.shown.step || 0
         hints: root.shown.hints || []

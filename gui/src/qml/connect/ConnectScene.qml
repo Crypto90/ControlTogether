@@ -27,6 +27,8 @@ Item {
     property string device: "ps5"
     property string title: ""
     property string subtitle: ""
+    /** Failed: the technical reason, small and quiet under the subtitle, for whoever helps. */
+    property string detail: ""
     /** The steps below the title, and which one is now (those before are done). */
     property var steps: []
     property int step: 0
@@ -509,6 +511,16 @@ Item {
             font.pixelSize: 15 * s.tu
             font.weight: Font.DemiBold
             lineHeight: 1.15
+            wrapMode: Text.WordWrap
+        }
+        Text {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            visible: s.failed && text.length > 0
+            text: s.detail
+            color: C.Theme.textDim
+            font.family: s.family
+            font.pixelSize: 12 * s.tu
             wrapMode: Text.WordWrap
         }
 

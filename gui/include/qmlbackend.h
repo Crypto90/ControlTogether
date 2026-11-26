@@ -415,7 +415,9 @@ signals:
     void windowTypeUpdated(WindowType type);
 
     void error(const QString &title, const QString &text);
-    void sessionError(const QString &title, const QString &text);
+    /** A session ended by mistake: a plain title, one explaining line, and the technical reason
+     *  for whoever helps (empty when the line already is it). */
+    void sessionError(const QString &title, const QString &text, const QString &detail);
     void coplayJoiningChanged();
     void overlayStateChanged();
     void updateChanged();

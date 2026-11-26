@@ -135,6 +135,7 @@ Item {
         sessionError = false;
         errorTitle = "";
         errorText = "";
+        errorDetail = "";
         notePeer();
         sessionLoading = !(Chiaki.window.loadingTransitionComplete || view.sessionPictureOff() || view.sessionTalkOnly());
     }
@@ -200,6 +201,8 @@ Item {
     /** Why the session ended, when it did not work: the failed state of the connecting screen. */
     property string errorTitle: ""
     property string errorText: ""
+    /** The technical reason, quietly under the text (QmlBackend quitWords()). */
+    property string errorDetail: ""
     /**
      * Who this session is with, for the connecting screen: kept after the session is gone, which
      * the failed state still names. Taken when the session comes (notePeer()).
@@ -321,6 +324,7 @@ Item {
                     title: view.sessionError ? view.errorTitle
                          : controllerOnly ? (view.soundOff ? qsTr("Controller only") : qsTr("Picture off"))
                          : view.peer.title
+                    detail: view.sessionError ? view.errorDetail : ""
                     subtitle: view.sessionError ? view.errorText
                             : controllerOnly ? view.pictureOffText
                             : view.peer.subtitle
@@ -1501,17 +1505,19 @@ Item {
                 sessionError = false;
                 errorTitle = "";
                 errorText = "";
+                errorDetail = "";
                 view.notePeer();
                 sessionLoading = !(Chiaki.window.loadingTransitionComplete || view.sessionPictureOff() || view.sessionTalkOnly());
             }
         }
 
-        function onSessionError(title, text) {
+        function onSessionError(title, text, detail) {
             view.notePeer();
             sessionError = true;
             sessionLoading = false;
             errorTitle = title;
             errorText = text;
+            errorDetail = detail || "";
         }
 
         function onSessionPinDialogRequested() {
