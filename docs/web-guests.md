@@ -118,6 +118,16 @@ app, piece by piece, from the app's own sources:
   strength, **Controllers…**, **Keyboard & mouse…**), **Full screen** and the
   **Stream statistics while playing** with the app's numbers, the panel
   **Voice & webcam…**; the app's stream menu has the same.
+- **The connecting screen** (`gui/src/qml/connect/ConnectScene.qml`, on the page
+  `js/connectscreen.js`): from being let in to the first picture the app's
+  ground, the icon, the host's PS5, PS4 or computer, the line of dots with its
+  pulses and the steps **<host> let you in** and **The picture comes**; the
+  first frame drawn fades it into the game with a slight zoom. The same screen
+  while the host's console sleeps or is woken and with the controller only, and
+  when the connection is lost for good, with **Join again** and **Back**. Just
+  talk never shows it. The dots move only while it is up and the page is seen;
+  with less motion wanted nothing travels and it fades without the zoom.
+  `test/web/connectscreen.test.mjs` checks which state, which words and the fade.
 - **The chat** (`StreamChatPanel.qml` with `RoomChat.qml`; messages and emoji
   as `ChatBubble.qml` and `EmojiPicker.qml` draw them, the same as in the
   friends' chats) and **the options**
@@ -133,6 +143,7 @@ browser and not shared with the app.
 
 When the app's display changes, the page has to follow by hand: sizes, colours
 and wording are written out in `web/js/hud.js`, `web/js/menu.js`,
+`web/js/connectscreen.js`,
 `web/js/options.js`, `web/js/chatview.js`, `web/css/game.css` and
 `web/css/chat.css` next to the names of the QML files they come from.
 
@@ -252,6 +263,7 @@ nothing to install.
 | `js/touch.js` | controls on the screen |
 | `js/dualsense.js` | a DualSense opened directly (WebHID) |
 | `js/camera.js` | the own webcam and player picture |
+| `js/connectscreen.js` | the connecting screen, from being let in to the first picture (a port of `gui/src/qml/connect/ConnectScene.qml`) |
 | `js/hud.js`, `js/presets.js` | the display on the game picture and its presets |
 | `js/menu.js` | the stream menu |
 | `js/picture.js` | which picture from the host, and why, in the app's words (`gui/src/qml/picturewords.js`) |
