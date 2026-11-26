@@ -338,8 +338,11 @@ public:
     Q_INVOKABLE void openLocalNetworkSettings();
     /** "Later": the start does not ask about this version again. */
     Q_INVOKABLE void skipUpdate();
-    /** Joins a session somebody else shares. Answers with coplayJoinFinished. */
-    Q_INVOKABLE void joinCoPlay(const QString &invite, const QString &name, bool controller_only);
+    /**
+     * Joins a session somebody else shares. Answers with coplayJoinFinished. `known_room` is what
+     * the app knows of the room before (title, game, cover), for the stream view's connecting screen.
+     */
+    Q_INVOKABLE void joinCoPlay(const QString &invite, const QString &name, bool controller_only, const QVariantMap &known_room = QVariantMap());
     /**
      * The connection (to the console, or as a guest to the host of a shared session) was
      * lost and the app is getting it back by itself. The stream view stays on screen.

@@ -474,6 +474,11 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 		coplay->client_config = connect_info.coplay_client_config;
 		coplay->auto_rejoin = connect_info.auto_reconnect && coplay->client_config;
 		coplay->video_enabled = (coplay->client->Want() & coplay::kWantVideo) != 0;
+		// What the host said when it let us in, until its first state: no game shared, or its
+		// console asleep (the stream view then shows that at once, not a picture to come)
+		const coplay::StreamInfo &stream = coplay->client->Welcome().stream;
+		coplay->talk_only = stream.TalkOnly();
+		coplay->console_asleep = stream.console_asleep;
 		return;
 	}
 	if(!connect_info.coplay_host_enabled)
@@ -1872,6 +1877,13 @@ bool StreamSession::GetCoPlayMayWake() const
 	if(asleep_room)
 		return !talk_room;
 	return IsCoPlayGuest() && coplay->console_asleep && coplay->may_wake;
+}
+
+int StreamSession::GetCoPlayHostSource() const
+{
+	if(!IsCoPlayGuest() || !coplay->client)
+		return -1;
+	return static_cast<int>(coplay->client->Welcome().stream.source);
 }
 
 bool StreamSession::GetCoPlayWaking() const

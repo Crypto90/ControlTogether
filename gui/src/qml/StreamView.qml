@@ -8,6 +8,7 @@ import org.streetpea.chiaking
 
 import "controls" as C
 import "scenes"
+import "connect" as Connect
 
 Item {
     id: view
@@ -43,7 +44,14 @@ Item {
     function sessionPictureOff() {
         return !!Chiaki.session && Chiaki.session.pictureOff;
     }
-    readonly property bool streamStatsVisible: Chiaki.settings.showStreamStats && Chiaki.session && !(menuController.open || menuController.closing) && !sessionLoading && !sessionError && !view.pictureOff
+    /**
+     * Just talk: no picture ever comes, so nothing is loading (the lobby or the plain view shows
+     * at once, and takes the keys); for handlers that run before talkOnly has caught up.
+     */
+    function sessionTalkOnly() {
+        return !!Chiaki.session && Chiaki.session.coplayTalkOnly;
+    }
+    readonly property bool streamStatsVisible: Chiaki.settings.showStreamStats && Chiaki.session && !(menuController.open || menuController.closing) && !sessionLoading && !sessionError && !view.pictureOff && !view.talkOnly
     property int separateMenuX: 0
     property int separateMenuY: 0
     property int separateMenuWidth: 0
@@ -125,9 +133,10 @@ Item {
     StackView.onActivating: {
         Chiaki.window.keepVideo = true;
         sessionError = false;
-        errorTitleLabel.text = "";
-        errorTextLabel.text = "";
-        sessionLoading = !(Chiaki.window.loadingTransitionComplete || view.sessionPictureOff());
+        errorTitle = "";
+        errorText = "";
+        notePeer();
+        sessionLoading = !(Chiaki.window.loadingTransitionComplete || view.sessionPictureOff() || view.sessionTalkOnly());
     }
     StackView.onDeactivated: Chiaki.window.keepVideo = false
 
@@ -186,115 +195,172 @@ Item {
         }
     }
 
-    Rectangle {
-        id: loadingView
+    // ------------------------------------------------------------ the connecting screen
+
+    /** Why the session ended, when it did not work: the failed state of the connecting screen. */
+    property string errorTitle: ""
+    property string errorText: ""
+    /**
+     * Who this session is with, for the connecting screen: kept after the session is gone, which
+     * the failed state still names. Taken when the session comes (notePeer()).
+     */
+    property var peer: ({ device: "ps5", guest: false, host: "", title: "", subtitle: "", reach: "", cover: "" })
+
+    function notePeer() {
+        const s = Chiaki.session;
+        if (!s)
+            return;
+        const ps = s.ps5 ? "PS5" : "PS4";
+        if (s.coplayGuest) {
+            const hostPlayer = (s.coplayPlayers || []).find((p) => p.host);
+            const host = s.nickname || (hostPlayer && hostPlayer.name) || qsTr("the host");
+            const room = s.coplayJoinedRoom || {};
+            const source = s.coplayHostSource;
+            const game = room.game || s.coplayRoomGame || "";
+            const title = room.title || s.coplayRoomTitle || "";
+            const parts = [game, title !== game ? title : ""].filter((x) => x.length > 0);
+            peer = {
+                device: source > 0 ? "screen" : s.ps5 ? "ps5" : "ps4",
+                guest: true,
+                host: host,
+                title: qsTr("Joining %1’s room").arg(host),
+                subtitle: parts.length ? parts.join(" · ")
+                        : source > 0 ? qsTr("%1’s computer").arg(host) : qsTr("%1’s %2").arg(host).arg(ps),
+                reach: qsTr("%1 let you in").arg(host),
+                cover: room.cover ? room.cover + "?w=480" : ""
+            };
+        } else if (s.gameComputer) {
+            const name = s.gameComputerName || qsTr("your game computer");
+            peer = {
+                device: s.gameComputerKind || "tower",
+                guest: false,
+                host: "",
+                title: qsTr("Connecting to %1").arg(name),
+                subtitle: qsTr("Game computer · %1").arg(root.gameComputerKindName(s.gameComputerKind)),
+                reach: qsTr("Reaching the game computer"),
+                cover: ""
+            };
+        } else if (s.pcSource) {
+            const kind = s.pcSourceKind;
+            const what = kind === "window" ? qsTr("a window") : kind === "screen" ? qsTr("a screen")
+                       : kind === "device" ? qsTr("a capture card") : "";
+            peer = {
+                device: "screen",
+                guest: false,
+                host: "",
+                title: s.pcSourceName ? qsTr("Sharing %1").arg(s.pcSourceName) : qsTr("Sharing this computer"),
+                subtitle: what ? qsTr("This computer · %1").arg(what) : qsTr("This computer"),
+                reach: kind === "window" ? qsTr("Finding the window") : kind === "screen" ? qsTr("Finding the screen")
+                     : kind === "device" ? qsTr("Finding the capture card") : qsTr("Finding it"),
+                cover: ""
+            };
+        } else {
+            // The address stays off the screen in streamer mode
+            const address = Chiaki.settings.streamerMode ? "" : s.host;
+            peer = {
+                device: s.ps5 ? "ps5" : "ps4",
+                guest: false,
+                host: "",
+                title: s.nickname ? qsTr("Connecting to %1").arg(s.nickname) : qsTr("Connecting to your %1").arg(ps),
+                subtitle: address ? ps + " · " + address : s.host ? ps : qsTr("%1 · over the internet").arg(ps),
+                reach: qsTr("Reaching the console"),
+                cover: ""
+            };
+        }
+    }
+
+    readonly property bool sessionConnected: !!Chiaki.session && Chiaki.session.connected
+    /** The keys of a shortcut ("L1+R1+Options", "⌘O"), one cap each. */
+    function keysOf(shortcut) {
+        if (shortcut === "⌘O")
+            return ["⌘", "O"];
+        return shortcut.split("+").map((k) => k.trim()).filter((k) => k.length > 0);
+    }
+    /** What the connecting screen's foot names: the stream menu, and the D-pad touch switch. */
+    readonly property var connectHints: {
+        const hints = [{ keys: keysOf(view.menuKeys), label: qsTr("Stream menu") }];
+        if (Chiaki.settings.dpadTouchEnabled)
+            hints.push({ keys: keysOf(Chiaki.settings.stringForDpadShortcut()), label: qsTr("Swipe with the D-pad") });
+        return hints;
+    }
+
+    /** The connecting screen is up: while it connects, the picture is off, or when it did not work. */
+    readonly property bool connectShown: sessionError
+                 || ((sessionLoading || view.pictureOff) && !view.talkOnly && !view.consoleAsleep && !!Chiaki.session)
+    /** The window is on the screen: the scenes move only then. */
+    readonly property bool windowShown: Chiaki.window.visibility !== Window.Hidden && Chiaki.window.visibility !== Window.Minimized
+
+    // What the screen shows while the session starts, and once it has (connect/ConnectScene.qml).
+    // It fades into the game with a slight zoom once the first picture is on the screen.
+    Item {
+        id: connectView
         anchors.fill: parent
-        color: "black"
-        opacity: sessionError || sessionLoading || view.pictureOff ? 1.0 : 0.0
-        visible: opacity
+        opacity: view.connectShown ? 1 : 0
+        scale: view.connectShown ? 1 : 1.035
+        visible: opacity > 0
 
-        Behavior on opacity { NumberAnimation { duration: 250 } }
+        Behavior on opacity { NumberAnimation { duration: 500; easing.type: Easing.OutCubic } }
+        Behavior on scale { NumberAnimation { duration: 500; easing.type: Easing.OutCubic } }
 
-        Item {
-            anchors {
-                top: parent.verticalCenter
-                left: parent.left
-                right: parent.right
-                bottom: parent.bottom
-            }
+        Loader {
+            anchors.fill: parent
+            active: connectView.visible
+            sourceComponent: Component {
+                Connect.ConnectScene {
+                    id: connectScene
+                    readonly property bool guest: view.peer.guest
+                    // No picture here: the controller only, once the console is reached
+                    readonly property bool controllerOnly: view.pictureOff && !view.sessionError && view.sessionConnected
+                    mode: view.sessionError ? "failed"
+                        : controllerOnly ? "controller"
+                        : guest ? "joining"
+                        : view.sessionConnected ? "starting" : "connecting"
+                    device: view.peer.device
+                    hostName: view.peer.host
+                    cover: guest && !view.sessionError ? view.peer.cover : ""
+                    title: view.sessionError ? view.errorTitle
+                         : controllerOnly ? (view.soundOff ? qsTr("Controller only") : qsTr("Picture off"))
+                         : view.peer.title
+                    subtitle: view.sessionError ? view.errorText
+                            : controllerOnly ? view.pictureOffText
+                            : view.peer.subtitle
+                    steps: view.sessionError || controllerOnly ? []
+                         : guest ? [view.peer.reach, qsTr("The picture comes")]
+                         : [view.peer.reach, view.pictureOff ? (view.soundOff ? qsTr("Controller only") : qsTr("Picture off")) : qsTr("Starting the picture")]
+                    step: guest || view.sessionConnected ? 1 : 0
+                    note: view.soundOff && !view.pictureOff && !view.sessionError ? qsTr("Sound is switched off for this computer") : ""
+                    hints: view.sessionError ? [] : view.connectHints
+                    action: !view.sessionError ? "" : guest ? qsTr("Back") : qsTr("Back to your consoles")
+                    onActionClicked: root.showMainView()
 
-            BusyIndicator {
-                id: spinner
-                anchors.centerIn: parent
-                width: 70
-                height: width
-                visible: sessionLoading
-                running: sessionLoading
-            }
-
-            Label {
-                anchors {
-                    top: spinner.bottom
-                    horizontalCenter: spinner.horizontalCenter
-                    topMargin: 30
-                }
-                text: {
-                    if(Chiaki.settings.dpadTouchEnabled)
-                    {
-                        if(view.soundOff && !view.pictureOff)
-                            qsTr("Sound is switched off for this computer\n") + qsTr("Press %1 to open stream menu").arg(Chiaki.controllers.length ? Chiaki.settings.stringForStreamMenuShortcut() : "Ctrl+O") + "\n" + qsTr("Press %1 to toggle between regular dpad and dpad touch").arg(Chiaki.settings.stringForDpadShortcut())
-                        else
-                            qsTr("Press %1 to open stream menu").arg(Chiaki.controllers.length ? Chiaki.settings.stringForStreamMenuShortcut() : "Ctrl+O") + "\n" + qsTr("Press %1 to toggle between regular dpad and dpad touch").arg(Chiaki.settings.stringForDpadShortcut())
-                    }
-                    else
-                    {
-                        if(view.soundOff && !view.pictureOff)
-                            qsTr("Sound is switched off for this computer\n") + qsTr("Press %1 to open stream menu").arg(Chiaki.controllers.length ? Chiaki.settings.stringForStreamMenuShortcut() : "Ctrl+O")
-                        else
-                            qsTr("Press %1 to open stream menu").arg(Chiaki.controllers.length ? Chiaki.settings.stringForStreamMenuShortcut() : "Ctrl+O")
+                    FrameAnimation {
+                        running: connectView.visible && view.windowShown
+                        onTriggered: connectScene.t += Math.min(frameTime, 0.1)
                     }
                 }
-                visible: sessionLoading
-            }
-
-            Label {
-                id: audioVideoDisabledTitleLabel
-                anchors {
-                    bottom: spinner.top
-                    horizontalCenter: spinner.horizontalCenter
-                }
-                text: view.soundOff ? qsTr("Controller only") : qsTr("Picture off")
-                font.pixelSize: 24
-                visible: !sessionLoading && !sessionError && view.pictureOff
-            }
-
-            Label {
-                id: audioVideoDisabledTextLabel
-                anchors {
-                    top: audioVideoDisabledTitleLabel.bottom
-                    horizontalCenter: audioVideoDisabledTitleLabel.horizontalCenter
-                    topMargin: 10
-                }
-                horizontalAlignment: Text.AlignHCenter
-                font.pixelSize: 20
-                text: {
-                    const menu = qsTr("Press %1 for the stream menu.").arg(Chiaki.controllers.length ? Chiaki.settings.stringForStreamMenuShortcut() : (Qt.platform.os === "osx" ? "⌘O" : "Ctrl+O"));
-                    if (Chiaki.session && Chiaki.session.coplayGuest)
-                        return qsTr("Controller only: no picture and sound here. Your controller plays along.") + "\n" + menu
-                            + "\n" + qsTr("To get picture and sound: stream menu → Picture and sound.");
-                    const what = view.soundOff ? qsTr("The game is on your TV. This computer sends your controller and feeds the overlays.")
-                                               : qsTr("The picture is switched off for this computer.");
-                    const friends = Chiaki.session && Chiaki.session.coplayActive ? "\n" + qsTr("Friends who join still get picture and sound.") : "";
-                    return what + friends + "\n" + menu + "\n" + qsTr("To get picture and sound back, switch off \"Controller only\" under Play Together before you connect.");
-                }
-                visible: !sessionLoading && !sessionError && view.pictureOff
-            }
-
-            Label {
-                id: errorTitleLabel
-                anchors {
-                    bottom: spinner.top
-                    horizontalCenter: spinner.horizontalCenter
-                }
-                font.pixelSize: 24
-                visible: text
-                onVisibleChanged: if (visible) view.grabInput(errorTitleLabel)
-                Keys.onReturnPressed: root.showMainView()
-                Keys.onEscapePressed: root.showMainView()
-            }
-
-            Label {
-                id: errorTextLabel
-                anchors {
-                    top: errorTitleLabel.bottom
-                    horizontalCenter: errorTitleLabel.horizontalCenter
-                    topMargin: 10
-                }
-                horizontalAlignment: Text.AlignHCenter
-                font.pixelSize: 20
-                visible: text
             }
         }
+
+        // When it did not work: Return, Escape, or a controller's Cross or Circle go back
+        Item {
+            id: failedKeys
+            visible: view.sessionError
+            onVisibleChanged: if (visible) view.grabInput(failedKeys)
+            Keys.onReturnPressed: root.showMainView()
+            Keys.onEnterPressed: root.showMainView()
+            Keys.onEscapePressed: root.showMainView()
+        }
+    }
+
+    /** Picture off or controller only: what it means here, and how to get the picture (the stream menu's keys are at the foot). */
+    readonly property string pictureOffText: {
+        if (Chiaki.session && Chiaki.session.coplayGuest)
+            return qsTr("Controller only: no picture and sound here. Your controller plays along.")
+                + "\n" + qsTr("To get picture and sound: stream menu → Picture and sound.");
+        const what = view.soundOff ? qsTr("The game is on your TV. This computer sends your controller and feeds the overlays.")
+                                   : qsTr("The picture is switched off for this computer.");
+        const friends = Chiaki.session && Chiaki.session.coplayActive ? "\n" + qsTr("Friends who join still get picture and sound.") : "";
+        return what + friends + "\n" + qsTr("To get picture and sound back, switch off \"Controller only\" under Play Together before you connect.");
     }
 
     ColumnLayout {
@@ -597,7 +663,12 @@ Item {
     readonly property bool lobbyTakesInput: view.localSceneUp && Chiaki.scenes.current === "lobby"
                  && !view.sessionLoading && !view.sessionError && view.StackView.status === StackView.Active
     onLobbyTakesInputChanged: updateSceneInput()
-    onTalkOnlyChanged: updateSceneInput()
+    onTalkOnlyChanged: {
+        // A guest learns it from the host's first state: no picture is coming
+        if (talkOnly && !sessionError)
+            sessionLoading = false;
+        updateSceneInput();
+    }
     Component.onDestruction: Chiaki.window.setSceneInput(false, false)
 
     function updateSceneInput() {
@@ -640,53 +711,31 @@ Item {
         }
     }
 
-    // The console sleeps and the room stays: who may wakes it in the stream menu
+    // The console sleeps and the room stays: who may wakes it in the stream menu. The connecting
+    // screen, asleep, and while it is woken
     readonly property bool consoleAsleep: !!Chiaki.session && Chiaki.session.coplayConsoleAsleep
-    Rectangle {
+    Loader {
+        id: asleepView
         anchors.fill: parent
-        visible: view.consoleAsleep
-        color: "#07060f"
+        active: view.consoleAsleep
+        sourceComponent: Component {
+            Connect.ConnectScene {
+                id: asleepScene
+                readonly property bool waking: !!Chiaki.session && Chiaki.session.coplayWaking
+                mode: waking ? "waking" : "asleep"
+                device: view.peer.device
+                title: waking ? qsTr("Waking the console…") : qsTr("The console is asleep")
+                subtitle: waking ? qsTr("The room stays while it wakes.")
+                        : Chiaki.session && Chiaki.session.coplayMayWake
+                          ? qsTr("The room stays. To play on, wake the console: %1 opens the stream menu.").arg(view.menuKeys)
+                          : qsTr("The room stays. The host can wake the console.")
+                steps: waking ? [qsTr("Waking it"), qsTr("Reaching the console"), qsTr("Starting the picture")] : []
+                step: 0
+                hints: [{ keys: view.keysOf(view.menuKeys), label: qsTr("Stream menu") }]
 
-        ColumnLayout {
-            anchors.centerIn: parent
-            width: Math.min(parent.width - 48, 560)
-            spacing: 14
-
-            C.Icon {
-                Layout.alignment: Qt.AlignHCenter
-                iconName: "moon"
-                size: 56
-                color: "#c4b5fd"
-            }
-
-            Label {
-                Layout.fillWidth: true
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.WordWrap
-                font.pixelSize: 26
-                font.bold: true
-                color: "white"
-                text: Chiaki.session && Chiaki.session.coplayWaking ? qsTr("Waking the console…") : qsTr("The console is asleep")
-            }
-
-            BusyIndicator {
-                Layout.alignment: Qt.AlignHCenter
-                visible: !!Chiaki.session && Chiaki.session.coplayWaking
-                running: visible
-            }
-
-            Label {
-                Layout.fillWidth: true
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.WordWrap
-                font.pixelSize: 17
-                color: "#d4d4e8"
-                visible: !Chiaki.session || !Chiaki.session.coplayWaking
-                text: {
-                    const menu = Chiaki.controllers.length ? Chiaki.settings.stringForStreamMenuShortcut() : (Qt.platform.os === "osx" ? "⌘O" : "Ctrl+O");
-                    if (Chiaki.session && Chiaki.session.coplayMayWake)
-                        return qsTr("The room stays. To play on, wake the console: %1 opens the stream menu.").arg(menu);
-                    return qsTr("The room stays. The host can wake the console.");
+                FrameAnimation {
+                    running: asleepView.visible && view.windowShown
+                    onTriggered: asleepScene.t += Math.min(frameTime, 0.1)
                 }
             }
         }
@@ -1040,12 +1089,10 @@ Item {
                 anchors.centerIn: parent
                 spacing: 10
 
-                BusyIndicator {
-                    Layout.preferredWidth: 24
-                    Layout.preferredHeight: 24
-                    padding: 0
+                Connect.DotPulse {
+                    Layout.alignment: Qt.AlignVCenter
+                    dot: 4.5
                     running: reconnectBanner.visible
-                    Material.accent: "white"
                 }
 
                 Label {
@@ -1443,35 +1490,29 @@ Item {
         }
     }
 
-    Timer {
-        id: closeTimer
-        interval: 2000
-        onTriggered: root.showMainView()
-    }
-
     Connections {
         target: Chiaki
 
         function onSessionChanged() {
             if (!Chiaki.session) {
-                if (errorTitleLabel.text)
-                    closeTimer.start();
-                else
+                // When it did not work, the connecting screen says why until Back is chosen
+                if (!view.sessionError)
                     root.showMainView();
             } else {
                 sessionError = false;
-                errorTitleLabel.text = "";
-                errorTextLabel.text = "";
-                sessionLoading = !(Chiaki.window.loadingTransitionComplete || view.sessionPictureOff());
+                errorTitle = "";
+                errorText = "";
+                view.notePeer();
+                sessionLoading = !(Chiaki.window.loadingTransitionComplete || view.sessionPictureOff() || view.sessionTalkOnly());
             }
         }
 
         function onSessionError(title, text) {
+            view.notePeer();
             sessionError = true;
             sessionLoading = false;
-            errorTitleLabel.text = title;
-            errorTextLabel.text = text;
-            closeTimer.start();
+            errorTitle = title;
+            errorText = text;
         }
 
         function onSessionPinDialogRequested() {
@@ -1506,7 +1547,7 @@ Item {
                 Chiaki.window.noteLoadingTransitionComplete();
                 Chiaki.window.requestOverlayUpdate();
             } else if (Chiaki.session) {
-                sessionLoading = !view.sessionPictureOff();
+                sessionLoading = !view.sessionPictureOff() && !view.sessionTalkOnly();
             }
         }
 
@@ -1535,7 +1576,7 @@ Item {
         target: Chiaki.session
 
         function onConnectedChanged() {
-            if (view.sessionPictureOff())
+            if (view.sessionPictureOff() || view.sessionTalkOnly())
                 sessionLoading = false;
         }
     }

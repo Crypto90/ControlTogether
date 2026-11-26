@@ -390,7 +390,8 @@ Item {
                            { kicker: qsTr("Play Together"), icon: "people" });
             return;
         }
-        stack.push(joinDialogComponent, { page: 0, startInvite: room.invite, startTitle: room.title || "" });
+        stack.push(joinDialogComponent, { page: 0, startInvite: room.invite, startTitle: room.title || "",
+                                          startGame: room.game || "", startCover: room.cover || "" });
     }
 
     /** The intro film: what the app is for and how it works. "How it works" on the start page shows it again. */

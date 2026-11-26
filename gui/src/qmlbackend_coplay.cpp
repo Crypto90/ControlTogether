@@ -13,6 +13,7 @@
 
 #include "coplaymeet.h"
 #include "coplayrecent.h"
+#include "coplayrooms.h"
 #include "supporterlinks.h"
 
 #include <QClipboard>
@@ -25,7 +26,7 @@
 
 Q_DECLARE_LOGGING_CATEGORY(chiakiGui)
 
-void QmlBackend::joinCoPlay(const QString &invite_text, const QString &name, bool controller_only)
+void QmlBackend::joinCoPlay(const QString &invite_text, const QString &name, bool controller_only, const QVariantMap &known_room)
 {
     if (coplay_joining)
         return;
@@ -41,7 +42,7 @@ void QmlBackend::joinCoPlay(const QString &invite_text, const QString &name, boo
             room_links = new RoomLinks(this);
         coplay_joining = true;
         emit coplayJoiningChanged();
-        room_links->Resolve(room, [this, room, name, controller_only, link = invite_text.trimmed()](const RoomLinks::Answer &a) {
+        room_links->Resolve(room, [this, room, name, controller_only, known_room, link = invite_text.trimmed()](const RoomLinks::Answer &a) {
             coplay_joining = false;
             emit coplayJoiningChanged();
             if (!a.ok) {
@@ -54,7 +55,7 @@ void QmlBackend::joinCoPlay(const QString &invite_text, const QString &name, boo
             }
             // Joining again later goes by the room link, which leads to whatever its owner hosts then
             coplay_room_link_text = link;
-            joinCoPlay(a.invite, name, controller_only);
+            joinCoPlay(a.invite, name, controller_only, known_room);
             coplay_room_link_text.clear();
         });
         return;
@@ -135,7 +136,13 @@ void QmlBackend::joinCoPlay(const QString &invite_text, const QString &name, boo
     // Looking up the host and waiting for its answer can take seconds: not on this thread
     auto watcher = new QFutureWatcher<QString>(this);
     const QString joined_invite = invite_text.trimmed();
-    connect(watcher, &QFutureWatcher<QString>::finished, this, [this, watcher, client, client_config, host_address, joined_invite]() {
+    // What the connecting screen may say of the room; a picture only from Sony's image server
+    QVariantMap joined_room;
+    for (const char *key : { "title", "game" })
+        joined_room[QLatin1String(key)] = known_room.value(QLatin1String(key)).toString().simplified().left(120);
+    const QString cover = known_room.value(QStringLiteral("cover")).toString();
+    joined_room[QStringLiteral("cover")] = CoPlayRooms::IsCover(cover) ? cover : QString();
+    connect(watcher, &QFutureWatcher<QString>::finished, this, [this, watcher, client, client_config, host_address, joined_invite, joined_room]() {
         QString failure = watcher->result();
         watcher->deleteLater();
         coplay_joining = false;
@@ -208,6 +215,7 @@ void QmlBackend::joinCoPlay(const QString &invite_text, const QString &name, boo
         info.coplay_card.clear();
         info.coplay_client = client;
         info.coplay_client_config = client_config;
+        info.coplay_joined_room = joined_room;
 
         // For the list of sessions joined before: who hosted it, and on what
         settings_qml->recent()->Joined(joined_invite, QString::fromStdString(welcome.host_name),

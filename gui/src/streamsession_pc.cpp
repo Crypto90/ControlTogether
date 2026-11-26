@@ -58,6 +58,11 @@ QString StreamSession::GetPcSourceName() const
 	return pc_target.value(QStringLiteral("title")).toString();
 }
 
+QString StreamSession::GetPcSourceKind() const
+{
+	return pc_target.value(QStringLiteral("kind")).toString();
+}
+
 void StreamSession::PcStart()
 {
 	// A game computer: the picture comes from there (streamsession_gc.cpp)
