@@ -1237,8 +1237,12 @@ Pane {
                             readonly property bool on: modelData.state === "ready"
                             readonly property bool resting: modelData.state === "standby"
                             readonly property bool psn: !!modelData.duid
-                            readonly property bool canWake: !!modelData.registered && !psn && !modelData.discovered
-                            readonly property bool canRemove: !!modelData.manual || (!!modelData.discovered && !modelData.registered)
+                            /** A game computer (docs/game-computer.md): a computer with psrpt-host, paired instead of registered. */
+                            readonly property bool isGameComputer: !!modelData.gameComputer
+                            readonly property bool busy: modelData.state === "busy"
+                            readonly property bool canWake: !isGameComputer && !!modelData.registered && !psn && !modelData.discovered
+                            readonly property bool canRemove: isGameComputer ? (!!modelData.paired || !!modelData.manual)
+                                                                 : (!!modelData.manual || (!!modelData.discovered && !modelData.registered))
                             readonly property bool compact: width < 520
                             visible: shown
                             Layout.fillWidth: true
@@ -1246,7 +1250,9 @@ Pane {
                             implicitHeight: cardRow.implicitHeight + 36
 
                             function connectToHost() {
-                                if(modelData.discovered)
+                                if(isGameComputer)
+                                    Chiaki.connectToHost(index);
+                                else if(modelData.discovered)
                                     Chiaki.connectToHost(index, modelData.name);
                                 else
                                     Chiaki.connectToHost(index);
@@ -1258,7 +1264,9 @@ Pane {
                             }
 
                             function deleteHost() {
-                                if (modelData.manual)
+                                if (isGameComputer)
+                                    root.showConfirmDialog(qsTr("Forget game computer"), qsTr("Forget %1? To play on it again, pair it again with the PIN it shows.").arg(modelData.name), () => {Chiaki.deleteHost(index)});
+                                else if (modelData.manual)
                                     root.showConfirmDialog(qsTr("Delete Console"), qsTr("Are you sure you want to delete this console?"), () => {Chiaki.deleteHost(index)});
                                 else if (modelData.discovered && !modelData.registered)
                                     root.showConfirmDialog(qsTr("Hide Console"), qsTr("Are you sure you want to hide this console?") + "\n\n" + qsTr("You can show it again under Settings › Your consoles › Hidden from the start page."), () => Chiaki.hideHost(modelData.mac, modelData.name));
@@ -1266,6 +1274,10 @@ Pane {
 
                             function setConsolePin() {
                                 root.showConsolePinDialog(index);
+                            }
+
+                            function chooseShare() {
+                                root.showGameComputerShareDialog(modelData.gcId, modelData.name, modelData.target);
                             }
 
                             /** The card's buttons, left to right, for the arrows and the D-pad. */
@@ -1333,7 +1345,7 @@ Pane {
                                         radius: Math.sqrt(width * width / 4 + centerY * centerY)
                                         reach: 0.68
                                         tint: delegate.on ? Qt.rgba(140 / 255, 82 / 255, 1, 0.45)
-                                            : delegate.resting ? Qt.rgba(245 / 255, 185 / 255, 66 / 255, 0.16)
+                                            : delegate.resting || delegate.busy ? Qt.rgba(245 / 255, 185 / 255, 66 / 255, 0.16)
                                             : Qt.rgba(1, 1, 1, 0.06)
                                     }
 
@@ -1341,7 +1353,11 @@ Pane {
                                         anchors.fill: parent
                                         anchors.margins: 10
                                         fillMode: Image.PreserveAspectFit
-                                        source: "image://svg/console-ps" + (modelData.ps5 ? "5" : "4") + (modelData.state == "standby" ? "#light_standby" : "#light_on")
+                                        // A game computer's drawing by its kind: lit when ready, amber while
+                                        // another app plays on it, dark when it is not found
+                                        source: delegate.isGameComputer
+                                                ? "image://svg/gc-" + (modelData.kind || "tower") + (delegate.on ? "#light_on" : delegate.busy ? "#light_standby" : "#light_off")
+                                                : "image://svg/console-ps" + (modelData.ps5 ? "5" : "4") + (modelData.state == "standby" ? "#light_standby" : "#light_on")
                                         sourceSize: Qt.size(width, height)
                                     }
                                 }
@@ -1358,7 +1374,7 @@ Pane {
                                         font.pixelSize: 20
                                         font.weight: Font.ExtraBold
                                         color: C.Theme.text
-                                        text: modelData.name || (modelData.ps5 ? qsTr("PlayStation 5") : qsTr("PlayStation 4"))
+                                        text: modelData.name || (delegate.isGameComputer ? qsTr("Game computer") : modelData.ps5 ? qsTr("PlayStation 5") : qsTr("PlayStation 4"))
                                     }
 
                                     Flow {
@@ -1367,10 +1383,20 @@ Pane {
 
                                         // On, asleep, or reached through PSN
                                         C.Badge {
-                                            visible: !delegate.psn
+                                            visible: !delegate.psn && !delegate.isGameComputer
                                             dot: true
                                             tone: delegate.on ? "good" : (delegate.resting ? "wait" : "neutral")
                                             text: delegate.on ? qsTr("On") : (delegate.resting ? qsTr("Rest mode") : (modelData.state || qsTr("Unknown")))
+                                        }
+
+                                        // A game computer: ready, another app plays on it, or not found now
+                                        C.Badge {
+                                            visible: delegate.isGameComputer
+                                            dot: true
+                                            tone: delegate.on ? "good" : (delegate.busy ? "wait" : "neutral")
+                                            text: delegate.on ? qsTr("Ready")
+                                                  : delegate.busy ? (modelData.busyWith ? qsTr("%1 plays").arg(modelData.busyWith) : qsTr("In use"))
+                                                  : qsTr("Not found")
                                         }
 
                                         C.Badge {
@@ -1390,7 +1416,8 @@ Pane {
                                             visible: !delegate.psn
                                             dot: true
                                             tone: modelData.registered ? "brand" : "bad"
-                                            text: modelData.registered ? qsTr("Registered") : qsTr("Not registered yet")
+                                            text: delegate.isGameComputer ? (modelData.registered ? qsTr("Paired") : qsTr("Not paired yet"))
+                                                  : (modelData.registered ? qsTr("Registered") : qsTr("Not registered yet"))
                                         }
                                     }
 
@@ -1401,6 +1428,8 @@ Pane {
                                         color: C.Theme.textDim
                                         text: {
                                             let parts = [];
+                                            if (delegate.isGameComputer)
+                                                parts.push(qsTr("%1 · game computer").arg(root.gameComputerKindName(modelData.kind)));
                                             if (modelData.address)
                                                 parts.push(Chiaki.settings.streamerMode ? qsTr("Address hidden") : modelData.address);
                                             if (!delegate.psn)
@@ -1425,6 +1454,8 @@ Pane {
                                         Layout.minimumWidth: delegate.compact ? 0 : 150
                                         hint: delegate.highlighted ? root.controllerButton("cross") : ""
                                         kind: {
+                                            if (delegate.isGameComputer)
+                                                return modelData.registered ? "light" : "primary";
                                             if (delegate.psn)
                                                 return modelData.discovered ? "primary" : "light";
                                             if (!modelData.registered)
@@ -1434,6 +1465,8 @@ Pane {
                                         iconName: {
                                             if (showHint)
                                                 return "";
+                                            if (delegate.isGameComputer)
+                                                return modelData.registered ? "play" : "";
                                             if (delegate.psn)
                                                 return modelData.discovered ? "" : "globe";
                                             if (!modelData.registered)
@@ -1441,6 +1474,8 @@ Pane {
                                             return delegate.resting ? "power" : "play";
                                         }
                                         text: {
+                                            if (delegate.isGameComputer)
+                                                return modelData.registered ? qsTr("Play") : qsTr("Pair");
                                             if (delegate.psn)
                                                 return modelData.discovered ? qsTr("Register") : qsTr("Play via PSN");
                                             if (!modelData.registered)
@@ -1456,7 +1491,7 @@ Pane {
 
                                         PageButton {
                                             id: pinButton
-                                            visible: !!modelData.registered
+                                            visible: !!modelData.registered && !delegate.isGameComputer
                                             small: true
                                             hint: delegate.highlighted ? "qrc:/icons/l1.svg" : ""
                                             text: qsTr("PIN")
@@ -1466,7 +1501,7 @@ Pane {
                                         // Wake, and delete or hide
                                         PageIconButton {
                                             id: menuButton
-                                            visible: delegate.canWake || delegate.canRemove
+                                            visible: delegate.canWake || delegate.canRemove || (delegate.isGameComputer && !!modelData.registered)
                                             small: true
                                             round: true
                                             iconName: "more"
@@ -1491,9 +1526,15 @@ Pane {
                                                     onTriggered: delegate.wakeUpHost()
                                                 }
                                                 MenuItem {
+                                                    visible: delegate.isGameComputer && !!modelData.registered
+                                                    height: visible ? implicitHeight : 0
+                                                    text: qsTr("What it shares…")
+                                                    onTriggered: delegate.chooseShare()
+                                                }
+                                                MenuItem {
                                                     visible: delegate.canRemove
                                                     height: visible ? implicitHeight : 0
-                                                    text: modelData.manual ? qsTr("Delete") : qsTr("Hide")
+                                                    text: delegate.isGameComputer ? qsTr("Forget") : modelData.manual ? qsTr("Delete") : qsTr("Hide")
                                                     icon.source: consolePane.padConnected ? root.controllerButton("box") : ""
                                                     icon.color: "transparent"
                                                     onTriggered: delegate.deleteHost()
@@ -1549,7 +1590,7 @@ Pane {
                             wrapMode: Text.WordWrap
                             font.pixelSize: 14
                             color: C.Theme.textSoft
-                            text: qsTr("Switch your PS5 or PS4 on (rest mode is fine) and make sure it is on the same network as this computer. It shows up here by itself. Somewhere else? Add it by its address.")
+                            text: qsTr("Switch your PS5 or PS4 on (rest mode is fine) and make sure it is on the same network as this computer. It shows up here by itself, and so does a computer with psrpt-host (a game computer). Somewhere else? Add it by its address.")
                         }
 
                         Flow {

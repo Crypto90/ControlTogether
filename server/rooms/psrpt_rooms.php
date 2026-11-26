@@ -38,6 +38,7 @@
 //         proto=<protocol version>
 //         title_id=<CUSA12345|PPSA12345, optional> cover=<https://image.api.playstation.com/..., optional>
 //         console=<ps5|ps4|pc|xbox: what the game runs on, optional>
+//         gc=<1: that computer is a game computer (psrpt-host, docs/game-computer.md), optional>
 //         initials=<one letter or digit (or "?") for each player, the host first, optional>
 //         twitch=<the Twitch logins of the players who stream there right now and want it shown,
 //                 the host first, comma-separated, at most 17, optional>
@@ -430,7 +431,7 @@ function psrpt_rooms_count(string $stats, array $add, array $most = []): void
     if (flock($handle, LOCK_EX)) {
         $read = json_decode((string) stream_get_contents($handle), true);
         $counts = ['v' => 1, 'day' => $day, 'rooms' => 0, 'supporter_rooms' => 0, 'peak_rooms' => 0, 'peak_players' => 0,
-            'on_ps5' => 0, 'on_ps4' => 0, 'on_pc' => 0, 'on_xbox' => 0, 'on_unknown' => 0];
+            'on_ps5' => 0, 'on_ps4' => 0, 'on_pc' => 0, 'on_xbox' => 0, 'on_unknown' => 0, 'on_gc' => 0];
         foreach (is_array($read) ? $read : [] as $name => $value) {
             if (isset($counts[$name]) && is_int($value) && $name !== 'v') {
                 $counts[$name] = $value;
@@ -693,6 +694,8 @@ $invite = $_POST['invite'] ?? '';
 $proto = psrpt_rooms_int($_POST['proto'] ?? null, 1, 255);
 $title_id = $_POST['title_id'] ?? '';
 $console = $_POST['console'] ?? '';
+// A game computer: counted apart in the day's numbers (its console says pc or xbox)
+$gc = $_POST['gc'] ?? '0';
 $cover = $_POST['cover'] ?? '';
 // Who plays, as initials only: never names
 $initials = $_POST['initials'] ?? '';
@@ -705,6 +708,7 @@ if ($title === null || $title === '' || $host === null || $host === '' || $game 
     || !in_array($policy, ['ask', 'watch', 'open'], true)
     || !in_array($control, ['all', 'turns', 'host', 'each'], true)
     || !in_array($console, ['', 'ps5', 'ps4', 'pc', 'xbox'], true)
+    || ($gc !== '0' && $gc !== '1')
     || ($web !== '0' && $web !== '1')
     || !is_string($title_id) || !preg_match('/^([A-Z]{4}[0-9]{5})?$/', $title_id)
     || !is_string($cover) || !preg_match('/^(https:\/\/image\.api\.playstation\.com\/[A-Za-z0-9._~\/%-]{1,300})?$/', $cover)
@@ -785,7 +789,8 @@ if ($stats !== null) {
     $now_listed = psrpt_rooms_now($dir, $ttl);
     $add = [];
     if ($existing === null) {
-        $add = ['rooms' => 1, 'supporter_rooms' => $supporter ? 1 : 0, 'on_' . ($console === '' ? 'unknown' : $console) => 1];
+        $add = ['rooms' => 1, 'supporter_rooms' => $supporter ? 1 : 0, 'on_' . ($console === '' ? 'unknown' : $console) => 1,
+            'on_gc' => $gc === '1' && ($console === 'pc' || $console === 'xbox') ? 1 : 0];
     }
     psrpt_rooms_count($stats, $add, ['peak_rooms' => $now_listed['rooms'], 'peak_players' => $now_listed['players']]);
 }

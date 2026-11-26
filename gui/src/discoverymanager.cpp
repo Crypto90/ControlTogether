@@ -4,8 +4,18 @@
 #include <exception.h>
 #include <settings.h>
 
+#include <coplay/gamecomputer.h>
+
+#include <QDateTime>
+#include <QHostAddress>
+#include <QNetworkInterface>
+#include <QPointer>
 #include <QSocketNotifier>
 #include <QTimer>
+
+#include <algorithm>
+#include <map>
+#include <thread>
 
 #include <cerrno>
 #include <cstring>
@@ -337,6 +347,28 @@ DiscoveryManager::~DiscoveryManager()
 
 void DiscoveryManager::SetActive(bool active)
 {
+	// Game computers have a search of their own, every few seconds (docs/game-computer.md)
+	if(!gc_timer)
+	{
+		gc_timer = new QTimer(this);
+		gc_timer->setInterval(3000);
+		connect(gc_timer, &QTimer::timeout, this, &DiscoveryManager::SearchGameComputers);
+	}
+	if(active && !gc_timer->isActive())
+	{
+		gc_timer->start();
+		QTimer::singleShot(0, this, &DiscoveryManager::SearchGameComputers);
+	}
+	else if(!active && gc_timer->isActive())
+	{
+		gc_timer->stop();
+		if(!game_computers.isEmpty())
+		{
+			game_computers.clear();
+			emit HostsUpdated();
+		}
+	}
+
 	if(service_active == active && service_active_ipv6 == active)
 		return;
 
@@ -742,4 +774,170 @@ static void DiscoveryServiceHostsManualCallback(ChiakiDiscoveryHost *hosts, size
 	if(s->discovered)
 		s->discovery_host = CreateHostsList(hosts, hosts_count).at(0);
 	DiscoveryManagerPrivate::DiscoveryServiceManualHost(s->manager);
+}
+
+// ------------------------------------------------------------------ game computers
+
+/** A game computer that has not answered for this long is gone from the list. */
+static const qint64 kGameComputerGoneMs = 10000;
+
+void DiscoveryManager::SearchGameComputers()
+{
+	if(gc_searching.exchange(true))
+		return;
+	// Every network's broadcast address and the general one, and every address known by hand:
+	// a computer on another network (a VPN, a second router) answers only there
+	QStringList broadcasts;
+	for(const QNetworkInterface &iface : QNetworkInterface::allInterfaces())
+	{
+		const auto flags = iface.flags();
+		if(!(flags & QNetworkInterface::IsUp) || !(flags & QNetworkInterface::IsRunning) || (flags & QNetworkInterface::IsLoopBack))
+			continue;
+		for(const QNetworkAddressEntry &entry : iface.addressEntries())
+		{
+			if(entry.ip().protocol() == QAbstractSocket::IPv4Protocol && !entry.broadcast().isNull())
+				broadcasts.append(entry.broadcast().toString());
+		}
+	}
+	broadcasts.append(QStringLiteral("255.255.255.255"));
+	QList<QPair<QString, quint16>> known;
+	if(settings)
+	{
+		for(const QVariant &v : settings->GetGameComputers())
+		{
+			const QVariantMap m = v.toMap();
+			const QString address = m.value(QStringLiteral("address")).toString();
+			const int port = m.value(QStringLiteral("port")).toInt();
+			if(!address.isEmpty())
+				known.append({ address, static_cast<quint16>(port > 0 && port < 65536 ? port : coplay::kGameComputerPort) });
+		}
+		// A console added by address may as well be a game computer
+		for(const ManualHost &h : settings->GetManualHosts())
+			known.append({ h.GetHost(), coplay::kGameComputerPort });
+	}
+	QPointer<DiscoveryManager> self(this);
+	std::thread([self, broadcasts, known]() {
+		std::vector<coplay::Address> to;
+		for(const QString &b : broadcasts)
+		{
+			coplay::Address a;
+			if(coplay::ParseAddress(b.toStdString(), coplay::kGameComputerPort, a))
+				to.push_back(a);
+		}
+		// Which address that was asked for by name an answer came from ("steamdeck.local")
+		std::map<std::string, QString> asked;
+		for(const auto &k : known)
+		{
+			std::vector<coplay::Address> resolved;
+			if(coplay::Resolve(k.first.toStdString(), k.second, resolved, nullptr))
+			{
+				for(const coplay::Address &a : resolved)
+				{
+					if(std::find(to.begin(), to.end(), a) == to.end())
+						to.push_back(a);
+					std::string ip = a.ToString();
+					const size_t colon = ip.rfind(':');
+					if(colon != std::string::npos)
+						ip = ip.substr(0, colon);
+					if(ip.size() > 2 && ip.front() == '[')
+						ip = ip.substr(1, ip.size() - 2);
+					asked.emplace(ip, k.first);
+				}
+			}
+		}
+		const std::vector<coplay::GameComputerInfo> found = coplay::FindGameComputers(to, 800);
+		QList<QVariantMap> list;
+		const qint64 now = QDateTime::currentMSecsSinceEpoch();
+		for(const coplay::GameComputerInfo &info : found)
+		{
+			QVariantMap m;
+			m[QStringLiteral("id")] = QString::fromStdString(coplay::GameComputerIdToString(info.id));
+			m[QStringLiteral("name")] = QString::fromStdString(info.name);
+			m[QStringLiteral("kind")] = QString::fromStdString(info.kind);
+			m[QStringLiteral("system")] = QString::fromStdString(info.system);
+			m[QStringLiteral("address")] = QString::fromStdString(info.address);
+			m[QStringLiteral("port")] = info.port;
+			m[QStringLiteral("game")] = QString::fromStdString(info.game);
+			m[QStringLiteral("busy")] = info.busy;
+			m[QStringLiteral("busyWith")] = QString::fromStdString(info.busy_with);
+			m[QStringLiteral("version")] = QString::fromStdString(info.version);
+			m[QStringLiteral("seenMs")] = now;
+			const auto by_name = asked.find(info.address);
+			if(by_name != asked.end())
+				m[QStringLiteral("asked")] = by_name->second;
+			list.append(m);
+		}
+		if(self)
+			QMetaObject::invokeMethod(self, [self, list]() {
+				if(self)
+					self->GameComputersFound(list);
+			}, Qt::QueuedConnection);
+	}).detach();
+}
+
+void DiscoveryManager::GameComputersFound(const QList<QVariantMap> &found)
+{
+	gc_searching = false;
+	const qint64 now = QDateTime::currentMSecsSinceEpoch();
+	QList<QVariantMap> next;
+	for(const QVariantMap &f : found)
+		next.append(f);
+	// Not heard this time: kept for a while (a lost answer is no reason to vanish)
+	for(const QVariantMap &old : game_computers)
+	{
+		const QString id = old.value(QStringLiteral("id")).toString();
+		const bool again = std::any_of(next.begin(), next.end(), [&](const QVariantMap &n) { return n.value(QStringLiteral("id")) == id; });
+		if(!again && now - old.value(QStringLiteral("seenMs")).toLongLong() < kGameComputerGoneMs)
+			next.append(old);
+	}
+	auto same = [](const QList<QVariantMap> &a, const QList<QVariantMap> &b) {
+		if(a.size() != b.size())
+			return false;
+		for(const QVariantMap &x : a)
+		{
+			const auto it = std::find_if(b.begin(), b.end(), [&](const QVariantMap &y) { return y.value(QStringLiteral("id")) == x.value(QStringLiteral("id")); });
+			if(it == b.end())
+				return false;
+			QVariantMap xs = x, ys = *it;
+			xs.remove(QStringLiteral("seenMs"));
+			ys.remove(QStringLiteral("seenMs"));
+			if(xs != ys)
+				return false;
+		}
+		return true;
+	};
+	const bool changed = !same(next, game_computers);
+	game_computers = next;
+	// A paired one keeps where it was found last, its name and its kind, for reaching it again
+	if(settings)
+	{
+		QVariantList stored = settings->GetGameComputers();
+		bool updated = false;
+		for(QVariant &v : stored)
+		{
+			QVariantMap m = v.toMap();
+			for(const QVariantMap &f : found)
+			{
+				if(f.value(QStringLiteral("id")) != m.value(QStringLiteral("id")))
+					continue;
+				for(const char *key : { "address", "port", "name", "kind", "system" })
+				{
+					const QString k = QString::fromLatin1(key);
+					// One added by hand keeps the address it was given
+					if(k == QLatin1String("address") && m.value(QStringLiteral("manual")).toBool())
+						continue;
+					if(m.value(k) != f.value(k))
+					{
+						m[k] = f.value(k);
+						updated = true;
+					}
+				}
+			}
+			v = m;
+		}
+		if(updated)
+			settings->SetGameComputers(stored);
+	}
+	if(changed)
+		emit HostsUpdated();
 }

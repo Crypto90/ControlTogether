@@ -1,0 +1,535 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+
+#ifndef COPLAY_GAMECOMPUTER_H
+#define COPLAY_GAMECOMPUTER_H
+
+/*
+ * A game computer (docs/game-computer.md): a computer that runs psrpt-host, the app's "This
+ * computer" game source without the app, and lets a paired app play on it as on a console.
+ * The app takes its picture and sound, passes them on to its guests like a console's, and
+ * sends every player's controller back (player 1 the app's own, 2 to 4 its guests).
+ *
+ * Everything goes over one UDP port (kGameComputerPort) of the game computer.
+ *
+ * Finding it, the way a PS5 is found: the app sends the text
+ *
+ *     SRCH * HTTP/1.1
+ *     device-discovery-protocol-version:PSRPT-GC-1
+ *
+ * to the network's broadcast address (or to an address added by hand), and the game computer
+ * answers with "HTTP/1.1 200 Ok" and lines of "key:value" (GameComputerInfo). Nothing secret
+ * is in it.
+ *
+ * Pairing, once per app, with the PIN the game computer shows (a notification on its screen,
+ * or `psrpt-host pair` in a terminal). The PIN never travels: both sides run CPace, a
+ * password-authenticated key exchange on X25519 (the generator is a point derived from the PIN,
+ * the session id and both ids). Whoever does not know the PIN learns nothing from listening,
+ * and an attacker in the middle gets one guess per PIN try (the game computer allows a few).
+ *
+ *     PairAsk      app -> gc, plain: please show a PIN (app id, app name)
+ *     PairWait     gc -> app, plain: a PIN is up (shown on the screen or not, seconds left)
+ *     PairStart    app -> gc, plain: session id, app id, app name, Ya
+ *     PairReply    gc -> app, plain: session id, Yb, the game computer's proof
+ *     PairRefuse   gc -> app, plain: session id, why (no PIN up, no tries left)
+ *     PairConfirm  app -> gc, plain: session id, the app's proof
+ *     PairDone     gc -> app, plain: session id, its name, kind and id, a proof over them
+ *
+ * The pair key both keep comes out of the exchange; it never travels either.
+ *
+ * Playing: a Hello sealed with a key from the pair key (after the app's id in the clear, so
+ * that the game computer knows which key), answered by a Welcome (or Waiting while it starts
+ * the picture, or Reject), then the session's own keys from the pair key and both nonces, as
+ * in protocol.h. The picture travels in the fragments of co-play's video (video.h, with the
+ * same Nack and key frame requests), the sound as Opus frames.
+ */
+
+#include <array>
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "crypto.h"
+#include "protocol.h"
+#include "socket.h"
+#include "video.h"
+
+namespace coplay {
+
+constexpr uint16_t kGameComputerPort = 9413;
+/** The version of this protocol, in the discovery text and in every binary packet. */
+constexpr uint8_t kGameComputerVersion = 1;
+constexpr const char *kGameComputerDiscoveryVersion = "PSRPT-GC-1";
+/** Players a game computer has controllers for: the app's own and three guests. */
+constexpr size_t kGameComputerMaxPads = 4;
+constexpr size_t kGameComputerIdSize = 16;
+using GameComputerId = std::array<uint8_t, kGameComputerIdSize>;
+/** Digits of a pairing PIN. */
+constexpr size_t kGameComputerPinDigits = 8;
+
+enum class GcPacket : uint8_t
+{
+	PairAsk = 0x80,
+	PairWait = 0x81,
+	PairStart = 0x82,
+	PairReply = 0x83,
+	PairConfirm = 0x84,
+	PairRefuse = 0x85,
+	PairDone = 0x86,
+
+	/** app -> gc: the app's id, then sealed with the hello key. */
+	Hello = 0x90,
+	/** app -> gc, like Hello: which windows and screens there are to share. */
+	TargetsAsk = 0x91,
+	/** gc -> app, sealed with the welcome key. */
+	Welcome = 0x92,
+	/** gc -> app, sealed with the welcome key: the Hello arrived, the picture is being started. */
+	Waiting = 0x93,
+	/** gc -> app: sealed with the welcome key; in the clear only NotPaired and Version. */
+	Reject = 0x94,
+	/** gc -> app, sealed with the welcome key: one window or screen each. */
+	Targets = 0x95,
+
+	// app -> gc, in a session
+	Pads = 0xA0,
+	Nack = 0xA1,
+	KeyframeRequest = 0xA2,
+	Ping = 0xA3,
+	Bye = 0xA4,
+
+	// gc -> app, in a session
+	Video = 0xB0,
+	Audio = 0xB1,
+	Status = 0xB2,
+	Pong = 0xB3,
+	GcBye = 0xB4,
+};
+
+enum class GcRejectReason : uint8_t
+{
+	/** The game computer does not know this app (any more): pair again. */
+	NotPaired = 1,
+	/** A different version of this protocol. */
+	Version = 2,
+	/** Another app plays on it now (the text names it). */
+	Busy = 3,
+	/** The picture could not be started (the text says why). */
+	CannotShare = 4,
+};
+
+enum class GcPairRefusal : uint8_t
+{
+	/** No PIN is up: ask for one first (PairAsk, or `psrpt-host pair` on the computer). */
+	NoPin = 1,
+	/** The PIN had its tries: a new one is needed. */
+	NoTriesLeft = 2,
+};
+
+enum class GcByeReason : uint8_t
+{
+	Quit = 0,
+	/** The game computer stops (the service ends, the computer goes to sleep). */
+	Stopped = 1,
+	/** The picture stopped for good (the shared window closed); the text says why. */
+	SharingEnded = 2,
+	/** This app was removed from the paired apps. */
+	Unpaired = 3,
+	/** Another app took over. */
+	TakenOver = 4,
+};
+
+/** What a game computer says about itself when it is looked for. */
+struct GameComputerInfo
+{
+	GameComputerId id{};
+	/** The computer's own name ("steamdeck"). */
+	std::string name;
+	/**
+	 * What kind of computer, for its picture: "steamdeck", "steammachine", "tower", "minipc",
+	 * "laptop", "macmini", "macbook", "imac", "macstudio", "pc" (unknown).
+	 */
+	std::string kind;
+	/** "linux", "windows", "macos". */
+	std::string system;
+	uint16_t port = kGameComputerPort;
+	/** The game it runs now, if it knows one. */
+	std::string game;
+	/** An app plays on it now. */
+	bool busy = false;
+	/** That app's name. */
+	std::string busy_with;
+	/** The app version of psrpt-host ("0.8.0"). */
+	std::string version;
+	/** Its address, as the answer came from (filled in by the finder). */
+	std::string address;
+};
+
+/** The discovery request, as text. */
+std::string GameComputerSearchText();
+bool IsGameComputerSearch(const uint8_t *data, size_t size);
+std::string GameComputerInfoText(const GameComputerInfo &info);
+bool ParseGameComputerInfo(const uint8_t *data, size_t size, GameComputerInfo &out);
+
+std::string GameComputerIdToString(const GameComputerId &id);
+bool GameComputerIdFromString(const std::string &text, GameComputerId &id);
+GameComputerId RandomGameComputerId();
+
+/** Something on the game computer whose picture can be shared (PcSource::Target in the app). */
+struct GameComputerTarget
+{
+	/** "" for the default (the whole main screen), else "window", "screen", "portal", "node", "test". */
+	std::string kind;
+	uint64_t handle = 0;
+	std::string title;
+	std::string app;
+	uint32_t pid = 0;
+	uint16_t width = 0;
+	uint16_t height = 0;
+	bool game = false;
+	bool xbox = false;
+	std::string token;
+};
+
+void WriteGameComputerTarget(ByteWriter &w, const GameComputerTarget &t);
+bool ReadGameComputerTarget(ByteReader &r, GameComputerTarget &t);
+
+// ------------------------------------------------------------------ pairing
+
+/** A PIN of kGameComputerPinDigits digits. */
+std::string RandomGameComputerPin();
+bool ValidGameComputerPin(const std::string &pin);
+
+/**
+ * One side of CPace on X25519 (draft-irtf-cfrg-cpace): the generator is the point that
+ * Elligator 2 maps a hash of the PIN and the ids to.
+ */
+struct GcPake
+{
+	Key scalar{};
+	Key own_public{};
+	Key generator{};
+
+	/** @return false if the generator is unusable (practically never) */
+	bool Start(const std::string &pin, const std::array<uint8_t, 16> &sid, const GameComputerId &app_id,
+			const GameComputerId &host_id);
+	/** The shared secret from the other side's public value; false if that value is unusable. */
+	bool Finish(const Key &other_public, Key &shared) const;
+};
+
+/** Elligator 2 on Curve25519 (RFC 9380, map_to_curve_elligator2_curve25519): the u-coordinate for 32 bytes. */
+bool GcElligator2(const uint8_t in[32], Key &u);
+
+/** What both sides derive from the CPace secret: their proofs and the pair key. */
+struct GcPairKeys
+{
+	Key confirm{};
+	Key pair{};
+	std::array<uint8_t, 32> transcript{};
+};
+
+GcPairKeys DeriveGcPairKeys(const Key &shared, const std::array<uint8_t, 16> &sid, const GameComputerId &app_id,
+		const GameComputerId &host_id, const Key &app_public, const Key &host_public);
+/** HMAC-SHA256 of a label, the transcript and `extra`, with the confirm key. */
+std::array<uint8_t, 32> GcProof(const GcPairKeys &keys, const std::string &label, const std::vector<uint8_t> &extra = {});
+bool SameBytes(const uint8_t *a, const uint8_t *b, size_t size);
+
+Key DeriveGcHelloKey(const Key &pair_key);
+Key DeriveGcWelcomeKey(const Key &pair_key);
+SessionKeys DeriveGcSessionKeys(const Key &pair_key, const HandshakeNonce &app_nonce, const HandshakeNonce &gc_nonce);
+
+// ------------------------------------------------------------------ the session's messages
+
+struct GcHello
+{
+	HandshakeNonce nonce{};
+	std::string app_name;
+	std::string app_version;
+	GameComputerTarget target;
+	/** The picture's height (its width follows the shape), frames a second, bit rate (0: its own choice). */
+	uint16_t height = 1080;
+	uint8_t fps = 60;
+	uint32_t kbps = 0;
+	/** Controllers to plug in (1 to kGameComputerMaxPads); 0: watch only. */
+	uint8_t pads = 1;
+	/** Take over from another app that plays on it now. */
+	bool take_over = false;
+};
+
+void WriteGcHello(ByteWriter &w, const GcHello &h);
+bool ReadGcHello(ByteReader &r, GcHello &h);
+
+/** What the game computer tells the app now and then, and in its Welcome. */
+struct GcStatus
+{
+	uint16_t width = 0;
+	uint16_t height = 0;
+	uint8_t fps = 0;
+	/** The window or screen shared. */
+	std::string title;
+	/** The game, if found. */
+	std::string game;
+	/** How many controllers are plugged in for the players; 0 with the reason below. */
+	uint8_t pads = 0;
+	/** Why there are no controllers (a driver missing, no access to uinput), in words. */
+	std::string pads_problem;
+	std::string encoder;
+	/** Whether the sound is the game's alone, or everything but this. */
+	std::string sound;
+	/** What each controller's motors do now (0..255), left and right. */
+	std::array<uint8_t, kGameComputerMaxPads> rumble_left{};
+	std::array<uint8_t, kGameComputerMaxPads> rumble_right{};
+};
+
+void WriteGcStatus(ByteWriter &w, const GcStatus &s);
+bool ReadGcStatus(ByteReader &r, GcStatus &s);
+
+struct GcWelcome
+{
+	HandshakeNonce app_nonce{};
+	HandshakeNonce gc_nonce{};
+	uint32_t conn_id = 0;
+	VideoCodec codec = VideoCodec::H264;
+	AudioHeader audio;
+	GcStatus status;
+	/** The game computer itself, as it is found (for an app that added it by hand). */
+	GameComputerId id{};
+	std::string name;
+	std::string kind;
+};
+
+void WriteGcWelcome(ByteWriter &w, const GcWelcome &p);
+bool ReadGcWelcome(ByteReader &r, GcWelcome &p);
+
+/**
+ * The datagram that carries a Hello or a TargetsAsk: type, version, the app's id in the clear,
+ * then a handshake packet sealed with the hello key.
+ */
+bool SealGcHandshake(GcPacket type, const GameComputerId &app_id, const Key &hello_key, const std::vector<uint8_t> &payload,
+		std::vector<uint8_t> &out);
+/** Reads the app's id of such a datagram; then OpenGcHandshake() with that app's key. */
+bool PeekGcHandshake(const uint8_t *data, size_t size, GcPacket &type, uint8_t &version, GameComputerId &app_id);
+bool OpenGcHandshake(const Key &hello_key, const uint8_t *data, size_t size, std::vector<uint8_t> &payload);
+
+// ------------------------------------------------------------------ the game computer's side
+
+/** What the service keeps about one paired app. */
+struct GcPairedApp
+{
+	GameComputerId id{};
+	std::string name;
+	Key key{};
+};
+
+struct GameComputerServerConfig
+{
+	uint16_t port = kGameComputerPort;
+	/** What it answers to a search; id, name, kind and system stay, game and busy are filled in. */
+	GameComputerInfo info;
+	/** The paired app with this id, if there is one. Called on the network thread. */
+	std::function<bool(const GameComputerId &app, GcPairedApp &out)> find_app;
+	/**
+	 * An app asks to pair: show a PIN (opening one if none is up). Returns whether it was shown
+	 * on the screen, and how many seconds it has left (0: none could be opened).
+	 */
+	std::function<void(const std::string &app_name, bool &shown, uint32_t &seconds_left)> open_pin;
+	/**
+	 * The PIN that is up, taking one of its tries; false if none is up. `no_tries` says that
+	 * one was up but has used all of them.
+	 */
+	std::function<bool(std::string &pin, bool &no_tries)> take_pin_try;
+	/** An app has paired: keep it. The PIN is used up. */
+	std::function<void(const GcPairedApp &app)> on_paired;
+	/** The windows and screens there are to share. */
+	std::function<std::vector<GameComputerTarget>()> list_targets;
+	/**
+	 * A paired app wants to play: start the picture, then call AcceptSession() or RejectSession()
+	 * (from any thread). Until then the app hears that it is waiting.
+	 */
+	std::function<void(const GcPairedApp &app, const GcHello &hello)> on_session_request;
+	/** The players' controllers (one per plugged controller, the app's own first). */
+	std::function<void(const std::vector<PadState> &pads)> on_pads;
+	/** A key frame, for the app to start decoding again. */
+	std::function<void()> on_keyframe_request;
+	/** The session ended (the app left, went quiet, or another took over). */
+	std::function<void(const std::string &why)> on_session_end;
+	std::function<void(const std::string &line)> on_log;
+	/** The app counts as gone after this long without a packet. */
+	uint32_t app_timeout_ms = 6000;
+	/** Simulated loss of what it sends, for the tests. */
+	double simulated_loss = 0.0;
+};
+
+class GameComputerServer
+{
+	public:
+		explicit GameComputerServer(const GameComputerServerConfig &config);
+		~GameComputerServer();
+		GameComputerServer(const GameComputerServer &) = delete;
+		GameComputerServer &operator=(const GameComputerServer &) = delete;
+
+		bool Start(std::string *error);
+		void Stop();
+		uint16_t Port() const;
+
+		/** The game it runs now, for the search answers. */
+		void SetGame(const std::string &game);
+
+		/**
+		 * The session asked for (on_session_request) can start: this is what it gets. False if
+		 * nobody waits for it any more (the app gave up): then stop what was started for it.
+		 */
+		bool AcceptSession(const GcStatus &status, const AudioHeader &audio);
+		void RejectSession(GcRejectReason reason, const std::string &text);
+		/** Ends the session, telling the app why. */
+		void EndSession(GcByeReason reason, const std::string &text);
+		bool InSession() const;
+		/** The app that plays now (empty if none). */
+		std::string SessionAppName() const;
+
+		/** One access unit, Annex B. From any thread. */
+		void PushVideo(const uint8_t *data, size_t size);
+		/** One Opus frame. From any thread. */
+		void PushAudio(const uint8_t *data, size_t size);
+		/** What the game makes controller `pad` do (0..255). From any thread. */
+		void SetRumble(size_t pad, uint8_t left, uint8_t right);
+		/** The picture's size, the game, the controllers: sent to the app now and every second. */
+		void SetStatus(const GcStatus &status);
+		/** A paired app was removed: if it is the one playing, its session ends. */
+		void Unpaired(const GameComputerId &app);
+
+		struct Stats
+		{
+			uint64_t video_frames = 0;
+			uint64_t video_fragments = 0;
+			uint64_t retransmitted = 0;
+			uint64_t audio_frames = 0;
+			uint64_t keyframe_requests = 0;
+			uint64_t pads_packets = 0;
+		};
+		Stats GetStats() const;
+
+	private:
+		struct Private;
+		std::unique_ptr<Private> d;
+};
+
+// ------------------------------------------------------------------ the app's side
+
+/**
+ * Asks the given addresses (broadcast addresses too: the app lists its networks' own) who is a
+ * game computer, for `timeout_ms`. Answers from the same game computer under several addresses
+ * count once (the first).
+ */
+std::vector<GameComputerInfo> FindGameComputers(const std::vector<Address> &to, uint32_t timeout_ms);
+
+struct GcPinAsk
+{
+	bool answered = false;
+	bool shown = false;
+	uint32_t seconds_left = 0;
+};
+
+/** Asks the game computer to show a PIN (PairAsk). */
+GcPinAsk AskGameComputerForPin(const Address &to, const GameComputerId &app_id, const std::string &app_name,
+		uint32_t timeout_ms);
+
+enum class GcPairResult
+{
+	Paired,
+	WrongPin,
+	NoPin,
+	NoTriesLeft,
+	NoAnswer,
+	Failed
+};
+
+struct GcPairOutcome
+{
+	GcPairResult result = GcPairResult::Failed;
+	Key key{};
+	/** The game computer, as it says in PairDone. */
+	GameComputerId host_id{};
+	std::string name;
+	std::string kind;
+};
+
+/** Pairs with the PIN the game computer shows. `host_id` as it was found. */
+GcPairOutcome PairWithGameComputer(const Address &to, const GameComputerId &app_id, const std::string &app_name,
+		const GameComputerId &host_id, const std::string &pin, uint32_t timeout_ms);
+
+/** The windows and screens a paired game computer can share; false without an answer. */
+bool ListGameComputerTargets(const Address &to, const GameComputerId &app_id, const Key &pair_key,
+		std::vector<GameComputerTarget> &out, uint32_t timeout_ms, std::string *error);
+
+struct GameComputerClientConfig
+{
+	Address address;
+	GameComputerId app_id{};
+	Key pair_key{};
+	GcHello hello;
+	/** How long to wait for the Welcome (a computer may first ask its user what to share). */
+	uint32_t connect_timeout_ms = 90000;
+	/** Gives up when it does not even hear a Waiting for this long. */
+	uint32_t first_answer_timeout_ms = 4000;
+	uint32_t timeout_ms = 6000;
+	FrameAssembler::Config assembler;
+};
+
+enum class GcEnd
+{
+	/** The game computer ended it (GcByeReason in the text's place, see `bye`). */
+	Bye,
+	/** Nothing arrived for a while. */
+	Timeout,
+};
+
+struct GameComputerClientCallbacks
+{
+	/** One whole frame, in order (FrameAssembler), from the network thread. */
+	std::function<void(const AssembledFrame &frame)> on_video;
+	/** One Opus frame. */
+	std::function<void(const uint8_t *data, size_t size)> on_audio;
+	/** The picture's size changed, the game, the controllers, the motors. */
+	std::function<void(const GcStatus &status)> on_status;
+	std::function<void(GcEnd end, GcByeReason bye, const std::string &text)> on_end;
+};
+
+class GameComputerClient
+{
+	public:
+		explicit GameComputerClient(const GameComputerClientConfig &config);
+		~GameComputerClient();
+		GameComputerClient(const GameComputerClient &) = delete;
+		GameComputerClient &operator=(const GameComputerClient &) = delete;
+
+		/**
+		 * The handshake; blocks until the Welcome, a Reject or the time is up. `on_waiting` is
+		 * called once when the game computer says it is starting the picture.
+		 */
+		bool Connect(std::string *error, GcRejectReason *reject = nullptr, std::function<void()> on_waiting = {});
+		void CancelConnect();
+		const GcWelcome &Welcome() const;
+		void Start(const GameComputerClientCallbacks &callbacks);
+		void Stop();
+
+		/** Every player's controller, the app's own first; sent at once and again regularly. */
+		void SetPads(const std::vector<PadState> &pads);
+		/** Asks for a key frame (a guest starts decoding). */
+		void RequestKeyframe();
+		uint32_t RttMs() const;
+		FrameAssembler::Stats VideoStats() const;
+
+	private:
+		struct Private;
+		std::unique_ptr<Private> d;
+};
+
+} // namespace coplay
+
+#endif // COPLAY_GAMECOMPUTER_H

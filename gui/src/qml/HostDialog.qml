@@ -28,7 +28,8 @@ DialogView {
         for (let i = 0; i < Chiaki.hosts.length; ++i) {
             const h = Chiaki.hosts[i];
             if (h.display && h.registered)
-                list.push({ index: i, name: h.name, discovered: h.discovered, state: h.state, app: h.app || "", titleId: h.titleId || "", psn: !!h.duid, ps5: !!h.ps5 });
+                list.push({ index: i, name: h.name, discovered: h.discovered, state: h.state, app: h.app || "", titleId: h.titleId || "", psn: !!h.duid, ps5: !!h.ps5,
+                            gc: !!h.gameComputer, gcId: h.gcId || "", kind: h.kind || "", busyWith: h.busyWith || "", target: h.target || {} });
         }
         return list;
     }
@@ -38,6 +39,8 @@ DialogView {
     /** No game: voice, webcams and chat only, to meet before playing or to talk while each plays their own. */
     readonly property bool talkChosen: consoleChoice > consoles.length
     readonly property var chosen: consoleChoice < consoles.length ? consoles[consoleChoice] : null
+    /** A game computer (docs/game-computer.md): its game takes several controllers, as one on this computer. */
+    readonly property bool gcChosen: !!chosen && chosen.gc
 
     // This computer as the game source: a window or a screen of it (pcsource.h)
     /** Why this computer cannot share a game; empty if it can. */
@@ -142,10 +145,10 @@ DialogView {
     /** What each way of controlling means, under the choice. */
     readonly property var controlHints: [qsTr("Everybody's buttons count at the same time."), qsTr("Whoever moves takes over; the others rest."), qsTr("Your friends watch."), qsTr("Every player is a player of their own: you 1, your friends 2, 3 and 4. For games with local multiplayer.")]
     /** Each their own controller only for a game on this computer: a console takes one. */
-    readonly property int mixMode: !pcChosen && Chiaki.settings.coplayMixMode === 3 ? 0 : Chiaki.settings.coplayMixMode
+    readonly property int mixMode: !pcChosen && !gcChosen && Chiaki.settings.coplayMixMode === 3 ? 0 : Chiaki.settings.coplayMixMode
     readonly property string controlName: controlNames[mixMode] || controlNames[0]
     /** What the game runs on, as the room list says it. */
-    readonly property string consoleName: talkChosen ? "" : pcChosen ? (pcTarget && pcTarget.xbox ? "Xbox" : qsTr("PC")) : chosen ? (chosen.ps5 ? "PS5" : "PS4") : ""
+    readonly property string consoleName: talkChosen ? "" : pcChosen ? (pcTarget && pcTarget.xbox ? "Xbox" : qsTr("PC")) : gcChosen ? qsTr("PC") : chosen ? (chosen.ps5 ? "PS5" : "PS4") : ""
     readonly property string guestsText: qsTr("%1 players").arg(Chiaki.settings.coplayMaxGuests + 1)
 
     /** One line about what Start is about to start. */
@@ -169,6 +172,13 @@ DialogView {
     function consoleLine(c) {
         if (!c)
             return "";
+        if (c.gc) {
+            if (c.state === "busy")
+                return c.busyWith ? qsTr("%1 plays on it now").arg(c.busyWith) : qsTr("In use by another app");
+            if (c.state !== "ready")
+                return qsTr("Game computer · not found right now");
+            return c.app ? qsTr("Game computer · running %1").arg(c.app) : qsTr("Game computer · ready");
+        }
         if (c.state === "standby")
             return qsTr("Rest mode · woken up when you start");
         if (c.app)
@@ -565,7 +575,7 @@ DialogView {
                                 wrapMode: Text.WordWrap
                                 color: "#fbd98c"
                                 font.pixelSize: 14
-                                text: qsTr("No registered console yet. Add yours on the start page first (\"Add console\"), or share a game on this computer.")
+                                text: qsTr("No registered console or paired game computer yet. Add yours on the start page first (\"Add console\"), or share a game on this computer.")
                             }
 
                             GridLayout {
@@ -592,9 +602,21 @@ DialogView {
                                         onClicked: dialog.consoleChoice = index
 
                                         ConsoleGlyph {
+                                            visible: !consoleCard.modelData.gc
                                             resting: consoleCard.modelData.state === "standby"
                                             light: consoleCard.modelData.state === "standby" ? C.Theme.wait
                                                  : consoleCard.awake ? C.Theme.good : C.Theme.textDim
+                                        }
+
+                                        // A game computer: its own drawing, as on the start page
+                                        Image {
+                                            visible: consoleCard.modelData.gc
+                                            width: 34
+                                            height: 34
+                                            fillMode: Image.PreserveAspectFit
+                                            source: visible ? "image://svg/gc-" + (consoleCard.modelData.kind || "tower")
+                                                              + (consoleCard.awake ? "#light_on" : consoleCard.modelData.state === "busy" ? "#light_standby" : "#light_off") : ""
+                                            sourceSize: Qt.size(68, 68)
                                         }
                                     }
                                 }
@@ -893,11 +915,35 @@ DialogView {
                                 }
                             }
 
+                            // A game computer: what it shares, changed on a page of its own (as from its card)
+                            RowLayout {
+                                Layout.fillWidth: true
+                                visible: dialog.gcChosen
+                                spacing: 12
+
+                                Label {
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.WordWrap
+                                    color: C.Theme.textSoft
+                                    font.pixelSize: 13
+                                    text: dialog.gcChosen && dialog.chosen.target && dialog.chosen.target.kind
+                                          ? qsTr("It shares “%1”.").arg(dialog.chosen.target.title)
+                                          : qsTr("It shares its whole screen, as a console does.")
+                                }
+
+                                C.PillButton {
+                                    small: true
+                                    kind: "ghost"
+                                    text: qsTr("What it shares…")
+                                    onClicked: root.showGameComputerShareDialog(dialog.chosen.gcId, dialog.chosen.name, dialog.chosen.target)
+                                }
+                            }
+
                             // A console whose HDMI goes through a capture card: friends get the card's
                             // picture and sound, their controllers still reach the console
                             ColumnLayout {
                                 Layout.fillWidth: true
-                                visible: !dialog.pcChosen && !!dialog.chosen
+                                visible: !dialog.pcChosen && !!dialog.chosen && !dialog.gcChosen
                                 spacing: 8
 
                                 C.ToggleRow {
@@ -1328,7 +1374,7 @@ DialogView {
 
                                         C.Segmented {
                                             Layout.fillWidth: true
-                                            model: dialog.pcChosen ? [qsTr("Together"), qsTr("One at a time"), qsTr("Only me"), qsTr("Each their own")]
+                                            model: dialog.pcChosen || dialog.gcChosen ? [qsTr("Together"), qsTr("One at a time"), qsTr("Only me"), qsTr("Each their own")]
                                                                    : [qsTr("Together"), qsTr("One at a time"), qsTr("Only me")]
                                             currentIndex: dialog.mixMode
                                             onActivated: (index) => Chiaki.settings.coplayMixMode = index

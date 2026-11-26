@@ -271,7 +271,7 @@ void QmlBackend::updateFriendsActivity()
     if (game.isEmpty())
         game = session->GetCoPlayRoomGame();
     if (session->IsPcSource())
-        console = tr("this computer");
+        console = session->IsGameComputer() ? session->GetGameComputerName() : tr("this computer");
 
     QString activity;
     QVariantMap room;

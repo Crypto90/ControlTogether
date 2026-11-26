@@ -22,6 +22,7 @@ int main(int argc, char *argv[]) { return real_main(argc, argv); }
 #include <qmlbackend.h>
 #include <tray.h>
 #include <autostart.h>
+#include <pinoverlay.h>
 #include <QSettings>
 #include <QTimer>
 #include <QApplication>
@@ -39,7 +40,15 @@ int main(int argc, char *argv[]) { return real_main(argc, argv); }
 #include <string.h>
 #ifndef _WIN32
 #include <signal.h>
+#include <unistd.h>
+#include <climits>
+#include <cstdlib>
 #endif
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
+#include <string>
+#include <vector>
 
 #ifdef CHIAKI_HAVE_WEBENGINE
 #include <QtWebEngineQuick>
@@ -146,8 +155,49 @@ static void ImportChiakiSettings()
 	own.sync();
 }
 
+#ifndef _WIN32
+/**
+ * A game computer (docs/game-computer.md): "PSRemotePlayTogether psrpt-host ..." runs the
+ * psrpt-host program that sits next to this one: inside an AppImage nothing else can reach it.
+ * (On Windows psrpt-host.exe is started directly, from the app's folder.)
+ */
+static int RunGameComputerService(int argc, char *argv[])
+{
+	std::string own;
+#if defined(__APPLE__)
+	char buf[PATH_MAX] = {};
+	uint32_t size = sizeof(buf);
+	if(_NSGetExecutablePath(buf, &size) == 0)
+		own = buf;
+#else
+	char buf[PATH_MAX] = {};
+	const ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
+	if(n > 0)
+		own.assign(buf, static_cast<size_t>(n));
+#endif
+	if(own.empty())
+		own = argv[0];
+	const std::string path = own.substr(0, own.find_last_of('/') + 1) + "psrpt-host";
+	std::vector<char *> args;
+	args.push_back(const_cast<char *>(path.c_str()));
+	for(int i = 2; i < argc; i++)
+		args.push_back(argv[i]);
+	args.push_back(nullptr);
+	execv(path.c_str(), args.data());
+	fprintf(stderr, "psrpt-host is not next to this program (%s)\n", path.c_str());
+	return 1;
+}
+#endif
+
 int real_main(int argc, char *argv[])
 {
+#ifndef _WIN32
+	if(argc >= 2 && strcmp(argv[1], "psrpt-host") == 0)
+		return RunGameComputerService(argc, argv);
+#endif
+	// A game computer's PIN over Steam's Game Mode, for psrpt-host (pinoverlay.h)
+	if(argc >= 2 && strcmp(argv[1], kPinOverlayArgument) == 0)
+		return RunPinOverlay(argc, argv);
 #ifndef _WIN32
 	// A send on a connection that is gone or that a firewall (LuLu) blocks raises SIGPIPE,
 	// which would end the app; ignored, the send just fails with EPIPE and says so

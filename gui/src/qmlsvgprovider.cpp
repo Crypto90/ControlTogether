@@ -1,5 +1,6 @@
 #include "qmlsvgprovider.h"
 
+#include <QFile>
 #include <QPainter>
 #include <QSvgRenderer>
 
@@ -21,6 +22,13 @@ QImage QmlSvgProvider::requestImage(const QString &id, QSize *size, const QSize 
         return drawConsoleImage(":/icons/console-ps4.svg", element_variant, size, requested_size);
     else if (element_name == "console-ps5")
         return drawConsoleImage(":/icons/console-ps5.svg", element_variant, size, requested_size);
+    // A game computer by its kind (docs/game-computer.md); a kind without a drawing is a PC
+    else if (element_name.startsWith(QLatin1String("gc-"))) {
+        QString file = QStringLiteral(":/icons/%1.svg").arg(element_name);
+        if (!QFile::exists(file))
+            file = QStringLiteral(":/icons/gc-tower.svg");
+        return drawConsoleImage(file, element_variant, size, requested_size);
+    }
     else if (element_name == "button-ps")
         return drawButtonImage(":/icons/buttons-ps.svg", element_variant, size, requested_size);
     else if (element_name == "button-deck")

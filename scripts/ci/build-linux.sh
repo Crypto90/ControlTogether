@@ -58,6 +58,8 @@ echo "== Local automation tests"
 build_appimage/gui/automation-test
 echo "== Look pack tests"
 build_appimage/gui/scenepacks-test
+echo "== What a game computer keeps"
+build_appimage/gui/hoststore-test
 echo "== Opening the ports on the router (the parts without a router)"
 build_appimage/gui/coplayupnp-test
 
@@ -103,6 +105,9 @@ if [ "$status" -ne 0 ]; then
 	) || true
 	exit "$status"
 fi
+# A game computer's service (docs/game-computer.md), started the way its user unit starts it
+HOME="$SMOKE_HOME" XDG_CONFIG_HOME="$SMOKE_HOME/.config" PSRPT_HOST_DIR="$SMOKE_HOME/psrpt-host" \
+	"$OUT_PATH" --appimage-extract-and-run psrpt-host --version
 rm -rf "$SMOKE_HOME"
 
 ( cd dist && sha256sum "$(basename "$OUT")" > "$(basename "$OUT").sha256" )

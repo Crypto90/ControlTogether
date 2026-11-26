@@ -239,6 +239,18 @@ public:
     Q_INVOKABLE void connectToHost(int index, QString nickname = QString());
     /** Host: a session friends join, as set up on the Host page. */
     Q_INVOKABLE void hostConsole(int index, QString nickname = QString());
+    // Game computers (docs/game-computer.md, qmlbackend_gc.cpp): among the consoles in hosts,
+    // with gameComputer, gcId, kind, paired; played on with connectToHost and hostConsole
+    /** Asks it to show a PIN; then gameComputerPinShown, or gameComputerPairFailed. */
+    Q_INVOKABLE void pairGameComputer(const QString &id);
+    /** Pairs with the PIN it shows; then gameComputerPaired, or gameComputerPairFailed. */
+    Q_INVOKABLE void submitGameComputerPin(const QString &id, const QString &pin);
+    /** Takes it out of the list, pairing and all; it shows up again while it runs on this network. */
+    Q_INVOKABLE void forgetGameComputer(const QString &id);
+    /** Asks what it can share; then gameComputerTargets. */
+    Q_INVOKABLE void requestGameComputerTargets(const QString &id);
+    /** What it shares from now on: one of its windows or screens, or an empty map for its whole screen. */
+    Q_INVOKABLE void setGameComputerTarget(const QString &id, const QVariantMap &target);
     // This computer as the game source (pcsource.h)
     /** The windows and screens that can be shared, as PcSource::Target::ToMap(). */
     Q_INVOKABLE QVariantList pcTargets() const;
@@ -401,12 +413,28 @@ signals:
     void sessionPinDialogRequested();
     void sessionStopDialogRequested();
     void registDialogRequested(const QString &host, bool ps5, const QString &duid);
+    /** A game computer shows a PIN now (on its screen when `on_screen`), for `seconds`. */
+    void gameComputerPinShown(const QString &id, const QString &name, bool on_screen, int seconds);
+    void gameComputerPaired(const QString &id, const QString &name);
+    void gameComputerPairFailed(const QString &id, const QString &message);
+    /** What it can share (as PcSource::Target::ToMap()), or why there is no list. */
+    void gameComputerTargets(const QString &id, const QVariantList &targets, const QString &error);
     void psnLoginAccountIdDone(const QString &accountId);
     void psnLoginAccountIdError(const QString &error);
 
 private:
     /** Starts a session with this console; shared if the last start was Host (coplay/host_enabled). */
     void startConsole(int index, QString nickname = QString());
+    // Game computers (qmlbackend_gc.cpp)
+    QVariantList gameComputerHosts() const;
+    /** The game computer at this place of hosts(): its id, else empty (a console). */
+    QString gameComputerAt(int index) const;
+    QVariantMap gameComputerEntry(const QString &id) const;
+    /** Whether a game computer answered from this address (a "console" added by address is one). */
+    bool isGameComputerAddress(const QString &address) const;
+    QString gameComputerAppName() const;
+    void startGameComputer(const QString &id);
+    void gameComputerNotPaired(const QString &id);
     /** Host: shares what was found (and, on Linux, what the system's screen sharing gave). */
     void startThisComputer(const PcSource::Target &target, std::shared_ptr<PcPortal> portal, int portal_fd, quint32 portal_node);
     /** Linux: the system is asking which window or screen. */

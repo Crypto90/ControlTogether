@@ -10,6 +10,8 @@
 #include <virtualpads.h>
 #include <keymouse.h>
 
+#include <coplay/gamecomputer.h>
+
 #include <chiaki/base64.h>
 #include <chiaki/streamconnection.h>
 #include <chiaki/remote/holepunch.h>
@@ -473,6 +475,20 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 		pc_width = static_cast<int>(connect_info.video_profile.width);
 		pc_height = static_cast<int>(connect_info.video_profile.height);
 		pc_fps = static_cast<int>(connect_info.video_profile.max_fps);
+		// A game computer: the game runs there, this computer shows and plays it like a console's
+		gc_remote = connect_info.gc_remote;
+		if(gc_remote)
+		{
+			gc_address = connect_info.gc_address;
+			gc_port = connect_info.gc_port;
+			gc_id = connect_info.gc_id;
+			gc_app_id = connect_info.gc_app_id;
+			gc_key = connect_info.gc_key;
+			gc_name = connect_info.gc_name;
+			gc_kind = connect_info.gc_kind;
+			// Mouse and keyboard reach a game on this computer only
+			pc_key_mouse = false;
+		}
 	}
 	CoPlayInit(connect_info);
 	connected = false;
@@ -593,9 +609,15 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	}
 	else
 		chiaki_connect_info.audio_video_disabled = connect_info.audio_video_disabled;
-	// The host hears the game on this computer itself: its sound is for the guests only
-	if(pc_source)
+	// The host hears the game on this computer itself: its sound is for the guests only. A game
+	// computer's picture and sound are the host's too, as a console's (unless controller only)
+	if(pc_source && !gc_remote)
 		local_audio_off = true;
+	if(gc_remote)
+	{
+		local_video_off = console_video_off;
+		local_audio_off = console_audio_off;
+	}
 
 	dpad_touch_shortcut1 = connect_info.dpad_touch_shortcut1;
 	dpad_touch_shortcut2 = connect_info.dpad_touch_shortcut2;
@@ -3122,6 +3144,13 @@ bool StreamSession::RequestIDR()
 		return false; // the client asks the host on its own when it needs one
 	if(pc_source)
 	{
+		if(gc_remote)
+		{
+			if(!gc_client)
+				return false;
+			gc_client->RequestKeyframe();
+			return true;
+		}
 		if(!pc_capture)
 			return false;
 		pc_capture->RequestKeyframe();

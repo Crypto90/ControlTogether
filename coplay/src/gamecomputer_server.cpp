@@ -1,0 +1,854 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+
+// A game computer's side (gamecomputer.h): answers searches, pairs apps with the PIN it shows,
+// and lets one paired app at a time play: the picture and the sound out, the controllers in.
+
+#include <coplay/gamecomputer.h>
+
+#include <algorithm>
+#include <cstring>
+
+namespace coplay {
+
+namespace {
+
+/** A pairing in progress, by its session id. */
+struct Pairing
+{
+	GameComputerId app_id{};
+	std::string app_name;
+	Key app_public{};
+	std::vector<uint8_t> reply;
+	GcPairKeys keys;
+	/** PairDone, once the app's proof was right. */
+	std::vector<uint8_t> done;
+	uint64_t created_ms = 0;
+};
+
+enum class SessionPhase
+{
+	None,
+	/** The Hello arrived, the picture is being started (on_session_request). */
+	Starting,
+	Active
+};
+
+constexpr size_t kMaxPairings = 32;
+constexpr uint64_t kPairingLifeMs = 120000;
+constexpr uint64_t kStatusIntervalMs = 1000;
+
+} // namespace
+
+struct GameComputerServer::Private
+{
+	GameComputerServerConfig config;
+	UdpSocket socket;
+	std::thread thread;
+	std::atomic<bool> running{false};
+
+	std::mutex mutex;
+	std::string game; // with mutex
+	std::map<std::array<uint8_t, 16>, Pairing> pairings; // network thread only
+
+	// The session, with mutex
+	SessionPhase phase = SessionPhase::None;
+	GcPairedApp app;
+	GcHello hello;
+	Address app_address;
+	std::vector<uint8_t> welcome; // the sealed Welcome, sent again for a repeated Hello
+	SessionKeys keys;
+	uint32_t conn_id = 0;
+	uint64_t send_counter = 0;
+	ReplayWindow replay;
+	uint64_t last_heard_ms = 0;
+	uint64_t last_status_ms = 0;
+	GcStatus status;
+	FrameCache cache;
+	uint32_t frame_seq = 0;
+	uint32_t audio_seq = 0;
+	uint32_t last_pads_seq = 0;
+	Stats stats;
+
+	void Log(const std::string &line)
+	{
+		if(config.on_log)
+			config.on_log(line);
+	}
+
+	void Run();
+	void Handle(const uint8_t *data, size_t size, const Address &from);
+	void HandleSearch(const Address &from);
+	void HandlePairAsk(const uint8_t *data, size_t size, const Address &from);
+	void HandlePairStart(const uint8_t *data, size_t size, const Address &from);
+	void HandlePairConfirm(const uint8_t *data, size_t size, const Address &from);
+	void HandleHandshake(const uint8_t *data, size_t size, const Address &from);
+	void HandleSession(const uint8_t *data, size_t size, const Address &from);
+	void SendPlainReject(const Address &to, const GameComputerId &app_id, GcRejectReason reason, const std::string &text);
+	void SendSealedReject(const Address &to, const Key &pair_key, const HandshakeNonce &nonce, GcRejectReason reason,
+			const std::string &text);
+	void SendTargets(const Address &to, const Key &pair_key, const HandshakeNonce &nonce);
+	/** With mutex held. */
+	bool SendSessionLocked(GcPacket type, const std::vector<uint8_t> &payload);
+	void SendStatusLocked();
+	/** With mutex held: ends the session and says so (on_session_end after the lock is let go). */
+	std::string EndLocked(GcByeReason reason, const std::string &text, bool tell);
+	void Tick();
+};
+
+GameComputerServer::GameComputerServer(const GameComputerServerConfig &config) : d(new Private)
+{
+	d->config = config;
+}
+
+GameComputerServer::~GameComputerServer()
+{
+	Stop();
+}
+
+bool GameComputerServer::Start(std::string *error)
+{
+	if(d->running)
+		return true;
+	if(!d->socket.Bind(d->config.port, error))
+		return false;
+	if(d->config.simulated_loss > 0)
+		d->socket.SetSimulatedLoss(d->config.simulated_loss, 7);
+	d->running = true;
+	d->thread = std::thread([this]() { d->Run(); });
+	return true;
+}
+
+void GameComputerServer::Stop()
+{
+	if(!d->running)
+		return;
+	EndSession(GcByeReason::Stopped, std::string());
+	d->running = false;
+	if(d->thread.joinable())
+		d->thread.join();
+	d->socket.Close();
+}
+
+uint16_t GameComputerServer::Port() const
+{
+	return d->socket.LocalPort();
+}
+
+void GameComputerServer::SetGame(const std::string &game)
+{
+	std::lock_guard<std::mutex> lock(d->mutex);
+	d->game = game;
+}
+
+bool GameComputerServer::AcceptSession(const GcStatus &status, const AudioHeader &audio)
+{
+	std::lock_guard<std::mutex> lock(d->mutex);
+	if(d->phase != SessionPhase::Starting)
+		return false;
+	GcWelcome w;
+	w.app_nonce = d->hello.nonce;
+	RandomBytes(w.gc_nonce.data(), w.gc_nonce.size());
+	do
+		RandomBytes(reinterpret_cast<uint8_t *>(&d->conn_id), sizeof(d->conn_id));
+	while(d->conn_id == 0);
+	w.conn_id = d->conn_id;
+	w.codec = VideoCodec::H264;
+	w.audio = audio;
+	w.status = status;
+	w.id = d->config.info.id;
+	w.name = d->config.info.name;
+	w.kind = d->config.info.kind;
+	std::vector<uint8_t> payload;
+	ByteWriter writer(payload);
+	WriteGcWelcome(writer, w);
+	d->welcome.clear();
+	if(!SealHandshakePacket(DeriveGcWelcomeKey(d->app.key), static_cast<PacketType>(GcPacket::Welcome), payload.data(),
+			payload.size(), d->welcome))
+		return false;
+	d->keys = DeriveGcSessionKeys(d->app.key, w.app_nonce, w.gc_nonce);
+	d->send_counter = 0;
+	d->replay = ReplayWindow();
+	d->status = status;
+	d->cache.Clear();
+	d->frame_seq = 0;
+	d->audio_seq = 0;
+	d->last_pads_seq = 0;
+	d->last_heard_ms = NowMs();
+	d->last_status_ms = NowMs();
+	d->phase = SessionPhase::Active;
+	d->socket.SendTo(d->welcome.data(), d->welcome.size(), d->app_address);
+	d->Log("playing with \"" + d->app.name + "\" from " + d->app_address.ToString());
+	return true;
+}
+
+void GameComputerServer::RejectSession(GcRejectReason reason, const std::string &text)
+{
+	std::lock_guard<std::mutex> lock(d->mutex);
+	if(d->phase != SessionPhase::Starting)
+		return;
+	d->SendSealedReject(d->app_address, d->app.key, d->hello.nonce, reason, text);
+	d->phase = SessionPhase::None;
+	d->Log("could not let \"" + d->app.name + "\" play: " + text);
+}
+
+void GameComputerServer::EndSession(GcByeReason reason, const std::string &text)
+{
+	std::string ended;
+	{
+		std::lock_guard<std::mutex> lock(d->mutex);
+		ended = d->EndLocked(reason, text, true);
+	}
+	if(!ended.empty() && d->config.on_session_end)
+		d->config.on_session_end(ended);
+}
+
+bool GameComputerServer::InSession() const
+{
+	std::lock_guard<std::mutex> lock(d->mutex);
+	return d->phase != SessionPhase::None;
+}
+
+std::string GameComputerServer::SessionAppName() const
+{
+	std::lock_guard<std::mutex> lock(d->mutex);
+	return d->phase != SessionPhase::None ? d->app.name : std::string();
+}
+
+void GameComputerServer::PushVideo(const uint8_t *data, size_t size)
+{
+	if(!data || size == 0 || size > kMaxVideoFrameSize)
+		return;
+	std::lock_guard<std::mutex> lock(d->mutex);
+	if(d->phase != SessionPhase::Active)
+		return;
+	FrameCache::Entry entry;
+	entry.frame_seq = ++d->frame_seq;
+	entry.flags = ClassifyFrame(VideoCodec::H264, data, size) == FrameKind::Delta ? 0 : kVideoKey;
+	entry.capture_ms = static_cast<uint32_t>(NowMs());
+	entry.data = std::make_shared<const std::vector<uint8_t>>(data, data + size);
+	d->cache.Put(entry);
+	const uint32_t count = VideoFragmentCount(size);
+	std::vector<uint8_t> payload;
+	for(uint32_t i = 0; i < count; i++)
+	{
+		if(BuildVideoFragment(entry, i, false, payload))
+			d->SendSessionLocked(GcPacket::Video, payload);
+	}
+	d->stats.video_frames++;
+	d->stats.video_fragments += count;
+}
+
+void GameComputerServer::PushAudio(const uint8_t *data, size_t size)
+{
+	if(!data || size == 0 || size > kMaxPayload - 8)
+		return;
+	std::lock_guard<std::mutex> lock(d->mutex);
+	if(d->phase != SessionPhase::Active)
+		return;
+	std::vector<uint8_t> payload;
+	ByteWriter w(payload);
+	w.U32(++d->audio_seq);
+	w.Bytes(data, size);
+	d->SendSessionLocked(GcPacket::Audio, payload);
+	d->stats.audio_frames++;
+}
+
+void GameComputerServer::SetRumble(size_t pad, uint8_t left, uint8_t right)
+{
+	if(pad >= kGameComputerMaxPads)
+		return;
+	std::lock_guard<std::mutex> lock(d->mutex);
+	if(d->status.rumble_left[pad] == left && d->status.rumble_right[pad] == right)
+		return;
+	d->status.rumble_left[pad] = left;
+	d->status.rumble_right[pad] = right;
+	if(d->phase == SessionPhase::Active)
+		d->SendStatusLocked();
+}
+
+void GameComputerServer::SetStatus(const GcStatus &status)
+{
+	std::lock_guard<std::mutex> lock(d->mutex);
+	// The motors are SetRumble()'s
+	GcStatus s = status;
+	s.rumble_left = d->status.rumble_left;
+	s.rumble_right = d->status.rumble_right;
+	d->status = s;
+	if(d->phase == SessionPhase::Active)
+		d->SendStatusLocked();
+}
+
+void GameComputerServer::Unpaired(const GameComputerId &app)
+{
+	std::string ended;
+	{
+		std::lock_guard<std::mutex> lock(d->mutex);
+		if(d->phase != SessionPhase::None && d->app.id == app)
+			ended = d->EndLocked(GcByeReason::Unpaired, "This app was removed from the game computer's paired apps.", true);
+	}
+	if(!ended.empty() && d->config.on_session_end)
+		d->config.on_session_end(ended);
+}
+
+GameComputerServer::Stats GameComputerServer::GetStats() const
+{
+	std::lock_guard<std::mutex> lock(d->mutex);
+	return d->stats;
+}
+
+// ------------------------------------------------------------------ the network thread
+
+void GameComputerServer::Private::Run()
+{
+	std::vector<uint8_t> buf(4096);
+	while(running)
+	{
+		Address from;
+		const int n = socket.RecvFrom(buf.data(), buf.size(), from, 20);
+		if(n > 0)
+			Handle(buf.data(), static_cast<size_t>(n), from);
+		Tick();
+	}
+}
+
+void GameComputerServer::Private::Tick()
+{
+	const uint64_t now = NowMs();
+	// Pairings nobody finished
+	for(auto it = pairings.begin(); it != pairings.end();)
+	{
+		if(ElapsedMs(now, it->second.created_ms) > kPairingLifeMs)
+			it = pairings.erase(it);
+		else
+			++it;
+	}
+	std::string ended;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		if(phase == SessionPhase::Active)
+		{
+			if(ElapsedMs(now, last_heard_ms) > config.app_timeout_ms)
+				ended = EndLocked(GcByeReason::Quit, "\"" + app.name + "\" went quiet", false);
+			else if(ElapsedMs(now, last_status_ms) >= kStatusIntervalMs)
+				SendStatusLocked();
+		}
+		else if(phase == SessionPhase::Starting && ElapsedMs(now, last_heard_ms) > config.app_timeout_ms * 4)
+		{
+			// The app gave up waiting
+			phase = SessionPhase::None;
+			ended = "\"" + app.name + "\" stopped waiting";
+		}
+	}
+	if(!ended.empty() && config.on_session_end)
+		config.on_session_end(ended);
+}
+
+void GameComputerServer::Private::Handle(const uint8_t *data, size_t size, const Address &from)
+{
+	if(size >= 4 && data[0] == 'S' && IsGameComputerSearch(data, size))
+	{
+		HandleSearch(from);
+		return;
+	}
+	if(size < 2)
+		return;
+	switch(static_cast<GcPacket>(data[0]))
+	{
+		case GcPacket::PairAsk:
+			HandlePairAsk(data, size, from);
+			return;
+		case GcPacket::PairStart:
+			HandlePairStart(data, size, from);
+			return;
+		case GcPacket::PairConfirm:
+			HandlePairConfirm(data, size, from);
+			return;
+		case GcPacket::Hello:
+		case GcPacket::TargetsAsk:
+			HandleHandshake(data, size, from);
+			return;
+		case GcPacket::Pads:
+		case GcPacket::Nack:
+		case GcPacket::KeyframeRequest:
+		case GcPacket::Ping:
+		case GcPacket::Bye:
+			HandleSession(data, size, from);
+			return;
+		default:
+			return;
+	}
+}
+
+void GameComputerServer::Private::HandleSearch(const Address &from)
+{
+	GameComputerInfo info = config.info;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		info.game = game;
+		info.busy = phase != SessionPhase::None;
+		info.busy_with = info.busy ? app.name : std::string();
+	}
+	info.port = socket.LocalPort();
+	const std::string text = GameComputerInfoText(info);
+	socket.SendTo(reinterpret_cast<const uint8_t *>(text.data()), text.size(), from);
+}
+
+void GameComputerServer::Private::HandlePairAsk(const uint8_t *data, size_t size, const Address &from)
+{
+	ByteReader r(data, size);
+	r.U8();
+	if(r.U8() != kGameComputerVersion)
+		return;
+	GameComputerId app_id{};
+	r.Bytes(app_id.data(), app_id.size());
+	const std::string name = r.Str8();
+	if(!r.ok())
+		return;
+	bool shown = false;
+	uint32_t seconds = 0;
+	if(config.open_pin)
+		config.open_pin(name, shown, seconds);
+	std::vector<uint8_t> reply;
+	ByteWriter w(reply);
+	w.U8(static_cast<uint8_t>(GcPacket::PairWait));
+	w.U8(kGameComputerVersion);
+	w.Bytes(app_id.data(), app_id.size());
+	w.U8(shown ? 1 : 0);
+	w.U32(seconds);
+	socket.SendTo(reply.data(), reply.size(), from);
+}
+
+void GameComputerServer::Private::HandlePairStart(const uint8_t *data, size_t size, const Address &from)
+{
+	ByteReader r(data, size);
+	r.U8();
+	if(r.U8() != kGameComputerVersion)
+		return;
+	std::array<uint8_t, 16> sid{};
+	r.Bytes(sid.data(), sid.size());
+	GameComputerId app_id{};
+	r.Bytes(app_id.data(), app_id.size());
+	Key app_public{};
+	r.Bytes(app_public.data(), app_public.size());
+	const std::string name = r.Str8();
+	if(!r.ok())
+		return;
+	// The same start again (its answer got lost): the same answer, no further try
+	auto known = pairings.find(sid);
+	if(known != pairings.end())
+	{
+		if(known->second.app_id == app_id && known->second.app_public == app_public)
+			socket.SendTo(known->second.reply.data(), known->second.reply.size(), from);
+		return;
+	}
+	auto refuse = [&](GcPairRefusal why) {
+		std::vector<uint8_t> out;
+		ByteWriter w(out);
+		w.U8(static_cast<uint8_t>(GcPacket::PairRefuse));
+		w.U8(kGameComputerVersion);
+		w.Bytes(sid.data(), sid.size());
+		w.U8(static_cast<uint8_t>(why));
+		socket.SendTo(out.data(), out.size(), from);
+	};
+	std::string pin;
+	bool no_tries = false;
+	if(!config.take_pin_try || !config.take_pin_try(pin, no_tries) || !ValidGameComputerPin(pin))
+	{
+		refuse(no_tries ? GcPairRefusal::NoTriesLeft : GcPairRefusal::NoPin);
+		return;
+	}
+	if(pairings.size() >= kMaxPairings)
+	{
+		// The oldest one goes
+		auto oldest = std::min_element(pairings.begin(), pairings.end(),
+			[](const auto &a, const auto &b) { return a.second.created_ms < b.second.created_ms; });
+		pairings.erase(oldest);
+	}
+	GcPake pake;
+	Key shared{};
+	if(!pake.Start(pin, sid, app_id, config.info.id) || !pake.Finish(app_public, shared))
+	{
+		// A value of the app's that gives nothing secret: no pairing with that
+		Log("a pairing with an unusable value was turned away");
+		return;
+	}
+	Pairing p;
+	p.app_id = app_id;
+	p.app_name = name;
+	p.app_public = app_public;
+	p.keys = DeriveGcPairKeys(shared, sid, app_id, config.info.id, app_public, pake.own_public);
+	p.created_ms = NowMs();
+	ByteWriter w(p.reply);
+	w.U8(static_cast<uint8_t>(GcPacket::PairReply));
+	w.U8(kGameComputerVersion);
+	w.Bytes(sid.data(), sid.size());
+	w.Bytes(pake.own_public.data(), pake.own_public.size());
+	const auto proof = GcProof(p.keys, "gc");
+	w.Bytes(proof.data(), proof.size());
+	socket.SendTo(p.reply.data(), p.reply.size(), from);
+	Log("\"" + name + "\" tries the PIN");
+	pairings[sid] = std::move(p);
+}
+
+void GameComputerServer::Private::HandlePairConfirm(const uint8_t *data, size_t size, const Address &from)
+{
+	ByteReader r(data, size);
+	r.U8();
+	if(r.U8() != kGameComputerVersion)
+		return;
+	std::array<uint8_t, 16> sid{};
+	r.Bytes(sid.data(), sid.size());
+	std::array<uint8_t, 32> proof{};
+	r.Bytes(proof.data(), proof.size());
+	if(!r.ok())
+		return;
+	auto it = pairings.find(sid);
+	if(it == pairings.end())
+		return;
+	Pairing &p = it->second;
+	if(!p.done.empty())
+	{
+		socket.SendTo(p.done.data(), p.done.size(), from);
+		return;
+	}
+	const auto expected = GcProof(p.keys, "app");
+	if(!SameBytes(expected.data(), proof.data(), proof.size()))
+	{
+		Log("a pairing's proof was wrong");
+		return;
+	}
+	GcPairedApp app_entry;
+	app_entry.id = p.app_id;
+	app_entry.name = p.app_name;
+	app_entry.key = p.keys.pair;
+	if(config.on_paired)
+		config.on_paired(app_entry);
+	Log("paired with \"" + p.app_name + "\"");
+
+	const GameComputerInfo &info = config.info;
+	std::vector<uint8_t> extra(info.id.begin(), info.id.end());
+	const std::string name = TruncateUtf8(info.name, 64);
+	const std::string kind = TruncateUtf8(info.kind, 24);
+	extra.insert(extra.end(), name.begin(), name.end());
+	extra.push_back(0);
+	extra.insert(extra.end(), kind.begin(), kind.end());
+	ByteWriter w(p.done);
+	w.U8(static_cast<uint8_t>(GcPacket::PairDone));
+	w.U8(kGameComputerVersion);
+	w.Bytes(sid.data(), sid.size());
+	w.Bytes(info.id.data(), info.id.size());
+	w.Str8(name);
+	w.Str8(kind);
+	const auto done = GcProof(p.keys, "done", extra);
+	w.Bytes(done.data(), done.size());
+	socket.SendTo(p.done.data(), p.done.size(), from);
+}
+
+void GameComputerServer::Private::SendPlainReject(const Address &to, const GameComputerId &app_id, GcRejectReason reason,
+		const std::string &text)
+{
+	std::vector<uint8_t> out;
+	ByteWriter w(out);
+	w.U8(static_cast<uint8_t>(GcPacket::Reject));
+	w.U8(kGameComputerVersion);
+	w.Bytes(app_id.data(), app_id.size());
+	w.U8(static_cast<uint8_t>(reason));
+	w.Str16(TruncateUtf8(text, 300));
+	socket.SendTo(out.data(), out.size(), to);
+}
+
+void GameComputerServer::Private::SendSealedReject(const Address &to, const Key &pair_key, const HandshakeNonce &nonce,
+		GcRejectReason reason, const std::string &text)
+{
+	std::vector<uint8_t> payload;
+	ByteWriter w(payload);
+	w.U8(kGameComputerVersion);
+	w.Bytes(nonce.data(), nonce.size());
+	w.U8(static_cast<uint8_t>(reason));
+	w.Str16(TruncateUtf8(text, 600));
+	std::vector<uint8_t> out;
+	if(SealHandshakePacket(DeriveGcWelcomeKey(pair_key), static_cast<PacketType>(GcPacket::Reject), payload.data(),
+			payload.size(), out))
+		socket.SendTo(out.data(), out.size(), to);
+}
+
+void GameComputerServer::Private::SendTargets(const Address &to, const Key &pair_key, const HandshakeNonce &nonce)
+{
+	std::vector<GameComputerTarget> targets;
+	if(config.list_targets)
+		targets = config.list_targets();
+	if(targets.size() > 200)
+		targets.resize(200);
+	const Key key = DeriveGcWelcomeKey(pair_key);
+	auto send = [&](uint8_t index, const GameComputerTarget *t) {
+		std::vector<uint8_t> payload;
+		ByteWriter w(payload);
+		w.U8(kGameComputerVersion);
+		w.Bytes(nonce.data(), nonce.size());
+		w.U8(index);
+		w.U8(static_cast<uint8_t>(targets.size()));
+		if(t)
+			WriteGameComputerTarget(w, *t);
+		std::vector<uint8_t> out;
+		if(SealHandshakePacket(key, static_cast<PacketType>(GcPacket::Targets), payload.data(), payload.size(), out))
+			socket.SendTo(out.data(), out.size(), to);
+	};
+	if(targets.empty())
+		send(0, nullptr);
+	for(size_t i = 0; i < targets.size(); i++)
+		send(static_cast<uint8_t>(i), &targets[i]);
+}
+
+void GameComputerServer::Private::HandleHandshake(const uint8_t *data, size_t size, const Address &from)
+{
+	GcPacket type;
+	uint8_t version = 0;
+	GameComputerId app_id{};
+	if(!PeekGcHandshake(data, size, type, version, app_id))
+		return;
+	if(version != kGameComputerVersion)
+	{
+		SendPlainReject(from, app_id, GcRejectReason::Version, "This game computer has another version of PSRemotePlayTogether.");
+		return;
+	}
+	GcPairedApp paired;
+	std::vector<uint8_t> payload;
+	if(!config.find_app || !config.find_app(app_id, paired)
+		|| !OpenGcHandshake(DeriveGcHelloKey(paired.key), data, size, payload))
+	{
+		// Unknown, or paired again since with another key
+		SendPlainReject(from, app_id, GcRejectReason::NotPaired, std::string());
+		return;
+	}
+	ByteReader r(payload.data(), payload.size());
+	if(type == GcPacket::TargetsAsk)
+	{
+		HandshakeNonce nonce{};
+		if(r.U8() != kGameComputerVersion || !r.Bytes(nonce.data(), nonce.size()))
+			return;
+		SendTargets(from, paired.key, nonce);
+		return;
+	}
+	GcHello h;
+	if(!ReadGcHello(r, h))
+		return;
+
+	std::string ended;
+	bool request = false;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		const bool same_app = phase != SessionPhase::None && app.id == app_id;
+		if(same_app && hello.nonce == h.nonce)
+		{
+			// Its Hello again: the answer it is waiting for
+			last_heard_ms = NowMs();
+			app_address = from;
+			if(phase == SessionPhase::Active)
+				socket.SendTo(welcome.data(), welcome.size(), from);
+			else
+			{
+				std::vector<uint8_t> wait_payload;
+				ByteWriter w(wait_payload);
+				w.U8(kGameComputerVersion);
+				w.Bytes(h.nonce.data(), h.nonce.size());
+				std::vector<uint8_t> out;
+				if(SealHandshakePacket(DeriveGcWelcomeKey(app.key), static_cast<PacketType>(GcPacket::Waiting),
+						wait_payload.data(), wait_payload.size(), out))
+					socket.SendTo(out.data(), out.size(), from);
+			}
+			return;
+		}
+		if(phase != SessionPhase::None && !same_app && !h.take_over)
+		{
+			SendSealedReject(from, paired.key, h.nonce, GcRejectReason::Busy, app.name);
+			return;
+		}
+		if(phase != SessionPhase::None)
+		{
+			// The same app starts afresh, or another takes over
+			ended = EndLocked(same_app ? GcByeReason::Quit : GcByeReason::TakenOver,
+				same_app ? std::string() : "\"" + paired.name + "\" took over", !same_app);
+		}
+		phase = SessionPhase::Starting;
+		app = paired;
+		if(!h.app_name.empty())
+			app.name = h.app_name;
+		hello = h;
+		app_address = from;
+		last_heard_ms = NowMs();
+		welcome.clear();
+		request = true;
+		// It waits
+		std::vector<uint8_t> wait_payload;
+		ByteWriter w(wait_payload);
+		w.U8(kGameComputerVersion);
+		w.Bytes(h.nonce.data(), h.nonce.size());
+		std::vector<uint8_t> out;
+		if(SealHandshakePacket(DeriveGcWelcomeKey(app.key), static_cast<PacketType>(GcPacket::Waiting), wait_payload.data(),
+				wait_payload.size(), out))
+			socket.SendTo(out.data(), out.size(), from);
+	}
+	if(!ended.empty() && config.on_session_end)
+		config.on_session_end(ended);
+	if(request)
+	{
+		Log("\"" + (h.app_name.empty() ? paired.name : h.app_name) + "\" wants to play");
+		if(config.on_session_request)
+			config.on_session_request(paired, h);
+		else
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			SendSealedReject(from, paired.key, h.nonce, GcRejectReason::CannotShare, "nothing to share");
+			phase = SessionPhase::None;
+		}
+	}
+}
+
+void GameComputerServer::Private::HandleSession(const uint8_t *data, size_t size, const Address &from)
+{
+	PacketHeader header;
+	if(!ParseHeader(data, size, header))
+		return;
+	std::vector<uint8_t> payload;
+	std::vector<PadState> pads;
+	bool keyframe = false;
+	std::string ended;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		if(phase != SessionPhase::Active || header.conn_id != conn_id)
+			return;
+		if(!OpenPacket(keys.guest_to_host, data, size, payload) || !replay.Accept(header.counter))
+			return;
+		last_heard_ms = NowMs();
+		// It may move (another network, a new port): what it seals is what counts
+		app_address = from;
+		ByteReader r(payload.data(), payload.size());
+		switch(static_cast<GcPacket>(data[0]))
+		{
+			case GcPacket::Pads:
+			{
+				const uint32_t seq = r.U32();
+				const uint8_t count = r.U8();
+				if(!r.ok() || count > kGameComputerMaxPads)
+					return;
+				// Older than what was applied: skip (they come often)
+				if(seq != 0 && last_pads_seq != 0 && static_cast<int32_t>(seq - last_pads_seq) <= 0)
+					return;
+				pads.resize(count);
+				for(PadState &p : pads)
+				{
+					if(!ReadPadState(r, p))
+						return;
+				}
+				last_pads_seq = seq;
+				stats.pads_packets++;
+				break;
+			}
+			case GcPacket::Nack:
+			{
+				std::vector<NackEntry> entries;
+				if(!ReadNack(r, entries))
+					return;
+				std::vector<uint8_t> frag;
+				for(const NackEntry &e : entries)
+				{
+					const FrameCache::Entry *entry = cache.Find(e.frame_seq);
+					if(!entry)
+						continue;
+					const uint32_t count = VideoFragmentCount(entry->data->size());
+					if(e.fragments.empty())
+					{
+						for(uint32_t i = 0; i < count; i++)
+						{
+							if(BuildVideoFragment(*entry, i, true, frag))
+								SendSessionLocked(GcPacket::Video, frag);
+						}
+						stats.retransmitted += count;
+					}
+					for(uint16_t index : e.fragments)
+					{
+						if(BuildVideoFragment(*entry, index, true, frag))
+						{
+							SendSessionLocked(GcPacket::Video, frag);
+							stats.retransmitted++;
+						}
+					}
+				}
+				return;
+			}
+			case GcPacket::KeyframeRequest:
+				keyframe = true;
+				stats.keyframe_requests++;
+				break;
+			case GcPacket::Ping:
+			{
+				const uint64_t t = r.U64();
+				if(!r.ok())
+					return;
+				std::vector<uint8_t> pong;
+				ByteWriter w(pong);
+				w.U64(t);
+				SendSessionLocked(GcPacket::Pong, pong);
+				return;
+			}
+			case GcPacket::Bye:
+				ended = EndLocked(GcByeReason::Quit, "\"" + app.name + "\" left", false);
+				break;
+			default:
+				return;
+		}
+	}
+	if(!ended.empty())
+	{
+		if(config.on_session_end)
+			config.on_session_end(ended);
+		return;
+	}
+	if(!pads.empty() && config.on_pads)
+		config.on_pads(pads);
+	if(keyframe && config.on_keyframe_request)
+		config.on_keyframe_request();
+}
+
+bool GameComputerServer::Private::SendSessionLocked(GcPacket type, const std::vector<uint8_t> &payload)
+{
+	std::vector<uint8_t> out;
+	if(!SealPacket(keys.host_to_guest, static_cast<PacketType>(type), conn_id, ++send_counter, payload.data(),
+			payload.size(), out))
+		return false;
+	return socket.SendTo(out.data(), out.size(), app_address);
+}
+
+void GameComputerServer::Private::SendStatusLocked()
+{
+	std::vector<uint8_t> payload;
+	ByteWriter w(payload);
+	WriteGcStatus(w, status);
+	SendSessionLocked(GcPacket::Status, payload);
+	last_status_ms = NowMs();
+}
+
+std::string GameComputerServer::Private::EndLocked(GcByeReason reason, const std::string &text, bool tell)
+{
+	if(phase == SessionPhase::None)
+		return std::string();
+	if(tell && phase == SessionPhase::Active)
+	{
+		std::vector<uint8_t> payload;
+		ByteWriter w(payload);
+		w.U8(static_cast<uint8_t>(reason));
+		w.Str16(TruncateUtf8(text, 600));
+		// A few times: it is the last word
+		for(int i = 0; i < 3; i++)
+			SendSessionLocked(GcPacket::GcBye, payload);
+	}
+	else if(tell && phase == SessionPhase::Starting)
+		SendSealedReject(app_address, app.key, hello.nonce, GcRejectReason::CannotShare, text);
+	phase = SessionPhase::None;
+	cache.Clear();
+	welcome.clear();
+	const std::string name = app.name;
+	return text.empty() ? "\"" + name + "\" stopped playing" : text;
+}
+
+} // namespace coplay

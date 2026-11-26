@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+
+#ifndef PSRPT_HOSTSYSTEM_H
+#define PSRPT_HOSTSYSTEM_H
+
+// What psrpt-host needs of the system it runs on (docs/game-computer.md): its name and kind,
+// the PIN as a notification, and starting it with the user's session (a systemd user unit, a
+// LaunchAgent, or Windows' Run key).
+
+#include <QString>
+
+namespace HostSystem {
+
+/** "linux", "windows" or "macos". */
+QString SystemName();
+/** The computer's own name ("steamdeck", "DESKTOP-4K2", "Nico's Mac mini"). */
+QString ComputerName();
+/**
+ * What kind of computer this is, for its picture in the app: "steamdeck", "steammachine",
+ * "tower", "minipc", "laptop", "macmini", "macbook".
+ */
+QString DetectKind();
+/** The kinds there are pictures of, for `psrpt-host set kind`. */
+QStringList Kinds();
+
+/** Whether a PIN can be shown on this computer's screen (a desktop's notifications). */
+bool CanNotify();
+/** Shows the PIN on the screen, saying which app asks; replaces one shown before. */
+void ShowPin(const QString &pin, const QString &app_name, int seconds);
+/** Takes it away again (paired, or it ran out). */
+void HidePin();
+
+/** The command that starts the service: this program, or the AppImage it came in. */
+QStringList ServiceCommand();
+/** What `install` writes there: the LaunchAgent's plist, the systemd unit, or the Run entry. */
+QString ServiceDefinition();
+/** Where the user service is written, for the docs and `status`. */
+QString ServiceFile();
+bool ServiceInstalled();
+/** Starts with the user's session from now on, and now. `message` says what was done or why not. */
+bool InstallService(QString *message);
+/** Stops it and takes it out again. */
+bool UninstallService(QString *message);
+
+/**
+ * Keeps the computer and its screen awake while an app plays on it (on), or lets them sleep
+ * again (off): a logind inhibitor on Linux and SteamOS, an assertion on a Mac, the execution
+ * state on Windows. Call it on the main thread.
+ */
+void KeepAwake(bool on);
+
+/** Asks a running psrpt-host to end (SIGTERM; on Windows it is ended). */
+void StopProcess(qint64 pid);
+
+/** Windows: writes the commands' output to the console they were started from. */
+void AttachConsole();
+
+} // namespace HostSystem
+
+#endif // PSRPT_HOSTSYSTEM_H

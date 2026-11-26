@@ -8,6 +8,7 @@
 #include <coplay/blob.h>
 #include <coplay/client.h>
 #include <coplay/friends_crypto.h>
+#include <coplay/gamecomputer.h>
 #include <coplay/host.h>
 #include <coplay/invite.h>
 #include <coplay/media.h>
@@ -34,7 +35,14 @@
 #include <random>
 #include <string>
 #include <thread>
+#include <set>
 #include <vector>
+
+#include <openssl/bn.h>
+// Some builds of OpenSSL define U64(C) as C##ULL, which takes the name of ByteWriter's U64
+#ifdef U64
+#undef U64
+#endif
 
 using namespace coplay;
 
@@ -8824,6 +8832,622 @@ TEST(friends_friend_codes)
 	CHECK(!fc::OpenCodeLink(moved, data, fp_out, lk_out));
 	data.back() ^= 1;
 	CHECK(!fc::OpenCodeLink(alias, data, fp_out, lk_out));
+}
+
+// ---------------------------------------------------------------- game computer (gamecomputer.h)
+
+/** A game computer on the loopback interface, with its paired apps and PIN in memory. */
+struct GcRig
+{
+	GameComputerServerConfig config;
+	std::unique_ptr<GameComputerServer> server;
+	std::mutex mutex;
+	std::map<GameComputerId, GcPairedApp> apps;
+	std::string pin;
+	int tries = 0;
+	int asked = 0;
+	std::vector<std::vector<PadState>> pads;
+	std::atomic<int> keyframes{0};
+	std::vector<std::string> ended;
+	std::vector<GcHello> requests;
+	/** Accepts every request itself after this long; -1: the test does it. */
+	int accept_after_ms = 0;
+	std::vector<GameComputerTarget> targets;
+
+	explicit GcRig(double loss = 0.0)
+	{
+		config.port = 0;
+		config.info.id = RandomGameComputerId();
+		config.info.name = "steamdeck";
+		config.info.kind = "steamdeck";
+		config.info.system = "linux";
+		config.info.version = "0.8.0";
+		config.simulated_loss = loss;
+		config.find_app = [this](const GameComputerId &id, GcPairedApp &out) {
+			std::lock_guard<std::mutex> lock(mutex);
+			auto it = apps.find(id);
+			if(it == apps.end())
+				return false;
+			out = it->second;
+			return true;
+		};
+		config.open_pin = [this](const std::string &, bool &shown, uint32_t &seconds) {
+			std::lock_guard<std::mutex> lock(mutex);
+			asked++;
+			if(pin.empty())
+			{
+				pin = RandomGameComputerPin();
+				tries = 3;
+			}
+			shown = true;
+			seconds = 300;
+		};
+		config.take_pin_try = [this](std::string &out, bool &no_tries) {
+			std::lock_guard<std::mutex> lock(mutex);
+			if(pin.empty())
+				return false;
+			if(tries <= 0)
+			{
+				no_tries = true;
+				return false;
+			}
+			tries--;
+			out = pin;
+			return true;
+		};
+		config.on_paired = [this](const GcPairedApp &app) {
+			std::lock_guard<std::mutex> lock(mutex);
+			apps[app.id] = app;
+			pin.clear();
+		};
+		config.list_targets = [this]() {
+			std::lock_guard<std::mutex> lock(mutex);
+			return targets;
+		};
+		config.on_session_request = [this](const GcPairedApp &, const GcHello &hello) {
+			int after;
+			{
+				std::lock_guard<std::mutex> lock(mutex);
+				requests.push_back(hello);
+				after = accept_after_ms;
+			}
+			if(after < 0)
+				return;
+			// Like the service: the picture starts elsewhere, the answer comes later
+			std::thread([this, after]() {
+				SleepMs(after);
+				GcStatus s;
+				s.width = 1280;
+				s.height = 800;
+				s.fps = 60;
+				s.title = "Whole screen";
+				s.game = "Celeste";
+				s.pads = 4;
+				s.encoder = "h264_test";
+				AudioHeader a;
+				a.valid = true;
+				a.channels = 2;
+				a.bits = 16;
+				a.rate = 48000;
+				a.frame_size = 480;
+				server->AcceptSession(s, a);
+			}).detach();
+		};
+		config.on_pads = [this](const std::vector<PadState> &p) {
+			std::lock_guard<std::mutex> lock(mutex);
+			pads.push_back(p);
+		};
+		config.on_keyframe_request = [this]() { keyframes++; };
+		config.on_session_end = [this](const std::string &why) {
+			std::lock_guard<std::mutex> lock(mutex);
+			ended.push_back(why);
+		};
+		server.reset(new GameComputerServer(config));
+		std::string error;
+		CHECK(server->Start(&error));
+	}
+
+	Address Where() const
+	{
+		Address a;
+		ParseAddress("127.0.0.1", server->Port(), a);
+		return a;
+	}
+
+	/** Pairs a new app, as the app does: ask for the PIN, then type it. */
+	GcPairOutcome Pair(const GameComputerId &app_id, const std::string &name = "MacBook")
+	{
+		GcPinAsk ask = AskGameComputerForPin(Where(), app_id, name, 2000);
+		CHECK(ask.answered);
+		std::string shown;
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			shown = pin;
+		}
+		return PairWithGameComputer(Where(), app_id, name, config.info.id, shown, 3000);
+	}
+};
+
+TEST(gc_discovery_text_round_trip)
+{
+	CHECK(IsGameComputerSearch(reinterpret_cast<const uint8_t *>(GameComputerSearchText().data()), GameComputerSearchText().size()));
+	// A PS5's search is not for us, and our answer is not a console's
+	const std::string ps5 = "SRCH * HTTP/1.1\ndevice-discovery-protocol-version:00030010\n";
+	CHECK(!IsGameComputerSearch(reinterpret_cast<const uint8_t *>(ps5.data()), ps5.size()));
+
+	GameComputerInfo info;
+	info.id = RandomGameComputerId();
+	info.name = "Living room\nPC";
+	info.kind = "tower";
+	info.system = "windows";
+	info.port = 9555;
+	info.game = "Forza Horizon 5";
+	info.busy = true;
+	info.busy_with = "Nico's MacBook";
+	info.version = "0.8.0";
+	const std::string text = GameComputerInfoText(info);
+	CHECK(text.find("host-type:GameComputer\n") != std::string::npos);
+	GameComputerInfo back;
+	CHECK(ParseGameComputerInfo(reinterpret_cast<const uint8_t *>(text.data()), text.size(), back));
+	CHECK(back.id == info.id);
+	CHECK(back.name == "Living room PC");
+	CHECK(back.kind == "tower");
+	CHECK(back.system == "windows");
+	CHECK(back.port == 9555);
+	CHECK(back.game == "Forza Horizon 5");
+	CHECK(back.busy);
+	CHECK(back.busy_with == "Nico's MacBook");
+	CHECK(back.version == "0.8.0");
+
+	// A console's answer (host-type PS5) is not a game computer
+	const std::string console = "HTTP/1.1 200 Ok\nhost-id:" + GameComputerIdToString(info.id)
+		+ "\nhost-type:PS5\nhost-name:PS5-123\ndevice-discovery-protocol-version:00030010\n";
+	CHECK(!ParseGameComputerInfo(reinterpret_cast<const uint8_t *>(console.data()), console.size(), back));
+	// Without an id it is nothing
+	const std::string no_id = "HTTP/1.1 200 Ok\nhost-type:GameComputer\ndevice-discovery-protocol-version:PSRPT-GC-1\n";
+	CHECK(!ParseGameComputerInfo(reinterpret_cast<const uint8_t *>(no_id.data()), no_id.size(), back));
+
+	GameComputerId id{};
+	CHECK(GameComputerIdFromString(GameComputerIdToString(info.id), id) && id == info.id);
+	CHECK(!GameComputerIdFromString("xyz", id));
+}
+
+TEST(gc_finds_a_game_computer_by_its_address)
+{
+	GcRig rig;
+	auto found = FindGameComputers({ rig.Where() }, 600);
+	CHECK(found.size() == 1);
+	if(found.size() == 1)
+	{
+		CHECK(found[0].id == rig.config.info.id);
+		CHECK(found[0].name == "steamdeck");
+		CHECK(found[0].kind == "steamdeck");
+		CHECK(found[0].port == rig.server->Port());
+		CHECK(found[0].address == "127.0.0.1");
+		CHECK(!found[0].busy);
+	}
+	rig.server->SetGame("Hades II");
+	found = FindGameComputers({ rig.Where(), rig.Where() }, 400);
+	CHECK(found.size() == 1 && found[0].game == "Hades II");
+	// Nobody there: nothing, in about the time given
+	Address nobody;
+	ParseAddress("127.0.0.1", 9, nobody);
+	const uint64_t start = NowMs();
+	CHECK(FindGameComputers({ nobody }, 300).empty());
+	CHECK(NowMs() - start < 1500);
+}
+
+TEST(gc_pin_and_cpace)
+{
+	for(int i = 0; i < 50; i++)
+	{
+		const std::string pin = RandomGameComputerPin();
+		CHECK(ValidGameComputerPin(pin));
+	}
+	CHECK(!ValidGameComputerPin("1234567"));
+	CHECK(!ValidGameComputerPin("1234567a"));
+
+	// Elligator 2 gives points of the curve: u^3 + A u^2 + u is a square (Euler's criterion)
+	BN_CTX *ctx = BN_CTX_new();
+	BIGNUM *p = BN_new(), *u = BN_new(), *g = BN_new(), *t = BN_new(), *e = BN_new();
+	BN_set_word(p, 1);
+	BN_lshift(p, p, 255);
+	BN_sub_word(p, 19);
+	BN_copy(e, p);
+	BN_sub_word(e, 1);
+	BN_rshift1(e, e);
+	std::mt19937 rng(5);
+	int squares = 0;
+	std::set<std::string> outputs;
+	for(int i = 0; i < 40; i++)
+	{
+		uint8_t in[32];
+		for(uint8_t &b : in)
+			b = static_cast<uint8_t>(rng());
+		Key out{};
+		CHECK(GcElligator2(in, out));
+		outputs.insert(std::string(out.begin(), out.end()));
+		BN_lebin2bn(out.data(), 32, u);
+		CHECK(BN_cmp(u, p) < 0);
+		// g = u^3 + 486662 u^2 + u
+		BN_mod_sqr(t, u, p, ctx);
+		BN_copy(g, u);
+		BN_add_word(g, 486662);
+		BN_mod_mul(g, g, t, p, ctx);
+		BN_mod_add(g, g, u, p, ctx);
+		BN_mod_exp(t, g, e, p, ctx);
+		if(BN_is_one(t) || BN_is_zero(t))
+			squares++;
+	}
+	CHECK(squares == 40);
+	CHECK(outputs.size() == 40);
+	BN_free(p);
+	BN_free(u);
+	BN_free(g);
+	BN_free(t);
+	BN_free(e);
+	BN_CTX_free(ctx);
+
+	// Both sides agree with the same PIN, and not with another
+	std::array<uint8_t, 16> sid{};
+	RandomBytes(sid.data(), sid.size());
+	const GameComputerId app = RandomGameComputerId(), host = RandomGameComputerId();
+	GcPake a, b, c;
+	CHECK(a.Start("12345678", sid, app, host));
+	CHECK(b.Start("12345678", sid, app, host));
+	CHECK(c.Start("12345679", sid, app, host));
+	CHECK(a.generator == b.generator);
+	CHECK(a.generator != c.generator);
+	Key ka{}, kb{}, kc{};
+	CHECK(a.Finish(b.own_public, ka));
+	CHECK(b.Finish(a.own_public, kb));
+	CHECK(ka == kb);
+	CHECK(c.Finish(a.own_public, kc));
+	CHECK(kc != ka);
+	const GcPairKeys keys_a = DeriveGcPairKeys(ka, sid, app, host, a.own_public, b.own_public);
+	const GcPairKeys keys_b = DeriveGcPairKeys(kb, sid, app, host, a.own_public, b.own_public);
+	CHECK(keys_a.pair == keys_b.pair);
+	CHECK(GcProof(keys_a, "gc") == GcProof(keys_b, "gc"));
+	CHECK(GcProof(keys_a, "gc") != GcProof(keys_a, "app"));
+	// A value of small order is refused
+	Key zero{};
+	Key shared{};
+	CHECK(!a.Finish(zero, shared));
+}
+
+TEST(gc_pairs_with_the_pin_it_shows)
+{
+	GcRig rig;
+	const GameComputerId app = RandomGameComputerId();
+	// No PIN up yet: refused
+	GcPairOutcome early = PairWithGameComputer(rig.Where(), app, "MacBook", rig.config.info.id, "12345678", 2000);
+	CHECK(early.result == GcPairResult::NoPin);
+
+	GcPairOutcome paired = rig.Pair(app);
+	CHECK(paired.result == GcPairResult::Paired);
+	CHECK(paired.host_id == rig.config.info.id);
+	CHECK(paired.name == "steamdeck");
+	CHECK(paired.kind == "steamdeck");
+	{
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		CHECK(rig.asked == 1);
+		CHECK(rig.apps.count(app) == 1);
+		CHECK(rig.apps[app].key == paired.key);
+		CHECK(rig.apps[app].name == "MacBook");
+		// The PIN is used up
+		CHECK(rig.pin.empty());
+	}
+	// A second app pairs with a key of its own
+	const GameComputerId other = RandomGameComputerId();
+	GcPairOutcome second = rig.Pair(other, "Steam Deck");
+	CHECK(second.result == GcPairResult::Paired);
+	CHECK(second.key != paired.key);
+}
+
+TEST(gc_wrong_pin_pairs_nothing_and_uses_up_the_tries)
+{
+	GcRig rig;
+	const GameComputerId app = RandomGameComputerId();
+	GcPinAsk ask = AskGameComputerForPin(rig.Where(), app, "MacBook", 2000);
+	CHECK(ask.answered && ask.shown && ask.seconds_left == 300);
+	std::string pin;
+	{
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		pin = rig.pin;
+	}
+	std::string wrong = pin;
+	wrong[0] = wrong[0] == '9' ? '0' : static_cast<char>(wrong[0] + 1);
+	CHECK(PairWithGameComputer(rig.Where(), app, "MacBook", rig.config.info.id, wrong, 2000).result == GcPairResult::WrongPin);
+	CHECK(PairWithGameComputer(rig.Where(), app, "MacBook", rig.config.info.id, wrong, 2000).result == GcPairResult::WrongPin);
+	// The id it pairs with is part of it: another game computer's id does not pair, even with the right PIN
+	CHECK(PairWithGameComputer(rig.Where(), app, "MacBook", RandomGameComputerId(), pin, 2000).result == GcPairResult::WrongPin);
+	// Three tries were all it had
+	CHECK(PairWithGameComputer(rig.Where(), app, "MacBook", rig.config.info.id, pin, 2000).result == GcPairResult::NoTriesLeft);
+	std::lock_guard<std::mutex> lock(rig.mutex);
+	CHECK(rig.apps.empty());
+}
+
+TEST(gc_lists_what_there_is_to_share)
+{
+	GcRig rig;
+	for(int i = 0; i < 5; i++)
+	{
+		GameComputerTarget t;
+		t.kind = i == 0 ? "screen" : "window";
+		t.handle = 1000 + i;
+		t.title = "Window " + std::to_string(i);
+		t.app = "game.exe";
+		t.width = 1920;
+		t.height = 1080;
+		t.game = i == 1;
+		rig.targets.push_back(t);
+	}
+	const GameComputerId app = RandomGameComputerId();
+	std::vector<GameComputerTarget> list;
+	std::string error;
+	// Not paired: nothing, and it says so
+	CHECK(!ListGameComputerTargets(rig.Where(), app, Key{}, list, 1500, &error));
+	CHECK(error == "not paired");
+	GcPairOutcome paired = rig.Pair(app);
+	CHECK(ListGameComputerTargets(rig.Where(), app, paired.key, list, 2000, &error));
+	CHECK(list.size() == 5);
+	if(list.size() == 5)
+	{
+		CHECK(list[0].kind == "screen" && list[0].handle == 1000);
+		CHECK(list[1].game && list[1].title == "Window 1");
+		CHECK(list[4].app == "game.exe" && list[4].width == 1920);
+	}
+	// Nothing to share is an answer too
+	{
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		rig.targets.clear();
+	}
+	CHECK(ListGameComputerTargets(rig.Where(), app, paired.key, list, 2000, &error));
+	CHECK(list.empty());
+}
+
+TEST(gc_session_handshake)
+{
+	GcRig rig;
+	rig.accept_after_ms = 300;
+	const GameComputerId app = RandomGameComputerId();
+	GcPairOutcome paired = rig.Pair(app);
+	CHECK(paired.result == GcPairResult::Paired);
+
+	// Not paired: told so in the clear
+	{
+		GameComputerClientConfig c;
+		c.address = rig.Where();
+		c.app_id = RandomGameComputerId();
+		c.pair_key = paired.key;
+		GameComputerClient stranger(c);
+		std::string error;
+		GcRejectReason reason{};
+		CHECK(!stranger.Connect(&error, &reason));
+		CHECK(reason == GcRejectReason::NotPaired);
+	}
+	// Paired, but with a key that is not the one it keeps: not paired either
+	{
+		GameComputerClientConfig c;
+		c.address = rig.Where();
+		c.app_id = app;
+		RandomBytes(c.pair_key.data(), c.pair_key.size());
+		GameComputerClient wrong_key(c);
+		std::string error;
+		GcRejectReason reason{};
+		CHECK(!wrong_key.Connect(&error, &reason));
+		CHECK(reason == GcRejectReason::NotPaired);
+	}
+
+	GameComputerClientConfig c;
+	c.address = rig.Where();
+	c.app_id = app;
+	c.pair_key = paired.key;
+	c.hello.app_name = "Nico's MacBook";
+	c.hello.target.kind = "window";
+	c.hello.target.title = "Celeste";
+	c.hello.height = 720;
+	c.hello.pads = 4;
+	GameComputerClient client(c);
+	bool waited = false;
+	std::string error;
+	CHECK(client.Connect(&error, nullptr, [&]() { waited = true; }));
+	CHECK(waited);
+	CHECK(client.Welcome().status.width == 1280);
+	CHECK(client.Welcome().status.game == "Celeste");
+	CHECK(client.Welcome().audio.rate == 48000);
+	CHECK(client.Welcome().id == rig.config.info.id);
+	CHECK(client.Welcome().name == "steamdeck");
+	{
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		CHECK(rig.requests.size() == 1);
+		if(!rig.requests.empty())
+		{
+			CHECK(rig.requests[0].target.title == "Celeste");
+			CHECK(rig.requests[0].height == 720);
+			CHECK(rig.requests[0].pads == 4);
+		}
+	}
+	CHECK(rig.server->InSession());
+	CHECK(rig.server->SessionAppName() == "Nico's MacBook");
+	// Searches say who plays on it
+	auto found = FindGameComputers({ rig.Where() }, 400);
+	CHECK(found.size() == 1 && found[0].busy && found[0].busy_with == "Nico's MacBook");
+
+	// A second paired app is turned away: it says who plays
+	const GameComputerId second_id = RandomGameComputerId();
+	GcPairOutcome second_pair = rig.Pair(second_id, "Living room");
+	CHECK(second_pair.result == GcPairResult::Paired);
+	GameComputerClientConfig c2 = c;
+	c2.app_id = second_id;
+	c2.pair_key = second_pair.key;
+	c2.hello.app_name = "Living room";
+	{
+		GameComputerClient busy(c2);
+		GcRejectReason reason{};
+		CHECK(!busy.Connect(&error, &reason));
+		CHECK(reason == GcRejectReason::Busy);
+		CHECK(error.find("Nico's MacBook") != std::string::npos);
+	}
+	// ... unless it takes over; the first one is told
+	std::atomic<int> first_bye{-1};
+	GameComputerClientCallbacks cb;
+	cb.on_end = [&](GcEnd end, GcByeReason bye, const std::string &) {
+		first_bye = end == GcEnd::Bye ? static_cast<int>(bye) : 100;
+	};
+	client.Start(cb);
+	c2.hello.take_over = true;
+	GameComputerClient taker(c2);
+	CHECK(taker.Connect(&error));
+	CHECK(WaitFor([&]() { return first_bye.load() >= 0; }, 3000));
+	CHECK(first_bye.load() == static_cast<int>(GcByeReason::TakenOver));
+	CHECK(rig.server->SessionAppName() == "Living room");
+	client.Stop();
+	taker.Stop();
+	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 2000));
+
+	// Unpaired while playing: the session ends with that reason
+	GameComputerClient again(c);
+	CHECK(again.Connect(&error));
+	std::atomic<int> bye{-1};
+	cb.on_end = [&](GcEnd end, GcByeReason why, const std::string &) { bye = end == GcEnd::Bye ? static_cast<int>(why) : 100; };
+	again.Start(cb);
+	rig.server->Unpaired(app);
+	CHECK(WaitFor([&]() { return bye.load() >= 0; }, 3000));
+	CHECK(bye.load() == static_cast<int>(GcByeReason::Unpaired));
+	again.Stop();
+}
+
+TEST(gc_session_carries_picture_sound_and_four_controllers)
+{
+	// A tenth of what the game computer sends is lost: the picture still arrives whole, in order
+	GcRig rig(0.1);
+	rig.accept_after_ms = 0;
+	const GameComputerId app = RandomGameComputerId();
+	GcPairOutcome paired = rig.Pair(app);
+	CHECK(paired.result == GcPairResult::Paired);
+	GameComputerClientConfig c;
+	c.address = rig.Where();
+	c.app_id = app;
+	c.pair_key = paired.key;
+	c.hello.pads = 4;
+	GameComputerClient client(c);
+	std::string error;
+	CHECK(client.Connect(&error));
+
+	std::mutex m;
+	std::vector<AssembledFrame> frames;
+	std::atomic<int> audio{0};
+	GcStatus last_status;
+	std::atomic<int> statuses{0};
+	GameComputerClientCallbacks cb;
+	cb.on_video = [&](const AssembledFrame &f) {
+		std::lock_guard<std::mutex> lock(m);
+		frames.push_back(f);
+	};
+	cb.on_audio = [&](const uint8_t *, size_t size) {
+		if(size == 120)
+			audio++;
+	};
+	cb.on_status = [&](const GcStatus &s) {
+		std::lock_guard<std::mutex> lock(m);
+		last_status = s;
+		statuses++;
+	};
+	client.Start(cb);
+
+	// An H.264 key frame (SPS, PPS, IDR) and delta frames, several fragments each
+	auto frame = [](bool key, uint8_t fill, size_t size) {
+		std::vector<uint8_t> f;
+		if(key)
+		{
+			const uint8_t sps_pps[] = { 0, 0, 0, 1, 0x67, 1, 2, 3, 0, 0, 0, 1, 0x68, 4, 5 };
+			f.insert(f.end(), sps_pps, sps_pps + sizeof(sps_pps));
+		}
+		const uint8_t start[] = { 0, 0, 0, 1, static_cast<uint8_t>(key ? 0x65 : 0x41) };
+		f.insert(f.end(), start, start + sizeof(start));
+		f.resize(size, fill);
+		return f;
+	};
+	std::vector<std::vector<uint8_t>> sent;
+	for(int i = 0; i < 30; i++)
+	{
+		sent.push_back(frame(i == 0, static_cast<uint8_t>(i), i == 0 ? 40000 : 3000 + 500 * i));
+		rig.server->PushVideo(sent.back().data(), sent.back().size());
+		uint8_t opus[120];
+		std::memset(opus, i, sizeof(opus));
+		rig.server->PushAudio(opus, sizeof(opus));
+		SleepMs(16);
+	}
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(m);
+		return frames.size() >= 30;
+	}, 5000));
+	{
+		std::lock_guard<std::mutex> lock(m);
+		CHECK(frames.size() == 30);
+		bool same = frames.size() == 30;
+		for(size_t i = 0; same && i < 30; i++)
+			same = frames[i].data == sent[i] && frames[i].frame_seq == i + 1;
+		CHECK(same);
+		CHECK(!frames.empty() && frames[0].key);
+	}
+	// Sound is not sent again: most of it arrives
+	CHECK(audio.load() >= 20);
+	CHECK(rig.server->GetStats().retransmitted > 0);
+
+	// Four players' controllers reach the game computer, the app's own first
+	std::vector<PadState> pads(4);
+	pads[0].buttons = kButtonCross;
+	pads[1].left_x = -32768;
+	pads[2].r2 = 255;
+	pads[3].buttons = kButtonPs | kButtonOptions;
+	client.SetPads(pads);
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		return !rig.pads.empty() && rig.pads.back().size() == 4 && rig.pads.back()[3].buttons == (kButtonPs | kButtonOptions);
+	}, 2000));
+	{
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		const auto &got = rig.pads.back();
+		CHECK(got.size() == 4 && got[0].buttons == kButtonCross && got[1].left_x == -32768 && got[2].r2 == 255);
+	}
+	// The game's rumble on player 3 reaches the app
+	rig.server->SetRumble(2, 200, 40);
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(m);
+		return last_status.rumble_left[2] == 200 && last_status.rumble_right[2] == 40;
+	}, 3000));
+	// A key frame asked for reaches it
+	const int before = rig.keyframes.load();
+	client.RequestKeyframe();
+	CHECK(WaitFor([&]() { return rig.keyframes.load() > before; }, 2000));
+	// The app leaves: the game computer knows at once
+	client.Stop();
+	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 2000));
+	std::lock_guard<std::mutex> lock(rig.mutex);
+	CHECK(!rig.ended.empty());
+}
+
+TEST(gc_a_quiet_app_ends_the_session)
+{
+	GcRig rig;
+	rig.config.app_timeout_ms = 500;
+	rig.server.reset(new GameComputerServer(rig.config));
+	std::string error;
+	CHECK(rig.server->Start(&error));
+	const GameComputerId app = RandomGameComputerId();
+	GcPairOutcome paired = rig.Pair(app);
+	GameComputerClientConfig c;
+	c.address = rig.Where();
+	c.app_id = app;
+	c.pair_key = paired.key;
+	GameComputerClient client(c);
+	CHECK(client.Connect(&error));
+	// Connected but never started: nothing more comes from it
+	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 3000));
+	std::lock_guard<std::mutex> lock(rig.mutex);
+	CHECK(rig.ended.size() == 1 && rig.ended[0].find("went quiet") != std::string::npos);
 }
 
 int main(int argc, char **argv)

@@ -467,19 +467,57 @@ QString PcLinux::Unsupported()
 	static int portal = -1;
 	if(portal < 0)
 		portal = PortalProperty("AvailableSourceTypes").isValid() ? 1 : 0;
-	if(!portal)
+	// Steam Deck's Game Mode has no screen sharing of the system, but gamescope's own picture
+	if(!portal && !GamescopeRunning())
 		return QCoreApplication::translate("PcSource", "Sharing a game on this computer needs the system's screen sharing (xdg-desktop-portal with the portal of your desktop, e.g. xdg-desktop-portal-gnome, -kde or -wlr).");
 	return QString();
 }
 
+bool PcLinux::GamescopeRunning()
+{
+	// Steam Deck's Game Mode (and SteamOS on other computers): gamescope draws the screen and
+	// offers its picture on PipeWire, as Steam's own recording uses it
+	const QStringList pids = QDir(QStringLiteral("/proc")).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+	const uid_t me = getuid();
+	for(const QString &pid : pids)
+	{
+		bool number = false;
+		pid.toInt(&number);
+		if(!number)
+			continue;
+		QFile comm(QStringLiteral("/proc/%1/comm").arg(pid));
+		if(!comm.open(QIODevice::ReadOnly))
+			continue;
+		const QByteArray name = comm.readAll().trimmed();
+		if(name != "gamescope" && name != "gamescope-wl")
+			continue;
+		// This user's: another user's PipeWire is out of reach
+		QFileInfo info(QStringLiteral("/proc/%1").arg(pid));
+		if(info.ownerId() == me)
+			return true;
+	}
+	return false;
+}
+
 QList<PcSource::Target> PcLinux::Targets()
 {
+	QList<PcSource::Target> list;
+	if(GamescopeRunning())
+	{
+		PcSource::Target g;
+		g.kind = QStringLiteral("node");
+		g.handle = 0;
+		g.title = QCoreApplication::translate("PcSource", "The game screen (Game Mode)");
+		g.token = QStringLiteral("gamescope");
+		list.append(g);
+	}
 	// The system shows its own list when sharing starts
 	PcSource::Target t;
 	t.kind = QStringLiteral("portal");
 	t.handle = 0;
 	t.title = QCoreApplication::translate("PcSource", "A window or a screen");
-	return { t };
+	list.append(t);
+	return list;
 }
 
 // ------------------------------------------------------------------ which game
@@ -711,13 +749,16 @@ class PwVideo : public PcFrameSource
 				*error = "the picture is made NV12 or YUV420P";
 				return false;
 			}
-			if(config.portal_fd < 0)
+			// Steam Deck's Game Mode: gamescope's own stream, on this user's PipeWire, needs no
+			// question of the system's screen sharing
+			const bool node = config.target.kind == QLatin1String("node");
+			if(config.portal_fd < 0 && !node)
 			{
 				*error = "the system's screen sharing gave no stream";
 				return false;
 			}
 			// A copy each time: the encoders are tried one after the other
-			const int fd = fcntl(config.portal_fd, F_DUPFD_CLOEXEC, 3);
+			const int fd = node ? -1 : fcntl(config.portal_fd, F_DUPFD_CLOEXEC, 3);
 			if(!connection.Open("psrpt-picture", fd, error))
 				return false;
 			const PwApi &pw = Pw();
@@ -728,8 +769,11 @@ class PwVideo : public PcFrameSource
 				core_events.error = &PwVideo::OnCoreError;
 				pw_core_add_listener(connection.core, &core_listener, &core_events, this);
 			}
-			stream = pw.stream_new(connection.core, "PSRemotePlayTogether",
-				pw.properties_new(PW_KEY_MEDIA_TYPE, "Video", PW_KEY_MEDIA_CATEGORY, "Capture", PW_KEY_MEDIA_ROLE, "Screen", nullptr));
+			const QByteArray node_name = (config.target.token.isEmpty() ? QStringLiteral("gamescope") : config.target.token).toUtf8();
+			stream = pw.stream_new(connection.core, "PSRemotePlayTogether", node
+				? pw.properties_new(PW_KEY_MEDIA_TYPE, "Video", PW_KEY_MEDIA_CATEGORY, "Capture", PW_KEY_MEDIA_ROLE, "Screen",
+					PW_KEY_TARGET_OBJECT, node_name.constData(), nullptr)
+				: pw.properties_new(PW_KEY_MEDIA_TYPE, "Video", PW_KEY_MEDIA_CATEGORY, "Capture", PW_KEY_MEDIA_ROLE, "Screen", nullptr));
 			if(!stream)
 			{
 				connection.Unlock();
@@ -760,7 +804,7 @@ class PwVideo : public PcFrameSource
 			spa_pod_builder_add(&b, SPA_FORMAT_VIDEO_framerate, SPA_POD_Fraction(&rate_zero), 0);
 			spa_pod_builder_add(&b, SPA_FORMAT_VIDEO_maxFramerate, SPA_POD_CHOICE_RANGE_Fraction(&rate_def, &rate_min, &rate_max), 0);
 			const spa_pod *params[1] = { static_cast<const spa_pod *>(spa_pod_builder_pop(&b, &f)) };
-			const int err = pw.stream_connect(stream, PW_DIRECTION_INPUT, config.portal_node,
+			const int err = pw.stream_connect(stream, PW_DIRECTION_INPUT, node ? PW_ID_ANY : config.portal_node,
 				static_cast<pw_stream_flags>(PW_STREAM_FLAG_AUTOCONNECT | PW_STREAM_FLAG_MAP_BUFFERS), params, 1);
 			connection.Unlock();
 			if(err < 0)

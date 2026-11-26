@@ -454,6 +454,14 @@ bool UdpSocket::OpenFor(const Address &peer, std::string *error)
 	return true;
 }
 
+bool UdpSocket::EnableBroadcast()
+{
+	if(handle == kInvalidHandle)
+		return false;
+	int on = 1;
+	return setsockopt(handle, SOL_SOCKET, SO_BROADCAST, reinterpret_cast<const char *>(&on), sizeof(on)) == 0;
+}
+
 void UdpSocket::Close()
 {
 	if(handle != kInvalidHandle)

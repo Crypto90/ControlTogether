@@ -10,6 +10,9 @@
 #include <QObject>
 #include <QList>
 #include <QHash>
+#include <QVariantMap>
+
+#include <atomic>
 
 struct DiscoveryHost
 {
@@ -78,6 +81,17 @@ class DiscoveryManager : public QObject
 		void CloseBroadcastProbe();
 		void SetLocalNetworkBlocked(bool blocked);
 
+		/**
+		 * Game computers (docs/game-computer.md), found by a search of their own next to the
+		 * consoles': id, name, kind, system, address, port, game, busy, busyWith, version, and
+		 * when they last answered (seenMs).
+		 */
+		QList<QVariantMap> game_computers;
+		class QTimer *gc_timer = nullptr;
+		std::atomic<bool> gc_searching{false};
+		void SearchGameComputers();
+		void GameComputersFound(const QList<QVariantMap> &found);
+
 	private slots:
 		void DiscoveryServiceHosts(QList<DiscoveryHost> hosts);
 		void UpdateManualServices();
@@ -93,6 +107,10 @@ class DiscoveryManager : public QObject
 
 		bool GetActive() const { return service_active; }
 		const QList<DiscoveryHost> GetHosts() const;
+		/** The game computers that answered lately (see game_computers). */
+		QList<QVariantMap> GetGameComputers() const { return game_computers; }
+		/** Looks for game computers right now, as well as every few seconds (after one was added by address). */
+		void SearchGameComputersNow() { SearchGameComputers(); }
 		/** macOS only: the system (Local Network privacy) or a firewall keeps this app from its network. */
 		bool GetLocalNetworkBlocked() const { return local_network_blocked; }
 		/** What to do about it, for the user. */

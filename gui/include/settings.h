@@ -358,6 +358,16 @@ class Settings : public QObject
 		void SetCoPlayName(const QString &n)	{ settings.setValue("coplay/name", n); }
 		int GetCoPlayMixMode() const			{ return settings.value("coplay/mix_mode", 0).toInt(); }
 		/** This computer as the game source: the window or screen shared last (PcSource::Target::ToMap()). */
+		/**
+		 * Game computers (docs/game-computer.md): each a map with "id" (32 hex), "name", "kind",
+		 * "key" (the pair key, base64url; empty: not paired), "address" (where it was last
+		 * found or was added), "port", "manual" (added by hand), "target" (what it shares: a
+		 * window or screen of it, empty for its whole screen).
+		 */
+		QVariantList GetGameComputers() const	{ return settings.value("gamecomputers/list").toList(); }
+		void SetGameComputers(const QVariantList &list)	{ settings.setValue("gamecomputers/list", list); emit GameComputersUpdated(); }
+		/** This app's id towards game computers (32 hex), made once. */
+		QString GetGameComputerAppId();
 		QVariantMap GetCoPlayPcTarget() const	{ return settings.value("coplay/pc_target").toMap(); }
 		void SetCoPlayPcTarget(const QVariantMap &t)	{ settings.setValue("coplay/pc_target", t); }
 		/** Its picture's bit rate in kbit/s; 0: by the picture's size. */
@@ -1036,6 +1046,7 @@ class Settings : public QObject
 		void RegisteredHostsUpdated();
 		void HiddenHostsUpdated();
 		void ManualHostsUpdated();
+		void GameComputersUpdated();
 		void ControllerMappingsUpdated();
 		void CurrentProfileChanged();
 		void ProfilesUpdated();

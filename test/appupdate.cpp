@@ -133,6 +133,10 @@ static void WindowsScript()
 	CHECK(leave != std::string::npos && aside != std::string::npos && swap != std::string::npos && back != std::string::npos && start != std::string::npos);
 	CHECK(leave < aside && aside < swap && swap < back && back < start);
 	CHECK(Has(script, "set \"PSRPT_UPDATE_SYS=%SystemRoot%\\System32\"\r\n"));
+	// A game computer's service stops before the old folder moves, and starts again from the new one
+	const size_t host_stop = script.find("taskkill.exe\" /F /IM psrpt-host.exe");
+	const size_t host_start = script.find("\\psrpt-host.exe\" run", swap);
+	CHECK(host_stop != std::string::npos && host_stop < aside && host_start != std::string::npos);
 	CHECK(!Has(script, " tasklist ") && !Has(script, "| find ") && !Has(script, "\nping "));
 	// Each step is judged by where the folders are, not by what move says of itself
 	CHECK(Has(script, "if not exist \"" + app + "\\\" goto swap\r\n"));

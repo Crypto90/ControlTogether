@@ -80,7 +80,7 @@ cmake -S . -B "$BUILD_DIR" -G Ninja \
 	-DCMAKE_OBJCXX_FLAGS="$CXX_FLAGS"
 
 export CPATH="$BP/opt/ffmpeg/include"
-cmake --build "$BUILD_DIR" --target chiaki coplay-tests
+cmake --build "$BUILD_DIR" --target chiaki psrpt-host coplay-tests
 
 echo "== Co-play tests"
 # The network tests run against real timers, and on a loaded build machine one of them can
@@ -104,6 +104,8 @@ APP="$STAGE/$APP_NAME.app"
 rm -rf "$STAGE"
 mkdir -p "$STAGE"
 cp -a "$BUILD_DIR/gui/$APP_NAME.app" "$APP"
+# A game computer's service (docs/game-computer.md) next to the app, with the bundle's frameworks
+cp "$BUILD_DIR/gui/psrpt-host" "$APP/Contents/MacOS/psrpt-host"
 
 MACDEPLOYQT="$(command -v macdeployqt || true)"
 if [ -z "$MACDEPLOYQT" ]; then
@@ -124,7 +126,7 @@ if [ -d "$BP/opt/qtwebengine" ]; then
 	cp scripts/qtwebengine_import.qml "$QML_DIR/"
 fi
 
-"$MACDEPLOYQT" "$APP" -qmldir="$PWD/$QML_DIR" -libpath="$BP/lib" 2> "$BUILD_DIR/macdeployqt.log" \
+"$MACDEPLOYQT" "$APP" -qmldir="$PWD/$QML_DIR" -libpath="$BP/lib" -executable="$APP/Contents/MacOS/psrpt-host" 2> "$BUILD_DIR/macdeployqt.log" \
 	|| { cat "$BUILD_DIR/macdeployqt.log" >&2; exit 1; }
 
 # Vulkan on macOS is MoltenVK; the Vulkan loader looks for it in the bundle's Resources
@@ -140,7 +142,7 @@ tar -xf "$MOLTENVK_TAR" -C "$BUILD_DIR" MoltenVK/MoltenVK/dynamic/dylib/macOS
 mkdir -p "$APP/Contents/Resources/vulkan/icd.d"
 cp "$BUILD_DIR"/MoltenVK/MoltenVK/dynamic/dylib/macOS/* "$APP/Contents/Resources/vulkan/icd.d/"
 # A second pass picks up whatever the first one's plugins brought in
-"$MACDEPLOYQT" "$APP" -qmldir="$PWD/$QML_DIR" -libpath="$BP/lib" 2>> "$BUILD_DIR/macdeployqt.log" \
+"$MACDEPLOYQT" "$APP" -qmldir="$PWD/$QML_DIR" -libpath="$BP/lib" -executable="$APP/Contents/MacOS/psrpt-host" 2>> "$BUILD_DIR/macdeployqt.log" \
 	|| { cat "$BUILD_DIR/macdeployqt.log" >&2; exit 1; }
 if [ -d "$APP/Contents/Frameworks/QtWebEngineCore.framework/Helpers/QtWebEngineProcess.app" ]; then
 	ln -sfn ../../../../../../../Frameworks \
@@ -210,6 +212,8 @@ else
 	echo "== Signing ad hoc (no PSRPT_MAC_SIGN_P12): macOS takes this build for a new app"
 fi
 
+# The service is a program of its own inside the bundle: signed before the bundle around it
+codesign --force --sign "$SIGN_ID" "$APP/Contents/MacOS/psrpt-host"
 codesign --force --entitlements gui/entitlements.xml --deep --sign "$SIGN_ID" "$APP"
 if [ "$SIGN_ID" != "-" ]; then
 	codesign --verify --deep --strict "$APP"
@@ -220,6 +224,8 @@ fi
 echo "== Checking that the packaged app starts"
 # "list" prints the registered consoles and exits; every bundled library has to load for that
 "$APP/Contents/MacOS/$APP_NAME" list
+# The game computer's service: it starts and loads what it needs from the bundle
+PSRPT_HOST_DIR="$(mktemp -d)" "$APP/Contents/MacOS/psrpt-host" --version
 
 DMG="dist/$APP_NAME-$VERSION-macos-$ARCH.dmg"
 rm -f "$DMG"

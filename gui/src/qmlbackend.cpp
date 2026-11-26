@@ -559,6 +559,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     connect(settings, &Settings::RegisteredHostsUpdated, this, &QmlBackend::hostsChanged);
     connect(settings, &Settings::HiddenHostsUpdated, this, &QmlBackend::hiddenHostsChanged);
     connect(settings, &Settings::ManualHostsUpdated, this, &QmlBackend::hostsChanged);
+    connect(settings, &Settings::GameComputersUpdated, this, &QmlBackend::hostsChanged);
     connect(settings, &Settings::CurrentProfileChanged, this, &QmlBackend::profileChanged);
     connect(&discovery_manager, &DiscoveryManager::HostsUpdated, this, &QmlBackend::updateDiscoveryHosts);
     connect(&discovery_manager, &DiscoveryManager::LocalNetworkBlockedChanged, this, &QmlBackend::localNetworkBlockedChanged);
@@ -911,6 +912,7 @@ void QmlBackend::profileChanged()
     connect(settings, &Settings::RegisteredHostsUpdated, this, &QmlBackend::hostsChanged);
     connect(settings, &Settings::HiddenHostsUpdated, this, &QmlBackend::hiddenHostsChanged);
     connect(settings, &Settings::ManualHostsUpdated, this, &QmlBackend::hostsChanged);
+    connect(settings, &Settings::GameComputersUpdated, this, &QmlBackend::hostsChanged);
     connect(settings, &Settings::CurrentProfileChanged, this, &QmlBackend::profileChanged);
     connect(settings, &Settings::ControllerMappingsUpdated, this, &QmlBackend::updateControllerMappings);
     settings_qml->setSettings(settings);
@@ -1126,7 +1128,8 @@ QVariantList QmlBackend::hosts() const
         m["address"] = host.GetHost();
         m["state"] = "unknown";
         m["registered"] = false;
-        m["display"] = discovered_manual_hosts.contains(host) ? false : true;
+        // An address added by hand where a game computer answers: shown as that game computer
+        m["display"] = discovered_manual_hosts.contains(host) || isGameComputerAddress(host.GetHost()) ? false : true;
         if (host.GetRegistered() && settings->GetRegisteredHostRegistered(host.GetMAC())) {
             auto registered = settings->GetRegisteredHost(host.GetMAC());
             m["registered"] = true;
@@ -1164,6 +1167,8 @@ QVariantList QmlBackend::hosts() const
         m["ps5"] = host.IsPS5();
         out.append(m);
     }
+    // Game computers last (docs/game-computer.md)
+    out.append(gameComputerHosts());
     return out;
 }
 
@@ -1896,6 +1901,11 @@ bool QmlBackend::closeRequested()
 
 void QmlBackend::deleteHost(int index)
 {
+    const QString game_computer = gameComputerAt(index);
+    if (!game_computer.isEmpty()) {
+        forgetGameComputer(game_computer);
+        return;
+    }
     auto server = displayServerAt(index);
     auto id = server.manual_host.GetID();
     if (!server.valid || (id < 0))
@@ -1905,6 +1915,8 @@ void QmlBackend::deleteHost(int index)
 
 void QmlBackend::wakeUpHost(int index, QString nickname)
 {
+    if (!gameComputerAt(index).isEmpty())
+        return;
     auto server = displayServerAt(index);
     if (!server.valid)
         return;
@@ -2415,6 +2427,12 @@ void QmlBackend::startThisComputer(const PcSource::Target &target, std::shared_p
 
 void QmlBackend::startConsole(int index, QString nickname)
 {
+    // A game computer among the consoles: played on its own way
+    const QString game_computer = gameComputerAt(index);
+    if (!game_computer.isEmpty()) {
+        startGameComputer(game_computer);
+        return;
+    }
     window->setWindowAdjustable(false);
     auto server = displayServerAt(index);
     if (!server.valid)

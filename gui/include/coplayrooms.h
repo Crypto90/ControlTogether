@@ -134,6 +134,11 @@ class CoPlayRoomAnnouncer : public QObject
 			int players = 1;
 			int max = 5;
 			bool web = false;
+			/**
+			 * The game runs on a game computer (docs/game-computer.md), which `console` calls "pc" (or
+			 * "xbox"): counted apart in the list's numbers, nothing else. Lists that do not know it ignore it.
+			 */
+			bool game_computer = false;
 			int proto = 0;
 
 			bool operator==(const Room &o) const

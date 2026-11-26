@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- PSRemotePlayTogether: a small cube-shaped game computer like the Steam Machine, drawn for the app's game computers (docs/game-computer.md).
+     No logos. The light shows through the body: light_on ready, light_standby in use, light_off not found. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300" viewBox="0 0 100 100" version="1.1">
+  <g id="layer1">
+    <path id="light_off" style="fill:#3a3456;fill-opacity:1;stroke:none" d="M 19 76 H 61 V 81.4 H 19 Z" />
+    <path id="light_standby" style="fill:#ffae2f;fill-opacity:1;stroke:none" d="M 19 76 H 61 V 81.4 H 19 Z" />
+    <path id="light_on" style="fill:#00a7ff;fill-opacity:1;stroke:none" d="M 19 76 H 61 V 81.4 H 19 Z" />
+    <path id="console" style="fill:#000000;fill-opacity:1;fill-rule:evenodd;stroke:none" d="M 12 29 L 32 15 H 90 L 70 29 Z M 15 31 H 65 A 3 3 0 0 1 68 34 V 87 A 3 3 0 0 1 65 90 H 15 A 3 3 0 0 1 12 87 V 34 A 3 3 0 0 1 15 31 Z M 70 31 L 90 17 V 74 L 70 90 Z M 21.7 77 H 58.3 A 1.7 1.7 0 0 1 60 78.7 V 78.7 A 1.7 1.7 0 0 1 58.3 80.4 H 21.7 A 1.7 1.7 0 0 1 20 78.7 V 78.7 A 1.7 1.7 0 0 1 21.7 77 Z" />
+  </g>
+</svg>

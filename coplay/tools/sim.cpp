@@ -9,6 +9,7 @@
 
 #include <coplay/client.h>
 #include <coplay/crypto.h>
+#include <coplay/gamecomputer.h>
 #include <coplay/host.h>
 #include <coplay/invite.h>
 #include <coplay/meet.h>
@@ -132,6 +133,22 @@ static void Usage()
 		"      --closed            as for the host\n"
 		"      --loss PERCENT      drop this share of outgoing packets\n"
 		"      --seconds N         leave after N seconds\n"
+		"\n"
+		"coplay-sim gc-find [address ...]\n"
+		"    Looks for game computers (psrpt-host, docs/game-computer.md), on the network's\n"
+		"    broadcast address or at the addresses given, and prints what they say.\n"
+		"\n"
+		"coplay-sim gc-pair <address> [PIN] [--app-id ID]\n"
+		"    Pairs with a game computer: asks it to show a PIN (or takes the one given),\n"
+		"    reads it from the input, and prints the app id and pair key for gc-play.\n"
+		"\n"
+		"coplay-sim gc-play <address> --app-id ID --key KEY [options]\n"
+		"    Plays on a paired game computer without showing anything, and prints statistics.\n"
+		"      --pads N            controllers to plug in there (default 1, up to 4)\n"
+		"      --press             player 1 presses Cross once a second (player N with --pads N: each in turn)\n"
+		"      --height N          the picture's height (default 1080)\n"
+		"      --seconds N         leave after N seconds (default 10)\n"
+		"      --dump FILE         write the received video stream to FILE\n"
 		"\n"
 		"coplay-sim stun [server[:port] ...]\n"
 		"    Asks STUN servers under which address this machine is seen from the internet,\n"
@@ -1428,6 +1445,191 @@ static int RunStun(const Options &o)
 	return found ? 0 : 1;
 }
 
+
+// ---------------------------------------------------------------- a game computer
+
+/** A game computer (gamecomputer.h): found, paired and played on from the command line. */
+static int RunGameComputer(int argc, char **argv)
+{
+	const std::string command = argv[1];
+	std::vector<std::string> positional;
+	std::map<std::string, std::string> opts;
+	for(int i = 2; i < argc; i++)
+	{
+		const std::string a = argv[i];
+		if(a == "--press")
+			opts[a] = "1";
+		else if(a.rfind("--", 0) == 0 && i + 1 < argc)
+			opts[a] = argv[++i];
+		else
+			positional.push_back(a);
+	}
+	auto address_of = [](const std::string &text, coplay::Address &out) {
+		std::vector<coplay::Address> list;
+		std::string error;
+		if(!coplay::Resolve(text, coplay::kGameComputerPort, list, &error) || list.empty())
+		{
+			std::fprintf(stderr, "%s: %s\n", text.c_str(), error.c_str());
+			return false;
+		}
+		out = list.front();
+		for(const coplay::Address &a : list)
+		{
+			if(!a.IsIPv6())
+				out = a;
+		}
+		return true;
+	};
+	if(command == "gc-find")
+	{
+		std::vector<coplay::Address> to;
+		if(positional.empty())
+			positional.push_back("255.255.255.255");
+		for(const std::string &p : positional)
+		{
+			coplay::Address a;
+			if(address_of(p, a))
+				to.push_back(a);
+		}
+		const auto found = coplay::FindGameComputers(to, 1000);
+		for(const coplay::GameComputerInfo &g : found)
+			std::printf("%s  %s  (%s, %s)  %s:%u  psrpt-host %s%s%s\n", coplay::GameComputerIdToString(g.id).c_str(),
+				g.name.c_str(), g.kind.c_str(), g.system.c_str(), g.address.c_str(), g.port, g.version.c_str(),
+				g.game.empty() ? "" : ("  playing " + g.game).c_str(), g.busy ? ("  busy: " + g.busy_with).c_str() : "");
+		if(found.empty())
+			std::printf("No game computer answered.\n");
+		return found.empty() ? 1 : 0;
+	}
+	if(positional.empty())
+	{
+		Usage();
+		return 2;
+	}
+	coplay::Address to;
+	if(!address_of(positional[0], to))
+		return 1;
+	coplay::GameComputerId app_id = coplay::RandomGameComputerId();
+	if(opts.count("--app-id") && !coplay::GameComputerIdFromString(opts["--app-id"], app_id))
+	{
+		std::fprintf(stderr, "--app-id is 32 hex digits\n");
+		return 2;
+	}
+	if(command == "gc-pair")
+	{
+		const auto found = coplay::FindGameComputers({ to }, 1000);
+		if(found.empty())
+		{
+			std::fprintf(stderr, "No game computer answers at %s\n", positional[0].c_str());
+			return 1;
+		}
+		std::string pin = positional.size() > 1 ? positional[1] : std::string();
+		if(pin.empty())
+		{
+			const coplay::GcPinAsk ask = coplay::AskGameComputerForPin(to, app_id, "coplay-sim", 3000);
+			if(!ask.answered)
+			{
+				std::fprintf(stderr, "It does not answer\n");
+				return 1;
+			}
+			std::printf("%s shows a PIN%s. Type it: ", found[0].name.c_str(), ask.shown ? " on its screen" : " (psrpt-host pair there)");
+			std::fflush(stdout);
+			char line[64] = {};
+			if(!std::fgets(line, sizeof(line), stdin))
+				return 1;
+			for(char c : std::string(line))
+			{
+				if(c >= '0' && c <= '9')
+					pin.push_back(c);
+			}
+		}
+		const coplay::GcPairOutcome outcome = coplay::PairWithGameComputer(to, app_id, "coplay-sim", found[0].id, pin, 6000);
+		if(outcome.result != coplay::GcPairResult::Paired)
+		{
+			std::fprintf(stderr, "Not paired (%d)\n", static_cast<int>(outcome.result));
+			return 1;
+		}
+		std::printf("Paired with %s.\n  --app-id %s --key %s\n", outcome.name.c_str(), coplay::GameComputerIdToString(app_id).c_str(),
+			coplay::Base64UrlEncode(outcome.key.data(), outcome.key.size()).c_str());
+		return 0;
+	}
+	if(command != "gc-play")
+	{
+		Usage();
+		return 2;
+	}
+	std::vector<uint8_t> key;
+	if(!coplay::Base64UrlDecode(opts["--key"], key) || key.size() != coplay::kKeySize)
+	{
+		std::fprintf(stderr, "--key is the pair key gc-pair printed\n");
+		return 2;
+	}
+	coplay::GameComputerClientConfig config;
+	config.address = to;
+	config.app_id = app_id;
+	std::copy(key.begin(), key.end(), config.pair_key.begin());
+	config.hello.app_name = "coplay-sim";
+	config.hello.pads = static_cast<uint8_t>(std::max(0, std::min(4, opts.count("--pads") ? std::atoi(opts["--pads"].c_str()) : 1)));
+	config.hello.height = static_cast<uint16_t>(opts.count("--height") ? std::atoi(opts["--height"].c_str()) : 1080);
+	const int seconds = opts.count("--seconds") ? std::atoi(opts["--seconds"].c_str()) : 10;
+	coplay::GameComputerClient client(config);
+	std::string error;
+	if(!client.Connect(&error, nullptr, []() { std::printf("It starts its picture...\n"); }))
+	{
+		std::fprintf(stderr, "%s\n", error.c_str());
+		return 1;
+	}
+	const coplay::GcWelcome &w = client.Welcome();
+	std::printf("Playing on %s: %s, %ux%u at %u fps (%s), %u controller(s)%s%s\n", w.name.c_str(), w.status.title.c_str(),
+		w.status.width, w.status.height, w.status.fps, w.status.encoder.c_str(), w.status.pads,
+		w.status.pads_problem.empty() ? "" : ": ", w.status.pads_problem.c_str());
+	std::atomic<uint64_t> frames{0}, bytes{0}, audio{0}, keys{0};
+	std::atomic<bool> ended{false};
+	std::FILE *dump = opts.count("--dump") ? std::fopen(opts["--dump"].c_str(), "wb") : nullptr;
+	coplay::GameComputerClientCallbacks cb;
+	cb.on_video = [&](const coplay::AssembledFrame &f) {
+		frames++;
+		bytes += f.data.size();
+		if(f.key)
+			keys++;
+		if(dump)
+			std::fwrite(f.data.data(), 1, f.data.size(), dump);
+	};
+	cb.on_audio = [&](const uint8_t *, size_t) { audio++; };
+	cb.on_end = [&](coplay::GcEnd end, coplay::GcByeReason bye, const std::string &text) {
+		std::printf("Ended: %s %d %s\n", end == coplay::GcEnd::Timeout ? "timeout" : "bye", static_cast<int>(bye), text.c_str());
+		ended = true;
+	};
+	client.Start(cb);
+	uint64_t last_frames = 0, last_bytes = 0;
+	for(int s = 1; s <= seconds && !ended && !g_quit; s++)
+	{
+		for(int tick = 0; tick < 10; tick++)
+		{
+			std::this_thread::sleep_for(std::chrono::milliseconds(100));
+			if(opts.count("--press"))
+			{
+				// Each player in turn presses Cross for a moment
+				std::vector<coplay::PadState> pads(std::max<size_t>(1, config.hello.pads));
+				if(tick < 2)
+					pads[static_cast<size_t>(s - 1) % pads.size()].buttons = coplay::kButtonCross;
+				client.SetPads(pads);
+			}
+		}
+		const uint64_t f = frames, b = bytes;
+		std::printf("  %2d s  %3llu fps  %6.2f Mbit/s  rtt %u ms  key frames %llu  audio %llu  dropped %llu\n", s,
+			static_cast<unsigned long long>(f - last_frames), (b - last_bytes) * 8.0 / 1e6, client.RttMs(),
+			static_cast<unsigned long long>(keys.load()), static_cast<unsigned long long>(audio.load()),
+			static_cast<unsigned long long>(client.VideoStats().frames_dropped));
+		std::fflush(stdout);
+		last_frames = f;
+		last_bytes = b;
+	}
+	client.Stop();
+	if(dump)
+		std::fclose(dump);
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	if(argc < 2)
@@ -1440,6 +1642,8 @@ int main(int argc, char **argv)
 #ifdef SIGUSR1
 	std::signal(SIGUSR1, OnComingBackSignal);
 #endif
+	if(argc >= 2 && std::string(argv[1]).rfind("gc-", 0) == 0)
+		return RunGameComputer(argc, argv);
 	Options o;
 	if(!ParseOptions(argc, argv, o))
 	{

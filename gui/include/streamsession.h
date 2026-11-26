@@ -39,6 +39,7 @@
 #include <QObject>
 
 #include <mutex>
+#include <thread>
 
 #include <map>
 #include <QVariantList>
@@ -69,6 +70,7 @@ class QEvent;
 namespace coplay { struct KeyMouseUpdate; }
 class PcPortal;
 class VirtualPads;
+namespace coplay { class GameComputerClient; struct GcStatus; struct PadState; }
 namespace coplay { class Client; class Host; struct ClientConfig; enum class DisconnectReason; struct ChatMessage; struct ChatEmbed; struct BlobRef; struct ChatMarks; }
 struct CoPlayState;
 struct CoPlayChatState;
@@ -232,6 +234,20 @@ class SdeckHapticsWorker;
 		 * whose picture and sound the guests get instead of the console's; empty: none.
 		 */
 		QVariantMap coplay_card;
+		/**
+		 * A game computer (docs/game-computer.md, coplay/gamecomputer.h): pc_source is set too,
+		 * but the game runs on that computer; this one gets its picture and sound and sends every
+		 * player's controller there. pc_target is what it shares (an empty kind: its whole screen).
+		 */
+		bool gc_remote = false;
+		QString gc_address;
+		quint16 gc_port = 9413;
+		/** Its id and this app's, 32 hex each; the pair key, 32 bytes. */
+		QString gc_id;
+		QString gc_app_id;
+		QByteArray gc_key;
+		QString gc_name;
+		QString gc_kind;
 
 	StreamSessionConnectInfo() {}
 	StreamSessionConnectInfo(
@@ -270,6 +286,8 @@ class StreamSession : public QObject
 	Q_PROPERTY(int framesLost READ GetFramesLost NOTIFY FramesLostChanged)
 	Q_PROPERTY(bool coplayGuest READ IsCoPlayGuest CONSTANT)
 	Q_PROPERTY(bool pcSource READ IsPcSource CONSTANT)
+	Q_PROPERTY(bool gameComputer READ IsGameComputer CONSTANT)
+	Q_PROPERTY(QString gameComputerName READ GetGameComputerName CONSTANT)
 	Q_PROPERTY(QString pcSourceName READ GetPcSourceName CONSTANT)
 	Q_PROPERTY(QString pcPadsProblem READ GetPcPadsProblem NOTIFY CoPlayChanged)
 	Q_PROPERTY(bool coplayHosting READ IsCoPlayHosting NOTIFY CoPlayChanged)
@@ -595,6 +613,34 @@ class StreamSession : public QObject
 		void PcUpdatePads();
 		void PcOnRumble(int index, uint8_t left, uint8_t right);
 
+		// A game computer (streamsession_gc.cpp): a pc_source whose game runs elsewhere
+		bool gc_remote = false;
+		QString gc_address;
+		quint16 gc_port = 9413;
+		QString gc_id;
+		QString gc_app_id;
+		QByteArray gc_key;
+		QString gc_name;
+		QString gc_kind;
+		std::shared_ptr<coplay::GameComputerClient> gc_client;
+		/** The handshake runs on a thread of its own (the computer may first ask what to share). */
+		std::thread gc_connect_thread;
+		std::atomic<bool> gc_cancel{false};
+		/** The host's own controller, player 1 (also without guests). */
+		std::unique_ptr<coplay::PadState> gc_own_pad;
+		/** What the motors of each of its controllers did last, to pass on only changes. */
+		std::array<uint16_t, 4> gc_rumble{};
+		QString gc_pads_note;
+		void GcStart();
+		void GcConnected(const std::shared_ptr<coplay::GameComputerClient> &client);
+		void GcStop();
+		void GcUpdatePads();
+		void GcOnStatus(const coplay::GcStatus &status);
+		/** Cancels a handshake that is still running (GcStop()); guarded by pc_players_mutex. */
+		std::shared_ptr<coplay::GameComputerClient> gc_client_pending;
+		/** The picture the guests get has another size (a game computer's). */
+		void CoPlaySetPictureSize(int width, int height, int fps);
+
 		void CoPlayInit(const StreamSessionConnectInfo &connect_info);
 		void CoPlayStopThreads();
 		void CoPlayFini();
@@ -722,6 +768,10 @@ class StreamSession : public QObject
 		bool GetCantDisplay()	{ return cant_display; }
 		bool IsCoPlayGuest() const;
 		bool IsPcSource() const { return pc_source; }
+		/** The game runs on a game computer (docs/game-computer.md), not on this one. */
+		bool IsGameComputer() const { return gc_remote; }
+		QString GetGameComputerName() const { return gc_name; }
+		QString GetGameComputerKind() const { return gc_kind; }
 		/** No console session: the room of a console that sleeps (StreamSessionConnectInfo::coplay_asleep). */
 		bool IsAsleepRoom() const { return asleep_room; }
 		/** The guests wait when this session ends, for the one that comes next (asleep room, waking). */
@@ -979,6 +1029,8 @@ class StreamSession : public QObject
 		void CoPlayChanged();
 		/** A game on this computer: the game found in what is shared changed (empty: none). */
 		void PcGameChanged(const QString &game);
+		/** The game computer (its id) does not know this app any more: it has to pair again. */
+		void GameComputerNotPaired(const QString &id);
 		void CoPlayMediaChanged();
 		void CoPlayTalkingChanged();
 		void CoPlayCamChanged();
