@@ -310,6 +310,9 @@ export class Session {
       media: this.media,
       battery: this.battery,
       playerId: this.options.playerId,
+      // How our controller looks: a free colour, or a skin whose file the host fetches from us
+      look: this.options.look ? { kind: this.options.look.kind, colour: this.options.look.colour, skin: this.options.look.skin ? this.options.look.skin.ref : null } : null,
+      supporterKey: this.options.supporterKey || '',
     });
     let resolve;
     let reject;
@@ -624,7 +627,10 @@ export class Session {
         s.receivedMs = nowMs();
         this.state = s;
         if (this.controlOut && this.welcome && s.control.holder !== this.welcome.slot) this.controlOut = null;
-        for (const p of s.participants) this.wantBlob(p.avatar);
+        for (const p of s.participants) {
+          this.wantBlob(p.avatar);
+          if (p.look && p.look.kind === P.LOOK_SKIN) this.wantBlob(p.look.skin);
+        }
         if (this.h.onState) this.h.onState(s);
         break;
       }
@@ -753,8 +759,11 @@ export class Session {
       case P.PT.BlobRequest: {
         // The host asks for this player's picture
         const request = P.readBlobRequest(payload);
-        const avatar = this.options.avatar;
-        if (!request || !avatar || P.hashKey(request.hash) !== P.hashKey(avatar.ref.hash)) break;
+        // Our picture, or our controller skin's file
+        const skin = this.options.look && this.options.look.skin;
+        const avatar = request && this.options.avatar && P.hashKey(request.hash) === P.hashKey(this.options.avatar.ref.hash) ? this.options.avatar
+          : request && skin && P.hashKey(request.hash) === P.hashKey(skin.ref.hash) ? skin : null;
+        if (!request || !avatar) break;
         const chunk = P.blobChunkFrame(avatar.ref.hash, avatar.data, request.index);
         if (chunk) this.send(chunk);
         break;

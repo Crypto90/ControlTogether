@@ -150,9 +150,10 @@ export class OverlayOptions {
     this.opacityText = el('span', 'ovalue');
     through.append(el('span', 'olabel', 'See-through'), this.opacity, this.opacityText);
     const colour = el('div', 'orow');
-    this.skin = select('gcombo grow', PAD_SKINS.map((s) => (s === 'PS5' ? 'White' : s.replace('PS5 (', '').replace(')', ''))),
-      (value, index) => settings.set('skin', PAD_SKINS[index]));
-    colour.append(el('span', 'olabel', 'Controller colour'), this.skin);
+    // "own": each player's skin or colour as they chose it (the old "auto" too); a colour: one for all here
+    this.skin = select('gcombo grow', ['Their own looks'].concat(PAD_SKINS.map((s) => (s === 'PS5' ? 'All white' : 'All ' + s.replace('PS5 (', '').replace(')', '')))),
+      (value, index) => settings.set('skin', index === 0 ? 'own' : PAD_SKINS[index - 1]));
+    colour.append(el('span', 'olabel', 'Their controllers'), this.skin);
     card.append(style, through, colour);
 
     const buttons = el('div', 'orow buttons');
@@ -209,6 +210,6 @@ export class OverlayOptions {
     this.opacity.value = String(cfg.opacity);
     this.opacity.style.setProperty('--fill', ((cfg.opacity - 30) / 70 * 100).toFixed(1) + '%');
     this.opacityText.textContent = `${cfg.opacity} %`;
-    this.skin.selectedIndex = Math.max(0, PAD_SKINS.indexOf(cfg.skin === 'auto' ? 'PS5' : cfg.skin));
+    this.skin.selectedIndex = !cfg.skin || cfg.skin === 'auto' || cfg.skin === 'own' ? 0 : 1 + Math.max(0, PAD_SKINS.indexOf(cfg.skin));
   }
 }

@@ -36,12 +36,15 @@ import * as P from './proto.js';
 import { DEFAULT_ROOMS_URL, LANGUAGES, consoleName, fetchRooms, filterRooms, languageName } from './rooms.js';
 import { KeyMouse } from './keymouse.js';
 import { JoinError, Session } from './session.js';
+import { Skins } from './skins.js';
+import { readSkinFile } from './skinrender.js';
 import { CLOSED, LOOKING, OPEN, RECENT_KEY, UNKNOWN, addJoined, consoleOf, joinedText, lookForHost, readRecent,
   removeRecent, roomOfInvite, writeRecent } from './recent.js';
 import { TouchControls } from './touch.js';
 import { TurnNotes, turnTags, whoPlays } from './turns.js';
 import { resolveRoomLink, roomLinkName } from './roomlinks.js';
 import { VoiceDialog } from './voicedialog.js';
+import { SkinsDialog } from './skinsdialog.js';
 import { VideoPlayer } from './video.js';
 
 const $ = (id) => document.getElementById(id);
@@ -145,6 +148,7 @@ let controllerOffShown = '';
 let mouseAim = null;
 let keysDialog = null;
 let voiceDialog = null;
+let skinsDialog = null;
 let controllersDialog = null;
 let generalDialog = null;
 /** The settings of the windows Controllers and General, as this browser keeps them (controllers.js). */
@@ -168,6 +172,23 @@ let catchAgain = false;
 let pad = null;
 let touch = null;
 let hud = null;
+// Controller skins (docs/controller-skins.md): this browser's own look and purchases (skins.js), the
+// look it goes into a session with, and the others' skins that arrived in the session, read and checked
+const skins = new Skins();
+let ownLook = { kind: 0 };
+const peerSkins = new Map(); // hash key of a skin's file -> the skin
+function refreshOwnLook() {
+  skins.ownLook().then((look) => {
+    ownLook = look;
+    if (look.kind === 2) peerSkins.set(P.hashKey(look.skin.ref.hash), skinOfFile(look.skin.data));
+  }).catch(() => {
+    ownLook = { kind: 0 };
+  });
+}
+function skinOfFile(bytes) {
+  const f = [...skins.files.values()].find((x) => x.bytes === bytes);
+  return f ? f.skin : null;
+}
 let menu = null;
 let options = null;
 let friends = null;
@@ -1466,6 +1487,9 @@ function makeSession() {
     name: $('join-name').value.trim(),
     playerId: playerId(),
     avatar,
+    // How our controller looks to everybody, and our supporter key (the host shows the heart)
+    look: ownLook.kind ? ownLook : null,
+    supporterKey: skins.supporter ? skins.supporterKey : '',
     want: wantFlags(),
     // The picture it asks for: the host decides (Auto), its console's own, or a smaller one it makes
     picture: prefs.picture,
@@ -2169,7 +2193,20 @@ function playersNow() {
     // 0: no controller at all (the keyboard and the controls on the screen count as one)
     controller: p.controller,
     avatarUrl: p.avatar.valid ? (blobUrls.get(P.hashKey(p.avatar.hash)) || '') : '',
+    // How their controller looks: a free colour, or a skin once it is here and checked
+    ...lookOf(p),
   }));
+}
+
+/** A player's look for the display: {look: "colour"|"skin"|"", lookColour, skinKey}. */
+function lookOf(p) {
+  const look = p.look || { kind: P.LOOK_NONE };
+  if (look.kind === P.LOOK_COLOUR) return { look: 'colour', lookColour: look.colour, skinKey: '' };
+  if (look.kind === P.LOOK_SKIN) {
+    const key = P.hashKey(look.skin.hash);
+    if (peerSkins.get(key)) return { look: 'skin', lookColour: '', skinKey: key };
+  }
+  return { look: '', lookColour: '', skinKey: '' };
 }
 
 function showPlayers() {
@@ -2312,6 +2349,18 @@ function updateTalking() {
 /** A picture has arrived: a player's, or the one of a link in the chat. */
 function onBlob(ref, data) {
   const key = P.hashKey(ref.hash);
+  // A player's controller skin: drawn only once it is read and checked as the project's
+  const skin = lastState && lastState.participants.some((p) => p.look && p.look.kind === P.LOOK_SKIN && P.hashKey(p.look.skin.hash) === key);
+  if (skin && !peerSkins.has(key)) {
+    peerSkins.set(key, null);
+    readSkinFile(data).then((read) => {
+      if (!read.skin) return;
+      peerSkins.set(key, read.skin);
+      playersKey = '';
+      showPlayers();
+    });
+    return;
+  }
   if (!blobUrls.has(key)) blobUrls.set(key, URL.createObjectURL(new Blob([data])));
   showPlayers();
   // In the chat: a player's picture, or the one of a link's preview
@@ -2975,6 +3024,8 @@ function start() {
 
   // ------------------------------------------------ the display, the menu, the options
   hud = new Hud($('hud'), hudSettings);
+  hud.skinOf = (player) => (player && player.skinKey ? peerSkins.get(player.skinKey) || null : null);
+  refreshOwnLook();
   hud.onWantChange = applyWant;
   hud.onEditingChange = () => syncFront();
   options = new OverlayOptions($('options'), hudSettings, {
@@ -3016,6 +3067,10 @@ function start() {
     onVoiceSettings: () => {
       menu.close();
       voiceDialog.show();
+    },
+    onSkins: () => {
+      menu.close();
+      skinsDialog.show();
     },
     onPicture: () => setPictureOn(controllerOnly),
     onKeyMouse: () => toggleKeyMouse(),
@@ -3449,6 +3504,11 @@ function start() {
     },
   });
   $('voice-close').addEventListener('click', () => voice.close());
+  // One's own controller skin, a code's skins to choose, the supporter key (js/skinsdialog.js)
+  const skinsWindow = $('skins');
+  skinsDialog = new SkinsDialog(skinsWindow, $('skins-body'), skins, { onChange: refreshOwnLook });
+  $('skins-close').addEventListener('click', () => skinsWindow.close());
+  $('join-skins').addEventListener('click', () => skinsDialog.show());
   $('keys-close').addEventListener('click', () => keys.close());
   // Controllers and General: the app's settings pages of those names, as far as a browser has them
   controllersDialog = new ControllersDialog($('controllers'), $('controllers-body'), pad, {
