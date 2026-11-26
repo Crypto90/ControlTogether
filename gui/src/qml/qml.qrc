@@ -122,5 +122,17 @@
     <file>controls/ValueSlider.qml</file>
     <file>controls/GlyphButton.qml</file>
     <file>controls/PopupCard.qml</file>
+    <file>controls/ModalDialog.qml</file>
+    <file>controls/ModalButton.qml</file>
+    <file>controls/ModalText.qml</file>
+    <file>controls/ModalChecks.qml</file>
+    <file>controls/ModalSteps.qml</file>
+    <file>controls/ModalFacts.qml</file>
+    <file>controls/CommandBox.qml</file>
+    <file>controls/DetailLine.qml</file>
+    <file>controls/LogBox.qml</file>
+    <file>controls/Spinner.qml</file>
+    <file>controls/ProgressSteps.qml</file>
+    <file>controls/ProgressDialog.qml</file>
   </qresource>
 </RCC>

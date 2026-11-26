@@ -15,6 +15,10 @@ QtObject {
     readonly property color line: Qt.rgba(1, 1, 1, 0.08)
     readonly property color lineStrong: Qt.rgba(1, 1, 1, 0.14)
 
+    /** A monospace family that is there on each system: commands, links, logs. */
+    readonly property string mono: Qt.platform.os === "windows" ? "Consolas"
+                                 : Qt.platform.os === "osx" || Qt.platform.os === "macos" ? "Menlo" : "monospace"
+
     // The brand: the one main action per screen, and the name
     readonly property color brandFrom: "#8c52ff"
     readonly property color brandTo: "#f0469b"
