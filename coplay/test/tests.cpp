@@ -9120,6 +9120,79 @@ TEST(gc_finds_a_game_computer_by_its_address)
 	CHECK(NowMs() - start < 1500);
 }
 
+TEST(gc_an_open_app_answers_the_search)
+{
+	// The answer of an app open on a computer that is no game computer (0.8.1)
+	GameComputerInfo info;
+	info.id = RandomGameComputerId();
+	info.name = "steammachine";
+	info.kind = "steammachine";
+	info.system = "linux";
+	info.version = "0.8.1";
+	info.open_app = true;
+	const std::string text = GameComputerInfoText(info);
+	CHECK(text.find("host-type:App\n") != std::string::npos);
+	// Apps of 0.8.0 take only host-type:GameComputer, so they pass over it
+	CHECK(text.find("host-type:GameComputer") == std::string::npos);
+	GameComputerInfo back;
+	CHECK(ParseGameComputerInfo(reinterpret_cast<const uint8_t *>(text.data()), text.size(), back));
+	CHECK(back.open_app && back.id == info.id && back.name == "steammachine" && back.version == "0.8.1");
+	// A game computer's answer is no open app's
+	info.open_app = false;
+	const std::string gc = GameComputerInfoText(info);
+	CHECK(ParseGameComputerInfo(reinterpret_cast<const uint8_t *>(gc.data()), gc.size(), back) && !back.open_app);
+
+	// The yield is no search, and a search no yield
+	const std::string yield = GameComputerYieldText();
+	CHECK(IsGameComputerYield(reinterpret_cast<const uint8_t *>(yield.data()), yield.size()));
+	CHECK(!IsGameComputerSearch(reinterpret_cast<const uint8_t *>(yield.data()), yield.size()));
+	CHECK(!IsGameComputerYield(reinterpret_cast<const uint8_t *>(GameComputerSearchText().data()), GameComputerSearchText().size()));
+	Address a;
+	CHECK(ParseAddress("127.0.0.1", 1, a) && IsLoopbackAddress(a));
+	CHECK(ParseAddress("::1", 1, a) && IsLoopbackAddress(a));
+	CHECK(ParseAddress("192.168.1.20", 1, a) && !IsLoopbackAddress(a));
+	CHECK(ParseAddress("::2", 1, a) && !IsLoopbackAddress(a));
+
+	// Found like a game computer, marked as an open app
+	OpenAppAnswerer answerer;
+	std::atomic<int> yielded{0};
+	answerer.on_yield = [&]() { yielded++; };
+	std::string error;
+	CHECK(answerer.Start(info, 0, &error));
+	const uint16_t port = answerer.Port();
+	Address where;
+	CHECK(ParseAddress("127.0.0.1", port, where));
+	auto found = FindGameComputers({ where }, 600);
+	CHECK(found.size() == 1);
+	if(found.size() == 1)
+		CHECK(found[0].open_app && found[0].id == info.id && found[0].port == port && found[0].address == "127.0.0.1");
+	// psrpt-host of this computer asks for the port: given up at once, and nothing answers any more
+	CHECK(AskOpenAppForPort(port, 1500));
+	CHECK(WaitFor([&] { return yielded == 1; }, 1000));
+	CHECK(!answerer.Running());
+	UdpSocket taken;
+	CHECK(taken.Bind(port, &error));
+	CHECK(FindGameComputers({ where }, 300).empty());
+	// While psrpt-host holds it, the app cannot take it
+	OpenAppAnswerer late;
+	CHECK(!late.Start(info, port, &error));
+	taken.Close();
+
+	// A game computer that starts on the port of an open app gets it
+	OpenAppAnswerer open;
+	CHECK(open.Start(info, 0, &error));
+	GameComputerServerConfig config;
+	config.port = open.Port();
+	config.info = info;
+	config.info.open_app = false;
+	GameComputerServer server(config);
+	CHECK(server.Start(&error));
+	CHECK(server.Port() == config.port);
+	CHECK(WaitFor([&] { return !open.Running(); }, 1000));
+	CHECK(!open.Start(info, config.port, &error));
+	server.Stop();
+}
+
 TEST(gc_pin_and_cpace)
 {
 	for(int i = 0; i < 50; i++)
