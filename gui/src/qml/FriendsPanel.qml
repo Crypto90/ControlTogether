@@ -306,7 +306,8 @@ Popup {
             return;
         // Said here: beside the game, the main window's note would be behind it
         if (Chiaki.session) {
-            inform(qsTr("You are in a session"), qsTr("Leave this session first, then join %1.").arg(room.title || qsTr("your friend's")));
+            inform(qsTr("You are in a session"), qsTr("Leave this session first, then join %1.").arg(room.title || qsTr("your friend's")),
+                   { kicker: qsTr("Play Together"), icon: "people" });
             return;
         }
         close();

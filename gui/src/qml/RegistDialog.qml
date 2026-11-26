@@ -34,13 +34,10 @@ DialogView {
     onAccepted: {
         let psnId = usesOnlineId ? onlineId.text.trim() : accountId.text.trim();
         let registerOk = Chiaki.registerHost(hostField.text.trim(), psnId, pin.text.trim(), cpin.text.trim(), hostField.text.trim() == "255.255.255.255", consoleTarget, function(msg, ok, done) {
-            if (!done)
-                logArea.text += msg + "\n";
-            else
-                logDialog.allDone = true;
+            logDialog.add(msg, ok, done);
         });
         if (registerOk) {
-            logArea.text = "";
+            logDialog.begin();
             logDialog.open();
         }
     }
@@ -261,82 +258,26 @@ DialogView {
             }
         }
 
-        // What happens while registering; Close (or Cancel) goes back
-        C.PopupCard {
+        // While registering: the steps, the log behind Show details; Done, Close or Cancel goes back
+        C.ProgressDialog {
             id: logDialog
-            property bool allDone: false
-            title: qsTr("Registering the console")
-            closePolicy: QQC.Popup.NoAutoClose
-            onOpened: logArea.forceActiveFocus(Qt.TabFocusReason)
+            kicker: qsTr("Your consoles")
+            workingIcon: "console"
+            workingTitle: qsTr("Registering the console")
+            doneTitle: qsTr("Registered")
+            failedTitle: qsTr("Not registered")
+            doneText: qsTr("The console is on the start page now, ready to play.")
+            failedText: qsTr("Keep the screen with the 8-digit number open on the console, check the number and try again. It is valid for a few minutes.")
+            steps: [
+                { text: hostField.text.trim() === "255.255.255.255" ? qsTr("Finding the console on this network")
+                      : Chiaki.settings.streamerMode ? qsTr("Reaching the console")
+                      : qsTr("Reaching the console at %1").arg(hostField.text.trim()),
+                  doneWhen: /connected to|received search response/i },
+                { text: qsTr("Checking the number from the console"), doneWhen: /successfully received response/i },
+                { text: qsTr("Saving it in the app") }
+            ]
+            secret: Chiaki.settings.streamerMode ? hostField.text.trim() : ""
             onClosed: stack.pop();
-
-            ColumnLayout {
-                spacing: 18
-
-                Rectangle {
-                    Layout.preferredWidth: Math.min(600, (logDialog.parent ? logDialog.parent.width : 800) - 112)
-                    Layout.preferredHeight: Math.min(340, (logDialog.parent ? logDialog.parent.height : 600) - 200)
-                    radius: 12
-                    color: C.Theme.field
-                    border.width: 1
-                    border.color: C.Theme.line
-
-                    Flickable {
-                        id: logFlick
-                        anchors {
-                            fill: parent
-                            margins: 12
-                        }
-                        clip: true
-                        contentWidth: width
-                        contentHeight: logArea.implicitHeight
-                        flickableDirection: Flickable.AutoFlickIfNeeded
-                        QQC.ScrollBar.vertical: QQC.ScrollBar {
-                            id: logScrollbar
-                            policy: QQC.ScrollBar.AlwaysOn
-                            visible: logFlick.contentHeight > logFlick.height
-                            contentItem: Rectangle {
-                                implicitWidth: 4
-                                radius: 2
-                                color: Qt.rgba(1, 1, 1, 0.28)
-                            }
-                        }
-
-                        Text {
-                            id: logArea
-                            width: logFlick.width - 12
-                            wrapMode: Text.Wrap
-                            lineHeight: 1.2
-                            color: C.Theme.textSoft
-                            font.pixelSize: 13
-                            Keys.onReturnPressed: if (logDialog.allDone) logDialog.close()
-                            Keys.onEscapePressed: logDialog.close()
-                            Keys.onPressed: (event) => {
-                                switch (event.key) {
-                                case Qt.Key_Up:
-                                    if(logScrollbar.position > 0.001)
-                                        logFlick.flick(0, 500);
-                                    event.accepted = true;
-                                    break;
-                                case Qt.Key_Down:
-                                    if(logScrollbar.position < 1.0 - logScrollbar.size - 0.001)
-                                        logFlick.flick(0, -500);
-                                    event.accepted = true;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                }
-
-                C.GlyphButton {
-                    Layout.alignment: Qt.AlignRight
-                    text: logDialog.allDone ? qsTr("Close") : qsTr("Cancel")
-                    primary: logDialog.allDone
-                    glyph: root.controllerButton(logDialog.allDone ? "cross" : "moon")
-                    onClicked: logDialog.close()
-                }
-            }
         }
 
         Component {
