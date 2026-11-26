@@ -1,73 +1,45 @@
 import QtQuick
-import QtQuick.Layouts
 import "controls" as C
 
-// A yes-or-no question over the window (Main.qml's showConfirmDialog). Return or
-// Cross says yes, Escape or Circle says no.
-C.PopupCard {
+// A question over the window (Main.qml's showConfirmDialog): its answers say what they do
+// ("Delete", "Cancel"), red where it can't be undone. Return or Cross gives the primary
+// answer, Escape or Circle the other.
+C.ModalDialog {
     id: dialog
-    property alias text: label.text
     property var callback
     property var rejectCallback
-    property bool newDialogOpen: false
-    property Item restoreFocusItem
 
-    onOpened: label.forceActiveFocus(Qt.TabFocusReason)
-    onAccepted: {
-        newDialogOpen = true;
-        restoreFocus();
-        callback();
-    }
-    onClosed: if(!newDialogOpen) { restoreFocus() }
-
-    onRejected: {
-        if(rejectCallback)
-        {
-            newDialogOpen = true;
-            restoreFocus();
-            rejectCallback();
-        }
-    }
-
-    function restoreFocus() {
-        if (restoreFocusItem)
-            restoreFocusItem.forceActiveFocus(Qt.TabFocusReason);
-        label.focus = false;
+    /**
+     * options: kind ("question", "danger", "warning", …), kicker (the small line above the title),
+     * icon, yes and no (the answers' words), danger, size, xCancels (false: the × only closes, for a
+     * "no" that does more than cancel, such as skipping a version).
+     */
+    function ask(title, text, callback, rejectCallback, options) {
+        const o = options || {};
+        dialog.title = title;
+        dialog.text = text;
+        dialog.callback = callback;
+        dialog.rejectCallback = rejectCallback;
+        dialog.kind = o.kind || (o.danger ? "danger" : "question");
+        dialog.kicker = o.kicker || "";
+        dialog.iconName = o.icon || "";
+        dialog.size = o.size || (text.length > 260 ? "wide" : text.length > 0 ? "medium" : "small");
+        dialog.primaryText = o.yes || qsTr("Continue");
+        dialog.secondaryText = o.no || qsTr("Cancel");
+        dialog.danger = !!o.danger || dialog.kind === "danger";
+        dialog.closeWith = o.xCancels === false ? "close" : "secondary";
+        dialog.open();
     }
 
-    ColumnLayout {
-        spacing: 20
-
-        Text {
-            id: label
-            // Names of friends and players come into these texts: never rich text
-            textFormat: Text.PlainText
-            // Narrower in a narrow window (the friends beside the game)
-            Layout.preferredWidth: Math.min(implicitWidth, 460, dialog.parent ? dialog.parent.width - 96 : 460)
-            wrapMode: Text.WordWrap
-            lineHeight: 1.2
-            color: C.Theme.textSoft
-            font.pixelSize: 14
-            Keys.onEscapePressed: dialog.reject()
-            Keys.onReturnPressed: dialog.accept()
-        }
-
-        RowLayout {
-            Layout.alignment: Qt.AlignRight
-            spacing: 10
-
-            C.GlyphButton {
-                text: qsTr("No")
-                glyph: root.controllerButton("moon")
-                onClicked: dialog.reject()
-            }
-
-            C.GlyphButton {
-                text: qsTr("Yes")
-                primary: true
-                glyph: root.controllerButton("cross")
-                onClicked: dialog.accept()
-            }
-        }
+    // After the box has gone: an answer may ask the next question in this same box
+    onPrimaryChosen: {
+        const then = callback;
+        if (then)
+            Qt.callLater(then);
+    }
+    onSecondaryChosen: {
+        const then = rejectCallback;
+        if (then)
+            Qt.callLater(then);
     }
 }

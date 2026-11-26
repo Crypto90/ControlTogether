@@ -71,17 +71,17 @@ Window {
         modal: false
         dim: false
         onClosed: win.open = false
-        confirm: function(title, text, callback) {
-            confirmDialog.title = title;
-            confirmDialog.text = text;
-            confirmDialog.callback = callback;
-            confirmDialog.rejectCallback = null;
+        confirm: function(title, text, callback, options) {
             confirmDialog.restoreFocusItem = win.activeFocusItem;
-            confirmDialog.open();
+            confirmDialog.ask(title, text, callback, null, options);
         }
-        inform: function(title, text) {
+        inform: function(title, text, options) {
+            const o = options || {};
             infoCard.title = title;
-            infoText.text = text;
+            infoCard.text = text;
+            infoCard.kind = o.kind || "info";
+            infoCard.kicker = o.kicker || "";
+            infoCard.iconName = o.icon || "";
             infoCard.restoreFocusItem = win.activeFocusItem;
             infoCard.open();
         }
@@ -96,38 +96,9 @@ Window {
     }
 
     // A note in front of the game, with OK (Main.qml's info note, here)
-    C.PopupCard {
+    C.ModalDialog {
         id: infoCard
-        property Item restoreFocusItem
-        onOpened: infoText.forceActiveFocus(Qt.TabFocusReason)
-        onClosed: {
-            if (restoreFocusItem)
-                restoreFocusItem.forceActiveFocus(Qt.TabFocusReason);
-            infoText.focus = false;
-        }
-
-        ColumnLayout {
-            spacing: 20
-
-            Text {
-                id: infoText
-                textFormat: Text.PlainText
-                Layout.preferredWidth: Math.min(implicitWidth, win.width - 96)
-                wrapMode: Text.WordWrap
-                lineHeight: 1.2
-                color: C.Theme.textSoft
-                font.pixelSize: 14
-                Keys.onEscapePressed: infoCard.close()
-                Keys.onReturnPressed: infoCard.close()
-            }
-
-            C.GlyphButton {
-                Layout.alignment: Qt.AlignRight
-                text: qsTr("OK")
-                primary: true
-                glyph: root.controllerButton("cross")
-                onClicked: infoCard.close()
-            }
-        }
+        kind: "info"
+        primaryText: qsTr("OK")
     }
 }

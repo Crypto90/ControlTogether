@@ -171,34 +171,67 @@ Item {
             Chiaki.settings.coplayRefreshRooms();
     }
 
-    function showConfirmDialog(title, text, callback, rejectCallback = null) {
-        confirmDialog.title = title;
-        confirmDialog.text = text;
-        confirmDialog.callback = callback;
-        confirmDialog.rejectCallback = rejectCallback;
+    /**
+     * A question over the window (ConfirmDialog.qml): its answers named by what they do.
+     * options: { kind, kicker, icon, yes, no, danger, size, xCancels } (ConfirmDialog.ask).
+     */
+    function showConfirmDialog(title, text, callback, rejectCallback = null, options = null) {
         confirmDialog.restoreFocusItem = Window.window.activeFocusItem;
-        confirmDialog.open();
+        confirmDialog.ask(title, text, callback, rejectCallback, options);
     }
 
-    function showInfoDialog(title, text) {
+    /**
+     * A note over the window, with OK. options: { kind ("info", "warning", "done", "danger"), kicker,
+     * icon, ok (the button's word), detail (a technical reason, shown on its own line) }.
+     */
+    function showInfoDialog(title, text, options = null) {
+        const o = options || {};
         infoDialog.title = title;
         infoDialog.text = text;
+        infoDialog.kind = o.kind || "info";
+        infoDialog.kicker = o.kicker || "";
+        infoDialog.iconName = o.icon || "";
+        infoDialog.primaryText = o.ok || qsTr("OK");
+        infoDialog.detail = o.detail || "";
+        infoDialog.size = o.size || "medium";
         infoDialog.restoreFocusItem = Window.window.activeFocusItem;
         infoDialog.open();
     }
 
     function showRendererFallbackDialog(reason) {
-        showInfoDialog(qsTr("Renderer Fallback"),
-                       qsTr("Vulkan renderer is unavailable and PSRemotePlayTogether switched to OpenGL.\n\nReason: %1").arg(reason));
+        showInfoDialog(qsTr("Drawing with OpenGL"),
+                       qsTr("Vulkan isn't available on this computer, so PSRemotePlayTogether switched to OpenGL. Everything works as before."),
+                       { kicker: qsTr("Picture"), icon: "monitor", detail: reason });
     }
 
-    function showRemindDialog(title, text, remotePlay, callback) {
+    /**
+     * A question asked at the start (RemindDialog.qml): the answer, Don't ask again, Remind me later.
+     * options: { kicker, icon, yes, brings (what the answer brings, as rows), later (where to find it later) }.
+     */
+    function showRemindDialog(title, text, remotePlay, callback, options = null) {
+        const o = options || {};
         remindDialog.title = title;
         remindDialog.text = text;
         remindDialog.remotePlay = remotePlay;
         remindDialog.callback = callback;
+        remindDialog.kicker = o.kicker || "";
+        remindDialog.iconName = o.icon || "";
+        remindDialog.primaryText = o.yes || qsTr("Yes");
+        remindDialog.brings = o.brings || [];
+        remindDialog.later = o.later || "";
         remindDialog.restoreFocusItem = Window.window.activeFocusItem;
         remindDialog.open();
+    }
+
+    /** Remote Play through PSN, asked at the start until it is set up or not wanted. */
+    function showPsnReminder() {
+        showRemindDialog(qsTr("Connect to PSN?"), "", true, () => root.showPSNTokenDialog(false), {
+            kicker: qsTr("PSN"),
+            icon: "link",
+            yes: qsTr("Connect"),
+            brings: [qsTr("Consoles register by themselves"), qsTr("Play away from home without port forwarding")],
+            later: qsTr("Later: Settings › Away from home (PSN).")
+        });
     }
 
 
@@ -294,7 +327,11 @@ Item {
             command = gameComputerInstallCommand;
         }
         gameComputerUpdateDialog.title = qsTr("Update %1").arg(name);
-        gameComputerUpdateDialog.text = text;
+        gameComputerUpdateDialog.facts = [qsTr("It has %1").arg(version || "?"), qsTr("This app is %1").arg(Qt.application.version)];
+        gameComputerUpdateDialog.text = text.substring(older.length + 2);
+        gameComputerUpdateDialog.steps = [];
+        gameComputerUpdateDialog.commandHeading = "";
+        gameComputerUpdateDialog.note = "";
         gameComputerUpdateDialog.command = command;
         gameComputerUpdateDialog.restoreFocusItem = Window.window.activeFocusItem;
         gameComputerUpdateDialog.open();
@@ -307,13 +344,16 @@ Item {
      */
     function showGameComputerHowTo(name) {
         const there = name ? name : qsTr("your Steam Deck or PC");
-        let text = qsTr("Play its games from here, like a console's, also with friends: make %1 a game computer.").arg(there) + "\n\n"
-            + qsTr("1. Open PSRemotePlayTogether on %1 (on a Steam Deck: in Desktop Mode).").arg(there) + "\n"
-            + qsTr("2. Settings › Game computer: switch on Use this computer as a game computer.") + "\n"
-            + qsTr("3. It shows up here by itself. Choose Pair, and type the PIN it shows.") + "\n\n"
-            + qsTr("No app there? On SteamOS and Linux this one command in a terminal (on a Steam Deck: Konsole) does it, without the app. On Windows and a Mac, install the app there: the game computer comes with it.");
         gameComputerUpdateDialog.title = name ? qsTr("Make %1 a game computer").arg(name) : qsTr("Play on your Steam Deck or PC");
-        gameComputerUpdateDialog.text = text;
+        gameComputerUpdateDialog.facts = [];
+        gameComputerUpdateDialog.text = qsTr("Play its games from here, like a console's, also with friends: make %1 a game computer.").arg(there);
+        gameComputerUpdateDialog.steps = [
+            qsTr("Open PSRemotePlayTogether on %1 (on a Steam Deck: in Desktop Mode).").arg(there),
+            qsTr("Settings › Game computer: switch on Use this computer as a game computer."),
+            qsTr("It shows up here by itself. Choose Pair, and type the PIN it shows.")
+        ];
+        gameComputerUpdateDialog.commandHeading = qsTr("No app there? SteamOS and Linux");
+        gameComputerUpdateDialog.note = qsTr("In a terminal (on a Steam Deck: Konsole). On Windows and a Mac, install the app there: the game computer comes with it.");
         gameComputerUpdateDialog.command = gameComputerInstallCommand;
         gameComputerUpdateDialog.restoreFocusItem = Window.window.activeFocusItem;
         gameComputerUpdateDialog.open();
@@ -346,7 +386,8 @@ Item {
         if (!room || !room.invite)
             return;
         if (Chiaki.session) {
-            showInfoDialog(qsTr("You are in a session"), qsTr("Leave this session first, then join %1.").arg(room.title || qsTr("your friend's")));
+            showInfoDialog(qsTr("You are in a session"), qsTr("Leave this session first, then join %1.").arg(room.title || qsTr("your friend's")),
+                           { kicker: qsTr("Play Together"), icon: "people" });
             return;
         }
         stack.push(joinDialogComponent, { page: 0, startInvite: room.invite, startTitle: room.title || "" });
@@ -575,49 +616,25 @@ Item {
         }
     }
 
-    // A note over the window (showInfoDialog): OK, Return or Escape closes it
-    PopupCard {
+    // A note over the window (showInfoDialog): OK, Return, Escape or the × closes it
+    ModalDialog {
         id: infoDialog
-        property alias text: infoDialogLabel.text
-        property Item restoreFocusItem
-        onOpened: infoDialogLabel.forceActiveFocus(Qt.TabFocusReason)
-        onClosed: {
-            if (restoreFocusItem)
-                restoreFocusItem.forceActiveFocus(Qt.TabFocusReason);
-            infoDialogLabel.focus = false;
-        }
+        /** A technical reason on its own line under the sentence. */
+        property string detail: ""
+        kind: "info"
+        primaryText: qsTr("OK")
 
-        ColumnLayout {
-            spacing: 20
-
-            Text {
-                id: infoDialogLabel
-                textFormat: Text.PlainText
-                Layout.preferredWidth: Math.min(implicitWidth, 480)
-                wrapMode: Text.WordWrap
-                lineHeight: 1.2
-                color: Theme.textSoft
-                font.pixelSize: 14
-                Keys.onEscapePressed: infoDialog.close()
-                Keys.onReturnPressed: infoDialog.close()
-            }
-
-            GlyphButton {
-                Layout.alignment: Qt.AlignRight
-                text: qsTr("OK")
-                primary: true
-                glyph: root.controllerButton("cross")
-                onClicked: infoDialog.close()
-            }
+        DetailLine {
+            visible: infoDialog.detail.length > 0
+            detail: infoDialog.detail
         }
     }
 
     // A guest's session is over because the host ended it or removed them (Chiaki.coplaySessionOver):
     // said on a card that stays, with Join again, as on the page for web browsers. Shown once the
     // stream has gone. Return or Cross joins again, Escape or Circle is OK.
-    PopupCard {
+    ModalDialog {
         id: sessionOverDialog
-        property alias text: sessionOverLabel.text
         /** What the session was joined with: an invite, a page's link or a room link. */
         property string invite: ""
         /** Said while the stream was still on the screen: opens once it has gone. */
@@ -628,48 +645,19 @@ Item {
             open();
         }
 
-        onOpened: sessionOverLabel.forceActiveFocus(Qt.TabFocusReason)
-        onClosed: sessionOverLabel.focus = false
-
-        ColumnLayout {
-            spacing: 20
-
-            Text {
-                id: sessionOverLabel
-                textFormat: Text.PlainText
-                Layout.preferredWidth: Math.min(implicitWidth, 460)
-                wrapMode: Text.WordWrap
-                lineHeight: 1.2
-                color: Theme.textSoft
-                font.pixelSize: 14
-                Keys.onEscapePressed: sessionOverDialog.close()
-                Keys.onReturnPressed: sessionOverJoin.clicked()
-            }
-
-            RowLayout {
-                Layout.alignment: Qt.AlignRight
-                spacing: 10
-
-                GlyphButton {
-                    text: qsTr("OK")
-                    glyph: root.controllerButton("moon")
-                    onClicked: sessionOverDialog.close()
-                }
-
-                GlyphButton {
-                    id: sessionOverJoin
-                    text: qsTr("Join again")
-                    primary: true
-                    glyph: root.controllerButton("cross")
-                    onClicked: {
-                        const invite = sessionOverDialog.invite;
-                        sessionOverDialog.close();
-                        if (Chiaki.session)
-                            return;
-                        stack.push(joinDialogComponent, invite ? { page: 0, startInvite: invite, startTitle: "" } : { page: 0 });
-                    }
-                }
-            }
+        kind: "neutral"
+        iconName: "door"
+        kicker: qsTr("Play Together")
+        primaryText: qsTr("Join again")
+        secondaryText: qsTr("OK")
+        // OK only closes, as Escape and the × do
+        onPrimaryChosen: {
+            const invite = sessionOverDialog.invite;
+            Qt.callLater(() => {
+                if (Chiaki.session)
+                    return;
+                stack.push(joinDialogComponent, invite ? { page: 0, startInvite: invite, startTitle: "" } : { page: 0 });
+            });
         }
     }
 
@@ -760,19 +748,19 @@ Item {
                 return;
             // Where the app can put the new version in place itself, the page that does it and
             // says what is new; otherwise the download page, as before
+            // "Skip this version" is what the other answer did all along; the × only closes (asked again next start)
+            const updateText = qsTr("You have %1. Everybody in a session needs the same version, so tell your friends too.").arg(Qt.application.version);
             if (Chiaki.updater.possible) {
-                root.showConfirmDialog(qsTr("Update available"),
-                    qsTr("Version %1 of PSRemotePlayTogether is available; you have %2.\n\nEverybody in a session needs the same version, so tell your friends too.\n\nSee what is new and update?")
-                        .arg(version).arg(Qt.application.version),
+                root.showConfirmDialog(qsTr("PSRemotePlayTogether %1 is out").arg(version), updateText,
                     () => root.showSettingsDialog("updates"),
-                    () => Chiaki.skipUpdate());
+                    () => Chiaki.skipUpdate(),
+                    { kind: "app", kicker: qsTr("Update"), yes: qsTr("See what's new"), no: qsTr("Skip this version"), xCancels: false });
                 return;
             }
-            root.showConfirmDialog(qsTr("Update available"),
-                qsTr("Version %1 of PSRemotePlayTogether is available; you have %2.\n\nEverybody in a session needs the same version, so tell your friends too.\n\nOpen the download page?")
-                    .arg(version).arg(Qt.application.version),
+            root.showConfirmDialog(qsTr("PSRemotePlayTogether %1 is out").arg(version), updateText,
                 () => Chiaki.openUpdatePage(),
-                () => Chiaki.skipUpdate());
+                () => Chiaki.skipUpdate(),
+                { kind: "app", kicker: qsTr("Update"), yes: qsTr("Open the download page"), no: qsTr("Skip this version"), xCancels: false });
         }
     }
 
@@ -808,10 +796,12 @@ Item {
                 showRegistDialog(host, ps5);
             else
             {
-                if(ps5)
-                    root.showConfirmDialog(qsTr("Registration Type"), qsTr("Would you like to use automatic registration?"), () => root.autoRegister(true, host, ps5), () => root.autoRegister(false, host, ps5))
-                else
-                    root.showConfirmDialog(qsTr("Registration Type"), qsTr("Would you like to use automatic registration (must be main PS4 console registered to your PSN)?"), () => root.autoRegister(true, host, ps5), () => root.autoRegister(false, host, ps5))
+                // The other answer registers by hand (with the console's number): the × only closes
+                root.showConfirmDialog(qsTr("Register it by itself?"),
+                    ps5 ? qsTr("With your PSN account the app registers the console by itself. Or register it by hand, with the number the console shows.")
+                        : qsTr("With your PSN account the app registers the console by itself, if it is the main PS4 of that account. Or register it by hand, with the number the console shows."),
+                    () => root.autoRegister(true, host, ps5), () => root.autoRegister(false, host, ps5),
+                    { kicker: qsTr("Your consoles"), icon: "console", yes: qsTr("Register by itself"), no: qsTr("Register by hand"), xCancels: false });
             }
         }
 
@@ -822,23 +812,25 @@ Item {
         function onGameComputerPairFailed(id, text) {
             // Without the PIN page open (it says so itself): the start page's notice
             if (!(stack.currentItem && stack.currentItem.gcId === id))
-                root.showInfoDialog(qsTr("Pairing"), text);
+                root.showInfoDialog(qsTr("Not paired"), text, { kind: "warning", kicker: qsTr("Game computer") });
         }
 
         // A game computer's answer to Update on its card
         function onGameComputerUpdateAnswer(id, name, answer, text) {
             const entry = Chiaki.hosts.find(h => h.gameComputer && h.gcId === id) || {};
+            const gc = { kicker: qsTr("Game computer"), icon: "monitor" };
             if (answer === 1)
                 root.showInfoDialog(qsTr("Updating %1").arg(name),
-                    qsTr("%1 looks for the newest version now and puts it in place once nobody plays on it. Then it starts anew, which takes a moment: its card shows the new version.").arg(name));
+                    qsTr("%1 looks for the newest version now and puts it in place once nobody plays on it. Then it starts anew, which takes a moment: its card shows the new version.").arg(name),
+                    { kind: "done", kicker: gc.kicker });
             else if (answer === 2)
                 root.showGameComputerUpdateHelp(name, entry.system || "", entry.version || "", false);
             else if (answer === -1)
-                root.showInfoDialog(qsTr("Update %1").arg(name), qsTr("%1 does not know this app any more: pair again, then Update.").arg(name));
+                root.showInfoDialog(qsTr("Update %1").arg(name), qsTr("%1 does not know this app any more: pair again, then Update.").arg(name), { kind: "warning", kicker: gc.kicker });
             else if (answer === 0)
-                root.showInfoDialog(qsTr("Update %1").arg(name), qsTr("%1 does not answer. Is psrpt-host running there?").arg(name));
+                root.showInfoDialog(qsTr("Update %1").arg(name), qsTr("%1 does not answer. Is psrpt-host running there?").arg(name), { kind: "warning", kicker: gc.kicker });
             else
-                root.showInfoDialog(qsTr("Update %1").arg(name), text || qsTr("%1 cannot update itself right now.").arg(name));
+                root.showInfoDialog(qsTr("Update %1").arg(name), text || qsTr("%1 cannot update itself right now.").arg(name), { kind: "warning", kicker: gc.kicker });
         }
 
         function onWakeupStartInitiated() {
