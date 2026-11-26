@@ -1,4 +1,8 @@
 #include "qmlbackend.h"
+
+#include <QScreen>
+
+#include <algorithm>
 #include "livecontroller.h"
 #include "livescenes.h"
 #include "livealerts.h"
@@ -3360,7 +3364,27 @@ void QmlBackend::applyStartupWindowSizing()
     }
     else if (connect_info.video_profile.width > 0 && connect_info.video_profile.height > 0)
     {
-        window->resize(connect_info.video_profile.width, connect_info.video_profile.height);
+        // The stream's own size, but never larger than the screen the window is on: a 4K stream on a
+        // smaller screen opened half outside it. Scaled down with its shape kept, title bar included
+        QSize size(connect_info.video_profile.width, connect_info.video_profile.height);
+        if (QScreen *screen = window->screen())
+        {
+            const QRect room = screen->availableGeometry();
+            const QMargins frame = window->frameMargins();
+            const QSize inside(room.width() - frame.left() - frame.right(), room.height() - frame.top() - frame.bottom());
+            if (inside.width() > 0 && inside.height() > 0 && (size.width() > inside.width() || size.height() > inside.height()))
+            {
+                size = size.scaled(inside, Qt::KeepAspectRatio);
+                window->resize(size);
+                // Wholly on the screen, where it was as far as it fits
+                const QSize outer(size.width() + frame.left() + frame.right(), size.height() + frame.top() + frame.bottom());
+                const QPoint at = window->framePosition();
+                window->setFramePosition(QPoint(std::clamp(at.x(), room.left(), room.right() + 1 - outer.width()),
+                                                std::clamp(at.y(), room.top(), room.bottom() + 1 - outer.height())));
+                return;
+            }
+        }
+        window->resize(size);
     }
 }
 
