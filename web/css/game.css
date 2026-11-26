@@ -3021,3 +3021,506 @@
   font-size: 11px;
 }
 
+
+/* ================================================================ the lobby (Just talk) */
+/* As the app's lobby (qml/scenes/SceneLobby.qml): the same canvas, sizes and roles, in the app's
+   own look (the page has no looks). js/lobby.js scales the canvas and places the people. */
+
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  src: url("../fonts/PlusJakartaSans.ttf") format("truetype");
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+.plobby {
+  --ground: #0c0a1d;
+  --panel-rgb: 21, 18, 43;
+  --shade-rgb: 8, 6, 20;
+  --ink: #f3f1ff;
+  --ink-soft: #e7e4fa;
+  --soft: #b9b4d6;
+  --dim: #8f8aad;
+  --accent: #8c52ff;
+  --accent-rgb: 140, 82, 255;
+  --accent-deep-rgb: 122, 60, 245;
+  --accent2-rgb: 240, 70, 155;
+  --highlight: #00f2ff;
+  --good: #34d399;
+  --bad: #f0466e;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background-color: var(--ground);
+  background-image: radial-gradient(70% 70% at 0% 0%, rgba(var(--accent-rgb), 0.26), rgba(var(--accent-rgb), 0) 70%),
+    radial-gradient(60% 70% at 100% 100%, rgba(var(--accent2-rgb), 0.16), rgba(var(--accent2-rgb), 0) 70%);
+  font-family: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--ink);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.plobby[hidden] {
+  display: none;
+}
+
+.plobby-canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  box-sizing: border-box;
+  transform-origin: 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  padding: 52px 72px;
+}
+
+.plobby-canvas.compact {
+  gap: 24px;
+  padding: 32px 40px;
+}
+
+.plobby-head {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  padding: 20px 22px 20px 28px;
+  border-radius: 28px;
+  background: rgba(var(--panel-rgb), 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+}
+
+.compact .plobby-head {
+  gap: 16px;
+  padding: 14px 16px 14px 20px;
+  border-radius: 22px;
+}
+
+.plobby-logo {
+  width: 56px;
+  height: 56px;
+  flex-shrink: 0;
+}
+
+.compact .plobby-logo {
+  width: 44px;
+  height: 44px;
+}
+
+.plobby-titles {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 120px;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+.plobby-t,
+.plobby-s {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.plobby-t {
+  font-size: 40px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.plobby-s {
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--soft);
+}
+
+.compact .plobby-t {
+  font-size: 32px;
+}
+
+.compact .plobby-s {
+  font-size: 18px;
+}
+
+.plobby-grow {
+  flex: 0 1 0;
+}
+
+/* Who is in the voice chat: green keeps its meaning */
+.plobby-voice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  height: 52px;
+  padding: 0 22px;
+  border-radius: 26px;
+  background: rgba(52, 211, 153, 0.12);
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  color: #d7fbe9;
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.plobby-voice[hidden] {
+  display: none;
+}
+
+.compact .plobby-voice {
+  height: 42px;
+  padding: 0 16px;
+  font-size: 18px;
+}
+
+.plobby-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 6px;
+  background: var(--good);
+}
+
+.plobby-choose {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.plobby-switch {
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 27px;
+  background: rgba(var(--shade-rgb), 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.plobby-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 46px;
+  padding: 0 18px;
+  border: 1px solid transparent;
+  border-radius: 23px;
+  background: transparent;
+  color: var(--soft);
+  font: inherit;
+  font-size: 20px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.compact .plobby-choice {
+  height: 38px;
+  padding: 0 14px;
+  font-size: 17px;
+}
+
+.plobby-choice:hover {
+  background: rgba(var(--accent-rgb), 0.14);
+  color: var(--ink-soft);
+}
+
+.plobby-choice:active {
+  background: rgba(var(--accent-rgb), 0.22);
+}
+
+.plobby-choice.chosen {
+  background: rgba(var(--accent-deep-rgb), 0.95);
+  border-color: rgba(var(--accent-rgb), 0.7);
+  color: var(--ink);
+}
+
+.plobby-choice:focus-visible,
+html.pad-nav .plobby-choice:focus {
+  outline: 3px solid var(--highlight);
+  outline-offset: 3px;
+}
+
+.plobby-glyph {
+  flex-shrink: 0;
+}
+
+.plobby-glyph.boxes {
+  position: relative;
+  width: 22px;
+  height: 16px;
+}
+
+.plobby-glyph.boxes i {
+  position: absolute;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+.plobby-hint {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--dim);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.compact .plobby-hint {
+  font-size: 15px;
+}
+
+/* A narrow window: the layout switch on a line of its own */
+.narrow .plobby-head {
+  flex-wrap: wrap;
+  row-gap: 14px;
+}
+
+.narrow .plobby-choose {
+  flex-basis: 100%;
+  align-items: flex-start;
+}
+
+.narrow .plobby-hint {
+  text-align: left;
+  white-space: normal;
+}
+
+.plobby-tiles {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.plobby-tile {
+  --plate: 52px;
+  --r: 28px;
+  --av: 200px;
+  position: absolute;
+  box-sizing: border-box;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r);
+  background: rgba(var(--panel-rgb), 0.96);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  /* A dark edge first, so that the ring and the outline stand out on any picture */
+  box-shadow: 0 0 0 3px rgba(var(--shade-rgb), 0.55);
+  transition: opacity 0.26s, transform 0.2s;
+}
+
+.plobby-tiles.moving .plobby-tile {
+  transition: left 0.3s cubic-bezier(0.33, 1, 0.68, 1), top 0.3s cubic-bezier(0.33, 1, 0.68, 1),
+    width 0.3s cubic-bezier(0.33, 1, 0.68, 1), height 0.3s cubic-bezier(0.33, 1, 0.68, 1), opacity 0.26s, transform 0.2s;
+}
+
+.plobby-tile.big {
+  z-index: 1;
+}
+
+.plobby-tile.new,
+.plobby-tile.gone {
+  opacity: 0;
+  transform: scale(0.94);
+}
+
+.plobby-tile:active {
+  transform: scale(0.985);
+}
+
+/* The tile's edge: green while they talk, the accent under the pointer */
+.plobby-tile::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  pointer-events: none;
+}
+
+.plobby-tile:hover::after {
+  border: 3px solid rgba(var(--accent-rgb), 0.9);
+}
+
+.plobby-tile.talking {
+  box-shadow: 0 0 0 3px rgba(var(--shade-rgb), 0.55), 0 0 0 9px rgba(52, 211, 153, 0.28);
+}
+
+.plobby-tile.talking::after {
+  border: 5px solid var(--good);
+}
+
+.plobby-tile:focus-visible,
+html.pad-nav .plobby-tile:focus {
+  outline: 4px solid var(--highlight);
+  outline-offset: 7px;
+}
+
+.plobby-face {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.plobby-cam {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.plobby-cam[hidden],
+.plobby-avatar[hidden] {
+  display: none;
+}
+
+/* Without a webcam: the picture, or the initial in the look's colours */
+.plobby-avatar {
+  width: var(--av);
+  height: var(--av);
+  margin-top: calc(var(--plate) * -0.6);
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: max(2px, calc(var(--av) * 0.025)) solid rgba(var(--accent-rgb), 0.55);
+  box-shadow: 0 0 0 max(2px, calc(var(--av) * 0.012)) transparent;
+  background-color: rgb(var(--accent-deep-rgb));
+  background-image: linear-gradient(180deg, rgb(var(--accent-deep-rgb)), rgba(var(--accent-deep-rgb), 0.74));
+  background-size: cover;
+  background-position: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: calc(var(--av) * 0.44);
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.plobby-avatar.picture {
+  background-color: transparent;
+}
+
+.plobby-tile.talking .plobby-avatar {
+  border-color: var(--good);
+}
+
+/* The name plate: on a shade, so that it reads on any webcam */
+.plobby-plate {
+  position: absolute;
+  left: calc(var(--plate) * 0.42);
+  bottom: calc(var(--plate) * 0.38);
+  max-width: calc(100% - var(--plate) * 0.84);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--plate) * 0.22);
+  height: var(--plate);
+  padding: 0 calc(var(--plate) * 0.33) 0 calc(var(--plate) * 0.3);
+  border-radius: calc(var(--plate) / 2);
+  background: rgba(var(--shade-rgb), 0.78);
+}
+
+.plobby-tile.small .plobby-plate {
+  left: 6px;
+  bottom: 6px;
+  max-width: calc(100% - 12px);
+}
+
+.plobby-mic {
+  display: flex;
+  flex-shrink: 0;
+  color: var(--ink-soft);
+}
+
+.plobby-mic svg {
+  width: calc(var(--plate) * 0.42);
+  height: calc(var(--plate) * 0.42);
+}
+
+.plobby-tile.talking .plobby-mic {
+  color: var(--good);
+}
+
+.plobby-tile.muted .plobby-mic {
+  color: var(--bad);
+}
+
+.plobby-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: calc(var(--plate) * 0.48);
+  font-weight: 700;
+}
+
+/* The host's mark in the look's colours; LIVE keeps its red */
+.plobby-tag {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  height: calc(var(--plate) * 0.56);
+  padding: 0 calc(var(--plate) * 0.2);
+  border-radius: calc(var(--plate) * 0.2);
+  background: rgba(var(--accent-deep-rgb), 0.95);
+  border: 1px solid rgba(var(--accent-rgb), 0.7);
+  font-size: max(10px, calc(var(--plate) * 0.3));
+  font-weight: 800;
+  letter-spacing: 0.1em;
+}
+
+.plobby-tag.live {
+  background: #e91916;
+  border-color: #e91916;
+  color: #fff;
+}
+
+.plobby-tag[hidden],
+.plobby-tile.small .plobby-tag {
+  display: none;
+}
+
+/* For a moment when it comes up: what this screen is and how to get to the menu. A row of its
+   own; once it has faded, the people move into the room it leaves (js/lobby.js). */
+.plobby-note {
+  align-self: center;
+  flex-shrink: 0;
+  max-width: calc(100% - 40px);
+  box-sizing: border-box;
+  height: 58px;
+  padding: 0 28px;
+  display: flex;
+  align-items: center;
+  border-radius: 29px;
+  background: rgba(var(--shade-rgb), 0.9);
+  border: 1px solid rgba(var(--accent-rgb), 0.6);
+  color: var(--ink-soft);
+  font-size: 21px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: opacity 0.38s;
+}
+
+.compact .plobby-note {
+  height: 50px;
+  font-size: 18px;
+}
+
+.plobby-note[hidden] {
+  display: none;
+}
+
+.plobby-note.gone {
+  opacity: 0;
+}
+
+/* Under the lobby: the display's players and webcams are in the lobby itself, as in the app */
+.hud.under-lobby .hud-layer {
+  display: none;
+}

@@ -24,6 +24,7 @@ import { parseFriendLink } from './friends/client.js';
 import { FriendsPanel, info } from './friends/panel.js';
 import { buttonTip, badgeText, guestActivity, noticeLine, roomOfCard } from './friends/view.js';
 import { Hud } from './hud.js';
+import { Lobby } from './lobby.js';
 import { cleanName, parseInvite } from './meet.js';
 import { StreamMenu, icon } from './menu.js';
 import { OverlayOptions } from './options.js';
@@ -168,6 +169,10 @@ let catchAgain = false;
 let pad = null;
 let touch = null;
 let hud = null;
+/** Just talk: everybody as tiles, as the app's lobby (js/lobby.js). */
+let lobby = null;
+/** Just talk shows the lobby; off, the plain view (the stream menu's Lobby switch). Each session starts with it. */
+let lobbyOn = true;
 let menu = null;
 let options = null;
 let friends = null;
@@ -1690,6 +1695,7 @@ function enterStage() {
   reconnecting = '';
   lastState = null;
   playersKey = '';
+  lobbyOn = true;
   turnNotes = new TurnNotes();
   feedback = { rumble: 0, trigger: 0, led: 0, player: 0 };
   statsLast = { at: performance.now(), bytes: 0, shown: 0, fragments: 0, nacks: 0 };
@@ -1784,6 +1790,7 @@ function leaveStage() {
   if (keyMouse) keyMouse.setOn(false);
   if (mouseAim) mouseAim.setOn(false);
   ui.asleep.hidden = true;
+  showLobby(false);
   wakeAsked = false;
   keyMouseAllowed = false;
   clearInterval(padTimer);
@@ -2048,13 +2055,18 @@ function navScope() {
   if (controllersDialog && controllersDialog.capturing) return null;
   const d = topDialog();
   if (d) return d;
-  if (!ui.stage.hidden) return $('sleep-ask').hidden ? null : $('sleep-ask');
+  if (!ui.stage.hidden) {
+    if (!$('sleep-ask').hidden) return $('sleep-ask');
+    // Just talk: the controller goes through the lobby's people and its layouts, as in the app
+    return lobby && lobby.shown && ui.chat.hidden && !options.isOpen ? lobby.root : null;
+  }
   return ui.front;
 }
 
 /** Where the focus goes in a scope when nothing there has it: where the app's page starts. */
 function navStart(scope) {
   if (scope === $('sleep-ask')) return $('sleep-ask-yes');
+  if (lobby && scope === lobby.root) return lobby.startFocus();
   if (scope !== ui.front) return null;
   if (joining) return document.querySelector('.join-cancel');
   if (!ui.message.hidden) return $('message-retry');
@@ -2079,6 +2091,10 @@ function navStep(buttons, lx, ly) {
 
 /** Circle: what Escape does there, or the way back, as on the app's pages. */
 function navBack(scope) {
+  if (lobby && scope === lobby.root) {
+    lobby.back();
+    return;
+  }
   if (escapeFocused()) return;
   if (scope.tagName === 'DIALOG') cancelDialog(scope);
   else if (scope === $('sleep-ask')) $('sleep-ask').hidden = true;
@@ -2183,10 +2199,20 @@ function showPlayers() {
   playersKey = key;
   hud.setPlayers(players, exclusive);
   menu.setPlayers(players);
+  const host = players.find((p) => p.host);
+  lobby.setHost(host ? host.name : '');
+  lobby.setPlayers(players, lastState.yourSlot);
   $('chat-sub').textContent = players.length > 1 ? `${players.length} players in this session`
     : 'Everybody who joins can read along';
   // Names, pictures and whose read marks count go with who is here
   drawRoomChat();
+}
+
+/** The lobby over the stage, and the display's players and webcams under it (they are in the lobby). */
+function showLobby(on) {
+  if (!lobby) return;
+  lobby.show(on, `No game is shared · ${menuKeys()} opens the stream menu`);
+  hud.root.classList.toggle('under-lobby', on);
 }
 
 /** The console sleeps and the room stays: who may, wakes it. */
@@ -2196,14 +2222,17 @@ function showAsleep(s) {
   const talk = s.stream.source === 1 && !s.stream.width && !s.stream.height;
   const asleep = !!s.stream.asleep && !talk;
   if (!asleep) wakeAsked = false;
-  ui.asleep.hidden = !asleep && !talk;
+  // Just talk opens on the lobby, as in the app; the stream menu's Lobby switch gives the plain view
+  showLobby(talk && lobbyOn);
+  menu.setLobby(talk, lobbyOn);
+  ui.asleep.hidden = !asleep && !(talk && !lobbyOn);
   $('asleep-moon').textContent = talk ? '💬' : '☾';
   if (talk) {
     menu.setAsleep({ asleep: false });
     $('asleep-title').textContent = 'Just talking';
     $('asleep-spin').hidden = true;
     $('asleep-text').hidden = false;
-    $('asleep-text').textContent = `No game is shared. Voice chat, webcams and the chat work as in a game: ${menuKeys()} opens the stream menu.`;
+    $('asleep-text').textContent = `No game is shared. Voice chat, webcams and the chat work as in a game: ${menuKeys()} opens the stream menu, where Lobby shows everybody again.`;
     return;
   }
   if (!asleep) {
@@ -2306,6 +2335,7 @@ function updateTalking() {
   if (!lastState) return;
   const talking = sound.talkingNow(sound.micOn && !micMuted ? lastState.yourSlot : undefined);
   hud.setTalking(talking);
+  lobby.setTalking(talking);
   if (menu.open) menu.setTalking(talking);
 }
 
@@ -2397,6 +2427,7 @@ function showCamFrame(slot, jpeg) {
   // The picture before this one may still be on its way onto the screen
   while (shown.length > 2) URL.revokeObjectURL(shown.shift());
   hud.setCamFrame(slot, url);
+  lobby.setCamFrame(slot, url);
   menu.setCamFrame(slot, url);
 }
 
@@ -2432,6 +2463,7 @@ function forgetCam(slot) {
   if (shown) for (const url of shown) URL.revokeObjectURL(url);
   camShown.delete(slot);
   hud.setCamFrame(slot, '');
+  lobby.setCamFrame(slot, '');
   menu.setCamFrame(slot, '');
 }
 
@@ -2441,6 +2473,7 @@ function forgetCams() {
     for (const url of camShown.get(slot) || []) URL.revokeObjectURL(url);
     camShown.delete(slot);
     hud.setCamFrame(slot, '');
+    lobby.setCamFrame(slot, '');
     menu.setCamFrame(slot, '');
   }
 }
@@ -2459,6 +2492,7 @@ function stopCamera() {
     for (const url of camShown.get(mine) || []) URL.revokeObjectURL(url);
     camShown.delete(mine);
     hud.setCamFrame(mine, '');
+    lobby.setCamFrame(mine, '');
     menu.setCamFrame(mine, '');
   }
   syncVoice();
@@ -2975,6 +3009,7 @@ function start() {
 
   // ------------------------------------------------ the display, the menu, the options
   hud = new Hud($('hud'), hudSettings);
+  lobby = new Lobby($('lobby'));
   hud.onWantChange = applyWant;
   hud.onEditingChange = () => syncFront();
   options = new OverlayOptions($('options'), hudSettings, {
@@ -3011,6 +3046,10 @@ function start() {
     },
     onCam: () => (camera.on ? stopCamera() : startCamera()),
     onWake: wakeConsole,
+    onLobby: () => {
+      lobbyOn = !lobbyOn;
+      if (lastState) showAsleep(lastState);
+    },
     onEndTurn: () => session && session.endTurn(),
     onPassControl: (slot) => session && session.passControl(slot),
     onVoiceSettings: () => {

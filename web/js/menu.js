@@ -295,7 +295,9 @@ export class StreamMenu {
     // only: the app's two switches, with their lines
     this.keyMouseRow = this.switchRow('Mouse and keyboard', () => h.onKeyMouse());
     this.pictureRow = this.switchRow('Picture and sound', () => h.onPicture());
-    room.append(roomHead, this.asleepRow, this.keyMouseRow, this.pictureRow);
+    // Just talk: the lobby or the plain view, as the app's Scenes have them
+    this.lobbyRow = this.switchRow('Lobby', () => h.onLobby());
+    room.append(roomHead, this.asleepRow, this.lobbyRow, this.keyMouseRow, this.pictureRow);
 
     // Who plays when one plays at a time: whose turn, its clock, handing on (js/turns.js)
     this.whoBox = el('div', 'mwho');
@@ -1384,6 +1386,17 @@ export class StreamMenu {
     this.asleepText.textContent = s.waking ? 'Waking the console…'
       : s.mayWake ? 'The console is asleep. Wake it to play on.' : 'The console is asleep. The host can wake it.';
     this.wakeButton.hidden = !s.mayWake || s.waking;
+    this.layoutSoon();
+  }
+
+  /**
+   * Just talk (nobody shares a game): the switch between the lobby and the plain view.
+   * @param {boolean} talk @param {boolean} on
+   */
+  setLobby(talk, on) {
+    this.lobbyRow.hidden = !talk;
+    this.lobbyRow.set(on, on ? 'Everybody as tiles. Click someone to see them big.'
+      : 'The plain view: voices, webcams and the chat.');
     this.layoutSoon();
   }
 
