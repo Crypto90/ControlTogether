@@ -16,6 +16,7 @@
 #include <coplay/mixer.h>
 #include <coplay/picture.h>
 #include <coplay/relay.h>
+#include <coplay/skin.h>
 #include <coplay/socket.h>
 #include <coplay/stun.h>
 #include <coplay/supporter.h>
@@ -2250,6 +2251,200 @@ TEST(net_supporters_get_a_heart_the_host_has_checked)
 	ByteWriter pw(plain_buf);
 	WriteHello(pw, hello);
 	CHECK(plain_buf.size() + 1 + good.size() == buf.size() && std::equal(plain_buf.begin(), plain_buf.end(), buf.begin()));
+}
+
+TEST(looks_travel_after_who_plays_and_older_readers_stop_before)
+{
+	SessionState s;
+	s.state_seq = 9;
+	s.participants.push_back({ 0, kParticipantHost | kParticipantCanControl, "Nico" });
+	s.participants.push_back({ 1, kParticipantCanControl, "Ann" });
+	s.participants.push_back({ 2, kParticipantCanControl, "Ben" });
+	s.has_control = true;
+	std::vector<uint8_t> plain;
+	ByteWriter wp(plain);
+	WriteSessionState(wp, s);
+	// Nobody with a look: the bytes are what they were
+	SessionState t;
+	ByteReader rp(plain.data(), plain.size());
+	CHECK(ReadSessionState(rp, t) && !t.has_looks);
+
+	s.participants[0].look.kind = LookKind::Skin;
+	s.participants[0].look.skin.hash = { 1, 2, 3, 4, 5, 6, 7, 8 };
+	s.participants[0].look.skin.size = 31000;
+	s.participants[2].look.kind = LookKind::Colour;
+	s.participants[2].look.colour = "PS5 (cosmic red)";
+	std::vector<uint8_t> buf;
+	ByteWriter w(buf);
+	WriteSessionState(w, s);
+	CHECK(buf.size() > plain.size() && std::equal(plain.begin(), plain.end(), buf.begin()));
+	ByteReader r(buf.data(), buf.size());
+	CHECK(ReadSessionState(r, t) && t.has_looks);
+	CHECK(t.participants[0].look == s.participants[0].look);
+	CHECK(t.participants[1].look.kind == LookKind::None);
+	CHECK(t.participants[2].look.kind == LookKind::Colour && t.participants[2].look.colour == "PS5 (cosmic red)");
+	// A version that knows who plays but not looks stops before them: it reads exactly the old state
+	// (the prefix above); a cut or broken block of looks costs only the looks, never the state
+	for(size_t cut = plain.size() + 1; cut < buf.size(); cut++)
+	{
+		ByteReader rc(buf.data(), cut);
+		SessionState u;
+		CHECK(ReadSessionState(rc, u) && !u.has_looks && u.participants.size() == 3 && u.participants[0].look.kind == LookKind::None);
+	}
+	// A kind of look that comes later is skipped by its length; the next one is still read
+	std::vector<uint8_t> later = plain;
+	ByteWriter wl(later);
+	wl.U8(2);
+	wl.U8(1);
+	wl.U8(7);
+	wl.U8(3);
+	wl.U8('a');
+	wl.U8('b');
+	wl.U8('c');
+	wl.U8(2);
+	WriteLook(wl, s.participants[2].look);
+	ByteReader rl(later.data(), later.size());
+	CHECK(ReadSessionState(rl, t) && t.has_looks && t.participants[1].look.kind == LookKind::None
+		&& t.participants[2].look.colour == "PS5 (cosmic red)");
+	// A colour's name is printable and short
+	CHECK(CleanLookColour("PS5 (black)") == "PS5 (black)");
+	CHECK(CleanLookColour("").empty() && CleanLookColour(std::string(33, 'a')).empty() && CleanLookColour("a\nb").empty());
+
+	// In the Hello the look comes after the supporter key, written then also when empty: hosts of
+	// 0.8.0 read the key (empty) and stop
+	HelloPayload hello;
+	hello.name = "Ann";
+	hello.player_id = 3;
+	hello.look = s.participants[2].look;
+	std::vector<uint8_t> hb;
+	ByteWriter hw(hb);
+	WriteHello(hw, hello);
+	HelloPayload back;
+	ByteReader hr(hb.data(), hb.size());
+	CHECK(ReadHello(hr, back) && back.supporter_key.empty() && back.look == hello.look);
+	HelloPayload without = hello;
+	without.look = PlayerLook();
+	std::vector<uint8_t> hp;
+	ByteWriter hpw(hp);
+	WriteHello(hpw, without);
+	CHECK(hb.size() > hp.size() + 1 && std::equal(hp.begin(), hp.end(), hb.begin()) && hb[hp.size()] == 0);
+	HelloPayload old_back;
+	ByteReader hro(hb.data(), hp.size() + 1);
+	CHECK(ReadHello(hro, old_back) && old_back.look.kind == LookKind::None && old_back.player_id == 3);
+}
+
+/** A skin file as the project signs one; its body need not unpack for coplay, which only checks the signature. */
+static std::vector<uint8_t> TestSkinFile(const SkinPrivateKey &priv, uint8_t fill, size_t size = 3000)
+{
+	std::vector<uint8_t> body(size, fill);
+	body[0] = 0;
+	body[1] = 0;
+	body[2] = 0x20;
+	body[3] = 0;
+	return SignSkinFile(priv, body);
+}
+
+TEST(skin_files_are_the_projects_or_nothing)
+{
+	SkinPrivateKey priv, other_priv;
+	SkinPublicKey pub, other_pub;
+	CHECK(GenerateSupporterKeyPair(priv, pub) && GenerateSupporterKeyPair(other_priv, other_pub));
+	const std::vector<uint8_t> file = TestSkinFile(priv, 0x5a);
+	CHECK(file.size() == kSkinHeaderSize + 3000 && std::memcmp(file.data(), "PSKN", 4) == 0 && file[4] == kSkinFormat);
+	CHECK(CheckSkinFile(file.data(), file.size(), pub) == SkinCheck::Valid);
+	CHECK(CheckSkinFile(file, SupporterPublicKeyToText(pub)) == SkinCheck::Valid);
+	CHECK(CheckSkinFile(file.data(), file.size(), other_pub) == SkinCheck::BadSignature);
+	CHECK(CheckSkinFile(file, "") == SkinCheck::NoPublicKey);
+	CHECK(SkinFileBody(file).size() == 3000);
+	// Any byte changed, in the header or the body
+	for(size_t at : { size_t(4), size_t(5), size_t(70), file.size() - 1 })
+	{
+		std::vector<uint8_t> bad = file;
+		bad[at] ^= 1;
+		CHECK(CheckSkinFile(bad.data(), bad.size(), pub) != SkinCheck::Valid);
+	}
+	// Cut short, too large, or unpacking to more than a skin may
+	CHECK(CheckSkinFile(file.data(), kSkinHeaderSize + 5, pub) == SkinCheck::Malformed);
+	CHECK(TestSkinFile(priv, 1, kMaxSkinSize).empty());
+	CHECK(!TestSkinFile(priv, 1, kMaxSkinSize - kSkinHeaderSize).empty());
+	std::vector<uint8_t> huge(100, 1);
+	huge[0] = 0x7f;
+	CHECK(SignSkinFile(priv, huge).empty());
+}
+
+TEST(net_skins_reach_everybody_once_the_host_has_checked_them)
+{
+	SkinPrivateKey priv, other_priv;
+	SkinPublicKey pub, other_pub;
+	CHECK(GenerateSupporterKeyPair(priv, pub) && GenerateSupporterKeyPair(other_priv, other_pub));
+	const std::vector<uint8_t> ann_skin = TestSkinFile(priv, 0x11, 30000);
+	const std::vector<uint8_t> host_skin = TestSkinFile(priv, 0x22);
+	const std::vector<uint8_t> forged = TestSkinFile(other_priv, 0x33);
+	auto skin_of = [](const std::vector<uint8_t> &file) {
+		return [file](ClientConfig &c) {
+			c.look.kind = LookKind::Skin;
+			c.skin = file;
+		};
+	};
+	TestHost h(4, {}, [&](HostConfig &c) {
+		c.skin_public_key = SupporterPublicKeyToText(pub);
+		c.own_look.kind = LookKind::Skin;
+		c.own_skin = host_skin;
+	});
+	TestGuest a(h.MakeInvite(), "Ann", kWantAll, 3000, {}, 0, 1500, skin_of(ann_skin));
+	TestGuest b(h.MakeInvite(), "Ben", kWantAll, 3000, {}, 0, 1500, skin_of(forged));
+	TestGuest c(h.MakeInvite(), "Cleo", kWantAll, 3000, {}, 0, 1500, [](ClientConfig &cfg) {
+		cfg.look.kind = LookKind::Colour;
+		cfg.look.colour = "PS5 (black)";
+	});
+	TestGuest d(h.MakeInvite(), "Dan");
+	CHECK(a.Connect() && b.Connect() && c.Connect() && d.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 4; }, 3000));
+	auto look = [&](TestGuest &g, const std::string &name) {
+		for(const Participant &p : g.LastState().participants)
+		{
+			if(p.name == name)
+				return p.look;
+		}
+		return PlayerLook();
+	};
+	const BlobRef ann_ref = MakeBlobRef(ann_skin);
+	// Ann's skin: fetched from her by the host, checked, then everybody hears of it and can fetch it
+	CHECK(WaitFor([&] { return look(d, "Ann").kind == LookKind::Skin; }, 4000));
+	CHECK(look(d, "Ann").skin == ann_ref);
+	CHECK(WaitFor([&] {
+		BlobData got = d.client->Avatar(ann_ref.hash);
+		return got && *got == ann_skin;
+	}, 4000));
+	// The host's own skin, and Cleo's free colour
+	CHECK(look(d, "Host").kind == LookKind::Skin && look(d, "Host").skin == MakeBlobRef(host_skin));
+	CHECK(WaitFor([&] {
+		BlobData got = d.client->Avatar(MakeBlobRef(host_skin).hash);
+		return got && *got == host_skin;
+	}, 4000));
+	CHECK(look(d, "Cleo").kind == LookKind::Colour && look(d, "Cleo").colour == "PS5 (black)");
+	// Ben's was signed by somebody else: nobody hears of it, his controller has no look (his file is
+	// small: it arrived long before Ann's, so the host has already thrown it away)
+	CHECK(look(d, "Ben").kind == LookKind::None);
+	CHECK(!h.host->Avatar(MakeBlobRef(forged).hash));
+	for(const GuestInfo &g : h.host->Guests())
+	{
+		if(g.name == "Ann")
+			CHECK(g.look.kind == LookKind::Skin);
+		if(g.name == "Ben")
+			CHECK(g.look.kind == LookKind::None);
+	}
+
+	// A host that knows no skins passes on colours only
+	TestHost plain;
+	TestGuest e(plain.MakeInvite(), "Eve", kWantAll, 3000, {}, 0, 1500, skin_of(ann_skin));
+	TestGuest f(plain.MakeInvite(), "Finn", kWantAll, 3000, {}, 0, 1500, [](ClientConfig &cfg) {
+		cfg.look.kind = LookKind::Colour;
+		cfg.look.colour = "PS5 (black)";
+	});
+	CHECK(e.Connect() && f.Connect());
+	CHECK(WaitFor([&] { return look(e, "Finn").kind == LookKind::Colour; }, 3000));
+	CHECK(look(e, "Eve").kind == LookKind::None && look(f, "Eve").kind == LookKind::None);
 }
 
 TEST(net_host_decides_who_plays_and_who_may_pass_it_on)

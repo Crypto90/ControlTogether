@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include <coplay/client.h>
+#include <coplay/skin.h>
 
 #include <algorithm>
 #include <chrono>
@@ -35,6 +36,8 @@ Client::Client(const ClientConfig &config) : config(config), assembler(config.as
 	battery = config.battery;
 	media = static_cast<uint8_t>(config.media & kMediaOwnMask);
 	own_avatar = blobs.Put(config.avatar);
+	if(config.look.kind == LookKind::Skin && !config.skin.empty() && config.skin.size() <= kMaxSkinSize)
+		own_skin = blobs.Put(config.skin);
 }
 
 Client::~Client()
@@ -114,6 +117,13 @@ bool Client::Connect(std::string *error)
 	hello.player_id = config.player_id;
 	hello.abilities = kAbilitiesOfThisVersion;
 	hello.supporter_key = config.supporter_key;
+	if(config.look.kind == LookKind::Colour)
+		hello.look = config.look;
+	else if(config.look.kind == LookKind::Skin && own_skin.Valid())
+	{
+		hello.look.kind = LookKind::Skin;
+		hello.look.skin = own_skin;
+	}
 	std::vector<uint8_t> body;
 	ByteWriter w(body);
 	WriteHello(w, hello);
@@ -915,7 +925,14 @@ void Client::HandlePacket(const uint8_t *data, size_t size, const Address &from,
 				// Fetch the pictures we do not have yet
 				std::lock_guard<std::mutex> lock(blob_mutex);
 				for(const Participant &p : s.participants)
+				{
 					blobs.Want(p.avatar);
+					if(p.look.kind == LookKind::Skin)
+					{
+						skin_hashes.insert(p.look.skin.hash);
+						blobs.Want(p.look.skin);
+					}
+				}
 			}
 			if(callbacks.on_state)
 				callbacks.on_state(s);
@@ -946,6 +963,12 @@ void Client::HandlePacket(const uint8_t *data, size_t size, const Address &from,
 					Send(PacketType::BlobChunk, chunk);
 				break;
 			}
+			if(own_skin.Valid() && hash == own_skin.hash)
+			{
+				if(BuildBlobChunk(hash, config.skin, index, chunk))
+					Send(PacketType::BlobChunk, chunk);
+				break;
+			}
 			BlobData data;
 			{
 				std::lock_guard<std::mutex> lock(blob_mutex);
@@ -961,10 +984,12 @@ void Client::HandlePacket(const uint8_t *data, size_t size, const Address &from,
 				break;
 			bool complete;
 			bool chat_image;
+			bool skin = false;
 			BlobRef ref;
 			{
 				std::lock_guard<std::mutex> lock(blob_mutex);
 				chat_image = chat_blobs.Wanted(chunk.hash);
+				skin = skin_hashes.count(chunk.hash) != 0;
 				complete = (chat_image ? chat_blobs : blobs).OnChunk(chunk, r.cursor(), r.remaining());
 				if(complete)
 				{
@@ -974,6 +999,8 @@ void Client::HandlePacket(const uint8_t *data, size_t size, const Address &from,
 			}
 			if(complete && chat_image && callbacks.on_chat_image)
 				callbacks.on_chat_image(ref);
+			else if(complete && !chat_image && skin && callbacks.on_skin)
+				callbacks.on_skin(ref);
 			else if(complete && !chat_image && callbacks.on_avatar)
 				callbacks.on_avatar(ref);
 			break;

@@ -582,6 +582,42 @@ enum ParticipantFlags : uint8_t
 	kParticipantSupporter = 1 << 7
 };
 
+/**
+ * What a player's controller looks like to everybody (docs/controller-skins.md): one of the free
+ * colours by its name, or a skin of the project's, which travels like a picture (skin.h).
+ */
+enum class LookKind : uint8_t
+{
+	None = 0,
+	Colour = 1,
+	Skin = 2,
+};
+
+/** The longest name of a free colour ("PS5 (cosmic red)"). */
+constexpr size_t kMaxLookColour = 32;
+
+struct PlayerLook
+{
+	LookKind kind = LookKind::None;
+	/** Colour: the free colour's name, printable ASCII. */
+	std::string colour;
+	/** Skin: the signed skin file. */
+	BlobRef skin;
+
+	bool operator==(const PlayerLook &o) const { return kind == o.kind && colour == o.colour && skin == o.skin; }
+	bool operator!=(const PlayerLook &o) const { return !(*this == o); }
+};
+
+/** A free colour's name as a look carries it: printable ASCII, at most kMaxLookColour; empty if not. */
+std::string CleanLookColour(const std::string &name);
+
+/**
+ * One look on the wire: kind, length, then the kind's bytes (the colour's name, or the skin's
+ * BlobRef). A kind this version does not know is skipped by its length and read as none.
+ */
+void WriteLook(ByteWriter &w, const PlayerLook &look);
+bool ReadLook(ByteReader &r, PlayerLook &look);
+
 struct Participant
 {
 	uint8_t slot = 0; // 0 = host, guests start at 1
@@ -593,6 +629,12 @@ struct Participant
 	uint8_t battery = kBatteryUnknown;
 	/** MixMode::EachOwn: the player the game sees (1 the host, 2.. the guests); 0 if none (watching). */
 	uint8_t player = 0;
+	/**
+	 * How their controller looks. Sent after the control state, for players with a look: older
+	 * versions do not read it and draw everybody in their own one colour. A skin only once the
+	 * host has it completely and has checked that it is the project's.
+	 */
+	PlayerLook look;
 };
 
 /** Buttons, triggers and sticks of one player, without touch and motion. */
@@ -750,6 +792,8 @@ struct SessionState
 	/** Sent by hosts that know it (has_control); before that, whoever picks up plays. */
 	bool has_control = false;
 	ControlState control;
+	/** The participants' looks (Participant::look) came, read after the control state. */
+	bool has_looks = false;
 };
 
 void WriteSessionState(ByteWriter &w, const SessionState &s);
@@ -780,6 +824,12 @@ struct HelloPayload
 	 * not know it never read it. The host checks it and only says whether it is valid.
 	 */
 	std::string supporter_key;
+	/**
+	 * How this guest's controller looks to everybody (docs/controller-skins.md), after the
+	 * supporter key (which is then written also when empty). A skin is fetched from the guest
+	 * and checked by the host before the others hear of it.
+	 */
+	PlayerLook look;
 };
 
 enum HelloAbilities : uint8_t

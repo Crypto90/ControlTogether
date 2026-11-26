@@ -323,6 +323,77 @@ bool ReadKeyMouseState(ByteReader &r, KeyMouseState &s)
 	return r.ok();
 }
 
+std::string CleanLookColour(const std::string &name)
+{
+	if(name.empty() || name.size() > kMaxLookColour)
+		return std::string();
+	for(char c : name)
+	{
+		if(c < 0x20 || c > 0x7e)
+			return std::string();
+	}
+	return name;
+}
+
+void WriteLook(ByteWriter &w, const PlayerLook &look)
+{
+	switch(look.kind)
+	{
+		case LookKind::Colour: {
+			const std::string name = CleanLookColour(look.colour);
+			if(name.empty())
+				break;
+			w.U8(static_cast<uint8_t>(LookKind::Colour));
+			w.Str8(name);
+			return;
+		}
+		case LookKind::Skin:
+			if(!look.skin.Valid())
+				break;
+			w.U8(static_cast<uint8_t>(LookKind::Skin));
+			w.U8(static_cast<uint8_t>(kBlobHashSize + 2));
+			WriteBlobRef(w, look.skin);
+			return;
+		case LookKind::None:
+			break;
+	}
+	w.U8(static_cast<uint8_t>(LookKind::None));
+	w.U8(0);
+}
+
+bool ReadLook(ByteReader &r, PlayerLook &look)
+{
+	look = PlayerLook();
+	uint8_t kind = r.U8();
+	uint8_t len = r.U8();
+	if(!r.ok() || r.remaining() < len)
+		return false;
+	if(kind == static_cast<uint8_t>(LookKind::Colour))
+	{
+		std::string name(reinterpret_cast<const char *>(r.cursor()), len);
+		r.Skip(len);
+		look.colour = CleanLookColour(name);
+		if(!look.colour.empty())
+			look.kind = LookKind::Colour;
+		return r.ok();
+	}
+	if(kind == static_cast<uint8_t>(LookKind::Skin) && len == kBlobHashSize + 2)
+	{
+		BlobRef ref;
+		if(!ReadBlobRef(r, ref))
+			return false;
+		if(ref.Valid())
+		{
+			look.kind = LookKind::Skin;
+			look.skin = ref;
+		}
+		return true;
+	}
+	// A kind of a newer version: skipped
+	r.Skip(len);
+	return r.ok();
+}
+
 void WriteSessionState(ByteWriter &w, const SessionState &s)
 {
 	w.U32(s.state_seq);
@@ -360,6 +431,21 @@ void WriteSessionState(ByteWriter &w, const SessionState &s)
 		w.U8(static_cast<uint8_t>(order));
 		for(size_t i = 0; i < order; i++)
 			w.U8(c.order[i]);
+		// Then how the players' controllers look, for those with a look (nothing at all when nobody has one)
+		size_t looks = 0;
+		for(size_t i = 0; i < count; i++)
+			looks += s.participants[i].look.kind != LookKind::None ? 1 : 0;
+		if(looks == 0)
+			return;
+		w.U8(static_cast<uint8_t>(looks));
+		for(size_t i = 0; i < count; i++)
+		{
+			const Participant &p = s.participants[i];
+			if(p.look.kind == LookKind::None)
+				continue;
+			w.U8(p.slot);
+			WriteLook(w, p.look);
+		}
 	}
 }
 
@@ -421,6 +507,33 @@ bool ReadSessionState(ByteReader &r, SessionState &s)
 		}
 		s.has_control = true;
 		s.control = std::move(c);
+		// The players' looks, from hosts that send them. Something broken here costs only the looks.
+		if(r.remaining() > 0)
+		{
+			size_t looks = r.U8();
+			std::vector<std::pair<uint8_t, PlayerLook>> got;
+			bool fine = r.ok() && looks <= kMaxGuests + 1;
+			for(size_t i = 0; fine && i < looks; i++)
+			{
+				uint8_t slot = r.U8();
+				PlayerLook look;
+				fine = r.ok() && ReadLook(r, look);
+				if(fine)
+					got.emplace_back(slot, look);
+			}
+			if(fine)
+			{
+				s.has_looks = true;
+				for(const auto &entry : got)
+				{
+					for(Participant &p : s.participants)
+					{
+						if(p.slot == entry.first)
+							p.look = entry.second;
+					}
+				}
+			}
+		}
 	}
 	return true;
 }
@@ -454,8 +567,12 @@ void WriteHello(ByteWriter &w, const HelloPayload &h)
 	w.U8(h.battery);
 	w.U64(h.player_id);
 	w.U8(h.abilities);
-	if(!h.supporter_key.empty() && h.supporter_key.size() <= 255)
-		w.Str8(h.supporter_key);
+	const bool look = h.look.kind != LookKind::None;
+	if(look || (!h.supporter_key.empty() && h.supporter_key.size() <= 255))
+		w.Str8(h.supporter_key.size() <= 255 ? h.supporter_key : std::string());
+	// The look after the key: hosts of 0.8.0 stop reading at the key
+	if(look)
+		WriteLook(w, h.look);
 }
 
 bool ReadHello(ByteReader &r, HelloPayload &h)
@@ -479,6 +596,13 @@ bool ReadHello(ByteReader &r, HelloPayload &h)
 		std::string key = r.Str8();
 		if(r.ok())
 			h.supporter_key = std::move(key);
+	}
+	// Then the look, from versions that send one; a broken one counts as none
+	if(r.ok() && r.remaining() > 0)
+	{
+		PlayerLook look;
+		if(ReadLook(r, look))
+			h.look = look;
 	}
 	h.controller = ControllerKindFromWire(controller);
 	return true;
