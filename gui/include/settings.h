@@ -410,6 +410,17 @@ class Settings : public QObject
 		/** The supporter key (docs/supporters.md) and the name of one's room link; empty: none. */
 		QString GetSupporterKey() const			{ return settings.value("supporter/key").toString(); }
 		void SetSupporterKey(const QString &k)	{ settings.setValue("supporter/key", k); }
+		/**
+		 * Controller skins (docs/controller-skins.md): how one's own controller looks to everybody
+		 * ("" today's way, "colour:<free colour>", "skin:<id>"), the skins bought (codes redeemed,
+		 * for good), and codes that still hold skins to choose (code -> how many).
+		 */
+		QString GetSkinsMine() const	{ return settings.value("skins/mine").toString(); }
+		void SetSkinsMine(const QString &v)	{ settings.setValue("skins/mine", v); }
+		QStringList GetSkinsOwned() const	{ return settings.value("skins/owned").toStringList(); }
+		void SetSkinsOwned(const QStringList &v)	{ settings.setValue("skins/owned", v); }
+		QVariantMap GetSkinCredits() const	{ return settings.value("skins/credits").toMap(); }
+		void SetSkinCredits(const QVariantMap &v)	{ settings.setValue("skins/credits", v); }
 		QString GetSupporterRoomName() const	{ return settings.value("supporter/room_name").toString(); }
 		void SetSupporterRoomName(const QString &n)	{ settings.setValue("supporter/room_name", n); }
 		/** The room link's name as one writes it ("Nico" for "nico"): its preview says it so; the link stays in small letters. */

@@ -85,7 +85,12 @@ Item {
     readonly property bool wantPads: editing || ((cfg.pads_show || cfg.combined_show) && players.length > 0)
     property var padStates: ({})
 
-    readonly property string padSkin: cfg.skin && cfg.skin !== "auto" && String(cfg.skin).startsWith("PS5") ? cfg.skin : "PS5"
+    // Each player's own look (their skin or free colour, docs/controller-skins.md), unless this screen
+    // shows one colour for all: "auto" and "own" are their own, a colour's name is one colour for all
+    readonly property string oneColour: cfg.skin && cfg.skin !== "auto" && cfg.skin !== "own" && String(cfg.skin).startsWith("PS5") ? cfg.skin : ""
+    readonly property var padColours: (Chiaki.settings.overlaySkins || []).filter((s) => String(s).startsWith("PS5"))
+    // The controller the console gets is drawn in the host's look
+    readonly property var hostPlayer: players.find((p) => p.host) || null
 
     readonly property color accent: "#8c52ff"
     readonly property color cyan: "#00f2ff"
@@ -616,8 +621,10 @@ Item {
                     required property var modelData
                     spacing: 2
 
-                    C.PadView {
-                        skin: hud.padSkin
+                    C.PlayerPad {
+                        player: padColumn.modelData
+                        oneColour: hud.oneColour
+                        colours: hud.padColours
                         factor: 0.2
                         pad: hud.padStates[String(padColumn.modelData.slot)] || null
                         opacity: padColumn.modelData.inControl || !hud.exclusive ? 1.0 : 0.55
@@ -659,8 +666,10 @@ Item {
             Column {
                 spacing: 2
 
-                C.PadView {
-                    skin: hud.padSkin
+                C.PlayerPad {
+                    player: ownPad.modelData
+                    oneColour: hud.oneColour
+                    colours: hud.padColours
                     factor: 0.2
                     pad: hud.padStates[String(ownPad.modelData.slot)] || null
                     opacity: ownPad.modelData.inControl || !hud.exclusive ? 1.0 : 0.55
@@ -696,8 +705,10 @@ Item {
         Column {
             spacing: 2
 
-            C.PadView {
-                skin: hud.padSkin
+            C.PlayerPad {
+                player: hud.hostPlayer
+                oneColour: hud.oneColour
+                colours: hud.padColours
                 factor: 0.2
                 pad: hud.padStates["combined"] || null
             }

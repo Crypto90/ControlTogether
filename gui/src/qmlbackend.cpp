@@ -1,6 +1,7 @@
 #include "qmlbackend.h"
 #include "livecontroller.h"
 #include "livescenes.h"
+#include "liveskins.h"
 #include "livealerts.h"
 #include "devicecheck.h"
 #include "gamecomputersetup.h"
@@ -501,6 +502,10 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     // changes (typed in, redeemed, renewed) or a code brings looks bought on their own
     connect(settings_qml, &QmlSettings::supporterChanged, live_scenes, &LiveScenes::CheckSupporter);
     connect(settings_qml, &QmlSettings::codeRedeemed, live_scenes, &LiveScenes::CheckSupporter);
+    // Controller skins: every one with a valid supporter key; those a code brought, for good
+    live_skins = new LiveSkins(settings, this);
+    connect(settings_qml, &QmlSettings::supporterChanged, live_skins, &LiveSkins::CheckSupporter);
+    connect(settings_qml, &QmlSettings::skinsRedeemed, live_skins, &LiveSkins::TakeCode);
     // The look of the week: Tell me on Monday, a supporter's looks by themselves
     connect(settings_qml, &QmlSettings::looksWeeklyChanged, live_scenes, &LiveScenes::WeeklySettingsChanged);
     twitch = new TwitchClient(settings, this);

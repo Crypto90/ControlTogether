@@ -6,6 +6,7 @@
 #include "qmlmainwindow.h"
 #include "overlayserver.h"
 #include "livescenes.h"
+#include "liveskins.h"
 #include "livealerts.h"
 
 #include <coplay/client.h>
@@ -110,6 +111,15 @@ void QmlBackend::joinCoPlay(const QString &invite_text, const QString &name, boo
     // Supporters: the host shows a heart next to our name (it checks the key itself)
     if (supporter::Valid(settings->GetSupporterKey()))
         config.supporter_key = settings->GetSupporterKey().trimmed().toStdString();
+    // How our controller looks to everybody: a free colour, or a skin (the host checks its file)
+    {
+        QString colour;
+        QByteArray skin;
+        const int look = LiveSkins::OwnLook(settings, &colour, &skin);
+        config.look.kind = static_cast<coplay::LookKind>(look);
+        config.look.colour = colour.toStdString();
+        config.skin.assign(skin.constBegin(), skin.constEnd());
+    }
 
     // A host without a forwarded port is met at the meeting point. The address in the
     // invite is tried all the same, and first.

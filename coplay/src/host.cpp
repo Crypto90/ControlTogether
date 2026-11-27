@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include <coplay/host.h>
+#include <coplay/skin.h>
 #include <coplay/supporter.h>
 
 #include <algorithm>
@@ -90,6 +91,20 @@ Host::Host(const HostConfig &config_in, const HostCallbacks &callbacks)
 	mixer.SetSource(InputMixer::kHostSource, PadState(), NowMs());
 	own_avatar = blobs.Put(config.avatar);
 	own_supporter = SupporterValid(config.own_supporter_key);
+	// The host's own look: a skin only if its file is the project's
+	if(config.own_look.kind == LookKind::Colour)
+	{
+		own_look.colour = CleanLookColour(config.own_look.colour);
+		own_look.kind = own_look.colour.empty() ? LookKind::None : LookKind::Colour;
+	}
+	else if(config.own_look.kind == LookKind::Skin && !config.own_skin.empty()
+		&& CheckSkinFile(config.own_skin, config.skin_public_key) == SkinCheck::Valid)
+	{
+		own_look.kind = LookKind::Skin;
+		own_look.skin = blobs.Put(config.own_skin);
+		if(!own_look.skin.Valid())
+			own_look = PlayerLook();
+	}
 	offer_smaller = config.offer_smaller;
 }
 
@@ -438,6 +453,7 @@ void Host::RemoveGuest(uint32_t conn_id, Deferred &d, const std::string &why)
 		d.key_mouse.push_back(gone);
 	}
 	BlobRef avatar = g.avatar;
+	const BlobRef skin = g.look.kind == LookKind::Skin ? g.look.skin : BlobRef();
 	const uint8_t slot = g.slot;
 	if(g.web_peer)
 		web_closing.emplace_back(g.web_peer, NowMs() + kWebCloseDelayMs);
@@ -495,6 +511,14 @@ void Host::RemoveGuest(uint32_t conn_id, Deferred &d, const std::string &why)
 			still_used = still_used || entry.second->avatar == avatar;
 		if(!still_used)
 			blobs.Forget(avatar.hash);
+	}
+	if(skin.Valid() && skin != own_look.skin)
+	{
+		bool still_used = false;
+		for(auto &entry : guests)
+			still_used = still_used || (entry.second->look.kind == LookKind::Skin && entry.second->look.skin == skin);
+		if(!still_used)
+			blobs.Forget(skin.hash);
 	}
 	if(was_confirmed)
 	{
@@ -622,6 +646,8 @@ void Host::HandleHello(const uint8_t *data, size_t size, const PacketHeader &hea
 	g->player_id = hello.player_id;
 	g->supporter = SupporterValid(hello.supporter_key);
 	g->avatar = hello.avatar;
+	g->look = hello.look;
+	g->skin_ok = false;
 	g->media = hello.media & kMediaOwnMask;
 	g->can_control = StartsInControl(hello.player_id);
 	g->key_mouse_allowed = key_mouse_for_newcomers;
@@ -749,6 +775,16 @@ void Host::ConfirmGuest(Guest &g, uint64_t now_ms, Deferred &d)
 	else
 		d.logs.push_back(g.name + " joined from " + g.addr.ToString());
 	blobs.Want(g.avatar);
+	if(g.look.kind == LookKind::Skin)
+	{
+		// Another player may have brought the same skin already
+		if(blobs.Has(g.look.skin))
+			g.skin_ok = true;
+		else if(config.skin_public_key.empty())
+			g.look = PlayerLook();
+		else
+			blobs.Want(g.look.skin);
+	}
 	if(g.want & kWantVideo)
 	{
 		SendVideoConfig(g);
@@ -1050,7 +1086,34 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 			BlobChunkHeader chunk;
 			if(!ReadBlobChunkHeader(r, chunk))
 				break;
-			// A guest can only hand in its own picture, or the preview picture of a message it wrote
+			// A guest can only hand in its own picture, its own skin, or the preview picture of a message it wrote
+			const bool own_skin = g.look.kind == LookKind::Skin && !g.skin_ok && chunk.hash == g.look.skin.hash;
+			if(own_skin)
+			{
+				if(!blobs.OnChunk(chunk, r.cursor(), r.remaining()))
+					break;
+				// Complete: the others hear of it only if it is the project's
+				BlobData data = blobs.Get(chunk.hash);
+				const bool good = data && CheckSkinFile(*data, config.skin_public_key) == SkinCheck::Valid;
+				if(!good)
+					blobs.Forget(chunk.hash);
+				for(auto &entry : guests)
+				{
+					Guest &other = *entry.second;
+					if(other.look.kind == LookKind::Skin && other.look.skin.hash == chunk.hash)
+					{
+						other.skin_ok = good;
+						if(!good)
+							other.look = PlayerLook();
+					}
+				}
+				if(!good)
+					d.logs.push_back(g.name + "'s controller skin is not one of the project's: it is not shown");
+				d.guests_changed = true;
+				state_seq++;
+				BroadcastState(now_ms);
+				break;
+			}
 			if(!g.avatar.Valid() || chunk.hash != g.avatar.hash)
 			{
 				auto from = chat_blob_from.find(chunk.hash);
@@ -1428,6 +1491,7 @@ void Host::SendState(Guest &g, uint64_t now_ms)
 		| (host_in_control ? kParticipantInControl : 0) | (own_supporter ? kParticipantSupporter : 0));
 	host.name = config.name;
 	host.avatar = own_avatar;
+	host.look = own_look;
 	host.controller = config.controller;
 	host.battery = config.battery;
 	host.media = config.media;
@@ -1457,6 +1521,7 @@ void Host::SendState(Guest &g, uint64_t now_ms)
 		// Only once it is here completely, or the others would ask for it in vain
 		if(blobs.Has(other.avatar))
 			p.avatar = other.avatar;
+		p.look = ShownLook(other);
 		s.participants.push_back(p);
 	}
 	std::sort(s.participants.begin(), s.participants.end(),
@@ -2915,6 +2980,7 @@ std::vector<GuestInfo> Host::Guests()
 		info.media = static_cast<uint8_t>(g.media | (g.silenced ? kMediaSilenced : 0));
 		if(blobs.Has(g.avatar))
 			info.avatar = g.avatar;
+		info.look = ShownLook(g);
 		out.push_back(info);
 	}
 	std::sort(out.begin(), out.end(), [](const GuestInfo &a, const GuestInfo &b) { return a.slot < b.slot; });
@@ -2995,7 +3061,8 @@ void Host::PollBlobs(uint64_t now_ms)
 		for(auto &entry : guests)
 		{
 			Guest &g = *entry.second;
-			if(g.confirmed && g.avatar.Valid() && g.avatar.hash == request.hash)
+			const bool its_skin = g.look.kind == LookKind::Skin && !g.skin_ok && g.look.skin.hash == request.hash;
+			if(g.confirmed && ((g.avatar.Valid() && g.avatar.hash == request.hash) || its_skin))
 			{
 				std::vector<uint8_t> payload;
 				ByteWriter w(payload);
@@ -3257,6 +3324,8 @@ void Host::HandleGateHello(const Gate &gate, uint8_t version, const uint8_t *pay
 	g->player_id = hello.player_id;
 	g->supporter = SupporterValid(hello.supporter_key);
 	g->avatar = hello.avatar;
+	g->look = hello.look;
+	g->skin_ok = false;
 	g->media = hello.media & kMediaOwnMask;
 	g->can_control = StartsInControl(hello.player_id);
 	g->key_mouse_allowed = key_mouse_for_newcomers;
@@ -3661,6 +3730,19 @@ BlobData Host::Avatar(const BlobHash &hash)
 {
 	std::lock_guard<std::mutex> lock(mutex);
 	return blobs.Get(hash);
+}
+
+PlayerLook Host::OwnLook()
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	return own_look;
+}
+
+PlayerLook Host::ShownLook(const Guest &g) const
+{
+	if(g.look.kind == LookKind::Skin)
+		return g.skin_ok && blobs.Has(g.look.skin) ? g.look : PlayerLook();
+	return g.look;
 }
 
 bool Host::HostInControl()

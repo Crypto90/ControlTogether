@@ -37,6 +37,7 @@ add_library(coplay STATIC
 	include/coplay/relay.h
 	include/coplay/socket.h
 	include/coplay/stun.h
+	include/coplay/skin.h
 	include/coplay/supporter.h
 	include/coplay/video.h
 	include/coplay/web.h
@@ -47,6 +48,7 @@ add_library(coplay STATIC
 	src/gamecomputer.cpp
 	src/gamecomputer_client.cpp
 	src/gamecomputer_server.cpp
+	src/skin.cpp
 	src/supporter.cpp
 	src/host.cpp
 	src/host_relay.cpp

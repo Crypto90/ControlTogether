@@ -1102,17 +1102,12 @@ C.SettingsPage {
             }
         }
 
-        // A look or a membership bought on Ko-fi: the code from the order's e-mail, redeemed for this
-        // installation at the project's own server (Chiaki.settings.redeemCode): its looks then wait
-        // above, under From the project; a membership's key goes into Settings › Supporter
+        // A look bought on Ko-fi: its code is redeemed in one place for looks, skins and memberships,
+        // Settings › Supporter › Bought on Ko-fi; its looks then wait above, under From the project
         C.SettingsRow {
-            id: redeemRow
-            readonly property bool busy: Chiaki.settings.codeBusy && Chiaki.settings.codeWhere === "look"
-            readonly property string note: Chiaki.settings.codeWhere === "look" ? Chiaki.settings.codeNote : ""
             title: qsTr("Redeem a code")
-            subtitle: redeemRow.note.length > 0 ? redeemRow.note
-                      : qsTr("Bought a look or a membership on Ko-fi? Enter the code from the e-mail of your order. Looks then wait under From the project, on up to three of your computers; a membership's key goes into Settings › Supporter.")
-            keywords: qsTr("redeem code ko-fi bought buy purchase order e-mail look voucher membership supporter key")
+            subtitle: qsTr("Bought a look on Ko-fi? Enter the code from the e-mail of your order under Settings › Supporter › Bought on Ko-fi: its looks then wait here, under From the project. A lost code is sent again from there too.")
+            keywords: qsTr("redeem code ko-fi bought buy purchase order e-mail look voucher lost code remove computer")
             textMinimum: 200
 
             Connections {
@@ -1124,84 +1119,10 @@ C.SettingsPage {
                 }
             }
 
-            C.Field {
-                id: codeField
-                Layout.preferredWidth: 220
-                Accessible.name: qsTr("Code")
-                hint: "ABCD-EFGH-JKLM-NPQR"
-                inputMethodHints: Qt.ImhUppercaseOnly | Qt.ImhNoPredictiveText
-                onAccepted: if (redeemButton.enabled) redeemButton.clicked()
-            }
-
-            C.PillButton {
-                id: redeemButton
-                small: true
-                iconName: "check"
-                text: redeemRow.busy ? qsTr("Redeeming…") : qsTr("Redeem")
-                enabled: !redeemRow.busy && codeField.text.trim().length > 0
-                onClicked: Chiaki.settings.redeemCode(codeField.text, "look")
-            }
-        }
-
-        // The code just entered is in use on all its computers: moved here with the order's e-mail address
-        MoveCodeRow {
-            where: "look"
-        }
-
-        // A lost code: a new one goes to the e-mail address of the order (Chiaki.settings.sendLostCode), for
-        // looks and memberships alike; the computers that use the old one keep working with the new one.
-        // The one place for it: the Supporter page leads here.
-        C.SettingsRow {
-            id: lostRow
-            readonly property bool busy: Chiaki.settings.lostBusy
-            sub: true
-            title: qsTr("Lost your code?")
-            subtitle: Chiaki.settings.lostNote.length > 0 ? Chiaki.settings.lostNote
-                      : qsTr("A new code comes to the e-mail address you paid with on Ko-fi, for looks and memberships alike. It replaces the old one, and your computers keep working with it.")
-            keywords: qsTr("lost code forgot e-mail new code restore purchase reinstall order ko-fi membership")
-            textMinimum: 200
-
-            C.Field {
-                id: lostField
-                Layout.preferredWidth: 240
-                Accessible.name: qsTr("E-mail address of your order")
-                hint: qsTr("E-mail address of your order")
-                inputMethodHints: Qt.ImhEmailCharactersOnly | Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
-                onAccepted: if (lostButton.enabled) lostButton.clicked()
-            }
-
-            C.PillButton {
-                id: lostButton
-                small: true
-                iconName: "send"
-                text: lostRow.busy ? qsTr("Sending…") : qsTr("Send me a new code")
-                enabled: !lostRow.busy && lostField.text.trim().length > 0
-                onClicked: Chiaki.settings.sendLostCode(lostField.text)
-            }
-        }
-
-        // A computer being sold or reset gives up its places on the codes redeemed here
-        // (Chiaki.settings.releasePurchases), so that another one can take them
-        C.SettingsRow {
-            readonly property bool done: Chiaki.settings.releaseNote.length > 0
-            visible: Chiaki.settings.hasPurchases || done
-            title: qsTr("Remove this computer from my purchases")
-            subtitle: done ? Chiaki.settings.releaseNote
-                      : qsTr("Before you sell or reset this computer: it gives up its place on your codes, so that another computer can take it. Its looks stay installed here, without updates.")
-            keywords: qsTr("remove computer release give up place sell reset purchases code membership")
-            textMinimum: 200
-
-            C.PillButton {
-                visible: Chiaki.settings.hasPurchases
-                small: true
-                kind: "danger"
-                iconName: "leave"
-                text: Chiaki.settings.releaseBusy ? qsTr("Removing…") : qsTr("Remove…")
-                enabled: !Chiaki.settings.releaseBusy
-                onClicked: root.showConfirmDialog(qsTr("Remove this computer from your purchases?"),
-                    qsTr("It gives up its place on every code redeemed here, and a supporter key from a membership goes from it. The looks stay installed here, without updates. Redeeming the code again takes a place back, if one is free."),
-                    () => Chiaki.settings.releasePurchases(), null,
-                    { kind: "danger", icon: "remove-person", kicker: qsTr("Bought on Ko-fi"), yes: qsTr("Remove"), no: qsTr("Cancel") })
+            C.TextLink {
+                text: qsTr("Redeem a code")
+                iconName: "chevron-right"
+                onClicked: page.openPage("supporter", qsTr("Redeem a code"), false)
             }
         }
 

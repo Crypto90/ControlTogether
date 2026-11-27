@@ -439,6 +439,8 @@ Choose **Arrange** in the stream menu to drag the pieces into place; the mouse w
   </tr>
 </table>
 
+**Controller skins** (since 0.8.1): everybody's controller in the look they chose for it, a free colour or one of the project's skins, on the shape of the controller they hold, also in the OBS overlay; or one colour for all on your screen. Choose yours under **Settings → Controller skins** ([docs/controller-skins.md](docs/controller-skins.md)).
+
 Three looks: transparent without boxes (the default), glass boxes, dark boxes. A set of choices is a **preset**: make as many as you like, for example one for playing and one for watching, and switch between them at any time.
 
 <details>
@@ -588,6 +590,7 @@ Everything in the app stays free, and so does running your own servers. A suppor
 - **the project's relay**, for when your upload is too small for all your friends;
 - **a room link of your own**, `play.gamernova.net/r/yourname`, that always leads to the session you are hosting, whatever invite it has, with a preview of its own in chat apps, **also in your stream**: Play with us and the other scenes show it with its QR code, so viewers scan it and land in your session;
 - **every look for your stream scenes** while you're a supporter: colours, a background, music, alerts and a typeface of their own, and **a new one every week**, first for supporters (each one can also be bought on its own, and then stays yours for good);
+- **every controller skin**, also the new ones: everybody in your sessions sees yours (each one can also be bought on its own, with its look, or four of your choice, and then stays yours for good);
 - **the app's name off your scenes**, if you like;
 - your name in the credits if you like, and a say in what comes next.
 

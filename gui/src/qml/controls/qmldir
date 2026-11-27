@@ -19,6 +19,8 @@ Keycap 1.0 Keycap.qml
 Menu 1.0 Menu.qml
 NovaBackground 1.0 NovaBackground.qml
 PadView 1.0 PadView.qml
+SkinPad 1.0 SkinPad.qml
+PlayerPad 1.0 PlayerPad.qml
 PillButton 1.0 PillButton.qml
 PopupCard 1.0 PopupCard.qml
 RadioButton 1.0 RadioButton.qml

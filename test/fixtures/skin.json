@@ -1,0 +1,129 @@
+{
+ "format": 1,
+ "id": "test-skin",
+ "name": "Test Skin",
+ "version": 2,
+ "family": "own",
+ "licence": "For tests only.",
+ "press": "#00f2ff",
+ "shapes": {
+  "ds": {
+   "vb": [
+    -34,
+    -6,
+    868,
+    672
+   ],
+   "defs": [
+    "<linearGradient id=\"k0\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" stop-color=\"#ffffff\"/><stop offset=\"1\" stop-color=\"#000000\" stop-opacity=\"0.5\"/></linearGradient>",
+    "<radialGradient id=\"k1\" cx=\"0.5\" cy=\"0.5\" r=\"0.5\"><stop offset=\"0\" stop-color=\"#ff00aa\"/></radialGradient>",
+    "<pattern id=\"k2\" patternUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" width=\"1000\" height=\"1000\"><rect x=\"0\" y=\"0\" width=\"800\" height=\"40\" fill=\"url(#k0)\"/></pattern>",
+    "<linearGradient id=\"k3\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"0\"><stop offset=\"0\" stop-color=\"#123456\"/></linearGradient>"
+   ],
+   "back": "<ellipse cx=\"400\" cy=\"620\" rx=\"360\" ry=\"46\" fill=\"url(#k1)\"/>",
+   "front": "<path d=\"M400 118C300 116 100 120 28 352L138 628Z\" fill=\"url(#k2)\"/><g shape-rendering=\"crispEdges\"><rect x=\"10\" y=\"10\" width=\"11.5\" height=\"11.5\" fill=\"#abcdef\"/></g>",
+   "press": {
+    "cross": "<circle cx=\"636\" cy=\"320\" r=\"25\" fill=\"#00f2ff\" fill-opacity=\"0.8\"/>",
+    "l2": "<path d=\"M106 116C102 82 108 46 128 28Z\" fill=\"url(#k0)\"/>"
+   },
+   "caps": [
+    "<circle cx=\"290\" cy=\"388\" r=\"44\" fill=\"url(#k3)\"/>",
+    "<circle cx=\"510\" cy=\"388\" r=\"44\" fill=\"#222222\"/>"
+   ],
+   "capsOn": [
+    "<circle cx=\"290\" cy=\"388\" r=\"47\" fill=\"none\" stroke=\"#00f2ff\" stroke-width=\"3\" transform=\"translate(0 1.5)\"/>",
+    "<circle cx=\"510\" cy=\"388\" r=\"47\" fill=\"none\" stroke=\"#00f2ff\" stroke-width=\"3\"/>"
+   ],
+   "sticks": [
+    [
+     290,
+     388
+    ],
+    [
+     510,
+     388
+    ]
+   ],
+   "travel": 20,
+   "top": "<path d=\"M0 0L10 10\" stroke=\"#fff\" stroke-dasharray=\"2 3\"/>"
+  },
+  "ds4": {
+   "vb": [
+    -34,
+    -6,
+    868,
+    664
+   ],
+   "defs": [
+    "<linearGradient id=\"k0\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" stop-color=\"#ffffff\"/><stop offset=\"1\" stop-color=\"#000000\" stop-opacity=\"0.5\"/></linearGradient>",
+    "<radialGradient id=\"k1\" cx=\"0.5\" cy=\"0.5\" r=\"0.5\"><stop offset=\"0\" stop-color=\"#ff00aa\"/></radialGradient>",
+    "<pattern id=\"k2\" patternUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" width=\"1000\" height=\"1000\"><rect x=\"0\" y=\"0\" width=\"800\" height=\"40\" fill=\"url(#k0)\"/></pattern>",
+    "<linearGradient id=\"k3\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"0\"><stop offset=\"0\" stop-color=\"#123456\"/></linearGradient>"
+   ],
+   "back": "<ellipse cx=\"400\" cy=\"620\" rx=\"360\" ry=\"46\" fill=\"url(#k1)\"/>",
+   "front": "<path d=\"M400 118C300 116 100 120 28 352L138 628Z\" fill=\"url(#k2)\"/><g shape-rendering=\"crispEdges\"><rect x=\"10\" y=\"10\" width=\"11.5\" height=\"11.5\" fill=\"#abcdef\"/></g>",
+   "press": {
+    "cross": "<circle cx=\"636\" cy=\"320\" r=\"25\" fill=\"#00f2ff\" fill-opacity=\"0.8\"/>",
+    "l2": "<path d=\"M106 116C102 82 108 46 128 28Z\" fill=\"url(#k0)\"/>"
+   },
+   "caps": [
+    "<circle cx=\"290\" cy=\"388\" r=\"44\" fill=\"url(#k3)\"/>",
+    "<circle cx=\"510\" cy=\"388\" r=\"44\" fill=\"#222222\"/>"
+   ],
+   "capsOn": [
+    "<circle cx=\"290\" cy=\"388\" r=\"47\" fill=\"none\" stroke=\"#00f2ff\" stroke-width=\"3\" transform=\"translate(0 1.5)\"/>",
+    "<circle cx=\"510\" cy=\"388\" r=\"47\" fill=\"none\" stroke=\"#00f2ff\" stroke-width=\"3\"/>"
+   ],
+   "sticks": [
+    [
+     290,
+     388
+    ],
+    [
+     510,
+     388
+    ]
+   ],
+   "travel": 20
+  },
+  "xb": {
+   "vb": [
+    -34,
+    4,
+    868,
+    640
+   ],
+   "defs": [
+    "<linearGradient id=\"k0\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" stop-color=\"#ffffff\"/><stop offset=\"1\" stop-color=\"#000000\" stop-opacity=\"0.5\"/></linearGradient>",
+    "<radialGradient id=\"k1\" cx=\"0.5\" cy=\"0.5\" r=\"0.5\"><stop offset=\"0\" stop-color=\"#ff00aa\"/></radialGradient>",
+    "<pattern id=\"k2\" patternUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" width=\"1000\" height=\"1000\"><rect x=\"0\" y=\"0\" width=\"800\" height=\"40\" fill=\"url(#k0)\"/></pattern>",
+    "<linearGradient id=\"k3\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"0\"><stop offset=\"0\" stop-color=\"#123456\"/></linearGradient>"
+   ],
+   "back": "<ellipse cx=\"400\" cy=\"620\" rx=\"360\" ry=\"46\" fill=\"url(#k1)\"/>",
+   "front": "<path d=\"M400 118C300 116 100 120 28 352L138 628Z\" fill=\"url(#k2)\"/><g shape-rendering=\"crispEdges\"><rect x=\"10\" y=\"10\" width=\"11.5\" height=\"11.5\" fill=\"#abcdef\"/></g>",
+   "press": {
+    "cross": "<circle cx=\"636\" cy=\"320\" r=\"25\" fill=\"#00f2ff\" fill-opacity=\"0.8\"/>",
+    "l2": "<path d=\"M106 116C102 82 108 46 128 28Z\" fill=\"url(#k0)\"/>"
+   },
+   "caps": [
+    "<circle cx=\"290\" cy=\"388\" r=\"44\" fill=\"url(#k3)\"/>",
+    "<circle cx=\"510\" cy=\"388\" r=\"44\" fill=\"#222222\"/>"
+   ],
+   "capsOn": [
+    "<circle cx=\"290\" cy=\"388\" r=\"47\" fill=\"none\" stroke=\"#00f2ff\" stroke-width=\"3\" transform=\"translate(0 1.5)\"/>",
+    "<circle cx=\"510\" cy=\"388\" r=\"47\" fill=\"none\" stroke=\"#00f2ff\" stroke-width=\"3\"/>"
+   ],
+   "sticks": [
+    [
+     290,
+     388
+    ],
+    [
+     510,
+     388
+    ]
+   ],
+   "travel": 20
+  }
+ }
+}

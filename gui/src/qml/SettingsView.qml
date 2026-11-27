@@ -45,6 +45,7 @@ DialogView {
         { key: "overlays", group: qsTr("Play Together"), title: qsTr("Overlays & OBS"), icon: "layers", file: "OverlaysPage.qml" },
         { key: "live", group: qsTr("Play Together"), title: qsTr("Live streaming"), icon: "broadcast", file: "StreamingPage.qml" },
         { key: "scenes", group: qsTr("Play Together"), title: qsTr("Stream scenes"), icon: "monitor", file: "ScenesPage.qml" },
+        { key: "skins", group: qsTr("Play Together"), title: qsTr("Controller skins"), icon: "gamepad", file: "SkinsPage.qml" },
         { key: "twitch", group: qsTr("Play Together"), title: qsTr("Twitch"), icon: "people", file: "TwitchPage.qml" },
         { key: "alerts", group: qsTr("Play Together"), title: qsTr("Alerts"), icon: "heart", file: "AlertsPage.qml" },
         { key: "vieweractions", group: qsTr("Play Together"), title: qsTr("Viewer actions"), icon: "gamepad", file: "ViewerActionsPage.qml" },

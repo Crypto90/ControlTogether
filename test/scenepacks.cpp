@@ -835,6 +835,14 @@ int main(int argc, char **argv)
 		Check("... a tease that is too large is left out, the rest stays", a.next.value("hint") == "Paper." && a.next.value("tease").toByteArray().isEmpty());
 		a = answer(QJsonObject{ { "from", "2026-12-14" }, { "hint", "Paper." }, { "tease", "not base64 at all!" } });
 		Check("... so is one that is no base64", a.next.value("hint") == "Paper." && a.next.value("tease").toByteArray().isEmpty());
+		Check("no skin's tease when the list has none", a.next.contains("skinTease") && a.next.value("skinTease").toByteArray().isEmpty());
+		a = answer(QJsonObject{ { "from", "2026-12-14" }, { "hint", "Paper." }, { "skin", QJsonObject{ { "tease", QString::fromLatin1(png(9, 7).toBase64()) } } } });
+		Check("the skin made for the next look, by its tease alone", a.next.value("tease").toByteArray().isEmpty()
+			&& weeklylook::Tease(a.next.value("skinTease").toByteArray()).size() == QSize(9, 7));
+		a = answer(QJsonObject{ { "from", "2026-12-14" }, { "hint", "Paper." }, { "skin", QJsonObject{ { "tease", QString::fromLatin1(png(9, 8).toBase64()) } } } });
+		Check("... a skin's tease that is too large is left out, the rest stays", a.next.value("hint") == "Paper." && a.next.value("skinTease").toByteArray().isEmpty());
+		Check("... and no skin's tease without a next look", answer(QJsonObject{ { "from", "2026-12-07" }, { "hint", "Out today." },
+			{ "skin", QJsonObject{ { "tease", QString::fromLatin1(png(9, 7).toBase64()) } } } }).next.isEmpty());
 		Check("no next without a hint, for a day that is out, or none", answer(QJsonObject{ { "from", "2026-12-14" }, { "hint", " \n " } }).next.isEmpty()
 			&& answer(QJsonObject{ { "from", "2026-12-07" }, { "hint", "Out today." } }).next.isEmpty()
 			&& answer(QJsonObject{ { "from", "2026-12-01" }, { "hint", "Gone." } }).next.isEmpty()

@@ -93,6 +93,8 @@ class QmlBackend : public QObject
     Q_PROPERTY(QObject* live READ liveController CONSTANT)
     // Stream scenes (Starting soon, Be right back, ...) for the live stream and for OBS
     Q_PROPERTY(QObject* scenes READ liveScenes CONSTANT)
+    // Controller skins: the released ones, which are one's own, one's own look (docs/controller-skins.md)
+    Q_PROPERTY(QObject* skins READ liveSkins CONSTANT)
     // The player's Twitch account and its events, and the alerts made of them
     Q_PROPERTY(QObject* twitch READ twitchClient CONSTANT)
     Q_PROPERTY(QObject* alerts READ liveAlerts CONSTANT)
@@ -308,6 +310,8 @@ public:
     QObject *hudSettings() const;
     QObject *liveController() const;
     QObject *liveScenes() const;
+    QObject *liveSkins() const;
+    class LiveSkins *LiveSkinsBackend() const { return live_skins; }
     QObject *twitchClient() const;
     QObject *liveAlerts() const;
     QObject *twitchElementsObject() const;
@@ -587,6 +591,7 @@ private:
     class PresetSettings *hud_settings = {};
     class LiveController *live_controller = {};
     class LiveScenes *live_scenes = {};
+    class LiveSkins *live_skins = {};
     class TwitchClient *twitch = {};
     class LiveAlerts *live_alerts = {};
     class TwitchElements *twitch_elements = {};

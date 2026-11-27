@@ -83,7 +83,8 @@ QByteArray TeasePicture(const QImage &tease);
  * The list answer of the server ({"ok":true,"looks":[...],"next":{...}}), checked: `looks` the
  * well-formed looks (id, name, version, size, preview, kofi, from: "YYYY-MM-DD" or "", accent:
  * "#rrggbb" from their `colors` where the list gives them, or "") newest first; `next` empty, or
- * {from, hint, tease (the PNG, or empty)} for a look after `today_utc` with a hint.
+ * {from, hint, tease (the PNG, or empty), skinTease (the PNG of the skin made for it, its
+ * "skin"."tease", or empty)} for a look after `today_utc` with a hint.
  */
 struct Answer
 {

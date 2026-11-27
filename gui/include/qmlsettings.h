@@ -1143,6 +1143,8 @@ signals:
     void codeChanged();
     /** A code brought looks: the project's looks are to be listed again. */
     void codeRedeemed();
+    /** A redeemed code's controller skins, and how many it may still choose (LiveSkins::TakeCode). */
+    void skinsRedeemed(const QString &code, const QStringList &skins, int credits);
     void looksWeeklyChanged();
     void coplayChanged();
     void coplayRoomsChanged();
@@ -1256,7 +1258,8 @@ private:
      * What a redeemed (or moved) code brought (its looks, a membership's state and key), into the
      * settings; `lead` starts the note.
      */
-    void TakeRedeemed(const QStringList &looks, const QString &member, const QString &key, bool replace_own, const QString &lead);
+    void TakeRedeemed(const QStringList &looks, const QString &member, const QString &key, bool replace_own, const QString &lead,
+        const QString &code = QString(), const QStringList &skins = QStringList(), int skin_credits = 0);
     /** A key from a membership: asked for anew once a day while it runs out within 10 days. */
     class QTimer *renew_timer = nullptr;
     qint64 renew_asked_ms = 0;

@@ -3,6 +3,8 @@
 #include "supporterlinks.h"
 #include "settings.h"
 
+#include <algorithm>
+
 #include <coplay/supporter.h>
 
 #include <QDateTime>
@@ -286,6 +288,12 @@ void ShopCodes::Post(const QByteArray &body, Done done)
 			if(id_re.match(v.toString()).hasMatch())
 				a.looks.append(v.toString());
 		}
+		for(const QJsonValue &v : o.value(QStringLiteral("skins")).toArray())
+		{
+			if(id_re.match(v.toString()).hasMatch())
+				a.skins.append(v.toString());
+		}
+		a.skin_credits = std::max(0, o.value(QStringLiteral("skin_credits")).toInt(0));
 		a.member = o.value(QStringLiteral("member")).toString();
 		a.key = o.value(QStringLiteral("key")).toString().trimmed();
 		a.until = static_cast<qint64>(o.value(QStringLiteral("until")).toDouble());
@@ -303,6 +311,12 @@ void ShopCodes::Post(const QByteArray &body, Done done)
 void ShopCodes::Redeem(const QString &code, const QString &owner, Done done)
 {
 	Post("v=1&action=redeem&code=" + QUrl::toPercentEncoding(code) + "&owner=" + QUrl::toPercentEncoding(owner), done);
+}
+
+void ShopCodes::Choose(const QString &code, const QString &owner, const QString &skin, Done done)
+{
+	Post("v=1&action=choose&code=" + QUrl::toPercentEncoding(code) + "&owner=" + QUrl::toPercentEncoding(owner)
+		+ "&skin=" + QUrl::toPercentEncoding(skin), done);
 }
 
 void ShopCodes::Renew(const QString &owner, Done done)

@@ -255,8 +255,11 @@ export function frame(type, payload) {
   return out;
 }
 
+/** A picture's (or a skin's) reference: the first 8 bytes of its SHA-256, and its size. */
+const BLOB_HASH_SIZE = 8;
+
 function readBlobRef(r) {
-  const hash = r.bytes(8).slice();
+  const hash = r.bytes(BLOB_HASH_SIZE).slice();
   const size = r.u16();
   return { hash, size, valid: size !== 0 };
 }
@@ -312,8 +315,59 @@ function readFeedback(r) {
   return f;
 }
 
+// ------------------------------------------------------------------ how a player's controller looks
+//
+// coplay/include/coplay/protocol.h (LookKind, PlayerLook): a free colour by its name, or a skin of the
+// project's (web/js/skinrender.js) that travels like a picture. Each look on the wire is its kind,
+// its length and its bytes, so that a kind this page does not know is skipped.
+
+export const LOOK_NONE = 0;
+export const LOOK_COLOUR = 1;
+export const LOOK_SKIN = 2;
+export const MAX_LOOK_COLOUR = 32;
+
+/** A free colour's name as a look may carry it: printable ASCII, at most 32; '' otherwise. */
+export function cleanLookColour(name) {
+  const s = String(name ?? '');
+  return s.length > 0 && s.length <= MAX_LOOK_COLOUR && /^[\x20-\x7e]+$/.test(s) ? s : '';
+}
+
+/** @param {{kind: number, colour?: string, skin?: object}} look */
+export function writeLook(w, look) {
+  if (look && look.kind === LOOK_COLOUR && cleanLookColour(look.colour)) {
+    w.u8(LOOK_COLOUR);
+    w.str8(cleanLookColour(look.colour), MAX_LOOK_COLOUR);
+    return;
+  }
+  if (look && look.kind === LOOK_SKIN && look.skin && look.skin.valid) {
+    w.u8(LOOK_SKIN);
+    w.u8(BLOB_HASH_SIZE + 2);
+    writeBlobRef(w, look.skin);
+    return;
+  }
+  w.u8(LOOK_NONE);
+  w.u8(0);
+}
+
+/** One look; null if it is cut short. A kind of a later version reads as none. */
+export function readLook(r) {
+  const kind = r.u8();
+  const len = r.u8();
+  if (!r.ok || r.remaining < len) return null;
+  const bytes = r.bytes(len);
+  if (kind === LOOK_COLOUR) {
+    const colour = cleanLookColour(String.fromCharCode(...bytes));
+    return colour ? { kind: LOOK_COLOUR, colour } : { kind: LOOK_NONE };
+  }
+  if (kind === LOOK_SKIN && len === BLOB_HASH_SIZE + 2) {
+    const skin = readBlobRef(new Reader(bytes));
+    return skin && skin.valid ? { kind: LOOK_SKIN, skin } : { kind: LOOK_NONE };
+  }
+  return { kind: LOOK_NONE };
+}
+
 /** The first message: the version in front, then what a guest says about itself. */
-export function helloFrame({ nonce, want, controller, name, avatar, media, battery, playerId }) {
+export function helloFrame({ nonce, want, controller, name, avatar, media, battery, playerId, look, supporterKey }) {
   const w = new Writer(96);
   w.u8(PT.Hello);
   w.u8(PROTOCOL_VERSION);
@@ -326,6 +380,11 @@ export function helloFrame({ nonce, want, controller, name, avatar, media, batte
   w.u8(battery);
   w.bytes(playerId); // 8 random bytes, the same for as long as the page is open
   w.u8(ABILITY_BIG_ROOMS); // reads rooms of up to MAX_GUESTS guests
+  // The supporter key (the host checks it and shows a heart), then how our controller looks: as the
+  // app sends them, the key written (empty) whenever a look follows
+  const key = typeof supporterKey === 'string' && supporterKey.length <= 255 ? supporterKey : '';
+  if (key || (look && look.kind !== LOOK_NONE)) w.str8(key, 255);
+  if (look && look.kind !== LOOK_NONE) writeLook(w, look);
   return w.done();
 }
 
@@ -381,7 +440,28 @@ export function readState(payload) {
   }
   if (!r.ok) return null;
   s.control = readControl(r);
-  return s.control ? s : null;
+  if (!s.control) return null;
+  // How their controllers look, from hosts that send it; something broken here costs only the looks
+  for (const p of s.participants) p.look = { kind: LOOK_NONE };
+  s.hasLooks = false;
+  if (s.control.has && r.remaining > 0) {
+    const count = r.u8();
+    const looks = [];
+    let fine = r.ok && count <= MAX_GUESTS + 1;
+    for (let i = 0; fine && i < count; i++) {
+      const slot = r.u8();
+      const look = r.ok ? readLook(r) : null;
+      fine = !!look;
+      if (fine) looks.push([slot, look]);
+    }
+    if (fine) {
+      s.hasLooks = true;
+      for (const [slot, look] of looks) {
+        for (const p of s.participants) if (p.slot === slot) p.look = look;
+      }
+    }
+  }
+  return s;
 }
 
 // ------------------------------------------------------------------ who plays, one at a time

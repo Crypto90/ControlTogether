@@ -174,6 +174,21 @@ body.preview {
   align-self: center;
 }
 
+.pad .skin-pad {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+/* A controller skin: its pictures stacked, each the whole controller's size (overlay.js) */
+.pad .skin-pad img.sprite {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+}
+
 .pad iframe {
   position: absolute;
   top: 0;

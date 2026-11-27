@@ -1,0 +1,37 @@
+{
+ "comment": "Pieces of a skin's drawing that the app (gui/src/skins.cpp) and the page (web/js/skinrender.js) must both take or both refuse: test/skins.cpp and test/web/skinrender.test.mjs.",
+ "good": [
+  "",
+  "<path d=\"M0 0L10 10Z\" fill=\"#ff00aa\"/>",
+  " <g shape-rendering=\"crispEdges\">\n<rect x=\"1\" y=\"2\" width=\"3\" height=\"4\" fill=\"url(#k0)\"/></g>",
+  "<circle cx=\"1\" cy=\"2\" r=\"3\" stroke=\"url(#k1)\" stroke-dasharray=\"2 3\" transform=\"rotate(45 10 10) translate(0 1.5)\"/>",
+  "<linearGradient id=\"k0\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\" gradientUnits=\"userSpaceOnUse\"><stop offset=\"50%\" stop-color=\"#000\"/></linearGradient>",
+  "<pattern id=\"k2\" patternUnits=\"userSpaceOnUse\" width=\"20\" height=\"20\" patternTransform=\"skewX(-20)\"><ellipse cx=\"1\" cy=\"1\" rx=\"2\" ry=\"3\"/></pattern>",
+  "<polygon points=\"0,0 10,0 5,8\" fill=\"none\"/>"
+ ],
+ "bad": [
+  "<script>alert(1)</script>",
+  "<path d=\"M0 0\" onload=\"alert(1)\"/>",
+  "<use href=\"#k0\"/>",
+  "<image href=\"https://example.com/a.png\"/>",
+  "<rect fill=\"url(https://example.com/x)\"/>",
+  "<rect fill=\"url(#k0) url(x)\"/>",
+  "<text x=\"1\">hello</text>",
+  "<rect x=\"1\">hello</rect>",
+  "<g><rect/>",
+  "<rect/></g>",
+  "<g></rect>",
+  "<rect style=\"fill:red\"/>",
+  "<rect fill=\"&#x6a;avascript\"/>",
+  "<rect fill='red'/>",
+  "<rect fill=\"red\"",
+  "<!-- note --><rect/>",
+  "<![CDATA[x]]>",
+  "<?xml version=\"1.0\"?>",
+  "<rect fill=\"a;b\"/>",
+  "<rect fill=\"a\nb\"/>",
+  "<Rect/>",
+  "<foreignObject/>",
+  "<rect fill=\"#fff\" fill=\"<x>\"/>"
+ ]
+}

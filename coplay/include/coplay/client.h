@@ -3,6 +3,7 @@
 #ifndef COPLAY_CLIENT_H
 #define COPLAY_CLIENT_H
 
+#include <set>
 #include <atomic>
 #include <deque>
 #include <functional>
@@ -39,6 +40,12 @@ struct ClientConfig
 	uint8_t media = 0;
 	/** Our supporter key (supporter.h), or empty: the host shows a heart next to our name. */
 	std::string supporter_key;
+	/**
+	 * How our controller looks to everybody (docs/controller-skins.md): a free colour, or a skin
+	 * whose signed file (skin.h) is `skin`; the host fetches it from us and checks it.
+	 */
+	PlayerLook look;
+	std::vector<uint8_t> skin;
 	uint32_t connect_timeout_ms = 5000;
 	/** How long a guest waits for the host to let it in (JoinPolicy::Ask on the host). */
 	uint32_t admission_timeout_ms = 120000;
@@ -85,6 +92,8 @@ struct ClientCallbacks
 	std::function<void(const InputsSnapshot &)> on_inputs;
 	/** A player's picture has arrived; fetch it with Client::Avatar(). */
 	std::function<void(const BlobRef &)> on_avatar;
+	/** A player's controller skin has arrived; fetch it with Client::Avatar() as well. */
+	std::function<void(const BlobRef &)> on_skin;
 	/** One Opus frame of another player's microphone. Needs kWantVoice. */
 	std::function<void(uint8_t slot, const uint8_t *, size_t)> on_voice;
 	/** A complete picture of another player's webcam. Needs kWantCams. */
@@ -296,6 +305,9 @@ class Client
 		std::mutex blob_mutex;
 		BlobStore blobs;
 		BlobRef own_avatar;
+		BlobRef own_skin;
+		/** The skins the host told us of (with blob_mutex): their arrival goes to on_skin. */
+		std::set<BlobHash> skin_hashes;
 		BlobStore chat_blobs; // with blob_mutex
 		std::deque<BlobHash> chat_blob_order; // with blob_mutex
 

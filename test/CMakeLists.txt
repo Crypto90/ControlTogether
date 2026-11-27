@@ -60,6 +60,17 @@ if(Qt6Core_FOUND)
 	add_test(NAME autostart COMMAND autostart-unit)
 endif()
 
+# Controller skins: a file read and checked, and its pictures, the same as the page's (gui/src/skins.cpp,
+# web/js/skinrender.js) and drawn with QtSvg; the fixtures in test/fixtures are shared with the page's test
+find_package(Qt6 QUIET COMPONENTS Gui Svg)
+if(TARGET coplay AND Qt6Svg_FOUND)
+	add_executable(skins-unit skins.cpp "${CMAKE_SOURCE_DIR}/gui/src/skins.cpp")
+	target_include_directories(skins-unit PRIVATE "${CMAKE_SOURCE_DIR}/gui/include")
+	target_link_libraries(skins-unit coplay Qt6::Core Qt6::Gui Qt6::Svg)
+	set_target_properties(skins-unit PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+	add_test(NAME skins COMMAND skins-unit "${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+endif()
+
 target_link_libraries(chiaki-unit chiaki-lib munit)
 
 if(CHIAKI_ENABLE_FFMPEG_DECODER)

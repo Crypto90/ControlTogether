@@ -153,8 +153,12 @@ set(PSRPT_PAGE_URL "https://play.gamernova.net/" CACHE STRING "The page for join
 # Supporter keys (docs/supporters.md): the project's public key, made with supporter-keys new.
 # Empty: the build knows no supporters (no hearts, no project relay, no room links).
 set(PSRPT_SUPPORTER_PUBKEY "3T_eRiJiscwiP1dkxhdM6wJTb8vELICk5DXUoJSozdU" CACHE STRING "Public key for supporter keys (base64url, 32 bytes)")
+# Controller skins (docs/controller-skins.md): the project's content key, a key pair of its own made with
+# promo/skins/make-skins.cjs keygen; the page has the same in web/js/skinrender.js (SKIN_PUBLIC_KEY).
+# Empty: the build draws no skins (free colours still travel).
+set(PSRPT_SKIN_PUBKEY "kF57pEeza3fAG7yGRxYH6Y5x5u-fBM2wB0jsH2KrLA0" CACHE STRING "Public key for controller skins (base64url, 32 bytes)")
 add_definitions(-DPSRPT_SERVER_BASE=\"${PSRPT_SERVER_BASE}\" -DPSRPT_PAGE_URL=\"${PSRPT_PAGE_URL}\"
-	-DPSRPT_SUPPORTER_PUBKEY=\"${PSRPT_SUPPORTER_PUBKEY}\")
+	-DPSRPT_SUPPORTER_PUBKEY=\"${PSRPT_SUPPORTER_PUBKEY}\" -DPSRPT_SKIN_PUBKEY=\"${PSRPT_SKIN_PUBKEY}\")
 
 if(CHIAKI_LIB_ENABLE_MBEDTLS)
 	add_definitions(-DCHIAKI_LIB_ENABLE_MBEDTLS)

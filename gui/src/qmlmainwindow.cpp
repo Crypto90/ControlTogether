@@ -2,6 +2,7 @@
 #include "pcsource.h"
 #include "qmlbackend.h"
 #include "qmlsvgprovider.h"
+#include "skinprovider.h"
 #include "coplaycamera.h"
 #include "chiaki/log.h"
 #include "chiaki/time.h"
@@ -5255,6 +5256,8 @@ renderer_backend_ready:
     qml_engine = new QQmlEngine(this);
     qml_engine->addImageProvider(QStringLiteral("svg"), new QmlSvgProvider);
     qml_engine->addImageProvider(QStringLiteral("coplaycam"), new CoPlayCamProvider);
+    // Controller skins on the game picture and in the settings (controls/SkinPad.qml)
+    qml_engine->addImageProvider(QStringLiteral("skin"), new SkinImageProvider);
     if (!qml_engine->incubationController())
         qml_engine->setIncubationController(quick_window->incubationController());
     connect(qml_engine, &QQmlEngine::quit, this, &QWindow::close);

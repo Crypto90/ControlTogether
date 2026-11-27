@@ -81,6 +81,9 @@ class ShopCodes : public QObject
 			bool ok = false;
 			/** The looks the code covers (redeem). */
 			QStringList looks;
+			/** The released controller skins the code covers, and how many it may still choose (redeem, choose). */
+			QStringList skins;
+			int skin_credits = 0;
 			/** The code's or the installation's membership: "", "active", "ended", "waiting" or "full". */
 			QString member;
 			/** With an active membership: the supporter key, and until when it is paid (Unix seconds). */
@@ -102,6 +105,8 @@ class ShopCodes : public QObject
 		using Done = std::function<void(const Answer &)>;
 
 		void Redeem(const QString &code, const QString &owner, Done done);
+		/** One of the code's skin credits spent on this skin, for good; answers as Redeem. */
+		void Choose(const QString &code, const QString &owner, const QString &skin, Done done);
 		void Renew(const QString &owner, Done done);
 		/** A new code for each code of the address, sent to it; answers ok whether or not it bought. */
 		void Lost(const QString &email, Done done);

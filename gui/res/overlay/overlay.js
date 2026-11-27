@@ -65,10 +65,99 @@
     return c;
   }
 
-  function skinFor(c, controller) {
-    let skin = c.skin && c.skin !== 'auto' ? c.skin : (CONTROLLER_SKIN[controller] || 'PS5');
-    if (c.skins && c.skins.length && !c.skins.includes(skin)) skin = c.skins.includes('PS5') ? 'PS5' : c.skins[0];
+  function skinFor(c, controller, player) {
+    // "auto": each player as they look to everybody, their free colour (a PS5 one) or the
+    // controller they hold; a skin goes through skinPadFor() first. Any other: one for all.
+    let skin = c.skin && c.skin !== 'auto' && c.skin !== 'own' ? c.skin
+      : player && player.look === 'colour' && player.lookColour ? player.lookColour
+      : (CONTROLLER_SKIN[controller] || 'PS5');
+    if (c.skins && c.skins.length && !c.skins.includes(skin)) skin = CONTROLLER_SKIN[controller] && c.skins.includes(CONTROLLER_SKIN[controller]) ? CONTROLLER_SKIN[controller] : c.skins.includes('PS5') ? 'PS5' : c.skins[0];
     return skin;
+  }
+
+  // ------------------------------------------------------------------ controller skins
+
+  // A player's controller skin (docs/controller-skins.md), drawn by the app's own pictures of it:
+  // /skin/<id>.json says what it is stacked from, /skin/<id>/<shape>/<picture>.svg is each picture
+  // (gui/src/overlayserver.cpp, the same as on the game picture). Only with "auto": a ?skin= or the
+  // streamer's one colour for all draws everybody in that colour.
+  const SKIN_SHAPE = { 1: 'ds', 2: 'xb', 4: 'ds4' };
+  const SKIN_BITS = Object.assign({}, BUTTON, { home: BUTTON.ps });
+
+  function skinPadFor(c, player) {
+    if (!player || player.look !== 'skin' || !/^[0-9a-f]{16}$/.test(player.skin || '')) return null;
+    if (c.skin && c.skin !== 'auto' && c.skin !== 'own') return null;
+    return { id: player.skin, shape: SKIN_SHAPE[player.controller] || 'ds' };
+  }
+
+  function setSkinPad(card, want, scale) {
+    const factor = scale / 100;
+    const width = Math.round(PAD_WIDTH * factor);
+    const key = want.id + '/' + want.shape;
+    card.padWrap.style.width = width + 'px';
+    if (card.skinKey === key && card.skinBox) {
+      if (card.skinInfo) card.padWrap.style.height = Math.round(width * card.skinInfo.vb[3] / card.skinInfo.vb[2]) + 'px';
+      return;
+    }
+    card.skin = null;
+    card.frame = null;
+    card.ready = false;
+    card.skinKey = key;
+    card.skinInfo = null;
+    card.padWrap.textContent = '';
+    card.padWrap.style.height = Math.round(width * 672 / 868) + 'px';
+    const box = el('div', 'skin-pad');
+    card.skinBox = box;
+    card.padWrap.append(box);
+    fetch('/skin/' + want.id + '.json').then((r) => r.json()).then(function (info) {
+      if (card.skinKey !== key || !info.shapes || !info.shapes[want.shape]) return;
+      const shape = info.shapes[want.shape];
+      card.skinInfo = shape;
+      card.padWrap.style.height = Math.round(width * shape.vb[3] / shape.vb[2]) + 'px';
+      shape.sprites.forEach(function (name) {
+        const img = el('img', 'sprite');
+        img.alt = '';
+        img.dataset.sprite = name;
+        img.src = '/skin/' + want.id + '/' + want.shape + '/' + name + '.svg';
+        box.append(img);
+      });
+      updateSkinPad(card);
+    }).catch(function () {});
+  }
+
+  function updateSkinPad(card) {
+    if (!card.skinBox || !card.skinInfo) return;
+    const p = card.pad;
+    const b = p ? p.b : 0;
+    const down = (name) => (b & (SKIN_BITS[name] || 0)) !== 0;
+    const axis = (v) => Math.max(-1, Math.min(1, (v || 0) / 32767));
+    const unit = card.padWrap.clientWidth / card.skinInfo.vb[2];
+    const move = (x, y) => {
+      const vx = axis(x), vy = axis(y);
+      if (Math.sqrt(vx * vx + vy * vy) < 0.12) return 'none';
+      return 'translate(' + (vx * card.skinInfo.travel * unit).toFixed(1) + 'px,' + (vy * card.skinInfo.travel * unit).toFixed(1) + 'px)';
+    };
+    card.skinBox.querySelectorAll('img.sprite').forEach(function (img) {
+      const name = img.dataset.sprite;
+      let shown = true;
+      let opacity = 1;
+      let transform = 'none';
+      if (name === 'press.l2' || name === 'press.r2') {
+        const v = p ? (name === 'press.l2' ? p.l2 : p.r2) || 0 : 0;
+        shown = v > 2;
+        opacity = v / 255;
+      } else if (name.startsWith('press.')) shown = down(name.slice(6));
+      else if (name === 'cap0' || name === 'cap0on') {
+        shown = (name === 'cap0on') === down('l3');
+        transform = p ? move(p.lx, p.ly) : 'none';
+      } else if (name === 'cap1' || name === 'cap1on') {
+        shown = (name === 'cap1on') === down('r3');
+        transform = p ? move(p.rx, p.ry) : 'none';
+      }
+      img.style.visibility = shown ? 'visible' : 'hidden';
+      img.style.opacity = String(opacity);
+      img.style.transform = transform;
+    });
   }
 
   function toStandard(p) {
@@ -122,6 +211,13 @@
 
   function setSkin(card, skin, scale) {
     const factor = scale / 100;
+    if (card.skinBox) {
+      card.skinBox = null;
+      card.skinKey = null;
+      card.skinInfo = null;
+      card.frame = null;
+      card.skin = null;
+    }
     card.padWrap.style.width = Math.round(PAD_WIDTH * factor) + 'px';
     card.padWrap.style.height = Math.round(PAD_HEIGHT * factor) + 'px';
     if (card.skin === skin && card.frame) {
@@ -143,6 +239,10 @@
   }
 
   function sendPad(card) {
+    if (card.skinBox) {
+      updateSkinPad(card);
+      return;
+    }
     if (card.frame && card.ready && card.frame.contentWindow)
       card.frame.contentWindow.postMessage({ type: 'pad', standard: toStandard(card.pad) }, '*');
   }
@@ -266,7 +366,9 @@
         }
 
         card.padWrap.style.display = showPad ? '' : 'none';
-        if (showPad) setSkin(card, skinFor(c, p.controller), c.scale);
+        const skinPad = showPad ? skinPadFor(c, p) : null;
+        if (skinPad) setSkinPad(card, skinPad, c.scale);
+        else if (showPad) setSkin(card, skinFor(c, p.controller, p), c.scale);
         card.pad = p.pad || null;
       } else {
         card.el.className = 'card combined';
@@ -280,7 +382,11 @@
         card.tags.textContent = '';
         card.tags.append(el('span', 'tag', 'What the game gets'));
         card.padWrap.style.display = '';
-        setSkin(card, skinFor(c, 1), c.scale);
+        // The console's controller in the host's look
+        const host = (state.players || []).find((p) => p.host) || null;
+        const hostSkin = skinPadFor(c, host);
+        if (hostSkin) setSkinPad(card, hostSkin, c.scale);
+        else setSkin(card, skinFor(c, host ? host.controller || 1 : 1, host), c.scale);
         card.pad = state.combined;
       }
         sendPad(card);

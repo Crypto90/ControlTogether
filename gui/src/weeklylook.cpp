@@ -162,18 +162,20 @@ Answer Parse(const QJsonObject &answer, const QDate &today_utc)
 	const QString hint = Hint(next.value(QStringLiteral("hint")).toString());
 	if(day.isValid() && day > today_utc && !hint.isEmpty())
 	{
-		QByteArray png;
-		const QString tease = next.value(QStringLiteral("tease")).toString();
-		if(!tease.isEmpty() && tease.size() <= 4 * kMaxTeaseBytes)
-		{
+		// A tease as base64, checked; empty for none or anything else
+		const auto tease_of = [](const QJsonValue &value) {
+			const QString tease = value.toString();
+			if(tease.isEmpty() || tease.size() > 4 * kMaxTeaseBytes)
+				return QByteArray();
 			const auto decoded = QByteArray::fromBase64Encoding(tease.toLatin1(), QByteArray::AbortOnBase64DecodingErrors);
-			if(decoded && !Tease(decoded.decoded).isNull())
-				png = decoded.decoded;
-		}
+			return decoded && !Tease(decoded.decoded).isNull() ? decoded.decoded : QByteArray();
+		};
 		out.next = QVariantMap {
 			{ QStringLiteral("from"), from },
 			{ QStringLiteral("hint"), hint },
-			{ QStringLiteral("tease"), png },
+			{ QStringLiteral("tease"), tease_of(next.value(QStringLiteral("tease"))) },
+			// The skin made for it, by its tease alone (server/looks/README.md)
+			{ QStringLiteral("skinTease"), tease_of(next.value(QStringLiteral("skin")).toObject().value(QStringLiteral("tease"))) },
 		};
 	}
 	return out;

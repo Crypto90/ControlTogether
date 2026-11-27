@@ -10,11 +10,17 @@
 /** The app's move arrows (gui/res/twitch/move.svg) on the title of an element while arranging. */
 const MOVE_ICON = '<svg width="12" height="12" viewBox="0 0 120 120" aria-hidden="true" focusable="false"><path d="M60 10 V110 M10 60 H110 M60 10 L40 30 M60 10 L80 30 M60 110 L40 90 M60 110 L80 90 M10 60 L30 40 M10 60 L30 80 M110 60 L90 40 M110 60 L90 80" stroke="#04262a" stroke-width="12" fill="none" stroke-linecap="round"/></svg>';
 import { button, el } from './dom.js';
+import { SkinPadView } from './skinpad.js';
+import { shapeForController } from './skinrender.js';
 
 // ------------------------------------------------------------------ one controller
 
 /** Skins that bring every picture themselves; the others borrow all but body and face buttons from the white one. */
 const COMPLETE_SKINS = new Set(['PS5', 'PS5 (black)', 'PS5 (cosmic red)']);
+/** The free colours a player's own look may name (the folders of their pictures). */
+const FREE = new Set(['PS5', 'PS5 (30th anniversary)', 'PS5 (black)', 'PS5 (chroma indigo)', 'PS5 (chroma pearl)',
+  'PS5 (chroma teal)', 'PS5 (cobalt blue)', 'PS5 (cosmic red)', 'PS5 (galactic purple)', 'PS5 (gray camouflage)',
+  'PS5 (nova pink)', 'PS5 (starlight blue)', 'PS5 (sterling silver)', 'PS5 (volcanic red)']);
 
 function spriteUrl(skin, file) {
   const own = file === 'base.png' || file === 'button.png' || COMPLETE_SKINS.has(skin);
@@ -218,6 +224,8 @@ export class Hud {
   constructor(root, settings) {
     this.root = root;
     this.settings = settings;
+    /** A player's skin read and checked, or null (set by app.js, which fetches them in the session). */
+    this.skinOf = null;
     this.players = [];
     this.shared = false;
     this.exclusive = false;
@@ -275,6 +283,26 @@ export class Hud {
   get padSkin() {
     const skin = this.cfg.skin;
     return skin && skin !== 'auto' && String(skin).startsWith('PS5') ? skin : 'PS5';
+  }
+
+  /**
+   * One colour for everybody on this screen, or '' for each player's own look (their skin or free
+   * colour, docs/controller-skins.md): "auto" and "own" are their own, a colour's name is one for all.
+   */
+  get oneColour() {
+    const skin = this.cfg.skin;
+    return skin && skin !== 'auto' && skin !== 'own' && String(skin).startsWith('PS5') ? skin : '';
+  }
+
+  /** A player's controller as it is drawn here: in their skin, their free colour, or the one colour. */
+  padViewFor(player) {
+    const one = this.oneColour;
+    if (!one && player && player.look === 'skin' && this.skinOf) {
+      const skin = this.skinOf(player);
+      if (skin) return new SkinPadView(skin, shapeForController(player.controller), 0.2);
+    }
+    const colour = one || (player && player.look === 'colour' && FREE.has(player.lookColour) ? player.lookColour : 'PS5');
+    return new PadView(colour, 0.2);
   }
 
   get camPlayers() {
@@ -565,9 +593,9 @@ export class Hud {
   }
 
   /** A controller with the player's name below it. */
-  padColumn(key, name, labelClass, dim) {
+  padColumn(key, name, labelClass, dim, player) {
     const column = el('div', 'hud-pad');
-    const view = new PadView(this.padSkin, 0.2);
+    const view = this.padViewFor(player);
     view.el.style.opacity = dim ? '0.55' : '';
     this.padViews.set(key, view);
     const label = el('div', 'hud-pad-name ' + labelClass, name);
@@ -586,7 +614,7 @@ export class Hud {
     if (e.available) {
       for (const p of players) {
         const control = p.inControl && this.exclusive;
-        row.append(this.padColumn(String(p.slot), playerName(p), control ? 'control' : '', this.exclusive && !p.inControl));
+        row.append(this.padColumn(String(p.slot), playerName(p), control ? 'control' : '', this.exclusive && !p.inControl, p));
       }
     }
     e.holder.replaceChildren(row);
@@ -595,7 +623,8 @@ export class Hud {
   buildCombined() {
     const e = this.combinedEl;
     e.hasContent = this.players.length > 0;
-    e.holder.replaceChildren(this.padColumn('combined', 'Console', 'console', false));
+    // The controller the console gets, in the host's look
+    e.holder.replaceChildren(this.padColumn('combined', 'Console', 'console', false, this.players.find((p) => p.host) || null));
   }
 
   /** Each player's controller by itself, with a place and a size of its own. */
@@ -618,7 +647,7 @@ export class Hud {
       e.titleEl.textContent = e.title;
       e.hasContent = true;
       const control = p.inControl && this.exclusive;
-      e.holder.replaceChildren(this.padColumn(String(p.slot), e.title, control ? 'control' : '', this.exclusive && !p.inControl));
+      e.holder.replaceChildren(this.padColumn(String(p.slot), e.title, control ? 'control' : '', this.exclusive && !p.inControl, p));
     }
   }
 

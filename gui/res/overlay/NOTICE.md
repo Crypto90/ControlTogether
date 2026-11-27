@@ -15,3 +15,7 @@ sheets in `cryptopad/static/`. In particular:
 The general designs of the controllers and the logos shown on them are the
 property of their respective owners (Sony Interactive Entertainment,
 Microsoft).
+
+The controller skins of 0.8.1 (docs/controller-skins.md) use none of these
+pictures: they are the project's own drawings on its own outlines of the
+three controller shapes, with no logos, and come signed in files of their own.

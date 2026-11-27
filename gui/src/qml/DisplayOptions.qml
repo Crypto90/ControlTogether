@@ -351,7 +351,7 @@ Item {
 
                 Label {
                     font.pixelSize: 15
-                    text: qsTr("Controller colour")
+                    text: qsTr("Their controllers")
                 }
                 ComboBox {
                     // The opened list is never cut off: as wide as its longest entry, and inside the window
@@ -361,9 +361,10 @@ Item {
                     id: hudSkinCombo
                     Layout.fillWidth: true
                     font.pixelSize: 15
-                    readonly property var skins: Chiaki.settings.overlaySkins.filter((s) => s.startsWith("PS5"))
-                    model: skins.map((s) => s === "PS5" ? qsTr("White") : s.replace("PS5 (", "").replace(")", ""))
-                    currentIndex: Math.max(0, skins.indexOf(options.hud.values.skin === "auto" ? "PS5" : options.hud.values.skin))
+                    // "own": each player's skin or colour as they chose it ("auto" too); a colour: one colour for all here
+                    readonly property var skins: ["own"].concat(Chiaki.settings.overlaySkins.filter((s) => s.startsWith("PS5")))
+                    model: skins.map((s) => s === "own" ? qsTr("Their own looks") : s === "PS5" ? qsTr("All white") : qsTr("All %1").arg(s.replace("PS5 (", "").replace(")", "")))
+                    currentIndex: Math.max(0, skins.indexOf(!options.hud.values.skin || options.hud.values.skin === "auto" ? "own" : options.hud.values.skin))
                     onActivated: (index) => options.hud.values.skin = skins[index]
                 }
             }

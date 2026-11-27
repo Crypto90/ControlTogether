@@ -1,0 +1,381 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+
+#include "liveskins.h"
+#include "settings.h"
+#include "skins.h"
+#include "supporterlinks.h"
+#include "weeklylook.h"
+
+#include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QRegularExpression>
+#include <QSaveFile>
+#include <QStandardPaths>
+#include <QUrlQuery>
+
+namespace {
+
+QString Folder()
+{
+	return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/skins");
+}
+
+bool IsId(const QString &id)
+{
+	static const QRegularExpression re(QStringLiteral("^[a-z0-9][a-z0-9-]{0,39}$"));
+	return re.match(id).hasMatch();
+}
+
+} // namespace
+
+LiveSkins::LiveSkins(Settings *settings, QObject *parent)
+	: QObject(parent), settings(settings), net(new QNetworkAccessManager(this)), shop(new ShopCodes(this))
+{
+	supporter_valid = supporter::Valid(settings->GetSupporterKey());
+	LoadKept();
+}
+
+QString LiveSkins::FilePath(const QString &id, int version) const
+{
+	return Folder() + QStringLiteral("/") + id + QStringLiteral("-v") + QString::number(version) + QStringLiteral(".psrptskin");
+}
+
+void LiveSkins::LoadKept()
+{
+	// The list as the server last gave it, and the files: one's own skin works also without the internet
+	QFile kept(Folder() + QStringLiteral("/list.json"));
+	if(kept.open(QIODevice::ReadOnly))
+		list = QJsonDocument::fromJson(kept.readAll()).array().toVariantList();
+	static const QRegularExpression name_re(QStringLiteral("^([a-z0-9][a-z0-9-]{0,39})-v([0-9]{1,6})\\.psrptskin$"));
+	for(const QString &name : QDir(Folder()).entryList({ QStringLiteral("*.psrptskin") }, QDir::Files))
+	{
+		const QRegularExpressionMatch m = name_re.match(name);
+		QFile f(Folder() + QStringLiteral("/") + name);
+		if(!m.hasMatch() || f.size() > 64 * 1024 || !f.open(QIODevice::ReadOnly))
+			continue;
+		const QString store = skins::Store::Instance().Add(f.readAll());
+		if(!store.isEmpty())
+			stored[m.captured(1)] = QVariantMap{ { QStringLiteral("store"), store }, { QStringLiteral("version"), m.captured(2).toInt() } };
+	}
+}
+
+QVariantList LiveSkins::skins() const
+{
+	QVariantList out;
+	for(const QVariant &v : list)
+	{
+		QVariantMap m = v.toMap();
+		const QString id = m.value(QStringLiteral("id")).toString();
+		m[QStringLiteral("owned")] = Owned(id);
+		m[QStringLiteral("store")] = stored.value(id).toMap().value(QStringLiteral("store")).toString();
+		out.append(m);
+	}
+	return out;
+}
+
+bool LiveSkins::Owned(const QString &id) const
+{
+	return supporter_valid || settings->GetSkinsOwned().contains(id);
+}
+
+bool LiveSkins::supporter() const
+{
+	return supporter_valid;
+}
+
+QString LiveSkins::mine() const
+{
+	return settings->GetSkinsMine();
+}
+
+void LiveSkins::setMine(const QString &value)
+{
+	if(value == settings->GetSkinsMine())
+		return;
+	if(!value.isEmpty() && !value.startsWith(QLatin1String("colour:")) && !value.startsWith(QLatin1String("skin:")))
+		return;
+	settings->SetSkinsMine(value);
+	emit changed();
+}
+
+QVariantMap LiveSkins::shown() const
+{
+	const QString mine_value = settings->GetSkinsMine();
+	if(mine_value.startsWith(QLatin1String("colour:")))
+		return { { QStringLiteral("kind"), QStringLiteral("colour") }, { QStringLiteral("colour"), mine_value.mid(7) } };
+	if(mine_value.startsWith(QLatin1String("skin:")))
+	{
+		const QString id = mine_value.mid(5);
+		const QString store = stored.value(id).toMap().value(QStringLiteral("store")).toString();
+		// A skin that came only with a membership falls back once the membership has ended
+		if(Owned(id) && !store.isEmpty())
+			return { { QStringLiteral("kind"), QStringLiteral("skin") }, { QStringLiteral("skin"), id }, { QStringLiteral("store"), store } };
+	}
+	return { { QStringLiteral("kind"), QStringLiteral("none") } };
+}
+
+int LiveSkins::OwnLook(Settings *settings, QString *colour, QByteArray *file)
+{
+	const QString mine_value = settings->GetSkinsMine();
+	if(mine_value.startsWith(QLatin1String("colour:")))
+	{
+		if(colour)
+			*colour = mine_value.mid(7);
+		return 1;
+	}
+	if(!mine_value.startsWith(QLatin1String("skin:")))
+		return 0;
+	const QString id = mine_value.mid(5);
+	if(!IsId(id) || !(supporter::Valid(settings->GetSupporterKey()) || settings->GetSkinsOwned().contains(id)))
+		return 0;
+	const QStringList kept = QDir(Folder()).entryList({ id + QStringLiteral("-v*.psrptskin") }, QDir::Files, QDir::Name);
+	if(kept.isEmpty())
+		return 0;
+	QFile f(Folder() + QStringLiteral("/") + kept.last());
+	if(f.size() > 64 * 1024 || !f.open(QIODevice::ReadOnly))
+		return 0;
+	const QByteArray bytes = f.readAll();
+	if(skins::Store::Instance().Add(bytes).isEmpty())
+		return 0;
+	if(file)
+		*file = bytes;
+	return 2;
+}
+
+int LiveSkins::OwnLookKind() const
+{
+	const QString kind = shown().value(QStringLiteral("kind")).toString();
+	return kind == QLatin1String("skin") ? 2 : kind == QLatin1String("colour") ? 1 : 0;
+}
+
+QString LiveSkins::OwnColour() const
+{
+	return shown().value(QStringLiteral("colour")).toString();
+}
+
+QByteArray LiveSkins::OwnSkinFile() const
+{
+	const QString store = shown().value(QStringLiteral("store")).toString();
+	return store.isEmpty() ? QByteArray() : skins::Store::Instance().File(store);
+}
+
+QStringList LiveSkins::colours() const
+{
+	return { QStringLiteral("PS5"), QStringLiteral("PS5 (30th anniversary)"), QStringLiteral("PS5 (black)"), QStringLiteral("PS5 (chroma indigo)"),
+		QStringLiteral("PS5 (chroma pearl)"), QStringLiteral("PS5 (chroma teal)"), QStringLiteral("PS5 (cobalt blue)"), QStringLiteral("PS5 (cosmic red)"),
+		QStringLiteral("PS5 (galactic purple)"), QStringLiteral("PS5 (gray camouflage)"), QStringLiteral("PS5 (nova pink)"),
+		QStringLiteral("PS5 (starlight blue)"), QStringLiteral("PS5 (sterling silver)"), QStringLiteral("PS5 (volcanic red)") };
+}
+
+QVariantList LiveSkins::credits() const
+{
+	QVariantList out;
+	const QVariantMap codes = settings->GetSkinCredits();
+	for(auto it = codes.constBegin(); it != codes.constEnd(); ++it)
+	{
+		if(it.value().toInt() > 0)
+			out.append(QVariantMap{ { QStringLiteral("code"), it.key().right(4) }, { QStringLiteral("left"), it.value().toInt() } });
+	}
+	return out;
+}
+
+QVariantMap LiveSkins::describe(const QString &store) const
+{
+	return skins::Store::Instance().Describe(store);
+}
+
+void LiveSkins::CheckSupporter()
+{
+	const bool valid = supporter::Valid(settings->GetSupporterKey());
+	if(valid == supporter_valid)
+		return;
+	supporter_valid = valid;
+	emit changed();
+}
+
+void LiveSkins::refresh()
+{
+	CheckSupporter();
+	QUrl url(supporter::LooksUrl());
+	url.setQuery(QStringLiteral("v=1"));
+	QNetworkRequest request(url);
+	request.setTransferTimeout(20000);
+	QNetworkReply *reply = net->get(request);
+	fetching++;
+	problem_text.clear();
+	emit changed();
+	connect(reply, &QNetworkReply::finished, this, [this, reply] {
+		reply->deleteLater();
+		fetching--;
+		const QJsonObject o = QJsonDocument::fromJson(reply->readAll()).object();
+		if(reply->error() != QNetworkReply::NoError || !o.value(QStringLiteral("ok")).toBool())
+		{
+			problem_text = tr("The skins could not be fetched: %1").arg(reply->error() != QNetworkReply::NoError ? reply->errorString() : o.value(QStringLiteral("error")).toString());
+			emit changed();
+			return;
+		}
+		// Only what the server lists is out: a look's skin comes with its look, never before
+		QVariantList fresh;
+		QJsonArray keep;
+		for(const QJsonValue &v : o.value(QStringLiteral("skins")).toArray())
+		{
+			const QJsonObject s = v.toObject();
+			const QString id = s.value(QStringLiteral("id")).toString();
+			if(!IsId(id))
+				continue;
+			QJsonObject line{ { QStringLiteral("id"), id }, { QStringLiteral("name"), s.value(QStringLiteral("name")).toString(id).left(60) },
+				{ QStringLiteral("family"), s.value(QStringLiteral("family")).toString() }, { QStringLiteral("look"), s.value(QStringLiteral("look")).toString() },
+				{ QStringLiteral("version"), std::max(1, s.value(QStringLiteral("version")).toInt(1)) } };
+			keep.append(line);
+			fresh.append(line.toVariantMap());
+		}
+		list = fresh;
+		// The skin of next week's look: its tease and the look's day and hint, nothing that names it
+		const weeklylook::Answer answer = weeklylook::Parse(o, QDateTime::currentDateTimeUtc().date());
+		const QByteArray picture = weeklylook::TeasePicture(weeklylook::Tease(answer.next.value(QStringLiteral("skinTease")).toByteArray()));
+		next_skin.clear();
+		if(!picture.isEmpty())
+			next_skin = QVariantMap{ { QStringLiteral("from"), answer.next.value(QStringLiteral("from")) }, { QStringLiteral("hint"), answer.next.value(QStringLiteral("hint")) },
+				{ QStringLiteral("tease"), QStringLiteral("data:image/png;base64,") + QString::fromLatin1(picture.toBase64()) } };
+		QDir().mkpath(Folder());
+		QSaveFile kept(Folder() + QStringLiteral("/list.json"));
+		if(kept.open(QIODevice::WriteOnly))
+		{
+			kept.write(QJsonDocument(keep).toJson(QJsonDocument::Compact));
+			kept.commit();
+		}
+		for(const QVariant &v : list)
+		{
+			const QVariantMap m = v.toMap();
+			const QString id = m.value(QStringLiteral("id")).toString();
+			const int version = m.value(QStringLiteral("version")).toInt();
+			if(stored.value(id).toMap().value(QStringLiteral("version")).toInt() != version)
+				Fetch(id, version);
+		}
+		emit changed();
+	});
+	// What the codes with credits hold now: another of one's computers may have chosen meanwhile
+	const QVariantMap codes = settings->GetSkinCredits();
+	for(auto it = codes.constBegin(); it != codes.constEnd(); ++it)
+	{
+		const QString code = it.key();
+		shop->Redeem(code, supporter::OwnerToken(settings), [this, code](const ShopCodes::Answer &a) {
+			if(a.ok)
+				TakeCode(code, a.skins, a.skin_credits);
+		});
+	}
+}
+
+QVariantMap LiveSkins::nextSkin() const
+{
+	// As the Look page tells the look (LiveScenes::nextLook): out by now, the list has the skin
+	const QDate day = weeklylook::Day(next_skin.value(QStringLiteral("from")).toString());
+	const QDateTime now = QDateTime::currentDateTime();
+	if(!day.isValid() || day <= now.toUTC().date())
+		return QVariantMap();
+	const QLocale locale = weeklylook::Locale();
+	const weeklylook::Countdown left = weeklylook::Until(day, now);
+	QVariantMap m = next_skin;
+	m[QStringLiteral("day")] = weeklylook::ShortDay(day, locale);
+	m[QStringLiteral("date")] = weeklylook::LongDay(day, locale);
+	m[QStringLiteral("weekday")] = locale.dayName(day.dayOfWeek());
+	m[QStringLiteral("days")] = left.days;
+	m[QStringLiteral("when")] = left.when == weeklylook::When::Today ? tr("today")
+		: left.when == weeklylook::When::Tomorrow ? tr("tomorrow") : tr("in %1 days").arg(left.days);
+	return m;
+}
+
+void LiveSkins::Fetch(const QString &id, int version)
+{
+	QUrl url(supporter::LooksUrl());
+	QUrlQuery q;
+	q.addQueryItem(QStringLiteral("v"), QStringLiteral("1"));
+	q.addQueryItem(QStringLiteral("skin"), id);
+	url.setQuery(q);
+	QNetworkRequest request(url);
+	request.setTransferTimeout(20000);
+	QNetworkReply *reply = net->get(request);
+	fetching++;
+	connect(reply, &QNetworkReply::finished, this, [this, reply, id, version] {
+		reply->deleteLater();
+		fetching--;
+		const QByteArray file = reply->read(64 * 1024);
+		QString why;
+		const QString store = reply->error() == QNetworkReply::NoError ? skins::Store::Instance().Add(file, &why) : QString();
+		if(!store.isEmpty())
+		{
+			QDir().mkpath(Folder());
+			for(const QString &old : QDir(Folder()).entryList({ id + QStringLiteral("-v*.psrptskin") }, QDir::Files))
+				QFile::remove(Folder() + QStringLiteral("/") + old);
+			QSaveFile f(FilePath(id, version));
+			if(f.open(QIODevice::WriteOnly))
+			{
+				f.write(file);
+				f.commit();
+			}
+			stored[id] = QVariantMap{ { QStringLiteral("store"), store }, { QStringLiteral("version"), version } };
+		}
+		else if(problem_text.isEmpty())
+			problem_text = tr("A skin could not be fetched: %1").arg(why.isEmpty() ? reply->errorString() : why);
+		emit changed();
+	});
+}
+
+void LiveSkins::TakeCode(const QString &code, const QStringList &got, int credits)
+{
+	QStringList owned = settings->GetSkinsOwned();
+	bool changed_any = false;
+	for(const QString &id : got)
+	{
+		if(IsId(id) && !owned.contains(id))
+		{
+			owned.append(id);
+			changed_any = true;
+		}
+	}
+	if(changed_any)
+		settings->SetSkinsOwned(owned);
+	QVariantMap codes = settings->GetSkinCredits();
+	if(credits > 0)
+		codes[code] = credits;
+	else
+		codes.remove(code);
+	if(codes != settings->GetSkinCredits())
+		settings->SetSkinCredits(codes);
+	emit changed();
+}
+
+void LiveSkins::choose(const QString &code_end, const QString &skin)
+{
+	if(choosing || !IsId(skin))
+		return;
+	QString code;
+	const QVariantMap codes = settings->GetSkinCredits();
+	for(auto it = codes.constBegin(); it != codes.constEnd(); ++it)
+	{
+		if(it.key().right(4) == code_end)
+			code = it.key();
+	}
+	if(code.isEmpty())
+		return;
+	choosing = true;
+	note_text.clear();
+	emit changed();
+	shop->Choose(code, supporter::OwnerToken(settings), skin, [this, code, skin](const ShopCodes::Answer &a) {
+		choosing = false;
+		if(a.ok)
+		{
+			TakeCode(code, a.skins, a.skin_credits);
+			note_text = tr("Yours for good.");
+		}
+		else
+			note_text = tr("It could not be chosen: %1").arg(a.error);
+		emit changed();
+	});
+}

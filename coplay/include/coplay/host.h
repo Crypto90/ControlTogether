@@ -81,6 +81,13 @@ struct HostConfig
 	 */
 	std::string supporter_public_key;
 	std::string own_supporter_key;
+	/**
+	 * The project's content key for controller skins (skin.h, base64url); empty: nobody's skin is
+	 * passed on, free colours still are. own_look is the host's own; for a skin, own_skin is its file.
+	 */
+	std::string skin_public_key;
+	PlayerLook own_look;
+	std::vector<uint8_t> own_skin;
 	/** Turns: how long a player has to pick up before their turn passes on (Host::SetSkipAbsent()). */
 	uint32_t turn_pick_up_ms = kTurnPickUpMs;
 	/** Lets friends in without a forwarded port (meet.h). Off unless a URL and a way to ask it are given. */
@@ -172,6 +179,8 @@ struct GuestInfo
 	bool key_mouse = false;
 	/** Its supporter key is valid (supporter.h). */
 	bool supporter = false;
+	/** How its controller looks to everybody: a skin only once it is here and checked; see Host::Skin(). */
+	PlayerLook look;
 	/** The picture it gets, and why; picture_known: its app can choose (it sent PictureUp). */
 	PictureStep picture = PictureStep::Original;
 	PictureReason picture_reason = PictureReason::Chosen;
@@ -460,8 +469,10 @@ class Host
 		/** What every player is pressing right now, and the combined result. */
 		InputsSnapshot Inputs();
 		BlobRef OwnAvatar();
-		/** A player's picture, or null if it is not (yet) here. */
+		/** A player's picture or controller skin (skin.h), or null if it is not (yet) here. */
 		BlobData Avatar(const BlobHash &hash);
+		/** The host's own look as everybody sees it: a skin only if its file was the project's. */
+		PlayerLook OwnLook();
 
 		/** How friends elsewhere can reach this host; see HostCallbacks::on_reach_changed. */
 		HostReach Reach();
@@ -503,6 +514,9 @@ class Host
 			KeyMouseState key_mouse;
 			uint32_t rtt_ms = 0;
 			BlobRef avatar;
+			/** The look its hello says; a skin counts once skin_ok (here completely, and the project's). */
+			PlayerLook look;
+			bool skin_ok = false;
 			std::vector<uint8_t> welcome_packet;
 			uint8_t media = 0;
 			bool silenced = false;
@@ -820,6 +834,10 @@ class Host
 
 		BlobStore blobs;
 		BlobRef own_avatar;
+		/** The host's own look, as everybody sees it (a skin only if its file is the project's). */
+		PlayerLook own_look;
+		/** The look the others are told of: a skin only once it is checked. */
+		PlayerLook ShownLook(const Guest &g) const;
 
 		std::deque<ChatMessage> chat_log;
 		uint32_t chat_seq = 0;
