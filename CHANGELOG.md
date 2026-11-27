@@ -3,6 +3,10 @@
 What changed in each release of PSRemotePlayTogether. The section of a version
 becomes the "What's new" part of its release notes (`scripts/ci/release-notes.sh`).
 
+## 0.8.3
+
+- **The app says who invites you.** Paste a friend's invite link under **Join** and the app now says "Crypto90 invites you to play on a PS5", as the page for browsers has done since 0.8.1, and while you wait, "Waiting for Crypto90 to let you in…".
+
 ## 0.8.2
 
 - **Every controller skin on Ko-fi on its own, and a click on it opens its item.** Each of the project's skins is 3 € on Ko-fi and stays yours for good. In 0.8.1 a skin's card in **Settings → Controller skins** always opened the shop's front page; now it opens that skin's own item.

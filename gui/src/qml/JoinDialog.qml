@@ -65,6 +65,48 @@ FocusScope {
         root.closeDialog();
     }
 
+    /**
+     * Who invites, as the link says ("…#KEY?n=Crypto90&c=ps5", written by the host's app since 0.8.1;
+     * the page reads it the same way, web/js/meet.js takeHost/cleanName): a name and a console, or
+     * empty. Only ever shown as plain text.
+     */
+    function hostOf(text) {
+        const out = { name: "", console: "" };
+        const s = String(text || "").trim();
+        const hash = s.lastIndexOf("#");
+        if (hash < 0)
+            return out;
+        const after = s.slice(hash + 1);
+        const start = after.search(/[?&]/);
+        if (start < 0)
+            return out;
+        for (const part of after.slice(start + 1).split("&")) {
+            if (!part.startsWith("n=") && !part.startsWith("c="))
+                continue;
+            let value = part.slice(2);
+            try {
+                value = decodeURIComponent(value);
+            } catch (e) {
+                // taken as it is
+            }
+            if (part[0] === "n") {
+                const words = value.replace(/[\s\u00a0\u3000\u2000-\u200a]+/g, " ")
+                    .replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "")
+                    .replace(/ +/g, " ").trim();
+                out.name = Array.from(words).slice(0, 32).join("").trim();
+            } else if (["ps5", "ps4", "pc", "xbox"].indexOf(value) >= 0) {
+                out.console = value;
+            }
+        }
+        return out;
+    }
+    /** Who invites, from the link in the field. */
+    readonly property var inviteHost: hostOf(inviteField.text)
+    function consoleWords(code) {
+        return code === "ps5" ? qsTr("on a PS5") : code === "ps4" ? qsTr("on a PS4")
+             : code === "xbox" ? qsTr("on an Xbox") : code === "pc" ? qsTr("on a computer") : "";
+    }
+
     function join(invite, title, fromList = false, game = "", cover = "") {
         errorLabel.text = "";
         // A friend link: to the friends, to add them, as the page's field takes one
@@ -657,6 +699,48 @@ FocusScope {
                 }
             }
 
+            // Who invites, as the link says (the page's invite card says the same): "Crypto90 invites you to play"
+            RowLayout {
+                id: inviteFrom
+                Layout.fillWidth: true
+                Layout.leftMargin: 4
+                visible: dialog.inviteHost.name.length > 0 && !inviteWaiting.visible
+                spacing: 10
+
+                Rectangle {
+                    Layout.alignment: Qt.AlignVCenter
+                    implicitWidth: 30
+                    implicitHeight: 30
+                    radius: 15
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0; color: C.Theme.brandFrom }
+                        GradientStop { position: 1; color: C.Theme.brandTo }
+                    }
+
+                    Text {
+                        anchors.centerIn: parent
+                        textFormat: Text.PlainText
+                        font.pixelSize: 14
+                        font.weight: Font.ExtraBold
+                        color: "#ffffff"
+                        text: Array.from(dialog.inviteHost.name)[0] ? Array.from(dialog.inviteHost.name)[0].toUpperCase() : ""
+                    }
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
+                    textFormat: Text.PlainText
+                    font.pixelSize: 14
+                    font.weight: Font.Bold
+                    color: C.Theme.text
+                    text: dialog.inviteHost.console
+                          ? qsTr("%1 invites you to play %2").arg(dialog.inviteHost.name).arg(dialog.consoleWords(dialog.inviteHost.console))
+                          : qsTr("%1 invites you to play").arg(dialog.inviteHost.name)
+                }
+            }
+
             // Joined with an invite (or the room is not in the list right now): what happens, and a way out
             Rectangle {
                 id: inviteWaiting
@@ -695,7 +779,8 @@ FocusScope {
                         color: "#fde4a8"
                         text: dialog.waiting
                               ? (dialog.joiningTitle ? qsTr("Waiting for the host of \"%1\" to let you in…").arg(dialog.joiningTitle)
-                                                     : qsTr("Waiting for the host to let you in…"))
+                                 : dialog.inviteHost.name ? qsTr("Waiting for %1 to let you in…").arg(dialog.inviteHost.name)
+                                                          : qsTr("Waiting for the host to let you in…"))
                               : qsTr("Looking for the host…")
                     }
 
