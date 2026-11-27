@@ -112,11 +112,15 @@ export class CarryOffer {
     p.hidden = !text;
   }
 
+  /**
+   * Shown to everybody at the new address until it is answered, also to somebody who never used the
+   * old one (no page can see what a browser kept at another address): the title asks, and the line
+   * says what a newcomer does.
+   */
   showOffer(problem = '') {
-    this.face('offer', `Bring over your friends and settings from ${this.oldHost}`,
-      `The page for web browsers is at ${this.newHost} now. Your browser keeps what a page remembers per address, so your `
-      + 'name, picture, friends, chats, recent sessions and settings are still at the old one. One click brings them here, '
-      + 'and they stay there too.');
+    this.face('offer', `Used the page at ${this.oldHost} before?`,
+      `It is at ${this.newHost} now, and your browser kept your name, picture, friends, chats, recent sessions and `
+      + 'settings at the old address. One click brings them here, and they stay there too. New here? Choose No thanks.');
     this.problem(problem);
   }
 

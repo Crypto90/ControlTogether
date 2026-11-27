@@ -378,7 +378,7 @@ async function main() {
   // ---- the new address: the offer
   const page = await tab(cdp, `${NEW}/${q}`);
   await page.until('the offer', `!document.getElementById('carry').hidden`);
-  check('the new address offers it', (await page.eval(`document.getElementById('carry-title').textContent`)).startsWith('Bring over your friends and settings from 127.0.0.1:'));
+  check('the new address offers it', (await page.eval(`document.getElementById('carry-title').textContent`)).startsWith('Used the page at 127.0.0.1:'));
   check('with both addresses in it', await page.eval(`[...document.querySelectorAll('#carry [data-host]')].map((e) => e.textContent).join(' > ')`) === `127.0.0.1:${oldPort} > localhost:${newPort}`);
   await page.shot('1-offer');
 
