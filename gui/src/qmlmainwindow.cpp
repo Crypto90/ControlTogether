@@ -45,6 +45,9 @@ extern "C" {
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QFrame>
+#include <QFont>
+#include <QFontDatabase>
+#include <QFontMetrics>
 #include <QOpenGLContext>
 #include <QOpenGLExtraFunctions>
 #include <QOpenGLFramebufferObject>
@@ -69,6 +72,7 @@ extern "C" {
 #include <QProcessEnvironment>
 #include <QtGlobal>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstring>
 #include <mutex>
@@ -120,6 +124,14 @@ private:
     qint64 locked_us = 0;
 };
 
+// The stream statistics' colours, the app's own: its text, its quieter labels, and its
+// good, waiting and bad states
+static constexpr const char *kStatsTextColour = "#f3f1ff";
+static constexpr const char *kStatsLabelColour = "#b9b4d6";
+static constexpr const char *kStatsGoodColour = "#34d399";
+static constexpr const char *kStatsWaitColour = "#f5b942";
+static constexpr const char *kStatsBadColour = "#f0466e";
+
 class StatsOverlayWidget : public QWidget
 {
 public:
@@ -141,53 +153,68 @@ public:
         outer->setSpacing(0);
         outer->addStretch(1);
 
+        // The app's dark glass card, dark enough that the words stay readable over a bright game picture
         auto *panel = new QFrame(this);
         panel->setObjectName(QStringLiteral("statsPanel"));
         panel->setStyleSheet(QStringLiteral(
             "#statsPanel {"
-            "  background: rgba(0, 0, 0, 140);"
-            "  border-radius: 10px;"
+            "  background: rgba(21, 18, 43, 224);"
+            "  border: 1px solid rgba(255, 255, 255, 26);"
+            "  border-radius: 14px;"
             "}"
-            "QLabel { color: white; }"));
+            "QLabel { background: transparent; }"));
         panel->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Minimum);
 
         auto *panelLayout = new QVBoxLayout(panel);
-        panelLayout->setContentsMargins(14, 12, 14, 12);
-        panelLayout->setSpacing(8);
+        panelLayout->setContentsMargins(16, 12, 16, 12);
+        panelLayout->setSpacing(6);
 
-        auto makeRow = [panelLayout](const QString &title, const QColor &valueColor, QFont titleFont, QFont valueFont, QLabel *&valueLabel) {
-            auto *row = new QWidget(panelLayout->parentWidget());
+        // The app's own font (Plus Jakarta Sans) where it could be loaded, the system's otherwise
+        QFont titleFont;
+        const QString family = statsFontFamily();
+        if (!family.isEmpty())
+            titleFont.setFamily(family);
+        titleFont.setPixelSize(13);
+        titleFont.setWeight(QFont::Medium);
+        QFont valueFont = titleFont;
+        valueFont.setPixelSize(16);
+        valueFont.setWeight(QFont::DemiBold);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
+        // Figures of one width, so a number that changes doesn't make the card twitch
+        valueFont.setFeature(QFont::Tag("tnum"), 1);
+#endif
+        // Room for the widest value it usually shows, so the card keeps its width while numbers change
+        const int valueWidth = QFontMetrics(valueFont).horizontalAdvance(tr("%1 Mbps").arg(QStringLiteral("88.8")));
+
+        auto makeRow = [panel, panelLayout, &titleFont, &valueFont, valueWidth](const QString &title, QLabel *&valueLabel) {
+            auto *row = new QWidget(panel);
             auto *rowLayout = new QHBoxLayout(row);
             rowLayout->setContentsMargins(0, 0, 0, 0);
-            rowLayout->setSpacing(8);
+            rowLayout->setSpacing(20);
             auto *titleLabel = new QLabel(title, row);
             titleLabel->setFont(titleFont);
-            titleLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-            titleLabel->setMinimumWidth(110);
+            titleLabel->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+            titleLabel->setStyleSheet(QStringLiteral("color: %1;").arg(QLatin1String(kStatsLabelColour)));
             auto *value = new QLabel(row);
             value->setFont(valueFont);
             value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-            value->setStyleSheet(QStringLiteral("color: %1;").arg(valueColor.name()));
+            value->setMinimumWidth(valueWidth);
             value->setTextInteractionFlags(Qt::NoTextInteraction);
+            setValueColour(value, kStatsTextColour);
             valueLabel = value;
             rowLayout->addWidget(titleLabel);
-            rowLayout->addWidget(value, 1);
+            rowLayout->addStretch(1);
+            rowLayout->addWidget(value);
             panelLayout->addWidget(row);
             return row;
         };
 
-        QFont titleFont;
-        titleFont.setPixelSize(15);
-        QFont valueFont;
-        valueFont.setPixelSize(18);
-        valueFont.setBold(true);
-
-        bitrateRow = makeRow(tr("Mbps"), QColor(QStringLiteral("#00a7ff")), titleFont, valueFont, bitrateValue);
-        queueRow = makeRow(tr("queue depth avg"), QColor(QStringLiteral("#90caf9")), titleFont, valueFont, queueDepthValue);
-        pendingRow = makeRow(tr("pending frame age"), QColor(QStringLiteral("#90caf9")), titleFont, valueFont, pendingAgeValue);
-        packetLossRow = makeRow(tr("packet loss"), QColor(QStringLiteral("#ef9a9a")), titleFont, valueFont, packetLossValue);
-        droppedFramesRow = makeRow(tr("dropped frames"), QColor(QStringLiteral("#ef9a9a")), titleFont, valueFont, droppedFramesValue);
-        lostFramesRow = makeRow(tr("lost frames"), QColor(QStringLiteral("#ef9a9a")), titleFont, valueFont, lostFramesValue);
+        bitrateRow = makeRow(tr("Bitrate"), bitrateValue);
+        queueRow = makeRow(tr("Frames waiting"), queueDepthValue);
+        pendingRow = makeRow(tr("Frame delay"), pendingAgeValue);
+        packetLossRow = makeRow(tr("Packet loss"), packetLossValue);
+        droppedFramesRow = makeRow(tr("Frames dropped"), droppedFramesValue);
+        lostFramesRow = makeRow(tr("Frames lost"), lostFramesValue);
 
         outer->addWidget(panel, 0, Qt::AlignRight | Qt::AlignVCenter);
 
@@ -261,7 +288,7 @@ public:
 
         bitrateRow->setVisible(hasSession);
         if (hasSession)
-            bitrateValue->setText(QString::number(session->GetMeasuredBitrate(), 'f', 1));
+            bitrateValue->setText(tr("%1 Mbps").arg(session->GetMeasuredBitrate(), 0, 'f', 1));
         else
             bitrateValue->clear();
 
@@ -270,10 +297,16 @@ public:
         pendingRow->setVisible(true);
         pendingAgeValue->setText(tr("%1 ms").arg((owner ? owner->pendingFrameAge() : 0.0) * 1000.0, 0, 'f', 0));
 
+        // Losses in the app's colours: green while there are none, amber for some, red for many
         packetLossRow->setVisible(hasSession);
         if (hasSession) {
             const double packetLoss = session->GetAveragePacketLoss();
-            packetLossValue->setText(QStringLiteral("%1%").arg((packetLoss * 100.0), 0, 'f', 1));
+            const double percent = packetLoss * 100.0;
+            packetLossValue->setText(QStringLiteral("%1%").arg(percent, 0, 'f', 1));
+            setValueColour(packetLossValue, !std::isfinite(percent) ? kStatsTextColour
+                                            : percent < 0.05 ? kStatsGoodColour
+                                            : percent < 2.0 ? kStatsWaitColour
+                                            : kStatsBadColour);
         } else {
             packetLossValue->clear();
         }
@@ -281,15 +314,41 @@ public:
         const int droppedFrames = owner ? owner->droppedFrames() : 0;
         droppedFramesValue->setText(QString::number(droppedFrames));
         droppedFramesRow->setVisible(droppedFrames > 0);
+        setValueColour(droppedFramesValue, kStatsWaitColour);
 
         lostFramesRow->setVisible(hasSession);
-        if (hasSession)
-            lostFramesValue->setText(QString::number(session->GetFramesLost()));
-        else
+        if (hasSession) {
+            const int framesLost = session->GetFramesLost();
+            lostFramesValue->setText(QString::number(framesLost));
+            setValueColour(lostFramesValue, framesLost > 0 ? kStatsWaitColour : kStatsGoodColour);
+        } else {
             lostFramesValue->clear();
+        }
     }
 
 private:
+    // The app's font, loaded once for every overlay; empty where it could not be loaded
+    static QString statsFontFamily()
+    {
+        static const QString family = []() {
+            const int id = QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/PlusJakartaSans.ttf"));
+            const QStringList families = id >= 0 ? QFontDatabase::applicationFontFamilies(id) : QStringList();
+            return families.isEmpty() ? QString() : families.first();
+        }();
+        return family;
+    }
+
+    // A value's colour, set again only when it changes: a style sheet costs a re-polish, and this
+    // runs with every new number
+    static void setValueColour(QLabel *label, const char *colour)
+    {
+        const QString name = QLatin1String(colour);
+        if (label->property("statsColour").toString() == name)
+            return;
+        label->setProperty("statsColour", name);
+        label->setStyleSheet(QStringLiteral("color: %1;").arg(name));
+    }
+
     QPointer<QmlMainWindow> owner;
     QPointer<QmlBackend> backend;
     QPointer<StreamSession> current_session;
@@ -6136,8 +6195,8 @@ void QmlMainWindow::createSwapchain()
                 << "surface_renderable=" << surface_renderable;
             if (surface_renderable && failures >= 60 && failure_duration_us >= 3000000) {
                 handleVulkanRendererFallback(
-                    tr("Vulkan renderer stalled"),
-                    tr("The Vulkan surface could not recover. Chiaki-ng will relaunch with OpenGL for this run only."),
+                    tr("The picture got stuck"),
+                    tr("Vulkan could not draw it any more. PSRemotePlayTogether starts again with OpenGL, for this time only: connect again once it is open."),
                     tr("Vulkan surface creation failed repeatedly while the window was visible. OpenGL is being used for this launch only."));
             } else {
                 swapchain_recreate_pending.storeRelease(1);
@@ -6558,8 +6617,8 @@ void QmlMainWindow::confirmVulkanStartup()
 void QmlMainWindow::handleVulkanDeviceLost(const QString &reason)
 {
     handleVulkanRendererFallback(
-        tr("Vulkan device lost"),
-        tr("The Vulkan renderer stopped responding. Chiaki-ng will relaunch with OpenGL for this run only.\n\nReason: %1").arg(reason),
+        tr("The graphics card stopped answering"),
+        tr("Vulkan stopped responding. PSRemotePlayTogether starts again with OpenGL, for this time only: connect again once it is open."),
         tr("Vulkan device was lost. OpenGL is being used for this launch only. Reason: %1").arg(reason));
 }
 
@@ -6583,11 +6642,14 @@ void QmlMainWindow::handleVulkanRendererFallback(const QString &title, const QSt
 
     QMetaObject::invokeMethod(this, [this, title, message, fallback_reason]() {
         if (backend) {
+            // The signal has three arguments: with two the call found no such method and said nothing.
+            // The technical reason goes below the words, as for every session that ended by mistake.
             QMetaObject::invokeMethod(backend,
                                       "sessionError",
                                       Qt::DirectConnection,
                                       Q_ARG(QString, title),
-                                      Q_ARG(QString, message));
+                                      Q_ARG(QString, message),
+                                      Q_ARG(QString, tr("Details: %1").arg(fallback_reason)));
             backend->stopSession(false);
         }
 
@@ -7167,8 +7229,8 @@ void QmlMainWindow::render()
                 << "surface_renderable=" << surface_renderable;
             if (surface_renderable && failures >= 60 && failure_duration_us >= 3000000) {
                 handleVulkanRendererFallback(
-                    tr("Vulkan renderer stalled"),
-                    tr("The Vulkan swapchain could not recover. Chiaki-ng will relaunch with OpenGL for this run only."),
+                    tr("The picture got stuck"),
+                    tr("Vulkan could not draw it any more. PSRemotePlayTogether starts again with OpenGL, for this time only: connect again once it is open."),
                     tr("Vulkan swapchain failed repeatedly while the window was visible. OpenGL is being used for this launch only."));
             } else {
                 swapchain_recreate_pending.storeRelease(1);

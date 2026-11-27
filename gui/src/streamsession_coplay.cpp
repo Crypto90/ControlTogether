@@ -207,6 +207,8 @@ struct CoPlayState
 	coplay::PlayerLook own_look;
 	coplay::BlobData own_skin;
 	std::atomic<int> own_controller{0};
+	/** Controller shape as a controller kind (1, 2, 4), 0 for the one held (LiveSkins::OwnShapeKind()). */
+	int own_shape = 0;
 	std::atomic<int> own_battery{255};
 	int battery_ticks = 0;
 
@@ -486,6 +488,7 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 	}
 	coplay->own_look.kind = static_cast<coplay::LookKind>(connect_info.coplay_look);
 	coplay->own_look.colour = connect_info.coplay_look_colour.toStdString();
+	coplay->own_shape = connect_info.coplay_shape;
 	if(!connect_info.coplay_skin.isEmpty())
 	{
 		coplay->own_skin = std::make_shared<const std::vector<uint8_t>>(connect_info.coplay_skin.constBegin(), connect_info.coplay_skin.constEnd());
@@ -3125,28 +3128,7 @@ void StreamSession::CoPlayUpdateControllerKind()
 #if CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
 	for(auto controller : controllers)
 	{
-		coplay::ControllerKind k = coplay::ControllerKind::Other;
-		if(controller->IsDualSense() || controller->IsDualSenseEdge())
-			k = coplay::ControllerKind::DualSense;
-		else if(controller->GetController())
-		{
-			switch(SDL_GameControllerGetType(controller->GetController()))
-			{
-				case SDL_CONTROLLER_TYPE_PS5:
-					k = coplay::ControllerKind::DualSense;
-					break;
-				case SDL_CONTROLLER_TYPE_PS3:
-				case SDL_CONTROLLER_TYPE_PS4:
-					k = coplay::ControllerKind::DualShock4;
-					break;
-				case SDL_CONTROLLER_TYPE_XBOX360:
-				case SDL_CONTROLLER_TYPE_XBOXONE:
-					k = coplay::ControllerKind::Xbox;
-					break;
-				default:
-					break;
-			}
-		}
+		coplay::ControllerKind k = coplay::ControllerKindFromWire(static_cast<uint8_t>(controller->CoPlayKind()));
 		// With several controllers connected a DualSense wins: it is the one with all the features
 		if(kind == coplay::ControllerKind::None || k == coplay::ControllerKind::DualSense)
 			kind = k;
@@ -3155,6 +3137,9 @@ void StreamSession::CoPlayUpdateControllerKind()
 	// Playing with the keyboard counts as having a controller, as in the browser
 	if(kind == coplay::ControllerKind::None && keyboard_active)
 		kind = coplay::ControllerKind::Other;
+	// Controller shape (Settings → Controller skins): the others draw it as the one chosen there
+	if(kind != coplay::ControllerKind::None && coplay->own_shape != 0)
+		kind = coplay::ControllerKindFromWire(static_cast<uint8_t>(coplay->own_shape));
 	// The charge of the controller that is running out first; on a cable if all are
 	int battery = 255;
 #if CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
@@ -3306,6 +3291,11 @@ QJsonObject StreamSession::OverlayState()
 	state["mixMode"] = mix_mode;
 	state["players"] = list;
 	state["combined"] = have_inputs ? PadJson(inputs.combined) : PadJson(local);
+	// What the console gets is drawn as its own controller ("ds", "ds4"); a computer's game: the host's
+	{
+		const int source = IsCoPlayGuest() ? GetCoPlayHostSource() : (IsPcSource() ? 1 : 0);
+		state["console_shape"] = source != 0 ? QString() : IsPS5() ? QStringLiteral("ds") : QStringLiteral("ds4");
+	}
 	return state;
 }
 

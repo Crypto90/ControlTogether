@@ -12,6 +12,7 @@ const MOVE_ICON = '<svg width="12" height="12" viewBox="0 0 120 120" aria-hidden
 import { button, el } from './dom.js';
 import { SkinPadView } from './skinpad.js';
 import { shapeForController } from './skinrender.js';
+import { PAD_BITS, PAD_SHAPES, padFolder } from './padshapes.js';
 
 // ------------------------------------------------------------------ one controller
 
@@ -145,6 +146,84 @@ export class PadView {
     stick(this.ls, p.lx, p.ly, down(BIT.l3));
     stick(this.rs, p.rx, p.ry, down(BIT.r3));
   }
+}
+
+/**
+ * The PS4 or the Xbox controller in a free colour, as the app's PadShape.qml draws it: CryptoPad's
+ * pictures laid out by padshapes.js, as wide as PadView so that all stand side by side.
+ */
+export class ShapePadView {
+  /**
+   * @param {string} shape "ds4" or "xb"
+   * @param {string} folder the pictures' folder (padFolder()), e.g. "Xbox (white)"
+   * @param {number} factor size relative to PadView's 807 pixels in width
+   */
+  constructor(shape, folder, factor = 0.2) {
+    this.layout = PAD_SHAPES[shape] || PAD_SHAPES.xb;
+    this.folder = folder;
+    const width = Math.round(807 * factor);
+    this.el = el('div', 'pad');
+    this.el.style.width = width + 'px';
+    this.el.style.height = Math.round(width * this.layout.h / this.layout.w) + 'px';
+    this.inner = el('div', 'pad-inner');
+    this.inner.style.width = this.layout.w + 'px';
+    this.inner.style.height = this.layout.h + 'px';
+    this.inner.style.transform = `scale(${width / this.layout.w})`;
+    this.el.append(this.inner);
+    const url = (file) => `url("pad/${encodeURIComponent(folder)}/${file}")`;
+    const base = el('div', 'pad-sprite');
+    Object.assign(base.style, { left: '0px', top: '0px', width: this.layout.w + 'px', height: this.layout.h + 'px',
+      backgroundImage: url('base.svg'), backgroundSize: '100% 100%' });
+    this.inner.append(base);
+    this.parts = this.layout.parts.map((part) => {
+      const node = el('div', 'pad-sprite');
+      Object.assign(node.style, { left: part.x + 'px', top: part.y + 'px', width: part.w + 'px', height: part.h + 'px',
+        backgroundImage: url(part.file) });
+      if (part.fit) Object.assign(node.style, { backgroundSize: 'contain', backgroundPosition: 'center' });
+      this.inner.append(node);
+      return { part, node };
+    });
+    this.last = null;
+    this.update(null);
+  }
+
+  /** @param {{buttons: number, l2: number, r2: number, lx: number, ly: number, rx: number, ry: number}|null} pad */
+  update(pad) {
+    const p = pad || { buttons: 0, l2: 0, r2: 0, lx: 0, ly: 0, rx: 0, ry: 0 };
+    const l = this.last;
+    if (l && l.buttons === p.buttons && l.l2 === p.l2 && l.r2 === p.r2 && l.lx === p.lx && l.ly === p.ly
+      && l.rx === p.rx && l.ry === p.ry) return;
+    this.last = { buttons: p.buttons, l2: p.l2, r2: p.r2, lx: p.lx, ly: p.ly, rx: p.rx, ry: p.ry };
+    const down = (name) => (p.buttons & (PAD_BITS[name] || 0)) !== 0;
+    for (const { part, node } of this.parts) {
+      const stick = part.how === 'stick';
+      const pressed = stick ? down(part.on === 'l' ? 'l3' : 'r3') : (part.how === 'show' || part.how === 'press') && down(part.on);
+      if (part.how === 'show') node.style.visibility = pressed ? 'visible' : 'hidden';
+      if (part.how === 'fade') node.style.opacity = String(((part.on === 'l2' ? p.l2 : p.r2) || 0) / 255);
+      if (!part.fit) {
+        const x = pressed && part.px !== undefined ? part.px : part.cx || 0;
+        const y = pressed && part.py !== undefined ? part.py : part.cy || 0;
+        node.style.backgroundPosition = `${-x}px ${-y}px`;
+      }
+      node.style.top = (part.y + (pressed && part.dy ? part.dy : 0)) + 'px';
+      let transform = part.flip ? 'scaleX(-1)' : '';
+      if (stick) {
+        const vx = Math.max(-1, Math.min(1, ((part.on === 'l' ? p.lx : p.rx) || 0) / 32767));
+        const vy = Math.max(-1, Math.min(1, ((part.on === 'l' ? p.ly : p.ry) || 0) / 32767));
+        if (Math.sqrt(vx * vx + vy * vy) >= 0.12) transform = `translate(${vx * 22}px, ${vy * 22}px)`;
+      }
+      node.style.transform = transform;
+    }
+  }
+}
+
+/**
+ * A free colour on a shape: the PS5 controller (PadView) or the PS4 or Xbox one (ShapePadView), in the
+ * colour or the nearest of its own ("" for none: the plain controller).
+ */
+export function freePadView(shape, colour, factor = 0.2) {
+  return shape === 'ds4' || shape === 'xb' ? new ShapePadView(shape, padFolder(shape, colour), factor)
+    : new PadView(padFolder('ds', colour), factor);
 }
 
 // ------------------------------------------------------------------ small pieces
@@ -294,15 +373,19 @@ export class Hud {
     return skin && skin !== 'auto' && skin !== 'own' && String(skin).startsWith('PS5') ? skin : '';
   }
 
-  /** A player's controller as it is drawn here: in their skin, their free colour, or the one colour. */
-  padViewFor(player) {
+  /**
+   * A player's controller as it is drawn here, on the shape of the controller they hold (or
+   * `shape`, the console's own): in their skin, their free colour, or the one colour.
+   */
+  padViewFor(player, shape = '') {
     const one = this.oneColour;
+    const drawn = shape || shapeForController(player ? player.controller : 0);
     if (!one && player && player.look === 'skin' && this.skinOf) {
       const skin = this.skinOf(player);
-      if (skin) return new SkinPadView(skin, shapeForController(player.controller), 0.2);
+      if (skin) return new SkinPadView(skin, drawn, 0.2);
     }
-    const colour = one || (player && player.look === 'colour' && FREE.has(player.lookColour) ? player.lookColour : 'PS5');
-    return new PadView(colour, 0.2);
+    const colour = one || (player && player.look === 'colour' && FREE.has(player.lookColour) ? player.lookColour : '');
+    return freePadView(drawn, colour, 0.2);
   }
 
   get camPlayers() {
@@ -421,8 +504,10 @@ export class Hud {
    * @param {object[]} players each {slot, name, host, canControl, inControl, muted, silenced, battery, avatarUrl, camera}
    * @param {boolean} exclusive not everybody controls at once, so "in control" says something
    */
-  setPlayers(players, exclusive) {
+  setPlayers(players, exclusive, consoleShape = '') {
     const before = this.wantPads;
+    /** The shape of the console's own controller ("ds", "ds4"), "" for a computer's game. */
+    this.consoleShape = consoleShape;
     this.players = players;
     this.shared = players.length > 0;
     this.exclusive = this.shared && exclusive;
@@ -593,9 +678,9 @@ export class Hud {
   }
 
   /** A controller with the player's name below it. */
-  padColumn(key, name, labelClass, dim, player) {
+  padColumn(key, name, labelClass, dim, player, shape = '') {
     const column = el('div', 'hud-pad');
-    const view = this.padViewFor(player);
+    const view = this.padViewFor(player, shape);
     view.el.style.opacity = dim ? '0.55' : '';
     this.padViews.set(key, view);
     const label = el('div', 'hud-pad-name ' + labelClass, name);
@@ -624,7 +709,8 @@ export class Hud {
     const e = this.combinedEl;
     e.hasContent = this.players.length > 0;
     // The controller the console gets, in the host's look
-    e.holder.replaceChildren(this.padColumn('combined', 'Console', 'console', false, this.players.find((p) => p.host) || null));
+    // The console's own controller (a DualSense, a DualShock 4); a computer's game gets the host's
+    e.holder.replaceChildren(this.padColumn('combined', 'Console', 'console', false, this.players.find((p) => p.host) || null, this.consoleShape));
   }
 
   /** Each player's controller by itself, with a place and a size of its own. */

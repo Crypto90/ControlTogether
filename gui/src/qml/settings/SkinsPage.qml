@@ -7,6 +7,7 @@ import QtQuick.Controls as QQC
 import org.streetpea.chiaking
 
 import "../controls" as C
+import "../controls/padshapes.js" as Shapes
 
 // Controller skins (docs/controller-skins.md): how one's own controller looks to everybody in a
 // session, on their game picture, in their stream and in OBS: a free colour, or a skin of the
@@ -29,8 +30,18 @@ C.SettingsPage {
     readonly property bool hasNextSkin: !!page.nextSkin.from && (page.nextSkin.tease || "").length > 0
     /** The yellow of what is to come, as the Look page's. */
     readonly property color soon: "#ffe04a"
-    /** Which controller the cards show the skins on: "ds" (PS5), "ds4" (PS4) or "xb" (Xbox); here only. */
-    property string shape: "ds"
+    /** Controller shape as chosen: "" (Automatic), "ds" (PS5), "ds4" (PS4) or "xb" (Xbox). */
+    readonly property string chosenShape: skins ? skins.shape : ""
+    /** The kind of the controller held now (a DualSense first, as the session counts), 0 for none. */
+    readonly property int heldKind: {
+        const kinds = (Chiaki.controllers || []).map((c) => c.kind || 3);
+        return kinds.indexOf(1) >= 0 ? 1 : (kinds.length ? kinds[0] : 0);
+    }
+    /** What the cards show the skins and colours on: the shape everybody sees now. */
+    readonly property string shape: chosenShape !== "" ? chosenShape : heldKind ? Shapes.shapeOfKind(heldKind) : "ds"
+    function shapeName(shape) {
+        return shape === "ds4" ? qsTr("a PS4 controller") : shape === "xb" ? qsTr("an Xbox controller") : qsTr("a PS5 controller");
+    }
     /** The skins by id, for names. */
     readonly property var byId: {
         const out = {};
@@ -477,6 +488,7 @@ C.SettingsPage {
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: 6
                 player: ({ look: free.colour.length > 0 ? "colour" : "", skin: "", lookColour: free.colour, controller: 1 })
+                shapeOverride: page.shape
                 colours: page.colours
                 factor: 0.2
                 opacity: free.colour.length > 0 ? 1 : 0.55
@@ -571,18 +583,20 @@ C.SettingsPage {
         }
 
         C.SettingsRow {
-            sub: true
-            title: qsTr("Shown on")
-            subtitle: page.shape === "ds" ? qsTr("Every skin covers the three controllers: everybody sees yours on the one you hold.")
-                      : qsTr("Every skin covers the three controllers. The free colours are drawn as the PS5 controller on every game picture.")
-            keywords: qsTr("controller type ps5 ps4 xbox shape dualsense dualshock")
+            title: qsTr("Controller shape")
+            subtitle: page.chosenShape !== ""
+                      ? qsTr("Everybody sees %1, whatever you hold, in your skin or colour. From your next session.").arg(page.shapeName(page.chosenShape))
+                      : page.heldKind
+                        ? qsTr("Everybody sees the controller you hold, in your skin or colour: now %1.").arg(page.shapeName(page.shape))
+                        : qsTr("Everybody sees the controller you hold, in your skin or colour. Any other controller is shown as a PS5 one.")
+            keywords: qsTr("controller type shape ps5 ps4 xbox dualsense dualshock automatic")
             textMinimum: 150
 
             C.Segmented {
-                readonly property var values: ["ds", "ds4", "xb"]
-                model: [qsTr("PS5"), qsTr("PS4"), qsTr("Xbox")]
-                currentIndex: values.indexOf(page.shape)
-                onActivated: (index) => page.shape = values[index]
+                readonly property var values: ["", "ds", "ds4", "xb"]
+                model: [qsTr("Automatic"), qsTr("PS5"), qsTr("PS4"), qsTr("Xbox")]
+                currentIndex: Math.max(0, values.indexOf(page.chosenShape))
+                onActivated: (index) => page.skins.shape = values[index]
             }
         }
 
@@ -616,12 +630,14 @@ C.SettingsPage {
             }
         }
 
-        // Free for everybody, first, as the Look page shows the app's own look first
+        // Free for everybody, first, as the Look page shows the app's own look first; the same room
+        // below it as below each family, so that the next heading does not sit on its cards
         ColumnLayout {
             Layout.fillWidth: true
             Layout.leftMargin: 14
             Layout.rightMargin: 14
             Layout.topMargin: 14
+            Layout.bottomMargin: 14
             spacing: 10
 
             Text {
@@ -652,7 +668,6 @@ C.SettingsPage {
         Text {
             Layout.fillWidth: true
             Layout.leftMargin: 14
-            Layout.topMargin: 4
             visible: page.ownTop.length > 0 || !page.supporter
             textFormat: Text.PlainText
             font.pixelSize: 13

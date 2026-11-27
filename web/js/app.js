@@ -28,6 +28,7 @@ import { Hud } from './hud.js';
 import { Lobby } from './lobby.js';
 import { cleanName, parseInvite } from './meet.js';
 import { StreamMenu, icon } from './menu.js';
+import { ask, restQuestion } from './setparts.js';
 import { OverlayOptions } from './options.js';
 import { inputLabel } from './keypad.js';
 import { KeysDialog } from './keysdialog.js';
@@ -40,6 +41,7 @@ import { KeyMouse } from './keymouse.js';
 import { JoinError, Session } from './session.js';
 import { Skins } from './skins.js';
 import { readSkinFile } from './skinrender.js';
+import { shownKind } from './padshapes.js';
 import { CLOSED, LOOKING, OPEN, RECENT_KEY, UNKNOWN, addJoined, consoleOf, joinedText, lookForHost, readRecent,
   removeRecent, roomOfInvite, writeRecent } from './recent.js';
 import { TouchControls } from './touch.js';
@@ -187,22 +189,20 @@ let connectFailure = null;
 let connectPeer = { host: '', stream: null };
 /** Just talk shows the lobby; off, the plain view (the stream menu's Lobby switch). Each session starts with it. */
 let lobbyOn = true;
-// Controller skins (docs/controller-skins.md): this browser's own look and purchases (skins.js), the
-// look it goes into a session with, and the others' skins that arrived in the session, read and checked
+// Controller skins (docs/controller-skins.md): this browser's own free colour and Controller shape
+// (skins.js; skins are chosen in the app only), the look it goes into a session with, and the others'
+// skins that arrived in the session, read and checked
 const skins = new Skins();
 let ownLook = { kind: 0 };
+/** The Controller shape this session started with: "" (Automatic), "ds", "ds4" or "xb". */
+let sessionShape = '';
 const peerSkins = new Map(); // hash key of a skin's file -> the skin
 function refreshOwnLook() {
   skins.ownLook().then((look) => {
     ownLook = look;
-    if (look.kind === 2) peerSkins.set(P.hashKey(look.skin.ref.hash), skinOfFile(look.skin.data));
   }).catch(() => {
     ownLook = { kind: 0 };
   });
-}
-function skinOfFile(bytes) {
-  const f = [...skins.files.values()].find((x) => x.bytes === bytes);
-  return f ? f.skin : null;
 }
 let menu = null;
 let options = null;
@@ -1037,7 +1037,7 @@ function message(title, text, retryLabel = 'Join again', bad = true) {
  * app: the menu, arranging the display, the question when leaving, and a window of the page.
  */
 function grabbed() {
-  return !!(menu && (menu.open || menu.closing)) || !!(hud && hud.editing) || !$('sleep-ask').hidden || !!topDialog();
+  return !!(menu && (menu.open || menu.closing)) || !!(hud && hud.editing) || !!topDialog();
 }
 
 /** The keyboard is not the game's: somebody writes, or a window of the page is open. */
@@ -1045,7 +1045,7 @@ function typing() {
   const a = document.activeElement;
   const field = !!(a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT')
     && a.type !== 'checkbox' && a.type !== 'range');
-  return field || $('keys').open || grabbed() || !ui.chat.hidden || !!(options && options.isOpen) || !$('sleep-ask').hidden
+  return field || $('keys').open || grabbed() || !ui.chat.hidden || !!(options && options.isOpen)
     || !!(friends && friends.isOpen);
 }
 
@@ -1488,13 +1488,18 @@ function syncControllerOff() {
   menu.setControllerOff(shown, controllerOff);
 }
 
-/** The controller as the others see it: none while it is disconnected in the menu. */
+/**
+ * The controller as the others see it: none while it is disconnected in the menu; else what is held,
+ * drawn as the Controller shape the session started with, as the app does (padshapes.js shownKind()).
+ */
 function shownController(s) {
   if (controllerOff) s.setController(P.CONTROLLER_NONE, P.BATTERY_UNKNOWN);
-  else s.setController(pad.shownKind, pad.battery);
+  else s.setController(shownKind(pad.shownKind, sessionShape), pad.battery);
 }
 
 function makeSession() {
+  // Controller shape (Controller skins…): for this session, as the look is
+  sessionShape = skins.shape;
   const s = new Session({
     secret: invite.secret,
     meetUrl: invite.meetUrl,
@@ -1913,7 +1918,7 @@ function leaveStage() {
   ui.chat.hidden = true;
   closeChatPickers();
   ui.banner.hidden = true;
-  $('sleep-ask').hidden = true;
+  closeRestQuestion();
   ui.chatList.replaceChildren();
   roomMessages = [];
   roomBarKey = '';
@@ -1930,7 +1935,7 @@ function leaveStage() {
 /** @param {boolean} [sleepConsole] also asks the host to put the console to sleep */
 function leave(sleepConsole = false) {
   leaving = true;
-  $('sleep-ask').hidden = true;
+  closeRestQuestion();
   if (session) session.close(sleepConsole === true);
   session = null;
   syncControllerOff();
@@ -1938,29 +1943,48 @@ function leave(sleepConsole = false) {
   showJoin();
 }
 
-/** Whether the host lets guests put the console to sleep when they leave. */
+/** Whether the host lets this guest put the console to sleep when leaving (from 0.8.1: the last one out). */
 function maySleep() {
   const s = lastState;
   const me = s ? s.participants.find((p) => p.slot === s.yourSlot) : null;
   return !!(me && me.maySleep && session && session.connected && !reconnecting);
 }
 
+/** The question when leaving, while it is open (a <dialog> of setparts.ask()). */
+let restAsking = null;
+
+function closeRestQuestion() {
+  const d = topDialog();
+  if (restAsking && d && d.classList.contains('rest-ask')) d.close('dismiss');
+  restAsking = null;
+}
+
 /**
- * Leaving from the menu: like the app, it asks about the console's sleep first where a guest may
- * decide that, unless General → Closing the stream says "Leave it on". The question has the keys
- * and the controller until it is answered, with the focus on Sleep, as in the app.
+ * Leaving from the menu: like the app, it asks about the console's rest mode first where the host
+ * lets this guest decide, unless General → Closing the stream says "Leave it on". The question has
+ * the keys and the controller until it is answered (Rest mode first); the ×, Escape and Circle stay.
  */
 function askLeave() {
   if (!maySleep() || gprefs.closing === 'on') {
     leave();
     return;
   }
+  if (restAsking) return;
   const host = lastState.participants.find((p) => p.host);
-  $('sleep-ask-text').textContent = `Put ${host && host.name ? host.name : 'the host'}'s console into sleep mode?\nThat ends the session for everybody.`;
+  const alone = lastState.participants.filter((p) => !p.host).length <= 1;
+  const q = restQuestion(host && host.name ? host.name : '', alone);
   menu.close();
-  $('sleep-ask').hidden = false;
   padKeys.settle();
-  $('sleep-ask-yes').focus();
+  const asked = ask(q.title, q.text, q.o);
+  restAsking = asked;
+  const d = topDialog();
+  if (d) d.classList.add('rest-ask');
+  asked.then((answer) => {
+    if (restAsking !== asked) return;
+    restAsking = null;
+    if (answer === null || leaving) return;
+    leave(answer);
+  });
 }
 
 /** The connection ended without the player wanting it. */
@@ -2120,7 +2144,7 @@ function padTick() {
   // The buttons of General → Stream menu on the controller open and close the stream menu when
   // they are let go again, as in the app; not while a window of the page or the question is in front
   const combo = gprefs.menuOn && comboHeld(raw, gprefs.menuButtons);
-  if (!combo && menuComboHeld && !topDialog() && $('sleep-ask').hidden) menu.toggle(true);
+  if (!combo && menuComboHeld && !topDialog()) menu.toggle(true);
   menuComboHeld = combo;
   // In the menu the controller moves through it: the D-pad or the stick, Cross presses, Circle goes
   // back; in a window of the page and on the question when leaving it moves through those
@@ -2149,7 +2173,6 @@ function navScope() {
   if (!ui.stage.hidden) {
     // When it did not work: Join again and Back
     if (connectFailure) return ui.connect;
-    if (!$('sleep-ask').hidden) return $('sleep-ask');
     // Just talk: the controller goes through the lobby's people and its layouts, as in the app
     return lobby && lobby.shown && ui.chat.hidden && !options.isOpen ? lobby.root : null;
   }
@@ -2158,7 +2181,6 @@ function navScope() {
 
 /** Where the focus goes in a scope when nothing there has it: where the app's page starts. */
 function navStart(scope) {
-  if (scope === $('sleep-ask')) return $('sleep-ask-yes');
   if (scope === ui.connect) return connect.firstAction;
   if (lobby && scope === lobby.root) return lobby.startFocus();
   if (scope !== ui.front) return null;
@@ -2195,7 +2217,6 @@ function navBack(scope) {
   }
   if (escapeFocused()) return;
   if (scope.tagName === 'DIALOG') cancelDialog(scope);
-  else if (scope === $('sleep-ask')) $('sleep-ask').hidden = true;
   else if (joining) cancelJoin();
   else if (!ui.message.hidden) $('message-ok').click();
   else if (!ui.join.hidden) $('join-back').click();
@@ -2304,11 +2325,14 @@ function showPlayers() {
   const players = playersNow();
   // "In control" only says something when not everybody is
   const exclusive = lastState.mixMode === P.MIX_LAST_ACTIVE || lastState.mixMode === P.MIX_HOST_ONLY;
+  // What the console gets is drawn as its own controller, as the app does
+  const stream = lastState.stream || {};
+  const consoleShape = stream.source === P.SOURCE_CONSOLE ? (stream.ps5 ? 'ds' : 'ds4') : '';
   // The host says who is here several times a second; only what has changed is drawn again
-  const key = JSON.stringify([players, exclusive]);
+  const key = JSON.stringify([players, exclusive, consoleShape]);
   if (key === playersKey) return;
   playersKey = key;
-  hud.setPlayers(players, exclusive);
+  hud.setPlayers(players, exclusive, consoleShape);
   menu.setPlayers(players);
   const host = players.find((p) => p.host);
   lobby.setHost(host ? host.name : '');
@@ -3513,19 +3537,6 @@ function start() {
   document.addEventListener('visibilitychange', () => markRoomRead());
 
   $('banner-leave').addEventListener('click', () => leave());
-  $('sleep-ask-yes').addEventListener('click', () => leave(true));
-  $('sleep-ask-no').addEventListener('click', () => leave(false));
-  $('sleep-ask').addEventListener('keydown', (e) => {
-    // Escape: stay in the session after all
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      $('sleep-ask').hidden = true;
-    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-      e.preventDefault();
-      (document.activeElement === $('sleep-ask-yes') ? $('sleep-ask-no') : $('sleep-ask-yes')).focus();
-    }
-  });
   camera.onEnded = () => {
     stopCamera();
     notice('Webcam: the camera went away.');
@@ -3609,9 +3620,9 @@ function start() {
     },
   });
   $('voice-close').addEventListener('click', () => voice.close());
-  // One's own controller skin, a code's skins to choose, the supporter key (js/skinsdialog.js)
+  // One's own controller: the Controller shape, a free colour, the supporter key (js/skinsdialog.js)
   const skinsWindow = $('skins');
-  skinsDialog = new SkinsDialog(skinsWindow, $('skins-body'), skins, { onChange: refreshOwnLook });
+  skinsDialog = new SkinsDialog(skinsWindow, $('skins-body'), skins, { onChange: refreshOwnLook, heldKind: () => (pad ? pad.kind : 0) });
   $('skins-close').addEventListener('click', () => skinsWindow.close());
   $('join-skins').addEventListener('click', () => skinsDialog.show());
   $('keys-close').addEventListener('click', () => keys.close());

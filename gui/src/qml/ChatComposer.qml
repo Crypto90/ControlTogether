@@ -251,13 +251,21 @@ ColumnLayout {
         Layout.fillWidth: true
         spacing: 6
 
-        ToolButton {
+        // The emoji picker: a round button of the new look with the emoji in it
+        C.IconButton {
             id: emojiButton
-            text: "😊"
-            font.pixelSize: 20
+            small: true
+            round: true
+            tip: qsTr("Emoji")
             enabled: composer.inputEnabled
-            Accessible.name: qsTr("Emoji")
+            opacity: enabled ? 1 : 0.45
             onClicked: composer.emojiClicked()
+            contentItem: Text {
+                text: "😊"
+                font.pixelSize: 17
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+            }
         }
 
         C.Field {

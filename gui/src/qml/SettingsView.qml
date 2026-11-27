@@ -12,9 +12,10 @@ import "controls" as C
 // right; a search field in the title bar that finds any setting on any page.
 // Everything is saved as you go.
 //
-// Each page is a file of its own in settings/ (a C.SettingsPage). All pages are made
-// when the window opens, so that the search can look through them; the ones not shown
-// are see-through and switched off.
+// Each page is a file of its own in settings/ (a C.SettingsPage). The page asked for is made
+// as the window opens; all the others right after, a little each frame (asynchronous
+// Loaders), so that the window is there at once and the search can still look through
+// every page; the ones not shown are see-through and switched off.
 //
 // Keys and controller: the sidebar is one stop in the focus chain. Up and Down there
 // go through the pages, Right or Return goes into the page; Up from the top of a page
@@ -31,6 +32,12 @@ DialogView {
     property string showRow: ""
     /** What is typed into the search field, trimmed. */
     property string search: ""
+    /** Once the window is open: the pages not shown are made too, in the background. */
+    property bool restOfPages: false
+    /** How many pages are made: the search looks again as more come. */
+    property int pagesLoaded: 0
+
+    Component.onCompleted: restTimer.start()
 
     readonly property var pages: [
         { key: "profile", group: "", title: qsTr("Your profile"), icon: "", file: "ProfilePage.qml" },
@@ -253,6 +260,13 @@ DialogView {
 
     Item {
         // DialogView's content; the window below covers DialogView's own bar as well
+
+        // A frame for the window and its first page, then the rest of the pages
+        Timer {
+            id: restTimer
+            interval: 30
+            onTriggered: dialog.restOfPages = true
+        }
 
         Timer {
             id: revealSettle
@@ -755,8 +769,12 @@ DialogView {
                             y: 18
                             width: content.pageWidth
                             height: item ? item.implicitHeight : 0
+                            // The page asked for at once; the others once the window is open (or searched)
+                            active: pageFlick.current || dialog.restOfPages || dialog.search !== ""
+                            asynchronous: dialog.restOfPages || !pageFlick.current
                             source: "settings/" + pageFlick.modelData.file
                             onLoaded: {
+                                dialog.pagesLoaded++;
                                 item.width = Qt.binding(() => loader.width);
                                 if (pageFlick.current && dialog.showRow) {
                                     const title = dialog.showRow;
@@ -814,7 +832,8 @@ DialogView {
                         width: 10
                     }
 
-                    readonly property var found: visible ? dialog.findRows(dialog.search) : []
+                    // Again as pages are still being made in the background
+                    readonly property var found: visible && dialog.pagesLoaded >= 0 ? dialog.findRows(dialog.search) : []
 
                     ColumnLayout {
                         id: resultColumn

@@ -14,6 +14,27 @@
     options: 1 << 12, share: 1 << 13, touchpad: 1 << 14, ps: 1 << 15,
   };
   const CONTROLLER_SKIN = { 1: 'PS5', 2: 'Xbox', 4: 'PS4' };
+  const CONTROLLER_SHAPE = { 1: 'ds', 2: 'xb', 4: 'ds4' };
+  // A free colour (a PS5 one) on the PS4 and the Xbox controller: the nearest of theirs. The app's
+  // and the page's padshapes.js have the same table; test/web/padshapes.test.mjs holds them together.
+  // <pad-colours>
+  const PAD_COLOURS = {
+    "PS5": { "ds4": "PS4 (white)", "xb": "Xbox (white)" },
+    "PS5 (30th anniversary)": { "ds4": "PS4 (white)", "xb": "Xbox (white)" },
+    "PS5 (black)": { "ds4": "PS4", "xb": "Xbox" },
+    "PS5 (chroma indigo)": { "ds4": "PS4 (blue)", "xb": "Xbox (dracula)" },
+    "PS5 (chroma pearl)": { "ds4": "PS4 (white)", "xb": "Xbox (white)" },
+    "PS5 (chroma teal)": { "ds4": "PS4 (blue)", "xb": "Xbox (blue)" },
+    "PS5 (cobalt blue)": { "ds4": "PS4 (blue)", "xb": "Xbox (blue)" },
+    "PS5 (cosmic red)": { "ds4": "PS4 (red)", "xb": "Xbox" },
+    "PS5 (galactic purple)": { "ds4": "PS4 (dracula)", "xb": "Xbox (dracula)" },
+    "PS5 (gray camouflage)": { "ds4": "PS4", "xb": "Xbox" },
+    "PS5 (nova pink)": { "ds4": "PS4 (dracula)", "xb": "Xbox (dracula)" },
+    "PS5 (starlight blue)": { "ds4": "PS4 (blue)", "xb": "Xbox (blue)" },
+    "PS5 (sterling silver)": { "ds4": "PS4 (white)", "xb": "Xbox (white)" },
+    "PS5 (volcanic red)": { "ds4": "PS4 (red)", "xb": "Xbox" }
+  };
+  // </pad-colours>
 
   const params = new URLSearchParams(window.location.search);
   const root = document.getElementById('root');
@@ -66,11 +87,16 @@
   }
 
   function skinFor(c, controller, player) {
-    // "auto": each player as they look to everybody, their free colour (a PS5 one) or the
-    // controller they hold; a skin goes through skinPadFor() first. Any other: one for all.
-    let skin = c.skin && c.skin !== 'auto' && c.skin !== 'own' ? c.skin
-      : player && player.look === 'colour' && player.lookColour ? player.lookColour
-      : (CONTROLLER_SKIN[controller] || 'PS5');
+    // "auto": each player as they look to everybody, their free colour on the controller they hold
+    // (the nearest one the PS4 or the Xbox controller comes in), or that controller plain; a skin goes
+    // through skinPadFor() first. A free colour's name: that colour for all, on each one's controller,
+    // as on the game picture. Any other skin's name: that one for all.
+    const shape = CONTROLLER_SHAPE[controller] || 'ds';
+    const chosen = c.skin && c.skin !== 'auto' && c.skin !== 'own' ? c.skin
+      : player && player.look === 'colour' && player.lookColour ? player.lookColour : '';
+    let skin = !chosen ? (CONTROLLER_SKIN[controller] || 'PS5')
+      : !Object.prototype.hasOwnProperty.call(PAD_COLOURS, chosen) ? chosen
+      : shape === 'ds' ? chosen : PAD_COLOURS[chosen][shape];
     if (c.skins && c.skins.length && !c.skins.includes(skin)) skin = CONTROLLER_SKIN[controller] && c.skins.includes(CONTROLLER_SKIN[controller]) ? CONTROLLER_SKIN[controller] : c.skins.includes('PS5') ? 'PS5' : c.skins[0];
     return skin;
   }
@@ -84,10 +110,11 @@
   const SKIN_SHAPE = { 1: 'ds', 2: 'xb', 4: 'ds4' };
   const SKIN_BITS = Object.assign({}, BUTTON, { home: BUTTON.ps });
 
-  function skinPadFor(c, player) {
+  /** kind: draw on this controller instead of the player's own (the console's: 1 DualSense, 4 DualShock 4). */
+  function skinPadFor(c, player, kind) {
     if (!player || player.look !== 'skin' || !/^[0-9a-f]{16}$/.test(player.skin || '')) return null;
     if (c.skin && c.skin !== 'auto' && c.skin !== 'own') return null;
-    return { id: player.skin, shape: SKIN_SHAPE[player.controller] || 'ds' };
+    return { id: player.skin, shape: SKIN_SHAPE[kind || player.controller] || 'ds' };
   }
 
   function setSkinPad(card, want, scale) {
@@ -382,11 +409,12 @@
         card.tags.textContent = '';
         card.tags.append(el('span', 'tag', 'What the game gets'));
         card.padWrap.style.display = '';
-        // The console's controller in the host's look
+        // The console's controller (a DualSense, a DualShock 4) in the host's look; a computer's game: the host's
         const host = (state.players || []).find((p) => p.host) || null;
-        const hostSkin = skinPadFor(c, host);
+        const consoleKind = state.console_shape === 'ds' ? 1 : state.console_shape === 'ds4' ? 4 : 0;
+        const hostSkin = skinPadFor(c, host, consoleKind);
         if (hostSkin) setSkinPad(card, hostSkin, c.scale);
-        else setSkin(card, skinFor(c, host ? host.controller || 1 : 1, host), c.scale);
+        else setSkin(card, skinFor(c, consoleKind || (host ? host.controller || 1 : 1), host), c.scale);
         card.pad = state.combined;
       }
         sendPad(card);

@@ -1410,8 +1410,9 @@ DialogView {
                                 C.ToggleRow {
                                     visible: !!dialog.chosen
                                     iconName: "moon"
-                                    title: qsTr("Guests may sleep it")
-                                    subtitle: qsTr("Console rests when they leave")
+                                    // Only the last friend out is asked (coplay Host::MaySleep())
+                                    title: qsTr("Last one out may rest it")
+                                    subtitle: qsTr("For lending it while you’re out")
                                     checked: !!Chiaki.settings.coplayGuestsMaySleep
                                     onToggled: Chiaki.settings.coplayGuestsMaySleep = checked
                                 }

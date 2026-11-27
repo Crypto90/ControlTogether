@@ -1337,11 +1337,9 @@ QString QmlSettings::coplayAvatarUrl() const
 
 void QmlSettings::coplayChooseAvatar()
 {
-    QString file = QFileDialog::getOpenFileName(QApplication::focusWidget(), tr("Choose Your Picture"),
+    QString file = QFileDialog::getOpenFileName(QApplication::focusWidget(), tr("Choose your picture"),
                                                 QStandardPaths::writableLocation(QStandardPaths::PicturesLocation),
-                                                tr("Images (*.png *.jpg *.jpeg *.webp *.bmp *.gif)"),
-                                                nullptr,
-                                                QFileDialog::DontUseNativeDialog);
+                                                tr("Images (*.png *.jpg *.jpeg *.webp *.bmp *.gif)"));
     if (file.isEmpty())
         return;
     QImageReader reader(file);

@@ -21,6 +21,7 @@ NovaBackground 1.0 NovaBackground.qml
 PadView 1.0 PadView.qml
 SkinPad 1.0 SkinPad.qml
 PlayerPad 1.0 PlayerPad.qml
+PadShape 1.0 PadShape.qml
 PillButton 1.0 PillButton.qml
 PopupCard 1.0 PopupCard.qml
 RadioButton 1.0 RadioButton.qml
@@ -49,5 +50,7 @@ CommandBox 1.0 CommandBox.qml
 DetailLine 1.0 DetailLine.qml
 LogBox 1.0 LogBox.qml
 Spinner 1.0 Spinner.qml
+Toast 1.0 Toast.qml
+PanelFrame 1.0 PanelFrame.qml
 ProgressSteps 1.0 ProgressSteps.qml
 ProgressDialog 1.0 ProgressDialog.qml

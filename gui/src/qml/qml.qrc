@@ -25,6 +25,8 @@
     <file>ChatComposer.qml</file>
     <file>ChatDeleteDialog.qml</file>
     <file>ConfirmDialog.qml</file>
+    <file>SessionStopDialog.qml</file>
+    <file>SessionPinDialog.qml</file>
     <file>RemindDialog.qml</file>
     <file>WeeklyLookNotice.qml</file>
     <file>DialogView.qml</file>
@@ -85,12 +87,12 @@
     <file>connect/ConnectScene.qml</file>
     <file>connect/DotPulse.qml</file>
     <file>StreamHudWindow.qml</file>
-    <file>StreamDisplayPanel.qml</file>
     <file>StreamSettingsWindow.qml</file>
-    <file>DisplayOptions.qml</file>
     <file>controls/PadView.qml</file>
     <file>controls/SkinPad.qml</file>
     <file>controls/PlayerPad.qml</file>
+    <file>controls/PadShape.qml</file>
+    <file>controls/padshapes.js</file>
     <file>controls/Avatar.qml</file>
         <file>controls/FormCard.qml</file>
         <file>controls/SettingsSection.qml</file>
@@ -140,6 +142,8 @@
     <file>controls/DetailLine.qml</file>
     <file>controls/LogBox.qml</file>
     <file>controls/Spinner.qml</file>
+    <file>controls/Toast.qml</file>
+    <file>controls/PanelFrame.qml</file>
     <file>controls/ProgressSteps.qml</file>
     <file>controls/ProgressDialog.qml</file>
   </qresource>

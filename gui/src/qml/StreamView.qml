@@ -24,6 +24,8 @@ Item {
     readonly property var streamWindow: Qt.platform.os === "osx" ? hostWindow : Chiaki.window
     property bool sessionError: false
     property bool sessionLoading: true
+    /** The console was woken first (AutoConnectView): the connecting screen keeps its "Waking it" step. */
+    property bool afterWake: false
     property list<Item> restoreFocusItems
     readonly property bool useSeparateMenuWindow: Chiaki.window.runtimeRendererBackend === 1
     // No picture of the console on this computer in this session: a host who plays on the TV
@@ -31,15 +33,6 @@ Item {
     // the setting behind it may have changed since it started and does not apply to guests.
     readonly property bool pictureOff: !!Chiaki.session && Chiaki.session.pictureOff
     readonly property bool soundOff: !!Chiaki.session && Chiaki.session.soundOff
-    // What leaving asks. A guest only gets to see it where the host lets guests decide about
-    // its console, and is told what it means for the others.
-    readonly property string sleepQuestion: {
-        const s = Chiaki.session;
-        if (!s || !s.coplayGuest)
-            return qsTr("Do you want the Console to go into sleep mode?");
-        const host = (s.coplayPlayers || []).find((p) => p.host);
-        return qsTr("Put %1's console into sleep mode?\nThat ends the session for everybody.").arg(host && host.name ? host.name : qsTr("the host"));
-    }
     /** The same as pictureOff, for handlers that run before that binding has caught up. */
     function sessionPictureOff() {
         return !!Chiaki.session && Chiaki.session.pictureOff;
@@ -181,6 +174,9 @@ Item {
                     view.updateSeparateMenuGeometry();
                     view.grabInput(null);
                 }
+                // Opened again while it slid out: that slide never ends (its hidden() never comes),
+                // and a closing left standing made every later close() do nothing
+                closing = false;
                 open = true;
             }
             view.updateOverlayInteractionActive();
@@ -328,10 +324,12 @@ Item {
                     subtitle: view.sessionError ? view.errorText
                             : controllerOnly ? view.pictureOffText
                             : view.peer.subtitle
+                    // After a wake the waking screen's three steps go on, the first one done
+                    readonly property bool woke: view.afterWake && !guest
                     steps: view.sessionError || controllerOnly ? []
                          : guest ? [view.peer.reach, qsTr("The picture comes")]
-                         : [view.peer.reach, view.pictureOff ? (view.soundOff ? qsTr("Controller only") : qsTr("Picture off")) : qsTr("Starting the picture")]
-                    step: guest || view.sessionConnected ? 1 : 0
+                         : (woke ? [qsTr("Waking it")] : []).concat([view.peer.reach, view.pictureOff ? (view.soundOff ? qsTr("Controller only") : qsTr("Picture off")) : qsTr("Starting the picture")])
+                    step: (woke ? 1 : 0) + (guest || view.sessionConnected ? 1 : 0)
                     note: view.soundOff && !view.pictureOff && !view.sessionError ? qsTr("Sound is switched off for this computer") : ""
                     hints: view.sessionError ? [] : view.connectHints
                     action: !view.sessionError ? "" : guest ? qsTr("Back") : qsTr("Back to your consoles")
@@ -367,13 +365,13 @@ Item {
         return what + friends + "\n" + qsTr("To get picture and sound back, switch off \"Controller only\" under Play Together before you connect.");
     }
 
-    ColumnLayout {
+    // The console shows something Remote Play may not pass on (a video app, a film): what it is
+    // and the way out, in the card of every box. It holds the keys and the controller until then.
+    Item {
         id: cantDisplayMessage
-        anchors.centerIn: parent
+        anchors.fill: parent
         opacity: Chiaki.window.hasVideo && Chiaki.session && Chiaki.session.cantDisplay ? 1.0 : 0.0
         visible: opacity
-        spacing: 30
-
         Behavior on opacity { NumberAnimation { duration: 250 } }
 
         onVisibleChanged: {
@@ -385,214 +383,137 @@ Item {
             }
         }
 
-        Label {
-            Layout.alignment: Qt.AlignCenter
-            text: qsTr("The screen contains content that can't be displayed using Remote Play.")
-        }
+        Rectangle {
+            anchors.centerIn: parent
+            width: Math.min(460, parent.width - 32)
+            height: cantColumn.implicitHeight + 48
+            radius: 22
+            gradient: Gradient {
+                GradientStop { position: 0; color: "#231d45" }
+                GradientStop { position: 1; color: "#17132f" }
+            }
+            border.width: 1
+            border.color: Qt.rgba(1, 1, 1, 0.11)
 
-        Button {
-            id: goToHomeButton
-            Layout.alignment: Qt.AlignCenter
-            Layout.preferredHeight: 60
-            text: qsTr("Go to Home Screen")
-            Material.background: activeFocus ? parent.Material.accent : undefined
-            Material.roundedScale: Material.SmallScale
-            onClicked: Chiaki.sessionGoHome()
-            Keys.onReturnPressed: clicked()
-            Keys.onEscapePressed: clicked()
+            Column {
+                id: cantColumn
+                x: 24
+                y: 24
+                width: parent.width - 48
+                spacing: 14
+
+                Row {
+                    spacing: 14
+                    width: parent.width
+
+                    Rectangle {
+                        width: 46
+                        height: 46
+                        radius: 15
+                        color: Qt.rgba(245 / 255, 185 / 255, 66 / 255, 0.14)
+                        border.width: 1
+                        border.color: Qt.rgba(245 / 255, 185 / 255, 66 / 255, 0.38)
+
+                        C.Icon {
+                            anchors.centerIn: parent
+                            size: 22
+                            iconName: "shield"
+                            color: C.Theme.wait
+                        }
+                    }
+
+                    Column {
+                        width: parent.width - 60
+                        spacing: 3
+                        anchors.verticalCenter: parent.verticalCenter
+
+                        Text {
+                            width: parent.width
+                            text: qsTr("Remote Play").toUpperCase()
+                            color: C.Theme.wait
+                            font.pixelSize: 11
+                            font.weight: Font.ExtraBold
+                            font.letterSpacing: 1.4
+                        }
+                        Text {
+                            width: parent.width
+                            text: qsTr("This can’t be shown here")
+                            wrapMode: Text.WordWrap
+                            color: C.Theme.text
+                            font.pixelSize: 19
+                            font.weight: Font.ExtraBold
+                        }
+                    }
+                }
+
+                Text {
+                    width: parent.width
+                    text: qsTr("The console shows something protected, such as a video app or a film, which Remote Play does not pass on. Go to its home screen to play on.")
+                    wrapMode: Text.WordWrap
+                    lineHeight: 1.3
+                    color: C.Theme.textSoft
+                    font.pixelSize: 15
+                }
+
+                C.PillButton {
+                    id: goToHomeButton
+                    anchors.right: parent.right
+                    kind: "primary"
+                    iconName: "home"
+                    text: qsTr("Go to the home screen")
+                    onClicked: Chiaki.sessionGoHome()
+                    Keys.onReturnPressed: clicked()
+                    Keys.onEscapePressed: clicked()
+                }
+            }
         }
     }
 
-    RoundButton {
+    // The connection loses packets now (over Settings › Network's limit): a note in the corner
+    Rectangle {
         anchors {
             right: parent.right
             top: parent.top
-            margins: 40
+            margins: 24
         }
-        icon.source: "qrc:/icons/discover-off-24px.svg"
-        icon.width: 50
-        icon.height: 50
-        padding: 20
-        checked: true
-        opacity: networkIndicatorTimer.running ? 0.7 : 0.0
+        height: 40
+        width: lossRow.implicitWidth + 32
+        radius: 20
+        color: Qt.rgba(14 / 255, 11 / 255, 30 / 255, 0.88)
+        border.width: 1
+        border.color: Qt.rgba(245 / 255, 185 / 255, 66 / 255, 0.55)
+        opacity: networkIndicatorTimer.running ? 1.0 : 0.0
         visible: opacity
-        Material.background: Material.accent
+        Accessible.role: Accessible.StaticText
+        Accessible.name: lossText.text
 
         Behavior on opacity { NumberAnimation { duration: 400 } }
+
+        Row {
+            id: lossRow
+            anchors.centerIn: parent
+            spacing: 8
+
+            C.Icon {
+                anchors.verticalCenter: parent.verticalCenter
+                size: 16
+                iconName: "wifi"
+                color: C.Theme.wait
+            }
+            Text {
+                id: lossText
+                anchors.verticalCenter: parent.verticalCenter
+                text: qsTr("Weak connection")
+                color: "#fde4a8"
+                font.pixelSize: 14
+                font.bold: true
+            }
+        }
 
         Timer {
             id: networkIndicatorTimer
             running: Chiaki.session?.averagePacketLoss > (Chiaki.settings.wifiDroppedNotif * 0.01)
             interval: 400
-        }
-    }
-
-    Component {
-        id: streamStatsContent
-        Item {
-            id: streamStatsContentRoot
-            anchors.fill: parent
-            ColumnLayout {
-                anchors {
-                    right: parent.right
-                    verticalCenter: parent.verticalCenter
-                    rightMargin: 5
-                }
-
-                Label {
-                    Layout.alignment: Qt.AlignRight
-                    text: "Mbps"
-                    font.pixelSize: 18
-                    visible: Chiaki.session ? true : false
-
-                    Label {
-                        anchors {
-                            right: parent.left
-                            baseline: parent.baseline
-                            rightMargin: 5
-                        }
-                        text: parent.visible ? Chiaki.session.measuredBitrate.toFixed(1) : ""
-                        color: Material.accent
-                        font.bold: true
-                        font.pixelSize: 28
-                    }
-                }
-
-                // Which picture the host sends (a host that offers a choice says so), as on the page
-                Label {
-                    id: hostPictureStat
-                    readonly property var picture: Chiaki.session && Chiaki.session.coplayGuest ? Chiaki.session.coplayPicture : ({})
-                    readonly property var format: picture.step === "smaller" ? picture.smaller : picture.original
-                    Layout.alignment: Qt.AlignRight
-                    visible: !!picture.step
-                    text: picture.step === "smaller" ? qsTr("smaller picture") : qsTr("original picture")
-                    font.pixelSize: 15
-
-                    Label {
-                        anchors {
-                            right: parent.left
-                            baseline: parent.baseline
-                            rightMargin: 5
-                        }
-                        text: hostPictureStat.format && hostPictureStat.format.height ? hostPictureStat.format.height + "p" : "–"
-                        font.bold: true
-                        color: "#90caf9"
-                        font.pixelSize: 18
-                    }
-                }
-
-                Label {
-                    Layout.alignment: Qt.AlignRight
-                    text: qsTr("queue depth avg")
-                    font.pixelSize: 15
-                    opacity: Chiaki.session ? 1 : 0
-                    visible: opacity > 0
-
-                    Behavior on opacity { NumberAnimation { duration: 250 } }
-
-                    Label {
-                        anchors {
-                            right: parent.left
-                            baseline: parent.baseline
-                            rightMargin: 5
-                        }
-                        text: parent.visible ? Chiaki.window.queueDepthAverage.toFixed(1) : ""
-                        font.bold: true
-                        color: "#90caf9"
-                        font.pixelSize: 18
-                    }
-                }
-
-                Label {
-                    Layout.alignment: Qt.AlignRight
-                    text: qsTr("pending frame age")
-                    font.pixelSize: 15
-                    opacity: Chiaki.session ? 1 : 0
-                    visible: opacity > 0
-
-                    Behavior on opacity { NumberAnimation { duration: 250 } }
-
-                    Label {
-                        anchors {
-                            right: parent.left
-                            baseline: parent.baseline
-                            rightMargin: 5
-                        }
-                        text: parent.visible ? qsTr("%1 ms").arg((Chiaki.window.pendingFrameAge * 1000.0).toFixed(0)) : ""
-                        font.bold: true
-                        color: "#90caf9"
-                        font.pixelSize: 18
-                    }
-                }
-
-                Label {
-                    Layout.alignment: Qt.AlignRight
-                    id: statsPacketLossLabel
-                    text: qsTr("packet loss")
-                    font.pixelSize: 15
-                    opacity: Chiaki.session ? 1 : 0
-                    visible: opacity > 0
-
-                    Behavior on opacity { NumberAnimation { duration: 250 } }
-
-                    Label {
-                        anchors {
-                            right: parent.left
-                            baseline: parent.baseline
-                            rightMargin: 5
-                        }
-                        text: parent.visible ? "%1<font size=\"1\">%</font>".arg((((Chiaki.session && isFinite(Chiaki.session.averagePacketLoss)) ? Chiaki.session.averagePacketLoss : 0) * 100).toFixed(1)) : ""
-                        font.bold: true
-                        color: "#ef9a9a"
-                        font.pixelSize: 18
-                    }
-                }
-
-                Label {
-                    Layout.alignment: Qt.AlignRight
-                    text: qsTr("dropped frames")
-                    font.pixelSize: 15
-                    opacity: Chiaki.session ? 1 : 0
-                    visible: opacity > 0
-
-                    Behavior on opacity { NumberAnimation { duration: 250 } }
-
-                    Label {
-                        id: statsDroppedFramesLabel
-                        anchors {
-                            right: parent.left
-                            baseline: parent.baseline
-                            rightMargin: 5
-                        }
-                        text: parent.visible ? Chiaki.window.droppedFrames : ""
-                        color: "#ef9a9a"
-                        font.bold: true
-                        font.pixelSize: 18
-                    }
-                }
-
-                Label {
-                    Layout.alignment: Qt.AlignRight
-                    text: qsTr("lost frames")
-                    font.pixelSize: 15
-                    opacity: Chiaki.session ? 1 : 0
-                    visible: opacity > 0
-
-                    Behavior on opacity { NumberAnimation { duration: 250 } }
-
-                    Label {
-                        anchors {
-                            right: parent.left
-                            baseline: parent.baseline
-                            rightMargin: 5
-                        }
-                        text: parent.visible ? ((Chiaki.session && isFinite(Chiaki.session.framesLost)) ? Chiaki.session.framesLost : 0) : ""
-                        color: "#ef9a9a"
-                        font.bold: true
-                        font.pixelSize: 18
-                    }
-                }
-            }
         }
     }
 
@@ -617,7 +538,7 @@ Item {
             }
             onDisplayPanelRequested: {
                 menuController.close();
-                displayPanel.open = true;
+                settingsWindow.page = "overlays";
             }
             onChatRequested: {
                 menuController.close();
@@ -708,7 +629,9 @@ Item {
                     scene: Chiaki.scenes ? Chiaki.scenes.current : ""
                     interactive: view.lobbyTakesInput
                     viewers: view.scenesWatched
-                    note: view.talkOnly && fills ? qsTr("No game is shared · %1 opens the stream menu").arg(view.menuKeys) : ""
+                    note: !view.talkOnly || !fills ? ""
+                        : view.scenesWatched ? qsTr("Your viewers see this too · %1 opens the stream menu, other scenes are in it").arg(view.menuKeys)
+                        : qsTr("No game is shared · %1 opens the stream menu").arg(view.menuKeys)
                     enabled: interactive
                 }
             }
@@ -933,13 +856,14 @@ Item {
         }
     }
 
-    // While a scene is up, the streamer sees which one and how to get back to the game. In Just
-    // talk without viewers the lobby says it for a moment itself; the other scenes say the way back.
+    // While a scene is up, the streamer sees which one and how to get back to the game. Just
+    // talk's lobby says it for a moment itself (its note), not over its head the whole time; the
+    // other scenes say the way back.
     Rectangle {
         // Not over the stream menu, whose Scenes button says it there
         visible: ((liveOverlayLoader.active && liveOverlayLoader.sceneUp) || view.localSceneUp)
                  && !menuController.open && !menuController.closing
-                 && (!view.talkOnly || view.scenesWatched || (!!Chiaki.scenes && Chiaki.scenes.current !== "lobby"))
+                 && (!view.talkOnly || (!!Chiaki.scenes && Chiaki.scenes.current !== "lobby"))
         anchors.horizontalCenter: parent.horizontalCenter
         y: 16
         height: 40
@@ -1055,15 +979,10 @@ Item {
     StreamSettingsWindow {
         id: settingsWindow
         view: view
-    }
-
-    // The display options, opened from the stream menu
-    StreamDisplayPanel {
-        id: displayPanel
-        view: view
         onArrangeRequested: view.hud.editing = true
     }
 
+    // The display options, opened from the stream menu
     // The connection was lost and the app is getting it back by itself (Chiaki.reconnecting).
     // A window of its own like the webcams, so that it shows with every renderer. It leaves
     // the keyboard and the controller to the game; the stream menu's close button ends the
@@ -1154,7 +1073,7 @@ Item {
         onMainViewRequested: root.showMainView()
         onDisplayPanelRequested: {
             menuController.close();
-            displayPanel.open = true;
+            settingsWindow.page = "overlays";
         }
         onChatRequested: {
             menuController.close();
@@ -1188,17 +1107,12 @@ Item {
         }
     }
 
-    Popup {
+    // Ending the session with a console: rest mode or left on (SessionStopDialog)
+    SessionStopDialog {
         id: sessionStopDialog
-        property int closeAction: 0
-        parent: Overlay.overlay
-        x: Math.round((root.width - width) / 2)
-        y: Math.round((root.height - height) / 2)
-        modal: true
-        padding: 30
         onAboutToShow: {
-            closeAction = 0;
             sessionStopDialogActive = true;
+            view.grabInput(null);
             view.updateOverlayInteractionActive();
         }
         onClosed: {
@@ -1206,184 +1120,59 @@ Item {
             sessionStopDialogActive = false;
             view.updateOverlayInteractionActive();
             if (closeAction)
-                Chiaki.stopSession(closeAction == 1);
-        }
-
-        ColumnLayout {
-            Label {
-                Layout.alignment: Qt.AlignCenter
-                text: qsTr("Disconnect Session")
-                font.bold: true
-                font.pixelSize: 24
-            }
-
-            Label {
-                Layout.topMargin: 10
-                Layout.alignment: Qt.AlignCenter
-                horizontalAlignment: Text.AlignHCenter
-                text: view.sleepQuestion
-                font.pixelSize: 20
-            }
-
-            RowLayout {
-                Layout.topMargin: 30
-                Layout.alignment: Qt.AlignCenter
-                spacing: 30
-
-                Button {
-                    id: sleepButton
-                    Layout.preferredWidth: 200
-                    Layout.minimumHeight: 80
-                    Layout.maximumHeight: 80
-                    text: qsTr("Sleep")
-                    font.pixelSize: 24
-                    Material.roundedScale: Material.SmallScale
-                    Material.background: activeFocus ? parent.Material.accent : undefined
-                    KeyNavigation.right: noButton
-                    Keys.onReturnPressed: clicked()
-                    Keys.onEscapePressed: sessionStopDialog.close()
-                    onVisibleChanged: if (visible) view.grabInput(sleepButton)
-                    onClicked: {
-                        sessionStopDialog.closeAction = 1;
-                        sessionStopDialog.close();
-                    }
-                }
-
-                Button {
-                    id: noButton
-                    Layout.preferredWidth: 200
-                    Layout.minimumHeight: 80
-                    Layout.maximumHeight: 80
-                    text: qsTr("No")
-                    font.pixelSize: 24
-                    Material.roundedScale: Material.SmallScale
-                    Material.background: activeFocus ? parent.Material.accent : undefined
-                    KeyNavigation.left: sleepButton
-                    Keys.onReturnPressed: clicked()
-                    Keys.onEscapePressed: sessionStopDialog.close()
-                    onClicked: {
-                        sessionStopDialog.closeAction = 2;
-                        sessionStopDialog.close();
-                    }
-                }
-            }
+                Chiaki.stopSession(closeAction === 1);
         }
     }
 
+    // The same question where the menu has a window of its own (OpenGL): a window over the game
+    // picture, as the menu's, with the box in it
     Window {
         id: separateSessionStopWindow
-        property int closeAction: 0
-        readonly property int dialogWidth: 700
-        readonly property int dialogHeight: 260
         visible: false
         flags: Qt.Dialog | Qt.FramelessWindowHint
         color: "transparent"
         transientParent: view.streamWindow
         modality: Qt.ApplicationModal
-        x: separateDialogX
-        y: separateDialogY
-        width: dialogWidth
-        height: dialogHeight
 
         onVisibleChanged: {
             if (visible) {
-                closeAction = 0;
-                view.updateSeparateDialogGeometry(width, height);
+                const topLeft = view.mapToGlobal(0, 0);
+                x = Math.round(topLeft.x);
+                y = Math.round(topLeft.y);
+                width = Math.round(view.width);
+                height = Math.round(view.height);
                 requestActivate();
-                view.grabInput(separateSleepButton);
+                view.grabInput(null);
+                separateStopDialog.open();
             } else {
-                view.releaseInput();
-                if (closeAction)
-                    Chiaki.stopSession(closeAction === 1);
+                // Closed from outside (the session ended): no answer
+                if (separateStopDialog.opened)
+                    separateStopDialog.close();
             }
             view.updateOverlayInteractionActive();
         }
 
-        Rectangle {
-            anchors.fill: parent
-            radius: 12
-            color: Material.background
-            border.color: "#666666"
-            border.width: 1
-        }
-
-        ColumnLayout {
-            anchors.centerIn: parent
-
-            Label {
-                Layout.alignment: Qt.AlignCenter
-                text: qsTr("Disconnect Session")
-                font.bold: true
-                font.pixelSize: 24
-            }
-
-            Label {
-                Layout.topMargin: 10
-                Layout.alignment: Qt.AlignCenter
-                horizontalAlignment: Text.AlignHCenter
-                text: view.sleepQuestion
-                font.pixelSize: 20
-            }
-
-            RowLayout {
-                Layout.topMargin: 30
-                Layout.alignment: Qt.AlignCenter
-                spacing: 30
-
-                Button {
-                    id: separateSleepButton
-                    Layout.preferredWidth: 200
-                    Layout.minimumHeight: 80
-                    Layout.maximumHeight: 80
-                    text: qsTr("Sleep")
-                    font.pixelSize: 24
-                    Material.roundedScale: Material.SmallScale
-                    Material.background: activeFocus ? parent.Material.accent : undefined
-                    KeyNavigation.right: separateNoButton
-                    Keys.onReturnPressed: clicked()
-                    Keys.onEscapePressed: separateSessionStopWindow.visible = false
-                    onClicked: {
-                        separateSessionStopWindow.closeAction = 1;
-                        separateSessionStopWindow.visible = false;
-                    }
-                }
-
-                Button {
-                    id: separateNoButton
-                    Layout.preferredWidth: 200
-                    Layout.minimumHeight: 80
-                    Layout.maximumHeight: 80
-                    text: qsTr("No")
-                    font.pixelSize: 24
-                    Material.roundedScale: Material.SmallScale
-                    Material.background: activeFocus ? parent.Material.accent : undefined
-                    KeyNavigation.left: separateSleepButton
-                    Keys.onReturnPressed: clicked()
-                    Keys.onEscapePressed: separateSessionStopWindow.visible = false
-                    onClicked: {
-                        separateSessionStopWindow.closeAction = 2;
-                        separateSessionStopWindow.visible = false;
-                    }
-                }
+        SessionStopDialog {
+            id: separateStopDialog
+            onClosed: {
+                const action = closeAction;
+                closeAction = 0;
+                separateSessionStopWindow.visible = false;
+                view.releaseInput();
+                view.updateOverlayInteractionActive();
+                if (action)
+                    Chiaki.stopSession(action === 1);
             }
         }
     }
 
-    Dialog {
+    // The console asks for the user's passcode (SessionPinDialog), over the game
+    SessionPinDialog {
         id: sessionPinDialog
-        parent: Overlay.overlay
-        x: Math.round((root.width - width) / 2)
-        y: Math.round((root.height - height) / 2)
-        title: qsTr("Console Login PIN")
-        modal: true
-        closePolicy: Popup.NoAutoClose
-        standardButtons: Dialog.Ok | Dialog.Cancel
+        consoleName: Chiaki.session && Chiaki.session.nickname ? Chiaki.session.nickname : ""
         onAboutToShow: {
-            standardButton(Dialog.Ok).enabled = Qt.binding(function() {
-                return pinField.acceptableInput;
-            });
-            view.grabInput(pinField);
             sessionPinDialogActive = true;
+            view.grabInput(null);
             view.updateOverlayInteractionActive();
         }
         onClosed: {
@@ -1391,104 +1180,44 @@ Item {
             sessionPinDialogActive = false;
             view.updateOverlayInteractionActive();
         }
-        onAccepted: Chiaki.enterPin(pinField.text)
-        onRejected: Chiaki.stopSession(false)
-        Material.roundedScale: Material.MediumScale
-
-        TextField {
-            id: pinField
-            echoMode: Chiaki.settings.streamerMode ? TextInput.Password : TextInput.Normal
-            implicitWidth: 200
-            validator: RegularExpressionValidator { regularExpression: /[0-9]{4}/ }
-            Keys.onReturnPressed: {
-                if(sessionPinDialog.standardButton(Dialog.Ok).enabled)
-                    sessionPinDialog.standardButton(Dialog.Ok).clicked()
-            }
-        }
+        onPinEntered: (pin) => Chiaki.enterPin(pin)
+        onCancelled: Chiaki.stopSession(false)
     }
 
+    // The same where the menu has a window of its own (OpenGL): a window over the game picture
     Window {
         id: separateSessionPinWindow
-        readonly property int dialogWidth: 360
-        readonly property int dialogHeight: 220
         visible: false
         flags: Qt.Dialog | Qt.FramelessWindowHint
         color: "transparent"
         transientParent: view.streamWindow
         modality: Qt.ApplicationModal
-        x: separateDialogX
-        y: separateDialogY
-        width: dialogWidth
-        height: dialogHeight
 
         onVisibleChanged: {
             if (visible) {
-                separatePinField.text = "";
-                view.updateSeparateDialogGeometry(width, height);
+                const topLeft = view.mapToGlobal(0, 0);
+                x = Math.round(topLeft.x);
+                y = Math.round(topLeft.y);
+                width = Math.round(view.width);
+                height = Math.round(view.height);
                 requestActivate();
-                view.grabInput(separatePinField);
-            } else {
-                view.releaseInput();
+                view.grabInput(null);
+                separatePinDialog.open();
+            } else if (separatePinDialog.opened) {
+                separatePinDialog.close();
             }
             view.updateOverlayInteractionActive();
         }
 
-        Rectangle {
-            anchors.fill: parent
-            radius: 12
-            color: Material.background
-            border.color: "#666666"
-            border.width: 1
-        }
-
-        ColumnLayout {
-            anchors {
-                fill: parent
-                margins: 24
-            }
-
-            Label {
-                Layout.alignment: Qt.AlignCenter
-                text: qsTr("Console Login PIN")
-                font.bold: true
-                font.pixelSize: 24
-            }
-
-            TextField {
-                id: separatePinField
-                Layout.topMargin: 20
-                Layout.fillWidth: true
-                echoMode: Chiaki.settings.streamerMode ? TextInput.Password : TextInput.Normal
-                validator: RegularExpressionValidator { regularExpression: /[0-9]{4}/ }
-                Keys.onReturnPressed: if (acceptableInput) separatePinOkButton.clicked()
-                Keys.onEscapePressed: separateSessionPinWindow.visible = false
-            }
-
-            RowLayout {
-                Layout.topMargin: 20
-                Layout.alignment: Qt.AlignRight
-                spacing: 16
-
-                Button {
-                    text: qsTr("Cancel")
-                    Keys.onReturnPressed: clicked()
-                    onClicked: {
-                        separateSessionPinWindow.visible = false;
-                        Chiaki.stopSession(false);
-                    }
-                }
-
-                Button {
-                    id: separatePinOkButton
-                    text: qsTr("OK")
-                    enabled: separatePinField.acceptableInput
-                    Keys.onReturnPressed: clicked()
-                    onClicked: {
-                        const pin = separatePinField.text;
-                        separateSessionPinWindow.visible = false;
-                        Chiaki.enterPin(pin);
-                    }
-                }
+        SessionPinDialog {
+            id: separatePinDialog
+            consoleName: sessionPinDialog.consoleName
+            onPinEntered: (pin) => Chiaki.enterPin(pin)
+            onCancelled: Chiaki.stopSession(false)
+            onClosed: {
+                separateSessionPinWindow.visible = false;
+                view.releaseInput();
+                view.updateOverlayInteractionActive();
             }
         }
     }

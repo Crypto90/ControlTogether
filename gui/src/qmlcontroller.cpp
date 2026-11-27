@@ -106,6 +106,11 @@ bool QmlController::isPS() const
     return controller->IsPS();
 }
 
+int QmlController::kind() const
+{
+    return controller->CoPlayKind();
+}
+
 QString QmlController::name() const
 {
     return controller->GetType().trimmed();

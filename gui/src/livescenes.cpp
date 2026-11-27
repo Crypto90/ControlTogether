@@ -46,7 +46,10 @@ struct Key
 
 // The build's page (PSRPT_PAGE_URL in CMakeLists.txt)
 const char kDefaultPage[] = PSRPT_PAGE_URL;
-const char kAppPage[] = "https://github.com/Crypto90/PSRemotePlayTogether";
+// Where a viewer gets the app: the project's website, at its download (it picks the viewer's system)
+const char kAppPage[] = "https://psremoteplaytogether.gamernova.net/#download";
+// What the scene shows of it, to type in: the site itself, without the part after the "#"
+const char kAppPageShown[] = "psremoteplaytogether.gamernova.net";
 
 qint64 NowMs()
 {
@@ -583,7 +586,7 @@ QString LiveScenes::exportObs()
 
 	const QString start = QDir(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).filePath(QStringLiteral("PSRemotePlayTogether OBS.json"));
 	const QString file = QFileDialog::getSaveFileName(QApplication::focusWidget(), tr("Save the OBS layout"), start,
-		tr("OBS scene collection (*.json)"), nullptr, QFileDialog::DontUseNativeDialog);
+		tr("OBS scene collection (*.json)"));
 	if(file.isEmpty())
 		return QString();
 	QSaveFile out(file);
@@ -900,7 +903,7 @@ void LiveScenes::Refresh()
 	d["joinUrl"] = join_url;
 	// The app's name in the corner: a supporter may hide it
 	d["showBrand"] = map.value("show_brand").toBool() || !supporter::Valid(settings->GetSupporterKey());
-	d["joinShown"] = ShownUrl(join_url);
+	d["joinShown"] = join_url == QLatin1String(kAppPage) ? QString::fromLatin1(kAppPageShown) : ShownUrl(join_url);
 	BuildQr(join_url);
 	d["qrRows"] = qr_rows;
 
@@ -1024,8 +1027,8 @@ void LiveScenes::chooseMusicFiles(const QString &scene)
 {
 	if(!SceneMusic::HasMusic(scene))
 		return;
-	const QStringList files = QFileDialog::getOpenFileNames(QApplication::focusWidget(), tr("Music for this scene"), QString(),
-		tr("Music (*.mp3 *.ogg *.opus *.flac *.wav)"), nullptr, QFileDialog::DontUseNativeDialog);
+	const QStringList files = QFileDialog::getOpenFileNames(QApplication::focusWidget(), tr("Choose music for this scene"), QString(),
+		tr("Music (*.mp3 *.ogg *.opus *.flac *.wav)"));
 	if(files.isEmpty())
 		return;
 	const QString key = QStringLiteral("music_%1_files").arg(scene);

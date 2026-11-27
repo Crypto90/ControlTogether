@@ -252,8 +252,8 @@ void LiveAlerts::Store(const QString &key, const QVariant &value)
 
 void LiveAlerts::chooseSoundFile(const QString &kind)
 {
-	const QString file = QFileDialog::getOpenFileName(QApplication::focusWidget(), tr("A sound for this alert"), QString(),
-		tr("Sounds (*.wav *.flac *.mp3 *.ogg *.opus)"), nullptr, QFileDialog::DontUseNativeDialog);
+	const QString file = QFileDialog::getOpenFileName(QApplication::focusWidget(), tr("Choose a sound for this alert"), QString(),
+		tr("Sounds (*.wav *.flac *.mp3 *.ogg *.opus)"));
 	if(!file.isEmpty())
 		setSound(kind, file);
 }

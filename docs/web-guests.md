@@ -52,7 +52,7 @@ server only helps the two find each other.
 | Player pictures | shown, and a browser guest can choose one of its own |
 | The display on the game picture, the stream menu, chat, options | the app's, see below |
 | Controller only (no picture and sound) | yes, like in the app |
-| Putting the console to sleep when leaving | asked like in the app, where the host has allowed it for guests, unless General → Closing the stream says Leave it on; the controller answers it too |
+| Putting the console to rest when leaving | asked like in the app, in the same box (**Rest mode**, **Leave it on**; the ×, Escape and Circle stay), where the host lets the last one out decide and nobody else is left, unless General → Closing the stream says Leave it on; the controller answers it too |
 | Public rooms | the list, searched and filtered like in the app, on the page opened without an invite |
 | Waiting at the door | yes, when the host lets each player in: as in the app, the room's card says "Knocking…", the rest of the page stays to look around, and Cancel stops it, also while the browser still asks for the microphone |
 | Touchpad, motion sensors, adaptive triggers, light bar | with a DualSense the browser opens directly (WebHID: Chrome and Edge); new and little tested |
@@ -131,8 +131,8 @@ app, piece by piece, from the app's own sources:
 - **The chat** (`StreamChatPanel.qml` with `RoomChat.qml`; messages and emoji
   as `ChatBubble.qml` and `EmojiPicker.qml` draw them, the same as in the
   friends' chats) and **the options**
-  (`StreamDisplayPanel.qml`, the "On the game picture" card of
-  `DisplayOptions.qml`), opened from the stream menu.
+  (the "On your game picture" part of `settings/OverlaysPage.qml`, which the
+  stream menu's Overlays › Options… opens in `StreamSettingsWindow.qml`).
 
 What differs, on purpose: the menu has no quality of the renderer and no
 microphone of the console (the console's microphone a guest does not have in

@@ -1140,8 +1140,8 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 		}
 		case PacketType::Bye:
 		{
-			// Only what this host allowed and told the guest it may ask for
-			bool sleep = config.guests_may_sleep && g.confirmed && size >= 1
+			// Only what this host allowed and told the guest it may ask for: the last one out
+			bool sleep = MaySleep(g) && size >= 1
 				&& payload[0] == static_cast<uint8_t>(ByeReason::Sleep);
 			if(sleep && !d.sleep_requested)
 			{
@@ -1506,7 +1506,7 @@ void Host::SendState(Guest &g, uint64_t now_ms)
 		Participant p;
 		p.slot = other.slot;
 		p.flags = static_cast<uint8_t>((other.can_control ? kParticipantCanControl : 0) | (other.in_control ? kParticipantInControl : 0)
-			| (config.guests_may_sleep ? kParticipantMaySleep : 0) | (other.key_mouse_allowed ? kParticipantKeyMouse : 0)
+			| (MaySleep(other) ? kParticipantMaySleep : 0) | (other.key_mouse_allowed ? kParticipantKeyMouse : 0)
 			| (config.guests_may_wake ? kParticipantMayWake : 0) | (other.browser ? kParticipantWeb : 0)
 			| (other.supporter ? kParticipantSupporter : 0));
 		p.name = other.name;
@@ -2175,6 +2175,20 @@ void Host::SetGuestsMayWake(bool allowed)
 	config.guests_may_wake = allowed;
 	state_seq++;
 	BroadcastState(NowMs());
+}
+
+size_t Host::AdmittedGuests() const
+{
+	size_t n = 0;
+	for(const auto &entry : guests)
+		if(entry.second->confirmed)
+			n++;
+	return n;
+}
+
+bool Host::MaySleep(const Guest &g) const
+{
+	return config.guests_may_sleep && g.confirmed && AdmittedGuests() == 1;
 }
 
 void Host::SetGuestsMaySleep(bool allowed)

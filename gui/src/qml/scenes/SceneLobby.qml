@@ -298,18 +298,18 @@ Item {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.leftMargin: lobby.compact ? 40 : 72
-        anchors.rightMargin: lobby.compact ? 40 : 72
-        anchors.topMargin: lobby.compact ? 32 : 52
-        anchors.bottomMargin: lobby.compact ? 32 : 52
-        spacing: lobby.compact ? 24 : 32
+        anchors.leftMargin: lobby.compact ? 32 : 56
+        anchors.rightMargin: lobby.compact ? 32 : 56
+        anchors.topMargin: lobby.compact ? 24 : 36
+        anchors.bottomMargin: lobby.compact ? 24 : 36
+        spacing: lobby.compact ? 18 : 24
 
         // ------------------------------------------------------------ the head
 
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: headRow.implicitHeight + (lobby.compact ? 28 : 40)
-            radius: lobby.compact ? 22 : 28
+            Layout.preferredHeight: headRow.implicitHeight + (lobby.compact ? 24 : 28)
+            radius: lobby.compact ? 20 : 24
             color: scene.a(scene.panel, 0.9)
             border.width: 1
             border.color: Qt.rgba(1, 1, 1, 0.10)
@@ -319,10 +319,10 @@ Item {
                 /** The icon, the titles and who is in the voice chat; the switch beside them or below. */
                 readonly property int firstLine: (brandIcon.visible ? 1 : 0) + 1 + (voicePill.visible ? 1 : 0)
                 anchors.fill: parent
-                anchors.leftMargin: lobby.compact ? 20 : 28
-                anchors.rightMargin: lobby.compact ? 16 : 22
-                anchors.topMargin: lobby.compact ? 14 : 20
-                anchors.bottomMargin: lobby.compact ? 14 : 20
+                anchors.leftMargin: lobby.compact ? 18 : 24
+                anchors.rightMargin: lobby.compact ? 14 : 18
+                anchors.topMargin: lobby.compact ? 12 : 14
+                anchors.bottomMargin: lobby.compact ? 12 : 14
                 columns: lobby.narrow ? firstLine : firstLine + 1
                 columnSpacing: lobby.compact ? 16 : 22
                 rowSpacing: 14
@@ -330,7 +330,7 @@ Item {
                 Image {
                     id: brandIcon
                     visible: scene.d.showBrand !== false
-                    Layout.preferredWidth: lobby.compact ? 44 : 56
+                    Layout.preferredWidth: lobby.compact ? 40 : 50
                     Layout.preferredHeight: Layout.preferredWidth
                     sourceSize: Qt.size(112, 112)
                     source: "qrc:/icons/ui/app-icon.svg"
@@ -344,7 +344,7 @@ Item {
                     T {
                         Layout.fillWidth: true
                         text: scene.heading(scene.texts.lobby_title)
-                        font.pixelSize: (lobby.compact ? 32 : 40) * scene.faceSize
+                        font.pixelSize: (lobby.compact ? 30 : 36) * scene.faceSize
                         font.weight: scene.faceOn ? scene.face.weight : Font.ExtraBold
                         font.family: scene.faceOn ? scene.face.family : scene.family
                         font.letterSpacing: scene.faceOn ? scene.face.tracking : 0
@@ -355,7 +355,7 @@ Item {
                         visible: text.length > 0
                         text: [scene.d.roomTitle || "", scene.texts.lobby_line || ""].filter((x) => x).join(" · ")
                         color: scene.soft
-                        font.pixelSize: lobby.compact ? 18 : 22
+                        font.pixelSize: lobby.compact ? 17 : 20
                         font.weight: Font.DemiBold
                     }
                 }
@@ -364,8 +364,8 @@ Item {
                 Rectangle {
                     id: voicePill
                     visible: (scene.d.inVoice || 0) > 0
-                    Layout.preferredHeight: lobby.compact ? 42 : 52
-                    Layout.preferredWidth: voiceRow.implicitWidth + (lobby.compact ? 32 : 44)
+                    Layout.preferredHeight: lobby.compact ? 40 : 46
+                    Layout.preferredWidth: voiceRow.implicitWidth + (lobby.compact ? 30 : 38)
                     radius: height / 2
                     color: Qt.rgba(52 / 255, 211 / 255, 153 / 255, 0.12)
                     border.width: 1
@@ -388,7 +388,7 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             text: qsTr("%1 in voice chat").arg(scene.d.inVoice || 0)
                             color: "#d7fbe9"
-                            font.pixelSize: lobby.compact ? 18 : 22
+                            font.pixelSize: lobby.compact ? 17 : 20
                         }
                     }
                 }
@@ -402,7 +402,7 @@ Item {
 
                     Rectangle {
                         Layout.alignment: lobby.narrow ? Qt.AlignLeft : Qt.AlignRight
-                        Layout.preferredHeight: lobby.compact ? 46 : 54
+                        Layout.preferredHeight: lobby.compact ? 44 : 48
                         Layout.preferredWidth: choiceRow.implicitWidth + 8
                         radius: height / 2
                         color: scene.a(scene.shade, 0.7)
@@ -424,7 +424,7 @@ Item {
                                     readonly property bool chosen: lobby.layoutMode === modelData.id
                                     readonly property bool outlined: lobby.navShown && lobby.navChoice === index
                                     readonly property color inkHere: chosen ? scene.ink : (choiceMouse.containsMouse ? scene.inkSoft : scene.soft)
-                                    height: lobby.compact ? 38 : 46
+                                    height: lobby.compact ? 36 : 40
                                     width: choiceLine.implicitWidth + (lobby.compact ? 28 : 36)
                                     radius: height / 2
                                     color: chosen ? scene.a(scene.accentDeep, choiceMouse.pressed ? 0.75 : 0.95)
@@ -508,7 +508,7 @@ Item {
                         Layout.maximumWidth: lobby.narrow ? lobby.width - 140 : lobby.width * 0.42
                         visible: !lobby.compact || lobby.height > 640
                         color: scene.dim
-                        font.pixelSize: lobby.compact ? 15 : 17
+                        font.pixelSize: lobby.compact ? 15 : 16
                         font.weight: Font.DemiBold
                         horizontalAlignment: lobby.narrow ? Text.AlignLeft : Text.AlignRight
                         text: lobby.layoutMode === "one" ? qsTr("One person big. Click them again or press Esc for everybody.")
@@ -848,46 +848,58 @@ Item {
         }
 
         // ------------------------------------------------------------ the foot, for viewers
+        // A pill as wide as what it says: the game that comes next and how to join
 
         Rectangle {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 72
+            Layout.alignment: Qt.AlignHCenter
+            Layout.preferredHeight: 58
+            Layout.preferredWidth: Math.min(lobby.width - 112, footRow.implicitWidth + 52)
             visible: scene.viewers && !lobby.compact
-            radius: 22
+            radius: height / 2
             color: scene.a(scene.panel, 0.9)
             border.width: 1
             border.color: Qt.rgba(1, 1, 1, 0.10)
+            clip: true
 
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 28
-                anchors.rightMargin: 28
-                spacing: 20
+            Row {
+                id: footRow
+                anchors.centerIn: parent
+                spacing: 16
 
                 Image {
                     visible: !!scene.d.gamePicture
-                    Layout.preferredWidth: 96
-                    Layout.preferredHeight: 54
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 64
+                    height: 36
                     fillMode: Image.PreserveAspectCrop
                     source: scene.d.gamePicture || ""
                 }
 
                 Text {
                     visible: !!scene.d.game
+                    anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.StyledText
                     font.family: scene.family
-                    font.pixelSize: 24
+                    font.pixelSize: 21
                     font.weight: Font.DemiBold
                     color: scene.soft
                     text: qsTr("Next up: %1").arg("<font color=\"" + scene.ink + "\"><b>" + scene.escaped(scene.d.game || "") + "</b></font>")
                 }
 
-                Item { Layout.fillWidth: true }
+                Rectangle {
+                    visible: !!scene.d.game
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 5
+                    height: 5
+                    radius: 2.5
+                    color: scene.dim
+                }
 
                 Text {
+                    anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.StyledText
                     font.family: scene.family
-                    font.pixelSize: 22
+                    font.pixelSize: 21
                     font.weight: Font.DemiBold
                     color: scene.soft
                     text: scene.joinWhat() + (scene.joinWhere() ? "<font color=\"" + scene.ink + "\">" + scene.escaped(scene.joinWhere()) + "</font>" : "")

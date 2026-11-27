@@ -197,6 +197,8 @@ class SdeckHapticsWorker;
 		QString coplay_room_spelling;
 		/** How our controller looks to everybody (LiveSkins::OwnLook): kind, a free colour, a skin's file. */
 		int coplay_look = 0;
+		/** Controller shape as a controller kind (1, 2, 4), 0 for the one held: LiveSkins::OwnShapeKind(). */
+		int coplay_shape = 0;
 		QString coplay_look_colour;
 		QByteArray coplay_skin;
 		/** The player's picture as image file bytes; shown to the others and in the overlay. */

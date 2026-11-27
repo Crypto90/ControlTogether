@@ -82,7 +82,8 @@ All from the app (`gui/src/livescenes.cpp`, `Chiaki.scenes`):
   to this session, comes first (public room or not, with a QR code to it; in a browser
   when browsers are allowed, otherwise pasted into the app's Join). Without one, a public
   room with browsers allowed shows the page for browsers (and a QR code to it), a public
-  room without them the app's page, and a private session "ask in the chat for an invite".
+  room without them the project's website (psremoteplaytogether.gamernova.net, with a QR
+  code to its download), and a private session "ask in the chat for an invite".
   Scenes never show an address or an invite.
 - **Times**: the countdown of Starting soon starts when the scene is picked (and again
   from the stream menu), the break of Be right back likewise; Thanks for watching counts

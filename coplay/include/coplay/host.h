@@ -67,7 +67,7 @@ struct HostConfig
 	/** on_keyframe_needed fires at most this often. */
 	uint32_t keyframe_min_interval_ms = 400;
 	InputMixer::Config mixer;
-	/** Guests may put the console to sleep when they leave; see Host::SetGuestsMaySleep(). */
+	/** The last guest out may put the console to sleep when leaving; see Host::SetGuestsMaySleep(). */
 	bool guests_may_sleep = false;
 	/** The room stays while the console sleeps, and guests may wake it; see Host::SetGuestsMayWake(). */
 	bool guests_may_wake = false;
@@ -440,8 +440,10 @@ class Host
 		void SetGuestKeyMouse(uint8_t slot, bool allowed);
 		void SetKeyMouseForNewcomers(bool allowed);
 		/**
-		 * Whether a guest that leaves may ask for the console to be put to sleep. Guests are
-		 * told, so that their app only offers it when it will work.
+		 * Whether the last guest out may ask for the console to be put to sleep when leaving:
+		 * only a guest alone in the room (no other admitted guest) gets kParticipantMaySleep, and
+		 * only such a guest's request is acted on, so that nobody ends the session for others who
+		 * still play. Guests are told, so that their app only offers it when it will work.
 		 */
 		void SetGuestsMaySleep(bool allowed);
 		/** Whether guests may wake the console while it sleeps and the room stays; everybody is told. */
@@ -654,6 +656,10 @@ class Host
 		bool HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, size_t size, uint64_t now_ms, Deferred &d);
 		/** The guest is in: it counts from now on. */
 		void ConfirmGuest(Guest &g, uint64_t now_ms, Deferred &d);
+		/** The guests let in (confirmed); under the lock. */
+		size_t AdmittedGuests() const;
+		/** The last guest out may put the console to sleep: allowed, and nobody else is let in; under the lock. */
+		bool MaySleep(const Guest &g) const;
 		/** The lowest free place, or the one asked for if it is free; 0 if there is none. */
 		uint8_t FreeSlot(uint8_t preferred, uint8_t highest);
 		/** Whether a newcomer fits (RoomFor()). */

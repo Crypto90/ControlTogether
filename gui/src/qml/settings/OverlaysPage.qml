@@ -16,6 +16,15 @@ C.SettingsPage {
     title: qsTr("Overlays & OBS")
     description: qsTr("What sits on top of the game for you, and what your viewers see in OBS. Every player can have both.")
 
+    /** Opened from the stream menu while playing (StreamSettingsWindow.qml): Arrange is right here. */
+    property bool inSession: false
+    /** Arrange on the game picture: the window closes and the display's things can be dragged. */
+    signal arrangeRequested()
+    /** Asks before presets go; the window in front of the game asks in that window. */
+    property var confirm: function(title, text, callback, options) {
+        root.showConfirmDialog(title, text, callback, null, options);
+    }
+
     /** On the game picture: live values of the chosen preset (a property map, see presetsettings.h). */
     readonly property var hud: Chiaki.hud ? Chiaki.hud.values : ({})
     /** The OBS overlay's values that are not ordinary settings: battery, notices, chat, style, free. */
@@ -312,8 +321,8 @@ C.SettingsPage {
                 danger: true
                 text: qsTr("Delete…")
                 enabled: presetRow.names.length > 1
-                onTriggered: root.showConfirmDialog(qsTr("Delete the preset “%1”?").arg(presetRow.current), "",
-                    () => presetRow.group.removePreset(), null,
+                onTriggered: page.confirm(qsTr("Delete the preset “%1”?").arg(presetRow.current), "",
+                    () => presetRow.group.removePreset(),
                     { kind: "danger", kicker: qsTr("Overlays & OBS"), yes: qsTr("Delete"), no: qsTr("Cancel"), size: "small" })
             }
 
@@ -331,9 +340,9 @@ C.SettingsPage {
             MenuEntry {
                 iconName: "refresh"
                 text: qsTr("Start over with the built-in presets…")
-                onTriggered: root.showConfirmDialog(qsTr("Start over with the built-in presets?"),
+                onTriggered: page.confirm(qsTr("Start over with the built-in presets?"),
                     qsTr("All presets are thrown away, your own ones too."),
-                    () => presetRow.group.resetAll(), null,
+                    () => presetRow.group.resetAll(),
                     { kind: "danger", icon: "refresh", kicker: qsTr("Overlays & OBS"), yes: qsTr("Start over"), no: qsTr("Cancel") })
             }
         }
@@ -795,9 +804,18 @@ C.SettingsPage {
 
             C.SettingsRow {
                 title: qsTr("Places and sizes")
-                subtitle: qsTr("Drag things into place while playing: stream menu, Overlays, Arrange. Reset puts everything of this preset back.")
+                subtitle: page.inSession ? qsTr("Arrange lets you drag things into place on the game picture. Reset puts everything of this preset back.")
+                                         : qsTr("Drag things into place while playing: stream menu, Overlays, Arrange. Reset puts everything of this preset back.")
                 keywords: qsTr("arrange move position size reset placement drag hud")
                 textMinimum: 150
+
+                C.PillButton {
+                    visible: page.inSession
+                    small: true
+                    iconName: "layers"
+                    text: qsTr("Arrange")
+                    onClicked: page.arrangeRequested()
+                }
 
                 C.PillButton {
                     small: true
@@ -811,11 +829,14 @@ C.SettingsPage {
                 // With OpenGL the display is a window of its own, which Windows does not always show
                 visible: Qt.platform.os === "windows" && Chiaki.window.runtimeRendererBackend === 1
                 title: qsTr("Nothing on the game picture?")
-                subtitle: qsTr("On Windows this needs the Vulkan renderer.")
+                // In front of the game there is no Picture page to go to: where it is, in words
+                subtitle: page.inSession ? qsTr("On Windows this needs the Vulkan renderer: Settings › Picture › Renderer, after the game.")
+                                         : qsTr("On Windows this needs the Vulkan renderer.")
                 keywords: qsTr("vulkan opengl renderer windows missing hud")
                 textMinimum: 150
 
                 C.TextLink {
+                    visible: !page.inSession
                     id: rendererLink
                     text: qsTr("Renderer…")
                     onClicked: page.openPage("picture", qsTr("Renderer"), rendererLink.visualFocus)

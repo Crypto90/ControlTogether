@@ -104,6 +104,27 @@ void LiveSkins::setMine(const QString &value)
 	emit changed();
 }
 
+QString LiveSkins::shape() const
+{
+	const QString value = settings->GetSkinsShape();
+	return value == QLatin1String("ds") || value == QLatin1String("ds4") || value == QLatin1String("xb") ? value : QString();
+}
+
+void LiveSkins::setShape(const QString &value)
+{
+	const QString clean = value == QLatin1String("ds") || value == QLatin1String("ds4") || value == QLatin1String("xb") ? value : QString();
+	if(clean == shape())
+		return;
+	settings->SetSkinsShape(clean);
+	emit changed();
+}
+
+int LiveSkins::OwnShapeKind(Settings *settings)
+{
+	const QString value = settings->GetSkinsShape();
+	return value == QLatin1String("ds") ? 1 : value == QLatin1String("xb") ? 2 : value == QLatin1String("ds4") ? 4 : 0;
+}
+
 QVariantMap LiveSkins::shown() const
 {
 	const QString mine_value = settings->GetSkinsMine();

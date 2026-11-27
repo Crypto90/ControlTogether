@@ -2,36 +2,54 @@
 
 Since 0.8.1 your controller can look the way you choose, for everybody in your session: on their game
 picture, in their stream and in their OBS overlay. A **free colour** (the fourteen of the display, free
-for everybody), or a **skin**: one of the project's drawings of a controller, on the shape of the
-controller you really hold (PS5, PS4 or Xbox).
+for everybody), or a **skin**: one of the project's drawings of a controller. Both are drawn on the
+shape of the controller you really hold (PS5, PS4 or Xbox), or on the one you chose for it.
 
 ## Choosing
 
-**Settings → Controller skins** (right under Stream scenes), or **Controller skins…** on the join page
-and in the stream menu of the page for web browsers.
+**Settings → Controller skins** (right under Stream scenes). In a web browser, **Controller skins…** on
+the join page and in the stream menu has the Controller shape, the free colours and the supporter key;
+**skins are chosen in the app only**, and the page leads there (the page still draws everybody's skin
+in a session).
 
+- **Controller shape**: **Automatic** (the default) draws the controller you hold: a DualSense as the
+  PS5 controller, a DualShock 4 (or 3) as the PS4 one, an Xbox controller as the Xbox one, anything else
+  (and the keyboard) as the PS5 one. **PS5**, **PS4** or **Xbox** draws that one, whatever you hold. It
+  goes with you into your next session: it is the controller kind your app or page reports in the
+  session (`ControllerKind`), so players on 0.8.0 see it too. Nothing else follows the kind: haptics,
+  the triggers and the light bar go by the controller you really hold.
 - **Your controller**: what everybody sees, a free colour or one of your skins. It goes with you into
   your next session.
 - The skins by family: **From our looks** (one in the spirit of each stream look, out on the same day as
   its look), **Inspired by classics**, **Our own**. Each is drawn from its file, also before you have it.
 - **Their controllers on your screen** (Settings → Overlays & OBS, the display's options, and Options… on
   the page): *Their own looks* (the default), or one colour for all, on your screen only. The OBS overlay
-  follows each player's look too; `?skin=` in its address still forces one colour.
-- The controller the console gets ("Console") is drawn in the host's look.
+  follows each player's look too; `?skin=` in its address still forces one colour (a free colour's name:
+  that colour on each one's controller; a PS4 or Xbox colour's name: that one for all).
+- The controller the console gets ("Console") is drawn in the host's look, as the console's own
+  controller: a DualSense, or a DualShock 4 on a PS4. A game on a computer gets the host's.
+- **The free colours on the PS4 and the Xbox controller**: CryptoPad's pictures of those (five PS4 and
+  four Xbox colours) in the nearest colour, by one table (`web/js/padshapes.js`, the app's
+  `gui/src/qml/controls/padshapes.js`, the OBS overlay's `overlay.js`; `test/web/padshapes.test.mjs` holds
+  them together): White, 30th Anniversary, Chroma Pearl and Sterling Silver the white ones; Black and Gray
+  Camouflage the black ones; Cobalt Blue, Starlight Blue and Chroma Teal the blue ones; Cosmic and Volcanic
+  Red the red PS4 and the black Xbox controller; Galactic Purple and Nova Pink the Dracula ones; Chroma
+  Indigo the blue PS4 and the Dracula Xbox controller. Without a colour: the plain controller (the white
+  PS5, the black PS4 and Xbox), as the OBS overlay has always drawn it.
 
 ## Having them
 
 - **Supporters** (any tier, while the supporter key is valid) have every skin, also the new ones.
 - **Bought on Ko-fi**: a skin on its own, a look together with its skin, or **skins to choose**: the
-  code holds a number of skins, picked one by one, any time, in the app or the browser. Each pick asks
-  first: it can't be changed, and it is the code's for good, on all its computers.
-- Codes are redeemed under **Settings → Supporter → Bought on Ko-fi** (the page: in its skins window),
-  on up to three computers or browsers, as for the looks; **Lost your code?** and **Remove this computer
-  from my purchases** are there too.
+  code holds a number of skins, picked one by one, any time, in the app. Each pick asks first: it can't
+  be changed, and it is the code's for good, on all its computers.
+- Codes are redeemed under **Settings → Supporter → Bought on Ko-fi**, on up to three computers, as for
+  the looks; **Lost your code?** and **Remove this computer from my purchases** are there too. The page
+  for web browsers redeems none (until 2026-11-27 it could; what it kept of it is cleared).
 - A skin made for a look is never out before its look: the server hands nothing of it out (list, file,
   codes, choosing) until the look's day in its `looks.json`.
 - **Teased with its look.** Ahead of that day, as the next look is teased on the Look page, the app's
-  and the page's **Controller skins** show a card for its skin at the end of **From our looks**: its
+  **Controller skins** shows a card for its skin at the end of **From our looks**: its
   tease blurred where a skin's controller stands, "Coming Monday", a "?" with the look's hint, and
   **With next week's look** with its day and the days left ("yours" for a supporter). Nothing to
   click, and nothing that names it: the server sends only the tease, a picture of 9 × 7 pixels made
@@ -112,5 +130,6 @@ code that reads them are.
 
 `server/looks/psrpt_looks.php` lists the released skins (`?v=1`, `"skins"`), hands out a released skin's
 file to anybody (`?v=1&skin=<id>`), and keeps what codes hold (`skins`, `skin_credits`, the action
-`choose`); the page may ask for these from its own origins (`PSRPT_LOOKS_ORIGINS`). See
+`choose`). The page for web browsers asked for these until 2026-11-27 and asks for none now; the server
+still lets its origins ask (`PSRPT_LOOKS_ORIGINS`). See
 [server/looks/README.md](../server/looks/README.md#controller-skins).

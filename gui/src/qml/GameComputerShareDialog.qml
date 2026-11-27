@@ -88,12 +88,10 @@ DialogView {
                     onClicked: dialog.choice = -1
                 }
 
-                BusyIndicator {
+                C.Spinner {
                     Layout.alignment: Qt.AlignLeft
-                    Layout.preferredWidth: 28
-                    Layout.preferredHeight: 28
+                    size: 24
                     visible: dialog.targets === null
-                    running: visible
                 }
 
                 Repeater {

@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { askShape } from '../../web/js/setparts.js';
+import { askShape, restQuestion } from '../../web/js/setparts.js';
 
 test('a plain question: Continue and Cancel, the question badge, no small line', () => {
   const s = askShape('Restart?', 'The picture changes after a restart.');
@@ -54,4 +54,40 @@ test('the chat\'s delete question starts on Cancel', () => {
   assert.equal(s.focus, 'no');
   assert.equal(s.kicker, 'Chat');
   assert.equal(s.icon, 'chat');
+});
+
+test('a question whose × and Escape are an answer of their own', () => {
+  assert.equal(askShape('t', 'x').dismiss, false);
+  assert.equal(askShape('t', 'x', { dismiss: true }).dismiss, true);
+});
+
+test('leaving as the last one out: rest mode or leave it on, the × stays, as the app asks', () => {
+  const q = restQuestion('Mara', true);
+  assert.equal(q.title, 'Put Mara’s console into rest mode?');
+  assert.equal(q.text, 'You’re the last one here. Rest mode ends the session for Mara too.');
+  const s = askShape(q.title, q.text, q.o);
+  assert.equal(s.kind, 'question');
+  assert.equal(s.icon, 'moon');
+  assert.equal(s.kicker, 'Leaving Mara’s room');
+  assert.equal(s.yes, 'Rest mode');
+  assert.equal(s.no, 'Leave it on');
+  assert.equal(s.danger, false);
+  assert.equal(s.dismiss, true);
+  assert.equal(s.focus, 'yes');
+});
+
+test('an older host lets everybody decide: rest mode is red and says it ends it for all', () => {
+  const q = restQuestion('Mara', false);
+  const s = askShape(q.title, q.text, q.o);
+  assert.equal(s.kind, 'warning');
+  assert.equal(s.no, 'Just leave');
+  assert.equal(s.danger, true);
+  assert.match(q.text, /everybody in the room/);
+});
+
+test('a host without a name', () => {
+  const q = restQuestion('  ', true);
+  assert.equal(q.title, 'Put the host’s console into rest mode?');
+  assert.equal(q.o.kicker, 'Leaving the room');
+  assert.equal(q.text, 'You’re the last one here. Rest mode ends the session for the host too.');
 });

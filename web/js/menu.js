@@ -342,7 +342,7 @@ export class StreamMenu {
     this.friendsBadge = el('span', 'fr-badge');
     this.friendsBadge.hidden = true;
     this.friendsButton.append(icon('people', 15), el('span', '', 'Friends'), this.friendsBadge);
-    // One's own controller skin (js/skinsdialog.js): for the next session, as in the app's settings
+    // One's own controller, its shape and free colour (js/skinsdialog.js): for the next session, as in the app's settings
     this.skinsButton = button('mpill', '', () => h.onSkins());
     this.skinsButton.append(icon('gamepad', 15), el('span', '', 'Controller skins…'));
     this.camRow.append(this.voiceSettings, this.friendsButton, this.skinsButton);

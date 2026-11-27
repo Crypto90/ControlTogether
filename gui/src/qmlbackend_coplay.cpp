@@ -88,12 +88,14 @@ void QmlBackend::joinCoPlay(const QString &invite_text, const QString &name, boo
     // The session corrects this as soon as it has opened the controllers
     config.controller = coplay::ControllerKind::None;
     for (QmlController *controller : qmlControllers()) {
-        if (controller->isDualSense() || controller->isDualSenseEdge()) {
-            config.controller = coplay::ControllerKind::DualSense;
-            break;
-        }
-        config.controller = coplay::ControllerKind::Other;
+        // As the session counts them: with several, a DualSense wins
+        const coplay::ControllerKind kind = coplay::ControllerKindFromWire(static_cast<uint8_t>(controller->kind()));
+        if (config.controller == coplay::ControllerKind::None || kind == coplay::ControllerKind::DualSense)
+            config.controller = kind;
     }
+    // Controller shape (Settings → Controller skins): the others draw it as the one chosen there
+    if (config.controller != coplay::ControllerKind::None && LiveSkins::OwnShapeKind(settings))
+        config.controller = coplay::ControllerKindFromWire(static_cast<uint8_t>(LiveSkins::OwnShapeKind(settings)));
     QFile avatar_file(settings->GetCoPlayAvatar());
     if (!settings->GetCoPlayAvatar().isEmpty() && avatar_file.open(QIODevice::ReadOnly)) {
         QByteArray avatar = avatar_file.read(static_cast<qint64>(coplay::kMaxAvatarSize) + 1);

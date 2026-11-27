@@ -193,8 +193,9 @@ enum class ByeReason : uint8_t
 	Reconnecting = 3,
 	/**
 	 * A guest left and asks the host to put the console to sleep. Only a guest whose
-	 * entry in the session state has kParticipantMaySleep sends it, and only a host that
-	 * gave that flag acts on it; to every other host it is a guest that left.
+	 * entry in the session state has kParticipantMaySleep sends it (from 0.8.1 the host gives
+	 * it only to the last guest in the room), and only a host that gave that flag acts on it;
+	 * to every other host it is a guest that left.
 	 */
 	Sleep = 4
 };

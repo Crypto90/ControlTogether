@@ -79,12 +79,9 @@ Rectangle {
                     text: row.secret ? row.secretText : row.invite
                 }
 
-                BusyIndicator {
+                Spinner {
                     visible: row.busy
-                    running: row.busy
-                    implicitWidth: 22
-                    implicitHeight: 22
-                    padding: 0
+                    size: 18
                 }
 
                 Item {
@@ -103,14 +100,39 @@ Rectangle {
             }
         }
 
+        // "Try again" and the like: a quiet pill, as the host page's Copy
         Button {
             id: actionButton
             visible: row.actionText.length > 0
-            flat: true
             text: row.actionText
-            Material.roundedScale: Material.SmallScale
+            implicitHeight: 34
+            topInset: 0
+            bottomInset: 0
+            leftInset: 0
+            rightInset: 0
+            topPadding: 0
+            bottomPadding: 0
+            leftPadding: 14
+            rightPadding: 14
+            font.pixelSize: 13
+            font.weight: Font.ExtraBold
             onClicked: row.action()
             Keys.onReturnPressed: clicked()
+            background: Rectangle {
+                implicitWidth: 64
+                implicitHeight: 34
+                radius: height / 2
+                color: Qt.rgba(1, 1, 1, actionButton.down ? 0.16 : actionButton.hovered ? 0.12 : 0.08)
+                border.width: actionButton.visualFocus ? 2 : 1
+                border.color: actionButton.visualFocus ? Theme.focus : Qt.rgba(1, 1, 1, 0.12)
+            }
+            contentItem: Text {
+                text: actionButton.text
+                font: actionButton.font
+                color: Theme.text
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+            }
         }
 
         Button {

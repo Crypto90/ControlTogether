@@ -57,7 +57,7 @@ Item {
         {
             if(placeboSettingsRect.opacity || displaySettingsRect.opacity || colorMappingSettingsRect.opacity)
                 closeDialog();
-            displaySettingsRect.opacity = 0.8;
+            displaySettingsRect.opacity = 1.0;
             grabInput(loader);
             if (!loader.item.restoreFocusItem) {
                 let item = loader.item.mainItem.nextItemInFocusChain();
@@ -77,7 +77,7 @@ Item {
         {
             if(placeboSettingsRect.opacity || displaySettingsRect.opacity || colorMappingSettingsRect.opacity)
                 closeDialog();
-            placeboSettingsRect.opacity = 0.8;
+            placeboSettingsRect.opacity = 1.0;
             grabInput(loader);
             if (!loader.item.restoreFocusItem) {
                 let item = loader.item.mainItem.nextItemInFocusChain();
@@ -148,7 +148,9 @@ Item {
         // A notice from before would stay on the game picture, where nothing can close it
         infoDialog.close();
         weeklyLookNotice.close();
-        stack.replace(stack.get(0), streamViewComponent);
+        // After waking the console its connecting screen goes on with the same three steps
+        const woke = !!stack.get(0) && stack.get(0).objectName === "autoConnectView";
+        stack.replace(stack.get(0), streamViewComponent, { afterWake: woke });
     }
 
     function showPsnView() {
@@ -258,7 +260,7 @@ Item {
             if(loader.status == Loader.Ready)
             {
                 grabInput(loader);
-                colorMappingSettingsRect.opacity = 0.8;
+                colorMappingSettingsRect.opacity = 1.0;
                 if (!loader.item.restoreFocusItem) {
                     let item = loader.item.mainItem.nextItemInFocusChain();
                     if (item)
@@ -440,45 +442,47 @@ Item {
         }
     }
 
-    Rectangle {
+    // Display, Renderer and Colour mapping from the stream menu: a card in front of the game,
+    // at the top so that the picture they change stays in sight under it
+    PanelFrame {
         id: placeboSettingsRect
         opacity: 0.0
         visible: opacity && !useSeparateStreamSettingsWindows
-        height: 650
-        width: 1200
+        height: Math.min(650, root.height - 40)
+        width: Math.min(1200, root.width - 48)
         anchors.top: parent.top
+        anchors.topMargin: 20
         anchors.horizontalCenter: parent.horizontalCenter
-        color: Material.background
         Loader {
             anchors.fill: parent
             id: placeboSettingsLoader
             sourceComponent: placeboSettingsDialogComponent
         }
     }
-    Rectangle {
+    PanelFrame {
         id: displaySettingsRect
         opacity: 0.0
         anchors.top: parent.top
+        anchors.topMargin: 20
         anchors.horizontalCenter: parent.horizontalCenter
-        height: 500
-        width: 1200
+        height: Math.min(500, root.height - 40)
+        width: Math.min(1200, root.width - 48)
         visible: opacity && !useSeparateStreamSettingsWindows
-        color: Material.background
         Loader {
             anchors.fill: parent
             id: displaySettingsLoader
             sourceComponent: displaySettingsDialogComponent
         }
     }
-    Rectangle {
+    PanelFrame {
         id: colorMappingSettingsRect
         anchors.top: parent.top
+        anchors.topMargin: 20
         anchors.horizontalCenter: parent.horizontalCenter
         opacity: 0.0
-        height: 600
-        width: 1200
+        height: Math.min(600, root.height - 40)
+        width: Math.min(1200, root.width - 48)
         visible: opacity && !useSeparateStreamSettingsWindows
-        color: Material.background
         Loader {
             anchors.fill: parent
             id: colorMappingSettingsLoader
@@ -491,7 +495,7 @@ Item {
         visible: useSeparateStreamSettingsWindows && displaySettingsRect.opacity > 0.0
         transientParent: Chiaki.window
         flags: Qt.Dialog | Qt.FramelessWindowHint
-        color: Material.background
+        color: Theme.ground
         modality: Qt.NonModal
         x: Math.round(root.mapToGlobal(0, 0).x)
         y: Math.round(root.mapToGlobal(0, 0).y)
@@ -522,7 +526,7 @@ Item {
         visible: useSeparateStreamSettingsWindows && placeboSettingsRect.opacity > 0.0
         transientParent: Chiaki.window
         flags: Qt.Dialog | Qt.FramelessWindowHint
-        color: Material.background
+        color: Theme.ground
         modality: Qt.NonModal
         x: Math.round(root.mapToGlobal(0, 0).x)
         y: Math.round(root.mapToGlobal(0, 0).y)
@@ -553,7 +557,7 @@ Item {
         visible: useSeparateStreamSettingsWindows && colorMappingSettingsRect.opacity > 0.0
         transientParent: Chiaki.window
         flags: Qt.Dialog | Qt.FramelessWindowHint
-        color: Material.background
+        color: Theme.ground
         modality: Qt.NonModal
         x: Math.round(root.mapToGlobal(0, 0).x)
         y: Math.round(root.mapToGlobal(0, 0).y)
@@ -578,43 +582,9 @@ Item {
             sourceComponent: placeboColorMappingDialogComponent
         }
     }
-    Rectangle {
-        anchors {
-            bottom: parent.bottom
-            horizontalCenter: parent.horizontalCenter
-            bottomMargin: 30
-        }
-        color: Material.accent
-        width: errorLayout.width + 40
-        height: errorLayout.height + 20
-        radius: 8
-        opacity: errorHideTimer.running ? 0.8 : 0.0
-
-        Behavior on opacity { NumberAnimation { duration: 500 } }
-
-        ColumnLayout {
-            id: errorLayout
-            anchors.centerIn: parent
-
-            Label {
-                id: errorTitleLabel
-                Layout.alignment: Qt.AlignCenter
-                font.bold: true
-                font.pixelSize: 24
-            }
-
-            Label {
-                id: errorTextLabel
-                Layout.alignment: Qt.AlignCenter
-                horizontalAlignment: Text.AlignHCenter
-                font.pixelSize: 20
-            }
-        }
-
-        Timer {
-            id: errorHideTimer
-            interval: 2000
-        }
+    // What went wrong or what happened, at the foot of the window for a few seconds (Chiaki's error())
+    Toast {
+        id: toast
     }
 
     // A note over the window (showInfoDialog): OK, Return, Escape or the × closes it
@@ -787,9 +757,7 @@ Item {
         }
 
         function onError(title, text) {
-            errorTitleLabel.text = title;
-            errorTextLabel.text = text;
-            errorHideTimer.start();
+            toast.show(title, text);
         }
 
         function onRegistDialogRequested(host, ps5, duid) {
@@ -854,7 +822,10 @@ Item {
 
     Component {
         id: autoConnectViewComponent
-        AutoConnectView { }
+        AutoConnectView {
+            // showStreamView() asks whether the stream follows a wake
+            objectName: "autoConnectView"
+        }
     }
 
     Component {

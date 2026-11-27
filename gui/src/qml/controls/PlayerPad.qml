@@ -1,8 +1,11 @@
 import QtQuick
 
-// A player's controller on the game picture (docs/controller-skins.md): in their skin on the shape
-// they hold (SkinPad), or in their free colour (PadView), as they chose it for everybody. The viewer
-// may instead have one colour for all on their own screen (`oneColour`).
+import "padshapes.js" as Shapes
+
+// A player's controller on the game picture (docs/controller-skins.md), on the shape of the controller
+// they hold (PS5, PS4 or Xbox, or the one they chose under Controller shape): in their skin (SkinPad),
+// or in their free colour, the PS5 one in PadView, the PS4 and the Xbox one in PadShape in the nearest
+// colour they come in. The viewer may instead have one colour for all on their own screen (`oneColour`).
 Item {
     id: playerPad
 
@@ -15,33 +18,52 @@ Item {
     property string oneColour: ""
     /** The free colours there are (Chiaki.settings.overlaySkins). */
     property var colours: []
+    /** "" for the shape of the controller the player holds; else this one ("ds", "ds4", "xb"). */
+    property string shapeOverride: ""
 
     function shapeOf(kind) {
-        // coplay's ControllerKind (protocol.h): 1 DualSense, 2 Xbox, 3 another, 4 DualShock 4
-        return kind === 4 ? "ds4" : kind === 2 ? "xb" : "ds";
+        return Shapes.shapeOfKind(kind);
     }
 
+    readonly property string shape: shapeOverride !== "" ? shapeOverride : shapeOf(player ? player.controller : 0)
     readonly property bool skinned: oneColour === "" && !!player && player.look === "skin" && !!player.skin && skinPad.ready
+    /** The free colour chosen ("" for none: the plain controller of the shape). */
     readonly property string colour: oneColour !== "" ? oneColour
-        : player && player.look === "colour" && colours.indexOf(player.lookColour) >= 0 ? player.lookColour : "PS5"
+        : player && player.look === "colour" && colours.indexOf(player.lookColour) >= 0 ? player.lookColour : ""
+    readonly property bool shaped: !skinned && shape !== "ds"
+    readonly property Item shown: skinned ? skinPad : shaped ? padShape : padView
 
-    width: skinned ? skinPad.width : padView.width
-    height: skinned ? skinPad.height : padView.height
+    width: shown.width
+    height: shown.height
 
     SkinPad {
         id: skinPad
         visible: playerPad.skinned
         store: playerPad.oneColour === "" && playerPad.player && playerPad.player.look === "skin" ? (playerPad.player.skin || "") : ""
-        shape: playerPad.shapeOf(playerPad.player ? playerPad.player.controller : 0)
+        shape: playerPad.shape
         pad: playerPad.pad
         factor: playerPad.factor
     }
 
     PadView {
         id: padView
-        visible: !playerPad.skinned
-        skin: playerPad.colour
+        visible: !playerPad.skinned && !playerPad.shaped
+        skin: Shapes.padFolder("ds", playerPad.colour)
         pad: playerPad.pad
         factor: playerPad.factor
+    }
+
+    // No size of its own: a Loader with one would squeeze the drawing to it
+    Loader {
+        id: padShape
+        active: playerPad.shaped
+        visible: active
+
+        sourceComponent: PadShape {
+            shape: playerPad.shape
+            folder: Shapes.padFolder(playerPad.shape, playerPad.colour)
+            pad: playerPad.pad
+            factor: playerPad.factor
+        }
     }
 }

@@ -271,10 +271,19 @@ C.SettingsPage {
                     Layout.fillWidth: true
                     spacing: 4
 
+                    // The project's website, as the page's foot has it first
+                    C.TextLink {
+                        id: website
+                        text: qsTr("Website")
+                        font.pixelSize: 12
+                        Accessible.name: qsTr("The project's website, psremoteplaytogether.gamernova.net, opens in your browser")
+                        onClicked: Qt.openUrlExternally("https://psremoteplaytogether.gamernova.net/")
+                    }
+
                     Text {
                         height: nova.height
                         verticalAlignment: Text.AlignVCenter
-                        text: qsTr("powered by")
+                        text: qsTr("· powered by")
                         color: C.Theme.textDim
                         font.pixelSize: 12
                     }

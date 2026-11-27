@@ -10,9 +10,9 @@ import "controls" as C
 
 // One page of the settings while a game is running, opened from the stream menu: Voice & webcam
 // (the panel's "Voice & webcam…"), Keyboard & mouse and Controllers (the dock's Controller list),
-// as the page for web browsers opens them from its stream menu, and Friends & chats (the friends
-// beside the game, StreamFriendsWindow.qml). A window of its own in front of the game picture,
-// like the display options (StreamDisplayPanel.qml), so that it shows with every renderer and
+// as the page for web browsers opens them from its stream menu, Friends & chats (the friends
+// beside the game, StreamFriendsWindow.qml) and Overlays & OBS (Overlays › Options…, with Arrange).
+// A window of its own in front of the game picture, so that it shows with every renderer and
 // takes the keyboard while it is open; the game gets it back when it closes.
 // The pages are the settings window's own (settings/*.qml), told that they are in a session.
 //
@@ -24,15 +24,20 @@ Window {
 
     /** The stream view: gives the place of the game picture on screen. */
     required property Item view
-    /** The page shown, by the settings window's keys: "voice", "keyboard", "controllers" or "friends"; "" when closed. */
+    /** The page shown, by the settings window's keys: "voice", "keyboard", "controllers", "friends" or "overlays"; "" when closed. */
     property string page: ""
 
     readonly property var pages: ({
         voice: { title: qsTr("Voice & webcam"), file: "settings/VoicePage.qml" },
         keyboard: { title: qsTr("Keyboard & mouse"), file: "settings/KeyboardPage.qml" },
         controllers: { title: qsTr("Controllers"), file: "settings/ControllersPage.qml" },
-        friends: { title: qsTr("Friends & chats"), file: "settings/FriendsPage.qml" }
+        friends: { title: qsTr("Friends & chats"), file: "settings/FriendsPage.qml" },
+        // The stream menu's Overlays › Options…: what shows on the game picture and in OBS
+        overlays: { title: qsTr("Overlays & OBS"), file: "settings/OverlaysPage.qml" }
     })
+
+    /** Overlays & OBS's Arrange: the window closes and the display's things can be dragged on the game. */
+    signal arrangeRequested()
     readonly property var shown: pages[page] || null
 
     function close() {
@@ -121,13 +126,18 @@ Window {
         onActivated: win.close()
     }
 
+    // The card of every box (controls/ModalDialog.qml)
     Rectangle {
         id: frame
         anchors.fill: parent
-        radius: 18
-        color: Qt.rgba(13 / 255, 11 / 255, 31 / 255, 0.97)
+        radius: 22
+        gradient: Gradient {
+            GradientStop { position: 0; color: Qt.rgba(35 / 255, 29 / 255, 69 / 255, 0.98) }
+            GradientStop { position: 0.42; color: Qt.rgba(27 / 255, 23 / 255, 53 / 255, 0.98) }
+            GradientStop { position: 1; color: Qt.rgba(23 / 255, 19 / 255, 47 / 255, 0.98) }
+        }
         border.width: 1
-        border.color: "#8c52ff"
+        border.color: Qt.rgba(1, 1, 1, 0.11)
         clip: true
 
         Material.theme: Material.Dark
@@ -168,17 +178,24 @@ Window {
             }
             height: 48
 
-            Label {
+            // The small line of a box: where this comes from
+            Text {
                 Layout.fillWidth: true
-                font.pixelSize: 13
-                opacity: 0.6
-                text: qsTr("Settings · changes apply at once")
+                text: qsTr("Settings · changes apply at once").toUpperCase()
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                color: C.Theme.headingSoft
+                font.pixelSize: 11
+                font.weight: Font.ExtraBold
+                font.letterSpacing: 1.4
             }
 
-            ToolButton {
-                text: "×"
-                font.pixelSize: 26
-                Accessible.name: qsTr("Close")
+            C.IconButton {
+                small: true
+                round: true
+                iconName: "close"
+                tip: qsTr("Close")
+                focusPolicy: Qt.NoFocus
                 onClicked: win.close()
             }
         }
@@ -217,6 +234,13 @@ Window {
                             confirmDialog.restoreFocusItem = win.activeFocusItem;
                             confirmDialog.ask(title, text, callback, null, options);
                         };
+                    }
+                    // Overlays & OBS: Arrange on the game picture
+                    if (item.arrangeRequested !== undefined) {
+                        item.arrangeRequested.connect(() => {
+                            win.close();
+                            win.arrangeRequested();
+                        });
                     }
                     // Friends & chats says how a backup went
                     if (item.inform !== undefined) {

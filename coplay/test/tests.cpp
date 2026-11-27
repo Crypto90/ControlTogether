@@ -1666,7 +1666,7 @@ static uint8_t FlagsOf(TestGuest &g, uint8_t slot)
 	return 0;
 }
 
-TEST(net_guest_sends_the_console_to_sleep_only_where_the_host_allows)
+TEST(net_guest_sends_the_console_to_sleep_only_where_the_host_allows_and_last_out)
 {
 	// By default only the host decides: a guest is told so, and asking changes nothing
 	{
@@ -1682,19 +1682,40 @@ TEST(net_guest_sends_the_console_to_sleep_only_where_the_host_allows)
 		std::this_thread::sleep_for(std::chrono::milliseconds(150));
 		CHECK(h.sleep_requests == 0);
 	}
-	// Allowed: the guests are told, and a guest that leaves that way is heard once
+	// Allowed: the last one out only. While others are in, nobody is told so and asking
+	// changes nothing (an app that does not look); alone, the guest is told at once, loses it
+	// again when somebody comes, and leaving that way is heard once
 	{
 		TestHost h(4, {}, [](HostConfig &c) { c.guests_may_sleep = true; });
 		CHECK(h.host->GuestsMaySleep());
+		TestGuest early(h.MakeInvite(), "Early");
 		TestGuest stays(h.MakeInvite(), "Stays");
 		TestGuest g(h.MakeInvite(), "Sleepy");
+		CHECK(early.Connect());
 		CHECK(stays.Connect());
 		CHECK(g.Connect());
-		CHECK(WaitFor([&] { return g.LastState().participants.size() == 3; }, 2000));
-		CHECK(FlagsOf(g, g.LastState().your_slot) & kParticipantMaySleep);
+		CHECK(WaitFor([&] { return g.LastState().participants.size() == 4; }, 2000));
+		CHECK(FlagsOf(g, 0) & kParticipantMaySleep);
+		CHECK(!(FlagsOf(g, g.LastState().your_slot) & kParticipantMaySleep));
+		early.client->Stop(true);
+		CHECK(WaitFor([&] { return h.host->Guests().size() == 2; }, 2000));
+		std::this_thread::sleep_for(std::chrono::milliseconds(150));
+		CHECK(h.sleep_requests == 0);
+		CHECK(!(FlagsOf(g, g.LastState().your_slot) & kParticipantMaySleep));
 		// A guest that just leaves does not put anything to sleep
 		stays.client->Stop();
 		CHECK(WaitFor([&] { return h.host->Guests().size() == 1; }, 2000));
+		CHECK(h.sleep_requests == 0);
+		CHECK(WaitFor([&] { return (FlagsOf(g, g.LastState().your_slot) & kParticipantMaySleep) != 0; }, 2000));
+		{
+			TestGuest late(h.MakeInvite(), "Late");
+			CHECK(late.Connect());
+			CHECK(WaitFor([&] { return (FlagsOf(g, g.LastState().your_slot) & kParticipantMaySleep) == 0; }, 2000));
+			CHECK(!(FlagsOf(late, late.LastState().your_slot) & kParticipantMaySleep));
+			late.client->Stop();
+			CHECK(WaitFor([&] { return h.host->Guests().size() == 1; }, 2000));
+		}
+		CHECK(WaitFor([&] { return (FlagsOf(g, g.LastState().your_slot) & kParticipantMaySleep) != 0; }, 2000));
 		CHECK(h.sleep_requests == 0);
 		g.client->Stop(true);
 		CHECK(WaitFor([&] { return h.sleep_requests == 1; }, 2000));

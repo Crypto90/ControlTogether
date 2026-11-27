@@ -244,11 +244,14 @@ Item {
         x: s.width / 2 - s.gap - width / 2
         y: s.midY - height / 2 + 3 * s.u * Math.sin(s.mt * 2 * Math.PI / 4.2)
 
-        // its ring of the app's two colours
+        // the app icon's own corner (204 of its 896)
+        readonly property real corner: width * 0.2277
+
+        // its ring of the app's two colours, close around the icon
         Rectangle {
             anchors.fill: parent
-            anchors.margins: -2 * s.u
-            radius: 30 * s.u
+            anchors.margins: -3 * s.u
+            radius: appEnd.corner + 3 * s.u
             gradient: Gradient {
                 orientation: Gradient.Horizontal
                 GradientStop { position: 0; color: s.brandFrom }
@@ -258,14 +261,16 @@ Item {
         }
         Rectangle {
             anchors.fill: parent
-            radius: 28 * s.u
+            radius: appEnd.corner
             color: s.card
         }
+        // the icon is its own tile: it fills the ring
         Image {
-            anchors.centerIn: parent
+            anchors.fill: parent
             visible: !s.controllerOnly
-            width: 70 * s.u; height: width
-            sourceSize: Qt.size(160, 160)
+            sourceSize: Qt.size(512, 512)
+            smooth: true
+            mipmap: true
             source: "qrc:/icons/ui/app-icon.svg"
         }
         Image {

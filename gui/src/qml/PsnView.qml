@@ -1,32 +1,53 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
+import QtQuick.Window
 
 import org.streetpea.chiaking
 
-Rectangle {
+import "connect" as Connect
+
+// Connecting to a console over the internet through PSN, or registering one with the PSN account:
+// the connecting screen, with PSN's own steps (Reaching PSN, Linking the console, Connecting to it).
+// Escape, a right click or a controller's Circle cancel while that can still be done; the stream
+// view takes over once the connection stands. When it does not work, the screen says why and waits
+// for Back (Return, Escape, Cross or Circle), as the stream view's failed screen does.
+Item {
     id: view
     property bool allowClose: false
     property bool cancelling: false
-    property bool textVisible: true
     property bool registOnly: false
     property list<Item> restoreFocusItems
-    color: "black"
 
-    StackView.onActivated: infoLabel.visible = false
+    /** "start", "internet", "linking", "data", "registered" or "failed". */
+    property string phase: "start"
+    property string failTitle: ""
+    property string failText: ""
+    property string failDetail: ""
+
+    readonly property var session: Chiaki.session
+    readonly property string consoleName: session && session.nickname ? session.nickname : ""
+    readonly property bool failed: phase === "failed"
 
     function stop() {
         if (!allowClose)
             return;
         allowClose = false;
         cancelling = true;
-        infoLabel.text = qsTr("Cancelling connection with console over PSN ...");
         Chiaki.psnCancel(false);
+    }
+
+    function fail(title, text, detail) {
+        failTitle = title;
+        failText = text;
+        failDetail = detail || "";
+        phase = "failed";
+        allowClose = false;
+        grabInput(failedKeys);
     }
 
     function grabInput(item) {
         Chiaki.window.grabInput();
-        restoreFocusItems.push(Window.window.activeFocusItem);
+        restoreFocusItems.push(Window.window ? Window.window.activeFocusItem : null);
         if (item)
             item.forceActiveFocus(Qt.TabFocusReason);
     }
@@ -36,6 +57,13 @@ Rectangle {
         let item = restoreFocusItems.pop();
         if (item && item.visible)
             item.forceActiveFocus(Qt.TabFocusReason);
+    }
+
+    // The window counts grabs: one left behind here (the failed screen holds the keys until Back)
+    // would keep the next session's game from getting any
+    Component.onDestruction: {
+        for (let i = restoreFocusItems.length; i > 0; i--)
+            Chiaki.window.releaseInput();
     }
 
     Keys.onEscapePressed: view.stop()
@@ -52,191 +80,137 @@ Rectangle {
         onClicked: view.stop()
     }
 
-    Label {
-        id: infoLabel
-        anchors.centerIn: parent
-        opacity: textVisible ? 1.0: 0.0
-        visible: opacity
-        text: qsTr("Establishing connection with console over PSN ...")
-        Behavior on opacity { NumberAnimation { duration: 250 } }
+    Connect.ConnectScene {
+        id: scene
+        anchors.fill: parent
+        mode: view.failed ? "failed" : view.phase === "registered" ? "starting" : "connecting"
+        device: view.session && !view.session.ps5 ? "ps4" : "ps5"
+        title: view.failed ? view.failTitle
+             : view.cancelling ? qsTr("Cancelling…")
+             : view.phase === "registered" ? qsTr("Console registered")
+             : view.registOnly ? qsTr("Registering your console")
+             : view.consoleName ? qsTr("Connecting to %1").arg(view.consoleName) : qsTr("Connecting to your console")
+        subtitle: view.failed ? view.failText
+                : view.cancelling ? ""
+                : view.phase === "registered" ? qsTr("It is ready to play on.")
+                : view.phase === "internet" ? qsTr("Waiting for the internet connection…")
+                : view.registOnly ? qsTr("Over the internet, with your PSN account. This takes a few seconds.")
+                : qsTr("Over the internet, through PSN. This takes a few seconds.")
+        detail: view.failed ? view.failDetail : ""
+        steps: view.failed || view.cancelling ? []
+             : view.registOnly ? [qsTr("Reaching PSN"), qsTr("Registering the console")]
+             : [qsTr("Reaching PSN"), qsTr("Linking the console"), qsTr("Connecting to it")]
+        step: view.phase === "registered" ? 2
+            : view.phase === "data" ? 2
+            : view.phase === "linking" ? 1 : 0
+        hints: view.allowClose && !view.cancelling
+               ? [{ keys: [Chiaki.controllers.length ? (root.controllerButton("circle").includes("deck") ? "B" : "Circle") : "Esc"],
+                    label: qsTr("Cancel") }] : []
+        action: view.failed ? qsTr("Back to your consoles") : ""
+        onActionClicked: root.showMainView()
+
+        FrameAnimation {
+            running: view.visible && Chiaki.window.visibility !== Window.Hidden && Chiaki.window.visibility !== Window.Minimized
+            onTriggered: scene.t += Math.min(frameTime, 0.1)
+        }
     }
 
+    // When it did not work: Return, Escape, or a controller's Cross or Circle go back
     Item {
-        anchors {
-            top: parent.verticalCenter
-            left: parent.left
-            right: parent.right
-            bottom: parent.bottom
-        }
-
-        BusyIndicator {
-            id: spinner
-            anchors.centerIn: parent
-            width: 70
-            height: width
-        }
-
-        Label {
-            id: closeMessageLabel
-            anchors {
-                top: spinner.bottom
-                horizontalCenter: spinner.horizontalCenter
-                topMargin: 30
-            }
-            opacity: (textVisible && !cancelling) ? 1.0: 0.0
-            visible: opacity
-            text: {
-                var typeString = registOnly ? qsTr("automatic registration") : qsTr("remote connection via PSN")
-                qsTr("Press %1 to cancel %2").arg(Chiaki.controllers.length ? (root.controllerButton("circle").includes("deck") ? "B" : "Circle") : "escape or right-click").arg(typeString)
-            }
-        }
-
-        Label {
-            id: errorTitleLabel
-            anchors {
-                bottom: spinner.top
-                horizontalCenter: spinner.horizontalCenter
-            }
-            font.pixelSize: 24
-            visible: text
-            onVisibleChanged: {
-                if (visible) {
-                    textVisible = false
-                    view.allowClose = false
-                    view.grabInput(errorTitleLabel)
-                }
-            }
-            Keys.onReturnPressed: root.showMainView()
-            Keys.onEscapePressed: root.showMainView()
-        }
-
-        Label {
-            id: errorTextLabel
-            anchors {
-                top: errorTitleLabel.bottom
-                horizontalCenter: errorTitleLabel.horizontalCenter
-                topMargin: 10
-            }
-        }
+        id: failedKeys
+        Keys.onReturnPressed: root.showMainView()
+        Keys.onEnterPressed: root.showMainView()
+        Keys.onEscapePressed: root.showMainView()
     }
 
     Timer {
         id: closeTimer
         interval: 1500
         running: true
-        onTriggered: {
-            view.allowClose = true
-            infoLabel.visible = infoLabel.opacity
-        }
+        onTriggered: view.allowClose = !view.failed && !view.cancelling
     }
 
+    // Registered: a moment to read it, then back to the consoles, where it is now
     Timer {
-        id: failTimer
+        id: doneTimer
         interval: 2000
-        running: false
         onTriggered: root.showMainView()
     }
 
-    Dialog {
+    SessionPinDialog {
         id: sessionPinDialog
-        parent: Overlay.overlay
-        x: Math.round((root.width - width) / 2)
-        y: Math.round((root.height - height) / 2)
-        title: qsTr("Console Login PIN")
-        modal: true
-        closePolicy: Popup.NoAutoClose
-        standardButtons: Dialog.Ok | Dialog.Cancel
-        onAboutToShow: {
-            standardButton(Dialog.Ok).enabled = Qt.binding(function() {
-                return pinField.acceptableInput;
-            });
-            textVisible = false
-            view.grabInput(pinField);
-        }
-        onClosed: {
-            textVisible = true
-            view.releaseInput()
-        }
-        onAccepted: Chiaki.enterPin(pinField.text)
-        onRejected: Chiaki.stopSession(false)
-        Material.roundedScale: Material.MediumScale
-
-        TextField {
-            id: pinField
-            echoMode: Chiaki.settings.streamerMode ? TextInput.Password : TextInput.Normal
-            implicitWidth: 200
-            validator: RegularExpressionValidator { regularExpression: /[0-9]{4}/ }
-            Keys.onReturnPressed: {
-                if(sessionPinDialog.standardButton(Dialog.Ok).enabled)
-                    sessionPinDialog.standardButton(Dialog.Ok).clicked()
-            }
-        }
+        consoleName: view.consoleName
+        onAboutToShow: view.grabInput(null)
+        onClosed: view.releaseInput()
+        onPinEntered: (pin) => Chiaki.enterPin(pin)
+        onCancelled: Chiaki.stopSession(false)
     }
 
     Connections {
         target: Chiaki
 
-        function onConnectStateChanged() 
+        function onConnectStateChanged()
         {
             switch(Chiaki.connectState)
             {
                 case Chiaki.PsnConnectState.LinkingConsole:
-                    infoLabel.text = registOnly ? qsTr("Registering PlayStation console with PSRemotePlayTogether ...") : qsTr("Linking PSRemotePlayTogether with PlayStation console ...")
-                    view.allowClose = false
-                    break
+                    view.phase = "linking";
+                    view.allowClose = false;
+                    break;
                 case Chiaki.PsnConnectState.RegisteringConsole:
                     view.registOnly = true;
-                    break
+                    break;
                 case Chiaki.PsnConnectState.RegistrationFinished:
-                    infoLabel.text = qsTr("Successfully registered console")
-                    failTimer.restart()
-                    break
+                    view.phase = "registered";
+                    doneTimer.restart();
+                    break;
                 case Chiaki.PsnConnectState.DataConnectionStart:
-                    infoLabel.text = qsTr("Console Linked ... Establishing data connection with console over PSN ...")
-                    view.allowClose = true
-                    break
+                    view.phase = "data";
+                    view.allowClose = true;
+                    break;
                 case Chiaki.PsnConnectState.DataConnectionFinished:
-                    view.allowClose = false
-                    break
+                    view.allowClose = false;
+                    break;
                 case Chiaki.PsnConnectState.ConnectFailed:
-                    if(!cancelling)
-                        infoLabel.text = qsTr("Connection over PSN failed closing ...")
-                    failTimer.running = true
-                    break
+                    if (view.cancelling)
+                        root.showMainView();
+                    else
+                        view.fail(qsTr("Couldn’t connect over the internet"),
+                                  qsTr("PSN could not set up the connection to your console. Try again in a moment."));
+                    break;
                 case Chiaki.PsnConnectState.ConnectFailedStart:
-                    if(!cancelling)
-                        infoLabel.text = qsTr("PSN couldn't establish connection with PlayStation. Please try again ...")
-                    failTimer.running = true
-                    break
+                    if (view.cancelling)
+                        root.showMainView();
+                    else
+                        view.fail(qsTr("Couldn’t reach your console"),
+                                  qsTr("PSN could not reach it. Check that it is on or in rest mode, with Remote Play allowed, and try again."));
+                    break;
                 case Chiaki.PsnConnectState.ConnectFailedConsoleUnreachable:
-                    if(!cancelling)
-                        infoLabel.text = qsTr("Couldn't contact PlayStation over established connection, likely unsupported network type")
-                    failTimer.running = true
-                    break
+                    if (view.cancelling)
+                        root.showMainView();
+                    else
+                        view.fail(qsTr("The connection didn’t get through"),
+                                  qsTr("PSN found your console, but the connection to it was blocked on the way. Some networks do that, such as mobile data or a strict router."));
+                    break;
                 case Chiaki.PsnConnectState.WaitingForInternet:
-                    infoLabel.text = qsTr("Establishing Internet Connection to PSN...")
-                    break
+                    view.phase = "internet";
+                    break;
             }
         }
 
-        function onSessionChanged() 
+        function onSessionChanged()
         {
-            if (!Chiaki.session) {
-                if (errorTitleLabel.text)
-                    failTimer.start();
-                else if(!failTimer.running)
-                    root.showMainView();
-            }
+            // Gone without a word: back; with an error, the failed screen waits for Back
+            if (!Chiaki.session && !view.failed && !doneTimer.running)
+                root.showMainView();
         }
 
-        function onSessionError(title, text)
+        function onSessionError(title, text, detail)
         {
-            errorTitleLabel.text = title;
-            errorTextLabel.text = text;
-            closeTimer.start();
+            view.fail(title, text, detail);
         }
 
-        function onSessionPinDialogRequested() 
+        function onSessionPinDialogRequested()
         {
             if (sessionPinDialog.opened)
                 return;

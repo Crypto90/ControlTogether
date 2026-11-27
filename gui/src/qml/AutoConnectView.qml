@@ -35,7 +35,15 @@ Item {
         failTimer.start();
     }
 
-    Keys.onEscapePressed: view.cancel()
+    Keys.onEscapePressed: view.timedOut ? view.back() : view.cancel()
+    Keys.onReturnPressed: if (view.timedOut) view.back()
+    Keys.onEnterPressed: if (view.timedOut) view.back()
+
+    /** It did not wake: back to the consoles, when the user is ready (as every failed screen). */
+    function back() {
+        Chiaki.stopAutoConnect();
+        root.showMainView();
+    }
 
     Shortcut {
         sequence: "Ctrl+Q"
@@ -54,14 +62,17 @@ Item {
         anchors.fill: parent
         mode: view.timedOut ? "failed" : "waking"
         device: view.waiting && !view.waiting.ps5 ? "ps4" : "ps5"
-        title: view.timedOut ? qsTr("Timed out waiting for console")
-             : view.cancelling ? qsTr("Cancelling connection...")
-             : view.consoleName ? qsTr("Waking %1…").arg(view.consoleName) : qsTr("Waiting for console...")
-        subtitle: view.timedOut ? qsTr("Exiting...") : qsTr("A console in rest mode takes a few seconds to wake.")
+        title: view.timedOut ? qsTr("The console didn’t wake up")
+             : view.cancelling ? qsTr("Cancelling…")
+             : view.consoleName ? qsTr("Waking %1…").arg(view.consoleName) : qsTr("Waiting for your console…")
+        subtitle: view.timedOut ? qsTr("It did not answer in time. Check that it is in rest mode with Remote Play allowed, and that it is on this network.")
+                : qsTr("A console in rest mode takes a few seconds to wake.")
         steps: view.timedOut ? [] : [qsTr("Waking it"), qsTr("Reaching the console"), qsTr("Starting the picture")]
         step: 0
         hints: view.textVisible ? [{ keys: [Chiaki.controllers.length ? (root.controllerButton("circle").includes("deck") ? "B" : "Circle") : "Esc"],
                                      label: qsTr("Cancel") }] : []
+        action: view.timedOut ? qsTr("Back to your consoles") : ""
+        onActionClicked: view.back()
 
         FrameAnimation {
             running: view.visible && Chiaki.window.visibility !== Window.Hidden && Chiaki.window.visibility !== Window.Minimized
@@ -89,9 +100,11 @@ Item {
         target: Chiaki
 
         function onWakeupStartFailed() {
+            // The failed screen says why and waits for Back (Return, Escape, Cross or Circle)
             view.textVisible = false;
+            view.allowClose = false;
             view.timedOut = true;
-            failTimer.start();
+            view.forceActiveFocus();
         }
     }
 }

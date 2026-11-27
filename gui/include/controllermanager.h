@@ -130,6 +130,11 @@ class Controller : public QObject
 		QString GetVIDPIDString();
 		QString GetType();
 		bool IsPS();
+		/**
+		 * What kind of controller this is, as coplay's ControllerKind counts (protocol.h): 1 a DualSense,
+		 * 2 an Xbox controller, 3 any other, 4 a DualShock 4 (or 3). The others draw it on that shape.
+		 */
+		int CoPlayKind();
 		QString GetGUIDString();
 		ChiakiControllerState GetState();
 		void SetRumble(uint8_t left, uint8_t right);

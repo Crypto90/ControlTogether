@@ -89,8 +89,15 @@ Item {
     // shows one colour for all: "auto" and "own" are their own, a colour's name is one colour for all
     readonly property string oneColour: cfg.skin && cfg.skin !== "auto" && cfg.skin !== "own" && String(cfg.skin).startsWith("PS5") ? cfg.skin : ""
     readonly property var padColours: (Chiaki.settings.overlaySkins || []).filter((s) => String(s).startsWith("PS5"))
-    // The controller the console gets is drawn in the host's look
+    // The controller the console gets is drawn in the host's look, as the console's own controller
     readonly property var hostPlayer: players.find((p) => p.host) || null
+    /** "ds" or "ds4" for a console's game (a guest learns where it runs from the host), "" for a computer's. */
+    readonly property string consoleShape: {
+        if (!session)
+            return "";
+        const source = session.coplayHostSource >= 0 ? session.coplayHostSource : (session.pcSource ? 1 : 0);
+        return source !== 0 ? "" : session.ps5 ? "ds" : "ds4";
+    }
 
     readonly property color accent: "#8c52ff"
     readonly property color cyan: "#00f2ff"
@@ -705,10 +712,12 @@ Item {
         Column {
             spacing: 2
 
+            // The console's own controller (a DualSense, a DualShock 4); a computer's game gets the host's
             C.PlayerPad {
                 player: hud.hostPlayer
                 oneColour: hud.oneColour
                 colours: hud.padColours
+                shapeOverride: hud.consoleShape
                 factor: 0.2
                 pad: hud.padStates["combined"] || null
             }

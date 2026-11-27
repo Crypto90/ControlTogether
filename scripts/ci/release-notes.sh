@@ -118,5 +118,5 @@ If PSRemotePlayTogether gives you and your friends a good evening, please consid
 
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-Donate-orange?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/crypto90)
 
-Powered by [GamerNova.net](https://gamernova.net/) · built on [chiaki-ng](https://github.com/streetpea/chiaki-ng)
+**[psremoteplaytogether.gamernova.net](https://psremoteplaytogether.gamernova.net/)**, the project's website · powered by [GamerNova.net](https://gamernova.net/) · built on [chiaki-ng](https://github.com/streetpea/chiaki-ng)
 NOTES

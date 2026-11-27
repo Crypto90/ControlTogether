@@ -28,6 +28,8 @@ QQC.Dialog {
     property string secondaryText: ""
     /** A quiet answer on the left (Triangle): "Remind me later". */
     property string tertiaryText: ""
+    /** The controller button shown on the secondary answer; empty where Circle doesn't give it (cancelWith "close"). */
+    property string secondaryGlyph: "moon"
     /** The primary answer can't be undone: red. */
     property bool danger: kind === "danger"
     /** The × in the corner. */
@@ -77,7 +79,7 @@ QQC.Dialog {
     property bool ringShown: false
 
     function glyph(name) {
-        if (!glyphs)
+        if (!glyphs || !name)
             return "";
         return typeof root !== "undefined" && root && root.controllerButton ? root.controllerButton(name) : "";
     }
@@ -182,31 +184,37 @@ QQC.Dialog {
             }
         }
 
-        // The kind's light from behind the badge, inside the rounded corner
+        // The kind's light from behind the badge, up to the card's edge and round with its corner
+        // (it fades out long before its right and bottom end, so those can stay straight)
         Shape {
-            x: 7
-            y: 7
-            width: Math.min(parent.width - 14, 320)
-            height: Math.min(parent.height - 14, 230)
+            id: glow
+            readonly property real r: 21
+            readonly property real w: Math.min(parent.width - 2, 320)
+            readonly property real h: Math.min(parent.height - 2, 230)
+            x: 1
+            y: 1
+            width: w
+            height: h
 
             ShapePath {
                 strokeWidth: 0
                 strokeColor: "transparent"
                 fillGradient: RadialGradient {
-                    centerX: 40
-                    centerY: 20
-                    focalX: 40
-                    focalY: 20
-                    centerRadius: 170
+                    centerX: 46
+                    centerY: 26
+                    focalX: 46
+                    focalY: 26
+                    centerRadius: 176
                     GradientStop { position: 0.0; color: box.glowColour }
                     GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0) }
                 }
                 startX: 0
-                startY: 0
-                PathLine { x: Math.min(card.width - 14, 320); y: 0 }
-                PathLine { x: Math.min(card.width - 14, 320); y: Math.min(card.height - 14, 230) }
-                PathLine { x: 0; y: Math.min(card.height - 14, 230) }
-                PathLine { x: 0; y: 0 }
+                startY: glow.r
+                PathArc { x: glow.r; y: 0; radiusX: glow.r; radiusY: glow.r }
+                PathLine { x: glow.w; y: 0 }
+                PathLine { x: glow.w; y: glow.h }
+                PathLine { x: 0; y: glow.h }
+                PathLine { x: 0; y: glow.r }
             }
         }
 
@@ -505,7 +513,7 @@ QQC.Dialog {
                     visible: box.secondaryText.length > 0
                     kind: "secondary"
                     text: box.secondaryText
-                    glyph: box.glyph("moon")
+                    glyph: box.glyph(box.secondaryGlyph)
                     ringed: box.ringShown && box.answers[box.ring] === "secondary"
                     onClicked: box.choose("secondary")
                 }

@@ -2160,11 +2160,9 @@ void QmlSettings::exportSettings()
     QString profile = settings->GetCurrentProfile();
     if(profile.isEmpty())
         profile = "Default";
-    QString fileName = QFileDialog::getSaveFileName(QApplication::focusWidget(), tr("Export %1 Profile To File").arg(profile),
-                                                    QStandardPaths::writableLocation(QStandardPaths::DesktopLocation) + "/PSRemotePlayTogether-" + profile,
-                                                    tr("Settings files (*.ini)"),
-                                                    nullptr,
-                                                    QFileDialog::DontUseNativeDialog | QFileDialog::DontConfirmOverwrite);
+    QString fileName = QFileDialog::getSaveFileName(QApplication::focusWidget(), tr("Save the set “%1” to a file").arg(profile),
+                                                    QStandardPaths::writableLocation(QStandardPaths::DesktopLocation) + "/PSRemotePlayTogether-" + profile + ".ini",
+                                                    tr("Settings files (*.ini)"));
     if(fileName.isEmpty())
         return;
     settings->ExportSettings(std::move(fileName));
@@ -2172,11 +2170,9 @@ void QmlSettings::exportSettings()
 
 void QmlSettings::importSettings()
 {
-    QString fileName = QFileDialog::getOpenFileName(QApplication::focusWidget(), tr("Import Profile From File"),
+    QString fileName = QFileDialog::getOpenFileName(QApplication::focusWidget(), tr("Open a settings file"),
                                                     QStandardPaths::writableLocation(QStandardPaths::DownloadLocation),
-                                                    tr("Settings files (*.ini)"),
-                                                    nullptr,
-                                                    QFileDialog::DontUseNativeDialog);
+                                                    tr("Settings files (*.ini)"));
     if(fileName.isEmpty())
         return;
     settings->ImportSettings(std::move(fileName));
@@ -2185,20 +2181,18 @@ void QmlSettings::importSettings()
 
 QString QmlSettings::chooseSteamBasePath()
 {
-    QString fileName = QFileDialog::getExistingDirectory(QApplication::focusWidget(), tr("Choose Steam Base Path"),
+    QString fileName = QFileDialog::getExistingDirectory(QApplication::focusWidget(), tr("Choose the Steam folder"),
                                                     QStandardPaths::writableLocation(QStandardPaths::DownloadLocation),
-                                                    QFileDialog::ShowDirsOnly | QFileDialog::DontResolveSymlinks | QFileDialog::DontUseNativeDialog);
+                                                    QFileDialog::ShowDirsOnly | QFileDialog::DontResolveSymlinks);
     printf("Chosen filename: %s", fileName.toUtf8().constData());
     return fileName;
 }
 
 void QmlSettings::exportPlaceboSettings()
 {
-    QString fileName = QFileDialog::getSaveFileName(QApplication::focusWidget(), tr("Export Placebo Renderer Settings To File"),
-                                                    QStandardPaths::writableLocation(QStandardPaths::DesktopLocation) + "/PSRemotePlayTogether-placebo",
-                                                    tr("Settings files (*.ini)"),
-                                                    nullptr,
-                                                    QFileDialog::DontUseNativeDialog | QFileDialog::DontConfirmOverwrite);
+    QString fileName = QFileDialog::getSaveFileName(QApplication::focusWidget(), tr("Save the renderer settings to a file"),
+                                                    QStandardPaths::writableLocation(QStandardPaths::DesktopLocation) + "/PSRemotePlayTogether-placebo.ini",
+                                                    tr("Settings files (*.ini)"));
     if(fileName.isEmpty())
         return;
     settings->ExportPlaceboSettings(std::move(fileName));
@@ -2206,11 +2200,9 @@ void QmlSettings::exportPlaceboSettings()
 
 void QmlSettings::importPlaceboSettings()
 {
-    QString fileName = QFileDialog::getOpenFileName(QApplication::focusWidget(), tr("Import Placebo Renderer Settings From File"),
+    QString fileName = QFileDialog::getOpenFileName(QApplication::focusWidget(), tr("Open a renderer settings file"),
                                                     QStandardPaths::writableLocation(QStandardPaths::DownloadLocation),
-                                                    tr("Settings files (*.ini)"),
-                                                    nullptr,
-                                                    QFileDialog::DontUseNativeDialog);
+                                                    tr("Settings files (*.ini)"));
     if(fileName.isEmpty())
         return;
     settings->ImportPlaceboSettings(std::move(fileName));;

@@ -1114,7 +1114,8 @@ void QmlBackend::checkNickname(QString nickname)
         return;
     if(!settings->GetNicknameRegisteredHostRegistered(nickname))
     {
-        emit error(tr("PS4 Console Unregistered"), tr("Can't proceed...please register your PS4 console locally"));
+        emit error(nickname.isEmpty() ? tr("This console isn’t registered") : tr("%1 isn’t registered").arg(nickname),
+                   tr("Register the console in this app first, then try again."));
         session->Stop();
     }
 }
@@ -1312,7 +1313,8 @@ void QmlBackend::startSession(bool emit_session_changed)
         }
         teardownSession();
         emit sessionChanged(nullptr);
-        emit error(tr("Stream failed"), tr("Failed to start Stream Session: %1").arg(e.what()));
+        // What went wrong is a whole sentence already (StreamSession), with its details below it
+        emit error(tr("Couldn’t start the stream"), QString::fromLocal8Bit(e.what()));
         return;
     }
 
@@ -1690,7 +1692,7 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
     try {
         session = new StreamSession(session_info, this);
     } catch (const Exception &e) {
-        emit error(tr("Stream failed"), tr("Failed to initialize Stream Session: %1").arg(e.what()));
+        emit error(tr("Couldn’t start the stream"), QString::fromLocal8Bit(e.what()));
         return;
     }
 
@@ -1957,6 +1959,8 @@ bool QmlBackend::closeRequested()
         }
     } else if (session->IsAsleepRoom()) {
         // The console sleeps already: nothing to ask, the room just ends
+    } else if (session->IsPcSource()) {
+        // This computer or a game computer: there is no rest mode, both answers would just end it
     } else if (session->IsConnected()) {
         switch (settings->GetDisconnectAction()) {
         case DisconnectAction::Ask:
@@ -2110,7 +2114,7 @@ bool QmlBackend::registerHost(const QString &host, const QString &psn_id, const 
     } else {
         QByteArray account_id = QByteArray::fromBase64(psn_id.toUtf8());
         if (account_id.size() != CHIAKI_PSN_ACCOUNT_ID_SIZE) {
-            emit error(tr("Invalid Account-ID"), tr("The PSN Account-ID must be exactly %1 bytes encoded as base64.").arg(CHIAKI_PSN_ACCOUNT_ID_SIZE));
+            emit error(tr("This account ID isn’t right"), tr("A PSN account ID is %1 bytes written in base64. Log in to PSN or look it up, and the app fills it in.").arg(CHIAKI_PSN_ACCOUNT_ID_SIZE));
             return false;
         }
         info.psn_online_id = nullptr;
@@ -2203,7 +2207,7 @@ void QmlBackend::finishAutoRegister(const ChiakiRegisteredHost &host)
     QString nickname(host.server_nickname);
     if(!regist_dialog_server.discovery_host.ps5 && regist_dialog_server.discovery_host.host_name != nickname)
     {
-        emit error(tr("PS4 Console Not Main"), tr("Can't proceed...%1 is not your main PS4 console in PSN").arg(regist_dialog_server.discovery_host.host_name));
+        emit error(tr("%1 isn’t your main PS4").arg(regist_dialog_server.discovery_host.host_name), tr("Registering by itself works only with the main PS4 of your PSN account. Register it by hand, with the number the console shows."));
         return;
     }
     settings->AddRegisteredHost(host);
@@ -2847,9 +2851,9 @@ bool QmlBackend::sendWakeup(const QString &host, const QByteArray &regist_key, b
     } catch (const Exception &e) {
         // Blocked by macOS or a firewall: the text says what to do, nothing to put in front of it
         if (discovery_manager.GetLocalNetworkBlocked())
-            emit error(tr("Wakeup failed"), QString::fromUtf8(e.what()));
+            emit error(tr("Couldn’t wake the console"), QString::fromUtf8(e.what()));
         else
-            emit error(tr("Wakeup failed"), tr("Failed to send Wakeup packet:\n%1").arg(e.what()));
+            emit error(tr("Couldn’t wake the console"), tr("The signal to wake it did not get through. Check that the console is in rest mode and in this network, then try again.\nDetails: %1").arg(e.what()));
         return false;
     }
 }
@@ -3423,6 +3427,10 @@ void QmlBackend::applyStartupWindowSizing()
 
     const auto &connect_info = session_info;
     if (window->windowState() == Qt::WindowFullScreen)
+        return;
+    // Just talk and the controller only: no picture comes, the window doesn't go to full screen
+    // either, and stays as it is (it was made the stream's size, smaller than it had been)
+    if (session && (session->GetCoPlayTalkOnly() || session->GetPictureOff()))
         return;
 
     if(settings->GetWindowType() == WindowType::CustomResolution)

@@ -12,6 +12,7 @@
 
 PS5, PS4, PC, Mac and Xbox · everybody on one player, or each their own on a PC · voice chat, webcams and a stream overlay for OBS
 
+[![Website](https://img.shields.io/badge/Website-psremoteplaytogether.gamernova.net-a77bff?style=for-the-badge)](https://psremoteplaytogether.gamernova.net/)
 [![GitHub Release](https://img.shields.io/github/v/release/Crypto90/PSRemotePlayTogether?style=for-the-badge&color=00d2ff&logo=github)](https://github.com/Crypto90/PSRemotePlayTogether/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Crypto90/PSRemotePlayTogether/total?style=for-the-badge&color=8c52ff&logo=github)](https://github.com/Crypto90/PSRemotePlayTogether/releases)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-0078d4?style=for-the-badge)](#-download)
@@ -53,6 +54,8 @@ It also makes a great stream: the game picture is on your computer, so OBS shows
 ## 🚀 Download
 
 Free, for Windows, macOS and Linux. Everybody who uses the app in a session needs the same version. A friend who only wants to join needs no download at all: the host can send a link that opens in a [web browser](#join-from-a-web-browser-without-the-app).
+
+> ✨ The project's website, **[psremoteplaytogether.gamernova.net](https://psremoteplaytogether.gamernova.net/#download)**, shows what it does and picks the download for your system.
 
 > 🌐 No download, no account: **[play.gamernova.net](https://play.gamernova.net/)** opens an invite, or shows the [public rooms](#public-rooms) to join right in the browser.
 
@@ -216,14 +219,14 @@ Guests need **no PlayStation and no PSN account**. The invite contains the host'
 2. Press **Host…** on the start page. Everything about the session is set there, before it starts:
    - **Private**, only friends you send your invite to, or **Public**, listed for everybody (see [Public rooms](#public-rooms)). A public room also gets a title, a language, and **who gets in**: **Ask to join** (you approve each player first), **Join as viewers** (they play once you allow it), or **Join and play** (no approval, they play right away).
    - How many friends, and **who controls**: **Together** (everybody's buttons count at the same time), **One at a time** (one player while the others rest), or **Only me** (your friends watch).
-   - Whether friends without the app may join from a web browser, and whether guests may send the console to sleep when they leave.
+   - Whether friends without the app may join from a web browser, and whether the last friend to leave may put the console to rest.
    - **I play on the TV** if you watch the console on the TV and the computer should only send your controller and feed the overlays. Friends still get picture and sound.
 3. Copy an invite on the same page and send it: for a friend over the internet, in the same network, over IPv6, or a link for a web browser. A public room has an invite of its own there, to send friends straight to it.
 4. Press **Start** (**Wake up & start** while the console sleeps). Friends can join as long as you are connected.
 
 **Play** on the console itself is for playing on your own: nobody can join that session. The app remembers which of the two you chose last, for when it connects at start.
 
-When a guest leaves, the console stays as it is: only you send it to sleep, unless you switched on **Guests may put the console to sleep when they leave**, for example for a friend who plays on while you are away.
+When a guest leaves, the console stays as it is: only you put it to rest, unless you switched on **Last one out may rest it**, for friends who play on while you are away. Then the last friend in the room is asked when leaving, and nobody else: a friend who leaves early never ends it for the others.
 
 <div align="center">
   <img src="docs/images/screenshots/start-page.jpg" alt="The start page: Host and Join, and your consoles" width="820">
@@ -439,7 +442,7 @@ Choose **Arrange** in the stream menu to drag the pieces into place; the mouse w
   </tr>
 </table>
 
-**Controller skins** (since 0.8.1): everybody's controller in the look they chose for it, a free colour or one of the project's skins, on the shape of the controller they hold, also in the OBS overlay; or one colour for all on your screen. Choose yours under **Settings → Controller skins** ([docs/controller-skins.md](docs/controller-skins.md)).
+**Controller skins** (since 0.8.1): everybody's controller in the look they chose for it, a free colour or one of the project's skins, on the shape of the controller they hold (PS5, PS4 or Xbox, or the one they chose under **Controller shape**), also in the OBS overlay; or one colour for all on your screen. Choose yours under **Settings → Controller skins**: skins in the app only, a free colour and the shape in a browser too ([docs/controller-skins.md](docs/controller-skins.md)).
 
 Three looks: transparent without boxes (the default), glass boxes, dark boxes. A set of choices is a **preset**: make as many as you like, for example one for playing and one for watching, and switch between them at any time.
 

@@ -418,6 +418,9 @@ class Settings : public QObject
 		 */
 		QString GetSkinsMine() const	{ return settings.value("skins/mine").toString(); }
 		void SetSkinsMine(const QString &v)	{ settings.setValue("skins/mine", v); }
+		/** Controller shape: how one's controller is drawn for everybody, "" (the one held), "ds", "ds4" or "xb". */
+		QString GetSkinsShape() const	{ return settings.value("skins/shape").toString(); }
+		void SetSkinsShape(const QString &v)	{ settings.setValue("skins/shape", v); }
 		QStringList GetSkinsOwned() const	{ return settings.value("skins/owned").toStringList(); }
 		void SetSkinsOwned(const QStringList &v)	{ settings.setValue("skins/owned", v); }
 		QVariantMap GetSkinCredits() const	{ return settings.value("skins/credits").toMap(); }

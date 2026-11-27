@@ -1746,10 +1746,9 @@ Pane {
                         RowLayout {
                             spacing: 12
 
-                            BusyIndicator {
-                                Layout.preferredWidth: 34
-                                Layout.preferredHeight: 34
-                                running: Chiaki.discoveryEnabled
+                            C.Spinner {
+                                size: 26
+                                lineWidth: 3
                                 visible: Chiaki.discoveryEnabled
                             }
 

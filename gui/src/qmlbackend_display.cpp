@@ -243,7 +243,7 @@ QString QmlBackend::friendsSaveBackup(const QString &passphrase)
     const QString start = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)
         + QStringLiteral("/PSRemotePlayTogether friends %1.psrpt-backup").arg(QDate::currentDate().toString(Qt::ISODate));
     const QString path = QFileDialog::getSaveFileName(QApplication::focusWidget(), tr("Save the friends backup"), start,
-        tr("Friends backup (*.psrpt-backup)"), nullptr, QFileDialog::DontUseNativeDialog);
+        tr("Friends backup (*.psrpt-backup)"));
     if (path.isEmpty())
         return QStringLiteral("cancel");
     return friends_client->saveBackup(path, passphrase) ? QString() : tr("The backup could not be saved there.");
@@ -254,8 +254,7 @@ QString QmlBackend::friendsRestoreBackup(const QString &passphrase)
     if (!friends_client)
         return tr("Friends are not available.");
     const QString path = QFileDialog::getOpenFileName(QApplication::focusWidget(), tr("Open a friends backup"),
-        QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation), tr("Friends backup (*.psrpt-backup);;All files (*)"),
-        nullptr, QFileDialog::DontUseNativeDialog);
+        QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation), tr("Friends backup (*.psrpt-backup);;All files (*)"));
     if (path.isEmpty())
         return QStringLiteral("cancel");
     return friends_client->restoreBackup(path, passphrase) ? QString()

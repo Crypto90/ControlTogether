@@ -144,11 +144,12 @@ const ASK_KINDS = Object.keys(ASK_ICONS);
 /**
  * What a question shows, as the app's box (gui/src/qml/controls/ModalDialog.qml) would: its kind
  * and the badge's icon, the small line above the title, the paragraphs, and the answers named by
- * what they do (the first red where it can't be undone).
+ * what they do (the first red where it can't be undone). `dismiss`: the ×, Escape and Circle are
+ * an answer of their own (nothing happens), not the second answer, as the app's cancelWith "close".
  * @param {string} title
  * @param {string} text paragraphs apart by a blank line
  * @param {{kind?: string, kicker?: string, icon?: string, yes?: string, no?: string, danger?: boolean,
- *   size?: 'small'|'medium'|'wide', focus?: 'yes'|'no'}} [o]
+ *   size?: 'small'|'medium'|'wide', focus?: 'yes'|'no', dismiss?: boolean}} [o]
  */
 export function askShape(title, text, o = {}) {
   const kind = ASK_KINDS.includes(o.kind) ? o.kind : 'question';
@@ -166,13 +167,15 @@ export function askShape(title, text, o = {}) {
     no: o.no || 'Cancel',
     danger: o.danger !== undefined ? !!o.danger : kind === 'danger',
     focus: o.focus === 'no' ? 'no' : 'yes',
+    dismiss: !!o.dismiss,
   };
 }
 
 /**
  * A question in front of everything, in the app's card: a badge for its kind, the small line
  * above the title, a × (as Cancel), and the answers named by what they do. Escape cancels; a
- * click beside the card does nothing. Resolves to true for the first answer.
+ * click beside the card does nothing. Resolves to true for the first answer, false for the
+ * second, and with `dismiss` null for the ×, Escape and Circle (else false).
  * @param {string} title
  * @param {string} text
  * @param {Parameters<typeof askShape>[2]} [o]
@@ -192,7 +195,7 @@ export function ask(title, text, o = {}) {
     const h = el('h2', '', shape.title);
     h.id = id + '-t';
     titles.append(h);
-    const x = button('modal-x', '', () => d.close('no'));
+    const x = button('modal-x', '', () => d.close(shape.dismiss ? 'dismiss' : 'no'));
     x.setAttribute('aria-label', 'Close');
     x.append(icon('close', 14));
     const head = el('div', 'modal-head');
@@ -212,7 +215,7 @@ export function ask(title, text, o = {}) {
     d.append(foot);
     d.addEventListener('close', () => {
       d.remove();
-      resolve(d.returnValue === 'yes');
+      resolve(d.returnValue === 'yes' ? true : d.returnValue === 'no' || !shape.dismiss ? false : null);
     });
     // Its own keys: Escape cancels, nothing behind it gets them
     d.addEventListener('keydown', (e) => e.stopPropagation());
@@ -262,4 +265,31 @@ export function menuUnder(anchor, entries) {
   document.addEventListener('keydown', keys, true);
   items[0].focus();
   return close;
+}
+
+/**
+ * The question when a guest leaves where the host lets it put the console to rest, in the app's
+ * words (SessionStopDialog.qml). From 0.8.1 a host lets only the last one out decide; an older
+ * host lets everybody, and then rest mode ends it for the others still there.
+ * @param {string} hostName
+ * @param {boolean} alone no other guest is in the room
+ * @returns {{title: string, text: string, o: Parameters<typeof askShape>[2]}}
+ */
+export function restQuestion(hostName, alone) {
+  const host = String(hostName || '').trim();
+  const whose = host ? `${host}’s` : 'the host’s';
+  return {
+    title: `Put ${whose} console into rest mode?`,
+    text: alone ? `You’re the last one here. Rest mode ends the session for ${host || 'the host'} too.`
+      : 'That ends the session for everybody in the room. Just leave, and the others play on without you.',
+    o: {
+      kind: alone ? 'question' : 'warning',
+      icon: 'moon',
+      kicker: host ? `Leaving ${host}’s room` : 'Leaving the room',
+      yes: 'Rest mode',
+      no: alone ? 'Leave it on' : 'Just leave',
+      danger: !alone,
+      dismiss: true,
+    },
+  };
 }

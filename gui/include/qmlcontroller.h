@@ -12,6 +12,8 @@ class QmlController : public QObject
     Q_PROPERTY(bool steamVirtual READ isSteamVirtual CONSTANT)
     Q_PROPERTY(bool dualSenseEdge READ isDualSenseEdge CONSTANT)
     Q_PROPERTY(bool playStation READ isPS CONSTANT)
+    /** Its kind as coplay counts it: 1 DualSense, 2 Xbox, 3 any other, 4 DualShock 4 (Controller::CoPlayKind()). */
+    Q_PROPERTY(int kind READ kind CONSTANT)
     /** What the controller calls itself ("Xbox Series X Controller"). */
     Q_PROPERTY(QString name READ name CONSTANT)
     /** Its charge in percent (SDL's coarse levels: 5, 20, 55, 100); 254 on a cable, 255 unknown. */
@@ -26,6 +28,7 @@ public:
     bool isSteamVirtual() const;
     bool isDualSenseEdge() const;
     bool isPS() const;
+    int kind() const;
     QString name() const;
     int battery() const { return battery_level; }
     void setEscapeShortcut(uint32_t shortcut) { escape_shortcut = shortcut; };

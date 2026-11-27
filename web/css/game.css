@@ -2724,60 +2724,6 @@
 
 /* The messages, the emoji and the row to write in: css/chat.css, as in the friends' chats */
 
-/* ---------------------------------------------------------------- a question in front of everything */
-
-.ask-veil {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  background: rgba(0, 0, 0, 0.5);
-}
-
-.ask {
-  max-width: calc(100% - 24px);
-  padding: 30px;
-  border-radius: 28px;
-  background: #1b1733;
-  text-align: center;
-}
-
-.ask-title {
-  font-size: 24px;
-  font-weight: bold;
-}
-
-.ask-text {
-  margin-top: 10px;
-  font-size: 20px;
-  white-space: pre-line;
-}
-
-.ask-buttons {
-  display: flex;
-  justify-content: center;
-  gap: 30px;
-  margin-top: 30px;
-}
-
-.ask-button {
-  width: 200px;
-  max-width: 40vw;
-  height: 80px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.12);
-  font-size: 24px;
-}
-
-.ask-button:hover {
-  background: rgba(255, 255, 255, 0.18);
-}
-
-.ask-button:focus {
-  outline: none;
-  background: var(--g-accent);
-}
-
 /* ================================================================ the rest on the picture */
 
 /* The connection was lost and the page is getting it back by itself */
@@ -3053,40 +2999,40 @@
   transform-origin: 0 0;
   display: flex;
   flex-direction: column;
-  gap: 32px;
-  padding: 52px 72px;
+  gap: 24px;
+  padding: 36px 56px;
 }
 
 .plobby-canvas.compact {
-  gap: 24px;
-  padding: 32px 40px;
+  gap: 18px;
+  padding: 24px 32px;
 }
 
 .plobby-head {
   display: flex;
   align-items: center;
   gap: 22px;
-  padding: 20px 22px 20px 28px;
-  border-radius: 28px;
+  padding: 14px 18px 14px 24px;
+  border-radius: 24px;
   background: rgba(var(--panel-rgb), 0.9);
   border: 1px solid rgba(255, 255, 255, 0.10);
 }
 
 .compact .plobby-head {
   gap: 16px;
-  padding: 14px 16px 14px 20px;
-  border-radius: 22px;
+  padding: 12px 14px 12px 18px;
+  border-radius: 20px;
 }
 
 .plobby-logo {
-  width: 56px;
-  height: 56px;
+  width: 50px;
+  height: 50px;
   flex-shrink: 0;
 }
 
 .compact .plobby-logo {
-  width: 44px;
-  height: 44px;
+  width: 40px;
+  height: 40px;
 }
 
 .plobby-titles {
@@ -3106,23 +3052,23 @@
 }
 
 .plobby-t {
-  font-size: 40px;
+  font-size: 36px;
   font-weight: 800;
   line-height: 1.2;
 }
 
 .plobby-s {
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 600;
   color: var(--soft);
 }
 
 .compact .plobby-t {
-  font-size: 32px;
+  font-size: 30px;
 }
 
 .compact .plobby-s {
-  font-size: 18px;
+  font-size: 17px;
 }
 
 .plobby-grow {
@@ -3135,13 +3081,13 @@
   align-items: center;
   gap: 10px;
   flex-shrink: 0;
-  height: 52px;
-  padding: 0 22px;
-  border-radius: 26px;
+  height: 46px;
+  padding: 0 19px;
+  border-radius: 23px;
   background: rgba(52, 211, 153, 0.12);
   border: 1px solid rgba(52, 211, 153, 0.45);
   color: #d7fbe9;
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 700;
 }
 
@@ -3150,9 +3096,9 @@
 }
 
 .compact .plobby-voice {
-  height: 42px;
-  padding: 0 16px;
-  font-size: 18px;
+  height: 40px;
+  padding: 0 15px;
+  font-size: 17px;
 }
 
 .plobby-dot {
@@ -3174,7 +3120,7 @@
   display: flex;
   gap: 2px;
   padding: 4px;
-  border-radius: 27px;
+  border-radius: 24px;
   background: rgba(var(--shade-rgb), 0.7);
   border: 1px solid rgba(255, 255, 255, 0.12);
 }
@@ -3183,10 +3129,10 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 46px;
+  height: 40px;
   padding: 0 18px;
   border: 1px solid transparent;
-  border-radius: 23px;
+  border-radius: 20px;
   background: transparent;
   color: var(--soft);
   font: inherit;
@@ -3196,7 +3142,7 @@
 }
 
 .compact .plobby-choice {
-  height: 38px;
+  height: 36px;
   padding: 0 14px;
   font-size: 17px;
 }
@@ -3239,7 +3185,7 @@ html.pad-nav .plobby-choice:focus {
 }
 
 .plobby-hint {
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 600;
   color: var(--dim);
   text-align: right;
@@ -3666,13 +3612,14 @@ html.pad-nav .plobby-tile:focus {
 }
 
 /* This app: its icon in a card with a ring of its two colours */
+/* The app icon is its own tile: it fills the ring, whose corner follows the icon's (204 of 896) */
 .cn-app {
   position: absolute;
-  width: calc(116 * var(--u));
-  height: calc(116 * var(--u));
-  margin: calc(-2 * var(--u));
-  border: calc(2 * var(--u)) solid transparent;
-  border-radius: calc(30 * var(--u));
+  width: calc(118 * var(--u));
+  height: calc(118 * var(--u));
+  margin: calc(-3 * var(--u));
+  border: calc(3 * var(--u)) solid transparent;
+  border-radius: calc(28.5 * var(--u));
   background: linear-gradient(var(--card, #15122b), var(--card, #15122b)) padding-box,
     linear-gradient(90deg, rgba(140, 82, 255, 0.9), rgba(240, 70, 155, 0.9)) border-box;
   animation: cn-float-a 4.2s ease-in-out infinite alternate;
@@ -3680,16 +3627,20 @@ html.pad-nav .plobby-tile:focus {
 
 .cn-icon {
   position: absolute;
-  left: 50%;
-  top: 50%;
-  width: calc(70 * var(--u));
-  height: calc(70 * var(--u));
-  transform: translate(-50%, -50%);
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: calc(25.5 * var(--u));
 }
 
 .connect[data-mode="controller"] .cn-icon {
+  left: 50%;
+  top: 50%;
   width: calc(56 * var(--u));
   height: calc(56 * var(--u));
+  border-radius: 0;
+  transform: translate(-50%, -50%);
 }
 
 @keyframes cn-float-a {

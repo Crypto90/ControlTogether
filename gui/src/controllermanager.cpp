@@ -981,6 +981,31 @@ void Controller::SetHapticRumble(uint16_t left, uint16_t right)
 #endif
 }
 
+int Controller::CoPlayKind()
+{
+	if(IsDualSense() || IsDualSenseEdge())
+		return 1;
+#ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
+	if(controller)
+	{
+		switch(SDL_GameControllerGetType(controller))
+		{
+			case SDL_CONTROLLER_TYPE_PS5:
+				return 1;
+			case SDL_CONTROLLER_TYPE_PS3:
+			case SDL_CONTROLLER_TYPE_PS4:
+				return 4;
+			case SDL_CONTROLLER_TYPE_XBOX360:
+			case SDL_CONTROLLER_TYPE_XBOXONE:
+				return 2;
+			default:
+				break;
+		}
+	}
+#endif
+	return 3;
+}
+
 bool Controller::IsDualSense()
 {
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER

@@ -29,6 +29,11 @@ class LiveSkins : public QObject
 	Q_PROPERTY(QVariantList skins READ skins NOTIFY changed)
 	/** One's own look: "" (none), "colour:<free colour>" or "skin:<id>". */
 	Q_PROPERTY(QString mine READ mine WRITE setMine NOTIFY changed)
+	/**
+	 * Controller shape: "" (Automatic, the controller one holds), "ds" (PS5), "ds4" (PS4) or "xb"
+	 * (Xbox). Everybody's apps and pages draw one's controller so, in one's skin or free colour.
+	 */
+	Q_PROPERTY(QString shape READ shape WRITE setShape NOTIFY changed)
 	/** What the others see of it now: {kind: "none"|"colour"|"skin", colour, skin (id), store}. */
 	Q_PROPERTY(QVariantMap shown READ shown NOTIFY changed)
 	/** A valid supporter key: every skin is one's own. */
@@ -54,6 +59,8 @@ class LiveSkins : public QObject
 		QVariantList skins() const;
 		QString mine() const;
 		void setMine(const QString &value);
+		QString shape() const;
+		void setShape(const QString &value);
 		QVariantMap shown() const;
 		bool supporter() const;
 		QVariantList credits() const;
@@ -85,6 +92,11 @@ class LiveSkins : public QObject
 		 * and the project's).
 		 */
 		static int OwnLook(Settings *settings, QString *colour, QByteArray *file);
+		/**
+		 * The controller kind one's chosen shape stands for (coplay::ControllerKind as int: 1 DualSense,
+		 * 2 Xbox, 4 DualShock 4), or 0 for Automatic: the kind of the controller one holds.
+		 */
+		static int OwnShapeKind(Settings *settings);
 
 	signals:
 		void changed();
