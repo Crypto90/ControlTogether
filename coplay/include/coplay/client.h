@@ -38,6 +38,8 @@ struct ClientConfig
 	uint64_t player_id = 0;
 	/** MediaFlags we start with; see Client::SetMedia(). */
 	uint8_t media = 0;
+	/** What the Hello says this app can do (HelloAbilities). Less only to play an older app in tests. */
+	uint8_t abilities = kAbilitiesOfThisVersion;
 	/** Our supporter key (supporter.h), or empty: the host shows a heart next to our name. */
 	std::string supporter_key;
 	/**
@@ -215,12 +217,16 @@ class Client
 
 		/** Outgoing packet loss for tests and the simulator. */
 		void SetSimulatedLoss(double probability, uint32_t seed = 1);
+		/** Holds what this guest sends this long (half a long path's round trip), for tests and the simulator. */
+		void SetSimulatedDelay(uint32_t ms);
 		/** A router without a forwarded port in front of us, for tests and the simulator. Before Connect(). */
 		void SetSimulatedFilter(UdpSocket::Filter filter) { simulated_filter = filter; }
 
 	private:
 		void ThreadMain();
 		void HandlePacket(const uint8_t *data, size_t size, const Address &from, uint64_t now_ms);
+		/** Hands the frames the assembler has ready to on_video_frame. */
+		void HandOutFrames();
 		void Tick(uint64_t now_ms);
 		bool Send(PacketType type, const std::vector<uint8_t> &payload);
 		void SendInput(uint64_t now_ms);
@@ -280,6 +286,7 @@ class Client
 		PictureState picture;
 		double loss_probability = 0.0;
 		uint32_t loss_seed = 1;
+		uint32_t delay_ms = 0;
 		UdpSocket::Filter simulated_filter = UdpSocket::Filter::None;
 		bool via_meeting_point = false;
 

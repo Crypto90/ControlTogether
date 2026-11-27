@@ -3,7 +3,10 @@
 #include <coplay/socket.h>
 
 #include <chrono>
+#include <condition_variable>
 #include <cstring>
+#include <deque>
+#include <thread>
 
 #ifdef _WIN32
 #include <mutex>
@@ -356,6 +359,37 @@ std::string GuessGlobalIPv6Address()
 	return result;
 }
 
+/** Datagrams on their way through a simulated long path, sent by a thread of its own when due. */
+struct UdpSocket::DelayLine
+{
+	struct Datagram
+	{
+		std::chrono::steady_clock::time_point due;
+		std::vector<uint8_t> data;
+		Address to;
+	};
+	std::atomic<uint32_t> delay_ms{0};
+	std::mutex mutex;
+	std::condition_variable wake;
+	std::deque<Datagram> queue; // in the order they are due (the delay is the same for all)
+	std::thread thread;
+	bool stop = false;
+
+	void Stop()
+	{
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			stop = true;
+			queue.clear();
+		}
+		wake.notify_all();
+		if(thread.joinable())
+			thread.join();
+		std::lock_guard<std::mutex> lock(mutex);
+		stop = false;
+	}
+};
+
 UdpSocket::UdpSocket() : handle(kInvalidHandle)
 {
 	EnsureSocketsInitialized();
@@ -364,6 +398,17 @@ UdpSocket::UdpSocket() : handle(kInvalidHandle)
 UdpSocket::~UdpSocket()
 {
 	Close();
+}
+
+void UdpSocket::SetSimulatedDelay(uint32_t ms)
+{
+	if(!delay_line)
+	{
+		if(ms == 0)
+			return;
+		delay_line.reset(new DelayLine());
+	}
+	delay_line->delay_ms = ms;
 }
 
 void UdpSocket::Configure()
@@ -464,6 +509,8 @@ bool UdpSocket::EnableBroadcast()
 
 void UdpSocket::Close()
 {
+	if(delay_line)
+		delay_line->Stop(); // before the handle goes: its thread sends on it
 	if(handle != kInvalidHandle)
 	{
 		CloseHandle_(handle);
@@ -564,6 +611,51 @@ bool UdpSocket::SendTo(const uint8_t *data, size_t size, const Address &to_in)
 		if(x < threshold)
 			return true; // pretend it was sent
 	}
+	if(delay_line && delay_line->delay_ms.load(std::memory_order_relaxed))
+	{
+		DelayLine &line = *delay_line;
+		std::unique_lock<std::mutex> lock(line.mutex);
+		if(line.stop)
+			return false;
+		DelayLine::Datagram datagram;
+		datagram.due = std::chrono::steady_clock::now() + std::chrono::milliseconds(line.delay_ms.load());
+		datagram.data.assign(data, data + size);
+		datagram.to = to;
+		line.queue.push_back(std::move(datagram));
+		if(!line.thread.joinable())
+		{
+			line.thread = std::thread([this, &line]() {
+				std::unique_lock<std::mutex> l(line.mutex);
+				while(!line.stop)
+				{
+					if(line.queue.empty())
+					{
+						line.wake.wait(l);
+						continue;
+					}
+					const auto due = line.queue.front().due;
+					if(std::chrono::steady_clock::now() < due)
+					{
+						line.wake.wait_until(l, due);
+						continue;
+					}
+					DelayLine::Datagram next = std::move(line.queue.front());
+					line.queue.pop_front();
+					l.unlock();
+					SendNow(next.data.data(), next.data.size(), next.to);
+					l.lock();
+				}
+			});
+		}
+		lock.unlock();
+		line.wake.notify_one();
+		return true;
+	}
+	return SendNow(data, size, to);
+}
+
+bool UdpSocket::SendNow(const uint8_t *data, size_t size, const Address &to)
+{
 	for(int attempt = 0; attempt < 3; attempt++)
 	{
 #ifdef _WIN32

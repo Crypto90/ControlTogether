@@ -165,6 +165,13 @@ enum class PacketType : uint8_t
 	 * (PictureState). Sent when that changes and every few seconds.
 	 */
 	Picture = 0x2B,
+	/**
+	 * host -> guest, only to guests with kAbilityVideoParity that lose some of the picture on the
+	 * way (their Ping says how much): the XOR of a group of a frame's fragments (VideoParity), so
+	 * that one fragment of the group that got lost is made again without asking for it, which
+	 * from far away costs a whole round trip.
+	 */
+	VideoParity = 0x2C,
 
 	Nack = 0x30,            // guest -> host
 	KeyframeRequest = 0x31, // guest -> host
@@ -849,8 +856,13 @@ enum HelloAbilities : uint8_t
 {
 	/** Reads rooms of up to kMaxGuests guests (otherwise kMaxGuestsOlderApps). */
 	kAbilityBigRooms = 1 << 0,
+	/**
+	 * Makes lost fragments of the picture again from VideoParity packets, and its Ping ends with
+	 * how much of the picture it loses (from 0.8.3; hosts before ignore both).
+	 */
+	kAbilityVideoParity = 1 << 1,
 	/** What this version of the app can do, and sends. */
-	kAbilitiesOfThisVersion = kAbilityBigRooms
+	kAbilitiesOfThisVersion = kAbilityBigRooms | kAbilityVideoParity
 };
 
 void WriteHello(ByteWriter &w, const HelloPayload &h);

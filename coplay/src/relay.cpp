@@ -1507,6 +1507,10 @@ void Relay::HandleNack(Peer &p, const uint8_t *payload, size_t size, uint64_t no
 		else
 		{
 			const CachedFrame &f = it->second;
+			// Asked for again: that copy got lost too, and from far away there is time for about two
+			// rounds before the guest gives up on the frame. The second answer goes out twice, the
+			// second copies after all the first ones (a burst that takes one should not take both).
+			std::vector<uint16_t> again;
 			auto one = [&](uint16_t i) {
 				if(i >= f.count)
 					return;
@@ -1520,6 +1524,12 @@ void Relay::HandleNack(Peer &p, const uint8_t *payload, size_t size, uint64_t no
 					budget--;
 					fragments_from_cache++;
 					SendToPeer(p, PacketType::Video, f.fragments[i]->data(), f.fragments[i]->size(), now_ms);
+					auto &r = p.resent[(static_cast<uint64_t>(e.frame_seq) << 16) | i];
+					if(r.first < 255)
+						r.first++;
+					r.second = now_ms;
+					if(r.first >= 2)
+						again.push_back(i);
 				}
 			};
 			if(e.fragments.empty())
@@ -1532,9 +1542,23 @@ void Relay::HandleNack(Peer &p, const uint8_t *payload, size_t size, uint64_t no
 				for(uint16_t i : e.fragments)
 					one(i);
 			}
+			for(uint16_t i : again)
+			{
+				if(!budget)
+					break;
+				budget--;
+				fragments_from_cache++;
+				SendToPeer(p, PacketType::Video, f.fragments[i]->data(), f.fragments[i]->size(), now_ms);
+			}
 		}
 		if(!missing.fragments.empty())
 			up.push_back(missing);
+	}
+	// What was sent again a while ago is of no use to remember: its frame is shown or given up
+	if(p.resent.size() > 512)
+	{
+		for(auto it = p.resent.begin(); it != p.resent.end();)
+			it = ElapsedMs(now_ms, it->second.second) > 5000 ? p.resent.erase(it) : std::next(it);
 	}
 	// Asked of the host as this guest's own request: the host sends what it still has to it, and
 	// the relay keeps it and hands it to the others who wait for it

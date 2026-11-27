@@ -105,6 +105,41 @@ bool BuildVideoFragment(const FrameCache::Entry &entry, uint32_t frag_index, boo
 	return true;
 }
 
+bool BuildVideoParity(const FrameCache::Entry &entry, uint32_t group, uint32_t groups, std::vector<uint8_t> &payload)
+{
+	if(!entry.data)
+		return false;
+	const size_t total = entry.data->size();
+	const uint32_t count = VideoFragmentCount(total);
+	if(count == 0 || count > 0xffff || groups == 0 || groups > count || group >= groups)
+		return false;
+	VideoFragmentHeader h;
+	h.frame_seq = entry.frame_seq;
+	h.frag_index = static_cast<uint16_t>(group);
+	h.frag_count = static_cast<uint16_t>(count);
+	h.flags = entry.flags;
+	h.frames_lost = entry.frames_lost;
+	h.total_size = static_cast<uint32_t>(total);
+	h.capture_ms = entry.capture_ms;
+	payload.clear();
+	payload.reserve(kVideoFragmentHeaderSize + 2 + kVideoFragmentSize);
+	ByteWriter w(payload);
+	WriteVideoFragmentHeader(w, h);
+	w.U16(static_cast<uint16_t>(groups));
+	const size_t start = payload.size();
+	payload.resize(start + kVideoFragmentSize, 0);
+	uint8_t *parity = payload.data() + start;
+	for(uint32_t i = group; i < count; i += groups)
+	{
+		const size_t offset = static_cast<size_t>(i) * kVideoFragmentSize;
+		const size_t len = std::min(kVideoFragmentSize, total - offset);
+		const uint8_t *src = entry.data->data() + offset;
+		for(size_t b = 0; b < len; b++)
+			parity[b] ^= src[b];
+	}
+	return true;
+}
+
 FrameAssembler::FrameAssembler() : FrameAssembler(Config()) {}
 
 FrameAssembler::FrameAssembler(const Config &config) : config(config) {}
@@ -118,6 +153,7 @@ void FrameAssembler::Reset()
 	keyframe_request_due = true;
 	lost_since_delivery = 0;
 	recovered_pending = false;
+	loss_have_newest = false; // frame numbers may start anew
 }
 
 void FrameAssembler::ResetForKeyOnItsWay(uint64_t now_ms)
@@ -166,33 +202,14 @@ bool FrameAssembler::OnFragment(const VideoFragmentHeader &h, const uint8_t *dat
 		return true;
 	}
 
-	auto it = pending.find(h.frame_seq);
+	auto it = Admit(h, now_ms);
 	if(it == pending.end())
-	{
-		if(pending.size() >= config.max_pending_frames)
-		{
-			if(h.frame_seq < pending.begin()->first)
-				return true; // older than everything we keep
-			// Hopelessly behind: frames pile up faster than they complete
-			if(!waiting_for_key)
-				StartWaitingForKey();
-			if(pending.size() >= config.max_pending_frames)
-			{
-				stats.frames_dropped++;
-				pending.erase(pending.begin());
-			}
-		}
-		Pending p;
-		p.header = h;
-		p.header.flags = static_cast<uint8_t>(h.flags & (kVideoKey | kVideoRecovered));
-		p.data.resize(h.total_size);
-		p.received.assign(h.frag_count, false);
-		p.first_ms = now_ms;
-		it = pending.emplace(h.frame_seq, std::move(p)).first;
-		missing_nack_ms.erase(h.frame_seq);
-	}
-	else if(it->second.header.total_size != h.total_size || it->second.header.frag_count != h.frag_count)
+		return true;
+	if(it->second.header.total_size != h.total_size || it->second.header.frag_count != h.frag_count)
 		return false;
+	CountForLoss(h.frame_seq, h.frag_count, admitted_new, now_ms);
+	if(!(h.flags & kVideoRetransmit))
+		loss_arrived++;
 
 	Pending &p = it->second;
 	if(p.received[h.frag_index])
@@ -204,10 +221,145 @@ bool FrameAssembler::OnFragment(const VideoFragmentHeader &h, const uint8_t *dat
 	p.received[h.frag_index] = true;
 	p.received_count++;
 	p.last_rx_ms = now_ms;
+	if(p.groups)
+		Repair(p, h.frag_index % p.groups);
 
 	if(p.Complete())
 		Deliver();
 	return true;
+}
+
+std::map<uint32_t, FrameAssembler::Pending>::iterator FrameAssembler::Admit(const VideoFragmentHeader &h, uint64_t now_ms)
+{
+	admitted_new = false;
+	auto it = pending.find(h.frame_seq);
+	if(it != pending.end())
+		return it;
+	if(pending.size() >= config.max_pending_frames)
+	{
+		if(h.frame_seq < pending.begin()->first)
+			return pending.end(); // older than everything we keep
+		// Hopelessly behind: frames pile up faster than they complete
+		if(!waiting_for_key)
+			StartWaitingForKey();
+		if(pending.size() >= config.max_pending_frames)
+		{
+			stats.frames_dropped++;
+			pending.erase(pending.begin());
+		}
+	}
+	Pending p;
+	p.header = h;
+	p.header.flags = static_cast<uint8_t>(h.flags & (kVideoKey | kVideoRecovered));
+	p.data.resize(h.total_size);
+	p.received.assign(h.frag_count, false);
+	p.first_ms = now_ms;
+	p.last_rx_ms = now_ms;
+	it = pending.emplace(h.frame_seq, std::move(p)).first;
+	missing_nack_ms.erase(h.frame_seq);
+	admitted_new = true;
+	return it;
+}
+
+bool FrameAssembler::OnParity(const VideoFragmentHeader &h, uint16_t groups, const uint8_t *parity, size_t size, uint64_t now_ms)
+{
+	if(h.total_size == 0 || h.total_size > kMaxVideoFrameSize)
+		return false;
+	if(h.frag_count != VideoFragmentCount(h.total_size) || groups == 0 || groups > h.frag_count || h.frag_index >= groups)
+		return false;
+	if(size != kVideoFragmentSize)
+		return false;
+	if(only_step >= 0 && static_cast<int>(FrameStep(h.frame_seq)) != only_step)
+		return true;
+	if(!waiting_for_key && h.frame_seq < next_seq)
+		return true; // shown or given up on already
+	auto it = Admit(h, now_ms);
+	if(it == pending.end())
+		return true;
+	Pending &p = it->second;
+	if(p.header.total_size != h.total_size || p.header.frag_count != h.frag_count)
+		return false;
+	CountForLoss(h.frame_seq, h.frag_count, admitted_new, now_ms);
+	if(p.groups == 0)
+	{
+		p.groups = groups;
+		p.parity.assign(groups, std::vector<uint8_t>());
+	}
+	else if(p.groups != groups)
+		return true; // another split of the same frame: the first one counts
+	if(!p.parity[h.frag_index].empty() || p.Complete())
+		return true;
+	p.parity[h.frag_index].assign(parity, parity + size);
+	// The gaps are no reason to ask yet: the parity may close them
+	p.last_rx_ms = now_ms;
+	Repair(p, h.frag_index);
+	if(p.Complete())
+		Deliver();
+	return true;
+}
+
+void FrameAssembler::Repair(Pending &p, uint32_t group)
+{
+	if(group >= p.groups || p.parity[group].empty())
+		return;
+	const uint32_t count = p.header.frag_count;
+	uint32_t missing = 0, which = 0;
+	for(uint32_t i = group; i < count; i += p.groups)
+	{
+		if(!p.received[i])
+		{
+			missing++;
+			which = i;
+		}
+	}
+	if(missing != 1)
+		return;
+	std::vector<uint8_t> made = std::move(p.parity[group]);
+	p.parity[group].clear();
+	for(uint32_t i = group; i < count; i += p.groups)
+	{
+		if(i == which)
+			continue;
+		const size_t offset = static_cast<size_t>(i) * kVideoFragmentSize;
+		const size_t len = std::min(kVideoFragmentSize, static_cast<size_t>(p.header.total_size) - offset);
+		const uint8_t *src = p.data.data() + offset;
+		for(size_t b = 0; b < len; b++)
+			made[b] ^= src[b];
+	}
+	const size_t offset = static_cast<size_t>(which) * kVideoFragmentSize;
+	const size_t len = std::min(kVideoFragmentSize, static_cast<size_t>(p.header.total_size) - offset);
+	std::memcpy(p.data.data() + offset, made.data(), len);
+	p.received[which] = true;
+	p.received_count++;
+	stats.parity_recovered++;
+}
+
+void FrameAssembler::CountForLoss(uint32_t frame_seq, uint16_t frag_count, bool is_new, uint64_t now_ms)
+{
+	if(!loss_window_ms)
+		loss_window_ms = now_ms;
+	if(!is_new)
+		return;
+	if(loss_have_newest && FrameStep(frame_seq) == FrameStep(loss_newest_seq))
+	{
+		if(frame_seq > loss_newest_seq)
+		{
+			// Frames in between of which nothing came: lost as a whole, as big as frames are lately
+			const uint32_t gap = frame_seq - loss_newest_seq - 1;
+			if(gap < 120)
+				loss_expected += gap * loss_average_fragments;
+			loss_newest_seq = frame_seq;
+		}
+		else if(loss_expected >= loss_average_fragments)
+			loss_expected -= loss_average_fragments; // counted as lost above, but here it is
+	}
+	else
+	{
+		loss_newest_seq = frame_seq;
+		loss_have_newest = true;
+	}
+	loss_expected += frag_count;
+	loss_average_fragments = loss_average_fragments ? (loss_average_fragments * 7 + frag_count) / 8 : frag_count;
 }
 
 void FrameAssembler::StartWaitingForKey()
@@ -332,6 +484,25 @@ void FrameAssembler::Poll(uint64_t now_ms, std::vector<NackEntry> &nacks, bool &
 {
 	nacks.clear();
 	need_keyframe = false;
+
+	// How much of the picture gets lost on the way, every two seconds once enough came to say
+	if(loss_window_ms && now_ms - loss_window_ms >= 2000)
+	{
+		if(loss_expected >= 200)
+		{
+			const uint32_t lost = loss_arrived >= loss_expected ? 0 : loss_expected - loss_arrived;
+			const uint32_t now_permille = static_cast<uint32_t>(static_cast<uint64_t>(lost) * 1000 / loss_expected);
+			loss_permille = static_cast<uint16_t>(loss_measured ? (loss_permille * 3u + now_permille + 2) / 4 : now_permille);
+			loss_measured = true;
+			loss_expected = loss_arrived = 0;
+			loss_window_ms = now_ms;
+		}
+		else if(now_ms - loss_window_ms >= 8000)
+		{
+			loss_expected = loss_arrived = 0; // too little picture to tell
+			loss_window_ms = now_ms;
+		}
+	}
 
 	if(!waiting_for_key && !pending.empty())
 	{

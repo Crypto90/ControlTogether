@@ -484,6 +484,8 @@ class Host
 
 		/** Outgoing packet loss for tests and the simulator. */
 		void SetSimulatedLoss(double probability, uint32_t seed = 1) { socket.SetSimulatedLoss(probability, seed); }
+		/** Holds what the host sends this long (half a long path's round trip), for tests and the simulator. */
+		void SetSimulatedDelay(uint32_t ms) { socket.SetSimulatedDelay(ms); }
 		/** A router without a forwarded port in front of this host, for tests and the simulator. */
 		void SetSimulatedFilter(UdpSocket::Filter filter) { socket.SetSimulatedFilter(filter); }
 
@@ -582,6 +584,23 @@ class Host
 			bool picture_dirty = false;
 			/** Its picture started over and Auto has heard of it; again only after a key frame reached it. */
 			bool restart_counted = true;
+			/**
+			 * Pieces of the picture sent to it again lately, and how often (key: frame_seq << 16 |
+			 * fragment, 0xffff for a whole frame). Asked for a second time, a piece goes out twice:
+			 * from far away there is time for about two rounds of asking before it gives up.
+			 */
+			struct Resent
+			{
+				uint8_t count = 0;
+				uint64_t ms = 0;
+			};
+			std::map<uint64_t, Resent> resent;
+			/** The share of the picture it loses on the way, per thousand, as its app measures it (Ping); 0xffff: never said. */
+			uint16_t loss_permille = 0xffff;
+			/** Its app recovers lost pieces from parity packets (kAbilityVideoParity). */
+			bool video_parity = false;
+			/** Parity for every this many pieces of a frame it gets now; 0: none. Follows loss_permille. */
+			uint32_t parity_group = 0;
 		};
 
 		/** Things to do once the lock is released. */

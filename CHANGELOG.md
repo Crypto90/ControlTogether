@@ -3,6 +3,10 @@
 What changed in each release of PSRemotePlayTogether. The section of a version
 becomes the "What's new" part of its release notes (`scripts/ci/release-notes.sh`).
 
+## 0.8.3
+
+- **Friends far away get a steadier picture.** For a friend who loses part of the picture on the way, as on long ways between countries, the host now also sends a little parity with each frame: a lost piece is made again at once instead of being asked for, which from far away costs a whole round trip and holds up every frame behind it. How much parity depends on how much that friend loses, which the friend's app measures and tells the host; nobody else pays for it. A piece asked for a second time is sent twice (also by game computers and the relay), and a friend's app learns quickly when the way gets slower, so it no longer gives up on frames whose repair is still on its way. On a simulated 300 ms round trip with 5 % loss, twice as many frames get through, the picture is half as late (about 380 instead of 810 ms), and everybody's console is asked for one key frame instead of six; with 2 % loss the delay drops from 480 to 250 ms (`net_video_over_a_long_lossy_way` in `coplay/test/tests.cpp`). Works when host and friend both have 0.8.3; older apps still get the second copy.
+
 ## 0.8.2
 
 - **Every controller skin on Ko-fi on its own, and a click on it opens its item.** Each of the project's skins is 3 € on Ko-fi and stays yours for good. In 0.8.1 a skin's card in **Settings → Controller skins** always opened the shop's front page; now it opens that skin's own item.

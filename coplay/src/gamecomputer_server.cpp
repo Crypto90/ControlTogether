@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <map>
 
 namespace coplay {
 
@@ -64,6 +65,8 @@ struct GameComputerServer::Private
 	uint64_t last_status_ms = 0;
 	GcStatus status;
 	FrameCache cache;
+	/** Pieces sent again lately, how often (frame << 16 | fragment) and when: asked again, twice, as the host does. */
+	std::map<uint64_t, std::pair<uint8_t, uint64_t>> resent;
 	uint32_t frame_seq = 0;
 	uint32_t audio_seq = 0;
 	uint32_t last_pads_seq = 0;
@@ -176,6 +179,7 @@ bool GameComputerServer::AcceptSession(const GcStatus &status, const AudioHeader
 	d->replay = ReplayWindow();
 	d->status = status;
 	d->cache.Clear();
+	d->resent.clear();
 	d->frame_seq = 0;
 	d->audio_seq = 0;
 	d->last_pads_seq = 0;
@@ -785,6 +789,16 @@ void GameComputerServer::Private::HandleSession(const uint8_t *data, size_t size
 				if(!ReadNack(r, entries))
 					return;
 				std::vector<uint8_t> frag;
+				// Asked for again: that copy got lost too. The second answer goes out twice, after
+				// all the first ones, so that one burst of loss does not take both
+				const uint64_t now_ms = NowMs();
+				auto twice = [&](uint32_t frame, uint32_t piece) {
+					auto &r = resent[(static_cast<uint64_t>(frame) << 16) | piece];
+					if(r.first < 255)
+						r.first++;
+					r.second = now_ms;
+					return r.first >= 2;
+				};
 				for(const NackEntry &e : entries)
 				{
 					const FrameCache::Entry *entry = cache.Find(e.frame_seq);
@@ -793,14 +807,29 @@ void GameComputerServer::Private::HandleSession(const uint8_t *data, size_t size
 					const uint32_t count = VideoFragmentCount(entry->data->size());
 					if(e.fragments.empty())
 					{
-						for(uint32_t i = 0; i < count; i++)
+						const int times = twice(e.frame_seq, 0xffff) ? 2 : 1;
+						for(int t = 0; t < times; t++)
 						{
-							if(BuildVideoFragment(*entry, i, true, frag))
-								SendSessionLocked(GcPacket::Video, frag);
+							for(uint32_t i = 0; i < count; i++)
+							{
+								if(BuildVideoFragment(*entry, i, true, frag))
+									SendSessionLocked(GcPacket::Video, frag);
+							}
+							stats.retransmitted += count;
 						}
-						stats.retransmitted += count;
 					}
+					std::vector<uint16_t> again;
 					for(uint16_t index : e.fragments)
+					{
+						if(BuildVideoFragment(*entry, index, true, frag))
+						{
+							SendSessionLocked(GcPacket::Video, frag);
+							stats.retransmitted++;
+							if(twice(e.frame_seq, index))
+								again.push_back(index);
+						}
+					}
+					for(uint16_t index : again)
 					{
 						if(BuildVideoFragment(*entry, index, true, frag))
 						{
@@ -808,6 +837,11 @@ void GameComputerServer::Private::HandleSession(const uint8_t *data, size_t size
 							stats.retransmitted++;
 						}
 					}
+				}
+				if(resent.size() > 512)
+				{
+					for(auto it = resent.begin(); it != resent.end();)
+						it = ElapsedMs(now_ms, it->second.second) > 5000 ? resent.erase(it) : std::next(it);
 				}
 				return;
 			}
@@ -881,6 +915,7 @@ std::string GameComputerServer::Private::EndLocked(GcByeReason reason, const std
 		SendSealedReject(app_address, app.key, hello.nonce, GcRejectReason::CannotShare, text);
 	phase = SessionPhase::None;
 	cache.Clear();
+	resent.clear();
 	welcome.clear();
 	const std::string name = app.name;
 	return text.empty() ? "\"" + name + "\" stopped playing" : text;

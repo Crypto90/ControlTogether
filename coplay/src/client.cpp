@@ -53,6 +53,13 @@ void Client::SetSimulatedLoss(double probability, uint32_t seed)
 		socket->SetSimulatedLoss(probability, seed);
 }
 
+void Client::SetSimulatedDelay(uint32_t ms)
+{
+	delay_ms = ms;
+	if(socket)
+		socket->SetSimulatedDelay(ms);
+}
+
 std::string Client::HostAddress() const
 {
 	return host_addr.ToString();
@@ -115,7 +122,7 @@ bool Client::Connect(std::string *error)
 	hello.media = media;
 	hello.battery = battery;
 	hello.player_id = config.player_id;
-	hello.abilities = kAbilitiesOfThisVersion;
+	hello.abilities = config.abilities;
 	hello.supporter_key = config.supporter_key;
 	if(config.look.kind == LookKind::Colour)
 		hello.look = config.look;
@@ -329,6 +336,7 @@ bool Client::Connect(std::string *error)
 		}
 		socket = std::move(s);
 		socket->SetSimulatedLoss(loss_probability, loss_seed);
+		socket->SetSimulatedDelay(delay_ms);
 		send_counter = 0;
 		connected = true;
 		// The host only counts us in once it has seen a packet sealed with the session
@@ -781,6 +789,9 @@ void Client::SendPing(uint64_t now_ms)
 		std::lock_guard<std::mutex> lock(twitch_mutex);
 		w.Str8(twitch);
 	}
+	// How much of the picture gets lost on the way (kAbilityVideoParity): hosts before 0.8.3 stop
+	// reading before it, newer ones send parity for it
+	w.U16(assembler.LossPermille());
 	Send(PacketType::Ping, payload);
 	(void)now_ms;
 }
@@ -861,6 +872,22 @@ void Client::ThreadMain()
 	}
 }
 
+void Client::HandOutFrames()
+{
+	AssembledFrame frame;
+	while(assembler.PopReady(frame))
+	{
+		if(!have_video_config)
+		{
+			// Cannot decode without parameter sets; they come with the next key frame
+			assembler.Reset();
+			break;
+		}
+		if(callbacks.on_video_frame)
+			callbacks.on_video_frame(frame);
+	}
+}
+
 void Client::HandlePacket(const uint8_t *data, size_t size, const Address &from, uint64_t now_ms)
 {
 	PacketHeader header;
@@ -902,7 +929,13 @@ void Client::HandlePacket(const uint8_t *data, size_t size, const Address &from,
 				break;
 			uint32_t sample = static_cast<uint32_t>((now_us - sent_us + 500) / 1000);
 			uint32_t old = rtt_ms;
-			uint32_t smoothed = old ? (old * 7 + sample + 4) / 8 : sample;
+			// Up quickly, down slowly: a round trip taken for shorter than it is makes the picture
+			// give up on frames whose repair is still on its way (and ask everybody's console for a
+			// key frame). With pings every half second, 7/8 took about eight seconds to follow a
+			// slower way; now two or three pings.
+			uint32_t smoothed = !old ? sample
+				: sample > old ? (old + sample * 3 + 2) / 4
+				: (old * 7 + sample + 4) / 8;
 			rtt_ms = smoothed;
 			assembler.SetRttMs(smoothed);
 			break;
@@ -1119,18 +1152,19 @@ void Client::HandlePacket(const uint8_t *data, size_t size, const Address &from,
 				break;
 			if(!assembler.OnFragment(h, r.cursor(), r.remaining(), now_ms))
 				break;
-			AssembledFrame frame;
-			while(assembler.PopReady(frame))
-			{
-				if(!have_video_config)
-				{
-					// Cannot decode without parameter sets; they come with the next key frame
-					assembler.Reset();
-					break;
-				}
-				if(callbacks.on_video_frame)
-					callbacks.on_video_frame(frame);
-			}
+			HandOutFrames();
+			break;
+		}
+		case PacketType::VideoParity: {
+			if(!(want & kWantVideo))
+				break;
+			VideoFragmentHeader h;
+			if(!ReadVideoFragmentHeader(r, h))
+				break;
+			const uint16_t groups = r.U16();
+			if(!r.ok() || !assembler.OnParity(h, groups, r.cursor(), r.remaining(), now_ms))
+				break;
+			HandOutFrames();
 			break;
 		}
 		case PacketType::Audio: {

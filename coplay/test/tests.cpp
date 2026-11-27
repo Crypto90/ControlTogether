@@ -28,6 +28,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <initializer_list>
@@ -1250,6 +1251,141 @@ TEST(assembler_tail_loss_is_noticed_without_a_later_frame)
 	CHECK(nacks.size() == 1 && nacks[0].fragments.size() == 2 && nacks[0].fragments[0] == 1 && nacks[0].fragments[1] == 2);
 }
 
+/** The VideoParity packets of a frame split into `groups`, as the host sends them. */
+struct ParityPackets
+{
+	std::vector<VideoFragmentHeader> headers;
+	std::vector<uint16_t> groups;
+	std::vector<std::vector<uint8_t>> parity;
+};
+
+static ParityPackets Parity(uint32_t seq, const std::vector<uint8_t> &frame, bool key, uint32_t groups)
+{
+	FrameCache::Entry e;
+	e.frame_seq = seq;
+	e.flags = key ? kVideoKey : 0;
+	e.data = std::make_shared<const std::vector<uint8_t>>(frame);
+	ParityPackets out;
+	for(uint32_t g = 0; g < groups; g++)
+	{
+		std::vector<uint8_t> payload;
+		CHECK(BuildVideoParity(e, g, groups, payload));
+		ByteReader r(payload.data(), payload.size());
+		VideoFragmentHeader h;
+		CHECK(ReadVideoFragmentHeader(r, h));
+		const uint16_t n = r.U16();
+		out.headers.push_back(h);
+		out.groups.push_back(n);
+		out.parity.emplace_back(r.cursor(), r.cursor() + r.remaining());
+	}
+	return out;
+}
+
+TEST(assembler_makes_a_lost_fragment_from_parity)
+{
+	// Ten fragments, the last one short, in three interleaved groups: 0 3 6 9 / 1 4 7 / 2 5 8
+	auto k = H264Key(FragmentsPayload(10) - 300, 7);
+	Fragmented f = Fragment(1, k, true);
+	CHECK(f.headers.size() == 10);
+	CHECK(VideoParityGroups(10, 4) == 3);
+	ParityPackets p = Parity(1, k, true, 3);
+	CHECK(p.parity.size() == 3 && p.parity[0].size() == kVideoFragmentSize);
+
+	// Fragment 9 (the short last one) and fragment 4 are lost, each alone in its group
+	FrameAssembler a;
+	for(size_t i = 0; i < 10; i++)
+	{
+		if(i != 9 && i != 4)
+			Feed(a, f, i, 100);
+	}
+	AssembledFrame out;
+	CHECK(!a.PopReady(out));
+	for(size_t g = 0; g < 3; g++)
+		CHECK(a.OnParity(p.headers[g], p.groups[g], p.parity[g].data(), p.parity[g].size(), 101));
+	CHECK(a.PopReady(out));
+	CHECK(out.data == k && out.key);
+	CHECK(a.GetStats().parity_recovered == 2);
+	// Nothing to ask for
+	std::vector<NackEntry> nacks;
+	bool key = false;
+	a.Poll(200, nacks, key);
+	CHECK(nacks.empty() && !key);
+
+	// Parity first, then the fragments: the same
+	FrameAssembler b;
+	for(size_t g = 0; g < 3; g++)
+		CHECK(b.OnParity(p.headers[g], p.groups[g], p.parity[g].data(), p.parity[g].size(), 100));
+	for(size_t i = 0; i < 10; i++)
+	{
+		if(i != 0)
+			Feed(b, f, i, 101);
+	}
+	CHECK(b.PopReady(out));
+	CHECK(out.data == k);
+
+	// Two lost in one group: parity cannot help, the gap is asked for as before
+	FrameAssembler c;
+	for(size_t i = 0; i < 10; i++)
+	{
+		if(i != 1 && i != 7)
+			Feed(c, f, i, 100);
+	}
+	for(size_t g = 0; g < 3; g++)
+		CHECK(c.OnParity(p.headers[g], p.groups[g], p.parity[g].data(), p.parity[g].size(), 100));
+	CHECK(!c.PopReady(out));
+	CHECK(c.GetStats().parity_recovered == 0);
+	c.Poll(120, nacks, key);
+	CHECK(nacks.size() == 1 && nacks[0].fragments.size() == 2);
+	// One of them is sent again: the parity makes the other one
+	Feed(c, f, 1, 130);
+	CHECK(c.PopReady(out));
+	CHECK(out.data == k);
+	CHECK(c.GetStats().parity_recovered == 1);
+
+	// Malformed parity is refused
+	std::vector<uint8_t> short_parity(kVideoFragmentSize - 1, 0);
+	CHECK(!c.OnParity(p.headers[0], p.groups[0], short_parity.data(), short_parity.size(), 140));
+	CHECK(!c.OnParity(p.headers[0], 0, p.parity[0].data(), p.parity[0].size(), 140));
+	CHECK(!c.OnParity(p.headers[0], 11, p.parity[0].data(), p.parity[0].size(), 140));
+}
+
+TEST(assembler_measures_how_much_of_the_picture_gets_lost)
+{
+	FrameAssembler a;
+	std::mt19937 rng(3);
+	uint64_t now = 0;
+	std::vector<NackEntry> nacks;
+	bool key = false;
+	// A tenth of the fragments lost, and every tenth frame lost as a whole
+	for(uint32_t seq = 1; seq <= 200; seq++)
+	{
+		auto frame = seq == 1 ? H264Key(FragmentsPayload(20), seq) : H264Delta(FragmentsPayload(20), seq);
+		Fragmented f = Fragment(seq, frame, seq == 1);
+		const bool whole = seq % 10 == 5;
+		for(size_t i = 0; i < f.headers.size(); i++)
+		{
+			if(!whole && rng() % 10 != 0)
+				Feed(a, f, i, now);
+		}
+		now += 16;
+		a.Poll(now, nacks, key);
+	}
+	// 10 % of the fragments of 9 frames in 10, and all of every tenth frame: 19 %
+	const uint16_t loss = a.LossPermille();
+	CHECK(loss >= 150 && loss <= 230);
+
+	// Nothing lost: it goes down again (a quarter of the way every two seconds)
+	for(uint32_t seq = 201; seq <= 1400; seq++)
+	{
+		Fragmented f = Fragment(seq, H264Delta(FragmentsPayload(20), seq), false);
+		for(size_t i = 0; i < f.headers.size(); i++)
+			Feed(a, f, i, now);
+		now += 16;
+		a.Poll(now, nacks, key);
+	}
+	CHECK(a.LossPermille() < 20);
+}
+
 TEST(assembler_gives_up_and_waits_for_key_frame)
 {
 	FrameAssembler::Config config;
@@ -1465,6 +1601,7 @@ struct TestGuest
 	std::vector<SessionState> states;
 	std::vector<std::vector<uint8_t>> configs;
 	std::vector<AssembledFrame> frames;
+	std::vector<uint64_t> frame_ms; // when each of frames was handed out (NowMs)
 	std::vector<std::vector<uint8_t>> audio;
 	std::vector<std::vector<uint8_t>> haptics;
 	std::atomic<int> disconnects{0};
@@ -1517,6 +1654,7 @@ struct TestGuest
 			cb.on_video_frame = [this](const AssembledFrame &f) {
 				std::lock_guard<std::mutex> lock(mutex);
 				frames.push_back(f);
+				frame_ms.push_back(NowMs());
 			};
 			cb.on_picture = [this](const PictureState &p) {
 				std::lock_guard<std::mutex> lock(mutex);
@@ -3133,6 +3271,156 @@ TEST(net_video_recovers_from_packet_loss)
 	// Retransmission has to save nearly all of them.
 	CHECK(delivered >= static_cast<size_t>(total) * 95 / 100);
 	CHECK(stats.video.nack_fragments > 0);
+}
+
+/** What a session over a long, lossy way looks like for an app guest: numbers for the notes, and a floor. */
+struct LongWayResult
+{
+	size_t pushed = 0, delivered = 0;
+	int freezes = 0;          // gaps of more than 250 ms between two frames shown
+	uint64_t worst_gap_ms = 0;
+	uint32_t median_delay_ms = 0, p95_delay_ms = 0;
+	int console_keyframes = 0; // key frames the console was asked for
+	uint64_t nack_fragments = 0;
+	uint64_t parity_recovered = 0;
+};
+
+/**
+ * A console at 60 frames a second and about 15 Mbit/s (the PS5's default at home), a guest
+ * `one_way_ms` away, `loss` of what goes either way lost. Streams for `seconds`.
+ */
+static LongWayResult StreamLongWay(uint32_t one_way_ms, double loss, int seconds, uint32_t seed,
+	uint8_t abilities = kAbilitiesOfThisVersion)
+{
+	LongWayResult out;
+	TestHost h;
+	std::mt19937 rng(seed);
+	auto config = H264Config();
+	h.host->PushVideo(config.data(), config.size(), 0, false);
+	TestGuest g(h.MakeInvite(), "Far away", kWantAll, 5000, {}, 0, 6000, [&](ClientConfig &c) { c.abilities = abilities; });
+	// Far away from the start, as a real guest is: its first pings learn the round trip
+	h.host->SetSimulatedDelay(one_way_ms);
+	g.client->SetSimulatedDelay(one_way_ms);
+	if(!g.Connect())
+		return out;
+	int handled = 0;
+	auto push = [&]() {
+		const bool key = h.keyframe_requests > handled;
+		handled = h.keyframe_requests;
+		const size_t size = key ? 120000 + rng() % 40000 : 24000 + rng() % 14000;
+		auto frame = key ? H264Key(size, rng()) : H264Delta(size, rng());
+		h.host->PushVideo(frame.data(), frame.size(), 0, false);
+	};
+	// Two seconds without loss to start: the first key frame, and a few pings
+	const uint64_t start = NowMs();
+	while((g.FrameCount() == 0 || NowMs() - start < 2000) && NowMs() - start < 6000)
+	{
+		push();
+		SleepMs(16);
+	}
+	size_t frames_before = 0;
+	{
+		std::lock_guard<std::mutex> lock(g.mutex);
+		frames_before = g.frames.size();
+	}
+	h.host->SetSimulatedLoss(loss, seed);
+	g.client->SetSimulatedLoss(loss, seed + 1);
+	// Four seconds of the loss before counting: the guest measures it, the host learns of it
+	uint64_t next = NowMs();
+	const uint64_t settle = next;
+	while(NowMs() - settle < 4000)
+	{
+		push();
+		next += 16;
+		const uint64_t now = NowMs();
+		if(next > now)
+			SleepMs(static_cast<int>(next - now));
+	}
+	ClientStats before = g.client->Stats();
+	const int keyframes_settled = h.keyframe_requests;
+	const uint64_t from = NowMs();
+	while(NowMs() - from < static_cast<uint64_t>(seconds) * 1000)
+	{
+		push();
+		out.pushed++;
+		next += 16;
+		const uint64_t now = NowMs();
+		if(next > now)
+			SleepMs(static_cast<int>(next - now));
+	}
+	const uint64_t until = NowMs();
+	// What is still on its way
+	SleepMs(static_cast<int>(one_way_ms * 4 + 300));
+	h.host->SetSimulatedLoss(0.0);
+	g.client->SetSimulatedLoss(0.0);
+	{
+		std::lock_guard<std::mutex> lock(g.mutex);
+		std::vector<uint32_t> delays;
+		uint64_t last = 0;
+		for(size_t i = frames_before; i < g.frames.size(); i++)
+		{
+			const uint64_t at = g.frame_ms[i];
+			const uint32_t captured = g.frames[i].capture_ms;
+			// Only frames pushed while the loss was on
+			if(static_cast<int32_t>(captured - static_cast<uint32_t>(from)) < 0
+				|| static_cast<int32_t>(captured - static_cast<uint32_t>(until)) > 0)
+				continue;
+			out.delivered++;
+			delays.push_back(static_cast<uint32_t>(at) - captured);
+			if(last && at - last > 250)
+				out.freezes++;
+			if(last)
+				out.worst_gap_ms = std::max(out.worst_gap_ms, at - last);
+			last = at;
+		}
+		std::sort(delays.begin(), delays.end());
+		if(!delays.empty())
+		{
+			out.median_delay_ms = delays[delays.size() / 2];
+			out.p95_delay_ms = delays[delays.size() * 95 / 100];
+		}
+	}
+	out.console_keyframes = h.keyframe_requests - keyframes_settled;
+	const ClientStats after = g.client->Stats();
+	out.nack_fragments = after.video.nack_fragments - before.video.nack_fragments;
+	out.parity_recovered = after.video.parity_recovered - before.video.parity_recovered;
+	return out;
+}
+
+static void PrintLongWay(uint32_t one_way_ms, double loss, const LongWayResult &r)
+{
+	std::printf("    %u ms round trip, %2.0f%% loss: %zu of %zu frames shown, %d freezes (worst %llu ms), "
+		"delay median %u ms / 95%% %u ms, %d key frames asked for, %llu fragments asked for again, %llu made from parity\n",
+		one_way_ms * 2, loss * 100, r.delivered, r.pushed, r.freezes,
+		static_cast<unsigned long long>(r.worst_gap_ms), r.median_delay_ms, r.p95_delay_ms,
+		r.console_keyframes, static_cast<unsigned long long>(r.nack_fragments),
+		static_cast<unsigned long long>(r.parity_recovered));
+}
+
+TEST(net_video_over_a_long_lossy_way)
+{
+	// 300 ms round trip and 5 % loss both ways: the guest measures the loss, the host sends it
+	// parity, and most of what gets lost is made again without a round trip of asking
+	LongWayResult r = StreamLongWay(150, 0.05, 3, 4242);
+	PrintLongWay(150, 0.05, r);
+	CHECK(r.parity_recovered > 0);
+	CHECK(r.delivered * 2 >= r.pushed);
+	// An app before 0.8.3 never says it can use parity: it gets none (only the second copies)
+	LongWayResult old = StreamLongWay(150, 0.05, 3, 4242, kAbilityBigRooms);
+	PrintLongWay(150, 0.05, old);
+	CHECK(old.parity_recovered == 0);
+	CHECK(old.delivered > 0);
+
+	// The whole table (about two minutes): COPLAY_LONG_WAY=1 coplay-tests net_video_over_a_long
+	if(!std::getenv("COPLAY_LONG_WAY"))
+		return;
+	const double losses[] = { 0.0, 0.02, 0.05, 0.10 };
+	std::printf("    a guest that makes lost fragments from parity (0.8.3):\n");
+	for(double loss : losses)
+		PrintLongWay(150, loss, StreamLongWay(150, loss, 5, 4242));
+	std::printf("    a guest that cannot (an older app):\n");
+	for(double loss : losses)
+		PrintLongWay(150, loss, StreamLongWay(150, loss, 5, 4242, kAbilityBigRooms));
 }
 
 TEST(elapsed_time_never_wraps)
