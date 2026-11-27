@@ -160,7 +160,9 @@ this computer (`127.0.0.1`, `localhost` or `::1`), files it names there are foll
 too. Serve a JSON file like GitHub's answer (`tag_name`, `body`, and `assets`
 with `name` and `browser_download_url` for the file and its `.sha256`) from a
 local web server, and start a copy of the app with the variable set: a copy,
-because the update replaces the app it runs from.
+because the update replaces the app it runs from. `PSRPT_UPDATE_CHECK_EVERY` (seconds,
+at least 10) asks again that often instead of every six hours, to see what a release
+found during a session does (the note over the stream, the question after it).
 
 ## macOS
 

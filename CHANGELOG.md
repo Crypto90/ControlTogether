@@ -5,6 +5,7 @@ becomes the "What's new" part of its release notes (`scripts/ci/release-notes.sh
 
 ## 0.8.3
 
+- **The note of a new version keeps clear of the stream menu.** In 0.8.2 the short note at the top of the stream ("… is out, update after this session") could sit behind the menu's buttons when the menu was open; it now waits until the menu is closed, and the menu's own line says it meanwhile.
 - **The app says who invites you.** Paste a friend's invite link under **Join** and the app now says "Crypto90 invites you to play on a PS5", as the page for browsers has done since 0.8.1, and while you wait, "Waiting for Crypto90 to let you in…".
 
 ## 0.8.2

@@ -776,7 +776,10 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     // release made while it stays open reaches it: the start page and a session in progress say so
     QTimer::singleShot(4000, this, &QmlBackend::checkForUpdate);
     auto update_timer = new QTimer(this);
-    update_timer->setInterval(6 * 60 * 60 * 1000);
+    // PSRPT_UPDATE_CHECK_EVERY: seconds between the checks instead, at least 10, for trying it out
+    // (with PSRPT_UPDATE_CHECK_URL, docs/releasing.md "The app updating itself")
+    const int check_every = qEnvironmentVariableIntValue("PSRPT_UPDATE_CHECK_EVERY");
+    update_timer->setInterval(check_every >= 10 ? check_every * 1000 : 6 * 60 * 60 * 1000);
     connect(update_timer, &QTimer::timeout, this, &QmlBackend::checkForUpdate);
     update_timer->start();
 }

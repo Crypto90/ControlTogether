@@ -1067,7 +1067,8 @@ Item {
         height: 44
         x: view.streamGlobalX + Math.round((view.width - width) / 2)
         y: view.streamGlobalY + 20
-        visible: shown && !Chiaki.reconnecting
+        // Not over the stream menu: its own line says it there (and its buttons stay free)
+        visible: shown && !Chiaki.reconnecting && !menuController.open && !menuController.closing
                  && Chiaki.window.visibility !== Window.Hidden
                  && Chiaki.window.visibility !== Window.Minimized
                  && view.StackView.status === StackView.Active
