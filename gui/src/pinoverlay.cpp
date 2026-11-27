@@ -82,7 +82,7 @@ void Draw(QPainter &p, const QSize &size, const PinText &t, const QString &famil
 	p.setFont(small);
 	p.setPen(QColor(185, 180, 214));
 	p.drawText(QRectF(card.left() + pad + icon_size + 14 * s, y, card.width(), icon_size), Qt::AlignVCenter | Qt::AlignLeft,
-		QStringLiteral("PSRemotePlayTogether"));
+		QStringLiteral("ControlTogether"));
 	y += icon_size + 22 * s;
 
 	QFont title(family);
@@ -245,7 +245,7 @@ int RunPinOverlay(int argc, char *argv[])
 	window.setFormat(format);
 	window.setFlags(Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::WindowTransparentForInput
 		| Qt::WindowDoesNotAcceptFocus | Qt::Tool);
-	window.setTitle(QStringLiteral("PSRemotePlayTogether PIN"));
+	window.setTitle(QStringLiteral("ControlTogether PIN"));
 	if(QScreen *screen = QGuiApplication::primaryScreen())
 		window.setGeometry(screen->geometry());
 	else

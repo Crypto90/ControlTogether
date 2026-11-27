@@ -6,12 +6,12 @@ import org.streetpea.chiaking
 import "controls" as C
 
 // Pairing a game computer (docs/game-computer.md): it shows an 8-digit PIN, on its screen or
-// with `psrpt-host pair`, and this app types it in once. The PIN itself never travels.
+// with `controltogether-host pair`, and this app types it in once. The PIN itself never travels.
 DialogView {
     id: dialog
     property string gcId
     property string gcName
-    /** The PIN is on its screen as a notification; otherwise only `psrpt-host pair` shows it. */
+    /** The PIN is on its screen as a notification; otherwise only `controltogether-host pair` shows it. */
     property bool onScreen: true
     property int seconds: 300
     property bool pairing: false
@@ -62,7 +62,7 @@ DialogView {
             text: dialog.onScreen
                   ? qsTr("%1 shows an 8-digit PIN on its screen now. Type it here to pair this app with it, once.").arg(dialog.gcName)
                   : qsTr("%1 has a PIN ready. Type it here to pair this app with it, once.").arg(dialog.gcName)
-            footnote: qsTr("On a Steam Deck in Game Mode it shows over the game. No PIN on its screen (a computer without a desktop)? Run psrpt-host pair on it, in a terminal or over SSH: it shows the same PIN. The PIN works for 5 minutes.")
+            footnote: qsTr("On a Steam Deck in Game Mode it shows over the game. No PIN on its screen (a computer without a desktop)? Run controltogether-host pair on it, in a terminal or over SSH: it shows the same PIN. The PIN works for 5 minutes.")
 
             ColumnLayout {
                 width: Math.min(512, page.width - 80)

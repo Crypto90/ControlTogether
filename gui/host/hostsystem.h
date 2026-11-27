@@ -3,7 +3,7 @@
 #ifndef PSRPT_HOSTSYSTEM_H
 #define PSRPT_HOSTSYSTEM_H
 
-// What psrpt-host needs of the system it runs on (docs/game-computer.md): its name and kind,
+// What controltogether-host needs of the system it runs on (docs/game-computer.md): its name and kind,
 // the PIN as a notification, and starting it with the user's session (a systemd user unit, a
 // LaunchAgent, or Windows' Run key).
 
@@ -20,7 +20,7 @@ QString ComputerName();
  * "tower", "minipc", "laptop", "macmini", "macbook".
  */
 QString DetectKind();
-/** The kinds there are pictures of, for `psrpt-host set kind`. */
+/** The kinds there are pictures of, for `controltogether-host set kind`. */
 QStringList Kinds();
 
 /** Whether a PIN can be shown on this computer's screen (a desktop's notifications). */
@@ -37,7 +37,7 @@ QString OwnProgram();
 /** It came with the app (the app's program is next to this one), not as a download of its own. */
 bool CameWithApp();
 /**
- * Linux: where its own download (psrpt-host-<version>-linux-<cpu>.AppImage) goes and stays, so
+ * Linux: where its own download (controltogether-host-<version>-linux-<cpu>.AppImage) goes and stays, so
  * that the service always starts the same file: ~/.local/share/psrpt-host/psrpt-host.AppImage
  * (appupdate::HostAppImagePath()). "" on Windows.
  */
@@ -50,7 +50,7 @@ QString FileIdentity(const QString &path);
 QString InstalledProgram();
 /**
  * This process is the installed service, started by systemd or launchd, which start it again
- * when it ends with kRestartCode. Not on Windows, and not for `psrpt-host run` in a terminal.
+ * when it ends with kRestartCode. Not on Windows, and not for `controltogether-host run` in a terminal.
  */
 bool StartedAsService();
 /** systemd reads the unit again before the service starts anew (it may name another program now). */
@@ -74,7 +74,7 @@ bool UninstallService(QString *message);
  */
 void KeepAwake(bool on);
 
-/** Asks a running psrpt-host to end (SIGTERM; on Windows it is ended). */
+/** Asks a running controltogether-host to end (SIGTERM; on Windows it is ended). */
 void StopProcess(qint64 pid);
 
 /** Windows: writes the commands' output to the console they were started from. */

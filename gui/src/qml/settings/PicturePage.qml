@@ -70,7 +70,7 @@ C.SettingsPage {
 
     /** A change that needs a new start: asks first, then changes it and restarts the app. */
     function changeAndRestart(change) {
-        root.showConfirmDialog(qsTr("Restart PSRemotePlayTogether?"),
+        root.showConfirmDialog(qsTr("Restart ControlTogether?"),
             qsTr("This change needs a new start of the app."),
             () => {
                 change();

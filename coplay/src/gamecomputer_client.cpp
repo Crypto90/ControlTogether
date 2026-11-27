@@ -116,7 +116,7 @@ bool GameComputerClient::Connect(std::string *error, GcRejectReason *reject, std
 		if(elapsed > d->config.connect_timeout_ms)
 			return fail("The game computer did not start in time.");
 		if(!waiting && elapsed > d->config.first_answer_timeout_ms)
-			return fail("The game computer does not answer. Is psrpt-host running there, and is this the right address?");
+			return fail("The game computer does not answer. Is controltogether-host running there, and is this the right address?");
 		// Asked again regularly: while it waits, so that it knows that we still do
 		if(last_send == 0 || ElapsedMs(now, last_send) >= (waiting ? 1000u : 250u))
 		{
@@ -142,7 +142,7 @@ bool GameComputerClient::Connect(std::string *error, GcRejectReason *reject, std
 					*reject = reason;
 				return fail(reason == GcRejectReason::NotPaired
 					? "The game computer does not know this app (any more): pair again."
-					: "The game computer has another version of PSRemotePlayTogether. Update both.");
+					: "The game computer has another version of ControlTogether. Update both.");
 			}
 		}
 		std::vector<uint8_t> plain;

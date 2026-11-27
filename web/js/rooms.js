@@ -5,6 +5,7 @@
 // one works like a link from a friend, straight to the host. A listed invite names
 // no address, and a cover can only be a picture on Sony's image server.
 
+import { withOldScheme } from './scheme.js';
 import { PROTOCOL_VERSION } from './proto.js';
 import { DEFAULT_ROOMS_URL } from './servers.js';
 
@@ -51,7 +52,8 @@ export async function fetchRooms(url) {
   const rooms = [];
   const ROOM_ID = /^[0-9a-f]{16}$/;
   for (const r of answer.rooms) {
-    const invite = text(r.invite, 300);
+    // "controltogether://" (since 0.9.0) as the "psrpt://" it stands for
+    const invite = withOldScheme(text(r.invite, 300));
     if (!invite.startsWith('psrpt://')) continue;
     const players = Number(r.players) || 0;
     const max = Number(r.max) || 0;

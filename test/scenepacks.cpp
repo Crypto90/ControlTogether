@@ -81,7 +81,7 @@ static QJsonObject Base()
 	o["psrptpack"] = 1;
 	o["id"] = "neon-night";
 	o["name"] = "Neon Night";
-	o["author"] = "PSRemotePlayTogether";
+	o["author"] = "ControlTogether";
 	o["version"] = "1.0";
 	o["description"] = "Synthwave.";
 	QJsonObject colors;

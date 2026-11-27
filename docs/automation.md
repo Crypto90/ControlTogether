@@ -56,7 +56,7 @@ curl -s -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
 
 ```json
 {
-  "ok": true, "api": 1, "app": "PSRemotePlayTogether", "version": "0.7.0",
+  "ok": true, "api": 1, "app": "ControlTogether", "version": "0.7.0",
   "session": {
     "hosting": true, "guest": false,
     "title": "Friday night", "game": "A racing game", "public": false,

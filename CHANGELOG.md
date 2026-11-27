@@ -1,7 +1,16 @@
 # Changelog
 
-What changed in each release of PSRemotePlayTogether. The section of a version
-becomes the "What's new" part of its release notes (`scripts/ci/release-notes.sh`).
+What changed in each release of ControlTogether, called PSRemotePlayTogether before 0.9.0.
+The section of a version becomes the "What's new" part of its release notes
+(`scripts/ci/release-notes.sh`).
+
+## 0.9.0
+
+- **PSRemotePlayTogether is now ControlTogether.** The same app with a new name: it plays far more than PlayStation by now (a game on your PC or Mac, an Xbox through its app), and the old name sounded like Sony's own. Nothing to do on your side: the app updates itself as always, and your settings, friends, invites, looks, skins, supporter key and game computers stay as they are. The project lives at **[controltogether.com](https://controltogether.com/)**, on GitHub at **Crypto90/ControlTogether** and on Reddit at **[r/ControlTogether](https://www.reddit.com/r/ControlTogether/)**; the old addresses lead there. Links you already shared, `psrpt://` invites and the page for web browsers keep working.
+- **Your installed copy takes the new name too.** On Windows the Start menu and the list of installed apps say ControlTogether after the first start. The program file inside keeps its old name for now, so that apps from before 0.9.0 still find their update.
+- **The game computer and the relay are now called `controltogether-host` and `controltogether-relay`** (`psrpt-host` and `psrpt-relay` before), in their commands, messages and release files: `controltogether-host-0.9.0-linux-x86_64.AppImage`, the install command `curl -fsSL https://github.com/Crypto90/ControlTogether/releases/latest/download/install-controltogether-host.sh | bash`, which also puts a `controltogether-host` command next to `psrpt-host`, and `controltogether-relay-0.9.0-…` with the image `ghcr.io/crypto90/controltogether-relay`. Nothing to do on a game computer: what it was set up with keeps its old name (its program file `psrpt-host.exe` on Windows and `psrpt-host` in the Mac app, its service, log and folders), `….AppImage psrpt-host install` and `install-psrpt-host.sh` still work, and game computers of 0.8.x find their update under the old file name. Whoever runs a relay: it keeps its identity, keys and links; take the new file in place of the old one (a service that starts `/usr/local/bin/psrpt-relay` keeps doing so if you install the new file under that name), and with Docker the new image with the volume you have, since the old image gets no new versions ([docs/relay.md](docs/relay.md#a-relay-set-up-before-090)).
+- **Links under the new name.** The app, the page for browsers and the room links read `controltogether://` invites, friend links and device links (and `controltogether-relay://` relay links) from now on, next to the old `psrpt://` ones, which keep working for good. For now the app still writes the old kind, so that friends who have not updated yet can open what you send; a later version switches.
+- **The start page no longer keeps your computer busy.** The pulsing dot of **Searching this network** made the whole window be drawn again up to 120 times a second while the app just sat there: about a fifth of a processor core on a Mac. It now blinks in two calm steps, and the spinner on the empty console list stops after 20 seconds of looking.
 
 ## 0.8.3
 

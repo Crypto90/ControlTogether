@@ -15,9 +15,10 @@ the same however many play along.
    45 Mbit/s up at home                    15 Mbit/s up at home
 ```
 
-The relay is one program, `psrpt-relay`, that runs on any server: a rented
+The relay is one program, `controltogether-relay`, that runs on any server: a rented
 virtual server, a computer at a friend's with a good upload, a Raspberry Pi. It
-needs no installation and no account.
+needs no installation and no account. Before 0.9.0 it was called `psrpt-relay`
+([a relay set up then](#a-relay-set-up-before-090) keeps working as it is).
 
 ## What it is, and what it is not
 
@@ -42,14 +43,14 @@ needs no installation and no account.
    forwards two ports to it), and an upload of about the stream's bitrate times
    the number of friends: 15 Mbit/s per friend at the PS5's default quality.
    The relay itself needs very little: any small server or a Raspberry Pi 4 does.
-2. **The program.** Every [release](https://github.com/Crypto90/PSRemotePlayTogether/releases)
-   has `psrpt-relay` for Linux (x86_64 and arm64, any distribution), Windows and
+2. **The program.** Every [release](https://github.com/Crypto90/ControlTogether/releases)
+   has `controltogether-relay` for Linux (x86_64 and arm64, any distribution), Windows and
    macOS, one file each. Take the one of the **same version as your app**.
 3. **Start it.**
 
    ```bash
-   chmod +x psrpt-relay-*-linux-x86_64
-   ./psrpt-relay-*-linux-x86_64
+   chmod +x controltogether-relay-*-linux-x86_64
+   ./controltogether-relay-*-linux-x86_64
    ```
 
    On its first start it makes its identity and an access key, and prints its link:
@@ -82,33 +83,33 @@ and the relay prints who joins:
 ### With Docker
 
 ```bash
-docker run -d --name psrpt-relay --restart unless-stopped --network host \
-    -v psrpt-relay:/data ghcr.io/crypto90/psrpt-relay
-docker logs psrpt-relay          # the link
+docker run -d --name controltogether-relay --restart unless-stopped --network host \
+    -v controltogether-relay:/data ghcr.io/crypto90/controltogether-relay
+docker logs controltogether-relay          # the link
 ```
 
 `--network host` lets the relay use the server's ports directly, which is what
 guests in a web browser need. Without it, publish both ports
 (`-p 9410-9411:9410-9411/udp`) and, if the relay cannot tell its address, name it
-(`... ghcr.io/crypto90/psrpt-relay --address relay.example.org`). Its identity and
-access keys are kept in the `psrpt-relay` volume and survive updates; the commands
-below run in the container with `docker exec psrpt-relay /psrpt-relay key add NAME`. To build the image yourself:
-`docker build -t psrpt-relay -f scripts/relay/Dockerfile .` from the repository.
+(`... ghcr.io/crypto90/controltogether-relay --address relay.example.org`). Its identity and
+access keys are kept in the `controltogether-relay` volume and survive updates; the commands
+below run in the container with `docker exec controltogether-relay /controltogether-relay key add NAME`. To build the image yourself:
+`docker build -t controltogether-relay -f scripts/relay/Dockerfile .` from the repository.
 
 ### Running it for good (Linux, systemd)
 
 ```ini
-# /etc/systemd/system/psrpt-relay.service
+# /etc/systemd/system/controltogether-relay.service
 [Unit]
-Description=PSRemotePlayTogether relay
+Description=ControlTogether relay
 After=network-online.target
 Wants=network-online.target
 
 [Service]
-ExecStart=/usr/local/bin/psrpt-relay
-Environment=PSRPT_RELAY_DATA=/var/lib/psrpt-relay
-User=psrpt-relay
-Group=psrpt-relay
+ExecStart=/usr/local/bin/controltogether-relay
+Environment=PSRPT_RELAY_DATA=/var/lib/controltogether-relay
+User=controltogether-relay
+Group=controltogether-relay
 Restart=always
 
 [Install]
@@ -116,16 +117,36 @@ WantedBy=multi-user.target
 ```
 
 ```bash
-sudo install -m 755 psrpt-relay-*-linux-x86_64 /usr/local/bin/psrpt-relay
-sudo useradd --system --home-dir /var/lib/psrpt-relay --create-home --shell /usr/sbin/nologin psrpt-relay
-sudo systemctl enable --now psrpt-relay
-journalctl -u psrpt-relay        # the link
+sudo install -m 755 controltogether-relay-*-linux-x86_64 /usr/local/bin/controltogether-relay
+sudo useradd --system --home-dir /var/lib/controltogether-relay --create-home --shell /usr/sbin/nologin controltogether-relay
+sudo systemctl enable --now controltogether-relay
+journalctl -u controltogether-relay        # the link
 ```
 
-On Windows, run `psrpt-relay-…-windows-x64.exe` in a terminal (Windows asks once
+On Windows, run `controltogether-relay-…-windows-x64.exe` in a terminal (Windows asks once
 whether it may use the network: allow it). On a Mac the first start of a file
-from the internet is blocked: run `xattr -d com.apple.quarantine psrpt-relay-…`
+from the internet is blocked: run `xattr -d com.apple.quarantine controltogether-relay-…`
 once, or allow it under **System Settings → Privacy & Security**.
+
+### A relay set up before 0.9.0
+
+Until 0.9.0 the relay was called `psrpt-relay`, and so were its files
+(`psrpt-relay-<version>-…`), its image (`ghcr.io/crypto90/psrpt-relay`, which gets no
+new versions) and the names in the examples above. A relay set up then keeps its
+identity, keys and links; only the new file or image is named anew:
+
+- **Run by hand or with systemd:** put the new file where the old one is, under the
+  old name if your service starts that one
+  (`sudo install -m 755 controltogether-relay-<version>-linux-x86_64 /usr/local/bin/psrpt-relay`,
+  then `sudo systemctl restart psrpt-relay`). The service, its user and its folder keep their
+  names. Without `--data` and `PSRPT_RELAY_DATA` the relay goes on with the folder it had
+  (`~/.config/psrpt-relay`, `%APPDATA%\psrpt-relay` on Windows) for as long as there is no
+  `controltogether-relay` folder next to it.
+- **With Docker:** start a new container from `ghcr.io/crypto90/controltogether-relay` with the
+  volume you have (`-v psrpt-relay:/data`); in it, the program is `/controltogether-relay`
+  instead of `/psrpt-relay`.
+- The link it prints still starts with `psrpt-relay://`, which every app reads; apps from 0.9.0
+  on also read `controltogether-relay://`.
 
 ## Who may use it: access keys
 
@@ -135,10 +156,10 @@ on its first start. Every key has a label, whom it is for; neither the label nor
 the key goes into the relay's log, and the key never goes to the guests.
 
 ```bash
-psrpt-relay key add alex                    # a new key for Alex: prints the link to give Alex
-psrpt-relay key add "Ko-fi: Ann" --days 31  # one that runs out (or --expires 2027-01-31)
-psrpt-relay key list                        # labels, expiry, last use, hours and traffic
-psrpt-relay key revoke alex                 # take it back
+controltogether-relay key add alex                    # a new key for Alex: prints the link to give Alex
+controltogether-relay key add "Ko-fi: Ann" --days 31  # one that runs out (or --expires 2027-01-31)
+controltogether-relay key list                        # labels, expiry, last use, hours and traffic
+controltogether-relay key revoke alex                 # take it back
 ```
 
 `keys.txt` keeps only a hash of each key, with its label and expiry: a key is shown
@@ -163,7 +184,7 @@ Running a relay for others, such as the project's relay for supporters, is in
 | `--port N` | The UDP port for the hosts and guests in the app. Default 9410. |
 | `--web-port N` | The UDP port for guests in a web browser. Default: the one after `--port`; `0` takes no browsers. |
 | `--address NAME` | The name or address the relay is reached under, written into its links. Default: its address on the internet, as a STUN server sees it. A name such as `relay.example.org` stays valid when the address changes. |
-| `--data DIR` | Where its identity (`identity.key`), access keys (`keys.txt`), their usage (`usage.txt`) and last link (`link.txt`) are kept. Default `$PSRPT_RELAY_DATA`, else `~/.config/psrpt-relay` (`%APPDATA%\psrpt-relay` on Windows). |
+| `--data DIR` | Where its identity (`identity.key`), access keys (`keys.txt`), their usage (`usage.txt`) and last link (`link.txt`) are kept. Default `$PSRPT_RELAY_DATA`, else `~/.config/controltogether-relay` (`%APPDATA%\controltogether-relay` on Windows), or `~/.config/psrpt-relay` (`%APPDATA%\psrpt-relay`) where a relay from before 0.9.0 keeps them and there is no `controltogether-relay` folder. |
 | `--open` | Every host that has the link gets in, without an access key. |
 | `--supporter-key KEY` | Also takes hosts with a signed supporter key of the project, checked with the project's public key `KEY` (or `$PSRPT_SUPPORTER_PUBKEY`). Only for the project's relay: see [relay-operator.md](relay-operator.md). |
 | `--max-sessions N` | Hosts at once. Default 32. |

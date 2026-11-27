@@ -6,8 +6,8 @@
 #
 #   docker run --rm -v "$PWD:/work" -w /work debian:trixie scripts/ci/build-windows.sh
 #
-# Result: dist/PSRemotePlayTogether-<version>-windows-x64.zip (the app's folder) and
-# dist/PSRemotePlayTogether-<version>-windows-x64-setup.exe (an installer for the same
+# Result: dist/ControlTogether-<version>-windows-x64.zip (the app's folder) and
+# dist/ControlTogether-<version>-windows-x64-setup.exe (an installer for the same
 # folder, scripts/ci/windows-installer.nsi), each with its .sha256.
 #
 # With wine installed, the co-play tests, the packaged app and the installer are also run.
@@ -17,7 +17,9 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 VERSION="$(scripts/ci/version.sh)"
 export PSRPT_WIN_ROOT="${PSRPT_WIN_ROOT:-/opt/psrpt-win}"
 BUILD_DIR="${PSRPT_BUILD_DIR:-build_windows}"
-PACKAGE=PSRemotePlayTogether
+PACKAGE=ControlTogether
+# The program keeps its old name: apps before 0.9.0 look for it in the zip when they update themselves
+PROGRAM=PSRemotePlayTogether
 
 echo "== Building $PACKAGE $VERSION for windows-x64 on linux-$(uname -m)"
 
@@ -39,7 +41,7 @@ rm -rf dist/"$PACKAGE"
 mkdir -p dist
 python3 scripts/ci/deploy-windows.py \
 	--root "$PSRPT_WIN_ROOT" \
-	--exe "$BUILD_DIR/gui/$PACKAGE.exe" \
+	--exe "$BUILD_DIR/gui/$PROGRAM.exe" \
 	--extra "$BUILD_DIR/gui/psrpt-host.exe" \
 	--search-dir "$BUILD_DIR/third-party/cpp-steam-tools" \
 	--qml-dir gui/src/qml \
@@ -56,7 +58,7 @@ if command -v wine >/dev/null; then
 	( cd "dist/$PACKAGE" && wine coplay-tests.exe )
 	rm "dist/$PACKAGE/coplay-tests.exe"
 	# "list" prints the registered consoles and exits; every DLL has to load for that
-	( cd "dist/$PACKAGE" && wine "$PACKAGE.exe" list )
+	( cd "dist/$PACKAGE" && wine "$PROGRAM.exe" list )
 	# A game computer's service (docs/game-computer.md): it starts, every DLL it needs is there
 	( cd "dist/$PACKAGE" && PSRPT_HOST_DIR="$(mktemp -d)" wine psrpt-host.exe --version )
 else
@@ -79,7 +81,7 @@ if command -v wine >/dev/null; then
 	echo "== Running the installer with wine"
 	# Without its windows: it has to put the app into the user's own programs, and take it away again
 	wine "dist/$SETUP" /S
-	INSTALLED="$(find "$WINEPREFIX/drive_c/users" -path "*/AppData/Local/Programs/$PACKAGE/$PACKAGE.exe" | head -1)"
+	INSTALLED="$(find "$WINEPREFIX/drive_c/users" -path "*/AppData/Local/Programs/$PACKAGE/$PROGRAM.exe" | head -1)"
 	if [ -z "$INSTALLED" ] || [ ! -f "$(dirname "$INSTALLED")/Uninstall.exe" ]; then
 		echo "error: the installer did not put the app and its uninstaller in place" >&2
 		exit 1

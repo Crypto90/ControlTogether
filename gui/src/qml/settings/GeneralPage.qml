@@ -37,7 +37,7 @@ C.SettingsPage {
             enabled: Chiaki.settings.startWithComputerPossible
             title: qsTr("Start with the computer")
             subtitle: Chiaki.settings.startWithComputerNote
-                      || qsTr("Opens PSRemotePlayTogether when you log in, so friends see you online and can reach you.")
+                      || qsTr("Opens ControlTogether when you log in, so friends see you online and can reach you.")
             keywords: qsTr("autostart login startup launch boot")
             switchItem: startWithComputer
 

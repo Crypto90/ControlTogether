@@ -1,7 +1,7 @@
 <?php
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
-// PSRemotePlayTogether public rooms.
+// ControlTogether public rooms.
 //
 // A list of sessions whose hosts want them to be found: a title, a language, the
 // game that runs, how many play. A host's app puts its room on the list while it
@@ -16,7 +16,7 @@
 // were listed: numbers only, nothing about which room or who.
 //
 // One file, no dependencies, PHP 7.4 or newer. README.md next to it says how to
-// install it. The project: https://github.com/Crypto90/PSRemotePlayTogether
+// install it. The project: https://github.com/Crypto90/ControlTogether
 //
 // Reading the list (GET):
 //     ?v=1
@@ -38,7 +38,7 @@
 //         proto=<protocol version>
 //         title_id=<CUSA12345|PPSA12345, optional> cover=<https://image.api.playstation.com/..., optional>
 //         console=<ps5|ps4|pc|xbox: what the game runs on, optional>
-//         gc=<1: that computer is a game computer (psrpt-host, docs/game-computer.md), optional>
+//         gc=<1: that computer is a game computer (controltogether-host, docs/game-computer.md), optional>
 //         initials=<one letter or digit (or "?") for each player, the host first, optional>
 //         twitch=<the Twitch logins of the players who stream there right now and want it shown,
 //                 the host first, comma-separated, at most 17, optional>

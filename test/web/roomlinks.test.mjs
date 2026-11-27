@@ -22,7 +22,7 @@ test('a room link of 0.8.1: its path ends in /r/<name>, wherever the page is', (
     ['https://play.gamernova.net/r/nico', 'nico'],
     ['  play.gamernova.net/r/nico/\n', 'nico'],
     ['http://play.gamernova.net/r/crypto90', 'crypto90'],
-    ['https://crypto90.github.io/PSRemotePlayTogether/r/nico', 'nico'],
+    ['https://crypto90.github.io/ControlTogether/r/nico', 'nico'],
     ['http://127.0.0.1:8765/web/r/nico', 'nico'],
     ['/r/nico', 'nico'],
     ['r/nico', 'nico'],
@@ -39,11 +39,11 @@ test('typed with capitals, as a room\'s preview spells its owner\'s name: the sa
     ['https://play.gamernova.net/#r=Nico', 'nico'],
   ]) assert.equal(roomLinkName(text), name, text);
   assert.equal(roomLinkPage('/r/Crypto90'), '/#r=crypto90');
-  assert.equal(roomLinkPage('/PSRemotePlayTogether/r/NiCo/'), '/PSRemotePlayTogether/#r=nico');
+  assert.equal(roomLinkPage('/ControlTogether/r/NiCo/'), '/ControlTogether/#r=nico');
 });
 
 test('the room links of 0.8.0 and before still work', () => {
-  for (const text of ['https://play.gamernova.net/#r=nico', 'https://crypto90.github.io/PSRemotePlayTogether/#r=nico',
+  for (const text of ['https://play.gamernova.net/#r=nico', 'https://crypto90.github.io/ControlTogether/#r=nico',
     '#r=nico', 'r=nico', 'https://play.gamernova.net/#r=nico&n=Crypto90']) {
     assert.equal(roomLinkName(text), 'nico', text);
   }
@@ -65,14 +65,14 @@ test('names the room links never give out, and addresses that only look alike', 
 test('404.html sends /r/<name> on to the page in its own folder, and nothing else', () => {
   assert.equal(roomLinkPage('/r/nico'), '/#r=nico');
   assert.equal(roomLinkPage('/r/nico/'), '/#r=nico');
-  assert.equal(roomLinkPage('/PSRemotePlayTogether/r/nico'), '/PSRemotePlayTogether/#r=nico');
-  assert.equal(roomLinkPage('/PSRemotePlayTogether/r/the-longest-room-name-24'), '/PSRemotePlayTogether/#r=the-longest-room-name-24');
+  assert.equal(roomLinkPage('/ControlTogether/r/nico'), '/ControlTogether/#r=nico');
+  assert.equal(roomLinkPage('/ControlTogether/r/the-longest-room-name-24'), '/ControlTogether/#r=the-longest-room-name-24');
   for (const p of ['/', '/r/', '/r/Ni--Co', '/r/ab', '/r/ni--co', '/r/nico/more', '/rr/nico', '/x', '/img/missing.png', '',
     // never another site: no "//host" can come out of it
     '//evil.example/r/nico', '/%2F%2Fevil.example/r/nico', null]) {
     assert.equal(roomLinkPage(p), '', String(p));
   }
-  for (const p of ['/r/nico', '/a/b/r/nico', '/PSRemotePlayTogether/r/nico']) assert.ok(roomLinkPage(p).startsWith('/') && !roomLinkPage(p).startsWith('//'));
+  for (const p of ['/r/nico', '/a/b/r/nico', '/ControlTogether/r/nico']) assert.ok(roomLinkPage(p).startsWith('/') && !roomLinkPage(p).startsWith('//'));
 });
 
 test('404.html runs only the page\'s own script, from the folder above /r/<name>', () => {

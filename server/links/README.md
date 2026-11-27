@@ -92,7 +92,7 @@ moving, names, keys that ran out or were withdrawn, and pages from elsewhere.
 ## The room's preview
 
 `psrpt_room_preview.php` gives a room link a preview of its own in chat apps:
-"Nico’s room · PSRemotePlayTogether", "Join from your browser or the app, whenever
+"Nico’s room · ControlTogether", "Join from your browser or the app, whenever
 Nico plays." and a picture of 1200 x 630 with the name in it, spelt as its owner
 writes it (the `spelling` above; the addresses stay in small letters). A chat app's preview
 fetcher sends the link's path (`/r/nico`) to the server, never what follows a `#`,
@@ -117,7 +117,7 @@ Requests, the name as the path after the file (or `?name=`):
 The edge in front of the page passes `/r/` on to the file: `https://play.gamernova.net/r/nico`
 becomes `…/psrpt_room_preview.php/nico` (for gamernova.net: a second location of the
 BunkerWeb service of play.gamernova.net; everything else still goes to GitHub Pages).
-Where nothing passes it on, as on `crypto90.github.io/PSRemotePlayTogether/`, the
+Where nothing passes it on, as on `crypto90.github.io/ControlTogether/`, the
 page's `404.html` sends `/r/nico` on to `#r=nico` in the same folder: the link works,
 with the page's own preview at most.
 

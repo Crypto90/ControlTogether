@@ -3037,9 +3037,9 @@ void QmlMainWindow::setSettings(Settings *new_settings)
     QString profile = settings->GetCurrentProfile();
     qCCritical(chiakiGui) << "Current Profile: " << profile;
     if(profile.isEmpty())
-        QGuiApplication::setApplicationDisplayName("PSRemotePlayTogether");
+        QGuiApplication::setApplicationDisplayName("ControlTogether");
     else
-        QGuiApplication::setApplicationDisplayName(QString("PSRemotePlayTogether:%1").arg(profile));
+        QGuiApplication::setApplicationDisplayName(QString("ControlTogether:%1").arg(profile));
     this->setTitle(QGuiApplication::applicationDisplayName());
 }
 
@@ -3052,8 +3052,8 @@ void QmlMainWindow::show()
         QString why;
         for (const QQmlError &error : component.errors())
             why += error.toString() + QLatin1Char('\n');
-        QMessageBox::critical(nullptr, QStringLiteral("PSRemotePlayTogether"),
-            QStringLiteral("PSRemotePlayTogether could not open its window. Please report this, with the text below:\n\n") + why.left(4000));
+        QMessageBox::critical(nullptr, QStringLiteral("ControlTogether"),
+            QStringLiteral("ControlTogether could not open its window. Please report this, with the text below:\n\n") + why.left(4000));
         QMetaObject::invokeMethod(QGuiApplication::instance(), &QGuiApplication::quit, Qt::QueuedConnection);
         return;
     }
@@ -5116,7 +5116,7 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
             // The last launch closed before Vulkan showed a frame, which is how a crash inside the
             // Vulkan driver or a third-party Vulkan layer looks; keep OpenGL until switched back
             settings->SetRenderBackend(RenderBackend::OpenGL);
-            fallbackToOpenGL(tr("PSRemotePlayTogether closed while starting Vulkan last time, so it now uses OpenGL. "
+            fallbackToOpenGL(tr("ControlTogether closed while starting Vulkan last time, so it now uses OpenGL. "
                                 "You can switch back under Settings > Picture > Renderer."));
             goto renderer_backend_ready;
         }
@@ -6196,7 +6196,7 @@ void QmlMainWindow::createSwapchain()
             if (surface_renderable && failures >= 60 && failure_duration_us >= 3000000) {
                 handleVulkanRendererFallback(
                     tr("The picture got stuck"),
-                    tr("Vulkan could not draw it any more. PSRemotePlayTogether starts again with OpenGL, for this time only: connect again once it is open."),
+                    tr("Vulkan could not draw it any more. ControlTogether starts again with OpenGL, for this time only: connect again once it is open."),
                     tr("Vulkan surface creation failed repeatedly while the window was visible. OpenGL is being used for this launch only."));
             } else {
                 swapchain_recreate_pending.storeRelease(1);
@@ -6618,7 +6618,7 @@ void QmlMainWindow::handleVulkanDeviceLost(const QString &reason)
 {
     handleVulkanRendererFallback(
         tr("The graphics card stopped answering"),
-        tr("Vulkan stopped responding. PSRemotePlayTogether starts again with OpenGL, for this time only: connect again once it is open."),
+        tr("Vulkan stopped responding. ControlTogether starts again with OpenGL, for this time only: connect again once it is open."),
         tr("Vulkan device was lost. OpenGL is being used for this launch only. Reason: %1").arg(reason));
 }
 
@@ -7230,7 +7230,7 @@ void QmlMainWindow::render()
             if (surface_renderable && failures >= 60 && failure_duration_us >= 3000000) {
                 handleVulkanRendererFallback(
                     tr("The picture got stuck"),
-                    tr("Vulkan could not draw it any more. PSRemotePlayTogether starts again with OpenGL, for this time only: connect again once it is open."),
+                    tr("Vulkan could not draw it any more. ControlTogether starts again with OpenGL, for this time only: connect again once it is open."),
                     tr("Vulkan swapchain failed repeatedly while the window was visible. OpenGL is being used for this launch only."));
             } else {
                 swapchain_recreate_pending.storeRelease(1);

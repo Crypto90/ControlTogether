@@ -6,7 +6,7 @@
 // runs the PHP files of server/ itself (README.md, "Forks and your own servers").
 
 export const SERVER_BASE = 'https://gamernova.net/api/';
-// The same page is also at https://crypto90.github.io/PSRemotePlayTogether/ (GitHub Pages, which play.gamernova.net passes on)
+// The same page is also at https://crypto90.github.io/ControlTogether/ (GitHub Pages, which play.gamernova.net passes on)
 export const PAGE_URL = 'https://play.gamernova.net/';
 
 export const DEFAULT_MEET_URL = SERVER_BASE + 'psrpt_meet.php';

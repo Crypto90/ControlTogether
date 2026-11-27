@@ -62,7 +62,7 @@ TrayIcon::TrayIcon(FriendsClient *friends_client, QmlSettings *qml_settings, Qml
 {
 	// A menu takes a widget as its parent, not an object: it is deleted with this one
 	menu = new QMenu();
-	open_action = menu->addAction(tr("Open PSRemotePlayTogether"));
+	open_action = menu->addAction(tr("Open ControlTogether"));
 	connect(open_action, &QAction::triggered, this, [this]() {
 		showWindow();
 		emit showWindowRequested();
@@ -488,7 +488,7 @@ void TrayIcon::Update()
 		tray->setIcon(StatusIcon(state));
 	}
 
-	QString tip = QStringLiteral("PSRemotePlayTogether");
+	QString tip = QStringLiteral("ControlTogether");
 	if(on)
 	{
 		const QAction *action = status_actions.value(state);

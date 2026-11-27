@@ -201,8 +201,8 @@ DiscoveryManager::DiscoveryManager(QObject *parent) : QObject(parent)
 
 QString DiscoveryManager::LocalNetworkBlockedText()
 {
-	return tr("Your Mac does not let PSRemotePlayTogether reach your console, so it can neither wake nor play it.\n\n"
-		"Open System Settings → Privacy & Security → Local Network and switch on PSRemotePlayTogether. If it is on already, switch it off and on again: macOS asks again after every update. "
+	return tr("Your Mac does not let ControlTogether reach your console, so it can neither wake nor play it.\n\n"
+		"Open System Settings → Privacy & Security → Local Network and switch on ControlTogether. If it is on already, switch it off and on again: macOS asks again after every update. "
 		"A firewall such as LuLu or Little Snitch has to allow it as well. Then start the app again.");
 }
 

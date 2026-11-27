@@ -16,23 +16,23 @@ namespace coplay { class OpenAppAnswerer; }
 
 /**
  * This computer as a game computer (docs/game-computer.md), from the app: Settings › Game computer
- * and the start page's card. It runs the psrpt-host that comes with the app (next to the app's
+ * and the start page's card. It runs the controltogether-host that comes with the app (next to the app's
  * program: in the Mac's bundle, the Windows folder, the AppImage) for what it knows and does:
  * `status --json`, `install`, `uninstall`, `apps remove`, `set updates`.
  *
  * While this computer is no game computer, the open app answers the apps that look for game
  * computers ("the app is open here", coplay::OpenAppAnswerer), so that they can say how to make it
- * one. It gives the port up to psrpt-host, and does so on Linux by itself; on Windows and a Mac
+ * one. It gives the port up to controltogether-host, and does so on Linux by itself; on Windows and a Mac
  * only when switched on (their firewalls would ask about it the first time the app opens).
  */
 class GameComputerSetup : public QObject
 {
 	Q_OBJECT
-	/** psrpt-host is next to the app's program: the app can make this computer a game computer. */
+	/** controltogether-host is next to the app's program: the app can make this computer a game computer. */
 	Q_PROPERTY(bool available READ available CONSTANT)
-	/** psrpt-host is being asked or is doing something (install, uninstall, ...). */
+	/** controltogether-host is being asked or is doing something (install, uninstall, ...). */
 	Q_PROPERTY(bool busy READ busy NOTIFY changed)
-	/** What psrpt-host said last (its `status --json`), known once it answered. */
+	/** What controltogether-host said last (its `status --json`), known once it answered. */
 	Q_PROPERTY(bool known READ known NOTIFY changed)
 	Q_PROPERTY(QVariantMap status READ status NOTIFY changed)
 	/** It starts with the login: this computer is a game computer. */
@@ -48,14 +48,14 @@ class GameComputerSetup : public QObject
 	/** "linux", "windows" or "macos". */
 	Q_PROPERTY(QString system READ system CONSTANT)
 	Q_PROPERTY(bool steamOs READ steamOs CONSTANT)
-	/** The one command that installs psrpt-host's own download on SteamOS and Linux. */
+	/** The one command that installs controltogether-host's own download on SteamOS and Linux. */
 	Q_PROPERTY(QString installCommand READ installCommand CONSTANT)
 
 	public:
 		explicit GameComputerSetup(QObject *parent = nullptr);
 		~GameComputerSetup() override;
 
-		/** Where psrpt-host is (next to the app's program), "" if it is not there. */
+		/** Where controltogether-host is (next to the app's program), "" if it is not there. */
 		static QString Program();
 		/** This app's id in its answers to searches, so that it does not list itself (32 hex, made once). */
 		static QString OpenAppId();
@@ -75,9 +75,9 @@ class GameComputerSetup : public QObject
 		bool steamOs() const;
 		QString installCommand() const { return InstallCommandText(); }
 
-		/** Asks psrpt-host again what it knows. */
+		/** Asks controltogether-host again what it knows. */
 		Q_INVOKABLE void refresh();
-		/** Makes this computer a game computer (psrpt-host install), or no longer (uninstall). */
+		/** Makes this computer a game computer (controltogether-host install), or no longer (uninstall). */
 		Q_INVOKABLE void setEnabled(bool on);
 		/** Removes the paired app at this place of status.apps (0 first). */
 		Q_INVOKABLE void removeApp(int index);

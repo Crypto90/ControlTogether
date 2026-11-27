@@ -449,7 +449,7 @@ $month0 = (int) gmdate('Y') * 12 + (int) gmdate('n') - 1;
 $expiry = fn (int $m): int => gmmktime(0, 0, 0, ($m + 1) % 12 + 1, 8, intdiv($m + 1, 12));
 // The pool as supporter-keys writes it: for every id one key per month, each running until the 8th of the next month
 $pool_text = function (array $ids, int $months) use ($key, $month0, $expiry): string {
-    $out = "# PSRemotePlayTogether supporter keys signed ahead for the shop (test)\n";
+    $out = "# ControlTogether supporter keys signed ahead for the shop (test)\n";
     foreach ($ids as $id) {
         for ($m = $month0 - 1; $m < $month0 + $months; $m++) {
             $out .= $id . ' ' . sprintf('%04d-%02d', intdiv($m, 12), $m % 12 + 1) . ' ' . $expiry($m) . ' ' . $key($id, $expiry($m)) . "\n";
@@ -633,7 +633,7 @@ check('the sums of days more than two years ago go', (string) @file_get_contents
 $pool_file = $work . '/looks/codes/pool.txt';
 $all_ids = array_merge($pool_ids, $more, $last);
 $signed_pool = function (array $ids, int $months, ?string $with = null) use ($key, $month0, $expiry): string {
-    $out = "# PSRemotePlayTogether supporter keys signed ahead for the shop (test)\n";
+    $out = "# ControlTogether supporter keys signed ahead for the shop (test)\n";
     foreach ($ids as $id) {
         for ($m = $month0 - 1; $m < $month0 + $months; $m++) {
             $out .= $id . ' ' . sprintf('%04d-%02d', intdiv($m, 12), $m % 12 + 1) . ' ' . $expiry($m) . ' ' . $key($id, $expiry($m), $with) . "\n";

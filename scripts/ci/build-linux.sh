@@ -7,8 +7,8 @@
 #   docker run --rm -v "$PWD:/work" -w /work \
 #       docker.io/streetpea/chiaki-ng-builder:qt6.9.3 scripts/ci/build-linux.sh
 #
-# Result: dist/PSRemotePlayTogether-<version>-linux-<arch>.AppImage, and the game computer
-# alone (docs/game-computer.md): dist/psrpt-host-<version>-linux-<arch>.AppImage
+# Result: dist/ControlTogether-<version>-linux-<arch>.AppImage, and the game computer
+# alone (docs/game-computer.md): dist/controltogether-host-<version>-linux-<arch>.AppImage
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
@@ -22,7 +22,7 @@ if [ "$(id -u)" != 0 ]; then
 fi
 
 ARCH="$(uname -m)"
-echo "== Building PSRemotePlayTogether $VERSION for linux-$ARCH"
+echo "== Building ControlTogether $VERSION for linux-$ARCH"
 
 # Going live without a hardware encoder: Cisco's OpenH264, where the image's distribution
 # has it (scripts/build-ffmpeg.sh uses it when pkg-config finds it)
@@ -65,7 +65,7 @@ echo "== Opening the ports on the router (the parts without a router)"
 build_appimage/gui/coplayupnp-test
 
 mkdir -p dist
-OUT="dist/PSRemotePlayTogether-${VERSION}-linux-${ARCH}.AppImage"
+OUT="dist/ControlTogether-${VERSION}-linux-${ARCH}.AppImage"
 mv appimage/chiaki-ng.AppImage "$OUT"
 chmod +x "$OUT"
 
@@ -106,20 +106,29 @@ if [ "$status" -ne 0 ]; then
 	) || true
 	exit "$status"
 fi
-# A game computer's service (docs/game-computer.md), started the way its user unit starts it
-HOME="$SMOKE_HOME" XDG_CONFIG_HOME="$SMOKE_HOME/.config" PSRPT_HOST_DIR="$SMOKE_HOME/psrpt-host" \
-	"$OUT_PATH" --appimage-extract-and-run psrpt-host --version
+# A game computer's service (docs/game-computer.md), started the way its user unit starts it:
+# with the word of since 0.9.0, and with the one of before, which the units of 0.8.x and the
+# update step of an app of 0.8.x say
+for word in controltogether-host psrpt-host; do
+	HOME="$SMOKE_HOME" XDG_CONFIG_HOME="$SMOKE_HOME/.config" PSRPT_HOST_DIR="$SMOKE_HOME/psrpt-host" \
+		"$OUT_PATH" --appimage-extract-and-run "$word" --version
+done
+# What its install would write: the unit starts this AppImage, with the word of since 0.9.0
+HOME="$SMOKE_HOME" XDG_CONFIG_HOME="$SMOKE_HOME/.config" PSRPT_HOST_DIR="$SMOKE_HOME/psrpt-host" APPIMAGE="$OUT_PATH" \
+	"$OUT_PATH" --appimage-extract-and-run controltogether-host install --print | tee "$SMOKE_HOME/install.txt"
+grep -qxF "ExecStart=$OUT_PATH controltogether-host run" "$SMOKE_HOME/install.txt" \
+	|| { echo "install --print from the app's AppImage does not start it with \"controltogether-host run\"" >&2; exit 1; }
 rm -rf "$SMOKE_HOME"
 
 ( cd dist && sha256sum "$(basename "$OUT")" > "$(basename "$OUT").sha256" )
 
-echo "== The game computer alone: psrpt-host's own AppImage"
+echo "== The game computer alone: controltogether-host's own AppImage"
 scripts/build-host-appimage.sh "${PSRPT_HOST_APPDIR:-/tmp/psrpt-host-appdir}"
-HOST_OUT="dist/psrpt-host-${VERSION}-linux-${ARCH}.AppImage"
+HOST_OUT="dist/controltogether-host-${VERSION}-linux-${ARCH}.AppImage"
 mv appimage/psrpt-host.AppImage "$HOST_OUT"
 chmod +x "$HOST_OUT"
 
-echo "== Checking that psrpt-host's own AppImage starts"
+echo "== Checking that controltogether-host's own AppImage starts"
 SMOKE_HOME="$(mktemp -d)"
 HOST_PATH="$PWD/$HOST_OUT"
 mkdir -p "$SMOKE_HOME/run" && chmod 700 "$SMOKE_HOME/run"
@@ -129,14 +138,16 @@ smoke() {
 		XDG_RUNTIME_DIR="$SMOKE_HOME/run" PSRPT_HOST_DIR="$SMOKE_HOME/psrpt-host" APPIMAGE="$HOST_PATH" \
 		"$HOST_PATH" --appimage-extract-and-run "$@"
 }
-# Every argument goes to psrpt-host, with or without the app's "psrpt-host" in front
+# Every argument goes to the service's program, with or without the app's "controltogether-host"
+# (or "psrpt-host", as before 0.9.0) in front
 smoke --version | tee "$SMOKE_HOME/version.txt"
 case "$VERSION" in
-	[0-9]*) expected="psrpt-host $VERSION" ;;
+	[0-9]*) expected="controltogether-host $VERSION" ;;
 	# A build that is no release says the version of CMakeLists.txt
-	*) expected="psrpt-host $(awk '/^set\(PSRPT_VERSION_(MAJOR|MINOR|PATCH) / { sub(/\).*/, "", $2); printf "%s%s", (n++ ? "." : ""), $2 }' CMakeLists.txt)" ;;
+	*) expected="controltogether-host $(awk '/^set\(PSRPT_VERSION_(MAJOR|MINOR|PATCH) / { sub(/\).*/, "", $2); printf "%s%s", (n++ ? "." : ""), $2 }' CMakeLists.txt)" ;;
 esac
-grep -qx "$expected" "$SMOKE_HOME/version.txt" || { echo "psrpt-host's own AppImage does not say \"$expected\"" >&2; exit 1; }
+grep -qx "$expected" "$SMOKE_HOME/version.txt" || { echo "controltogether-host's own AppImage does not say \"$expected\"" >&2; exit 1; }
+smoke controltogether-host --version
 smoke psrpt-host --version
 # What install would write: the unit starts the copy without a version in its name
 smoke install --print | tee "$SMOKE_HOME/install.txt"
@@ -153,12 +164,12 @@ PSRPT_PIN_OVERLAY_PNG="$SMOKE_HOME/pin.png" smoke --gamescope-pin 12345678 "CI" 
 	missing="$(find squashfs-root/usr/bin squashfs-root/usr/plugins -type f \( -name 'psrpt-*' -o -name '*.so' \) -print0 \
 		| xargs -0 -n1 ldd 2>/dev/null | grep 'not found' | sort -u || true)"
 	if [ -n "$missing" ]; then
-		echo "Libraries missing in psrpt-host's own AppImage:" >&2
+		echo "Libraries missing in controltogether-host's own AppImage:" >&2
 		echo "$missing" >&2
 		exit 1
 	fi
 	[ -n "$(find squashfs-root/usr/plugins/tls -name '*openssl*' 2>/dev/null)" ] \
-		|| { echo "no OpenSSL TLS plugin: psrpt-host could not update itself" >&2; exit 1; }
+		|| { echo "no OpenSSL TLS plugin: controltogether-host could not update itself" >&2; exit 1; }
 	[ -n "$(find squashfs-root/usr/plugins/platforms -name '*xcb*' 2>/dev/null)" ] \
 		|| { echo "no xcb platform plugin: no PIN over Game Mode" >&2; exit 1; }
 	echo "Size: $(du -h "$HOST_PATH" | cut -f1) (unpacked $(du -sh squashfs-root | cut -f1))"

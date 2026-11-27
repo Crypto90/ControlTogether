@@ -13,7 +13,7 @@ import { shapeOfKind } from './padshapes.js';
 import { group, pill, row, segmented } from './setparts.js';
 
 /** Where the app is downloaded: the project's website, which picks the download for the system. */
-const APP_DOWNLOAD = 'https://psremoteplaytogether.gamernova.net/#download';
+const APP_DOWNLOAD = 'https://controltogether.com/#download';
 
 /** A free colour's name for people: "PS5 (cosmic red)" is "Cosmic Red", as the app says it. */
 const colourName = (c) => (c === 'PS5' ? 'White' : String(c).replace('PS5 (', '').replace(')', '')

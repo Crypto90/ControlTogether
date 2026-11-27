@@ -1,6 +1,6 @@
 # Supporters
 
-PSRemotePlayTogether is free, and stays free: the app, the page for web browsers
+ControlTogether is free, and stays free: the app, the page for web browsers
 and every server you can run yourself. People who support the project on Ko-fi
 get a **supporter key** that adds a few things on top. Nothing that exists is
 taken away from anybody without one.
@@ -16,7 +16,7 @@ taken away from anybody without one.
 | Room link in your stream | Play with us and the other scenes show your room link with its QR code: viewers scan it and land in your session | by itself, while you host |
 | Looks | Every look of the project for the stream scenes while your membership runs, installed in the app with one click, and a new one every week: colours, a background and music of their own, in your stream and in OBS. Each can also be bought on its own, and a look bought stays yours for good | Settings → Stream scenes → Look → From the project |
 | Controller skins | Every controller skin of the project, also the new ones: everybody in your sessions sees yours, on their game picture, in their stream and in OBS ([controller-skins.md](controller-skins.md)). Each can also be bought on its own, with its look, or four of your choice, and a skin bought stays yours for good | Settings → Controller skins |
-| The app's name off your scenes | PSRemotePlayTogether and its icon in the corner of the scenes, if you like them gone | Settings → Stream scenes → Look |
+| The app's name off your scenes | ControlTogether and its icon in the corner of the scenes, if you like them gone | Settings → Stream scenes → Look |
 | Credits | Your name in the credits if you like, and polls about what comes next | Ko-fi |
 
 On Ko-fi there are three ways to support: **Supporter** (4 € a month, or 40 € for a
@@ -66,7 +66,7 @@ one frees the first. After your support ends, the link says so, and the name sta
 yours for 90 days.
 
 **Its preview.** Shared in a chat app that shows previews of links, the room link
-shows a preview of its own: "YourName’s room · PSRemotePlayTogether",
+shows a preview of its own: "YourName’s room · ControlTogether",
 "Join from your browser or the app, whenever YourName plays." and a picture with your
 name in it, with capitals where you typed them in **Settings → Supporter** (the link
 itself stays in small letters, and typed with capitals it is the same link). Only your link's name is in it, never anything about a session (no game,
@@ -79,7 +79,7 @@ preview fetcher sends the path (`/r/yourname`) to the server, so the server can 
 with your room's preview; what follows a `#` never leaves the browser. Opened in a
 browser, the server sends it on to the page as `https://play.gamernova.net/#r=yourname`,
 which looks it up. Where no server answers `/r/` first (the page's other address,
-`https://crypto90.github.io/PSRemotePlayTogether/r/yourname`), the page's `404.html`
+`https://crypto90.github.io/ControlTogether/r/yourname`), the page's `404.html`
 does the same. The links of 0.8.0 and before, `https://play.gamernova.net/#r=yourname`,
 keep working everywhere, with the page's own preview.
 
@@ -153,7 +153,7 @@ manager or an offline copy). Whoever has it can make supporter keys; without it,
 no key can be made that today's apps take.
 
 ```bash
-build/coplay/supporter-keys new ~/PSRemotePlayTogether-supporter.key
+build/coplay/supporter-keys new ~/ControlTogether-supporter.key
 ```
 
 It prints the public key. It goes into the build (`-DPSRPT_SUPPORTER_PUBKEY=...`,
@@ -167,7 +167,7 @@ every payment (its Ko-fi webhook, `api/psrpt_kofi.php`); a membership gets ids o
 pool, its keys month by month (`server/looks/README.md`, "Memberships").
 
 ```bash
-build/coplay/supporter-keys pool ~/PSRemotePlayTogether-supporter.key ~/psrpt-pool.txt --ids 300 --until 2027-12
+build/coplay/supporter-keys pool ~/ControlTogether-supporter.key ~/psrpt-pool.txt --ids 300 --until 2027-12
 ```
 
 It signs, for each of the ids, one key per month up to that month. Run it again with the
@@ -175,7 +175,7 @@ same file to add ids or months: its lines stay, and keys that ran out long ago g
 start a new file for the website: the memberships' ids would have no keys any more.
 
 Then put it on the website. **In the admin panel** (gamernova.net → Admin →
-PSRemotePlayTogether → Supporter key pool → *Upload the pool*): choose `~/psrpt-pool.txt`.
+ControlTogether → Supporter key pool → *Upload the pool*): choose `~/psrpt-pool.txt`.
 The website checks the whole file before it replaces anything - every key signed with the
 project's key for its line, every id of its pool and every id it handed out still in it,
 and keys that reach at least as far as before - and refuses it otherwise, saying why (a
@@ -212,7 +212,7 @@ address or Ko-fi name>` shows one, `revoke` ends it and withdraws its ids. A key
 the shop, made with the private key:
 
 ```bash
-build/coplay/supporter-keys issue ~/PSRemotePlayTogether-supporter.key --days 35
+build/coplay/supporter-keys issue ~/ControlTogether-supporter.key --days 35
 ```
 
 It prints the key (send it with the Ko-fi thank-you message) and, on the line
@@ -221,7 +221,7 @@ below, its id. Note the id next to the supporter's Ko-fi name.
 **The next month** (the same supporter, the same room link):
 
 ```bash
-build/coplay/supporter-keys issue ~/PSRemotePlayTogether-supporter.key --days 35 --id <their id>
+build/coplay/supporter-keys issue ~/ControlTogether-supporter.key --days 35 --id <their id>
 ```
 
 `--until 2027-12-31` instead of `--days` gives a fixed end date, for a yearly

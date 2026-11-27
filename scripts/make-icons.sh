@@ -67,7 +67,7 @@ for path, index in (("/System/Library/Fonts/HelveticaNeue.ttc", 1), ("/System/Li
 	except OSError:
 		pass
 draw = ImageDraw.Draw(logo)
-text = "PSRemotePlayTogether"
+text = "ControlTogether"
 if font:
 	width = draw.textlength(text, font=font)
 	x = (1280 - (300 + 40 + width)) / 2

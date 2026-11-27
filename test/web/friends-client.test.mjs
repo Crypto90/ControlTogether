@@ -206,7 +206,7 @@ async function until(what, check, ms = 30000) {
 test('friend links as the app reads them', () => {
   const fp = 'AAECAwQFBgcICQoLDA0ODw';
   const lk = '_-7t7Ovq6ejn5uXk4-Lh4A';
-  for (const link of [`psrpt://friend/${fp}.${lk}`, `https://crypto90.github.io/PSRemotePlayTogether/#f=${fp}.${lk}`, ` ${fp}.${lk} `]) {
+  for (const link of [`psrpt://friend/${fp}.${lk}`, `https://crypto90.github.io/ControlTogether/#f=${fp}.${lk}`, ` ${fp}.${lk} `]) {
     const p = parseFriendLink(link);
     assert.ok(p, link);
     assert.equal(hex(p.fp), '000102030405060708090a0b0c0d0e0f');

@@ -748,9 +748,9 @@ FocusScope {
         linkColor: C.Theme.headingSoft
         // A newer release, found while this app runs: a quiet note here, the question after the session
         text: (Chiaki.updateVersion.length > 0
-               ? qsTr("PSRemotePlayTogether %1 · <font color=\"#8ef6ff\">%2 is out, update after this session</font> · powered by %3 · %4")
+               ? qsTr("ControlTogether %1 · <font color=\"#8ef6ff\">%2 is out, update after this session</font> · powered by %3 · %4")
                  .arg(Qt.application.version).arg(Chiaki.updateVersion)
-               : qsTr("PSRemotePlayTogether %1 · powered by %2 · %3").arg(Qt.application.version))
+               : qsTr("ControlTogether %1 · powered by %2 · %3").arg(Qt.application.version))
               .arg("<a href=\"https://gamernova.net/\">GamerNova.net</a>")
               .arg("<a href=\"https://ko-fi.com/crypto90\"><font color=\"#ff8a87\">♥ Support</font></a>")
         onLinkActivated: (link) => Qt.openUrlExternally(link)

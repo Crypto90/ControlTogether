@@ -1,4 +1,4 @@
-# Building and releasing PSRemotePlayTogether
+# Building and releasing ControlTogether
 
 GitHub Actions builds the app for every platform. This page says what gets
 built, how to publish a release, and how to reproduce a build on your own
@@ -8,30 +8,33 @@ machine.
 
 | Platform | Job in `.github/workflows/build.yml` | Result |
 | --- | --- | --- |
-| Linux x86_64 | "Linux AppImage (x86_64)" | `PSRemotePlayTogether-<version>-linux-x86_64.AppImage` |
-| Linux arm64 | "Linux AppImage (aarch64)", on an arm64 runner | `PSRemotePlayTogether-<version>-linux-aarch64.AppImage` |
-| A game computer alone ([game-computer.md](game-computer.md)), Linux and SteamOS | the same two jobs, after the app's AppImage (`scripts/build-host-appimage.sh`) | `psrpt-host-<version>-linux-x86_64.AppImage`, `psrpt-host-<version>-linux-aarch64.AppImage`: psrpt-host and the PIN's card for Game Mode, without the app |
-| The install command for those | "Publish the release", for a tag only (`scripts/ci/host-installer.sh`) | `install-psrpt-host.sh`, with the release's version and the two AppImages' sums written into it, for `curl -fsSL https://github.com/Crypto90/PSRemotePlayTogether/releases/latest/download/install-psrpt-host.sh \| bash` |
-| Windows x64 | "Windows (cross-compiled)" | `PSRemotePlayTogether-<version>-windows-x64-setup.exe` (an installer, for the user alone) and `PSRemotePlayTogether-<version>-windows-x64.zip` (the same folder, unzip and run `PSRemotePlayTogether.exe`) |
-| macOS (Apple silicon) | "macOS dmg (arm64)", on a macOS 15 runner | `PSRemotePlayTogether-<version>-macos-arm64.dmg` |
-| The relay ([relay.md](relay.md)), Linux | "Relay for Linux (x86_64)" and "(arm64)", in Alpine on a runner of that type | `psrpt-relay-<version>-linux-x86_64`, `psrpt-relay-<version>-linux-arm64`: static, for any distribution |
-| The relay, Windows and macOS | a step of the Windows and of the macOS job | `psrpt-relay-<version>-windows-x64.exe`, `psrpt-relay-<version>-macos-arm64`: OpenSSL and the C++ runtime linked in |
-| The relay's container image | "Publish the relay's container image", for a tag only, after the release | `ghcr.io/crypto90/psrpt-relay:<version>` and `:latest`, for amd64 and arm64, made of the two Linux files |
+| Linux x86_64 | "Linux AppImage (x86_64)" | `ControlTogether-<version>-linux-x86_64.AppImage` |
+| Linux arm64 | "Linux AppImage (aarch64)", on an arm64 runner | `ControlTogether-<version>-linux-aarch64.AppImage` |
+| A game computer alone ([game-computer.md](game-computer.md)), Linux and SteamOS | the same two jobs, after the app's AppImage (`scripts/build-host-appimage.sh`) | `controltogether-host-<version>-linux-x86_64.AppImage`, `controltogether-host-<version>-linux-aarch64.AppImage`: controltogether-host and the PIN's card for Game Mode, without the app |
+| The install command for those | "Publish the release", for a tag only (`scripts/ci/host-installer.sh`) | `install-controltogether-host.sh`, with the release's version and the two AppImages' sums written into it, for `curl -fsSL https://github.com/Crypto90/ControlTogether/releases/latest/download/install-controltogether-host.sh \| bash` |
+| Windows x64 | "Windows (cross-compiled)" | `ControlTogether-<version>-windows-x64-setup.exe` (an installer, for the user alone) and `ControlTogether-<version>-windows-x64.zip` (the same folder, unzip and run `PSRemotePlayTogether.exe`) |
+| macOS (Apple silicon) | "macOS dmg (arm64)", on a macOS 15 runner | `ControlTogether-<version>-macos-arm64.dmg` |
+| The relay ([relay.md](relay.md)), Linux | "Relay for Linux (x86_64)" and "(arm64)", in Alpine on a runner of that type | `controltogether-relay-<version>-linux-x86_64`, `controltogether-relay-<version>-linux-arm64`: static, for any distribution |
+| The relay, Windows and macOS | a step of the Windows and of the macOS job | `controltogether-relay-<version>-windows-x64.exe`, `controltogether-relay-<version>-macos-arm64`: OpenSSL and the C++ runtime linked in |
+| The relay's container image | "Publish the relay's container image", for a tag only, after the release | `ghcr.io/crypto90/controltogether-relay:<version>` and `:latest`, for amd64 and arm64, made of the two Linux files |
 
 Every file comes with a `.sha256` next to it. The install command's script has a fixed name, so
-that `releases/latest/download/install-psrpt-host.sh` is always the latest release's; it only
-installs the AppImages of its own release, whose sums it carries. The Linux jobs build psrpt-host's
-own AppImage and check it in the container (it starts, `install --print` points the unit at
+that `releases/latest/download/install-controltogether-host.sh` is always the latest release's; it only
+installs the AppImages of its own release, whose sums it carries. The Linux jobs build controltogether-host's
+own AppImage and check it in the container (it starts, with and without `controltogether-host` or
+`psrpt-host` in front, `install --print` points the unit at
 `~/.local/share/psrpt-host/psrpt-host.AppImage`, the PIN's card draws, no library is missing,
-the TLS plugin for its update is there), and check that the install script made with their own
-sum is valid `sh`. `scripts/ci/build-relay.sh linux|macos|windows`
+the TLS plugin for its update is there; the app's AppImage takes both words and its
+`install --print` starts it with `controltogether-host run`), and check that the install script
+made with their own sum is valid `sh`. `scripts/ci/build-relay.sh linux|macos|windows`
 builds the relay as the jobs do and runs its tests on the way; its header says how
 to run the Linux one in Docker on your own machine.
 
 The relay's container image goes to the GitHub packages of the repository's owner. A new
-package there is private: after the first release with the relay, open it under **Your
-profile → Packages → psrpt-relay → Package settings** and make it public once, so that
-`docker run ghcr.io/crypto90/psrpt-relay` works for everybody. The relay has to speak the
+package there is private: after the first release with the relay under its name of 0.9.0, open
+it under **Your profile → Packages → controltogether-relay → Package settings** and make it
+public once, so that `docker run ghcr.io/crypto90/controltogether-relay` works for everybody.
+(The package `psrpt-relay` of the releases before stays as it is and gets no new versions.) The relay has to speak the
 app's protocol: a relay of an older version turns a newer app away with a message saying so
 (and the other way round), so its files and image are part of every release.
 
@@ -61,7 +64,7 @@ app's protocol: a relay of an older version turns a newer app away with a messag
 
 6. Wait for the "Build" run of the tag. Its last job, "Publish the release",
    creates the release with the notes and every file.
-7. Post it on [r/PSRemotePlayTogether](https://www.reddit.com/r/PSRemotePlayTogether/),
+7. Post it on [r/ControlTogether](https://www.reddit.com/r/ControlTogether/),
    with the flair **Release**: every release is announced there.
 
 A tag with a hyphen, such as `v1.0.0-rc1`, is published as a pre-release. The
@@ -125,10 +128,11 @@ release has to be what the build jobs make it:
   installs nothing whose SHA-256 is not the published one (GitHub's own
   `digest` of the file has to agree too, where the release's list has one);
 - the Windows zip holding one folder with `PSRemotePlayTogether.exe` in it,
-  the dmg holding `PSRemotePlayTogether.app`.
+  the dmg holding `ControlTogether.app`.
 
 The app only follows addresses under
-`https://github.com/Crypto90/PSRemotePlayTogether/releases/download/`. The sum
+`https://github.com/Crypto90/ControlTogether/releases/download/` (and, from
+0.9.0 on, the same under the project's old name, see below). The sum
 comes from the same release as the file: it catches a download that is broken
 or cut short, not a release that was replaced by someone with access to the
 repository. Signing releases with a key of the project's own would be the step
@@ -145,16 +149,17 @@ How a version takes the old one's place:
 Where the app cannot replace itself, the page says why and offers the download
 page instead.
 
-**A game computer.** psrpt-host's own AppImage (Linux, SteamOS) updates itself
+**A game computer.** controltogether-host's own AppImage (Linux, SteamOS) updates itself
 by the same rules (`gui/host/hostupdate.cpp`): it takes
-`psrpt-host-<version>-linux-<cpu>.AppImage` of the latest release and its `.sha256`, so a
-release without those two files leaves game computers on their version. A psrpt-host that
+`controltogether-host-<version>-linux-<cpu>.AppImage` of the latest release and its `.sha256`
+(one of 0.8.x `psrpt-host-<version>-linux-<cpu>.AppImage`, which every release has too), so a
+release without those files leaves game computers on their version. A controltogether-host that
 came with the app is updated with the app: on Linux the app's step after the swap moves the
 game computer's systemd unit to the new AppImage (`appupdate::AppImageSwapScript()`), on a
-Mac psrpt-host starts anew from the new bundle once nobody plays on it, and on Windows the
+Mac controltogether-host starts anew from the new bundle once nobody plays on it, and on Windows the
 swap script and the installer stop and start it.
 
-**Trying it without a release.** `PSRPT_UPDATE_CHECK_URL` makes the app (and psrpt-host)
+**Trying it without a release.** `PSRPT_UPDATE_CHECK_URL` makes the app (and controltogether-host)
 ask another address than GitHub's for the latest release. If that address is on
 this computer (`127.0.0.1`, `localhost` or `::1`), files it names there are followed
 too. Serve a JSON file like GitHub's answer (`tag_name`, `body`, and `assets`
@@ -163,6 +168,68 @@ local web server, and start a copy of the app with the variable set: a copy,
 because the update replaces the app it runs from. `PSRPT_UPDATE_CHECK_EVERY` (seconds,
 at least 10) asks again that often instead of every six hours, to see what a release
 found during a session does (the note over the stream, the question after it).
+
+### The rename to ControlTogether (0.9.0)
+
+Until 0.9.0 the project was called PSRemotePlayTogether. What people see says
+ControlTogether since; what older apps and stored data depend on kept the old
+name (the whole list: `promo/naming/RENAME-INVENTORY.md`, kept outside the repository):
+
+- **Kept:** the program file (`PSRemotePlayTogether.exe`,
+  `Contents/MacOS/PSRemotePlayTogether`, `usr/bin/PSRemotePlayTogether`), which
+  apps before 0.9.0 check for when they update themselves; the settings and
+  keychain names (`QCoreApplication::applicationName`, `gui/src/keystore.cpp`);
+  the bundle id `net.gamernova.psremoteplaytogether`; the Windows registry entries
+  (the uninstall key and the starts with the login); `psrpt://` invites,
+  `.psrptpack`, `.psrptskin`, the `psrpt_*.php` servers and every `PSRPT_*`
+  variable.
+- **The game computer and the relay** are called `controltogether-host` and
+  `controltogether-relay` since 0.9.0 (`psrpt-host` and `psrpt-relay` before) in
+  what people read and type, and in the release files: `controltogether-host-<version>-…`,
+  `install-controltogether-host.sh`, `controltogether-relay-<version>-…` and the image
+  `ghcr.io/crypto90/controltogether-relay`. Kept: the game computer's program file
+  (`psrpt-host`, `psrpt-host.exe`, which apps of 0.8.x stop and start on Windows), its
+  systemd unit `psrpt-host.service`, LaunchAgent `net.gamernova.psrpt-host`, log, folders
+  (`~/.config/psrpt-host`, `~/.local/share/psrpt-host/psrpt-host.AppImage`) and Windows Run
+  entry, the word `psrpt-host` in front of its commands (`….AppImage psrpt-host install`,
+  which units and update steps of 0.8.x say), the relay's link scheme `psrpt-relay://`, and
+  the relay's folder `psrpt-relay` where one is there already (`coplay/tools/relay.cpp`).
+- **Both names on every release:** apps before 0.9.0 look for
+  `PSRemotePlayTogether-<version>-…` under
+  `https://github.com/Crypto90/PSRemotePlayTogether/releases/download/` and
+  nothing else. The release job copies each file under the old name
+  (`scripts/ci/old-name-copies.sh`), and the release notes say why.
+- **The update check:** 0.9.0 asks the repository under the new name first and,
+  while that one has no release (it answers 404), the one under the old name
+  (`gui/src/qmlbackend_update.cpp`, `gui/host/hostupdate.cpp`). It trusts files
+  under both addresses and accepts a program under either name, so a later
+  version may give the program file the new name.
+
+The order on the day of 0.9.0, so that no app is left without its update:
+
+1. Tag and publish 0.9.0 in the repository as it is (still named
+   PSRemotePlayTogether): old apps find it under the old names at once.
+2. Make the new package `controltogether-relay` public (see above), and update the
+   project's relay with `controltogether-relay-0.9.0-linux-x86_64`: a script on its
+   server that looks for `psrpt-relay-<version>-…` files has to take the new name
+   ([relay-operator.md](relay-operator.md#updating)).
+3. Website, page, Ko-fi, Reddit, the announcement.
+4. Last: delete the empty placeholder repository `Crypto90/ControlTogether`,
+   rename `Crypto90/PSRemotePlayTogether` to `ControlTogether` (stars, issues and
+   releases move; GitHub sends git, web and API addresses on), and change the
+   BunkerWeb service of play.gamernova.net from `/PSRemotePlayTogether/` to
+   `/ControlTogether/` at the same moment (GitHub Pages does not send the old
+   address on).
+5. Then a **bridge**: a new repository under the old name
+   `Crypto90/PSRemotePlayTogether` with a README that points to the new one, a
+   release `v0.9.0` holding the `PSRemotePlayTogether-0.9.0-…` files and
+   the `psrpt-host-0.9.0-…` files with their `.sha256`, and `install-psrpt-host.sh`, and a
+   GitHub Pages page that forwards `crypto90.github.io/PSRemotePlayTogether/` to
+   `https://play.gamernova.net/`. A repository of the old name ends GitHub's
+   forwarding, which is the point: apps before 0.9.0 that update only later
+   ask the old address, and only files under it are trusted by them, which a
+   forwarded answer (with links under the new name) never is. Their update is
+   0.9.0 from the bridge; from there they follow the new repository.
 
 ## macOS
 
@@ -195,10 +262,10 @@ safe, and never commit them:
 
 ```bash
 openssl req -x509 -newkey rsa:3072 -sha256 -days 3650 -nodes \
-  -keyout key.pem -out cert.pem -subj "/CN=PSRemotePlayTogether" \
+  -keyout key.pem -out cert.pem -subj "/CN=ControlTogether" \
   -addext "keyUsage=critical,digitalSignature" -addext "extendedKeyUsage=critical,codeSigning"
 # -legacy: macOS' security tool cannot read OpenSSL 3's default encryption of a .p12
-openssl pkcs12 -export -legacy -inkey key.pem -in cert.pem -name PSRemotePlayTogether -out sign.p12
+openssl pkcs12 -export -legacy -inkey key.pem -in cert.pem -name ControlTogether -out sign.p12
 base64 -i sign.p12 | pbcopy
 ```
 
@@ -227,7 +294,7 @@ docker run --rm -v "$PWD:/work" -w /work docker.io/streetpea/chiaki-ng-builder:q
 docker run --rm -v "$PWD:/work" -w /work debian:trixie scripts/ci/build-windows.sh
 ```
 
-The results land in `dist/` (the Linux build also makes psrpt-host's own AppImage there). Both also work on an arm64 machine (an Apple
+The results land in `dist/` (the Linux build also makes controltogether-host's own AppImage there). Both also work on an arm64 machine (an Apple
 silicon Mac, for example); the Windows build is for x64 either way, the
 AppImage is for the machine's own architecture.
 
@@ -236,7 +303,7 @@ AppImage is for the machine's own architecture.
 Friends can join from a web browser ([web-guests.md](web-guests.md)). The page
 they open is the folder `web/`: static files, nothing to build.
 `.github/workflows/pages.yml` publishes it to GitHub Pages at
-`https://crypto90.github.io/PSRemotePlayTogether/`. Since 0.7.0 the app's
+`https://crypto90.github.io/ControlTogether/`. Since 0.7.0 the app's
 **Web browser** invites lead to `https://play.gamernova.net/` (`PSRPT_PAGE_URL`,
 `web/js/servers.js`) unless a host enters another address: the GamerNova edge
 (BunkerWeb) passes that name on to the same GitHub Pages folder, so the page is
@@ -303,7 +370,7 @@ FFmpeg). The MSYS2 packages are whatever is current when the job runs.
 
 The zip is the app's folder as it is. The installer (`scripts/ci/windows-installer.nsi`,
 built with NSIS' `makensis`, which runs on Linux) puts the same folder into
-`%LOCALAPPDATA%\Programs\PSRemotePlayTogether`, with an entry in the Start menu and in
+`%LOCALAPPDATA%\Programs\ControlTogether`, with an entry in the Start menu and in
 Windows' list of installed apps. It installs for the user alone and asks for no
 administrator: under "Program Files" the app could not replace its own folder when it
 updates itself. It is a 64-bit installer, so the build can try it with the 64-bit wine it
@@ -339,7 +406,7 @@ switch.
 
 ## Licence
 
-PSRemotePlayTogether is a fork of chiaki-ng and is licensed under the GNU
+ControlTogether is a fork of chiaki-ng and is licensed under the GNU
 Affero General Public License v3 (`COPYING`). Giving the program to others,
 including for free, is fine, but everyone who gets a build must also be able to
 get the exact source code it was built from. This repository is that source:

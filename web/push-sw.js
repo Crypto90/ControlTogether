@@ -15,7 +15,7 @@
 // opens that chat. A friends server of an older version pushes nothing along: then it says
 // only that something is new, and a click shows the friends.
 
-const TITLE = 'PSRemotePlayTogether';
+const TITLE = 'ControlTogether';
 const TEXT = 'Something new from your friends';
 const TAG = 'psrpt-friends';
 /** What a push from a friend or a group says: it tells who and where, not whether it is a message. */

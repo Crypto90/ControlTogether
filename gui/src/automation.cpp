@@ -307,7 +307,7 @@ QJsonObject AutomationServer::StatusBody()
 	QJsonObject o;
 	o.insert(QStringLiteral("ok"), true);
 	o.insert(QStringLiteral("api"), kApiVersion);
-	o.insert(QStringLiteral("app"), QStringLiteral("PSRemotePlayTogether"));
+	o.insert(QStringLiteral("app"), QStringLiteral("ControlTogether"));
 	o.insert(QStringLiteral("version"), app_version);
 	o.insert(QStringLiteral("session"), target ? QJsonValue(target->Status()) : QJsonValue(QJsonValue::Null));
 	return o;

@@ -202,7 +202,7 @@ Item {
 
     function showRendererFallbackDialog(reason) {
         showInfoDialog(qsTr("Drawing with OpenGL"),
-                       qsTr("Vulkan isn't available on this computer, so PSRemotePlayTogether switched to OpenGL. Everything works as before."),
+                       qsTr("Vulkan isn't available on this computer, so ControlTogether switched to OpenGL. Everything works as before."),
                        { kicker: qsTr("Picture"), icon: "monitor", detail: reason });
     }
 
@@ -306,26 +306,26 @@ Item {
         stack.push(gameComputerShareDialogComponent, {gcId: id, gcName: name, current: current || {}});
     }
 
-    /** The command that installs psrpt-host on its own on Linux and SteamOS (scripts/install-psrpt-host.sh.in). */
-    readonly property string gameComputerInstallCommand: "curl -fsSL https://github.com/Crypto90/PSRemotePlayTogether/releases/latest/download/install-psrpt-host.sh | bash"
+    /** The command that installs controltogether-host on its own on Linux and SteamOS (scripts/install-controltogether-host.sh.in). */
+    readonly property string gameComputerInstallCommand: "curl -fsSL https://github.com/Crypto90/ControlTogether/releases/latest/download/install-controltogether-host.sh | bash"
 
     /**
      * How a game computer older than this app is updated where it does not do it itself: by
      * its system. `updates`: it updates itself, but this app is not paired with it.
      */
     function showGameComputerUpdateHelp(name, system, version, updates) {
-        const older = qsTr("%1 has psrpt-host %2, this app is %3.").arg(name).arg(version || "?").arg(Qt.application.version);
+        const older = qsTr("%1 has controltogether-host %2, this app is %3.").arg(name).arg(version || "?").arg(Qt.application.version);
         let text = older + "\n\n";
         let command = "";
         if (updates) {
             text += qsTr("It updates itself: pair this app with it, and Update here asks it to, once nobody plays on it. Or, on %1 itself, run its update command.").arg(name);
             command = "~/.local/share/psrpt-host/psrpt-host.AppImage update";
         } else if (system === "windows") {
-            text += qsTr("Update the app on %1: psrpt-host comes with it, and the app's update stops it and starts the new one.").arg(name);
+            text += qsTr("Update the app on %1: controltogether-host comes with it, and the app's update stops it and starts the new one.").arg(name);
         } else if (system === "macos") {
-            text += qsTr("Update the app on %1: psrpt-host comes with it, and moves to the new version once nobody plays on it, at the latest with the next login there.").arg(name);
+            text += qsTr("Update the app on %1: controltogether-host comes with it, and moves to the new version once nobody plays on it, at the latest with the next login there.").arg(name);
         } else {
-            text += qsTr("On %1, open a terminal (on a Steam Deck: Konsole, in Desktop Mode) and run this once. It installs psrpt-host on its own, which updates itself from then on; the pairing stays. (Or update the app there, if psrpt-host came with it.)").arg(name);
+            text += qsTr("On %1, open a terminal (on a Steam Deck: Konsole, in Desktop Mode) and run this once. It installs controltogether-host on its own, which updates itself from then on; the pairing stays. (Or update the app there, if controltogether-host came with it.)").arg(name);
             command = gameComputerInstallCommand;
         }
         gameComputerUpdateDialog.title = qsTr("Update %1").arg(name);
@@ -350,7 +350,7 @@ Item {
         gameComputerUpdateDialog.facts = [];
         gameComputerUpdateDialog.text = qsTr("Play its games from here, like a console's, also with friends: make %1 a game computer.").arg(there);
         gameComputerUpdateDialog.steps = [
-            qsTr("Open PSRemotePlayTogether on %1 (on a Steam Deck: in Desktop Mode).").arg(there),
+            qsTr("Open ControlTogether on %1 (on a Steam Deck: in Desktop Mode).").arg(there),
             qsTr("Settings › Game computer: switch on Use this computer as a game computer."),
             qsTr("It shows up here by itself. Choose Pair, and type the PIN it shows.")
         ];
@@ -720,13 +720,13 @@ Item {
         // "Skip this version" is what the other answer did all along; the × only closes (asked again next start)
         const updateText = qsTr("You have %1. Everybody in a session needs the same version, so tell your friends too.").arg(Qt.application.version);
         if (Chiaki.updater.possible) {
-            root.showConfirmDialog(qsTr("PSRemotePlayTogether %1 is out").arg(version), updateText,
+            root.showConfirmDialog(qsTr("ControlTogether %1 is out").arg(version), updateText,
                 () => root.showSettingsDialog("updates"),
                 () => Chiaki.skipUpdate(),
                 { kind: "app", kicker: qsTr("Update"), yes: qsTr("See what's new"), no: qsTr("Skip this version"), xCancels: false });
             return;
         }
-        root.showConfirmDialog(qsTr("PSRemotePlayTogether %1 is out").arg(version), updateText,
+        root.showConfirmDialog(qsTr("ControlTogether %1 is out").arg(version), updateText,
             () => Chiaki.openUpdatePage(),
             () => Chiaki.skipUpdate(),
             { kind: "app", kicker: qsTr("Update"), yes: qsTr("Open the download page"), no: qsTr("Skip this version"), xCancels: false });
@@ -814,7 +814,7 @@ Item {
             else if (answer === -1)
                 root.showInfoDialog(qsTr("Update %1").arg(name), qsTr("%1 does not know this app any more: pair again, then Update.").arg(name), { kind: "warning", kicker: gc.kicker });
             else if (answer === 0)
-                root.showInfoDialog(qsTr("Update %1").arg(name), qsTr("%1 does not answer. Is psrpt-host running there?").arg(name), { kind: "warning", kicker: gc.kicker });
+                root.showInfoDialog(qsTr("Update %1").arg(name), qsTr("%1 does not answer. Is controltogether-host running there?").arg(name), { kind: "warning", kicker: gc.kicker });
             else
                 root.showInfoDialog(qsTr("Update %1").arg(name), text || qsTr("%1 cannot update itself right now.").arg(name), { kind: "warning", kicker: gc.kicker });
         }

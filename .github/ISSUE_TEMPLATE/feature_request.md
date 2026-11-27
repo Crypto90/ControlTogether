@@ -1,6 +1,6 @@
 ---
 name: Feature request
-about: An idea for PSRemotePlayTogether
+about: An idea for ControlTogether
 labels: enhancement
 ---
 

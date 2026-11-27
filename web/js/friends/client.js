@@ -30,6 +30,7 @@
 // Every method that changes something returns a promise; nothing throws. idle() resolves once
 // nothing is under way any more (tests wait for it).
 
+import { withOldScheme } from '../scheme.js';
 import { base64UrlDecode, base64UrlEncode, bytesEqual, concat, hex, truncateUtf8 } from '../bytes.js';
 import { QUOTE_BYTES, mentions } from '../chatmarks.js';
 import { MAX_REACTION_KINDS, MAX_REACTIONS_PER_PLAYER, validReaction } from '../proto.js';
@@ -188,11 +189,11 @@ function cutUtf8(text, max) {
 }
 
 /**
- * Reads "psrpt://friend/FP.LK", "https://.../#f=FP.LK" or "FP.LK", each maybe with "?at=<server>".
+ * Reads "psrpt://friend/FP.LK" (or "controltogether://friend/…", since 0.9.0), "https://.../#f=FP.LK" or "FP.LK", each maybe with "?at=<server>".
  * @returns {{fp: Uint8Array, lk: Uint8Array, at: string}|null}
  */
 export function parseFriendLink(text) {
-  let s = String(text ?? '').trim();
+  let s = withOldScheme(text).trim();
   const f = s.indexOf('#f=');
   if (f >= 0) s = s.slice(f + 3);
   else if (s.startsWith('psrpt://friend/')) s = s.slice(15);
@@ -228,7 +229,8 @@ function simplified(text) {
 export function cleanRoom(r) {
   const out = {};
   if (!isObject(r)) return out;
-  const invite = str(r.invite);
+  // "controltogether://" (since 0.9.0) as the "psrpt://" it stands for
+  const invite = withOldScheme(str(r.invite));
   if (invite.length > 2000 || !(invite.startsWith('psrpt://') || invite.startsWith('https://'))) return out;
   out.invite = invite;
   const web = str(r.web);
@@ -2531,7 +2533,7 @@ export class FriendsClient extends EventTarget {
     return this.#task(async () => {
       if (this.#enabled || this.#elsewhere) return;
       this.cancelLinking();
-      let s = String(text ?? '').trim();
+      let s = withOldScheme(text).trim();
       const at = s.indexOf('psrpt://link/');
       if (at >= 0) s = s.slice(at + 13);
       const q = s.indexOf('?');

@@ -3,8 +3,8 @@
 #ifndef PSRPT_HOSTUPDATE_H
 #define PSRPT_HOSTUPDATE_H
 
-// psrpt-host updating itself (docs/game-computer.md): only its own download on Linux and
-// SteamOS (psrpt-host-<version>-linux-<cpu>.AppImage, kept at
+// controltogether-host updating itself (docs/game-computer.md): only its own download on Linux and
+// SteamOS (controltogether-host-<version>-linux-<cpu>.AppImage, kept at
 // ~/.local/share/psrpt-host/psrpt-host.AppImage). It asks GitHub for the latest release, as the
 // app does (gui/src/qmlbackend_update.cpp), and takes the same rules (appupdate.h): only the
 // project's own release files over https, the release's sum (its digest and the .sha256 next to
@@ -12,7 +12,7 @@
 // trying it. The new file takes the old one's place in one step; the service then starts anew
 // (HostService), never while an app plays on it.
 //
-// A psrpt-host that came with the app (Windows, a Mac, the app's AppImage) does not update
+// A controltogether-host that came with the app (Windows, a Mac, the app's AppImage) does not update
 // itself: the app's own update brings the new one.
 
 #include <QCryptographicHash>
@@ -47,7 +47,7 @@ class HostUpdater : public QObject
 		~HostUpdater() override;
 
 		/**
-		 * The AppImage this psrpt-host may replace with a newer one: its own download, at the
+		 * The AppImage this controltogether-host may replace with a newer one: its own download, at the
 		 * place where it stays (HostSystem::OwnDownloadPath()), where it can write. "" otherwise.
 		 */
 		static QString OwnAppImage();

@@ -32,7 +32,7 @@ bool Possible(QString *why)
 		if(!bundle.bundleIdentifier)
 		{
 			if(why)
-				*why = Text("Only for the app itself (PSRemotePlayTogether.app).");
+				*why = Text("Only for the app itself (ControlTogether.app).");
 			return false;
 		}
 		// Opened from Downloads or a disk image, the app runs from a hidden copy the system makes
@@ -40,7 +40,7 @@ bool Possible(QString *why)
 		if([bundle.bundlePath containsString:@"/AppTranslocation/"])
 		{
 			if(why)
-				*why = Text("Move PSRemotePlayTogether to the Applications folder first.");
+				*why = Text("Move ControlTogether to the Applications folder first.");
 			return false;
 		}
 		if(why)

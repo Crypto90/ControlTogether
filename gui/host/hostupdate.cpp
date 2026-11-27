@@ -18,10 +18,12 @@
 
 namespace {
 
-const char kLatestRelease[] = "https://api.github.com/repos/Crypto90/PSRemotePlayTogether/releases/latest";
-/** The command that installs its own download, on Linux and SteamOS (scripts/install-psrpt-host.sh.in). */
-const char kInstallCommand[] = "curl -fsSL https://github.com/Crypto90/PSRemotePlayTogether/releases/latest/download/install-psrpt-host.sh | bash";
-/** A file this large is not psrpt-host. */
+const char kLatestRelease[] = "https://api.github.com/repos/Crypto90/ControlTogether/releases/latest";
+/** The same before the project's repository took its name of 0.9.0: asked while the new one has no release. */
+const char kOldLatestRelease[] = "https://api.github.com/repos/Crypto90/PSRemotePlayTogether/releases/latest";
+/** The command that installs its own download, on Linux and SteamOS (scripts/install-controltogether-host.sh.in). */
+const char kInstallCommand[] = "curl -fsSL https://github.com/Crypto90/ControlTogether/releases/latest/download/install-controltogether-host.sh | bash";
+/** A file this large is not controltogether-host. */
 constexpr qint64 kLargest = 512ll * 1024 * 1024;
 
 QNetworkRequest Request(const QUrl &url, int timeout_ms)
@@ -29,7 +31,7 @@ QNetworkRequest Request(const QUrl &url, int timeout_ms)
 	QNetworkRequest request(url);
 	// GitHub hands a release's file on to where it is kept
 	request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
-	request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("psrpt-host/%1").arg(QCoreApplication::applicationVersion()));
+	request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("controltogether-host/%1").arg(QCoreApplication::applicationVersion()));
 	request.setTransferTimeout(timeout_ms);
 	return request;
 }
@@ -68,9 +70,9 @@ QString HostUpdater::WhyNot()
 		return QString();
 	const QString appimage = qEnvironmentVariable("APPIMAGE");
 	if(appimage.isEmpty())
-		return QStringLiteral("This psrpt-host came with the app: updating the app updates it.");
+		return QStringLiteral("This controltogether-host came with the app: updating the app updates it.");
 	if(HostSystem::CameWithApp())
-		return QStringLiteral("This psrpt-host came with the app's AppImage: updating the app updates it. "
+		return QStringLiteral("This controltogether-host came with the app's AppImage: updating the app updates it. "
 			"Its own download updates itself; it takes the app's place as the game computer with: %1")
 			.arg(QLatin1String(kInstallCommand));
 	const QString place = HostSystem::OwnDownloadPath();
@@ -105,6 +107,18 @@ void HostUpdater::Answered(QNetworkReply *answer)
 	const QString mine = QCoreApplication::applicationVersion();
 	if(answer->error() != QNetworkReply::NoError)
 	{
+		// The repository under the project's new name has no release yet: its releases are still
+		// under the old name (the rename of 0.9.0 comes last)
+		if(answer->url() == QUrl(QString::fromLatin1(kLatestRelease))
+			&& answer->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 404)
+		{
+			QNetworkRequest request = Request(QUrl(QString::fromLatin1(kOldLatestRelease)), 15000);
+			request.setRawHeader("Accept", "application/vnd.github+json");
+			reply = network.get(request);
+			QNetworkReply *again = reply;
+			connect(again, &QNetworkReply::finished, this, [this, again]() { Answered(again); });
+			return;
+		}
 		Finish(Failed, QString(), QStringLiteral("No answer about the latest version: %1").arg(answer->errorString()));
 		return;
 	}
@@ -148,7 +162,7 @@ void HostUpdater::Answered(QNetworkReply *answer)
 	}
 	if(asset_url.isEmpty())
 	{
-		Finish(Failed, latest, QStringLiteral("Version %1 is out, but has no psrpt-host of its own for this computer.").arg(latest));
+		Finish(Failed, latest, QStringLiteral("Version %1 is out, but has no controltogether-host of its own for this computer.").arg(latest));
 		return;
 	}
 	if(sums_url.isEmpty() && asset_digest.isEmpty())
@@ -158,7 +172,7 @@ void HostUpdater::Answered(QNetworkReply *answer)
 	}
 	if(asset_size > kLargest)
 	{
-		Finish(Failed, latest, QStringLiteral("The download of version %1 is larger than psrpt-host can be, so it is not taken.").arg(latest));
+		Finish(Failed, latest, QStringLiteral("The download of version %1 is larger than controltogether-host can be, so it is not taken.").arg(latest));
 		return;
 	}
 	if(busy && busy())
@@ -195,7 +209,7 @@ void HostUpdater::Download()
 	connect(download, &QNetworkReply::readyRead, this, [this, download]() {
 		const QByteArray data = download->readAll();
 		hash.addData(data);
-		// More than any psrpt-host is, or somebody began to play: not now
+		// More than any controltogether-host is, or somebody began to play: not now
 		if(!file || file->write(data) != data.size() || file->size() > kLargest || (busy && busy()))
 			download->abort();
 	});

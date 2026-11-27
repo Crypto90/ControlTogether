@@ -1,25 +1,26 @@
 #!/bin/bash
 # Writes the install command's script for a release (docs/game-computer.md):
 #
-#   curl -fsSL https://github.com/Crypto90/PSRemotePlayTogether/releases/latest/download/install-psrpt-host.sh | bash
+#   curl -fsSL https://github.com/Crypto90/ControlTogether/releases/latest/download/install-controltogether-host.sh | bash
 #
-# from scripts/install-psrpt-host.sh.in, with the release's version and the SHA-256 sums of
-# psrpt-host's own AppImages baked in (from the .sha256 files next to them), so that it installs
-# exactly those files and nothing else.
+# from scripts/install-controltogether-host.sh.in, with the release's version and the SHA-256
+# sums of controltogether-host's own AppImages baked in (from the .sha256 files next to them), so
+# that it installs exactly those files and nothing else. (The release job then copies it to
+# install-psrpt-host.sh, its name before 0.9.0: scripts/ci/old-name-copies.sh.)
 #
 #   scripts/ci/host-installer.sh VERSION DIR [OUT] [--only ARCH]
 #
-# DIR holds psrpt-host-VERSION-linux-x86_64.AppImage.sha256 and ...-aarch64....sha256. OUT is
-# DIR/install-psrpt-host.sh unless given; a .sha256 is written next to it, like every file of a
-# release has. --only ARCH takes the sum of that processor only (the build job's check of
-# itself): the other one is left out, and the script says it has none for it.
+# DIR holds controltogether-host-VERSION-linux-x86_64.AppImage.sha256 and ...-aarch64....sha256.
+# OUT is DIR/install-controltogether-host.sh unless given; a .sha256 is written next to it, like
+# every file of a release has. --only ARCH takes the sum of that processor only (the build job's
+# check of itself): the other one is left out, and the script says it has none for it.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
 VERSION="${1:?usage: $0 VERSION DIR [OUT] [--only ARCH]}"
 DIR="${2:?usage: $0 VERSION DIR [OUT] [--only ARCH]}"
 shift 2
-OUT="$DIR/install-psrpt-host.sh"
+OUT="$DIR/install-controltogether-host.sh"
 ONLY=""
 while [ "$#" -gt 0 ]; do
 	case "$1" in
@@ -29,7 +30,7 @@ while [ "$#" -gt 0 ]; do
 done
 
 sum_of() {
-	local arch="$1" file="$DIR/psrpt-host-$VERSION-linux-$1.AppImage.sha256" sum
+	local arch="$1" file="$DIR/controltogether-host-$VERSION-linux-$1.AppImage.sha256" sum
 	if [ -n "$ONLY" ] && [ "$ONLY" != "$arch" ]; then
 		echo none
 		return
@@ -55,7 +56,7 @@ if ! [[ "$VERSION" =~ ^[0-9A-Za-z._-]+$ ]]; then
 fi
 
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@SHA256_X86_64@/$X86_64/g" -e "s/@SHA256_AARCH64@/$AARCH64/g" \
-	scripts/install-psrpt-host.sh.in > "$OUT"
+	scripts/install-controltogether-host.sh.in > "$OUT"
 if grep -q '@[A-Z0-9_]*@' "$OUT"; then
 	echo "error: $OUT still has a placeholder:" >&2
 	grep -n '@[A-Z0-9_]*@' "$OUT" >&2
@@ -65,4 +66,4 @@ chmod 755 "$OUT"
 if [ -z "$ONLY" ]; then
 	( cd "$(dirname "$OUT")" && sha256sum "$(basename "$OUT")" > "$(basename "$OUT").sha256" )
 fi
-echo "Wrote $OUT (psrpt-host $VERSION; x86_64 ${X86_64:0:12}..., aarch64 ${AARCH64:0:12}...)"
+echo "Wrote $OUT (controltogether-host $VERSION; x86_64 ${X86_64:0:12}..., aarch64 ${AARCH64:0:12}...)"

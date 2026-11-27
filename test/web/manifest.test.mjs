@@ -25,7 +25,7 @@ function pngSize(file) {
 }
 
 test('the manifest says what a browser needs to install the page', () => {
-  assert.equal(manifest.name, 'PSRemotePlayTogether');
+  assert.equal(manifest.name, 'ControlTogether');
   assert.ok(manifest.short_name.length > 0 && manifest.short_name.length <= 13, 'a short name fits under an icon');
   assert.ok(['fullscreen', 'standalone'].includes(manifest.display));
   assert.match(manifest.background_color, /^#[0-9a-f]{6}$/i);
@@ -33,7 +33,7 @@ test('the manifest says what a browser needs to install the page', () => {
 });
 
 test('it starts at the page itself, wherever the page is served from', () => {
-  // The page is served from a folder (…/PSRemotePlayTogether/), and from others when somebody hosts it themselves
+  // The page is served from a folder (…/ControlTogether/), and from others when somebody hosts it themselves
   assert.equal(manifest.start_url, './');
   assert.equal(manifest.scope, './');
   for (const icon of manifest.icons) assert.ok(!/^([a-z]+:|\/)/i.test(icon.src), `${icon.src} is not relative`);
@@ -105,7 +105,7 @@ function meta(key) {
 
 test('a shared link gets a preview: title, words, a large picture', () => {
   assert.equal(meta('og:type'), 'website');
-  assert.equal(meta('og:site_name'), 'PSRemotePlayTogether');
+  assert.equal(meta('og:site_name'), 'ControlTogether');
   assert.ok(meta('og:title'), 'og:title');
   assert.ok(meta('og:description'), 'og:description');
   assert.equal(meta('og:url'), 'https://play.gamernova.net/');

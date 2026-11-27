@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Alert sounds for PSRemotePlayTogether's Twitch alerts.
+Alert sounds for ControlTogether's Twitch alerts.
 
 Everything is synthesized here from scratch: no samples, no presets, nothing
 borrowed, so the sounds can ship with the AGPL project without questions.

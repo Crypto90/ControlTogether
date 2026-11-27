@@ -1,17 +1,19 @@
 #!/bin/bash
-# psrpt-host's own AppImage (docs/game-computer.md): the game computer alone, for a Steam Deck,
-# a Steam Machine or any Linux computer, without the app (no Qt Quick, no WebEngine, no FFmpeg
-# libraries of the app's own). What is in it:
+# controltogether-host's own AppImage (docs/game-computer.md): the game computer alone, for a
+# Steam Deck, a Steam Machine or any Linux computer, without the app (no Qt Quick, no WebEngine,
+# no FFmpeg libraries of the app's own). What is in it:
 #
-#   usr/bin/psrpt-host          the service and its commands (Qt Core, D-Bus, Network)
+#   usr/bin/psrpt-host          the service and its commands (Qt Core, D-Bus, Network): the
+#                               program file keeps its name of before 0.9.0 (gui/CMakeLists.txt)
 #   usr/bin/psrpt-pin-overlay   the PIN over Steam's Game Mode (Qt Gui with the xcb platform),
 #                               which the app's AppImage draws with the app's own program
-#   AppRun                      every argument goes to psrpt-host: "… install", "… pair";
-#                               "… psrpt-host install" works too, as with the app's AppImage
+#   AppRun                      every argument goes to the service's program: "… install",
+#                               "… pair"; "… controltogether-host install" works too, as with
+#                               the app's AppImage, and so does "… psrpt-host install"
 #
 # Run by scripts/ci/build-linux.sh after scripts/build-appimage.sh, which built both programs
 # (build_appimage/gui) and fetched linuxdeploy and its Qt plugin (appimage/). Result:
-# appimage/psrpt-host.AppImage.
+# appimage/psrpt-host.AppImage (build-linux.sh names the release's file).
 #
 #   scripts/build-host-appimage.sh [APPDIR]
 set -euo pipefail
@@ -51,8 +53,8 @@ install -m 755 build_appimage/gui/psrpt-host build_appimage/gui/psrpt-pin-overla
 cat > "$appdir/usr/share/applications/psrpt-host.desktop" <<'DESKTOP'
 [Desktop Entry]
 Type=Application
-Name=psrpt-host
-Comment=This computer as a game computer for PSRemotePlayTogether
+Name=controltogether-host
+Comment=This computer as a game computer for ControlTogether
 Exec=psrpt-host
 Icon=psrpt-host
 Terminal=true
@@ -63,12 +65,14 @@ cp gui/res/ui/app-icon.svg appimage/psrpt-host.svg
 
 cat > appimage/psrpt-host-AppRun <<'APPRUN'
 #!/bin/sh
-# psrpt-host's own AppImage (docs/game-computer.md): every argument goes to psrpt-host
+# controltogether-host's own AppImage (docs/game-computer.md): every argument goes to the
+# service's program (usr/bin/psrpt-host, its name before 0.9.0)
 here="${APPDIR:-$(dirname "$(readlink -f "$0")")}"
 case "${1:-}" in
-	# The app's AppImage takes "psrpt-host COMMAND": the same here, for whoever is used to it
-	psrpt-host) shift ;;
-	# The PIN over Steam's Game Mode, which psrpt-host starts (pinoverlay.h)
+	# The app's AppImage takes "controltogether-host COMMAND" (and "psrpt-host COMMAND", as
+	# before 0.9.0): the same here, for whoever is used to it
+	controltogether-host | psrpt-host) shift ;;
+	# The PIN over Steam's Game Mode, which the service starts (pinoverlay.h)
 	--gamescope-pin) exec "$here/usr/bin/psrpt-pin-overlay" "$@" ;;
 esac
 exec "$here/usr/bin/psrpt-host" "$@"

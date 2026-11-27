@@ -1,7 +1,7 @@
 <?php
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
-// PSRemotePlayTogether room link previews.
+// ControlTogether room link previews.
 //
 // A supporter's room link, https://play.gamernova.net/r/nico (docs/supporters.md), gets a preview of
 // its own in chat apps: "Nico’s room" with a picture that has the name in it, spelt as its owner writes
@@ -23,7 +23,7 @@
 // the circle for the name's initial (avatar.png), the app's font (Plus Jakarta Sans, SIL Open Font
 // License, OFL.txt in that folder) and its advances and kerning (metrics.json). Without GD's FreeType, or without that folder, every link gets the
 // page's own picture and only the words name the room. README.md next to this file says how to
-// install it. The project: https://github.com/Crypto90/PSRemotePlayTogether
+// install it. The project: https://github.com/Crypto90/ControlTogether
 //
 // Requests (GET or HEAD), the room link's name as the path after the file, or as ?name=:
 //     psrpt_room_preview.php/<name>          (https://play.gamernova.net/r/<name>)
@@ -68,7 +68,7 @@ const PSRPT_ROOM_PREVIEW_DESIGN = 1;
 // The page's own preview (web/index.html), for names that get none of their own
 const PSRPT_ROOM_PREVIEW_PAGE_TITLE = 'Play together from your browser';
 const PSRPT_ROOM_PREVIEW_PAGE_TEXT = 'Your friend shares their game: open the link, plug in a controller and play along. Same picture, same sound, nothing to install.';
-const PSRPT_ROOM_PREVIEW_PAGE_ALT = 'PSRemotePlayTogether: play together from your browser. Same picture, same sound, your own controller.';
+const PSRPT_ROOM_PREVIEW_PAGE_ALT = 'ControlTogether: play together from your browser. Same picture, same sound, your own controller.';
 
 function psrpt_room_preview_config(): array
 {
@@ -529,10 +529,10 @@ function psrpt_room_preview_page(int $status, ?string $room, string $shown, stri
     $type = 'image/png';
     $alt = PSRPT_ROOM_PREVIEW_PAGE_ALT;
     if ($room !== null) {
-        $title = $shown . "\u{2019}s room \u{00b7} PSRemotePlayTogether";
+        $title = $shown . "\u{2019}s room \u{00b7} ControlTogether";
         $text = 'Join from your browser or the app, whenever ' . $shown . ' plays.';
         $url = $links . $room;
-        $alt = $shown . "\u{2019}s room on PSRemotePlayTogether. Join from your browser or the app.";
+        $alt = $shown . "\u{2019}s room on ControlTogether. Join from your browser or the app.";
         if (psrpt_room_preview_can_draw() && psrpt_room_preview_dir() !== null) {
             $picture = $links . $room . '.jpg?v=' . psrpt_room_preview_version($shown);
             $type = 'image/jpeg';
@@ -542,12 +542,12 @@ function psrpt_room_preview_page(int $status, ?string $room, string $shown, stri
         $title = PSRPT_ROOM_PREVIEW_PAGE_TITLE;
         $text = PSRPT_ROOM_PREVIEW_PAGE_TEXT;
         $url = $page;
-        $go = 'Open PSRemotePlayTogether';
+        $go = 'Open ControlTogether';
     }
     $h = 'psrpt_room_preview_html';
     $tags = [
         ['property', 'og:type', 'website'],
-        ['property', 'og:site_name', 'PSRemotePlayTogether'],
+        ['property', 'og:site_name', 'ControlTogether'],
         ['property', 'og:title', $title],
         ['property', 'og:description', $text],
         ['property', 'og:url', $url],

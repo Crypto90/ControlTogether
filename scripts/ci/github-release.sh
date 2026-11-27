@@ -33,5 +33,5 @@ else
 	echo "== Creating the release $TAG"
 	FLAGS=()
 	case "$VERSION" in *-*) FLAGS+=(--prerelease) ;; esac
-	gh release create "$TAG" "$@" --verify-tag --title "PSRemotePlayTogether $VERSION" --notes-file "$NOTES" "${FLAGS[@]}"
+	gh release create "$TAG" "$@" --verify-tag --title "ControlTogether $VERSION" --notes-file "$NOTES" "${FLAGS[@]}"
 fi

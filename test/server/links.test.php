@@ -111,6 +111,15 @@ check('... spelt as its name when no spelling came', ($b['spelling'] ?? null) ==
 check('the project\'s page reads it', $s === 200 && $b['live'] === true, [$s, $b]);
 [$s, $b] = call($url, 'GET', ['v' => '1', 'name' => 'nico'], ['Origin: https://example.com']);
 check('another page is refused', $s === 403, [$s, $b]);
+// "controltogether://", the project's scheme since 0.9.0, is taken as well; then back to the invite of before
+$ct_invite = 'controltogether://' . substr($invite, strlen('psrpt://'));
+[$s, $b] = call($url, 'POST', ['v' => '1', 'action' => 'set', 'name' => 'nico', 'key' => $ann, 'invite' => $ct_invite, 'web' => $web]);
+check('an invite with controltogether:// is taken too', $s === 200 && $b['ok'] === true, [$s, $b]);
+[$s, $b] = call($url, 'GET', ['v' => '1', 'name' => 'nico']);
+check('... and given as it came', $s === 200 && $b['invite'] === $ct_invite, [$s, $b]);
+[$s, $b] = call($url, 'POST', ['v' => '1', 'action' => 'set', 'name' => 'nico', 'key' => $ann, 'invite' => 'ftp://x', 'web' => $web]);
+check('another scheme is not', $s === 400, [$s, $b]);
+call($url, 'POST', ['v' => '1', 'action' => 'set', 'name' => 'nico', 'key' => $ann, 'invite' => $invite, 'web' => $web]);
 [$s, $b] = call($url, 'POST', ['v' => '1', 'action' => 'set', 'name' => 'nico', 'key' => $ben, 'invite' => $invite]);
 check('somebody else cannot take it', $s === 409, [$s, $b]);
 [$s, $b] = call($url, 'POST', ['v' => '1', 'action' => 'check', 'name' => 'nico', 'key' => $ben]);

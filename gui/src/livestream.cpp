@@ -677,7 +677,7 @@ bool Engine::Connect(std::string *error)
 	vstream->avg_frame_rate = vctx->framerate;
 	avcodec_parameters_from_context(astream->codecpar, actx);
 	astream->time_base = actx->time_base;
-	av_dict_set(&out->metadata, "encoder", "PSRemotePlayTogether", 0);
+	av_dict_set(&out->metadata, "encoder", "ControlTogether", 0);
 
 	// Stop() while the server does not answer: the interrupt callback gets us out
 	Watchdog watch(this, -1);

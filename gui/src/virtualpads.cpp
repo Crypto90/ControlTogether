@@ -106,7 +106,7 @@ class UinputPad
 			setup.id.product = 0x028e; // Xbox 360 controller
 			setup.id.version = 0x0114;
 			// The app's own controller list leaves these out by this name (controllermanager.cpp)
-			snprintf(setup.name, sizeof(setup.name), "Xbox 360 Controller (PSRemotePlayTogether %d)", number);
+			snprintf(setup.name, sizeof(setup.name), "Xbox 360 Controller (ControlTogether %d)", number);
 			setup.ff_effects_max = kEffects;
 			ok = ok && ioctl(fd, UI_DEV_SETUP, &setup) == 0 && ioctl(fd, UI_DEV_CREATE) == 0;
 			if(!ok)

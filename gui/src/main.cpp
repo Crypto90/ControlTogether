@@ -157,8 +157,11 @@ static void ImportChiakiSettings()
 
 #ifndef _WIN32
 /**
- * A game computer (docs/game-computer.md): "PSRemotePlayTogether psrpt-host ..." runs the
- * psrpt-host program that sits next to this one: inside an AppImage nothing else can reach it.
+ * A game computer (docs/game-computer.md): "ControlTogether controltogether-host ..." runs the
+ * controltogether-host program that sits next to this one: inside an AppImage nothing else can
+ * reach it. Its file keeps the name psrpt-host of before 0.9.0, and "ControlTogether psrpt-host
+ * ..." works as before: the game computer's units written by 0.8.x say it, and so does the
+ * step after an update of an app of 0.8.x (appupdate::AppImageSwapScript).
  * (On Windows psrpt-host.exe is started directly, from the app's folder.)
  */
 static int RunGameComputerService(int argc, char *argv[])
@@ -184,7 +187,7 @@ static int RunGameComputerService(int argc, char *argv[])
 		args.push_back(argv[i]);
 	args.push_back(nullptr);
 	execv(path.c_str(), args.data());
-	fprintf(stderr, "psrpt-host is not next to this program (%s)\n", path.c_str());
+	fprintf(stderr, "controltogether-host is not next to this program (%s)\n", path.c_str());
 	return 1;
 }
 #endif
@@ -192,10 +195,10 @@ static int RunGameComputerService(int argc, char *argv[])
 int real_main(int argc, char *argv[])
 {
 #ifndef _WIN32
-	if(argc >= 2 && strcmp(argv[1], "psrpt-host") == 0)
+	if(argc >= 2 && (strcmp(argv[1], "controltogether-host") == 0 || strcmp(argv[1], "psrpt-host") == 0))
 		return RunGameComputerService(argc, argv);
 #endif
-	// A game computer's PIN over Steam's Game Mode, for psrpt-host (pinoverlay.h)
+	// A game computer's PIN over Steam's Game Mode, for controltogether-host (pinoverlay.h)
 	if(argc >= 2 && strcmp(argv[1], kPinOverlayArgument) == 0)
 		return RunPinOverlay(argc, argv);
 #ifndef _WIN32
@@ -215,7 +218,7 @@ int real_main(int argc, char *argv[])
 	QGuiApplication::setApplicationName("PSRemotePlayTogether");
 	ImportChiakiSettings();
 	QGuiApplication::setApplicationVersion(PSRPT_VERSION);
-	QGuiApplication::setApplicationDisplayName("PSRemotePlayTogether");
+	QGuiApplication::setApplicationDisplayName("ControlTogether");
 #if defined(Q_OS_MACOS)
 	// Use a plain CAMetalLayer for Vulkan windows. Qt's own layer presents in step with each
 	// live resize, but our swapchain presents from the render thread, so every resize step
@@ -268,7 +271,7 @@ int real_main(int argc, char *argv[])
 		return 1;
 	}
 
-    SDL_SetHint(SDL_HINT_APP_NAME, "PSRemotePlayTogether");
+    SDL_SetHint(SDL_HINT_APP_NAME, "ControlTogether");
 
 	if(SDL_Init(SDL_INIT_AUDIO) < 0)
 	{
@@ -357,7 +360,7 @@ int real_main(int argc, char *argv[])
 		settings.SetCurrentProfile(parser.value(profile_option));
 	Settings alt_settings(parser.isSet(profile_option) ? "" : settings.GetCurrentProfile());
 	if(!settings.GetCurrentProfile().isEmpty())
-		QGuiApplication::setApplicationDisplayName(QString("PSRemotePlayTogether:%1").arg(settings.GetCurrentProfile()));
+		QGuiApplication::setApplicationDisplayName(QString("ControlTogether:%1").arg(settings.GetCurrentProfile()));
 	bool use_alt_settings = false;
 	if(!parser.isSet(profile_option))
 		use_alt_settings = true;

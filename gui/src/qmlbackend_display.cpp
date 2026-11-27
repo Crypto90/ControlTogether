@@ -241,7 +241,7 @@ QString QmlBackend::friendsSaveBackup(const QString &passphrase)
     if (passphrase.size() < 8)
         return tr("The passphrase needs at least 8 characters.");
     const QString start = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)
-        + QStringLiteral("/PSRemotePlayTogether friends %1.psrpt-backup").arg(QDate::currentDate().toString(Qt::ISODate));
+        + QStringLiteral("/ControlTogether friends %1.psrpt-backup").arg(QDate::currentDate().toString(Qt::ISODate));
     const QString path = QFileDialog::getSaveFileName(QApplication::focusWidget(), tr("Save the friends backup"), start,
         tr("Friends backup (*.psrpt-backup)"));
     if (path.isEmpty())

@@ -29,7 +29,7 @@ export function roomLinkName(text) {
 
 /**
  * Where a room link's address in the browser leads: "<the page>#r=<name>" for a path that ends in
- * "/r/<name>" (with the page's own folder before it, as on crypto90.github.io/PSRemotePlayTogether/),
+ * "/r/<name>" (with the page's own folder before it, as on crypto90.github.io/ControlTogether/),
  * or '' for any other path. For 404.html (js/notfound.js), which GitHub Pages answers unknown paths with.
  * @param {string} pathname location.pathname
  */

@@ -10,7 +10,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
 VERSION="${1:?usage: $0 VERSION [FILE...]}"
 shift || true
-REPO="${GITHUB_REPOSITORY:-Crypto90/PSRemotePlayTogether}"
+REPO="${GITHUB_REPOSITORY:-Crypto90/ControlTogether}"
 SERVER="${GITHUB_SERVER_URL:-https://github.com}"
 BASE="$SERVER/$REPO/releases/download/v$VERSION"
 
@@ -51,26 +51,30 @@ echo "## Downloads"
 echo
 echo "| System | File | How to start |"
 echo "| --- | --- | --- |"
-row "Windows 10 / 11 (64-bit)" "PSRemotePlayTogether-$VERSION-windows-x64-setup.exe" "Run it: installs for you alone, with an entry in the Start menu" "$@"
-row "Windows 10 / 11 (64-bit), without installing" "PSRemotePlayTogether-$VERSION-windows-x64.zip" "Unzip, run \`PSRemotePlayTogether.exe\`" "$@"
-row "macOS 15 or newer (Apple silicon)" "PSRemotePlayTogether-$VERSION-macos-arm64.dmg" "Open, drag the app to Applications" "$@"
-row "Linux x86_64" "PSRemotePlayTogether-$VERSION-linux-x86_64.AppImage" "\`chmod +x\`, then run it" "$@"
-row "Linux arm64" "PSRemotePlayTogether-$VERSION-linux-aarch64.AppImage" "\`chmod +x\`, then run it" "$@"
+row "Windows 10 / 11 (64-bit)" "ControlTogether-$VERSION-windows-x64-setup.exe" "Run it: installs for you alone, with an entry in the Start menu" "$@"
+row "Windows 10 / 11 (64-bit), without installing" "ControlTogether-$VERSION-windows-x64.zip" "Unzip, run \`PSRemotePlayTogether.exe\`" "$@"
+row "macOS 15 or newer (Apple silicon)" "ControlTogether-$VERSION-macos-arm64.dmg" "Open, drag the app to Applications" "$@"
+row "Linux x86_64" "ControlTogether-$VERSION-linux-x86_64.AppImage" "\`chmod +x\`, then run it" "$@"
+row "Linux arm64" "ControlTogether-$VERSION-linux-aarch64.AppImage" "\`chmod +x\`, then run it" "$@"
+if ls "$@" 2>/dev/null | grep -q '/PSRemotePlayTogether-'; then
+	echo
+	echo "The files named \`PSRemotePlayTogether-$VERSION-…\` are the same ones under the project's name before 0.9.0: apps from then find their update by it."
+fi
 
 # The game computer alone, for a Steam Deck or another Linux computer: only when this release has it
 host_rows="$(
-	row "SteamOS, Linux x86_64 (Steam Deck, Steam Machine, PCs)" "psrpt-host-$VERSION-linux-x86_64.AppImage" "\`chmod +x\`, then \`./psrpt-host-$VERSION-linux-x86_64.AppImage install\`" "$@"
-	row "Linux arm64" "psrpt-host-$VERSION-linux-aarch64.AppImage" "\`chmod +x\`, then \`./psrpt-host-$VERSION-linux-aarch64.AppImage install\`" "$@"
+	row "SteamOS, Linux x86_64 (Steam Deck, Steam Machine, PCs)" "controltogether-host-$VERSION-linux-x86_64.AppImage" "\`chmod +x\`, then \`./controltogether-host-$VERSION-linux-x86_64.AppImage install\`" "$@"
+	row "Linux arm64" "controltogether-host-$VERSION-linux-aarch64.AppImage" "\`chmod +x\`, then \`./controltogether-host-$VERSION-linux-aarch64.AppImage install\`" "$@"
 )"
 if [ -n "$host_rows" ]; then
 	echo
-	echo "### A game computer: psrpt-host alone, for SteamOS and Linux"
+	echo "### A game computer: controltogether-host alone, for SteamOS and Linux"
 	echo
-	echo "To play on a Steam Deck, a Steam Machine or a Linux PC from another computer, as on a console, it runs \`psrpt-host\`. It comes with every download of the app; on SteamOS and Linux it also comes on its own, much smaller than the app, and then updates itself. In Desktop Mode, in Konsole (or any terminal), for you alone and without sudo:"
+	echo "To play on a Steam Deck, a Steam Machine or a Linux PC from another computer, as on a console, it runs \`controltogether-host\`. It comes with every download of the app; on SteamOS and Linux it also comes on its own, much smaller than the app, and then updates itself. In Desktop Mode, in Konsole (or any terminal), for you alone and without sudo:"
 	echo
-	if have "install-psrpt-host.sh" "$@"; then
+	if have "install-controltogether-host.sh" "$@"; then
 		echo '```bash'
-		echo "curl -fsSL $SERVER/$REPO/releases/latest/download/install-psrpt-host.sh | bash"
+		echo "curl -fsSL $SERVER/$REPO/releases/latest/download/install-controltogether-host.sh | bash"
 		echo '```'
 		echo
 		echo "It downloads the file below for your processor, checks its sum, keeps it at \`~/.local/share/psrpt-host/psrpt-host.AppImage\` and starts it with your login. Or by hand:"
@@ -80,21 +84,28 @@ if [ -n "$host_rows" ]; then
 	echo "| --- | --- | --- |"
 	echo "$host_rows"
 	echo
+	if ls "$@" 2>/dev/null | grep -q -e '/psrpt-host-' -e '/install-psrpt-host\.sh$'; then
+		echo "It was called \`psrpt-host\` before 0.9.0. The files named \`psrpt-host-$VERSION-…\` and \`install-psrpt-host.sh\` are the same ones under that name: game computers of then find their update by it, and the install command of then still works."
+		echo
+	fi
 	echo "Then pair your app with it: [docs/game-computer.md]($SERVER/$REPO/blob/v$VERSION/docs/game-computer.md)."
 fi
 
 # The relay for a server of one's own: only when this release has it
 relay_rows="$(
-	row "Linux x86_64 (any distribution)" "psrpt-relay-$VERSION-linux-x86_64" "\`chmod +x\`, then run it" "$@"
-	row "Linux arm64 (Raspberry Pi 4/5, ARM servers)" "psrpt-relay-$VERSION-linux-arm64" "\`chmod +x\`, then run it" "$@"
-	row "Windows 10 / 11 (64-bit)" "psrpt-relay-$VERSION-windows-x64.exe" "Run it in a terminal" "$@"
-	row "macOS 15 or newer (Apple silicon)" "psrpt-relay-$VERSION-macos-arm64" "\`chmod +x\`, then run it in Terminal" "$@"
+	row "Linux x86_64 (any distribution)" "controltogether-relay-$VERSION-linux-x86_64" "\`chmod +x\`, then run it" "$@"
+	row "Linux arm64 (Raspberry Pi 4/5, ARM servers)" "controltogether-relay-$VERSION-linux-arm64" "\`chmod +x\`, then run it" "$@"
+	row "Windows 10 / 11 (64-bit)" "controltogether-relay-$VERSION-windows-x64.exe" "Run it in a terminal" "$@"
+	row "macOS 15 or newer (Apple silicon)" "controltogether-relay-$VERSION-macos-arm64" "\`chmod +x\`, then run it in Terminal" "$@"
 )"
 if [ -n "$relay_rows" ]; then
+	IMAGE="ghcr.io/$(echo "${REPO%%/*}" | tr "[:upper:]" "[:lower:]")/controltogether-relay"
 	echo
 	echo "### The relay, for a server of your own"
 	echo
-	echo "For a host whose upload is too small for everybody: the host sends the game once to a server of theirs, which serves every friend. One file, nothing to install; it prints a link that the host pastes into the app, and takes only hosts with its access keys. Or with Docker: \`docker run -d --name psrpt-relay --restart unless-stopped --network host -v psrpt-relay:/data ghcr.io/$(echo "${REPO%%/*}" | tr "[:upper:]" "[:lower:]")/psrpt-relay:$VERSION\`. How to set it up: [docs/relay.md]($SERVER/$REPO/blob/v$VERSION/docs/relay.md)."
+	echo "For a host whose upload is too small for everybody: the host sends the game once to a server of theirs, which serves every friend. One file, nothing to install; it prints a link that the host pastes into the app, and takes only hosts with its access keys. Or with Docker: \`docker run -d --name controltogether-relay --restart unless-stopped --network host -v controltogether-relay:/data $IMAGE:$VERSION\`. How to set it up: [docs/relay.md]($SERVER/$REPO/blob/v$VERSION/docs/relay.md)."
+	echo
+	echo "It was called \`psrpt-relay\` before 0.9.0. A relay set up then stays as it is: put the new file in the place of the old one (its service, user and folder keep their names), or, with Docker, take \`$IMAGE\` (the image under the old name gets no new versions) with the volume you have."
 	echo
 	echo "| System | File | How to start |"
 	echo "| --- | --- | --- |"
@@ -114,9 +125,9 @@ The builds are not signed with a paid developer certificate. On macOS the first 
 
 ## ☕ Support the project
 
-If PSRemotePlayTogether gives you and your friends a good evening, please consider buying me a coffee:
+If ControlTogether gives you and your friends a good evening, please consider buying me a coffee:
 
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-Donate-orange?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/crypto90)
 
-**[psremoteplaytogether.gamernova.net](https://psremoteplaytogether.gamernova.net/)**, the project's website · powered by [GamerNova.net](https://gamernova.net/) · built on [chiaki-ng](https://github.com/streetpea/chiaki-ng)
+**[controltogether.com](https://controltogether.com/)**, the project's website · powered by [GamerNova.net](https://gamernova.net/) · built on [chiaki-ng](https://github.com/streetpea/chiaki-ng)
 NOTES

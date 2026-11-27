@@ -97,7 +97,7 @@ static void Usage()
 		"      --closed            behave as if behind a router without a forwarded port: what\n"
 		"                          comes from an address that was not sent to first is dropped\n"
 		"      --no-address        print an invite without an address (psrpt://-/...)\n"
-		"      --relay LINK        serve the guests through a relay (psrpt-relay): LINK is what it printed\n"
+		"      --relay LINK        serve the guests through a relay (controltogether-relay): LINK is what it printed\n"
 		"      --smaller FILE      offer a smaller picture: this H.264 stream, sent as the host's own\n"
 		"                          encoder would, while a guest gets it (docs/web-guests.md)\n"
 		"      --public TITLE      a public room: put it on the list of --rooms (with --meet)\n"
@@ -138,7 +138,7 @@ static void Usage()
 		"      --seconds N         leave after N seconds\n"
 		"\n"
 		"coplay-sim gc-find [address ...]\n"
-		"    Looks for game computers (psrpt-host, docs/game-computer.md), on the network's\n"
+		"    Looks for game computers (controltogether-host, docs/game-computer.md), on the network's\n"
 		"    broadcast address or at the addresses given, and prints what they say.\n"
 		"\n"
 		"coplay-sim gc-pair <address> [PIN] [--app-id ID]\n"
@@ -200,7 +200,7 @@ struct Options
 	int web_port = 0;
 	bool closed = false;
 	bool no_address = false;
-	/** A relay's link (psrpt-relay): the guests join there. */
+	/** A relay's link (controltogether-relay): the guests join there. */
 	std::string relay;
 	/** Host: an H.264 stream to send as the smaller picture (offered then); guest: which picture it asks for. */
 	std::string smaller;
@@ -1595,7 +1595,7 @@ static int RunGameComputer(int argc, char **argv)
 		}
 		const auto found = coplay::FindGameComputers(to, 1000);
 		for(const coplay::GameComputerInfo &g : found)
-			std::printf("%s  %s  (%s, %s)  %s:%u  psrpt-host %s%s%s%s\n", coplay::GameComputerIdToString(g.id).c_str(),
+			std::printf("%s  %s  (%s, %s)  %s:%u  controltogether-host %s%s%s%s\n", coplay::GameComputerIdToString(g.id).c_str(),
 				g.name.c_str(), g.kind.c_str(), g.system.c_str(), g.address.c_str(), g.port, g.version.c_str(),
 				g.updates ? " (updates itself)" : "",
 				g.game.empty() ? "" : ("  playing " + g.game).c_str(), g.busy ? ("  busy: " + g.busy_with).c_str() : "");
@@ -1634,7 +1634,7 @@ static int RunGameComputer(int argc, char **argv)
 				std::fprintf(stderr, "It does not answer\n");
 				return 1;
 			}
-			std::printf("%s shows a PIN%s. Type it: ", found[0].name.c_str(), ask.shown ? " on its screen" : " (psrpt-host pair there)");
+			std::printf("%s shows a PIN%s. Type it: ", found[0].name.c_str(), ask.shown ? " on its screen" : " (controltogether-host pair there)");
 			std::fflush(stdout);
 			char line[64] = {};
 			if(!std::fgets(line, sizeof(line), stdin))

@@ -171,7 +171,7 @@ instead of the host looking up how their router does it.
   answers 718, ConflictInMappingEntry): left alone, and the host is told where it
   goes. Forwarded by hand to this computer: left exactly as it is, never taken
   back. A forwarding of this app's own (its description starts with
-  `PSRemotePlayTogether`, left behind by a session that ended without taking it
+  `ControlTogether`, left behind by a session that ended without taking it
   back) is renewed and taken back like a new one.
 - **No public address of its own.** The router says its own address on the
   internet side. Is that one of a private network or of carrier-grade NAT (10/8,

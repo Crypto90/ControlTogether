@@ -4,7 +4,7 @@
 #define COPLAY_GAMECOMPUTER_H
 
 /*
- * A game computer (docs/game-computer.md): a computer that runs psrpt-host, the app's "This
+ * A game computer (docs/game-computer.md): a computer that runs controltogether-host, the app's "This
  * computer" game source without the app, and lets a paired app play on it as on a console.
  * The app takes its picture and sound, passes them on to its guests like a console's, and
  * sends every player's controller back (player 1 the app's own, 2 to 4 its guests).
@@ -21,7 +21,7 @@
  * is in it.
  *
  * Pairing, once per app, with the PIN the game computer shows (a notification on its screen,
- * or `psrpt-host pair` in a terminal). The PIN never travels: both sides run CPace, a
+ * or `controltogether-host pair` in a terminal). The PIN never travels: both sides run CPace, a
  * password-authenticated key exchange on X25519 (the generator is a point derived from the PIN,
  * the session id and both ids). Whoever does not know the PIN learns nothing from listening,
  * and an attacker in the middle gets one guess per PIN try (the game computer allows a few).
@@ -52,7 +52,7 @@
  * too, with "host-type:App" (GameComputerInfo::open_app, OpenAppAnswerer), so that the apps that
  * look can say where the app is open and how to make that computer a game computer. Apps of 0.8.0
  * take only "host-type:GameComputer" and pass over this answer. Such an app holds the port only
- * while no psrpt-host runs: psrpt-host asks for it from the same computer (GameComputerYieldText)
+ * while no controltogether-host runs: controltogether-host asks for it from the same computer (GameComputerYieldText)
  * when it cannot take it, and the app gives it up at once.
  */
 
@@ -142,7 +142,7 @@ enum class GcRejectReason : uint8_t
 
 enum class GcPairRefusal : uint8_t
 {
-	/** No PIN is up: ask for one first (PairAsk, or `psrpt-host pair` on the computer). */
+	/** No PIN is up: ask for one first (PairAsk, or `controltogether-host pair` on the computer). */
 	NoPin = 1,
 	/** The PIN had its tries: a new one is needed. */
 	NoTriesLeft = 2,
@@ -192,12 +192,12 @@ struct GameComputerInfo
 	bool busy = false;
 	/** That app's name. */
 	std::string busy_with;
-	/** The app version of psrpt-host ("0.8.0"). */
+	/** The app version of controltogether-host ("0.8.0"). */
 	std::string version;
 	/** It can put a newer version in its own place when a paired app asks (UpdateAsk); from 0.8.1. */
 	bool updates = false;
 	/**
-	 * No game computer: the app is open on that computer, and psrpt-host does not run there
+	 * No game computer: the app is open on that computer, and controltogether-host does not run there
 	 * (from 0.8.1, "host-type:App"; OpenAppAnswerer). Nothing can be paired or played on it.
 	 */
 	bool open_app = false;
@@ -211,7 +211,7 @@ bool IsGameComputerSearch(const uint8_t *data, size_t size);
 std::string GameComputerInfoText(const GameComputerInfo &info);
 bool ParseGameComputerInfo(const uint8_t *data, size_t size, GameComputerInfo &out);
 /**
- * What psrpt-host sends to the game computer port of its own computer when it cannot take the
+ * What controltogether-host sends to the game computer port of its own computer when it cannot take the
  * port (0.8.1): an app answering searches there (OpenAppAnswerer) gives it up.
  */
 std::string GameComputerYieldText();
@@ -478,7 +478,7 @@ std::vector<GameComputerInfo> FindGameComputers(const std::vector<Address> &to, 
 
 /**
  * The app's answer to a search while its computer is no game computer (0.8.1): it holds the game
- * computer port and answers "the app is open here" (GameComputerInfo::open_app). When psrpt-host
+ * computer port and answers "the app is open here" (GameComputerInfo::open_app). When controltogether-host
  * of this computer asks for the port (GameComputerYieldText, from a loopback address only), it
  * gives the port up at once and calls on_yield; it answers nothing else.
  */
@@ -490,12 +490,12 @@ class OpenAppAnswerer
 		OpenAppAnswerer(const OpenAppAnswerer &) = delete;
 		OpenAppAnswerer &operator=(const OpenAppAnswerer &) = delete;
 
-		/** Takes the port and answers from now on; false when the port is taken (psrpt-host runs). */
+		/** Takes the port and answers from now on; false when the port is taken (controltogether-host runs). */
 		bool Start(const GameComputerInfo &info, uint16_t port, std::string *error);
 		void Stop();
 		bool Running() const { return running; }
 		uint16_t Port() const { return socket.LocalPort(); }
-		/** Called on its own thread when it gave the port up to psrpt-host. Set before Start. */
+		/** Called on its own thread when it gave the port up to controltogether-host. Set before Start. */
 		std::function<void()> on_yield;
 
 	private:
@@ -508,7 +508,7 @@ class OpenAppAnswerer
 
 /**
  * Asks an app that answers searches on this computer's `port` (OpenAppAnswerer) to give the port up:
- * for psrpt-host, when it cannot take it. Waits up to `wait_ms` for the port to be free.
+ * for controltogether-host, when it cannot take it. Waits up to `wait_ms` for the port to be free.
  */
 bool AskOpenAppForPort(uint16_t port, uint32_t wait_ms);
 

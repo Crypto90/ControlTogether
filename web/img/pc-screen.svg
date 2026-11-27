@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<!-- PSRemotePlayTogether: a computer's screen, drawn for a game on this computer and a host's computer
+<!-- ControlTogether: a computer's screen, drawn for a game on this computer and a host's computer
      (the connecting screen). No logos. The light under the screen: light_on ready, light_standby
      in use, light_off not found. Its glass is part of "console", dark with a soft reflection. -->
 <svg xmlns="http://www.w3.org/2000/svg" width="480" height="360" viewBox="0 0 160 120" version="1.1">

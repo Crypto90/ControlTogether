@@ -1,7 +1,7 @@
 <?php
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
-// PSRemotePlayTogether looks and supporter keys for supporters and buyers.
+// ControlTogether looks and supporter keys for supporters and buyers.
 //
 // The project's own looks for the stream scenes (docs/stream-scenes.md, a .psrptpack file each)
 // go to their owners through the app: it lists the looks released so far, shows their previews,
@@ -24,7 +24,7 @@
 // (move, move_confirm). Mail goes out only when asked for, and only to an address that bought.
 //
 // One file, no dependencies but PHP's sodium (PHP 7.4 or newer). README.md next to it says
-// how to install it. The project: https://github.com/Crypto90/PSRemotePlayTogether
+// how to install it. The project: https://github.com/Crypto90/ControlTogether
 //
 // The looks folder (PSRPT_LOOKS_DIR) holds, next to each other:
 //     looks.json         {"looks":[{"id":"neon-night","name":"Neon Night","version":1,"from":"2026-12-01","kofi":"70827d3b8c",
@@ -1059,15 +1059,15 @@ function psrpt_looks_lost(string $codes, string $dir, string $mark, string $addr
     }
     $one = count($made) === 1;
     $sent = $found && count($made) === count($found) && psrpt_looks_send($mailer, $address,
-        $one ? 'Your new code for PSRemotePlayTogether' : 'Your new codes for PSRemotePlayTogether',
+        $one ? 'Your new code for ControlTogether' : 'Your new codes for ControlTogether',
         "Hello,\n\n"
-        . "a new code was asked for in PSRemotePlayTogether for what this address bought on Ko-fi, most likely by you.\n\n"
+        . "a new code was asked for in ControlTogether for what this address bought on Ko-fi, most likely by you.\n\n"
         . ($one ? "Your new code:\n\n" : "Your new codes:\n\n") . $lines . "\n"
         . ($one ? 'It replaces your old code, which no longer works.' : 'They replace your old codes, which no longer work.')
         . " The computers where you redeemed it before keep what they have, with updates: nothing to do there.\n"
         . "On another computer, enter it in the app under Settings > Stream scenes > Look > Redeem a code.\n\n"
         . "If you did not ask for it, you may ignore this e-mail: only this address gets the new code, and your purchases stay yours.\n\n"
-        . "PSRemotePlayTogether\nhttps://github.com/Crypto90/PSRemotePlayTogether\n");
+        . "ControlTogether\nhttps://github.com/Crypto90/ControlTogether\n");
     if (!$sent) {
         foreach ($made as $code) {
             @unlink(psrpt_looks_code_file($codes, $code));
@@ -2331,14 +2331,14 @@ if ($action === 'move') {
     $number = sprintf('%06d', random_int(0, 999999));
     $record['move'] = ['owner' => $owner, 'number' => psrpt_looks_move_hash($code_hash, $owner, $number), 'until' => $now + 3600, 'tries' => 0];
     if (psrpt_looks_unlock($handle, $record)) {
-        psrpt_looks_send($mailer, $address, 'Your number for PSRemotePlayTogether: ' . $number,
+        psrpt_looks_send($mailer, $address, 'Your number for ControlTogether: ' . $number,
             "Hello,\n\n"
-            . 'somebody asked in PSRemotePlayTogether to move your code ending in ' . substr($code, -4) . " to another computer, most likely you.\n\n"
+            . 'somebody asked in ControlTogether to move your code ending in ' . substr($code, -4) . " to another computer, most likely you.\n\n"
             . "Your number:\n\n    " . $number . "\n\n"
             . "Type it in the app on that computer within an hour. That computer then takes the place of the one you used longest ago: "
             . "what that one installed stays there, but gets no more updates.\n\n"
             . "If you did not ask for it, you may ignore this e-mail: nothing changes without the number.\n\n"
-            . "PSRemotePlayTogether\nhttps://github.com/Crypto90/PSRemotePlayTogether\n");
+            . "ControlTogether\nhttps://github.com/Crypto90/ControlTogether\n");
     }
     exit;
 }

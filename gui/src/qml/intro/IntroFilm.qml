@@ -2751,13 +2751,16 @@ Item {
         plate: F.outCubic(F.seg(film.t, film.tLink + 0.35, film.tLink + 0.95))
     }
 
-    // The name next to the icon once it sits in the corner
-    T {
+    // The name next to the icon once it sits in the corner. The name beside the icon fades from
+    // the purple player to the cyan one, as in the app's header (C.Theme.nameFrom/nameTo)
+    C.GradientText {
         id: markName
         x: film.cornerX + film.cornerSize / 2 + 14
         y: film.cornerY - height / 2
-        text: "PSRemotePlayTogether"
-        color: "#cdb6ff"
+        text: "ControlTogether"
+        from: C.Theme.nameFrom
+        to: C.Theme.nameTo
+        font.family: film.family
         font.pixelSize: film.tall ? 25 : 27
         font.weight: Font.ExtraBold
         opacity: F.during(film.t, 5.0, film.tEnd - 0.1, 0.6, 0.4) * 0.9
@@ -2766,7 +2769,9 @@ Item {
     Letters {
         x: film.midX - implicitWidth / 2
         y: film.tall ? 850 : 572
-        text: "PSRemotePlayTogether"
+        text: "ControlTogether"
+        from: C.Theme.nameFrom
+        to: C.Theme.nameTo
         size: film.tall ? 76 : 112
         at: 2.4
         until: 4.2

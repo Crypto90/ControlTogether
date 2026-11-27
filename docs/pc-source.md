@@ -2,7 +2,7 @@
 
 *Phase 1 (Windows) is built on the branch `pc-source` (see "Status" at the end); the decisions
 are at the end too. The same source on another computer, played on from this one, is a
-[game computer](game-computer.md) (`psrpt-host`, 0.8.0).*
+[game computer](game-computer.md) (`controltogether-host`, 0.8.0).*
 
 Today a session always starts at a PS4 or PS5. The idea: the host can also share a game that runs on
 the host's own computer, and the guests play it with their own controllers, in the app or in a

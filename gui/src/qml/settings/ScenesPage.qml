@@ -886,7 +886,7 @@ C.SettingsPage {
 
             Repeater {
                 // The app's own first, then the installed ones that are new this week
-                model: [{ id: "", name: qsTr("PSRemotePlayTogether"), author: qsTr("The app's own"), preview: "",
+                model: [{ id: "", name: qsTr("ControlTogether"), author: qsTr("The app's own"), preview: "",
                           colors: { ground: "#0c0a1d", accent: "#8c52ff", accent2: "#f0469b", ink: "#f3f1ff" } }]
                        .concat(installedFlow.fresh)
 
@@ -1180,8 +1180,8 @@ C.SettingsPage {
             id: brandRow
             readonly property bool supporter: !!(Chiaki.settings.supporterStatus || {}).valid
             title: qsTr("The app's name in the scenes")
-            subtitle: brandRow.supporter ? qsTr("PSRemotePlayTogether and its icon in the corner of each scene. Thank you for your support: you may hide them.")
-                                : qsTr("PSRemotePlayTogether and its icon in the corner of each scene. With a supporter key you may hide them (Settings › Supporter).")
+            subtitle: brandRow.supporter ? qsTr("ControlTogether and its icon in the corner of each scene. Thank you for your support: you may hide them.")
+                                : qsTr("ControlTogether and its icon in the corner of each scene. With a supporter key you may hide them (Settings › Supporter).")
             keywords: qsTr("brand branding logo name watermark hide supporter")
             textMinimum: 200
             switchItem: brandToggle

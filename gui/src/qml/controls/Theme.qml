@@ -22,6 +22,10 @@ QtObject {
     // The brand: the one main action per screen, and the name
     readonly property color brandFrom: "#8c52ff"
     readonly property color brandTo: "#f0469b"
+    // The project's name next to its icon fades from the purple player to the cyan one (the two
+    // rings); with the controller between the words it is drawn in those two colours, unfaded
+    readonly property color nameFrom: "#a77bff"
+    readonly property color nameTo: "#00f2ff"
     readonly property color buttonFrom: "#7a3cf5"
     readonly property color buttonTo: "#c92d7b"
     readonly property color button: "#7a3cf5"

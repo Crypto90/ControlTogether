@@ -192,7 +192,7 @@ QString QmlBackend::gameComputerAppName() const
 		computer.chop(6);
 	const QString player = settings->GetCoPlayName().trimmed();
 	if(player.isEmpty())
-		return computer.isEmpty() ? QStringLiteral("PSRemotePlayTogether") : computer;
+		return computer.isEmpty() ? QStringLiteral("ControlTogether") : computer;
 	return computer.isEmpty() ? player : tr("%1 on %2").arg(player, computer).left(static_cast<int>(coplay::kMaxNameLength));
 }
 
@@ -218,7 +218,7 @@ void QmlBackend::pairGameComputer(const QString &id)
 			if(!self)
 				return;
 			if(!ask.answered)
-				emit self->gameComputerPairFailed(id, tr("%1 does not answer. Is psrpt-host running there?").arg(name));
+				emit self->gameComputerPairFailed(id, tr("%1 does not answer. Is controltogether-host running there?").arg(name));
 			else
 				emit self->gameComputerPinShown(id, name, ask.shown, static_cast<int>(ask.seconds_left));
 		}, Qt::QueuedConnection);
@@ -293,7 +293,7 @@ void QmlBackend::submitGameComputerPin(const QString &id, const QString &pin_tex
 				case coplay::GcPairResult::NoAnswer:
 				case coplay::GcPairResult::Failed:
 				default:
-					emit self->gameComputerPairFailed(id, tr("%1 does not answer. Is psrpt-host running there?").arg(name));
+					emit self->gameComputerPairFailed(id, tr("%1 does not answer. Is controltogether-host running there?").arg(name));
 					return;
 			}
 		}, Qt::QueuedConnection);

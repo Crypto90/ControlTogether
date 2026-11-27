@@ -1,6 +1,6 @@
 # The meeting point
 
-`psrpt_meet.php` lets friends join a PSRemotePlayTogether session whose host has
+`psrpt_meet.php` lets friends join a ControlTogether session whose host has
 no forwarded port. Host and guest each leave a short sealed note with their
 addresses here, read the other's, and then connect to each other directly.
 Nothing of a session passes through this file: no picture, no sound, no
@@ -35,7 +35,7 @@ the server ever gets busy; the apps follow it.
 2. Open that address in a browser. It answers:
 
        psrpt-meet 1
-       info PSRemotePlayTogether meeting point. Nothing to see here: the app talks to it.
+       info ControlTogether meeting point. Nothing to see here: the app talks to it.
 
 3. Run the self-test against it (22 checks, leaves only notes that expire):
 
@@ -57,7 +57,7 @@ file in this folder (24 checks, including that notes expire).
   Several players behind one address (a household, a carrier's shared IPv4
   address) each need their own share, so more is better.
 - **No bot challenge** (JavaScript, cookie or captcha) on this path: the client
-  is an app, not a browser. It sends `User-Agent: PSRemotePlayTogether/<version>`.
+  is an app, not a browser. It sends `User-Agent: ControlTogether/<version>`.
 - **Status codes:** malformed requests get 400. Everything an honest app can
   cause is answered with 200, including "this version is unknown to me", so that
   a proxy that bans addresses after a number of 4xx answers only ever bans what
@@ -161,7 +161,7 @@ infrastructure notes on 2026-11-20):
 - **The day's counts:** `api/psrpt_meet.config.php` sets `PSRPT_MEET_STATS_DIR`
   to `psrpt_stats_data/` in the document root (kept like the site's other data,
   closed to the web); the site's admin panel shows them in its
-  PSRemotePlayTogether tab.
+  ControlTogether tab.
 - **STUN:** the app asks Google's and Cloudflare's STUN servers by default. The
   site runs its own (`turn.gamernova.net:3478`); a user can enter it under Play
   Together → STUN server. With a single server the app can no longer tell

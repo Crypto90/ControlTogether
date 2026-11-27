@@ -1,10 +1,10 @@
 <!doctype html>
 <!-- SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL -->
 <!--
-  PSRemotePlayTogether in a web browser: join a friend's shared PlayStation
+  ControlTogether in a web browser: join a friend's shared PlayStation
   session without installing the app. Everything here is static: the page
   talks to the meeting point to find the host, and then to the host directly.
-  https://github.com/Crypto90/PSRemotePlayTogether
+  https://github.com/Crypto90/ControlTogether
 -->
 <html lang="en">
 <head>
@@ -14,7 +14,7 @@
 <meta name="robots" content="noindex">
 <meta name="color-scheme" content="dark">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data: https://image.api.playstation.com; media-src 'self' blob:; worker-src 'self' blob:; connect-src https: http://127.0.0.1:* http://localhost:*; base-uri 'none'; form-action 'none'; object-src 'none'">
-<title>PSRemotePlayTogether</title>
+<title>ControlTogether</title>
 <meta name="description" content="Join a friend's shared game from your browser, on a PlayStation, a PC or an Xbox: same picture, same sound, your own controller.">
 <!--
   What a chat app shows for a shared link. The same for every link: what stands behind the "#"
@@ -23,7 +23,7 @@
   drawn from img/og-source.html (docs/web-guests.md "Link previews").
 -->
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="PSRemotePlayTogether">
+<meta property="og:site_name" content="ControlTogether">
 <meta property="og:title" content="Play together from your browser">
 <meta property="og:description" content="Your friend shares their game: open the link, plug in a controller and play along. Same picture, same sound, nothing to install.">
 <meta property="og:url" content="https://play.gamernova.net/">
@@ -31,7 +31,7 @@
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="PSRemotePlayTogether: play together from your browser. Same picture, same sound, your own controller.">
+<meta property="og:image:alt" content="ControlTogether: play together from your browser. Same picture, same sound, your own controller.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Play together from your browser">
 <meta name="twitter:description" content="Your friend shares their game: open the link, plug in a controller and play along. Same picture, same sound, nothing to install.">
@@ -67,7 +67,7 @@
     <div class="appbar-in">
       <img src="img/logo.svg" alt="" width="40" height="40">
       <div class="appbar-name">
-        <h1 class="grad">PSRemotePlayTogether</h1>
+        <h1 class="grad name">ControlTogether</h1>
         <p class="tagline">Experience a new way of playing together online.
           <!-- The intro film with sound, on YouTube in a tab of its own: nothing of YouTube loads here -->
           <a class="tagline-video" href="https://www.youtube.com/watch?v=wh1ecZi3z2U" target="_blank" rel="noopener" title="The intro film, under a minute, on YouTube (opens in a new tab)">▶ How it works</a></p>
@@ -97,7 +97,7 @@
       </form>
       <p id="landing-error" class="problem" role="alert" hidden></p>
       <ol class="steps">
-        <li><b aria-hidden="true">1</b><span>Your friend shares a game with the PSRemotePlayTogether app, on their PlayStation, PC or Xbox, and sends you a link.</span></li>
+        <li><b aria-hidden="true">1</b><span>Your friend shares a game with the ControlTogether app, on their PlayStation, PC or Xbox, and sends you a link.</span></li>
         <li><b aria-hidden="true">2</b><span>You open it here, plug in a controller and join. Nothing to install, no account.</span></li>
         <li><b aria-hidden="true">3</b><span>You get the same picture and sound, and your controller plays along.</span></li>
       </ol>
@@ -310,13 +310,13 @@
   </main>
 
   <footer class="foot">
-    <span><a href="https://psremoteplaytogether.gamernova.net/" target="_blank" rel="noopener" title="The project's website, psremoteplaytogether.gamernova.net (opens in a new tab)">Website</a>
+    <span><a href="https://controltogether.com/" target="_blank" rel="noopener" title="The project's website, controltogether.com (opens in a new tab)">Website</a>
       · powered by <a href="https://gamernova.net/" target="_blank" rel="noopener">GamerNova.net</a>
-      · <a href="https://github.com/Crypto90/PSRemotePlayTogether#for-venues-lan-events-and-services" target="_blank" rel="noopener" title="Cafés, LAN events and services: what the app offers you, and hosted servers and help from the developer">For venues &amp; services</a></span>
+      · <a href="https://github.com/Crypto90/ControlTogether#for-venues-lan-events-and-services" target="_blank" rel="noopener" title="Cafés, LAN events and services: what the app offers you, and hosted servers and help from the developer">For venues &amp; services</a></span>
     <span class="foot-pills">
       <!-- A coffee for the developer: the same Ko-fi page as the app's "Support the project" -->
       <a class="pill-link kofi" href="https://ko-fi.com/crypto90" target="_blank" rel="noopener" title="Buy me a coffee on Ko-fi (opens in a new tab)"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M12 20.5s-7.6-4.6-9.3-9.4A4.9 4.9 0 0 1 12 6.7a4.9 4.9 0 0 1 9.3 4.4c-1.7 4.8-9.3 9.4-9.3 9.4z"/></svg>Support the project</a>
-      <a class="pill-link" href="https://psremoteplaytogether.gamernova.net/#download" target="_blank" rel="noopener" title="The download for your system, on the project's website (opens in a new tab)">Get the app</a>
+      <a class="pill-link" href="https://controltogether.com/#download" target="_blank" rel="noopener" title="The download for your system, on the project's website (opens in a new tab)">Get the app</a>
       <button id="install" class="pill-link" type="button" hidden title="Puts this page on your home screen or desktop. It then opens full screen, without the browser's bars.">Install this page</button>
     </span>
     <span>Free and open source. Not affiliated with Sony Interactive Entertainment.</span>

@@ -95,7 +95,7 @@ QString PcMac::Permission()
 {
 	if(CGPreflightScreenCaptureAccess())
 		return QString();
-	return QCoreApplication::translate("PcSource", "macOS asks you first: allow PSRemotePlayTogether under System Settings → Privacy & Security → Screen & System Audio Recording, then quit the app and open it again.");
+	return QCoreApplication::translate("PcSource", "macOS asks you first: allow ControlTogether under System Settings → Privacy & Security → Screen & System Audio Recording, then quit the app and open it again.");
 }
 
 void PcMac::AskPermission()

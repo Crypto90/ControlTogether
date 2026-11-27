@@ -43,11 +43,11 @@ set(CHIAKI_VERSION_MINOR 10)
 set(CHIAKI_VERSION_PATCH 1)
 set(CHIAKI_VERSION ${CHIAKI_VERSION_MAJOR}.${CHIAKI_VERSION_MINOR}.${CHIAKI_VERSION_PATCH})
 
-# The version of PSRemotePlayTogether itself: what the app shows and what a release is
+# The version of ControlTogether itself: what the app shows and what a release is
 # tagged with (v<this>). The numbers above stay those of the chiaki-ng it is built on.
 set(PSRPT_VERSION_MAJOR 0)
-set(PSRPT_VERSION_MINOR 8)
-set(PSRPT_VERSION_PATCH 3)
+set(PSRPT_VERSION_MINOR 9)
+set(PSRPT_VERSION_PATCH 0)
 set(PSRPT_VERSION ${PSRPT_VERSION_MAJOR}.${PSRPT_VERSION_MINOR}.${PSRPT_VERSION_PATCH})
 
 set(CPACK_PACKAGE_NAME "chiaki-ng")
@@ -149,7 +149,7 @@ add_definitions(-DPSRPT_VERSION=\"${PSRPT_VERSION}\")
 # project's own builds: a fork or a service built on it sets its own here (and in web/js/servers.js)
 # and runs the PHP files of server/ itself (README.md, "Forks and your own servers").
 set(PSRPT_SERVER_BASE "https://gamernova.net/api/" CACHE STRING "Base address of psrpt_meet.php, psrpt_rooms.php and psrpt_friends.php")
-set(PSRPT_PAGE_URL "https://play.gamernova.net/" CACHE STRING "The page for joining in a web browser (also at https://crypto90.github.io/PSRemotePlayTogether/)")
+set(PSRPT_PAGE_URL "https://play.gamernova.net/" CACHE STRING "The page for joining in a web browser (also at https://crypto90.github.io/ControlTogether/)")
 # Supporter keys (docs/supporters.md): the project's public key, made with supporter-keys new.
 # Empty: the build knows no supporters (no hearts, no project relay, no room links).
 set(PSRPT_SUPPORTER_PUBKEY "3T_eRiJiscwiP1dkxhdM6wJTb8vELICk5DXUoJSozdU" CACHE STRING "Public key for supporter keys (base64url, 32 bytes)")

@@ -17,7 +17,8 @@ namespace appupdate
 {
 
 /** The project's releases: nothing is ever downloaded from anywhere else. */
-extern const char *const kReleaseFiles; // "https://github.com/Crypto90/PSRemotePlayTogether/releases/download/"
+extern const char *const kReleaseFiles; // "https://github.com/Crypto90/ControlTogether/releases/download/"
+extern const char *const kOldReleaseFiles; // the same under the project's name before 0.9.0, also trusted
 
 /**
  * The file of a release that is this computer's, as the releases name them
@@ -52,8 +53,9 @@ std::string AppImageTarget(const std::string &current_path, const std::string &o
  * Linux: the step (for sh) that runs once the app has closed. Everything it works on comes as
  * its arguments, never as part of the script: $1 the app's process, $2 the new AppImage, $3
  * the old one to remove ("" if the new one took its place), $4 "1" if a game computer's
- * service (psrpt-host, docs/game-computer.md) starts from the old one: it moves to the new one
- * (`<new AppImage> psrpt-host install`). Then the new app starts.
+ * service (controltogether-host, docs/game-computer.md) starts from the old one: it moves to the
+ * new one (`<new AppImage> psrpt-host install`, the command's name of before 0.9.0, which every
+ * AppImage of the app takes since 0.8.0). Then the new app starts.
  */
 std::string AppImageSwapScript();
 
@@ -73,19 +75,22 @@ std::string TestServerPrefix(const std::string &check_url);
 // ---- the game computer's own download (docs/game-computer.md), for Linux and SteamOS
 
 /**
- * psrpt-host alone, without the app, as the releases name it: "psrpt-host-<version>-linux-x86_64.AppImage"
- * (`cpu` as Qt names it: "x86_64", "arm64"). "" where the releases have none.
+ * controltogether-host alone, without the app, as the releases name it:
+ * "controltogether-host-<version>-linux-x86_64.AppImage" (`cpu` as Qt names it: "x86_64",
+ * "arm64"). "" where the releases have none. (Each release also has it as
+ * "psrpt-host-<version>-…", its name before 0.9.0, for the game computers of then.)
  */
 std::string HostAssetName(const std::string &version, const std::string &cpu);
 
 /**
- * Where the install command (install-psrpt-host.sh) and `psrpt-host install` put it, without a
- * version in its name so that the service always starts the same file:
- * `${XDG_DATA_HOME:-$HOME/.local/share}/psrpt-host/psrpt-host.AppImage`. "" without a home.
+ * Where the install command (install-controltogether-host.sh) and `controltogether-host install`
+ * put it, without a version in its name so that the service always starts the same file:
+ * `${XDG_DATA_HOME:-$HOME/.local/share}/psrpt-host/psrpt-host.AppImage` (named as before 0.9.0:
+ * the units of game computers of then start it). "" without a home.
  */
 std::string HostAppImagePath(const std::string &xdg_data_home, const std::string &home);
 
-/** psrpt-host's systemd user unit: `${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/psrpt-host.service`. */
+/** controltogether-host's systemd user unit: `${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/psrpt-host.service` (its name before 0.9.0). */
 std::string HostUnitPath(const std::string &xdg_config_home, const std::string &home);
 
 /** The program a systemd unit starts: the first word of its ExecStart, without quotes; "" if it has none. */
@@ -119,6 +124,7 @@ extern const char *const kSwapNew; // "PSRPT_UPDATE_NEW"
 extern const char *const kSwapStage; // "PSRPT_UPDATE_STAGE"
 /** The program in the folder, started at the end. */
 extern const char *const kSwapExe; // "PSRPT_UPDATE_EXE"
+extern const char *const kSwapWas; // the program of the app that runs now, when the new one has another name
 
 /** One thing that changed: what it is in a few words, and the rest. */
 struct Change

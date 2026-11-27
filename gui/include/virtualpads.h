@@ -35,7 +35,7 @@ class VirtualPads
 		/**
 		 * Windows: whether this XInput slot (0..3) is one of this app's controllers right now, so
 		 * that the app does not take its friends' controllers for the host's own. (On Linux they
-		 * carry "PSRemotePlayTogether" in their name.)
+		 * carry "ControlTogether" in their name.)
 		 */
 		static bool IsOwnSlot(int slot);
 		/** Counts up each time this app starts plugging controllers in; 0 if it never has. */

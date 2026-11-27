@@ -141,7 +141,7 @@ static void Get(const std::shared_ptr<Job> &job, const QUrl &url, qint64 limit,
 		return;
 	QNetworkRequest request(url);
 	request.setHeader(QNetworkRequest::UserAgentHeader,
-		QStringLiteral("Mozilla/5.0 (compatible; PSRemotePlayTogether link preview)"));
+		QStringLiteral("Mozilla/5.0 (compatible; ControlTogether link preview)"));
 	request.setRawHeader("Accept-Language", "en, *;q=0.5");
 	request.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
 	request.setMaximumRedirectsAllowed(5);

@@ -160,7 +160,7 @@ The same as for the meeting point ([its README](../meeting-point/README.md#what-
   64 KB for a picture, under 96 KB for the players' pictures.
 - **Rate limit:** per client address, at least 1 request per second.
 - **No bot challenge** on this path: the client is an app or a script on the
-  page. The app sends `User-Agent: PSRemotePlayTogether/<version>`.
+  page. The app sends `User-Agent: ControlTogether/<version>`.
 - **Status codes:** 400 for malformed requests and rooms, 403 for a room that
   belongs to somebody else, 503 when the list is full or cannot write.
   Everything else is 200.
@@ -211,7 +211,7 @@ Then the script keeps one small file per day there, `rooms-YYYY-MM-DD.json` (UTC
 - `rooms`: rooms put on the list that day; `supporter_rooms` of them by a
   supporter (a valid key); `on_…` what their games ran on (`unknown`: an app too
   old to say). `on_gc` counts the rooms of `on_pc` and `on_xbox` whose computer was
-  a game computer (psrpt-host, the app's `gc=1`, from 0.8.0): a part of them, not
+  a game computer (controltogether-host, the app's `gc=1`, from 0.8.0): a part of them, not
   a kind of its own. Days counted before have no `on_gc`.
 - `peak_rooms`, `peak_players`: the most rooms on the list at once, and the most
   players in them at once, counted whenever a room came or one grew.

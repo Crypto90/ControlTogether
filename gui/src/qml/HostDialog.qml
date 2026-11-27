@@ -1577,7 +1577,7 @@ DialogView {
                                         visible: relayCard.mode === 2
                                         text: dialog.relayAddress.length > 0 ? qsTr("How the relay works…") : qsTr("Set up a relay…")
                                         iconName: "external"
-                                        onClicked: Qt.openUrlExternally("https://github.com/Crypto90/PSRemotePlayTogether/blob/main/docs/relay.md")
+                                        onClicked: Qt.openUrlExternally("https://github.com/Crypto90/ControlTogether/blob/main/docs/relay.md")
                                     }
                                 }
                             }

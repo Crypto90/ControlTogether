@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include <coplay/relay.h>
+#include <coplay/invite.h>
 #include <coplay/supporter.h>
 
 #include <set>
@@ -151,7 +152,8 @@ bool DecodeRelayLink(const std::string &text, RelayLink &link, std::string *erro
 		a++;
 	while(b > a && is_space(text[b - 1]))
 		b--;
-	std::string s = text.substr(a, b - a);
+	// "controltogether-relay://…" since 0.9.0 (WithOldScheme)
+	std::string s = WithOldScheme(text.substr(a, b - a));
 	const size_t scheme_len = std::strlen(kRelayScheme);
 	if(s.size() < scheme_len || s.compare(0, scheme_len, kRelayScheme) != 0)
 		return fail("A relay's link starts with psrpt-relay://");

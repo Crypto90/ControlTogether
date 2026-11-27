@@ -41,6 +41,15 @@ struct Invite
 /** At most this many characters of a host's name travel in a link. */
 constexpr size_t kInviteNameMax = 32;
 
+/**
+ * The project's links under the name it has since 0.9.0: "controltogether://…" for "psrpt://…" and
+ * "controltogether-relay://…" for "psrpt-relay://…". Versions from 0.9.0 on read both; they write the old
+ * schemes until apps before 0.9.0 are gone, which read only those. Returns `text` with a new
+ * scheme where a link starts (at its beginning, or after a space, a quote or a "#") replaced by
+ * the old one, everything else as it was.
+ */
+std::string WithOldScheme(const std::string &text);
+
 std::string EncodeInvite(const Invite &invite);
 /**
  * Reads an invite as the app writes it, and also what the page for web browsers takes

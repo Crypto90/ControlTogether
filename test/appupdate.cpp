@@ -32,10 +32,10 @@ static bool Has(const std::string &text, const std::string &part)
 
 static void Assets()
 {
-	CHECK(AssetName("0.5.1", "macos", "arm64") == "PSRemotePlayTogether-0.5.1-macos-arm64.dmg");
-	CHECK(AssetName("0.5.1", "windows", "x86_64") == "PSRemotePlayTogether-0.5.1-windows-x64.zip");
-	CHECK(AssetName("0.5.1", "linux", "x86_64") == "PSRemotePlayTogether-0.5.1-linux-x86_64.AppImage");
-	CHECK(AssetName("1.10.0", "linux", "arm64") == "PSRemotePlayTogether-1.10.0-linux-aarch64.AppImage");
+	CHECK(AssetName("0.5.1", "macos", "arm64") == "ControlTogether-0.5.1-macos-arm64.dmg");
+	CHECK(AssetName("0.5.1", "windows", "x86_64") == "ControlTogether-0.5.1-windows-x64.zip");
+	CHECK(AssetName("0.5.1", "linux", "x86_64") == "ControlTogether-0.5.1-linux-x86_64.AppImage");
+	CHECK(AssetName("1.10.0", "linux", "arm64") == "ControlTogether-1.10.0-linux-aarch64.AppImage");
 	// No build for these
 	CHECK(AssetName("0.5.1", "macos", "x86_64").empty());
 	CHECK(AssetName("0.5.1", "windows", "arm64").empty());
@@ -48,14 +48,17 @@ static void Assets()
 
 static void Addresses()
 {
-	const std::string base = "https://github.com/Crypto90/PSRemotePlayTogether/releases/download/";
-	CHECK(TrustedUrl(base + "v0.5.1/PSRemotePlayTogether-0.5.1-macos-arm64.dmg"));
-	CHECK(TrustedUrl(base + "v0.5.1/PSRemotePlayTogether-0.5.1-macos-arm64.dmg.sha256"));
+	const std::string base = "https://github.com/Crypto90/ControlTogether/releases/download/";
+	CHECK(TrustedUrl(base + "v0.5.1/ControlTogether-0.5.1-macos-arm64.dmg"));
+	CHECK(TrustedUrl(base + "v0.5.1/ControlTogether-0.5.1-macos-arm64.dmg.sha256"));
+	// The project's address before 0.9.0, which GitHub sends on
+	CHECK(TrustedUrl("https://github.com/Crypto90/PSRemotePlayTogether/releases/download/v0.8.3/PSRemotePlayTogether-0.8.3-macos-arm64.dmg"));
+	CHECK(!TrustedUrl("https://github.com/Crypto90/PSRemotePlayTogether/releases/download/../x"));
 	// Anything else is not followed
-	CHECK(!TrustedUrl("http://github.com/Crypto90/PSRemotePlayTogether/releases/download/v0.5.1/a.dmg"));
-	CHECK(!TrustedUrl("https://github.com/Somebody/PSRemotePlayTogether/releases/download/v0.5.1/a.dmg"));
-	CHECK(!TrustedUrl("https://github.com.evil.example/Crypto90/PSRemotePlayTogether/releases/download/v0.5.1/a.dmg"));
-	CHECK(!TrustedUrl("https://evil.example/?https://github.com/Crypto90/PSRemotePlayTogether/releases/download/v0.5.1/a.dmg"));
+	CHECK(!TrustedUrl("http://github.com/Crypto90/ControlTogether/releases/download/v0.5.1/a.dmg"));
+	CHECK(!TrustedUrl("https://github.com/Somebody/ControlTogether/releases/download/v0.5.1/a.dmg"));
+	CHECK(!TrustedUrl("https://github.com.evil.example/Crypto90/ControlTogether/releases/download/v0.5.1/a.dmg"));
+	CHECK(!TrustedUrl("https://evil.example/?https://github.com/Crypto90/ControlTogether/releases/download/v0.5.1/a.dmg"));
 	CHECK(!TrustedUrl(base + "v0.5.1/../../../../Somebody/else/a.dmg"));
 	CHECK(!TrustedUrl(base + "v0.5.1/a.dmg?x=1"));
 	CHECK(!TrustedUrl(base + "v0.5.1/a.dmg#x"));
@@ -93,8 +96,10 @@ static void Sums()
 
 static void AppImages()
 {
-	const std::string asset = "PSRemotePlayTogether-0.5.1-linux-x86_64.AppImage";
+	const std::string asset = "ControlTogether-0.5.1-linux-x86_64.AppImage";
 	// As downloaded, the name says the version: the new one says the new one
+	CHECK(AppImageTarget("/home/me/Downloads/ControlTogether-0.5.0-linux-x86_64.AppImage", "0.5.0", asset) == "/home/me/Downloads/" + asset);
+	// One named after the project's name before 0.9.0: the new one gets the new name
 	CHECK(AppImageTarget("/home/me/Downloads/PSRemotePlayTogether-0.5.0-linux-x86_64.AppImage", "0.5.0", asset) == "/home/me/Downloads/" + asset);
 	// A name of the user's own stays: something may point to it
 	CHECK(AppImageTarget("/home/me/Applications/psrpt.AppImage", "0.5.0", asset) == "/home/me/Applications/psrpt.AppImage");
@@ -155,7 +160,7 @@ static void TestServer()
 	CHECK(TestServerPrefix("https://127.0.0.1/latest.json") == "https://127.0.0.1/");
 	CHECK(TestServerPrefix("http://127.0.0.1:8123?x") == "http://127.0.0.1:8123/");
 	// Anywhere else, nothing besides the project's releases is followed
-	CHECK(TestServerPrefix("https://api.github.com/repos/Crypto90/PSRemotePlayTogether/releases/latest").empty());
+	CHECK(TestServerPrefix("https://api.github.com/repos/Crypto90/ControlTogether/releases/latest").empty());
 	CHECK(TestServerPrefix("http://192.168.1.5:8123/latest.json").empty());
 	CHECK(TestServerPrefix("http://127.0.0.1.evil.example/latest.json").empty());
 	CHECK(TestServerPrefix("http://127.0.0.1@evil.example/latest.json").empty());
@@ -166,14 +171,15 @@ static void TestServer()
 	CHECK(TestServerPrefix("").empty());
 	// What it gives is what TrustedUrl takes
 	const std::string also = TestServerPrefix("http://127.0.0.1:8123/latest.json");
-	CHECK(TrustedUrl("http://127.0.0.1:8123/v0.8.1/psrpt-host-0.8.1-linux-x86_64.AppImage", also));
-	CHECK(!TrustedUrl("http://127.0.0.1:8124/v0.8.1/psrpt-host-0.8.1-linux-x86_64.AppImage", also));
+	CHECK(TrustedUrl("http://127.0.0.1:8123/v0.9.0/controltogether-host-0.9.0-linux-x86_64.AppImage", also));
+	CHECK(!TrustedUrl("http://127.0.0.1:8124/v0.9.0/controltogether-host-0.9.0-linux-x86_64.AppImage", also));
 }
 
 static void HostDownload()
 {
-	CHECK(HostAssetName("0.8.1", "x86_64") == "psrpt-host-0.8.1-linux-x86_64.AppImage");
-	CHECK(HostAssetName("0.8.1", "arm64") == "psrpt-host-0.8.1-linux-aarch64.AppImage");
+	// Named after the program since 0.9.0 (the releases have psrpt-host-<version>-… too, for 0.8.x)
+	CHECK(HostAssetName("0.9.0", "x86_64") == "controltogether-host-0.9.0-linux-x86_64.AppImage");
+	CHECK(HostAssetName("0.9.0", "arm64") == "controltogether-host-0.9.0-linux-aarch64.AppImage");
 	CHECK(HostAssetName("0.8.1", "i386").empty() && HostAssetName("", "x86_64").empty());
 	CHECK(HostAssetName("0.8.1-rc1", "x86_64").empty() && HostAssetName("../0.8.1", "x86_64").empty());
 
@@ -187,11 +193,18 @@ static void HostDownload()
 	CHECK(HostUnitPath("", "/home/deck") == "/home/deck/.config/systemd/user/psrpt-host.service");
 	CHECK(HostUnitPath("/cfg", "/home/deck") == "/cfg/systemd/user/psrpt-host.service");
 
-	// The program a unit starts, as psrpt-host writes it (gui/host/hostsystem.cpp) and as a person might
+	// The program a unit starts, as the game computer wrote it before 0.9.0 (gui/host/hostsystem.cpp),
+	// as it writes it since, and as a person might
 	const std::string unit =
 		"[Unit]\nDescription=PSRemotePlayTogether game computer (psrpt-host)\n\n[Service]\n"
 		"ExecStart=/home/deck/Downloads/PSRemotePlayTogether-0.8.0-linux-x86_64.AppImage psrpt-host run\nRestart=always\n";
 	CHECK(UnitProgram(unit) == "/home/deck/Downloads/PSRemotePlayTogether-0.8.0-linux-x86_64.AppImage");
+	const std::string unit_090 =
+		"[Unit]\nDescription=ControlTogether game computer (controltogether-host)\n\n[Service]\n"
+		"ExecStart=/home/deck/Downloads/ControlTogether-0.9.0-linux-x86_64.AppImage controltogether-host run\nRestart=always\n";
+	CHECK(UnitProgram(unit_090) == "/home/deck/Downloads/ControlTogether-0.9.0-linux-x86_64.AppImage");
+	CHECK(UnitProgram("ExecStart=\"/home/deck/My Games/ControlTogether-0.9.0-linux-x86_64.AppImage\" controltogether-host run")
+		== "/home/deck/My Games/ControlTogether-0.9.0-linux-x86_64.AppImage");
 	CHECK(UnitProgram("[Service]\r\nExecStart=\"/home/deck/My Games/psrpt.AppImage\" psrpt-host run\r\n") == "/home/deck/My Games/psrpt.AppImage");
 	CHECK(UnitProgram("[Service]\n  ExecStart = x\nExecStart=-/opt/psrpt-host run\n") == "/opt/psrpt-host");
 	CHECK(UnitProgram("ExecStart=/home/deck/100%%/psrpt-host.AppImage run") == "/home/deck/100%/psrpt-host.AppImage");
@@ -201,11 +214,20 @@ static void HostDownload()
 	CHECK(UnitProgram("").empty());
 
 	// A unit left pointing at an AppImage of the app that an update removed
-	const std::string running = "/home/deck/Downloads/PSRemotePlayTogether-0.8.1-linux-x86_64.AppImage";
+	const std::string running = "/home/deck/Downloads/ControlTogether-0.8.1-linux-x86_64.AppImage";
 	CHECK(StaleAppUnit(unit, running, false));
 	// Not while the file is there, not when it is the running one, not for anything but the app's own AppImages
 	CHECK(!StaleAppUnit(unit, running, true));
 	CHECK(!StaleAppUnit(unit, "/home/deck/Downloads/PSRemotePlayTogether-0.8.0-linux-x86_64.AppImage", false));
+	// One of the AppImages named after the project's name since 0.9.0, whichever word for the game
+	// computer its command has (psrpt-host before 0.9.0, controltogether-host since)
+	CHECK(StaleAppUnit("ExecStart=/home/deck/Downloads/ControlTogether-0.9.0-linux-x86_64.AppImage psrpt-host run", running, false));
+	const std::string running_091 = "/home/deck/Downloads/ControlTogether-0.9.1-linux-x86_64.AppImage";
+	// An app of 0.8.x updated itself to 0.9.0 from the file under the old name, whose game computer wrote the new word
+	CHECK(StaleAppUnit("ExecStart=/home/deck/Downloads/PSRemotePlayTogether-0.9.0-linux-x86_64.AppImage controltogether-host run", running_091, false));
+	CHECK(StaleAppUnit(unit_090, running_091, false));
+	CHECK(!StaleAppUnit(unit_090, running_091, true));
+	CHECK(!StaleAppUnit(unit_090, "/home/deck/Downloads/ControlTogether-0.9.0-linux-x86_64.AppImage", false));
 	CHECK(!StaleAppUnit("ExecStart=/home/deck/.local/share/psrpt-host/psrpt-host.AppImage run", running, false));
 	CHECK(!StaleAppUnit("ExecStart=/home/deck/psrpt.AppImage psrpt-host run", running, false));
 	CHECK(!StaleAppUnit("ExecStart=/usr/bin/psrpt-host run", running, false));
@@ -252,8 +274,13 @@ static void WindowsScript()
 	// Each step is judged by where the folders are, not by what move says of itself
 	CHECK(Has(script, "if not exist \"" + app + "\\\" goto swap\r\n"));
 	CHECK(Has(script, "if exist \"" + app + "\\" + exe + "\" goto done\r\n"));
-	// The app is started again whether it worked or not (if it is there), but not while it still runs
-	const size_t again = script.find("if exist \"" + app + "\\" + exe + "\" " + starts, start + 1);
+	// The app is started again whether it worked or not (if it is there), but not while it still runs;
+	// when it did not work, the one that ran, under its own program's name (0.9.0 renamed the project)
+	const std::string was = std::string("%") + kSwapWas + "%";
+	CHECK(Has(script, "if \"" + was + "\"==\"\" set \"PSRPT_UPDATE_WAS=" + exe + "\"\r\n"));
+	CHECK(Has(script, "if exist \"" + app + "\\" + was + "\" goto failed\r\n"));
+	const std::string starts_was = "start \"\" /d \"" + app + "\" \"" + app + "\\" + was + "\"";
+	const size_t again = script.find("if exist \"" + app + "\\" + was + "\" " + starts_was, start + 1);
 	const size_t giveup = script.find(":giveup");
 	CHECK(again != std::string::npos && giveup != std::string::npos && again < giveup);
 	CHECK(script.find("start ", giveup) == std::string::npos);

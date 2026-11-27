@@ -82,7 +82,7 @@ All from the app (`gui/src/livescenes.cpp`, `Chiaki.scenes`):
   to this session, comes first (public room or not, with a QR code to it; in a browser
   when browsers are allowed, otherwise pasted into the app's Join). Without one, a public
   room with browsers allowed shows the page for browsers (and a QR code to it), a public
-  room without them the project's website (psremoteplaytogether.gamernova.net, with a QR
+  room without them the project's website (controltogether.com, with a QR
   code to its download), and a private session "ask in the chat for an invite".
   Scenes never show an address or an invite.
 - **Times**: the countdown of Starting soon starts when the scene is picked (and again
@@ -162,7 +162,7 @@ week" below).
   font, and so do glyphs the face lacks. A long title breaks into lines in the app as in
   OBS. The app loads the face for the scenes only (`LiveScenes::theme()`, `typeface`); OBS
   gets it from `/scene/look/font`.
-- **The app's name in the scenes** (in the same group): PSRemotePlayTogether and its icon
+- **The app's name in the scenes** (in the same group): ControlTogether and its icon
   in the corner of each scene. A supporter may switch them off (`scenes/show_brand`);
   without a valid supporter key they always show.
 
@@ -237,7 +237,7 @@ A look bought in the project's shop on Ko-fi comes as a **personal code**, not a
 right after the payment the project's website e-mails it to the address of the Ko-fi
 order, `XXXX-XXXX-XXXX-XXXX`, one code for all the looks of that order.
 
-1. Open PSRemotePlayTogether 0.7.0 or newer.
+1. Open ControlTogether 0.7.0 or newer.
 2. **Settings → Stream scenes → Look → Redeem a code**: enter the code, choose **Redeem**.
 3. The looks it covers show under **From the project** with **Install** (and later
    **Update**); a click installs one and uses it.

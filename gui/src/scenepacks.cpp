@@ -452,7 +452,7 @@ bool Read(const QByteArray &bytes, Pack &out, QString *error)
 	const QJsonDocument doc = QJsonDocument::fromJson(bytes, &parse);
 	const QJsonObject o = doc.object();
 	if(parse.error != QJsonParseError::NoError || !doc.isObject() || !o.contains(QStringLiteral("psrptpack")))
-		return fail(QObject::tr("This is not a PSRemotePlayTogether pack (.psrptpack)."));
+		return fail(QObject::tr("This is not a ControlTogether pack (.psrptpack)."));
 	if(o.value(QStringLiteral("psrptpack")).toInt() != 1)
 		return fail(QObject::tr("This pack is for a newer version of the app."));
 	Pack p;

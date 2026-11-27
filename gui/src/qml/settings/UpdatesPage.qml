@@ -214,7 +214,7 @@ C.SettingsPage {
         id: about
         // Found by the search and kept on screen as a row
         readonly property bool isSettingRow: true
-        readonly property string title: "PSRemotePlayTogether"
+        readonly property string title: "ControlTogether"
         readonly property string subtitle: page.newer ? qsTr("Version %1 is out").arg(page.newer) : qsTr("Version %1").arg(Qt.application.version)
         readonly property string keywords: qsTr("about version update new release download page gamernova chiaki-ng")
         readonly property bool narrow: width < 660
@@ -252,11 +252,11 @@ C.SettingsPage {
                 spacing: 3
 
                 C.GradientText {
-                    text: "PSRemotePlayTogether"
+                    text: "ControlTogether"
                     font.pixelSize: 19
                     font.weight: Font.ExtraBold
-                    from: "#a77bff"
-                    to: C.Theme.brandTo
+                    from: C.Theme.nameFrom
+                    to: C.Theme.nameTo
                 }
 
                 Text {
@@ -276,8 +276,8 @@ C.SettingsPage {
                         id: website
                         text: qsTr("Website")
                         font.pixelSize: 12
-                        Accessible.name: qsTr("The project's website, psremoteplaytogether.gamernova.net, opens in your browser")
-                        onClicked: Qt.openUrlExternally("https://psremoteplaytogether.gamernova.net/")
+                        Accessible.name: qsTr("The project's website, controltogether.com, opens in your browser")
+                        onClicked: Qt.openUrlExternally("https://controltogether.com/")
                     }
 
                     Text {
@@ -746,8 +746,8 @@ C.SettingsPage {
                     small: true
                     iconName: "people"
                     text: "Reddit"
-                    Accessible.name: qsTr("r/PSRemotePlayTogether on Reddit, opens in your browser")
-                    onClicked: Qt.openUrlExternally("https://www.reddit.com/r/PSRemotePlayTogether/")
+                    Accessible.name: qsTr("r/ControlTogether on Reddit, opens in your browser")
+                    onClicked: Qt.openUrlExternally("https://www.reddit.com/r/ControlTogether/")
                 }
             }
         }
@@ -816,7 +816,7 @@ C.SettingsPage {
                     iconName: "external"
                     text: "GitHub"
                     Accessible.name: qsTr("Report a problem on GitHub, opens in your browser")
-                    onClicked: Qt.openUrlExternally("https://github.com/Crypto90/PSRemotePlayTogether/issues")
+                    onClicked: Qt.openUrlExternally("https://github.com/Crypto90/ControlTogether/issues")
                 }
             }
         }
@@ -915,11 +915,11 @@ C.SettingsPage {
                             spacing: 3
 
                             C.GradientText {
-                                text: "PSRemotePlayTogether"
+                                text: "ControlTogether"
                                 font.pixelSize: 21
                                 font.weight: Font.ExtraBold
-                                from: "#a77bff"
-                                to: C.Theme.brandTo
+                                from: C.Theme.nameFrom
+                                to: C.Theme.nameTo
                             }
 
                             Text {

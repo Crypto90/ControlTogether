@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
-// psrpt-host: a game computer for PSRemotePlayTogether (docs/game-computer.md). A computer
-// that runs it can be found, paired and played on from the app as if it were a console.
+// controltogether-host: a game computer for ControlTogether (docs/game-computer.md). A computer
+// that runs it can be found, paired and played on from the app as if it were a console. Its
+// program file keeps the name psrpt-host of before 0.9.0 (gui/CMakeLists.txt says why).
 
 #include "hostservice.h"
 #include "hoststore.h"
@@ -44,27 +45,28 @@ void Err(const QString &text)
 }
 
 const char kUsage[] =
-	"psrpt-host: this computer as a game computer for PSRemotePlayTogether.\n"
+	"controltogether-host: this computer as a game computer for ControlTogether.\n"
 	"The app on another computer finds it, pairs once with a PIN, and plays on it like on a console.\n"
+	"(On Windows and a Mac its program file keeps its name from before 0.9.0: psrpt-host.exe, psrpt-host.)\n"
 	"\n"
-	"  psrpt-host install           start it with your login from now on, and now\n"
-	"  psrpt-host install --print   only show what install would write, and where\n"
-	"  psrpt-host uninstall         stop it and take it out again\n"
-	"  psrpt-host stop              stop the running one (it starts again with the next login)\n"
-	"  psrpt-host pair              show the PIN for pairing an app (and wait until it is used)\n"
-	"  psrpt-host apps              the paired apps\n"
-	"  psrpt-host apps remove WHICH remove one (its number in the list, or its name)\n"
-	"  psrpt-host status            whether it runs, and how it is set\n"
-	"  psrpt-host status --json     the same for the app's Settings › Game computer\n"
-	"  psrpt-host set name NAME     the name the apps show (empty: the computer's own)\n"
-	"  psrpt-host set kind KIND     its picture: steamdeck, steammachine, tower, minipc, laptop, macmini, macbook\n"
-	"  psrpt-host set port PORT     the UDP port (9413)\n"
-	"  psrpt-host set updates on|off  whether its own download updates itself (on)\n"
-	"  psrpt-host update            look for a newer version now and put it in place\n"
-	"  psrpt-host targets           the windows and screens it can share\n"
-	"  psrpt-host run [--verbose]   the service itself, in this window (what install starts)\n"
+	"  controltogether-host install           start it with your login from now on, and now\n"
+	"  controltogether-host install --print   only show what install would write, and where\n"
+	"  controltogether-host uninstall         stop it and take it out again\n"
+	"  controltogether-host stop              stop the running one (it starts again with the next login)\n"
+	"  controltogether-host pair              show the PIN for pairing an app (and wait until it is used)\n"
+	"  controltogether-host apps              the paired apps\n"
+	"  controltogether-host apps remove WHICH remove one (its number in the list, or its name)\n"
+	"  controltogether-host status            whether it runs, and how it is set\n"
+	"  controltogether-host status --json     the same for the app's Settings › Game computer\n"
+	"  controltogether-host set name NAME     the name the apps show (empty: the computer's own)\n"
+	"  controltogether-host set kind KIND     its picture: steamdeck, steammachine, tower, minipc, laptop, macmini, macbook\n"
+	"  controltogether-host set port PORT     the UDP port (9413)\n"
+	"  controltogether-host set updates on|off  whether its own download updates itself (on)\n"
+	"  controltogether-host update            look for a newer version now and put it in place\n"
+	"  controltogether-host targets           the windows and screens it can share\n"
+	"  controltogether-host run [--verbose]   the service itself, in this window (what install starts)\n"
 	"\n"
-	"More: https://github.com/Crypto90/PSRemotePlayTogether/blob/main/docs/game-computer.md\n";
+	"More: https://github.com/Crypto90/ControlTogether/blob/main/docs/game-computer.md\n";
 
 QString Grouped(const QString &pin)
 {
@@ -82,7 +84,7 @@ int Run(HostStore &store)
 {
 	if(const qint64 pid = store.RunningPid(); pid && pid != QCoreApplication::applicationPid())
 	{
-		Err(QStringLiteral("psrpt-host runs already (process %1). Stop it first, or use that one.").arg(pid));
+		Err(QStringLiteral("controltogether-host runs already (process %1). Stop it first, or use that one.").arg(pid));
 		return 1;
 	}
 	HostService service(&store);
@@ -107,7 +109,7 @@ int Stop(HostStore &store)
 	const qint64 pid = store.RunningPid();
 	if(!pid)
 	{
-		Out(QStringLiteral("psrpt-host does not run."));
+		Out(QStringLiteral("controltogether-host does not run."));
 		return 0;
 	}
 	HostSystem::StopProcess(pid);
@@ -116,7 +118,7 @@ int Stop(HostStore &store)
 		QThread::msleep(100);
 	if(store.RunningPid())
 	{
-		Err(QStringLiteral("psrpt-host (process %1) did not stop.").arg(pid));
+		Err(QStringLiteral("controltogether-host (process %1) did not stop.").arg(pid));
 		return 1;
 	}
 	store.ClearPid();
@@ -133,7 +135,7 @@ int Pair(HostStore &store)
 	Out(QStringLiteral("In the app, choose this game computer and type the PIN. It works for %1 more minute(s).")
 		.arg(qMax<qint64>(1, (left + 59) / 60)));
 	if(!store.RunningPid())
-		Out(QStringLiteral("Note: psrpt-host does not run right now. Start it (psrpt-host install, or psrpt-host run) before you pair."));
+		Out(QStringLiteral("Note: controltogether-host does not run right now. Start it (controltogether-host install, or controltogether-host run) before you pair."));
 	// Waits until it is used, runs out, or Ctrl+C
 	auto known = [](const QList<HostStore::App> &apps) {
 		QList<QPair<coplay::GameComputerId, coplay::Key>> list;
@@ -159,11 +161,11 @@ int Pair(HostStore &store)
 		if(up && now.Valid(QDateTime::currentSecsSinceEpoch()))
 			continue;
 		if(up && now.tries <= 0)
-			Err(QStringLiteral("The PIN was typed wrong too often. Run psrpt-host pair again for a new one."));
+			Err(QStringLiteral("The PIN was typed wrong too often. Run controltogether-host pair again for a new one."));
 		else if(up)
-			Err(QStringLiteral("The PIN ran out. Run psrpt-host pair again for a new one."));
+			Err(QStringLiteral("The PIN ran out. Run controltogether-host pair again for a new one."));
 		else
-			Err(QStringLiteral("The PIN is no longer up (a new one was made, or it was used). Run psrpt-host pair again."));
+			Err(QStringLiteral("The PIN is no longer up (a new one was made, or it was used). Run controltogether-host pair again."));
 		return 1;
 	}
 }
@@ -176,7 +178,7 @@ int Apps(HostStore &store, const QStringList &args)
 		const int gone = store.RemoveApps(which);
 		if(gone == 0)
 		{
-			Err(QStringLiteral("No paired app is called \"%1\" or has that number. psrpt-host apps lists them.").arg(which));
+			Err(QStringLiteral("No paired app is called \"%1\" or has that number. controltogether-host apps lists them.").arg(which));
 			return 1;
 		}
 		Out(QStringLiteral("Removed. It cannot play here any more until it pairs again."));
@@ -185,7 +187,7 @@ int Apps(HostStore &store, const QStringList &args)
 	const QList<HostStore::App> apps = store.LoadApps();
 	if(apps.isEmpty())
 	{
-		Out(QStringLiteral("No app is paired yet. Pair one: psrpt-host pair"));
+		Out(QStringLiteral("No app is paired yet. Pair one: controltogether-host pair"));
 		return 0;
 	}
 	int i = 1;
@@ -248,7 +250,7 @@ int Status(HostStore &store)
 	const qint64 pid = store.RunningPid();
 	Out(pid ? QStringLiteral("Runs: yes (process %1)").arg(pid) : QStringLiteral("Runs: no"));
 	Out(QStringLiteral("Starts with the login: %1").arg(HostSystem::ServiceInstalled()
-		? QStringLiteral("yes (%1)").arg(HostSystem::ServiceFile()) : QStringLiteral("no (psrpt-host install)")));
+		? QStringLiteral("yes (%1)").arg(HostSystem::ServiceFile()) : QStringLiteral("no (controltogether-host install)")));
 	Out(QStringLiteral("Name: %1%2").arg(s.name.isEmpty() ? HostSystem::ComputerName() : s.name,
 		s.name.isEmpty() ? QStringLiteral(" (the computer's)") : QString()));
 	Out(QStringLiteral("Kind: %1%2").arg(s.kind.isEmpty() ? HostSystem::DetectKind() : s.kind,
@@ -256,9 +258,9 @@ int Status(HostStore &store)
 	Out(QStringLiteral("Port: %1 (UDP)").arg(s.port));
 	Out(QStringLiteral("Version: %1").arg(QStringLiteral(PSRPT_VERSION)));
 	if(!HostUpdater::OwnAppImage().isEmpty())
-		Out(s.updates ? QStringLiteral("Updates itself: yes, it looks every %1 hours and updates when nobody plays (psrpt-host set updates off)")
+		Out(s.updates ? QStringLiteral("Updates itself: yes, it looks every %1 hours and updates when nobody plays (controltogether-host set updates off)")
 				.arg(HostUpdater::kEveryHours)
-			: QStringLiteral("Updates itself: no (psrpt-host set updates on); psrpt-host update does it now"));
+			: QStringLiteral("Updates itself: no (controltogether-host set updates on); controltogether-host update does it now"));
 	else
 		Out(QStringLiteral("Updates itself: no. %1").arg(HostUpdater::WhyNot()));
 	Out(QStringLiteral("Paired apps: %1").arg(store.LoadApps().size()));
@@ -282,7 +284,7 @@ int Set(HostStore &store, const QStringList &args)
 {
 	if(args.isEmpty())
 	{
-		Err(QStringLiteral("psrpt-host set name|kind|port|updates VALUE"));
+		Err(QStringLiteral("controltogether-host set name|kind|port|updates VALUE"));
 		return 2;
 	}
 	HostStore::Settings s = store.LoadSettings();
@@ -319,7 +321,7 @@ int Set(HostStore &store, const QStringList &args)
 			s.updates = false;
 		else
 		{
-			Err(QStringLiteral("psrpt-host set updates on, or off"));
+			Err(QStringLiteral("controltogether-host set updates on, or off"));
 			return 2;
 		}
 		if(!store.SaveSettings(s))
@@ -332,12 +334,12 @@ int Set(HostStore &store, const QStringList &args)
 			Out(QStringLiteral("Set. Note: %1").arg(HostUpdater::WhyNot()));
 		else
 			Out(s.updates ? QStringLiteral("Set: it updates itself again, when nobody plays.")
-				: QStringLiteral("Set: it no longer updates itself. psrpt-host update, or Update in an app, still does."));
+				: QStringLiteral("Set: it no longer updates itself. controltogether-host update, or Update in an app, still does."));
 		return 0;
 	}
 	else
 	{
-		Err(QStringLiteral("psrpt-host set name|kind|port|updates VALUE"));
+		Err(QStringLiteral("controltogether-host set name|kind|port|updates VALUE"));
 		return 2;
 	}
 	if(!store.SaveSettings(s))
@@ -345,7 +347,7 @@ int Set(HostStore &store, const QStringList &args)
 		Err(QStringLiteral("Could not write the settings in %1.").arg(store.Dir()));
 		return 1;
 	}
-	Out(store.RunningPid() ? QStringLiteral("Set. It counts from the service's next start (psrpt-host install starts it anew).")
+	Out(store.RunningPid() ? QStringLiteral("Set. It counts from the service's next start (controltogether-host install starts it anew).")
 		: QStringLiteral("Set."));
 	return 0;
 }
@@ -373,7 +375,7 @@ int Update(HostStore &store)
 		if(store.RunningPid() && HostSystem::ServiceInstalled())
 			Out(QStringLiteral("The running service starts anew as the new version within a few minutes, once nobody plays here."));
 		else if(store.RunningPid())
-			Out(QStringLiteral("The psrpt-host that runs now goes on as it is: start it again for the new version."));
+			Out(QStringLiteral("The controltogether-host that runs now goes on as it is: start it again for the new version."));
 	}
 	return result == HostUpdater::Failed ? 1 : 0;
 }
@@ -394,6 +396,7 @@ int Targets()
 int main(int argc, char *argv[])
 {
 	QCoreApplication app(argc, argv);
+	// Its name before 0.9.0, as it was called then: nothing a person reads (its folders are named in hoststore.cpp)
 	QCoreApplication::setApplicationName(QStringLiteral("psrpt-host"));
 	QCoreApplication::setApplicationVersion(QStringLiteral(PSRPT_VERSION));
 	QStringList args = QCoreApplication::arguments().mid(1);
@@ -404,7 +407,7 @@ int main(int argc, char *argv[])
 
 	if(command == QLatin1String("--version") || command == QLatin1String("version"))
 	{
-		Out(QStringLiteral("psrpt-host %1").arg(QStringLiteral(PSRPT_VERSION)));
+		Out(QStringLiteral("controltogether-host %1").arg(QStringLiteral(PSRPT_VERSION)));
 		return 0;
 	}
 	HostStore store;
@@ -441,7 +444,7 @@ int main(int argc, char *argv[])
 			: HostSystem::UninstallService(&message);
 		(ok ? Out : Err)(message);
 		if(ok && command == QLatin1String("install") && store.LoadApps().isEmpty())
-			Out(QStringLiteral("Next: pair the app. In the app this computer shows up by itself; choose it, then type the PIN it shows (or the one psrpt-host pair shows)."));
+			Out(QStringLiteral("Next: pair the app. In the app this computer shows up by itself; choose it, then type the PIN it shows (or the one controltogether-host pair shows)."));
 		// Its own download stays where it is: what to delete to remove it all (only its own
 		// folder as a whole, never the folder a downloaded file happens to be in)
 		if(ok && command == QLatin1String("uninstall") && HostSystem::OwnDownload())

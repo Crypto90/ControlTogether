@@ -1,11 +1,11 @@
 ; SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 ;
-; The Windows installer of PSRemotePlayTogether: the same folder the .zip holds, put where
+; The Windows installer of ControlTogether (called PSRemotePlayTogether before 0.9.0): the same folder the .zip holds, put where
 ; Windows keeps a user's own programs, with an entry in the Start menu and in the list of
 ; installed apps. scripts/ci/build-windows.sh builds it with makensis:
 ;
-;   makensis -DVERSION=1.2.3 -DFILEVERSION=1.2.3.0 -DSOURCE=dist/PSRemotePlayTogether \
-;            -DICON=gui/chiaking.ico -DOUTFILE=dist/PSRemotePlayTogether-1.2.3-windows-x64-setup.exe \
+;   makensis -DVERSION=1.2.3 -DFILEVERSION=1.2.3.0 -DSOURCE=dist/ControlTogether \
+;            -DICON=gui/chiaking.ico -DOUTFILE=dist/ControlTogether-1.2.3-windows-x64-setup.exe \
 ;            scripts/ci/windows-installer.nsi
 ;
 ; It installs for the user alone, into %LOCALAPPDATA%\Programs: no administrator is asked, and
@@ -25,9 +25,13 @@ ManifestDPIAware true
 SetCompressor /SOLID lzma
 RequestExecutionLevel user
 
-!define APP "PSRemotePlayTogether"
+!define APP "ControlTogether"
+; The names from before 0.9.0, which stay where Windows and older apps look for them: the
+; program (apps before 0.9.0 look for it when they update themselves), the entry in the list of
+; installed apps (an install from then is found and updated where it is), the starts with the login
+!define OLD "PSRemotePlayTogether"
 !define EXE "PSRemotePlayTogether.exe"
-!define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP}"
+!define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${OLD}"
 
 !ifndef VERSION
   !error "say which version: -DVERSION=1.2.3"
@@ -36,7 +40,7 @@ RequestExecutionLevel user
   !define FILEVERSION "0.0.0.0"
 !endif
 !ifndef SOURCE
-  !error "say where the app's folder is: -DSOURCE=dist/PSRemotePlayTogether"
+  !error "say where the app's folder is: -DSOURCE=dist/ControlTogether"
 !endif
 !ifndef OUTFILE
   !define OUTFILE "${APP}-${VERSION}-windows-x64-setup.exe"
@@ -45,7 +49,7 @@ RequestExecutionLevel user
 Name "${APP}"
 OutFile "${OUTFILE}"
 InstallDir "$LOCALAPPDATA\Programs\${APP}"
-; Where it was installed before, if it was
+; Where it was installed before, if it was: an install from before 0.9.0 stays in its folder
 InstallDirRegKey HKCU "${UNINSTALL_KEY}" "InstallLocation"
 BrandingText "${APP} ${VERSION}"
 
@@ -176,6 +180,8 @@ Section "Install"
   ; For this user only, like everything else here
   SetShellVarContext current
   CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\${EXE}"
+  ; The entry under the old name, from an install before 0.9.0
+  Delete "$SMPROGRAMS\${OLD}.lnk"
 
   ; The list of installed apps (Settings → Apps)
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${APP}"
@@ -185,15 +191,16 @@ Section "Install"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "${UNINSTALL_KEY}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
-  WriteRegStr HKCU "${UNINSTALL_KEY}" "URLInfoAbout" "https://github.com/Crypto90/PSRemotePlayTogether"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "URLInfoAbout" "https://github.com/Crypto90/ControlTogether"
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
   IntFmt $0 "0x%08X" $0
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "EstimatedSize" "$0"
 
-  ; The game computer's service again, if it starts with the login (psrpt-host install)
-  ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "PSRemotePlayTogether game computer"
+  ; The game computer's service again, if it starts with the login (controltogether-host install;
+  ; its file keeps the name psrpt-host.exe of before 0.9.0)
+  ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${OLD} game computer"
   StrCmp $0 "" +2
     Exec '"$INSTDIR\psrpt-host.exe" run'
 SectionEnd
@@ -209,14 +216,15 @@ Section "Uninstall"
 
   SetShellVarContext current
   Delete "$SMPROGRAMS\${APP}.lnk"
+  Delete "$SMPROGRAMS\${OLD}.lnk"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
   ; Starting with the computer (Settings, General) ends with the app
-  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "PSRemotePlayTogether"
-  ; So does a game computer's service (psrpt-host install); its paired apps stay in %APPDATA%
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${OLD}"
+  ; So does a game computer's service (controltogether-host install); its paired apps stay in %APPDATA%
   IfFileExists "$INSTDIR\psrpt-host.exe" 0 +3
     ExecWait '"$INSTDIR\psrpt-host.exe" stop'
     Sleep 500
-  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "PSRemotePlayTogether game computer"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${OLD} game computer"
 
   ; The app's folder, and only if the app is in it. Settings, invites and logs are not in
   ; here and stay: installing again finds them.

@@ -97,7 +97,7 @@ Pane {
         {
             root.initialAsk = true;
             if(Chiaki.settings.addSteamShortcutAsk && (typeof Chiaki.createSteamShortcut === "function"))
-                root.showRemindDialog(qsTr("Add it to Steam?"), qsTr("A non-Steam game for PSRemotePlayTogether with the official artwork and controller layout: a new one, or an existing one updated."),
+                root.showRemindDialog(qsTr("Add it to Steam?"), qsTr("A non-Steam game for ControlTogether with the official artwork and controller layout: a new one, or an existing one updated."),
                     false, () => root.showSteamShortcutDialog(true),
                     { kicker: qsTr("Steam"), icon: "gamepad", yes: qsTr("Set it up"), later: qsTr("Later: the Steam button on the start page, or L3 there.") });
             else if(Chiaki.settings.remotePlayAsk)
@@ -118,7 +118,7 @@ Pane {
     Keys.onYesPressed: if (hostsView.currentItem) hostsView.currentItem.wakeUpHost()
     Keys.onNoPressed: if (hostsView.currentItem) hostsView.currentItem.deleteHost()
     Keys.onEscapePressed: root.showConfirmDialog(qsTr("Quit the app?"), "", () => Qt.quit(), null,
-        { kind: "neutral", icon: "power", kicker: qsTr("PSRemotePlayTogether"), yes: qsTr("Quit"), no: qsTr("Stay"), size: "small" })
+        { kind: "neutral", icon: "power", kicker: qsTr("ControlTogether"), yes: qsTr("Quit"), no: qsTr("Stay"), size: "small" })
     Keys.onPressed: (event) => {
         if (event.modifiers)
             return;
@@ -513,19 +513,25 @@ Pane {
                 spacing: 8
 
                 Rectangle {
+                    id: tpDot
+                    // Pulsing in two calm steps, not a fade: any running animation has Qt Quick draw
+                    // the whole window at the screen's rate, which cost about a fifth of a CPU on the
+                    // idle start page (measured on a Mac, 0.8.3). A step is one frame each time.
+                    property bool lit: true
                     anchors.verticalCenter: parent.verticalCenter
                     visible: tp.dot
                     width: 8
                     height: 8
                     radius: 4
                     color: tp.tint
+                    opacity: tp.pulse && !lit ? 0.35 : 1
 
-                    SequentialAnimation on opacity {
-                        running: tp.pulse
-                        loops: Animation.Infinite
-                        alwaysRunToEnd: true
-                        NumberAnimation { to: 0.3; duration: 900 }
-                        NumberAnimation { to: 1.0; duration: 900 }
+                    Timer {
+                        interval: 900
+                        repeat: true
+                        running: tp.pulse && tpDot.visible && tp.visible
+                        onTriggered: tpDot.lit = !tpDot.lit
+                        onRunningChanged: if (!running) tpDot.lit = true
                     }
                 }
 
@@ -612,11 +618,11 @@ Pane {
                 spacing: 1
 
                 C.GradientText {
-                    text: "PSRemotePlayTogether"
+                    text: "ControlTogether"
                     font.pixelSize: 19
                     font.weight: Font.ExtraBold
-                    from: "#a77bff"
-                    to: C.Theme.brandTo
+                    from: C.Theme.nameFrom
+                    to: C.Theme.nameTo
                 }
 
                 Label {
@@ -1199,7 +1205,7 @@ Pane {
                                 font.pixelSize: 13
                                 lineHeight: 1.15
                                 color: "#e3d6b4"
-                                text: qsTr("Waking and playing need it. Switch on PSRemotePlayTogether under Local Network in the macOS settings (if it is on, switch it off and on: macOS asks again after every update), allow it in a firewall such as LuLu, then start the app again.")
+                                text: qsTr("Waking and playing need it. Switch on ControlTogether under Local Network in the macOS settings (if it is on, switch it off and on: macOS asks again after every update), allow it in a firewall such as LuLu, then start the app again.")
                             }
                         }
 
@@ -1332,7 +1338,7 @@ Pane {
                                     font.pixelSize: 15
                                     font.weight: Font.ExtraBold
                                     color: C.Theme.text
-                                    text: qsTr("%1 has PSRemotePlayTogether open").arg(openAppCard.modelData.name || openAppCard.modelData.address)
+                                    text: qsTr("%1 has ControlTogether open").arg(openAppCard.modelData.name || openAppCard.modelData.address)
                                 }
 
                                 Label {
@@ -1383,7 +1389,7 @@ Pane {
                             readonly property bool on: modelData.state === "ready"
                             readonly property bool resting: modelData.state === "standby"
                             readonly property bool psn: !!modelData.duid
-                            /** A game computer (docs/game-computer.md): a computer with psrpt-host, paired instead of registered. */
+                            /** A game computer (docs/game-computer.md): a computer with controltogether-host, paired instead of registered. */
                             readonly property bool isGameComputer: !!modelData.gameComputer
                             readonly property bool busy: modelData.state === "busy"
                             /** A game computer older than this app (docs/game-computer.md): Update asks it, or says how. */
@@ -1582,7 +1588,7 @@ Pane {
                                                   : (modelData.registered ? qsTr("Registered") : qsTr("Not registered yet"))
                                         }
 
-                                        // Its psrpt-host is older than this app
+                                        // Its controltogether-host is older than this app
                                         C.Badge {
                                             visible: delegate.outdated
                                             dot: true
@@ -1729,8 +1735,20 @@ Pane {
                 // Shown while there is no console in the list yet
                 C.Card {
                     Layout.fillWidth: true
+                    id: emptyCard
                     visible: consolePane.shownConsoles === 0
                     implicitHeight: emptyColumn.implicitHeight + 48
+
+                    // The spinner turns for the first seconds of looking only: while it turns the
+                    // whole window is drawn every frame (see the search pill's dot), and with no
+                    // console at all, as for a game on this computer, it would turn for good
+                    property bool lookedLong: false
+                    onVisibleChanged: if (!visible) lookedLong = false
+                    Timer {
+                        interval: 20000
+                        running: emptyCard.visible && Chiaki.discoveryEnabled && !emptyCard.lookedLong
+                        onTriggered: emptyCard.lookedLong = true
+                    }
 
                     ColumnLayout {
                         id: emptyColumn
@@ -1749,7 +1767,7 @@ Pane {
                             C.Spinner {
                                 size: 26
                                 lineWidth: 3
-                                visible: Chiaki.discoveryEnabled
+                                visible: Chiaki.discoveryEnabled && !emptyCard.lookedLong
                             }
 
                             Label {
@@ -1767,7 +1785,7 @@ Pane {
                             wrapMode: Text.WordWrap
                             font.pixelSize: 14
                             color: C.Theme.textSoft
-                            text: qsTr("Switch your PS5 or PS4 on (rest mode is fine) and make sure it is on the same network as this computer. It shows up here by itself, and so does a computer with psrpt-host (a game computer). Somewhere else? Add it by its address.")
+                            text: qsTr("Switch your PS5 or PS4 on (rest mode is fine) and make sure it is on the same network as this computer. It shows up here by itself, and so does a computer with controltogether-host (a game computer). Somewhere else? Add it by its address.")
                         }
 
                         Flow {

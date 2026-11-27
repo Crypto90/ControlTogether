@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
-// psrpt-relay: the relay a PSRemotePlayTogether host can run on a server of its
+// controltogether-relay: the relay a ControlTogether host can run on a server of its
 // own, for when the upload at home cannot carry the session to every guest
 // (coplay/include/coplay/relay.h, docs/relay.md).
 //
@@ -76,19 +76,19 @@ static void Log(const std::string &line)
 static void Usage()
 {
 	std::printf(
-		"psrpt-relay %s: the relay for PSRemotePlayTogether hosts.\n"
+		"controltogether-relay %s: the relay for ControlTogether hosts.\n"
 		"\n"
 		"A host whose upload cannot carry the session to every guest sends it once to\n"
 		"this relay, which serves all guests, in the app and in a web browser alike.\n"
 		"It serves many hosts at once, each with a session of its own.\n"
 		"\n"
-		"Usage: psrpt-relay [options]                run the relay\n"
-		"       psrpt-relay key add LABEL [--expires YYYY-MM-DD | --days N]\n"
-		"                                            make an access key, print its link\n"
-		"       psrpt-relay key list                 the keys: label, expiry, last use, usage\n"
-		"       psrpt-relay key revoke LABEL         take back the keys with this label\n"
-		"       psrpt-relay key revoke ID            take back the signed supporter key with this id\n"
-		"       psrpt-relay link                     print the relay's link (without a key)\n"
+		"Usage: controltogether-relay [options]           run the relay\n"
+		"       controltogether-relay key add LABEL [--expires YYYY-MM-DD | --days N]\n"
+		"                                                 make an access key, print its link\n"
+		"       controltogether-relay key list            the keys: label, expiry, last use, usage\n"
+		"       controltogether-relay key revoke LABEL    take back the keys with this label\n"
+		"       controltogether-relay key revoke ID       take back the signed supporter key with this id\n"
+		"       controltogether-relay link                print the relay's link (without a key)\n"
 		"\n"
 		"  --port N            UDP port for the hosts and for guests in the app (default %u)\n"
 		"  --web-port N        UDP port for guests in a web browser (default: the next one;\n"
@@ -97,7 +97,8 @@ static void Usage()
 		"                      (default: this machine's address on the internet, as a STUN\n"
 		"                      server sees it)\n"
 		"  --data DIR          where its identity, access keys and their usage are kept\n"
-		"                      (default: $PSRPT_RELAY_DATA, else %s)\n"
+		"                      (default: $PSRPT_RELAY_DATA, else %s,\n"
+		"                      or %s where a relay from before 0.9.0 keeps them)\n"
 		"  --open              every host that has the relay's link, without an access key\n"
 		"  --supporter-key KEY also hosts with a signed supporter key of the project: KEY is\n"
 		"                      the project's public key (default: $PSRPT_SUPPORTER_PUBKEY)\n"
@@ -116,16 +117,22 @@ static void Usage()
 		"project's shared list is fetched there. A running relay reads keys.txt and both\n"
 		"lists again within seconds.\n"
 		"\n"
-		"See https://github.com/Crypto90/PSRemotePlayTogether/blob/main/docs/relay.md\n",
+		"See https://github.com/Crypto90/ControlTogether/blob/main/docs/relay.md\n",
 		PSRPT_RELAY_VERSION, static_cast<unsigned>(kDefaultPort),
 #ifdef _WIN32
-		"%APPDATA%\\psrpt-relay"
+		"%APPDATA%\\controltogether-relay", "%APPDATA%\\psrpt-relay"
 #else
-		"~/.config/psrpt-relay"
+		"~/.config/controltogether-relay", "~/.config/psrpt-relay"
 #endif
 	);
 }
 
+/**
+ * Where it keeps its identity and keys without --data: $PSRPT_RELAY_DATA, else a folder of its
+ * name in the user's configuration folder. Before 0.9.0 the relay was called psrpt-relay, and so
+ * was that folder: while there is one of that name and none of the new, that one stays in use,
+ * so that a relay of then keeps its identity (every link made with it) and its keys.
+ */
 static fs::path DefaultDataDir()
 {
 	if(const char *env = std::getenv("PSRPT_RELAY_DATA"))
@@ -133,20 +140,26 @@ static fs::path DefaultDataDir()
 		if(*env)
 			return fs::path(env);
 	}
+	fs::path base;
 #ifdef _WIN32
 	if(const char *appdata = std::getenv("APPDATA"))
-		return fs::path(appdata) / "psrpt-relay";
-	return fs::path("psrpt-relay");
+		base = fs::path(appdata);
+	// Without one: next to where it runs
+	const std::string dot;
 #else
-	if(const char *xdg = std::getenv("XDG_CONFIG_HOME"))
-	{
-		if(*xdg)
-			return fs::path(xdg) / "psrpt-relay";
-	}
-	if(const char *home = std::getenv("HOME"))
-		return fs::path(home) / ".config" / "psrpt-relay";
-	return fs::path(".psrpt-relay");
+	if(const char *xdg = std::getenv("XDG_CONFIG_HOME"); xdg && *xdg)
+		base = fs::path(xdg);
+	else if(const char *home = std::getenv("HOME"))
+		base = fs::path(home) / ".config";
+	// Without a home: hidden, next to where it runs
+	const std::string dot = base.empty() ? "." : "";
 #endif
+	const fs::path now = base / (dot + "controltogether-relay");
+	const fs::path before = base / (dot + "psrpt-relay");
+	std::error_code ec;
+	if(!fs::exists(now, ec) && fs::is_directory(before, ec))
+		return before;
+	return now;
 }
 
 /**
@@ -279,7 +292,7 @@ struct KeptKey
 static const char kKeysHeader[] =
 	"# The access keys of this relay, one per line: its hash (the key itself is shown once, when it is\n"
 	"# made), when it was added, when it runs out (or -), whom it is for. Made, listed and taken back\n"
-	"# with \"psrpt-relay key add/list/revoke\"; a running relay reads this file again within seconds.\n";
+	"# with \"controltogether-relay key add/list/revoke\"; a running relay reads this file again within seconds.\n";
 
 /** keys.txt. A line may also hold a key as it is (written by hand): it is kept as its hash. */
 static std::vector<KeptKey> ReadKeys(const fs::path &file, std::vector<std::string> *problems = nullptr)
@@ -469,12 +482,12 @@ static std::vector<std::string> AllRevoked(const std::vector<std::string> &own, 
 
 static const char kRevokedHeader[] =
 	"# Signed supporter keys taken back, by id (16 hex digits), one per line; anything after the id\n"
-	"# is a note. Written by \"psrpt-relay key revoke ID\" or by hand; a running relay reads this file\n"
+	"# is a note. Written by \"controltogether-relay key revoke ID\" or by hand; a running relay reads this file\n"
 	"# again within seconds and ends the session that uses one of them.\n";
 
 static bool WriteUsage(const fs::path &file, const std::map<std::string, RelayKeyUsage> &usage, uint64_t share)
 {
-	std::string text = "# What the sessions of each access key used, written by psrpt-relay while it runs: in all, and\n"
+	std::string text = "# What the sessions of each access key used, written by controltogether-relay while it runs: in all, and\n"
 		"# bytes to the guests in the calendar month (UTC) named, which the share per key counts.\n";
 	if(share)
 		text += "share month_to_guests=" + std::to_string(static_cast<unsigned long long>(share)) + "\n";
@@ -613,7 +626,7 @@ int main(int argc, char **argv)
 		}
 		else if(a == "--version")
 		{
-			std::printf("psrpt-relay %s (co-play protocol %u, relay protocol %u)\n", PSRPT_RELAY_VERSION,
+			std::printf("controltogether-relay %s (co-play protocol %u, relay protocol %u)\n", PSRPT_RELAY_VERSION,
 				static_cast<unsigned>(kProtocolVersion), static_cast<unsigned>(kRelayVersion));
 			return 0;
 		}
@@ -839,7 +852,7 @@ int main(int argc, char **argv)
 		if(!taken)
 		{
 			std::fprintf(stderr, "No access key with that label in %s, and no id of a supporter key (16 hex\n"
-				"digits; psrpt-relay key list).\n", keys_file.string().c_str());
+				"digits; controltogether-relay key list).\n", keys_file.string().c_str());
 			return 1;
 		}
 		if(!WriteKeys(keys_file, left))
@@ -1058,24 +1071,24 @@ int main(int argc, char **argv)
 	// For the commands that print links later: where this relay is reached (no key in it)
 	WritePrivateFile(link_file, link_with(std::string()) + "\n");
 
-	std::printf("psrpt-relay %s (co-play protocol %u)\n\n", PSRPT_RELAY_VERSION, static_cast<unsigned>(kProtocolVersion));
+	std::printf("controltogether-relay %s (co-play protocol %u)\n\n", PSRPT_RELAY_VERSION, static_cast<unsigned>(kProtocolVersion));
 	if(open)
 		std::printf("This relay takes every host that has its link. Paste it into the app\n"
 			"(Host a session, Relay, Your own relay):\n\n    %s\n\n", link_with(std::string()).c_str());
 	else if(!first_key.empty())
 		std::printf("%s Paste its link into the app (Host a session, Relay, Your own relay). Only hosts\n"
 			"with an access key get in; this link has the first one, shown only now:\n\n    %s\n\n"
-			"More keys: psrpt-relay key add LABEL\n\n", made ? "A new relay." : "This relay.", link_with(first_key).c_str());
+			"More keys: controltogether-relay key add LABEL\n\n", made ? "A new relay." : "This relay.", link_with(first_key).c_str());
 	else
-		std::printf("This relay takes hosts with one of its %zu access keys (psrpt-relay key list; a new one:\n"
-			"psrpt-relay key add LABEL). Its link, without a key:\n\n    %s\n\n", kept.size(), link_with(std::string()).c_str());
+		std::printf("This relay takes hosts with one of its %zu access keys (controltogether-relay key list; a new one:\n"
+			"controltogether-relay key add LABEL). Its link, without a key:\n\n    %s\n\n", kept.size(), link_with(std::string()).c_str());
 	if(takes_supporter_keys && !open)
 		std::printf("It also takes hosts with a signed supporter key of the project (%zu revoked: %s,\n"
 			"and %s, the project's list where it is fetched).\n\n", config.revoked_supporter_ids.size(),
 			revoked_file.string().c_str(), shared_revoked_file.string().c_str());
 	if(key_month_bytes && !open)
 		std::printf("Each access key may send %llu GB a month (UTC) to its guests; then it gets no relay\n"
-			"until the 1st (psrpt-relay key list shows the use).\n\n", static_cast<unsigned long long>(key_month_bytes / 1000000000ULL));
+			"until the 1st (controltogether-relay key list shows the use).\n\n", static_cast<unsigned long long>(key_month_bytes / 1000000000ULL));
 	if(guessed)
 		std::printf("This machine's address on the internet could not be found out; the link names\n"
 			"%s. If hosts and guests reach this relay under another name or address,\n"

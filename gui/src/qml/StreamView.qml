@@ -1111,7 +1111,7 @@ Item {
                 }
 
                 Label {
-                    text: qsTr("PSRemotePlayTogether %1 is out").arg(updateBanner.version)
+                    text: qsTr("ControlTogether %1 is out").arg(updateBanner.version)
                     color: "white"
                     font.pixelSize: 14
                     font.bold: true

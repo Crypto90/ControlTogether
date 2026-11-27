@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 
 import { base64UrlDecode, base64UrlEncode } from '../../web/js/bytes.js';
 import { NAME_MAX, cleanName, parseInvite } from '../../web/js/meet.js';
+import { withOldScheme } from '../../web/js/scheme.js';
 
 const KEY = base64UrlEncode(new Uint8Array(16).map((_, i) => i + 1));
 
@@ -26,6 +27,19 @@ test('a link without a name reads as before', () => {
   const invite = parseInvite(`https://e.org/#${KEY}?meet=meet.example.org/m.php&stun=off`);
   assert.equal(invite.meetUrl, 'https://meet.example.org/m.php');
   assert.equal(invite.stun, 'off');
+});
+
+test('controltogether://, the scheme since 0.9.0, reads as psrpt://', () => {
+  for (const text of [`controltogether://-/${KEY}`, `  controltogether://203.0.113.7:9410/${KEY}?n=Ann `, `https://e.org/#controltogether://-/${KEY}`,
+    `https://e.org/#${encodeURIComponent(`controltogether://-/${KEY}`)}`]) {
+    const invite = parseInvite(text);
+    assert.ok(invite, text);
+    assert.equal(base64UrlEncode(invite.secret), KEY);
+  }
+  assert.equal(withOldScheme('controltogether://a/b'), 'psrpt://a/b');
+  assert.equal(withOldScheme('see "controltogether://a/b" and (controltogether-relay://r:1/x)'), 'see "psrpt://a/b" and (psrpt-relay://r:1/x)');
+  assert.equal(withOldScheme('abcontroltogether://a/b'), 'abcontroltogether://a/b');
+  assert.equal(withOldScheme('psrpt://controltogether://'), 'psrpt://controltogether://');
 });
 
 test('the host\'s name and console are read after a "?" or a "&", beside the meeting point', () => {

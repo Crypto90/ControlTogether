@@ -24,8 +24,12 @@
 #include <QUrl>
 #include <QVersionNumber>
 
-static const QString kReleasesPage = QStringLiteral("https://github.com/Crypto90/PSRemotePlayTogether/releases");
-static const QString kLatestRelease = QStringLiteral("https://api.github.com/repos/Crypto90/PSRemotePlayTogether/releases/latest");
+static const QString kReleasesPage = QStringLiteral("https://github.com/Crypto90/ControlTogether/releases");
+static const QString kLatestRelease = QStringLiteral("https://api.github.com/repos/Crypto90/ControlTogether/releases/latest");
+// The same under the project's name before 0.9.0: its releases stay there until the repository
+// takes the new name (the last step of the rename), and GitHub sends the old addresses on after it
+static const QString kOldReleasesPage = QStringLiteral("https://github.com/Crypto90/PSRemotePlayTogether/releases");
+static const QString kOldLatestRelease = QStringLiteral("https://api.github.com/repos/Crypto90/PSRemotePlayTogether/releases/latest");
 
 void QmlBackend::checkForUpdate()
 {
@@ -33,11 +37,15 @@ void QmlBackend::checkForUpdate()
         return;
 
     // PSRPT_UPDATE_CHECK_URL: another address that answers like GitHub's "latest release", for trying this out
-    const QString address = qEnvironmentVariable("PSRPT_UPDATE_CHECK_URL", kLatestRelease);
+    checkForUpdateAt(qEnvironmentVariable("PSRPT_UPDATE_CHECK_URL", kLatestRelease));
+}
+
+void QmlBackend::checkForUpdateAt(const QString &address)
+{
     QNetworkRequest request{QUrl(address)};
     request.setRawHeader("Accept", "application/vnd.github+json");
     request.setHeader(QNetworkRequest::UserAgentHeader,
-                      QStringLiteral("PSRemotePlayTogether/%1").arg(QCoreApplication::applicationVersion()));
+                      QStringLiteral("ControlTogether/%1").arg(QCoreApplication::applicationVersion()));
     request.setTransferTimeout(10000);
 
     auto network = new QNetworkAccessManager(this);
@@ -46,6 +54,11 @@ void QmlBackend::checkForUpdate()
         reply->deleteLater();
         network->deleteLater();
         if (reply->error() != QNetworkReply::NoError) {
+            // The repository under the project's new name has no release yet: they are still under the old name
+            if (address == kLatestRelease && reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 404) {
+                checkForUpdateAt(kOldLatestRelease);
+                return;
+            }
             // No connection, or no release yet: nothing to tell the user
             qCInfo(chiakiGui) << "Update check: no answer," << reply->errorString();
             return;
@@ -74,7 +87,7 @@ void QmlBackend::checkForUpdate()
         update_version = latest.toString();
         // Only ever a page of the project's own releases: the answer is not trusted with more
         const QString page = release.value("html_url").toString();
-        update_url = page.startsWith(kReleasesPage + '/') ? page : kReleasesPage;
+        update_url = page.startsWith(kReleasesPage + '/') || page.startsWith(kOldReleasesPage + '/') ? page : kReleasesPage;
         // Its files and its notes, for updating from inside the app. Asked of a server on this
         // computer for trying it out, files from that server are followed too, and from no other:
         // the variable cannot point the app at files somewhere else

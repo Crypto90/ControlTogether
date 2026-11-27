@@ -149,7 +149,7 @@ test('a browser in a friend\'s session: its status, and the session for the join
 });
 
 test('the backup: its file name and its passphrase', () => {
-  assert.equal(V.backupFileName(new Date(2026, 10, 3)), 'PSRemotePlayTogether friends 2026-11-03.psrpt-backup');
+  assert.equal(V.backupFileName(new Date(2026, 10, 3)), 'ControlTogether friends 2026-11-03.psrpt-backup');
   assert.equal(V.passphraseProblem('save', 'short', 'short'), 'The passphrase needs at least 8 characters.');
   assert.equal(V.passphraseProblem('save', 'long enough', 'long enougH'), 'The two passphrases are not the same.');
   assert.equal(V.passphraseProblem('save', 'long enough', 'long enough'), '');

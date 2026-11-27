@@ -9,13 +9,17 @@
 namespace appupdate
 {
 
-const char *const kReleaseFiles = "https://github.com/Crypto90/PSRemotePlayTogether/releases/download/";
+const char *const kReleaseFiles = "https://github.com/Crypto90/ControlTogether/releases/download/";
+// Where the project's files were before its rename to ControlTogether (0.9.0): GitHub sends what
+// was there on to the new place, so a link of the old kind may still come
+const char *const kOldReleaseFiles = "https://github.com/Crypto90/PSRemotePlayTogether/releases/download/";
 
 const char *const kSwapPid = "PSRPT_UPDATE_PID";
 const char *const kSwapApp = "PSRPT_UPDATE_APP";
 const char *const kSwapNew = "PSRPT_UPDATE_NEW";
 const char *const kSwapStage = "PSRPT_UPDATE_STAGE";
 const char *const kSwapExe = "PSRPT_UPDATE_EXE";
+const char *const kSwapWas = "PSRPT_UPDATE_WAS";
 
 namespace
 {
@@ -147,7 +151,7 @@ std::string AssetName(const std::string &version, const std::string &system, con
 		if(!std::isdigit(static_cast<unsigned char>(c)) && c != '.')
 			return std::string();
 	}
-	const std::string start = "PSRemotePlayTogether-" + version + "-";
+	const std::string start = "ControlTogether-" + version + "-";
 	if(system == "macos")
 		return cpu == "arm64" ? start + "macos-arm64.dmg" : std::string();
 	if(system == "windows")
@@ -177,6 +181,8 @@ bool TrustedUrl(const std::string &url, const std::string &also)
 	};
 	if(StartsWith(url, kReleaseFiles))
 		return plain(url.substr(std::strlen(kReleaseFiles)));
+	if(StartsWith(url, kOldReleaseFiles))
+		return plain(url.substr(std::strlen(kOldReleaseFiles)));
 	if(!also.empty() && StartsWith(url, also))
 		return plain(url.substr(also.size()));
 	return false;
@@ -232,7 +238,8 @@ std::string AppImageSwapScript()
 		"while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done",
 		"if [ -n \"$3\" ]; then rm -f \"$3\"; fi",
 		// A game computer's service started from the old AppImage moves to the new one: its unit
-		// says the new file, and it starts anew from it (not while an app plays on it)
+		// says the new file, and it starts anew from it (not while an app plays on it). With the
+		// command's name of before 0.9.0, which every AppImage of the app takes since 0.8.0
 		"if [ \"$4\" = 1 ]; then \"$2\" psrpt-host install >/dev/null 2>&1 || true; fi",
 		"exec \"$2\"",
 	};
@@ -332,10 +339,11 @@ std::string HostAssetName(const std::string &version, const std::string &cpu)
 {
 	if(version.empty() || ReleaseVersion(version) != version)
 		return std::string();
+	// (psrpt-host-<version>-… before 0.9.0: releases have those too, for the game computers of then)
 	if(cpu == "x86_64")
-		return "psrpt-host-" + version + "-linux-x86_64.AppImage";
+		return "controltogether-host-" + version + "-linux-x86_64.AppImage";
 	if(cpu == "arm64")
-		return "psrpt-host-" + version + "-linux-aarch64.AppImage";
+		return "controltogether-host-" + version + "-linux-aarch64.AppImage";
 	return std::string();
 }
 
@@ -411,9 +419,15 @@ bool StaleAppUnit(const std::string &unit, const std::string &running_appimage, 
 		return false;
 	// Only one of the app's own AppImages, as the releases name them: anything else is the user's
 	const std::string name = FileName(program);
-	const std::string start = "PSRemotePlayTogether-", end = ".AppImage";
-	return name.size() > start.size() + end.size() && StartsWith(name, start)
-		&& name.compare(name.size() - end.size(), end.size(), end) == 0;
+	// (named PSRemotePlayTogether-… before 0.9.0)
+	const std::string end = ".AppImage";
+	for(const std::string start : { std::string("ControlTogether-"), std::string("PSRemotePlayTogether-") })
+	{
+		if(name.size() > start.size() + end.size() && StartsWith(name, start)
+			&& name.compare(name.size() - end.size(), end.size(), end) == 0)
+			return true;
+	}
+	return false;
 }
 
 std::string WindowsSwapScript()
@@ -429,6 +443,8 @@ std::string WindowsSwapScript()
 		"setlocal DisableDelayedExpansion EnableExtensions",
 		"if \"%PSRPT_UPDATE_EXE%\"==\"\" goto end",
 		"if \"%PSRPT_UPDATE_APP%\"==\"\" goto end",
+		// The program of the app that runs now, if the new one's has another name (0.9.0 renamed the project)
+		"if \"%PSRPT_UPDATE_WAS%\"==\"\" set \"PSRPT_UPDATE_WAS=%PSRPT_UPDATE_EXE%\"",
 		"set \"PSRPT_UPDATE_OLD=%PSRPT_UPDATE_APP%.old\"",
 		// Windows' own tools, whatever else of those names is around
 		"set \"PSRPT_UPDATE_SYS=%SystemRoot%\\System32\"",
@@ -445,8 +461,9 @@ std::string WindowsSwapScript()
 		"\"%PSRPT_UPDATE_SYS%\\ping.exe\" -n 2 127.0.0.1 >nul",
 		"goto wait",
 		":gone",
-		// A game computer's service (psrpt-host, docs/game-computer.md) runs from the app's folder
-		// and holds it: it stops for the swap and starts again after it
+		// A game computer's service (controltogether-host, docs/game-computer.md) runs from the app's folder
+		// and holds it: it stops for the swap and starts again after it. Its file keeps the name
+		// psrpt-host.exe of before 0.9.0: apps of then stop and start it by that name
 		"set PSRPT_UPDATE_HOST=0",
 		"\"%PSRPT_UPDATE_SYS%\\taskkill.exe\" /F /IM psrpt-host.exe >nul 2>&1",
 		"if not errorlevel 1 set PSRPT_UPDATE_HOST=1",
@@ -474,7 +491,7 @@ std::string WindowsSwapScript()
 		// It could not take its place: the old one back
 		":back",
 		"move \"%PSRPT_UPDATE_OLD%\" \"%PSRPT_UPDATE_APP%\" >nul 2>&1",
-		"if exist \"%PSRPT_UPDATE_APP%\\%PSRPT_UPDATE_EXE%\" goto failed",
+		"if exist \"%PSRPT_UPDATE_APP%\\%PSRPT_UPDATE_WAS%\" goto failed",
 		"\"%PSRPT_UPDATE_SYS%\\ping.exe\" -n 3 127.0.0.1 >nul",
 		"move \"%PSRPT_UPDATE_OLD%\" \"%PSRPT_UPDATE_APP%\" >nul 2>&1",
 		"goto failed",
@@ -486,7 +503,7 @@ std::string WindowsSwapScript()
 		"goto end",
 		":failed",
 		"rmdir /s /q \"%PSRPT_UPDATE_STAGE%\" >nul 2>&1",
-		"if exist \"%PSRPT_UPDATE_APP%\\%PSRPT_UPDATE_EXE%\" start \"\" /d \"%PSRPT_UPDATE_APP%\" \"%PSRPT_UPDATE_APP%\\%PSRPT_UPDATE_EXE%\"",
+		"if exist \"%PSRPT_UPDATE_APP%\\%PSRPT_UPDATE_WAS%\" start \"\" /d \"%PSRPT_UPDATE_APP%\" \"%PSRPT_UPDATE_APP%\\%PSRPT_UPDATE_WAS%\"",
 		"if \"%PSRPT_UPDATE_HOST%\"==\"1\" if exist \"%PSRPT_UPDATE_APP%\\psrpt-host.exe\" start \"\" /d \"%PSRPT_UPDATE_APP%\" \"%PSRPT_UPDATE_APP%\\psrpt-host.exe\" run",
 		"goto end",
 		":giveup",

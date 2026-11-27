@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="-44.75 -44.75 1113.5 1113.5">
-  <!-- PSRemotePlayTogether app icon: two players, linked, on one controller. -->
+  <!-- ControlTogether app icon: two players, linked, on one controller. -->
   <defs>
     <radialGradient id="space" cx="512" cy="360" r="720" gradientUnits="userSpaceOnUse">
       <stop offset="0" stop-color="#2b1a66"/>

@@ -4,6 +4,7 @@
 // (coplay/include/coplay/web.h and meet.h). The meeting point only passes the
 // notes on. It cannot read them, and nothing of a session goes through it.
 
+import { withOldScheme } from './scheme.js';
 import { Reader, Writer, base64UrlDecode, base64UrlEncode, hex } from './bytes.js';
 import { PROTOCOL_VERSION } from './proto.js';
 import { DEFAULT_MEET_URL } from './servers.js';
@@ -336,13 +337,14 @@ function takeHost(s) {
  * @returns {{secret: Uint8Array, meetUrl: string, stun: string, hostName: string, console: string}|null}
  */
 export function parseInvite(text, pageIsLocal = false) {
-  let s = (text || '').trim();
+  // "controltogether://" (since 0.9.0) as the "psrpt://" it stands for
+  let s = withOldScheme(text || '').trim();
   // The whole link a friend sent ("https://…/#KEY?meet=…"): what stands behind the "#"
   const hash = s.lastIndexOf('#');
   let host = { name: '', console: '' };
   if (hash >= 0) ({ rest: s, host } = takeHost(s.slice(hash + 1)));
   try {
-    s = decodeURIComponent(s);
+    s = withOldScheme(decodeURIComponent(s));
   } catch (e) {
     // taken as it is
   }

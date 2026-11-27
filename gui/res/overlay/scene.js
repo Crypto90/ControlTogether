@@ -59,8 +59,8 @@ function brand(big) {
   const b = el('div', big ? 'brand big' : 'brand');
   const img = el('img');
   img.src = '/scene/logo.svg';
-  img.alt = 'PSRemotePlayTogether';
-  b.append(img, el('span', '', 'PSRemotePlayTogether'));
+  img.alt = 'ControlTogether';
+  b.append(img, el('span', '', 'ControlTogether'));
   return b;
 }
 
@@ -167,7 +167,7 @@ function lobby(d) {
   const top = el('div', 'lobby-head');
   const img = el('img');
   img.src = '/scene/logo.svg';
-  img.alt = 'PSRemotePlayTogether';
+  img.alt = 'ControlTogether';
   img.style.cssText = 'width:56px;height:56px;border-radius:14px';
   const titles = el('div', 'titles');
   titles.append(el('div', 't', d.texts.lobby_title));

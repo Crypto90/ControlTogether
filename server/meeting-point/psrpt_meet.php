@@ -1,7 +1,7 @@
 <?php
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
-// PSRemotePlayTogether meeting point.
+// ControlTogether meeting point.
 //
 // Lets a friend join a host whose router has no forwarded port: host and guest
 // each leave a short note here that says under which addresses they can be
@@ -18,7 +18,7 @@
 // One file, no dependencies, PHP 7.4 or newer. README.md next to it says how to
 // install it and what to tell a reverse proxy. The protocol is described in
 // coplay/include/coplay/meet.h and docs/nat-traversal.md of the project:
-// https://github.com/Crypto90/PSRemotePlayTogether
+// https://github.com/Crypto90/ControlTogether
 //
 // Request (POST, form fields):
 //     v=1  room=<22 characters>  id=<16 hex digits>  role=h|g  note=<sealed note, or empty to remove it>
@@ -244,7 +244,7 @@ $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 if ($method !== 'POST') {
     // Somebody looking with a browser, or a monitoring check. Answered with 200 on
     // purpose: many reverse proxies ban an address after a number of 4xx answers.
-    psrpt_meet_answer(200, ['info PSRemotePlayTogether meeting point. Nothing to see here: the app talks to it.']);
+    psrpt_meet_answer(200, ['info ControlTogether meeting point. Nothing to see here: the app talks to it.']);
 }
 
 $version = $_POST['v'] ?? '';

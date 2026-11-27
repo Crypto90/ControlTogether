@@ -1,6 +1,6 @@
 #!/bin/bash
-# Builds the macOS release: a self-contained PSRemotePlayTogether.app in a .dmg,
-# dist/PSRemotePlayTogether-<version>-macos-<arch>.dmg
+# Builds the macOS release: a self-contained ControlTogether.app in a .dmg,
+# dist/ControlTogether-<version>-macos-<arch>.dmg
 #
 # The "macOS dmg" job of .github/workflows/build.yml runs this on GitHub's
 # macos-15 runners for every push and every release. To build on your own Mac:
@@ -25,7 +25,9 @@ VERSION="$(scripts/ci/version.sh)"
 ARCH="$(uname -m)"
 BP="$(brew --prefix)"
 BUILD_DIR="${BUILD_DIR:-build_release_macos}"
-APP_NAME=PSRemotePlayTogether
+APP_NAME=ControlTogether
+# The program inside keeps its old name: apps before 0.9.0 check for it when they update themselves
+PROGRAM=PSRemotePlayTogether
 MOLTENVK_VERSION=v1.4.2
 MOLTENVK_SHA256=f95765a6229cb7b915990a2890ce12ebe36a730b021545d3d52ae69ce4c4024e
 
@@ -103,7 +105,7 @@ STAGE="$BUILD_DIR/stage"
 APP="$STAGE/$APP_NAME.app"
 rm -rf "$STAGE"
 mkdir -p "$STAGE"
-cp -a "$BUILD_DIR/gui/$APP_NAME.app" "$APP"
+cp -a "$BUILD_DIR/gui/$PROGRAM.app" "$APP"
 # A game computer's service (docs/game-computer.md) next to the app, with the bundle's frameworks
 cp "$BUILD_DIR/gui/psrpt-host" "$APP/Contents/MacOS/psrpt-host"
 
@@ -152,14 +154,14 @@ fi
 # SDL2 here is sdl2-compat, which opens SDL3 by name at run time: nothing links
 # against SDL3, so macdeployqt doesn't see it. Put both next to the executable.
 MACOS_DIR="$APP/Contents/MacOS"
-SDL2_REF="$(otool -L "$MACOS_DIR/$APP_NAME" | awk '/libSDL2/ { print $1; exit }')"
+SDL2_REF="$(otool -L "$MACOS_DIR/$PROGRAM" | awk '/libSDL2/ { print $1; exit }')"
 cp -L "$BP/lib/libSDL3.dylib" "$MACOS_DIR/libSDL3.dylib"
 cp -L "$BP/lib/libSDL2-2.0.0.dylib" "$MACOS_DIR/libSDL2-2.0.0.dylib"
 chmod u+w "$MACOS_DIR/libSDL3.dylib" "$MACOS_DIR/libSDL2-2.0.0.dylib"
 install_name_tool -id @executable_path/libSDL3.dylib "$MACOS_DIR/libSDL3.dylib"
 install_name_tool -id @executable_path/libSDL2-2.0.0.dylib "$MACOS_DIR/libSDL2-2.0.0.dylib"
 if [ -n "$SDL2_REF" ]; then
-	install_name_tool -change "$SDL2_REF" @executable_path/libSDL2-2.0.0.dylib "$MACOS_DIR/$APP_NAME"
+	install_name_tool -change "$SDL2_REF" @executable_path/libSDL2-2.0.0.dylib "$MACOS_DIR/$PROGRAM"
 fi
 rm -f "$APP"/Contents/Frameworks/libSDL2*.dylib
 ln -sfn libvulkan.1.dylib "$APP/Contents/Frameworks/vulkan"
@@ -223,7 +225,7 @@ fi
 
 echo "== Checking that the packaged app starts"
 # "list" prints the registered consoles and exits; every bundled library has to load for that
-"$APP/Contents/MacOS/$APP_NAME" list
+"$APP/Contents/MacOS/$PROGRAM" list
 # The game computer's service: it starts and loads what it needs from the bundle
 PSRPT_HOST_DIR="$(mktemp -d)" "$APP/Contents/MacOS/psrpt-host" --version
 

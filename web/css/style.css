@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL */
 /*
- * PSRemotePlayTogether in a web browser. The same look as the app (gui/src/qml/controls/Theme.qml):
+ * ControlTogether in a web browser. The same look as the app (gui/src/qml/controls/Theme.qml):
  * calm dark cards, the gradient only for the name and the one step that starts something,
  * and a colour always means the same thing: purple goes on, green is on or lets in, amber
  * rests or waits, red leaves or removes, cyan is focus and how a room plays.
@@ -20,6 +20,9 @@
   /* The brand: the one main action per screen, and the name */
   --brand-from: #8c52ff;
   --brand-to: #f0469b;
+  /* The project's name next to its icon: from the purple player to the cyan one (Theme.qml nameFrom/nameTo) */
+  --name-from: #a77bff;
+  --name-to: #00f2ff;
   --button-from: #7a3cf5;
   --button-to: #c92d7b;
   --button: #7a3cf5;
@@ -128,6 +131,11 @@ h3 {
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+}
+.grad.name {
+  background: linear-gradient(90deg, var(--name-from), var(--name-to));
+  -webkit-background-clip: text;
+  background-clip: text;
 }
 
 .dim {

@@ -1,7 +1,7 @@
 <?php
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
-// PSRemotePlayTogether room links.
+// ControlTogether room links.
 //
 // A supporter's own address, such as https://play.gamernova.net/r/nico, that always leads
 // to the session they host right now, whatever invite it has (docs/supporters.md). The host's
@@ -15,7 +15,7 @@
 // file keeps the current invite and the link's name, no IP addresses, and writes no log.
 //
 // One file, no dependencies but PHP's sodium (PHP 7.4 or newer). README.md next to it says
-// how to install it. The project: https://github.com/Crypto90/PSRemotePlayTogether
+// how to install it. The project: https://github.com/Crypto90/ControlTogether
 //
 // Reading (GET):
 //     ?v=1&revoked=1
@@ -351,7 +351,8 @@ if ($taken || (!$mine && in_array($name, PSRPT_LINKS_RESERVED, true))) {
 }
 $invite = $_POST['invite'] ?? '';
 $web = $_POST['web'] ?? '';
-if (!is_string($invite) || !preg_match('/^psrpt:\/\/[!-~]{1,600}$/', $invite)
+// "controltogether://" is the project's scheme since 0.9.0 (apps from then read both; they write "psrpt://" for now)
+if (!is_string($invite) || !preg_match('/^(psrpt|controltogether):\/\/[!-~]{1,600}$/', $invite)
     || !is_string($web) || ($web !== '' && !preg_match('/^https:\/\/[!-~]{1,800}$/', $web))) {
     psrpt_links_answer(400, ['ok' => false, 'error' => 'malformed invite']);
 }

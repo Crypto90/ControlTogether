@@ -194,7 +194,7 @@ bool HostService::Start(QString *error)
 	};
 	config.on_pads = [this](const std::vector<coplay::PadState> &states) {
 		std::lock_guard<std::mutex> lock(pads_mutex);
-		// psrpt-host run --verbose: every player's buttons as they change, for finding faults
+		// controltogether-host run --verbose: every player's buttons as they change, for finding faults
 		if(verbose)
 		{
 			for(size_t i = 0; i < states.size() && i < logged_buttons.size(); i++)
@@ -249,7 +249,7 @@ bool HostService::Start(QString *error)
 	std::string err;
 	if(!server->Start(&err))
 	{
-		*error = QStringLiteral("Port %1 (UDP) is not free: %2. Another psrpt-host may run already.")
+		*error = QStringLiteral("Port %1 (UDP) is not free: %2. Another controltogether-host may run already.")
 			.arg(settings.port).arg(QString::fromStdString(err));
 		server.reset();
 		return false;
@@ -280,15 +280,15 @@ bool HostService::Start(QString *error)
 		update_timer.start(kFirstUpdateCheckMs);
 	}
 
-	Log(QStringLiteral("psrpt-host %1: \"%2\" (%3, %4), UDP port %5, %6 paired app(s). Pair an app: psrpt-host pair")
+	Log(QStringLiteral("controltogether-host %1: \"%2\" (%3, %4), UDP port %5, %6 paired app(s). Pair an app: controltogether-host pair")
 		.arg(QStringLiteral(PSRPT_VERSION), QString::fromStdString(info.name), QString::fromStdString(info.kind),
 			QString::fromStdString(info.system)).arg(server->Port()).arg(apps.size()));
 	const QString unsupported = PcSource::Unsupported();
 	if(!unsupported.isEmpty())
 		Log(QStringLiteral("Note: %1").arg(unsupported));
 	Log(own_appimage.isEmpty() ? QStringLiteral("Updates: %1").arg(HostUpdater::WhyNot())
-		: settings.updates ? QStringLiteral("Updates: it looks for a newer version every %1 hours and updates itself when nobody plays (psrpt-host set updates off).").arg(HostUpdater::kEveryHours)
-		: QStringLiteral("Updates: switched off (psrpt-host set updates on); psrpt-host update, or an app, still updates it."));
+		: settings.updates ? QStringLiteral("Updates: it looks for a newer version every %1 hours and updates itself when nobody plays (controltogether-host set updates off).").arg(HostUpdater::kEveryHours)
+		: QStringLiteral("Updates: switched off (controltogether-host set updates on); controltogether-host update, or an app, still updates it."));
 #ifdef __APPLE__
 	Log(QStringLiteral("Note: no controllers for the players on a Mac (macOS lets programs add game controllers only with a permission Apple gives out itself): they watch."));
 #else
@@ -330,7 +330,7 @@ void HostService::ReloadApps()
 		}
 		apps = now;
 	}
-	// Removed with `psrpt-host apps remove`: one that plays now stops at once
+	// Removed with `controltogether-host apps remove`: one that plays now stops at once
 	for(const coplay::GameComputerId &id : gone)
 	{
 		if(server)
@@ -602,7 +602,7 @@ void HostService::ShowPin(const QString &asking)
 	const int left = static_cast<int>(pin.expires - QDateTime::currentSecsSinceEpoch());
 	HostSystem::ShowPin(pin.pin, asking, left);
 	pin_shown = pin.pin;
-	Log(QStringLiteral("\"%1\" asks to pair: the PIN is on the screen (also: psrpt-host pair)").arg(asking));
+	Log(QStringLiteral("\"%1\" asks to pair: the PIN is on the screen (also: controltogether-host pair)").arg(asking));
 }
 
 void HostService::CheckPin()
@@ -628,7 +628,7 @@ void HostService::CheckUpdate(bool asked)
 	// Already in place: it starts anew as that version once nobody plays (CheckRestart)
 	if(!updater || updater->Working() || !updated_to.isEmpty())
 		return;
-	// Switched off: only when an app asks (or psrpt-host update, which does it itself)
+	// Switched off: only when an app asks (or controltogether-host update, which does it itself)
 	if(!asked && !store->LoadSettings().updates)
 		return;
 	if(Busy())
@@ -680,7 +680,7 @@ void HostService::CheckRestart()
 	{
 		// Started by hand: nothing would start it again
 		if(!told_replaced)
-			Log(QStringLiteral("Note: %1. Start psrpt-host again for the new version.").arg(why));
+			Log(QStringLiteral("Note: %1. Start controltogether-host again for the new version.").arg(why));
 		told_replaced = true;
 		return;
 	}

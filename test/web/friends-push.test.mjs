@@ -44,7 +44,7 @@ after(() => {
 // ------------------------------------------------------------------ the service worker
 
 const WORKER = fs.readFileSync(path.join(root, 'web', 'push-sw.js'), 'utf8');
-const SCOPE = 'https://example.org/PSRemotePlayTogether/';
+const SCOPE = 'https://example.org/ControlTogether/';
 const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 const FIREFOX = 'Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0';
 // A page on an iPhone's home screen says no "Safari"
@@ -159,7 +159,7 @@ test('the service worker: an empty push (an older friends server) says only that
   await dispatch(sw.listeners.push, { data: { json: () => { throw new SyntaxError('not JSON'); } } });
   assert.equal(sw.shown.length, 2);
   for (const n of sw.shown) {
-    assert.equal(n.title, 'PSRemotePlayTogether');
+    assert.equal(n.title, 'ControlTogether');
     assert.equal(n.options.body, 'Something new from your friends');
     // One at a time: a second push replaces the first
     assert.equal(n.options.tag, 'psrpt-friends');
@@ -195,10 +195,10 @@ test('the service worker: a push names who wrote and where, with the names the p
       'psrpt-chat-GroupGroupGroupGroupGA', 'GroupGroupGroupGroupGA', true],
     [{ k: 'r' }, 'Friend request', 'Somebody wants to be your friend.', 'psrpt-request', '', false],
     // Nobody this browser knows, somebody blocked, a group left or unknown: only that something is new
-    [{ k: 'm', f: 'StrangerStrangerStrngA' }, 'PSRemotePlayTogether', 'Something new from your friends', 'psrpt-friends', '', false],
-    [{ k: 'm', f: 'BlockedBlockedBlockedA' }, 'PSRemotePlayTogether', 'Something new from your friends', 'psrpt-friends', '', false],
-    [{ k: 'g', b: 'OldBoxOldBoxOldBoxOldA', f: 'MaraMaraMaraMaraMaraMA' }, 'PSRemotePlayTogether', 'Something new from your friends', 'psrpt-friends', '', false],
-    [{ k: 'x' }, 'PSRemotePlayTogether', 'Something new from your friends', 'psrpt-friends', '', false],
+    [{ k: 'm', f: 'StrangerStrangerStrngA' }, 'ControlTogether', 'Something new from your friends', 'psrpt-friends', '', false],
+    [{ k: 'm', f: 'BlockedBlockedBlockedA' }, 'ControlTogether', 'Something new from your friends', 'psrpt-friends', '', false],
+    [{ k: 'g', b: 'OldBoxOldBoxOldBoxOldA', f: 'MaraMaraMaraMaraMaraMA' }, 'ControlTogether', 'Something new from your friends', 'psrpt-friends', '', false],
+    [{ k: 'x' }, 'ControlTogether', 'Something new from your friends', 'psrpt-friends', '', false],
   ];
   for (const [note, title, body, tag, chat, silent] of cases) {
     sw.shown.length = 0;
@@ -215,7 +215,7 @@ test('the service worker: a push names who wrote and where, with the names the p
   // Friends switched off in this browser (no database): nothing named, and none made
   const none = loadWorker(CHROME, []);
   await dispatch(none.listeners.push, pushed({ k: 'm', f: 'MaraMaraMaraMaraMaraMA' }));
-  assert.equal(none.shown[0].title, 'PSRemotePlayTogether');
+  assert.equal(none.shown[0].title, 'ControlTogether');
   assert.deepEqual(none.db, ['aborted']);
 });
 

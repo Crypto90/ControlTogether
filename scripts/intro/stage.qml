@@ -122,7 +122,7 @@ Item {
 
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: "github.com/Crypto90/PSRemotePlayTogether"
+                text: "controltogether.com"
                 color: "#cdb6ff"
                 font.family: jakarta.font.family
                 font.pixelSize: root.upright ? 32 : 30

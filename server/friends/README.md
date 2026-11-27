@@ -49,7 +49,7 @@ this folder if you run that one, or want one of your own.
    folder outside the web root that the PHP user can write to.
 2. Open that address in a browser. It answers:
 
-       {"ok":true,"poll":30000,"info":"PSRemotePlayTogether friends server. Nothing to see here: the app talks to it."}
+       {"ok":true,"poll":30000,"info":"ControlTogether friends server. Nothing to see here: the app talks to it."}
 
 3. Optional: a cron job that runs `php psrpt_friends.php sweep` once an hour
    (with the same `PSRPT_FRIENDS_DIR`). The script also sweeps by itself now and
@@ -136,7 +136,7 @@ signed message is remembered for ten, a part of a link box is at most 256 KB,
   players can share one address.
 - **No bot challenge** (JavaScript, cookie or captcha) on this path: the clients
   are an app and a script on a page. The app sends
-  `User-Agent: PSRemotePlayTogether/<version>`.
+  `User-Agent: ControlTogether/<version>`.
 - **Status codes:** 400 only for malformed requests, which no app sends.
   Everything an honest app can run into (a clock that is off, a request sent
   twice, a full box, a limit per address) is answered with 200 and

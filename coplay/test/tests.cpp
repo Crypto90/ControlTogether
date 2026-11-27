@@ -618,6 +618,16 @@ TEST(invite_round_trip)
 	CHECK(DecodeInvite("psrpt://host.example/" + SecretToString(a.secret), b, &error));
 	CHECK(b.port == kDefaultPort);
 
+	// "controltogether://", the project's scheme since 0.9.0, reads as the "psrpt://" it stands for
+	CHECK(DecodeInvite("controltogether://host.example:12345/" + SecretToString(a.secret), b, &error));
+	CHECK(b.host == "host.example" && b.port == 12345 && b.secret == a.secret);
+	CHECK(DecodeInvite("  controltogether://-/" + SecretToString(a.secret) + "  ", b, &error) && b.secret == a.secret);
+	CHECK(WithOldScheme("controltogether://a/b") == "psrpt://a/b");
+	CHECK(WithOldScheme("see \"controltogether://a/b\" and (controltogether-relay://r:1/x)") == "see \"psrpt://a/b\" and (psrpt-relay://r:1/x)");
+	CHECK(WithOldScheme("abcontroltogether://a/b") == "abcontroltogether://a/b");
+	CHECK(WithOldScheme("psrpt://controltogether://") == "psrpt://controltogether://");
+	CHECK(WithOldScheme("https://e.org/#controltogether://-/k") == "https://e.org/#psrpt://-/k");
+
 	CHECK(!DecodeInvite("", b, &error));
 	CHECK(!error.empty());
 	CHECK(!DecodeInvite("http://host:1/" + SecretToString(a.secret), b, &error));
@@ -7232,6 +7242,8 @@ TEST(relay_link_round_trip)
 	// without a port it is the usual one; parts after "?" that this version does not know are skipped
 	const std::string id = RelayKeyToString(k.identity);
 	CHECK(DecodeRelayLink("psrpt-relay://relay.example.org/" + id + "?later=1", back, &error) && back.port == kDefaultPort && back.access.empty());
+	// "controltogether-relay://" since 0.9.0
+	CHECK(DecodeRelayLink("controltogether-relay://relay.example.org:9410/" + id, back, &error) && back.host == "relay.example.org" && back.port == 9410);
 
 	// what is no relay link is told apart
 	CHECK(!DecodeRelayLink("psrpt://203.0.113.7:9410/" + id, back, &error) && !error.empty());
@@ -9732,14 +9744,14 @@ TEST(gc_an_open_app_answers_the_search)
 	CHECK(found.size() == 1);
 	if(found.size() == 1)
 		CHECK(found[0].open_app && found[0].id == info.id && found[0].port == port && found[0].address == "127.0.0.1");
-	// psrpt-host of this computer asks for the port: given up at once, and nothing answers any more
+	// controltogether-host of this computer asks for the port: given up at once, and nothing answers any more
 	CHECK(AskOpenAppForPort(port, 1500));
 	CHECK(WaitFor([&] { return yielded == 1; }, 1000));
 	CHECK(!answerer.Running());
 	UdpSocket taken;
 	CHECK(taken.Bind(port, &error));
 	CHECK(FindGameComputers({ where }, 300).empty());
-	// While psrpt-host holds it, the app cannot take it
+	// While controltogether-host holds it, the app cannot take it
 	OpenAppAnswerer late;
 	CHECK(!late.Start(info, port, &error));
 	taken.Close();

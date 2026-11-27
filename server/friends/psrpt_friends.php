@@ -1,7 +1,7 @@
 <?php
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
-// PSRemotePlayTogether friends server.
+// ControlTogether friends server.
 //
 // Keeps what friends need to find and reach each other while no session runs:
 // every player's card (their public keys and devices), the prekeys that let a
@@ -19,7 +19,7 @@
 // One file, PHP 7.4 or newer with the openssl extension (curl is used for push
 // messages when it is there). README.md next to it says how to install it. The
 // protocol, with every operation: docs/friends-protocol.md of the project,
-// https://github.com/Crypto90/PSRemotePlayTogether
+// https://github.com/Crypto90/ControlTogether
 //
 // Request (POST, form fields): op=<operation> and what the operation needs.
 // Answer (application/json):
@@ -142,7 +142,7 @@ const PSRPT_FRIENDS_REPORTS_PER_HOUR = 5;
  */
 const PSRPT_FRIENDS_PUSH_HOSTS = 'fcm.googleapis.com,updates.push.services.mozilla.com,*.push.services.mozilla.com,*.notify.windows.com,web.push.apple.com,*.push.apple.com';
 /** Who runs this server, for the push services (the "sub" of a push message): an https: or mailto: address. */
-const PSRPT_FRIENDS_PUSH_CONTACT = 'https://github.com/Crypto90/PSRemotePlayTogether';
+const PSRPT_FRIENDS_PUSH_CONTACT = 'https://github.com/Crypto90/ControlTogether';
 /** Megabytes the disk keeps free: below that, nothing new is taken. */
 const PSRPT_FRIENDS_MIN_FREE_MB = 100;
 /**
@@ -2242,7 +2242,7 @@ if ($method === 'OPTIONS') {
 if ($method !== 'POST') {
     // Somebody looking with a browser, or a monitoring check. Answered with 200 on
     // purpose: many reverse proxies ban an address after a number of 4xx answers.
-    psrpt_friends_ok(['info' => 'PSRemotePlayTogether friends server. Nothing to see here: the app talks to it.']);
+    psrpt_friends_ok(['info' => 'ControlTogether friends server. Nothing to see here: the app talks to it.']);
 }
 if ((int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 600 * 1024) {
     psrpt_friends_malformed();

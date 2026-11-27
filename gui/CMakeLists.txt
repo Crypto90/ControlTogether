@@ -214,7 +214,7 @@ target_include_directories(chiaki PRIVATE include)
 set(PSRPT_TWITCH_CLIENT_ID "r6c2otmrwul0sevqxk9nb9fzmnlkwk" CACHE STRING "Client id of the app at Twitch (dev.twitch.tv), for logging in")
 target_compile_definitions(chiaki PRIVATE PSRPT_TWITCH_CLIENT_ID="${PSRPT_TWITCH_CLIENT_ID}")
 # The project's relay for supporters (docs/relay-operator.md): where it is, and its identity, the
-# public half of its key pair, which "psrpt-relay link" prints at the end of its link. The Host page
+# public half of its key pair, which "controltogether-relay link" prints at the end of its link. The Host page
 # offers it only with both; forks leave the address empty, or set their own.
 set(PSRPT_RELAY_ADDRESS "relay.gamernova.net:9410" CACHE STRING "host:port of the project's relay for supporters; empty: not offered")
 set(PSRPT_RELAY_IDENTITY "FoLgF8nv4XGv1fZpf1NjW_EbN1ERLuo9bD20F1NO3D0" CACHE STRING "The identity of the project's relay (the last part of its link); empty: not offered")
@@ -235,9 +235,9 @@ if(CHIAKI_LIB_MINIUPNPC_EXTERNAL_PROJECT)
 endif()
 
 # This computer as the game source (docs/pc-source.md): capture, encoding and the virtual
-# controllers, in a library of their own that the app and psrpt-host share (a game computer,
-# docs/game-computer.md). Capture devices (pcdevice.cpp) need Qt Multimedia: each program
-# builds that file itself, psrpt-host without them.
+# controllers, in a library of their own that the app and controltogether-host share (a game
+# computer, docs/game-computer.md). Capture devices (pcdevice.cpp) need Qt Multimedia: each
+# program builds that file itself, controltogether-host without them.
 find_package(Opus REQUIRED)
 add_library(psrpt-pc STATIC
 	include/pcsource.h
@@ -309,7 +309,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 		target_sources(psrpt-pc PRIVATE src/pcsource_linux.cpp)
 		target_include_directories(psrpt-pc PRIVATE ${PIPEWIRE_INCLUDE_DIRS})
 		target_link_libraries(psrpt-pc PUBLIC Qt::DBus ${CMAKE_DL_LIBS})
-		# Public: psrpt-host asks whether Steam's Game Mode runs (PcLinux::GamescopeRunning())
+		# Public: controltogether-host asks whether Steam's Game Mode runs (PcLinux::GamescopeRunning())
 		target_compile_definitions(psrpt-pc PUBLIC PSRPT_PC_PIPEWIRE=1)
 		message(STATUS "Sharing a game on this computer: PipeWire ${PIPEWIRE_VERSION} headers")
 	else()
@@ -318,9 +318,12 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 target_link_libraries(chiaki psrpt-pc)
 
-# A game computer (docs/game-computer.md): psrpt-host, the service that lets a paired app play
-# on this computer as on a console. No window of its own: on Windows a program without a
-# console (it borrows the one it is started from, for its commands)
+# A game computer (docs/game-computer.md): controltogether-host, the service that lets a paired
+# app play on this computer as on a console. No window of its own: on Windows a program without a
+# console (it borrows the one it is started from, for its commands). Its file keeps the name
+# psrpt-host of before 0.9.0: apps of 0.8.x stop and start psrpt-host.exe when they update
+# themselves on Windows, the Windows Run entry and the Mac's LaunchAgent of game computers of
+# then name it, and the app looks for it next to its program (gamecomputersetup.cpp, main.cpp)
 add_executable(psrpt-host WIN32
 	host/main.cpp
 	host/hostservice.h
@@ -355,8 +358,8 @@ elseif(WIN32)
 endif()
 install(TARGETS psrpt-host RUNTIME DESTINATION bin)
 
-# The PIN over Steam's Game Mode for psrpt-host's own AppImage, which has no app to draw it
-# (pinoverlay.h): the app's own code, with its icon and font, and nothing else of the app.
+# The PIN over Steam's Game Mode for controltogether-host's own AppImage, which has no app to draw
+# it (pinoverlay.h): the app's own code, with its icon and font, and nothing else of the app.
 # scripts/build-host-appimage.sh puts it next to psrpt-host; the app's packages leave it out.
 if(NOT WIN32)
 	add_executable(psrpt-pin-overlay host/pinoverlay_main.cpp include/pinoverlay.h src/pinoverlay.cpp host/pinoverlay.qrc)
@@ -489,13 +492,13 @@ if(COPLAY_ENABLE_TESTS)
 endif()
 
 # set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fanalyzer")
-# The CMake target keeps upstream's name; the program people start is PSRemotePlayTogether
-# (PSRemotePlayTogether.exe, PSRemotePlayTogether.app, usr/bin/PSRemotePlayTogether)
+# The CMake target keeps upstream's name; the program people start is ControlTogether
+# (PSRemotePlayTogether.exe, ControlTogether.app, usr/bin/PSRemotePlayTogether)
 set_target_properties(chiaki PROPERTIES
 		OUTPUT_NAME PSRemotePlayTogether
 		MACOSX_BUNDLE TRUE
 		MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/MacOSXBundleInfo.plist.in"
-		MACOSX_BUNDLE_BUNDLE_NAME PSRemotePlayTogether
+		MACOSX_BUNDLE_BUNDLE_NAME ControlTogether
 		MACOSX_BUNDLE_BUNDLE_VERSION ${PSRPT_VERSION}
 		MACOSX_BUNDLE_COPYRIGHT "GamerNova.net, Street Pea, thestr4ng3r (AGPLv3)"
 		MACOSX_BUNDLE_GUI_IDENTIFIER "net.gamernova.psremoteplaytogether"

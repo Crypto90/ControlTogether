@@ -11,7 +11,7 @@ labels: bug
 2.
 
 **Your setup**
-- PSRemotePlayTogether version (bottom right of the start page):
+- ControlTogether version (bottom right of the start page):
 - System: Windows / macOS / Linux, and its version
 - Host or guest:
 - Console: PS5 / PS4
@@ -20,6 +20,6 @@ labels: bug
 
 **Log**
 The newest file from the log folder helps a lot. Remove anything you do not want to share.
-- Windows: `%APPDATA%\GamerNova\PSRemotePlayTogether\log`
-- macOS: `~/Library/Application Support/GamerNova/PSRemotePlayTogether/log`
-- Linux: `~/.local/share/GamerNova/PSRemotePlayTogether/log`
+- Windows: `%APPDATA%\GamerNova\ControlTogether\log`
+- macOS: `~/Library/Application Support/GamerNova/ControlTogether/log`
+- Linux: `~/.local/share/GamerNova/ControlTogether/log`

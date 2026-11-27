@@ -121,7 +121,7 @@ static bool MakeCertificate(std::string &cert_pem, std::string &key_pem,
 		X509_NAME *name = X509_NAME_new();
 		bool name_ok = name
 			&& X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC,
-				reinterpret_cast<const unsigned char *>("PSRemotePlayTogether"), -1, -1, 0) == 1
+				reinterpret_cast<const unsigned char *>("ControlTogether"), -1, -1, 0) == 1
 			&& X509_set_subject_name(cert, name) == 1
 			&& X509_set_issuer_name(cert, name) == 1;
 		X509_NAME_free(name);

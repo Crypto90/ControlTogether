@@ -83,7 +83,7 @@ QString DesktopEntry(const QString &program, bool tray)
 	return QStringLiteral(
 		"[Desktop Entry]\n"
 		"Type=Application\n"
-		"Name=PSRemotePlayTogether\n"
+		"Name=ControlTogether\n"
 		"Comment=Starts with the computer (Settings, General)\n"
 		"Exec=%1\n"
 		"Icon=chiaking\n"
@@ -166,7 +166,7 @@ bool Possible(QString *why)
 	if(qEnvironmentVariableIsSet("FLATPAK_ID"))
 	{
 		if(why)
-			*why = QCoreApplication::translate("Autostart", "Not from a Flatpak: add PSRemotePlayTogether in your desktop's own startup settings.");
+			*why = QCoreApplication::translate("Autostart", "Not from a Flatpak: add ControlTogether in your desktop's own startup settings.");
 		return false;
 	}
 	if(why)

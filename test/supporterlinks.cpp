@@ -52,7 +52,7 @@ int main(int argc, char **argv)
 	Name("https://play.gamernova.net/r/nico", "nico");
 	Name("  play.gamernova.net/r/nico/\n", "nico");
 	Name("http://play.gamernova.net/r/crypto90", "crypto90");
-	Name("https://crypto90.github.io/PSRemotePlayTogether/r/nico", "nico");
+	Name("https://crypto90.github.io/ControlTogether/r/nico", "nico");
 	Name("http://127.0.0.1:8765/web/r/nico", "nico");
 	Name("/r/nico", "nico");
 	Name("r/nico", "nico");
@@ -62,7 +62,7 @@ int main(int argc, char **argv)
 
 	// The links of 0.8.0 and before still work
 	Name("https://play.gamernova.net/#r=nico", "nico");
-	Name("https://crypto90.github.io/PSRemotePlayTogether/#r=nico", "nico");
+	Name("https://crypto90.github.io/ControlTogether/#r=nico", "nico");
 	Name("#r=nico", "nico");
 	Name("r=nico", "nico");
 	Name("https://play.gamernova.net/#r=nico&n=Crypto90", "nico");

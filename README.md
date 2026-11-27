@@ -1,24 +1,26 @@
 <div align="center">
 
-[![PSRemotePlayTogether in under a minute: friends' controllers play one game; shared from a PlayStation, a computer or an Xbox; invited with a link, in the app or a browser; voice chat, webcams and streaming built in](docs/images/intro.webp)](https://www.youtube.com/watch?v=wh1ecZi3z2U)
+[![ControlTogether in under a minute: friends' controllers play one game; shared from a PlayStation, a computer or an Xbox; invited with a link, in the app or a browser; voice chat, webcams and streaming built in](docs/images/intro.webp)](https://www.youtube.com/watch?v=wh1ecZi3z2U)
 
 ▶ **[Watch it with sound on YouTube](https://www.youtube.com/watch?v=wh1ecZi3z2U)** · [as a Short, upright](https://www.youtube.com/shorts/_WNZaSsU4YQ)
 
 <sub>The app's intro film. In the app it plays with music, on the first start and from <b>How it works</b> on the start page.</sub>
 
-# 🎮 PSRemotePlayTogether
+# 🎮 ControlTogether
+
+<sub>Called PSRemotePlayTogether until 0.9.0: the same app, its new name since. Your settings, friends, looks and skins stay as they are.</sub>
 
 **Play your games together, from anywhere: on a PS5 or PS4, on your PC or Mac, or on an Xbox.**
 
 PS5, PS4, PC, Mac and Xbox · everybody on one player, or each their own on a PC · voice chat, webcams and a stream overlay for OBS
 
-[![Website](https://img.shields.io/badge/Website-psremoteplaytogether.gamernova.net-a77bff?style=for-the-badge)](https://psremoteplaytogether.gamernova.net/)
-[![GitHub Release](https://img.shields.io/github/v/release/Crypto90/PSRemotePlayTogether?style=for-the-badge&color=00d2ff&logo=github)](https://github.com/Crypto90/PSRemotePlayTogether/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/Crypto90/PSRemotePlayTogether/total?style=for-the-badge&color=8c52ff&logo=github)](https://github.com/Crypto90/PSRemotePlayTogether/releases)
+[![Website](https://img.shields.io/badge/Website-controltogether.com-a77bff?style=for-the-badge)](https://controltogether.com/)
+[![GitHub Release](https://img.shields.io/github/v/release/Crypto90/ControlTogether?style=for-the-badge&color=00d2ff&logo=github)](https://github.com/Crypto90/ControlTogether/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Crypto90/ControlTogether/total?style=for-the-badge&color=8c52ff&logo=github)](https://github.com/Crypto90/ControlTogether/releases)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-0078d4?style=for-the-badge)](#-download)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-10b981?style=for-the-badge)](./COPYING)
-[![Build Status](https://img.shields.io/github/actions/workflow/status/Crypto90/PSRemotePlayTogether/build.yml?branch=main&style=for-the-badge&logo=githubactions)](https://github.com/Crypto90/PSRemotePlayTogether/actions)
-[![Reddit](https://img.shields.io/badge/Community-r%2FPSRemotePlayTogether-ff4500?logo=reddit&logoColor=white&style=for-the-badge)](https://www.reddit.com/r/PSRemotePlayTogether/)
+[![Build Status](https://img.shields.io/github/actions/workflow/status/Crypto90/ControlTogether/build.yml?branch=main&style=for-the-badge&logo=githubactions)](https://github.com/Crypto90/ControlTogether/actions)
+[![Reddit](https://img.shields.io/badge/Community-r%2FControlTogether-ff4500?logo=reddit&logoColor=white&style=for-the-badge)](https://www.reddit.com/r/ControlTogether/)
 [![Ko-Fi](https://img.shields.io/badge/Support-Buy%20Me%20A%20Coffee-ff5e5b?logo=kofi&style=for-the-badge)](https://ko-fi.com/crypto90)
 [![Powered by GamerNova.net](https://img.shields.io/badge/Powered%20by-GamerNova.net-8c52ff?style=for-the-badge)](https://gamernova.net/)
 
@@ -39,7 +41,7 @@ PS5, PS4, PC, Mac and Xbox · everybody on one player, or each their own on a PC
 
 ## 💡 What is this?
 
-Remember handing the controller to a friend on the couch? **PSRemotePlayTogether does that over the internet**, and without anybody waiting for their turn.
+Remember handing the controller to a friend on the couch? **ControlTogether does that over the internet**, and without anybody waiting for their turn.
 
 One of you connects to their PS5 or PS4 with Remote Play and shares the session. Friends join with an invite link, in the app or straight in a web browser, see the same picture, hear the same sound and plug in their own controller. The console sees all of you as one controller, so **any single-player game becomes something you play together**: GTA 6, souls-likes such as Elden Ring, story games, open worlds.
 
@@ -55,17 +57,17 @@ It also makes a great stream: the game picture is on your computer, so OBS shows
 
 Free, for Windows, macOS and Linux. Everybody who uses the app in a session needs the same version. A friend who only wants to join needs no download at all: the host can send a link that opens in a [web browser](#join-from-a-web-browser-without-the-app).
 
-> ✨ The project's website, **[psremoteplaytogether.gamernova.net](https://psremoteplaytogether.gamernova.net/#download)**, shows what it does and picks the download for your system.
+> ✨ The project's website, **[controltogether.com](https://controltogether.com/#download)**, shows what it does and picks the download for your system.
 
 > 🌐 No download, no account: **[play.gamernova.net](https://play.gamernova.net/)** opens an invite, or shows the [public rooms](#public-rooms) to join right in the browser.
 
 | System | Download | How to start |
 | :--- | :---: | :--- |
-| **Windows 10 / 11** (64-bit) | [**⬇️ Windows installer**](https://github.com/Crypto90/PSRemotePlayTogether/releases/latest) | Run the `setup.exe`: it installs for you alone, with an entry in the Start menu. Or take the zip, unzip it anywhere and run `PSRemotePlayTogether.exe` |
-| **macOS 15 or newer** (Apple silicon) | [**⬇️ macOS dmg**](https://github.com/Crypto90/PSRemotePlayTogether/releases/latest) | Open, drag the app to Applications |
-| **Linux** (x86_64, arm64) | [**⬇️ AppImage**](https://github.com/Crypto90/PSRemotePlayTogether/releases/latest) | `chmod +x`, then run it |
+| **Windows 10 / 11** (64-bit) | [**⬇️ Windows installer**](https://github.com/Crypto90/ControlTogether/releases/latest) | Run the `setup.exe`: it installs for you alone, with an entry in the Start menu. Or take the zip, unzip it anywhere and run `PSRemotePlayTogether.exe` |
+| **macOS 15 or newer** (Apple silicon) | [**⬇️ macOS dmg**](https://github.com/Crypto90/ControlTogether/releases/latest) | Open, drag the app to Applications |
+| **Linux** (x86_64, arm64) | [**⬇️ AppImage**](https://github.com/Crypto90/ControlTogether/releases/latest) | `chmod +x`, then run it |
 
-> 📁 All versions and what changed in each: [GitHub Releases](https://github.com/Crypto90/PSRemotePlayTogether/releases) · [CHANGELOG.md](CHANGELOG.md)
+> 📁 All versions and what changed in each: [GitHub Releases](https://github.com/Crypto90/ControlTogether/releases) · [CHANGELOG.md](CHANGELOG.md)
 
 The builds are not signed with a paid developer certificate. On macOS the first start is blocked: open **System Settings → Privacy & Security** and choose **Open Anyway**. On Windows, choose **More info → Run anyway** if SmartScreen asks. The app tells you when a newer version is out.
 
@@ -81,7 +83,7 @@ The builds are not signed with a paid developer certificate. On macOS the first 
 
 ![Three ways to share the controller: all at once, one at a time, only the host](docs/images/play-modes.png)
 
-PSRemotePlayTogether does not add players to a game. The console sees exactly **one** controller, and everybody in the session controls it with their own: all at the same time if you like, one at a time, or only the host. Your friends do not become player 2, 3 and 4, so it does not turn a game into a 4-player game. It turns a single-player game into something a group plays.
+ControlTogether does not add players to a game. The console sees exactly **one** controller, and everybody in the session controls it with their own: all at the same time if you like, one at a time, or only the host. Your friends do not become player 2, 3 and 4, so it does not turn a game into a 4-player game. It turns a single-player game into something a group plays.
 
 A game on the host's **Windows or Linux computer** is different: there your friends can each be a player of their own (**Each their own controller**, see below), so a couch co-op game becomes online co-op.
 
@@ -102,10 +104,10 @@ On the Host page, **This computer** stands next to your consoles: Windows 10 200
 
 ## 🎮 A game computer: your Steam Deck or PC as the console
 
-A **game computer** is a computer you play on from another one, as if it were a PlayStation: a **Steam Deck**, a **Steam Machine**, a gaming PC, a mini PC, a laptop or a Mac. It runs `psrpt-host`, a small program without a window that comes with every download of the app. Your app finds it on your network, next to your consoles, with a drawing of its kind:
+A **game computer** is a computer you play on from another one, as if it were a PlayStation: a **Steam Deck**, a **Steam Machine**, a gaming PC, a mini PC, a laptop or a Mac. It runs `controltogether-host` (called `psrpt-host` before 0.9.0), a small program without a window that comes with every download of the app. Your app finds it on your network, next to your consoles, with a drawing of its kind:
 
-1. On the game computer, once: **Settings › Game computer › Use this computer as a game computer** in the app (0.8.1), or `psrpt-host install` (Steam Deck and Linux: in Konsole or any terminal, `curl -fsSL https://github.com/Crypto90/PSRemotePlayTogether/releases/latest/download/install-psrpt-host.sh | bash` installs psrpt-host on its own, which keeps itself up to date; or `./PSRemotePlayTogether-….AppImage psrpt-host install`; Windows: `psrpt-host.exe install` in the app's folder; Mac: `/Applications/PSRemotePlayTogether.app/Contents/MacOS/psrpt-host install`). It starts with your login from then on.
-2. In the app, **Pair** on its card, and type the 8-digit PIN it shows on its screen (on a Steam Deck in Game Mode right over the game; without a screen, `psrpt-host pair` shows it over SSH). Only paired apps can ever connect.
+1. On the game computer, once: **Settings › Game computer › Use this computer as a game computer** in the app (0.8.1), or `controltogether-host install` (Steam Deck and Linux: in Konsole or any terminal, `curl -fsSL https://github.com/Crypto90/ControlTogether/releases/latest/download/install-controltogether-host.sh | bash` installs controltogether-host on its own, which keeps itself up to date; or `./ControlTogether-….AppImage controltogether-host install`; Windows: `psrpt-host.exe install` in the app's folder; Mac: `/Applications/ControlTogether.app/Contents/MacOS/psrpt-host install`; on both the program file keeps its name of before 0.9.0). It starts with your login from then on.
+2. In the app, **Pair** on its card, and type the 8-digit PIN it shows on its screen (on a Steam Deck in Game Mode right over the game; without a screen, `controltogether-host pair` shows it over SSH). Only paired apps can ever connect.
 3. **Play**, or choose it on the **Host…** page: your friends join as they join a console, and with **Each their own controller** they are players 2, 3 and 4 on it.
 
 It shares its whole screen, as a console does (on a Steam Deck in Game Mode the game screen itself), or a window of your choice. Controllers become Xbox controllers there (uinput on Linux and SteamOS, ViGEmBus on Windows); on a Mac everybody watches. Nothing of it passes through gamernova.net. Setup, removal, the network and what has been tried: [docs/game-computer.md](docs/game-computer.md).
@@ -259,14 +261,14 @@ For this the app asks a STUN server for your address on the internet (Google's b
 
 Without one, your computer sends the game to every friend on its own: four friends at 15 Mbit/s take 60 Mbit/s of upload. With a **relay** on a server of yours (a rented virtual server, a Raspberry Pi at a friend's), your computer sends the game **once**, and the relay serves every friend, in the app and in a browser alike. Your upload stays the same however many play along.
 
-1. Download `psrpt-relay` for the server from the [release](https://github.com/Crypto90/PSRemotePlayTogether/releases) (one file for Linux, Windows or macOS), or run it with Docker:
+1. Download `controltogether-relay` (called `psrpt-relay` before 0.9.0) for the server from the [release](https://github.com/Crypto90/ControlTogether/releases) (one file for Linux, Windows or macOS), or run it with Docker:
    ```bash
-   docker run -d --name psrpt-relay --restart unless-stopped --network host -v psrpt-relay:/data ghcr.io/crypto90/psrpt-relay
+   docker run -d --name controltogether-relay --restart unless-stopped --network host -v controltogether-relay:/data ghcr.io/crypto90/controltogether-relay
    ```
-2. Start it, open the UDP ports **9410** and **9411** it names, and copy the link it prints (`docker logs psrpt-relay`).
+2. Start it, open the UDP ports **9410** and **9411** it names, and copy the link it prints (`docker logs controltogether-relay`).
 3. Paste the link on the **Host…** page under **Relay → Your own relay**. Invites, the meeting point and public rooms now lead your friends to the relay.
 
-A relay takes only hosts whose link carries one of its **access keys** (it makes the first one; `psrpt-relay key add NAME` makes more, `key revoke NAME` takes one back while it runs), or every host with `--open`. It serves many hosts at once.
+A relay takes only hosts whose link carries one of its **access keys** (it makes the first one; `controltogether-relay key add NAME` makes more, `key revoke NAME` takes one back while it runs), or every host with `--open`. It serves many hosts at once.
 
 **No server of your own?** Supporters of the project can use **the project's relay**: choose it under **Relay** on the Host page and paste the key you got for supporting ([Ko-fi](https://ko-fi.com/crypto90)). If the key is not valid or has run out, the app says so and your friends simply join your computer directly.
 
@@ -280,7 +282,7 @@ Press **Join…** on the start page, paste the invite and press **Join**. Tick *
 PSRemotePlayTogether --name Alex join "psrpt://host.example.org:9410/…"
 ```
 
-`PSRemotePlayTogether` is the program in the download: `PSRemotePlayTogether.exe` in the Windows zip, the `.AppImage` file itself on Linux, and `PSRemotePlayTogether.app/Contents/MacOS/PSRemotePlayTogether` on macOS. Add `--controller-only` to join without picture and sound.
+`PSRemotePlayTogether` is the program in the download, which keeps the project's name from before 0.9.0 (apps from then look for it when they update themselves): `PSRemotePlayTogether.exe` in the Windows zip, the `.AppImage` file itself on Linux, and `ControlTogether.app/Contents/MacOS/PSRemotePlayTogether` on macOS. Add `--controller-only` to join without picture and sound.
 
 ### Join from a web browser, without the app
 
@@ -289,7 +291,7 @@ A friend who does not want to install anything can play from a browser.
 1. Host: copy the **Web browser** invite (on the **Host…** page, and during a game in the stream menu → **Copy invite**). It is a link.
 2. Friend: open the link in a current **Chrome, Edge, Firefox or Safari**, enter a name, press a button on the controller so that the browser sees it, and press **Join**.
 
-The page is **[play.gamernova.net](https://play.gamernova.net/)** (the same page is at [crypto90.github.io/PSRemotePlayTogether](https://crypto90.github.io/PSRemotePlayTogether/), where links of the app before 0.7.0 lead). Opened without an invite, it shows the public rooms, and an invite can be pasted there too.
+The page is **[play.gamernova.net](https://play.gamernova.net/)** (the same page is at [crypto90.github.io/ControlTogether](https://crypto90.github.io/ControlTogether/), where links of the app before 0.7.0 lead). Opened without an invite, it shows the public rooms, and an invite can be pasted there too.
 
 **On a phone or tablet it can sit on the home screen like an app.** In Chrome or Edge the page offers **Install this page** at its foot; on an iPhone or iPad it is **Share → Add to Home Screen**. It then opens full screen, without the browser's bars. It stays the page: nothing is kept on the device, so it is always the newest.
 
@@ -551,11 +553,11 @@ The app is free software: fork it, change it, run it as a service, as the licenc
 
 - Run [server/meeting-point](server/meeting-point), [server/rooms](server/rooms) and [server/friends](server/friends) on your host. Each README says how, and a `psrpt_*.config.php` next to a file holds its settings.
 - Point your build at them: `cmake -DPSRPT_SERVER_BASE=https://example.org/api/ -DPSRPT_PAGE_URL=https://example.org/play/ ...` for the app, and the two lines of [`web/js/servers.js`](web/js/servers.js) for the page.
-- If your service is your own, say so on it ("not affiliated with PSRemotePlayTogether or GamerNova.net"), and offer your changes' source as the AGPL asks of a service.
+- If your service is your own, say so on it ("not affiliated with ControlTogether or GamerNova.net"), and offer your changes' source as the AGPL asks of a service.
 
 ### For venues, LAN events and services
 
-Cafés, LAN parties, clubs and services that hand a console to one group after another can use PSRemotePlayTogether as it is: it is free, also commercially. **Taking turns** with a clock, **PS and Share for guests** off, **End for everyone, new invite** between groups, and the [local automation interface](docs/automation.md) for a booking system are made for that.
+Cafés, LAN parties, clubs and services that hand a console to one group after another can use ControlTogether as it is: it is free, also commercially. **Taking turns** with a clock, **PS and Share for guests** off, **End for everyone, new invite** between groups, and the [local automation interface](docs/automation.md) for a booking system are made for that.
 
 What can be had on top, paid, from the developer:
 
@@ -570,15 +572,15 @@ Contact: **[crypto90@gamernova.net](mailto:crypto90@gamernova.net)**
 
 ## 💬 Community and help
 
-- **[r/PSRemotePlayTogether](https://www.reddit.com/r/PSRemotePlayTogether/)** on Reddit: questions, guides, news and people to play with. Every release is announced there.
-- **Found a bug?** Report it under [Issues](https://github.com/Crypto90/PSRemotePlayTogether/issues), with the app's version, your system and, if you can, a log (**Settings → Updates & logs → Log folder**; switch on **Hide personal details** first).
+- **[r/ControlTogether](https://www.reddit.com/r/ControlTogether/)** on Reddit: questions, guides, news and people to play with. Every release is announced there.
+- **Found a bug?** Report it under [Issues](https://github.com/Crypto90/ControlTogether/issues), with the app's version, your system and, if you can, a log (**Settings → Updates & logs → Log folder**; switch on **Hide personal details** first).
 - In the app, both are one click away: **Settings → Updates & logs → Community** and **Report a problem**.
 
 ---
 
 ## ☕ Support the Developer
 
-If PSRemotePlayTogether gives you and your friends a good evening, or makes your stream more fun, please consider buying me a coffee:
+If ControlTogether gives you and your friends a good evening, or makes your stream more fun, please consider buying me a coffee:
 
 <div align="center">
 
@@ -606,13 +608,13 @@ Everything in the app stays free, and so does running your own servers. A suppor
 
 ### Sponsors
 
-Make capture cards, controllers, headsets or other things players use with PSRemotePlayTogether? Sponsor the project: your logo and a line about your product here and on [play.gamernova.net](https://play.gamernova.net/), a mention in the release notes, and an honest test of your hardware with the app. Write to **[crypto90@gamernova.net](mailto:crypto90@gamernova.net)**.
+Make capture cards, controllers, headsets or other things players use with ControlTogether? Sponsor the project: your logo and a line about your product here and on [play.gamernova.net](https://play.gamernova.net/), a mention in the release notes, and an honest test of your hardware with the app. Write to **[crypto90@gamernova.net](mailto:crypto90@gamernova.net)**.
 
 ---
 
 ## 📄 Credits and licence
 
-PSRemotePlayTogether is built on [chiaki-ng](https://github.com/streetpea/chiaki-ng) by Street Pea and contributors, which continues [Chiaki](https://git.sr.ht/~thestr4ng3r/chiaki) by Florian Märkl. The controller skins of the overlay are from [CryptoPad](https://github.com/Crypto90/CryptoPad). Guests in a web browser reach the host through [libdatachannel](https://github.com/paullouisageneau/libdatachannel) by Paul-Louis Ageneau (MPL 2.0), with libjuice and usrsctp. The stream scenes use the font [Plus Jakarta Sans](https://github.com/tokotype/PlusJakartaSans) (SIL Open Font License, `gui/res/fonts/OFL.txt`) and Project Nayuki's [QR code generator](https://www.nayuki.io/page/qr-code-generator-library) (MIT, `third-party/qrcodegen`).
+ControlTogether is built on [chiaki-ng](https://github.com/streetpea/chiaki-ng) by Street Pea and contributors, which continues [Chiaki](https://git.sr.ht/~thestr4ng3r/chiaki) by Florian Märkl. The controller skins of the overlay are from [CryptoPad](https://github.com/Crypto90/CryptoPad). Guests in a web browser reach the host through [libdatachannel](https://github.com/paullouisageneau/libdatachannel) by Paul-Louis Ageneau (MPL 2.0), with libjuice and usrsctp. The stream scenes use the font [Plus Jakarta Sans](https://github.com/tokotype/PlusJakartaSans) (SIL Open Font License, `gui/res/fonts/OFL.txt`) and Project Nayuki's [QR code generator](https://www.nayuki.io/page/qr-code-generator-library) (MIT, `third-party/qrcodegen`).
 
 Licensed under the [GNU Affero General Public License v3](COPYING) with the OpenSSL exception chiaki uses (see `LICENSES/`). The app is free, and so is its source code: it is all in this repository. The project's looks for the stream scenes are the exception: they are not in this repository and not open source (© Nico Sprang (Crypto90), GamerNova.net), licensed to their buyers and to supporters for their own streams, and a fork may not ship them.
 

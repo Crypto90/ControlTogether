@@ -495,7 +495,7 @@ export class StreamMenu {
     }
     support.title = 'Buy me a coffee on Ko-fi (opens in a new tab)';
     // The version this page was made with, as the app shows its own
-    this.madeBy.append(`PSRemotePlayTogether ${VERSION} · powered by `, nova, ' · ', support);
+    this.madeBy.append(`ControlTogether ${VERSION} · powered by `, nova, ' · ', support);
     r.append(this.dim, this.top, this.panel, this.pictureLine, this.madeBy, this.dock);
     r.hidden = true;
   }

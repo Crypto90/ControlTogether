@@ -1,5 +1,5 @@
 #!/bin/bash
-# CI entry point: builds psrpt-relay, the relay a host can run on a server of its own
+# CI entry point: builds controltogether-relay, the relay a host can run on a server of its own
 # (docs/relay.md), as one file that needs nothing next to it.
 #
 #   scripts/ci/build-relay.sh linux     inside docker.io/library/alpine (x86_64 or aarch64):
@@ -13,7 +13,7 @@
 #   docker run --rm -v "$PWD:/work" -w /work docker.io/library/alpine:3.22 \
 #       sh -c 'apk add --no-cache bash && scripts/ci/build-relay.sh linux'
 #
-# Result: dist/psrpt-relay-<version>-<system>-<arch>[.exe] with its .sha256. Where the
+# Result: dist/controltogether-relay-<version>-<system>-<arch>[.exe] with its .sha256. Where the
 # build machine can run what was built, the relay's tests run on the way.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
@@ -50,16 +50,16 @@ case "$SYSTEM" in
 	linux)
 		ARCH="$(uname -m)"
 		[ "$ARCH" = aarch64 ] && ARCH=arm64
-		OUT="dist/psrpt-relay-$VERSION-linux-$ARCH"
-		echo "== Building psrpt-relay $VERSION for linux-$ARCH"
+		OUT="dist/controltogether-relay-$VERSION-linux-$ARCH"
+		echo "== Building controltogether-relay $VERSION for linux-$ARCH"
 		if command -v apk >/dev/null; then
 			apk add --no-cache build-base cmake ninja git linux-headers openssl-dev openssl-libs-static >/dev/null
 		fi
 		cmake -S coplay -B "$BUILD_DIR" "${CMAKE_ARGS[@]}"
-		cmake --build "$BUILD_DIR" --target psrpt-relay coplay-tests
+		cmake --build "$BUILD_DIR" --target controltogether-relay coplay-tests
 		echo "== The relay's tests"
 		run_tests "$BUILD_DIR/coplay-tests"
-		cp "$BUILD_DIR/psrpt-relay" "$OUT"
+		cp "$BUILD_DIR/controltogether-relay" "$OUT"
 		strip "$OUT"
 		"./$OUT" --version
 		# One file: nothing it loads at start
@@ -71,14 +71,14 @@ case "$SYSTEM" in
 		;;
 	macos)
 		ARCH="$(uname -m)"
-		OUT="dist/psrpt-relay-$VERSION-macos-$ARCH"
-		echo "== Building psrpt-relay $VERSION for macos-$ARCH"
+		OUT="dist/controltogether-relay-$VERSION-macos-$ARCH"
+		echo "== Building controltogether-relay $VERSION for macos-$ARCH"
 		BP="$(brew --prefix)"
 		cmake -S coplay -B "$BUILD_DIR" "${CMAKE_ARGS[@]}" -DOPENSSL_ROOT_DIR="$BP/opt/openssl@3"
-		cmake --build "$BUILD_DIR" --target psrpt-relay coplay-tests
+		cmake --build "$BUILD_DIR" --target controltogether-relay coplay-tests
 		echo "== The relay's tests"
 		run_tests "$BUILD_DIR/coplay-tests"
-		cp "$BUILD_DIR/psrpt-relay" "$OUT"
+		cp "$BUILD_DIR/controltogether-relay" "$OUT"
 		strip "$OUT"
 		# Signed again after strip, ad hoc: Apple silicon runs nothing unsigned
 		codesign --force -s - "$OUT"
@@ -90,14 +90,14 @@ case "$SYSTEM" in
 		fi
 		;;
 	windows)
-		OUT="dist/psrpt-relay-$VERSION-windows-x64.exe"
-		echo "== Building psrpt-relay $VERSION for windows-x64"
+		OUT="dist/controltogether-relay-$VERSION-windows-x64.exe"
+		echo "== Building controltogether-relay $VERSION for windows-x64"
 		export PSRPT_WIN_ROOT="${PSRPT_WIN_ROOT:-/opt/psrpt-win}"
 		[ -x "$PSRPT_WIN_ROOT/llvm-mingw/bin/x86_64-w64-mingw32-clang" ] || scripts/ci/setup-windows-cross.sh
 		cmake -S coplay -B "$BUILD_DIR" "${CMAKE_ARGS[@]}" -DCOPLAY_ENABLE_TESTS=OFF \
 			-DCMAKE_TOOLCHAIN_FILE="$PWD/scripts/ci/windows-toolchain.cmake"
-		cmake --build "$BUILD_DIR" --target psrpt-relay
-		cp "$BUILD_DIR/psrpt-relay.exe" "$OUT"
+		cmake --build "$BUILD_DIR" --target controltogether-relay
+		cp "$BUILD_DIR/controltogether-relay.exe" "$OUT"
 		"$PSRPT_WIN_ROOT/llvm-mingw/bin/llvm-strip" "$OUT"
 		# Only DLLs that come with Windows: no OpenSSL, no C++ runtime next to it
 		DLLS="$("$PSRPT_WIN_ROOT/llvm-mingw/bin/llvm-objdump" -p "$OUT" | sed -n 's/^\s*DLL Name: //p' | sort -u)"

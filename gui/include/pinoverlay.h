@@ -5,12 +5,12 @@
 
 // A game computer's PIN for pairing on its screen in Steam's Game Mode (docs/game-computer.md),
 // which shows no desktop notifications: a window that gamescope draws above the game, as it
-// draws MangoHud's (the X11 property GAMESCOPE_EXTERNAL_OVERLAY). psrpt-host has no window of
+// draws MangoHud's (the X11 property GAMESCOPE_EXTERNAL_OVERLAY). controltogether-host has no window of
 // its own; it starts the app's program for this:
 //
-//   PSRemotePlayTogether --gamescope-pin PIN "who asks" SECONDS
+//   ControlTogether --gamescope-pin PIN "who asks" SECONDS
 //
-// It closes by itself after SECONDS, and psrpt-host ends it once the PIN is used.
+// It closes by itself after SECONDS, and controltogether-host ends it once the PIN is used.
 // PSRPT_PIN_OVERLAY_PNG=<file> draws it into that picture instead (for checking its look).
 
 /** The first argument that asks for it. */

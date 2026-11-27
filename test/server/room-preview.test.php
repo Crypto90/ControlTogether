@@ -122,7 +122,7 @@ check('a supporter has the room link crypto90', $r['status'] === 200, $r['body']
 $r = fetch($preview . '/crypto90');
 $html = $r['body'];
 check('its preview answers 200 as HTML', $r['status'] === 200 && strpos($r['type'], 'text/html') === 0, [$r['status'], $r['type']]);
-check('the title names the room', tag($html, 'og:title') === "crypto90\u{2019}s room \u{00b7} PSRemotePlayTogether", tag($html, 'og:title'));
+check('the title names the room', tag($html, 'og:title') === "crypto90\u{2019}s room \u{00b7} ControlTogether", tag($html, 'og:title'));
 check('and the twitter title too', tag($html, 'twitter:title') === tag($html, 'og:title'));
 check('the words', tag($html, 'og:description') === 'Join from your browser or the app, whenever crypto90 plays.', tag($html, 'og:description'));
 check('the link itself', tag($html, 'og:url') === 'https://play.gamernova.net/r/crypto90', tag($html, 'og:url'));
@@ -195,7 +195,7 @@ check('which is gone from the folder', count(glob($work . '/previews/*.jpg') ?: 
 
 // Without what it draws with: the room's words, the page's own picture
 $r = fetch($base . '/bare/psrpt_room_preview.php/crypto90');
-check('without its pictures and fonts: the room\'s words', tag($r['body'], 'og:title') === "crypto90\u{2019}s room \u{00b7} PSRemotePlayTogether", $r['body']);
+check('without its pictures and fonts: the room\'s words', tag($r['body'], 'og:title') === "crypto90\u{2019}s room \u{00b7} ControlTogether", $r['body']);
 check('... with the page\'s own picture', tag($r['body'], 'og:image') === 'https://play.gamernova.net/img/og.png'
     && tag($r['body'], 'og:image:type') === 'image/png', tag($r['body'], 'og:image'));
 check('... and no picture of its own', fetch($base . '/bare/psrpt_room_preview.php/crypto90.jpg')['status'] === 302);
@@ -206,9 +206,9 @@ $r = fetch($links, 'POST', ['v' => '1', 'action' => 'set', 'name' => 'crypto90',
 check('the owner spells it Crypto90', $r['status'] === 200, $r['body']);
 $spelt = fetch($preview . '/crypto90');
 $html = $spelt['body'];
-check('the title as the owner spells it', tag($html, 'og:title') === "Crypto90\u{2019}s room \u{00b7} PSRemotePlayTogether", tag($html, 'og:title'));
+check('the title as the owner spells it', tag($html, 'og:title') === "Crypto90\u{2019}s room \u{00b7} ControlTogether", tag($html, 'og:title'));
 check('the words too', tag($html, 'og:description') === 'Join from your browser or the app, whenever Crypto90 plays.', tag($html, 'og:description'));
-check('and the picture\'s words', tag($html, 'og:image:alt') === "Crypto90\u{2019}s room on PSRemotePlayTogether. Join from your browser or the app.", tag($html, 'og:image:alt'));
+check('and the picture\'s words', tag($html, 'og:image:alt') === "Crypto90\u{2019}s room on ControlTogether. Join from your browser or the app.", tag($html, 'og:image:alt'));
 check('the link stays in small letters', tag($html, 'og:url') === 'https://play.gamernova.net/r/crypto90', tag($html, 'og:url'));
 $spelt_image = (string) tag($html, 'og:image');
 check('a picture of its own, at an address of its own', preg_match('#^https://play\.gamernova\.net/r/crypto90\.jpg\?v=[0-9a-f]{16}$#', $spelt_image) === 1

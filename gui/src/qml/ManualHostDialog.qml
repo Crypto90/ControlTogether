@@ -23,7 +23,7 @@ DialogView {
 
         C.FormCard {
             title: qsTr("A console or game computer somewhere else")
-            text: qsTr("For a console, or a computer with psrpt-host (a game computer), that is not found by itself: one in another network, behind a VPN, or reached over the internet. Enter its IP address or host name.")
+            text: qsTr("For a console, or a computer with controltogether-host (a game computer), that is not found by itself: one in another network, behind a VPN, or reached over the internet. Enter its IP address or host name.")
             footnote: Chiaki.settings.registeredHosts.length > 0
                       ? qsTr("Pick it from your registered consoles if it is one of them. One that is not registered yet is registered the first time you connect.")
                       : qsTr("It is registered the first time you connect.")
@@ -82,7 +82,7 @@ DialogView {
                             index: i,
                         });
                         m.push({
-                            name: qsTr("A game computer (psrpt-host): pair it when it shows up"),
+                            name: qsTr("A game computer (controltogether-host): pair it when it shows up"),
                             index: -1,
                         });
                         return m;

@@ -199,7 +199,7 @@ void OpenAppAnswerer::Run()
 		const int n = socket.RecvFrom(buf, sizeof(buf), from, 200);
 		if(n <= 0)
 			continue;
-		// psrpt-host of this computer wants the port: give it up at once, and say so
+		// controltogether-host of this computer wants the port: give it up at once, and say so
 		if(IsGameComputerYield(buf, static_cast<size_t>(n)) && IsLoopbackAddress(from))
 		{
 			running = false;

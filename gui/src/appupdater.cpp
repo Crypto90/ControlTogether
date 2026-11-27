@@ -14,6 +14,7 @@
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QSettings>
+#include <QStandardPaths>
 #include <QSysInfo>
 #include <QTemporaryDir>
 #include <QtConcurrent>
@@ -39,8 +40,13 @@ const char *const kSystem = "windows";
 const char *const kSystem = "linux";
 #endif
 
-/** The program's own name in its folder or bundle. */
+/** The program's own name in its folder or bundle. It kept the project's name from before 0.9.0, which
+ * apps from then look for when they update themselves. */
 const QString kProgram = QStringLiteral("PSRemotePlayTogether");
+/** The program's name a later version may have: what an update may hold instead. */
+const QString kProgramNew = QStringLiteral("ControlTogether");
+/** The name people see. */
+const QString kShownName = QStringLiteral("ControlTogether");
 
 /** Runs a program to its end, in the folder `in` if one is given. True if it ended well; what it said goes to `said`. */
 bool Run(const QString &program, const QStringList &arguments, int timeout_ms, QString *said = nullptr, const QString &in = QString())
@@ -173,7 +179,7 @@ bool HostRunsFrom(const QString &appimage)
 #endif
 
 #ifdef Q_OS_MACOS
-/** The bundle of the running app ("…/PSRemotePlayTogether.app"), or "" if it does not run from one. */
+/** The bundle of the running app ("…/ControlTogether.app"), or "" if it does not run from one. */
 QString RunningBundle()
 {
 	QDir dir(QCoreApplication::applicationDirPath()); // …/Contents/MacOS
@@ -195,9 +201,23 @@ AppUpdater::AppUpdater(QObject *parent)
 	QSettings listed(QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\") + kProgram, QSettings::NativeFormat);
 	const QString where = listed.value(QStringLiteral("InstallLocation")).toString();
 	const QString version = QCoreApplication::applicationVersion();
-	if(!where.isEmpty() && !version.isEmpty() && QDir(where) == QDir(QCoreApplication::applicationDirPath())
-		&& listed.value(QStringLiteral("DisplayVersion")).toString() != version)
-		listed.setValue(QStringLiteral("DisplayVersion"), version);
+	if(!where.isEmpty() && QDir(where) == QDir(QCoreApplication::applicationDirPath()))
+	{
+		if(!version.isEmpty() && listed.value(QStringLiteral("DisplayVersion")).toString() != version)
+			listed.setValue(QStringLiteral("DisplayVersion"), version);
+		// The project's name since 0.9.0, for a copy installed under the old one: the list of
+		// installed apps and the Start menu say it too (the program and the list's key keep the old)
+		if(listed.value(QStringLiteral("DisplayName")).toString() != kShownName)
+		{
+			listed.setValue(QStringLiteral("DisplayName"), kShownName);
+			listed.setValue(QStringLiteral("URLInfoAbout"), QStringLiteral("https://github.com/Crypto90/ControlTogether"));
+		}
+		const QDir menu(QStandardPaths::writableLocation(QStandardPaths::ApplicationsLocation));
+		const QString old_entry = menu.filePath(kProgram + QStringLiteral(".lnk"));
+		const QString new_entry = menu.filePath(kShownName + QStringLiteral(".lnk"));
+		if(QFileInfo::exists(old_entry) && !QFileInfo::exists(new_entry))
+			QFile::rename(old_entry, new_entry);
+	}
 #elif !defined(Q_OS_MACOS)
 	// A game computer's service (docs/game-computer.md) whose unit names an AppImage of the app
 	// that is gone: an update before 0.8.1 removed the old AppImage and left the unit as it was,
@@ -222,7 +242,7 @@ AppUpdater::AppUpdater(QObject *parent)
 				if(error == QProcess::FailedToStart)
 					repair->deleteLater();
 			});
-			repair->start(appimage, { QStringLiteral("psrpt-host"), QStringLiteral("install") });
+			repair->start(appimage, { QStringLiteral("controltogether-host"), QStringLiteral("install") });
 		}
 	}
 #endif
@@ -378,7 +398,7 @@ void AppUpdater::start()
 	// GitHub hands a release's file on to where it is kept
 	request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
 	request.setHeader(QNetworkRequest::UserAgentHeader,
-		QStringLiteral("PSRemotePlayTogether/%1").arg(QCoreApplication::applicationVersion()));
+		QStringLiteral("ControlTogether/%1").arg(QCoreApplication::applicationVersion()));
 	request.setTransferTimeout(30000);
 	reply = network.get(request);
 	QNetworkReply *download = reply;
@@ -433,7 +453,7 @@ void AppUpdater::Downloaded()
 	QNetworkRequest request(sums_url);
 	request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
 	request.setHeader(QNetworkRequest::UserAgentHeader,
-		QStringLiteral("PSRemotePlayTogether/%1").arg(QCoreApplication::applicationVersion()));
+		QStringLiteral("ControlTogether/%1").arg(QCoreApplication::applicationVersion()));
 	request.setTransferTimeout(20000);
 	reply = network.get(request);
 	QNetworkReply *sums = reply;
@@ -562,7 +582,9 @@ bool AppUpdater::InstallMac(const QString &dmg, const QString &bundle, const QSt
 	}
 
 	// What came out is the app, in the version that was promised
-	const QString program = staged + QStringLiteral("/Contents/MacOS/") + kProgram;
+	QString program = staged + QStringLiteral("/Contents/MacOS/") + kProgram;
+	if(!QFileInfo(program).isExecutable())
+		program = staged + QStringLiteral("/Contents/MacOS/") + kProgramNew;
 	const QString says = QSettings(staged + QStringLiteral("/Contents/Info.plist"), QSettings::NativeFormat)
 		.value(QStringLiteral("CFBundleShortVersionString")).toString();
 	if(!QFileInfo(program).isExecutable() || (!says.isEmpty() && says != version))
@@ -641,18 +663,26 @@ bool AppUpdater::InstallWindows(const QString &zip, const QString &app_dir, cons
 		*error = tr("the download could not be unpacked (%1).").arg(said);
 		return false;
 	}
-	// The zip holds one folder with the app in it
-	QString fresh;
-	if(QFileInfo::exists(stage + QLatin1Char('/') + exe))
-		fresh = stage;
-	else
+	// The zip holds one folder with the app in it, its program under this one's name or, from a
+	// later version on, under the project's name since 0.9.0
+	QString fresh, program = exe;
+	for(const QString &name : { exe, kProgramNew + QStringLiteral(".exe") })
 	{
-		const QStringList folders = QDir(stage).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
-		for(const QString &folder : folders)
+		if(!fresh.isEmpty())
+			break;
+		if(QFileInfo::exists(stage + QLatin1Char('/') + name))
+			fresh = stage;
+		else
 		{
-			if(QFileInfo::exists(stage + QLatin1Char('/') + folder + QLatin1Char('/') + exe))
-				fresh = stage + QLatin1Char('/') + folder;
+			const QStringList folders = QDir(stage).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+			for(const QString &folder : folders)
+			{
+				if(QFileInfo::exists(stage + QLatin1Char('/') + folder + QLatin1Char('/') + name))
+					fresh = stage + QLatin1Char('/') + folder;
+			}
 		}
+		if(!fresh.isEmpty())
+			program = name;
 	}
 	if(fresh.isEmpty() || fresh == stage)
 	{
@@ -706,7 +736,8 @@ bool AppUpdater::InstallWindows(const QString &zip, const QString &app_dir, cons
 	environment.insert(QString::fromLatin1(appupdate::kSwapApp), QDir::toNativeSeparators(app));
 	environment.insert(QString::fromLatin1(appupdate::kSwapNew), QDir::toNativeSeparators(fresh));
 	environment.insert(QString::fromLatin1(appupdate::kSwapStage), QDir::toNativeSeparators(stage));
-	environment.insert(QString::fromLatin1(appupdate::kSwapExe), exe);
+	environment.insert(QString::fromLatin1(appupdate::kSwapExe), program);
+	environment.insert(QString::fromLatin1(appupdate::kSwapWas), exe);
 	swap.setProcessEnvironment(environment);
 	// Not in the app's folder: a folder that is a running program's working folder cannot be moved
 	swap.setWorkingDirectory(QDir::tempPath());

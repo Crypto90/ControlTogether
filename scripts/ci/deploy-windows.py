@@ -7,7 +7,7 @@ import tables of every copied binary and adds the DLLs they name.
 
     deploy-windows.py --root /opt/psrpt-win --exe build/gui/PSRemotePlayTogether.exe \
         --search-dir build/third-party/cpp-steam-tools \
-        --qml-dir gui/src/qml --out dist/PSRemotePlayTogether
+        --qml-dir gui/src/qml --out dist/ControlTogether
 """
 
 import argparse

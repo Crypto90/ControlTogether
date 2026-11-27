@@ -639,7 +639,7 @@ void GameComputerServer::Private::HandleHandshake(const uint8_t *data, size_t si
 		return;
 	if(version != kGameComputerVersion)
 	{
-		SendPlainReject(from, app_id, GcRejectReason::Version, "This game computer has another version of PSRemotePlayTogether.");
+		SendPlainReject(from, app_id, GcRejectReason::Version, "This game computer has another version of ControlTogether.");
 		return;
 	}
 	GcPairedApp paired;

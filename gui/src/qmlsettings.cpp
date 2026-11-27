@@ -2161,7 +2161,7 @@ void QmlSettings::exportSettings()
     if(profile.isEmpty())
         profile = "Default";
     QString fileName = QFileDialog::getSaveFileName(QApplication::focusWidget(), tr("Save the set “%1” to a file").arg(profile),
-                                                    QStandardPaths::writableLocation(QStandardPaths::DesktopLocation) + "/PSRemotePlayTogether-" + profile + ".ini",
+                                                    QStandardPaths::writableLocation(QStandardPaths::DesktopLocation) + "/ControlTogether-" + profile + ".ini",
                                                     tr("Settings files (*.ini)"));
     if(fileName.isEmpty())
         return;
@@ -2191,7 +2191,7 @@ QString QmlSettings::chooseSteamBasePath()
 void QmlSettings::exportPlaceboSettings()
 {
     QString fileName = QFileDialog::getSaveFileName(QApplication::focusWidget(), tr("Save the renderer settings to a file"),
-                                                    QStandardPaths::writableLocation(QStandardPaths::DesktopLocation) + "/PSRemotePlayTogether-placebo.ini",
+                                                    QStandardPaths::writableLocation(QStandardPaths::DesktopLocation) + "/ControlTogether-placebo.ini",
                                                     tr("Settings files (*.ini)"));
     if(fileName.isEmpty())
         return;

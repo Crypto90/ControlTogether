@@ -22,7 +22,7 @@ function key(n) {
 
 test('a whole link, the part behind "#", the key alone and an invite of the app all read', () => {
   const k = key(7);
-  for (const text of [`https://crypto90.github.io/PSRemotePlayTogether/#${k}`, `#${k}`, k, `psrpt://203.0.113.7:9410/${k}`,
+  for (const text of [`https://crypto90.github.io/ControlTogether/#${k}`, `#${k}`, k, `psrpt://203.0.113.7:9410/${k}`,
     `  https://example.org/play/#${k}?meet=meet.example.org/m.php  `]) {
     const invite = parseInvite(text);
     assert.ok(invite, text);

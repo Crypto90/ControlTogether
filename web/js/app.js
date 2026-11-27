@@ -3404,7 +3404,7 @@ function start() {
     }
     const parsed = parseInvite($('landing-invite').value, LOCAL);
     if (!parsed) {
-      error.textContent = 'That is not a link or invite of PSRemotePlayTogether. Copy the whole link your friend sent you.';
+      error.textContent = 'That is not a link or invite of ControlTogether. Copy the whole link your friend sent you.';
       error.hidden = false;
       return;
     }

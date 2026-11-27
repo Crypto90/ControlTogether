@@ -84,6 +84,8 @@ QString ReadLine(const QString &path)
 #endif
 
 #if defined(__APPLE__)
+// The LaunchAgent, its log and the systemd unit keep their names of before 0.9.0, when the program
+// was called psrpt-host: game computers of then have them, and the app's update looks for them
 const char *kServiceLabel = "net.gamernova.psrpt-host";
 #endif
 
@@ -195,13 +197,13 @@ QString HostSystem::DetectKind()
 static uint g_notification = 0;
 #endif
 #if defined(_WIN32)
-static const wchar_t kPinTitle[] = L"PSRemotePlayTogether: PIN for pairing";
+static const wchar_t kPinTitle[] = L"ControlTogether: PIN for pairing";
 #endif
 
 #if defined(__linux__)
 /**
  * The program that draws the PIN over Steam's Game Mode (pinoverlay.h): psrpt-pin-overlay in
- * psrpt-host's own AppImage, the app's program in the app's.
+ * controltogether-host's own AppImage, the app's program in the app's.
  */
 static QString OverlayProgram()
 {
@@ -301,7 +303,7 @@ void HostSystem::ShowPin(const QString &pin, const QString &app_name, int second
 	QVariantMap hints;
 	// Critical: it stays until it is used or taken away
 	hints[QStringLiteral("urgency")] = QVariant::fromValue<uchar>(2);
-	m << QStringLiteral("PSRemotePlayTogether") << g_notification << QStringLiteral("input-gaming") << title << body
+	m << QStringLiteral("ControlTogether") << g_notification << QStringLiteral("input-gaming") << title << body
 		<< QStringList() << hints << seconds * 1000;
 	QDBusReply<uint> reply = QDBusConnection::sessionBus().call(m, QDBus::Block, 3000);
 	if(reply.isValid())
@@ -357,14 +359,14 @@ void HostSystem::HidePin()
 QStringList HostSystem::ServiceCommand()
 {
 	// Inside an AppImage this program sits in a folder that is gone once it ends: the AppImage
-	// itself is what starts it again (the app's hands "psrpt-host ..." to this program)
+	// itself is what starts it again (the app's hands "controltogether-host ..." to this program)
 	const QString appimage = qEnvironmentVariable("APPIMAGE");
 	if(!appimage.isEmpty())
 	{
 		// Its own download, from where it stays (install puts it there): nothing in front of the command
 		if(!CameWithApp() && !OwnDownloadPath().isEmpty())
 			return { OwnDownloadPath(), QStringLiteral("run") };
-		return { appimage, QStringLiteral("psrpt-host"), QStringLiteral("run") };
+		return { appimage, QStringLiteral("controltogether-host"), QStringLiteral("run") };
 	}
 	return { QCoreApplication::applicationFilePath(), QStringLiteral("run") };
 }
@@ -520,6 +522,7 @@ QString HostSystem::ServiceFile()
 	QString base = qEnvironmentVariable("XDG_CONFIG_HOME");
 	if(base.isEmpty())
 		base = QDir::homePath() + QStringLiteral("/.config");
+	// Named as before 0.9.0 (appupdate::HostUnitPath)
 	return base + QStringLiteral("/systemd/user/psrpt-host.service");
 #endif
 }
@@ -579,8 +582,8 @@ QString HostSystem::ServiceDefinition()
 	}
 	return QStringLiteral(
 		"[Unit]\n"
-		"Description=PSRemotePlayTogether game computer (psrpt-host)\n"
-		"Documentation=https://github.com/Crypto90/PSRemotePlayTogether/blob/main/docs/game-computer.md\n"
+		"Description=ControlTogether game computer (controltogether-host)\n"
+		"Documentation=https://github.com/Crypto90/ControlTogether/blob/main/docs/game-computer.md\n"
 		"After=graphical-session.target pipewire.service\n"
 		"Wants=pipewire.service\n"
 		"\n"
@@ -741,7 +744,7 @@ void HostSystem::KeepAwake(bool on)
 	// The app's own inhibitor, held as long as somebody plays: no suspend, no idle action
 	static SystemdInhibit *inhibit = nullptr;
 	if(!inhibit)
-		inhibit = new SystemdInhibit(QStringLiteral("psrpt-host"), QStringLiteral("An app plays on this game computer"),
+		inhibit = new SystemdInhibit(QStringLiteral("controltogether-host"), QStringLiteral("An app plays on this game computer"),
 			QStringLiteral("sleep:idle"), QStringLiteral("block"), QCoreApplication::instance());
 	if(on)
 	{

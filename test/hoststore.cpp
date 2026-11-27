@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
-// What psrpt-host keeps (gui/host/hoststore.cpp, docs/game-computer.md): its id stays, a PIN
-// has its tries and runs out, `psrpt-host pair` and the service share one PIN, paired apps are
+// What controltogether-host keeps (gui/host/hoststore.cpp, docs/game-computer.md): its id stays, a PIN
+// has its tries and runs out, `controltogether-host pair` and the service share one PIN, paired apps are
 // added, replaced and removed by number or name, and the files are the user's alone.
 //
 //   build/gui/hoststore-test
@@ -67,7 +67,7 @@ int main(int argc, char *argv[])
 	QString pin;
 	bool no_tries = false;
 	CHECK(!store.TakePinTry(pin, no_tries) && !no_tries);
-	// One opened is the same until it is used up or runs out (the service and `psrpt-host pair` share it)
+	// One opened is the same until it is used up or runs out (the service and `controltogether-host pair` share it)
 	bool opened = false;
 	const HostStore::Pin a = store.OpenPin(300, &opened);
 	CHECK(opened && coplay::ValidGameComputerPin(a.pin.toStdString()) && a.tries == HostStore::kPinTries);

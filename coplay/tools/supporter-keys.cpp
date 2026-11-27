@@ -47,7 +47,7 @@
 
 using namespace coplay;
 
-static const char kFileHead[] = "# PSRemotePlayTogether supporter signing key. Keep it secret and backed up.";
+static const char kFileHead[] = "# ControlTogether supporter signing key. Keep it secret and backed up.";
 
 static int Usage()
 {
@@ -224,7 +224,7 @@ static int Pool(int argc, char **argv)
 		}
 	}
 
-	std::string out = "# PSRemotePlayTogether supporter keys signed ahead for the shop (docs/supporters.md).\n"
+	std::string out = "# ControlTogether supporter keys signed ahead for the shop (docs/supporters.md).\n"
 		"# Every line is a valid key: keep this file private. <id> <month> <expiry> <key>\n";
 	for(const std::string &id : ids)
 		for(const PoolLine &line : lines)

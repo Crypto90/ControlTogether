@@ -1,6 +1,6 @@
 # Contributor Guide
 
-PSRemotePlayTogether is built on [chiaki-ng](https://github.com/streetpea/chiaki-ng), and this guide is chiaki-ng's own orientation for its codebase: everything it says about `lib/`, `gui/` and the build still holds here.
+ControlTogether is built on [chiaki-ng](https://github.com/streetpea/chiaki-ng), and this guide is chiaki-ng's own orientation for its codebase: everything it says about `lib/`, `gui/` and the build still holds here.
 
 What this project adds on top:
 

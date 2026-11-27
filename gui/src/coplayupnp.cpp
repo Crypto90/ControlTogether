@@ -583,7 +583,12 @@ bool CoPlayPortMapping::TryWithoutLease(int upnp_error)
 
 bool CoPlayPortMapping::IsOwnDescription(const std::string &description, const std::string &own)
 {
-	return !own.empty() && description.compare(0, own.size(), own) == 0;
+	if(own.empty())
+		return false;
+	// What the app forwarded before 0.9.0 is named after the project's old name
+	static const std::string kOld = "PSRemotePlayTogether";
+	return description.compare(0, own.size(), own) == 0
+		|| (own == "ControlTogether" && description.compare(0, kOld.size(), kOld) == 0);
 }
 
 CoPlayPortMapping::CoPlayPortMapping(std::function<void()> on_change)

@@ -1,6 +1,6 @@
 {
   "id": "./",
-  "name": "PSRemotePlayTogether",
+  "name": "ControlTogether",
   "short_name": "Play Together",
   "description": "Join a friend's shared game: same picture, same sound, your own controller.",
   "start_url": "./",

@@ -47,8 +47,8 @@ The key is kept in the system's password store, never in the settings file:
 
 | System | Where |
 | --- | --- |
-| macOS | the login keychain, item "PSRemotePlayTogether" / `live-stream-key-twitch` (or `-custom`) |
-| Windows | the Credential Manager, `PSRemotePlayTogether/live-stream-key-twitch` |
+| macOS | the login keychain, item "ControlTogether" / `live-stream-key-twitch` (or `-custom`) |
+| Windows | the Credential Manager, `ControlTogether/live-stream-key-twitch` |
 | Linux | the Secret Service (GNOME Keyring, KWallet) through libsecret, opened when needed |
 
 Where there is no such store (Linux without libsecret, for example), the key is kept

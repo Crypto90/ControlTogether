@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
-// A game computer as the session's console (docs/game-computer.md): psrpt-host on another
+// A game computer as the session's console (docs/game-computer.md): controltogether-host on another
 // computer shares its picture and sound, which go to this computer's screen and speakers and on
 // to the guests exactly like a console's. Every player's controller goes back to it: the host's
 // own as player 1, the guests' mixed into it or, with each their own controller, as players 2
@@ -29,7 +29,7 @@ QString ByeText(coplay::GcByeReason bye, const QString &name, const QString &tex
 	switch(bye)
 	{
 		case coplay::GcByeReason::Stopped:
-			return StreamSession::tr("%1 stopped sharing (psrpt-host ended there).").arg(name);
+			return StreamSession::tr("%1 stopped sharing (controltogether-host ended there).").arg(name);
 		case coplay::GcByeReason::SharingEnded:
 			return text.isEmpty() ? StreamSession::tr("%1 stopped sharing its picture.").arg(name) : text;
 		case coplay::GcByeReason::Unpaired:
@@ -59,7 +59,7 @@ void StreamSession::GcStart()
 	std::copy(gc_key.constBegin(), gc_key.constEnd(), config.pair_key.begin());
 	coplay::GcHello &hello = config.hello;
 	const QString own = CoPlayOwnName();
-	hello.app_name = (own.isEmpty() ? QStringLiteral("PSRemotePlayTogether") : own).toStdString();
+	hello.app_name = (own.isEmpty() ? QStringLiteral("ControlTogether") : own).toStdString();
 	hello.app_version = PSRPT_VERSION;
 	// What it shares: a window or a screen chosen in the app, else its whole screen
 	const QString kind = pc_target.value(QStringLiteral("kind")).toString();

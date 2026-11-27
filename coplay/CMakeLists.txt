@@ -17,8 +17,8 @@ option(COPLAY_ENABLE_TESTS "Build the co-play tests" ON)
 option(COPLAY_ENABLE_SIM "Build coplay-sim, a simulated console for testing without a PlayStation" ON)
 option(COPLAY_ENABLE_WEB "Let friends join from a web browser (downloads and builds libdatachannel)" ON)
 # Built on its own (scripts/ci/build-relay.sh); the app's build has no use for it
-option(COPLAY_ENABLE_RELAY "Build psrpt-relay, the relay a host can run on a server of its own" ${COPLAY_STANDALONE})
-option(COPLAY_RELAY_STATIC "Link psrpt-relay statically, so that it is one file without libraries next to it" OFF)
+option(COPLAY_ENABLE_RELAY "Build controltogether-relay, the relay a host can run on a server of its own" ${COPLAY_STANDALONE})
+option(COPLAY_RELAY_STATIC "Link controltogether-relay statically, so that it is one file without libraries next to it" OFF)
 set(COPLAY_LIBDATACHANNEL_DIR "" CACHE PATH "A libdatachannel source tree to build instead of downloading one")
 
 add_library(coplay STATIC
@@ -151,8 +151,8 @@ if(COPLAY_ENABLE_TESTS)
 endif()
 
 if(COPLAY_ENABLE_RELAY)
-	add_executable(psrpt-relay tools/relay.cpp)
-	target_link_libraries(psrpt-relay coplay)
+	add_executable(controltogether-relay tools/relay.cpp)
+	target_link_libraries(controltogether-relay coplay)
 	# What the relay says it is: the app's version from the project's CMakeLists.txt, unless
 	# a build names another (a build between releases, say)
 	if(NOT PSRPT_RELAY_VERSION)
@@ -168,15 +168,15 @@ if(COPLAY_ENABLE_RELAY)
 		endforeach()
 		list(JOIN COPLAY_VERSION_PARTS "." PSRPT_RELAY_VERSION)
 	endif()
-	target_compile_definitions(psrpt-relay PRIVATE PSRPT_RELAY_VERSION="${PSRPT_RELAY_VERSION}")
+	target_compile_definitions(controltogether-relay PRIVATE PSRPT_RELAY_VERSION="${PSRPT_RELAY_VERSION}")
 	# One file with everything in it. macOS has no static system libraries; its C++ runtime comes
 	# with every Mac, and OpenSSL is linked in when OPENSSL_USE_STATIC_LIBS is set.
 	if(COPLAY_RELAY_STATIC AND NOT APPLE)
-		target_link_options(psrpt-relay PRIVATE -static)
+		target_link_options(controltogether-relay PRIVATE -static)
 	endif()
 	# What a static OpenSSL needs of Windows itself
 	if(COPLAY_RELAY_STATIC AND WIN32)
-		target_link_libraries(psrpt-relay crypt32 ws2_32 bcrypt user32 advapi32)
+		target_link_libraries(controltogether-relay crypt32 ws2_32 bcrypt user32 advapi32)
 	endif()
 endif()
 

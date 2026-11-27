@@ -6,6 +6,7 @@
 #include "coplaylinkpreview.h"
 #include "keystore.h"
 
+#include <coplay/invite.h>
 #include <coplay/crypto.h>
 #include <coplay/protocol.h>
 
@@ -379,7 +380,8 @@ QJsonObject CleanRoom(const QJsonObject &r)
 {
 	static const QRegularExpression cover(QStringLiteral("^https://image\\.api\\.playstation\\.com/[A-Za-z0-9._~/%-]{1,300}$"));
 	QJsonObject out;
-	const QString invite = r.value(QStringLiteral("invite")).toString();
+	// "controltogether://" (since 0.9.0) is read as the "psrpt://" it stands for
+	const QString invite = QString::fromStdString(coplay::WithOldScheme(r.value(QStringLiteral("invite")).toString().toStdString()));
 	if(invite.size() > 2000 || !(invite.startsWith(QStringLiteral("psrpt://")) || invite.startsWith(QStringLiteral("https://"))))
 		return out;
 	out[QStringLiteral("invite")] = invite;
@@ -1012,7 +1014,7 @@ void FriendsClient::Call(const QString &op, const QMap<QString, QString> &fields
 		form.addQueryItem(it.key(), it.value());
 	QNetworkRequest request{ QUrl(server) };
 	request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
-	request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("PSRemotePlayTogether/%1").arg(QCoreApplication::applicationVersion()));
+	request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("ControlTogether/%1").arg(QCoreApplication::applicationVersion()));
 	request.setTransferTimeout(15000);
 	request.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
 	request.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
@@ -1528,10 +1530,10 @@ void FriendsClient::SetFriendsJoin(const QString &who)
 
 // ------------------------------------------------------------------ friend links and requests
 
-/** Reads "psrpt://friend/FP.LK", "https://.../#f=FP.LK" or "FP.LK". */
+/** Reads "psrpt://friend/FP.LK" (or "controltogether://friend/…", since 0.9.0), "https://.../#f=FP.LK" or "FP.LK". */
 static bool ParseFriendLink(const QString &text, fc::Id16 &fp, fc::Id16 &lk, QString *server_out)
 {
-	QString s = text.trimmed();
+	QString s = QString::fromStdString(coplay::WithOldScheme(text.trimmed().toStdString()));
 	const int f = s.indexOf(QStringLiteral("#f="));
 	if(f >= 0)
 		s = s.mid(f + 3);
@@ -4520,7 +4522,8 @@ void FriendsClient::joinLink(const QString &text)
 	if(enabled)
 		return;
 	cancelLinking();
-	QString s = text.trimmed();
+	// "controltogether://link/…" (since 0.9.0) is read as "psrpt://link/…"
+	QString s = QString::fromStdString(coplay::WithOldScheme(text.trimmed().toStdString()));
 	const int at_link = s.indexOf(QStringLiteral("psrpt://link/"));
 	if(at_link >= 0)
 		s = s.mid(at_link + 13);

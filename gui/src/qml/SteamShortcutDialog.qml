@@ -48,7 +48,7 @@ DialogView {
 
         C.FormCard {
             title: qsTr("Start from Steam")
-            text: qsTr("Adds PSRemotePlayTogether to Steam as a non-Steam game, with artwork and a controller layout. Steam has to be restarted afterwards.")
+            text: qsTr("Adds ControlTogether to Steam as a non-Steam game, with artwork and a controller layout. Steam has to be restarted afterwards.")
 
             ColumnLayout {
                 width: Math.min(512, page.width - 80)
@@ -65,7 +65,7 @@ DialogView {
                     id: name
                     Layout.fillWidth: true
                     Accessible.name: qsTr("Name in Steam")
-                    text: Chiaki.settings.currentProfile ? qsTr("PSRemotePlayTogether ") + Chiaki.settings.currentProfile: qsTr("PSRemotePlayTogether")
+                    text: Chiaki.settings.currentProfile ? qsTr("ControlTogether ") + Chiaki.settings.currentProfile: qsTr("ControlTogether")
                     firstInFocusChain: true
                 }
 

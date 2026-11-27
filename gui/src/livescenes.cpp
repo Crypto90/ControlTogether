@@ -47,9 +47,9 @@ struct Key
 // The build's page (PSRPT_PAGE_URL in CMakeLists.txt)
 const char kDefaultPage[] = PSRPT_PAGE_URL;
 // Where a viewer gets the app: the project's website, at its download (it picks the viewer's system)
-const char kAppPage[] = "https://psremoteplaytogether.gamernova.net/#download";
+const char kAppPage[] = "https://controltogether.com/#download";
 // What the scene shows of it, to type in: the site itself, without the part after the "#"
-const char kAppPageShown[] = "psremoteplaytogether.gamernova.net";
+const char kAppPageShown[] = "controltogether.com";
 
 qint64 NowMs()
 {
@@ -500,8 +500,8 @@ QString LiveScenes::exportObs()
 	QJsonArray order;
 	const QString overlay_name = tr("Overlay and Twitch elements");
 	const QString alerts_name = tr("Twitch alerts");
-	const QString game_name = tr("PSRemotePlayTogether window");
-	const QString sound_name = tr("PSRemotePlayTogether sound");
+	const QString game_name = tr("ControlTogether window");
+	const QString sound_name = tr("ControlTogether sound");
 	sources.append(ObsSource(overlay_name, QStringLiteral("browser_source"), ObsBrowser(base, true), true));
 	sources.append(ObsSource(alerts_name, QStringLiteral("browser_source"), ObsBrowser(base + QStringLiteral("alerts"), true), true));
 
@@ -524,7 +524,7 @@ QString LiveScenes::exportObs()
 #elif defined(Q_OS_WIN)
 	QJsonObject capture;
 	// "title:class:program"; 2: found by its program, whatever the title says
-	capture["window"] = QStringLiteral("PSRemotePlayTogether::") + QFileInfo(QCoreApplication::applicationFilePath()).fileName();
+	capture["window"] = QStringLiteral("ControlTogether::") + QFileInfo(QCoreApplication::applicationFilePath()).fileName();
 	capture["priority"] = 2;
 	capture["method"] = 2; // Windows Graphics Capture
 	capture["capture_audio"] = true;
@@ -569,7 +569,7 @@ QString LiveScenes::exportObs()
 	}
 
 	QJsonObject collection;
-	collection["name"] = QStringLiteral("PSRemotePlayTogether");
+	collection["name"] = QStringLiteral("ControlTogether");
 	collection["current_scene"] = game_scene;
 	collection["current_program_scene"] = game_scene;
 	collection["current_transition"] = QStringLiteral("Fade");
@@ -584,7 +584,7 @@ QString LiveScenes::exportObs()
 	collection["scene_order"] = order;
 	collection["sources"] = sources;
 
-	const QString start = QDir(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).filePath(QStringLiteral("PSRemotePlayTogether OBS.json"));
+	const QString start = QDir(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).filePath(QStringLiteral("ControlTogether OBS.json"));
 	const QString file = QFileDialog::getSaveFileName(QApplication::focusWidget(), tr("Save the OBS layout"), start,
 		tr("OBS scene collection (*.json)"));
 	if(file.isEmpty())
@@ -869,7 +869,7 @@ void LiveScenes::Refresh()
 		}
 		else
 		{
-			steps << tr("Get PSRemotePlayTogether, free for Windows, macOS and Linux.")
+			steps << tr("Get ControlTogether, free for Windows, macOS and Linux.")
 			      << tr("Join → paste the link below.")
 			      << last_step;
 			d["joinMode"] = QStringLiteral("app");
@@ -887,7 +887,7 @@ void LiveScenes::Refresh()
 	else if(is_public)
 	{
 		join_url = QString::fromLatin1(kAppPage);
-		steps << tr("Get PSRemotePlayTogether from the link below.")
+		steps << tr("Get ControlTogether from the link below.")
 		      << tr("Join → Public rooms → “%1”.").arg(room)
 		      << last_step;
 		d["joinMode"] = QStringLiteral("app");
@@ -896,7 +896,7 @@ void LiveScenes::Refresh()
 	{
 		steps << tr("Ask in the chat for an invite.")
 		      << tr("%1 sends it to you.").arg(host_for_steps)
-		      << tr("Open it with PSRemotePlayTogether or in your browser.");
+		      << tr("Open it with ControlTogether or in your browser.");
 		d["joinMode"] = QStringLiteral("invite");
 	}
 	d["steps"] = steps;

@@ -6,10 +6,35 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 
 namespace coplay {
 
 static const char kScheme[] = "psrpt://";
+
+std::string WithOldScheme(const std::string &text)
+{
+	// Longest first: "controltogether-relay://" is not "controltogether://" with something before it
+	static const std::pair<const char *, const char *> kSchemes[] = {
+		{ "controltogether-relay://", "psrpt-relay://" },
+		{ "controltogether://", "psrpt://" },
+	};
+	std::string out = text;
+	for(const auto &scheme : kSchemes)
+	{
+		const std::string from = scheme.first, to = scheme.second;
+		for(size_t at = out.find(from); at != std::string::npos; at = out.find(from, at + 1))
+		{
+			// Only where a link starts: not the end of a longer name ("abcontroltogether://")
+			const char before = at == 0 ? ' ' : out[at - 1];
+			if(before != ' ' && before != '\t' && before != '\n' && before != '\r' && before != '"' && before != '\'' && before != '#' && before != '<' && before != '(')
+				continue;
+			out.replace(at, from.size(), to);
+			at += to.size() - 1;
+		}
+	}
+	return out;
+}
 
 Secret GenerateSecret()
 {
@@ -202,9 +227,9 @@ bool DecodeInvite(const std::string &text, Invite &invite, std::string *error)
 			*error = msg;
 		return false;
 	};
-	static const char kNoInvite[] = "That is not a link or invite of PSRemotePlayTogether. Copy the whole link your friend sent you.";
+	static const char kNoInvite[] = "That is not a link or invite of ControlTogether. Copy the whole link your friend sent you.";
 
-	std::string s = Trim(text);
+	std::string s = Trim(WithOldScheme(text));
 	// The page for web browsers' link ("https://…/#KEY?n=…&c=…&meet=…&stun=…"), as the page
 	// reads it (web/js/meet.js parseInvite): what stands behind the last "#"
 	const size_t hash = s.rfind('#');

@@ -1,10 +1,18 @@
 # Running the project's relay for supporters
 
-How to run `psrpt-relay` as **the project's relay**: the one the app offers on the
+How to run `controltogether-relay` as **the project's relay**: the one the app offers on the
 Host page as **The project's relay (for supporters)**. A supporter gets a supporter
 key, pastes it there, and their friends join through the relay instead of their
 computer. Everybody else can still run a relay of their own for free
 ([relay.md](relay.md)); this page is for whoever runs the project's.
+
+**Names.** The program is called `controltogether-relay` since 0.9.0 (`psrpt-relay`
+before: the release files were `psrpt-relay-<version>-…`). Everything around it on the
+server keeps the name from before 0.9.0, which the project's relay was set up with, also on
+a new server, so that the commands on this page fit every one of them: the service
+`psrpt-relay.service`, its user and group `psrpt-relay`, its folder `/var/lib/psrpt-relay`,
+the fetch `/usr/local/libexec/psrpt-relay-fetch-revoked` and its `psrpt-relay-revoked`
+service and timer. Only the program file is `/usr/local/bin/controltogether-relay`.
 
 The relay knows keys by their id and how much each was used, nothing else: no
 names of players, no addresses in its log, nothing about payments. Who paid for a
@@ -25,7 +33,7 @@ From each host it receives the stream once (15 Mbit/s for a PS5) plus what its
 guests send back (little). A session with three friends at PS5 quality is about
 45 Mbit/s out and 15 in, 20 GB per hour out. Ten such sessions at once need about
 450 Mbit/s of upload on the server; a supporter who plays 20 hours a month with
-three friends uses about 400 GB of traffic. `psrpt-relay key list` shows what each
+three friends uses about 400 GB of traffic. `controltogether-relay key list` shows what each
 key really used. So that one key cannot use up what is meant for all, each key has a
 fair-use share a month ([below](#a-share-per-key-and-month)): 500 GB on the project's
 relay.
@@ -42,20 +50,20 @@ the next ones away with "full"; their sessions go on without the relay.
    below run as that user too, so that the service can read what they write):
 
    ```bash
-   sudo install -m 755 psrpt-relay-<version>-linux-x86_64 /usr/local/bin/psrpt-relay
+   sudo install -m 755 controltogether-relay-<version>-linux-x86_64 /usr/local/bin/controltogether-relay
    sudo useradd --system --home-dir /var/lib/psrpt-relay --create-home --shell /usr/sbin/nologin psrpt-relay
    ```
 
-2. **The service.** `/etc/systemd/system/psrpt-relay.service`:
+2. **The service.** `/etc/systemd/system/psrpt-relay.service` (the name from before 0.9.0, see above):
 
    ```ini
    [Unit]
-   Description=PSRemotePlayTogether relay
+   Description=ControlTogether relay
    After=network-online.target
    Wants=network-online.target
 
    [Service]
-   ExecStart=/usr/local/bin/psrpt-relay --address relay.gamernova.net --max-sessions 32 --max-guests 96 --key-month-gb 500
+   ExecStart=/usr/local/bin/controltogether-relay --address relay.gamernova.net --max-sessions 32 --max-guests 96 --key-month-gb 500
    Environment=PSRPT_RELAY_DATA=/var/lib/psrpt-relay
    # The project's public key: the relay takes the supporter keys signed with its private half
    Environment=PSRPT_SUPPORTER_PUBKEY=<the project's public key, 43 characters>
@@ -97,7 +105,7 @@ the next ones away with "full"; their sessions go on without the relay.
    that it talks to this relay and no other:
 
    ```bash
-   sudo -u psrpt-relay psrpt-relay link --data /var/lib/psrpt-relay
+   sudo -u psrpt-relay controltogether-relay link --data /var/lib/psrpt-relay
    #   psrpt-relay://relay.gamernova.net:9410/lkVMSPmW2...
    ```
 
@@ -121,7 +129,7 @@ the private half never comes onto the server.
 
 ```bash
 # Who used the relay, until when, when last, how much, and how much of this month's share
-sudo -u psrpt-relay psrpt-relay key list --data /var/lib/psrpt-relay
+sudo -u psrpt-relay controltogether-relay key list --data /var/lib/psrpt-relay
 #   Share per key: 500 GB to the guests a month. This month: 2026-12 (UTC); it starts over on the 1st.
 #
 #   LABEL                        ADDED      EXPIRES    LAST USED  SESSIONS    HOURS  GB GUESTS  GB THIS MONTH
@@ -131,7 +139,7 @@ sudo -u psrpt-relay psrpt-relay key list --data /var/lib/psrpt-relay
 #   (/var/lib/psrpt-relay/revoked-shared.txt, fetched 2 minutes ago).
 
 # Take one back before it runs out: by its id, the session that uses it ends within seconds
-sudo -u psrpt-relay psrpt-relay key revoke 3f9a0c51e2b7d406 --data /var/lib/psrpt-relay
+sudo -u psrpt-relay controltogether-relay key revoke 3f9a0c51e2b7d406 --data /var/lib/psrpt-relay
 ```
 
 - Give the supporter **the key** that the key tool printed: they paste it on the Host
@@ -216,7 +224,7 @@ mv -f "$tmp.list" "$dir/revoked-shared.txt"
 
 ```ini
 [Unit]
-Description=Fetch the project's list of withdrawn supporter keys for psrpt-relay
+Description=Fetch the project's list of withdrawn supporter keys for the relay
 After=network-online.target
 Wants=network-online.target
 
@@ -234,7 +242,7 @@ NoNewPrivileges=yes
 
 ```ini
 [Unit]
-Description=Fetch the project's list of withdrawn supporter keys for psrpt-relay every 5 minutes
+Description=Fetch the project's list of withdrawn supporter keys for the relay every 5 minutes
 
 [Timer]
 OnBootSec=1min
@@ -277,9 +285,16 @@ the co-play protocol: apps of another one are turned away ("another version") an
 go on without it. Update the relay together with the app:
 
 ```bash
-sudo install -m 755 psrpt-relay-<new version>-linux-x86_64 /usr/local/bin/psrpt-relay
+sudo install -m 755 controltogether-relay-<new version>-linux-x86_64 /usr/local/bin/controltogether-relay
 sudo systemctl restart psrpt-relay
 ```
+
+A relay set up before 0.9.0 has the program at `/usr/local/bin/psrpt-relay`, which its
+service starts. Either put the new file there under that name
+(`sudo install -m 755 controltogether-relay-<new version>-linux-x86_64 /usr/local/bin/psrpt-relay`),
+or change `ExecStart=` in `psrpt-relay.service` to `/usr/local/bin/controltogether-relay`
+(then `sudo systemctl daemon-reload`). A script of your own that picks the downloaded file
+by its name has to look for `controltogether-relay-<version>-linux-<arch>` from 0.9.0 on.
 
 Sessions that run during the restart lose the relay for a few seconds and come
 back by themselves; identity, keys, revocations and usage (with this month's count)

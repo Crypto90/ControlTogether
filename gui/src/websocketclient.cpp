@@ -104,7 +104,7 @@ void WebSocketClient::OnConnected()
 		"Connection: Upgrade\r\n"
 		"Sec-WebSocket-Key: " + key + "\r\n"
 		"Sec-WebSocket-Version: 13\r\n"
-		"User-Agent: PSRemotePlayTogether\r\n\r\n";
+		"User-Agent: ControlTogether\r\n\r\n";
 	socket->write(request);
 }
 

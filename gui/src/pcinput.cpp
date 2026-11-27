@@ -309,7 +309,7 @@ bool PcInput::Open(std::string *error)
 	setup.id.bustype = BUS_VIRTUAL;
 	setup.id.vendor = 0x1209;
 	setup.id.product = 0x5053;
-	snprintf(setup.name, sizeof(setup.name), "PSRemotePlayTogether keyboard and mouse");
+	snprintf(setup.name, sizeof(setup.name), "ControlTogether keyboard and mouse");
 	ok = ok && ioctl(d->fd, UI_DEV_SETUP, &setup) == 0 && ioctl(d->fd, UI_DEV_CREATE) == 0;
 	if(!ok)
 	{

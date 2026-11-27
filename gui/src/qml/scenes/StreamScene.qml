@@ -170,7 +170,7 @@ Item {
 
         T {
             anchors.verticalCenter: parent.verticalCenter
-            text: "PSRemotePlayTogether"
+            text: "ControlTogether"
             color: root.brandText
             font.pixelSize: parent.size >= 64 ? 30 : 26
             font.weight: Font.ExtraBold

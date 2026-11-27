@@ -43,7 +43,7 @@ DESCRIPTION = """<?xml version="1.0"?>
 <device>
 <deviceType>urn:schemas-upnp-org:device:InternetGatewayDevice:1</deviceType>
 <friendlyName>Stand-in router</friendlyName>
-<manufacturer>PSRemotePlayTogether tests</manufacturer>
+<manufacturer>ControlTogether tests</manufacturer>
 <modelName>fake_igd.py</modelName>
 <UDN>uuid:00000000-0000-0000-0000-00000000f00d</UDN>
 <deviceList>
@@ -310,7 +310,7 @@ def opens_renews_and_takes_back(binary):
             s.check('%d always UDP to 127.0.0.1, same port inside, 4 s' % port,
                     all(a['NewProtocol'] == 'UDP' and a['NewInternalClient'] == '127.0.0.1'
                         and a['NewInternalPort'] == str(port) and a['NewLeaseDuration'] == '4'
-                        and a['NewPortMappingDescription'] == 'PSRemotePlayTogether' for a in adds))
+                        and a['NewPortMappingDescription'] == 'ControlTogether' for a in adds))
             s.check('%d taken back' % port, r.count('DeletePortMapping', port) == 1)
         s.check('renewed twice (%s)' % status.get('renewals'), int(status.get('renewals', '0')) >= 2)
         s.check('nothing left on the router', not r.mappings)
@@ -396,7 +396,7 @@ def forwarded_by_hand(binary):
 
 def left_behind(binary):
     s = Scenario("the app's own forwarding from before is taken over")
-    r = Router(mappings={9410: {'client': '127.0.0.1', 'port': 9410, 'desc': 'PSRemotePlayTogether', 'lease': 3600}}).start()
+    r = Router(mappings={9410: {'client': '127.0.0.1', 'port': 9410, 'desc': 'ControlTogether', 'lease': 3600}}).start()
     try:
         code, lines, status, ports = run(binary, r, '--lease', '60')
         s.check('exit 0', code == 0)

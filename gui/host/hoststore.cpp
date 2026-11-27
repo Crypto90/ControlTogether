@@ -97,6 +97,7 @@ QString HostStore::DefaultDir()
 #else
 	const QString base = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
 #endif
+	// Its name before 0.9.0: the id, the settings and the paired apps of game computers of then are there
 	return QDir(base).filePath(QStringLiteral("psrpt-host"));
 }
 

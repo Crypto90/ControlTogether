@@ -291,7 +291,7 @@ export function roomOfCard(card, friendName = '') {
 
 /** The name of a backup file, as the app suggests it. */
 export function backupFileName(date = new Date()) {
-  return `PSRemotePlayTogether friends ${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}.psrpt-backup`;
+  return `ControlTogether friends ${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}.psrpt-backup`;
 }
 
 /** What is wrong with a passphrase for saving ("save") or opening ("restore") a backup; empty if nothing. */

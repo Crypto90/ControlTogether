@@ -770,7 +770,7 @@ class PwVideo : public PcFrameSource
 				pw_core_add_listener(connection.core, &core_listener, &core_events, this);
 			}
 			const QByteArray node_name = (config.target.token.isEmpty() ? QStringLiteral("gamescope") : config.target.token).toUtf8();
-			stream = pw.stream_new(connection.core, "PSRemotePlayTogether", node
+			stream = pw.stream_new(connection.core, "ControlTogether", node
 				? pw.properties_new(PW_KEY_MEDIA_TYPE, "Video", PW_KEY_MEDIA_CATEGORY, "Capture", PW_KEY_MEDIA_ROLE, "Screen",
 					PW_KEY_TARGET_OBJECT, node_name.constData(), nullptr)
 				: pw.properties_new(PW_KEY_MEDIA_TYPE, "Video", PW_KEY_MEDIA_CATEGORY, "Capture", PW_KEY_MEDIA_ROLE, "Screen", nullptr));
@@ -1084,7 +1084,7 @@ class PwSound : public PcSoundSource
 			Refresh();
 			connection.Lock();
 			// Not linked by the system: this app links what is to be heard
-			stream = pw.stream_new(connection.core, "PSRemotePlayTogether game sound",
+			stream = pw.stream_new(connection.core, "ControlTogether game sound",
 				pw.properties_new(PW_KEY_MEDIA_TYPE, "Audio", PW_KEY_MEDIA_CATEGORY, "Capture", PW_KEY_MEDIA_ROLE, "Game",
 					PW_KEY_NODE_NAME, "psremoteplaytogether.game-sound", PW_KEY_NODE_AUTOCONNECT, "false", nullptr));
 			if(!stream)

@@ -3,7 +3,7 @@
 #ifndef PSRPT_HOSTSERVICE_H
 #define PSRPT_HOSTSERVICE_H
 
-// psrpt-host's service (docs/game-computer.md): the game computer's side of the protocol
+// controltogether-host's service (docs/game-computer.md): the game computer's side of the protocol
 // (coplay::GameComputerServer), with the app's "This computer" source behind it: the picture
 // and the sound of a window or a screen (PcCapture), and the players' virtual controllers
 // (VirtualPads). One app plays at a time.
@@ -38,7 +38,7 @@ class HostService : public QObject
 
 		bool Start(QString *error);
 		void Stop();
-		/** Logs what the players press (psrpt-host run --verbose). */
+		/** Logs what the players press (controltogether-host run --verbose). */
 		void SetVerbose(bool on) { verbose = on; }
 
 	private:

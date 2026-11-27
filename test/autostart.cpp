@@ -147,22 +147,22 @@ static void Flag()
 {
 	CHECK(Arguments(true) == QStringList{ QStringLiteral("--tray") });
 	CHECK(Arguments(false).isEmpty());
-	CHECK(TraySet(QStringList{ QStringLiteral("PSRemotePlayTogether") } + Arguments(true)));
-	CHECK(!TraySet(QStringList{ QStringLiteral("PSRemotePlayTogether") } + Arguments(false)));
+	CHECK(TraySet(QStringList{ QStringLiteral("ControlTogether") } + Arguments(true)));
+	CHECK(!TraySet(QStringList{ QStringLiteral("ControlTogether") } + Arguments(false)));
 	// As typed by hand
-	CHECK(TraySet({ QStringLiteral("PSRemotePlayTogether"), QStringLiteral("--tray") }));
+	CHECK(TraySet({ QStringLiteral("ControlTogether"), QStringLiteral("--tray") }));
 }
 
 static void Run()
 {
-	const QString program = QStringLiteral("C:/Users/Ann Lee/AppData/Local/Programs/PSRemotePlayTogether/PSRemotePlayTogether.exe");
+	const QString program = QStringLiteral("C:/Users/Ann Lee/AppData/Local/Programs/ControlTogether/PSRemotePlayTogether.exe");
 	const QString with_tray = RunCommand(program, true);
-	CHECK(with_tray == QStringLiteral("\"C:\\Users\\Ann Lee\\AppData\\Local\\Programs\\PSRemotePlayTogether\\PSRemotePlayTogether.exe\" --tray"));
-	CHECK(RunCommand(program, false) == QStringLiteral("\"C:\\Users\\Ann Lee\\AppData\\Local\\Programs\\PSRemotePlayTogether\\PSRemotePlayTogether.exe\""));
+	CHECK(with_tray == QStringLiteral("\"C:\\Users\\Ann Lee\\AppData\\Local\\Programs\\ControlTogether\\PSRemotePlayTogether.exe\" --tray"));
+	CHECK(RunCommand(program, false) == QStringLiteral("\"C:\\Users\\Ann Lee\\AppData\\Local\\Programs\\ControlTogether\\PSRemotePlayTogether.exe\""));
 	// Read back as Windows splits it: the program, then the flag the app understands
 	const QStringList split = QProcess::splitCommand(with_tray);
 	CHECK(split.size() == 2);
-	CHECK(split.value(0) == QStringLiteral("C:\\Users\\Ann Lee\\AppData\\Local\\Programs\\PSRemotePlayTogether\\PSRemotePlayTogether.exe"));
+	CHECK(split.value(0) == QStringLiteral("C:\\Users\\Ann Lee\\AppData\\Local\\Programs\\ControlTogether\\PSRemotePlayTogether.exe"));
 	CHECK(TraySet(split));
 	CHECK(!TraySet(QProcess::splitCommand(RunCommand(program, false))));
 	// Already with backslashes, and with characters a user name may have
@@ -175,7 +175,7 @@ static void Run()
 static void Desktop()
 {
 	// A plain path needs nothing
-	CHECK(DesktopExecArgument(QStringLiteral("/home/ann/Apps/PSRemotePlayTogether.AppImage")) == QStringLiteral("/home/ann/Apps/PSRemotePlayTogether.AppImage"));
+	CHECK(DesktopExecArgument(QStringLiteral("/home/ann/Apps/ControlTogether.AppImage")) == QStringLiteral("/home/ann/Apps/ControlTogether.AppImage"));
 	CHECK(DesktopExecArgument(QStringLiteral("--tray")) == QStringLiteral("--tray"));
 	// Spaces and the like: in quotes
 	CHECK(DesktopExecArgument(QStringLiteral("/home/ann/My Apps/x.AppImage")) == QStringLiteral("\"/home/ann/My Apps/x.AppImage\""));
@@ -187,8 +187,8 @@ static void Desktop()
 
 	// Whatever the path, the desktop gets back the same program and the flag
 	const QStringList paths = {
-		QStringLiteral("/home/ann/Apps/PSRemotePlayTogether-0.5.4-linux-x86_64.AppImage"),
-		QStringLiteral("/home/ann/My Apps/PSRemotePlayTogether.AppImage"),
+		QStringLiteral("/home/ann/Apps/ControlTogether-0.5.4-linux-x86_64.AppImage"),
+		QStringLiteral("/home/ann/My Apps/ControlTogether.AppImage"),
 		QStringLiteral("/home/ann/odd \"quotes\" and 'single' ones/x"),
 		QStringLiteral("/home/ann/$HOME `uname` \\ back/x"),
 		QStringLiteral("/home/ann/100% sure; (really) & more ~ | < > * ? #/x"),

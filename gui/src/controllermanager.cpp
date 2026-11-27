@@ -213,9 +213,10 @@ void ControllerManager::UpdateAvailableControllers()
 			continue;
 
 		// The friends' controllers this app adds for a game on this computer (virtualpads.cpp)
-		// are theirs, not the host's
+		// are theirs, not the host's; a game computer's service of a version before 0.9.0 named
+		// them after the project's old name
 		const char *joystick_name = SDL_JoystickNameForIndex(i);
-		if(joystick_name && strstr(joystick_name, "PSRemotePlayTogether"))
+		if(joystick_name && (strstr(joystick_name, "ControlTogether") || strstr(joystick_name, "PSRemotePlayTogether")))
 			continue;
 		const SDL_JoystickID instance = SDL_JoystickGetDeviceInstanceID(i);
 		if(!first_seen.contains(instance))

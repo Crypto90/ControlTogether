@@ -5,7 +5,7 @@ import org.streetpea.chiaking
 
 import "../controls" as C
 
-// This computer as a game computer (docs/game-computer.md): psrpt-host, which comes with the app,
+// This computer as a game computer (docs/game-computer.md): controltogether-host, which comes with the app,
 // lets the other computers play on this one like on a console. Switched on and off here, with what
 // it can do on this computer, the paired apps and its updates (GameComputerSetup, Chiaki.thisComputer).
 C.SettingsPage {
@@ -45,12 +45,12 @@ C.SettingsPage {
 
         C.SettingsRow {
             title: qsTr("Use this computer as a game computer")
-            subtitle: !page.thisPc || !page.thisPc.available ? qsTr("psrpt-host, the game computer, does not come with this copy of the app.")
-                      : !page.known ? qsTr("Asking psrpt-host…")
+            subtitle: !page.thisPc || !page.thisPc.available ? qsTr("controltogether-host, the game computer, does not come with this copy of the app.")
+                      : !page.known ? qsTr("Asking controltogether-host…")
                       : page.on && page.runs ? qsTr("On. It runs in the background, also when this app is closed, and starts with your login. Your other computers show it on their start page.")
                       : page.on ? qsTr("On, but it does not run right now. It starts with your next login, or switch it off and on.")
                       : qsTr("Your other computers find it on their start page and pair with a PIN that shows here. It runs in the background, also when this app is closed.")
-            keywords: qsTr("game computer psrpt-host steam deck pc host play on this computer service")
+            keywords: qsTr("game computer controltogether-host psrpt-host steam deck pc host play on this computer service")
             textMinimum: 200
 
             C.Toggle {
@@ -64,7 +64,7 @@ C.SettingsPage {
         C.SettingsRow {
             visible: !!page.thisPc && page.thisPc.message.length > 0
             sub: true
-            title: page.thisPc && page.thisPc.busy ? qsTr("Working on it…") : qsTr("What psrpt-host says")
+            title: page.thisPc && page.thisPc.busy ? qsTr("Working on it…") : qsTr("What controltogether-host says")
             subtitle: page.thisPc ? page.thisPc.message : ""
             textMinimum: 200
         }
@@ -73,7 +73,7 @@ C.SettingsPage {
             visible: page.known
             sub: true
             title: qsTr("Its name on your other computers")
-            subtitle: (page.status.name || "") + (page.status.version ? " · psrpt-host " + page.status.version : "")
+            subtitle: (page.status.name || "") + (page.status.version ? " · controltogether-host " + page.status.version : "")
             textMinimum: 200
         }
     }
@@ -176,7 +176,7 @@ C.SettingsPage {
             subtitle: page.status.updatesItself
                       ? qsTr("It looks for a newer version every 6 hours, and updates when nobody plays on it.")
                       : (page.status.updatesWhyNot || qsTr("It comes with the app: updating the app updates it."))
-            keywords: qsTr("update psrpt-host version automatic")
+            keywords: qsTr("update controltogether-host psrpt-host version automatic")
             textMinimum: 200
 
             C.Toggle {

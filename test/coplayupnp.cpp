@@ -89,10 +89,11 @@ static void TestLeases()
 	Check("nor no answer at all", !CoPlayPortMapping::TryWithoutLease(-3));
 	Check("nor success", !CoPlayPortMapping::TryWithoutLease(0));
 
-	Check("the app's own forwarding", CoPlayPortMapping::IsOwnDescription("PSRemotePlayTogether", "PSRemotePlayTogether"));
-	Check("the app's own with more after it", CoPlayPortMapping::IsOwnDescription("PSRemotePlayTogether (browsers)", "PSRemotePlayTogether"));
-	Check("somebody else's", !CoPlayPortMapping::IsOwnDescription("my forward", "PSRemotePlayTogether"));
-	Check("a shorter one", !CoPlayPortMapping::IsOwnDescription("PSRemote", "PSRemotePlayTogether"));
+	Check("the app's own forwarding", CoPlayPortMapping::IsOwnDescription("ControlTogether", "ControlTogether"));
+	Check("the app's own with more after it", CoPlayPortMapping::IsOwnDescription("ControlTogether (browsers)", "ControlTogether"));
+	Check("somebody else's", !CoPlayPortMapping::IsOwnDescription("my forward", "ControlTogether"));
+	Check("one from before the rename (0.9.0)", CoPlayPortMapping::IsOwnDescription("PSRemotePlayTogether (browsers)", "ControlTogether"));
+	Check("a shorter one", !CoPlayPortMapping::IsOwnDescription("Control", "ControlTogether"));
 	Check("nothing is own with no description of one's own", !CoPlayPortMapping::IsOwnDescription("", ""));
 }
 

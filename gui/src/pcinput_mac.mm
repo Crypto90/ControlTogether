@@ -32,7 +32,7 @@ QString PcInput::Problem()
 {
 	if(AXIsProcessTrusted())
 		return QString();
-	return QCoreApplication::translate("PcInput", "Friends' mouse and keyboard need macOS's permission: allow PSRemotePlayTogether under System Settings → Privacy & Security → Accessibility.");
+	return QCoreApplication::translate("PcInput", "Friends' mouse and keyboard need macOS's permission: allow ControlTogether under System Settings → Privacy & Security → Accessibility.");
 }
 
 void PcInput::AskPermission()

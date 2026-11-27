@@ -106,7 +106,7 @@ class CoPlayPortMapping
 			/** Only a router whose description lies under this address is used; empty: any. For tests. */
 			std::string router_prefix;
 			/** What the router's list of forwardings calls them. */
-			std::string description = "PSRemotePlayTogether";
+			std::string description = "ControlTogether";
 		};
 
 		/**

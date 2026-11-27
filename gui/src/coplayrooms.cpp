@@ -3,6 +3,7 @@
 #include "coplayrooms.h"
 #include "supporterlinks.h"
 
+#include <coplay/invite.h>
 #include <coplay/meet.h>
 #include <coplay/protocol.h>
 
@@ -46,7 +47,7 @@ static QNetworkRequest Request(const QUrl &url)
 {
 	QNetworkRequest request(url);
 	request.setHeader(QNetworkRequest::UserAgentHeader,
-		QStringLiteral("PSRemotePlayTogether/%1").arg(QCoreApplication::applicationVersion()));
+		QStringLiteral("ControlTogether/%1").arg(QCoreApplication::applicationVersion()));
 	request.setTransferTimeout(kRequestTimeoutMs);
 	return request;
 }
@@ -294,7 +295,8 @@ void CoPlayRoomList::Refresh(const QString &setting)
 		for(const QJsonValue &value : answer.value(QStringLiteral("rooms")).toArray())
 		{
 			const QJsonObject r = value.toObject();
-			const QString invite = r.value(QStringLiteral("invite")).toString();
+			// "controltogether://" (since 0.9.0) is read as the "psrpt://" it stands for
+			const QString invite = QString::fromStdString(coplay::WithOldScheme(r.value(QStringLiteral("invite")).toString().toStdString()));
 			if(!invite.startsWith(QLatin1String("psrpt://")))
 				continue;
 			QVariantMap m;

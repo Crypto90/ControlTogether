@@ -2,8 +2,9 @@
 
 A **game computer** is a computer that you play on from another one, as if it were a
 PlayStation: a Steam Deck, a Steam Machine, a gaming PC, a mini PC, a laptop, a Mac. It runs
-`psrpt-host`, a small program without a window that comes with the app (and on SteamOS and
-Linux also as a download of its own, which keeps itself up to date). The app on your
+`controltogether-host`, a small program without a window that comes with the app (and on SteamOS and
+Linux also as a download of its own, which keeps itself up to date). Before 0.9.0 it was called
+`psrpt-host`, and some of its names stayed ([below](#names-from-before-090)). The app on your
 other computer finds it on your network, pairs with it once with a PIN, and plays on it:
 you see and hear its screen, and your controller is its player 1.
 
@@ -14,8 +15,9 @@ the Xbox app with Remote Play or cloud gaming.
 
 ```
  the game computer                  your computer                      your friends
- (Steam Deck, PC, Mac)              (the app)                          (app or browser)
- psrpt-host ── picture, sound ──▶   you see and hear it   ── as from a console ──▶
+ (Steam Deck, PC, Mac:              (the app)                          (app or browser)
+  controltogether-host)
+            ── picture, sound ──▶   you see and hear it   ── as from a console ──▶
             ◀── controllers 1–4 ──  your controller + theirs ◀── their controllers ──
 ```
 
@@ -28,82 +30,86 @@ through gamernova.net. Like the rest of the project it is open source (AGPLv3) a
 | System | Picture and sound | Controllers for the players |
 | :--- | :--- | :--- |
 | **Steam Deck / SteamOS** (Game Mode and Desktop Mode) | Game Mode: the game screen straight from gamescope, without asking. Desktop Mode: the system's screen sharing asks once which screen, then remembers. | Xbox controllers through the kernel's uinput: SteamOS allows it for the user at the Deck. |
-| **Linux** with PipeWire | The system's screen sharing (xdg-desktop-portal) asks once on that computer's screen, then remembers. | uinput; `psrpt-host status` shows the one command that allows it, if it is not allowed yet. |
+| **Linux** with PipeWire | The system's screen sharing (xdg-desktop-portal) asks once on that computer's screen, then remembers. | uinput; `controltogether-host status` shows the one command that allows it, if it is not allowed yet. |
 | **Windows 10 2004+ / 11** | Windows Graphics Capture, the graphics card's encoder. | The free [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases/latest) driver, installed once. |
-| **macOS 13+** | ScreenCaptureKit: allow `psrpt-host` once under **Privacy & Security → Screen & System Audio Recording**. | None: macOS lets programs add game controllers only with a permission Apple gives out itself. On a Mac game computer everybody watches; somebody at the Mac can play with its own controller or keyboard. |
+| **macOS 13+** | ScreenCaptureKit: allow `psrpt-host` (its program file, named as before 0.9.0) once under **Privacy & Security → Screen & System Audio Recording**. | None: macOS lets programs add game controllers only with a permission Apple gives out itself. On a Mac game computer everybody watches; somebody at the Mac can play with its own controller or keyboard. |
 
-The app on your other computer is the normal PSRemotePlayTogether, version 0.8.0 or newer,
+The app on your other computer is the normal ControlTogether, version 0.8.0 or newer,
 on Windows, Linux or macOS.
 
 ## Setting it up
 
-`psrpt-host` is in every download of the app: next to `PSRemotePlayTogether.exe` on Windows,
-inside the Mac app, and inside the Linux AppImage. `psrpt-host install` makes it start with
-your login from now on, and starts it now.
+`controltogether-host` is in every download of the app: as `psrpt-host.exe` next to
+`PSRemotePlayTogether.exe` on Windows, inside the Mac app, and inside the Linux AppImage (its
+program file keeps its name of before 0.9.0). `controltogether-host install` makes it start
+with your login from now on, and starts it now.
 
 **From the app** (0.8.1): **Settings › Game computer › Use this computer as a game computer**
-does the same, with one switch: it runs the `install` (or `uninstall`) of the psrpt-host that
-came with the app. The page also says what psrpt-host can do on this computer (its picture and
+does the same, with one switch: it runs the `install` (or `uninstall`) of the controltogether-host that
+came with the app. The page also says what controltogether-host can do on this computer (its picture and
 sound, controllers for the players, with the driver or the one command where something is
-missing), lists the paired apps with **Remove**, and shows its updates. It asks psrpt-host
-itself (`psrpt-host status --json`, one JSON object for the app). On SteamOS, Windows and
+missing), lists the paired apps with **Remove**, and shows its updates. It asks controltogether-host
+itself (`controltogether-host status --json`, one JSON object for the app). On SteamOS, Windows and
 Linux the start page asks once: **Play on this computer from your other devices?**, with
 **Switch on** and **Not now**. On the other computer, the start page's search card has **Play
 on your Steam Deck or PC**, which says these steps and the command below.
 
 **An open app answers the search** (0.8.1): while a computer is no game computer, the app
 open on it answers the apps that look for game computers ("host-type:App" instead of
-"GameComputer"), so they show a card: *"Steam-Machine has PSRemotePlayTogether open"*, with
+"GameComputer"), so they show a card: *"Steam-Machine has ControlTogether open"*, with
 how to switch it on there. Apps of 0.8.0 pass over that answer. It holds UDP 9413 only while
-no psrpt-host runs, and gives it up at once when psrpt-host of the same computer asks for it
-(psrpt-host does when the port is taken). On Linux and SteamOS it does this by itself; on
+no controltogether-host runs, and gives it up at once when controltogether-host of the same computer asks for it
+(controltogether-host does when the port is taken). On Linux and SteamOS it does this by itself; on
 Windows and a Mac only after **Say that the app is open here** is switched on in Settings ›
 Game computer, since their firewalls would ask about it as soon as the app opens.
 
 On SteamOS and Linux it also comes **on its own**, without the app:
-`psrpt-host-<version>-linux-x86_64.AppImage` (and `…-linux-aarch64.AppImage`), much smaller
+`controltogether-host-<version>-linux-x86_64.AppImage` (and `…-linux-aarch64.AppImage`), much smaller
 than the app's AppImage (188 MB with everything the app needs). That one keeps itself up to
 date (see [Updates](#updates)).
 
 **Steam Deck / SteamOS** (in Desktop Mode, once): open **Konsole** and run
 
 ```bash
-curl -fsSL https://github.com/Crypto90/PSRemotePlayTogether/releases/latest/download/install-psrpt-host.sh | bash
+curl -fsSL https://github.com/Crypto90/ControlTogether/releases/latest/download/install-controltogether-host.sh | bash
 ```
 
-It checks that it is on Linux and which processor it has, downloads psrpt-host's own AppImage
+It checks that it is on Linux and which processor it has, downloads controltogether-host's own AppImage
 of the latest release, checks it against the SHA-256 sum written into the script when the
-release was made, keeps it at `~/.local/share/psrpt-host/psrpt-host.AppImage` and runs its
-`install`. Everything is yours alone: no `sudo`, nothing outside your home folder (SteamOS's
-system is read-only anyway). Running the command again updates it; a psrpt-host that started
+release was made, keeps it at `~/.local/share/psrpt-host/psrpt-host.AppImage` (named as before
+0.9.0) and runs its `install`. Everything is yours alone: no `sudo`, nothing outside your home folder (SteamOS's
+system is read-only anyway). Running the command again updates it; a controltogether-host that started
 from the app's AppImage until then is replaced by it, and the pairings stay. Then go back to
 Game Mode: it keeps running there. Pair your app whenever you like (see [Pairing](#pairing)):
 in Game Mode the PIN shows over the game, in Desktop Mode as a notification.
 
-Its commands are `~/.local/share/psrpt-host/psrpt-host.AppImage COMMAND` (or `psrpt-host
-COMMAND` where `~/.local/bin` is on your `PATH`: the script puts a link there then).
+Its commands are `~/.local/share/psrpt-host/psrpt-host.AppImage COMMAND` (or `controltogether-host
+COMMAND` where `~/.local/bin` is on your `PATH`: the script puts a link there then, and one called
+`psrpt-host`, its name before 0.9.0).
 
 *Or with the app's AppImage*, as before 0.8.1:
 
-1. Download the AppImage from the [releases](https://github.com/Crypto90/PSRemotePlayTogether/releases/latest) into `~/Applications`.
+1. Download the AppImage from the [releases](https://github.com/Crypto90/ControlTogether/releases/latest) into `~/Applications`.
 2. In **Konsole** (with the file name you downloaded):
    ```bash
-   chmod +x ~/Applications/PSRemotePlayTogether-*.AppImage
-   ~/Applications/PSRemotePlayTogether-*.AppImage psrpt-host install
+   chmod +x ~/Applications/ControlTogether-*.AppImage
+   ~/Applications/ControlTogether-*.AppImage controltogether-host install
    ```
 
-*Or psrpt-host's own AppImage by hand*: download `psrpt-host-<version>-linux-<cpu>.AppImage`,
+*Or controltogether-host's own AppImage by hand*: download `controltogether-host-<version>-linux-<cpu>.AppImage`,
 `chmod +x` it and run it with `install`. It puts a copy of itself at
 `~/.local/share/psrpt-host/psrpt-host.AppImage`, which the service starts; the downloaded
 file can go.
 
 **Linux:** the same, with the command or an AppImage. It installs a systemd user unit
-(`~/.config/systemd/user/psrpt-host.service`); its log is `journalctl --user -u psrpt-host`.
+(`~/.config/systemd/user/psrpt-host.service`, named as before 0.9.0); its log is
+`journalctl --user -u psrpt-host`.
 
-**Windows:** install the app (or unzip it), then in a Command Prompt:
+**Windows:** install the app (or unzip it), then in a Command Prompt (the program file is
+`psrpt-host.exe`, its name before 0.9.0):
 
 ```bat
-"%LOCALAPPDATA%\Programs\PSRemotePlayTogether\psrpt-host.exe" install
+"%LOCALAPPDATA%\Programs\ControlTogether\psrpt-host.exe" install
 ```
 
 (Or, with the zip, `psrpt-host.exe install` in the app's folder.) It starts with your Windows
@@ -112,44 +118,44 @@ When Windows' firewall asks, allow it on **private networks**. Install
 [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases/latest) once so that the players'
 controllers reach the games. Updates of the app stop it and start it again by themselves.
 
-**macOS:** in Terminal:
+**macOS:** in Terminal (the program file is `psrpt-host`, its name before 0.9.0):
 
 ```bash
-/Applications/PSRemotePlayTogether.app/Contents/MacOS/psrpt-host install
+/Applications/ControlTogether.app/Contents/MacOS/psrpt-host install
 ```
 
 It installs a LaunchAgent (`~/Library/LaunchAgents/net.gamernova.psrpt-host.plist`); its log
 is `~/Library/Logs/psrpt-host.log`. The first time something is shared, macOS asks for the
 Screen Recording permission for `psrpt-host`.
 
-`psrpt-host install --print` only shows what it would write, and where, without installing
+`controltogether-host install --print` only shows what it would write, and where, without installing
 anything. If an app plays on it while you run `install`, the session goes on: the running one
 changes to the new version once nobody plays on it.
 
 ### Updates
 
-The app on your other computer shows a game computer whose psrpt-host is older than the app
+The app on your other computer shows a game computer whose controltogether-host is older than the app
 with **Update available** on its card. **Update** there asks one that updates itself to do so;
 for any other it says how.
 
-- **psrpt-host's own AppImage** (SteamOS, Linux) updates itself. A few minutes after it starts
+- **controltogether-host's own AppImage** (SteamOS, Linux) updates itself. A few minutes after it starts
   and then every 6 hours it asks GitHub for the latest release, by the same rules as the app's
   own update: only the project's release files, over https, and only a file whose SHA-256 is the
   one the release gives (GitHub's digest of it and the `.sha256` next to it). It downloads its
   own file, never while an app plays on it, puts it in its place in one step and starts anew,
-  which takes a few seconds, again only when nobody plays. `psrpt-host update` does it now (the
+  which takes a few seconds, again only when nobody plays. `controltogether-host update` does it now (the
   running service then starts anew within a few minutes, once nobody plays),
-  `psrpt-host set updates off` stops it doing it by itself (`on` again); **Update** in the app
-  and `psrpt-host update` still work then.
-- **With the app's AppImage** the app's own update brings the new psrpt-host: the update moves
+  `controltogether-host set updates off` stops it doing it by itself (`on` again); **Update** in the app
+  and `controltogether-host update` still work then.
+- **With the app's AppImage** the app's own update brings the new controltogether-host: the update moves
   the service to the new AppImage (its unit says the new file) and starts it anew, not while an
   app plays on it. (Before 0.8.1, an update removed the old AppImage and left the unit pointing at
   it, so the game computer no longer started; the app of 0.8.1 repairs such a unit when it
-  starts.) Or switch to psrpt-host's own AppImage with the command above.
-- **Windows:** the app's update and the installer stop psrpt-host and start the new one.
-- **macOS:** after the app's update, psrpt-host notices that its program was replaced and starts
-  anew as the new version once nobody plays on it (launchd starts it again). A psrpt-host of 0.8.0
-  does not know that yet: it changes with the next login, or with `psrpt-host install` once more.
+  starts.) Or switch to controltogether-host's own AppImage with the command above.
+- **Windows:** the app's update and the installer stop controltogether-host and start the new one.
+- **macOS:** after the app's update, controltogether-host notices that its program was replaced and starts
+  anew as the new version once nobody plays on it (launchd starts it again). A controltogether-host of 0.8.0
+  does not know that yet: it changes with the next login, or with `controltogether-host install` once more.
 
 ## Pairing
 
@@ -162,18 +168,18 @@ its kind and **Not paired yet**. Choose **Pair**:
   notifications, the PIN appears in a card over the game instead, drawn by gamescope above
   everything the way MangoHud's overlay is. It goes away once the PIN is used or after
   5 minutes, and it takes no buttons from the game.
-- No screen to look at (a computer without a desktop, over SSH)? Run `psrpt-host pair` on
+- No screen to look at (a computer without a desktop, over SSH)? Run `controltogether-host pair` on
   it: it shows the same PIN and waits until it is used.
 
 Type the PIN in the app. That is all, once per app. The PIN works for 5 minutes and for 5
-tries; a new one: **Show a new PIN**, or `psrpt-host pair` again.
+tries; a new one: **Show a new PIN**, or `controltogether-host pair` again.
 
 The PIN never travels over the network. Both sides prove that they know it with a password
 key exchange (CPace on X25519), and from it each keeps a key of its own for that app: whoever
 listens learns nothing, and one wrong try is all an attacker gets per PIN try. Only paired
 apps can ever connect.
 
-`psrpt-host apps` lists the paired apps; `psrpt-host apps remove 2` (its number, or its name)
+`controltogether-host apps` lists the paired apps; `controltogether-host apps remove 2` (its number, or its name)
 removes one, and an app that plays at that moment stops at once. The app's card has
 **Forget** in its menu, for the other direction.
 
@@ -212,7 +218,7 @@ only, it does not matter: every connected controller plays player 1 in most of t
 
 ## On the network
 
-- The game computer listens on **UDP 9413** (`psrpt-host set port PORT` for another). The
+- The game computer listens on **UDP 9413** (`controltogether-host set port PORT` for another). The
   app finds it by asking the network's broadcast address, the way it finds a PS5.
 - On another network (a second router, a VPN, a friend's house): **Add console** on the
   start page, its address, and **A game computer**. It shows up as soon as it answers there.
@@ -224,61 +230,81 @@ only, it does not matter: every connected controller plays player 1 in most of t
 
 | Command | What it does |
 | :--- | :--- |
-| `psrpt-host install` | starts it with your login from now on, and now (`--print`: only show what it would write) |
-| `psrpt-host uninstall` | stops it and takes it out again; the paired apps stay for next time |
-| `psrpt-host stop` | stops the running one; it starts again with the next login |
-| `psrpt-host pair` | shows the PIN for pairing (opening one if none is up) and waits until it is used |
-| `psrpt-host apps` / `apps remove WHICH` | lists the paired apps / removes one |
-| `psrpt-host status` | whether it runs, how it is set, whether picture and controllers are possible |
-| `psrpt-host set name NAME` | the name the apps show (nothing: the computer's own) |
-| `psrpt-host set kind KIND` | its drawing: `steamdeck`, `steammachine`, `tower`, `minipc`, `laptop`, `macmini`, `macbook` (nothing: found by itself) |
-| `psrpt-host set port PORT` | the UDP port |
-| `psrpt-host set updates on` / `off` | whether its own AppImage updates itself (on unless switched off; [Updates](#updates)) |
-| `psrpt-host update` | looks for a newer version now and puts it in place (its own AppImage only); the service starts anew as it once nobody plays |
-| `psrpt-host targets` | the windows and screens it can share |
-| `psrpt-host run [--verbose]` | the service itself in this window (what install starts); `--verbose` logs what each player presses |
+| `controltogether-host install` | starts it with your login from now on, and now (`--print`: only show what it would write) |
+| `controltogether-host uninstall` | stops it and takes it out again; the paired apps stay for next time |
+| `controltogether-host stop` | stops the running one; it starts again with the next login |
+| `controltogether-host pair` | shows the PIN for pairing (opening one if none is up) and waits until it is used |
+| `controltogether-host apps` / `apps remove WHICH` | lists the paired apps / removes one |
+| `controltogether-host status` | whether it runs, how it is set, whether picture and controllers are possible |
+| `controltogether-host set name NAME` | the name the apps show (nothing: the computer's own) |
+| `controltogether-host set kind KIND` | its drawing: `steamdeck`, `steammachine`, `tower`, `minipc`, `laptop`, `macmini`, `macbook` (nothing: found by itself) |
+| `controltogether-host set port PORT` | the UDP port |
+| `controltogether-host set updates on` / `off` | whether its own AppImage updates itself (on unless switched off; [Updates](#updates)) |
+| `controltogether-host update` | looks for a newer version now and puts it in place (its own AppImage only); the service starts anew as it once nobody plays |
+| `controltogether-host targets` | the windows and screens it can share |
+| `controltogether-host run [--verbose]` | the service itself in this window (what install starts); `--verbose` logs what each player presses |
 
-From the app's AppImage, every command is `PSRemotePlayTogether-….AppImage psrpt-host COMMAND`;
-from its own, `~/.local/share/psrpt-host/psrpt-host.AppImage COMMAND` (the `psrpt-host` in
-between works there too).
+From the app's AppImage, every command is `ControlTogether-….AppImage controltogether-host COMMAND`;
+from its own, `~/.local/share/psrpt-host/psrpt-host.AppImage COMMAND` (the `controltogether-host` in
+between works there too), or `controltogether-host COMMAND` with the install command's link. On
+Windows it is `psrpt-host.exe COMMAND` in the app's folder, on a Mac
+`/Applications/ControlTogether.app/Contents/MacOS/psrpt-host COMMAND`.
 
 Its settings and the paired apps are in `~/.config/psrpt-host` (Linux), `~/Library/Application
 Support/psrpt-host` (macOS) or `%APPDATA%\psrpt-host` (Windows), readable only by you.
 
+### Names from before 0.9.0
+
+Until 0.9.0 the program was called `psrpt-host`. What you read and type says
+`controltogether-host` since; what game computers set up before then rely on kept the old
+name, so nothing changes for them and nothing has to be done:
+
+- the program file: `psrpt-host.exe` on Windows, `Contents/MacOS/psrpt-host` in the Mac app,
+  `usr/bin/psrpt-host` in the AppImages; macOS and Windows' firewall show that name;
+- what starts it with the login: the systemd unit `psrpt-host.service` (log:
+  `journalctl --user -u psrpt-host`), the LaunchAgent `net.gamernova.psrpt-host` with its log
+  `~/Library/Logs/psrpt-host.log`, the Windows Run entry "PSRemotePlayTogether game computer";
+- its folders: the settings and paired apps above, and its own AppImage at
+  `~/.local/share/psrpt-host/psrpt-host.AppImage`;
+- the old words still work: `….AppImage psrpt-host COMMAND`, the `psrpt-host` link in
+  `~/.local/bin`, and `install-psrpt-host.sh`, the install command's script under its old name
+  (each release has it, and its AppImages as `psrpt-host-<version>-linux-<cpu>.AppImage` too:
+  game computers of 0.8.x update themselves from those).
+
 ## Removing it
 
 ```bash
-psrpt-host uninstall
+controltogether-host uninstall
 ```
 
-(from the app's AppImage: `….AppImage psrpt-host uninstall`; from its own:
+(from the app's AppImage: `….AppImage controltogether-host uninstall`; from its own:
 `~/.local/share/psrpt-host/psrpt-host.AppImage uninstall`; on Windows `psrpt-host.exe uninstall`.)
 It stops, and no longer starts with your login. Uninstalling the app on Windows does the same.
-psrpt-host's own AppImage stays where it is until you delete it: `rm -r ~/.local/share/psrpt-host`
-(and `rm ~/.local/bin/psrpt-host` if the install command made that link). To forget the paired
-apps too, delete its settings folder (above).
+controltogether-host's own AppImage stays where it is until you delete it: `rm -r ~/.local/share/psrpt-host`
+(and `rm ~/.local/bin/controltogether-host ~/.local/bin/psrpt-host` if the install command made
+those links). To forget the paired apps too, delete its settings folder (above).
 
 ## When something does not work
 
 - **The app does not find it:** is it a game computer at all? Running the app there is not
   enough: switch it on there under Settings › Game computer (or run the command above). An app
-  of 0.8.1 open there says so on your start page. `psrpt-host status` on it says whether it runs. A firewall
+  of 0.8.1 open there says so on your start page. `controltogether-host status` on it says whether it runs. A firewall
   has to let UDP 9413 in (Windows asks on the first start; on Linux e.g. `sudo ufw allow
   9413/udp`). On a Mac the app needs **Local Network** under Privacy & Security, as for consoles.
   Or add it by its address.
 - **Black picture:** a game in exclusive fullscreen or protected video can stay black on
   Windows (use borderless or windowed). On a Mac, allow Screen Recording for `psrpt-host`. On
   Linux desktop, somebody has to answer the system's question on its screen once.
-- **Friends cannot play:** `psrpt-host status` says why (no ViGEmBus on Windows, no uinput
+- **Friends cannot play:** `controltogether-host status` says why (no ViGEmBus on Windows, no uinput
   access on Linux, a Mac). The app says it too when the session starts.
 - **You are player 2:** see [Player order](#player-order-on-a-steam-deck-and-with-a-controller-at-the-game-computer).
 - **Some anti-cheat systems** refuse virtual controllers.
 
 ## What has been tried, and what not yet
 
-Tried on a Mac (2026-11-25) with `psrpt-host` on the same Mac and its moving test picture
+Tried on a Mac (2026-11-25) with `controltogether-host` on the same Mac and its moving test picture
 (`PSRPT_PC_SOURCE_TEST=1`): the app found it by itself, a wrong PIN was refused, the right
-one paired (`psrpt-host pair` showed the same PIN and saw the pairing), **Play** showed its
+one paired (`controltogether-host pair` showed the same PIN and saw the pairing), **Play** showed its
 picture, the app's own controller arrived as player 1; hosted with **Each their own
 controller**, a guest joined, got its picture and sound and pressed as player 2; with the
 command-line client all four players arrived. An app that goes quiet ends its session there.
@@ -290,14 +316,14 @@ the install command in Alpine Linux (busybox `sh` with `wget`, and `bash` with `
 a local server standing in for GitHub, with stand-ins for the AppImages: a fresh install, again
 (nothing downloaded), the next release, a file whose sum is wrong (thrown away, the old one
 stays), a missing file, both processors, as root (refused), `~/.local/bin` on the `PATH`, and the
-script cut short (nothing runs). psrpt-host's `install` on Linux (Debian, with a stand-in for
+script cut short (nothing runs). controltogether-host's `install` on Linux (Debian, with a stand-in for
 `systemctl`): its own AppImage from Downloads (copied to its place, the unit starts that), from
 its place, the app's AppImage under a name with a space and a `%`. The app's step after its
-update, under `dash`. psrpt-host updating itself, on the Mac with a made-up AppImage and a local
+update, under `dash`. controltogether-host updating itself, on the Mac with a made-up AppImage and a local
 server: the update, a wrong digest, a wrong `.sha256`, no sum, the same version, a pre-release,
 a file on another server (all refused); asked by a paired app (an unpaired one is turned away);
 a request during a session waits for its end; a session of three minutes was not interrupted,
-and the service started anew (exit 75, as for launchd) within a minute after it. psrpt-host's own
+and the service started anew (exit 75, as for launchd) within a minute after it. controltogether-host's own
 AppImage itself is built by the CI only: what is in it, its size, and the PIN over Game Mode
 from it are proven there and on a Deck.
 
@@ -322,14 +348,16 @@ real network. Please report how it goes.
   recorded `UpdateAsk` sent again only makes the game computer look for an update.
 - Without the app: `coplay-sim gc-find`, `coplay-sim gc-pair ADDRESS`, `coplay-sim gc-play
   ADDRESS --app-id … --key … --pads 4 --press`, `coplay-sim gc-update ADDRESS --app-id … --key …`.
-- psrpt-host's own AppImage: `scripts/build-host-appimage.sh` (psrpt-host and
-  `psrpt-pin-overlay`, the PIN's card for Game Mode from the app's own code, with Qt Gui and the
+- controltogether-host's own AppImage: `scripts/build-host-appimage.sh` (the service's program,
+  `psrpt-host`, and `psrpt-pin-overlay`, the PIN's card for Game Mode from the app's own code, with Qt Gui and the
   xcb platform), built and checked by `scripts/ci/build-linux.sh`. The install command's script
-  is `scripts/install-psrpt-host.sh.in`, which `scripts/ci/host-installer.sh` fills in for each
-  release. The update itself: `gui/host/hostupdate.cpp`, with the rules of the app's update in
+  is `scripts/install-controltogether-host.sh.in`, which `scripts/ci/host-installer.sh` fills in for each
+  release; the release job copies it and the AppImages under their names of before 0.9.0
+  (`scripts/ci/old-name-copies.sh`). The update itself: `gui/host/hostupdate.cpp`, with the rules of the app's update in
   `gui/src/appupdate.cpp` (tests: `test/appupdate.cpp`). Trying it: `PSRPT_UPDATE_CHECK_URL`
   pointing at a server on this computer, as for the app (docs/releasing.md).
-- The service: `gui/host/` (`psrpt-host`). It reuses the app's "This computer" source
+- The service: `gui/host/` (`controltogether-host`, whose CMake target and program file keep the
+  name `psrpt-host`, see `gui/CMakeLists.txt`). It reuses the app's "This computer" source
   ([pc-source.md](pc-source.md)): the capture code is a library (`psrpt-pc`) that both link.
 - The app's side: `gui/src/streamsession_gc.cpp` (a "This computer" session whose capture is
   far away), `gui/src/qmlbackend_gc.cpp`, the search in `gui/src/discoverymanager.cpp`.

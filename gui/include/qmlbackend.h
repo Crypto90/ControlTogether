@@ -586,6 +586,8 @@ private:
     /** Resolves supporters' room links when one is joined (made when first needed). */
     class RoomLinks *room_links = nullptr;
     class OverlayServer *overlay = {};
+    /** The update check against this "latest release" address (checkForUpdate). */
+    void checkForUpdateAt(const QString &address);
     QString update_version;
     QString update_url;
     class PresetSettings *hud_settings = {};

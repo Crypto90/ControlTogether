@@ -23,7 +23,7 @@ const char kHintDone[] = "gamecomputer_setup/hint_done";
 const char kAnswer[] = "gamecomputer_setup/answer_searches";
 const char kOpenAppId[] = "gamecomputer_setup/open_app_id";
 
-/** How often it looks again while it may answer searches (psrpt-host may have started meanwhile). */
+/** How often it looks again while it may answer searches (controltogether-host may have started meanwhile). */
 constexpr int kLookAgainMs = 90 * 1000;
 
 } // namespace
@@ -50,6 +50,7 @@ GameComputerSetup::~GameComputerSetup()
 QString GameComputerSetup::Program()
 {
 	const QString dir = QCoreApplication::applicationDirPath();
+	// Its program file keeps its name from before 0.9.0 (gui/CMakeLists.txt says why)
 #ifdef Q_OS_WIN
 	const QStringList candidates = { dir + QStringLiteral("/psrpt-host.exe") };
 #else
@@ -80,7 +81,7 @@ QString GameComputerSetup::OpenAppId()
 
 QString GameComputerSetup::InstallCommandText()
 {
-	return QStringLiteral("curl -fsSL https://github.com/Crypto90/PSRemotePlayTogether/releases/latest/download/install-psrpt-host.sh | bash");
+	return QStringLiteral("curl -fsSL https://github.com/Crypto90/ControlTogether/releases/latest/download/install-controltogether-host.sh | bash");
 }
 
 bool GameComputerSetup::available() const
@@ -154,7 +155,7 @@ void GameComputerSetup::Run(const QStringList &args, std::function<void(int, con
 	if(program.isEmpty())
 	{
 		if(done)
-			done(-1, QString(), tr("psrpt-host is not part of this app here."));
+			done(-1, QString(), tr("controltogether-host is not part of this app here."));
 		return;
 	}
 	auto *process = new QProcess(this);
@@ -182,7 +183,7 @@ void GameComputerSetup::Run(const QStringList &args, std::function<void(int, con
 		process->deleteLater();
 		running--;
 		if(done)
-			done(-1, QString(), tr("psrpt-host could not be started: %1").arg(process->errorString()));
+			done(-1, QString(), tr("controltogether-host could not be started: %1").arg(process->errorString()));
 		emit changed();
 	});
 	process->start();
@@ -193,7 +194,7 @@ void GameComputerSetup::refresh()
 	Run({ QStringLiteral("status"), QStringLiteral("--json") }, [this](int code, const QString &out, const QString &) {
 		if(code != 0)
 			return;
-		// One JSON object on a line of its own (psrpt-host's StatusJson)
+		// One JSON object on a line of its own (controltogether-host's StatusJson)
 		const QStringList lines = out.split(QLatin1Char('\n'));
 		for(const QString &line : lines)
 		{
@@ -211,14 +212,14 @@ void GameComputerSetup::setEnabled(bool on)
 {
 	if(busy() || !available())
 		return;
-	// The open app gives the port up before psrpt-host starts (it would ask for it anyway)
+	// The open app gives the port up before controltogether-host starts (it would ask for it anyway)
 	if(on)
 		StopAnswering();
 	QSettings().setValue(QLatin1String(kHintDone), true);
 	Run({ on ? QStringLiteral("install") : QStringLiteral("uninstall") }, [this, on](int code, const QString &out, const QString &err) {
-		// psrpt-host's own words: what it did, where, or why not
+		// controltogether-host's own words: what it did, where, or why not
 		message_ = code == 0 ? (out.isEmpty() ? (on ? tr("This computer is a game computer now.") : tr("This computer is no game computer any more.")) : out)
-			: (err.isEmpty() ? (out.isEmpty() ? tr("psrpt-host could not do it.") : out) : err);
+			: (err.isEmpty() ? (out.isEmpty() ? tr("controltogether-host could not do it.") : out) : err);
 		refresh();
 	});
 }
@@ -270,7 +271,7 @@ void GameComputerSetup::UpdateAnswering()
 		answerer = std::make_unique<coplay::OpenAppAnswerer>();
 	QPointer<GameComputerSetup> self(this);
 	answerer->on_yield = [self]() {
-		// psrpt-host started here: it has the port now; look again in a moment
+		// controltogether-host started here: it has the port now; look again in a moment
 		QMetaObject::invokeMethod(qApp, [self]() {
 			if(!self)
 				return;
@@ -279,7 +280,7 @@ void GameComputerSetup::UpdateAnswering()
 		}, Qt::QueuedConnection);
 	};
 	std::string error;
-	// Taken (psrpt-host runs, started some other way): nothing to answer
+	// Taken (controltogether-host runs, started some other way): nothing to answer
 	if(answerer->Start(info, static_cast<uint16_t>(port > 0 && port < 65536 ? port : coplay::kGameComputerPort), &error))
 		emit changed();
 }

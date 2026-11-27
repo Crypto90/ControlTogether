@@ -3,14 +3,14 @@
 #ifndef PSRPT_HOSTSTORE_H
 #define PSRPT_HOSTSTORE_H
 
-// What psrpt-host keeps (docs/game-computer.md), in one folder of the user's:
+// What controltogether-host keeps (docs/game-computer.md), in one folder of the user's:
 //
-//   host.json   its id, and the name, kind, port and updates it was given (`psrpt-host set`)
+//   host.json   its id, and the name, kind, port and updates it was given (`controltogether-host set`)
 //   apps.json   the paired apps: id, name, pair key, when paired, when last seen
 //   pin.json    the PIN that is up for pairing, until when, and the tries it has left
 //   host.pid    the running service's process id
 //
-// The service and the commands (`psrpt-host pair`, `apps remove`) are separate programs that
+// The service and the commands (`controltogether-host pair`, `apps remove`) are separate programs that
 // read and write the same files; each change is written whole (QSaveFile) under a lock file.
 
 #include <coplay/gamecomputer.h>
@@ -22,7 +22,7 @@
 class HostStore
 {
 	public:
-		/** Linux ~/.config/psrpt-host, macOS ~/Library/Application Support/psrpt-host, Windows %APPDATA%\psrpt-host; PSRPT_HOST_DIR instead if set. */
+		/** Linux ~/.config/psrpt-host, macOS ~/Library/Application Support/psrpt-host, Windows %APPDATA%\psrpt-host (named as before 0.9.0); PSRPT_HOST_DIR instead if set. */
 		static QString DefaultDir();
 
 		explicit HostStore(const QString &dir = DefaultDir());
@@ -41,7 +41,7 @@ class HostStore
 			/** The picture's height and frame rate when the app leaves it to the game computer. */
 			int height = 1080;
 			int fps = 60;
-			/** Its own download (Linux, SteamOS) updates itself; `psrpt-host set updates off` stops that. */
+			/** Its own download (Linux, SteamOS) updates itself; `controltogether-host set updates off` stops that. */
 			bool updates = true;
 		};
 		/** Makes the id on the first call and keeps it. */

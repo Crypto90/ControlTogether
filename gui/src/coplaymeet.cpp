@@ -102,7 +102,7 @@ bool CoPlayMeet::Post(const coplay::HttpRequest &request, coplay::HttpResponse &
 	QNetworkRequest net_request(url);
 	net_request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
 	net_request.setHeader(QNetworkRequest::UserAgentHeader,
-		QStringLiteral("PSRemotePlayTogether/%1").arg(QCoreApplication::applicationVersion()));
+		QStringLiteral("ControlTogether/%1").arg(QCoreApplication::applicationVersion()));
 	net_request.setTransferTimeout(static_cast<int>(request.timeout_ms));
 	// No cookies in either direction: a meeting point has no business recognising anybody
 	net_request.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
