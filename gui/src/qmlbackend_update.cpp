@@ -67,6 +67,10 @@ void QmlBackend::checkForUpdate()
             return;
         }
 
+        // Asked again every few hours: only a version not known yet is news (the start page's pill,
+        // the question, and the note in a session in progress)
+        if (update_version == latest.toString())
+            return; // the same release again: its files are set already (an update may be under way)
         update_version = latest.toString();
         // Only ever a page of the project's own releases: the answer is not trusted with more
         const QString page = release.value("html_url").toString();

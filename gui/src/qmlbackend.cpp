@@ -771,8 +771,14 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
 #endif
     refreshPsnToken();
 
-    // A moment after the start, so that it never slows it down: is there a newer release?
+    // A moment after the start, so that it never slows it down: is there a newer release? And again
+    // every six hours while the app runs (and after the computer wakes, resumeFromSleep), so that a
+    // release made while it stays open reaches it: the start page and a session in progress say so
     QTimer::singleShot(4000, this, &QmlBackend::checkForUpdate);
+    auto update_timer = new QTimer(this);
+    update_timer->setInterval(6 * 60 * 60 * 1000);
+    connect(update_timer, &QTimer::timeout, this, &QmlBackend::checkForUpdate);
+    update_timer->start();
 }
 
 bool QmlBackend::prepareFrameForPresentation(ChiakiFfmpegFrame &frame, bool use_opengl_renderer)
@@ -944,6 +950,8 @@ void QmlBackend::resumeFromSleep()
     }
     windows_wake_sleep->setWakeState(WindowsWakeState::Awake);
 #endif
+    // Asleep for a while: a release may have come out meanwhile (once the network is back)
+    QTimer::singleShot(30000, this, &QmlBackend::checkForUpdate);
     if (resume_session) {
         qCInfo(chiakiGui) << "Resuming session...";
         resume_session = false;

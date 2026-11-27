@@ -63,6 +63,14 @@ C.SettingsPage {
         return byId;
     }
     readonly property bool supporter: !!(Chiaki.settings.supporterStatus || {}).valid
+    /** The looks with a controller skin of their own (the skins page's list, as last fetched): sold with it for 5 €. */
+    readonly property var lookSkins: {
+        const out = {};
+        for (const s of (Chiaki.skins ? Chiaki.skins.skins : []))
+            if (s.family === "look" && s.look)
+                out[s.look] = s;
+        return out;
+    }
     /** Next week's look: its day, hint and tease only (LiveScenes::nextLook). */
     readonly property var nextLook: scenes ? (scenes.nextLook || {}) : ({})
     readonly property bool hasNext: !!nextLook.from
@@ -386,6 +394,9 @@ C.SettingsPage {
         /** New this week: the ribbon and a glow in its colour. */
         readonly property bool fresh: !!storeCard.modelData.isNew
         readonly property color accent: storeCard.modelData.accent || C.Theme.focus
+        /** Its controller skin, if it has one: its item on Ko-fi sells both together for 5 €. */
+        readonly property var skin: page.lookSkins[storeCard.modelData.id] || null
+        readonly property bool withSkin: !storeCard.owned && !!storeCard.skin && !storeCard.skin.owned
         width: 200
         height: 150
         enabled: !storeCard.modelData.busy
@@ -394,7 +405,8 @@ C.SettingsPage {
         Accessible.role: Accessible.Button
         Accessible.name: storeCard.modelData.name + ". " + (storeCard.fresh ? qsTr("New this week") + ". " : "")
                          + (storeCard.modelData.day ? storeCard.modelData.day + ". " : "") + storeCard.actionText
-        Accessible.description: storeCard.locked ? qsTr("Included while you're a supporter. Renew your membership on Ko-fi, or buy this look on its own.") : ""
+        Accessible.description: (storeCard.locked ? qsTr("Included while you're a supporter. Renew your membership on Ko-fi, or buy this look on its own.") + " " : "")
+                                + (storeCard.withSkin ? qsTr("Or 5 € together with its controller skin %1.").arg(storeCard.skin.name) : "")
         onClicked: {
             if (storeCard.owned)
                 page.scenes.installStoreLook(storeCard.modelData.id);
@@ -431,7 +443,45 @@ C.SettingsPage {
                 accent: storeCard.accent
             }
 
+            // With its controller skin: the same item, 5 € for both (the buyer picks it on Ko-fi)
             Rectangle {
+                visible: storeCard.withSkin
+                anchors.right: parent.right
+                anchors.rightMargin: 10
+                anchors.bottom: storeBar.top
+                anchors.bottomMargin: 6
+                width: withSkinRow.implicitWidth + 16
+                height: 22
+                radius: 8
+                color: Qt.rgba(12 / 255, 10 / 255, 29 / 255, 0.82)
+                border.width: 1
+                border.color: Qt.rgba(1, 179 / 255, 212 / 255, 0.55)
+
+                Row {
+                    id: withSkinRow
+                    anchors.centerIn: parent
+                    spacing: 5
+
+                    C.Icon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        iconName: "gamepad"
+                        size: 12
+                        color: "#ffb3d4"
+                    }
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
+                        font.pixelSize: 11
+                        font.weight: Font.Bold
+                        color: "#ffffff"
+                        text: qsTr("With its skin 5 €")
+                    }
+                }
+            }
+
+            Rectangle {
+                id: storeBar
                 anchors {
                     left: parent.left
                     right: parent.right
@@ -808,7 +858,7 @@ C.SettingsPage {
                         ? qsTr("Your scenes and alerts show the app's own look for now: “%1” came with your membership and needs a valid supporter key (Settings › Supporter). It comes back by itself once you're a supporter again.").arg(looksRow.lockedName)
                       : (Chiaki.settings.supporterStatus || {}).valid
                         ? qsTr("Packs come as one .psrptpack file each. As a supporter you install the project's looks right here, and a new one comes every week; they work while you're a supporter.")
-                        : qsTr("Packs come as one .psrptpack file each. The project's looks are 3 € each on Ko-fi and stay yours for good, installed here with the code from the e-mail; or every one while you're a supporter.")
+                        : qsTr("Packs come as one .psrptpack file each. The project's looks are 3 € each on Ko-fi, or 5 € together with their controller skin, and stay yours for good, installed here with the code from the e-mail; or every one while you're a supporter.")
             keywords: qsTr("look theme pack skin colours background design psrptpack")
             textMinimum: 150
 

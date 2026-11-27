@@ -442,7 +442,7 @@ Choose **Arrange** in the stream menu to drag the pieces into place; the mouse w
   </tr>
 </table>
 
-**Controller skins** (since 0.8.1): everybody's controller in the look they chose for it, a free colour or one of the project's skins, on the shape of the controller they hold (PS5, PS4 or Xbox, or the one they chose under **Controller shape**), also in the OBS overlay; or one colour for all on your screen. Choose yours under **Settings → Controller skins**: skins in the app only, a free colour and the shape in a browser too ([docs/controller-skins.md](docs/controller-skins.md)).
+**Controller skins** (since 0.8.1): everybody's controller in the look they chose for it, a free colour or one of the project's skins, on the shape of the controller they hold (PS5, PS4 or Xbox, or the one they chose under **Controller shape**), also in the OBS overlay; or one colour for all on your screen. Choose yours under **Settings → Controller skins**: skins in the app only, a free colour and the shape in a browser too ([docs/controller-skins.md](docs/controller-skins.md)). Every skin is included for supporters, or on [Ko-fi](https://ko-fi.com/crypto90/shop): 3 € each, 5 € a look with its skin, any 4 of your choice 9 €.
 
 Three looks: transparent without boxes (the default), glass boxes, dark boxes. A set of choices is a **preset**: make as many as you like, for example one for playing and one for watching, and switch between them at any time.
 
@@ -509,7 +509,7 @@ Only into a public room, and only as you set it up: with **Ask to join**, nobody
 The display on the game picture needs the Vulkan renderer there, which is the default: **Settings → Picture → Renderer**.
 
 **How do I get updates?**
-The app asks GitHub at start whether a newer version exists and tells you. **Update and restart** under **Settings → Updates & logs** then installs it (from version 0.5.1 on; before that, from the download page). Nothing is downloaded without your click, and the check can be switched off on the same page.
+The app asks GitHub at start, and every six hours while it stays open, whether a newer version exists and tells you: on the start page, or in a session with a short note at the top of the stream and the question once the session is over. **Update and restart** under **Settings → Updates & logs** then installs it (from version 0.5.1 on; before that, from the download page). Nothing is downloaded without your click, and the check can be switched off on the same page.
 
 ---
 

@@ -40,7 +40,10 @@ in a session).
 ## Having them
 
 - **Supporters** (any tier, while the supporter key is valid) have every skin, also the new ones.
-- **Bought on Ko-fi**: a skin on its own, a look together with its skin, or **skins to choose**: the
+- **Bought on Ko-fi**: a skin on its own (3 €, its own item: the skin's card opens it, by the `kofi` code
+  the server lists with it), a look together with its skin (5 €: the look's item in its option **With
+  its controller skin**; a look's skin card links to it as **with its look 5 €**, and the Look page's
+  cards say **With its skin 5 €**), or **Any 4 skins of your choice** (9 €), **skins to choose**: the
   code holds a number of skins, picked one by one, any time, in the app. Each pick asks first: it can't
   be changed, and it is the code's for good, on all its computers.
 - Codes are redeemed under **Settings → Supporter → Bought on Ko-fi**, on up to three computers, as for
@@ -49,7 +52,7 @@ in a session).
 - A skin made for a look is never out before its look: the server hands nothing of it out (list, file,
   codes, choosing) until the look's day in its `looks.json`.
 - **Teased with its look.** Ahead of that day, as the next look is teased on the Look page, the app's
-  **Controller skins** shows a card for its skin at the end of **From our looks**: its
+  **Controller skins** shows a card for its skin first in **From our looks** (since 0.8.2; at the end before): its
   tease blurred where a skin's controller stands, "Coming Monday", a "?" with the look's hint, and
   **With next week's look** with its day and the days left ("yours" for a supporter). Nothing to
   click, and nothing that names it: the server sends only the tease, a picture of 9 × 7 pixels made

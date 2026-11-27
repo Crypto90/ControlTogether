@@ -3,6 +3,13 @@
 What changed in each release of PSRemotePlayTogether. The section of a version
 becomes the "What's new" part of its release notes (`scripts/ci/release-notes.sh`).
 
+## 0.8.2
+
+- **Every controller skin on Ko-fi on its own, and a click on it opens its item.** Each of the project's skins is 3 € on Ko-fi and stays yours for good. In 0.8.1 a skin's card in **Settings → Controller skins** always opened the shop's front page; now it opens that skin's own item.
+- **A look's skin with its look, and any 4 skins of your choice.** A skin made for one of our looks says on its card that it also comes together with its look for 5 € (**with its look 5 €** opens the look's item, where you pick **With its controller skin**), and the Look page's cards in **Stream scenes** say the same of each look. **Any 4 skins of your choice** (9 € on Ko-fi) sits next to **More skins**: its code holds four skins, picked in the app one by one, whenever you like.
+- **Next Monday's skin first.** The teased skin of next week's look now leads **From our looks**, as next week's look leads the Look page, instead of waiting at the end of the list.
+- **A new version reaches an app that stays open.** The app looks for a new release again every six hours and after the computer wakes, not only at its start. The start page shows it as before; in a session a short note says so at the top of the stream for a few seconds (**Update after this session**), the stream menu keeps it, and the question comes once the session is over.
+
 ## 0.8.1
 
 - **New: controller skins.** Your controller can look the way you choose, for everybody in your session: on their game picture, in their stream and in their OBS overlay, on the shape of the controller you really hold (PS5, PS4 or Xbox). **Settings → Controller skins**: a free colour, or one of 56 skins of the project's own: one for each of our stream looks, out on the same day as its look and teased with it before that day (a blurred card with the look's hint), four inspired by classics and four of our own. Every skin is included for supporters; each can also be bought on its own, with its look, or as four of your choice, picked in the app. Skins are chosen in the app only; friends in a web browser see them in the session and pick a free colour and their controller's shape under **Controller skins…** on the join page and in the stream menu. Your skin travels in the session like your picture, signed by the project, so nobody needs a server while you play; players on 0.8.0 see everybody in their own one colour, as before. See [docs/controller-skins.md](docs/controller-skins.md).

@@ -55,9 +55,18 @@ C.SettingsPage {
      */
     readonly property var ownTop: page.supporter ? page.list.filter((s) => page.mine === "skin:" + s.id)
                                                  : page.list.filter((s) => !!s.owned)
+    /** Any 4 skins of your choice: the pack's own item on Ko-fi (9 €), its code holds four skins to choose. */
+    readonly property string packUrl: "https://ko-fi.com/s/d33b0bdbf8"
+    /** The looks bought here (a code redeemed), as the Look page knows them: no look twice in a bundle. */
+    readonly property var ownedLooks: (Chiaki.scenes ? Chiaki.scenes.storeLooks : []).filter((l) => !!l.owned).map((l) => l.id)
+    /** A look's skin not one's own can also come with its look: the look's item, 5 € for both. */
+    function withItsLook(skin) {
+        return !page.supporter && skin.family === "look" && (skin.look || "").length > 0 && !skin.owned
+            && page.ownedLooks.indexOf(skin.look) < 0;
+    }
     /** The families, as the shop has them. */
     readonly property var families: [
-        { key: "look", title: qsTr("From our looks"), note: qsTr("Each in the spirit of one of our stream looks, and out on the same day as its look. A look does not include its skin; its item on Ko-fi has it as an option.") },
+        { key: "look", title: qsTr("From our looks"), note: qsTr("Each in the spirit of one of our stream looks, and out on the same day as its look. 3 € on its own, or 5 € together with its look: the look's item on Ko-fi, “With its controller skin”.") },
         { key: "classic", title: qsTr("Inspired by classics"), note: qsTr("Real controllers and colours of their time, never copied: our own names, no logos.") },
         { key: "own", title: qsTr("Our own"), note: qsTr("Materials no controller is made of.") }
     ]
@@ -84,15 +93,16 @@ C.SettingsPage {
 
     /** How a skin not one's own can be had, in words. */
     function howToGet(skin) {
-        return skin.family === "look"
-            ? qsTr("Included for supporters, or buy it on its own or with its look.")
-            : qsTr("Included for supporters, or buy it on its own.");
+        return page.withItsLook(skin)
+            ? qsTr("3 € on its own, or 5 € together with its look %1. Included for supporters.").arg(skin.lookName || "")
+            : qsTr("3 € on its own. Included for supporters.");
     }
 
     /**
      * One skin, as the Look page shows one of the project's looks (ScenesPage's StoreCard): the skin
      * drawn on the card, a dark bar at its foot with the name and one line saying what a click does,
      * and the whole card is the button: Use, In use, Choose (skins to choose) or its item on Ko-fi.
+     * A look's skin also names the bundle, its look's item on Ko-fi: a link of its own in that line.
      */
     component SkinCard: QQC.AbstractButton {
         id: card
@@ -102,6 +112,8 @@ C.SettingsPage {
         readonly property bool here: (modelData.store || "").length > 0
         /** Not one's own, but the code has skins to choose. */
         readonly property bool choosable: !card.owned && page.credits.length > 0 && !page.supporter
+        /** On sale with its look too: "3 € · with its look 5 €", the second part its look's item. */
+        readonly property bool bundle: card.here && !card.choosable && page.withItsLook(card.modelData)
         readonly property string actionText: !card.here ? qsTr("Fetching…")
             : card.chosen ? qsTr("In use")
             : card.owned ? qsTr("Use")
@@ -198,13 +210,45 @@ C.SettingsPage {
                         }
 
                         Text {
-                            width: parent.width - (card.chosen ? 16 : 0)
+                            id: actionLine
+                            width: card.bundle ? implicitWidth : parent.width - (card.chosen ? 16 : 0)
                             elide: Text.ElideRight
                             textFormat: Text.PlainText
                             font.pixelSize: 11
                             font.weight: Font.Bold
                             color: card.owned || card.choosable ? C.Theme.focus : "#ffb3d4"
-                            text: card.actionText
+                            text: card.bundle ? qsTr("3 € ·") : card.actionText
+                        }
+
+                        // The look and its skin together: the look's own item on Ko-fi, in its option
+                        QQC.AbstractButton {
+                            id: withLook
+                            visible: card.bundle
+                            width: Math.min(withLookText.implicitWidth, parent.width - actionLine.width - parent.spacing)
+                            height: withLookText.implicitHeight
+                            hoverEnabled: true
+                            focusPolicy: Qt.StrongFocus
+                            Accessible.role: Accessible.Link
+                            Accessible.name: qsTr("%1 with its look %2: 5 € on Ko-fi").arg(card.modelData.name).arg(card.modelData.lookName || "")
+                            QQC.ToolTip.visible: withLook.hovered
+                            QQC.ToolTip.delay: 400
+                            QQC.ToolTip.text: qsTr("The look %1 and this skin together for 5 €: the look's item on Ko-fi, “With its controller skin”.").arg(card.modelData.lookName || "")
+                            onClicked: Qt.openUrlExternally(card.modelData.lookKofi ? "https://ko-fi.com/s/" + card.modelData.lookKofi : "https://ko-fi.com/crypto90/shop")
+
+                            HoverHandler {
+                                cursorShape: Qt.PointingHandCursor
+                            }
+
+                            contentItem: Text {
+                                id: withLookText
+                                elide: Text.ElideRight
+                                textFormat: Text.PlainText
+                                font.pixelSize: 11
+                                font.weight: Font.Bold
+                                font.underline: withLook.hovered || withLook.visualFocus
+                                color: C.Theme.focus
+                                text: qsTr("with its look 5 €")
+                            }
                         }
                     }
                 }
@@ -570,7 +614,7 @@ C.SettingsPage {
             title: qsTr("Skins")
             subtitle: page.supporter
                       ? qsTr("Every skin covers the PS5, the PS4 and the Xbox controller, on the one you hold. As a supporter every skin is yours, also the new ones.")
-                      : qsTr("Every skin covers the PS5, the PS4 and the Xbox controller, on the one you hold. The project's skins are 3 € each on Ko-fi and stay yours for good, or every one while you're a supporter.")
+                      : qsTr("Every skin covers the PS5, the PS4 and the Xbox controller, on the one you hold. The project's skins are 3 € each on Ko-fi, any four of your choice 9 €, and stay yours for good; or every one while you're a supporter.")
             keywords: qsTr("controller skin look colour own everybody sees ko-fi")
             textMinimum: 150
 
@@ -758,6 +802,76 @@ C.SettingsPage {
                     }
                 }
             }
+
+            // The pack: four skins to choose, picked here one by one (its code's credits, above)
+            QQC.AbstractButton {
+                id: packSkins
+                visible: !page.supporter
+                width: 200
+                height: 180
+                hoverEnabled: true
+                focusPolicy: Qt.StrongFocus
+                Accessible.role: Accessible.Link
+                Accessible.name: packTitle.text + ". " + packLine.text
+                onClicked: Qt.openUrlExternally(page.packUrl)
+
+                background: Rectangle {
+                    radius: 14
+                    color: packSkins.hovered ? C.Theme.raised : C.Theme.card
+                    border.width: packSkins.visualFocus ? 2 : 1
+                    border.color: packSkins.visualFocus ? C.Theme.focus : C.Theme.lineStrong
+                }
+
+                contentItem: Column {
+                    spacing: 6
+                    topPadding: 26
+                    leftPadding: 14
+                    rightPadding: 14
+
+                    Rectangle {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: 44
+                        height: 44
+                        radius: 22
+                        gradient: Gradient {
+                            orientation: Gradient.Horizontal
+                            GradientStop { position: 0; color: C.Theme.brandFrom }
+                            GradientStop { position: 1; color: C.Theme.brandTo }
+                        }
+
+                        Text {
+                            anchors.centerIn: parent
+                            textFormat: Text.PlainText
+                            font.pixelSize: 22
+                            font.weight: Font.ExtraBold
+                            color: "#ffffff"
+                            text: "4"
+                        }
+                    }
+
+                    Text {
+                        id: packTitle
+                        width: parent.width - 28
+                        horizontalAlignment: Text.AlignHCenter
+                        textFormat: Text.PlainText
+                        font.pixelSize: 13
+                        font.weight: Font.ExtraBold
+                        color: C.Theme.text
+                        text: qsTr("Any 4 skins of your choice")
+                    }
+
+                    Text {
+                        id: packLine
+                        width: parent.width - 28
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.WordWrap
+                        textFormat: Text.PlainText
+                        font.pixelSize: 11
+                        color: C.Theme.textSoft
+                        text: qsTr("9 € on Ko-fi. Pick them here one by one, whenever you like; each stays yours for good.")
+                    }
+                }
+            }
         }
 
         // The project's skins, by family, as the Look page lists the project's looks
@@ -769,7 +883,7 @@ C.SettingsPage {
                 required property var modelData
                 readonly property var members: page.list.filter((s) => (s.family || "own") === familyBox.modelData.key
                                                                     && page.ownTop.every((o) => o.id !== s.id))
-                /** The looks' skins end with the one of next week's look, teased. */
+                /** The looks' skins start with the one of next week's look, teased, as the Look page does. */
                 readonly property bool teased: familyBox.modelData.key === "look" && page.hasNextSkin
                 visible: familyBox.members.length > 0 || familyBox.teased
                 Layout.fillWidth: true
@@ -801,14 +915,15 @@ C.SettingsPage {
                     Layout.fillWidth: true
                     spacing: 12
 
+                    // Next Monday's first, as next week's look leads the Look page's From the project
+                    SkinTeaser {
+                        visible: familyBox.teased
+                    }
+
                     Repeater {
                         model: familyBox.members
 
                         SkinCard {}
-                    }
-
-                    SkinTeaser {
-                        visible: familyBox.teased
                     }
                 }
             }

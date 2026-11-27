@@ -1052,6 +1052,104 @@ Item {
         }
     }
 
+    // A new release came out during this session (Chiaki.updateFound, asked every few hours): said
+    // here for a few seconds without taking the keyboard or the controller from the game; the
+    // question itself waits for the session's end (Main.qml), and the stream menu keeps the note.
+    // A window of its own like the reconnect banner, so that it shows with every renderer.
+    Window {
+        id: updateBanner
+        property string version: ""
+        property bool shown: false
+        transientParent: view.streamWindow
+        flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus | Qt.NoDropShadowWindowHint
+        color: "transparent"
+        width: updateRow.implicitWidth + 32
+        height: 44
+        x: view.streamGlobalX + Math.round((view.width - width) / 2)
+        y: view.streamGlobalY + 20
+        visible: shown && !Chiaki.reconnecting
+                 && Chiaki.window.visibility !== Window.Hidden
+                 && Chiaki.window.visibility !== Window.Minimized
+                 && view.StackView.status === StackView.Active
+
+        Connections {
+            target: Chiaki
+
+            function onUpdateFound(version) {
+                if (!Chiaki.session)
+                    return;
+                updateBanner.version = version;
+                updateBanner.shown = true;
+                updateBannerTimer.restart();
+            }
+        }
+
+        Timer {
+            id: updateBannerTimer
+            interval: 12000
+            onTriggered: updateBanner.shown = false
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            radius: height / 2
+            color: Qt.rgba(0.04, 0.04, 0.08, 0.88)
+            border.color: Qt.rgba(0, 242 / 255, 1, 0.45)
+
+            RowLayout {
+                id: updateRow
+                anchors.centerIn: parent
+                spacing: 10
+
+                Rectangle {
+                    Layout.alignment: Qt.AlignVCenter
+                    implicitWidth: 9
+                    implicitHeight: 9
+                    radius: 4.5
+                    color: "#8ef6ff"
+                }
+
+                Label {
+                    text: qsTr("PSRemotePlayTogether %1 is out").arg(updateBanner.version)
+                    color: "white"
+                    font.pixelSize: 14
+                    font.bold: true
+                }
+
+                Label {
+                    text: qsTr("Update after this session")
+                    color: Qt.rgba(1, 1, 1, 0.7)
+                    font.pixelSize: 13
+                }
+
+                Rectangle {
+                    Layout.leftMargin: 2
+                    implicitWidth: 28
+                    implicitHeight: 28
+                    radius: height / 2
+                    color: updateCloseArea.pressed ? Qt.rgba(1, 1, 1, 0.32)
+                         : updateCloseArea.containsMouse ? Qt.rgba(1, 1, 1, 0.22) : Qt.rgba(1, 1, 1, 0.12)
+
+                    Label {
+                        anchors.centerIn: parent
+                        text: "×"
+                        color: "white"
+                        font.pixelSize: 16
+                        font.bold: true
+                    }
+
+                    MouseArea {
+                        id: updateCloseArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: updateBanner.shown = false
+                    }
+                }
+            }
+        }
+    }
+
     StreamMenuWindow {
         id: separateMenuWindow
         transientParent: view.streamWindow

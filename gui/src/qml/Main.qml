@@ -709,29 +709,46 @@ Item {
         }
     }
 
-    // A newer release than this build (Chiaki.checkForUpdate() runs a moment after the start).
-    // Asked on the start page only: a game in progress is not interrupted for it.
+    // A newer release than this build (Chiaki.checkForUpdate() runs a moment after the start and
+    // every few hours after). Asked on the start page only: a game in progress is not interrupted
+    // for it; the stream shows a short note (StreamView) and the question waits for the session's end.
+    property string updateAfterSession: ""
+
+    function askUpdate(version) {
+        // Where the app can put the new version in place itself, the page that does it and
+        // says what is new; otherwise the download page, as before
+        // "Skip this version" is what the other answer did all along; the × only closes (asked again next start)
+        const updateText = qsTr("You have %1. Everybody in a session needs the same version, so tell your friends too.").arg(Qt.application.version);
+        if (Chiaki.updater.possible) {
+            root.showConfirmDialog(qsTr("PSRemotePlayTogether %1 is out").arg(version), updateText,
+                () => root.showSettingsDialog("updates"),
+                () => Chiaki.skipUpdate(),
+                { kind: "app", kicker: qsTr("Update"), yes: qsTr("See what's new"), no: qsTr("Skip this version"), xCancels: false });
+            return;
+        }
+        root.showConfirmDialog(qsTr("PSRemotePlayTogether %1 is out").arg(version), updateText,
+            () => Chiaki.openUpdatePage(),
+            () => Chiaki.skipUpdate(),
+            { kind: "app", kicker: qsTr("Update"), yes: qsTr("Open the download page"), no: qsTr("Skip this version"), xCancels: false });
+    }
+
     Connections {
         target: Chiaki
 
         function onUpdateFound(version) {
-            if (Chiaki.session)
-                return;
-            // Where the app can put the new version in place itself, the page that does it and
-            // says what is new; otherwise the download page, as before
-            // "Skip this version" is what the other answer did all along; the × only closes (asked again next start)
-            const updateText = qsTr("You have %1. Everybody in a session needs the same version, so tell your friends too.").arg(Qt.application.version);
-            if (Chiaki.updater.possible) {
-                root.showConfirmDialog(qsTr("PSRemotePlayTogether %1 is out").arg(version), updateText,
-                    () => root.showSettingsDialog("updates"),
-                    () => Chiaki.skipUpdate(),
-                    { kind: "app", kicker: qsTr("Update"), yes: qsTr("See what's new"), no: qsTr("Skip this version"), xCancels: false });
+            if (Chiaki.session) {
+                root.updateAfterSession = version;
                 return;
             }
-            root.showConfirmDialog(qsTr("PSRemotePlayTogether %1 is out").arg(version), updateText,
-                () => Chiaki.openUpdatePage(),
-                () => Chiaki.skipUpdate(),
-                { kind: "app", kicker: qsTr("Update"), yes: qsTr("Open the download page"), no: qsTr("Skip this version"), xCancels: false });
+            root.askUpdate(version);
+        }
+
+        function onSessionChanged() {
+            if (!Chiaki.session && !Chiaki.reconnecting && root.updateAfterSession.length > 0) {
+                const version = root.updateAfterSession;
+                root.updateAfterSession = "";
+                Qt.callLater(() => root.askUpdate(version));
+            }
         }
     }
 

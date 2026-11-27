@@ -8,6 +8,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -241,6 +242,16 @@ void LiveSkins::refresh()
 			emit changed();
 			return;
 		}
+		// "kofi": the code of an item in the Ko-fi shop (ko-fi.com/s/<code>), once the server has one: a
+		// skin's own, and for a look's skin its look's too (the look's item sells both together)
+		static const QRegularExpression kofi_re(QStringLiteral("^[a-z0-9]{1,40}$"));
+		const auto kofiOf = [](const QJsonObject &item) {
+			const QString kofi = item.value(QStringLiteral("kofi")).toString().toLower();
+			return kofi_re.match(kofi).hasMatch() ? kofi : QString();
+		};
+		QHash<QString, QJsonObject> looks;
+		for(const QJsonValue &v : o.value(QStringLiteral("looks")).toArray())
+			looks.insert(v.toObject().value(QStringLiteral("id")).toString(), v.toObject());
 		// Only what the server lists is out: a look's skin comes with its look, never before
 		QVariantList fresh;
 		QJsonArray keep;
@@ -250,9 +261,13 @@ void LiveSkins::refresh()
 			const QString id = s.value(QStringLiteral("id")).toString();
 			if(!IsId(id))
 				continue;
+			const QString look = s.value(QStringLiteral("look")).toString();
+			const QJsonObject of_look = looks.value(look);
 			QJsonObject line{ { QStringLiteral("id"), id }, { QStringLiteral("name"), s.value(QStringLiteral("name")).toString(id).left(60) },
-				{ QStringLiteral("family"), s.value(QStringLiteral("family")).toString() }, { QStringLiteral("look"), s.value(QStringLiteral("look")).toString() },
-				{ QStringLiteral("version"), std::max(1, s.value(QStringLiteral("version")).toInt(1)) } };
+				{ QStringLiteral("family"), s.value(QStringLiteral("family")).toString() }, { QStringLiteral("look"), look },
+				{ QStringLiteral("version"), std::max(1, s.value(QStringLiteral("version")).toInt(1)) },
+				{ QStringLiteral("kofi"), kofiOf(s) }, { QStringLiteral("lookKofi"), kofiOf(of_look) },
+				{ QStringLiteral("lookName"), of_look.value(QStringLiteral("name")).toString().left(60) } };
 			keep.append(line);
 			fresh.append(line.toVariantMap());
 		}
