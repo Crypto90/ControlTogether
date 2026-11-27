@@ -67,7 +67,7 @@ const PSRPT_LINKS_CORS = '';
 
 /** Names nobody gets: they would look like the project's own. */
 const PSRPT_LINKS_RESERVED = ['admin', 'api', 'app', 'gamernova', 'help', 'host', 'join', 'official', 'play',
-    'psrpt', 'psremoteplaytogether', 'playstation', 'sony', 'support', 'supporter', 'team', 'www'];
+    'psrpt', 'psremoteplaytogether', 'controltogether', 'playstation', 'sony', 'support', 'supporter', 'team', 'www'];
 
 function psrpt_links_config(): array
 {
