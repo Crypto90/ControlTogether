@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- PSRemotePlayTogether: a computer's screen, drawn for a game on this computer and a host's computer
+     (the connecting screen). No logos. The light under the screen: light_on ready, light_standby
+     in use, light_off not found. Its glass is part of "console", dark with a soft reflection. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360" viewBox="0 0 160 120" version="1.1">
+  <defs>
+    <linearGradient id="glass" x1="10" y1="10" x2="150" y2="86" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1b1638"/>
+      <stop offset="0.55" stop-color="#0d0b1d"/>
+      <stop offset="1" stop-color="#07060f"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="30" y1="10" x2="78" y2="86" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <g id="layer1">
+    <path id="light_off" style="fill:#3a3456;fill-opacity:1;stroke:none" d="M 67.6 90 H 92.4 A 1.4 1.4 0 0 1 93.8 91.4 A 1.4 1.4 0 0 1 92.4 92.8 H 67.6 A 1.4 1.4 0 0 1 66.2 91.4 A 1.4 1.4 0 0 1 67.6 90 Z" />
+    <path id="light_standby" style="fill:#ffae2f;fill-opacity:1;stroke:none" d="M 67.6 90 H 92.4 A 1.4 1.4 0 0 1 93.8 91.4 A 1.4 1.4 0 0 1 92.4 92.8 H 67.6 A 1.4 1.4 0 0 1 66.2 91.4 A 1.4 1.4 0 0 1 67.6 90 Z" />
+    <path id="light_on" style="fill:#00a7ff;fill-opacity:1;stroke:none" d="M 67.6 90 H 92.4 A 1.4 1.4 0 0 1 93.8 91.4 A 1.4 1.4 0 0 1 92.4 92.8 H 67.6 A 1.4 1.4 0 0 1 66.2 91.4 A 1.4 1.4 0 0 1 67.6 90 Z" />
+    <g id="console">
+      <!-- The frame with the glass cut out, the light's slot in the chin, the stand and its foot -->
+      <path style="fill:#000000;fill-opacity:1;fill-rule:evenodd;stroke:none" d="M 9 4 H 151 A 5 5 0 0 1 156 9 V 91 A 5 5 0 0 1 151 96 H 9 A 5 5 0 0 1 4 91 V 9 A 5 5 0 0 1 9 4 Z M 11 9.5 H 149 A 1.5 1.5 0 0 1 150.5 11 V 84.5 A 1.5 1.5 0 0 1 149 86 H 11 A 1.5 1.5 0 0 1 9.5 84.5 V 11 A 1.5 1.5 0 0 1 11 9.5 Z M 67.6 90 H 92.4 A 1.4 1.4 0 0 1 93.8 91.4 A 1.4 1.4 0 0 1 92.4 92.8 H 67.6 A 1.4 1.4 0 0 1 66.2 91.4 A 1.4 1.4 0 0 1 67.6 90 Z M 71 96 H 89 L 93 110.5 H 67 Z M 51 110 H 109 A 3.2 3.2 0 0 1 112.2 113.2 A 3.2 3.2 0 0 1 109 116.4 H 51 A 3.2 3.2 0 0 1 47.8 113.2 A 3.2 3.2 0 0 1 51 110 Z" />
+      <path style="fill:url(#glass);stroke:none" d="M 11 9.5 H 149 A 1.5 1.5 0 0 1 150.5 11 V 84.5 A 1.5 1.5 0 0 1 149 86 H 11 A 1.5 1.5 0 0 1 9.5 84.5 V 11 A 1.5 1.5 0 0 1 11 9.5 Z" />
+      <path style="fill:url(#sheen);stroke:none" d="M 11 9.5 H 84 L 46 86 H 11 A 1.5 1.5 0 0 1 9.5 84.5 V 11 A 1.5 1.5 0 0 1 11 9.5 Z" />
+    </g>
+  </g>
+</svg>

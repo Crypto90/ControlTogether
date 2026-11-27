@@ -23,17 +23,12 @@ DialogView {
     buttonEnabled: url.text.trim()
     buttonVisible: false
     onAccepted: {
-        logDialog.open()
+        logDialog.begin();
+        logDialog.open();
         Chiaki.initPsnAuth(url.text.trim(), function(msg, ok, done) {
             if(ok)
                 Chiaki.settings.remotePlayAsk = false;
-            if (!done)
-                logArea.text += msg + "\n";
-            else
-            {
-                logArea.text += msg + "\n";
-                logDialog.allDone = true;
-            }
+            logDialog.add(msg, ok, done);
         });
     }
     QQC.StackView.onActivated: {
@@ -213,15 +208,10 @@ DialogView {
                             onContextMenuRequested: (request) => request.accepted = true;
                             onNavigationRequested: (request) => {
                                 if (Chiaki.checkPsnRedirectURL(request.url)) {
-                                    logDialog.open()
+                                    logDialog.begin();
+                                    logDialog.open();
                                     Chiaki.initPsnAuth(request.url, function(msg, ok, done) {
-                                        if (!done)
-                                            logArea.text += msg + '\n';
-                                        else
-                                        {
-                                            logArea.text += msg + '\n';
-                                            logDialog.allDone = true;
-                                        }
+                                        logDialog.add(msg, ok, done);
                                     });
                                     request.reject();
                                 }
@@ -341,82 +331,18 @@ DialogView {
             }
         }
 
-        // What happens while logging in; Close (or Cancel) goes to the start page
-        C.PopupCard {
+        // While logging in, then how it went; closing it goes to the start page
+        C.ProgressDialog {
             id: logDialog
-            property bool allDone: false
-            title: qsTr("Logging in to PSN")
-            closePolicy: QQC.Popup.NoAutoClose
-            onOpened: logArea.forceActiveFocus(Qt.TabFocusReason)
+            kicker: qsTr("PSN")
+            workingIcon: "link"
+            workingTitle: qsTr("Logging in to PSN")
+            doneTitle: qsTr("Logged in to PSN")
+            failedTitle: qsTr("Not logged in")
+            status: qsTr("Getting the keys for your consoles from Sony…")
+            doneText: qsTr("Consoles on your account register by themselves now, and play away from home works without port forwarding.")
+            failedText: qsTr("Sony didn't take this log-in. Log in once more from the start.")
             onClosed: root.showMainView();
-
-            ColumnLayout {
-                spacing: 18
-
-                Rectangle {
-                    Layout.preferredWidth: Math.min(600, (logDialog.parent ? logDialog.parent.width : 800) - 112)
-                    Layout.preferredHeight: Math.min(340, (logDialog.parent ? logDialog.parent.height : 600) - 200)
-                    radius: 12
-                    color: C.Theme.field
-                    border.width: 1
-                    border.color: C.Theme.line
-
-                    Flickable {
-                        id: logFlick
-                        anchors {
-                            fill: parent
-                            margins: 12
-                        }
-                        clip: true
-                        contentWidth: width
-                        contentHeight: logArea.implicitHeight
-                        flickableDirection: Flickable.AutoFlickIfNeeded
-                        QQC.ScrollBar.vertical: QQC.ScrollBar {
-                            id: logScrollbar
-                            policy: QQC.ScrollBar.AlwaysOn
-                            visible: logFlick.contentHeight > logFlick.height
-                            contentItem: Rectangle {
-                                implicitWidth: 4
-                                radius: 2
-                                color: Qt.rgba(1, 1, 1, 0.28)
-                            }
-                        }
-
-                        Text {
-                            id: logArea
-                            width: logFlick.width - 12
-                            wrapMode: Text.Wrap
-                            lineHeight: 1.2
-                            color: C.Theme.textSoft
-                            font.pixelSize: 13
-                            Keys.onReturnPressed: if (logDialog.allDone) logDialog.close()
-                            Keys.onEscapePressed: logDialog.close()
-                            Keys.onPressed: (event) => {
-                                switch (event.key) {
-                                case Qt.Key_Up:
-                                    if(logScrollbar.position > 0.001)
-                                        logFlick.flick(0, 500);
-                                    event.accepted = true;
-                                    break;
-                                case Qt.Key_Down:
-                                    if(logScrollbar.position < 1.0 - logScrollbar.size - 0.001)
-                                        logFlick.flick(0, -500);
-                                    event.accepted = true;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                }
-
-                C.GlyphButton {
-                    Layout.alignment: Qt.AlignRight
-                    text: logDialog.allDone ? qsTr("Close") : qsTr("Cancel")
-                    primary: logDialog.allDone
-                    glyph: root.controllerButton(logDialog.allDone ? "cross" : "moon")
-                    onClicked: logDialog.close()
-                }
-            }
         }
     }
 }

@@ -24,8 +24,8 @@ C.SettingsPage {
     /** Shown in front of the game (StreamSettingsWindow.qml): the game itself is where to try it then. */
     property bool inSession: false
     /** Asks before something is replaced; the window in front of the game asks in that window. */
-    property var confirm: function(title, text, callback) {
-        root.showConfirmDialog(title, text, callback);
+    property var confirm: function(title, text, callback, options) {
+        root.showConfirmDialog(title, text, callback, null, options);
     }
     /** Function → [{ label, kind }, …]. */
     readonly property var bound: km.bindings
@@ -590,16 +590,18 @@ C.SettingsPage {
 
                         QQC.MenuItem {
                             text: qsTr("Mouse and WASD, as in games on a computer")
-                            onTriggered: page.confirm(qsTr("Mouse and WASD"),
+                            onTriggered: page.confirm(qsTr("Mouse and WASD?"),
                                                                 qsTr("Every key and mouse button gets what games on a computer give it: WASD walks, the mouse aims, the left button fires, the right one aims, Space jumps. What you set yourself is replaced, and the mouse aims from now on."),
-                                                                () => page.km.applyLayout("shooter"))
+                                                                () => page.km.applyLayout("shooter"),
+                                                                { kind: "warning", icon: "keyboard", danger: true, kicker: qsTr("Keyboard & mouse"), yes: qsTr("Replace my keys"), no: qsTr("Cancel") })
                         }
 
                         QQC.MenuItem {
                             text: qsTr("Keys only, as the app came")
-                            onTriggered: page.confirm(qsTr("Keys only"),
+                            onTriggered: page.confirm(qsTr("Keys only?"),
                                                                 qsTr("Every button gets the key it came with: the arrows for the D-pad, Return for Cross, the number keys for the shoulders. What you set yourself is replaced, and the mouse no longer aims."),
-                                                                () => page.km.applyLayout("classic"))
+                                                                () => page.km.applyLayout("classic"),
+                                                                { kind: "warning", icon: "keyboard", danger: true, kicker: qsTr("Keyboard & mouse"), yes: qsTr("Replace my keys"), no: qsTr("Cancel") })
                         }
                     }
                 }

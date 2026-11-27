@@ -19,6 +19,7 @@
 #endif
 
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <sstream>
 
@@ -52,7 +53,8 @@ std::string GameComputerInfoText(const GameComputerInfo &info)
 	std::ostringstream s;
 	s << "HTTP/1.1 " << (info.busy ? "620 Server Busy" : "200 Ok") << "\n";
 	s << "host-id:" << GameComputerIdToString(info.id) << "\n";
-	s << "host-type:GameComputer\n";
+	// An app open on a computer that is no game computer (0.8.1): apps of 0.8.0 take only GameComputer
+	s << (info.open_app ? "host-type:App\n" : "host-type:GameComputer\n");
 	s << "host-name:" << LineValue(info.name, 64) << "\n";
 	s << "host-kind:" << LineValue(info.kind, 24) << "\n";
 	s << "host-system:" << LineValue(info.system, 16) << "\n";
@@ -90,7 +92,10 @@ bool ParseGameComputerInfo(const uint8_t *data, size_t size, GameComputerInfo &o
 		const std::string key = line.substr(0, colon);
 		const std::string value = line.substr(colon + 1);
 		if(key == "host-type")
-			ours = ours || value == "GameComputer";
+		{
+			ours = ours || value == "GameComputer" || value == "App";
+			info.open_app = value == "App";
+		}
 		else if(key == "device-discovery-protocol-version")
 			ours = ours && value == kGameComputerDiscoveryVersion;
 		else if(key == "host-id")
@@ -121,6 +126,117 @@ bool ParseGameComputerInfo(const uint8_t *data, size_t size, GameComputerInfo &o
 		return false;
 	out = info;
 	return true;
+}
+
+std::string GameComputerYieldText()
+{
+	return std::string("YIELD * HTTP/1.1\ndevice-discovery-protocol-version:") + kGameComputerDiscoveryVersion + "\n";
+}
+
+bool IsGameComputerYield(const uint8_t *data, size_t size)
+{
+	const std::string text(reinterpret_cast<const char *>(data), std::min<size_t>(size, 200));
+	return text.rfind("YIELD * HTTP/1.1", 0) == 0
+		&& text.find(std::string("device-discovery-protocol-version:") + kGameComputerDiscoveryVersion) != std::string::npos;
+}
+
+bool IsLoopbackAddress(const Address &address)
+{
+	uint8_t bytes[16];
+	const size_t n = address.Bytes(bytes);
+	if(n == 4)
+		return bytes[0] == 127;
+	if(n == 16)
+	{
+		for(int i = 0; i < 15; i++)
+		{
+			if(bytes[i] != 0)
+				return false;
+		}
+		return bytes[15] == 1;
+	}
+	return false;
+}
+
+OpenAppAnswerer::~OpenAppAnswerer()
+{
+	Stop();
+}
+
+bool OpenAppAnswerer::Start(const GameComputerInfo &answer, uint16_t port, std::string *error)
+{
+	if(running)
+		return true;
+	if(thread.joinable())
+		thread.join();
+	if(!socket.Bind(port, error))
+		return false;
+	info = answer;
+	info.open_app = true;
+	info.busy = false;
+	info.updates = false;
+	info.port = socket.LocalPort();
+	running = true;
+	thread = std::thread([this]() { Run(); });
+	return true;
+}
+
+void OpenAppAnswerer::Stop()
+{
+	running = false;
+	if(thread.joinable() && thread.get_id() != std::this_thread::get_id())
+		thread.join();
+	socket.Close();
+}
+
+void OpenAppAnswerer::Run()
+{
+	const std::string text = GameComputerInfoText(info);
+	uint8_t buf[512];
+	while(running)
+	{
+		Address from;
+		const int n = socket.RecvFrom(buf, sizeof(buf), from, 200);
+		if(n <= 0)
+			continue;
+		// psrpt-host of this computer wants the port: give it up at once, and say so
+		if(IsGameComputerYield(buf, static_cast<size_t>(n)) && IsLoopbackAddress(from))
+		{
+			running = false;
+			socket.Close();
+			if(on_yield)
+				on_yield();
+			return;
+		}
+		if(IsGameComputerSearch(buf, static_cast<size_t>(n)))
+			socket.SendTo(reinterpret_cast<const uint8_t *>(text.data()), text.size(), from);
+	}
+}
+
+bool AskOpenAppForPort(uint16_t port, uint32_t wait_ms)
+{
+	const std::string text = GameComputerYieldText();
+	for(const char *literal : { "127.0.0.1", "::1" })
+	{
+		Address to;
+		if(!ParseAddress(literal, port, to))
+			continue;
+		UdpSocket s;
+		std::string error;
+		if(s.OpenFor(to, &error))
+			s.SendTo(reinterpret_cast<const uint8_t *>(text.data()), text.size(), to);
+	}
+	// Free once a socket can take it (and let it go again for the caller)
+	const uint64_t start = NowMs();
+	while(ElapsedMs(NowMs(), start) < wait_ms)
+	{
+		UdpSocket probe;
+		std::string error;
+		if(probe.Bind(port, &error))
+			return true;
+		std::this_thread::sleep_for(std::chrono::milliseconds(50));
+	}
+	return false;
 }
 
 std::string GameComputerIdToString(const GameComputerId &id)

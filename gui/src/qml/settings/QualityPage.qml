@@ -564,10 +564,11 @@ C.SettingsPage {
             C.PillButton {
                 small: true
                 text: qsTr("Back to the defaults")
-                onClicked: root.showConfirmDialog(qsTr("Back to the defaults"),
-                    page.ps5 ? qsTr("Set the PS5 values for at home and away back to the defaults?")
-                             : qsTr("Set the PS4 values for at home and away back to the defaults?"),
-                    () => page.resetDefaults())
+                onClicked: root.showConfirmDialog(qsTr("Back to the defaults?"),
+                    page.ps5 ? qsTr("The PS5 values for at home and away go back to the defaults.")
+                             : qsTr("The PS4 values for at home and away go back to the defaults."),
+                    () => page.resetDefaults(), null,
+                    { kind: "warning", icon: "refresh", danger: true, kicker: qsTr("Stream quality"), yes: qsTr("Back to the defaults"), no: qsTr("Cancel") })
             }
         }
     }

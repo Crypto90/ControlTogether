@@ -103,6 +103,10 @@ class QmlBackend : public QObject
     Q_PROPERTY(QObject* deviceCheck READ deviceCheckObject CONSTANT)
     // What macOS has to allow (Settings → Permissions); nothing elsewhere
     Q_PROPERTY(QObject* permissions READ permissionsObject CONSTANT)
+    /** This computer as a game computer: Settings › Game computer, the start page's card (gamecomputersetup.h). */
+    Q_PROPERTY(QObject* thisComputer READ thisComputerObject CONSTANT)
+    /** Computers where the app is open but which are no game computers (0.8.1): name, kind, system, address. */
+    Q_PROPERTY(QVariantList openApps READ openApps NOTIFY hostsChanged)
     // Mouse and keyboard as a controller: the bindings, how the mouse aims, and trying it (Settings → Keyboard & mouse)
     Q_PROPERTY(QObject* keyMouse READ keyMouseObject CONSTANT)
     // The app updating itself, and the changelog for showing (Settings → Updates & logs)
@@ -310,6 +314,8 @@ public:
     QObject *viewerActionsObject() const;
     QObject *deviceCheckObject() const;
     QObject *permissionsObject() const;
+    QObject *thisComputerObject() const;
+    QVariantList openApps() const;
     QObject *keyMouseObject() const;
     QObject *updaterObject() const;
     class KeyMouse *keyMouse() const { return key_mouse; }
@@ -332,8 +338,11 @@ public:
     Q_INVOKABLE void openLocalNetworkSettings();
     /** "Later": the start does not ask about this version again. */
     Q_INVOKABLE void skipUpdate();
-    /** Joins a session somebody else shares. Answers with coplayJoinFinished. */
-    Q_INVOKABLE void joinCoPlay(const QString &invite, const QString &name, bool controller_only);
+    /**
+     * Joins a session somebody else shares. Answers with coplayJoinFinished. `known_room` is what
+     * the app knows of the room before (title, game, cover), for the stream view's connecting screen.
+     */
+    Q_INVOKABLE void joinCoPlay(const QString &invite, const QString &name, bool controller_only, const QVariantMap &known_room = QVariantMap());
     /**
      * The connection (to the console, or as a guest to the host of a shared session) was
      * lost and the app is getting it back by itself. The stream view stays on screen.
@@ -406,7 +415,9 @@ signals:
     void windowTypeUpdated(WindowType type);
 
     void error(const QString &title, const QString &text);
-    void sessionError(const QString &title, const QString &text);
+    /** A session ended by mistake: a plain title, one explaining line, and the technical reason
+     *  for whoever helps (empty when the line already is it). */
+    void sessionError(const QString &title, const QString &text, const QString &detail);
     void coplayJoiningChanged();
     void overlayStateChanged();
     void updateChanged();
@@ -581,6 +592,7 @@ private:
     class TwitchElements *twitch_elements = {};
     class ViewerActions *viewer_actions = {};
     class DeviceCheck *device_check = {};
+    class GameComputerSetup *this_computer = {};
     class MacPermissions *permissions = {};
     class KeyMouse *key_mouse = {};
     class AppUpdater *app_updater = {};

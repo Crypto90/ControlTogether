@@ -10,6 +10,7 @@ import { base64UrlDecode, base64UrlEncode } from './bytes.js';
 import { CAMERA_SIZES, Camera, makeAvatar } from './camera.js';
 import { mentions, oneLine, placeRoomReaders, roomReactions, roomRunStarts } from './chatmarks.js';
 import { askDelete, chatInputRow, chatMessage, emojiPicker, flashMessage } from './chatview.js';
+import { ConnectScreen, connectPhase, connectView, dotPulse, isTalk } from './connectscreen.js';
 import { ControllersDialog } from './controllersdialog.js';
 import {
   MENU_CAPS, applyControllerPrefs, chosenButtons, comboHeld, controllerPrefEntry, generalPrefEntry, readControllerPrefs,
@@ -24,6 +25,7 @@ import { parseFriendLink } from './friends/client.js';
 import { FriendsPanel, info } from './friends/panel.js';
 import { buttonTip, badgeText, guestActivity, noticeLine, roomOfCard } from './friends/view.js';
 import { Hud } from './hud.js';
+import { Lobby } from './lobby.js';
 import { cleanName, parseInvite } from './meet.js';
 import { StreamMenu, icon } from './menu.js';
 import { OverlayOptions } from './options.js';
@@ -76,7 +78,7 @@ const ui = {
   message: $('card-message'),
   stage: $('stage'),
   screen: $('screen'),
-  note: $('stage-note'),
+  connect: $('connect'),
   asleep: $('asleep'),
   notices: $('notices'),
   caught: $('caught-note'),
@@ -168,6 +170,19 @@ let catchAgain = false;
 let pad = null;
 let touch = null;
 let hud = null;
+/** Just talk: everybody as tiles, as the app's lobby (js/lobby.js). */
+let lobby = null;
+/**
+ * The connecting screen (js/connectscreen.js): up from being let in to the first picture, while the
+ * host's console sleeps, with the controller only, and when the connection is lost (connectFailure:
+ * {title, text}). connectPeer: who the session was with, for after it is gone.
+ */
+let connect = null;
+let pictureSeen = false;
+let connectFailure = null;
+let connectPeer = { host: '', stream: null };
+/** Just talk shows the lobby; off, the plain view (the stream menu's Lobby switch). Each session starts with it. */
+let lobbyOn = true;
 let menu = null;
 let options = null;
 let friends = null;
@@ -210,6 +225,8 @@ function show(card) {
   for (const c of [ui.landing, ui.join, ui.message]) c.hidden = c !== card;
   ui.front.hidden = false;
   ui.stage.hidden = true;
+  connectFailure = null;
+  syncConnect();
   // The rooms and "You join as" go with the door for a link and with an invite's card, as on the
   // app's Join page, also while joining (you can keep looking around meanwhile); on the card of a
   // session that has ended they wait
@@ -706,13 +723,12 @@ function roomCard(room) {
 }
 
 /**
- * What happens while joining, as the app shows it on the room's card or under the invite: a
- * spinner, one line (and one more while knocking), and Cancel.
+ * What happens while joining, as the app shows it on the room's card or under the invite: the
+ * small dot pulse, one line (and one more while knocking), and Cancel.
  */
 function waitStrip(title, line = '') {
   const strip = el('div', 'wait-strip');
-  strip.append(el('span', 'spin'));
-  strip.firstChild.setAttribute('aria-hidden', 'true');
+  strip.append(dotPulse());
   const text = el('div', 'wait-text');
   text.setAttribute('role', 'status');
   text.append(el('b', '', title));
@@ -1677,19 +1693,24 @@ async function join(from = {}) {
   // Each session starts with the D-pad as the D-pad, as in the app
   if (pad.dpadTouch) pad.dpadTouch.reset();
   padKeys.settle();
-  enterStage();
+  enterStage(true);
   if (hasPicture() && !soundOk && sound.problem) notice(sound.problem);
   // Voice & webcam: "On when a session starts"
   if (prefs.camOn && Camera.supported() && !camera.on) startCamera();
 }
 
-function enterStage() {
+/** `fresh`: a new join, whose first picture the connecting screen waits for; not getting one back. */
+function enterStage(fresh = false) {
   ui.front.hidden = true;
   ui.stage.hidden = false;
+  connectFailure = null;
+  connectPeer = { host: session.welcome.hostName || '', stream: session.welcome.stream };
+  if (fresh) pictureSeen = false;
   ui.banner.hidden = true;
   reconnecting = '';
   lastState = null;
   playersKey = '';
+  lobbyOn = true;
   turnNotes = new TurnNotes();
   feedback = { rumble: 0, trigger: 0, led: 0, player: 0 };
   statsLast = { at: performance.now(), bytes: 0, shown: 0, fragments: 0, nacks: 0 };
@@ -1735,6 +1756,12 @@ function makePlayer() {
       if (session) session.requestKeyframe();
     },
     onSize: () => applyPicture(),
+    // The first picture on the screen: the connecting screen fades into the game
+    onShown: () => {
+      if (pictureSeen) return;
+      pictureSeen = true;
+      syncConnect();
+    },
     onError: (text) => {
       // It cannot play the console's own picture (H.265): Auto takes the smaller one the host makes
       if (player && player.codec !== P.CODEC_H264 && session) {
@@ -1756,6 +1783,7 @@ function setPictureOn(on) {
   remember('psrpt.controllerOnly', controllerOnly ? '1' : '0');
   if (hasPicture()) {
     // The host sends the picture's setup and a key frame again once it is wanted
+    if (!player) pictureSeen = false;
     makePlayer();
   } else if (player) {
     player.close();
@@ -1768,22 +1796,70 @@ function setPictureOn(on) {
   if (player) applyPicture();
 }
 
-/** Without the console's picture: what the app writes there. */
+/** Without the console's picture: the connecting screen says so, as the app's does. */
 function showStageNote() {
-  const off = !hasPicture();
-  ui.note.hidden = !off;
-  if (!off) return;
-  $('stage-note-title').textContent = 'Controller only';
-  const why = controllerOnly ? 'Controller only: no picture and sound here. Your controller plays along.'
-    : 'This browser cannot show the picture. Your controller plays along.';
-  const back = controllerOnly ? '\nTo get picture and sound: stream menu → Picture and sound.' : '';
-  $('stage-note-text').textContent = `${why}\nPress ${menuKeys()} for the stream menu.${back}`;
+  syncConnect();
+}
+
+/**
+ * The connecting screen, as the app's stream view decides it: when it did not work; while the
+ * host's console sleeps or is woken; with the controller only; from being let in to the first
+ * picture, then a fade into the game. Not in Just talk, where no picture comes.
+ */
+function syncConnect() {
+  if (!connect) return;
+  const stream = session && session.welcome ? (lastState ? lastState.stream : session.welcome.stream) : connectPeer.stream;
+  const own = lastState && session ? lastState.participants.find((p) => p.slot === lastState.yourSlot) : null;
+  const phase = connectPhase({
+    failed: !!connectFailure,
+    stage: !ui.stage.hidden && !!session && !!stream,
+    talk: isTalk(stream),
+    asleep: !!stream && !!stream.asleep,
+    waking: wakeAsked,
+    picture: hasPicture(),
+    pictureSeen,
+  });
+  const room = invite ? invite.room || roomOfInvite(roomList, invite.text || '', LOCAL) || invite.recent : null;
+  connect.set(phase, connectView(phase, {
+    host: connectPeer.host,
+    game: room ? room.game || '' : '',
+    title: room ? room.title || '' : '',
+    cover: room ? room.cover || '' : '',
+    stream: stream || connectPeer.stream,
+    menuKeys: menuKeys(),
+    mayWake: !!own && (own.flags & P.PARTICIPANT_MAY_WAKE) !== 0,
+    controllerOnly,
+    failure: connectFailure,
+    retry: !!invite,
+  }));
+  ui.stage.classList.toggle('connect-up', !!phase);
+  ui.stage.classList.toggle('connect-loading', !!phase && phase !== 'controller');
+}
+
+/** The connection is gone and does not come back: the connecting screen says why, with Join again and Back. */
+function connectLost(title, text) {
+  leaveStage();
+  connectFailure = { title, text };
+  syncConnect();
+}
+
+/** A button of the connecting screen when it did not work: Join again, or Back as the session's card has it. */
+function connectAction(id) {
+  if (!connectFailure) return;
+  connectFailure = null;
+  if (id === 'retry' && invite) join();
+  else if (invite) showJoin();
+  else show(ui.landing);
 }
 
 function leaveStage() {
+  connectFailure = null;
+  if (connect) connect.set('', null);
+  ui.stage.classList.remove('connect-up', 'connect-loading');
   if (keyMouse) keyMouse.setOn(false);
   if (mouseAim) mouseAim.setOn(false);
   ui.asleep.hidden = true;
+  showLobby(false);
   wakeAsked = false;
   keyMouseAllowed = false;
   clearInterval(padTimer);
@@ -1877,8 +1953,7 @@ function onClosed(reason) {
   }
   // General → Reconnect by itself, switched off: the connection is gone, and Join again tries
   if (!gprefs.reconnect) {
-    leaveStage();
-    message('The connection was lost', reason === 'reconnecting' ? 'The host lost the connection to its console.'
+    connectLost('The connection was lost', reason === 'reconnecting' ? 'The host lost the connection to its console.'
       : 'The connection to the host was lost.');
     return;
   }
@@ -1922,14 +1997,13 @@ async function rejoin(text) {
       player = null;
     }
     forgetCams();
-    enterStage();
+    enterStage(false);
     return;
   }
   if (leaving) return;
   session = null;
   syncControllerOff();
-  leaveStage();
-  message('The connection was lost', lastProblem || 'The connection to the host was lost.');
+  connectLost('The connection was lost', lastProblem || 'The connection to the host was lost.');
 }
 
 // ------------------------------------------------------------------ while playing
@@ -2048,13 +2122,21 @@ function navScope() {
   if (controllersDialog && controllersDialog.capturing) return null;
   const d = topDialog();
   if (d) return d;
-  if (!ui.stage.hidden) return $('sleep-ask').hidden ? null : $('sleep-ask');
+  if (!ui.stage.hidden) {
+    // When it did not work: Join again and Back
+    if (connectFailure) return ui.connect;
+    if (!$('sleep-ask').hidden) return $('sleep-ask');
+    // Just talk: the controller goes through the lobby's people and its layouts, as in the app
+    return lobby && lobby.shown && ui.chat.hidden && !options.isOpen ? lobby.root : null;
+  }
   return ui.front;
 }
 
 /** Where the focus goes in a scope when nothing there has it: where the app's page starts. */
 function navStart(scope) {
   if (scope === $('sleep-ask')) return $('sleep-ask-yes');
+  if (scope === ui.connect) return connect.firstAction;
+  if (lobby && scope === lobby.root) return lobby.startFocus();
   if (scope !== ui.front) return null;
   if (joining) return document.querySelector('.join-cancel');
   if (!ui.message.hidden) return $('message-retry');
@@ -2079,6 +2161,14 @@ function navStep(buttons, lx, ly) {
 
 /** Circle: what Escape does there, or the way back, as on the app's pages. */
 function navBack(scope) {
+  if (lobby && scope === lobby.root) {
+    lobby.back();
+    return;
+  }
+  if (scope === ui.connect) {
+    connectAction('back');
+    return;
+  }
   if (escapeFocused()) return;
   if (scope.tagName === 'DIALOG') cancelDialog(scope);
   else if (scope === $('sleep-ask')) $('sleep-ask').hidden = true;
@@ -2183,42 +2273,46 @@ function showPlayers() {
   playersKey = key;
   hud.setPlayers(players, exclusive);
   menu.setPlayers(players);
+  const host = players.find((p) => p.host);
+  lobby.setHost(host ? host.name : '');
+  lobby.setPlayers(players, lastState.yourSlot);
   $('chat-sub').textContent = players.length > 1 ? `${players.length} players in this session`
     : 'Everybody who joins can read along';
   // Names, pictures and whose read marks count go with who is here
   drawRoomChat();
 }
 
-/** The console sleeps and the room stays: who may, wakes it. */
+/** The lobby over the stage, and the display's players and webcams under it (they are in the lobby). */
+function showLobby(on) {
+  if (!lobby) return;
+  lobby.show(on, `No game is shared · ${menuKeys()} opens the stream menu`);
+  hud.root.classList.toggle('under-lobby', on);
+}
+
+/** The console sleeps and the room stays: who may, wakes it (the connecting screen says so). */
 let wakeAsked = false;
 function showAsleep(s) {
-  // Nobody shares a game ("Just talk" in the app): the same screen, with the app's words for it
-  const talk = s.stream.source === 1 && !s.stream.width && !s.stream.height;
+  // Nobody shares a game ("Just talk" in the app): the plain view, with the app's words for it
+  const talk = isTalk(s.stream);
   const asleep = !!s.stream.asleep && !talk;
   if (!asleep) wakeAsked = false;
-  ui.asleep.hidden = !asleep && !talk;
-  $('asleep-moon').textContent = talk ? '💬' : '☾';
+  // Asleep, its picture is gone: once it is awake again, the screen waits for the next one
+  if (asleep) pictureSeen = false;
+  // Just talk opens on the lobby, as in the app; the stream menu's Lobby switch gives the plain view
+  showLobby(talk && lobbyOn);
+  menu.setLobby(talk, lobbyOn);
+  ui.asleep.hidden = !(talk && !lobbyOn);
   if (talk) {
     menu.setAsleep({ asleep: false });
-    $('asleep-title').textContent = 'Just talking';
-    $('asleep-spin').hidden = true;
-    $('asleep-text').hidden = false;
-    $('asleep-text').textContent = `No game is shared. Voice chat, webcams and the chat work as in a game: ${menuKeys()} opens the stream menu.`;
-    return;
-  }
-  if (!asleep) {
+    $('asleep-text').textContent = `No game is shared. Voice chat, webcams and the chat work as in a game: ${menuKeys()} opens the stream menu, where Lobby shows everybody again.`;
+  } else if (!asleep) {
     menu.setAsleep({ asleep: false });
-    return;
+  } else {
+    const own = s.participants.find((p) => p.slot === s.yourSlot);
+    const mayWake = !!own && (own.flags & P.PARTICIPANT_MAY_WAKE) !== 0;
+    menu.setAsleep({ asleep, mayWake, waking: wakeAsked });
   }
-  const own = s.participants.find((p) => p.slot === s.yourSlot);
-  const mayWake = !!own && (own.flags & P.PARTICIPANT_MAY_WAKE) !== 0;
-  menu.setAsleep({ asleep, mayWake, waking: wakeAsked });
-  // The app's words: woken from the stream menu, a spinner while it wakes
-  $('asleep-title').textContent = wakeAsked ? 'Waking the console…' : 'The console is asleep';
-  $('asleep-spin').hidden = !wakeAsked;
-  $('asleep-text').hidden = wakeAsked;
-  $('asleep-text').textContent = mayWake ? `The room stays. To play on, wake the console: ${menuKeys()} opens the stream menu.`
-    : 'The room stays. The host can wake the console.';
+  syncConnect();
 }
 
 /**
@@ -2306,6 +2400,7 @@ function updateTalking() {
   if (!lastState) return;
   const talking = sound.talkingNow(sound.micOn && !micMuted ? lastState.yourSlot : undefined);
   hud.setTalking(talking);
+  lobby.setTalking(talking);
   if (menu.open) menu.setTalking(talking);
 }
 
@@ -2397,6 +2492,7 @@ function showCamFrame(slot, jpeg) {
   // The picture before this one may still be on its way onto the screen
   while (shown.length > 2) URL.revokeObjectURL(shown.shift());
   hud.setCamFrame(slot, url);
+  lobby.setCamFrame(slot, url);
   menu.setCamFrame(slot, url);
 }
 
@@ -2432,6 +2528,7 @@ function forgetCam(slot) {
   if (shown) for (const url of shown) URL.revokeObjectURL(url);
   camShown.delete(slot);
   hud.setCamFrame(slot, '');
+  lobby.setCamFrame(slot, '');
   menu.setCamFrame(slot, '');
 }
 
@@ -2441,6 +2538,7 @@ function forgetCams() {
     for (const url of camShown.get(slot) || []) URL.revokeObjectURL(url);
     camShown.delete(slot);
     hud.setCamFrame(slot, '');
+    lobby.setCamFrame(slot, '');
     menu.setCamFrame(slot, '');
   }
 }
@@ -2459,6 +2557,7 @@ function stopCamera() {
     for (const url of camShown.get(mine) || []) URL.revokeObjectURL(url);
     camShown.delete(mine);
     hud.setCamFrame(mine, '');
+    lobby.setCamFrame(mine, '');
     menu.setCamFrame(mine, '');
   }
   syncVoice();
@@ -2975,6 +3074,8 @@ function start() {
 
   // ------------------------------------------------ the display, the menu, the options
   hud = new Hud($('hud'), hudSettings);
+  lobby = new Lobby($('lobby'));
+  connect = new ConnectScreen(ui.connect, { onAction: connectAction });
   hud.onWantChange = applyWant;
   hud.onEditingChange = () => syncFront();
   options = new OverlayOptions($('options'), hudSettings, {
@@ -3011,6 +3112,10 @@ function start() {
     },
     onCam: () => (camera.on ? stopCamera() : startCamera()),
     onWake: wakeConsole,
+    onLobby: () => {
+      lobbyOn = !lobbyOn;
+      if (lastState) showAsleep(lastState);
+    },
     onEndTurn: () => session && session.endTurn(),
     onPassControl: (slot) => session && session.passControl(slot),
     onVoiceSettings: () => {
@@ -3477,6 +3582,17 @@ function start() {
   // ------------------------------------------------ keys and the mouse
   window.addEventListener('keydown', (e) => {
     if (ui.stage.hidden) return;
+    // When it did not work: Return joins again (or goes back), Escape goes back, as the app's screen
+    if (connectFailure) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        connectAction('back');
+      } else if (e.key === 'Enter' && !(e.target instanceof Element && e.target.closest('.cn-actions'))) {
+        e.preventDefault();
+        connectAction(invite ? 'retry' : 'back');
+      }
+      return;
+    }
     // The friends panel over the game has the keys, Escape too
     if (friends.isOpen) return;
     // The chat: the app has Ctrl+T / ⌘T, which a browser keeps for a new tab; here it is Alt+T / ⌥T

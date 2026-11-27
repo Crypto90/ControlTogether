@@ -78,6 +78,7 @@
     <file>gc-laptop.svg</file>
     <file>gc-macbook.svg</file>
     <file>gc-macmini.svg</file>
+    <file>pc-screen.svg</file>
     <file>buttons-ps.svg</file>
     <file>buttons-deck.svg</file>
     <file>l1.svg</file>
@@ -147,6 +148,8 @@
     <file alias="ui/cloud.svg">ui/cloud.svg</file>
     <file alias="ui/copies.svg">ui/copies.svg</file>
     <file alias="ui/info.svg">ui/info.svg</file>
+    <file alias="ui/alert.svg">ui/alert.svg</file>
+    <file alias="ui/help.svg">ui/help.svg</file>
     <file alias="ui/trash.svg">ui/trash.svg</file>
     <file alias="ui/external.svg">ui/external.svg</file>
     <file alias="ui/chevron-right.svg">ui/chevron-right.svg</file>

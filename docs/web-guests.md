@@ -47,7 +47,7 @@ server only helps the two find each other.
 | The game's haptics | as rumble, as strong as **Rumble strength** says (Controllers, or the stream menu's Controller list, the same in the app); a browser cannot play a DualSense's haptics |
 | Voice chat | yes, both ways |
 | Text chat | yes, with emoji, reactions to messages, the readers' pictures under the last message they read, replies, `@` mentions and deleting one's own messages for everybody; the previews of links the others post show, but a link posted from a browser gets none: a page cannot open other sites, and the host's app does not open links for browser guests on purpose (anybody in a public room could make it open addresses in the host's own network) |
-| Just talk (no game) | yes: the host's **Just talk** shows "Just talking" in the browser as in the app |
+| Just talk (no game) | yes: the lobby, as in the app (everybody as tiles, Grid / Who talks / One person, a click shows somebody big), in the app's own look; the stream menu's **Lobby** switch gives the plain "Just talking" screen |
 | Webcams | the others' and the own |
 | Player pictures | shown, and a browser guest can choose one of its own |
 | The display on the game picture, the stream menu, chat, options | the app's, see below |
@@ -118,6 +118,16 @@ app, piece by piece, from the app's own sources:
   strength, **Controllers…**, **Keyboard & mouse…**), **Full screen** and the
   **Stream statistics while playing** with the app's numbers, the panel
   **Voice & webcam…**; the app's stream menu has the same.
+- **The connecting screen** (`gui/src/qml/connect/ConnectScene.qml`, on the page
+  `js/connectscreen.js`): from being let in to the first picture the app's
+  ground, the icon, the host's PS5, PS4 or computer, the line of dots with its
+  pulses and the steps **<host> let you in** and **The picture comes**; the
+  first frame drawn fades it into the game with a slight zoom. The same screen
+  while the host's console sleeps or is woken and with the controller only, and
+  when the connection is lost for good, with **Join again** and **Back**. Just
+  talk never shows it. The dots move only while it is up and the page is seen;
+  with less motion wanted nothing travels and it fades without the zoom.
+  `test/web/connectscreen.test.mjs` checks which state, which words and the fade.
 - **The chat** (`StreamChatPanel.qml` with `RoomChat.qml`; messages and emoji
   as `ChatBubble.qml` and `EmojiPicker.qml` draw them, the same as in the
   friends' chats) and **the options**
@@ -133,6 +143,7 @@ browser and not shared with the app.
 
 When the app's display changes, the page has to follow by hand: sizes, colours
 and wording are written out in `web/js/hud.js`, `web/js/menu.js`,
+`web/js/connectscreen.js`,
 `web/js/options.js`, `web/js/chatview.js`, `web/css/game.css` and
 `web/css/chat.css` next to the names of the QML files they come from.
 
@@ -252,6 +263,7 @@ nothing to install.
 | `js/touch.js` | controls on the screen |
 | `js/dualsense.js` | a DualSense opened directly (WebHID) |
 | `js/camera.js` | the own webcam and player picture |
+| `js/connectscreen.js` | the connecting screen, from being let in to the first picture (a port of `gui/src/qml/connect/ConnectScene.qml`) |
 | `js/hud.js`, `js/presets.js` | the display on the game picture and its presets |
 | `js/menu.js` | the stream menu |
 | `js/picture.js` | which picture from the host, and why, in the app's words (`gui/src/qml/picturewords.js`) |

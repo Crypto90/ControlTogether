@@ -51,6 +51,8 @@ DialogView {
         { key: "twitch_elements", group: qsTr("Play Together"), title: qsTr("Twitch elements"), icon: "tv", file: "TwitchElementsPage.qml" },
         { key: "network", group: qsTr("Play Together"), title: qsTr("Network & invites"), icon: "globe", file: "NetworkPage.qml" },
         { key: "consoles", group: qsTr("Consoles"), title: qsTr("Your consoles"), icon: "console", file: "ConsolesPage.qml" },
+        // Used like a console: next to them
+        { key: "gamecomputer", group: qsTr("Consoles"), title: qsTr("Game computer"), icon: "monitor", file: "GameComputerPage.qml" },
         { key: "psn", group: qsTr("Consoles"), title: qsTr("Away from home (PSN)"), icon: "cloud", file: "PsnPage.qml" },
         { key: "sets", group: qsTr("App"), title: qsTr("Setting sets"), icon: "copies", file: "SetsPage.qml" },
         // What macOS has to allow: only on a Mac

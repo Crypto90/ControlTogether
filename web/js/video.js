@@ -447,7 +447,8 @@ export function depthAverage(current, depth) {
 export class VideoPlayer {
   /**
    * @param {HTMLCanvasElement} canvas
-   * @param {{onNeedKeyframe: function(): void, onSize: function(number, number): void, onError: function(string): void}} handlers
+   * @param {{onNeedKeyframe: function(): void, onSize: function(number, number): void, onError: function(string): void, onShown: (function(): void)|undefined}} handlers
+   *   onShown: a picture is on the screen (each one; the connecting screen waits for the first)
    */
   constructor(canvas, handlers) {
     this.canvas = canvas;
@@ -599,6 +600,7 @@ export class VideoPlayer {
     if (decoded !== undefined) this.frameAgeMs = performance.now() - decoded;
     frame.close();
     this.stats.shown++;
+    if (this.handlers.onShown) this.handlers.onShown();
   }
 
   onDecoderError(e) {

@@ -1069,11 +1069,17 @@ FocusScope {
                 }
 
                 // Stream scenes: what viewers see instead of the game (Starting soon, Be right
-                // back, ...), in the app's own live stream and in OBS (/scene/current)
+                // back, ...), in the app's own live stream and in OBS (/scene/current). In Just
+                // talk (no game shared) always, for the host and every guest: the lobby and the
+                // others on this screen, and the plain view
                 DockButton {
                     id: sceneButton
                     readonly property string shownId: Chiaki.scenes ? Chiaki.scenes.current : "game"
-                    visible: !!Chiaki.scenes && (Chiaki.live.live || !!Chiaki.settings.overlayEnabled)
+                    readonly property bool talkOnly: !!Chiaki.session && Chiaki.session.coplayTalkOnly
+                    readonly property bool watched: Chiaki.live.live || !!Chiaki.settings.overlayEnabled
+                    /** In Just talk without viewers: the scenes that mean something on one's own screen. */
+                    readonly property var talkScenes: ["game", "lobby", "starting", "brb", "ending"]
+                    visible: !!Chiaki.scenes && (watched || talkOnly)
                     iconName: "broadcast"
                     // Lit while a scene is up; which one, the menu and the note at the top say
                     text: qsTr("Scenes")
@@ -1090,11 +1096,13 @@ FocusScope {
                         background: PlayTogetherBar.MenuGround {}
 
                         Instantiator {
-                            model: Chiaki.scenes ? Chiaki.scenes.scenes : []
+                            model: !Chiaki.scenes ? [] : Chiaki.scenes.scenes.filter((s) => sceneButton.watched || !sceneButton.talkOnly
+                                                                                     || sceneButton.talkScenes.indexOf(s.id) >= 0)
                             delegate: PlayTogetherBar.MenuEntry {
                                 required property int index
                                 required property var modelData
-                                text: modelData.name
+                                // Without a game, "The game" is the plain view: voices, webcams, the chat
+                                text: modelData.id === "game" && sceneButton.talkOnly ? qsTr("Plain view") : modelData.name
                                 chosen: !!Chiaki.scenes && Chiaki.scenes.current === modelData.id
                                 onTriggered: Chiaki.scenes.show(modelData.id)
                             }

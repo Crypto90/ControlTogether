@@ -358,22 +358,29 @@ DialogView {
             }
         }
 
-        // Waits for a button of the controller (Chiaki.controllerMappingSelectButton)
-        C.PopupCard {
+        // Waits for a button of the controller (Chiaki.controllerMappingSelectButton). Every button
+        // of the controller may be the one to map, Circle and Cross too: the box takes no keys and
+        // shows no controller buttons; Cancel, the × or a click beside it leave it.
+        C.ModalDialog {
             id: buttonDialog
             property int buttonValue
             property int buttonIndex
             property int mappingIndex
             property string buttonName
             property bool resetFocus: true
-            focus: false
+            kind: "question"
+            iconName: "gamepad"
+            kicker: qsTr("Controller buttons")
+            size: "small"
+            takesKeys: false
+            glyphs: false
+            closePolicy: Popup.CloseOnPressOutside
             title: buttonIndex === 0 ? qsTr("Press the button for %1").arg(buttonName)
                                      : qsTr("Press a second button for %1").arg(buttonName)
-            closePolicy: Popup.CloseOnPressOutside
-            onOpened: {
-                Chiaki.controllerMappingSelectButton();
-                buttonLabel.forceActiveFocus((Qt.TabFocusReason));
-            }
+            text: qsTr("Press the button on your %1 that should be %2, or cancel.")
+                  .arg(Chiaki.currentControllerType || qsTr("controller")).arg(buttonName)
+            secondaryText: qsTr("Cancel")
+            onOpened: Chiaki.controllerMappingSelectButton()
             onClosed: {
                 if(quitButtonMapping)
                     Chiaki.controllerMappingButtonQuit();
@@ -383,8 +390,6 @@ DialogView {
                     dialog.focusSlot(mappingIndex, buttonIndex);
                 else
                     resetFocus = true;
-                buttonLabel.focus = false;
-                focus = false;
             }
 
             function show(opts) {
@@ -395,70 +400,30 @@ DialogView {
                 open();
             }
 
-            ColumnLayout {
-                spacing: 18
+            Row {
+                spacing: 9
 
-                RowLayout {
-                    spacing: 14
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 8
+                    height: 8
+                    radius: 4
+                    color: C.Theme.wait
 
-                    Rectangle {
-                        Layout.alignment: Qt.AlignTop
-                        implicitWidth: 48
-                        implicitHeight: 48
-                        radius: 14
-                        color: Qt.rgba(140 / 255, 82 / 255, 1, 0.16)
-
-                        C.Icon {
-                            anchors.centerIn: parent
-                            iconName: "gamepad"
-                            size: 26
-                            color: "#cdb6ff"
-                        }
-                    }
-
-                    Text {
-                        id: buttonLabel
-                        Layout.preferredWidth: 340
-                        text: qsTr("Press the button on your %1 that should be %2, or cancel.")
-                              .arg(Chiaki.currentControllerType || qsTr("controller")).arg(buttonDialog.buttonName)
-                        wrapMode: Text.WordWrap
-                        lineHeight: 1.2
-                        color: C.Theme.textSoft
-                        font.pixelSize: 14
+                    SequentialAnimation on opacity {
+                        running: buttonDialog.visible
+                        loops: Animation.Infinite
+                        NumberAnimation { to: 0.25; duration: 650; easing.type: Easing.InOutSine }
+                        NumberAnimation { to: 1; duration: 650; easing.type: Easing.InOutSine }
                     }
                 }
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-
-                    Rectangle {
-                        implicitWidth: 8
-                        implicitHeight: 8
-                        radius: 4
-                        color: C.Theme.wait
-
-                        SequentialAnimation on opacity {
-                            running: buttonDialog.visible
-                            loops: Animation.Infinite
-                            NumberAnimation { to: 0.25; duration: 650; easing.type: Easing.InOutSine }
-                            NumberAnimation { to: 1; duration: 650; easing.type: Easing.InOutSine }
-                        }
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        text: qsTr("Waiting for a button…")
-                        color: "#fbd98c"
-                        font.pixelSize: 13
-                        font.weight: Font.Bold
-                    }
-
-                    C.PillButton {
-                        small: true
-                        text: qsTr("Cancel")
-                        onClicked: buttonDialog.reject()
-                    }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("Waiting for a button…")
+                    color: "#fbd98c"
+                    font.pixelSize: 13
+                    font.weight: Font.Bold
                 }
             }
         }

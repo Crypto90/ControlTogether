@@ -8,6 +8,7 @@ import QtQuick.Shapes
 import org.streetpea.chiaking
 
 import "controls" as C
+import "connect" as Connect
 
 // Join: a friend's session with the invite they sent, or a public room from the list,
 // both on one page: the invite sits in the title bar like an address, the rooms below.
@@ -30,6 +31,9 @@ FocusScope {
     /** An invite to join at once when the page opens: a friend's session (Main.qml joinFriendRoom). */
     property string startInvite: ""
     property string startTitle: ""
+    /** And its game and picture, for the connecting screen (StreamView) once the host has let us in. */
+    property string startGame: ""
+    property string startCover: ""
     /** The room's own card says that we wait; otherwise it is said under the invite. */
     readonly property bool joiningShown: joiningRoom.length > 0 && rooms.shown.some((r) => r.invite === joiningRoom)
     readonly property bool canJoinInvite: !joining && inviteField.text.trim().length > 0
@@ -61,7 +65,7 @@ FocusScope {
         root.closeDialog();
     }
 
-    function join(invite, title, fromList = false) {
+    function join(invite, title, fromList = false, game = "", cover = "") {
         errorLabel.text = "";
         // A friend link: to the friends, to add them, as the page's field takes one
         if (!fromList && Chiaki.friends && Chiaki.friends.isFriendLink(invite)) {
@@ -72,12 +76,12 @@ FocusScope {
         joiningTitle = title;
         joiningRoom = fromList ? invite : "";
         joiningRecent = "";
-        Chiaki.joinCoPlay(invite, Chiaki.settings.coplayName, controllerOnlyCheck.checked);
+        Chiaki.joinCoPlay(invite, Chiaki.settings.coplayName, controllerOnlyCheck.checked, { title: title || "", game: game || "", cover: cover || "" });
     }
 
     /** One of the sessions joined before, with the invite it had then. */
     function joinRecent(entry) {
-        join(entry.invite, entry.title || "");
+        join(entry.invite, entry.title || "", false, entry.game || "", entry.cover || "");
         joiningRecent = entry.key;
     }
 
@@ -218,7 +222,7 @@ FocusScope {
         // A friend's session: the invite shows in the field, and joining starts at once
         if (startInvite.length > 0) {
             inviteField.text = startInvite;
-            Qt.callLater(() => dialog.join(startInvite, startTitle));
+            Qt.callLater(() => dialog.join(startInvite, startTitle, false, startGame, startCover));
         }
     }
 
@@ -677,12 +681,9 @@ FocusScope {
                     }
                     spacing: 12
 
-                    BusyIndicator {
-                        Layout.preferredWidth: 22
-                        Layout.preferredHeight: 22
-                        padding: 0
+                    Connect.DotPulse {
+                        Layout.alignment: Qt.AlignVCenter
                         running: inviteWaiting.visible
-                        Material.accent: C.Theme.wait
                     }
 
                     Text {
@@ -1922,7 +1923,7 @@ FocusScope {
                                         : qsTr("Join")
                                     enabled: roomCard.joinable && !dialog.joining
                                     Accessible.description: roomCard.modelData.title
-                                    onClicked: dialog.join(roomCard.modelData.invite, roomCard.modelData.title, true)
+                                    onClicked: dialog.join(roomCard.modelData.invite, roomCard.modelData.title, true, roomCard.modelData.game || "", roomCard.modelData.cover || "")
                                 }
 
                                 // Only channel names come from the list; the addresses are made here
@@ -1973,12 +1974,9 @@ FocusScope {
                                 }
                                 spacing: 12
 
-                                BusyIndicator {
-                                    Layout.preferredWidth: 22
-                                    Layout.preferredHeight: 22
-                                    padding: 0
+                                Connect.DotPulse {
+                                    Layout.alignment: Qt.AlignVCenter
                                     running: roomCard.joiningHere
-                                    Material.accent: C.Theme.wait
                                 }
 
                                 ColumnLayout {

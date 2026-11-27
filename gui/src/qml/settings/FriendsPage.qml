@@ -21,12 +21,12 @@ C.SettingsPage {
     /** Opened in a session, over the game (StreamSettingsWindow.qml). */
     property bool inSession: false
     /** Asks before something that cannot be undone; over the game, the window there asks itself. */
-    property var confirm: function(title, text, callback) {
-        root.showConfirmDialog(title, text, callback);
+    property var confirm: function(title, text, callback, options) {
+        root.showConfirmDialog(title, text, callback, null, options);
     }
     /** Says how something went, with OK; over the game, the window there says it itself. */
-    property var inform: function(title, text) {
-        root.showInfoDialog(title, text);
+    property var inform: function(title, text, options) {
+        root.showInfoDialog(title, text, options);
     }
 
     /** What the passphrase card is asked for: "save" or "restore". */
@@ -56,12 +56,14 @@ C.SettingsPage {
         if (result === "cancel")
             return;
         if (result.length > 0)
-            page.inform(backupMode === "save" ? qsTr("Backup not saved") : qsTr("Backup not restored"), result);
+            page.inform(backupMode === "save" ? qsTr("Backup not saved") : qsTr("Backup not restored"), result,
+                        { kind: "warning", kicker: qsTr("Friends & chats") });
         else
             page.inform(backupMode === "save" ? qsTr("Backup saved") : qsTr("Friends restored"),
                 backupMode === "save"
                     ? qsTr("Keep the file and the passphrase apart. With both, anybody can be you to your friends.")
-                    : qsTr("This computer is now one of your devices. Your friends get to know it the next time they write."));
+                    : qsTr("This computer is now one of your devices. Your friends get to know it the next time they write."),
+                { kind: "done", kicker: qsTr("Friends & chats") });
     }
 
     GridLayout {
@@ -100,7 +102,8 @@ C.SettingsPage {
                             checked = true;
                             page.confirm(qsTr("Switch off friends on this computer?"),
                                 qsTr("Your friends, chats and keys on this computer are deleted. Your friends keep you in their list, but this computer no longer gets messages. Save a backup first to keep them."),
-                                () => page.fr.disable());
+                                () => page.fr.disable(),
+                                { kind: "danger", icon: "power", kicker: qsTr("Friends & chats"), yes: qsTr("Switch off"), no: qsTr("Cancel") });
                         }
                     }
                 }
@@ -222,7 +225,8 @@ C.SettingsPage {
                         text: qsTr("New link…")
                         onClicked: page.confirm(qsTr("Make a new friend link?"),
                             qsTr("Whoever has your old link or code can no longer send you a request. Your friends stay your friends."),
-                            () => page.fr.newLink())
+                            () => page.fr.newLink(),
+                            { kind: "warning", icon: "link", danger: true, kicker: qsTr("Friends & chats"), yes: qsTr("Make a new link"), no: qsTr("Cancel") })
                     }
                 }
             }
@@ -255,7 +259,8 @@ C.SettingsPage {
                             text: qsTr("Remove…")
                             onClicked: page.confirm(qsTr("Remove this device?"),
                                 qsTr("Your friends no longer send to it. A device that still has your keys could put itself back: for a lost one, a backup on a new device and a new friend link are safer."),
-                                () => page.fr.removeDevice(modelData.id))
+                                () => page.fr.removeDevice(modelData.id),
+                                { kind: "danger", icon: "remove-person", kicker: qsTr("Friends & chats"), yes: qsTr("Remove"), no: qsTr("Cancel") })
                         }
                     }
                 }
@@ -383,188 +388,116 @@ C.SettingsPage {
     }
 
     // Linking a device, on either side: the link, the code to compare, done
-    C.PopupCard {
+    C.ModalDialog {
         id: linkCard
         readonly property string linkState: page.fr ? page.fr.linkState : ""
         /** This side has the friends (it shows the link and sends). */
         readonly property bool giving: !!page.fr && page.fr.linkText.length > 0 || linkState === "sending"
+        readonly property bool finished: linkState === "done" || linkState === "failed"
         title: linkState === "done" ? qsTr("Linked") : linkState === "failed" ? qsTr("Not linked") : qsTr("Link a device")
-        width: Math.min(480, page.width)
+        kind: linkState === "done" ? "done" : linkState === "failed" ? "warning" : "neutral"
+        iconName: linkState === "done" || linkState === "failed" ? "" : "link"
+        kicker: qsTr("Friends & chats")
+        primaryText: linkState === "code" && giving ? qsTr("Same digits: send") : ""
+        primaryCloses: false
+        secondaryText: finished ? qsTr("Close") : qsTr("Cancel")
+        onPrimaryChosen: page.fr.confirmLinking()
         onClosed: {
-            if (linkState !== "done" && linkState !== "failed" && page.fr)
+            if (!finished && page.fr)
                 page.fr.cancelLinking();
         }
-
-        ColumnLayout {
-            width: parent ? parent.width : 420
-            spacing: 12
-
-            QQC.Label {
-                textFormat: Text.PlainText
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                font.pixelSize: 13
-                color: C.Theme.textSoft
-                text: {
-                    switch (linkCard.linkState) {
-                    case "waiting":
-                        return linkCard.giving
-                            ? qsTr("On the other device: Settings → Friends & chats → Link to my other device, and paste this link. In a browser, the friends panel offers it too. The link works for two minutes.")
-                            : qsTr("Waiting for the other device…");
-                    case "code":
-                        return linkCard.giving
-                            ? qsTr("Does the other device show the same six digits? Only then send: whoever has these digits gets your friends and keys.")
-                            : qsTr("The other device shows six digits too. If they are the same, confirm there.");
-                    case "sending":
-                        return qsTr("Sending, sealed for the other device only…");
-                    case "receiving":
-                        return qsTr("Your friends are on their way…");
-                    case "done":
-                        return linkCard.giving ? qsTr("The other device has your friends now. It gets your chats from here on.")
-                                               : qsTr("This computer has your friends now.");
-                    case "failed":
-                        return page.fr ? page.fr.problem : "";
-                    }
-                    return "";
-                }
+        text: {
+            switch (linkCard.linkState) {
+            case "waiting":
+                return linkCard.giving
+                    ? qsTr("On the other device: Settings → Friends & chats → Link to my other device, and paste this link. In a browser, the friends panel offers it too. The link works for two minutes.")
+                    : qsTr("Waiting for the other device…");
+            case "code":
+                return linkCard.giving
+                    ? qsTr("Does the other device show the same six digits? Only then send: whoever has these digits gets your friends and keys.")
+                    : qsTr("The other device shows six digits too. If they are the same, confirm there.");
+            case "sending":
+                return qsTr("Sending, sealed for the other device only…");
+            case "receiving":
+                return qsTr("Your friends are on their way…");
+            case "done":
+                return linkCard.giving ? qsTr("The other device has your friends now. It gets your chats from here on.")
+                                       : qsTr("This computer has your friends now.");
+            case "failed":
+                return page.fr ? page.fr.problem : "";
             }
+            return "";
+        }
 
-            RowLayout {
-                Layout.fillWidth: true
-                visible: linkCard.linkState === "waiting" && linkCard.giving
-                spacing: 8
+        // The link for the other device, to copy
+        C.CommandBox {
+            visible: linkCard.linkState === "waiting" && linkCard.giving
+            command: page.fr ? page.fr.linkText : ""
+        }
 
-                C.Field {
-                    Layout.fillWidth: true
-                    readOnly: true
-                    text: page.fr ? page.fr.linkText : ""
-                    Accessible.name: qsTr("The link for the other device")
-                }
+        // The digits, large: compared by eye
+        Text {
+            visible: linkCard.linkState === "code"
+            width: parent ? parent.width : 300
+            horizontalAlignment: Text.AlignHCenter
+            textFormat: Text.PlainText
+            font.pixelSize: 40
+            font.weight: Font.ExtraBold
+            font.letterSpacing: 4
+            color: C.Theme.focus
+            text: page.fr ? page.fr.linkCode : ""
+        }
 
-                C.PillButton {
-                    small: true
-                    iconName: "copy"
-                    text: linkCopied.running ? qsTr("Copied") : qsTr("Copy")
-                    onClicked: {
-                        linkClipboard.text = page.fr.linkText;
-                        linkClipboard.selectAll();
-                        linkClipboard.copy();
-                        linkClipboard.text = "";
-                        linkCopied.restart();
-                    }
-                }
-
-                TextEdit {
-                    id: linkClipboard
-                    visible: false
-                }
-
-                Timer {
-                    id: linkCopied
-                    interval: 1800
-                }
-            }
-
-            // The digits, large: compared by eye
-            QQC.Label {
-                textFormat: Text.PlainText
-                Layout.alignment: Qt.AlignHCenter
-                visible: linkCard.linkState === "code"
-                font.pixelSize: 40
-                font.weight: Font.ExtraBold
-                font.letterSpacing: 4
-                color: C.Theme.focus
-                text: page.fr ? page.fr.linkCode : ""
-            }
-
-            QQC.BusyIndicator {
-                Layout.alignment: Qt.AlignHCenter
-                visible: linkCard.linkState === "sending" || linkCard.linkState === "receiving" || (linkCard.linkState === "waiting" && !linkCard.giving)
-                running: visible
-            }
-
-            RowLayout {
-                Layout.alignment: Qt.AlignRight
-                spacing: 8
-
-                C.PillButton {
-                    text: linkCard.linkState === "done" || linkCard.linkState === "failed" ? qsTr("Close") : qsTr("Cancel")
-                    onClicked: linkCard.close()
-                }
-
-                C.PillButton {
-                    visible: linkCard.linkState === "code" && linkCard.giving
-                    kind: "primary"
-                    text: qsTr("Same digits: send")
-                    onClicked: page.fr.confirmLinking()
-                }
-            }
+        C.LogBox {
+            visible: linkCard.linkState === "sending" || linkCard.linkState === "receiving" || (linkCard.linkState === "waiting" && !linkCard.giving)
+            working: visible
         }
     }
 
     // The passphrase for saving or opening a backup
-    C.PopupCard {
+    C.ModalDialog {
         id: passCard
         title: page.backupMode === "save" ? qsTr("Passphrase for the backup") : qsTr("Passphrase of the backup")
-        width: Math.min(460, page.width)
+        kind: "neutral"
+        iconName: "lock"
+        kicker: qsTr("Friends & chats")
+        text: page.backupMode === "save"
+              ? qsTr("At least 8 characters. Nobody can open the backup without it, not even you: write it down somewhere safe.")
+              : qsTr("The passphrase the backup was saved with. Then choose the file.")
+        primaryText: page.backupMode === "save" ? qsTr("Choose where to save…") : qsTr("Choose the file…")
+        primaryCloses: false
+        secondaryText: qsTr("Cancel")
+        onPrimaryChosen: page.runBackup()
+        // The passphrase takes the keys here: Return goes on, Escape cancels
+        onOpened: Qt.callLater(() => passOne.forceActiveFocus(Qt.TabFocusReason))
 
-        ColumnLayout {
-            width: parent ? parent.width : 400
-            spacing: 10
+        C.Field {
+            id: passOne
+            width: parent ? parent.width : 380
+            echoMode: TextInput.Password
+            hint: qsTr("Passphrase")
+            Accessible.name: qsTr("Passphrase")
+            Keys.onReturnPressed: page.runBackup()
+            Keys.onEnterPressed: page.runBackup()
+            Keys.onEscapePressed: passCard.close()
+        }
 
-            QQC.Label {
-                textFormat: Text.PlainText
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                font.pixelSize: 13
-                color: C.Theme.textSoft
-                text: page.backupMode === "save"
-                      ? qsTr("At least 8 characters. Nobody can open the backup without it, not even you: write it down somewhere safe.")
-                      : qsTr("The passphrase the backup was saved with. Then choose the file.")
-            }
+        C.Field {
+            id: passTwo
+            width: parent ? parent.width : 380
+            visible: page.backupMode === "save"
+            echoMode: TextInput.Password
+            hint: qsTr("The same once more")
+            Accessible.name: qsTr("The passphrase once more")
+            Keys.onReturnPressed: page.runBackup()
+            Keys.onEnterPressed: page.runBackup()
+            Keys.onEscapePressed: passCard.close()
+        }
 
-            C.Field {
-                id: passOne
-                Layout.fillWidth: true
-                echoMode: TextInput.Password
-                hint: qsTr("Passphrase")
-                Accessible.name: qsTr("Passphrase")
-            }
-
-            C.Field {
-                id: passTwo
-                Layout.fillWidth: true
-                visible: page.backupMode === "save"
-                echoMode: TextInput.Password
-                hint: qsTr("The same once more")
-                Accessible.name: qsTr("The passphrase once more")
-            }
-
-            QQC.Label {
-                textFormat: Text.PlainText
-                Layout.fillWidth: true
-                visible: page.backupResult.length > 0
-                wrapMode: Text.WordWrap
-                font.pixelSize: 12
-                color: C.Theme.bad
-                text: page.backupResult
-            }
-
-            RowLayout {
-                Layout.alignment: Qt.AlignRight
-                spacing: 8
-
-                C.PillButton {
-                    text: qsTr("Cancel")
-                    onClicked: passCard.close()
-                }
-
-                C.PillButton {
-                    kind: "primary"
-                    text: page.backupMode === "save" ? qsTr("Choose where to save…") : qsTr("Choose the file…")
-                    onClicked: page.runBackup()
-                }
-            }
+        C.ModalText {
+            visible: page.backupResult.length > 0
+            color: C.Theme.bad
+            text: page.backupResult
         }
     }
 }

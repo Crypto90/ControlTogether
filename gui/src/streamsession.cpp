@@ -464,6 +464,10 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	memset(&session, 0, sizeof(session));
 	// A game on this computer has no console either: picture, sound and controllers stay here
 	pc_source = connect_info.pc_source && !connect_info.coplay_client;
+	target_ps5 = chiaki_target_is_ps5(connect_info.target);
+	nickname = connect_info.nickname;
+	if(connect_info.coplay_client)
+		coplay_joined_room = connect_info.coplay_joined_room;
 	// Just talk is a room without a console like that of a console that sleeps, with nothing to wake
 	asleep_room = (connect_info.coplay_asleep || connect_info.coplay_talk) && !connect_info.coplay_client && !pc_source;
 	talk_room = asleep_room && connect_info.coplay_talk;

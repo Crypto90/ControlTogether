@@ -862,6 +862,8 @@ void DiscoveryManager::SearchGameComputers()
 			m[QStringLiteral("busyWith")] = QString::fromStdString(info.busy_with);
 			m[QStringLiteral("version")] = QString::fromStdString(info.version);
 			m[QStringLiteral("updates")] = info.updates;
+			// The app is open there, but it is no game computer (0.8.1)
+			m[QStringLiteral("openApp")] = info.open_app;
 			m[QStringLiteral("seenMs")] = now;
 			const auto by_name = asked.find(info.address);
 			if(by_name != asked.end())

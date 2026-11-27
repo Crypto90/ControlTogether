@@ -77,6 +77,8 @@ set(SOURCE_FILES
 	src/voicechat.cpp
 	include/devicecheck.h
 	src/devicecheck.cpp
+	include/gamecomputersetup.h
+	src/gamecomputersetup.cpp
 	include/appupdate.h
 	src/appupdate.cpp
 	include/appupdater.h

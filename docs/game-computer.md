@@ -41,6 +41,25 @@ on Windows, Linux or macOS.
 inside the Mac app, and inside the Linux AppImage. `psrpt-host install` makes it start with
 your login from now on, and starts it now.
 
+**From the app** (0.8.1): **Settings › Game computer › Use this computer as a game computer**
+does the same, with one switch: it runs the `install` (or `uninstall`) of the psrpt-host that
+came with the app. The page also says what psrpt-host can do on this computer (its picture and
+sound, controllers for the players, with the driver or the one command where something is
+missing), lists the paired apps with **Remove**, and shows its updates. It asks psrpt-host
+itself (`psrpt-host status --json`, one JSON object for the app). On SteamOS, Windows and
+Linux the start page asks once: **Play on this computer from your other devices?**, with
+**Switch on** and **Not now**. On the other computer, the start page's search card has **Play
+on your Steam Deck or PC**, which says these steps and the command below.
+
+**An open app answers the search** (0.8.1): while a computer is no game computer, the app
+open on it answers the apps that look for game computers ("host-type:App" instead of
+"GameComputer"), so they show a card: *"Steam-Machine has PSRemotePlayTogether open"*, with
+how to switch it on there. Apps of 0.8.0 pass over that answer. It holds UDP 9413 only while
+no psrpt-host runs, and gives it up at once when psrpt-host of the same computer asks for it
+(psrpt-host does when the port is taken). On Linux and SteamOS it does this by itself; on
+Windows and a Mac only after **Say that the app is open here** is switched on in Settings ›
+Game computer, since their firewalls would ask about it as soon as the app opens.
+
 On SteamOS and Linux it also comes **on its own**, without the app:
 `psrpt-host-<version>-linux-x86_64.AppImage` (and `…-linux-aarch64.AppImage`), much smaller
 than the app's AppImage (188 MB with everything the app needs). That one keeps itself up to
@@ -241,7 +260,9 @@ apps too, delete its settings folder (above).
 
 ## When something does not work
 
-- **The app does not find it:** `psrpt-host status` on it says whether it runs. A firewall
+- **The app does not find it:** is it a game computer at all? Running the app there is not
+  enough: switch it on there under Settings › Game computer (or run the command above). An app
+  of 0.8.1 open there says so on your start page. `psrpt-host status` on it says whether it runs. A firewall
   has to let UDP 9413 in (Windows asks on the first start; on Linux e.g. `sudo ufw allow
   9413/udp`). On a Mac the app needs **Local Network** under Privacy & Security, as for consoles.
   Or add it by its address.

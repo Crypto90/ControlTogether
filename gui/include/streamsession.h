@@ -214,6 +214,11 @@ class SdeckHapticsWorker;
 		std::shared_ptr<coplay::Client> coplay_client;
 		/** What the client was made from, for joining again after a connection loss. */
 		std::shared_ptr<const coplay::ClientConfig> coplay_client_config;
+		/**
+		 * A guest: what the app knew of the room before joining, from the list of rooms, a
+		 * friend's invite or a recent session: title, game and cover (Sony's image server only).
+		 */
+		QVariantMap coplay_joined_room;
 		/** Get a lost connection back without asking: the console's, or as a guest the host's. */
 		bool auto_reconnect = false;
 		/**
@@ -282,6 +287,10 @@ class StreamSession : public QObject
 
 	Q_OBJECT
 	Q_PROPERTY(QString host READ GetHost CONSTANT)
+	/** What the connecting screen says (connect/ConnectScene.qml): a PS5 (or a PS4), and its name. */
+	Q_PROPERTY(bool ps5 READ IsPS5 CONSTANT)
+	/** The console's name; a guest: the host's. Empty if not known (a connection through PSN). */
+	Q_PROPERTY(QString nickname READ GetNickname CONSTANT)
 	Q_PROPERTY(bool connected READ GetConnected NOTIFY ConnectedChanged)
 	Q_PROPERTY(double measuredBitrate READ GetMeasuredBitrate NOTIFY MeasuredBitrateChanged)
 	Q_PROPERTY(double averagePacketLoss READ GetAveragePacketLoss NOTIFY AveragePacketLossChanged)
@@ -293,6 +302,14 @@ class StreamSession : public QObject
 	Q_PROPERTY(bool gameComputer READ IsGameComputer CONSTANT)
 	Q_PROPERTY(QString gameComputerName READ GetGameComputerName CONSTANT)
 	Q_PROPERTY(QString pcSourceName READ GetPcSourceName CONSTANT)
+	/** What its picture is: "window", "screen", "device" (a capture card), ... (PcSource::Target). */
+	Q_PROPERTY(QString pcSourceKind READ GetPcSourceKind CONSTANT)
+	/** Its drawing: steamdeck, steammachine, tower, minipc, laptop, macmini, macbook (docs/game-computer.md). */
+	Q_PROPERTY(QString gameComputerKind READ GetGameComputerKind CONSTANT)
+	/** A guest: where the host's game comes from, coplay::GameSource (0 a console, 1 a computer, 2 the Xbox app); -1 otherwise. */
+	Q_PROPERTY(int coplayHostSource READ GetCoPlayHostSource NOTIFY CoPlayChanged)
+	/** A guest: StreamSessionConnectInfo::coplay_joined_room (title, game, cover); empty if nothing was known. */
+	Q_PROPERTY(QVariantMap coplayJoinedRoom READ GetCoPlayJoinedRoom CONSTANT)
 	Q_PROPERTY(QString pcPadsProblem READ GetPcPadsProblem NOTIFY CoPlayChanged)
 	Q_PROPERTY(bool coplayHosting READ IsCoPlayHosting NOTIFY CoPlayChanged)
 	/** Guest: the host lets guests put the console to sleep when they leave. */
@@ -391,6 +408,9 @@ class StreamSession : public QObject
 		bool allow_unmute;
 		int input_block;
 		QString host;
+		bool target_ps5 = true;
+		QString nickname;
+		QVariantMap coplay_joined_room;
 		int audio_volume;
 		double measured_bitrate = 0;
 		double average_packet_loss = 0;
@@ -779,6 +799,11 @@ class StreamSession : public QObject
 		void SetLoginPIN(const QString &pin);
 		void GoHome();
 		QString GetHost() { return host; }
+		bool IsPS5() const { return target_ps5; }
+		QString GetNickname() const { return nickname; }
+		QString GetPcSourceKind() const;
+		int GetCoPlayHostSource() const;
+		QVariantMap GetCoPlayJoinedRoom() const { return coplay_joined_room; }
 		bool GetConnected() { return connected; }
 		double GetMeasuredBitrate()	{ return measured_bitrate; }
 		double GetAveragePacketLoss()	{ return average_packet_loss; }

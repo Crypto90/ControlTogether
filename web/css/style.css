@@ -3832,6 +3832,273 @@ input.switch:disabled {
   margin-top: 20px;
 }
 
+/* A question in front of everything, in the app's card (gui/src/qml/controls/ModalDialog.qml):
+   a badge for its kind, the small line above the title, a ×, the answers named by what they do.
+   Its height is what it holds; in a small window the text scrolls and the answers stay. */
+.dialog.modal-card {
+  position: relative;
+  overflow: hidden;
+  width: min(500px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  padding: 24px 24px 20px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 22px;
+  background: linear-gradient(180deg, #231d45 0%, #1b1735 42%, #17132f 100%);
+  box-shadow: 0 34px 90px rgba(0, 0, 0, 0.6), inset 0 2px 0 rgba(255, 255, 255, 0.04);
+  --glow: rgba(140, 82, 255, 0.28);
+  --kicker: var(--heading-soft);
+}
+
+.dialog.modal-card[open] {
+  display: flex;
+  flex-direction: column;
+  animation: modal-in 180ms cubic-bezier(0.33, 1, 0.68, 1);
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialog.modal-card[open] {
+    animation: none;
+  }
+}
+
+.dialog.modal-card.s-small {
+  width: min(420px, calc(100vw - 32px));
+}
+
+.dialog.modal-card.s-wide {
+  width: min(600px, calc(100vw - 32px));
+}
+
+.dialog.modal-card::backdrop {
+  background: rgba(5, 5, 20, 0.66);
+}
+
+/* The kind's light from behind the badge */
+.dialog.modal-card::before {
+  content: "";
+  position: absolute;
+  left: -60px;
+  top: -90px;
+  width: 300px;
+  height: 230px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--glow), transparent);
+  pointer-events: none;
+}
+
+.modal-card.k-info {
+  --glow: rgba(124, 134, 255, 0.24);
+}
+
+.modal-card.k-warning {
+  --glow: rgba(245, 185, 66, 0.2);
+  --kicker: var(--wait);
+}
+
+.modal-card.k-danger {
+  --glow: rgba(240, 70, 110, 0.26);
+  --kicker: #ff8fa8;
+}
+
+.modal-card.k-done {
+  --glow: rgba(52, 211, 153, 0.2);
+  --kicker: var(--good);
+}
+
+.modal-head {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: start;
+  flex: none;
+}
+
+.modal-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 15px;
+  background: linear-gradient(90deg, var(--brand-from), var(--brand-to));
+  color: #ffffff;
+}
+
+.modal-badge.info {
+  background: rgba(124, 134, 255, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(124, 134, 255, 0.35);
+  color: var(--heading-soft);
+}
+
+.modal-badge.warning {
+  background: rgba(245, 185, 66, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(245, 185, 66, 0.38);
+  color: var(--wait);
+}
+
+.modal-badge.danger {
+  background: rgba(240, 70, 110, 0.15);
+  box-shadow: inset 0 0 0 1px rgba(240, 70, 110, 0.4);
+  color: #ff7a98;
+}
+
+.modal-badge.done {
+  background: rgba(52, 211, 153, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.38);
+  color: var(--good);
+}
+
+.modal-badge.neutral {
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  color: #e6e2ff;
+}
+
+.modal-titles {
+  padding-top: 1px;
+  min-width: 0;
+}
+
+.modal-kicker {
+  margin-bottom: 3px;
+  overflow: hidden;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--kicker);
+}
+
+.dialog.modal-card h2 {
+  font-size: 19px;
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: -0.012em;
+  overflow-wrap: anywhere;
+}
+
+.modal-x {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin: -4px -6px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-soft);
+  cursor: pointer;
+}
+
+.modal-x:hover {
+  background: rgba(255, 255, 255, 0.11);
+}
+
+.modal-x:active {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.modal-body {
+  position: relative;
+  min-height: 0;
+  margin-top: 14px;
+  padding-left: 60px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+}
+
+.modal-body p {
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--text-soft);
+  overflow-wrap: anywhere;
+}
+
+.modal-body p + p {
+  margin-top: 10px;
+}
+
+.modal-foot {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 22px;
+}
+
+.modal-btn {
+  min-width: 96px;
+  height: 44px;
+  padding: 0 20px;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.modal-btn.primary {
+  border-color: transparent;
+  background: linear-gradient(90deg, var(--button-from), var(--button-to));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.modal-btn.danger {
+  border-color: transparent;
+  background: linear-gradient(90deg, var(--bad), #c92d5b);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+}
+
+.modal-btn:hover {
+  box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.07);
+}
+
+.modal-btn:active {
+  box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.14);
+}
+
+.modal-btn:focus-visible,
+.modal-x:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 4px;
+}
+
+@media (max-width: 480px) {
+  .dialog.modal-card {
+    padding: 20px 18px 18px;
+  }
+
+  .modal-body {
+    padding-left: 0;
+  }
+
+  .modal-foot .modal-btn {
+    flex: 1 1 auto;
+  }
+}
+
 @media (max-width: 700px) {
   .set-keys {
     grid-template-columns: minmax(0, 1fr);

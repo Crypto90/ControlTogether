@@ -111,7 +111,12 @@ bool GameComputerServer::Start(std::string *error)
 	if(d->running)
 		return true;
 	if(!d->socket.Bind(d->config.port, error))
-		return false;
+	{
+		// The app may be open here and answer searches on the port (OpenAppAnswerer, 0.8.1): it
+		// gives the port up when asked, and then it is ours
+		if(d->config.port == 0 || !AskOpenAppForPort(d->config.port, 1500) || !d->socket.Bind(d->config.port, error))
+			return false;
+	}
 	if(d->config.simulated_loss > 0)
 		d->socket.SetSimulatedLoss(d->config.simulated_loss, 7);
 	d->running = true;

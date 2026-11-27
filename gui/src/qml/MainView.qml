@@ -97,11 +97,13 @@ Pane {
         {
             root.initialAsk = true;
             if(Chiaki.settings.addSteamShortcutAsk && (typeof Chiaki.createSteamShortcut === "function"))
-                root.showRemindDialog(qsTr("Official Steam artwork + controller layout"), qsTr("Would you like to either create a new non-Steam game for PSRemotePlayTogether\nor update an existing non-Steam game with the official artwork and controller layout?") + "\n\n" + qsTr("(Note: If you select no now and want to do this later, click the button or press L3 from the main menu.)"), false, () => root.showSteamShortcutDialog(true));
+                root.showRemindDialog(qsTr("Add it to Steam?"), qsTr("A non-Steam game for PSRemotePlayTogether with the official artwork and controller layout: a new one, or an existing one updated."),
+                    false, () => root.showSteamShortcutDialog(true),
+                    { kicker: qsTr("Steam"), icon: "gamepad", yes: qsTr("Set it up"), later: qsTr("Later: the Steam button on the start page, or L3 there.") });
             else if(Chiaki.settings.remotePlayAsk)
             {
                 if(!Chiaki.settings.psnRefreshToken || !Chiaki.settings.psnAuthToken || !Chiaki.settings.psnAuthTokenExpiry || !Chiaki.settings.psnAccountId)
-                    root.showRemindDialog(qsTr("Remote Play via PSN"), qsTr("Would you like to connect to PSN?\nThis enables:\n- Automatic registration\n- Playing outside of your home network without port forwarding?") + "\n\n" + qsTr("(If you say no now and want it later: Settings › Away from home (PSN).)"), true, () => root.showPSNTokenDialog(false));
+                    root.showPsnReminder();
                 else
                     Chiaki.settings.remotePlayAsk = false;
             }
@@ -115,7 +117,8 @@ Pane {
     Keys.onReturnPressed: if (hostsView.currentItem) hostsView.currentItem.connectToHost()
     Keys.onYesPressed: if (hostsView.currentItem) hostsView.currentItem.wakeUpHost()
     Keys.onNoPressed: if (hostsView.currentItem) hostsView.currentItem.deleteHost()
-    Keys.onEscapePressed: root.showConfirmDialog(qsTr("Quit"), qsTr("Are you sure you want to quit?"), () => Qt.quit())
+    Keys.onEscapePressed: root.showConfirmDialog(qsTr("Quit the app?"), "", () => Qt.quit(), null,
+        { kind: "neutral", icon: "power", kicker: qsTr("PSRemotePlayTogether"), yes: qsTr("Quit"), no: qsTr("Stay"), size: "small" })
     Keys.onPressed: (event) => {
         if (event.modifiers)
             return;
@@ -1210,6 +1213,149 @@ Pane {
                     }
                 }
 
+                // This computer could be the one with the games: once, on SteamOS, Windows and Linux
+                // (GameComputerSetup::showHint); Not now or the switch take it away for good
+                Rectangle {
+                    Layout.fillWidth: true
+                    visible: !!Chiaki.thisComputer && Chiaki.thisComputer.showHint
+                    implicitHeight: hintRow.implicitHeight + 32
+                    radius: 18
+                    color: Qt.rgba(140 / 255, 82 / 255, 255 / 255, 0.10)
+                    border.width: 1
+                    border.color: Qt.rgba(140 / 255, 82 / 255, 255 / 255, 0.45)
+
+                    RowLayout {
+                        id: hintRow
+                        anchors {
+                            left: parent.left
+                            right: parent.right
+                            verticalCenter: parent.verticalCenter
+                            leftMargin: 18
+                            rightMargin: 16
+                        }
+                        spacing: 14
+
+                        C.Icon {
+                            Layout.alignment: Qt.AlignTop
+                            Layout.topMargin: 2
+                            iconName: "console"
+                            size: 22
+                            color: C.Theme.headingSoft
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 4
+
+                            Label {
+                                Layout.fillWidth: true
+                                wrapMode: Text.WordWrap
+                                font.pixelSize: 15
+                                font.weight: Font.ExtraBold
+                                color: C.Theme.text
+                                text: qsTr("Play on this computer from your other devices?")
+                            }
+
+                            Label {
+                                Layout.fillWidth: true
+                                wrapMode: Text.WordWrap
+                                font.pixelSize: 13
+                                lineHeight: 1.15
+                                color: C.Theme.textSoft
+                                text: qsTr("Make it a game computer: your other computers play its games like a console's, also with friends. It runs in the background, also when this app is closed.")
+                            }
+                        }
+
+                        PageButton {
+                            Layout.alignment: Qt.AlignVCenter
+                            small: true
+                            kind: "primary"
+                            iconName: "console"
+                            text: qsTr("Switch on")
+                            enabled: !Chiaki.thisComputer.busy
+                            onClicked: {
+                                Chiaki.thisComputer.setEnabled(true);
+                                root.showSettingsDialog("gamecomputer");
+                            }
+                        }
+
+                        PageButton {
+                            Layout.alignment: Qt.AlignVCenter
+                            small: true
+                            text: qsTr("Not now")
+                            onClicked: Chiaki.thisComputer.dismissHint()
+                        }
+                    }
+                }
+
+                // Computers where the app is open but which are no game computers (yet): what to do there
+                Repeater {
+                    model: Chiaki.openApps || []
+
+                    Rectangle {
+                        id: openAppCard
+                        required property var modelData
+                        Layout.fillWidth: true
+                        implicitHeight: openAppRow.implicitHeight + 32
+                        radius: 18
+                        color: Qt.rgba(1, 1, 1, 0.03)
+                        border.width: 1
+                        border.color: Qt.rgba(1, 1, 1, 0.12)
+
+                        RowLayout {
+                            id: openAppRow
+                            anchors {
+                                left: parent.left
+                                right: parent.right
+                                verticalCenter: parent.verticalCenter
+                                leftMargin: 18
+                                rightMargin: 16
+                            }
+                            spacing: 14
+
+                            C.Icon {
+                                Layout.alignment: Qt.AlignTop
+                                Layout.topMargin: 2
+                                iconName: "console"
+                                size: 22
+                                color: C.Theme.textSoft
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 4
+
+                                Label {
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.WordWrap
+                                    textFormat: Text.PlainText
+                                    font.pixelSize: 15
+                                    font.weight: Font.ExtraBold
+                                    color: C.Theme.text
+                                    text: qsTr("%1 has PSRemotePlayTogether open").arg(openAppCard.modelData.name || openAppCard.modelData.address)
+                                }
+
+                                Label {
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.WordWrap
+                                    font.pixelSize: 13
+                                    lineHeight: 1.15
+                                    color: C.Theme.textSoft
+                                    text: qsTr("But it is no game computer yet. To play on it from here, switch it on there: Settings › Game computer. Then it shows up here, ready to pair.")
+                                }
+                            }
+
+                            PageButton {
+                                Layout.alignment: Qt.AlignVCenter
+                                small: true
+                                iconName: "info"
+                                text: qsTr("How")
+                                onClicked: root.showGameComputerHowTo(openAppCard.modelData.name || "")
+                            }
+                        }
+                    }
+                }
+
                 GridLayout {
                     Layout.fillWidth: true
                     columns: consolePane.wide && consolePane.shownConsoles > 1 ? 2 : 1
@@ -1267,11 +1413,14 @@ Pane {
 
                             function deleteHost() {
                                 if (isGameComputer)
-                                    root.showConfirmDialog(qsTr("Forget game computer"), qsTr("Forget %1? To play on it again, pair it again with the PIN it shows.").arg(modelData.name), () => {Chiaki.deleteHost(index)});
+                                    root.showConfirmDialog(qsTr("Forget %1?").arg(modelData.name), qsTr("To play on it again, pair it again with the PIN it shows."), () => {Chiaki.deleteHost(index)}, null,
+                                        { kind: "danger", icon: "monitor", kicker: qsTr("Game computer"), yes: qsTr("Forget"), no: qsTr("Cancel") });
                                 else if (modelData.manual)
-                                    root.showConfirmDialog(qsTr("Delete Console"), qsTr("Are you sure you want to delete this console?"), () => {Chiaki.deleteHost(index)});
+                                    root.showConfirmDialog(qsTr("Delete this console?"), qsTr("It goes from the start page. To play on it again, add it again by its address."), () => {Chiaki.deleteHost(index)}, null,
+                                        { kind: "danger", kicker: qsTr("Your consoles"), yes: qsTr("Delete"), no: qsTr("Cancel") });
                                 else if (modelData.discovered && !modelData.registered)
-                                    root.showConfirmDialog(qsTr("Hide Console"), qsTr("Are you sure you want to hide this console?") + "\n\n" + qsTr("You can show it again under Settings › Your consoles › Hidden from the start page."), () => Chiaki.hideHost(modelData.mac, modelData.name));
+                                    root.showConfirmDialog(qsTr("Hide this console?"), qsTr("You can show it again under Settings › Your consoles › Hidden from the start page."), () => Chiaki.hideHost(modelData.mac, modelData.name), null,
+                                        { kind: "neutral", icon: "eye", kicker: qsTr("Your consoles"), yes: qsTr("Hide"), no: qsTr("Cancel") });
                             }
 
                             function setConsolePin() {
@@ -1642,6 +1791,13 @@ Pane {
                                 iconName: "search"
                                 text: qsTr("Search this network")
                                 onClicked: Chiaki.discoveryEnabled = true
+                            }
+
+                            // A computer as the console: how one becomes a game computer
+                            PageButton {
+                                iconName: "console"
+                                text: qsTr("Play on your Steam Deck or PC")
+                                onClicked: root.showGameComputerHowTo("")
                             }
                         }
 

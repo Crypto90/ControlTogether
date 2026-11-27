@@ -111,6 +111,8 @@ const ICONS = {
   calendar: [2, '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18"/><path d="M8 3v4"/><path d="M16 3v4"/>'],
   reply: [2.2, '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>'],
   trash: [2, '<path d="M4 7h16M10 11v6M14 11v6"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4h6v3"/>'],
+  alert: [2, '<path d="M10.3 4.2 2.6 17.6A2 2 0 0 0 4.3 20.6h15.4a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0z"/><path d="M12 9.5v4.5M12 17.2h.01"/>'],
+  help: [2, '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.9.8c0 1.7-2.5 2.3-2.5 3.9M12 17h.01"/>'],
   bellOff: [2, '<path d="M8.7 3.9A6 6 0 0 1 18 9c0 3.2.8 5.3 1.6 6.6M17 17H4.5c1-1.4 1.5-3.5 1.5-8 0-.6.1-1.2.2-1.7"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/><path d="m3 3 18 18"/>'],
 };
 
@@ -293,7 +295,9 @@ export class StreamMenu {
     // only: the app's two switches, with their lines
     this.keyMouseRow = this.switchRow('Mouse and keyboard', () => h.onKeyMouse());
     this.pictureRow = this.switchRow('Picture and sound', () => h.onPicture());
-    room.append(roomHead, this.asleepRow, this.keyMouseRow, this.pictureRow);
+    // Just talk: the lobby or the plain view, as the app's Scenes have them
+    this.lobbyRow = this.switchRow('Lobby', () => h.onLobby());
+    room.append(roomHead, this.asleepRow, this.lobbyRow, this.keyMouseRow, this.pictureRow);
 
     // Who plays when one plays at a time: whose turn, its clock, handing on (js/turns.js)
     this.whoBox = el('div', 'mwho');
@@ -1382,6 +1386,17 @@ export class StreamMenu {
     this.asleepText.textContent = s.waking ? 'Waking the console…'
       : s.mayWake ? 'The console is asleep. Wake it to play on.' : 'The console is asleep. The host can wake it.';
     this.wakeButton.hidden = !s.mayWake || s.waking;
+    this.layoutSoon();
+  }
+
+  /**
+   * Just talk (nobody shares a game): the switch between the lobby and the plain view.
+   * @param {boolean} talk @param {boolean} on
+   */
+  setLobby(talk, on) {
+    this.lobbyRow.hidden = !talk;
+    this.lobbyRow.set(on, on ? 'Everybody as tiles. Click someone to see them big.'
+      : 'The plain view: voices, webcams and the chat.');
     this.layoutSoon();
   }
 

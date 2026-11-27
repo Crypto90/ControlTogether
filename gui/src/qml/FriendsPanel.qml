@@ -101,12 +101,12 @@ Popup {
      * Asks before something that cannot be undone: over the main window, or beside the game in
      * the friends' own window (StreamFriendsWindow.qml), which puts its own question here.
      */
-    property var confirm: function(title, text, callback) {
-        root.showConfirmDialog(title, text, callback);
+    property var confirm: function(title, text, callback, options) {
+        root.showConfirmDialog(title, text, callback, null, options);
     }
     /** Says something, with OK: over the main window, or beside the game in the friends' own window. */
-    property var inform: function(title, text) {
-        root.showInfoDialog(title, text);
+    property var inform: function(title, text, options) {
+        root.showInfoDialog(title, text, options);
     }
     /** The friends settings: the settings window's Friends & chats page, or over the game its own window. */
     property var openSettings: function() {
@@ -190,13 +190,13 @@ Popup {
                         ids.push(messages[i].id);
                 }
                 fr.report(chat, ids, "");
-            });
+            }, { kind: "warning", icon: "shield", kicker: qsTr("Friends"), yes: qsTr("Report"), no: qsTr("Cancel") });
     }
 
     function askLeave() {
         panel.confirm(qsTr("Leave %1?").arg(chatGroup.name),
             qsTr("You no longer get its messages. The chat so far stays on this computer."),
-            () => fr.leaveGroup(chat));
+            () => fr.leaveGroup(chat), { kind: "danger", icon: "leave", kicker: qsTr("Group"), yes: qsTr("Leave"), no: qsTr("Cancel") });
     }
 
     /** One line for what a friend does right now. */
@@ -306,7 +306,8 @@ Popup {
             return;
         // Said here: beside the game, the main window's note would be behind it
         if (Chiaki.session) {
-            inform(qsTr("You are in a session"), qsTr("Leave this session first, then join %1.").arg(room.title || qsTr("your friend's")));
+            inform(qsTr("You are in a session"), qsTr("Leave this session first, then join %1.").arg(room.title || qsTr("your friend's")),
+                   { kicker: qsTr("Play Together"), icon: "people" });
             return;
         }
         close();
@@ -323,7 +324,7 @@ Popup {
     function showSafetyCode(f) {
         panel.confirm(qsTr("Safety code with %1").arg(f.name),
             qsTr("%1\n\nCompare these numbers with the ones %2 sees, in person or in a session. If they are the same, your chats go straight to %2 and nobody is in between.\n\nMark %2 as checked?").arg(f.safety).arg(f.name),
-            () => fr.setChecked(f.fp, true));
+            () => fr.setChecked(f.fp, true), { kind: "question", icon: "shield", kicker: qsTr("Friends"), yes: qsTr("Mark as checked"), no: qsTr("Not now") });
     }
 
     function askUnfriend(f) {
@@ -333,7 +334,7 @@ Popup {
                 if (chat === f.fp)
                     chat = "";
                 fr.unfriend(f.fp);
-            });
+            }, { kind: "danger", icon: "remove-person", kicker: qsTr("Friends"), yes: qsTr("Remove"), no: qsTr("Cancel") });
     }
 
     function askBlock(fp, name) {
@@ -343,7 +344,7 @@ Popup {
                 if (chat === fp)
                     chat = "";
                 fr.block(fp);
-            });
+            }, { kind: "danger", icon: "block", kicker: qsTr("Friends"), yes: qsTr("Block"), no: qsTr("Cancel") });
     }
 
     function sendMessage(text) {
@@ -2022,13 +2023,15 @@ Popup {
                                             text: qsTr("Remove from the group…")
                                             onTriggered: panel.confirm(qsTr("Remove %1?").arg(memberRow.modelData.name),
                                                 qsTr("%1 no longer gets the group's messages. They can be added again.").arg(memberRow.modelData.name),
-                                                () => panel.fr.removeFromGroup(panel.chat, memberRow.modelData.fp, false))
+                                                () => panel.fr.removeFromGroup(panel.chat, memberRow.modelData.fp, false),
+                                                { kind: "danger", icon: "remove-person", kicker: qsTr("Group"), yes: qsTr("Remove"), no: qsTr("Cancel") })
                                         }
                                         MenuItem {
                                             text: qsTr("Remove and ban…")
                                             onTriggered: panel.confirm(qsTr("Ban %1?").arg(memberRow.modelData.name),
                                                 qsTr("%1 no longer gets the group's messages, and nobody but an admin can add them again.").arg(memberRow.modelData.name),
-                                                () => panel.fr.removeFromGroup(panel.chat, memberRow.modelData.fp, true))
+                                                () => panel.fr.removeFromGroup(panel.chat, memberRow.modelData.fp, true),
+                                                { kind: "danger", icon: "block", kicker: qsTr("Group"), yes: qsTr("Ban"), no: qsTr("Cancel") })
                                         }
                                     }
                                 }

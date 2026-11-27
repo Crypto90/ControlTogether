@@ -2786,16 +2786,6 @@
   white-space: nowrap;
 }
 
-.banner-spin {
-  flex: none;
-  width: 20px;
-  height: 20px;
-  border: 3px solid rgba(255, 255, 255, 0.25);
-  border-top-color: #fff;
-  border-radius: 50%;
-  animation: spin 0.9s linear infinite;
-}
-
 .banner-text {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2814,28 +2804,6 @@
 
 .banner-leave:hover {
   background: rgba(255, 255, 255, 0.22);
-}
-
-/* No picture here: a browser that cannot show it, or a player with the controller only */
-.stage-note {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 75%;
-  transform: translateY(-50%);
-  padding: 0 20px;
-  text-align: center;
-  pointer-events: none;
-}
-
-.stage-note-title {
-  font-size: 24px;
-}
-
-.stage-note-text {
-  margin-top: 10px;
-  font-size: 20px;
-  white-space: pre-line;
 }
 
 /* The console sleeps and the room stays */
@@ -3021,3 +2989,1147 @@
   font-size: 11px;
 }
 
+
+/* ================================================================ the lobby (Just talk) */
+/* As the app's lobby (qml/scenes/SceneLobby.qml): the same canvas, sizes and roles, in the app's
+   own look (the page has no looks). js/lobby.js scales the canvas and places the people. */
+
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  src: url("../fonts/PlusJakartaSans.ttf") format("truetype");
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+.plobby {
+  --ground: #0c0a1d;
+  --panel-rgb: 21, 18, 43;
+  --shade-rgb: 8, 6, 20;
+  --ink: #f3f1ff;
+  --ink-soft: #e7e4fa;
+  --soft: #b9b4d6;
+  --dim: #8f8aad;
+  --accent: #8c52ff;
+  --accent-rgb: 140, 82, 255;
+  --accent-deep-rgb: 122, 60, 245;
+  --accent2-rgb: 240, 70, 155;
+  --highlight: #00f2ff;
+  --good: #34d399;
+  --bad: #f0466e;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background-color: var(--ground);
+  background-image: radial-gradient(70% 70% at 0% 0%, rgba(var(--accent-rgb), 0.26), rgba(var(--accent-rgb), 0) 70%),
+    radial-gradient(60% 70% at 100% 100%, rgba(var(--accent2-rgb), 0.16), rgba(var(--accent2-rgb), 0) 70%);
+  font-family: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--ink);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.plobby[hidden] {
+  display: none;
+}
+
+.plobby-canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  box-sizing: border-box;
+  transform-origin: 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  padding: 52px 72px;
+}
+
+.plobby-canvas.compact {
+  gap: 24px;
+  padding: 32px 40px;
+}
+
+.plobby-head {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  padding: 20px 22px 20px 28px;
+  border-radius: 28px;
+  background: rgba(var(--panel-rgb), 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+}
+
+.compact .plobby-head {
+  gap: 16px;
+  padding: 14px 16px 14px 20px;
+  border-radius: 22px;
+}
+
+.plobby-logo {
+  width: 56px;
+  height: 56px;
+  flex-shrink: 0;
+}
+
+.compact .plobby-logo {
+  width: 44px;
+  height: 44px;
+}
+
+.plobby-titles {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 120px;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+.plobby-t,
+.plobby-s {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.plobby-t {
+  font-size: 40px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.plobby-s {
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--soft);
+}
+
+.compact .plobby-t {
+  font-size: 32px;
+}
+
+.compact .plobby-s {
+  font-size: 18px;
+}
+
+.plobby-grow {
+  flex: 0 1 0;
+}
+
+/* Who is in the voice chat: green keeps its meaning */
+.plobby-voice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  height: 52px;
+  padding: 0 22px;
+  border-radius: 26px;
+  background: rgba(52, 211, 153, 0.12);
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  color: #d7fbe9;
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.plobby-voice[hidden] {
+  display: none;
+}
+
+.compact .plobby-voice {
+  height: 42px;
+  padding: 0 16px;
+  font-size: 18px;
+}
+
+.plobby-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 6px;
+  background: var(--good);
+}
+
+.plobby-choose {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.plobby-switch {
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 27px;
+  background: rgba(var(--shade-rgb), 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.plobby-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 46px;
+  padding: 0 18px;
+  border: 1px solid transparent;
+  border-radius: 23px;
+  background: transparent;
+  color: var(--soft);
+  font: inherit;
+  font-size: 20px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.compact .plobby-choice {
+  height: 38px;
+  padding: 0 14px;
+  font-size: 17px;
+}
+
+.plobby-choice:hover {
+  background: rgba(var(--accent-rgb), 0.14);
+  color: var(--ink-soft);
+}
+
+.plobby-choice:active {
+  background: rgba(var(--accent-rgb), 0.22);
+}
+
+.plobby-choice.chosen {
+  background: rgba(var(--accent-deep-rgb), 0.95);
+  border-color: rgba(var(--accent-rgb), 0.7);
+  color: var(--ink);
+}
+
+.plobby-choice:focus-visible,
+html.pad-nav .plobby-choice:focus {
+  outline: 3px solid var(--highlight);
+  outline-offset: 3px;
+}
+
+.plobby-glyph {
+  flex-shrink: 0;
+}
+
+.plobby-glyph.boxes {
+  position: relative;
+  width: 22px;
+  height: 16px;
+}
+
+.plobby-glyph.boxes i {
+  position: absolute;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+.plobby-hint {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--dim);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.compact .plobby-hint {
+  font-size: 15px;
+}
+
+/* A narrow window: the layout switch on a line of its own */
+.narrow .plobby-head {
+  flex-wrap: wrap;
+  row-gap: 14px;
+}
+
+.narrow .plobby-choose {
+  flex-basis: 100%;
+  align-items: flex-start;
+}
+
+.narrow .plobby-hint {
+  text-align: left;
+  white-space: normal;
+}
+
+.plobby-tiles {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.plobby-tile {
+  --plate: 52px;
+  --r: 28px;
+  --av: 200px;
+  position: absolute;
+  box-sizing: border-box;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r);
+  background: rgba(var(--panel-rgb), 0.96);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  /* A dark edge first, so that the ring and the outline stand out on any picture */
+  box-shadow: 0 0 0 3px rgba(var(--shade-rgb), 0.55);
+  transition: opacity 0.26s, transform 0.2s;
+}
+
+.plobby-tiles.moving .plobby-tile {
+  transition: left 0.3s cubic-bezier(0.33, 1, 0.68, 1), top 0.3s cubic-bezier(0.33, 1, 0.68, 1),
+    width 0.3s cubic-bezier(0.33, 1, 0.68, 1), height 0.3s cubic-bezier(0.33, 1, 0.68, 1), opacity 0.26s, transform 0.2s;
+}
+
+.plobby-tile.big {
+  z-index: 1;
+}
+
+.plobby-tile.new,
+.plobby-tile.gone {
+  opacity: 0;
+  transform: scale(0.94);
+}
+
+.plobby-tile:active {
+  transform: scale(0.985);
+}
+
+/* The tile's edge: green while they talk, the accent under the pointer */
+.plobby-tile::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  pointer-events: none;
+}
+
+.plobby-tile:hover::after {
+  border: 3px solid rgba(var(--accent-rgb), 0.9);
+}
+
+.plobby-tile.talking {
+  box-shadow: 0 0 0 3px rgba(var(--shade-rgb), 0.55), 0 0 0 9px rgba(52, 211, 153, 0.28);
+}
+
+.plobby-tile.talking::after {
+  border: 5px solid var(--good);
+}
+
+.plobby-tile:focus-visible,
+html.pad-nav .plobby-tile:focus {
+  outline: 4px solid var(--highlight);
+  outline-offset: 7px;
+}
+
+.plobby-face {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.plobby-cam {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.plobby-cam[hidden],
+.plobby-avatar[hidden] {
+  display: none;
+}
+
+/* Without a webcam: the picture, or the initial in the look's colours */
+.plobby-avatar {
+  width: var(--av);
+  height: var(--av);
+  margin-top: calc(var(--plate) * -0.6);
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: max(2px, calc(var(--av) * 0.025)) solid rgba(var(--accent-rgb), 0.55);
+  box-shadow: 0 0 0 max(2px, calc(var(--av) * 0.012)) transparent;
+  background-color: rgb(var(--accent-deep-rgb));
+  background-image: linear-gradient(180deg, rgb(var(--accent-deep-rgb)), rgba(var(--accent-deep-rgb), 0.74));
+  background-size: cover;
+  background-position: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: calc(var(--av) * 0.44);
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.plobby-avatar.picture {
+  background-color: transparent;
+}
+
+.plobby-tile.talking .plobby-avatar {
+  border-color: var(--good);
+}
+
+/* The name plate: on a shade, so that it reads on any webcam */
+.plobby-plate {
+  position: absolute;
+  left: calc(var(--plate) * 0.42);
+  bottom: calc(var(--plate) * 0.38);
+  max-width: calc(100% - var(--plate) * 0.84);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--plate) * 0.22);
+  height: var(--plate);
+  padding: 0 calc(var(--plate) * 0.33) 0 calc(var(--plate) * 0.3);
+  border-radius: calc(var(--plate) / 2);
+  background: rgba(var(--shade-rgb), 0.78);
+}
+
+.plobby-tile.small .plobby-plate {
+  left: 6px;
+  bottom: 6px;
+  max-width: calc(100% - 12px);
+}
+
+.plobby-mic {
+  display: flex;
+  flex-shrink: 0;
+  color: var(--ink-soft);
+}
+
+.plobby-mic svg {
+  width: calc(var(--plate) * 0.42);
+  height: calc(var(--plate) * 0.42);
+}
+
+.plobby-tile.talking .plobby-mic {
+  color: var(--good);
+}
+
+.plobby-tile.muted .plobby-mic {
+  color: var(--bad);
+}
+
+.plobby-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: calc(var(--plate) * 0.48);
+  font-weight: 700;
+}
+
+/* The host's mark in the look's colours; LIVE keeps its red */
+.plobby-tag {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  height: calc(var(--plate) * 0.56);
+  padding: 0 calc(var(--plate) * 0.2);
+  border-radius: calc(var(--plate) * 0.2);
+  background: rgba(var(--accent-deep-rgb), 0.95);
+  border: 1px solid rgba(var(--accent-rgb), 0.7);
+  font-size: max(10px, calc(var(--plate) * 0.3));
+  font-weight: 800;
+  letter-spacing: 0.1em;
+}
+
+.plobby-tag.live {
+  background: #e91916;
+  border-color: #e91916;
+  color: #fff;
+}
+
+.plobby-tag[hidden],
+.plobby-tile.small .plobby-tag {
+  display: none;
+}
+
+/* For a moment when it comes up: what this screen is and how to get to the menu. A row of its
+   own; once it has faded, the people move into the room it leaves (js/lobby.js). */
+.plobby-note {
+  align-self: center;
+  flex-shrink: 0;
+  max-width: calc(100% - 40px);
+  box-sizing: border-box;
+  height: 58px;
+  padding: 0 28px;
+  display: flex;
+  align-items: center;
+  border-radius: 29px;
+  background: rgba(var(--shade-rgb), 0.9);
+  border: 1px solid rgba(var(--accent-rgb), 0.6);
+  color: var(--ink-soft);
+  font-size: 21px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: opacity 0.38s;
+}
+
+.compact .plobby-note {
+  height: 50px;
+  font-size: 18px;
+}
+
+.plobby-note[hidden] {
+  display: none;
+}
+
+.plobby-note.gone {
+  opacity: 0;
+}
+
+/* Under the lobby: the display's players and webcams are in the lobby itself, as in the app */
+.hud.under-lobby .hud-layer {
+  display: none;
+}
+
+
+/* ================================================================ the connecting screen */
+/* As the app's (qml/connect/ConnectScene.qml), laid out in the same units: --u is one step of a
+   960 x 540 stage, --tu the same for words, never smaller than readable (js/connectscreen.js). */
+
+.connect {
+  --u: 1px;
+  --tu: 1px;
+  --h: 100vh;
+  --pw: 200px;
+  --ph: 60px;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--ground, #0c0a1d);
+  color: var(--text, #f3f1ff);
+  font-family: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+  transform-origin: 50% 50%;
+}
+
+.connect[hidden] {
+  display: none;
+}
+
+/* Into the game, with a slight zoom, once the first picture is on the screen */
+.connect.leaving {
+  opacity: 0;
+  transform: scale(1.035);
+  pointer-events: none;
+  transition: opacity 0.5s cubic-bezier(0.33, 1, 0.68, 1), transform 0.5s cubic-bezier(0.33, 1, 0.68, 1);
+}
+
+/* When it did not work, in front of everything on the stage */
+.connect[data-mode="failed"] {
+  z-index: 20;
+}
+
+/* While it connects: no players' tiles yet, and the stream menu's keys are at the foot */
+.stage.connect-loading .hud,
+.stage.connect-up .menu-handle {
+  visibility: hidden;
+}
+
+.cn-back,
+.cn-back > * {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* A friend's game, far behind: blurred once, then it only drifts */
+.cn-cover {
+  opacity: 0;
+  transition: opacity 0.8s;
+}
+
+.cn-cover.ready {
+  opacity: 0.34;
+}
+
+.cn-cover img {
+  position: absolute;
+  inset: -6%;
+  width: 112%;
+  height: 112%;
+  object-fit: cover;
+  filter: blur(calc(40 * var(--u))) saturate(0.8);
+  transform: scale(1.08);
+  will-change: transform;
+  animation: cn-cover 21s ease-in-out infinite alternate;
+}
+
+@keyframes cn-cover {
+  to {
+    transform: scale(1.1);
+  }
+}
+
+/* Two glows of the app's colours, slowly going round, and the light the console stands in */
+.cn-glow {
+  inset: auto;
+  border-radius: 50%;
+  will-change: transform;
+}
+
+.cn-glow.a {
+  left: -25%;
+  top: calc(36% - 55vw);
+  width: 110vw;
+  height: 110vw;
+  background: radial-gradient(closest-side, rgba(140, 82, 255, 0.34), rgba(140, 82, 255, 0.12) 55%, rgba(140, 82, 255, 0) 100%);
+  animation: cn-drift-a 34s ease-in-out infinite;
+}
+
+.cn-glow.b {
+  left: 26%;
+  top: calc(62% - 48vw);
+  width: 96vw;
+  height: 96vw;
+  background: radial-gradient(closest-side, rgba(240, 70, 155, 0.2), rgba(240, 70, 155, 0.07) 55%, rgba(240, 70, 155, 0) 100%);
+  animation: cn-drift-b 38s ease-in-out infinite;
+}
+
+.cn-glow.c {
+  left: calc(50% + 236 * var(--u) - 240 * var(--u));
+  top: calc(36% - 240 * var(--u));
+  width: calc(480 * var(--u));
+  height: calc(480 * var(--u));
+  background: radial-gradient(closest-side, rgba(0, 242, 255, 0.06), rgba(0, 242, 255, 0.02) 55%, rgba(0, 242, 255, 0) 100%);
+}
+
+@keyframes cn-drift-a {
+  0%, 100% { transform: translate(0, 0); }
+  25% { transform: translate(5vw, 4vh); }
+  50% { transform: translate(0, 6vh); }
+  75% { transform: translate(-5vw, 2vh); }
+}
+
+@keyframes cn-drift-b {
+  0%, 100% { transform: translate(0, 0); }
+  25% { transform: translate(-4vw, -4vh); }
+  50% { transform: translate(-6vw, 2vh); }
+  75% { transform: translate(-1vw, 5vh); }
+}
+
+/* Dust in the light, rising slowly */
+.cn-dust i {
+  position: absolute;
+  left: var(--x);
+  top: 100%;
+  width: calc(var(--s) * var(--u));
+  height: calc(var(--s) * var(--u));
+  border-radius: 50%;
+  background: #fff;
+  will-change: transform, opacity;
+  animation: cn-rise var(--rise) linear var(--at) infinite, cn-twinkle var(--twinkle) ease-in-out var(--at) infinite alternate;
+}
+
+.cn-dust i.lilac {
+  background: #ddd0ff;
+}
+
+@keyframes cn-rise {
+  to {
+    transform: translateY(calc(-1 * var(--h) - 20px));
+  }
+}
+
+@keyframes cn-twinkle {
+  from { opacity: 0.1; }
+  to { opacity: 0.42; }
+}
+
+.cn-vignette {
+  background: radial-gradient(72vw 72vw at 50% 46%, rgba(12, 10, 29, 0) 45%, rgba(12, 10, 29, 0.85) 100%);
+}
+
+/* This app: its icon in a card with a ring of its two colours */
+.cn-app {
+  position: absolute;
+  width: calc(116 * var(--u));
+  height: calc(116 * var(--u));
+  margin: calc(-2 * var(--u));
+  border: calc(2 * var(--u)) solid transparent;
+  border-radius: calc(30 * var(--u));
+  background: linear-gradient(var(--card, #15122b), var(--card, #15122b)) padding-box,
+    linear-gradient(90deg, rgba(140, 82, 255, 0.9), rgba(240, 70, 155, 0.9)) border-box;
+  animation: cn-float-a 4.2s ease-in-out infinite alternate;
+}
+
+.cn-icon {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: calc(70 * var(--u));
+  height: calc(70 * var(--u));
+  transform: translate(-50%, -50%);
+}
+
+.connect[data-mode="controller"] .cn-icon {
+  width: calc(56 * var(--u));
+  height: calc(56 * var(--u));
+}
+
+@keyframes cn-float-a {
+  from { transform: translateY(calc(-3 * var(--u))); }
+  to { transform: translateY(calc(3 * var(--u))); }
+}
+
+/* What it connects to, in its light, with an edge in the light so that a black console stands out */
+.cn-device {
+  position: absolute;
+  width: calc(250 * var(--u));
+  height: calc(150 * var(--u));
+}
+
+.cn-disc,
+.cn-floor,
+.cn-lit,
+.cn-picture,
+.cn-badge {
+  position: absolute;
+}
+
+.cn-disc {
+  left: 50%;
+  top: 50%;
+  width: calc(295 * var(--u));
+  height: calc(295 * var(--u));
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(closest-side, rgba(109, 75, 209, 0.26), rgba(109, 75, 209, 0.1) 60%, rgba(109, 75, 209, 0));
+  animation: cn-breathe 2.4s ease-in-out infinite alternate;
+}
+
+.cn-floor {
+  left: 50%;
+  top: calc(50% + var(--ph) / 2 + 4 * var(--u));
+  width: calc(var(--pw) * 0.92);
+  height: calc(14 * var(--u));
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(140, 107, 255, 0.5), rgba(140, 107, 255, 0));
+}
+
+.cn-lit {
+  inset: 0;
+  will-change: transform;
+  animation: cn-float-b 4.2s ease-in-out -1.3s infinite alternate;
+}
+
+.cn-picture {
+  left: 50%;
+  top: 50%;
+  width: var(--pw);
+  height: var(--ph);
+  transform: translate(-50%, -50%);
+  filter: drop-shadow(0 0 calc(2.5 * var(--u)) rgba(185, 156, 255, 0.95)) drop-shadow(0 0 calc(7 * var(--u)) rgba(185, 156, 255, 0.55));
+}
+
+@keyframes cn-float-b {
+  from { transform: translateY(calc(4 * var(--u))); }
+  to { transform: translateY(calc(-4 * var(--u))); }
+}
+
+@keyframes cn-breathe {
+  from { opacity: 0.8; }
+  to { opacity: 1; }
+}
+
+/* Asleep or waking: a moon on it, the console dimmed; joining: whose it is */
+.cn-badge {
+  right: calc(8 * var(--u));
+  top: 0;
+  display: none;
+  width: calc(40 * var(--u));
+  height: calc(40 * var(--u));
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 50%;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: calc(19 * var(--u));
+  font-weight: 800;
+}
+
+.cn-badge.host {
+  display: flex;
+  background: linear-gradient(180deg, #22d3ee, #6366f1);
+}
+
+.cn-badge.moon {
+  display: flex;
+  background: var(--card, #15122b) url("../img/moon.svg") center / 50% no-repeat;
+}
+
+.connect[data-mode="asleep"] .cn-lit,
+.connect[data-mode="waking"] .cn-lit {
+  opacity: 0.6;
+}
+
+.connect[data-mode="waking"] .cn-lit {
+  animation: cn-float-b 4.2s ease-in-out -1.3s infinite alternate, cn-wake 2.8s ease-in-out infinite alternate;
+}
+
+@keyframes cn-wake {
+  from { opacity: 0.5; }
+  to { opacity: 0.75; }
+}
+
+.connect[data-mode="asleep"] .cn-disc,
+.connect[data-mode="waking"] .cn-disc {
+  animation: none;
+  opacity: 0.6;
+}
+
+.connect[data-mode="failed"] .cn-lit {
+  opacity: 0.45;
+  animation: none;
+}
+
+.connect[data-mode="failed"] .cn-picture {
+  filter: drop-shadow(0 0 calc(2.5 * var(--u)) rgba(74, 67, 96, 0.6));
+}
+
+.connect[data-mode="failed"] .cn-disc,
+.connect[data-mode="failed"] .cn-floor {
+  animation: none;
+  opacity: 0.35;
+  filter: grayscale(1);
+}
+
+.connect[data-mode="failed"] .cn-app {
+  background: linear-gradient(var(--card, #15122b), var(--card, #15122b)) padding-box,
+    linear-gradient(90deg, rgba(140, 82, 255, 0.35), rgba(240, 70, 155, 0.35)) border-box;
+}
+
+.connect[data-mode="failed"] .cn-glow.a {
+  filter: hue-rotate(-20deg) saturate(0.5);
+  opacity: 0.7;
+}
+
+.connect[data-mode="failed"] .cn-glow.c,
+.connect[data-mode="failed"] .cn-dust {
+  opacity: 0.5;
+}
+
+/* The line of light */
+.cn-line {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.cn-ring {
+  stroke: #c4b5fd;
+}
+
+.cn-broken {
+  display: none;
+}
+
+.connect[data-mode="failed"] .cn-broken {
+  display: inline;
+}
+
+.connect[data-mode="failed"] .cn-dots circle:first-child {
+  fill: #5b5677;
+}
+
+.cn-broken-disc {
+  fill: rgba(240, 70, 110, 0.16);
+  stroke: rgba(240, 70, 110, 0.6);
+  stroke-width: 1.2;
+}
+
+.cn-broken-x {
+  stroke: #fff;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+/* What happens now */
+.cn-words {
+  position: absolute;
+  left: 50%;
+  width: min(calc(100% - 32px), calc(720 * var(--tu)));
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(8 * var(--tu));
+  text-align: center;
+}
+
+.cn-title {
+  max-width: 100%;
+  margin: 0;
+  overflow: hidden;
+  font-size: calc(30 * var(--tu));
+  font-weight: 800;
+  letter-spacing: calc(-0.3 * var(--tu));
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cn-sub {
+  margin: 0;
+  color: var(--text-soft, #b9b4d6);
+  font-size: calc(15 * var(--tu));
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: pre-line;
+}
+
+/* The steps: done ones green, this one breathing, the next ones quiet */
+.cn-steps {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: calc(8 * var(--tu)) calc(14 * var(--tu));
+  margin: calc(8 * var(--tu)) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cn-steps li {
+  display: flex;
+  align-items: center;
+  gap: calc(8 * var(--tu));
+  color: var(--text-dim, #8f8aad);
+  font-size: calc(13 * var(--tu));
+  font-weight: 600;
+}
+
+.cn-steps li + li::before {
+  content: "";
+  width: calc(26 * var(--tu));
+  height: max(1px, calc(1.2 * var(--tu)));
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.cn-steps li.done + li::before,
+.cn-steps li.now::before {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.cn-step-dot {
+  position: relative;
+  flex: none;
+  width: calc(16 * var(--tu));
+  height: calc(16 * var(--tu));
+  border: calc(1.4 * var(--tu)) solid rgba(255, 255, 255, 0.25);
+  border-radius: 50%;
+}
+
+.cn-steps li.done {
+  color: var(--text-soft, #b9b4d6);
+}
+
+.cn-steps li.done .cn-step-dot {
+  border: 0;
+  background: var(--good, #34d399) url("../img/check.svg") center / 62% no-repeat;
+}
+
+.cn-steps li.now {
+  color: var(--text, #f3f1ff);
+  font-weight: 700;
+}
+
+.cn-steps li.now .cn-step-dot {
+  border: 0;
+  background: #8c52ff;
+  animation: cn-step 1.2s ease-in-out infinite alternate;
+}
+
+.cn-steps li.now .cn-step-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: calc(1.2 * var(--tu)) solid rgba(140, 82, 255, 0.6);
+  border-radius: 50%;
+  animation: cn-step-ring 1.2s ease-out infinite;
+}
+
+@keyframes cn-step {
+  from { transform: scale(0.9); }
+  to { transform: scale(1.12); }
+}
+
+@keyframes cn-step-ring {
+  from { transform: scale(1.6); opacity: 1; }
+  to { transform: scale(2.1); opacity: 0; }
+}
+
+/* When it did not work: the way back */
+.cn-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: calc(12 * var(--tu));
+  margin-top: calc(10 * var(--tu));
+}
+
+.cn-action {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(10 * var(--tu));
+  height: calc(44 * var(--tu));
+  padding: 0 calc(18 * var(--tu));
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  font: inherit;
+  font-size: calc(15 * var(--tu));
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.cn-action.primary {
+  border-color: transparent;
+  background: linear-gradient(90deg, var(--button-from, #7a3cf5), var(--button-to, #c92d7b));
+}
+
+.cn-action:hover {
+  filter: brightness(1.1);
+}
+
+.cn-action:focus-visible {
+  outline: 2px solid var(--focus, #00f2ff);
+  outline-offset: 3px;
+}
+
+/* At the foot: the keys */
+.cn-foot {
+  position: absolute;
+  left: 50%;
+  bottom: max(16px, calc(30 * var(--u)));
+  width: max-content;
+  max-width: calc(100% - 32px);
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: calc(10 * var(--tu)) calc(26 * var(--tu));
+}
+
+.cn-hint {
+  display: flex;
+  align-items: center;
+  gap: calc(5 * var(--tu));
+  color: var(--text-soft, #b9b4d6);
+  font-size: calc(13 * var(--tu));
+  font-weight: 600;
+}
+
+.cn-hint-text {
+  padding-left: calc(4 * var(--tu));
+}
+
+.cn-key {
+  position: relative;
+  min-width: calc(24 * var(--tu));
+  height: calc(24 * var(--tu));
+  padding: 0 calc(7 * var(--tu)) calc(2 * var(--tu));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: calc(7 * var(--tu));
+  background: #1d1938;
+  box-shadow: inset 0 calc(-3 * var(--tu)) 0 rgba(0, 0, 0, 0.3);
+  color: #fff;
+  font-family: inherit;
+  font-size: calc(12 * var(--tu));
+  font-weight: 700;
+  line-height: 1;
+}
+
+.cn-key.light {
+  border-color: rgba(255, 255, 255, 0.3);
+  background: rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 calc(-3 * var(--tu)) 0 rgba(0, 0, 0, 0.12);
+}
+
+/* Less motion: nothing travels or drifts, the line breathes, a plain fade into the game */
+.connect.calm .cn-dots {
+  animation: cn-breathe 3.2s ease-in-out infinite alternate;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cn-cover img,
+  .cn-glow,
+  .cn-dust i,
+  .cn-app,
+  .cn-lit,
+  .cn-disc,
+  .connect[data-mode="waking"] .cn-lit,
+  .cn-steps li.now .cn-step-dot,
+  .cn-steps li.now .cn-step-dot::after {
+    animation: none;
+  }
+
+  .cn-dust i {
+    top: var(--y);
+    opacity: 0.25;
+  }
+
+  .connect.leaving {
+    transform: none;
+    transition: opacity 0.6s ease;
+  }
+}
+
+/* Something is under way, small: five dots from purple to cyan with a light going across */
+.dot-pulse {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 12px;
+}
+
+.dot-pulse i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #8c52ff;
+  opacity: 0.3;
+  animation: dot-pulse 1.3s ease-in-out infinite;
+}
+
+.dot-pulse i:nth-child(2) { background: #697aff; animation-delay: 0.13s; }
+.dot-pulse i:nth-child(3) { background: #46a2ff; animation-delay: 0.26s; }
+.dot-pulse i:nth-child(4) { background: #23caff; animation-delay: 0.39s; }
+.dot-pulse i:nth-child(5) { background: #00f2ff; animation-delay: 0.52s; }
+
+@keyframes dot-pulse {
+  0%, 60%, 100% {
+    opacity: 0.3;
+    transform: scale(0.8);
+  }
+
+  25% {
+    opacity: 1;
+    transform: scale(1.3);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dot-pulse i {
+    animation-duration: 3s;
+  }
+}

@@ -37,3 +37,15 @@ singleton Theme 1.0 Theme.qml
 Toggle 1.0 Toggle.qml
 ToggleRow 1.0 ToggleRow.qml
 ValueSlider 1.0 ValueSlider.qml
+ModalDialog 1.0 ModalDialog.qml
+ModalButton 1.0 ModalButton.qml
+ModalText 1.0 ModalText.qml
+ModalChecks 1.0 ModalChecks.qml
+ModalSteps 1.0 ModalSteps.qml
+ModalFacts 1.0 ModalFacts.qml
+CommandBox 1.0 CommandBox.qml
+DetailLine 1.0 DetailLine.qml
+LogBox 1.0 LogBox.qml
+Spinner 1.0 Spinner.qml
+ProgressSteps 1.0 ProgressSteps.qml
+ProgressDialog 1.0 ProgressDialog.qml

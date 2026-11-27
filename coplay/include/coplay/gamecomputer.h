@@ -47,6 +47,13 @@
  * a TargetsAsk); it answers at once (UpdateReply) and updates once nobody plays on it. Older
  * game computers neither say it nor know the packet (they leave packets they do not know
  * unanswered), and older apps pass over the line they do not know.
+ *
+ * An app that is open on a computer that is no game computer (from 0.8.1) answers the search
+ * too, with "host-type:App" (GameComputerInfo::open_app, OpenAppAnswerer), so that the apps that
+ * look can say where the app is open and how to make that computer a game computer. Apps of 0.8.0
+ * take only "host-type:GameComputer" and pass over this answer. Such an app holds the port only
+ * while no psrpt-host runs: psrpt-host asks for it from the same computer (GameComputerYieldText)
+ * when it cannot take it, and the app gives it up at once.
  */
 
 #include <array>
@@ -189,6 +196,11 @@ struct GameComputerInfo
 	std::string version;
 	/** It can put a newer version in its own place when a paired app asks (UpdateAsk); from 0.8.1. */
 	bool updates = false;
+	/**
+	 * No game computer: the app is open on that computer, and psrpt-host does not run there
+	 * (from 0.8.1, "host-type:App"; OpenAppAnswerer). Nothing can be paired or played on it.
+	 */
+	bool open_app = false;
 	/** Its address, as the answer came from (filled in by the finder). */
 	std::string address;
 };
@@ -198,6 +210,14 @@ std::string GameComputerSearchText();
 bool IsGameComputerSearch(const uint8_t *data, size_t size);
 std::string GameComputerInfoText(const GameComputerInfo &info);
 bool ParseGameComputerInfo(const uint8_t *data, size_t size, GameComputerInfo &out);
+/**
+ * What psrpt-host sends to the game computer port of its own computer when it cannot take the
+ * port (0.8.1): an app answering searches there (OpenAppAnswerer) gives it up.
+ */
+std::string GameComputerYieldText();
+bool IsGameComputerYield(const uint8_t *data, size_t size);
+/** Whether an address is this computer's own (127.0.0.0/8, ::1). */
+bool IsLoopbackAddress(const Address &address);
 
 std::string GameComputerIdToString(const GameComputerId &id);
 bool GameComputerIdFromString(const std::string &text, GameComputerId &id);
@@ -455,6 +475,42 @@ class GameComputerServer
  * count once (the first).
  */
 std::vector<GameComputerInfo> FindGameComputers(const std::vector<Address> &to, uint32_t timeout_ms);
+
+/**
+ * The app's answer to a search while its computer is no game computer (0.8.1): it holds the game
+ * computer port and answers "the app is open here" (GameComputerInfo::open_app). When psrpt-host
+ * of this computer asks for the port (GameComputerYieldText, from a loopback address only), it
+ * gives the port up at once and calls on_yield; it answers nothing else.
+ */
+class OpenAppAnswerer
+{
+	public:
+		OpenAppAnswerer() = default;
+		~OpenAppAnswerer();
+		OpenAppAnswerer(const OpenAppAnswerer &) = delete;
+		OpenAppAnswerer &operator=(const OpenAppAnswerer &) = delete;
+
+		/** Takes the port and answers from now on; false when the port is taken (psrpt-host runs). */
+		bool Start(const GameComputerInfo &info, uint16_t port, std::string *error);
+		void Stop();
+		bool Running() const { return running; }
+		uint16_t Port() const { return socket.LocalPort(); }
+		/** Called on its own thread when it gave the port up to psrpt-host. Set before Start. */
+		std::function<void()> on_yield;
+
+	private:
+		void Run();
+		UdpSocket socket;
+		GameComputerInfo info;
+		std::thread thread;
+		std::atomic<bool> running{false};
+};
+
+/**
+ * Asks an app that answers searches on this computer's `port` (OpenAppAnswerer) to give the port up:
+ * for psrpt-host, when it cannot take it. Waits up to `wait_ms` for the port to be free.
+ */
+bool AskOpenAppForPort(uint16_t port, uint32_t wait_ms);
 
 struct GcPinAsk
 {

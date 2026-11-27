@@ -20,6 +20,7 @@
 import { button, el } from './dom.js';
 import { EMOJI_GROUPS, MAX_READER_PICTURES, QUICK_REACTIONS, mentionChoices, mentionQuery, splitMentions } from './chatmarks.js';
 import { icon } from './menu.js';
+import { ask } from './setparts.js';
 
 /** Pictures only as data the page made (a JPEG as base64) or a picture it holds (blob:). */
 const SAFE_PICTURE = /^(data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}|blob:[A-Za-z0-9:/._-]+)$/;
@@ -104,26 +105,11 @@ export function flashMessage(list, key) {
   return true;
 }
 
-/** "Delete for everybody?": resolves to true for Delete. */
+/** "Delete for everybody?": resolves to true for Delete. The app's question (ChatDeleteDialog.qml). */
 export function askDelete() {
-  return new Promise((resolve) => {
-    const d = el('dialog', 'dialog ask-card cv-ask');
-    const cancel = button('pill ghost', 'Cancel', () => d.close('no'));
-    const yes = button('pill cv-danger', 'Delete', () => d.close('yes'));
-    const buttons = el('div', 'ask-card-buttons');
-    buttons.append(cancel, yes);
-    d.append(el('h2', '', 'Delete for everybody?'),
-      el('p', '', 'The message goes away for everybody in this chat. Whoever has read it already has seen it.'), buttons);
-    d.addEventListener('close', () => {
-      d.remove();
-      resolve(d.returnValue === 'yes');
-    });
-    // Its own keys: Escape closes it, nothing behind it gets them
-    d.addEventListener('keydown', (e) => e.stopPropagation());
-    document.body.append(d);
-    d.showModal();
-    cancel.focus();
-  });
+  return ask('Delete for everybody?',
+    'The message goes away for everybody in this chat. Whoever has read it already has seen it.',
+    { kind: 'danger', icon: 'chat', kicker: 'Chat', yes: 'Delete', no: 'Cancel', size: 'small', focus: 'no' });
 }
 
 function hostOf(url) {

@@ -349,13 +349,14 @@ C.SettingsPage {
                     onClicked: {
                         const byKeys = visualFocus;
                         const index = consoleRow.index;
-                        root.showConfirmDialog(qsTr("Delete console"),
-                            qsTr("Delete %1? To play it again, you register it again.").arg(consoleRow.consoleName),
+                        root.showConfirmDialog(qsTr("Delete %1?").arg(consoleRow.consoleName),
+                            qsTr("To play it again, you register it again."),
                             () => {
                                 Chiaki.settings.deleteRegisteredHost(index);
                                 if (byKeys)
                                     page.refocusAfterRemove(registeredRepeater, index, registerButton);
-                            });
+                            }, null,
+                            { kind: "danger", kicker: qsTr("Your consoles"), yes: qsTr("Delete"), no: qsTr("Cancel") });
                     }
                 }
             }

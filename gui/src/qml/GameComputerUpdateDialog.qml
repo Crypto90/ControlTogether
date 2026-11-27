@@ -1,112 +1,76 @@
 import QtQuick
-import QtQuick.Layouts
 
 import "controls" as C
 
-// How a game computer is updated where it does not update itself (docs/game-computer.md):
-// Main.qml's showGameComputerUpdateHelp says it in words, with the one command for Linux and
-// SteamOS to copy. Return or Cross copies the command (or closes), Escape or Circle closes.
-C.PopupCard {
+// Help with a game computer (docs/game-computer.md), from Main.qml: how one older than this app
+// is updated where it does not update itself (showGameComputerUpdateHelp), and how a Steam Deck
+// or PC becomes one (showGameComputerHowTo): facts, a sentence, steps, and the one command for
+// Linux and SteamOS in a box to copy. Return or Cross copies the command (then Done), Escape or
+// Circle is Done.
+C.ModalDialog {
     id: dialog
-    property alias text: label.text
+    /** Chips over the sentence: "It has 0.8.0", "This app is 0.8.1". */
+    property var facts: []
+    /** Numbered steps under the sentence. */
+    property var steps: []
+    /** The small heading over the command ("No app there? SteamOS and Linux"); "" for none. */
+    property string commandHeading: ""
     /** A command to run there; "" for none. */
     property string command: ""
+    /** A small line under the command. */
+    property string note: ""
     property bool copied: false
-    property Item restoreFocusItem
 
-    onOpened: {
-        copied = false;
-        label.forceActiveFocus(Qt.TabFocusReason);
-    }
-    onClosed: {
-        if (restoreFocusItem)
-            restoreFocusItem.forceActiveFocus(Qt.TabFocusReason);
-        label.focus = false;
-    }
+    kind: "neutral"
+    iconName: "monitor"
+    kicker: qsTr("Game computer")
+    size: "wide"
+    primaryText: command !== "" ? (copied ? qsTr("Copied") : qsTr("Copy the command")) : qsTr("Done")
+    secondaryText: command !== "" ? qsTr("Done") : ""
+    primaryCloses: command === "" || copied
+    cancelWith: "close"
 
-    function copyCommand() {
-        clipboard.text = command;
-        clipboard.selectAll();
-        clipboard.copy();
-        clipboard.text = "";
-        copied = true;
-    }
-
-    // A text item is the one thing in QML that reaches the clipboard
-    TextEdit {
-        id: clipboard
-        visible: false
-    }
-
-    ColumnLayout {
-        spacing: 16
-
-        Text {
-            id: label
-            // A computer's name comes into it: never rich text
-            textFormat: Text.PlainText
-            Layout.preferredWidth: Math.min(implicitWidth, 480, dialog.parent ? dialog.parent.width - 96 : 480)
-            wrapMode: Text.WordWrap
-            lineHeight: 1.2
-            color: C.Theme.textSoft
-            font.pixelSize: 14
-            Keys.onEscapePressed: dialog.close()
-            Keys.onReturnPressed: {
-                if (dialog.command !== "" && !dialog.copied)
-                    dialog.copyCommand();
-                else
-                    dialog.close();
-            }
+    onAboutToShow: copied = false
+    onPrimaryChosen: {
+        if (command !== "" && !copied) {
+            commandBox.copyNow();
+            copied = true;
         }
+    }
 
-        Rectangle {
-            visible: dialog.command !== ""
-            Layout.fillWidth: true
-            Layout.preferredWidth: label.Layout.preferredWidth
-            implicitHeight: commandText.implicitHeight + 20
-            radius: 10
-            color: Qt.rgba(1, 1, 1, 0.05)
-            border.width: 1
-            border.color: C.Theme.line
+    C.ModalFacts {
+        visible: dialog.facts.length > 0
+        items: dialog.facts
+        arrows: true
+    }
 
-            TextEdit {
-                id: commandText
-                anchors {
-                    left: parent.left
-                    right: parent.right
-                    verticalCenter: parent.verticalCenter
-                    leftMargin: 12
-                    rightMargin: 12
-                }
-                text: dialog.command
-                readOnly: true
-                selectByMouse: true
-                wrapMode: TextEdit.WrapAnywhere
-                color: C.Theme.text
-                selectionColor: C.Theme.brandFrom
-                font.family: "monospace"
-                font.pixelSize: 12
-            }
-        }
+    C.ModalSteps {
+        visible: dialog.steps.length > 0
+        items: dialog.steps
+    }
 
-        RowLayout {
-            Layout.alignment: Qt.AlignRight
-            spacing: 10
+    Text {
+        visible: dialog.command !== "" && dialog.commandHeading !== ""
+        width: parent ? parent.width : 400
+        topPadding: 6
+        text: dialog.commandHeading.toUpperCase()
+        textFormat: Text.PlainText
+        wrapMode: Text.WordWrap
+        font.pixelSize: 12
+        font.weight: Font.ExtraBold
+        font.letterSpacing: 1.1
+        color: C.Theme.textDim
+    }
 
-            C.GlyphButton {
-                visible: dialog.command !== ""
-                text: dialog.copied ? qsTr("Copied") : qsTr("Copy the command")
-                primary: !dialog.copied
-                glyph: dialog.copied ? "" : root.controllerButton("cross")
-                onClicked: dialog.copyCommand()
-            }
+    C.CommandBox {
+        id: commandBox
+        visible: dialog.command !== ""
+        command: dialog.command
+    }
 
-            C.GlyphButton {
-                text: qsTr("OK")
-                primary: dialog.command === "" || dialog.copied
-                glyph: dialog.command === "" || dialog.copied ? root.controllerButton("cross") : root.controllerButton("moon")
-                onClicked: dialog.close()
-            }
-        }
+    C.ModalText {
+        visible: dialog.note !== ""
+        tone: "note"
+        text: dialog.note
     }
 }

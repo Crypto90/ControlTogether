@@ -27,6 +27,8 @@ const SVG = 'http://www.w3.org/2000/svg';
 const percent = (v) => `${Math.round(v)} %`;
 const CURVE_NAMES = ['even', 'fine', 'quick', 'custom'];
 const AIM_BUTTONS = ['l2', 'l1', ''];
+/** A layout for every key at once replaces what was set by hand: as the app asks it (KeyboardPage.qml). */
+const REPLACE_KEYS = { kind: 'warning', icon: 'keyboard', danger: true, kicker: 'Keyboard & mouse', yes: 'Replace my keys', no: 'Cancel' };
 
 function svg(tag, attributes) {
   const node = document.createElementNS(SVG, tag);
@@ -419,10 +421,12 @@ export class KeysDialog {
     const layouts = el('span', 'set-bar-layouts');
     const layoutsButton = pill('ghost', 'Layouts', 'chevron-down', () => menuUnder(layoutsButton, [
       ['Mouse and WASD, as in games on a computer', async () => {
-        if (await ask('Mouse and WASD', 'Every key and mouse button gets what games on a computer give it: WASD walks, the mouse aims, the left button fires, the right one aims, Space jumps. What you set yourself is replaced, and the mouse aims from now on.')) this.applyLayout('shooter');
+        if (await ask('Mouse and WASD?', 'Every key and mouse button gets what games on a computer give it: WASD walks, the mouse aims, the left button fires, the right one aims, Space jumps. What you set yourself is replaced, and the mouse aims from now on.',
+          REPLACE_KEYS)) this.applyLayout('shooter');
       }],
       ['Keys only, as this page came', async () => {
-        if (await ask('Keys only', 'Every button gets the key this page came with: WASD for the left stick, the arrows for the D-pad, K for Cross, Q and E for the shoulders. What you set yourself is replaced, and the mouse no longer aims.')) this.applyLayout('classic');
+        if (await ask('Keys only?', 'Every button gets the key this page came with: WASD for the left stick, the arrows for the D-pad, K for Cross, Q and E for the shoulders. What you set yourself is replaced, and the mouse no longer aims.',
+          REPLACE_KEYS)) this.applyLayout('classic');
       }],
     ]), { iconAfter: true });
     layoutsButton.title = 'Every key and mouse button at once: as in games on a computer, or the keys this page came with.';
