@@ -59,7 +59,7 @@ Free, for Windows, macOS and Linux. Everybody who uses the app in a session need
 
 > ✨ The project's website, **[controltogether.com](https://controltogether.com/#download)**, shows what it does and picks the download for your system.
 
-> 🌐 No download, no account: **[play.gamernova.net](https://play.gamernova.net/)** opens an invite, or shows the [public rooms](#public-rooms) to join right in the browser.
+> 🌐 No download, no account: **[play.controltogether.com](https://play.controltogether.com/)** opens an invite, or shows the [public rooms](#public-rooms) to join right in the browser.
 
 | System | Download | How to start |
 | :--- | :---: | :--- |
@@ -180,7 +180,7 @@ Guests need **no PlayStation and no PSN account**. The invite contains the host'
   <tr>
     <td width="50%">
       <h3>🌍 Public rooms, live</h3>
-      Host privately for your friends, or list your session as a public room with a title, a language and the game that runs. The list shows a <b>live picture</b> of every game and <b>who plays</b>, with their pictures. Search it by title, game, host or language, in the app or <a href="https://play.gamernova.net/">in a browser</a>, and join.
+      Host privately for your friends, or list your session as a public room with a title, a language and the game that runs. The list shows a <b>live picture</b> of every game and <b>who plays</b>, with their pictures. Search it by title, game, host or language, in the app or <a href="https://play.controltogether.com/">in a browser</a>, and join.
     </td>
     <td width="50%">
       <h3>🚦 You decide who gets in</h3>
@@ -291,7 +291,7 @@ A friend who does not want to install anything can play from a browser.
 1. Host: copy the **Web browser** invite (on the **Host…** page, and during a game in the stream menu → **Copy invite**). It is a link.
 2. Friend: open the link in a current **Chrome, Edge, Firefox or Safari**, enter a name, press a button on the controller so that the browser sees it, and press **Join**.
 
-The page is **[play.gamernova.net](https://play.gamernova.net/)** (the same page is at [crypto90.github.io/ControlTogether](https://crypto90.github.io/ControlTogether/), where links of the app before 0.7.0 lead). Opened without an invite, it shows the public rooms, and an invite can be pasted there too.
+The page is **[play.controltogether.com](https://play.controltogether.com/)** since 0.9.1. The same page stays at [play.gamernova.net](https://play.gamernova.net/), where links of the app from 0.7.0 to 0.9.0 lead, and at [crypto90.github.io/ControlTogether](https://crypto90.github.io/ControlTogether/), where links of the app before 0.7.0 lead. Opened without an invite, it shows the public rooms, and an invite can be pasted there too. A browser keeps the page's friends and settings per address: whoever used play.gamernova.net brings them over to play.controltogether.com with one click, which the page offers there.
 
 **On a phone or tablet it can sit on the home screen like an app.** In Chrome or Edge the page offers **Install this page** at its foot; on an iPhone or iPad it is **Share → Add to Home Screen**. It then opens full screen, without the browser's bars. It stays the page: nothing is kept on the device, so it is always the newest.
 
@@ -313,7 +313,7 @@ It can be switched off on the **Host…** page (**Browsers allowed**), and the p
 
 A session can be found by people you have never sent an invite to. Choose **Public** on the **Host…** page and give the room a title and a language; the game that runs on the console is shown by itself, with its picture from Sony's public catalog.
 
-- **Finding one:** **Join… → Public rooms** in the app, or [the page for web browsers](https://play.gamernova.net/) without an invite. Search by title, game, host or language, pick a language, and hide full rooms or rooms that ask to join; the app also sorts them by players, free places or age. Every room shows the game, who plays and how many, who controls (everybody together, one at a time, or only the host), how you get in (ask to join, join as viewer, or join and play), and whether browsers are welcome.
+- **Finding one:** **Join… → Public rooms** in the app, or [the page for web browsers](https://play.controltogether.com/) without an invite. Search by title, game, host or language, pick a language, and hide full rooms or rooms that ask to join; the app also sorts them by players, free places or age. Every room shows the game, who plays and how many, who controls (everybody together, one at a time, or only the host), how you get in (ask to join, join as viewer, or join and play), and whether browsers are welcome.
 - **Live:** every 45 seconds the host's app sends a small picture of the game, so the list shows what is happening right now, with the game's cover in the corner. **Live picture in the list** on the Host page switches it off; in streamer mode it is always off.
 - **Live on Twitch:** with **Show my stream in the room list** (Settings → Twitch, off by default), a room shows **On Twitch** while you stream, host or guest, with a **Watch** button for each channel. **Only rooms streaming on Twitch** finds them. The list keeps only channel names; the links to twitch.tv are made by the app and the page.
 - **Who plays:** each player as a small circle, with the picture they chose in the app, or the first letter of their name. The list never gets the other players' names.
@@ -594,7 +594,7 @@ Everything in the app stays free, and so does running your own servers. A suppor
 
 - ♥ **next to your name** in every session, and **your public rooms first** in the room list, with a ♥;
 - **the project's relay**, for when your upload is too small for all your friends;
-- **a room link of your own**, `play.gamernova.net/r/yourname`, that always leads to the session you are hosting, whatever invite it has, with a preview of its own in chat apps, **also in your stream**: Play with us and the other scenes show it with its QR code, so viewers scan it and land in your session;
+- **a room link of your own**, `play.controltogether.com/r/yourname`, that always leads to the session you are hosting, whatever invite it has, with a preview of its own in chat apps, **also in your stream**: Play with us and the other scenes show it with its QR code, so viewers scan it and land in your session;
 - **every look for your stream scenes** while you're a supporter: colours, a background, music, alerts and a typeface of their own, and **a new one every week**, first for supporters (each one can also be bought on its own, and then stays yours for good);
 - **every controller skin**, also the new ones: everybody in your sessions sees yours (each one can also be bought on its own, with its look, or four of your choice, and then stays yours for good);
 - **the app's name off your scenes**, if you like;
@@ -608,7 +608,7 @@ Everything in the app stays free, and so does running your own servers. A suppor
 
 ### Sponsors
 
-Make capture cards, controllers, headsets or other things players use with ControlTogether? Sponsor the project: your logo and a line about your product here and on [play.gamernova.net](https://play.gamernova.net/), a mention in the release notes, and an honest test of your hardware with the app. Write to **[crypto90@gamernova.net](mailto:crypto90@gamernova.net)**.
+Make capture cards, controllers, headsets or other things players use with ControlTogether? Sponsor the project: your logo and a line about your product here and on [play.controltogether.com](https://play.controltogether.com/), a mention in the release notes, and an honest test of your hardware with the app. Write to **[crypto90@gamernova.net](mailto:crypto90@gamernova.net)**.
 
 ---
 

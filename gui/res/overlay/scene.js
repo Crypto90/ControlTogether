@@ -638,7 +638,7 @@ function demoData(real) {
     playerCount: 4, maxPlayers: 5, freePlaces: 1, inVoice: 4, hostName: 'Nova', ownName: 'Nova',
     game: 'Your game', roomTitle: 'Late night boss practice', public: true, browsers: true,
     mixText: 'Everybody plays together', policyText: 'Ask to join',
-    joinMode: 'web', joinShown: 'play.gamernova.net', qr: '/scene/qr.svg?demo=1',
+    joinMode: 'web', joinShown: 'play.controltogether.com', qr: '/scene/qr.svg?demo=1',
     steps: ['Open the link below in Chrome, Edge, Firefox or Safari.',
       'Pick “Late night boss practice” under Public rooms.',
       'Plug in a controller and knock – Nova lets you in.'],

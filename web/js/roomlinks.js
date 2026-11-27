@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
 // Supporters' room links (server/links/psrpt_links.php, docs/supporters.md): an address such as
-// https://play.gamernova.net/r/nico that always leads to the session its owner hosts right
+// https://play.controltogether.com/r/nico that always leads to the session its owner hosts right
 // now. The page asks the room links where it leads and joins that invite, as the app does
 // (gui/src/supporterlinks.cpp).
 //
-// Opened in a browser, "/r/nico" reaches a server first: on play.gamernova.net the room's
+// Opened in a browser, "/r/nico" reaches a server first: on play.controltogether.com and
+// play.gamernova.net (the address of such links from 0.8.1 to 0.9.0) the room's
 // preview for chat apps (server/links/psrpt_room_preview.php), elsewhere the page's 404.html
 // (js/notfound.js). Both send the browser on to the page as "#r=nico", which is also what
 // room links of 0.8.0 and before say.
@@ -15,7 +16,7 @@ import { DEFAULT_LINKS_URL } from './servers.js';
 const NAME = /^[a-z0-9][a-z0-9-]{1,22}[a-z0-9]$/;
 
 /**
- * The name in a room link: an address whose path ends in "/r/nico" ("https://play.gamernova.net/r/nico",
+ * The name in a room link: an address whose path ends in "/r/nico" ("https://play.controltogether.com/r/nico",
  * "/r/nico", "r/nico"), or the form before 0.8.1 ("…#r=nico", "#r=nico", "r=nico"); '' if the text is none.
  * The path counts only before a "?" or "#": an invite may carry an address of its own behind them.
  * Typed with capitals ("/r/Nico", as a room's preview spells its owner's name) it is the same link.

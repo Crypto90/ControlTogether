@@ -8,8 +8,9 @@
 //
 // What a browser does its own way:
 // - The state is one object in IndexedDB (./store.js), private keys as CryptoKeys in it. Only the
-//   identity's two key pairs and a group's owner key can be exported, because a backup file and
-//   a newly linked device carry them; the owner key is kept as the app keeps it (hex).
+//   identity's two key pairs and a group's owner key can be exported, because a backup file, a
+//   newly linked device and the page's other address (../carry.js) carry them; the owner key is
+//   kept as the app keeps it (hex).
 // - Its card says device kind 2 (a web browser), its status "web": true.
 // - It asks the server every 30 seconds while the page is visible, every 2 minutes while not.
 // - WebCrypto is asynchronous, so what the app does in one go is guarded here: a conversation is
@@ -436,6 +437,38 @@ async function importIdentity(stored) {
   const iks = await pair(stored.iks, 'ecdsa');
   const ikd = await pair(stored.ikd, 'ecdh');
   return iks && ikd ? fc.completeIdentity({ iks, ikd }) : null;
+}
+
+/**
+ * What a backup, a linked device and the page's other address (../carry.js) get of a browser's
+ * friends: everything but this device's own keys and conversations, as plain JSON. The identity's
+ * two private scalars as hex, as the app writes them (they are made exportable for this); null
+ * while friends are off. $myState and $myFree: the status as it is now, the stored one otherwise.
+ */
+export async function friendsBundle(state, myState = undefined, myFree = undefined) {
+  if (!isObject(state) || !isObject(state.identity) || !state.identity.iks || !state.identity.ikd) return null;
+  const bundle = {};
+  for (const [k, v] of Object.entries(state)) {
+    // The friend code comes from the link key; each device puts it on the server it uses
+    if (k !== 'device' && k !== 'sessions' && k !== 'bundle_opks' && k !== 'identity' && k !== 'groups' && k !== 'code') bundle[k] = v;
+  }
+  const id = state.identity;
+  // As the app writes it: the private scalars as hex
+  bundle.identity = {
+    iks: hex((await fc.exportPrivate(id.iks)).subarray(0, 32)),
+    ikd: hex((await fc.exportPrivate(id.ikd)).subarray(0, 32)),
+  };
+  const settings = isObject(state.settings) ? state.settings : {};
+  bundle.settings = { ...settings, state: myState ?? (str(settings.state) || 'online'), free: myFree ?? str(settings.free) };
+  // A group's sender keys are each device's own
+  const groups = {};
+  for (const [gid, g] of Object.entries(isObject(state.groups) ? state.groups : {})) {
+    if (!isObject(g)) continue;
+    const { mine, chains, waiting, ...rest } = g;
+    groups[gid] = rest;
+  }
+  bundle.groups = groups;
+  return bundle;
 }
 
 /** Somebody else's sender key as kept: the chain key and its skipped message keys in hex. */
@@ -2414,28 +2447,8 @@ export class FriendsClient extends EventTarget {
   // ---------------------------------------------------------------- backup, linking another device
 
   /** What a backup or a linked device gets: everything but this device's own keys and conversations. */
-  async #bundle() {
-    const bundle = {};
-    for (const [k, v] of Object.entries(this.#state)) {
-      // The friend code comes from the link key; each device puts it on the server it uses
-      if (k !== 'device' && k !== 'sessions' && k !== 'bundle_opks' && k !== 'identity' && k !== 'groups' && k !== 'code') bundle[k] = v;
-    }
-    const id = this.#state.identity;
-    // As the app writes it: the private scalars as hex
-    bundle.identity = {
-      iks: hex((await fc.exportPrivate(id.iks)).subarray(0, 32)),
-      ikd: hex((await fc.exportPrivate(id.ikd)).subarray(0, 32)),
-    };
-    bundle.settings = { ...this.#settings(), state: this.#myState, free: this.#myFree };
-    // A group's sender keys are each device's own
-    const groups = {};
-    for (const [gid, g] of Object.entries(isObject(this.#state.groups) ? this.#state.groups : {})) {
-      if (!isObject(g)) continue;
-      const { mine, chains, waiting, ...rest } = g;
-      groups[gid] = rest;
-    }
-    bundle.groups = groups;
-    return bundle;
+  #bundle() {
+    return friendsBundle(this.#state, this.#myState, this.#myFree);
   }
 
   /**
@@ -2455,6 +2468,26 @@ export class FriendsClient extends EventTarget {
       if (this.#elsewhere) return false;
       const json = await fc.openBackup(String(passphrase ?? ''), String(text ?? ''));
       return json !== null && (await this.#restoreFrom(parseObject(json)));
+    });
+  }
+
+  /**
+   * The friends of this browser at the page's other address (../carry.js), as friendsBundle()
+   * made them there: this browser becomes one more device of the identity, as with a backup, on
+   * the friends server the other address used. Only while friends are off here (one identity per
+   * device); false if they are on, another tab has them, or the bundle is none.
+   */
+  carryIn(bundleJson) {
+    return this.#task(async () => {
+      if (this.#enabled || this.#elsewhere || !this.#queue) return false;
+      const bundle = parseObject(String(bundleJson ?? ''));
+      if (!isObject(bundle) || !isObject(bundle.identity)) return false;
+      const before = this.#server;
+      const server = str(bundle.server).trim();
+      if (server) this.#server = server;
+      const ok = await this.#restoreFrom(bundle);
+      if (!ok) this.#server = before;
+      return ok;
     });
   }
 

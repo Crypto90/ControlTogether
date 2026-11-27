@@ -6,8 +6,15 @@
 // runs the PHP files of server/ itself (README.md, "Forks and your own servers").
 
 export const SERVER_BASE = 'https://gamernova.net/api/';
-// The same page is also at https://crypto90.github.io/ControlTogether/ (GitHub Pages, which play.gamernova.net passes on)
-export const PAGE_URL = 'https://play.gamernova.net/';
+// The page's main address since 0.9.1. The same page is also at https://play.gamernova.net/ (the
+// main address from 0.7.0 to 0.9.0, kept for good as the fallback) and at
+// https://crypto90.github.io/ControlTogether/ (GitHub Pages, which both addresses pass on).
+export const PAGE_URL = 'https://play.controltogether.com/';
+/**
+ * The address before PAGE_URL: what a browser kept there can be brought over once (./carry.js).
+ * The same as PAGE_URL, or empty, for a page with one address only.
+ */
+export const OLD_PAGE_URL = 'https://play.gamernova.net/';
 
 export const DEFAULT_MEET_URL = SERVER_BASE + 'psrpt_meet.php';
 export const DEFAULT_ROOMS_URL = SERVER_BASE + 'psrpt_rooms.php';

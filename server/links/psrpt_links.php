@@ -3,7 +3,7 @@
 //
 // ControlTogether room links.
 //
-// A supporter's own address, such as https://play.gamernova.net/r/nico, that always leads
+// A supporter's own address, such as https://play.controltogether.com/r/nico, that always leads
 // to the session they host right now, whatever invite it has (docs/supporters.md). The host's
 // app tells this file the session's invite while it shares and takes it back when it stops;
 // the page and the app ask for it by the link's name and join as with the invite itself.

@@ -12,7 +12,7 @@ taken away from anybody without one.
 | ♥ | A heart next to your name in every session, for everybody to see | everywhere you play |
 | Supporter rooms first | Your public rooms come first in the room list, with a ♥ next to them | Join → Public rooms, and the page for web browsers |
 | Relay | The project's relay, for when your upload is too small for all your friends (fair use: 500 GB to your friends a month, about 25 hours with three at PS5 quality; beyond it they join your computer directly until the 1st) | Settings → Network & invites → Relay |
-| Room link | `https://play.gamernova.net/r/yourname`: one address that always leads to the session you host, whatever invite it has, with a preview of its own in chat apps | Settings → Supporter |
+| Room link | `https://play.controltogether.com/r/yourname`: one address that always leads to the session you host, whatever invite it has, with a preview of its own in chat apps | Settings → Supporter |
 | Room link in your stream | Play with us and the other scenes show your room link with its QR code: viewers scan it and land in your session | by itself, while you host |
 | Looks | Every look of the project for the stream scenes while your membership runs, installed in the app with one click, and a new one every week: colours, a background and music of their own, in your stream and in OBS. Each can also be bought on its own, and a look bought stays yours for good | Settings → Stream scenes → Look → From the project |
 | Controller skins | Every controller skin of the project, also the new ones: everybody in your sessions sees yours, on their game picture, in their stream and in OBS ([controller-skins.md](controller-skins.md)). Each can also be bought on its own, with its look, or four of your choice, and a skin bought stays yours for good | Settings → Controller skins |
@@ -74,11 +74,13 @@ no players, no "Open now"), because a chat app keeps a preview for days. The ser
 draws the picture from the name alone (`server/links/psrpt_room_preview.php`); while
 your support has ended, the link shows the page's own preview instead.
 
-**The address since 0.8.1** is `https://play.gamernova.net/r/yourname`. A chat app's
-preview fetcher sends the path (`/r/yourname`) to the server, so the server can answer
-with your room's preview; what follows a `#` never leaves the browser. Opened in a
-browser, the server sends it on to the page as `https://play.gamernova.net/#r=yourname`,
-which looks it up. Where no server answers `/r/` first (the page's other address,
+**The address since 0.9.1** is `https://play.controltogether.com/r/yourname`, on the
+page's main address (from 0.8.1 to 0.9.0 it was `https://play.gamernova.net/r/yourname`,
+which keeps working). A chat app's preview fetcher sends the path (`/r/yourname`) to the
+server, so the server can answer with your room's preview; what follows a `#` never
+leaves the browser. Opened in a browser, the server sends it on to the page as
+`https://play.controltogether.com/#r=yourname`, which looks it up. Where no server
+answers `/r/` first (the page's address on GitHub,
 `https://crypto90.github.io/ControlTogether/r/yourname`), the page's `404.html`
 does the same. The links of 0.8.0 and before, `https://play.gamernova.net/#r=yourname`,
 keep working everywhere, with the page's own preview.

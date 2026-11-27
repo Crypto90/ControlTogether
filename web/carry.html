@@ -1,0 +1,46 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL -->
+<!--
+  The page's old address handing over what this browser kept there to its new address, once
+  (js/carry.js says how). The page at the new address opens this as a small window of its own;
+  on its own it does nothing. It sends nothing to a server and changes nothing that is kept here.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Bringing your friends and settings over · ControlTogether</title>
+<link rel="icon" href="img/logo.svg" type="image/svg+xml">
+<meta name="theme-color" content="#0c0a1d">
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/carry.css">
+</head>
+<body data-state="starting">
+<main class="front carry-window">
+  <div class="carry-brand">
+    <img src="img/logo.svg" alt="" width="34" height="34">
+    <span class="grad name">ControlTogether</span>
+  </div>
+  <!-- From the old address to the new one: the same two pills as the offer on the page -->
+  <div class="carry-route" aria-hidden="true">
+    <span class="carry-host old" data-host="old">play.gamernova.net</span>
+    <span class="carry-to">
+      <span class="carry-way"><i></i><i></i><i></i><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="m9 6 6 6-6 6"/></svg></span>
+      <span class="carry-host new" data-host="new">play.controltogether.com</span>
+    </span>
+  </div>
+  <h1 class="carry-title">Bringing your friends and settings over</h1>
+  <p id="carry-text" class="carry-text" role="status">Starting…</p>
+  <p id="carry-problem" class="problem warn" role="alert" hidden></p>
+  <p class="carry-foot">Straight from this browser to <span data-host="new">play.controltogether.com</span>. Nothing goes to a server.</p>
+  <div class="row end">
+    <button id="carry-close" class="ghost" type="button">Cancel</button>
+  </div>
+</main>
+<script type="module" src="js/carrypage.js"></script>
+</body>
+</html>

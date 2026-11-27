@@ -446,7 +446,7 @@ the `#` (the key, who invites) never reaches the preview's fetcher, and a chat
 app keeps a preview for days, so nothing of a session belongs in it (no game,
 no players, no "Open now"). `test/web/manifest.test.mjs` checks that.
 
-A supporter's room link, `https://play.gamernova.net/r/<name>`, is the one
+A supporter's room link, `https://play.controltogether.com/r/<name>`, is the one
 exception: its path reaches the server, which answers with that room's own preview,
 the name and nothing else ([server/links](../server/links/README.md#the-rooms-preview)).
 Where no server answers `/r/`, the page's `404.html` sends it on to `#r=<name>`.
@@ -460,6 +460,110 @@ P=$(mktemp -d) && "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
   --force-device-scale-factor=1 --window-size=1200,630 --screenshot="$P/og.png" "file://$PWD/web/img/og-source.html" \
   && ffmpeg -y -i "$P/og.png" -vf "split[a][b];[a]palettegen=max_colors=256:stats_mode=full[p];[b][p]paletteuse=dither=sierra2_4a" web/img/og.png
 ```
+
+## The page's two addresses
+
+The page's main address is `https://play.controltogether.com/` since 0.9.1
+(`PAGE_URL` in `web/js/servers.js`, `PSRPT_PAGE_URL` in CMakeLists.txt). From 0.7.0
+to 0.9.0 it was `https://play.gamernova.net/` (`OLD_PAGE_URL`), which stays for good
+as the fallback: links of those versions lead there. Both are the same GitHub Pages
+folder, passed on by BunkerWeb on jumpgate, so they never differ.
+
+A browser keeps what a page remembers per address (its origin): the friends in
+IndexedDB (`psrpt-friends`, `web/js/friends/store.js`), everything else in
+localStorage under `psrpt.`. So whoever used play.gamernova.net would start empty at
+play.controltogether.com. There the page offers once, at the top of the start page, to
+**bring over your friends and settings from play.gamernova.net** (`web/js/carry.js`,
+`web/js/carryoffer.js`, `web/carry.html`, `web/js/carrypage.js`):
+
+1. A click opens `carry.html` of the old address as a small window of its own, with
+   a random word for this one try after the `#` (which no server sees). It has to be
+   a top-level window: Chrome, Safari and Firefox give a frame of another site a
+   storage of its own (partitioned), so a hidden frame of play.gamernova.net inside
+   play.controltogether.com would find nothing.
+2. The window reads what the page kept at the old address and hands it to the page
+   that opened it with `postMessage`, for the origin `https://play.controltogether.com`
+   only: the browser delivers it to no other page. It does nothing at another address,
+   in a frame, or without the page that opened it.
+3. The page takes a message only from that window, from the origin
+   `https://play.gamernova.net`, with this try's word, once. It puts the settings in
+   place, takes the friends, says so to the window (which closes) and loads itself
+   again, so that everything shows as if it had been set there.
+
+Nothing of it goes to a server, and the old address keeps all of it.
+
+**What comes over:** the friends as a backup or **Link another device** carries them
+(`friendsBundle()` in `web/js/friends/client.js`): the identity's two key pairs, which
+the page makes exportable for exactly that, as hex; friends, chats, groups and the
+friends settings. The browser at the new address becomes **one more device** of the
+identity, with device keys of its own made there, as non-exportable CryptoKeys. The old
+address's device keys, prekeys and conversations are not exportable and stay where they
+are: two addresses that were the same device would part ways in their ratchets and use
+message keys twice. Friends get to know the new device as after a backup. From
+localStorage: the name and picture, the recent sessions (put together with the ones
+kept at the new address), Controllers, General, Voice & webcam, the controller skin and
+the supporter key, the display's arrangements, the keyboard as a controller.
+**Not:** the camera and microphone chosen (a browser names its devices differently for
+every origin), permissions (camera, microphone, notifications: the browser asks again),
+what one tab keeps (sessionStorage), and notifications for a closed page (a push
+subscription belongs to its origin; it is made anew when notifications go on).
+
+**When it is offered:** only at the new address, not in a frame, while friends are off
+there (one identity per device) and as long as nothing was brought over, found missing
+or turned down (`psrpt.carry` in localStorage). Settings of its own do not stop it.
+
+**Repeat and cancel:** closing the window, Cancel, or a window that does not answer
+within a minute leaves everything as it was. The settings are put in place first and
+the same values again give the same result, so a try that stops after them can simply
+be made again; the friends come over only while friends are off, so a second try never
+makes a second device. While another tab of the new address has the friends, the
+settings come over and the page asks to close that tab and try again. While the page is
+joining a session or in one, a try does not start, and the page is not loaded again.
+
+**What the edge must not send:** a `Cross-Origin-Opener-Policy` of `same-origin` on
+either address cuts the window off from the page (`window.opener` is null) and nothing
+comes over. On 2026-11-27 play.gamernova.net sent no `Cross-Origin-Opener-Policy` and no
+`Cross-Origin-Embedder-Policy` (only `X-Frame-Options: SAMEORIGIN`, which concerns frames
+only); a BunkerWeb service for a new address has to keep them empty as well:
+
+```bash
+curl -sI https://play.controltogether.com/carry.html | grep -i '^cross-origin'
+curl -sI https://play.gamernova.net/carry.html | grep -i '^cross-origin'
+```
+
+Both should print nothing.
+
+**Where it cannot work:** a page installed on an iPhone's or iPad's home screen keeps its
+data apart from Safari's, and its windows open in Safari: there only **Link another
+device** brings friends over. Safari deletes what a site keeps after seven days of using
+Safari without visiting that site, and private windows keep nothing. Where a browser
+blocks the window, the page says so; Link another device works there too.
+
+**A new address of the page needs, before the app leads anybody to it:** a DNS record,
+a BunkerWeb service like play.gamernova.net's (the reverse proxy to GitHub Pages with the
+folder rewrite, the `/r/` route to `psrpt_room_preview.php`, empty CSP, permissions
+policy, `Cross-Origin-Embedder-Policy` and `Cross-Origin-Opener-Policy`, a generous
+request rate), and its origin on the list of every server on gamernova.net
+(`PSRPT_MEET_ORIGINS`, `PSRPT_ROOMS_ORIGINS`, `PSRPT_LINKS_ORIGINS`,
+`PSRPT_FRIENDS_ORIGINS`, `PSRPT_LOOKS_ORIGINS` in `api/psrpt_*.config.php` there).
+
+**Tests:** `test/web/carry.test.mjs` (what is read and written, which messages count),
+the friends test "the page's two addresses" in `test/web/friends-client.test.mjs` (the
+bundle from the old store, a new device at the new address, a friend's messages reaching
+both, against `php -S` with `server/friends`), and in a real browser
+`test/web/carry-two-origins.mjs`: headless Google Chrome with a profile of its own, the
+page served at `http://127.0.0.1:<port>` as the old address and `http://localhost:<port>`
+as the new one (two sites, with only `servers.js` naming them), a friends server that
+allows exactly those two origins, real clicks; also that a page of a third address that
+opens `carry.html` itself gets nothing, and that `carry.html` in a frame does nothing.
+Pass a folder to keep its screenshots:
+
+```bash
+node --experimental-default-type=module test/web/carry-two-origins.mjs /tmp/carry-shots
+```
+
+Tried in Chrome on a Mac only (2026-11-27). Not tried: Safari and Firefox, a phone
+(Chrome on Android, Safari on iOS), and the two real addresses.
 
 ## Trying it on one machine
 

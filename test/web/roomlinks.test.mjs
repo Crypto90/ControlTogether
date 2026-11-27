@@ -19,6 +19,8 @@ const web = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 
 
 test('a room link of 0.8.1: its path ends in /r/<name>, wherever the page is', () => {
   for (const [text, name] of [
+    ['https://play.controltogether.com/r/nico', 'nico'],
+    ['play.controltogether.com/r/Crypto90', 'crypto90'],
     ['https://play.gamernova.net/r/nico', 'nico'],
     ['  play.gamernova.net/r/nico/\n', 'nico'],
     ['http://play.gamernova.net/r/crypto90', 'crypto90'],

@@ -298,7 +298,7 @@ variable wins over the file, and the file over the constant.
 | `PSRPT_LOOKS_MOVES_PER_DAY` | 3 | Numbers for moving one code per day (UTC) |
 | `PSRPT_LOOKS_TEASE_BYTES` | 2048 | Only as the constant: the most a next look's tease may weigh |
 | `PSRPT_LOOKS_CHOOSE_PER_DAY` | 20 | Skins one code may choose with its credits per day (UTC) |
-| `PSRPT_LOOKS_ORIGINS` | (none) | The page for web browsers, comma-separated origins (`https://play.gamernova.net, https://crypto90.github.io`): it may ask for the list, a skin, redeem, choose and renew; everything else stays the app's |
+| `PSRPT_LOOKS_ORIGINS` | (none) | The page for web browsers, comma-separated origins (`https://play.controltogether.com, https://play.gamernova.net, https://crypto90.github.io`): it may ask for the list, a skin, redeem, choose and renew; everything else stays the app's |
 | `PSRPT_LOOKS_CORS` | (none) | `Access-Control-Allow-Origin` for those pages: `origin` sends the asking page's origin back, or a fixed value; leave it empty when a reverse proxy adds the header (two of them and browsers refuse the answer) |
 
 Another file of the project's own can use its functions without answering a request: it defines

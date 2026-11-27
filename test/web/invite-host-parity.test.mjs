@@ -34,6 +34,7 @@ test('the app reads who invites from a link as the page does', () => {
     `https://play.gamernova.net/#${key}?n=${'A'.repeat(40)}&c=n64`,
     `https://play.gamernova.net/#${key}?n=%E0%A4%A&c=ps4`,
     `https://play.gamernova.net/#${key}`,
+    `https://play.controltogether.com/#${key}?n=Crypto90&c=ps5`,
     key,
   ];
   for (const link of links) {

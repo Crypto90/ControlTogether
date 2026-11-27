@@ -303,20 +303,28 @@ AppImage is for the machine's own architecture.
 Friends can join from a web browser ([web-guests.md](web-guests.md)). The page
 they open is the folder `web/`: static files, nothing to build.
 `.github/workflows/pages.yml` publishes it to GitHub Pages at
-`https://crypto90.github.io/ControlTogether/`. Since 0.7.0 the app's
-**Web browser** invites lead to `https://play.gamernova.net/` (`PSRPT_PAGE_URL`,
-`web/js/servers.js`) unless a host enters another address: the GamerNova edge
-(BunkerWeb) passes that name on to the same GitHub Pages folder, so the page is
-published in one place only and never differs between the two addresses. Links of
-apps before 0.7.0 keep leading to the GitHub address, which stays.
+`https://crypto90.github.io/ControlTogether/`. Since 0.9.1 the app's
+**Web browser** invites and supporters' room links lead to
+`https://play.controltogether.com/` (`PSRPT_PAGE_URL`, `PAGE_URL` in
+`web/js/servers.js`) unless a host enters another address. From 0.7.0 to 0.9.0 they
+led to `https://play.gamernova.net/`, which stays for good as the fallback. The
+GamerNova edge (BunkerWeb on jumpgate) passes both names on to the same GitHub Pages
+folder, so the page is published in one place only and never differs between the
+addresses. Links of apps before 0.7.0 keep leading to the GitHub address, which stays.
 
-The two addresses are two origins: what a browser keeps for the page (its friends
-identity, recent sessions, settings) is kept apart for each. Somebody who moves from
-one to the other brings their friends along with **Link another device** or a backup.
+The addresses are origins: what a browser keeps for the page (its friends identity,
+recent sessions, settings) is kept apart for each. At play.controltogether.com the page
+offers once to bring over what the browser kept at play.gamernova.net
+(`OLD_PAGE_URL`, `web/carry.html`, [web-guests.md](web-guests.md#the-pages-two-addresses));
+otherwise friends come along with **Link another device** or a backup.
 
-Both origins are on the list of pages that may use the servers on gamernova.net
-(`api/psrpt_*.config.php` there). A new address of the page has to go on that list
-before the app leads anybody to it.
+Every origin of the page is on the list of pages that may use the servers on
+gamernova.net (`PSRPT_*_ORIGINS` in `api/psrpt_*.config.php` there: meet, rooms, links,
+friends, looks). A new address of the page has to be on that list, have its DNS record
+and a BunkerWeb service of its own (with the `/r/` route, and no
+`Cross-Origin-Opener-Policy`, which would cut the carry-over window off from the page)
+before the app leads anybody to it: the steps for play.controltogether.com are in
+[web-guests.md](web-guests.md#the-pages-two-addresses).
 
 It is published whenever `web/` changes on `main` (and by hand: Actions → Web
 page → Run workflow). Hosts run released versions, the page is always the
@@ -333,9 +341,10 @@ the page that reads it reaches `main`, or before the release that brings it:
 otherwise the page and the app say the list could not be read, and nobody can
 host a public room. The same goes for any later change to the list's requests.
 
-The same for supporters' room links since 0.8.1, `https://play.gamernova.net/r/<name>`:
-`api/psrpt_room_preview.php` on gamernova.net and the route that passes `/r/` of
-play.gamernova.net on to it (BunkerWeb) come before the release that writes such
+The same for supporters' room links, `https://play.controltogether.com/r/<name>` since
+0.9.1 (`https://play.gamernova.net/r/<name>` from 0.8.1, which keeps working):
+`api/psrpt_room_preview.php` on gamernova.net and the route that passes `/r/` of each
+address on to it (BunkerWeb) come before the release that writes such
 links ([server/links](../server/links/README.md#the-rooms-preview)). Without the route
 the link still reaches the page through its `404.html`, unless the edge answers
 GitHub's 404 with an error page of its own.

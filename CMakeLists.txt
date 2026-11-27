@@ -149,7 +149,7 @@ add_definitions(-DPSRPT_VERSION=\"${PSRPT_VERSION}\")
 # project's own builds: a fork or a service built on it sets its own here (and in web/js/servers.js)
 # and runs the PHP files of server/ itself (README.md, "Forks and your own servers").
 set(PSRPT_SERVER_BASE "https://gamernova.net/api/" CACHE STRING "Base address of psrpt_meet.php, psrpt_rooms.php and psrpt_friends.php")
-set(PSRPT_PAGE_URL "https://play.gamernova.net/" CACHE STRING "The page for joining in a web browser (also at https://crypto90.github.io/ControlTogether/)")
+set(PSRPT_PAGE_URL "https://play.controltogether.com/" CACHE STRING "The page for joining in a web browser (also at https://play.gamernova.net/ and https://crypto90.github.io/ControlTogether/)")
 # Supporter keys (docs/supporters.md): the project's public key, made with supporter-keys new.
 # Empty: the build knows no supporters (no hearts, no project relay, no room links).
 set(PSRPT_SUPPORTER_PUBKEY "3T_eRiJiscwiP1dkxhdM6wJTb8vELICk5DXUoJSozdU" CACHE STRING "Public key for supporter keys (base64url, 32 bytes)")

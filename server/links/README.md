@@ -1,7 +1,7 @@
 # Room links
 
 `psrpt_links.php` keeps the room links of supporters: an address of one's own,
-such as `https://play.gamernova.net/r/nico`, that always leads to the session
+such as `https://play.controltogether.com/r/nico`, that always leads to the session
 the supporter hosts right now, whatever invite it has ([docs/supporters.md](../../docs/supporters.md)).
 `psrpt_room_preview.php` next to it gives such a link a preview of its own in chat
 apps ([below](#the-rooms-preview)).
@@ -54,7 +54,7 @@ return [
     'PSRPT_LINKS_DIR' => '/var/lib/psrpt-links',
     'PSRPT_SUPPORTER_PUBKEY' => '...',
     'PSRPT_SUPPORTER_REVOKED' => '/var/lib/psrpt-links-revoked.txt',
-    'PSRPT_LINKS_ORIGINS' => 'https://play.gamernova.net,https://crypto90.github.io',
+    'PSRPT_LINKS_ORIGINS' => 'https://play.controltogether.com,https://play.gamernova.net,https://crypto90.github.io',
 ];
 ```
 
@@ -96,16 +96,19 @@ moving, names, keys that ran out or were withdrawn, and pages from elsewhere.
 Nico plays." and a picture of 1200 x 630 with the name in it, spelt as its owner
 writes it (the `spelling` above; the addresses stay in small letters). A chat app's preview
 fetcher sends the link's path (`/r/nico`) to the server, never what follows a `#`,
-so the address of a room link is `https://play.gamernova.net/r/nico` since 0.8.1;
-the links of 0.8.0 and before (`…/#r=nico`) keep working, with the page's own preview.
+so the address of a room link is `https://play.controltogether.com/r/nico` since 0.9.1
+(`https://play.gamernova.net/r/nico` from 0.8.1, which keeps working); the links of
+0.8.0 and before (`…/#r=nico`) keep working, with the page's own preview.
 
 Only the name is in a preview, never anything about a session (no game, no players,
 no "Open now"): a chat app keeps a preview for days. Only a name the room links know,
 while the support behind it runs, gets a picture; any other name gets the page's own
 preview (answered 200 all the same, so that a chat app previewing a mistyped link is
 no bad visitor at the edge). People who open the link go on to the page for web
-browsers as `https://play.gamernova.net/#r=nico` (a `<meta http-equiv="refresh">` and
-a link), which looks it up here as before.
+browsers as `https://play.controltogether.com/#r=nico` (a `<meta http-equiv="refresh">` and
+a link), which looks it up here as before. That is `PSRPT_PAGE_URL`, the page's main address,
+whichever of its addresses the link was opened on: the links of 0.8.1 to 0.9.0 on
+play.gamernova.net lead there as well.
 
 Requests, the name as the path after the file (or `?name=`):
 
@@ -114,9 +117,10 @@ Requests, the name as the path after the file (or `?name=`):
 | `GET psrpt_room_preview.php/nico` | a tiny HTML page: the preview tags, and on to the page |
 | `GET psrpt_room_preview.php/nico.jpg?v=…` | the picture, `image/jpeg`; for a name the room links do not know (any more) a redirect to the page's own picture |
 
-The edge in front of the page passes `/r/` on to the file: `https://play.gamernova.net/r/nico`
+The edge in front of the page passes `/r/` on to the file: `https://play.controltogether.com/r/nico`
 becomes `…/psrpt_room_preview.php/nico` (for gamernova.net: a second location of the
-BunkerWeb service of play.gamernova.net; everything else still goes to GitHub Pages).
+BunkerWeb services of play.controltogether.com and play.gamernova.net; everything else still
+goes to GitHub Pages).
 Where nothing passes it on, as on `crypto90.github.io/ControlTogether/`, the
 page's `404.html` sends `/r/nico` on to `#r=nico` in the same folder: the link works,
 with the page's own preview at most.
@@ -152,9 +156,9 @@ of the same name, or an entry in `psrpt_room_preview.config.php` next to the fil
 |---|---|---|
 | `PSRPT_LINKS_DIR` | system temp `psrpt-links` | the room links' folder, as `psrpt_links.php` has it |
 | `PSRPT_ROOM_PREVIEW_DIR` | system temp `psrpt-room-previews` | where the pictures drawn are kept |
-| `PSRPT_PAGE_URL` | `https://play.gamernova.net/` | the page people go on to (`#r=<name>` after it) |
-| `PSRPT_ROOM_LINKS_URL` | `https://play.gamernova.net/r/` | where the room links are: `<name>` and `<name>.jpg` after it reach the file |
-| `PSRPT_PAGE_PICTURE` | `https://play.gamernova.net/img/og.png` | the page's own preview picture |
+| `PSRPT_PAGE_URL` | `https://play.controltogether.com/` | the page people go on to (`#r=<name>` after it) |
+| `PSRPT_ROOM_LINKS_URL` | `https://play.controltogether.com/r/` | where the room links are: `<name>` and `<name>.jpg` after it reach the file |
+| `PSRPT_PAGE_PICTURE` | `https://play.controltogether.com/img/og.png` | the page's own preview picture |
 | `PSRPT_ROOM_PREVIEW_KEEP_DAYS` | 30 | days a picture is kept unless asked for again |
 
 ### The design

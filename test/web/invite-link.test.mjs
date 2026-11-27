@@ -16,7 +16,7 @@ import { withOldScheme } from '../../web/js/scheme.js';
 const KEY = base64UrlEncode(new Uint8Array(16).map((_, i) => i + 1));
 
 test('a link without a name reads as before', () => {
-  for (const text of [`https://play.gamernova.net/#${KEY}`, `#${KEY}`, KEY, `psrpt://-/${KEY}`,
+  for (const text of [`https://play.controltogether.com/#${KEY}`, `https://play.gamernova.net/#${KEY}`, `#${KEY}`, KEY, `psrpt://-/${KEY}`,
     `https://e.org/#${KEY}?meet=meet.example.org/m.php&stun=off`]) {
     const invite = parseInvite(text);
     assert.ok(invite, text);

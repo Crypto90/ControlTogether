@@ -21,8 +21,8 @@ import { fileURLToPath } from 'node:url';
 
 import { base64UrlDecode, base64UrlEncode, hex } from '../../web/js/bytes.js';
 import { chatHtml, withEmoji } from '../../web/js/friends/chattext.js';
-import { FriendsClient, MUTE_FOREVER, cleanAnswers, cleanEmbed, cleanPlan, cleanReply, cleanRoom, fpsOf, groupSigned, jpegSize,
-  parseFriendLink } from '../../web/js/friends/client.js';
+import { FriendsClient, MUTE_FOREVER, cleanAnswers, cleanEmbed, cleanPlan, cleanReply, cleanRoom, fpsOf, friendsBundle, groupSigned,
+  jpegSize, parseFriendLink } from '../../web/js/friends/client.js';
 import * as fc from '../../web/js/friends/crypto.js';
 import { p256Public, publicFromPrivate } from '../../web/js/friends/p256.js';
 import { MemoryStore, WriteQueue } from '../../web/js/friends/store.js';
@@ -412,6 +412,7 @@ test('a store another tab has is neither read nor written', async () => {
   await c.enable();
   await c.setMyState('away');
   assert.equal(await c.restoreBackup('PSRPT-BACKUP 1\nAAAA', 'correct horse battery'), false);
+  assert.equal(await c.carryIn('{"identity":{}}'), false);
   await c.idle();
   assert.ok(!c.enabled);
   assert.deepEqual(writes, []);
@@ -437,7 +438,7 @@ test('two browsers: a request, statuses, chats, a second device, a new link, unf
     assert.ok(a.enabled && b.enabled);
     assert.ok(a.online && b.online);
     assert.ok(a.link.startsWith('psrpt://friend/'));
-    assert.ok(b.webLink.startsWith('https://play.gamernova.net/#f='));
+    assert.ok(b.webLink.startsWith('https://play.controltogether.com/#f='));
     const fa = a.fingerprint;
     const fb = b.fingerprint;
     assert.ok(fa && fa !== fb);
@@ -912,6 +913,89 @@ test('read receipts, statuses kept in boxes, invisible, long texts, junk in the 
   b.close();
   assert.deepEqual(early, []);
 });
+
+test('the page\'s two addresses: the old one\'s window hands over, the new one is one more device, both go on',
+  { timeout: 180000 }, async (t) => {
+    if (!PHP) {
+      t.skip('php is not installed');
+      return;
+    }
+    const { url } = await friendsServer();
+    // Alice at the old address, Bob her friend
+    const a = await makeClient(url, 'Alice');
+    const b = await makeClient(url, 'Bob');
+    assert.equal(await friendsBundle({}), null);
+    await a.enable();
+    await b.enable();
+    await settle(a, b);
+    await befriend(a, b);
+    const fa = a.fingerprint;
+    const fb = b.fingerprint;
+    await a.send(fb, 'Before the move');
+    await settle(a);
+    await refresh(b);
+    await a.setMyState('away');
+    await settle(a);
+
+    // ---- the window at the old address: only what is stored there, read as carry.html reads it
+    const stored = await a.store.load();
+    const json = JSON.stringify(await friendsBundle(stored));
+    const bundle = JSON.parse(json);
+    // This device's keys and conversations stay at the old address; the identity comes as hex, as in a backup
+    for (const k of ['device', 'sessions', 'bundle_opks', 'code']) assert.ok(!(k in bundle), k);
+    assert.match(bundle.identity.iks, /^[0-9a-f]{64}$/);
+    assert.match(bundle.identity.ikd, /^[0-9a-f]{64}$/);
+    assert.equal(bundle.settings.state, 'away');
+    assert.equal(bundle.fp, fa);
+    // The old address's store as it was: reading changed nothing
+    assert.deepEqual(Object.keys(await a.store.load()).sort(), Object.keys(stored).sort());
+
+    // ---- the new address, friends off there
+    const a2 = await makeClient(url, 'Alice');
+    assert.equal(await a2.carryIn('not json'), false);
+    assert.equal(await a2.carryIn(JSON.stringify({ ...bundle, identity: { iks: '00', ikd: '00' } })), false);
+    // Keys of another identity than the one the bundle names
+    assert.equal(await a2.carryIn(JSON.stringify({ ...bundle, fp: fb })), false);
+    assert.ok(!a2.enabled);
+    assert.equal(await a2.carryIn(json), true);
+    assert.ok(a2.enabled);
+    assert.equal(a2.fingerprint, fa);
+    assert.equal(a2.myState, 'away');
+    assert.equal(entry(a2.friends, 'fp', fb).name, 'Bob');
+    assert.ok(texts(a2, fb, true).includes('Before the move'));
+    // Not over friends that are on: one identity per device; a second try changes nothing
+    assert.equal(await a2.carryIn(json), false);
+    await settle(a, a2, b);
+    // A device of its own, with its own keys, not exportable
+    const kept2 = await a2.store.load();
+    assert.notEqual(kept2.device.id, stored.device.id);
+    assert.equal(kept2.device.spk.ecdh.extractable, false);
+    assert.equal(Object.values(kept2.device.opks)[0].ecdh.extractable, false);
+    assert.ok(a2.friendCode && a2.friendCode === a.friendCode);
+    // Both browsers on the identity's card, this one as itself
+    assert.deepEqual(a2.devices.map((d) => [d.kind, !!d.me]).sort(), [[2, false], [2, true]]);
+
+    // ---- both addresses go on: Bob reaches both, each one reaches Bob and the other
+    await refresh(b, a);
+    await b.send(fa, 'Welcome at the new address');
+    await settle(b);
+    await refresh(a, a2);
+    assert.ok(texts(a, fb, false).includes('Welcome at the new address'));
+    assert.ok(texts(a2, fb, false).includes('Welcome at the new address'));
+    await a2.send(fb, 'From the new address');
+    await settle(a2);
+    await refresh(b, a);
+    assert.ok(texts(b, fa, false).includes('From the new address'));
+    assert.ok(texts(a, fb, true).includes('From the new address'));
+    await a.send(fb, 'Still at the old one');
+    await settle(a);
+    await refresh(b, a2);
+    assert.ok(texts(b, fa, false).includes('Still at the old one'));
+    assert.ok(texts(a2, fb, true).includes('Still at the old one'));
+    // The old address is still the device it was
+    assert.equal((await a.store.load()).device.id, stored.device.id);
+    for (const c of [a, a2, b]) c.close();
+  });
 
 test('linking another browser: the link, the same six digits on both, the friends over', { timeout: 120000 }, async (t) => {
   if (!PHP) {

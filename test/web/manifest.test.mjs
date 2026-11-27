@@ -12,6 +12,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { PAGE_URL } from '../../web/js/servers.js';
+
 const web = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'web');
 const manifest = JSON.parse(fs.readFileSync(path.join(web, 'manifest.webmanifest'), 'utf8'));
 const page = fs.readFileSync(path.join(web, 'index.html'), 'utf8');
@@ -108,11 +110,13 @@ test('a shared link gets a preview: title, words, a large picture', () => {
   assert.equal(meta('og:site_name'), 'ControlTogether');
   assert.ok(meta('og:title'), 'og:title');
   assert.ok(meta('og:description'), 'og:description');
-  assert.equal(meta('og:url'), 'https://play.gamernova.net/');
+  // The page's main address since 0.9.1 (js/servers.js PAGE_URL)
+  assert.equal(meta('og:url'), PAGE_URL);
+  assert.equal(PAGE_URL, 'https://play.controltogether.com/');
   assert.equal(meta('twitter:card'), 'summary_large_image');
   // Chat apps fetch the picture on their own: an absolute address on the page's own host
   const image = meta('og:image');
-  assert.equal(image, 'https://play.gamernova.net/img/og.png');
+  assert.equal(image, 'https://play.controltogether.com/img/og.png');
   assert.equal(meta('twitter:image'), image);
   const file = path.join(web, new URL(image).pathname);
   assert.deepEqual(pngSize(file), [1200, 630]);

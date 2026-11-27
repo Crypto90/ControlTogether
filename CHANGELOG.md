@@ -4,6 +4,12 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
+## 0.9.1
+
+- **The page for web browsers is at [play.controltogether.com](https://play.controltogether.com/) now.** The app's invites for web browsers and supporters' room links (`play.controltogether.com/r/yourname`) lead there. [play.gamernova.net](https://play.gamernova.net/) stays, for good: every link of 0.7.0 to 0.9.0, invites and room links alike, keeps working.
+- **Your friends and settings come along in one click.** A browser keeps a page's data per address, so play.controltogether.com starts empty in a browser that used play.gamernova.net. It offers once to bring everything over: your name and picture, friends and chats, recent sessions and settings. A small window of play.gamernova.net hands them over inside your browser, nothing goes to a server, and play.gamernova.net keeps them too. Your friends get to know the new address as one more device of yours. Camera, microphone and notifications are allowed per address, so the browser asks once more for them. If your browser blocks the window, Friends → Settings → Link another device does the same for your friends.
+- **A room link's preview in chat apps shows the new address**, and the name in the colours of the new logo (it still said PSRemotePlayTogether).
+
 ## 0.9.0
 
 - **PSRemotePlayTogether is now ControlTogether.** The same app with a new name: it plays far more than PlayStation by now (a game on your PC or Mac, an Xbox through its app), and the old name sounded like Sony's own. Nothing to do on your side: the app updates itself as always, and your settings, friends, invites, looks, skins, supporter key and game computers stay as they are. The project lives at **[controltogether.com](https://controltogether.com/)**, on GitHub at **Crypto90/ControlTogether** and on Reddit at **[r/ControlTogether](https://www.reddit.com/r/ControlTogether/)**; the old addresses lead there. Links you already shared, `psrpt://` invites and the page for web browsers keep working.

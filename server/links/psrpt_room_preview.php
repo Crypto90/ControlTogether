@@ -3,12 +3,12 @@
 //
 // ControlTogether room link previews.
 //
-// A supporter's room link, https://play.gamernova.net/r/nico (docs/supporters.md), gets a preview of
+// A supporter's room link, https://play.controltogether.com/r/nico (docs/supporters.md), gets a preview of
 // its own in chat apps: "Nico’s room" with a picture that has the name in it, spelt as its owner writes
 // it (psrpt_links.php keeps that: the same name, capitals where its owner wants them). A chat app's preview
 // fetcher sends the link's path to the server (what follows a "#" it never sends), and the edge in
 // front of the page passes /r/ on to this file. It answers with a tiny page of preview tags that
-// sends people on to the page for web browsers as https://play.gamernova.net/#r=nico, which looks the
+// sends people on to the page for web browsers as https://play.controltogether.com/#r=nico, which looks the
 // link up as before (server/links/psrpt_links.php), and it draws the picture.
 //
 // Only the link's name is in a preview, never anything about a session (no game, no players, no
@@ -26,10 +26,10 @@
 // install it. The project: https://github.com/Crypto90/ControlTogether
 //
 // Requests (GET or HEAD), the room link's name as the path after the file, or as ?name=:
-//     psrpt_room_preview.php/<name>          (https://play.gamernova.net/r/<name>)
+//     psrpt_room_preview.php/<name>          (https://play.controltogether.com/r/<name>)
 //   answer: text/html, the preview tags and on to the page; 200 also for a name nobody has, then
 //           with the page's own preview; 404 for what is no name of a room link at all
-//     psrpt_room_preview.php/<name>.jpg      (https://play.gamernova.net/r/<name>.jpg?v=<design>)
+//     psrpt_room_preview.php/<name>.jpg      (https://play.controltogether.com/r/<name>.jpg?v=<design>)
 //   answer: image/jpeg, 1200 x 630; for a name the room links do not know, or whose support ended, a
 //           redirect (302) to the page's own picture; 404 for what is no name of a room link at all
 // A name is 3 to 24 of a-z, 0-9 and "-", starting and ending with a letter or digit, as in psrpt_links.php;
@@ -50,12 +50,15 @@ declare(strict_types=1);
 const PSRPT_LINKS_DIR = '';
 /** Folder for the pictures drawn. Empty: "psrpt-room-previews" in the system's temporary folder. Must not be reachable from the web. */
 const PSRPT_ROOM_PREVIEW_DIR = '';
-/** The page for web browsers, where people go on to ("#r=<name>" after it). */
-const PSRPT_PAGE_URL = 'https://play.gamernova.net/';
+/**
+ * The page for web browsers, where people go on to ("#r=<name>" after it): its main address, also for
+ * the links of 0.8.1 to 0.9.0 on play.gamernova.net, which the edge passes on here as well.
+ */
+const PSRPT_PAGE_URL = 'https://play.controltogether.com/';
 /** Where the room links are: "<name>" and "<name>.jpg" after it reach this file. */
-const PSRPT_ROOM_LINKS_URL = 'https://play.gamernova.net/r/';
+const PSRPT_ROOM_LINKS_URL = 'https://play.controltogether.com/r/';
 /** The page's own preview picture, for every name that gets no picture of its own. */
-const PSRPT_PAGE_PICTURE = 'https://play.gamernova.net/img/og.png';
+const PSRPT_PAGE_PICTURE = 'https://play.controltogether.com/img/og.png';
 /** Days a picture drawn is kept unless it is asked for again; then it is drawn anew. */
 const PSRPT_ROOM_PREVIEW_KEEP_DAYS = 30;
 
@@ -63,7 +66,7 @@ const PSRPT_ROOM_PREVIEW_KEEP_DAYS = 30;
  * The design of the picture: raised with every change of what it shows (base.png, the drawing
  * below), so that its address changes and chat apps fetch it again.
  */
-const PSRPT_ROOM_PREVIEW_DESIGN = 1;
+const PSRPT_ROOM_PREVIEW_DESIGN = 2;
 
 // The page's own preview (web/index.html), for names that get none of their own
 const PSRPT_ROOM_PREVIEW_PAGE_TITLE = 'Play together from your browser';

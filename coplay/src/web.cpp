@@ -15,7 +15,7 @@
 namespace coplay {
 
 #ifndef PSRPT_PAGE_URL
-#define PSRPT_PAGE_URL "https://play.gamernova.net/"
+#define PSRPT_PAGE_URL "https://play.controltogether.com/"
 #endif
 // The build's page (PSRPT_PAGE_URL in CMakeLists.txt)
 const char *const kDefaultWebUrl = PSRPT_PAGE_URL;

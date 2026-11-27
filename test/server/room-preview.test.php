@@ -125,13 +125,13 @@ check('its preview answers 200 as HTML', $r['status'] === 200 && strpos($r['type
 check('the title names the room', tag($html, 'og:title') === "crypto90\u{2019}s room \u{00b7} ControlTogether", tag($html, 'og:title'));
 check('and the twitter title too', tag($html, 'twitter:title') === tag($html, 'og:title'));
 check('the words', tag($html, 'og:description') === 'Join from your browser or the app, whenever crypto90 plays.', tag($html, 'og:description'));
-check('the link itself', tag($html, 'og:url') === 'https://play.gamernova.net/r/crypto90', tag($html, 'og:url'));
+check('the link itself', tag($html, 'og:url') === 'https://play.controltogether.com/r/crypto90', tag($html, 'og:url'));
 $image = (string) tag($html, 'og:image');
-check('a picture of its own, by the design\'s version', preg_match('#^https://play\.gamernova\.net/r/crypto90\.jpg\?v=[0-9a-f]{16}$#', $image) === 1, $image);
+check('a picture of its own, by the design\'s version', preg_match('#^https://play\.controltogether\.com/r/crypto90\.jpg\?v=[0-9a-f]{16}$#', $image) === 1, $image);
 check('a large one', tag($html, 'twitter:card') === 'summary_large_image' && tag($html, 'og:image:width') === '1200'
     && tag($html, 'og:image:height') === '630' && tag($html, 'og:image:type') === 'image/jpeg' && tag($html, 'twitter:image') === $image);
-check('people go on to the page', strpos($html, '<meta http-equiv="refresh" content="0; url=https://play.gamernova.net/#r=crypto90">') !== false, $html);
-check('with a link as well', strpos($html, "<a href=\"https://play.gamernova.net/#r=crypto90\">Open crypto90\u{2019}s room</a>") !== false, $html);
+check('people go on to the page', strpos($html, '<meta http-equiv="refresh" content="0; url=https://play.controltogether.com/#r=crypto90">') !== false, $html);
+check('with a link as well', strpos($html, "<a href=\"https://play.controltogether.com/#r=crypto90\">Open crypto90\u{2019}s room</a>") !== false, $html);
 check('nothing of the session in it', strpos($html, 'psrpt://') === false && strpos($html, 'AAAAAAAA') === false
     && strpos($html, 'Crypto90') === false && strpos($html, 'ps5') === false && !preg_match('/open now|\bplayers?\b|\bsince\b/i', $html), $html);
 check('nobody indexes it', strpos($html, '<meta name="robots" content="noindex">') !== false);
@@ -162,10 +162,10 @@ check('the page also with ?name=', tag($page_query['body'], 'og:title') === tag(
 $r = fetch($preview . '/nobody-here');
 check('a name nobody has: 200', $r['status'] === 200, $r['status']);
 check('... with the page\'s own preview', tag($r['body'], 'og:title') === 'Play together from your browser'
-    && tag($r['body'], 'og:image') === 'https://play.gamernova.net/img/og.png' && tag($r['body'], 'og:url') === 'https://play.gamernova.net/', $r['body']);
-check('... and on to the page, which says so', strpos($r['body'], 'url=https://play.gamernova.net/#r=nobody-here"') !== false, $r['body']);
+    && tag($r['body'], 'og:image') === 'https://play.controltogether.com/img/og.png' && tag($r['body'], 'og:url') === 'https://play.controltogether.com/', $r['body']);
+check('... and on to the page, which says so', strpos($r['body'], 'url=https://play.controltogether.com/#r=nobody-here"') !== false, $r['body']);
 $r = fetch($preview . '/nobody-here.jpg');
-check('... no picture of its own: the page\'s', $r['status'] === 302 && strpos(implode("\n", $r['headers']), 'Location: https://play.gamernova.net/img/og.png') !== false, $r['headers']);
+check('... no picture of its own: the page\'s', $r['status'] === 302 && strpos(implode("\n", $r['headers']), 'Location: https://play.controltogether.com/img/og.png') !== false, $r['headers']);
 check('nothing drawn for it', count(glob($work . '/previews/*.jpg') ?: []) === 1);
 
 // What is no room link's name at all
@@ -196,7 +196,7 @@ check('which is gone from the folder', count(glob($work . '/previews/*.jpg') ?: 
 // Without what it draws with: the room's words, the page's own picture
 $r = fetch($base . '/bare/psrpt_room_preview.php/crypto90');
 check('without its pictures and fonts: the room\'s words', tag($r['body'], 'og:title') === "crypto90\u{2019}s room \u{00b7} ControlTogether", $r['body']);
-check('... with the page\'s own picture', tag($r['body'], 'og:image') === 'https://play.gamernova.net/img/og.png'
+check('... with the page\'s own picture', tag($r['body'], 'og:image') === 'https://play.controltogether.com/img/og.png'
     && tag($r['body'], 'og:image:type') === 'image/png', tag($r['body'], 'og:image'));
 check('... and no picture of its own', fetch($base . '/bare/psrpt_room_preview.php/crypto90.jpg')['status'] === 302);
 
@@ -209,12 +209,12 @@ $html = $spelt['body'];
 check('the title as the owner spells it', tag($html, 'og:title') === "Crypto90\u{2019}s room \u{00b7} ControlTogether", tag($html, 'og:title'));
 check('the words too', tag($html, 'og:description') === 'Join from your browser or the app, whenever Crypto90 plays.', tag($html, 'og:description'));
 check('and the picture\'s words', tag($html, 'og:image:alt') === "Crypto90\u{2019}s room on ControlTogether. Join from your browser or the app.", tag($html, 'og:image:alt'));
-check('the link stays in small letters', tag($html, 'og:url') === 'https://play.gamernova.net/r/crypto90', tag($html, 'og:url'));
+check('the link stays in small letters', tag($html, 'og:url') === 'https://play.controltogether.com/r/crypto90', tag($html, 'og:url'));
 $spelt_image = (string) tag($html, 'og:image');
-check('a picture of its own, at an address of its own', preg_match('#^https://play\.gamernova\.net/r/crypto90\.jpg\?v=[0-9a-f]{16}$#', $spelt_image) === 1
+check('a picture of its own, at an address of its own', preg_match('#^https://play\.controltogether\.com/r/crypto90\.jpg\?v=[0-9a-f]{16}$#', $spelt_image) === 1
     && $spelt_image !== $image, [$spelt_image, $image]);
-check('on to the page in small letters', strpos($html, '<meta http-equiv="refresh" content="0; url=https://play.gamernova.net/#r=crypto90">') !== false
-    && strpos($html, "<a href=\"https://play.gamernova.net/#r=crypto90\">Open Crypto90\u{2019}s room</a>") !== false, $html);
+check('on to the page in small letters', strpos($html, '<meta http-equiv="refresh" content="0; url=https://play.controltogether.com/#r=crypto90">') !== false
+    && strpos($html, "<a href=\"https://play.controltogether.com/#r=crypto90\">Open Crypto90\u{2019}s room</a>") !== false, $html);
 $typed = fetch($preview . '/CRYPTO90');
 check('the link typed with capitals is the same room', $typed['status'] === 200 && $typed['body'] === $spelt['body'], [$typed['status'], tag($typed['body'], 'og:title')]);
 $r = fetch($preview . '/Crypto90.jpg');

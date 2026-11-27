@@ -32,7 +32,7 @@ bool Valid(const QString &key);
 QString PublicKey();
 /** Where the room links are kept. */
 QString LinksUrl();
-/** The address of a room link: the page's address with "r/<name>", https://play.gamernova.net/r/nico. */
+/** The address of a room link: the page's address with "r/<name>", https://play.controltogether.com/r/nico. */
 QString LinkUrl(const QString &name);
 /** A room link's name: 3 to 24 of a-z, 0-9 and -, starting and ending with a letter or digit. */
 bool ValidName(const QString &name);
@@ -42,8 +42,9 @@ bool ValidName(const QString &name);
  */
 bool ValidSpelling(const QString &spelling, const QString &name);
 /**
- * The name in "https://play.gamernova.net/r/nico" (any address whose path ends in "/r/nico"), or in
- * the room links of 0.8.0 and before, "https://play.gamernova.net/#r=nico"; empty if none. Typed
+ * The name in "https://play.controltogether.com/r/nico" (any address whose path ends in "/r/nico", as
+ * play.gamernova.net's of 0.8.1 to 0.9.0), or in the room links of 0.8.0 and before,
+ * "https://play.gamernova.net/#r=nico"; empty if none. Typed
  * with capitals ("/r/Nico") it is the same name, in small letters.
  */
 QString NameInLink(const QString &text);

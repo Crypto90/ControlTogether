@@ -26,8 +26,8 @@
 <meta property="og:site_name" content="ControlTogether">
 <meta property="og:title" content="Play together from your browser">
 <meta property="og:description" content="Your friend shares their game: open the link, plug in a controller and play along. Same picture, same sound, nothing to install.">
-<meta property="og:url" content="https://play.gamernova.net/">
-<meta property="og:image" content="https://play.gamernova.net/img/og.png">
+<meta property="og:url" content="https://play.controltogether.com/">
+<meta property="og:image" content="https://play.controltogether.com/img/og.png">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -35,7 +35,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Play together from your browser">
 <meta name="twitter:description" content="Your friend shares their game: open the link, plug in a controller and play along. Same picture, same sound, nothing to install.">
-<meta name="twitter:image" content="https://play.gamernova.net/img/og.png">
+<meta name="twitter:image" content="https://play.controltogether.com/img/og.png">
 <link rel="icon" href="img/logo.svg" type="image/svg+xml">
 <!--
   On a home screen: the page can be installed (Chrome and Edge offer it, on an iPhone or iPad
@@ -81,6 +81,34 @@
   </header>
 
   <main class="page">
+    <!--
+      At the page's new address, once: what this browser kept at the old one, brought over with one
+      click (js/carryoffer.js, js/carry.js). Over the door and over an invite while it is open; not on
+      the card of a session that has ended. The addresses in it are filled in from js/servers.js.
+    -->
+    <section id="carry" class="card carry" aria-labelledby="carry-title" hidden>
+      <div class="tile carry-tile" aria-hidden="true">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M20.5 7.5 12 3 3.5 7.5v9L12 21l8.5-4.5z"/><path d="m3.5 7.5 8.5 4.5 8.5-4.5"/><path d="M12 12v9"/><path d="m7.8 5.2 8.5 4.6"/></svg>
+      </div>
+      <h2 id="carry-title">Bring over your friends and settings</h2>
+      <div class="carry-body">
+        <div class="carry-route" aria-hidden="true">
+          <span class="carry-host old" data-host="old">play.gamernova.net</span>
+          <span class="carry-to">
+            <span class="carry-way"><i></i><i></i><i></i><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="m9 6 6 6-6 6"/></svg></span>
+            <span class="carry-host new" data-host="new">play.controltogether.com</span>
+          </span>
+        </div>
+        <p id="carry-text" class="carry-text" role="status"></p>
+        <p id="carry-problem" class="problem warn" role="alert" hidden></p>
+      </div>
+      <div class="carry-actions">
+        <button id="carry-no" class="ghost" type="button">No thanks</button>
+        <button id="carry-go" class="primary" type="button"><span id="carry-go-text">Bring them over</span></button>
+        <button id="carry-ok" class="primary" type="button" hidden>OK</button>
+      </div>
+    </section>
+
     <!-- No invite in the address: the app's Join door -->
     <section id="card-landing" class="landing" aria-labelledby="landing-title" hidden>
       <div class="door-head">

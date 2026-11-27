@@ -639,6 +639,9 @@ TEST(invite_round_trip)
 
 	// The page for web browsers' link, as the page itself reads it: no address, the meeting point finds the host
 	const std::string key = SecretToString(a.secret);
+	CHECK(DecodeInvite("https://play.controltogether.com/#" + key, b, &error));
+	CHECK(b.host.empty() && b.secret == a.secret && b.meet.empty());
+	// The page's address from 0.7.0 to 0.9.0, which links of those versions carry
 	CHECK(DecodeInvite("https://play.gamernova.net/#" + key, b, &error));
 	CHECK(b.host.empty() && b.secret == a.secret && b.meet.empty());
 	CHECK(DecodeInvite(" https://example.org/web/#" + key + "?meet=meet.example.org/psrpt_meet.php&stun=off\n", b, &error));
@@ -660,10 +663,12 @@ TEST(invite_round_trip)
 	CHECK(!DecodeInvite("https://play.gamernova.net/r/the-longest-room-name-24", b, &error));
 	CHECK(!DecodeInvite("https://play.gamernova.net/", b, &error));
 	CHECK(!DecodeInvite("https://play.gamernova.net/#short", b, &error));
+	CHECK(!DecodeInvite("https://play.controltogether.com/r/nico", b, &error));
+	CHECK(!DecodeInvite("https://play.controltogether.com/", b, &error));
 	CHECK(!DecodeInvite("https://example.org/#" + key + "?meet=bad%20address", b, &error));
 
 	// Who invites, as the page's link says it after the key: read, and nothing else changes
-	CHECK(DecodeInvite("https://play.gamernova.net/#" + key + "?n=Crypto90&c=ps5", b, &error));
+	CHECK(DecodeInvite("https://play.controltogether.com/#" + key + "?n=Crypto90&c=ps5", b, &error));
 	CHECK(b.host.empty() && b.secret == a.secret && b.meet.empty() && b.host_name == "Crypto90" && b.console == "ps5");
 	// also after a "&" right behind the key, and with the meeting point and STUN server around it
 	CHECK(DecodeInvite("https://play.gamernova.net/#" + key + "&n=Crypto90&c=ps4", b, &error));

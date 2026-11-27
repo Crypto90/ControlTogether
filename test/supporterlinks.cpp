@@ -40,7 +40,7 @@ int main(int argc, char **argv)
 	QCoreApplication app(argc, argv);
 
 	// The address the app writes: the page's address and "r/<name>", no "#"
-	Check("the room link's address", supporter::LinkUrl(QStringLiteral("nico")) == QStringLiteral("https://play.gamernova.net/r/nico"),
+	Check("the room link's address", supporter::LinkUrl(QStringLiteral("nico")) == QStringLiteral("https://play.controltogether.com/r/nico"),
 		supporter::LinkUrl(QStringLiteral("nico")));
 	for(const char *n : { "nico", "crypto90", "the-longest-room-name-24", "a-b" })
 	{
@@ -48,7 +48,10 @@ int main(int argc, char **argv)
 		Check("what the app writes, it reads", supporter::NameInLink(supporter::LinkUrl(name)) == name, supporter::LinkUrl(name));
 	}
 
-	// The new form, wherever the page is: its path ends in "/r/<name>"
+	// The new form, wherever the page is: its path ends in "/r/<name>" (on the page's address since 0.9.1,
+	// and on play.gamernova.net, where the links of 0.8.1 to 0.9.0 are)
+	Name("https://play.controltogether.com/r/nico", "nico");
+	Name("play.controltogether.com/r/Crypto90", "crypto90");
 	Name("https://play.gamernova.net/r/nico", "nico");
 	Name("  play.gamernova.net/r/nico/\n", "nico");
 	Name("http://play.gamernova.net/r/crypto90", "crypto90");

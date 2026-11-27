@@ -8,6 +8,8 @@
 import { Sound } from './audio.js';
 import { base64UrlDecode, base64UrlEncode } from './bytes.js';
 import { CAMERA_SIZES, Camera, makeAvatar } from './camera.js';
+import { carryOrigins } from './carry.js';
+import { CarryOffer } from './carryoffer.js';
 import { mentions, oneLine, placeRoomReaders, roomReactions, roomRunStarts } from './chatmarks.js';
 import { askDelete, chatInputRow, chatMessage, emojiPicker, flashMessage } from './chatview.js';
 import { ConnectScreen, connectPhase, connectView, dotPulse, isTalk } from './connectscreen.js';
@@ -47,6 +49,7 @@ import { CLOSED, LOOKING, OPEN, RECENT_KEY, UNKNOWN, addJoined, consoleOf, joine
 import { TouchControls } from './touch.js';
 import { TurnNotes, turnTags, whoPlays } from './turns.js';
 import { resolveRoomLink, roomLinkName } from './roomlinks.js';
+import { OLD_PAGE_URL, PAGE_URL } from './servers.js';
 import { VoiceDialog } from './voicedialog.js';
 import { SkinsDialog } from './skinsdialog.js';
 import { VideoPlayer } from './video.js';
@@ -3311,6 +3314,22 @@ function start() {
   });
   $('friends-button').addEventListener('click', () => friends.show());
   showFriendsCount(0, 0);
+
+  // ------------------------------------------------ what this browser kept at the page's old address
+  // Offered once at the new address (js/carry.js): friends, chats, recent sessions and settings
+  new CarryOffer({
+    origins: carryOrigins(PAGE_URL, OLD_PAGE_URL),
+    oldUrl: OLD_PAGE_URL,
+    friends: (json) => friends.carryIn(json),
+    settled: (ms) => friends.settled(ms),
+    // The friends' card for the new device has the name and picture that came over
+    profile: () => {
+      const stored = recall('psrpt.avatar');
+      const data = stored ? base64UrlDecode(stored) : null;
+      friends.setProfile(recall('psrpt.name'), data && data.length <= P.MAX_AVATAR_SIZE ? data : null);
+    },
+    busy: () => !!(session || joining),
+  });
 
   // ------------------------------------------------ before the game
   // The public rooms: language choice, search and filters

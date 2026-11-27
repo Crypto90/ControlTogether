@@ -437,6 +437,31 @@ export class FriendsPanel {
     return this.started;
   }
 
+  /**
+   * Friends from the page's other address (../carry.js): "ok" once this browser is one more device
+   * of them here and that is stored, "here" if friends are on here already (one identity per
+   * device), "elsewhere" while another tab of this page has them, "bad" if they could not be taken.
+   */
+  async carryIn(bundleJson) {
+    await this.start();
+    if (this.fr.enabled) return 'here';
+    if (/another tab/.test(this.fr.problem)) return 'elsewhere';
+    // The card that goes up for the new device has the name and picture that came along
+    await this.profile.ready;
+    await this.fr.setProfile(this.profile.name, this.profile.small);
+    const ok = await this.fr.carryIn(bundleJson);
+    if (!ok) return /another tab/.test(this.fr.problem) ? 'elsewhere' : 'bad';
+    if (this.activity) this.fr.setActivity(this.activity);
+    this.face = 'main';
+    this.changed();
+    return 'ok';
+  }
+
+  /** Resolves once the friends have nothing under way (their card is on the server), or after ms at the most. */
+  settled(ms) {
+    return Promise.race([this.fr.idle(), new Promise((resolve) => setTimeout(resolve, ms))]);
+  }
+
   // ------------------------------------------------------------ notifications
 
   /** Whether notifications show: wanted, and allowed by the browser. */

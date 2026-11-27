@@ -25,7 +25,7 @@
 #define PSRPT_SERVER_BASE "https://gamernova.net/api/"
 #endif
 #ifndef PSRPT_PAGE_URL
-#define PSRPT_PAGE_URL "https://play.gamernova.net/"
+#define PSRPT_PAGE_URL "https://play.controltogether.com/"
 #endif
 
 namespace supporter {
