@@ -1969,11 +1969,18 @@ TEST(net_room_size_changes_while_the_session_runs)
 	CHECK(!g3.Connect(&error));
 	CHECK(error.find("full") != std::string::npos);
 	CHECK(h.host->Guests().size() == 2);
-	// never fewer than one, never more than the protocol has places for
+	// never fewer than one, never more than a room holds: 16 with the host, so 15 guests
 	h.host->SetMaxGuests(0);
 	CHECK(h.host->MaxGuests() == 1);
 	h.host->SetMaxGuests(100);
-	CHECK(h.host->MaxGuests() == kMaxGuests);
+	CHECK(h.host->MaxGuests() == kRoomGuests && kRoomGuests == 15);
+	h.host->SetMaxGuests(16);
+	CHECK(h.host->MaxGuests() == 15);
+	h.host->SetMaxGuests(15);
+	CHECK(h.host->MaxGuests() == 15);
+	// and one made for more starts with as many
+	TestHost big(16);
+	CHECK(big.host->MaxGuests() == 15);
 }
 
 TEST(net_new_invite_while_the_session_runs)
@@ -8657,6 +8664,38 @@ TEST(net_relay_room_of_twelve)
 	}, 2000));
 }
 
+TEST(net_relay_room_of_sixteen_counts_the_host)
+{
+	// A room's size counts the host: 16 through a relay are the host and 15 friends
+	TestRelay r;
+	auto hp = HostWithRelay(r, 16);
+	TestHost &h = *hp;
+	CHECK(h.host->MaxGuests() == kRoomGuests);
+	std::vector<std::unique_ptr<TestGuest>> gs;
+	for(size_t i = 0; i < kRoomGuests; i++)
+	{
+		gs.push_back(std::make_unique<TestGuest>(r.InviteFor(h), "G" + std::to_string(i + 1), kWantAll));
+		std::string error;
+		CHECK(gs.back()->Connect(&error));
+		if(!error.empty())
+			std::printf("    %s\n", error.c_str());
+	}
+	CHECK(WaitFor([&] { return h.host->Guests().size() == kRoomGuests; }, 8000));
+	CHECK(WaitFor([&] {
+		for(auto &g : gs)
+		{
+			if(g->LastState().participants.size() != kRoomSize)
+				return false;
+		}
+		return true;
+	}, 8000));
+	// The sixteenth friend would make 17: full
+	TestGuest late(r.InviteFor(h), "Late", kWantAll, 2000);
+	std::string error;
+	CHECK(!late.Connect(&error) && error.find("full") != std::string::npos);
+	CHECK(h.host->Guests().size() == kRoomGuests);
+}
+
 TEST(net_older_apps_never_see_a_room_larger_than_theirs)
 {
 	// A room for 12 (with a relay the app allows it; the rule is the host's either way)
@@ -8676,7 +8715,30 @@ TEST(net_older_apps_never_see_a_room_larger_than_theirs)
 		CHECK(old.Join(host_address, h.config.secret, "Old") == static_cast<uint8_t>(RejectReason::Full));
 		CHECK(h.host->Guests().size() == 9);
 	}
-	// An older app is in first: the room holds 8 guests, at places up to 8, while it is
+	// Its room counts the host too: with 7 in (8 with the host) an older app finds it full,
+	// with 6 it gets in as the seventh
+	{
+		TestHost h(12);
+		Address host_address;
+		CHECK(ParseAddress("127.0.0.1", h.host->Port(), host_address));
+		std::vector<std::unique_ptr<TestGuest>> gs;
+		for(int i = 0; i < 7; i++)
+		{
+			gs.push_back(std::make_unique<TestGuest>(h.MakeInvite(), "New" + std::to_string(i + 1)));
+			CHECK(gs.back()->Connect());
+		}
+		CHECK(WaitFor([&] { return h.host->Guests().size() == 7; }, 4000));
+		OlderGuest full;
+		CHECK(full.Join(host_address, h.config.secret, "Old") == static_cast<uint8_t>(RejectReason::Full));
+		gs.pop_back();
+		CHECK(WaitFor([&] { return h.host->Guests().size() == 6; }, 4000));
+		OlderGuest old;
+		CHECK(old.Join(host_address, h.config.secret, "Old") == 0);
+		old.Pump(200);
+		CHECK(WaitFor([&] { return h.host->Guests().size() == 7; }, 2000));
+	}
+	// An older app is in first: the room holds 8 with the host (7 guests), at places up to 7,
+	// while it is
 	{
 		TestHost h(12);
 		Address host_address;
@@ -8686,18 +8748,18 @@ TEST(net_older_apps_never_see_a_room_larger_than_theirs)
 		old.Pump(200);
 		CHECK(WaitFor([&] { return h.host->Guests().size() == 1; }, 2000));
 		std::vector<std::unique_ptr<TestGuest>> gs;
-		for(int i = 0; i < 7; i++)
+		for(int i = 0; i < 6; i++)
 		{
 			gs.push_back(std::make_unique<TestGuest>(h.MakeInvite(), "New" + std::to_string(i + 1)));
 			CHECK(gs.back()->Connect());
 			old.Pump(50);
 		}
-		TestGuest ninth(h.MakeInvite(), "Ninth", kWantAll, 2000);
+		TestGuest eighth(h.MakeInvite(), "Eighth", kWantAll, 2000);
 		std::string error;
-		CHECK(!ninth.Connect(&error) && error.find("full") != std::string::npos);
+		CHECK(!eighth.Connect(&error) && error.find("full") != std::string::npos);
 		old.Pump(600);
-		CHECK(h.host->Guests().size() == 8);
-		CHECK(old.most_players == 9 && old.highest_slot_seen <= kMaxGuestsOlderApps);
+		CHECK(h.host->Guests().size() == 7);
+		CHECK(old.most_players == kRoomSizeDirect && old.highest_slot_seen <= kRoomGuestsDirect);
 	}
 }
 

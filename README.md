@@ -267,7 +267,7 @@ A relay takes only hosts whose link carries one of its **access keys** (it makes
 
 **No server of your own?** Supporters of the project can use **the project's relay**: choose it under **Relay** on the Host page and paste the key you got for supporting ([Ko-fi](https://ko-fi.com/crypto90)). If the key is not valid or has run out, the app says so and your friends simply join your computer directly.
 
-With a relay a room holds up to **16 friends** instead of 8. Everything you decide stays with your app: who gets in, who plays, the chat, removing a player. The relay is yours alone; nothing of a session passes through gamernova.net. Your friends need nothing new, and learn the relay's address instead of yours. Setup, running it for good and what to know: [docs/relay.md](docs/relay.md).
+With a relay a room holds up to **16 players**, you included, instead of 8. Everything you decide stays with your app: who gets in, who plays, the chat, removing a player. The relay is yours alone; nothing of a session passes through gamernova.net. Your friends need nothing new, and learn the relay's address instead of yours. Setup, running it for good and what to know: [docs/relay.md](docs/relay.md).
 
 ### Join a friend
 

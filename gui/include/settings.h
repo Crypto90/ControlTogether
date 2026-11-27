@@ -331,11 +331,12 @@ class Settings : public QObject
 		QString GetCoPlayRoomsServerKept() const	{ return settings.value("coplay/rooms_server_kept").toString(); }
 		void SetCoPlayRoomsServerKept(const QString &s)	{ settings.setValue("coplay/rooms_server_kept", s); }
 		/**
-		 * How many friends may join a session at the same time: 1 to 16 (coplay::kMaxGuests). More
-		 * than 8 only take effect with a relay (the session holds it to 8 without one).
+		 * How many friends may join a session at the same time: 1 to 15 (coplay::kRoomGuests), as a
+		 * room's size counts the host (16). More than 7 only take effect with a relay (the session
+		 * holds it to 7 without one, a room of 8). Up to 0.8.0 it went to 16: such a value reads 15.
 		 */
-		int GetCoPlayMaxGuests() const			{ return qBound(1, settings.value("coplay/max_guests", 4).toInt(), 16); }
-		void SetCoPlayMaxGuests(int n)			{ settings.setValue("coplay/max_guests", qBound(1, n, 16)); }
+		int GetCoPlayMaxGuests() const			{ return qBound(1, settings.value("coplay/max_guests", 4).toInt(), 15); }
+		void SetCoPlayMaxGuests(int n)			{ settings.setValue("coplay/max_guests", qBound(1, n, 15)); }
 		/** Guests may put the console to sleep when they leave. Off: only the host decides that. */
 		bool GetCoPlayGuestsMaySleep() const		{ return settings.value("coplay/guests_may_sleep", false).toBool(); }
 		void SetCoPlayGuestsMaySleep(bool on)		{ settings.setValue("coplay/guests_may_sleep", on); }

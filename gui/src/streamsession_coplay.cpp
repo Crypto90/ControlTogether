@@ -546,8 +546,9 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 		coplay->room_link_spelling = connect_info.coplay_room_spelling;
 		coplay->room_link_key = connect_info.coplay_supporter_key;
 	}
-	// Up to 8 friends, more with a relay (below): this computer's upload carries no more
-	config.max_guests = static_cast<size_t>(std::clamp(connect_info.coplay_max_guests, 1, static_cast<int>(coplay::kMaxGuestsOlderApps)));
+	// A room of 8 with you (7 friends), more with a relay (below): this computer's upload carries
+	// no more
+	config.max_guests = static_cast<size_t>(std::clamp(connect_info.coplay_max_guests, 1, static_cast<int>(coplay::kRoomGuestsDirect)));
 
 	coplay::HostCallbacks callbacks;
 	// These arrive on the sharing thread; the work happens on ours
@@ -638,8 +639,8 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 		{
 			CHIAKI_LOGI(GetChiakiLog(), "Play Together: guests join through the relay at %s:%u",
 				config.relay.host.c_str(), static_cast<unsigned>(config.relay.port));
-			// The relay's upload carries a larger room
-			config.max_guests = static_cast<size_t>(std::clamp(connect_info.coplay_max_guests, 1, static_cast<int>(coplay::kMaxGuests)));
+			// The relay's upload carries a larger room: 16 with you (15 friends)
+			config.max_guests = static_cast<size_t>(std::clamp(connect_info.coplay_max_guests, 1, static_cast<int>(coplay::kRoomGuests)));
 			// The project's relay may turn a key away: the session goes on without it then
 			config.relay_fallback = connect_info.coplay_relay_project;
 			coplay->relay_project = connect_info.coplay_relay_project;
@@ -1295,8 +1296,8 @@ void StreamSession::CoPlayCheckRelayGone()
 		coplay->invite = coplay->invite_address.isEmpty() ? coplay->invite_lan : CoPlayInviteFor(coplay->invite_address);
 	}
 	// This computer's upload carries no larger room; who is in stays
-	if(coplay->host->MaxGuests() > coplay::kMaxGuestsOlderApps)
-		SetCoPlayMaxGuests(static_cast<int>(coplay::kMaxGuestsOlderApps));
+	if(coplay->host->MaxGuests() > coplay::kRoomGuestsDirect)
+		SetCoPlayMaxGuests(static_cast<int>(coplay::kRoomGuestsDirect));
 	// Friends elsewhere need this computer's address on the internet now
 	CoPlayOnSharingStarted();
 	const auto refusal = static_cast<coplay::TrunkRefusal>(reach.relay_refusal);
@@ -1630,9 +1631,10 @@ int StreamSession::GetCoPlayMaxGuests() const
 
 int StreamSession::GetCoPlayMaxGuestsLimit() const
 {
-	// With a relay its upload carries the larger room; without one, this computer's does not
+	// With a relay its upload carries the larger room; without one, this computer's does not.
+	// A room's size counts you: 16 or 8, so 15 or 7 friends
 	const bool relay = coplay && !coplay->relay_host.isEmpty();
-	return static_cast<int>(relay ? coplay::kMaxGuests : coplay::kMaxGuestsOlderApps);
+	return static_cast<int>(relay ? coplay::kRoomGuests : coplay::kRoomGuestsDirect);
 }
 
 void StreamSession::SetCoPlayMaxGuests(int max_guests)

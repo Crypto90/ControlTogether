@@ -200,13 +200,15 @@ Running a relay for others, such as the project's relay for supporters, is in
 - **Lost packets.** The relay keeps the last seconds of the picture and sends a
   friend what got lost on the way from the relay itself; what got lost on the way
   from you to the relay it asks your app for once, for everybody who lacks it.
-- **Room size.** With a relay a room holds up to **16 friends** (17 players with
-  you); without one it stays at 8, which is all an upload at home carries anyway.
-  The **Room size** on the Host page and in the stream menu goes that far while a
-  relay is set. Friends with an app or page from before larger rooms can still join,
-  but only while the room has at most 8 friends: while one of them is in, the room
-  takes no more, and a room with more already tells them it is full (your app's log
-  says why). Everybody on the current version sees everybody.
+- **Room size.** A room's size counts you: with a relay it holds up to **16
+  players**, you and 15 friends; without one it stays at 8 (you and 7 friends),
+  which is all an upload at home carries anyway. The **Room size** on the Host page
+  and in the stream menu goes that far while a relay is set. Friends with an app or
+  page from before larger rooms can still join, but only while the room has at most
+  8 players: while one of them is in, the room takes no more, and a larger room
+  already tells them it is full (your app's log says why). Everybody on the current
+  version sees everybody. (Up to 0.8.0 the app let one friend more in: 16 and 8
+  friends, and the app still joins such a room.)
 - **Addresses.** Your friends, and everybody who joins a public room, learn the
   relay's address instead of yours. The relay knows your address, as your friends
   would without it.

@@ -381,7 +381,8 @@ class Host
 		void SetMixMode(MixMode mode);
 		MixMode GetMixMode();
 		/**
-		 * How many guests may be in at once, while the session runs (1 to kMaxGuests). Fewer than
+		 * How many guests may be in at once, while the session runs (1 to kRoomGuests: the room's
+		 * size counts the host). Fewer than
 		 * are in removes nobody: newcomers are turned away ("full") until there is room again.
 		 */
 		void SetMaxGuests(size_t max_guests);
@@ -660,7 +661,7 @@ class Host
 		/**
 		 * Whether a newcomer fits, and up to which place it may sit. An app that reads no rooms
 		 * beyond kMaxGuestsOlderApps never gets one: while one of them is in, or comes, the room
-		 * holds no more guests than that and no place above it.
+		 * holds kRoomSizeDirect with the host (kRoomGuestsDirect guests) and no place above it.
 		 */
 		Room RoomFor(const HelloPayload &hello, uint8_t &highest);
 		void HandleNack(Guest &g, const uint8_t *payload, size_t size);

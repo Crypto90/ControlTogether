@@ -118,7 +118,7 @@ static void Usage()
 		"                          after --admit-after seconds, or refuses with --refuse\n"
 		"      --admit-after N     seconds before a guest that knocks is let in (default 3)\n"
 		"      --refuse            refuse every guest that knocks\n"
-		"      --max N             guests at most (default 4)\n"
+		"      --max N             guests at most (default 4, at most 15: a room of 16 with the host)\n"
 		"    Ends on SIGINT or SIGTERM like a host that stops sharing. On SIGUSR1 it ends like\n"
 		"    one that lost its console and is getting it back, so that the guests wait for it;\n"
 		"    killed (SIGKILL) it just goes silent.\n"
@@ -659,7 +659,7 @@ static int RunHost(const Options &o)
 		std::fflush(stdout);
 	};
 	config.guests_may_sleep = o.guests_may_sleep;
-	config.max_guests = static_cast<size_t>(std::max(1, std::min(o.max_guests, static_cast<int>(kMaxGuests))));
+	config.max_guests = static_cast<size_t>(std::max(1, std::min(o.max_guests, static_cast<int>(kRoomGuests))));
 	if(o.policy == "ask")
 		config.join_policy = JoinPolicy::Ask;
 	else if(o.policy == "watch")

@@ -75,6 +75,18 @@ constexpr size_t kMaxNameLength = 32;
  */
 constexpr size_t kMaxGuests = 16;
 constexpr size_t kMaxGuestsOlderApps = 8;
+/**
+ * A room's size counts the host: 16 people at most with a relay, 8 without one and while an
+ * app before larger rooms is in. So a host lets in one guest fewer, kRoomGuests and
+ * kRoomGuestsDirect. What an app reads (kMaxGuests, kMaxGuestsOlderApps) stays larger, for the
+ * rooms of hosts up to 0.8.0, which let in 16 and 8 guests.
+ */
+constexpr size_t kRoomSize = 16;
+constexpr size_t kRoomSizeDirect = 8;
+constexpr size_t kRoomGuests = kRoomSize - 1;
+constexpr size_t kRoomGuestsDirect = kRoomSizeDirect - 1;
+static_assert(kRoomGuests <= kMaxGuests && kRoomGuestsDirect <= kMaxGuestsOlderApps,
+	"a room must fit what apps read");
 
 /** Upper bound for one Opus frame of a player's microphone. */
 constexpr size_t kMaxVoiceFrameSize = 1000;

@@ -958,7 +958,7 @@ Rectangle {
                         Accessible.name: playersTitle.text
                         from: 2
                         // More with a relay, whose upload carries them
-                        to: (panel.hosting ? (panel.session.coplayMaxGuestsLimit || 8) : 8) + 1
+                        to: (panel.hosting ? (panel.session.coplayMaxGuestsLimit || 7) : 7) + 1
                         value: panel.hosting ? panel.session.coplayMaxGuests + 1 : 2
                         onMoved: (n) => panel.session.coplayMaxGuests = n - 1
                     }

@@ -84,8 +84,8 @@ static std::string CleanName(const std::string &name, uint8_t slot)
 Host::Host(const HostConfig &config_in, const HostCallbacks &callbacks)
 	: config(config_in), callbacks(callbacks), mixer(config_in.mixer)
 {
-	if(config.max_guests > kMaxGuests)
-		config.max_guests = kMaxGuests;
+	if(config.max_guests > kRoomGuests)
+		config.max_guests = kRoomGuests;
 	hello_key = DeriveHelloKey(config.secret);
 	welcome_key = DeriveWelcomeKey(config.secret);
 	mixer.SetSource(InputMixer::kHostSource, PadState(), NowMs());
@@ -734,13 +734,14 @@ Host::Room Host::RoomFor(const HelloPayload &hello, uint8_t &highest)
 		top = std::max(top, entry.second->slot);
 	}
 	size_t limit = config.max_guests;
-	highest = static_cast<uint8_t>(std::min(config.max_guests, kMaxGuests));
+	highest = static_cast<uint8_t>(std::min(config.max_guests, kRoomGuests));
 	if(!big || older_in)
 	{
-		limit = std::min(limit, kMaxGuestsOlderApps);
-		highest = static_cast<uint8_t>(std::min<size_t>(highest, kMaxGuestsOlderApps));
+		// A room of kRoomSizeDirect, the host with them, at places an older app reads
+		limit = std::min(limit, kRoomGuestsDirect);
+		highest = static_cast<uint8_t>(std::min<size_t>(highest, kRoomGuestsDirect));
 		// It would not read who sits there, nor what they say
-		if(!big && (guests.size() >= kMaxGuestsOlderApps || top > kMaxGuestsOlderApps) && config.max_guests > kMaxGuestsOlderApps)
+		if(!big && (guests.size() >= kRoomGuestsDirect || top > kRoomGuestsDirect) && config.max_guests > kRoomGuestsDirect)
 			return Room::TooLargeForItsApp;
 	}
 	return guests.size() < limit ? Room::Fits : Room::Full;
@@ -2195,7 +2196,7 @@ bool Host::GuestsMaySleep()
 void Host::SetMaxGuests(size_t max_guests)
 {
 	std::lock_guard<std::mutex> lock(mutex);
-	config.max_guests = std::max<size_t>(1, std::min(max_guests, kMaxGuests));
+	config.max_guests = std::max<size_t>(1, std::min(max_guests, kRoomGuests));
 }
 
 size_t Host::MaxGuests()
