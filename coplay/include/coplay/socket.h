@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <set>
 #include <string>
@@ -88,6 +89,12 @@ class UdpSocket
 
 		/** Randomly drops outgoing datagrams. For tests and the simulator. */
 		void SetSimulatedLoss(double probability, uint32_t seed = 1);
+		/**
+		 * Holds every outgoing datagram this long before it leaves, as a long way between two
+		 * places does (half the round trip time); 0 sends at once again. What is dropped by
+		 * SetSimulatedLoss is dropped before. For tests and the simulator.
+		 */
+		void SetSimulatedDelay(uint32_t ms);
 
 		/**
 		 * Behaves like a socket behind a router without a forwarded port: what arrives
@@ -112,6 +119,11 @@ class UdpSocket
 #endif
 		void Configure();
 		std::string FilterKey(const Address &a, Filter f) const;
+		/** sendto() itself, with a short wait when the send buffer is full. */
+		bool SendNow(const uint8_t *data, size_t size, const Address &to);
+
+		struct DelayLine;
+		std::unique_ptr<DelayLine> delay_line; // SetSimulatedDelay; null when never used
 
 		Handle handle;
 		Kind kind = Kind::Closed;

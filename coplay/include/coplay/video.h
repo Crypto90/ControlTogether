@@ -56,6 +56,26 @@ class FrameCache
  */
 bool BuildVideoFragment(const FrameCache::Entry &entry, uint32_t frag_index, bool retransmit, std::vector<uint8_t> &payload);
 
+/**
+ * How many parity groups a frame of `frag_count` fragments gets with one parity for every
+ * `group_size` of them. The groups interleave: fragment i is in group i % groups, so a burst
+ * of lost packets hits as many groups as it is long, each once.
+ */
+inline uint32_t VideoParityGroups(uint32_t frag_count, uint32_t group_size)
+{
+	if(frag_count == 0 || group_size == 0)
+		return 0;
+	return (frag_count + group_size - 1) / group_size;
+}
+
+/**
+ * Builds the payload of one VideoParity packet: the frame's VideoFragmentHeader with frag_index
+ * the group and frag_count the frame's fragments, then the number of groups (u16), then the XOR of
+ * the group's fragments, each filled up with zeros to kVideoFragmentSize.
+ * @return false if group is out of range
+ */
+bool BuildVideoParity(const FrameCache::Entry &entry, uint32_t group, uint32_t groups, std::vector<uint8_t> &payload);
+
 struct AssembledFrame
 {
 	uint32_t frame_seq = 0;
@@ -88,7 +108,12 @@ class FrameAssembler
 			uint32_t max_wait_ms = 150;
 			/** While waiting for a key frame, ask for one at most this often. */
 			uint32_t keyframe_interval_ms = 500;
-			size_t max_pending_frames = 64;
+			/**
+			 * A safety bound only: giving up on a frame is max_wait_ms's job (it follows the round
+			 * trip). 64 was about a second at 60 frames a second, as long as the wait for a repair
+			 * from 300 ms away: guests that far gave up on frames whose repair was on its way.
+			 */
+			size_t max_pending_frames = 256;
 		};
 
 		struct Stats
@@ -99,6 +124,8 @@ class FrameAssembler
 			uint64_t frames_dropped = 0;
 			uint64_t nack_fragments = 0;
 			uint64_t keyframe_requests = 0;
+			/** Fragments made again from a VideoParity packet instead of asking for them. */
+			uint64_t parity_recovered = 0;
 		};
 
 		FrameAssembler();
@@ -115,6 +142,16 @@ class FrameAssembler
 
 		/** @return false if the fragment is malformed */
 		bool OnFragment(const VideoFragmentHeader &header, const uint8_t *data, size_t size, uint64_t now_ms);
+		/**
+		 * A VideoParity packet: its header, the number of groups, and the parity itself. With it, one
+		 * missing fragment of the group is made again at once. @return false if it is malformed
+		 */
+		bool OnParity(const VideoFragmentHeader &header, uint16_t groups, const uint8_t *parity, size_t size, uint64_t now_ms);
+		/**
+		 * The share of the picture's fragments that got lost on the way lately, per thousand, before
+		 * anything was sent again or made from parity (what the host needs to know to send parity).
+		 */
+		uint16_t LossPermille() const { return loss_permille; }
 
 		/** Next frame for the decoder, if one is ready. */
 		bool PopReady(AssembledFrame &frame);
@@ -146,10 +183,19 @@ class FrameAssembler
 			uint64_t first_ms = 0;
 			uint64_t last_rx_ms = 0;
 			uint64_t last_nack_ms = 0;
+			/** Parity per group (empty: none came), and how many groups the host made. */
+			std::vector<std::vector<uint8_t>> parity;
+			uint16_t groups = 0;
 
 			bool Complete() const { return received_count == header.frag_count; }
 		};
 
+		/** The frame's entry, made if it is new; end() if what comes for it is of no use any more. */
+		std::map<uint32_t, Pending>::iterator Admit(const VideoFragmentHeader &h, uint64_t now_ms);
+		/** Makes the one fragment of a group that is missing from its parity, if that is all that is missing. */
+		void Repair(Pending &p, uint32_t group);
+		/** Counts what arrived of the picture the first time, for LossPermille(). */
+		void CountForLoss(uint32_t frame_seq, uint16_t frag_count, bool is_new, uint64_t now_ms);
 		void Deliver();
 		void StartWaitingForKey();
 		void CollectNack(uint32_t seq, Pending &p, uint64_t now_ms, std::vector<NackEntry> &nacks);
@@ -172,6 +218,17 @@ class FrameAssembler
 		int only_step = -1;
 		/** When a whole-frame Nack was last sent for a frame of which nothing has arrived. */
 		std::map<uint32_t, uint64_t> missing_nack_ms;
+		// LossPermille(): fragments the host sent the first time, and those that arrived, in a window
+		uint64_t loss_window_ms = 0;
+		uint32_t loss_expected = 0;
+		uint32_t loss_arrived = 0;
+		uint32_t loss_newest_seq = 0;
+		bool loss_have_newest = false;
+		uint32_t loss_average_fragments = 0;
+		uint16_t loss_permille = 0;
+		bool loss_measured = false;
+		/** Whether the last Admit() made the frame's entry. */
+		bool admitted_new = false;
 };
 
 } // namespace coplay

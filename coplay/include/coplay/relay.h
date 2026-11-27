@@ -445,6 +445,11 @@ class Relay
 			uint32_t starved_count = 0;
 			uint64_t starved_since_ms = 0;
 			bool behind_told = false;
+			/**
+			 * Fragments sent to it again out of the cache lately, and how often (key: frame << 16 |
+			 * fragment), with when: asked for a second time, a fragment goes out twice, as the host does.
+			 */
+			std::map<uint64_t, std::pair<uint8_t, uint64_t>> resent;
 		};
 
 		/** The last few seconds of a session's picture, to send again what a guest lost. */

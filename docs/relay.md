@@ -199,7 +199,10 @@ Running a relay for others, such as the project's relay for supporters, is in
   friends that is a few milliseconds; a relay on another continent adds more.
 - **Lost packets.** The relay keeps the last seconds of the picture and sends a
   friend what got lost on the way from the relay itself; what got lost on the way
-  from you to the relay it asks your app for once, for everybody who lacks it.
+  from you to the relay it asks your app for once, for everybody who lacks it. A
+  piece a friend asks for a second time goes out twice (a relay of 0.8.3 or newer).
+  The parity your app sends a friend far away (0.8.3) passes through the relay as
+  it is, so it works with every relay.
 - **Room size.** A room's size counts you: with a relay it holds up to **16
   players**, you and 15 friends; without one it stays at 8 (you and 7 friends),
   which is all an upload at home carries anyway. The **Room size** on the Host page

@@ -23,6 +23,31 @@ static const uint64_t kFastStateWindowMs = 100;
 static const uint32_t kFastStateIntervalMs = 30;
 static const size_t kMaxSeenNonces = 256;
 static const size_t kMaxRetransmitFragmentsPerNack = 256;
+/** A guest that loses this much of the picture on the way (per thousand) gets every repair twice. */
+static const uint16_t kLossyPermille = 30;
+/** How long the host remembers what it sent again, to know when it is asked for the same again. */
+static const uint64_t kResentMemoryMs = 5000;
+
+/**
+ * One parity packet for every so many fragments of a frame, for a guest that loses `permille` of
+ * the picture on the way; 0: none. One parity makes one lost fragment of its group again at once,
+ * which saves a round trip of asking, and every frame after it waits for that too: a frame of 1080p
+ * at 15 Mbit/s is about 28 fragments, so the groups have to be small for most frames to come
+ * through whole. It costs 1/group more upload for that guest only. On from 0.5 %, off again only
+ * below 0.3 %, so that it does not flap.
+ */
+static uint32_t ParityGroupFor(uint16_t permille, uint32_t current)
+{
+	if(permille < 3 || (permille < 5 && current == 0))
+		return 0;
+	if(permille < 15)
+		return 8;
+	if(permille < 30)
+		return 5;
+	if(permille < 60)
+		return 4;
+	return 3;
+}
 /** Live inputs go out at most this often, and at least every kInputsRefreshMs. */
 static const uint32_t kInputsMinIntervalMs = 16;
 static const uint32_t kInputsRefreshMs = 500;
@@ -625,6 +650,7 @@ void Host::HandleHello(const uint8_t *data, size_t size, const PacketHeader &hea
 	if(g->slot == 0)
 		return;
 	g->big_rooms = (hello.abilities & kAbilityBigRooms) != 0;
+	g->video_parity = (hello.abilities & kAbilityVideoParity) != 0;
 	do
 	{
 		RandomBytes(reinterpret_cast<uint8_t *>(&g->conn_id), sizeof(g->conn_id));
@@ -892,11 +918,23 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 				break;
 			// Newer guests add their Twitch login; older ones end here
 			std::string twitch;
+			bool twitch_read = false;
 			if(r.remaining() > 0)
 			{
 				twitch = r.Str8();
+				twitch_read = r.ok();
 				if(!r.ok() || !ValidTwitchLogin(twitch))
 					twitch.clear();
+			}
+			// From 0.8.3 how much of the picture it loses on the way: parity for it, if it can use it
+			if(twitch_read && r.remaining() >= 2)
+			{
+				const uint16_t loss = r.U16();
+				if(r.ok() && loss <= 1000)
+				{
+					g.loss_permille = loss;
+					g.parity_group = g.video_parity && !g.web_peer ? ParityGroupFor(loss, g.parity_group) : 0;
+				}
 			}
 			if(twitch != g.twitch)
 			{
@@ -1168,6 +1206,19 @@ void Host::HandleNack(Guest &g, const uint8_t *payload, size_t size)
 		return;
 	size_t budget = kMaxRetransmitFragmentsPerNack;
 	std::vector<uint8_t> fragment;
+	const uint64_t now_ms = NowMs();
+	// Asked for again: that copy got lost too, and from far away there is time for about two rounds
+	// before the guest gives up on the frame and everybody gets a key frame. The second answer goes
+	// out twice. To a guest that says it loses a lot, every answer goes out twice: it costs only
+	// what is lost, again.
+	const bool lossy = g.loss_permille != 0xffff && g.loss_permille >= kLossyPermille;
+	auto copies = [&](uint32_t frame_seq, uint32_t piece) {
+		Guest::Resent &r = g.resent[(static_cast<uint64_t>(frame_seq) << 16) | piece];
+		if(r.count < 255)
+			r.count++;
+		r.ms = now_ms;
+		return (r.count >= 2 || lossy) ? 2 : 1;
+	};
 	// What it lost, for Auto: a whole frame counts as its fragments where they are known
 	uint32_t asked = 0;
 	for(const NackEntry &e : entries)
@@ -1180,15 +1231,33 @@ void Host::HandleNack(Guest &g, const uint8_t *payload, size_t size)
 		uint32_t count = VideoFragmentCount(entry->data->size());
 		if(e.fragments.empty())
 		{
-			for(uint32_t i = 0; i < count && budget; i++, budget--)
+			const int times = copies(e.frame_seq, 0xffff);
+			for(int t = 0; t < times; t++)
 			{
-				if(BuildVideoFragment(*entry, i, true, fragment))
-					SendToGuest(g, PacketType::Video, fragment);
+				for(uint32_t i = 0; i < count && budget; i++, budget--)
+				{
+					if(BuildVideoFragment(*entry, i, true, fragment))
+						SendToGuest(g, PacketType::Video, fragment);
+				}
 			}
 		}
 		else
 		{
+			// The second copies after all the first ones: a burst that takes one should not take both
+			std::vector<uint16_t> again;
 			for(uint16_t i : e.fragments)
+			{
+				if(!budget)
+					break;
+				budget--;
+				if(BuildVideoFragment(*entry, i, true, fragment))
+				{
+					SendToGuest(g, PacketType::Video, fragment);
+					if(copies(e.frame_seq, i) == 2)
+						again.push_back(i);
+				}
+			}
+			for(uint16_t i : again)
 			{
 				if(!budget)
 					break;
@@ -1201,6 +1270,12 @@ void Host::HandleNack(Guest &g, const uint8_t *payload, size_t size)
 			break;
 	}
 	g.auto_picture.OnNack(asked);
+	// What was sent again a while ago is of no use to remember: its frame is shown or given up
+	if(g.resent.size() > 512)
+	{
+		for(auto it = g.resent.begin(); it != g.resent.end();)
+			it = now_ms - it->second.ms > kResentMemoryMs ? g.resent.erase(it) : std::next(it);
+	}
 }
 
 void Host::UpdateControl(uint64_t now_ms, Deferred &d)
@@ -1714,6 +1789,22 @@ void Host::PushStepVideo(PictureStep step, const uint8_t *data, size_t size, int
 	{
 		if(BuildVideoFragment(e, i, false, fragment))
 			SendToEach(to, PacketType::Video, fragment);
+	}
+	// Then the parity for those who lose some of it on the way, each as much as it needs
+	std::map<uint32_t, std::vector<Guest *>> by_group;
+	for(Guest *g : to)
+	{
+		if(g->parity_group)
+			by_group[g->parity_group].push_back(g);
+	}
+	for(const auto &entry : by_group)
+	{
+		const uint32_t groups = VideoParityGroups(count, entry.first);
+		for(uint32_t group = 0; group < groups; group++)
+		{
+			if(BuildVideoParity(e, group, groups, fragment))
+				SendToEach(entry.second, PacketType::VideoParity, fragment);
+		}
 	}
 }
 
@@ -3322,6 +3413,7 @@ void Host::HandleGateHello(const Gate &gate, uint8_t version, const uint8_t *pay
 		return;
 	}
 	g->big_rooms = (hello.abilities & kAbilityBigRooms) != 0;
+	g->video_parity = (hello.abilities & kAbilityVideoParity) != 0;
 	do
 	{
 		RandomBytes(reinterpret_cast<uint8_t *>(&g->conn_id), sizeof(g->conn_id));

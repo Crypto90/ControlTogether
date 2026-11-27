@@ -490,6 +490,7 @@ Roughly the Remote Play bitrate per guest, plus 0.4 to 2.5 Mbit/s per webcam and
 - **The host on a cable**, to the router and, if possible, the console too. Wi-Fi between host and console is a common reason for a picture that stutters for everybody.
 - **Enough upload:** the host sends the bitrate once to every friend.
 - **The app is more direct than a browser.** A browser's connection slows down whenever packets get lost, so a high bitrate can reach a friend in a browser late or in bursts. With the app, or with a lower bitrate, it is smooth. In a browser: Chrome or Edge, hardware acceleration switched on, the tab in front.
+- **A friend far away** (another country, another continent): the app, not a browser, and both on 0.8.3 or newer: the host then sends that friend parity with the picture, so that what gets lost on the long way is made again without waiting for it. A VPN does not help against loss on the way; a lower bitrate does, because a smaller frame has fewer pieces to lose, and **Auto** in the friend's picture choice moves to the smaller picture by itself when too much gets lost.
 - **Look at the numbers:** **Stats** in the stream menu's dock shows them on the picture, in the app and in a browser alike (in the app also **Settings → Sound & Wi-Fi → Stream statistics while playing**). Packet loss points to the connection; a long queue, old frames and dropped frames to a computer that cannot decode or draw fast enough.
 - **The picture is cut off at the edges?** Stream menu → **Picture** → **Fit**.
 
