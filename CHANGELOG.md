@@ -4,6 +4,11 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
+## 0.9.2
+
+- **Sharing a game on a Windows computer works on more graphics cards.** On some PCs, sharing the screen or a window ended right after **Start**: the window grew for a moment and went back to the Host page. The last step of the picture on the graphics card asked for a kind of texture that some drivers refuse (seen with an AMD Radeon R9 M395X); it now uses one that every card takes, and the game's picture goes straight from the card to its encoder. Thanks to the report in [issue #2](https://github.com/Crypto90/ControlTogether/issues/2).
+- **When sharing cannot start, the app says why.** A card says what went wrong and what to try, with the technical reason below it, instead of going back to the Host page without a word. The same for a game computer that cannot start, and the reason is written to the log too.
+
 ## 0.9.1
 
 - **The page for web browsers is at [play.controltogether.com](https://play.controltogether.com/) now.** The app's invites for web browsers and supporters' room links (`play.controltogether.com/r/yourname`) lead there. [play.gamernova.net](https://play.gamernova.net/) stays, for good: every link of 0.7.0 to 0.9.0, invites and room links alike, keeps working.
