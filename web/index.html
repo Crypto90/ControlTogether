@@ -360,6 +360,9 @@
 -->
 <div id="stage" class="stage" hidden>
   <canvas id="screen" width="1280" height="720"></canvas>
+  <!-- Quality → HQ + spatial: the picture made larger on this device's graphics chip, over the
+       one above (js/upscale.js); it lets every click through to it -->
+  <canvas id="screen-sharp" width="1280" height="720" hidden></canvas>
 
   <!-- From being let in to the first picture, as the app's connecting screen; also while the
        host's console sleeps, with the controller only, and when the connection is lost

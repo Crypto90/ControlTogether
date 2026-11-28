@@ -7,6 +7,7 @@ The section of a version becomes the "What's new" part of its release notes
 ## 0.9.3
 
 - **Friends' controllers on your computer at one click.** When you share a game of your computer, your friends play through controllers the app adds there. On Windows they need a small controller driver: it comes with the app now. The installer offers it (Windows asks once for permission), and so does the Host page with **Set up controllers**, without a download from elsewhere. On Linux the same button allows it with your password, instead of a command to copy into a terminal; the command stays for systems that cannot ask (a Steam Deck in Game Mode). A game computer does the same with `controltogether-host controllers`.
+- **A sharper picture in the browser, if you want it.** The page's stream menu has **Quality** now, where the app has it: **HQ + spatial** makes the picture sharper on your own device where it is shown larger than it comes (AMD FidelityFX Super Resolution, as the app's preset of the same name), for instance a 720p stream on a large screen. It is off by default, each player's own choice, and kept in the browser. In the app it stays the **HQ + spatial** quality preset, also off by default.
 
 ## 0.9.2
 

@@ -53,6 +53,7 @@ import { OLD_PAGE_URL, PAGE_URL } from './servers.js';
 import { VoiceDialog } from './voicedialog.js';
 import { SkinsDialog } from './skinsdialog.js';
 import { VideoPlayer } from './video.js';
+import { Upscaler } from './upscale.js';
 
 const $ = (id) => document.getElementById(id);
 const LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
@@ -86,6 +87,8 @@ const ui = {
   message: $('card-message'),
   stage: $('stage'),
   screen: $('screen'),
+  // HQ + spatial's canvas, over the picture's (upscale.js)
+  screenSharp: $('screen-sharp'),
   connect: $('connect'),
   asleep: $('asleep'),
   notices: $('notices'),
@@ -239,7 +242,7 @@ const cams = new Map(); // slot -> what is collected of that player's webcam
 const camShown = new Map(); // slot -> the pictures on screen, to give their memory back
 let statsLast = { at: 0, bytes: 0, shown: 0, fragments: 0, nacks: 0 };
 let numbers = { mbps: '0.0', fps: 0, loss: 0 };
-const prefs = { volume: 100, voiceVolume: 100, camSize: 1, camOn: false, mode: 'fit', zoom: 0, stats: false, noStreams: false, showCams: true, picture: P.PICTURE_AUTO };
+const prefs = { volume: 100, voiceVolume: 100, camSize: 1, camOn: false, mode: 'fit', zoom: 0, stats: false, noStreams: false, showCams: true, picture: P.PICTURE_AUTO, quality: 'default' };
 
 // ------------------------------------------------------------------ small helpers
 
@@ -1788,6 +1791,7 @@ function makePlayer() {
       if (session) session.requestKeyframe();
     },
     onSize: () => applyPicture(),
+    shownScale,
     // The first picture on the screen: the connecting screen fades into the game
     onShown: () => {
       if (pictureSeen) return;
@@ -1805,7 +1809,8 @@ function makePlayer() {
       }
       notice(text);
     },
-  });
+  }, ui.screenSharp);
+  player.setUpscale(prefs.quality === 'spatial');
   player.setCodec(session.welcome.stream.codec);
 }
 
@@ -1824,7 +1829,7 @@ function setPictureOn(on) {
   applyWant();
   showStageNote();
   syncVoice();
-  if (menu) menu.setPicture(prefs.mode, prefs.zoom, !!document.fullscreenElement, prefs.stats, hasPicture(), VideoPlayer.supported());
+  if (menu) syncPictureMenu();
   if (player) applyPicture();
 }
 
@@ -3004,7 +3009,7 @@ function syncMenu() {
   syncHostPicture();
   syncVoice();
   menu.setSound(prefs.volume, prefs.voiceVolume, Sound.supported());
-  menu.setPicture(prefs.mode, prefs.zoom, !!document.fullscreenElement, prefs.stats, hasPicture(), VideoPlayer.supported());
+  syncPictureMenu();
   syncController();
   menu.setPresets(hudSettings.presets, hudSettings.active);
   menu.setUnread(unread);
@@ -3039,24 +3044,61 @@ function setVoiceVolume(volume) {
 }
 
 /** Fit, zoom or stretch, like the app's renderer does it. */
-function applyPicture() {
+/** Zoom's enlargement of the fitted picture (1 outside Zoom). */
+function zoomScale() {
+  if (prefs.mode !== 'zoom') return 1;
+  if (prefs.zoom >= 0) return 1 + prefs.zoom;
+  // Towards -1 the black bars go: the picture grows until it covers everything
   const c = ui.screen;
-  let fit = 'contain';
-  let scale = 1;
-  if (prefs.mode === 'stretch') fit = 'fill';
-  else if (prefs.mode === 'zoom') {
-    if (prefs.zoom >= 0) scale = 1 + prefs.zoom;
-    else {
-      // Towards -1 the black bars go: the picture grows until it covers everything
-      const W = ui.stage.clientWidth || 1;
-      const H = ui.stage.clientHeight || 1;
-      const sx = W / c.width;
-      const sy = H / c.height;
-      scale = 1 + (Math.max(sx, sy) / Math.min(sx, sy) - 1) * -prefs.zoom;
-    }
+  const W = ui.stage.clientWidth || 1;
+  const H = ui.stage.clientHeight || 1;
+  const sx = W / c.width;
+  const sy = H / c.height;
+  return 1 + (Math.max(sx, sy) / Math.min(sx, sy) - 1) * -prefs.zoom;
+}
+
+function applyPicture() {
+  const fit = prefs.mode === 'stretch' ? 'fill' : 'contain';
+  const scale = zoomScale();
+  // HQ + spatial's canvas lies exactly over the picture's, with the picture's proportions
+  for (const c of [ui.screen, ui.screenSharp]) {
+    if (!c) continue;
+    c.style.objectFit = fit;
+    c.style.transform = scale === 1 ? '' : `scale(${scale})`;
   }
-  c.style.objectFit = fit;
-  c.style.transform = scale === 1 ? '' : `scale(${scale})`;
+}
+
+/**
+ * How many of the screen's pixels one pixel of a w x h picture covers, as applyPicture shows it:
+ * how large HQ + spatial makes it (upscale.js).
+ */
+function shownScale(w, h) {
+  const bw = ui.screen.clientWidth;
+  const bh = ui.screen.clientHeight;
+  if (!bw || !bh || !w || !h) return 1;
+  const fit = prefs.mode === 'stretch' ? Math.max(bw / w, bh / h) : Math.min(bw / w, bh / h);
+  return fit * zoomScale() * (window.devicePixelRatio || 1);
+}
+
+/** Whether this browser can do HQ + spatial (WebGL 2), asked once. */
+let upscaleSupported = null;
+function canUpscale() {
+  if (upscaleSupported === null) upscaleSupported = Upscaler.supported();
+  return upscaleSupported;
+}
+
+/** The dock's picture controls: Fit, Zoom, Stretch, full screen, statistics, Quality. */
+function syncPictureMenu() {
+  menu.setPicture(prefs.mode, prefs.zoom, !!document.fullscreenElement, prefs.stats, hasPicture(), VideoPlayer.supported());
+  menu.setQuality(prefs.quality, canUpscale(), hasPicture() && VideoPlayer.supported());
+}
+
+/** Quality: 'default' (as the browser shows it) or 'spatial' (HQ + spatial), kept in this browser. */
+function setQuality(quality) {
+  prefs.quality = quality === 'spatial' && canUpscale() ? 'spatial' : 'default';
+  remember('psrpt.quality', prefs.quality);
+  if (player) player.setUpscale(prefs.quality === 'spatial');
+  syncPictureMenu();
 }
 
 function setPicture(mode, zoom) {
@@ -3065,7 +3107,7 @@ function setPicture(mode, zoom) {
   remember('psrpt.pictureMode', prefs.mode);
   remember('psrpt.zoom', prefs.zoom);
   applyPicture();
-  menu.setPicture(prefs.mode, prefs.zoom, !!document.fullscreenElement, prefs.stats, hasPicture(), VideoPlayer.supported());
+  syncPictureMenu();
 }
 
 function setTouch(on, auto) {
@@ -3129,6 +3171,8 @@ function start() {
   prefs.zoom = Number(recall('psrpt.zoom', '-1'));
   if (!Number.isFinite(prefs.zoom)) prefs.zoom = -1;
   prefs.stats = recall('psrpt.stats') === '1';
+  // Quality: HQ + spatial only when chosen here (off by default)
+  prefs.quality = recall('psrpt.quality') === 'spatial' ? 'spatial' : 'default';
   prefs.picture = [P.PICTURE_AUTO, P.PICTURE_ORIGINAL, P.PICTURE_SMALLER].includes(Number(recall('psrpt.picture', '0')))
     ? Number(recall('psrpt.picture', '0')) : P.PICTURE_AUTO;
   sound.setGameVolume(prefs.volume / 100);
@@ -3212,6 +3256,7 @@ function start() {
     },
     onVolume: setVolume,
     onPictureMode: (mode) => setPicture(mode, prefs.zoom),
+    onQuality: (quality) => setQuality(quality),
     onHostPicture: (choice) => setHostPicture(choice),
     onZoom: (zoom) => setPicture('zoom', zoom),
     onFullscreen: () => {
@@ -3221,7 +3266,7 @@ function start() {
     onStats: () => {
       prefs.stats = !prefs.stats;
       remember('psrpt.stats', prefs.stats ? '1' : '0');
-      menu.setPicture(prefs.mode, prefs.zoom, !!document.fullscreenElement, prefs.stats, hasPicture(), VideoPlayer.supported());
+      syncPictureMenu();
       showStats();
     },
     onTouch: () => setTouch(!touch.visible, false),
@@ -3755,7 +3800,7 @@ function start() {
     if (mouseTouches()) e.preventDefault();
   });
   document.addEventListener('fullscreenchange', () => {
-    if (menu.open) menu.setPicture(prefs.mode, prefs.zoom, !!document.fullscreenElement, prefs.stats, hasPicture(), VideoPlayer.supported());
+    if (menu.open) syncPictureMenu();
   });
   window.addEventListener('resize', applyPicture);
   window.addEventListener('gamepadconnected', () => {

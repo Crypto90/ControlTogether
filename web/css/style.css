@@ -2806,13 +2806,23 @@ button.pill-link {
   cursor: none;
 }
 
-#screen {
+#screen,
+#screen-sharp {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   object-fit: contain;
   background: #000;
+}
+
+/* HQ + spatial's picture (js/upscale.js): seen, but the clicks, the mouse and touches go to #screen */
+#screen-sharp {
+  pointer-events: none;
+}
+
+#screen-sharp[hidden] {
+  display: none;
 }
 
 /* ---------------------------------------------------------------- a controller on the screen */
@@ -3048,6 +3058,7 @@ button.pill-link {
   }
 
   .stage.touch-on #screen,
+  .stage.touch-on #screen-sharp,
   .stage.touch-on .hud {
     top: env(safe-area-inset-top, 0px);
     bottom: auto;

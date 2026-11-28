@@ -5,8 +5,8 @@
 // the controller and the overlays in a dock along the bottom. A port of the app's
 // gui/src/qml/StreamMenuContent.qml and PlayTogetherBar.qml: the same pieces in the
 // same places, with the same sizes and colours (css/game.css). What a browser cannot
-// do is left out (the console's microphone, the renderer's quality, the host's own
-// parts of the panel); what only a browser has sits in the dock where the app has
+// do is left out (the console's microphone, the renderer's presets but HQ + spatial,
+// the host's own parts of the panel); what only a browser has sits in the dock where the app has
 // those: the controller (controls on the screen, rumble, DualSense, the keyboard),
 // full screen and the numbers of the connection.
 
@@ -18,6 +18,9 @@ import { VERSION } from './version.js';
 import { PICTURE_CHOICES, pictureWords } from './picture.js';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+/** The Quality menu's choices, named as in the app's (StreamMenuContent.qml). */
+const QUALITY_NAMES = { default: 'Default', spatial: 'HQ + spatial' };
 
 /** One colour per place in the session, the same as in the big chat. */
 const SLOT_COLORS = ['#b18cff', '#00f2ff', '#34d399', '#f472b6', '#fbbf24', '#60a5fa', '#fb923c', '#a3e635', '#e879f9'];
@@ -198,6 +201,8 @@ export class StreamMenu {
     this.voice = { voice: false, voiceOn: false, micMuted: false, deafened: false, cam: false, camOn: false, camSize: 1, pictureOff: false, pictureSwitch: false, keyMouse: false, keyMouseOn: false, noStreams: false };
     this.controller = { touch: false, rumble: 3, dualsense: false, dualsenseOn: false, note: '', padKind: 0 };
     this.presets = { names: [], active: 0 };
+    /** The Quality menu: 'default' or 'spatial' (HQ + spatial, upscale.js), and whether this browser can. */
+    this.quality = { value: 'default', supported: true };
     this.hasSound = true;
     this.hideTimer = 0;
     this.recoverTimer = 0;
@@ -450,13 +455,17 @@ export class StreamMenu {
     this.hostPictureGroup.append(this.hostSeg);
     this.hostPictureGroup.hidden = true;
 
-    // The controller, and what is shown on the game picture
+    // Quality, the controller, and what is shown on the game picture: the app's Quality offers
+    // its renderer's presets, a browser Default and HQ + spatial (FSR on this device, upscale.js)
     this.padGroup = el('div', 'mgroup');
+    this.qualityButton = this.dockButton({ text: QUALITY_NAMES.default, chevron: true });
+    this.qualityButton.title = 'Quality';
+    this.qualityButton.addEventListener('click', () => this.openMenu(this.qualityButton, 'above', (m) => this.qualityMenu(m), { kind: 'quality' }));
     this.controllerButton = this.dockButton({ icon: 'gamepad', text: 'Controller', chevron: true });
     this.controllerButton.addEventListener('click', () => this.openMenu(this.controllerButton, 'above', (m) => this.controllerMenu(m), { kind: 'controller' }));
     this.overlaysButton = this.dockButton({ icon: 'layers', text: 'Overlays', chevron: true });
     this.overlaysButton.addEventListener('click', () => this.openMenu(this.overlaysButton, 'above', (m) => this.overlaysMenu(m), { kind: 'overlays' }));
-    this.padGroup.append(this.controllerButton, this.overlaysButton);
+    this.padGroup.append(this.qualityButton, this.controllerButton, this.overlaysButton);
 
     // How the stream is shown on this screen
     this.moreGroup = el('div', 'mgroup');
@@ -1021,6 +1030,30 @@ export class StreamMenu {
     this.entry(m, { icon: 'keyboard', text: 'Keyboard & mouse…', onClick: () => this.h.onKeys() });
   }
 
+  /** Quality: as the browser shows the picture, or HQ + spatial. */
+  qualityMenu(m) {
+    const { value, supported } = this.quality;
+    this.entry(m, { text: QUALITY_NAMES.default, radio: true, chosen: value !== 'spatial', onClick: () => this.h.onQuality('default') });
+    if (supported) {
+      this.entry(m, { text: QUALITY_NAMES.spatial, radio: true, chosen: value === 'spatial', onClick: () => this.h.onQuality('spatial') });
+    }
+    this.menuLine(m);
+    m.append(el('div', 'mmenu-note', supported
+      ? 'HQ + spatial makes the picture sharper where it is shown larger than it comes (AMD FidelityFX Super Resolution, on this device\'s graphics chip). It costs a little power. Off by default.'
+      : 'HQ + spatial needs WebGL 2, which this browser does not have.'));
+  }
+
+  /**
+   * The Quality button: what is chosen, and whether this browser shows the picture at all.
+   * @param {'default'|'spatial'} value
+   */
+  setQuality(value, supported, hasPicture) {
+    this.quality = { value: supported && value === 'spatial' ? 'spatial' : 'default', supported };
+    this.qualityButton.hidden = !hasPicture;
+    this.qualityButton.label.textContent = QUALITY_NAMES[this.quality.value];
+    this.layoutSoon();
+  }
+
   /** What is shown on the game picture: the saved arrangements, arranging, the options. */
   overlaysMenu(m) {
     const { names, active } = this.presets;
@@ -1032,7 +1065,7 @@ export class StreamMenu {
     this.entry(m, { icon: 'sliders', text: 'Options…', onClick: () => this.h.onOptions() });
     // What a guest finds beside this in the app's dock, and a browser cannot do
     this.menuLine(m);
-    m.append(el('div', 'mmenu-note', 'Going live, stream scenes and alerts, and the picture\'s quality and display settings are in the app only.'));
+    m.append(el('div', 'mmenu-note', 'Going live, stream scenes and alerts, the other quality presets and the display settings are in the app only.'));
   }
 
   // ------------------------------------------------------------ the chat

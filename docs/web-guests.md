@@ -90,8 +90,8 @@ click or a key press; the speakers are chosen in the browser or the system, not
 on the page, and microphones and cameras have names in its lists only once the
 browser was allowed one of them; a controller is read only while the page is in
 front, and a DualSense's haptics become rumble; going live, stream scenes and
-alerts, and the picture's quality and display settings are the app's only (the
-stream menu's **Overlays** list says so); and nothing that needs the app to host.
+alerts, the renderer's other quality presets and the display settings are the
+app's only (the stream menu's **Overlays** list says so); and nothing that needs the app to host.
 
 ## On the game picture: the app's own
 
@@ -134,7 +134,10 @@ app, piece by piece, from the app's own sources:
   (the "On your game picture" part of `settings/OverlaysPage.qml`, which the
   stream menu's Overlays › Options… opens in `StreamSettingsWindow.qml`).
 
-What differs, on purpose: the menu has no quality of the renderer and no
+What differs, on purpose: the menu's **Quality** has two of the app's presets,
+**Default** (the browser's own scaling) and **HQ + spatial** (AMD FidelityFX
+Super Resolution 1 on the device's graphics chip, WebGL 2, `js/upscale.js`, off by
+default, only where the picture is shown larger than it comes); it has no
 microphone of the console (the console's microphone a guest does not have in
 the app either). Its **Controller** list has two lines more than the app's:
 **Controls on the screen** and **DualSense…**, which only a browser needs.

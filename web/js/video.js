@@ -5,6 +5,7 @@
 // browser's own decoder (WebCodecs) and drawn onto a canvas.
 
 import { CODEC_H264, CODEC_H265, CODEC_H265_HDR, MAX_VIDEO_FRAME_SIZE, VIDEO_FRAGMENT_SIZE, VIDEO_KEY, VIDEO_RECOVERED, frameStep } from './proto.js';
+import { Upscaler, upscaleSize } from './upscale.js';
 
 /**
  * Puts fragments back together and hands out frames strictly in order. A
@@ -447,11 +448,18 @@ export function depthAverage(current, depth) {
 export class VideoPlayer {
   /**
    * @param {HTMLCanvasElement} canvas
-   * @param {{onNeedKeyframe: function(): void, onSize: function(number, number): void, onError: function(string): void, onShown: (function(): void)|undefined}} handlers
+   * @param {{onNeedKeyframe: function(): void, onSize: function(number, number): void, onError: function(string): void, onShown: (function(): void)|undefined, shownScale: (function(number, number): number)|undefined}} handlers
    *   onShown: a picture is on the screen (each one; the connecting screen waits for the first)
+   *   shownScale: how many of the screen's pixels one pixel of a picture of that size covers, as
+   *   it is shown now (for HQ + spatial)
+   * @param {HTMLCanvasElement|null} sharpCanvas over `canvas`, for HQ + spatial (setUpscale())
    */
-  constructor(canvas, handlers) {
+  constructor(canvas, handlers, sharpCanvas = null) {
     this.canvas = canvas;
+    // HQ + spatial (upscale.js): a canvas of its own over the plain one, shown while it draws
+    this.sharpCanvas = sharpCanvas;
+    this.upscaler = null;
+    this.upscaleOn = false;
     // Made at the first frame, once the canvas has the picture's size (see draw())
     this.ctx = null;
     this.handlers = handlers;
@@ -594,13 +602,29 @@ export class VideoPlayer {
     // said: what is seen when the canvas is shown at the page's starting 1280x720 while the
     // picture is drawn at 1920x1080. The context is also made only now, at the picture's
     // size, so that it never starts at another one.
-    if (!this.ctx) this.ctx = this.canvas.getContext('2d', { alpha: false });
-    this.ctx.drawImage(frame, 0, 0, w, h);
+    // HQ + spatial: larger on the graphics chip, where the picture is shown larger than it comes.
+    // The plain canvas keeps the picture's size, for the page's Fit, Zoom and Stretch
+    const sharp = this.upscaleOn && this.upscaler && this.handlers.shownScale
+      ? upscaleSize(w, h, this.handlers.shownScale(w, h), this.upscaler.maxSide) : null;
+    if (sharp && this.upscaler.draw(frame, sharp.width, sharp.height)) {
+      this.sharpCanvas.hidden = false;
+    } else {
+      if (this.sharpCanvas) this.sharpCanvas.hidden = true;
+      if (!this.ctx) this.ctx = this.canvas.getContext('2d', { alpha: false });
+      this.ctx.drawImage(frame, 0, 0, w, h);
+    }
     const decoded = this.decodedAt.get(frame);
     if (decoded !== undefined) this.frameAgeMs = performance.now() - decoded;
     frame.close();
     this.stats.shown++;
     if (this.handlers.onShown) this.handlers.onShown();
+  }
+
+  /** HQ + spatial on or off (each player's own choice, off by default). */
+  setUpscale(on) {
+    this.upscaleOn = !!on && !!this.sharpCanvas;
+    if (this.upscaleOn && !this.upscaler) this.upscaler = new Upscaler(this.sharpCanvas);
+    if (!this.upscaleOn && this.sharpCanvas) this.sharpCanvas.hidden = true;
   }
 
   onDecoderError(e) {
@@ -629,6 +653,7 @@ export class VideoPlayer {
 
   close() {
     this.closeDecoder();
+    if (this.sharpCanvas) this.sharpCanvas.hidden = true;
     if (this.rafId) cancelAnimationFrame(this.rafId);
     this.rafId = 0;
     for (const frame of this.pacer.clear()) frame.close();
