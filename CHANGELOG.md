@@ -4,6 +4,10 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
+## 0.9.3
+
+- **Friends' controllers on your computer at one click.** When you share a game of your computer, your friends play through controllers the app adds there. On Windows they need a small controller driver: it comes with the app now. The installer offers it (Windows asks once for permission), and so does the Host page with **Set up controllers**, without a download from elsewhere. On Linux the same button allows it with your password, instead of a command to copy into a terminal; the command stays for systems that cannot ask (a Steam Deck in Game Mode). A game computer does the same with `controltogether-host controllers`.
+
 ## 0.9.2
 
 - **Sharing a game on a Windows computer works on more graphics cards.** On some PCs, sharing the screen or a window ended right after **Start**: the window grew for a moment and went back to the Host page. The last step of the picture on the graphics card asked for a kind of texture that some drivers refuse (seen with an AMD Radeon R9 M395X); it now uses one that every card takes, and the game's picture goes straight from the card to its encoder. Thanks to the report in [issue #2](https://github.com/Crypto90/ControlTogether/issues/2).

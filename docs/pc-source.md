@@ -59,8 +59,8 @@ app's own sound.
 
 | System | How | Notes |
 | :--- | :--- | :--- |
-| Windows | **ViGEmBus**, virtual Xbox 360 (or DualShock 4) controllers | A small driver, installed once with administrator rights; the app offers it when it is missing. The project is archived since 2023 but works on Windows 10 and 11 and is widely used (Steam Input, DS4Windows). Rumble from the game goes back to the guests. |
-| Linux | uinput, a virtual Xbox-style controller | Built into the kernel; needs access to `/dev/uinput` (a udev rule the app explains). Rumble through force feedback. |
+| Windows | **ViGEmBus**, virtual Xbox 360 (or DualShock 4) controllers | A small driver, which comes with the app (its own signed setup, in `drivers/`): the installer offers it, and the Host page sets it up at one click when it is missing (Windows asks once for permission). The project is archived since 2023 but works on Windows 10 and 11 and is widely used (Steam Input, DS4Windows). Rumble from the game goes back to the guests. |
+| Linux | uinput, a virtual Xbox-style controller | Built into the kernel; needs access to `/dev/uinput`: a udev rule the Host page puts in place at one click (pkexec asks for the password), or the command it shows. Rumble through force feedback. |
 | macOS | none for games | Apple allows virtual game controllers only with a special driver permission. A Mac can share picture and sound, and the host plays with their own controller or keyboard; guests can watch, or play through keyboard keys later. |
 
 ### 5. A new way to play: each their own controller
@@ -130,7 +130,8 @@ and Mac.
   small.
 - Upload: like today, every guest gets their own stream from the host.
 - ViGEmBus gets no more updates. There is no alternative without a driver that Microsoft signs for
-  us, so the app uses it and says where it comes from.
+  us, so the app brings its last release (1.22.0, its SHA-256 checked when the app is built) and
+  names it in the credits.
 - Tests need a real Windows PC with a graphics card and a controller; the Wine check here only shows
   that the app starts.
 
@@ -147,7 +148,8 @@ and Mac.
 ## Decided (2026-11-22)
 
 1. Windows first.
-2. ViGEmBus is needed for guests to play; the app says so and links it when it is missing.
+2. ViGEmBus is needed for guests to play; the app says so and links it when it is missing. (Since
+   0.9.3 it comes with the app and is set up at one click, user 2026-11-28.)
 3. Each their own controller is in phase 1.
 4. Only the game's sound (a shared screen: everything but this app); the whole computer's sound
    may come later as an option.

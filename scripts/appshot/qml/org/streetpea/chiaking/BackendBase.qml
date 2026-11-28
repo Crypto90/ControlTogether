@@ -64,7 +64,8 @@ QtObject {
     function cardDevices() { return []; }
     function pcUnsupported() { return ""; }
     function pcPadsProblem() { return ""; }
-    function pcDriverUrl() { return ""; }
+    function pcCanSetUpControllers() { return false; }
+    function pcSetUpControllers() { return undefined; }
     function pcFixCommand() { return ""; }
     function pcCopyFixCommand() { return undefined; }
     function pcPermission() { return ""; }
@@ -125,6 +126,8 @@ QtObject {
     signal windowTypeUpdated(var a0)
     signal error(var a0, var a1)
     signal sessionError(var a0, var a1, var a2)
+    signal sessionStartFailed(var a0, var a1, var a2)
+    signal pcControllersSetUp(var a0, var a1)
     signal overlayStateChanged()
     signal updateChanged()
     signal updateFound(var a0)

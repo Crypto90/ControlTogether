@@ -51,6 +51,13 @@ DialogView {
     property var pcTarget: null
     /** Why friends could only watch (no controller driver); empty if they can play. */
     property string pcPadsProblem: ""
+    /** Set up controllers (Chiaki.pcSetUpControllers): one click where the system can ask for permission. */
+    readonly property bool pcCanSetUp: Chiaki.pcCanSetUpControllers()
+    property bool pcSettingUp: false
+    /** What came of it, when it was not simply done. */
+    property string pcSetUpNote: ""
+    /** Its one click did not work: the command is shown after all (Linux). */
+    property bool pcSetUpFailed: false
     /** A permission the system wants first (macOS: Screen Recording); empty if none. */
     property string pcPermission: ""
     /** Why friends' mouse and keyboard cannot reach the game (macOS: Accessibility); empty if they can. */
@@ -444,6 +451,21 @@ DialogView {
 
     Item {
         // Keyboard and controller: whatever gets the focus is scrolled into view
+        Connections {
+            target: Chiaki
+            function onPcControllersSetUp(result, why) {
+                if (!dialog.pcSettingUp)
+                    return;
+                dialog.pcSettingUp = false;
+                // 0 done, 1 restart first, 2 cancelled, 3 failed (QmlBackend::pcControllersSetUp)
+                dialog.pcSetUpFailed = result === 3;
+                dialog.pcSetUpNote = result === 1 ? qsTr("Set up. Restart the computer, then your friends' controllers work.")
+                    : result === 2 ? qsTr("Not set up: the question was answered with no.")
+                    : result === 3 ? why : "";
+                dialog.pcPadsProblem = Chiaki.pcPadsProblem();
+            }
+        }
+
         Connections {
             target: dialog.Window.window
             function onActiveFocusItemChanged() {
@@ -868,10 +890,19 @@ DialogView {
                                             text: dialog.pcPadsProblem
                                         }
 
-                                        // Linux: the one command that lets the app add controllers
                                         Label {
                                             Layout.fillWidth: true
-                                            visible: text !== ""
+                                            visible: !!dialog.pcSetUpNote
+                                            wrapMode: Text.WordWrap
+                                            color: C.Theme.textSoft
+                                            font.pixelSize: 13
+                                            text: dialog.pcSetUpNote
+                                        }
+
+                                        // Linux, where the one click cannot ask: the one command that lets the app add controllers
+                                        Label {
+                                            Layout.fillWidth: true
+                                            visible: text !== "" && (!dialog.pcCanSetUp || dialog.pcSetUpFailed)
                                             text: Chiaki.pcFixCommand()
                                             wrapMode: Text.WrapAnywhere
                                             color: C.Theme.textSoft
@@ -881,24 +912,32 @@ DialogView {
 
                                         RowLayout {
                                             spacing: 8
-                                            visible: Chiaki.pcDriverUrl() !== "" || Chiaki.pcFixCommand() !== ""
+                                            visible: dialog.pcCanSetUp || Chiaki.pcFixCommand() !== ""
 
+                                            // Windows: the driver's setup that comes with the app (Windows asks for
+                                            // permission); Linux: the rule, through pkexec (asks for the password)
                                             C.PillButton {
                                                 kind: "primary"
-                                                visible: Chiaki.pcDriverUrl() !== ""
-                                                text: qsTr("Get ViGEmBus")
-                                                onClicked: Qt.openUrlExternally(Chiaki.pcDriverUrl())
+                                                visible: dialog.pcCanSetUp
+                                                enabled: !dialog.pcSettingUp
+                                                text: dialog.pcSettingUp ? qsTr("Setting up…") : qsTr("Set up controllers")
+                                                onClicked: {
+                                                    dialog.pcSettingUp = true;
+                                                    dialog.pcSetUpNote = "";
+                                                    Chiaki.pcSetUpControllers();
+                                                }
                                             }
 
                                             C.PillButton {
-                                                kind: "primary"
-                                                visible: Chiaki.pcFixCommand() !== ""
+                                                kind: dialog.pcCanSetUp ? "ghost" : "primary"
+                                                visible: Chiaki.pcFixCommand() !== "" && (!dialog.pcCanSetUp || dialog.pcSetUpFailed)
                                                 text: qsTr("Copy the command")
                                                 onClicked: Chiaki.pcCopyFixCommand()
                                             }
 
                                             C.PillButton {
                                                 kind: "ghost"
+                                                visible: !dialog.pcSettingUp
                                                 text: qsTr("Check again")
                                                 onClicked: dialog.pcPadsProblem = Chiaki.pcPadsProblem()
                                             }

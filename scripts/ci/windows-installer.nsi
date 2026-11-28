@@ -13,6 +13,13 @@
 ; which it could not under "Program Files". The uninstaller it leaves in the folder is carried
 ; over by the app on every such update.
 ;
+; One thing needs the administrator once, and only if it is chosen: the controller driver friends
+; play through (ViGEmBus' own signed setup, in drivers/ of the app's folder; gui/src/virtualpads.cpp).
+; Windows asks whether it may change the computer, the rest goes without windows. It is offered
+; only while the driver is missing, and never without the pages (/S: the app's update and the
+; build's test); the Host page sets it up later at one click as well. The uninstaller leaves it:
+; other programs may use it, and it has its own entry in the list of installed apps.
+;
 ; The app's folder is the app's alone: an update, a newer installer and the uninstaller each
 ; replace or remove it as a whole. So the installer only takes a folder that is new, empty, or
 ; already holds the app.
@@ -32,6 +39,8 @@ RequestExecutionLevel user
 !define OLD "PSRemotePlayTogether"
 !define EXE "PSRemotePlayTogether.exe"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${OLD}"
+; The controller driver's service, there once it is installed
+!define DRIVER_KEY "SYSTEM\CurrentControlSet\Services\ViGEmBus"
 
 !ifndef VERSION
   !error "say which version: -DVERSION=1.2.3"
@@ -63,6 +72,7 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 
 !include "MUI2.nsh"
 !include "FileFunc.nsh"
+!include "Sections.nsh"
 
 !ifdef ICON
   !define MUI_ICON "${ICON}"
@@ -70,7 +80,7 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !endif
 !define MUI_ABORTWARNING
 
-!define MUI_WELCOMEPAGE_TEXT "This puts ${APP} ${VERSION} on this computer, for you alone: no administrator is needed, and the app can update itself later.$\r$\n$\r$\nClose ${APP} first if it is running."
+!define MUI_WELCOMEPAGE_TEXT "This puts ${APP} ${VERSION} on this computer, for you alone, and the app can update itself later.$\r$\n$\r$\nClose ${APP} first if it is running."
 !insertmacro MUI_PAGE_WELCOME
 
 ; The licence says what one may do with the app and its source code. Nobody has to agree to it to use the app.
@@ -79,6 +89,13 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !define MUI_LICENSEPAGE_BUTTON "$(^NextBtn)"
 ; (paths on the computer that builds this are written with /: makensis runs on Linux here)
 !insertmacro MUI_PAGE_LICENSE "${SOURCE}/LICENSE.txt"
+
+; Only while the controller driver is missing
+!define MUI_PAGE_CUSTOMFUNCTION_PRE ComponentsPre
+!define MUI_COMPONENTSPAGE_TEXT_TOP "So that friends can play a game of this computer, each on their own controller, ${APP} needs a small controller driver. Windows asks once whether it may add it. You can also set it up later, on the Host page."
+!define MUI_COMPONENTSPAGE_TEXT_COMPLIST "What to set up:"
+!define MUI_COMPONENTSPAGE_NODESC
+!insertmacro MUI_PAGE_COMPONENTS
 
 !define MUI_DIRECTORYPAGE_TEXT_TOP "${APP} needs a folder of its own: a new one, an empty one, or the one it is already in. The folder is replaced as a whole when the app updates."
 !insertmacro MUI_PAGE_DIRECTORY
@@ -146,9 +163,19 @@ Function .onVerifyInstDir
     Abort
 FunctionEnd
 
+; $R7 is 1 when the controller driver is not on this computer (uses $R6 too)
+Function DriverMissing
+  StrCpy $R7 0
+  ClearErrors
+  ReadRegStr $R6 HKLM "${DRIVER_KEY}" "ImagePath"
+  IfErrors 0 +2
+    StrCpy $R7 1
+FunctionEnd
+
 ; ---------------------------------------------------------------- installing
 
-Section "Install"
+Section "${APP}" SecApp
+  SectionIn RO
   Call FolderIsOurs
   StrCmp $R9 1 folder_ok
     ; Reached only without the pages (/S with /D=): there the page could not say no
@@ -204,6 +231,35 @@ Section "Install"
   StrCmp $0 "" +2
     Exec '"$INSTDIR\psrpt-host.exe" run'
 SectionEnd
+
+Section "Controllers for friends (Windows asks once)" SecPads
+  IfSilent pads_done
+  Call DriverMissing
+  StrCmp $R7 1 0 pads_done
+  FindFirst $R0 $R1 "$INSTDIR\drivers\ViGEmBus_*.exe"
+  StrCmp $R1 "" pads_close
+  DetailPrint "Setting up the controllers for friends (Windows asks for permission)..."
+  ; Its own setup without its windows, and without restarting by itself (as VirtualPads::SetUp)
+  ExecShellWait "runas" "$INSTDIR\drivers\$R1" "/exenoui /qn /norestart" SW_HIDE
+  Call DriverMissing
+  StrCmp $R7 1 0 pads_set
+    DetailPrint "The controllers are not set up. The Host page offers it again when you share this computer."
+    Goto pads_close
+  pads_set:
+    DetailPrint "The controllers for friends are set up."
+  pads_close:
+  FindClose $R0
+  pads_done:
+SectionEnd
+
+; The page with the controllers only while the driver is missing
+Function ComponentsPre
+  Call DriverMissing
+  StrCmp $R7 1 pre_show
+    !insertmacro UnselectSection ${SecPads}
+    Abort
+  pre_show:
+FunctionEnd
 
 ; ---------------------------------------------------------------- removing
 

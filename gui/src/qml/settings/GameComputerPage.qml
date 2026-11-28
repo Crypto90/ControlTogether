@@ -22,6 +22,31 @@ C.SettingsPage {
 
     Component.onCompleted: if (page.thisPc) page.thisPc.refresh()
 
+    // Set up controllers (Chiaki.pcSetUpControllers): while the system asks, and what came of it
+    property bool settingUp: false
+    property string setUpNote: ""
+    /** Its one click did not work, so the command is shown after all (Linux). */
+    property bool setUpFailed: false
+    readonly property bool padsMissing: !page.status.controllersOnMac && (page.status.controllers || "").length > 0
+    readonly property bool showCommand: page.padsMissing && (page.status.controllersFix || "").length > 0
+        && (!page.status.controllersSetUp || page.setUpFailed)
+
+    Connections {
+        target: Chiaki
+        function onPcControllersSetUp(result, why) {
+            if (!page.settingUp)
+                return;
+            page.settingUp = false;
+            // 0 done, 1 restart first, 2 cancelled, 3 failed (QmlBackend::pcControllersSetUp)
+            page.setUpFailed = result === 3;
+            page.setUpNote = result === 1 ? qsTr("Set up. Restart the computer, then the players' controllers work.")
+                : result === 2 ? qsTr("Not set up: the question was answered with no.")
+                : result === 3 ? why : "";
+            if (page.thisPc)
+                page.thisPc.refresh();
+        }
+    }
+
     /** For a link to another page: the settings window does it (SettingsView.openPage). */
     function openPage(key, rowTitle, byKeys) {
         for (let p = page.parent; p; p = p.parent) {
@@ -106,16 +131,22 @@ C.SettingsPage {
             keywords: qsTr("controllers vigembus uinput driver players")
             textMinimum: 200
 
+            // Windows: the driver's setup that comes with the app; Linux: the rule, asking for the password
             C.PillButton {
-                visible: !page.status.controllersOnMac && (page.status.controllersDriver || "").length > 0 && (page.status.controllers || "").length > 0
+                visible: page.padsMissing && !!page.status.controllersSetUp
+                enabled: !page.settingUp
                 small: true
-                iconName: "download"
-                text: qsTr("Get the driver")
-                onClicked: Qt.openUrlExternally(page.status.controllersDriver)
+                iconName: "gamepad"
+                text: page.settingUp ? qsTr("Setting up…") : qsTr("Set up")
+                onClicked: {
+                    page.settingUp = true;
+                    page.setUpNote = "";
+                    Chiaki.pcSetUpControllers();
+                }
             }
 
             C.PillButton {
-                visible: !page.status.controllersOnMac && (page.status.controllersFix || "").length > 0 && (page.status.controllers || "").length > 0
+                visible: page.showCommand
                 small: true
                 iconName: "copy"
                 text: qsTr("Copy the command")
@@ -124,7 +155,15 @@ C.SettingsPage {
         }
 
         C.SettingsRow {
-            visible: !page.status.controllersOnMac && (page.status.controllersFix || "").length > 0 && (page.status.controllers || "").length > 0
+            visible: !!page.setUpNote
+            sub: true
+            title: page.setUpFailed ? qsTr("Not set up") : qsTr("Controllers")
+            subtitle: page.setUpNote
+            textMinimum: 200
+        }
+
+        C.SettingsRow {
+            visible: page.showCommand
             sub: true
             title: qsTr("To allow them")
             subtitle: qsTr("Run this once in a terminal: %1").arg(page.status.controllersFix || "")

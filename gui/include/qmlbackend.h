@@ -271,7 +271,11 @@ public:
     Q_INVOKABLE QString pcUnsupported() const;
     /** Why friends cannot play a game on this computer (no controller driver); empty if they can. */
     Q_INVOKABLE QString pcPadsProblem() const;
-    Q_INVOKABLE QString pcDriverUrl() const;
+    /** Whether "Set up controllers" can do it at one click here (VirtualPads::CanSetUp()). */
+    Q_INVOKABLE bool pcCanSetUpControllers() const;
+    /** Sets up what friends' controllers need, with the system's permission (VirtualPads::SetUp()):
+     *  pcControllersSetUp says how it went. */
+    Q_INVOKABLE void pcSetUpControllers();
     /** Linux: the command that lets the app add controllers; empty elsewhere. */
     Q_INVOKABLE QString pcFixCommand() const;
     Q_INVOKABLE void pcCopyFixCommand() const;
@@ -425,6 +429,9 @@ signals:
     /** A session ended by mistake while it was still starting, before its stream view was on the
      *  screen to say so (sharing this computer, a game computer): said on a card instead. */
     void sessionStartFailed(const QString &title, const QString &text, const QString &detail);
+    /** pcSetUpControllers() is done: result 0 done, 1 restart the computer first, 2 cancelled,
+     *  3 failed; `why` says what went wrong. */
+    void pcControllersSetUp(int result, const QString &why);
     void coplayJoiningChanged();
     void overlayStateChanged();
     void updateChanged();

@@ -30,8 +30,8 @@ through gamernova.net. Like the rest of the project it is open source (AGPLv3) a
 | System | Picture and sound | Controllers for the players |
 | :--- | :--- | :--- |
 | **Steam Deck / SteamOS** (Game Mode and Desktop Mode) | Game Mode: the game screen straight from gamescope, without asking. Desktop Mode: the system's screen sharing asks once which screen, then remembers. | Xbox controllers through the kernel's uinput: SteamOS allows it for the user at the Deck. |
-| **Linux** with PipeWire | The system's screen sharing (xdg-desktop-portal) asks once on that computer's screen, then remembers. | uinput; `controltogether-host status` shows the one command that allows it, if it is not allowed yet. |
-| **Windows 10 2004+ / 11** | Windows Graphics Capture, the graphics card's encoder. | The free [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases/latest) driver, installed once. |
+| **Linux** with PipeWire | The system's screen sharing (xdg-desktop-portal) asks once on that computer's screen, then remembers. | uinput; `controltogether-host controllers` allows it (it asks for the password through pkexec), or `controltogether-host status` shows the one command that does. |
+| **Windows 10 2004+ / 11** | Windows Graphics Capture, the graphics card's encoder. | A small controller driver ([ViGEmBus](https://github.com/nefarius/ViGEmBus), BSD-3-Clause), which comes with the app: the installer sets it up, or `controltogether-host controllers` (Windows asks once for permission). |
 | **macOS 13+** | ScreenCaptureKit: allow `psrpt-host` (its program file, named as before 0.9.0) once under **Privacy & Security → Screen & System Audio Recording**. | None: macOS lets programs add game controllers only with a permission Apple gives out itself. On a Mac game computer everybody watches; somebody at the Mac can play with its own controller or keyboard. |
 
 The app on your other computer is the normal ControlTogether, version 0.8.0 or newer,
@@ -114,9 +114,9 @@ file can go.
 
 (Or, with the zip, `psrpt-host.exe install` in the app's folder.) It starts with your Windows
 login from now on, as an entry under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
-When Windows' firewall asks, allow it on **private networks**. Install
-[ViGEmBus](https://github.com/nefarius/ViGEmBus/releases/latest) once so that the players'
-controllers reach the games. Updates of the app stop it and start it again by themselves.
+When Windows' firewall asks, allow it on **private networks**. The players' controllers need a
+small controller driver, which comes with the app: the installer offers it, and
+`psrpt-host.exe controllers` sets it up later (Windows asks once for permission). Updates of the app stop it and start it again by themselves.
 
 **macOS:** in Terminal (the program file is `psrpt-host`, its name before 0.9.0):
 
@@ -242,6 +242,7 @@ only, it does not matter: every connected controller plays player 1 in most of t
 | `controltogether-host set updates on` / `off` | whether its own AppImage updates itself (on unless switched off; [Updates](#updates)) |
 | `controltogether-host update` | looks for a newer version now and puts it in place (its own AppImage only); the service starts anew as it once nobody plays |
 | `controltogether-host targets` | the windows and screens it can share |
+| `controltogether-host controllers` | sets up what the players' controllers need, with the system's permission: the controller driver that comes with the app on Windows, the uinput rule through pkexec on Linux |
 | `controltogether-host run [--verbose]` | the service itself in this window (what install starts); `--verbose` logs what each player presses |
 
 From the app's AppImage, every command is `ControlTogether-….AppImage controltogether-host COMMAND`;
@@ -295,8 +296,8 @@ those links). To forget the paired apps too, delete its settings folder (above).
 - **Black picture:** a game in exclusive fullscreen or protected video can stay black on
   Windows (use borderless or windowed). On a Mac, allow Screen Recording for `psrpt-host`. On
   Linux desktop, somebody has to answer the system's question on its screen once.
-- **Friends cannot play:** `controltogether-host status` says why (no ViGEmBus on Windows, no uinput
-  access on Linux, a Mac). The app says it too when the session starts.
+- **Friends cannot play:** `controltogether-host status` says why (no controller driver on Windows, no
+  uinput access on Linux, a Mac); `controltogether-host controllers` sets it up. The app says it too when the session starts.
 - **You are player 2:** see [Player order](#player-order-on-a-steam-deck-and-with-a-controller-at-the-game-computer).
 - **Some anti-cheat systems** refuse virtual controllers.
 

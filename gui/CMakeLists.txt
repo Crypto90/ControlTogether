@@ -261,7 +261,8 @@ if(WIN32)
 		message(WARNING "FFmpeg has no libavfilter: sharing a game on this computer is off")
 	endif()
 	# Windows, the program's name and its sound
-	target_link_libraries(psrpt-pc PUBLIC dwmapi ole32 version)
+	# (shell32: the controller driver's setup, run with administrator rights)
+	target_link_libraries(psrpt-pc PUBLIC dwmapi ole32 version shell32)
 	# The players' controllers as Xbox 360 controllers of the ViGEmBus driver: ViGEmClient
 	# (MIT), the library that talks to it, at a fixed commit (the project is archived)
 	include(FetchContent)

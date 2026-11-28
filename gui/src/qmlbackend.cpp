@@ -2344,9 +2344,26 @@ QString QmlBackend::pcPadsProblem() const
     return VirtualPads::Problem();
 }
 
-QString QmlBackend::pcDriverUrl() const
+bool QmlBackend::pcCanSetUpControllers() const
 {
-    return VirtualPads::DriverUrl();
+    return VirtualPads::CanSetUp();
+}
+
+void QmlBackend::pcSetUpControllers()
+{
+    // The system's question belongs to the app's window (Windows brings it to the front with it)
+    const quintptr win = window ? static_cast<quintptr>(window->winId()) : 0;
+    auto watcher = new QFutureWatcher<QPair<int, QString>>(this);
+    connect(watcher, &QFutureWatcher<QPair<int, QString>>::finished, this, [this, watcher]() {
+        const QPair<int, QString> r = watcher->result();
+        watcher->deleteLater();
+        emit pcControllersSetUp(r.first, r.second);
+    });
+    watcher->setFuture(QtConcurrent::run([win]() {
+        QString why;
+        const VirtualPads::SetUpResult r = VirtualPads::SetUp(win, &why);
+        return qMakePair(static_cast<int>(r), why);
+    }));
 }
 
 QString QmlBackend::pcFixCommand() const

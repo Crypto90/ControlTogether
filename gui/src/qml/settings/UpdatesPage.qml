@@ -935,10 +935,14 @@ C.SettingsPage {
                     Repeater {
                         model: [
                             { title: qsTr("Built on chiaki-ng"), text: qsTr("by Street Pea, version %1").arg(Chiaki.chiakiVersion) },
-                            { title: qsTr("Fork of Chiaki"), text: qsTr("by Florian Markl, at version 2.1.1") },
+                            { title: qsTr("Fork of Chiaki"), text: qsTr("by Florian Markl, at version 2.1.1") }
+                        ].concat(Qt.platform.os === "windows" ? [
+                            // The driver's setup comes with the app (drivers/, with its licence)
+                            { title: qsTr("Controllers for friends"), text: qsTr("ViGEmBus by Nefarius Software Solutions e.U., under the BSD 3-Clause License (drivers\\ViGEmBus-LICENSE.txt in the app's folder).") }
+                        ] : []).concat([
                             { title: qsTr("License"), text: qsTr("This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public License version 3 as published by the Free Software Foundation.")
                                   + "\n\n" + qsTr("This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.") }
-                        ]
+                        ])
 
                         ColumnLayout {
                             id: credit

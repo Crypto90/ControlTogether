@@ -3,13 +3,20 @@
 #include "virtualpads.h"
 
 #include <QCoreApplication>
+#include <QDir>
+#include <QProcess>
+#include <QStandardPaths>
+#include <QThread>
 
 #include <algorithm>
 #include <atomic>
 
 #if PSRPT_VIGEM
 #include <windows.h>
+#include <shellapi.h>
+#include <objbase.h>
 #include <ViGEm/Client.h>
+#include <string>
 #endif
 
 #if defined(__linux__)
@@ -40,24 +47,158 @@ bool VirtualPads::Built()
 #endif
 }
 
-QString VirtualPads::DriverUrl()
+QString VirtualPads::DriverSetup()
 {
-#if defined(_WIN32)
-	return QStringLiteral("https://github.com/nefarius/ViGEmBus/releases/latest");
+#if PSRPT_VIGEM
+	// Put there by scripts/ci/build-windows.sh: ViGEmBus' own setup, signed by its makers, as
+	// released (its name says its version)
+	const QDir drivers(QCoreApplication::applicationDirPath() + QStringLiteral("/drivers"));
+	const QStringList found = drivers.entryList({ QStringLiteral("ViGEmBus_*.exe") }, QDir::Files, QDir::Name);
+	return found.isEmpty() ? QString() : QDir::toNativeSeparators(drivers.filePath(found.last()));
 #else
 	return QString();
 #endif
 }
 
+#if PSRPT_UINPUT
+// The rule Steam's controller support installs too: the person at the computer may add input devices
+static const char *const kUinputRule = "KERNEL==\"uinput\", SUBSYSTEM==\"misc\", OPTIONS+=\"static_node=uinput\", TAG+=\"uaccess\"";
+// (the file keeps the name of before 0.9.0: a second one would do the same)
+static const char *const kUinputRuleFile = "/etc/udev/rules.d/60-psremoteplaytogether-uinput.rules";
+#endif
+
 QString VirtualPads::FixCommand()
 {
 #if PSRPT_UINPUT
-	// The rule Steam's controller support installs too: the person at the computer may add input devices
-	return QStringLiteral("echo 'KERNEL==\"uinput\", SUBSYSTEM==\"misc\", OPTIONS+=\"static_node=uinput\", TAG+=\"uaccess\"' "
-		"| sudo tee /etc/udev/rules.d/60-psremoteplaytogether-uinput.rules && sudo modprobe uinput "
-		"&& sudo udevadm control --reload-rules && sudo udevadm trigger");
+	return QStringLiteral("echo '%1' | sudo tee %2 && sudo modprobe uinput "
+		"&& sudo udevadm control --reload-rules && sudo udevadm trigger")
+		.arg(QLatin1String(kUinputRule), QLatin1String(kUinputRuleFile));
 #else
 	return QString();
+#endif
+}
+
+#if PSRPT_UINPUT
+static QString Pkexec()
+{
+	return QStandardPaths::findExecutable(QStringLiteral("pkexec"));
+}
+#endif
+
+bool VirtualPads::CanSetUp()
+{
+#if PSRPT_VIGEM
+	return !DriverSetup().isEmpty();
+#elif PSRPT_UINPUT
+	return !Pkexec().isEmpty();
+#else
+	return false;
+#endif
+}
+
+VirtualPads::SetUpResult VirtualPads::SetUp(quintptr window, QString *why)
+{
+	QString unused;
+	QString &out = why ? *why : unused;
+	out.clear();
+#if PSRPT_VIGEM
+	const QString setup = DriverSetup();
+	if(setup.isEmpty())
+	{
+		out = QCoreApplication::translate("VirtualPads", "The controller driver's setup is missing from the app's folder. Install the app again.");
+		return SetUpResult::Failed;
+	}
+	// The shell's "run as administrator" wants COM on the thread that asks
+	const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+	const std::wstring file = setup.toStdWString();
+	// Its own setup (Advanced Installer) without its windows, and without restarting by itself:
+	// Windows' question whether it may change this computer is the one thing the person sees
+	const std::wstring args = L"/exenoui /qn /norestart";
+	SHELLEXECUTEINFOW info = {};
+	info.cbSize = sizeof(info);
+	info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+	info.hwnd = reinterpret_cast<HWND>(window);
+	info.lpVerb = L"runas";
+	info.lpFile = file.c_str();
+	info.lpParameters = args.c_str();
+	info.nShow = SW_HIDE;
+	const bool started = ShellExecuteExW(&info);
+	const DWORD start_error = started ? 0 : GetLastError();
+	if(SUCCEEDED(com))
+		CoUninitialize();
+	if(!started)
+	{
+		if(start_error == ERROR_CANCELLED)
+			return SetUpResult::Cancelled;
+		out = QCoreApplication::translate("VirtualPads", "The controller driver's setup did not start (error %1).").arg(start_error);
+		return SetUpResult::Failed;
+	}
+	DWORD code = 0;
+	if(info.hProcess)
+	{
+		WaitForSingleObject(info.hProcess, INFINITE);
+		GetExitCodeProcess(info.hProcess, &code);
+		CloseHandle(info.hProcess);
+	}
+	// What Windows Installer says: 1602 the person cancelled, 3010 and 1641 restart first
+	if(code == 1602)
+		return SetUpResult::Cancelled;
+	// Asked again: the driver may answer at once, or only after a restart
+	if(Problem().isEmpty())
+		return SetUpResult::Done;
+	if(code == 3010 || code == 1641)
+		return SetUpResult::Restart;
+	if(code != 0)
+	{
+		out = QCoreApplication::translate("VirtualPads", "The controller driver's setup ended with error %1.").arg(code);
+		return SetUpResult::Failed;
+	}
+	// Set up, but not answering yet: a moment later it does, or after a restart
+	QThread::msleep(1500);
+	return Problem().isEmpty() ? SetUpResult::Done : SetUpResult::Restart;
+#elif PSRPT_UINPUT
+	const QString pkexec = Pkexec();
+	if(pkexec.isEmpty())
+	{
+		out = QCoreApplication::translate("VirtualPads", "This system has no pkexec to ask for the password. Run the command below in a terminal instead.");
+		return SetUpResult::Failed;
+	}
+	// FixCommand() as root, in one go: one question for the password
+	const QString script = QStringLiteral("printf '%s\\n' '%1' > %2 && modprobe uinput && udevadm control --reload-rules && udevadm trigger")
+		.arg(QLatin1String(kUinputRule), QLatin1String(kUinputRuleFile));
+	QProcess process;
+	process.setProcessChannelMode(QProcess::MergedChannels);
+	process.start(pkexec, { QStringLiteral("/bin/sh"), QStringLiteral("-c"), script });
+	if(!process.waitForStarted(10000))
+	{
+		out = QCoreApplication::translate("VirtualPads", "pkexec did not start. Run the command below in a terminal instead.");
+		return SetUpResult::Failed;
+	}
+	// As long as the person takes to type the password
+	process.waitForFinished(-1);
+	const int code = process.exitStatus() == QProcess::NormalExit ? process.exitCode() : -1;
+	const QString said = QString::fromLocal8Bit(process.readAll()).trimmed();
+	// pkexec: 126 the question was dismissed, 127 not allowed (or no one to ask, as in a Steam Deck's Game Mode)
+	if(code == 126)
+		return SetUpResult::Cancelled;
+	if(code != 0)
+	{
+		out = said.isEmpty()
+			? QCoreApplication::translate("VirtualPads", "It did not work (pkexec ended with %1). Run the command below in a terminal instead.").arg(code)
+			: QCoreApplication::translate("VirtualPads", "It did not work: %1. Run the command below in a terminal instead.").arg(said.section(QLatin1Char('\n'), -1));
+		return SetUpResult::Failed;
+	}
+	// The rule gives the person at the computer the device a moment later
+	for(int i = 0; i < 10 && !Problem().isEmpty(); i++)
+		QThread::msleep(300);
+	if(Problem().isEmpty())
+		return SetUpResult::Done;
+	out = QCoreApplication::translate("VirtualPads", "Allowed, but the controllers cannot be added yet. Log out and in again, or restart the computer.");
+	return SetUpResult::Failed;
+#else
+	Q_UNUSED(window);
+	out = Problem();
+	return SetUpResult::Failed;
 #endif
 }
 
@@ -334,10 +475,10 @@ QString VirtualPads::Problem()
 	if(VIGEM_SUCCESS(err))
 		return QString();
 	if(err == VIGEM_ERROR_BUS_NOT_FOUND)
-		return QCoreApplication::translate("VirtualPads", "Your friends play through game controllers on this computer, which need the free ViGEmBus driver. Install it once (it asks for administrator rights), then share again.");
+		return QCoreApplication::translate("VirtualPads", "Your friends play through game controllers on this computer, which need a small controller driver. Set it up once (Windows asks for permission), then share again.");
 	if(err == VIGEM_ERROR_BUS_VERSION_MISMATCH)
-		return QCoreApplication::translate("VirtualPads", "The ViGEmBus driver on this computer is too old. Install the newest one, then share again.");
-	return QCoreApplication::translate("VirtualPads", "The ViGEmBus driver does not answer (error 0x%1). Restarting the computer may help.")
+		return QCoreApplication::translate("VirtualPads", "The controller driver on this computer is too old. Set up the new one (Windows asks for permission), then share again.");
+	return QCoreApplication::translate("VirtualPads", "The controller driver does not answer (error 0x%1). Restarting the computer may help.")
 		.arg(static_cast<unsigned>(err), 8, 16, QLatin1Char('0'));
 #elif PSRPT_UINPUT
 	const int fd = open("/dev/uinput", O_RDWR | O_NONBLOCK | O_CLOEXEC);
@@ -347,8 +488,8 @@ QString VirtualPads::Problem()
 		return QString();
 	}
 	if(errno == ENOENT || errno == ENODEV)
-		return QCoreApplication::translate("VirtualPads", "Your friends play through game controllers on this computer, which need the kernel's uinput. Run the command below once (it asks for your password), then share again.");
-	return QCoreApplication::translate("VirtualPads", "Your friends play through game controllers on this computer, which this app may not add yet. Run the command below once (it asks for your password; Steam's controller support sets up the same), then share again.");
+		return QCoreApplication::translate("VirtualPads", "Your friends play through game controllers on this computer, which need the kernel's uinput. Allow it once (it asks for your password), then share again.");
+	return QCoreApplication::translate("VirtualPads", "Your friends play through game controllers on this computer, which this app may not add yet. Allow it once (it asks for your password; Steam's controller support sets up the same), then share again.");
 #elif defined(__APPLE__)
 	return QCoreApplication::translate("VirtualPads", "On a Mac your friends watch: macOS lets apps add game controllers only with a permission Apple gives out itself. You play on your own controller or keyboard.");
 #else

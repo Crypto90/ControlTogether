@@ -5,7 +5,8 @@
 
 // Game controllers on this computer that the players' controllers drive, for a game on
 // the host's computer (docs/pc-source.md): Xbox 360 controllers, which games, Steam and the
-// Xbox app all take. On Windows through the ViGEmBus driver, on Linux through the kernel's
+// Xbox app all take. On Windows through the ViGEmBus driver (BSD-3-Clause, by Nefarius
+// Software Solutions), whose signed setup comes with the app; on Linux through the kernel's
 // uinput; macOS has none for apps (friends watch there).
 
 #include <coplay/protocol.h>
@@ -27,10 +28,34 @@ class VirtualPads
 
 		/** Whether this build has virtual controllers on this system at all. */
 		static bool Built();
-		/** Where the driver comes from, for the Host page; empty where there is none to get. */
-		static QString DriverUrl();
+		/**
+		 * Windows: the driver's own setup, which comes with the app (drivers/ in its folder; the
+		 * installer runs it too); empty elsewhere, or when it is not there.
+		 */
+		static QString DriverSetup();
 		/** Linux: the command that lets this app add controllers (a udev rule); empty elsewhere. */
 		static QString FixCommand();
+
+		/** How SetUp() went. */
+		enum class SetUpResult
+		{
+			Done,        ///< Controllers can be added now
+			Restart,     ///< The system wants a restart first (an older driver was replaced)
+			Cancelled,   ///< The person said no to the system's question
+			Failed       ///< It did not work: the text says why
+		};
+		/**
+		 * Whether SetUp() can do it here at one click: Windows with the driver's setup in the
+		 * app's folder, Linux with pkexec (which asks for the password).
+		 */
+		static bool CanSetUp();
+		/**
+		 * Sets up what the players' controllers need, with the system's permission: on Windows the
+		 * driver's setup (Windows asks whether it may change this computer), on Linux the udev rule of
+		 * FixCommand() through pkexec (asks for the password). Waits until it is done, so not on the
+		 * UI thread. `window` is the window the system's question belongs to (Windows; may be 0).
+		 */
+		static SetUpResult SetUp(quintptr window, QString *why);
 
 		/**
 		 * Windows: whether this XInput slot (0..3) is one of this app's controllers right now, so

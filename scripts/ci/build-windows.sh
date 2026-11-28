@@ -47,6 +47,10 @@ python3 scripts/ci/deploy-windows.py \
 	--qml-dir gui/src/qml \
 	--out "dist/$PACKAGE"
 cp COPYING "dist/$PACKAGE/LICENSE.txt"
+# The controller driver's setup (scripts/ci/setup-windows-cross.sh), with its licence
+mkdir -p "dist/$PACKAGE/drivers"
+cp "$PSRPT_WIN_ROOT"/drivers/ViGEmBus_*.exe "dist/$PACKAGE/drivers/"
+cp scripts/ci/vigembus-LICENSE.txt "dist/$PACKAGE/drivers/ViGEmBus-LICENSE.txt"
 
 if command -v wine >/dev/null; then
 	echo "== Running the Windows binaries with wine"

@@ -24,6 +24,12 @@ AQT_VERSION=3.3.0
 # Same FFmpeg and NVIDIA header versions as scripts/build-ffmpeg-windows.sh
 FFMPEG_TAG=n9.0.2
 NV_CODEC_TAG=n13.1.15.0
+# The controller driver friends play through (gui/src/virtualpads.cpp): ViGEmBus' own setup as its
+# makers released and signed it (BSD-3-Clause; the project is archived, this is its last release).
+# It goes into the app's folder; the installer and the app's "Set up controllers" run it.
+VIGEMBUS_VERSION=1.22.0
+VIGEMBUS_FILE="ViGEmBus_${VIGEMBUS_VERSION}_x64_x86_arm64.exe"
+VIGEMBUS_SHA256=89220a7865076b342892f98865f3499fb7c4cfd673159e89d352c360fd014c6a
 # Extra Qt modules beyond qtbase, qtdeclarative and qtsvg
 QT_MODULES="${PSRPT_QT_MODULES-qtmultimedia}"
 
@@ -175,6 +181,17 @@ if [ ! -f "$ROOT/ffmpeg/lib/pkgconfig/libavfilter.pc" ]; then
 	)
 	rm -rf "$WORK"
 fi
+
+### The controller driver's setup ###########################################
+if [ ! -f "$ROOT/drivers/$VIGEMBUS_FILE" ]; then
+	echo "== ViGEmBus $VIGEMBUS_VERSION (its setup)"
+	mkdir -p "$ROOT/drivers"
+	download "https://github.com/nefarius/ViGEmBus/releases/download/v${VIGEMBUS_VERSION}/${VIGEMBUS_FILE}" "/tmp/${VIGEMBUS_FILE}"
+	mv "/tmp/${VIGEMBUS_FILE}" "$ROOT/drivers/${VIGEMBUS_FILE}"
+fi
+# Every time, the cached one too: what goes to people is exactly the file of that release
+echo "${VIGEMBUS_SHA256}  $ROOT/drivers/${VIGEMBUS_FILE}" | sha256sum -c - \
+	|| { rm -f "$ROOT/drivers/${VIGEMBUS_FILE}"; echo "error: the controller driver's setup is not the one of ViGEmBus ${VIGEMBUS_VERSION}" >&2; exit 1; }
 
 du -sh "$ROOT"/* 2>/dev/null || true
 echo "== Windows cross-build environment ready in $ROOT"

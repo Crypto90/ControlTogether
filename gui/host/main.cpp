@@ -64,6 +64,7 @@ const char kUsage[] =
 	"  controltogether-host set updates on|off  whether its own download updates itself (on)\n"
 	"  controltogether-host update            look for a newer version now and put it in place\n"
 	"  controltogether-host targets           the windows and screens it can share\n"
+	"  controltogether-host controllers       set up what the players' controllers need (asks for permission)\n"
 	"  controltogether-host run [--verbose]   the service itself, in this window (what install starts)\n"
 	"\n"
 	"More: https://github.com/Crypto90/ControlTogether/blob/main/docs/game-computer.md\n";
@@ -235,7 +236,8 @@ int StatusJson(HostStore &store)
 #else
 	o[QStringLiteral("controllers")] = VirtualPads::Problem();
 	o[QStringLiteral("controllersFix")] = VirtualPads::FixCommand();
-	o[QStringLiteral("controllersDriver")] = VirtualPads::DriverUrl();
+	// Whether "controltogether-host controllers" (and the app's own button) can set them up at one click
+	o[QStringLiteral("controllersSetUp")] = VirtualPads::CanSetUp();
 #endif
 	o[QStringLiteral("dir")] = store.Dir();
 	std::fputs(QJsonDocument(o).toJson(QJsonDocument::Compact).constData(), stdout);
@@ -272,12 +274,55 @@ int Status(HostStore &store)
 	const QString pads = VirtualPads::Problem();
 #endif
 	Out(QStringLiteral("Controllers for the players: %1").arg(pads.isEmpty() ? QStringLiteral("possible") : pads));
+	if(!pads.isEmpty() && VirtualPads::CanSetUp())
+		Out(QStringLiteral("  To set them up: controltogether-host controllers"));
 	if(!pads.isEmpty() && !VirtualPads::FixCommand().isEmpty())
-		Out(QStringLiteral("  To allow them: %1").arg(VirtualPads::FixCommand()));
-	if(!pads.isEmpty() && !VirtualPads::DriverUrl().isEmpty())
-		Out(QStringLiteral("  The driver: %1").arg(VirtualPads::DriverUrl()));
+		Out(QStringLiteral("  %1 %2").arg(VirtualPads::CanSetUp() ? QStringLiteral("Or in a terminal:") : QStringLiteral("To allow them:"),
+			VirtualPads::FixCommand()));
 	Out(QStringLiteral("Settings and paired apps: %1").arg(store.Dir()));
 	return 0;
+}
+
+/** controltogether-host controllers: what the app's "Set up controllers" does, from here. */
+int Controllers()
+{
+#ifdef __APPLE__
+	Err(QStringLiteral("None on a Mac: macOS lets programs add game controllers only with a permission Apple gives out itself. The players watch."));
+	return 1;
+#else
+	if(VirtualPads::Problem().isEmpty())
+	{
+		Out(QStringLiteral("Controllers for the players: possible already."));
+		return 0;
+	}
+	if(!VirtualPads::CanSetUp())
+	{
+		Err(VirtualPads::Problem());
+		if(!VirtualPads::FixCommand().isEmpty())
+			Err(QStringLiteral("In a terminal: %1").arg(VirtualPads::FixCommand()));
+		return 1;
+	}
+	Out(QStringLiteral("Setting up the controllers: the system asks for permission..."));
+	QString why;
+	switch(VirtualPads::SetUp(0, &why))
+	{
+		case VirtualPads::SetUpResult::Done:
+			Out(QStringLiteral("Done: the players' controllers can be added now."));
+			return 0;
+		case VirtualPads::SetUpResult::Restart:
+			Out(QStringLiteral("Set up. Restart the computer, then the players' controllers work."));
+			return 0;
+		case VirtualPads::SetUpResult::Cancelled:
+			Err(QStringLiteral("Not set up: the question was answered with no."));
+			return 1;
+		case VirtualPads::SetUpResult::Failed:
+			break;
+	}
+	Err(why.isEmpty() ? VirtualPads::Problem() : why);
+	if(!VirtualPads::FixCommand().isEmpty())
+		Err(QStringLiteral("In a terminal: %1").arg(VirtualPads::FixCommand()));
+	return 1;
+#endif
 }
 
 int Set(HostStore &store, const QStringList &args)
@@ -425,6 +470,8 @@ int main(int argc, char *argv[])
 		return Set(store, args);
 	if(command == QLatin1String("targets"))
 		return Targets();
+	if(command == QLatin1String("controllers"))
+		return Controllers();
 	if(command == QLatin1String("update"))
 		return Update(store);
 	if(command == QLatin1String("install") && args.contains(QStringLiteral("--print")))
