@@ -274,6 +274,8 @@ class QmlSettings : public QObject
 	Q_PROPERTY(int placeboDownscaler READ placeboDownscaler WRITE setPlaceboDownscaler NOTIFY placeboDownscalerChanged)
 	Q_PROPERTY(int placeboPlaneDownscaler READ placeboPlaneDownscaler WRITE setPlaceboPlaneDownscaler NOTIFY placeboPlaneDownscalerChanged)
 	Q_PROPERTY(int placeboFrameMixer READ placeboFrameMixer WRITE setPlaceboFrameMixer NOTIFY placeboFrameMixerChanged)
+	/** Smoother motion: 0 off, 1 blend neighbouring pictures, 2 make pictures in between (SmoothMotion). */
+	Q_PROPERTY(int smoothMotion READ smoothMotion WRITE setSmoothMotion NOTIFY placeboFrameMixerChanged)
 	Q_PROPERTY(bool directFrameMapping READ directFrameMapping WRITE setDirectFrameMapping NOTIFY directFrameMappingChanged)
 	Q_PROPERTY(bool placeboDeinterlaceEnabled READ placeboDeinterlaceEnabled WRITE setPlaceboDeinterlaceEnabled NOTIFY placeboDeinterlaceEnabledChanged)
 	Q_PROPERTY(int placeboDeinterlacePreset READ placeboDeinterlacePreset WRITE setPlaceboDeinterlacePreset NOTIFY placeboDeinterlacePresetChanged)
@@ -540,6 +542,8 @@ public:
     void setPlaceboPlaneDownscaler(int downscaler);
 
     int placeboFrameMixer() const;
+    int smoothMotion() const;
+    void setSmoothMotion(int mode);
     bool directFrameMapping() const;
     void setDirectFrameMapping(bool enabled);
     void setPlaceboFrameMixer(int mixer);

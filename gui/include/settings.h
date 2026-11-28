@@ -112,6 +112,17 @@ enum class PlaceboDownscaler {
 	Lanczos
 };
 
+/**
+ * Smoother motion (Settings > Picture, docs/frame-generation.md): every picture as it comes, neighbouring
+ * pictures blended (libplacebo's frame mixer), or pictures in between made here (FrameGen). Both need
+ * the frame queue (not direct frame mapping).
+ */
+enum class SmoothMotion {
+	Off = 0,
+	Blend = 1,
+	Generate = 2
+};
+
 enum class PlaceboFrameMixer {
 	None,
 	Oversample,
@@ -866,6 +877,15 @@ class Settings : public QObject
 		void SetPlaceboPlaneDownscaler(PlaceboDownscaler downscaler);
 
 		PlaceboFrameMixer GetPlaceboFrameMixer() const;
+		/** Not set yet: Blend where a frame mixer was chosen before there was this choice, else Off. */
+		SmoothMotion GetSmoothMotion() const
+		{
+			const QVariant v = settings.value("settings/smooth_motion");
+			if (!v.isValid())
+				return GetPlaceboFrameMixer() == PlaceboFrameMixer::None ? SmoothMotion::Off : SmoothMotion::Blend;
+			return static_cast<SmoothMotion>(qBound(0, v.toInt(), 2));
+		}
+		void SetSmoothMotion(SmoothMotion m) { settings.setValue("settings/smooth_motion", static_cast<int>(m)); }
 		bool GetDirectFrameMapping() const { return settings.value("settings/direct_frame_mapping", true).toBool(); }
 		void SetDirectFrameMapping(bool enabled) { settings.setValue("settings/direct_frame_mapping", enabled); }
 		void SetPlaceboFrameMixer(PlaceboFrameMixer frame_mixer);

@@ -438,20 +438,51 @@ C.SettingsPage {
                     }
                 }
 
+                // Smoother motion (docs/frame-generation.md): blending neighbouring pictures, or pictures in
+                // between made on this computer. Both need the frame queue: choosing one switches to it
                 C.SettingsRow {
-                    enabled: !Chiaki.settings.directFrameMapping
+                    id: smoothRow
+                    readonly property int mode: Chiaki.settings.directFrameMapping ? 0 : (Chiaki.settings.smoothMotion || 0)
+                    title: qsTr("Smoother motion")
+                    subtitle: mode === 2
+                              ? (Chiaki.settings.rendererBackend === 0
+                                 ? qsTr("Makes pictures in between, so a game at 30 frames a second moves like one at 60. Adds about half a picture of delay: best for slower games and watching. Only on this computer.")
+                                 : qsTr("Pictures in between need the Vulkan renderer (above): with OpenGL, neighbouring pictures are blended instead."))
+                              : mode === 1
+                                ? qsTr("Blends neighbouring pictures: softer motion, almost no delay.")
+                                : qsTr("Every picture as it comes.")
+                    keywords: qsTr("frame generation interpolation blend mixer 60 fps smooth motion")
+                    textMinimum: 120
+
+                    C.Segmented {
+                        Accessible.name: qsTr("Smoother motion")
+                        model: [qsTr("Off"), qsTr("Blend pictures"), qsTr("Generate pictures (preview)")]
+                        currentIndex: smoothRow.mode
+                        onActivated: (index) => {
+                            if (index > 0 && Chiaki.settings.directFrameMapping)
+                                page.changeAndRestart(() => {
+                                    Chiaki.settings.smoothMotion = index;
+                                    Chiaki.settings.directFrameMapping = false;
+                                });
+                            else
+                                Chiaki.settings.smoothMotion = index;
+                        }
+                    }
+                }
+
+                C.SettingsRow {
+                    visible: smoothRow.mode === 1
                     sub: true
-                    title: qsTr("Frame mixer")
-                    subtitle: qsTr("Only with the frame queue.")
-                    keywords: qsTr("blend oversample hermite linear cubic interpolation")
+                    title: qsTr("Blend with")
+                    keywords: qsTr("blend oversample hermite linear cubic interpolation frame mixer")
                     textMinimum: 120
 
                     C.Dropdown {
-                        Accessible.name: qsTr("Frame mixer")
-                        // Chiaki.settings.placeboFrameMixer: None, Oversample, Hermite, Linear, Cubic
-                        model: [qsTr("None"), qsTr("Oversample"), qsTr("Hermite"), qsTr("Linear"), qsTr("Cubic")]
-                        currentIndex: Chiaki.settings.directFrameMapping ? 0 : Chiaki.settings.placeboFrameMixer
-                        onActivated: (index) => Chiaki.settings.placeboFrameMixer = index
+                        Accessible.name: qsTr("Blend with")
+                        // Chiaki.settings.placeboFrameMixer: None, Oversample, Hermite, Linear, Cubic (None is Off above)
+                        model: [qsTr("Oversample"), qsTr("Hermite"), qsTr("Linear"), qsTr("Cubic")]
+                        currentIndex: Math.max(0, Chiaki.settings.placeboFrameMixer - 1)
+                        onActivated: (index) => Chiaki.settings.placeboFrameMixer = index + 1
                     }
                 }
             }

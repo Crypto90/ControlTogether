@@ -1,4 +1,5 @@
 #include "qmlmainwindow.h"
+#include "framegen.h"
 #include "pcsource.h"
 #include "qmlbackend.h"
 #include "qmlsvgprovider.h"
@@ -215,6 +216,7 @@ public:
         packetLossRow = makeRow(tr("Packet loss"), packetLossValue);
         droppedFramesRow = makeRow(tr("Frames dropped"), droppedFramesValue);
         lostFramesRow = makeRow(tr("Frames lost"), lostFramesValue);
+        madeRow = makeRow(tr("Made in between"), madeValue);
 
         outer->addWidget(panel, 0, Qt::AlignRight | Qt::AlignVCenter);
 
@@ -296,6 +298,11 @@ public:
         queueDepthValue->setText(QString::number(owner ? owner->queueDepthAverage() : 0.0, 'f', 1));
         pendingRow->setVisible(true);
         pendingAgeValue->setText(tr("%1 ms").arg((owner ? owner->pendingFrameAge() : 0.0) * 1000.0, 0, 'f', 0));
+        // Smoother motion: the pictures made in between a second (docs/frame-generation.md)
+        const int made = owner ? owner->framesMadeInBetween() : -1;
+        madeRow->setVisible(made >= 0);
+        if (made >= 0)
+            madeValue->setText(tr("%1 a second").arg(made));
 
         // Losses in the app's colours: green while there are none, amber for some, red for many
         packetLossRow->setVisible(hasSession);
@@ -358,12 +365,14 @@ private:
     QWidget *packetLossRow = nullptr;
     QWidget *droppedFramesRow = nullptr;
     QWidget *lostFramesRow = nullptr;
+    QWidget *madeRow = nullptr;
     QLabel *bitrateValue = nullptr;
     QLabel *queueDepthValue = nullptr;
     QLabel *pendingAgeValue = nullptr;
     QLabel *packetLossValue = nullptr;
     QLabel *droppedFramesValue = nullptr;
     QLabel *lostFramesValue = nullptr;
+    QLabel *madeValue = nullptr;
 };
 
 class DeferredPresentPacerThread final : public QThread
@@ -2811,6 +2820,7 @@ QmlMainWindow::~QmlMainWindow()
     }
     pl_cache_destroy(&placebo_cache);
     pl_queue_destroy(&placebo_queue);
+    destroyFrameGen();
     pl_renderer_destroy(&placebo_renderer);
     // User shader hooks hold a reference to the GPU (their descriptors destroy
     // buffers/textures via p->gpu), so they must be released before the GPU is.
@@ -3100,9 +3110,19 @@ static const struct pl_filter_config *frame_mixer_config(Settings *settings)
     if (!settings)
         return pl_find_filter_config("oversample", PL_FILTER_FRAME_MIXING);
 
+    switch (settings->GetSmoothMotion()) {
+    case SmoothMotion::Off:
+        return nullptr;
+    case SmoothMotion::Generate:
+        // Pictures in between (renderFrameGen()): the queue keeps the two around each refresh and paces
+        // the refreshes, as for blending; where they cannot be made, this blends them instead
+        return pl_find_filter_config("linear", PL_FILTER_FRAME_MIXING);
+    case SmoothMotion::Blend:
+        break;
+    }
     switch (settings->GetPlaceboFrameMixer()) {
     case PlaceboFrameMixer::None:
-        return nullptr;
+        return pl_find_filter_config("oversample", PL_FILTER_FRAME_MIXING);
     case PlaceboFrameMixer::Oversample:
         return pl_find_filter_config("oversample", PL_FILTER_FRAME_MIXING);
     case PlaceboFrameMixer::Hermite:
@@ -4841,7 +4861,10 @@ int QmlMainWindow::effectiveQueueDepthLimit() const
             depth_limit = v;
     }
 
-    // Always use low-latency queue depth regardless of frame mixer mode.
+    // Always use low-latency queue depth regardless of frame mixer mode; pictures in between keep the
+    // next picture too (the one being shown, the one before it until it is passed, the next)
+    if (frame_gen_on.loadRelaxed() != 0)
+        depth_limit = qMax(depth_limit, 3);
     return qMax(depth_limit, 2);
 }
 
@@ -6669,6 +6692,13 @@ void QmlMainWindow::handleVulkanRendererFallback(const QString &title, const QSt
 
 void QmlMainWindow::render()
 {
+    frame_gen_draws.fetchAndAddRelaxed(1); // every draw, for the smoother motion's log line
+    frame_gen_on.storeRelaxed(frameGenWanted() ? 1 : 0);
+    struct DrawTime {
+        QAtomicInteger<qint64> &sum;
+        const qint64 begin = static_cast<qint64>(chiaki_time_now_monotonic_us());
+        ~DrawTime() { sum.fetchAndAddRelaxed(static_cast<qint64>(chiaki_time_now_monotonic_us()) - begin); }
+    } draw_time{ frame_gen_draw_us };
     Q_ASSERT(QThread::currentThread() == render_thread);
     if (vulkan_device_lost.loadAcquire() != 0) {
         QMutexLocker locker(&render_schedule_mutex);
@@ -6989,6 +7019,10 @@ void QmlMainWindow::render()
     qparams.pts = playback_started
         ? (double)(ts_pre_update - ts_start) / 1000000.0 + vsync_duration - kPtsStaleMarginS
         : 0.0;
+    // Pictures in between need the next picture before its time: the stream is shown one picture late
+    // (half of one, felt: what is shown between two is on its way to the next). Only where they are made
+    if (playback_started && frameGenWanted())
+        qparams.pts -= qMax(source_frame_interval_ms, 1.0) / 1000.0;
     const int depth_limit = effectiveQueueDepthLimit();
     enum pl_queue_status queue_status;
     bool kept_frame_enqueued = false;
@@ -7833,7 +7867,10 @@ void QmlMainWindow::render()
         logLatencyStats("render_prep", render_call_begin_us - render_entry_us_local);
     if (render_call_begin_us >= render_setup_begin_us)
         logRenderSetupStats(render_call_begin_us, render_call_begin_us - render_setup_begin_us);
-    if (!(bypass_frame_queue
+    // Smoother motion by pictures in between, where it can be made; else as usual
+    const bool frame_gen_drawn = !bypass_frame_queue && settings && settings->GetSmoothMotion() == SmoothMotion::Generate
+        && renderFrameGen(target_frame, params);
+    if (!frame_gen_drawn && !(bypass_frame_queue
         ? pl_render_image(placebo_renderer, &direct_render_frame, &target_frame, &params)
         : pl_render_image_mix(placebo_renderer, &frame_mix, &target_frame, &params)))
     {
@@ -7868,6 +7905,216 @@ void QmlMainWindow::render()
         schedulePostRenderWork();
     schedulePostSwapchainRecreateRefresh();
 
+}
+
+// ------------------------------------------------------------------ smoother motion: pictures in between
+
+int QmlMainWindow::framesMadeInBetween() const
+{
+    const qint64 at = frame_gen_rate_us.loadRelaxed();
+    if (at == 0 || static_cast<qint64>(chiaki_time_now_monotonic_us()) - at > 2000000)
+        return -1;
+    return frame_gen_rate.loadRelaxed();
+}
+
+bool QmlMainWindow::frameGenWanted() const
+{
+    return !bypass_frame_queue && !frame_gen_failed && render_backend == RenderBackend::Vulkan && settings
+        && settings->GetSmoothMotion() == SmoothMotion::Generate;
+}
+
+void QmlMainWindow::destroyFrameGen()
+{
+    pl_gpu gpu = placeboGpu();
+    delete frame_gen;
+    frame_gen = nullptr;
+    if (gpu) {
+        for (FrameGenPicture &picture : frame_gen_pictures) {
+            pl_tex_destroy(gpu, &picture.tex);
+            picture = {};
+        }
+        pl_tex_destroy(gpu, &frame_gen_out);
+    }
+    frame_gen_pair[0] = frame_gen_pair[1] = 0;
+    frame_gen_w = frame_gen_h = 0;
+}
+
+bool QmlMainWindow::renderFrameGen(struct pl_frame &target, const struct pl_render_params &params)
+{
+    // Vulkan for now (the default everywhere); OpenGL blends instead
+    if (!frameGenWanted() || frame_mix.num_frames <= 0 || !frame_mix.signatures)
+        return false;
+    pl_gpu gpu = placeboGpu();
+    if (!gpu)
+        return false;
+    if (!frame_gen) {
+        frame_gen = new FrameGen(gpu, placebo_log);
+        if (!frame_gen->Usable()) {
+            qCWarning(chiakiGui) << "Smoother motion: this graphics card cannot make pictures in between; blending them instead";
+            frame_gen_failed = true;
+            destroyFrameGen();
+            return false;
+        }
+        qCInfo(chiakiGui) << "Smoother motion: making pictures in between";
+    }
+
+    // The last picture due by this refresh, and the next one
+    int ia = -1, ib = -1;
+    for (int i = 0; i < frame_mix.num_frames; i++) {
+        if (frame_mix.timestamps[i] <= 0.0)
+            ia = i;
+        else if (ib < 0)
+            ib = i;
+    }
+    if (ia < 0 && ib < 0)
+        return false;
+    static const bool fg_debug = qEnvironmentVariableIsSet("CHIAKI_FRAMEGEN_DEBUG");
+    if (fg_debug) {
+        static int printed = 0;
+        if (printed++ < 120) {
+            QString line;
+            for (int i = 0; i < frame_mix.num_frames; i++)
+                line += QString::number(frame_mix.timestamps[i], 'f', 2) + QLatin1Char(' ');
+            qCInfo(chiakiGui).noquote() << "Smoother motion debug: t_us" << chiaki_time_now_monotonic_us() % 100000000 << "frames" << frame_mix.num_frames << line;
+        }
+    }
+    // How it goes, every 10 seconds: what a log shows when someone says it looks odd
+    frame_gen_refreshes++;
+    if (ia < 0 || ib < 0)
+        frame_gen_single++;
+    const qint64 now_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
+    if (frame_gen_log_us == 0)
+        frame_gen_log_us = now_us;
+    else if (now_us - frame_gen_log_us >= 10000000) {
+        const double seconds = (now_us - frame_gen_log_us) / 1e6;
+        const int draws = frame_gen_draws.fetchAndStoreRelaxed(0);
+        const qint64 draw_us = frame_gen_draw_us.fetchAndStoreRelaxed(0);
+        qCInfo(chiakiGui).nospace().noquote() << "Smoother motion: " << qRound(draws / seconds) << " draws a second ("
+            << (draws ? QString::number(draw_us / 1000.0 / draws, 'f', 1) : QStringLiteral("-")) << " ms each), "
+            << qRound(frame_gen_refreshes / seconds) << " with pictures, "
+            << qRound(frame_gen_made / seconds) << " of them made in between, " << qRound(frame_gen_pairs / seconds) << " pairs, "
+            << qRound(frame_gen_single / seconds) << " with one picture only";
+        frame_gen_made = frame_gen_pairs = frame_gen_refreshes = frame_gen_single = 0;
+        frame_gen_log_us = now_us;
+    }
+    // And for the statistics on the stream: how many a second, each second
+    if (frame_gen_second_us == 0)
+        frame_gen_second_us = now_us;
+    else if (now_us - frame_gen_second_us >= 1000000) {
+        frame_gen_rate.storeRelaxed(qRound(frame_gen_second_made * 1e6 / (now_us - frame_gen_second_us)));
+        frame_gen_rate_us.storeRelaxed(now_us);
+        frame_gen_second_made = 0;
+        frame_gen_second_us = now_us;
+    }
+    // Nothing to make between: as usual
+    if (ia < 0 || ib < 0)
+        return false;
+    static const bool fg_dry = qEnvironmentVariableIsSet("CHIAKI_FRAMEGEN_DRYRUN");
+    if (fg_dry)
+        return false;
+
+    // The pictures in between are made at the stream's own size and in its own colours: then the
+    // picture goes onto the screen as every picture does (scaling, sharpening, colours: the settings'),
+    // and the work does not grow with the screen
+    const struct pl_frame *fa = frame_mix.frames[ia];
+    const pl_rect2df source_crop = fa->crop;
+    const int w = qMax(16, qRound(qAbs(pl_rect_w(source_crop))));
+    const int h = qMax(16, qRound(qAbs(pl_rect_h(source_crop))));
+    if (w != frame_gen_w || h != frame_gen_h) {
+        for (FrameGenPicture &picture : frame_gen_pictures)
+            picture.signature = 0;
+        frame_gen_pair[0] = frame_gen_pair[1] = 0;
+        frame_gen_w = w;
+        frame_gen_h = h;
+    }
+    const enum pl_fmt_caps caps = static_cast<enum pl_fmt_caps>(PL_FMT_CAP_SAMPLEABLE | PL_FMT_CAP_RENDERABLE | PL_FMT_CAP_LINEAR);
+    pl_fmt fmt = pl_find_fmt(gpu, PL_FMT_UNORM, 4, 16, 16, caps);
+    if (!fmt)
+        fmt = pl_find_fmt(gpu, PL_FMT_FLOAT, 4, 16, 16, caps);
+    if (!fmt)
+        return false;
+    auto make = [&](pl_tex *tex) -> bool {
+        struct pl_tex_params tp = {};
+        tp.w = w;
+        tp.h = h;
+        tp.format = fmt;
+        tp.sampleable = true;
+        tp.renderable = true;
+        tp.storable = (fmt->caps & PL_FMT_CAP_STORABLE) != 0;
+        return pl_tex_recreate(gpu, tex, &tp);
+    };
+    // Into RGB as it is: the same size, the same colours; nothing sharpened or measured yet
+    struct pl_render_params convert = params;
+    convert.hooks = nullptr;
+    convert.num_hooks = 0;
+    convert.frame_mixer = nullptr;
+    convert.peak_detect_params = nullptr;
+    convert.distort_params = nullptr;
+    const struct pl_color_space colors = fa->color;
+    auto picture = [&](int i) -> pl_tex {
+        const uint64_t signature = frame_mix.signatures[i];
+        for (FrameGenPicture &p : frame_gen_pictures) {
+            if (p.tex && p.signature == signature) {
+                p.used = ++frame_gen_tick;
+                return p.tex;
+            }
+        }
+        FrameGenPicture *slot = &frame_gen_pictures[0];
+        for (FrameGenPicture &p : frame_gen_pictures) {
+            if (p.used < slot->used)
+                slot = &p;
+        }
+        slot->signature = 0;
+        if (!make(&slot->tex))
+            return nullptr;
+        struct pl_frame drawn = {};
+        drawn.num_planes = 1;
+        drawn.planes[0].texture = slot->tex;
+        drawn.planes[0].components = 4;
+        for (int c = 0; c < 4; c++)
+            drawn.planes[0].component_mapping[c] = c;
+        drawn.repr = pl_color_repr_rgb;
+        drawn.color = colors;
+        drawn.crop = { 0.0f, 0.0f, static_cast<float>(w), static_cast<float>(h) };
+        if (!pl_render_image(placebo_renderer, frame_mix.frames[i], &drawn, &convert))
+            return nullptr;
+        slot->signature = signature;
+        slot->used = ++frame_gen_tick;
+        return slot->tex;
+    };
+
+    const double ta = frame_mix.timestamps[ia], tb = frame_mix.timestamps[ib];
+    const float t = tb > ta ? std::clamp(static_cast<float>(-ta / (tb - ta)), 0.0f, 1.0f) : 0.0f;
+    if (t < 0.01f || t > 0.99f)
+        return false; // the picture itself, as usual
+    pl_tex a = picture(ia);
+    pl_tex b = picture(ib);
+    if (!a || !b)
+        return false;
+    const uint64_t sa = frame_mix.signatures[ia], sb = frame_mix.signatures[ib];
+    if (sa != frame_gen_pair[0] || sb != frame_gen_pair[1]) {
+        if (!frame_gen->SetPair(a, b, sa, sb))
+            return false;
+        frame_gen_pair[0] = sa;
+        frame_gen_pair[1] = sb;
+        frame_gen_pairs++;
+    }
+    if (!make(&frame_gen_out) || !frame_gen->Draw(t, frame_gen_out))
+        return false;
+    frame_gen_made++;
+    frame_gen_second_made++;
+
+    // Onto the screen as any picture of the stream
+    struct pl_frame image = {};
+    image.num_planes = 1;
+    image.planes[0].texture = frame_gen_out;
+    image.planes[0].components = 4;
+    for (int c = 0; c < 4; c++)
+        image.planes[0].component_mapping[c] = c;
+    image.repr = pl_color_repr_rgb;
+    image.color = colors;
+    image.crop = { 0.0f, 0.0f, static_cast<float>(w), static_cast<float>(h) };
+    return pl_render_image(placebo_renderer, &image, &target, &params);
 }
 
 // ------------------------------------------------------------------ going live

@@ -4,6 +4,10 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
+## 0.9.6
+
+- **Smoother motion, made on your computer (preview).** A game at 30 frames a second can move like one at 60: Settings → Picture → **Smoother motion** → **Generate pictures** makes pictures in between from the motion between two pictures of the stream, on your own graphics card. Nothing of it is sent anywhere, so each player decides for themselves. It shows the stream about half a picture later (about 17 ms at 30 fps), so it suits slower games and watching more than fast shooters, and it is off by default. **Blend pictures**, the softer kind that was hidden as "Frame mixer" before, is the choice next to it. Needs the Vulkan renderer, the default. How it works and what it does well: [docs/frame-generation.md](docs/frame-generation.md).
+
 ## 0.9.5
 
 - **The project's relay sends at most 10 Mbit/s to each friend.** About what streaming sites send at 1080p and 60 frames a second, so that the relay's upload carries every supporter's session and the share for each key lasts longer. The app keeps all it sends within it, whatever you share and whatever bit rate you chose, and the Host page says so under Relay. Directly, without the relay, nothing changes.
