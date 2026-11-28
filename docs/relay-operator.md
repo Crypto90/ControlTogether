@@ -36,7 +36,9 @@ guests send back (little). A session with three friends at PS5 quality is about
 three friends uses about 400 GB of traffic. `controltogether-relay key list` shows what each
 key really used. So that one key cannot use up what is meant for all, each key has a
 fair-use share a month ([below](#a-share-per-key-and-month)): 500 GB on the project's
-relay.
+relay. And so that the upload goes further, a relay can ask for at most so much for each
+guest ([below](#a-limit-for-each-guest)): the project's asks for 10 Mbit/s, about 4.5 GB
+per hour, so a session with three friends is about 30 Mbit/s out, 13.5 GB per hour.
 
 The relay itself needs little else: a small virtual server (1 to 2 CPU cores,
 512 MB of memory) carries dozens of sessions; the network card and the traffic
@@ -63,7 +65,7 @@ the next ones away with "full"; their sessions go on without the relay.
    Wants=network-online.target
 
    [Service]
-   ExecStart=/usr/local/bin/controltogether-relay --address relay.gamernova.net --max-sessions 32 --max-guests 96 --key-month-gb 500
+   ExecStart=/usr/local/bin/controltogether-relay --address relay.gamernova.net --max-sessions 32 --max-guests 96 --key-month-gb 500 --max-kbps 10000
    Environment=PSRPT_RELAY_DATA=/var/lib/psrpt-relay
    # The project's public key: the relay takes the supporter keys signed with its private half
    Environment=PSRPT_SUPPORTER_PUBKEY=<the project's public key, 43 characters>
@@ -176,8 +178,30 @@ hear that the key has run out, and go on without the relay as well.
 The count is kept in `usage.txt` (written every minute and when the relay stops), so
 it survives a restart; `key list` shows each key's use this month against the share.
 Without the option (0, the default for anybody's own relay) there is no share; an
-open relay counts no keys and has none. The project's relay runs with 500 GB: about
-25 hours a month with three friends at PS5 quality, 75 with one.
+open relay counts no keys and has none. The project's relay runs with 500 GB: at its
+10 Mbit/s for each friend (below), about 35 hours a month with three friends, 110 with one.
+
+## A limit for each guest
+
+`--max-kbps N` asks every host to send at most N kbit/s for each guest. The relay
+says it in its welcome when a host connects, and the app (from 0.9.5 on) keeps all it
+sends within it: the console's bitrate, a game of the host's own computer, a game
+computer, a capture card. The host's own picture of a console is the same picture, so
+it keeps within it too. The Host page says it under Relay: *Through the relay at most
+10 Mbit/s for each friend: the picture keeps within it.*
+
+The picture is chosen before the relay answers, so the app keeps what the relay said
+for its next session. For the project's relay it starts from 10 Mbit/s, the limit the
+project's relay has; for anybody's own relay from no limit, so a limit that is new or
+lower there takes effect from a host's second session, and the host hears why the
+first one may stutter. Apps before 0.9.5 do not know the limit and send what they
+choose: the relay does not cut anything off, it only asks.
+
+The project's relay runs with 10 Mbit/s (about 1080p at 60 frames a second as
+streaming sites carry it): it keeps a full relay's upload within what the server has,
+and with it the share per key lasts longer. Without the option (0, the default for
+anybody's own relay) there is no limit: an own relay serves only its owner's friends,
+who choose the picture themselves.
 
 ## One list of withdrawn keys
 

@@ -190,6 +190,7 @@ Running a relay for others, such as the project's relay for supporters, is in
 | `--max-sessions N` | Hosts at once. Default 32. |
 | `--max-guests N` | Guests at once, of all hosts together. Default 64. |
 | `--key-month-gb N` | A fair-use share per access key: once the sessions of one key have sent N GB to their guests in a calendar month (UTC), it gets no relay until the 1st of the next; the session that crosses it ends. Counted in `usage.txt`, across restarts. Default 0: no share. See [relay-operator.md](relay-operator.md#a-share-per-key-and-month). |
+| `--max-kbps N` | Asks every host to send at most N kbit/s for each guest, so that the relay's upload carries all its sessions: it says so when the host connects, and the app keeps its picture within it, also its own when it plays a console's picture (apps from 0.9.5 on; apps before send what they choose). The app keeps what the relay said for its next session, since the picture is chosen before the relay answers: a limit that is new or lower takes effect from a host's second session. Default 0: no limit. See [relay-operator.md](relay-operator.md#a-limit-for-each-guest). |
 | `--new-identity` | A new identity: every link made before stops working, also those with keys. |
 | `--stun LIST` | STUN servers (`host:port`, separated by commas), or `off`. Default: the ones the app asks. |
 | `--version` | Print the version and the protocol it speaks. |

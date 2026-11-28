@@ -4,6 +4,11 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
+## 0.9.5
+
+- **The project's relay sends at most 10 Mbit/s to each friend.** About what streaming sites send at 1080p and 60 frames a second, so that the relay's upload carries every supporter's session and the share for each key lasts longer. The app keeps all it sends within it, whatever you share and whatever bit rate you chose, and the Host page says so under Relay. Directly, without the relay, nothing changes.
+- **Your own relay can ask for a limit too:** `--max-kbps N` (in kbit/s), which the app keeps from the next session on. Without it, as before, there is none. See [docs/relay.md](docs/relay.md#options).
+
 ## 0.9.4
 
 - **No yellow border around what you share on Windows.** Windows draws a yellow frame around a window or screen that an app captures, which got in the way while playing as the host. The app now asks Windows for capture without it, as OBS does (Windows 10 21H1 and newer, Windows 11). Instead, a frame in the app's own colours glows around what you share for a moment when sharing starts, then fades; **Frame around what you share** on the Host page keeps it. Your friends never see it, and clicks go through it. Thanks to the report in [issue #3](https://github.com/Crypto90/ControlTogether/issues/3).

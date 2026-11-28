@@ -159,6 +159,8 @@ class SdeckHapticsWorker;
 		QString coplay_relay;
 		/** It is the project's relay: if it turns the host away, the session goes on without it. */
 		bool coplay_relay_project = false;
+		/** The most that relay asks to be sent for each guest, in kbit/s (Settings::GetCoPlayRelayMaxKbps()); 0: no limit. */
+		uint32_t coplay_relay_max_kbps = 0;
 		QString coplay_stun_server;
 		QString coplay_meet_server;
 		/** Guests may put the console to sleep when they leave. */
@@ -604,6 +606,18 @@ class StreamSession : public QObject
 		int pc_portal_fd = -1;
 		quint32 pc_portal_node = 0;
 		int pc_video_kbps = 15000;
+		/**
+		 * The most the relay asks to be sent for each guest, as it said the time before
+		 * (StreamSessionConnectInfo::coplay_relay_max_kbps); 0: no limit, or no relay. With a
+		 * relay every guest gets what goes through it, so all that is sent keeps within it.
+		 */
+		uint32_t relay_max_kbps = 0;
+		/** About what the guests get, in kbit/s: the console's, this computer's or the card's bitrate. */
+		int sent_kbps = 0;
+		/** kbps, or the relay's limit where that is less. */
+		int RelayKbps(int kbps) const;
+		/** The relay said its limit (on_reach_changed): kept for the next session; the host is told if it is less than what is sent. */
+		void CoPlayRelayLimit();
 		int pc_width = 1920;
 		int pc_height = 1080;
 		int pc_fps = 60;

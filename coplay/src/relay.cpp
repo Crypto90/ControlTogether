@@ -1079,6 +1079,9 @@ void Relay::HandleTrunkHello(const uint8_t *data, size_t size, const Address &fr
 	w.U8(kProtocolVersion);
 	w.U8(web ? kTrunkWeb : 0);
 	w.Str8(config.version);
+	// Since 0.9.5: the most to send for each guest (RelayConfig::max_kbps). At the end: apps
+	// before read only up to the version; relays before send none, which is no limit
+	w.U32(config.max_kbps);
 	if(!SealHandshakePacket(welcome_key_here, kRelayWelcome, body.data(), body.size(), p.welcome))
 		return;
 	p.keys = DeriveRelaySessionKeys(shared, nonce, relay_nonce);

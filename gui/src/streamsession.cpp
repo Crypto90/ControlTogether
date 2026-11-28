@@ -375,6 +375,7 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 	this->coplay_address = settings->GetCoPlayAddress();
 	// The relay that is chosen: the project's (which the session may go on without) or the user's own
 	this->coplay_relay = settings->GetCoPlayRelayLink(&this->coplay_relay_project);
+	this->coplay_relay_max_kbps = settings->GetCoPlayRelayMaxKbps(this->coplay_relay, this->coplay_relay_project);
 	this->coplay_stun_server = settings->GetCoPlayStunServer();
 	this->coplay_meet_server = settings->GetCoPlayMeetServer();
 	this->coplay_guests_may_sleep = settings->GetCoPlayGuestsMaySleep();
@@ -467,6 +468,10 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	memset(&session, 0, sizeof(session));
 	// A game on this computer has no console either: picture, sound and controllers stay here
 	pc_source = connect_info.pc_source && !connect_info.coplay_client;
+	// Hosting through a relay that asks for at most so much for each guest: all that is sent
+	// keeps within it from the start (the console's bitrate, this computer's, a card's)
+	if(connect_info.coplay_host_enabled && !connect_info.coplay_client && !connect_info.coplay_relay.isEmpty())
+		relay_max_kbps = connect_info.coplay_relay_max_kbps;
 	target_ps5 = chiaki_target_is_ps5(connect_info.target);
 	nickname = connect_info.nickname;
 	if(connect_info.coplay_client)
@@ -482,7 +487,12 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 		pc_portal = connect_info.pc_portal;
 		pc_portal_fd = connect_info.pc_portal_fd;
 		pc_portal_node = connect_info.pc_portal_node;
-		pc_video_kbps = connect_info.pc_video_kbps;
+		// A game computer's 0 is its own Auto: the limit is kept when it is asked (GcStart)
+		pc_video_kbps = RelayKbps(connect_info.pc_video_kbps);
+		if(pc_video_kbps < connect_info.pc_video_kbps)
+			CHIAKI_LOGI(GetChiakiLog(), "Play Together: %d kbit/s instead of %d, the most the relay asks for each guest",
+				pc_video_kbps, connect_info.pc_video_kbps);
+		sent_kbps = pc_video_kbps;
 		pc_width = static_cast<int>(connect_info.video_profile.width);
 		pc_height = static_cast<int>(connect_info.video_profile.height);
 		pc_fps = static_cast<int>(connect_info.video_profile.max_fps);
@@ -597,6 +607,18 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	chiaki_connect_info.ps5 = chiaki_target_is_ps5(connect_info.target);
 	chiaki_connect_info.host = host_str.constData();
 	chiaki_connect_info.video_profile = connect_info.video_profile;
+	if(!pc_source && !connect_info.coplay_client)
+	{
+		// The console sends what every guest gets through the relay
+		const int asked = static_cast<int>(chiaki_connect_info.video_profile.bitrate);
+		sent_kbps = RelayKbps(asked);
+		if(sent_kbps < asked)
+		{
+			CHIAKI_LOGI(GetChiakiLog(), "Play Together: asking the console for %d kbit/s instead of %d, the most the relay asks for each guest",
+				sent_kbps, asked);
+			chiaki_connect_info.video_profile.bitrate = static_cast<unsigned int>(sent_kbps);
+		}
+	}
 	chiaki_connect_info.video_profile_auto_downgrade = true;
 	chiaki_connect_info.enable_keyboard = false;
 	chiaki_connect_info.enable_idr_on_fec_failure = connect_info.enable_idr_on_fec_failure;

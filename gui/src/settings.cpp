@@ -2608,6 +2608,56 @@ QString Settings::GetCoPlayRelayLink(bool *project, QString *problem) const
 	return QString();
 }
 
+namespace {
+
+/** The relay a link leads to, "host:port", which the limit it said belongs to; empty if none. */
+QString RelayLimitFor(const QString &link)
+{
+	coplay::RelayLink decoded;
+	if(link.isEmpty() || !coplay::DecodeRelayLink(link.toStdString(), decoded, nullptr))
+		return QString();
+	return QString::fromStdString(decoded.host) + QLatin1Char(':') + QString::number(decoded.port);
+}
+
+/** One for the project's relay and one for the user's own: switching keeps both. */
+QString RelayLimitKey(bool project)
+{
+	return project ? QStringLiteral("coplay/relay_limit_project") : QStringLiteral("coplay/relay_limit_own");
+}
+
+}
+
+uint32_t Settings::GetCoPlayRelayMaxKbps(const QString &link, bool project) const
+{
+	const QString at = RelayLimitFor(link);
+	if(at.isEmpty())
+		return 0;
+	const QString key = RelayLimitKey(project);
+	if(settings.value(key + QStringLiteral("_at")).toString() == at)
+		return settings.value(key).toUInt();
+	return project ? kProjectRelayKbps : 0;
+}
+
+void Settings::SetCoPlayRelayMaxKbps(const QString &link, bool project, uint32_t kbps)
+{
+	const QString at = RelayLimitFor(link);
+	if(at.isEmpty())
+		return;
+	const QString key = RelayLimitKey(project);
+	if(settings.value(key + QStringLiteral("_at")).toString() == at && settings.value(key).toUInt() == kbps)
+		return;
+	settings.setValue(key + QStringLiteral("_at"), at);
+	settings.setValue(key, kbps);
+	emit CoPlayRelayLimitUpdated();
+}
+
+uint32_t Settings::GetCoPlayRelayMaxKbps() const
+{
+	bool project = false;
+	const QString link = GetCoPlayRelayLink(&project);
+	return GetCoPlayRelayMaxKbps(link, project);
+}
+
 QString Settings::GetGameComputerAppId()
 {
 	QString id = settings.value("gamecomputers/app_id").toString();

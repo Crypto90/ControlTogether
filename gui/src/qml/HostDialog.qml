@@ -761,6 +761,10 @@ DialogView {
 
                                         readonly property var heights: [720, 1080, 1440, 2160]
                                         readonly property var picture: dialog.pcTarget ? Chiaki.pcPicture(dialog.pcTarget, Chiaki.settings.coplayPcHeight, Chiaki.settings.coplayPcBitrate) : null
+                                        // Through a relay this computer sends the picture once, and the relay may ask for less
+                                        readonly property bool throughRelay: (Chiaki.settings.coplayRelayAddress || "").length > 0
+                                        readonly property int relayKbps: throughRelay ? (Chiaki.settings.coplayRelayMaxKbps || 0) : 0
+                                        readonly property bool relayLimited: !!picture && relayKbps > 0 && picture.kbps > relayKbps
 
                                         Label {
                                             text: qsTr("Picture")
@@ -813,6 +817,12 @@ DialogView {
                                             color: C.Theme.textDim
                                             font.pixelSize: 12
                                             text: !parent.picture ? ""
+                                                  : parent.relayLimited
+                                                  ? qsTr("%1 Mbit/s, the most the relay asks for each friend. This computer sends it once, and the relay sends each friend a copy.").arg(Math.round(parent.relayKbps / 100) / 10)
+                                                  : parent.throughRelay
+                                                  ? (parent.picture.auto
+                                                     ? qsTr("About %1 Mbit/s. This computer sends it once, and the relay sends each friend a copy. Less plays better for friends on a phone or a slow connection.").arg(parent.picture.mbps)
+                                                     : qsTr("At most %1 Mbit/s. This computer sends it once, and the relay sends each friend a copy.").arg(parent.picture.mbps))
                                                   : parent.picture.auto
                                                   ? qsTr("About %1 Mbit/s of your upload for each friend: each gets a copy of their own. Less plays better for friends on a phone or a slow connection.").arg(parent.picture.mbps)
                                                   : qsTr("At most %1 Mbit/s of your upload for each friend: each gets a copy of their own.").arg(parent.picture.mbps)
@@ -1645,6 +1655,17 @@ DialogView {
                                                 : dialog.relayAddress.length > 0
                                                   ? qsTr("Friends join through your relay at %1.").arg(dialog.relayAddress)
                                                   : ""
+                                    }
+
+                                    // The most the relay asks for each friend, as it said the last time (the project's: 10 Mbit/s)
+                                    Label {
+                                        readonly property int kbps: Chiaki.settings.coplayRelayMaxKbps || 0
+                                        Layout.fillWidth: true
+                                        visible: relayCard.mode !== 0 && kbps > 0 && (Chiaki.settings.coplayRelayProblem || "").length === 0
+                                        wrapMode: Text.WordWrap
+                                        font.pixelSize: 12
+                                        color: C.Theme.textDim
+                                        text: qsTr("Through the relay at most %1 Mbit/s for each friend: the picture keeps within it.").arg(Math.round(kbps / 100) / 10)
                                     }
 
                                     C.TextLink {

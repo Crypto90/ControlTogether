@@ -115,6 +115,8 @@ class QmlSettings : public QObject
     Q_PROPERTY(QString coplayRelayProblem READ coplayRelayProblem NOTIFY coplayChanged)
     /** "relay.example.org:9410" while a working relay key is set, else empty. */
     Q_PROPERTY(QString coplayRelayAddress READ coplayRelayAddress NOTIFY coplayChanged)
+    /** The most the relay that is set asks to be sent for each friend, in kbit/s; 0: no limit or no relay. */
+    Q_PROPERTY(int coplayRelayMaxKbps READ coplayRelayMaxKbps NOTIFY coplayChanged)
     Q_PROPERTY(QString coplayName READ coplayName WRITE setCoplayName NOTIFY coplayChanged)
     Q_PROPERTY(int coplayMixMode READ coplayMixMode WRITE setCoplayMixMode NOTIFY coplayChanged)
     /** Who plays when one plays at a time, as last chosen (Settings::GetCoPlayControl()). */
@@ -758,6 +760,7 @@ public:
     void setCoplayRelayKey(const QString &key);
     bool coplayProjectRelayOffered() const;
     QString coplayRelayAddress() const;
+    int coplayRelayMaxKbps() const;
     QString coplayName() const;
     void setCoplayName(const QString &name);
     int coplayMixMode() const;

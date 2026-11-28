@@ -161,6 +161,11 @@ struct CoPlayState
 	QString relay_host;
 	/** The project's relay, which the session goes on without if it turns the host away. */
 	bool relay_project = false;
+	/** The relay's link, and where the limit it says is kept for the next session (CoPlayRelayLimit). */
+	QString relay_link;
+	Settings *settings = nullptr;
+	/** Its limit was heard this session. */
+	bool relay_limit_heard = false;
 	/** What the invites name without a relay: this computer's port and the address the user set. */
 	uint16_t own_port = 0;
 	QString own_address;
@@ -595,6 +600,7 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 	coplay->invite_meet = CoPlayMeet::InviteValue(connect_info.coplay_meet_server);
 	callbacks.on_reach_changed = [this] {
 		QMetaObject::invokeMethod(this, [this] {
+			CoPlayRelayLimit();
 			CoPlayCheckRelayGone();
 			emit CoPlayChanged();
 		}, Qt::QueuedConnection);
@@ -647,6 +653,11 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 			// The project's relay may turn a key away: the session goes on without it then
 			config.relay_fallback = connect_info.coplay_relay_project;
 			coplay->relay_project = connect_info.coplay_relay_project;
+			coplay->relay_link = connect_info.coplay_relay;
+			coplay->settings = connect_info.settings;
+			if(relay_max_kbps)
+				CHIAKI_LOGI(GetChiakiLog(), "Play Together: the relay asked for at most %u kbit/s for each guest the time before; this session keeps within it",
+					static_cast<unsigned>(relay_max_kbps));
 		}
 		else
 		{
@@ -1280,6 +1291,41 @@ QString StreamSession::GetCoPlayInviteWeb() const
 	return QString::fromStdString(coplay::WebInviteLink(coplay->web_page, coplay->invite_secret, coplay->invite_meet,
 		coplay::WebStunForLink(coplay->stun_server.toStdString()), coplay->own_name.toStdString(),
 		coplay->console.toStdString()));
+}
+
+int StreamSession::RelayKbps(int kbps) const
+{
+	if(!relay_max_kbps || kbps <= 0)
+		return kbps;
+	return std::min(kbps, static_cast<int>(relay_max_kbps));
+}
+
+void StreamSession::CoPlayRelayLimit()
+{
+	// What the relay said in its welcome, once it took the host
+	if(!IsCoPlayHosting() || coplay->relay_host.isEmpty() || coplay->relay_limit_heard || !coplay->settings)
+		return;
+	const coplay::HostReach reach = coplay->host->Reach();
+	if(reach.relay != coplay::RelayState::Ok)
+		return;
+	coplay->relay_limit_heard = true;
+	const uint32_t said = reach.relay_max_kbps;
+	// The next session starts within it: the picture is chosen before the relay answers
+	coplay->settings->SetCoPlayRelayMaxKbps(coplay->relay_link, coplay->relay_project, said);
+	if(said == relay_max_kbps)
+		return;
+	if(!said)
+	{
+		CHIAKI_LOGI(GetChiakiLog(), "Play Together: the relay asks for no limit now (it was %u kbit/s for each guest); from the next session on",
+			static_cast<unsigned>(relay_max_kbps));
+		return;
+	}
+	CHIAKI_LOGI(GetChiakiLog(), "Play Together: the relay asks for at most %u kbit/s for each guest now (%s before); this session sends about %d",
+		static_cast<unsigned>(said), relay_max_kbps ? qPrintable(QString::number(relay_max_kbps)) : "no limit", sent_kbps);
+	// More than it asks for goes out until the next session: the host knows why it may stutter
+	if(sent_kbps > static_cast<int>(said))
+		emit CoPlayNotice(tr("The relay asks for at most %1 Mbit/s for each friend, less than this session sends. Your friends may see the picture stutter until the next session, which keeps within it.")
+			.arg(QString::number(said / 1000.0, 'f', said % 1000 ? 1 : 0)));
 }
 
 void StreamSession::CoPlayCheckRelayGone()
@@ -2487,7 +2533,8 @@ void StreamSession::CoPlayStartCard()
 	config.width = coplay->console_stream.width;
 	config.height = coplay->console_stream.height;
 	config.fps = coplay->console_stream.fps;
-	config.video_kbps = PcSource::BitrateFor(config.width, config.height, config.fps);
+	config.video_kbps = RelayKbps(PcSource::BitrateFor(config.width, config.height, config.fps));
+	sent_kbps = config.video_kbps;
 	PcCapture::Callbacks callbacks;
 	// On the capture's threads
 	callbacks.on_video = [this](const uint8_t *data, size_t size) {

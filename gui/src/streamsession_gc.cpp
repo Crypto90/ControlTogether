@@ -7,6 +7,7 @@
 // to 4. The session is a game on "this computer" (pc_source) whose capture is far away.
 
 #include "streamsession.h"
+#include "pcsource.h"
 
 #include <coplay/gamecomputer.h>
 #include <coplay/host.h>
@@ -75,6 +76,20 @@ void StreamSession::GcStart()
 	hello.height = static_cast<uint16_t>(std::clamp(pc_height, 360, 2160));
 	hello.fps = static_cast<uint8_t>(std::clamp(pc_fps, 15, 120));
 	hello.kbps = pc_video_kbps > 0 ? static_cast<uint32_t>(pc_video_kbps) : 0;
+	// Through a relay that asks for less than the game computer's Auto would send: at most that
+	if(relay_max_kbps)
+	{
+		const int wanted = pc_video_kbps > 0 ? pc_video_kbps : PcSource::BitrateFor(pc_width, pc_height, pc_fps);
+		if(wanted > static_cast<int>(relay_max_kbps))
+		{
+			hello.kbps = relay_max_kbps;
+			CHIAKI_LOGI(GetChiakiLog(), "Game computer: asking for %u kbit/s instead of %d, the most the relay asks for each guest",
+				static_cast<unsigned>(relay_max_kbps), wanted);
+		}
+		sent_kbps = std::min(wanted, static_cast<int>(relay_max_kbps));
+	}
+	else
+		sent_kbps = pc_video_kbps > 0 ? pc_video_kbps : PcSource::BitrateFor(pc_width, pc_height, pc_fps);
 	coplay::Host *host = IsCoPlayHosting() ? CoPlayHost() : nullptr;
 	hello.pads = host && host->GetMixMode() == coplay::MixMode::EachOwn ? 4 : 1;
 

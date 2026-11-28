@@ -2417,7 +2417,9 @@ QVariantMap QmlBackend::pcPicture(const QVariantMap &target, int height, int kbp
     m["height"] = h;
     m["fps"] = fps;
     m["auto"] = kbps <= 0;
-    m["mbps"] = qRound((kbps > 0 ? kbps : PcSource::BitrateFor(width, h, fps)) / 1000.0);
+    const int sent = kbps > 0 ? kbps : PcSource::BitrateFor(width, h, fps);
+    m["kbps"] = sent;
+    m["mbps"] = qRound(sent / 1000.0);
     return m;
 }
 

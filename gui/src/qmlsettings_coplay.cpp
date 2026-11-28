@@ -156,6 +156,11 @@ QString QmlSettings::coplayRelayAddress() const
     return (host.contains(QLatin1Char(':')) ? QStringLiteral("[%1]").arg(host) : host) + QLatin1Char(':') + QString::number(key.port);
 }
 
+int QmlSettings::coplayRelayMaxKbps() const
+{
+    return static_cast<int>(settings->GetCoPlayRelayMaxKbps());
+}
+
 QString QmlSettings::coplayName() const
 {
     return settings->GetCoPlayName();

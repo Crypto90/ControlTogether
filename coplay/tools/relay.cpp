@@ -107,6 +107,8 @@ static void Usage()
 		"  --key-month-gb N    a fair-use share: once the sessions of one access key have sent\n"
 		"                      N GB to their guests in a calendar month (UTC), it gets no relay\n"
 		"                      until the 1st of the next (default 0: no share)\n"
+		"  --max-kbps N        asks every host to send at most N kbit/s for each guest; the\n"
+		"                      app keeps its picture within it (default 0: no limit)\n"
 		"  --new-identity      a new identity: every link made before stops working\n"
 		"  --stun LIST         STUN servers, host:port separated by commas, or \"off\"\n"
 		"  --version           print the version and stop\n"
@@ -596,6 +598,7 @@ int main(int argc, char **argv)
 	// The share per key and month, in bytes to the guests; 0: none
 	uint64_t key_month_bytes = 0;
 	bool key_month_given = false;
+	uint32_t max_kbps = 0;
 	bool port_given = false;
 	// The project's public key for signed supporter keys (Ed25519, base64url)
 	std::string supporter_key_text;
@@ -731,6 +734,15 @@ int main(int argc, char **argv)
 			}
 			key_month_bytes = static_cast<uint64_t>(std::strtoull(v.c_str(), nullptr, 10)) * 1000000000ULL;
 			key_month_given = true;
+		}
+		else if(a == "--max-kbps")
+		{
+			if(!value(v) || v.empty() || v.size() > 7 || v.find_first_not_of("0123456789") != std::string::npos)
+			{
+				std::fprintf(stderr, "--max-kbps takes a number of kbit/s (0: no limit)\n");
+				return 2;
+			}
+			max_kbps = static_cast<uint32_t>(std::strtoul(v.c_str(), nullptr, 10));
 		}
 		else if(a == "--max-guests" || a == "--max-sessions")
 		{
@@ -1054,6 +1066,7 @@ int main(int argc, char **argv)
 	config.max_peers = max_peers;
 	config.max_sessions = max_sessions;
 	config.key_month_bytes = key_month_bytes;
+	config.max_kbps = max_kbps;
 	for(const auto &entry : usage_before)
 		config.month_before.push_back(entry.second);
 	config.version = PSRPT_RELAY_VERSION;
@@ -1089,6 +1102,9 @@ int main(int argc, char **argv)
 	if(key_month_bytes && !open)
 		std::printf("Each access key may send %llu GB a month (UTC) to its guests; then it gets no relay\n"
 			"until the 1st (controltogether-relay key list shows the use).\n\n", static_cast<unsigned long long>(key_month_bytes / 1000000000ULL));
+	if(max_kbps)
+		std::printf("Hosts are asked to send at most %u kbit/s for each guest (apps from 0.9.5 on keep to it).\n\n",
+			static_cast<unsigned>(max_kbps));
 	if(guessed)
 		std::printf("This machine's address on the internet could not be found out; the link names\n"
 			"%s. If hosts and guests reach this relay under another name or address,\n"
