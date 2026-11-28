@@ -386,6 +386,9 @@ class Settings : public QObject
 		void SetCoPlayPcHeight(int h)			{ settings.setValue("coplay/pc_height", h); }
 		/** A game on this computer: friends may use mouse and keyboard in it (pcinput.h). */
 		bool GetCoPlayPcKeyMouse() const		{ return settings.value("coplay/pc_keymouse", false).toBool(); }
+		/** Windows: our frame around what is shared stays (shareframe.h); else it glows only as sharing starts. */
+		bool GetCoPlayPcFrame() const			{ return settings.value("coplay/pc_frame", false).toBool(); }
+		void SetCoPlayPcFrame(bool on)			{ settings.setValue("coplay/pc_frame", on); }
 		/**
 		 * Hosting a console whose HDMI goes through a capture card: friends get the card's picture
 		 * and sound, their controllers still go through Remote Play. The card, as PcSource::Target::ToMap().

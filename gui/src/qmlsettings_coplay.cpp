@@ -167,6 +167,19 @@ void QmlSettings::setCoplayName(const QString &name)
     emit coplayChanged();
 }
 
+bool QmlSettings::coplayPcFrame() const
+{
+    return settings->GetCoPlayPcFrame();
+}
+
+void QmlSettings::setCoplayPcFrame(bool on)
+{
+    if (on == settings->GetCoPlayPcFrame())
+        return;
+    settings->SetCoPlayPcFrame(on);
+    emit coplayChanged();
+}
+
 bool QmlSettings::coplayPcKeyMouse() const
 {
     return settings->GetCoPlayPcKeyMouse();

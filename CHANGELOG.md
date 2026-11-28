@@ -6,7 +6,7 @@ The section of a version becomes the "What's new" part of its release notes
 
 ## 0.9.4
 
-- **No yellow border around what you share on Windows.** Windows draws a yellow frame around a window or screen that an app captures, which got in the way while playing as the host. The app now asks Windows for capture without it, as OBS does (Windows 10 21H1 and newer, Windows 11). Thanks to the report in [issue #3](https://github.com/Crypto90/ControlTogether/issues/3).
+- **No yellow border around what you share on Windows.** Windows draws a yellow frame around a window or screen that an app captures, which got in the way while playing as the host. The app now asks Windows for capture without it, as OBS does (Windows 10 21H1 and newer, Windows 11). Instead, a frame in the app's own colours glows around what you share for a moment when sharing starts, then fades; **Frame around what you share** on the Host page keeps it. Your friends never see it, and clicks go through it. Thanks to the report in [issue #3](https://github.com/Crypto90/ControlTogether/issues/3).
 - **A bit rate of your choice when you share this computer.** The Host page has **Bit rate** under Picture: **Auto**, or at most 5, 10, 20 or 40 Mbit/s for each friend. Less plays better for friends on a phone or a slow connection, and every friend gets a copy of their own over your upload. Auto now stops at 40 Mbit/s (it went up to 60 at 4K and 120 frames a second), and the Host page says the frame rate and the upload it really takes: it reckoned with 60 frames a second before, so at 120 it said about half. Thanks to the report in [issue #4](https://github.com/Crypto90/ControlTogether/issues/4).
 
 ## 0.9.3

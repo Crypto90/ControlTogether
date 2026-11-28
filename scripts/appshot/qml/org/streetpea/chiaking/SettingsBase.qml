@@ -123,6 +123,7 @@ QtObject {
     property int coplayPcHeight: 0
     property int coplayPcBitrate: 0
     property bool coplayPcKeyMouse: false
+    property bool coplayPcFrame: false
     property bool coplayCard: false
     property var coplayCardTarget: ({})
     property string coplayLastInvite: ""

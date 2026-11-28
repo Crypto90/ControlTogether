@@ -626,6 +626,8 @@ class StreamSession : public QObject
 		/** The guests' mouse and keyboard into the game (pcinput.h), when the host allowed it. */
 		std::unique_ptr<PcInput> pc_input;
 		bool pc_key_mouse = false;
+		/** Windows: our frame around what is shared stays (shareframe.h), else it glows as sharing starts. */
+		bool pc_frame_keep = false;
 		struct PcKeyMouseGuest
 		{
 			uint8_t buttons = 0;

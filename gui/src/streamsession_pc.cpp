@@ -10,6 +10,7 @@
 #include "pcsource.h"
 #include "pcinput.h"
 #include "virtualpads.h"
+#include "shareframe.h"
 
 #include <coplay/host.h>
 #include <chiaki/time.h>
@@ -158,6 +159,8 @@ void StreamSession::PcStart()
 				+ QLatin1Char('\n') + QString::fromStdString(error));
 		return;
 	}
+	// Windows: our frame shows what is shared, in the app's colours (its own yellow one is off)
+	ShareFrame::Show(PcSource::Target::FromMap(pc_target), pc_frame_keep);
 
 	// Which game runs, for the room and the others: now, and again now and then
 	auto check_game = [this]() {
@@ -195,6 +198,7 @@ void StreamSession::PcStop()
 	{
 		pc_capture->Stop();
 		pc_capture.reset();
+		ShareFrame::Hide();
 	}
 	if(pc_pads)
 	{

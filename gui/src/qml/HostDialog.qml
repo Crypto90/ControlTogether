@@ -819,6 +819,18 @@ DialogView {
                                         }
                                     }
 
+                                    // Windows: our frame around what is shared, in the app's colours (Windows' yellow one is off)
+                                    C.ToggleRow {
+                                        Layout.fillWidth: true
+                                        implicitHeight: 52
+                                        visible: Qt.platform.os === "windows"
+                                        title: qsTr("Frame around what you share")
+                                        subtitle: checked ? qsTr("Stays in the app's colours while you share. Your friends never see it.")
+                                                          : qsTr("Off: it glows for a moment when sharing starts. Your friends never see it.")
+                                        checked: Chiaki.settings.coplayPcFrame
+                                        onToggled: Chiaki.settings.coplayPcFrame = checked
+                                    }
+
                                     // Games played with mouse and keyboard: the friends' go into the game too
                                     C.ToggleRow {
                                         Layout.fillWidth: true

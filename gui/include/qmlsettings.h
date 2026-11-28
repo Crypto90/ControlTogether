@@ -169,6 +169,8 @@ class QmlSettings : public QObject
     /** This computer's picture: its bit rate in kbit/s (the Host page's Bit rate); 0 Auto. */
     Q_PROPERTY(int coplayPcBitrate READ coplayPcBitrate WRITE setCoplayPcBitrate NOTIFY coplayChanged)
     Q_PROPERTY(bool coplayPcKeyMouse READ coplayPcKeyMouse WRITE setCoplayPcKeyMouse NOTIFY coplayChanged)
+    /** Windows: the frame around what is shared stays (else it glows only as sharing starts). */
+    Q_PROPERTY(bool coplayPcFrame READ coplayPcFrame WRITE setCoplayPcFrame NOTIFY coplayChanged)
     /** Hosting a console: friends get the picture and sound of a capture card, and which one (Chiaki.cardDevices()). */
     Q_PROPERTY(bool coplayCard READ coplayCard WRITE setCoplayCard NOTIFY coplayChanged)
     Q_PROPERTY(QVariantMap coplayCardTarget READ coplayCardTarget WRITE setCoplayCardTarget NOTIFY coplayChanged)
@@ -827,6 +829,8 @@ public:
     int coplayPcBitrate() const;
     void setCoplayPcBitrate(int kbps);
     bool coplayPcKeyMouse() const;
+    bool coplayPcFrame() const;
+    void setCoplayPcFrame(bool on);
     void setCoplayPcKeyMouse(bool on);
     bool coplayCard() const;
     void setCoplayCard(bool on);

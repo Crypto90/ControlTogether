@@ -478,6 +478,7 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	{
 		pc_target = connect_info.pc_target;
 		pc_key_mouse = connect_info.settings->GetCoPlayPcKeyMouse();
+		pc_frame_keep = connect_info.settings->GetCoPlayPcFrame();
 		pc_portal = connect_info.pc_portal;
 		pc_portal_fd = connect_info.pc_portal_fd;
 		pc_portal_node = connect_info.pc_portal_node;

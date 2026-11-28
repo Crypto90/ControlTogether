@@ -247,6 +247,8 @@ add_library(psrpt-pc STATIC
 	src/pcscale.cpp
 	include/virtualpads.h
 	src/virtualpads.cpp
+	include/shareframe.h
+	src/shareframe.cpp
 )
 target_include_directories(psrpt-pc PUBLIC include ${Opus_INCLUDE_DIRS})
 target_link_libraries(psrpt-pc PUBLIC coplay Qt::Core FFMPEG::avcodec FFMPEG::avutil ${Opus_LIBRARIES})
