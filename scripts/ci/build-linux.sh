@@ -197,8 +197,12 @@ for lib in $(ldconfig -p | grep -E '^[[:space:]]*libva(-[a-z]+)?\.so\.2 ' | sed 
 	fi
 done
 put_libva_back() {
+	# (they are links to the files beside them, which point nowhere while they are set aside: -L)
 	while read -r lib; do
-		[ -e "$LIBVA_ASIDE/$(basename "$lib")" ] && mv "$LIBVA_ASIDE/$(basename "$lib")" "$lib"
+		aside="$LIBVA_ASIDE/$(basename "$lib")"
+		if [ -e "$aside" ] || [ -L "$aside" ]; then
+			mv "$aside" "$lib"
+		fi
 	done < "$LIBVA_ASIDE/places"
 }
 trap put_libva_back EXIT
