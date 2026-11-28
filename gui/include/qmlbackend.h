@@ -292,7 +292,9 @@ public:
     /** The game in a window or on a screen, for the Host page; empty if none was found. */
     Q_INVOKABLE QString pcGameIn(const QVariantMap &target) const;
     /** The picture a window or screen would give at a height: {width, height, mbps} (each friend's upload). */
-    Q_INVOKABLE QVariantMap pcPicture(const QVariantMap &target, int height) const;
+    /** This computer's picture: width, height, fps, auto (no Bit rate chosen) and mbps for each friend.
+     *  `kbps` is the Host page's Bit rate (0 Auto); without it, the setting's. */
+    Q_INVOKABLE QVariantMap pcPicture(const QVariantMap &target, int height, int kbps = -1) const;
     /** Host: share a window or a screen of this computer, as set up on the Host page. */
     Q_INVOKABLE void hostThisComputer(const QVariantMap &target);
     /** A session without a game: the players only talk, see each other and write ("Just talk"). */

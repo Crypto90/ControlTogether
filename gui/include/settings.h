@@ -378,8 +378,9 @@ class Settings : public QObject
 		QString GetGameComputerAppId();
 		QVariantMap GetCoPlayPcTarget() const	{ return settings.value("coplay/pc_target").toMap(); }
 		void SetCoPlayPcTarget(const QVariantMap &t)	{ settings.setValue("coplay/pc_target", t); }
-		/** Its picture's bit rate in kbit/s; 0: by the picture's size. */
+		/** Its picture's bit rate in kbit/s, at most (the Host page's Bit rate); 0: by the picture's size and frame rate. */
 		int GetCoPlayPcBitrate() const			{ return settings.value("coplay/pc_bitrate", 0).toInt(); }
+		void SetCoPlayPcBitrate(int kbps)		{ settings.setValue("coplay/pc_bitrate", kbps); }
 		/** Its picture's height (720, 1080, 1440, 2160); the width follows the window's shape. */
 		int GetCoPlayPcHeight() const			{ return settings.value("coplay/pc_height", 1080).toInt(); }
 		void SetCoPlayPcHeight(int h)			{ settings.setValue("coplay/pc_height", h); }

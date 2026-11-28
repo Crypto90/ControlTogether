@@ -10,6 +10,7 @@
 #include "coplayrecent.h"
 
 #include <coplay/web.h>
+#include <algorithm>
 #include <coplay/invite.h>
 #include <coplay/relay.h>
 #include <coplay/socket.h>
@@ -215,6 +216,20 @@ void QmlSettings::setCoplayPcHeight(int height)
     if (height == settings->GetCoPlayPcHeight())
         return;
     settings->SetCoPlayPcHeight(height);
+    emit coplayChanged();
+}
+
+int QmlSettings::coplayPcBitrate() const
+{
+    return settings->GetCoPlayPcBitrate();
+}
+
+void QmlSettings::setCoplayPcBitrate(int kbps)
+{
+    kbps = std::max(0, kbps);
+    if (kbps == settings->GetCoPlayPcBitrate())
+        return;
+    settings->SetCoPlayPcBitrate(kbps);
     emit coplayChanged();
 }
 

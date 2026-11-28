@@ -760,7 +760,7 @@ DialogView {
                                         spacing: 6
 
                                         readonly property var heights: [720, 1080, 1440, 2160]
-                                        readonly property var picture: dialog.pcTarget ? Chiaki.pcPicture(dialog.pcTarget, Chiaki.settings.coplayPcHeight) : null
+                                        readonly property var picture: dialog.pcTarget ? Chiaki.pcPicture(dialog.pcTarget, Chiaki.settings.coplayPcHeight, Chiaki.settings.coplayPcBitrate) : null
 
                                         Label {
                                             text: qsTr("Picture")
@@ -783,9 +783,39 @@ DialogView {
                                             color: C.Theme.textDim
                                             font.pixelSize: 12
                                             text: parent.picture
-                                                  ? qsTr("%1 × %2 in the window's own shape, wide screens too. Each friend gets their own copy: about %3 Mbit/s of your upload for each.")
-                                                    .arg(parent.picture.width).arg(parent.picture.height).arg(parent.picture.mbps)
+                                                  ? qsTr("%1 × %2 in the window's own shape, wide screens too, at %3 frames a second (Settings, Stream quality).")
+                                                    .arg(parent.picture.width).arg(parent.picture.height).arg(parent.picture.fps)
                                                   : ""
+                                        }
+
+                                        // How much of the upload each friend's copy may take: by the picture, or at most
+                                        // a limit (issue #4: a 4K share at 120 fps took 60 Mbit/s, too much for a phone)
+                                        Label {
+                                            Layout.topMargin: 6
+                                            text: qsTr("Bit rate")
+                                            color: C.Theme.text
+                                            font.pixelSize: 14
+                                            font.weight: Font.ExtraBold
+                                        }
+
+                                        C.Segmented {
+                                            Layout.fillWidth: true
+                                            readonly property var values: [0, 5000, 10000, 20000, 40000]
+                                            model: [qsTr("Auto"), qsTr("5 Mbit/s"), qsTr("10 Mbit/s"), qsTr("20 Mbit/s"), qsTr("40 Mbit/s")]
+                                            currentIndex: values.indexOf(Chiaki.settings.coplayPcBitrate)
+                                            onActivated: (index) => Chiaki.settings.coplayPcBitrate = values[index]
+                                        }
+
+                                        Label {
+                                            Layout.fillWidth: true
+                                            visible: !!parent.picture
+                                            wrapMode: Text.WordWrap
+                                            color: C.Theme.textDim
+                                            font.pixelSize: 12
+                                            text: !parent.picture ? ""
+                                                  : parent.picture.auto
+                                                  ? qsTr("About %1 Mbit/s of your upload for each friend: each gets a copy of their own. Less plays better for friends on a phone or a slow connection.").arg(parent.picture.mbps)
+                                                  : qsTr("At most %1 Mbit/s of your upload for each friend: each gets a copy of their own.").arg(parent.picture.mbps)
                                         }
                                     }
 

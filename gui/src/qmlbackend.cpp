@@ -2401,15 +2401,23 @@ void QmlBackend::pcAskKeyMouse() const
     PcInput::AskPermission();
 }
 
-QVariantMap QmlBackend::pcPicture(const QVariantMap &target, int height) const
+QVariantMap QmlBackend::pcPicture(const QVariantMap &target, int height, int kbps) const
 {
     int width = 1920, h = 1080;
     PcSource::PictureSize(PcSource::Target::FromMap(target), height, &width, &h);
-    const int kbps = settings->GetCoPlayPcBitrate();
+    if (kbps < 0)
+        kbps = settings->GetCoPlayPcBitrate();
+    // The frame rate the share will have (startThisComputer): the stream's, at least 30. It said
+    // 60 here before 0.9.4, so at 120 fps the line promised about half of what went out (issue #4)
+    int fps = static_cast<int>(settings->GetVideoProfileLocalPS5().max_fps);
+    if (fps < 30)
+        fps = 60;
     QVariantMap m;
     m["width"] = width;
     m["height"] = h;
-    m["mbps"] = qRound((kbps > 0 ? kbps : PcSource::BitrateFor(width, h, 60)) / 1000.0);
+    m["fps"] = fps;
+    m["auto"] = kbps <= 0;
+    m["mbps"] = qRound((kbps > 0 ? kbps : PcSource::BitrateFor(width, h, fps)) / 1000.0);
     return m;
 }
 

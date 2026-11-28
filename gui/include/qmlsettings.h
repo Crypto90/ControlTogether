@@ -166,6 +166,8 @@ class QmlSettings : public QObject
     Q_PROPERTY(QString automationToken READ automationToken NOTIFY automationChanged)
     /** A game on this computer: the picture's height (720, 1080, 1440, 2160). */
     Q_PROPERTY(int coplayPcHeight READ coplayPcHeight WRITE setCoplayPcHeight NOTIFY coplayChanged)
+    /** This computer's picture: its bit rate in kbit/s (the Host page's Bit rate); 0 Auto. */
+    Q_PROPERTY(int coplayPcBitrate READ coplayPcBitrate WRITE setCoplayPcBitrate NOTIFY coplayChanged)
     Q_PROPERTY(bool coplayPcKeyMouse READ coplayPcKeyMouse WRITE setCoplayPcKeyMouse NOTIFY coplayChanged)
     /** Hosting a console: friends get the picture and sound of a capture card, and which one (Chiaki.cardDevices()). */
     Q_PROPERTY(bool coplayCard READ coplayCard WRITE setCoplayCard NOTIFY coplayChanged)
@@ -822,6 +824,8 @@ public:
     Q_INVOKABLE void releasePurchases();
     int coplayPcHeight() const;
     void setCoplayPcHeight(int height);
+    int coplayPcBitrate() const;
+    void setCoplayPcBitrate(int kbps);
     bool coplayPcKeyMouse() const;
     void setCoplayPcKeyMouse(bool on);
     bool coplayCard() const;

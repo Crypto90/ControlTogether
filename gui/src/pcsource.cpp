@@ -34,6 +34,7 @@ extern "C" {
 
 #ifdef _WIN32
 #include <windows.h>
+#include <inspectable.h>
 #include <dwmapi.h>
 #include <tlhelp32.h>
 #include <initguid.h>
@@ -449,6 +450,113 @@ static bool ProcessLoopbackSupported()
 }
 #endif
 
+#if defined(_WIN32) && PSRPT_PC_CAPTURE_FILTERS
+// Windows draws a yellow border around what an app captures. FFmpeg's capture asks for none
+// (gfxcapture's display_border=0, IsBorderRequired), but Windows heeds that only from an app that
+// asked for border-free capture first: GraphicsCaptureAccess.RequestAccessAsync(Borderless), as
+// OBS does (issue #3). An app without a package gets it without a question, on Windows 10 21H1
+// (UniversalApiContract 12) and later. mingw-w64 does not know the interface yet: it is declared
+// here as Windows' metadata has it (Windows.Graphics.Capture.IGraphicsCaptureAccessStatics), and
+// Windows' runtime functions are looked up by name, as FFmpeg's capture does.
+namespace {
+struct GraphicsCaptureAccessStatics : IInspectable
+{
+	// (request: GraphicsCaptureAccessKind, Borderless = 0) -> IAsyncOperation<AppCapabilityAccessStatus>
+	virtual HRESULT STDMETHODCALLTYPE RequestAccessAsync(int request, IInspectable **operation) = 0;
+};
+const IID kGraphicsCaptureAccessStatics = { 0x743ed370, 0x06ec, 0x5040, { 0xa5, 0x8a, 0x90, 0x1f, 0x0f, 0x75, 0x70, 0x95 } };
+struct AsyncInfo : IInspectable
+{
+	virtual HRESULT STDMETHODCALLTYPE get_Id(unsigned *id) = 0;
+	// Started 0, Completed 1, Canceled 2, Error 3
+	virtual HRESULT STDMETHODCALLTYPE get_Status(int *status) = 0;
+	virtual HRESULT STDMETHODCALLTYPE get_ErrorCode(HRESULT *code) = 0;
+	virtual HRESULT STDMETHODCALLTYPE Cancel() = 0;
+	virtual HRESULT STDMETHODCALLTYPE Close() = 0;
+};
+const IID kAsyncInfo = { 0x00000036, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+// What RequestAccessAsync gives: IAsyncOperation<AppCapabilityAccessStatus> (that very pointer)
+struct AccessOperation : IInspectable
+{
+	virtual HRESULT STDMETHODCALLTYPE put_Completed(void *handler) = 0;
+	virtual HRESULT STDMETHODCALLTYPE get_Completed(void **handler) = 0;
+	// DeniedBySystem 0, NotDeclaredByApp 1, DeniedByUser 2, UserPromptRequired 3, Allowed 4
+	virtual HRESULT STDMETHODCALLTYPE GetResults(int *status) = 0;
+};
+}
+
+/** Asks Windows once for capture without its border; says how it went, for the log. */
+static std::string AllowBorderlessCapture()
+{
+	static std::mutex mutex;
+	static std::string said;
+	std::lock_guard<std::mutex> lock(mutex);
+	if(!said.empty())
+		return said;
+	// On a thread of its own, in Windows' multithreaded apartment, whatever the caller's thread is
+	std::thread([] {
+		HMODULE combase = LoadLibraryW(L"combase.dll");
+		using RoInitializeFn = HRESULT (WINAPI *)(int);
+		using RoUninitializeFn = void (WINAPI *)();
+		using RoGetActivationFactoryFn = HRESULT (WINAPI *)(HSTRING, REFIID, void **);
+		using WindowsCreateStringFn = HRESULT (WINAPI *)(const wchar_t *, UINT32, HSTRING *);
+		using WindowsDeleteStringFn = HRESULT (WINAPI *)(HSTRING);
+		auto ro_init = combase ? reinterpret_cast<RoInitializeFn>(GetProcAddress(combase, "RoInitialize")) : nullptr;
+		auto ro_uninit = combase ? reinterpret_cast<RoUninitializeFn>(GetProcAddress(combase, "RoUninitialize")) : nullptr;
+		auto factory_of = combase ? reinterpret_cast<RoGetActivationFactoryFn>(GetProcAddress(combase, "RoGetActivationFactory")) : nullptr;
+		auto make_string = combase ? reinterpret_cast<WindowsCreateStringFn>(GetProcAddress(combase, "WindowsCreateString")) : nullptr;
+		auto free_string = combase ? reinterpret_cast<WindowsDeleteStringFn>(GetProcAddress(combase, "WindowsDeleteString")) : nullptr;
+		if(!ro_init || !ro_uninit || !factory_of || !make_string || !free_string)
+		{
+			said = "border-free capture: no Windows runtime";
+			return;
+		}
+		const HRESULT inited = ro_init(1 /* RO_INIT_MULTITHREADED */);
+		static const wchar_t kClass[] = L"Windows.Graphics.Capture.GraphicsCaptureAccess";
+		HSTRING name = nullptr;
+		GraphicsCaptureAccessStatics *access = nullptr;
+		HRESULT hr = make_string(kClass, static_cast<UINT32>(wcslen(kClass)), &name);
+		if(SUCCEEDED(hr))
+			hr = factory_of(name, kGraphicsCaptureAccessStatics, reinterpret_cast<void **>(&access));
+		if(name)
+			free_string(name);
+		if(FAILED(hr) || !access)
+		{
+			// Windows before 10 21H1: it keeps its border
+			char text[96];
+			snprintf(text, sizeof(text), "border-free capture: not on this Windows (0x%08lx)", static_cast<unsigned long>(hr));
+			said = text;
+		}
+		else
+		{
+			IInspectable *operation = nullptr;
+			hr = access->RequestAccessAsync(0 /* Borderless */, &operation);
+			AsyncInfo *info = nullptr;
+			if(SUCCEEDED(hr) && operation)
+				operation->QueryInterface(kAsyncInfo, reinterpret_cast<void **>(&info));
+			int status = 0;
+			// An app without a package is answered at once; a question would wait for the person
+			for(int i = 0; info && i < 300 && SUCCEEDED(info->get_Status(&status)) && status == 0; i++)
+				Sleep(10);
+			int result = -1;
+			if(status == 1 && operation)
+				reinterpret_cast<AccessOperation *>(operation)->GetResults(&result);
+			said = result == 4 ? "border-free capture: allowed"
+				: "border-free capture: " + std::string(status == 0 ? "no answer" : "not allowed")
+					+ " (status " + std::to_string(status) + ", result " + std::to_string(result) + ")";
+			if(info)
+				info->Release();
+			if(operation)
+				operation->Release();
+			access->Release();
+		}
+		if(SUCCEEDED(inited))
+			ro_uninit();
+	}).join();
+	return said;
+}
+#endif
+
 QString PcSource::Unsupported()
 {
 	if(TestSourceWanted())
@@ -607,7 +715,10 @@ int PcSource::BitrateFor(int width, int height, int fps)
 {
 	const double pixels = static_cast<double>(width) * height * std::max(10, fps);
 	const double base = 1920.0 * 1080.0 * 60.0;
-	return std::clamp(static_cast<int>(std::lround(15000.0 * std::pow(pixels / base, 0.8))), 4000, 60000);
+	// At most 40 Mbit/s for each friend: every friend gets a copy of their own over the host's
+	// upload, and 60 (before 0.9.4, 4K at 120 fps) was more than most connections and phones carry
+	// (issue #4). The Host page's Bit rate sets it by hand.
+	return std::clamp(static_cast<int>(std::lround(15000.0 * std::pow(pixels / base, 0.8))), 4000, 40000);
 }
 
 PcSource::Target PcSource::Find(const Target &chosen)
@@ -1320,6 +1431,10 @@ struct PcCapture::Private
 			*error = "the capture gives NV12";
 			return false;
 		}
+#if defined(_WIN32)
+		// Without Windows' yellow border around what is shared, where Windows allows it (issue #3)
+		Log(AllowBorderlessCapture());
+#endif
 		auto filter = std::make_unique<FilterSource>();
 		if(!filter->Open(config.target, config.width, config.height, config.fps, on_card, error))
 			return false;
