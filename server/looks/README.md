@@ -138,7 +138,8 @@ with the project's content key (this file hands them out; the app and the page c
 each skin made for a look its `<id>-tease.png` (see [The next look](#the-next-look)).
 
 ```json
-{"skins":[{"id":"night-drive","name":"Night Drive","version":1,"family":"look","look":"neon-night","kofi":"..."},
+{"skins":[{"id":"night-drive","name":"Night Drive","version":1,"family":"look","look":"neon-night","kofi":"...",
+           "about":"Gloss black, a neon rim and a sunset on the touchpad."},
           {"id":"walnut","name":"Walnut","version":1,"family":"classic"}]}
 ```
 
@@ -147,7 +148,10 @@ each skin made for a look its `<id>-tease.png` (see [The next look](#the-next-lo
   then nothing of it is handed out: not in the list, not its file, not named to a code that covers it
   (redeem), not choosable with credits. A look `looks.json` does not list keeps its skin hidden.
 - Any other skin comes out on its `"from"`, or at once without one.
-- `GET ?v=1` lists the released ones as `"skins"` (id, name, version, family, look, size, kofi), and
+- `"about"` (optional): one line about the skin, at most 240 characters, which the project's website
+  shows with it (the first paragraph of its Ko-fi item's text). Like everything else of a skin, it is
+  handed out only from the skin's day on.
+- `GET ?v=1` lists the released ones as `"skins"` (id, name, version, family, look, size, kofi, about), and
   `GET ?v=1&skin=<id>` hands out a released skin's file to anybody: it travels to everybody in a
   session anyway, and the app's picker draws skins from it before they are bought.
 

@@ -39,10 +39,12 @@
 //                        a blur of colour shown ahead of its day with the hint
 //     skins.json         the controller skins (docs/controller-skins.md):
 //                        {"skins":[{"id":"night-drive","name":"Night Drive","version":1,"family":"look","look":"neon-night",
-//                                   "kofi":"..."}, {"id":"walnut",...,"family":"classic","from":"2026-12-01"}, ...]}
+//                                   "kofi":"...","about":"Gloss black, a neon rim and a sunset on the touchpad."},
+//                                  {"id":"walnut",...,"family":"classic","from":"2026-12-01"}, ...]}
 //                        (a skin made for a look, "look": released with that look, on its day here in
 //                         looks.json and only once its pack is there, never on a day of its own; the
-//                         others on "from", or at once without one)
+//                         others on "from", or at once without one; "about": one line about the skin,
+//                         at most 240 characters, for the project's website, optional)
 //     <id>.psrptskin     the skin's file, signed with the project's content key (made with
 //                        promo/skins/make-skins.cjs; this file hands it out, it does not check it)
 //     <id>-tease.png     for a skin made for a look, optional: its tease as a look's (at most 12 x 7
@@ -83,7 +85,8 @@
 //                          "next":{...,"skin":{"tease":"<base64 of the PNG>"}} when a skin of skins.json is
 //                          made for that look and <skin id>-tease.png is such a picture: only its tease,
 //                          never the skin's id, name, version or Ko-fi item)
-//                          and "skins":[{"id","name","version","family","look","size","kofi"}], the released skins
+//                          and "skins":[{"id","name","version","family","look","size","kofi","about"}], the released skins
+//                          ("about" only when skins.json has one; nothing of a skin before its day, this line neither)
 //     ?v=1&preview=<id>    a released look's preview, image/jpeg
 //     ?v=1&skin=<id>       a released skin's file, to anybody (the app's picker draws not-owned skins from it)
 // The app (POST, form fields):
@@ -559,7 +562,7 @@ function psrpt_looks_released(string $dir): array
  * Every skin of skins.json with a well-formed id: "look" the look it is made for (it comes out with it),
  * "from" its own day for any other ("" at once).
  *
- * @return array<string, array{id: string, name: string, version: int, family: string, look: string, from: string, kofi: string}>
+ * @return array<string, array{id: string, name: string, version: int, family: string, look: string, from: string, kofi: string, about: string}>
  */
 function psrpt_looks_skins_list(string $dir): array
 {
@@ -580,6 +583,10 @@ function psrpt_looks_skins_list(string $dir): array
         $name = function_exists('mb_substr') ? mb_substr($name, 0, 60) : substr($name, 0, 60);
         $family = is_string($skin['family'] ?? null) && preg_match('/^[a-z]{1,20}$/', $skin['family']) ? $skin['family'] : 'own';
         $kofi = $skin['kofi'] ?? null;
+        // One line about it, for the website: one line of text, whatever skins.json has in it
+        $about = is_string($skin['about'] ?? null) ? preg_replace('/[\x00-\x1F\x7F\s]+/u', ' ', $skin['about']) : '';
+        $about = trim(is_string($about) ? $about : '');
+        $about = function_exists('mb_substr') ? mb_substr($about, 0, 240) : substr($about, 0, 240);
         $skins[$id] = [
             'id' => $id,
             'name' => $name !== '' ? $name : $id,
@@ -589,6 +596,7 @@ function psrpt_looks_skins_list(string $dir): array
             // A look's skin never has a day of its own: its look's day is the only one
             'from' => $look !== '' ? '' : $from,
             'kofi' => is_string($kofi) && preg_match('/^[a-z0-9]{1,40}$/i', $kofi) ? strtolower($kofi) : '',
+            'about' => $about,
         ];
     }
     return $skins;
@@ -614,7 +622,8 @@ function psrpt_looks_skins_released(string $dir, array $released_looks): array
         $out[$id] = ['id' => $id, 'name' => $skin['name'], 'version' => $skin['version'], 'family' => $skin['family']]
             + ($skin['look'] !== '' ? ['look' => $skin['look']] : [])
             + ['size' => (int) filesize($file)]
-            + ($skin['kofi'] !== '' ? ['kofi' => $skin['kofi']] : []);
+            + ($skin['kofi'] !== '' ? ['kofi' => $skin['kofi']] : [])
+            + ($skin['about'] !== '' ? ['about' => $skin['about']] : []);
     }
     return $out;
 }

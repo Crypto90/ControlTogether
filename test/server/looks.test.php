@@ -924,10 +924,11 @@ foreach (['night-drive', 'monday-skin', 'walnut', 'pixel-quest', 'early-bird', '
     file_put_contents($work . '/looks/' . $sid . '.psrptskin', $skin_file($sid));
 }
 file_put_contents($work . '/looks/skins.json', json_encode(['skins' => [
-    ['id' => 'night-drive', 'name' => 'Night Drive', 'family' => 'look', 'look' => 'neon-night', 'kofi' => 'AB12'],
+    ['id' => 'night-drive', 'name' => 'Night Drive', 'family' => 'look', 'look' => 'neon-night', 'kofi' => 'AB12',
+        'about' => "Gloss black,\n\ta neon rim\u{0000} and a sunset.  "],
     // Its look comes out next Monday: the skin with it, whatever day it says itself
-    ['id' => 'monday-skin', 'name' => 'Monday Skin', 'family' => 'look', 'look' => 'monday-look', 'from' => '2020-01-01'],
-    ['id' => 'walnut', 'name' => 'Walnut', 'family' => 'classic'],
+    ['id' => 'monday-skin', 'name' => 'Monday Skin', 'family' => 'look', 'look' => 'monday-look', 'from' => '2020-01-01', 'about' => 'A secret line of Monday.'],
+    ['id' => 'walnut', 'name' => 'Walnut', 'family' => 'classic', 'about' => str_repeat('w', 300)],
     ['id' => 'pixel-quest', 'name' => 'Pixel Quest', 'family' => 'own', 'from' => '2020-02-02'],
     ['id' => 'later-skin', 'name' => 'Later Skin', 'family' => 'own', 'from' => gmdate('Y-m-d', time() + 9 * 86400)],
     // A look looks.json lists but whose pack is not there, and one it does not list at all
@@ -943,6 +944,10 @@ $first = ($b['skins'] ?? [[]])[0];
 check('with name, family, look, size and Ko-fi item', ($first['name'] ?? '') === 'Night Drive' && ($first['family'] ?? '') === 'look' && ($first['look'] ?? '') === 'neon-night'
     && ($first['size'] ?? 0) === strlen($skin_file('night-drive')) && ($first['kofi'] ?? '') === 'ab12', $first);
 check('a look\'s skin is nowhere before its look\'s day: not by id, name or anything', strpos(json_encode($b), 'monday') === false && strpos(json_encode($b), 'Monday Skin') === false, $b);
+$abouts = array_column($b['skins'] ?? [], 'about', 'id');
+check('one line about a skin, as one line of text', ($abouts['night-drive'] ?? '') === 'Gloss black, a neon rim and a sunset.', $abouts);
+check('at most 240 characters of it, and none for a skin without one', strlen($abouts['walnut'] ?? '') === 240 && !isset($abouts['pixel-quest']), $abouts);
+check('and not the line of a skin before its day', strpos(json_encode($b), 'secret line') === false, $b);
 check('nor a look\'s skin without its look\'s pack, or of a look looks.json does not have', !array_intersect($skin_ids, ['early-bird', 'no-look-skin', 'later-skin', 'no-file']), $skin_ids);
 [$s, $raw, , $type] = call($url, 'GET', ['v' => '1', 'skin' => 'walnut']);
 check('a released skin\'s file, for anybody', $s === 200 && $raw === $skin_file('walnut') && $type === 'application/octet-stream', [$s, $type]);
