@@ -12,7 +12,7 @@
 
 **Play your games together, from anywhere: on a PS5 or PS4, on your PC or Mac, or on an Xbox.**
 
-PS5, PS4, PC, Mac and Xbox · everybody on one player, or each their own on a PC · voice chat, webcams and a stream overlay for OBS
+PS5, PS4, PC, Mac, Xbox and Steam Deck · everybody on one player, or each their own on a PC · voice chat, webcams, friends and going live on Twitch
 
 [![Website](https://img.shields.io/badge/Website-controltogether.com-a77bff?style=for-the-badge)](https://controltogether.com/)
 [![GitHub Release](https://img.shields.io/github/v/release/Crypto90/ControlTogether?style=for-the-badge&color=00d2ff&logo=github)](https://github.com/Crypto90/ControlTogether/releases/latest)
@@ -27,7 +27,7 @@ PS5, PS4, PC, Mac and Xbox · everybody on one player, or each their own on a PC
 <p align="center">
   <a href="#-download"><b>Download</b></a> •
   <a href="#-what-you-can-do-with-it"><b>What it's for</b></a> •
-  <a href="#-everybody-plays-as-player-1"><b>Player 1 for all</b></a> •
+  <a href="#-who-controls-the-game"><b>Who controls</b></a> •
   <a href="#-key-features"><b>Features</b></a> •
   <a href="#-quick-start"><b>Quick start</b></a> •
   <a href="#-streaming-with-obs"><b>OBS</b></a> •
@@ -43,12 +43,12 @@ PS5, PS4, PC, Mac and Xbox · everybody on one player, or each their own on a PC
 
 Remember handing the controller to a friend on the couch? **ControlTogether does that over the internet**, and without anybody waiting for their turn.
 
-One of you connects to their PS5 or PS4 with Remote Play and shares the session. Friends join with an invite link, in the app or straight in a web browser, see the same picture, hear the same sound and plug in their own controller. The console sees all of you as one controller, so **any single-player game becomes something you play together**: GTA 6, souls-likes such as Elden Ring, story games, open worlds.
+One of you shares a game: a **PS5 or PS4** through Remote Play, a game on your **Windows, Linux or Mac** computer, your **Xbox** through the Xbox app, or a **Steam Deck** or gaming PC as a [game computer](#-a-game-computer-your-steam-deck-or-pc-as-the-console). Friends join with an invite link, in the app or straight in a web browser, see the same picture, hear the same sound and plug in their own controller. A console sees all of you as one controller, so **any single-player game becomes something you play together**: GTA 6, souls-likes such as Elden Ring, story games, open worlds. On a computer your friends can also be **players 2, 3 and 4**, so a couch co-op game plays over the internet.
 
-It also makes a great stream: the game picture is on your computer, so OBS shows it without a capture card, and the built-in overlay shows every player, webcam and controller live.
+Voice chat, webcams, a text chat, [friends](#friends) and [public rooms](#public-rooms) are built in. And it makes a great stream: [go live on Twitch](#-going-live-from-the-app) straight from the app, or add the [overlay to OBS](#-streaming-with-obs), with every player, webcam and controller live and no capture card.
 
 <div align="center">
-  <img src="docs/images/screenshots/playing.jpg" alt="Four players on one game picture: their names, a webcam and everybody's controller" width="860">
+  <img src="docs/images/screenshots/playing.jpg" alt="Four players on one game picture: their names and batteries, Nova's webcam, and everybody's controller in their own colour, PS5, Xbox and PS4, next to the controller the game gets" width="860">
 </div>
 
 ---
@@ -75,17 +75,17 @@ The builds are not signed with a paid developer certificate. On macOS the first 
 
 ## 🎯 What you can do with it
 
-![Three ways to use it: couch co-op for single-player games, streaming on Twitch, playing on the TV](docs/images/use-cases.png)
+![Four ways to use it: couch co-op over the internet for single-player games, local co-op online with each their own controller on a computer, streaming with everybody in it, and meeting friends before playing](docs/images/use-cases.png)
 
 ---
 
-## 🕹️ Everybody plays as player 1
+## 🕹️ Who controls the game
 
-![Three ways to share the controller: all at once, one at a time, only the host](docs/images/play-modes.png)
+![Four ways to share the game: Together, One at a time, Only me, and Each their own on a computer](docs/images/play-modes.png)
 
-ControlTogether does not add players to a game. The console sees exactly **one** controller, and everybody in the session controls it with their own: all at the same time if you like, one at a time, or only the host. Your friends do not become player 2, 3 and 4, so it does not turn a game into a 4-player game. It turns a single-player game into something a group plays.
+On a console ControlTogether does not add players to a game. The console sees exactly **one** controller, and everybody in the session controls it with their own: **Together** (all at the same time), **One at a time**, or **Only me** (the host plays, friends watch). Your friends do not become player 2, 3 and 4 there, so it does not turn a game into a 4-player game. It turns a single-player game into something a group plays.
 
-A game on the host's **Windows or Linux computer** is different: there your friends can each be a player of their own (**Each their own controller**, see below), so a couch co-op game becomes online co-op.
+A game on the host's **Windows or Linux computer**, or on a **game computer**, can also do more: with **Each their own controller** your friends are players 2, 3 and 4 of the game, so a couch co-op game becomes online co-op.
 
 ---
 
@@ -116,11 +116,11 @@ It shares its whole screen, as a console does (on a Steam Deck in Game Mode the 
 
 ## 🔌 How it works
 
-![The console talks to the host with Remote Play; the host passes picture and sound on to the friends and merges their controllers](docs/images/how-it-works.png)
+![What can be shared (a PS5 or PS4, this computer, an Xbox through its app, a game computer) goes to the host's app, which passes picture and sound on to the friends in the app or a browser and brings everybody's controller back](docs/images/how-it-works.png)
 
-The host runs a normal Remote Play session. What the console sends is passed on to the guests untouched; what the guests press is merged with the host's controller before it goes to the console. Voices and webcams go through the host to everybody else.
+The host's app is where everything meets. The picture and sound come from the console through Remote Play (passed on to the guests untouched), from a window or screen of the host's computer (encoded by its graphics card), or from a game computer. What the guests press is merged with the host's controller before it reaches the game, or, with **Each their own controller**, reaches it as a controller of its own. Voices, webcams and the chat go through the host to everybody else.
 
-Guests need **no PlayStation and no PSN account**. The invite contains the host's address and a session key, and everything between host and guests is encrypted with it (ChaCha20-Poly1305).
+Guests need **no console and no account**. The invite contains the host's address and a session key, and everything between host and guests is encrypted with it (ChaCha20-Poly1305). With a [relay](#a-relay-of-your-own-for-a-small-upload) the host sends the game once, and the relay serves every friend.
 
 ---
 
@@ -129,12 +129,22 @@ Guests need **no PlayStation and no PSN account**. The invite contains the host'
 <table>
   <tr>
     <td width="50%">
-      <h3>🤝 Shared play, three ways</h3>
-      Everybody's controller is merged into the one Remote Play controller: <b>all at once</b>, <b>one at a time</b>, or <b>only the host</b> while guests watch. One at a time: whoever picks up, <b>who the host picks</b> (who may pass it on), or <b>taking turns</b> on a clock everybody sees. The host can switch during the game.
+      <h3>🤝 Shared play, four ways</h3>
+      Everybody's controller is merged into the one controller the game gets: <b>Together</b> (all at once), <b>One at a time</b>, or <b>Only me</b> while guests watch. One at a time: whoever picks up, <b>who the host picks</b> (who may pass it on), or <b>taking turns</b> on a clock everybody sees. On a computer also <b>Each their own controller</b>: friends are players 2, 3 and 4. The host can switch during the game.
     </td>
     <td width="50%">
       <h3>🎮 Any controller</h3>
-      <b>DualSense</b> (with haptics and adaptive triggers by cable), <b>DualShock 4</b>, <b>Xbox</b> and others. Rumble, trigger effects and the light bar reach every player.
+      <b>DualSense</b> (with haptics and adaptive triggers by cable), <b>DualShock 4</b>, <b>Xbox</b> and others, or <b>keyboard and mouse</b>, which play as a controller. Rumble, trigger effects and the light bar reach every player.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <h3>🖥️ Not only a console</h3>
+      Share a <b>PS5 or PS4</b>, a game on <b>this computer</b> (Windows, Linux, macOS: PC games, Steam, emulators, any window), an <b>Xbox</b> through the Xbox app, a <b>capture device</b>, or a <b>Steam Deck</b> or gaming PC as a <a href="#-a-game-computer-your-steam-deck-or-pc-as-the-console">game computer</a>. Or <b>Just talk</b>, without a game.
+    </td>
+    <td width="50%">
+      <h3>🌐 Join from a web browser</h3>
+      A friend without the app opens a link in Chrome, Edge, Firefox or Safari, plugs in a controller and plays along: picture, sound, voice and text chat, webcam, and the same display and stream menu as in the app. Nothing to install, also on a phone or tablet.
     </td>
   </tr>
   <tr>
@@ -144,33 +154,23 @@ Guests need **no PlayStation and no PSN account**. The invite contains the host'
     </td>
     <td width="50%">
       <h3>💬 Text chat</h3>
-      Clickable links with previews, emoji and shortcodes. New messages show on the game picture and, if you like, in your stream.
+      Clickable links with previews, emoji and shortcodes, replies, reactions and who has read it. New messages show on the game picture and, if you like, in your stream.
     </td>
   </tr>
   <tr>
     <td width="50%">
-      <h3>🖼️ Everybody on the game picture</h3>
-      Players, who is talking, webcams and every controller live, on top of the game. Drag each piece where you want it and keep arrangements as presets.
+      <h3>👥 Friends</h3>
+      Add friends with a code or a link and see who is online, what they play and when they are free. Chat with each of them or in groups, agree on a time, and join a friend's session from their status. End-to-end encrypted, no account, also in a browser. <a href="#friends">More</a>
     </td>
     <td width="50%">
-      <h3>📡 Stream overlay for OBS</h3>
-      The same for your viewers as a browser source: players, controllers, webcams, battery and the conversation. Transparent, arranged by dragging. Every player gets one, not only the host.
-    </td>
-  </tr>
-  <tr>
-    <td width="50%">
-      <h3>📺 Controller only</h3>
-      Play on the TV and let the computer only send your controller and feed the overlays. Friends who join still get picture and sound.
-    </td>
-    <td width="50%">
-      <h3>🧩 Everything Remote Play needs</h3>
-      Console registration, local and internet Remote Play, HDR and hardware decoding come from <a href="https://github.com/streetpea/chiaki-ng">chiaki-ng</a>, which this app is built on.
+      <h3>🌍 Public rooms, live</h3>
+      Host privately for your friends, or list your session as a public room with a title, a language and the game that runs. The list shows a <b>live picture</b> of every game and <b>who plays</b>, with their pictures. Search it by title, game, host or language, in the app or <a href="https://play.controltogether.com/">in a browser</a>, and join.
     </td>
   </tr>
   <tr>
     <td width="50%">
-      <h3>🌐 Join from a web browser</h3>
-      A friend without the app opens a link in Chrome, Edge, Firefox or Safari, plugs in a controller and plays along: picture, sound, voice and text chat, webcam, and the same display and stream menu as in the app. Nothing to install.
+      <h3>🚦 You decide who gets in</h3>
+      <b>Ask to join</b>: you approve each player first. <b>Join as viewers</b>: they play once you allow it. <b>Join and play</b>: no approval needed. Close the room to newcomers at any time, and remove a player, for good if you like.
     </td>
     <td width="50%">
       <h3>🚪 Usually no port to open</h3>
@@ -179,18 +179,28 @@ Guests need **no PlayStation and no PSN account**. The invite contains the host'
   </tr>
   <tr>
     <td width="50%">
-      <h3>🌍 Public rooms, live</h3>
-      Host privately for your friends, or list your session as a public room with a title, a language and the game that runs. The list shows a <b>live picture</b> of every game and <b>who plays</b>, with their pictures. Search it by title, game, host or language, in the app or <a href="https://play.controltogether.com/">in a browser</a>, and join.
+      <h3>📶 A relay for a small upload</h3>
+      With a <a href="#a-relay-of-your-own-for-a-small-upload">relay</a> on a server of yours, or the project's for supporters, your computer sends the game once and the relay serves every friend. A room then holds up to <b>16 players</b>, you included, instead of 8.
     </td>
     <td width="50%">
-      <h3>🚦 You decide who gets in</h3>
-      <b>Ask to join</b>: you approve each player first. <b>Join as viewers</b>: they play once you allow it. <b>Join and play</b>: no approval needed. Close the room to newcomers at any time, and remove a player, for good if you like.
+      <h3>🔗 A room link of your own</h3>
+      Supporters get <code>play.controltogether.com/r/yourname</code>, which always leads to the session they host, with a preview in chat apps and a QR code in the stream scenes, so viewers scan it and join.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <h3>🖼️ Everybody on the game picture</h3>
+      Players, who is talking, webcams and every controller live, on top of the game. Drag each piece where you want it and keep arrangements as presets.
+    </td>
+    <td width="50%">
+      <h3>🎥 Stream overlay for OBS</h3>
+      The same for your viewers as a browser source: players, controllers, webcams, battery and the conversation. Transparent, arranged by dragging. Every player gets one, not only the host.
     </td>
   </tr>
   <tr>
     <td width="50%">
       <h3>🔴 Go live on Twitch, without OBS</h3>
-      Press <b>Go live</b> in the stream menu and what you see and hear goes to Twitch, straight from your computer: the game, the players and webcams on top of it, the game sound and everybody's voices. Host and guests each stream on their own; everybody sees who is live.
+      Press <b>Go live</b> in the stream menu and what you see and hear goes to Twitch, straight from your computer: the game, the players and webcams on top of it, the game sound and everybody's voices. Stream scenes, alerts and Twitch elements come with it. Host and guests each stream on their own; everybody sees who is live.
     </td>
     <td width="50%">
       <h3>🙈 Left out if you like</h3>
@@ -199,12 +209,22 @@ Guests need **no PlayStation and no PSN account**. The invite contains the host'
   </tr>
   <tr>
     <td width="50%">
-      <h3>🎨 A new look</h3>
-      Two doors on the start page, <b>Host</b> and <b>Join</b>, each one page from start to finish. In the game, Play Together sits in a panel at the side. Everything works with a controller as well as with a mouse.
+      <h3>🎨 Looks and controller skins</h3>
+      A <b>look</b> gives your stream scenes their own colours, background, music, alerts and typeface, with a new one every week. Your <b>controller skin</b> shows on everybody's game picture and in their streams: a free colour, or one of the project's skins.
     </td>
     <td width="50%">
+      <h3>📺 Controller only</h3>
+      Play on the TV and let the computer only send your controller and feed the overlays. Friends who join still get picture and sound.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
       <h3>⚙️ One settings window</h3>
-      All settings in one place, in plain words, with a search that finds any of them. Your profile shows how the others see you.
+      All settings in one place, in plain words, with a search that finds any of them. Your profile shows how the others see you. Everything works with a controller as well as with a mouse.
+    </td>
+    <td width="50%">
+      <h3>🧩 Everything Remote Play needs</h3>
+      Console registration, local and internet Remote Play, HDR and hardware decoding come from <a href="https://github.com/streetpea/chiaki-ng">chiaki-ng</a>, which this app is built on.
     </td>
   </tr>
 </table>
@@ -213,27 +233,27 @@ Guests need **no PlayStation and no PSN account**. The invite contains the host'
 
 ## 🏁 Quick start
 
-![The host registers the console, shares it and sends the invite; guests paste the invite and join](docs/images/quick-start.png)
+![The host picks what to share, sets the session up under Host… and sends the invite; a friend opens the link in a browser or the app, plugs in a controller and joins](docs/images/quick-start.png)
 
 ### Host a session
 
-1. Register your console as in any Remote Play app: your PSN account and the PIN from the console's Remote Play settings.
+1. Choose what to share. A **PS5 or PS4** is registered once, as in any Remote Play app: your PSN account and the PIN from the console's Remote Play settings. **This computer** (a game, a window or a whole screen, also an Xbox through the Xbox app), a **capture device** and **Just talk** need nothing beforehand, and a **game computer** is paired once ([see above](#-a-game-computer-your-steam-deck-or-pc-as-the-console)).
 2. Press **Host…** on the start page. Everything about the session is set there, before it starts:
    - **Private**, only friends you send your invite to, or **Public**, listed for everybody (see [Public rooms](#public-rooms)). A public room also gets a title, a language, and **who gets in**: **Ask to join** (you approve each player first), **Join as viewers** (they play once you allow it), or **Join and play** (no approval, they play right away).
-   - How many friends, and **who controls**: **Together** (everybody's buttons count at the same time), **One at a time** (one player while the others rest), or **Only me** (your friends watch).
+   - How many friends, and **who controls**: **Together** (everybody's buttons count at the same time), **One at a time** (one player while the others rest), **Only me** (your friends watch), or, for a game on a computer, **Each their own controller** (your friends are players 2, 3 and 4).
    - Whether friends without the app may join from a web browser, and whether the last friend to leave may put the console to rest.
    - **I play on the TV** if you watch the console on the TV and the computer should only send your controller and feed the overlays. Friends still get picture and sound.
 3. Copy an invite on the same page and send it: for a friend over the internet, in the same network, over IPv6, or a link for a web browser. A public room has an invite of its own there, to send friends straight to it.
-4. Press **Start** (**Wake up & start** while the console sleeps). Friends can join as long as you are connected.
+4. Press **Start** (**Wake up & start** while the console sleeps). Friends can join as long as you share.
 
 **Play** on the console itself is for playing on your own: nobody can join that session. The app remembers which of the two you chose last, for when it connects at start.
 
 When a guest leaves, the console stays as it is: only you put it to rest, unless you switched on **Last one out may rest it**, for friends who play on while you are away. Then the last friend in the room is asked when leaving, and nobody else: a friend who leaves early never ends it for the others.
 
 <div align="center">
-  <img src="docs/images/screenshots/start-page.jpg" alt="The start page: Host and Join, and your consoles" width="820">
+  <img src="docs/images/screenshots/start-page.jpg" alt="The start page: Host and Join, and your consoles and game computers on this network" width="820">
   <br><br>
-  <img src="docs/images/screenshots/host.jpg" alt="The Host page: the console, private or public room, who gets in, players, how your room looks in the list, and the invites" width="820">
+  <img src="docs/images/screenshots/host.jpg" alt="The Host page: what to share (consoles, this computer, Just talk, a game computer), private or public room, who gets in, the live picture in the list, how your room looks there, and the invites" width="820">
 </div>
 
 ### Does the host have to open a port?
@@ -306,7 +326,7 @@ Where a browser falls short: the game's haptics arrive as plain rumble, and it a
 It can be switched off on the **Host…** page (**Browsers allowed**), and the page is a folder of static files (`web/`) that you can host yourself. More in [docs/web-guests.md](docs/web-guests.md).
 
 <div align="center">
-  <img src="docs/images/screenshots/web-rooms.jpg" alt="The page for web browsers: paste a link, or pick a public room" width="820">
+  <img src="docs/images/screenshots/web-rooms.jpg" alt="The page for web browsers: paste a link, your name and picture, and the public rooms with a live picture of each game" width="820">
 </div>
 
 ### Public rooms
@@ -322,10 +342,21 @@ A session can be found by people you have never sent an invite to. Choose **Publ
 - **What the list shows about you:** the room's title and language, the game and its live picture, your name in the app, the players' pictures or initials, and an invite: the room has a key of its own, new for every public session, and your private invites stay private. The invite names no address, but players connect to your computer directly, as with every invite, and so learn its internet address. In a public room that can be anybody who reads the list.
 
 <div align="center">
-  <img src="docs/images/screenshots/public-rooms.jpg" alt="Join, public rooms: live pictures of the games, who plays, and how to get in" width="820">
+  <img src="docs/images/screenshots/public-rooms.jpg" alt="Join, public rooms: live pictures of the games on PS5, Xbox, PC and PS4, who plays, who controls, how to get in, and who streams on Twitch" width="820">
 </div>
 
 The list is one small PHP file next to the meeting point, which you can host yourself: [server/rooms](server/rooms). **Settings → Network & invites → Servers** switches public rooms off, or takes the address of a list of your own.
+
+### Friends
+
+The people icon at the top of the start page, or **Friends** in the stream menu, opens your friends. There is no account: your app makes its own keys, and friends find each other by a **friend code** or a **friend link**.
+
+- **Who is around:** Online, Away or Busy, what a friend plays or hosts, and when they are free ("tonight from 8"). **Join** on a friend who hosts takes you straight into their session.
+- **Chats:** with each friend and in groups, with replies, reactions, mentions and who has read it, and an invite card that joins with one click. A **plan** asks "When?" with a few times, and everybody marks what suits them.
+- **Notifications** while the app sits in the tray: a new message, a friend request, a friend who starts hosting.
+- **Private by design:** names, pictures, statuses and messages are sealed end to end between friends; the friends server only passes sealed notes on. It is one small PHP file you can host yourself: [server/friends](server/friends). How it works: [docs/friends.md](docs/friends.md).
+
+A web browser has friends, chats and status like the app, and your devices can share one identity.
 
 ### Your controller
 
@@ -342,7 +373,7 @@ Press **Ctrl+O** (**⌘O** on macOS), or hold **L1 + R1 + L3 + R3** on the contr
 - **Taking turns:** everybody in turn, 5, 10, 15 or 30 minutes each, or without a clock until the player passes it on. Everybody sees whose turn it is and the time left, the next player hears half a minute before. The host can change the order, pause, go to the next player, give 5 more minutes, take turns too or only watch, and skip who presses nothing for a minute.
 
 <div align="center">
-  <img src="docs/images/who-plays.png" alt="Who plays, one at a time: the host's taking turns with the clock and the order, the host deciding who plays, and a guest who is next" width="820">
+  <img src="docs/images/screenshots/who-plays.jpg" alt="One at a time, taking turns: Nova's turn with the clock running, Leo next, pause, next player and five more minutes, the turn length and the order" width="820">
 </div>
 
 **PS and Share for guests** keeps the console's menu and capture to the host, in every way of playing. And **End for everyone, new invite** (next to the invite) starts over for the next group: everybody leaves, the chat starts empty, only the new invite gets in, the game goes on.
@@ -350,15 +381,24 @@ Press **Ctrl+O** (**⌘O** on macOS), or hold **L1 + R1 + L3 + R3** on the contr
 Programs on your own computer, a booking system or a stream deck, can do the same through the [local automation interface](docs/automation.md) (off unless you switch it on, under Settings → Network & invites).
 
 <div align="center">
-  <img src="docs/images/screenshots/stream-menu.jpg" alt="The stream menu: the Play Together panel with the players, voice, webcam and chat, and the bar at the bottom" width="820">
+  <img src="docs/images/screenshots/stream-menu.jpg" alt="The stream menu: the Play Together panel with the room, who gets in, who controls, the players with a webcam, voice and webcam, and the bar at the bottom" width="820">
 </div>
+
+The **chat** (**Ctrl+T**, **⌘T** on a Mac) and your **friends** open beside the game, so the game goes on while you write.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/screenshots/chat.jpg" alt="The chat beside the game: messages with reactions, a mention and who has read them"></td>
+    <td width="50%"><img src="docs/images/screenshots/friends.jpg" alt="Friends beside the game: your status, your friend code, and friends who play, host (with Join), are online in a browser or away"></td>
+  </tr>
+</table>
 
 ### Settings
 
-Everything is in one window: **Playing** (general, picture, stream quality, sound, controllers, keyboard), **Play Together** (voice and webcam, overlays and OBS, network and invites), **Consoles** (yours, and away from home with PSN) and **App** (setting sets, updates and logs), with your profile on top. The search field finds any setting and lights it up on its page. With a controller, L1 and R1 change the page.
+Everything is in one window: **Playing** (general, picture, stream quality, sound, controllers, keyboard and mouse), **Play Together** (voice and webcam, friends and chats, overlays and OBS, live streaming, stream scenes, controller skins, Twitch, alerts, viewer actions, Twitch elements, network and invites), **Consoles** (yours, the game computer, and away from home with PSN) and **App** (setting sets, permissions, supporter, updates and logs), with your profile on top. The search field finds any setting and lights it up on its page. With a controller, L1 and R1 change the page.
 
 <div align="center">
-  <img src="docs/images/screenshots/settings.jpg" alt="The settings window: a sidebar with all pages, here Overlays & OBS" width="820">
+  <img src="docs/images/screenshots/settings.jpg" alt="The settings window: a sidebar with all pages, here Live streaming with Twitch, the stream key kept in the keychain and the quality" width="820">
 </div>
 
 ---
@@ -378,7 +418,7 @@ The stream key is kept in the macOS keychain, the Windows Credential Manager or 
 **Stream scenes.** For the moments that are not the game: **Starting soon** (countdown), **Lobby** (everybody's webcams), **Be right back**, **Play with us** (the room and a QR code to join), **Technical difficulties** and **Thanks for watching**. Pick one under **Scenes** in the stream menu and it takes the place of the game picture in your stream; the app fills in the players, the game, the room and the times. **Settings → Stream scenes** takes your channel, the next stream and the texts. In OBS each scene is a Browser Source of the overlay server (`http://localhost:9412/scene/starting`, …; `/scene/current` follows the stream menu). More in [docs/stream-scenes.md](docs/stream-scenes.md).
 
 <div align="center">
-  <img src="docs/images/screenshots/stream-scenes.jpg" alt="Two stream scenes: Starting soon with a countdown and who is in the room, and Thanks for watching with the game, the time played together and the players" width="820">
+  <img src="docs/images/screenshots/stream-scenes.jpg" alt="Two stream scenes: Starting soon with a countdown, tonight's game and who is in the room, and Thanks for watching with the game, the time played together, the players and the next stream" width="820">
 </div>
 
 **Twitch.** Log in under **Settings → Twitch** (you confirm a code on twitch.tv; the app never sees your password) and your channel comes to life on the stream: an **alert** for every follow, sub, cheer, raid, channel point reward and more, each with its own card and sound, one after the other (**Settings → Alerts**, with a Test for each); and **Twitch elements** on the game picture, each switched on and placed by itself: latest follower, sub, bits and raid, viewers and uptime, goals, the hype train, polls and predictions while they run, the recent events, Twitch chat (**Settings → Twitch elements**). Everything shows in your own stream and in OBS alike (`/alerts` and the overlay page), and **Export for OBS** saves all of it as one scene collection to import. Starting soon, Be right back and Thanks for watching come with their own music, or yours. And **viewer actions** let your viewers press a button in the game with channel points, bits, a sub, a follow or a raid (**Settings → Viewer actions**, off until you switch it on). More in [docs/twitch.md](docs/twitch.md).
@@ -391,7 +431,7 @@ The stream key is kept in the macOS keychain, the Windows Credential Manager or 
 
 You do not need friends in the session to use this for your stream.
 
-- **No capture card needed.** The game picture arrives on your computer through Remote Play, so OBS can capture the app's window directly, in Remote Play quality (up to 1080p).
+- **No capture card needed.** The game picture is on your computer, through Remote Play or because the game runs there, so OBS can capture the app's window directly.
 - **Controller visualization.** The overlay shows your controller live: buttons, sticks and triggers. With friends in the session it shows everybody's.
 - **Or play on the TV.** With **I play on the TV** (controller only) the computer shows no picture and only sends your controller to the console and feeds the overlay. The picture for your stream then comes from your own capture, for example a capture card.
 
@@ -402,7 +442,7 @@ You do not need friends in the session to use this for your stream.
 3. For the players' voices to reach your stream, tick **Control audio via OBS** in the Browser Source.
 
 <div align="center">
-  <img src="docs/images/screenshots/obs-overlay.jpg" alt="The OBS overlay over a stream scene: players, webcam and controllers" width="820">
+  <img src="docs/images/screenshots/obs-overlay.jpg" alt="The OBS overlay over the game: the players with their batteries, a webcam, everybody's controller, the controller the game gets, and the latest chat messages" width="820">
 </div>
 
 What the overlay shows, how it looks and where everything sits is set in the app, also from the stream menu during play, and OBS follows at once. To place things yourself, switch on **Place every player and the console's controller freely** and press **Arrange in the browser**.
@@ -439,8 +479,8 @@ Choose **Arrange** in the stream menu to drag the pieces into place; the mouse w
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/screenshots/arrange.jpg" alt="Arranging the display: every piece can be dragged, resized and hidden"></td>
-    <td width="50%"><img src="docs/images/screenshots/overlay-options.jpg" alt="The options for the display on the game picture and for the OBS overlay"></td>
+    <td width="50%"><img src="docs/images/screenshots/arrange.jpg" alt="Arranging the display over the game: every piece can be dragged, resized and hidden"></td>
+    <td width="50%"><img src="docs/images/screenshots/overlay-options.jpg" alt="Overlays and OBS in front of the game: what shows on your game picture and what your viewers see in OBS"></td>
   </tr>
 </table>
 
@@ -468,14 +508,14 @@ Three looks: transparent without boxes (the default), glass boxes, dark boxes. A
 **Can we play 4-player games with this?**
 On a console, no: the console sees one controller, and all of you are that one player. It is made for playing single-player games together. A game on the host's Windows or Linux computer, yes: with **Each their own controller** the host is player 1 and friends are players 2, 3 and 4.
 
-**Do my friends need a PlayStation or a PSN account?**
-No. Only the host needs the console and the account. Guests need the invite and a controller, and either the app or just a web browser.
+**Do my friends need a console or an account?**
+No. Only the host needs the game: the console and its PSN account, or the game on their computer. Guests need the invite and a controller (or keyboard and mouse), and either the app or just a web browser. Friends and chats need no account either.
 
 **Can a friend join without installing anything?**
 Yes: send them the **Web browser** invite, a link that opens in Chrome, Edge, Firefox or Safari. See [Join from a web browser](#join-from-a-web-browser-without-the-app).
 
 **Which games work?**
-Every game that works with Remote Play. A few games block single scenes for Remote Play; the app says so when that happens.
+On a PS5 or PS4, every game that works with Remote Play; a few games block single scenes for Remote Play, and the app says so when that happens. On a computer, anything that runs in a window: PC games, Steam, Epic and the other stores, emulators, cloud gaming, and an Xbox through the Xbox app. A game in exclusive fullscreen can stay black there (use borderless or windowed), and some anti-cheat systems refuse the virtual controllers friends play with.
 
 **Is my controller connected to the console or to the computer?**
 To the computer, by Bluetooth or cable. That holds for the host and for every guest.
@@ -484,7 +524,7 @@ To the computer, by Bluetooth or cable. That holds for the host and for every gu
 No. The game picture is in the app's window, which OBS can capture. Only if you play on the TV with **Controller only** does the picture come from somewhere else.
 
 **How much upload does the host need?**
-Roughly the Remote Play bitrate per guest, plus 0.4 to 2.5 Mbit/s per webcam and receiver, depending on the picture size chosen.
+Roughly the stream's bitrate per guest, plus 0.4 to 2.5 Mbit/s per webcam and receiver, depending on the picture size chosen. With a [relay](#a-relay-of-your-own-for-a-small-upload), the bitrate once, however many play along.
 
 **The picture stutters or lags. What helps?**
 - **Everybody on the newest version**, host and friends alike.
@@ -618,7 +658,7 @@ ControlTogether is built on [chiaki-ng](https://github.com/streetpea/chiaki-ng) 
 
 Licensed under the [GNU Affero General Public License v3](COPYING) with the OpenSSL exception chiaki uses (see `LICENSES/`). The app is free, and so is its source code: it is all in this repository. The project's looks for the stream scenes are the exception: they are not in this repository and not open source (© Nico Sprang (Crypto90), GamerNova.net), licensed to their buyers and to supporters for their own streams, and a fork may not ship them.
 
-This project is not endorsed or certified by Sony Interactive Entertainment. PlayStation, PS5, PS4, DualSense and DualShock are trademarks of Sony Interactive Entertainment. Game titles are named as examples only and belong to their owners.
+This project is not endorsed or certified by Sony Interactive Entertainment, Microsoft or Valve. PlayStation, PS5, PS4, DualSense and DualShock are trademarks of Sony Interactive Entertainment; Xbox is a trademark of Microsoft; Steam and Steam Deck are trademarks of Valve. Game titles are named as examples only and belong to their owners.
 
 <div align="center">
 

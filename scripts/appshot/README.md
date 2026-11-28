@@ -1,0 +1,83 @@
+# The README's pictures, rendered
+
+The pictures of the app in the README (`docs/images/screenshots`), its four drawings
+(`docs/images/*.png`) and the website's two app pictures are not screenshots: they are rendered
+from the app's own QML, the web page and the OBS overlay page, with made-up people, rooms and a
+game picture. After a change to the app's look, render them again:
+
+    scripts/appshot/render.sh --website <the website's folder>
+
+That takes about a minute and a half and writes every picture. Without `--website` the website's
+copies (`img/app/public-rooms.webp`, `img/app/web-rooms.webp`) are left alone; names after the
+options render only those (`render.sh stream-menu drawings`). Nothing of it touches the app's
+settings or opens a window.
+
+## Building the renderer once
+
+`appshot` is the intro film's renderer (`scripts/intro/filmshot.cpp`) with the app's drawings of
+consoles and buttons, stand-in webcams and the scenes' QR code. It needs Qt 6.6 or newer with its
+private headers (Homebrew's or aqtinstall's) and the app's resources next to it, made with the same
+Qt's `rcc`:
+
+    cmake -S scripts/appshot -B build/appshot -G Ninja -DCMAKE_PREFIX_PATH=/opt/homebrew
+    cmake --build build/appshot
+    RCC="$(qmake -query QT_INSTALL_LIBEXECS)/rcc"
+    (cd gui/res && "$RCC" -binary resources.qrc -o ../../build/appshot/resources.rcc \
+                && "$RCC" -binary overlay/overlay.qrc -o ../../build/appshot/overlay.rcc)
+
+`render.sh` looks for it at `build/appshot/appshot` (or `APPSHOT=`). The web page, the OBS overlay
+and the drawings are taken by Google Chrome without a window (`CHROME=` for another path);
+`ffmpeg`, `cwebp` and `sips` (macOS) cut and convert.
+
+## What makes which picture
+
+| Picture | From |
+| --- | --- |
+| `start-page`, `host`, `public-rooms`, `settings` | `shot.qml` with `page=start`, `host`, `rooms`, `settings:live`: the app's `Main.qml` |
+| `playing`, `stream-menu`, `who-plays`, `arrange`, `twitch-elements` | `shot.qml`, `page=stream…`: the stream view over the game picture (`data/game/tower.jpg`) |
+| `chat`, `friends`, `overlay-options` | the same; these are windows of their own in the app (Qt.Tool), so `shot.qml` keeps them hidden and puts their page into the picture where they stand |
+| `stream-scenes` | `scene.qml`: the app's `StreamScene.qml`, Starting soon and Thanks for watching |
+| `web-rooms` | `page.py`: the page in `web/`, its room list (`?rooms=`, taken on localhost only) answered with the same rooms |
+| `obs-overlay` | `obs.py`: `gui/res/overlay/index.html`, served as the app's overlay server serves it, over the game picture |
+| `use-cases`, `how-it-works`, `quick-start`, `play-modes` | `drawings.html`, with the app's icons, console drawings and controller pictures |
+
+## The stand-in data
+
+The app's QML talks to C++ objects (`Chiaki`, its settings, the window, the session, live
+streaming, Twitch, friends, …). Here they are QML objects in `qml/org/streetpea/chiaking/`:
+
+- `stand-in.py` writes `*Base.qml` from the app's headers: every `Q_PROPERTY` with an empty value
+  of its type, every `Q_INVOKABLE` as a function, every signal. **Run it after the app gained
+  properties**, or a page reads `undefined` where the app has a value:
+
+      python3 scripts/appshot/stand-in.py
+
+- `Chiaki.qml` fills in the evening of the pictures: Alex hosts "Late night boss practice" on the
+  PS5 for Nova (webcam on, talking), Leo (Xbox controller) and Mia (in a browser, PS4 controller,
+  webcam on); five
+  public rooms; friends and chats; the Twitch channel of `twitch.js` (the made-up channel of
+  `TwitchElements::sample()`); the scenes' data as `LiveScenes` builds it. Which page is rendered
+  is `Chiaki.page`, so the data can differ per picture (`onAir`, `turns`).
+- `providers.cpp` gives the pages the app's `QmlSvgProvider`, webcams from `data/cams/<slot>.jpg`
+  and the QR code of the join page (`third-party/qrcodegen`, as `LiveScenes` makes it).
+- `data/`: the people's pictures (`people/`) and webcams (`cams/<slot>.jpg`), the game picture
+  and the rooms' live pictures. The people are the webcams of the website's "Like on the same
+  couch", each in a room of their own with a headset on: `people.html` draws them, `people.py`
+  (the first step of `render.sh`) renders them, and says who sits in which room in which colour.
+  The game picture is the promotion kit's game scene (`game-only.html?compass=0`), the rooms'
+  pictures come from the intro film's game worlds (`game.qml` renders one: `IntroGame` at a
+  moment and a world).
+
+Made-up names and addresses only: 203.0.113.x and 2001:db8:: are the documentation ranges.
+
+## Good to know
+
+- A page is rendered after `FILMSHOT_SETTLE` milliseconds (4000 by default) of its own animations;
+  a page caught mid-slide needs more.
+- Look at the warnings with `try.sh <page> <out.png>`: it prints each QML warning once. Some are
+  the app's own (a binding read before its object is there) and show in the app as well.
+- Qt Quick's `MultiEffect` draws nothing in this renderer: the transparent look's shadows under
+  the Twitch elements stay invisible, so the Twitch picture uses the glass look.
+- The renderer ends without tearing the pages down (`std::_Exit` after the picture is written):
+  the app's pages leave windows and loaders behind whose teardown now and then crashed.
+- `sips -c` ignores `--cropOffset` and cuts from the middle: cut with `ffmpeg -vf crop=…`.

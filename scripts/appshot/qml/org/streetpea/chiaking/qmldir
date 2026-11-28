@@ -1,0 +1,5 @@
+module org.streetpea.chiaking
+singleton Chiaki 1.0 Chiaki.qml
+ChiakiWindow 1.0 ChiakiWindow.qml
+ChiakiSettings 1.0 ChiakiSettings.qml
+ChiakiSession 1.0 ChiakiSession.qml

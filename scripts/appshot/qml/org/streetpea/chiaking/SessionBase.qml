@@ -1,0 +1,105 @@
+// Written by scripts/appshot/stand-in.py from gui/include/streamsession.h (class StreamSession): do not edit.
+// Every property with an empty value of its type; Chiaki.qml sets the demonstration data.
+import QtQuick
+QtObject {
+    property string host: ""
+    property bool ps5: false
+    property string nickname: ""
+    property bool connected: false
+    property real measuredBitrate: 0
+    property real averagePacketLoss: 0
+    property bool muted: false
+    property bool cantDisplay: false
+    property int framesLost: 0
+    property bool coplayGuest: false
+    property bool pcSource: false
+    property bool gameComputer: false
+    property string gameComputerName: ""
+    property string pcSourceName: ""
+    property string pcSourceKind: ""
+    property string gameComputerKind: ""
+    property int coplayHostSource: 0
+    property var coplayJoinedRoom: ({})
+    property string pcPadsProblem: ""
+    property bool coplayHosting: false
+    property bool coplayMaySleep: false
+    property bool coplayPublic: false
+    property string coplayRoomTitle: ""
+    property string coplayRoomGame: ""
+    property string coplayRoomProblem: ""
+    property int coplayJoinPolicy: 0
+    property bool coplayLocked: false
+    property var coplayPending: []
+    property string coplayInvite: ""
+    property string coplayInviteLan: ""
+    property string coplayInvitePublic: ""
+    property string coplayInviteIPv6: ""
+    property string coplayInviteWeb: ""
+    property var coplayInviteCard: ({})
+    property string coplayReachText: ""
+    property bool coplayReachGood: false
+    property var coplayPlayers: []
+    property int coplayMixMode: 0
+    property var coplayControl: ({})
+    property string coplayRoomLink: ""
+    property int coplayMaxGuests: 0
+    property int coplayMaxGuestsLimit: 0
+    property bool coplayVideoEnabled: false
+    property bool coplayControllerOff: false
+    property bool coplayKeyMouseAllowed: false
+    property bool coplayKeyMouse: false
+    property bool coplayConsoleAsleep: false
+    property bool coplayMayWake: false
+    property bool coplayTalkOnly: false
+    property bool coplayWaking: false
+    property bool pictureOff: false
+    property bool soundOff: false
+    property bool coplayActive: false
+    property bool coplayVoiceOn: false
+    property bool coplayMicMuted: false
+    property bool coplayDeafened: false
+    property bool coplayCameraOn: false
+    property bool coplayCameraSupported: false
+    property var coplayTalking: ({})
+    property int coplayCamSerial: 0
+    property bool coplayReconnecting: false
+    property var coplayChat: []
+    property var coplayChatMarks: ({})
+    property int coplayChatUnread: 0
+    property bool coplayChatMentioned: false
+    property var coplayPicture: ({})
+    function coplayWake() { return undefined; }
+    function setCoPlayPictureChoice() { return undefined; }
+    function setCoPlayOfferSmaller() { return undefined; }
+    function coplayNewInvite() { return undefined; }
+    function coplayStartOver() { return undefined; }
+    function coplaySendChat() { return undefined; }
+    function coplayDeleteChat() { return undefined; }
+    function coplayMarkChatRead() { return undefined; }
+    function coplayReact() { return undefined; }
+    function coplayKick() { return undefined; }
+    function coplaySetPlayerNumber() { return undefined; }
+    function coplaySetKeyMouse() { return undefined; }
+    function coplayBlock() { return undefined; }
+    function coplayAdmit() { return undefined; }
+    function coplaySetCanControl() { return undefined; }
+    function coplaySetControl() { return undefined; }
+    function coplayGiveControl() { return undefined; }
+    function coplayEndTurn() { return undefined; }
+    function coplayPauseTurns() { return undefined; }
+    function coplayExtendTurn() { return undefined; }
+    function coplayMoveInTurns() { return undefined; }
+    function coplaySetTurnOrder() { return undefined; }
+    function coplayCopyInvite() { return undefined; }
+    function coplayCopyInviteLan() { return undefined; }
+    function coplayCopyInvitePublic() { return undefined; }
+    function coplayCopyInviteIPv6() { return undefined; }
+    function coplayCopyInviteWeb() { return undefined; }
+    function coplaySetPlayerMuted() { return undefined; }
+    function coplaySetSilenced() { return undefined; }
+    function coplayPadStates() { return ({}); }
+    function coplayOwnPlayer() { return ({}); }
+    function coplaySetWantInputs() { return undefined; }
+    signal coplayChatMessage(var a0)
+    signal coplayKnock(var a0)
+}

@@ -15,6 +15,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QThread>
 #include <QGuiApplication>
 #include <QImage>
 #include <QPainter>
@@ -29,7 +30,12 @@
 #include <rhi/qrhi.h>
 
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
+
+#ifdef FILMSHOT_HOOK
+void FilmshotHook(QQmlEngine &engine);
+#endif
 
 struct Stage
 {
@@ -50,6 +56,10 @@ struct Stage
 		window->setColor(Qt::black);
 		if(!engine.incubationController())
 			engine.setIncubationController(window->incubationController());
+#ifdef FILMSHOT_HOOK
+		// a build that renders the app's own pages (scripts/appshot) adds its image providers here
+		FilmshotHook(engine);
+#endif
 		QQmlComponent component(&engine, QUrl::fromLocalFile(file));
 		QObject *object = component.create();
 		if(!object)
@@ -156,6 +166,19 @@ int main(int argc, char **argv)
 	timer.start();
 	if(mode == "shot")
 	{
+		// FILMSHOT_SETTLE=<ms>: let a scene that is not a function of t (the app's pages, scripts/appshot)
+		// run its own animations and loaders for that long before the picture
+		if(qEnvironmentVariableIsSet("FILMSHOT_SETTLE"))
+		{
+			const int settle = qEnvironmentVariableIntValue("FILMSHOT_SETTLE");
+			QElapsedTimer waited;
+			waited.start();
+			while(waited.elapsed() < settle)
+			{
+				stage.Grab(args[6].toDouble());
+				QThread::msleep(16);
+			}
+		}
 		stage.Grab(args[6].toDouble()); // twice: what is loaded in the first frame shows in the second
 		QImage img = stage.Grab(args[6].toDouble());
 		if(img.isNull() || !img.save(args[5]))
@@ -208,5 +231,12 @@ int main(int argc, char **argv)
 		}
 	}
 	fprintf(stderr, "%s done in %.2f s\n", qPrintable(mode), timer.elapsed() / 1000.0);
+#ifdef FILMSHOT_HOOK
+	// The app's pages (scripts/appshot) leave loaders, windows and image threads behind whose
+	// teardown now and then crashes. Everything is written by now: end without tearing down.
+	fflush(stdout);
+	fflush(stderr);
+	std::_Exit(0);
+#endif
 	return 0;
 }

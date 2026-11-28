@@ -1,0 +1,133 @@
+import QtQuick
+import org.streetpea.chiaking
+import "../../gui/src/qml" as App
+
+// One picture of the app's own window (gui/src/qml/Main.qml) on one of its pages, with the stand-in
+// data of qml/org/streetpea/chiaking/Chiaki.qml. render.sh sets page=… (start, host, rooms, join,
+// settings:<page>, friends, stream, stream-menu, stream-turns, stream-chat, stream-friends,
+// stream-overlays, stream-arrange, stream-twitch) and FILMSHOT_SETTLE, so that the
+// page has slid in.
+Item {
+    id: stage
+    property real t: 0
+    property string page: "start"
+    // The console's picture, which the app's window draws behind its pages while playing
+    Image {
+        anchors.fill: parent
+        visible: stage.page.startsWith("stream")
+        fillMode: Image.PreserveAspectCrop
+        source: "data/game/tower.jpg"
+    }
+    App.Main {
+        id: main
+        anchors.fill: parent
+    }
+    Component.onCompleted: Qt.callLater(open)
+    // the page comes at once, not sliding in
+    function stack(item) {
+        for (const c of item.children) {
+            if (c.pushEnter !== undefined) return c;
+            const s = stack(c);
+            if (s) return s;
+        }
+        return null;
+    }
+    function open() {
+        const s = stack(main);
+        if (s) {
+            s.pushEnter = null; s.pushExit = null; s.popEnter = null; s.popExit = null;
+            s.replaceEnter = null; s.replaceExit = null;
+        }
+        const parts = page.split(":");
+        switch (parts[0]) {
+        case "host": main.showHostDialog(); break;
+        case "rooms": main.showJoinDialog(1); break;
+        case "join": main.showJoinDialog(0); break;
+        case "settings": main.showSettingsDialog(parts[1] || "general", parts[2] || ""); break;
+        case "friends": main.showFriends(parts[1] || ""); break;
+        case "stream-menu":
+        case "stream-turns":
+        case "stream-chat":
+        case "stream-friends":
+        case "stream-overlays":
+        case "stream-arrange":
+        case "stream-twitch": streamOpen.start(); break;
+        }
+    }
+
+    /** The first object under `o` (its items, and objects such as windows) that passes `test`. */
+    function walk(o, test) {
+        if (!o)
+            return null;
+        if (test(o))
+            return o;
+        const kids = o.data;
+        if (kids && typeof kids.length === "number" && typeof kids !== "string")
+            for (let i = 0; i < kids.length; ++i) {
+                const r = walk(kids[i], test);
+                if (r)
+                    return r;
+            }
+        return null;
+    }
+    function named(type) {
+        return walk(main, (o) => String(o).startsWith(type + "_QMLTYPE") || String(o).startsWith(type + "("));
+    }
+
+    // The stream view's menu, chat, friends and settings, once the view stands. The app opens
+    // them from the window's keys (Chiaki.window's menuRequested, chatRequested) and the menu.
+    Timer {
+        id: streamOpen
+        interval: 300
+        onTriggered: {
+            const view = stage.named("StreamView");
+            switch (stage.page) {
+            case "stream-menu":
+            case "stream-turns": Chiaki.window.menuRequested(); break;
+            case "stream-chat": stage.liftWindow("StreamChatPanel", (w) => Chiaki.window.chatRequested()); break;
+            case "stream-friends": stage.liftWindow("StreamFriendsWindow", (w) => w.open = true); break;
+            case "stream-overlays": stage.liftWindow("StreamSettingsWindow", (w) => w.page = "overlays"); break;
+            case "stream-arrange": view.hud.editing = true; break;
+            }
+        }
+    }
+
+    // The chat, the friends and the settings are windows of their own over the stream window
+    // (Qt.Tool). They are kept hidden (nothing shows on the desktop while rendering), and their
+    // page is put into this picture where the window would stand.
+    function liftWindow(type, open) {
+        const w = named(type);
+        w.visible = false;
+        open(w);
+        lift.target = w;
+        liftLater.start();
+    }
+    Item {
+        id: lift
+        property var target: null
+        z: 100
+    }
+    Timer {
+        id: liftLater
+        interval: 300
+        onTriggered: {
+            const w = lift.target;
+            lift.x = w.x;
+            lift.y = w.y;
+            lift.width = w.width;
+            lift.height = w.height;
+            const c = w.contentItem;
+            c.parent = lift;
+            c.x = 0;
+            c.y = 0;
+            c.width = w.width;
+            c.height = w.height;
+            // a page that loads only while its window shows (StreamSettingsWindow's)
+            stage.walk(c, (o) => {
+                if (String(o).startsWith("QQuickLoader") && !o.active && String(o.source).endsWith("Page.qml"))
+                    o.active = true;
+                return false;
+            });
+        }
+    }
+}

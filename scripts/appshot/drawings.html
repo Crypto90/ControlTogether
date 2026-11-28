@@ -1,0 +1,283 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL -->
+<!--
+  The README's four drawings (docs/images/use-cases.png, how-it-works.png, quick-start.png,
+  play-modes.png), in the app's colours and font, from the app's own icons, console drawings and
+  controller pictures (gui/res). render.sh opens this file with ?d=<name> in Chrome without a
+  window, 1000 points wide at two pixels a point.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+@font-face { font-family: "Jakarta"; src: url("../../gui/res/fonts/PlusJakartaSans.ttf"); font-weight: 200 800; }
+:root {
+  --ground: #0c0a1d; --panel: #15122b; --raised: #1b1736; --line: rgb(255 255 255 / 0.09);
+  --ink: #f3f1ff; --body: #cfc9ec; --soft: #b9b4d6; --dim: #8f8aad; --label: #a9b0ff;
+  --accent: #8c52ff; --accent2: #f0469b; --gradA: #a77bff; --gradB: #f0469b; --high: #00f2ff; --good: #34d399;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--ground); }
+body { font-family: "Jakarta", sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
+.board { position: relative; width: 1000px; min-height: 100vh; padding: 34px 36px 34px; overflow: hidden; display: none;
+  background:
+    radial-gradient(520px 320px at 92% -8%, rgb(140 82 255 / 0.32), transparent 70%),
+    radial-gradient(520px 300px at 104% 108%, rgb(0 242 255 / 0.13), transparent 70%),
+    radial-gradient(420px 260px at -6% 112%, rgb(240 70 155 / 0.12), transparent 70%),
+    var(--ground); }
+.board.on { display: block; }
+h1 { margin: 0; font-size: 27px; font-weight: 800; letter-spacing: -0.4px; line-height: 1.15;
+  background: linear-gradient(90deg, var(--gradA), var(--gradB)); -webkit-background-clip: text; background-clip: text; color: transparent;
+  display: inline-block; }
+.sub { margin: 6px 0 22px; color: var(--soft); font-size: 14.5px; }
+.card { background: linear-gradient(180deg, rgb(255 255 255 / 0.045), rgb(255 255 255 / 0.015)), var(--panel);
+  border: 1px solid var(--line); border-radius: 16px; padding: 18px 20px; }
+.card h2 { margin: 0 0 6px; font-size: 17px; font-weight: 800; letter-spacing: -0.1px; }
+.card p { margin: 0; color: var(--body); font-size: 13px; line-height: 1.55; }
+.card p b { color: var(--ink); font-weight: 700; }
+.tile { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; margin-bottom: 12px;
+  background: linear-gradient(135deg, var(--accent), var(--accent2)); box-shadow: 0 6px 18px rgb(140 82 255 / 0.35); }
+.tile img { width: 22px; height: 22px; }
+.tile.teal { background: linear-gradient(135deg, #00b8d9, #00f2ff); box-shadow: 0 6px 18px rgb(0 242 255 / 0.25); }
+.tile.pink { background: linear-gradient(135deg, #f0469b, #ff7aa8); box-shadow: 0 6px 18px rgb(240 70 155 / 0.3); }
+.tile.green { background: linear-gradient(135deg, #10b981, #34d399); box-shadow: 0 6px 18px rgb(52 211 153 / 0.25); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.chip { font-size: 11.5px; font-weight: 700; padding: 5px 10px; border-radius: 999px; color: var(--ink);
+  background: rgb(255 255 255 / 0.07); border: 1px solid var(--line); }
+.chip.hi { color: #b8f9ff; background: rgb(0 242 255 / 0.1); border-color: rgb(0 242 255 / 0.28); }
+.chip.ac { color: #ddd0ff; background: rgb(140 82 255 / 0.18); border-color: rgb(140 82 255 / 0.4); }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
+.grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 18px; }
+.foot .chip { font-size: 12px; padding: 6px 12px; }
+
+/* how it works */
+.flow { display: grid; grid-template-columns: 262px minmax(0, 1fr) 158px minmax(0, 1fr) 166px; align-items: center; }
+.sources { display: grid; gap: 8px; }
+.source { display: grid; grid-template-columns: 58px 1fr; align-items: center; gap: 11px; padding: 9px 12px; }
+.source .pic { height: 40px; display: grid; place-items: center; }
+.source .pic img { max-width: 58px; max-height: 36px; }
+.source b { display: block; font-size: 13.5px; font-weight: 800; }
+.source span { display: block; font-size: 11.5px; color: var(--soft); line-height: 1.35; margin-top: 2px; }
+.hub { text-align: center; padding: 22px 12px; }
+.hub img.icon { width: 64px; height: 64px; border-radius: 16px; box-shadow: 0 8px 26px rgb(140 82 255 / 0.4); }
+.hub b { display: block; font-size: 17px; font-weight: 800; margin-top: 10px; }
+.hub span { display: block; font-size: 12px; color: var(--soft); line-height: 1.4; margin-top: 4px; }
+.faces { display: flex; justify-content: center; margin-bottom: 2px; }
+.faces img { width: 40px; height: 40px; border-radius: 50%; border: 2px solid var(--panel); margin-left: -10px; }
+.faces img:first-child { margin-left: 0; }
+.wires { display: grid; gap: 8px; padding: 0 8px; justify-items: center; }
+.wire { font-size: 10.5px; font-weight: 700; padding: 5px 9px; border-radius: 999px; white-space: nowrap; }
+.wire.out { color: #ddd0ff; background: rgb(140 82 255 / 0.22); border: 1px solid rgb(140 82 255 / 0.5); }
+.wire.in { color: #b8f9ff; background: rgb(0 242 255 / 0.1); border: 1px solid rgb(0 242 255 / 0.35); }
+.wire.both { color: #ffc7e2; background: rgb(240 70 155 / 0.14); border: 1px solid rgb(240 70 155 / 0.4); }
+.wires small { font-size: 10.5px; color: var(--dim); margin-top: 2px; text-align: center; line-height: 1.35; }
+
+/* quick start */
+.steps { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 11px; }
+.steps li { display: grid; grid-template-columns: 26px 1fr; gap: 10px; align-items: start; font-size: 13.5px; color: var(--body); line-height: 1.5; }
+.steps li::before { content: attr(data-n); width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 12px; font-weight: 800; color: #fff; background: var(--accent); margin-top: 0; }
+.guest .steps li::before { background: #00a6c2; }
+.steps b { color: var(--ink); }
+.who { display: flex; align-items: center; gap: 12px; }
+.who img.icon { width: 42px; height: 42px; border-radius: 12px; }
+.who b { display: block; font-size: 18px; font-weight: 800; }
+.who span { display: block; font-size: 12px; color: var(--soft); }
+.note { margin-top: 16px; padding: 10px 12px; border-radius: 10px; font-size: 12px; color: var(--soft); line-height: 1.5;
+  background: rgb(0 0 0 / 0.22); border: 1px solid var(--line); }
+.note b { color: var(--ink); }
+
+/* who controls */
+.mode { padding: 14px 14px 16px; }
+.mode .pads { display: flex; align-items: center; gap: 3px; height: 86px; padding: 0 4px; margin-bottom: 12px;
+  border-radius: 12px; background: rgb(0 0 0 / 0.25); border: 1px solid var(--line); justify-content: center; }
+.pad { width: 38px; height: 32px; object-fit: contain; }
+.pad.off { opacity: 0.28; filter: grayscale(1); }
+.watch { width: 38px; height: 32px; display: grid; place-items: center; }
+.watch img { width: 20px; height: 20px; opacity: 0.55; }
+.arrow { color: var(--dim); font-size: 14px; margin: 0 3px; }
+.p1 { font-size: 9.5px; font-weight: 800; letter-spacing: 0.5px; padding: 5px 7px; border-radius: 999px; color: #fff;
+  background: linear-gradient(90deg, var(--accent), var(--accent2)); white-space: nowrap; }
+.stack { display: grid; gap: 4px; }
+.stack .p1 { padding: 3px 7px; font-size: 9px; }
+.mode h2 { font-size: 16px; }
+.mode .where { display: inline-block; margin-top: 10px; font-size: 10.5px; font-weight: 700; color: var(--label); letter-spacing: 0.3px; }
+.split { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+.split .card { padding: 13px 16px; }
+.split h3 { margin: 0 0 4px; font-size: 13px; font-weight: 800; }
+.split p { font-size: 12.5px; }
+.good { color: var(--good); }
+.hi { color: var(--high); }
+</style>
+</head>
+<body>
+
+<!-- ============================================================ what you can do with it -->
+<section class="board" id="use-cases">
+  <h1>What you can do with it</h1>
+  <p class="sub">Four ways people use ControlTogether.</p>
+  <div class="grid2">
+    <div class="card">
+      <div class="tile"><img src="../../gui/res/ui/gamepad.svg" alt=""></div>
+      <h2>Couch co-op over the internet</h2>
+      <p>Play a single-player game <b>together</b>: a story game, a souls-like, an open world. Everybody's controller plays the one player, all at once, one at a time, or only you while the others watch and cheer.</p>
+      <div class="chips"><span class="chip ac">PS5 · PS4 · PC · Xbox · Steam Deck</span><span class="chip">voice chat and webcams</span></div>
+    </div>
+    <div class="card">
+      <div class="tile teal"><img src="../../gui/res/ui/people.svg" alt=""></div>
+      <h2>Your local co-op, online</h2>
+      <p>A game on your <b>Windows or Linux computer</b>, or on your <b>Steam Deck</b> as a game computer: your friends become players 2, 3 and 4, so a couch co-op game plays over the internet.</p>
+      <div class="chips"><span class="chip hi">Each their own controller</span><span class="chip">Steam, emulators, any window</span></div>
+    </div>
+    <div class="card">
+      <div class="tile pink"><img src="../../gui/res/ui/broadcast.svg" alt=""></div>
+      <h2>Stream it, with everybody in it</h2>
+      <p><b>Go live on Twitch</b> straight from the app, or add the overlay to OBS: the game with every player, webcam and controller, stream scenes, alerts and Twitch elements. No capture card.</p>
+      <div class="chips"><span class="chip">every player can stream</span><span class="chip">also when you play alone</span></div>
+    </div>
+    <div class="card">
+      <div class="tile green"><img src="../../gui/res/ui/chat.svg" alt=""></div>
+      <h2>Meet, then play</h2>
+      <p><b>Friends</b> with chats and plans, <b>public rooms</b> with a live picture of every game, and <b>Just talk</b>: voices, webcams and the chat without a game.</p>
+      <div class="chips"><span class="chip">in the app or a web browser</span><span class="chip">nothing to install for friends</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ how it works -->
+<section class="board" id="how-it-works">
+  <h1>How it works</h1>
+  <p class="sub">One of you shares a game. Friends join with a link, in the app or in a web browser.</p>
+  <div class="flow">
+    <div class="sources">
+      <div class="card source"><div class="pic"><img src="../../gui/res/console-ps5.svg" alt=""></div>
+        <div><b>PS5 or PS4</b><span>through Remote Play, with your PSN account</span></div></div>
+      <div class="card source"><div class="pic"><img src="../../gui/res/pc-screen.svg" alt=""></div>
+        <div><b>This computer</b><span>a game window, Steam, emulators, a whole screen</span></div></div>
+      <div class="card source"><div class="pic"><img src="../../gui/res/gc-tower.svg" alt="" style="max-height:34px"></div>
+        <div><b>Xbox</b><span>the Xbox app's Remote Play or Game Pass cloud</span></div></div>
+      <div class="card source"><div class="pic"><img src="../../gui/res/gc-steamdeck.svg" alt=""></div>
+        <div><b>Game computer</b><span>a Steam Deck or gaming PC, as if it were a console</span></div></div>
+    </div>
+    <div class="wires">
+      <span class="wire out">picture · sound →</span>
+      <span class="wire in">← everybody's controller</span>
+    </div>
+    <div class="card hub">
+      <img class="icon" src="../../gui/res/ui/app-icon.svg" alt="">
+      <b>Host</b>
+      <span>your computer with the app, and your own controller</span>
+    </div>
+    <div class="wires">
+      <span class="wire out">picture · sound →</span>
+      <span class="wire in">← their controllers</span>
+      <span class="wire both">↔ voices · webcams · chat</span>
+      <small>directly, encrypted<br>or through your own relay</small>
+    </div>
+    <div class="card hub">
+      <div class="faces"><img src="data/people/nova.jpg" alt=""><img src="data/people/leo.jpg" alt=""><img src="data/people/mia.jpg" alt=""></div>
+      <b>Friends</b>
+      <span>anywhere, in the app or a web browser, each with their own controller</span>
+    </div>
+  </div>
+  <div class="foot">
+    <span class="chip">Friends need no console and no account</span>
+    <span class="chip">Windows · macOS · Linux · any browser</span>
+    <span class="chip">Usually no port to open</span>
+    <span class="chip">Up to 8 players, 16 with a relay</span>
+  </div>
+</section>
+
+<!-- ============================================================ quick start -->
+<section class="board" id="quick-start">
+  <h1>Start in a few minutes</h1>
+  <p class="sub">One of you hosts the game. Everybody else just joins.</p>
+  <div class="grid2">
+    <div class="card">
+      <div class="who"><img class="icon" src="../../gui/res/ui/app-icon.svg" alt=""><div><b>Host</b><span>has the game: a console, this computer or a game computer</span></div></div>
+      <ol class="steps">
+        <li data-n="1"><span><b>Pick what to share.</b> A PS5 or PS4 is registered once with your PSN account and the PIN from its Remote Play settings.</span></li>
+        <li data-n="2"><span><b>Press Host…</b> Private or public, who gets in, and who controls.</span></li>
+        <li data-n="3"><span><b>Send the invite</b> and press <b>Start</b>.</span></li>
+      </ol>
+      <div class="note">Friends elsewhere: usually <b>nothing to open</b> in your router. If one cannot connect, forward <b>UDP port 9410</b>.</div>
+    </div>
+    <div class="card guest">
+      <div class="who"><div class="faces"><img src="data/people/mia.jpg" alt=""></div><div><b>Friend</b><span>needs no console, no account and no download</span></div></div>
+      <ol class="steps">
+        <li data-n="1"><span><b>Open the link</b> in Chrome, Edge, Firefox or Safari, or paste it under <b>Join…</b> in the app.</span></li>
+        <li data-n="2"><span><b>Plug in a controller</b>, or play with keyboard and mouse.</span></li>
+        <li data-n="3"><span><b>Join.</b> The same picture and sound, and your controller plays along.</span></li>
+      </ol>
+      <div class="note">No invite? Pick a <b>public room</b> at <b>play.controltogether.com</b>. With the app, everybody needs the same version.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ who controls -->
+<section class="board" id="play-modes">
+  <h1>Who controls the game</h1>
+  <p class="sub">You choose on the Host page, and switch at any time while you play.</p>
+  <div class="grid4">
+    <div class="card mode">
+      <div class="pads">
+        <img class="pad" src="../../gui/res/overlay/cryptopad/static/images/PS5 (galactic purple)/base.png" alt="">
+        <img class="pad" src="../../gui/res/overlay/cryptopad/static/images/PS5 (starlight blue)/base.png" alt="">
+        <img class="pad" src="../../gui/res/overlay/cryptopad/static/images/PS5 (cosmic red)/base.png" alt="">
+        <span class="arrow">→</span><span class="p1">PLAYER 1</span>
+      </div>
+      <h2>Together</h2>
+      <p>Everybody's buttons and sticks count at the same time. One steers, one shoots.</p>
+      <span class="where">CONSOLES AND COMPUTERS</span>
+    </div>
+    <div class="card mode">
+      <div class="pads">
+        <img class="pad off" src="../../gui/res/overlay/cryptopad/static/images/PS5 (galactic purple)/base.png" alt="">
+        <img class="pad" src="../../gui/res/overlay/cryptopad/static/images/PS5 (starlight blue)/base.png" alt="">
+        <img class="pad off" src="../../gui/res/overlay/cryptopad/static/images/PS5 (cosmic red)/base.png" alt="">
+        <span class="arrow">→</span><span class="p1">PLAYER 1</span>
+      </div>
+      <h2>One at a time</h2>
+      <p>Whoever picks up, the player you pick, or <b>taking turns</b> on a clock everybody sees.</p>
+      <span class="where">CONSOLES AND COMPUTERS</span>
+    </div>
+    <div class="card mode">
+      <div class="pads">
+        <img class="pad" src="../../gui/res/overlay/cryptopad/static/images/PS5 (galactic purple)/base.png" alt="">
+        <span class="watch"><img src="../../gui/res/ui/eye.svg" alt=""></span>
+        <span class="watch"><img src="../../gui/res/ui/eye.svg" alt=""></span>
+        <span class="arrow">→</span><span class="p1">PLAYER 1</span>
+      </div>
+      <h2>Only me</h2>
+      <p>You play, your friends watch, talk and cheer. Hand it over whenever you like.</p>
+      <span class="where">CONSOLES AND COMPUTERS</span>
+    </div>
+    <div class="card mode">
+      <div class="pads">
+        <img class="pad" src="../../gui/res/overlay/cryptopad/static/images/PS5 (galactic purple)/base.png" alt="">
+        <img class="pad" src="../../gui/res/overlay/cryptopad/static/images/PS5 (starlight blue)/base.png" alt="">
+        <img class="pad" src="../../gui/res/overlay/cryptopad/static/images/PS5 (cosmic red)/base.png" alt="">
+        <span class="arrow">→</span>
+        <span class="stack"><span class="p1">P1</span><span class="p1" style="background:linear-gradient(90deg,#00b8d9,#00f2ff)">P2</span><span class="p1" style="background:linear-gradient(90deg,#f0469b,#ff7aa8)">P3</span></span>
+      </div>
+      <h2>Each their own</h2>
+      <p>You are player 1, your friends players 2, 3 and 4: local co-op, played online.</p>
+      <span class="where">A GAME ON YOUR COMPUTER</span>
+    </div>
+  </div>
+  <div class="split">
+    <div class="card"><h3 class="good">On a console</h3><p>The console sees exactly one controller: everybody shares player 1. A single-player game becomes something you play as a group.</p></div>
+    <div class="card"><h3 class="hi">On Windows, Linux or a game computer</h3><p>Each their own controller as well: friends become players 2, 3 and 4 of the game, as on the couch.</p></div>
+  </div>
+</section>
+
+<script>
+const name = new URLSearchParams(location.search).get('d') || 'use-cases';
+const board = document.getElementById(name);
+board.classList.add('on');
+// its height, for render.sh to size the picture to (it reads data-h from the page)
+document.fonts.ready.then(() => { document.body.dataset.h = String(Math.ceil(board.scrollHeight)); });
+</script>
+</body>
+</html>

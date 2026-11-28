@@ -1,0 +1,237 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL -->
+<!--
+  The made-up people of the app's pictures, each in their own room at night with a headset on:
+  the webcams of the website's "Like on the same couch" (its js/couch.js, drawn the same way here),
+  in four rooms (a shelf, a window with the moon, a string of lights, a ring of neon) and in each
+  person's colour. people.py renders them into data/: ?who=<0-3>&tint=<rrggbb>&shape=cam|avatar
+  &talk=<0-1>, a webcam picture (16:9) or the head and shoulders for a player's picture.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; background: #0d0a1f; overflow: hidden; }
+  svg { display: block; width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<script>
+'use strict';
+const q = new URLSearchParams(location.search);
+const WHO = Math.max(0, Math.min(3, Number(q.get('who') || 0)));
+const TINT = '#' + (q.get('tint') || 'a77bff').replace(/[^0-9a-f]/gi, '').slice(0, 6);
+const SHAPE = q.get('shape') === 'avatar' ? 'avatar' : 'cam';
+const TALK = Math.max(0, Math.min(1, Number(q.get('talk') || 0)));
+
+const INK = '#1b1242';
+const NIGHT = '#0d0a1f';
+const LEAN = [-1.5, 2, -2.5, 1.5];      // how each one sits, in degrees
+const TILT = [2.5, -4, 3, -5];          // and holds their head
+const SHIFT = [0, -5, 6, 0];            // nobody sits right in the middle of their picture
+
+function mix(a, b, t) {
+  const x = parseInt(a.slice(1), 16), y = parseInt(b.slice(1), 16);
+  const r = Math.round((x >> 16) * (1 - t) + (y >> 16) * t);
+  const g = Math.round(((x >> 8) & 255) * (1 - t) + ((y >> 8) & 255) * t);
+  const bl = Math.round((x & 255) * (1 - t) + (y & 255) * t);
+  return '#' + ((1 << 24) + (r << 16) + (g << 8) + bl).toString(16).slice(1);
+}
+function s(tag, props, children) {
+  const n = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const k in props || {}) if (props[k] != null) n.setAttribute(k, props[k]);
+  for (const c of children || []) n.appendChild(c);
+  return n;
+}
+function stop(at, colour, opacity) { return s('stop', { offset: at, 'stop-color': colour, 'stop-opacity': opacity == null ? 1 : opacity }); }
+function line(d, colour, width, more) {
+  const props = { d, fill: 'none', stroke: colour, 'stroke-width': width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
+  for (const k in more || {}) props[k] = more[k];
+  return s('path', props);
+}
+
+// The room behind each one: theirs alone, and out of the light
+function room(who, c) {
+  if (who === 0) {
+    // a shelf with a few books and a plant, and a lamp in the corner
+    return [
+      s('ellipse', { cx: 296, cy: 2, rx: 150, ry: 100, fill: 'url(#' + c.id + 'lamp)' }),
+      s('rect', { x: 12, y: 61, width: 92, height: 4.5, rx: 2.2, fill: c.deep }),
+      s('rect', { x: 21, y: 34, width: 10, height: 27, rx: 2, fill: c.tint, opacity: 0.4 }),
+      s('rect', { x: 33, y: 28, width: 8, height: 33, rx: 2, fill: c.pale, opacity: 0.3 }),
+      s('rect', { x: 43, y: 38, width: 12, height: 23, rx: 2, fill: c.tint, opacity: 0.26 }),
+      s('path', { d: 'M68 61c-1-9 3-15 8-15s9 6 8 15z', fill: c.deep }),
+      s('path', { d: 'M76 47c-7-4-9-12-5-17 6 3 8 10 5 17zM77 47c1-8 7-13 13-12-1 7-6 12-13 12z', fill: c.tint, opacity: 0.42 })
+    ];
+  }
+  if (who === 1) {
+    // a window, and the moon in it
+    return [
+      s('rect', { x: 212, y: 14, width: 92, height: 100, rx: 9, fill: c.deep }),
+      s('rect', { x: 217, y: 19, width: 82, height: 90, rx: 6, fill: 'url(#' + c.id + 'lamp)' }),
+      s('circle', { cx: 276, cy: 44, r: 11, fill: c.pale, opacity: 0.92 }),
+      s('circle', { cx: 271.5, cy: 41, r: 9.5, fill: mix(c.tint, NIGHT, 0.5), opacity: 0.55 }),
+      s('circle', { cx: 232, cy: 36, r: 1.3, fill: '#fff', opacity: 0.8 }),
+      s('circle', { cx: 246, cy: 58, r: 1, fill: '#fff', opacity: 0.6 }),
+      s('circle', { cx: 288, cy: 78, r: 1.2, fill: '#fff', opacity: 0.7 }),
+      s('path', { d: 'M258 19v90M217 66h82', stroke: c.deep, 'stroke-width': 4, fill: 'none' }),
+      s('rect', { x: 205, y: 111, width: 106, height: 6, rx: 3, fill: c.deep }),
+      s('ellipse', { cx: 36, cy: 30, rx: 80, ry: 60, fill: 'url(#' + c.id + 'soft)' })
+    ];
+  }
+  if (who === 2) {
+    // a string of small lights, and a plant
+    const bulbs = [[14, 27], [47, 37.5], [82, 42], [117, 39.5], [152, 31.5], [187, 24.5], [222, 22.5], [257, 26], [292, 33]];
+    const out = [line('M-8 18C60 46 110 46 160 30S260 14 330 44', c.deep, 1.6)];
+    bulbs.forEach((b, n) => {
+      out.push(s('circle', { cx: b[0], cy: b[1] + 3, r: 10, fill: '#ffd38a', opacity: n % 2 ? 0.14 : 0.2 }));
+      out.push(s('circle', { cx: b[0], cy: b[1] + 3, r: 3.1, fill: n % 2 ? '#ffe9b8' : '#fff3d6' }));
+    });
+    out.push(s('path', { d: 'M22 180c-2-30-12-52-30-66 24 6 36 28 38 66zM30 180c2-40 14-66 34-78-8 28-16 52-22 78zM38 180c6-22 20-38 40-44-12 14-20 28-24 44z', fill: c.deep }));
+    return out;
+  }
+  // a ring of neon, and a small heart beside it
+  return [
+    s('circle', { cx: 70, cy: 66, r: 34, fill: 'none', stroke: c.tint, 'stroke-width': 13, opacity: 0.2 }),
+    s('circle', { cx: 70, cy: 66, r: 34, fill: 'none', stroke: c.pale, 'stroke-width': 3.6, opacity: 0.9 }),
+    line('M264 66C248 54 252 38 264 46 276 38 280 54 264 66Z', c.tint, 9, { opacity: 0.2 }),
+    line('M264 66C248 54 252 38 264 46 276 38 280 54 264 66Z', c.pale, 2.6, { opacity: 0.88 }),
+    s('ellipse', { cx: 264, cy: 54, rx: 70, ry: 54, fill: 'url(#' + c.id + 'soft)' })
+  ];
+}
+
+// What they wear on their ears: the same thing, never the same
+function headset(who, c) {
+  const out = [];
+  const band = who === 2 ? 'M121.5 90C121.5 26 198.5 26 198.5 90' : 'M122.5 90C122.5 32 197.5 32 197.5 90';
+  if (who === 3) {
+    // with ears of its own
+    out.push(s('path', { d: 'M130.5 52L133 25.5L152.5 41Z', fill: c.gear, stroke: c.gear, 'stroke-width': 4, 'stroke-linejoin': 'round' }));
+    out.push(s('path', { d: 'M189.5 52L187 25.5L167.5 41Z', fill: c.gear, stroke: c.gear, 'stroke-width': 4, 'stroke-linejoin': 'round' }));
+    out.push(s('path', { d: 'M136 45L137.5 33L146.5 40.5Z', fill: c.tint }));
+    out.push(s('path', { d: 'M184 45L182.5 33L173.5 40.5Z', fill: c.tint }));
+  }
+  out.push(line(band, c.gear, 7));
+  if (who === 1) {
+    // large round ones
+    [120.5, 199.5].forEach((x) => {
+      out.push(s('circle', { cx: x, cy: 93, r: 15, fill: c.gear }));
+      out.push(s('circle', { cx: x, cy: 93, r: 9, fill: c.gearShade }));
+      out.push(s('circle', { cx: x, cy: 93, r: 4, fill: c.tint }));
+    });
+  } else {
+    out.push(s('rect', { x: 124.5, y: 79, width: 7, height: 27, rx: 3.5, fill: c.gearShade }));
+    out.push(s('rect', { x: 188.5, y: 79, width: 7, height: 27, rx: 3.5, fill: c.gearShade }));
+    out.push(s('rect', { x: 110.5, y: 75, width: 18, height: 35, rx: 9, fill: c.gear }));
+    out.push(s('rect', { x: 191.5, y: 75, width: 18, height: 35, rx: 9, fill: c.gear }));
+    out.push(s('circle', { cx: 119.5, cy: 92.5, r: 2.8, fill: c.tint }));
+    out.push(s('circle', { cx: 200.5, cy: 92.5, r: 2.8, fill: c.tint }));
+  }
+  // the microphone, on the side each one likes
+  if (who === 1 || who === 2) {
+    out.push(line('M201 107C201 121 190 126.5 177 124.5', c.gear, 3.4));
+    out.push(s('rect', { x: 166, y: 120, width: 13, height: 8.6, rx: 4.3, fill: c.gearShade, transform: 'rotate(6 172 124)' }));
+  } else {
+    out.push(line('M119 107C119 121 130 126.5 143 124.5', c.gear, 3.4));
+    out.push(s('rect', { x: 141, y: 120, width: 13, height: 8.6, rx: 4.3, fill: c.gearShade, transform: 'rotate(-6 148 124)' }));
+  }
+  return out;
+}
+
+function person(who, tint, talk) {
+  const id = 'f' + who + '-';
+  const skin = mix('#ffffff', tint, 0.22);
+  const c = {
+    id, tint,
+    pale: mix('#ffffff', tint, 0.4),
+    deep: mix(tint, NIGHT, 0.8),
+    hair: mix(tint, NIGHT, 0.6),
+    hairLit: mix(tint, NIGHT, 0.36),
+    gear: mix('#ffffff', tint, 0.1),
+    gearShade: mix(tint, NIGHT, 0.5)
+  };
+  const skinShade = mix(skin, mix(tint, NIGHT, 0.3), 0.36);
+  const top = mix(tint, '#ffffff', 0.12);
+  const topShade = mix(tint, NIGHT, 0.34);
+
+  const defs = s('defs', null, [
+    s('linearGradient', { id: id + 'wall', x1: 0, y1: 0, x2: 0, y2: 1 }, [stop(0, mix(tint, '#120d29', 0.62)), stop(1, mix(tint, NIGHT, 0.86))]),
+    s('radialGradient', { id: id + 'lamp' }, [stop(0, c.pale, who === 1 ? 0.5 : 0.4), stop(1, tint, who === 1 ? 0.16 : 0)]),
+    s('radialGradient', { id: id + 'soft' }, [stop(0, tint, 0.26), stop(1, tint, 0)]),
+    s('radialGradient', { id: id + 'edge', cx: 0.5, cy: 0.46, r: 0.72 }, [stop(0.5, NIGHT, 0), stop(1, NIGHT, 0.55)]),
+    s('radialGradient', { id: id + 'skin', cx: 0.42, cy: 0.36, r: 0.75 }, [stop(0, mix('#ffffff', tint, 0.07)), stop(1, skin)]),
+    s('linearGradient', { id: id + 'top', x1: 0, y1: 0, x2: 0, y2: 1 }, [stop(0, top), stop(1, mix(tint, NIGHT, 0.26))])
+  ]);
+
+  // what lies behind the head (long hair, a knot), and the head itself
+  const behind = s('g');
+  const head = s('g');
+  if (who === 0) behind.appendChild(s('circle', { cx: 160, cy: 40, r: 12.5, fill: c.hair }));
+  if (who === 1) behind.appendChild(s('path', { d: 'M120 98C110 66 128 39 160 39S210 66 200 98C198 84 190 72 160 72S122 84 120 98Z', fill: c.hair }));
+  if (who === 3) behind.appendChild(s('path', { d: 'M117 152C106 106 112 50 160 43C208 50 214 106 203 152C198 160 182 160 176 150L144 150C138 160 122 160 117 152Z', fill: c.hair }));
+
+  head.appendChild(s('circle', { cx: 124.5, cy: 93, r: 6.2, fill: skinShade }));
+  head.appendChild(s('circle', { cx: 195.5, cy: 93, r: 6.2, fill: skinShade }));
+  head.appendChild(s('ellipse', { cx: 160, cy: 88, rx: 36.5, ry: 38.5, fill: 'url(#' + id + 'skin)' }));
+  head.appendChild(s('ellipse', { cx: 137.5, cy: 103.5, rx: 7, ry: 4.6, fill: mix(tint, '#ff5f9e', 0.55), opacity: 0.34 }));
+  head.appendChild(s('ellipse', { cx: 182.5, cy: 103.5, rx: 7, ry: 4.6, fill: mix(tint, '#ff5f9e', 0.55), opacity: 0.34 }));
+  [148.2, 171.8].forEach((x) => {
+    head.appendChild(s('rect', { x: x - 4.3, y: 85.5, width: 8.6, height: 11, rx: 4.3, fill: INK }));
+    head.appendChild(s('circle', { cx: x + 1.7, cy: 88.7, r: 1.5, fill: '#fff', opacity: 0.92 }));
+  });
+  // a smile, or the mouth open in the middle of a word
+  if (talk > 0.05)
+    head.appendChild(s('ellipse', { cx: 160, cy: (108.6 + 1.6 * talk).toFixed(2), rx: (5.4 + 2.6 * talk).toFixed(2), ry: (1.4 + 6.4 * talk).toFixed(2), fill: INK }));
+  else
+    head.appendChild(line('M151.5 106.2Q160 114.2 168.5 106.2', INK, 3.2));
+
+  // hair, a cap, a fringe: everybody looks like themselves
+  if (who === 0) {
+    head.appendChild(s('path', { d: 'M123 91C120 60 136 45 160 45S200 60 197 91C193 77 182 67.5 160 67.5S127 77 123 91Z', fill: c.hair }));
+    head.appendChild(line('M138 56.5C145 51 155 49 167 50.5', c.hairLit, 3, { opacity: 0.55 }));
+  } else if (who === 1) {
+    head.appendChild(s('path', { d: 'M123.5 88C122 62 139 45.5 162 45.5C186 45.5 199 64 197 86C191 76 183 71 173 70C167 78 149 83 132 75C128 79 125 83 123.5 88Z', fill: c.hair }));
+    head.appendChild(line('M140 57C148 51.5 160 50 172 53', c.hairLit, 3, { opacity: 0.55 }));
+  } else if (who === 2) {
+    head.appendChild(s('path', { d: 'M123.3 81C121.5 56 138 43 160 43S198.5 56 196.7 81C186 76 172 74 160 74S134 76 123.3 81Z', fill: c.hair }));
+    head.appendChild(s('path', { d: 'M157 74C176 71.5 206 72.5 223 80C226 84.5 222 88 215 86.5C197 82 176 81 157 82.5Z', fill: mix(tint, NIGHT, 0.74) }));
+    head.appendChild(s('circle', { cx: 143, cy: 61, r: 5.4, fill: tint, opacity: 0.9 }));
+  } else {
+    head.appendChild(s('path', { d: 'M123.3 90C121.5 62 138 45.5 160 45.5S198.5 62 196.7 90C190 75 176 68.5 160 78C144 68.5 130 75 123.3 90Z', fill: c.hair }));
+    head.appendChild(line('M141 57C147 52.5 153 51 159 51.5', c.hairLit, 3, { opacity: 0.55 }));
+  }
+  headset(who, c).forEach((n) => head.appendChild(n));
+
+  // the shoulders, and what each one wears
+  const body = s('g', null, [s('path', { d: 'M74 184C74 154 96 135 127 131C138 142 182 142 193 131C224 135 246 154 246 184Z', fill: 'url(#' + id + 'top)' })]);
+  if (who === 0 || who === 2) {
+    // a hood, and its strings
+    body.insertBefore(s('path', { d: 'M118 139C122 116 198 116 202 139C190 128 130 128 118 139Z', fill: topShade }), body.firstChild);
+    body.appendChild(line('M150 141.5V156M170 141.5V153', mix('#ffffff', tint, 0.3), 2.6, { opacity: 0.75 }));
+  } else {
+    body.appendChild(line('M127.5 131.5C139 143 181 143 192.5 131.5', topShade, 4, { opacity: 0.6 }));
+  }
+  if (who === 1) body.appendChild(line('M92 163H228', '#ffffff', 7, { opacity: 0.2, 'stroke-linecap': 'butt' }));
+  const neck = s('path', { d: 'M147 112H173V130A13 13 0 0 1 147 130Z', fill: skinShade });
+
+  // how they sit and hold their head, as the website's webcams do at rest (a word lifts the head a little)
+  const fig = s('g', { transform: 'translate(' + SHIFT[who] + ' 0) rotate(' + LEAN[who] + ' 160 200)' }, [behind, body, neck, head]);
+  const tilt = 'rotate(' + TILT[who] + ' 160 126) translate(0 ' + (talk * 1.4).toFixed(2) + ')';
+  behind.setAttribute('transform', tilt);
+  head.setAttribute('transform', tilt);
+
+  // the webcam: the whole room, 16:9; the player's picture: head and shoulders, square
+  const box = SHAPE === 'avatar' ? (83 + SHIFT[who]) + ' 16 154 154' : '0 0 320 180';
+  return s('svg', { viewBox: box, preserveAspectRatio: 'xMidYMid slice' }, [
+    defs,
+    s('rect', { width: 320, height: 180, fill: 'url(#' + id + 'wall)' }),
+    s('g', null, room(who, c)),
+    s('rect', { width: 320, height: 180, fill: 'url(#' + id + 'edge)' }),
+    fig
+  ]);
+}
+
+document.body.appendChild(person(WHO, TINT, TALK));
+</script>
+</body>
+</html>

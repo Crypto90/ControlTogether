@@ -1,0 +1,65 @@
+// The Twitch elements of the stream-twitch picture: the made-up channel of TwitchElements::sample()
+// (gui/src/twitchelements.cpp), with its spans turned into moments around `now` as real data has
+// them, and every element where kElements puts it by default.
+.pragma library
+
+// id, shown by default, x, y (kElements)
+const ELEMENTS = [
+    ["follower", true, 1.0, 0.076], ["subscriber", true, 1.0, 0.165], ["gift", false, 0.0, 0.358],
+    ["bits", true, 1.0, 0.254], ["raid", false, 0.0, 0.443], ["redemption", false, 0.0, 0.528],
+    ["topcheer", false, 0.5, 0.85], ["session", false, 0.5, 0.74], ["viewers", true, 1.0, 0.0],
+    ["uptime", true, 1.0, 0.06], ["goal_follow", true, 0.5, 0.0], ["goal_sub", true, 0.5, 0.137],
+    ["hype", true, 0.0, 0.227], ["poll", true, 1.0, 0.5], ["prediction", true, 1.0, 0.9],
+    ["charity", true, 0.5, 0.275], ["adbreak", true, 0.5, 0.9], ["recent", true, 0.0, 1.0],
+    ["chat", true, 0.0, 0.873]
+];
+
+function values(show) {
+    const v = { uptime_joined: true, topcheer_span: "stream" };
+    for (const [id, on, x, y] of ELEMENTS) {
+        v[id + "_show"] = show ? show(id, on) : on;
+        v[id + "_x"] = x;
+        v[id + "_y"] = y;
+        v[id + "_scale"] = 100;
+    }
+    return v;
+}
+
+function data(now) {
+    return {
+        follower: { name: "luna_plays", at: now - 120000 },
+        subscriber: { name: "pixelwolf", tier: "Tier 1", months: 6 },
+        gift: { name: "nightowl", count: 5, total: 25 },
+        bits: { name: "sunny_k", bits: 500 },
+        raid: { name: "tobi_tv", viewers: 42 },
+        redemption: { name: "mira", reward: "Jump!", cost: 500 },
+        topcheer: { name: "sunny_k", bits: 2500, avatar: "", stream: true },
+        session: { followers: 12, subs: 3, bits: 2400 },
+        viewers: 1284,
+        since: now - (2 * 3600 + 14 * 60 + 5) * 1000,
+        goal_follow: { current: 412, target: 500, text: "next goal: a full no-hit run" },
+        goal_sub: { current: 37, target: 50, text: "at 50 we play the hardest mode" },
+        hype: { level: 3, progress: 720, goal: 1000, top: "nightowl", ends: now + 161000 },
+        poll: { title: "Which boss do we fight next?", total: 1024, ends: now + 48000, done: false,
+                choices: [{ title: "Fire Golem", votes: 553 }, { title: "Ice Queen", votes: 317 }, { title: "Shadow Twins", votes: 154 }] },
+        prediction: { title: "Will Nova beat the boss first try?", locks: now + 72000, locked: false, winner: -1, done: false,
+                      outcomes: [{ title: "Yes", points: 48200, users: 310 }, { title: "No", points: 29500, users: 190 }] },
+        charity: { name: "[YOUR CAUSE]", current: "€1,240", target: "€2,000", progress: 0.62 },
+        adbreak: { next: now + 260000, until: 0 },
+        recent: [
+            { kind: "follow", name: "luna_plays", text: "followed" },
+            { kind: "sub", name: "pixelwolf", text: "subscribed · 6 months" },
+            { kind: "bits", name: "sunny_k", text: "cheered 500" },
+            { kind: "raid", name: "tobi_tv", text: "raided with 42" },
+            { kind: "points", name: "mira", text: "redeemed Jump!" },
+            { kind: "gift", name: "nightowl", text: "gifted 5 subs" }
+        ],
+        chat: [
+            { id: "s1", name: "kirobyte", color: "#FF7F50", text: "that dodge was clean", badges: ["sub"] },
+            { id: "s2", name: "luna_plays", color: "#1E90FF", text: "first time here, love the co-op setup!", badges: [] },
+            { id: "s3", name: "sunny_k", color: "#DAA520", text: "do the jump again", badges: ["sub", "bits"] },
+            { id: "s4", name: "modbot", color: "#34D399", text: "Welcome luna_plays! Be nice, have fun.", badges: ["mod"] },
+            { id: "s5", name: "pixelwolf", color: "#FF69B4", text: "Mia carrying this run", badges: ["sub"] }
+        ]
+    };
+}
