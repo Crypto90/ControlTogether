@@ -77,7 +77,8 @@ void KeepAwake(bool on);
 /** Asks a running controltogether-host to end (SIGTERM; on Windows it is ended). */
 void StopProcess(qint64 pid);
 
-/** Windows: writes the commands' output to the console they were started from. */
+/** Windows: the commands' output to where it was sent (a file, a pipe), else to the console they
+ *  were started from. */
 void AttachConsole();
 
 } // namespace HostSystem

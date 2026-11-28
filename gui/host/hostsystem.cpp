@@ -784,16 +784,41 @@ void HostSystem::StopProcess(qint64 pid)
 #endif
 }
 
+#if defined(_WIN32)
+/** Whether this standard handle was given a place of its own: a file (`> status.txt`) or a pipe
+ *  (SSH, the app's QProcess). A console's handle is no such place for a windowed program. */
+static bool SentSomewhere(DWORD which)
+{
+	const HANDLE handle = GetStdHandle(which);
+	if(handle == nullptr || handle == INVALID_HANDLE_VALUE)
+		return false;
+	const DWORD type = GetFileType(handle);
+	return type == FILE_TYPE_DISK || type == FILE_TYPE_PIPE;
+}
+#endif
+
 void HostSystem::AttachConsole()
 {
 #if defined(_WIN32)
-	// A program without a console of its own: what it prints goes to the window it was started from
+	// A program without a console of its own: what it prints goes where it was sent, and what was
+	// sent nowhere to the window it was started from. (Before 0.9.3 everything went to that window,
+	// so `status > file` and the commands over SSH printed nothing.)
+	const bool out = SentSomewhere(STD_OUTPUT_HANDLE);
+	const bool err = SentSomewhere(STD_ERROR_HANDLE);
+	const bool in = SentSomewhere(STD_INPUT_HANDLE);
+	if(out && err && in)
+		return;
 	if(::AttachConsole(ATTACH_PARENT_PROCESS))
 	{
-		std::freopen("CONOUT$", "w", stdout);
-		std::freopen("CONOUT$", "w", stderr);
-		std::freopen("CONIN$", "r", stdin);
-		std::fputs("\n", stdout);
+		if(!out)
+			std::freopen("CONOUT$", "w", stdout);
+		if(!err)
+			std::freopen("CONOUT$", "w", stderr);
+		if(!in)
+			std::freopen("CONIN$", "r", stdin);
+		// Below the prompt the command was typed at, which the console shows again at once
+		if(!out)
+			std::fputs("\n", stdout);
 	}
 #endif
 }
