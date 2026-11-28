@@ -4,6 +4,10 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
+## 0.9.6
+
+- **The app's window has its name on Linux from the start.** Without a title of its own, the window's X11 name (WM_NAME) stayed empty until a profile was switched, so tools that look windows up by that name found none, among them the [AppImage catalogue](https://appimage.github.io)'s test, which then took the app for one that shows no window.
+
 ## 0.9.5
 
 - **The project's relay sends at most 10 Mbit/s to each friend.** About what streaming sites send at 1080p and 60 frames a second, so that the relay's upload carries every supporter's session and the share for each key lasts longer. The app keeps all it sends within it, whatever you share and whatever bit rate you chose, and the Host page says so under Relay. Directly, without the relay, nothing changes.

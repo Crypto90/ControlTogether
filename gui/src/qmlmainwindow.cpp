@@ -4996,6 +4996,11 @@ void QmlMainWindow::doneOpenGLContextCurrent()
 
 void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
 {
+    // The window's own title from the start, not only after a profile switch (setSettings()). Without
+    // one, X11 gets an empty WM_NAME: Qt names _NET_WM_NAME after the application but leaves WM_NAME
+    // as the title, and tools that read WM_NAME saw no window of ours at all (the AppImage catalogue's
+    // test, xdotool search --name; window lists of older window managers)
+    setTitle(QGuiApplication::applicationDisplayName());
     bypass_frame_queue = settings->GetDirectFrameMapping();
     render_backend = settings->GetRenderBackend();
     setSurfaceType(render_backend == RenderBackend::Vulkan ? QWindow::VulkanSurface : QWindow::OpenGLSurface);
