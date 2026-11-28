@@ -1839,7 +1839,9 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
             if (session_starting) {
                 start_error_title = title;
                 start_error_text = text;
-                start_error_detail = detail;
+                // The card's reason line says "Reason" itself
+                const QString prefix = tr("Details: %1").arg(QString());
+                start_error_detail = detail.startsWith(prefix) ? detail.mid(prefix.size()) : detail;
             }
         }
 
