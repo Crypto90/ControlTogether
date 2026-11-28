@@ -316,8 +316,17 @@ private:
     // the queue for it. Guarded by placebo_state_mutex
     bool queue_rollback_pending = false;
     quint64 placebo_queue_resets = 0;
-    // Direct rendering retains the displayed mapping and replaces only pending input.
-    bool bypass_frame_queue = true;
+    // The moment last asked of the queue, and in which of its timelines (placebo_queue_resets). Guarded
+    // by placebo_state_mutex
+    double queue_last_pts = 0.0;
+    quint64 queue_last_pts_resets = ~quint64(0);
+    // Direct rendering retains the displayed mapping and replaces only pending input. Read on every
+    // thread; changed only by the render thread, at the start of a draw (syncFrameDelivery())
+    std::atomic<bool> bypass_frame_queue{true};
+    // What the settings ask for, read on the main thread (readFrameDeliverySettings()) for the render
+    // thread: direct delivery, unless smoother motion is on or the frame queue is chosen
+    std::atomic<bool> direct_delivery_wanted{true};
+    std::atomic<int> smooth_motion_setting{0}; // SmoothMotion
     QMutex direct_frame_mutex;
     AVFrame *direct_pending_frame = nullptr;
     struct pl_frame direct_frame = {};
@@ -527,6 +536,11 @@ private:
     void destroyFrameGen();
     /** Pictures in between are asked for and can be made here (Vulkan, the frame queue). */
     bool frameGenWanted() const;
+    // Frame delivery switches while a stream runs: smoother motion takes the queue, and leaves it again
+    void readFrameDeliverySettings();
+    void syncFrameDelivery();
+    void resetQueueForDeliveryLocked();
+    void mapDirectFrame(AVFrame *incoming);
     pl_renderer live_renderer = {};
     pl_tex live_y = {};
     pl_tex live_uv = {};

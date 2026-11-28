@@ -420,29 +420,30 @@ C.SettingsPage {
                     }
                 }
 
+                // Changes at once, also during a stream (QmlMainWindow::syncFrameDelivery())
                 C.SettingsRow {
                     title: qsTr("Frame delivery")
+                    subtitle: !Chiaki.settings.directFrameMapping
+                              ? qsTr("Pictures wait in a short queue and are shown on time: steadier, a little later.")
+                              : smoothRow.mode > 0
+                                ? qsTr("Smoother motion is on, so the frame queue is used until you turn it off.")
+                                : qsTr("Each picture is shown as soon as it arrives: the least delay.")
                     keywords: qsTr("direct frame mapping queue buffer")
-                    restart: true
                     textMinimum: 120
 
                     C.Segmented {
                         Accessible.name: qsTr("Frame delivery")
                         model: [qsTr("Direct"), qsTr("Frame queue")]
                         currentIndex: Chiaki.settings.directFrameMapping ? 0 : 1
-                        onActivated: (index) => {
-                            const direct = index === 0;
-                            if (direct !== Chiaki.settings.directFrameMapping)
-                                page.changeAndRestart(() => Chiaki.settings.directFrameMapping = direct);
-                        }
+                        onActivated: (index) => Chiaki.settings.directFrameMapping = index === 0
                     }
                 }
 
                 // Smoother motion (docs/frame-generation.md): blending neighbouring pictures, or pictures in
-                // between made on this computer. Both need the frame queue: choosing one switches to it
+                // between made on this computer. Both take the frame queue while they are on, at once
                 C.SettingsRow {
                     id: smoothRow
-                    readonly property int mode: Chiaki.settings.directFrameMapping ? 0 : (Chiaki.settings.smoothMotion || 0)
+                    readonly property int mode: Chiaki.settings.smoothMotion || 0
                     title: qsTr("Smoother motion")
                     subtitle: mode === 2
                               ? (Chiaki.settings.rendererBackend === 0
@@ -458,15 +459,7 @@ C.SettingsPage {
                         Accessible.name: qsTr("Smoother motion")
                         model: [qsTr("Off"), qsTr("Blend pictures"), qsTr("Generate pictures (preview)")]
                         currentIndex: smoothRow.mode
-                        onActivated: (index) => {
-                            if (index > 0 && Chiaki.settings.directFrameMapping)
-                                page.changeAndRestart(() => {
-                                    Chiaki.settings.smoothMotion = index;
-                                    Chiaki.settings.directFrameMapping = false;
-                                });
-                            else
-                                Chiaki.settings.smoothMotion = index;
-                        }
+                        onActivated: (index) => Chiaki.settings.smoothMotion = index
                     }
                 }
 

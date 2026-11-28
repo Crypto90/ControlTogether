@@ -786,7 +786,7 @@ FocusScope {
             readonly property real lineWidth: soundGroup.implicitWidth + pictureGroup.implicitWidth
                 + (zoomGroup.visible ? zoomGroup.implicitWidth + spacing : 0)
                 + (hostPictureGroup.visible ? hostPictureGroup.implicitWidth + spacing : 0)
-                + qualityGroup.implicitWidth + moreGroup.implicitWidth + 3 * 3 + 6 * spacing
+                + qualityGroup.implicitWidth + viewGroup.implicitWidth + moreGroup.implicitWidth + 3 * 3 + 7 * spacing
             /** It wraps: no lines between the groups then. */
             readonly property bool wrapped: lineWidth > width + 0.5
 
@@ -914,7 +914,7 @@ FocusScope {
                 visible: !dockFlow.wrapped
             }
 
-            // Quality, and what is shown on the game picture
+            // Quality and smoother motion: how the picture is drawn
             Row {
                 id: qualityGroup
                 spacing: 6
@@ -977,6 +977,51 @@ FocusScope {
                     text: qsTr("Placebo…")
                     onClicked: streamMenu.placeboSettingsRequested()
                 }
+
+                // Smoother motion (Settings → Picture), at once: blended or made pictures in between,
+                // only on this screen (docs/frame-generation.md)
+                DockButton {
+                    id: motionButton
+                    iconName: "motion"
+                    text: qsTr("Smoother motion")
+                    chevron: true
+                    onClicked: panel.openMenu(motionMenu, motionButton, "above", streamMenu)
+
+                    C.Menu {
+                        id: motionMenu
+                        property var placement: null
+                        onAboutToShow: if (placement) placement()
+                        padding: 6
+                        font.pixelSize: 14
+                        background: PlayTogetherBar.MenuGround {}
+
+                        // SmoothMotion: Off, Blend, Generate; the same words as Settings → Picture
+                        Instantiator {
+                            model: [
+                                { text: qsTr("Off"), detail: qsTr("Every picture as it comes, no delay") },
+                                { text: qsTr("Blend pictures"), detail: qsTr("Softer motion, almost no delay") },
+                                { text: qsTr("Generate pictures (preview)"), detail: qsTr("Moves like 60 from 30, about half a picture later") }
+                            ]
+                            delegate: PlayTogetherBar.MenuEntry {
+                                required property int index
+                                required property var modelData
+                                text: modelData.text
+                                detail: modelData.detail
+                                chosen: Chiaki.settings.smoothMotion === index
+                                onTriggered: Chiaki.settings.smoothMotion = index
+                            }
+                            onObjectAdded: (index, object) => motionMenu.insertItem(index, object)
+                            onObjectRemoved: (index, object) => motionMenu.removeItem(object)
+                        }
+                    }
+                }
+            }
+
+            // The controller, and what is shown on the game picture and to viewers: a row of its own,
+            // so that a narrow dock wraps here rather than letting the row run past its edge
+            Row {
+                id: viewGroup
+                spacing: 6
 
                 // The controller: how strongly it rumbles, and its settings pages in front of the game,
                 // as the page for web browsers has them in its stream menu

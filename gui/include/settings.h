@@ -877,12 +877,16 @@ class Settings : public QObject
 		void SetPlaceboPlaneDownscaler(PlaceboDownscaler downscaler);
 
 		PlaceboFrameMixer GetPlaceboFrameMixer() const;
-		/** Not set yet: Blend where a frame mixer was chosen before there was this choice, else Off. */
+		/**
+		 * Not set yet: Blend where a frame mixer was chosen before there was this choice and was in effect
+		 * (the frame queue chosen, as direct delivery skips the mixer), else Off: nobody's picture changes.
+		 */
 		SmoothMotion GetSmoothMotion() const
 		{
 			const QVariant v = settings.value("settings/smooth_motion");
 			if (!v.isValid())
-				return GetPlaceboFrameMixer() == PlaceboFrameMixer::None ? SmoothMotion::Off : SmoothMotion::Blend;
+				return GetPlaceboFrameMixer() == PlaceboFrameMixer::None || GetDirectFrameMapping()
+					? SmoothMotion::Off : SmoothMotion::Blend;
 			return static_cast<SmoothMotion>(qBound(0, v.toInt(), 2));
 		}
 		void SetSmoothMotion(SmoothMotion m) { settings.setValue("settings/smooth_motion", static_cast<int>(m)); }

@@ -1139,6 +1139,9 @@ void QmlSettings::setDirectFrameMapping(bool enabled)
 {
     if (enabled == settings->GetDirectFrameMapping())
         return;
+    // Smoother motion not chosen yet follows from the frame mixer and this (Settings::GetSmoothMotion()):
+    // kept as it is, so that changing the delivery doesn't turn blending on or off
+    settings->SetSmoothMotion(settings->GetSmoothMotion());
     settings->SetDirectFrameMapping(enabled);
     emit directFrameMappingChanged();
 }

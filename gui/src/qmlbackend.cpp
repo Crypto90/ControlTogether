@@ -626,6 +626,8 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     connect(settings_qml, &QmlSettings::audioVolumeChanged, this, &QmlBackend::updateAudioVolume);
     initOverlay();
     connect(settings_qml, &QmlSettings::placeboChanged, window, &QmlMainWindow::updatePlacebo);
+    // frame delivery switches during a stream, at the next draw
+    connect(settings_qml, &QmlSettings::directFrameMappingChanged, window, &QmlMainWindow::updatePlacebo);
         connect(settings_qml,
             &QmlSettings::vSyncEnabledChanged,
             window,

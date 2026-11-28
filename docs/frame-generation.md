@@ -4,7 +4,8 @@ A game that runs at 30 frames a second looks choppy on a 60 Hz screen, and more 
 make pictures in between, on your own computer, so that it moves like 60. Nothing of it is sent anywhere:
 each player decides for themselves.
 
-**Settings → Picture → Smoother motion:**
+**Settings → Picture → Smoother motion**, or in a stream the stream menu's **Smoother motion**, next to
+Quality. It changes at once, also in the middle of a stream:
 
 | Choice | What it does | Delay |
 | :--- | :--- | :--- |
@@ -12,9 +13,10 @@ each player decides for themselves.
 | **Blend pictures** | Blends neighbouring pictures (libplacebo's frame mixer; **Blend with** picks the kind). Softer motion, no new detail. | almost none |
 | **Generate pictures (preview)** | Makes the pictures in between from the motion between two pictures. | about half a picture, see below |
 
-Both need the frame queue: choosing one switches **Frame delivery** to it, which takes a restart of the
-app. Generating needs the **Vulkan** renderer, the default on every system. With OpenGL, the pictures are
-blended instead.
+Both need the frame queue: while one is on, the frame queue is used whatever **Frame delivery** says, and
+with smoother motion off again, the frame delivery chosen there (Direct by default). The last picture stays
+on screen while it changes. Generating needs the **Vulkan** renderer, the default on every system. With
+OpenGL, the pictures are blended instead.
 
 ## The delay, said honestly
 
@@ -49,6 +51,12 @@ off by default.
 
 In the renderer (`QmlMainWindow::renderFrameGen()`), the queue keeps the picture after the one due. In this
 mode the stream is shown one picture late (`qparams.pts`), so that the next picture is there in time.
+
+Frame delivery switches on the render thread at the start of a draw (`QmlMainWindow::syncFrameDelivery()`),
+where nothing of the queue is in use: the queue starts a new timeline, and a picture that arrived while it
+changed is let go rather than kept. Pictures come in on the main thread, which checks the delivery again
+under the lock it changes under. The log has a line for each change: `Frame delivery: frame queue (smoother
+motion generate pictures)`.
 
 ## What to expect from the preview
 

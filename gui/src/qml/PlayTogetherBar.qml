@@ -234,9 +234,11 @@ Rectangle {
         property bool danger: false
         /** Shows a tick: the one of a group that is on now. */
         property bool chosen: false
+        /** A softer line under the text, saying what the choice does. */
+        property string detail
 
         height: visible ? implicitHeight : 0
-        implicitHeight: 38
+        implicitHeight: detail.length > 0 ? 52 : 38
         leftPadding: 10
         rightPadding: 16
         topPadding: 0
@@ -249,8 +251,10 @@ Rectangle {
         contentItem: Item {
             // Measured at once, not by a Row: the menu takes its width before it opens
             readonly property int iconSpace: entry.iconName.length > 0 ? 27 : 0
-            implicitWidth: iconSpace + entryText.implicitWidth + (entry.chosen ? 25 : 0)
-            implicitHeight: 20
+            readonly property bool hasDetail: entry.detail.length > 0
+            implicitWidth: iconSpace + Math.max(entryText.implicitWidth + (entry.chosen ? 25 : 0),
+                hasDetail ? detailText.implicitWidth : 0)
+            implicitHeight: hasDetail ? 36 : 20
 
             C.Icon {
                 anchors.verticalCenter: parent.verticalCenter
@@ -262,15 +266,26 @@ Rectangle {
 
             Text {
                 id: entryText
-                anchors.verticalCenter: parent.verticalCenter
                 x: parent.iconSpace
+                y: Math.round((parent.height - implicitHeight - (parent.hasDetail ? detailText.implicitHeight + 1 : 0)) / 2)
                 text: entry.text
                 font: entry.font
                 color: entry.danger ? "#ffb3c4" : C.Theme.text
             }
 
+            Text {
+                id: detailText
+                visible: parent.hasDetail
+                x: parent.iconSpace
+                y: entryText.y + entryText.implicitHeight + 1
+                text: entry.detail
+                font.pixelSize: 12
+                font.weight: Font.Normal
+                color: C.Theme.textSoft
+            }
+
             C.Icon {
-                anchors.verticalCenter: parent.verticalCenter
+                y: entryText.y + Math.round((entryText.implicitHeight - height) / 2)
                 x: entryText.x + entryText.implicitWidth + 10
                 visible: entry.chosen
                 iconName: "check"
@@ -280,7 +295,7 @@ Rectangle {
         }
 
         background: Rectangle {
-            implicitHeight: 38
+            implicitHeight: entry.implicitHeight
             radius: 10
             color: entry.highlighted ? Qt.rgba(140 / 255, 82 / 255, 1, 0.20)
                  : entry.chosen ? Qt.rgba(1, 1, 1, 0.05) : "transparent"

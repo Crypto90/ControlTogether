@@ -3138,6 +3138,13 @@ static const struct pl_filter_config *frame_mixer_config(Settings *settings)
 
 }
 
+// Direct delivery skips the queue, and with it everything that needs the neighbouring pictures: with
+// smoother motion on, the queue is taken whatever Frame delivery says, and left again when it is off
+static bool wants_direct_delivery(Settings *s)
+{
+    return s && s->GetDirectFrameMapping() && s->GetSmoothMotion() == SmoothMotion::Off;
+}
+
 const struct pl_filter_config *QmlMainWindow::effectiveFrameMixerConfig(const struct pl_render_params *render_params) const
 {
     if (bypass_frame_queue)
@@ -3203,18 +3210,26 @@ void QmlMainWindow::presentFrame(ChiakiFfmpegFrame frame, int32_t frames_lost, q
         return;
 
     if (bypass_frame_queue) {
+        bool stored_direct = false;
         {
             QMutexLocker locker(&direct_frame_mutex);
-            if (direct_pending_frame) {
-                av_frame_free(&direct_pending_frame);
-                dropped_frames_current.fetchAndAddRelaxed(1);
+            // The render thread switches delivery under this lock (syncFrameDelivery()): once in the
+            // queue, the frame goes there
+            if (bypass_frame_queue) {
+                if (direct_pending_frame) {
+                    av_frame_free(&direct_pending_frame);
+                    dropped_frames_current.fetchAndAddRelaxed(1);
+                }
+                direct_pending_frame = frame.frame;
+                stored_direct = true;
             }
-            direct_pending_frame = frame.frame;
         }
-        if (!startup_warmup_frame_active)
-            startup_first_real_frame_queued_pending_visibility.storeRelease(1);
-        scheduleUpdate(false, UpdateRequestReason::PendingFrame);
-        return;
+        if (stored_direct) {
+            if (!startup_warmup_frame_active)
+                startup_first_real_frame_queued_pending_visibility.storeRelease(1);
+            scheduleUpdate(false, UpdateRequestReason::PendingFrame);
+            return;
+        }
     }
 
     const bool synthetic_warmup_frame = startup_warmup_frame_active;
@@ -5019,7 +5034,9 @@ void QmlMainWindow::doneOpenGLContextCurrent()
 
 void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
 {
-    bypass_frame_queue = settings->GetDirectFrameMapping();
+    smooth_motion_setting.store(static_cast<int>(settings->GetSmoothMotion()));
+    direct_delivery_wanted.store(wants_direct_delivery(settings));
+    bypass_frame_queue.store(direct_delivery_wanted.load());
     render_backend = settings->GetRenderBackend();
     setSurfaceType(render_backend == RenderBackend::Vulkan ? QWindow::VulkanSurface : QWindow::OpenGLSurface);
     qparams = {};
@@ -6083,7 +6100,10 @@ void QmlMainWindow::drainDeferredSwaps()
 void QmlMainWindow::updatePlacebo()
 {
     renderparams_changed = true;
+    readFrameDeliverySettings();
     schedule_frame_mixer_active.storeRelaxed(configuredFrameMixerEnabledForScheduling() ? 1 : 0);
+    // the next draw switches frame delivery, if it changes; there is one soon in a stream anyway
+    scheduleUpdate(false, UpdateRequestReason::Unknown);
 }
 
 void QmlMainWindow::updateVSync()
@@ -6693,7 +6713,6 @@ void QmlMainWindow::handleVulkanRendererFallback(const QString &title, const QSt
 void QmlMainWindow::render()
 {
     frame_gen_draws.fetchAndAddRelaxed(1); // every draw, for the smoother motion's log line
-    frame_gen_on.storeRelaxed(frameGenWanted() ? 1 : 0);
     struct DrawTime {
         QAtomicInteger<qint64> &sum;
         const qint64 begin = static_cast<qint64>(chiaki_time_now_monotonic_us());
@@ -6707,6 +6726,9 @@ void QmlMainWindow::render()
         render_pending_during_cycle.storeRelaxed(0);
         return;
     }
+    // Between two draws nothing of the queue is in use: the one place frame delivery changes
+    syncFrameDelivery();
+    frame_gen_on.storeRelaxed(frameGenWanted() ? 1 : 0);
     const qint64 render_entry_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
     last_render_entry_us.storeRelease(render_entry_us);
     render_pending_during_cycle.storeRelaxed(0);
@@ -7019,10 +7041,13 @@ void QmlMainWindow::render()
     qparams.pts = playback_started
         ? (double)(ts_pre_update - ts_start) / 1000000.0 + vsync_duration - kPtsStaleMarginS
         : 0.0;
+    const double clock_pts = qparams.pts;
     // Pictures in between need the next picture before its time: the stream is shown one picture late
     // (half of one, felt: what is shown between two is on its way to the next). Only where they are made
+    // (never before the first picture of the timeline: the queue refuses a moment before it, at every
+    // refresh until the clock is past it, as just after delivery switched to the queue)
     if (playback_started && frameGenWanted())
-        qparams.pts -= qMax(source_frame_interval_ms, 1.0) / 1000.0;
+        qparams.pts = qMax(0.0, qparams.pts - qMax(source_frame_interval_ms, 1.0) / 1000.0);
     const int depth_limit = effectiveQueueDepthLimit();
     enum pl_queue_status queue_status;
     bool kept_frame_enqueued = false;
@@ -7033,7 +7058,9 @@ void QmlMainWindow::render()
     const struct pl_frame *direct_frames[] = { &direct_render_frame };
     // pl_frame_mix timestamps are float before libplacebo API 387 and double from it
     const std::remove_cv_t<std::remove_pointer_t<decltype(pl_frame_mix::timestamps)>> direct_timestamps[] = { 0 };
-    if (bypass_frame_queue) {
+    // The direct picture, also while delivery has just changed to the queue and it has none yet
+    bool draw_direct_frame = bypass_frame_queue;
+    if (draw_direct_frame) {
         AVFrame *incoming = nullptr;
         bool reset_direct_frame = false;
         {
@@ -7041,25 +7068,10 @@ void QmlMainWindow::render()
             std::swap(incoming, direct_pending_frame);
             reset_direct_frame = direct_frame_reset.fetchAndStoreRelaxed(0) != 0;
         }
-        if (reset_direct_frame) {
-            pl_unmap_avframe(placeboGpu(), &direct_frame);
-            direct_frame = {};
-        }
-        if (incoming) {
-            pl_unmap_avframe(placeboGpu(), &direct_frame);
-            direct_frame = {};
-            pl_avframe_params avparams = {};
-            avparams.frame = incoming;
-            avparams.tex = placebo_tex.data();
-            if (!pl_map_avframe_ex(placeboGpu(), &direct_frame, &avparams)) {
-                qCWarning(chiakiGui) << "Failed to map direct video frame";
-                pl_unmap_avframe(placeboGpu(), &direct_frame);
-                direct_frame = {};
-                if (backend && backend->zeroCopy())
-                    backend->disableZeroCopy();
-            }
-            av_frame_free(&incoming);
-        }
+        if (reset_direct_frame)
+            mapDirectFrame(nullptr);
+        if (incoming)
+            mapDirectFrame(incoming);
         direct_render_frame = direct_frame;
         frame_mix = {};
         frame_mix.num_frames = direct_frame.num_planes > 0 ? 1 : 0;
@@ -7070,8 +7082,14 @@ void QmlMainWindow::render()
     } else {
         TimedMutexLocker locker(placebo_state_mutex, "render_queue_update");
         queue_depth_before_update = pl_queue_num_frames(placebo_queue);
+        // The queue takes only moments that go on: turning pictures in between on while it runs can't
+        // step back over pictures it has let go already, so the picture stays until the clock is late
+        if (frameGenWanted() && queue_last_pts_resets == placebo_queue_resets)
+            qparams.pts = qMin(qMax(qparams.pts, queue_last_pts), clock_pts);
         const qint64 queue_update_work_begin_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
         queue_status = pl_queue_update(placebo_queue, &frame_mix, &qparams);
+        queue_last_pts = qparams.pts;
+        queue_last_pts_resets = placebo_queue_resets;
         queue_depth_cached.storeRelease(pl_queue_num_frames(placebo_queue));
         const qint64 queue_update_work_end_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
         if (queue_update_work_end_us >= queue_update_work_begin_us) {
@@ -7148,7 +7166,11 @@ void QmlMainWindow::render()
                 qparams.pts = playback_started && ts_refresh > ts_start
                     ? (double)(ts_refresh - ts_start) / 1000000.0 + vsync_duration - kPtsStaleMarginS
                     : 0.0;
+                if (playback_started && frameGenWanted()) // one picture late, as above
+                    qparams.pts = qMax(0.0, qparams.pts - qMax(source_frame_interval_ms, 1.0) / 1000.0);
                 queue_status = pl_queue_update(placebo_queue, &frame_mix, &qparams);
+                queue_last_pts = qparams.pts;
+                queue_last_pts_resets = placebo_queue_resets;
                 queue_depth_cached.storeRelease(pl_queue_num_frames(placebo_queue));
                 frame_mix_resets = placebo_queue_resets;
             }
@@ -7156,6 +7178,19 @@ void QmlMainWindow::render()
         if (queue_status == PL_QUEUE_ERR) {
             finalize_render();
             return;
+        }
+    }
+    if (!draw_direct_frame && direct_frame.num_planes > 0) {
+        if (frame_mix.num_frames == 0 && direct_frame_reset.fetchAndStoreRelaxed(0) == 0) {
+            // Delivery has just changed to the queue: the last picture stays until the queue has one
+            draw_direct_frame = true;
+            direct_render_frame = direct_frame;
+            frame_mix = {};
+            frame_mix.num_frames = 1;
+            frame_mix.frames = direct_frames;
+            frame_mix.timestamps = direct_timestamps;
+        } else {
+            mapDirectFrame(nullptr);
         }
     }
     {
@@ -7868,9 +7903,8 @@ void QmlMainWindow::render()
     if (render_call_begin_us >= render_setup_begin_us)
         logRenderSetupStats(render_call_begin_us, render_call_begin_us - render_setup_begin_us);
     // Smoother motion by pictures in between, where it can be made; else as usual
-    const bool frame_gen_drawn = !bypass_frame_queue && settings && settings->GetSmoothMotion() == SmoothMotion::Generate
-        && renderFrameGen(target_frame, params);
-    if (!frame_gen_drawn && !(bypass_frame_queue
+    const bool frame_gen_drawn = !draw_direct_frame && renderFrameGen(target_frame, params);
+    if (!frame_gen_drawn && !(draw_direct_frame
         ? pl_render_image(placebo_renderer, &direct_render_frame, &target_frame, &params)
         : pl_render_image_mix(placebo_renderer, &frame_mix, &target_frame, &params)))
     {
@@ -7890,9 +7924,9 @@ void QmlMainWindow::render()
     }
     close_started_frame(true);
     // Going live: the same picture once more at stream size, after the screen got its own
-    captureLiveFrame(bypass_frame_queue ? &direct_render_frame : hint_frame);
+    captureLiveFrame(draw_direct_frame ? &direct_render_frame : hint_frame);
     // And for guests who get the smaller picture: the game alone
-    captureSmallerFrame(bypass_frame_queue ? &direct_render_frame : hint_frame);
+    captureSmallerFrame(draw_direct_frame ? &direct_render_frame : hint_frame);
 
     if (startup_video_visible_refresh_pending.loadAcquire() != 0) {
         loading_transition_complete.storeRelease(1);
@@ -7919,8 +7953,129 @@ int QmlMainWindow::framesMadeInBetween() const
 
 bool QmlMainWindow::frameGenWanted() const
 {
-    return !bypass_frame_queue && !frame_gen_failed && render_backend == RenderBackend::Vulkan && settings
-        && settings->GetSmoothMotion() == SmoothMotion::Generate;
+    return !bypass_frame_queue && !frame_gen_failed && render_backend == RenderBackend::Vulkan
+        && smooth_motion_setting.load() == static_cast<int>(SmoothMotion::Generate);
+}
+
+// ------------------------------------------------------------------ frame delivery, live
+
+void QmlMainWindow::readFrameDeliverySettings()
+{
+    if (!settings)
+        return;
+    smooth_motion_setting.store(static_cast<int>(settings->GetSmoothMotion()));
+    direct_delivery_wanted.store(wants_direct_delivery(settings));
+}
+
+void QmlMainWindow::resetQueueForDeliveryLocked()
+{
+    // placebo_state_mutex held; a fresh timeline, as at the start of a stream
+    pl_queue_reset(placebo_queue);
+    placebo_queue_resets++;
+    queue_rollback_pending = false;
+    renderer_cache_flush_pending.storeRelaxed(1);
+    newest_queued_frame_pts = -1.0;
+    queue_pts_origin = -1.0;
+    setQueuePtsOriginCached(queue_pts_origin);
+    playback_started = false;
+    preserve_playback_timeline = false;
+    ts_start = 0;
+    queue_depth_cached.storeRelease(0);
+    queue_depth_average.store(0.0, std::memory_order_release);
+    present_backpressure_active.storeRelease(0);
+}
+
+void QmlMainWindow::mapDirectFrame(AVFrame *incoming)
+{
+    // Takes incoming (nullptr: no direct picture any more)
+    pl_unmap_avframe(placeboGpu(), &direct_frame);
+    direct_frame = {};
+    if (!incoming)
+        return;
+    pl_avframe_params avparams = {};
+    avparams.frame = incoming;
+    avparams.tex = placebo_tex.data();
+    if (!pl_map_avframe_ex(placeboGpu(), &direct_frame, &avparams)) {
+        qCWarning(chiakiGui) << "Failed to map direct video frame";
+        pl_unmap_avframe(placeboGpu(), &direct_frame);
+        direct_frame = {};
+        if (backend && backend->zeroCopy())
+            backend->disableZeroCopy();
+    }
+    av_frame_free(&incoming);
+}
+
+void QmlMainWindow::syncFrameDelivery()
+{
+    const bool direct = direct_delivery_wanted.load();
+    if (direct == bypass_frame_queue.load()) {
+        // A frame that came in while delivery changed can end up in the queue or waiting for it:
+        // direct delivery never draws it, so it is let go rather than kept all along
+        if (direct && (hasPendingFrame() || queue_depth_cached.loadAcquire() > 0) && placebo_state_mutex.tryLock()) {
+            if (pl_queue_num_frames(placebo_queue) > 0)
+                resetQueueForDeliveryLocked();
+            placebo_state_mutex.unlock();
+            QMutexLocker locker(&pending_frame_mutex);
+            clearPendingFrameStateLocked();
+        }
+        return;
+    }
+
+    AVFrame *incoming = nullptr;
+    if (direct) {
+        // To direct delivery: the queue's last picture goes on being shown until the next one comes
+        QMutexLocker locker(&kept_frame_mutex);
+        if (AVFrame *source = fallback_frame ? fallback_frame : kept_frame) {
+            incoming = clone_frame_for_replay(source);
+            if (incoming)
+                incoming->opaque = this;
+        }
+    }
+    {
+        QMutexLocker locker(&placebo_state_mutex);
+        {
+            QMutexLocker direct_locker(&direct_frame_mutex);
+            bypass_frame_queue.store(direct);
+            if (direct) {
+                if (!direct_pending_frame)
+                    std::swap(incoming, direct_pending_frame);
+            } else {
+                std::swap(incoming, direct_pending_frame);
+            }
+        }
+        resetQueueForDeliveryLocked();
+    }
+    {
+        QMutexLocker locker(&pending_frame_mutex);
+        clearPendingFrameStateLocked();
+    }
+    {
+        QMutexLocker locker(&reset_seed_mutex);
+        if (reset_seed_frame)
+            av_frame_free(&reset_seed_frame);
+        reset_seed_pts = 0.0;
+        reset_seed_duration = 0.0f;
+        reset_seed_generation = 0;
+    }
+    reset_seed_capture_active.storeRelease(0);
+    reset_seed_capture_generation.storeRelease(0);
+    // what was kept from the queue is from before this change (and in direct delivery none is kept)
+    clearSnapshotFrame();
+    if (direct) {
+        av_frame_free(&incoming); // a newer one came in the meantime
+    } else {
+        // To the queue: the newest direct picture stays on screen until the queue has its own
+        if (incoming)
+            mapDirectFrame(incoming);
+    }
+    schedule_frame_mixer_active.storeRelaxed(configuredFrameMixerEnabledForScheduling() ? 1 : 0);
+    QMetaObject::invokeMethod(this, [this]() {
+        emit queueDepthAverageChanged();
+        updatePendingFrameAge(0.0);
+    }, Qt::QueuedConnection);
+    static const char *const kSmoothMotionNames[] = { "off", "blend pictures", "generate pictures" };
+    qCInfo(chiakiGui).noquote() << "Frame delivery:" << (direct ? "direct" : "frame queue")
+        << QStringLiteral("(smoother motion %1)").arg(QLatin1String(kSmoothMotionNames[qBound(0, smooth_motion_setting.load(), 2)]));
 }
 
 void QmlMainWindow::destroyFrameGen()
