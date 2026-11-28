@@ -4,6 +4,10 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
+## 0.9.5
+
+- **The Linux AppImages start on systems without VA-API.** They use the system's libva, which has to match its graphics drivers, and could not start at all where there was none. Now they bring a copy that is used only then (decoding in software), for the app and the game computer alike. Found by the [AppImage catalogue](https://appimage.github.io)'s test.
+
 ## 0.9.4
 
 - **No yellow border around what you share on Windows.** Windows draws a yellow frame around a window or screen that an app captures, which got in the way while playing as the host. The app now asks Windows for capture without it, as OBS does (Windows 10 21H1 and newer, Windows 11). Instead, a frame in the app's own colours glows around what you share for a moment when sharing starts, then fades; **Frame around what you share** on the Host page keeps it. Your friends never see it, and clicks go through it. Thanks to the report in [issue #3](https://github.com/Crypto90/ControlTogether/issues/3).
