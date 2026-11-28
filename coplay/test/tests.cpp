@@ -7842,6 +7842,19 @@ TEST(net_relay_key_that_ran_out_lets_no_new_session_in)
 	CHECK(!h.host->Reach().relay_fallback);
 }
 
+TEST(net_relay_tells_the_host_the_most_to_send_for_each_guest)
+{
+	// Since 0.9.5 (--max-kbps): at the end of the welcome, which apps before read only up to
+	// the version; the app keeps all it sends within it
+	TestRelay limited(false, [](RelayConfig &c) { c.max_kbps = 10000; });
+	auto h = HostWithRelay(limited);
+	CHECK(h->host->Reach().relay_max_kbps == 10000);
+	// Without the option: no limit
+	TestRelay open;
+	auto other = HostWithRelay(open);
+	CHECK(other->host->Reach().relay_max_kbps == 0);
+}
+
 TEST(net_project_relay_that_refuses_the_key_and_the_session_goes_on)
 {
 	// The project's relay: a key it does not take, and the session goes on without it

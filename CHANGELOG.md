@@ -6,6 +6,8 @@ The section of a version becomes the "What's new" part of its release notes
 
 ## 0.9.5
 
+- **The project's relay sends at most 10 Mbit/s to each friend.** About what streaming sites send at 1080p and 60 frames a second, so that the relay's upload carries every supporter's session and the share for each key lasts longer. The app keeps all it sends within it, whatever you share and whatever bit rate you chose, and the Host page says so under Relay. Directly, without the relay, nothing changes.
+- **Your own relay can ask for a limit too:** `--max-kbps N` (in kbit/s), which the app keeps from the next session on. Without it, as before, there is none. See [docs/relay.md](docs/relay.md#options).
 - **The Linux AppImages start on systems without VA-API.** They use the system's libva, which has to match its graphics drivers, and could not start at all where there was none. Now they bring a copy that is used only then (decoding in software), for the app and the game computer alike. Found by the [AppImage catalogue](https://appimage.github.io)'s test.
 
 ## 0.9.4

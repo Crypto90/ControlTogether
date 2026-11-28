@@ -11,7 +11,7 @@ taken away from anybody without one.
 |---|---|---|
 | ♥ | A heart next to your name in every session, for everybody to see | everywhere you play |
 | Supporter rooms first | Your public rooms come first in the room list, with a ♥ next to them | Join → Public rooms, and the page for web browsers |
-| Relay | The project's relay, for when your upload is too small for all your friends (fair use: 500 GB to your friends a month, about 25 hours with three at PS5 quality; beyond it they join your computer directly until the 1st) | Settings → Network & invites → Relay |
+| Relay | The project's relay, for when your upload is too small for all your friends (at most 10 Mbit/s to each friend; fair use: 500 GB to your friends a month, about 35 hours with three; beyond it they join your computer directly until the 1st) | Settings → Network & invites → Relay |
 | Room link | `https://play.controltogether.com/r/yourname`: one address that always leads to the session you host, whatever invite it has, with a preview of its own in chat apps | Settings → Supporter |
 | Room link in your stream | Play with us and the other scenes show your room link with its QR code: viewers scan it and land in your session | by itself, while you host |
 | Looks | Every look of the project for the stream scenes while your membership runs, installed in the app with one click, and a new one every week: colours, a background and music of their own, in your stream and in OBS. Each can also be bought on its own, and a look bought stays yours for good | Settings → Stream scenes → Look → From the project |

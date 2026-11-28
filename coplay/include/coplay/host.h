@@ -146,12 +146,14 @@ struct HostReach
 	uint8_t relay_refusal = 0;
 	/** The relay could not be used, and guests join this computer instead (HostConfig::relay_fallback). */
 	bool relay_fallback = false;
+	/** The most the relay takes for each guest, in kbit/s (RelayConfig::max_kbps), once connected; 0: no limit. */
+	uint32_t relay_max_kbps = 0;
 
 	bool operator==(const HostReach &o) const
 	{
 		return meet == o.meet && meet_error == o.meet_error && public_address == o.public_address
 			&& stun_silent == o.stun_silent && mapping == o.mapping && relay == o.relay && relay_error == o.relay_error
-			&& relay_refusal == o.relay_refusal && relay_fallback == o.relay_fallback;
+			&& relay_refusal == o.relay_refusal && relay_fallback == o.relay_fallback && relay_max_kbps == o.relay_max_kbps;
 	}
 };
 
@@ -922,6 +924,8 @@ class Host
 		struct Trunk
 		{
 			RelayState state = RelayState::Off;
+			/** From its welcome: the most it takes for each guest, in kbit/s; 0: no limit. */
+			uint32_t max_kbps = 0;
 			std::string error;
 			/** The relay's name looked up on a thread of its own: a name server may take seconds. */
 			struct Lookup;

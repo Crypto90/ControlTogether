@@ -293,6 +293,18 @@ class Settings : public QObject
 		 */
 		QString GetCoPlayRelayLink(bool *project = nullptr, QString *problem = nullptr) const;
 		/**
+		 * The most the relay of `link` asks to be sent for each guest, in kbit/s, as it said when it
+		 * was last reached (coplay::HostReach::relay_max_kbps); 0: no limit. The picture is chosen
+		 * before the relay answers, so a session keeps to what the relay said the time before.
+		 * Until the project's relay has said anything: its limit, kProjectRelayKbps.
+		 */
+		uint32_t GetCoPlayRelayMaxKbps(const QString &link, bool project) const;
+		void SetCoPlayRelayMaxKbps(const QString &link, bool project, uint32_t kbps);
+		/** The same for the relay that is set now (GetCoPlayRelayLink()); 0 without one. */
+		uint32_t GetCoPlayRelayMaxKbps() const;
+		/** The project's relay's limit for each guest (build/relay-jumpgate: --max-kbps). */
+		static constexpr uint32_t kProjectRelayKbps = 10000;
+		/**
 		 * Whom to ask for this computer's address on the internet: "host:port" of a STUN
 		 * server; empty = the built-in ones, "off" = nobody, ever.
 		 */
@@ -1080,6 +1092,8 @@ class Settings : public QObject
 		void CurrentProfileChanged();
 		void ProfilesUpdated();
 		void PlaceboSettingsUpdated();
+		/** A relay said another limit (SetCoPlayRelayMaxKbps()). */
+		void CoPlayRelayLimitUpdated();
 };
 
 #endif // CHIAKI_SETTINGS_H

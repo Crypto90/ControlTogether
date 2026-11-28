@@ -1466,6 +1466,7 @@ HostReach Host::BuildReach()
 		r.relay_error = trunk.error;
 		r.relay_refusal = trunk.refusal;
 		r.relay_fallback = relay_fell_back;
+		r.relay_max_kbps = trunk.state == RelayState::Ok ? trunk.max_kbps : 0;
 	}
 	r.meet = meet_worker ? meet_worker->State() : MeetState::Off;
 	if(r.meet == MeetState::Failed)

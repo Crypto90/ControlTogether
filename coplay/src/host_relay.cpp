@@ -272,6 +272,7 @@ void Host::TickRelay(uint64_t now_ms, Deferred &d)
 		current.relay = trunk.state;
 		current.relay_error = trunk.error;
 		current.relay_refusal = trunk.state == RelayState::Failed ? trunk.refusal : 0;
+		current.relay_max_kbps = trunk.state == RelayState::Ok ? trunk.max_kbps : 0;
 		if(!(current == reach))
 		{
 			if(current.meet != reach.meet || current.meet_error != reach.meet_error)
@@ -472,6 +473,15 @@ bool Host::HandleRelayPacket(const uint8_t *data, size_t size, const Address &fr
 		const std::string version = r.Str8();
 		if(!r.ok() || id == 0)
 			return true;
+		// Since 0.9.5: the most it takes for each guest; a relay before sends nothing, no limit
+		uint32_t max_kbps = 0;
+		if(r.remaining() >= 4)
+		{
+			max_kbps = r.U32();
+			if(!r.ok())
+				max_kbps = 0;
+		}
+		trunk.max_kbps = max_kbps;
 		trunk.keys = DeriveRelaySessionKeys(trunk.shared, trunk.nonce, relay_nonce);
 		trunk.id = id;
 		trunk.counter = 0;
@@ -486,7 +496,8 @@ bool Host::HandleRelayPacket(const uint8_t *data, size_t size, const Address &fr
 		web_on = config.web.enabled && trunk.web;
 		d.logs.push_back(trunk.was_up ? std::string("Connected to the relay again")
 			: "Connected to the relay" + (version.empty() ? std::string() : " (" + version + ")")
-				+ (config.web.enabled && !trunk.web ? ": it takes no guests in a web browser" : ""));
+				+ (config.web.enabled && !trunk.web ? ": it takes no guests in a web browser" : "")
+				+ (max_kbps ? ", at most " + std::to_string(max_kbps) + " kbit/s for each guest" : ""));
 		trunk.was_up = true;
 		SendTrunkKeepalive(now_ms);
 		return true;

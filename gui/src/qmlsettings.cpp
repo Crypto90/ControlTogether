@@ -69,6 +69,8 @@ QmlSettings::QmlSettings(Settings *settings, QObject *parent)
 
     connect(settings, &Settings::RegisteredHostsUpdated, this, &QmlSettings::registeredHostsChanged);
     connect(settings, &Settings::ProfilesUpdated, this, &QmlSettings::profilesChanged);
+    // A relay said another limit for each friend: the Host page shows it
+    connect(settings, &Settings::CoPlayRelayLimitUpdated, this, &QmlSettings::coplayChanged);
     // The invite for friends elsewhere changes when the address on the internet is found
     connect(CoPlayPublicAddress::Instance(), &CoPlayPublicAddress::Changed, this, &QmlSettings::coplayChanged);
     connect(CoPlayRoomList::Instance(), &CoPlayRoomList::Changed, this, &QmlSettings::coplayRoomsChanged);
@@ -1992,6 +1994,8 @@ void QmlSettings::setSettings(Settings *new_settings)
     settings = new_settings;
     connect(settings, &Settings::RegisteredHostsUpdated, this, &QmlSettings::registeredHostsChanged);
     connect(settings, &Settings::ProfilesUpdated, this, &QmlSettings::profilesChanged);
+    // A relay said another limit for each friend: the Host page shows it
+    connect(settings, &Settings::CoPlayRelayLimitUpdated, this, &QmlSettings::coplayChanged);
     refreshAllKeys();
 }
 

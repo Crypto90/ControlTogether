@@ -329,6 +329,14 @@ struct RelayConfig
 	 * without a key (an open relay) are not counted, and have none.
 	 */
 	uint64_t key_month_bytes = 0;
+	/**
+	 * The most each host may send for each guest, in kbit/s: told to every host in the welcome
+	 * (after everything else in it, so that apps before 0.9.5 read past it), and the app keeps
+	 * its picture within it (the project's relay: 10 Mbit/s, so that a full room stays within
+	 * what one server carries). 0: no limit. A relay cannot make a picture smaller, so it relies
+	 * on the app for this; the share per key above is what it counts itself.
+	 */
+	uint32_t max_kbps = 0;
 	/** What each key sent to its guests in a month before the relay started (RelayKeyUsage::month, month_bytes_to_guests). */
 	std::vector<RelayKeyUsage> month_before;
 	/** The wall clock in Unix seconds (expiry, months); empty: the system's. For tests. */
