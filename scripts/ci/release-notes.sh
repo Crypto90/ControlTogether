@@ -113,7 +113,7 @@ if [ -n "$relay_rows" ]; then
 fi
 cat <<'NOTES'
 
-New here? ▶ **[See how it works in under a minute](https://www.youtube.com/watch?v=wh1ecZi3z2U)** (YouTube, with sound).
+New here? ▶ **[See how it works in under a minute](https://www.youtube.com/watch?v=LBGrxeFblS8)** (YouTube, with sound).
 
 Every file has a `.sha256` next to it. Everybody who uses the app needs the same version. A friend who only wants to join needs no download: the host can send a link that opens in a web browser, and anybody can join a public room at **[play.controltogether.com](https://play.controltogether.com/)**.
 

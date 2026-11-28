@@ -1,8 +1,8 @@
 <div align="center">
 
-[![ControlTogether in under a minute: friends' controllers play one game; shared from a PlayStation, a computer or an Xbox; invited with a link, in the app or a browser; voice chat, webcams and streaming built in](docs/images/intro.webp)](https://www.youtube.com/watch?v=wh1ecZi3z2U)
+[![ControlTogether in under a minute: friends' controllers play one game; shared from a PlayStation, a computer or an Xbox; invited with a link, in the app or a browser; voice chat, webcams and streaming built in](docs/images/intro.webp)](https://www.youtube.com/watch?v=LBGrxeFblS8)
 
-▶ **[Watch it with sound on YouTube](https://www.youtube.com/watch?v=wh1ecZi3z2U)** · [as a Short, upright](https://www.youtube.com/shorts/_WNZaSsU4YQ)
+▶ **[Watch it with sound on YouTube](https://www.youtube.com/watch?v=LBGrxeFblS8)** · [as a Short, upright](https://www.youtube.com/shorts/EF2nwPJwJUw)
 
 <sub>The app's intro film. In the app it plays with music, on the first start and from <b>How it works</b> on the start page.</sub>
 
