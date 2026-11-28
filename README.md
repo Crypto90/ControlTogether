@@ -79,7 +79,7 @@ The builds are not signed with a paid developer certificate. On macOS the first 
 
 ---
 
-## 🕹️ Who controls the game
+## 🤝 Who controls the game
 
 ![Four ways to share the game: Together, One at a time, Only me, and Each their own on a computer](docs/images/play-modes.png)
 
