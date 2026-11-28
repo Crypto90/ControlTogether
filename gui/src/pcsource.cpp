@@ -3,6 +3,8 @@
 #include "pcsource_p.h"
 
 #include <QCoreApplication>
+#include <QEventLoop>
+#include <QThread>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -485,16 +487,23 @@ struct AccessOperation : IInspectable
 };
 }
 
-/** Asks Windows once for capture without its border; says how it went, for the log. */
-static std::string AllowBorderlessCapture()
+// How the question went: empty while it is open
+static std::mutex borderless_mutex;
+static std::string borderless_said;
+static std::atomic<bool> borderless_asked{false};
+
+/**
+ * Asks Windows once, in the background, for capture without its border. Never waits: Windows
+ * answers through this app's main thread (a thread that waited for the answer without handling
+ * its messages hung the app, seen in 0.9.4's first build), so the question goes out early, when
+ * the Host page lists what can be shared, and is long answered when sharing starts.
+ */
+static void AskForBorderlessCapture()
 {
-	static std::mutex mutex;
-	static std::string said;
-	std::lock_guard<std::mutex> lock(mutex);
-	if(!said.empty())
-		return said;
-	// On a thread of its own, in Windows' multithreaded apartment, whatever the caller's thread is
+	if(borderless_asked.exchange(true))
+		return;
 	std::thread([] {
+		std::string said;
 		HMODULE combase = LoadLibraryW(L"combase.dll");
 		using RoInitializeFn = HRESULT (WINAPI *)(int);
 		using RoUninitializeFn = void (WINAPI *)();
@@ -507,53 +516,78 @@ static std::string AllowBorderlessCapture()
 		auto make_string = combase ? reinterpret_cast<WindowsCreateStringFn>(GetProcAddress(combase, "WindowsCreateString")) : nullptr;
 		auto free_string = combase ? reinterpret_cast<WindowsDeleteStringFn>(GetProcAddress(combase, "WindowsDeleteString")) : nullptr;
 		if(!ro_init || !ro_uninit || !factory_of || !make_string || !free_string)
-		{
 			said = "border-free capture: no Windows runtime";
-			return;
-		}
-		const HRESULT inited = ro_init(1 /* RO_INIT_MULTITHREADED */);
-		static const wchar_t kClass[] = L"Windows.Graphics.Capture.GraphicsCaptureAccess";
-		HSTRING name = nullptr;
-		GraphicsCaptureAccessStatics *access = nullptr;
-		HRESULT hr = make_string(kClass, static_cast<UINT32>(wcslen(kClass)), &name);
-		if(SUCCEEDED(hr))
-			hr = factory_of(name, kGraphicsCaptureAccessStatics, reinterpret_cast<void **>(&access));
-		if(name)
-			free_string(name);
-		if(FAILED(hr) || !access)
-		{
-			// Windows before 10 21H1: it keeps its border
-			char text[96];
-			snprintf(text, sizeof(text), "border-free capture: not on this Windows (0x%08lx)", static_cast<unsigned long>(hr));
-			said = text;
-		}
 		else
 		{
-			IInspectable *operation = nullptr;
-			hr = access->RequestAccessAsync(0 /* Borderless */, &operation);
-			AsyncInfo *info = nullptr;
-			if(SUCCEEDED(hr) && operation)
-				operation->QueryInterface(kAsyncInfo, reinterpret_cast<void **>(&info));
-			int status = 0;
-			// An app without a package is answered at once; a question would wait for the person
-			for(int i = 0; info && i < 300 && SUCCEEDED(info->get_Status(&status)) && status == 0; i++)
-				Sleep(10);
-			int result = -1;
-			if(status == 1 && operation)
-				reinterpret_cast<AccessOperation *>(operation)->GetResults(&result);
-			said = result == 4 ? "border-free capture: allowed"
-				: "border-free capture: " + std::string(status == 0 ? "no answer" : "not allowed")
-					+ " (status " + std::to_string(status) + ", result " + std::to_string(result) + ")";
-			if(info)
-				info->Release();
-			if(operation)
-				operation->Release();
-			access->Release();
+			// Windows' multithreaded apartment, whatever the app's threads are
+			const HRESULT inited = ro_init(1 /* RO_INIT_MULTITHREADED */);
+			static const wchar_t kClass[] = L"Windows.Graphics.Capture.GraphicsCaptureAccess";
+			HSTRING name = nullptr;
+			GraphicsCaptureAccessStatics *access = nullptr;
+			HRESULT hr = make_string(kClass, static_cast<UINT32>(wcslen(kClass)), &name);
+			if(SUCCEEDED(hr))
+				hr = factory_of(name, kGraphicsCaptureAccessStatics, reinterpret_cast<void **>(&access));
+			if(name)
+				free_string(name);
+			if(FAILED(hr) || !access)
+			{
+				// Windows before 10 21H1: it keeps its border
+				char text[96];
+				snprintf(text, sizeof(text), "border-free capture: not on this Windows (0x%08lx)", static_cast<unsigned long>(hr));
+				said = text;
+			}
+			else
+			{
+				IInspectable *operation = nullptr;
+				hr = access->RequestAccessAsync(0 /* Borderless */, &operation);
+				AsyncInfo *info = nullptr;
+				if(SUCCEEDED(hr) && operation)
+					operation->QueryInterface(kAsyncInfo, reinterpret_cast<void **>(&info));
+				int status = 0;
+				// An app without a package is answered at once (Windows 11: Allowed)
+				for(int i = 0; info && i < 1000 && SUCCEEDED(info->get_Status(&status)) && status == 0; i++)
+					Sleep(10);
+				int result = -1;
+				if(status == 1 && operation)
+					reinterpret_cast<AccessOperation *>(operation)->GetResults(&result);
+				said = result == 4 ? "border-free capture: allowed"
+					: "border-free capture: " + std::string(status == 0 ? "no answer" : "not allowed")
+						+ " (status " + std::to_string(status) + ", result " + std::to_string(result) + ")";
+				if(info)
+					info->Release();
+				if(operation)
+					operation->Release();
+				access->Release();
+			}
+			if(SUCCEEDED(inited))
+				ro_uninit();
 		}
-		if(SUCCEEDED(inited))
-			ro_uninit();
-	}).join();
-	return said;
+		std::lock_guard<std::mutex> lock(borderless_mutex);
+		borderless_said = said;
+	}).detach();
+}
+
+/**
+ * Before sharing: the answer, waited for at most two seconds while this thread goes on handling
+ * its messages (through which Windows answers, if this is the app's main thread). For the log.
+ */
+static std::string BorderlessCaptureAnswer()
+{
+	AskForBorderlessCapture();
+	const bool main_thread = QCoreApplication::instance() && QThread::currentThread() == QCoreApplication::instance()->thread();
+	for(int waited = 0; waited < 2000; waited += 10)
+	{
+		{
+			std::lock_guard<std::mutex> lock(borderless_mutex);
+			if(!borderless_said.empty())
+				return borderless_said;
+		}
+		if(main_thread)
+			QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents, 10);
+		else
+			Sleep(10);
+	}
+	return "border-free capture: no answer yet (the border may show this time)";
 }
 #endif
 
@@ -608,6 +642,8 @@ QList<PcSource::Target> PcSource::Targets()
 	if(TestSourceWanted())
 		list.append(TestTarget());
 #if defined(_WIN32) && PSRPT_PC_CAPTURE_FILTERS
+	// Sharing may come next: Windows is asked now, in the background, for capture without its border
+	AskForBorderlessCapture();
 	QList<Target> windows;
 	EnumWindows(CollectWindow, reinterpret_cast<LPARAM>(&windows));
 	// Games first, then the other windows as they are stacked, then the screens
@@ -1433,7 +1469,7 @@ struct PcCapture::Private
 		}
 #if defined(_WIN32)
 		// Without Windows' yellow border around what is shared, where Windows allows it (issue #3)
-		Log(AllowBorderlessCapture());
+		Log(BorderlessCaptureAnswer());
 #endif
 		auto filter = std::make_unique<FilterSource>();
 		if(!filter->Open(config.target, config.width, config.height, config.fps, on_card, error))
