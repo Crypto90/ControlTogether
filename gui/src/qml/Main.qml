@@ -777,6 +777,12 @@ Item {
             toast.show(title, text);
         }
 
+        // Sharing this computer or a game computer ended while it started, before a stream view
+        // came to say why: on a card that stays until OK, with the technical reason below
+        function onSessionStartFailed(title, text, detail) {
+            root.showInfoDialog(title, text, { kind: "warning", detail: detail });
+        }
+
         function onRegistDialogRequested(host, ps5, duid) {
             if(!duid)
                 showRegistDialog(host, ps5);

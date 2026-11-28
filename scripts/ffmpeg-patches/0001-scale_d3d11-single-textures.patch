@@ -1,0 +1,35 @@
+scale_d3d11: one output texture per frame, no texture array
+
+FFmpeg 9.0.2's scale_d3d11 made its output frames as one array of 10 NV12 render targets
+(D3D11_BIND_RENDER_TARGET | D3D11_BIND_VIDEO_ENCODER). Two things go wrong with that:
+
+- Some drivers refuse the array: CreateTexture2D returns E_INVALIDARG (0x80070057) on
+  feature level 11.0, seen with an AMD Radeon R9 M395X (driver 27.20.20913.2000, Windows 11
+  26200), while the same texture alone is fine. The filter then cannot be configured, and
+  ControlTogether could not share the screen or a window on that computer at all
+  (github.com/Crypto90/ControlTogether/issues/2).
+- filter_frame makes its output view as D3D11_VPOV_DIMENSION_TEXTURE2D, which always takes
+  a texture's first slice: with an array, every picture went into slice 0 while the frame
+  named another one.
+
+A pool size of 0 makes the D3D11 frames context hand out single textures, made as needed,
+which the encoders (NVENC, AMF, Media Foundation) take as well.
+
+--- a/libavfilter/vf_scale_d3d11.c
++++ b/libavfilter/vf_scale_d3d11.c
+@@ -373,10 +373,11 @@
+     frames_ctx->sw_format = s->format;
+     frames_ctx->width = s->width;
+     frames_ctx->height = s->height;
+-    frames_ctx->initial_pool_size = 10;
+-
+-    if (ctx->extra_hw_frames > 0)
+-        frames_ctx->initial_pool_size += ctx->extra_hw_frames;
++    /* One texture per frame, made as needed (no array): the output view in filter_frame
++     * always takes a texture's first slice, which is only right for single textures, and
++     * some drivers refuse an array of NV12 render targets altogether (E_INVALIDARG on
++     * feature level 11.0, seen with an AMD Radeon R9 M395X). */
++    frames_ctx->initial_pool_size = 0;
+ 
+     AVD3D11VAFramesContext *frames_hwctx = frames_ctx->hwctx;
+     frames_hwctx->MiscFlags = 0;

@@ -437,6 +437,12 @@ static void quitWords(StreamSession *s, ChiakiQuitReason reason, const QString &
             ? QmlBackend::tr("Couldn’t play on %1").arg(s->GetGameComputerName().isEmpty() ? QmlBackend::tr("the game computer") : s->GetGameComputerName())
             : QmlBackend::tr("Sharing this computer stopped");
         text = reason_str;
+        // The sentence, and on the next line the technical reason for whoever helps
+        const qsizetype line = text.indexOf(QLatin1Char('\n'));
+        if (line >= 0) {
+            detail = QmlBackend::tr("Details: %1").arg(text.mid(line + 1));
+            text = text.left(line);
+        }
         // "Sharing this computer stopped: …" says its title twice
         if (text.startsWith(title + QStringLiteral(": ")))
             text = text.mid(title.size() + 2);
@@ -1315,9 +1321,14 @@ void QmlBackend::startSession(bool emit_session_changed)
     if (emit_session_changed)
         prepareStartupPresentation(true);
 
+    session_starting = true;
+    start_error_title.clear();
+    start_error_text.clear();
+    start_error_detail.clear();
     try {
         session->Start();
     } catch (const Exception &e) {
+        session_starting = false;
         if (window) {
             window->resetPlaceboQueue();
             window->requestOverlayUpdate();
@@ -1326,6 +1337,15 @@ void QmlBackend::startSession(bool emit_session_changed)
         emit sessionChanged(nullptr);
         // What went wrong is a whole sentence already (StreamSession), with its details below it
         emit error(tr("Couldn’t start the stream"), QString::fromLocal8Bit(e.what()));
+        return;
+    }
+    session_starting = false;
+
+    // It ended already (a game on this computer that cannot be shared, a game computer that is
+    // not paired): no stream view comes to say why, and nothing to keep the computer awake for
+    if (!session) {
+        if (!start_error_text.isEmpty())
+            emit sessionStartFailed(start_error_title, start_error_text, start_error_detail);
         return;
     }
 
@@ -1816,6 +1836,11 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
             QString title, text, detail;
             quitWords(session_for_connections, reason, reason_str, title, text, detail);
             emit sessionError(title, text, detail);
+            if (session_starting) {
+                start_error_title = title;
+                start_error_text = text;
+                start_error_detail = detail;
+            }
         }
 
         finishSession();

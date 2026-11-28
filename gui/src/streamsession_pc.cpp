@@ -154,7 +154,8 @@ void StreamSession::PcStart()
 	{
 		pc_capture.reset();
 		PcFinish(CHIAKI_QUIT_REASON_STREAM_CONNECTION_UNKNOWN,
-			tr("The picture of this computer cannot be shared: %1").arg(QString::fromStdString(error)));
+			tr("The picture of this computer cannot be shared. Try a game's window instead of the whole screen, or the other way round.")
+				+ QLatin1Char('\n') + QString::fromStdString(error));
 		return;
 	}
 
@@ -218,6 +219,9 @@ void StreamSession::PcFinish(ChiakiQuitReason reason, const QString &why)
 	pc_finished = true;
 	if(reason == CHIAKI_QUIT_REASON_STOPPED)
 		stop_requested = true;
+	// What went wrong, also for the log: the sentence and the technical reason on one line
+	if(chiaki_quit_reason_is_error(reason) && !why.isEmpty())
+		CHIAKI_LOGE(GetChiakiLog(), "This computer: %s", QString(why).replace(QLatin1Char('\n'), QStringLiteral(" | ")).toUtf8().constData());
 	PcStop();
 	// Ends like a console session: the guests are told, the app closes the stream
 	const QByteArray text = why.toUtf8();

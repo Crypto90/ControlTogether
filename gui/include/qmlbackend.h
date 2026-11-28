@@ -422,6 +422,9 @@ signals:
     /** A session ended by mistake: a plain title, one explaining line, and the technical reason
      *  for whoever helps (empty when the line already is it). */
     void sessionError(const QString &title, const QString &text, const QString &detail);
+    /** A session ended by mistake while it was still starting, before its stream view was on the
+     *  screen to say so (sharing this computer, a game computer): said on a card instead. */
+    void sessionStartFailed(const QString &title, const QString &text, const QString &detail);
     void coplayJoiningChanged();
     void overlayStateChanged();
     void updateChanged();
@@ -569,6 +572,10 @@ private:
     // `session` is the lost one: it stays until its successor takes its place, so that the
     // stream view never sees a time without a session.
     bool console_reconnecting = false;
+    // StreamSession::Start() runs (startSession): a session that ends in it ends before its stream
+    // view shows, so what went wrong is kept here and said once Start() is back
+    bool session_starting = false;
+    QString start_error_title, start_error_text, start_error_detail;
     bool console_reconnect_waiting = false;
     int console_reconnect_attempt = 0;
     QElapsedTimer console_reconnect_clock;
