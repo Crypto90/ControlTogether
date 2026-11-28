@@ -69,6 +69,9 @@ done < <(find "${SDL_LIB_DIRS[@]}" \
     \( -name 'libSDL2*.so*' -o -name 'libSDL3*.so*' \) \
     -print0 2>/dev/null)
 
+# libva stays the system's (--exclude-library below); a system without any gets this copy
+scripts/appimage-libva-fallback.sh "${appdir}"
+
 cd appimage
 
 export ARCH="$(uname -m)"

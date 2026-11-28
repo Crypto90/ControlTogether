@@ -184,6 +184,48 @@ sh -n /tmp/psrpt-install-check.sh
 bash -n /tmp/psrpt-install-check.sh
 rm -f /tmp/psrpt-install-check.sh
 
+echo "== Checking that both AppImages start on a system without libva"
+# They take libva from the system, so that it matches its graphics drivers, and bring a copy only
+# for a system that has none (scripts/appimage-libva-fallback.sh); the AppImage catalogue tests on
+# such a system. Here the container's libva is set aside for the check, then put back.
+LIBVA_ASIDE="$(mktemp -d)"
+: > "$LIBVA_ASIDE/places"
+for lib in $(ldconfig -p | grep -E '^[[:space:]]*libva(-[a-z]+)?\.so\.2 ' | sed 's/.*=> //'); do
+	if [ -e "$lib" ]; then
+		echo "$lib" >> "$LIBVA_ASIDE/places"
+		mv "$lib" "$LIBVA_ASIDE/$(basename "$lib")"
+	fi
+done
+put_libva_back() {
+	# (they are links to the files beside them, which point nowhere while they are set aside: -L)
+	while read -r lib; do
+		aside="$LIBVA_ASIDE/$(basename "$lib")"
+		if [ -e "$aside" ] || [ -L "$aside" ]; then
+			mv "$aside" "$lib"
+		fi
+	done < "$LIBVA_ASIDE/places"
+}
+trap put_libva_back EXIT
+echo "set aside: $(tr '\n' ' ' < "$LIBVA_ASIDE/places")"
+set +e
+HOME="$SMOKE_HOME" XDG_CONFIG_HOME="$SMOKE_HOME/.config" QT_QPA_PLATFORM=offscreen \
+	"$OUT_PATH" --appimage-extract-and-run list
+status=$?
+smoke --version
+host_status=$?
+set -e
+put_libva_back
+trap - EXIT
+if [ "$status" -ne 0 ] || [ "$host_status" -ne 0 ]; then
+	echo "Without the system's libva the app's AppImage exited with $status, controltogether-host's with $host_status" >&2
+	exit 1
+fi
+# The copy is only used through the launcher's hooks: the app's AppRun has to source them
+( cd "$SMOKE_HOME" && rm -rf squashfs-root && "$OUT_PATH" --appimage-extract >/dev/null )
+grep -q 'apprun-hooks' "$SMOKE_HOME/squashfs-root/AppRun" \
+	|| { echo "the app's AppRun does not source apprun-hooks: the libva copy would never be used" >&2; exit 1; }
+ls "$SMOKE_HOME/squashfs-root/apprun-hooks/"
+
 # The checkout belongs to the user the job runs as
 if [ -n "${SUDO_UID:-}" ]; then
 	chown -R "$SUDO_UID:${SUDO_GID:-$SUDO_UID}" dist

@@ -68,6 +68,12 @@ cat > appimage/psrpt-host-AppRun <<'APPRUN'
 # controltogether-host's own AppImage (docs/game-computer.md): every argument goes to the
 # service's program (usr/bin/psrpt-host, its name before 0.9.0)
 here="${APPDIR:-$(dirname "$(readlink -f "$0")")}"
+# libva only for a system that has none (scripts/appimage-libva-fallback.sh)
+if [ -f "$here/usr/optional/libva/use.sh" ]; then
+	ct_appdir="$here"
+	. "$here/usr/optional/libva/use.sh"
+	unset ct_appdir
+fi
 case "${1:-}" in
 	# The app's AppImage takes "controltogether-host COMMAND" (and "psrpt-host COMMAND", as
 	# before 0.9.0): the same here, for whoever is used to it
@@ -78,6 +84,8 @@ esac
 exec "$here/usr/bin/psrpt-host" "$@"
 APPRUN
 chmod 755 appimage/psrpt-host-AppRun
+# libva stays the system's (--exclude-library below); a system without any gets this copy
+scripts/appimage-libva-fallback.sh "$appdir"
 
 cd appimage
 # Only what the two programs need: the xcb platform for the PIN's window, and the offscreen one,
