@@ -784,11 +784,15 @@ class PwVideo : public PcFrameSource
 			const QByteArray node_name = (config.target.token.isEmpty() ? QStringLiteral("gamescope") : config.target.token).toUtf8();
 			// When gamescope goes (Game Mode closed, the switch to Desktop Mode), PipeWire leaves the
 			// stream waiting for a node of that name to come back, and the last picture stood still
-			// for as long as the session lasted, holding on while the system changed modes. Its node
-			// disappearing from the registry ends the sharing at once.
-			if(node)
+			// for as long as the session lasted, holding on while the system changed modes. The
+			// desktop's screen sharing the same: its node went with the desktop, and the stream took
+			// the next node of that number, Game Mode's. The node disappearing from the registry
+			// ends the sharing at once: gamescope's by its name, the screen sharing's by its number.
 			{
-				target_name = node_name.toStdString();
+				if(node)
+					target_name = node_name.toStdString();
+				else
+					target_id = config.portal_node;
 				registry = pw_core_get_registry(connection.core, PW_VERSION_REGISTRY, 0);
 				if(registry)
 				{
@@ -870,8 +874,9 @@ class PwVideo : public PcFrameSource
 			auto self = static_cast<PwVideo *>(data);
 			if(!props || strcmp(type, PW_TYPE_INTERFACE_Node) != 0)
 				return;
+			// gamescope's node, by its name (the screen sharing's number is known from the start)
 			const char *name = spa_dict_lookup(props, PW_KEY_NODE_NAME);
-			if(name && self->target_name == name)
+			if(!self->target_name.empty() && name && self->target_name == name)
 				self->target_id = id;
 		}
 
@@ -881,7 +886,7 @@ class PwVideo : public PcFrameSource
 			if(self->target_id != SPA_ID_INVALID && id == self->target_id)
 			{
 				self->target_id = SPA_ID_INVALID;
-				self->End("Game Mode was closed");
+				self->End(self->target_name.empty() ? "the system stopped the screen sharing" : "Game Mode was closed");
 			}
 		}
 
