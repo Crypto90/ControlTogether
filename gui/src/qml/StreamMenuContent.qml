@@ -30,8 +30,6 @@ FocusScope {
     signal placeboSettingsRequested()
     signal displayPanelRequested()
     signal mainViewRequested()
-    /** Switch the game computer to its other mode (Game Mode or Desktop Mode): asked first. */
-    signal gameComputerModeRequested()
     signal chatRequested()
     signal friendsRequested()
     /** A settings page in front of the game (StreamSettingsWindow.qml): Voice & webcam, Keyboard & mouse, Controllers. */
@@ -98,6 +96,11 @@ FocusScope {
     }
 
     function closeMenus() {
+        // The menu goes (Escape, Ctrl+O): the mode question with it, unanswered
+        if (gcModeQuestion.opened) {
+            gcModeQuestion.chosen = false;
+            gcModeQuestion.close();
+        }
         panel.closeMenus();
         controllerMenu.close();
         overlaysMenu.close();
@@ -699,6 +702,21 @@ FocusScope {
         }
     }
 
+    // The dock's Desktop Mode / Game Mode, asked inside the menu (its window, or the view): the
+    // menu has mouse and keys meanwhile, and once it is answered the menu closes as it always does,
+    // which gives the keys back to the game (a window of its own for the question kept them)
+    GameComputerModeDialog {
+        id: gcModeQuestion
+        onClosed: {
+            if (!chosen)
+                return;
+            chosen = false;
+            if (streamMenu.session)
+                streamMenu.session.gameComputerSwitchMode();
+            streamMenu.closeRequested();
+        }
+    }
+
     // ------------------------------------------------------------ the side: Play Together
 
     PlayTogetherBar {
@@ -1294,7 +1312,11 @@ FocusScope {
                     iconName: mode === 1 ? "monitor" : "gamepad"
                     text: mode === 1 ? qsTr("Desktop Mode") : qsTr("Game Mode")
                     tip: mode === 1 ? qsTr("Switch %1 to Desktop Mode").arg(there) : qsTr("Switch %1 to Game Mode").arg(there)
-                    onClicked: streamMenu.gameComputerModeRequested()
+                    onClicked: {
+                        gcModeQuestion.toDesktop = mode === 1;
+                        gcModeQuestion.there = there;
+                        gcModeQuestion.open();
+                    }
                 }
 
                 // The stream window full screen and back, as F11 or a double click on the picture

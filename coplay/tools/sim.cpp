@@ -133,6 +133,8 @@ static void Usage()
 		"      --name NAME\n"
 		"      --avatar FILE       picture shown to the other players\n"
 		"      --no-video          controller only\n"
+		"      --switch-mode S[,S] after S seconds, ask the host to switch its game computer to the\n"
+		"                          other mode, where the host lets guests (the app's Desktop Mode button)\n"
 		"      --picture auto|original|smaller  which picture to ask for (default auto)\n"
 		"      --dump FILE         write the received video stream to FILE\n"
 		"      --press             press and release Cross once per second\n"
@@ -190,6 +192,7 @@ struct Options
 	double loss = 0.0;
 	int seconds = 0;
 	bool no_video = false;
+	std::string switch_mode;
 	bool press = false;
 	bool voice = false;
 	bool music = false;
@@ -276,6 +279,7 @@ static bool ParseOptions(int argc, char **argv, Options &o)
 		else if(a == "--refuse") o.refuse = true;
 		else if(a == "--max") { if(!value(v)) return false; o.max_guests = std::atoi(v.c_str()); }
 		else if(a == "--no-video") o.no_video = true;
+		else if(a == "--switch-mode") { if(!value(o.switch_mode)) return false; }
 		else if(a == "--press") o.press = true;
 		else if(!a.empty() && a[0] == '-') return false;
 		else o.positional.push_back(a);
@@ -1469,8 +1473,10 @@ static int RunGuest(const Options &o)
 		music++;
 	};
 	std::string players_seen;
+	StreamInfo room_stream; // with mutex: the room's stream info, for --switch-mode
 	cb.on_state = [&](const SessionState &s) {
 		std::lock_guard<std::mutex> lock(mutex);
+		room_stream = s.stream;
 		// Who is in, and as which player (Each their own controller), when it changes
 		std::string players;
 		for(const Participant &p : s.participants)
@@ -1541,6 +1547,33 @@ static int RunGuest(const Options &o)
 		if(o.press)
 			client.SetInput(PadState());
 		second++;
+		// The host's game computer: what the room says of its modes, and asking to switch it
+		{
+			StreamInfo st;
+			{
+				std::lock_guard<std::mutex> lock(mutex);
+				st = room_stream;
+			}
+			static int seen_switching = -1, seen_mode = -1;
+			if(st.gc_switching != seen_switching || st.gc_mode_for_guests != seen_mode)
+			{
+				std::printf("[guest] game computer: switching %d, guests may switch it in mode %d\n", st.gc_switching, st.gc_mode_for_guests);
+				seen_switching = st.gc_switching;
+				seen_mode = st.gc_mode_for_guests;
+			}
+			std::stringstream at(o.switch_mode);
+			std::string item;
+			while(std::getline(at, item, ','))
+			{
+				if(std::atoi(item.c_str()) != second)
+					continue;
+				if(!st.gc_mode_for_guests)
+					std::printf("[guest] asking to switch modes: the host does not let guests\n");
+				const uint8_t to = st.gc_mode_for_guests == 1 ? 2 : 1;
+				std::printf("[guest] asking for %s\n", to == 2 ? "Desktop Mode" : "Game Mode");
+				client.RequestModeSwitch(to);
+			}
+		}
 		ClientStats stats = client.Stats();
 		{
 			std::lock_guard<std::mutex> lock(mutex);

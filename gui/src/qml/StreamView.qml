@@ -287,31 +287,6 @@ Item {
      * A game computer switches between Game Mode and Desktop Mode (coplay::GcSwitching), the session
      * stays: the connecting screen is up until the picture is back.
      */
-    /**
-     * The stream menu's Desktop Mode / Game Mode (StreamMenuContent): asked first, then the session
-     * asks the game computer (or, for a guest, the host). From the menu in the view and from its
-     * window of its own (OpenGL).
-     */
-    function askGameComputerMode() {
-        const session = Chiaki.session;
-        if (!session || session.gameComputerMode === 0)
-            return;
-        const toDesktop = session.gameComputerMode === 1;
-        const there = session.gameComputerName ? session.gameComputerName : qsTr("the game computer");
-        // The menu goes first: in its window of its own (OpenGL) it would cover the question
-        menuController.close();
-        root.showConfirmDialog(toDesktop ? qsTr("Switch %1 to Desktop Mode?").arg(there) : qsTr("Switch %1 to Game Mode?").arg(there),
-            toDesktop
-                ? qsTr("Steam closes on %1, and with it the game that runs there. You stay connected: the desktop comes in a few seconds.\n\nThe first time, somebody at %1 chooses on its screen what to share; it remembers it after that.").arg(there)
-                : qsTr("The desktop closes on %1, with the programs open there, and Steam starts in Game Mode. You stay connected: the game screen comes in a few seconds.").arg(there),
-            () => {
-                if (Chiaki.session)
-                    Chiaki.session.gameComputerSwitchMode();
-            }, null,
-            { kicker: there, icon: toDesktop ? "monitor" : "gamepad",
-              yes: toDesktop ? qsTr("Switch to Desktop Mode") : qsTr("Switch to Game Mode") });
-    }
-
     readonly property int gcSwitching: !!Chiaki.session ? Chiaki.session.gameComputerSwitching : 0
     readonly property string gcName: !!Chiaki.session && Chiaki.session.gameComputerName ? Chiaki.session.gameComputerName
                                                                                           : qsTr("The game computer")
@@ -570,7 +545,6 @@ Item {
                 view.updateOverlayInteractionActive();
             }
             onCloseRequested: menuController.close()
-            onGameComputerModeRequested: view.askGameComputerMode()
             onDisplaySettingsRequested: {
                 menuController.close();
                 root.openDisplaySettings();
@@ -1203,7 +1177,6 @@ Item {
         height: separateMenuHeight > 0 ? separateMenuHeight : view.height
         open: useSeparateMenuWindow && menuController.open
         closing: useSeparateMenuWindow && menuController.closing
-        onGameComputerModeRequested: view.askGameComputerMode()
         onCloseRequested: menuController.close()
         onDisplaySettingsRequested: {
             menuController.close();
