@@ -38,7 +38,9 @@ QT_MODULES="${PSRPT_QT_MODULES-qtmultimedia}"
 MSYS2_PACKAGES="libplacebo sdl2-compat opus openssl json-c miniupnpc libevent speexdsp hidapi fftw vulkan-headers vulkan-loader amf-headers"
 # The compiler and its runtime come from llvm-mingw
 MSYS2_SKIP="clang,llvm,llvm-libs,lld,compiler-rt,crt,headers,winpthreads,python"
-MSYS2_RUNTIME_ONLY="libc++,libunwind,libwinpthread"
+# libc++-runtime: libc++'s DLL, a package of its own since libc++ 23.1.6-2 (libc++ itself is
+# headers and the import library since)
+MSYS2_RUNTIME_ONLY="libc++,libc++-runtime,libunwind,libwinpthread"
 
 HOST_ARCH="$(uname -m)"
 echo "== Setting up the Windows cross-build on linux-$HOST_ARCH in $ROOT"

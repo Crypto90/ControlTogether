@@ -122,7 +122,11 @@ def main():
 
     wanted = []
     seen = set()
-    queue = [resolve(PKG_PREFIX + n) for n in args.packages] + sorted(resolve(n) for n in runtime_only)
+    # A runtime package the index doesn't know (libc++-runtime before libc++ was split) is left out
+    known_runtime = sorted(n for n in runtime_only if n in packages or n in provides)
+    for n in sorted(runtime_only - set(known_runtime)):
+        print("  %-28s not in MSYS2, left out" % n[len(PKG_PREFIX):])
+    queue = [resolve(PKG_PREFIX + n) for n in args.packages] + [resolve(n) for n in known_runtime]
     while queue:
         name = queue.pop(0)
         if name in seen or name in skip:
@@ -154,12 +158,17 @@ def main():
             tmp = os.path.join(cache, "unpack-" + short)
             shutil.rmtree(tmp, ignore_errors=True)
             os.makedirs(tmp)
-            subprocess.run(["tar", "--zstd", "-xf", archive, "-C", tmp, REPO + "/bin"], check=True)
-            for f in os.listdir(os.path.join(tmp, REPO, "bin")):
-                if f.lower().endswith(".dll"):
-                    shutil.copy2(os.path.join(tmp, REPO, "bin", f), os.path.join(runtime_bin, f))
+            members = subprocess.run(["tar", "--zstd", "-tf", archive], check=True, capture_output=True, text=True).stdout.split("\n")
+            dlls = 0
+            if any(m.startswith(REPO + "/bin/") for m in members):
+                subprocess.run(["tar", "--zstd", "-xf", archive, "-C", tmp, REPO + "/bin"], check=True)
+                for f in os.listdir(os.path.join(tmp, REPO, "bin")):
+                    if f.lower().endswith(".dll"):
+                        shutil.copy2(os.path.join(tmp, REPO, "bin", f), os.path.join(runtime_bin, f))
+                        dlls += 1
             shutil.rmtree(tmp)
-            print("  %-28s %s (runtime DLLs only)" % (short, version))
+            # libc++ is only headers since 23.1.6-2: its DLL is in libc++-runtime
+            print("  %-28s %s (runtime DLLs only: %d)" % (short, version, dlls))
         else:
             subprocess.run(
                 ["tar", "--zstd", "-xf", archive, "-C", prefix, "--exclude=.*", REPO],
