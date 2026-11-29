@@ -1240,6 +1240,7 @@ class PwSound : public PcSoundSource
 			QString channel;
 		};
 
+	public:
 		/**
 		 * The programs that play sound right now, each once (PcProgramSound::Programs()): what
 		 * PipeWire's registry says of its streams, after a moment for their info to come.
@@ -1289,6 +1290,7 @@ class PwSound : public PcSoundSource
 			return list;
 		}
 
+	private:
 		/** The game's processes now (on the watcher's thread). */
 		void Refresh()
 		{
