@@ -9,6 +9,7 @@
 #include <QDateTime>
 #include <QHostAddress>
 #include <QNetworkInterface>
+#include <QSet>
 #include <QPointer>
 #include <QSocketNotifier>
 #include <QTimer>
@@ -848,8 +849,15 @@ void DiscoveryManager::SearchGameComputers()
 		const std::vector<coplay::GameComputerInfo> found = coplay::FindGameComputers(to, 800);
 		QList<QVariantMap> list;
 		const qint64 now = QDateTime::currentMSecsSinceEpoch();
+		// This computer itself is no game computer to pair with: its own service, or this app
+		// answering, from one of its own addresses
+		QSet<QString> own;
+		for(const QHostAddress &a : QNetworkInterface::allAddresses())
+			own.insert(a.toString());
 		for(const coplay::GameComputerInfo &info : found)
 		{
+			if(own.contains(QString::fromStdString(info.address)))
+				continue;
 			QVariantMap m;
 			m[QStringLiteral("id")] = QString::fromStdString(coplay::GameComputerIdToString(info.id));
 			m[QStringLiteral("name")] = QString::fromStdString(info.name);

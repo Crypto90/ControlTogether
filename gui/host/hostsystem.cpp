@@ -117,6 +117,10 @@ QString HostSystem::ComputerName()
 #if !defined(_WIN32) && !defined(__APPLE__)
 	if(host.isEmpty() || host == QLatin1String("localhost"))
 		host = ReadLine(QStringLiteral("/etc/hostname"));
+	// SteamOS names every computer it is installed on "steamdeck", a Steam Machine too: then the
+	// name says what it is (a name of its own, set with `set name`, comes before all of this)
+	if(host == QLatin1String("steamdeck"))
+		return DetectKind() == QLatin1String("steammachine") ? QStringLiteral("Steam Machine") : QStringLiteral("Steam Deck");
 #endif
 	return host.isEmpty() ? QStringLiteral("Game computer") : host;
 }
