@@ -5323,9 +5323,14 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
         return true;
     };
 
-    auto fallbackToOpenGL = [&](const QString &reason) {
+    // tell: say so in a message at the start. Only where it tells the user something: a stream that
+    // ended because Vulkan failed in it, or a crash while starting Vulkan last time. A computer that
+    // has no Vulkan at all (no driver, an old graphics chip, a virtual machine) just draws with
+    // OpenGL: the message came at every start there, and said nothing to do.
+    auto fallbackToOpenGL = [&](const QString &reason, bool tell = false) {
         qCWarning(chiakiGui) << "Vulkan renderer initialization failed, falling back to OpenGL:" << reason;
-        pending_renderer_fallback_reason = reason;
+        if (tell)
+            pending_renderer_fallback_reason = reason;
         // Vulkan was given up on without a crash, so the next launch shouldn't count this one
         settings->SetVulkanStartupPending(false);
         settings->Sync();
@@ -5352,7 +5357,7 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
             QString reason = qEnvironmentVariable("CHIAKI_FORCE_VULKAN_FALLBACK_REASON");
             if (reason.isEmpty())
                 reason = QStringLiteral("Forced Vulkan fallback for testing");
-            fallbackToOpenGL(reason);
+            fallbackToOpenGL(reason, true);
             goto renderer_backend_ready;
         }
 
@@ -5361,7 +5366,7 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
             // Vulkan driver or a third-party Vulkan layer looks; keep OpenGL until switched back
             settings->SetRenderBackend(RenderBackend::OpenGL);
             fallbackToOpenGL(tr("ControlTogether closed while starting Vulkan last time, so it now uses OpenGL. "
-                                "You can switch back under Settings > Picture > Renderer."));
+                                "You can switch back under Settings > Picture > Renderer."), true);
             goto renderer_backend_ready;
         }
         settings->SetVulkanStartupPending(true);
