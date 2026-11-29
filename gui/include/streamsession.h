@@ -529,6 +529,8 @@ class StreamSession : public QObject
 		std::atomic<SDL_AudioDeviceID> audio_out;
 		/** Counts InitAudio()'s opens: one that comes back after a newer one is closed again. */
 		uint64_t audio_out_request = 0;
+		/** InitAudio()'s open is under way: a microphone about to open waits for it (CoPlayOpenMicrophone()). */
+		bool audio_out_opening = false;
 		SDL_AudioDeviceID audio_in;
 		size_t audio_out_sample_size;
 		unsigned int audio_out_channels = 2;
@@ -775,7 +777,11 @@ class StreamSession : public QObject
 		void CoPlayUpdatePlayers();
 		void CoPlayUpdateControllerKind();
 		void CoPlayStartMedia();
+		/** Opens the microphone once the game sound is open, see there. */
 		void CoPlayOpenMicrophone();
+		void CoPlayStartMicrophone();
+		/** The game sound opened, or could not be: a microphone that waited for it opens now. */
+		void CoPlaySoundSettled();
 		void CoPlayUpdateMedia();
 		void CoPlaySyncPlayers(const QVariantList &players);
 		void CoPlayOnVoice(int slot, const uint8_t *data, size_t size);

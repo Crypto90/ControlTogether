@@ -238,6 +238,8 @@ struct CoPlayState
 	/** The microphone is being opened (it can wait for a permission prompt); counts the tries. */
 	bool mic_opening = false;
 	uint64_t mic_request = 0;
+	/** The microphone waits for the game sound to open first (CoPlayOpenMicrophone()). */
+	bool mic_after_sound = false;
 	QVariantMap talking;
 	QMutex cam_mutex; // cam_jpeg, cam_serial
 	QHash<int, QByteArray> cam_jpeg;
@@ -3460,6 +3462,7 @@ void StreamSession::SetCoPlayVoiceOn(bool on)
 	{
 		coplay->voice_on = false;
 		coplay->mic_opening = false;
+		coplay->mic_after_sound = false;
 		coplay->voice->CloseMicrophone();
 		coplay->voice->CloseSpeakers();
 		for(int slot = 0; slot < VoiceChat::kMaxPlayers; slot++)
@@ -3519,6 +3522,38 @@ void StreamSession::CoPlayMicPermissionResult(bool granted)
 }
 
 void StreamSession::CoPlayOpenMicrophone()
+{
+	// Windows opens sound devices one after the other: while the microphone waits for a
+	// permission prompt (Norton's, for one), so does every other device. So the game sound
+	// opens first, and plays meanwhile. At the start of a session its open may not have been
+	// asked for yet: it gets a moment, a session without game sound ("Just talk", a computer
+	// as the game) waits only that long.
+	if(audio_out)
+	{
+		CoPlayStartMicrophone();
+		return;
+	}
+	coplay->mic_after_sound = true;
+	CHIAKI_LOGI(GetChiakiLog(), "Voice chat: the microphone opens after the game sound");
+	if(audio_out_opening)
+		return; // CoPlaySoundSettled()
+	QTimer::singleShot(2000, this, [this]() {
+		if(!coplay || !coplay->mic_after_sound || audio_out_opening)
+			return; // opens after the game sound, or is no longer wanted
+		CoPlaySoundSettled();
+	});
+}
+
+void StreamSession::CoPlaySoundSettled()
+{
+	if(!coplay || !coplay->mic_after_sound)
+		return;
+	coplay->mic_after_sound = false;
+	if(coplay->voice_on)
+		CoPlayStartMicrophone();
+}
+
+void StreamSession::CoPlayStartMicrophone()
 {
 	QString error;
 	QString device = qEnvironmentVariableIsSet("COPLAY_TEST_VOICE") ? QStringLiteral("test") : coplay->mic_device;

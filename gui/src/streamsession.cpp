@@ -24,6 +24,7 @@
 #include <QFile>
 #include <QKeyEvent>
 #include <QMutexLocker>
+#include <QScopeGuard>
 #include <QtMath>
 #include <atomic>
 
@@ -1731,6 +1732,7 @@ void StreamSession::InitAudio(unsigned int channels, unsigned int rate)
 	// so does every other device (SDL 3 on Windows opens them all on one thread). Until it is
 	// open, the game sound is left out.
 	const uint64_t request = ++audio_out_request;
+	audio_out_opening = true;
 	const QString name = audio_out_device_name == QLatin1String("Auto") ? QString() : audio_out_device_name;
 	AudioDevices::OpenQueued(name, false, spec, this, [this, request, spec, name](const AudioDevices::Opened &opened) {
 		if(request != audio_out_request)
@@ -1738,6 +1740,9 @@ void StreamSession::InitAudio(unsigned int channels, unsigned int rate)
 			AudioDevices::Close(opened.device);
 			return;
 		}
+		audio_out_opening = false;
+		// A microphone that waited for the game sound opens after this, whatever came of it
+		auto settled = qScopeGuard([this]() { CoPlaySoundSettled(); });
 		if(!opened.device)
 		{
 			CHIAKI_LOGE(log.GetChiakiLog(), "Failed to open Audio Output Device '%s': %s", name.isEmpty() ? "default" : qPrintable(name), qPrintable(opened.error));
