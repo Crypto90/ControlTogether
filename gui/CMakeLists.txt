@@ -81,6 +81,8 @@ set(SOURCE_FILES
 	src/qmlbackend_update.cpp
 	include/presetsettings.h
 	src/presetsettings.cpp
+	include/audiodevices.h
+	src/audiodevices.cpp
 	include/voicechat.h
 	src/voicechat.cpp
 	include/devicecheck.h
@@ -463,6 +465,18 @@ if(COPLAY_ENABLE_TESTS)
 	# ctest (it needs an H.264 encoder): run build/gui/pcsource-rate-test
 	add_executable(pcsource-rate-test "${CMAKE_SOURCE_DIR}/test/pcsource-rate.cpp" src/pcdevice.cpp)
 	target_link_libraries(pcsource-rate-test psrpt-pc)
+	# The voice chat's devices and the game sound open and close on a thread of their own, and the
+	# voice chat can go while they open (test/voicechat-devices.cpp); not part of ctest (it needs
+	# SDL's sound): run build/gui/voicechat-devices-test. -DPSRPT_TEST_ASAN=ON builds it with ASan.
+	add_executable(voicechat-devices-test "${CMAKE_SOURCE_DIR}/test/voicechat-devices.cpp"
+		include/audiodevices.h src/audiodevices.cpp include/voicechat.h src/voicechat.cpp)
+	target_include_directories(voicechat-devices-test PRIVATE include ${Opus_INCLUDE_DIRS})
+	target_link_libraries(voicechat-devices-test Qt::Core SDL2::SDL2 chiaki-lib ${Opus_LIBRARIES})
+	option(PSRPT_TEST_ASAN "Build voicechat-devices-test with AddressSanitizer" OFF)
+	if(PSRPT_TEST_ASAN)
+		target_compile_options(voicechat-devices-test PRIVATE -fsanitize=address -fno-omit-frame-pointer)
+		target_link_options(voicechat-devices-test PRIVATE -fsanitize=address)
+	endif()
 	add_executable(hoststore-test "${CMAKE_SOURCE_DIR}/test/hoststore.cpp" host/hoststore.h host/hoststore.cpp)
 	target_include_directories(hoststore-test PRIVATE host)
 	target_link_libraries(hoststore-test coplay Qt::Core)

@@ -235,6 +235,9 @@ struct CoPlayState
 	std::atomic<bool> deafened{false};
 	std::atomic<bool> camera_on{false};
 	bool mic_permission_pending = false;
+	/** The microphone is being opened (it can wait for a permission prompt); counts the tries. */
+	bool mic_opening = false;
+	uint64_t mic_request = 0;
 	QVariantMap talking;
 	QMutex cam_mutex; // cam_jpeg, cam_serial
 	QHash<int, QByteArray> cam_jpeg;
@@ -3456,6 +3459,7 @@ void StreamSession::SetCoPlayVoiceOn(bool on)
 	if(!on)
 	{
 		coplay->voice_on = false;
+		coplay->mic_opening = false;
 		coplay->voice->CloseMicrophone();
 		coplay->voice->CloseSpeakers();
 		for(int slot = 0; slot < VoiceChat::kMaxPlayers; slot++)
@@ -3466,13 +3470,14 @@ void StreamSession::SetCoPlayVoiceOn(bool on)
 		return;
 	}
 
-	QString error;
-	if(!coplay->voice->OpenSpeakers(coplay->speaker_device, &error))
-	{
+	// Opens on the sound device thread; only a failure comes back here
+	coplay->voice->OpenSpeakers(coplay->speaker_device, this, [this](bool ok, const QString &error) {
+		if(ok || !coplay || !coplay->voice_on)
+			return;
 		CHIAKI_LOGE(GetChiakiLog(), "Voice chat: cannot open the speakers: %s", qPrintable(error));
 		emit CoPlayNotice(tr("Voice chat: the audio output could not be opened (%1).").arg(error));
-		return;
-	}
+		SetCoPlayVoiceOn(false);
+	});
 	coplay->voice->SetDeafened(coplay->deafened);
 	coplay->voice->SetMuted(coplay->mic_muted);
 	coplay->voice_on = true;
@@ -3517,12 +3522,33 @@ void StreamSession::CoPlayOpenMicrophone()
 {
 	QString error;
 	QString device = qEnvironmentVariableIsSet("COPLAY_TEST_VOICE") ? QStringLiteral("test") : coplay->mic_device;
-	if(!coplay->voice->OpenMicrophone(device, &error))
-	{
+	const uint64_t request = ++coplay->mic_request;
+	auto failed = [this](const QString &error) {
 		CHIAKI_LOGE(GetChiakiLog(), "Voice chat: cannot open the microphone: %s", qPrintable(error));
 		emit CoPlayNotice(tr("Voice chat: the microphone could not be opened (%1). You can listen but not talk.").arg(error));
+	};
+	// Opens on the sound device thread: it can wait for a permission prompt (Windows' or a
+	// security program's), and the session goes on meanwhile
+	coplay->mic_opening = coplay->voice->OpenMicrophone(device, this, [this, request, failed](bool ok, const QString &error) {
+		if(!coplay || coplay->mic_request != request)
+			return;
+		coplay->mic_opening = false;
+		if(!ok)
+			failed(error);
+		CoPlayUpdateMedia();
+	}, &error);
+	if(!coplay->mic_opening)
+	{
+		failed(error);
+		CoPlayUpdateMedia();
+		return;
 	}
-	CoPlayUpdateMedia();
+	QTimer::singleShot(3000, this, [this, request]() {
+		if(!coplay || coplay->mic_request != request || !coplay->mic_opening || !coplay->voice_on)
+			return;
+		CHIAKI_LOGW(GetChiakiLog(), "Voice chat: the microphone has not opened after 3 seconds");
+		emit CoPlayNotice(tr("Voice chat: the microphone is not open yet. Your system or a security program may be asking whether this app may use it. You can listen meanwhile."));
+	});
 }
 
 bool StreamSession::GetCoPlayMicMuted() const

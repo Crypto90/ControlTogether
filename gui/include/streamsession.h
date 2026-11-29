@@ -525,7 +525,10 @@ class StreamSession : public QObject
 
 		QString audio_out_device_name;
 		QString audio_in_device_name;
-		SDL_AudioDeviceID audio_out;
+		/** The game sound; opens on the sound device thread (audiodevices.h), 0 until it is open. */
+		std::atomic<SDL_AudioDeviceID> audio_out;
+		/** Counts InitAudio()'s opens: one that comes back after a newer one is closed again. */
+		uint64_t audio_out_request = 0;
 		SDL_AudioDeviceID audio_in;
 		size_t audio_out_sample_size;
 		unsigned int audio_out_channels = 2;

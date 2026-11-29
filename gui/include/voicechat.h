@@ -12,9 +12,12 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <memory>
+#include <mutex>
 #include <thread>
 #include <vector>
 
+class QObject;
 struct OpusEncoder;
 struct OpusDecoder;
 typedef struct chiaki_log_t ChiakiLog;
@@ -30,6 +33,9 @@ typedef struct chiaki_log_t ChiakiLog;
  * stream overlay (the "tap"), so that the conversation can end up in OBS.
  *
  * It does not know about the network; the session feeds it and sends for it.
+ *
+ * The microphone and the speakers open on the sound device thread (audiodevices.h): opening
+ * a microphone can wait for a permission prompt, and the main thread must not wait with it.
  */
 class VoiceChat
 {
@@ -46,17 +52,27 @@ class VoiceChat
 		/** Gets every Opus frame worth sending. Called on an audio thread; set before opening the microphone. */
 		void SetSendCallback(std::function<void(const uint8_t *, size_t)> callback) { send_callback = std::move(callback); }
 
-		/** @param device empty for the system's default; "test" for a made-up voice instead of a microphone */
-		bool OpenMicrophone(const QString &device, QString *error);
+		/** Whether a device opened, and if not, why. */
+		using Done = std::function<void(bool ok, const QString &error)>;
+
+		/**
+		 * Starts opening the microphone. done gets the outcome on context's thread, unless the
+		 * microphone was closed or asked for again in the meantime. context must outlive this.
+		 * @param device empty for the system's default; "test" for a made-up voice instead of a microphone
+		 * @return false if it could not even be tried (error says why); done is not called then
+		 */
+		bool OpenMicrophone(const QString &device, QObject *context, Done done, QString *error);
+		/** Never waits for the device: an open still under way is dropped, the device closes on its thread. */
 		void CloseMicrophone();
 		bool MicrophoneOpen() const { return mic_open; }
 		/** Muted: still recording (for the level meter), but nothing is sent. */
 		void SetMuted(bool muted) { mic_muted = muted; }
 		bool Muted() const { return mic_muted; }
 
-		bool OpenSpeakers(const QString &device, QString *error);
+		/** Starts opening the speakers; done as with OpenMicrophone(). */
+		void OpenSpeakers(const QString &device, QObject *context, Done done);
 		void CloseSpeakers();
-		bool SpeakersOpen() const { return speaker_device != 0; }
+		bool SpeakersOpen() const { return speaker_open; }
 		/** Deafened: nothing is played, but the stream overlay still gets the conversation. */
 		void SetDeafened(bool deafened) { this->deafened = deafened; }
 		bool Deafened() const { return deafened; }
@@ -103,6 +119,27 @@ class VoiceChat
 			std::atomic<qint64> level_ms{0};
 		};
 
+		/**
+		 * How an audio callback reaches us. A device can outlive our wish for it (it opens and
+		 * closes on another thread), so its callback checks first, under the mutex, that we still
+		 * exist and that the device is the one wanted now (gen).
+		 */
+		struct Gate
+		{
+			std::mutex mutex;
+			VoiceChat *owner = nullptr;
+			uint64_t gen = 0; // counts every open and close
+		};
+		/** A device's callback data; deleted after the device closed. */
+		struct Link
+		{
+			std::shared_ptr<Gate> gate;
+			uint64_t gen;
+		};
+
+		void OpenDevice(bool capture, const QString &device, QObject *context, Done done);
+		static void Tell(QObject *context, const std::shared_ptr<Gate> &gate, uint64_t gen, bool ok, const QString &error, const Done &done);
+
 		static void CaptureCallback(void *user, Uint8 *stream, int len);
 		static void PlaybackCallback(void *user, Uint8 *stream, int len);
 		void OnCaptured(const int16_t *samples, size_t count);
@@ -114,7 +151,9 @@ class VoiceChat
 		std::function<void(const uint8_t *, size_t)> send_callback;
 
 		// microphone
-		SDL_AudioDeviceID mic_device = 0;
+		std::shared_ptr<Gate> mic_gate;
+		SDL_AudioDeviceID mic_device = 0; // under mic_gate's mutex
+		Link *mic_link = nullptr; // same
 		std::atomic<bool> mic_open{false};
 		std::atomic<bool> mic_muted{false};
 		OpusEncoder *encoder = nullptr;
@@ -129,7 +168,10 @@ class VoiceChat
 		std::atomic<bool> test_running{false};
 
 		// speakers
-		SDL_AudioDeviceID speaker_device = 0;
+		std::shared_ptr<Gate> speaker_gate;
+		SDL_AudioDeviceID speaker_device = 0; // under speaker_gate's mutex
+		Link *speaker_link = nullptr; // same
+		std::atomic<bool> speaker_open{false};
 		std::atomic<bool> deafened{false};
 		std::atomic<int> volume{100};
 		mutable QMutex play_mutex; // players, tap

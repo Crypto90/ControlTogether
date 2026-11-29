@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include "voicechat.h"
+#include "audiodevices.h"
 #include "livestream.h"
 
 #include <chiaki/log.h>
 
 #include <QDateTime>
+#include <QElapsedTimer>
+#include <QMetaObject>
 #include <QMutexLocker>
+#include <QObject>
 
 #include <opus/opus.h>
 
@@ -59,12 +63,22 @@ VoiceChat::VoiceChat(ChiakiLog *log) : log(log)
 {
 	capture_buf.resize(kFrameSamples);
 	own_ring.resize(kRingSamples);
+	mic_gate = std::make_shared<Gate>();
+	mic_gate->owner = this;
+	speaker_gate = std::make_shared<Gate>();
+	speaker_gate->owner = this;
 }
 
 VoiceChat::~VoiceChat()
 {
 	CloseMicrophone();
 	CloseSpeakers();
+	// A device still opening, or still running until its close comes, finds nobody from here on
+	for(const std::shared_ptr<Gate> &gate : { mic_gate, speaker_gate })
+	{
+		std::lock_guard<std::mutex> lock(gate->mutex);
+		gate->owner = nullptr;
+	}
 	for(Player &p : players)
 	{
 		if(p.decoder)
@@ -74,7 +88,105 @@ VoiceChat::~VoiceChat()
 
 // ---------------------------------------------------------------- microphone
 
-bool VoiceChat::OpenMicrophone(const QString &device, QString *error)
+// ---------------------------------------------------------------- opening devices
+
+void VoiceChat::Tell(QObject *context, const std::shared_ptr<Gate> &gate, uint64_t gen, bool ok, const QString &error, const Done &done)
+{
+	if(!done)
+		return;
+	QMetaObject::invokeMethod(context, [gate, gen, ok, error, done]() {
+		{
+			// Not if the device was closed or asked for again since
+			std::lock_guard<std::mutex> lock(gate->mutex);
+			if(!gate->owner || gate->gen != gen)
+				return;
+		}
+		done(ok, error);
+	}, Qt::QueuedConnection);
+}
+
+void VoiceChat::OpenDevice(bool capture, const QString &device, QObject *context, Done done)
+{
+	const std::shared_ptr<Gate> &gate = capture ? mic_gate : speaker_gate;
+	uint64_t gen;
+	{
+		std::lock_guard<std::mutex> lock(gate->mutex);
+		gen = ++gate->gen;
+	}
+	Link *link = new Link{ gate, gen };
+	AudioDevices::Post([capture, name = device.toUtf8(), link, context, done = std::move(done)]() {
+		SDL_AudioSpec want;
+		SDL_zero(want);
+		want.freq = kRate;
+		want.format = AUDIO_S16SYS;
+		want.channels = 1;
+		want.samples = capture ? kFrameSamples : kFrameSamples / 2;
+		want.callback = capture ? CaptureCallback : PlaybackCallback;
+		want.userdata = link;
+		SDL_AudioSpec have;
+		QElapsedTimer timer;
+		timer.start();
+		AudioDevices::TestDelay();
+		const int iscapture = capture ? 1 : 0;
+		// Opens paused: nothing runs before it is handed over below
+		SDL_AudioDeviceID dev = SDL_OpenAudioDevice(name.isEmpty() ? nullptr : name.constData(), iscapture, &want, &have, 0);
+		QString named_error;
+		if(!dev && !name.isEmpty())
+		{
+			named_error = QString::fromUtf8(SDL_GetError());
+			dev = SDL_OpenAudioDevice(nullptr, iscapture, &want, &have, 0);
+		}
+		const QString error = dev ? QString() : QString::fromUtf8(SDL_GetError());
+		const long long ms = timer.elapsed();
+
+		bool handed = false;
+		{
+			std::lock_guard<std::mutex> lock(link->gate->mutex);
+			VoiceChat *self = link->gate->owner;
+			if(self && link->gate->gen == link->gen)
+			{
+				// Still wanted: self, and so context, exist while we hold the mutex
+				const char *what = capture ? "microphone" : "speakers";
+				if(!named_error.isEmpty())
+					CHIAKI_LOGW(self->log, "Voice chat: cannot open the %s '%s' (%s), using the system's default", what, name.constData(), qPrintable(named_error));
+				if(dev)
+				{
+					if(capture)
+					{
+						self->mic_device = dev;
+						self->mic_link = link;
+						self->mic_open = true;
+					}
+					else
+					{
+						self->speaker_device = dev;
+						self->speaker_link = link;
+						self->speaker_open = true;
+					}
+					handed = true;
+					if(ms >= 1000)
+						CHIAKI_LOGW(self->log, "Voice chat: %s open, which took %lld ms", what, ms);
+					else
+						CHIAKI_LOGI(self->log, "Voice chat: %s open", what);
+				}
+				Tell(context, link->gate, link->gen, dev != 0, error, done);
+			}
+		}
+		if(handed)
+			SDL_PauseAudioDevice(dev, 0);
+		else
+		{
+			// Closed or asked for again while it opened: nobody wants this one
+			if(dev)
+				SDL_CloseAudioDevice(dev);
+			delete link;
+		}
+	});
+}
+
+// ---------------------------------------------------------------- microphone
+
+bool VoiceChat::OpenMicrophone(const QString &device, QObject *context, Done done, QString *error)
 {
 	CloseMicrophone();
 
@@ -112,35 +224,16 @@ bool VoiceChat::OpenMicrophone(const QString &device, QString *error)
 		test_thread = std::thread(&VoiceChat::TestVoiceMain, this);
 		mic_open = true;
 		CHIAKI_LOGI(log, "Voice chat: sending a test voice instead of a microphone");
+		uint64_t gen;
+		{
+			std::lock_guard<std::mutex> lock(mic_gate->mutex);
+			gen = mic_gate->gen;
+		}
+		Tell(context, mic_gate, gen, true, QString(), done);
 		return true;
 	}
 
-	SDL_AudioSpec want;
-	SDL_zero(want);
-	want.freq = kRate;
-	want.format = AUDIO_S16SYS;
-	want.channels = 1;
-	want.samples = kFrameSamples;
-	want.callback = CaptureCallback;
-	want.userdata = this;
-	SDL_AudioSpec have;
-	QByteArray name = device.toUtf8();
-	mic_device = SDL_OpenAudioDevice(device.isEmpty() ? nullptr : name.constData(), 1, &want, &have, 0);
-	if(!mic_device && !device.isEmpty())
-	{
-		CHIAKI_LOGW(log, "Voice chat: cannot open microphone '%s' (%s), trying the default one", name.constData(), SDL_GetError());
-		mic_device = SDL_OpenAudioDevice(nullptr, 1, &want, &have, 0);
-	}
-	if(!mic_device)
-	{
-		if(error)
-			*error = QString::fromUtf8(SDL_GetError());
-		CloseMicrophone();
-		return false;
-	}
-	mic_open = true;
-	SDL_PauseAudioDevice(mic_device, 0);
-	CHIAKI_LOGI(log, "Voice chat: microphone open");
+	OpenDevice(true, device, context, std::move(done));
 	return true;
 }
 
@@ -149,12 +242,23 @@ void VoiceChat::CloseMicrophone()
 	mic_open = false;
 	if(test_running.exchange(false) && test_thread.joinable())
 		test_thread.join();
-	if(mic_device)
+	SDL_AudioDeviceID device;
+	Link *link;
 	{
-		// Returns only after the callback is done with the encoder
-		SDL_CloseAudioDevice(mic_device);
+		// From here on the callback leaves the encoder alone (and waited for it if it was running),
+		// and an open still under way closes what it gets
+		std::lock_guard<std::mutex> lock(mic_gate->mutex);
+		mic_gate->gen++;
+		device = mic_device;
+		link = mic_link;
 		mic_device = 0;
+		mic_link = nullptr;
 	}
+	if(device)
+		AudioDevices::Post([device, link]() {
+			SDL_CloseAudioDevice(device);
+			delete link;
+		});
 	if(encoder)
 	{
 		opus_encoder_destroy(encoder);
@@ -172,7 +276,11 @@ void VoiceChat::CloseMicrophone()
 
 void VoiceChat::CaptureCallback(void *user, Uint8 *stream, int len)
 {
-	static_cast<VoiceChat *>(user)->OnCaptured(reinterpret_cast<const int16_t *>(stream), static_cast<size_t>(len) / sizeof(int16_t));
+	Link *link = static_cast<Link *>(user);
+	std::lock_guard<std::mutex> lock(link->gate->mutex);
+	VoiceChat *self = link->gate->owner;
+	if(self && link->gate->gen == link->gen)
+		self->OnCaptured(reinterpret_cast<const int16_t *>(stream), static_cast<size_t>(len) / sizeof(int16_t));
 }
 
 void VoiceChat::OnCaptured(const int16_t *samples, size_t count)
@@ -272,39 +380,30 @@ bool VoiceChat::OwnSpeaking() const
 
 // ---------------------------------------------------------------- speakers
 
-bool VoiceChat::OpenSpeakers(const QString &device, QString *error)
+void VoiceChat::OpenSpeakers(const QString &device, QObject *context, Done done)
 {
 	CloseSpeakers();
-	SDL_AudioSpec want;
-	SDL_zero(want);
-	want.freq = kRate;
-	want.format = AUDIO_S16SYS;
-	want.channels = 1;
-	want.samples = kFrameSamples / 2;
-	want.callback = PlaybackCallback;
-	want.userdata = this;
-	SDL_AudioSpec have;
-	QByteArray name = device.toUtf8();
-	speaker_device = SDL_OpenAudioDevice(device.isEmpty() ? nullptr : name.constData(), 0, &want, &have, 0);
-	if(!speaker_device && !device.isEmpty())
-		speaker_device = SDL_OpenAudioDevice(nullptr, 0, &want, &have, 0);
-	if(!speaker_device)
-	{
-		if(error)
-			*error = QString::fromUtf8(SDL_GetError());
-		return false;
-	}
-	SDL_PauseAudioDevice(speaker_device, 0);
-	return true;
+	OpenDevice(false, device, context, std::move(done));
 }
 
 void VoiceChat::CloseSpeakers()
 {
-	if(speaker_device)
+	speaker_open = false;
+	SDL_AudioDeviceID device;
+	Link *link;
 	{
-		SDL_CloseAudioDevice(speaker_device);
+		std::lock_guard<std::mutex> lock(speaker_gate->mutex);
+		speaker_gate->gen++;
+		device = speaker_device;
+		link = speaker_link;
 		speaker_device = 0;
+		speaker_link = nullptr;
 	}
+	if(device)
+		AudioDevices::Post([device, link]() {
+			SDL_CloseAudioDevice(device);
+			delete link;
+		});
 }
 
 void VoiceChat::SetVolume(int percent)
@@ -396,7 +495,13 @@ int VoiceChat::Level(int slot) const
 
 void VoiceChat::PlaybackCallback(void *user, Uint8 *stream, int len)
 {
-	static_cast<VoiceChat *>(user)->Mix(reinterpret_cast<int16_t *>(stream), static_cast<size_t>(len) / sizeof(int16_t));
+	Link *link = static_cast<Link *>(user);
+	std::lock_guard<std::mutex> lock(link->gate->mutex);
+	VoiceChat *self = link->gate->owner;
+	if(self && link->gate->gen == link->gen)
+		self->Mix(reinterpret_cast<int16_t *>(stream), static_cast<size_t>(len) / sizeof(int16_t));
+	else
+		memset(stream, 0, static_cast<size_t>(len));
 }
 
 void VoiceChat::Mix(int16_t *out, size_t count)
