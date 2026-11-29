@@ -669,7 +669,9 @@ void HostService::FollowTick()
 		follow_timer.stop();
 		portal.reset();
 		Log(QStringLiteral("No picture a minute after switching modes: the session ends"));
-		server->EndSession(coplay::GcByeReason::SharingEnded, "The game computer changed modes and has no picture to share.");
+		server->EndSession(coplay::GcByeReason::SharingEnded, switching == coplay::kGcSwitchingWaitsForChoice
+			? "Nobody chose on the game computer's screen what to share."
+			: "The game computer changed modes and has no picture to share.");
 		StopCapture();
 		return;
 	}

@@ -584,6 +584,8 @@ QString HostSystem::ServiceDefinition()
 		c.replace(QLatin1Char('%'), QStringLiteral("%%"));
 		quoted.append(c.contains(QLatin1Char(' ')) ? QLatin1Char('"') + c + QLatin1Char('"') : c);
 	}
+	// KillMode=mixed: a stop asks the program alone to end. Asked together with it, the AppImage's
+	// own mount (its other process) ends first, and the program's last steps crash (SIGBUS).
 	return QStringLiteral(
 		"[Unit]\n"
 		"Description=ControlTogether game computer (controltogether-host)\n"
@@ -595,6 +597,7 @@ QString HostSystem::ServiceDefinition()
 		"ExecStart=%1\n"
 		"Restart=always\n"
 		"RestartSec=5\n"
+		"KillMode=mixed\n"
 		"\n"
 		"[Install]\n"
 		"WantedBy=default.target\n").arg(quoted.join(QLatin1Char(' ')));
