@@ -1774,6 +1774,12 @@ static int RunGameComputer(int argc, char **argv)
 		std::printf("Ended: %s %d %s\n", end == coplay::GcEnd::Timeout ? "timeout" : "bye", static_cast<int>(bye), text.c_str());
 		ended = true;
 	};
+	// Switching between Game Mode and Desktop Mode: what the app shows meanwhile, and what it shares after
+	std::atomic<int> switching{0};
+	cb.on_status = [&](const coplay::GcStatus &st) {
+		if(st.switching != switching.exchange(st.switching))
+			std::printf("Status: switching %d, sharing \"%s\" at %ux%u\n", st.switching, st.title.c_str(), st.width, st.height);
+	};
 	client.Start(cb);
 	uint64_t last_frames = 0, last_bytes = 0;
 	for(int s = 1; s <= seconds && !ended && !g_quit; s++)

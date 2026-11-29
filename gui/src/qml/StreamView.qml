@@ -283,8 +283,16 @@ Item {
         return hints;
     }
 
+    /**
+     * A game computer switches between Game Mode and Desktop Mode (coplay::GcSwitching), the session
+     * stays: the connecting screen is up until the picture is back.
+     */
+    readonly property int gcSwitching: !!Chiaki.session && Chiaki.session.gameComputer ? Chiaki.session.gameComputerSwitching : 0
+    readonly property string gcName: !!Chiaki.session && Chiaki.session.gameComputerName ? Chiaki.session.gameComputerName
+                                                                                          : qsTr("The game computer")
+
     /** The connecting screen is up: while it connects, the picture is off, or when it did not work. */
-    readonly property bool connectShown: sessionError
+    readonly property bool connectShown: sessionError || gcSwitching > 0
                  || ((sessionLoading || view.pictureOff) && !view.talkOnly && !view.consoleAsleep && !!Chiaki.session)
     /** The window is on the screen: the scenes move only then. */
     readonly property bool windowShown: Chiaki.window.visibility !== Window.Hidden && Chiaki.window.visibility !== Window.Minimized
@@ -310,7 +318,9 @@ Item {
                     readonly property bool guest: view.peer.guest
                     // No picture here: the controller only, once the console is reached
                     readonly property bool controllerOnly: view.pictureOff && !view.sessionError && view.sessionConnected
+                    readonly property int switching: view.sessionError ? 0 : view.gcSwitching
                     mode: view.sessionError ? "failed"
+                        : switching > 0 ? "connecting"
                         : controllerOnly ? "controller"
                         : guest ? "joining"
                         : view.sessionConnected ? "starting" : "connecting"
@@ -318,18 +328,25 @@ Item {
                     hostName: view.peer.host
                     cover: guest && !view.sessionError ? view.peer.cover : ""
                     title: view.sessionError ? view.errorTitle
+                         : switching === 1 ? qsTr("Switching to Desktop Mode")
+                         : switching === 2 ? qsTr("Switching to Game Mode")
+                         : switching === 3 ? qsTr("Choose what to share")
+                         : switching > 0 ? qsTr("Switching modes")
                          : controllerOnly ? (view.soundOff ? qsTr("Controller only") : qsTr("Picture off"))
                          : view.peer.title
                     detail: view.sessionError ? view.errorDetail : ""
                     subtitle: view.sessionError ? view.errorText
+                            : switching === 3 ? qsTr("%1 is in Desktop Mode and asks on its own screen what to share. Somebody there chooses once; it remembers it.").arg(view.gcName)
+                            : switching > 0 ? qsTr("%1 changes modes. You stay connected: the picture comes back in a moment.").arg(view.gcName)
                             : controllerOnly ? view.pictureOffText
                             : view.peer.subtitle
                     // After a wake the waking screen's three steps go on, the first one done
                     readonly property bool woke: view.afterWake && !guest
-                    steps: view.sessionError || controllerOnly ? []
+                    steps: switching > 0 ? [qsTr("Switching modes"), qsTr("The picture comes")]
+                         : view.sessionError || controllerOnly ? []
                          : guest ? [view.peer.reach, qsTr("The picture comes")]
                          : (woke ? [qsTr("Waking it")] : []).concat([view.peer.reach, view.pictureOff ? (view.soundOff ? qsTr("Controller only") : qsTr("Picture off")) : qsTr("Starting the picture")])
-                    step: (woke ? 1 : 0) + (guest || view.sessionConnected ? 1 : 0)
+                    step: switching > 0 ? 0 : (woke ? 1 : 0) + (guest || view.sessionConnected ? 1 : 0)
                     note: view.soundOff && !view.pictureOff && !view.sessionError ? qsTr("Sound is switched off for this computer") : ""
                     hints: view.sessionError ? [] : view.connectHints
                     action: !view.sessionError ? "" : guest ? qsTr("Back") : qsTr("Back to your consoles")

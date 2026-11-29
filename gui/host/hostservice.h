@@ -94,6 +94,8 @@ class HostService : public QObject
 		qint64 follow_started_ms = 0;
 		/** The kind shared before the switch ("node": Game Mode, "portal": the desktop). */
 		QString follow_from;
+		/** coplay::GcSwitching, for the status: the app shows its switching screen meanwhile. */
+		uint8_t switching = 0;
 		/** Whether a picture's end looks like the switch of a mode: then FollowMode() instead of the end. */
 		bool ModeSwitched(const QString &why) const;
 		void FollowMode(int session, const QString &why);

@@ -540,6 +540,8 @@ void WriteGcStatus(ByteWriter &w, const GcStatus &s)
 		w.U8(s.rumble_left[i]);
 		w.U8(s.rumble_right[i]);
 	}
+	// Last: what apps before it do not know they do not read
+	w.U8(s.switching);
 }
 
 bool ReadGcStatus(ByteReader &r, GcStatus &s)
@@ -558,6 +560,8 @@ bool ReadGcStatus(ByteReader &r, GcStatus &s)
 		s.rumble_left[i] = r.U8();
 		s.rumble_right[i] = r.U8();
 	}
+	// Game computers before it do not send it
+	s.switching = r.ok() && r.remaining() > 0 ? r.U8() : 0;
 	return r.ok();
 }
 

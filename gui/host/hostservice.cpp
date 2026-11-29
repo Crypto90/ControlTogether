@@ -580,8 +580,10 @@ void HostService::FollowMode(int session, const QString &why)
 	follow_from = current_target.kind;
 	follow_session = session;
 	follow_started_ms = QDateTime::currentMSecsSinceEpoch();
-	// What the app shows as shared, meanwhile
+	// What the app shows meanwhile: its switching screen, which way it goes
 	title = QStringLiteral("Switching modes: the picture comes back in a moment");
+	switching = follow_from == QLatin1String("node") ? coplay::kGcSwitchingToDesktop
+		: follow_from == QLatin1String("portal") ? coplay::kGcSwitchingToGameMode : coplay::kGcSwitchingModes;
 	if(server)
 		server->SetStatus(Status());
 	follow_timer.start();
@@ -623,6 +625,7 @@ void HostService::FollowTick()
 	if(settings.portal_token.isEmpty())
 	{
 		title = QStringLiteral("Someone at the game computer has to choose what to share, on its screen");
+		switching = coplay::kGcSwitchingWaitsForChoice;
 		server->SetStatus(Status());
 	}
 	portal = std::make_shared<PcPortal>();
@@ -684,6 +687,7 @@ void HostService::RestartPicture(const PcSource::Target &target, int session)
 	current_target = target;
 	title = target.title;
 	shared_target = target.ToMap();
+	switching = coplay::kGcNotSwitching;
 	CheckGame();
 	server->SetStatus(Status());
 	Log(QStringLiteral("The picture is back after switching modes: %1, %2x%3 at %4 fps")
@@ -701,6 +705,7 @@ void HostService::StopCapture()
 {
 	follow_timer.stop();
 	follow_session = 0;
+	switching = coplay::kGcNotSwitching;
 	std::unique_ptr<PcCapture> old_capture;
 	std::unique_ptr<VirtualPads> old_pads;
 	{
@@ -760,6 +765,7 @@ coplay::GcStatus HostService::Status() const
 	s.game = game.toStdString();
 	s.pads = static_cast<uint8_t>(pad_count);
 	s.pads_problem = pads_problem.toStdString();
+	s.switching = switching;
 	if(capture)
 	{
 		s.encoder = capture->Encoder();

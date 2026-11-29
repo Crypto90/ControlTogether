@@ -288,6 +288,15 @@ void StreamSession::GcOnStatus(const coplay::GcStatus &status)
 			}
 		}
 	}
+	// Switching between Game Mode and Desktop Mode, the session stays: the stream view shows its
+	// switching screen until the picture is back
+	if(status.switching != gc_switching)
+	{
+		gc_switching = status.switching;
+		CHIAKI_LOGI(GetChiakiLog(), gc_switching ? "Game computer: switching modes (%d), the session stays"
+			: "Game computer: the picture is back after switching modes", gc_switching);
+		emit GameComputerSwitchingChanged();
+	}
 	// The game it runs, for the room and the others
 	const QString game = QString::fromStdString(status.game);
 	if(game != pc_game)

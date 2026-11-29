@@ -10114,6 +10114,33 @@ TEST(gc_a_paired_app_asks_it_to_update)
 	CHECK(ListGameComputerTargets(old_one.Where(), app, old_pair.key, list, 2000, &error));
 }
 
+TEST(gc_status_says_when_it_switches_modes_older_ones_do_not)
+{
+	// A game computer switching between Game Mode and Desktop Mode says so last in its status;
+	// one before it sends nothing there, which reads as not switching
+	GcStatus s;
+	s.width = 1920;
+	s.height = 1080;
+	s.title = "Switching modes";
+	s.rumble_left[3] = 7;
+	s.switching = kGcSwitchingToGameMode;
+	std::vector<uint8_t> buf;
+	ByteWriter w(buf);
+	WriteGcStatus(w, s);
+	{
+		ByteReader r(buf.data(), buf.size());
+		GcStatus back;
+		CHECK(ReadGcStatus(r, back));
+		CHECK(back.switching == kGcSwitchingToGameMode && back.rumble_left[3] == 7 && back.width == 1920);
+	}
+	{
+		ByteReader r(buf.data(), buf.size() - 1);
+		GcStatus old;
+		CHECK(ReadGcStatus(r, old));
+		CHECK(old.switching == kGcNotSwitching && old.rumble_left[3] == 7);
+	}
+}
+
 TEST(gc_session_handshake)
 {
 	GcRig rig;

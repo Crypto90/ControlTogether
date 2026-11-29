@@ -313,6 +313,8 @@ class StreamSession : public QObject
 	Q_PROPERTY(bool pcSource READ IsPcSource CONSTANT)
 	Q_PROPERTY(bool gameComputer READ IsGameComputer CONSTANT)
 	Q_PROPERTY(QString gameComputerName READ GetGameComputerName CONSTANT)
+	/** coplay::GcSwitching: the game computer switches between Game Mode and Desktop Mode, the session stays. */
+	Q_PROPERTY(int gameComputerSwitching READ GetGameComputerSwitching NOTIFY GameComputerSwitchingChanged)
 	Q_PROPERTY(QString pcSourceName READ GetPcSourceName CONSTANT)
 	/** What its picture is: "window", "screen", "device" (a capture card), ... (PcSource::Target). */
 	Q_PROPERTY(QString pcSourceKind READ GetPcSourceKind CONSTANT)
@@ -697,6 +699,7 @@ class StreamSession : public QObject
 		std::unique_ptr<coplay::PadState> gc_own_pad;
 		/** What the motors of each of its controllers did last, to pass on only changes. */
 		std::array<uint16_t, 4> gc_rumble{};
+		int gc_switching = 0;
 		QString gc_pads_note;
 		void GcStart();
 		void GcConnected(const std::shared_ptr<coplay::GameComputerClient> &client);
@@ -860,6 +863,7 @@ class StreamSession : public QObject
 		bool IsPcSource() const { return pc_source; }
 		/** The game runs on a game computer (docs/game-computer.md), not on this one. */
 		bool IsGameComputer() const { return gc_remote; }
+		int GetGameComputerSwitching() const { return gc_switching; }
 		QString GetGameComputerName() const { return gc_name; }
 		QString GetGameComputerKind() const { return gc_kind; }
 		/** No console session: the room of a console that sleeps (StreamSessionConnectInfo::coplay_asleep). */
@@ -1134,6 +1138,7 @@ class StreamSession : public QObject
 		void CoPlayChanged();
 		/** A game on this computer: the game found in what is shared changed (empty: none). */
 		void PcGameChanged(const QString &game);
+		void GameComputerSwitchingChanged();
 		/** The game computer (its id) does not know this app any more: it has to pair again. */
 		void GameComputerNotPaired(const QString &id);
 		void CoPlayMediaChanged();

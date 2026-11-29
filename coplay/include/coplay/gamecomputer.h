@@ -327,6 +327,24 @@ struct GcStatus
 	/** What each controller's motors do now (0..255), left and right. */
 	std::array<uint8_t, kGameComputerMaxPads> rumble_left{};
 	std::array<uint8_t, kGameComputerMaxPads> rumble_right{};
+	/**
+	 * GcSwitching: the game computer switches between Game Mode and Desktop Mode and the session
+	 * stays meanwhile; the app shows a screen of its own until the picture is back. Last in the
+	 * message: apps before it do not read it.
+	 */
+	uint8_t switching = 0;
+};
+
+/** What GcStatus::switching says. */
+enum GcSwitching : uint8_t
+{
+	kGcNotSwitching = 0,
+	kGcSwitchingToDesktop = 1,
+	kGcSwitchingToGameMode = 2,
+	/** In Desktop Mode, its screen sharing asks on its own screen what to share: somebody there chooses. */
+	kGcSwitchingWaitsForChoice = 3,
+	/** Switching, the mode it goes to not known yet. */
+	kGcSwitchingModes = 4,
 };
 
 void WriteGcStatus(ByteWriter &w, const GcStatus &s);
