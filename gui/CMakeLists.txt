@@ -459,6 +459,10 @@ if(COPLAY_ENABLE_TESTS)
 	target_include_directories(automation-test PRIVATE include)
 	target_link_libraries(automation-test Qt::Core Qt::Network)
 	# What a game computer's service keeps: its PIN, its paired apps (test/hoststore.cpp)
+	# The PC source sends at most its frame rate, whatever the capture delivers (issue #4); not part of
+	# ctest (it needs an H.264 encoder): run build/gui/pcsource-rate-test
+	add_executable(pcsource-rate-test "${CMAKE_SOURCE_DIR}/test/pcsource-rate.cpp" src/pcdevice.cpp)
+	target_link_libraries(pcsource-rate-test psrpt-pc)
 	add_executable(hoststore-test "${CMAKE_SOURCE_DIR}/test/hoststore.cpp" host/hoststore.h host/hoststore.cpp)
 	target_include_directories(hoststore-test PRIVATE host)
 	target_link_libraries(hoststore-test coplay Qt::Core)
