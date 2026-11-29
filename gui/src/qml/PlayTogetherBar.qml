@@ -84,10 +84,15 @@ Rectangle {
     border.width: 1
     border.color: Qt.rgba(1, 1, 1, 0.10)
 
-    // Sharing has started: now the public address is worth asking for
+    // Sharing has started: now the public address is worth asking for. Asked a moment later: the
+    // asking tells the session it changed, which would come back into this very property
+    // ("Binding loop detected for property hosting")
     onHostingChanged: {
         if (hosting && Chiaki.settings.coplayLookupPublicAddress && (Chiaki.settings.coplayPublicLookupState || 0) === 0)
-            Chiaki.settings.coplayLookupPublicAddress();
+            Qt.callLater(() => {
+                if (panel.hosting)
+                    Chiaki.settings.coplayLookupPublicAddress();
+            });
     }
 
     // Copies any text: a text item is the one thing in QML that reaches the clipboard
