@@ -110,6 +110,8 @@ struct MainMark
  * Finds what holds up the GUI thread: a heartbeat goes through its event queue every 20 ms; when one
  * takes longer than 100 ms, the log says what the thread was doing meanwhile (the event it was in, a
  * MainMark) and how many events it got through (one: a slow handler; many: a flood of events).
+ * For finding faults only: on Windows the frequent posts made opening a sound device (SDL, WASAPI,
+ * waiting in COM on the GUI thread) hang at the start of a session, every time it was tried.
  */
 class MainThreadWatchdog final : public QObject
 {
@@ -5883,6 +5885,15 @@ void QmlMainWindow::scheduleBufferedUpdate(UpdateRequestReason reason)
     if (timer_owned_playback && pace_thread_active && !buffered_interval_changed)
         return;
     if (timer_owned_playback && render_busy_now) {
+        // A draw is under way: come back at the next refresh, never at a moment already past. That
+        // fired at once, again and again for as long as the draw took: on a renderer busy all the
+        // time (the frame queue with pictures in between, a slow graphics card) ~11,000 wakes a
+        // second, which flooded the GUI thread, so that the stream's pictures reached it hundreds
+        // of milliseconds late, all at once, and all but the newest were thrown away: the picture
+        // froze about once a second. The end of the draw asks for the next one anyway
+        // (RenderActiveGuard, scheduleRenderIfBacklog())
+        if (next_buffered_update_us <= now_us)
+            next_buffered_update_us += ((now_us - next_buffered_update_us) / interval_us + 1) * interval_us;
         const qint64 next_wait_us = qMax<qint64>(1, next_buffered_update_us - now_us);
         logBufferedPacingStats(now_us, interval_us, next_wait_us, timer_owned_playback, pace_thread_active);
         buffered_pace_thread->arm(next_buffered_update_us);
