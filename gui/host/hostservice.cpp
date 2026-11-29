@@ -390,6 +390,7 @@ void HostService::StartSession(const coplay::GcPairedApp &app, const coplay::GcH
 				return;
 			}
 			portal_fd = stream.fd;
+			portal_node = stream.node;
 			PcSource::Target shared = target;
 			shared.token = stream.token;
 			shared.width = stream.width;
@@ -454,7 +455,8 @@ void HostService::StartCapture(const PcSource::Target &target, const coplay::GcH
 	config.fps = fps;
 	config.video_kbps = hello.kbps > 0 ? static_cast<int>(hello.kbps) : PcSource::BitrateFor(width, height, fps);
 	config.portal_fd = portal_fd;
-	config.portal_node = 0;
+	// Its own stream: 0 named none, and PipeWire answered "no target node available"
+	config.portal_node = portal_node;
 	PcCapture::Callbacks callbacks;
 	callbacks.on_video = [this](const uint8_t *data, size_t size) {
 		if(server)
@@ -546,6 +548,7 @@ void HostService::StopCapture()
 	{
 		::close(portal_fd);
 		portal_fd = -1;
+		portal_node = 0;
 	}
 #endif
 	portal.reset();

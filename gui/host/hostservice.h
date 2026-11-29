@@ -59,6 +59,8 @@ class HostService : public QObject
 		std::unique_ptr<VirtualPads> pads;
 		std::shared_ptr<PcPortal> portal;
 		int portal_fd = -1;
+		/** The stream the system's screen sharing gave, on portal_fd's PipeWire. */
+		quint32 portal_node = 0;
 		QString pads_problem;
 		QString game;
 		QString title;

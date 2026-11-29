@@ -36,7 +36,7 @@ DialogView {
         if (t.kind === "node")
             return qsTr("Steam's Game Mode picture, without asking");
         if (t.kind === "portal")
-            return qsTr("Its system asks on its screen which one, when you start");
+            return qsTr("Asked on its own screen the first time, then remembered");
         if (t.kind === "test")
             return qsTr("Moving test picture and a beep, for trying it out");
         if (t.xbox)
