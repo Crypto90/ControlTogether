@@ -2002,6 +2002,28 @@ void Host::PushAudio(const uint8_t *data, size_t size)
 	SendToEach(to, PacketType::Audio, payload);
 }
 
+void Host::PushMusic(const uint8_t *data, size_t size)
+{
+	if(!data || !size || size > kMaxPayload - 4 || !running)
+		return;
+	std::lock_guard<std::mutex> lock(mutex);
+	if(guests.empty())
+		return;
+	std::vector<uint8_t> payload;
+	payload.reserve(size + 4);
+	ByteWriter w(payload);
+	w.U32(++music_seq);
+	w.Bytes(data, size);
+	std::vector<Guest *> to;
+	for(auto &entry : guests)
+	{
+		Guest &g = *entry.second;
+		if(g.confirmed && (g.want & kWantMusic))
+			to.push_back(&g);
+	}
+	SendToEach(to, PacketType::Music, payload);
+}
+
 void Host::PushHaptics(const uint8_t *data, size_t size)
 {
 	if(!data || !size || size > kMaxPayload - 4 || !running)

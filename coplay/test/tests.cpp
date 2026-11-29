@@ -1618,6 +1618,7 @@ struct TestGuest
 	std::vector<AssembledFrame> frames;
 	std::vector<uint64_t> frame_ms; // when each of frames was handed out (NowMs)
 	std::vector<std::vector<uint8_t>> audio;
+	std::vector<std::vector<uint8_t>> music;
 	std::vector<std::vector<uint8_t>> haptics;
 	std::atomic<int> disconnects{0};
 	DisconnectReason reason = DisconnectReason::Timeout;
@@ -1678,6 +1679,10 @@ struct TestGuest
 			cb.on_audio = [this](const uint8_t *d, size_t n) {
 				std::lock_guard<std::mutex> lock(mutex);
 				audio.emplace_back(d, d + n);
+			};
+			cb.on_music = [this](const uint8_t *d, size_t n) {
+				std::lock_guard<std::mutex> lock(mutex);
+				music.emplace_back(d, d + n);
 			};
 			cb.on_haptics = [this](const uint8_t *d, size_t n) {
 				std::lock_guard<std::mutex> lock(mutex);
@@ -3139,6 +3144,77 @@ TEST(net_audio_and_haptics)
 		CHECK(pad_only.audio.empty() && pad_only.haptics.empty() && pad_only.frames.empty());
 	}
 	CHECK(pad_only.client->Stats().audio_frames == 0);
+}
+
+TEST(net_music_only_to_guests_that_want_it)
+{
+	// The room's music is a stream of its own: only guests that ask for it get it, in order,
+	// and the game sound is not touched
+	TestHost h;
+	TestGuest listens(h.MakeInvite(), "Listens", kWantAll | kWantMusic);
+	TestGuest game_only(h.MakeInvite(), "GameOnly", kWantAll);
+	CHECK(listens.Connect());
+	CHECK(game_only.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 2; }, 2000));
+
+	// Guests see that the host shares music, and whether it may be in their live streams
+	h.host->SetLocalMedia(kMediaMusic);
+	auto host_media = [](TestGuest &g) {
+		SessionState st = g.LastState();
+		for(const auto &p : st.participants)
+			if(p.slot == 0)
+				return static_cast<int>(p.media);
+		return -1;
+	};
+	CHECK(WaitFor([&] { return host_media(listens) == kMediaMusic && host_media(game_only) == kMediaMusic; }, 2000));
+
+	for(uint8_t i = 0; i < 40; i++)
+	{
+		std::vector<uint8_t> opus(300, i);
+		h.host->PushMusic(opus.data(), opus.size());
+		std::vector<uint8_t> game(120, static_cast<uint8_t>(100 + i));
+		h.host->PushAudio(game.data(), game.size());
+		SleepMs(1);
+	}
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(listens.mutex);
+		return listens.music.size() == 40 && listens.audio.size() == 40;
+	}, 2000));
+	{
+		std::lock_guard<std::mutex> lock(listens.mutex);
+		bool in_order = listens.music.size() == 40;
+		for(size_t i = 0; in_order && i < listens.music.size(); i++)
+			in_order = listens.music[i].size() == 300 && listens.music[i][0] == i;
+		CHECK(in_order);
+		CHECK(listens.audio[0][0] == 100);
+	}
+	SleepMs(100);
+	{
+		std::lock_guard<std::mutex> lock(game_only.mutex);
+		CHECK(game_only.music.empty() && game_only.audio.size() == 40);
+	}
+	CHECK(game_only.client->Stats().music_frames == 0);
+
+	// Muting the music asks the host to stop sending it
+	listens.client->SetWant(kWantAll);
+	SleepMs(300);
+	size_t before;
+	{
+		std::lock_guard<std::mutex> lock(listens.mutex);
+		before = listens.music.size();
+	}
+	std::vector<uint8_t> more(300, 77);
+	h.host->PushMusic(more.data(), more.size());
+	SleepMs(200);
+	{
+		std::lock_guard<std::mutex> lock(listens.mutex);
+		CHECK(listens.music.size() == before);
+	}
+
+	h.host->SetLocalMedia(kMediaMusic | kMediaMusicInStreams);
+	CHECK(WaitFor([&] { return host_media(game_only) == (kMediaMusic | kMediaMusicInStreams); }, 2000));
+	h.host->SetLocalMedia(0);
+	CHECK(WaitFor([&] { return host_media(game_only) == 0; }, 2000));
 }
 
 /** Plays the console: produces frames and answers key frame requests. */

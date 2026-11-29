@@ -1183,6 +1183,22 @@ void Client::HandlePacket(const uint8_t *data, size_t size, const Address &from,
 				callbacks.on_audio(r.cursor(), r.remaining());
 			break;
 		}
+		case PacketType::Music: {
+			uint32_t seq = r.U32();
+			if(!r.ok() || r.remaining() == 0)
+				break;
+			if(have_music && static_cast<int32_t>(seq - last_music_seq) <= 0)
+				break; // late or duplicate
+			have_music = true;
+			last_music_seq = seq;
+			{
+				std::lock_guard<std::mutex> lock(stats_mutex);
+				stats.music_frames++;
+			}
+			if(callbacks.on_music && (want & kWantMusic))
+				callbacks.on_music(r.cursor(), r.remaining());
+			break;
+		}
 		case PacketType::Haptics: {
 			uint32_t seq = r.U32();
 			if(!r.ok() || r.remaining() == 0)

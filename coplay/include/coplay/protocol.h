@@ -172,6 +172,12 @@ enum class PacketType : uint8_t
 	 * from far away costs a whole round trip.
 	 */
 	VideoParity = 0x2C,
+	/**
+	 * host -> guest, only to guests that ask for it (kWantMusic): the room's music, a program
+	 * on the host's computer it shares (kMediaMusic). u32 sequence, then one Opus frame:
+	 * stereo, 48 kHz. Apps, pages and relays that do not know it pass it on or ignore it.
+	 */
+	Music = 0x2D,
 
 	Nack = 0x30,            // guest -> host
 	KeyframeRequest = 0x31, // guest -> host
@@ -225,8 +231,10 @@ enum WantFlags : uint8_t
 	kWantVoice = 1 << 4,
 	/** The other players' webcams. */
 	kWantCams = 1 << 5,
+	/** The room's music (PacketType::Music). Hosts that do not know it leave it out. */
+	kWantMusic = 1 << 6,
 	kWantAll = kWantVideo | kWantAudio | kWantHaptics,
-	kWantMask = kWantAll | kWantInputs | kWantVoice | kWantCams
+	kWantMask = kWantAll | kWantInputs | kWantVoice | kWantCams | kWantMusic
 };
 
 /** What a player contributes to the conversation. */
@@ -248,11 +256,22 @@ enum MediaFlags : uint8_t
 	 * webcam and name do not go into them. Ignored like kMediaLive.
 	 */
 	kMediaNoStreams = 1 << 5,
+	/**
+	 * The host's own: it shares music with the room (PacketType::Music), the sound of a
+	 * program on its computer. Guests show their music volume while it is set.
+	 */
+	kMediaMusic = 1 << 6,
+	/**
+	 * The host's own: its music may go into the players' live streams too. Without it, a
+	 * player's live stream leaves the music out (most music may not be streamed).
+	 */
+	kMediaMusicInStreams = 1 << 7,
 	// A guest that is live on Twitch and wants it shown in the public room list adds its
 	// channel's login (Str8, a-z0-9_, at most kMaxTwitchLogin) after the battery in its
 	// Ping. Hosts that do not know it never read that far.
 	/** What a player may say about itself. */
-	kMediaOwnMask = kMediaVoice | kMediaMuted | kMediaCamera | kMediaLive | kMediaNoStreams
+	kMediaOwnMask = kMediaVoice | kMediaMuted | kMediaCamera | kMediaLive | kMediaNoStreams | kMediaMusic
+		| kMediaMusicInStreams
 };
 
 /**

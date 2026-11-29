@@ -89,6 +89,8 @@ struct ClientCallbacks
 	std::function<void(const uint8_t *, size_t)> on_video_config;
 	std::function<void(const AssembledFrame &)> on_video_frame;
 	std::function<void(const uint8_t *, size_t)> on_audio;
+	/** One Opus frame of the room's music (stereo, 48 kHz). Needs kWantMusic. */
+	std::function<void(const uint8_t *, size_t)> on_music;
 	std::function<void(const uint8_t *, size_t)> on_haptics;
 	/** Needs kWantInputs. */
 	std::function<void(const InputsSnapshot &)> on_inputs;
@@ -118,6 +120,7 @@ struct ClientStats
 	uint64_t packets_received = 0;
 	uint64_t bytes_received = 0;
 	uint64_t audio_frames = 0;
+	uint64_t music_frames = 0;
 	uint64_t haptics_frames = 0;
 	uint64_t voice_frames = 0;
 	uint64_t cam_frames = 0;
@@ -299,6 +302,8 @@ class Client
 		uint32_t last_state_seq = 0;
 		bool have_audio = false;
 		uint32_t last_audio_seq = 0;
+		bool have_music = false;
+		uint32_t last_music_seq = 0;
 		bool have_haptics = false;
 		uint32_t last_haptics_seq = 0;
 		uint64_t last_rx_ms = 0;

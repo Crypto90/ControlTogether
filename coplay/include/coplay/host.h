@@ -310,6 +310,8 @@ class Host
 		bool SmallerWanted();
 		/** One Opus frame. */
 		void PushAudio(const uint8_t *data, size_t size);
+		/** One Opus frame of the room's music (stereo, 48 kHz), for the guests that want it. */
+		void PushMusic(const uint8_t *data, size_t size);
 		/** One frame of raw haptics PCM. */
 		void PushHaptics(const uint8_t *data, size_t size);
 
@@ -856,6 +858,7 @@ class Host
 		/** Not 0: the smaller picture cannot be made; asked for again from then on. */
 		uint64_t smaller_unavailable_until_ms = 0;
 		uint32_t audio_seq = 0;
+		uint32_t music_seq = 0;
 		uint32_t haptics_seq = 0;
 		uint32_t voice_seq = 0;
 		uint32_t cam_seq = 0;
