@@ -38,6 +38,7 @@
 
 #include <QBuffer>
 #include <QDateTime>
+#include <QFile>
 #include <QClipboard>
 #include <QGuiApplication>
 #include <QImage>
@@ -2366,6 +2367,39 @@ void StreamSession::CoPlayOnSharingStarted()
 {
 	if(!IsCoPlayHosting())
 		return;
+	// For trying hosting out without anybody at the window: the invite into a file, as soon as
+	// there is one (PSRPT_TEST_INVITE_FILE), and a program's sound shared as the room's music
+	// (PSRPT_TEST_SHARE_MUSIC: the first program whose name or title contains it)
+	if(qEnvironmentVariableIsSet("PSRPT_TEST_INVITE_FILE") || qEnvironmentVariableIsSet("PSRPT_TEST_SHARE_MUSIC"))
+	{
+		auto *test = new QTimer(this);
+		test->setInterval(1000);
+		connect(test, &QTimer::timeout, this, [this, test, tries = 0]() mutable {
+			const QString path = qEnvironmentVariable("PSRPT_TEST_INVITE_FILE");
+			const QString invite = GetCoPlayInviteLan().isEmpty() ? GetCoPlayInvite() : GetCoPlayInviteLan();
+			if(!path.isEmpty() && !invite.isEmpty())
+			{
+				QFile file(path);
+				if(file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+					file.write(invite.toUtf8() + '\n');
+			}
+			const QString music = qEnvironmentVariable("PSRPT_TEST_SHARE_MUSIC");
+			if(!music.isEmpty() && !GetCoPlayMusicShared())
+			{
+				for(const PcSource::Target &t : PcProgramSound::Programs())
+				{
+					if(t.app.contains(music, Qt::CaseInsensitive) || t.title.contains(music, Qt::CaseInsensitive))
+					{
+						coplayShareMusic(t.ToMap());
+						break;
+					}
+				}
+			}
+			if(++tries >= 30 || ((path.isEmpty() || !invite.isEmpty()) && (music.isEmpty() || GetCoPlayMusicShared())))
+				test->deleteLater();
+		});
+		test->start();
+	}
 	// Friends elsewhere need this computer's address on the internet in their invite.
 	// Sharing is the user's word that it may be asked for; nothing to ask if they wrote one down.
 	if(coplay->invite_address.isEmpty())

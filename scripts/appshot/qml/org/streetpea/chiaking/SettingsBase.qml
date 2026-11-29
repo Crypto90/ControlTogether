@@ -177,6 +177,10 @@ QtObject {
     property bool coplayVoiceEnabled: false
     property bool coplayVoiceStartMuted: false
     property int coplayVoiceVolume: 0
+    property int coplayMusicVolume: 0
+    property bool coplayMusicMuted: false
+    property bool coplayMusicDuck: false
+    property bool coplayMusicInStreams: false
     property string coplayCameraDevice: ""
     property int coplayCameraQuality: 0
     property bool coplayCameraOnStart: false
@@ -325,6 +329,7 @@ QtObject {
     signal skinsRedeemed(var a0, var a1, var a2)
     signal looksWeeklyChanged()
     signal coplayChanged()
+    signal coplayMusicChanged()
     signal overlayChanged()
     signal placeboChanged()
 }

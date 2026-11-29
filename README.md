@@ -150,7 +150,7 @@ Guests need **no console and no account**. The invite contains the host's addres
   <tr>
     <td width="50%">
       <h3>🎙️ Voice chat and webcams</h3>
-      Talk to and see each other without another app. Mute yourself, mute somebody just for you, switch the webcam on and off while playing.
+      Talk to and see each other without another app. Mute yourself, mute somebody just for you, switch the webcam on and off while playing. The host can share music from a program on their computer with the room, which everybody hears at their own volume and lower while someone talks (<a href="docs/room-music.md">more</a>).
     </td>
     <td width="50%">
       <h3>💬 Text chat</h3>

@@ -4,6 +4,11 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
+## 0.9.7
+
+- **Music in the room.** The host shares the sound of a program on its computer with everybody: Spotify, a music player, a browser tab. The room panel's **Music…** lists the programs and shares the chosen one's sound alone, also while the game is a console or in a room for talking only. Everybody hears it with their own **Music volume** (Settings → Voice & webcam), switches it off with **Music off** in the room panel, and hears it lower while somebody else talks, so the music never covers a friend. In the app and in the browser. **Music in live streams** is off at first: most music may not be streamed. Windows and macOS for now. How it works: [docs/room-music.md](docs/room-music.md).
+- **No message about OpenGL at every start on a computer without Vulkan.** Where Vulkan is missing altogether (no driver, an old graphics chip, a virtual machine), the app said in a message box at every start that it draws with OpenGL. Now it just does. The message stays where it tells you something: after a stream ended because Vulkan failed, and after a crash while starting Vulkan.
+
 ## 0.9.6
 
 - **Smoother motion, made on your computer (preview).** A game at 30 frames a second can move like one at 60: Settings → Picture → **Smoother motion** → **Generate pictures** makes pictures in between from the motion between two pictures of the stream, on your own graphics card. Nothing of it is sent anywhere, so each player decides for themselves. It shows the stream about half a picture later (about 17 ms at 30 fps), so it suits slower games and watching more than fast shooters, and it is off by default. **Blend pictures**, the softer kind that was hidden as "Frame mixer" before, is the choice next to it. Both change at once, also in the middle of a stream, where the stream menu has them too, next to Quality. **Frame delivery** no longer needs a restart either: smoother motion takes the frame queue while it is on, and leaves it again when it is off. Needs the Vulkan renderer, the default. How it works and what it does well: [docs/frame-generation.md](docs/frame-generation.md).

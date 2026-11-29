@@ -58,6 +58,9 @@ QtObject {
     property bool coplayVoiceOn: false
     property bool coplayMicMuted: false
     property bool coplayDeafened: false
+    property bool coplayMusicShared: false
+    property string coplayMusicTitle: ""
+    property string coplayMusicUnsupported: ""
     property bool coplayCameraOn: false
     property bool coplayCameraSupported: false
     property var coplayTalking: ({})
@@ -96,6 +99,9 @@ QtObject {
     function coplayCopyInviteIPv6() { return undefined; }
     function coplayCopyInviteWeb() { return undefined; }
     function coplaySetPlayerMuted() { return undefined; }
+    function coplayMusicPrograms() { return []; }
+    function coplayShareMusic() { return undefined; }
+    function coplayStopMusic() { return undefined; }
     function coplaySetSilenced() { return undefined; }
     function coplayPadStates() { return ({}); }
     function coplayOwnPlayer() { return ({}); }
