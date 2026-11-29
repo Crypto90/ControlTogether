@@ -10186,7 +10186,7 @@ TEST(gc_session_handshake)
 	GameComputerClient client(c);
 	bool waited = false;
 	std::string error;
-	CHECK(client.Connect(&error, nullptr, [&]() { waited = true; }));
+	CHECK(client.Connect(&error, nullptr, [&](uint8_t waiting_for) { waited = waiting_for == 0; }));
 	CHECK(waited);
 	CHECK(client.Welcome().status.width == 1280);
 	CHECK(client.Welcome().status.game == "Celeste");
@@ -10251,6 +10251,54 @@ TEST(gc_session_handshake)
 	CHECK(WaitFor([&]() { return bye.load() >= 0; }, 3000));
 	CHECK(bye.load() == static_cast<int>(GcByeReason::Unpaired));
 	again.Stop();
+}
+
+TEST(gc_session_start_tells_the_app_when_somebody_there_has_to_choose)
+{
+	// The desktop's screen sharing asks on the game computer's screen: the app hears it while it
+	// waits, and the session starts once somebody there has chosen
+	GcRig rig;
+	rig.accept_after_ms = -1;
+	const GameComputerId app = RandomGameComputerId();
+	GcPairOutcome paired = rig.Pair(app);
+	CHECK(paired.result == GcPairResult::Paired);
+	GameComputerClientConfig c;
+	c.address = rig.Where();
+	c.app_id = app;
+	c.pair_key = paired.key;
+	GameComputerClient client(c);
+	std::thread there([&rig]() {
+		for(int i = 0; i < 200; i++)
+		{
+			{
+				std::lock_guard<std::mutex> lock(rig.mutex);
+				if(!rig.requests.empty())
+					break;
+			}
+			SleepMs(10);
+		}
+		rig.server->SetWaitingFor(kGcSwitchingWaitsForChoice);
+		SleepMs(1600); // the app asks again every second while it waits
+		GcStatus s;
+		s.width = 1920;
+		s.height = 1080;
+		s.fps = 60;
+		s.title = "A window or a screen";
+		AudioHeader a;
+		rig.server->AcceptSession(s, a);
+	});
+	std::vector<uint8_t> heard;
+	std::string error;
+	const bool ok = client.Connect(&error, nullptr, [&](uint8_t waiting_for) { heard.push_back(waiting_for); });
+	there.join();
+	CHECK(ok);
+	CHECK(heard.size() == 2);
+	CHECK(heard.size() == 2 && heard[0] == 0 && heard[1] == kGcSwitchingWaitsForChoice);
+	CHECK(client.Welcome().status.switching == 0);
+	CHECK(client.Welcome().status.width == 1920);
+	client.Stop();
+	// Its thread tells the rig that the session ended: stopped while the rig is still whole
+	rig.server->Stop();
 }
 
 TEST(gc_session_carries_picture_sound_and_four_controllers)

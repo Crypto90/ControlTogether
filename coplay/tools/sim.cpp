@@ -1748,7 +1748,12 @@ static int RunGameComputer(int argc, char **argv)
 	const int seconds = opts.count("--seconds") ? std::atoi(opts["--seconds"].c_str()) : 10;
 	coplay::GameComputerClient client(config);
 	std::string error;
-	if(!client.Connect(&error, nullptr, []() { std::printf("It starts its picture...\n"); }))
+	if(!client.Connect(&error, nullptr, [](uint8_t waiting_for) {
+		std::printf(waiting_for == coplay::kGcSwitchingWaitsForChoice
+			? "Somebody at the game computer has to choose what to share, on its screen...\n"
+			: "It starts its picture...\n");
+		std::fflush(stdout);
+	}))
 	{
 		std::fprintf(stderr, "%s\n", error.c_str());
 		return 1;

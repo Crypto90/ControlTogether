@@ -78,6 +78,8 @@ class HostService : public QObject
 		QString pin_shown;
 
 		void StartSession(const coplay::GcPairedApp &app, const coplay::GcHello &hello);
+		/** Linux: the system's screen sharing for a session; `again` after restarting it once. */
+		void StartPortal(const PcSource::Target &target, const coplay::GcHello &hello, int session, bool again);
 		void StartCapture(const PcSource::Target &target, const coplay::GcHello &hello, int session);
 		/** The picture and sound of a target for the session, started; null with *error if it cannot. */
 		std::unique_ptr<PcCapture> NewCapture(const PcSource::Target &target, const coplay::GcHello &hello, int session,
@@ -93,6 +95,8 @@ class HostService : public QObject
 		int follow_session = 0;
 		qint64 follow_started_ms = 0;
 		qint64 follow_retry_ms = 0;
+		/** Why the desktop is not asked yet, said once each (PcPortal::DesktopReady). */
+		QString follow_waits_for;
 		/** The kind shared before the switch ("node": Game Mode, "portal": the desktop). */
 		QString follow_from;
 		/** coplay::GcSwitching, for the status: the app shows its switching screen meanwhile. */

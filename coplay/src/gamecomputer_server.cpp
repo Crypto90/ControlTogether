@@ -64,6 +64,7 @@ struct GameComputerServer::Private
 	uint64_t last_heard_ms = 0;
 	uint64_t last_status_ms = 0;
 	GcStatus status;
+	uint8_t waiting_for = 0; // a GcSwitching, while the session starts
 	FrameCache cache;
 	/** Pieces sent again lately, how often (frame << 16 | fragment) and when: asked again, twice, as the host does. */
 	std::map<uint64_t, std::pair<uint8_t, uint64_t>> resent;
@@ -286,6 +287,13 @@ void GameComputerServer::SetStatus(const GcStatus &status)
 	d->status = s;
 	if(d->phase == SessionPhase::Active)
 		d->SendStatusLocked();
+}
+
+void GameComputerServer::SetWaitingFor(uint8_t switching)
+{
+	std::lock_guard<std::mutex> lock(d->mutex);
+	if(d->phase == SessionPhase::Starting)
+		d->waiting_for = switching; // in the answer to the app's next Hello, within a second
 }
 
 void GameComputerServer::Unpaired(const GameComputerId &app)
@@ -690,6 +698,7 @@ void GameComputerServer::Private::HandleHandshake(const uint8_t *data, size_t si
 				ByteWriter w(wait_payload);
 				w.U8(kGameComputerVersion);
 				w.Bytes(h.nonce.data(), h.nonce.size());
+				w.U8(waiting_for);
 				std::vector<uint8_t> out;
 				if(SealHandshakePacket(DeriveGcWelcomeKey(app.key), static_cast<PacketType>(GcPacket::Waiting),
 						wait_payload.data(), wait_payload.size(), out))
@@ -716,12 +725,14 @@ void GameComputerServer::Private::HandleHandshake(const uint8_t *data, size_t si
 		app_address = from;
 		last_heard_ms = NowMs();
 		welcome.clear();
+		waiting_for = 0;
 		request = true;
 		// It waits
 		std::vector<uint8_t> wait_payload;
 		ByteWriter w(wait_payload);
 		w.U8(kGameComputerVersion);
 		w.Bytes(h.nonce.data(), h.nonce.size());
+		w.U8(waiting_for);
 		std::vector<uint8_t> out;
 		if(SealHandshakePacket(DeriveGcWelcomeKey(app.key), static_cast<PacketType>(GcPacket::Waiting), wait_payload.data(),
 				wait_payload.size(), out))

@@ -86,7 +86,7 @@ GameComputerClient::~GameComputerClient()
 	Stop();
 }
 
-bool GameComputerClient::Connect(std::string *error, GcRejectReason *reject, std::function<void()> on_waiting)
+bool GameComputerClient::Connect(std::string *error, GcRejectReason *reject, std::function<void(uint8_t)> on_waiting)
 {
 	auto fail = [&](const std::string &why) {
 		if(error)
@@ -108,6 +108,7 @@ bool GameComputerClient::Connect(std::string *error, GcRejectReason *reject, std
 	const uint64_t start = NowMs();
 	uint64_t last_send = 0;
 	bool waiting = false;
+	uint8_t waiting_for = 0;
 	uint8_t buf[2048];
 	while(!d->cancel)
 	{
@@ -164,9 +165,12 @@ bool GameComputerClient::Connect(std::string *error, GcRejectReason *reject, std
 			continue;
 		if(type == GcPacket::Waiting)
 		{
-			if(!waiting && on_waiting)
-				on_waiting();
+			// What it waits for: from 0.9.7 (older game computers end at the nonce)
+			const uint8_t now_for = r.remaining() > 0 ? r.U8() : 0;
+			if((!waiting || now_for != waiting_for) && on_waiting)
+				on_waiting(now_for);
 			waiting = true;
+			waiting_for = now_for;
 		}
 		else if(type == GcPacket::Reject)
 		{

@@ -2079,6 +2079,16 @@ void PcPortal::Open(const QString &token, std::function<void(const Stream &strea
 	(void)token;
 	done(Stream(), QCoreApplication::translate("PcSource", "This system has no screen sharing to ask."));
 }
+
+bool PcPortal::DesktopReady(QString *)
+{
+	return true;
+}
+
+bool PcPortal::RestartIfStale(QString *)
+{
+	return false;
+}
 #endif
 
 // ------------------------------------------------------------------ pictures from outside

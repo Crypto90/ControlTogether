@@ -287,6 +287,20 @@ class PcPortal
 		 */
 		void Open(const QString &token, std::function<void(const Stream &stream, const QString &error)> done);
 
+		/**
+		 * Whether the desktop may be asked yet (Linux; elsewhere always). Right after Game Mode
+		 * closes, the desktop has not told the system yet which one it is: the system's screen
+		 * sharing, started by asking then, takes Game Mode's (gamescope's) for the whole desktop
+		 * session, which shares nothing there. Without systemd: yes.
+		 */
+		static bool DesktopReady(QString *why = nullptr);
+		/**
+		 * The system's screen sharing runs with another desktop's settings than this session's
+		 * (started too early, as above): restarts it, and says so in `what`. False if it is right,
+		 * or there is nothing to restart (Linux only).
+		 */
+		static bool RestartIfStale(QString *what = nullptr);
+
 	private:
 		struct Private;
 		std::unique_ptr<Private> d;

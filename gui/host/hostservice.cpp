@@ -371,10 +371,28 @@ void HostService::StartSession(const coplay::GcPairedApp &app, const coplay::GcH
 	Log(QStringLiteral("\"%1\" wants to play: sharing %2").arg(app_name, target.title));
 	if(target.kind == QLatin1String("portal"))
 	{
-		// Linux: the system's screen sharing asks on this computer's screen, or shares what it
-		// shared last time without asking
-		portal = std::make_shared<PcPortal>();
-		portal->Open(target.token, [this, target, hello, session](const PcPortal::Stream &stream, const QString &error) {
+		QString not_yet;
+		if(!PcPortal::DesktopReady(&not_yet))
+		{
+			Log(QStringLiteral("The desktop is still starting (%1): not asked yet").arg(not_yet));
+			server->RejectSession(coplay::GcRejectReason::CannotShare,
+				"The game computer's desktop is still starting. Try again in a moment.");
+			return;
+		}
+		StartPortal(target, hello, session, false);
+		return;
+	}
+	StartCapture(target, hello, session);
+}
+
+void HostService::StartPortal(const PcSource::Target &target, const coplay::GcHello &hello, int session, bool again)
+{
+	// Linux: the system's screen sharing asks on this computer's screen, or shares what it
+	// shared last time without asking. The app shows meanwhile that somebody here has to choose.
+	if(target.token.isEmpty())
+		server->SetWaitingFor(coplay::kGcSwitchingWaitsForChoice);
+	portal = std::make_shared<PcPortal>();
+	portal->Open(target.token, [this, target, hello, session, again](const PcPortal::Stream &stream, const QString &error) {
 			if(session != session_number)
 			{
 #ifndef _WIN32
@@ -385,10 +403,21 @@ void HostService::StartSession(const coplay::GcPairedApp &app, const coplay::GcH
 			}
 			if(stream.fd < 0)
 			{
+				portal.reset();
+				// Started with another desktop's settings (asked during a mode switch): once more
+				QString restarted;
+				if(!again && !error.isEmpty() && PcPortal::RestartIfStale(&restarted))
+				{
+					Log(restarted.isEmpty() ? QStringLiteral("The system's screen sharing restarted") : restarted);
+					QTimer::singleShot(2000, this, [this, target, hello, session]() {
+						if(session == session_number)
+							StartPortal(target, hello, session, true);
+					});
+					return;
+				}
 				server->RejectSession(coplay::GcRejectReason::CannotShare, (error.isEmpty()
 					? QStringLiteral("Nobody chose what to share on the game computer's screen.")
 					: QStringLiteral("The game computer's screen sharing did not start: %1").arg(error)).toStdString());
-				portal.reset();
 				return;
 			}
 			portal_fd = stream.fd;
@@ -406,9 +435,6 @@ void HostService::StartSession(const coplay::GcPairedApp &app, const coplay::GcH
 			}
 			StartCapture(shared, hello, session);
 		});
-		return;
-	}
-	StartCapture(target, hello, session);
 }
 
 void HostService::StartCapture(const PcSource::Target &target, const coplay::GcHello &hello, int session)
@@ -581,6 +607,7 @@ void HostService::FollowMode(int session, const QString &why)
 	follow_session = session;
 	follow_started_ms = QDateTime::currentMSecsSinceEpoch();
 	follow_retry_ms = 0;
+	follow_waits_for.clear();
 	// What the app shows meanwhile: its switching screen, which way it goes
 	title = QStringLiteral("Switching modes: the picture comes back in a moment");
 	switching = follow_from == QLatin1String("node") ? coplay::kGcSwitchingToDesktop
@@ -622,7 +649,17 @@ void HostService::FollowTick()
 		RestartPicture(target, session);
 		return;
 	}
-	// The desktop: the timer goes on meanwhile, for the minute's limit and to try again.
+	// The desktop: asked once it has started, else its screen sharing starts with Game Mode's
+	// settings and shares nothing for the whole desktop session
+	QString not_yet;
+	if(!PcPortal::DesktopReady(&not_yet))
+	{
+		if(not_yet != follow_waits_for)
+			Log(QStringLiteral("Waiting for the desktop to start (%1)").arg(not_yet));
+		follow_waits_for = not_yet;
+		return;
+	}
+	// The timer goes on meanwhile, for the minute's limit and to try again.
 	// Its screen sharing shares what was chosen before without asking; else it asks
 	// on this computer's screen, which the player cannot do from afar
 	if(settings.portal_token.isEmpty())
@@ -656,7 +693,11 @@ void HostService::FollowTick()
 				return;
 			}
 			// Right after the switch the desktop is still starting and its screen sharing says no:
-			// asked again in a moment, until the minute is up
+			// asked again in a moment, until the minute is up. Started with Game Mode's settings:
+			// restarted first.
+			QString restarted;
+			if(PcPortal::RestartIfStale(&restarted))
+				Log(restarted);
 			follow_retry_ms = QDateTime::currentMSecsSinceEpoch() + 3000;
 			Log(QStringLiteral("The desktop's screen sharing did not start yet after switching modes (%1): trying again").arg(error));
 			return;

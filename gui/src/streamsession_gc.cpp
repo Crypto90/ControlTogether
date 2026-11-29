@@ -119,8 +119,17 @@ void StreamSession::GcStart()
 		if(gc_cancel)
 			client->CancelConnect();
 		coplay::GcRejectReason reason{};
-		const bool ok = client->Connect(&error, &reason, [this]() {
-			CHIAKI_LOGI(GetChiakiLog(), "Game computer: %s starts its picture", qPrintable(gc_name));
+		const bool ok = client->Connect(&error, &reason, [this](uint8_t waiting_for) {
+			CHIAKI_LOGI(GetChiakiLog(), waiting_for == coplay::kGcSwitchingWaitsForChoice
+				? "Game computer: %s asks on its own screen what to share"
+				: "Game computer: %s starts its picture", qPrintable(gc_name));
+			// The connecting screen says that somebody there has to choose (as while switching modes)
+			QMetaObject::invokeMethod(this, [this, waiting_for]() {
+				if(gc_cancel || gc_switching == waiting_for)
+					return;
+				gc_switching = waiting_for;
+				emit GameComputerSwitchingChanged();
+			}, Qt::QueuedConnection);
 		});
 		{
 			std::lock_guard<std::mutex> lock(pc_players_mutex);
@@ -149,6 +158,11 @@ void StreamSession::GcStart()
 void StreamSession::GcConnected(const std::shared_ptr<coplay::GameComputerClient> &client)
 {
 	gc_client = client;
+	if(gc_switching != client->Welcome().status.switching)
+	{
+		gc_switching = client->Welcome().status.switching;
+		emit GameComputerSwitchingChanged();
+	}
 	const coplay::GcWelcome &w = client->Welcome();
 	CHIAKI_LOGI(GetChiakiLog(), "Game computer: %s shares %s, %ux%u at %u fps (%s), %u controller(s)",
 		qPrintable(gc_name), w.status.title.c_str(), w.status.width, w.status.height, w.status.fps,

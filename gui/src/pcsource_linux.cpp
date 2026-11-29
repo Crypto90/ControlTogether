@@ -22,6 +22,7 @@
 #include <QDBusObjectPath>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
+#include <QDBusReply>
 #include <QDBusUnixFileDescriptor>
 #include <QDBusVariant>
 #include <QDir>
@@ -444,6 +445,119 @@ PcPortal::~PcPortal()
 	delete d->session.data();
 }
 
+// ------------------------------------------------------------------ the desktop after a mode switch
+
+static const char kSystemd[] = "org.freedesktop.systemd1";
+static const char kSystemdPath[] = "/org/freedesktop/systemd1";
+static const char kSystemdManager[] = "org.freedesktop.systemd1.Manager";
+
+/** A property of this user's systemd (or of one of its units), invalid without systemd. */
+static QVariant SystemdProperty(const QString &path, const char *interface, const char *name)
+{
+	QDBusMessage get = QDBusMessage::createMethodCall(QLatin1String(kSystemd), path,
+		QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Get"));
+	get << QLatin1String(interface) << QLatin1String(name);
+	const QDBusMessage reply = QDBusConnection::sessionBus().call(get, QDBus::Block, 2000);
+	if(reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty())
+		return QVariant();
+	return reply.arguments().first().value<QDBusVariant>().variant();
+}
+
+/** One variable of an environment list (NAME=value), empty if it is not there. */
+static QString EnvValue(const QStringList &environment, const QString &name)
+{
+	const QString prefix = name + QLatin1Char('=');
+	for(const QString &line : environment)
+	{
+		if(line.startsWith(prefix))
+			return line.mid(prefix.size());
+	}
+	return QString();
+}
+
+/** The desktop this user's systemd starts services for, as the session told it; empty without systemd. */
+static QString SessionDesktop(bool *has_systemd = nullptr)
+{
+	const QVariant env = SystemdProperty(QLatin1String(kSystemdPath), kSystemdManager, "Environment");
+	if(has_systemd)
+		*has_systemd = env.isValid();
+	return EnvValue(env.toStringList(), QStringLiteral("XDG_CURRENT_DESKTOP"));
+}
+
+bool PcPortal::DesktopReady(QString *why)
+{
+	if(PcLinux::GamescopeRunning())
+	{
+		if(why)
+			*why = QStringLiteral("Game Mode still runs");
+		return false;
+	}
+	bool has_systemd = false;
+	const QString desktop = SessionDesktop(&has_systemd);
+	if(!has_systemd)
+		return true;
+	if(desktop.isEmpty() || desktop.contains(QLatin1String("gamescope"), Qt::CaseInsensitive))
+	{
+		if(why)
+			*why = desktop.isEmpty() ? QStringLiteral("no desktop told yet") : QStringLiteral("still Game Mode's (%1)").arg(desktop);
+		return false;
+	}
+	// The desktop's session is up once its graphical-session.target is
+	QDBusMessage get_unit = QDBusMessage::createMethodCall(QLatin1String(kSystemd), QLatin1String(kSystemdPath),
+		QLatin1String(kSystemdManager), QStringLiteral("GetUnit"));
+	get_unit << QStringLiteral("graphical-session.target");
+	const QDBusMessage unit = QDBusConnection::sessionBus().call(get_unit, QDBus::Block, 2000);
+	if(unit.type() != QDBusMessage::ReplyMessage || unit.arguments().isEmpty())
+	{
+		if(why)
+			*why = QStringLiteral("its graphical session has not started");
+		return false;
+	}
+	const QString path = unit.arguments().first().value<QDBusObjectPath>().path();
+	const QString state = SystemdProperty(path, "org.freedesktop.systemd1.Unit", "ActiveState").toString();
+	if(state != QLatin1String("active"))
+	{
+		if(why)
+			*why = QStringLiteral("its graphical session is %1").arg(state.isEmpty() ? QStringLiteral("not there") : state);
+		return false;
+	}
+	return true;
+}
+
+bool PcPortal::RestartIfStale(QString *what)
+{
+	bool has_systemd = false;
+	const QString desktop = SessionDesktop(&has_systemd);
+	if(!has_systemd || desktop.isEmpty())
+		return false;
+	// Who answers for the portal now; asking this does not start it
+	QDBusConnectionInterface *bus = QDBusConnection::sessionBus().interface();
+	if(!bus)
+		return false;
+	const QDBusReply<uint> pid = bus->servicePid(QLatin1String(kPortalService));
+	if(!pid.isValid() || pid.value() == 0)
+		return false;
+	QFile environ(QStringLiteral("/proc/%1/environ").arg(pid.value()));
+	if(!environ.open(QIODevice::ReadOnly))
+		return false;
+	QStringList lines;
+	for(const QByteArray &line : environ.readAll().split('\0'))
+		lines.append(QString::fromLocal8Bit(line));
+	const QString its = EnvValue(lines, QStringLiteral("XDG_CURRENT_DESKTOP"));
+	if(its == desktop)
+		return false;
+	QDBusMessage restart = QDBusMessage::createMethodCall(QLatin1String(kSystemd), QLatin1String(kSystemdPath),
+		QLatin1String(kSystemdManager), QStringLiteral("RestartUnit"));
+	restart << QStringLiteral("xdg-desktop-portal.service") << QStringLiteral("replace");
+	const QDBusMessage reply = QDBusConnection::sessionBus().call(restart, QDBus::Block, 3000);
+	if(reply.type() != QDBusMessage::ReplyMessage)
+		return false;
+	if(what)
+		*what = QStringLiteral("the system's screen sharing ran with %1's settings in %2: restarted it")
+			.arg(its.isEmpty() ? QStringLiteral("no desktop") : its, desktop);
+	return true;
+}
+
 void PcPortal::Open(const QString &token, std::function<void(const Stream &stream, const QString &error)> done)
 {
 	delete d->session.data();
@@ -472,7 +586,13 @@ QString PcLinux::Unsupported()
 	// Asked once: the answer does not change while the app runs
 	static int portal = -1;
 	if(portal < 0)
+	{
+		// Asked only where it shares a desktop, once that is up: asked while Game Mode closes it
+		// would start with Game Mode's settings (PcPortal::DesktopReady)
+		if(GamescopeRunning() || !PcPortal::DesktopReady())
+			return QString();
 		portal = PortalProperty("AvailableSourceTypes").isValid() ? 1 : 0;
+	}
 	// Steam Deck's Game Mode has no screen sharing of the system, but gamescope's own picture
 	if(!portal && !GamescopeRunning())
 		return QCoreApplication::translate("PcSource", "Sharing a game on this computer needs the system's screen sharing (xdg-desktop-portal with the portal of your desktop, e.g. xdg-desktop-portal-gnome, -kde or -wlr).");

@@ -102,7 +102,11 @@ enum class GcPacket : uint8_t
 	TargetsAsk = 0x91,
 	/** gc -> app, sealed with the welcome key. */
 	Welcome = 0x92,
-	/** gc -> app, sealed with the welcome key: the Hello arrived, the picture is being started. */
+	/**
+	 * gc -> app, sealed with the welcome key: the Hello arrived, the picture is being started.
+	 * From 0.9.7 a last byte, a GcSwitching: kGcSwitchingWaitsForChoice while somebody at the game
+	 * computer has to choose what to share, on its screen (older apps read up to the nonce).
+	 */
 	Waiting = 0x93,
 	/** gc -> app: sealed with the welcome key; in the clear only NotPaired and Version. */
 	Reject = 0x94,
@@ -466,6 +470,11 @@ class GameComputerServer
 		void SetRumble(size_t pad, uint8_t left, uint8_t right);
 		/** The picture's size, the game, the controllers: sent to the app now and every second. */
 		void SetStatus(const GcStatus &status);
+		/**
+		 * While the session starts: what it waits for (a GcSwitching, 0 for the picture), told to
+		 * the app in its Waiting answers. Back to 0 with the next session.
+		 */
+		void SetWaitingFor(uint8_t switching);
 		/** A paired app was removed: if it is the one playing, its session ends. */
 		void Unpaired(const GameComputerId &app);
 
@@ -619,9 +628,12 @@ class GameComputerClient
 
 		/**
 		 * The handshake; blocks until the Welcome, a Reject or the time is up. `on_waiting` is
-		 * called once when the game computer says it is starting the picture.
+		 * called when the game computer says it is starting the picture, and again when what it
+		 * waits for changes (a GcSwitching: 0 for the picture, kGcSwitchingWaitsForChoice while
+		 * somebody there has to choose what to share).
 		 */
-		bool Connect(std::string *error, GcRejectReason *reject = nullptr, std::function<void()> on_waiting = {});
+		bool Connect(std::string *error, GcRejectReason *reject = nullptr,
+			std::function<void(uint8_t waiting_for)> on_waiting = {});
 		void CancelConnect();
 		const GcWelcome &Welcome() const;
 		void Start(const GameComputerClientCallbacks &callbacks);
