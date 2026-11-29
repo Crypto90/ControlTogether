@@ -99,6 +99,18 @@ std::atomic<const char *> main_mark{nullptr};
 std::atomic<const char *> render_step{"not started"};
 std::atomic<const char *> swap_step{"idle"};
 std::atomic<qint64> render_step_us{0};
+/** Draws started, and the time spent in them, for update()'s sync: what ran before the sync got its turn. */
+std::atomic<int> render_count{0};
+std::atomic<qint64> render_busy_us{0};
+std::atomic<qint64> sync_requested_us{0};
+std::atomic<int> sync_requested_renders{0};
+/** Draws asked for from update() and from updateSwapchain(), for the same line. */
+std::atomic<int> renders_posted_update{0};
+std::atomic<int> renders_posted_swapchain{0};
+std::atomic<int> sync_queued_draws{0};
+/** Draws asked for on the render thread that have not started yet: at most one (update()). */
+std::atomic<int> render_queued{0};
+std::atomic<qint64> sync_requested_busy_us{0};
 
 /**
  * The render thread reached `step`. A step before it that took longer than 100 ms is logged with its
@@ -114,12 +126,69 @@ void RenderStep(const char *step)
         qCInfo(chiakiGui).noquote() << QStringLiteral("Render thread: %1 took %2 ms").arg(QLatin1String(previous)).arg((now - since) / 1000);
 }
 
+/** With the watchdog on: how long the GUI thread spent in each MainMark and how often, per stall. */
+std::atomic<bool> main_marks_timed{false};
+struct MarkTime
+{
+    std::atomic<const char *> label{nullptr};
+    std::atomic<qint64> us{0};
+    std::atomic<int> calls{0};
+};
+MarkTime mark_times[16];
+
 struct MainMark
 {
+    const char *what;
     const char *previous;
-    explicit MainMark(const char *what) : previous(main_mark.exchange(what, std::memory_order_relaxed)) {}
-    ~MainMark() { main_mark.store(previous, std::memory_order_relaxed); }
+    qint64 begin = 0;
+    explicit MainMark(const char *what) : what(what), previous(main_mark.exchange(what, std::memory_order_relaxed))
+    {
+        if (main_marks_timed.load(std::memory_order_relaxed))
+            begin = static_cast<qint64>(chiaki_time_now_monotonic_us());
+    }
+    ~MainMark()
+    {
+        main_mark.store(previous, std::memory_order_relaxed);
+        if (!begin)
+            return;
+        const qint64 took = static_cast<qint64>(chiaki_time_now_monotonic_us()) - begin;
+        for (MarkTime &t : mark_times) {
+            const char *label = t.label.load(std::memory_order_relaxed);
+            if (!label) {
+                const char *expected = nullptr;
+                if (!t.label.compare_exchange_strong(expected, what) && expected != what)
+                    continue;
+                label = what;
+            }
+            if (label == what) {
+                t.us.fetch_add(took, std::memory_order_relaxed);
+                t.calls.fetch_add(1, std::memory_order_relaxed);
+                return;
+            }
+        }
+    }
 };
+
+/** The time in each MainMark since the last call, the largest first, and starts counting again. */
+QString TakeMarkTimes()
+{
+    struct Row { const char *label; qint64 us; int calls; };
+    std::vector<Row> rows;
+    for (MarkTime &t : mark_times) {
+        const char *label = t.label.load(std::memory_order_relaxed);
+        if (!label)
+            continue;
+        const qint64 us = t.us.exchange(0, std::memory_order_relaxed);
+        const int calls = t.calls.exchange(0, std::memory_order_relaxed);
+        if (calls)
+            rows.push_back({ label, us, calls });
+    }
+    std::sort(rows.begin(), rows.end(), [](const Row &a, const Row &b) { return a.us > b.us; });
+    QStringList parts;
+    for (const Row &r : rows)
+        parts << QStringLiteral("%1 %2 ms in %3").arg(QLatin1String(r.label)).arg(r.us / 1000).arg(r.calls);
+    return parts.isEmpty() ? QStringLiteral("no marked time") : parts.join(QStringLiteral(", "));
+}
 
 /**
  * Finds what holds up the GUI thread: a heartbeat goes through its event queue every 20 ms; when one
@@ -133,6 +202,7 @@ class MainThreadWatchdog final : public QObject
 public:
     MainThreadWatchdog()
     {
+        main_marks_timed.store(true);
         QCoreApplication::instance()->installEventFilter(this);
         worker = std::thread([this]() { Run(); });
     }
@@ -172,6 +242,7 @@ private:
         while (!stopping) {
             const qint64 sent = now();
             const int events_before = events.load(std::memory_order_relaxed);
+            TakeMarkTimes(); // count from this heartbeat on
             beat_done.store(false);
             QMetaObject::invokeMethod(this, [this]() { beat_done.store(true); }, Qt::QueuedConnection);
             QString early, late;
@@ -191,8 +262,8 @@ private:
                 }
             }
             if (!early.isEmpty())
-                qCInfo(chiakiGui).noquote() << QStringLiteral("Main thread held %1 ms, %2 events meanwhile; at 100 ms: %3; at the end: %4")
-                    .arg((now() - sent) / 1000).arg(events.load(std::memory_order_relaxed) - events_before).arg(early, late);
+                qCInfo(chiakiGui).noquote() << QStringLiteral("Main thread held %1 ms, %2 events meanwhile; time in: %5; at 100 ms: %3; at the end: %4")
+                    .arg((now() - sent) / 1000).arg(events.load(std::memory_order_relaxed) - events_before).arg(early, late, TakeMarkTimes());
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
         }
     }
@@ -5768,10 +5839,13 @@ void QmlMainWindow::fullscreenTime()
 void QmlMainWindow::update()
 {
     Q_ASSERT(QThread::currentThread() == QGuiApplication::instance()->thread());
+    MainMark update_mark("update()");
 
     {
         QMutexLocker locker(&render_schedule_mutex);
-        if (render_scheduled) {
+        // Also while a draw asked for has not started: a draw that let the next be asked for early
+        // (finalize_render() before its swap) must not get a queue of them behind it
+        if (render_scheduled || render_queued.load(std::memory_order_acquire) > 0) {
             render_pending = true;
             render_pending_during_cycle.fetchAndAddRelaxed(1);
             return;
@@ -5781,6 +5855,11 @@ void QmlMainWindow::update()
 
     if (quick_need_sync.fetchAndStoreRelaxed(0) != 0) {
         MainMark mark("update(): sync with the render thread");
+        sync_requested_us.store(static_cast<qint64>(chiaki_time_now_monotonic_us()), std::memory_order_relaxed);
+        sync_requested_renders.store(render_count.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        sync_requested_busy_us.store(render_busy_us.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        sync_queued_draws.store(renders_posted_update.load(std::memory_order_relaxed) + renders_posted_swapchain.load(std::memory_order_relaxed)
+            - render_count.load(std::memory_order_relaxed), std::memory_order_relaxed);
         quick_render->polishItems();
         // QQuickRenderControl::sync() reads the QML items, so the GUI thread has to wait
         // for it; otherwise it can change or free them while the scene graph is synced
@@ -5791,6 +5870,8 @@ void QmlMainWindow::update()
     }
 
     last_render_dispatch_us.storeRelease(static_cast<qint64>(chiaki_time_now_monotonic_us()));
+    renders_posted_update.fetch_add(1, std::memory_order_relaxed);
+    render_queued.fetch_add(1, std::memory_order_release);
     QMetaObject::invokeMethod(quick_render, std::bind(&QmlMainWindow::render, this));
 }
 
@@ -5855,6 +5936,7 @@ void QmlMainWindow::scheduleBufferedUpdate(UpdateRequestReason reason)
     }
     if (!buffered_pace_thread)
         return;
+    MainMark buffered_mark("scheduleBufferedUpdate()");
     const bool stream_owned_playback = stream_session_active.loadAcquire() != 0;
     const bool timer_owned_playback = shouldUseRefreshPacedBuffering(
         stream_owned_playback,
@@ -6280,9 +6362,10 @@ void QmlMainWindow::updateVulkanDeferredSwap()
         return;
 
     const bool enabled = settings->GetVulkanDeferredSwap();
-    if (!enabled && render_backend == RenderBackend::Vulkan)
+    if (!enabled && render_backend == RenderBackend::Vulkan) {
         RenderStep("drainDeferredSwaps()");
         drainDeferredSwaps();
+    }
     vulkan_deferred_swap_enabled = enabled;
     if (render_backend == RenderBackend::Vulkan)
         scheduleUpdate(true, UpdateRequestReason::VSync);
@@ -6441,9 +6524,10 @@ void QmlMainWindow::destroySwapchain()
 
     Q_ASSERT(QThread::currentThread() == render_thread);
 
-    if (deferred_swap_thread && deferred_swap_thread->hasPendingWork())
+    if (deferred_swap_thread && deferred_swap_thread->hasPendingWork()) {
         RenderStep("drainDeferredSwaps()");
         drainDeferredSwaps();
+    }
     {
         QMutexLocker locker(&placebo_swapchain_mutex);
         pl_swapchain_destroy(&placebo_swapchain);
@@ -6484,9 +6568,10 @@ void QmlMainWindow::resizeSwapchain()
 
     // Present work may still be touching the live swapchain, so wait before
     // resizing or recreating it.
-    if (deferred_swap_thread && deferred_swap_thread->hasPendingWork())
+    if (deferred_swap_thread && deferred_swap_thread->hasPendingWork()) {
         RenderStep("drainDeferredSwaps()");
         drainDeferredSwaps();
+    }
 
     QSize new_swapchain_size = window_size;
     {
@@ -6602,6 +6687,8 @@ void QmlMainWindow::updateSwapchain()
         sync();
     else
         QMetaObject::invokeMethod(quick_render, std::bind(&QmlMainWindow::sync, this), Qt::BlockingQueuedConnection);
+    renders_posted_swapchain.fetch_add(1, std::memory_order_relaxed);
+    render_queued.fetch_add(1, std::memory_order_release);
     QMetaObject::invokeMethod(quick_render, std::bind(&QmlMainWindow::render, this), Qt::QueuedConnection);
     const qint64 update_swapchain_end_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
     if (update_swapchain_end_us >= update_swapchain_begin_us && update_swapchain_end_us - update_swapchain_begin_us >= 12000) {
@@ -6613,6 +6700,19 @@ void QmlMainWindow::updateSwapchain()
 void QmlMainWindow::sync()
 {
     Q_ASSERT(QThread::currentThread() == render_thread);
+    {
+        // How long update() waited for this, and what the render thread did meanwhile
+        const qint64 asked = sync_requested_us.exchange(0, std::memory_order_relaxed);
+        const qint64 now = static_cast<qint64>(chiaki_time_now_monotonic_us());
+        if (asked > 0 && now - asked > 100000) {
+            const int draws = render_count.load(std::memory_order_relaxed) - sync_requested_renders.load(std::memory_order_relaxed);
+            const qint64 busy = render_busy_us.load(std::memory_order_relaxed) - sync_requested_busy_us.load(std::memory_order_relaxed);
+            qCInfo(chiakiGui).noquote() << QStringLiteral("Sync waited %1 ms for the render thread: %2 draws ran first (%3 ms), %4 ms of other work; draws queued when asked: %5; asked for so far by update() %6, updateSwapchain() %7, started %8")
+                .arg((now - asked) / 1000).arg(draws).arg(busy / 1000).arg((now - asked - busy) / 1000)
+                .arg(sync_queued_draws.load(std::memory_order_relaxed)).arg(renders_posted_update.load(std::memory_order_relaxed))
+                .arg(renders_posted_swapchain.load(std::memory_order_relaxed)).arg(render_count.load(std::memory_order_relaxed));
+        }
+    }
 
     // The stream's display is going away: let go of its picture before Qt frees it
     if (!live_overlay_item && live_overlay_tex)
@@ -6861,6 +6961,7 @@ void QmlMainWindow::handleVulkanRendererFallback(const QString &title, const QSt
 
 void QmlMainWindow::render()
 {
+    render_queued.fetch_sub(1, std::memory_order_acq_rel);
     frame_gen_draws.fetchAndAddRelaxed(1); // every draw, for the smoother motion's log line
     struct DrawTime {
         QAtomicInteger<qint64> &sum;
@@ -6869,6 +6970,11 @@ void QmlMainWindow::render()
     } draw_time{ frame_gen_draw_us };
     Q_ASSERT(QThread::currentThread() == render_thread);
     RenderStep("render(): start");
+    render_count.fetch_add(1, std::memory_order_relaxed);
+    struct RenderBusy {
+        const qint64 begin = static_cast<qint64>(chiaki_time_now_monotonic_us());
+        ~RenderBusy() { render_busy_us.fetch_add(static_cast<qint64>(chiaki_time_now_monotonic_us()) - begin, std::memory_order_relaxed); }
+    } render_busy_scope;
     if (vulkan_device_lost.loadAcquire() != 0) {
         QMutexLocker locker(&render_schedule_mutex);
         render_scheduled = false;
@@ -7168,6 +7274,7 @@ void QmlMainWindow::render()
     double refresh_rate = screen() ? screen()->refreshRate() : 60.0;
     if (refresh_rate <= 1.0)
         refresh_rate = 60.0;
+    frame_gen_refresh_hz = refresh_rate;
     const double refresh_interval_s = 1.0 / refresh_rate;
     const double stream_interval_s = stream_configured_frame_interval_ms > 0.0
         ? stream_configured_frame_interval_ms / 1000.0
@@ -7372,9 +7479,10 @@ void QmlMainWindow::render()
         } else {
             quick_need_render.storeRelaxed(0);
             const qint64 quick_begin_begin_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
-            if (!quick_frame)
+            if (!quick_frame) {
                 RenderStep("Qt Quick beginFrame() (overlay)");
                 beginFrame();
+            }
             const qint64 quick_begin_after_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
             if (quick_begin_after_us >= quick_begin_begin_us)
                 logQuickBeginFrameStats(quick_begin_after_us, quick_begin_after_us - quick_begin_begin_us);
@@ -7412,6 +7520,10 @@ void QmlMainWindow::render()
                             render_active.loadAcquire() != 0,
                             snapshotRenderScheduleState().first,
                             snapshotRenderScheduleState().second);
+        // Lets the next draw be asked for already, so that the pictures waiting get into the queue
+        // while this one waits for the screen. update() asks for it only if none is queued yet
+        // (render_queued): before, one more was queued each time, ~20 on the render thread, and
+        // update()'s sync waited behind all of them (~340 ms with vertical sync, once a second)
         finalize_render();
     }
     const qint64 last_present_complete_us = this->last_present_complete_us.loadAcquire();
@@ -7868,9 +7980,10 @@ void QmlMainWindow::render()
         } else {
             quick_need_render.storeRelaxed(0);
             const qint64 quick_begin_begin_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
-            if (!quick_frame)
+            if (!quick_frame) {
                 RenderStep("Qt Quick beginFrame()");
                 beginFrame();
+            }
             const qint64 quick_begin_after_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
             if (quick_begin_after_us >= quick_begin_begin_us)
                 logQuickBeginFrameStats(quick_begin_after_us, quick_begin_after_us - quick_begin_begin_us);
@@ -8409,7 +8522,31 @@ bool QmlMainWindow::renderFrameGen(struct pl_frame &target, const struct pl_rend
     };
 
     const double ta = frame_mix.timestamps[ia], tb = frame_mix.timestamps[ib];
-    const float t = tb > ta ? std::clamp(static_cast<float>(-ta / (tb - ta)), 0.0f, 1.0f) : 0.0f;
+    float t = tb > ta ? std::clamp(static_cast<float>(-ta / (tb - ta)), 0.0f, 1.0f) : 0.0f;
+    // A screen at a whole multiple of the stream's frame rate (60 for 30, 120 for 30 or 60) draws
+    // the same moments within each picture of the stream, but at a phase of its own: in between at
+    // a third instead of a half made steps of 8 and 4 pixels instead of 6 and 6. Where the draws
+    // keep to the refresh (their phase is steady), they are moved onto the even moments; that
+    // shifts the motion by at most half a refresh
+    {
+        const double source_hz = 1000.0 / qMax(source_frame_interval_ms, 1.0);
+        const double ratio = frame_gen_refresh_hz / source_hz;
+        const int m = static_cast<int>(std::lround(ratio));
+        if (m >= 2 && std::abs(ratio - m) < 0.03 * m) {
+            const double x = static_cast<double>(t) * m;
+            const double phase = x - std::floor(x);
+            const double angle = 2.0 * M_PI * phase;
+            frame_gen_phase_c = frame_gen_phase_c * 0.95 + std::cos(angle) * 0.05;
+            frame_gen_phase_s = frame_gen_phase_s * 0.95 + std::sin(angle) * 0.05;
+            const double steady = std::hypot(frame_gen_phase_c, frame_gen_phase_s); // 1: always the same phase
+            if (steady > 0.8) {
+                double mean = std::atan2(frame_gen_phase_s, frame_gen_phase_c) / (2.0 * M_PI);
+                if (mean < 0.0)
+                    mean += 1.0;
+                t = static_cast<float>(std::clamp(std::round(x - mean) / m, 0.0, 1.0));
+            }
+        }
+    }
     if (t < 0.01f || t > 0.99f)
         return false; // the picture itself, as usual
     pl_tex a = picture(ia);

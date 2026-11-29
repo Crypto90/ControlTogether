@@ -77,6 +77,16 @@ motion generate pictures)`.
 - **The log** has a line every 10 seconds: `Smoother motion: 60 draws a second (6.1 ms each), 58 with
   pictures, 29 of them made in between, 30 pairs, 2 with one picture only`. "Draws a second" below your
   screen's refresh rate means the renderer can't keep up, and then nothing can be shown in between.
+- **Measuring it:** a test stream with a bar moving 6 pixels a picture (`coplay-sim host` with a clip made
+  by ffmpeg's `overlay=x='mod(n*6,1260)'`) and FFmpeg's `ddagrab` recording a thin strip of the screen at
+  every update shows how evenly the bar moves: with vertical sync on a 60 Hz screen and a 30 fps stream,
+  steps of half a picture each refresh. A screen at a whole multiple of the stream's rate gets its pictures
+  in between at even moments (the draws' phase is followed, `renderFrameGen()`). Restart the test host
+  before measuring: one left running on a sleeping Mac sends in bursts.
+- The log names any step of a draw that took longer than 100 ms (`Render thread: … took … ms`) and a
+  sync of the app's window that waited longer than that (`Sync waited …`). `CHIAKI_MAIN_WATCHDOG=1` logs
+  what holds up the app's main thread (only for finding faults: on Windows it made opening a sound
+  device hang at the start of a session).
 - `CHIAKI_FRAMEGEN_DEBUG=1` logs the queue's timestamps for the first 120 refreshes.
   `CHIAKI_FRAMEGEN_DRYRUN=1` counts everything but makes nothing, to see what the renderer manages
   without it.

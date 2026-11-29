@@ -2850,11 +2850,13 @@ void StreamSession::CoPlayStartGuest()
 		coplay->participants = s.participants;
 		// Who plays: the clock counts down from now
 		bool turn_came = false;
+		bool control_changed = false;
 		{
 			QMutexLocker locker(&coplay->mutex);
 			const bool was_holder = coplay->has_control && coplay->control.holder == s.your_slot;
 			const bool holder = s.has_control && s.control.holder == s.your_slot;
 			turn_came = holder && !was_holder && coplay->has_control;
+			control_changed = coplay->has_control != s.has_control || coplay->control != s.control;
 			coplay->control = s.control;
 			coplay->has_control = s.has_control;
 			coplay->control_at_ms = QDateTime::currentMSecsSinceEpoch();
@@ -2866,8 +2868,15 @@ void StreamSession::CoPlayStartGuest()
 				emit CoPlayNotice(turns ? tr("Your turn: the controller is yours now.") : tr("You have the controller now."));
 			}, Qt::QueuedConnection);
 		}
-		QMetaObject::invokeMethod(this, [this] {
-			emit CoPlayChanged();
+		// Only when who plays changed: a new state comes with every change of the console's feedback
+		// too (rumble, lights, triggers: many a second in some games), and CoPlayChanged makes the QML
+		// read all of the session's co-play properties again and rebuild the players on the picture.
+		// With vertical sync each of those redraws held the GUI thread for a refresh, so the stream's
+		// pictures piled up and were thrown away (a freeze once a second with the test host). The
+		// players are rebuilt and announced by rebuild_players() when they changed.
+		QMetaObject::invokeMethod(this, [this, control_changed] {
+			if(control_changed)
+				emit CoPlayChanged();
 			CoPlayArmTurnNotice();
 		}, Qt::QueuedConnection);
 		rebuild_players(s.your_slot, static_cast<int>(s.mix_mode));

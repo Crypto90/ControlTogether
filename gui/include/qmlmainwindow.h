@@ -516,6 +516,10 @@ private:
     pl_tex frame_gen_out = nullptr;
     uint64_t frame_gen_tick = 0;
     uint64_t frame_gen_pair[2] = { 0, 0 };
+    // Where the draws fall within a picture of the stream when they keep to the screen's refresh
+    // (renderFrameGen()): a circular mean, so that the pictures in between come at even moments
+    double frame_gen_phase_c = 0.0, frame_gen_phase_s = 0.0;
+    double frame_gen_refresh_hz = 60.0;
     int frame_gen_w = 0;
     int frame_gen_h = 0;
     bool frame_gen_failed = false;
