@@ -5229,6 +5229,11 @@ void QmlMainWindow::doneOpenGLContextCurrent()
 
 void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
 {
+    // The window's own title from the start, not only after a profile switch (setSettings()). Without
+    // one, X11 gets an empty WM_NAME: Qt names _NET_WM_NAME after the application but leaves WM_NAME
+    // as the title, and tools that read WM_NAME saw no window of ours at all (the AppImage catalogue's
+    // test, xdotool search --name; window lists of older window managers)
+    setTitle(QGuiApplication::applicationDisplayName());
     smooth_motion_setting.store(static_cast<int>(settings->GetSmoothMotion()));
     direct_delivery_wanted.store(wants_direct_delivery(settings));
     bypass_frame_queue.store(direct_delivery_wanted.load());
