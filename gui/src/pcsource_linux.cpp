@@ -725,6 +725,13 @@ class PwVideo : public PcFrameSource
 		~PwVideo() override
 		{
 			const PwApi &pw = Pw();
+			if(registry)
+			{
+				connection.Lock();
+				pw.proxy_destroy(reinterpret_cast<pw_proxy *>(registry));
+				registry = nullptr;
+				connection.Unlock();
+			}
 			if(stream)
 			{
 				connection.Lock();
@@ -770,6 +777,23 @@ class PwVideo : public PcFrameSource
 				pw_core_add_listener(connection.core, &core_listener, &core_events, this);
 			}
 			const QByteArray node_name = (config.target.token.isEmpty() ? QStringLiteral("gamescope") : config.target.token).toUtf8();
+			// When gamescope goes (Game Mode closed, the switch to Desktop Mode), PipeWire leaves the
+			// stream waiting for a node of that name to come back, and the last picture stood still
+			// for as long as the session lasted, holding on while the system changed modes. Its node
+			// disappearing from the registry ends the sharing at once.
+			if(node)
+			{
+				target_name = node_name.toStdString();
+				registry = pw_core_get_registry(connection.core, PW_VERSION_REGISTRY, 0);
+				if(registry)
+				{
+					spa_zero(registry_events);
+					registry_events.version = PW_VERSION_REGISTRY_EVENTS;
+					registry_events.global = &PwVideo::OnGlobal;
+					registry_events.global_remove = &PwVideo::OnGlobalRemove;
+					pw_registry_add_listener(registry, &registry_listener, &registry_events, this);
+				}
+			}
 			stream = pw.stream_new(connection.core, "ControlTogether", node
 				? pw.properties_new(PW_KEY_MEDIA_TYPE, "Video", PW_KEY_MEDIA_CATEGORY, "Capture", PW_KEY_MEDIA_ROLE, "Screen",
 					PW_KEY_TARGET_OBJECT, node_name.constData(), nullptr)
@@ -834,6 +858,28 @@ class PwVideo : public PcFrameSource
 		}
 
 	private:
+		static void OnGlobal(void *data, uint32_t id, uint32_t permissions, const char *type, uint32_t version, const spa_dict *props)
+		{
+			(void)permissions;
+			(void)version;
+			auto self = static_cast<PwVideo *>(data);
+			if(!props || strcmp(type, PW_TYPE_INTERFACE_Node) != 0)
+				return;
+			const char *name = spa_dict_lookup(props, PW_KEY_NODE_NAME);
+			if(name && self->target_name == name)
+				self->target_id = id;
+		}
+
+		static void OnGlobalRemove(void *data, uint32_t id)
+		{
+			auto self = static_cast<PwVideo *>(data);
+			if(self->target_id != SPA_ID_INVALID && id == self->target_id)
+			{
+				self->target_id = SPA_ID_INVALID;
+				self->End("Game Mode was closed");
+			}
+		}
+
 		static void OnCoreError(void *data, uint32_t id, int seq, int res, const char *message)
 		{
 			(void)seq;
@@ -1000,6 +1046,12 @@ class PwVideo : public PcFrameSource
 		pw_stream_events stream_events = {};
 		spa_hook core_listener = {};
 		pw_core_events core_events = {};
+		// A node's stream (gamescope's): its node in the registry, to notice it going
+		pw_registry *registry = nullptr;
+		spa_hook registry_listener = {};
+		pw_registry_events registry_events = {};
+		std::string target_name;
+		uint32_t target_id = SPA_ID_INVALID;
 
 		int width = 1920, height = 1080, fps = 60;
 		AVPixelFormat format_out = AV_PIX_FMT_NV12;
