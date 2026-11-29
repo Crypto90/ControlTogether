@@ -275,6 +275,14 @@ void ControllerManager::HandleEvents()
 	{
 		switch(event.type)
 		{
+			case SDL_QUIT:
+				// The system asks the app to close (SIGTERM or SIGINT, which SDL catches and turns
+				// into this): logging out, shutting down, SteamOS switching between Game Mode and
+				// Desktop Mode, `systemctl stop`. Unanswered, the app ran on until it was killed
+				// 90 seconds later, and the system waited for it all that time.
+				qInfo("The system asks the app to close: closing");
+				QMetaObject::invokeMethod(QCoreApplication::instance(), &QCoreApplication::quit, Qt::QueuedConnection);
+				break;
 			case SDL_JOYDEVICEADDED:
 			case SDL_JOYDEVICEREMOVED:
 				UpdateAvailableControllers();
