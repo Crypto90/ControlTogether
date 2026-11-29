@@ -95,6 +95,9 @@ namespace {
 
 /** Where the GUI thread may wait for another thread, for the watchdog: set by MainMark for its scope. */
 std::atomic<const char *> main_mark{nullptr};
+/** The last step the render thread and the deferred swap thread reached (not restored: a breadcrumb). */
+std::atomic<const char *> render_step{"not started"};
+std::atomic<const char *> swap_step{"idle"};
 
 struct MainMark
 {
@@ -138,11 +141,13 @@ private:
     QString Snapshot() const
     {
         const char *mark = main_mark.load(std::memory_order_relaxed);
-        return QStringLiteral("in %1, event %2 to %3 since %4 ms")
+        return QStringLiteral("in %1, event %2 to %3 since %4 ms; render thread: %5; swap thread: %6")
             .arg(QLatin1String(mark ? mark : "no mark"))
             .arg(last_type.load(std::memory_order_relaxed))
             .arg(QLatin1String(last_class.load(std::memory_order_relaxed)))
-            .arg((now() - last_us.load(std::memory_order_relaxed)) / 1000);
+            .arg((now() - last_us.load(std::memory_order_relaxed)) / 1000)
+            .arg(QLatin1String(render_step.load(std::memory_order_relaxed)))
+            .arg(QLatin1String(swap_step.load(std::memory_order_relaxed)));
     }
 
     void Run()
@@ -153,6 +158,7 @@ private:
             beat_done.store(false);
             QMetaObject::invokeMethod(this, [this]() { beat_done.store(true); }, Qt::QueuedConnection);
             QString early, late;
+            qint64 next_report_ms = 1000;
             while (!beat_done.load() && !stopping) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(5));
                 const qint64 waited = now() - sent;
@@ -160,6 +166,12 @@ private:
                     early = Snapshot();
                 if (waited > 100000)
                     late = Snapshot();
+                // A thread that never comes back: say so while it lasts, after 1, 5 and 30 s and then each minute
+                if (waited / 1000 >= next_report_ms) {
+                    qCInfo(chiakiGui).noquote() << QStringLiteral("Main thread held for %1 s so far, %2 events meanwhile: %3")
+                        .arg(waited / 1000000).arg(events.load(std::memory_order_relaxed) - events_before).arg(late);
+                    next_report_ms = next_report_ms < 5000 ? 5000 : next_report_ms < 30000 ? 30000 : next_report_ms + 60000;
+                }
             }
             if (!early.isEmpty())
                 qCInfo(chiakiGui).noquote() << QStringLiteral("Main thread held %1 ms, %2 events meanwhile; at 100 ms: %3; at the end: %4")
@@ -739,6 +751,7 @@ protected:
                                                task.present_interval_us,
                                                task.present_submit_interval_us);
             }
+            swap_step.store("idle", std::memory_order_relaxed);
 
             {
                 QMutexLocker locker(&mutex);
@@ -6042,6 +6055,7 @@ bool QmlMainWindow::enqueueDeferredSwap(qint64 submit_begin_us,
     task.present_interval_us = present_interval_us;
     task.present_submit_interval_us = present_submit_interval_us;
     deferred_present_in_flight.storeRelease(1);
+    render_step.store("enqueue a deferred swap", std::memory_order_relaxed);
     const bool enqueued = deferred_swap_thread->enqueue(task);
     if (!enqueued)
         deferred_present_in_flight.storeRelease(0);
@@ -6086,6 +6100,7 @@ void QmlMainWindow::processDeferredSwapTask(qint64 submit_begin_us,
     const qint64 submit_call_begin_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
     {
         QMutexLocker locker(&placebo_swapchain_mutex);
+        swap_step.store("pl_swapchain_submit_frame()", std::memory_order_relaxed);
         if (!pl_swapchain_submit_frame(placebo_swapchain))
             qCWarning(chiakiGui) << "Failed to submit Placebo frame on deferred thread!";
         else {
@@ -6128,6 +6143,7 @@ void QmlMainWindow::processDeferredSwapTask(qint64 submit_begin_us,
             const qint64 present_swap_begin_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
             if (present_swap_begin_us >= submit_us)
                 logLatencyStats("submit_to_swap", present_swap_begin_us - submit_us);
+            swap_step.store("pl_swapchain_swap_buffers()", std::memory_order_relaxed);
             pl_swapchain_swap_buffers(placebo_swapchain);
 
             const qint64 swap_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
@@ -6239,6 +6255,7 @@ void QmlMainWindow::updateVulkanDeferredSwap()
 
     const bool enabled = settings->GetVulkanDeferredSwap();
     if (!enabled && render_backend == RenderBackend::Vulkan)
+        render_step.store("drainDeferredSwaps()", std::memory_order_relaxed);
         drainDeferredSwaps();
     vulkan_deferred_swap_enabled = enabled;
     if (render_backend == RenderBackend::Vulkan)
@@ -6399,6 +6416,7 @@ void QmlMainWindow::destroySwapchain()
     Q_ASSERT(QThread::currentThread() == render_thread);
 
     if (deferred_swap_thread && deferred_swap_thread->hasPendingWork())
+        render_step.store("drainDeferredSwaps()", std::memory_order_relaxed);
         drainDeferredSwaps();
     {
         QMutexLocker locker(&placebo_swapchain_mutex);
@@ -6441,6 +6459,7 @@ void QmlMainWindow::resizeSwapchain()
     // Present work may still be touching the live swapchain, so wait before
     // resizing or recreating it.
     if (deferred_swap_thread && deferred_swap_thread->hasPendingWork())
+        render_step.store("drainDeferredSwaps()", std::memory_order_relaxed);
         drainDeferredSwaps();
 
     QSize new_swapchain_size = window_size;
@@ -6578,6 +6597,7 @@ void QmlMainWindow::sync()
 
     const qint64 sync_begin_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
     const qint64 sync_begin_frame_begin_us = sync_begin_us;
+    render_step.store("sync(): beginFrame()", std::memory_order_relaxed);
     beginFrame();
     const qint64 sync_begin_frame_end_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
     if (sync_begin_frame_end_us >= sync_begin_frame_begin_us) {
@@ -6822,6 +6842,7 @@ void QmlMainWindow::render()
         ~DrawTime() { sum.fetchAndAddRelaxed(static_cast<qint64>(chiaki_time_now_monotonic_us()) - begin); }
     } draw_time{ frame_gen_draw_us };
     Q_ASSERT(QThread::currentThread() == render_thread);
+    render_step.store("render(): start", std::memory_order_relaxed);
     if (vulkan_device_lost.loadAcquire() != 0) {
         QMutexLocker locker(&render_schedule_mutex);
         render_scheduled = false;
@@ -6830,6 +6851,7 @@ void QmlMainWindow::render()
         return;
     }
     // Between two draws nothing of the queue is in use: the one place frame delivery changes
+    render_step.store("syncFrameDelivery()", std::memory_order_relaxed);
     syncFrameDelivery();
     frame_gen_on.storeRelaxed(frameGenWanted() ? 1 : 0);
     const qint64 render_entry_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
@@ -6888,6 +6910,7 @@ void QmlMainWindow::render()
         }
         ~RenderActiveGuard()
         {
+            render_step.store("idle (between draws)", std::memory_order_relaxed);
             flag.storeRelease(0);
             const qint64 render_idle_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
             self->last_render_idle_us.storeRelease(render_idle_us);
@@ -7183,6 +7206,7 @@ void QmlMainWindow::render()
         queue_status = PL_QUEUE_OK;
         queue_depth_before_update = 0;
     } else {
+        render_step.store("the queue's lock, pl_queue_update()", std::memory_order_relaxed);
         TimedMutexLocker locker(placebo_state_mutex, "render_queue_update");
         queue_depth_before_update = pl_queue_num_frames(placebo_queue);
         // The queue takes only moments that go on: turning pictures in between on while it runs can't
@@ -7323,6 +7347,7 @@ void QmlMainWindow::render()
             quick_need_render.storeRelaxed(0);
             const qint64 quick_begin_begin_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
             if (!quick_frame)
+                render_step.store("Qt Quick beginFrame() (overlay)", std::memory_order_relaxed);
                 beginFrame();
             const qint64 quick_begin_after_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
             if (quick_begin_after_us >= quick_begin_begin_us)
@@ -7330,12 +7355,14 @@ void QmlMainWindow::render()
             if (quick_frame) {
                 const qint64 quick_render_call_begin_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
                 clearQuickOpenGLTarget(quick_fbo);
+                render_step.store("Qt Quick render() (overlay)", std::memory_order_relaxed);
                 quick_render->render();
                 const qint64 quick_render_call_after_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
                 if (quick_render_call_after_us >= quick_render_call_begin_us)
                     logQuickRenderStats(quick_render_call_after_us, quick_render_call_after_us - quick_render_call_begin_us);
             }
             const qint64 quick_end_begin_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
+            render_step.store("Qt Quick endFrame() (overlay)", std::memory_order_relaxed);
             endFrame();
             const qint64 quick_end_after_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
             if (quick_end_after_us >= quick_end_begin_us)
@@ -7380,6 +7407,7 @@ void QmlMainWindow::render()
     struct pl_swapchain_frame sw_frame = {};
     {
         QMutexLocker locker(&placebo_swapchain_mutex);
+        render_step.store("pl_swapchain_start_frame()", std::memory_order_relaxed);
         if (!pl_swapchain_start_frame(placebo_swapchain, &sw_frame)) {
             const bool surface_renderable = isExposed() && width() > 0 && height() > 0;
             const qint64 now_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
@@ -7537,6 +7565,7 @@ void QmlMainWindow::render()
             qint64 submit_us = submit_begin_us;
             {
                 QMutexLocker locker(&placebo_swapchain_mutex);
+                render_step.store("pl_swapchain_submit_frame()", std::memory_order_relaxed);
                 if (!pl_swapchain_submit_frame(placebo_swapchain))
                     qCWarning(chiakiGui) << "Failed to submit Placebo frame!";
                 else {
@@ -7602,6 +7631,7 @@ void QmlMainWindow::render()
                     logLatencyStats("submit_to_swap", present_swap_begin_us - submit_us);
                 {
                     QMutexLocker locker(&placebo_swapchain_mutex);
+                    render_step.store("pl_swapchain_swap_buffers()", std::memory_order_relaxed);
                     pl_swapchain_swap_buffers(placebo_swapchain);
                 }
                 const qint64 swap_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
@@ -7812,6 +7842,7 @@ void QmlMainWindow::render()
             quick_need_render.storeRelaxed(0);
             const qint64 quick_begin_begin_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
             if (!quick_frame)
+                render_step.store("Qt Quick beginFrame()", std::memory_order_relaxed);
                 beginFrame();
             const qint64 quick_begin_after_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
             if (quick_begin_after_us >= quick_begin_begin_us)
@@ -7820,12 +7851,14 @@ void QmlMainWindow::render()
                 const qint64 quick_render_call_begin_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
                 if (render_backend == RenderBackend::OpenGL)
                     clearQuickOpenGLTarget(quick_fbo);
+                render_step.store("Qt Quick render()", std::memory_order_relaxed);
                 quick_render->render();
                 const qint64 quick_render_call_after_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
                 if (quick_render_call_after_us >= quick_render_call_begin_us)
                     logQuickRenderStats(quick_render_call_after_us, quick_render_call_after_us - quick_render_call_begin_us);
             }
             const qint64 quick_end_begin_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
+            render_step.store("Qt Quick endFrame()", std::memory_order_relaxed);
             endFrame();
             const qint64 quick_end_after_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
             if (quick_end_after_us >= quick_end_begin_us)
@@ -8006,6 +8039,7 @@ void QmlMainWindow::render()
     if (render_call_begin_us >= render_setup_begin_us)
         logRenderSetupStats(render_call_begin_us, render_call_begin_us - render_setup_begin_us);
     // Smoother motion by pictures in between, where it can be made; else as usual
+    render_step.store("renderFrameGen() / pl_render_image()", std::memory_order_relaxed);
     const bool frame_gen_drawn = !draw_direct_frame && renderFrameGen(target_frame, params);
     if (!frame_gen_drawn && !(draw_direct_frame
         ? pl_render_image(placebo_renderer, &direct_render_frame, &target_frame, &params)
@@ -8351,12 +8385,14 @@ bool QmlMainWindow::renderFrameGen(struct pl_frame &target, const struct pl_rend
         return false;
     const uint64_t sa = frame_mix.signatures[ia], sb = frame_mix.signatures[ib];
     if (sa != frame_gen_pair[0] || sb != frame_gen_pair[1]) {
+        render_step.store("frame generation: SetPair()", std::memory_order_relaxed);
         if (!frame_gen->SetPair(a, b, sa, sb))
             return false;
         frame_gen_pair[0] = sa;
         frame_gen_pair[1] = sb;
         frame_gen_pairs++;
     }
+    render_step.store("frame generation: Draw()", std::memory_order_relaxed);
     if (!make(&frame_gen_out) || !frame_gen->Draw(t, frame_gen_out))
         return false;
     frame_gen_made++;
