@@ -1291,7 +1291,7 @@ FocusScope {
                     // Not while it switches; while its desktop waits for a choice there, back to Game Mode
                     enabled: !!streamMenu.session && (streamMenu.session.gameComputerSwitching === 0
                                                       || streamMenu.session.gameComputerSwitching === 3)
-                    iconName: mode === 1 ? "monitor" : "tv"
+                    iconName: mode === 1 ? "monitor" : "gamepad"
                     text: mode === 1 ? qsTr("Desktop Mode") : qsTr("Game Mode")
                     tip: mode === 1 ? qsTr("Switch %1 to Desktop Mode").arg(there) : qsTr("Switch %1 to Game Mode").arg(there)
                     onClicked: streamMenu.gameComputerModeRequested()

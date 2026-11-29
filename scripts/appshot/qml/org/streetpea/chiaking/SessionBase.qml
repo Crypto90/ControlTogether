@@ -15,6 +15,8 @@ QtObject {
     property bool pcSource: false
     property bool gameComputer: false
     property string gameComputerName: ""
+    property int gameComputerSwitching: 0
+    property int gameComputerMode: 0
     property string pcSourceName: ""
     property string pcSourceKind: ""
     property string gameComputerKind: ""
@@ -71,6 +73,7 @@ QtObject {
     property int coplayChatUnread: 0
     property bool coplayChatMentioned: false
     property var coplayPicture: ({})
+    function gameComputerSwitchMode() { return undefined; }
     function coplayWake() { return undefined; }
     function setCoPlayPictureChoice() { return undefined; }
     function setCoPlayOfferSmaller() { return undefined; }

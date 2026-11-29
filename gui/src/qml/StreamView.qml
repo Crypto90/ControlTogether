@@ -560,7 +560,7 @@ Item {
                         if (Chiaki.session)
                             Chiaki.session.gameComputerSwitchMode();
                     }, null,
-                    { kicker: there, icon: toDesktop ? "monitor" : "tv",
+                    { kicker: there, icon: toDesktop ? "monitor" : "gamepad",
                       yes: toDesktop ? qsTr("Switch to Desktop Mode") : qsTr("Switch to Game Mode") });
             }
             onDisplaySettingsRequested: {
