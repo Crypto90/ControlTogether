@@ -26,6 +26,7 @@ Window {
     signal keysSettingsRequested()
     signal controllersSettingsRequested()
     signal arrangeRequested()
+    signal gameComputerModeRequested()
     signal closeAnimationFinished()
 
     visible: open || closing
@@ -98,5 +99,6 @@ Window {
         onKeysSettingsRequested: streamMenuWindow.keysSettingsRequested()
         onControllersSettingsRequested: streamMenuWindow.controllersSettingsRequested()
         onArrangeRequested: streamMenuWindow.arrangeRequested()
+        onGameComputerModeRequested: streamMenuWindow.gameComputerModeRequested()
     }
 }
