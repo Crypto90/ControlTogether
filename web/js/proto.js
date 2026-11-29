@@ -49,6 +49,11 @@ export const PT = {
   ChatMark: 0x2a,
   /** Which picture this guest gets, and why (readPicture). Only from hosts that offer a choice. */
   Picture: 0x2b,
+  /**
+   * The room's music, a program on the host's computer it shares (MEDIA_MUSIC): u32 sequence, then
+   * one Opus frame, stereo, 48 kHz, 20 ms. Only to guests that ask for it (WANT_MUSIC).
+   */
+  Music: 0x2d,
   Nack: 0x30,
   KeyframeRequest: 0x31,
   Bye: 0x40,
@@ -76,6 +81,8 @@ export const WANT_HAPTICS = 1 << 2;
 export const WANT_INPUTS = 1 << 3;
 export const WANT_VOICE = 1 << 4;
 export const WANT_CAMS = 1 << 5;
+/** The room's music (PT.Music). A host that does not know it leaves it out, so asking is always safe. */
+export const WANT_MUSIC = 1 << 6;
 
 export const MEDIA_VOICE = 1 << 0;
 export const MEDIA_MUTED = 1 << 1;
@@ -85,6 +92,16 @@ export const MEDIA_SILENCED = 1 << 3;
 export const MEDIA_LIVE = 1 << 4;
 /** Asks to be left out of everybody else's live streams (voice, webcam, name). */
 export const MEDIA_NO_STREAMS = 1 << 5;
+/** The host's own (slot 0): it shares music with the room right now (PT.Music). */
+export const MEDIA_MUSIC = 1 << 6;
+/** The host's own: its music may go into the players' live streams too. The page does not stream, so it only knows the bit. */
+export const MEDIA_MUSIC_IN_STREAMS = 1 << 7;
+
+/** Whether the host shares music with the room in this session state: its own entry, slot 0, says so. */
+export function hostSharesMusic(state) {
+  const host = state && state.participants ? state.participants.find((p) => p.slot === 0) : null;
+  return !!host && (host.media & MEDIA_MUSIC) !== 0;
+}
 
 export const PARTICIPANT_HOST = 1 << 0;
 export const PARTICIPANT_CAN_CONTROL = 1 << 1;

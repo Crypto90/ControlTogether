@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
-// Sound: the game's audio and the other players' voices are Opus, decoded by
-// the browser (WebCodecs) and played through one mixer on the audio thread.
-// The own microphone goes the other way.
+// Sound: the game's audio, the other players' voices and the room's music (what
+// the host shares of a program on its computer) are Opus, decoded by the browser
+// (WebCodecs) and played through one mixer on the audio thread. The own
+// microphone goes the other way.
 
 import { micConstraints } from './devices.js';
 
@@ -12,6 +13,15 @@ const VOICE_FRAME = 960; // 20 ms
 export const GATE_RMS = 0.006;
 /** ... unless somebody was heard this short a time ago. */
 const HANGOVER_MS = 450;
+
+/** While somebody else talks, the music plays this loud (of its volume) ... */
+export const MUSIC_DUCKED = 0.3;
+/** ... goes down this quickly when they start, ... */
+export const DUCK_DOWN_MS = 150;
+/** ... and back up this slowly ... */
+export const DUCK_UP_MS = 500;
+/** ... once nobody else has been heard for this long: a pause between two words keeps it down. */
+export const DUCK_HOLD_MS = 600;
 
 export class Sound {
   constructor() {
@@ -37,6 +47,15 @@ export class Sound {
     this.onTalking = null;
     this.talking = new Map(); // player -> when last heard
     this.selfTalkingMs = 0;
+    /** This player's own place: its voice never lowers the music. */
+    this.selfSlot = -1;
+    this.musicDecoder = null;
+    this.musicTime = 0;
+    this.musicVolume = 0.7;
+    this.musicMuted = false;
+    /** "Lower the music while someone talks", and whether it is lowered right now. */
+    this.musicDuck = true;
+    this.ducked = false;
     this.problem = '';
   }
 
@@ -161,6 +180,8 @@ export class Sound {
       console.warn('voice:', e);
     }
     this.talking.set(slot, performance.now());
+    // Somebody talks: the music makes room at once, not only with its next piece
+    this.updateDuck();
   }
 
   /** Who has been heard in the last moment, by player; the own place with selfSlot. */
@@ -203,6 +224,87 @@ export class Sound {
     this.talking.delete(slot);
     this.muted.delete(slot);
     if (this.mixer) this.mixer.port.postMessage({ type: 'remove', id: 'voice' + slot });
+  }
+
+  // ------------------------------------------------------------------ the room's music
+
+  /** One Opus frame of the music the host shares: stereo, 20 ms. */
+  pushMusic(opus) {
+    if (!this.mixer) return;
+    if (!this.musicDecoder || this.musicDecoder.state !== 'configured') {
+      this.closeDecoder(this.musicDecoder);
+      this.musicDecoder = new AudioDecoder({
+        // 60 ms before it starts, never more than 300 ms behind, like a voice: music has no
+        // picture to keep up with, and a gap in it is heard more than a little delay
+        output: (data) => this.post('music', data, 2880, 14400, this.musicGain()),
+        error: (e) => console.warn('music decoder:', e),
+      });
+      this.musicDecoder.configure({ codec: 'opus', sampleRate: RATE, numberOfChannels: 2 });
+    }
+    // Looked at with every piece: whether somebody has stopped talking for long enough
+    this.updateDuck();
+    this.musicTime += 20000;
+    try {
+      this.musicDecoder.decode(new EncodedAudioChunk({ type: 'key', timestamp: this.musicTime, data: opus }));
+    } catch (e) {
+      console.warn('music:', e);
+    }
+  }
+
+  /** How loud the music plays now: its volume, lowered while somebody else talks, nothing while muted. */
+  musicGain() {
+    if (this.musicMuted) return 0;
+    return this.musicVolume * (this.ducked ? MUSIC_DUCKED : 1);
+  }
+
+  sendMusicGain(rampMs) {
+    if (this.mixer) this.mixer.port.postMessage({ type: 'gain', id: 'music', gain: this.musicGain(), ramp: rampMs });
+  }
+
+  /**
+   * Whether another player has been heard a moment ago: the voices that make the rings around
+   * the players (talkingNow), but not one's own, nor anybody one does not hear (muted here, or
+   * all voices off).
+   */
+  othersTalking(now = performance.now()) {
+    if (this.deafened) return false;
+    for (const [slot, at] of this.talking) {
+      if (slot !== this.selfSlot && !this.muted.has(slot) && now - at < DUCK_HOLD_MS) return true;
+    }
+    return false;
+  }
+
+  /** Lowers the music while somebody else talks, quickly; brings it back slowly once they stop. */
+  updateDuck(now = performance.now()) {
+    const duck = this.musicDuck && this.othersTalking(now);
+    if (duck === this.ducked) return;
+    this.ducked = duck;
+    this.sendMusicGain(duck ? DUCK_DOWN_MS : DUCK_UP_MS);
+  }
+
+  /** @param {number} volume 0..1 */
+  setMusicVolume(volume) {
+    this.musicVolume = volume;
+    this.sendMusicGain();
+  }
+
+  setMusicMuted(on) {
+    this.musicMuted = on;
+    this.sendMusicGain();
+  }
+
+  /** "Lower the music while someone talks". */
+  setMusicDuck(on) {
+    this.musicDuck = on;
+    this.updateDuck();
+  }
+
+  /** The host has stopped sharing music: what is left of it goes. */
+  forgetMusic() {
+    this.closeDecoder(this.musicDecoder);
+    this.musicDecoder = null;
+    this.musicTime = 0;
+    if (this.mixer) this.mixer.port.postMessage({ type: 'remove', id: 'music' });
   }
 
   // ------------------------------------------------------------------ the own microphone
@@ -316,6 +418,10 @@ export class Sound {
     this.closeDecoder(this.gameDecoder);
     this.gameDecoder = null;
     for (const slot of Array.from(this.voices.keys())) this.forgetVoice(slot);
+    this.forgetMusic();
+    this.talking.clear();
+    this.ducked = false;
+    this.selfSlot = -1;
     if (this.mixer) this.mixer.port.postMessage({ type: 'remove', id: 'game' });
   }
 

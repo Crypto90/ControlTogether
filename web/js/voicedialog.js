@@ -5,6 +5,8 @@
 // volume, the microphone test with its mark, the speaker test, the webcam's picture size, the
 // picture itself as the others would get it, whether it is on when a session starts, whether
 // the others' webcams show, and "Leave me out of their streams", as the app's page has them.
+// Between voice and webcam, the room's music: how loud the music the host shares plays, and
+// whether it makes room while someone talks.
 // The microphone and the camera are chosen here where the browser lists them (the app chooses
 // its microphone under Sound & Wi-Fi, which a browser does not have); the speakers stay the
 // browser's or the system's. Nothing of the tests is sent anywhere.
@@ -28,7 +30,8 @@ export class VoiceDialog {
    * @param {() => number} h.cameraSize the webcam's picture size, an index into CAMERA_SIZES
    * @param {(index: number) => void} h.onCameraSize
    * @param {() => boolean} h.playing a session is running: it has the devices
-   * @param {() => {voice: boolean, startMuted: boolean, voiceVolume: number, showCams: boolean, noStreams: boolean, camOn: boolean, canVoice: boolean}} h.prefs
+   * @param {() => {voice: boolean, startMuted: boolean, voiceVolume: number, showCams: boolean, noStreams: boolean, camOn: boolean, canVoice: boolean,
+   *   musicVolume: number, musicDuck: boolean}} h.prefs
    * @param {(name: string, value: boolean|number|string) => void} h.onPref one of those changed, or
    *   'micDevice' / 'cameraDevice' (a device id, '' for the system's default)
    */
@@ -114,6 +117,18 @@ export class VoiceDialog {
       devices, this.micRow, this.speakerRow, tip,
     ]);
 
+    // ---- the room's music, when the host shares some
+    this.musicSlider = slider('Music volume', { min: 0, max: 100, step: 5, value: prefs.musicVolume, width: 190, valueWidth: 48, format: (v) => `${Math.round(v)} %` },
+      (v) => {
+        this.h.onPref('musicVolume', v);
+        // Without music, nothing to lower
+        this.duckRow.setEnabled(this.h.prefs().canVoice && v > 0);
+      });
+    this.musicRow = row({ title: 'Music volume', subtitle: 'When the host shares music with the room.', textMin: 140, controls: [this.musicSlider] });
+    this.duckSwitch = toggle('Lower the music while someone talks', prefs.musicDuck, (on) => this.h.onPref('musicDuck', on));
+    this.duckRow = row({ title: 'Lower the music while someone talks', subtitle: 'So you always hear your friends.', textMin: 180, switch: this.duckSwitch });
+    const music = group('Music', [this.musicRow, this.duckRow]);
+
     // ---- webcam
     this.cameraSelect = select('ctl-select set-device-select', [['', 'System default']], (id) => {
       this.h.onPref('cameraDevice', id);
@@ -155,7 +170,7 @@ export class VoiceDialog {
       switch: this.streamsSwitch,
     })]);
 
-    this.body.replaceChildren(voice, webcam, streams);
+    this.body.replaceChildren(voice, music, webcam, streams);
     this.refresh();
   }
 
@@ -195,6 +210,11 @@ export class VoiceDialog {
     this.volumeRow.setEnabled(prefs.canVoice && prefs.voice);
     this.mutedSwitch.checked = prefs.startMuted;
     this.volumeSlider.set(prefs.voiceVolume);
+    // The music plays wherever the page plays sound, also without the voice chat
+    this.musicRow.setEnabled(prefs.canVoice);
+    this.musicSlider.set(prefs.musicVolume);
+    this.duckRow.setEnabled(prefs.canVoice && prefs.musicVolume > 0);
+    this.duckSwitch.checked = prefs.musicDuck;
     this.camsSwitch.checked = prefs.showCams;
     this.camOnSwitch.checked = !!prefs.camOn;
     this.streamsSwitch.checked = prefs.noStreams;

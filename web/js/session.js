@@ -108,6 +108,8 @@ export class Session {
     this.picture = null;
     this.haveAudio = false;
     this.lastAudioSeq = 0;
+    this.haveMusic = false;
+    this.lastMusicSeq = 0;
     this.voiceIn = new Map();
     this.voiceSeq = 0;
     this.camSeq = 0;
@@ -132,7 +134,7 @@ export class Session {
     this.controlOut = null;
     this.timer = 0;
     this.abort = new AbortController();
-    this.stats = { packets: 0, bytes: 0, audioFrames: 0 };
+    this.stats = { packets: 0, bytes: 0, audioFrames: 0, musicFrames: 0 };
     this.blobs = new Map(); // what is being fetched: key -> {ref, data, got, asked}
     this.blobsDone = new Map(); // key -> Uint8Array
     this.lastBlobPollMs = 0;
@@ -682,6 +684,18 @@ export class Session {
         this.lastAudioSeq = seq;
         this.stats.audioFrames++;
         if (this.h.onAudio && (this.want & P.WANT_AUDIO)) this.h.onAudio(payload.subarray(4));
+        break;
+      }
+      case P.PT.Music: {
+        // The room's music: a stream of its own, numbered apart from the game's sound
+        if (payload.length < 5) break;
+        const seq = ((payload[0] << 24) | (payload[1] << 16) | (payload[2] << 8) | payload[3]) >>> 0;
+        if (this.haveMusic && ((seq - this.lastMusicSeq) | 0) <= 0) break; // late or twice
+        this.haveMusic = true;
+        this.lastMusicSeq = seq;
+        this.stats.musicFrames++;
+        // What is still on its way after the music was switched off here is not played
+        if (this.h.onMusic && (this.want & P.WANT_MUSIC)) this.h.onMusic(payload.subarray(4));
         break;
       }
       case P.PT.Haptics: {

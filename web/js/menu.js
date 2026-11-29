@@ -72,6 +72,8 @@ const ICONS = {
   headphones: [2, '<path d="M3 18v-6a9 9 0 0 1 18 0v6"/><rect x="3" y="14" width="4" height="7" rx="1.5"/><rect x="17" y="14" width="4" height="7" rx="1.5"/>'],
   speaker: [2, '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>'],
   'speaker-off': [2, '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="m17 9 4 6M21 9l-4 6"/>'],
+  // gui/res/ui/music.svg
+  music: [2, '<path d="M9 17.5V6.5l10-2.5v11.5"/><path d="M9 10l10-2.5"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="16.5" cy="15.5" r="2.5"/>'],
   camera: [2, '<rect x="2" y="6" width="14" height="12" rx="2.5"/><path d="m16 10 6-3v10l-6-3"/>'],
   leave: [2.3, '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H3"/>'],
   chat: [2, '<path d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-5 4V6a1 1 0 0 1 1-1z"/>'],
@@ -350,7 +352,14 @@ export class StreamMenu {
     // One's own controller, its shape and free colour (js/skinsdialog.js): for the next session, as in the app's settings
     this.skinsButton = button('mpill', '', () => h.onSkins());
     this.skinsButton.append(icon('gamepad', 15), el('span', '', 'Controller skins…'));
-    this.camRow.append(this.voiceSettings, this.friendsButton, this.skinsButton);
+    // The room's music, while the host shares some: off and on for this player only (its volume,
+    // and whether it makes room for the voices, are under Voice & webcam), as in the app's panel
+    this.musicButton = button('mpill', '', () => h.onMusic());
+    this.musicButton.musicOn = true;
+    this.musicButton.musicText = el('span', '', 'Music on');
+    this.musicButton.append(icon('music', 15), this.musicButton.musicText);
+    this.musicButton.hidden = true;
+    this.camRow.append(this.voiceSettings, this.friendsButton, this.musicButton, this.skinsButton);
 
     // The chat: the last messages, newest at the bottom, and a field to write in
     this.chat = el('div', 'mchat');
@@ -1411,6 +1420,23 @@ export class StreamMenu {
     this.volume.set(volume);
     this.volumeText.textContent = Math.round(volume) + ' %';
     this.layoutSoon();
+  }
+
+  /**
+   * The dock's Music.
+   * @param {boolean} shown the host shares music, and this browser plays sound
+   * @param {boolean} on this player hears it (not switched off here, and a volume above 0)
+   */
+  setMusic(shown, on) {
+    const b = this.musicButton;
+    const was = !b.hidden;
+    b.hidden = !shown;
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    if (b.musicOn !== !!on) b.replaceChild(icon(on ? 'music' : 'speaker-off', 15), b.firstChild);
+    b.musicOn = !!on;
+    b.musicText.textContent = on ? 'Music on' : 'Music off';
+    b.setAttribute('aria-label', on ? "Switch the room's music off" : "Switch the room's music on");
+    if (was !== shown) this.recoverSoon();
   }
 
   /**

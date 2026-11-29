@@ -1,7 +1,28 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
 // Runs on the browser's audio thread: plays the sound that arrives from the
-// host (the game, and each player's voice) and collects the microphone.
+// host (the game, each player's voice, the room's music) and collects the microphone.
+
+/** The audio thread's rate (the page asks for 48 kHz); the global is only there on that thread. */
+const RATE = typeof sampleRate === 'number' ? sampleRate : 48000;
+/**
+ * How long a change of volume takes when nobody says otherwise: too short to be heard as a
+ * fade, long enough that a sudden change does not click.
+ */
+const RAMP_MS = 20;
+/** From here up, the sum of everything is bent softly towards full scale instead of being cut off. */
+const KNEE = 0.9;
+
+/**
+ * Game, voices and music added up can go past full scale: below the knee nothing changes, above
+ * it the sound is bent towards 1 (it gets there only at infinity), so it never goes over.
+ */
+function limit(x) {
+  const m = x < 0 ? -x : x;
+  if (m <= KNEE) return x;
+  const y = m === Infinity ? 1 : KNEE + (1 - KNEE) * Math.tanh((m - KNEE) / (1 - KNEE));
+  return x < 0 ? -y : y;
+}
 
 /**
  * One stream of sound that arrives in pieces over the network. It starts
@@ -21,7 +42,27 @@ class Stream {
     this.started = false;
     this.startSamples = startSamples;
     this.maxSamples = maxSamples;
+    // The volume now, where it is going, and by how much it gets there each sample
     this.gain = 1;
+    this.target = 1;
+    this.step = 0;
+  }
+
+  /** Goes to a volume over `ms` in a straight line (0: at once), so that a change never clicks. */
+  setGain(gain, ms = RAMP_MS) {
+    this.target = gain;
+    const samples = Math.round((Math.max(0, ms) * RATE) / 1000);
+    if (samples === 0 || gain === this.gain) {
+      this.gain = gain;
+      this.step = 0;
+    } else this.step = (gain - this.gain) / samples;
+  }
+
+  /** The volume after `n` more samples of its way, stopping where it was going. */
+  ramped(n) {
+    if (this.gain === this.target) return this.gain;
+    const g = this.gain + this.step * n;
+    return this.step === 0 || (this.step > 0 ? g >= this.target : g <= this.target) ? this.target : g;
   }
 
   push(planes) {
@@ -48,23 +89,37 @@ class Stream {
 
   /** Adds this stream to the output. */
   mix(left, right) {
-    if (!this.started) return;
     const n = left.length;
-    if (this.buffered < n) {
+    if (this.started && this.buffered < n) {
       // Ran dry: collect a little again before going on
       this.started = false;
       this.read = this.write;
       this.buffered = 0;
+    }
+    if (!this.started) {
+      // The volume goes its way meanwhile, so that it is where it should be once sound comes again
+      this.gain = this.ramped(n);
       return;
     }
     const a = this.buffers[0];
     const b = this.buffers[this.channels > 1 ? 1 : 0];
     let r = this.read;
-    const g = this.gain;
-    for (let i = 0; i < n; i++) {
-      left[i] += a[r] * g;
-      right[i] += b[r] * g;
-      r = r + 1 === this.size ? 0 : r + 1;
+    if (this.gain === this.target) {
+      const g = this.gain;
+      for (let i = 0; i < n; i++) {
+        left[i] += a[r] * g;
+        right[i] += b[r] * g;
+        r = r + 1 === this.size ? 0 : r + 1;
+      }
+    } else {
+      // On the way to another volume: a little closer with every sample
+      for (let i = 0; i < n; i++) {
+        const g = this.ramped(1);
+        this.gain = g;
+        left[i] += a[r] * g;
+        right[i] += b[r] * g;
+        r = r + 1 === this.size ? 0 : r + 1;
+      }
     }
     this.read = r;
     this.buffered -= n;
@@ -82,13 +137,14 @@ class Mixer extends AudioWorkletProcessor {
         let s = this.streams.get(m.id);
         if (!s) {
           s = new Stream(m.planes.length, m.start || 1920, m.max || 7200);
-          s.gain = m.gain === undefined ? 1 : m.gain;
+          s.setGain(m.gain === undefined ? 1 : m.gain, 0);
           this.streams.set(m.id, s);
         }
         s.push(m.planes);
       } else if (m.type === 'gain') {
+        // `ramp`: over how many milliseconds (the music makes room for a voice slowly)
         const s = this.streams.get(m.id);
-        if (s) s.gain = m.gain;
+        if (s) s.setGain(m.gain, m.ramp === undefined ? RAMP_MS : m.ramp);
       } else if (m.type === 'remove') this.streams.delete(m.id);
     };
   }
@@ -99,6 +155,9 @@ class Mixer extends AudioWorkletProcessor {
     const right = out.length > 1 ? out[1] : out[0];
     for (const s of this.streams.values()) s.mix(left, right);
     if (out.length === 1) for (let i = 0; i < left.length; i++) left[i] *= 0.5;
+    // Never past full scale, however much plays at once
+    for (let i = 0; i < left.length; i++) left[i] = limit(left[i]);
+    if (right !== left) for (let i = 0; i < right.length; i++) right[i] = limit(right[i]);
     return true;
   }
 }

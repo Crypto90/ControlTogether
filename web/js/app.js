@@ -223,6 +223,8 @@ let micMuted = false;
 let deafened = false;
 let controllerOnly = false;
 let lastState = null;
+/** Whether the host shares music in this session, as its last state said: the dock's Music shows then. */
+let musicShared = false;
 /** Who plays when one plays at a time: the notes about one's turn, and the clock that ticks while a turn's runs. */
 let turnNotes = new TurnNotes();
 let turnTimer = 0;
@@ -242,7 +244,8 @@ const cams = new Map(); // slot -> what is collected of that player's webcam
 const camShown = new Map(); // slot -> the pictures on screen, to give their memory back
 let statsLast = { at: 0, bytes: 0, shown: 0, fragments: 0, nacks: 0 };
 let numbers = { mbps: '0.0', fps: 0, loss: 0 };
-const prefs = { volume: 100, voiceVolume: 100, camSize: 1, camOn: false, mode: 'fit', zoom: 0, stats: false, noStreams: false, showCams: true, picture: P.PICTURE_AUTO, quality: 'default' };
+const prefs = { volume: 100, voiceVolume: 100, camSize: 1, camOn: false, mode: 'fit', zoom: 0, stats: false, noStreams: false, showCams: true, picture: P.PICTURE_AUTO, quality: 'default',
+  musicVolume: 70, musicDuck: true, musicMuted: false };
 
 // ------------------------------------------------------------------ small helpers
 
@@ -1466,7 +1469,18 @@ function wantFlags() {
   if (rumbleScale(cprefs.rumble) > 0) want |= P.WANT_HAPTICS;
   // A guest only gets the others' inputs when it asks for them
   if (hud && hud.wantPads) want |= P.WANT_INPUTS;
+  if (wantsMusic()) want |= P.WANT_MUSIC;
   return want;
+}
+
+/**
+ * The room's music: asked for while the host shares it and this player hears it (it is not muted
+ * and has a volume), so that nobody gets the traffic for music they do not listen to. Apart from
+ * the picture, like the voices: Just talk has it too, and so does Controller only.
+ */
+function wantsMusic() {
+  return P.hostSharesMusic(session ? session.state : null) && Sound.supported() && !!sound.mixer
+    && prefs.musicVolume > 0 && !prefs.musicMuted;
 }
 
 function mediaFlags() {
@@ -1532,6 +1546,7 @@ function makeSession() {
     },
     onAudio: (opus) => sound.pushGame(opus),
     onVoice: (slot, opus) => sound.pushVoice(slot, opus),
+    onMusic: (opus) => sound.pushMusic(opus),
     onHaptics: (pcm) => {
       if (pad) pad.haptics(pcm);
     },
@@ -1744,6 +1759,7 @@ function enterStage(fresh = false) {
   ui.banner.hidden = true;
   reconnecting = '';
   lastState = null;
+  musicShared = false;
   playersKey = '';
   lobbyOn = true;
   turnNotes = new TurnNotes();
@@ -1913,6 +1929,8 @@ function leaveStage() {
   }
   sound.reset();
   sound.stopMic();
+  musicShared = false;
+  syncMusic();
   stopCamera();
   forgetCams();
   playersKey = '';
@@ -2447,7 +2465,18 @@ function onState(s) {
   showAsleep(s);
   if (player) player.setCodec(s.stream.codec);
   sound.setGameFormat(s.audio);
+  // One's own voice never lowers the music
+  sound.selfSlot = s.yourSlot;
   applyFeedback(s.feedback, false);
+  // The room's music: asked for once the host shares it, quietly (the dock's Music says so); what
+  // is left of it goes when the host stops
+  const music = P.hostSharesMusic(s);
+  if (music !== musicShared) {
+    musicShared = music;
+    if (!music) sound.forgetMusic();
+    syncMusic();
+  }
+  applyWant();
 
   const here = new Set(s.participants.map((p) => p.slot));
   if (before) {
@@ -2945,6 +2974,8 @@ function syncVoice() {
     keyMouseOn: !!keyMouse && keyMouse.on,
     noStreams: prefs.noStreams,
   });
+  // The sound may only have started just now (joining the voice chat): the music with it
+  syncMusic();
 }
 
 function controllerNote() {
@@ -3009,6 +3040,7 @@ function syncMenu() {
   syncHostPicture();
   syncVoice();
   menu.setSound(prefs.volume, prefs.voiceVolume, Sound.supported());
+  syncMusic();
   syncPictureMenu();
   syncController();
   menu.setPresets(hudSettings.presets, hudSettings.active);
@@ -3041,6 +3073,43 @@ function setVoiceVolume(volume) {
   sound.setVoiceVolume(prefs.voiceVolume / 100);
   remember('psrpt.voiceVolume', prefs.voiceVolume);
   menu.setSound(prefs.volume, prefs.voiceVolume, Sound.supported());
+}
+
+/** The dock's Music: while the host shares music and this browser plays sound. */
+function syncMusic() {
+  if (!menu) return;
+  menu.setMusic(musicShared && Sound.supported() && !!sound.mixer, !prefs.musicMuted && prefs.musicVolume > 0);
+}
+
+/** Music volume (Voice & webcam), 0..100 %; at 0 the host stops sending it. */
+function setMusicVolume(volume) {
+  prefs.musicVolume = Math.max(0, Math.min(100, Math.round(volume)));
+  sound.setMusicVolume(prefs.musicVolume / 100);
+  remember('psrpt.musicVolume', prefs.musicVolume);
+  applyWant();
+  syncMusic();
+}
+
+/** "Lower the music while someone talks" (Voice & webcam). */
+function setMusicDuck(on) {
+  prefs.musicDuck = !!on;
+  sound.setMusicDuck(prefs.musicDuck);
+  remember('psrpt.musicDuck', prefs.musicDuck ? '1' : '0');
+}
+
+/**
+ * The dock's Music: off and on for this player only; while off, the host does not send it. On
+ * again with the volume at 0, it comes back at the usual volume, or the button would do nothing.
+ */
+function toggleMusic() {
+  const on = !prefs.musicMuted && prefs.musicVolume > 0;
+  prefs.musicMuted = on;
+  remember('psrpt.musicMuted', prefs.musicMuted ? '1' : '0');
+  sound.setMusicMuted(prefs.musicMuted);
+  if (!on && prefs.musicVolume === 0) setMusicVolume(70);
+  applyWant();
+  syncMusic();
+  if (voiceDialog && $('voice').open) voiceDialog.refresh();
 }
 
 /** Fit, zoom or stretch, like the app's renderer does it. */
@@ -3175,8 +3244,16 @@ function start() {
   prefs.quality = recall('psrpt.quality') === 'spatial' ? 'spatial' : 'default';
   prefs.picture = [P.PICTURE_AUTO, P.PICTURE_ORIGINAL, P.PICTURE_SMALLER].includes(Number(recall('psrpt.picture', '0')))
     ? Number(recall('psrpt.picture', '0')) : P.PICTURE_AUTO;
+  // The room's music: its volume (70 % unless changed), lowered while someone talks, off in the dock
+  const musicVolume = Number(recall('psrpt.musicVolume', '70'));
+  prefs.musicVolume = Number.isFinite(musicVolume) ? Math.max(0, Math.min(100, Math.round(musicVolume))) : 70;
+  prefs.musicDuck = recall('psrpt.musicDuck', '1') !== '0';
+  prefs.musicMuted = recall('psrpt.musicMuted') === '1';
   sound.setGameVolume(prefs.volume / 100);
   sound.setVoiceVolume(prefs.voiceVolume / 100);
+  sound.setMusicVolume(prefs.musicVolume / 100);
+  sound.setMusicDuck(prefs.musicDuck);
+  sound.setMusicMuted(prefs.musicMuted);
   // Controllers and General, as the app's settings pages of those names: rumble, buttons by
   // position, the touchpad from the D-pad, taught controllers; leaving, reconnecting, the menu's buttons
   const kept = (key) => {
@@ -3255,6 +3332,7 @@ function start() {
       showPlayers();
     },
     onVolume: setVolume,
+    onMusic: toggleMusic,
     onPictureMode: (mode) => setPicture(mode, prefs.zoom),
     onQuality: (quality) => setQuality(quality),
     onHostPicture: (choice) => setHostPicture(choice),
@@ -3656,11 +3734,15 @@ function start() {
       noStreams: prefs.noStreams,
       camOn: prefs.camOn,
       canVoice: Sound.supported(),
+      musicVolume: prefs.musicVolume,
+      musicDuck: prefs.musicDuck,
     }),
     onPref: (name, value) => {
       if (name === 'voice') remember('psrpt.voice', value ? '1' : '0');
       else if (name === 'startMuted') remember('psrpt.muted', value ? '1' : '0');
       else if (name === 'voiceVolume') setVoiceVolume(value);
+      else if (name === 'musicVolume') setMusicVolume(value);
+      else if (name === 'musicDuck') setMusicDuck(value);
       else if (name === 'showCams') {
         prefs.showCams = !!value;
         remember('psrpt.cams', value ? '1' : '0');
