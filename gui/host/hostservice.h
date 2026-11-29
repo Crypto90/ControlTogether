@@ -9,6 +9,7 @@
 // (VirtualPads). One app plays at a time.
 
 #include "hoststore.h"
+#include "pcsource.h"
 
 #include <coplay/gamecomputer.h>
 
@@ -23,10 +24,7 @@
 #include <mutex>
 
 class HostUpdater;
-class PcCapture;
-class PcPortal;
 class VirtualPads;
-namespace PcSource { struct Target; }
 
 class HostService : public QObject
 {
@@ -81,6 +79,26 @@ class HostService : public QObject
 
 		void StartSession(const coplay::GcPairedApp &app, const coplay::GcHello &hello);
 		void StartCapture(const PcSource::Target &target, const coplay::GcHello &hello, int session);
+		/** The picture and sound of a target for the session, started; null with *error if it cannot. */
+		std::unique_ptr<PcCapture> NewCapture(const PcSource::Target &target, const coplay::GcHello &hello, int session,
+			std::string *error);
+
+		// Switching between Game Mode and Desktop Mode (Linux): the session and the players'
+		// controllers stay, the picture follows the mode that comes
+		/** What the app asked for when the session started: its picture's size, frame rate, bit rate. */
+		coplay::GcHello session_hello;
+		/** What is shared now. */
+		PcSource::Target current_target;
+		QTimer follow_timer;
+		int follow_session = 0;
+		qint64 follow_started_ms = 0;
+		/** The kind shared before the switch ("node": Game Mode, "portal": the desktop). */
+		QString follow_from;
+		/** Whether a picture's end looks like the switch of a mode: then FollowMode() instead of the end. */
+		bool ModeSwitched(const QString &why) const;
+		void FollowMode(int session, const QString &why);
+		void FollowTick();
+		void RestartPicture(const PcSource::Target &target, int session);
 		void EndSession(const QString &why);
 		void StopCapture();
 		void CheckGame();

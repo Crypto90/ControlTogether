@@ -102,6 +102,8 @@ PcSource::Target DefaultTarget(const QString &portal_token)
 
 HostService::HostService(HostStore *store, QObject *parent) : QObject(parent), store(store)
 {
+	follow_timer.setInterval(1000);
+	connect(&follow_timer, &QTimer::timeout, this, &HostService::FollowTick);
 }
 
 HostService::~HostService()
@@ -445,42 +447,9 @@ void HostService::StartCapture(const PcSource::Target &target, const coplay::GcH
 		}
 	}
 
-	const int wanted_height = hello.height > 0 ? hello.height : settings.height;
-	PcSource::PictureSize(target, wanted_height, &width, &height);
-	fps = hello.fps > 0 ? hello.fps : settings.fps;
-	PcCapture::Config config;
-	config.target = target;
-	config.width = width;
-	config.height = height;
-	config.fps = fps;
-	config.video_kbps = hello.kbps > 0 ? static_cast<int>(hello.kbps) : PcSource::BitrateFor(width, height, fps);
-	config.portal_fd = portal_fd;
-	// Its own stream: 0 named none, and PipeWire answered "no target node available"
-	config.portal_node = portal_node;
-	PcCapture::Callbacks callbacks;
-	callbacks.on_video = [this](const uint8_t *data, size_t size) {
-		if(server)
-			server->PushVideo(data, size);
-	};
-	callbacks.on_audio = [this](const uint8_t *data, size_t size) {
-		if(server)
-			server->PushAudio(data, size);
-	};
-	callbacks.on_error = [this, session](const std::string &why) {
-		const QString text = QString::fromStdString(why);
-		QMetaObject::invokeMethod(this, [this, text, session]() {
-			if(session != session_number)
-				return;
-			Log(QStringLiteral("Sharing stopped: %1").arg(text));
-			if(server)
-				server->EndSession(coplay::GcByeReason::SharingEnded, QStringLiteral("Sharing stopped on the game computer: %1").arg(text).toStdString());
-			StopCapture();
-		}, Qt::QueuedConnection);
-	};
-	callbacks.on_log = [this](const std::string &line) { Log(QString::fromStdString(line)); };
-	auto new_capture = std::make_unique<PcCapture>(config, callbacks);
 	std::string error;
-	if(!new_capture->Start(&error))
+	auto new_capture = NewCapture(target, hello, session, &error);
+	if(!new_capture)
 	{
 		Log(QStringLiteral("The picture cannot be shared: %1").arg(QString::fromStdString(error)));
 		server->RejectSession(coplay::GcRejectReason::CannotShare,
@@ -490,6 +459,8 @@ void HostService::StartCapture(const PcSource::Target &target, const coplay::GcH
 		StopCapture();
 		return;
 	}
+	session_hello = hello;
+	current_target = target;
 	{
 		std::lock_guard<std::mutex> lock(pads_mutex);
 		capture = std::move(new_capture);
@@ -521,6 +492,204 @@ void HostService::StartCapture(const PcSource::Target &target, const coplay::GcH
 		.arg(QString::fromStdString(capture->Encoder())).arg(pad_count));
 }
 
+std::unique_ptr<PcCapture> HostService::NewCapture(const PcSource::Target &target, const coplay::GcHello &hello, int session,
+	std::string *error)
+{
+	const int wanted_height = hello.height > 0 ? hello.height : settings.height;
+	PcSource::PictureSize(target, wanted_height, &width, &height);
+	fps = hello.fps > 0 ? hello.fps : settings.fps;
+	PcCapture::Config config;
+	config.target = target;
+	config.width = width;
+	config.height = height;
+	config.fps = fps;
+	config.video_kbps = hello.kbps > 0 ? static_cast<int>(hello.kbps) : PcSource::BitrateFor(width, height, fps);
+	config.portal_fd = portal_fd;
+	// Its own stream: 0 named none, and PipeWire answered "no target node available"
+	config.portal_node = portal_node;
+	PcCapture::Callbacks callbacks;
+	callbacks.on_video = [this](const uint8_t *data, size_t size) {
+		if(server)
+			server->PushVideo(data, size);
+	};
+	callbacks.on_audio = [this](const uint8_t *data, size_t size) {
+		if(server)
+			server->PushAudio(data, size);
+	};
+	callbacks.on_error = [this, session](const std::string &why) {
+		const QString text = QString::fromStdString(why);
+		QMetaObject::invokeMethod(this, [this, text, session]() {
+			if(session != session_number)
+				return;
+			// Game Mode closed, or the desktop's sharing ended by the system: the switch of a
+			// mode, which the session lives through
+			if(server && server->InSession() && ModeSwitched(text))
+			{
+				FollowMode(session, text);
+				return;
+			}
+			Log(QStringLiteral("Sharing stopped: %1").arg(text));
+			if(server)
+				server->EndSession(coplay::GcByeReason::SharingEnded, QStringLiteral("Sharing stopped on the game computer: %1").arg(text).toStdString());
+			StopCapture();
+		}, Qt::QueuedConnection);
+	};
+	callbacks.on_log = [this](const std::string &line) { Log(QString::fromStdString(line)); };
+	auto new_capture = std::make_unique<PcCapture>(config, callbacks);
+	if(!new_capture->Start(error))
+		return nullptr;
+	return new_capture;
+}
+
+// ---------------------------------------------------------------- switching modes
+
+bool HostService::ModeSwitched(const QString &why) const
+{
+#if defined(__linux__)
+	// Game Mode closed (gamescope's node went), or the desktop's screen sharing ended by the
+	// system, as its session closes for Game Mode
+	if(why.contains(QLatin1String("Game Mode was closed")))
+		return true;
+	return current_target.kind == QLatin1String("portal") && why.startsWith(QLatin1String("the system stopped the screen sharing"));
+#else
+	(void)why;
+	return false;
+#endif
+}
+
+void HostService::FollowMode(int session, const QString &why)
+{
+	Log(QStringLiteral("%1: the session stays, the picture follows the mode that comes").arg(why));
+	// Only the picture stops: the session and the players' controllers stay
+	std::unique_ptr<PcCapture> old;
+	{
+		std::lock_guard<std::mutex> lock(pads_mutex);
+		old = std::move(capture);
+	}
+	if(old)
+		old->Stop();
+#ifndef _WIN32
+	if(portal_fd >= 0)
+	{
+		::close(portal_fd);
+		portal_fd = -1;
+		portal_node = 0;
+	}
+#endif
+	portal.reset();
+	follow_from = current_target.kind;
+	follow_session = session;
+	follow_started_ms = QDateTime::currentMSecsSinceEpoch();
+	// What the app shows as shared, meanwhile
+	title = QStringLiteral("Switching modes: the picture comes back in a moment");
+	if(server)
+		server->SetStatus(Status());
+	follow_timer.start();
+}
+
+void HostService::FollowTick()
+{
+	const qint64 now = QDateTime::currentMSecsSinceEpoch();
+	if(follow_session != session_number || !server || !server->InSession())
+	{
+		follow_timer.stop();
+		return;
+	}
+	if(portal)
+		return; // the desktop's screen sharing answers, or asks on the screen
+	if(now - follow_started_ms > 60000)
+	{
+		follow_timer.stop();
+		Log(QStringLiteral("No picture a minute after switching modes: the session ends"));
+		server->EndSession(coplay::GcByeReason::SharingEnded, "The game computer changed modes and has no picture to share.");
+		StopCapture();
+		return;
+	}
+	const PcSource::Target target = DefaultTarget(settings.portal_token);
+	if(!target.Valid())
+		return;
+	// The mode it was in shuts down first, and may still be listed for a moment
+	if(target.kind == follow_from && now - follow_started_ms < 15000)
+		return;
+	follow_timer.stop();
+	const int session = follow_session;
+	if(target.kind != QLatin1String("portal"))
+	{
+		RestartPicture(target, session);
+		return;
+	}
+	// The desktop: its screen sharing shares what was chosen before without asking; else it asks
+	// on this computer's screen, which the player cannot do from afar
+	if(settings.portal_token.isEmpty())
+	{
+		title = QStringLiteral("Someone at the game computer has to choose what to share, on its screen");
+		server->SetStatus(Status());
+	}
+	portal = std::make_shared<PcPortal>();
+	portal->Open(target.token, [this, target, session](const PcPortal::Stream &stream, const QString &error) {
+		if(session != session_number)
+		{
+#ifndef _WIN32
+			if(stream.fd >= 0)
+				::close(stream.fd);
+#endif
+			return;
+		}
+		if(stream.fd < 0)
+		{
+			portal.reset();
+			Log(QStringLiteral("The desktop's screen sharing did not start after switching modes: %1").arg(error));
+			if(server)
+				server->EndSession(coplay::GcByeReason::SharingEnded, (error.isEmpty()
+					? QStringLiteral("Nobody chose what to share on the game computer's screen.")
+					: QStringLiteral("The game computer's screen sharing did not start: %1").arg(error)).toStdString());
+			StopCapture();
+			return;
+		}
+		portal_fd = stream.fd;
+		portal_node = stream.node;
+		PcSource::Target shared = target;
+		shared.token = stream.token;
+		shared.width = stream.width;
+		shared.height = stream.height;
+		if(!stream.token.isEmpty() && stream.token != settings.portal_token)
+		{
+			settings.portal_token = stream.token;
+			HostStore::Settings saved = store->LoadSettings();
+			saved.portal_token = stream.token;
+			store->SaveSettings(saved);
+		}
+		RestartPicture(shared, session);
+	});
+}
+
+void HostService::RestartPicture(const PcSource::Target &target, int session)
+{
+	if(session != session_number || !server || !server->InSession())
+		return;
+	std::string error;
+	auto new_capture = NewCapture(target, session_hello, session, &error);
+	if(!new_capture)
+	{
+		Log(QStringLiteral("The picture cannot be shared after switching modes: %1").arg(QString::fromStdString(error)));
+		server->EndSession(coplay::GcByeReason::SharingEnded,
+			QStringLiteral("The game computer cannot share its picture after switching modes: %1").arg(QString::fromStdString(error)).toStdString());
+		StopCapture();
+		return;
+	}
+	{
+		std::lock_guard<std::mutex> lock(pads_mutex);
+		capture = std::move(new_capture);
+	}
+	current_target = target;
+	title = target.title;
+	shared_target = target.ToMap();
+	CheckGame();
+	server->SetStatus(Status());
+	Log(QStringLiteral("The picture is back after switching modes: %1, %2x%3 at %4 fps")
+		.arg(target.title).arg(width).arg(height).arg(fps));
+}
+
 void HostService::EndSession(const QString &why)
 {
 	if(capture || pads || portal)
@@ -530,6 +699,8 @@ void HostService::EndSession(const QString &why)
 
 void HostService::StopCapture()
 {
+	follow_timer.stop();
+	follow_session = 0;
 	std::unique_ptr<PcCapture> old_capture;
 	std::unique_ptr<VirtualPads> old_pads;
 	{
