@@ -1737,8 +1737,9 @@
 
 .mcamsize {
   display: flex;
+  flex-wrap: wrap; /* Voice & webcam, Friends, Music, Controller skins: onto a second line where narrow */
   align-items: center;
-  gap: 10px;
+  gap: 8px 10px;
 }
 
 .mcamsize[hidden] {

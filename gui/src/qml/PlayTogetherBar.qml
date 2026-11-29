@@ -1214,8 +1214,9 @@ Rectangle {
 
             // ---------------------------------------- the rest of voice and webcam, and friends
             // As on the page for web browsers: the others' volume, the webcam's size and being
-            // left out of streams on the settings page of that name, in front of the game
-            RowLayout {
+            // left out of streams on the settings page of that name, in front of the game. Onto a
+            // second line where the panel is narrow (the music's program name can be long)
+            Flow {
                 Layout.fillWidth: true
                 visible: panel.active
                 spacing: 8
@@ -1263,10 +1264,6 @@ Rectangle {
                                 Chiaki.settings.coplayMusicVolume = 70;
                         }
                     }
-                }
-
-                Item {
-                    Layout.fillWidth: true
                 }
             }
 
