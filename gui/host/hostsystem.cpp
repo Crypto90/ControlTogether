@@ -263,6 +263,38 @@ static QProcessEnvironment GameModeEnvironment()
 static QProcess *g_overlay = nullptr;
 #endif
 
+uint8_t HostSystem::SwitchableMode()
+{
+#if PSRPT_PC_PIPEWIRE
+	if(ModeSwitchCommands(coplay::kGcModeGame).isEmpty())
+		return coplay::kGcModeNone;
+	return PcLinux::GamescopeRunning() ? coplay::kGcModeGame : coplay::kGcModeDesktop;
+#else
+	return coplay::kGcModeNone;
+#endif
+}
+
+QList<QStringList> HostSystem::ModeSwitchCommands(uint8_t mode)
+{
+	QList<QStringList> commands;
+#if defined(__linux__)
+	const bool desktop = mode == coplay::kGcModeDesktop;
+	// SteamOS 3.7 and later: steamosctl, as the Steam client switches (the desktop it starts
+	// with is the system's default one, e.g. Plasma on Wayland)
+	const QString ctl = QStandardPaths::findExecutable(QStringLiteral("steamosctl"));
+	if(!ctl.isEmpty())
+		commands.append({ ctl, desktop ? QStringLiteral("switch-to-desktop-mode") : QStringLiteral("switch-to-game-mode") });
+	// Older SteamOS, and the systems that copy it (Bazzite, ChimeraOS): the older command
+	const QString select = QStandardPaths::findExecutable(QStringLiteral("steamos-session-select"));
+	if(!select.isEmpty())
+		commands.append({ select, desktop ? QStringLiteral("plasma") : QStringLiteral("gamescope") });
+#else
+	(void)mode;
+#endif
+	return commands;
+}
+
+
 bool HostSystem::CanNotify()
 {
 #if defined(__linux__)

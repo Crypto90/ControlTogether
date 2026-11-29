@@ -30,6 +30,8 @@ FocusScope {
     signal placeboSettingsRequested()
     signal displayPanelRequested()
     signal mainViewRequested()
+    /** Switch the game computer to its other mode (Game Mode or Desktop Mode): asked first. */
+    signal gameComputerModeRequested()
     signal chatRequested()
     signal friendsRequested()
     /** A settings page in front of the game (StreamSettingsWindow.qml): Voice & webcam, Keyboard & mouse, Controllers. */
@@ -1275,6 +1277,24 @@ FocusScope {
                            ? qsTr("While you play, the mouse is caught and aims. %1 lets it go and catches it again.").arg(Chiaki.keyMouse.catchKey)
                            : qsTr("While you play, the mouse is caught and aims. This menu lets it go.")
                     onClicked: Chiaki.keyMouse.aim = !Chiaki.keyMouse.aim
+                }
+
+                // A SteamOS game computer: to Desktop Mode and back to Game Mode from here
+                // (session.gameComputerMode); the session stays while it switches
+                DockButton {
+                    id: gcModeButton
+                    readonly property int mode: streamMenu.session && streamMenu.session.gameComputer
+                                                ? streamMenu.session.gameComputerMode : 0
+                    readonly property string there: streamMenu.session && streamMenu.session.gameComputerName
+                                                    ? streamMenu.session.gameComputerName : qsTr("The game computer")
+                    visible: streamMenu.connected && !streamMenu.guest && mode > 0
+                    // Not while it switches; while its desktop waits for a choice there, back to Game Mode
+                    enabled: !!streamMenu.session && (streamMenu.session.gameComputerSwitching === 0
+                                                      || streamMenu.session.gameComputerSwitching === 3)
+                    iconName: mode === 1 ? "monitor" : "tv"
+                    text: mode === 1 ? qsTr("Desktop Mode") : qsTr("Game Mode")
+                    tip: mode === 1 ? qsTr("Switch %1 to Desktop Mode").arg(there) : qsTr("Switch %1 to Game Mode").arg(there)
+                    onClicked: streamMenu.gameComputerModeRequested()
                 }
 
                 // The stream window full screen and back, as F11 or a double click on the picture

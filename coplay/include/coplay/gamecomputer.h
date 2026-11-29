@@ -123,6 +123,8 @@ enum class GcPacket : uint8_t
 	KeyframeRequest = 0xA2,
 	Ping = 0xA3,
 	Bye = 0xA4,
+	/** From 0.9.7: switch to the other mode, a GcMode (SteamOS). Older game computers ignore it. */
+	ModeSwitch = 0xA5,
 
 	// gc -> app, in a session
 	Video = 0xB0,
@@ -337,6 +339,20 @@ struct GcStatus
 	 * message: apps before it do not read it.
 	 */
 	uint8_t switching = 0;
+	/**
+	 * GcMode: the mode it is in, where the app may switch it to the other one (SteamOS with its
+	 * switch command); kGcModeNone where it cannot. After `switching`: apps before 0.9.7 do not
+	 * read it, game computers before it do not send it.
+	 */
+	uint8_t mode = 0;
+};
+
+/** What GcStatus::mode says, and what GcPacket::ModeSwitch asks for. */
+enum GcMode : uint8_t
+{
+	kGcModeNone = 0,
+	kGcModeGame = 1,
+	kGcModeDesktop = 2,
 };
 
 /** What GcStatus::switching says. */
@@ -421,6 +437,8 @@ struct GameComputerServerConfig
 	std::function<void(const std::vector<PadState> &pads)> on_pads;
 	/** A key frame, for the app to start decoding again. */
 	std::function<void()> on_keyframe_request;
+	/** The app asks to switch to Game Mode or Desktop Mode (a GcMode). On the network thread. */
+	std::function<void(uint8_t mode)> on_mode_switch;
 	/** The session ended (the app left, went quiet, or another took over). */
 	std::function<void(const std::string &why)> on_session_end;
 	/**
@@ -643,6 +661,8 @@ class GameComputerClient
 		void SetPads(const std::vector<PadState> &pads);
 		/** Asks for a key frame (a guest starts decoding). */
 		void RequestKeyframe();
+		/** Asks the game computer to switch to Game Mode or Desktop Mode (a GcMode; see GcStatus::mode). */
+		void SwitchMode(uint8_t mode);
 		uint32_t RttMs() const;
 		FrameAssembler::Stats VideoStats() const;
 

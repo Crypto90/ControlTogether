@@ -545,6 +545,24 @@ Item {
                 view.updateOverlayInteractionActive();
             }
             onCloseRequested: menuController.close()
+            onGameComputerModeRequested: {
+                const session = Chiaki.session;
+                if (!session || !session.gameComputer)
+                    return;
+                const toDesktop = session.gameComputerMode === 1;
+                const there = view.gcName;
+                root.showConfirmDialog(toDesktop ? qsTr("Switch %1 to Desktop Mode?").arg(there) : qsTr("Switch %1 to Game Mode?").arg(there),
+                    toDesktop
+                        ? qsTr("Steam closes on %1, and with it the game that runs there. You stay connected: the desktop comes in a few seconds.\n\nThe first time, somebody at %1 chooses on its screen what to share; it remembers it after that.").arg(there)
+                        : qsTr("The desktop closes on %1, with the programs open there, and Steam starts in Game Mode. You stay connected: the game screen comes in a few seconds.").arg(there),
+                    () => {
+                        menuController.close();
+                        if (Chiaki.session)
+                            Chiaki.session.gameComputerSwitchMode();
+                    }, null,
+                    { kicker: there, icon: toDesktop ? "monitor" : "tv",
+                      yes: toDesktop ? qsTr("Switch to Desktop Mode") : qsTr("Switch to Game Mode") });
+            }
             onDisplaySettingsRequested: {
                 menuController.close();
                 root.openDisplaySettings();

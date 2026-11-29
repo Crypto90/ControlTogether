@@ -391,6 +391,7 @@ void GameComputerServer::Private::Handle(const uint8_t *data, size_t size, const
 		case GcPacket::KeyframeRequest:
 		case GcPacket::Ping:
 		case GcPacket::Bye:
+		case GcPacket::ModeSwitch:
 			HandleSession(data, size, from);
 			return;
 		default:
@@ -762,6 +763,7 @@ void GameComputerServer::Private::HandleSession(const uint8_t *data, size_t size
 	std::vector<uint8_t> payload;
 	std::vector<PadState> pads;
 	bool keyframe = false;
+	uint8_t mode_switch = kGcModeNone;
 	std::string ended;
 	{
 		std::lock_guard<std::mutex> lock(mutex);
@@ -874,6 +876,11 @@ void GameComputerServer::Private::HandleSession(const uint8_t *data, size_t size
 			case GcPacket::Bye:
 				ended = EndLocked(GcByeReason::Quit, "\"" + app.name + "\" left", false);
 				break;
+			case GcPacket::ModeSwitch:
+				mode_switch = r.U8();
+				if(!r.ok() || (mode_switch != kGcModeGame && mode_switch != kGcModeDesktop))
+					return;
+				break;
 			default:
 				return;
 		}
@@ -888,6 +895,8 @@ void GameComputerServer::Private::HandleSession(const uint8_t *data, size_t size
 		config.on_pads(pads);
 	if(keyframe && config.on_keyframe_request)
 		config.on_keyframe_request();
+	if(mode_switch != kGcModeNone && config.on_mode_switch)
+		config.on_mode_switch(mode_switch);
 }
 
 bool GameComputerServer::Private::SendSessionLocked(GcPacket type, const std::vector<uint8_t> &payload)

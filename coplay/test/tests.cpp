@@ -9593,6 +9593,7 @@ struct GcRig
 	std::atomic<int> keyframes{0};
 	std::vector<std::string> ended;
 	std::vector<GcHello> requests;
+	std::vector<uint8_t> mode_switches;
 	/** Accepts every request itself after this long; -1: the test does it. */
 	int accept_after_ms = 0;
 	std::vector<GameComputerTarget> targets;
@@ -9681,6 +9682,10 @@ struct GcRig
 			pads.push_back(p);
 		};
 		config.on_keyframe_request = [this]() { keyframes++; };
+		config.on_mode_switch = [this](uint8_t mode) {
+			std::lock_guard<std::mutex> lock(mutex);
+			mode_switches.push_back(mode);
+		};
 		config.on_session_end = [this](const std::string &why) {
 			std::lock_guard<std::mutex> lock(mutex);
 			ended.push_back(why);
@@ -10124,6 +10129,7 @@ TEST(gc_status_says_when_it_switches_modes_older_ones_do_not)
 	s.title = "Switching modes";
 	s.rumble_left[3] = 7;
 	s.switching = kGcSwitchingToGameMode;
+	s.mode = kGcModeDesktop;
 	std::vector<uint8_t> buf;
 	ByteWriter w(buf);
 	WriteGcStatus(w, s);
@@ -10132,13 +10138,55 @@ TEST(gc_status_says_when_it_switches_modes_older_ones_do_not)
 		GcStatus back;
 		CHECK(ReadGcStatus(r, back));
 		CHECK(back.switching == kGcSwitchingToGameMode && back.rumble_left[3] == 7 && back.width == 1920);
+		CHECK(back.mode == kGcModeDesktop);
 	}
 	{
+		// From before 0.9.7: switching, but no mode to switch from the app
 		ByteReader r(buf.data(), buf.size() - 1);
+		GcStatus older;
+		CHECK(ReadGcStatus(r, older));
+		CHECK(older.switching == kGcSwitchingToGameMode && older.mode == kGcModeNone);
+	}
+	{
+		ByteReader r(buf.data(), buf.size() - 2);
 		GcStatus old;
 		CHECK(ReadGcStatus(r, old));
-		CHECK(old.switching == kGcNotSwitching && old.rumble_left[3] == 7);
+		CHECK(old.switching == kGcNotSwitching && old.mode == kGcModeNone && old.rumble_left[3] == 7);
 	}
+}
+
+TEST(gc_session_app_asks_to_switch_modes)
+{
+	// The app asks for Desktop Mode: the game computer hears it once per ask; a wrong mode is not passed on
+	GcRig rig;
+	rig.accept_after_ms = 0;
+	const GameComputerId app = RandomGameComputerId();
+	GcPairOutcome paired = rig.Pair(app);
+	CHECK(paired.result == GcPairResult::Paired);
+	GameComputerClientConfig c;
+	c.address = rig.Where();
+	c.app_id = app;
+	c.pair_key = paired.key;
+	GameComputerClient client(c);
+	std::string error;
+	CHECK(client.Connect(&error));
+	client.Start(GameComputerClientCallbacks());
+	client.SwitchMode(kGcModeDesktop);
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		return rig.mode_switches.size() >= 3;
+	}, 2000));
+	client.SwitchMode(7);
+	SleepMs(200);
+	{
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		CHECK(rig.mode_switches.size() == 3);
+		for(uint8_t m : rig.mode_switches)
+			CHECK(m == kGcModeDesktop);
+	}
+	client.Stop();
+	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 2000));
+	rig.server->Stop();
 }
 
 TEST(gc_session_handshake)

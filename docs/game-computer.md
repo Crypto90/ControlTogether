@@ -201,6 +201,27 @@ choice. The game computer's sound is yours as well as your friends'.
 
 One app plays on a game computer at a time. While it is busy its card says who plays.
 
+### Game Mode and Desktop Mode (SteamOS)
+
+A Steam Deck, a Steam Machine or another computer with SteamOS (and systems like it with
+`steamos-session-select`, such as Bazzite) can switch between Game Mode and Desktop Mode
+while an app plays on it, at the game computer or from the app: the stream menu has
+**Desktop Mode** in Game Mode and **Game Mode** on the desktop, for the app that plays (not
+for the friends in its room). It asks first: switching to the desktop closes Steam and the
+game that runs. The game computer switches as Steam's own menu does (`steamosctl
+switch-to-desktop-mode` / `switch-to-game-mode`, or `steamos-session-select plasma` /
+`gamescope` on older SteamOS).
+
+Either way the session stays. The app shows **Switching to Desktop Mode** (or to Game Mode)
+in the look of its connect screens, and the picture of the new mode comes as soon as it is
+up: Game Mode's within a second or two, the desktop's after a few seconds, once the desktop
+has started (asked earlier, the system's screen sharing would start with Game Mode's
+settings and share nothing for the whole desktop session). The desktop's screen sharing asks
+on the game computer's own screen what to share, the first time only: somebody there
+chooses (with **Allow restoring** ticked, where KDE offers it), and the app says so
+meanwhile with **Choose what to share**; from there **Game Mode** in the stream menu goes
+back. Without a picture a minute after the switch, the session ends.
+
 While an app plays on it, the game computer stays awake and keeps its screen on (a logind
 inhibitor on Linux and SteamOS, an assertion on a Mac, Windows' own setting), even when nobody
 touches it; afterwards it sleeps as it is set to.

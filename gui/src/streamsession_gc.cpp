@@ -155,12 +155,35 @@ void StreamSession::GcStart()
 	});
 }
 
+void StreamSession::gameComputerSwitchMode()
+{
+	// Not while it switches; but while its desktop waits for a choice on its screen, back to Game Mode
+	if(!gc_client || gc_mode == coplay::kGcModeNone || gc_switch_asked
+		|| (gc_switching && gc_switching != coplay::kGcSwitchingWaitsForChoice))
+		return;
+	const uint8_t to = gc_mode == coplay::kGcModeGame ? coplay::kGcModeDesktop : coplay::kGcModeGame;
+	CHIAKI_LOGI(GetChiakiLog(), "Game computer: asking %s to switch to %s", qPrintable(gc_name),
+		to == coplay::kGcModeDesktop ? "Desktop Mode" : "Game Mode");
+	gc_client->SwitchMode(to);
+	gc_switch_asked = true;
+	gc_switch_seen = false;
+	// It starts switching within a moment (its status says so); else it said no, or never heard
+	QTimer::singleShot(8000, this, [this]() {
+		if(!gc_switch_asked)
+			return;
+		gc_switch_asked = false;
+		if(!gc_switch_seen && gc_client)
+			emit CoPlayNotice(tr("%1 did not switch modes. Its log there says why (journalctl --user -u psrpt-host).").arg(gc_name));
+	});
+}
+
 void StreamSession::GcConnected(const std::shared_ptr<coplay::GameComputerClient> &client)
 {
 	gc_client = client;
-	if(gc_switching != client->Welcome().status.switching)
+	if(gc_switching != client->Welcome().status.switching || gc_mode != client->Welcome().status.mode)
 	{
 		gc_switching = client->Welcome().status.switching;
+		gc_mode = client->Welcome().status.mode;
 		emit GameComputerSwitchingChanged();
 	}
 	const coplay::GcWelcome &w = client->Welcome();
@@ -304,11 +327,15 @@ void StreamSession::GcOnStatus(const coplay::GcStatus &status)
 	}
 	// Switching between Game Mode and Desktop Mode, the session stays: the stream view shows its
 	// switching screen until the picture is back
-	if(status.switching != gc_switching)
+	if(gc_switch_asked && (status.switching == coplay::kGcSwitchingToDesktop || status.switching == coplay::kGcSwitchingToGameMode))
+		gc_switch_seen = true;
+	if(status.switching != gc_switching || status.mode != gc_mode)
 	{
+		if(status.switching != gc_switching)
+			CHIAKI_LOGI(GetChiakiLog(), status.switching ? "Game computer: switching modes (%d), the session stays"
+				: "Game computer: the picture is back after switching modes", status.switching);
 		gc_switching = status.switching;
-		CHIAKI_LOGI(GetChiakiLog(), gc_switching ? "Game computer: switching modes (%d), the session stays"
-			: "Game computer: the picture is back after switching modes", gc_switching);
+		gc_mode = status.mode;
 		emit GameComputerSwitchingChanged();
 	}
 	// The game it runs, for the room and the others

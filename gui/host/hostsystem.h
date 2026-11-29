@@ -7,7 +7,11 @@
 // the PIN as a notification, and starting it with the user's session (a systemd user unit, a
 // LaunchAgent, or Windows' Run key).
 
+#include <QList>
 #include <QString>
+#include <QStringList>
+
+#include <cstdint>
 
 namespace HostSystem {
 
@@ -76,6 +80,15 @@ void KeepAwake(bool on);
 
 /** Asks a running controltogether-host to end (SIGTERM; on Windows it is ended). */
 void StopProcess(qint64 pid);
+
+/**
+ * SteamOS and systems like it: the mode it is in where it can switch to the other one, a
+ * coplay::GcMode (Game Mode while gamescope runs, else Desktop Mode). kGcModeNone where there
+ * is no switch command (steamosctl, steamos-session-select) or no gamescope at all.
+ */
+uint8_t SwitchableMode();
+/** The commands that switch to `mode` (a coplay::GcMode), to try in turn: SteamOS's own first. */
+QList<QStringList> ModeSwitchCommands(uint8_t mode);
 
 /** Windows: the commands' output to where it was sent (a file, a pipe), else to the console they
  *  were started from. */

@@ -115,6 +115,17 @@ class HostService : public QObject
 		bool ModeSwitched(const QString &why) const;
 		void FollowMode(int session, const QString &why);
 		void FollowTick();
+		/**
+		 * The app asks for Game Mode or Desktop Mode (a coplay::GcMode): SteamOS's switch command,
+		 * the switching screen at once, and the picture follows the mode that comes (FollowMode).
+		 */
+		void SwitchMode(uint8_t mode);
+		void RunModeSwitch(QList<QStringList> commands, int session, QStringList failed);
+		/** The switch the app asked for (a coplay::GcMode) is on its way since then; 0 if none. */
+		uint8_t mode_switch_to = 0;
+		qint64 mode_switch_ms = 0;
+		QString title_before_switch;
+		uint8_t switching_before_switch = 0;
 		void RestartPicture(const PcSource::Target &target, int session);
 		void EndSession(const QString &why);
 		void StopCapture();

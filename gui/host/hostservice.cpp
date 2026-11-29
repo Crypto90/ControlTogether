@@ -10,6 +10,7 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QFileInfo>
+#include <QProcess>
 
 #include <algorithm>
 #include <cstdio>
@@ -224,6 +225,9 @@ bool HostService::Start(QString *error)
 		std::lock_guard<std::mutex> lock(pads_mutex);
 		if(capture)
 			capture->RequestKeyframe();
+	};
+	config.on_mode_switch = [this](uint8_t mode) {
+		QMetaObject::invokeMethod(this, [this, mode]() { SwitchMode(mode); }, Qt::QueuedConnection);
 	};
 	config.on_session_end = [this](const std::string &why) {
 		const QString text = QString::fromStdString(why);
@@ -646,6 +650,7 @@ void HostService::FollowMode(int session, const QString &why)
 	follow_session = session;
 	follow_started_ms = QDateTime::currentMSecsSinceEpoch();
 	follow_retry_ms = 0;
+	mode_switch_to = 0; // asked for by the app or not: following the mode that comes from here on
 	follow_waits_for.clear();
 	// What the app shows meanwhile: its switching screen, which way it goes
 	title = QStringLiteral("Switching modes: the picture comes back in a moment");
@@ -654,6 +659,94 @@ void HostService::FollowMode(int session, const QString &why)
 	if(server)
 		server->SetStatus(Status());
 	follow_timer.start();
+}
+
+void HostService::SwitchMode(uint8_t mode)
+{
+	// The app asks three times; once it is on its way, the rest is the same ask. While the desktop
+	// waits for somebody to choose on its screen, back to Game Mode is the way out.
+	const bool waits_for_choice = switching == coplay::kGcSwitchingWaitsForChoice;
+	if(!server || !server->InSession() || mode_switch_to || (switching != coplay::kGcNotSwitching && !waits_for_choice))
+		return;
+	const uint8_t now_in = HostSystem::SwitchableMode();
+	const QString to = mode == coplay::kGcModeDesktop ? QStringLiteral("Desktop Mode") : QStringLiteral("Game Mode");
+	if(now_in == coplay::kGcModeNone || now_in == mode)
+	{
+		Log(QStringLiteral("\"%1\" asked for %2: %3").arg(app_name, to,
+			now_in == mode ? QStringLiteral("it is in it already") : QStringLiteral("this computer cannot switch modes")));
+		return;
+	}
+	const QList<QStringList> commands = HostSystem::ModeSwitchCommands(mode);
+	Log(QStringLiteral("\"%1\" switches the game computer to %2").arg(app_name, to));
+	// The app shows its switching screen at once, while the mode it leaves closes; the picture
+	// follows once it is gone (FollowMode)
+	mode_switch_to = mode;
+	mode_switch_ms = QDateTime::currentMSecsSinceEpoch();
+	title_before_switch = title;
+	switching_before_switch = switching;
+	if(follow_session == session_number)
+	{
+		// Following a switch already (its desktop asked on the screen): from here it follows this one
+		portal.reset();
+		follow_from = mode == coplay::kGcModeDesktop ? QStringLiteral("node") : QStringLiteral("portal");
+		follow_started_ms = mode_switch_ms;
+		follow_retry_ms = 0;
+	}
+	switching = mode == coplay::kGcModeDesktop ? coplay::kGcSwitchingToDesktop : coplay::kGcSwitchingToGameMode;
+	title = QStringLiteral("Switching modes: the picture comes back in a moment");
+	server->SetStatus(Status());
+	const int session = session_number;
+	RunModeSwitch(commands, session, {});
+	// Nothing happened within half a minute (the command worked, the system did not switch):
+	// the picture is still the old mode's, and the app says so no more
+	QTimer::singleShot(30000, this, [this, session]() {
+		if(session != session_number || !mode_switch_to || follow_session)
+			return;
+		Log(QStringLiteral("The game computer did not switch modes within 30 seconds"));
+		mode_switch_to = 0;
+		switching = switching_before_switch;
+		title = title_before_switch;
+		if(server && server->InSession())
+			server->SetStatus(Status());
+	});
+}
+
+void HostService::RunModeSwitch(QList<QStringList> commands, int session, QStringList failed)
+{
+	if(session != session_number || !mode_switch_to)
+		return;
+	if(commands.isEmpty())
+	{
+		Log(QStringLiteral("The game computer could not switch modes: %1").arg(failed.join(QStringLiteral("; "))));
+		mode_switch_to = 0;
+		switching = switching_before_switch;
+		title = title_before_switch;
+		if(server && server->InSession())
+			server->SetStatus(Status());
+		return;
+	}
+	const QStringList command = commands.takeFirst();
+	auto *process = new QProcess(this);
+	process->setProcessChannelMode(QProcess::MergedChannels);
+	connect(process, &QProcess::finished, this, [this, process, command, commands, session, failed](int code, QProcess::ExitStatus status) {
+		process->deleteLater();
+		if(status == QProcess::NormalExit && code == 0)
+			return; // the mode closes now; FollowMode() takes it from there
+		QStringList now_failed = failed;
+		const QString said = QString::fromLocal8Bit(process->readAll()).trimmed().section(QLatin1Char('\n'), -1);
+		now_failed.append(QStringLiteral("%1 said %2").arg(command.join(QLatin1Char(' ')),
+			said.isEmpty() ? QString::number(code) : said));
+		RunModeSwitch(commands, session, now_failed);
+	});
+	connect(process, &QProcess::errorOccurred, this, [this, process, command, commands, session, failed](QProcess::ProcessError e) {
+		if(e != QProcess::FailedToStart)
+			return;
+		process->deleteLater();
+		QStringList now_failed = failed;
+		now_failed.append(QStringLiteral("%1 did not start").arg(command.first()));
+		RunModeSwitch(commands, session, now_failed);
+	});
+	process->start(command.first(), command.mid(1));
 }
 
 void HostService::FollowTick()
@@ -675,8 +768,6 @@ void HostService::FollowTick()
 		StopCapture();
 		return;
 	}
-	if(portal || now < follow_retry_ms)
-		return; // the desktop's screen sharing answers, or asks on the screen; or a pause before asking again
 	const PcSource::Target target = DefaultTarget(settings.portal_token);
 	if(!target.Valid())
 		return;
@@ -686,10 +777,14 @@ void HostService::FollowTick()
 	const int session = follow_session;
 	if(target.kind != QLatin1String("portal"))
 	{
+		// Game Mode is there (also while the desktop's question was still open: it went with the desktop)
+		portal.reset();
 		follow_timer.stop();
 		RestartPicture(target, session);
 		return;
 	}
+	if(portal || now < follow_retry_ms)
+		return; // the desktop's screen sharing answers, or asks on the screen; or a pause before asking again
 	// The desktop: asked once it has started, else its screen sharing starts with Game Mode's
 	// settings and shares nothing for the whole desktop session
 	QString not_yet;
@@ -783,6 +878,7 @@ void HostService::RestartPicture(const PcSource::Target &target, int session)
 	title = target.title;
 	shared_target = target.ToMap();
 	switching = coplay::kGcNotSwitching;
+	mode_switch_to = 0;
 	CheckGame();
 	server->SetStatus(Status());
 	Log(QStringLiteral("The picture is back after switching modes: %1, %2x%3 at %4 fps")
@@ -801,6 +897,7 @@ void HostService::StopCapture()
 	follow_timer.stop();
 	follow_session = 0;
 	switching = coplay::kGcNotSwitching;
+	mode_switch_to = 0;
 	std::unique_ptr<PcCapture> old_capture;
 	std::unique_ptr<VirtualPads> old_pads;
 	{
@@ -861,6 +958,7 @@ coplay::GcStatus HostService::Status() const
 	s.pads = static_cast<uint8_t>(pad_count);
 	s.pads_problem = pads_problem.toStdString();
 	s.switching = switching;
+	s.mode = HostSystem::SwitchableMode();
 	if(capture)
 	{
 		s.encoder = capture->Encoder();

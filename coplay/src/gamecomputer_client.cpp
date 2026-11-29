@@ -250,6 +250,18 @@ void GameComputerClient::RequestKeyframe()
 	d->keyframe_wanted = true;
 }
 
+void GameComputerClient::SwitchMode(uint8_t mode)
+{
+	if(!d->running)
+		return;
+	std::vector<uint8_t> payload;
+	ByteWriter w(payload);
+	w.U8(mode);
+	// Three times: one is enough, the game computer switches once while it switches
+	for(int i = 0; i < 3; i++)
+		d->Send(GcPacket::ModeSwitch, payload);
+}
+
 uint32_t GameComputerClient::RttMs() const
 {
 	return d->rtt_ms;

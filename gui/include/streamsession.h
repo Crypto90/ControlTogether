@@ -315,6 +315,11 @@ class StreamSession : public QObject
 	Q_PROPERTY(QString gameComputerName READ GetGameComputerName CONSTANT)
 	/** coplay::GcSwitching: the game computer switches between Game Mode and Desktop Mode, the session stays. */
 	Q_PROPERTY(int gameComputerSwitching READ GetGameComputerSwitching NOTIFY GameComputerSwitchingChanged)
+	/**
+	 * coplay::GcMode: the mode the game computer is in, where this app may switch it to the other
+	 * one (SteamOS: gameComputerSwitchMode()); 0 where it cannot.
+	 */
+	Q_PROPERTY(int gameComputerMode READ GetGameComputerMode NOTIFY GameComputerSwitchingChanged)
 	Q_PROPERTY(QString pcSourceName READ GetPcSourceName CONSTANT)
 	/** What its picture is: "window", "screen", "device" (a capture card), ... (PcSource::Target). */
 	Q_PROPERTY(QString pcSourceKind READ GetPcSourceKind CONSTANT)
@@ -700,6 +705,10 @@ class StreamSession : public QObject
 		/** What the motors of each of its controllers did last, to pass on only changes. */
 		std::array<uint16_t, 4> gc_rumble{};
 		int gc_switching = 0;
+		int gc_mode = 0;
+		/** gameComputerSwitchMode() asked; whether the game computer has started switching since. */
+		bool gc_switch_asked = false;
+		bool gc_switch_seen = false;
 		QString gc_pads_note;
 		void GcStart();
 		void GcConnected(const std::shared_ptr<coplay::GameComputerClient> &client);
@@ -864,6 +873,9 @@ class StreamSession : public QObject
 		/** The game runs on a game computer (docs/game-computer.md), not on this one. */
 		bool IsGameComputer() const { return gc_remote; }
 		int GetGameComputerSwitching() const { return gc_switching; }
+		int GetGameComputerMode() const { return gc_mode; }
+		/** Asks the game computer to switch to its other mode (gameComputerMode): Game Mode or Desktop Mode. */
+		Q_INVOKABLE void gameComputerSwitchMode();
 		QString GetGameComputerName() const { return gc_name; }
 		QString GetGameComputerKind() const { return gc_kind; }
 		/** No console session: the room of a console that sleeps (StreamSessionConnectInfo::coplay_asleep). */

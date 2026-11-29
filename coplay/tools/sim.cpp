@@ -21,6 +21,7 @@
 #include <opus/opus.h>
 #endif
 
+#include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <chrono>
@@ -32,6 +33,7 @@
 #include <fstream>
 #include <map>
 #include <mutex>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -159,6 +161,8 @@ static void Usage()
 		"      --height N          the picture's height (default 1080)\n"
 		"      --seconds N         leave after N seconds (default 10)\n"
 		"      --dump FILE         write the received video stream to FILE\n"
+		"      --switch-mode S[,S] after S seconds, ask it to switch to its other mode (SteamOS: Game\n"
+		"                          Mode / Desktop Mode), as the app's Desktop Mode / Game Mode button\n"
 		"\n"
 		"coplay-sim stun [server[:port] ...]\n"
 		"    Asks STUN servers under which address this machine is seen from the internet,\n"
@@ -1780,11 +1784,24 @@ static int RunGameComputer(int argc, char **argv)
 		ended = true;
 	};
 	// Switching between Game Mode and Desktop Mode: what the app shows meanwhile, and what it shares after
-	std::atomic<int> switching{0};
+	std::atomic<int> switching{0}, mode{w.status.mode};
 	cb.on_status = [&](const coplay::GcStatus &st) {
-		if(st.switching != switching.exchange(st.switching))
-			std::printf("Status: switching %d, sharing \"%s\" at %ux%u\n", st.switching, st.title.c_str(), st.width, st.height);
+		const bool mode_changed = st.mode != mode.exchange(st.mode);
+		if(st.switching != switching.exchange(st.switching) || mode_changed)
+			std::printf("Status: switching %d, mode %d, sharing \"%s\" at %ux%u\n", st.switching, st.mode, st.title.c_str(),
+				st.width, st.height);
 	};
+	// When to ask for the other mode, as the app's button does
+	std::vector<int> switch_at;
+	if(opts.count("--switch-mode"))
+	{
+		std::stringstream list(opts["--switch-mode"]);
+		std::string item;
+		while(std::getline(list, item, ','))
+			switch_at.push_back(std::atoi(item.c_str()));
+	}
+	std::printf("Mode: %d (%s)\n", w.status.mode, w.status.mode == coplay::kGcModeGame ? "Game Mode, can switch"
+		: w.status.mode == coplay::kGcModeDesktop ? "Desktop Mode, can switch" : "cannot switch");
 	client.Start(cb);
 	uint64_t last_frames = 0, last_bytes = 0;
 	for(int s = 1; s <= seconds && !ended && !g_quit; s++)
@@ -1799,6 +1816,18 @@ static int RunGameComputer(int argc, char **argv)
 				if(tick < 2)
 					pads[static_cast<size_t>(s - 1) % pads.size()].buttons = coplay::kButtonCross;
 				client.SetPads(pads);
+			}
+		}
+		if(std::find(switch_at.begin(), switch_at.end(), s) != switch_at.end())
+		{
+			const int now_in = mode;
+			if(now_in == coplay::kGcModeNone)
+				std::printf("Cannot switch modes there\n");
+			else
+			{
+				const uint8_t to = now_in == coplay::kGcModeGame ? coplay::kGcModeDesktop : coplay::kGcModeGame;
+				std::printf("Asking for %s\n", to == coplay::kGcModeDesktop ? "Desktop Mode" : "Game Mode");
+				client.SwitchMode(to);
 			}
 		}
 		const uint64_t f = frames, b = bytes;
