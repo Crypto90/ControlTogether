@@ -240,6 +240,8 @@ class QmlSettings : public QObject
     Q_PROPERTY(int coplayMusicVolume READ coplayMusicVolume WRITE setCoplayMusicVolume NOTIFY coplayChanged)
     Q_PROPERTY(bool coplayMusicMuted READ coplayMusicMuted WRITE setCoplayMusicMuted NOTIFY coplayChanged)
     Q_PROPERTY(bool coplayMusicDuck READ coplayMusicDuck WRITE setCoplayMusicDuck NOTIFY coplayChanged)
+    /** Friends may switch a SteamOS game computer between Game Mode and Desktop Mode (off at first). */
+    Q_PROPERTY(bool coplayGuestsSwitchModes READ coplayGuestsSwitchModes WRITE setCoplayGuestsSwitchModes NOTIFY coplayChanged)
     Q_PROPERTY(bool coplayMusicInStreams READ coplayMusicInStreams WRITE setCoplayMusicInStreams NOTIFY coplayChanged)
     Q_PROPERTY(QString coplayCameraDevice READ coplayCameraDevice WRITE setCoplayCameraDevice NOTIFY coplayChanged)
     Q_PROPERTY(int coplayCameraQuality READ coplayCameraQuality WRITE setCoplayCameraQuality NOTIFY coplayChanged)
@@ -983,6 +985,8 @@ public:
     void setCoplayMusicMuted(bool on);
     bool coplayMusicDuck() const;
     void setCoplayMusicDuck(bool on);
+    bool coplayGuestsSwitchModes() const;
+    void setCoplayGuestsSwitchModes(bool on);
     bool coplayMusicInStreams() const;
     void setCoplayMusicInStreams(bool on);
     QString coplayCameraDevice() const;

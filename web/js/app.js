@@ -1869,6 +1869,7 @@ function syncConnect() {
     talk: isTalk(stream),
     asleep: !!stream && !!stream.asleep,
     waking: wakeAsked,
+    switching: !!stream && !!stream.gcSwitching,
     picture: hasPicture(),
     pictureSeen,
   });
@@ -2376,6 +2377,42 @@ function showLobby(on) {
   hud.root.classList.toggle('under-lobby', on);
 }
 
+/**
+ * The host's game computer (SteamOS): the dock's Desktop Mode / Game Mode where the host lets
+ * friends switch it, as in the app. While it switches, the connecting screen says so (syncConnect).
+ */
+let gcAsked = 0;
+function syncGcMode(s) {
+  const st = s.stream || {};
+  menu.setGcMode(st.gcMode || 0, st.gcSwitching || 0);
+  // It started switching: what this player asked for happens
+  if (gcAsked && (st.gcSwitching === 1 || st.gcSwitching === 2)) gcAsked = 0;
+}
+
+/** The dock's Desktop Mode / Game Mode: asked first, with the app's words. */
+function askGcMode() {
+  const st = lastState && lastState.stream;
+  if (!session || !st || !st.gcMode) return;
+  const toDesktop = st.gcMode === 1;
+  menu.close();
+  padKeys.settle();
+  ask(toDesktop ? 'Switch the game computer to Desktop Mode?' : 'Switch the game computer to Game Mode?',
+    toDesktop
+      ? 'Steam closes on the game computer, and with it the game that runs there. You stay connected: the desktop comes in a few seconds.\n\nThe first time, somebody at the game computer chooses on its screen what to share; it remembers it after that.'
+      : 'The desktop closes on the game computer, with the programs open there, and Steam starts in Game Mode. You stay connected: the game screen comes in a few seconds.',
+    { kicker: 'The game computer', yes: toDesktop ? 'Switch to Desktop Mode' : 'Switch to Game Mode' }).then((yes) => {
+    if (!yes || !session) return;
+    session.requestModeSwitch(toDesktop ? 2 : 1);
+    const asked = Date.now();
+    gcAsked = asked;
+    setTimeout(() => {
+      if (gcAsked !== asked) return;
+      gcAsked = 0;
+      notice('The game computer did not switch modes.');
+    }, 10000);
+  });
+}
+
 /** The console sleeps and the room stays: who may, wakes it (the connecting screen says so). */
 let wakeAsked = false;
 function showAsleep(s) {
@@ -2463,6 +2500,7 @@ function onState(s) {
   lastState = s;
   updateKeyMouse(s);
   showAsleep(s);
+  syncGcMode(s);
   if (player) player.setCodec(s.stream.codec);
   sound.setGameFormat(s.audio);
   // One's own voice never lowers the music
@@ -3311,6 +3349,7 @@ function start() {
     },
     onCam: () => (camera.on ? stopCamera() : startCamera()),
     onWake: wakeConsole,
+    onGcMode: askGcMode,
     onLobby: () => {
       lobbyOn = !lobbyOn;
       if (lastState) showAsleep(lastState);

@@ -528,6 +528,9 @@ class Settings : public QObject
 		void SetCoPlayMusicMuted(bool on)		{ settings.setValue("coplay/music_muted", on); }
 		/** The music goes down while somebody else talks. */
 		bool GetCoPlayMusicDuck() const			{ return settings.value("coplay/music_duck", true).toBool(); }
+		/** Friends in the room may switch a SteamOS game computer between Game Mode and Desktop Mode. */
+		bool GetCoPlayGuestsSwitchModes() const	{ return settings.value("coplay/guests_switch_modes", false).toBool(); }
+		void SetCoPlayGuestsSwitchModes(bool on)	{ settings.setValue("coplay/guests_switch_modes", on); }
 		void SetCoPlayMusicDuck(bool on)		{ settings.setValue("coplay/music_duck", on); }
 		/** Hosting: the music we share may go into live streams, ours and the players'. Off: most music may not be streamed. */
 		bool GetCoPlayMusicInStreams() const	{ return settings.value("coplay/music_in_streams", false).toBool(); }

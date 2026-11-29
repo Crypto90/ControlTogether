@@ -215,6 +215,7 @@ class SdeckHapticsWorker;
 		bool coplay_music_muted = false;
 		bool coplay_music_duck = true;
 		bool coplay_music_in_streams = false;
+		bool coplay_guests_switch_modes = false;
 		QString coplay_camera_device;
 		int coplay_camera_quality = 1;
 		bool coplay_camera_on_start = false;
@@ -320,6 +321,11 @@ class StreamSession : public QObject
 	 * one (SteamOS: gameComputerSwitchMode()); 0 where it cannot.
 	 */
 	Q_PROPERTY(int gameComputerMode READ GetGameComputerMode NOTIFY GameComputerSwitchingChanged)
+	/**
+	 * The host of a game computer's room: friends may switch it between Game Mode and Desktop Mode
+	 * too (a guest then has gameComputerMode). Set with the setting coplayGuestsSwitchModes.
+	 */
+	Q_PROPERTY(bool coplayGuestsSwitchModes READ GetCoPlayGuestsSwitchModes WRITE SetCoPlayGuestsSwitchModes NOTIFY GameComputerSwitchingChanged)
 	Q_PROPERTY(QString pcSourceName READ GetPcSourceName CONSTANT)
 	/** What its picture is: "window", "screen", "device" (a capture card), ... (PcSource::Target). */
 	Q_PROPERTY(QString pcSourceKind READ GetPcSourceKind CONSTANT)
@@ -706,6 +712,16 @@ class StreamSession : public QObject
 		std::array<uint16_t, 4> gc_rumble{};
 		int gc_switching = 0;
 		int gc_mode = 0;
+		/** The room's StreamInfo with the game computer's switching and whether guests may switch it. */
+		void GcSyncRoomModes();
+		/** A guest asks the host to switch its game computer (a coplay::GcMode). */
+		void CoPlayRequestModeSwitch(uint8_t mode);
+		/** A guest: the host's game computer, as the room says (StreamInfo::gc_switching, gc_mode_for_guests). */
+		void GcRoomModes(int switching, int mode_for_guests);
+		/** The host: a friend asks to switch the game computer (where coplay_guests_switch_modes lets them). */
+		void GcGuestSwitchesMode(const QString &who, uint8_t mode);
+		/** The host lets friends switch the game computer between Game Mode and Desktop Mode. */
+		bool gc_guests_switch_modes = false;
 		/** gameComputerSwitchMode() asked; whether the game computer has started switching since. */
 		bool gc_switch_asked = false;
 		bool gc_switch_seen = false;
@@ -874,6 +890,8 @@ class StreamSession : public QObject
 		bool IsGameComputer() const { return gc_remote; }
 		int GetGameComputerSwitching() const { return gc_switching; }
 		int GetGameComputerMode() const { return gc_mode; }
+		bool GetCoPlayGuestsSwitchModes() const { return gc_guests_switch_modes; }
+		void SetCoPlayGuestsSwitchModes(bool on);
 		/** Asks the game computer to switch to its other mode (gameComputerMode): Game Mode or Desktop Mode. */
 		Q_INVOKABLE void gameComputerSwitchMode();
 		QString GetGameComputerName() const { return gc_name; }

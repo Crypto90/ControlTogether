@@ -237,6 +237,11 @@ struct HostCallbacks
 	std::function<void(const KeyMouseUpdate &)> on_key_mouse;
 	/** A guest asks to wake the sleeping console (StreamInfo::console_asleep, guests_may_wake). */
 	std::function<void(uint8_t slot, const std::string &name)> on_wake_requested;
+	/**
+	 * A guest asks to switch the game computer to Game Mode or Desktop Mode (a GcMode), where
+	 * StreamInfo::gc_mode_for_guests lets guests do it.
+	 */
+	std::function<void(uint8_t slot, const std::string &name, uint8_t mode)> on_mode_switch_requested;
 	/** Somebody knocked, or stopped waiting; see Host::Pending(). */
 	std::function<void()> on_pending_changed;
 	/**
@@ -620,6 +625,9 @@ class Host
 			/** A guest asked to wake the console: its slot and name. */
 			bool wake_requested = false;
 			uint8_t wake_slot = 0;
+			uint8_t mode_switch = 0; // a guest's ModeSwitchUp: the GcMode asked for
+			uint8_t mode_switch_slot = 0;
+			std::string mode_switch_name;
 			std::string wake_name;
 			uint8_t sleep_slot = 0;
 			std::string sleep_name;

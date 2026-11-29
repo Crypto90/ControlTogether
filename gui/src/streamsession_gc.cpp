@@ -158,16 +158,71 @@ void StreamSession::GcStart()
 void StreamSession::gameComputerSwitchMode()
 {
 	// Not while it switches; but while its desktop waits for a choice on its screen, back to Game Mode
-	if(!gc_client || gc_mode == coplay::kGcModeNone || gc_switch_asked
+	const bool guest = IsCoPlayGuest();
+	if((!gc_client && !guest) || gc_mode == coplay::kGcModeNone || gc_switch_asked
 		|| (gc_switching && gc_switching != coplay::kGcSwitchingWaitsForChoice))
 		return;
 	const uint8_t to = gc_mode == coplay::kGcModeGame ? coplay::kGcModeDesktop : coplay::kGcModeGame;
-	CHIAKI_LOGI(GetChiakiLog(), "Game computer: asking %s to switch to %s", qPrintable(gc_name),
+	CHIAKI_LOGI(GetChiakiLog(), "Game computer: asking %s to switch to %s", guest ? "the host" : qPrintable(gc_name),
 		to == coplay::kGcModeDesktop ? "Desktop Mode" : "Game Mode");
-	gc_client->SwitchMode(to);
+	// A friend asks the host, whose app asks its game computer
+	if(guest)
+		CoPlayRequestModeSwitch(to);
+	else
+		gc_client->SwitchMode(to);
 	gc_switch_asked = true;
 	gc_switch_seen = false;
 	// It starts switching within a moment (its status says so); else it said no, or never heard
+	QTimer::singleShot(guest ? 10000 : 8000, this, [this, guest]() {
+		if(!gc_switch_asked)
+			return;
+		gc_switch_asked = false;
+		if(gc_switch_seen)
+			return;
+		if(guest)
+			emit CoPlayNotice(tr("The game computer did not switch modes."));
+		else if(gc_client)
+			emit CoPlayNotice(tr("%1 did not switch modes. Its log there says why (journalctl --user -u psrpt-host).").arg(gc_name));
+	});
+}
+
+void StreamSession::SetCoPlayGuestsSwitchModes(bool on)
+{
+	if(gc_guests_switch_modes == on)
+		return;
+	gc_guests_switch_modes = on;
+	emit GameComputerSwitchingChanged();
+	GcSyncRoomModes();
+}
+
+void StreamSession::GcRoomModes(int switching, int mode_for_guests)
+{
+	if(gc_switch_asked && (switching == coplay::kGcSwitchingToDesktop || switching == coplay::kGcSwitchingToGameMode))
+		gc_switch_seen = true;
+	if(switching != gc_switching)
+		CHIAKI_LOGI(GetChiakiLog(), switching ? "The host's game computer switches modes (%d), the room stays"
+			: "The host's game computer is back after switching modes", switching);
+	gc_switching = switching;
+	gc_mode = mode_for_guests;
+	emit GameComputerSwitchingChanged();
+}
+
+void StreamSession::GcGuestSwitchesMode(const QString &who, uint8_t mode)
+{
+	// As the host's own button: only where the host lets friends, and not while it goes from one
+	// mode to the other; from the desktop's question on its screen, back to Game Mode
+	if(!gc_guests_switch_modes || !gc_client || gc_mode == coplay::kGcModeNone || gc_switch_asked)
+		return;
+	const bool waits = gc_switching == coplay::kGcSwitchingWaitsForChoice;
+	if((gc_switching && !waits) || (!waits && mode == gc_mode) || (waits && mode != coplay::kGcModeGame))
+		return;
+	CHIAKI_LOGI(GetChiakiLog(), "Game computer: %s switches %s to %s", qPrintable(who), qPrintable(gc_name),
+		mode == coplay::kGcModeDesktop ? "Desktop Mode" : "Game Mode");
+	emit CoPlayNotice(mode == coplay::kGcModeDesktop ? tr("%1 switches %2 to Desktop Mode.").arg(who, gc_name)
+		: tr("%1 switches %2 to Game Mode.").arg(who, gc_name));
+	gc_client->SwitchMode(mode);
+	gc_switch_asked = true;
+	gc_switch_seen = false;
 	QTimer::singleShot(8000, this, [this]() {
 		if(!gc_switch_asked)
 			return;
@@ -186,6 +241,7 @@ void StreamSession::GcConnected(const std::shared_ptr<coplay::GameComputerClient
 		gc_mode = client->Welcome().status.mode;
 		emit GameComputerSwitchingChanged();
 	}
+	GcSyncRoomModes();
 	const coplay::GcWelcome &w = client->Welcome();
 	CHIAKI_LOGI(GetChiakiLog(), "Game computer: %s shares %s, %ux%u at %u fps (%s), %u controller(s)",
 		qPrintable(gc_name), w.status.title.c_str(), w.status.width, w.status.height, w.status.fps,
@@ -337,6 +393,7 @@ void StreamSession::GcOnStatus(const coplay::GcStatus &status)
 		gc_switching = status.switching;
 		gc_mode = status.mode;
 		emit GameComputerSwitchingChanged();
+		GcSyncRoomModes();
 	}
 	// The game it runs, for the room and the others
 	const QString game = QString::fromStdString(status.game);

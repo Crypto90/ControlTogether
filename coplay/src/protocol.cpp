@@ -125,6 +125,29 @@ bool ReadPadState(ByteReader &r, PadState &s)
 	return true;
 }
 
+/**
+ * A game computer's modes in three bits (StreamInfo::gc_switching, gc_mode_for_guests): 0 nothing;
+ * 1 to the desktop, 2 to Game Mode, 3 its desktop asks on its screen; guests may switch it and it
+ * is 4 in Game Mode, 5 in Desktop Mode, 6 its desktop asks on its screen (back to Game Mode). While
+ * it goes from one mode to the other, guests switch nothing.
+ */
+static uint8_t GcModeBits(const StreamInfo &s)
+{
+	if(s.gc_switching == 1 || s.gc_switching == 2)
+		return s.gc_switching;
+	if(s.gc_switching == 3)
+		return s.gc_mode_for_guests ? 6 : 3;
+	return s.gc_mode_for_guests == 1 ? 4 : s.gc_mode_for_guests == 2 ? 5 : 0;
+}
+
+static void ReadGcModeBits(uint8_t bits, StreamInfo &s)
+{
+	static const uint8_t switching[8] = { 0, 1, 2, 3, 0, 0, 3, 0 };
+	static const uint8_t may[8] = { 0, 0, 0, 0, 1, 2, 2, 0 };
+	s.gc_switching = switching[bits & 7];
+	s.gc_mode_for_guests = may[bits & 7];
+}
+
 static void WriteStreamInfo(ByteWriter &w, const StreamInfo &s)
 {
 	w.U8(static_cast<uint8_t>(s.codec));
@@ -132,7 +155,7 @@ static void WriteStreamInfo(ByteWriter &w, const StreamInfo &s)
 	w.U16(s.height);
 	w.U8(s.fps);
 	w.U8(static_cast<uint8_t>((s.ps5 ? 1 : 0) | (s.dualsense ? 2 : 0) | ((static_cast<uint8_t>(s.source) & 3) << 2)
-		| (s.console_asleep ? 0x10 : 0)));
+		| (s.console_asleep ? 0x10 : 0) | (GcModeBits(s) << 5)));
 }
 
 static bool ReadStreamInfo(ByteReader &r, StreamInfo &s)
@@ -145,6 +168,7 @@ static bool ReadStreamInfo(ByteReader &r, StreamInfo &s)
 	s.ps5 = (flags & 1) != 0;
 	s.dualsense = (flags & 2) != 0;
 	s.console_asleep = (flags & 0x10) != 0;
+	ReadGcModeBits(static_cast<uint8_t>(flags >> 5), s);
 	uint8_t source = (flags >> 2) & 3;
 	if(!r.ok() || codec > static_cast<uint8_t>(VideoCodec::H265Hdr) || source > static_cast<uint8_t>(GameSource::XboxApp))
 		return false;

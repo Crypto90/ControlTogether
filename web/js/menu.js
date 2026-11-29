@@ -81,6 +81,7 @@ const ICONS = {
   minus: [3, '<path d="M5 12h14"/>'],
   plus: [3, '<path d="M12 5v14M5 12h14"/>'],
   layers: [2, '<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>'],
+  monitor: [2, '<rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>'],
   sliders: [2, '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>'],
   'chevron-down': [2.4, '<path d="m6 9 6 6 6-6"/>'],
   check: [3.2, '<path d="M20 6 9 17l-5-5"/>'],
@@ -488,7 +489,11 @@ export class StreamMenu {
     // This player's controller out of the game and off everybody's display, and back, as in the app
     this.controllerOffButton = this.dockButton({ icon: 'gamepad', text: 'Disconnect controller', onClick: () => h.onControllerOff() });
     this.controllerOffButton.hidden = true;
-    this.moreGroup.append(this.controllerOffButton, this.aimButton, this.fullButton, this.statsButton);
+    // The host's SteamOS game computer to Desktop Mode and back to Game Mode, where the host lets
+    // friends (the app's dock button of the same words)
+    this.gcModeButton = this.dockButton({ icon: 'monitor', text: 'Desktop Mode', onClick: () => h.onGcMode() });
+    this.gcModeButton.hidden = true;
+    this.moreGroup.append(this.gcModeButton, this.controllerOffButton, this.aimButton, this.fullButton, this.statsButton);
 
     // Thin upright lines between the parts, while the dock is on one line
     this.lines = [el('div', 'mline'), el('div', 'mline'), el('div', 'mline')];
@@ -1436,6 +1441,31 @@ export class StreamMenu {
     b.musicOn = !!on;
     b.musicText.textContent = on ? 'Music on' : 'Music off';
     b.setAttribute('aria-label', on ? "Switch the room's music off" : "Switch the room's music on");
+    if (was !== shown) this.recoverSoon();
+  }
+
+  /**
+   * The dock's Desktop Mode / Game Mode: the host's game computer, where the host lets friends switch it.
+   * @param {number} mode 1 it is in Game Mode, 2 in Desktop Mode, 0 not for this player
+   * @param {number} switching it goes from one mode to the other (1, 2), or its desktop asks (3)
+   */
+  setGcMode(mode, switching) {
+    const b = this.gcModeButton;
+    const was = !b.hidden;
+    const shown = mode === 1 || mode === 2;
+    b.hidden = !shown;
+    if (shown) {
+      const text = mode === 1 ? 'Desktop Mode' : 'Game Mode';
+      if (b.gcMode !== mode) {
+        b.label = el('span', 'mdbtn-text', text);
+        b.replaceChildren(icon(mode === 1 ? 'monitor' : 'gamepad', 15), b.label);
+        b.gcMode = mode;
+      }
+      b.setAttribute('aria-label', mode === 1 ? 'Switch the game computer to Desktop Mode' : 'Switch the game computer to Game Mode');
+      b.title = b.getAttribute('aria-label');
+      // Not while it goes from one mode to the other; from its desktop's question, back to Game Mode
+      b.disabled = switching === 1 || switching === 2;
+    }
     if (was !== shown) this.recoverSoon();
   }
 

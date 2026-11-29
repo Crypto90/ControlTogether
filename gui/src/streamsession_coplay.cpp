@@ -113,6 +113,9 @@ struct CoPlayState
 	std::atomic<bool> console_asleep{false};
 	/** The host shares no game: the players only talk. */
 	std::atomic<bool> talk_only{false};
+	/** A guest: the host's game computer switches modes, and whether guests may (StreamInfo::gc_…). */
+	std::atomic<int> room_gc_switching{0};
+	std::atomic<int> room_gc_mode{0};
 	std::atomic<bool> may_wake{false};
 	bool wake_asked = false;
 	/** The host lets this guest use mouse and keyboard; and whether it does now. */
@@ -537,6 +540,7 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 	coplay->music_muted = connect_info.coplay_music_muted;
 	coplay->music_duck = connect_info.coplay_music_duck;
 	coplay->music_in_streams = connect_info.coplay_music_in_streams;
+	gc_guests_switch_modes = connect_info.coplay_guests_switch_modes;
 	coplay->music_player = std::make_unique<RoomMusicPlayer>(GetChiakiLog());
 	coplay->music_player->SetVolume(coplay->music_volume);
 
@@ -551,6 +555,10 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 		const coplay::StreamInfo &stream = coplay->client->Welcome().stream;
 		coplay->talk_only = stream.TalkOnly();
 		coplay->console_asleep = stream.console_asleep;
+		coplay->room_gc_switching = stream.gc_switching;
+		coplay->room_gc_mode = stream.gc_mode_for_guests;
+		gc_switching = stream.gc_switching;
+		gc_mode = stream.gc_mode_for_guests;
 		return;
 	}
 	if(!connect_info.coplay_host_enabled)
@@ -656,6 +664,11 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 	callbacks.on_wake_requested = [this](uint8_t, const std::string &name) {
 		const QString who = QString::fromStdString(name);
 		QMetaObject::invokeMethod(this, [this, who] { emit CoPlayWakeRequested(who); }, Qt::QueuedConnection);
+	};
+	// A friend switches the game computer between Game Mode and Desktop Mode, where the host lets them
+	callbacks.on_mode_switch_requested = [this](uint8_t, const std::string &name, uint8_t mode) {
+		const QString who = QString::fromStdString(name);
+		QMetaObject::invokeMethod(this, [this, who, mode] { GcGuestSwitchesMode(who, mode); }, Qt::QueuedConnection);
 	};
 	// A friend in a web browser whose connection cannot carry the picture as it is sent: the
 	// host is the only one who can change that, so the host is told, once
@@ -768,6 +781,8 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 	}
 	coplay->host->SetStreamInfo(info);
 	coplay->console_stream = info;
+	// A game computer already playing: its modes for the room
+	GcSyncRoomModes();
 	// A console on a capture card: the guests get the card's picture and sound (CoPlayStartCard)
 	if(!pc_source && !asleep_room)
 		coplay->card_target = connect_info.coplay_card;
@@ -2932,6 +2947,14 @@ void StreamSession::CoPlayStartGuest()
 		// Or shares no game at all
 		if(coplay->talk_only.exchange(s.stream.TalkOnly()) != s.stream.TalkOnly())
 			QMetaObject::invokeMethod(this, [this] { emit CoPlayChanged(); }, Qt::QueuedConnection);
+		// Its game computer switches between Game Mode and Desktop Mode, or the host lets guests switch it
+		{
+			const int gc_s = s.stream.gc_switching, gc_m = s.stream.gc_mode_for_guests;
+			const bool switching_changed = coplay->room_gc_switching.exchange(gc_s) != gc_s;
+			const bool mode_changed = coplay->room_gc_mode.exchange(gc_m) != gc_m;
+			if(switching_changed || mode_changed)
+				QMetaObject::invokeMethod(this, [this, gc_s, gc_m] { GcRoomModes(gc_s, gc_m); }, Qt::QueuedConnection);
+		}
 
 		coplay->participants = s.participants;
 		// Who plays: the clock counts down from now
@@ -4107,4 +4130,25 @@ void StreamSession::CoPlaySyncMusic()
 	if(now != want)
 		coplay->client->SetWant(now);
 	emit CoPlayMusicChanged();
+}
+
+// ------------------------------------------------------------------ a game computer's modes in the room
+
+void StreamSession::GcSyncRoomModes()
+{
+	if(!coplay || !coplay->host || !gc_client)
+		return;
+	coplay::StreamInfo info = coplay->console_stream;
+	info.gc_switching = static_cast<uint8_t>(gc_switching);
+	info.gc_mode_for_guests = gc_guests_switch_modes ? static_cast<uint8_t>(gc_mode) : 0;
+	if(info == coplay->console_stream)
+		return;
+	coplay->console_stream = info;
+	coplay->host->SetStreamInfo(info);
+}
+
+void StreamSession::CoPlayRequestModeSwitch(uint8_t mode)
+{
+	if(coplay && coplay->client)
+		coplay->client->RequestModeSwitch(mode);
 }

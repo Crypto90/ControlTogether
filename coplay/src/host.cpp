@@ -322,6 +322,8 @@ void Host::Fire(Deferred &d)
 		callbacks.on_sleep_requested(d.sleep_slot, d.sleep_name);
 	if(d.wake_requested && callbacks.on_wake_requested)
 		callbacks.on_wake_requested(d.wake_slot, d.wake_name);
+	if(d.mode_switch && callbacks.on_mode_switch_requested)
+		callbacks.on_mode_switch_requested(d.mode_switch_slot, d.mode_switch_name, d.mode_switch);
 	if(d.chat_marks_changed && callbacks.on_chat_marks)
 		callbacks.on_chat_marks();
 	if(callbacks.on_guest_behind)
@@ -867,6 +869,20 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 			if(mixer.Mode() == MixMode::EachOwn && state != mixer.Raw(g.slot, now_ms))
 				d.input_changed = true;
 			mixer.SetSource(g.slot, state, now_ms);
+			break;
+		}
+		case PacketType::ModeSwitchUp: {
+			// Only where the host lets guests switch the game computer, and not while it goes from
+			// one mode to the other (as the guests are told: WriteStreamInfo); asked a few times
+			const uint8_t mode = r.U8();
+			const bool going = stream.gc_switching == 1 || stream.gc_switching == 2;
+			if(r.ok() && (mode == 1 || mode == 2) && stream.gc_mode_for_guests != 0 && !going && g.confirmed
+				&& !d.mode_switch)
+			{
+				d.mode_switch = mode;
+				d.mode_switch_slot = g.slot;
+				d.mode_switch_name = g.name;
+			}
 			break;
 		}
 		case PacketType::WakeUp: {

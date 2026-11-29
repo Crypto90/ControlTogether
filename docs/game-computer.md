@@ -206,9 +206,11 @@ One app plays on a game computer at a time. While it is busy its card says who p
 A Steam Deck, a Steam Machine or another computer with SteamOS (and systems like it with
 `steamos-session-select`, such as Bazzite) can switch between Game Mode and Desktop Mode
 while an app plays on it, at the game computer or from the app: the stream menu has
-**Desktop Mode** in Game Mode and **Game Mode** on the desktop, for the app that plays (not
-for the friends in its room). It asks first: switching to the desktop closes Steam and the
-game that runs. The game computer switches as Steam's own menu does (`steamosctl
+**Desktop Mode** in Game Mode and **Game Mode** on the desktop, for the app that plays. Friends
+in its room get the same button, in the app and in a web browser, once the host switches on
+**Game Mode and Desktop Mode for guests** under Who controls in the room panel (off at first;
+the host always may). It asks first: switching to the desktop closes Steam and the game that
+runs. While it switches, the friends see the same switching screen as the host. The game computer switches as Steam's own menu does (`steamosctl
 switch-to-desktop-mode` / `switch-to-game-mode`, or `steamos-session-select plasma` /
 `gamescope` on older SteamOS).
 

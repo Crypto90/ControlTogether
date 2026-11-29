@@ -441,6 +441,12 @@ export class Session {
     this.send(P.inputFrame(this.inputSeq, this.pad));
   }
 
+  /** Asks the host to switch its game computer (1 Game Mode, 2 Desktop Mode); it acts on the first that arrives. */
+  requestModeSwitch(mode) {
+    if (!this.connected) return;
+    for (let i = 0; i < 3; i++) this.send(P.modeSwitchFrame(mode));
+  }
+
   /** Asks the host to wake its sleeping console; it acts on the first that arrives. */
   requestWake() {
     if (!this.connected) return;

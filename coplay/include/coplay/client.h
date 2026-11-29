@@ -168,6 +168,11 @@ class Client
 		void SetKeyMouse(const KeyMouseState &state);
 		/** Asks the host to wake its sleeping console (only a host that lets this player does it). */
 		void RequestWake();
+		/**
+		 * Asks the host to switch its game computer to Game Mode or Desktop Mode (a GcMode); only a
+		 * host whose StreamInfo::gc_mode_for_guests lets guests do it.
+		 */
+		void RequestModeSwitch(uint8_t mode);
 		/** Changes which streams the host sends, for example to switch to controller-only. */
 		void SetWant(uint8_t want);
 		uint8_t Want() const { return want; }

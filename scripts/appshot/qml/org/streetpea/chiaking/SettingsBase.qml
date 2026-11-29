@@ -180,6 +180,7 @@ QtObject {
     property int coplayMusicVolume: 0
     property bool coplayMusicMuted: false
     property bool coplayMusicDuck: false
+    property bool coplayGuestsSwitchModes: false
     property bool coplayMusicInStreams: false
     property string coplayCameraDevice: ""
     property int coplayCameraQuality: 0

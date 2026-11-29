@@ -287,7 +287,7 @@ Item {
      * A game computer switches between Game Mode and Desktop Mode (coplay::GcSwitching), the session
      * stays: the connecting screen is up until the picture is back.
      */
-    readonly property int gcSwitching: !!Chiaki.session && Chiaki.session.gameComputer ? Chiaki.session.gameComputerSwitching : 0
+    readonly property int gcSwitching: !!Chiaki.session ? Chiaki.session.gameComputerSwitching : 0
     readonly property string gcName: !!Chiaki.session && Chiaki.session.gameComputerName ? Chiaki.session.gameComputerName
                                                                                           : qsTr("The game computer")
 
@@ -547,10 +547,10 @@ Item {
             onCloseRequested: menuController.close()
             onGameComputerModeRequested: {
                 const session = Chiaki.session;
-                if (!session || !session.gameComputer)
+                if (!session || session.gameComputerMode === 0)
                     return;
                 const toDesktop = session.gameComputerMode === 1;
-                const there = view.gcName;
+                const there = session.gameComputerName ? session.gameComputerName : qsTr("the game computer");
                 root.showConfirmDialog(toDesktop ? qsTr("Switch %1 to Desktop Mode?").arg(there) : qsTr("Switch %1 to Game Mode?").arg(there),
                     toDesktop
                         ? qsTr("Steam closes on %1, and with it the game that runs there. You stay connected: the desktop comes in a few seconds.\n\nThe first time, somebody at %1 chooses on its screen what to share; it remembers it after that.").arg(there)

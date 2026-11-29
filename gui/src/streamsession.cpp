@@ -418,6 +418,7 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 	this->coplay_music_muted = settings->GetCoPlayMusicMuted();
 	this->coplay_music_duck = settings->GetCoPlayMusicDuck();
 	this->coplay_music_in_streams = settings->GetCoPlayMusicInStreams();
+	this->coplay_guests_switch_modes = settings->GetCoPlayGuestsSwitchModes();
 	this->coplay_camera_device = settings->GetCoPlayCameraDevice();
 	this->coplay_camera_quality = settings->GetCoPlayCameraQuality();
 	this->coplay_camera_on_start = settings->GetCoPlayCameraOnStart();

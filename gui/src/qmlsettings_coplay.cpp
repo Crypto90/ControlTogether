@@ -1584,6 +1584,17 @@ void QmlSettings::setCoplayMusicDuck(bool on)
     emit coplayMusicChanged();
 }
 
+bool QmlSettings::coplayGuestsSwitchModes() const
+{
+    return settings->GetCoPlayGuestsSwitchModes();
+}
+
+void QmlSettings::setCoplayGuestsSwitchModes(bool on)
+{
+    settings->SetCoPlayGuestsSwitchModes(on);
+    emit coplayChanged();
+}
+
 bool QmlSettings::coplayMusicInStreams() const
 {
     return settings->GetCoPlayMusicInStreams();

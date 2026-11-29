@@ -385,6 +385,22 @@ ColumnLayout {
         onToggled: who.choose("guestSystemButtons", checked)
     }
 
+    // The host of a SteamOS game computer: friends switch it between Game Mode and Desktop Mode too
+    // (the stream menu's Desktop Mode / Game Mode); the host always may
+    C.ToggleRow {
+        visible: who.hosting && !!who.session && who.session.gameComputer && who.session.gameComputerMode > 0
+        iconName: "monitor"
+        title: qsTr("Game Mode and Desktop Mode for guests")
+        subtitle: qsTr("Off: only you switch %1 between them").arg(
+                      !!who.session && who.session.gameComputerName ? who.session.gameComputerName : qsTr("the game computer"))
+        checked: !!who.session && who.session.coplayGuestsSwitchModes
+        onToggled: {
+            Chiaki.settings.coplayGuestsSwitchModes = checked;
+            if (who.session)
+                who.session.coplayGuestsSwitchModes = checked;
+        }
+    }
+
     // ---------------------------------------------------------------- a guest: whose turn, and handing on
     ColumnLayout {
         Layout.fillWidth: true

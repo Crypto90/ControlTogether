@@ -35,6 +35,8 @@ export const PT = {
   ControlUp: 0x1d,
   /** Which picture this guest wants (pictureUpFrame). Hosts before 0.8.0 ignore it. */
   PictureUp: 0x1e,
+  /** guest -> host: switch the host's game computer to Game Mode (1) or Desktop Mode (2), where the host lets guests (from 0.9.7). */
+  ModeSwitchUp: 0x1f,
   Video: 0x20,
   Audio: 0x21,
   Haptics: 0x22,
@@ -116,6 +118,29 @@ export const PARTICIPANT_MAY_WAKE = 1 << 5;
 export const PARTICIPANT_WEB = 1 << 6;
 /** Supports the project: the host checked the player's supporter key. A heart. */
 export const PARTICIPANT_SUPPORTER = 1 << 7;
+
+/** Asks the host to switch its game computer to Game Mode (1) or Desktop Mode (2). */
+export function modeSwitchFrame(mode) {
+  const w = new Writer(2);
+  w.u8(PT.ModeSwitchUp);
+  w.u8(mode);
+  return w.done();
+}
+
+/**
+ * A game computer's modes in the stream info's last three flag bits (from 0.9.7, as
+ * coplay/src/protocol.cpp GcModeBits): which way it switches (1 to the desktop, 2 to Game Mode,
+ * 3 its desktop asks on its own screen what to share), and where the host lets guests switch it,
+ * the mode it is in (1 Game Mode, 2 Desktop Mode).
+ */
+const GC_SWITCHING = [0, 1, 2, 3, 0, 0, 3, 0];
+const GC_MODE = [0, 0, 0, 0, 1, 2, 2, 0];
+
+/** The stream info's flags byte → {gcSwitching, gcMode}. */
+export function gcModesOf(flags) {
+  const bits = (flags >> 5) & 7;
+  return { gcSwitching: GC_SWITCHING[bits], gcMode: GC_MODE[bits] };
+}
 
 /** Asks the host to wake its sleeping console. */
 export function wakeFrame() {
@@ -296,6 +321,8 @@ function readStreamInfo(r) {
     codec, width, height, fps, ps5: (flags & 1) !== 0, dualsense: (flags & 2) !== 0, source: (flags >> 2) & 3,
     // The console sleeps and the room stays
     asleep: (flags & 0x10) !== 0,
+    // A game computer switches between Game Mode and Desktop Mode; and whether guests may switch it
+    ...gcModesOf(flags),
   };
 }
 

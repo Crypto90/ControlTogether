@@ -44,14 +44,16 @@ export function bigCover(url) {
 }
 
 /**
- * What the screen shows now: 'failed', 'asleep', 'waking', 'controller', 'joining', or '' for
- * nothing. `s`: {failed, stage (the stage is up), talk, asleep, waking, picture (this browser
- * shows the picture), pictureSeen (a picture was drawn since joining or waking)}.
+ * What the screen shows now: 'failed', 'asleep', 'waking', 'switching', 'controller', 'joining', or
+ * '' for nothing. `s`: {failed, stage (the stage is up), talk, asleep, waking, switching (the
+ * host's game computer switches between Game Mode and Desktop Mode), picture (this browser shows
+ * the picture), pictureSeen (a picture was drawn since joining or waking)}.
  */
 export function connectPhase(s) {
   if (s.failed) return 'failed';
   if (!s.stage || s.talk) return '';
   if (s.asleep) return s.waking ? 'waking' : 'asleep';
+  if (s.switching) return 'switching';
   if (!s.picture) return 'controller';
   return s.pictureSeen ? '' : 'joining';
 }
@@ -60,12 +62,13 @@ export function connectPhase(s) {
 export function connectChange(from, to) {
   if (to) return 'show';
   if (!from) return '';
-  return from === 'joining' ? 'fade' : 'hide';
+  return from === 'joining' || from === 'switching' ? 'fade' : 'hide';
 }
 
 /**
  * The words and the drawing for a phase, in the app's words. `info`: {host, game, title, cover,
- * stream, menuKeys, mayWake, controllerOnly, failure: {title, text}, retry (Join again is there)}.
+ * stream (its gcSwitching says which way a game computer switches), menuKeys, mayWake,
+ * controllerOnly, failure: {title, text}, retry (Join again is there)}.
  */
 export function connectView(phase, info = {}) {
   const host = info.host || 'the host';
@@ -101,6 +104,20 @@ export function connectView(phase, info = {}) {
       subtitle: 'The room stays while it wakes.',
       steps: ['Waking it', 'Reaching the console', 'Starting the picture'],
     };
+  case 'switching': {
+    // As the app's switching screen (StreamView.qml): the room stays, the picture comes back
+    const way = info.stream ? info.stream.gcSwitching : 0;
+    return {
+      ...base,
+      title: way === 1 ? 'Switching to Desktop Mode' : way === 2 ? 'Switching to Game Mode'
+        : way === 3 ? 'Choose what to share' : 'Switching modes',
+      subtitle: way === 3
+        ? 'The game computer is in Desktop Mode and asks on its own screen what to share. Somebody there chooses once; it remembers it.'
+        : 'The game computer changes modes. You stay connected: the picture comes back in a moment.',
+      steps: ['Switching modes', 'The picture comes'],
+      step: 0,
+    };
+  }
   case 'controller':
     return {
       ...base,

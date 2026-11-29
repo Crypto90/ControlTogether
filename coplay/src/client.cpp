@@ -430,6 +430,16 @@ void Client::RequestWake()
 		Send(PacketType::WakeUp, {});
 }
 
+void Client::RequestModeSwitch(uint8_t mode)
+{
+	if(!connected || lost)
+		return;
+	std::vector<uint8_t> payload{ mode };
+	// The host acts on the first that arrives
+	for(int i = 0; i < 3; i++)
+		Send(PacketType::ModeSwitchUp, payload);
+}
+
 void Client::SetKeyMouse(const KeyMouseState &state)
 {
 	if(!connected || lost)

@@ -1526,6 +1526,8 @@ struct TestHost
 	std::vector<std::pair<uint8_t, std::vector<uint8_t>>> voice; // slot, frame
 	std::vector<KeyMouseUpdate> key_mouse;
 	std::atomic<int> wake_requests{0};
+	std::atomic<int> mode_switches{0};
+	std::atomic<int> last_mode_switch{0};
 	std::vector<std::pair<uint8_t, std::vector<uint8_t>>> cams;  // slot, picture
 	std::vector<ChatMessage> chats;
 	std::vector<BlobRef> chat_images;
@@ -1573,6 +1575,10 @@ struct TestHost
 			cams.emplace_back(slot, jpeg);
 		};
 		cb.on_wake_requested = [this](uint8_t, const std::string &) { wake_requests++; };
+		cb.on_mode_switch_requested = [this](uint8_t, const std::string &, uint8_t mode) {
+			last_mode_switch = mode;
+			mode_switches++;
+		};
 		cb.on_key_mouse = [this](const KeyMouseUpdate &u) {
 			std::lock_guard<std::mutex> lock(mutex);
 			key_mouse.push_back(u);
@@ -2953,6 +2959,74 @@ TEST(net_guest_wakes_the_sleeping_console_only_when_allowed)
 	a.client->RequestWake();
 	std::this_thread::sleep_for(std::chrono::milliseconds(150));
 	CHECK(h.wake_requests == before);
+}
+
+TEST(stream_info_carries_a_game_computers_modes_in_its_spare_bits)
+{
+	// Every combination the host sends comes back as it was, the rest of the flags untouched
+	struct Case { uint8_t switching, may; uint8_t back_switching, back_may; };
+	const Case cases[] = {
+		{ 0, 0, 0, 0 }, { 1, 0, 1, 0 }, { 2, 0, 2, 0 }, { 3, 0, 3, 0 },
+		{ 0, 1, 0, 1 }, { 0, 2, 0, 2 }, { 3, 2, 3, 2 },
+		// Going from one mode to the other, guests switch nothing
+		{ 1, 1, 1, 0 }, { 2, 2, 2, 0 },
+	};
+	for(const Case &c : cases)
+	{
+		WelcomePayload p;
+		p.stream.width = 1920;
+		p.stream.height = 1080;
+		p.stream.fps = 60;
+		p.stream.ps5 = false;
+		p.stream.dualsense = true;
+		p.stream.source = GameSource::Computer;
+		p.stream.console_asleep = true;
+		p.stream.gc_switching = c.switching;
+		p.stream.gc_mode_for_guests = c.may;
+		std::vector<uint8_t> buf;
+		ByteWriter w(buf);
+		WriteWelcome(w, p);
+		ByteReader r(buf.data(), buf.size());
+		WelcomePayload back;
+		CHECK(ReadWelcome(r, back));
+		CHECK(back.stream.gc_switching == c.back_switching && back.stream.gc_mode_for_guests == c.back_may);
+		CHECK(back.stream.source == GameSource::Computer && back.stream.dualsense && !back.stream.ps5);
+		CHECK(back.stream.console_asleep && back.stream.width == 1920 && back.stream.fps == 60);
+	}
+}
+
+TEST(net_guest_switches_the_game_computer_only_when_allowed)
+{
+	TestHost h;
+	StreamInfo info;
+	info.source = GameSource::Computer;
+	info.width = 1280;
+	info.height = 720;
+	h.host->SetStreamInfo(info);
+	TestGuest a(h.MakeInvite(), "One", 0);
+	CHECK(a.Connect());
+	// Not allowed: nothing reaches the host
+	a.client->RequestModeSwitch(2);
+	std::this_thread::sleep_for(std::chrono::milliseconds(150));
+	CHECK(h.mode_switches == 0);
+	// Allowed, in Game Mode: the guest sees it, and its wish for the desktop arrives (asked three
+	// times, it may arrive more than once: the app acts on the first)
+	info.gc_mode_for_guests = 1;
+	h.host->SetStreamInfo(info);
+	CHECK(WaitFor([&] { return a.LastState().stream.gc_mode_for_guests == 1; }, 1000));
+	a.client->RequestModeSwitch(2);
+	CHECK(WaitFor([&] { return h.mode_switches >= 1; }, 1000));
+	std::this_thread::sleep_for(std::chrono::milliseconds(150));
+	CHECK(h.mode_switches >= 1 && h.mode_switches <= 3 && h.last_mode_switch == 2);
+	// Switching: everybody sees it, and nobody switches meanwhile
+	const int before = h.mode_switches;
+	info.gc_switching = 1;
+	h.host->SetStreamInfo(info);
+	CHECK(WaitFor([&] { return a.LastState().stream.gc_switching == 1; }, 1000));
+	CHECK(a.LastState().stream.gc_mode_for_guests == 0);
+	a.client->RequestModeSwitch(1);
+	std::this_thread::sleep_for(std::chrono::milliseconds(150));
+	CHECK(h.mode_switches == before);
 }
 
 TEST(net_each_player_on_a_controller_of_their_own)

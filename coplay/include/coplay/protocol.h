@@ -147,6 +147,12 @@ enum class PacketType : uint8_t
 	 * original picture, as everybody did before there was a choice.
 	 */
 	PictureUp = 0x1E,
+	/**
+	 * guest -> host, from 0.9.7: switch the game computer to Game Mode or Desktop Mode (u8, a
+	 * GcMode of gamecomputer.h). Only where StreamInfo::gc_mode_for_guests says guests may; hosts
+	 * that do not know it ignore it.
+	 */
+	ModeSwitchUp = 0x1F,
 
 	Video = 0x20,           // host -> guest
 	Audio = 0x21,           // host -> guest
@@ -556,6 +562,15 @@ struct StreamInfo
 	GameSource source = GameSource::Console;
 	/** The console sleeps and the room stays: no picture until somebody wakes it. */
 	bool console_asleep = false;
+	/**
+	 * From 0.9.7, a game computer as the game (SteamOS): it switches between Game Mode and Desktop
+	 * Mode (a GcSwitching of gamecomputer.h: 1 to the desktop, 2 to Game Mode, 3 its desktop asks
+	 * on its own screen what to share), the room stays and the picture comes back. And where the
+	 * host lets guests switch it: the mode it is in (a GcMode: 1 Game Mode, 2 Desktop Mode), else 0.
+	 * Both in the flags' last three bits (WriteStreamInfo): older apps do not read them.
+	 */
+	uint8_t gc_switching = 0;
+	uint8_t gc_mode_for_guests = 0;
 
 	/**
 	 * Nobody shares a game: the players only talk, see each other and write ("Just talk").
@@ -567,7 +582,8 @@ struct StreamInfo
 	bool operator==(const StreamInfo &o) const
 	{
 		return codec == o.codec && width == o.width && height == o.height && fps == o.fps && ps5 == o.ps5
-			&& dualsense == o.dualsense && source == o.source && console_asleep == o.console_asleep;
+			&& dualsense == o.dualsense && source == o.source && console_asleep == o.console_asleep
+			&& gc_switching == o.gc_switching && gc_mode_for_guests == o.gc_mode_for_guests;
 	}
 };
 

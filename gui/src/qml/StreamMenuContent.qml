@@ -1280,14 +1280,14 @@ FocusScope {
                 }
 
                 // A SteamOS game computer: to Desktop Mode and back to Game Mode from here
-                // (session.gameComputerMode); the session stays while it switches
+                // (session.gameComputerMode); the session stays while it switches. For a guest
+                // only where the host lets friends switch it
                 DockButton {
                     id: gcModeButton
-                    readonly property int mode: streamMenu.session && streamMenu.session.gameComputer
-                                                ? streamMenu.session.gameComputerMode : 0
+                    readonly property int mode: streamMenu.session ? streamMenu.session.gameComputerMode : 0
                     readonly property string there: streamMenu.session && streamMenu.session.gameComputerName
-                                                    ? streamMenu.session.gameComputerName : qsTr("The game computer")
-                    visible: streamMenu.connected && !streamMenu.guest && mode > 0
+                                                    ? streamMenu.session.gameComputerName : qsTr("the game computer")
+                    visible: streamMenu.connected && mode > 0
                     // Not while it switches; while its desktop waits for a choice there, back to Game Mode
                     enabled: !!streamMenu.session && (streamMenu.session.gameComputerSwitching === 0
                                                       || streamMenu.session.gameComputerSwitching === 3)
