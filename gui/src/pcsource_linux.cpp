@@ -292,6 +292,7 @@ class PsrptPortalSession : public QObject
 			}
 			if(response != 0)
 			{
+				qInfo("Screen sharing: the portal answered %u at step %d", response, step);
 				Finish(PcPortal::Stream(), tr("The system's screen sharing said no."));
 				return;
 			}

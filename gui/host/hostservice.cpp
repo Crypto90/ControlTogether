@@ -580,6 +580,7 @@ void HostService::FollowMode(int session, const QString &why)
 	follow_from = current_target.kind;
 	follow_session = session;
 	follow_started_ms = QDateTime::currentMSecsSinceEpoch();
+	follow_retry_ms = 0;
 	// What the app shows meanwhile: its switching screen, which way it goes
 	title = QStringLiteral("Switching modes: the picture comes back in a moment");
 	switching = follow_from == QLatin1String("node") ? coplay::kGcSwitchingToDesktop
@@ -597,30 +598,32 @@ void HostService::FollowTick()
 		follow_timer.stop();
 		return;
 	}
-	if(portal)
-		return; // the desktop's screen sharing answers, or asks on the screen
 	if(now - follow_started_ms > 60000)
 	{
 		follow_timer.stop();
+		portal.reset();
 		Log(QStringLiteral("No picture a minute after switching modes: the session ends"));
 		server->EndSession(coplay::GcByeReason::SharingEnded, "The game computer changed modes and has no picture to share.");
 		StopCapture();
 		return;
 	}
+	if(portal || now < follow_retry_ms)
+		return; // the desktop's screen sharing answers, or asks on the screen; or a pause before asking again
 	const PcSource::Target target = DefaultTarget(settings.portal_token);
 	if(!target.Valid())
 		return;
 	// The mode it was in shuts down first, and may still be listed for a moment
 	if(target.kind == follow_from && now - follow_started_ms < 15000)
 		return;
-	follow_timer.stop();
 	const int session = follow_session;
 	if(target.kind != QLatin1String("portal"))
 	{
+		follow_timer.stop();
 		RestartPicture(target, session);
 		return;
 	}
-	// The desktop: its screen sharing shares what was chosen before without asking; else it asks
+	// The desktop: the timer goes on meanwhile, for the minute's limit and to try again.
+	// Its screen sharing shares what was chosen before without asking; else it asks
 	// on this computer's screen, which the player cannot do from afar
 	if(settings.portal_token.isEmpty())
 	{
@@ -641,14 +644,24 @@ void HostService::FollowTick()
 		if(stream.fd < 0)
 		{
 			portal.reset();
-			Log(QStringLiteral("The desktop's screen sharing did not start after switching modes: %1").arg(error));
-			if(server)
-				server->EndSession(coplay::GcByeReason::SharingEnded, (error.isEmpty()
-					? QStringLiteral("Nobody chose what to share on the game computer's screen.")
-					: QStringLiteral("The game computer's screen sharing did not start: %1").arg(error)).toStdString());
-			StopCapture();
+			if(error.isEmpty())
+			{
+				// Someone at the game computer said no to sharing: that is the answer
+				follow_timer.stop();
+				Log(QStringLiteral("Nobody chose what to share after switching modes: the session ends"));
+				if(server)
+					server->EndSession(coplay::GcByeReason::SharingEnded,
+						"Nobody chose what to share on the game computer's screen.");
+				StopCapture();
+				return;
+			}
+			// Right after the switch the desktop is still starting and its screen sharing says no:
+			// asked again in a moment, until the minute is up
+			follow_retry_ms = QDateTime::currentMSecsSinceEpoch() + 3000;
+			Log(QStringLiteral("The desktop's screen sharing did not start yet after switching modes (%1): trying again").arg(error));
 			return;
 		}
+		follow_timer.stop();
 		portal_fd = stream.fd;
 		portal_node = stream.node;
 		PcSource::Target shared = target;

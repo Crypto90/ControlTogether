@@ -92,6 +92,7 @@ class HostService : public QObject
 		QTimer follow_timer;
 		int follow_session = 0;
 		qint64 follow_started_ms = 0;
+		qint64 follow_retry_ms = 0;
 		/** The kind shared before the switch ("node": Game Mode, "portal": the desktop). */
 		QString follow_from;
 		/** coplay::GcSwitching, for the status: the app shows its switching screen meanwhile. */
