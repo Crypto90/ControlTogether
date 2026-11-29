@@ -87,8 +87,15 @@ PcSource::Game DetectGame(const PcSource::Target &target);
  * or of the PipeWire node a "node" target names (gamescope's).
  */
 std::unique_ptr<PcFrameSource> OpenVideo(const PcCapture::Config &config, AVPixelFormat format, std::string *error);
-/** The game's own sound, else every program's but this app's and voice chats'. */
+/**
+ * The game's own sound, else every program's but this app's and voice chats'; for a "program"
+ * target (the room's music) that program's alone.
+ */
 std::unique_ptr<PcSoundSource> OpenSound(const PcCapture::Config &config, PcSamples samples, PcSoundInfo *info, std::string *error);
+/** The programs that play sound right now, as "program" targets (PcProgramSound). */
+QList<PcSource::Target> SoundPrograms();
+/** Why a program's sound cannot be shared here (no PipeWire), or empty. */
+QString SoundUnsupported();
 } // namespace PcLinux
 #endif
 

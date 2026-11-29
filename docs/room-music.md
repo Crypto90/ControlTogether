@@ -9,7 +9,8 @@ and in a room for talking only.
 ## For the host
 
 The room panel (Play Together, in the stream menu) has **Music…** next to Voice & webcam and
-Friends. It lists the programs that have a window, one line each; choosing one shares its sound,
+Friends. It lists the programs that have a window (on Linux: the programs that play sound right
+now, a player in the tray too), one line each; choosing one shares its sound,
 choosing another one switches over, **Stop the music** ends it. The program's sound alone goes
 out, nothing else of the computer.
 
@@ -28,7 +29,7 @@ What it needs:
 | --- | --- |
 | Windows 10 2004 or newer | the program's own sound and that of programs it started (process loopback), no prompt |
 | macOS 13 or newer | the program's sound through ScreenCaptureKit; needs the screen recording permission, as sharing this computer does |
-| Linux, SteamOS | not yet: no list of programs that play sound |
+| Linux, SteamOS (PipeWire) | the program's own sound streams, linked to a capture of ours (as for a game's sound), no prompt |
 
 The music goes out as Opus in its music mode, stereo, 48 kHz, frames of 20 ms, about 128 kbit/s
 for each player who listens: little next to the picture.

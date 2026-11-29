@@ -458,6 +458,11 @@ void PcPortal::Open(const QString &token, std::function<void(const Stream &strea
 
 // ------------------------------------------------------------------ what can be shared
 
+QString PcLinux::SoundUnsupported()
+{
+	return Pw().ok ? QString() : QCoreApplication::translate("PcSource", "Sharing a program's sound needs PipeWire, which this system does not have.");
+}
+
 QString PcLinux::Unsupported()
 {
 	const PwApi &pw = Pw();
@@ -1127,18 +1132,31 @@ class PwSound : public PcSoundSource
 			connection.Close();
 		}
 
+		/**
+		 * Only this program's sound (the room's music, PcProgramSound): its process, or a stream
+		 * of the same program file. Without, the game's, else everybody's but this app's.
+		 */
+		void SetProgram(int pid, const QString &binary)
+		{
+			fixed = true;
+			fixed_pid = pid;
+			fixed_binary = binary;
+		}
+
 		bool Open(PcSamples out, PcSoundInfo *info, std::string *error)
 		{
 			samples = std::move(out);
-			if(!connection.Open("psrpt-sound", -1, error))
+			if(!connection.Open(fixed ? "psrpt-music" : "psrpt-sound", -1, error))
 				return false;
 			const PwApi &pw = Pw();
 			Refresh();
 			connection.Lock();
-			// Not linked by the system: this app links what is to be heard
-			stream = pw.stream_new(connection.core, "ControlTogether game sound",
-				pw.properties_new(PW_KEY_MEDIA_TYPE, "Audio", PW_KEY_MEDIA_CATEGORY, "Capture", PW_KEY_MEDIA_ROLE, "Game",
-					PW_KEY_NODE_NAME, "psremoteplaytogether.game-sound", PW_KEY_NODE_AUTOCONNECT, "false", nullptr));
+			// Not linked by the system: this app links what is to be heard. Music and a game's sound
+			// may be taken at the same time: each has a node of its own.
+			stream = pw.stream_new(connection.core, fixed ? "ControlTogether music" : "ControlTogether game sound",
+				pw.properties_new(PW_KEY_MEDIA_TYPE, "Audio", PW_KEY_MEDIA_CATEGORY, "Capture", PW_KEY_MEDIA_ROLE, fixed ? "Music" : "Game",
+					PW_KEY_NODE_NAME, fixed ? "psremoteplaytogether.music" : "psremoteplaytogether.game-sound", PW_KEY_NODE_AUTOCONNECT, "false",
+					nullptr));
 			if(!stream)
 			{
 				connection.Unlock();
@@ -1178,7 +1196,8 @@ class PwSound : public PcSoundSource
 				*error = "the sound stream could not be connected";
 				return false;
 			}
-			info->what = "the game's own sound through PipeWire (without a game: every program's but this app's and voice chats')";
+			info->what = fixed ? "the program's own sound through PipeWire"
+				: "the game's own sound through PipeWire (without a game: every program's but this app's and voice chats')";
 			// The game may start, end or change while sharing
 			watching = true;
 			watcher = std::thread([this] {
@@ -1221,9 +1240,65 @@ class PwSound : public PcSoundSource
 			QString channel;
 		};
 
+		/**
+		 * The programs that play sound right now, each once (PcProgramSound::Programs()): what
+		 * PipeWire's registry says of its streams, after a moment for their info to come.
+		 */
+		QList<PcSource::Target> ListPrograms()
+		{
+			QList<PcSource::Target> list;
+			std::string error;
+			if(!connection.Open("psrpt-sound-list", -1, &error))
+				return list;
+			connection.Lock();
+			registry = pw_core_get_registry(connection.core, PW_VERSION_REGISTRY, 0);
+			spa_zero(registry_events);
+			registry_events.version = PW_VERSION_REGISTRY_EVENTS;
+			registry_events.global = &PwSound::OnGlobal;
+			registry_events.global_remove = &PwSound::OnGlobalRemove;
+			if(registry)
+				pw_registry_add_listener(registry, &registry_listener, &registry_events, this);
+			connection.Unlock();
+			std::this_thread::sleep_for(std::chrono::milliseconds(500));
+			connection.Lock();
+			const int me = getpid();
+			QSet<QString> seen;
+			for(const auto &node : nodes)
+			{
+				const Node &n = node.second;
+				int pid = n.pid;
+				if(!pid)
+				{
+					auto client = client_pids.find(n.client);
+					pid = client != client_pids.end() ? client->second : 0;
+				}
+				if(!n.output_stream || n.name.isEmpty() || !pid || pid == me)
+					continue;
+				const QString key = n.binary.isEmpty() ? n.name : n.binary;
+				if(seen.contains(key))
+					continue;
+				seen.insert(key);
+				PcSource::Target t;
+				t.kind = QStringLiteral("program");
+				t.title = n.name;
+				t.app = n.binary;
+				t.pid = static_cast<quint32>(pid);
+				list.append(t);
+			}
+			connection.Unlock();
+			return list;
+		}
+
 		/** The game's processes now (on the watcher's thread). */
 		void Refresh()
 		{
+			if(fixed)
+			{
+				std::lock_guard<std::mutex> lock(game_mutex);
+				game_pids = { fixed_pid };
+				game_binary = fixed_binary;
+				return;
+			}
 			const FoundGame found = FindGame();
 			std::lock_guard<std::mutex> lock(game_mutex);
 			game_pids = found.pids;
@@ -1416,7 +1491,7 @@ class PwSound : public PcSoundSource
 				if(n.output_stream && pid != me && ((pid && pids.contains(pid)) || (!binary.isEmpty() && n.binary == binary)))
 					sources.push_back(node.first);
 			}
-			if(sources.empty())
+			if(sources.empty() && !fixed)
 			{
 				// Only programs that are known: whose info came, so a voice chat is never let in unseen
 				for(const auto &node : nodes)
@@ -1493,6 +1568,9 @@ class PwSound : public PcSoundSource
 		std::mutex game_mutex;
 		QSet<int> game_pids;
 		QString game_binary;
+		bool fixed = false;
+		int fixed_pid = 0;
+		QString fixed_binary;
 		std::atomic<bool> watching{false};
 		std::thread watcher;
 };
@@ -1501,11 +1579,18 @@ class PwSound : public PcSoundSource
 
 std::unique_ptr<PcSoundSource> PcLinux::OpenSound(const PcCapture::Config &config, PcSamples samples, PcSoundInfo *info, std::string *error)
 {
-	(void)config;
 	auto sound = std::make_unique<PwSound>();
+	if(config.target.kind == QLatin1String("program"))
+		sound->SetProgram(static_cast<int>(config.target.pid), config.target.app);
 	if(!sound->Open(std::move(samples), info, error))
 		return nullptr;
 	return sound;
+}
+
+QList<PcSource::Target> PcLinux::SoundPrograms()
+{
+	PwSound lister;
+	return lister.ListPrograms();
 }
 
 #include "pcsource_linux.moc"

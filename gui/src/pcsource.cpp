@@ -98,7 +98,8 @@ PcSource::Target PcSource::Target::FromMap(const QVariantMap &m)
 	Target t;
 	t.kind = m.value(QStringLiteral("kind")).toString();
 	if(t.kind != QLatin1String("window") && t.kind != QLatin1String("screen") && t.kind != QLatin1String("portal")
-		&& t.kind != QLatin1String("node") && t.kind != QLatin1String("test") && t.kind != QLatin1String("device"))
+		&& t.kind != QLatin1String("node") && t.kind != QLatin1String("test") && t.kind != QLatin1String("device")
+		&& t.kind != QLatin1String("program"))
 		return Target();
 	t.handle = m.value(QStringLiteral("handle")).toString().toULongLong();
 	t.title = m.value(QStringLiteral("title")).toString();
@@ -2158,6 +2159,8 @@ QString PcProgramSound::Unsupported()
 	return QString();
 #elif defined(__APPLE__) && PSRPT_PC_SCREENCAPTUREKIT
 	return PcMac::Unsupported();
+#elif defined(__linux__) && PSRPT_PC_PIPEWIRE
+	return PcLinux::SoundUnsupported();
 #else
 	return QCoreApplication::translate("PcSource", "This build of the app cannot share a program's sound yet.");
 #endif
@@ -2178,13 +2181,16 @@ QList<PcSource::Target> PcProgramSound::Programs()
 	EnumWindows(CollectWindow, reinterpret_cast<LPARAM>(&windows));
 #elif defined(__APPLE__) && PSRPT_PC_SCREENCAPTUREKIT
 	windows.append(PcMac::Targets());
+#elif defined(__linux__) && PSRPT_PC_PIPEWIRE
+	// The programs that play sound right now: a player in the tray too, with no window
+	windows.append(PcLinux::SoundPrograms());
 #endif
 	// One line for each program: its frontmost window stands for it
 	QList<PcSource::Target> programs;
 	QSet<QString> seen;
 	for(const PcSource::Target &t : windows)
 	{
-		if(t.kind != QLatin1String("window") && t.kind != QLatin1String("test"))
+		if(t.kind != QLatin1String("window") && t.kind != QLatin1String("test") && t.kind != QLatin1String("program"))
 			continue;
 		const QString key = t.app.isEmpty() ? QString::number(t.pid) : t.app.toLower();
 		if(seen.contains(key))

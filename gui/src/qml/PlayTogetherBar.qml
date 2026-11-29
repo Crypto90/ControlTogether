@@ -1501,7 +1501,9 @@ Rectangle {
             model: musicMenu.unsupported.length > 0 ? [] : musicMenu.programs
             delegate: MenuEntry {
                 required property var modelData
-                readonly property string name: (modelData.app || "").replace(/\.exe$/i, "")
+                // Linux names the program as it calls itself, elsewhere its file says it
+                readonly property string name: modelData.kind === "program" ? modelData.title
+                                             : (modelData.app || "").replace(/\.exe$/i, "")
                 iconName: "music"
                 text: name.length > 0 ? name : modelData.title
                 detail: name.length > 0 && modelData.title !== name ? modelData.title : ""

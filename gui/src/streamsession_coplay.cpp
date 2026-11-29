@@ -4058,6 +4058,8 @@ QString StreamSession::GetCoPlayMusicTitle() const
 	if(!coplay || !coplay->music_source)
 		return QString();
 	const PcSource::Target &t = coplay->music_program;
+	if(t.kind == QLatin1String("program")) // Linux: the name it gives itself
+		return t.title;
 	QString app = t.app;
 	if(app.endsWith(QLatin1String(".exe"), Qt::CaseInsensitive))
 		app.chop(4);

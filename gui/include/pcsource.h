@@ -30,8 +30,9 @@ struct Target
 	/**
 	 * "window", "screen", "portal" (Linux: the system asks which window or screen, see
 	 * PcPortal), "node" (Linux: the PipeWire stream `token` names, gamescope's in Steam Deck's
-	 * Game Mode), "device" (a capture card), or "test" (a moving test picture and a tone, for
-	 * trying it out).
+	 * Game Mode), "device" (a capture card), "test" (a moving test picture and a tone, for
+	 * trying it out), or "program" (Linux: a program that plays sound, for the room's music:
+	 * its name as title, its program file as app, its process as pid).
 	 */
 	QString kind;
 	/** The window (HWND) or the screen (HMONITOR) on Windows; 0 otherwise. */
