@@ -291,7 +291,8 @@ class PcPortal
 		 * Whether the desktop may be asked yet (Linux; elsewhere always). Right after Game Mode
 		 * closes, the desktop has not told the system yet which one it is: the system's screen
 		 * sharing, started by asking then, takes Game Mode's (gamescope's) for the whole desktop
-		 * session, which shares nothing there. Without systemd: yes.
+		 * session, which shares nothing there. In Game Mode itself: yes (gamescope's is right
+		 * there). Without systemd: yes.
 		 */
 		static bool DesktopReady(QString *why = nullptr);
 		/**

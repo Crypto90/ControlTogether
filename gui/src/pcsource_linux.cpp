@@ -486,17 +486,13 @@ static QString SessionDesktop(bool *has_systemd = nullptr)
 
 bool PcPortal::DesktopReady(QString *why)
 {
-	if(PcLinux::GamescopeRunning())
-	{
-		if(why)
-			*why = QStringLiteral("Game Mode still runs");
-		return false;
-	}
 	bool has_systemd = false;
 	const QString desktop = SessionDesktop(&has_systemd);
 	if(!has_systemd)
 		return true;
-	if(desktop.isEmpty() || desktop.contains(QLatin1String("gamescope"), Qt::CaseInsensitive))
+	// In Game Mode gamescope's own screen sharing is the right one; once gamescope is gone, its
+	// name is still there until the desktop has told its own
+	if(desktop.isEmpty() || (desktop.contains(QLatin1String("gamescope"), Qt::CaseInsensitive) && !PcLinux::GamescopeRunning()))
 	{
 		if(why)
 			*why = desktop.isEmpty() ? QStringLiteral("no desktop told yet") : QStringLiteral("still Game Mode's (%1)").arg(desktop);
