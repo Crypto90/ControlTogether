@@ -211,6 +211,10 @@ class SdeckHapticsWorker;
 		/** Asks the others to leave us out of their live streams. */
 		bool coplay_leave_out_of_streams = false;
 		int coplay_voice_volume = 100;
+		int coplay_music_volume = 70;
+		bool coplay_music_muted = false;
+		bool coplay_music_duck = true;
+		bool coplay_music_in_streams = false;
 		QString coplay_camera_device;
 		int coplay_camera_quality = 1;
 		bool coplay_camera_on_start = false;
@@ -381,6 +385,12 @@ class StreamSession : public QObject
 	Q_PROPERTY(bool coplayVoiceOn READ GetCoPlayVoiceOn WRITE SetCoPlayVoiceOn NOTIFY CoPlayMediaChanged)
 	Q_PROPERTY(bool coplayMicMuted READ GetCoPlayMicMuted WRITE SetCoPlayMicMuted NOTIFY CoPlayMediaChanged)
 	Q_PROPERTY(bool coplayDeafened READ GetCoPlayDeafened WRITE SetCoPlayDeafened NOTIFY CoPlayMediaChanged)
+	/** The room's music (roommusic.h): hosting, we share a program's sound; as a guest, the host does. */
+	Q_PROPERTY(bool coplayMusicShared READ GetCoPlayMusicShared NOTIFY CoPlayMusicChanged)
+	/** Hosting: the program whose sound we share. */
+	Q_PROPERTY(QString coplayMusicTitle READ GetCoPlayMusicTitle NOTIFY CoPlayMusicChanged)
+	/** Hosting: why a program's sound cannot be shared here, or empty. */
+	Q_PROPERTY(QString coplayMusicUnsupported READ GetCoPlayMusicUnsupported CONSTANT)
 	Q_PROPERTY(bool coplayCameraOn READ GetCoPlayCameraOn WRITE SetCoPlayCameraOn NOTIFY CoPlayMediaChanged)
 	Q_PROPERTY(bool coplayCameraSupported READ GetCoPlayCameraSupported CONSTANT)
 	Q_PROPERTY(QVariantMap coplayTalking READ GetCoPlayTalking NOTIFY CoPlayTalkingChanged)
@@ -787,6 +797,8 @@ class StreamSession : public QObject
 		void CoPlayOnVoice(int slot, const uint8_t *data, size_t size);
 		void CoPlayOnCamFrame(int slot, const QByteArray &jpeg);
 		void CoPlayMediaTick();
+		/** As a guest: the music player and the want follow the host's music and our settings. */
+		void CoPlaySyncMusic();
 		int CoPlayOwnSlot() const;
 		void SendControllerState(ChiakiControllerState *state);
 		static bool CoPlayVideoSampleCb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool frame_recovered, void *user);
@@ -1034,6 +1046,16 @@ class StreamSession : public QObject
 		int GetCoPlayCamSerial() const;
 		/** Stops playing one player on this computer only. */
 		Q_INVOKABLE void coplaySetPlayerMuted(int slot, bool muted);
+		/** Hosting: the programs whose sound can be shared as the room's music (PcSource::Target maps). */
+		Q_INVOKABLE QVariantList coplayMusicPrograms() const;
+		/** Hosting: shares this program's sound as the room's music, instead of what played before. */
+		Q_INVOKABLE void coplayShareMusic(const QVariantMap &program);
+		Q_INVOKABLE void coplayStopMusic();
+		bool GetCoPlayMusicShared() const;
+		QString GetCoPlayMusicTitle() const;
+		QString GetCoPlayMusicUnsupported() const;
+		/** The settings of the room's music changed (QmlSettings::coplayMusicChanged). */
+		void CoPlaySetMusicSettings(int volume, bool muted, bool duck, bool in_streams);
 		/** Host only: stops passing a guest's microphone on to everybody. */
 		Q_INVOKABLE void coplaySetSilenced(int slot, bool silenced);
 		/** A player's latest webcam picture (JPEG) and a number that changes with each one. */
@@ -1115,6 +1137,7 @@ class StreamSession : public QObject
 		/** The game computer (its id) does not know this app any more: it has to pair again. */
 		void GameComputerNotPaired(const QString &id);
 		void CoPlayMediaChanged();
+		void CoPlayMusicChanged();
 		void CoPlayTalkingChanged();
 		void CoPlayCamChanged();
 		void CoPlayReconnectingChanged();

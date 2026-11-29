@@ -1548,6 +1548,54 @@ void QmlSettings::setCoplayVoiceVolume(int percent)
     emit coplayChanged();
 }
 
+int QmlSettings::coplayMusicVolume() const
+{
+    return qBound(0, settings->GetCoPlayMusicVolume(), 100);
+}
+
+void QmlSettings::setCoplayMusicVolume(int percent)
+{
+    settings->SetCoPlayMusicVolume(qBound(0, percent, 100));
+    emit coplayChanged();
+    emit coplayMusicChanged();
+}
+
+bool QmlSettings::coplayMusicMuted() const
+{
+    return settings->GetCoPlayMusicMuted();
+}
+
+void QmlSettings::setCoplayMusicMuted(bool on)
+{
+    settings->SetCoPlayMusicMuted(on);
+    emit coplayChanged();
+    emit coplayMusicChanged();
+}
+
+bool QmlSettings::coplayMusicDuck() const
+{
+    return settings->GetCoPlayMusicDuck();
+}
+
+void QmlSettings::setCoplayMusicDuck(bool on)
+{
+    settings->SetCoPlayMusicDuck(on);
+    emit coplayChanged();
+    emit coplayMusicChanged();
+}
+
+bool QmlSettings::coplayMusicInStreams() const
+{
+    return settings->GetCoPlayMusicInStreams();
+}
+
+void QmlSettings::setCoplayMusicInStreams(bool on)
+{
+    settings->SetCoPlayMusicInStreams(on);
+    emit coplayChanged();
+    emit coplayMusicChanged();
+}
+
 QString QmlSettings::coplayCameraDevice() const
 {
     return settings->GetCoPlayCameraDevice();

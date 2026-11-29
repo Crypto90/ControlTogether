@@ -237,6 +237,10 @@ class QmlSettings : public QObject
     Q_PROPERTY(bool coplayVoiceEnabled READ coplayVoiceEnabled WRITE setCoplayVoiceEnabled NOTIFY coplayChanged)
     Q_PROPERTY(bool coplayVoiceStartMuted READ coplayVoiceStartMuted WRITE setCoplayVoiceStartMuted NOTIFY coplayChanged)
     Q_PROPERTY(int coplayVoiceVolume READ coplayVoiceVolume WRITE setCoplayVoiceVolume NOTIFY coplayChanged)
+    Q_PROPERTY(int coplayMusicVolume READ coplayMusicVolume WRITE setCoplayMusicVolume NOTIFY coplayChanged)
+    Q_PROPERTY(bool coplayMusicMuted READ coplayMusicMuted WRITE setCoplayMusicMuted NOTIFY coplayChanged)
+    Q_PROPERTY(bool coplayMusicDuck READ coplayMusicDuck WRITE setCoplayMusicDuck NOTIFY coplayChanged)
+    Q_PROPERTY(bool coplayMusicInStreams READ coplayMusicInStreams WRITE setCoplayMusicInStreams NOTIFY coplayChanged)
     Q_PROPERTY(QString coplayCameraDevice READ coplayCameraDevice WRITE setCoplayCameraDevice NOTIFY coplayChanged)
     Q_PROPERTY(int coplayCameraQuality READ coplayCameraQuality WRITE setCoplayCameraQuality NOTIFY coplayChanged)
     Q_PROPERTY(bool coplayCameraOnStart READ coplayCameraOnStart WRITE setCoplayCameraOnStart NOTIFY coplayChanged)
@@ -973,6 +977,14 @@ public:
     void setCoplayVoiceStartMuted(bool on);
     int coplayVoiceVolume() const;
     void setCoplayVoiceVolume(int percent);
+    int coplayMusicVolume() const;
+    void setCoplayMusicVolume(int percent);
+    bool coplayMusicMuted() const;
+    void setCoplayMusicMuted(bool on);
+    bool coplayMusicDuck() const;
+    void setCoplayMusicDuck(bool on);
+    bool coplayMusicInStreams() const;
+    void setCoplayMusicInStreams(bool on);
     QString coplayCameraDevice() const;
     void setCoplayCameraDevice(const QString &device);
     int coplayCameraQuality() const;
@@ -1162,6 +1174,8 @@ signals:
     void skinsRedeemed(const QString &code, const QStringList &skins, int credits);
     void looksWeeklyChanged();
     void coplayChanged();
+    /** The room music's volume, mute, ducking or streams setting changed: a running session follows. */
+    void coplayMusicChanged();
     void coplayRoomsChanged();
     void coplayRecentChanged();
     void overlayChanged();

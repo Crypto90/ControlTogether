@@ -414,6 +414,10 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 	this->coplay_voice_start_muted = settings->GetCoPlayVoiceStartMuted();
 	this->coplay_leave_out_of_streams = settings->GetValue(QStringLiteral("live/leave_me_out"), false).toBool();
 	this->coplay_voice_volume = settings->GetCoPlayVoiceVolume();
+	this->coplay_music_volume = settings->GetCoPlayMusicVolume();
+	this->coplay_music_muted = settings->GetCoPlayMusicMuted();
+	this->coplay_music_duck = settings->GetCoPlayMusicDuck();
+	this->coplay_music_in_streams = settings->GetCoPlayMusicInStreams();
 	this->coplay_camera_device = settings->GetCoPlayCameraDevice();
 	this->coplay_camera_quality = settings->GetCoPlayCameraQuality();
 	this->coplay_camera_on_start = settings->GetCoPlayCameraOnStart();

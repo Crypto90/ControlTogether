@@ -334,6 +334,47 @@ C.SettingsPage {
                 }
             }
 
+            // The room's music: a program's sound the host shares (the Music button in the room)
+            C.SettingsGroup {
+                title: qsTr("Music")
+
+                C.SettingsRow {
+                    title: qsTr("Music volume")
+                    subtitle: qsTr("When the host shares music with the room.")
+                    keywords: qsTr("music loudness room host spotify song")
+                    textMinimum: 140
+
+                    C.ValueSlider {
+                        // Chiaki.settings.coplayMusicVolume: percent, 0 to 100
+                        Layout.preferredWidth: 190
+                        valueWidth: 48
+                        Accessible.name: qsTr("Music volume")
+                        from: 0
+                        to: 100
+                        stepSize: 5
+                        snapMode: QQC.Slider.SnapAlways
+                        value: Chiaki.settings.coplayMusicVolume
+                        valueText: qsTr("%1 %").arg(Math.round(value))
+                        onMoved: Chiaki.settings.coplayMusicVolume = Math.round(value)
+                    }
+                }
+
+                C.SettingsRow {
+                    title: qsTr("Lower the music while someone talks")
+                    subtitle: qsTr("So you always hear your friends.")
+                    keywords: qsTr("music duck quieter voice talk")
+                    textMinimum: 180
+                    switchItem: musicDuck
+
+                    C.Toggle {
+                        id: musicDuck
+                        Accessible.name: qsTr("Lower the music while someone talks")
+                        checked: Chiaki.settings.coplayMusicDuck
+                        onToggled: Chiaki.settings.coplayMusicDuck = checked
+                    }
+                }
+            }
+
             C.SettingsGroup {
                 title: qsTr("Chat")
 

@@ -85,6 +85,8 @@ set(SOURCE_FILES
 	src/audiodevices.cpp
 	include/voicechat.h
 	src/voicechat.cpp
+	include/roommusic.h
+	src/roommusic.cpp
 	include/devicecheck.h
 	src/devicecheck.cpp
 	include/gamecomputersetup.h
@@ -465,6 +467,10 @@ if(COPLAY_ENABLE_TESTS)
 	# ctest (it needs an H.264 encoder): run build/gui/pcsource-rate-test
 	add_executable(pcsource-rate-test "${CMAKE_SOURCE_DIR}/test/pcsource-rate.cpp" src/pcdevice.cpp)
 	target_link_libraries(pcsource-rate-test psrpt-pc)
+	# The room's music: one program's sound alone, as the host shares it (test/program-sound.cpp);
+	# not part of ctest (it needs a program that plays): run build/gui/program-sound-test
+	add_executable(program-sound-test "${CMAKE_SOURCE_DIR}/test/program-sound.cpp" src/pcdevice.cpp)
+	target_link_libraries(program-sound-test psrpt-pc)
 	# The voice chat's devices and the game sound open and close on a thread of their own, and the
 	# voice chat can go while they open (test/voicechat-devices.cpp); not part of ctest (it needs
 	# SDL's sound): run build/gui/voicechat-devices-test. -DPSRPT_TEST_ASAN=ON builds it with ASan.

@@ -216,6 +216,46 @@ class PcCapture
 };
 
 /**
+ * One program's sound alone, for the room's music (coplay::PacketType::Music): the program of a
+ * window (Windows: its process and the ones it started; macOS: its app). As Opus in frames of
+ * 20 ms, stereo, 48 kHz, in Opus' music mode at 128 kbit/s, on threads of its own from Start()
+ * to Stop(). Works also while the game is a console: it has nothing to do with the picture.
+ */
+class PcProgramSound
+{
+	public:
+		/** Called from the sound's own threads. */
+		struct Callbacks
+		{
+			/** One Opus frame (960 samples, stereo, 48 kHz). */
+			std::function<void(const uint8_t *data, size_t size)> on_opus;
+			/** The same sound before it is encoded, 16-bit stereo at 48 kHz (for a live stream). */
+			std::function<void(const int16_t *samples, size_t frames)> on_samples;
+			std::function<void(const std::string &line)> on_log;
+		};
+
+		static constexpr unsigned kFrameSamples = 960;
+		static constexpr int kBitrate = 128000;
+
+		/** Why programs' sound cannot be shared here, or empty. */
+		static QString Unsupported();
+		/** The programs whose sound can be shared: their windows, the newest first. */
+		static QList<PcSource::Target> Programs();
+
+		PcProgramSound(const PcSource::Target &program, const Callbacks &callbacks);
+		~PcProgramSound();
+		PcProgramSound(const PcProgramSound &) = delete;
+		PcProgramSound &operator=(const PcProgramSound &) = delete;
+
+		void Start();
+		void Stop();
+
+	private:
+		struct Private;
+		std::unique_ptr<Private> d;
+};
+
+/**
  * Linux: asks the system which window or screen to share (xdg-desktop-portal's ScreenCast),
  * in the background. The sharing lasts as long as this object. Elsewhere it does nothing.
  */

@@ -226,6 +226,15 @@ void Engine::PushGameAudio(const int16_t *pcm, size_t frames, int channels, int 
 	}
 }
 
+void Engine::PushRoomMusic(const int16_t *pcm, size_t frames)
+{
+	if(!running || !pcm)
+		return;
+	std::lock_guard<std::mutex> locker(audio_mutex);
+	for(size_t i = 0; i < frames; i++)
+		room_music.WriteSample(pcm[i * 2] / 32768.0f, pcm[i * 2 + 1] / 32768.0f);
+}
+
 void Engine::PushVoices(const int16_t *mono, size_t samples)
 {
 	if(!running || !mono)
@@ -385,6 +394,8 @@ bool Engine::Start(const Config &new_config)
 		// The music player keeps a fraction of a second ahead
 		music.Reset(kRate * 2);
 		music.whole = true;
+		// The room's music comes at its own pace, as the game sound does
+		room_music.Reset(kFifoSamples);
 	}
 	{
 		std::lock_guard<std::mutex> locker(stats_mutex);
@@ -873,6 +884,7 @@ void Engine::EncodeAudio(int64_t first_sample)
 		own.MixInto(mix_buf.data(), count, mic_level / 100.0f);
 		effects.MixInto(mix_buf.data(), count, 1.0f);
 		music.MixInto(mix_buf.data(), count, 1.0f);
+		room_music.MixInto(mix_buf.data(), count, game_level / 100.0f);
 	}
 	if(av_frame_make_writable(aframe) < 0)
 		return;

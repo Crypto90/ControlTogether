@@ -1223,17 +1223,22 @@ static std::vector<uint8_t> ParameterSetsFrom(const uint8_t *data, size_t size)
 
 namespace {
 
-/** Gathers 16-bit stereo samples and turns them into Opus frames of 10 ms. */
+/**
+ * Gathers 16-bit stereo samples and turns them into Opus frames: for a game as a console sends
+ * it (10 ms, low delay), or music (PcProgramSound: 20 ms, Opus' music mode).
+ */
 class OpusPacker
 {
 	public:
-		explicit OpusPacker(std::function<void(const uint8_t *, size_t)> out) : out(std::move(out))
+		explicit OpusPacker(std::function<void(const uint8_t *, size_t)> out, int application = OPUS_APPLICATION_RESTRICTED_LOWDELAY,
+			int bitrate = 160000, unsigned frame_samples = PcCapture::kAudioFrameSamples)
+			: out(std::move(out)), frame_samples(frame_samples)
 		{
 			int err = 0;
-			encoder = opus_encoder_create(PcCapture::kAudioRate, PcCapture::kAudioChannels, OPUS_APPLICATION_RESTRICTED_LOWDELAY, &err);
+			encoder = opus_encoder_create(PcCapture::kAudioRate, PcCapture::kAudioChannels, application, &err);
 			if(encoder)
 			{
-				opus_encoder_ctl(encoder, OPUS_SET_BITRATE(160000));
+				opus_encoder_ctl(encoder, OPUS_SET_BITRATE(bitrate));
 				opus_encoder_ctl(encoder, OPUS_SET_COMPLEXITY(5));
 			}
 		}
@@ -1247,12 +1252,12 @@ class OpusPacker
 		void Push(const int16_t *samples, size_t frames)
 		{
 			pending.insert(pending.end(), samples, samples + frames * PcCapture::kAudioChannels);
-			const size_t per = PcCapture::kAudioFrameSamples * PcCapture::kAudioChannels;
+			const size_t per = frame_samples * PcCapture::kAudioChannels;
 			size_t used = 0;
 			uint8_t packet[1500];
 			while(pending.size() - used >= per)
 			{
-				int n = opus_encode(encoder, pending.data() + used, PcCapture::kAudioFrameSamples, packet, sizeof(packet));
+				int n = opus_encode(encoder, pending.data() + used, static_cast<int>(frame_samples), packet, sizeof(packet));
 				used += per;
 				if(n > 0 && out)
 					out(packet, static_cast<size_t>(n));
@@ -1264,6 +1269,7 @@ class OpusPacker
 		OpusEncoder *encoder = nullptr;
 		std::vector<int16_t> pending;
 		std::function<void(const uint8_t *, size_t)> out;
+		unsigned frame_samples;
 };
 
 #ifdef _WIN32
@@ -1377,6 +1383,103 @@ static IAudioClient *ActivateLoopback(DWORD pid, bool include, std::string *erro
 } // namespace
 
 // ------------------------------------------------------------------ capture
+
+/**
+ * The sound of config.target until running goes false, as 16-bit stereo at 48 kHz into push: a
+ * window's program alone, else everything but this app's (PcCapture and PcProgramSound).
+ */
+static void CaptureProgramSound(const PcCapture::Config &config, const PcSamples &push, const std::atomic<bool> &running,
+	const std::function<void(const std::string &)> &log, const std::function<void(const std::string &)> &set_what)
+{
+#ifdef _WIN32
+	CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+	const bool own_program = config.target.kind == QLatin1String("window") && config.target.pid;
+	std::string why;
+	IAudioClient *client = ActivateLoopback(own_program ? config.target.pid : GetCurrentProcessId(), own_program, &why);
+	if(!client)
+	{
+		log("no sound: " + why);
+		CoUninitialize();
+		return;
+	}
+	set_what(own_program ? "the program's own sound" : "everything but this app");
+	WAVEFORMATEX format = {};
+	format.wFormatTag = WAVE_FORMAT_PCM;
+	format.nChannels = PcCapture::kAudioChannels;
+	format.nSamplesPerSec = PcCapture::kAudioRate;
+	format.wBitsPerSample = 16;
+	format.nBlockAlign = static_cast<WORD>(format.nChannels * format.wBitsPerSample / 8);
+	format.nAvgBytesPerSec = format.nSamplesPerSec * format.nBlockAlign;
+	HANDLE ready = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+	IAudioCaptureClient *capture = nullptr;
+	HRESULT hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED,
+		AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
+		200000 /* 20 ms */, 0, &format, nullptr);
+	if(SUCCEEDED(hr))
+		hr = client->SetEventHandle(ready);
+	if(SUCCEEDED(hr))
+		hr = client->GetService(__uuidof(IAudioCaptureClient), reinterpret_cast<void **>(&capture));
+	if(SUCCEEDED(hr))
+		hr = client->Start();
+	if(FAILED(hr))
+	{
+		char text[64];
+		snprintf(text, sizeof(text), "no sound: capture failed (0x%08lx)", static_cast<unsigned long>(hr));
+		log(text);
+	}
+	std::vector<int16_t> silence;
+	while(SUCCEEDED(hr) && running)
+	{
+		if(WaitForSingleObject(ready, 200) != WAIT_OBJECT_0)
+			continue;
+		UINT32 frames = 0;
+		while(SUCCEEDED(capture->GetNextPacketSize(&frames)) && frames > 0)
+		{
+			BYTE *data = nullptr;
+			DWORD flags = 0;
+			if(FAILED(capture->GetBuffer(&data, &frames, &flags, nullptr, nullptr)))
+				break;
+			if(flags & AUDCLNT_BUFFERFLAGS_SILENT)
+			{
+				silence.assign(static_cast<size_t>(frames) * PcCapture::kAudioChannels, 0);
+				push(silence.data(), frames);
+			}
+			else
+				push(reinterpret_cast<const int16_t *>(data), frames);
+			capture->ReleaseBuffer(frames);
+		}
+	}
+	if(SUCCEEDED(hr))
+		client->Stop();
+	if(capture)
+		capture->Release();
+	client->Release();
+	CloseHandle(ready);
+	CoUninitialize();
+#elif (defined(__linux__) && PSRPT_PC_PIPEWIRE) || (defined(__APPLE__) && PSRPT_PC_SCREENCAPTUREKIT)
+	// The system's own thread hands the samples over; this one only waits for the end
+	std::string why;
+	PcSoundInfo info;
+#if defined(__linux__)
+	std::unique_ptr<PcSoundSource> source_sound = PcLinux::OpenSound(config, push, &info, &why);
+#else
+	std::unique_ptr<PcSoundSource> source_sound = PcMac::OpenSound(config, push, &info, &why);
+#endif
+	if(!source_sound)
+	{
+		log("no sound: " + why);
+		return;
+	}
+	set_what(info.what);
+	log("sound: " + info.what);
+	while(running)
+		std::this_thread::sleep_for(std::chrono::milliseconds(100));
+	// Stops the system's thread before whatever push feeds goes
+	source_sound.reset();
+#else
+	log("no sound: this build cannot capture sound");
+#endif
+}
 
 struct PcCapture::Private
 {
@@ -1871,101 +1974,12 @@ struct PcCapture::Private
 			device_sound.reset();
 			return;
 		}
-#ifdef _WIN32
-		CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-		const bool own_program = config.target.kind == QLatin1String("window") && config.target.pid;
-		std::string why;
-		IAudioClient *client = ActivateLoopback(own_program ? config.target.pid : GetCurrentProcessId(), own_program, &why);
-		if(!client)
-		{
-			Log("no sound: " + why);
-			CoUninitialize();
-			return;
-		}
-		{
-			std::lock_guard<std::mutex> lock(info_mutex);
-			sound_source = own_program ? "the program's own sound" : "everything but this app";
-		}
-		WAVEFORMATEX format = {};
-		format.wFormatTag = WAVE_FORMAT_PCM;
-		format.nChannels = kAudioChannels;
-		format.nSamplesPerSec = kAudioRate;
-		format.wBitsPerSample = 16;
-		format.nBlockAlign = static_cast<WORD>(format.nChannels * format.wBitsPerSample / 8);
-		format.nAvgBytesPerSec = format.nSamplesPerSec * format.nBlockAlign;
-		HANDLE ready = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-		IAudioCaptureClient *capture = nullptr;
-		HRESULT hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED,
-			AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
-			200000 /* 20 ms */, 0, &format, nullptr);
-		if(SUCCEEDED(hr))
-			hr = client->SetEventHandle(ready);
-		if(SUCCEEDED(hr))
-			hr = client->GetService(__uuidof(IAudioCaptureClient), reinterpret_cast<void **>(&capture));
-		if(SUCCEEDED(hr))
-			hr = client->Start();
-		if(FAILED(hr))
-		{
-			char text[64];
-			snprintf(text, sizeof(text), "no sound: capture failed (0x%08lx)", static_cast<unsigned long>(hr));
-			Log(text);
-		}
-		std::vector<int16_t> silence;
-		while(SUCCEEDED(hr) && running)
-		{
-			if(WaitForSingleObject(ready, 200) != WAIT_OBJECT_0)
-				continue;
-			UINT32 frames = 0;
-			while(SUCCEEDED(capture->GetNextPacketSize(&frames)) && frames > 0)
-			{
-				BYTE *data = nullptr;
-				DWORD flags = 0;
-				if(FAILED(capture->GetBuffer(&data, &frames, &flags, nullptr, nullptr)))
-					break;
-				if(flags & AUDCLNT_BUFFERFLAGS_SILENT)
-				{
-					silence.assign(static_cast<size_t>(frames) * kAudioChannels, 0);
-					packer.Push(silence.data(), frames);
-				}
-				else
-					packer.Push(reinterpret_cast<const int16_t *>(data), frames);
-				capture->ReleaseBuffer(frames);
-			}
-		}
-		if(SUCCEEDED(hr))
-			client->Stop();
-		if(capture)
-			capture->Release();
-		client->Release();
-		CloseHandle(ready);
-		CoUninitialize();
-#elif (defined(__linux__) && PSRPT_PC_PIPEWIRE) || (defined(__APPLE__) && PSRPT_PC_SCREENCAPTUREKIT)
-		// The system's own thread hands the samples over; this one only waits for the end
-		std::string why;
-		PcSoundInfo info;
-		auto push = [&packer](const int16_t *samples, size_t frames) { packer.Push(samples, frames); };
-#if defined(__linux__)
-		std::unique_ptr<PcSoundSource> source_sound = PcLinux::OpenSound(config, push, &info, &why);
-#else
-		std::unique_ptr<PcSoundSource> source_sound = PcMac::OpenSound(config, push, &info, &why);
-#endif
-		if(!source_sound)
-		{
-			Log("no sound: " + why);
-			return;
-		}
-		{
-			std::lock_guard<std::mutex> lock(info_mutex);
-			sound_source = info.what;
-		}
-		Log("sound: " + info.what);
-		while(running)
-			std::this_thread::sleep_for(std::chrono::milliseconds(100));
-		// Stops the system's thread before the packer goes
-		source_sound.reset();
-#else
-		Log("no sound: this build cannot capture sound");
-#endif
+		CaptureProgramSound(config, [&packer](const int16_t *samples, size_t frames) { packer.Push(samples, frames); }, running,
+			[this](const std::string &line) { Log(line); },
+			[this](const std::string &what) {
+				std::lock_guard<std::mutex> lock(info_mutex);
+				sound_source = what;
+			});
 	}
 };
 
@@ -2130,4 +2144,158 @@ AVFrame *PcFrameFeed::Take(int timeout_ms)
 	AVFrame *f = latest;
 	latest = nullptr;
 	return f;
+}
+
+// ---------------------------------------------------------------- PcProgramSound
+
+QString PcProgramSound::Unsupported()
+{
+	if(TestSourceWanted())
+		return QString();
+#if defined(_WIN32) && PSRPT_PC_CAPTURE_FILTERS
+	if(!ProcessLoopbackSupported())
+		return QCoreApplication::translate("PcSource", "Sharing a program's sound needs Windows 10 version 2004 or newer.");
+	return QString();
+#elif defined(__APPLE__) && PSRPT_PC_SCREENCAPTUREKIT
+	return PcMac::Unsupported();
+#else
+	return QCoreApplication::translate("PcSource", "This build of the app cannot share a program's sound yet.");
+#endif
+}
+
+QList<PcSource::Target> PcProgramSound::Programs()
+{
+	QList<PcSource::Target> windows;
+	if(TestSourceWanted())
+	{
+		PcSource::Target t;
+		t.kind = QStringLiteral("test");
+		t.title = QCoreApplication::translate("PcSource", "Test music");
+		t.app = QStringLiteral("test");
+		windows.append(t);
+	}
+#if defined(_WIN32) && PSRPT_PC_CAPTURE_FILTERS
+	EnumWindows(CollectWindow, reinterpret_cast<LPARAM>(&windows));
+#elif defined(__APPLE__) && PSRPT_PC_SCREENCAPTUREKIT
+	windows.append(PcMac::Targets());
+#endif
+	// One line for each program: its frontmost window stands for it
+	QList<PcSource::Target> programs;
+	QSet<QString> seen;
+	for(const PcSource::Target &t : windows)
+	{
+		if(t.kind != QLatin1String("window") && t.kind != QLatin1String("test"))
+			continue;
+		const QString key = t.app.isEmpty() ? QString::number(t.pid) : t.app.toLower();
+		if(seen.contains(key))
+			continue;
+		seen.insert(key);
+		programs.append(t);
+	}
+	return programs;
+}
+
+struct PcProgramSound::Private
+{
+	PcSource::Target program;
+	Callbacks callbacks;
+	std::thread thread;
+	std::atomic<bool> running{false};
+
+	void Log(const std::string &line)
+	{
+		if(callbacks.on_log)
+			callbacks.on_log(line);
+	}
+
+	void Run()
+	{
+		OpusPacker packer(callbacks.on_opus, OPUS_APPLICATION_AUDIO, kBitrate, kFrameSamples);
+		if(!packer.Ok())
+		{
+			Log("music: the Opus encoder could not be opened");
+			return;
+		}
+		auto push = [this, &packer](const int16_t *samples, size_t frames) {
+			if(callbacks.on_samples)
+				callbacks.on_samples(samples, frames);
+			packer.Push(samples, frames);
+		};
+		if(program.kind == QLatin1String("test"))
+		{
+			TestMusic(push);
+			return;
+		}
+		PcCapture::Config config;
+		config.target = program;
+		CaptureProgramSound(config, push, running, [this](const std::string &line) { Log("music: " + line); },
+			[](const std::string &) {});
+	}
+
+	/**
+	 * For trying it out without a program: a calm arpeggio over four chords, the notes
+	 * wandering from left to right, so that a listener hears it is stereo and goes on.
+	 */
+	void TestMusic(const std::function<void(const int16_t *, size_t)> &push)
+	{
+		static const double kChords[4][3] = {
+			{ 261.63, 329.63, 392.00 },  // C
+			{ 220.00, 261.63, 329.63 },  // Am
+			{ 174.61, 220.00, 261.63 },  // F
+			{ 196.00, 246.94, 293.66 },  // G
+		};
+		const unsigned rate = PcCapture::kAudioRate;
+		const size_t note = rate / 4; // four notes a second
+		const size_t block = rate / 100;
+		std::vector<int16_t> buf(block * 2);
+		uint64_t t = 0;
+		auto due = std::chrono::steady_clock::now();
+		while(running)
+		{
+			for(size_t i = 0; i < block; i++, t++)
+			{
+				const size_t n = static_cast<size_t>(t / note);
+				const double *chord = kChords[(n / 8) % 4];
+				const int step = static_cast<int>(n % 8);
+				const int which = step < 3 ? step : (step < 6 ? 5 - step : step - 6);
+				const double freq = chord[which] * (step >= 6 ? 2.0 : 1.0);
+				const double in_note = static_cast<double>(t % note) / rate;
+				const double env = std::exp(-in_note * 6.0) * std::min(1.0, in_note * 200.0);
+				const double s = std::sin(2.0 * 3.14159265358979 * freq * static_cast<double>(t) / rate)
+					+ 0.3 * std::sin(4.0 * 3.14159265358979 * freq * static_cast<double>(t) / rate);
+				const double pan = 0.5 + 0.4 * std::sin(static_cast<double>(n) * 0.7);
+				const double v = 5000.0 * env * s;
+				buf[i * 2] = static_cast<int16_t>(v * (1.0 - pan));
+				buf[i * 2 + 1] = static_cast<int16_t>(v * pan);
+			}
+			push(buf.data(), block);
+			due += std::chrono::milliseconds(10);
+			std::this_thread::sleep_until(due);
+		}
+	}
+};
+
+PcProgramSound::PcProgramSound(const PcSource::Target &program, const Callbacks &callbacks) : d(std::make_unique<Private>())
+{
+	d->program = program;
+	d->callbacks = callbacks;
+}
+
+PcProgramSound::~PcProgramSound()
+{
+	Stop();
+}
+
+void PcProgramSound::Start()
+{
+	if(d->running.exchange(true))
+		return;
+	d->thread = std::thread([this]() { d->Run(); });
+}
+
+void PcProgramSound::Stop()
+{
+	d->running = false;
+	if(d->thread.joinable())
+		d->thread.join();
 }

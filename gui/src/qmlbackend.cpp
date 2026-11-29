@@ -624,6 +624,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
 
     setConnectState(PsnConnectState::NotStarted);
     connect(settings_qml, &QmlSettings::audioVolumeChanged, this, &QmlBackend::updateAudioVolume);
+    connect(settings_qml, &QmlSettings::coplayMusicChanged, this, &QmlBackend::updateRoomMusic);
     initOverlay();
     connect(settings_qml, &QmlSettings::placeboChanged, window, &QmlMainWindow::updatePlacebo);
     // frame delivery switches during a stream, at the next draw
@@ -926,6 +927,13 @@ void QmlBackend::updateAudioVolume()
 {
     if(session)
         session->SetAudioVolume(settings->GetAudioVolume());
+}
+
+void QmlBackend::updateRoomMusic()
+{
+    if(session)
+        session->CoPlaySetMusicSettings(settings->GetCoPlayMusicVolume(), settings->GetCoPlayMusicMuted(),
+            settings->GetCoPlayMusicDuck(), settings->GetCoPlayMusicInStreams());
 }
 
 void QmlBackend::goToSleep()

@@ -1238,6 +1238,33 @@ Rectangle {
                     onClicked: panel.friendsRequested()
                 }
 
+                // The room's music: the host shares a program's sound, everybody else hears it and
+                // switches it off for themselves here (the volume is on Voice & webcam)
+                C.PillButton {
+                    id: musicButton
+                    readonly property bool shared: panel.active && panel.session.coplayMusicShared
+                    readonly property bool muted: Chiaki.settings.coplayMusicMuted
+                    visible: panel.active && (panel.hosting || shared)
+                    small: true
+                    implicitHeight: 30
+                    iconName: panel.hosting || !muted ? "music" : "speaker-off"
+                    text: panel.hosting ? (shared ? qsTr("Music: %1").arg(panel.session.coplayMusicTitle) : qsTr("Music…"))
+                                        : (muted ? qsTr("Music off") : qsTr("Music on"))
+                    Accessible.name: panel.hosting ? qsTr("Share music with the room")
+                                                   : (muted ? qsTr("Switch the room's music on") : qsTr("Switch the room's music off"))
+                    onClicked: {
+                        if (panel.hosting) {
+                            musicMenu.programs = panel.session.coplayMusicPrograms();
+                            panel.openMenu(musicMenu, musicButton, "below");
+                        } else {
+                            Chiaki.settings.coplayMusicMuted = !muted;
+                            // On at no volume would still be silent: back to the usual level
+                            if (muted && Chiaki.settings.coplayMusicVolume === 0)
+                                Chiaki.settings.coplayMusicVolume = 70;
+                        }
+                    }
+                }
+
                 Item {
                     Layout.fillWidth: true
                 }
@@ -1446,6 +1473,67 @@ Rectangle {
     }
 
     // ------------------------------------------------------------ menus
+
+    // Hosting: which program's sound the room hears as music
+    C.Menu {
+        id: musicMenu
+        property var placement: null
+        property var programs: []
+        readonly property string unsupported: panel.active ? panel.session.coplayMusicUnsupported : ""
+        onAboutToShow: if (placement) placement()
+        padding: 6
+        font.pixelSize: 14
+        background: MenuGround {}
+
+        MenuEntry {
+            visible: musicMenu.unsupported.length > 0
+            enabled: false
+            iconName: "music"
+            text: musicMenu.unsupported
+        }
+
+        MenuEntry {
+            visible: musicMenu.unsupported.length === 0 && musicMenu.programs.length === 0
+            enabled: false
+            iconName: "music"
+            text: qsTr("No program to share")
+            detail: qsTr("Open the music player first: its window has to be open.")
+        }
+
+        Instantiator {
+            model: musicMenu.unsupported.length > 0 ? [] : musicMenu.programs
+            delegate: MenuEntry {
+                required property var modelData
+                readonly property string name: (modelData.app || "").replace(/\.exe$/i, "")
+                iconName: "music"
+                text: name.length > 0 ? name : modelData.title
+                detail: name.length > 0 && modelData.title !== name ? modelData.title : ""
+                chosen: panel.active && panel.session.coplayMusicShared && panel.session.coplayMusicTitle === text
+                onTriggered: panel.session.coplayShareMusic(modelData)
+            }
+            onObjectAdded: (index, object) => musicMenu.insertItem(index + 2, object)
+            onObjectRemoved: (index, object) => musicMenu.removeItem(object)
+        }
+
+        MenuLine {}
+
+        MenuEntry {
+            iconName: "broadcast"
+            chosen: Chiaki.settings.coplayMusicInStreams
+            text: qsTr("Music in live streams")
+            detail: chosen ? qsTr("On: yours and the players' streams carry it")
+                           : qsTr("Off: most music may not be streamed")
+            onTriggered: Chiaki.settings.coplayMusicInStreams = !Chiaki.settings.coplayMusicInStreams
+        }
+
+        MenuEntry {
+            visible: panel.active && panel.session.coplayMusicShared
+            enabled: visible
+            iconName: "speaker-off"
+            text: qsTr("Stop the music")
+            onTriggered: panel.session.coplayStopMusic()
+        }
+    }
 
     C.Menu {
         id: inviteMenu

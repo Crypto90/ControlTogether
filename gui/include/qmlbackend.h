@@ -502,6 +502,7 @@ private:
     void updatePsnHosts();
     void updatePsnHostsThread();
     void updateAudioVolume();
+    void updateRoomMusic();
     void resumeFromSleep();
     uint32_t getStreamShortcut() const;
     void updateStreamShortcut();

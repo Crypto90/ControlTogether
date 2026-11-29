@@ -14,6 +14,8 @@
 #include <coplayaddress.h>
 #include <coplaycamera.h>
 #include <voicechat.h>
+#include <roommusic.h>
+#include <livestream.h>
 
 #include <chiaki/time.h>
 #include <chiaki/video.h>
@@ -240,6 +242,20 @@ struct CoPlayState
 	uint64_t mic_request = 0;
 	/** The microphone waits for the game sound to open first (CoPlayOpenMicrophone()). */
 	bool mic_after_sound = false;
+
+	// The room's music (roommusic.h). Hosting: a program's sound we share.
+	std::unique_ptr<PcProgramSound> music_source;
+	PcSource::Target music_program;
+	std::atomic<bool> music_to_streams{false}; // hosting: into our own live stream too
+	// As a guest: the host's music, played here
+	std::unique_ptr<RoomMusicPlayer> music_player;
+	std::atomic<bool> host_music{false};
+	std::atomic<bool> host_music_in_streams{false};
+	// Our settings (QmlSettings: coplayMusic…)
+	int music_volume = 70;
+	bool music_muted = false;
+	bool music_duck = true;
+	bool music_in_streams = false;
 	QVariantMap talking;
 	QMutex cam_mutex; // cam_jpeg, cam_serial
 	QHash<int, QByteArray> cam_jpeg;
@@ -516,6 +532,12 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 	coplay->camera_quality = connect_info.coplay_camera_quality;
 	coplay->mic_device = connect_info.audio_in_device;
 	coplay->speaker_device = connect_info.audio_out_device;
+	coplay->music_volume = connect_info.coplay_music_volume;
+	coplay->music_muted = connect_info.coplay_music_muted;
+	coplay->music_duck = connect_info.coplay_music_duck;
+	coplay->music_in_streams = connect_info.coplay_music_in_streams;
+	coplay->music_player = std::make_unique<RoomMusicPlayer>(GetChiakiLog());
+	coplay->music_player->SetVolume(coplay->music_volume);
 
 	coplay->client = connect_info.coplay_client;
 	if(coplay->client)
@@ -1150,9 +1172,11 @@ void StreamSession::CoPlayStopThreads()
 {
 	if(!coplay)
 		return;
-	// First what sends through them: the microphone (its audio thread), the camera and a capture card
+	// First what sends through them: the microphone (its audio thread), the room's music, the camera
+	// and a capture card
 	if(coplay->voice)
 		coplay->voice->CloseMicrophone();
+	coplay->music_source.reset();
 	if(coplay->camera)
 		coplay->camera->Stop();
 	CoPlayStopCard();
@@ -1164,6 +1188,8 @@ void StreamSession::CoPlayStopThreads()
 		coplay->client->Stop();
 	if(coplay->voice)
 		coplay->voice->CloseSpeakers();
+	if(coplay->music_player)
+		coplay->music_player->Close();
 }
 
 void StreamSession::CoPlayStopHost()
@@ -1171,6 +1197,12 @@ void StreamSession::CoPlayStopHost()
 	if(!coplay)
 		return;
 	coplay->hosting = false;
+	// Its thread hands the music to the host: it ends first
+	if(coplay->music_source)
+	{
+		coplay->music_source.reset();
+		emit CoPlayMusicChanged();
+	}
 	if(!coplay->room_link_name.isEmpty() && coplay->room_link_live)
 	{
 		// Nobody hosts on the room link any more. Asked by an object of its own, which outlives
@@ -2122,6 +2154,7 @@ void StreamSession::SetCoPlayVideoEnabled(bool enabled)
 	// Controller only: no picture and no sound, but still rumble, haptics and triggers
 	uint8_t others = coplay->client->Want() & (coplay::kWantInputs | coplay::kWantVoice | coplay::kWantCams);
 	coplay->client->SetWant(static_cast<uint8_t>((enabled ? coplay::kWantAll : coplay::kWantHaptics) | others));
+	CoPlaySyncMusic(); // no music without the picture and sound either
 	emit CoPlayChanged();
 }
 
@@ -2720,6 +2753,9 @@ void StreamSession::CoPlayStartGuest()
 	callbacks.on_haptics = [this](const uint8_t *data, size_t size) {
 		PushHapticsFrame(const_cast<uint8_t *>(data), size);
 	};
+	callbacks.on_music = [this](const uint8_t *data, size_t size) {
+		coplay->music_player->Push(data, size);
+	};
 	// Runs on the receiving thread, like everything that touches coplay->participants
 	auto rebuild_players = [this](uint8_t your_slot, int mix_mode) {
 		QVariantList players;
@@ -2774,6 +2810,17 @@ void StreamSession::CoPlayStartGuest()
 		}
 	};
 	callbacks.on_state = [this, rebuild_players](const coplay::SessionState &s) {
+		// The room's music: the host's own flags (slot 0)
+		for(const auto &p : s.participants)
+		{
+			if(p.slot != 0)
+				continue;
+			const bool music = (p.media & coplay::kMediaMusic) != 0;
+			const bool in_streams = (p.media & coplay::kMediaMusicInStreams) != 0;
+			if(coplay->host_music.exchange(music) != music || coplay->host_music_in_streams.exchange(in_streams) != in_streams)
+				QMetaObject::invokeMethod(this, [this]() { CoPlaySyncMusic(); }, Qt::QueuedConnection);
+			break;
+		}
 		// Sound format, once the host knows it
 		if(ValidAudioHeader(s.audio) && !(s.audio == coplay->applied_audio))
 		{
@@ -3662,6 +3709,12 @@ void StreamSession::CoPlayUpdateMedia()
 		media |= coplay::kMediaLive;
 	if(coplay->no_streams)
 		media |= coplay::kMediaNoStreams;
+	if(coplay->host && coplay->music_source)
+	{
+		media |= coplay::kMediaMusic;
+		if(coplay->music_in_streams)
+			media |= coplay::kMediaMusicInStreams;
+	}
 	if(coplay->client)
 		coplay->client->SetMedia(media);
 	else if(coplay->host)
@@ -3794,6 +3847,14 @@ void StreamSession::CoPlayMediaTick()
 				talking[QString::number(slot)] = true;
 		}
 	}
+	// The room's music goes down while somebody else talks
+	if(coplay->music_player->IsOpen())
+	{
+		bool others = false;
+		for(auto it = talking.constBegin(); it != talking.constEnd() && !others; ++it)
+			others = it.key().toInt() != own;
+		coplay->music_player->SetDucked(coplay->music_duck && others);
+	}
 	if(talking != coplay->talking)
 	{
 		coplay->talking = talking;
@@ -3901,4 +3962,113 @@ void StreamSession::coplaySetWantInputs(bool wanted)
 	uint8_t updated = static_cast<uint8_t>(wanted ? (want | coplay::kWantInputs) : (want & ~coplay::kWantInputs));
 	if(updated != want)
 		coplay->client->SetWant(updated);
+}
+
+// ------------------------------------------------------------------ the room's music
+
+QVariantList StreamSession::coplayMusicPrograms() const
+{
+	QVariantList list;
+	for(const PcSource::Target &t : PcProgramSound::Programs())
+		list.append(t.ToMap());
+	return list;
+}
+
+void StreamSession::coplayShareMusic(const QVariantMap &program)
+{
+	if(!coplay || !coplay->host)
+		return;
+	const PcSource::Target target = PcSource::Target::FromMap(program);
+	if(!target.Valid())
+		return;
+	coplay->music_source.reset();
+	PcProgramSound::Callbacks cb;
+	coplay::Host *host = coplay->host.get();
+	CoPlayState *state = coplay;
+	// On the sound's own thread; the host outlives it (CoPlayStopHost(), CoPlayStopThreads())
+	cb.on_opus = [host](const uint8_t *data, size_t size) { host->PushMusic(data, size); };
+	cb.on_samples = [state](const int16_t *samples, size_t frames) {
+		if(state->music_to_streams)
+			live::Engine::Get().PushRoomMusic(samples, frames);
+	};
+	ChiakiLog *log = GetChiakiLog();
+	cb.on_log = [log](const std::string &line) { CHIAKI_LOGI(log, "%s", line.c_str()); };
+	coplay->music_program = target;
+	coplay->music_to_streams = coplay->music_in_streams;
+	coplay->music_source = std::make_unique<PcProgramSound>(target, cb);
+	coplay->music_source->Start();
+	CHIAKI_LOGI(GetChiakiLog(), "Room music: sharing the sound of %s", qPrintable(target.app.isEmpty() ? target.title : target.app));
+	CoPlayUpdateMedia();
+	emit CoPlayMusicChanged();
+}
+
+void StreamSession::coplayStopMusic()
+{
+	if(!coplay || !coplay->music_source)
+		return;
+	coplay->music_source.reset();
+	CHIAKI_LOGI(GetChiakiLog(), "Room music: stopped");
+	CoPlayUpdateMedia();
+	emit CoPlayMusicChanged();
+}
+
+bool StreamSession::GetCoPlayMusicShared() const
+{
+	if(!coplay)
+		return false;
+	return coplay->host ? coplay->music_source != nullptr : coplay->host_music.load();
+}
+
+QString StreamSession::GetCoPlayMusicTitle() const
+{
+	if(!coplay || !coplay->music_source)
+		return QString();
+	const PcSource::Target &t = coplay->music_program;
+	QString app = t.app;
+	if(app.endsWith(QLatin1String(".exe"), Qt::CaseInsensitive))
+		app.chop(4);
+	return app.isEmpty() ? t.title : app;
+}
+
+QString StreamSession::GetCoPlayMusicUnsupported() const
+{
+	return PcProgramSound::Unsupported();
+}
+
+void StreamSession::CoPlaySetMusicSettings(int volume, bool muted, bool duck, bool in_streams)
+{
+	if(!coplay)
+		return;
+	coplay->music_volume = volume;
+	coplay->music_muted = muted;
+	coplay->music_duck = duck;
+	coplay->music_player->SetVolume(volume);
+	if(!duck)
+		coplay->music_player->SetDucked(false);
+	if(coplay->music_in_streams != in_streams)
+	{
+		coplay->music_in_streams = in_streams;
+		coplay->music_to_streams = in_streams;
+		CoPlayUpdateMedia();
+	}
+	CoPlaySyncMusic();
+}
+
+void StreamSession::CoPlaySyncMusic()
+{
+	if(!coplay || !coplay->client)
+		return;
+	// Heard here while the host shares music, unless we switched it off or play without picture and sound
+	const bool listen = coplay->host_music && !coplay->music_muted && coplay->music_volume > 0 && coplay->video_enabled;
+	RoomMusicPlayer *player = coplay->music_player.get();
+	if(listen && !player->IsOpen())
+		player->Open(coplay->speaker_device);
+	else if(!listen && player->IsOpen())
+		player->Close();
+	player->SetStreamTap(listen && coplay->host_music_in_streams);
+	const uint8_t want = coplay->client->Want();
+	const uint8_t now = static_cast<uint8_t>(listen ? (want | coplay::kWantMusic) : (want & ~coplay::kWantMusic));
+	if(now != want)
+		coplay->client->SetWant(now);
+	emit CoPlayMusicChanged();
 }

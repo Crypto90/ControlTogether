@@ -118,6 +118,11 @@ class Engine
 		 */
 		void PushMusic(const int16_t *pcm, size_t frames);
 		size_t MusicQueued();
+		/**
+		 * The room's music (a program the host shares, roommusic.h) as it comes, only where the
+		 * host lets it into live streams: 48 kHz stereo, at the game sound's level. Any thread.
+		 */
+		void PushRoomMusic(const int16_t *pcm, size_t frames);
 		/** Loudness of each part in the stream, percent (0..200). */
 		void SetLevels(int game_percent, int voices_percent, int mic_percent);
 
@@ -192,6 +197,7 @@ class Engine
 		Fifo own;
 		Fifo effects;
 		Fifo music;
+		Fifo room_music;
 		std::atomic<int> game_level{100};
 		std::atomic<int> voices_level{100};
 		std::atomic<int> mic_level{100};

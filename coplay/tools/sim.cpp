@@ -80,6 +80,9 @@ static void Usage()
 		"      --loss PERCENT      drop this share of outgoing packets\n"
 		"      --seconds N         stop after N seconds\n"
 		"      --voice             the host talks: a short tone every two seconds (needs Opus)\n"
+		"      --music             the host shares music with the room: a calm arpeggio in\n"
+		"                          stereo, as PacketType::Music (needs Opus); --music-in-streams\n"
+		"                          also lets it into the players' live streams\n"
 		"      --chat              the host writes in the chat now and then; prints what others write\n"
 		"      --guests-may-sleep  a guest that leaves may ask for the console to be put to sleep;\n"
 		"                          the host then stops, as a real one would with its console asleep\n"
@@ -185,6 +188,8 @@ struct Options
 	bool no_video = false;
 	bool press = false;
 	bool voice = false;
+	bool music = false;
+	bool music_in_streams = false;
 	bool chat = false;
 	bool guests_may_sleep = false;
 	bool no_streams = false;
@@ -247,6 +252,8 @@ static bool ParseOptions(int argc, char **argv, Options &o)
 		else if(a == "--smaller") { if(!value(o.smaller)) return false; }
 		else if(a == "--picture") { if(!value(o.picture)) return false; }
 		else if(a == "--voice") o.voice = true;
+		else if(a == "--music") o.music = true;
+		else if(a == "--music-in-streams") o.music = o.music_in_streams = true;
 		else if(a == "--chat") o.chat = true;
 		else if(a == "--guests-may-sleep") o.guests_may_sleep = true;
 		else if(a == "--no-streams") o.no_streams = true;
@@ -827,9 +834,25 @@ static int RunHost(const Options &o)
 		if(voice_opus)
 			media |= kMediaVoice;
 	}
+	OpusEncoder *music_opus = nullptr;
+	if(o.music)
+	{
+		int music_error = 0;
+		music_opus = opus_encoder_create(48000, 2, OPUS_APPLICATION_AUDIO, &music_error);
+		if(music_opus)
+		{
+			opus_encoder_ctl(music_opus, OPUS_SET_BITRATE(128000));
+			media |= kMediaMusic;
+			if(o.music_in_streams)
+				media |= kMediaMusicInStreams;
+		}
+	}
+	uint64_t music_sample = 0;
 #else
 	if(o.voice)
 		std::fprintf(stderr, "--voice: built without Opus, the host stays silent\n");
+	if(o.music)
+		std::fprintf(stderr, "--music: built without Opus, no music\n");
 #endif
 	if(o.no_streams)
 		media |= kMediaNoStreams;
@@ -1205,6 +1228,33 @@ static int RunHost(const Options &o)
 						host.PushVoice(packet, static_cast<size_t>(len));
 				}
 			}
+			// Music: 20 ms frames of an arpeggio over four chords, the notes wandering left and right
+			if(music_opus && ticks_10ms % 2 == 0)
+			{
+				static const double chords[4][3] = { { 261.63, 329.63, 392.00 }, { 220.00, 261.63, 329.63 },
+					{ 174.61, 220.00, 261.63 }, { 196.00, 246.94, 293.66 } };
+				int16_t samples[960 * 2];
+				for(int i = 0; i < 960; i++)
+				{
+					const uint64_t t = music_sample + static_cast<uint64_t>(i);
+					const uint64_t n = t / 12000; // four notes a second
+					const double *chord = chords[(n / 8) % 4];
+					const int step = static_cast<int>(n % 8);
+					const int which = step < 3 ? step : (step < 6 ? 5 - step : step - 6);
+					const double freq = chord[which] * (step >= 6 ? 2.0 : 1.0);
+					const double in_note = static_cast<double>(t % 12000) / 48000.0;
+					const double env = std::exp(-in_note * 6.0) * std::min(1.0, in_note * 200.0);
+					const double v = 5000.0 * env * (std::sin(2 * kPi * freq * t / 48000.0) + 0.3 * std::sin(4 * kPi * freq * t / 48000.0));
+					const double pan = 0.5 + 0.4 * std::sin(static_cast<double>(n) * 0.7);
+					samples[i * 2] = static_cast<int16_t>(v * (1.0 - pan));
+					samples[i * 2 + 1] = static_cast<int16_t>(v * pan);
+				}
+				music_sample += 960;
+				uint8_t packet[1200];
+				int len = opus_encode(music_opus, samples, 960, packet, sizeof(packet));
+				if(len > 0)
+					host.PushMusic(packet, static_cast<size_t>(len));
+			}
 #endif
 			// Once per second: what arrived from the guests' microphones and webcams
 			if(ticks_10ms % 100 == 0)
@@ -1306,6 +1356,8 @@ static int RunHost(const Options &o)
 		opus_encoder_destroy(opus);
 	if(voice_opus)
 		opus_encoder_destroy(voice_opus);
+	if(music_opus)
+		opus_encoder_destroy(music_opus);
 #endif
 	if(listed)
 		room(true);
@@ -1338,7 +1390,8 @@ static int RunGuest(const Options &o)
 		return 2;
 	}
 	config.name = o.name.empty() ? "Simulated guest" : o.name;
-	config.want = o.no_video ? 0 : kWantAll;
+	// The room's music too, if the host shares any (hosts that do not know it leave the bit out)
+	config.want = o.no_video ? 0 : (kWantAll | kWantMusic);
 	if(o.picture == "original")
 		config.picture.choice = PictureChoice::Original;
 	else if(o.picture == "smaller")
@@ -1381,7 +1434,7 @@ static int RunGuest(const Options &o)
 	std::ofstream dump;
 	if(!o.dump.empty())
 		dump.open(o.dump, std::ios::binary);
-	uint64_t frames = 0, key_frames = 0, video_bytes = 0, haptics = 0, audio = 0;
+	uint64_t frames = 0, key_frames = 0, video_bytes = 0, haptics = 0, audio = 0, music = 0;
 	uint16_t rumble_seq = 0;
 	std::atomic<bool> disconnected{false};
 
@@ -1406,6 +1459,10 @@ static int RunGuest(const Options &o)
 	cb.on_haptics = [&](const uint8_t *, size_t) {
 		std::lock_guard<std::mutex> lock(mutex);
 		haptics++;
+	};
+	cb.on_music = [&](const uint8_t *, size_t) {
+		std::lock_guard<std::mutex> lock(mutex);
+		music++;
 	};
 	std::string players_seen;
 	cb.on_state = [&](const SessionState &s) {
@@ -1483,13 +1540,13 @@ static int RunGuest(const Options &o)
 		ClientStats stats = client.Stats();
 		{
 			std::lock_guard<std::mutex> lock(mutex);
-			std::printf("[guest] %3d s  %-8s %3llu fps  %6.2f Mbit/s  rtt %u ms  frames %llu (key %llu, dropped %llu)  re-requested %llu  audio %llu  haptics %llu\n",
+			std::printf("[guest] %3d s  %-8s %3llu fps  %6.2f Mbit/s  rtt %u ms  frames %llu (key %llu, dropped %llu)  re-requested %llu  audio %llu  music %llu  haptics %llu\n",
 				second, picture_seen.c_str(), static_cast<unsigned long long>(frames - last_frames),
 				(video_bytes - last_bytes) * 8 / 1000000.0, stats.rtt_ms,
 				static_cast<unsigned long long>(frames), static_cast<unsigned long long>(key_frames),
 				static_cast<unsigned long long>(stats.video.frames_dropped),
 				static_cast<unsigned long long>(stats.video.nack_fragments),
-				static_cast<unsigned long long>(audio), static_cast<unsigned long long>(haptics));
+				static_cast<unsigned long long>(audio), static_cast<unsigned long long>(music), static_cast<unsigned long long>(haptics));
 			std::fflush(stdout);
 			last_frames = frames;
 			last_bytes = video_bytes;

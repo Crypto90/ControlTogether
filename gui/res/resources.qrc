@@ -119,6 +119,7 @@
     <file alias="ui/mic-off.svg">ui/mic-off.svg</file>
     <file alias="ui/minus.svg">ui/minus.svg</file>
     <file alias="ui/motion.svg">ui/motion.svg</file>
+    <file alias="ui/music.svg">ui/music.svg</file>
     <file alias="ui/moon.svg">ui/moon.svg</file>
     <file alias="ui/clock.svg">ui/clock.svg</file>
     <file alias="ui/wifi.svg">ui/wifi.svg</file>

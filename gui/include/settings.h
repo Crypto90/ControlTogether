@@ -520,6 +520,18 @@ class Settings : public QObject
 		void SetCoPlayVoiceStartMuted(bool on)	{ settings.setValue("coplay/voice_start_muted", on); }
 		int GetCoPlayVoiceVolume() const		{ return settings.value("coplay/voice_volume", 100).toInt(); }
 		void SetCoPlayVoiceVolume(int percent)	{ settings.setValue("coplay/voice_volume", percent); }
+		/** The room's music (a program the host shares): how loud here, 0..100. */
+		int GetCoPlayMusicVolume() const		{ return settings.value("coplay/music_volume", 70).toInt(); }
+		void SetCoPlayMusicVolume(int percent)	{ settings.setValue("coplay/music_volume", percent); }
+		/** The room's music is switched off here (and not sent here at all). */
+		bool GetCoPlayMusicMuted() const		{ return settings.value("coplay/music_muted", false).toBool(); }
+		void SetCoPlayMusicMuted(bool on)		{ settings.setValue("coplay/music_muted", on); }
+		/** The music goes down while somebody else talks. */
+		bool GetCoPlayMusicDuck() const			{ return settings.value("coplay/music_duck", true).toBool(); }
+		void SetCoPlayMusicDuck(bool on)		{ settings.setValue("coplay/music_duck", on); }
+		/** Hosting: the music we share may go into live streams, ours and the players'. Off: most music may not be streamed. */
+		bool GetCoPlayMusicInStreams() const	{ return settings.value("coplay/music_in_streams", false).toBool(); }
+		void SetCoPlayMusicInStreams(bool on)	{ settings.setValue("coplay/music_in_streams", on); }
 		/** Name of the webcam; empty = the system's default camera. */
 		QString GetCoPlayCameraDevice() const	{ return settings.value("coplay/camera_device").toString(); }
 		void SetCoPlayCameraDevice(const QString &d)	{ settings.setValue("coplay/camera_device", d); }
