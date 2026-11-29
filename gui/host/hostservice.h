@@ -113,7 +113,10 @@ class HostService : public QObject
 		uint8_t switching = 0;
 		/** Whether a picture's end looks like the switch of a mode: then FollowMode() instead of the end. */
 		bool ModeSwitched(const QString &why) const;
-		void FollowMode(int session, const QString &why);
+		/** `again`: Game Mode's picture was not offered yet after a switch; once more a moment later. */
+		void FollowMode(int session, const QString &why, bool again = false);
+		/** When the picture came back after a switch (RestartPicture); 0 if not after a switch. */
+		qint64 follow_picture_ms = 0;
 		void FollowTick();
 		/**
 		 * The app asks for Game Mode or Desktop Mode (a coplay::GcMode): SteamOS's switch command,

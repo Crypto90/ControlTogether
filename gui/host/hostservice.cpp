@@ -597,6 +597,15 @@ std::unique_ptr<PcCapture> HostService::NewCapture(const PcSource::Target &targe
 				FollowMode(session, text);
 				return;
 			}
+			// Game Mode has just started after a switch: gamescope runs, but does not offer its
+			// picture yet. Asked again in a moment, within the switch's minute
+			if(server && server->InSession() && current_target.kind == QLatin1String("node")
+				&& text.contains(QLatin1String("no target node")) && follow_picture_ms
+				&& QDateTime::currentMSecsSinceEpoch() - follow_picture_ms < 10000)
+			{
+				FollowMode(session, QStringLiteral("Game Mode's picture is not there yet"), true);
+				return;
+			}
 			Log(QStringLiteral("Sharing stopped: %1").arg(text));
 			if(server)
 				server->EndSession(coplay::GcByeReason::SharingEnded, QStringLiteral("Sharing stopped on the game computer: %1").arg(text).toStdString());
@@ -626,9 +635,10 @@ bool HostService::ModeSwitched(const QString &why) const
 #endif
 }
 
-void HostService::FollowMode(int session, const QString &why)
+void HostService::FollowMode(int session, const QString &why, bool again)
 {
-	Log(QStringLiteral("%1: the session stays, the picture follows the mode that comes").arg(why));
+	Log(again ? QStringLiteral("%1: asked again in a moment").arg(why)
+		: QStringLiteral("%1: the session stays, the picture follows the mode that comes").arg(why));
 	// Only the picture stops: the session and the players' controllers stay
 	std::unique_ptr<PcCapture> old;
 	{
@@ -646,15 +656,20 @@ void HostService::FollowMode(int session, const QString &why)
 	}
 #endif
 	portal.reset();
-	follow_from = current_target.kind;
+	const qint64 now = QDateTime::currentMSecsSinceEpoch();
+	// Again: Game Mode's picture once more, a moment later, in the same minute
+	follow_from = again ? QString() : current_target.kind;
 	follow_session = session;
-	follow_started_ms = QDateTime::currentMSecsSinceEpoch();
-	follow_retry_ms = 0;
+	if(!again)
+		follow_started_ms = now;
+	follow_retry_ms = again ? now + 1000 : 0;
+	follow_picture_ms = 0;
 	mode_switch_to = 0; // asked for by the app or not: following the mode that comes from here on
 	follow_waits_for.clear();
 	// What the app shows meanwhile: its switching screen, which way it goes
 	title = QStringLiteral("Switching modes: the picture comes back in a moment");
-	switching = follow_from == QLatin1String("node") ? coplay::kGcSwitchingToDesktop
+	switching = again ? coplay::kGcSwitchingToGameMode
+		: follow_from == QLatin1String("node") ? coplay::kGcSwitchingToDesktop
 		: follow_from == QLatin1String("portal") ? coplay::kGcSwitchingToGameMode : coplay::kGcSwitchingModes;
 	if(server)
 		server->SetStatus(Status());
@@ -768,6 +783,8 @@ void HostService::FollowTick()
 		StopCapture();
 		return;
 	}
+	if(now < follow_retry_ms)
+		return; // a pause before asking again
 	const PcSource::Target target = DefaultTarget(settings.portal_token);
 	if(!target.Valid())
 		return;
@@ -783,8 +800,8 @@ void HostService::FollowTick()
 		RestartPicture(target, session);
 		return;
 	}
-	if(portal || now < follow_retry_ms)
-		return; // the desktop's screen sharing answers, or asks on the screen; or a pause before asking again
+	if(portal)
+		return; // the desktop's screen sharing answers, or asks on the screen
 	// The desktop: asked once it has started, else its screen sharing starts with Game Mode's
 	// settings and shares nothing for the whole desktop session
 	QString not_yet;
@@ -879,6 +896,7 @@ void HostService::RestartPicture(const PcSource::Target &target, int session)
 	shared_target = target.ToMap();
 	switching = coplay::kGcNotSwitching;
 	mode_switch_to = 0;
+	follow_picture_ms = QDateTime::currentMSecsSinceEpoch();
 	CheckGame();
 	server->SetStatus(Status());
 	Log(QStringLiteral("The picture is back after switching modes: %1, %2x%3 at %4 fps")
@@ -898,6 +916,7 @@ void HostService::StopCapture()
 	follow_session = 0;
 	switching = coplay::kGcNotSwitching;
 	mode_switch_to = 0;
+	follow_picture_ms = 0;
 	std::unique_ptr<PcCapture> old_capture;
 	std::unique_ptr<VirtualPads> old_pads;
 	{
