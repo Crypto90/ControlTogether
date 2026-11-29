@@ -1114,6 +1114,22 @@ int QmlSettings::placeboFrameMixer() const
 {
     return static_cast<int>(settings->GetPlaceboFrameMixer());
 }
+
+int QmlSettings::smoothMotion() const
+{
+    return static_cast<int>(settings->GetSmoothMotion());
+}
+
+void QmlSettings::setSmoothMotion(int mode)
+{
+    const SmoothMotion m = static_cast<SmoothMotion>(qBound(0, mode, 2));
+    settings->SetSmoothMotion(m);
+    // Blending needs a mixer: the gentlest, where none was chosen
+    if (m == SmoothMotion::Blend && settings->GetPlaceboFrameMixer() == PlaceboFrameMixer::None)
+        settings->SetPlaceboFrameMixer(PlaceboFrameMixer::Oversample);
+    emit placeboFrameMixerChanged();
+    emit placeboChanged();
+}
 bool QmlSettings::directFrameMapping() const
 {
     return settings->GetDirectFrameMapping();
@@ -1123,6 +1139,9 @@ void QmlSettings::setDirectFrameMapping(bool enabled)
 {
     if (enabled == settings->GetDirectFrameMapping())
         return;
+    // Smoother motion not chosen yet follows from the frame mixer and this (Settings::GetSmoothMotion()):
+    // kept as it is, so that changing the delivery doesn't turn blending on or off
+    settings->SetSmoothMotion(settings->GetSmoothMotion());
     settings->SetDirectFrameMapping(enabled);
     emit directFrameMappingChanged();
 }

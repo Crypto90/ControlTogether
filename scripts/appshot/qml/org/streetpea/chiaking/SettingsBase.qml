@@ -93,6 +93,7 @@ QtObject {
     property bool coplayProjectRelayOffered: false
     property string coplayRelayProblem: ""
     property string coplayRelayAddress: ""
+    property int coplayRelayMaxKbps: 0
     property string coplayName: ""
     property int coplayMixMode: 0
     property var coplayControl: ({})
@@ -212,6 +213,7 @@ QtObject {
     property int placeboDownscaler: 0
     property int placeboPlaneDownscaler: 0
     property int placeboFrameMixer: 0
+    property int smoothMotion: 0
     property bool directFrameMapping: false
     property bool placeboDeinterlaceEnabled: false
     property int placeboDeinterlacePreset: 0

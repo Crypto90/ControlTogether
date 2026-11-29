@@ -12,6 +12,7 @@
 #include <QRegularExpression>
 
 #include <algorithm>
+#include <cstdlib>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -1395,6 +1396,8 @@ struct PcCapture::Private
 	std::atomic<bool> running{false};
 	std::atomic<bool> keyframe_wanted{true};
 	std::atomic<bool> failed{false};
+	/** Pictures from the capture since the last log line about the frame rate (EncodeLoop()). */
+	std::atomic<int> captured{0};
 
 	// Between the capture and the encoder thread
 	std::mutex frame_mutex;
@@ -1445,7 +1448,11 @@ struct PcCapture::Private
 				*error = "the test picture is made in memory";
 				return false;
 			}
-			source = std::make_unique<TestSource>(config.width, config.height, config.fps, input);
+			// PSRPT_PC_TEST_FPS: the test picture changes this often, also faster than the frame rate, as
+			// a fast screen or a frame generation tool does where Windows doesn't limit the capture (issue #4)
+			const char *test_fps = std::getenv("PSRPT_PC_TEST_FPS");
+			const int changes = test_fps ? std::clamp(std::atoi(test_fps), 1, 1000) : config.fps;
+			source = std::make_unique<TestSource>(config.width, config.height, changes, input);
 			return true;
 		}
 		if(config.target.kind == QLatin1String("device"))
@@ -1646,6 +1653,7 @@ struct PcCapture::Private
 				latest = f;
 				latest_new = true;
 			}
+			captured.fetch_add(1, std::memory_order_relaxed);
 			frame_changed.notify_one();
 		}
 	}
@@ -1655,6 +1663,16 @@ struct PcCapture::Private
 		AVFrame *last = nullptr; // what was encoded last, for showing it again
 		auto last_sent = std::chrono::steady_clock::now();
 		AVPacket *packet = av_packet_alloc();
+		// At most the chosen frame rate, the newest picture each time. Windows limits the capture
+		// itself only from Windows 11 24H2 on (MinUpdateInterval, which FFmpeg's max_framerate sets);
+		// before that every change of the screen comes, hundreds a second on a fast screen or with a
+		// frame generation tool, and the encoder's bit rate is meant for the frame rate: the stream
+		// grew as many times over, too much for phones and connections (issue #4)
+		const auto interval = std::chrono::microseconds(1000000 / std::max(1, config.fps));
+		auto next_due = std::chrono::steady_clock::now();
+		int sent = 0;
+		auto counted_from = std::chrono::steady_clock::now();
+		auto log_at = counted_from + std::chrono::seconds(5);
 		while(running)
 		{
 			AVFrame *f = nullptr;
@@ -1662,6 +1680,12 @@ struct PcCapture::Private
 				std::unique_lock<std::mutex> lock(frame_mutex);
 				// A still picture is sent again now and then, and at once when a guest needs a key frame
 				frame_changed.wait_for(lock, std::chrono::milliseconds(100), [this] { return latest_new || !running; });
+				if(!running)
+					break;
+				// Not before its time (a little early is fine, for the jitter of a screen at that rate);
+				// a newer picture that comes meanwhile takes its place
+				if(latest_new && !keyframe_wanted && std::chrono::steady_clock::now() + interval / 4 < next_due)
+					frame_changed.wait_until(lock, next_due - interval / 4, [this] { return !running || keyframe_wanted.load(); });
 				if(!running)
 					break;
 				if(latest_new)
@@ -1717,6 +1741,21 @@ struct PcCapture::Private
 				break;
 			}
 			last_sent = now;
+			sent++;
+			next_due += interval;
+			if(next_due < now)
+				next_due = now + interval; // after a still picture or a pause: no burst to catch up
+			if(now >= log_at)
+			{
+				const double seconds = std::chrono::duration<double>(now - counted_from).count();
+				const int changes = captured.exchange(0);
+				Log("the screen changed " + std::to_string(static_cast<int>(changes / seconds + 0.5)) + " times a second, "
+					+ std::to_string(static_cast<int>(sent / seconds + 0.5)) + " pictures a second sent (at most "
+					+ std::to_string(config.fps) + ")");
+				sent = 0;
+				counted_from = now;
+				log_at = now + std::chrono::seconds(60);
+			}
 			while(avcodec_receive_packet(encoder, packet) >= 0)
 			{
 				Deliver(packet);

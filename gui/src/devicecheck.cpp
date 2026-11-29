@@ -2,6 +2,7 @@
 
 #include "devicecheck.h"
 
+#include "audiodevices.h"
 #include "coplaycamera.h"
 #include "settings.h"
 #include "voicechat.h"
@@ -95,6 +96,14 @@ DeviceCheck::DeviceCheck(Settings *settings, QObject *parent) : QObject(parent),
 	mic_limit.setSingleShot(true);
 	mic_limit.setInterval(kTestMs);
 	connect(&mic_limit, &QTimer::timeout, this, &DeviceCheck::stopMic);
+	mic_slow.setSingleShot(true);
+	mic_slow.setInterval(3000);
+	connect(&mic_slow, &QTimer::timeout, this, [this]() {
+		if(!mic_testing || !voice || voice->MicrophoneOpen())
+			return;
+		mic_waiting = true;
+		emit micChanged();
+	});
 
 	speaker_steps.setSingleShot(true);
 	connect(&speaker_steps, &QTimer::timeout, this, [this]() {
@@ -135,18 +144,36 @@ void DeviceCheck::startMic()
 	voice = std::make_unique<VoiceChat>(nullptr);
 	// Only listening: nothing is ever sent from here
 	voice->SetMuted(true);
-	QString error;
-	if(!voice->OpenMicrophone(settings->GetAudioInDevice(), &error))
-	{
-		voice.reset();
+	auto failed = [this](const QString &error) {
+		stopMic();
 		mic_error = error.isEmpty() ? tr("The microphone could not be opened.") : error;
 		emit micChanged();
+	};
+	// Opens on the sound device thread: it can wait for a permission prompt
+	QString error;
+	const bool trying = voice->OpenMicrophone(settings->GetAudioInDevice(), this, [this, failed](bool ok, const QString &error) {
+		mic_slow.stop();
+		if(!ok)
+		{
+			failed(error);
+			return;
+		}
+		if(mic_waiting)
+		{
+			mic_waiting = false;
+			emit micChanged();
+		}
+	}, &error);
+	if(!trying)
+	{
+		failed(error);
 		return;
 	}
 	mic_error.clear();
 	mic_testing = true;
 	mic_poll.start();
 	mic_limit.start();
+	mic_slow.start();
 	emit micChanged();
 }
 
@@ -154,6 +181,8 @@ void DeviceCheck::stopMic()
 {
 	mic_poll.stop();
 	mic_limit.stop();
+	mic_slow.stop();
+	mic_waiting = false;
 	const bool was = mic_testing;
 	if(voice)
 	{
@@ -173,48 +202,46 @@ void DeviceCheck::stopMic()
 void DeviceCheck::playTestSound()
 {
 	StopSpeakers();
-	const std::vector<int16_t> chime = devicecheck::Chime(&speaker_steps_ms);
-	const std::vector<int> &steps = speaker_steps_ms;
-
 	SDL_AudioSpec want;
 	SDL_zero(want);
 	want.freq = kRate;
 	want.format = AUDIO_S16SYS;
 	want.channels = 2;
 	want.samples = 1024;
-	want.callback = nullptr; // queued
-	SDL_AudioSpec have;
-	const QString device = settings->GetAudioOutDevice();
-	const QByteArray name = device.toUtf8();
-	speaker_device = SDL_OpenAudioDevice(device.isEmpty() ? nullptr : name.constData(), 0, &want, &have, 0);
-	if(!speaker_device && !device.isEmpty())
-		speaker_device = SDL_OpenAudioDevice(nullptr, 0, &want, &have, 0);
-	if(!speaker_device)
-	{
-		speaker_error = QString::fromUtf8(SDL_GetError());
-		if(speaker_error.isEmpty())
-			speaker_error = tr("The speakers could not be opened.");
+	// Opens on the sound device thread, where it would wait behind a microphone's prompt
+	const uint64_t request = ++speaker_request;
+	AudioDevices::OpenQueued(settings->GetAudioOutDevice(), false, want, this, [this, request](const AudioDevices::Opened &opened) {
+		if(request != speaker_request)
+		{
+			AudioDevices::Close(opened.device);
+			return;
+		}
+		if(!opened.device)
+		{
+			speaker_error = opened.error.isEmpty() ? tr("The speakers could not be opened.") : opened.error;
+			emit speakerChanged();
+			return;
+		}
+		speaker_error.clear();
+		speaker_device = opened.device;
+		const std::vector<int16_t> chime = devicecheck::Chime(&speaker_steps_ms);
+		const std::vector<int> &steps = speaker_steps_ms;
+		SDL_QueueAudio(speaker_device, chime.data(), static_cast<Uint32>(chime.size() * sizeof(int16_t)));
+		SDL_PauseAudioDevice(speaker_device, 0);
+		speaker_step = 0;
+		speaker_side = 1;
+		speaker_steps.start(steps[1] - steps[0]);
 		emit speakerChanged();
-		return;
-	}
-	speaker_error.clear();
-	SDL_QueueAudio(speaker_device, chime.data(), static_cast<Uint32>(chime.size() * sizeof(int16_t)));
-	SDL_PauseAudioDevice(speaker_device, 0);
-	speaker_step = 0;
-	speaker_side = 1;
-	speaker_steps.start(steps[1] - steps[0]);
-	emit speakerChanged();
+	});
 }
 
 void DeviceCheck::StopSpeakers()
 {
 	speaker_steps.stop();
+	speaker_request++;
 	const bool was = speaker_device != 0;
-	if(speaker_device)
-	{
-		SDL_CloseAudioDevice(speaker_device);
-		speaker_device = 0;
-	}
+	AudioDevices::Close(speaker_device);
+	speaker_device = 0;
 	speaker_side = 0;
 	if(was)
 		emit speakerChanged();

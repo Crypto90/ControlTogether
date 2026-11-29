@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include <streamsession.h>
+#include "audiodevices.h"
 #include "supporterlinks.h"
 #include "liveskins.h"
 #include <settings.h>
@@ -23,6 +24,7 @@
 #include <QFile>
 #include <QKeyEvent>
 #include <QMutexLocker>
+#include <QScopeGuard>
 #include <QtMath>
 #include <atomic>
 
@@ -917,8 +919,9 @@ StreamSession::~StreamSession()
 	CoPlayStopThreads();
 	mic_active.storeRelaxed(false);
 	StopAudioOutDrainThread();
-	if(audio_out)
-		SDL_CloseAudioDevice(audio_out);
+	// Closes on the sound device thread; an open still under way closes what it gets
+	audio_out_request++;
+	AudioDevices::Close(audio_out.exchange(0));
 	{
 		QMutexLocker locker(&audio_out_ring_mutex);
 		audio_out_ring_buf.clear();
@@ -1708,11 +1711,7 @@ void StreamSession::InitAudio(unsigned int channels, unsigned int rate)
 	allow_unmute = true;
 	if(start_mic_unmuted)
 		ToggleMute();
-	if(audio_out)
-	{
-		SDL_CloseAudioDevice(audio_out);
-		audio_out = 0;
-	}
+	AudioDevices::Close(audio_out.exchange(0));
 	{
 		QMutexLocker locker(&audio_out_ring_mutex);
 		audio_out_ring_buf.clear();
@@ -1729,43 +1728,58 @@ void StreamSession::InitAudio(unsigned int channels, unsigned int rate)
 	audio_out_sample_size = sizeof(int16_t) * channels;
 	spec.samples = audio_buffer_size / audio_out_sample_size;
 
-	SDL_AudioSpec obtained;
-	audio_out = SDL_OpenAudioDevice(audio_out_device_name.isEmpty() ? nullptr : qUtf8Printable(audio_out_device_name), false, &spec, &obtained, false);
-	if(!audio_out)
-	{
-		CHIAKI_LOGE(log.GetChiakiLog(), "Failed to open Audio Output Device '%s': %s", qPrintable(audio_out_device_name), SDL_GetError());
-		if(audio_out_device_name.isEmpty())
-			return;
-		audio_out_device_name.clear();
-		audio_out = SDL_OpenAudioDevice(nullptr, false, &spec, &obtained, false);
-		if(!audio_out)
+	// Opens on the sound device thread: while a microphone waits for a permission prompt there,
+	// so does every other device (SDL 3 on Windows opens them all on one thread). Until it is
+	// open, the game sound is left out.
+	const uint64_t request = ++audio_out_request;
+	audio_out_opening = true;
+	const QString name = audio_out_device_name == QLatin1String("Auto") ? QString() : audio_out_device_name;
+	AudioDevices::OpenQueued(name, false, spec, this, [this, request, spec, name](const AudioDevices::Opened &opened) {
+		if(request != audio_out_request)
 		{
-			CHIAKI_LOGE(log.GetChiakiLog(), "Failed to open default Audio Output Device: %s", SDL_GetError());
+			AudioDevices::Close(opened.device);
 			return;
 		}
-	}
-	if(audio_out_device_name.isEmpty())
-		audio_out_device_name = "Auto";
+		audio_out_opening = false;
+		// A microphone that waited for the game sound opens after this, whatever came of it
+		auto settled = qScopeGuard([this]() { CoPlaySoundSettled(); });
+		if(!opened.device)
+		{
+			CHIAKI_LOGE(log.GetChiakiLog(), "Failed to open Audio Output Device '%s': %s", name.isEmpty() ? "default" : qPrintable(name), qPrintable(opened.error));
+			return;
+		}
+		if(opened.fell_back)
+		{
+			CHIAKI_LOGE(log.GetChiakiLog(), "Failed to open Audio Output Device '%s': %s; took the default one", qPrintable(name), qPrintable(opened.error));
+			audio_out_device_name.clear();
+		}
+		if(audio_out_device_name.isEmpty())
+			audio_out_device_name = "Auto";
 
-	if(obtained.format != spec.format || obtained.channels != spec.channels || obtained.freq != spec.freq)
-		CHIAKI_LOGW(log.GetChiakiLog(),
-			"Audio output '%s' opened with converted format %#x, %u channels @ %u Hz (requested %#x, %u channels @ %u Hz)",
-			qPrintable(audio_out_device_name), obtained.format, obtained.channels, obtained.freq, spec.format, spec.channels, spec.freq);
+		const SDL_AudioSpec &obtained = opened.obtained;
+		if(obtained.format != spec.format || obtained.channels != spec.channels || obtained.freq != spec.freq)
+			CHIAKI_LOGW(log.GetChiakiLog(),
+				"Audio output '%s' opened with converted format %#x, %u channels @ %u Hz (requested %#x, %u channels @ %u Hz)",
+				qPrintable(audio_out_device_name), obtained.format, obtained.channels, obtained.freq, spec.format, spec.channels, spec.freq);
 
-	{
-		QMutexLocker locker(&audio_out_ring_mutex);
-		audio_out_ring_buf.resize((int)(audio_buffer_size * 8));
-		audio_out_ring_read_pos = 0;
-		audio_out_ring_write_pos = 0;
-		audio_out_ring_fill = 0;
-		audio_out_overflow_logged = false;
-	}
+		{
+			QMutexLocker locker(&audio_out_ring_mutex);
+			audio_out_ring_buf.resize((int)(audio_buffer_size * 8));
+			audio_out_ring_read_pos = 0;
+			audio_out_ring_write_pos = 0;
+			audio_out_ring_fill = 0;
+			audio_out_overflow_logged = false;
+		}
 
-	SDL_PauseAudioDevice(audio_out, 0);
-	StartAudioOutDrainThread();
+		SDL_PauseAudioDevice(opened.device, 0);
+		audio_out = opened.device;
+		StartAudioOutDrainThread();
 
-	CHIAKI_LOGI(log.GetChiakiLog(), "Audio Device '%s' opened with %u channels @ %d Hz, buffer size %u",
-				qPrintable(audio_out_device_name), obtained.channels, obtained.freq, obtained.size);
+		if(opened.ms >= 1000)
+			CHIAKI_LOGW(log.GetChiakiLog(), "Opening the audio output took %lld ms", static_cast<long long>(opened.ms));
+		CHIAKI_LOGI(log.GetChiakiLog(), "Audio Device '%s' opened with %u channels @ %d Hz, buffer size %u",
+					qPrintable(audio_out_device_name), obtained.channels, obtained.freq, obtained.size);
+	});
 }
 
 void StreamSession::InitMic(unsigned int channels, unsigned int rate)

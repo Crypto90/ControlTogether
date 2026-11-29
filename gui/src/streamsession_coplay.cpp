@@ -235,6 +235,11 @@ struct CoPlayState
 	std::atomic<bool> deafened{false};
 	std::atomic<bool> camera_on{false};
 	bool mic_permission_pending = false;
+	/** The microphone is being opened (it can wait for a permission prompt); counts the tries. */
+	bool mic_opening = false;
+	uint64_t mic_request = 0;
+	/** The microphone waits for the game sound to open first (CoPlayOpenMicrophone()). */
+	bool mic_after_sound = false;
 	QVariantMap talking;
 	QMutex cam_mutex; // cam_jpeg, cam_serial
 	QHash<int, QByteArray> cam_jpeg;
@@ -2850,11 +2855,13 @@ void StreamSession::CoPlayStartGuest()
 		coplay->participants = s.participants;
 		// Who plays: the clock counts down from now
 		bool turn_came = false;
+		bool control_changed = false;
 		{
 			QMutexLocker locker(&coplay->mutex);
 			const bool was_holder = coplay->has_control && coplay->control.holder == s.your_slot;
 			const bool holder = s.has_control && s.control.holder == s.your_slot;
 			turn_came = holder && !was_holder && coplay->has_control;
+			control_changed = coplay->has_control != s.has_control || coplay->control != s.control;
 			coplay->control = s.control;
 			coplay->has_control = s.has_control;
 			coplay->control_at_ms = QDateTime::currentMSecsSinceEpoch();
@@ -2866,8 +2873,15 @@ void StreamSession::CoPlayStartGuest()
 				emit CoPlayNotice(turns ? tr("Your turn: the controller is yours now.") : tr("You have the controller now."));
 			}, Qt::QueuedConnection);
 		}
-		QMetaObject::invokeMethod(this, [this] {
-			emit CoPlayChanged();
+		// Only when who plays changed: a new state comes with every change of the console's feedback
+		// too (rumble, lights, triggers: many a second in some games), and CoPlayChanged makes the QML
+		// read all of the session's co-play properties again and rebuild the players on the picture.
+		// With vertical sync each of those redraws held the GUI thread for a refresh, so the stream's
+		// pictures piled up and were thrown away (a freeze once a second with the test host). The
+		// players are rebuilt and announced by rebuild_players() when they changed.
+		QMetaObject::invokeMethod(this, [this, control_changed] {
+			if(control_changed)
+				emit CoPlayChanged();
 			CoPlayArmTurnNotice();
 		}, Qt::QueuedConnection);
 		rebuild_players(s.your_slot, static_cast<int>(s.mix_mode));
@@ -3447,6 +3461,8 @@ void StreamSession::SetCoPlayVoiceOn(bool on)
 	if(!on)
 	{
 		coplay->voice_on = false;
+		coplay->mic_opening = false;
+		coplay->mic_after_sound = false;
 		coplay->voice->CloseMicrophone();
 		coplay->voice->CloseSpeakers();
 		for(int slot = 0; slot < VoiceChat::kMaxPlayers; slot++)
@@ -3457,13 +3473,14 @@ void StreamSession::SetCoPlayVoiceOn(bool on)
 		return;
 	}
 
-	QString error;
-	if(!coplay->voice->OpenSpeakers(coplay->speaker_device, &error))
-	{
+	// Opens on the sound device thread; only a failure comes back here
+	coplay->voice->OpenSpeakers(coplay->speaker_device, this, [this](bool ok, const QString &error) {
+		if(ok || !coplay || !coplay->voice_on)
+			return;
 		CHIAKI_LOGE(GetChiakiLog(), "Voice chat: cannot open the speakers: %s", qPrintable(error));
 		emit CoPlayNotice(tr("Voice chat: the audio output could not be opened (%1).").arg(error));
-		return;
-	}
+		SetCoPlayVoiceOn(false);
+	});
 	coplay->voice->SetDeafened(coplay->deafened);
 	coplay->voice->SetMuted(coplay->mic_muted);
 	coplay->voice_on = true;
@@ -3506,14 +3523,67 @@ void StreamSession::CoPlayMicPermissionResult(bool granted)
 
 void StreamSession::CoPlayOpenMicrophone()
 {
+	// Windows opens sound devices one after the other: while the microphone waits for a
+	// permission prompt (Norton's, for one), so does every other device. So the game sound
+	// opens first, and plays meanwhile. At the start of a session its open may not have been
+	// asked for yet: it gets a moment, a session without game sound ("Just talk", a computer
+	// as the game) waits only that long.
+	if(audio_out)
+	{
+		CoPlayStartMicrophone();
+		return;
+	}
+	coplay->mic_after_sound = true;
+	CHIAKI_LOGI(GetChiakiLog(), "Voice chat: the microphone opens after the game sound");
+	if(audio_out_opening)
+		return; // CoPlaySoundSettled()
+	QTimer::singleShot(2000, this, [this]() {
+		if(!coplay || !coplay->mic_after_sound || audio_out_opening)
+			return; // opens after the game sound, or is no longer wanted
+		CoPlaySoundSettled();
+	});
+}
+
+void StreamSession::CoPlaySoundSettled()
+{
+	if(!coplay || !coplay->mic_after_sound)
+		return;
+	coplay->mic_after_sound = false;
+	if(coplay->voice_on)
+		CoPlayStartMicrophone();
+}
+
+void StreamSession::CoPlayStartMicrophone()
+{
 	QString error;
 	QString device = qEnvironmentVariableIsSet("COPLAY_TEST_VOICE") ? QStringLiteral("test") : coplay->mic_device;
-	if(!coplay->voice->OpenMicrophone(device, &error))
-	{
+	const uint64_t request = ++coplay->mic_request;
+	auto failed = [this](const QString &error) {
 		CHIAKI_LOGE(GetChiakiLog(), "Voice chat: cannot open the microphone: %s", qPrintable(error));
 		emit CoPlayNotice(tr("Voice chat: the microphone could not be opened (%1). You can listen but not talk.").arg(error));
+	};
+	// Opens on the sound device thread: it can wait for a permission prompt (Windows' or a
+	// security program's), and the session goes on meanwhile
+	coplay->mic_opening = coplay->voice->OpenMicrophone(device, this, [this, request, failed](bool ok, const QString &error) {
+		if(!coplay || coplay->mic_request != request)
+			return;
+		coplay->mic_opening = false;
+		if(!ok)
+			failed(error);
+		CoPlayUpdateMedia();
+	}, &error);
+	if(!coplay->mic_opening)
+	{
+		failed(error);
+		CoPlayUpdateMedia();
+		return;
 	}
-	CoPlayUpdateMedia();
+	QTimer::singleShot(3000, this, [this, request]() {
+		if(!coplay || coplay->mic_request != request || !coplay->mic_opening || !coplay->voice_on)
+			return;
+		CHIAKI_LOGW(GetChiakiLog(), "Voice chat: the microphone has not opened after 3 seconds");
+		emit CoPlayNotice(tr("Voice chat: the microphone is not open yet. Your system or a security program may be asking whether this app may use it. You can listen meanwhile."));
+	});
 }
 
 bool StreamSession::GetCoPlayMicMuted() const

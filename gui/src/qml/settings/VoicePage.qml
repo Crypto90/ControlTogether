@@ -210,6 +210,7 @@ C.SettingsPage {
                     title: qsTr("Microphone test")
                     subtitle: page.playing ? qsTr("While you play, the stream menu shows how loud you are.")
                               : check.micError.length > 0 ? qsTr("The microphone could not be opened: %1").arg(check.micError)
+                              : check.micWaiting ? qsTr("The microphone is not open yet. Your system or a security program may be asking whether this app may use it.")
                               : check.micTesting ? (check.micLevel >= check.micGate
                                                     ? qsTr("Your friends hear this. Talk as you would while playing.")
                                                     : qsTr("Talk: from the mark on, your friends hear you."))

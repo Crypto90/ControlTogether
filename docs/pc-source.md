@@ -47,6 +47,16 @@ Settings for play, not for a recording: no B-frames, steady bit rate (up to abou
 1080p60), a keyframe only when a guest needs one. The first version copies frames through system
 memory; handing the GPU texture straight to the encoder comes later, for less load on the PC.
 
+**Never more pictures than the frame rate** (`EncodeLoop()` in `gui/src/pcsource.cpp`, issue #4).
+Windows limits the capture itself only from Windows 11 24H2 on (`MinUpdateInterval`, which FFmpeg's
+`max_framerate` sets); before that every change of the screen comes, hundreds a second on a fast
+screen or with a frame generation tool such as Lossless Scaling. The encoder's bit rate is meant for
+the frame rate, so the stream grew as many times over: 42 Mbit/s instead of 5, and phones showed a
+picture or two a second. The encoder now takes the newest picture at most at the frame rate, and
+the log says how often the screen really changed: `This computer: the screen changed 264 times a
+second, 60 pictures a second sent (at most 60)`. `build/gui/pcsource-rate-test` checks it with the
+test picture changing faster than the frame rate (`PSRPT_PC_TEST_FPS`).
+
 ### 3. The sound
 
 The computer's sound, as 48 kHz stereo, encoded to Opus like the console's. Important: **only the

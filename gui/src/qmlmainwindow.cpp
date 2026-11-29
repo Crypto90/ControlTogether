@@ -1,4 +1,5 @@
 #include "qmlmainwindow.h"
+#include "framegen.h"
 #include "pcsource.h"
 #include "qmlbackend.h"
 #include "qmlsvgprovider.h"
@@ -80,12 +81,203 @@ extern "C" {
 #include <limits>
 #include <utility>
 #include <atomic>
+#include <thread>
 #if defined(Q_OS_MACOS)
 #include <objc/message.h>
 #include <objc/runtime.h>
 #endif
 
 Q_LOGGING_CATEGORY(chiakiGui, "chiaki.gui", QtInfoMsg);
+
+// ------------------------------------------------------------------ main thread watchdog (CHIAKI_MAIN_WATCHDOG=1)
+
+namespace {
+
+/** Where the GUI thread may wait for another thread, for the watchdog: set by MainMark for its scope. */
+std::atomic<const char *> main_mark{nullptr};
+/** The last step the render thread and the deferred swap thread reached (not restored: a breadcrumb). */
+std::atomic<const char *> render_step{"not started"};
+std::atomic<const char *> swap_step{"idle"};
+std::atomic<qint64> render_step_us{0};
+/** Draws started, and the time spent in them, for update()'s sync: what ran before the sync got its turn. */
+std::atomic<int> render_count{0};
+std::atomic<qint64> render_busy_us{0};
+std::atomic<qint64> sync_requested_us{0};
+std::atomic<int> sync_requested_renders{0};
+/** Draws asked for from update() and from updateSwapchain(), for the same line. */
+std::atomic<int> renders_posted_update{0};
+std::atomic<int> renders_posted_swapchain{0};
+std::atomic<int> sync_queued_draws{0};
+/** Draws asked for on the render thread that have not started yet: at most one (update()). */
+std::atomic<int> render_queued{0};
+std::atomic<qint64> sync_requested_busy_us{0};
+
+/**
+ * The render thread reached `step`. A step before it that took longer than 100 ms is logged with its
+ * name: a draw that holds up everything else (the GUI thread waits for it in update()'s sync).
+ */
+void RenderStep(const char *step)
+{
+    const qint64 now = static_cast<qint64>(chiaki_time_now_monotonic_us());
+    const char *previous = render_step.exchange(step, std::memory_order_relaxed);
+    const qint64 since = render_step_us.exchange(now, std::memory_order_relaxed);
+    static const char *const idle = "idle (between draws)";
+    if (since > 0 && now - since > 100000 && previous && std::strcmp(previous, idle) != 0)
+        qCInfo(chiakiGui).noquote() << QStringLiteral("Render thread: %1 took %2 ms").arg(QLatin1String(previous)).arg((now - since) / 1000);
+}
+
+/** With the watchdog on: how long the GUI thread spent in each MainMark and how often, per stall. */
+std::atomic<bool> main_marks_timed{false};
+struct MarkTime
+{
+    std::atomic<const char *> label{nullptr};
+    std::atomic<qint64> us{0};
+    std::atomic<int> calls{0};
+};
+MarkTime mark_times[16];
+
+struct MainMark
+{
+    const char *what;
+    const char *previous;
+    qint64 begin = 0;
+    explicit MainMark(const char *what) : what(what), previous(main_mark.exchange(what, std::memory_order_relaxed))
+    {
+        if (main_marks_timed.load(std::memory_order_relaxed))
+            begin = static_cast<qint64>(chiaki_time_now_monotonic_us());
+    }
+    ~MainMark()
+    {
+        main_mark.store(previous, std::memory_order_relaxed);
+        if (!begin)
+            return;
+        const qint64 took = static_cast<qint64>(chiaki_time_now_monotonic_us()) - begin;
+        for (MarkTime &t : mark_times) {
+            const char *label = t.label.load(std::memory_order_relaxed);
+            if (!label) {
+                const char *expected = nullptr;
+                if (!t.label.compare_exchange_strong(expected, what) && expected != what)
+                    continue;
+                label = what;
+            }
+            if (label == what) {
+                t.us.fetch_add(took, std::memory_order_relaxed);
+                t.calls.fetch_add(1, std::memory_order_relaxed);
+                return;
+            }
+        }
+    }
+};
+
+/** The time in each MainMark since the last call, the largest first, and starts counting again. */
+QString TakeMarkTimes()
+{
+    struct Row { const char *label; qint64 us; int calls; };
+    std::vector<Row> rows;
+    for (MarkTime &t : mark_times) {
+        const char *label = t.label.load(std::memory_order_relaxed);
+        if (!label)
+            continue;
+        const qint64 us = t.us.exchange(0, std::memory_order_relaxed);
+        const int calls = t.calls.exchange(0, std::memory_order_relaxed);
+        if (calls)
+            rows.push_back({ label, us, calls });
+    }
+    std::sort(rows.begin(), rows.end(), [](const Row &a, const Row &b) { return a.us > b.us; });
+    QStringList parts;
+    for (const Row &r : rows)
+        parts << QStringLiteral("%1 %2 ms in %3").arg(QLatin1String(r.label)).arg(r.us / 1000).arg(r.calls);
+    return parts.isEmpty() ? QStringLiteral("no marked time") : parts.join(QStringLiteral(", "));
+}
+
+/**
+ * Finds what holds up the GUI thread: a heartbeat goes through its event queue every 20 ms; when one
+ * takes longer than 100 ms, the log says what the thread was doing meanwhile (the event it was in, a
+ * MainMark) and how many events it got through (one: a slow handler; many: a flood of events).
+ * For finding faults only: on Windows the frequent posts made opening a sound device (SDL, WASAPI,
+ * waiting in COM on the GUI thread) hang at the start of a session, every time it was tried.
+ */
+class MainThreadWatchdog final : public QObject
+{
+public:
+    MainThreadWatchdog()
+    {
+        main_marks_timed.store(true);
+        QCoreApplication::instance()->installEventFilter(this);
+        worker = std::thread([this]() { Run(); });
+    }
+    ~MainThreadWatchdog() override
+    {
+        stopping = true;
+        if (worker.joinable())
+            worker.join();
+    }
+
+    bool eventFilter(QObject *receiver, QEvent *event) override
+    {
+        last_type.store(static_cast<int>(event->type()), std::memory_order_relaxed);
+        last_class.store(receiver ? receiver->metaObject()->className() : "-", std::memory_order_relaxed);
+        last_us.store(now(), std::memory_order_relaxed);
+        events.fetch_add(1, std::memory_order_relaxed);
+        return false;
+    }
+
+private:
+    static qint64 now() { return static_cast<qint64>(chiaki_time_now_monotonic_us()); }
+
+    QString Snapshot() const
+    {
+        const char *mark = main_mark.load(std::memory_order_relaxed);
+        return QStringLiteral("in %1, event %2 to %3 since %4 ms; render thread: %5; swap thread: %6")
+            .arg(QLatin1String(mark ? mark : "no mark"))
+            .arg(last_type.load(std::memory_order_relaxed))
+            .arg(QLatin1String(last_class.load(std::memory_order_relaxed)))
+            .arg((now() - last_us.load(std::memory_order_relaxed)) / 1000)
+            .arg(QLatin1String(render_step.load(std::memory_order_relaxed)))
+            .arg(QLatin1String(swap_step.load(std::memory_order_relaxed)));
+    }
+
+    void Run()
+    {
+        while (!stopping) {
+            const qint64 sent = now();
+            const int events_before = events.load(std::memory_order_relaxed);
+            TakeMarkTimes(); // count from this heartbeat on
+            beat_done.store(false);
+            QMetaObject::invokeMethod(this, [this]() { beat_done.store(true); }, Qt::QueuedConnection);
+            QString early, late;
+            qint64 next_report_ms = 1000;
+            while (!beat_done.load() && !stopping) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                const qint64 waited = now() - sent;
+                if (waited > 100000 && early.isEmpty())
+                    early = Snapshot();
+                if (waited > 100000)
+                    late = Snapshot();
+                // A thread that never comes back: say so while it lasts, after 1, 5 and 30 s and then each minute
+                if (waited / 1000 >= next_report_ms) {
+                    qCInfo(chiakiGui).noquote() << QStringLiteral("Main thread held for %1 s so far, %2 events meanwhile: %3")
+                        .arg(waited / 1000000).arg(events.load(std::memory_order_relaxed) - events_before).arg(late);
+                    next_report_ms = next_report_ms < 5000 ? 5000 : next_report_ms < 30000 ? 30000 : next_report_ms + 60000;
+                }
+            }
+            if (!early.isEmpty())
+                qCInfo(chiakiGui).noquote() << QStringLiteral("Main thread held %1 ms, %2 events meanwhile; time in: %5; at 100 ms: %3; at the end: %4")
+                    .arg((now() - sent) / 1000).arg(events.load(std::memory_order_relaxed) - events_before).arg(early, late, TakeMarkTimes());
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+    }
+
+    std::thread worker;
+    std::atomic<bool> stopping{false};
+    std::atomic<bool> beat_done{true};
+    std::atomic<int> last_type{0};
+    std::atomic<const char *> last_class{"-"};
+    std::atomic<qint64> last_us{0};
+    std::atomic<int> events{0};
+};
+
+} // namespace
 
 class TimedMutexLocker
 {
@@ -215,6 +407,7 @@ public:
         packetLossRow = makeRow(tr("Packet loss"), packetLossValue);
         droppedFramesRow = makeRow(tr("Frames dropped"), droppedFramesValue);
         lostFramesRow = makeRow(tr("Frames lost"), lostFramesValue);
+        madeRow = makeRow(tr("Made in between"), madeValue);
 
         outer->addWidget(panel, 0, Qt::AlignRight | Qt::AlignVCenter);
 
@@ -296,6 +489,11 @@ public:
         queueDepthValue->setText(QString::number(owner ? owner->queueDepthAverage() : 0.0, 'f', 1));
         pendingRow->setVisible(true);
         pendingAgeValue->setText(tr("%1 ms").arg((owner ? owner->pendingFrameAge() : 0.0) * 1000.0, 0, 'f', 0));
+        // Smoother motion: the pictures made in between a second (docs/frame-generation.md)
+        const int made = owner ? owner->framesMadeInBetween() : -1;
+        madeRow->setVisible(made >= 0);
+        if (made >= 0)
+            madeValue->setText(tr("%1 a second").arg(made));
 
         // Losses in the app's colours: green while there are none, amber for some, red for many
         packetLossRow->setVisible(hasSession);
@@ -358,12 +556,14 @@ private:
     QWidget *packetLossRow = nullptr;
     QWidget *droppedFramesRow = nullptr;
     QWidget *lostFramesRow = nullptr;
+    QWidget *madeRow = nullptr;
     QLabel *bitrateValue = nullptr;
     QLabel *queueDepthValue = nullptr;
     QLabel *pendingAgeValue = nullptr;
     QLabel *packetLossValue = nullptr;
     QLabel *droppedFramesValue = nullptr;
     QLabel *lostFramesValue = nullptr;
+    QLabel *madeValue = nullptr;
 };
 
 class DeferredPresentPacerThread final : public QThread
@@ -639,6 +839,7 @@ protected:
                                                task.present_interval_us,
                                                task.present_submit_interval_us);
             }
+            swap_step.store("idle", std::memory_order_relaxed);
 
             {
                 QMutexLocker locker(&mutex);
@@ -2811,6 +3012,7 @@ QmlMainWindow::~QmlMainWindow()
     }
     pl_cache_destroy(&placebo_cache);
     pl_queue_destroy(&placebo_queue);
+    destroyFrameGen();
     pl_renderer_destroy(&placebo_renderer);
     // User shader hooks hold a reference to the GPU (their descriptors destroy
     // buffers/textures via p->gpu), so they must be released before the GPU is.
@@ -3100,9 +3302,19 @@ static const struct pl_filter_config *frame_mixer_config(Settings *settings)
     if (!settings)
         return pl_find_filter_config("oversample", PL_FILTER_FRAME_MIXING);
 
+    switch (settings->GetSmoothMotion()) {
+    case SmoothMotion::Off:
+        return nullptr;
+    case SmoothMotion::Generate:
+        // Pictures in between (renderFrameGen()): the queue keeps the two around each refresh and paces
+        // the refreshes, as for blending; where they cannot be made, this blends them instead
+        return pl_find_filter_config("linear", PL_FILTER_FRAME_MIXING);
+    case SmoothMotion::Blend:
+        break;
+    }
     switch (settings->GetPlaceboFrameMixer()) {
     case PlaceboFrameMixer::None:
-        return nullptr;
+        return pl_find_filter_config("oversample", PL_FILTER_FRAME_MIXING);
     case PlaceboFrameMixer::Oversample:
         return pl_find_filter_config("oversample", PL_FILTER_FRAME_MIXING);
     case PlaceboFrameMixer::Hermite:
@@ -3116,6 +3328,13 @@ static const struct pl_filter_config *frame_mixer_config(Settings *settings)
     return pl_find_filter_config("oversample", PL_FILTER_FRAME_MIXING);
 }
 
+}
+
+// Direct delivery skips the queue, and with it everything that needs the neighbouring pictures: with
+// smoother motion on, the queue is taken whatever Frame delivery says, and left again when it is off
+static bool wants_direct_delivery(Settings *s)
+{
+    return s && s->GetDirectFrameMapping() && s->GetSmoothMotion() == SmoothMotion::Off;
 }
 
 const struct pl_filter_config *QmlMainWindow::effectiveFrameMixerConfig(const struct pl_render_params *render_params) const
@@ -3167,6 +3386,7 @@ bool QmlMainWindow::configuredFrameMixerEnabledForScheduling() const
 
 void QmlMainWindow::presentFrame(ChiakiFfmpegFrame frame, int32_t frames_lost, qint64 decoder_delivery_us)
 {
+    MainMark mark("presentFrame()");
     const qint64 present_entry_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
     if (decoder_delivery_us > 0 && present_entry_us >= decoder_delivery_us) {
         const qint64 gui_handoff_us = present_entry_us - decoder_delivery_us;
@@ -3183,18 +3403,26 @@ void QmlMainWindow::presentFrame(ChiakiFfmpegFrame frame, int32_t frames_lost, q
         return;
 
     if (bypass_frame_queue) {
+        bool stored_direct = false;
         {
             QMutexLocker locker(&direct_frame_mutex);
-            if (direct_pending_frame) {
-                av_frame_free(&direct_pending_frame);
-                dropped_frames_current.fetchAndAddRelaxed(1);
+            // The render thread switches delivery under this lock (syncFrameDelivery()): once in the
+            // queue, the frame goes there
+            if (bypass_frame_queue) {
+                if (direct_pending_frame) {
+                    av_frame_free(&direct_pending_frame);
+                    dropped_frames_current.fetchAndAddRelaxed(1);
+                }
+                direct_pending_frame = frame.frame;
+                stored_direct = true;
             }
-            direct_pending_frame = frame.frame;
         }
-        if (!startup_warmup_frame_active)
-            startup_first_real_frame_queued_pending_visibility.storeRelease(1);
-        scheduleUpdate(false, UpdateRequestReason::PendingFrame);
-        return;
+        if (stored_direct) {
+            if (!startup_warmup_frame_active)
+                startup_first_real_frame_queued_pending_visibility.storeRelease(1);
+            scheduleUpdate(false, UpdateRequestReason::PendingFrame);
+            return;
+        }
     }
 
     const bool synthetic_warmup_frame = startup_warmup_frame_active;
@@ -3354,6 +3582,7 @@ void QmlMainWindow::presentFrame(ChiakiFfmpegFrame frame, int32_t frames_lost, q
     bool has_capacity_snapshot = false;
     qint64 idle_gap_us_snapshot = -1;
     {
+        MainMark lock_mark("presentFrame(): the queue's lock");
         QMutexLocker locker(&placebo_state_mutex);
         const int depth = pl_queue_num_frames(placebo_queue);
         queue_depth_snapshot = depth;
@@ -3633,6 +3862,7 @@ void QmlMainWindow::resetPlaceboQueue()
     placebo_reset_throttle_generation.fetchAndAddRelaxed(1);
     placebo_reset_preserve_timeline.storeRelease(0);
 
+    MainMark mark("resetPlaceboQueue()");
     QMutexLocker locker(&placebo_state_mutex);
     qCInfo(chiakiGui)
         << "Queue reset executing"
@@ -4841,7 +5071,10 @@ int QmlMainWindow::effectiveQueueDepthLimit() const
             depth_limit = v;
     }
 
-    // Always use low-latency queue depth regardless of frame mixer mode.
+    // Always use low-latency queue depth regardless of frame mixer mode; pictures in between keep the
+    // next picture too (the one being shown, the one before it until it is passed, the next)
+    if (frame_gen_on.loadRelaxed() != 0)
+        depth_limit = qMax(depth_limit, 3);
     return qMax(depth_limit, 2);
 }
 
@@ -4996,7 +5229,18 @@ void QmlMainWindow::doneOpenGLContextCurrent()
 
 void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
 {
-    bypass_frame_queue = settings->GetDirectFrameMapping();
+    // The window's own title from the start, not only after a profile switch (setSettings()). Without
+    // one, X11 gets an empty WM_NAME: Qt names _NET_WM_NAME after the application but leaves WM_NAME
+    // as the title, and tools that read WM_NAME saw no window of ours at all (the AppImage catalogue's
+    // test, xdotool search --name; window lists of older window managers)
+    setTitle(QGuiApplication::applicationDisplayName());
+    smooth_motion_setting.store(static_cast<int>(settings->GetSmoothMotion()));
+    direct_delivery_wanted.store(wants_direct_delivery(settings));
+    bypass_frame_queue.store(direct_delivery_wanted.load());
+    if (qEnvironmentVariableIntValue("CHIAKI_MAIN_WATCHDOG") == 1) {
+        (new MainThreadWatchdog())->setParent(this);
+        qCInfo(chiakiGui) << "Main thread watchdog on: logs when the GUI thread is held more than 100 ms";
+    }
     render_backend = settings->GetRenderBackend();
     setSurfaceType(render_backend == RenderBackend::Vulkan ? QWindow::VulkanSurface : QWindow::OpenGLSurface);
     qparams = {};
@@ -5547,6 +5791,7 @@ void QmlMainWindow::drainRenderThread()
         return;
 
     // Wait for queued render work to finish before tearing down libplacebo stuff which can cause crash on closing stream
+    MainMark mark("drainRenderThread()");
     QMetaObject::invokeMethod(quick_render, []() {}, Qt::BlockingQueuedConnection);
 }
 
@@ -5599,10 +5844,13 @@ void QmlMainWindow::fullscreenTime()
 void QmlMainWindow::update()
 {
     Q_ASSERT(QThread::currentThread() == QGuiApplication::instance()->thread());
+    MainMark update_mark("update()");
 
     {
         QMutexLocker locker(&render_schedule_mutex);
-        if (render_scheduled) {
+        // Also while a draw asked for has not started: a draw that let the next be asked for early
+        // (finalize_render() before its swap) must not get a queue of them behind it
+        if (render_scheduled || render_queued.load(std::memory_order_acquire) > 0) {
             render_pending = true;
             render_pending_during_cycle.fetchAndAddRelaxed(1);
             return;
@@ -5611,6 +5859,12 @@ void QmlMainWindow::update()
     }
 
     if (quick_need_sync.fetchAndStoreRelaxed(0) != 0) {
+        MainMark mark("update(): sync with the render thread");
+        sync_requested_us.store(static_cast<qint64>(chiaki_time_now_monotonic_us()), std::memory_order_relaxed);
+        sync_requested_renders.store(render_count.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        sync_requested_busy_us.store(render_busy_us.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        sync_queued_draws.store(renders_posted_update.load(std::memory_order_relaxed) + renders_posted_swapchain.load(std::memory_order_relaxed)
+            - render_count.load(std::memory_order_relaxed), std::memory_order_relaxed);
         quick_render->polishItems();
         // QQuickRenderControl::sync() reads the QML items, so the GUI thread has to wait
         // for it; otherwise it can change or free them while the scene graph is synced
@@ -5621,6 +5875,8 @@ void QmlMainWindow::update()
     }
 
     last_render_dispatch_us.storeRelease(static_cast<qint64>(chiaki_time_now_monotonic_us()));
+    renders_posted_update.fetch_add(1, std::memory_order_relaxed);
+    render_queued.fetch_add(1, std::memory_order_release);
     QMetaObject::invokeMethod(quick_render, std::bind(&QmlMainWindow::render, this));
 }
 
@@ -5685,6 +5941,7 @@ void QmlMainWindow::scheduleBufferedUpdate(UpdateRequestReason reason)
     }
     if (!buffered_pace_thread)
         return;
+    MainMark buffered_mark("scheduleBufferedUpdate()");
     const bool stream_owned_playback = stream_session_active.loadAcquire() != 0;
     const bool timer_owned_playback = shouldUseRefreshPacedBuffering(
         stream_owned_playback,
@@ -5694,6 +5951,7 @@ void QmlMainWindow::scheduleBufferedUpdate(UpdateRequestReason reason)
         if (hasPendingFrame())
             return true;
         {
+            MainMark mark("scheduleBufferedUpdate(): the queue's lock");
             QMutexLocker locker(&placebo_state_mutex);
             if (placebo_queue && pl_queue_num_frames(placebo_queue) > 0)
                 return true;
@@ -5729,6 +5987,15 @@ void QmlMainWindow::scheduleBufferedUpdate(UpdateRequestReason reason)
     if (timer_owned_playback && pace_thread_active && !buffered_interval_changed)
         return;
     if (timer_owned_playback && render_busy_now) {
+        // A draw is under way: come back at the next refresh, never at a moment already past. That
+        // fired at once, again and again for as long as the draw took: on a renderer busy all the
+        // time (the frame queue with pictures in between, a slow graphics card) ~11,000 wakes a
+        // second, which flooded the GUI thread, so that the stream's pictures reached it hundreds
+        // of milliseconds late, all at once, and all but the newest were thrown away: the picture
+        // froze about once a second. The end of the draw asks for the next one anyway
+        // (RenderActiveGuard, scheduleRenderIfBacklog())
+        if (next_buffered_update_us <= now_us)
+            next_buffered_update_us += ((now_us - next_buffered_update_us) / interval_us + 1) * interval_us;
         const qint64 next_wait_us = qMax<qint64>(1, next_buffered_update_us - now_us);
         logBufferedPacingStats(now_us, interval_us, next_wait_us, timer_owned_playback, pace_thread_active);
         buffered_pace_thread->arm(next_buffered_update_us);
@@ -5767,6 +6034,7 @@ void QmlMainWindow::scheduleRenderIfBacklog(UpdateRequestReason reason)
 
 void QmlMainWindow::handleBufferedPlaybackWake(qint64 timer_fire_us)
 {
+    MainMark mark("handleBufferedPlaybackWake()");
     logTimerFireInterval(timer_fire_us);
     buffered_timer_fired.storeRelease(1);
     scheduleBufferedUpdate(UpdateRequestReason::Timer);
@@ -5900,6 +6168,7 @@ bool QmlMainWindow::enqueueDeferredSwap(qint64 submit_begin_us,
     task.present_interval_us = present_interval_us;
     task.present_submit_interval_us = present_submit_interval_us;
     deferred_present_in_flight.storeRelease(1);
+    RenderStep("enqueue a deferred swap");
     const bool enqueued = deferred_swap_thread->enqueue(task);
     if (!enqueued)
         deferred_present_in_flight.storeRelease(0);
@@ -5944,6 +6213,7 @@ void QmlMainWindow::processDeferredSwapTask(qint64 submit_begin_us,
     const qint64 submit_call_begin_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
     {
         QMutexLocker locker(&placebo_swapchain_mutex);
+        swap_step.store("pl_swapchain_submit_frame()", std::memory_order_relaxed);
         if (!pl_swapchain_submit_frame(placebo_swapchain))
             qCWarning(chiakiGui) << "Failed to submit Placebo frame on deferred thread!";
         else {
@@ -5986,6 +6256,7 @@ void QmlMainWindow::processDeferredSwapTask(qint64 submit_begin_us,
             const qint64 present_swap_begin_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
             if (present_swap_begin_us >= submit_us)
                 logLatencyStats("submit_to_swap", present_swap_begin_us - submit_us);
+            swap_step.store("pl_swapchain_swap_buffers()", std::memory_order_relaxed);
             pl_swapchain_swap_buffers(placebo_swapchain);
 
             const qint64 swap_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
@@ -6060,7 +6331,10 @@ void QmlMainWindow::drainDeferredSwaps()
 void QmlMainWindow::updatePlacebo()
 {
     renderparams_changed = true;
+    readFrameDeliverySettings();
     schedule_frame_mixer_active.storeRelaxed(configuredFrameMixerEnabledForScheduling() ? 1 : 0);
+    // the next draw switches frame delivery, if it changes; there is one soon in a stream anyway
+    scheduleUpdate(false, UpdateRequestReason::Unknown);
 }
 
 void QmlMainWindow::updateVSync()
@@ -6093,8 +6367,10 @@ void QmlMainWindow::updateVulkanDeferredSwap()
         return;
 
     const bool enabled = settings->GetVulkanDeferredSwap();
-    if (!enabled && render_backend == RenderBackend::Vulkan)
+    if (!enabled && render_backend == RenderBackend::Vulkan) {
+        RenderStep("drainDeferredSwaps()");
         drainDeferredSwaps();
+    }
     vulkan_deferred_swap_enabled = enabled;
     if (render_backend == RenderBackend::Vulkan)
         scheduleUpdate(true, UpdateRequestReason::VSync);
@@ -6253,8 +6529,10 @@ void QmlMainWindow::destroySwapchain()
 
     Q_ASSERT(QThread::currentThread() == render_thread);
 
-    if (deferred_swap_thread && deferred_swap_thread->hasPendingWork())
+    if (deferred_swap_thread && deferred_swap_thread->hasPendingWork()) {
+        RenderStep("drainDeferredSwaps()");
         drainDeferredSwaps();
+    }
     {
         QMutexLocker locker(&placebo_swapchain_mutex);
         pl_swapchain_destroy(&placebo_swapchain);
@@ -6295,8 +6573,10 @@ void QmlMainWindow::resizeSwapchain()
 
     // Present work may still be touching the live swapchain, so wait before
     // resizing or recreating it.
-    if (deferred_swap_thread && deferred_swap_thread->hasPendingWork())
+    if (deferred_swap_thread && deferred_swap_thread->hasPendingWork()) {
+        RenderStep("drainDeferredSwaps()");
         drainDeferredSwaps();
+    }
 
     QSize new_swapchain_size = window_size;
     {
@@ -6405,12 +6685,15 @@ void QmlMainWindow::updateSwapchain()
         resizeSwapchain();
     else
         QMetaObject::invokeMethod(quick_render, std::bind(&QmlMainWindow::resizeSwapchain, this), Qt::QueuedConnection);
+    MainMark mark("updateSwapchain(): sync with the render thread");
     quick_render->polishItems();
     // the GUI thread has to wait for sync(), as in update()
     if (quick_render->thread() == QThread::currentThread())
         sync();
     else
         QMetaObject::invokeMethod(quick_render, std::bind(&QmlMainWindow::sync, this), Qt::BlockingQueuedConnection);
+    renders_posted_swapchain.fetch_add(1, std::memory_order_relaxed);
+    render_queued.fetch_add(1, std::memory_order_release);
     QMetaObject::invokeMethod(quick_render, std::bind(&QmlMainWindow::render, this), Qt::QueuedConnection);
     const qint64 update_swapchain_end_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
     if (update_swapchain_end_us >= update_swapchain_begin_us && update_swapchain_end_us - update_swapchain_begin_us >= 12000) {
@@ -6422,6 +6705,19 @@ void QmlMainWindow::updateSwapchain()
 void QmlMainWindow::sync()
 {
     Q_ASSERT(QThread::currentThread() == render_thread);
+    {
+        // How long update() waited for this, and what the render thread did meanwhile
+        const qint64 asked = sync_requested_us.exchange(0, std::memory_order_relaxed);
+        const qint64 now = static_cast<qint64>(chiaki_time_now_monotonic_us());
+        if (asked > 0 && now - asked > 100000) {
+            const int draws = render_count.load(std::memory_order_relaxed) - sync_requested_renders.load(std::memory_order_relaxed);
+            const qint64 busy = render_busy_us.load(std::memory_order_relaxed) - sync_requested_busy_us.load(std::memory_order_relaxed);
+            qCInfo(chiakiGui).noquote() << QStringLiteral("Sync waited %1 ms for the render thread: %2 draws ran first (%3 ms), %4 ms of other work; draws queued when asked: %5; asked for so far by update() %6, updateSwapchain() %7, started %8")
+                .arg((now - asked) / 1000).arg(draws).arg(busy / 1000).arg((now - asked - busy) / 1000)
+                .arg(sync_queued_draws.load(std::memory_order_relaxed)).arg(renders_posted_update.load(std::memory_order_relaxed))
+                .arg(renders_posted_swapchain.load(std::memory_order_relaxed)).arg(render_count.load(std::memory_order_relaxed));
+        }
+    }
 
     // The stream's display is going away: let go of its picture before Qt frees it
     if (!live_overlay_item && live_overlay_tex)
@@ -6432,6 +6728,7 @@ void QmlMainWindow::sync()
 
     const qint64 sync_begin_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
     const qint64 sync_begin_frame_begin_us = sync_begin_us;
+    RenderStep("sync(): beginFrame()");
     beginFrame();
     const qint64 sync_begin_frame_end_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
     if (sync_begin_frame_end_us >= sync_begin_frame_begin_us) {
@@ -6669,7 +6966,20 @@ void QmlMainWindow::handleVulkanRendererFallback(const QString &title, const QSt
 
 void QmlMainWindow::render()
 {
+    render_queued.fetch_sub(1, std::memory_order_acq_rel);
+    frame_gen_draws.fetchAndAddRelaxed(1); // every draw, for the smoother motion's log line
+    struct DrawTime {
+        QAtomicInteger<qint64> &sum;
+        const qint64 begin = static_cast<qint64>(chiaki_time_now_monotonic_us());
+        ~DrawTime() { sum.fetchAndAddRelaxed(static_cast<qint64>(chiaki_time_now_monotonic_us()) - begin); }
+    } draw_time{ frame_gen_draw_us };
     Q_ASSERT(QThread::currentThread() == render_thread);
+    RenderStep("render(): start");
+    render_count.fetch_add(1, std::memory_order_relaxed);
+    struct RenderBusy {
+        const qint64 begin = static_cast<qint64>(chiaki_time_now_monotonic_us());
+        ~RenderBusy() { render_busy_us.fetch_add(static_cast<qint64>(chiaki_time_now_monotonic_us()) - begin, std::memory_order_relaxed); }
+    } render_busy_scope;
     if (vulkan_device_lost.loadAcquire() != 0) {
         QMutexLocker locker(&render_schedule_mutex);
         render_scheduled = false;
@@ -6677,6 +6987,10 @@ void QmlMainWindow::render()
         render_pending_during_cycle.storeRelaxed(0);
         return;
     }
+    // Between two draws nothing of the queue is in use: the one place frame delivery changes
+    RenderStep("syncFrameDelivery()");
+    syncFrameDelivery();
+    frame_gen_on.storeRelaxed(frameGenWanted() ? 1 : 0);
     const qint64 render_entry_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
     last_render_entry_us.storeRelease(render_entry_us);
     render_pending_during_cycle.storeRelaxed(0);
@@ -6733,6 +7047,7 @@ void QmlMainWindow::render()
         }
         ~RenderActiveGuard()
         {
+            RenderStep("idle (between draws)");
             flag.storeRelease(0);
             const qint64 render_idle_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
             self->last_render_idle_us.storeRelease(render_idle_us);
@@ -6964,6 +7279,7 @@ void QmlMainWindow::render()
     double refresh_rate = screen() ? screen()->refreshRate() : 60.0;
     if (refresh_rate <= 1.0)
         refresh_rate = 60.0;
+    frame_gen_refresh_hz = refresh_rate;
     const double refresh_interval_s = 1.0 / refresh_rate;
     const double stream_interval_s = stream_configured_frame_interval_ms > 0.0
         ? stream_configured_frame_interval_ms / 1000.0
@@ -6989,6 +7305,13 @@ void QmlMainWindow::render()
     qparams.pts = playback_started
         ? (double)(ts_pre_update - ts_start) / 1000000.0 + vsync_duration - kPtsStaleMarginS
         : 0.0;
+    const double clock_pts = qparams.pts;
+    // Pictures in between need the next picture before its time: the stream is shown one picture late
+    // (half of one, felt: what is shown between two is on its way to the next). Only where they are made
+    // (never before the first picture of the timeline: the queue refuses a moment before it, at every
+    // refresh until the clock is past it, as just after delivery switched to the queue)
+    if (playback_started && frameGenWanted())
+        qparams.pts = qMax(0.0, qparams.pts - qMax(source_frame_interval_ms, 1.0) / 1000.0);
     const int depth_limit = effectiveQueueDepthLimit();
     enum pl_queue_status queue_status;
     bool kept_frame_enqueued = false;
@@ -6999,7 +7322,9 @@ void QmlMainWindow::render()
     const struct pl_frame *direct_frames[] = { &direct_render_frame };
     // pl_frame_mix timestamps are float before libplacebo API 387 and double from it
     const std::remove_cv_t<std::remove_pointer_t<decltype(pl_frame_mix::timestamps)>> direct_timestamps[] = { 0 };
-    if (bypass_frame_queue) {
+    // The direct picture, also while delivery has just changed to the queue and it has none yet
+    bool draw_direct_frame = bypass_frame_queue;
+    if (draw_direct_frame) {
         AVFrame *incoming = nullptr;
         bool reset_direct_frame = false;
         {
@@ -7007,25 +7332,10 @@ void QmlMainWindow::render()
             std::swap(incoming, direct_pending_frame);
             reset_direct_frame = direct_frame_reset.fetchAndStoreRelaxed(0) != 0;
         }
-        if (reset_direct_frame) {
-            pl_unmap_avframe(placeboGpu(), &direct_frame);
-            direct_frame = {};
-        }
-        if (incoming) {
-            pl_unmap_avframe(placeboGpu(), &direct_frame);
-            direct_frame = {};
-            pl_avframe_params avparams = {};
-            avparams.frame = incoming;
-            avparams.tex = placebo_tex.data();
-            if (!pl_map_avframe_ex(placeboGpu(), &direct_frame, &avparams)) {
-                qCWarning(chiakiGui) << "Failed to map direct video frame";
-                pl_unmap_avframe(placeboGpu(), &direct_frame);
-                direct_frame = {};
-                if (backend && backend->zeroCopy())
-                    backend->disableZeroCopy();
-            }
-            av_frame_free(&incoming);
-        }
+        if (reset_direct_frame)
+            mapDirectFrame(nullptr);
+        if (incoming)
+            mapDirectFrame(incoming);
         direct_render_frame = direct_frame;
         frame_mix = {};
         frame_mix.num_frames = direct_frame.num_planes > 0 ? 1 : 0;
@@ -7034,10 +7344,17 @@ void QmlMainWindow::render()
         queue_status = PL_QUEUE_OK;
         queue_depth_before_update = 0;
     } else {
+        RenderStep("the queue's lock, pl_queue_update()");
         TimedMutexLocker locker(placebo_state_mutex, "render_queue_update");
         queue_depth_before_update = pl_queue_num_frames(placebo_queue);
+        // The queue takes only moments that go on: turning pictures in between on while it runs can't
+        // step back over pictures it has let go already, so the picture stays until the clock is late
+        if (frameGenWanted() && queue_last_pts_resets == placebo_queue_resets)
+            qparams.pts = qMin(qMax(qparams.pts, queue_last_pts), clock_pts);
         const qint64 queue_update_work_begin_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
         queue_status = pl_queue_update(placebo_queue, &frame_mix, &qparams);
+        queue_last_pts = qparams.pts;
+        queue_last_pts_resets = placebo_queue_resets;
         queue_depth_cached.storeRelease(pl_queue_num_frames(placebo_queue));
         const qint64 queue_update_work_end_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
         if (queue_update_work_end_us >= queue_update_work_begin_us) {
@@ -7114,7 +7431,11 @@ void QmlMainWindow::render()
                 qparams.pts = playback_started && ts_refresh > ts_start
                     ? (double)(ts_refresh - ts_start) / 1000000.0 + vsync_duration - kPtsStaleMarginS
                     : 0.0;
+                if (playback_started && frameGenWanted()) // one picture late, as above
+                    qparams.pts = qMax(0.0, qparams.pts - qMax(source_frame_interval_ms, 1.0) / 1000.0);
                 queue_status = pl_queue_update(placebo_queue, &frame_mix, &qparams);
+                queue_last_pts = qparams.pts;
+                queue_last_pts_resets = placebo_queue_resets;
                 queue_depth_cached.storeRelease(pl_queue_num_frames(placebo_queue));
                 frame_mix_resets = placebo_queue_resets;
             }
@@ -7122,6 +7443,19 @@ void QmlMainWindow::render()
         if (queue_status == PL_QUEUE_ERR) {
             finalize_render();
             return;
+        }
+    }
+    if (!draw_direct_frame && direct_frame.num_planes > 0) {
+        if (frame_mix.num_frames == 0 && direct_frame_reset.fetchAndStoreRelaxed(0) == 0) {
+            // Delivery has just changed to the queue: the last picture stays until the queue has one
+            draw_direct_frame = true;
+            direct_render_frame = direct_frame;
+            frame_mix = {};
+            frame_mix.num_frames = 1;
+            frame_mix.frames = direct_frames;
+            frame_mix.timestamps = direct_timestamps;
+        } else {
+            mapDirectFrame(nullptr);
         }
     }
     {
@@ -7150,20 +7484,24 @@ void QmlMainWindow::render()
         } else {
             quick_need_render.storeRelaxed(0);
             const qint64 quick_begin_begin_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
-            if (!quick_frame)
+            if (!quick_frame) {
+                RenderStep("Qt Quick beginFrame() (overlay)");
                 beginFrame();
+            }
             const qint64 quick_begin_after_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
             if (quick_begin_after_us >= quick_begin_begin_us)
                 logQuickBeginFrameStats(quick_begin_after_us, quick_begin_after_us - quick_begin_begin_us);
             if (quick_frame) {
                 const qint64 quick_render_call_begin_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
                 clearQuickOpenGLTarget(quick_fbo);
+                RenderStep("Qt Quick render() (overlay)");
                 quick_render->render();
                 const qint64 quick_render_call_after_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
                 if (quick_render_call_after_us >= quick_render_call_begin_us)
                     logQuickRenderStats(quick_render_call_after_us, quick_render_call_after_us - quick_render_call_begin_us);
             }
             const qint64 quick_end_begin_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
+            RenderStep("Qt Quick endFrame() (overlay)");
             endFrame();
             const qint64 quick_end_after_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
             if (quick_end_after_us >= quick_end_begin_us)
@@ -7187,6 +7525,10 @@ void QmlMainWindow::render()
                             render_active.loadAcquire() != 0,
                             snapshotRenderScheduleState().first,
                             snapshotRenderScheduleState().second);
+        // Lets the next draw be asked for already, so that the pictures waiting get into the queue
+        // while this one waits for the screen. update() asks for it only if none is queued yet
+        // (render_queued): before, one more was queued each time, ~20 on the render thread, and
+        // update()'s sync waited behind all of them (~340 ms with vertical sync, once a second)
         finalize_render();
     }
     const qint64 last_present_complete_us = this->last_present_complete_us.loadAcquire();
@@ -7208,6 +7550,7 @@ void QmlMainWindow::render()
     struct pl_swapchain_frame sw_frame = {};
     {
         QMutexLocker locker(&placebo_swapchain_mutex);
+        RenderStep("pl_swapchain_start_frame()");
         if (!pl_swapchain_start_frame(placebo_swapchain, &sw_frame)) {
             const bool surface_renderable = isExposed() && width() > 0 && height() > 0;
             const qint64 now_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
@@ -7340,6 +7683,7 @@ void QmlMainWindow::render()
                     ? 0.80
                     : (present_backpressure_active.loadAcquire() != 0 ? 0.90 : 1.0);
                 const double paced_interval_s = present_submit_interval_s * pace_multiplier;
+                RenderStep("throttleFramePresentation()");
                 throttleFramePresentation(paced_interval_s);
             }
             else
@@ -7365,6 +7709,7 @@ void QmlMainWindow::render()
             qint64 submit_us = submit_begin_us;
             {
                 QMutexLocker locker(&placebo_swapchain_mutex);
+                RenderStep("pl_swapchain_submit_frame()");
                 if (!pl_swapchain_submit_frame(placebo_swapchain))
                     qCWarning(chiakiGui) << "Failed to submit Placebo frame!";
                 else {
@@ -7430,6 +7775,7 @@ void QmlMainWindow::render()
                     logLatencyStats("submit_to_swap", present_swap_begin_us - submit_us);
                 {
                     QMutexLocker locker(&placebo_swapchain_mutex);
+                    RenderStep("pl_swapchain_swap_buffers()");
                     pl_swapchain_swap_buffers(placebo_swapchain);
                 }
                 const qint64 swap_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
@@ -7639,8 +7985,10 @@ void QmlMainWindow::render()
         } else {
             quick_need_render.storeRelaxed(0);
             const qint64 quick_begin_begin_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
-            if (!quick_frame)
+            if (!quick_frame) {
+                RenderStep("Qt Quick beginFrame()");
                 beginFrame();
+            }
             const qint64 quick_begin_after_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
             if (quick_begin_after_us >= quick_begin_begin_us)
                 logQuickBeginFrameStats(quick_begin_after_us, quick_begin_after_us - quick_begin_begin_us);
@@ -7648,12 +7996,14 @@ void QmlMainWindow::render()
                 const qint64 quick_render_call_begin_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
                 if (render_backend == RenderBackend::OpenGL)
                     clearQuickOpenGLTarget(quick_fbo);
+                RenderStep("Qt Quick render()");
                 quick_render->render();
                 const qint64 quick_render_call_after_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
                 if (quick_render_call_after_us >= quick_render_call_begin_us)
                     logQuickRenderStats(quick_render_call_after_us, quick_render_call_after_us - quick_render_call_begin_us);
             }
             const qint64 quick_end_begin_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
+            RenderStep("Qt Quick endFrame()");
             endFrame();
             const qint64 quick_end_after_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
             if (quick_end_after_us >= quick_end_begin_us)
@@ -7833,7 +8183,11 @@ void QmlMainWindow::render()
         logLatencyStats("render_prep", render_call_begin_us - render_entry_us_local);
     if (render_call_begin_us >= render_setup_begin_us)
         logRenderSetupStats(render_call_begin_us, render_call_begin_us - render_setup_begin_us);
-    if (!(bypass_frame_queue
+    // Smoother motion by pictures in between, where it can be made; else as usual
+    RenderStep("renderFrameGen() / pl_render_image()");
+    const bool frame_gen_drawn = !draw_direct_frame && renderFrameGen(target_frame, params);
+    RenderStep(frame_gen_drawn ? "frame generation: drawn" : "pl_render_image()");
+    if (!frame_gen_drawn && !(draw_direct_frame
         ? pl_render_image(placebo_renderer, &direct_render_frame, &target_frame, &params)
         : pl_render_image_mix(placebo_renderer, &frame_mix, &target_frame, &params)))
     {
@@ -7851,11 +8205,15 @@ void QmlMainWindow::render()
                 logLatencyStats("render_work", render_after_us - render_entry_us_local);
         }
     }
+    RenderStep("close_started_frame()");
     close_started_frame(true);
     // Going live: the same picture once more at stream size, after the screen got its own
-    captureLiveFrame(bypass_frame_queue ? &direct_render_frame : hint_frame);
+    RenderStep("captureLiveFrame()");
+    captureLiveFrame(draw_direct_frame ? &direct_render_frame : hint_frame);
     // And for guests who get the smaller picture: the game alone
-    captureSmallerFrame(bypass_frame_queue ? &direct_render_frame : hint_frame);
+    RenderStep("captureSmallerFrame()");
+    captureSmallerFrame(draw_direct_frame ? &direct_render_frame : hint_frame);
+    RenderStep("finalize_render()");
 
     if (startup_video_visible_refresh_pending.loadAcquire() != 0) {
         loading_transition_complete.storeRelease(1);
@@ -7868,6 +8226,364 @@ void QmlMainWindow::render()
         schedulePostRenderWork();
     schedulePostSwapchainRecreateRefresh();
 
+}
+
+// ------------------------------------------------------------------ smoother motion: pictures in between
+
+int QmlMainWindow::framesMadeInBetween() const
+{
+    const qint64 at = frame_gen_rate_us.loadRelaxed();
+    if (at == 0 || static_cast<qint64>(chiaki_time_now_monotonic_us()) - at > 2000000)
+        return -1;
+    return frame_gen_rate.loadRelaxed();
+}
+
+bool QmlMainWindow::frameGenWanted() const
+{
+    return !bypass_frame_queue && !frame_gen_failed && render_backend == RenderBackend::Vulkan
+        && smooth_motion_setting.load() == static_cast<int>(SmoothMotion::Generate);
+}
+
+// ------------------------------------------------------------------ frame delivery, live
+
+void QmlMainWindow::readFrameDeliverySettings()
+{
+    if (!settings)
+        return;
+    smooth_motion_setting.store(static_cast<int>(settings->GetSmoothMotion()));
+    direct_delivery_wanted.store(wants_direct_delivery(settings));
+}
+
+void QmlMainWindow::resetQueueForDeliveryLocked()
+{
+    // placebo_state_mutex held; a fresh timeline, as at the start of a stream
+    pl_queue_reset(placebo_queue);
+    placebo_queue_resets++;
+    queue_rollback_pending = false;
+    renderer_cache_flush_pending.storeRelaxed(1);
+    newest_queued_frame_pts = -1.0;
+    queue_pts_origin = -1.0;
+    setQueuePtsOriginCached(queue_pts_origin);
+    playback_started = false;
+    preserve_playback_timeline = false;
+    ts_start = 0;
+    queue_depth_cached.storeRelease(0);
+    queue_depth_average.store(0.0, std::memory_order_release);
+    present_backpressure_active.storeRelease(0);
+}
+
+void QmlMainWindow::mapDirectFrame(AVFrame *incoming)
+{
+    // Takes incoming (nullptr: no direct picture any more)
+    pl_unmap_avframe(placeboGpu(), &direct_frame);
+    direct_frame = {};
+    if (!incoming)
+        return;
+    pl_avframe_params avparams = {};
+    avparams.frame = incoming;
+    avparams.tex = placebo_tex.data();
+    if (!pl_map_avframe_ex(placeboGpu(), &direct_frame, &avparams)) {
+        qCWarning(chiakiGui) << "Failed to map direct video frame";
+        pl_unmap_avframe(placeboGpu(), &direct_frame);
+        direct_frame = {};
+        if (backend && backend->zeroCopy())
+            backend->disableZeroCopy();
+    }
+    av_frame_free(&incoming);
+}
+
+void QmlMainWindow::syncFrameDelivery()
+{
+    const bool direct = direct_delivery_wanted.load();
+    if (direct == bypass_frame_queue.load()) {
+        // A frame that came in while delivery changed can end up in the queue or waiting for it:
+        // direct delivery never draws it, so it is let go rather than kept all along
+        if (direct && (hasPendingFrame() || queue_depth_cached.loadAcquire() > 0) && placebo_state_mutex.tryLock()) {
+            if (pl_queue_num_frames(placebo_queue) > 0)
+                resetQueueForDeliveryLocked();
+            placebo_state_mutex.unlock();
+            QMutexLocker locker(&pending_frame_mutex);
+            clearPendingFrameStateLocked();
+        }
+        return;
+    }
+
+    AVFrame *incoming = nullptr;
+    if (direct) {
+        // To direct delivery: the queue's last picture goes on being shown until the next one comes
+        QMutexLocker locker(&kept_frame_mutex);
+        if (AVFrame *source = fallback_frame ? fallback_frame : kept_frame) {
+            incoming = clone_frame_for_replay(source);
+            if (incoming)
+                incoming->opaque = this;
+        }
+    }
+    {
+        QMutexLocker locker(&placebo_state_mutex);
+        {
+            QMutexLocker direct_locker(&direct_frame_mutex);
+            bypass_frame_queue.store(direct);
+            if (direct) {
+                if (!direct_pending_frame)
+                    std::swap(incoming, direct_pending_frame);
+            } else {
+                std::swap(incoming, direct_pending_frame);
+            }
+        }
+        resetQueueForDeliveryLocked();
+    }
+    {
+        QMutexLocker locker(&pending_frame_mutex);
+        clearPendingFrameStateLocked();
+    }
+    {
+        QMutexLocker locker(&reset_seed_mutex);
+        if (reset_seed_frame)
+            av_frame_free(&reset_seed_frame);
+        reset_seed_pts = 0.0;
+        reset_seed_duration = 0.0f;
+        reset_seed_generation = 0;
+    }
+    reset_seed_capture_active.storeRelease(0);
+    reset_seed_capture_generation.storeRelease(0);
+    // what was kept from the queue is from before this change (and in direct delivery none is kept)
+    clearSnapshotFrame();
+    if (direct) {
+        av_frame_free(&incoming); // a newer one came in the meantime
+    } else {
+        // To the queue: the newest direct picture stays on screen until the queue has its own
+        if (incoming)
+            mapDirectFrame(incoming);
+    }
+    schedule_frame_mixer_active.storeRelaxed(configuredFrameMixerEnabledForScheduling() ? 1 : 0);
+    QMetaObject::invokeMethod(this, [this]() {
+        emit queueDepthAverageChanged();
+        updatePendingFrameAge(0.0);
+    }, Qt::QueuedConnection);
+    static const char *const kSmoothMotionNames[] = { "off", "blend pictures", "generate pictures" };
+    qCInfo(chiakiGui).noquote() << "Frame delivery:" << (direct ? "direct" : "frame queue")
+        << QStringLiteral("(smoother motion %1)").arg(QLatin1String(kSmoothMotionNames[qBound(0, smooth_motion_setting.load(), 2)]));
+}
+
+void QmlMainWindow::destroyFrameGen()
+{
+    pl_gpu gpu = placeboGpu();
+    delete frame_gen;
+    frame_gen = nullptr;
+    if (gpu) {
+        for (FrameGenPicture &picture : frame_gen_pictures) {
+            pl_tex_destroy(gpu, &picture.tex);
+            picture = {};
+        }
+        pl_tex_destroy(gpu, &frame_gen_out);
+    }
+    frame_gen_pair[0] = frame_gen_pair[1] = 0;
+    frame_gen_w = frame_gen_h = 0;
+}
+
+bool QmlMainWindow::renderFrameGen(struct pl_frame &target, const struct pl_render_params &params)
+{
+    // Vulkan for now (the default everywhere); OpenGL blends instead
+    if (!frameGenWanted() || frame_mix.num_frames <= 0 || !frame_mix.signatures)
+        return false;
+    pl_gpu gpu = placeboGpu();
+    if (!gpu)
+        return false;
+    if (!frame_gen) {
+        frame_gen = new FrameGen(gpu, placebo_log);
+        if (!frame_gen->Usable()) {
+            qCWarning(chiakiGui) << "Smoother motion: this graphics card cannot make pictures in between; blending them instead";
+            frame_gen_failed = true;
+            destroyFrameGen();
+            return false;
+        }
+        qCInfo(chiakiGui) << "Smoother motion: making pictures in between";
+    }
+
+    // The last picture due by this refresh, and the next one
+    int ia = -1, ib = -1;
+    for (int i = 0; i < frame_mix.num_frames; i++) {
+        if (frame_mix.timestamps[i] <= 0.0)
+            ia = i;
+        else if (ib < 0)
+            ib = i;
+    }
+    if (ia < 0 && ib < 0)
+        return false;
+    static const bool fg_debug = qEnvironmentVariableIsSet("CHIAKI_FRAMEGEN_DEBUG");
+    if (fg_debug) {
+        static int printed = 0;
+        if (printed++ < 120) {
+            QString line;
+            for (int i = 0; i < frame_mix.num_frames; i++)
+                line += QString::number(frame_mix.timestamps[i], 'f', 2) + QLatin1Char(' ');
+            qCInfo(chiakiGui).noquote() << "Smoother motion debug: t_us" << chiaki_time_now_monotonic_us() % 100000000 << "frames" << frame_mix.num_frames << line;
+        }
+    }
+    // How it goes, every 10 seconds: what a log shows when someone says it looks odd
+    frame_gen_refreshes++;
+    if (ia < 0 || ib < 0)
+        frame_gen_single++;
+    const qint64 now_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
+    if (frame_gen_log_us == 0)
+        frame_gen_log_us = now_us;
+    else if (now_us - frame_gen_log_us >= 10000000) {
+        const double seconds = (now_us - frame_gen_log_us) / 1e6;
+        const int draws = frame_gen_draws.fetchAndStoreRelaxed(0);
+        const qint64 draw_us = frame_gen_draw_us.fetchAndStoreRelaxed(0);
+        qCInfo(chiakiGui).nospace().noquote() << "Smoother motion: " << qRound(draws / seconds) << " draws a second ("
+            << (draws ? QString::number(draw_us / 1000.0 / draws, 'f', 1) : QStringLiteral("-")) << " ms each), "
+            << qRound(frame_gen_refreshes / seconds) << " with pictures, "
+            << qRound(frame_gen_made / seconds) << " of them made in between, " << qRound(frame_gen_pairs / seconds) << " pairs, "
+            << qRound(frame_gen_single / seconds) << " with one picture only";
+        frame_gen_made = frame_gen_pairs = frame_gen_refreshes = frame_gen_single = 0;
+        frame_gen_log_us = now_us;
+    }
+    // And for the statistics on the stream: how many a second, each second
+    if (frame_gen_second_us == 0)
+        frame_gen_second_us = now_us;
+    else if (now_us - frame_gen_second_us >= 1000000) {
+        frame_gen_rate.storeRelaxed(qRound(frame_gen_second_made * 1e6 / (now_us - frame_gen_second_us)));
+        frame_gen_rate_us.storeRelaxed(now_us);
+        frame_gen_second_made = 0;
+        frame_gen_second_us = now_us;
+    }
+    // Nothing to make between: as usual
+    if (ia < 0 || ib < 0)
+        return false;
+    static const bool fg_dry = qEnvironmentVariableIsSet("CHIAKI_FRAMEGEN_DRYRUN");
+    if (fg_dry)
+        return false;
+
+    // The pictures in between are made at the stream's own size and in its own colours: then the
+    // picture goes onto the screen as every picture does (scaling, sharpening, colours: the settings'),
+    // and the work does not grow with the screen
+    const struct pl_frame *fa = frame_mix.frames[ia];
+    const pl_rect2df source_crop = fa->crop;
+    const int w = qMax(16, qRound(qAbs(pl_rect_w(source_crop))));
+    const int h = qMax(16, qRound(qAbs(pl_rect_h(source_crop))));
+    if (w != frame_gen_w || h != frame_gen_h) {
+        for (FrameGenPicture &picture : frame_gen_pictures)
+            picture.signature = 0;
+        frame_gen_pair[0] = frame_gen_pair[1] = 0;
+        frame_gen_w = w;
+        frame_gen_h = h;
+    }
+    const enum pl_fmt_caps caps = static_cast<enum pl_fmt_caps>(PL_FMT_CAP_SAMPLEABLE | PL_FMT_CAP_RENDERABLE | PL_FMT_CAP_LINEAR);
+    pl_fmt fmt = pl_find_fmt(gpu, PL_FMT_UNORM, 4, 16, 16, caps);
+    if (!fmt)
+        fmt = pl_find_fmt(gpu, PL_FMT_FLOAT, 4, 16, 16, caps);
+    if (!fmt)
+        return false;
+    auto make = [&](pl_tex *tex) -> bool {
+        struct pl_tex_params tp = {};
+        tp.w = w;
+        tp.h = h;
+        tp.format = fmt;
+        tp.sampleable = true;
+        tp.renderable = true;
+        tp.storable = (fmt->caps & PL_FMT_CAP_STORABLE) != 0;
+        return pl_tex_recreate(gpu, tex, &tp);
+    };
+    // Into RGB as it is: the same size, the same colours; nothing sharpened or measured yet
+    struct pl_render_params convert = params;
+    convert.hooks = nullptr;
+    convert.num_hooks = 0;
+    convert.frame_mixer = nullptr;
+    convert.peak_detect_params = nullptr;
+    convert.distort_params = nullptr;
+    const struct pl_color_space colors = fa->color;
+    auto picture = [&](int i) -> pl_tex {
+        const uint64_t signature = frame_mix.signatures[i];
+        for (FrameGenPicture &p : frame_gen_pictures) {
+            if (p.tex && p.signature == signature) {
+                p.used = ++frame_gen_tick;
+                return p.tex;
+            }
+        }
+        FrameGenPicture *slot = &frame_gen_pictures[0];
+        for (FrameGenPicture &p : frame_gen_pictures) {
+            if (p.used < slot->used)
+                slot = &p;
+        }
+        slot->signature = 0;
+        if (!make(&slot->tex))
+            return nullptr;
+        struct pl_frame drawn = {};
+        drawn.num_planes = 1;
+        drawn.planes[0].texture = slot->tex;
+        drawn.planes[0].components = 4;
+        for (int c = 0; c < 4; c++)
+            drawn.planes[0].component_mapping[c] = c;
+        drawn.repr = pl_color_repr_rgb;
+        drawn.color = colors;
+        drawn.crop = { 0.0f, 0.0f, static_cast<float>(w), static_cast<float>(h) };
+        RenderStep("frame generation: a picture to RGB");
+        if (!pl_render_image(placebo_renderer, frame_mix.frames[i], &drawn, &convert))
+            return nullptr;
+        slot->signature = signature;
+        slot->used = ++frame_gen_tick;
+        return slot->tex;
+    };
+
+    const double ta = frame_mix.timestamps[ia], tb = frame_mix.timestamps[ib];
+    float t = tb > ta ? std::clamp(static_cast<float>(-ta / (tb - ta)), 0.0f, 1.0f) : 0.0f;
+    // A screen at a whole multiple of the stream's frame rate (60 for 30, 120 for 30 or 60) draws
+    // the same moments within each picture of the stream, but at a phase of its own: in between at
+    // a third instead of a half made steps of 8 and 4 pixels instead of 6 and 6. Where the draws
+    // keep to the refresh (their phase is steady), they are moved onto the even moments; that
+    // shifts the motion by at most half a refresh
+    {
+        const double source_hz = 1000.0 / qMax(source_frame_interval_ms, 1.0);
+        const double ratio = frame_gen_refresh_hz / source_hz;
+        const int m = static_cast<int>(std::lround(ratio));
+        if (m >= 2 && std::abs(ratio - m) < 0.03 * m) {
+            const double x = static_cast<double>(t) * m;
+            const double phase = x - std::floor(x);
+            const double angle = 2.0 * M_PI * phase;
+            frame_gen_phase_c = frame_gen_phase_c * 0.95 + std::cos(angle) * 0.05;
+            frame_gen_phase_s = frame_gen_phase_s * 0.95 + std::sin(angle) * 0.05;
+            const double steady = std::hypot(frame_gen_phase_c, frame_gen_phase_s); // 1: always the same phase
+            if (steady > 0.8) {
+                double mean = std::atan2(frame_gen_phase_s, frame_gen_phase_c) / (2.0 * M_PI);
+                if (mean < 0.0)
+                    mean += 1.0;
+                t = static_cast<float>(std::clamp(std::round(x - mean) / m, 0.0, 1.0));
+            }
+        }
+    }
+    if (t < 0.01f || t > 0.99f)
+        return false; // the picture itself, as usual
+    pl_tex a = picture(ia);
+    pl_tex b = picture(ib);
+    if (!a || !b)
+        return false;
+    const uint64_t sa = frame_mix.signatures[ia], sb = frame_mix.signatures[ib];
+    if (sa != frame_gen_pair[0] || sb != frame_gen_pair[1]) {
+        RenderStep("frame generation: SetPair()");
+        if (!frame_gen->SetPair(a, b, sa, sb))
+            return false;
+        frame_gen_pair[0] = sa;
+        frame_gen_pair[1] = sb;
+        frame_gen_pairs++;
+    }
+    RenderStep("frame generation: Draw()");
+    if (!make(&frame_gen_out) || !frame_gen->Draw(t, frame_gen_out))
+        return false;
+    frame_gen_made++;
+    frame_gen_second_made++;
+
+    // Onto the screen as any picture of the stream
+    struct pl_frame image = {};
+    image.num_planes = 1;
+    image.planes[0].texture = frame_gen_out;
+    image.planes[0].components = 4;
+    for (int c = 0; c < 4; c++)
+        image.planes[0].component_mapping[c] = c;
+    image.repr = pl_color_repr_rgb;
+    image.color = colors;
+    image.crop = { 0.0f, 0.0f, static_cast<float>(w), static_cast<float>(h) };
+    return pl_render_image(placebo_renderer, &image, &target, &params);
 }
 
 // ------------------------------------------------------------------ going live

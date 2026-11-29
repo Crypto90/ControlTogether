@@ -42,6 +42,7 @@ Q_DECLARE_LOGGING_CATEGORY(chiakiGui);
 
 class Settings;
 class StreamSession;
+class FrameGen;
 class QmlBackend;
 class QOffscreenSurface;
 class QOpenGLContext;
@@ -130,6 +131,8 @@ public:
 
     double queueDepthAverage() const;
     double pendingFrameAge() const;
+    /** Pictures made in between a second (smoother motion), as of the last second; -1 while none are made. */
+    int framesMadeInBetween() const;
     QString describePlaceboDiscardReason(qint64 now_us) const;
 
     bool amdCard() const;
@@ -313,8 +316,17 @@ private:
     // the queue for it. Guarded by placebo_state_mutex
     bool queue_rollback_pending = false;
     quint64 placebo_queue_resets = 0;
-    // Direct rendering retains the displayed mapping and replaces only pending input.
-    bool bypass_frame_queue = true;
+    // The moment last asked of the queue, and in which of its timelines (placebo_queue_resets). Guarded
+    // by placebo_state_mutex
+    double queue_last_pts = 0.0;
+    quint64 queue_last_pts_resets = ~quint64(0);
+    // Direct rendering retains the displayed mapping and replaces only pending input. Read on every
+    // thread; changed only by the render thread, at the start of a draw (syncFrameDelivery())
+    std::atomic<bool> bypass_frame_queue{true};
+    // What the settings ask for, read on the main thread (readFrameDeliverySettings()) for the render
+    // thread: direct delivery, unless smoother motion is on or the frame queue is chosen
+    std::atomic<bool> direct_delivery_wanted{true};
+    std::atomic<int> smooth_motion_setting{0}; // SmoothMotion
     QMutex direct_frame_mutex;
     AVFrame *direct_pending_frame = nullptr;
     struct pl_frame direct_frame = {};
@@ -491,6 +503,48 @@ private:
         pl_buf uv = nullptr;
         bool pending = false;
     };
+    // Smoother motion by pictures in between (framegen.h, docs/frame-generation.md): the queue's pictures
+    // around each refresh in RGB at the stream's size, drawn once, and the one in between, which then goes
+    // onto the screen as any picture of the stream. Render thread only.
+    struct FrameGenPicture {
+        pl_tex tex = nullptr;
+        uint64_t signature = 0;
+        uint64_t used = 0;
+    };
+    FrameGen *frame_gen = nullptr;
+    FrameGenPicture frame_gen_pictures[3];
+    pl_tex frame_gen_out = nullptr;
+    uint64_t frame_gen_tick = 0;
+    uint64_t frame_gen_pair[2] = { 0, 0 };
+    // Where the draws fall within a picture of the stream when they keep to the screen's refresh
+    // (renderFrameGen()): a circular mean, so that the pictures in between come at even moments
+    double frame_gen_phase_c = 0.0, frame_gen_phase_s = 0.0;
+    double frame_gen_refresh_hz = 60.0;
+    int frame_gen_w = 0;
+    int frame_gen_h = 0;
+    bool frame_gen_failed = false;
+    int frame_gen_made = 0;   // pictures in between since the last log line
+    int frame_gen_pairs = 0;  // pairs whose motion was found since then
+    int frame_gen_refreshes = 0; // refreshes drawn here since then
+    int frame_gen_single = 0;    // of them with one picture of the queue only (nothing to make between)
+    qint64 frame_gen_log_us = 0;
+    QAtomicInt frame_gen_draws = 0;
+    QAtomicInt frame_gen_on = 0; // frameGenWanted() as the render thread saw it last, for the decoder's thread
+    QAtomicInteger<qint64> frame_gen_draw_us = 0;
+    int frame_gen_second_made = 0;
+    qint64 frame_gen_second_us = 0;
+    QAtomicInt frame_gen_rate = 0;
+    QAtomicInteger<qint64> frame_gen_rate_us = 0;
+    /** Draws the moment of this refresh into target, made between the queue's two pictures around it; false to draw as usual. */
+    bool renderFrameGen(struct pl_frame &target, const struct pl_render_params &params);
+    void destroyFrameGen();
+    /** Pictures in between are asked for and can be made here (Vulkan, the frame queue). */
+    bool frameGenWanted() const;
+    // Frame delivery switches while a stream runs: smoother motion takes the queue, and leaves it again
+    void readFrameDeliverySettings();
+    void syncFrameDelivery();
+    void resetQueueForDeliveryLocked();
+    void mapDirectFrame(AVFrame *incoming);
     pl_renderer live_renderer = {};
     pl_tex live_y = {};
     pl_tex live_uv = {};

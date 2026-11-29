@@ -34,6 +34,8 @@ class DeviceCheck : public QObject
 	/** From this level on the others hear you (the voice chat's gate). */
 	Q_PROPERTY(int micGate READ micGate CONSTANT)
 	Q_PROPERTY(QString micError READ micError NOTIFY micChanged)
+	/** The microphone has not opened after a few seconds: a permission prompt may be waiting. */
+	Q_PROPERTY(bool micWaiting READ micWaiting NOTIFY micChanged)
 	Q_PROPERTY(bool speakerTesting READ speakerTesting NOTIFY speakerChanged)
 	/** Where the chime plays now: 0 nowhere, 1 left, 2 right, 3 both. */
 	Q_PROPERTY(int speakerSide READ speakerSide NOTIFY speakerChanged)
@@ -57,6 +59,7 @@ class DeviceCheck : public QObject
 		int micLevel() const { return mic_level; }
 		int micGate() const;
 		QString micError() const { return mic_error; }
+		bool micWaiting() const { return mic_waiting; }
 		bool speakerTesting() const { return speaker_device != 0; }
 		int speakerSide() const { return speaker_side; }
 		QString speakerError() const { return speaker_error; }
@@ -90,8 +93,12 @@ class DeviceCheck : public QObject
 		QString mic_error;
 		QTimer mic_poll;
 		QTimer mic_limit;
+		bool mic_waiting = false;
+		QTimer mic_slow;
 
+		/** Opens on the sound device thread (audiodevices.h); 0 until it is open. */
 		SDL_AudioDeviceID speaker_device = 0;
+		uint64_t speaker_request = 0;
 		int speaker_side = 0;
 		QString speaker_error;
 		QTimer speaker_steps;
