@@ -81,12 +81,103 @@ extern "C" {
 #include <limits>
 #include <utility>
 #include <atomic>
+#include <thread>
 #if defined(Q_OS_MACOS)
 #include <objc/message.h>
 #include <objc/runtime.h>
 #endif
 
 Q_LOGGING_CATEGORY(chiakiGui, "chiaki.gui", QtInfoMsg);
+
+// ------------------------------------------------------------------ main thread watchdog (CHIAKI_MAIN_WATCHDOG=1)
+
+namespace {
+
+/** Where the GUI thread may wait for another thread, for the watchdog: set by MainMark for its scope. */
+std::atomic<const char *> main_mark{nullptr};
+
+struct MainMark
+{
+    const char *previous;
+    explicit MainMark(const char *what) : previous(main_mark.exchange(what, std::memory_order_relaxed)) {}
+    ~MainMark() { main_mark.store(previous, std::memory_order_relaxed); }
+};
+
+/**
+ * Finds what holds up the GUI thread: a heartbeat goes through its event queue every 20 ms; when one
+ * takes longer than 100 ms, the log says what the thread was doing meanwhile (the event it was in, a
+ * MainMark) and how many events it got through (one: a slow handler; many: a flood of events).
+ */
+class MainThreadWatchdog final : public QObject
+{
+public:
+    MainThreadWatchdog()
+    {
+        QCoreApplication::instance()->installEventFilter(this);
+        worker = std::thread([this]() { Run(); });
+    }
+    ~MainThreadWatchdog() override
+    {
+        stopping = true;
+        if (worker.joinable())
+            worker.join();
+    }
+
+    bool eventFilter(QObject *receiver, QEvent *event) override
+    {
+        last_type.store(static_cast<int>(event->type()), std::memory_order_relaxed);
+        last_class.store(receiver ? receiver->metaObject()->className() : "-", std::memory_order_relaxed);
+        last_us.store(now(), std::memory_order_relaxed);
+        events.fetch_add(1, std::memory_order_relaxed);
+        return false;
+    }
+
+private:
+    static qint64 now() { return static_cast<qint64>(chiaki_time_now_monotonic_us()); }
+
+    QString Snapshot() const
+    {
+        const char *mark = main_mark.load(std::memory_order_relaxed);
+        return QStringLiteral("in %1, event %2 to %3 since %4 ms")
+            .arg(QLatin1String(mark ? mark : "no mark"))
+            .arg(last_type.load(std::memory_order_relaxed))
+            .arg(QLatin1String(last_class.load(std::memory_order_relaxed)))
+            .arg((now() - last_us.load(std::memory_order_relaxed)) / 1000);
+    }
+
+    void Run()
+    {
+        while (!stopping) {
+            const qint64 sent = now();
+            const int events_before = events.load(std::memory_order_relaxed);
+            beat_done.store(false);
+            QMetaObject::invokeMethod(this, [this]() { beat_done.store(true); }, Qt::QueuedConnection);
+            QString early, late;
+            while (!beat_done.load() && !stopping) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                const qint64 waited = now() - sent;
+                if (waited > 100000 && early.isEmpty())
+                    early = Snapshot();
+                if (waited > 100000)
+                    late = Snapshot();
+            }
+            if (!early.isEmpty())
+                qCInfo(chiakiGui).noquote() << QStringLiteral("Main thread held %1 ms, %2 events meanwhile; at 100 ms: %3; at the end: %4")
+                    .arg((now() - sent) / 1000).arg(events.load(std::memory_order_relaxed) - events_before).arg(early, late);
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+    }
+
+    std::thread worker;
+    std::atomic<bool> stopping{false};
+    std::atomic<bool> beat_done{true};
+    std::atomic<int> last_type{0};
+    std::atomic<const char *> last_class{"-"};
+    std::atomic<qint64> last_us{0};
+    std::atomic<int> events{0};
+};
+
+} // namespace
 
 class TimedMutexLocker
 {
@@ -3194,6 +3285,7 @@ bool QmlMainWindow::configuredFrameMixerEnabledForScheduling() const
 
 void QmlMainWindow::presentFrame(ChiakiFfmpegFrame frame, int32_t frames_lost, qint64 decoder_delivery_us)
 {
+    MainMark mark("presentFrame()");
     const qint64 present_entry_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
     if (decoder_delivery_us > 0 && present_entry_us >= decoder_delivery_us) {
         const qint64 gui_handoff_us = present_entry_us - decoder_delivery_us;
@@ -3389,6 +3481,7 @@ void QmlMainWindow::presentFrame(ChiakiFfmpegFrame frame, int32_t frames_lost, q
     bool has_capacity_snapshot = false;
     qint64 idle_gap_us_snapshot = -1;
     {
+        MainMark lock_mark("presentFrame(): the queue's lock");
         QMutexLocker locker(&placebo_state_mutex);
         const int depth = pl_queue_num_frames(placebo_queue);
         queue_depth_snapshot = depth;
@@ -3668,6 +3761,7 @@ void QmlMainWindow::resetPlaceboQueue()
     placebo_reset_throttle_generation.fetchAndAddRelaxed(1);
     placebo_reset_preserve_timeline.storeRelease(0);
 
+    MainMark mark("resetPlaceboQueue()");
     QMutexLocker locker(&placebo_state_mutex);
     qCInfo(chiakiGui)
         << "Queue reset executing"
@@ -5037,6 +5131,10 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
     smooth_motion_setting.store(static_cast<int>(settings->GetSmoothMotion()));
     direct_delivery_wanted.store(wants_direct_delivery(settings));
     bypass_frame_queue.store(direct_delivery_wanted.load());
+    if (qEnvironmentVariableIntValue("CHIAKI_MAIN_WATCHDOG") == 1) {
+        (new MainThreadWatchdog())->setParent(this);
+        qCInfo(chiakiGui) << "Main thread watchdog on: logs when the GUI thread is held more than 100 ms";
+    }
     render_backend = settings->GetRenderBackend();
     setSurfaceType(render_backend == RenderBackend::Vulkan ? QWindow::VulkanSurface : QWindow::OpenGLSurface);
     qparams = {};
@@ -5587,6 +5685,7 @@ void QmlMainWindow::drainRenderThread()
         return;
 
     // Wait for queued render work to finish before tearing down libplacebo stuff which can cause crash on closing stream
+    MainMark mark("drainRenderThread()");
     QMetaObject::invokeMethod(quick_render, []() {}, Qt::BlockingQueuedConnection);
 }
 
@@ -5651,6 +5750,7 @@ void QmlMainWindow::update()
     }
 
     if (quick_need_sync.fetchAndStoreRelaxed(0) != 0) {
+        MainMark mark("update(): sync with the render thread");
         quick_render->polishItems();
         // QQuickRenderControl::sync() reads the QML items, so the GUI thread has to wait
         // for it; otherwise it can change or free them while the scene graph is synced
@@ -5734,6 +5834,7 @@ void QmlMainWindow::scheduleBufferedUpdate(UpdateRequestReason reason)
         if (hasPendingFrame())
             return true;
         {
+            MainMark mark("scheduleBufferedUpdate(): the queue's lock");
             QMutexLocker locker(&placebo_state_mutex);
             if (placebo_queue && pl_queue_num_frames(placebo_queue) > 0)
                 return true;
@@ -5807,6 +5908,7 @@ void QmlMainWindow::scheduleRenderIfBacklog(UpdateRequestReason reason)
 
 void QmlMainWindow::handleBufferedPlaybackWake(qint64 timer_fire_us)
 {
+    MainMark mark("handleBufferedPlaybackWake()");
     logTimerFireInterval(timer_fire_us);
     buffered_timer_fired.storeRelease(1);
     scheduleBufferedUpdate(UpdateRequestReason::Timer);
@@ -6448,6 +6550,7 @@ void QmlMainWindow::updateSwapchain()
         resizeSwapchain();
     else
         QMetaObject::invokeMethod(quick_render, std::bind(&QmlMainWindow::resizeSwapchain, this), Qt::QueuedConnection);
+    MainMark mark("updateSwapchain(): sync with the render thread");
     quick_render->polishItems();
     // the GUI thread has to wait for sync(), as in update()
     if (quick_render->thread() == QThread::currentThread())
