@@ -56,6 +56,9 @@ class HostService : public QObject
 		std::unique_ptr<PcCapture> capture;
 		std::unique_ptr<VirtualPads> pads;
 		std::shared_ptr<PcPortal> portal;
+		/** The portal's question that has no answer yet (a number per question), 0 if none. */
+		int portal_asking = 0;
+		int portal_questions = 0;
 		int portal_fd = -1;
 		/** The stream the system's screen sharing gave, on portal_fd's PipeWire. */
 		quint32 portal_node = 0;
@@ -78,8 +81,15 @@ class HostService : public QObject
 		QString pin_shown;
 
 		void StartSession(const coplay::GcPairedApp &app, const coplay::GcHello &hello);
-		/** Linux: the system's screen sharing for a session; `again` after restarting it once. */
+		/** Linux: the system's screen sharing for a session; `again` after it was restarted once. */
 		void StartPortal(const PcSource::Target &target, const coplay::GcHello &hello, int session, bool again);
+		/**
+		 * Asks the system's screen sharing (after restarting it where it has another desktop's
+		 * settings: false then, ask again in a moment). `on_screen` runs when it takes longer than
+		 * sharing what it shared before: it asks on this computer's screen.
+		 */
+		bool AskPortal(const QString &token, std::function<void()> on_screen,
+			std::function<void(const PcPortal::Stream &stream, const QString &error)> done);
 		void StartCapture(const PcSource::Target &target, const coplay::GcHello &hello, int session);
 		/** The picture and sound of a target for the session, started; null with *error if it cannot. */
 		std::unique_ptr<PcCapture> NewCapture(const PcSource::Target &target, const coplay::GcHello &hello, int session,
