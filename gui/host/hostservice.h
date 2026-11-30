@@ -169,6 +169,18 @@ class HostService : public QObject
 		void CheckUpdate(bool asked);
 		void UpdateFinished(int result, const QString &version, const QString &text);
 
+		// Where it came with the app: a paired app's Update updates the app here (docs/game-computer.md).
+		// The app, where it runs, does it itself (appupdatesocket.h); where it does not, on Linux the
+		// app's AppImage is replaced here (HostUpdater::CheckApp), on Windows and a Mac the app is
+		// started in the tray for it. Only once nobody plays.
+		void UpdateTheApp();
+		/** Tells the app here to update itself; false if no app answers. */
+		static bool AskAppToUpdate(bool quit_if_nothing);
+		bool app_update_waits = false;
+		/** The app was started for it: it is asked again until it answers. */
+		QTimer app_update_timer;
+		int app_update_tries = 0;
+
 		// Starting anew when its program was replaced (an update of the app or of itself), as the
 		// service it was installed as, once nobody plays
 		QString start_program;

@@ -1685,10 +1685,20 @@ static int RunGameComputer(int argc, char **argv)
 		else
 			positional.push_back(a);
 	}
-	auto address_of = [](const std::string &text, coplay::Address &out) {
+	auto address_of = [](const std::string &given, coplay::Address &out) {
 		std::vector<coplay::Address> list;
 		std::string error;
-		if(!coplay::Resolve(text, coplay::kGameComputerPort, list, &error) || list.empty())
+		// HOST:PORT for a game computer on another port (controltogether-host set port); not for IPv6
+		std::string text = given;
+		uint16_t port = coplay::kGameComputerPort;
+		const size_t colon = given.rfind(':');
+		if(colon != std::string::npos && given.find(':') == colon && colon + 1 < given.size()
+			&& given.find_first_not_of("0123456789", colon + 1) == std::string::npos)
+		{
+			text = given.substr(0, colon);
+			port = static_cast<uint16_t>(std::atoi(given.c_str() + colon + 1));
+		}
+		if(!coplay::Resolve(text, port, list, &error) || list.empty())
 		{
 			std::fprintf(stderr, "%s: %s\n", text.c_str(), error.c_str());
 			return false;

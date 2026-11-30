@@ -313,11 +313,16 @@ Item {
      * How a game computer older than this app is updated where it does not do it itself: by
      * its system. `updates`: it updates itself, but this app is not paired with it.
      */
-    function showGameComputerUpdateHelp(name, system, version, updates) {
+    function showGameComputerUpdateHelp(name, system, version, updates, withApp) {
         const older = qsTr("%1 has controltogether-host %2, this app is %3.").arg(name).arg(version || "?").arg(Qt.application.version);
         let text = older + "\n\n";
         let command = "";
-        if (updates) {
+        if (withApp) {
+            // It said so itself: it came with the app there, before 0.9.8 the app was updated by hand
+            text += system === "linux"
+                ? qsTr("Its game computer came with the app there. Open ControlTogether on %1 (on a Steam Deck or Steam Machine: in Desktop Mode) and update it under Settings › Updates & logs. From 0.9.8 on, Update here does that from afar.").arg(name)
+                : qsTr("Its game computer came with the app there. Open ControlTogether on %1 and update it under Settings › Updates & logs. From 0.9.8 on, Update here does that from afar.").arg(name);
+        } else if (updates) {
             text += qsTr("It updates itself: pair this app with it, and Update here asks it to, once nobody plays on it. Or, on %1 itself, run its update command.").arg(name);
             command = "~/.local/share/psrpt-host/psrpt-host.AppImage update";
         } else if (system === "windows") {
@@ -813,10 +818,12 @@ Item {
             const gc = { kicker: qsTr("Game computer"), icon: "monitor" };
             if (answer === 1)
                 root.showInfoDialog(qsTr("Updating %1").arg(name),
-                    qsTr("%1 looks for the newest version now and puts it in place once nobody plays on it. Then it starts anew, which takes a moment: its card shows the new version.").arg(name),
+                    entry.system === "linux" || !entry.system
+                        ? qsTr("%1 looks for the newest version now and puts it in place once nobody plays on it. Then it starts anew, which takes a moment: its card shows the new version.").arg(name)
+                        : qsTr("%1 looks for the newest version of the app now and puts it in place once nobody plays on it, as the app's own Update does there. Then it starts anew, which takes a moment: its card shows the new version.").arg(name),
                     { kind: "done", kicker: gc.kicker });
             else if (answer === 2)
-                root.showGameComputerUpdateHelp(name, entry.system || "", entry.version || "", false);
+                root.showGameComputerUpdateHelp(name, entry.system || "", entry.version || "", false, true);
             else if (answer === -1)
                 root.showInfoDialog(qsTr("Update %1").arg(name), qsTr("%1 does not know this app any more: pair again, then Update.").arg(name), { kind: "warning", kicker: gc.kicker });
             else if (answer === 0)

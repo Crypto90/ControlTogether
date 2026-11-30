@@ -157,6 +157,27 @@ for any other it says how.
   anew as the new version once nobody plays on it (launchd starts it again). A controltogether-host of 0.8.0
   does not know that yet: it changes with the next login, or with `controltogether-host install` once more.
 
+#### Updating it from another computer
+
+Since 0.9.8, **Update** on a paired game computer's card works for one that came with the app as
+well: nobody has to go to it. Its controltogether-host takes the request and, once nobody plays
+on it, has the app there update:
+
+- **The app runs there:** it is told so over a local socket of that user (`appupdatesocket.h`)
+  and updates as with its own **Update** button, also where its own update check is switched off.
+  An app that sat in the tray starts in the tray again; one in the middle of a session waits for
+  its end.
+- **No app runs there, Windows or a Mac:** controltogether-host starts the app in the tray
+  (`--tray`) and asks it the same; with nothing newer to put in place it ends again.
+- **No app runs there, Linux and SteamOS:** no window is opened (in Game Mode one would come up
+  over the game). controltogether-host downloads the app's AppImage of the newest release by the
+  rules above and puts it in place of the app's AppImage under its own name, so that the service,
+  a Steam shortcut and the menu still find it; the service starts anew from it.
+
+A game computer of 0.9.7 or older that came with the app answers that the app there has to be
+updated, and the card says how: in the app there, under Settings › Updates & logs. From then on
+Update works from afar. Not paired: the card says how to update it there.
+
 ## Pairing
 
 The game computer shows up on the app's start page next to your consoles, with a drawing of

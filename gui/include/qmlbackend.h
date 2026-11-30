@@ -607,6 +607,21 @@ private:
     void checkForUpdateAt(const QString &address);
     QString update_version;
     QString update_url;
+    /** Update checks under way (one may lead to another: the project's old name). */
+    int update_checks_running = 0;
+    /**
+     * This computer's game computer service asks the app to update itself (appupdatesocket.h): asked
+     * on another computer, with this app's Update on the game computer's card there. Nobody needs
+     * to be at this one.
+     */
+    void ListenForUpdateRequests();
+    void UpdateUnattended(bool quit_if_nothing);
+    /** The check is over: the newest version is put in place, or not, as an update by hand would. */
+    void RunUnattendedUpdate();
+    class QLocalServer *update_server = nullptr;
+    bool unattended_update = false;
+    /** The app was started only for it (in the tray): it ends again when there is nothing to put in place. */
+    bool unattended_quit = false;
     class PresetSettings *hud_settings = {};
     class LiveController *live_controller = {};
     class LiveScenes *live_scenes = {};

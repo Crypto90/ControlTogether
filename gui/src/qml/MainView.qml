@@ -1438,11 +1438,13 @@ Pane {
                             }
 
                             /**
-                             * A paired game computer that updates itself is asked to; for any other,
-                             * how to update it there
+                             * A paired game computer is asked to update: its own download updates itself,
+                             * one that came with the app has the app there update (from 0.9.8; an older one
+                             * answers that it came with the app, and the help says so). Not paired: how to
+                             * update it there.
                              */
                             function updateGameComputer() {
-                                if (modelData.updates && modelData.paired)
+                                if (modelData.paired)
                                     Chiaki.updateGameComputer(modelData.gcId);
                                 else
                                     root.showGameComputerUpdateHelp(modelData.name, modelData.system, modelData.version, !!modelData.updates);

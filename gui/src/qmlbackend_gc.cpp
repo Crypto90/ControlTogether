@@ -86,8 +86,14 @@ QVariantList QmlBackend::gameComputerHosts() const
 		const bool paired = !s.value(QStringLiteral("key")).toString().isEmpty();
 		m[QStringLiteral("gameComputer")] = true;
 		m[QStringLiteral("gcId")] = id;
-		m[QStringLiteral("name")] = discovered ? f.value(QStringLiteral("name")) : s.value(QStringLiteral("name"));
-		m[QStringLiteral("kind")] = discovered ? f.value(QStringLiteral("kind")) : s.value(QStringLiteral("kind"));
+		QString name = (discovered ? f.value(QStringLiteral("name")) : s.value(QStringLiteral("name"))).toString();
+		const QString kind = (discovered ? f.value(QStringLiteral("kind")) : s.value(QStringLiteral("kind"))).toString();
+		// SteamOS names every computer "steamdeck", a Steam Machine too; game computers say what they
+		// are themselves since 0.9.7, older ones by their kind where they know it
+		if(name == QLatin1String("steamdeck") && kind == QLatin1String("steammachine"))
+			name = QStringLiteral("Steam Machine");
+		m[QStringLiteral("name")] = name;
+		m[QStringLiteral("kind")] = kind;
 		m[QStringLiteral("system")] = discovered ? f.value(QStringLiteral("system")) : s.value(QStringLiteral("system"));
 		m[QStringLiteral("address")] = discovered ? f.value(QStringLiteral("address")) : s.value(QStringLiteral("address"));
 		m[QStringLiteral("discovered")] = discovered;

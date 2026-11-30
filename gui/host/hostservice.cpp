@@ -7,10 +7,12 @@
 #include "pcsource.h"
 #include "virtualpads.h"
 #include "pcinput.h"
+#include "appupdatesocket.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QFileInfo>
+#include <QLocalSocket>
 #include <QProcess>
 
 #include <algorithm>
@@ -129,9 +131,10 @@ bool HostService::Start(QString *error)
 	info.system = HostSystem::SystemName().toStdString();
 	info.version = PSRPT_VERSION;
 	info.port = settings.port;
-	// Its own download says that it can update itself, and a paired app may ask it to
+	// Its own download says that it can update itself, and a paired app may ask it to; one that came
+	// with the app updates the app (UpdateTheApp)
 	own_appimage = HostUpdater::OwnAppImage();
-	info.updates = !own_appimage.isEmpty();
+	info.updates = !own_appimage.isEmpty() || HostSystem::CameWithApp();
 	// Its adapters that wake it from sleep: the paired apps keep them, to wake it when it sleeps
 	wake_said = HostSystem::WakeMacs();
 	for(const QString &mac : wake_said)
@@ -244,7 +247,19 @@ bool HostService::Start(QString *error)
 	};
 	config.on_log = [this](const std::string &line) { Log(QString::fromStdString(line)); };
 	const QString why_not = HostUpdater::WhyNot();
-	config.on_update_request = [this, why_not](const coplay::GcPairedApp &app, std::string &text) {
+	const bool with_app = HostSystem::CameWithApp();
+	config.on_update_request = [this, why_not, with_app](const coplay::GcPairedApp &app, std::string &text) {
+		if(own_appimage.isEmpty() && with_app)
+		{
+			// The app here updates, and this with it
+			const QString name = QString::fromStdString(app.name);
+			QMetaObject::invokeMethod(this, [this, name]() {
+				Log(QStringLiteral("\"%1\" asks for the newest version of the app").arg(name));
+				UpdateTheApp();
+			}, Qt::QueuedConnection);
+			text = "The app there looks for its newest version now and puts it in place once nobody plays there; this game computer comes with it.";
+			return coplay::GcUpdateAnswer::WillUpdate;
+		}
 		if(own_appimage.isEmpty())
 		{
 			text = why_not.toStdString();
@@ -298,10 +313,27 @@ bool HostService::Start(QString *error)
 	started = QDateTime::currentDateTimeUtc();
 	connect(&restart_timer, &QTimer::timeout, this, &HostService::CheckRestart);
 	restart_timer.start(kRestartCheckMs);
-	if(!own_appimage.isEmpty())
+	// The app started for an update (Windows, a Mac): asked until it answers, for a minute at most
+	app_update_timer.setInterval(2000);
+	connect(&app_update_timer, &QTimer::timeout, this, [this]() {
+		if(AskAppToUpdate(true))
+		{
+			app_update_timer.stop();
+			Log(QStringLiteral("Update: the app is asked for its newest version"));
+		}
+		else if(++app_update_tries >= 30)
+		{
+			app_update_timer.stop();
+			Log(QStringLiteral("Update: the app started for it did not answer; nothing was changed"));
+		}
+	});
+	if(!own_appimage.isEmpty() || !HostUpdater::AppAppImage().isEmpty())
 	{
 		updater = std::make_unique<HostUpdater>();
 		connect(updater.get(), &HostUpdater::finished, this, &HostService::UpdateFinished);
+	}
+	if(!own_appimage.isEmpty())
+	{
 		connect(&update_timer, &QTimer::timeout, this, [this]() {
 			update_timer.setInterval(HostUpdater::kEveryHours * 3600 * 1000);
 			CheckUpdate(false);
@@ -1149,7 +1181,10 @@ void HostService::CheckUpdate(bool asked)
 void HostService::UpdateFinished(int result, const QString &version, const QString &text)
 {
 	Log(QStringLiteral("Update: %1").arg(text));
-	if(result == HostUpdater::Busy)
+	// The app's AppImage (UpdateTheApp) is tried again as that, the own one as before
+	if(result == HostUpdater::Busy && own_appimage.isEmpty())
+		app_update_waits = true;
+	else if(result == HostUpdater::Busy)
 		update_waits = true;
 	else if(result == HostUpdater::Updated)
 	{
@@ -1158,8 +1193,70 @@ void HostService::UpdateFinished(int result, const QString &version, const QStri
 	}
 }
 
+bool HostService::AskAppToUpdate(bool quit_if_nothing)
+{
+	QLocalSocket socket;
+	socket.connectToServer(AppUpdateSocketName());
+	if(!socket.waitForConnected(500))
+		return false;
+	socket.write(quit_if_nothing ? "update quit\n" : "update\n");
+	socket.flush();
+	const bool answered = socket.waitForReadyRead(2000) && socket.readLine(16).trimmed() == "ok";
+	socket.disconnectFromServer();
+	return answered;
+}
+
+void HostService::UpdateTheApp()
+{
+	if(Busy())
+	{
+		// Once nobody plays (CheckRestart looks every minute)
+		app_update_waits = true;
+		return;
+	}
+	app_update_waits = false;
+	// The app runs here: it updates itself, as with its own Update button, and this with it
+	if(AskAppToUpdate(false))
+	{
+		Log(QStringLiteral("Update: the app here is asked for its newest version"));
+		return;
+	}
+#if defined(_WIN32) || defined(__APPLE__)
+	// Started in the tray for it, then asked; it ends again if there is nothing newer
+	const QString app = QCoreApplication::applicationDirPath()
+#if defined(_WIN32)
+		+ QStringLiteral("/PSRemotePlayTogether.exe");
+#else
+		+ QStringLiteral("/PSRemotePlayTogether");
+#endif
+	if(app_update_timer.isActive())
+		return;
+	if(!QProcess::startDetached(app, { QStringLiteral("--tray") }, QFileInfo(app).absolutePath()))
+	{
+		Log(QStringLiteral("Update: the app (%1) could not be started for it").arg(app));
+		return;
+	}
+	Log(QStringLiteral("Update: the app is started in the tray for it"));
+	app_update_tries = 0;
+	app_update_timer.start();
+#else
+	// Linux and SteamOS: no window is opened for it (in Game Mode one would come up over the
+	// game); the app's AppImage itself is replaced, and this starts anew from it
+	if(!updater || HostUpdater::AppAppImage().isEmpty())
+	{
+		Log(QStringLiteral("Update: the app's AppImage cannot be replaced from here; update the app there"));
+		return;
+	}
+	if(updater->Working() || !updated_to.isEmpty())
+		return;
+	updater->CheckApp([this]() { return Busy(); });
+#endif
+}
+
 void HostService::CheckRestart()
 {
+	if(app_update_waits && !Busy())
+		UpdateTheApp();
 #ifndef _WIN32
 	if(update_waits && !Busy())
 		CheckUpdate(true);

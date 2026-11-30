@@ -1,6 +1,7 @@
 #include "qmlbackend.h"
 
 #include <QScreen>
+#include <QSettings>
 
 #include <algorithm>
 #include "livecontroller.h"
@@ -597,6 +598,13 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     connect(app_updater, &AppUpdater::restarting, this, []() {
         QTimer::singleShot(600, qApp, &QCoreApplication::quit);
     });
+    // An update the game computer service asked for that did not go through: the next start is an ordinary one
+    connect(app_updater, &AppUpdater::stateChanged, this, [this]() {
+        if (app_updater->state() == QLatin1String("failed"))
+            QSettings().remove(QStringLiteral("app_update/restart_in_tray"));
+    });
+    // This computer's game computer service may ask for the newest version (asked on another computer)
+    ListenForUpdateRequests();
     key_mouse = new KeyMouse(settings, this);
     // A game has the keyboard and the mouse now: trying them in the settings is over, and nothing is still held
     connect(this, &QmlBackend::sessionChanged, key_mouse, [this](StreamSession *s) {

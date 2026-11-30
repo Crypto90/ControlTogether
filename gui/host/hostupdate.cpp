@@ -83,6 +83,29 @@ QString HostUpdater::WhyNot()
 	return QStringLiteral("%1 cannot be written to, so a newer version cannot take its place.").arg(running.absoluteFilePath());
 }
 
+QString HostUpdater::AppAppImage()
+{
+#if defined(_WIN32) || defined(__APPLE__)
+	return QString();
+#else
+	const QString appimage = qEnvironmentVariable("APPIMAGE");
+	if(appimage.isEmpty() || !HostSystem::CameWithApp())
+		return QString();
+	const QString path = QFileInfo(appimage).canonicalFilePath();
+	if(path.isEmpty() || !QFileInfo(path).isWritable() || !QFileInfo(QFileInfo(path).absolutePath()).isWritable())
+		return QString();
+	return path;
+#endif
+}
+
+void HostUpdater::CheckApp(std::function<bool()> is_busy)
+{
+	if(working)
+		return;
+	for_app = true;
+	Check(std::move(is_busy));
+}
+
 void HostUpdater::Check(std::function<bool()> is_busy)
 {
 	if(working)
@@ -137,7 +160,8 @@ void HostUpdater::Answered(QNetworkReply *answer)
 		return;
 	}
 
-	asset_name = QString::fromStdString(appupdate::HostAssetName(latest.toStdString(), QSysInfo::buildCpuArchitecture().toStdString()));
+	asset_name = QString::fromStdString(for_app ? appupdate::AssetName(latest.toStdString(), "linux", QSysInfo::buildCpuArchitecture().toStdString())
+		: appupdate::HostAssetName(latest.toStdString(), QSysInfo::buildCpuArchitecture().toStdString()));
 	asset_url.clear();
 	sums_url.clear();
 	asset_digest.clear();
@@ -162,7 +186,8 @@ void HostUpdater::Answered(QNetworkReply *answer)
 	}
 	if(asset_url.isEmpty())
 	{
-		Finish(Failed, latest, QStringLiteral("Version %1 is out, but has no controltogether-host of its own for this computer.").arg(latest));
+		Finish(Failed, latest, for_app ? QStringLiteral("Version %1 is out, but has no AppImage of the app for this computer.").arg(latest)
+			: QStringLiteral("Version %1 is out, but has no controltogether-host of its own for this computer.").arg(latest));
 		return;
 	}
 	if(sums_url.isEmpty() && asset_digest.isEmpty())
@@ -185,10 +210,10 @@ void HostUpdater::Answered(QNetworkReply *answer)
 
 void HostUpdater::Download()
 {
-	const QString target = OwnAppImage();
+	const QString target = for_app ? AppAppImage() : OwnAppImage();
 	if(target.isEmpty())
 	{
-		Finish(Failed, latest, WhyNot());
+		Finish(Failed, latest, for_app ? QStringLiteral("The app's AppImage cannot be written to, so a newer version cannot take its place.") : WhyNot());
 		return;
 	}
 	// Written next to the running one, and put in its place in one step once it is checked
@@ -290,5 +315,6 @@ void HostUpdater::Verify(const QByteArray &published)
 void HostUpdater::Finish(Result result, const QString &version, const QString &text)
 {
 	working = false;
+	for_app = false;
 	emit finished(result, version, text);
 }

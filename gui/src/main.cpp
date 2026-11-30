@@ -382,6 +382,13 @@ int real_main(int argc, char *argv[])
 		// Starting with the computer points at this program, wherever the installer or an update put it
 		autostart::Refresh(active_settings->GetStartInTray());
 		TrayStart tray_start = parser.isSet(tray_option) ? TrayStart::Yes : TrayStart::No;
+		// After an update the game computer service asked for while the app sat in the tray
+		// (QmlBackend::RunUnattendedUpdate): back in the tray, as it was
+		if(QSettings().value(QStringLiteral("app_update/restart_in_tray")).toBool())
+		{
+			QSettings().remove(QStringLiteral("app_update/restart_in_tray"));
+			tray_start = TrayStart::Yes;
+		}
 #ifdef Q_OS_MACOS
 		if(tray_start == TrayStart::No && active_settings->GetStartInTray() && autostart::IsOn())
 			tray_start = TrayStart::IfAtLogin;

@@ -53,6 +53,12 @@ class HostUpdater : public QObject
 		static QString OwnAppImage();
 		/** Why it does not update itself, in a sentence or two; "" if it does. */
 		static QString WhyNot();
+		/**
+		 * Where it came with the app's AppImage (Linux, SteamOS): that AppImage, which the app's
+		 * newest release may take the place of while the app does not run (a running app updates
+		 * itself, appupdatesocket.h). "" elsewhere, or where it cannot be written.
+		 */
+		static QString AppAppImage();
 		/** How often the service looks for a newer version. */
 		static constexpr int kEveryHours = 6;
 
@@ -61,6 +67,12 @@ class HostUpdater : public QObject
 		 * while it runs: while an app plays, nothing is downloaded (Busy).
 		 */
 		void Check(std::function<bool()> busy = {});
+		/**
+		 * As Check, for the app's AppImage it came with (AppAppImage): the app's file of the newest
+		 * release takes its place under its own name, so that the service, a Steam shortcut and the
+		 * menu still find it; the service starts anew from it once nobody plays (its file changed).
+		 */
+		void CheckApp(std::function<bool()> busy = {});
 		bool Working() const { return working; }
 
 	signals:
@@ -81,6 +93,8 @@ class HostUpdater : public QObject
 		QPointer<QNetworkReply> reply;
 		std::function<bool()> busy;
 		bool working = false;
+		/** CheckApp: the app's AppImage, not its own. */
+		bool for_app = false;
 		/** Followed besides the project's releases (PSRPT_UPDATE_CHECK_URL on this computer); "" otherwise. */
 		QString also;
 		QString latest;
