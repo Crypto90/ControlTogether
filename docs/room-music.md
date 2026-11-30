@@ -24,10 +24,20 @@ plays. The host hears it too, at their own Music volume.
 - **Guests control the music** (in **Music…**, off at first): friends get play, pause, previous,
   next and the bar on their card too. Their presses go to the host's app, which does them (each
   press once; two friends pressing Next at once skip one song).
-- **Guests play music to the room** (in **Music…**, off at first): friends get **Music…** too,
-  with their own player and a program's sound, in the app. Theirs goes to the host's app and on
-  to everybody; the last who starts plays, the card says whose ("Now playing · Mia"), and the
-  host can take over by playing their own. Switched off, a friend's music stops at once.
+- **Guests play music to the room** (in **Music…**, off at first): friends get **Music…** too.
+  In the app: their own player (files) or a program's sound (Spotify, Apple Music, a player). In
+  a web browser: **Play music files…** or **Share a tab's sound…** (Spotify's or YouTube Music's
+  web player; Chrome and Edge, where the browser shares a tab with its sound). Theirs goes to
+  the host's app and on to everybody; the last who starts plays, the card says whose
+  ("Now playing · Mia"), and the host can take over by playing their own. Switched off, a
+  friend's music stops at once.
+- **Up next**: the card shows what comes next in the host's list, three songs or all. Who may
+  control the host's music chooses from it: **Play now** and **Play next**, in the app and in a
+  browser.
+- **Share your Spotify Jam…** (in **Music…**): start a Jam in Spotify (Premium), copy its link
+  (Share → Copy link) and paste it here. Everybody in the room gets **Join the Jam** on the card
+  and listens along in Spotify on their own account. Only Spotify's own addresses
+  (open.spotify.com, spotify.link) are taken and opened.
 
 ## For the host
 
@@ -104,8 +114,15 @@ level of the game sound.
 - **Guests' music** (`MusicNowUp` 0x34, `MusicUp` 0x33): what theirs is and its Opus frames;
   the host takes the last who started, passes its frames on to everybody else who listens, and
   asks it for its cover. Older apps, pages and relays ignore or pass on all four.
-- A guest in a web browser sees what plays and controls it where the host lets guests; playing
-  their own music to the room is in the app only for now.
+- **The host's list** (`MusicNow::list`): a blob of at most 48 KB (`WriteMusicList`: title,
+  artist and length of as many songs as fit), sent again only when the list changes. A choice
+  from it (`kMusicPlayIndex`, `kMusicPlayNext`) names the list it was made from
+  (`MusicListId`), so a list changed meanwhile ignores it. **The jam** (`MusicNow::jam`) is a
+  link the host's app checked; the others' apps and pages open it only if it is Spotify's.
+- **A guest in a web browser** (`web/js/ownmusic.js`): files decoded by the browser
+  (`decodeAudioData`) and played through the page, or a tab's sound (`getDisplayMedia` with
+  audio), cut into 20 ms (`psrpt-music-capture` in `audio-worklet.js`) and encoded with
+  WebCodecs' `AudioEncoder` (Opus, 128 kbit/s); its own files are heard here at the Music volume.
 
 ## Trying it out
 
