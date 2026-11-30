@@ -209,7 +209,26 @@ struct GameComputerInfo
 	bool open_app = false;
 	/** Its address, as the answer came from (filled in by the finder). */
 	std::string address;
+	/**
+	 * From 0.9.7: its network adapters that wake it from sleep with a magic packet (Wake-on-LAN,
+	 * Wi-Fi's WoWLAN), "aa:bb:cc:dd:ee:ff" each, at most kGameComputerMaxWake. Empty: it cannot be
+	 * woken from afar (or does not say). "host-wake:" lines, which older apps pass over.
+	 */
+	std::vector<std::string> wake;
 };
+
+constexpr size_t kGameComputerMaxWake = 4;
+
+/** "aa:bb:cc:dd:ee:ff" (or with "-") into its six bytes; false for anything else. */
+bool ParseMacAddress(const std::string &text, std::array<uint8_t, 6> &mac);
+/** The magic packet that wakes the adapter `mac`: six 0xFF, then the address sixteen times (102 bytes). */
+std::vector<uint8_t> WakeOnLanPacket(const std::array<uint8_t, 6> &mac);
+/**
+ * Sends the magic packet for each of `macs` to each of `to` (broadcast addresses allowed, usually
+ * port 9), from a socket of the right family; returns how many were sent. Asleep, the adapter
+ * listens for it however it comes.
+ */
+size_t SendWakeOnLan(const std::vector<std::string> &macs, const std::vector<Address> &to);
 
 /** The discovery request, as text. */
 std::string GameComputerSearchText();
@@ -473,6 +492,8 @@ class GameComputerServer
 
 		/** The game it runs now, for the search answers. */
 		void SetGame(const std::string &game);
+		/** Its adapters that wake it (GameComputerInfo::wake), for the search answers. */
+		void SetWake(const std::vector<std::string> &wake);
 
 		/**
 		 * The session asked for (on_session_request) can start: this is what it gets. False if

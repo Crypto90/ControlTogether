@@ -90,6 +90,25 @@ uint8_t SwitchableMode();
 /** The commands that switch to `mode` (a coplay::GcMode), to try in turn: SteamOS's own first. */
 QList<QStringList> ModeSwitchCommands(uint8_t mode);
 
+/** A network adapter, as far as waking from afar goes (Linux; elsewhere none are listed). */
+struct WakeAdapter
+{
+	QString name;      // "wlan0", "enp5s0"
+	QString mac;       // "aa:bb:cc:dd:ee:ff"
+	bool wifi = false;
+	bool up = false;   // connected now
+	bool wakes = false; // a magic packet wakes the computer through it
+	QString connection; // NetworkManager's connection on it (its UUID), for switching it on
+};
+QList<WakeAdapter> WakeAdapters();
+/** The adapters that are up and wake the computer: what the search answers say (GameComputerInfo::wake). */
+QStringList WakeMacs();
+/**
+ * Switches waking by magic packet on (or back to the system's default) for every connected
+ * adapter, through NetworkManager; the system may ask for permission. The words for the user.
+ */
+bool SetWake(bool on, QString *message);
+
 /** Windows: the commands' output to where it was sent (a file, a pipe), else to the console they
  *  were started from. */
 void AttachConsole();

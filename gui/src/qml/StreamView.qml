@@ -288,6 +288,8 @@ Item {
      * stays: the connecting screen is up until the picture is back.
      */
     readonly property int gcSwitching: !!Chiaki.session ? Chiaki.session.gameComputerSwitching : 0
+    /** A game computer that was asleep: woken, the session starts once it answers. */
+    readonly property bool gcWaking: !!Chiaki.session && !!Chiaki.session.gameComputerWaking
     readonly property string gcName: !!Chiaki.session && Chiaki.session.gameComputerName ? Chiaki.session.gameComputerName
                                                                                           : qsTr("The game computer")
 
@@ -331,6 +333,7 @@ Item {
                          : switching === 1 ? qsTr("Switching to Desktop Mode")
                          : switching === 2 ? qsTr("Switching to Game Mode")
                          : switching === 3 ? qsTr("Choose what to share")
+                         : view.gcWaking ? qsTr("Waking %1").arg(view.gcName)
                          : switching > 0 ? qsTr("Switching modes")
                          : controllerOnly ? (view.soundOff ? qsTr("Controller only") : qsTr("Picture off"))
                          : view.peer.title
@@ -338,11 +341,13 @@ Item {
                     subtitle: view.sessionError ? view.errorText
                             : switching === 3 ? qsTr("%1 is in Desktop Mode and asks on its own screen what to share. Somebody there chooses once; it remembers it.").arg(view.gcName)
                             : switching > 0 ? qsTr("%1 changes modes. You stay connected: the picture comes back in a moment.").arg(view.gcName)
+                            : view.gcWaking ? qsTr("It was asleep: the app woke it over the network. It connects by itself as soon as it is up.")
                             : controllerOnly ? view.pictureOffText
                             : view.peer.subtitle
                     // After a wake the waking screen's three steps go on, the first one done
                     readonly property bool woke: view.afterWake && !guest
                     steps: switching > 0 ? [qsTr("Switching modes"), qsTr("The picture comes")]
+                         : view.gcWaking ? [qsTr("Waking it"), qsTr("Reaching it"), qsTr("Starting the picture")]
                          : view.sessionError || controllerOnly ? []
                          : guest ? [view.peer.reach, qsTr("The picture comes")]
                          : (woke ? [qsTr("Waking it")] : []).concat([view.peer.reach, view.pictureOff ? (view.soundOff ? qsTr("Controller only") : qsTr("Picture off")) : qsTr("Starting the picture")])

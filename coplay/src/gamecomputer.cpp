@@ -67,7 +67,86 @@ std::string GameComputerInfoText(const GameComputerInfo &info)
 		s << "busy-with:" << LineValue(info.busy_with, 64) << "\n";
 	if(info.updates)
 		s << "host-update:1\n";
+	size_t wake = 0;
+	for(const std::string &mac : info.wake)
+	{
+		std::array<uint8_t, 6> bytes{};
+		if(wake < kGameComputerMaxWake && ParseMacAddress(mac, bytes))
+		{
+			s << "host-wake:" << mac << "\n";
+			wake++;
+		}
+	}
 	return s.str();
+}
+
+bool ParseMacAddress(const std::string &text, std::array<uint8_t, 6> &mac)
+{
+	if(text.size() != 17)
+		return false;
+	std::array<uint8_t, 6> out{};
+	for(size_t i = 0; i < 6; i++)
+	{
+		if(i > 0 && text[i * 3 - 1] != ':' && text[i * 3 - 1] != '-')
+			return false;
+		int value = 0;
+		for(size_t j = 0; j < 2; j++)
+		{
+			const char c = text[i * 3 + j];
+			int digit;
+			if(c >= '0' && c <= '9')
+				digit = c - '0';
+			else if(c >= 'a' && c <= 'f')
+				digit = c - 'a' + 10;
+			else if(c >= 'A' && c <= 'F')
+				digit = c - 'A' + 10;
+			else
+				return false;
+			value = value * 16 + digit;
+		}
+		out[i] = static_cast<uint8_t>(value);
+	}
+	// No address of nobody, and none for everybody
+	const bool zero = std::all_of(out.begin(), out.end(), [](uint8_t b) { return b == 0; });
+	const bool all = std::all_of(out.begin(), out.end(), [](uint8_t b) { return b == 0xff; });
+	if(zero || all)
+		return false;
+	mac = out;
+	return true;
+}
+
+std::vector<uint8_t> WakeOnLanPacket(const std::array<uint8_t, 6> &mac)
+{
+	std::vector<uint8_t> packet(6, 0xff);
+	for(int i = 0; i < 16; i++)
+		packet.insert(packet.end(), mac.begin(), mac.end());
+	return packet;
+}
+
+size_t SendWakeOnLan(const std::vector<std::string> &macs, const std::vector<Address> &to)
+{
+	UdpSocket v4, v6;
+	size_t sent = 0;
+	for(const std::string &text : macs)
+	{
+		std::array<uint8_t, 6> mac{};
+		if(!ParseMacAddress(text, mac))
+			continue;
+		const std::vector<uint8_t> packet = WakeOnLanPacket(mac);
+		for(const Address &a : to)
+		{
+			UdpSocket &s = a.IsIPv6() ? v6 : v4;
+			if(!s.IsOpen())
+			{
+				if(!s.OpenFor(a, nullptr))
+					continue;
+				s.EnableBroadcast();
+			}
+			if(s.SendTo(packet.data(), packet.size(), a))
+				sent++;
+		}
+	}
+	return sent;
 }
 
 bool ParseGameComputerInfo(const uint8_t *data, size_t size, GameComputerInfo &out)
@@ -120,6 +199,12 @@ bool ParseGameComputerInfo(const uint8_t *data, size_t size, GameComputerInfo &o
 			info.busy_with = value;
 		else if(key == "host-update")
 			info.updates = value == "1";
+		else if(key == "host-wake")
+		{
+			std::array<uint8_t, 6> mac{};
+			if(info.wake.size() < kGameComputerMaxWake && ParseMacAddress(value, mac))
+				info.wake.push_back(value);
+		}
 		// Any other key is one of a newer version: passed over
 	}
 	if(!ours || !has_id)

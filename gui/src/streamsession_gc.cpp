@@ -15,8 +15,11 @@
 #include <chiaki/audio.h>
 
 #include <QMetaObject>
+#include <QNetworkInterface>
 
 #include <algorithm>
+#include <chrono>
+#include <thread>
 
 #ifndef PSRPT_VERSION
 #define PSRPT_VERSION "dev"
@@ -96,7 +99,36 @@ void StreamSession::GcStart()
 	const std::string address = gc_address.toStdString();
 	const uint16_t port = gc_port;
 	CHIAKI_LOGI(GetChiakiLog(), "Game computer: connecting to %s (%s:%u)", qPrintable(gc_name), address.c_str(), static_cast<unsigned>(port));
-	gc_connect_thread = std::thread([this, config, address, port]() mutable {
+	// Asleep: the magic packet to every network here and to where it was, again while it wakes
+	std::vector<std::string> wake;
+	std::vector<coplay::Address> wake_to;
+	if(!gc_wake.isEmpty())
+	{
+		for(const QString &mac : gc_wake)
+			wake.push_back(mac.toStdString());
+		auto add = [&wake_to](const QString &ip) {
+			coplay::Address a;
+			if(coplay::ParseAddress(ip.toStdString(), 9, a))
+				wake_to.push_back(a);
+		};
+		add(QStringLiteral("255.255.255.255"));
+		for(const QNetworkInterface &nic : QNetworkInterface::allInterfaces())
+		{
+			if(!(nic.flags() & QNetworkInterface::IsUp) || (nic.flags() & QNetworkInterface::IsLoopBack))
+				continue;
+			for(const QNetworkAddressEntry &e : nic.addressEntries())
+			{
+				if(e.ip().protocol() == QAbstractSocket::IPv4Protocol && !e.broadcast().isNull())
+					add(e.broadcast().toString());
+			}
+		}
+		add(gc_address);
+		CHIAKI_LOGI(GetChiakiLog(), "Game computer: %s is asleep, waking it (%d adapter(s))", qPrintable(gc_name),
+			static_cast<int>(wake.size()));
+		gc_waking = true;
+		emit GameComputerSwitchingChanged();
+	}
+	gc_connect_thread = std::thread([this, config, address, port, wake, wake_to]() mutable {
 		std::string error;
 		std::vector<coplay::Address> resolved;
 		if(!coplay::Resolve(address, port, resolved, &error) || resolved.empty())
@@ -111,26 +143,57 @@ void StreamSession::GcStart()
 		// IPv4 first: a game computer on the local network answers there
 		auto v4 = std::find_if(resolved.begin(), resolved.end(), [](const coplay::Address &a) { return !a.IsIPv6(); });
 		config.address = v4 != resolved.end() ? *v4 : resolved.front();
-		auto client = std::make_shared<coplay::GameComputerClient>(config);
-		{
-			std::lock_guard<std::mutex> lock(pc_players_mutex);
-			gc_client_pending = client;
-		}
-		if(gc_cancel)
-			client->CancelConnect();
+		// Asleep: woken, and asked again while it wakes (a minute and a half: a computer that
+		// sleeps deeply takes its time, and its network comes last)
+		const auto wake_start = std::chrono::steady_clock::now();
+		auto wake_left = [&wake_start]() {
+			return std::chrono::steady_clock::now() - wake_start < std::chrono::seconds(90);
+		};
+		if(!wake.empty())
+			coplay::SendWakeOnLan(wake, wake_to);
+		std::shared_ptr<coplay::GameComputerClient> client;
 		coplay::GcRejectReason reason{};
-		const bool ok = client->Connect(&error, &reason, [this](uint8_t waiting_for) {
-			CHIAKI_LOGI(GetChiakiLog(), waiting_for == coplay::kGcSwitchingWaitsForChoice
-				? "Game computer: %s asks on its own screen what to share"
-				: "Game computer: %s starts its picture", qPrintable(gc_name));
-			// The connecting screen says that somebody there has to choose (as while switching modes)
-			QMetaObject::invokeMethod(this, [this, waiting_for]() {
-				if(gc_cancel || gc_switching == waiting_for)
-					return;
-				gc_switching = waiting_for;
+		bool ok = false;
+		for(;;)
+		{
+			client = std::make_shared<coplay::GameComputerClient>(config);
+			{
+				std::lock_guard<std::mutex> lock(pc_players_mutex);
+				gc_client_pending = client;
+			}
+			if(gc_cancel)
+				client->CancelConnect();
+			reason = coplay::GcRejectReason{};
+			error.clear();
+			ok = client->Connect(&error, &reason, [this](uint8_t waiting_for) {
+				CHIAKI_LOGI(GetChiakiLog(), waiting_for == coplay::kGcSwitchingWaitsForChoice
+					? "Game computer: %s asks on its own screen what to share"
+					: "Game computer: %s starts its picture", qPrintable(gc_name));
+				// The connecting screen says that somebody there has to choose (as while switching modes)
+				QMetaObject::invokeMethod(this, [this, waiting_for]() {
+					if(gc_cancel || gc_switching == waiting_for)
+						return;
+					gc_switching = waiting_for;
+					emit GameComputerSwitchingChanged();
+				}, Qt::QueuedConnection);
+			});
+			// It answers, or says no: done. No answer while it wakes: the packet again, and asked again
+			const bool no_answer = !ok && error.rfind("The game computer does not answer", 0) == 0;
+			if(ok || wake.empty() || !no_answer || gc_cancel || !wake_left())
+				break;
+			coplay::SendWakeOnLan(wake, wake_to);
+			std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+		}
+		if(!wake.empty())
+		{
+			CHIAKI_LOGI(GetChiakiLog(), ok ? "Game computer: %s is awake" : "Game computer: %s did not wake", qPrintable(gc_name));
+			QMetaObject::invokeMethod(this, [this]() {
+				gc_waking = false;
 				emit GameComputerSwitchingChanged();
 			}, Qt::QueuedConnection);
-		});
+			if(!ok && error.rfind("The game computer does not answer", 0) == 0)
+				error = tr("It did not wake. It wakes over the network from sleep, not when it is switched off, and only where it was set up for it (controltogether-host wake).").toStdString();
+		}
 		{
 			std::lock_guard<std::mutex> lock(pc_players_mutex);
 			gc_client_pending.reset();

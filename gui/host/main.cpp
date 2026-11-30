@@ -65,6 +65,7 @@ const char kUsage[] =
 	"  controltogether-host update            look for a newer version now and put it in place\n"
 	"  controltogether-host targets           the windows and screens it can share\n"
 	"  controltogether-host controllers       set up what the players' controllers need (asks for permission)\n"
+	"  controltogether-host wake [on|off]     which network adapters wake it from sleep; on: let them (asks for permission)\n"
 	"  controltogether-host run [--verbose]   the service itself, in this window (what install starts)\n"
 	"\n"
 	"More: https://github.com/Crypto90/ControlTogether/blob/main/docs/game-computer.md\n";
@@ -283,6 +284,41 @@ int Status(HostStore &store)
 	return 0;
 }
 
+/**
+ * controltogether-host wake [on|off]: which network adapters wake this computer from sleep with
+ * a magic packet (the app's "Wake up & play"), and switching that on (or back) through the system.
+ */
+int Wake(const QString &what)
+{
+	if(what == QLatin1String("on") || what == QLatin1String("off"))
+	{
+		Out(what == QLatin1String("on") ? QStringLiteral("Switching on waking from afar: the system may ask for permission...")
+			: QStringLiteral("Setting waking from afar back to the system's default..."));
+		QString message;
+		const bool ok = HostSystem::SetWake(what == QLatin1String("on"), &message);
+		(ok ? Out : Err)(message);
+		if(!ok)
+			return 1;
+	}
+	const QList<HostSystem::WakeAdapter> adapters = HostSystem::WakeAdapters();
+	if(adapters.isEmpty())
+	{
+		Out(QStringLiteral("No network adapters to wake it through that this system lets controltogether-host see (Linux only for now)."));
+		return 0;
+	}
+	bool any = false;
+	for(const HostSystem::WakeAdapter &a : adapters)
+	{
+		Out(QStringLiteral("  %1 (%2, %3): %4%5").arg(a.name, a.wifi ? QStringLiteral("Wi-Fi") : QStringLiteral("wired"), a.mac,
+			a.wakes ? QStringLiteral("a magic packet wakes the computer") : QStringLiteral("does not wake it"),
+			a.up ? QString() : QStringLiteral(" (not connected)")));
+		any = any || (a.up && a.wakes);
+	}
+	Out(any ? QStringLiteral("The paired apps can wake this computer from sleep (Wake up & play).")
+		: QStringLiteral("To let the paired apps wake it from sleep: controltogether-host wake on"));
+	return 0;
+}
+
 /** controltogether-host controllers: what the app's "Set up controllers" does, from here. */
 int Controllers()
 {
@@ -472,6 +508,8 @@ int main(int argc, char *argv[])
 		return Targets();
 	if(command == QLatin1String("controllers"))
 		return Controllers();
+	if(command == QLatin1String("wake"))
+		return Wake(args.isEmpty() ? QString() : args.at(0));
 	if(command == QLatin1String("update"))
 		return Update(store);
 	if(command == QLatin1String("install") && args.contains(QStringLiteral("--print")))

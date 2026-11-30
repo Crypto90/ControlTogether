@@ -10,6 +10,7 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
+#include <QHash>
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
@@ -262,6 +263,109 @@ static QProcessEnvironment GameModeEnvironment()
 
 static QProcess *g_overlay = nullptr;
 #endif
+
+QList<HostSystem::WakeAdapter> HostSystem::WakeAdapters()
+{
+	QList<WakeAdapter> list;
+#if defined(__linux__)
+	// The connections NetworkManager has up, by device: to read and to change their wake setting
+	QHash<QString, QString> connection_of;
+	QString active;
+	if(Run(QStringLiteral("nmcli"), { QStringLiteral("-t"), QStringLiteral("-f"), QStringLiteral("UUID,DEVICE"),
+			QStringLiteral("connection"), QStringLiteral("show"), QStringLiteral("--active") }, &active, 3000))
+	{
+		for(const QString &line : active.split(QLatin1Char('\n'), Qt::SkipEmptyParts))
+		{
+			const int colon = line.indexOf(QLatin1Char(':'));
+			if(colon > 0)
+				connection_of[line.mid(colon + 1)] = line.left(colon);
+		}
+	}
+	const QStringList names = QDir(QStringLiteral("/sys/class/net")).entryList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::System);
+	for(const QString &name : names)
+	{
+		const QString base = QStringLiteral("/sys/class/net/") + name;
+		// Real adapters only: a device of their own (no lo, bridges, tunnels, VPNs)
+		if(!QFileInfo::exists(base + QStringLiteral("/device")))
+			continue;
+		WakeAdapter a;
+		a.name = name;
+		a.mac = ReadLine(base + QStringLiteral("/address"));
+		a.up = ReadLine(base + QStringLiteral("/operstate")) == QLatin1String("up");
+		a.connection = connection_of.value(name);
+		const QString phy = ReadLine(base + QStringLiteral("/phy80211/name"));
+		a.wifi = !phy.isEmpty();
+		if(a.wifi)
+		{
+			// Wi-Fi: WoWLAN on, with the magic packet among what wakes it
+			QString shown;
+			Run(QStringLiteral("iw"), { QStringLiteral("phy"), phy, QStringLiteral("wowlan"), QStringLiteral("show") }, &shown, 3000);
+			a.wakes = shown.contains(QLatin1String("WoWLAN is enabled")) && shown.contains(QLatin1String("magic packet"));
+		}
+		else if(!a.connection.isEmpty())
+		{
+			// Wired: what NetworkManager sets on it (reading the adapter itself needs root)
+			QString wol;
+			Run(QStringLiteral("nmcli"), { QStringLiteral("-g"), QStringLiteral("802-3-ethernet.wake-on-lan"),
+				QStringLiteral("connection"), QStringLiteral("show"), a.connection }, &wol, 3000);
+			a.wakes = wol.contains(QLatin1String("magic"));
+		}
+		list.append(a);
+	}
+#endif
+	return list;
+}
+
+QStringList HostSystem::WakeMacs()
+{
+	QStringList macs;
+	for(const WakeAdapter &a : WakeAdapters())
+	{
+		if(a.up && a.wakes && !a.mac.isEmpty())
+			macs.append(a.mac);
+	}
+	return macs;
+}
+
+bool HostSystem::SetWake(bool on, QString *message)
+{
+#if defined(__linux__)
+	QStringList done, failed;
+	for(const WakeAdapter &a : WakeAdapters())
+	{
+		if(!a.up || a.connection.isEmpty())
+			continue;
+		const QString setting = a.wifi ? QStringLiteral("802-11-wireless.wake-on-wlan") : QStringLiteral("802-3-ethernet.wake-on-lan");
+		QString said;
+		if(!Run(QStringLiteral("nmcli"), { QStringLiteral("connection"), QStringLiteral("modify"), a.connection, setting,
+				on ? QStringLiteral("magic") : QStringLiteral("default") }, &said, 60000))
+		{
+			failed.append(QStringLiteral("%1: %2").arg(a.name, said.isEmpty() ? QStringLiteral("NetworkManager said no") : said));
+			continue;
+		}
+		// Taken over when the connection comes up: once more now (Wi-Fi drops for a few seconds)
+		Run(QStringLiteral("nmcli"), { QStringLiteral("connection"), QStringLiteral("up"), a.connection }, &said, 60000);
+		done.append(a.name);
+	}
+	if(!failed.isEmpty())
+	{
+		*message = QStringLiteral("Not switched %1: %2").arg(on ? QStringLiteral("on") : QStringLiteral("off"), failed.join(QStringLiteral("; ")));
+		return false;
+	}
+	if(done.isEmpty())
+	{
+		*message = QStringLiteral("No connected network adapter that NetworkManager looks after.");
+		return false;
+	}
+	*message = on ? QStringLiteral("Waking from afar switched on for %1.").arg(done.join(QStringLiteral(", ")))
+		: QStringLiteral("Waking from afar back as the system had it for %1.").arg(done.join(QStringLiteral(", ")));
+	return true;
+#else
+	(void)on;
+	*message = QStringLiteral("Only on Linux for now: on this system, Wake-on-LAN is switched on in its network settings.");
+	return false;
+#endif
+}
 
 uint8_t HostSystem::SwitchableMode()
 {

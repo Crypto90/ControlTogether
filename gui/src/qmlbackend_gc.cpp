@@ -96,7 +96,13 @@ QVariantList QmlBackend::gameComputerHosts() const
 		m[QStringLiteral("registered")] = paired;
 		m[QStringLiteral("paired")] = paired;
 		const bool busy = discovered && f.value(QStringLiteral("busy")).toBool();
-		m[QStringLiteral("state")] = discovered ? (busy ? QStringLiteral("busy") : QStringLiteral("ready")) : QStringLiteral("unknown");
+		// Not found, but it said which adapters wake it: asleep, as far as the app can tell, and
+		// Play wakes it first ("standby", as a console in rest mode)
+		const QStringList wake = (discovered ? f : s).value(QStringLiteral("wake")).toStringList();
+		m[QStringLiteral("wake")] = wake;
+		const bool asleep = !discovered && paired && !wake.isEmpty();
+		m[QStringLiteral("state")] = discovered ? (busy ? QStringLiteral("busy") : QStringLiteral("ready"))
+			: asleep ? QStringLiteral("standby") : QStringLiteral("unknown");
 		m[QStringLiteral("busyWith")] = f.value(QStringLiteral("busyWith"));
 		m[QStringLiteral("app")] = f.value(QStringLiteral("game"));
 		m[QStringLiteral("version")] = f.value(QStringLiteral("version"));
@@ -490,6 +496,9 @@ void QmlBackend::startGameComputer(const QString &id)
 	info.gc_key = QByteArray(reinterpret_cast<const char *>(key.data()), static_cast<int>(key.size()));
 	info.gc_name = e.value(QStringLiteral("name")).toString();
 	info.gc_kind = e.value(QStringLiteral("kind")).toString();
+	// Not found, and it said which adapters wake it: woken first ("Wake up & play")
+	if(f.isEmpty())
+		info.gc_wake = s.value(QStringLiteral("wake")).toStringList();
 	// What it shares: a window or a screen of it chosen in the app, else its whole screen
 	info.pc_target = s.value(QStringLiteral("target")).toMap();
 	if(info.pc_target.value(QStringLiteral("kind")).toString().isEmpty())

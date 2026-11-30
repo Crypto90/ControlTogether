@@ -514,6 +514,7 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 			gc_key = connect_info.gc_key;
 			gc_name = connect_info.gc_name;
 			gc_kind = connect_info.gc_kind;
+			gc_wake = connect_info.gc_wake;
 			// Mouse and keyboard reach a game on this computer only
 			pc_key_mouse = false;
 		}

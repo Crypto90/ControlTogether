@@ -77,6 +77,9 @@ class HostService : public QObject
 		bool verbose = false;
 		std::array<uint32_t, 4> logged_buttons{};
 		QTimer game_timer;
+		/** The adapters that wake it (HostSystem::WakeMacs), as the search answers say them. */
+		QTimer wake_timer;
+		QStringList wake_said;
 		QTimer pin_timer;
 		QString pin_shown;
 

@@ -49,6 +49,7 @@ struct GameComputerServer::Private
 
 	std::mutex mutex;
 	std::string game; // with mutex
+	std::vector<std::string> wake; // with mutex
 	std::map<std::array<uint8_t, 16>, Pairing> pairings; // network thread only
 
 	// The session, with mutex
@@ -148,6 +149,12 @@ void GameComputerServer::SetGame(const std::string &game)
 {
 	std::lock_guard<std::mutex> lock(d->mutex);
 	d->game = game;
+}
+
+void GameComputerServer::SetWake(const std::vector<std::string> &wake)
+{
+	std::lock_guard<std::mutex> lock(d->mutex);
+	d->wake = wake;
 }
 
 bool GameComputerServer::AcceptSession(const GcStatus &status, const AudioHeader &audio)
@@ -405,6 +412,8 @@ void GameComputerServer::Private::HandleSearch(const Address &from)
 	{
 		std::lock_guard<std::mutex> lock(mutex);
 		info.game = game;
+		if(!wake.empty())
+			info.wake = wake;
 		info.busy = phase != SessionPhase::None;
 		info.busy_with = info.busy ? app.name : std::string();
 	}

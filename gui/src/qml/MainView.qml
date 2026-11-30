@@ -1554,7 +1554,9 @@ Pane {
                                             visible: !delegate.psn && !delegate.isGameComputer
                                             dot: true
                                             tone: delegate.on ? "good" : (delegate.resting ? "wait" : "neutral")
-                                            text: delegate.on ? qsTr("On") : (delegate.resting ? qsTr("Rest mode") : (modelData.state || qsTr("Unknown")))
+                                            // A game computer not found that said how it wakes: asleep (as far as the app can tell)
+                                            text: delegate.on ? qsTr("On") : (delegate.resting ? (delegate.isGameComputer ? qsTr("Asleep") : qsTr("Rest mode"))
+                                                                                                : (modelData.state || qsTr("Unknown")))
                                         }
 
                                         // A game computer: ready, another app plays on it, or not found now
@@ -1631,7 +1633,7 @@ Pane {
                                         hint: delegate.highlighted ? root.controllerButton("cross") : ""
                                         kind: {
                                             if (delegate.isGameComputer)
-                                                return modelData.registered ? "light" : "primary";
+                                                return !modelData.registered ? "primary" : (delegate.resting ? "ghost" : "light");
                                             if (delegate.psn)
                                                 return modelData.discovered ? "primary" : "light";
                                             if (!modelData.registered)
@@ -1642,7 +1644,7 @@ Pane {
                                             if (showHint)
                                                 return "";
                                             if (delegate.isGameComputer)
-                                                return modelData.registered ? "play" : "";
+                                                return !modelData.registered ? "" : (delegate.resting ? "power" : "play");
                                             if (delegate.psn)
                                                 return modelData.discovered ? "" : "globe";
                                             if (!modelData.registered)
@@ -1651,7 +1653,7 @@ Pane {
                                         }
                                         text: {
                                             if (delegate.isGameComputer)
-                                                return modelData.registered ? qsTr("Play") : qsTr("Pair");
+                                                return !modelData.registered ? qsTr("Pair") : (delegate.resting ? qsTr("Wake up & play") : qsTr("Play"));
                                             if (delegate.psn)
                                                 return modelData.discovered ? qsTr("Register") : qsTr("Play via PSN");
                                             if (!modelData.registered)

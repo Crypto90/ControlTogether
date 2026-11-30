@@ -870,6 +870,11 @@ void DiscoveryManager::SearchGameComputers()
 			m[QStringLiteral("busyWith")] = QString::fromStdString(info.busy_with);
 			m[QStringLiteral("version")] = QString::fromStdString(info.version);
 			m[QStringLiteral("updates")] = info.updates;
+			// Its adapters that wake it from sleep (0.9.7): kept with the pairing, for when it sleeps
+			QStringList wake;
+			for(const std::string &mac : info.wake)
+				wake.append(QString::fromStdString(mac));
+			m[QStringLiteral("wake")] = wake;
 			// The app is open there, but it is no game computer (0.8.1)
 			m[QStringLiteral("openApp")] = info.open_app;
 			m[QStringLiteral("seenMs")] = now;
@@ -931,7 +936,7 @@ void DiscoveryManager::GameComputersFound(const QList<QVariantMap> &found)
 			{
 				if(f.value(QStringLiteral("id")) != m.value(QStringLiteral("id")))
 					continue;
-				for(const char *key : { "address", "port", "name", "kind", "system" })
+				for(const char *key : { "address", "port", "name", "kind", "system", "wake" })
 				{
 					const QString k = QString::fromLatin1(key);
 					// One added by hand keeps the address it was given

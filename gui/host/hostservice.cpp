@@ -131,6 +131,10 @@ bool HostService::Start(QString *error)
 	// Its own download says that it can update itself, and a paired app may ask it to
 	own_appimage = HostUpdater::OwnAppImage();
 	info.updates = !own_appimage.isEmpty();
+	// Its adapters that wake it from sleep: the paired apps keep them, to wake it when it sleeps
+	wake_said = HostSystem::WakeMacs();
+	for(const QString &mac : wake_said)
+		info.wake.push_back(mac.toStdString());
 	ReloadApps();
 
 	coplay::GameComputerServerConfig config;
@@ -266,6 +270,20 @@ bool HostService::Start(QString *error)
 	apps_timer.start(2000);
 	connect(&game_timer, &QTimer::timeout, this, &HostService::CheckGame);
 	game_timer.start(kGameCheckMs);
+	// The adapters change (a cable plugged in, waking switched on): asked again each minute
+	connect(&wake_timer, &QTimer::timeout, this, [this]() {
+		const QStringList macs = HostSystem::WakeMacs();
+		if(macs == wake_said || !server)
+			return;
+		wake_said = macs;
+		std::vector<std::string> wake;
+		for(const QString &mac : macs)
+			wake.push_back(mac.toStdString());
+		server->SetWake(wake);
+		Log(macs.isEmpty() ? QStringLiteral("Waking from afar: no adapter wakes it now")
+			: QStringLiteral("Waking from afar: %1").arg(macs.join(QStringLiteral(", "))));
+	});
+	wake_timer.start(60000);
 	connect(&pin_timer, &QTimer::timeout, this, &HostService::CheckPin);
 	pin_timer.start(1000);
 

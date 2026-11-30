@@ -270,6 +270,8 @@ class SdeckHapticsWorker;
 		QByteArray gc_key;
 		QString gc_name;
 		QString gc_kind;
+		/** Asleep (not found, but it said which adapters wake it): woken first (magic packet), "aa:bb:…" each. */
+		QStringList gc_wake;
 
 	StreamSessionConnectInfo() {}
 	StreamSessionConnectInfo(
@@ -321,6 +323,8 @@ class StreamSession : public QObject
 	 * one (SteamOS: gameComputerSwitchMode()); 0 where it cannot.
 	 */
 	Q_PROPERTY(int gameComputerMode READ GetGameComputerMode NOTIFY GameComputerSwitchingChanged)
+	/** The game computer was asleep: woken over the network, the session starts once it answers. */
+	Q_PROPERTY(bool gameComputerWaking READ GetGameComputerWaking NOTIFY GameComputerSwitchingChanged)
 	/**
 	 * The host of a game computer's room: friends may switch it between Game Mode and Desktop Mode
 	 * too (a guest then has gameComputerMode). Set with the setting coplayGuestsSwitchModes.
@@ -712,6 +716,8 @@ class StreamSession : public QObject
 		std::array<uint16_t, 4> gc_rumble{};
 		int gc_switching = 0;
 		int gc_mode = 0;
+		QStringList gc_wake;
+		bool gc_waking = false;
 		/** The room's StreamInfo with the game computer's switching and whether guests may switch it. */
 		void GcSyncRoomModes();
 		/** A guest asks the host to switch its game computer (a coplay::GcMode). */
@@ -890,6 +896,7 @@ class StreamSession : public QObject
 		bool IsGameComputer() const { return gc_remote; }
 		int GetGameComputerSwitching() const { return gc_switching; }
 		int GetGameComputerMode() const { return gc_mode; }
+		bool GetGameComputerWaking() const { return gc_waking; }
 		bool GetCoPlayGuestsSwitchModes() const { return gc_guests_switch_modes; }
 		void SetCoPlayGuestsSwitchModes(bool on);
 		/** Asks the game computer to switch to its other mode (gameComputerMode): Game Mode or Desktop Mode. */

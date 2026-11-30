@@ -10193,6 +10193,54 @@ TEST(gc_a_paired_app_asks_it_to_update)
 	CHECK(ListGameComputerTargets(old_one.Where(), app, old_pair.key, list, 2000, &error));
 }
 
+TEST(gc_search_answer_says_which_adapters_wake_it)
+{
+	GameComputerInfo info;
+	info.id = RandomGameComputerId();
+	info.name = "steamdeck";
+	info.kind = "steammachine";
+	info.system = "linux";
+	info.version = "0.9.7";
+	info.wake = { "aa:bb:cc:dd:ee:01", "not a mac", "AA-BB-CC-DD-EE-02", "00:00:00:00:00:00", "ff:ff:ff:ff:ff:ff",
+		"aa:bb:cc:dd:ee:03", "aa:bb:cc:dd:ee:04", "aa:bb:cc:dd:ee:05" };
+	const std::string text = GameComputerInfoText(info);
+	GameComputerInfo back;
+	CHECK(ParseGameComputerInfo(reinterpret_cast<const uint8_t *>(text.data()), text.size(), back));
+	// The good ones, at most four, as they were written
+	CHECK(back.wake.size() == kGameComputerMaxWake);
+	CHECK(back.wake.size() == 4 && back.wake[0] == "aa:bb:cc:dd:ee:01" && back.wake[1] == "AA-BB-CC-DD-EE-02"
+		&& back.wake[3] == "aa:bb:cc:dd:ee:04");
+	CHECK(back.name == "steamdeck" && back.kind == "steammachine");
+	// One that says none: none
+	info.wake.clear();
+	const std::string none = GameComputerInfoText(info);
+	CHECK(none.find("host-wake") == std::string::npos);
+}
+
+TEST(wake_on_lan_magic_packet_reaches_the_address_it_is_sent_to)
+{
+	std::array<uint8_t, 6> mac{};
+	CHECK(ParseMacAddress("12:34:56:78:9a:bc", mac));
+	CHECK(mac[0] == 0x12 && mac[5] == 0xbc);
+	CHECK(!ParseMacAddress("12:34:56:78:9a", mac) && !ParseMacAddress("12:34:56:78:9a:bg", mac));
+	CHECK(!ParseMacAddress("12345678:9a:bc", mac));
+	const std::vector<uint8_t> packet = WakeOnLanPacket({ 1, 2, 3, 4, 5, 6 });
+	CHECK(packet.size() == 102);
+	CHECK(packet.size() == 102 && packet[0] == 0xff && packet[5] == 0xff && packet[6] == 1 && packet[11] == 6
+		&& packet[96] == 1 && packet[101] == 6);
+	// Sent to a socket on the loopback interface, as it would go to a broadcast address
+	UdpSocket listener;
+	std::string error;
+	CHECK(listener.Bind(0, &error));
+	Address to;
+	CHECK(ParseAddress("127.0.0.1", listener.LocalPort(), to));
+	CHECK(SendWakeOnLan({ "01:02:03:04:05:06", "bad" }, { to }) == 1);
+	uint8_t buf[256];
+	Address from;
+	const int n = listener.RecvFrom(buf, sizeof(buf), from, 1000);
+	CHECK(n == 102 && std::equal(packet.begin(), packet.end(), buf));
+}
+
 TEST(gc_status_says_when_it_switches_modes_older_ones_do_not)
 {
 	// A game computer switching between Game Mode and Desktop Mode says so last in its status;
