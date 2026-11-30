@@ -32,6 +32,7 @@ FocusScope {
     signal mainViewRequested()
     signal chatRequested()
     signal friendsRequested()
+    signal musicRequested()
     /** A settings page in front of the game (StreamSettingsWindow.qml): Voice & webcam, Keyboard & mouse, Controllers. */
     signal voiceSettingsRequested()
     signal keysSettingsRequested()
@@ -733,6 +734,7 @@ FocusScope {
         transform: Translate { x: streamMenu.narrow ? 0 : (1 - streamMenu.reveal) * 40; y: streamMenu.narrow ? (1 - streamMenu.reveal) * 16 : 0 }
         onChatRequested: streamMenu.chatRequested()
         onFriendsRequested: streamMenu.friendsRequested()
+        onMusicRequested: streamMenu.musicRequested()
         onVoiceSettingsRequested: streamMenu.voiceSettingsRequested()
     }
 

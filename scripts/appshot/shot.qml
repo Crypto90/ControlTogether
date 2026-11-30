@@ -4,7 +4,7 @@ import "../../gui/src/qml" as App
 
 // One picture of the app's own window (gui/src/qml/Main.qml) on one of its pages, with the stand-in
 // data of qml/org/streetpea/chiaking/Chiaki.qml. render.sh sets page=… (start, host, rooms, join,
-// settings:<page>, friends, stream, stream-menu, stream-turns, stream-chat, stream-friends,
+// settings:<page>, friends, stream, stream-menu, stream-turns, stream-chat, stream-friends, stream-music,
 // stream-overlays, stream-arrange, stream-twitch) and FILMSHOT_SETTLE, so that the
 // page has slid in.
 Item {
@@ -49,6 +49,7 @@ Item {
         case "stream-turns":
         case "stream-chat":
         case "stream-friends":
+        case "stream-music":
         case "stream-overlays":
         case "stream-arrange":
         case "stream-twitch": streamOpen.start(); break;
@@ -86,6 +87,7 @@ Item {
             case "stream-turns": Chiaki.window.menuRequested(); break;
             case "stream-chat": stage.liftWindow("StreamChatPanel", (w) => Chiaki.window.chatRequested()); break;
             case "stream-friends": stage.liftWindow("StreamFriendsWindow", (w) => w.open = true); break;
+            case "stream-music": stage.liftWindow("StreamMusicWindow", (w) => w.open = true); break;
             case "stream-overlays": stage.liftWindow("StreamSettingsWindow", (w) => w.page = "overlays"); break;
             case "stream-arrange": view.hud.editing = true; break;
             }

@@ -570,6 +570,10 @@ Item {
                 menuController.close();
                 friendsWindow.open = true;
             }
+            onMusicRequested: {
+                menuController.close();
+                musicWindow.open = true;
+            }
             onVoiceSettingsRequested: {
                 menuController.close();
                 settingsWindow.page = "voice";
@@ -995,6 +999,12 @@ Item {
         id: friendsWindow
         view: view
         onSettingsRequested: settingsWindow.page = "friends"
+    }
+
+    // The host's own music, from the room panel: beside the picture, as the friends
+    StreamMusicWindow {
+        id: musicWindow
+        view: view
     }
 
     // Voice & webcam, Keyboard & mouse and Controllers, opened from the stream menu

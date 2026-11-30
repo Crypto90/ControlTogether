@@ -15,17 +15,38 @@ Item {
 
     readonly property bool ready: picture.status === Image.Ready && source.length > 0
 
-    // The glow: the cover itself, tiny and stretched, which makes it soft without a blur
-    Image {
+    // The glow: the cover itself, tiny and stretched, which makes it soft without a blur, in a
+    // shape rounder than the cover
+    Item {
         visible: art.glow && art.ready
         anchors.centerIn: parent
-        width: parent.width * 1.18
-        height: parent.height * 1.18
-        source: art.source
-        sourceSize: Qt.size(8, 8)
-        smooth: true
-        opacity: 0.55
-        y: parent.height * 0.06
+        anchors.verticalCenterOffset: art.height * 0.06
+        width: art.width * 1.22
+        height: art.height * 1.22
+
+        Image {
+            id: glowPicture
+            anchors.fill: parent
+            source: art.glow ? art.source : ""
+            sourceSize: Qt.size(8, 8)
+            smooth: true
+            visible: false
+            layer.enabled: true
+        }
+        Rectangle {
+            id: glowShape
+            anchors.fill: parent
+            radius: width * 0.42
+            visible: false
+            layer.enabled: true
+        }
+        MultiEffect {
+            anchors.fill: parent
+            source: glowPicture
+            maskEnabled: true
+            maskSource: glowShape
+            opacity: 0.5
+        }
     }
 
     Rectangle {

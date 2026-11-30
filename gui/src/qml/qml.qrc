@@ -18,6 +18,7 @@
     <file>RoomChat.qml</file>
     <file>FriendsPanel.qml</file>
     <file>StreamFriendsWindow.qml</file>
+    <file>StreamMusicWindow.qml</file>
     <file>InviteCard.qml</file>
     <file>PlanCard.qml</file>
     <file>ChatBubble.qml</file>

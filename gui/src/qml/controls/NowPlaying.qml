@@ -108,8 +108,8 @@ Rectangle {
 
             CoverArt {
                 Layout.alignment: Qt.AlignTop
-                width: 56
-                height: 56
+                Layout.preferredWidth: 56
+                Layout.preferredHeight: 56
                 source: card.cover
 
                 // The host opens its list from here too
