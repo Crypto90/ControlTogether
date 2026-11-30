@@ -117,10 +117,15 @@ Host::Host(const HostConfig &config_in, const HostCallbacks &callbacks)
 	own_avatar = blobs.Put(config.avatar);
 	own_supporter = SupporterValid(config.own_supporter_key);
 	// The host's own look: a skin only if its file is the project's
-	if(config.own_look.kind == LookKind::Colour)
+	if(config.own_look.kind == LookKind::Colour || config.own_look.kind == LookKind::Colours)
 	{
 		own_look.colour = CleanLookColour(config.own_look.colour);
-		own_look.kind = own_look.colour.empty() ? LookKind::None : LookKind::Colour;
+		own_look.colour_ds4 = CleanLookColour(config.own_look.colour_ds4);
+		own_look.colour_xb = CleanLookColour(config.own_look.colour_xb);
+		own_look.kind = own_look.colour.empty() ? LookKind::None
+			: own_look.colour_ds4.empty() && own_look.colour_xb.empty() ? LookKind::Colour : LookKind::Colours;
+		if(own_look.kind == LookKind::None)
+			own_look = PlayerLook();
 	}
 	else if(config.own_look.kind == LookKind::Skin && !config.own_skin.empty()
 		&& CheckSkinFile(config.own_skin, config.skin_public_key) == SkinCheck::Valid)

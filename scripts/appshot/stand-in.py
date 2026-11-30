@@ -30,6 +30,7 @@ CLASSES = [
     ("gui/include/vieweractions.h", "ViewerActions", "ViewerActionsBase.qml"),
     ("gui/include/keymouse.h", "KeyMouse", "KeyMouseBase.qml"),
     ("gui/include/friends.h", "FriendsClient", "FriendsBase.qml"),
+    ("gui/include/liveskins.h", "LiveSkins", "SkinsBase.qml"),
 ]
 
 QML_IDENT = re.compile(r"^[a-z_][A-Za-z0-9_]*$")

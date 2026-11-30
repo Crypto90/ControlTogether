@@ -18,6 +18,18 @@ in a session).
   goes with you into your next session: it is the controller kind your app or page reports in the
   session (`ControllerKind`), so players on 0.8.0 see it too. Nothing else follows the kind: haptics,
   the triggers and the light bar go by the controller you really hold.
+- **The stage** (since 0.9.8, as in CryptoPad): at the top, your controller large, in your look on the
+  shape everybody sees, moving with the controller you hold. **Demo** makes it play by itself (one
+  button at a time, 0.4 s each, the sticks circling, the triggers in turn: CryptoPad's `demo_state`,
+  `demoPad()` in both `padshapes.js`, `OverlayServer::DemoPad`), on the stage and, while no session
+  runs, in OBS as one player in your look, for setting up a scene without a controller. Not kept: off
+  at every start. The page has the stage and Demo too (Demo there for its stage only).
+- **Try on** (since 0.9.8, app only): a click on a skin that is not yours shows it on the stage, with
+  "Trying on …", "Not yours yet: the others and OBS keep seeing your own look", its Ko-fi buttons (or
+  **Choose with your code** with skins to choose) and **Back to mine**; its card says **On the stage**.
+  It sends nothing and chooses nothing; a click on its card again, a colour or a skin of yours ends it.
+  It draws the file the card already has: every released skin's file is fetched to draw the cards,
+  and a skin whose look is not out yet is not listed at all.
 - **Your controller**: what everybody sees, a free colour or one of your skins. It goes with you into
   your next session.
 - The skins by family: **From our looks** (one in the spirit of each stream look, out on the same day as
@@ -28,7 +40,15 @@ in a session).
   that colour on each one's controller; a PS4 or Xbox colour's name: that one for all).
 - The controller the console gets ("Console") is drawn in the host's look, as the console's own
   controller: a DualSense, or a DualShock 4 on a PS4. A game on a computer gets the host's.
-- **The free colours on the PS4 and the Xbox controller**: CryptoPad's pictures of those (five PS4 and
+- **A free colour for each controller** (since 0.9.8, as in CryptoPad 0.3): **Free colours** has a
+  picker for each controller, the one drawn now first: the PS5 controller's fourteen colours, the PS4's
+  five (Black, White, Blue, Red, Dracula) and the Xbox's four (Black, White, Blue, Dracula), named as
+  CryptoPad names them (`colourName()`). Until a PS4 or Xbox colour is picked, that controller follows
+  your PS5 colour by the nearest of its own (its card says **In use · nearest**, its note "Until you pick
+  one, it is the one nearest to your PS5 colour: now …"); **Follow my PS5 colour instead** goes back to
+  that. Picking one makes your look a free colour with the PS5 colour chosen last. Kept as
+  `skins/colour_ds4`, `skins/colour_xb` (`""`: follow), and on the page `psrpt.skins.colourDs4`/`Xb`.
+- **The free colours on the PS4 and the Xbox controller** while they follow: CryptoPad's pictures of those (five PS4 and
   four Xbox colours) in the nearest colour, by one table (`web/js/padshapes.js`, the app's
   `gui/src/qml/controls/padshapes.js`, the OBS overlay's `overlay.js`; `test/web/padshapes.test.mjs` holds
   them together): White, 30th Anniversary, Chroma Pearl and Sterling Silver the white ones; Black and Gray
@@ -67,6 +87,10 @@ LAN and through the relay, and nobody but the session learns of it.
 - A guest's **Hello** carries its look after its supporter key: none, a free colour by its name, or a
   skin as a `BlobRef` (the first 8 bytes of its SHA-256 and its size). Each look on the wire is its kind,
   its length and its bytes, so that a kind of a later version is skipped.
+- **A colour for each controller** (since 0.9.8) is kind 3, `LookKind::Colours`: the PS5 colour, the
+  PS4's and the Xbox's own, three `Str8` names (`""` for the nearest). It is sent only when a PS4 or Xbox
+  colour of its own is picked; otherwise the look goes as kind 1 as before, which every version reads.
+  Older versions skip kind 3 and draw that player's plain controller.
 - The **host** fetches a guest's skin file in chunks, as it fetches pictures, checks its signature and
   only then tells the others; a file signed by anybody else is thrown away.
 - The **session state** carries every player's look after the control state. Guests fetch the skins

@@ -107,13 +107,52 @@ export function shownKind(held, shape) {
 
 /**
  * The pictures' folder a free colour is drawn from on a shape: on the PS5 controller the colour
- * itself, on the others the nearest of theirs; no colour (or one this does not know): the plain
- * controller of the shape (the white PS5, the black PS4 and Xbox).
+ * itself, on the others the player's own colour for it (`own`, one of its folders, since 0.9.8) or
+ * else the nearest of theirs; no colour (or one this does not know): the plain controller of the
+ * shape (the white PS5, the black PS4 and Xbox).
  */
-export function padFolder(shape, colour) {
+export function padFolder(shape, colour, own = '') {
   if (shape === 'ds4' || shape === 'xb') {
+    if (own && PAD_SHAPES[shape].folders.includes(own)) return own;
     const near = Object.prototype.hasOwnProperty.call(PAD_COLOURS, colour) ? PAD_COLOURS[colour][shape] : '';
     return near || PAD_SHAPES[shape].plain;
   }
   return Object.prototype.hasOwnProperty.call(PAD_COLOURS, colour) ? colour : 'PS5';
+}
+
+/** The free colours of a shape, as their pictures' folders: the PS5's fourteen, the PS4's five, the Xbox's four. */
+export function shapeColours(shape) {
+  // In CryptoPad's order: black and white first
+  if (shape === 'ds4') return ['PS4', 'PS4 (white)', 'PS4 (blue)', 'PS4 (red)', 'PS4 (dracula)'];
+  if (shape === 'xb') return ['Xbox', 'Xbox (white)', 'Xbox (blue)', 'Xbox (dracula)'];
+  return Object.keys(PAD_COLOURS);
+}
+
+/** A free colour's name for people, as CryptoPad says it: "PS5" White, "PS4" and "Xbox" Black, "PS5 (cosmic red)" Cosmic Red. */
+export function colourName(folder) {
+  if (folder === 'PS5') return 'White';
+  if (folder === 'PS4' || folder === 'Xbox') return 'Black';
+  const text = String(folder);
+  const open = text.indexOf('(');
+  const inner = open >= 0 ? text.slice(open + 1).replace(')', '') : text;
+  return inner.split(' ').map((w) => (/^[a-z]/.test(w) ? w[0].toUpperCase() + w.slice(1) : w)).join(' ');
+}
+
+/**
+ * Demo (as in CryptoPad's demo_state, and the app's padshapes.js): the controller playing by itself
+ * at `t` seconds. One button at a time, 0.4 s each, in a round of 8 s; the left stick circles once
+ * every 2.9 s, the right one draws a figure; the triggers are pulled in turn, a wave of 3.7 s.
+ */
+export const DEMO_ORDER = ['cross', 'circle', 'square', 'triangle', 'up', 'right', 'down', 'left', 'l1', 'r1',
+  'share', 'options', 'touchpad', 'home', 'l3', 'r3', 'cross', 'triangle', 'l1', 'r1'];
+export function demoPad(t) {
+  const step = Math.floor(t * 2.5) % DEMO_ORDER.length;
+  const angle = t * 2.2;
+  const pull = (Math.sin(1.7 * t) + 1) / 2;
+  return {
+    b: PAD_BITS[DEMO_ORDER[step]],
+    l2: Math.round(255 * pull), r2: Math.round(255 * (1 - pull)),
+    lx: Math.round(32767 * Math.cos(angle)), ly: Math.round(32767 * Math.sin(angle)),
+    rx: Math.round(32767 * Math.sin(0.7 * angle)), ry: Math.round(32767 * Math.cos(1.3 * angle)),
+  };
 }

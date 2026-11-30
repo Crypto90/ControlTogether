@@ -317,7 +317,8 @@ export class Session {
       battery: this.battery,
       playerId: this.options.playerId,
       // How our controller looks: a free colour, or a skin whose file the host fetches from us
-      look: this.options.look ? { kind: this.options.look.kind, colour: this.options.look.colour, skin: this.options.look.skin ? this.options.look.skin.ref : null } : null,
+      look: this.options.look ? { kind: this.options.look.kind, colour: this.options.look.colour, colourDs4: this.options.look.colourDs4 || '',
+        colourXb: this.options.look.colourXb || '', skin: this.options.look.skin ? this.options.look.skin.ref : null } : null,
       supporterKey: this.options.supporterKey || '',
     });
     let resolve;

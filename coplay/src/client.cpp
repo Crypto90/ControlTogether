@@ -124,7 +124,7 @@ bool Client::Connect(std::string *error)
 	hello.player_id = config.player_id;
 	hello.abilities = config.abilities;
 	hello.supporter_key = config.supporter_key;
-	if(config.look.kind == LookKind::Colour)
+	if(config.look.kind == LookKind::Colour || config.look.kind == LookKind::Colours)
 		hello.look = config.look;
 	else if(config.look.kind == LookKind::Skin && own_skin.Valid())
 	{

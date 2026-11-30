@@ -495,6 +495,12 @@ function readFeedback(r) {
 export const LOOK_NONE = 0;
 export const LOOK_COLOUR = 1;
 export const LOOK_SKIN = 2;
+/**
+ * From 0.9.8: a free colour for each controller ({colour, colourDs4, colourXb}; "" for the nearest
+ * of the PS5 one). Sent only when one of the PS4's or the Xbox's own is chosen: otherwise as
+ * LOOK_COLOUR, which every version reads (coplay's LookKind::Colours).
+ */
+export const LOOK_COLOURS = 3;
 export const MAX_LOOK_COLOUR = 32;
 
 /** A free colour's name as a look may carry it: printable ASCII, at most 32; '' otherwise. */
@@ -503,11 +509,23 @@ export function cleanLookColour(name) {
   return s.length > 0 && s.length <= MAX_LOOK_COLOUR && /^[\x20-\x7e]+$/.test(s) ? s : '';
 }
 
-/** @param {{kind: number, colour?: string, skin?: object}} look */
+/** @param {{kind: number, colour?: string, colourDs4?: string, colourXb?: string, skin?: object}} look */
 export function writeLook(w, look) {
-  if (look && look.kind === LOOK_COLOUR && cleanLookColour(look.colour)) {
-    w.u8(LOOK_COLOUR);
-    w.str8(cleanLookColour(look.colour), MAX_LOOK_COLOUR);
+  if (look && (look.kind === LOOK_COLOUR || look.kind === LOOK_COLOURS) && cleanLookColour(look.colour)) {
+    const name = cleanLookColour(look.colour);
+    const ds4 = look.kind === LOOK_COLOURS ? cleanLookColour(look.colourDs4) : '';
+    const xb = look.kind === LOOK_COLOURS ? cleanLookColour(look.colourXb) : '';
+    // Nothing of the PS4's or the Xbox's own: as every version reads it
+    if (!ds4 && !xb) {
+      w.u8(LOOK_COLOUR);
+      w.str8(name, MAX_LOOK_COLOUR);
+      return;
+    }
+    w.u8(LOOK_COLOURS);
+    w.u8(3 + name.length + ds4.length + xb.length);
+    w.str8(name, MAX_LOOK_COLOUR);
+    w.str8(ds4, MAX_LOOK_COLOUR);
+    w.str8(xb, MAX_LOOK_COLOUR);
     return;
   }
   if (look && look.kind === LOOK_SKIN && look.skin && look.skin.valid) {
@@ -529,6 +547,15 @@ export function readLook(r) {
   if (kind === LOOK_COLOUR) {
     const colour = cleanLookColour(String.fromCharCode(...bytes));
     return colour ? { kind: LOOK_COLOUR, colour } : { kind: LOOK_NONE };
+  }
+  if (kind === LOOK_COLOURS) {
+    const inner = new Reader(bytes);
+    const name = (n) => String.fromCharCode(...inner.bytes(n));
+    const colour = cleanLookColour(name(inner.u8()));
+    const colourDs4 = inner.ok ? cleanLookColour(name(inner.u8())) : '';
+    const colourXb = inner.ok ? cleanLookColour(name(inner.u8())) : '';
+    if (!inner.ok || !colour) return { kind: LOOK_NONE };
+    return colourDs4 || colourXb ? { kind: LOOK_COLOURS, colour, colourDs4, colourXb } : { kind: LOOK_COLOUR, colour };
   }
   if (kind === LOOK_SKIN && len === BLOB_HASH_SIZE + 2) {
     const skin = readBlobRef(new Reader(bytes));

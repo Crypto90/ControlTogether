@@ -139,11 +139,13 @@ void QmlBackend::joinCoPlay(const QString &invite_text, const QString &name, boo
         config.supporter_key = settings->GetSupporterKey().trimmed().toStdString();
     // How our controller looks to everybody: a free colour, or a skin (the host checks its file)
     {
-        QString colour;
+        QString colour, colour_ds4, colour_xb;
         QByteArray skin;
-        const int look = LiveSkins::OwnLook(settings, &colour, &skin);
+        const int look = LiveSkins::OwnLook(settings, &colour, &skin, &colour_ds4, &colour_xb);
         config.look.kind = static_cast<coplay::LookKind>(look);
         config.look.colour = colour.toStdString();
+        config.look.colour_ds4 = colour_ds4.toStdString();
+        config.look.colour_xb = colour_xb.toStdString();
         config.skin.assign(skin.constBegin(), skin.constEnd());
     }
 
@@ -287,6 +289,24 @@ void QmlBackend::initOverlay()
     connect(this, &QmlBackend::sessionChanged, overlay, [this](StreamSession *s) {
         overlay->SetSession(s);
     });
+    // Demo (Settings › Controller skins): one's controller plays by itself in OBS while no session runs
+    auto demo = [this]() {
+        QJsonObject player;
+        player["name"] = settings->GetCoPlayName().isEmpty() ? tr("You") : settings->GetCoPlayName();
+        const int shape = LiveSkins::OwnShapeKind(settings);
+        player["controller"] = shape ? shape : 1;
+        const QVariantMap shown = live_skins->shown();
+        const QString kind = shown.value(QStringLiteral("kind")).toString();
+        player["look"] = kind == QLatin1String("none") ? QString() : kind;
+        player["lookColour"] = shown.value(QStringLiteral("colour")).toString();
+        player["lookColourDs4"] = shown.value(QStringLiteral("colourDs4")).toString();
+        player["lookColourXb"] = shown.value(QStringLiteral("colourXb")).toString();
+        player["skin"] = shown.value(QStringLiteral("store")).toString();
+        overlay->SetDemo(live_skins->demo(), player);
+    };
+    connect(live_skins, &LiveSkins::demoChanged, overlay, demo);
+    connect(live_skins, &LiveSkins::changed, overlay, demo);
+    demo();
     overlay->ApplySettings();
     live_scenes->SetOverlayUrl(overlay->Url());
     initDisplays();

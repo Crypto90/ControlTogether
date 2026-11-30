@@ -34,6 +34,12 @@ public:
     void setEscapeShortcut(uint32_t shortcut) { escape_shortcut = shortcut; };
     QString GetGUID() const;
     QString GetVIDPID() const;
+    /**
+     * What it does right now, as a player's controller is drawn ({b, l2, r2, lx, ly, rx, ry}, the
+     * buttons' bits as everywhere in the app): for the controller on the Controller skins page,
+     * asked as often as that is drawn.
+     */
+    Q_INVOKABLE QVariantMap padNow() const;
 
 signals:
     void batteryChanged();

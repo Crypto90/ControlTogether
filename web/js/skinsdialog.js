@@ -9,15 +9,17 @@
 import { el } from './dom.js';
 import { FREE_COLOURS, SHAPES } from './skins.js';
 import { freePadView } from './hud.js';
-import { shapeOfKind } from './padshapes.js';
-import { group, pill, row, segmented } from './setparts.js';
+import { colourName, demoPad, padFolder, shapeColours, shapeOfKind } from './padshapes.js';
+import { group, pill, row, segmented, toggle } from './setparts.js';
 
 /** Where the app is downloaded: the project's website, which picks the download for the system. */
 const APP_DOWNLOAD = 'https://controltogether.com/#download';
 
-/** A free colour's name for people: "PS5 (cosmic red)" is "Cosmic Red", as the app says it. */
-const colourName = (c) => (c === 'PS5' ? 'White' : String(c).replace('PS5 (', '').replace(')', '')
-  .split(' ').map((w) => (/^[a-z]/.test(w) ? w[0].toUpperCase() + w.slice(1) : w)).join(' '));
+/** "PS5 controller", as the app's SkinsPage.qml controllerTitle() says it. */
+const controllerTitle = (shape) => (shape === 'ds4' ? 'PS4 controller' : shape === 'xb' ? 'Xbox controller' : 'PS5 controller');
+const controllerWord = (shape) => (shape === 'ds4' ? 'PS4' : shape === 'xb' ? 'Xbox' : 'PS5');
+/** The stage's controller: 807 pixels wide at 1, as every drawing of one. */
+const STAGE_FACTOR = 0.4;
 
 /** "a PS5 controller", as the app's SkinsPage.qml shapeName() says it. */
 const shapeName = (shape) => (shape === 'ds4' ? 'a PS4 controller' : shape === 'xb' ? 'an Xbox controller' : 'a PS5 controller');
@@ -30,15 +32,61 @@ export class SkinsDialog {
    * @param {object} h
    * @param {() => void} h.onChange one's own look changed: for the next session
    * @param {() => number} [h.heldKind] the kind of the controller held now (pad.js), 0 for none
+   * @param {() => object} [h.ownPad] what the controller held does now ({buttons, l2, r2, lx, ly, rx, ry}), for the stage
    */
   constructor(dialog, body, skins, h) {
     this.dialog = dialog;
     this.body = body;
     this.skins = skins;
     this.h = h;
+    /** Demo (as in the app and CryptoPad): the stage's controller plays by itself. For this visit only. */
+    this.demo = false;
+    this.stageView = null;
+    this.stageFrame = 0;
     skins.onChange = () => {
       if (this.dialog.open) this.draw();
     };
+    dialog.addEventListener('close', () => this.stopStage());
+  }
+
+  /** The stage's controller moves, once a frame, while the window is open. */
+  runStage() {
+    if (this.stageFrame) return;
+    const step = () => {
+      this.stageFrame = 0;
+      if (!this.dialog.open || !this.stageView) return;
+      const d = this.demo ? demoPad(performance.now() / 1000) : null;
+      const pad = d ? { buttons: d.b, l2: d.l2, r2: d.r2, lx: d.lx, ly: d.ly, rx: d.rx, ry: d.ry }
+        : this.h.ownPad ? this.h.ownPad() : null;
+      this.stageView.update(pad);
+      this.stageFrame = requestAnimationFrame(step);
+    };
+    this.stageFrame = requestAnimationFrame(step);
+  }
+
+  stopStage() {
+    if (this.stageFrame) cancelAnimationFrame(this.stageFrame);
+    this.stageFrame = 0;
+  }
+
+  /** The stage (as the app's): one's controller, large, in one's colour on the shape everybody sees. */
+  stage() {
+    const box = el('div', 'skin-stage');
+    const mine = this.skins.mine;
+    const colour = mine ? mine.slice(7) : '';
+    const shape = this.shape;
+    const own = mine ? this.skins.ownColour(shape) : '';
+    const view = freePadView(shape, colour, STAGE_FACTOR, own);
+    this.stageView = view;
+    const padBox = el('div', 'skin-stage-pad');
+    padBox.append(view.el);
+    const held = this.h.heldKind ? this.h.heldKind() : 0;
+    const status = el('span', 'skin-stage-status' + (this.demo ? ' demo' : held ? ' held' : ''),
+      this.demo ? 'Demo: the controller plays by itself' : held ? 'Your controller' : 'No controller connected');
+    box.append(padBox, status);
+    box.setAttribute('role', 'img');
+    box.setAttribute('aria-label', 'Your controller as everybody sees it');
+    return box;
   }
 
   show() {
@@ -78,11 +126,22 @@ export class SkinsDialog {
       subtitle: 'The project\'s skins are chosen in the app, under Settings → Controller skins. Here you see them on the others in a session.',
       controls: [pill('ghost', 'Get the app', 'download', () => window.open(APP_DOWNLOAD, '_blank', 'noopener'))],
     });
-    const g = group('Skin', [shapeRow, skinsRow]);
+    const demoRow = row({
+      title: 'Demo',
+      textMin: 150,
+      subtitle: 'Your controller plays by itself on this stage: to see your colour move without a controller.',
+      switch: toggle('Demo', this.demo, (on) => {
+        this.demo = on;
+        this.draw();
+      }),
+    });
+    const g = group('Skin', [shapeRow, demoRow, skinsRow]);
+    g.card.prepend(this.stage());
     g.card.append(el('h4', 'skin-section', 'Free colours · for everybody'));
-    const grid = el('div', 'skin-grid');
-    grid.append(...[''].concat(FREE_COLOURS.map((c) => 'colour:' + c)).map((v) => this.freeCard(v)));
-    g.card.append(grid);
+    g.card.append(el('p', 'skin-section-note', 'Each controller in its own real colours, free for everybody. Pick one for each: everybody sees the one of the controller you show.'));
+    // One picker for each controller, the one drawn now first (as the app and CryptoPad order them)
+    const drawn = this.shape;
+    for (const shape of [drawn].concat(['ds', 'ds4', 'xb'].filter((x) => x !== drawn))) g.card.append(...this.colourPicker(shape, drawn));
 
     // ---- the supporter key: the heart next to one's name (in the app on its Supporter page)
     const key = el('input', 'gfield');
@@ -101,6 +160,35 @@ export class SkinsDialog {
     keyRow.querySelector('.set-controls').append(key);
 
     this.body.replaceChildren(g, group('Supporter', [keyRow]));
+    this.runStage();
+  }
+
+  /** One controller's colours: its heading, what is in use, and the cards. */
+  colourPicker(shape, drawn) {
+    const skins = this.skins;
+    const head = el('h5', 'skin-controller', controllerTitle(shape));
+    if (shape === drawn) head.append(el('span', 'skin-drawn-now', 'drawn now'));
+    const follows = shape !== 'ds' && !skins.ownColour(shape);
+    const lead = shape === 'ds' ? 'Fourteen colours of the PS5 controller.'
+      : shape === 'ds4' ? 'The PS4 controller in its five colours.' : 'The Xbox controller in its four colours.';
+    const note = el('p', 'skin-section-note', shape === 'ds' ? lead
+      : follows ? `${lead} Until you pick one, it is the one nearest to your PS5 colour: now ${colourName(padFolder(shape, skins.colourDs))}.`
+        : `${lead} Your own pick.`);
+    const parts = [head, note];
+    if (shape !== 'ds' && !follows) {
+      const back = el('button', 'skin-follow', 'Follow my PS5 colour instead');
+      back.type = 'button';
+      back.addEventListener('click', () => {
+        skins.setOwnColour(shape, '');
+        this.h.onChange();
+      });
+      parts.push(back);
+    }
+    const grid = el('div', 'skin-grid');
+    const values = shape === 'ds' ? [''].concat(FREE_COLOURS.map((c) => 'colour:' + c)) : shapeColours(shape).map((f) => 'own:' + f);
+    grid.append(...values.map((v) => this.freeCard(v, shape)));
+    parts.push(grid);
+    return parts;
   }
 
   /** A card as the app draws one (SkinsPage.qml): the picture, and a bar with the name and what a click does. */
@@ -118,22 +206,34 @@ export class SkinsDialog {
     return card;
   }
 
-  /** A free choice: as each of them chooses, or a free colour, on the shape everybody sees. */
-  freeCard(value) {
+  /**
+   * A free choice for one controller (as the app's FreeCard): on the PS5 controller as each of them
+   * chooses or one of its colours; on the PS4 and the Xbox controller one of theirs, in use where it
+   * is one's own pick, or the nearest of one's PS5 colour while one follows that.
+   */
+  freeCard(value, shape = 'ds') {
+    const skins = this.skins;
     const colour = value.startsWith('colour:') ? value.slice(7) : '';
-    const inUse = this.skins.mine === value;
-    const pad = freePadView(this.shape, colour, 0.2).el;
+    const folder = value.startsWith('own:') ? value.slice(4) : colour;
+    const usesColour = !!skins.mine;
+    const nearest = shape !== 'ds' && usesColour && !skins.ownColour(shape) && padFolder(shape, skins.colourDs) === folder;
+    const inUse = shape === 'ds' ? skins.mine === value : usesColour && (skins.ownColour(shape) === folder || nearest);
+    const pad = shape === 'ds' ? freePadView('ds', colour, 0.2).el : freePadView(shape, skins.colourDs, 0.2, folder).el;
     let picture = pad;
-    if (!colour) {
+    if (!folder) {
       picture = el('div', 'skin-card-any');
       picture.append(pad, el('span', 'skin-card-question', '?'));
     }
-    return this.cardShell(picture, colour ? colourName(colour) : 'As each of them chooses', inUse ? 'In use' : 'Use · free', {
-      chosen: inUse,
-      onClick: inUse ? null : () => {
-        this.skins.setMine(value);
-        this.h.onChange();
-      },
-    });
+    const card = this.cardShell(picture, folder ? colourName(folder) : 'As each of them chooses',
+      nearest ? 'In use · nearest' : inUse ? 'In use' : 'Use · free', {
+        chosen: inUse,
+        onClick: inUse && !nearest ? null : () => {
+          if (shape === 'ds') skins.setMine(value);
+          else skins.setOwnColour(shape, folder);
+          this.h.onChange();
+        },
+      });
+    if (folder) card.title = `The ${controllerWord(shape)} controller in ${colourName(folder)}`;
+    return card;
   }
 }

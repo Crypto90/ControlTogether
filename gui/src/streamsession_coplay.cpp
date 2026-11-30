@@ -359,10 +359,15 @@ static void LookToMap(QVariantMap &m, const coplay::PlayerLook &look, const copl
 	m["look"] = QString();
 	m["lookColour"] = QString();
 	m["skin"] = QString();
-	if(look.kind == coplay::LookKind::Colour)
+	m["lookColourDs4"] = QString();
+	m["lookColourXb"] = QString();
+	if(look.kind == coplay::LookKind::Colour || look.kind == coplay::LookKind::Colours)
 	{
 		m["look"] = QStringLiteral("colour");
 		m["lookColour"] = QString::fromStdString(look.colour);
+		// Their PS4's and Xbox's own (since 0.9.8); "" for the nearest of the PS5 one
+		m["lookColourDs4"] = QString::fromStdString(look.colour_ds4);
+		m["lookColourXb"] = QString::fromStdString(look.colour_xb);
 	}
 	else if(look.kind == coplay::LookKind::Skin && skin_file)
 	{
@@ -556,6 +561,8 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 	}
 	coplay->own_look.kind = static_cast<coplay::LookKind>(connect_info.coplay_look);
 	coplay->own_look.colour = connect_info.coplay_look_colour.toStdString();
+	coplay->own_look.colour_ds4 = connect_info.coplay_look_colour_ds4.toStdString();
+	coplay->own_look.colour_xb = connect_info.coplay_look_colour_xb.toStdString();
 	coplay->own_shape = connect_info.coplay_shape;
 	if(!connect_info.coplay_skin.isEmpty())
 	{
@@ -620,6 +627,8 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 	config.skin_public_key = skins::PublicKey().toStdString();
 	config.own_look.kind = static_cast<coplay::LookKind>(connect_info.coplay_look);
 	config.own_look.colour = connect_info.coplay_look_colour.toStdString();
+	config.own_look.colour_ds4 = connect_info.coplay_look_colour_ds4.toStdString();
+	config.own_look.colour_xb = connect_info.coplay_look_colour_xb.toStdString();
 	config.own_skin.assign(connect_info.coplay_skin.constBegin(), connect_info.coplay_skin.constEnd());
 	coplay->own_supporter = !connect_info.coplay_supporter_key.isEmpty();
 	if(coplay->own_supporter && supporter::ValidName(connect_info.coplay_room_name))
@@ -3734,6 +3743,8 @@ QJsonObject StreamSession::OverlayState()
 		// How their controller looks: the overlay draws their skin from /skin/<id> (overlayserver.cpp)
 		o["look"] = p.value("look").toString();
 		o["lookColour"] = p.value("lookColour").toString();
+		o["lookColourDs4"] = p.value("lookColourDs4").toString();
+		o["lookColourXb"] = p.value("lookColourXb").toString();
 		o["skin"] = p.value("skin").toString();
 		o["voice"] = p.value("voice").toBool();
 		o["muted"] = p.value("muted").toBool() || p.value("silenced").toBool();

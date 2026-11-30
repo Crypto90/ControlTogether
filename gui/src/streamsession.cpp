@@ -405,7 +405,7 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 		this->coplay_supporter_key = settings->GetSupporterKey().trimmed();
 	this->coplay_room_name = settings->GetSupporterRoomName();
 	this->coplay_room_spelling = settings->GetSupporterRoomSpelling();
-	this->coplay_look = LiveSkins::OwnLook(settings, &this->coplay_look_colour, &this->coplay_skin);
+	this->coplay_look = LiveSkins::OwnLook(settings, &this->coplay_look_colour, &this->coplay_skin, &this->coplay_look_colour_ds4, &this->coplay_look_colour_xb);
 	this->coplay_shape = LiveSkins::OwnShapeKind(settings);
 	QFile avatar_file(settings->GetCoPlayAvatar());
 	if(!settings->GetCoPlayAvatar().isEmpty() && avatar_file.open(QIODevice::ReadOnly))

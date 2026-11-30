@@ -17,6 +17,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <cmath>
 #include <QRegularExpression>
 #include <QTcpSocket>
 #include <QUrl>
@@ -162,11 +163,53 @@ QByteArray OverlayServer::ChatJson() const
 	return QJsonDocument(chat).toJson(QJsonDocument::Compact);
 }
 
+QJsonObject OverlayServer::DemoPad(double t)
+{
+	// One button at a time, 0.4 s each; the left stick circling, the right one drawing a figure; the
+	// triggers pulled in turn (CryptoPad's demo_state, padshapes.js demoPad)
+	static const int order[] = { 0, 1, 2, 3, 6, 5, 7, 4, 8, 9, 13, 12, 14, 15, 10, 11, 0, 3, 8, 9 };
+	const int step = static_cast<int>(std::floor(t * 2.5)) % 20;
+	const double angle = t * 2.2;
+	const double pull = (std::sin(1.7 * t) + 1) / 2;
+	QJsonObject pad;
+	pad["b"] = static_cast<qint64>(1u << order[step]);
+	pad["l2"] = static_cast<int>(std::lround(255 * pull));
+	pad["r2"] = static_cast<int>(std::lround(255 * (1 - pull)));
+	pad["lx"] = static_cast<int>(std::lround(32767 * std::cos(angle)));
+	pad["ly"] = static_cast<int>(std::lround(32767 * std::sin(angle)));
+	pad["rx"] = static_cast<int>(std::lround(32767 * std::sin(0.7 * angle)));
+	pad["ry"] = static_cast<int>(std::lround(32767 * std::cos(1.3 * angle)));
+	return pad;
+}
+
+void OverlayServer::SetDemo(bool on, const QJsonObject &player)
+{
+	demo_on = on;
+	demo_player = player;
+}
+
 QByteArray OverlayServer::StateJson() const
 {
 	QJsonObject state;
 	if(session)
 		state = session->OverlayState();
+	else if(demo_on)
+	{
+		// No session: the demo's one player, playing by itself
+		const QJsonObject pad = DemoPad(static_cast<double>(QDateTime::currentMSecsSinceEpoch() % 86400000) / 1000.0);
+		QJsonObject player = demo_player;
+		player["slot"] = 0;
+		player["you"] = true;
+		player["host"] = true;
+		player["canControl"] = true;
+		player["inControl"] = true;
+		player["battery"] = 255;
+		player["pad"] = pad;
+		state["active"] = true;
+		state["mixMode"] = 0;
+		state["players"] = QJsonArray{ player };
+		state["combined"] = pad;
+	}
 	else
 		state["active"] = false;
 	return QJsonDocument(state).toJson(QJsonDocument::Compact);

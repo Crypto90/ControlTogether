@@ -221,8 +221,8 @@ export class ShapePadView {
  * A free colour on a shape: the PS5 controller (PadView) or the PS4 or Xbox one (ShapePadView), in the
  * colour or the nearest of its own ("" for none: the plain controller).
  */
-export function freePadView(shape, colour, factor = 0.2) {
-  return shape === 'ds4' || shape === 'xb' ? new ShapePadView(shape, padFolder(shape, colour), factor)
+export function freePadView(shape, colour, factor = 0.2, own = '') {
+  return shape === 'ds4' || shape === 'xb' ? new ShapePadView(shape, padFolder(shape, colour, own), factor)
     : new PadView(padFolder('ds', colour), factor);
 }
 
@@ -385,7 +385,10 @@ export class Hud {
       if (skin) return new SkinPadView(skin, drawn, 0.2);
     }
     const colour = one || (player && player.look === 'colour' && FREE.has(player.lookColour) ? player.lookColour : '');
-    return freePadView(drawn, colour, 0.2);
+    // Their own colour for the PS4 or the Xbox controller (since 0.9.8); the one colour for all goes by the nearest
+    const own = one || !player || player.look !== 'colour' ? ''
+      : drawn === 'ds4' ? player.lookColourDs4 || '' : drawn === 'xb' ? player.lookColourXb || '' : '';
+    return freePadView(drawn, colour, 0.2, own);
   }
 
   get camPlayers() {

@@ -2422,10 +2422,13 @@ function playersNow() {
   }));
 }
 
-/** A player's look for the display: {look: "colour"|"skin"|"", lookColour, skinKey}. */
+/** A player's look for the display: {look: "colour"|"skin"|"", lookColour, lookColourDs4, lookColourXb, skinKey}. */
 function lookOf(p) {
   const look = p.look || { kind: P.LOOK_NONE };
-  if (look.kind === P.LOOK_COLOUR) return { look: 'colour', lookColour: look.colour, skinKey: '' };
+  if (look.kind === P.LOOK_COLOUR) return { look: 'colour', lookColour: look.colour, lookColourDs4: '', lookColourXb: '', skinKey: '' };
+  if (look.kind === P.LOOK_COLOURS) {
+    return { look: 'colour', lookColour: look.colour, lookColourDs4: look.colourDs4 || '', lookColourXb: look.colourXb || '', skinKey: '' };
+  }
   if (look.kind === P.LOOK_SKIN) {
     const key = P.hashKey(look.skin.hash);
     if (peerSkins.get(key)) return { look: 'skin', lookColour: '', skinKey: key };
@@ -4120,7 +4123,8 @@ function start() {
   $('voice-close').addEventListener('click', () => voice.close());
   // One's own controller: the Controller shape, a free colour, the supporter key (js/skinsdialog.js)
   const skinsWindow = $('skins');
-  skinsDialog = new SkinsDialog(skinsWindow, $('skins-body'), skins, { onChange: refreshOwnLook, heldKind: () => (pad ? pad.kind : 0) });
+  skinsDialog = new SkinsDialog(skinsWindow, $('skins-body'), skins, { onChange: refreshOwnLook, heldKind: () => (pad ? pad.kind : 0),
+    ownPad: () => (pad ? pad.read() : null) });
   $('skins-close').addEventListener('click', () => skinsWindow.close());
   $('join-skins').addEventListener('click', () => skinsDialog.show());
   $('keys-close').addEventListener('click', () => keys.close());

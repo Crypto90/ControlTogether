@@ -35,6 +35,11 @@
     "PS5 (volcanic red)": { "ds4": "PS4 (red)", "xb": "Xbox" }
   };
   // </pad-colours>
+  // The PS4's and the Xbox controller's own colours (their pictures' folders), a player's own choice since 0.9.8
+  const OWN_COLOURS = {
+    ds4: ['PS4', 'PS4 (white)', 'PS4 (blue)', 'PS4 (red)', 'PS4 (dracula)'],
+    xb: ['Xbox', 'Xbox (white)', 'Xbox (blue)', 'Xbox (dracula)'],
+  };
 
   const params = new URLSearchParams(window.location.search);
   const root = document.getElementById('root');
@@ -94,7 +99,11 @@
     const shape = CONTROLLER_SHAPE[controller] || 'ds';
     const chosen = c.skin && c.skin !== 'auto' && c.skin !== 'own' ? c.skin
       : player && player.look === 'colour' && player.lookColour ? player.lookColour : '';
+    // Their own colour for the PS4 or the Xbox controller (since 0.9.8), not with a colour for all
+    const own = c.skin && c.skin !== 'auto' && c.skin !== 'own' || !player || player.look !== 'colour' ? ''
+      : shape === 'ds4' ? player.lookColourDs4 || '' : shape === 'xb' ? player.lookColourXb || '' : '';
     let skin = !chosen ? (CONTROLLER_SKIN[controller] || 'PS5')
+      : own && (OWN_COLOURS[shape] || []).includes(own) ? own
       : !Object.prototype.hasOwnProperty.call(PAD_COLOURS, chosen) ? chosen
       : shape === 'ds' ? chosen : PAD_COLOURS[chosen][shape];
     if (c.skins && c.skins.length && !c.skins.includes(skin)) skin = CONTROLLER_SKIN[controller] && c.skins.includes(CONTROLLER_SKIN[controller]) ? CONTROLLER_SKIN[controller] : c.skins.includes('PS5') ? 'PS5' : c.skins[0];

@@ -61,7 +61,12 @@ Item {
 
         sourceComponent: PadShape {
             shape: playerPad.shape
-            folder: Shapes.padFolder(playerPad.shape, playerPad.colour)
+            // Their own colour for this controller (since 0.9.8), else the nearest of their PS5 one;
+            // the viewer's one colour for all goes by the nearest
+            folder: Shapes.padFolder(playerPad.shape, playerPad.colour,
+                                     playerPad.oneColour !== "" || !playerPad.player || playerPad.player.look !== "colour" ? ""
+                                     : playerPad.shape === "ds4" ? (playerPad.player.lookColourDs4 || "")
+                                     : playerPad.shape === "xb" ? (playerPad.player.lookColourXb || "") : "")
             pad: playerPad.pad
             factor: playerPad.factor
         }

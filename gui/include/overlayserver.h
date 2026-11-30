@@ -6,6 +6,7 @@
 #include <QByteArray>
 #include <QHash>
 #include <QList>
+#include <QJsonObject>
 #include <QObject>
 #include <QPointer>
 #include <QTcpServer>
@@ -46,6 +47,14 @@ class OverlayServer : public QObject
 		void SetAlerts(LiveAlerts *alerts);
 		/** The Twitch elements, for the overlay page (event "twitch"). */
 		void SetTwitchElements(TwitchElements *elements);
+		/**
+		 * Demo (Settings › Controller skins, as in CryptoPad): while no session runs, the page shows
+		 * one player, `player` (the overlay's fields: name, controller, look, lookColour, …), whose
+		 * controller plays by itself (DemoPad), for setting up a scene without a controller.
+		 */
+		void SetDemo(bool on, const QJsonObject &player);
+		/** The demo's controller at `t` seconds: CryptoPad's demo_state, as padshapes.js demoPad(). */
+		static QJsonObject DemoPad(double t);
 
 		bool IsRunning() const { return server.isListening(); }
 		QString Url() const;
@@ -81,6 +90,8 @@ class OverlayServer : public QObject
 		Settings *settings;
 		QTcpServer server;
 		QPointer<StreamSession> session;
+		bool demo_on = false;
+		QJsonObject demo_player;
 		QHash<QTcpSocket *, QByteArray> pending; // request bytes received so far
 		QList<QTcpSocket *> event_clients;
 		/** Event clients that are scene pages: they also get the scenes' data. */

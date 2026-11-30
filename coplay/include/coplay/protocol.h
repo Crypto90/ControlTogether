@@ -673,6 +673,13 @@ enum class LookKind : uint8_t
 	None = 0,
 	Colour = 1,
 	Skin = 2,
+	/**
+	 * From 0.9.8: a free colour for each controller, the PS5's (`colour`) and the PS4's and the Xbox's
+	 * of their own (`colour_ds4`, `colour_xb`; "" for the nearest of the PS5 one). Only sent when one
+	 * of those is chosen: otherwise it goes as Colour, which every version reads. Older versions skip
+	 * it (no colour).
+	 */
+	Colours = 3,
 };
 
 /** The longest name of a free colour ("PS5 (cosmic red)"). */
@@ -681,12 +688,18 @@ constexpr size_t kMaxLookColour = 32;
 struct PlayerLook
 {
 	LookKind kind = LookKind::None;
-	/** Colour: the free colour's name, printable ASCII. */
+	/** Colour, Colours: the free colour's name (the PS5 controller's), printable ASCII. */
 	std::string colour;
+	/** Colours: the PS4's and the Xbox controller's own colour ("PS4 (white)", "Xbox (blue)"); "" for the nearest of `colour`. */
+	std::string colour_ds4;
+	std::string colour_xb;
 	/** Skin: the signed skin file. */
 	BlobRef skin;
 
-	bool operator==(const PlayerLook &o) const { return kind == o.kind && colour == o.colour && skin == o.skin; }
+	bool operator==(const PlayerLook &o) const
+	{
+		return kind == o.kind && colour == o.colour && colour_ds4 == o.colour_ds4 && colour_xb == o.colour_xb && skin == o.skin;
+	}
 	bool operator!=(const PlayerLook &o) const { return !(*this == o); }
 };
 

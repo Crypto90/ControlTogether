@@ -106,6 +106,13 @@ bool QmlController::isPS() const
     return controller->IsPS();
 }
 
+QVariantMap QmlController::padNow() const
+{
+    const ChiakiControllerState s = controller->GetState();
+    return { { QStringLiteral("b"), static_cast<qint64>(s.buttons) }, { QStringLiteral("l2"), s.l2_state }, { QStringLiteral("r2"), s.r2_state },
+        { QStringLiteral("lx"), s.left_x }, { QStringLiteral("ly"), s.left_y }, { QStringLiteral("rx"), s.right_x }, { QStringLiteral("ry"), s.right_y } };
+}
+
 int QmlController::kind() const
 {
     return controller->CoPlayKind();

@@ -2471,6 +2471,42 @@ TEST(net_supporters_get_a_heart_the_host_has_checked)
 	CHECK(plain_buf.size() + 1 + good.size() == buf.size() && std::equal(plain_buf.begin(), plain_buf.end(), buf.begin()));
 }
 
+TEST(look_colours_per_controller_and_as_before_without_them)
+{
+	// From 0.9.8: the PS4's and the Xbox's own colour travel with the PS5 one (LookKind::Colours);
+	// without either, the look goes as Colour, which every version reads
+	PlayerLook l;
+	l.kind = LookKind::Colours;
+	l.colour = "PS5 (cosmic red)";
+	l.colour_ds4 = "PS4 (red)";
+	std::vector<uint8_t> buf;
+	ByteWriter w(buf);
+	WriteLook(w, l);
+	const std::string name = "PS5 (cosmic red)", ds4 = "PS4 (red)";
+	CHECK(buf.size() == 2 + 3 + name.size() + ds4.size());
+	CHECK(buf[0] == 3 && buf[1] == 3 + name.size() + ds4.size());
+	CHECK(buf[2] == name.size() && std::string(buf.begin() + 3, buf.begin() + 3 + static_cast<long>(name.size())) == name);
+	CHECK(buf.back() == 0); // no Xbox colour of its own
+	ByteReader r(buf.data(), buf.size());
+	PlayerLook back;
+	CHECK(ReadLook(r, back) && back == l && r.remaining() == 0);
+
+	// Both followed: as before
+	PlayerLook plain = l;
+	plain.colour_ds4.clear();
+	buf.clear();
+	ByteWriter w2(buf);
+	WriteLook(w2, plain);
+	CHECK(buf[0] == 1 && buf[1] == name.size());
+	ByteReader r2(buf.data(), buf.size());
+	CHECK(ReadLook(r2, back) && back.kind == LookKind::Colour && back.colour == name && back.colour_ds4.empty());
+
+	// Broken names inside are dropped, a missing PS5 colour drops the look, the bytes after it stay readable
+	const uint8_t broken[] = { 3, 5, 0, 2, 'P', 'S', 0, 7 };
+	ByteReader r3(broken, sizeof(broken));
+	CHECK(ReadLook(r3, back) && back.kind == LookKind::None && r3.U8() == 7 && r3.ok());
+}
+
 TEST(looks_travel_after_who_plays_and_older_readers_stop_before)
 {
 	SessionState s;

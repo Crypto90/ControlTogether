@@ -376,12 +376,25 @@ void WriteLook(ByteWriter &w, const PlayerLook &look)
 {
 	switch(look.kind)
 	{
+		case LookKind::Colours:
 		case LookKind::Colour: {
 			const std::string name = CleanLookColour(look.colour);
 			if(name.empty())
 				break;
-			w.U8(static_cast<uint8_t>(LookKind::Colour));
+			const std::string ds4 = look.kind == LookKind::Colours ? CleanLookColour(look.colour_ds4) : std::string();
+			const std::string xb = look.kind == LookKind::Colours ? CleanLookColour(look.colour_xb) : std::string();
+			// Nothing of the PS4's or the Xbox's own: as every version reads it
+			if(ds4.empty() && xb.empty())
+			{
+				w.U8(static_cast<uint8_t>(LookKind::Colour));
+				w.Str8(name);
+				return;
+			}
+			w.U8(static_cast<uint8_t>(LookKind::Colours));
+			w.U8(static_cast<uint8_t>(3 + name.size() + ds4.size() + xb.size()));
 			w.Str8(name);
+			w.Str8(ds4);
+			w.Str8(xb);
 			return;
 		}
 		case LookKind::Skin:
@@ -412,6 +425,21 @@ bool ReadLook(ByteReader &r, PlayerLook &look)
 		look.colour = CleanLookColour(name);
 		if(!look.colour.empty())
 			look.kind = LookKind::Colour;
+		return r.ok();
+	}
+	if(kind == static_cast<uint8_t>(LookKind::Colours))
+	{
+		ByteReader inner(r.cursor(), len);
+		r.Skip(len);
+		const std::string name = CleanLookColour(inner.Str8());
+		const std::string ds4 = inner.Str8();
+		const std::string xb = inner.Str8();
+		if(!inner.ok() || name.empty())
+			return r.ok();
+		look.colour = name;
+		look.colour_ds4 = CleanLookColour(ds4);
+		look.colour_xb = CleanLookColour(xb);
+		look.kind = look.colour_ds4.empty() && look.colour_xb.empty() ? LookKind::Colour : LookKind::Colours;
 		return r.ok();
 	}
 	if(kind == static_cast<uint8_t>(LookKind::Skin) && len == kBlobHashSize + 2)

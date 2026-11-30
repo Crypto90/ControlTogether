@@ -3,6 +3,7 @@ import QtQuick.Effects
 import QtQuick.Layouts
 import QtQuick.Shapes
 import QtQuick.Controls as QQC
+import QtQuick.Window
 
 import org.streetpea.chiaking
 
@@ -25,6 +26,67 @@ C.SettingsPage {
     readonly property bool supporter: skins ? skins.supporter : false
     readonly property var credits: skins ? skins.credits : []
     readonly property var colours: skins ? skins.colours : []
+    // Free colours per controller (as in CryptoPad): the PS5 one, and the PS4's and the Xbox's own
+    // ("" for the nearest of the PS5 one)
+    readonly property string colourDs: skins ? skins.colourDs : "PS5"
+    readonly property string colourDs4: skins ? skins.colourDs4 : ""
+    readonly property string colourXb: skins ? skins.colourXb : ""
+    /** One's look is a free colour (then the PS4's and the Xbox's own colours count). */
+    readonly property bool usesColour: page.mine.startsWith("colour:")
+    function ownColourOf(shape) {
+        return shape === "ds4" ? page.colourDs4 : shape === "xb" ? page.colourXb : "";
+    }
+    /** What one's PS5 colour is on the PS4 or the Xbox controller: the nearest of theirs. */
+    function nearestOf(shape) {
+        return Shapes.padFolder(shape, page.colourDs);
+    }
+    /**
+     * Try on (as in CryptoPad): a skin not one's own, drawn on the stage only. The others and OBS keep
+     * seeing one's own look; nothing is chosen or sent. "" for one's own look.
+     */
+    property string trying: ""
+    readonly property var tryingSkin: page.trying !== "" && !!page.byId[page.trying] ? page.byId[page.trying] : null
+    onMineChanged: page.trying = ""
+    /** Demo (as in CryptoPad): one's controller plays by itself, on the stage and in OBS while no session runs. */
+    readonly property bool demo: skins ? skins.demo : false
+    /** The controller held, for the stage: a DualSense first, as the session counts. */
+    readonly property var heldController: {
+        const list = Chiaki.controllers || [];
+        for (const c of list)
+            if (c && c.kind === 1)
+                return c;
+        return list.length > 0 ? list[0] : null;
+    }
+    /** What the stage's controller does now ({b, l2, r2, lx, ly, rx, ry}): the demo's, or the controller held. */
+    property var stagePad: null
+    /** One's player as the stage draws it: one's look, or the skin tried on. */
+    readonly property var stagePlayer: {
+        if (page.tryingSkin && (page.tryingSkin.store || "").length > 0)
+            return { look: "skin", skin: page.tryingSkin.store, lookColour: "", controller: 1 };
+        const s = page.shown || {};
+        if (s.kind === "skin")
+            return { look: "skin", skin: s.store || "", lookColour: "", controller: 1 };
+        if (s.kind === "colour")
+            return { look: "colour", lookColour: s.colour || "", lookColourDs4: page.colourDs4, lookColourXb: page.colourXb, skin: "", controller: 1 };
+        return { look: "", lookColour: "", skin: "", controller: 1 };
+    }
+    /** The controllers' colour pickers, the one drawn now first (as CryptoPad orders them). */
+    readonly property var colourShapes: [page.shape].concat(["ds", "ds4", "xb"].filter((x) => x !== page.shape))
+    function controllerTitle(shape) {
+        return shape === "ds4" ? qsTr("PS4 controller") : shape === "xb" ? qsTr("Xbox controller") : qsTr("PS5 controller");
+    }
+    function controllerWord(shape) {
+        return shape === "ds4" ? qsTr("PS4") : shape === "xb" ? qsTr("Xbox") : qsTr("PS5");
+    }
+
+    // The stage's controller, as often as it is drawn: by itself (Demo), or as the controller held does
+    Timer {
+        interval: 16
+        repeat: true
+        running: page.visible && page.Window.window !== null && page.Window.window.visible
+        onTriggered: page.stagePad = page.demo ? Shapes.demoPad(Date.now() / 1000)
+                                                : page.heldController ? page.heldController.padNow() : null
+    }
     /** The skin of next week's look, by its tease, the look's hint and day alone (LiveSkins::nextSkin). */
     readonly property var nextSkin: skins ? (skins.nextSkin || {}) : ({})
     readonly property bool hasNextSkin: !!page.nextSkin.from && (page.nextSkin.tease || "").length > 0
@@ -83,12 +145,9 @@ C.SettingsPage {
         }
     }
 
-    /** A free colour's name for people: "PS5 (cosmic red)" is "Cosmic Red". */
+    /** A free colour's name for people, as CryptoPad says it: "PS5 (cosmic red)" Cosmic Red, "PS4 (white)" White, "Xbox" Black. */
     function colourName(c) {
-        if (c === "PS5")
-            return qsTr("White");
-        return String(c).replace("PS5 (", "").replace(")", "").split(" ")
-            .map((w) => w.length > 0 && w[0] >= "a" && w[0] <= "z" ? w[0].toUpperCase() + w.slice(1) : w).join(" ");
+        return Shapes.colourName(c);
     }
 
     /** How a skin not one's own can be had, in words. */
@@ -114,29 +173,31 @@ C.SettingsPage {
         readonly property bool choosable: !card.owned && page.credits.length > 0 && !page.supporter
         /** On sale with its look too: "3 € · with its look 5 €", the second part its look's item. */
         readonly property bool bundle: card.here && !card.choosable && page.withItsLook(card.modelData)
+        /** Tried on, on the stage above. */
+        readonly property bool onStage: page.trying === card.modelData.id
         readonly property string actionText: !card.here ? qsTr("Fetching…")
             : card.chosen ? qsTr("In use")
             : card.owned ? qsTr("Use")
-            : card.choosable ? qsTr("Choose with your code")
-            : qsTr("3 € on Ko-fi")
+            : card.onStage ? qsTr("On the stage")
+            : card.choosable ? qsTr("Try it on · choose it")
+            : qsTr("Try it on · 3 €")
         width: 200
         height: 180
-        enabled: card.here && (!card.chosen) && !(card.choosable && page.skins.busy)
+        enabled: card.here && !card.chosen
         hoverEnabled: true
         focusPolicy: Qt.StrongFocus
         Accessible.role: Accessible.Button
         Accessible.name: card.modelData.name + ". " + card.actionText
         Accessible.description: card.owned ? "" : page.howToGet(card.modelData)
+        // One's own is used; any other is tried on the stage (again: back to one's own), and bought or
+        // chosen from there
         onClicked: {
-            if (card.owned)
+            if (card.owned) {
+                page.trying = "";
                 page.skins.mine = "skin:" + card.modelData.id;
-            else if (card.choosable)
-                root.showConfirmDialog(qsTr("Choose %1?").arg(card.modelData.name),
-                    qsTr("It takes one of the skins to choose of your code ending in %1, and becomes yours for good, on all the computers of that code. This can't be changed.").arg(page.credits[0].code),
-                    () => page.skins.choose(page.credits[0].code, card.modelData.id), null,
-                    { kind: "warning", icon: "gamepad", kicker: qsTr("Skins to choose"), yes: qsTr("Choose it"), no: qsTr("Not now") });
-            else
-                Qt.openUrlExternally(card.modelData.kofi ? "https://ko-fi.com/s/" + card.modelData.kofi : "https://ko-fi.com/crypto90/shop");
+            } else {
+                page.trying = card.onStage ? "" : card.modelData.id;
+            }
         }
 
         background: Rectangle {
@@ -168,6 +229,30 @@ C.SettingsPage {
                 shape: page.shape
                 factor: 0.2
                 opacity: card.owned ? 1 : 0.9
+            }
+
+            // Tried on: it stands on the stage now
+            Rectangle {
+                visible: card.onStage
+                anchors.top: parent.top
+                anchors.right: parent.right
+                anchors.margins: 8
+                width: onStageText.implicitWidth + 16
+                height: 20
+                radius: 7
+                color: C.Theme.focus
+
+                Text {
+                    id: onStageText
+                    anchors.centerIn: parent
+                    textFormat: Text.PlainText
+                    font.pixelSize: 10
+                    font.weight: Font.ExtraBold
+                    font.capitalization: Font.AllUppercase
+                    font.letterSpacing: 0.5
+                    color: "#0c0a1d"
+                    text: qsTr("On the stage")
+                }
             }
 
             Rectangle {
@@ -217,7 +302,7 @@ C.SettingsPage {
                             font.pixelSize: 11
                             font.weight: Font.Bold
                             color: card.owned || card.choosable ? C.Theme.focus : "#ffb3d4"
-                            text: card.bundle ? qsTr("3 € ·") : card.actionText
+                            text: card.bundle ? (card.onStage ? qsTr("On the stage · 3 € ·") : qsTr("Try it on · 3 € ·")) : card.actionText
                         }
 
                         // The look and its skin together: the look's own item on Ko-fi, in its option
@@ -490,24 +575,44 @@ C.SettingsPage {
     }
 
     /**
-     * A free choice, as a card like the skins': as each of them chooses, or one of the free colours.
-     * Free colours are drawn as the PS5 controller on every game picture, so they show as one here.
+     * A free choice, as a card like the skins', for one controller (as in CryptoPad): on the PS5
+     * controller as each of them chooses, or one of its fourteen colours; on the PS4 and the Xbox
+     * controller one of their own colours, which is in use where it is one's own pick, or the
+     * nearest of one's PS5 colour while one follows that.
      */
     component FreeCard: QQC.AbstractButton {
         id: free
-        /** "" (as each of them chooses) or "colour:<name>". */
+        /** "" (as each of them chooses) or "colour:<name>" on the PS5 controller; on the others "own:<folder>". */
         required property string value
+        /** The controller it is for: "ds", "ds4" or "xb". */
+        property string shape: "ds"
         readonly property string colour: free.value.startsWith("colour:") ? free.value.substring(7) : ""
-        readonly property bool inUse: page.mine === free.value
-        readonly property string actionText: free.inUse ? qsTr("In use") : qsTr("Use · free")
+        readonly property string folder: free.value.startsWith("own:") ? free.value.substring(4) : free.colour
+        /** The PS4's or the Xbox's colour that is shown because it is the nearest of one's PS5 colour. */
+        readonly property bool nearest: free.shape !== "ds" && page.usesColour && page.ownColourOf(free.shape) === ""
+                                        && page.nearestOf(free.shape) === free.folder
+        readonly property bool inUse: free.shape === "ds" ? page.mine === free.value
+                                      : page.usesColour && (page.ownColourOf(free.shape) === free.folder || free.nearest)
+        readonly property string actionText: free.nearest ? qsTr("In use · nearest") : free.inUse ? qsTr("In use") : qsTr("Use · free")
         width: 200
         height: 180
-        enabled: !free.inUse
+        enabled: !free.inUse || free.nearest
         hoverEnabled: true
         focusPolicy: Qt.StrongFocus
         Accessible.role: Accessible.Button
         Accessible.name: nameText.text + ". " + free.actionText
-        onClicked: page.skins.mine = free.value
+        QQC.ToolTip.visible: free.hovered && free.folder.length > 0
+        QQC.ToolTip.delay: 600
+        QQC.ToolTip.text: qsTr("The %1 controller in %2").arg(page.controllerWord(free.shape)).arg(page.colourName(free.folder))
+        onClicked: {
+            page.trying = "";
+            if (free.shape === "ds4")
+                page.skins.colourDs4 = free.folder;
+            else if (free.shape === "xb")
+                page.skins.colourXb = free.folder;
+            else
+                page.skins.mine = free.value;
+        }
 
         background: Rectangle {
             radius: 14
@@ -531,16 +636,19 @@ C.SettingsPage {
             C.PlayerPad {
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: 6
-                player: ({ look: free.colour.length > 0 ? "colour" : "", skin: "", lookColour: free.colour, controller: 1 })
-                shapeOverride: page.shape
+                player: free.shape === "ds"
+                        ? ({ look: free.colour.length > 0 ? "colour" : "", skin: "", lookColour: free.colour, controller: 1 })
+                        : ({ look: "colour", skin: "", lookColour: page.colourDs, lookColourDs4: free.shape === "ds4" ? free.folder : "",
+                             lookColourXb: free.shape === "xb" ? free.folder : "", controller: 1 })
+                shapeOverride: free.shape
                 colours: page.colours
                 factor: 0.2
-                opacity: free.colour.length > 0 ? 1 : 0.55
+                opacity: free.folder.length > 0 ? 1 : 0.55
             }
 
             // As each of them chooses: everybody's own colour, so a question mark over the plain one
             Text {
-                visible: free.colour.length === 0
+                visible: free.folder.length === 0
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: 36
                 font.pixelSize: 40
@@ -574,7 +682,7 @@ C.SettingsPage {
                         font.pixelSize: 13
                         font.weight: Font.ExtraBold
                         color: "#ffffff"
-                        text: free.colour.length > 0 ? page.colourName(free.colour) : qsTr("As each of them chooses")
+                        text: free.folder.length > 0 ? page.colourName(free.folder) : qsTr("As each of them chooses")
                     }
 
                     Row {
@@ -610,19 +718,209 @@ C.SettingsPage {
         title: qsTr("Skin")
         note: qsTr("Seen by everybody in your sessions: on their game picture, in their stream and in OBS alike.")
 
-        C.SettingsRow {
-            title: qsTr("Skins")
-            subtitle: page.supporter
-                      ? qsTr("Every skin covers the PS5, the PS4 and the Xbox controller, on the one you hold. As a supporter every skin is yours, also the new ones.")
-                      : qsTr("Every skin covers the PS5, the PS4 and the Xbox controller, on the one you hold. The project's skins are 3 € each on Ko-fi, any four of your choice 9 €, and stay yours for good; or every one while you're a supporter.")
-            keywords: qsTr("controller skin look colour own everybody sees ko-fi")
-            textMinimum: 150
+        // The stage (as in CryptoPad): one's controller, large, in one's look on the shape everybody
+        // sees, moving as the controller held does or by itself (Demo). A skin not one's own is tried
+        // on here, and only here: the others and OBS keep seeing one's own look.
+        Item {
+            id: stage
+            Layout.fillWidth: true
+            Layout.leftMargin: 14
+            Layout.rightMargin: 14
+            Layout.topMargin: 12
+            Layout.preferredHeight: Math.round(Math.max(280, Math.min(400, stage.width * 0.5)))
+            Accessible.role: Accessible.Graphic
+            Accessible.name: page.tryingSkin ? qsTr("Your controller in %1, tried on").arg(page.tryingSkin.name)
+                                             : qsTr("Your controller as everybody sees it")
 
-            C.PillButton {
-                small: true
-                iconName: "key"
-                text: qsTr("Redeem a code…")
-                onClicked: page.openPage("supporter", qsTr("Redeem a code"), false)
+            // The ground: a soft light in the middle, a faint grid, a shadow where the controller stands
+            Canvas {
+                id: stageGround
+                anchors.fill: parent
+                onWidthChanged: requestPaint()
+                onHeightChanged: requestPaint()
+                onPaint: {
+                    const ctx = getContext("2d");
+                    const w = width, h = height, r = 20;
+                    ctx.reset();
+                    ctx.beginPath();
+                    ctx.roundedRect(0.5, 0.5, w - 1, h - 1, r, r);
+                    const light = ctx.createRadialGradient(w * 0.5, h * 0.45, 0, w * 0.5, h * 0.45, Math.max(w, h) * 0.7);
+                    light.addColorStop(0, "#1b2030");
+                    light.addColorStop(0.7, "#10131a");
+                    light.addColorStop(1, "#0c0e13");
+                    ctx.fillStyle = light;
+                    ctx.fill();
+                    ctx.save();
+                    ctx.clip();
+                    ctx.strokeStyle = "rgba(255,255,255,0.025)";
+                    ctx.lineWidth = 1;
+                    for (let x = 28; x < w; x += 28) {
+                        ctx.beginPath();
+                        ctx.moveTo(x + 0.5, 0);
+                        ctx.lineTo(x + 0.5, h);
+                        ctx.stroke();
+                    }
+                    for (let y = 28; y < h; y += 28) {
+                        ctx.beginPath();
+                        ctx.moveTo(0, y + 0.5);
+                        ctx.lineTo(w, y + 0.5);
+                        ctx.stroke();
+                    }
+                    // The floor under the controller
+                    const rx = w * 0.35, ry = h * 0.11;
+                    ctx.translate(w * 0.5, h * 0.83);
+                    ctx.scale(1, ry / rx);
+                    const floor = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+                    floor.addColorStop(0, "rgba(0,0,0,0.55)");
+                    floor.addColorStop(1, "rgba(0,0,0,0)");
+                    ctx.fillStyle = floor;
+                    ctx.beginPath();
+                    ctx.arc(0, 0, rx, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.restore();
+                    ctx.beginPath();
+                    ctx.roundedRect(0.5, 0.5, w - 1, h - 1, r, r);
+                    ctx.strokeStyle = "#262c3a";
+                    ctx.stroke();
+                }
+            }
+
+            C.PlayerPad {
+                id: stagePadItem
+                /** The room the controller has: all of it, but the banner of a skin tried on. */
+                readonly property real room: stage.height - 40 - (tryBanner.visible ? tryBanner.height + 10 : 0)
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: 20 + Math.max(0, (room - height) / 2)
+                player: page.stagePlayer
+                pad: page.stagePad
+                shapeOverride: page.shape
+                colours: page.colours
+                factor: Math.max(0.1, Math.min((stage.width - 48) / 807, room / (807 * 0.84)))
+            }
+
+            // What moves it: the controller held, Demo, or nothing yet
+            Rectangle {
+                x: 12
+                y: 12
+                width: stageStatus.implicitWidth + 30
+                height: 24
+                radius: 12
+                color: Qt.rgba(12 / 255, 14 / 255, 19 / 255, 0.72)
+                border.width: 1
+                border.color: "#262c3a"
+
+                Rectangle {
+                    x: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 8
+                    height: 8
+                    radius: 4
+                    color: page.demo ? "#8c52ff" : page.heldController ? C.Theme.good : C.Theme.textDim
+                }
+
+                Text {
+                    id: stageStatus
+                    x: 24
+                    anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
+                    font.pixelSize: 11
+                    font.weight: Font.Bold
+                    color: C.Theme.textSoft
+                    text: page.demo ? qsTr("Demo: the controller plays by itself")
+                          : page.heldController ? (page.heldController.name || qsTr("Your controller"))
+                          : qsTr("No controller connected")
+                }
+            }
+
+            // Tried on: what it is, and how to have it
+            Rectangle {
+                id: tryBanner
+                visible: !!page.tryingSkin
+                anchors {
+                    left: parent.left
+                    right: parent.right
+                    bottom: parent.bottom
+                    margins: 14
+                }
+                height: bannerColumn.implicitHeight + 24
+                radius: 14
+                color: Qt.rgba(20 / 255, 24 / 255, 33 / 255, 0.86)
+                border.width: 1
+                border.color: "#323a4c"
+
+                ColumnLayout {
+                    id: bannerColumn
+                    anchors {
+                        left: parent.left
+                        right: parent.right
+                        top: parent.top
+                        margins: 12
+                        leftMargin: 14
+                        rightMargin: 14
+                    }
+                    spacing: 8
+
+                    Text {
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                        font.pixelSize: 14
+                        font.weight: Font.ExtraBold
+                        color: C.Theme.text
+                        text: page.tryingSkin ? qsTr("Trying on %1").arg(page.tryingSkin.name) : ""
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        Layout.topMargin: -6
+                        wrapMode: Text.WordWrap
+                        textFormat: Text.PlainText
+                        font.pixelSize: 12
+                        color: C.Theme.textSoft
+                        text: qsTr("Not yours yet: the others and OBS keep seeing your own look.")
+                    }
+
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        C.PillButton {
+                            visible: !!page.tryingSkin && !(page.credits.length > 0 && !page.supporter)
+                            small: true
+                            kind: "light"
+                            text: qsTr("3 € on Ko-fi")
+                            onClicked: Qt.openUrlExternally(page.tryingSkin.kofi ? "https://ko-fi.com/s/" + page.tryingSkin.kofi : "https://ko-fi.com/crypto90/shop")
+                        }
+
+                        C.PillButton {
+                            visible: !!page.tryingSkin && page.withItsLook(page.tryingSkin) && !(page.credits.length > 0 && !page.supporter)
+                            small: true
+                            text: qsTr("With its look 5 €")
+                            onClicked: Qt.openUrlExternally(page.tryingSkin.lookKofi ? "https://ko-fi.com/s/" + page.tryingSkin.lookKofi : "https://ko-fi.com/crypto90/shop")
+                        }
+
+                        C.PillButton {
+                            visible: !!page.tryingSkin && page.credits.length > 0 && !page.supporter
+                            small: true
+                            kind: "primary"
+                            enabled: !page.skins.busy
+                            text: qsTr("Choose with your code")
+                            onClicked: {
+                                const skin = page.tryingSkin;
+                                root.showConfirmDialog(qsTr("Choose %1?").arg(skin.name),
+                                    qsTr("It takes one of the skins to choose of your code ending in %1, and becomes yours for good, on all the computers of that code. This can't be changed.").arg(page.credits[0].code),
+                                    () => page.skins.choose(page.credits[0].code, skin.id), null,
+                                    { kind: "warning", icon: "gamepad", kicker: qsTr("Skins to choose"), yes: qsTr("Choose it"), no: qsTr("Not now") });
+                            }
+                        }
+
+                        C.PillButton {
+                            small: true
+                            text: qsTr("Back to mine")
+                            onClicked: page.trying = ""
+                        }
+                    }
+                }
             }
         }
 
@@ -641,6 +939,38 @@ C.SettingsPage {
                 model: [qsTr("Automatic"), qsTr("PS5"), qsTr("PS4"), qsTr("Xbox")]
                 currentIndex: Math.max(0, values.indexOf(page.chosenShape))
                 onActivated: (index) => page.skins.shape = values[index]
+            }
+        }
+
+        C.SettingsRow {
+            title: qsTr("Demo")
+            subtitle: qsTr("Your controller plays by itself, here and in OBS while no session runs: for setting up a scene without a controller.")
+            keywords: qsTr("demo preview stage obs scene play by itself controller test")
+            switchItem: demoSwitch
+            textMinimum: 150
+
+            C.Toggle {
+                id: demoSwitch
+                Accessible.name: qsTr("Demo")
+                checked: page.demo
+                onToggled: page.skins.demo = checked
+            }
+        }
+
+
+        C.SettingsRow {
+            title: qsTr("Skins")
+            subtitle: page.supporter
+                      ? qsTr("Every skin covers the PS5, the PS4 and the Xbox controller, on the one you hold. As a supporter every skin is yours, also the new ones.")
+                      : qsTr("Every skin covers the PS5, the PS4 and the Xbox controller, on the one you hold. The project's skins are 3 € each on Ko-fi, any four of your choice 9 €, and stay yours for good; or every one while you're a supporter.")
+            keywords: qsTr("controller skin look colour own everybody sees ko-fi")
+            textMinimum: 150
+
+            C.PillButton {
+                small: true
+                iconName: "key"
+                text: qsTr("Redeem a code…")
+                onClicked: page.openPage("supporter", qsTr("Redeem a code"), false)
             }
         }
 
@@ -693,16 +1023,92 @@ C.SettingsPage {
                 text: qsTr("Free colours · for everybody")
             }
 
-            Flow {
+            Text {
                 Layout.fillWidth: true
-                spacing: 12
+                Layout.topMargin: -6
+                wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
+                font.pixelSize: 11
+                color: C.Theme.textSoft
+                text: qsTr("Each controller in its own real colours, free for everybody. Pick one for each: everybody sees the one of the controller you show.")
+            }
 
-                Repeater {
-                    model: [""].concat(page.colours.map((c) => "colour:" + c))
+            // One picker for each controller, the one drawn now first
+            Repeater {
+                model: page.colourShapes
 
-                    FreeCard {
-                        required property string modelData
-                        value: modelData
+                ColumnLayout {
+                    id: colourBox
+                    required property string modelData
+                    readonly property bool follows: colourBox.modelData !== "ds" && page.ownColourOf(colourBox.modelData) === ""
+                    Layout.fillWidth: true
+                    Layout.topMargin: 6
+                    spacing: 8
+
+                    Row {
+                        spacing: 8
+
+                        Text {
+                            textFormat: Text.PlainText
+                            font.pixelSize: 12
+                            font.weight: Font.ExtraBold
+                            color: C.Theme.text
+                            text: page.controllerTitle(colourBox.modelData)
+                        }
+
+                        Text {
+                            visible: colourBox.modelData === page.shape
+                            textFormat: Text.PlainText
+                            font.pixelSize: 11
+                            font.weight: Font.Bold
+                            color: C.Theme.focus
+                            text: qsTr("drawn now")
+                        }
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        Layout.topMargin: -4
+                        wrapMode: Text.WordWrap
+                        textFormat: Text.PlainText
+                        font.pixelSize: 11
+                        color: C.Theme.textSoft
+                        text: {
+                            const shape = colourBox.modelData;
+                            if (shape === "ds")
+                                return qsTr("Fourteen colours of the PS5 controller.");
+                            const lead = shape === "ds4" ? qsTr("The PS4 controller in its five colours.") : qsTr("The Xbox controller in its four colours.");
+                            return colourBox.follows
+                                ? lead + " " + qsTr("Until you pick one, it is the one nearest to your PS5 colour: now %1.").arg(page.colourName(page.nearestOf(shape)))
+                                : lead + " " + qsTr("Your own pick.");
+                        }
+                    }
+
+                    C.TextLink {
+                        visible: !colourBox.follows && colourBox.modelData !== "ds"
+                        text: qsTr("Follow my PS5 colour instead")
+                        onClicked: {
+                            if (colourBox.modelData === "ds4")
+                                page.skins.colourDs4 = "";
+                            else
+                                page.skins.colourXb = "";
+                        }
+                    }
+
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 12
+
+                        Repeater {
+                            model: colourBox.modelData === "ds" ? [""].concat(page.colours.map((c) => "colour:" + c))
+                                                                : Shapes.shapeColours(colourBox.modelData).map((f) => "own:" + f)
+
+                            FreeCard {
+                                required property string modelData
+                                value: modelData
+                                shape: colourBox.modelData
+                            }
+                        }
                     }
                 }
             }

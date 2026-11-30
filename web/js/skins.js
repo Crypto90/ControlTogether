@@ -11,6 +11,15 @@ import { SUPPORTER_PUBLIC_KEY } from './servers.js';
 
 const KEY_MINE = 'psrpt.skins.mine';
 const KEY_SHAPE = 'psrpt.skins.shape';
+/** The PS4's and the Xbox controller's own free colour, and the PS5 colour chosen last (since 0.9.8). */
+const KEY_COLOUR_DS4 = 'psrpt.skins.colourDs4';
+const KEY_COLOUR_XB = 'psrpt.skins.colourXb';
+const KEY_COLOUR_DS = 'psrpt.skins.colourDs';
+/** The PS4's and the Xbox controller's own colours, as their pictures' folders (padshapes.js shapeColours). */
+export const OWN_COLOURS = {
+  ds4: ['PS4', 'PS4 (white)', 'PS4 (blue)', 'PS4 (red)', 'PS4 (dracula)'],
+  xb: ['Xbox', 'Xbox (white)', 'Xbox (blue)', 'Xbox (dracula)'],
+};
 export const KEY_SUPPORTER = 'psrpt.supporter';
 /** What the page kept before skins were the app's alone: cleared the first time it starts. */
 const KEYS_GONE = ['psrpt.skins.owned', 'psrpt.skins.credits', 'psrpt.skins.owner', 'psrpt.skins.file'];
@@ -93,7 +102,35 @@ export class Skins {
   setMine(value) {
     if (value && !(value.startsWith('colour:') && FREE_COLOURS.includes(value.slice(7)))) return;
     this.set(KEY_MINE, value || null);
+    if (value) this.set(KEY_COLOUR_DS, value.slice(7));
     this.changed();
+  }
+
+  /**
+   * The PS4's and the Xbox controller's own free colour (since 0.9.8, as in the app and CryptoPad):
+   * one of their folders, or "" for the nearest of the PS5 colour. Choosing one makes one's look a
+   * free colour, with the PS5 colour chosen last.
+   */
+  ownColour(shape) {
+    if (shape !== 'ds4' && shape !== 'xb') return '';
+    const v = this.get(shape === 'ds4' ? KEY_COLOUR_DS4 : KEY_COLOUR_XB, '');
+    return OWN_COLOURS[shape].includes(v) ? v : '';
+  }
+
+  setOwnColour(shape, folder) {
+    if (shape !== 'ds4' && shape !== 'xb') return;
+    const clean = OWN_COLOURS[shape].includes(folder) ? folder : '';
+    this.set(shape === 'ds4' ? KEY_COLOUR_DS4 : KEY_COLOUR_XB, clean || null);
+    if (clean && !this.mine) this.set(KEY_MINE, 'colour:' + this.colourDs);
+    this.changed();
+  }
+
+  /** The PS5 colour chosen last ("PS5" at first), also while one's look is none. */
+  get colourDs() {
+    const mine = this.mine;
+    if (mine) return mine.slice(7);
+    const kept = this.get(KEY_COLOUR_DS, '');
+    return FREE_COLOURS.includes(kept) ? kept : 'PS5';
   }
 
   /** Controller shape: "" (Automatic), "ds", "ds4" or "xb". */
@@ -134,9 +171,15 @@ export class Skins {
     this.changed();
   }
 
-  /** One's own look for a session: {kind: 0 none, 1 a free colour, colour}. Never a skin: those are the app's. */
+  /**
+   * One's own look for a session: {kind: 0 none, 1 a free colour, 3 with the PS4's or the Xbox's own
+   * (proto.js LOOK_COLOURS), colour, colourDs4, colourXb}. Never a skin: those are the app's.
+   */
   async ownLook() {
     const mine = this.mine;
-    return mine ? { kind: 1, colour: mine.slice(7) } : { kind: 0 };
+    if (!mine) return { kind: 0 };
+    const colourDs4 = this.ownColour('ds4');
+    const colourXb = this.ownColour('xb');
+    return { kind: colourDs4 || colourXb ? 3 : 1, colour: mine.slice(7), colourDs4, colourXb };
   }
 }

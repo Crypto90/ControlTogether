@@ -304,6 +304,18 @@ BackendBase {
     }
     viewerActions: ViewerActionsBase {}
     keyMouse: KeyMouseBase {}
+    // Controller skins (Settings › Controller skins): Cosmic Red on the PS5, white on the Xbox, the
+    // PS4 following; Demo plays on the stage
+    skins: SkinsBase {
+        colours: ["PS5", "PS5 (30th anniversary)", "PS5 (black)", "PS5 (chroma indigo)", "PS5 (chroma pearl)", "PS5 (chroma teal)",
+            "PS5 (cobalt blue)", "PS5 (cosmic red)", "PS5 (galactic purple)", "PS5 (gray camouflage)", "PS5 (nova pink)",
+            "PS5 (starlight blue)", "PS5 (sterling silver)", "PS5 (volcanic red)"]
+        mine: "colour:PS5 (cosmic red)"
+        colourDs: "PS5 (cosmic red)"
+        colourXb: "Xbox (white)"
+        shown: ({ kind: "colour", colour: "PS5 (cosmic red)", colourDs4: "", colourXb: "Xbox (white)" })
+        demo: true
+    }
 
     // Friends: who is around tonight, and the chats with them
     readonly property double now: Date.now()

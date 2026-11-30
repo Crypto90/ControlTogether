@@ -42,6 +42,20 @@ class LiveSkins : public QObject
 	Q_PROPERTY(QVariantList credits READ credits NOTIFY changed)
 	/** The free colours (folders of the CryptoPad pictures), "PS5" being white. */
 	Q_PROPERTY(QStringList colours READ colours CONSTANT)
+	/**
+	 * The PS4's and the Xbox controller's own free colour (since 0.9.8, as in CryptoPad): one of their
+	 * folders ("PS4 (white)", "Xbox (blue)"), or "" for the nearest of the PS5 colour. Choosing one
+	 * makes one's look a free colour (`mine`), with the PS5 colour chosen last.
+	 */
+	Q_PROPERTY(QString colourDs4 READ colourDs4 WRITE setColourDs4 NOTIFY changed)
+	Q_PROPERTY(QString colourXb READ colourXb WRITE setColourXb NOTIFY changed)
+	/** The PS5 colour chosen last ("PS5" at first), also while one's look is a skin or none. */
+	Q_PROPERTY(QString colourDs READ colourDs NOTIFY changed)
+	/**
+	 * Demo (as in CryptoPad): one's controller plays by itself, on the Controller skins page and in
+	 * OBS while no session runs, for setting up a scene without a controller. Not kept: off at start.
+	 */
+	Q_PROPERTY(bool demo READ demo WRITE setDemo NOTIFY demoChanged)
 	Q_PROPERTY(bool busy READ busy NOTIFY changed)
 	/** Why the list could not be fetched, or ""; what came of the last choice, or "". */
 	Q_PROPERTY(QString problem READ problem NOTIFY changed)
@@ -91,7 +105,14 @@ class LiveSkins : public QObject
 		 * 1 a free colour, 2 a skin), the colour, and for a skin its file (only one that is one's own
 		 * and the project's).
 		 */
-		static int OwnLook(Settings *settings, QString *colour, QByteArray *file);
+		static int OwnLook(Settings *settings, QString *colour, QByteArray *file, QString *colour_ds4 = nullptr, QString *colour_xb = nullptr);
+		QString colourDs4() const;
+		QString colourXb() const;
+		QString colourDs() const;
+		void setColourDs4(const QString &folder);
+		void setColourXb(const QString &folder);
+		bool demo() const { return demo_on; }
+		void setDemo(bool on);
 		/**
 		 * The controller kind one's chosen shape stands for (coplay::ControllerKind as int: 1 DualSense,
 		 * 2 Xbox, 4 DualShock 4), or 0 for Automatic: the kind of the controller one holds.
@@ -100,12 +121,14 @@ class LiveSkins : public QObject
 
 	signals:
 		void changed();
+		void demoChanged();
 
 	public slots:
 		/** The supporter key changed: which skins are one's own may have. */
 		void CheckSupporter();
 
 	private:
+		bool demo_on = false;
 		bool Owned(const QString &id) const;
 		QString FilePath(const QString &id, int version) const;
 		void LoadKept();

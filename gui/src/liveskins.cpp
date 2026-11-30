@@ -102,6 +102,63 @@ void LiveSkins::setMine(const QString &value)
 	if(!value.isEmpty() && !value.startsWith(QLatin1String("colour:")) && !value.startsWith(QLatin1String("skin:")))
 		return;
 	settings->SetSkinsMine(value);
+	// The PS5 colour is kept for when a PS4 or Xbox colour is chosen later
+	if(value.startsWith(QLatin1String("colour:")))
+		settings->SetValue(QStringLiteral("skins/colour_ds"), value.mid(7));
+	emit changed();
+}
+
+// The PS4's and the Xbox's own colours, as their pictures' folders (padshapes.js PAD_SHAPES)
+static const QStringList kDs4Colours = { QStringLiteral("PS4"), QStringLiteral("PS4 (white)"), QStringLiteral("PS4 (blue)"),
+	QStringLiteral("PS4 (red)"), QStringLiteral("PS4 (dracula)") };
+static const QStringList kXbColours = { QStringLiteral("Xbox"), QStringLiteral("Xbox (white)"), QStringLiteral("Xbox (blue)"),
+	QStringLiteral("Xbox (dracula)") };
+
+void LiveSkins::setDemo(bool on)
+{
+	if(on == demo_on)
+		return;
+	demo_on = on;
+	emit demoChanged();
+}
+
+QString LiveSkins::colourDs4() const
+{
+	const QString v = settings->GetValue(QStringLiteral("skins/colour_ds4")).toString();
+	return kDs4Colours.contains(v) ? v : QString();
+}
+
+QString LiveSkins::colourXb() const
+{
+	const QString v = settings->GetValue(QStringLiteral("skins/colour_xb")).toString();
+	return kXbColours.contains(v) ? v : QString();
+}
+
+QString LiveSkins::colourDs() const
+{
+	const QString mine_value = settings->GetSkinsMine();
+	if(mine_value.startsWith(QLatin1String("colour:")) && colours().contains(mine_value.mid(7)))
+		return mine_value.mid(7);
+	const QString kept = settings->GetValue(QStringLiteral("skins/colour_ds")).toString();
+	return colours().contains(kept) ? kept : QStringLiteral("PS5");
+}
+
+void LiveSkins::setColourDs4(const QString &folder)
+{
+	const QString clean = kDs4Colours.contains(folder) ? folder : QString();
+	settings->SetValue(QStringLiteral("skins/colour_ds4"), clean);
+	// Choosing a colour makes the look a free colour, as in CryptoPad
+	if(!clean.isEmpty() && !settings->GetSkinsMine().startsWith(QLatin1String("colour:")))
+		settings->SetSkinsMine(QStringLiteral("colour:") + colourDs());
+	emit changed();
+}
+
+void LiveSkins::setColourXb(const QString &folder)
+{
+	const QString clean = kXbColours.contains(folder) ? folder : QString();
+	settings->SetValue(QStringLiteral("skins/colour_xb"), clean);
+	if(!clean.isEmpty() && !settings->GetSkinsMine().startsWith(QLatin1String("colour:")))
+		settings->SetSkinsMine(QStringLiteral("colour:") + colourDs());
 	emit changed();
 }
 
@@ -130,7 +187,8 @@ QVariantMap LiveSkins::shown() const
 {
 	const QString mine_value = settings->GetSkinsMine();
 	if(mine_value.startsWith(QLatin1String("colour:")))
-		return { { QStringLiteral("kind"), QStringLiteral("colour") }, { QStringLiteral("colour"), mine_value.mid(7) } };
+		return { { QStringLiteral("kind"), QStringLiteral("colour") }, { QStringLiteral("colour"), mine_value.mid(7) },
+			{ QStringLiteral("colourDs4"), colourDs4() }, { QStringLiteral("colourXb"), colourXb() } };
 	if(mine_value.startsWith(QLatin1String("skin:")))
 	{
 		const QString id = mine_value.mid(5);
@@ -142,14 +200,23 @@ QVariantMap LiveSkins::shown() const
 	return { { QStringLiteral("kind"), QStringLiteral("none") } };
 }
 
-int LiveSkins::OwnLook(Settings *settings, QString *colour, QByteArray *file)
+int LiveSkins::OwnLook(Settings *settings, QString *colour, QByteArray *file, QString *colour_ds4, QString *colour_xb)
 {
 	const QString mine_value = settings->GetSkinsMine();
 	if(mine_value.startsWith(QLatin1String("colour:")))
 	{
 		if(colour)
 			*colour = mine_value.mid(7);
-		return 1;
+		// The PS4's and the Xbox's own (coplay::LookKind::Colours, 3), where one is chosen
+		const QString ds4 = settings->GetValue(QStringLiteral("skins/colour_ds4")).toString();
+		const QString xb = settings->GetValue(QStringLiteral("skins/colour_xb")).toString();
+		const QString own_ds4 = kDs4Colours.contains(ds4) ? ds4 : QString();
+		const QString own_xb = kXbColours.contains(xb) ? xb : QString();
+		if(colour_ds4)
+			*colour_ds4 = own_ds4;
+		if(colour_xb)
+			*colour_xb = own_xb;
+		return own_ds4.isEmpty() && own_xb.isEmpty() ? 1 : 3;
 	}
 	if(!mine_value.startsWith(QLatin1String("skin:")))
 		return 0;

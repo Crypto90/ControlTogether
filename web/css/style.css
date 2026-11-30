@@ -4724,6 +4724,109 @@ kbd {
   color: var(--heading-soft, #a9b0ff);
 }
 
+/* The stage (as the app's Controller skins page and CryptoPad): one's controller, large, on a soft
+   light with a faint grid and a shadow where it stands */
+.skin-stage {
+  position: relative;
+  height: 300px;
+  margin: 12px 14px 4px;
+  border: 1px solid #262c3a;
+  border-radius: 20px;
+  overflow: hidden;
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px) 0 0 / 28px 28px,
+    linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px) 0 0 / 28px 28px,
+    radial-gradient(70% 60% at 50% 45%, #1b2030 0%, #10131a 70%, #0c0e13 100%);
+}
+
+.skin-stage::after {
+  content: '';
+  position: absolute;
+  inset: auto 15% 6% 15%;
+  height: 22%;
+  background: radial-gradient(closest-side, rgba(0, 0, 0, 0.55), transparent);
+  filter: blur(8px);
+}
+
+.skin-stage-pad {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  z-index: 1;
+}
+
+.skin-stage-status {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 2;
+  padding: 4px 12px 4px 24px;
+  border: 1px solid #262c3a;
+  border-radius: 12px;
+  background: rgba(12, 14, 19, 0.72);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-soft, #b9b4d6);
+}
+
+.skin-stage-status::before {
+  content: '';
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: #8f8aad;
+}
+
+.skin-stage-status.held::before {
+  background: #34d399;
+}
+
+.skin-stage-status.demo::before {
+  background: #8c52ff;
+}
+
+.skin-section-note {
+  margin: 4px 14px 0;
+  font-size: 11px;
+  color: var(--text-soft, #b9b4d6);
+}
+
+.skin-controller {
+  margin: 14px 14px 0;
+  font-size: 12px;
+  font-weight: 800;
+  color: #fff;
+}
+
+.skin-drawn-now {
+  margin-left: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #00f2ff;
+}
+
+.skin-follow {
+  margin: 6px 14px 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  color: #a9b0ff;
+  cursor: pointer;
+}
+
+.skin-follow:hover,
+.skin-follow:focus-visible {
+  text-decoration: underline;
+}
+
 .skin-grid {
   display: flex;
   flex-wrap: wrap;
