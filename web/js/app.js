@@ -229,6 +229,9 @@ let lastState = null;
 let musicShared = false;
 /** What the room's music is now (proto.js readMusicNow, with `at`), from 0.9.8 hosts; null for none. */
 let musicNow = null;
+/** The host's list (proto.js readMusicList) and its name for choices; null until it is here. */
+let musicList = null;
+let musicListKey = '';
 /** Our own music to the room (ownmusic.js), where the host lets guests; made when first used. */
 let ownMusic = null;
 let ownMusicTimer = 0;
@@ -2619,7 +2622,7 @@ function updateTalking() {
 /** A picture has arrived: a player's, or the one of a link in the chat. */
 /** The room's music in the menu: what plays, its cover once it is here, the controls where the host lets us. */
 function showMusicNow() {
-  if (!musicNow || !musicNow.kind) {
+  if (!musicNow || (!musicNow.kind && !musicNow.jam)) {
     menu.setMusicNow(null, false);
     return;
   }
@@ -2640,7 +2643,29 @@ function showMusicNow() {
   }
   // Ours: ours to play, pause and skip
   const mine = ownIsPlaying();
-  menu.setMusicNow({ ...musicNow, coverUrl, djName: mine ? 'yours' : djName }, mine || (musicNow.guestsControl && !musicNow.dj));
+  // The host's list: what comes next, and choosing from it where the host lets us
+  const hostsList = musicNow.kind === P.MUSIC_FILES && !musicNow.dj && musicNow.list.valid;
+  const listKey = hostsList ? P.hashKey(musicNow.list.hash) : '';
+  if (listKey !== musicListKey) {
+    musicListKey = listKey;
+    musicList = null;
+    const data = listKey && session ? session.blob(musicNow.list) : null;
+    if (data) musicList = P.readMusicList(data);
+  }
+  const upNext = [];
+  if (musicList) {
+    for (let i = musicNow.index; i < musicList.entries.length && upNext.length < 50; i++) upNext.push({ index: i, ...musicList.entries[i] });
+  }
+  // Only Spotify's own addresses are opened from the room
+  const jam = /^https:\/\/(open\.spotify\.com|spotify\.link)\//.test(musicNow.jam || '') ? musicNow.jam : '';
+  menu.setMusicNow({ ...musicNow, coverUrl, djName: mine ? 'yours' : djName, upNext, jam,
+    mayChoose: !!musicList && musicNow.guestsControl && !musicNow.dj }, mine || (musicNow.guestsControl && !musicNow.dj));
+}
+
+/** A song of the host's list now, or next: the host does it, where it lets guests. */
+function chooseMusic(index, next) {
+  if (!session || !musicNow || !musicNow.guestsControl || musicNow.dj || !musicNow.list.valid) return;
+  session.sendMusicControl(next ? P.MUSIC_PLAY_NEXT : P.MUSIC_PLAY_INDEX, P.musicListId(musicNow.list), index);
 }
 
 /** The room's music is our own, as the host says. */
@@ -2718,6 +2743,13 @@ function pressMusic(action, positionMs = 0) {
 
 function onBlob(ref, data) {
   const key = P.hashKey(ref.hash);
+  // The host's list
+  if (musicNow && musicNow.list && musicNow.list.valid && P.hashKey(musicNow.list.hash) === key) {
+    musicList = P.readMusicList(data);
+    musicListKey = key;
+    showMusicNow();
+    return;
+  }
   // The cover of the room's music
   if (musicNow && musicNow.cover.valid && P.hashKey(musicNow.cover.hash) === key) {
     if (!blobUrls.has(key)) blobUrls.set(key, URL.createObjectURL(new Blob([data], { type: 'image/jpeg' })));
@@ -3562,6 +3594,7 @@ function start() {
       }
     },
     onMusicHear: toggleMusic,
+    onMusicChoose: chooseMusic,
     onOwnFiles: chooseOwnFiles,
     onOwnTab: async () => {
       const why = await ownMusicMade().shareTab();

@@ -1508,7 +1508,31 @@ export class StreamMenu {
     this.musicNext.setAttribute('aria-label', 'Next');
     this.musicNext.append(icon('skip', 15));
     this.musicControls.append(this.musicPrev, this.musicPlay, this.musicNext);
-    box.append(this.musicWash, head, this.musicProgress, this.musicControls);
+    // What comes next, and choosing from it where the host lets us
+    this.musicHead = head;
+    this.musicUpNext = el('div', 'mnow-next');
+    const nextHead = el('div', 'mnow-next-head');
+    this.musicNextAll = button('mnow-next-all', '', () => {
+      this.musicShowAll = !this.musicShowAll;
+      if (this.musicState) this.drawUpNext(this.musicState);
+    });
+    nextHead.append(el('span', '', 'Up next'), this.musicNextAll);
+    this.musicNextList = el('div', 'mnow-next-list');
+    this.musicUpNext.append(nextHead, this.musicNextList);
+    this.musicShowAll = false;
+    this.musicChoose = (index, next) => h.onMusicChoose(index, next);
+    // The host's Spotify Jam
+    this.musicJam = el('div', 'mnow-jam');
+    const jamDot = el('span', 'mnow-jam-dot');
+    jamDot.append(icon('music', 14));
+    const jamText = el('div', 'mnow-jam-text');
+    jamText.append(el('b', '', 'Spotify Jam'), el('span', '', 'Listen along in Spotify, on your own account'));
+    this.musicJamButton = button('mpill', '', () => {
+      if (this.musicState && this.musicState.jam) window.open(this.musicState.jam, '_blank', 'noopener');
+    });
+    this.musicJamButton.append(icon('link', 15), el('span', '', 'Join the Jam'));
+    this.musicJam.append(jamDot, jamText, this.musicJamButton);
+    box.append(this.musicWash, head, this.musicProgress, this.musicControls, this.musicUpNext, this.musicJam);
     this.musicState = null;
     this.musicCanControl = false;
     this.musicTimer = 0;
@@ -1521,7 +1545,7 @@ export class StreamMenu {
    */
   setMusicNow(m, canControl) {
     const box = this.musicNow;
-    const shown = !!m && m.kind > 0;
+    const shown = !!m && (m.kind > 0 || !!m.jam);
     box.hidden = !shown;
     this.musicState = shown ? m : null;
     this.musicCanControl = shown && !!canControl && m.kind === 2;
@@ -1556,8 +1580,44 @@ export class StreamMenu {
     this.musicControls.hidden = !this.musicCanControl;
     this.musicPlay.replaceChildren(icon(m.playing ? 'pause' : 'play', 18));
     this.musicPlay.setAttribute('aria-label', m.playing ? 'Pause' : 'Play');
+    // Only the jam: no song of the room's own
+    this.musicHead.hidden = !m.kind;
+    if (!m.kind) {
+      this.musicProgress.hidden = true;
+      this.musicControls.hidden = true;
+    }
+    this.drawUpNext(m);
+    this.musicJam.hidden = !m.jam;
     this.drawMusicTime();
     if (files && m.playing && m.durationMs) this.musicTimer = setInterval(() => this.drawMusicTime(), 250);
+  }
+
+  /** Up next: three, or all; Play next and Play now where we may choose. */
+  drawUpNext(m) {
+    const list = m.upNext || [];
+    this.musicUpNext.hidden = !list.length;
+    if (!list.length) return;
+    this.musicNextAll.hidden = list.length <= 3;
+    this.musicNextAll.textContent = this.musicShowAll ? 'Fewer' : `All ${list.length}`;
+    this.musicNextList.classList.toggle('all', this.musicShowAll);
+    const rows = (this.musicShowAll ? list : list.slice(0, 3)).map((e) => {
+      const row = el('div', 'mnow-next-row');
+      const text = el('span', 'mnow-next-title', e.title + (e.artist ? '  ·  ' + e.artist : ''));
+      row.append(el('span', 'mnow-next-no', String(e.index + 1)), text, el('span', 'mnow-next-len', e.durationMs ? musicTime(e.durationMs) : ''));
+      if (m.mayChoose) {
+        const later = button('mnow-small', '', () => this.musicChoose(e.index, true));
+        later.setAttribute('aria-label', 'Play next');
+        later.title = 'Play next';
+        later.append(icon('skip', 13));
+        const now = button('mnow-small', '', () => this.musicChoose(e.index, false));
+        now.setAttribute('aria-label', 'Play now');
+        now.title = 'Play now';
+        now.append(icon('play', 13));
+        row.append(later, now);
+      }
+      return row;
+    });
+    this.musicNextList.replaceChildren(...rows);
   }
 
   /** Where the track is: counted on from what the host said while it plays. */

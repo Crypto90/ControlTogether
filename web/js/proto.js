@@ -186,9 +186,32 @@ export function readMusicNow(payload) {
   m.guestsPlay = (flags & 2) !== 0;
   // Whose music it is: a guest's slot, 0 the host's
   m.dj = r.remaining > 0 ? r.u8() : 0;
+  // The host's list (a blob) and its Spotify Jam
+  m.list = r.remaining >= 10 ? readBlobRef(r) : { hash: new Uint8Array(8), size: 0, valid: false };
+  m.jam = r.remaining > 0 ? r.str8() : '';
+  if (!r.ok) return null;
   // A kind of a newer host: as nothing
   if (m.kind > MUSIC_FILES) m.kind = MUSIC_NONE;
   return m;
+}
+
+/** A song of the host's list now, or after the one that plays (musicControlFrame's action). */
+export const MUSIC_PLAY_INDEX = 6;
+export const MUSIC_PLAY_NEXT = 7;
+
+/** The host's list (coplay WriteMusicList): {total, entries: [{title, artist, durationMs}]}, or null. */
+export function readMusicList(bytes) {
+  const r = new Reader(bytes);
+  const total = r.u16();
+  const n = r.u16();
+  const entries = [];
+  for (let i = 0; i < n && r.ok; i++) entries.push({ title: r.str8(), artist: r.str8(), durationMs: r.u32() });
+  return r.ok ? { total, entries } : null;
+}
+
+/** The name a choice from a list gives it: its first four hash bytes. */
+export function musicListId(ref) {
+  return ((ref.hash[0] << 24) | (ref.hash[1] << 16) | (ref.hash[2] << 8) | ref.hash[3]) >>> 0;
 }
 
 /** A press of the room's music's controls: u32 seq, u8 action, u32 track, u32 position. */

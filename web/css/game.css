@@ -1343,6 +1343,118 @@
   display: none;
 }
 
+/* Up next and the host's Spotify Jam, on the card of what plays */
+.mnow-next[hidden],
+.mnow-jam[hidden],
+.mnow-head[hidden],
+.mnow-next-all[hidden] {
+  display: none;
+}
+.mnow-next {
+  margin-top: 10px;
+}
+.mnow-next-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+  color: var(--heading-soft);
+}
+.mnow-next-all {
+  border: 0;
+  background: none;
+  color: var(--focus, #00f2ff);
+  font: inherit;
+  font-size: 12px;
+  letter-spacing: 0;
+  text-transform: none;
+  cursor: pointer;
+}
+.mnow-next-list.all {
+  max-height: 230px;
+  overflow-y: auto;
+}
+.mnow-next-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 4px 0 6px;
+  border-radius: 9px;
+}
+.mnow-next-row:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+.mnow-next-no {
+  width: 18px;
+  text-align: right;
+  font-size: 11px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+.mnow-next-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mnow-next-len {
+  font-size: 11px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+.mnow-next-row .mnow-small {
+  width: 28px;
+  height: 28px;
+  display: none;
+}
+.mnow-next-row:hover .mnow-small,
+.mnow-next-row:focus-within .mnow-small {
+  display: grid;
+}
+.mnow-next-row:hover .mnow-next-len {
+  display: none;
+}
+.mnow-jam {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+.mnow-jam-dot {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #1ed760;
+  color: #0c0a1d;
+}
+.mnow-jam-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.mnow-jam-text b {
+  font-size: 13px;
+  color: var(--text);
+}
+.mnow-jam-text span {
+  font-size: 11px;
+  color: var(--text-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* What the room's music is now (menu.js setMusicNow), as the app's NowPlaying.qml */
 .mnow {
   position: relative;

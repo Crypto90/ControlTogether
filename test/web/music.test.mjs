@@ -608,3 +608,34 @@ test("a guest's own music, as the host reads it", async () => {
   assert.deepEqual(Array.from(P.musicUpFrame(258, Uint8Array.of(7, 8))), [P.PT.MusicUp, 0, 0, 1, 2, 7, 8]);
   assert.equal(titleOf('03 - Midnight_City.mp3'), '03 - Midnight City');
 });
+
+test("the host's list and its Spotify Jam", () => {
+  const enc = new TextEncoder();
+  const parts = [Uint8Array.of(0, 3, 0, 2)];
+  for (const [t, a, d] of [['One', 'A', 1000], ['Two', 'B', 70000]]) {
+    const tb = enc.encode(t), ab = enc.encode(a);
+    parts.push(Uint8Array.of(tb.length), tb, Uint8Array.of(ab.length), ab, Uint8Array.of(d >>> 24, (d >>> 16) & 255, (d >>> 8) & 255, d & 255));
+  }
+  const bytes = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) { bytes.set(p, at); at += p.length; }
+  const list = P.readMusicList(bytes);
+  assert.equal(list.total, 3);
+  assert.deepEqual(list.entries, [{ title: 'One', artist: 'A', durationMs: 1000 }, { title: 'Two', artist: 'B', durationMs: 70000 }]);
+  assert.equal(P.readMusicList(bytes.subarray(0, 9)), null);
+  assert.equal(P.musicListId({ hash: Uint8Array.of(1, 2, 3, 4, 5, 6, 7, 8) }), 0x01020304);
+  // In MusicNow: after whose it is
+  const now = musicNowBytes({ guestsControl: true, dj: 0 });
+  const jam = enc.encode('https://spotify.link/xyz');
+  const full = new Uint8Array(now.length + 10 + 1 + jam.length);
+  full.set(now);
+  full.set(Uint8Array.of(9, 9, 9, 9, 9, 9, 9, 9, 0, 50), now.length);
+  full[now.length + 10] = jam.length;
+  full.set(jam, now.length + 11);
+  const m = P.readMusicNow(full);
+  assert.equal(m.list.valid, true);
+  assert.equal(m.list.size, 50);
+  assert.equal(m.jam, 'https://spotify.link/xyz');
+  assert.equal(P.readMusicNow(now).list.valid, false);
+  assert.equal(P.readMusicNow(now).jam, '');
+});

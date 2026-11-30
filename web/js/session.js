@@ -735,6 +735,7 @@ export class Session {
         const m = P.readMusicNow(payload);
         if (!m) break;
         if (m.cover.valid) this.wantBlob(m.cover);
+        if (m.list.valid) this.wantBlob(m.list);
         if (this.h.onMusicNow) this.h.onMusicNow(m);
         break;
       }
