@@ -2394,9 +2394,15 @@ void StreamSession::CoPlayOnSharingStarted()
 			const QString invite = GetCoPlayInviteLan().isEmpty() ? GetCoPlayInvite() : GetCoPlayInviteLan();
 			if(!path.isEmpty() && !invite.isEmpty())
 			{
+				// The LAN invite first (as before); then the one through the meeting point and the
+				// link for browsers, each on a line of its own after a word
 				QFile file(path);
 				if(file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+				{
 					file.write(invite.toUtf8() + '\n');
+					file.write("app " + GetCoPlayInvite().toUtf8() + '\n');
+					file.write("web " + GetCoPlayInviteWeb().toUtf8() + '\n');
+				}
 			}
 			const QString music = qEnvironmentVariable("PSRPT_TEST_SHARE_MUSIC");
 			if(!music.isEmpty() && !GetCoPlayMusicShared())

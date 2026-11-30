@@ -1078,9 +1078,11 @@ struct EncoderChoice
 const EncoderChoice kEncoders[] = {
 #if defined(_WIN32)
 	{ "h264_nvenc", true, AV_PIX_FMT_NV12, "preset=p1:tune=ull:rc=cbr:zerolatency=1:delay=0:forced-idr=1" },
-	{ "h264_amf", true, AV_PIX_FMT_NV12, "usage=ultralowlatency:rc=cbr:quality=speed" },
+	// forced_idr: a key frame asked for (a guest joins, a picture was lost) is a real start (IDR
+	// with SPS and PPS); without it AMD's encoder made a plain I frame and later guests got nothing
+	{ "h264_amf", true, AV_PIX_FMT_NV12, "usage=ultralowlatency:rc=cbr:quality=speed:forced_idr=1" },
 	{ "h264_nvenc", false, AV_PIX_FMT_NV12, "preset=p1:tune=ull:rc=cbr:zerolatency=1:delay=0:forced-idr=1" },
-	{ "h264_amf", false, AV_PIX_FMT_NV12, "usage=ultralowlatency:rc=cbr:quality=speed" },
+	{ "h264_amf", false, AV_PIX_FMT_NV12, "usage=ultralowlatency:rc=cbr:quality=speed:forced_idr=1" },
 	{ "h264_mf", false, AV_PIX_FMT_NV12, "hw_encoding=1:rate_control=cbr:scenario=display_remoting" },
 	// Windows' own encoder in software
 	{ "h264_mf", false, AV_PIX_FMT_NV12, "rate_control=cbr:scenario=display_remoting" },

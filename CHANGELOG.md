@@ -15,6 +15,7 @@ The section of a version becomes the "What's new" part of its release notes
 - **Your own computer is not in its list of game computers** when it shares itself as one.
 - **Game Mode closed while it is shared:** the sharing lets go at once, instead of holding on to a picture that is gone.
 - **The app closes when the system asks it to.** On Linux, stopping it (a service, logging out, switching modes) waited 90 seconds until the system killed it.
+- **Friends see your computer's game on Windows with an AMD graphics card.** Sharing a game on your PC (or a Windows game computer) with AMD's video encoder, a friend who joined after the first second got the sound but no picture: AMD's encoder answered the request for a fresh start with a frame a newcomer cannot begin with. It now starts afresh as NVIDIA's and Intel's do.
 - **No message about OpenGL at every start on a computer without Vulkan.** Where Vulkan is missing altogether (no driver, an old graphics chip, a virtual machine), the app said in a message box at every start that it draws with OpenGL. Now it just does. The message stays where it tells you something: after a stream ended because Vulkan failed, and after a crash while starting Vulkan.
 
 ## 0.9.6
