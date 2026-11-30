@@ -269,6 +269,33 @@ struct Stream::Impl
 		return done;
 	}
 
+	bool Seek(int64_t ms)
+	{
+		if(!fmt || !codec || stream < 0)
+			return false;
+		const AVRational tb = fmt->streams[stream]->time_base;
+		const int64_t ts = av_rescale_q(std::max<int64_t>(0, ms), AVRational{ 1, 1000 }, tb);
+		if(avformat_seek_file(fmt, stream, INT64_MIN, ts, ts, 0) < 0 && av_seek_frame(fmt, stream, ts, AVSEEK_FLAG_BACKWARD) < 0)
+			return false;
+		avcodec_flush_buffers(codec);
+		draining = false;
+		ended = false;
+		pending.clear();
+		pending_at = 0;
+		phase = 0.0;
+		have_last = false;
+		return true;
+	}
+
+	int64_t DurationMs() const
+	{
+		if(!fmt)
+			return 0;
+		if(stream >= 0 && fmt->streams[stream]->duration > 0)
+			return av_rescale_q(fmt->streams[stream]->duration, fmt->streams[stream]->time_base, AVRational{ 1, 1000 });
+		return fmt->duration > 0 ? fmt->duration / (AV_TIME_BASE / 1000) : 0;
+	}
+
 	bool Rewind()
 	{
 		if(!fmt || !codec)
@@ -311,6 +338,80 @@ size_t Stream::Read(int16_t *out, size_t frames)
 bool Stream::Rewind()
 {
 	return d->Rewind();
+}
+
+bool Stream::Seek(int64_t ms)
+{
+	return d->Seek(ms);
+}
+
+int64_t Stream::DurationMs() const
+{
+	return d->DurationMs();
+}
+
+namespace {
+
+/** A tag of the file, or of its sound (Ogg keeps them there). */
+QString Tag(const AVFormatContext *fmt, int stream, const char *key)
+{
+	const AVDictionaryEntry *e = av_dict_get(fmt->metadata, key, nullptr, 0);
+	if(!e && stream >= 0)
+		e = av_dict_get(fmt->streams[stream]->metadata, key, nullptr, 0);
+	return e && e->value ? QString::fromUtf8(e->value).simplified() : QString();
+}
+
+/** "3/12" or "3": 3. */
+int Number(const QString &text)
+{
+	bool ok = false;
+	const int n = text.section(QLatin1Char('/'), 0, 0).trimmed().toInt(&ok);
+	return ok && n > 0 ? n : 0;
+}
+
+} // namespace
+
+bool ReadTags(const QString &path, Tags *out)
+{
+	*out = Tags();
+	AVFormatContext *fmt = nullptr;
+	const QByteArray name = path.toUtf8();
+	if(avformat_open_input(&fmt, name.constData(), nullptr, nullptr) < 0)
+		return false;
+	// The sound's stream and its length; the cover is a stream of its own ("attached picture")
+	if(avformat_find_stream_info(fmt, nullptr) < 0)
+	{
+		avformat_close_input(&fmt);
+		return false;
+	}
+	const int stream = av_find_best_stream(fmt, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
+	if(stream < 0)
+	{
+		avformat_close_input(&fmt);
+		return false;
+	}
+	out->title = Tag(fmt, stream, "title");
+	out->artist = Tag(fmt, stream, "artist");
+	if(out->artist.isEmpty())
+		out->artist = Tag(fmt, stream, "album_artist");
+	out->album = Tag(fmt, stream, "album");
+	out->track = Number(Tag(fmt, stream, "track"));
+	out->disc = Number(Tag(fmt, stream, "disc"));
+	if(fmt->streams[stream]->duration > 0)
+		out->duration_ms = av_rescale_q(fmt->streams[stream]->duration, fmt->streams[stream]->time_base, AVRational{ 1, 1000 });
+	else if(fmt->duration > 0)
+		out->duration_ms = fmt->duration / (AV_TIME_BASE / 1000);
+	for(unsigned i = 0; i < fmt->nb_streams; i++)
+	{
+		const AVStream *st = fmt->streams[i];
+		if((st->disposition & AV_DISPOSITION_ATTACHED_PIC) && st->attached_pic.size > 0)
+		{
+			out->cover = QByteArray(reinterpret_cast<const char *>(st->attached_pic.data), st->attached_pic.size);
+			break;
+		}
+	}
+	avformat_close_input(&fmt);
+	return true;
 }
 
 bool DecodeAll(const QByteArray &file, Pcm *out, QString *error)

@@ -78,6 +78,8 @@ echo "== Opening the ports on the router (the parts without a router)"
 build_appimage/gui/coplayupnp-test
 echo "== Room codes"
 build_appimage/gui/roomcode-test
+echo "== The room's music player"
+QT_QPA_PLATFORM=offscreen build_appimage/gui/musicfiles-test
 
 mkdir -p dist
 OUT="dist/ControlTogether-${VERSION}-linux-${ARCH}.AppImage"

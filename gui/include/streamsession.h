@@ -410,6 +410,22 @@ class StreamSession : public QObject
 	Q_PROPERTY(QString coplayMusicTitle READ GetCoPlayMusicTitle NOTIFY CoPlayMusicChanged)
 	/** Hosting: why a program's sound cannot be shared here, or empty. */
 	Q_PROPERTY(QString coplayMusicUnsupported READ GetCoPlayMusicUnsupported CONSTANT)
+	/**
+	 * What the room's music is now, for the host and the guests alike (coplay::MusicNow): kind (0
+	 * none, 1 a program's sound, 2 the host's music files), playing, title, artist, album, cover
+	 * ("image://musiccover/…" or empty), positionMs and at (Date.now() when it was there: it counts
+	 * on while playing), durationMs, index (from 1) and count.
+	 */
+	Q_PROPERTY(QVariantMap coplayMusicNow READ GetCoPlayMusicNow NOTIFY CoPlayMusicChanged)
+	/** Hosting: the music player's list (roommusicfiles.h): title, artist, album, durationMs, cover. */
+	Q_PROPERTY(QVariantList coplayMusicTracks READ GetCoPlayMusicTracks NOTIFY CoPlayMusicListChanged)
+	/** Hosting: the entry of the list that plays or is paused, -1 for none. */
+	Q_PROPERTY(int coplayMusicCurrent READ GetCoPlayMusicCurrent NOTIFY CoPlayMusicChanged)
+	Q_PROPERTY(bool coplayMusicShuffle READ GetCoPlayMusicShuffle NOTIFY CoPlayMusicChanged)
+	/** 0 off, 1 the whole list, 2 this track. */
+	Q_PROPERTY(int coplayMusicRepeat READ GetCoPlayMusicRepeat NOTIFY CoPlayMusicChanged)
+	/** Hosting: our own music files are the room's music (playing or paused). */
+	Q_PROPERTY(bool coplayMusicFiles READ GetCoPlayMusicFiles NOTIFY CoPlayMusicChanged)
 	Q_PROPERTY(bool coplayCameraOn READ GetCoPlayCameraOn WRITE SetCoPlayCameraOn NOTIFY CoPlayMediaChanged)
 	Q_PROPERTY(bool coplayCameraSupported READ GetCoPlayCameraSupported CONSTANT)
 	Q_PROPERTY(QVariantMap coplayTalking READ GetCoPlayTalking NOTIFY CoPlayTalkingChanged)
@@ -844,6 +860,12 @@ class StreamSession : public QObject
 		void CoPlayMediaTick();
 		/** As a guest: the music player and the want follow the host's music and our settings. */
 		void CoPlaySyncMusic();
+		/** Hosting: the music player, made when sharing starts, with the list kept from before. */
+		void CoPlayMakeMusicFiles();
+		/** Hosting: our files become the room's music (instead of a program's sound). */
+		void CoPlayUseMusicFiles();
+		/** Hosting: tells the room what plays now (coplay::MusicNow) and plays our own files here too. */
+		void CoPlayUpdateMusicNow();
 		int CoPlayOwnSlot() const;
 		void SendControllerState(ChiakiControllerState *state);
 		static bool CoPlayVideoSampleCb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool frame_recovered, void *user);
@@ -1107,6 +1129,29 @@ class StreamSession : public QObject
 		bool GetCoPlayMusicShared() const;
 		QString GetCoPlayMusicTitle() const;
 		QString GetCoPlayMusicUnsupported() const;
+		// Hosting: our own music files as the room's music (roommusicfiles.h)
+		/** Asks for music files (or a folder) and adds them; with nothing playing, the first starts. */
+		Q_INVOKABLE void coplayMusicChooseFiles();
+		Q_INVOKABLE void coplayMusicChooseFolder();
+		/** Files and folders dropped on the player (file:// addresses). */
+		Q_INVOKABLE void coplayMusicAdd(const QVariantList &urls);
+		Q_INVOKABLE void coplayMusicPlay(int index);
+		/** Pause, or play (the list's first track with nothing chosen yet). */
+		Q_INVOKABLE void coplayMusicToggle();
+		Q_INVOKABLE void coplayMusicNext();
+		Q_INVOKABLE void coplayMusicPrevious();
+		Q_INVOKABLE void coplayMusicSeek(double ms);
+		Q_INVOKABLE void coplayMusicRemove(int index);
+		Q_INVOKABLE void coplayMusicMove(int from, int to);
+		Q_INVOKABLE void coplayMusicClear();
+		Q_INVOKABLE void coplayMusicSetShuffle(bool on);
+		Q_INVOKABLE void coplayMusicSetRepeat(int mode);
+		QVariantMap GetCoPlayMusicNow() const;
+		QVariantList GetCoPlayMusicTracks() const;
+		int GetCoPlayMusicCurrent() const;
+		bool GetCoPlayMusicShuffle() const;
+		int GetCoPlayMusicRepeat() const;
+		bool GetCoPlayMusicFiles() const;
 		/** The settings of the room's music changed (QmlSettings::coplayMusicChanged). */
 		void CoPlaySetMusicSettings(int volume, bool muted, bool duck, bool in_streams);
 		/** Host only: stops passing a guest's microphone on to everybody. */
@@ -1192,6 +1237,7 @@ class StreamSession : public QObject
 		void GameComputerNotPaired(const QString &id);
 		void CoPlayMediaChanged();
 		void CoPlayMusicChanged();
+		void CoPlayMusicListChanged();
 		void CoPlayTalkingChanged();
 		void CoPlayCamChanged();
 		void CoPlayReconnectingChanged();

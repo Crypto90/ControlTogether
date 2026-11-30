@@ -49,11 +49,12 @@ FFMPEG_LIVE_FLAGS=(
     --enable-protocol=file
 )
 # Sounds (gui/src/sounddecoder.cpp): the app's own alert sounds and scene music are FLAC;
-# players may pick their own music as MP3, Ogg (Vorbis, Opus), FLAC or WAV
+# players may pick their own music as MP3, Ogg (Vorbis, Opus), FLAC, WAV or AAC/M4A (scene music,
+# the room's music player)
 FFMPEG_LIVE_FLAGS+=(
-    --enable-decoder=flac,mp3float,mp3,vorbis,opus,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_u8
-    --enable-demuxer=flac,mp3,ogg,wav
-    --enable-parser=flac,mpegaudio,opus,vorbis
+    --enable-decoder=flac,mp3float,mp3,vorbis,opus,aac,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_u8
+    --enable-demuxer=flac,mp3,ogg,wav,mov,aac
+    --enable-parser=flac,mpegaudio,opus,vorbis,aac
 )
 # Cisco's OpenH264 for computers without a hardware encoder, where the system has it
 if pkg-config --exists openh264

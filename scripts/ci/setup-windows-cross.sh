@@ -167,8 +167,8 @@ if [ ! -f "$ROOT/ffmpeg/lib/pkgconfig/libavfilter.pc" ]; then
 			--enable-muxer=flv --enable-schannel \
 			--enable-protocol=rtmp --enable-protocol=rtmps --enable-protocol=tcp \
 			--enable-protocol=tls --enable-protocol=file \
-			--enable-decoder=flac,mp3float,mp3,vorbis,opus,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_u8 \
-			--enable-demuxer=flac,mp3,ogg,wav --enable-parser=flac,mpegaudio,opus,vorbis \
+			--enable-decoder=flac,mp3float,mp3,vorbis,opus,aac,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_u8 \
+			--enable-demuxer=flac,mp3,ogg,wav,mov,aac --enable-parser=flac,mpegaudio,opus,vorbis,aac \
 			--enable-avfilter --enable-filter=buffer,buffersink,gfxcapture,ddagrab,scale_d3d11,hwdownload,format
 		grep -qE '^#define CONFIG_GFXCAPTURE_FILTER 1' config_components.h \
 			|| { echo "error: FFmpeg was configured without the gfxcapture filter" >&2; exit 1; }

@@ -87,6 +87,8 @@ set(SOURCE_FILES
 	src/voicechat.cpp
 	include/roommusic.h
 	src/roommusic.cpp
+	include/roommusicfiles.h
+	src/roommusicfiles.cpp
 	include/devicecheck.h
 	src/devicecheck.cpp
 	include/gamecomputersetup.h
@@ -498,6 +500,11 @@ if(COPLAY_ENABLE_TESTS)
 	add_executable(supporterlinks-test "${CMAKE_SOURCE_DIR}/test/supporterlinks.cpp" include/supporterlinks.h src/supporterlinks.cpp)
 	target_include_directories(supporterlinks-test PRIVATE include $<TARGET_PROPERTY:chiaki-lib,INTERFACE_INCLUDE_DIRECTORIES>)
 	target_link_libraries(supporterlinks-test coplay Qt::Core Qt::Network)
+	# The room's music player (test/roommusicfiles.cpp): a folder, its tags and cover, playing, the next track, shuffle
+	add_executable(musicfiles-test "${CMAKE_SOURCE_DIR}/test/roommusicfiles.cpp" include/roommusicfiles.h src/roommusicfiles.cpp
+		include/sounddecoder.h src/sounddecoder.cpp)
+	target_include_directories(musicfiles-test PRIVATE include)
+	target_link_libraries(musicfiles-test psrpt-pc FFMPEG::avformat Qt::Core Qt::Gui Qt::Quick Qt::Concurrent)
 	# Room codes (test/coplayroomcode.cpp): a host's code kept, looked up and taken back, against a stand-in list
 	add_executable(roomcode-test "${CMAKE_SOURCE_DIR}/test/coplayroomcode.cpp" include/coplayrooms.h src/coplayrooms.cpp
 		include/supporterlinks.h src/supporterlinks.cpp)

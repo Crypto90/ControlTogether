@@ -533,6 +533,13 @@ class Settings : public QObject
 		void SetCoPlayGuestsSwitchModes(bool on)	{ settings.setValue("coplay/guests_switch_modes", on); }
 		void SetCoPlayMusicDuck(bool on)		{ settings.setValue("coplay/music_duck", on); }
 		/** Hosting: the music we share may go into live streams, ours and the players'. Off: most music may not be streamed. */
+		/** The host's own music (roommusicfiles.h): the player's list, and how it plays. */
+		QStringList GetCoPlayMusicList() const	{ return settings.value("coplay/music_list").toStringList(); }
+		void SetCoPlayMusicList(const QStringList &paths)	{ settings.setValue("coplay/music_list", paths); }
+		bool GetCoPlayMusicShuffle() const		{ return settings.value("coplay/music_shuffle", false).toBool(); }
+		void SetCoPlayMusicShuffle(bool on)		{ settings.setValue("coplay/music_shuffle", on); }
+		int GetCoPlayMusicRepeat() const		{ return settings.value("coplay/music_repeat", 1).toInt(); }
+		void SetCoPlayMusicRepeat(int mode)		{ settings.setValue("coplay/music_repeat", mode); }
 		bool GetCoPlayMusicInStreams() const	{ return settings.value("coplay/music_in_streams", false).toBool(); }
 		void SetCoPlayMusicInStreams(bool on)	{ settings.setValue("coplay/music_in_streams", on); }
 		/** Name of the webcam; empty = the system's default camera. */
