@@ -6,6 +6,29 @@ voice chat, so every player sets its volume for themselves, switches it off, and
 while somebody else talks. It works with a console as the game, with this computer as the game,
 and in a room for talking only.
 
+## Your own music (from 0.9.8)
+
+**Music… → Your own music…** in the room panel (or **Your music** on the card of what plays)
+opens the music player beside the game picture: the track that plays, big, on a wash of its
+cover's colours, the bar to move along it, shuffle, previous, play and pause, next and repeat
+(off, the whole list, this song), and the list. **Add** takes songs or a whole folder (in the
+order of its albums, numbers as numbers), and files dropped on the window go in too: MP3,
+FLAC, M4A/AAC, Ogg (Vorbis, Opus) and WAV, with their covers (in the file, or a cover.jpg or
+folder.jpg next to it). A song's **⋯** (or a right click) has **Play now**, **Play next** and
+**Take out of the list**. The list and how it plays stay for the next session.
+
+Everybody in the room sees what plays on a card in their room panel, in the app and in a web
+browser: the cover, title, artist and album, how far it is, and level bars that dance while it
+plays. The host hears it too, at their own Music volume.
+
+- **Guests control the music** (in **Music…**, off at first): friends get play, pause, previous,
+  next and the bar on their card too. Their presses go to the host's app, which does them (each
+  press once; two friends pressing Next at once skip one song).
+- **Guests play music to the room** (in **Music…**, off at first): friends get **Music…** too,
+  with their own player and a program's sound, in the app. Theirs goes to the host's app and on
+  to everybody; the last who starts plays, the card says whose ("Now playing · Mia"), and the
+  host can take over by playing their own. Switched off, a friend's music stops at once.
+
 ## For the host
 
 The room panel (Play Together, in the stream menu) has **Music…** next to Voice & webcam and
@@ -63,6 +86,27 @@ level of the game sound.
 - **The page** ([web/js/audio.js](../web/js/audio.js)): a WebCodecs decoder into the page's own
   mixer, as for the game sound and the voices.
 
+## How your own music works (from 0.9.8)
+
+- **The player** ([gui/src/roommusicfiles.cpp](../gui/src/roommusicfiles.cpp)): `RoomMusicFiles`
+  reads the current file 20 ms at a time on a thread of its own (FFmpeg, `sounddecoder.cpp`),
+  encodes it as the room's music (Opus, 128 kbit/s) and hands it to the room as a shared
+  program's sound is; the host's own app hears it through `RoomMusicPlayer` as the guests do.
+  Tags and covers are read in the background; a cover goes to the room as a square JPEG of at
+  most 320×320 and 48 KB.
+- **What plays** (`PacketType::MusicNow`, 0x2E, host to everybody): kind (a program's sound or
+  files), playing, a number for each track started, position and length, title, artist, album,
+  the cover as a blob, its place in the list, whether guests may control it and play their own,
+  and whose it is. Every two seconds while there is music and at each change; the others count
+  the position on while it plays.
+- **Guests' presses** (`MusicControlUp`, 0x32): play, pause, next, previous, seek, with the
+  track they were pressed on; sent three times, acted on once.
+- **Guests' music** (`MusicNowUp` 0x34, `MusicUp` 0x33): what theirs is and its Opus frames;
+  the host takes the last who started, passes its frames on to everybody else who listens, and
+  asks it for its cover. Older apps, pages and relays ignore or pass on all four.
+- A guest in a web browser sees what plays and controls it where the host lets guests; playing
+  their own music to the room is in the app only for now.
+
 ## Trying it out
 
 - `coplay-sim host … --music` shares a made-up tune (an arpeggio wandering between left and
@@ -73,5 +117,9 @@ level of the game sound.
 - `PSRPT_TEST_SHARE_MUSIC=<name>` shares the first program whose name or title contains it as
   soon as the app hosts, and `PSRPT_TEST_INVITE_FILE=<file>` writes the host's invite into a
   file: for trying hosting without anybody at the window.
-- `coplay-tests` has `net_music_only_to_guests_that_want_it`; the page's tests are in
-  `test/web/music.test.mjs`.
+- `coplay-tests` has `net_music_only_to_guests_that_want_it`, `music_now_round_trip`,
+  `net_music_now_to_every_guest_with_its_cover` (with the guests' presses) and
+  `net_guests_play_music_to_the_room`; `musicfiles-test` plays a folder of WAV files it writes
+  itself (order, tags, the folder's cover, the next track, pause, seek, repeat, shuffle); the
+  page's tests are in `test/web/music.test.mjs`. The README pictures `stream-menu` and
+  `stream-music` show the card and the player (`scripts/appshot`, covers in `data/covers`).
