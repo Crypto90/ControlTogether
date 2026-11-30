@@ -201,6 +201,21 @@ choice. The game computer's sound is yours as well as your friends'.
 
 One app plays on a game computer at a time. While it is busy its card says who plays.
 
+### Waking it from the app
+
+A game computer that sleeps can be woken from the app, as a PS5 in rest mode: its search answers
+list the network adapters that wake it from sleep with a magic packet, and the app keeps them
+with the pairing. Not found and with such an adapter, its card says **Asleep**, and **Wake up &
+play** sends the packet (to every network the app's computer is on and to the address it had)
+and connects as soon as it answers, for up to a minute and a half, with a Waking screen.
+
+On Linux and SteamOS, `controltogether-host wake` lists the adapters and whether they wake it;
+`controltogether-host wake on` switches it on for the connected ones. Over Wi-Fi it needs a
+chip and driver with WoWLAN (`iw phy`), over a cable the adapter's Wake-on-LAN. It wakes from
+sleep, not from being switched off (some computers do over a cable, if their firmware is set
+for it), and only on the same network: from the internet, something on that network has to
+send the packet. Windows and Mac game computers do not say how they wake yet.
+
 ### Game Mode and Desktop Mode (SteamOS)
 
 A Steam Deck, a Steam Machine or another computer with SteamOS (and systems like it with
@@ -266,6 +281,7 @@ only, it does not matter: every connected controller plays player 1 in most of t
 | `controltogether-host update` | looks for a newer version now and puts it in place (its own AppImage only); the service starts anew as it once nobody plays |
 | `controltogether-host targets` | the windows and screens it can share |
 | `controltogether-host controllers` | sets up what the players' controllers need, with the system's permission: the controller driver that comes with the app on Windows, the uinput rule through pkexec on Linux |
+| `controltogether-host wake [on\|off]` | which network adapters wake it from sleep (Wi-Fi's WoWLAN, a cable's Wake-on-LAN); `on` lets them, through NetworkManager (the system may ask for permission), `off` puts back what the system had |
 | `controltogether-host run [--verbose]` | the service itself in this window (what install starts); `--verbose` logs what each player presses |
 
 From the app's AppImage, every command is `ControlTogether-….AppImage controltogether-host COMMAND`;
