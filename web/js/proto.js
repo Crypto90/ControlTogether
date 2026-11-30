@@ -56,8 +56,12 @@ export const PT = {
    * one Opus frame, stereo, 48 kHz, 20 ms. Only to guests that ask for it (WANT_MUSIC).
    */
   Music: 0x2d,
+  /** What the room's music is now (readMusicNow): to everybody, every two seconds and at each change. From 0.9.8. */
+  MusicNow: 0x2e,
   Nack: 0x30,
   KeyframeRequest: 0x31,
+  /** A press of the room's music's controls (musicControlFrame), where the host lets guests. From 0.9.8. */
+  MusicControlUp: 0x32,
   Bye: 0x40,
   BlobRequest: 0x41,
   BlobChunk: 0x42,
@@ -140,6 +144,54 @@ const GC_MODE = [0, 0, 0, 0, 1, 2, 2, 0];
 export function gcModesOf(flags) {
   const bits = (flags >> 5) & 7;
   return { gcSwitching: GC_SWITCHING[bits], gcMode: GC_MODE[bits] };
+}
+
+/** What MusicNow says plays: nothing, a program's sound on the host's computer, the host's own files. */
+export const MUSIC_NONE = 0;
+export const MUSIC_PROGRAM = 1;
+export const MUSIC_FILES = 2;
+/** What a guest presses (musicControlFrame). */
+export const MUSIC_PLAY = 1;
+export const MUSIC_PAUSE = 2;
+export const MUSIC_NEXT = 3;
+export const MUSIC_PREVIOUS = 4;
+export const MUSIC_SEEK = 5;
+
+/**
+ * What the room's music is now (coplay::MusicNow): {kind, playing, track, positionMs, durationMs,
+ * title, artist, album, cover (a blob reference), index, count, guestsControl}, or null.
+ */
+export function readMusicNow(payload) {
+  const r = new Reader(payload);
+  const m = {
+    kind: r.u8(),
+    playing: (r.u8() & 1) !== 0,
+    track: r.u32(),
+    positionMs: r.u32(),
+    durationMs: r.u32(),
+    title: r.str8(),
+    artist: r.str8(),
+    album: r.str8(),
+    cover: readBlobRef(r),
+    index: r.u16(),
+    count: r.u16(),
+  };
+  if (!r.ok) return null;
+  m.guestsControl = r.remaining > 0 && (r.u8() & 1) !== 0;
+  // A kind of a newer host: as nothing
+  if (m.kind > MUSIC_FILES) m.kind = MUSIC_NONE;
+  return m;
+}
+
+/** A press of the room's music's controls: u32 seq, u8 action, u32 track, u32 position. */
+export function musicControlFrame(seq, action, track, positionMs = 0) {
+  const w = new Writer(14);
+  w.u8(PT.MusicControlUp);
+  w.u32(seq >>> 0);
+  w.u8(action);
+  w.u32(track >>> 0);
+  w.u32(Math.max(0, Math.round(positionMs)) >>> 0);
+  return w.done();
 }
 
 /** Asks the host to wake its sleeping console. */

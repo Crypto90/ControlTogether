@@ -62,6 +62,14 @@ function appendMessage(parent, text, names) {
 
 /** What this browser sends of its webcam, by the index the page keeps. */
 
+/** "1:24", "1:02:05" */
+function musicTime(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+  const two = (n) => (n < 10 ? '0' : '') + n;
+  return h > 0 ? `${h}:${two(m)}:${two(r)}` : `${m}:${two(r)}`;
+}
+
 /**
  * The app's line icons (gui/res/ui), as stroke width and drawing; the last few
  * are drawn the same way for what only the page has.
@@ -95,6 +103,9 @@ const ICONS = {
   moon: [2, '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>'],
   info: [2, '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/>'],
   play: [0, '<path d="M7 4.5v15l12-7.5z" fill="currentColor"/>'],
+  pause: [0, '<rect x="6" y="4.5" width="4.2" height="15" rx="1.2" fill="currentColor"/><rect x="13.8" y="4.5" width="4.2" height="15" rx="1.2" fill="currentColor"/>'],
+  // The room's music: the one before, as the app's skip-back.svg
+  'skip-back': [0, '<path d="M19 5.5v13L9.5 12z" fill="currentColor"/><rect x="4.8" y="5.5" width="3.2" height="13" rx="1" fill="currentColor"/>'],
   // Next player, as the app's skip.svg
   skip: [0, '<path d="M5 5.5v13l9.5-6.5z" fill="currentColor"/><rect x="16" y="5.5" width="3.2" height="13" rx="1" fill="currentColor"/>'],
   touch: [2, '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>'],
@@ -305,7 +316,8 @@ export class StreamMenu {
     this.pictureRow = this.switchRow('Picture and sound', () => h.onPicture());
     // Just talk: the lobby or the plain view, as the app's Scenes have them
     this.lobbyRow = this.switchRow('Lobby', () => h.onLobby());
-    room.append(roomHead, this.asleepRow, this.lobbyRow, this.keyMouseRow, this.pictureRow);
+    this.buildMusicNow(h);
+    room.append(roomHead, this.musicNow, this.asleepRow, this.lobbyRow, this.keyMouseRow, this.pictureRow);
 
     // Who plays when one plays at a time: whose turn, its clock, handing on (js/turns.js)
     this.whoBox = el('div', 'mwho');
@@ -1425,6 +1437,146 @@ export class StreamMenu {
     this.volume.set(volume);
     this.volumeText.textContent = Math.round(volume) + ' %';
     this.layoutSoon();
+  }
+
+  /**
+   * What the room's music is now, as the app's room panel shows it (NowPlaying.qml): the cover on
+   * a wash of its colours, title, artist and album, how far it is, and the controls where the
+   * host lets guests use them.
+   */
+  buildMusicNow(h) {
+    const box = el('div', 'mnow');
+    box.hidden = true;
+    this.musicNow = box;
+    this.musicWash = el('div', 'mnow-wash');
+    const head = el('div', 'mnow-head');
+    this.musicCover = el('div', 'mnow-cover');
+    const text = el('div', 'mnow-text');
+    const kicker = el('div', 'mnow-kicker');
+    this.musicKicker = el('span', '', 'Now playing');
+    this.musicCount = el('span', 'mnow-count');
+    const bars = el('span', 'mnow-bars');
+    for (let i = 0; i < 4; i++) bars.append(el('i'));
+    kicker.append(this.musicKicker, this.musicCount, bars);
+    this.musicTitle = el('div', 'mnow-title');
+    this.musicLine = el('div', 'mnow-line');
+    text.append(kicker, this.musicTitle, this.musicLine);
+    head.append(this.musicCover, text);
+    // How far the track is; where the host lets guests, they move it along
+    this.musicProgress = el('div', 'mnow-progress');
+    this.musicTrackBar = el('div', 'mnow-bar');
+    this.musicFill = el('div', 'mnow-fill');
+    this.musicKnob = el('div', 'mnow-knob');
+    this.musicTrackBar.append(this.musicFill, this.musicKnob);
+    const times = el('div', 'mnow-times');
+    this.musicAt = el('span');
+    this.musicLength = el('span');
+    times.append(this.musicAt, this.musicLength);
+    this.musicProgress.append(this.musicTrackBar, times);
+    const seekAt = (event) => {
+      const r = this.musicTrackBar.getBoundingClientRect();
+      return Math.max(0, Math.min(1, (event.clientX - r.left) / Math.max(1, r.width)));
+    };
+    this.musicTrackBar.addEventListener('pointerdown', (event) => {
+      if (!this.musicCanControl || !this.musicState || !this.musicState.durationMs) return;
+      this.musicTrackBar.setPointerCapture(event.pointerId);
+      this.musicDragging = seekAt(event);
+      this.drawMusicTime();
+    });
+    this.musicTrackBar.addEventListener('pointermove', (event) => {
+      if (this.musicDragging === null) return;
+      this.musicDragging = seekAt(event);
+      this.drawMusicTime();
+    });
+    const release = (event, go) => {
+      if (this.musicDragging === null) return;
+      const at = seekAt(event);
+      this.musicDragging = null;
+      if (go && this.musicState) h.onMusicSeek(at * this.musicState.durationMs);
+      this.drawMusicTime();
+    };
+    this.musicTrackBar.addEventListener('pointerup', (event) => release(event, true));
+    this.musicTrackBar.addEventListener('pointercancel', (event) => release(event, false));
+    this.musicDragging = null;
+    // The controls, where the host lets guests
+    this.musicControls = el('div', 'mnow-controls');
+    this.musicPrev = button('mnow-small', '', () => h.onMusicPrevious());
+    this.musicPrev.setAttribute('aria-label', 'Previous');
+    this.musicPrev.append(icon('skip-back', 15));
+    this.musicPlay = button('mnow-play', '', () => h.onMusicToggle());
+    this.musicNext = button('mnow-small', '', () => h.onMusicNext());
+    this.musicNext.setAttribute('aria-label', 'Next');
+    this.musicNext.append(icon('skip', 15));
+    this.musicControls.append(this.musicPrev, this.musicPlay, this.musicNext);
+    box.append(this.musicWash, head, this.musicProgress, this.musicControls);
+    this.musicState = null;
+    this.musicCanControl = false;
+    this.musicTimer = 0;
+  }
+
+  /**
+   * @param {?object} m what plays (proto.js readMusicNow, with `at`: when its position was, in
+   *   performance.now() ms, and `coverUrl`), or null for none
+   * @param {boolean} canControl the host lets guests play, pause, skip and seek
+   */
+  setMusicNow(m, canControl) {
+    const box = this.musicNow;
+    const shown = !!m && m.kind > 0;
+    box.hidden = !shown;
+    this.musicState = shown ? m : null;
+    this.musicCanControl = shown && !!canControl && m.kind === 2;
+    clearInterval(this.musicTimer);
+    this.musicTimer = 0;
+    if (!shown) return;
+    const cover = m.coverUrl || '';
+    if (box.dataset.cover !== cover) {
+      box.dataset.cover = cover;
+      this.musicWash.style.backgroundImage = cover ? `url("${cover}")` : '';
+      this.musicCover.replaceChildren();
+      if (cover) {
+        const img = el('img');
+        img.src = cover;
+        img.alt = '';
+        this.musicCover.append(img);
+      } else {
+        this.musicCover.append(icon('music', 22));
+      }
+    }
+    box.classList.toggle('no-cover', !cover);
+    box.classList.toggle('playing', !!m.playing);
+    const files = m.kind === 2;
+    this.musicKicker.textContent = files ? 'Now playing' : 'Music from a program';
+    this.musicCount.textContent = files && m.count > 1 ? `${m.index} of ${m.count}` : '';
+    this.musicTitle.textContent = m.title || 'Music';
+    this.musicLine.textContent = files ? [m.artist, m.album].filter((t) => t).join(' · ')
+      : "The sound of a program on the host's computer";
+    this.musicLine.hidden = !this.musicLine.textContent;
+    this.musicProgress.hidden = !files || !m.durationMs;
+    this.musicProgress.classList.toggle('seekable', this.musicCanControl);
+    this.musicControls.hidden = !this.musicCanControl;
+    this.musicPlay.replaceChildren(icon(m.playing ? 'pause' : 'play', 18));
+    this.musicPlay.setAttribute('aria-label', m.playing ? 'Pause' : 'Play');
+    this.drawMusicTime();
+    if (files && m.playing && m.durationMs) this.musicTimer = setInterval(() => this.drawMusicTime(), 250);
+  }
+
+  /** Where the track is: counted on from what the host said while it plays. */
+  musicPosition() {
+    const m = this.musicState;
+    if (!m) return 0;
+    const at = m.positionMs + (m.playing ? Math.max(0, performance.now() - m.at) : 0);
+    return m.durationMs ? Math.min(m.durationMs, at) : at;
+  }
+
+  drawMusicTime() {
+    const m = this.musicState;
+    if (!m || !m.durationMs) return;
+    const pos = this.musicDragging !== null ? this.musicDragging * m.durationMs : this.musicPosition();
+    const part = Math.max(0, Math.min(1, pos / m.durationMs));
+    this.musicFill.style.width = (part * 100).toFixed(2) + '%';
+    this.musicKnob.style.left = (part * 100).toFixed(2) + '%';
+    this.musicAt.textContent = musicTime(pos);
+    this.musicLength.textContent = musicTime(m.durationMs);
   }
 
   /**

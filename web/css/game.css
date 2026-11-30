@@ -1343,6 +1343,226 @@
   display: none;
 }
 
+/* What the room's music is now (menu.js setMusicNow), as the app's NowPlaying.qml */
+.mnow {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px;
+  padding: 12px;
+  margin-top: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+  isolation: isolate;
+}
+.mnow[hidden] {
+  display: none;
+}
+.mnow-wash {
+  position: absolute;
+  inset: -40px;
+  z-index: -2;
+  background-size: cover;
+  background-position: center;
+  filter: blur(34px) saturate(1.35);
+  opacity: 0.9;
+  transition: opacity 0.4s;
+}
+.mnow.no-cover .mnow-wash {
+  background: linear-gradient(90deg, rgba(140, 82, 255, 0.24), rgba(0, 242, 255, 0.08));
+  filter: none;
+}
+.mnow::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(90deg, rgba(12, 10, 29, 0.35), rgba(12, 10, 29, 0.72));
+}
+.mnow-head {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.mnow-cover {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  border-radius: 9px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: linear-gradient(90deg, #7a3cf5, #b23fd0 55%, #00b8d4);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+.mnow-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.mnow-text {
+  flex: 1;
+  min-width: 0;
+}
+.mnow-kicker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+  color: var(--heading-soft);
+}
+.mnow-count {
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+.mnow-bars {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 12px;
+}
+.mnow-bars i {
+  display: block;
+  width: 3px;
+  height: 25%;
+  border-radius: 2px;
+  background: #00f2ff;
+  opacity: 0.55;
+  transition: height 0.3s, opacity 0.25s;
+}
+.mnow.playing .mnow-bars i {
+  opacity: 1;
+  animation: mnow-bar 1.6s ease-in-out infinite;
+}
+.mnow.playing .mnow-bars i:nth-child(2) { animation-duration: 1.44s; animation-delay: -0.4s; }
+.mnow.playing .mnow-bars i:nth-child(3) { animation-duration: 1.92s; animation-delay: -0.9s; }
+.mnow.playing .mnow-bars i:nth-child(4) { animation-duration: 1.56s; animation-delay: -1.2s; }
+@keyframes mnow-bar {
+  0%, 100% { height: 35%; }
+  25% { height: 100%; }
+  50% { height: 55%; }
+  75% { height: 85%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mnow.playing .mnow-bars i { animation: none; height: 70%; }
+}
+.mnow-title {
+  margin-top: 2px;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mnow-line {
+  font-size: 12px;
+  color: var(--text-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mnow-progress {
+  margin-top: 10px;
+}
+.mnow-progress[hidden],
+.mnow-controls[hidden],
+.mnow-line[hidden] {
+  display: none;
+}
+.mnow-bar {
+  position: relative;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.14);
+  touch-action: none;
+}
+.mnow-progress.seekable .mnow-bar {
+  cursor: pointer;
+}
+.mnow-progress.seekable .mnow-bar::before {
+  content: '';
+  position: absolute;
+  inset: -6px 0;
+}
+.mnow-fill {
+  height: 100%;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #8c52ff, #00f2ff);
+}
+.mnow-knob {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 3px rgba(0, 242, 255, 0.45);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.mnow-progress.seekable .mnow-bar:hover .mnow-knob {
+  opacity: 1;
+}
+.mnow-times {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+.mnow-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+.mnow-small,
+.mnow-play {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  color: #d9d5f2;
+  cursor: pointer;
+  transition: transform 0.12s, background 0.15s;
+}
+.mnow-small {
+  width: 34px;
+  height: 34px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.mnow-small:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+.mnow-play {
+  width: 38px;
+  height: 38px;
+  border: 0;
+  color: #fff;
+  background: linear-gradient(90deg, #8c52ff, #00c8e0);
+}
+.mnow-play:hover {
+  transform: scale(1.05);
+}
+.mnow-play:active {
+  transform: scale(0.94);
+}
+.mnow-small:focus-visible,
+.mnow-play:focus-visible {
+  outline: 2px solid var(--focus, #00f2ff);
+  outline-offset: 3px;
+}
+
 /* The app's switch rows (C.ToggleRow): what it is, a line under it, the switch on the right */
 .mtoggle {
   display: flex;

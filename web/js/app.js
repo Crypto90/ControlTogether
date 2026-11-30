@@ -226,6 +226,8 @@ let controllerOnly = false;
 let lastState = null;
 /** Whether the host shares music in this session, as its last state said: the dock's Music shows then. */
 let musicShared = false;
+/** What the room's music is now (proto.js readMusicNow, with `at`), from 0.9.8 hosts; null for none. */
+let musicNow = null;
 /** Who plays when one plays at a time: the notes about one's turn, and the clock that ticks while a turn's runs. */
 let turnNotes = new TurnNotes();
 let turnTimer = 0;
@@ -1590,6 +1592,11 @@ function makeSession() {
     onAudio: (opus) => sound.pushGame(opus),
     onVoice: (slot, opus) => sound.pushVoice(slot, opus),
     onMusic: (opus) => sound.pushMusic(opus),
+    onMusicNow: (m) => {
+      m.at = performance.now();
+      musicNow = m;
+      showMusicNow();
+    },
     onHaptics: (pcm) => {
       if (pad) pad.haptics(pcm);
     },
@@ -1803,6 +1810,8 @@ function enterStage(fresh = false) {
   reconnecting = '';
   lastState = null;
   musicShared = false;
+  musicNow = null;
+  menu.setMusicNow(null, false);
   playersKey = '';
   lobbyOn = true;
   turnNotes = new TurnNotes();
@@ -1974,6 +1983,8 @@ function leaveStage() {
   sound.reset();
   sound.stopMic();
   musicShared = false;
+  musicNow = null;
+  menu.setMusicNow(null, false);
   syncMusic();
   stopCamera();
   forgetCams();
@@ -2584,8 +2595,38 @@ function updateTalking() {
 }
 
 /** A picture has arrived: a player's, or the one of a link in the chat. */
+/** The room's music in the menu: what plays, its cover once it is here, the controls where the host lets us. */
+function showMusicNow() {
+  if (!musicNow || !musicNow.kind) {
+    menu.setMusicNow(null, false);
+    return;
+  }
+  const key = musicNow.cover.valid ? P.hashKey(musicNow.cover.hash) : '';
+  let coverUrl = '';
+  if (key && session) {
+    if (!blobUrls.has(key)) {
+      const data = session.blob(musicNow.cover);
+      if (data) blobUrls.set(key, URL.createObjectURL(new Blob([data], { type: 'image/jpeg' })));
+    }
+    coverUrl = blobUrls.get(key) || '';
+  }
+  menu.setMusicNow({ ...musicNow, coverUrl }, musicNow.guestsControl);
+}
+
+/** A press of the room's music's controls: to the host, which acts on it where it lets guests. */
+function pressMusic(action, positionMs = 0) {
+  if (!session || !musicNow || !musicNow.guestsControl) return;
+  session.sendMusicControl(action, musicNow.track, positionMs);
+}
+
 function onBlob(ref, data) {
   const key = P.hashKey(ref.hash);
+  // The cover of the room's music
+  if (musicNow && musicNow.cover.valid && P.hashKey(musicNow.cover.hash) === key) {
+    if (!blobUrls.has(key)) blobUrls.set(key, URL.createObjectURL(new Blob([data], { type: 'image/jpeg' })));
+    showMusicNow();
+    return;
+  }
   // A player's controller skin: drawn only once it is read and checked as the project's
   const skin = lastState && lastState.participants.some((p) => p.look && p.look.kind === P.LOOK_SKIN && P.hashKey(p.look.skin.hash) === key);
   if (skin && !peerSkins.has(key)) {
@@ -3415,6 +3456,10 @@ function start() {
     },
     onVolume: setVolume,
     onMusic: toggleMusic,
+    onMusicToggle: () => pressMusic(musicNow && musicNow.playing ? P.MUSIC_PAUSE : P.MUSIC_PLAY),
+    onMusicNext: () => pressMusic(P.MUSIC_NEXT),
+    onMusicPrevious: () => pressMusic(P.MUSIC_PREVIOUS),
+    onMusicSeek: (ms) => pressMusic(P.MUSIC_SEEK, ms),
     onPictureMode: (mode) => setPicture(mode, prefs.zoom),
     onQuality: (quality) => setQuality(quality),
     onHostPicture: (choice) => setHostPicture(choice),

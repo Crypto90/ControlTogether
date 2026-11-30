@@ -110,6 +110,8 @@ export class Session {
     this.lastAudioSeq = 0;
     this.haveMusic = false;
     this.lastMusicSeq = 0;
+    /** Our presses of the room's music's controls, numbered (the host acts on each once). */
+    this.musicControlSeq = 0;
     this.voiceIn = new Map();
     this.voiceSeq = 0;
     this.camSeq = 0;
@@ -447,6 +449,16 @@ export class Session {
     for (let i = 0; i < 3; i++) this.send(P.modeSwitchFrame(mode));
   }
 
+  /**
+   * Presses a control of the room's music (P.MUSIC_PLAY …), where the host lets guests; `track`
+   * is the MusicNow track it was pressed on. Sent three times, the host acts on it once.
+   */
+  sendMusicControl(action, track, positionMs = 0) {
+    if (!this.connected) return;
+    const frame = P.musicControlFrame(++this.musicControlSeq, action, track, positionMs);
+    for (let i = 0; i < 3; i++) this.send(frame);
+  }
+
   /** Asks the host to wake its sleeping console; it acts on the first that arrives. */
   requestWake() {
     if (!this.connected) return;
@@ -702,6 +714,14 @@ export class Session {
         this.stats.musicFrames++;
         // What is still on its way after the music was switched off here is not played
         if (this.h.onMusic && (this.want & P.WANT_MUSIC)) this.h.onMusic(payload.subarray(4));
+        break;
+      }
+      case P.PT.MusicNow: {
+        // What the room's music is now; its cover comes as a blob
+        const m = P.readMusicNow(payload);
+        if (!m) break;
+        if (m.cover.valid) this.wantBlob(m.cover);
+        if (this.h.onMusicNow) this.h.onMusicNow(m);
         break;
       }
       case P.PT.Haptics: {

@@ -523,3 +523,58 @@ test('everything together never goes past full scale, and below the knee nothing
   const [mono] = z.block(1);
   assert.ok(mono[0] <= 1 && mono[0] > 0.9);
 });
+
+// ------------------------------------------------------------------ what plays now (0.9.8)
+
+/** A MusicNow as coplay/src/protocol.cpp WriteMusicNow writes it. */
+function musicNowBytes({ kind = 2, playing = true, track = 7, positionMs = 61000, durationMs = 214000, title = 'Midnight City',
+  artist = 'M83', album = 'Hurry Up', hash = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]), size = 5000, index = 3, count = 12,
+  guestsControl = null }) {
+  const enc = new TextEncoder();
+  const parts = [];
+  const u8 = (v) => parts.push(Uint8Array.of(v));
+  const u16 = (v) => parts.push(Uint8Array.of(v >> 8, v & 255));
+  const u32 = (v) => parts.push(Uint8Array.of(v >>> 24, (v >>> 16) & 255, (v >>> 8) & 255, v & 255));
+  const str = (t) => { const b = enc.encode(t); u8(b.length); parts.push(b); };
+  u8(kind); u8(playing ? 1 : 0); u32(track); u32(positionMs); u32(durationMs);
+  str(title); str(artist); str(album);
+  parts.push(hash); u16(size);
+  u16(index); u16(count);
+  if (guestsControl !== null) u8(guestsControl ? 1 : 0);
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.length; }
+  return out;
+}
+
+test('what plays now, as the host writes it', () => {
+  const m = P.readMusicNow(musicNowBytes({ guestsControl: true }));
+  assert.equal(m.kind, P.MUSIC_FILES);
+  assert.equal(m.playing, true);
+  assert.equal(m.track, 7);
+  assert.equal(m.positionMs, 61000);
+  assert.equal(m.durationMs, 214000);
+  assert.equal(m.title, 'Midnight City');
+  assert.equal(m.artist, 'M83');
+  assert.equal(m.album, 'Hurry Up');
+  assert.equal(m.cover.valid, true);
+  assert.equal(m.cover.size, 5000);
+  assert.equal(m.index, 3);
+  assert.equal(m.count, 12);
+  assert.equal(m.guestsControl, true);
+  // Without the last byte: the host does not let guests
+  assert.equal(P.readMusicNow(musicNowBytes({})).guestsControl, false);
+  // No cover; a program's sound; a kind of a newer host reads as nothing; cut short is nothing
+  assert.equal(P.readMusicNow(musicNowBytes({ size: 0 })).cover.valid, false);
+  assert.equal(P.readMusicNow(musicNowBytes({ kind: 1, durationMs: 0 })).kind, P.MUSIC_PROGRAM);
+  assert.equal(P.readMusicNow(musicNowBytes({ kind: 9 })).kind, P.MUSIC_NONE);
+  const whole = musicNowBytes({});
+  assert.equal(P.readMusicNow(whole.subarray(0, whole.length - 3)), null);
+});
+
+test('a press of the music controls, as the host reads it', () => {
+  const f = P.musicControlFrame(42, P.MUSIC_SEEK, 7, 90000.4);
+  assert.deepEqual(Array.from(f), [P.PT.MusicControlUp, 0, 0, 0, 42, P.MUSIC_SEEK, 0, 0, 0, 7, 0, 1, 0x5f, 0x90]);
+  assert.equal(P.PT.MusicNow, 0x2e);
+  assert.equal(P.PT.MusicControlUp, 0x32);
+});
