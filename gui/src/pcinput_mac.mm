@@ -97,7 +97,8 @@ void PcInput::Key(uint8_t hid, bool down)
 	if(!e)
 		return;
 	CGEventSetFlags(e, d->flags);
-	if(target.kind == QLatin1String("window") && target.pid)
+	// A game gets them directly; a remote desktop presses them on the whole computer
+	if(!desktop && target.kind == QLatin1String("window") && target.pid)
 		CGEventPostToPid(static_cast<pid_t>(target.pid), e);
 	else
 		CGEventPost(kCGHIDEventTap, e);
@@ -127,6 +128,50 @@ void PcInput::Button(uint8_t button, bool down)
 		default: return;
 	}
 	CGEventRef e = CGEventCreateMouseEvent(d->source, type, PointerNow(), which);
+	if(!e)
+		return;
+	CGEventSetFlags(e, d->flags);
+	CGEventPost(kCGHIDEventTap, e);
+	CFRelease(e);
+}
+
+void PcInput::MoveTo(uint16_t x, uint16_t y)
+{
+	// Where the shared window or screen is, in the desktop's points
+	CGRect r = CGRectNull;
+	if(target.kind == QLatin1String("window") && target.handle)
+	{
+		CFArrayRef list = CGWindowListCopyWindowInfo(kCGWindowListOptionIncludingWindow, static_cast<CGWindowID>(target.handle));
+		if(list && CFArrayGetCount(list) > 0)
+		{
+			NSDictionary *info = (__bridge NSDictionary *)CFArrayGetValueAtIndex(list, 0);
+			NSDictionary *bounds = info[(id)kCGWindowBounds];
+			if(bounds)
+				CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)bounds, &r);
+		}
+		if(list)
+			CFRelease(list);
+	}
+	else if(target.kind == QLatin1String("screen") && target.handle)
+		r = CGDisplayBounds(static_cast<CGDirectDisplayID>(target.handle));
+	if(CGRectIsNull(r) || CGRectIsEmpty(r))
+		r = CGDisplayBounds(CGMainDisplayID());
+	const CGPoint p = CGPointMake(r.origin.x + (r.size.width - 1) * (x / 65535.0), r.origin.y + (r.size.height - 1) * (y / 65535.0));
+	CGEventType type = kCGEventMouseMoved;
+	CGMouseButton which = kCGMouseButtonLeft;
+	if(held_buttons & kMouseLeft)
+		type = kCGEventLeftMouseDragged;
+	else if(held_buttons & kMouseRight)
+	{
+		type = kCGEventRightMouseDragged;
+		which = kCGMouseButtonRight;
+	}
+	else if(held_buttons)
+	{
+		type = kCGEventOtherMouseDragged;
+		which = kCGMouseButtonCenter;
+	}
+	CGEventRef e = CGEventCreateMouseEvent(d->source, type, p, which);
 	if(!e)
 		return;
 	CGEventSetFlags(e, d->flags);

@@ -162,10 +162,6 @@ set(SOURCE_FILES
 	include/pinoverlay.h
 	src/pinoverlay.cpp
 	src/pcdevice.cpp
-	include/keymap.h
-	src/keymap.cpp
-	include/pcinput.h
-	src/pcinput.cpp
 	)
 set(RESOURCE_FILES "")
 
@@ -255,6 +251,10 @@ add_library(psrpt-pc STATIC
 	src/pcscale.cpp
 	include/virtualpads.h
 	src/virtualpads.cpp
+	include/keymap.h
+	src/keymap.cpp
+	include/pcinput.h
+	src/pcinput.cpp
 	include/shareframe.h
 	src/shareframe.cpp
 )
@@ -305,7 +305,7 @@ if(WIN32)
 elseif(APPLE)
 	# A window or a screen and its sound through ScreenCaptureKit (macOS 13 and later)
 	target_sources(psrpt-pc PRIVATE src/pcsource_mac.mm)
-	target_sources(chiaki PRIVATE src/pcinput_mac.mm)
+	target_sources(psrpt-pc PRIVATE src/pcinput_mac.mm)
 	set_source_files_properties(src/pcsource_mac.mm src/pcinput_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 	target_link_libraries(psrpt-pc PUBLIC "-framework ScreenCaptureKit" "-framework CoreMedia" "-framework CoreVideo"
 		"-framework CoreGraphics" "-framework AppKit" "-framework ApplicationServices")

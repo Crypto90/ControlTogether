@@ -212,7 +212,7 @@ export class StreamMenu {
     this.pendingLines = new Map();
     /** The open list: {el, owner, where, fill, kind, slot}. */
     this.popup = null;
-    this.voice = { voice: false, voiceOn: false, micMuted: false, deafened: false, cam: false, camOn: false, camSize: 1, pictureOff: false, pictureSwitch: false, keyMouse: false, keyMouseOn: false, noStreams: false };
+    this.voice = { voice: false, voiceOn: false, micMuted: false, deafened: false, cam: false, camOn: false, camSize: 1, pictureOff: false, pictureSwitch: false, keyMouse: false, keyMouseOn: false, desktop: false, desktopOn: false, noStreams: false };
     this.controller = { touch: false, rumble: 3, dualsense: false, dualsenseOn: false, note: '', padKind: 0 };
     this.presets = { names: [], active: 0 };
     /** The Quality menu: 'default' or 'spatial' (HQ + spatial, upscale.js), and whether this browser can. */
@@ -313,11 +313,13 @@ export class StreamMenu {
     // A guest the host lets play with mouse and keyboard, and picture and sound or the controller
     // only: the app's two switches, with their lines
     this.keyMouseRow = this.switchRow('Mouse and keyboard', () => h.onKeyMouse());
+    // Remote desktop, where the host lets this player control its computer: as in the app
+    this.desktopRow = this.switchRow('Control the computer', () => h.onDesktop());
     this.pictureRow = this.switchRow('Picture and sound', () => h.onPicture());
     // Just talk: the lobby or the plain view, as the app's Scenes have them
     this.lobbyRow = this.switchRow('Lobby', () => h.onLobby());
     this.buildMusicNow(h);
-    room.append(roomHead, this.musicNow, this.asleepRow, this.lobbyRow, this.keyMouseRow, this.pictureRow);
+    room.append(roomHead, this.musicNow, this.asleepRow, this.lobbyRow, this.desktopRow, this.keyMouseRow, this.pictureRow);
 
     // Who plays when one plays at a time: whose turn, its clock, handing on (js/turns.js)
     this.whoBox = el('div', 'mwho');
@@ -1236,6 +1238,10 @@ export class StreamMenu {
     this.keyMouseRow.hidden = !v.keyMouse;
     this.keyMouseRow.set(!!v.keyMouseOn, v.keyMouseOn ? `They go to the game: click the picture. Esc or ${this.menuKey || 'Ctrl+O'} lets go.`
       : 'The host lets you play with them too');
+    // The app's switch "Control the computer"
+    this.desktopRow.hidden = !v.desktop;
+    this.desktopRow.set(!!v.desktopOn, v.desktopOn ? `Your pointer and keys go to the host's computer. ${this.menuKey || 'Ctrl+O'} brings the menu.`
+      : 'The host lets you use their computer: your pointer and keys go there');
     // The app's switch "Picture and sound"
     this.pictureRow.hidden = !v.pictureSwitch;
     this.pictureRow.set(!v.pictureOff, v.pictureOff ? 'Controller only: your controller plays along, rumble too'

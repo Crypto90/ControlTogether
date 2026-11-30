@@ -485,12 +485,13 @@ void Host::RemoveGuest(uint32_t conn_id, Deferred &d, const std::string &why)
 		d.logs.push_back(g.name + " " + why);
 	mixer.RemoveSource(g.slot);
 	guest_feedback.erase(g.slot);
-	if(g.key_mouse_allowed && g.have_key_mouse)
+	if((g.key_mouse_allowed || g.desktop_allowed) && g.have_key_mouse)
 	{
 		// Nothing it held stays held on the host's computer
 		KeyMouseUpdate gone;
 		gone.slot = g.slot;
 		gone.gone = true;
+		gone.desktop = g.desktop_allowed;
 		d.key_mouse.push_back(gone);
 	}
 	BlobRef avatar = g.avatar;
@@ -1009,11 +1010,26 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 				u.wheel_y = state.wheel_y - g.key_mouse.wheel_y;
 				u.wheel_x = state.wheel_x - g.key_mouse.wheel_x;
 			}
+			const bool was_desktop = g.have_key_mouse && g.desktop_allowed && g.key_mouse.absolute;
+			const bool had_game = g.have_key_mouse && !was_desktop;
 			g.have_key_mouse = true;
 			g.last_key_mouse_seq = seq;
 			g.key_mouse = state;
 			u.state = state;
-			if(g.key_mouse_allowed)
+			// The pointer over the picture only from a guest that may control this computer
+			u.desktop = g.desktop_allowed && state.absolute;
+			if(!g.desktop_allowed)
+				u.state.absolute = false;
+			// From the game to the computer or back: what one of them held is let go of there
+			if(was_desktop != u.desktop && (was_desktop || had_game))
+			{
+				KeyMouseUpdate gone;
+				gone.slot = g.slot;
+				gone.gone = true;
+				gone.desktop = was_desktop;
+				d.key_mouse.push_back(gone);
+			}
+			if(g.key_mouse_allowed || u.desktop)
 				d.key_mouse.push_back(u);
 			break;
 		}
@@ -1734,6 +1750,7 @@ void Host::SendState(Guest &g, uint64_t now_ms)
 		[](const Participant &a, const Participant &b) { return a.slot < b.slot; });
 	s.has_control = true;
 	s.control = BuildControl(now_ms);
+	s.desktop = g.desktop_allowed;
 
 	std::vector<uint8_t> payload;
 	ByteWriter w(payload);
@@ -2693,6 +2710,30 @@ void Host::SetGuestKeyMouse(uint8_t slot, bool allowed)
 	Fire(d);
 }
 
+void Host::SetGuestDesktop(uint8_t slot, bool allowed)
+{
+	Deferred d;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		Guest *g = FindBySlot(slot);
+		if(!g || g->desktop_allowed == allowed)
+			return;
+		g->desktop_allowed = allowed;
+		if(!allowed && g->have_key_mouse)
+		{
+			KeyMouseUpdate gone;
+			gone.slot = slot;
+			gone.gone = true;
+			gone.desktop = true;
+			d.key_mouse.push_back(gone);
+		}
+		state_seq++;
+		SendState(*g, NowMs());
+		d.guests_changed = true;
+	}
+	Fire(d);
+}
+
 void Host::SetKeyMouseForNewcomers(bool allowed)
 {
 	std::lock_guard<std::mutex> lock(mutex);
@@ -3342,6 +3383,7 @@ std::vector<GuestInfo> Host::Guests()
 		info.can_control = g.can_control;
 		info.in_control = g.in_control;
 		info.key_mouse = g.key_mouse_allowed;
+		info.desktop = g.desktop_allowed;
 		info.supporter = g.supporter;
 		info.picture = g.step;
 		info.picture_reason = g.picture_reason;

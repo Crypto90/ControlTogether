@@ -36,6 +36,7 @@ struct GameComputerClient::Private
 	uint64_t send_counter = 0; // with mutex
 	std::vector<PadState> pads; // with mutex
 	uint32_t pads_seq = 0; // with mutex
+	uint32_t desktop_seq = 0; // with mutex
 	bool pads_dirty = false; // with mutex
 	bool keyframe_wanted = false; // with mutex
 	std::atomic<uint32_t> rtt_ms{0};
@@ -262,6 +263,27 @@ void GameComputerClient::SwitchMode(uint8_t mode)
 	// Three times: one is enough, the game computer switches once while it switches
 	for(int i = 0; i < 3; i++)
 		d->Send(GcPacket::ModeSwitch, payload);
+}
+
+void GameComputerClient::SetDesktop(const KeyMouseState &state, bool gone)
+{
+	if(!d->running)
+		return;
+	uint32_t seq;
+	{
+		std::lock_guard<std::mutex> lock(d->mutex);
+		seq = ++d->desktop_seq;
+	}
+	std::vector<uint8_t> payload;
+	ByteWriter w(payload);
+	w.U32(seq);
+	w.U8(gone ? 1 : 0);
+	KeyMouseState s = state;
+	s.absolute = true;
+	WriteKeyMouseState(w, s);
+	// Twice: a lost key-up would leave a key held
+	for(int i = 0; i < 2; i++)
+		d->Send(GcPacket::Desktop, payload);
 }
 
 uint32_t GameComputerClient::RttMs() const

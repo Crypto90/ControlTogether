@@ -3,6 +3,7 @@
 #ifndef CHIAKI_MACMOUSE_H
 #define CHIAKI_MACMOUSE_H
 
+#include <cstdint>
 #include <functional>
 
 /**
@@ -22,6 +23,15 @@ namespace macmouse
 void Begin(double screen_x, double screen_y, std::function<void(double dx, double dy)> moved);
 /** Lets the pointer go again. */
 void End();
+
+/**
+ * Remote desktop: the keys the Mac keeps for itself (Cmd+Tab, Cmd+`, Cmd+Space, Ctrl and the
+ * arrows for the spaces) go to `key` instead (the Mac's own key number, pressed or let go), while
+ * this app is in front. Only where the Mac lets it (Accessibility: never asked for here); false if not.
+ */
+bool TakeSystemKeys(std::function<void(uint16_t mac_key, bool down)> key);
+/** The Mac has its own keys back. */
+void GiveSystemKeysBack();
 
 } // namespace macmouse
 

@@ -46,6 +46,10 @@ struct GameComputerServer::Private
 	UdpSocket socket;
 	std::thread thread;
 	std::atomic<bool> running{false};
+	// Remote desktop's last state from the app (with mutex): for the wheel's steps, and late ones
+	bool have_desktop = false;
+	uint32_t last_desktop_seq = 0;
+	KeyMouseState last_desktop;
 
 	std::mutex mutex;
 	std::string game; // with mutex
@@ -191,6 +195,9 @@ bool GameComputerServer::AcceptSession(const GcStatus &status, const AudioHeader
 	d->frame_seq = 0;
 	d->audio_seq = 0;
 	d->last_pads_seq = 0;
+	d->have_desktop = false;
+	d->last_desktop_seq = 0;
+	d->last_desktop = KeyMouseState();
 	d->last_heard_ms = NowMs();
 	d->last_status_ms = NowMs();
 	d->phase = SessionPhase::Active;
@@ -399,6 +406,7 @@ void GameComputerServer::Private::Handle(const uint8_t *data, size_t size, const
 		case GcPacket::Ping:
 		case GcPacket::Bye:
 		case GcPacket::ModeSwitch:
+		case GcPacket::Desktop:
 			HandleSession(data, size, from);
 			return;
 		default:
@@ -773,6 +781,9 @@ void GameComputerServer::Private::HandleSession(const uint8_t *data, size_t size
 	std::vector<PadState> pads;
 	bool keyframe = false;
 	uint8_t mode_switch = kGcModeNone;
+	bool desktop = false, desktop_gone = false;
+	KeyMouseState desktop_state;
+	int desktop_wheel_y = 0, desktop_wheel_x = 0;
 	std::string ended;
 	{
 		std::lock_guard<std::mutex> lock(mutex);
@@ -890,10 +901,32 @@ void GameComputerServer::Private::HandleSession(const uint8_t *data, size_t size
 				if(!r.ok() || (mode_switch != kGcModeGame && mode_switch != kGcModeDesktop))
 					return;
 				break;
+			case GcPacket::Desktop:
+			{
+				const uint32_t seq = r.U32();
+				desktop_gone = (r.U8() & 1) != 0;
+				if(!r.ok() || !ReadKeyMouseState(r, desktop_state))
+					return;
+				// Sent twice, and older ones may come late
+				if(have_desktop && static_cast<int32_t>(seq - last_desktop_seq) <= 0)
+					return;
+				if(have_desktop)
+				{
+					desktop_wheel_y = desktop_state.wheel_y - last_desktop.wheel_y;
+					desktop_wheel_x = desktop_state.wheel_x - last_desktop.wheel_x;
+				}
+				have_desktop = true;
+				last_desktop_seq = seq;
+				last_desktop = desktop_state;
+				desktop = true;
+				break;
+			}
 			default:
 				return;
 		}
 	}
+	if(desktop && config.on_desktop)
+		config.on_desktop(desktop_state, desktop_wheel_y, desktop_wheel_x, desktop_gone);
 	if(!ended.empty())
 	{
 		if(config.on_session_end)

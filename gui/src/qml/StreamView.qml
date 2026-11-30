@@ -987,6 +987,14 @@ Item {
     }
     readonly property var hudWindow: hudWindowLoader.item
 
+    // Remote desktop: who may control this computer (or the game computer), above every window, with Stop
+    Loader {
+        active: !!Chiaki.session && Chiaki.session.coplayHosting && Chiaki.session.coplayDesktopGuests.length > 0
+        sourceComponent: Component {
+            RemoteDesktopBar {}
+        }
+    }
+
     // Play Together text chat, from the stream menu or with Ctrl+T (⌘T)
     StreamChatPanel {
         id: chatPanel

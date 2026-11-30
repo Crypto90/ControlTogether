@@ -39,7 +39,7 @@ import { Pad, controllerName } from './pad.js';
 import { HUD_KEYS, HUD_PRESETS, PresetSettings } from './presets.js';
 import * as P from './proto.js';
 import { DEFAULT_ROOMS_URL, LANGUAGES, consoleName, fetchRooms, filterRooms, languageName } from './rooms.js';
-import { KeyMouse } from './keymouse.js';
+import { DesktopControl, KeyMouse, canvasPictureRect } from './keymouse.js';
 import { JoinError, Session } from './session.js';
 import { Skins } from './skins.js';
 import { readSkinFile } from './skinrender.js';
@@ -152,6 +152,11 @@ let player = null;
 /** Mouse and keyboard for a game on the host's computer, when the host lets this player. */
 let keyMouse = null;
 let keyMouseAllowed = false;
+/** Remote desktop: the host lets this player control its computer (docs/remote-desktop.md). */
+let desktop = null;
+let desktopAllowed = false;
+/** Something on the page has the mouse or the keys: the game's mouse, or the host's computer. */
+const keysElsewhere = () => !!(keyMouse && keyMouse.on) || !!(desktop && desktop.on);
 /** "Disconnect controller" in the menu: the game gets an empty pad from this player, and the others see none. */
 let controllerOff = false;
 /** What the menu's button shows now, so that it is told only when that changes. */
@@ -1982,11 +1987,13 @@ function leaveStage() {
   if (connect) connect.set('', null);
   ui.stage.classList.remove('connect-up', 'connect-loading');
   if (keyMouse) keyMouse.setOn(false);
+  if (desktop) desktop.setOn(false);
   if (mouseAim) mouseAim.setOn(false);
   ui.asleep.hidden = true;
   showLobby(false);
   wakeAsked = false;
   keyMouseAllowed = false;
+  desktopAllowed = false;
   clearInterval(padTimer);
   clearInterval(slowTimer);
   clearInterval(talkTimer);
@@ -2205,7 +2212,7 @@ function setAim(on) {
 
 /** The key that catches the mouse and lets it go: remembered, like the switch in Keyboard & mouse. */
 function mouseKey() {
-  if (!mouseAim || !MouseAim.supported() || (keyMouse && keyMouse.on)) return;
+  if (!mouseAim || !MouseAim.supported() || keysElsewhere()) return;
   if (mouseAim.caught) {
     setAim(false);
     return;
@@ -2233,7 +2240,7 @@ function padTick() {
   // A menu, the chat or a window of the page needs the mouse back, and gets it; afterwards the
   // mouse is the game's again, if the browser still counts the click or key that closed them
   if (mouseAim && mouseAim.on) {
-    const busy = typing() || (keyMouse && keyMouse.on);
+    const busy = typing() || keysElsewhere();
     if (mouseAim.caught && busy) {
       mouseAim.letGo();
       catchAgain = true;
@@ -2566,18 +2573,73 @@ function toggleKeyMouse() {
   if (!keyMouseAllowed) return;
   if (!keyMouse) {
     keyMouse = new KeyMouse(ui.stage, (km) => {
-      if (session) session.setKeyMouse(km);
+      if (session) session.setKeyMouse({ ...km, absolute: false });
     }, (e) => e.code === 'KeyO' && (e.ctrlKey || e.metaKey));
   }
-  keyMouse.setOn(!keyMouse.on);
+  const on = !keyMouse.on;
+  // The game or the host's computer, not both
+  if (on && desktop && desktop.on) stopDesktop();
+  carryTotals(desktop, keyMouse);
+  keyMouse.setOn(on);
   if (keyMouse.on) notice('Click the picture to play with mouse and keyboard. Esc gives the mouse back.');
   syncVoice();
+}
+
+/**
+ * The running totals of movement and wheel go on from one way to the other: the host counts
+ * from the last it got, and a wheel that started again at 0 would scroll by itself.
+ */
+function carryTotals(from, to) {
+  if (!from || !to) return;
+  for (const k of ['moveX', 'moveY', 'wheelY', 'wheelX']) to.state[k] = from.state[k];
+}
+
+/** Whether the host lets this player control its computer; switched off when it takes it back. */
+function updateDesktop(s) {
+  const allowed = !!s.desktop;
+  if (allowed === desktopAllowed) return;
+  desktopAllowed = allowed;
+  if (!allowed && desktop && desktop.on) {
+    stopDesktop();
+    notice('The host took back the control of their computer.');
+  } else if (allowed) {
+    notice('The host lets you control their computer: Control the computer, in the menu.');
+  }
+  syncVoice();
+}
+
+function toggleDesktop() {
+  if (desktop && desktop.on) {
+    stopDesktop();
+  } else {
+    if (!desktopAllowed || !session) return;
+    if (!desktop) {
+      desktop = new DesktopControl(ui.stage, () => canvasPictureRect(ui.screen), (km) => {
+        if (session) session.setKeyMouse(km);
+      }, (e) => e.code === 'KeyO' && (e.ctrlKey || e.metaKey), () => typing());
+    }
+    if (keyMouse && keyMouse.on) keyMouse.setOn(false);
+    if (mouseAim && mouseAim.caught) setAim(false);
+    carryTotals(keyMouse, desktop);
+    desktop.setOn(true);
+    menu.close();
+    notice(`Your pointer and keys go to the host's computer now. ${menuKeys()} opens the menu.`);
+  }
+  syncVoice();
+}
+
+/** Back from the host's computer: what was held there is let go of, and the pointer is ours again. */
+function stopDesktop() {
+  if (!desktop || !desktop.on) return;
+  desktop.setOn(false);
+  if (session) session.setKeyMouse({ ...desktop.state, buttons: 0, keys: [], absolute: false });
 }
 
 function onState(s) {
   const before = lastState;
   lastState = s;
   updateKeyMouse(s);
+  updateDesktop(s);
   showAsleep(s);
   syncGcMode(s);
   if (player) player.setCodec(s.stream.codec);
@@ -3223,6 +3285,8 @@ function syncVoice() {
     pictureSwitch: VideoPlayer.supported(),
     keyMouse: keyMouseAllowed,
     keyMouseOn: !!keyMouse && keyMouse.on,
+    desktop: desktopAllowed,
+    desktopOn: !!desktop && desktop.on,
     noStreams: prefs.noStreams,
   });
   // The sound may only have started just now (joining the voice chat): the music with it
@@ -3581,6 +3645,7 @@ function start() {
     },
     onPicture: () => setPictureOn(controllerOnly),
     onKeyMouse: () => toggleKeyMouse(),
+    onDesktop: () => toggleDesktop(),
     onMutePlayer: (slot, muted) => {
       sound.setPlayerMuted(slot, muted);
       showPlayers();
@@ -3991,7 +4056,7 @@ function start() {
   pad.playing = () => !ui.stage.hidden;
   pad.onMouseKey = mouseKey;
   // Not while a menu or the chat is open, and not while the mouse goes to a game on the host's computer
-  mouseAim = new MouseAim(ui.stage, pad.keypad, () => !typing() && !(keyMouse && keyMouse.on), showCaught);
+  mouseAim = new MouseAim(ui.stage, pad.keypad, () => !typing() && !keysElsewhere(), showCaught);
   const keys = $('keys');
   keysDialog = new KeysDialog(keys, $('keys-body'), pad.keypad, {
     canAim: MouseAim.supported(),
@@ -4149,7 +4214,7 @@ function start() {
   // swipes on the touchpad, any other button presses it. Not while the mouse aims, and not
   // while it goes to a game on the host's computer.
   const mouseTouches = () => keySwitches.mouseTouch && !!session && !typing()
-    && !(mouseAim && mouseAim.on) && !(keyMouse && keyMouse.on);
+    && !(mouseAim && mouseAim.on) && !keysElsewhere();
   ui.screen.addEventListener('mousedown', (e) => {
     if (!mouseTouches() || e.button === 0) return;
     e.preventDefault();

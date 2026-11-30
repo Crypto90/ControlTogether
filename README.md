@@ -140,7 +140,7 @@ Guests need **no console and no account**. The invite contains the host's addres
   <tr>
     <td width="50%">
       <h3>🖥️ Not only a console</h3>
-      Share a <b>PS5 or PS4</b>, a game on <b>this computer</b> (Windows, Linux, macOS: PC games, Steam, emulators, any window), an <b>Xbox</b> through the Xbox app, a <b>capture device</b>, or a <b>Steam Deck</b> or gaming PC as a <a href="#-a-game-computer-your-steam-deck-or-pc-as-the-console">game computer</a>. Or <b>Just talk</b>, without a game.
+      Share a <b>PS5 or PS4</b>, a game on <b>this computer</b> (Windows, Linux, macOS: PC games, Steam, emulators, any window), an <b>Xbox</b> through the Xbox app, a <b>capture device</b>, or a <b>Steam Deck</b> or gaming PC as a <a href="#-a-game-computer-your-steam-deck-or-pc-as-the-console">game computer</a>. Or <b>Just talk</b>, without a game. A friend you trust can even <a href="docs/remote-desktop.md">control the shared computer</a> for a moment, mouse, keys and all.
     </td>
     <td width="50%">
       <h3>🌐 Join from a web browser</h3>

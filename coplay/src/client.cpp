@@ -495,7 +495,7 @@ void Client::SetKeyMouse(const KeyMouseState &state)
 	std::lock_guard<std::mutex> lock(input_mutex);
 	if(key_mouse_used && state.buttons == key_mouse.buttons && state.move_x == key_mouse.move_x
 		&& state.move_y == key_mouse.move_y && state.wheel_y == key_mouse.wheel_y && state.wheel_x == key_mouse.wheel_x
-		&& state.keys == key_mouse.keys)
+		&& state.keys == key_mouse.keys && state.absolute == key_mouse.absolute && state.x == key_mouse.x && state.y == key_mouse.y)
 		return;
 	key_mouse = state;
 	key_mouse_used = true;

@@ -630,8 +630,12 @@ export function readState(payload) {
       for (const [slot, look] of looks) {
         for (const p of s.participants) if (p.slot === slot) p.look = look;
       }
+      // Whether we may control the host's computer (remote desktop, from 0.9.8)
+      if (r.ok && r.remaining > 0) s.desktop = (r.u8() & 1) !== 0;
     }
   }
+  if (!r.ok) s.desktop = false;
+  s.desktop = !!s.desktop;
   return s;
 }
 
@@ -778,10 +782,13 @@ export function inputFrame(seq, pad) {
   return w.done();
 }
 
-/** Mouse and keyboard: movement and wheel as running totals, keys held as USB HID usages. */
+/**
+ * Mouse and keyboard: movement and wheel as running totals, keys held as USB HID usages. With
+ * remote desktop (km.absolute) the pointer's place over the picture follows, 0..65535 each way.
+ */
 export function keyMouseFrame(seq, km) {
   const keys = km.keys.slice(0, 16);
-  const w = new Writer(24 + keys.length);
+  const w = new Writer(29 + keys.length);
   w.u8(PT.KeyMouse);
   w.u32(seq);
   w.u8(km.buttons & 0xff);
@@ -791,6 +798,11 @@ export function keyMouseFrame(seq, km) {
   w.u32(km.wheelX >>> 0);
   w.u8(keys.length);
   for (const k of keys) w.u8(k);
+  if (km.absolute) {
+    w.u8(1);
+    w.u16(Math.max(0, Math.min(65535, Math.round(km.x || 0))));
+    w.u16(Math.max(0, Math.min(65535, Math.round(km.y || 0))));
+  }
   return w.done();
 }
 

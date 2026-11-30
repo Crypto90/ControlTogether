@@ -89,6 +89,7 @@
     <file>connect/ConnectScene.qml</file>
     <file>connect/DotPulse.qml</file>
     <file>StreamHudWindow.qml</file>
+    <file>RemoteDesktopBar.qml</file>
     <file>StreamSettingsWindow.qml</file>
     <file>controls/PadView.qml</file>
     <file>controls/SkinPad.qml</file>

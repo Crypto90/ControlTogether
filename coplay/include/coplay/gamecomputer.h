@@ -125,6 +125,12 @@ enum class GcPacket : uint8_t
 	Bye = 0xA4,
 	/** From 0.9.7: switch to the other mode, a GcMode (SteamOS). Older game computers ignore it. */
 	ModeSwitch = 0xA5,
+	/**
+	 * From 0.9.8, remote desktop (docs/remote-desktop.md): u32 sequence, u8 1 when it lets go of
+	 * everything, then a KeyMouseState with the pointer over the shared picture (absolute) and the
+	 * wheel's running totals. Older game computers ignore it.
+	 */
+	Desktop = 0xA6,
 
 	// gc -> app, in a session
 	Video = 0xB0,
@@ -472,6 +478,12 @@ struct GameComputerServerConfig
 	std::function<void()> on_keyframe_request;
 	/** The app asks to switch to Game Mode or Desktop Mode (a GcMode). On the network thread. */
 	std::function<void(uint8_t mode)> on_mode_switch;
+	/**
+	 * Remote desktop: the pointer to state.x/state.y over the shared picture, these buttons and
+	 * keys held, scrolled by wheel_y/wheel_x since the last; `gone`: let go of everything. On the
+	 * network thread.
+	 */
+	std::function<void(const KeyMouseState &state, int wheel_y, int wheel_x, bool gone)> on_desktop;
 	/** The session ended (the app left, went quiet, or another took over). */
 	std::function<void(const std::string &why)> on_session_end;
 	/**
@@ -698,6 +710,11 @@ class GameComputerClient
 		void RequestKeyframe();
 		/** Asks the game computer to switch to Game Mode or Desktop Mode (a GcMode; see GcStatus::mode). */
 		void SwitchMode(uint8_t mode);
+		/**
+		 * Remote desktop: what the guest that controls the game computer holds and where its
+		 * pointer is (KeyMouseState::absolute; the wheel as running totals), or `gone` to let go.
+		 */
+		void SetDesktop(const KeyMouseState &state, bool gone);
 		uint32_t RttMs() const;
 		FrameAssembler::Stats VideoStats() const;
 

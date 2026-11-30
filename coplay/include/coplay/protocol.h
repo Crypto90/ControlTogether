@@ -541,6 +541,14 @@ struct KeyMouseState
 	/** The keys held down, as USB HID usages (keyboard page), at most kMaxKeys. */
 	std::vector<uint8_t> keys;
 	static constexpr size_t kMaxKeys = 16;
+	/**
+	 * Remote desktop (from 0.9.8, where the host lets this guest control its computer,
+	 * SessionState::desktop): the pointer is where it is over the shared picture, 0..65535 each way
+	 * from the top left. Last on the wire: older hosts never read it.
+	 */
+	bool absolute = false;
+	uint16_t x = 0;
+	uint16_t y = 0;
 };
 
 void WriteKeyMouseState(ByteWriter &w, const KeyMouseState &s);
@@ -868,6 +876,11 @@ struct SessionState
 	ControlState control;
 	/** The participants' looks (Participant::look) came, read after the control state. */
 	bool has_looks = false;
+	/**
+	 * From 0.9.8: the host lets this guest control its computer (remote desktop, KeyMouseState::absolute).
+	 * After the looks: older guests never read it.
+	 */
+	bool desktop = false;
 };
 
 void WriteSessionState(ByteWriter &w, const SessionState &s);

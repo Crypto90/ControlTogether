@@ -180,6 +180,8 @@ struct GuestInfo
 	std::string twitch;
 	/** The host lets it use mouse and keyboard (a game on the host's computer). */
 	bool key_mouse = false;
+	/** The host lets it control the host's computer (remote desktop). */
+	bool desktop = false;
 	/** Its supporter key is valid (supporter.h). */
 	bool supporter = false;
 	/** How its controller looks to everybody: a skin only once it is here and checked; see Host::Skin(). */
@@ -203,6 +205,8 @@ struct KeyMouseUpdate
 	int32_t wheel_x = 0;
 	/** The guest left, or may not any more: let go of everything it held. */
 	bool gone = false;
+	/** Remote desktop: the pointer is where state.x/state.y say over the shared picture, every key goes. */
+	bool desktop = false;
 };
 
 /**
@@ -476,6 +480,12 @@ class Host
 		 * New guests get what SetKeyMouseForNewcomers() says.
 		 */
 		void SetGuestKeyMouse(uint8_t slot, bool allowed);
+		/**
+		 * Lets a guest control this computer (remote desktop: its pointer over the shared picture,
+		 * every key), or not; only that guest hears of it (SessionState::desktop). Off for every
+		 * newcomer. Taken back, everything it held is let go.
+		 */
+		void SetGuestDesktop(uint8_t slot, bool allowed);
 		void SetKeyMouseForNewcomers(bool allowed);
 		/**
 		 * Whether the last guest out may ask for the console to be put to sleep when leaving:
@@ -560,6 +570,7 @@ class Host
 			bool have_input = false;
 			uint32_t last_input_seq = 0;
 			bool key_mouse_allowed = false;
+			bool desktop_allowed = false;
 			bool have_key_mouse = false;
 			uint32_t last_key_mouse_seq = 0;
 			KeyMouseState key_mouse;

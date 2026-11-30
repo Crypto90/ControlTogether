@@ -385,8 +385,110 @@ void StreamSession::coplaySetKeyMouse(int slot, bool allowed)
 	CoPlayUpdatePlayers();
 }
 
+void StreamSession::coplaySetDesktop(int slot, bool allowed)
+{
+	coplay::Host *host = IsCoPlayHosting() ? CoPlayHost() : nullptr;
+	if(!host || slot < 1 || slot > 255 || (allowed && !GetCoPlayDesktopPossible()))
+		return;
+	// This computer: the way into it may not be open yet (mouse and keyboard for games are off)
+	if(allowed && pc_source && !pc_input)
+	{
+		const PcSource::Target target = PcSource::Find(PcSource::Target::FromMap(pc_target));
+		auto input = std::make_unique<PcInput>(target);
+		std::string error;
+		if(!input->Open(&error))
+		{
+			const QString problem = PcInput::Problem();
+			CHIAKI_LOGW(GetChiakiLog(), "Remote desktop: cannot control this computer: %s", error.c_str());
+			emit CoPlayNotice(problem.isEmpty() ? tr("Your friend cannot control this computer: %1").arg(QString::fromStdString(error)) : problem);
+			PcInput::AskPermission();
+			return;
+		}
+		pc_input = std::move(input);
+	}
+	host->SetGuestDesktop(static_cast<uint8_t>(slot), allowed);
+	if(!allowed)
+		pc_desktop_active_ms.erase(static_cast<uint8_t>(slot));
+	CHIAKI_LOGI(GetChiakiLog(), "Remote desktop: player %d %s", slot, allowed ? "may control this computer" : "may not control this computer any more");
+	CoPlayUpdatePlayers();
+	emit CoPlayChanged();
+}
+
+void StreamSession::coplayStopDesktop()
+{
+	coplay::Host *host = IsCoPlayHosting() ? CoPlayHost() : nullptr;
+	if(!host)
+		return;
+	for(const coplay::GuestInfo &g : host->Guests())
+	{
+		if(g.desktop)
+			host->SetGuestDesktop(g.slot, false);
+	}
+	pc_desktop_active_ms.clear();
+	CHIAKI_LOGI(GetChiakiLog(), "Remote desktop: taken back from everybody");
+	CoPlayUpdatePlayers();
+	emit CoPlayChanged();
+}
+
+bool StreamSession::GetCoPlayDesktopPossible() const
+{
+	// A computer's picture (a game on this one, or a game computer) in a session only friends get into
+	return IsCoPlayHosting() && (pc_source || gc_client) && !GetCoPlayPublic();
+}
+
+QStringList StreamSession::GetCoPlayDesktopGuests() const
+{
+	QStringList names;
+	for(const QVariant &v : GetCoPlayPlayers())
+	{
+		const QVariantMap p = v.toMap();
+		if(p.value(QStringLiteral("desktop")).toBool())
+			names.append(p.value(QStringLiteral("name")).toString());
+	}
+	return names;
+}
+
+void StreamSession::PcDesktop(const coplay::KeyMouseUpdate &u)
+{
+	const uint64_t now = chiaki_time_now_monotonic_ms();
+	if(u.gone)
+	{
+		pc_desktop_active_ms.erase(u.slot);
+		if(pc_desktop_owner == u.slot)
+		{
+			pc_desktop_owner = 0;
+			if(pc_input)
+				pc_input->ReleaseAll();
+			if(gc_client)
+				GcDesktop(u);
+		}
+		return;
+	}
+	// One pointer: whoever has it keeps it while they use it; somebody else gets it once it rests
+	if(pc_desktop_owner != u.slot && pc_desktop_owner != 0 && now - pc_desktop_owner_ms < 500)
+		return;
+	if(pc_desktop_owner != u.slot && pc_input)
+		pc_input->ReleaseAll();
+	pc_desktop_owner = u.slot;
+	pc_desktop_owner_ms = now;
+	const bool was_active = pc_desktop_active_ms.count(u.slot) && now - pc_desktop_active_ms[u.slot] < 3000;
+	pc_desktop_active_ms[u.slot] = now;
+	if(pc_input)
+		pc_input->ApplyDesktop(u.state.x, u.state.y, u.wheel_y, u.wheel_x, u.state.buttons, u.state.keys);
+	else if(gc_client)
+		GcDesktop(u);
+	if(!was_active)
+		emit CoPlayChanged();
+}
+
 void StreamSession::PcKeyMouse(const coplay::KeyMouseUpdate &u)
 {
+	// Remote desktop: its own way
+	if(u.desktop)
+	{
+		PcDesktop(u);
+		return;
+	}
 	if(!pc_input)
 		return;
 	const uint64_t now = chiaki_time_now_monotonic_ms();

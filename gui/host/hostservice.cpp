@@ -6,6 +6,7 @@
 
 #include "pcsource.h"
 #include "virtualpads.h"
+#include "pcinput.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -229,6 +230,10 @@ bool HostService::Start(QString *error)
 		std::lock_guard<std::mutex> lock(pads_mutex);
 		if(capture)
 			capture->RequestKeyframe();
+	};
+	// Remote desktop: the guest the app's host lets control this computer
+	config.on_desktop = [this](const coplay::KeyMouseState &state, int wheel_y, int wheel_x, bool gone) {
+		QMetaObject::invokeMethod(this, [this, state, wheel_y, wheel_x, gone] { Desktop(state, wheel_y, wheel_x, gone); }, Qt::QueuedConnection);
 	};
 	config.on_mode_switch = [this](uint8_t mode) {
 		QMetaObject::invokeMethod(this, [this, mode]() { SwitchMode(mode); }, Qt::QueuedConnection);
@@ -961,6 +966,8 @@ void HostService::StopCapture()
 	portal.reset();
 	game.clear();
 	StopWatchingSteamMenu();
+	// Nothing a guest held stays held
+	desktop_input.reset();
 	if(server)
 		server->SetGame(std::string());
 	HostSystem::KeepAwake(false);
@@ -1017,6 +1024,35 @@ void HostService::StopWatchingSteamMenu()
 		watch->waitForFinished(1000);
 		watch->deleteLater();
 	}
+}
+
+void HostService::Desktop(const coplay::KeyMouseState &state, int wheel_y, int wheel_x, bool gone)
+{
+	if(gone)
+	{
+		if(desktop_input)
+			desktop_input->ReleaseAll();
+		return;
+	}
+	{
+		std::lock_guard<std::mutex> lock(pads_mutex);
+		if(!capture)
+			return;
+	}
+	if(!desktop_input)
+	{
+		// What is shared: its place on the screen (Linux: the whole desktop)
+		auto input = std::make_unique<PcInput>(current_target);
+		std::string error;
+		if(!input->Open(&error))
+		{
+			Log(QStringLiteral("Remote desktop cannot control this computer: %1").arg(QString::fromStdString(error)));
+			return;
+		}
+		desktop_input = std::move(input);
+		Log(QStringLiteral("Remote desktop: a guest controls this computer"));
+	}
+	desktop_input->ApplyDesktop(state.x, state.y, wheel_y, wheel_x, state.buttons, state.keys);
 }
 
 void HostService::CheckGame()

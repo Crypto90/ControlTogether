@@ -417,6 +417,25 @@ void StreamSession::GcUpdatePads()
 	gc_client->SetPads(pads);
 }
 
+void StreamSession::GcDesktop(const coplay::KeyMouseUpdate &u)
+{
+	if(!gc_client)
+		return;
+	if(u.gone)
+	{
+		gc_client->SetDesktop(coplay::KeyMouseState(), true);
+		return;
+	}
+	// The wheel as running totals of its own: whoever moves it, the game computer gets steps
+	gc_desktop_wheel_y += u.wheel_y;
+	gc_desktop_wheel_x += u.wheel_x;
+	coplay::KeyMouseState s = u.state;
+	s.absolute = true;
+	s.wheel_y = gc_desktop_wheel_y;
+	s.wheel_x = gc_desktop_wheel_x;
+	gc_client->SetDesktop(s, false);
+}
+
 void StreamSession::GcOnStatus(const coplay::GcStatus &status)
 {
 	if(!gc_client)

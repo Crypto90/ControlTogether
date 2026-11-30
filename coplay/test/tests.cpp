@@ -2951,6 +2951,93 @@ TEST(net_key_mouse_only_from_guests_allowed)
 	}, 1000));
 }
 
+TEST(net_remote_desktop_only_for_the_guest_allowed)
+{
+	// Remote desktop: the pointer over the shared picture and every key, only from the guest the
+	// host lets control its computer; only that guest hears it may; taken back, it lets go
+	TestHost h;
+	TestGuest a(h.MakeInvite(), "One", 0);
+	TestGuest b(h.MakeInvite(), "Two", 0);
+	CHECK(a.Connect());
+	CHECK(b.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 2; }, 2000));
+	const uint8_t slot = a.LastState().your_slot;
+	auto updates = [&] { std::lock_guard<std::mutex> lock(h.mutex); return h.key_mouse; };
+
+	KeyMouseState s;
+	s.absolute = true;
+	s.x = 32768;
+	s.y = 1000;
+	s.buttons = kMouseLeft;
+	s.keys = { 0xe3, 0x2b }; // the Windows/Command key and Tab: on a desktop they go through
+	a.client->SetKeyMouse(s);
+	std::this_thread::sleep_for(std::chrono::milliseconds(150));
+	CHECK(updates().empty());
+
+	h.host->SetGuestDesktop(slot, true);
+	CHECK(WaitFor([&] { return a.LastState().desktop; }, 1000));
+	std::this_thread::sleep_for(std::chrono::milliseconds(100));
+	CHECK(!b.LastState().desktop);
+	CHECK(h.host->Guests()[0].desktop || h.host->Guests()[1].desktop);
+	s.x = 40000;
+	a.client->SetKeyMouse(s);
+	CHECK(WaitFor([&] {
+		for(const KeyMouseUpdate &u : updates())
+			if(u.desktop && u.slot == slot && u.state.x == 40000 && u.state.y == 1000 && u.state.keys.size() == 2)
+				return true;
+		return false;
+	}, 1000));
+	// The other guest's pointer goes nowhere
+	KeyMouseState other = s;
+	other.x = 1;
+	b.client->SetKeyMouse(other);
+	std::this_thread::sleep_for(std::chrono::milliseconds(150));
+	for(const KeyMouseUpdate &u : updates())
+		CHECK(u.slot == slot);
+
+	// The guest goes back to its game (its own switch): what it held on the computer is let go of
+	// there, even if the one update that says so were lost
+	KeyMouseState game;
+	game.keys = { 0x1a };
+	a.client->SetKeyMouse(game);
+	CHECK(WaitFor([&] {
+		for(const KeyMouseUpdate &u : updates())
+			if(u.slot == slot && u.gone && u.desktop)
+				return true;
+		return false;
+	}, 1000));
+	for(const KeyMouseUpdate &u : updates())
+		CHECK(!(u.slot == slot && !u.gone && !u.desktop)); // its game keys go nowhere: no mouse and keyboard for the game
+	// And to the computer again: the game's keys are let go of first
+	const size_t before_back = updates().size();
+	a.client->SetKeyMouse(s);
+	CHECK(WaitFor([&] {
+		const auto all = updates();
+		return all.size() >= before_back + 2 && all.back().desktop && !all.back().gone && all.back().state.x == 40000;
+	}, 1000));
+	{
+		const auto all = updates();
+		CHECK(all[before_back].gone && !all[before_back].desktop);
+	}
+
+	// Taken back: let go of everything
+	h.host->SetGuestDesktop(slot, false);
+	CHECK(WaitFor([&] {
+		const auto all = updates();
+		return !all.empty() && all.back().gone && all.back().desktop;
+	}, 1000));
+	CHECK(WaitFor([&] { return !a.LastState().desktop; }, 1000));
+	// Round trip of the pointer, and older states without it
+	std::vector<uint8_t> buf;
+	ByteWriter w(buf);
+	WriteKeyMouseState(w, s);
+	ByteReader r(buf.data(), buf.size());
+	KeyMouseState back;
+	CHECK(ReadKeyMouseState(r, back) && back.absolute && back.x == 40000 && back.y == 1000);
+	ByteReader old(buf.data(), buf.size() - 5);
+	CHECK(ReadKeyMouseState(old, back) && !back.absolute);
+}
+
 TEST(net_guest_wakes_the_sleeping_console_only_when_allowed)
 {
 	TestHost h;
@@ -10037,6 +10124,8 @@ struct GcRig
 	std::vector<std::string> ended;
 	std::vector<GcHello> requests;
 	std::vector<uint8_t> mode_switches;
+	struct DesktopSeen { KeyMouseState state; int wheel_y; bool gone; };
+	std::vector<DesktopSeen> desktop;
 	/** Accepts every request itself after this long; -1: the test does it. */
 	int accept_after_ms = 0;
 	std::vector<GameComputerTarget> targets;
@@ -10128,6 +10217,10 @@ struct GcRig
 		config.on_mode_switch = [this](uint8_t mode) {
 			std::lock_guard<std::mutex> lock(mutex);
 			mode_switches.push_back(mode);
+		};
+		config.on_desktop = [this](const KeyMouseState &state, int wheel_y, int, bool gone) {
+			std::lock_guard<std::mutex> lock(mutex);
+			desktop.push_back({ state, wheel_y, gone });
 		};
 		config.on_session_end = [this](const std::string &why) {
 			std::lock_guard<std::mutex> lock(mutex);
@@ -10682,6 +10775,50 @@ TEST(gc_session_app_asks_to_switch_modes)
 		CHECK(rig.mode_switches.size() == 3);
 		for(uint8_t m : rig.mode_switches)
 			CHECK(m == kGcModeDesktop);
+	}
+	client.Stop();
+	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 2000));
+	rig.server->Stop();
+}
+
+TEST(gc_session_remote_desktop)
+{
+	// Remote desktop on a game computer: each state once (it comes twice), the wheel as steps, letting go
+	GcRig rig;
+	rig.accept_after_ms = 0;
+	const GameComputerId app = RandomGameComputerId();
+	GcPairOutcome paired = rig.Pair(app);
+	CHECK(paired.result == GcPairResult::Paired);
+	GameComputerClientConfig c;
+	c.address = rig.Where();
+	c.app_id = app;
+	c.pair_key = paired.key;
+	GameComputerClient client(c);
+	std::string error;
+	CHECK(client.Connect(&error));
+	client.Start(GameComputerClientCallbacks());
+	KeyMouseState s;
+	s.x = 100;
+	s.y = 65535;
+	s.buttons = kMouseLeft;
+	s.keys = { 0x04 };
+	s.wheel_y = 240;
+	client.SetDesktop(s, false);
+	s.wheel_y = 360;
+	client.SetDesktop(s, false);
+	client.SetDesktop(KeyMouseState(), true);
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		return rig.desktop.size() >= 3;
+	}, 2000));
+	SleepMs(150);
+	{
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		CHECK(rig.desktop.size() == 3);
+		CHECK(rig.desktop[0].state.absolute && rig.desktop[0].state.x == 100 && rig.desktop[0].state.y == 65535);
+		CHECK(rig.desktop[0].state.buttons == kMouseLeft && rig.desktop[0].state.keys == std::vector<uint8_t>{ 0x04 });
+		CHECK(rig.desktop[1].wheel_y == 120 && !rig.desktop[1].gone);
+		CHECK(rig.desktop[2].gone);
 	}
 	client.Stop();
 	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 2000));

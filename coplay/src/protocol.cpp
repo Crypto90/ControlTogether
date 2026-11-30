@@ -329,6 +329,12 @@ void WriteKeyMouseState(ByteWriter &w, const KeyMouseState &s)
 	w.U8(static_cast<uint8_t>(count));
 	for(size_t i = 0; i < count; i++)
 		w.U8(s.keys[i]);
+	if(s.absolute)
+	{
+		w.U8(1);
+		w.U16(s.x);
+		w.U16(s.y);
+	}
 }
 
 bool ReadKeyMouseState(ByteReader &r, KeyMouseState &s)
@@ -344,6 +350,13 @@ bool ReadKeyMouseState(ByteReader &r, KeyMouseState &s)
 		return false;
 	for(size_t i = 0; i < count; i++)
 		s.keys.push_back(r.U8());
+	// The pointer over the shared picture, from guests that control the host's computer
+	if(r.ok() && r.remaining() >= 5)
+	{
+		s.absolute = (r.U8() & 1) != 0;
+		s.x = r.U16();
+		s.y = r.U16();
+	}
 	return r.ok();
 }
 
@@ -459,7 +472,7 @@ void WriteSessionState(ByteWriter &w, const SessionState &s)
 		size_t looks = 0;
 		for(size_t i = 0; i < count; i++)
 			looks += s.participants[i].look.kind != LookKind::None ? 1 : 0;
-		if(looks == 0)
+		if(looks == 0 && !s.desktop)
 			return;
 		w.U8(static_cast<uint8_t>(looks));
 		for(size_t i = 0; i < count; i++)
@@ -470,6 +483,9 @@ void WriteSessionState(ByteWriter &w, const SessionState &s)
 			w.U8(p.slot);
 			WriteLook(w, p.look);
 		}
+		// Then whether this guest may control the host's computer
+		if(s.desktop)
+			w.U8(1);
 	}
 }
 
@@ -556,6 +572,9 @@ bool ReadSessionState(ByteReader &r, SessionState &s)
 							p.look = entry.second;
 					}
 				}
+				// Whether we may control the host's computer
+				if(r.ok() && r.remaining() > 0)
+					s.desktop = (r.U8() & 1) != 0;
 			}
 		}
 	}

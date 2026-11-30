@@ -159,3 +159,171 @@ export class KeyMouse {
     this.onChange({ ...this.state, keys: this.state.keys.slice() });
   }
 }
+
+/**
+ * Remote desktop (docs/remote-desktop.md), where the host lets this player control its computer:
+ * the pointer is free and seen, and where it is over the picture is where the host's pointer goes;
+ * clicks, the wheel and the keys go there too. The page keeps only its stream menu's key. In full
+ * screen the browser may let the page have the keys it keeps otherwise (Keyboard Lock: Alt+Tab,
+ * the Windows key, Ctrl+W); elsewhere they stay the browser's.
+ */
+export class DesktopControl {
+  /**
+   * @param {HTMLElement} stage where the picture is (its canvases take the clicks)
+   * @param {() => ({left: number, top: number, width: number, height: number}|null)} pictureRect
+   *   where the picture is drawn on the page, in its pixels; null without one
+   * @param {(state: object) => void} onChange gets {buttons, moveX, moveY, wheelY, wheelX, keys, absolute, x, y}
+   * @param {(e: KeyboardEvent) => boolean} isShortcut keys the page keeps (the stream menu's)
+   * @param {() => boolean} paused the page has the keys now (a menu or a window of its own is open)
+   */
+  constructor(stage, pictureRect, onChange, isShortcut, paused) {
+    this.stage = stage;
+    this.pictureRect = pictureRect;
+    this.onChange = onChange;
+    this.isShortcut = isShortcut;
+    this.paused = paused || (() => false);
+    this.on = false;
+    this.state = { buttons: 0, moveX: 0, moveY: 0, wheelY: 0, wheelX: 0, keys: [], absolute: true, x: 32768, y: 32768 };
+    const onPicture = (e) => !!e.target && (e.target.tagName === 'CANVAS' || e.target === this.stage) && this.stage.contains(e.target);
+    this.handlers = {
+      move: (e) => {
+        if (this.paused()) return;
+        if (this.point(e.clientX, e.clientY)) this.emit();
+      },
+      down: (e) => {
+        if (this.paused() || !onPicture(e)) return;
+        e.preventDefault();
+        this.point(e.clientX, e.clientY);
+        this.state.buttons = e.buttons & 0x1f;
+        this.emit();
+      },
+      up: (e) => {
+        // Seen wherever it is let go, so that nothing stays held
+        if (!this.state.buttons) return;
+        this.state.buttons = e.buttons & 0x1f;
+        this.emit();
+      },
+      wheel: (e) => {
+        if (this.paused() || !onPicture(e)) return;
+        e.preventDefault();
+        const unit = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 120 : 1.2;
+        this.state.wheelY = (this.state.wheelY - Math.round(e.deltaY * unit)) | 0;
+        this.state.wheelX = (this.state.wheelX + Math.round(e.deltaX * unit)) | 0;
+        this.emit();
+      },
+      menu: (e) => {
+        if (onPicture(e)) e.preventDefault();
+      },
+      keydown: (e) => this.key(e, true),
+      keyup: (e) => this.key(e, false),
+      blur: () => this.letGo(),
+      fullscreen: () => this.lockKeys(),
+    };
+  }
+
+  static supported() {
+    return true;
+  }
+
+  setOn(on) {
+    if (on === this.on) return;
+    this.on = on;
+    const h = this.handlers;
+    if (on) {
+      document.addEventListener('mousemove', h.move);
+      this.stage.addEventListener('mousedown', h.down);
+      document.addEventListener('mouseup', h.up);
+      this.stage.addEventListener('wheel', h.wheel, { passive: false });
+      this.stage.addEventListener('contextmenu', h.menu);
+      // Before the page's own key handling (the keyboard as a controller)
+      window.addEventListener('keydown', h.keydown, true);
+      window.addEventListener('keyup', h.keyup, true);
+      window.addEventListener('blur', h.blur);
+      document.addEventListener('fullscreenchange', h.fullscreen);
+      this.stage.classList.add('desktop');
+    } else {
+      document.removeEventListener('mousemove', h.move);
+      this.stage.removeEventListener('mousedown', h.down);
+      document.removeEventListener('mouseup', h.up);
+      this.stage.removeEventListener('wheel', h.wheel);
+      this.stage.removeEventListener('contextmenu', h.menu);
+      window.removeEventListener('keydown', h.keydown, true);
+      window.removeEventListener('keyup', h.keyup, true);
+      window.removeEventListener('blur', h.blur);
+      document.removeEventListener('fullscreenchange', h.fullscreen);
+      this.stage.classList.remove('desktop');
+      this.letGo();
+    }
+    this.lockKeys();
+  }
+
+  /** In full screen, the keys the browser keeps otherwise, where it lets the page have them. */
+  lockKeys() {
+    const kb = navigator.keyboard;
+    if (!kb || !kb.lock) return;
+    if (this.on && document.fullscreenElement) kb.lock().catch(() => {});
+    else if (kb.unlock) kb.unlock();
+  }
+
+  /** The pointer at this place on the page: true if it moved over the picture. */
+  point(clientX, clientY) {
+    const r = this.pictureRect();
+    if (!r || r.width <= 0 || r.height <= 0) return false;
+    const fx = (clientX - r.left) / r.width;
+    const fy = (clientY - r.top) / r.height;
+    const x = Math.round(Math.max(0, Math.min(1, fx)) * 65535);
+    const y = Math.round(Math.max(0, Math.min(1, fy)) * 65535);
+    if (x === this.state.x && y === this.state.y) return false;
+    this.state.x = x;
+    this.state.y = y;
+    return true;
+  }
+
+  key(e, down) {
+    if (this.paused()) return;
+    if (down && this.isShortcut && this.isShortcut(e)) {
+      // The stream menu opens: what is held is let go of there
+      this.letGo();
+      return;
+    }
+    const hid = HID[e.code];
+    if (!hid) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (e.repeat) return;
+    const keys = this.state.keys;
+    const at = keys.indexOf(hid);
+    if (down && at < 0 && keys.length < MAX_KEYS) keys.push(hid);
+    else if (!down && at >= 0) keys.splice(at, 1);
+    else return;
+    this.emit();
+  }
+
+  /** Nothing held any more: the menu opened, the window went to the background. */
+  letGo() {
+    if (!this.state.buttons && !this.state.keys.length) return;
+    this.state.buttons = 0;
+    this.state.keys = [];
+    this.emit();
+  }
+
+  emit() {
+    this.onChange({ ...this.state, keys: this.state.keys.slice() });
+  }
+}
+
+/**
+ * Where a canvas shows its picture on the page: its box (scaled by a CSS transform as it is),
+ * and inside it the picture's own proportions unless it is stretched to fill it.
+ */
+export function canvasPictureRect(canvas) {
+  if (!canvas || !canvas.width || !canvas.height) return null;
+  const r = canvas.getBoundingClientRect();
+  if (!r.width || !r.height) return null;
+  const fit = canvas.style.objectFit || (typeof getComputedStyle === 'function' ? getComputedStyle(canvas).objectFit : 'contain');
+  if (fit === 'fill') return { left: r.left, top: r.top, width: r.width, height: r.height };
+  const s = Math.min(r.width / canvas.width, r.height / canvas.height);
+  const w = canvas.width * s;
+  const h = canvas.height * s;
+  return { left: r.left + (r.width - w) / 2, top: r.top + (r.height - h) / 2, width: w, height: h };
+}

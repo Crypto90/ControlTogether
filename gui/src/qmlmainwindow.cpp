@@ -11,6 +11,7 @@
 #include "streamsession.h"
 #include "livestream.h"
 #include "keymouse.h"
+#include "keymap.h"
 #ifdef Q_OS_MACOS
 #include "macmouse.h"
 #endif
@@ -87,6 +88,17 @@ extern "C" {
 #include <objc/message.h>
 #include <objc/runtime.h>
 #endif
+#if defined(Q_OS_WIN)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+#include <algorithm>
+#include <functional>
 
 Q_LOGGING_CATEGORY(chiakiGui, "chiaki.gui", QtInfoMsg);
 
@@ -5590,8 +5602,11 @@ renderer_backend_ready:
         stream_session_active.storeRelease(s ? 1 : 0);
         startup_video_visible_generation.fetchAndAddRelaxed(1);
         grab_input = 0;
-        if (session)
+        if (session) {
             session->BlockInput(0);
+            // Remote desktop given or taken back, game mouse switched: caught or let go at once
+            connect(session, &StreamSession::CoPlayChanged, this, &QmlMainWindow::updateMouseCatch, Qt::UniqueConnection);
+        }
         updateMouseCatch();
         // Only drain at session end (teardown): prevents frame_mix use-after-free.
         // At session start draining would visibly freeze the connecting UI, so the
@@ -8076,6 +8091,7 @@ void QmlMainWindow::render()
         return;
     }
 
+    const pl_rect2df whole_target = target_frame.crop;
     if (hint_frame) {
         pl_rect2df crop = hint_frame->crop;
         switch (video_mode) {
@@ -8097,6 +8113,22 @@ void QmlMainWindow::render()
             }
             break;
         }
+    }
+    {
+        // Where the picture is in the window, for the pointer of remote desktop (desktopPointer);
+        // also where the swapchain is upside down (OpenGL)
+        const float w = whole_target.x1 - whole_target.x0;
+        const float h = whole_target.y1 - whole_target.y0;
+        QRectF rect;
+        if (hint_frame && w != 0.0f && h != 0.0f) {
+            const double left = (target_frame.crop.x0 - whole_target.x0) / w;
+            const double right = (target_frame.crop.x1 - whole_target.x0) / w;
+            const double top = (target_frame.crop.y0 - whole_target.y0) / h;
+            const double bottom = (target_frame.crop.y1 - whole_target.y0) / h;
+            rect = QRectF(QPointF(qMin(left, right), qMin(top, bottom)), QPointF(qMax(left, right), qMax(top, bottom)));
+        }
+        QMutexLocker locker(&picture_rect_mutex);
+        picture_rect = rect;
     }
     // Disable background transparency by default if the swapchain does not
     // appear to support alpha transaprency
@@ -8982,6 +9014,8 @@ QmlMainWindow::MouseCatch QmlMainWindow::wantedMouseCatch() const
         return key_mouse->aim() ? MouseCatch::Pad : MouseCatch::None;
     if (!session || grab_input || scene_pointer)
         return MouseCatch::None;
+    if (session->CoPlayDesktopCapturing())
+        return MouseCatch::Desktop;
     if (session->CoPlayKeyMouseCapturing())
         return MouseCatch::Game;
     if (key_mouse && key_mouse->aim() && session->KeyboardPlays())
@@ -8999,7 +9033,10 @@ void QmlMainWindow::updateMouseCatch()
     key_mouse_have_last = false;
     key_mouse_recentering = false;
     key_mouse_rest = QPointF();
-    if (was == MouseCatch::None) {
+    // Held: the pointer stays where it is and is not seen (remote desktop leaves it free)
+    const bool was_held = was == MouseCatch::Game || was == MouseCatch::Pad;
+    const bool held = wanted == MouseCatch::Game || wanted == MouseCatch::Pad;
+    if (held && !was_held) {
         // The pointer is the game's while it is caught
         setCursor(Qt::BlankCursor);
 #ifdef Q_OS_MACOS
@@ -9007,14 +9044,26 @@ void QmlMainWindow::updateMouseCatch()
         const QPoint middle = mapToGlobal(QPoint(width() / 2, height() / 2));
         macmouse::Begin(middle.x(), middle.y(), [this](double dx, double dy) { mouseCaughtMoved(dx, dy); });
 #endif
-    } else if (wanted == MouseCatch::None) {
+    } else if (!held) {
 #ifdef Q_OS_MACOS
-        macmouse::End();
+        if (was_held)
+            macmouse::End();
 #endif
-        if (session && has_video && !grab_input && settings->GetHideCursor())
+        if (wanted == MouseCatch::Desktop)
+            setCursor(Qt::ArrowCursor); // the host's pointer goes where this one is
+        else if (session && has_video && !grab_input && settings->GetHideCursor())
             setCursor(Qt::BlankCursor);
         else
             unsetCursor();
+    }
+    setSystemKeysTaken(wanted == MouseCatch::Desktop);
+    // What the host's game or computer still held for us is let go of: its releases would go to the menu
+    if (session && (was == MouseCatch::Game || was == MouseCatch::Desktop))
+        session->CoPlayKeyMouseLetGo();
+    if (wanted == MouseCatch::Desktop) {
+        const QPoint at = mapFromGlobal(QCursor::pos());
+        if (QRect(0, 0, width(), height()).contains(at))
+            desktopPointer(at);
     }
     if (KeyMouse *key_mouse = backend ? backend->keyMouse() : nullptr) {
         // Let go while the mouse still aims: the window or a menu took it, and no button will be seen coming up
@@ -9075,6 +9124,8 @@ bool QmlMainWindow::keyMouseEvent(QEvent *event)
 
     if (mouse_catch == MouseCatch::None)
         return false;
+    if (mouse_catch == MouseCatch::Desktop)
+        return desktopEvent(event);
     const bool pad = mouse_catch == MouseCatch::Pad;
     switch (type) {
     case QEvent::MouseMove: {
@@ -9160,6 +9211,148 @@ bool QmlMainWindow::keyMouseEvent(QEvent *event)
     default:
         return false;
     }
+}
+
+bool QmlMainWindow::desktopEvent(QEvent *event)
+{
+    const QEvent::Type type = event->type();
+    switch (type) {
+    case QEvent::ShortcutOverride:
+        // Every key is the host computer's: none of them is a shortcut here (on a Mac, Cmd+Q does
+        // not end the app); the stream menu's still comes as a key (KeyPress)
+        event->accept();
+        return true;
+    case QEvent::MouseMove:
+        desktopPointer(static_cast<QMouseEvent*>(event)->position());
+        return true;
+    case QEvent::MouseButtonPress:
+    case QEvent::MouseButtonRelease:
+    case QEvent::MouseButtonDblClick:
+        // Where it is first, then the click there
+        desktopPointer(static_cast<QMouseEvent*>(event)->position());
+        session->CoPlayKeyMouseEvent(event);
+        return true;
+    case QEvent::Wheel:
+        session->CoPlayKeyMouseEvent(event);
+        return true;
+    case QEvent::KeyPress:
+    case QEvent::KeyRelease: {
+        auto *key = static_cast<QKeyEvent*>(event);
+        // What the app itself makes into keys (a controller's buttons, for the menus) is not the keyboard
+        if (!event->spontaneous())
+            return false;
+        // Of the app's own shortcuts only the stream menu's stays, which lets go of everything
+        if (type == QEvent::KeyPress && key->key() == Qt::Key_O && key->modifiers().testFlag(Qt::ControlModifier)) {
+            if (!key->isAutoRepeat())
+                emit menuRequested();
+            return true;
+        }
+        session->CoPlayKeyMouseEvent(event);
+        return true;
+    }
+    default:
+        return false;
+    }
+}
+
+void QmlMainWindow::desktopPointer(QPointF pos)
+{
+    if (!session || width() <= 0 || height() <= 0)
+        return;
+    QRectF picture;
+    {
+        QMutexLocker locker(&picture_rect_mutex);
+        picture = picture_rect;
+    }
+    if (picture.width() <= 0.0 || picture.height() <= 0.0)
+        return; // no picture yet
+    const double x = (pos.x() / width() - picture.left()) / picture.width();
+    const double y = (pos.y() / height() - picture.top()) / picture.height();
+    session->CoPlayDesktopPointer(x, y);
+}
+
+#if defined(Q_OS_WIN)
+// Remote desktop: the keys Windows keeps for itself go to the host instead, while this window is in
+// front (the Windows key, Alt+Tab, Alt+Esc, Alt+F4, Alt+Space, Ctrl+Esc). Ctrl+Alt+Del and Win+L
+// stay Windows' own: no program can take them.
+static HHOOK desktop_key_hook = nullptr;
+static HWND desktop_key_hwnd = nullptr;
+static std::function<void(uint8_t, bool)> desktop_key_to;
+static std::vector<DWORD> desktop_keys_taken;
+
+static LRESULT CALLBACK DesktopKeyHook(int code, WPARAM wparam, LPARAM lparam)
+{
+    if (code == HC_ACTION && desktop_key_to && GetForegroundWindow() == desktop_key_hwnd) {
+        const auto *k = reinterpret_cast<const KBDLLHOOKSTRUCT*>(lparam);
+        const bool down = wparam == WM_KEYDOWN || wparam == WM_SYSKEYDOWN;
+        const DWORD vk = k->vkCode;
+        auto taken = std::find(desktop_keys_taken.begin(), desktop_keys_taken.end(), vk);
+        bool take = false;
+        if (k->flags & LLKHF_INJECTED)
+            take = false; // what a program sends, ours included, is not the keyboard
+        else if (!down)
+            take = taken != desktop_keys_taken.end();
+        else {
+            const bool alt = (k->flags & LLKHF_ALTDOWN) != 0;
+            const bool ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+            take = vk == VK_LWIN || vk == VK_RWIN || vk == VK_APPS
+                || (alt && (vk == VK_TAB || vk == VK_ESCAPE || vk == VK_F4 || vk == VK_SPACE))
+                || (ctrl && vk == VK_ESCAPE)
+                || taken != desktop_keys_taken.end(); // held, repeating
+        }
+        if (take) {
+            if (down && taken == desktop_keys_taken.end())
+                desktop_keys_taken.push_back(vk);
+            else if (!down && taken != desktop_keys_taken.end())
+                desktop_keys_taken.erase(taken);
+            // As Qt counts the key's place: extended keys with 0x100
+            const uint32_t scan = k->scanCode | ((k->flags & LLKHF_EXTENDED) ? 0x100 : 0);
+            desktop_key_to(KeyMap::WindowsToHid(scan), down);
+            return 1;
+        }
+    }
+    return CallNextHookEx(nullptr, code, wparam, lparam);
+}
+#endif
+
+void QmlMainWindow::setSystemKeysTaken(bool taken)
+{
+    if (taken == system_keys_taken)
+        return;
+    system_keys_taken = taken;
+    QPointer<StreamSession> to = session;
+    auto key = [to](uint8_t hid, bool down) {
+        if (to)
+            to->CoPlayDesktopKey(hid, down);
+    };
+#if defined(Q_OS_WIN)
+    if (taken) {
+        desktop_key_hwnd = reinterpret_cast<HWND>(winId());
+        desktop_key_to = key;
+        desktop_keys_taken.clear();
+        if (!desktop_key_hook)
+            desktop_key_hook = SetWindowsHookExW(WH_KEYBOARD_LL, DesktopKeyHook, GetModuleHandleW(nullptr), 0);
+        if (!desktop_key_hook)
+            qCWarning(chiakiGui) << "Remote desktop: the keys Windows keeps cannot be taken:" << GetLastError();
+    } else {
+        if (desktop_key_hook)
+            UnhookWindowsHookEx(desktop_key_hook);
+        desktop_key_hook = nullptr;
+        desktop_key_to = nullptr;
+        desktop_keys_taken.clear();
+    }
+#elif defined(Q_OS_MACOS)
+    if (taken) {
+        if (!macmouse::TakeSystemKeys([key](uint16_t mac_key, bool down) { key(KeyMap::MacToHid(mac_key), down); }))
+            qCInfo(chiakiGui) << "Remote desktop: Cmd+Tab and the Mac's other own keys stay its own (no Accessibility permission)";
+    } else {
+        macmouse::GiveSystemKeysBack();
+    }
+#else
+    // X11: the keyboard is this window's while it is in front, Alt+Tab included (Wayland may not allow it)
+    Q_UNUSED(key);
+    setKeyboardGrabEnabled(taken);
+#endif
 }
 
 bool QmlMainWindow::event(QEvent *event)

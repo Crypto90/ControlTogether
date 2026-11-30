@@ -13,6 +13,7 @@
 int real_main(int argc, char *argv[]);
 int main(int argc, char *argv[]) { return real_main(argc, argv); }
 
+#include "pcinput.h"
 #include <streamsession.h>
 #include <settings.h>
 #include <host.h>
@@ -284,6 +285,8 @@ int real_main(int argc, char *argv[])
 	QtWebEngineQuick::initialize();
 #endif
 	QApplication app(argc, argv);
+	// Guests' mouse and keyboard reach a game on this computer only while none of our windows is in front (Linux)
+	PcInput::SetAppInFront([] { return QGuiApplication::applicationState() == Qt::ApplicationActive; });
 
 #ifdef Q_OS_MACOS
 	QGuiApplication::setWindowIcon(QIcon(":/icons/chiaking_macos.svg"));

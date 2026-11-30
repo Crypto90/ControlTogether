@@ -4,6 +4,7 @@
 #include "settings.h"
 
 #include <QMutex>
+#include <QRectF>
 #include <QAtomicInteger>
 #include <QWindow>
 #include <QQuickWindow>
@@ -359,8 +360,10 @@ private:
      * window takes how far the mouse moved instead. For a guest who plays the host's game with
      * mouse and keyboard (Game: StreamSession::CoPlayKeyMouseMove), or for mouse and keyboard
      * as a controller (Pad: KeyMouse), while playing or while trying it in the settings.
+     * Desktop is not caught at all: a guest controls the host's computer (remote desktop), the
+     * pointer stays free and seen, and where it is over the picture is the host's pointer.
      */
-    enum class MouseCatch { None, Game, Pad };
+    enum class MouseCatch { None, Game, Pad, Desktop };
     MouseCatch mouse_catch = MouseCatch::None;
     // Where the system has no way of holding the pointer, it is put back in the window's middle
     bool key_mouse_recentering = false;
@@ -375,6 +378,16 @@ private:
     void mouseCaughtMoved(double dx, double dy);
     /** Takes mouse and keys while the mouse is caught, while a key is chosen in the settings, and while they are tried there; true if the event was taken. */
     bool keyMouseEvent(QEvent *event);
+    /** Remote desktop (MouseCatch::Desktop): the pointer, its buttons, the wheel and every key go to the host's computer; true if taken. */
+    bool desktopEvent(QEvent *event);
+    /** Remote desktop: the pointer is here in the window (in its own points). */
+    void desktopPointer(QPointF pos);
+    /** Remote desktop: the keys the system keeps for itself (the Windows key, Alt+Tab, Cmd+Tab) go to the host as well, or not. */
+    void setSystemKeysTaken(bool taken);
+    bool system_keys_taken = false;
+    /** Where the picture is in the window (0..1 each way, may reach beyond it when zoomed), as last drawn; empty without one. */
+    QMutex picture_rect_mutex;
+    QRectF picture_rect;
     int dropped_frames = 0;
     bool is_window_adjustable = false;
     bool is_stream_window_adjustable = false;

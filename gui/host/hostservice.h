@@ -55,6 +55,9 @@ class HostService : public QObject
 		// The session, on this (the main) thread
 		std::unique_ptr<PcCapture> capture;
 		std::unique_ptr<VirtualPads> pads;
+		/** Remote desktop (docs/remote-desktop.md): the app's guest controls this computer; made when first used. */
+		std::unique_ptr<class PcInput> desktop_input;
+		void Desktop(const coplay::KeyMouseState &state, int wheel_y, int wheel_x, bool gone);
 		std::shared_ptr<PcPortal> portal;
 		/** The portal's question that has no answer yet (a number per question), 0 if none. */
 		int portal_asking = 0;

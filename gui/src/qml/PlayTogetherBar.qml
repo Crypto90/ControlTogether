@@ -972,6 +972,18 @@ Rectangle {
                     onToggled: panel.session.coplayKeyMouse = checked
                 }
 
+                // A guest the host lets control its computer (remote desktop): the pointer, clicks and every
+                // key go there, the menu's shortcut stays
+                C.ToggleRow {
+                    visible: panel.guest && panel.active && !!panel.session && panel.session.coplayDesktopAllowed
+                    implicitHeight: 48
+                    title: qsTr("Control the computer")
+                    subtitle: checked ? qsTr("Your pointer and keys go to the host's computer. %1 brings the menu.").arg(Chiaki.settings.stringForStreamMenuShortcut())
+                                      : qsTr("The host lets you use their computer: your pointer and keys go there")
+                    checked: !!panel.session && panel.session.coplayDesktopOn
+                    onToggled: panel.session.coplayDesktopOn = checked
+                }
+
                 // A guest decides here, any time, whether picture and sound come to this computer
                 C.ToggleRow {
                     visible: panel.guest && panel.active
@@ -2006,6 +2018,20 @@ Rectangle {
             iconName: "keyboard"
             text: allowed ? qsTr("No mouse and keyboard") : qsTr("Allow mouse and keyboard")
             onTriggered: panel.session.coplaySetKeyMouse(playerMenu.slot, !allowed)
+        }
+
+        // Remote desktop: this computer (or the game computer) for a friend the host trusts with it,
+        // in a private session, for this session only; a red bar says so while it lasts
+        MenuEntry {
+            readonly property bool allowed: !!playerMenu.player && !!playerMenu.player.desktop
+            readonly property bool gameComputer: !!panel.session && panel.session.gameComputer
+            visible: panel.hosting && !!panel.session && panel.session.coplayDesktopPossible
+                     && !!playerMenu.player && !playerMenu.player.host
+            enabled: visible
+            iconName: "remote-desktop"
+            text: allowed ? (gameComputer ? qsTr("Take back the game computer") : qsTr("Take back this computer"))
+                          : (gameComputer ? qsTr("Let them control the game computer") : qsTr("Let them control this computer"))
+            onTriggered: panel.session.coplaySetDesktop(playerMenu.slot, !allowed)
         }
 
         MenuEntry {

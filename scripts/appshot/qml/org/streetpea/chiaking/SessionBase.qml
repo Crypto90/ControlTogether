@@ -72,6 +72,10 @@ QtObject {
     property bool coplayMusicShuffle: false
     property int coplayMusicRepeat: 0
     property bool coplayMusicFiles: false
+    property bool coplayDesktopPossible: false
+    property var coplayDesktopGuests: []
+    property bool coplayDesktopAllowed: false
+    property bool coplayDesktopOn: false
     property bool coplayMusicMayPlay: false
     property var coplayMusicUpNext: []
     property bool coplayMusicMayChoose: false
@@ -99,6 +103,9 @@ QtObject {
     function coplayKick() { return undefined; }
     function coplaySetPlayerNumber() { return undefined; }
     function coplaySetKeyMouse() { return undefined; }
+    function coplaySetDesktop() { return undefined; }
+    function coplayStopDesktop() { return undefined; }
+    function coplaySetDesktopOn() { return undefined; }
     function coplayBlock() { return undefined; }
     function coplayAdmit() { return undefined; }
     function coplaySetCanControl() { return undefined; }

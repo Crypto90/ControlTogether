@@ -61,8 +61,10 @@
 #include <QSet>
 #include <QVariantMap>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstring>
 #include <mutex>
@@ -126,6 +128,9 @@ struct CoPlayState
 	/** The host lets this guest use mouse and keyboard; and whether it does now. */
 	std::atomic<bool> key_mouse_allowed{false};
 	bool key_mouse_on = false;
+	/** Remote desktop: the host lets us control its computer (SessionState::desktop), and we do. */
+	std::atomic<bool> desktop_allowed{false};
+	bool desktop_on = false;
 	coplay::KeyMouseState key_mouse;
 	std::atomic<bool> audio_ready{false};
 	coplay::Feedback applied_feedback;
@@ -2158,7 +2163,68 @@ void StreamSession::SetCoPlayKeyMouse(bool on)
 
 bool StreamSession::CoPlayKeyMouseCapturing() const
 {
-	return IsCoPlayGuest() && coplay->key_mouse_on && coplay->key_mouse_allowed;
+	return IsCoPlayGuest() && coplay->key_mouse_on && coplay->key_mouse_allowed && !CoPlayDesktopCapturing();
+}
+
+bool StreamSession::GetCoPlayDesktopAllowed() const
+{
+	return IsCoPlayGuest() && coplay->desktop_allowed;
+}
+
+bool StreamSession::GetCoPlayDesktopOn() const
+{
+	return CoPlayDesktopCapturing();
+}
+
+bool StreamSession::CoPlayDesktopCapturing() const
+{
+	return IsCoPlayGuest() && coplay->desktop_on && coplay->desktop_allowed;
+}
+
+void StreamSession::coplaySetDesktopOn(bool on)
+{
+	if(!IsCoPlayGuest())
+		return;
+	on = on && coplay->desktop_allowed;
+	if(coplay->desktop_on == on)
+		return;
+	coplay->desktop_on = on;
+	// Let go of everything at the change: the host lets go of what the other way held
+	// (Host: from the game to the computer or back)
+	coplay::KeyMouseState &km = coplay->key_mouse;
+	km.buttons = 0;
+	km.keys.clear();
+	km.absolute = on;
+	if(on)
+		coplay->key_mouse_on = false; // the computer or the game, not both
+	coplay->client->SetKeyMouse(km);
+	emit CoPlayChanged();
+}
+
+void StreamSession::CoPlayDesktopPointer(double x, double y)
+{
+	if(!CoPlayDesktopCapturing())
+		return;
+	coplay::KeyMouseState &km = coplay->key_mouse;
+	km.absolute = true;
+	km.x = static_cast<uint16_t>(std::lround(std::clamp(x, 0.0, 1.0) * 65535.0));
+	km.y = static_cast<uint16_t>(std::lround(std::clamp(y, 0.0, 1.0) * 65535.0));
+	coplay->client->SetKeyMouse(km);
+}
+
+void StreamSession::CoPlayDesktopKey(uint8_t hid, bool down)
+{
+	if(!CoPlayDesktopCapturing() || !hid)
+		return;
+	coplay::KeyMouseState &km = coplay->key_mouse;
+	auto it = std::find(km.keys.begin(), km.keys.end(), hid);
+	if(down && it == km.keys.end() && km.keys.size() < coplay::KeyMouseState::kMaxKeys)
+		km.keys.push_back(hid);
+	else if(!down && it != km.keys.end())
+		km.keys.erase(it);
+	else
+		return;
+	coplay->client->SetKeyMouse(km);
 }
 
 void StreamSession::CoPlayKeyMouseMove(int dx, int dy)
@@ -2170,9 +2236,21 @@ void StreamSession::CoPlayKeyMouseMove(int dx, int dy)
 	coplay->client->SetKeyMouse(coplay->key_mouse);
 }
 
+void StreamSession::CoPlayKeyMouseLetGo()
+{
+	if(!IsCoPlayGuest())
+		return;
+	coplay::KeyMouseState &km = coplay->key_mouse;
+	if(!km.buttons && km.keys.empty())
+		return;
+	km.buttons = 0;
+	km.keys.clear();
+	coplay->client->SetKeyMouse(km);
+}
+
 void StreamSession::CoPlayKeyMouseEvent(QEvent *event)
 {
-	if(!CoPlayKeyMouseCapturing())
+	if(!CoPlayKeyMouseCapturing() && !CoPlayDesktopCapturing())
 		return;
 	coplay::KeyMouseState &km = coplay->key_mouse;
 	switch(event->type())
@@ -2201,6 +2279,7 @@ void StreamSession::CoPlayKeyMouseEvent(QEvent *event)
 			break;
 		}
 		case QEvent::MouseButtonPress:
+		case QEvent::MouseButtonDblClick:
 		case QEvent::MouseButtonRelease:
 		{
 			const Qt::MouseButtons held = static_cast<QMouseEvent *>(event)->buttons();
@@ -2413,6 +2492,7 @@ void StreamSession::CoPlayUpdatePlayers()
 			p["mutedHere"] = coplay->voice->PlayerMuted(g.slot);
 			p["player"] = PcPlayerOf(g.slot);
 			p["keyMouse"] = g.key_mouse;
+			p["desktop"] = g.desktop;
 			p["supporter"] = g.supporter;
 			players.append(p);
 		}
@@ -3061,6 +3141,32 @@ void StreamSession::CoPlayStartGuest()
 		}
 	};
 	callbacks.on_state = [this, rebuild_players](const coplay::SessionState &s) {
+		// Remote desktop: given or taken back by the host
+		if(coplay->desktop_allowed.exchange(s.desktop) != s.desktop)
+		{
+			QMetaObject::invokeMethod(this, [this]() {
+				if(!coplay)
+					return;
+				if(coplay->desktop_allowed)
+				{
+#ifdef Q_OS_MACOS
+					const QString menu_key = QStringLiteral("⌘O");
+#else
+					const QString menu_key = QStringLiteral("Ctrl+O");
+#endif
+					emit CoPlayNotice(tr("The host lets you control their computer: Control the computer, in the stream menu (%1).").arg(menu_key));
+					emit CoPlayChanged();
+				}
+				else
+				{
+					if(coplay->desktop_on)
+						coplaySetDesktopOn(false);
+					else
+						emit CoPlayChanged();
+					emit CoPlayNotice(tr("The host took back the control of their computer."));
+				}
+			}, Qt::QueuedConnection);
+		}
 		// The room's music: the host's own flags (slot 0)
 		for(const auto &p : s.participants)
 		{

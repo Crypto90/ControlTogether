@@ -149,6 +149,7 @@
     <file alias="ui/fullscreen.svg">ui/fullscreen.svg</file>
     <file alias="ui/stats.svg">ui/stats.svg</file>
     <file alias="ui/monitor.svg">ui/monitor.svg</file>
+    <file alias="ui/remote-desktop.svg">ui/remote-desktop.svg</file>
     <file alias="ui/gauge.svg">ui/gauge.svg</file>
     <file alias="ui/keyboard.svg">ui/keyboard.svg</file>
     <file alias="ui/console.svg">ui/console.svg</file>
