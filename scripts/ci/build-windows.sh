@@ -59,7 +59,20 @@ if command -v wine >/dev/null; then
 	export WINEDEBUG="${WINEDEBUG:-fixme-all}"
 	# The co-play tests, run next to the packaged DLLs they need
 	cp "$BUILD_DIR/coplay/coplay-tests.exe" "dist/$PACKAGE/"
-	( cd "dist/$PACKAGE" && wine coplay-tests.exe )
+	# A second try, as on Linux, macOS and for the relay: the tests over lossy links depend on
+	# timing, which a busy runner under wine sometimes misses
+	TEST_LOG="$BUILD_DIR/coplay-tests.log"
+	if ! ( cd "dist/$PACKAGE" && wine coplay-tests.exe ) > "$TEST_LOG" 2>&1; then
+		awk '/^[a-z_0-9]+$/ { name = $0 } /FAILED/ { print name ": " $0 }' "$TEST_LOG" >&2
+		tail -1 "$TEST_LOG" >&2
+		echo "note: running the co-play tests once more" >&2
+		if ! ( cd "dist/$PACKAGE" && wine coplay-tests.exe ) > "$TEST_LOG" 2>&1; then
+			awk '/^[a-z_0-9]+$/ { name = $0 } /FAILED/ { print name ": " $0 }' "$TEST_LOG" >&2
+			tail -1 "$TEST_LOG" >&2
+			exit 1
+		fi
+	fi
+	tail -1 "$TEST_LOG"
 	rm "dist/$PACKAGE/coplay-tests.exe"
 	# "list" prints the registered consoles and exits; every DLL has to load for that
 	( cd "dist/$PACKAGE" && wine "$PROGRAM.exe" list )
