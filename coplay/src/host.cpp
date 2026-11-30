@@ -1479,7 +1479,7 @@ void Host::Tick(uint64_t now_ms, Deferred &d)
 	PollBlobs(now_ms);
 	ResendChats(now_ms);
 	// What the room's music is: again every two seconds, for those who came later or lost it
-	if((music_now.kind != kMusicNone || now_ms < music_now_quiet_until_ms) && now_ms - music_now_sent_ms >= 2000)
+	if((music_now.kind != kMusicNone || !music_jam.empty() || now_ms < music_now_quiet_until_ms) && now_ms - music_now_sent_ms >= 2000)
 		SendMusicNow(now_ms);
 
 	// Right after a change the state goes out a few times in quick succession, so that
@@ -2201,6 +2201,28 @@ void Host::SetGuestsPlayMusic(bool on)
 	SendMusicNow(now_ms);
 }
 
+void Host::SetMusicList(const std::vector<uint8_t> &list)
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	const BlobRef old = music_list;
+	music_list = list.empty() || list.size() > kMusicListMax ? BlobRef() : blobs.Put(list);
+	if(old.Valid() && (!music_list.Valid() || old.hash != music_list.hash))
+		blobs.Forget(old.hash);
+	if(music_list.hash != old.hash || music_list.size != old.size)
+		SendMusicNow(NowMs());
+}
+
+void Host::SetMusicJam(const std::string &link)
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	if(music_jam == link)
+		return;
+	music_jam = link;
+	const uint64_t now_ms = NowMs();
+	music_now_quiet_until_ms = std::max(music_now_quiet_until_ms, now_ms + 6000);
+	SendMusicNow(now_ms);
+}
+
 void Host::EndDj(Deferred &d, uint64_t now_ms)
 {
 	dj_slot = 0;
@@ -2220,6 +2242,9 @@ void Host::SendMusicNow(uint64_t now_ms)
 	m.dj = dj_slot;
 	if(dj_slot != 0)
 		m.guests_control = false;
+	// The host's list goes with the host's music; the jam link with anything
+	m.list = dj_slot == 0 && music_now.kind == kMusicFiles ? music_list : BlobRef();
+	m.jam = music_jam;
 	// Where the track is now, counted on from when it was said
 	if(m.playing && now_ms > music_now_set_ms)
 	{

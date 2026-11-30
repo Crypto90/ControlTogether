@@ -1638,6 +1638,7 @@ struct TestGuest
 	std::vector<std::vector<uint8_t>> music;
 	std::vector<MusicNow> music_now;
 	std::vector<BlobRef> music_covers;
+	std::vector<BlobRef> music_lists;
 	std::vector<std::vector<uint8_t>> haptics;
 	std::atomic<int> disconnects{0};
 	DisconnectReason reason = DisconnectReason::Timeout;
@@ -1710,6 +1711,10 @@ struct TestGuest
 			cb.on_music_cover = [this](const BlobRef &ref) {
 				std::lock_guard<std::mutex> lock(mutex);
 				music_covers.push_back(ref);
+			};
+			cb.on_music_list = [this](const BlobRef &ref) {
+				std::lock_guard<std::mutex> lock(mutex);
+				music_lists.push_back(ref);
 			};
 			cb.on_haptics = [this](const uint8_t *d, size_t n) {
 				std::lock_guard<std::mutex> lock(mutex);
@@ -3334,8 +3339,8 @@ TEST(music_now_round_trip)
 	CHECK(back.kind == kMusicFiles && back.playing && back.track == 7 && back.position_ms == 61000 && back.duration_ms == 214000);
 	CHECK(back.title == "Midnight City" && back.artist == "M83" && back.album.size() == kMusicTextMax);
 	CHECK(back.index == 3 && back.count == 12 && !back.cover.Valid());
-	// Cut short: nothing
-	ByteReader cut(buf.data(), buf.size() - 3);
+	// Cut short (into what every host sends: the flags, whose, the list and the jam link may be missing): nothing
+	ByteReader cut(buf.data(), buf.size() - 16);
 	MusicNow broken;
 	CHECK(!ReadMusicNow(cut, broken));
 	// A kind from a newer host reads as none
@@ -3435,6 +3440,79 @@ TEST(net_music_now_to_every_guest_with_its_cover)
 	MusicNow none;
 	h.host->SetMusicNow(none, {});
 	CHECK(WaitFor([&] { return last(listens).kind == kMusicNone && last(game_only).kind == kMusicNone; }, 2000));
+}
+
+TEST(music_list_and_jam)
+{
+	// The host's list: as many songs as fit, read back alike; the jam link travels in MusicNow
+	std::vector<MusicListEntry> entries;
+	for(int i = 0; i < 2000; i++)
+		entries.push_back({ "Song number " + std::to_string(i), "Some artist", static_cast<uint32_t>(180000 + i) });
+	const std::vector<uint8_t> list = WriteMusicList(entries);
+	CHECK(list.size() <= kMusicListMax);
+	std::vector<MusicListEntry> back;
+	uint16_t total = 0;
+	CHECK(ReadMusicList(list.data(), list.size(), back, total));
+	CHECK(total == 2000 && back.size() > 500 && back.size() < 2000);
+	CHECK(back[7].title == "Song number 7" && back[7].artist == "Some artist" && back[7].duration_ms == 180007);
+	CHECK(!ReadMusicList(list.data(), 10, back, total));
+	MusicNow m;
+	m.kind = kMusicNone;
+	m.jam = "https://open.spotify.com/socialsession/abc";
+	m.list.size = 100;
+	m.list.hash[0] = 1;
+	std::vector<uint8_t> buf;
+	ByteWriter w(buf);
+	WriteMusicNow(w, m);
+	ByteReader r(buf.data(), buf.size());
+	MusicNow read;
+	CHECK(ReadMusicNow(r, read) && read.jam == m.jam && read.list.size == 100 && read.list.hash[0] == 1);
+	MusicControl c;
+	c.seq = 1;
+	c.action = kMusicPlayNext;
+	c.track = MusicListId(m.list);
+	c.position_ms = 12;
+	std::vector<uint8_t> cbuf;
+	ByteWriter cw(cbuf);
+	WriteMusicControl(cw, c);
+	ByteReader cr(cbuf.data(), cbuf.size());
+	MusicControl cback;
+	CHECK(ReadMusicControl(cr, cback) && cback.action == kMusicPlayNext && cback.track == 0x01000000u && cback.position_ms == 12);
+}
+
+TEST(net_music_list_and_jam_reach_the_guests)
+{
+	TestHost h;
+	TestGuest mia(h.MakeInvite(), "Mia", kWantAll);
+	CHECK(mia.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 1; }, 2000));
+	auto last = [](TestGuest &g) {
+		std::lock_guard<std::mutex> lock(g.mutex);
+		return g.music_now.empty() ? MusicNow() : g.music_now.back();
+	};
+	// A jam link, with no music of the room's own
+	h.host->SetMusicJam("https://spotify.link/xyz");
+	CHECK(WaitFor([&] { return last(mia).jam == "https://spotify.link/xyz"; }, 3000));
+	// The host's list, with its music, fetched by the guest
+	const std::vector<uint8_t> list = WriteMusicList({ { "One", "A", 1000 }, { "Two", "B", 2000 } });
+	h.host->SetMusicList(list);
+	MusicNow m;
+	m.kind = kMusicFiles;
+	m.playing = true;
+	m.title = "One";
+	h.host->SetMusicNow(m, {});
+	CHECK(WaitFor([&] { return last(mia).list.Valid(); }, 3000));
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(mia.mutex);
+		return !mia.music_lists.empty();
+	}, 3000));
+	BlobData data = mia.client->Avatar(last(mia).list.hash);
+	std::vector<MusicListEntry> back;
+	uint16_t total = 0;
+	CHECK(data && ReadMusicList(data->data(), data->size(), back, total) && total == 2 && back[1].title == "Two");
+	CHECK(last(mia).jam == "https://spotify.link/xyz");
+	h.host->SetMusicJam("");
+	CHECK(WaitFor([&] { return last(mia).jam.empty(); }, 3000));
 }
 
 TEST(net_guests_play_music_to_the_room)

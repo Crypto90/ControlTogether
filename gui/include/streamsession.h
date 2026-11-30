@@ -428,6 +428,15 @@ class StreamSession : public QObject
 	Q_PROPERTY(bool coplayMusicFiles READ GetCoPlayMusicFiles NOTIFY CoPlayMusicChanged)
 	/** We may play music to the room: hosting, or as a guest where the host lets guests. */
 	Q_PROPERTY(bool coplayMusicMayPlay READ GetCoPlayMusicMayPlay NOTIFY CoPlayMusicChanged)
+	/**
+	 * What comes after the song that plays, from the host's list (ours hosting, the host's as a
+	 * guest): index (its place in the list), title, artist, durationMs; at most 50.
+	 */
+	Q_PROPERTY(QVariantList coplayMusicUpNext READ GetCoPlayMusicUpNext NOTIFY CoPlayMusicChanged)
+	/** We may choose songs from the host's list: hosting, or a guest where the host lets guests control it. */
+	Q_PROPERTY(bool coplayMusicMayChoose READ GetCoPlayMusicMayChoose NOTIFY CoPlayMusicChanged)
+	/** The host's Spotify Jam to listen along (https://open.spotify.com/… or https://spotify.link/…), or empty. */
+	Q_PROPERTY(QString coplayMusicJam READ GetCoPlayMusicJam NOTIFY CoPlayMusicChanged)
 	Q_PROPERTY(bool coplayCameraOn READ GetCoPlayCameraOn WRITE SetCoPlayCameraOn NOTIFY CoPlayMediaChanged)
 	Q_PROPERTY(bool coplayCameraSupported READ GetCoPlayCameraSupported CONSTANT)
 	Q_PROPERTY(QVariantMap coplayTalking READ GetCoPlayTalking NOTIFY CoPlayTalkingChanged)
@@ -1164,6 +1173,13 @@ class StreamSession : public QObject
 		 */
 		Q_INVOKABLE void coplayMusicPress(const QString &what, double ms = 0);
 		bool GetCoPlayMusicMayPlay() const;
+		/** A song of the host's list now, or after the one that plays (`next`). */
+		Q_INVOKABLE void coplayMusicChoose(int index, bool next);
+		/** Hosting: our Spotify Jam for the room (a link of open.spotify.com or spotify.link), or "" for none; false if it is no such link. */
+		Q_INVOKABLE bool coplaySetMusicJam(const QString &link);
+		QVariantList GetCoPlayMusicUpNext() const;
+		bool GetCoPlayMusicMayChoose() const;
+		QString GetCoPlayMusicJam() const;
 		QVariantMap GetCoPlayMusicNow() const;
 		QVariantList GetCoPlayMusicTracks() const;
 		int GetCoPlayMusicCurrent() const;

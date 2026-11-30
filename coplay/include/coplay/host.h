@@ -342,6 +342,10 @@ class Host
 		 * Switched off, a guest's music that plays stops. Any thread.
 		 */
 		void SetGuestsPlayMusic(bool on);
+		/** The host's list for the room (WriteMusicList), handed out as a blob; empty for none. Any thread. */
+		void SetMusicList(const std::vector<uint8_t> &list);
+		/** A link to listen along elsewhere (MusicNow::jam: the host's Spotify Jam); empty for none. Any thread. */
+		void SetMusicJam(const std::string &link);
 		/** One frame of raw haptics PCM. */
 		void PushHaptics(const uint8_t *data, size_t size);
 
@@ -917,6 +921,8 @@ class Host
 		uint64_t music_now_quiet_until_ms = 0;
 		void SendMusicNow(uint64_t now_ms);
 		bool guests_play_music = false;
+		BlobRef music_list;
+		std::string music_jam;
 		/** Whose music plays: a guest's slot, 0 none or the host's own. */
 		uint8_t dj_slot = 0;
 		/** A guest's music stops (it stopped, left, or the host's starts): "none" goes out. */

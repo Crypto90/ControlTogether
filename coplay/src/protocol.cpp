@@ -937,6 +937,54 @@ void WriteMusicNow(ByteWriter &w, const MusicNow &m)
 	w.U16(m.count);
 	w.U8(static_cast<uint8_t>((m.guests_control ? 1 : 0) | (m.guests_play ? 2 : 0)));
 	w.U8(m.dj);
+	WriteBlobRef(w, m.list);
+	w.Str8(TruncateUtf8(m.jam, 200));
+}
+
+std::vector<uint8_t> WriteMusicList(const std::vector<MusicListEntry> &entries)
+{
+	std::vector<uint8_t> out;
+	ByteWriter w(out);
+	w.U16(static_cast<uint16_t>(std::min<size_t>(entries.size(), 65535)));
+	w.U16(0); // how many follow: filled in below
+	uint16_t n = 0;
+	for(const MusicListEntry &e : entries)
+	{
+		const std::string title = TruncateUtf8(e.title, kMusicTextMax);
+		const std::string artist = TruncateUtf8(e.artist, kMusicTextMax);
+		if(out.size() + 2 + title.size() + artist.size() + 4 > kMusicListMax || n == 65535)
+			break;
+		w.Str8(title);
+		w.Str8(artist);
+		w.U32(e.duration_ms);
+		n++;
+	}
+	out[2] = static_cast<uint8_t>(n >> 8);
+	out[3] = static_cast<uint8_t>(n);
+	return out;
+}
+
+bool ReadMusicList(const uint8_t *data, size_t size, std::vector<MusicListEntry> &entries, uint16_t &total)
+{
+	ByteReader r(data, size);
+	total = r.U16();
+	const uint16_t n = r.U16();
+	entries.clear();
+	for(uint16_t i = 0; i < n && r.ok(); i++)
+	{
+		MusicListEntry e;
+		e.title = r.Str8();
+		e.artist = r.Str8();
+		e.duration_ms = r.U32();
+		entries.push_back(std::move(e));
+	}
+	return r.ok();
+}
+
+uint32_t MusicListId(const BlobRef &list)
+{
+	return static_cast<uint32_t>(list.hash[0]) << 24 | static_cast<uint32_t>(list.hash[1]) << 16
+		| static_cast<uint32_t>(list.hash[2]) << 8 | list.hash[3];
 }
 
 void WriteMusicControl(ByteWriter &w, const MusicControl &c)
@@ -953,7 +1001,7 @@ bool ReadMusicControl(ByteReader &r, MusicControl &c)
 	c.action = r.U8();
 	c.track = r.U32();
 	c.position_ms = r.U32();
-	return r.ok() && c.action >= kMusicPlay && c.action <= kMusicSeek;
+	return r.ok() && c.action >= kMusicPlay && c.action <= kMusicPlayNext;
 }
 
 bool ReadMusicNow(ByteReader &r, MusicNow &m)
@@ -974,6 +1022,12 @@ bool ReadMusicNow(ByteReader &r, MusicNow &m)
 	m.guests_control = (flags & 1) != 0;
 	m.guests_play = (flags & 2) != 0;
 	m.dj = r.ok() && r.remaining() > 0 ? r.U8() : 0;
+	if(r.ok() && r.remaining() >= 10)
+	{
+		if(!ReadBlobRef(r, m.list))
+			return false;
+		m.jam = r.ok() && r.remaining() > 0 ? r.Str8() : std::string();
+	}
 	if(!r.ok() || m.title.size() > kMusicTextMax || m.artist.size() > kMusicTextMax || m.album.size() > kMusicTextMax)
 		return false;
 	// What a newer host adds after this is read by apps that know it

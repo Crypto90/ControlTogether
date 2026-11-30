@@ -14,6 +14,17 @@ Rectangle {
     property bool host: false
     /** Play, pause, skip and seek: the host, and the others where the host lets them. */
     property bool controls: host
+    /** What comes next in the host's list (StreamSession::coplayMusicUpNext). */
+    property var upNext: []
+    /** Choosing from it: play now, play next. */
+    property bool mayChoose: false
+    /** The host's Spotify Jam, or empty; `jamMine`: it is ours (the host's card). */
+    property string jam: ""
+    property bool jamMine: false
+    property bool showAll: false
+
+    signal chooseRequested(int index, bool next)
+    signal jamRequested()
 
     signal toggleRequested()
     signal nextRequested()
@@ -22,6 +33,7 @@ Rectangle {
     signal playerRequested()
 
     readonly property int kind: now && now.kind ? now.kind : 0
+    readonly property bool music: kind > 0
     readonly property bool files: kind === 2
     readonly property bool playing: !!(now && now.playing)
     readonly property string cover: now && now.cover ? now.cover : ""
@@ -104,6 +116,7 @@ Rectangle {
 
         RowLayout {
             Layout.fillWidth: true
+            visible: card.music
             spacing: 12
 
             CoverArt {
@@ -330,6 +343,162 @@ Rectangle {
                 text: qsTr("Your music")
                 Accessible.name: qsTr("Open your music: the whole list")
                 onClicked: card.playerRequested()
+            }
+        }
+
+        // What comes next: everybody sees it, who may chooses from it
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: card.music && card.files && card.upNext.length > 0
+            spacing: 2
+
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.topMargin: 2
+                spacing: 8
+
+                Text {
+                    text: qsTr("Up next")
+                    font.pixelSize: 11
+                    font.weight: Font.ExtraBold
+                    font.letterSpacing: 1.4
+                    font.capitalization: Font.AllUppercase
+                    color: Theme.headingSoft
+                }
+                Item { Layout.fillWidth: true }
+                Text {
+                    visible: card.upNext.length > 3
+                    text: card.showAll ? qsTr("Fewer") : qsTr("All %1").arg(card.upNext.length)
+                    font.pixelSize: 12
+                    font.weight: Font.Bold
+                    color: Theme.focus
+                    MouseArea {
+                        anchors.fill: parent
+                        anchors.margins: -6
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: card.showAll = !card.showAll
+                    }
+                }
+            }
+
+            ListView {
+                id: nextList
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(contentHeight, card.showAll ? 230 : 3 * 36)
+                clip: true
+                interactive: card.showAll
+                model: card.showAll ? card.upNext : card.upNext.slice(0, 3)
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar { policy: card.showAll ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+
+                delegate: Rectangle {
+                    id: nextRow
+                    required property var modelData
+                    width: ListView.view.width
+                    height: 36
+                    radius: 9
+                    color: nextArea.containsMouse ? Qt.rgba(1, 1, 1, 0.07) : "transparent"
+
+                    MouseArea {
+                        id: nextArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        acceptedButtons: Qt.NoButton
+                    }
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 6
+                        anchors.rightMargin: 4
+                        spacing: 8
+
+                        Text {
+                            Layout.preferredWidth: 18
+                            horizontalAlignment: Text.AlignRight
+                            text: nextRow.modelData.index + 1
+                            font.pixelSize: 11
+                            font.features: { "tnum": 1 }
+                            color: Theme.textDim
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: nextRow.modelData.title + (nextRow.modelData.artist ? "  ·  " + nextRow.modelData.artist : "")
+                            elide: Text.ElideRight
+                            textFormat: Text.PlainText
+                            font.pixelSize: 13
+                            color: Theme.text
+                        }
+                        Text {
+                            visible: !(card.mayChoose && nextArea.containsMouse) && (nextRow.modelData.durationMs || 0) > 0
+                            text: card.time(nextRow.modelData.durationMs || 0)
+                            font.pixelSize: 11
+                            font.features: { "tnum": 1 }
+                            color: Theme.textDim
+                        }
+                        IconButton {
+                            visible: card.mayChoose && nextArea.containsMouse
+                            small: true
+                            round: true
+                            implicitWidth: 28
+                            iconName: "skip"
+                            tip: qsTr("Play next")
+                            onClicked: card.chooseRequested(nextRow.modelData.index, true)
+                        }
+                        IconButton {
+                            visible: card.mayChoose && nextArea.containsMouse
+                            small: true
+                            round: true
+                            implicitWidth: 28
+                            iconName: "play"
+                            tip: qsTr("Play now")
+                            onClicked: card.chooseRequested(nextRow.modelData.index, false)
+                        }
+                    }
+                }
+            }
+        }
+
+        // The host's Spotify Jam: listen along in Spotify
+        RowLayout {
+            Layout.fillWidth: true
+            visible: card.jam.length > 0
+            spacing: 10
+
+            Rectangle {
+                width: 30
+                height: 30
+                radius: 15
+                color: "#1ed760"
+                Icon {
+                    anchors.centerIn: parent
+                    iconName: "music"
+                    size: 15
+                    color: "#0c0a1d"
+                }
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 0
+                Text {
+                    text: card.jamMine ? qsTr("Your Spotify Jam") : qsTr("Spotify Jam")
+                    font.pixelSize: 13
+                    font.weight: Font.ExtraBold
+                    color: Theme.text
+                }
+                Text {
+                    Layout.fillWidth: true
+                    text: card.jamMine ? qsTr("Your friends can join it from here") : qsTr("Listen along in Spotify, on your own account")
+                    elide: Text.ElideRight
+                    font.pixelSize: 11
+                    color: Theme.textSoft
+                }
+            }
+            PillButton {
+                small: true
+                implicitHeight: 30
+                iconName: card.jamMine ? "pencil" : "external"
+                text: card.jamMine ? qsTr("Change") : qsTr("Join the Jam")
+                onClicked: card.jamMine ? card.jamRequested() : Qt.openUrlExternally(card.jam)
             }
         }
     }

@@ -1077,12 +1077,14 @@ void Client::HandlePacket(const uint8_t *data, size_t size, const Address &from,
 			bool chat_image;
 			bool skin = false;
 			bool cover = false;
+			bool list = false;
 			BlobRef ref;
 			{
 				std::lock_guard<std::mutex> lock(blob_mutex);
 				chat_image = chat_blobs.Wanted(chunk.hash);
 				skin = skin_hashes.count(chunk.hash) != 0;
 				cover = music_cover_hashes.count(chunk.hash) != 0;
+				list = music_list_wanted.Valid() && chunk.hash == music_list_wanted.hash;
 				complete = (chat_image ? chat_blobs : blobs).OnChunk(chunk, r.cursor(), r.remaining());
 				if(complete)
 				{
@@ -1098,6 +1100,11 @@ void Client::HandlePacket(const uint8_t *data, size_t size, const Address &from,
 			{
 				if(callbacks.on_music_cover)
 					callbacks.on_music_cover(ref);
+			}
+			else if(complete && !chat_image && list)
+			{
+				if(callbacks.on_music_list)
+					callbacks.on_music_list(ref);
 			}
 			else if(complete && !chat_image && callbacks.on_avatar)
 				callbacks.on_avatar(ref);
@@ -1265,6 +1272,19 @@ void Client::HandlePacket(const uint8_t *data, size_t size, const Address &from,
 						music_cover_hashes.insert(m.cover.hash);
 						blobs.Want(m.cover);
 					}
+				}
+			}
+			// The host's list: fetched once each time it changes
+			if(m.list.Valid())
+			{
+				std::lock_guard<std::mutex> lock(blob_mutex);
+				if(!(m.list.hash == music_list_wanted.hash && m.list.size == music_list_wanted.size))
+				{
+					if(music_list_wanted.Valid())
+						blobs.Forget(music_list_wanted.hash);
+					music_list_wanted = m.list;
+					if(!blobs.Has(m.list))
+						blobs.Want(m.list);
 				}
 			}
 			if(callbacks.on_music_now)

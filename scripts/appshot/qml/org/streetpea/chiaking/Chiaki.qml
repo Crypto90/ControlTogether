@@ -145,6 +145,9 @@ BackendBase {
         coplayMusicNow: ({ kind: 2, playing: true, mine: true, title: "Nightdrive", artist: "Neon Harbor", album: "Late Signals",
             cover: chiaki.covers + "late-signals.png", positionMs: 84000, at: chiaki.now, durationMs: 243000, index: 3, count: 12 })
         coplayMusicCurrent: 2
+        coplayMusicMayChoose: true
+        coplayMusicJam: "https://spotify.link/demo"
+        coplayMusicUpNext: coplayMusicTracks.slice(3).map((t, i) => Object.assign({ index: i + 3 }, t))
         coplayMusicRepeat: 1
         coplayMusicTracks: [
             { title: "Harbor Lights", artist: "Neon Harbor", album: "Late Signals", durationMs: 212000, cover: chiaki.covers + "late-signals.png" },

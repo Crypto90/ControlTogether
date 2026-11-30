@@ -22,6 +22,7 @@
 #include <chiaki/video.h>
 
 #include <coplay/web.h>
+#include <coplay/blob.h>
 #include <coplay/client.h>
 #include <coplay/host.h>
 #include <coplay/invite.h>
@@ -43,6 +44,7 @@
 #include <QClipboard>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QUrl>
 #include <QGuiApplication>
 #include <QImage>
 #include <QKeyEvent>
@@ -272,6 +274,12 @@ struct CoPlayState
 	std::atomic<bool> dj_here{false};
 	// As a guest: our own music goes to the host (where it lets us), again every two seconds
 	QTimer *music_up_timer = nullptr;
+	// The host's list for the room (ours hosting, the host's as a guest), and its name for choices
+	QVariantList music_list;
+	uint32_t music_list_id = 0;
+	int music_list_total = 0;
+	// Hosting: our Spotify Jam for the room
+	QString music_jam;
 	// As a guest: what the host says plays (coplay::MusicNow), when that was, and its cover's name
 	coplay::MusicNow music_now;
 	qint64 music_now_at = 0;
@@ -2962,6 +2970,31 @@ void StreamSession::CoPlayStartGuest()
 			emit CoPlayMusicChanged();
 		}, Qt::QueuedConnection);
 	};
+	callbacks.on_music_list = [this](const coplay::BlobRef &ref) {
+		const coplay::BlobData data = coplay->client ? coplay->client->Avatar(ref.hash) : coplay::BlobData();
+		std::vector<coplay::MusicListEntry> entries;
+		uint16_t total = 0;
+		if(!data || !coplay::ReadMusicList(data->data(), data->size(), entries, total))
+			return;
+		QVariantList list;
+		for(const coplay::MusicListEntry &e : entries)
+		{
+			QVariantMap m;
+			m[QStringLiteral("title")] = QString::fromStdString(e.title);
+			m[QStringLiteral("artist")] = QString::fromStdString(e.artist);
+			m[QStringLiteral("durationMs")] = static_cast<double>(e.duration_ms);
+			list.append(m);
+		}
+		const uint32_t id = coplay::MusicListId(ref);
+		QMetaObject::invokeMethod(this, [this, list, id, total] {
+			if(!coplay)
+				return;
+			coplay->music_list = list;
+			coplay->music_list_id = id;
+			coplay->music_list_total = total;
+			emit CoPlayMusicChanged();
+		}, Qt::QueuedConnection);
+	};
 	callbacks.on_music_cover = [this](const coplay::BlobRef &ref) {
 		const coplay::BlobData data = coplay->client ? coplay->client->Avatar(ref.hash) : coplay::BlobData();
 		QImage image;
@@ -4346,6 +4379,28 @@ void StreamSession::CoPlayMakeMusicFiles()
 	connect(files, &RoomMusicFiles::ListChanged, this, [this]() {
 		if(!coplay || !coplay->music_files)
 			return;
+		// Hosting: the list for the room, which friends choose from where we let them
+		if(coplay->host)
+		{
+			std::vector<coplay::MusicListEntry> entries;
+			QVariantList list;
+			for(const RoomMusicFiles::Track &t : coplay->music_files->Tracks())
+			{
+				entries.push_back({ t.title.toStdString(), t.artist.toStdString(), static_cast<uint32_t>(std::max<qint64>(0, t.duration_ms)) });
+				QVariantMap m;
+				m[QStringLiteral("title")] = t.title;
+				m[QStringLiteral("artist")] = t.artist;
+				m[QStringLiteral("durationMs")] = static_cast<double>(t.duration_ms);
+				m[QStringLiteral("cover")] = t.cover.isEmpty() ? QString() : QStringLiteral("image://musiccover/") + t.cover;
+				list.append(m);
+			}
+			const std::vector<uint8_t> bytes = coplay::WriteMusicList(entries);
+			coplay->music_list = list;
+			coplay->music_list_total = static_cast<int>(list.size());
+			coplay->music_list_id = entries.empty() ? 0 : coplay::MusicListId(coplay::MakeBlobRef(bytes));
+			coplay->host->SetMusicList(entries.empty() ? std::vector<uint8_t>() : bytes);
+			emit CoPlayMusicChanged();
+		}
 		if(coplay->settings)
 		{
 			QStringList paths;
@@ -4684,12 +4739,20 @@ void StreamSession::CoPlayOnMusicControl(const QString &who, const coplay::Music
 			if(on_this)
 				files->Seek(control.position_ms);
 			break;
+		case coplay::kMusicPlayIndex:
+		case coplay::kMusicPlayNext:
+			// Chosen from the list as it is now (a list changed meanwhile: nothing)
+			if(control.track != coplay->music_list_id || coplay->music_list_id == 0)
+				return;
+			coplayMusicChoose(static_cast<int>(control.position_ms), control.action == coplay::kMusicPlayNext);
+			break;
 		default:
 			return;
 	}
 	CHIAKI_LOGI(GetChiakiLog(), "Room music: %s pressed %s", qPrintable(who),
 		control.action == coplay::kMusicPlay ? "play" : control.action == coplay::kMusicPause ? "pause"
-		: control.action == coplay::kMusicNext ? "next" : control.action == coplay::kMusicPrevious ? "previous" : "seek");
+		: control.action == coplay::kMusicNext ? "next" : control.action == coplay::kMusicPrevious ? "previous"
+		: control.action == coplay::kMusicPlayIndex ? "a song of the list" : control.action == coplay::kMusicPlayNext ? "a song to play next" : "seek");
 }
 
 void StreamSession::coplayMusicRemove(int index)
@@ -4846,6 +4909,103 @@ bool StreamSession::GetCoPlayMusicFiles() const
 bool StreamSession::GetCoPlayMusicMayPlay() const
 {
 	return CoPlayMayPlayMusic();
+}
+
+void StreamSession::coplayMusicChoose(int index, bool next)
+{
+	if(!coplay || index < 0)
+		return;
+	if(!coplay->host)
+	{
+		// The host's list: where it lets us, it does it
+		if(coplay->client && GetCoPlayMusicMayChoose())
+			coplay->client->SendMusicControl(next ? coplay::kMusicPlayNext : coplay::kMusicPlayIndex, coplay->music_list_id,
+				static_cast<uint32_t>(index));
+		return;
+	}
+	RoomMusicFiles *files = coplay->music_files.get();
+	if(!files || index >= files->Tracks().size())
+		return;
+	const int current = files->Current();
+	if(!next || current < 0)
+	{
+		coplayMusicPlay(index);
+		return;
+	}
+	// Right after the one that plays
+	if(index > current + 1)
+		files->Move(index, current + 1);
+	else if(index < current)
+		files->Move(index, current);
+}
+
+bool StreamSession::coplaySetMusicJam(const QString &link)
+{
+	if(!coplay || !coplay->host)
+		return false;
+	const QString text = link.trimmed();
+	const QUrl url(text);
+	const bool ok = text.isEmpty() || (url.scheme() == QLatin1String("https")
+		&& (url.host() == QLatin1String("open.spotify.com") || url.host() == QLatin1String("spotify.link"))
+		&& text.size() <= 200);
+	if(!ok)
+		return false;
+	coplay->music_jam = text;
+	coplay->host->SetMusicJam(text.toStdString());
+	CHIAKI_LOGI(GetChiakiLog(), text.isEmpty() ? "Room music: no Spotify Jam" : "Room music: a Spotify Jam for the room");
+	emit CoPlayMusicChanged();
+	return true;
+}
+
+QVariantList StreamSession::GetCoPlayMusicUpNext() const
+{
+	QVariantList out;
+	if(!coplay)
+		return out;
+	// Hosting: our list after the one that plays; as a guest: the host's, where its music plays
+	int current = -1;
+	if(coplay->host)
+	{
+		if(!coplay->music_files_on || !coplay->music_files || coplay->dj_slot != 0)
+			return out;
+		current = coplay->music_files->Current();
+	}
+	else
+	{
+		if(coplay->music_now.kind != coplay::kMusicFiles || coplay->music_now.dj != 0 || !coplay->music_now.list.Valid())
+			return out;
+		current = static_cast<int>(coplay->music_now.index) - 1;
+	}
+	const QVariantList &list = coplay->music_list;
+	for(int i = current + 1; i < list.size() && out.size() < 50; i++)
+	{
+		QVariantMap m = list[i].toMap();
+		m[QStringLiteral("index")] = i;
+		out.append(m);
+	}
+	return out;
+}
+
+bool StreamSession::GetCoPlayMusicMayChoose() const
+{
+	if(!coplay)
+		return false;
+	if(coplay->host)
+		return coplay->music_files_on && coplay->dj_slot == 0;
+	return coplay->music_now.guests_control && coplay->music_now.dj == 0 && coplay->music_list_id != 0;
+}
+
+QString StreamSession::GetCoPlayMusicJam() const
+{
+	if(!coplay)
+		return QString();
+	if(coplay->host)
+		return coplay->music_jam;
+	const QString jam = QString::fromStdString(coplay->music_now.jam);
+	const QUrl url(jam);
+	// Only Spotify's own addresses are opened from the room
+	return url.scheme() == QLatin1String("https") && (url.host() == QLatin1String("open.spotify.com") || url.host() == QLatin1String("spotify.link"))
+		? jam : QString();
 }
 
 void StreamSession::CoPlaySyncMusic()

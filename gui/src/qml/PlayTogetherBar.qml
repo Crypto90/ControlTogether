@@ -821,8 +821,14 @@ Rectangle {
                     Layout.fillWidth: true
                     Layout.topMargin: 2
                     readonly property var music: panel.active ? (panel.session.coplayMusicNow || ({})) : ({})
-                    visible: panel.active && (music.kind || 0) > 0
+                    visible: panel.active && ((music.kind || 0) > 0 || jam.length > 0)
                     now: music
+                    upNext: panel.active ? (panel.session.coplayMusicUpNext || []) : []
+                    mayChoose: panel.active && panel.session.coplayMusicMayChoose
+                    jam: panel.active ? (panel.session.coplayMusicJam || "") : ""
+                    jamMine: panel.hosting
+                    onChooseRequested: (index, next) => panel.session.coplayMusicChoose(index, next)
+                    onJamRequested: jamPopup.openFor(panel.session.coplayMusicJam || "")
                     // The player: the host's own list, or a friend's where the host lets friends play theirs
                     host: panel.active && panel.session.coplayMusicMayPlay
                     controls: !!music.mine || (!panel.hosting && !!music.guestsControl && !music.dj)
@@ -1630,6 +1636,16 @@ Rectangle {
         MenuEntry {
             visible: panel.hosting
             enabled: visible
+            iconName: "link"
+            chosen: panel.active && (panel.session.coplayMusicJam || "").length > 0
+            text: qsTr("Share your Spotify Jam…")
+            detail: qsTr("Friends listen along in Spotify, from a button in the room")
+            onTriggered: jamPopup.openFor(panel.session.coplayMusicJam || "")
+        }
+
+        MenuEntry {
+            visible: panel.hosting
+            enabled: visible
             iconName: "music"
             chosen: Chiaki.settings.coplayGuestsPlayMusic
             text: qsTr("Guests play music to the room")
@@ -1657,6 +1673,90 @@ Rectangle {
             iconName: "speaker-off"
             text: panel.hosting ? qsTr("Stop the music") : qsTr("Stop playing your music")
             onTriggered: panel.session.coplayStopMusic()
+        }
+    }
+
+    // Hosting: the link of our Spotify Jam, for the friends' "Join the Jam"
+    Popup {
+        id: jamPopup
+        parent: panel
+        anchors.centerIn: parent
+        width: Math.min(panel.width - 24, 420)
+        modal: true
+        focus: true
+        padding: 18
+        property string problem: ""
+        function openFor(link) {
+            jamField.text = link;
+            problem = "";
+            open();
+            jamField.forceActiveFocus();
+        }
+        function save(link) {
+            if (panel.session.coplaySetMusicJam(link))
+                close();
+            else
+                problem = qsTr("That is no Spotify link. In Spotify: Start a Jam, then Share → Copy link.");
+        }
+        background: Rectangle {
+            radius: 18
+            color: C.Theme.popup
+            border.width: 1
+            border.color: C.Theme.lineStrong
+        }
+        contentItem: ColumnLayout {
+            spacing: 10
+            Text {
+                text: qsTr("Your Spotify Jam")
+                font.pixelSize: 17
+                font.weight: Font.ExtraBold
+                color: C.Theme.text
+            }
+            Text {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: qsTr("Start a Jam in Spotify (Premium), choose Share → Copy link, and paste it here. Everybody in the room gets Join the Jam, and listens along in Spotify on their own account.")
+                font.pixelSize: 13
+                color: C.Theme.textSoft
+            }
+            TextField {
+                id: jamField
+                Layout.fillWidth: true
+                placeholderText: "https://spotify.link/…"
+                selectByMouse: true
+                onAccepted: jamPopup.save(text)
+            }
+            Text {
+                Layout.fillWidth: true
+                visible: jamPopup.problem.length > 0
+                wrapMode: Text.WordWrap
+                text: jamPopup.problem
+                font.pixelSize: 12
+                color: C.Theme.bad
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                C.PillButton {
+                    visible: (panel.session && panel.session.coplayMusicJam || "").length > 0
+                    small: true
+                    kind: "danger"
+                    text: qsTr("Remove")
+                    onClicked: jamPopup.save("")
+                }
+                Item { Layout.fillWidth: true }
+                C.PillButton {
+                    small: true
+                    text: qsTr("Cancel")
+                    onClicked: jamPopup.close()
+                }
+                C.PillButton {
+                    small: true
+                    kind: "primary"
+                    text: qsTr("Share")
+                    onClicked: jamPopup.save(jamField.text)
+                }
+            }
         }
     }
 

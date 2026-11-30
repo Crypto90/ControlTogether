@@ -1158,13 +1158,24 @@ struct MusicNow
 	bool guests_play = false;
 	/** Whose music it is: a guest's slot, 0 the host's. */
 	uint8_t dj = 0;
+	/**
+	 * The host's list as a blob (WriteMusicList), where guests may control the music: they choose
+	 * a song from it or put one next. Invalid for none. Changes only when the list does.
+	 */
+	BlobRef list;
+	/**
+	 * A link to listen along elsewhere: the host's Spotify Jam (https://open.spotify.com/… or
+	 * https://spotify.link/…), empty for none. Also with no music of the room's own.
+	 */
+	std::string jam;
 
 	bool operator==(const MusicNow &o) const
 	{
 		return kind == o.kind && playing == o.playing && track == o.track && position_ms == o.position_ms
 			&& duration_ms == o.duration_ms && title == o.title && artist == o.artist && album == o.album
 			&& cover.hash == o.cover.hash && cover.size == o.cover.size && index == o.index && count == o.count
-			&& guests_control == o.guests_control && guests_play == o.guests_play && dj == o.dj;
+			&& guests_control == o.guests_control && guests_play == o.guests_play && dj == o.dj
+			&& list.hash == o.list.hash && list.size == o.list.size && jam == o.jam;
 	}
 	bool operator!=(const MusicNow &o) const { return !(*this == o); }
 };
@@ -1183,7 +1194,31 @@ enum MusicAction : uint8_t
 	kMusicNext = 3,
 	kMusicPrevious = 4,
 	kMusicSeek = 5,
+	/** A song of the host's list now (position_ms: its place in the list, track: MusicListId of the list). */
+	kMusicPlayIndex = 6,
+	/** A song of the host's list after the one that plays (as kMusicPlayIndex). */
+	kMusicPlayNext = 7,
 };
+
+/** One song of the host's list, as the room gets it. */
+struct MusicListEntry
+{
+	std::string title;
+	std::string artist;
+	uint32_t duration_ms = 0;
+};
+
+/** At most this many bytes of the list travel (a blob); the songs that do not fit stay out. */
+constexpr size_t kMusicListMax = kMaxAvatarSize;
+
+/**
+ * The host's list for MusicNow::list: u16 how many songs it has, u16 how many follow here (from
+ * the first), each str8 title, str8 artist, u32 length in ms. As many as fit into kMusicListMax.
+ */
+std::vector<uint8_t> WriteMusicList(const std::vector<MusicListEntry> &entries);
+bool ReadMusicList(const uint8_t *data, size_t size, std::vector<MusicListEntry> &entries, uint16_t &total);
+/** The name a choice from a list gives it (MusicControl::track): its first four hash bytes. */
+uint32_t MusicListId(const BlobRef &list);
 
 /**
  * A guest presses a control of the room's music (PacketType::MusicControlUp). Sent a few times;
