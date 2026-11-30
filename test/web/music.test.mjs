@@ -584,3 +584,27 @@ test('a press of the music controls, as the host reads it', () => {
   assert.equal(P.PT.MusicNow, 0x2e);
   assert.equal(P.PT.MusicControlUp, 0x32);
 });
+
+test("a guest's own music, as the host reads it", async () => {
+  const { titleOf } = await import(path.join(web, 'ownmusic.js'));
+  const long = 'ä'.repeat(70); // 140 bytes: cut where a character ends
+  const f = P.musicNowUpFrame({ kind: 2, playing: true, track: 4, positionMs: 1234.6, durationMs: 200000, title: long,
+    artist: 'Mia', index: 2, count: 5 });
+  assert.equal(f[0], P.PT.MusicNowUp);
+  const m = P.readMusicNow(f.subarray(1));
+  assert.equal(m.kind, 2);
+  assert.equal(m.playing, true);
+  assert.equal(m.track, 4);
+  assert.equal(m.positionMs, 1235);
+  assert.equal(m.durationMs, 200000);
+  assert.equal(m.title, 'ä'.repeat(60));
+  assert.equal(m.artist, 'Mia');
+  assert.equal(m.cover.valid, false);
+  assert.equal(m.index, 2);
+  assert.equal(m.count, 5);
+  // It stops
+  assert.equal(P.readMusicNow(P.musicNowUpFrame({ kind: 0 }).subarray(1)).kind, 0);
+  // A frame: the type, the sequence, the Opus bytes
+  assert.deepEqual(Array.from(P.musicUpFrame(258, Uint8Array.of(7, 8))), [P.PT.MusicUp, 0, 0, 1, 2, 7, 8]);
+  assert.equal(titleOf('03 - Midnight_City.mp3'), '03 - Midnight City');
+});

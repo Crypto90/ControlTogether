@@ -62,6 +62,10 @@ export const PT = {
   KeyframeRequest: 0x31,
   /** A press of the room's music's controls (musicControlFrame), where the host lets guests. From 0.9.8. */
   MusicControlUp: 0x32,
+  /** A guest's own music to the room (musicUpFrame), where the host lets guests. From 0.9.8. */
+  MusicUp: 0x33,
+  /** What a guest's own music is (musicNowUpFrame); kind 0 when it stops. From 0.9.8. */
+  MusicNowUp: 0x34,
   Bye: 0x40,
   BlobRequest: 0x41,
   BlobChunk: 0x42,
@@ -195,6 +199,50 @@ export function musicControlFrame(seq, action, track, positionMs = 0) {
   w.u8(action);
   w.u32(track >>> 0);
   w.u32(Math.max(0, Math.round(positionMs)) >>> 0);
+  return w.done();
+}
+
+/** One Opus frame of our own music to the room: u32 sequence, then the frame. */
+export function musicUpFrame(seq, opus) {
+  const w = new Writer(5 + opus.length);
+  w.u8(PT.MusicUp);
+  w.u32(seq >>> 0);
+  w.bytes(opus);
+  return w.done();
+}
+
+/** What our own music is (coplay::MusicNow as WriteMusicNow writes it); kind 0 when it stops. */
+export function musicNowUpFrame(m) {
+  const enc = new TextEncoder();
+  const text = (t) => {
+    // At most 120 bytes, cut where a character ends
+    let b = enc.encode(String(t || ''));
+    if (b.length > 120) {
+      let n = 120;
+      while (n > 0 && (b[n] & 0xc0) === 0x80) n--;
+      b = b.subarray(0, n);
+    }
+    return b;
+  };
+  const title = text(m.title), artist = text(m.artist), album = text(m.album);
+  const w = new Writer(40 + title.length + artist.length + album.length);
+  w.u8(PT.MusicNowUp);
+  w.u8(m.kind || 0);
+  w.u8(m.playing ? 1 : 0);
+  w.u32((m.track || 0) >>> 0);
+  w.u32(Math.max(0, Math.round(m.positionMs || 0)) >>> 0);
+  w.u32(Math.max(0, Math.round(m.durationMs || 0)) >>> 0);
+  w.u8(title.length);
+  w.bytes(title);
+  w.u8(artist.length);
+  w.bytes(artist);
+  w.u8(album.length);
+  w.bytes(album);
+  writeBlobRef(w, null);
+  w.u16(m.index || 0);
+  w.u16(m.count || 0);
+  w.u8(0);
+  w.u8(0);
   return w.done();
 }
 

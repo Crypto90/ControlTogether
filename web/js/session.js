@@ -112,6 +112,8 @@ export class Session {
     this.lastMusicSeq = 0;
     /** Our presses of the room's music's controls, numbered (the host acts on each once). */
     this.musicControlSeq = 0;
+    /** Our own music's frames to the room, numbered. */
+    this.musicUpSeq = 0;
     this.voiceIn = new Map();
     this.voiceSeq = 0;
     this.camSeq = 0;
@@ -457,6 +459,18 @@ export class Session {
     if (!this.connected) return;
     const frame = P.musicControlFrame(++this.musicControlSeq, action, track, positionMs);
     for (let i = 0; i < 3; i++) this.send(frame);
+  }
+
+  /** One Opus frame of our own music to the room, where the host lets guests play theirs. */
+  sendMusicUp(opus) {
+    if (!this.connected) return;
+    this.send(P.musicUpFrame(++this.musicUpSeq, opus));
+  }
+
+  /** What our own music is (kind 0 when it stops); again every two seconds while it plays. */
+  sendMusicNowUp(m) {
+    if (!this.connected) return;
+    this.send(P.musicNowUpFrame(m));
   }
 
   /** Asks the host to wake its sleeping console; it acts on the first that arrives. */

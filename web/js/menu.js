@@ -1584,16 +1584,34 @@ export class StreamMenu {
    * @param {boolean} shown the host shares music, and this browser plays sound
    * @param {boolean} on this player hears it (not switched off here, and a volume above 0)
    */
-  setMusic(shown, on) {
+  setMusic(shown, on, mayPlay = false) {
     const b = this.musicButton;
     const was = !b.hidden;
     b.hidden = !shown;
+    // Where the host lets us play our own music: a menu, as the app's Music…
+    b.mayPlay = !!mayPlay;
     b.setAttribute('aria-pressed', on ? 'true' : 'false');
-    if (b.musicOn !== !!on) b.replaceChild(icon(on ? 'music' : 'speaker-off', 15), b.firstChild);
-    b.musicOn = !!on;
-    b.musicText.textContent = on ? 'Music on' : 'Music off';
-    b.setAttribute('aria-label', on ? "Switch the room's music off" : "Switch the room's music on");
+    const look = mayPlay || on;
+    if (b.musicOn !== look) b.replaceChild(icon(look ? 'music' : 'speaker-off', 15), b.firstChild);
+    b.musicOn = look;
+    b.musicText.textContent = mayPlay ? 'Music…' : on ? 'Music on' : 'Music off';
+    b.setAttribute('aria-label', mayPlay ? 'Music: play your own to the room, or hear the room\'s'
+      : on ? "Switch the room's music off" : "Switch the room's music on");
     if (was !== shown) this.recoverSoon();
+  }
+
+  /**
+   * The Music menu of a guest the host lets play their own music to the room.
+   * @param {{tab: boolean, hear: boolean, playing: boolean}} o a tab's sound can be shared here,
+   *   the room's music is heard, our own plays
+   */
+  openMusicMenu(o) {
+    this.openMenu(this.musicButton, 'above', (m) => {
+      this.entry(m, { icon: 'music', text: 'Play music files…', onClick: () => this.h.onOwnFiles() });
+      if (o.tab) this.entry(m, { icon: 'link', text: "Share a tab's sound (Spotify, YouTube Music)…", onClick: () => this.h.onOwnTab() });
+      this.entry(m, { icon: o.hear ? 'music' : 'speaker-off', text: "Hear the room's music", chosen: o.hear, onClick: () => this.h.onMusicHear() });
+      if (o.playing) this.entry(m, { icon: 'speaker-off', text: 'Stop playing your music', onClick: () => this.h.onOwnStop() });
+    }, { kind: 'music' });
   }
 
   /**

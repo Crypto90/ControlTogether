@@ -55,6 +55,7 @@ import { VoiceDialog } from './voicedialog.js';
 import { SkinsDialog } from './skinsdialog.js';
 import { VideoPlayer } from './video.js';
 import { Upscaler } from './upscale.js';
+import { OwnMusic } from './ownmusic.js';
 
 const $ = (id) => document.getElementById(id);
 const LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
@@ -228,6 +229,11 @@ let lastState = null;
 let musicShared = false;
 /** What the room's music is now (proto.js readMusicNow, with `at`), from 0.9.8 hosts; null for none. */
 let musicNow = null;
+/** Our own music to the room (ownmusic.js), where the host lets guests; made when first used. */
+let ownMusic = null;
+let ownMusicTimer = 0;
+/** The host has said our own music plays: a later "somebody else's" means another took over. */
+let ownConfirmed = false;
 /** Who plays when one plays at a time: the notes about one's turn, and the clock that ticks while a turn's runs. */
 let turnNotes = new TurnNotes();
 let turnTimer = 0;
@@ -1594,8 +1600,18 @@ function makeSession() {
     onMusic: (opus) => sound.pushMusic(opus),
     onMusicNow: (m) => {
       m.at = performance.now();
+      // Our own music: somebody else's took over, or the host switched music from guests off
+      if (ownMusic && ownMusic.on) {
+        const mine = !!m.dj && !!session.welcome && m.dj === session.welcome.slot;
+        if (mine) ownConfirmed = true;
+        else if (!m.guestsPlay || ownConfirmed) {
+          ownMusic.stop();
+          notice(!m.guestsPlay ? 'The host stopped music from guests.' : 'Somebody else plays music to the room now.');
+        }
+      }
       musicNow = m;
       showMusicNow();
+      syncMusic();
     },
     onHaptics: (pcm) => {
       if (pad) pad.haptics(pcm);
@@ -1982,6 +1998,12 @@ function leaveStage() {
   }
   sound.reset();
   sound.stopMic();
+  if (ownMusic) {
+    ownMusic.stop();
+    ownMusic = null;
+  }
+  clearInterval(ownMusicTimer);
+  ownMusicTimer = 0;
   musicShared = false;
   musicNow = null;
   menu.setMusicNow(null, false);
@@ -2616,11 +2638,80 @@ function showMusicNow() {
     const p = lastState.participants.find((q) => q.slot === musicNow.dj);
     djName = p ? p.name : '';
   }
-  menu.setMusicNow({ ...musicNow, coverUrl, djName }, musicNow.guestsControl && !musicNow.dj);
+  // Ours: ours to play, pause and skip
+  const mine = ownIsPlaying();
+  menu.setMusicNow({ ...musicNow, coverUrl, djName: mine ? 'yours' : djName }, mine || (musicNow.guestsControl && !musicNow.dj));
+}
+
+/** The room's music is our own, as the host says. */
+function ownIsPlaying() {
+  return !!ownMusic && ownMusic.on && !!musicNow && !!musicNow.dj && !!session && !!session.welcome
+    && musicNow.dj === session.welcome.slot;
+}
+
+/** Our own music to the room: made with the sound, which a joined guest has. */
+function ownMusicMade() {
+  if (ownMusic) return ownMusic;
+  ownMusic = new OwnMusic(sound, {
+    onFrame: (opus, here) => {
+      if (session) session.sendMusicUp(opus);
+      // Our own files are heard here too, at the Music volume; a tab is heard from the tab
+      if (here && !prefs.musicMuted && prefs.musicVolume > 0) sound.pushMusic(opus);
+    },
+    onNow: () => sendOwnNow(),
+    onEnd: () => notice('The tab stopped sharing its sound.'),
+  });
+  return ownMusic;
+}
+
+/** Tells the host what our own music is; again every two seconds while it plays. */
+function sendOwnNow() {
+  if (!session || !ownMusic) return;
+  const now = ownMusic.now();
+  if (now.kind && !ownMusic.wasOn) ownConfirmed = false;
+  ownMusic.wasOn = !!now.kind;
+  session.sendMusicNowUp(now);
+  clearInterval(ownMusicTimer);
+  ownMusicTimer = 0;
+  if (now.kind) ownMusicTimer = setInterval(() => {
+    if (session && ownMusic && ownMusic.on) session.sendMusicNowUp(ownMusic.now());
+  }, 2000);
+  showMusicNow();
+  syncMusic();
+}
+
+/** Music files from this computer, chosen in the browser's own window. */
+function chooseOwnFiles() {
+  let input = $('own-music-files');
+  if (!input) {
+    input = document.createElement('input');
+    input.type = 'file';
+    input.id = 'own-music-files';
+    input.multiple = true;
+    input.accept = 'audio/*,.mp3,.m4a,.aac,.flac,.ogg,.oga,.opus,.wav';
+    input.hidden = true;
+    input.addEventListener('change', async () => {
+      const files = Array.from(input.files || []);
+      input.value = '';
+      if (!files.length) return;
+      const why = await ownMusicMade().playFiles(files);
+      if (why) notice(why);
+    });
+    document.body.append(input);
+  }
+  input.click();
 }
 
 /** A press of the room's music's controls: to the host, which acts on it where it lets guests. */
 function pressMusic(action, positionMs = 0) {
+  // Our own: here
+  if (ownIsPlaying()) {
+    if (action === P.MUSIC_PLAY || action === P.MUSIC_PAUSE) ownMusic.toggle();
+    else if (action === P.MUSIC_NEXT) ownMusic.next();
+    else if (action === P.MUSIC_PREVIOUS) ownMusic.previous();
+    else if (action === P.MUSIC_SEEK) ownMusic.seek(positionMs);
+    return;
+  }
   if (!session || !musicNow || !musicNow.guestsControl || musicNow.dj) return;
   session.sendMusicControl(action, musicNow.track, positionMs);
 }
@@ -3206,7 +3297,9 @@ function setVoiceVolume(volume) {
 /** The dock's Music: while the host shares music and this browser plays sound. */
 function syncMusic() {
   if (!menu) return;
-  menu.setMusic(musicShared && Sound.supported() && !!sound.mixer, !prefs.musicMuted && prefs.musicVolume > 0);
+  // Where the host lets guests play their own music, the Music menu shows (if this browser can send music)
+  const mayPlay = !!musicNow && musicNow.guestsPlay && OwnMusic.supported() && !!sound.mixer;
+  menu.setMusic((musicShared || mayPlay) && Sound.supported() && !!sound.mixer, !prefs.musicMuted && prefs.musicVolume > 0, mayPlay);
 }
 
 /** Music volume (Voice & webcam), 0..100 %; at 0 the host stops sending it. */
@@ -3461,7 +3554,22 @@ function start() {
       showPlayers();
     },
     onVolume: setVolume,
-    onMusic: toggleMusic,
+    onMusic: () => {
+      if (musicNow && musicNow.guestsPlay && OwnMusic.supported() && sound.mixer) {
+        menu.openMusicMenu({ tab: OwnMusic.tabSupported(), hear: !prefs.musicMuted && prefs.musicVolume > 0, playing: !!ownMusic && ownMusic.on });
+      } else {
+        toggleMusic();
+      }
+    },
+    onMusicHear: toggleMusic,
+    onOwnFiles: chooseOwnFiles,
+    onOwnTab: async () => {
+      const why = await ownMusicMade().shareTab();
+      if (why) notice(why);
+    },
+    onOwnStop: () => {
+      if (ownMusic) ownMusic.stop();
+    },
     onMusicToggle: () => pressMusic(musicNow && musicNow.playing ? P.MUSIC_PAUSE : P.MUSIC_PLAY),
     onMusicNext: () => pressMusic(P.MUSIC_NEXT),
     onMusicPrevious: () => pressMusic(P.MUSIC_PREVIOUS),

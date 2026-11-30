@@ -186,5 +186,35 @@ class Microphone extends AudioWorkletProcessor {
   }
 }
 
+/** Cuts our own music (a file that plays, a tab's sound) into stereo pieces of 20 ms for the room. */
+class MusicCapture extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.left = new Float32Array(960);
+    this.right = new Float32Array(960);
+    this.fill = 0;
+  }
+
+  process(inputs) {
+    const input = inputs[0];
+    if (!input || !input.length) return true;
+    const l = input[0];
+    const r = input.length > 1 ? input[1] : input[0];
+    for (let i = 0; i < l.length; i++) {
+      this.left[this.fill] = l[i];
+      this.right[this.fill] = r[i];
+      if (++this.fill === 960) {
+        const frame = new Float32Array(1920);
+        frame.set(this.left, 0);
+        frame.set(this.right, 960);
+        this.port.postMessage(frame, [frame.buffer]);
+        this.fill = 0;
+      }
+    }
+    return true;
+  }
+}
+
 registerProcessor('psrpt-mixer', Mixer);
 registerProcessor('psrpt-microphone', Microphone);
+registerProcessor('psrpt-music-capture', MusicCapture);
