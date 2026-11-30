@@ -54,7 +54,20 @@ rm -rf "$APPDIR_ROOT"
 scripts/build-appimage.sh "$APPDIR_ROOT"
 
 echo "== Co-play tests"
-build_appimage/coplay/coplay-tests
+# A second try, as on macOS and for the relay: the tests over a long, lossy way depend on timing,
+# which a busy CI runner sometimes misses (the tag builds of 0.9.6 and 0.9.7 stopped on it)
+TEST_LOG="build_appimage/coplay-tests.log"
+if ! build_appimage/coplay/coplay-tests > "$TEST_LOG" 2>&1; then
+	awk '/^[a-z_0-9]+$/ { name = $0 } /FAILED/ { print name ": " $0 }' "$TEST_LOG" >&2
+	tail -1 "$TEST_LOG" >&2
+	echo "note: running the co-play tests once more" >&2
+	if ! build_appimage/coplay/coplay-tests > "$TEST_LOG" 2>&1; then
+		awk '/^[a-z_0-9]+$/ { name = $0 } /FAILED/ { print name ": " $0 }' "$TEST_LOG" >&2
+		tail -1 "$TEST_LOG" >&2
+		exit 1
+	fi
+fi
+tail -1 "$TEST_LOG"
 echo "== Local automation tests"
 build_appimage/gui/automation-test
 echo "== Look pack tests"
