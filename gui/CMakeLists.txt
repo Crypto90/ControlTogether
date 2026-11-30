@@ -498,6 +498,11 @@ if(COPLAY_ENABLE_TESTS)
 	add_executable(supporterlinks-test "${CMAKE_SOURCE_DIR}/test/supporterlinks.cpp" include/supporterlinks.h src/supporterlinks.cpp)
 	target_include_directories(supporterlinks-test PRIVATE include $<TARGET_PROPERTY:chiaki-lib,INTERFACE_INCLUDE_DIRECTORIES>)
 	target_link_libraries(supporterlinks-test coplay Qt::Core Qt::Network)
+	# Room codes (test/coplayroomcode.cpp): a host's code kept, looked up and taken back, against a stand-in list
+	add_executable(roomcode-test "${CMAKE_SOURCE_DIR}/test/coplayroomcode.cpp" include/coplayrooms.h src/coplayrooms.cpp
+		include/supporterlinks.h src/supporterlinks.cpp)
+	target_include_directories(roomcode-test PRIVATE include $<TARGET_PROPERTY:chiaki-lib,INTERFACE_INCLUDE_DIRECTORIES>)
+	target_link_libraries(roomcode-test coplay Qt::Core Qt::Network Qt::Concurrent)
 	# Opening the ports on the router (test/coplayupnp.cpp); with test/upnp/fake_igd.py as the router
 	add_executable(coplayupnp-test "${CMAKE_SOURCE_DIR}/test/coplayupnp.cpp" include/coplayupnp.h src/coplayupnp.cpp)
 	target_include_directories(coplayupnp-test PRIVATE include)

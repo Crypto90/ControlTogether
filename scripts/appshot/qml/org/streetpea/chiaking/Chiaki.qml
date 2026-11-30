@@ -30,7 +30,8 @@ BackendBase {
         coplayRoomsOn: true
         fullscreenDoubleClick: true
         // the Host page: a public room, ask to join, four players together, browsers welcome
-        coplayHostPublic: true
+        // "host:private" shows the Host page of a private session, with its room code
+        coplayHostPublic: chiaki.page !== "host:private"
         coplayRoomTitle: "Late night boss practice"
         coplayRoomLanguage: "en"
         coplayLanguages: [["en", "English"], ["de", "Deutsch"], ["fr", "Français"], ["es", "Español"], ["pt", "Português"], ["ja", "日本語"]]
@@ -47,6 +48,7 @@ BackendBase {
         coplayInviteIPv6: "psrpt://[2001:db8::24]:9410/kF2mP8vQx1LzR7tYw3cN5A"
         coplayInviteWeb: "https://play.controltogether.com/#kF2mP8vQx1LzR7tYw3cN5A?n=Alex"
         coplayInvitePublic: "psrpt://203.0.113.24:9410/Rm4tQ9wZ2bN7xK1pV6sH8D"
+        coplayRoomCode: "4721 0386 5590"
         function stringForStreamMenuShortcut() { return "⌘O"; }
         overlaySkins: ["PS5", "PS5 (30th anniversary)", "PS5 (black)", "PS5 (chroma indigo)", "PS5 (chroma pearl)", "PS5 (chroma teal)",
                        "PS5 (cobalt blue)", "PS5 (cosmic red)", "PS5 (galactic purple)", "PS5 (gray camouflage)", "PS5 (nova pink)",
@@ -159,6 +161,7 @@ BackendBase {
         coplayInviteLan: chiaki.settings.coplayInviteLan
         coplayInviteWeb: chiaki.settings.coplayInviteWeb
         coplayInvitePublic: chiaki.settings.coplayInvitePublic
+        coplayRoomCode: chiaki.settings.coplayRoomCode
         // the room's chat: a few lines from the evening
         coplayChat: {
             const t0 = chiaki.evening - 9 * 60000;

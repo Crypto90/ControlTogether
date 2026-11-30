@@ -196,6 +196,10 @@ struct CoPlayState
 	bool is_public = false;
 	CoPlayRoomAnnouncer *room = nullptr; // a child of the session
 	CoPlayRoomAnnouncer::Room room_info;
+	/** The list of rooms, which also keeps room codes; empty when it is switched off. */
+	QString rooms_url;
+	/** The session's room code on that list (a child of the session); null before sharing. */
+	CoPlayRoomCode *room_code = nullptr;
 	/** What the game runs on, as rooms say it: "ps5", "ps4", "pc", "xbox", or empty for just talking. */
 	QString console;
 	/** The players' pictures as the list takes them (64x64 JPEG), by picture id; made once each. */
@@ -647,6 +651,8 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 	config.guests_may_wake = connect_info.coplay_keep_room_asleep && !pc_source;
 	// Who gets in: everybody with the invite, unless the room is public
 	coplay->is_public = connect_info.coplay_public;
+	// Room codes live on the list of rooms, whether this session is listed or not
+	coplay->rooms_url = CoPlayRooms::UrlFromSetting(connect_info.coplay_rooms_server);
 	coplay->join_policy = std::clamp(connect_info.coplay_join_policy, 0, 2);
 	config.join_policy = coplay->is_public ? JoinPolicyFromSetting(coplay->join_policy) : coplay::JoinPolicy::Open;
 	callbacks.on_pending_changed = [this] {
@@ -1236,6 +1242,12 @@ void StreamSession::CoPlayStopHost()
 		// Off the list: the request goes out after the session is gone
 		coplay->room->deleteLater();
 		coplay->room = nullptr;
+	}
+	if(coplay->room_code)
+	{
+		// The code stops leading here (taken back as it goes)
+		coplay->room_code->deleteLater();
+		coplay->room_code = nullptr;
 	}
 	// The router stops forwarding the ports the app opened (a session that shares again opens them again)
 	CoPlayClosePorts();
@@ -1981,8 +1993,9 @@ void StreamSession::CoPlayUseSecret(const std::array<uint8_t, 16> &secret)
 		CoPlayUpdateRoom();
 	}
 	emit CoPlayNewKey(QString::fromStdString(coplay::SecretToString(secret)), coplay->is_public);
-	// The room link leads to the new invite at once
+	// The room link leads to the new invite at once, and the new invite has a new room code
 	CoPlayUpdateRoomLink();
+	CoPlayUpdateRoomCode();
 	emit CoPlayChanged();
 }
 
@@ -2428,6 +2441,41 @@ void StreamSession::CoPlayOnSharingStarted()
 	// And the router forwards the ports while sharing, if the host lets the app ask it
 	CoPlayOpenPorts();
 	CoPlayUpdateRoomLink();
+	CoPlayUpdateRoomCode();
+}
+
+QString StreamSession::GetCoPlayRoomCode() const
+{
+	if(!IsCoPlayHosting() || !coplay->room_code)
+		return QString();
+	return coplay->room_code->Code();
+}
+
+void StreamSession::CoPlayUpdateRoomCode()
+{
+	if(!coplay || !IsCoPlayHosting() || coplay->rooms_url.isEmpty())
+		return;
+	if(!coplay->room_code)
+	{
+		coplay->room_code = new CoPlayRoomCode(coplay->rooms_url, this);
+		connect(coplay->room_code, &CoPlayRoomCode::Changed, this, [this]() {
+			if(!coplay || !coplay->room_code)
+				return;
+			const QString problem = coplay->room_code->Problem();
+			if(!problem.isEmpty())
+				CHIAKI_LOGW(GetChiakiLog(), "Play Together: the room code: %s", qPrintable(problem));
+			emit CoPlayChanged();
+		});
+	}
+	// What the room link leads to: the invite that works from anywhere, and the link for browsers
+	QString invite;
+	coplay::Secret secret{};
+	{
+		QMutexLocker locker(&coplay->mutex);
+		invite = coplay->meet_on ? CoPlayInviteFor(QString()) : coplay->invite;
+		secret = coplay->invite_secret;
+	}
+	coplay->room_code->Set(secret, invite, GetCoPlayInviteWeb());
 }
 
 QString StreamSession::GetCoPlayRoomLink() const

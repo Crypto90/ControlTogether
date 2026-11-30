@@ -243,7 +243,7 @@ Guests need **no console and no account**. The invite contains the host's addres
    - How many friends, and **who controls**: **Together** (everybody's buttons count at the same time), **One at a time** (one player while the others rest), **Only me** (your friends watch), or, for a game on a computer, **Each their own controller** (your friends are players 2, 3 and 4).
    - Whether friends without the app may join from a web browser, and whether the last friend to leave may put the console to rest.
    - **I play on the TV** if you watch the console on the TV and the computer should only send your controller and feed the overlays. Friends still get picture and sound.
-3. Copy an invite on the same page and send it: for a friend over the internet, in the same network, over IPv6, or a link for a web browser. A public room has an invite of its own there, to send friends straight to it.
+3. Copy an invite on the same page and send it: for a friend over the internet, in the same network, over IPv6, or a link for a web browser. A public room has an invite of its own there, to send friends straight to it. Or tell them the **room code**, twelve digits such as `4721 0386 5590` that lead to your session while you host: easy to say over voice chat (see [Room codes](docs/room-codes.md)).
 4. Press **Start** (**Wake up & start** while the console sleeps). Friends can join as long as you share.
 
 **Play** on the console itself is for playing on your own: nobody can join that session. The app remembers which of the two you chose last, for when it connects at start.
@@ -296,7 +296,7 @@ With a relay a room holds up to **16 players**, you included, instead of 8. Ever
 
 ### Join a friend
 
-Press **Join…** on the start page, paste the invite and press **Join**. Tick **With my controller only** if you sit in front of the same TV and need no picture or sound. If the host lets each player in, you see "Waiting for the host to let you in…" until they do. Or from the command line:
+Press **Join…** on the start page, paste the invite (or type the twelve digits of the host's **room code**) and press **Join**. Tick **With my controller only** if you sit in front of the same TV and need no picture or sound. If the host lets each player in, you see "Waiting for the host to let you in…" until they do. Or from the command line:
 
 ```bash
 PSRemotePlayTogether --name Alex join "psrpt://host.example.org:9410/…"
@@ -309,7 +309,7 @@ PSRemotePlayTogether --name Alex join "psrpt://host.example.org:9410/…"
 A friend who does not want to install anything can play from a browser.
 
 1. Host: copy the **Web browser** invite (on the **Host…** page, and during a game in the stream menu → **Copy invite**). It is a link.
-2. Friend: open the link in a current **Chrome, Edge, Firefox or Safari**, enter a name, press a button on the controller so that the browser sees it, and press **Join**.
+2. Friend: open the link in a current **Chrome, Edge, Firefox or Safari**, enter a name, press a button on the controller so that the browser sees it, and press **Join**. Or open [play.controltogether.com](https://play.controltogether.com/) and type the host's twelve-digit **room code** at the top.
 
 The page is **[play.controltogether.com](https://play.controltogether.com/)** since 0.9.1. The same page stays at [play.gamernova.net](https://play.gamernova.net/), where links of the app from 0.7.0 to 0.9.0 lead, and at [crypto90.github.io/ControlTogether](https://crypto90.github.io/ControlTogether/), where links of the app before 0.7.0 lead. Opened without an invite, it shows the public rooms, and an invite can be pasted there too. A browser keeps the page's friends and settings per address: whoever used play.gamernova.net brings them over to play.controltogether.com with one click, which the page offers there.
 

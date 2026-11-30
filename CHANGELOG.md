@@ -4,6 +4,11 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
+## 0.9.8
+
+- **New: room codes, twelve digits to tell somebody.** Every session you host has a room code such as `4721 0386 5590`, easy to say over voice chat or to type with a controller. It is on the **Host…** page above the invites and in the stream menu's room panel, each with **Copy**. A friend types it under **Join…** in the app (or `join 123456789012` on the command line), or at the top of [play.controltogether.com](https://play.controltogether.com/) in a browser, and gets in as with the invite. It works while you host, and **New invite** makes a new one. Free for everybody. The list of rooms keeps the invite sealed under a name worked out from the code and never sees the code or the invite; one network can look up 20 codes an hour, so nobody guesses their way in. Hidden in streamer mode. See [docs/room-codes.md](docs/room-codes.md).
+- **The co-play tests get a second try in the Linux and Windows builds**, as on macOS and for the relay: the tests over a lossy link depend on timing, which a busy build machine sometimes misses.
+
 ## 0.9.7
 
 - **Music in the room.** The host shares the sound of a program on its computer with everybody: Spotify, a music player, a browser tab. The room panel's **Music…** lists the programs and shares the chosen one's sound alone, also while the game is a console or in a room for talking only. Everybody hears it with their own **Music volume** (Settings → Voice & webcam), switches it off with **Music off** in the room panel, and hears it lower while somebody else talks, so the music never covers a friend. In the app and in the browser. **Music in live streams** is off at first: most music may not be streamed. On Windows, macOS and Linux (PipeWire, SteamOS too). How it works: [docs/room-music.md](docs/room-music.md).

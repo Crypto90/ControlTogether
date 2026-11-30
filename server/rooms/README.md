@@ -221,6 +221,33 @@ meeting point's counts (`PSRPT_MEET_STATS_DIR`, `meet-…` files): every public
 room is also a session there, so the day's private sessions are about the
 meeting point's `sessions` less the list's `rooms`.
 
+## Room codes
+
+Since 0.9.8 the list also keeps room codes ([docs/room-codes.md](../../docs/room-codes.md)):
+twelve digits a host can tell somebody instead of an invite, for any session, listed or not.
+The host's app keeps its invite here, sealed under an alias worked out from the code; this file
+never sees the code or the invite, and lists nothing of it.
+
+```text
+POST v=1 action=code alias=<64 hex> token=<32 hex> data=<the sealed invite, base64url without padding>
+POST v=1 action=uncode alias=<64 hex> token=<32 hex>
+  → {"v":1,"ok":true,"refresh":60000}  or  {"v":1,"ok":false,"error":"..."}
+GET  ?v=1&code=<64 hex>
+  → {"v":1,"ok":true,"data":"..."}
+  → 404 {"v":1,"ok":false,"error":"no room has this code"}
+  → 429 {"v":1,"ok":false,"error":"too many codes tried","retry":<seconds>}
+```
+
+The first `code` of an alias keeps a hash of its token: only that host can send it again or take
+it back (403 "this code belongs to somebody else" otherwise). A code not sent again for
+`PSRPT_ROOMS_CODE_TTL` seconds (180) leads nowhere; the app sends it every `PSRPT_ROOMS_CODE_MS`
+(60 s, the answer's `refresh`). Limits, per address and hour, counted under a keyed hash of the
+address that is never written down: `PSRPT_ROOMS_CODE_LOOKUPS_PER_HOUR` lookups (20, found or not,
+so that guessing a code stays hopeless) and `PSRPT_ROOMS_CODE_PUTS_PER_HOUR` codes sent (600).
+`PSRPT_ROOMS_CODES_MAX` codes at the same time (2000, about 1 KB each). An older copy of this file
+answers `action=code` with "malformed request" and a lookup with its rooms: the app and the page
+then say that the list does not know room codes yet.
+
 ## What it stores, and what it can see
 
 - Stored: per room what the table above lists, a hash of the host's token, when
@@ -230,6 +257,11 @@ meeting point's `sessions` less the list's `rooms`.
   day). Of a supporter key only whether it was valid, never the key or its id.
   No IP addresses, no log. With `PSRPT_ROOMS_STATS_DIR` set, also the day's
   counts (above): numbers only.
+- Of a room code: its alias, the sealed invite (which only the code opens), a
+  hash of the host's token and when it was last sent, until three minutes after
+  that; and for the limits, per hour, a count under a hash of the keyed address
+  hash, gone when the next hour begins. Never the code, the invite or who looks
+  it up.
 - Everything in a room is public by design: the host chose to list it. What a
   room says is written by its host; the script only checks that it is text of
   the right length, without control characters, and that the invite names no

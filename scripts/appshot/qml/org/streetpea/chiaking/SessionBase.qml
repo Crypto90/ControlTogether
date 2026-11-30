@@ -17,6 +17,7 @@ QtObject {
     property string gameComputerName: ""
     property int gameComputerSwitching: 0
     property int gameComputerMode: 0
+    property bool gameComputerWaking: false
     property bool coplayGuestsSwitchModes: false
     property string pcSourceName: ""
     property string pcSourceKind: ""
@@ -45,6 +46,7 @@ QtObject {
     property int coplayMixMode: 0
     property var coplayControl: ({})
     property string coplayRoomLink: ""
+    property string coplayRoomCode: ""
     property int coplayMaxGuests: 0
     property int coplayMaxGuestsLimit: 0
     property bool coplayVideoEnabled: false

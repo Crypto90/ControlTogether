@@ -233,6 +233,8 @@ class QmlSettings : public QObject
     Q_PROPERTY(bool coplayUpnp READ coplayUpnp WRITE setCoplayUpnp NOTIFY coplayChanged)
     Q_PROPERTY(QString coplayWebDefault READ coplayWebDefault CONSTANT)
     Q_PROPERTY(QString coplayInviteWeb READ coplayInviteWeb NOTIFY coplayChanged)
+    /** The room code of the invites above ("1234 5678 9012", docs/room-codes.md); empty while the list of rooms is off. */
+    Q_PROPERTY(QString coplayRoomCode READ coplayRoomCode NOTIFY coplayChanged)
     Q_PROPERTY(QString coplayAvatarUrl READ coplayAvatarUrl NOTIFY coplayChanged)
     Q_PROPERTY(bool coplayVoiceEnabled READ coplayVoiceEnabled WRITE setCoplayVoiceEnabled NOTIFY coplayChanged)
     Q_PROPERTY(bool coplayVoiceStartMuted READ coplayVoiceStartMuted WRITE setCoplayVoiceStartMuted NOTIFY coplayChanged)
@@ -966,6 +968,7 @@ public:
      * not part of this build, or no meeting point (it is what leads a browser to the host).
      */
     QString coplayInviteWeb() const;
+    QString coplayRoomCode() const;
     Q_INVOKABLE void coplayCopyInviteWeb();
     /** Address of the picture file for showing it, changes whenever the picture does. */
     QString coplayAvatarUrl() const;

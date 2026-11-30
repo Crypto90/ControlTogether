@@ -371,6 +371,8 @@ class StreamSession : public QObject
 	Q_PROPERTY(QVariantMap coplayControl READ GetCoPlayControl NOTIFY CoPlayChanged)
 	/** Supporters: the address of one's room link while it leads to this session; empty otherwise. */
 	Q_PROPERTY(QString coplayRoomLink READ GetCoPlayRoomLink NOTIFY CoPlayChanged)
+	/** The session's room code, "1234 5678 9012", while the list keeps it (docs/room-codes.md); empty otherwise. */
+	Q_PROPERTY(QString coplayRoomCode READ GetCoPlayRoomCode NOTIFY CoPlayChanged)
 	/** The host: how many friends may be in at once, changed while the session runs (1 to 8). */
 	Q_PROPERTY(int coplayMaxGuests READ GetCoPlayMaxGuests WRITE SetCoPlayMaxGuests NOTIFY CoPlayChanged)
 	/** The most coplayMaxGuests may be: more with a relay, whose upload carries them. */
@@ -808,6 +810,8 @@ class StreamSession : public QObject
 		QString CoPlayRouterAddress() const;
 		/** Supporters: tells the room links where one's room link leads now (the current invite). */
 		void CoPlayUpdateRoomLink();
+		/** The room code leads to this session's invite (made when sharing starts, new with a new invite). */
+		void CoPlayUpdateRoomCode();
 		/** The project's relay was given up: the invites lead to this computer again, and the host is told why. */
 		void CoPlayCheckRelayGone();
 		QString CoPlayInviteFor(const QString &host) const;
@@ -941,6 +945,7 @@ class StreamSession : public QObject
 		/** A host: whether guests may get the smaller picture, from now on. */
 		Q_INVOKABLE void setCoPlayOfferSmaller(bool offer);
 		QString GetCoPlayRoomLink() const;
+		QString GetCoPlayRoomCode() const;
 		/** The host's choices about who plays, applied to the session. */
 		void CoPlayApplyControl(const QVariantMap &choices);
 		/** Taking turns: tells this player half a minute before their turn begins. */

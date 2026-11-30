@@ -377,8 +377,9 @@ says on the room's card, as the app does, "Waiting for <host> to let you in…"
 and "Knocking…", and keeps waiting for up to two minutes while the rest of the
 page stays to look around. Turned away, or at a room closed to newcomers, it
 says so and does not try again by itself. A supporter's room link pasted at the
-top is looked up and joined at once, as in the app; opened as the page's own
-address it shows its Join first, because a browser starts a page's sound only
+top, or a host's twelve-digit room code typed there ([room-codes.md](room-codes.md)), is
+looked up and joined at once, as in the app; a room link opened as the page's own
+address shows its Join first, because a browser starts a page's sound only
 from a click.
 
 The list's address is `DEFAULT_ROOMS_URL` in `js/rooms.js`. Opened from

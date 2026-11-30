@@ -113,6 +113,7 @@
     <file alias="ui/home.svg">ui/home.svg</file>
     <file alias="ui/layers.svg">ui/layers.svg</file>
     <file alias="ui/leave.svg">ui/leave.svg</file>
+    <file alias="ui/hash.svg">ui/hash.svg</file>
     <file alias="ui/link.svg">ui/link.svg</file>
     <file alias="ui/lock.svg">ui/lock.svg</file>
     <file alias="ui/mic.svg">ui/mic.svg</file>

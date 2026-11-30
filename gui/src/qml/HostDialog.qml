@@ -1951,6 +1951,15 @@ DialogView {
                                             Chiaki.settings.coplayLookupPublicAddress();
                                     }
 
+                                    // Twelve digits to say or type instead of an invite (docs/room-codes.md).
+                                    // A public room's invites are new for every session: its code is in the room panel.
+                                    C.RoomCodeRow {
+                                        visible: !dialog.publicRoom && code.length > 0
+                                        code: Chiaki.settings.coplayRoomCode || ""
+                                        secret: Chiaki.settings.streamerMode
+                                        note: qsTr("Easier to say than an invite: friends type it under Join, in the app or at play.controltogether.com. It works while you host; a new invite makes a new one.")
+                                    }
+
                                     Invite {
                                         emphasised: true
                                         title: qsTr("Internet")

@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <coplay/invite.h>
 #include <coplay/relay.h>
+#include <coplay/roomcode.h>
 #include <coplay/socket.h>
 
 #include "overlayserver.h"
@@ -1338,6 +1339,14 @@ QString QmlSettings::coplayInviteWeb() const
         secret, CoPlayMeet::InviteValue(settings->GetCoPlayMeetServer()),
         coplay::WebStunForLink(settings->GetCoPlayStunServer().toStdString()),
         settings->GetCoPlayName().trimmed().toStdString()));
+}
+
+QString QmlSettings::coplayRoomCode() const
+{
+    // Kept on the list of rooms while a session is shared: none without the list
+    if (CoPlayRooms::UrlFromSetting(settings->GetCoPlayRoomsServer()).isEmpty())
+        return QString();
+    return QString::fromStdString(coplay::friends::FormatFriendCode(coplay::RoomCode(coplayHostSecret())));
 }
 
 void QmlSettings::coplayCopyInviteWeb()

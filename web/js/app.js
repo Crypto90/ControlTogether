@@ -49,6 +49,7 @@ import { CLOSED, LOOKING, OPEN, RECENT_KEY, UNKNOWN, addJoined, consoleOf, joine
 import { TouchControls } from './touch.js';
 import { TurnNotes, turnTags, whoPlays } from './turns.js';
 import { resolveRoomLink, roomLinkName } from './roomlinks.js';
+import { parseRoomCode, resolveRoomCode } from './roomcode.js';
 import { OLD_PAGE_URL, PAGE_URL } from './servers.js';
 import { VoiceDialog } from './voicedialog.js';
 import { SkinsDialog } from './skinsdialog.js';
@@ -1182,6 +1183,48 @@ async function openRoomLink(name, now = false) {
   else showJoin();
 }
 
+/**
+ * A room code (docs/room-codes.md): what the list of rooms says it stands for, then joined as that
+ * invite, at once, as the app's Join does. While it is looked up, the front page says so with Cancel.
+ * @param {string} digits twelve digits
+ */
+async function openRoomCode(digits) {
+  if (joining) return;
+  if (ui.landing.hidden && ui.join.hidden) show(ui.landing);
+  frontError('');
+  const seq = ++joinSeq;
+  const shown = `${digits.slice(0, 4)} ${digits.slice(4, 8)} ${digits.slice(8)}`;
+  joining = { seq, from: 'invite', room: '', key: '', title: '', waiting: false, lookup: shown, code: shown };
+  showJoining();
+  focusJoinCancel();
+  const r = await resolveRoomCode(digits, ROOMS_URL);
+  if (seq !== joinSeq) return; // cancelled meanwhile
+  joining = null;
+  showJoining();
+  if (!r.ok) {
+    frontError(r.error);
+    // The way on: the same code in the field, so that Join tries again
+    if (!ui.landing.hidden) $('landing-invite').value = shown;
+    return;
+  }
+  let text = r.web || r.invite;
+  if (LOCAL_MEET && !text.includes('?meet=')) text += '?meet=' + LOCAL_MEET;
+  const parsed = parseInvite(text, LOCAL);
+  if (!parsed) {
+    frontError('The room code leads to an invite this page does not know. The app may be newer than this page.');
+    return;
+  }
+  try {
+    // A reload joins the same session again, without asking the list once more
+    sessionStorage.setItem('psrpt.invite', text);
+  } catch (e) {
+    // only for this visit, then
+  }
+  invite = parsed;
+  invite.text = text;
+  join();
+}
+
 /** A link that is no invite (cut short, say): said at the field for a link, with the way on. */
 function showBroken() {
   try {
@@ -1596,7 +1639,7 @@ let inviteWait = null;
 function showInviteWait() {
   const wanted = !!joining && !roomsDrawn.joiningShown;
   const host = invite && !ui.join.hidden ? (headRoom() ? headRoom().host : inviteHost().name) : '';
-  const title = !joining ? '' : joining.lookup ? `Looking up the room link “${joining.lookup}”…`
+  const title = !joining ? '' : joining.code ? `Looking up the room code ${joining.code}…` : joining.lookup ? `Looking up the room link “${joining.lookup}”…`
     : joining.mic ? 'Your browser asks for the microphone…'
     : !joining.waiting ? 'Looking for the host…'
       : host ? `Waiting for ${host} to let you in…`
@@ -3583,9 +3626,22 @@ function start() {
       openRoomLink(room, true);
       return;
     }
+    // A room code: twelve digits, looked up on the list of rooms, then joined at once
+    const code = parseRoomCode($('landing-invite').value.trim());
+    if (code.kind !== 0) {
+      if (code.kind !== 2) {
+        error.textContent = 'A room code has 12 digits, like 1234 5678 9012.';
+        error.hidden = false;
+        return;
+      }
+      error.hidden = true;
+      $('landing-invite').value = '';
+      openRoomCode(code.digits);
+      return;
+    }
     const parsed = parseInvite($('landing-invite').value, LOCAL);
     if (!parsed) {
-      error.textContent = 'That is not a link or invite of ControlTogether. Copy the whole link your friend sent you.';
+      error.textContent = 'That is not a link, invite or room code of ControlTogether. Copy the whole link your friend sent you.';
       error.hidden = false;
       return;
     }

@@ -76,6 +76,8 @@ echo "== What a game computer keeps"
 build_appimage/gui/hoststore-test
 echo "== Opening the ports on the router (the parts without a router)"
 build_appimage/gui/coplayupnp-test
+echo "== Room codes"
+build_appimage/gui/roomcode-test
 
 mkdir -p dist
 OUT="dist/ControlTogether-${VERSION}-linux-${ARCH}.AppImage"

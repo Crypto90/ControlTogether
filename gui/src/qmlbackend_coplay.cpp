@@ -10,6 +10,7 @@
 #include "livealerts.h"
 
 #include <coplay/client.h>
+#include <coplay/friends_crypto.h>
 #include <coplay/invite.h>
 
 #include "coplaymeet.h"
@@ -33,6 +34,29 @@ void QmlBackend::joinCoPlay(const QString &invite_text, const QString &name, boo
         return;
     if (session) {
         emit coplayJoinFinished(false, tr("Another session is already running."));
+        return;
+    }
+
+    // A room code: what the list of rooms says it stands for, then joined as that invite
+    std::string code_digits;
+    const int code = coplay::friends::ParseFriendCode(invite_text.trimmed().toStdString(), code_digits);
+    if (code != 0) {
+        if (code != 2) {
+            emit coplayJoinFinished(false, tr("A room code has 12 digits, like 1234 5678 9012."));
+            return;
+        }
+        coplay_joining = true;
+        emit coplayJoiningChanged();
+        CoPlayRooms::ResolveCode(CoPlayRooms::UrlFromSetting(settings->GetCoPlayRoomsServer()), QString::fromStdString(code_digits), this,
+            [this, name, controller_only, known_room](const QString &invite, const QString &, const QString &error) {
+                coplay_joining = false;
+                emit coplayJoiningChanged();
+                if (!error.isEmpty()) {
+                    emit coplayJoinFinished(false, error);
+                    return;
+                }
+                joinCoPlay(invite, name, controller_only, known_room);
+            });
         return;
     }
 

@@ -812,6 +812,50 @@ Rectangle {
                     }
                 }
 
+                // The room code: twelve digits a friend can type instead of the invite
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: panel.hosting && (panel.session.coplayRoomCode || "").length > 0
+                    spacing: 8
+
+                    C.Icon {
+                        iconName: "hash"
+                        size: 13
+                        color: C.Theme.headingSoft
+                    }
+
+                    C.RoomCodeDigits {
+                        id: roomCodeTiles
+                        code: panel.session ? (panel.session.coplayRoomCode || "") : ""
+                        secret: !!Chiaki.settings.streamerMode
+                        size: 13
+                    }
+
+                    Item {
+                        Layout.fillWidth: true
+                    }
+
+                    C.PillButton {
+                        small: true
+                        iconName: roomCodeCopied.running ? "check" : "copy"
+                        text: roomCodeCopied.running ? qsTr("Copied") : qsTr("Room code")
+                        Accessible.name: qsTr("Copy the room code")
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 600
+                        ToolTip.text: qsTr("Friends type it under Join in the app, or at play.controltogether.com.")
+                        onClicked: {
+                            panel.copyText(panel.session.coplayRoomCode);
+                            roomCodeCopied.restart();
+                            roomCodeTiles.flash();
+                        }
+
+                        Timer {
+                            id: roomCodeCopied
+                            interval: 1500
+                        }
+                    }
+                }
+
                 // Supporters: one's room link, which leads to this session while it runs
                 RowLayout {
                     Layout.fillWidth: true

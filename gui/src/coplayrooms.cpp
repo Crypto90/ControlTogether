@@ -6,8 +6,10 @@
 #include <coplay/invite.h>
 #include <coplay/meet.h>
 #include <coplay/protocol.h>
+#include <coplay/roomcode.h>
 
 #include <QCoreApplication>
+#include <QFutureWatcher>
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -21,8 +23,10 @@
 #include <QRegularExpression>
 #include <QUrl>
 #include <QUrlQuery>
+#include <QtConcurrentRun>
 #include <QVariantMap>
 
+#include <algorithm>
 #include <memory>
 #include <vector>
 
@@ -639,6 +643,242 @@ void CoPlayRoomAnnouncer::Remove()
 	form.addQueryItem(QStringLiteral("v"), QStringLiteral("1"));
 	form.addQueryItem(QStringLiteral("action"), QStringLiteral("remove"));
 	form.addQueryItem(QStringLiteral("id"), id);
+	form.addQueryItem(QStringLiteral("token"), token);
+	QNetworkRequest request = Request(QUrl(url));
+	request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
+	QNetworkReply *reply = Network()->post(request, form.query(QUrl::FullyEncoded).toUtf8());
+	// Nobody waits for the answer; the network object outlives this one
+	connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
+}
+
+// ------------------------------------------------------------------ room codes
+
+using RoomAlias = coplay::friends::CodeAlias;
+
+static QString Base64Url(const coplay::friends::Bytes &bytes)
+{
+	return QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(bytes.data()), static_cast<qsizetype>(bytes.size()))
+		.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals));
+}
+
+static QString AliasHex(const RoomAlias &alias)
+{
+	return QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(alias.id.data()), 32).toHex());
+}
+
+static RoomAlias AliasFrom(const QString &id_hex, const QByteArray &key)
+{
+	RoomAlias alias;
+	const QByteArray id = QByteArray::fromHex(id_hex.toLatin1());
+	if(id.size() == 32 && key.size() == 32)
+	{
+		std::copy(id.constBegin(), id.constEnd(), alias.id.begin());
+		std::copy(key.constBegin(), key.constEnd(), alias.key.begin());
+	}
+	return alias;
+}
+
+void CoPlayRooms::ResolveCode(const QString &url, const QString &digits, QObject *context,
+	std::function<void(const QString &, const QString &, const QString &)> done)
+{
+	if(url.isEmpty())
+	{
+		done(QString(), QString(), QCoreApplication::translate("CoPlayRooms",
+			"Room codes are looked up in the list of public rooms, which is switched off (Settings › Network & invites)."));
+		return;
+	}
+	QPointer<QObject> guard(context);
+	// PBKDF2: a moment of work, never on the GUI thread
+	auto *watcher = new QFutureWatcher<RoomAlias>(context);
+	QObject::connect(watcher, &QFutureWatcherBase::finished, context, [watcher, url, done, guard]() {
+		watcher->deleteLater();
+		const RoomAlias alias = watcher->result();
+		QUrl address(url);
+		QUrlQuery query(address);
+		query.addQueryItem(QStringLiteral("v"), QStringLiteral("1"));
+		query.addQueryItem(QStringLiteral("code"), AliasHex(alias));
+		address.setQuery(query);
+		QNetworkReply *reply = Network()->get(Request(address));
+		QObject::connect(reply, &QNetworkReply::finished, reply, [reply, alias, done, guard]() {
+			reply->deleteLater();
+			if(!guard)
+				return;
+			const QJsonObject answer = QJsonDocument::fromJson(reply->read(64 * 1024)).object();
+			const auto said = [](const char *text) { return QCoreApplication::translate("CoPlayRooms", text); };
+			const QString nobody = said("No room has this code right now. Check the digits, or ask whether they still host.");
+			if(answer.isEmpty())
+			{
+				done(QString(), QString(), said("The room code could not be looked up: %1").arg(reply->errorString()));
+				return;
+			}
+			if(!answer.value(QStringLiteral("ok")).toBool())
+			{
+				const QString error = answer.value(QStringLiteral("error")).toString();
+				done(QString(), QString(), error == QLatin1String("no room has this code") ? nobody
+					: error == QLatin1String("too many codes tried")
+						? said("Too many room codes were tried from this network in the last hour. Try again later, or ask for their invite.")
+					: error.isEmpty() ? said("The room code could not be looked up.") : error);
+				return;
+			}
+			// A list from before room codes answers with its rooms
+			if(!answer.value(QStringLiteral("data")).isString())
+			{
+				done(QString(), QString(), said("This list of rooms does not know room codes yet. Ask for their invite."));
+				return;
+			}
+			const QByteArray raw = QByteArray::fromBase64(answer.value(QStringLiteral("data")).toString().toLatin1(),
+				QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
+			std::string invite, web;
+			if(!coplay::OpenRoomCode(alias, coplay::friends::Bytes(raw.constBegin(), raw.constEnd()), invite, web))
+			{
+				done(QString(), QString(), nobody);
+				return;
+			}
+			done(QString::fromStdString(invite), QString::fromStdString(web), QString());
+		});
+	});
+	watcher->setFuture(QtConcurrent::run([d = digits.toStdString()]() { return coplay::RoomCodeAlias(d); }));
+}
+
+CoPlayRoomCode::CoPlayRoomCode(const QString &url, QObject *parent)
+	: QObject(parent),
+	url(url)
+{
+	timer.setSingleShot(true);
+	connect(&timer, &QTimer::timeout, this, &CoPlayRoomCode::Send);
+}
+
+CoPlayRoomCode::~CoPlayRoomCode()
+{
+	TakeBack();
+}
+
+void CoPlayRoomCode::Set(const std::array<uint8_t, 16> &new_secret, const QString &new_invite, const QString &new_web)
+{
+	if(url.isEmpty() || new_invite.isEmpty())
+		return;
+	const bool new_code = !have_secret || new_secret != secret;
+	if(!new_code && new_invite == invite && new_web == web)
+		return;
+	invite = new_invite;
+	web = new_web;
+	if(!new_code)
+	{
+		// The same code, leading somewhere new (another way in): sealed and sent again now
+		if(!alias_id.isEmpty())
+			Send();
+		return;
+	}
+	// A new invite: the old code stops leading anywhere
+	TakeBack();
+	secret = new_secret;
+	have_secret = true;
+	refused = false;
+	problem.clear();
+	token = RandomHex(16);
+	coplay::Secret s{};
+	std::copy(secret.begin(), secret.end(), s.begin());
+	const std::string digits = coplay::RoomCode(s);
+	shown = QString::fromStdString(coplay::friends::FormatFriendCode(digits));
+	alias_id.clear();
+	alias_key.clear();
+	const quint64 mine = ++generation;
+	auto *watcher = new QFutureWatcher<RoomAlias>(this);
+	connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, mine]() {
+		watcher->deleteLater();
+		if(mine != generation)
+			return;
+		const RoomAlias alias = watcher->result();
+		alias_id = AliasHex(alias);
+		alias_key = QByteArray(reinterpret_cast<const char *>(alias.key.data()), 32);
+		Send();
+	});
+	watcher->setFuture(QtConcurrent::run([digits]() { return coplay::RoomCodeAlias(digits); }));
+	emit Changed();
+}
+
+void CoPlayRoomCode::Send()
+{
+	timer.stop();
+	if(alias_id.isEmpty() || refused || invite.isEmpty() || url.isEmpty())
+		return;
+	coplay::friends::Bytes data;
+	if(!coplay::SealRoomCode(AliasFrom(alias_id, alias_key), invite.toStdString(), web.toStdString(), data))
+	{
+		problem = tr("This session's invite is too long for a room code.");
+		kept = false;
+		emit Changed();
+		return;
+	}
+	QUrlQuery form;
+	form.addQueryItem(QStringLiteral("v"), QStringLiteral("1"));
+	form.addQueryItem(QStringLiteral("action"), QStringLiteral("code"));
+	form.addQueryItem(QStringLiteral("alias"), alias_id);
+	form.addQueryItem(QStringLiteral("token"), token);
+	form.addQueryItem(QStringLiteral("data"), Base64Url(data));
+	QNetworkRequest request = Request(QUrl(url));
+	request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
+	QNetworkReply *reply = Network()->post(request, form.query(QUrl::FullyEncoded).toUtf8());
+	sent = true;
+	const quint64 mine = generation;
+	connect(reply, &QNetworkReply::finished, this, [this, reply, mine]() {
+		reply->deleteLater();
+		if(mine != generation)
+			return;
+		const QJsonObject answer = QJsonDocument::fromJson(reply->read(64 * 1024)).object();
+		const bool was_kept = kept;
+		const QString was_problem = problem;
+		if(answer.value(QStringLiteral("ok")).toBool())
+		{
+			kept = true;
+			problem.clear();
+			timer.start(qBound(15000, answer.value(QStringLiteral("refresh")).toInt(60000), 300000));
+		}
+		else
+		{
+			const QString error = answer.value(QStringLiteral("error")).toString();
+			if(error == QLatin1String("this code belongs to somebody else"))
+			{
+				// Two sessions with the same twelve digits: a chance of one in a trillion. A new invite makes another code.
+				refused = true;
+				kept = false;
+				problem = tr("Another session has the same room code right now. A new invite makes another one.");
+			}
+			else
+			{
+				// The list may be back in a moment; a code it kept stays good for a few minutes meanwhile
+				problem = answer.isEmpty() ? reply->errorString() : error.isEmpty() ? tr("The list of rooms did not take the room code.") : error;
+				if(!answer.isEmpty() && reply->error() != QNetworkReply::NoError && error == QLatin1String("malformed request"))
+				{
+					// A list from before room codes
+					refused = true;
+					kept = false;
+					problem = tr("The list of rooms does not know room codes yet.");
+				}
+				else
+					timer.start(30000);
+			}
+		}
+		if(kept != was_kept || problem != was_problem)
+			emit Changed();
+	});
+}
+
+void CoPlayRoomCode::TakeBack()
+{
+	timer.stop();
+	++generation;
+	kept = false;
+	if(!sent || alias_id.isEmpty() || url.isEmpty())
+	{
+		sent = false;
+		return;
+	}
+	sent = false;
+	QUrlQuery form;
+	form.addQueryItem(QStringLiteral("v"), QStringLiteral("1"));
+	form.addQueryItem(QStringLiteral("action"), QStringLiteral("uncode"));
+	form.addQueryItem(QStringLiteral("alias"), alias_id);
 	form.addQueryItem(QStringLiteral("token"), token);
 	QNetworkRequest request = Request(QUrl(url));
 	request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));

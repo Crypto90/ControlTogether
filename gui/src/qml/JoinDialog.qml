@@ -673,7 +673,7 @@ FocusScope {
                                     }
                                     visible: inviteField.length === 0 && inviteField.preeditText.length === 0
                                     elide: Text.ElideRight
-                                    text: qsTr("Paste the invite or room link a friend sent you")
+                                    text: qsTr("Paste an invite or room link, or type a room code")
                                     font.pixelSize: 15
                                     font.weight: Font.DemiBold
                                     color: C.Theme.textDim
@@ -682,7 +682,7 @@ FocusScope {
                                 Text {
                                     id: inviteAbout
                                     visible: false
-                                    text: qsTr("Paste the invite your friend sent you. You get their picture and sound, and your controller plays along in their game.")
+                                    text: qsTr("Paste the invite your friend sent you, or type the twelve digits of their room code. You get their picture and sound, and your controller plays along in their game.")
                                 }
                             }
                         }

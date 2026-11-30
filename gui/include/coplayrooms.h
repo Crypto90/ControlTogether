@@ -6,6 +6,8 @@
 #include <QObject>
 #include <QString>
 
+#include <array>
+#include <cstdint>
 #include <functional>
 #include <QTimer>
 #include <QVariantList>
@@ -62,6 +64,14 @@ bool IsCover(const QString &address);
 
 /** Whether a room's "console" is one the list knows: "ps5", "ps4", "pc" or "xbox". */
 bool IsConsole(const QString &console);
+
+/**
+ * What a room code stands for (docs/room-codes.md), from the list at `url`: done(invite, web, error),
+ * error empty when the code leads somewhere. The code's alias is worked out off the GUI thread
+ * (PBKDF2), the list only ever sees the alias. done is not called once context is gone.
+ */
+void ResolveCode(const QString &url, const QString &digits, QObject *context,
+	std::function<void(const QString &invite, const QString &web, const QString &error)> done);
 
 } // namespace CoPlayRooms
 
@@ -211,6 +221,56 @@ class CoPlayRoomAnnouncer : public QObject
 		/** Some player had a picture once: from then on, also "none" is worth telling the list. */
 		bool faces_ever = false;
 		QTimer faces_soon;
+};
+
+/**
+ * A host's room code (docs/room-codes.md): twelve digits from the session's secret that a friend
+ * can type instead of the invite. The list keeps the invite sealed under the code's alias while the
+ * session is shared, for any session, listed or not: sent again as often as the list says (once a
+ * minute) and taken back when it ends, or when this object goes.
+ */
+class CoPlayRoomCode : public QObject
+{
+	Q_OBJECT
+
+	public:
+		explicit CoPlayRoomCode(const QString &url, QObject *parent = nullptr);
+		~CoPlayRoomCode();
+
+		/**
+		 * What the code leads to: the invite that works from anywhere and the link for web browsers
+		 * (may be empty). A new secret is a new code: the old one is taken back first.
+		 */
+		void Set(const std::array<uint8_t, 16> &secret, const QString &invite, const QString &web);
+		/** "1234 5678 9012" while the list keeps it; empty before, and when it cannot. */
+		QString Code() const { return kept ? shown : QString(); }
+		/** Empty while the list keeps the code; otherwise why not. */
+		QString Problem() const { return problem; }
+
+	signals:
+		void Changed();
+
+	private:
+		void Send();
+		void TakeBack();
+		QString url;
+		std::array<uint8_t, 16> secret{};
+		bool have_secret = false;
+		QString shown;
+		QString invite;
+		QString web;
+		/** The alias's id (hex) and key, once worked out for this secret; empty id before. */
+		QString alias_id;
+		QByteArray alias_key;
+		QString token;
+		/** Which secret an alias that is still being worked out belongs to. */
+		quint64 generation = 0;
+		bool kept = false;
+		bool sent = false;
+		/** The list said the code is somebody else's: not sent again for this secret. */
+		bool refused = false;
+		QString problem;
+		QTimer timer;
 };
 
 #endif // CHIAKI_COPLAYROOMS_H

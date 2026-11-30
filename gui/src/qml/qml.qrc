@@ -99,6 +99,8 @@
         <file>controls/SettingsSection.qml</file>
         <file>controls/SettingRow.qml</file>
         <file>controls/InviteRow.qml</file>
+        <file>controls/RoomCodeDigits.qml</file>
+        <file>controls/RoomCodeRow.qml</file>
     <file>controls/NovaBackground.qml</file>
     <file>controls/GradientText.qml</file>
     <file>controls/GlassBar.qml</file>

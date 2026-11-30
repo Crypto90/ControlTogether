@@ -173,6 +173,7 @@ QtObject {
     property bool coplayUpnp: false
     property string coplayWebDefault: ""
     property string coplayInviteWeb: ""
+    property string coplayRoomCode: ""
     property string coplayAvatarUrl: ""
     property bool coplayVoiceEnabled: false
     property bool coplayVoiceStartMuted: false
