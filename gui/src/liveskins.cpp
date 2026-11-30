@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include "liveskins.h"
+#include <QTimer>
 #include "settings.h"
 #include "skins.h"
 #include "supporterlinks.h"
@@ -36,10 +37,18 @@ bool IsId(const QString &id)
 } // namespace
 
 LiveSkins::LiveSkins(Settings *settings, QObject *parent)
-	: QObject(parent), settings(settings), net(new QNetworkAccessManager(this)), shop(new ShopCodes(this))
+	: QObject(parent), settings(settings), net(new QNetworkAccessManager(this)), shop(new ShopCodes(settings, this))
 {
 	supporter_valid = supporter::Valid(settings->GetSupporterKey());
+	proven = supporter::Proven(settings, QStringLiteral("skin"));
 	LoadKept();
+	// Fresh ownership proofs a moment after the start, and every 6 hours (they last a year)
+	proof_timer = new QTimer(this);
+	connect(proof_timer, &QTimer::timeout, this, [this]() {
+		proof_timer->setInterval(6 * 3600 * 1000);
+		RefreshProofs();
+	});
+	proof_timer->start(20 * 1000);
 }
 
 QString LiveSkins::FilePath(const QString &id, int version) const
@@ -82,7 +91,32 @@ QVariantList LiveSkins::skins() const
 
 bool LiveSkins::Owned(const QString &id) const
 {
-	return supporter_valid || settings->GetSkinsOwned().contains(id);
+	// A supporter's, or bought: by its proof, or by the settings' list until proofs are needed
+	return supporter_valid || proven.contains(id) || (!supporter::ProofsNeeded() && settings->GetSkinsOwned().contains(id));
+}
+
+bool LiveSkins::OwnsSkin(Settings *settings, const QString &id, QString *proof)
+{
+	const QString found = supporter::ProofFor(settings, QStringLiteral("skin"), id);
+	if(proof)
+		*proof = found;
+	return supporter::Valid(settings->GetSupporterKey()) || !found.isEmpty()
+		|| (!supporter::ProofsNeeded() && settings->GetSkinsOwned().contains(id));
+}
+
+void LiveSkins::RefreshProofs()
+{
+	// Only in a build that knows proofs, and only where something was bought here
+	if(supporter::ProofPublicKey().isEmpty()
+		|| (settings->GetSkinsOwned().isEmpty() && settings->GetLooksRedeemed().isEmpty() && settings->GetSkinCredits().isEmpty()))
+		return;
+	shop->Proof(supporter::OwnerToken(settings), [this](const ShopCodes::Answer &a) {
+		if(!a.ok)
+			return;
+		proven = supporter::Proven(settings, QStringLiteral("skin"));
+		emit proofsChanged();
+		emit changed();
+	});
 }
 
 bool LiveSkins::supporter() const
@@ -200,7 +234,7 @@ QVariantMap LiveSkins::shown() const
 	return { { QStringLiteral("kind"), QStringLiteral("none") } };
 }
 
-int LiveSkins::OwnLook(Settings *settings, QString *colour, QByteArray *file, QString *colour_ds4, QString *colour_xb)
+int LiveSkins::OwnLook(Settings *settings, QString *colour, QByteArray *file, QString *colour_ds4, QString *colour_xb, QString *proof)
 {
 	const QString mine_value = settings->GetSkinsMine();
 	if(mine_value.startsWith(QLatin1String("colour:")))
@@ -221,7 +255,7 @@ int LiveSkins::OwnLook(Settings *settings, QString *colour, QByteArray *file, QS
 	if(!mine_value.startsWith(QLatin1String("skin:")))
 		return 0;
 	const QString id = mine_value.mid(5);
-	if(!IsId(id) || !(supporter::Valid(settings->GetSupporterKey()) || settings->GetSkinsOwned().contains(id)))
+	if(!IsId(id) || !OwnsSkin(settings, id, proof))
 		return 0;
 	const QStringList kept = QDir(Folder()).entryList({ id + QStringLiteral("-v*.psrptskin") }, QDir::Files, QDir::Name);
 	if(kept.isEmpty())
@@ -281,6 +315,7 @@ QVariantMap LiveSkins::describe(const QString &store) const
 
 void LiveSkins::CheckSupporter()
 {
+	proven = supporter::Proven(settings, QStringLiteral("skin"));
 	const bool valid = supporter::Valid(settings->GetSupporterKey());
 	if(valid == supporter_valid)
 		return;
@@ -432,6 +467,7 @@ void LiveSkins::Fetch(const QString &id, int version)
 
 void LiveSkins::TakeCode(const QString &code, const QStringList &got, int credits)
 {
+	proven = supporter::Proven(settings, QStringLiteral("skin"));
 	QStringList owned = settings->GetSkinsOwned();
 	bool changed_any = false;
 	for(const QString &id : got)

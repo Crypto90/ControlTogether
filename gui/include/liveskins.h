@@ -105,7 +105,15 @@ class LiveSkins : public QObject
 		 * 1 a free colour, 2 a skin), the colour, and for a skin its file (only one that is one's own
 		 * and the project's).
 		 */
-		static int OwnLook(Settings *settings, QString *colour, QByteArray *file, QString *colour_ds4 = nullptr, QString *colour_xb = nullptr);
+		static int OwnLook(Settings *settings, QString *colour, QByteArray *file, QString *colour_ds4 = nullptr, QString *colour_xb = nullptr,
+			QString *proof = nullptr);
+		/**
+		 * Whether this installation may show this skin: a supporter's, or bought, by its ownership proof
+		 * (coplay/ownership.h; `proof` gets it), or by the settings' list until proofs are needed.
+		 */
+		static bool OwnsSkin(Settings *settings, const QString &id, QString *proof = nullptr);
+		/** Fresh ownership proofs from the looks server (ShopCodes::Proof), where something was bought. */
+		void RefreshProofs();
 		QString colourDs4() const;
 		QString colourXb() const;
 		QString colourDs() const;
@@ -122,6 +130,8 @@ class LiveSkins : public QObject
 	signals:
 		void changed();
 		void demoChanged();
+		/** New ownership proofs arrived: the looks bought count by them too (LiveScenes). */
+		void proofsChanged();
 
 	public slots:
 		/** The supporter key changed: which skins are one's own may have. */
@@ -129,6 +139,9 @@ class LiveSkins : public QObject
 
 	private:
 		bool demo_on = false;
+		/** The skins this installation has a valid proof for (supporter::Proven()). */
+		QStringList proven;
+		class QTimer *proof_timer = nullptr;
 		bool Owned(const QString &id) const;
 		QString FilePath(const QString &id, int version) const;
 		void LoadKept();

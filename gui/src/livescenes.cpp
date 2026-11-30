@@ -145,6 +145,7 @@ LiveScenes::LiveScenes(Settings *settings, QObject *parent)
 	// known from the start, and checked again every hour for a key that runs out meanwhile
 	supporter_valid = supporter::Valid(settings->GetSupporterKey());
 	looks_redeemed = settings->GetLooksRedeemed();
+	looks_proven = supporter::Proven(settings, QStringLiteral("look"));
 	supporter_timer.setInterval(60 * 60 * 1000);
 	connect(&supporter_timer, &QTimer::timeout, this, &LiveScenes::CheckSupporter);
 	// The look of the week: a new day changes what is new and the days left
@@ -1072,7 +1073,7 @@ QVariantList LiveScenes::looks() const
 	for(QVariant &v : list)
 	{
 		QVariantMap m = v.toMap();
-		m[QStringLiteral("locked")] = !scenepacks::Usable(m, looks_redeemed, supporter_valid);
+		m[QStringLiteral("locked")] = !scenepacks::Usable(m, looks_redeemed, supporter_valid, looks_proven, supporter::ProofsNeeded());
 		v = m;
 	}
 	return list;
@@ -1089,14 +1090,14 @@ QString LiveScenes::look() const
 	// A look that was removed outside the app is the app's own again, and so is one of a
 	// membership without a valid supporter key: that one stays chosen and comes back with a key
 	const QVariantMap chosen = ChosenLook();
-	return chosen.isEmpty() || !scenepacks::Usable(chosen, looks_redeemed, supporter_valid) ? QString()
+	return chosen.isEmpty() || !scenepacks::Usable(chosen, looks_redeemed, supporter_valid, looks_proven, supporter::ProofsNeeded()) ? QString()
 		: chosen.value(QStringLiteral("id")).toString();
 }
 
 QVariantMap LiveScenes::lockedLook() const
 {
 	const QVariantMap chosen = ChosenLook();
-	if(chosen.isEmpty() || scenepacks::Usable(chosen, looks_redeemed, supporter_valid))
+	if(chosen.isEmpty() || scenepacks::Usable(chosen, looks_redeemed, supporter_valid, looks_proven, supporter::ProofsNeeded()))
 		return QVariantMap();
 	return QVariantMap { { QStringLiteral("id"), chosen.value(QStringLiteral("id")) }, { QStringLiteral("name"), chosen.value(QStringLiteral("name")) } };
 }
@@ -1105,10 +1106,13 @@ void LiveScenes::CheckSupporter()
 {
 	const bool valid = supporter::Valid(settings->GetSupporterKey());
 	const QStringList redeemed = settings->GetLooksRedeemed();
-	if(valid == supporter_valid && redeemed == looks_redeemed)
+	// Bought looks count by their ownership proofs too (supporter::Proven())
+	const QStringList proven = supporter::Proven(settings, QStringLiteral("look"));
+	if(valid == supporter_valid && redeemed == looks_redeemed && proven == looks_proven)
 		return;
 	supporter_valid = valid;
 	looks_redeemed = redeemed;
+	looks_proven = proven;
 	// The scenes, the alerts and the OBS pages: the chosen look, or the app's own while it is locked
 	emit lookChanged();
 	emit storeChanged();
@@ -1169,7 +1173,7 @@ void LiveScenes::setLook(const QString &id)
 	const QVariantMap look_map = id.isEmpty() ? QVariantMap() : scenepacks::Look(scenepacks::Folder(), id);
 	const QString chosen = look_map.isEmpty() ? QString() : id;
 	// A look of a membership without a valid supporter key stays listed, but cannot be chosen
-	if(chosen == map.value(QStringLiteral("look")).toString() || (!look_map.isEmpty() && !scenepacks::Usable(look_map, looks_redeemed, supporter_valid)))
+	if(chosen == map.value(QStringLiteral("look")).toString() || (!look_map.isEmpty() && !scenepacks::Usable(look_map, looks_redeemed, supporter_valid, looks_proven, supporter::ProofsNeeded())))
 		return;
 	map.insert(QStringLiteral("look"), chosen);
 	emit lookChanged();
@@ -1247,7 +1251,7 @@ QVariantList LiveScenes::storeLooks() const
 		installed.insert(m.value(QStringLiteral("id")).toString(), std::max(1, m.value(QStringLiteral("version")).toInt()));
 		accents.insert(m.value(QStringLiteral("id")).toString(), m.value(QStringLiteral("colors")).toMap().value(QStringLiteral("accent")).toString());
 		// Installed with the membership, and no valid key: no Install or Update, as in looks()
-		if(!scenepacks::Usable(m, looks_redeemed, supporter_valid))
+		if(!scenepacks::Usable(m, looks_redeemed, supporter_valid, looks_proven, supporter::ProofsNeeded()))
 			locked.insert(m.value(QStringLiteral("id")).toString());
 	}
 	const QStringList redeemed = settings->GetLooksRedeemed();

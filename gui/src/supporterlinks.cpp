@@ -6,6 +6,7 @@
 #include <algorithm>
 
 #include <coplay/supporter.h>
+#include <coplay/ownership.h>
 
 #include <QDateTime>
 #include <QJsonArray>
@@ -14,6 +15,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QPointer>
 #include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QUrlQuery>
@@ -165,6 +167,86 @@ QString OwnerToken(Settings *settings)
 	return owner;
 }
 
+#ifndef PSRPT_PROOF_PUBKEY
+#define PSRPT_PROOF_PUBKEY ""
+#endif
+
+QString ProofPublicKey()
+{
+	return QStringLiteral(PSRPT_PROOF_PUBKEY);
+}
+
+bool ProofsNeeded()
+{
+	return !ProofPublicKey().isEmpty() && QDateTime::currentSecsSinceEpoch() >= kProofsNeededFrom;
+}
+
+QString InstallationKey(Settings *settings, std::array<uint8_t, 32> *seed)
+{
+	coplay::InstallationPrivateKey priv{};
+	coplay::InstallationPublicKey pub{};
+	const QByteArray kept = QByteArray::fromBase64(settings->GetValue(QStringLiteral("ownership/installation")).toByteArray(),
+		QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
+	bool have = kept.size() == 32;
+	if(have)
+	{
+		std::copy(kept.begin(), kept.end(), priv.begin());
+		have = coplay::InstallationPublicFromPrivate(priv, pub);
+	}
+	if(!have)
+	{
+		if(!coplay::GenerateInstallationKey(priv, pub))
+			return QString();
+		const QByteArray raw(reinterpret_cast<const char *>(priv.data()), static_cast<int>(priv.size()));
+		settings->SetValue(QStringLiteral("ownership/installation"),
+			QString::fromLatin1(raw.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals)));
+	}
+	if(seed)
+		*seed = priv;
+	return QString::fromStdString(coplay::InstallationKeyToText(pub));
+}
+
+void KeepProofs(Settings *settings, const QStringList &proofs)
+{
+	settings->SetValue(QStringLiteral("ownership/proofs"), proofs);
+}
+
+QString ProofFor(Settings *settings, const QString &kind, const QString &id)
+{
+	const std::string pub = ProofPublicKey().toStdString();
+	if(pub.empty() || id.isEmpty())
+		return QString();
+	const QString mine = InstallationKey(settings);
+	const qint64 now = QDateTime::currentSecsSinceEpoch();
+	for(const QString &text : settings->GetValue(QStringLiteral("ownership/proofs")).toStringList())
+	{
+		coplay::OwnershipProof proof;
+		if(coplay::CheckOwnershipProof(text.toStdString(), pub, now, &proof) == coplay::OwnershipCheck::Valid
+			&& QString::fromStdString(proof.installation) == mine && QString::fromStdString(proof.kind) == kind
+			&& QString::fromStdString(proof.id) == id)
+			return text;
+	}
+	return QString();
+}
+
+QStringList Proven(Settings *settings, const QString &kind)
+{
+	QStringList ids;
+	const std::string pub = ProofPublicKey().toStdString();
+	if(pub.empty())
+		return ids;
+	const QString mine = InstallationKey(settings);
+	const qint64 now = QDateTime::currentSecsSinceEpoch();
+	for(const QString &text : settings->GetValue(QStringLiteral("ownership/proofs")).toStringList())
+	{
+		coplay::OwnershipProof proof;
+		if(coplay::CheckOwnershipProof(text.toStdString(), pub, now, &proof) == coplay::OwnershipCheck::Valid
+			&& QString::fromStdString(proof.installation) == mine && QString::fromStdString(proof.kind) == kind)
+			ids.append(QString::fromStdString(proof.id));
+	}
+	return ids;
+}
+
 QString CodeIn(const QString &text)
 {
 	// 16 of 32 letters: no 0, 1, I or O, which are easily mixed up (server/looks/psrpt_looks.php)
@@ -268,7 +350,15 @@ void RoomLinks::Check(const QString &name, const QString &key, Done done)
 	Post({ { QStringLiteral("action"), QStringLiteral("check") }, { QStringLiteral("name"), name }, { QStringLiteral("key"), key } }, done);
 }
 
-ShopCodes::ShopCodes(QObject *parent) : QObject(parent), net(new QNetworkAccessManager(this)) {}
+ShopCodes::ShopCodes(Settings *settings, QObject *parent) : QObject(parent), net(new QNetworkAccessManager(this)), settings(settings) {}
+
+QByteArray ShopCodes::Inst() const
+{
+	if(!settings)
+		return QByteArray();
+	const QString inst = supporter::InstallationKey(settings);
+	return inst.isEmpty() ? QByteArray() : "&inst=" + QUrl::toPercentEncoding(inst);
+}
 
 void ShopCodes::Post(const QByteArray &body, Done done)
 {
@@ -276,7 +366,8 @@ void ShopCodes::Post(const QByteArray &body, Done done)
 	request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
 	request.setTransferTimeout(15000);
 	QNetworkReply *reply = net->post(request, body);
-	connect(reply, &QNetworkReply::finished, this, [reply, done] {
+	QPointer<ShopCodes> self(this);
+	connect(reply, &QNetworkReply::finished, this, [self, reply, done] {
 		reply->deleteLater();
 		Answer a;
 		const QJsonObject o = QJsonDocument::fromJson(reply->readAll()).object();
@@ -301,6 +392,16 @@ void ShopCodes::Post(const QByteArray &body, Done done)
 		a.reason = o.value(QStringLiteral("code")).toString();
 		a.movable = o.value(QStringLiteral("move")).toBool();
 		a.left = o.value(QStringLiteral("left")).toInt(-1);
+		for(const QJsonValue &v : o.value(QStringLiteral("proofs")).toArray())
+		{
+			const QString proof = v.toString();
+			if(proof.startsWith(QLatin1String(coplay::kOwnershipProofPrefix)) && proof.size() <= static_cast<int>(coplay::kMaxOwnershipProofText))
+				a.proofs.append(proof);
+		}
+		// Every proof there is comes at once: they take the place of those kept (an answer without
+		// any, from a server that gives out none, leaves them)
+		if(a.ok && self && self->settings && o.contains(QStringLiteral("proofs")) && !a.proofs.isEmpty())
+			supporter::KeepProofs(self->settings, a.proofs);
 		if(!a.ok && a.error.isEmpty())
 			a.error = status ? QObject::tr("The project's server answered with %1.").arg(status) : reply->errorString();
 		if(done)
@@ -310,13 +411,13 @@ void ShopCodes::Post(const QByteArray &body, Done done)
 
 void ShopCodes::Redeem(const QString &code, const QString &owner, Done done)
 {
-	Post("v=1&action=redeem&code=" + QUrl::toPercentEncoding(code) + "&owner=" + QUrl::toPercentEncoding(owner), done);
+	Post("v=1&action=redeem&code=" + QUrl::toPercentEncoding(code) + "&owner=" + QUrl::toPercentEncoding(owner) + Inst(), done);
 }
 
 void ShopCodes::Choose(const QString &code, const QString &owner, const QString &skin, Done done)
 {
 	Post("v=1&action=choose&code=" + QUrl::toPercentEncoding(code) + "&owner=" + QUrl::toPercentEncoding(owner)
-		+ "&skin=" + QUrl::toPercentEncoding(skin), done);
+		+ "&skin=" + QUrl::toPercentEncoding(skin) + Inst(), done);
 }
 
 void ShopCodes::Renew(const QString &owner, Done done)
@@ -338,10 +439,15 @@ void ShopCodes::Move(const QString &code, const QString &owner, const QString &e
 void ShopCodes::MoveConfirm(const QString &code, const QString &owner, const QString &number, Done done)
 {
 	Post("v=1&action=move_confirm&code=" + QUrl::toPercentEncoding(code) + "&owner=" + QUrl::toPercentEncoding(owner)
-		+ "&number=" + QUrl::toPercentEncoding(number), done);
+		+ "&number=" + QUrl::toPercentEncoding(number) + Inst(), done);
 }
 
 void ShopCodes::Release(const QString &owner, Done done)
 {
 	Post("v=1&action=release&owner=" + QUrl::toPercentEncoding(owner), done);
+}
+
+void ShopCodes::Proof(const QString &owner, Done done)
+{
+	Post("v=1&action=proof&owner=" + QUrl::toPercentEncoding(owner) + Inst(), done);
 }

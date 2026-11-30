@@ -625,6 +625,15 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 	config.own_supporter_key = connect_info.coplay_supporter_key.toStdString();
 	// Controller skins: the guests' are passed on only once checked with the project's content key
 	config.skin_public_key = skins::PublicKey().toStdString();
+	// A guest's skin bought shows with its ownership proof; before proofs are needed also without, and
+	// in a build that knows no proofs always as before
+	config.proof_public_key = supporter::ProofPublicKey().toStdString();
+	config.proofs_required_from = config.proof_public_key.empty() ? 0 : supporter::kProofsNeededFrom;
+	config.skin_id_of = [](const std::vector<uint8_t> &file) {
+		QJsonObject skin;
+		const QByteArray bytes(reinterpret_cast<const char *>(file.data()), static_cast<qsizetype>(file.size()));
+		return skins::ReadSkinFile(bytes, skins::PublicKey(), &skin).isEmpty() ? skin.value(QStringLiteral("id")).toString().toStdString() : std::string();
+	};
 	config.own_look.kind = static_cast<coplay::LookKind>(connect_info.coplay_look);
 	config.own_look.colour = connect_info.coplay_look_colour.toStdString();
 	config.own_look.colour_ds4 = connect_info.coplay_look_colour_ds4.toStdString();

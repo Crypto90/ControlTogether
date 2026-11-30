@@ -328,7 +328,7 @@ bool QmlSettings::isShopCode(const QString &text) const
 ShopCodes *QmlSettings::Shop()
 {
     if (!shop_codes)
-        shop_codes = new ShopCodes(this);
+        shop_codes = new ShopCodes(settings, this);
     return shop_codes;
 }
 

@@ -87,6 +87,19 @@ struct HostConfig
 	 * passed on, free colours still are. own_look is the host's own; for a skin, own_skin is its file.
 	 */
 	std::string skin_public_key;
+	/**
+	 * Ownership proofs (ownership.h, docs/controller-skins.md "Ownership"): the public key of the looks
+	 * server's proof key, base64url. A guest's skin is shown with a valid supporter key, or with a valid
+	 * proof of that skin which the guest's installation signed in its Hello. Empty: no proof is valid.
+	 */
+	std::string proof_public_key;
+	/**
+	 * From then on (Unix seconds) a guest's skin needs that; before it, a skin without one (from apps
+	 * before 0.9.8) is shown as well. 0: never needed (tests, the simulator).
+	 */
+	int64_t proofs_required_from = 0;
+	/** A skin file's id (the app reads it: skins::ReadSkinFile); "" when it cannot. Asked on the receiving thread. */
+	std::function<std::string(const std::vector<uint8_t> &file)> skin_id_of;
 	PlayerLook own_look;
 	std::vector<uint8_t> own_skin;
 	/** Turns: how long a player has to pick up before their turn passes on (Host::SetSkipAbsent()). */
@@ -579,6 +592,10 @@ class Host
 			/** The look its hello says; a skin counts once skin_ok (here completely, and the project's). */
 			PlayerLook look;
 			bool skin_ok = false;
+			/** Its skin's ownership proof and its installation's signature of its Hello (ownership.h). */
+			std::string ownership_proof;
+			std::array<uint8_t, 64> ownership_sig{};
+			std::array<uint8_t, 16> hello_nonce{};
 			std::vector<uint8_t> welcome_packet;
 			uint8_t media = 0;
 			bool silenced = false;
@@ -733,6 +750,8 @@ class Host
 		std::map<uint64_t, bool> control_choice;
 		bool locked = false;
 		/** Whether a supporter key is valid now, with the project's public key. */
+		/** Whether a guest's skin (this file) is theirs to show: a supporter, a valid proof of it, or before proofs are needed. */
+		bool SkinOwned(const Guest &g, const std::vector<uint8_t> &file, int64_t now) const;
 		bool SupporterValid(const std::string &key) const;
 		bool own_supporter = false;
 

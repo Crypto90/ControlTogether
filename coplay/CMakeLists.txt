@@ -40,6 +40,7 @@ add_library(coplay STATIC
 	include/coplay/stun.h
 	include/coplay/skin.h
 	include/coplay/supporter.h
+	include/coplay/ownership.h
 	include/coplay/video.h
 	include/coplay/web.h
 	src/blob.cpp
@@ -51,6 +52,7 @@ add_library(coplay STATIC
 	src/gamecomputer_server.cpp
 	src/skin.cpp
 	src/supporter.cpp
+	src/ownership.cpp
 	src/host.cpp
 	src/host_relay.cpp
 	src/invite.cpp

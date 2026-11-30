@@ -139,14 +139,19 @@ void QmlBackend::joinCoPlay(const QString &invite_text, const QString &name, boo
         config.supporter_key = settings->GetSupporterKey().trimmed().toStdString();
     // How our controller looks to everybody: a free colour, or a skin (the host checks its file)
     {
-        QString colour, colour_ds4, colour_xb;
+        QString colour, colour_ds4, colour_xb, proof;
         QByteArray skin;
-        const int look = LiveSkins::OwnLook(settings, &colour, &skin, &colour_ds4, &colour_xb);
+        const int look = LiveSkins::OwnLook(settings, &colour, &skin, &colour_ds4, &colour_xb, &proof);
         config.look.kind = static_cast<coplay::LookKind>(look);
         config.look.colour = colour.toStdString();
         config.look.colour_ds4 = colour_ds4.toStdString();
         config.look.colour_xb = colour_xb.toStdString();
         config.skin.assign(skin.constBegin(), skin.constEnd());
+        // A skin bought: its ownership proof, signed for the Hello with this installation's key
+        if (look == 2 && !proof.isEmpty()) {
+            config.ownership_proof = proof.toStdString();
+            config.has_installation_key = !supporter::InstallationKey(settings, &config.installation_key).isEmpty();
+        }
     }
 
     // A host without a forwarded port is met at the meeting point. The address in the

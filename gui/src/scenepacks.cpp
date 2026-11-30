@@ -899,4 +899,14 @@ bool Usable(const QVariantMap &look, const QStringList &redeemed, bool supporter
 	return supporter || !FromMembership(look, redeemed);
 }
 
+bool Usable(const QVariantMap &look, const QStringList &redeemed, bool supporter, const QStringList &proven, bool proofs_needed)
+{
+	if(supporter)
+		return true;
+	const QString id = look.value(QStringLiteral("id")).toString();
+	if(id.isEmpty() || look.value(QStringLiteral("licensee")).toString().isEmpty() || proven.contains(id))
+		return true;
+	return !proofs_needed && !FromMembership(look, redeemed);
+}
+
 } // namespace scenepacks

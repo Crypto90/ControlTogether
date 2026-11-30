@@ -723,6 +723,18 @@ int main(int argc, char **argv)
 			&& scenepacks::Usable(bought, none, false));
 		Check("no stamp (a file of one's own): usable without a key", !scenepacks::FromMembership(file, none) && scenepacks::Usable(file, none, false));
 		Check("the app's own: usable without a key", !scenepacks::FromMembership(QVariantMap(), none) && scenepacks::Usable(QVariantMap(), none, false));
+
+		// Ownership proofs (docs/controller-skins.md "Ownership"): before they are needed as above,
+		// then a look of the project's only with its proof (or a supporter key); one's own always
+		const QStringList proven = { "bought-look" };
+		Check("proofs not needed yet: as before", scenepacks::Usable(bought, none, false, none, false)
+			&& !scenepacks::Usable(member, none, false, none, false) && scenepacks::Usable(member, redeemed, false, none, false));
+		Check("proofs needed: a bought look with its proof works, without it not", scenepacks::Usable(bought, none, false, proven, true)
+			&& !scenepacks::Usable(bought, none, false, none, true) && !scenepacks::Usable(bought, redeemed, false, none, true));
+		Check("... the settings' list alone unlocks nothing any more", !scenepacks::Usable(member, redeemed, false, none, true));
+		Check("... a membership's look with a valid key, as before", scenepacks::Usable(member, none, true, none, true));
+		Check("... one's own file and the app's own always", scenepacks::Usable(file, none, false, none, true)
+			&& scenepacks::Usable(QVariantMap(), none, false, none, true));
 	}
 
 	// ---- the look of the week (weeklylook.h): what the app makes of the project's list

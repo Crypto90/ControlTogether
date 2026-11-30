@@ -21,6 +21,7 @@
 #include <coplay/socket.h>
 #include <coplay/stun.h>
 #include <coplay/supporter.h>
+#include <coplay/ownership.h>
 #include <coplay/video.h>
 #include <coplay/web.h>
 
@@ -2699,6 +2700,153 @@ TEST(net_skins_reach_everybody_once_the_host_has_checked_them)
 	CHECK(e.Connect() && f.Connect());
 	CHECK(WaitFor([&] { return look(e, "Finn").kind == LookKind::Colour; }, 3000));
 	CHECK(look(e, "Eve").kind == LookKind::None && look(f, "Eve").kind == LookKind::None);
+}
+
+TEST(ownership_proofs_are_the_servers_and_bound_to_an_installation)
+{
+	// The looks server's proof, made with PHP's sodium from a test seed (7 x 32) for an installation
+	// key of 9 x 32: the library reads it, and makes the very same text from the same seed
+	const std::string php_pub = "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw";
+	const std::string php_proof = "psrpt-o1.eyJ2IjoxLCJpbnN0IjoiQ1FrSkNRa0pDUWtKQ1FrSkNRa0pDUWtKQ1FrSkNRa0pDUWtKQ1FrSkNRayIsIml0ZW0iOiJza2luOndhbG51dCIsImlhdCI6MTcwMDAwMDAwMCwiZXhwIjoxNzMxNTM2MDAwfQ"
+		".voWQRjpJRremlWgPfCz2nqrr-TnPICwEsPxyzyMbkmr8HFmbZBIOxLPe1_yfqwSaUsdq83OeBeVgwfxWG19oBw";
+	OwnershipProof back;
+	CHECK(CheckOwnershipProof(php_proof, php_pub, 1710000000, &back) == OwnershipCheck::Valid);
+	CHECK(back.kind == "skin" && back.id == "walnut" && back.issued == 1700000000 && back.expires == 1731536000);
+	CHECK(back.installation == "CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk");
+	std::array<uint8_t, 32> seed;
+	seed.fill(7);
+	CHECK(IssueOwnershipProof(seed, back) == php_proof);
+	// Run out, another key, no key, anything changed
+	CHECK(CheckOwnershipProof(php_proof, php_pub, 1731536000) == OwnershipCheck::Expired);
+	InstallationPrivateKey other_priv;
+	InstallationPublicKey other_pub;
+	CHECK(GenerateInstallationKey(other_priv, other_pub));
+	CHECK(CheckOwnershipProof(php_proof, InstallationKeyToText(other_pub), 1710000000) == OwnershipCheck::BadSignature);
+	CHECK(CheckOwnershipProof(php_proof, "", 1710000000) == OwnershipCheck::NoPublicKey);
+	for(size_t at : { size_t(12), size_t(40), php_proof.size() - 3 })
+	{
+		std::string bad = php_proof;
+		bad[at] = bad[at] == 'A' ? 'B' : 'A';
+		CHECK(CheckOwnershipProof(bad, php_pub, 1710000000) != OwnershipCheck::Valid);
+	}
+	CHECK(CheckOwnershipProof("psrpt-s1.abc.def", php_pub, 1710000000) == OwnershipCheck::Malformed);
+	// A look's proof
+	OwnershipProof look = back;
+	look.kind = "look";
+	look.id = "neon-arcade";
+	OwnershipProof look_back;
+	CHECK(CheckOwnershipProof(IssueOwnershipProof(seed, look), php_pub, 1710000000, &look_back) == OwnershipCheck::Valid);
+	CHECK(look_back.kind == "look" && look_back.id == "neon-arcade");
+
+	// The installation signs its Hello: only its own key, only that Hello and that skin
+	InstallationPrivateKey inst_priv;
+	InstallationPublicKey inst_pub;
+	CHECK(GenerateInstallationKey(inst_priv, inst_pub));
+	InstallationPublicKey again;
+	CHECK(InstallationPublicFromPrivate(inst_priv, again) && again == inst_pub);
+	std::array<uint8_t, 16> nonce;
+	nonce.fill(3);
+	std::array<uint8_t, 8> skin_hash;
+	skin_hash.fill(5);
+	InstallationSignature sig;
+	CHECK(SignWithInstallation(inst_priv, OwnershipChallenge(nonce, skin_hash), sig));
+	const std::string inst_text = InstallationKeyToText(inst_pub);
+	CHECK(CheckInstallationSignature(inst_text, OwnershipChallenge(nonce, skin_hash), sig));
+	std::array<uint8_t, 16> other_nonce = nonce;
+	other_nonce[0] = 4;
+	CHECK(!CheckInstallationSignature(inst_text, OwnershipChallenge(other_nonce, skin_hash), sig));
+	std::array<uint8_t, 8> other_skin = skin_hash;
+	other_skin[7] = 6;
+	CHECK(!CheckInstallationSignature(inst_text, OwnershipChallenge(nonce, other_skin), sig));
+	CHECK(!CheckInstallationSignature(InstallationKeyToText(other_pub), OwnershipChallenge(nonce, skin_hash), sig));
+
+	// The proof and its signature in the Hello, after the look; older hosts stop before them
+	HelloPayload h;
+	h.guest_nonce = nonce;
+	h.name = "Ann";
+	h.look.kind = LookKind::Skin;
+	h.look.skin.hash = skin_hash;
+	h.look.skin.size = 3000;
+	h.ownership_proof = php_proof;
+	h.ownership_sig = sig;
+	std::vector<uint8_t> hb;
+	ByteWriter hw(hb);
+	WriteHello(hw, h);
+	ByteReader hr(hb.data(), hb.size());
+	HelloPayload hback;
+	CHECK(ReadHello(hr, hback) && hback.ownership_proof == php_proof && hback.ownership_sig == sig && hback.look.kind == LookKind::Skin);
+}
+
+TEST(net_a_skin_shows_only_with_its_proof_once_proofs_are_needed)
+{
+	SkinPrivateKey skin_priv;
+	SkinPublicKey skin_pub;
+	CHECK(GenerateSupporterKeyPair(skin_priv, skin_pub));
+	std::array<uint8_t, 32> server_seed;
+	InstallationPublicKey server_pub;
+	CHECK(GenerateInstallationKey(server_seed, server_pub));
+	InstallationPrivateKey ann_priv, cleo_priv;
+	InstallationPublicKey ann_pub, cleo_pub;
+	CHECK(GenerateInstallationKey(ann_priv, ann_pub) && GenerateInstallationKey(cleo_priv, cleo_pub));
+	const std::vector<uint8_t> walnut = TestSkinFile(skin_priv, 0x44);
+	const int64_t now = static_cast<int64_t>(std::time(nullptr));
+	OwnershipProof p;
+	p.installation = InstallationKeyToText(ann_pub);
+	p.kind = "skin";
+	p.id = "walnut";
+	p.issued = now - 10;
+	p.expires = now + 100000;
+	const std::string ann_proof = IssueOwnershipProof(server_seed, p);
+	auto guest = [&](const std::string &proof, const InstallationPrivateKey *key) {
+		return [&walnut, proof, key](ClientConfig &c) {
+			c.look.kind = LookKind::Skin;
+			c.skin = walnut;
+			c.ownership_proof = proof;
+			if(key)
+			{
+				c.installation_key = *key;
+				c.has_installation_key = true;
+			}
+		};
+	};
+	auto host_with = [&](int64_t required_from) {
+		return [&, required_from](HostConfig &c) {
+			c.skin_public_key = SupporterPublicKeyToText(skin_pub);
+			c.proof_public_key = InstallationKeyToText(server_pub);
+			c.proofs_required_from = required_from;
+			c.skin_id_of = [&walnut](const std::vector<uint8_t> &file) { return file == walnut ? std::string("walnut") : std::string(); };
+		};
+	};
+	auto look = [](TestGuest &g, const std::string &name) {
+		for(const Participant &part : g.LastState().participants)
+		{
+			if(part.name == name)
+				return part.look;
+		}
+		return PlayerLook();
+	};
+	{
+		// Proofs are needed already: Ann's own proof shows her skin; Ben has none, Cleo has Ann's
+		// copied into her installation: theirs do not show
+		TestHost h(4, {}, host_with(now - 1));
+		TestGuest ann(h.MakeInvite(), "Ann", kWantAll, 3000, {}, 0, 1500, guest(ann_proof, &ann_priv));
+		TestGuest ben(h.MakeInvite(), "Ben", kWantAll, 3000, {}, 0, 1500, guest("", nullptr));
+		TestGuest cleo(h.MakeInvite(), "Cleo", kWantAll, 3000, {}, 0, 1500, guest(ann_proof, &cleo_priv));
+		TestGuest dan(h.MakeInvite(), "Dan");
+		CHECK(ann.Connect() && ben.Connect() && cleo.Connect() && dan.Connect());
+		CHECK(WaitFor([&] { return look(dan, "Ann").kind == LookKind::Skin; }, 4000));
+		std::this_thread::sleep_for(std::chrono::milliseconds(300));
+		CHECK(look(dan, "Ben").kind == LookKind::None);
+		CHECK(look(dan, "Cleo").kind == LookKind::None);
+	}
+	{
+		// Before that day, a skin without a proof (an app before 0.9.8) still shows
+		TestHost h(4, {}, host_with(now + 100000));
+		TestGuest ben(h.MakeInvite(), "Ben", kWantAll, 3000, {}, 0, 1500, guest("", nullptr));
+		TestGuest dan(h.MakeInvite(), "Dan");
+		CHECK(ben.Connect() && dan.Connect());
+		CHECK(WaitFor([&] { return look(dan, "Ben").kind == LookKind::Skin; }, 4000));
+	}
 }
 
 TEST(net_host_decides_who_plays_and_who_may_pass_it_on)

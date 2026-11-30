@@ -153,6 +153,32 @@ none of CryptoPad's pictures (the free colours keep those, gui/res/overlay/NOTIC
 files is not part of the open-source licence (its `licence` says so); the format, the renderer and the
 code that reads them are.
 
+## Ownership
+
+Until 0.9.8 a skin counted as one's own by a list in the app's settings (`skins/owned`), and hosts
+only checked that a skin was the project's: a skin added to that list by hand, or by a changed build,
+showed. Since 0.9.8 the looks server signs what each installation owns, and hosts check it:
+
+- **The installation's own key**: an Ed25519 key pair the app makes once and keeps in its settings
+  (`ownership/installation`), never shown or sent; its public half goes with every redeem, choose and
+  move to the looks server, which binds it to the installation's owner token.
+- **Ownership proofs** (`coplay/include/coplay/ownership.h`, made by the server: [server/looks/README.md](../server/looks/README.md#ownership-proofs)):
+  one signed proof per skin and look bought, naming the installation's key, valid a year. They come
+  with every answer about codes and fresh a moment after the start and every 6 hours
+  (`LiveSkins::RefreshProofs`), and are kept (`ownership/proofs`). Checked offline by the public key
+  built into the app (`PSRPT_PROOF_PUBKEY`). A supporter key is its own proof, as before.
+- **In a session**, a guest showing a skin it bought sends the skin's proof in its Hello, and signs
+  that Hello and that skin with its installation key (`OwnershipChallenge`). The host shows the skin
+  only with a valid supporter key or such a proof (`Host::SkinOwned`): a proof copied into another
+  installation, or made up, does not count; nobody learns the key itself.
+- **In the app**, a skin or a look of the project's (a stamped pack) counts as one's own by its proof
+  (`LiveSkins::OwnsSkin`, `scenepacks::Usable`); looks of one's own (no stamp) always work.
+- **Until 2027-03-01** (`supporter::kProofsNeededFrom`) the old way still counts too: hosts show
+  skins from apps before 0.9.8 that send no proof, and the settings' lists still count, so that
+  nothing disappears before every app has proofs. A build without the proof key behaves as before.
+- What it does not stop: a code shared with others shares its proofs too (there are no accounts),
+  and a changed host shows its own guests whatever it likes (the host is trusted with what it shows).
+
 ## Servers
 
 `server/looks/psrpt_looks.php` lists the released skins (`?v=1`, `"skins"`), hands out a released skin's

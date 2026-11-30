@@ -644,6 +644,12 @@ void WriteHello(ByteWriter &w, const HelloPayload &h)
 	// The look after the key: hosts of 0.8.0 stop reading at the key
 	if(look)
 		WriteLook(w, h.look);
+	// Then the skin's ownership proof: hosts before 0.9.8 stop reading at the look
+	if(look && !h.ownership_proof.empty() && h.ownership_proof.size() <= 1024)
+	{
+		w.Str16(h.ownership_proof);
+		w.Bytes(h.ownership_sig.data(), h.ownership_sig.size());
+	}
 }
 
 bool ReadHello(ByteReader &r, HelloPayload &h)
@@ -674,6 +680,17 @@ bool ReadHello(ByteReader &r, HelloPayload &h)
 		PlayerLook look;
 		if(ReadLook(r, look))
 			h.look = look;
+	}
+	// Then the skin's ownership proof and its signature; a broken one counts as none
+	if(r.ok() && r.remaining() > 2)
+	{
+		std::string proof = r.Str16();
+		std::array<uint8_t, 64> sig{};
+		if(r.ok() && proof.size() <= 1024 && r.Bytes(sig.data(), sig.size()))
+		{
+			h.ownership_proof = std::move(proof);
+			h.ownership_sig = sig;
+		}
 	}
 	h.controller = ControllerKindFromWire(controller);
 	return true;

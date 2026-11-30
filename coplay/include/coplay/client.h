@@ -48,6 +48,13 @@ struct ClientConfig
 	 */
 	PlayerLook look;
 	std::vector<uint8_t> skin;
+	/**
+	 * With a skin: the proof that this installation bought it (ownership.h), and the installation's
+	 * own key, which signs the Hello for it. Without (a supporter key, or none yet): sent as before.
+	 */
+	std::string ownership_proof;
+	std::array<uint8_t, 32> installation_key{};
+	bool has_installation_key = false;
 	uint32_t connect_timeout_ms = 5000;
 	/** How long a guest waits for the host to let it in (JoinPolicy::Ask on the host). */
 	uint32_t admission_timeout_ms = 120000;

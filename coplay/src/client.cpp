@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include <coplay/client.h>
+#include <coplay/ownership.h>
 #include <coplay/skin.h>
 
 #include <algorithm>
@@ -130,6 +131,10 @@ bool Client::Connect(std::string *error)
 	{
 		hello.look.kind = LookKind::Skin;
 		hello.look.skin = own_skin;
+		// The proof that it is ours (ownership.h), signed for this Hello with the installation's key
+		if(!config.ownership_proof.empty() && config.has_installation_key
+			&& SignWithInstallation(config.installation_key, OwnershipChallenge(hello.guest_nonce, own_skin.hash), hello.ownership_sig))
+			hello.ownership_proof = config.ownership_proof;
 	}
 	std::vector<uint8_t> body;
 	ByteWriter w(body);

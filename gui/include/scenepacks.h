@@ -166,6 +166,12 @@ bool FromMembership(const QVariantMap &look, const QStringList &redeemed);
  * supporter key is set, any; supporter::Valid(), offline), every other one always.
  */
 bool Usable(const QVariantMap &look, const QStringList &redeemed, bool supporter);
+/**
+ * The same with ownership proofs (docs/controller-skins.md "Ownership"): a look of the project's (one
+ * with a licensee) also works with its proof (`proven`, the ids); once `proofs_needed`, only so or
+ * with a valid supporter key. One's own, installed from a file without a licensee, always works.
+ */
+bool Usable(const QVariantMap &look, const QStringList &redeemed, bool supporter, const QStringList &proven, bool proofs_needed);
 
 } // namespace scenepacks
 

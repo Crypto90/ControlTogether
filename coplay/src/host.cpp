@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include <coplay/host.h>
+#include <coplay/ownership.h>
 #include <coplay/skin.h>
 #include <coplay/supporter.h>
 
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <ctime>
 
 namespace coplay {
 
@@ -699,6 +701,9 @@ void Host::HandleHello(const uint8_t *data, size_t size, const PacketHeader &hea
 	g->avatar = hello.avatar;
 	g->look = hello.look;
 	g->skin_ok = false;
+	g->ownership_proof = hello.ownership_proof;
+	g->ownership_sig = hello.ownership_sig;
+	g->hello_nonce = hello.guest_nonce;
 	g->media = hello.media & kMediaOwnMask;
 	g->can_control = StartsInControl(hello.player_id);
 	g->key_mouse_allowed = key_mouse_for_newcomers;
@@ -829,9 +834,17 @@ void Host::ConfirmGuest(Guest &g, uint64_t now_ms, Deferred &d)
 	blobs.Want(g.avatar);
 	if(g.look.kind == LookKind::Skin)
 	{
-		// Another player may have brought the same skin already
+		// Another player may have brought the same skin already: then whether it is this one's
 		if(blobs.Has(g.look.skin))
-			g.skin_ok = true;
+		{
+			BlobData data = blobs.Get(g.look.skin.hash);
+			g.skin_ok = data && SkinOwned(g, *data, static_cast<int64_t>(std::time(nullptr)));
+			if(!g.skin_ok)
+			{
+				g.look = PlayerLook();
+				d.logs.push_back(g.name + "'s controller skin is not theirs (no proof that it was bought): it is not shown");
+			}
+		}
 		else if(config.skin_public_key.empty())
 			g.look = PlayerLook();
 		else
@@ -1278,19 +1291,23 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 			{
 				if(!blobs.OnChunk(chunk, r.cursor(), r.remaining()))
 					break;
-				// Complete: the others hear of it only if it is the project's
+				// Complete: the others hear of it only if it is the project's, and only of those whose it is
 				BlobData data = blobs.Get(chunk.hash);
 				const bool good = data && CheckSkinFile(*data, config.skin_public_key) == SkinCheck::Valid;
 				if(!good)
 					blobs.Forget(chunk.hash);
+				const int64_t now_s = static_cast<int64_t>(std::time(nullptr));
 				for(auto &entry : guests)
 				{
 					Guest &other = *entry.second;
 					if(other.look.kind == LookKind::Skin && other.look.skin.hash == chunk.hash)
 					{
-						other.skin_ok = good;
-						if(!good)
+						const bool owned = good && SkinOwned(other, *data, now_s);
+						other.skin_ok = owned;
+						if(!owned)
 							other.look = PlayerLook();
+						if(good && !owned)
+							d.logs.push_back(other.name + "'s controller skin is not theirs (no proof that it was bought): it is not shown");
 					}
 				}
 				if(!good)
@@ -3174,6 +3191,24 @@ void Host::SetGuestSystemButtons(bool allowed)
 	Fire(d);
 }
 
+bool Host::SkinOwned(const Guest &g, const std::vector<uint8_t> &file, int64_t now) const
+{
+	if(g.supporter)
+		return true;
+	// Before proofs are needed, also apps that send none (before 0.9.8)
+	const bool before = config.proofs_required_from == 0 || now < config.proofs_required_from;
+	if(g.ownership_proof.empty())
+		return before;
+	OwnershipProof proof;
+	if(CheckOwnershipProof(g.ownership_proof, config.proof_public_key, now, &proof) != OwnershipCheck::Valid || proof.kind != "skin")
+		return before;
+	// The proof is this guest's installation's, for this Hello and this skin
+	if(!CheckInstallationSignature(proof.installation, OwnershipChallenge(g.hello_nonce, g.look.skin.hash), g.ownership_sig))
+		return before;
+	const std::string id = config.skin_id_of ? config.skin_id_of(file) : std::string();
+	return (!id.empty() && id == proof.id) || before;
+}
+
 bool Host::SupporterValid(const std::string &key) const
 {
 	if(key.empty() || config.supporter_public_key.empty())
@@ -3745,6 +3780,9 @@ void Host::HandleGateHello(const Gate &gate, uint8_t version, const uint8_t *pay
 	g->avatar = hello.avatar;
 	g->look = hello.look;
 	g->skin_ok = false;
+	g->ownership_proof = hello.ownership_proof;
+	g->ownership_sig = hello.ownership_sig;
+	g->hello_nonce = hello.guest_nonce;
 	g->media = hello.media & kMediaOwnMask;
 	g->can_control = StartsInControl(hello.player_id);
 	g->key_mouse_allowed = key_mouse_for_newcomers;

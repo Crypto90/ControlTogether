@@ -271,6 +271,8 @@ class LiveScenes : public QObject
 		/** As CheckSupporter() last found them: a valid supporter key is set, the looks bought here. */
 		bool supporter_valid = false;
 		QStringList looks_redeemed;
+		/** The looks this installation has a valid ownership proof for (supporter::Proven()). */
+		QStringList looks_proven;
 		QTimer supporter_timer;
 		QQmlPropertyMap map;
 		QNetworkAccessManager *store_net = nullptr;

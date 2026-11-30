@@ -8,6 +8,7 @@
 #include <QStringList>
 #include <QVariantMap>
 
+#include <array>
 #include <functional>
 
 class QNetworkAccessManager;
@@ -61,6 +62,27 @@ QString OwnerToken(Settings *settings);
 /** A code from the e-mail of a Ko-fi order in its form XXXX-XXXX-XXXX-XXXX (any case, dashes or spaces typed), or "". */
 QString CodeIn(const QString &text);
 
+// ---- ownership proofs (coplay/ownership.h, docs/controller-skins.md "Ownership")
+
+/** The public half of the looks server's proof key (PSRPT_PROOF_PUBKEY), or "" in a build without it. */
+QString ProofPublicKey();
+/** From then on (Unix seconds, 2027-03-01 UTC) skins and looks bought count only with their proof. */
+constexpr qint64 kProofsNeededFrom = 1803859200;
+/** Whether they need it now: in a build with the proof key, from kProofsNeededFrom on. */
+bool ProofsNeeded();
+/**
+ * This installation's own key (an Ed25519 key pair made the first time and kept in the settings,
+ * "ownership/installation", never shown or sent): its public half as base64url; `seed` gets the
+ * private half, to sign a Hello with.
+ */
+QString InstallationKey(Settings *settings, std::array<uint8_t, 32> *seed = nullptr);
+/** Keeps the proofs the server gave out, all of them at once (it always sends every one there is). */
+void KeepProofs(Settings *settings, const QStringList &proofs);
+/** The kept proof that this installation owns this ("skin" or "look", id), valid now; "" for none. */
+QString ProofFor(Settings *settings, const QString &kind, const QString &id);
+/** The ids of what this installation has a valid proof for ("skin" or "look"). */
+QStringList Proven(Settings *settings, const QString &kind);
+
 } // namespace supporter
 
 /**
@@ -75,7 +97,11 @@ class ShopCodes : public QObject
 	Q_OBJECT
 
 	public:
-		explicit ShopCodes(QObject *parent = nullptr);
+		/**
+		 * With `settings`, every request names this installation's key (InstallationKey()) and the
+		 * ownership proofs an answer brings are kept (KeepProofs()).
+		 */
+		explicit ShopCodes(Settings *settings = nullptr, QObject *parent = nullptr);
 
 		struct Answer
 		{
@@ -102,6 +128,8 @@ class ShopCodes : public QObject
 			bool movable = false;
 			/** move_confirm said "wrong": the tries left. */
 			int left = -1;
+			/** The ownership proofs of everything this installation owns (redeem, choose, move_confirm, proof). */
+			QStringList proofs;
 		};
 		using Done = std::function<void(const Answer &)>;
 
@@ -117,10 +145,15 @@ class ShopCodes : public QObject
 		void MoveConfirm(const QString &code, const QString &owner, const QString &number, Done done);
 		/** This installation gives up its places on all its codes. */
 		void Release(const QString &owner, Done done);
+		/** Fresh ownership proofs of everything this installation owns (kept as with every answer). */
+		void Proof(const QString &owner, Done done);
 
 	private:
 		void Post(const QByteArray &body, Done done);
+		/** "&inst=<this installation's key>", or "" without settings. */
+		QByteArray Inst() const;
 		QNetworkAccessManager *net;
+		Settings *settings = nullptr;
 };
 
 /** Talks to the room links: one per user of them, answers on the thread it lives on. */

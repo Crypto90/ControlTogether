@@ -302,6 +302,7 @@ variable wins over the file, and the file over the constant.
 | `PSRPT_LOOKS_MOVES_PER_DAY` | 3 | Numbers for moving one code per day (UTC) |
 | `PSRPT_LOOKS_TEASE_BYTES` | 2048 | Only as the constant: the most a next look's tease may weigh |
 | `PSRPT_LOOKS_CHOOSE_PER_DAY` | 20 | Skins one code may choose with its credits per day (UTC) |
+| `PSRPT_LOOKS_PROOF_KEY` | (none) | The file with the secret proof key ("Ownership proofs" below), made with `php psrpt_looks.php proofkey <file>`; without it no proofs are given out |
 | `PSRPT_LOOKS_ORIGINS` | (none) | The page for web browsers, comma-separated origins (`https://play.controltogether.com, https://play.gamernova.net, https://crypto90.github.io`): it may ask for the list, a skin, redeem, choose and renew; everything else stays the app's |
 | `PSRPT_LOOKS_CORS` | (none) | `Access-Control-Allow-Origin` for those pages: `origin` sends the asking page's origin back, or a fixed value; leave it empty when a reverse proxy adds the header (two of them and browsers refuse the answer) |
 
@@ -311,12 +312,41 @@ Another file of the project's own can use its functions without answering a requ
 mail mark of the order's address, `$skins` skin ids and `$skin_credits` skins the buyer still chooses), to find the looks of an order (`psrpt_looks_list()`), to pay memberships
 (`psrpt_looks_member_pay()`) and to see the pool (`psrpt_looks_pool_state()`).
 
+## Ownership proofs
+
+Since 0.9.8 the server tells, signed, what an installation of the app owns, so that hosts in a session
+show a guest's skin only with proof that it was bought (docs/controller-skins.md, "Ownership"), and so
+that a skin or look added to an app's settings by hand stops counting. CryptoPad reads the same proofs.
+
+- **The proof key** signs proofs and nothing else: no supporter key, no skin file (those stay signed
+  offline by the project). Make it once, on the server, as the user who runs PHP:
+
+      php psrpt_looks.php proofkey /path/outside/the/web/root/proof.key
+
+  It writes the secret key into the file (readable only by that user, never printed) and prints the
+  public key. Set `PSRPT_LOOKS_PROOF_KEY` to the file, and build the apps with the public key
+  (`PSRPT_PROOF_PUBKEY` in CMakeLists.txt, and CryptoPad's). It refuses to overwrite a key: a new one
+  makes every proof given out so far worthless. Back the file up with the codes folder.
+- **A proof** is `psrpt-o1.<payload>.<signature>`, base64url, the payload
+  `{"v":1,"inst":"<installation key>","item":"skin:<id>"|"look:<id>","iat":<now>,"exp":<now + 365 days>}`
+  signed with Ed25519 (coplay/include/coplay/ownership.h reads it). One for each released skin and
+  each look of the installation's live codes; none for a membership (its supporter key is its proof).
+- **The installation key** is the app's own Ed25519 public key (`inst`, base64url of 32 bytes), sent
+  with redeem, choose, move_confirm and proof. The first one an owner token sends stays its own
+  (`owners/<owner>.inst`): a token passed on cannot get proofs for other installations.
+- Every answer to redeem, choose and move_confirm has `"proofs"` (every proof of the installation,
+  `[]` without a proof key or an installation key), and `action=proof owner=<token> inst=<key>` gives
+  them fresh: the app asks a moment after it starts and every 6 hours (at most
+  `PSRPT_LOOKS_PROOFS_PER_DAY`, 50, a day).
+
 ## Protocol
 
 ```
 GET  ?v=1                  {"v":1,"ok":true,"looks":[{"id","name","version","size","from","preview","kofi"}],
                             "next":{"from","hint","tease","skin":{"tease"}}} ("next", "tease" and "skin" only when there is one)
 GET  ?v=1&preview=<id>     image/jpeg
+POST v=1 action=proof owner=<token> inst=<installation key>
+                           {"ok":true,"proofs":["psrpt-o1.…"]}; 503 no_proofs (no proof key), 403 other_installation
 POST v=1 action=get id=<id> key=<supporter key>
 POST v=1 action=get id=<id> owner=<owner token>
                            the pack (application/octet-stream), or {"v":1,"ok":false,"error":"..."}

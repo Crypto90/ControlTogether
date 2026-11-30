@@ -197,6 +197,13 @@ const PSRPT_LOOKS_MOVES_PER_DAY = 3;
 const PSRPT_LOOKS_MOVE_TRIES = 5;
 /** Skins one code may choose with its credits per day (UTC). */
 const PSRPT_LOOKS_CHOOSE_PER_DAY = 20;
+/**
+ * Ownership proofs (docs/controller-skins.md, "Ownership"): how long one is valid. The app asks for
+ * fresh ones whenever it is online, so an app that stays offline keeps what was bought this long.
+ */
+const PSRPT_LOOKS_PROOF_DAYS = 365;
+/** How often an installation may ask for its proofs in a day (action=proof). */
+const PSRPT_LOOKS_PROOFS_PER_DAY = 50;
 /** Web pages that may ask for skins and redeem (the page for web browsers), comma-separated origins; empty: none. */
 const PSRPT_LOOKS_ORIGINS = '';
 /**
@@ -2031,12 +2038,37 @@ function psrpt_looks_cli(array $args): int
         fwrite(STDOUT, psrpt_looks_member_text($found[0], $found[1]));
         return 0;
     }
+    if ($command === 'proofkey' && count($args) === 2) {
+        // The key that signs ownership proofs, made here: its secret half into the file (never shown),
+        // its public half printed, for the apps (PSRPT_PROOF_PUBKEY) and PSRPT_LOOKS_PROOF_KEY to name the file
+        $file = (string) $args[1];
+        if (file_exists($file)) {
+            fwrite(STDERR, "$file exists already; a new key would make every proof given out so far worthless\n");
+            return 1;
+        }
+        if (!function_exists('sodium_crypto_sign_keypair')) {
+            fwrite(STDERR, "this PHP has no sodium\n");
+            return 1;
+        }
+        $pair = sodium_crypto_sign_keypair();
+        $handle = @fopen($file, 'x');
+        if ($handle === false || fwrite($handle, psrpt_looks_b64url(sodium_crypto_sign_secretkey($pair)) . "\n") === false) {
+            fwrite(STDERR, "$file cannot be written\n");
+            return 1;
+        }
+        fclose($handle);
+        @chmod($file, 0600);
+        fwrite(STDOUT, 'public key (PSRPT_PROOF_PUBKEY): ' . psrpt_looks_b64url(sodium_crypto_sign_publickey($pair)) . "\n"
+            . "now set PSRPT_LOOKS_PROOF_KEY to $file\n");
+        return 0;
+    }
     fwrite(STDERR, "usage: php psrpt_looks.php issue <order> <look id> [<look id> ...]\n"
         . "       php psrpt_looks.php find <o-... | order>\n"
         . "       php psrpt_looks.php mail <order | code> <e-mail address of the order>\n"
         . "       php psrpt_looks.php pool [skip <n>]\n"
         . "       php psrpt_looks.php member <supporter id>\n"
-        . "       php psrpt_looks.php revoke <supporter id>\n");
+        . "       php psrpt_looks.php revoke <supporter id>\n"
+        . "       php psrpt_looks.php proofkey <file for the secret key>\n");
     return 2;
 }
 
@@ -2055,7 +2087,8 @@ function psrpt_looks_redeemed(string $codes, string $owner, string $code_hash, a
     // Only skins that are out: a code for a look's skin says nothing of it before the look's day
     [$skins, $credits] = psrpt_looks_code_skins($record);
     $skins = array_values(array_filter($skins, fn ($s) => isset($skins_released[$s])));
-    psrpt_looks_answer(200, ['ok' => true, 'looks' => $looks, 'skins' => $skins, 'skin_credits' => $credits]
+    psrpt_looks_answer(200, ['ok' => true, 'looks' => $looks, 'skins' => $skins, 'skin_credits' => $credits,
+        'proofs' => psrpt_looks_proofs($codes, $owner, $_POST['inst'] ?? null, $skins_released, time())]
         + ($member !== '' ? psrpt_looks_member_key($codes, $member, $owner, true, time()) : []));
 }
 
@@ -2065,6 +2098,112 @@ function psrpt_looks_code_holds(string $codes, array $record): array
     $looks = is_array($record['looks'] ?? null) ? array_values(array_filter($record['looks'], fn ($l) => psrpt_looks_id($l) !== null)) : [];
     $member = is_string($record['member'] ?? null) && psrpt_looks_member_file($codes, $record['member']) !== null ? $record['member'] : '';
     return [$looks, $member];
+}
+
+// ------------------------------------------------------------------ ownership proofs
+
+/**
+ * The key that signs ownership proofs: the file PSRPT_LOOKS_PROOF_KEY names, which holds the 64-byte
+ * secret key of sodium's crypto_sign as base64url (made on the server with "php psrpt_looks.php
+ * proofkey <file>"; its public half is built into the apps). It signs proofs and nothing else: no
+ * supporter key, no skin file. null without one: then no proofs are given out.
+ */
+function psrpt_looks_proof_secret(): ?string
+{
+    $file = psrpt_looks_setting('PSRPT_LOOKS_PROOF_KEY', '');
+    if ($file === '' || !function_exists('sodium_crypto_sign_detached')) {
+        return null;
+    }
+    $raw = psrpt_looks_b64(trim((string) @file_get_contents($file))); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - the server's own setting, never the caller's text
+    return $raw !== null && strlen($raw) === SODIUM_CRYPTO_SIGN_SECRETKEYBYTES ? $raw : null;
+}
+
+function psrpt_looks_b64url(string $raw): string
+{
+    return rtrim(strtr(base64_encode($raw), '+/', '-_'), '=');
+}
+
+/** An installation's public key as the app sends it (base64url of 32 bytes); null otherwise. */
+function psrpt_looks_inst($text): ?string
+{
+    if (!is_string($text) || strlen($text) !== 43) {
+        return null;
+    }
+    $raw = psrpt_looks_b64($text);
+    return $raw !== null && strlen($raw) === 32 ? $text : null;
+}
+
+/**
+ * Whether proofs for this owner token may name this installation key: the first one it sent stays
+ * its own (owners/<owner>.inst), so that a token passed on cannot sign up other installations.
+ */
+function psrpt_looks_inst_bind(string $codes, string $owner, string $inst): bool
+{
+    $dir = $codes . DIRECTORY_SEPARATOR . 'owners';
+    if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
+        return false;
+    }
+    $file = $dir . DIRECTORY_SEPARATOR . $owner . '.inst';
+    $kept = trim((string) @file_get_contents($file)); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - the codes folder and a sha256 hash of the token, never the caller's text
+    if ($kept === '') {
+        $handle = @fopen($file, 'x'); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - as above
+        if ($handle === false) {
+            // Another request was first: what it kept counts
+            return hash_equals(trim((string) @file_get_contents($file)), $inst); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - as above
+        }
+        $ok = fwrite($handle, $inst) === strlen($inst);
+        fclose($handle);
+        return $ok;
+    }
+    return hash_equals($kept, $inst);
+}
+
+/** What an installation owns now: the looks and the released skins of its live codes. @return array{0: list<string>, 1: list<string>} */
+function psrpt_looks_owned(string $codes, string $owner, array $skins_released): array
+{
+    $looks = [];
+    $skins = [];
+    foreach (psrpt_looks_index($codes, $owner) as $code_hash) {
+        $record = json_decode((string) @file_get_contents($codes . DIRECTORY_SEPARATOR . $code_hash . '.json'), true); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - 64 hex digits (psrpt_looks_index()), in the codes folder
+        if (!is_array($record) || !psrpt_looks_live($record) || !in_array($owner, is_array($record['owners'] ?? null) ? $record['owners'] : [], true)) {
+            continue;
+        }
+        foreach (psrpt_looks_code_holds($codes, $record)[0] as $look) {
+            $looks[$look] = $look;
+        }
+        foreach (psrpt_looks_code_skins($record)[0] as $skin) {
+            if (isset($skins_released[$skin])) {
+                $skins[$skin] = $skin;
+            }
+        }
+    }
+    return [array_values($looks), array_values($skins)];
+}
+
+/**
+ * One signed proof for each skin and look the installation owns: "psrpt-o1.<payload>.<signature>",
+ * the payload {"v":1,"inst":"<its key>","item":"skin:<id>"|"look:<id>","iat":<now>,"exp":<until>}
+ * (coplay's ownership.h checks it, offline, by the public key built into the apps). None without a
+ * proof key, without an installation key, or for a token whose installation key is another.
+ *
+ * @return list<string>
+ */
+function psrpt_looks_proofs(string $codes, string $owner, $inst_text, array $skins_released, int $now): array
+{
+    $secret = psrpt_looks_proof_secret();
+    $inst = psrpt_looks_inst($inst_text);
+    if ($secret === null || $inst === null || !psrpt_looks_inst_bind($codes, $owner, $inst)) {
+        return [];
+    }
+    [$looks, $skins] = psrpt_looks_owned($codes, $owner, $skins_released);
+    $items = array_merge(array_map(fn ($s) => 'skin:' . $s, $skins), array_map(fn ($l) => 'look:' . $l, $looks));
+    $until = $now + PSRPT_LOOKS_PROOF_DAYS * 86400;
+    $proofs = [];
+    foreach ($items as $item) {
+        $payload = '{"v":1,"inst":"' . $inst . '","item":"' . $item . '","iat":' . $now . ',"exp":' . $until . '}';
+        $proofs[] = 'psrpt-o1.' . psrpt_looks_b64url($payload) . '.' . psrpt_looks_b64url(sodium_crypto_sign_detached($payload, $secret));
+    }
+    return $proofs;
 }
 
 // ------------------------------------------------------------------ the request
@@ -2422,6 +2561,27 @@ if ($action === 'move_confirm') {
         }
     }
     psrpt_looks_redeemed($codes, $owner, $code_hash, $looks, $member, $record, $skins_released);
+}
+
+if ($action === 'proof') {
+    // Fresh ownership proofs for what this installation owns: the app asks whenever it is online
+    $owner = psrpt_looks_owner($_POST['owner'] ?? null);
+    if ($owner === null) {
+        psrpt_looks_answer(400, ['ok' => false, 'error' => 'the app sent no token of its own; update the app']);
+    }
+    if (psrpt_looks_inst($_POST['inst'] ?? null) === null) {
+        psrpt_looks_answer(400, ['ok' => false, 'error' => 'the app sent no installation key; update the app']);
+    }
+    if (psrpt_looks_proof_secret() === null) {
+        psrpt_looks_answer(503, ['ok' => false, 'code' => 'no_proofs', 'error' => 'this server gives out no proofs']);
+    }
+    if (!psrpt_looks_limit($codes, 'proof:' . $owner, PSRPT_LOOKS_PROOFS_PER_DAY, time())) {
+        psrpt_looks_answer(429, ['ok' => false, 'code' => 'rate_limited', 'error' => 'enough proofs for today; try again tomorrow']);
+    }
+    if (!psrpt_looks_inst_bind($codes, $owner, (string) $_POST['inst'])) {
+        psrpt_looks_answer(403, ['ok' => false, 'code' => 'other_installation', 'error' => 'this token belongs to another installation']);
+    }
+    psrpt_looks_answer(200, ['ok' => true, 'proofs' => psrpt_looks_proofs($codes, $owner, $_POST['inst'], $skins_released, time())]);
 }
 
 if ($action !== 'get') {

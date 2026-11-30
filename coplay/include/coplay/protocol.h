@@ -930,6 +930,14 @@ struct HelloPayload
 	 * and checked by the host before the others hear of it.
 	 */
 	PlayerLook look;
+	/**
+	 * From 0.9.8, with a skin: the ownership proof of that skin (ownership.h), and the signature of
+	 * OwnershipChallenge(guest_nonce, the skin's hash) with the installation's own key, which proves
+	 * that the proof is this installation's. After the look; empty for none (a supporter key, a free
+	 * colour, or an older app).
+	 */
+	std::string ownership_proof;
+	std::array<uint8_t, 64> ownership_sig{};
 };
 
 enum HelloAbilities : uint8_t
