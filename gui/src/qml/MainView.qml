@@ -1554,18 +1554,18 @@ Pane {
                                             visible: !delegate.psn && !delegate.isGameComputer
                                             dot: true
                                             tone: delegate.on ? "good" : (delegate.resting ? "wait" : "neutral")
-                                            // A game computer not found that said how it wakes: asleep (as far as the app can tell)
-                                            text: delegate.on ? qsTr("On") : (delegate.resting ? (delegate.isGameComputer ? qsTr("Asleep") : qsTr("Rest mode"))
-                                                                                                : (modelData.state || qsTr("Unknown")))
+                                            text: delegate.on ? qsTr("On") : (delegate.resting ? qsTr("Rest mode") : (modelData.state || qsTr("Unknown")))
                                         }
 
-                                        // A game computer: ready, another app plays on it, or not found now
+                                        // A game computer: ready, another app plays on it, or not found now (asleep, where it
+                                        // said how it wakes: Wake up & play)
                                         C.Badge {
                                             visible: delegate.isGameComputer
                                             dot: true
-                                            tone: delegate.on ? "good" : (delegate.busy ? "wait" : "neutral")
+                                            tone: delegate.on ? "good" : ((delegate.busy || delegate.resting) ? "wait" : "neutral")
                                             text: delegate.on ? qsTr("Ready")
                                                   : delegate.busy ? (modelData.busyWith ? qsTr("%1 plays").arg(modelData.busyWith) : qsTr("In use"))
+                                                  : delegate.resting ? qsTr("Asleep")
                                                   : qsTr("Not found")
                                         }
 
