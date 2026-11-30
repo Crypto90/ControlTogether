@@ -84,5 +84,9 @@ The host puts it on the shared thing:
 
 The protocol, the permission and the switch-over in the library tests
 (`net_remote_desktop_only_for_the_guest_allowed`, `gc_session_remote_desktop`), the page's part in
-`test/web/desktop.test.mjs`. **Not tried yet on real computers:** the injection on Windows, Linux
-and macOS, the system shortcuts on each, and a friend in a browser.
+`test/web/desktop.test.mjs`. The page against `coplay-sim host … --desktop` (which gives every guest
+the computer and prints what arrives, putting nothing in) in Chrome on one machine: the switch, the
+pointer's place over a fitted picture (the middle is 32768,32768, outside the picture it stays at
+the edge), clicks, the wheel, held Shift and Command, ⌘O letting go, and switching off letting go.
+**Not tried yet on real computers:** the injection on Windows, Linux and macOS, the system
+shortcuts on each, and the app as the friend.

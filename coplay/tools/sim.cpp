@@ -88,6 +88,8 @@ static void Usage()
 		"      --chat              the host writes in the chat now and then; prints what others write\n"
 		"      --guests-may-sleep  a guest that leaves may ask for the console to be put to sleep;\n"
 		"                          the host then stops, as a real one would with its console asleep\n"
+		"      --desktop           every guest may control this computer (remote desktop); what they\n"
+		"                          do is printed, nothing is put in\n"
 		"      --cam A.jpg,B.jpg   the host has a webcam: these pictures in turn, 8 per second\n"
 		"      --no-streams        the host asks to be left out of the others' live streams\n"
 		"      --talk              no game, as the app's \"Just talk\": no picture, no sound\n"
@@ -199,6 +201,7 @@ struct Options
 	bool music_in_streams = false;
 	bool chat = false;
 	bool guests_may_sleep = false;
+	bool desktop = false;
 	bool no_streams = false;
 	bool talk = false;
 	std::string room_title, rooms, lang = "en", game = "Simulator", policy = "open", title_id, cover, preview, face, supporter;
@@ -263,6 +266,7 @@ static bool ParseOptions(int argc, char **argv, Options &o)
 		else if(a == "--music-in-streams") o.music = o.music_in_streams = true;
 		else if(a == "--chat") o.chat = true;
 		else if(a == "--guests-may-sleep") o.guests_may_sleep = true;
+		else if(a == "--desktop") o.desktop = true;
 		else if(a == "--no-streams") o.no_streams = true;
 		else if(a == "--talk") o.talk = true;
 		else if(a == "--public") { if(!value(o.room_title)) return false; }
@@ -647,6 +651,23 @@ static int RunHost(const Options &o)
 	cb.on_smaller_keyframe_needed = [&] { smaller_key = true; };
 	cb.on_input_changed = [&] { input_changed = true; };
 	cb.on_guests_changed = [&] { guests_changed = true; };
+	// Remote desktop (--desktop): what the guests allowed to control this computer do, as they do it
+	cb.on_key_mouse = [&](const KeyMouseUpdate &u) {
+		if(!u.desktop)
+			return;
+		std::lock_guard<std::mutex> lock(print_mutex);
+		if(u.gone)
+		{
+			std::printf("[desktop] #%u lets go of everything\n", u.slot);
+			std::fflush(stdout);
+			return;
+		}
+		std::printf("[desktop] #%u pointer %u,%u buttons %u wheel %d,%d keys", u.slot, u.state.x, u.state.y, u.state.buttons, u.wheel_y, u.wheel_x);
+		for(uint8_t k : u.state.keys)
+			std::printf(" %02x", k);
+		std::printf("\n");
+		std::fflush(stdout);
+	};
 	// What the guests say and show, counted per player
 	std::atomic<uint32_t> voice_frames[kMaxGuests + 1];
 	std::atomic<uint32_t> cam_frames[kMaxGuests + 1];
@@ -1327,6 +1348,10 @@ static int RunHost(const Options &o)
 		if(guests_changed.exchange(false))
 		{
 			auto guests = host.Guests();
+			// --desktop: every guest may control this computer (nothing is put in; it is printed)
+			for(auto &g : guests)
+				if(o.desktop && !g.desktop)
+					host.SetGuestDesktop(g.slot, true);
 			std::lock_guard<std::mutex> lock(print_mutex);
 			std::printf("[host] %zu guest(s):", guests.size());
 			for(auto &g : guests)
