@@ -685,6 +685,11 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 		const QString who = QString::fromStdString(name);
 		QMetaObject::invokeMethod(this, [this, who] { emit CoPlayWakeRequested(who); }, Qt::QueuedConnection);
 	};
+	// A friend presses a control of our music, where we let them
+	callbacks.on_music_control = [this](uint8_t, const std::string &name, const coplay::MusicControl &control) {
+		const QString who = QString::fromStdString(name);
+		QMetaObject::invokeMethod(this, [this, who, control] { CoPlayOnMusicControl(who, control); }, Qt::QueuedConnection);
+	};
 	// A friend switches the game computer between Game Mode and Desktop Mode, where the host lets them
 	callbacks.on_mode_switch_requested = [this](uint8_t, const std::string &name, uint8_t mode) {
 		const QString who = QString::fromStdString(name);
@@ -4322,6 +4327,7 @@ void StreamSession::CoPlayUpdateMusicNow()
 		now.album = t.album.toStdString();
 		now.index = static_cast<uint16_t>(std::min(files->Current() + 1, 65535));
 		now.count = static_cast<uint16_t>(std::min(static_cast<int>(files->Tracks().size()), 65535));
+		now.guests_control = coplay->settings && coplay->settings->GetCoPlayGuestsControlMusic();
 		cover = files->RoomCover();
 	}
 	coplay->host->SetMusicNow(now, std::vector<uint8_t>(cover.constBegin(), cover.constEnd()));
@@ -4398,8 +4404,14 @@ void StreamSession::coplayMusicPlay(int index)
 
 void StreamSession::coplayMusicToggle()
 {
-	if(!coplay || !coplay->host)
+	if(!coplay)
 		return;
+	if(!coplay->host)
+	{
+		if(coplay->client && coplay->music_now.guests_control)
+			coplay->client->SendMusicControl(coplay->music_now.playing ? coplay::kMusicPause : coplay::kMusicPlay, coplay->music_now.track);
+		return;
+	}
 	CoPlayMakeMusicFiles();
 	if(coplay->music_files_on && coplay->music_files->Playing())
 	{
@@ -4412,20 +4424,80 @@ void StreamSession::coplayMusicToggle()
 
 void StreamSession::coplayMusicNext()
 {
-	if(coplay && coplay->music_files)
+	if(!coplay)
+		return;
+	// A friend: the host does it, where it lets us
+	if(!coplay->host)
+	{
+		if(coplay->client && coplay->music_now.guests_control)
+			coplay->client->SendMusicControl(coplay::kMusicNext, coplay->music_now.track);
+		return;
+	}
+	if(coplay->music_files)
 		coplay->music_files->Next();
 }
 
 void StreamSession::coplayMusicPrevious()
 {
-	if(coplay && coplay->music_files)
+	if(!coplay)
+		return;
+	if(!coplay->host)
+	{
+		if(coplay->client && coplay->music_now.guests_control)
+			coplay->client->SendMusicControl(coplay::kMusicPrevious, coplay->music_now.track);
+		return;
+	}
+	if(coplay->music_files)
 		coplay->music_files->Previous();
 }
 
 void StreamSession::coplayMusicSeek(double ms)
 {
-	if(coplay && coplay->music_files)
+	if(!coplay)
+		return;
+	if(!coplay->host)
+	{
+		if(coplay->client && coplay->music_now.guests_control)
+			coplay->client->SendMusicControl(coplay::kMusicSeek, coplay->music_now.track, static_cast<uint32_t>(std::max(0.0, ms)));
+		return;
+	}
+	if(coplay->music_files)
 		coplay->music_files->Seek(static_cast<qint64>(ms));
+}
+
+void StreamSession::CoPlayOnMusicControl(const QString &who, const coplay::MusicControl &control)
+{
+	RoomMusicFiles *files = coplay ? coplay->music_files.get() : nullptr;
+	if(!files || !coplay->music_files_on || !coplay->settings || !coplay->settings->GetCoPlayGuestsControlMusic())
+		return;
+	// Pressed on a track that is not the one any more (somebody was quicker): nothing
+	const bool on_this = control.track == files->TrackNumber();
+	switch(control.action)
+	{
+		case coplay::kMusicPlay:
+			files->SetPlaying(true);
+			break;
+		case coplay::kMusicPause:
+			files->SetPlaying(false);
+			break;
+		case coplay::kMusicNext:
+			if(on_this)
+				files->Next();
+			break;
+		case coplay::kMusicPrevious:
+			if(on_this)
+				files->Previous();
+			break;
+		case coplay::kMusicSeek:
+			if(on_this)
+				files->Seek(control.position_ms);
+			break;
+		default:
+			return;
+	}
+	CHIAKI_LOGI(GetChiakiLog(), "Room music: %s pressed %s", qPrintable(who),
+		control.action == coplay::kMusicPlay ? "play" : control.action == coplay::kMusicPause ? "pause"
+		: control.action == coplay::kMusicNext ? "next" : control.action == coplay::kMusicPrevious ? "previous" : "seek");
 }
 
 void StreamSession::coplayMusicRemove(int index)
@@ -4500,6 +4572,7 @@ QVariantMap StreamSession::GetCoPlayMusicNow() const
 			m[QStringLiteral("durationMs")] = static_cast<double>(t.duration_ms);
 			m[QStringLiteral("index")] = files->Current() + 1;
 			m[QStringLiteral("count")] = static_cast<int>(files->Tracks().size());
+			m[QStringLiteral("guestsControl")] = coplay->settings && coplay->settings->GetCoPlayGuestsControlMusic();
 		}
 		return m;
 	}
@@ -4518,6 +4591,7 @@ QVariantMap StreamSession::GetCoPlayMusicNow() const
 	m[QStringLiteral("durationMs")] = static_cast<double>(n.duration_ms);
 	m[QStringLiteral("index")] = static_cast<int>(n.index);
 	m[QStringLiteral("count")] = static_cast<int>(n.count);
+	m[QStringLiteral("guestsControl")] = n.guests_control;
 	return m;
 }
 

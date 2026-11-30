@@ -11,6 +11,7 @@ BackendBase {
     id: chiaki
     readonly property url people: Qt.resolvedUrl("../../../../data/people/")
     readonly property url rooms: Qt.resolvedUrl("../../../../data/rooms/")
+    readonly property url covers: Qt.resolvedUrl("../../../../data/covers/")
 
     settings: SettingsBase {
         coplayName: "Alex"
@@ -136,6 +137,28 @@ BackendBase {
     hudInline: true
     readonly property var demoSession: SessionBase {
         connected: true
+        // The host plays its own music to the room (the music player's pictures: data/covers)
+        coplayMusicShared: true
+        coplayMusicFiles: true
+        coplayMusicTitle: "Nightdrive"
+        coplayMusicNow: ({ kind: 2, playing: true, title: "Nightdrive", artist: "Neon Harbor", album: "Late Signals",
+            cover: chiaki.covers + "late-signals.png", positionMs: 84000, at: chiaki.now, durationMs: 243000, index: 3, count: 12 })
+        coplayMusicCurrent: 2
+        coplayMusicRepeat: 1
+        coplayMusicTracks: [
+            { title: "Harbor Lights", artist: "Neon Harbor", album: "Late Signals", durationMs: 212000, cover: chiaki.covers + "late-signals.png" },
+            { title: "Static Bloom", artist: "Neon Harbor", album: "Late Signals", durationMs: 198000, cover: chiaki.covers + "late-signals.png" },
+            { title: "Nightdrive", artist: "Neon Harbor", album: "Late Signals", durationMs: 243000, cover: chiaki.covers + "late-signals.png" },
+            { title: "Afterglow Avenue", artist: "Neon Harbor", album: "Late Signals", durationMs: 227000, cover: chiaki.covers + "late-signals.png" },
+            { title: "Velvet Static", artist: "Mira Vale", album: "Velvet Static", durationMs: 254000, cover: chiaki.covers + "velvet-static.png" },
+            { title: "Low Tide Choir", artist: "Mira Vale", album: "Velvet Static", durationMs: 189000, cover: chiaki.covers + "velvet-static.png" },
+            { title: "Polar Bloom", artist: "Aurel North", album: "Polar Bloom", durationMs: 301000, cover: chiaki.covers + "polar-bloom.png" },
+            { title: "Glass Meridian", artist: "Aurel North", album: "Polar Bloom", durationMs: 266000, cover: chiaki.covers + "polar-bloom.png" },
+            { title: "Somewhere Warm", artist: "Aurel North", album: "Polar Bloom", durationMs: 241000, cover: chiaki.covers + "polar-bloom.png" },
+            { title: "Northern Static", artist: "Aurel North", album: "Polar Bloom", durationMs: 205000, cover: chiaki.covers + "polar-bloom.png" },
+            { title: "Last Train Home", artist: "Neon Harbor", album: "Late Signals", durationMs: 233000, cover: chiaki.covers + "late-signals.png" },
+            { title: "Untitled demo 4", artist: "", album: "", durationMs: 96000, cover: "" }
+        ]
         ps5: true
         coplayActive: true
         coplayHosting: true

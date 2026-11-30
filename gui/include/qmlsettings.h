@@ -245,6 +245,8 @@ class QmlSettings : public QObject
     /** Friends may switch a SteamOS game computer between Game Mode and Desktop Mode (off at first). */
     Q_PROPERTY(bool coplayGuestsSwitchModes READ coplayGuestsSwitchModes WRITE setCoplayGuestsSwitchModes NOTIFY coplayChanged)
     Q_PROPERTY(bool coplayMusicInStreams READ coplayMusicInStreams WRITE setCoplayMusicInStreams NOTIFY coplayChanged)
+    /** Hosting: the others may play, pause, skip and seek our own music (off at first). */
+    Q_PROPERTY(bool coplayGuestsControlMusic READ coplayGuestsControlMusic WRITE setCoplayGuestsControlMusic NOTIFY coplayChanged)
     Q_PROPERTY(QString coplayCameraDevice READ coplayCameraDevice WRITE setCoplayCameraDevice NOTIFY coplayChanged)
     Q_PROPERTY(int coplayCameraQuality READ coplayCameraQuality WRITE setCoplayCameraQuality NOTIFY coplayChanged)
     Q_PROPERTY(bool coplayCameraOnStart READ coplayCameraOnStart WRITE setCoplayCameraOnStart NOTIFY coplayChanged)
@@ -992,6 +994,8 @@ public:
     void setCoplayGuestsSwitchModes(bool on);
     bool coplayMusicInStreams() const;
     void setCoplayMusicInStreams(bool on);
+    bool coplayGuestsControlMusic() const;
+    void setCoplayGuestsControlMusic(bool on);
     QString coplayCameraDevice() const;
     void setCoplayCameraDevice(const QString &device);
     int coplayCameraQuality() const;

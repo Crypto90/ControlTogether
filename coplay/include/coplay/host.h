@@ -12,6 +12,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 #include "blob.h"
@@ -242,6 +243,8 @@ struct HostCallbacks
 	 * StreamInfo::gc_mode_for_guests lets guests do it.
 	 */
 	std::function<void(uint8_t slot, const std::string &name, uint8_t mode)> on_mode_switch_requested;
+	/** A guest presses a control of the room's music, where MusicNow::guests_control lets guests; once per press. */
+	std::function<void(uint8_t slot, const std::string &name, const MusicControl &control)> on_music_control;
 	/** Somebody knocked, or stopped waiting; see Host::Pending(). */
 	std::function<void()> on_pending_changed;
 	/**
@@ -510,6 +513,9 @@ class Host
 		{
 			uint32_t conn_id = 0;
 			uint8_t slot = 0;
+			/** The last of its presses of the room's music's controls acted on (MusicControl::seq). */
+			uint32_t music_control_seq = 0;
+			bool music_control_any = false;
 			Address addr;
 			std::string name;
 			HandshakeNonce guest_nonce{};
@@ -633,6 +639,8 @@ class Host
 			bool wake_requested = false;
 			uint8_t wake_slot = 0;
 			uint8_t mode_switch = 0; // a guest's ModeSwitchUp: the GcMode asked for
+			// Guests' presses of the room's music's controls: slot, name, what
+			std::vector<std::tuple<uint8_t, std::string, MusicControl>> music_controls;
 			uint8_t mode_switch_slot = 0;
 			std::string mode_switch_name;
 			std::string wake_name;

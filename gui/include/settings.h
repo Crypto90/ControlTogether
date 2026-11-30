@@ -540,6 +540,9 @@ class Settings : public QObject
 		void SetCoPlayMusicShuffle(bool on)		{ settings.setValue("coplay/music_shuffle", on); }
 		int GetCoPlayMusicRepeat() const		{ return settings.value("coplay/music_repeat", 1).toInt(); }
 		void SetCoPlayMusicRepeat(int mode)		{ settings.setValue("coplay/music_repeat", mode); }
+		/** The others may play, pause, skip and seek the host's own music; off at first. */
+		bool GetCoPlayGuestsControlMusic() const	{ return settings.value("coplay/guests_control_music", false).toBool(); }
+		void SetCoPlayGuestsControlMusic(bool on)	{ settings.setValue("coplay/guests_control_music", on); }
 		bool GetCoPlayMusicInStreams() const	{ return settings.value("coplay/music_in_streams", false).toBool(); }
 		void SetCoPlayMusicInStreams(bool on)	{ settings.setValue("coplay/music_in_streams", on); }
 		/** Name of the webcam; empty = the system's default camera. */

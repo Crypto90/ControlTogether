@@ -193,6 +193,11 @@ enum class PacketType : uint8_t
 
 	Nack = 0x30,            // guest -> host
 	KeyframeRequest = 0x31, // guest -> host
+	/**
+	 * guest -> host, from 0.9.8: a guest presses a control of the room's music (MusicControl),
+	 * where the host lets guests (MusicNow::guests_control). Older hosts ignore it.
+	 */
+	MusicControlUp = 0x32,
 
 	Bye = 0x40,             // both directions
 	BlobRequest = 0x41,     // both directions
@@ -1139,12 +1144,15 @@ struct MusicNow
 	/** Where in the host's list the track is (from 1), and how many there are; 0 where not known. */
 	uint16_t index = 0;
 	uint16_t count = 0;
+	/** The host lets the others play, pause, skip and seek (MusicControl); off at first. */
+	bool guests_control = false;
 
 	bool operator==(const MusicNow &o) const
 	{
 		return kind == o.kind && playing == o.playing && track == o.track && position_ms == o.position_ms
 			&& duration_ms == o.duration_ms && title == o.title && artist == o.artist && album == o.album
-			&& cover.hash == o.cover.hash && cover.size == o.cover.size && index == o.index && count == o.count;
+			&& cover.hash == o.cover.hash && cover.size == o.cover.size && index == o.index && count == o.count
+			&& guests_control == o.guests_control;
 	}
 	bool operator!=(const MusicNow &o) const { return !(*this == o); }
 };
@@ -1154,6 +1162,32 @@ constexpr size_t kMusicCoverMax = kMaxAvatarSize;
 
 void WriteMusicNow(ByteWriter &w, const MusicNow &m);
 bool ReadMusicNow(ByteReader &r, MusicNow &m);
+
+/** What a guest presses (MusicControl::action). */
+enum MusicAction : uint8_t
+{
+	kMusicPlay = 1,
+	kMusicPause = 2,
+	kMusicNext = 3,
+	kMusicPrevious = 4,
+	kMusicSeek = 5,
+};
+
+/**
+ * A guest presses a control of the room's music (PacketType::MusicControlUp). Sent a few times;
+ * the host acts on each `seq` once. Next, Previous and Seek name the track they were pressed on
+ * (MusicNow::track): two guests who press Next at once skip one track, not two.
+ */
+struct MusicControl
+{
+	uint32_t seq = 0;
+	uint8_t action = 0;
+	uint32_t track = 0;
+	uint32_t position_ms = 0;
+};
+
+void WriteMusicControl(ByteWriter &w, const MusicControl &c);
+bool ReadMusicControl(ByteReader &r, MusicControl &c);
 
 /**
  * One piece of a webcam picture. Pictures do not depend on each other, so a

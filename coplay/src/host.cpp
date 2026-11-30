@@ -324,6 +324,11 @@ void Host::Fire(Deferred &d)
 		callbacks.on_wake_requested(d.wake_slot, d.wake_name);
 	if(d.mode_switch && callbacks.on_mode_switch_requested)
 		callbacks.on_mode_switch_requested(d.mode_switch_slot, d.mode_switch_name, d.mode_switch);
+	if(callbacks.on_music_control)
+	{
+		for(const auto &press : d.music_controls)
+			callbacks.on_music_control(std::get<0>(press), std::get<1>(press), std::get<2>(press));
+	}
 	if(d.chat_marks_changed && callbacks.on_chat_marks)
 		callbacks.on_chat_marks();
 	if(callbacks.on_guest_behind)
@@ -883,6 +888,18 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 				d.mode_switch_slot = g.slot;
 				d.mode_switch_name = g.name;
 			}
+			break;
+		}
+		case PacketType::MusicControlUp: {
+			// Only where the host lets guests, and each press once (it comes a few times)
+			MusicControl c;
+			if(!ReadMusicControl(r, c) || !g.confirmed || !music_now.guests_control || music_now.kind != kMusicFiles)
+				break;
+			if(g.music_control_any && c.seq == g.music_control_seq)
+				break;
+			g.music_control_any = true;
+			g.music_control_seq = c.seq;
+			d.music_controls.emplace_back(g.slot, g.name, c);
 			break;
 		}
 		case PacketType::WakeUp: {

@@ -935,6 +935,24 @@ void WriteMusicNow(ByteWriter &w, const MusicNow &m)
 	WriteBlobRef(w, m.cover);
 	w.U16(m.index);
 	w.U16(m.count);
+	w.U8(m.guests_control ? 1 : 0);
+}
+
+void WriteMusicControl(ByteWriter &w, const MusicControl &c)
+{
+	w.U32(c.seq);
+	w.U8(c.action);
+	w.U32(c.track);
+	w.U32(c.position_ms);
+}
+
+bool ReadMusicControl(ByteReader &r, MusicControl &c)
+{
+	c.seq = r.U32();
+	c.action = r.U8();
+	c.track = r.U32();
+	c.position_ms = r.U32();
+	return r.ok() && c.action >= kMusicPlay && c.action <= kMusicSeek;
 }
 
 bool ReadMusicNow(ByteReader &r, MusicNow &m)
@@ -951,6 +969,7 @@ bool ReadMusicNow(ByteReader &r, MusicNow &m)
 		return false;
 	m.index = r.U16();
 	m.count = r.U16();
+	m.guests_control = r.ok() && r.remaining() > 0 && (r.U8() & 1) != 0;
 	if(!r.ok() || m.title.size() > kMusicTextMax || m.artist.size() > kMusicTextMax || m.album.size() > kMusicTextMax)
 		return false;
 	// What a newer host adds after this is read by apps that know it

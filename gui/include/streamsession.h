@@ -72,7 +72,7 @@ class PcPortal;
 class VirtualPads;
 namespace coplay { class GameComputerClient; struct GcStatus; struct PadState; }
 namespace coplay { class Client; class Host; struct ClientConfig; enum class DisconnectReason; struct ChatMessage; struct ChatEmbed; struct BlobRef; struct ChatMarks; }
-namespace coplay { struct HostConfig; struct HostCallbacks; struct ClientCallbacks; }
+namespace coplay { struct HostConfig; struct HostCallbacks; struct ClientCallbacks; struct MusicControl; }
 struct CoPlayState;
 struct CoPlayChatState;
 struct CoPlayRejoin;
@@ -866,6 +866,8 @@ class StreamSession : public QObject
 		void CoPlayUseMusicFiles();
 		/** Hosting: tells the room what plays now (coplay::MusicNow) and plays our own files here too. */
 		void CoPlayUpdateMusicNow();
+		/** Hosting: a friend pressed a control of our music, where we let them. */
+		void CoPlayOnMusicControl(const QString &who, const coplay::MusicControl &control);
 		int CoPlayOwnSlot() const;
 		void SendControllerState(ChiakiControllerState *state);
 		static bool CoPlayVideoSampleCb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool frame_recovered, void *user);

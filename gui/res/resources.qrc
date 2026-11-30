@@ -114,6 +114,10 @@
     <file alias="ui/layers.svg">ui/layers.svg</file>
     <file alias="ui/leave.svg">ui/leave.svg</file>
     <file alias="ui/hash.svg">ui/hash.svg</file>
+    <file alias="ui/skip-back.svg">ui/skip-back.svg</file>
+    <file alias="ui/shuffle.svg">ui/shuffle.svg</file>
+    <file alias="ui/repeat.svg">ui/repeat.svg</file>
+    <file alias="ui/repeat-one.svg">ui/repeat-one.svg</file>
     <file alias="ui/link.svg">ui/link.svg</file>
     <file alias="ui/lock.svg">ui/lock.svg</file>
     <file alias="ui/mic.svg">ui/mic.svg</file>

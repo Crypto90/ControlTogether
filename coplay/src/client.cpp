@@ -440,6 +440,23 @@ void Client::RequestModeSwitch(uint8_t mode)
 		Send(PacketType::ModeSwitchUp, payload);
 }
 
+void Client::SendMusicControl(uint8_t action, uint32_t track, uint32_t position_ms)
+{
+	if(!connected || lost)
+		return;
+	MusicControl c;
+	c.seq = ++music_control_seq;
+	c.action = action;
+	c.track = track;
+	c.position_ms = position_ms;
+	std::vector<uint8_t> payload;
+	ByteWriter w(payload);
+	WriteMusicControl(w, c);
+	// The host acts on it once, whichever arrives first
+	for(int i = 0; i < 3; i++)
+		Send(PacketType::MusicControlUp, payload);
+}
+
 void Client::SetKeyMouse(const KeyMouseState &state)
 {
 	if(!connected || lost)

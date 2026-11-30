@@ -1,0 +1,59 @@
+<!doctype html>
+<!-- Made-up album covers for the music player's pictures (render.sh renders each at 640x640:
+     covers.html#late-signals and so on). Shapes and gradients only, no fonts that could be anybody's. -->
+<html><head><meta charset="utf-8"><style>
+html,body{margin:0;width:640px;height:640px;overflow:hidden;background:#000}
+svg{display:block}
+.c{display:none}
+</style></head><body>
+<svg class="c" id="late-signals" width="640" height="640" viewBox="0 0 640 640">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1a0b3a"/><stop offset=".55" stop-color="#6a1f7a"/><stop offset="1" stop-color="#ff5c8a"/></linearGradient>
+    <linearGradient id="sun" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe27a"/><stop offset="1" stop-color="#ff4f9a"/></linearGradient>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#22093f"/><stop offset="1" stop-color="#0a0418"/></linearGradient>
+    <clipPath id="sunclip"><rect x="0" y="0" width="640" height="372"/></clipPath>
+    <clipPath id="disc"><circle cx="320" cy="360" r="150"/></clipPath>
+  </defs>
+  <rect width="640" height="640" fill="url(#sky)"/>
+  <g fill="#fff" opacity=".7"><circle cx="90" cy="80" r="1.6"/><circle cx="510" cy="60" r="1.2"/><circle cx="420" cy="130" r="1.8"/><circle cx="160" cy="170" r="1.1"/><circle cx="560" cy="200" r="1.4"/><circle cx="60" cy="230" r="1"/></g>
+  <g clip-path="url(#sunclip)"><circle cx="320" cy="360" r="150" fill="url(#sun)"/>
+    <g fill="#5a1a72" clip-path="url(#disc)"><rect x="150" y="296" width="340" height="7"/><rect x="150" y="318" width="340" height="10"/><rect x="150" y="342" width="340" height="14"/></g></g>
+  <rect y="372" width="640" height="268" fill="url(#ground)"/>
+  <g stroke="#ff4fd8" stroke-width="2" opacity=".75" fill="none">
+    <path d="M0 400H640M0 432H640M0 474H640M0 528H640M0 598H640"/>
+    <path d="M320 372V640M320 372L60 640M320 372L-200 640M320 372L580 640M320 372L840 640M320 372L190 640M320 372L450 640"/>
+  </g>
+  <path d="M0 372 L110 300 L170 340 L250 270 L320 372Z" fill="#14062c" opacity=".9"/>
+  <path d="M640 372 L540 290 L470 340 L410 310 L320 372Z" fill="#14062c" opacity=".9"/>
+</svg>
+<svg class="c" id="velvet-static" width="640" height="640" viewBox="0 0 640 640">
+  <defs>
+    <radialGradient id="vs" cx=".3" cy=".25" r=".9"><stop offset="0" stop-color="#b18cff"/><stop offset=".5" stop-color="#5b2bd6"/><stop offset="1" stop-color="#12082e"/></radialGradient>
+  </defs>
+  <rect width="640" height="640" fill="url(#vs)"/>
+  <g fill="none" stroke="#fff" stroke-linecap="round">
+    <path d="M-20 420 C 120 330, 220 520, 340 420 S 560 320, 660 410" stroke-width="10" opacity=".9"/>
+    <path d="M-20 452 C 120 362, 220 552, 340 452 S 560 352, 660 442" stroke-width="6" opacity=".55"/>
+    <path d="M-20 480 C 120 390, 220 580, 340 480 S 560 380, 660 470" stroke-width="3" opacity=".35"/>
+    <path d="M-20 505 C 120 415, 220 605, 340 505 S 560 405, 660 495" stroke-width="2" opacity=".2"/>
+  </g>
+  <circle cx="470" cy="190" r="70" fill="#f0469b" opacity=".85"/>
+  <circle cx="470" cy="190" r="70" fill="none" stroke="#ffd1ea" stroke-width="2" opacity=".6"/>
+</svg>
+<svg class="c" id="polar-bloom" width="640" height="640" viewBox="0 0 640 640">
+  <defs>
+    <linearGradient id="pb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#042a3a"/><stop offset="1" stop-color="#0b6f7f"/></linearGradient>
+    <radialGradient id="petal" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#e8fdff"/><stop offset="1" stop-color="#00f2ff" stop-opacity=".2"/></radialGradient>
+  </defs>
+  <rect width="640" height="640" fill="url(#pb)"/>
+  <g transform="translate(320 320)" fill="url(#petal)" opacity=".85">
+    <ellipse rx="60" ry="190" transform="rotate(0)"/><ellipse rx="60" ry="190" transform="rotate(30)"/><ellipse rx="60" ry="190" transform="rotate(60)"/>
+    <ellipse rx="60" ry="190" transform="rotate(90)"/><ellipse rx="60" ry="190" transform="rotate(120)"/><ellipse rx="60" ry="190" transform="rotate(150)"/>
+  </g>
+  <circle cx="320" cy="320" r="38" fill="#fff6c9"/>
+</svg>
+<script>
+const id = (location.hash || '#late-signals').slice(1);
+document.getElementById(id).style.display = 'block';
+</script>
+</body></html>

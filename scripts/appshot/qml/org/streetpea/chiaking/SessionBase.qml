@@ -66,6 +66,12 @@ QtObject {
     property bool coplayMusicShared: false
     property string coplayMusicTitle: ""
     property string coplayMusicUnsupported: ""
+    property var coplayMusicNow: ({})
+    property var coplayMusicTracks: []
+    property int coplayMusicCurrent: 0
+    property bool coplayMusicShuffle: false
+    property int coplayMusicRepeat: 0
+    property bool coplayMusicFiles: false
     property bool coplayCameraOn: false
     property bool coplayCameraSupported: false
     property var coplayTalking: ({})
@@ -108,6 +114,19 @@ QtObject {
     function coplayMusicPrograms() { return []; }
     function coplayShareMusic() { return undefined; }
     function coplayStopMusic() { return undefined; }
+    function coplayMusicChooseFiles() { return undefined; }
+    function coplayMusicChooseFolder() { return undefined; }
+    function coplayMusicAdd() { return undefined; }
+    function coplayMusicPlay() { return undefined; }
+    function coplayMusicToggle() { return undefined; }
+    function coplayMusicNext() { return undefined; }
+    function coplayMusicPrevious() { return undefined; }
+    function coplayMusicSeek() { return undefined; }
+    function coplayMusicRemove() { return undefined; }
+    function coplayMusicMove() { return undefined; }
+    function coplayMusicClear() { return undefined; }
+    function coplayMusicSetShuffle() { return undefined; }
+    function coplayMusicSetRepeat() { return undefined; }
     function coplaySetSilenced() { return undefined; }
     function coplayPadStates() { return ({}); }
     function coplayOwnPlayer() { return ({}); }

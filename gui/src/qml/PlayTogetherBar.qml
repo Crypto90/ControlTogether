@@ -20,6 +20,8 @@ Rectangle {
     signal chatRequested()
     /** Friends: the friends panel beside the picture (StreamFriendsWindow.qml). */
     signal friendsRequested()
+    /** The host's music player beside the picture (StreamMusicWindow.qml). */
+    signal musicRequested()
     /** Voice & webcam: its settings page in front of the game (StreamSettingsWindow.qml). */
     signal voiceSettingsRequested()
 
@@ -812,6 +814,24 @@ Rectangle {
                     }
                 }
 
+                // What the room's music is now: the same card for everybody, with the controls for
+                // the host (and for the others where the host lets them)
+                C.NowPlaying {
+                    id: nowPlaying
+                    Layout.fillWidth: true
+                    Layout.topMargin: 2
+                    readonly property var music: panel.active ? (panel.session.coplayMusicNow || ({})) : ({})
+                    visible: panel.active && (music.kind || 0) > 0
+                    now: music
+                    host: panel.hosting
+                    controls: panel.hosting || !!music.guestsControl
+                    onToggleRequested: panel.session.coplayMusicToggle()
+                    onNextRequested: panel.session.coplayMusicNext()
+                    onPreviousRequested: panel.session.coplayMusicPrevious()
+                    onSeekRequested: (ms) => panel.session.coplayMusicSeek(ms)
+                    onPlayerRequested: panel.musicRequested()
+                }
+
                 // The room code: twelve digits a friend can type instead of the invite
                 RowLayout {
                     Layout.fillWidth: true
@@ -1531,6 +1551,17 @@ Rectangle {
         font.pixelSize: 14
         background: MenuGround {}
 
+        // The music player: files from this computer
+        MenuEntry {
+            iconName: "folder"
+            chosen: panel.active && panel.session.coplayMusicFiles
+            text: qsTr("Your own music…")
+            detail: qsTr("Music files from this computer, played to the room")
+            onTriggered: panel.musicRequested()
+        }
+
+        MenuLine {}
+
         MenuEntry {
             visible: musicMenu.unsupported.length > 0
             enabled: false
@@ -1556,10 +1587,10 @@ Rectangle {
                 iconName: "music"
                 text: name.length > 0 ? name : modelData.title
                 detail: name.length > 0 && modelData.title !== name ? modelData.title : ""
-                chosen: panel.active && panel.session.coplayMusicShared && panel.session.coplayMusicTitle === text
+                chosen: panel.active && panel.session.coplayMusicShared && !panel.session.coplayMusicFiles && panel.session.coplayMusicTitle === text
                 onTriggered: panel.session.coplayShareMusic(modelData)
             }
-            onObjectAdded: (index, object) => musicMenu.insertItem(index + 2, object)
+            onObjectAdded: (index, object) => musicMenu.insertItem(index + 4, object)
             onObjectRemoved: (index, object) => musicMenu.removeItem(object)
         }
 
@@ -1572,6 +1603,15 @@ Rectangle {
             detail: chosen ? qsTr("On: yours and the players' streams carry it")
                            : qsTr("Off: most music may not be streamed")
             onTriggered: Chiaki.settings.coplayMusicInStreams = !Chiaki.settings.coplayMusicInStreams
+        }
+
+        MenuEntry {
+            iconName: "people"
+            chosen: Chiaki.settings.coplayGuestsControlMusic
+            text: qsTr("Guests control the music")
+            detail: chosen ? qsTr("On: friends play, pause and skip your music too")
+                           : qsTr("Off: only you play, pause and skip it")
+            onTriggered: Chiaki.settings.coplayGuestsControlMusic = !Chiaki.settings.coplayGuestsControlMusic
         }
 
         MenuEntry {

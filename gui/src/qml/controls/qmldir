@@ -16,6 +16,9 @@ Icon 1.0 Icon.qml
 IconButton 1.0 IconButton.qml
 InviteRow 1.0 InviteRow.qml
 RoomCodeDigits 1.0 RoomCodeDigits.qml
+CoverArt 1.0 CoverArt.qml
+MusicBars 1.0 MusicBars.qml
+NowPlaying 1.0 NowPlaying.qml
 RoomCodeRow 1.0 RoomCodeRow.qml
 Keycap 1.0 Keycap.qml
 Menu 1.0 Menu.qml

@@ -1616,6 +1616,19 @@ void QmlSettings::setCoplayMusicInStreams(bool on)
     emit coplayMusicChanged();
 }
 
+bool QmlSettings::coplayGuestsControlMusic() const
+{
+    return settings->GetCoPlayGuestsControlMusic();
+}
+
+void QmlSettings::setCoplayGuestsControlMusic(bool on)
+{
+    settings->SetCoPlayGuestsControlMusic(on);
+    emit coplayChanged();
+    // A session that runs tells the room at once
+    emit coplayMusicChanged();
+}
+
 QString QmlSettings::coplayCameraDevice() const
 {
     return settings->GetCoPlayCameraDevice();

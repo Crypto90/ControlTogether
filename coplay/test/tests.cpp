@@ -1528,6 +1528,7 @@ struct TestHost
 	std::vector<KeyMouseUpdate> key_mouse;
 	std::atomic<int> wake_requests{0};
 	std::atomic<int> mode_switches{0};
+	std::vector<std::pair<std::string, MusicControl>> music_controls;
 	std::atomic<int> last_mode_switch{0};
 	std::vector<std::pair<uint8_t, std::vector<uint8_t>>> cams;  // slot, picture
 	std::vector<ChatMessage> chats;
@@ -1579,6 +1580,10 @@ struct TestHost
 		cb.on_mode_switch_requested = [this](uint8_t, const std::string &, uint8_t mode) {
 			last_mode_switch = mode;
 			mode_switches++;
+		};
+		cb.on_music_control = [this](uint8_t, const std::string &name, const MusicControl &c) {
+			std::lock_guard<std::mutex> lock(mutex);
+			music_controls.emplace_back(name, c);
 		};
 		cb.on_key_mouse = [this](const KeyMouseUpdate &u) {
 			std::lock_guard<std::mutex> lock(mutex);
@@ -3389,6 +3394,38 @@ TEST(net_music_now_to_every_guest_with_its_cover)
 	m.position_ms = 4000;
 	h.host->SetMusicNow(m, cover);
 	CHECK(WaitFor([&] { return !last(listens).playing && last(listens).position_ms == 4000; }, 2000));
+	// Guests press the controls only where the host lets them: off, nothing reaches it
+	listens.client->SendMusicControl(kMusicNext, got.track);
+	SleepMs(300);
+	{
+		std::lock_guard<std::mutex> lock(h.mutex);
+		CHECK(h.music_controls.empty());
+	}
+	m.guests_control = true;
+	m.playing = true;
+	h.host->SetMusicNow(m, cover);
+	CHECK(WaitFor([&] { return last(listens).guests_control; }, 2000));
+	// On: each press once, although it comes three times; another press is another
+	listens.client->SendMusicControl(kMusicPause, m.track);
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(h.mutex);
+		return h.music_controls.size() == 1;
+	}, 2000));
+	SleepMs(200);
+	game_only.client->SendMusicControl(kMusicSeek, m.track, 90000);
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(h.mutex);
+		return h.music_controls.size() == 2;
+	}, 2000));
+	SleepMs(200);
+	{
+		std::lock_guard<std::mutex> lock(h.mutex);
+		CHECK(h.music_controls.size() == 2);
+		CHECK(h.music_controls[0].first == "Listens" && h.music_controls[0].second.action == kMusicPause);
+		CHECK(h.music_controls[1].first == "GameOnly" && h.music_controls[1].second.action == kMusicSeek
+			&& h.music_controls[1].second.position_ms == 90000 && h.music_controls[1].second.track == m.track);
+	}
+
 	// Stopped
 	MusicNow none;
 	h.host->SetMusicNow(none, {});
