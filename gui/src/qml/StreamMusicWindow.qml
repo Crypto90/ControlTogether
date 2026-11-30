@@ -23,7 +23,8 @@ Window {
     readonly property var now: session ? (session.coplayMusicNow || ({})) : ({})
     readonly property var tracks: session ? (session.coplayMusicTracks || []) : []
     readonly property int current: session ? session.coplayMusicCurrent : -1
-    readonly property bool files: !!now && now.kind === 2
+    // What plays is ours (not a friend's): the big part shows it, else our list's chosen one
+    readonly property bool files: !!now && now.kind === 2 && !!now.mine
     readonly property bool playing: files && !!now.playing
     readonly property var shown: files ? now : (current >= 0 && current < tracks.length ? tracks[current] : null)
 
@@ -64,7 +65,7 @@ Window {
     height: Math.max(420, view.height - 80)
     x: view.streamGlobalX + view.width - width - 20
     y: view.streamGlobalY + 40
-    visible: open && !!Chiaki.session && Chiaki.session.coplayHosting
+    visible: open && !!Chiaki.session && Chiaki.session.coplayMusicMayPlay
 
     onVisibleChanged: hold(visible)
     onOpenChanged: {
@@ -179,7 +180,8 @@ Window {
                     }
                     Text {
                         Layout.fillWidth: true
-                        text: qsTr("Played to everybody in the room")
+                        text: win.session && win.session.coplayHosting ? qsTr("Played to everybody in the room")
+                                                                         : qsTr("Played to everybody: the last who starts plays")
                         elide: Text.ElideRight
                         font.pixelSize: 12
                         color: C.Theme.textSoft
@@ -659,8 +661,9 @@ Window {
             Text {
                 Layout.fillWidth: true
                 visible: win.tracks.length > 0
-                text: Chiaki.settings.coplayGuestsControlMusic ? qsTr("Your friends can play, pause and skip too.")
-                                                              : qsTr("Only you play, pause and skip it. Music… in the room lets friends do it too.")
+                text: !(win.session && win.session.coplayHosting) ? qsTr("While yours plays, only you play, pause and skip it. The host can take over.")
+                    : Chiaki.settings.coplayGuestsControlMusic ? qsTr("Your friends can play, pause and skip too.")
+                    : qsTr("Only you play, pause and skip it. Music… in the room lets friends do it too.")
                 wrapMode: Text.WordWrap
                 font.pixelSize: 11
                 color: C.Theme.textDim

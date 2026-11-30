@@ -4,7 +4,6 @@
 #include "sounddecoder.h"
 
 #include <QBuffer>
-#include <QCollator>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QDirIterator>
@@ -95,6 +94,43 @@ QString NameOf(const QString &path)
 	return name.simplified();
 }
 
+/** "2 Song" < "10 Song" < "b": runs of digits as numbers, the rest without case. */
+bool NaturalLess(const QString &a, const QString &b)
+{
+	qsizetype i = 0, j = 0;
+	while(i < a.size() && j < b.size())
+	{
+		if(a[i].isDigit() && b[j].isDigit())
+		{
+			qsizetype ie = i, je = j;
+			while(ie < a.size() && a[ie].isDigit())
+				ie++;
+			while(je < b.size() && b[je].isDigit())
+				je++;
+			// Without leading zeros, the longer number is the larger
+			QStringView na = QStringView(a).mid(i, ie - i), nb = QStringView(b).mid(j, je - j);
+			while(na.size() > 1 && na.front() == QLatin1Char('0'))
+				na = na.mid(1);
+			while(nb.size() > 1 && nb.front() == QLatin1Char('0'))
+				nb = nb.mid(1);
+			if(na.size() != nb.size())
+				return na.size() < nb.size();
+			const int c = na.compare(nb);
+			if(c != 0)
+				return c < 0;
+			i = ie;
+			j = je;
+			continue;
+		}
+		const QChar ca = a[i].toCaseFolded(), cb = b[j].toCaseFolded();
+		if(ca != cb)
+			return ca < cb;
+		i++;
+		j++;
+	}
+	return a.size() - i < b.size() - j;
+}
+
 } // namespace
 
 // ------------------------------------------------------------------ the list
@@ -122,15 +158,13 @@ QStringList RoomMusicFiles::FilesIn(const QString &folder)
 	QDirIterator it(folder, patterns, QDir::Files | QDir::Readable, QDirIterator::Subdirectories | QDirIterator::FollowSymlinks);
 	while(it.hasNext() && files.size() < kMaxTracks)
 		files.append(it.next());
-	// "2 Song" before "10 Song": numbers as numbers, folder by folder
-	QCollator collator;
-	collator.setNumericMode(true);
-	collator.setCaseSensitivity(Qt::CaseInsensitive);
-	std::sort(files.begin(), files.end(), [&collator](const QString &a, const QString &b) {
+	// "2 Song" before "10 Song": numbers as numbers, folder by folder (QCollator's numeric mode
+	// needs ICU, which not every Qt has)
+	std::sort(files.begin(), files.end(), [](const QString &a, const QString &b) {
 		const QString da = QFileInfo(a).path(), db = QFileInfo(b).path();
 		if(da != db)
-			return collator.compare(da, db) < 0;
-		return collator.compare(QFileInfo(a).fileName(), QFileInfo(b).fileName()) < 0;
+			return NaturalLess(da, db);
+		return NaturalLess(QFileInfo(a).fileName(), QFileInfo(b).fileName());
 	});
 	return files;
 }

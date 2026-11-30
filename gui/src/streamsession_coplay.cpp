@@ -263,6 +263,15 @@ struct CoPlayState
 	bool music_files_on = false;
 	/** Hosting: our own files are heard here too, through music_player as the guests hear them. */
 	std::atomic<bool> music_files_here{false};
+	// As a guest playing our own music to the room: the host has said it is ours (a later "somebody
+	// else's" then means another took over)
+	bool own_dj_confirmed = false;
+	// Hosting: a friend's music plays to the room (its slot and name), and the music plays here
+	uint8_t dj_slot = 0;
+	QString dj_name;
+	std::atomic<bool> dj_here{false};
+	// As a guest: our own music goes to the host (where it lets us), again every two seconds
+	QTimer *music_up_timer = nullptr;
 	// As a guest: what the host says plays (coplay::MusicNow), when that was, and its cover's name
 	coplay::MusicNow music_now;
 	qint64 music_now_at = 0;
@@ -684,6 +693,39 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 	callbacks.on_wake_requested = [this](uint8_t, const std::string &name) {
 		const QString who = QString::fromStdString(name);
 		QMetaObject::invokeMethod(this, [this, who] { emit CoPlayWakeRequested(who); }, Qt::QueuedConnection);
+	};
+	// A friend plays music of their own to the room, where we let them: ours stops, theirs is heard here
+	callbacks.on_dj_changed = [this](uint8_t slot, const std::string &name) {
+		const QString who = QString::fromStdString(name);
+		QMetaObject::invokeMethod(this, [this, slot, who] { CoPlayOnDjChanged(slot, who); }, Qt::QueuedConnection);
+	};
+	callbacks.on_dj_now = [this](const coplay::MusicNow &now) {
+		// Its cover, from the host's store once it is here
+		QString cover;
+		if(now.cover.Valid() && coplay && coplay->host)
+		{
+			cover = QStringLiteral("room-") + QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(now.cover.hash.data()),
+				static_cast<qsizetype>(now.cover.hash.size())).toHex());
+			if(!MusicCoverProvider::Has(cover))
+			{
+				const coplay::BlobData data = coplay->host->Avatar(now.cover.hash);
+				QImage image;
+				if(data && image.loadFromData(data->data(), static_cast<int>(data->size())))
+					MusicCoverProvider::Set(cover, image);
+			}
+		}
+		QMetaObject::invokeMethod(this, [this, now, cover] {
+			if(!coplay)
+				return;
+			coplay->music_now = now;
+			coplay->music_now_at = QDateTime::currentMSecsSinceEpoch();
+			coplay->music_now_cover = cover;
+			emit CoPlayMusicChanged();
+		}, Qt::QueuedConnection);
+	};
+	callbacks.on_dj_music = [this](const uint8_t *data, size_t size) {
+		if(coplay->dj_here)
+			coplay->music_player->Push(data, size);
 	};
 	// A friend presses a control of our music, where we let them
 	callbacks.on_music_control = [this](uint8_t, const std::string &name, const coplay::MusicControl &control) {
@@ -2418,8 +2460,11 @@ void StreamSession::CoPlayOnSharingStarted()
 {
 	if(!IsCoPlayHosting())
 		return;
-	// The music player, with the list from last time (nothing plays until the host says so)
+	// The music player, with the list from last time (nothing plays until the host says so), and
+	// whether friends may play theirs
 	CoPlayMakeMusicFiles();
+	if(coplay->settings)
+		coplay->host->SetGuestsPlayMusic(coplay->settings->GetCoPlayGuestsPlayMusic());
 	// For trying hosting out without anybody at the window: the invite into a file, as soon as
 	// there is one (PSRPT_TEST_INVITE_FILE), and a program's sound shared as the room's music
 	// (PSRPT_TEST_SHARE_MUSIC: the first program whose name or title contains it)
@@ -2889,6 +2934,25 @@ void StreamSession::CoPlayStartGuest()
 		QMetaObject::invokeMethod(this, [this, m]() {
 			if(!coplay)
 				return;
+			// Our own music to the room: somebody else's took over, or the host switched it off
+			if(CoPlayOwnMusicOn())
+			{
+				const bool ours = m.dj != 0 && m.dj == CoPlayOwnSlot();
+				if(ours)
+					coplay->own_dj_confirmed = true;
+				else if(!m.guests_play || coplay->own_dj_confirmed)
+				{
+					coplay->music_source.reset();
+					coplay->music_files_on = false;
+					coplay->music_files_here = false;
+					if(coplay->music_files)
+						coplay->music_files->SetPlaying(false);
+					if(coplay->music_up_timer)
+						coplay->music_up_timer->stop();
+					emit CoPlayNotice(!m.guests_play ? tr("The host stopped music from guests.")
+						: tr("Somebody else plays music to the room now."));
+				}
+			}
 			coplay->music_now = m;
 			coplay->music_now_at = QDateTime::currentMSecsSinceEpoch();
 			coplay->music_now_cover = m.cover.Valid()
@@ -3871,7 +3935,7 @@ void StreamSession::CoPlayUpdateMedia()
 		media |= coplay::kMediaLive;
 	if(coplay->no_streams)
 		media |= coplay::kMediaNoStreams;
-	if(coplay->host && (coplay->music_source || coplay->music_files_on))
+	if(coplay->host && (coplay->music_source || coplay->music_files_on || coplay->dj_slot != 0))
 	{
 		media |= coplay::kMediaMusic;
 		if(coplay->music_in_streams)
@@ -4138,7 +4202,7 @@ QVariantList StreamSession::coplayMusicPrograms() const
 
 void StreamSession::coplayShareMusic(const QVariantMap &program)
 {
-	if(!coplay || !coplay->host)
+	if(!coplay || (!coplay->host && !(coplay->client && coplay->music_now.guests_play)))
 		return;
 	const PcSource::Target target = PcSource::Target::FromMap(program);
 	if(!target.Valid())
@@ -4150,9 +4214,16 @@ void StreamSession::coplayShareMusic(const QVariantMap &program)
 	coplay->music_files_on = false;
 	PcProgramSound::Callbacks cb;
 	coplay::Host *host = coplay->host.get();
+	coplay::Client *client = coplay->host ? nullptr : coplay->client.get();
 	CoPlayState *state = coplay;
-	// On the sound's own thread; the host outlives it (CoPlayStopHost(), CoPlayStopThreads())
-	cb.on_opus = [host](const uint8_t *data, size_t size) { host->PushMusic(data, size); };
+	// On the sound's own thread; the host (or our connection to it) outlives it (CoPlayStopHost(),
+	// CoPlayStopThreads()). A guest's goes to the host, which passes it on.
+	cb.on_opus = [host, client](const uint8_t *data, size_t size) {
+		if(host)
+			host->PushMusic(data, size);
+		else if(client)
+			client->SendMusicUp(data, size);
+	};
 	cb.on_samples = [state](const int16_t *samples, size_t frames) {
 		if(state->music_to_streams)
 			live::Engine::Get().PushRoomMusic(samples, frames);
@@ -4160,7 +4231,10 @@ void StreamSession::coplayShareMusic(const QVariantMap &program)
 	ChiakiLog *log = GetChiakiLog();
 	cb.on_log = [log](const std::string &line) { CHIAKI_LOGI(log, "%s", line.c_str()); };
 	coplay->music_program = target;
-	coplay->music_to_streams = coplay->music_in_streams;
+	coplay->music_to_streams = coplay->host && coplay->music_in_streams;
+	// Hosting: ours takes over from a friend's; a guest's is new to the room
+	coplay->dj_slot = 0;
+	coplay->own_dj_confirmed = false;
 	coplay->music_source = std::make_unique<PcProgramSound>(target, cb);
 	coplay->music_source->Start();
 	CHIAKI_LOGI(GetChiakiLog(), "Room music: sharing the sound of %s", qPrintable(target.app.isEmpty() ? target.title : target.app));
@@ -4177,6 +4251,7 @@ void StreamSession::coplayStopMusic()
 	if(coplay->music_files)
 		coplay->music_files->SetPlaying(false);
 	coplay->music_files_on = false;
+	coplay->music_files_here = false;
 	CHIAKI_LOGI(GetChiakiLog(), "Room music: stopped");
 	CoPlayUpdateMedia();
 	CoPlayUpdateMusicNow();
@@ -4227,23 +4302,33 @@ void StreamSession::CoPlaySetMusicSettings(int volume, bool muted, bool duck, bo
 		CoPlayUpdateMedia();
 	}
 	CoPlaySyncMusic();
-	// Hosting: our own music is heard here as the settings say
+	// Hosting: our own music is heard here as the settings say, and the room hears whether
+	// friends may play theirs
 	if(coplay->host)
+	{
+		if(coplay->settings)
+			coplay->host->SetGuestsPlayMusic(coplay->settings->GetCoPlayGuestsPlayMusic());
 		CoPlayUpdateMusicNow();
+	}
 }
 
 // ------------------------------------------------------------------ our own music files (roommusicfiles.h)
 
 void StreamSession::CoPlayMakeMusicFiles()
 {
-	if(!coplay || !coplay->host || coplay->music_files)
+	if(!coplay || coplay->music_files || (!coplay->host && !coplay->client))
 		return;
 	RoomMusicFiles::Callbacks cb;
 	coplay::Host *host = coplay->host.get();
+	coplay::Client *client = coplay->host ? nullptr : coplay->client.get();
 	CoPlayState *state = coplay;
-	// On the player's own thread; the host and the music player outlive it (CoPlayStopHost())
-	cb.on_opus = [host, state](const uint8_t *data, size_t size) {
-		host->PushMusic(data, size);
+	// On the player's own thread; the host (or our connection to it) and the music player
+	// outlive it (CoPlayStopHost(), CoPlayStopThreads()). A guest's goes to the host.
+	cb.on_opus = [host, client, state](const uint8_t *data, size_t size) {
+		if(host)
+			host->PushMusic(data, size);
+		else if(client)
+			client->SendMusicUp(data, size);
 		if(state->music_files_here)
 			state->music_player->Push(data, size);
 	};
@@ -4287,13 +4372,25 @@ void StreamSession::CoPlayMakeMusicFiles()
 
 void StreamSession::CoPlayUseMusicFiles()
 {
-	if(!coplay || !coplay->host)
+	if(!coplay || (!coplay->host && !coplay->client))
+		return;
+	// A guest: only where the host lets guests play to the room
+	if(!coplay->host && !coplay->music_now.guests_play)
 		return;
 	CoPlayMakeMusicFiles();
 	// One music at a time: a program's sound stops
 	coplay->music_source.reset();
+	// Hosting: ours takes over from a friend's
+	coplay->dj_slot = 0;
 	if(coplay->music_files_on)
 		return;
+	if(!coplay->host)
+	{
+		coplay->music_files_on = true;
+		coplay->own_dj_confirmed = false;
+		CHIAKI_LOGI(GetChiakiLog(), "Room music: playing our own music files to the room");
+		return;
+	}
 	coplay->music_files_on = true;
 	coplay->music_to_streams = coplay->music_in_streams;
 	CHIAKI_LOGI(GetChiakiLog(), "Room music: playing our own music files");
@@ -4302,8 +4399,13 @@ void StreamSession::CoPlayUseMusicFiles()
 
 void StreamSession::CoPlayUpdateMusicNow()
 {
-	if(!coplay || !coplay->host)
+	if(!coplay)
 		return;
+	if(!coplay->host)
+	{
+		CoPlaySendMusicNowUp();
+		return;
+	}
 	coplay::MusicNow now;
 	QByteArray cover;
 	RoomMusicFiles *files = coplay->music_files.get();
@@ -4333,20 +4435,98 @@ void StreamSession::CoPlayUpdateMusicNow()
 	coplay->host->SetMusicNow(now, std::vector<uint8_t>(cover.constBegin(), cover.constEnd()));
 	// Our own files are heard here too, through the player the guests have: the same volume, the
 	// same quieter music while somebody talks (the live stream has them from the player already)
-	const bool here = now.kind == coplay::kMusicFiles && !coplay->music_muted && coplay->music_volume > 0;
-	if(here && !coplay->music_player->IsOpen())
+	const bool listening = !coplay->music_muted && coplay->music_volume > 0;
+	const bool here = now.kind == coplay::kMusicFiles && listening;
+	// A friend's music, passed on through us: heard here too
+	const bool dj_here = coplay->dj_slot != 0 && listening;
+	coplay->dj_here = dj_here;
+	if((here || dj_here) && !coplay->music_player->IsOpen())
 	{
 		coplay->music_player->SetStreamTap(false);
 		coplay->music_player->Open(coplay->speaker_device);
 	}
-	else if(!here && coplay->music_player->IsOpen())
+	else if(!here && !dj_here && coplay->music_player->IsOpen())
 		coplay->music_player->Close();
 	coplay->music_files_here = here;
 }
 
-void StreamSession::coplayMusicChooseFiles()
+bool StreamSession::CoPlayOwnMusicOn() const
+{
+	return coplay && !coplay->host && (coplay->music_files_on || coplay->music_source);
+}
+
+void StreamSession::CoPlaySendMusicNowUp()
+{
+	if(!coplay || coplay->host || !coplay->client)
+		return;
+	coplay::MusicNow now;
+	RoomMusicFiles *files = coplay->music_files.get();
+	if(coplay->music_source)
+	{
+		now.kind = coplay::kMusicProgram;
+		now.playing = true;
+		now.track = 1;
+		now.title = GetCoPlayMusicTitle().toStdString();
+	}
+	else if(coplay->music_files_on && files && files->Current() >= 0)
+	{
+		const RoomMusicFiles::Track &t = files->Tracks()[files->Current()];
+		now.kind = coplay::kMusicFiles;
+		now.playing = files->Playing();
+		now.track = files->TrackNumber();
+		now.position_ms = static_cast<uint32_t>(std::max<qint64>(0, files->PositionMs()));
+		now.duration_ms = static_cast<uint32_t>(std::max<qint64>(0, t.duration_ms));
+		now.title = t.title.toStdString();
+		now.artist = t.artist.toStdString();
+		now.album = t.album.toStdString();
+		now.index = static_cast<uint16_t>(std::min(files->Current() + 1, 65535));
+		now.count = static_cast<uint16_t>(std::min(static_cast<int>(files->Tracks().size()), 65535));
+		const QByteArray cover = files->RoomCover();
+		if(!cover.isEmpty())
+			now.cover = coplay->client->SetMusicCover(std::vector<uint8_t>(cover.constBegin(), cover.constEnd()));
+	}
+	coplay->client->SendMusicNowUp(now);
+	// Our own files are heard here too (a program's we hear from the program itself)
+	coplay->music_files_here = now.kind == coplay::kMusicFiles && !coplay->music_muted && coplay->music_volume > 0;
+	// Again every two seconds while it plays, for the room's position and in case one was lost
+	if(!coplay->music_up_timer)
+	{
+		coplay->music_up_timer = new QTimer(this);
+		coplay->music_up_timer->setInterval(2000);
+		connect(coplay->music_up_timer, &QTimer::timeout, this, [this] { CoPlaySendMusicNowUp(); });
+	}
+	if(now.kind != coplay::kMusicNone && !coplay->music_up_timer->isActive())
+		coplay->music_up_timer->start();
+	else if(now.kind == coplay::kMusicNone)
+		coplay->music_up_timer->stop();
+}
+
+void StreamSession::CoPlayOnDjChanged(uint8_t slot, const QString &name)
 {
 	if(!coplay || !coplay->host)
+		return;
+	coplay->dj_slot = slot;
+	coplay->dj_name = name;
+	if(slot != 0)
+	{
+		// Theirs plays: ours rests (said as nothing, which leaves theirs be)
+		coplay->music_source.reset();
+		coplay->music_files_on = false;
+		if(coplay->music_files)
+			coplay->music_files->SetPlaying(false);
+		CHIAKI_LOGI(GetChiakiLog(), "Room music: %s plays music to the room", qPrintable(name));
+		emit CoPlayNotice(tr("%1 plays music to the room now.").arg(name));
+	}
+	else
+		coplay->music_now = coplay::MusicNow();
+	CoPlayUpdateMedia();
+	CoPlayUpdateMusicNow();
+	emit CoPlayMusicChanged();
+}
+
+void StreamSession::coplayMusicChooseFiles()
+{
+	if(!coplay || !CoPlayMayPlayMusic())
 		return;
 	const QStringList files = QFileDialog::getOpenFileNames(nullptr, tr("Choose music for the room"), QString(), RoomMusicFiles::DialogFilter());
 	if(files.isEmpty())
@@ -4361,7 +4541,7 @@ void StreamSession::coplayMusicChooseFiles()
 
 void StreamSession::coplayMusicChooseFolder()
 {
-	if(!coplay || !coplay->host)
+	if(!coplay || !CoPlayMayPlayMusic())
 		return;
 	const QString folder = QFileDialog::getExistingDirectory(nullptr, tr("Choose a folder of music for the room"));
 	if(folder.isEmpty())
@@ -4375,7 +4555,7 @@ void StreamSession::coplayMusicChooseFolder()
 
 void StreamSession::coplayMusicAdd(const QVariantList &urls)
 {
-	if(!coplay || !coplay->host)
+	if(!coplay || !CoPlayMayPlayMusic())
 		return;
 	QStringList paths;
 	for(const QVariant &v : urls)
@@ -4396,7 +4576,7 @@ void StreamSession::coplayMusicAdd(const QVariantList &urls)
 
 void StreamSession::coplayMusicPlay(int index)
 {
-	if(!coplay || !coplay->host)
+	if(!coplay || !CoPlayMayPlayMusic())
 		return;
 	CoPlayUseMusicFiles();
 	coplay->music_files->Play(index);
@@ -4404,14 +4584,8 @@ void StreamSession::coplayMusicPlay(int index)
 
 void StreamSession::coplayMusicToggle()
 {
-	if(!coplay)
+	if(!coplay || !CoPlayMayPlayMusic())
 		return;
-	if(!coplay->host)
-	{
-		if(coplay->client && coplay->music_now.guests_control)
-			coplay->client->SendMusicControl(coplay->music_now.playing ? coplay::kMusicPause : coplay::kMusicPlay, coplay->music_now.track);
-		return;
-	}
 	CoPlayMakeMusicFiles();
 	if(coplay->music_files_on && coplay->music_files->Playing())
 	{
@@ -4427,12 +4601,6 @@ void StreamSession::coplayMusicNext()
 	if(!coplay)
 		return;
 	// A friend: the host does it, where it lets us
-	if(!coplay->host)
-	{
-		if(coplay->client && coplay->music_now.guests_control)
-			coplay->client->SendMusicControl(coplay::kMusicNext, coplay->music_now.track);
-		return;
-	}
 	if(coplay->music_files)
 		coplay->music_files->Next();
 }
@@ -4441,12 +4609,6 @@ void StreamSession::coplayMusicPrevious()
 {
 	if(!coplay)
 		return;
-	if(!coplay->host)
-	{
-		if(coplay->client && coplay->music_now.guests_control)
-			coplay->client->SendMusicControl(coplay::kMusicPrevious, coplay->music_now.track);
-		return;
-	}
 	if(coplay->music_files)
 		coplay->music_files->Previous();
 }
@@ -4455,14 +4617,44 @@ void StreamSession::coplayMusicSeek(double ms)
 {
 	if(!coplay)
 		return;
-	if(!coplay->host)
-	{
-		if(coplay->client && coplay->music_now.guests_control)
-			coplay->client->SendMusicControl(coplay::kMusicSeek, coplay->music_now.track, static_cast<uint32_t>(std::max(0.0, ms)));
-		return;
-	}
 	if(coplay->music_files)
 		coplay->music_files->Seek(static_cast<qint64>(ms));
+}
+
+bool StreamSession::CoPlayMayPlayMusic() const
+{
+	return coplay && (coplay->host || (coplay->client && coplay->music_now.guests_play));
+}
+
+void StreamSession::coplayMusicPress(const QString &what, double ms)
+{
+	if(!coplay || coplay->host || !coplay->client)
+		return;
+	// Our own music to the room: ours to play, pause and skip
+	if(CoPlayOwnMusicOn() && coplay->music_now.dj == CoPlayOwnSlot())
+	{
+		if(what == QLatin1String("toggle"))
+			coplayMusicToggle();
+		else if(what == QLatin1String("next"))
+			coplayMusicNext();
+		else if(what == QLatin1String("previous"))
+			coplayMusicPrevious();
+		else if(what == QLatin1String("seek"))
+			coplayMusicSeek(ms);
+		return;
+	}
+	// The host's: where it lets us, it does it
+	if(!coplay->music_now.guests_control || coplay->music_now.dj != 0)
+		return;
+	const uint32_t track = coplay->music_now.track;
+	if(what == QLatin1String("toggle"))
+		coplay->client->SendMusicControl(coplay->music_now.playing ? coplay::kMusicPause : coplay::kMusicPlay, track);
+	else if(what == QLatin1String("next"))
+		coplay->client->SendMusicControl(coplay::kMusicNext, track);
+	else if(what == QLatin1String("previous"))
+		coplay->client->SendMusicControl(coplay::kMusicPrevious, track);
+	else if(what == QLatin1String("seek"))
+		coplay->client->SendMusicControl(coplay::kMusicSeek, track, static_cast<uint32_t>(std::max(0.0, ms)));
 }
 
 void StreamSession::CoPlayOnMusicControl(const QString &who, const coplay::MusicControl &control)
@@ -4528,7 +4720,7 @@ void StreamSession::coplayMusicClear()
 
 void StreamSession::coplayMusicSetShuffle(bool on)
 {
-	if(!coplay || !coplay->host)
+	if(!coplay || !CoPlayMayPlayMusic())
 		return;
 	CoPlayMakeMusicFiles();
 	coplay->music_files->SetShuffle(on);
@@ -4536,7 +4728,7 @@ void StreamSession::coplayMusicSetShuffle(bool on)
 
 void StreamSession::coplayMusicSetRepeat(int mode)
 {
-	if(!coplay || !coplay->host)
+	if(!coplay || !CoPlayMayPlayMusic())
 		return;
 	CoPlayMakeMusicFiles();
 	coplay->music_files->SetRepeat(mode);
@@ -4549,9 +4741,12 @@ QVariantMap StreamSession::GetCoPlayMusicNow() const
 	if(!coplay)
 		return m;
 	const qint64 now_ms = QDateTime::currentMSecsSinceEpoch();
-	if(coplay->host)
+	m[QStringLiteral("guestsPlay")] = coplay->host ? (coplay->settings && coplay->settings->GetCoPlayGuestsPlayMusic())
+		: coplay->music_now.guests_play;
+	if(coplay->host && coplay->dj_slot == 0)
 	{
 		RoomMusicFiles *files = coplay->music_files.get();
+		m[QStringLiteral("mine")] = true;
 		if(coplay->music_source)
 		{
 			m[QStringLiteral("kind")] = static_cast<int>(coplay::kMusicProgram);
@@ -4580,6 +4775,20 @@ QVariantMap StreamSession::GetCoPlayMusicNow() const
 	if(n.kind == coplay::kMusicNone)
 		return m;
 	m[QStringLiteral("kind")] = static_cast<int>(n.kind);
+	// Whose it is: a friend's, by name; ours where we play to the room
+	m[QStringLiteral("dj")] = static_cast<int>(n.dj);
+	m[QStringLiteral("mine")] = n.dj != 0 && !coplay->host && n.dj == CoPlayOwnSlot();
+	if(n.dj != 0)
+	{
+		QString who = coplay->host ? coplay->dj_name : QString();
+		for(const QVariant &v : coplay->players)
+		{
+			const QVariantMap p = v.toMap();
+			if(p.value(QStringLiteral("slot")).toInt() == n.dj)
+				who = p.value(QStringLiteral("name")).toString();
+		}
+		m[QStringLiteral("djName")] = who;
+	}
 	m[QStringLiteral("playing")] = n.playing;
 	m[QStringLiteral("title")] = QString::fromStdString(n.title);
 	m[QStringLiteral("artist")] = QString::fromStdString(n.artist);
@@ -4632,6 +4841,11 @@ int StreamSession::GetCoPlayMusicRepeat() const
 bool StreamSession::GetCoPlayMusicFiles() const
 {
 	return coplay && coplay->music_files_on;
+}
+
+bool StreamSession::GetCoPlayMusicMayPlay() const
+{
+	return CoPlayMayPlayMusic();
 }
 
 void StreamSession::CoPlaySyncMusic()

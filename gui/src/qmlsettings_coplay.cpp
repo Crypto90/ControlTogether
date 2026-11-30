@@ -1629,6 +1629,18 @@ void QmlSettings::setCoplayGuestsControlMusic(bool on)
     emit coplayMusicChanged();
 }
 
+bool QmlSettings::coplayGuestsPlayMusic() const
+{
+    return settings->GetCoPlayGuestsPlayMusic();
+}
+
+void QmlSettings::setCoplayGuestsPlayMusic(bool on)
+{
+    settings->SetCoPlayGuestsPlayMusic(on);
+    emit coplayChanged();
+    emit coplayMusicChanged();
+}
+
 QString QmlSettings::coplayCameraDevice() const
 {
     return settings->GetCoPlayCameraDevice();

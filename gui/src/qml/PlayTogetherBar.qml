@@ -823,12 +823,13 @@ Rectangle {
                     readonly property var music: panel.active ? (panel.session.coplayMusicNow || ({})) : ({})
                     visible: panel.active && (music.kind || 0) > 0
                     now: music
-                    host: panel.hosting
-                    controls: panel.hosting || !!music.guestsControl
-                    onToggleRequested: panel.session.coplayMusicToggle()
-                    onNextRequested: panel.session.coplayMusicNext()
-                    onPreviousRequested: panel.session.coplayMusicPrevious()
-                    onSeekRequested: (ms) => panel.session.coplayMusicSeek(ms)
+                    // The player: the host's own list, or a friend's where the host lets friends play theirs
+                    host: panel.active && panel.session.coplayMusicMayPlay
+                    controls: !!music.mine || (!panel.hosting && !!music.guestsControl && !music.dj)
+                    onToggleRequested: panel.hosting ? panel.session.coplayMusicToggle() : panel.session.coplayMusicPress("toggle")
+                    onNextRequested: panel.hosting ? panel.session.coplayMusicNext() : panel.session.coplayMusicPress("next")
+                    onPreviousRequested: panel.hosting ? panel.session.coplayMusicPrevious() : panel.session.coplayMusicPress("previous")
+                    onSeekRequested: (ms) => panel.hosting ? panel.session.coplayMusicSeek(ms) : panel.session.coplayMusicPress("seek", ms)
                     onPlayerRequested: panel.musicRequested()
                 }
 
@@ -1314,16 +1315,19 @@ Rectangle {
                     id: musicButton
                     readonly property bool shared: panel.active && panel.session.coplayMusicShared
                     readonly property bool muted: Chiaki.settings.coplayMusicMuted
-                    visible: panel.active && (panel.hosting || shared)
+                    // A friend the host lets play music to the room: the menu, as the host has it
+                    readonly property bool mayPlay: panel.active && !panel.hosting && panel.session.coplayMusicMayPlay
+                    visible: panel.active && (panel.hosting || shared || mayPlay)
                     small: true
                     implicitHeight: 30
-                    iconName: panel.hosting || !muted ? "music" : "speaker-off"
+                    iconName: panel.hosting || mayPlay || !muted ? "music" : "speaker-off"
                     text: panel.hosting ? (shared ? qsTr("Music: %1").arg(panel.session.coplayMusicTitle) : qsTr("Music…"))
-                                        : (muted ? qsTr("Music off") : qsTr("Music on"))
+                        : mayPlay ? qsTr("Music…")
+                        : (muted ? qsTr("Music off") : qsTr("Music on"))
                     Accessible.name: panel.hosting ? qsTr("Share music with the room")
                                                    : (muted ? qsTr("Switch the room's music on") : qsTr("Switch the room's music off"))
                     onClicked: {
-                        if (panel.hosting) {
+                        if (panel.hosting || mayPlay) {
                             musicMenu.programs = panel.session.coplayMusicPrograms();
                             panel.openMenu(musicMenu, musicButton, "below");
                         } else {
@@ -1556,7 +1560,8 @@ Rectangle {
             iconName: "folder"
             chosen: panel.active && panel.session.coplayMusicFiles
             text: qsTr("Your own music…")
-            detail: qsTr("Music files from this computer, played to the room")
+            detail: panel.hosting ? qsTr("Music files from this computer, played to the room")
+                                  : qsTr("Music files from this computer, played to everybody: the last who starts plays")
             onTriggered: panel.musicRequested()
         }
 
@@ -1596,7 +1601,24 @@ Rectangle {
 
         MenuLine {}
 
+        // A friend: whether the room's music is heard here
         MenuEntry {
+            visible: !panel.hosting
+            enabled: visible
+            iconName: Chiaki.settings.coplayMusicMuted ? "speaker-off" : "music"
+            chosen: !Chiaki.settings.coplayMusicMuted
+            text: qsTr("Hear the room's music")
+            detail: Chiaki.settings.coplayMusicMuted ? qsTr("Off: it is not even sent to you") : qsTr("On: at your Music volume")
+            onTriggered: {
+                Chiaki.settings.coplayMusicMuted = !Chiaki.settings.coplayMusicMuted;
+                if (!Chiaki.settings.coplayMusicMuted && Chiaki.settings.coplayMusicVolume === 0)
+                    Chiaki.settings.coplayMusicVolume = 70;
+            }
+        }
+
+        MenuEntry {
+            visible: panel.hosting
+            enabled: visible
             iconName: "broadcast"
             chosen: Chiaki.settings.coplayMusicInStreams
             text: qsTr("Music in live streams")
@@ -1606,6 +1628,19 @@ Rectangle {
         }
 
         MenuEntry {
+            visible: panel.hosting
+            enabled: visible
+            iconName: "music"
+            chosen: Chiaki.settings.coplayGuestsPlayMusic
+            text: qsTr("Guests play music to the room")
+            detail: chosen ? qsTr("On: friends play their own music to everybody, the last who starts")
+                           : qsTr("Off: only you play music to the room")
+            onTriggered: Chiaki.settings.coplayGuestsPlayMusic = !Chiaki.settings.coplayGuestsPlayMusic
+        }
+
+        MenuEntry {
+            visible: panel.hosting
+            enabled: visible
             iconName: "people"
             chosen: Chiaki.settings.coplayGuestsControlMusic
             text: qsTr("Guests control the music")
@@ -1615,10 +1650,12 @@ Rectangle {
         }
 
         MenuEntry {
-            visible: panel.active && panel.session.coplayMusicShared
+            // Hosting: what plays; a friend: their own, where it plays
+            visible: panel.active && (panel.hosting ? panel.session.coplayMusicShared
+                                                    : (!!panel.session.coplayMusicNow && !!panel.session.coplayMusicNow.mine))
             enabled: visible
             iconName: "speaker-off"
-            text: qsTr("Stop the music")
+            text: panel.hosting ? qsTr("Stop the music") : qsTr("Stop playing your music")
             onTriggered: panel.session.coplayStopMusic()
         }
     }

@@ -426,6 +426,8 @@ class StreamSession : public QObject
 	Q_PROPERTY(int coplayMusicRepeat READ GetCoPlayMusicRepeat NOTIFY CoPlayMusicChanged)
 	/** Hosting: our own music files are the room's music (playing or paused). */
 	Q_PROPERTY(bool coplayMusicFiles READ GetCoPlayMusicFiles NOTIFY CoPlayMusicChanged)
+	/** We may play music to the room: hosting, or as a guest where the host lets guests. */
+	Q_PROPERTY(bool coplayMusicMayPlay READ GetCoPlayMusicMayPlay NOTIFY CoPlayMusicChanged)
 	Q_PROPERTY(bool coplayCameraOn READ GetCoPlayCameraOn WRITE SetCoPlayCameraOn NOTIFY CoPlayMediaChanged)
 	Q_PROPERTY(bool coplayCameraSupported READ GetCoPlayCameraSupported CONSTANT)
 	Q_PROPERTY(QVariantMap coplayTalking READ GetCoPlayTalking NOTIFY CoPlayTalkingChanged)
@@ -866,6 +868,14 @@ class StreamSession : public QObject
 		void CoPlayUseMusicFiles();
 		/** Hosting: tells the room what plays now (coplay::MusicNow) and plays our own files here too. */
 		void CoPlayUpdateMusicNow();
+		/** Hosting: whose music plays changed (a friend's, or nobody's: slot 0). */
+		void CoPlayOnDjChanged(uint8_t slot, const QString &name);
+		/** A friend's music: our own files or program, sent to the host (where it lets us). */
+		bool CoPlayOwnMusicOn() const;
+		/** We may play music to the room: hosting, or a guest where the host lets guests. */
+		bool CoPlayMayPlayMusic() const;
+		/** As a guest: tells the host what our own music is now (MusicNowUp). */
+		void CoPlaySendMusicNowUp();
 		/** Hosting: a friend pressed a control of our music, where we let them. */
 		void CoPlayOnMusicControl(const QString &who, const coplay::MusicControl &control);
 		int CoPlayOwnSlot() const;
@@ -1148,6 +1158,12 @@ class StreamSession : public QObject
 		Q_INVOKABLE void coplayMusicClear();
 		Q_INVOKABLE void coplayMusicSetShuffle(bool on);
 		Q_INVOKABLE void coplayMusicSetRepeat(int mode);
+		/**
+		 * A guest presses a control on the card of what plays ("toggle", "next", "previous",
+		 * "seek" with `ms`): its own music it plays to the room, or the host's where it lets guests.
+		 */
+		Q_INVOKABLE void coplayMusicPress(const QString &what, double ms = 0);
+		bool GetCoPlayMusicMayPlay() const;
 		QVariantMap GetCoPlayMusicNow() const;
 		QVariantList GetCoPlayMusicTracks() const;
 		int GetCoPlayMusicCurrent() const;

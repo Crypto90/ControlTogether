@@ -247,6 +247,8 @@ class QmlSettings : public QObject
     Q_PROPERTY(bool coplayMusicInStreams READ coplayMusicInStreams WRITE setCoplayMusicInStreams NOTIFY coplayChanged)
     /** Hosting: the others may play, pause, skip and seek our own music (off at first). */
     Q_PROPERTY(bool coplayGuestsControlMusic READ coplayGuestsControlMusic WRITE setCoplayGuestsControlMusic NOTIFY coplayChanged)
+    /** Hosting: the others may play music of their own to the room (off at first). */
+    Q_PROPERTY(bool coplayGuestsPlayMusic READ coplayGuestsPlayMusic WRITE setCoplayGuestsPlayMusic NOTIFY coplayChanged)
     Q_PROPERTY(QString coplayCameraDevice READ coplayCameraDevice WRITE setCoplayCameraDevice NOTIFY coplayChanged)
     Q_PROPERTY(int coplayCameraQuality READ coplayCameraQuality WRITE setCoplayCameraQuality NOTIFY coplayChanged)
     Q_PROPERTY(bool coplayCameraOnStart READ coplayCameraOnStart WRITE setCoplayCameraOnStart NOTIFY coplayChanged)
@@ -996,6 +998,8 @@ public:
     void setCoplayMusicInStreams(bool on);
     bool coplayGuestsControlMusic() const;
     void setCoplayGuestsControlMusic(bool on);
+    bool coplayGuestsPlayMusic() const;
+    void setCoplayGuestsPlayMusic(bool on);
     QString coplayCameraDevice() const;
     void setCoplayCameraDevice(const QString &device);
     int coplayCameraQuality() const;

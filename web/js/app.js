@@ -2610,12 +2610,18 @@ function showMusicNow() {
     }
     coverUrl = blobUrls.get(key) || '';
   }
-  menu.setMusicNow({ ...musicNow, coverUrl }, musicNow.guestsControl);
+  // A friend's music, by name (the app's card says the same)
+  let djName = '';
+  if (musicNow.dj && lastState) {
+    const p = lastState.participants.find((q) => q.slot === musicNow.dj);
+    djName = p ? p.name : '';
+  }
+  menu.setMusicNow({ ...musicNow, coverUrl, djName }, musicNow.guestsControl && !musicNow.dj);
 }
 
 /** A press of the room's music's controls: to the host, which acts on it where it lets guests. */
 function pressMusic(action, positionMs = 0) {
-  if (!session || !musicNow || !musicNow.guestsControl) return;
+  if (!session || !musicNow || !musicNow.guestsControl || musicNow.dj) return;
   session.sendMusicControl(action, musicNow.track, positionMs);
 }
 

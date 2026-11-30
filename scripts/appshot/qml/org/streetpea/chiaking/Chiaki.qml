@@ -141,7 +141,8 @@ BackendBase {
         coplayMusicShared: true
         coplayMusicFiles: true
         coplayMusicTitle: "Nightdrive"
-        coplayMusicNow: ({ kind: 2, playing: true, title: "Nightdrive", artist: "Neon Harbor", album: "Late Signals",
+        coplayMusicMayPlay: true
+        coplayMusicNow: ({ kind: 2, playing: true, mine: true, title: "Nightdrive", artist: "Neon Harbor", album: "Late Signals",
             cover: chiaki.covers + "late-signals.png", positionMs: 84000, at: chiaki.now, durationMs: 243000, index: 3, count: 12 })
         coplayMusicCurrent: 2
         coplayMusicRepeat: 1

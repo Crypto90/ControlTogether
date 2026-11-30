@@ -72,6 +72,7 @@ QtObject {
     property bool coplayMusicShuffle: false
     property int coplayMusicRepeat: 0
     property bool coplayMusicFiles: false
+    property bool coplayMusicMayPlay: false
     property bool coplayCameraOn: false
     property bool coplayCameraSupported: false
     property var coplayTalking: ({})
@@ -127,6 +128,7 @@ QtObject {
     function coplayMusicClear() { return undefined; }
     function coplayMusicSetShuffle() { return undefined; }
     function coplayMusicSetRepeat() { return undefined; }
+    function coplayMusicPress() { return undefined; }
     function coplaySetSilenced() { return undefined; }
     function coplayPadStates() { return ({}); }
     function coplayOwnPlayer() { return ({}); }

@@ -1545,11 +1545,11 @@ export class StreamMenu {
     box.classList.toggle('no-cover', !cover);
     box.classList.toggle('playing', !!m.playing);
     const files = m.kind === 2;
-    this.musicKicker.textContent = files ? 'Now playing' : 'Music from a program';
+    this.musicKicker.textContent = (files ? 'Now playing' : 'Music from a program') + (m.djName ? ` · ${m.djName}` : '');
     this.musicCount.textContent = files && m.count > 1 ? `${m.index} of ${m.count}` : '';
     this.musicTitle.textContent = m.title || 'Music';
     this.musicLine.textContent = files ? [m.artist, m.album].filter((t) => t).join(' · ')
-      : "The sound of a program on the host's computer";
+      : m.djName ? `The sound of a program on ${m.djName}'s computer` : "The sound of a program on the host's computer";
     this.musicLine.hidden = !this.musicLine.textContent;
     this.musicProgress.hidden = !files || !m.durationMs;
     this.musicProgress.classList.toggle('seekable', this.musicCanControl);

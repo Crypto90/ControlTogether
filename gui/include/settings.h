@@ -543,6 +543,9 @@ class Settings : public QObject
 		/** The others may play, pause, skip and seek the host's own music; off at first. */
 		bool GetCoPlayGuestsControlMusic() const	{ return settings.value("coplay/guests_control_music", false).toBool(); }
 		void SetCoPlayGuestsControlMusic(bool on)	{ settings.setValue("coplay/guests_control_music", on); }
+		/** The others may play music of their own to the room (the last who starts plays); off at first. */
+		bool GetCoPlayGuestsPlayMusic() const	{ return settings.value("coplay/guests_play_music", false).toBool(); }
+		void SetCoPlayGuestsPlayMusic(bool on)	{ settings.setValue("coplay/guests_play_music", on); }
 		bool GetCoPlayMusicInStreams() const	{ return settings.value("coplay/music_in_streams", false).toBool(); }
 		void SetCoPlayMusicInStreams(bool on)	{ settings.setValue("coplay/music_in_streams", on); }
 		/** Name of the webcam; empty = the system's default camera. */

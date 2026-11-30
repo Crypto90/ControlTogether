@@ -130,7 +130,9 @@ Rectangle {
                     spacing: 8
 
                     Text {
-                        text: card.kind === 1 ? qsTr("Music from a program") : qsTr("Now playing")
+                        // A friend's music, by name
+                        text: (card.kind === 1 ? qsTr("Music from a program") : qsTr("Now playing"))
+                              + (card.now.djName ? " · " + (card.now.mine ? qsTr("yours") : card.now.djName) : "")
                         font.pixelSize: 11
                         font.weight: Font.ExtraBold
                         font.letterSpacing: 1.4
@@ -170,7 +172,9 @@ Rectangle {
                     Layout.fillWidth: true
                     visible: text.length > 0
                     text: card.kind === 1
-                          ? (card.host ? qsTr("Its sound goes to everybody in the room") : qsTr("The sound of a program on the host's computer"))
+                          ? (card.now.mine ? qsTr("Its sound goes to everybody in the room")
+                             : card.now.djName ? qsTr("The sound of a program on %1's computer").arg(card.now.djName)
+                             : qsTr("The sound of a program on the host's computer"))
                           : [card.now.artist || "", card.now.album || ""].filter((t) => t.length > 0).join(" · ")
                     elide: Text.ElideRight
                     textFormat: Text.PlainText

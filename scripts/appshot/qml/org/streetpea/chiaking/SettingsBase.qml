@@ -183,6 +183,8 @@ QtObject {
     property bool coplayMusicDuck: false
     property bool coplayGuestsSwitchModes: false
     property bool coplayMusicInStreams: false
+    property bool coplayGuestsControlMusic: false
+    property bool coplayGuestsPlayMusic: false
     property string coplayCameraDevice: ""
     property int coplayCameraQuality: 0
     property bool coplayCameraOnStart: false
