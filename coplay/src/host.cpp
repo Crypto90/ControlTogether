@@ -329,6 +329,15 @@ void Host::Fire(Deferred &d)
 		for(const auto &press : d.music_controls)
 			callbacks.on_music_control(std::get<0>(press), std::get<1>(press), std::get<2>(press));
 	}
+	if(d.dj_changed && callbacks.on_dj_changed)
+		callbacks.on_dj_changed(d.dj_slot, d.dj_name);
+	if(d.dj_now_changed && callbacks.on_dj_now)
+		callbacks.on_dj_now(d.dj_now);
+	if(callbacks.on_dj_music)
+	{
+		for(const auto &frame : d.dj_frames)
+			callbacks.on_dj_music(frame.data(), frame.size());
+	}
 	if(d.chat_marks_changed && callbacks.on_chat_marks)
 		callbacks.on_chat_marks();
 	if(callbacks.on_guest_behind)
@@ -487,6 +496,9 @@ void Host::RemoveGuest(uint32_t conn_id, Deferred &d, const std::string &why)
 	BlobRef avatar = g.avatar;
 	const BlobRef skin = g.look.kind == LookKind::Skin ? g.look.skin : BlobRef();
 	const uint8_t slot = g.slot;
+	// Its music, if it played to the room, stops with it
+	if(slot != 0 && slot == dj_slot)
+		EndDj(d, NowMs());
 	if(g.web_peer)
 		web_closing.emplace_back(g.web_peer, NowMs() + kWebCloseDelayMs);
 	if(g.relay_peer)
@@ -890,6 +902,74 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 			}
 			break;
 		}
+		case PacketType::MusicNowUp: {
+			// A guest's own music, where the host lets guests play to the room: the last who starts plays
+			MusicNow m;
+			if(!ReadMusicNow(r, m) || !g.confirmed)
+				break;
+			if(m.kind == kMusicNone || !guests_play_music)
+			{
+				if(dj_slot == g.slot)
+					EndDj(d, now_ms);
+				break;
+			}
+			const bool started = dj_slot != g.slot;
+			if(started)
+			{
+				dj_slot = g.slot;
+				d.dj_changed = true;
+				d.dj_slot = g.slot;
+				d.dj_name = g.name;
+			}
+			// Its cover: asked for from it, handed out once it is here
+			const bool cover_here = m.cover.Valid() && blobs.Has(m.cover);
+			if(m.cover.Valid() && !cover_here && !(g.dj_cover.hash == m.cover.hash && g.dj_cover.size == m.cover.size))
+			{
+				g.dj_cover = m.cover;
+				blobs.Want(m.cover);
+			}
+			MusicNow now = m;
+			now.dj = g.slot;
+			now.cover = cover_here ? m.cover : BlobRef();
+			now.guests_control = false;
+			const bool changed = started || now.kind != music_now.kind || now.playing != music_now.playing
+				|| now.track != music_now.track || now.title != music_now.title || now.artist != music_now.artist
+				|| now.cover.hash != music_now.cover.hash || now.cover.size != music_now.cover.size;
+			music_now = now;
+			music_now_set_ms = now_ms;
+			music_now_quiet_until_ms = 0;
+			if(changed)
+				SendMusicNow(now_ms);
+			d.dj_now_changed = true;
+			d.dj_now = now;
+			break;
+		}
+		case PacketType::MusicUp: {
+			// The music of the guest that plays to the room: on to everybody else who listens, and to the host
+			const uint32_t seq = r.U32();
+			if(!r.ok() || r.remaining() == 0 || r.remaining() > kMaxPayload - 4 || !g.confirmed || dj_slot == 0 || g.slot != dj_slot)
+				break;
+			if(g.music_up_any && static_cast<int32_t>(seq - g.music_up_seq) <= 0)
+				break; // late or twice
+			g.music_up_any = true;
+			g.music_up_seq = seq;
+			std::vector<uint8_t> payload;
+			payload.reserve(r.remaining() + 4);
+			ByteWriter w(payload);
+			w.U32(++music_seq);
+			w.Bytes(r.cursor(), r.remaining());
+			std::vector<Guest *> to;
+			for(auto &entry : guests)
+			{
+				Guest &other = *entry.second;
+				if(other.confirmed && other.slot != g.slot && (other.want & kWantMusic))
+					to.push_back(&other);
+			}
+			if(!to.empty())
+				SendToEach(to, PacketType::Music, payload);
+			d.dj_frames.emplace_back(r.cursor(), r.cursor() + r.remaining());
+			break;
+		}
 		case PacketType::MusicControlUp: {
 			// Only where the host lets guests, and each press once (it comes a few times)
 			MusicControl c;
@@ -1158,6 +1238,19 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 			BlobChunkHeader chunk;
 			if(!ReadBlobChunkHeader(r, chunk))
 				break;
+			// The cover of the music it plays to the room
+			if(g.slot == dj_slot && g.dj_cover.Valid() && chunk.hash == g.dj_cover.hash)
+			{
+				if(blobs.OnChunk(chunk, r.cursor(), r.remaining()))
+				{
+					music_now.cover = g.dj_cover;
+					SendMusicNow(now_ms);
+					d.dj_now_changed = true;
+					d.dj_now = music_now;
+					d.dj_now.dj = dj_slot;
+				}
+				break;
+			}
 			// A guest can only hand in its own picture, its own skin, or the preview picture of a message it wrote
 			const bool own_skin = g.look.kind == LookKind::Skin && !g.skin_ok && chunk.hash == g.look.skin.hash;
 			if(own_skin)
@@ -2065,6 +2158,13 @@ void Host::SetMusicNow(const MusicNow &now, const std::vector<uint8_t> &cover)
 	if(!running)
 		return;
 	std::lock_guard<std::mutex> lock(mutex);
+	// A guest's music plays: the host's "nothing" leaves it be; the host's own takes over
+	if(dj_slot != 0)
+	{
+		if(now.kind == kMusicNone)
+			return;
+		dj_slot = 0;
+	}
 	const BlobHash old_cover = music_now.cover.hash;
 	const bool had_cover = music_now.cover.Valid();
 	music_now = now;
@@ -2080,9 +2180,46 @@ void Host::SetMusicNow(const MusicNow &now, const std::vector<uint8_t> &cover)
 	SendMusicNow(now_ms);
 }
 
+void Host::SetGuestsPlayMusic(bool on)
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	if(guests_play_music == on)
+		return;
+	guests_play_music = on;
+	const uint64_t now_ms = NowMs();
+	// Switched off: a guest's music that plays stops
+	if(!on && dj_slot != 0)
+	{
+		dj_slot = 0;
+		music_now = MusicNow();
+		music_now_set_ms = now_ms;
+		music_now_quiet_until_ms = now_ms + 6000;
+	}
+	// Everybody hears of it: their Music menu offers their own music, or no longer
+	if(music_now.kind == kMusicNone)
+		music_now_quiet_until_ms = std::max(music_now_quiet_until_ms, now_ms + 6000);
+	SendMusicNow(now_ms);
+}
+
+void Host::EndDj(Deferred &d, uint64_t now_ms)
+{
+	dj_slot = 0;
+	music_now = MusicNow();
+	music_now_set_ms = now_ms;
+	music_now_quiet_until_ms = now_ms + 6000;
+	SendMusicNow(now_ms);
+	d.dj_changed = true;
+	d.dj_slot = 0;
+	d.dj_name.clear();
+}
+
 void Host::SendMusicNow(uint64_t now_ms)
 {
 	MusicNow m = music_now;
+	m.guests_play = guests_play_music;
+	m.dj = dj_slot;
+	if(dj_slot != 0)
+		m.guests_control = false;
 	// Where the track is now, counted on from when it was said
 	if(m.playing && now_ms > music_now_set_ms)
 	{
@@ -3270,7 +3407,8 @@ void Host::PollBlobs(uint64_t now_ms)
 		{
 			Guest &g = *entry.second;
 			const bool its_skin = g.look.kind == LookKind::Skin && !g.skin_ok && g.look.skin.hash == request.hash;
-			if(g.confirmed && ((g.avatar.Valid() && g.avatar.hash == request.hash) || its_skin))
+			const bool its_cover = g.slot == dj_slot && g.dj_cover.Valid() && g.dj_cover.hash == request.hash;
+			if(g.confirmed && ((g.avatar.Valid() && g.avatar.hash == request.hash) || its_skin || its_cover))
 			{
 				std::vector<uint8_t> payload;
 				ByteWriter w(payload);

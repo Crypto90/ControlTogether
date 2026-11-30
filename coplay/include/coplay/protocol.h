@@ -198,6 +198,14 @@ enum class PacketType : uint8_t
 	 * where the host lets guests (MusicNow::guests_control). Older hosts ignore it.
 	 */
 	MusicControlUp = 0x32,
+	/**
+	 * guest -> host, from 0.9.8, where the host lets guests play music to the room
+	 * (MusicNow::guests_play): u32 sequence, then one Opus frame of the guest's music, as Music.
+	 * The host passes the last one who started on to everybody else. Older hosts ignore it.
+	 */
+	MusicUp = 0x33,
+	/** guest -> host, from 0.9.8: what the guest's music is (MusicNow); kMusicNone when it stops. */
+	MusicNowUp = 0x34,
 
 	Bye = 0x40,             // both directions
 	BlobRequest = 0x41,     // both directions
@@ -1146,13 +1154,17 @@ struct MusicNow
 	uint16_t count = 0;
 	/** The host lets the others play, pause, skip and seek (MusicControl); off at first. */
 	bool guests_control = false;
+	/** The host lets the others play music of their own to the room (MusicUp); off at first. */
+	bool guests_play = false;
+	/** Whose music it is: a guest's slot, 0 the host's. */
+	uint8_t dj = 0;
 
 	bool operator==(const MusicNow &o) const
 	{
 		return kind == o.kind && playing == o.playing && track == o.track && position_ms == o.position_ms
 			&& duration_ms == o.duration_ms && title == o.title && artist == o.artist && album == o.album
 			&& cover.hash == o.cover.hash && cover.size == o.cover.size && index == o.index && count == o.count
-			&& guests_control == o.guests_control;
+			&& guests_control == o.guests_control && guests_play == o.guests_play && dj == o.dj;
 	}
 	bool operator!=(const MusicNow &o) const { return !(*this == o); }
 };

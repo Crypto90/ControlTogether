@@ -457,6 +457,37 @@ void Client::SendMusicControl(uint8_t action, uint32_t track, uint32_t position_
 		Send(PacketType::MusicControlUp, payload);
 }
 
+void Client::SendMusicUp(const uint8_t *data, size_t size)
+{
+	if(!connected || lost || !data || !size || size > kMaxPayload - 4)
+		return;
+	std::vector<uint8_t> payload;
+	payload.reserve(size + 4);
+	ByteWriter w(payload);
+	w.U32(++music_up_seq);
+	w.Bytes(data, size);
+	Send(PacketType::MusicUp, payload);
+}
+
+void Client::SendMusicNowUp(const MusicNow &now)
+{
+	if(!connected || lost)
+		return;
+	std::vector<uint8_t> payload;
+	ByteWriter w(payload);
+	WriteMusicNow(w, now);
+	Send(PacketType::MusicNowUp, payload);
+}
+
+BlobRef Client::SetMusicCover(const std::vector<uint8_t> &jpeg)
+{
+	if(jpeg.empty() || jpeg.size() > kMusicCoverMax)
+		return BlobRef();
+	std::lock_guard<std::mutex> lock(blob_mutex);
+	// Served from the store the host asks for what we wrote in: it asks only for what we named
+	return chat_blobs.Put(jpeg);
+}
+
 void Client::SetKeyMouse(const KeyMouseState &state)
 {
 	if(!connected || lost)

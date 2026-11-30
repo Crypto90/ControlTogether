@@ -529,7 +529,7 @@ test('everything together never goes past full scale, and below the knee nothing
 /** A MusicNow as coplay/src/protocol.cpp WriteMusicNow writes it. */
 function musicNowBytes({ kind = 2, playing = true, track = 7, positionMs = 61000, durationMs = 214000, title = 'Midnight City',
   artist = 'M83', album = 'Hurry Up', hash = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]), size = 5000, index = 3, count = 12,
-  guestsControl = null }) {
+  guestsControl = null, guestsPlay = false, dj = null }) {
   const enc = new TextEncoder();
   const parts = [];
   const u8 = (v) => parts.push(Uint8Array.of(v));
@@ -541,6 +541,7 @@ function musicNowBytes({ kind = 2, playing = true, track = 7, positionMs = 61000
   parts.push(hash); u16(size);
   u16(index); u16(count);
   if (guestsControl !== null) u8(guestsControl ? 1 : 0);
+  if (dj !== null) { parts.pop(); u8((guestsControl ? 1 : 0) | (guestsPlay ? 2 : 0)); u8(dj); }
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let at = 0;
   for (const p of parts) { out.set(p, at); at += p.length; }
@@ -562,6 +563,11 @@ test('what plays now, as the host writes it', () => {
   assert.equal(m.index, 3);
   assert.equal(m.count, 12);
   assert.equal(m.guestsControl, true);
+  // A guest plays to the room, and the host lets guests play
+  const dj = P.readMusicNow(musicNowBytes({ guestsControl: false, guestsPlay: true, dj: 2 }));
+  assert.equal(dj.dj, 2);
+  assert.equal(dj.guestsPlay, true);
+  assert.equal(dj.guestsControl, false);
   // Without the last byte: the host does not let guests
   assert.equal(P.readMusicNow(musicNowBytes({})).guestsControl, false);
   // No cover; a program's sound; a kind of a newer host reads as nothing; cut short is nothing

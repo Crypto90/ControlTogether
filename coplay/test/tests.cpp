@@ -1529,6 +1529,9 @@ struct TestHost
 	std::atomic<int> wake_requests{0};
 	std::atomic<int> mode_switches{0};
 	std::vector<std::pair<std::string, MusicControl>> music_controls;
+	std::atomic<int> dj_slot{0};
+	std::atomic<int> dj_changes{0};
+	std::atomic<int> dj_frames{0};
 	std::atomic<int> last_mode_switch{0};
 	std::vector<std::pair<uint8_t, std::vector<uint8_t>>> cams;  // slot, picture
 	std::vector<ChatMessage> chats;
@@ -1585,6 +1588,8 @@ struct TestHost
 			std::lock_guard<std::mutex> lock(mutex);
 			music_controls.emplace_back(name, c);
 		};
+		cb.on_dj_changed = [this](uint8_t slot, const std::string &) { dj_slot = slot; dj_changes++; };
+		cb.on_dj_music = [this](const uint8_t *, size_t) { dj_frames++; };
 		cb.on_key_mouse = [this](const KeyMouseUpdate &u) {
 			std::lock_guard<std::mutex> lock(mutex);
 			key_mouse.push_back(u);
@@ -3430,6 +3435,116 @@ TEST(net_music_now_to_every_guest_with_its_cover)
 	MusicNow none;
 	h.host->SetMusicNow(none, {});
 	CHECK(WaitFor([&] { return last(listens).kind == kMusicNone && last(game_only).kind == kMusicNone; }, 2000));
+}
+
+TEST(net_guests_play_music_to_the_room)
+{
+	// Where the host lets them, a guest plays its own music to the room: the others hear it and
+	// see what it is with its cover, the guest does not get it back; the last who starts plays,
+	// the host's own takes over, and leaving or switching it off stops it
+	TestHost h;
+	TestGuest mia(h.MakeInvite(), "Mia", kWantAll | kWantMusic);
+	TestGuest leo(h.MakeInvite(), "Leo", kWantAll | kWantMusic);
+	CHECK(mia.Connect());
+	CHECK(leo.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 2; }, 2000));
+	auto last = [](TestGuest &g) {
+		std::lock_guard<std::mutex> lock(g.mutex);
+		return g.music_now.empty() ? MusicNow() : g.music_now.back();
+	};
+	auto slot_of = [&](TestGuest &g) { return g.LastState().your_slot; };
+	MusicNow mine;
+	mine.kind = kMusicFiles;
+	mine.playing = true;
+	mine.track = 1;
+	mine.duration_ms = 180000;
+	mine.title = "Mia's song";
+	std::vector<uint8_t> cover(3000, 42);
+	mine.cover = mia.client->SetMusicCover(cover);
+	CHECK(mine.cover.Valid());
+
+	// Not allowed: nothing happens
+	mia.client->SendMusicNowUp(mine);
+	SleepMs(300);
+	CHECK(h.dj_changes == 0);
+
+	h.host->SetGuestsPlayMusic(true);
+	CHECK(WaitFor([&] { return last(leo).guests_play; }, 2000));
+	mia.client->SendMusicNowUp(mine);
+	CHECK(WaitFor([&] { return h.dj_slot == slot_of(mia); }, 2000));
+	CHECK(WaitFor([&] { return last(leo).title == "Mia's song" && last(leo).dj == slot_of(mia); }, 2000));
+	CHECK(last(mia).dj == slot_of(mia));
+	// Its cover comes from it through the host
+	CHECK(WaitFor([&] { return last(leo).cover.Valid(); }, 3000));
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(leo.mutex);
+		return !leo.music_covers.empty();
+	}, 3000));
+	BlobData got = leo.client->Avatar(mine.cover.hash);
+	CHECK(got && *got == cover);
+	// Its frames: to Leo and the host, not back to Mia
+	size_t mia_before;
+	{
+		std::lock_guard<std::mutex> lock(mia.mutex);
+		mia_before = mia.music.size();
+	}
+	for(uint8_t i = 0; i < 20; i++)
+	{
+		std::vector<uint8_t> opus(200, i);
+		mia.client->SendMusicUp(opus.data(), opus.size());
+		SleepMs(1);
+	}
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(leo.mutex);
+		return leo.music.size() >= 20;
+	}, 2000));
+	CHECK(WaitFor([&] { return h.dj_frames >= 20; }, 2000));
+	SleepMs(100);
+	{
+		std::lock_guard<std::mutex> lock(mia.mutex);
+		CHECK(mia.music.size() == mia_before);
+	}
+	// Leo's frames do not go anywhere while Mia plays
+	const int frames = h.dj_frames;
+	std::vector<uint8_t> other(100, 9);
+	leo.client->SendMusicUp(other.data(), other.size());
+	SleepMs(200);
+	CHECK(h.dj_frames == frames);
+
+	// Leo starts his: his plays now
+	MusicNow his = mine;
+	his.title = "Leo's song";
+	his.cover = BlobRef();
+	leo.client->SendMusicNowUp(his);
+	CHECK(WaitFor([&] { return h.dj_slot == slot_of(leo) && last(mia).dj == slot_of(leo); }, 2000));
+	CHECK(last(mia).title == "Leo's song");
+
+	// The host's own takes over
+	MusicNow host;
+	host.kind = kMusicFiles;
+	host.playing = true;
+	host.title = "The host's";
+	h.host->SetMusicNow(host, {});
+	CHECK(WaitFor([&] { return last(leo).dj == 0 && last(leo).title == "The host's"; }, 2000));
+	// ... and its "nothing" does not end a guest's: Mia again, then the host says nothing
+	mia.client->SendMusicNowUp(mine);
+	CHECK(WaitFor([&] { return last(leo).dj == slot_of(mia); }, 2000));
+	h.host->SetMusicNow(MusicNow(), {});
+	SleepMs(300);
+	CHECK(last(leo).dj == slot_of(mia) && last(leo).kind == kMusicFiles);
+
+	// Mia leaves: her music stops
+	const uint8_t mia_slot = slot_of(mia);
+	mia.client->Stop();
+	CHECK(WaitFor([&] { return last(leo).kind == kMusicNone && last(leo).dj == 0; }, 4000));
+	CHECK(h.dj_slot == 0);
+	(void)mia_slot;
+
+	// Switched off: Leo's stops at once
+	leo.client->SendMusicNowUp(his);
+	CHECK(WaitFor([&] { return h.dj_slot == slot_of(leo); }, 2000));
+	h.host->SetGuestsPlayMusic(false);
+	CHECK(WaitFor([&] { return last(leo).kind == kMusicNone && !last(leo).guests_play; }, 2000));
 }
 
 /** Plays the console: produces frames and answers key frame requests. */

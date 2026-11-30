@@ -245,6 +245,15 @@ struct HostCallbacks
 	std::function<void(uint8_t slot, const std::string &name, uint8_t mode)> on_mode_switch_requested;
 	/** A guest presses a control of the room's music, where MusicNow::guests_control lets guests; once per press. */
 	std::function<void(uint8_t slot, const std::string &name, const MusicControl &control)> on_music_control;
+	/**
+	 * Whose music the room hears changed: a guest started its own (SetGuestsPlayMusic), slot and
+	 * name, or nobody's any more (slot 0). The host's own music stops when a guest's starts.
+	 */
+	std::function<void(uint8_t slot, const std::string &name)> on_dj_changed;
+	/** What a guest's music is now, while it plays to the room (cover as the room gets it). */
+	std::function<void(const MusicNow &now)> on_dj_now;
+	/** One Opus frame of a guest's music, for the host to hear it too. */
+	std::function<void(const uint8_t *data, size_t size)> on_dj_music;
 	/** Somebody knocked, or stopped waiting; see Host::Pending(). */
 	std::function<void()> on_pending_changed;
 	/**
@@ -327,6 +336,12 @@ class Host
 		 * stops. Any thread.
 		 */
 		void SetMusicNow(const MusicNow &now, const std::vector<uint8_t> &cover);
+		/**
+		 * Whether guests may play music of their own to the room (MusicUp, MusicNowUp); off at first.
+		 * The last one who starts plays, until it stops, leaves, or the host plays its own (SetMusicNow).
+		 * Switched off, a guest's music that plays stops. Any thread.
+		 */
+		void SetGuestsPlayMusic(bool on);
 		/** One frame of raw haptics PCM. */
 		void PushHaptics(const uint8_t *data, size_t size);
 
@@ -513,6 +528,11 @@ class Host
 		{
 			uint32_t conn_id = 0;
 			uint8_t slot = 0;
+			/** Its own music's cover, while it plays to the room (MusicNowUp): asked for, then handed out. */
+			BlobRef dj_cover;
+			/** The last of its music frames (MusicUp::seq), to drop late ones. */
+			uint32_t music_up_seq = 0;
+			bool music_up_any = false;
 			/** The last of its presses of the room's music's controls acted on (MusicControl::seq). */
 			uint32_t music_control_seq = 0;
 			bool music_control_any = false;
@@ -641,6 +661,13 @@ class Host
 			uint8_t mode_switch = 0; // a guest's ModeSwitchUp: the GcMode asked for
 			// Guests' presses of the room's music's controls: slot, name, what
 			std::vector<std::tuple<uint8_t, std::string, MusicControl>> music_controls;
+			// Whose music plays changed (a guest's): slot, name; and what it is now, and its frames
+			bool dj_changed = false;
+			uint8_t dj_slot = 0;
+			std::string dj_name;
+			bool dj_now_changed = false;
+			MusicNow dj_now;
+			std::vector<std::vector<uint8_t>> dj_frames;
 			uint8_t mode_switch_slot = 0;
 			std::string mode_switch_name;
 			std::string wake_name;
@@ -889,6 +916,11 @@ class Host
 		/** After the music stopped, "none" goes out a few more times until then. */
 		uint64_t music_now_quiet_until_ms = 0;
 		void SendMusicNow(uint64_t now_ms);
+		bool guests_play_music = false;
+		/** Whose music plays: a guest's slot, 0 none or the host's own. */
+		uint8_t dj_slot = 0;
+		/** A guest's music stops (it stopped, left, or the host's starts): "none" goes out. */
+		void EndDj(Deferred &d, uint64_t now_ms);
 		uint32_t haptics_seq = 0;
 		uint32_t voice_seq = 0;
 		uint32_t cam_seq = 0;

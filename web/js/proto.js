@@ -159,7 +159,7 @@ export const MUSIC_SEEK = 5;
 
 /**
  * What the room's music is now (coplay::MusicNow): {kind, playing, track, positionMs, durationMs,
- * title, artist, album, cover (a blob reference), index, count, guestsControl}, or null.
+ * title, artist, album, cover (a blob reference), index, count, guestsControl, guestsPlay, dj}, or null.
  */
 export function readMusicNow(payload) {
   const r = new Reader(payload);
@@ -177,7 +177,11 @@ export function readMusicNow(payload) {
     count: r.u16(),
   };
   if (!r.ok) return null;
-  m.guestsControl = r.remaining > 0 && (r.u8() & 1) !== 0;
+  const flags = r.remaining > 0 ? r.u8() : 0;
+  m.guestsControl = (flags & 1) !== 0;
+  m.guestsPlay = (flags & 2) !== 0;
+  // Whose music it is: a guest's slot, 0 the host's
+  m.dj = r.remaining > 0 ? r.u8() : 0;
   // A kind of a newer host: as nothing
   if (m.kind > MUSIC_FILES) m.kind = MUSIC_NONE;
   return m;

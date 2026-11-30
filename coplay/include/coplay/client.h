@@ -182,6 +182,15 @@ class Client
 		 * (MusicNow::guests_control); `track` is MusicNow::track of what plays, `position_ms` where to (kMusicSeek).
 		 */
 		void SendMusicControl(uint8_t action, uint32_t track, uint32_t position_ms = 0);
+		/**
+		 * Our own music to the room, where the host lets guests (MusicNow::guests_play): one Opus
+		 * frame (stereo, 48 kHz), and what it is (MusicNow, kMusicNone when it stops; send it again
+		 * every two seconds while it plays). The host passes the last who started on to everybody.
+		 */
+		void SendMusicUp(const uint8_t *data, size_t size);
+		void SendMusicNowUp(const MusicNow &now);
+		/** Our music's cover (a small JPEG), which the host may ask for: its reference for MusicNow::cover. */
+		BlobRef SetMusicCover(const std::vector<uint8_t> &jpeg);
 		/** Changes which streams the host sends, for example to switch to controller-only. */
 		void SetWant(uint8_t want);
 		uint8_t Want() const { return want; }
@@ -337,6 +346,7 @@ class Client
 		/** The covers of the room's music asked for (with blob_mutex): their arrival goes to on_music_cover. */
 		std::set<BlobHash> music_cover_hashes;
 		std::atomic<uint32_t> music_control_seq{0};
+		std::atomic<uint32_t> music_up_seq{0};
 		BlobStore chat_blobs; // with blob_mutex
 		std::deque<BlobHash> chat_blob_order; // with blob_mutex
 
