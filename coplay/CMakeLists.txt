@@ -35,6 +35,7 @@ add_library(coplay STATIC
 	include/coplay/picture.h
 	include/coplay/protocol.h
 	include/coplay/relay.h
+	include/coplay/roomcode.h
 	include/coplay/socket.h
 	include/coplay/stun.h
 	include/coplay/skin.h
@@ -58,6 +59,7 @@ add_library(coplay STATIC
 	src/mixer.cpp
 	src/picture.cpp
 	src/protocol.cpp
+	src/roomcode.cpp
 	src/relay.cpp
 	src/socket.cpp
 	src/stun.cpp

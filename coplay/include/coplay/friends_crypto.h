@@ -113,6 +113,11 @@ constexpr uint32_t kFriendCodeCandidates = 8;
  * the first u48 of x[6i..6i+6] below 281 * 10^12, mod 10^12.
  */
 std::string FriendCode(const Id16 &link_key, uint32_t n = 0);
+/**
+ * Twelve uniform digits from 60 bytes of key material, as friend codes and room codes draw them:
+ * the first u48 of x[6i..6i+6] below 281 * 10^12, mod 10^12 (the last one if none is below it).
+ */
+std::string TwelveDigits(const Bytes &x);
 /** "1234 5678 9012" */
 std::string FormatFriendCode(const std::string &digits);
 /**

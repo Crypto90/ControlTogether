@@ -435,11 +435,15 @@ std::string FriendCode(const Id16 &link_key, uint32_t n)
 	info += static_cast<char>(n >> 16);
 	info += static_cast<char>(n >> 8);
 	info += static_cast<char>(n);
-	const Bytes x = Hkdf(Bytes(), B(link_key), info, 60);
+	return TwelveDigits(Hkdf(Bytes(), B(link_key), info, 60));
+}
+
+std::string TwelveDigits(const Bytes &x)
+{
 	// The largest multiple of 10^12 a u48 holds: below it, mod 10^12 is uniform
 	const uint64_t limit = 281000000000000ull;
 	uint64_t v = 0;
-	for(size_t i = 0; i < 10; i++)
+	for(size_t i = 0; i < 10 && 6 * i + 6 <= x.size(); i++)
 	{
 		v = 0;
 		for(size_t j = 0; j < 6; j++)

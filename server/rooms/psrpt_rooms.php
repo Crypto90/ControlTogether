@@ -59,6 +59,20 @@
 //
 // The first announce of an id keeps a hash of its token: only that host can change
 // or remove its room afterwards. A room that is not announced again disappears.
+//
+// Room codes (docs/room-codes.md): twelve digits a host can tell somebody instead of an invite,
+// for any session, listed or not. The host's app keeps its invite here sealed under an alias
+// worked out from the code; this file never sees the code or the invite, and lists nothing.
+//   A host (POST):
+//     v=1 action=code alias=<64 hex> token=<32 hex> data=<the sealed invite, base64url without padding>
+//     v=1 action=uncode alias=<64 hex> token=<32 hex>
+//   answer: {"v":1,"ok":true,"refresh":60000} ("refresh": how often the host sends it again, in
+//   milliseconds; a code not sent again for PSRPT_ROOMS_CODE_TTL seconds leads nowhere)
+//   Whoever has the code (GET):
+//     ?v=1&code=<64 hex: the alias>
+//   answer: {"v":1,"ok":true,"data":"..."}, or {"v":1,"ok":false,"error":"no room has this code"}
+//   (404), or "too many codes tried" (429: PSRPT_ROOMS_CODE_LOOKUPS_PER_HOUR from one address,
+//   found or not, so that guessing one stays hopeless).
 
 declare(strict_types=1);
 
@@ -123,6 +137,20 @@ const PSRPT_SUPPORTER_REVOKED = '';
  * reachable from the web.
  */
 const PSRPT_ROOMS_STATS_DIR = '';
+/** Seconds a room code leads to its session when its host does not send it again. */
+const PSRPT_ROOMS_CODE_TTL = 180;
+/** How often a host sends its room code again, in milliseconds. */
+const PSRPT_ROOMS_CODE_MS = 60000;
+/** Room codes kept at the same time. One takes about 1 KB. */
+const PSRPT_ROOMS_CODES_MAX = 2000;
+/**
+ * Room codes one address may look up in an hour, found or not: with a trillion codes, guessing
+ * one that leads somewhere stays hopeless. Counted as the limit of rooms per address is, under a
+ * keyed hash of the address; the address itself is written nowhere.
+ */
+const PSRPT_ROOMS_CODE_LOOKUPS_PER_HOUR = 20;
+/** Room codes one address may send in an hour (a host sends its own once a minute). */
+const PSRPT_ROOMS_CODE_PUTS_PER_HOUR = 600;
 
 /** The settings of psrpt_rooms.config.php next to this file, if there is one. */
 function psrpt_rooms_config(): array
@@ -472,6 +500,72 @@ function psrpt_rooms_now(string $dir, int $ttl): array
     return ['rooms' => $rooms, 'players' => $players];
 }
 
+// ------------------------------------------------------------------ room codes
+
+/** Where a room code's sealed invite is kept: named after a hash of its alias. */
+function psrpt_rooms_code_path(string $dir, string $alias): string
+{
+    return $dir . DIRECTORY_SEPARATOR . basename(hash('sha256', 'code ' . $alias)) . '.code';
+}
+
+/** A room code that its host still sends, or null. */
+function psrpt_rooms_code_read(string $path, int $ttl): ?array
+{
+    if (!is_file($path) || filemtime($path) < time() - $ttl) {
+        return null;
+    }
+    $entry = json_decode((string) @file_get_contents($path), true);
+    if (!is_array($entry) || !is_string($entry['data'] ?? null) || !is_string($entry['token'] ?? null)
+        || time() - (int) ($entry['t'] ?? 0) > $ttl) {
+        return null;
+    }
+    return $entry;
+}
+
+/**
+ * Counts one more $what for the client's address in this hour: true while there were fewer than
+ * $most, false after that, null when nothing can be counted. Under a hash of the keyed hash that
+ * the limit of rooms per address uses; an hour's counts go when the next hour begins.
+ */
+function psrpt_rooms_take(string $dir, string $what, int $most): ?bool
+{
+    $hour = intdiv(time(), 3600);
+    $folder = $dir . DIRECTORY_SEPARATOR . 'rate-' . $hour;
+    if (!is_dir($folder)) {
+        if (!@mkdir($folder, 0700) && !is_dir($folder)) {
+            return null;
+        }
+        foreach (glob($dir . DIRECTORY_SEPARATOR . 'rate-*', GLOB_ONLYDIR) ?: [] as $old) {
+            if ($old !== $folder) {
+                foreach (glob($old . DIRECTORY_SEPARATOR . '*') ?: [] as $file) {
+                    @unlink($file);
+                }
+                @rmdir($old);
+            }
+        }
+    }
+    $path = $folder . DIRECTORY_SEPARATOR . hash('sha256', $what . ' ' . psrpt_rooms_announcer($dir));
+    $handle = @fopen($path, 'c+');
+    if (!$handle) {
+        return null;
+    }
+    if (!flock($handle, LOCK_EX)) {
+        fclose($handle);
+        return null;
+    }
+    $count = (int) stream_get_contents($handle);
+    $taken = $count < $most;
+    if ($taken) {
+        rewind($handle);
+        ftruncate($handle, 0);
+        fwrite($handle, (string) ($count + 1));
+        fflush($handle);
+    }
+    flock($handle, LOCK_UN);
+    fclose($handle);
+    return $taken;
+}
+
 // ------------------------------------------------------------------ the request
 
 if (!psrpt_rooms_origin_allowed()) {
@@ -486,6 +580,9 @@ $ttl = max($ttl, (int) ceil($poll * 3 / 1000));
 $preview_ms = psrpt_rooms_preview_ms();
 $preview_max = (int) psrpt_rooms_setting('PSRPT_ROOMS_PREVIEW_MAX', PSRPT_ROOMS_PREVIEW_MAX);
 $face_max = (int) psrpt_rooms_setting('PSRPT_ROOMS_FACE_MAX', PSRPT_ROOMS_FACE_MAX);
+$code_ms = (int) psrpt_rooms_setting('PSRPT_ROOMS_CODE_MS', PSRPT_ROOMS_CODE_MS);
+// A code has to outlive the pause between two sends of its host
+$code_ttl = max((int) psrpt_rooms_setting('PSRPT_ROOMS_CODE_TTL', PSRPT_ROOMS_CODE_TTL), (int) ceil($code_ms * 2 / 1000));
 
 $dir = psrpt_rooms_dir();
 if ($dir === null) {
@@ -496,6 +593,27 @@ $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 if ($method !== 'POST') {
     if (($_GET['v'] ?? '1') !== '1') {
         psrpt_rooms_answer(200, ['ok' => false, 'error' => 'this list only knows version 1 of the protocol', 'rooms' => []]);
+    }
+    if (isset($_GET['code'])) {
+        // What a room code stands for, sealed: anybody with the alias may ask, a few times an hour
+        $alias = $_GET['code'];
+        if (!is_string($alias) || !preg_match('/^[0-9a-f]{64}$/', $alias)) {
+            psrpt_rooms_answer(400, ['ok' => false, 'error' => 'malformed request']);
+        }
+        $taken = psrpt_rooms_take($dir, 'code lookup', (int) psrpt_rooms_setting('PSRPT_ROOMS_CODE_LOOKUPS_PER_HOUR', PSRPT_ROOMS_CODE_LOOKUPS_PER_HOUR));
+        if ($taken === null) {
+            psrpt_rooms_answer(503, ['ok' => false, 'error' => 'the list cannot look codes up right now']);
+        }
+        if (!$taken) {
+            $retry = 3600 - time() % 3600;
+            header('Retry-After: ' . $retry);
+            psrpt_rooms_answer(429, ['ok' => false, 'error' => 'too many codes tried', 'retry' => $retry]);
+        }
+        $entry = psrpt_rooms_code_read(psrpt_rooms_code_path($dir, $alias), $code_ttl);
+        if ($entry === null) {
+            psrpt_rooms_answer(404, ['ok' => false, 'error' => 'no room has this code']);
+        }
+        psrpt_rooms_answer(200, ['ok' => true, 'data' => $entry['data']]);
     }
     if (isset($_GET['preview']) || isset($_GET['face'])) {
         // The picture of a room that is on the list, or of one of its players
@@ -565,6 +683,64 @@ if ($method !== 'POST') {
 
 $version = $_POST['v'] ?? '';
 $action = $_POST['action'] ?? '';
+if ($action === 'code' || $action === 'uncode') {
+    // A host's room code: its invite sealed under the code's alias, sent again while it hosts
+    $alias = $_POST['alias'] ?? '';
+    $token = $_POST['token'] ?? '';
+    $data = $_POST['data'] ?? '';
+    if (!is_string($version) || !is_string($alias) || !is_string($token) || !is_string($data)
+        || !preg_match('/^[0-9a-f]{64}$/', $alias) || !preg_match('/^[0-9a-f]{32}$/', $token)
+        || ($action === 'code' && (!preg_match('/^[A-Za-z0-9_-]{38,2800}$/', $data) || strlen($data) % 4 === 1))) {
+        psrpt_rooms_answer(400, ['ok' => false, 'error' => 'malformed request']);
+    }
+    if ($version !== '1') {
+        psrpt_rooms_answer(200, ['ok' => false, 'error' => 'this list only knows version 1 of the protocol']);
+    }
+    $path = psrpt_rooms_code_path($dir, $alias);
+    $token_hash = hash('sha256', $token);
+    $existing = psrpt_rooms_code_read($path, $code_ttl);
+    if ($existing !== null && !hash_equals($existing['token'], $token_hash)) {
+        psrpt_rooms_answer(403, ['ok' => false, 'error' => 'this code belongs to somebody else']);
+    }
+    if ($action === 'uncode') {
+        if ($existing !== null) {
+            @unlink($path);
+        }
+        psrpt_rooms_answer(200, ['ok' => true, 'refresh' => $code_ms]);
+    }
+    $taken = psrpt_rooms_take($dir, 'code put', (int) psrpt_rooms_setting('PSRPT_ROOMS_CODE_PUTS_PER_HOUR', PSRPT_ROOMS_CODE_PUTS_PER_HOUR));
+    if ($taken === null) {
+        psrpt_rooms_answer(503, ['ok' => false, 'error' => 'the list cannot keep codes right now']);
+    }
+    if (!$taken) {
+        header('Retry-After: ' . (3600 - time() % 3600));
+        psrpt_rooms_answer(429, ['ok' => false, 'error' => 'too many codes from one address']);
+    }
+    if ($existing === null) {
+        $max_codes = (int) psrpt_rooms_setting('PSRPT_ROOMS_CODES_MAX', PSRPT_ROOMS_CODES_MAX);
+        $count = 0;
+        foreach (new FilesystemIterator($dir, FilesystemIterator::SKIP_DOTS) as $file) {
+            if ($file->isFile() && $file->getExtension() === 'code') {
+                if ($file->getMTime() < time() - $code_ttl) {
+                    @unlink($file->getPathname());
+                } else {
+                    $count++;
+                }
+            }
+        }
+        if ($count >= $max_codes) {
+            header('Retry-After: 60');
+            psrpt_rooms_answer(503, ['ok' => false, 'error' => 'the list keeps too many codes, try again in a minute']);
+        }
+    }
+    $temp = $path . '.' . bin2hex(random_bytes(4)) . '.tmp';
+    $entry = ['token' => $token_hash, 'data' => $data, 't' => time()];
+    if (@file_put_contents($temp, json_encode($entry, JSON_UNESCAPED_SLASHES)) === false || !@rename($temp, $path)) {
+        @unlink($temp);
+        psrpt_rooms_answer(503, ['ok' => false, 'error' => 'the list cannot keep the code']);
+    }
+    psrpt_rooms_answer(200, ['ok' => true, 'refresh' => $code_ms]);
+}
 $id = $_POST['id'] ?? '';
 $token = $_POST['token'] ?? '';
 if (!is_string($version) || !is_string($action) || !is_string($id) || !is_string($token)

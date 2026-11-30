@@ -9,6 +9,8 @@
 
 #include <coplay/bytes.h>
 #include <coplay/friends_crypto.h>
+#include <coplay/invite.h>
+#include <coplay/roomcode.h>
 
 #include <cstdio>
 #include <cstring>
@@ -17,6 +19,12 @@
 
 using namespace coplay::friends;
 using coplay::ByteWriter;
+using coplay::RoomCode;
+using coplay::RoomCodeAlias;
+using coplay::Secret;
+using coplay::SealRoomCode;
+using coplay::SecretToString;
+using coplay::kRoomCodeIterations;
 
 namespace {
 
@@ -324,6 +332,23 @@ int main()
 			+ Quote(FriendCode(link_key, 2)) + "],\"shown\":" + Quote(FormatFriendCode(digits)) + ",\"rejected_link_key\":\"" + Hex(rejected)
 			+ "\",\"rejected_code\":" + Quote(FriendCode(rejected, 0)) + ",\"iterations\":" + std::to_string(kFriendCodeIterations) + ",\"alias\":\""
 			+ Hex(alias.id) + "\",\"key\":\"" + Hex(alias.key) + "\",\"fp\":\"" + Hex(bob.fp) + "\",\"data\":\"" + Hex(data) + "\"}");
+	}
+
+	// ---- room codes: a session's code from its secret, its alias, the invite sealed under it
+	{
+		Secret secret{};
+		for(size_t i = 0; i < secret.size(); i++)
+			secret[i] = static_cast<uint8_t>(0xa0 + i);
+		const std::string digits = RoomCode(secret);
+		const CodeAlias alias = RoomCodeAlias(digits);
+		const std::string invite = "psrpt://-/" + SecretToString(secret);
+		const std::string web = "https://play.controltogether.com/#" + SecretToString(secret) + "?n=Alice&c=ps5";
+		Bytes data, data_alone;
+		SealRoomCode(alias, invite, web, data, f.Random());
+		SealRoomCode(alias, invite, std::string(), data_alone, f.Random());
+		add("room_code", "{\"secret\":\"" + Hex(secret) + "\",\"code\":" + Quote(digits) + ",\"shown\":" + Quote(FormatFriendCode(digits))
+			+ ",\"iterations\":" + std::to_string(kRoomCodeIterations) + ",\"alias\":\"" + Hex(alias.id) + "\",\"key\":\"" + Hex(alias.key)
+			+ "\",\"invite\":" + Quote(invite) + ",\"web\":" + Quote(web) + ",\"data\":\"" + Hex(data) + "\",\"data_alone\":\"" + Hex(data_alone) + "\"}");
 	}
 
 	std::printf("{\n");

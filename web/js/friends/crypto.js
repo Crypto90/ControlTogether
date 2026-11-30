@@ -281,10 +281,17 @@ export const FRIEND_CODE_CANDIDATES = 8;
  * the first u48 of x[6i..6i+6] below 281 * 10^12, mod 10^12.
  */
 export async function friendCode(linkKey, n = 0) {
-  const x = await hkdf(null, linkKey, concat(utf8('psrpt friend code'), u32(n)), 60);
+  return twelveDigits(await hkdf(null, linkKey, concat(utf8('psrpt friend code'), u32(n)), 60));
+}
+
+/**
+ * Twelve uniform digits from 60 bytes of key material, as friend codes and room codes draw them:
+ * the first u48 of x[6i..6i+6] below 281 * 10^12, mod 10^12 (the last one if none is below it).
+ */
+export function twelveDigits(x) {
   // The largest multiple of 10^12 a u48 holds: below it, mod 10^12 is uniform. A u48 is exact in a number
   let v = 0;
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 10 && 6 * i + 6 <= x.length; i++) {
     v = 0;
     for (let j = 0; j < 6; j++) v = v * 256 + x[6 * i + j];
     if (v < 281e12) break;

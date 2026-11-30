@@ -16,6 +16,7 @@
 #include <coplay/mixer.h>
 #include <coplay/picture.h>
 #include <coplay/relay.h>
+#include <coplay/roomcode.h>
 #include <coplay/skin.h>
 #include <coplay/socket.h>
 #include <coplay/stun.h>
@@ -9649,6 +9650,41 @@ TEST(friends_friend_codes)
 	CHECK(!fc::OpenCodeLink(moved, data, fp_out, lk_out));
 	data.back() ^= 1;
 	CHECK(!fc::OpenCodeLink(alias, data, fp_out, lk_out));
+}
+
+TEST(room_codes)
+{
+	Secret secret{}, other{};
+	secret.fill(5);
+	other.fill(6);
+	// Twelve digits from the secret: the same every time, another for another invite
+	const std::string code = RoomCode(secret);
+	CHECK(code.size() == 12 && code.find_first_not_of("0123456789") == std::string::npos);
+	CHECK(code == RoomCode(secret) && code != RoomCode(other));
+	// Not the friend code of the same bytes, and another alias than a friend code with the same digits
+	fc::Id16 same{};
+	std::memcpy(same.data(), secret.data(), 16);
+	CHECK(code != fc::FriendCode(same));
+	const fc::CodeAlias alias = RoomCodeAlias(code, 1000);
+	CHECK(alias.id != fc::FriendCodeAlias(code, 1000).id);
+	// The invite and the link for browsers, sealed under the alias, open with the same code only
+	const std::string invite = "psrpt://-/" + SecretToString(secret) + "?meet=example.org/meet.php";
+	const std::string web = "https://example.org/#" + SecretToString(secret) + "?n=Alice";
+	fc::Bytes data;
+	CHECK(SealRoomCode(alias, invite, web, data));
+	std::string invite_out, web_out;
+	CHECK(OpenRoomCode(RoomCodeAlias(code, 1000), data, invite_out, web_out) && invite_out == invite && web_out == web);
+	CHECK(!OpenRoomCode(RoomCodeAlias(RoomCode(other), 1000), data, invite_out, web_out) && invite_out.empty());
+	fc::CodeAlias moved = alias;
+	moved.id[0] ^= 1;
+	CHECK(!OpenRoomCode(moved, data, invite_out, web_out));
+	data.back() ^= 1;
+	CHECK(!OpenRoomCode(alias, data, invite_out, web_out));
+	// Without a link for browsers, and what cannot be sealed
+	CHECK(SealRoomCode(alias, invite, std::string(), data) && OpenRoomCode(alias, data, invite_out, web_out) && invite_out == invite && web_out.empty());
+	CHECK(!SealRoomCode(alias, std::string(), web, data));
+	CHECK(!SealRoomCode(alias, invite + "\nx", web, data));
+	CHECK(!SealRoomCode(alias, invite, std::string(kRoomCodeMaxPlain, 'x'), data));
 }
 
 // ---------------------------------------------------------------- game computer (gamecomputer.h)
