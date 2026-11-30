@@ -922,6 +922,43 @@ bool ApplyChatMark(ChatMarks &marks, const ChatMark &m)
 	return changed;
 }
 
+void WriteMusicNow(ByteWriter &w, const MusicNow &m)
+{
+	w.U8(m.kind);
+	w.U8(m.playing ? 1 : 0);
+	w.U32(m.track);
+	w.U32(m.position_ms);
+	w.U32(m.duration_ms);
+	w.Str8(TruncateUtf8(m.title, kMusicTextMax));
+	w.Str8(TruncateUtf8(m.artist, kMusicTextMax));
+	w.Str8(TruncateUtf8(m.album, kMusicTextMax));
+	WriteBlobRef(w, m.cover);
+	w.U16(m.index);
+	w.U16(m.count);
+}
+
+bool ReadMusicNow(ByteReader &r, MusicNow &m)
+{
+	m.kind = r.U8();
+	m.playing = (r.U8() & 1) != 0;
+	m.track = r.U32();
+	m.position_ms = r.U32();
+	m.duration_ms = r.U32();
+	m.title = r.Str8();
+	m.artist = r.Str8();
+	m.album = r.Str8();
+	if(!r.ok() || !ReadBlobRef(r, m.cover))
+		return false;
+	m.index = r.U16();
+	m.count = r.U16();
+	if(!r.ok() || m.title.size() > kMusicTextMax || m.artist.size() > kMusicTextMax || m.album.size() > kMusicTextMax)
+		return false;
+	// What a newer host adds after this is read by apps that know it
+	if(m.kind > kMusicFiles)
+		m.kind = kMusicNone;
+	return true;
+}
+
 std::string TruncateUtf8(const std::string &s, size_t max)
 {
 	if(s.size() <= max)

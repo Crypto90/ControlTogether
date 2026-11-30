@@ -1368,6 +1368,9 @@ void Host::Tick(uint64_t now_ms, Deferred &d)
 	SendInputs(now_ms);
 	PollBlobs(now_ms);
 	ResendChats(now_ms);
+	// What the room's music is: again every two seconds, for those who came later or lost it
+	if((music_now.kind != kMusicNone || now_ms < music_now_quiet_until_ms) && now_ms - music_now_sent_ms >= 2000)
+		SendMusicNow(now_ms);
 
 	// Right after a change the state goes out a few times in quick succession, so that
 	// a lost packet does not leave a controller rumbling for long
@@ -2038,6 +2041,49 @@ void Host::PushMusic(const uint8_t *data, size_t size)
 			to.push_back(&g);
 	}
 	SendToEach(to, PacketType::Music, payload);
+}
+
+void Host::SetMusicNow(const MusicNow &now, const std::vector<uint8_t> &cover)
+{
+	if(!running)
+		return;
+	std::lock_guard<std::mutex> lock(mutex);
+	const BlobHash old_cover = music_now.cover.hash;
+	const bool had_cover = music_now.cover.Valid();
+	music_now = now;
+	music_now.cover = BlobRef();
+	if(!cover.empty() && cover.size() <= kMusicCoverMax)
+		music_now.cover = blobs.Put(cover);
+	// The cover before goes, unless it is the same (another track of the album)
+	if(had_cover && (!music_now.cover.Valid() || music_now.cover.hash != old_cover))
+		blobs.Forget(old_cover);
+	const uint64_t now_ms = NowMs();
+	music_now_set_ms = now_ms;
+	music_now_quiet_until_ms = now.kind == kMusicNone ? now_ms + 6000 : 0;
+	SendMusicNow(now_ms);
+}
+
+void Host::SendMusicNow(uint64_t now_ms)
+{
+	MusicNow m = music_now;
+	// Where the track is now, counted on from when it was said
+	if(m.playing && now_ms > music_now_set_ms)
+	{
+		const uint64_t at = static_cast<uint64_t>(m.position_ms) + (now_ms - music_now_set_ms);
+		m.position_ms = static_cast<uint32_t>(m.duration_ms ? std::min<uint64_t>(at, m.duration_ms) : std::min<uint64_t>(at, UINT32_MAX));
+	}
+	std::vector<uint8_t> payload;
+	ByteWriter w(payload);
+	WriteMusicNow(w, m);
+	std::vector<Guest *> to;
+	for(auto &entry : guests)
+	{
+		if(entry.second->confirmed)
+			to.push_back(entry.second.get());
+	}
+	if(!to.empty())
+		SendToEach(to, PacketType::MusicNow, payload);
+	music_now_sent_ms = now_ms;
 }
 
 void Host::PushHaptics(const uint8_t *data, size_t size)

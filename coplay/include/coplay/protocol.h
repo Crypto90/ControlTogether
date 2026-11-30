@@ -184,6 +184,12 @@ enum class PacketType : uint8_t
 	 * stereo, 48 kHz. Apps, pages and relays that do not know it pass it on or ignore it.
 	 */
 	Music = 0x2D,
+	/**
+	 * host -> guest, from 0.9.8: what the room's music is now (MusicNow): every two seconds while
+	 * music plays and at each change, to every guest. Its cover comes as a blob. Apps, pages and
+	 * relays that do not know it pass it on or ignore it.
+	 */
+	MusicNow = 0x2E,
 
 	Nack = 0x30,            // guest -> host
 	KeyframeRequest = 0x31, // guest -> host
@@ -1096,6 +1102,58 @@ constexpr uint16_t kNackWholeFrame = 0xffff;
 /** Appends as many entries as fit into one packet; returns how many were written. */
 size_t WriteNack(ByteWriter &w, const std::vector<NackEntry> &entries, size_t first, size_t max_payload);
 bool ReadNack(ByteReader &r, std::vector<NackEntry> &entries);
+
+/** What MusicNow::kind says plays. */
+enum MusicKind : uint8_t
+{
+	kMusicNone = 0,
+	/** The sound of a program on the host's computer (Spotify, a player): only its name is known. */
+	kMusicProgram = 1,
+	/** The host's own music files, from the app's music player: title, artist, cover, time. */
+	kMusicFiles = 2,
+};
+
+/** At most this many bytes (UTF-8) of a title, an artist or an album travel. */
+constexpr size_t kMusicTextMax = 120;
+
+/**
+ * What the room's music is now (PacketType::MusicNow): shown to everybody in the room, whether
+ * they listen or not. The position is where the track was when this was sent; the others count on
+ * from there while it plays.
+ */
+struct MusicNow
+{
+	uint8_t kind = kMusicNone;
+	bool playing = false;
+	/** Another number for each track the host starts (also the same track again). */
+	uint32_t track = 0;
+	uint32_t position_ms = 0;
+	/** 0 where it is not known (a program). */
+	uint32_t duration_ms = 0;
+	/** A program: its name ("Spotify"). Files: the track's title, or its file name without one. */
+	std::string title;
+	std::string artist;
+	std::string album;
+	/** The cover, a small JPEG (MusicCoverMax), as a blob; invalid for none. */
+	BlobRef cover;
+	/** Where in the host's list the track is (from 1), and how many there are; 0 where not known. */
+	uint16_t index = 0;
+	uint16_t count = 0;
+
+	bool operator==(const MusicNow &o) const
+	{
+		return kind == o.kind && playing == o.playing && track == o.track && position_ms == o.position_ms
+			&& duration_ms == o.duration_ms && title == o.title && artist == o.artist && album == o.album
+			&& cover.hash == o.cover.hash && cover.size == o.cover.size && index == o.index && count == o.count;
+	}
+	bool operator!=(const MusicNow &o) const { return !(*this == o); }
+};
+
+/** The largest cover that travels, in bytes (a 320x320 JPEG is about 20 to 30 KB). */
+constexpr size_t kMusicCoverMax = kMaxAvatarSize;
+
+void WriteMusicNow(ByteWriter &w, const MusicNow &m);
+bool ReadMusicNow(ByteReader &r, MusicNow &m);
 
 /**
  * One piece of a webcam picture. Pictures do not depend on each other, so a

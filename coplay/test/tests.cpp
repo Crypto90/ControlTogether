@@ -1626,6 +1626,8 @@ struct TestGuest
 	std::vector<uint64_t> frame_ms; // when each of frames was handed out (NowMs)
 	std::vector<std::vector<uint8_t>> audio;
 	std::vector<std::vector<uint8_t>> music;
+	std::vector<MusicNow> music_now;
+	std::vector<BlobRef> music_covers;
 	std::vector<std::vector<uint8_t>> haptics;
 	std::atomic<int> disconnects{0};
 	DisconnectReason reason = DisconnectReason::Timeout;
@@ -1690,6 +1692,14 @@ struct TestGuest
 			cb.on_music = [this](const uint8_t *d, size_t n) {
 				std::lock_guard<std::mutex> lock(mutex);
 				music.emplace_back(d, d + n);
+			};
+			cb.on_music_now = [this](const MusicNow &m) {
+				std::lock_guard<std::mutex> lock(mutex);
+				music_now.push_back(m);
+			};
+			cb.on_music_cover = [this](const BlobRef &ref) {
+				std::lock_guard<std::mutex> lock(mutex);
+				music_covers.push_back(ref);
 			};
 			cb.on_haptics = [this](const uint8_t *d, size_t n) {
 				std::lock_guard<std::mutex> lock(mutex);
@@ -3290,6 +3300,99 @@ TEST(net_music_only_to_guests_that_want_it)
 	CHECK(WaitFor([&] { return host_media(game_only) == (kMediaMusic | kMediaMusicInStreams); }, 2000));
 	h.host->SetLocalMedia(0);
 	CHECK(WaitFor([&] { return host_media(game_only) == 0; }, 2000));
+}
+
+TEST(music_now_round_trip)
+{
+	MusicNow m;
+	m.kind = kMusicFiles;
+	m.playing = true;
+	m.track = 7;
+	m.position_ms = 61000;
+	m.duration_ms = 214000;
+	m.title = "Midnight City";
+	m.artist = "M83";
+	m.album = std::string(300, 'a'); // longer than travels
+	m.index = 3;
+	m.count = 12;
+	std::vector<uint8_t> buf;
+	ByteWriter w(buf);
+	WriteMusicNow(w, m);
+	ByteReader r(buf.data(), buf.size());
+	MusicNow back;
+	CHECK(ReadMusicNow(r, back));
+	CHECK(back.kind == kMusicFiles && back.playing && back.track == 7 && back.position_ms == 61000 && back.duration_ms == 214000);
+	CHECK(back.title == "Midnight City" && back.artist == "M83" && back.album.size() == kMusicTextMax);
+	CHECK(back.index == 3 && back.count == 12 && !back.cover.Valid());
+	// Cut short: nothing
+	ByteReader cut(buf.data(), buf.size() - 3);
+	MusicNow broken;
+	CHECK(!ReadMusicNow(cut, broken));
+	// A kind from a newer host reads as none
+	buf[0] = 9;
+	ByteReader newer(buf.data(), buf.size());
+	CHECK(ReadMusicNow(newer, broken) && broken.kind == kMusicNone);
+}
+
+TEST(net_music_now_to_every_guest_with_its_cover)
+{
+	// What plays goes to every guest, listening or not, with its cover as a blob; the position
+	// counts on while it plays, and "none" comes when it stops
+	TestHost h;
+	TestGuest listens(h.MakeInvite(), "Listens", kWantAll | kWantMusic);
+	TestGuest game_only(h.MakeInvite(), "GameOnly", kWantAll);
+	CHECK(listens.Connect());
+	CHECK(game_only.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 2; }, 2000));
+
+	MusicNow m;
+	m.kind = kMusicFiles;
+	m.playing = true;
+	m.track = 1;
+	m.position_ms = 1000;
+	m.duration_ms = 200000;
+	m.title = "Track one";
+	m.artist = "Someone";
+	m.index = 1;
+	m.count = 2;
+	std::vector<uint8_t> cover(5000);
+	for(size_t i = 0; i < cover.size(); i++)
+		cover[i] = static_cast<uint8_t>(i * 7);
+	h.host->SetMusicNow(m, cover);
+	auto last = [](TestGuest &g) {
+		std::lock_guard<std::mutex> lock(g.mutex);
+		return g.music_now.empty() ? MusicNow() : g.music_now.back();
+	};
+	CHECK(WaitFor([&] { return last(listens).title == "Track one" && last(game_only).title == "Track one"; }, 2000));
+	const MusicNow got = last(game_only);
+	CHECK(got.kind == kMusicFiles && got.playing && got.cover.Valid() && got.cover.size == cover.size());
+	// The cover arrives as a whole
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(game_only.mutex);
+		return !game_only.music_covers.empty();
+	}, 3000));
+	BlobData data = game_only.client->Avatar(got.cover.hash);
+	CHECK(data && *data == cover);
+	// Again two seconds later, further on
+	size_t seen;
+	{
+		std::lock_guard<std::mutex> lock(listens.mutex);
+		seen = listens.music_now.size();
+	}
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(listens.mutex);
+		return listens.music_now.size() > seen;
+	}, 3500));
+	CHECK(last(listens).position_ms >= 2500 && last(listens).position_ms < 6000);
+	// Paused: the position stays
+	m.playing = false;
+	m.position_ms = 4000;
+	h.host->SetMusicNow(m, cover);
+	CHECK(WaitFor([&] { return !last(listens).playing && last(listens).position_ms == 4000; }, 2000));
+	// Stopped
+	MusicNow none;
+	h.host->SetMusicNow(none, {});
+	CHECK(WaitFor([&] { return last(listens).kind == kMusicNone && last(game_only).kind == kMusicNone; }, 2000));
 }
 
 /** Plays the console: produces frames and answers key frame requests. */

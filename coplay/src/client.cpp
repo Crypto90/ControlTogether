@@ -1028,11 +1028,13 @@ void Client::HandlePacket(const uint8_t *data, size_t size, const Address &from,
 			bool complete;
 			bool chat_image;
 			bool skin = false;
+			bool cover = false;
 			BlobRef ref;
 			{
 				std::lock_guard<std::mutex> lock(blob_mutex);
 				chat_image = chat_blobs.Wanted(chunk.hash);
 				skin = skin_hashes.count(chunk.hash) != 0;
+				cover = music_cover_hashes.count(chunk.hash) != 0;
 				complete = (chat_image ? chat_blobs : blobs).OnChunk(chunk, r.cursor(), r.remaining());
 				if(complete)
 				{
@@ -1044,6 +1046,11 @@ void Client::HandlePacket(const uint8_t *data, size_t size, const Address &from,
 				callbacks.on_chat_image(ref);
 			else if(complete && !chat_image && skin && callbacks.on_skin)
 				callbacks.on_skin(ref);
+			else if(complete && !chat_image && cover)
+			{
+				if(callbacks.on_music_cover)
+					callbacks.on_music_cover(ref);
+			}
 			else if(complete && !chat_image && callbacks.on_avatar)
 				callbacks.on_avatar(ref);
 			break;
@@ -1191,6 +1198,29 @@ void Client::HandlePacket(const uint8_t *data, size_t size, const Address &from,
 			}
 			if(callbacks.on_audio && (want & kWantAudio))
 				callbacks.on_audio(r.cursor(), r.remaining());
+			break;
+		}
+		case PacketType::MusicNow: {
+			MusicNow m;
+			if(!ReadMusicNow(r, m))
+				break;
+			if(m.cover.Valid())
+			{
+				{
+					std::lock_guard<std::mutex> lock(blob_mutex);
+					if(!blobs.Has(m.cover) && music_cover_hashes.count(m.cover.hash) == 0)
+					{
+						// One cover at a time: the one before is the app's to keep, not ours
+						for(const BlobHash &old : music_cover_hashes)
+							blobs.Forget(old);
+						music_cover_hashes.clear();
+						music_cover_hashes.insert(m.cover.hash);
+						blobs.Want(m.cover);
+					}
+				}
+			}
+			if(callbacks.on_music_now)
+				callbacks.on_music_now(m);
 			break;
 		}
 		case PacketType::Music: {

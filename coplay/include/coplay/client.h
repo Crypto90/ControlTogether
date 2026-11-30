@@ -98,6 +98,10 @@ struct ClientCallbacks
 	std::function<void(const BlobRef &)> on_avatar;
 	/** A player's controller skin has arrived; fetch it with Client::Avatar() as well. */
 	std::function<void(const BlobRef &)> on_skin;
+	/** What the room's music is now (from 0.9.8 hosts): every two seconds while there is music, and at each change. */
+	std::function<void(const MusicNow &)> on_music_now;
+	/** The cover of the room's music has arrived; fetch it with Client::Avatar(). */
+	std::function<void(const BlobRef &)> on_music_cover;
 	/** One Opus frame of another player's microphone. Needs kWantVoice. */
 	std::function<void(uint8_t slot, const uint8_t *, size_t)> on_voice;
 	/** A complete picture of another player's webcam. Needs kWantCams. */
@@ -325,6 +329,8 @@ class Client
 		BlobRef own_skin;
 		/** The skins the host told us of (with blob_mutex): their arrival goes to on_skin. */
 		std::set<BlobHash> skin_hashes;
+		/** The covers of the room's music asked for (with blob_mutex): their arrival goes to on_music_cover. */
+		std::set<BlobHash> music_cover_hashes;
 		BlobStore chat_blobs; // with blob_mutex
 		std::deque<BlobHash> chat_blob_order; // with blob_mutex
 

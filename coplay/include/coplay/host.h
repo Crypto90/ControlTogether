@@ -317,6 +317,13 @@ class Host
 		void PushAudio(const uint8_t *data, size_t size);
 		/** One Opus frame of the room's music (stereo, 48 kHz), for the guests that want it. */
 		void PushMusic(const uint8_t *data, size_t size);
+		/**
+		 * What the room's music is now (MusicNow, its cover ignored): to every guest at once, and every
+		 * two seconds while there is music, its position counted on while it plays. `cover`: a small
+		 * JPEG (at most kMusicCoverMax), handed out as a blob; empty for none. kMusicNone when it
+		 * stops. Any thread.
+		 */
+		void SetMusicNow(const MusicNow &now, const std::vector<uint8_t> &cover);
 		/** One frame of raw haptics PCM. */
 		void PushHaptics(const uint8_t *data, size_t size);
 
@@ -867,6 +874,13 @@ class Host
 		uint64_t smaller_unavailable_until_ms = 0;
 		uint32_t audio_seq = 0;
 		uint32_t music_seq = 0;
+		/** What the room's music is (SetMusicNow), when that was said, and when it was last sent. */
+		MusicNow music_now;
+		uint64_t music_now_set_ms = 0;
+		uint64_t music_now_sent_ms = 0;
+		/** After the music stopped, "none" goes out a few more times until then. */
+		uint64_t music_now_quiet_until_ms = 0;
+		void SendMusicNow(uint64_t now_ms);
 		uint32_t haptics_seq = 0;
 		uint32_t voice_seq = 0;
 		uint32_t cam_seq = 0;
