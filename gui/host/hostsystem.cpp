@@ -318,6 +318,10 @@ QList<HostSystem::WakeAdapter> HostSystem::WakeAdapters()
 
 QStringList HostSystem::WakeMacs()
 {
+	// Trying the app's waking without changing the system (PSRPT_TEST_WAKE=aa:bb:cc:dd:ee:ff,...)
+	const QString test = qEnvironmentVariable("PSRPT_TEST_WAKE");
+	if(!test.isEmpty())
+		return test.split(QLatin1Char(','), Qt::SkipEmptyParts);
 	QStringList macs;
 	for(const WakeAdapter &a : WakeAdapters())
 	{
