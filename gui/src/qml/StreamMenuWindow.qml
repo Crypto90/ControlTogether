@@ -48,13 +48,18 @@ Window {
             focusTimer.restart();
     }
 
+    // Only while the menu is open: this window belongs to the stream window, and once it had been
+    // shown its shortcuts took these keys from the stream window too (Ctrl+O then did nothing at
+    // all on Windows with OpenGL, and Escape never reached the game)
     Shortcut {
         sequence: StandardKey.Cancel
+        enabled: streamMenuWindow.open
         onActivated: streamMenuWindow.closeRequested()
     }
 
     Shortcut {
         sequence: "Ctrl+O"
+        enabled: streamMenuWindow.open
         // Once for each press: the key held a moment longer must not close the menu that this
         // very press opened (it repeats, and this window has the keys once it is open)
         autoRepeat: false

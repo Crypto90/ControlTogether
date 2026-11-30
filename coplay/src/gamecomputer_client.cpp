@@ -114,8 +114,10 @@ bool GameComputerClient::Connect(std::string *error, GcRejectReason *reject, std
 	{
 		const uint64_t now = NowMs();
 		const uint64_t elapsed = ElapsedMs(now, start);
-		if(elapsed > d->config.connect_timeout_ms)
-			return fail("The game computer did not start in time.");
+		// Somebody at the game computer chooses on its screen what to share: time to walk over
+		const bool choosing = waiting_for == kGcSwitchingWaitsForChoice;
+		if(elapsed > (choosing ? std::max<uint64_t>(d->config.connect_timeout_ms, kGcChoiceWaitMs) : d->config.connect_timeout_ms))
+			return fail(choosing ? "Nobody chose on the game computer's screen what to share." : "The game computer did not start in time.");
 		if(!waiting && elapsed > d->config.first_answer_timeout_ms)
 			return fail("The game computer does not answer. Is controltogether-host running there, and is this the right address?");
 		// Asked again regularly: while it waits, so that it knows that we still do

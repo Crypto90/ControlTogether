@@ -355,6 +355,12 @@ enum GcMode : uint8_t
 	kGcModeDesktop = 2,
 };
 
+/**
+ * How long the app and the game computer wait while somebody at the game computer chooses on its
+ * screen what to share (kGcSwitchingWaitsForChoice): enough to walk over to it.
+ */
+constexpr uint32_t kGcChoiceWaitMs = 180000;
+
 /** What GcStatus::switching says. */
 enum GcSwitching : uint8_t
 {

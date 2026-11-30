@@ -1216,10 +1216,15 @@ Item {
             view.hud.editing = true;
         }
         onCloseAnimationFinished: {
-            if (view.streamWindow)
-                view.streamWindow.requestActivate();
+            // The menu's window goes first, then the game's window is activated: activated while
+            // the menu's was still up, the keys went to nothing once it hid (Windows: Ctrl+O and
+            // the game's keys did nothing until the window was clicked)
             menuController.closing = false;
             view.updateOverlayInteractionActive();
+            Qt.callLater(() => {
+                if (view.streamWindow && !menuController.open)
+                    view.streamWindow.requestActivate();
+            });
         }
     }
 

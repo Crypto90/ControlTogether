@@ -772,11 +772,13 @@ void HostService::FollowTick()
 		follow_timer.stop();
 		return;
 	}
-	if(now - follow_started_ms > 60000)
+	// A minute for the other mode to come; while its desktop asks on the screen what to share,
+	// time for somebody to walk over to it
+	if(now - follow_started_ms > (switching == coplay::kGcSwitchingWaitsForChoice ? coplay::kGcChoiceWaitMs : 60000))
 	{
 		follow_timer.stop();
 		portal.reset();
-		Log(QStringLiteral("No picture a minute after switching modes: the session ends"));
+		Log(QStringLiteral("No picture after switching modes: the session ends"));
 		server->EndSession(coplay::GcByeReason::SharingEnded, switching == coplay::kGcSwitchingWaitsForChoice
 			? "Nobody chose on the game computer's screen what to share."
 			: "The game computer changed modes and has no picture to share.");
