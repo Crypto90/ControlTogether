@@ -628,6 +628,7 @@ void WriteGcStatus(ByteWriter &w, const GcStatus &s)
 	// Last: what apps before it do not know they do not read
 	w.U8(s.switching);
 	w.U8(s.mode);
+	w.U8(s.steam_menu ? 1 : 0);
 }
 
 bool ReadGcStatus(ByteReader &r, GcStatus &s)
@@ -649,6 +650,7 @@ bool ReadGcStatus(ByteReader &r, GcStatus &s)
 	// Game computers before it do not send it
 	s.switching = r.ok() && r.remaining() > 0 ? r.U8() : 0;
 	s.mode = r.ok() && r.remaining() > 0 ? r.U8() : 0;
+	s.steam_menu = r.ok() && r.remaining() > 0 ? (r.U8() & 1) : 0;
 	return r.ok();
 }
 

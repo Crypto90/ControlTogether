@@ -371,6 +371,41 @@ bool HostSystem::SetWake(bool on, QString *message)
 #endif
 }
 
+QProcess *HostSystem::WatchSteamMenu(QObject *parent)
+{
+#if PSRPT_PC_PIPEWIRE
+	if(!PcLinux::GamescopeRunning())
+		return nullptr;
+	const QString xprop = QStandardPaths::findExecutable(QStringLiteral("xprop"));
+	if(xprop.isEmpty())
+		return nullptr;
+	auto *watch = new QProcess(parent);
+	// Gamescope's X display, as Steam has it; -spy prints the property again at each change
+	watch->setProcessEnvironment(GameModeEnvironment());
+	watch->setProcessChannelMode(QProcess::MergedChannels);
+	watch->start(xprop, { QStringLiteral("-root"), QStringLiteral("-spy"), QStringLiteral("GAMESCOPE_FOCUSED_APP") });
+	return watch;
+#else
+	(void)parent;
+	return nullptr;
+#endif
+}
+
+int HostSystem::SteamMenuLine(const QByteArray &line)
+{
+	// "GAMESCOPE_FOCUSED_APP(CARDINAL) = 769", or "GAMESCOPE_FOCUSED_APP:  not found." when nothing has it
+	const QByteArray text = line.trimmed();
+	if(!text.startsWith("GAMESCOPE_FOCUSED_APP"))
+		return -1;
+	const qsizetype equals = text.indexOf('=');
+	if(equals < 0)
+		return 0;
+	bool ok = false;
+	const uint value = text.mid(equals + 1).split(',').value(0).trimmed().toUInt(&ok);
+	// Steam's own windows (its client, its menus and overlay) are app 769 to gamescope
+	return ok && value == 769 ? 1 : 0;
+}
+
 uint8_t HostSystem::SwitchableMode()
 {
 #if PSRPT_PC_PIPEWIRE

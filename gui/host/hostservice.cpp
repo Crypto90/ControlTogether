@@ -960,9 +960,63 @@ void HostService::StopCapture()
 #endif
 	portal.reset();
 	game.clear();
+	StopWatchingSteamMenu();
 	if(server)
 		server->SetGame(std::string());
 	HostSystem::KeepAwake(false);
+}
+
+void HostService::WatchSteamMenu()
+{
+	if(steam_menu_watch)
+		return;
+	steam_menu_watch = HostSystem::WatchSteamMenu(this);
+	if(!steam_menu_watch)
+		return;
+	QProcess *watch = steam_menu_watch;
+	connect(watch, &QProcess::readyRead, this, [this, watch]() {
+		bool now = steam_menu;
+		while(watch->canReadLine())
+		{
+			const int said = HostSystem::SteamMenuLine(watch->readLine());
+			if(said >= 0)
+				now = said == 1;
+		}
+		if(now == steam_menu)
+			return;
+		steam_menu = now;
+		if(verbose)
+			Log(now ? QStringLiteral("Steam's own screens have the input") : QStringLiteral("A game has the input again"));
+		if(server)
+			server->SetStatus(Status());
+	});
+	// Game Mode closed (its display went), or xprop failed: nothing is known, nothing held
+	connect(watch, &QProcess::finished, this, [this, watch]() {
+		if(steam_menu_watch != watch)
+			return;
+		steam_menu_watch = nullptr;
+		watch->deleteLater();
+		if(steam_menu)
+		{
+			steam_menu = false;
+			if(server)
+				server->SetStatus(Status());
+		}
+	});
+}
+
+void HostService::StopWatchingSteamMenu()
+{
+	QProcess *watch = steam_menu_watch;
+	steam_menu_watch = nullptr;
+	steam_menu = false;
+	if(watch)
+	{
+		watch->disconnect(this);
+		watch->kill();
+		watch->waitForFinished(1000);
+		watch->deleteLater();
+	}
 }
 
 void HostService::CheckGame()
@@ -972,6 +1026,8 @@ void HostService::CheckGame()
 		if(!capture)
 			return;
 	}
+	// Game Mode may have come or gone (a switch): Steam's own screens are watched where it runs
+	WatchSteamMenu();
 	// The program of a shared window, or the game started last on a whole screen
 	const QString found = PcSource::DetectGame(PcSource::Target::FromMap(shared_target)).title;
 	if(found == game)
@@ -998,6 +1054,7 @@ coplay::GcStatus HostService::Status() const
 	s.pads_problem = pads_problem.toStdString();
 	s.switching = switching;
 	s.mode = HostSystem::SwitchableMode();
+	s.steam_menu = steam_menu ? 1 : 0;
 	if(capture)
 	{
 		s.encoder = capture->Encoder();

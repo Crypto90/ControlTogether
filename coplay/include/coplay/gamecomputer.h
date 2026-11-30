@@ -364,6 +364,14 @@ struct GcStatus
 	 * read it, game computers before it do not send it.
 	 */
 	uint8_t mode = 0;
+	/**
+	 * From 0.9.8: 1 while Steam's own screens have the input in Game Mode (its home and library,
+	 * or its menu, Quick Access or power menu over a game: gamescope's GAMESCOPE_FOCUSED_APP is
+	 * Steam's 769), else 0. The app then holds the guests' controllers where the host keeps
+	 * switching modes to itself. Last: apps before it do not read it, game computers before it
+	 * do not send it.
+	 */
+	uint8_t steam_menu = 0;
 };
 
 /** What GcStatus::mode says, and what GcPacket::ModeSwitch asks for. */

@@ -77,6 +77,15 @@ class HostService : public QObject
 		bool verbose = false;
 		std::array<uint32_t, 4> logged_buttons{};
 		QTimer game_timer;
+		/**
+		 * Game Mode on Linux: whether Steam's own screens have the input (GcStatus::steam_menu),
+		 * from a watching program (HostSystem::WatchSteamMenu) that runs while a session does.
+		 */
+		bool steam_menu = false;
+		class QProcess *steam_menu_watch = nullptr;
+		/** Starts the watching program where Game Mode runs and it does not yet; stops it elsewhere. */
+		void WatchSteamMenu();
+		void StopWatchingSteamMenu();
 		/** The adapters that wake it (HostSystem::WakeMacs), as the search answers say them. */
 		QTimer wake_timer;
 		QStringList wake_said;

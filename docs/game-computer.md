@@ -229,6 +229,15 @@ runs. While it switches, the friends see the same switching screen as the host. 
 switch-to-desktop-mode` / `switch-to-game-mode`, or `steamos-session-select plasma` /
 `gamescope` on older SteamOS).
 
+Steam's own menus can switch modes too (its power menu), so with **Mode switch for guests** off
+only the host's controller reaches them (from 0.9.8): while Steam's own screens have the input in
+Game Mode (its home and library, or its menu, Quick Access or power menu over a game), the
+friends' controllers rest, and they play on as soon as a game has the input again. The game
+computer watches gamescope's `GAMESCOPE_FOCUSED_APP` on Steam's display with `xprop -spy` (Steam's
+own windows are app 769 there, also its menus over a game) and says so in its status
+(`GcStatus::steam_menu`); the app holds the friends' controllers meanwhile. On the desktop the
+friends keep their controllers (KDE does not say which window is in front).
+
 Either way the session stays. The app shows **Switching to Desktop Mode** (or to Game Mode)
 in the look of its connect screens, and the picture of the new mode comes as soon as it is
 up: Game Mode's within a second or two, the desktop's after a few seconds, once the desktop

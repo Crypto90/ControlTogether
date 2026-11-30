@@ -10288,6 +10288,7 @@ TEST(gc_status_says_when_it_switches_modes_older_ones_do_not)
 	s.rumble_left[3] = 7;
 	s.switching = kGcSwitchingToGameMode;
 	s.mode = kGcModeDesktop;
+	s.steam_menu = 1;
 	std::vector<uint8_t> buf;
 	ByteWriter w(buf);
 	WriteGcStatus(w, s);
@@ -10296,17 +10297,24 @@ TEST(gc_status_says_when_it_switches_modes_older_ones_do_not)
 		GcStatus back;
 		CHECK(ReadGcStatus(r, back));
 		CHECK(back.switching == kGcSwitchingToGameMode && back.rumble_left[3] == 7 && back.width == 1920);
-		CHECK(back.mode == kGcModeDesktop);
+		CHECK(back.mode == kGcModeDesktop && back.steam_menu == 1);
+	}
+	{
+		// From 0.9.7: the mode, but nothing about Steam's own screens
+		ByteReader r(buf.data(), buf.size() - 1);
+		GcStatus older;
+		CHECK(ReadGcStatus(r, older));
+		CHECK(older.mode == kGcModeDesktop && older.steam_menu == 0);
 	}
 	{
 		// From before 0.9.7: switching, but no mode to switch from the app
-		ByteReader r(buf.data(), buf.size() - 1);
+		ByteReader r(buf.data(), buf.size() - 2);
 		GcStatus older;
 		CHECK(ReadGcStatus(r, older));
 		CHECK(older.switching == kGcSwitchingToGameMode && older.mode == kGcModeNone);
 	}
 	{
-		ByteReader r(buf.data(), buf.size() - 2);
+		ByteReader r(buf.data(), buf.size() - 3);
 		GcStatus old;
 		CHECK(ReadGcStatus(r, old));
 		CHECK(old.switching == kGcNotSwitching && old.mode == kGcModeNone && old.rumble_left[3] == 7);

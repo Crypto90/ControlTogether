@@ -256,6 +256,8 @@ void StreamSession::SetCoPlayGuestsSwitchModes(bool on)
 	gc_guests_switch_modes = on;
 	emit GameComputerSwitchingChanged();
 	GcSyncRoomModes();
+	// Steam's menus may be open right now: the guests' controllers reach them, or no longer
+	GcUpdatePads();
 }
 
 void StreamSession::GcRoomModes(int switching, int mode_for_guests)
@@ -388,6 +390,9 @@ void StreamSession::GcUpdatePads()
 		return;
 	std::vector<coplay::PadState> pads;
 	coplay::Host *host = IsCoPlayHosting() ? CoPlayHost() : nullptr;
+	// Steam's own menus have the input (where the modes switch): only the host's controller
+	// reaches them, the guests' rest as if nothing were pressed
+	const bool held = GcHoldsGuests();
 	if(host && host->GetMixMode() == coplay::MixMode::EachOwn)
 	{
 		// Player 1 the host, 2 to 4 the guests who have them
@@ -396,10 +401,12 @@ void StreamSession::GcUpdatePads()
 		std::lock_guard<std::mutex> lock(pc_players_mutex);
 		for(const auto &e : pc_pad_of)
 		{
-			if(e.second >= 0 && e.second < 3)
+			if(e.second >= 0 && e.second < 3 && !held)
 				pads[static_cast<size_t>(e.second) + 1] = host->GuestInput(e.first);
 		}
 	}
+	else if(host && held)
+		pads.push_back(*gc_own_pad);
 	else if(host)
 	{
 		// Together, one at a time, or only the host: one controller, as a console has
@@ -448,6 +455,14 @@ void StreamSession::GcOnStatus(const coplay::GcStatus &status)
 	// switching screen until the picture is back
 	if(gc_switch_asked && (status.switching == coplay::kGcSwitchingToDesktop || status.switching == coplay::kGcSwitchingToGameMode))
 		gc_switch_seen = true;
+	if((status.steam_menu != 0) != gc_steam_menu)
+	{
+		gc_steam_menu = status.steam_menu != 0;
+		CHIAKI_LOGI(GetChiakiLog(), gc_steam_menu
+			? (gc_guests_switch_modes ? "Game computer: Steam's own screens have the input" : "Game computer: Steam's own screens have the input, only the host's controller reaches them")
+			: "Game computer: a game has the input again");
+		GcUpdatePads();
+	}
 	if(status.switching != gc_switching || status.mode != gc_mode)
 	{
 		if(status.switching != gc_switching)

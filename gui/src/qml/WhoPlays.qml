@@ -391,7 +391,7 @@ ColumnLayout {
         visible: who.hosting && !!who.session && who.session.gameComputer && who.session.gameComputerMode > 0
         iconName: "monitor"
         title: qsTr("Mode switch for guests")
-        subtitle: qsTr("Off: only you switch %1 between Game Mode and Desktop Mode").arg(
+        subtitle: qsTr("Off: only you switch %1 between Game Mode and Desktop Mode, and only you use Steam's own menus there").arg(
                       !!who.session && who.session.gameComputerName ? who.session.gameComputerName : qsTr("the game computer"))
         checked: !!who.session && who.session.coplayGuestsSwitchModes
         onToggled: {

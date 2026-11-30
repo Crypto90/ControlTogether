@@ -730,6 +730,13 @@ class StreamSession : public QObject
 		void GcGuestSwitchesMode(const QString &who, uint8_t mode);
 		/** The host lets friends switch the game computer between Game Mode and Desktop Mode. */
 		bool gc_guests_switch_modes = false;
+		/**
+		 * Steam's own screens have the input on the game computer (GcStatus::steam_menu). Unless the
+		 * host lets friends switch modes, only the host's controller reaches them meanwhile: Steam's
+		 * menus are where the modes switch.
+		 */
+		bool gc_steam_menu = false;
+		bool GcHoldsGuests() const { return gc_steam_menu && !gc_guests_switch_modes; }
 		/** gameComputerSwitchMode() asked; whether the game computer has started switching since. */
 		bool gc_switch_asked = false;
 		bool gc_switch_seen = false;

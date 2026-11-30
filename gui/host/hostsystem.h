@@ -7,11 +7,15 @@
 // the PIN as a notification, and starting it with the user's session (a systemd user unit, a
 // LaunchAgent, or Windows' Run key).
 
+#include <QByteArray>
 #include <QList>
 #include <QString>
 #include <QStringList>
 
 #include <cstdint>
+
+class QObject;
+class QProcess;
 
 namespace HostSystem {
 
@@ -87,6 +91,16 @@ void StopProcess(qint64 pid);
  * is no switch command (steamosctl, steamos-session-select) or no gamescope at all.
  */
 uint8_t SwitchableMode();
+
+/**
+ * Linux, Game Mode: a program that says whether Steam's own screens have the input (its home and
+ * library, or its menu, Quick Access or power menu over a game): `xprop -spy` of gamescope's
+ * GAMESCOPE_FOCUSED_APP on the display Steam runs on, one line per change (SteamMenuLine). Started;
+ * null where there is none (another system, no Game Mode, no xprop).
+ */
+QProcess *WatchSteamMenu(QObject *parent);
+/** A line of WatchSteamMenu()'s program: 1 Steam's own screens (app 769), 0 a game or nothing, -1 another line. */
+int SteamMenuLine(const QByteArray &line);
 /** The commands that switch to `mode` (a coplay::GcMode), to try in turn: SteamOS's own first. */
 QList<QStringList> ModeSwitchCommands(uint8_t mode);
 
