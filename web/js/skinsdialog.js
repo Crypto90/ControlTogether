@@ -76,7 +76,7 @@ export class SkinsDialog {
       title: 'Skins',
       textMin: 150,
       subtitle: 'The project\'s skins are chosen in the app, under Settings → Controller skins. Here you see them on the others in a session.',
-      controls: [pill('ghost', 'Get the app', 'external', () => window.open(APP_DOWNLOAD, '_blank', 'noopener'))],
+      controls: [pill('ghost', 'Get the app', 'download', () => window.open(APP_DOWNLOAD, '_blank', 'noopener'))],
     });
     const g = group('Skin', [shapeRow, skinsRow]);
     g.card.append(el('h4', 'skin-section', 'Free colours · for everybody'));
