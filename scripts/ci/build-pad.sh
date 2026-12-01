@@ -1,7 +1,7 @@
 #!/bin/bash
 # CI entry point: builds controltogether-pad (docs/pad-helper.md), the program that CryptoPad
-# starts to play on a PS5 or PS4 with the controller only, as one file that needs nothing next
-# to it, and packs it with its licences.
+# starts to play on a PS5, a PS4 or a ControlTogether game computer with the controller only, as
+# one file that needs nothing next to it, and packs it with its licences.
 #
 #   scripts/ci/build-pad.sh linux     inside docker.io/library/alpine (x86_64): a static
 #                                     binary for any Linux
@@ -20,8 +20,9 @@
 #
 # Result: dist-pad/controltogether-pad-<linux|macos|windows>.zip with its .sha256: the program,
 # LICENSE.txt, THIRD-PARTY.txt and README.txt. Where the build machine can run what was built,
-# its tests (test/pad.c) run on the way, and the program is tried against this machine itself
-# (127.0.0.1), never a console.
+# its tests (test/pad.c, and test/pad_gc.cpp with a game computer of co-play's own on 127.0.0.1)
+# run on the way, and the program is tried against this machine itself (127.0.0.1), never a
+# console or a game computer.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
@@ -34,14 +35,18 @@ CMAKE_ARGS=(-G Ninja -DCMAKE_BUILD_TYPE=Release -DPAD_STATIC=ON -DOPENSSL_USE_ST
 COMMIT="${GITHUB_SHA:-$(git rev-parse HEAD 2>/dev/null || echo unknown)}"
 mkdir -p "$OUT_DIR"
 
-# Tries the program against 127.0.0.1, where no console answers: what it prints and how it ends.
+# Tries the program against 127.0.0.1, where no console and no game computer answers: what it
+# prints and how it ends.
 #   smoke [RUNNER...] EXE     (RUNNER: wine for the Windows one)
 # Only lines that start with "{" count: a runner may print its own on stdout. SMOKE_HOLD_S is how
-# long stdin stays open, longer than the start of the program and its one try.
+# long stdin stays open, longer than the start of the program and its one try. The game
+# computers' port is 1, where nothing listens (an app open on this machine answers on 9413).
 smoke() {
 	local out code keys hold="${SMOKE_HOLD_S:-3}"
 	echo "== Trying controltogether-pad against 127.0.0.1"
-	out="$("$@" discover --host 127.0.0.1 --timeout-ms 300 2>/dev/null | grep '^{' || true)"
+	out="$("$@" --version 2>/dev/null | grep '^{' || true)"
+	echo "$out" | grep -q '"targets":\["ps5","ps4","gc"\]' || { echo "error: --version printed: $out" >&2; exit 1; }
+	out="$("$@" discover --host 127.0.0.1 --port 1 --timeout-ms 300 2>/dev/null | grep '^{' || true)"
 	[ "$out" = '{"event":"done"}' ] || { echo "error: discover printed: $out" >&2; exit 1; }
 	code=0
 	out="$("$@" play --host 127.0.0.1 2>/dev/null)" || code=$?
@@ -58,6 +63,25 @@ smoke() {
 		&& echo "$out" | grep -q '^{"event":"quit","reason":"[a-z_]*"' \
 		&& [ "$(echo "$out" | tail -1 | cut -c1-17)" = '{"event":"error",' ] \
 		|| { echo "error: play against 127.0.0.1 ended with $code and the lines above" >&2; exit 1; }
+
+	# A game computer: it tries for 4 seconds, then nobody answered
+	keys='{"app_id":"00112233445566778899aabbccddeeff","pair_key":"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"}'
+	code=0
+	out="$({ printf '%s\r\n{"buttons":1}\nnot json\n' "$keys"; sleep "$((hold + 5))"; } \
+		| "$@" play --host 127.0.0.1 --target gc --port 1 --retry-seconds 0 2>/dev/null)" || code=$?
+	out="$(echo "$out" | grep '^{' || true)"
+	echo "$out" | sed 's/^/   /'
+	[ "$code" = 1 ] && [ "$(echo "$out" | head -1)" = '{"event":"connecting"}' ] \
+		&& echo "$out" | grep -q '^{"event":"warning","code":"bad_input"' \
+		&& echo "$out" | grep -q '^{"event":"quit","reason":"no_answer"' \
+		&& echo "$out" | tail -1 | grep -q '^{"event":"error","code":"no_answer"' \
+		|| { echo "error: play --target gc against 127.0.0.1 ended with $code and the lines above" >&2; exit 1; }
+	code=0
+	out="$("$@" pair --host 127.0.0.1 --port 1 </dev/null 2>/dev/null)" || code=$?
+	[ "$code" = 1 ] && echo "$out" | grep '^{' | tail -1 | grep -q '^{"event":"error","code":"no_answer"' \
+		|| { echo "error: pair against 127.0.0.1 ended with $code: $out" >&2; exit 1; }
+	out="$("$@" wake --host 127.0.0.1 --target gc --mac aa:bb:cc:dd:ee:ff 2>/dev/null | grep '^{' || true)"
+	echo "$out" | grep -q '^{"event":"woken","packets":[1-9]' || { echo "error: wake --target gc printed: $out" >&2; exit 1; }
 }
 
 # The zip: the program, its licence, what is linked into it, and where its source is
@@ -92,14 +116,15 @@ pack() {
 	cat > "$stage/README.txt" <<EOF
 controltogether-pad $VERSION
 
-Plays on a PS5 or PS4 over Remote Play with the controller only: a program such as CryptoPad
-starts it, passes a controller of this computer through to the console and gets rumble and
-trigger effects back. JSON lines on stdin and stdout; the interface:
+Plays on a PS5 or PS4 over Remote Play, or on a ControlTogether game computer (a Steam Deck,
+Steam Machine or PC running controltogether-host), with the controller only: a program such as
+CryptoPad starts it, passes a controller of this computer through and gets rumble and trigger
+effects back. JSON lines on stdin and stdout; the interface:
 https://github.com/Crypto90/ControlTogether/blob/$COMMIT/docs/pad-helper.md
 
 Part of ControlTogether, built on chiaki-ng. Licence: GNU AGPL 3.0 with the additional
 permission for OpenSSL (LICENSE.txt). Its source, exactly as built here:
-https://github.com/Crypto90/ControlTogether/tree/$COMMIT (pad/ and lib/)
+https://github.com/Crypto90/ControlTogether/tree/$COMMIT (pad/, lib/ and coplay/)
 and $openssl, linked in: https://www.openssl.org/source/
 EOF
 	if [ "$SYSTEM" = windows ]; then
@@ -123,6 +148,7 @@ case "$SYSTEM" in
 		cmake --build "$BUILD_DIR"
 		echo "== The tests"
 		"$BUILD_DIR/pad-tests"
+		"$BUILD_DIR/pad-gc-tests"
 		EXE="$BUILD_DIR/controltogether-pad"
 		strip "$EXE"
 		"$EXE" --version
@@ -149,6 +175,7 @@ case "$SYSTEM" in
 		cmake --build "$BUILD_DIR"
 		echo "== The tests"
 		"$BUILD_DIR/pad-tests"
+		"$BUILD_DIR/pad-gc-tests"
 		EXE="$BUILD_DIR/controltogether-pad"
 		strip "$EXE"
 		# Signed again after strip, ad hoc: Apple silicon runs nothing unsigned
@@ -185,6 +212,7 @@ case "$SYSTEM" in
 			export WINEDEBUG="${WINEDEBUG:-fixme-all}"
 			echo "== The tests (Wine)"
 			wine "$BUILD_DIR/pad-tests.exe"
+			wine "$BUILD_DIR/pad-gc-tests.exe"
 			wine "$EXE" --version
 			# Wine takes a while to start a program
 			SMOKE_HOLD_S=15 smoke wine "$EXE"
