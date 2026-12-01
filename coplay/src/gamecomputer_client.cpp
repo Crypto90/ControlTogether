@@ -161,7 +161,8 @@ struct GameComputerClient::Private
 	void SendRate(uint16_t loss_permille)
 	{
 		const uint32_t both = shared.load();
-		if(!(both & (kGcFeatureRate | kGcFeatureParity)))
+		// The controllers only (kGcFeaturePadsOnly): no picture to say anything about
+		if(!(both & (kGcFeatureRate | kGcFeatureParity)) || (both & kGcFeaturePadsOnly))
 			return;
 		GcRate r;
 		{
@@ -784,7 +785,7 @@ void GameComputerClient::Private::Run()
 			SendRequest(GcPacket::Launch, kGcLaunchList, 0, games_id);
 		if(games_failed && callbacks.on_games)
 			callbacks.on_games({}, "The game computer did not send its list of games.");
-		if((keyframe || need_key) && ElapsedMs(now, last_keyframe) >= 200)
+		if((keyframe || need_key) && ElapsedMs(now, last_keyframe) >= 200 && !(shared.load() & kGcFeaturePadsOnly))
 		{
 			Send(GcPacket::KeyframeRequest, std::vector<uint8_t>());
 			last_keyframe = now;
@@ -831,7 +832,8 @@ void GameComputerClient::Private::Run()
 					link.reconnecting = false;
 					video_stats = assembler.GetStats();
 				}
-				Send(GcPacket::KeyframeRequest, std::vector<uint8_t>());
+				if(!(shared.load() & kGcFeaturePadsOnly))
+					Send(GcPacket::KeyframeRequest, std::vector<uint8_t>());
 				last_keyframe = last_heard;
 				SendRate(0);
 				if(callbacks.on_status)

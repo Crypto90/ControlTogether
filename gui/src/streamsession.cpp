@@ -668,6 +668,8 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	{
 		local_video_off = console_video_off;
 		local_audio_off = console_audio_off;
+		// Neither wanted here, and no friends can join to get them: the game computer starts neither
+		gc_pads_only = console_video_off && console_audio_off && !connect_info.coplay_host_enabled;
 	}
 
 	dpad_touch_shortcut1 = connect_info.dpad_touch_shortcut1;

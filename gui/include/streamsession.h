@@ -810,6 +810,12 @@ class StreamSession : public QObject
 
 		// A game computer (streamsession_gc.cpp): a pc_source whose game runs elsewhere
 		bool gc_remote = false;
+		/**
+		 * "I play on the TV" (picture and sound off here) with no friends to pass them on to: the
+		 * controllers only (coplay::kGcFeaturePadsOnly); a game computer before 1.0.0 sends its
+		 * smallest picture, which is thrown away.
+		 */
+		bool gc_pads_only = false;
 		QString gc_address;
 		quint16 gc_port = 9413;
 		QString gc_id;

@@ -125,6 +125,23 @@ class HostService : public QObject
 		void StartCapture(const PcSource::Target &target, const coplay::GcHello &hello, int session);
 		void OpenPicture(const PcSource::Target &target, const coplay::GcHello &hello, int session);
 		/**
+		 * The players' virtual controllers for a session (none to watch, or for a capture device);
+		 * `count` how many are plugged in at once. Without the driver or uinput null, with pads_problem.
+		 */
+		std::unique_ptr<VirtualPads> OpenPads(const coplay::GcHello &hello, bool for_device, int *count);
+		/**
+		 * The controllers only (coplay::kGcFeaturePadsOnly, controltogether-pad): the players' controllers
+		 * and the session, without a picture, sound or the system's screen sharing; its screen stays.
+		 */
+		void StartPadsOnly(const coplay::GcHello &hello, int session);
+		/** A session of the controllers only runs (StartPadsOnly), until StopCapture(). */
+		bool pads_only = false;
+		/**
+		 * Why the picture could not start, for the app: that this computer's screen is off where it
+		 * is (HostDisplay::ScreensNow()), else `text`.
+		 */
+		std::string CannotShareText(const QString &text) const;
+		/**
 		 * The picture and sound of a target for the session, started; null with *error if it cannot.
 		 * `restart`: after switching modes, in the codec the session has (the app's decoder stays with it).
 		 */

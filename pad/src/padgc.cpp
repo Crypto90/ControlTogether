@@ -2,8 +2,9 @@
 
 // controltogether-pad with a game computer (padgc.h): finding, pairing, waking and playing
 // with the controller only, with co-play's game computer protocol exactly as the app uses it
-// (gui/src/qmlbackend_gc.cpp, gui/src/streamsession_gc.cpp). The picture and the sound that a
-// game computer always sends are thrown away without being decoded.
+// (gui/src/qmlbackend_gc.cpp, gui/src/streamsession_gc.cpp). It asks for the controllers only
+// (kGcFeaturePadsOnly): a game computer of 1.0.0 sends no picture and no sound then; the smallest
+// picture and the sound that one before it sends all the same are thrown away without being decoded.
 
 #include "padgc.h"
 
@@ -37,13 +38,6 @@ static_assert(PAD_GC_ID_SIZE == coplay::kGameComputerIdSize, "a game computer's 
 static_assert(PAD_GC_KEY_SIZE == coplay::kKeySize, "a pair key");
 
 namespace {
-
-// Controller only: the smallest picture a game computer makes. Its capture takes 360 lines at
-// the least (PcSource::PictureSize), 1 Mbit/s and 10 frames a second (PcCapture); the app
-// itself never asks for fewer than 15 frames.
-constexpr uint16_t kHelloHeight = 360;
-constexpr uint8_t kHelloFps = 15;
-constexpr uint32_t kHelloKbps = 1000;
 
 constexpr uint32_t kSearchResendMs = 500;
 constexpr uint32_t kAskTimeoutMs = 3000;
@@ -408,7 +402,7 @@ const char *PadGcEndText(PadGcEnd end)
 		case PadGcEnd::ConnectionLost: return "Nothing came from the game computer for a while: the session broke off.";
 		case PadGcEnd::NoAnswer: return "The game computer does not answer. Is controltogether-host running there, and is this its address (and port)?";
 		case PadGcEnd::VersionMismatch: return "The game computer speaks another version of the protocol: update ControlTogether there.";
-		case PadGcEnd::CannotShare: return "The game computer could not start its picture, which every session needs.";
+		case PadGcEnd::CannotShare: return "The game computer could not start its picture, which a game computer before ControlTogether 1.0.0 needs for every session.";
 		case PadGcEnd::StartTimeout: return "The game computer did not start in time, or nobody chose on its screen what to share.";
 		case PadGcEnd::ConnectFailed:
 		default: return "The session with the game computer did not come up.";
@@ -819,10 +813,9 @@ int pad_gc_play(const PadArgs *args, const PadIo *io, const char *version)
 	coplay::GcHello &hello = config.hello;
 	hello.app_name = name;
 	hello.app_version = version ? version : "";
-	// Its whole screen, at the smallest it makes: the picture is thrown away
-	hello.height = kHelloHeight;
-	hello.fps = kHelloFps;
-	hello.kbps = kHelloKbps;
+	// The controllers only: no picture and no sound from a game computer of 1.0.0; one before it
+	// starts its whole screen at the smallest it makes (coplay::kGcSmallestHeight), thrown away
+	coplay::GcAskPadsOnly(hello);
 	// One controller: player 1 (an Xbox 360 pad there; --dualsense changes nothing yet)
 	hello.pads = 1;
 
@@ -947,8 +940,10 @@ int pad_gc_play(const PadArgs *args, const PadIo *io, const char *version)
 		if(check_id && w.id != expected_id)
 			Log(io, 'W', "The game computer at this address has another id than the one given: %s",
 				coplay::GameComputerIdToString(w.id).c_str());
-		Log(io, 'I', "Playing on \"%s\": %u controller(s)%s%s", w.name.c_str(), w.status.pads,
-			w.status.pads_problem.empty() ? "" : ": ", w.status.pads_problem.c_str());
+		Log(io, 'I', "Playing on \"%s\": %u controller(s)%s%s; %s", w.name.c_str(), w.status.pads,
+			w.status.pads_problem.empty() ? "" : ": ", w.status.pads_problem.c_str(),
+			(client->SharedFeatures() & coplay::kGcFeaturePadsOnly) ? "the controllers only, no picture or sound"
+				: "it is older than 1.0.0 and sends its smallest picture and its sound, thrown away");
 		PadOut out;
 		pad_out_begin(&out, "connected");
 		pad_out_str(&out, "name", w.name.c_str());

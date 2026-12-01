@@ -735,6 +735,21 @@ VideoCodec ChooseGcCodec(uint32_t app, uint32_t own, bool hdr_picture)
 	return VideoCodec::H264;
 }
 
+void GcAskPadsOnly(GcHello &hello)
+{
+	hello.features |= kGcFeaturePadsOnly;
+	// A game computer before 1.0.0 starts its picture all the same: the smallest, of its whole screen
+	hello.target = GameComputerTarget();
+	hello.height = kGcSmallestHeight;
+	hello.fps = kGcSmallestFps;
+	hello.kbps = kGcSmallestKbps;
+}
+
+bool GcPadsOnly(const GcHello &hello, uint32_t gc_features)
+{
+	return (hello.features & gc_features & kGcFeaturePadsOnly) != 0;
+}
+
 void WriteGcWelcome(ByteWriter &w, const GcWelcome &p)
 {
 	w.U8(kGameComputerVersion);

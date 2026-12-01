@@ -18,6 +18,7 @@
 
 #include <QJsonObject>
 #include <QList>
+#include <QPair>
 #include <QString>
 
 #include "pcsource.h"
@@ -66,6 +67,45 @@ QList<Output> ParseWlrRandr(const QByteArray &json);
 QList<Output> ParseXrandr(const QByteArray &text);
 /** The output to match: the main one that is on, else the first that is on; -1 if none. */
 int MainOutput(const QList<Output> &outputs);
+
+/**
+ * Whether a computer's screens are on, as far as it can tell: only said where it is sure, to
+ * explain why its picture could not start (HostService: "its screen is off" instead of the
+ * screen sharing's own words).
+ */
+enum class Screens
+{
+	/** It cannot tell (no tool, an answer it does not know). */
+	Unknown,
+	On,
+	/** None plugged in, or every one switched off (a TV in standby that let go of HDMI). */
+	Off,
+};
+
+/**
+ * `kscreen-doctor --json`: Off when it lists no screen that is connected and on. KWin keeps an
+ * output of its own when there is none (a placeholder), which kscreen-doctor does not list.
+ */
+Screens KscreenScreens(const QByteArray &json);
+/** `wlr-randr --json`: Off when no output is on. */
+Screens WlrRandrScreens(const QByteArray &json);
+/** `xrandr --listmonitors`: Off for "Monitors: 0". */
+Screens XrandrMonitors(const QByteArray &text);
+/**
+ * The kernel's display connectors (Linux, /sys/class/drm/card*-*), each its name ("card0-HDMI-A-1")
+ * and its `status` ("connected", "disconnected", "unknown"): Off when there are some and every one
+ * is disconnected (writeback connectors left out). gamescope, KWin and every desktop sit on them.
+ */
+Screens DrmConnectors(const QList<QPair<QString, QString>> &connectors);
+/**
+ * This computer's screens now. Linux: the kernel's connectors, then the desktop's own list
+ * (kscreen-doctor, wlr-randr, xrandr); Windows: a display attached to the desktop; macOS: a display
+ * that is active and awake. Runs programs (a few seconds at most): only when a picture failed.
+ * `how` says what told it.
+ */
+Screens ScreensNow(QString *how = nullptr);
+/** What the app is told when the picture cannot start because the screen of `name` is off. */
+QString ScreenOffText(const QString &name);
 
 /** What was changed, to be put back. */
 struct Change

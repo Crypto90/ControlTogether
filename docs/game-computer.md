@@ -229,6 +229,22 @@ This computer's Picture and Bit rate and the PS5's frame rate. A game computer b
 the picture and frame rate you choose, but keeps the bit rate it starts with. The game computer's
 sound is yours as well as your friends'.
 
+**I play on the TV** (on the Host page, or picture and sound off under **Settings › General**)
+with a game computer means that you play at its own screen and use this computer for your
+controller only. Alone, without a room for friends, the app then asks for the controllers only
+(from 1.0.0): the game computer plugs them in and plays, but starts no picture, no sound and no
+screen sharing, and leaves its screen as it is. A game computer before 1.0.0 sends its smallest
+picture (360 lines, 15 frames a second), which the app does not show. With a room open, your
+friends need the picture: it comes as always, and only this computer leaves it out.
+`controltogether-pad` (for CryptoPad) always asks for the controllers only.
+
+**Its screen is off:** a game computer whose TV is switched off (or that has no screen plugged
+in) has nothing to share. From 1.0.0 the app says so ("steamdeck's screen is off: turn on its TV
+or monitor (or plug one in), then play again.") instead of the screen sharing's own words ("The
+system's screen sharing said no."). It looks at the desktop's list of screens (`kscreen-doctor`,
+`wlr-randr`, `xrandr`) or the kernel's display connectors on Linux and SteamOS, the displays
+attached to the desktop on Windows, and whether a Mac's display is active and awake.
+
 ### When the connection drops
 
 A Wi-Fi that goes away for a moment, a laptop that changes networks, a router that restarts:
@@ -595,6 +611,10 @@ those links). To forget the paired apps too, delete its settings folder (above).
 - **Black picture:** a game in exclusive fullscreen or protected video can stay black on
   Windows (use borderless or windowed). On a Mac, allow Screen Recording for `psrpt-host`. On
   Linux desktop, somebody has to answer the system's question on its screen once.
+- **"… screen is off":** its TV or monitor is switched off or unplugged, so there is no picture
+  to share: switch it on (some TVs let go of HDMI in standby, and then the computer has no
+  screen at all), then play again. Playing with the controller only (I play on the TV, or
+  CryptoPad) needs no screen there from 1.0.0.
 - **Friends cannot play:** `controltogether-host status` says why (no controller driver on Windows, no
   uinput access on Linux, a Mac); `controltogether-host controllers` sets it up. The app says it too when the session starts.
 - **You are player 2:** see [Player order](#player-order-on-a-steam-deck-and-with-a-controller-at-the-game-computer).
@@ -673,7 +693,7 @@ computer.
 - What each side can do (from 1.0.0): the app's `GcHello` and the game computer's `GcStatus`
   each end with a `u32` of `GcFeature` bits (`kGcFeatureResume`, `Parity`, `Rate`, `Stats`,
   `PadPlayStation`, `PadMotion`, `PadFeedback`, `Power`, `Launch`, `Hevc`, `Av1`, `Hdr`, `Mic`,
-  `DisplayMatch`, `HostDesktop`). A feature is used only when both sides have its bit; older ones
+  `DisplayMatch`, `HostDesktop`, `PadsOnly`). A feature is used only when both sides have its bit; older ones
   send nothing there, which reads as none, and ignore packets they don't know. Kept for them: app
   → game computer `Rate` 0xA7, `Power` 0xA8, `Launch` 0xA9, `Mic` 0xAA; game computer → app
   `Parity` 0xB5, `PadFeedback` 0xB6, `HdrMeta` 0xB7, `Stats` 0xB8. The protocol's version stays 1.
@@ -707,6 +727,18 @@ computer.
     guests are there. Tests: `coplay-tests gc_rate`, `gc_session_comes_back`, `gc_session_ends_when`,
     `gc_new_app`, `gc_session_parity`, `gc_session_rate`; the encoder: `pcsource-retarget-test`; the
     wake settings: `hostwake-test`.
+- The controllers only (1.0.0, `kGcFeaturePadsOnly`, bit 15): the app's Hello has the bit and asks
+  for the smallest picture of the whole screen (`GcAskPadsOnly()`: 360 lines, 15 frames a second,
+  1 Mbit/s), so that a game computer without the bit, which reads the Hello only up to
+  `take_over`, starts that picture as before and the app throws it away. A game computer of 1.0.0
+  says the bit in every status and, when the Hello has it too (`GcPadsOnly()`), plugs in the
+  controllers and accepts at once: no capture, encoder, sound, microphone or screen sharing, its
+  screen not matched; the Welcome says a picture of 0 x 0 and no sound (`AudioHeader::valid`
+  false). The status (every second, with the motors), `PadFeedback`, `Power`, `Launch`, `Ping` and
+  coming back after a drop are as always; it sends no `Stats` and leaves `KeyframeRequest` and
+  `Rate` aside, which the app does not send then. `controltogether-pad` always asks for it, the
+  app with **I play on the TV** and no room. Tests: `coplay-tests gc_pads_only`, `pad-gc-tests
+  /pad-gc/pads_only`.
 - Controllers' kinds (1.0.0, `kGcFeaturePadPlayStation`): after the `Pads` packet's PadStates,
   `u8 count` and a `GcPadKind` per player (0 Xbox 360, 1 DualSense, 2 DualShock 4), only to a game
   computer with the bit; it reads them only from an app whose Hello has it, and tells

@@ -10650,6 +10650,8 @@ struct GcRig
 	VideoCodec accepted_codec = VideoCodec::H264;
 	bool accepted = false;
 	std::vector<std::vector<uint8_t>> mic;
+	/** Pictures it started, as the service starts its capture: none for the controllers only (kGcFeaturePadsOnly). */
+	std::atomic<int> captures{0};
 
 	explicit GcRig(double loss = 0.0)
 	{
@@ -10710,24 +10712,36 @@ struct GcRig
 			}
 			if(after < 0)
 				return;
-			// Like the service: the picture starts elsewhere, the answer comes later
-			std::thread([this, after, hello]() {
+			// Like the service: the picture starts elsewhere (not for the controllers only), the answer
+			// comes later
+			uint32_t says;
+			{
+				std::lock_guard<std::mutex> lock(mutex);
+				says = features | own_features;
+			}
+			const bool pads_only = GcPadsOnly(hello, says);
+			if(!pads_only)
+				captures++;
+			std::thread([this, after, hello, pads_only]() {
 				SleepMs(after);
 				GcStatus s;
-				s.width = 1280;
-				s.height = 800;
-				s.fps = 60;
-				s.title = "Whole screen";
+				s.title = pads_only ? "" : "Whole screen";
 				s.game = "Celeste";
 				s.pads = 4;
-				s.encoder = "h264_test";
 				s.features = features;
 				AudioHeader a;
-				a.valid = true;
-				a.channels = 2;
-				a.bits = 16;
-				a.rate = 48000;
-				a.frame_size = 480;
+				if(!pads_only)
+				{
+					s.width = 1280;
+					s.height = 800;
+					s.fps = 60;
+					s.encoder = "h264_test";
+					a.valid = true;
+					a.channels = 2;
+					a.bits = 16;
+					a.rate = 48000;
+					a.frame_size = 480;
+				}
 				uint32_t own;
 				bool hdr;
 				{
@@ -12864,6 +12878,244 @@ struct GcSession
 		rig.server->Stop();
 	}
 };
+
+// ---------------------------------------------------------------- game computer: the controllers only
+
+/** A new app paired with the rig, connected with `hello`. */
+static std::unique_ptr<GameComputerClient> GcConnect(GcRig &rig, const GcHello &hello)
+{
+	const GameComputerId app = RandomGameComputerId();
+	GcPairOutcome paired = rig.Pair(app);
+	CHECK(paired.result == GcPairResult::Paired);
+	GameComputerClientConfig c;
+	c.address = rig.Where();
+	c.app_id = app;
+	c.pair_key = paired.key;
+	c.hello = hello;
+	std::unique_ptr<GameComputerClient> client(new GameComputerClient(c));
+	std::string error;
+	CHECK(client->Connect(&error));
+	return client;
+}
+
+TEST(gc_pads_only_hello)
+{
+	GcHello h;
+	h.target.kind = "window";
+	h.target.handle = 42;
+	h.height = 1440;
+	h.fps = 120;
+	h.kbps = 40000;
+	h.features = kGcFeatureResume;
+	GcAskPadsOnly(h);
+	// The bit, and the smallest picture of its whole screen for a game computer without it
+	CHECK(h.features == (kGcFeatureResume | kGcFeaturePadsOnly));
+	CHECK(h.target.kind.empty() && h.target.handle == 0);
+	CHECK(h.height == kGcSmallestHeight && h.height == 360 && h.fps == 15 && h.kbps == 1000);
+	// Both sides need it
+	CHECK(GcPadsOnly(h, kGcFeaturePadsOnly | kGcFeatureHevc));
+	CHECK(!GcPadsOnly(h, kGcFeatureHevc));
+	GcHello old;
+	CHECK(!GcPadsOnly(old, kGcFeaturePadsOnly));
+	// What goes over the wire, and what a game computer before 1.0.0 reads of it (up to take_over)
+	std::vector<uint8_t> buf;
+	ByteWriter w(buf);
+	WriteGcHello(w, h);
+	GcHello back;
+	ByteReader r(buf.data(), buf.size());
+	CHECK(ReadGcHello(r, back) && back.features == h.features && back.height == 360 && back.fps == 15 && back.kbps == 1000);
+	CHECK(GcPadsOnly(back, kGcFeaturePadsOnly));
+	GcHello before;
+	ByteReader cut(buf.data(), buf.size() - 4);
+	CHECK(ReadGcHello(cut, before) && before.features == 0 && before.height == 360 && before.fps == 15);
+}
+
+TEST(gc_pads_only_session_starts_no_picture)
+{
+	GcRig rig;
+	rig.config.app_timeout_ms = 600;
+	rig.config.resume_grace_ms = 5000;
+	rig.Restart();
+	// A game computer of 1.0.0: it says so, and plugs in PlayStation controllers
+	rig.features = kGcFeaturePadsOnly | kGcFeaturePadFeedback;
+	GcHello hello;
+	hello.features = kGcLinkFeatures | kGcFeaturePadFeedback;
+	GcAskPadsOnly(hello);
+	GameComputerClientConfig c;
+	// Without a picture it hears from the game computer only about once a second (its status, the
+	// Pong): it counts as gone after a little more
+	c.reconnect_after_ms = 1500;
+	c.reconnect_interval_ms = 200;
+	c.reconnect_ms = 5000;
+	const GameComputerId app = RandomGameComputerId();
+	GcPairOutcome paired = rig.Pair(app);
+	CHECK(paired.result == GcPairResult::Paired);
+	c.address = rig.Where();
+	c.app_id = app;
+	c.pair_key = paired.key;
+	c.hello = hello;
+	GameComputerClient client(c);
+	std::string error;
+	CHECK(client.Connect(&error));
+	// Welcome as always, a picture of nothing, and no capture was started
+	CHECK(rig.captures.load() == 0);
+	CHECK(client.Welcome().status.width == 0 && client.Welcome().status.height == 0);
+	CHECK(!client.Welcome().audio.valid);
+	CHECK((client.SharedFeatures() & kGcFeaturePadsOnly) != 0);
+	CHECK((client.SharedFeatures() & kGcFeatureResume) != 0);
+
+	std::mutex m;
+	std::vector<GcStatus> statuses;
+	std::vector<std::pair<uint8_t, GcPadFeedback>> feedback;
+	std::vector<bool> reconnecting;
+	std::atomic<int> frames{0};
+	std::atomic<bool> ended{false};
+	GameComputerClientCallbacks cb;
+	cb.on_video = [&](const AssembledFrame &) { frames++; };
+	cb.on_status = [&](const GcStatus &s) {
+		std::lock_guard<std::mutex> lock(m);
+		statuses.push_back(s);
+	};
+	cb.on_pad_feedback = [&](uint8_t pad, const GcPadFeedback &f) {
+		std::lock_guard<std::mutex> lock(m);
+		feedback.emplace_back(pad, f);
+	};
+	cb.on_reconnecting = [&](bool on) {
+		std::lock_guard<std::mutex> lock(m);
+		reconnecting.push_back(on);
+	};
+	cb.on_end = [&](GcEnd, GcByeReason, const std::string &) { ended = true; };
+	client.Start(cb);
+
+	// The controller arrives
+	PadState pad;
+	pad.buttons = kButtonCross;
+	client.SetPads({ pad });
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		return !rig.pads.empty() && rig.pads.back().size() == 1 && rig.pads.back()[0].buttons == kButtonCross;
+	}, 2000));
+	// The motors and what the game sets on the controller come back
+	rig.server->SetRumble(0, 180, 20);
+	GcPadFeedback f;
+	f.kind = kGcPadDualSense;
+	f.set = kGcFeedbackLightBar;
+	f.light_bar = { 0, 0, 255 };
+	rig.server->SetPadFeedback(0, f);
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(m);
+		return std::any_of(statuses.begin(), statuses.end(), [](const GcStatus &s) { return s.rumble_left[0] == 180 && s.rumble_right[0] == 20; })
+			&& std::any_of(feedback.begin(), feedback.end(), [&](const std::pair<uint8_t, GcPadFeedback> &p) { return p.first == 0 && p.second == f; });
+	}, 3000));
+	// A picture or sound pushed all the same go nowhere; nobody asks for a key frame or a bit rate
+	auto frame = GcTestFrame(true, 1, 9000);
+	rig.server->PushVideo(frame.data(), frame.size());
+	const uint8_t opus[] = { 0xfc, 0xff, 0xfe };
+	rig.server->PushAudio(opus, sizeof(opus));
+	const size_t statuses_before = [&]() { std::lock_guard<std::mutex> lock(m); return statuses.size(); }();
+	SleepMs(1600);
+	{
+		const GameComputerServer::Stats st = rig.server->GetStats();
+		CHECK(st.video_frames == 0 && st.audio_frames == 0);
+		CHECK(st.keyframe_requests == 0 && rig.keyframes.load() == 0);
+		CHECK(st.stats_packets == 0);
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		CHECK(rig.rates.empty());
+	}
+	CHECK(frames.load() == 0);
+	// Its status every second all the same
+	{
+		std::lock_guard<std::mutex> lock(m);
+		CHECK(statuses.size() > statuses_before);
+	}
+	CHECK(client.RttMs() < 1000);
+
+	// Heard often enough: it never thought the link had dropped
+	{
+		std::lock_guard<std::mutex> lock(m);
+		CHECK(reconnecting.empty());
+	}
+	// The link drops and comes back: the same session, the controller stays, still no picture
+	client.SimulateDrop(2500);
+	CHECK(WaitFor([&]() { return rig.server->GetStats().suspended == 1; }, 2000));
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(m);
+		return reconnecting.size() == 2 && !reconnecting[1];
+	}, 6000));
+	CHECK(rig.server->InSession());
+	SleepMs(300);
+	{
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		CHECK(rig.requests.size() == 1);
+		CHECK(rig.ended.empty());
+	}
+	CHECK(rig.captures.load() == 0);
+	CHECK(rig.keyframes.load() == 0 && rig.server->GetStats().keyframe_requests == 0);
+	pad.buttons = kButtonCircle;
+	client.SetPads({ pad });
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		return !rig.pads.empty() && rig.pads.back().size() == 1 && rig.pads.back()[0].buttons == kButtonCircle;
+	}, 2000));
+	CHECK(!ended.load());
+	client.Stop();
+	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 2000));
+}
+
+TEST(gc_pads_only_with_an_older_game_computer_or_app)
+{
+	// A game computer before 1.0.0 (no bit in its status): the smallest picture, as before, which comes
+	{
+		GcRig rig;
+		GcHello hello;
+		hello.features = kGcLinkFeatures;
+		GcAskPadsOnly(hello);
+		auto client = GcConnect(rig, hello);
+		CHECK(rig.captures.load() == 1);
+		{
+			std::lock_guard<std::mutex> lock(rig.mutex);
+			CHECK(rig.requests.size() == 1);
+			const GcHello &h = rig.requests[0];
+			CHECK(h.height == 360 && h.fps == 15 && h.kbps == 1000 && h.target.kind.empty());
+			CHECK(!GcPadsOnly(h, rig.features | rig.own_features));
+		}
+		CHECK(client->Welcome().status.width == 1280);
+		CHECK(!(client->SharedFeatures() & kGcFeaturePadsOnly));
+		std::atomic<int> frames{0};
+		GameComputerClientCallbacks cb;
+		cb.on_video = [&](const AssembledFrame &) { frames++; };
+		client->Start(cb);
+		auto frame = GcTestFrame(true, 1, 3000);
+		rig.server->PushVideo(frame.data(), frame.size());
+		CHECK(WaitFor([&]() { return frames.load() == 1; }, 2000));
+		client->Stop();
+		CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 2000));
+	}
+	// A game computer of 1.0.0 and an app that wants its picture (an app before 1.0.0, or the app
+	// itself): it captures as before
+	for(uint32_t app_features : { 0u, kGcLinkFeatures | kGcFeatureHevc })
+	{
+		GcRig rig;
+		rig.features = kGcFeaturePadsOnly;
+		GcHello hello;
+		hello.features = app_features;
+		auto client = GcConnect(rig, hello);
+		CHECK(rig.captures.load() == 1);
+		CHECK(client->Welcome().status.width == 1280);
+		CHECK((client->Welcome().status.features & kGcFeaturePadsOnly) != 0);
+		CHECK(!(client->SharedFeatures() & kGcFeaturePadsOnly));
+		std::atomic<int> frames{0};
+		GameComputerClientCallbacks cb;
+		cb.on_video = [&](const AssembledFrame &) { frames++; };
+		client->Start(cb);
+		auto frame = GcTestFrame(true, 1, 3000);
+		rig.server->PushVideo(frame.data(), frame.size());
+		CHECK(WaitFor([&]() { return frames.load() == 1; }, 2000));
+		CHECK(rig.server->GetStats().video_frames == 1);
+		client->Stop();
+		CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 2000));
+	}
+}
 
 TEST(gc_pad_feedback_round_trip)
 {

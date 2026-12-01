@@ -220,6 +220,17 @@ enum GcFeature : uint32_t
 	kGcFeatureDisplayMatch = 1u << 13,
 	/** The host's own mouse and keyboard over the picture (GcPacket::Desktop from the host, too). */
 	kGcFeatureHostDesktop = 1u << 14,
+	/**
+	 * The controllers only, no picture and no sound (controltogether-pad, an app whose host plays on
+	 * the TV with no friends to pass the picture on to): the app asks for it in its Hello, together
+	 * with the smallest picture (GcAskPadsOnly()) for a game computer without the bit, which starts
+	 * its picture as before and the app throws it away. A game computer that says it in its status
+	 * starts no capture, no encoder and no sound, never asks the system's screen sharing and leaves
+	 * its screen as it is (no kGcFeatureDisplayMatch); its Welcome says a picture of 0 x 0 and none
+	 * follows. The controllers, the status every second with the motors, PadFeedback, Power, Launch,
+	 * Ping and coming back after a drop work as in every session (GcPadsOnly()).
+	 */
+	kGcFeaturePadsOnly = 1u << 15,
 };
 
 enum class GcRejectReason : uint8_t
@@ -636,6 +647,26 @@ bool ReadGcHdrMeta(ByteReader &r, GcHdrMeta &m);
  * only where both can and the screen is in HDR.
  */
 VideoCodec ChooseGcCodec(uint32_t app, uint32_t own, bool hdr_picture);
+
+/**
+ * The smallest picture a game computer makes (its capture takes 360 lines at the least, 15 frames
+ * a second is the least the app asks for, 1 Mbit/s): what an app that wants the controllers only
+ * asks of a game computer that does not know kGcFeaturePadsOnly.
+ */
+constexpr uint16_t kGcSmallestHeight = 360;
+constexpr uint8_t kGcSmallestFps = 15;
+constexpr uint32_t kGcSmallestKbps = 1000;
+
+/**
+ * A Hello for the controllers only (kGcFeaturePadsOnly): the bit, and the smallest picture
+ * (its whole screen) for a game computer without it.
+ */
+void GcAskPadsOnly(GcHello &hello);
+/**
+ * Whether a session is the controllers only: the app's Hello asks for it and the game computer
+ * can (`gc_features`, what its status says). Then it starts no picture and no sound.
+ */
+bool GcPadsOnly(const GcHello &hello, uint32_t gc_features);
 
 struct GcWelcome
 {

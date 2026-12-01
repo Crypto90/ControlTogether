@@ -280,7 +280,19 @@ void StreamSession::GcStart()
 	hello.features |= coplay::kGcFeaturePadPlayStation | coplay::kGcFeaturePadMotion | coplay::kGcFeaturePadFeedback
 		| coplay::kGcFeaturePower | coplay::kGcFeatureLaunch;
 	// The picture's codec and HDR it may choose, the microphone, its screen set to the picture
-	hello.features |= GcFeatures();
+	if(!gc_pads_only)
+		hello.features |= GcFeatures();
+	else
+	{
+		// "I play on the TV" without friends: the controllers only, no picture and no sound (a game
+		// computer before 1.0.0 starts its smallest picture, which is thrown away)
+		coplay::GcAskPadsOnly(hello);
+		config.rate.adaptive = false;
+		config.rate.start_kbps = 0;
+		config.rate.min_kbps = config.rate.max_kbps = hello.kbps;
+		sent_kbps = static_cast<int>(hello.kbps);
+		CHIAKI_LOGI(GetChiakiLog(), "Game computer: the controllers only (I play on the TV), no picture or sound asked for");
+	}
 
 	const std::string address = gc_address.toStdString();
 	const uint16_t port = gc_port;
@@ -508,8 +520,17 @@ void StreamSession::GcConnected(const std::shared_ptr<coplay::GameComputerClient
 		? "comes back after a drop, parity, its own bit rate and stats (1.0.0)"
 		: both ? "some of the newer link (an older game computer, or another build)"
 		: "a game computer before 1.0.0: no coming back after a drop, a fixed bit rate, no stats");
-	pc_width = w.status.width;
-	pc_height = w.status.height;
+	if(client->SharedFeatures() & coplay::kGcFeaturePadsOnly)
+		CHIAKI_LOGI(GetChiakiLog(), "Game computer: %s plugs in the controllers only, no picture or sound comes", qPrintable(gc_name));
+	else if(gc_pads_only)
+		CHIAKI_LOGI(GetChiakiLog(), "Game computer: %s is older than 1.0.0 and sends its smallest picture, which is not shown",
+			qPrintable(gc_name));
+	// None with the controllers only: the size asked for stays
+	if(w.status.width && w.status.height)
+	{
+		pc_width = w.status.width;
+		pc_height = w.status.height;
+	}
 	if(w.status.fps)
 		pc_fps = w.status.fps;
 	pc_target[QStringLiteral("title")] = QString::fromStdString(w.status.title);
@@ -530,7 +551,8 @@ void StreamSession::GcConnected(const std::shared_ptr<coplay::GameComputerClient
 	emit GameComputerMediaChanged();
 
 	// The guests' decoders get its picture's size, as for a game on this computer
-	CoPlaySetPictureSize(w.status.width, w.status.height, pc_fps);
+	if(w.status.width && w.status.height)
+		CoPlaySetPictureSize(w.status.width, w.status.height, pc_fps);
 	// Its sound as a console's: to this computer's speakers and to the guests. The header goes
 	// in with the first frame, on the client's thread: opening the sound output waits for this
 	// (the main) thread, as it does for a console's, whose sound arrives on a thread of its own

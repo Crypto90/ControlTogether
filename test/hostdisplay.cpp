@@ -154,6 +154,53 @@ static void TestRestore()
 	CHECK(matcher.Changed() && matcher.Restore(&what) && !matcher.Changed());
 }
 
+static void TestScreensOff()
+{
+	using HostDisplay::Screens;
+	// KDE with the TV switched off: KWin keeps a placeholder of its own, kscreen-doctor lists nothing
+	CHECK(HostDisplay::KscreenScreens(R"({"features":0,"outputs":[],"screen":{"currentSize":{"height":0,"width":0}}})") == Screens::Off);
+	// Plugged in but switched off there, or not connected: off; one that is on: on
+	CHECK(HostDisplay::KscreenScreens(R"({"outputs":[{"connected":true,"enabled":false,"name":"HDMI-A-1","modes":[]},
+		{"connected":false,"enabled":true,"name":"DP-1","modes":[]}]})") == Screens::Off);
+	CHECK(HostDisplay::KscreenScreens(R"({"outputs":[{"connected":true,"enabled":false,"name":"HDMI-A-1"},
+		{"connected":true,"enabled":true,"name":"eDP-1"}]})") == Screens::On);
+	CHECK(HostDisplay::KscreenScreens(R"({"outputs":[{"enabled":true,"name":"HDMI-A-1"}]})") == Screens::On);
+	// Not its list: nothing is known
+	CHECK(HostDisplay::KscreenScreens("") == Screens::Unknown);
+	CHECK(HostDisplay::KscreenScreens("kscreen-doctor: could not connect") == Screens::Unknown);
+	CHECK(HostDisplay::KscreenScreens(R"({"screen":{}})") == Screens::Unknown);
+	CHECK(HostDisplay::KscreenScreens("[]") == Screens::Unknown);
+
+	CHECK(HostDisplay::WlrRandrScreens("[]") == Screens::Off);
+	CHECK(HostDisplay::WlrRandrScreens(R"([{"name":"HDMI-A-1","enabled":false,"modes":[]}])") == Screens::Off);
+	CHECK(HostDisplay::WlrRandrScreens(R"([{"name":"HDMI-A-1","enabled":false},{"name":"DP-1","enabled":true}])") == Screens::On);
+	CHECK(HostDisplay::WlrRandrScreens(R"({"outputs":[]})") == Screens::Unknown);
+	CHECK(HostDisplay::WlrRandrScreens("") == Screens::Unknown);
+
+	CHECK(HostDisplay::XrandrMonitors("Monitors: 0\n") == Screens::Off);
+	CHECK(HostDisplay::XrandrMonitors("Monitors: 2\n 0: +*HDMI-1 1920/527x1080/296+0+0  HDMI-1\n 1: +DP-2 2560/597x1440/336+1920+0  DP-2\n") == Screens::On);
+	CHECK(HostDisplay::XrandrMonitors("Can't open display\n") == Screens::Unknown);
+
+	// The kernel's connectors (Steam's Game Mode, any desktop)
+	using C = QList<QPair<QString, QString>>;
+	CHECK(HostDisplay::DrmConnectors(C{ { "card0-HDMI-A-1", "disconnected" }, { "card0-DP-1", "disconnected\n" } }) == Screens::Off);
+	CHECK(HostDisplay::DrmConnectors(C{ { "card0-HDMI-A-1", "disconnected" }, { "card0-eDP-1", "connected" } }) == Screens::On);
+	// "unknown" may be a screen; a writeback connector is none
+	CHECK(HostDisplay::DrmConnectors(C{ { "card1-DP-2", "unknown" } }) == Screens::On);
+	CHECK(HostDisplay::DrmConnectors(C{ { "card0-Writeback-1", "unknown" }, { "card0-HDMI-A-1", "disconnected" } }) == Screens::Off);
+	CHECK(HostDisplay::DrmConnectors(C{ { "card0-Writeback-1", "unknown" } }) == Screens::Unknown);
+	CHECK(HostDisplay::DrmConnectors(C()) == Screens::Unknown);
+
+	// What the app is told
+	CHECK(HostDisplay::ScreenOffText(QStringLiteral("steamdeck"))
+		== QStringLiteral("steamdeck's screen is off: turn on its TV or monitor (or plug one in), then play again."));
+	CHECK(HostDisplay::ScreenOffText(QString()).startsWith(QStringLiteral("The game computer's screen is off: ")));
+	// This computer's own, as it is now: whatever it says, it says how it knows
+	QString how;
+	HostDisplay::ScreensNow(&how);
+	CHECK(!how.isEmpty());
+}
+
 int main(int argc, char **argv)
 {
 	QCoreApplication app(argc, argv);
@@ -161,6 +208,7 @@ int main(int argc, char **argv)
 	TestKscreen();
 	TestWlrRandr();
 	TestXrandr();
+	TestScreensOff();
 	TestRestore();
 	std::printf("%d checks, %d failed\n", checks, failed);
 	return failed ? 1 : 0;

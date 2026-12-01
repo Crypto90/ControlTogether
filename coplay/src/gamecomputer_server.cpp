@@ -113,6 +113,8 @@ struct GameComputerServer::Private
 	uint32_t own_features = 0;
 	// With mutex: what the session's app and this one both can do, and what comes of it
 	uint32_t shared = 0;
+	/** The controllers only (kGcFeaturePadsOnly on both sides): no picture, no sound, no Stats. */
+	bool pads_only = false;
 	uint64_t suspended_ms = 0;
 	/** Controllers the app sent last: as many go back to nothing pressed when it goes quiet. */
 	size_t pads_seen = 0;
@@ -263,6 +265,7 @@ bool GameComputerServer::AcceptSession(const GcStatus &status, const AudioHeader
 	if(d->feedback_pads)
 		d->SendPadFeedbackLocked();
 	d->Log("playing with \"" + d->app.name + "\" from " + d->app_address.ToString()
+		+ (d->pads_only ? ", the controllers only" : "")
 		+ ((d->shared & kGcFeatureResume) ? " (it can come back after a drop)" : ""));
 	return true;
 }
@@ -305,7 +308,7 @@ void GameComputerServer::PushVideo(const uint8_t *data, size_t size)
 	if(!data || size == 0 || size > kMaxVideoFrameSize)
 		return;
 	std::lock_guard<std::mutex> lock(d->mutex);
-	if(d->phase != SessionPhase::Active)
+	if(d->phase != SessionPhase::Active || d->pads_only)
 		return;
 	FrameCache::Entry entry;
 	entry.frame_seq = ++d->frame_seq;
@@ -361,7 +364,7 @@ void GameComputerServer::PushAudio(const uint8_t *data, size_t size)
 	if(!data || size == 0 || size > kMaxPayload - 8)
 		return;
 	std::lock_guard<std::mutex> lock(d->mutex);
-	if(d->phase != SessionPhase::Active)
+	if(d->phase != SessionPhase::Active || d->pads_only)
 		return;
 	std::vector<uint8_t> payload;
 	ByteWriter w(payload);
@@ -552,6 +555,7 @@ bool GameComputerServer::Private::MakeWelcomeLocked(const GcStatus &status, cons
 	conn_id = id;
 	keys = DeriveGcSessionKeys(app.key, w.app_nonce, w.gc_nonce);
 	shared = hello.features & own_features;
+	pads_only = GcPadsOnly(hello, w.status.features);
 	return true;
 }
 
@@ -622,7 +626,7 @@ void GameComputerServer::Private::Tick()
 				if(ElapsedMs(now, last_status_ms) >= kStatusIntervalMs)
 				{
 					SendStatusLocked();
-					if(shared & kGcFeatureStats)
+					if((shared & kGcFeatureStats) && !pads_only)
 						SendStatsLocked(now);
 				}
 				if(feedback_pads && ElapsedMs(now, last_feedback_ms) >= kStatusIntervalMs)
@@ -974,6 +978,7 @@ void GameComputerServer::Private::HandleHandshake(const uint8_t *data, size_t si
 	std::string ended;
 	bool request = false;
 	bool resumed = false;
+	bool picture = true;
 	{
 		std::lock_guard<std::mutex> lock(mutex);
 		const bool same_app = phase != SessionPhase::None && app.id == app_id;
@@ -1015,6 +1020,7 @@ void GameComputerServer::Private::HandleHandshake(const uint8_t *data, size_t si
 			phase = SessionPhase::Active;
 			stats.resumed++;
 			resumed = true;
+			picture = !pads_only;
 			socket.SendTo(welcome.data(), welcome.size(), from);
 			Log("\"" + app.name + "\" came back from " + from.ToString());
 		}
@@ -1059,7 +1065,7 @@ void GameComputerServer::Private::HandleHandshake(const uint8_t *data, size_t si
 	}
 	if(resumed)
 	{
-		if(config.on_keyframe_request)
+		if(picture && config.on_keyframe_request)
 			config.on_keyframe_request();
 		return;
 	}
@@ -1110,7 +1116,7 @@ void GameComputerServer::Private::HandleSession(const uint8_t *data, size_t size
 			// Heard again before it asked anew (the way back to it had dropped): the session as it was
 			phase = SessionPhase::Active;
 			stats.resumed++;
-			keyframe = true;
+			keyframe = !pads_only;
 			Log("\"" + app.name + "\" is back");
 		}
 		last_heard_ms = NowMs();
@@ -1219,6 +1225,9 @@ void GameComputerServer::Private::HandleSession(const uint8_t *data, size_t size
 				return;
 			}
 			case GcPacket::KeyframeRequest:
+				// No picture in a session of the controllers only
+				if(pads_only)
+					return;
 				keyframe = true;
 				stats.keyframe_requests++;
 				break;
@@ -1309,9 +1318,10 @@ void GameComputerServer::Private::HandleSession(const uint8_t *data, size_t size
 			}
 			case GcPacket::Rate:
 			{
-				// From 1.0.0: what the app loses (the parity follows it) and the bit rate it asks for
+				// From 1.0.0: what the app loses (the parity follows it) and the bit rate it asks for;
+				// nothing to say about it without a picture
 				GcRate rate;
-				if(!ReadGcRate(r, rate))
+				if(!ReadGcRate(r, rate) || pads_only)
 					return;
 				if(shared & kGcFeatureParity)
 				{

@@ -400,10 +400,13 @@ stdin: {"id":"<its id>","app_id":"<32 hex digits>","pair_key":"<64 hex digits>"}
 ```
 
 `app_id` and `pair_key`, as `pair` printed them, are needed; `id` may be sent and is
-checked (a log line when another game computer answers there). A game computer always
-sends a picture and sound: this program asks for the smallest it makes (its whole
-screen at 360 lines, 15 frames a second, 1 Mbit/s) and throws both away without
-decoding them. The controller is the game computer's player 1, an Xbox 360 controller
+checked (a log line when another game computer answers there). This program asks for
+the controllers only: a game computer of ControlTogether 1.0.0 or newer then plugs in the
+controller and starts no picture, no sound and no screen sharing (it plays also while its
+TV is off). One before 1.0.0 always sends a picture and sound: it gets asked for the
+smallest it makes (its whole screen at 360 lines, 15 frames a second, 1 Mbit/s), and this
+program throws both away without decoding them. stderr says which of the two it is. The
+controller is the game computer's player 1, an Xbox 360 controller
 there (the controller driver that comes with ControlTogether on Windows, uinput on
 Linux and SteamOS): Cross is A, Circle B, Square X, Triangle Y, Options Start, Create
 and the touchpad click are Back, the PS button is Guide. The fingers on the touchpad,
@@ -423,7 +426,7 @@ Lines on stdout, in order:
 
 | Line | Meaning |
 | --- | --- |
-| `{"event":"waiting","for":"picture"}` | it answered and starts its picture. `"choice"`: in Desktop Mode, its screen sharing asks on its own screen what to share, and somebody there has to choose (up to 3 minutes). `"mode_switch"`: it switches between Game Mode and Desktop Mode |
+| `{"event":"waiting","for":"picture"}` | it answered and starts the session (its picture, before 1.0.0). `"choice"`: in Desktop Mode, its screen sharing asks on its own screen what to share, and somebody there has to choose (up to 3 minutes). `"mode_switch"`: it switches between Game Mode and Desktop Mode |
 | `{"event":"connected","name":..,"kind":..,"pads":N}` | it plays. `pads` is how many controllers it could plug in: 0 with `"pads_problem"` saying why (a Mac game computer cannot add controllers; Linux without access to uinput, Windows without the driver). The session runs, but no game sees a controller. `game`: the game it runs, when it knows one |
 | `{"event":"pads","count":N,"problem":"…"}` | that changed during the session |
 | `{"event":"rumble","left":0..255,"right":0..255}` | player 1's motors, as for a console |
@@ -438,7 +441,7 @@ Lines on stdout, in order:
 | `no_answer` | nothing answered at that address and port, also after `--retry-seconds` |
 | `not_paired` | it does not know this computer (any more: its owner removed it from the paired apps): pair again |
 | `version_mismatch` | it speaks another version of the protocol: update ControlTogether there |
-| `cannot_share` | it could not start its picture, which every session needs; `detail` says why |
+| `cannot_share` | it could not start its picture, which a game computer before 1.0.0 needs for every session; `detail` says why (from 1.0.0 a game computer whose screen is off says so there, though it plays with the controller only all the same) |
 | `start_timeout` | it did not start in time, or nobody chose on its screen what to share |
 | `taken_over` | another app took over |
 | `sharing_ended` | its picture stopped for good; `detail` says why |
@@ -536,9 +539,10 @@ and the quit reasons. `test/pad_gc.cpp` (`pad-gc-tests`) runs co-play's own game
 computer side (what `controltogether-host` runs, without a capture) on 127.0.0.1 in
 its own process and the commands against it: `discover` finds it with its adapters,
 `pair` pairs with the PIN it shows (and fails with a wrong one), `play` asks for the
-smallest picture with one controller, its lines arrive there as player 1, its rumble
-comes back, busy and taken over, stopped, unpaired, its service stopping; and how a
-state becomes the game computer's controller. The build script also starts the
+controllers only (and the smallest picture for one before 1.0.0, which starts it) with one
+controller, a game computer of 1.0.0 starts no picture, its lines arrive there as player 1,
+its rumble comes back, busy and taken over, stopped, unpaired, its service stopping; and
+how a state becomes the game computer's controller. The build script also starts the
 program against 127.0.0.1, where nothing answers, and checks what it prints.
 
 **Not tried yet with a real console or game computer**: discovery, registration,

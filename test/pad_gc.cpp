@@ -166,8 +166,12 @@ struct Rig
 	std::vector<std::vector<PadState>> pads;
 	std::vector<GcHello> requests;
 	std::vector<std::string> ended;
+	/** What it says it can do (GcStatus::features): 0 as before 1.0.0, kGcFeaturePadsOnly as from it. */
+	uint32_t features = 0;
+	/** Pictures it started, as the service starts its capture (none for the controllers only). */
+	std::atomic<int> captures{0};
 
-	Rig()
+	explicit Rig(uint32_t status_features = 0) : features(status_features)
 	{
 		config.port = 0;
 		config.info.id = RandomGameComputerId();
@@ -216,23 +220,31 @@ struct Rig
 				std::lock_guard<std::mutex> lock(mutex);
 				requests.push_back(hello);
 			}
-			// Like the service: the picture starts elsewhere, the answer comes a moment later
-			std::thread([this]() {
+			// Like the service: the picture starts elsewhere (not for the controllers only), the answer
+			// comes a moment later
+			const bool pads_only = GcPadsOnly(hello, features);
+			if(!pads_only)
+				captures++;
+			std::thread([this, pads_only]() {
 				std::this_thread::sleep_for(std::chrono::milliseconds(50));
 				GcStatus s;
-				s.width = 640;
-				s.height = 360;
-				s.fps = 15;
 				s.title = "Whole screen";
 				s.game = "Celeste";
 				s.pads = 1;
-				s.encoder = "h264_test";
+				s.features = features;
 				AudioHeader a;
-				a.valid = true;
-				a.channels = 2;
-				a.bits = 16;
-				a.rate = 48000;
-				a.frame_size = 480;
+				if(!pads_only)
+				{
+					s.width = 640;
+					s.height = 360;
+					s.fps = 15;
+					s.encoder = "h264_test";
+					a.valid = true;
+					a.channels = 2;
+					a.bits = 16;
+					a.rate = 48000;
+					a.frame_size = 480;
+				}
 				server->AcceptSession(s, a);
 			}).detach();
 		};
@@ -638,6 +650,9 @@ static MunitResult test_play(const MunitParameter params[], void *user)
 		munit_assert_uint8(h.fps, ==, 15);
 		munit_assert_uint32(h.kbps, ==, 1000);
 		munit_assert_uint8(h.pads, ==, 1);
+		// The controllers only; this game computer (as before 1.0.0) does not know it and starts its picture
+		munit_assert_uint32(h.features & kGcFeaturePadsOnly, ==, kGcFeaturePadsOnly);
+		munit_assert_int(rig.captures.load(), ==, 1);
 		munit_assert_false(h.take_over);
 		ASSERT_STR(h.app_name, name);
 		ASSERT_STR(h.app_version, "1.2.3");
@@ -734,6 +749,52 @@ static MunitResult test_play(const MunitParameter params[], void *user)
 	io->Push("{\"app_id\":\"00\",\"pair_key\":\"11\"}");
 	munit_assert_int(pad_gc_play(&args, &io->io, "1.2.3"), ==, PAD_EXIT_USAGE);
 	ASSERT_STR(Str(io->Lines().back(), "code"), "bad_input");
+	io->Close();
+	return MUNIT_OK;
+}
+
+static MunitResult test_pads_only(const MunitParameter params[], void *user)
+{
+	(void)params; (void)user;
+	// A game computer of 1.0.0: the controllers only, and it starts no picture
+	Rig rig(kGcFeaturePadsOnly);
+	const Paired p = PairPad(rig, Args(PAD_CMD_PAIR, rig.Port()));
+	FakeIo *io = NewIo();
+	const PadArgs args = Args(PAD_CMD_PLAY, rig.Port());
+	io->Push(KeysLine(p));
+	io->Push("{\"buttons\":2,\"lx\":1000}");
+	Running play([&]() { return pad_gc_play(&args, &io->io, "1.2.3"); });
+	munit_assert_true(io->WaitEvent("connected", 8000));
+	ASSERT_STR(Str(io->Event("connected"), "pads"), "1");
+	ASSERT_STR(Str(io->Event("connected"), "game"), "Celeste");
+	munit_assert_int(rig.captures.load(), ==, 0);
+	{
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		munit_assert_size(rig.requests.size(), ==, 1);
+		munit_assert_true(GcPadsOnly(rig.requests[0], kGcFeaturePadsOnly));
+	}
+	// The controller arrives, the rumble comes back
+	munit_assert_true(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		return std::any_of(rig.pads.begin(), rig.pads.end(), [](const std::vector<PadState> &v) {
+			return v.size() == 1 && v[0].buttons == 2 && v[0].left_x == 1000;
+		});
+	}, 3000));
+	rig.server->SetRumble(0, 100, 50);
+	munit_assert_true(io->WaitEvent("rumble", 3000, "\"left\":100,\"right\":50"));
+	// A picture pushed all the same goes nowhere; nobody asks for one
+	const uint8_t idr[] = { 0, 0, 0, 1, 0x65, 0x88, 0x84 };
+	rig.server->PushVideo(idr, sizeof(idr));
+	std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+	const GameComputerServer::Stats st = rig.server->GetStats();
+	munit_assert_uint64(st.video_frames, ==, 0);
+	munit_assert_uint64(st.keyframe_requests, ==, 0);
+	munit_assert_uint64(st.stats_packets, ==, 0);
+	munit_assert_true(io->Event("quit").empty());
+	io->Push("{\"cmd\":\"stop\"}");
+	munit_assert_true(play.Wait(5000));
+	munit_assert_int(play.code.load(), ==, 0);
+	munit_assert_true(WaitFor([&]() { return !rig.server->InSession(); }, 3000));
 	io->Close();
 	return MUNIT_OK;
 }
@@ -855,6 +916,7 @@ static MunitTest tests[] = {
 	{ (char *)"/discover", test_discover, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
 	{ (char *)"/pair", test_pair, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
 	{ (char *)"/play", test_play, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
+	{ (char *)"/pads_only", test_pads_only, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
 	{ (char *)"/busy_and_take_over", test_busy_and_take_over, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
 	{ (char *)"/no_answer_and_wake", test_no_answer_and_wake, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
 	{ NULL, NULL, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL }

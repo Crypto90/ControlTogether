@@ -2,6 +2,7 @@
 
 #include "hostdisplay.h"
 
+#include <QDir>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -256,6 +257,69 @@ int MainOutput(const QList<Output> &outputs)
 	return first;
 }
 
+// ------------------------------------------------------------------ whether its screens are on
+
+Screens KscreenScreens(const QByteArray &json)
+{
+	QJsonParseError error;
+	const QJsonDocument doc = QJsonDocument::fromJson(json, &error);
+	if(error.error != QJsonParseError::NoError || !doc.isObject() || !doc.object().value(QStringLiteral("outputs")).isArray())
+		return Screens::Unknown;
+	for(const QJsonValue &v : doc.object().value(QStringLiteral("outputs")).toArray())
+	{
+		const QJsonObject o = v.toObject();
+		const bool connected = !o.contains(QStringLiteral("connected")) || o.value(QStringLiteral("connected")).toBool();
+		if(connected && o.value(QStringLiteral("enabled")).toBool())
+			return Screens::On;
+	}
+	return Screens::Off;
+}
+
+Screens WlrRandrScreens(const QByteArray &json)
+{
+	QJsonParseError error;
+	const QJsonDocument doc = QJsonDocument::fromJson(json, &error);
+	if(error.error != QJsonParseError::NoError || !doc.isArray())
+		return Screens::Unknown;
+	for(const QJsonValue &v : doc.array())
+	{
+		if(v.toObject().value(QStringLiteral("enabled")).toBool())
+			return Screens::On;
+	}
+	return Screens::Off;
+}
+
+Screens XrandrMonitors(const QByteArray &text)
+{
+	static const QRegularExpression monitors(QStringLiteral("^Monitors:\\s*(\\d+)"), QRegularExpression::MultilineOption);
+	const QRegularExpressionMatch m = monitors.match(QString::fromUtf8(text));
+	if(!m.hasMatch())
+		return Screens::Unknown;
+	return m.captured(1).toInt() > 0 ? Screens::On : Screens::Off;
+}
+
+Screens DrmConnectors(const QList<QPair<QString, QString>> &connectors)
+{
+	int counted = 0;
+	for(const auto &c : connectors)
+	{
+		// A writeback connector is no screen: it writes a picture back into memory
+		if(c.first.contains(QLatin1String("writeback"), Qt::CaseInsensitive))
+			continue;
+		counted++;
+		// "unknown" may well be a screen
+		if(c.second.trimmed() != QLatin1String("disconnected"))
+			return Screens::On;
+	}
+	return counted ? Screens::Off : Screens::Unknown;
+}
+
+QString ScreenOffText(const QString &name)
+{
+	const QString whose = name.trimmed().isEmpty() ? QStringLiteral("The game computer's") : name.trimmed() + QStringLiteral("'s");
+	return QStringLiteral("%1 screen is off: turn on its TV or monitor (or plug one in), then play again.").arg(whose);
+}
+
 // ------------------------------------------------------------------ each system
 
 namespace {
@@ -281,12 +345,12 @@ void AddMode(QList<Mode> &modes, const Mode &m)
 }
 
 #if defined(__linux__)
-bool Run(const QString &program, const QStringList &args, QByteArray *out, QString *why)
+bool Run(const QString &program, const QStringList &args, QByteArray *out, QString *why, int timeout_ms = 8000)
 {
 	QProcess p;
 	p.setProcessChannelMode(QProcess::SeparateChannels);
 	p.start(program, args);
-	if(!p.waitForFinished(8000))
+	if(!p.waitForFinished(timeout_ms))
 	{
 		p.kill();
 		p.waitForFinished(1000);
@@ -674,6 +738,83 @@ bool SetMode(const Change &change, const Mode &mode, bool back, QString *why)
 }
 
 } // namespace
+
+Screens ScreensNow(QString *how)
+{
+	QString said;
+	Screens screens = Screens::Unknown;
+#if defined(__linux__)
+	// The desktop's own list first (KDE, wlroots, X11): it knows a screen that is plugged in but
+	// switched off there, and a screen on a card whose connectors the kernel does not list
+	QString why;
+	const QString tool = LinuxTool(&why);
+	QByteArray out;
+	if(tool == QLatin1String("kscreen") && Run(QStringLiteral("kscreen-doctor"), { QStringLiteral("--json") }, &out, &why, 4000))
+		screens = KscreenScreens(out);
+	else if(tool == QLatin1String("wlr-randr") && Run(QStringLiteral("wlr-randr"), { QStringLiteral("--json") }, &out, &why, 4000))
+		screens = WlrRandrScreens(out);
+	else if(tool == QLatin1String("xrandr") && Run(QStringLiteral("xrandr"), { QStringLiteral("--listmonitors") }, &out, &why, 4000))
+		screens = XrandrMonitors(out);
+	if(screens != Screens::Unknown)
+		said = screens == Screens::Off ? QStringLiteral("%1 lists no screen that is on").arg(tool)
+			: QStringLiteral("%1 lists a screen that is on").arg(tool);
+	else
+	{
+		// Steam's Game Mode (gamescope), GNOME, no tool: the kernel's connectors
+		QList<QPair<QString, QString>> connectors;
+		const QDir drm(QStringLiteral("/sys/class/drm"));
+		for(const QString &name : drm.entryList({ QStringLiteral("card*-*") }, QDir::Dirs | QDir::System | QDir::NoDotAndDotDot))
+		{
+			QFile status(drm.filePath(name + QStringLiteral("/status")));
+			if(status.open(QIODevice::ReadOnly))
+				connectors.append({ name, QString::fromLatin1(status.readAll()).trimmed() });
+		}
+		screens = DrmConnectors(connectors);
+		said = screens == Screens::Off ? QStringLiteral("the kernel has no display connected")
+			: screens == Screens::On ? QStringLiteral("the kernel has a display connected") : QStringLiteral("nothing says");
+	}
+#elif defined(_WIN32)
+	int adapters = 0, attached = 0;
+	DISPLAY_DEVICEW device = {};
+	device.cb = sizeof(device);
+	for(DWORD i = 0; EnumDisplayDevicesW(nullptr, i, &device, 0); i++)
+	{
+		if(!(device.StateFlags & DISPLAY_DEVICE_MIRRORING_DRIVER))
+		{
+			adapters++;
+			if(device.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP)
+				attached++;
+		}
+		device = {};
+		device.cb = sizeof(device);
+	}
+	screens = adapters == 0 ? Screens::Unknown : attached ? Screens::On : Screens::Off;
+	said = screens == Screens::Off ? QStringLiteral("no display is attached to the desktop")
+		: screens == Screens::On ? QStringLiteral("a display is attached to the desktop") : QStringLiteral("Windows lists no display adapter");
+#elif defined(__APPLE__)
+	uint32_t active = 0;
+	if(CGGetActiveDisplayList(0, nullptr, &active) != kCGErrorSuccess)
+		said = QStringLiteral("macOS does not say");
+	else if(active == 0)
+	{
+		screens = Screens::Off;
+		said = QStringLiteral("no display is active");
+	}
+	else if(CGDisplayIsAsleep(CGMainDisplayID()))
+	{
+		screens = Screens::Off;
+		said = QStringLiteral("its display sleeps");
+	}
+	else
+	{
+		screens = Screens::On;
+		said = QStringLiteral("a display is active and awake");
+	}
+#endif
+	if(how)
+		*how = said;
+	return screens;
+}
 
 // ------------------------------------------------------------------ the matcher
 
