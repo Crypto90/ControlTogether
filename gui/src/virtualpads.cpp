@@ -460,9 +460,9 @@ class UhidDualSense
 				return false;
 			}
 			// An address of its own (locally administered): hid-playstation takes one controller per address
-			std::random_device random;
+			std::random_device entropy;
 			for(uint8_t &b : mac)
-				b = static_cast<uint8_t>(random());
+				b = static_cast<uint8_t>(entropy());
 			mac[0] = static_cast<uint8_t>((mac[0] & 0xfc) | 0x02);
 			uhid_event ev;
 			memset(&ev, 0, sizeof(ev));
@@ -543,6 +543,9 @@ class UhidDualSense
 
 		void Read()
 		{
+			// What it is, first and from this thread: what the game sets later can only come after it
+			if(on_feedback)
+				on_feedback(Feedback());
 			while(running)
 			{
 				pollfd pfd = { fd, POLLIN, 0 };
@@ -1075,9 +1078,13 @@ void VirtualPads::SetKinds(const std::vector<uint8_t> &asked)
 				pad.kind = coplay::kGcPadXbox360;
 				pad.xbox = std::move(xbox);
 			}
-			coplay::GcPadFeedback f;
-			f.kind = pad.kind;
-			plugged.emplace_back(index, f);
+			// A DualSense says what it is from its own thread (UhidDualSense::Read())
+			if(!pad.dualsense)
+			{
+				coplay::GcPadFeedback f;
+				f.kind = pad.kind;
+				plugged.emplace_back(index, f);
+			}
 			d->pads.push_back(std::move(pad));
 		}
 	}
