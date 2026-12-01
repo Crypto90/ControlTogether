@@ -4,6 +4,16 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
+## 0.9.10
+
+- **New: your PlayStation controller stays one on a game computer.** Playing on a game computer, each player now gets the kind of controller they hold there, where it can: a **DualSense** on a Steam Machine, Steam Deck or Linux PC, a **DualShock 4** on a Windows PC. Games and Steam see a PlayStation controller, with its buttons' symbols, the **motion sensors** (gyro aiming) and the **touchpad**, whose click is now its own button instead of Back. An Xbox or another controller still gets an Xbox controller, and a Mac game computer still has none. On Linux, **Set up controllers** once more (or `controltogether-host controllers`) lets it add the DualSense; until then the app says why your PlayStation controller became an Xbox one.
+- **What the game does to the controller comes back.** With a DualSense there, the game's **adaptive triggers**, its **light bar** colour and the **player lights** come back to your own DualSense, as in a PS5 session; with a DualShock 4 the light bar. Rumble works as before.
+- **Couch co-op on a game computer: each controller its own player.** Every controller at your side is now a player of its own once somebody presses a button on it: the first is player 1, the next player 2, and so on up to four, together with friends who have **Each their own controller**. A notice and the controller's lights say which player it is, and your place in the room shows **P1 P2**. Before, all your controllers played as player 1.
+- **Disconnect controller on a game computer**, as with a console: the stream menu has it for the host of a game computer too.
+- **Sleep, restart or shut down the game computer from the stream menu.** **Game computer** in the stream menu has **Sleep**, **Restart** and **Shut down**; each asks first, and the session ends with a clear message. A game computer that wakes over the network is woken again the next time you play.
+- **Start Big Picture or a Steam game there.** The same menu has **Start Big Picture** and **Start a game…** with Steam's games installed on the game computer, and a field to find one.
+- The PlayStation controllers, what comes back to them, the power buttons and Steam's games need the game computer at 0.9.10 too (update it from its card); with an older one they are not offered, and each controller at your side is still its own player, as an Xbox controller there.
+
 ## 0.9.9
 
 - **Fixed: choosing This computer no longer freezes the app.** On Windows with some AMD graphics cards (seen
