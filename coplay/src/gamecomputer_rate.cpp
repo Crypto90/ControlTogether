@@ -174,8 +174,8 @@ bool GcRateControl::Tick(uint64_t now_ms, const Sample &sample)
 		if(last_overuse_kbps && now_ms >= hold_until_ms + kForgetOveruseMs)
 			last_overuse_kbps = 0;
 		// Carefully near where it went wrong last, quickly far below it
-		const bool near = last_overuse_kbps && target_kbps * 10 >= last_overuse_kbps * 9;
-		const double share = (near ? config.slow_increase : config.fast_increase) * (elapsed / 1000.0);
+		const bool careful = last_overuse_kbps && target_kbps * 10 >= last_overuse_kbps * 9;
+		const double share = (careful ? config.slow_increase : config.fast_increase) * (elapsed / 1000.0);
 		uint32_t grown = std::max(target_kbps + 50, static_cast<uint32_t>(std::lround(target_kbps * (1.0 + share))));
 		// Not past what the encoder sends by more than half: a still picture tells nothing about the link
 		grown = std::min(grown, std::max(target_kbps, sample.received_kbps * 3 / 2));
