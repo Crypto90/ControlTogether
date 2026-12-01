@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <map>
 
 namespace coplay {
 
@@ -15,6 +16,9 @@ namespace {
 /** The players' controllers go out at least this often, also when nothing changes. */
 constexpr uint64_t kPadsRefreshMs = 100;
 constexpr uint64_t kPingIntervalMs = 1000;
+/** A list of games not whole after this long is asked for again, a few times. */
+constexpr uint64_t kGamesRetryMs = 1500;
+constexpr int kGamesTries = 3;
 
 } // namespace
 
@@ -35,6 +39,23 @@ struct GameComputerClient::Private
 	std::mutex mutex;
 	uint64_t send_counter = 0; // with mutex
 	std::vector<PadState> pads; // with mutex
+	std::vector<uint8_t> pad_kinds; // with mutex
+	/** What the game computer can do (GcStatus::features), from its Welcome and every status. */
+	std::atomic<uint32_t> features{0};
+	/** Power and Launch: the last request's number (with mutex). */
+	uint32_t request_seq = 0;
+	/** Feedback older than what was applied is skipped (network thread). */
+	uint32_t last_feedback_seq = 0;
+	/** Answers come twice: the request each answered last (network thread). */
+	uint32_t power_answered = 0;
+	uint32_t launch_answered = 0;
+	// The list of games asked for, as its pieces come (with mutex)
+	uint32_t games_request = 0;
+	bool games_wanted = false;
+	int games_tries = 0;
+	uint64_t games_asked_ms = 0;
+	size_t games_total = 0;
+	std::map<uint16_t, std::vector<GcGame>> games_pieces;
 	uint32_t pads_seq = 0; // with mutex
 	uint32_t desktop_seq = 0; // with mutex
 	bool pads_dirty = false; // with mutex
@@ -68,11 +89,40 @@ struct GameComputerClient::Private
 			w.U8(static_cast<uint8_t>(count));
 			for(size_t i = 0; i < count; i++)
 				WritePadState(w, pads[i]);
+			// Which controller each player holds, where the game computer plugs in the same kind
+			if((features & kGcFeaturePadPlayStation) && !pad_kinds.empty())
+			{
+				w.U8(static_cast<uint8_t>(count));
+				for(size_t i = 0; i < count; i++)
+					w.U8(i < pad_kinds.size() ? pad_kinds[i] : kGcPadXbox360);
+			}
 			pads_dirty = false;
 		}
 		Send(GcPacket::Pads, payload);
 	}
 
+	/**
+	 * A request of Power or Launch, three times: one is enough, the game computer does it once.
+	 * `id` 0: the next number.
+	 */
+	void SendRequest(GcPacket type, uint8_t what, uint32_t appid, uint32_t id = 0)
+	{
+		if(id == 0)
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			id = ++request_seq;
+		}
+		std::vector<uint8_t> payload;
+		ByteWriter w(payload);
+		w.U32(id);
+		w.U8(what);
+		if(type == GcPacket::Launch)
+			w.U32(appid);
+		for(int i = 0; i < 3; i++)
+			Send(type, payload);
+	}
+
+	void HandleLaunch(ByteReader &r);
 	void Run();
 };
 
@@ -159,6 +209,7 @@ bool GameComputerClient::Connect(std::string *error, GcRejectReason *reject, std
 			if(!ReadGcWelcome(r, welcome) || welcome.app_nonce != hello.nonce)
 				continue;
 			d->welcome = welcome;
+			d->features = welcome.status.features;
 			d->keys = DeriveGcSessionKeys(d->config.pair_key, hello.nonce, welcome.gc_nonce);
 			d->connected = true;
 			return true;
@@ -234,12 +285,23 @@ void GameComputerClient::Stop()
 
 void GameComputerClient::SetPads(const std::vector<PadState> &pads)
 {
+	std::vector<uint8_t> kinds;
+	{
+		std::lock_guard<std::mutex> lock(d->mutex);
+		kinds = d->pad_kinds;
+	}
+	SetPads(pads, kinds);
+}
+
+void GameComputerClient::SetPads(const std::vector<PadState> &pads, const std::vector<uint8_t> &kinds)
+{
 	bool changed;
 	{
 		std::lock_guard<std::mutex> lock(d->mutex);
 		changed = pads.size() != d->pads.size()
-			|| !std::equal(pads.begin(), pads.end(), d->pads.begin());
+			|| !std::equal(pads.begin(), pads.end(), d->pads.begin()) || kinds != d->pad_kinds;
 		d->pads = pads;
+		d->pad_kinds = kinds;
 		d->pads_dirty = d->pads_dirty || changed;
 	}
 	// At once: a button is pressed now, not with the next round of the network thread
@@ -284,6 +346,100 @@ void GameComputerClient::SetDesktop(const KeyMouseState &state, bool gone)
 	// Twice: a lost key-up would leave a key held
 	for(int i = 0; i < 2; i++)
 		d->Send(GcPacket::Desktop, payload);
+}
+
+uint32_t GameComputerClient::Features() const
+{
+	return d->features;
+}
+
+bool GameComputerClient::Power(uint8_t action)
+{
+	if(!d->running || !(d->features & kGcFeaturePower) || action < kGcPowerSleep || action > kGcPowerShutDown)
+		return false;
+	d->SendRequest(GcPacket::Power, action, 0);
+	return true;
+}
+
+bool GameComputerClient::ListGames()
+{
+	if(!d->running || !(d->features & kGcFeatureLaunch))
+		return false;
+	uint32_t id;
+	{
+		std::lock_guard<std::mutex> lock(d->mutex);
+		d->games_wanted = true;
+		d->games_tries = 1;
+		d->games_asked_ms = NowMs();
+		d->games_total = 0;
+		d->games_pieces.clear();
+		// Known before it goes: its answer may come before SendRequest() returns
+		id = d->games_request = ++d->request_seq;
+	}
+	d->SendRequest(GcPacket::Launch, kGcLaunchList, 0, id);
+	return true;
+}
+
+bool GameComputerClient::Launch(uint8_t op, uint32_t appid)
+{
+	if(!d->running || !(d->features & kGcFeatureLaunch) || (op != kGcLaunchBigPicture && op != kGcLaunchGame)
+		|| (op == kGcLaunchGame && appid == 0))
+		return false;
+	d->SendRequest(GcPacket::Launch, op, op == kGcLaunchGame ? appid : 0);
+	return true;
+}
+
+void GameComputerClient::Private::HandleLaunch(ByteReader &r)
+{
+	const uint32_t id = r.U32();
+	const uint8_t op = r.U8();
+	const bool ok = r.U8() != 0;
+	const std::string text = r.Str16();
+	if(!r.ok())
+		return;
+	if(op != kGcLaunchList)
+	{
+		if(id == launch_answered)
+			return;
+		launch_answered = id;
+		if(callbacks.on_launch)
+			callbacks.on_launch(op, ok, text);
+		return;
+	}
+	const size_t total = r.U16();
+	const uint16_t first = r.U16();
+	const uint8_t count = r.U8();
+	std::vector<GcGame> piece;
+	for(uint8_t i = 0; i < count && r.ok(); i++)
+	{
+		GcGame g;
+		g.appid = r.U32();
+		g.name = r.Str8();
+		piece.push_back(g);
+	}
+	if(!r.ok())
+		return;
+	std::vector<GcGame> games;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		// An answer to a list asked for before, or to one already whole: nothing to do
+		if(!games_wanted || id != games_request || total > kGcMaxGames)
+			return;
+		games_total = total;
+		games_pieces[first] = std::move(piece);
+		size_t have = 0;
+		for(const auto &e : games_pieces)
+			have += e.second.size();
+		if(have < total)
+			return;
+		games_wanted = false;
+		for(const auto &e : games_pieces)
+			games.insert(games.end(), e.second.begin(), e.second.end());
+		games.resize(std::min(games.size(), total));
+		games_pieces.clear();
+	}
+	if(callbacks.on_games)
+		callbacks.on_games(games, ok ? std::string() : text);
 }
 
 uint32_t GameComputerClient::RttMs() const
@@ -352,6 +508,32 @@ void GameComputerClient::Private::Run()
 				first += written;
 			}
 		}
+		// A list of games that has not come whole: asked again, a few times, then given up
+		bool ask_games = false, games_failed = false;
+		uint32_t games_id = 0;
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			if(games_wanted && ElapsedMs(now, games_asked_ms) >= kGamesRetryMs)
+			{
+				if(games_tries >= kGamesTries)
+				{
+					games_wanted = false;
+					games_failed = true;
+				}
+				else
+				{
+					ask_games = true;
+					games_tries++;
+					games_asked_ms = now;
+					games_pieces.clear();
+					games_id = games_request = ++request_seq;
+				}
+			}
+		}
+		if(ask_games)
+			SendRequest(GcPacket::Launch, kGcLaunchList, 0, games_id);
+		if(games_failed && callbacks.on_games)
+			callbacks.on_games({}, "The game computer did not send its list of games.");
 		if((keyframe || need_key) && ElapsedMs(now, last_keyframe) >= 200)
 		{
 			Send(GcPacket::KeyframeRequest, std::vector<uint8_t>());
@@ -397,8 +579,57 @@ void GameComputerClient::Private::Run()
 			case GcPacket::Status:
 			{
 				GcStatus s;
-				if(ReadGcStatus(r, s) && callbacks.on_status)
+				if(!ReadGcStatus(r, s))
+					break;
+				features = s.features;
+				if(callbacks.on_status)
 					callbacks.on_status(s);
+				break;
+			}
+			case GcPacket::PadFeedback:
+			{
+				const uint32_t seq = r.U32();
+				const uint8_t count = r.U8();
+				if(!r.ok() || count > kGameComputerMaxPads)
+					break;
+				// Older than what was applied: skipped
+				if(last_feedback_seq != 0 && static_cast<int32_t>(seq - last_feedback_seq) <= 0)
+					break;
+				std::vector<std::pair<uint8_t, GcPadFeedback>> pads_said;
+				for(uint8_t i = 0; i < count; i++)
+				{
+					uint8_t pad = 0;
+					GcPadFeedback f;
+					if(!ReadGcPadFeedback(r, pad, f))
+						break;
+					pads_said.emplace_back(pad, f);
+				}
+				if(pads_said.size() != count)
+					break;
+				last_feedback_seq = seq;
+				if(callbacks.on_pad_feedback)
+				{
+					for(const auto &e : pads_said)
+						callbacks.on_pad_feedback(e.first, e.second);
+				}
+				break;
+			}
+			case GcPacket::Power:
+			{
+				const uint32_t id = r.U32();
+				const uint8_t action = r.U8();
+				const bool doing = r.U8() != 0;
+				const std::string text = r.Str16();
+				if(!r.ok() || id == power_answered)
+					break;
+				power_answered = id;
+				if(callbacks.on_power)
+					callbacks.on_power(action, doing, text);
+				break;
+			}
+			case GcPacket::Launch:
+			{
+				HandleLaunch(r);
 				break;
 			}
 			case GcPacket::Pong:

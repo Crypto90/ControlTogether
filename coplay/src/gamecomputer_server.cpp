@@ -76,6 +76,18 @@ struct GameComputerServer::Private
 	uint32_t frame_seq = 0;
 	uint32_t audio_seq = 0;
 	uint32_t last_pads_seq = 0;
+	/** The players' controllers as the app says them (GcPadKind each), from 0.9.10. */
+	std::vector<uint8_t> pad_kinds;
+	/** What is plugged in for each player and what the game set on it (SetPadFeedback); bit i: pad i is told. */
+	std::array<GcPadFeedback, kGameComputerMaxPads> feedback{};
+	uint8_t feedback_pads = 0;
+	uint32_t feedback_seq = 0;
+	uint64_t last_feedback_ms = 0;
+	/** The last Power and Launch asked for: each comes three times, and counts once. */
+	bool have_power_request = false;
+	uint32_t last_power_request = 0;
+	bool have_launch_request = false;
+	uint32_t last_launch_request = 0;
 	Stats stats;
 
 	void Log(const std::string &line)
@@ -100,6 +112,10 @@ struct GameComputerServer::Private
 	/** With mutex held. */
 	bool SendSessionLocked(GcPacket type, const std::vector<uint8_t> &payload);
 	void SendStatusLocked();
+	/** With mutex held: what is plugged in for the players and what the game set on them, if the app takes it. */
+	void SendPadFeedbackLocked();
+	/** With mutex held: whether the app said in its Hello that it can do this (a GcFeature). */
+	bool AppCan(uint32_t feature) const { return (hello.features & feature) != 0; }
 	/** With mutex held: ends the session and says so (on_session_end after the lock is let go). */
 	std::string EndLocked(GcByeReason reason, const std::string &text, bool tell);
 	void Tick();
@@ -195,6 +211,9 @@ bool GameComputerServer::AcceptSession(const GcStatus &status, const AudioHeader
 	d->frame_seq = 0;
 	d->audio_seq = 0;
 	d->last_pads_seq = 0;
+	d->pad_kinds.clear();
+	d->have_power_request = false;
+	d->have_launch_request = false;
 	d->have_desktop = false;
 	d->last_desktop_seq = 0;
 	d->last_desktop = KeyMouseState();
@@ -202,6 +221,9 @@ bool GameComputerServer::AcceptSession(const GcStatus &status, const AudioHeader
 	d->last_status_ms = NowMs();
 	d->phase = SessionPhase::Active;
 	d->socket.SendTo(d->welcome.data(), d->welcome.size(), d->app_address);
+	// The controllers plugged in while it started: what they are, at once
+	if(d->feedback_pads)
+		d->SendPadFeedbackLocked();
 	d->Log("playing with \"" + d->app.name + "\" from " + d->app_address.ToString());
 	return true;
 }
@@ -291,6 +313,99 @@ void GameComputerServer::SetRumble(size_t pad, uint8_t left, uint8_t right)
 		d->SendStatusLocked();
 }
 
+void GameComputerServer::SetPadFeedback(size_t pad, const GcPadFeedback &feedback)
+{
+	if(pad >= kGameComputerMaxPads)
+		return;
+	std::lock_guard<std::mutex> lock(d->mutex);
+	const uint8_t bit = static_cast<uint8_t>(1u << pad);
+	if((d->feedback_pads & bit) && d->feedback[pad] == feedback)
+		return;
+	d->feedback[pad] = feedback;
+	d->feedback_pads |= bit;
+	if(d->phase == SessionPhase::Active)
+		d->SendPadFeedbackLocked();
+}
+
+void GameComputerServer::ClearPadFeedback(size_t pad)
+{
+	if(pad >= kGameComputerMaxPads)
+		return;
+	std::lock_guard<std::mutex> lock(d->mutex);
+	d->feedback_pads &= static_cast<uint8_t>(~(1u << pad));
+	d->feedback[pad] = GcPadFeedback();
+}
+
+void GameComputerServer::AnswerPower(uint32_t request, uint8_t action, bool doing, const std::string &text)
+{
+	std::lock_guard<std::mutex> lock(d->mutex);
+	if(d->phase != SessionPhase::Active)
+		return;
+	std::vector<uint8_t> payload;
+	ByteWriter w(payload);
+	w.U32(request);
+	w.U8(action);
+	w.U8(doing ? 1 : 0);
+	w.Str16(TruncateUtf8(text, 600));
+	// Twice: a lost answer would leave the app waiting for nothing
+	for(int i = 0; i < 2; i++)
+		d->SendSessionLocked(GcPacket::Power, payload);
+}
+
+void GameComputerServer::AnswerLaunch(uint32_t request, uint8_t op, bool ok, const std::string &text)
+{
+	std::lock_guard<std::mutex> lock(d->mutex);
+	if(d->phase != SessionPhase::Active)
+		return;
+	std::vector<uint8_t> payload;
+	ByteWriter w(payload);
+	w.U32(request);
+	w.U8(op);
+	w.U8(ok ? 1 : 0);
+	w.Str16(TruncateUtf8(text, 600));
+	for(int i = 0; i < 2; i++)
+		d->SendSessionLocked(GcPacket::Launch, payload);
+}
+
+void GameComputerServer::SendGames(uint32_t request, const std::vector<GcGame> &games, const std::string &problem)
+{
+	std::lock_guard<std::mutex> lock(d->mutex);
+	if(d->phase != SessionPhase::Active)
+		return;
+	const size_t total = std::min(games.size(), kGcMaxGames);
+	const std::string why = TruncateUtf8(problem, 600);
+	// In pieces that each fit a datagram; an empty list is one piece too
+	size_t first = 0;
+	do
+	{
+		std::vector<uint8_t> payload;
+		ByteWriter w(payload);
+		w.U32(request);
+		w.U8(kGcLaunchList);
+		w.U8(total > 0 || why.empty() ? 1 : 0);
+		w.Str16(why);
+		w.U16(static_cast<uint16_t>(total));
+		w.U16(static_cast<uint16_t>(first));
+		const size_t count_at = payload.size();
+		w.U8(0);
+		uint8_t count = 0;
+		size_t next = first;
+		while(next < total && count < 255)
+		{
+			const std::string name = TruncateUtf8(games[next].name, 120);
+			if(payload.size() + 4 + 1 + name.size() > kMaxPayload - 8)
+				break;
+			w.U32(games[next].appid);
+			w.Str8(name);
+			count++;
+			next++;
+		}
+		payload[count_at] = count;
+		d->SendSessionLocked(GcPacket::Launch, payload);
+		first = next;
+	} while(first < total);
+}
+
 void GameComputerServer::SetStatus(const GcStatus &status)
 {
 	std::lock_guard<std::mutex> lock(d->mutex);
@@ -361,8 +476,13 @@ void GameComputerServer::Private::Tick()
 		{
 			if(ElapsedMs(now, last_heard_ms) > config.app_timeout_ms)
 				ended = EndLocked(GcByeReason::Quit, "\"" + app.name + "\" went quiet", false);
-			else if(ElapsedMs(now, last_status_ms) >= kStatusIntervalMs)
-				SendStatusLocked();
+			else
+			{
+				if(ElapsedMs(now, last_status_ms) >= kStatusIntervalMs)
+					SendStatusLocked();
+				if(feedback_pads && ElapsedMs(now, last_feedback_ms) >= kStatusIntervalMs)
+					SendPadFeedbackLocked();
+			}
 		}
 		else if(phase == SessionPhase::Starting && ElapsedMs(now, last_heard_ms) > config.app_timeout_ms * 4)
 		{
@@ -407,6 +527,8 @@ void GameComputerServer::Private::Handle(const uint8_t *data, size_t size, const
 		case GcPacket::Bye:
 		case GcPacket::ModeSwitch:
 		case GcPacket::Desktop:
+		case GcPacket::Power:
+		case GcPacket::Launch:
 			HandleSession(data, size, from);
 			return;
 		default:
@@ -736,6 +858,10 @@ void GameComputerServer::Private::HandleHandshake(const uint8_t *data, size_t si
 				same_app ? std::string() : "\"" + paired.name + "\" took over", !same_app);
 		}
 		phase = SessionPhase::Starting;
+		// What the controllers of a session before were is not this one's
+		feedback_pads = 0;
+		feedback_seq = 0;
+		last_feedback_ms = 0;
 		app = paired;
 		if(!h.app_name.empty())
 			app.name = h.app_name;
@@ -779,6 +905,11 @@ void GameComputerServer::Private::HandleSession(const uint8_t *data, size_t size
 		return;
 	std::vector<uint8_t> payload;
 	std::vector<PadState> pads;
+	std::vector<uint8_t> kinds;
+	bool kinds_changed = false;
+	bool power = false, launch = false;
+	uint32_t request = 0, appid = 0;
+	uint8_t power_action = 0, launch_op = 0;
 	bool keyframe = false;
 	uint8_t mode_switch = kGcModeNone;
 	bool desktop = false, desktop_gone = false;
@@ -811,6 +942,22 @@ void GameComputerServer::Private::HandleSession(const uint8_t *data, size_t size
 				{
 					if(!ReadPadState(r, p))
 						return;
+				}
+				// From 0.9.10: which controller each player holds, for an app that says it can
+				if(AppCan(kGcFeaturePadPlayStation) && r.remaining() > 0)
+				{
+					const uint8_t said = r.U8();
+					for(uint8_t i = 0; i < said && i < count && r.ok(); i++)
+					{
+						const uint8_t kind = r.U8();
+						kinds.push_back(kind <= kGcPadDualShock4 ? kind : kGcPadXbox360);
+					}
+					if(!r.ok())
+						kinds.clear();
+					// Players the app said nothing of hold an Xbox controller, as before
+					kinds.resize(count, kGcPadXbox360);
+					kinds_changed = kinds != pad_kinds;
+					pad_kinds = kinds;
 				}
 				last_pads_seq = seq;
 				stats.pads_packets++;
@@ -901,6 +1048,35 @@ void GameComputerServer::Private::HandleSession(const uint8_t *data, size_t size
 				if(!r.ok() || (mode_switch != kGcModeGame && mode_switch != kGcModeDesktop))
 					return;
 				break;
+			case GcPacket::Power:
+			{
+				request = r.U32();
+				power_action = r.U8();
+				// Only from an app that says it can, and to a service that does it; asked three times, done once
+				if(!r.ok() || !AppCan(kGcFeaturePower) || !config.on_power
+					|| power_action < kGcPowerSleep || power_action > kGcPowerShutDown
+					|| (have_power_request && request == last_power_request))
+					return;
+				have_power_request = true;
+				last_power_request = request;
+				power = true;
+				break;
+			}
+			case GcPacket::Launch:
+			{
+				request = r.U32();
+				launch_op = r.U8();
+				appid = r.U32();
+				if(!r.ok() || !AppCan(kGcFeatureLaunch) || !config.on_launch
+					|| launch_op < kGcLaunchList || launch_op > kGcLaunchGame
+					|| (launch_op == kGcLaunchGame && appid == 0)
+					|| (have_launch_request && request == last_launch_request))
+					return;
+				have_launch_request = true;
+				last_launch_request = request;
+				launch = true;
+				break;
+			}
 			case GcPacket::Desktop:
 			{
 				const uint32_t seq = r.U32();
@@ -933,8 +1109,14 @@ void GameComputerServer::Private::HandleSession(const uint8_t *data, size_t size
 			config.on_session_end(ended);
 		return;
 	}
+	if(kinds_changed && config.on_pad_kinds)
+		config.on_pad_kinds(kinds);
 	if(!pads.empty() && config.on_pads)
 		config.on_pads(pads);
+	if(power)
+		config.on_power(request, power_action);
+	if(launch)
+		config.on_launch(request, launch_op, appid);
 	if(keyframe && config.on_keyframe_request)
 		config.on_keyframe_request();
 	if(mode_switch != kGcModeNone && config.on_mode_switch)
@@ -957,6 +1139,26 @@ void GameComputerServer::Private::SendStatusLocked()
 	WriteGcStatus(w, status);
 	SendSessionLocked(GcPacket::Status, payload);
 	last_status_ms = NowMs();
+}
+
+void GameComputerServer::Private::SendPadFeedbackLocked()
+{
+	last_feedback_ms = NowMs();
+	if(!feedback_pads || !AppCan(kGcFeaturePadFeedback))
+		return;
+	std::vector<uint8_t> payload;
+	ByteWriter w(payload);
+	w.U32(++feedback_seq);
+	uint8_t count = 0;
+	for(size_t i = 0; i < kGameComputerMaxPads; i++)
+		count += (feedback_pads >> i) & 1;
+	w.U8(count);
+	for(size_t i = 0; i < kGameComputerMaxPads; i++)
+	{
+		if(feedback_pads & (1u << i))
+			WriteGcPadFeedback(w, static_cast<uint8_t>(i), feedback[i]);
+	}
+	SendSessionLocked(GcPacket::PadFeedback, payload);
 }
 
 std::string GameComputerServer::Private::EndLocked(GcByeReason reason, const std::string &text, bool tell)

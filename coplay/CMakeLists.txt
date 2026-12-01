@@ -27,6 +27,8 @@ add_library(coplay STATIC
 	include/coplay/client.h
 	include/coplay/crypto.h
 	include/coplay/gamecomputer.h
+	include/coplay/gamecomputer_pads.h
+	include/coplay/gamecomputer_steam.h
 	include/coplay/host.h
 	include/coplay/invite.h
 	include/coplay/media.h
@@ -50,6 +52,8 @@ add_library(coplay STATIC
 	src/gamecomputer.cpp
 	src/gamecomputer_client.cpp
 	src/gamecomputer_server.cpp
+	src/gamecomputer_pads.cpp
+	src/gamecomputer_steam.cpp
 	src/skin.cpp
 	src/supporter.cpp
 	src/ownership.cpp
