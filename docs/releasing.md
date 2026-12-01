@@ -51,9 +51,10 @@ app's protocol: a relay of an older version turns a newer app away with a messag
    (`test/web/version.test.mjs` fails until both say the same).
 2. Describe it: add a `## <version>` section at the top of `CHANGELOG.md`. That
    section becomes the "What's new" part of the release notes.
-3. If QML changed, compile it with the Qt of the Windows and Linux builds (see
-   "Checking the QML" below): those builds do not start the app's window, so nothing else
-   notices QML that only a newer Qt understands.
+3. If QML changed, it has to compile with the Qt of the Windows and Linux builds: those
+   builds do not start the app's window. Since 0.9.8 the Linux jobs check it on every build
+   ("Checking the QML" in their log, `scripts/ci/build-linux.sh`), so a green run is enough;
+   "Checking the QML" below does the same on your own machine.
 4. Commit, and make sure the "Build" run of `main` is green.
 5. Tag that commit and push the tag:
 

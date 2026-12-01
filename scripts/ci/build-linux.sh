@@ -81,6 +81,19 @@ build_appimage/gui/roomcode-test
 echo "== The room's music player"
 QT_QPA_PLATFORM=offscreen build_appimage/gui/musicfiles-test
 
+echo "== Checking the QML with Qt ${QT_VERSION:-} (docs/releasing.md, \"Checking the QML\")"
+# The Windows build uses this Qt too, and neither build starts the app's window: QML that only a
+# newer Qt understands (a Mac's) builds everywhere and then does not load (0.4.0 to 0.4.2 shipped so)
+if [ "$ARCH" = aarch64 ]; then QT_KIT="gcc_arm64"; else QT_KIT="gcc_64"; fi
+QT_KIT="$(find "${QT_PATH:?}" -maxdepth 1 -type d -name "${QT_VERSION:?}")/$QT_KIT"
+QML_CHECK="build_appimage/qmlcheck"
+"$QT_KIT/bin/qt-cmake" -S scripts/qmlcheck -B "$QML_CHECK" -GNinja -DCMAKE_BUILD_TYPE=Release >/dev/null
+cmake --build "$QML_CHECK" >/dev/null
+"$QT_KIT/libexec/rcc" -binary gui/src/qml/qml.qrc -o "$QML_CHECK/qml.rcc"
+(cd gui/res && "$QT_KIT/libexec/rcc" -binary resources.qrc -o "../../$QML_CHECK/resources.rcc")
+QT_QPA_PLATFORM=offscreen QT_PLUGIN_PATH="$QT_KIT/plugins" QML_IMPORT_PATH="$QT_KIT/qml" \
+	LD_LIBRARY_PATH="$QT_KIT/lib:${LD_LIBRARY_PATH:-}" "$QML_CHECK/qmlcheck" "$QML_CHECK/qml.rcc" "$QML_CHECK/resources.rcc"
+
 mkdir -p dist
 OUT="dist/ControlTogether-${VERSION}-linux-${ARCH}.AppImage"
 mv appimage/chiaki-ng.AppImage "$OUT"
