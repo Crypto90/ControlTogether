@@ -25,6 +25,8 @@
 
 class HostUpdater;
 class VirtualPads;
+class PcVirtualMic;
+namespace HostDisplay { class Matcher; }
 
 class HostService : public QObject
 {
@@ -105,10 +107,33 @@ class HostService : public QObject
 		 */
 		bool AskPortal(const QString &token, std::function<void()> on_screen,
 			std::function<void(const PcPortal::Stream &stream, const QString &error)> done);
+		/** Matches the screen to the picture first where the app asks (and it can), then OpenPicture(). */
 		void StartCapture(const PcSource::Target &target, const coplay::GcHello &hello, int session);
-		/** The picture and sound of a target for the session, started; null with *error if it cannot. */
+		void OpenPicture(const PcSource::Target &target, const coplay::GcHello &hello, int session);
+		/**
+		 * The picture and sound of a target for the session, started; null with *error if it cannot.
+		 * `restart`: after switching modes, in the codec the session has (the app's decoder stays with it).
+		 */
 		std::unique_ptr<PcCapture> NewCapture(const PcSource::Target &target, const coplay::GcHello &hello, int session,
-			std::string *error);
+			std::string *error, bool restart = false);
+
+		// What it can do beyond H.264 SDR (docs/game-computer.md): GcStatus::features
+		/** Its encoders' HEVC and AV1, HDR where it also captures HDR, its microphone: found once at start. */
+		uint32_t own_features = 0;
+		/** Whether it can set its screen's mode now (not in Steam's Game Mode): found at each session's start. */
+		bool display_possible = false;
+		/** What the status says it can do now. */
+		uint32_t Features() const;
+		/** The session's codec (the Welcome's) and whether it is HDR10 now. */
+		coplay::VideoCodec session_codec = coplay::VideoCodec::H264;
+		/** HDR10's metadata for the app, where the picture is HDR. */
+		void SendHdrMeta(const PcSource::Target &target);
+		/** The players' microphone (PcVirtualMic), while an app that sends one plays. */
+		std::unique_ptr<PcVirtualMic> mic;
+		mutable std::mutex mic_mutex;
+		/** Its screen set to the picture (HostDisplay), and put back. */
+		std::unique_ptr<HostDisplay::Matcher> display;
+		void RestoreDisplay(const QString &when);
 
 		// Switching between Game Mode and Desktop Mode (Linux): the session and the players'
 		// controllers stay, the picture follows the mode that comes

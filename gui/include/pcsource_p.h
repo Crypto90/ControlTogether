@@ -48,6 +48,15 @@ struct PcSoundInfo
 	std::string what;
 };
 
+/** Where a virtual microphone's sound goes (PcVirtualMic): 16-bit samples, one channel, 48 kHz. */
+class PcMicSink
+{
+	public:
+		virtual ~PcMicSink() = default;
+		/** From any thread; silence where none come. */
+		virtual void Push(const int16_t *samples, size_t count) = 0;
+};
+
 namespace PcSource {
 
 /** Whether a program is a game, by where it is installed (the GamerNova client's rules). */
@@ -96,6 +105,8 @@ std::unique_ptr<PcSoundSource> OpenSound(const PcCapture::Config &config, PcSamp
 QList<PcSource::Target> SoundPrograms();
 /** Why a program's sound cannot be shared here (no PipeWire), or empty. */
 QString SoundUnsupported();
+/** A PipeWire source ("Audio/Source") that plays what is pushed into it, while it lives. */
+std::unique_ptr<PcMicSink> OpenMic(std::string *error);
 } // namespace PcLinux
 #endif
 

@@ -345,6 +345,8 @@ add_executable(psrpt-host WIN32
 	host/hostsystem.cpp
 	host/hostupdate.h
 	host/hostupdate.cpp
+	host/hostdisplay.h
+	host/hostdisplay.cpp
 	include/appupdate.h
 	src/appupdate.cpp
 	src/pcdevice.cpp
@@ -492,6 +494,11 @@ if(COPLAY_ENABLE_TESTS)
 	add_executable(hoststore-test "${CMAKE_SOURCE_DIR}/test/hoststore.cpp" host/hoststore.h host/hoststore.cpp)
 	target_include_directories(hoststore-test PRIVATE host)
 	target_link_libraries(hoststore-test coplay Qt::Core)
+	# A game computer's screen matched to the picture: the mode chosen, Linux's tools read, putting back
+	# (test/hostdisplay.cpp); nothing changes a screen. Run build/gui/hostdisplay-test
+	add_executable(hostdisplay-test "${CMAKE_SOURCE_DIR}/test/hostdisplay.cpp" host/hostdisplay.h host/hostdisplay.cpp)
+	target_include_directories(hostdisplay-test PRIVATE host)
+	target_link_libraries(hostdisplay-test psrpt-pc Qt::Core)
 	# Look packs for the stream scenes and the look of the week (test/scenepacks.cpp)
 	add_executable(scenepacks-test "${CMAKE_SOURCE_DIR}/test/scenepacks.cpp" include/scenepacks.h src/scenepacks.cpp
 		include/weeklylook.h src/weeklylook.cpp)

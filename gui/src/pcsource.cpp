@@ -2417,6 +2417,96 @@ std::string PcSource::HardwareEncoder()
 	return found;
 }
 
+// ------------------------------------------------------------------ a microphone for the players
+
+struct PcVirtualMic::Private
+{
+	std::mutex mutex;
+	std::unique_ptr<PcMicSink> sink;
+	OpusDecoder *decoder = nullptr;
+	std::vector<int16_t> pcm;
+};
+
+QString PcVirtualMic::Unsupported()
+{
+#if defined(__linux__) && PSRPT_PC_PIPEWIRE
+	return PcLinux::SoundUnsupported().isEmpty() ? QString()
+		: QCoreApplication::translate("PcSource", "A microphone for the players needs PipeWire, which this system does not have.");
+#elif defined(_WIN32)
+	return QCoreApplication::translate("PcSource", "Windows has no microphone that a program can add without a driver installed for it.");
+#elif defined(__APPLE__)
+	return QCoreApplication::translate("PcSource", "macOS has no microphone that a program can add without a driver installed for it.");
+#else
+	return QCoreApplication::translate("PcSource", "This build has no microphone for the players.");
+#endif
+}
+
+PcVirtualMic::PcVirtualMic() : d(std::make_unique<Private>())
+{
+}
+
+PcVirtualMic::~PcVirtualMic()
+{
+	Close();
+}
+
+bool PcVirtualMic::Open(std::string *error)
+{
+	std::lock_guard<std::mutex> lock(d->mutex);
+	if(d->sink)
+		return true;
+#if defined(__linux__) && PSRPT_PC_PIPEWIRE
+	int err = 0;
+	d->decoder = opus_decoder_create(48000, 1, &err);
+	if(!d->decoder || err != OPUS_OK)
+	{
+		d->decoder = nullptr;
+		*error = "the Opus decoder could not be opened";
+		return false;
+	}
+	d->sink = PcLinux::OpenMic(error);
+	if(!d->sink)
+	{
+		opus_decoder_destroy(d->decoder);
+		d->decoder = nullptr;
+		return false;
+	}
+	return true;
+#else
+	*error = Unsupported().toStdString();
+	return false;
+#endif
+}
+
+void PcVirtualMic::Close()
+{
+	std::lock_guard<std::mutex> lock(d->mutex);
+	d->sink.reset();
+	if(d->decoder)
+	{
+		opus_decoder_destroy(d->decoder);
+		d->decoder = nullptr;
+	}
+}
+
+bool PcVirtualMic::IsOpen() const
+{
+	std::lock_guard<std::mutex> lock(d->mutex);
+	return d->sink != nullptr;
+}
+
+void PcVirtualMic::PushOpus(const uint8_t *data, size_t size)
+{
+	std::lock_guard<std::mutex> lock(d->mutex);
+	if(!d->sink || !d->decoder || !data || size == 0)
+		return;
+	// 120 ms at most in one Opus frame
+	d->pcm.resize(48000 * 120 / 1000);
+	const int samples = opus_decode(d->decoder, data, static_cast<opus_int32>(size), d->pcm.data(), static_cast<int>(d->pcm.size()), 0);
+	if(samples > 0)
+		d->sink->Push(d->pcm.data(), static_cast<size_t>(samples));
+}
+
 PcSource::Encoders PcSource::HardwareEncoders()
 {
 	static std::once_flag once;

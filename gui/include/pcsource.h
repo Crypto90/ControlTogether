@@ -304,6 +304,35 @@ class PcProgramSound
 };
 
 /**
+ * A microphone of this computer's that its games and voice chats can choose, "ControlTogether
+ * microphone": a game computer's player speaks into the game through it (docs/game-computer.md).
+ * Linux and SteamOS: a PipeWire source that is there while this object is (and goes with the
+ * program, also when it ends unexpectedly). Windows and macOS have no such microphone without a
+ * driver installed for it: Unsupported() says so.
+ */
+class PcVirtualMic
+{
+	public:
+		/** Why there is none on this computer, in words; empty where there can be one. */
+		static QString Unsupported();
+
+		PcVirtualMic();
+		~PcVirtualMic();
+		PcVirtualMic(const PcVirtualMic &) = delete;
+		PcVirtualMic &operator=(const PcVirtualMic &) = delete;
+
+		bool Open(std::string *error);
+		void Close();
+		bool IsOpen() const;
+		/** One Opus frame (48 kHz, one channel, as the app's voice chat makes them). Any thread. */
+		void PushOpus(const uint8_t *data, size_t size);
+
+	private:
+		struct Private;
+		std::unique_ptr<Private> d;
+};
+
+/**
  * Linux: asks the system which window or screen to share (xdg-desktop-portal's ScreenCast),
  * in the background. The sharing lasts as long as this object. Elsewhere it does nothing.
  */
