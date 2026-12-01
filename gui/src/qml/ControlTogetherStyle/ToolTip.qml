@@ -23,12 +23,12 @@ T.ToolTip {
                              implicitContentHeight + topPadding + bottomPadding)
 
     margins: 10
-    topPadding: 7
-    bottomPadding: 8
-    leftPadding: 12
-    rightPadding: 12
+    topPadding: 8
+    bottomPadding: 9
+    leftPadding: 14
+    rightPadding: 14
 
-    font.pixelSize: 13
+    font.pixelSize: 14
     font.weight: Font.Medium
     font.letterSpacing: 0.1
 
@@ -63,7 +63,7 @@ T.ToolTip {
     }
 
     background: Item {
-        implicitHeight: 30
+        implicitHeight: 34
 
         // The words on one line, for the card's width
         Text {
@@ -78,17 +78,18 @@ T.ToolTip {
             anchors.fill: parent
             radius: 10
             gradient: Gradient {
-                GradientStop { position: 0; color: "#262049" }
-                GradientStop { position: 1; color: "#18142f" }
+                GradientStop { position: 0; color: "#2e2759" }
+                GradientStop { position: 1; color: "#1f1a3e" }
             }
             border.width: 1
-            border.color: Qt.rgba(1, 1, 1, 0.12) // Theme.lineStrong, a little lighter
+            border.color: Qt.rgba(1, 1, 1, 0.16)
             layer.enabled: true
             layer.effect: MultiEffect {
                 shadowEnabled: true
-                shadowColor: Qt.rgba(0, 0, 0, 0.5)
-                shadowBlur: 0.6
-                shadowVerticalOffset: 4
+                // Dark with a little of the brand's violet, as the night around the app's cards
+                shadowColor: Qt.rgba(0.04, 0.01, 0.12, 0.75)
+                shadowBlur: 0.75
+                shadowVerticalOffset: 5
             }
 
             // A thin light of the brand's colours along the top edge (Theme.brandFrom to brandTo)
@@ -96,13 +97,13 @@ T.ToolTip {
                 anchors.top: parent.top
                 anchors.topMargin: 1
                 anchors.horizontalCenter: parent.horizontalCenter
-                width: parent.width - 2 * parent.radius
+                width: parent.width - parent.radius
                 height: 1
                 gradient: Gradient {
                     orientation: Gradient.Horizontal
                     GradientStop { position: 0.0; color: Qt.rgba(0.549, 0.322, 1.0, 0.0) }
-                    GradientStop { position: 0.3; color: Qt.rgba(0.549, 0.322, 1.0, 0.85) }
-                    GradientStop { position: 0.7; color: Qt.rgba(0.941, 0.275, 0.608, 0.85) }
+                    GradientStop { position: 0.25; color: Qt.rgba(0.549, 0.322, 1.0, 1.0) }
+                    GradientStop { position: 0.75; color: Qt.rgba(0.941, 0.275, 0.608, 1.0) }
                     GradientStop { position: 1.0; color: Qt.rgba(0.941, 0.275, 0.608, 0.0) }
                 }
             }
