@@ -7,12 +7,15 @@
 // the PIN as a notification, and starting it with the user's session (a systemd user unit, a
 // LaunchAgent, or Windows' Run key).
 
+#include <coplay/gamecomputer.h>
+
 #include <QByteArray>
 #include <QList>
 #include <QString>
 #include <QStringList>
 
 #include <cstdint>
+#include <vector>
 
 class QObject;
 class QProcess;
@@ -122,6 +125,28 @@ QStringList WakeMacs();
  * adapter, through NetworkManager; the system may ask for permission. The words for the user.
  */
 bool SetWake(bool on, QString *message);
+
+/**
+ * Whether this computer may sleep, restart or shut down (a coplay::GcPowerAction) at a paired
+ * app's ask now: Linux asks logind (it may want a password from a program, or another user is
+ * logged in), Windows whether it can sleep at all. `why` says it in words if not.
+ */
+bool CanPower(uint8_t action, QString *why);
+/**
+ * Whether the session ends before Power() runs, as sleeping or shutting down takes the network
+ * with it; false where only doing it tells whether the system lets it (a Mac's restart and shut
+ * down, which macOS may ask about on its screen): then the session ends once it said yes.
+ */
+bool PowerEndsSessionFirst(uint8_t action);
+/** Sleeps, restarts or shuts down now (programs open here are closed); false and why if the system said no. */
+bool Power(uint8_t action, QString *why);
+/** The words for an action: "go to sleep", "restart", "shut down". */
+QString PowerWords(uint8_t action);
+
+/** Steam's installed games here (its libraries' app manifests), by name; `problem` says why there are none. */
+std::vector<coplay::GcGame> SteamGames(QString *problem);
+/** Hands a steam:// address to Steam here, starting Steam where it does not run; false and why if it cannot. */
+bool OpenSteam(const QString &url, QString *why);
 
 /** Windows: the commands' output to where it was sent (a file, a pipe), else to the console they
  *  were started from. */

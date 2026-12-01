@@ -74,6 +74,20 @@ class HostService : public QObject
 		coplay::GameComputerId app_id{};
 		int width = 0, height = 0, fps = 60;
 		int pad_count = 0;
+		/** What each player holds, as the app says it (coplay::GcPadKind each); with pads_mutex. */
+		std::vector<uint8_t> pad_kinds;
+		/** What the controllers were last plugged in for (what was asked, not what came); with pads_mutex. */
+		std::vector<uint8_t> plugged_for;
+		/** Why a player who holds a PlayStation controller got an Xbox controller here; with the status. */
+		QString pads_note;
+		/** What this game computer can do (coplay::GcFeature bits), in its status. */
+		static uint32_t Features();
+		/** The app asks to sleep, restart or shut down this computer (a coplay::GcPowerAction). */
+		void Power(uint32_t request, uint8_t action);
+		/** One is under way: the session has ended, the system is asked in a moment. */
+		bool powering = false;
+		/** The app asks for Steam's games, Big Picture or a game (a coplay::GcLaunchOp). */
+		void Launch(uint32_t request, uint8_t op, uint32_t appid);
 		/** Counts sessions, so that a late answer of the system's screen sharing is for this one. */
 		int session_number = 0;
 		std::mutex pads_mutex;
