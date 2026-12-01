@@ -256,8 +256,8 @@ needs the Accessibility permission for `psrpt-host`. Details: [remote-desktop.md
 ### Its picture: H.264, HEVC, AV1 and HDR10
 
 From 0.9.10 the app and the game computer agree on the picture's codec when a session starts:
-the app says what it decodes and what it wants (**Settings › Game computer › Playing on a game
-computer › Video codec**: Automatic, H.264, HEVC or AV1), the game computer what its graphics card
+the app says what it decodes and what it wants (**Settings › Stream quality › Game computers ›
+Video codec**: Automatic, H.264, HEVC or AV1), the game computer what its graphics card
 encodes, and it chooses: HEVC where both can, else AV1, else H.264, as before. HEVC and AV1 are
 only encoded on the graphics card; in software they cannot keep up with a game. A game computer
 or an app before 0.9.10 always gets and sends H.264.
@@ -308,8 +308,8 @@ microphone**, a microphone of its own that its games, Steam's voice chat and Dis
 the others. It is there while an app plays (a PipeWire source of the class `Audio/Source`, made
 by the service and gone with the session, also if the service ends unexpectedly); choose it in
 the game or program once, or make it the default microphone. Off at the start of a session,
-unless **Settings › Sound › Console microphone on at the start** is on; a headset keeps the
-game's own sound out of it.
+unless **Settings › Sound & Wi-Fi › Console microphone on at the start** is on (**On a game
+computer** below it says where the microphone goes); a headset keeps the game's own sound out of it.
 
 **Windows and macOS** have no microphone that a program can add without a driver installed for
 it (a virtual audio device such as VB-CABLE or BlackHole): a Windows or Mac game computer says it
@@ -321,7 +321,7 @@ picking it.
 
 ### Its screen set to your picture
 
-**Settings › Game computer › Playing on a game computer › Match its screen to this one** (off at
+**Settings › Stream quality › Game computers › Match its screen to this one** (off at
 first): while you play, the game computer's screen gets your picture's height and frame rate, in
 the screen's own shape (a 16:10 screen stays 16:10; the fewest lines that are at least as many
 as the picture's, the frame rate closest to it), and goes back after. The game then draws only

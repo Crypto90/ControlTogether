@@ -575,8 +575,8 @@ C.SettingsPage {
 
     // ------------------------------------------------------------------ game computers
 
-    // What a game computer sends (docs/game-computer.md, from 0.9.10 its own: before, This computer's
-    // Picture and Bit rate on the Host page and the PS5's frame rate)
+    // What a game computer sends (docs/game-computer.md, from 1.0.0 its own: before, This computer's
+    // Picture and Bit rate on the Host page and the PS5's frame rate), its codec and HDR, and its screen
     C.SettingsGroup {
         id: gameComputers
         readonly property var picture: Chiaki.gameComputerPicture(Chiaki.settings.gameComputerHeight,
@@ -648,6 +648,62 @@ C.SettingsPage {
                     valueText: qsTr("%1 Mbit/s").arg(Math.round(value))
                     onMoved: Chiaki.settings.gameComputerBitrate = Math.round(value) * 1000
                 }
+            }
+        }
+
+        C.SettingsRow {
+            title: qsTr("Video codec")
+            subtitle: Chiaki.settings.gameComputerCodec === 3
+                      ? qsTr("AV1 where its graphics card encodes it and this computer decodes it. With friends in your room HEVC instead: their apps and browsers decode H.264 and HEVC.")
+                      : Chiaki.settings.gameComputerCodec === 2
+                      ? qsTr("HEVC where its graphics card encodes it: sharper than H.264 at the same bit rate.")
+                      : Chiaki.settings.gameComputerCodec === 1
+                      ? qsTr("H.264 always, as before: every computer and phone decodes it.")
+                      : qsTr("HEVC or AV1 where both computers can, else H.264. AV1 only while you play alone.")
+            keywords: qsTr("h264 h265 hevc av1 codec game computer picture")
+            textMinimum: 220
+
+            C.Segmented {
+                // Chiaki.settings.gameComputerCodec: 0 Automatic, 1 H.264, 2 HEVC, 3 AV1
+                Accessible.name: qsTr("Video codec of a game computer")
+                model: [qsTr("Automatic"), "H.264", "HEVC", "AV1"]
+                currentIndex: Chiaki.settings.gameComputerCodec
+                onActivated: (index) => Chiaki.settings.gameComputerCodec = index
+            }
+        }
+
+        C.SettingsRow {
+            title: qsTr("HDR")
+            subtitle: Chiaki.settings.rendererBackend === 1
+                      ? qsTr("Needs the Vulkan renderer (Settings, Picture).")
+                      : Chiaki.settings.gameComputerCodec === 1
+                      ? qsTr("Needs HEVC or AV1.")
+                      : qsTr("HDR10 where its screen shows HDR and it captures it: a Mac with Apple silicon so far. Elsewhere the picture stays SDR.")
+            keywords: qsTr("hdr hdr10 pq bt.2020 game computer")
+            textMinimum: 220
+            switchItem: gcHdr
+
+            C.Toggle {
+                id: gcHdr
+                Accessible.name: qsTr("HDR from a game computer")
+                enabled: Chiaki.settings.rendererBackend !== 1 && Chiaki.settings.gameComputerCodec !== 1
+                checked: Chiaki.settings.gameComputerHdr
+                onToggled: Chiaki.settings.gameComputerHdr = checked
+            }
+        }
+
+        C.SettingsRow {
+            title: qsTr("Match its screen to this one")
+            subtitle: qsTr("Its screen gets your picture's height and frame rate while you play, and goes back after. Not in Steam's Game Mode, where Steam sets the screen.")
+            keywords: qsTr("resolution refresh rate display mode match screen game computer")
+            textMinimum: 220
+            switchItem: gcMatch
+
+            C.Toggle {
+                id: gcMatch
+                Accessible.name: qsTr("Match its screen to this one")
+                checked: Chiaki.settings.gameComputerMatchScreen
+                onToggled: Chiaki.settings.gameComputerMatchScreen = checked
             }
         }
     }

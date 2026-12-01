@@ -523,7 +523,7 @@ void StreamSession::GcConnected(const std::shared_ptr<coplay::GameComputerClient
 		client->Stop();
 		gc_client.reset();
 		PcFinish(CHIAKI_QUIT_REASON_STREAM_CONNECTION_UNKNOWN,
-			tr("This computer cannot decode %1, which %2 sends. Choose H.264 in the settings (Game computer), then try again.")
+			tr("This computer cannot decode %1, which %2 sends. Choose H.264 in the settings (Stream quality, Game computers), then try again.")
 				.arg(CodecWords(gc_codec), gc_name));
 		return;
 	}

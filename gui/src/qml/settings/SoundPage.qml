@@ -139,6 +139,15 @@ C.SettingsPage {
                         onToggled: Chiaki.settings.startMicUnmuted = checked
                     }
                 }
+
+                // Where the console microphone goes on a game computer (docs/game-computer.md)
+                C.SettingsRow {
+                    sub: true
+                    title: qsTr("On a game computer")
+                    subtitle: qsTr("The microphone button of the stream sends it there, as “ControlTogether microphone” for its games, Steam and Discord. On Linux and SteamOS; Windows and macOS have no such microphone without a driver for it.")
+                    keywords: qsTr("microphone mic voice game computer steam discord")
+                    textMinimum: 180
+                }
             }
         }
 
