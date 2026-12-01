@@ -436,6 +436,7 @@ FocusScope {
                 Item {
                     id: stateDot
                     readonly property bool waiting: Chiaki.reconnecting || !streamMenu.connected
+                                                    || (!!streamMenu.session && streamMenu.session.gameComputerSwitching === 5)
                     Layout.preferredWidth: 17
                     Layout.preferredHeight: 17
 
@@ -453,7 +454,7 @@ FocusScope {
                         color: stateDot.waiting ? C.Theme.wait : C.Theme.good
 
                         SequentialAnimation on opacity {
-                            running: Chiaki.reconnecting || (!!streamMenu.session && !streamMenu.connected)
+                            running: stateDot.waiting && (Chiaki.reconnecting || !!streamMenu.session)
                             loops: Animation.Infinite
                             alwaysRunToEnd: true
                             NumberAnimation { to: 0.3; duration: 600 }
@@ -475,6 +476,10 @@ FocusScope {
                             return qsTr("Not connected");
                         if (Chiaki.reconnecting)
                             return Chiaki.reconnectStatus;
+                        // A game computer's link dropped, the app comes back to it (the room stays)
+                        if (streamMenu.session.gameComputerSwitching === 5)
+                            return streamMenu.guest ? qsTr("Reconnecting to the game computer…")
+                                                    : qsTr("Reconnecting to %1…").arg(streamMenu.session.gameComputerName);
                         const where = Chiaki.settings.streamerMode ? qsTr("hidden") : streamMenu.session.host;
                         if (streamMenu.guest) {
                             // A guest plays at a friend's: their name says more than an address (and is

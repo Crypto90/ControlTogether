@@ -7,6 +7,7 @@
 #include "appupdate.h"
 #include "discoverymanager.h"
 #include "gamecomputersetup.h"
+#include "pcsource.h"
 #include "qmlmainwindow.h"
 #include "settings.h"
 #include "streamsession.h"
@@ -19,6 +20,7 @@
 #include <QSet>
 #include <QSysInfo>
 
+#include <algorithm>
 #include <thread>
 
 namespace {
@@ -449,6 +451,24 @@ void QmlBackend::gameComputerNotPaired(const QString &id)
 	settings->SetGameComputers(stored);
 }
 
+QVariantMap QmlBackend::gameComputerPicture(int height, int fps, int kbps) const
+{
+	const int h = std::clamp(height, 360, 2160);
+	const int width = (h * 16 / 9 + 1) & ~1;
+	const int rate = std::clamp(fps, 15, 120);
+	QVariantMap m;
+	m[QStringLiteral("width")] = width;
+	m[QStringLiteral("height")] = h;
+	m[QStringLiteral("fps")] = rate;
+	m[QStringLiteral("auto")] = kbps <= 0;
+	m[QStringLiteral("startMbps")] = qRound(PcSource::BitrateFor(width, h, rate) / 1000.0);
+	m[QStringLiteral("maxMbps")] = qRound(PcSource::AutoMaxBitrateFor(width, h, rate) / 1000.0);
+	m[QStringLiteral("mbps")] = kbps > 0 ? qRound(kbps / 1000.0) : 0;
+	// As the session keeps it while friends are there (streamsession_gc.cpp, kGcGuestMaxKbps)
+	m[QStringLiteral("friendsMbps")] = 40;
+	return m;
+}
+
 void QmlBackend::startGameComputer(const QString &id)
 {
 	const QVariantMap e = gameComputerEntry(id);
@@ -512,13 +532,13 @@ void QmlBackend::startGameComputer(const QString &id)
 		info.pc_target.clear();
 		info.pc_target[QStringLiteral("title")] = info.gc_name;
 	}
-	// The picture as high as for a game on this computer; its width follows its shape there
-	const int height = settings->GetCoPlayPcHeight();
+	// Its own picture (Settings, Stream quality, from 0.9.10): as high as chosen there (the width follows
+	// its shape there), 30, 60 or 120 frames a second, and its bit rate (0: Auto, adapting to the network)
+	const int height = settings->GetGameComputerHeight();
 	info.video_profile.height = static_cast<unsigned int>(height);
 	info.video_profile.width = static_cast<unsigned int>((height * 16 / 9 + 1) & ~1);
-	if (info.video_profile.max_fps < 30)
-		info.video_profile.max_fps = 60;
-	info.pc_video_kbps = settings->GetCoPlayPcBitrate();
+	info.video_profile.max_fps = static_cast<unsigned int>(std::clamp(settings->GetGameComputerFps(), 30, 120));
+	info.pc_video_kbps = settings->GetGameComputerBitrate();
 	info.video_profile.codec = CHIAKI_CODEC_H264;
 	info.enable_dualsense = false;
 	info.coplay_room_game = e.value(QStringLiteral("app")).toString();

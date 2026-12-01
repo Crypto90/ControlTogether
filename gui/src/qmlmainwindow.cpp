@@ -426,6 +426,10 @@ public:
         droppedFramesRow = makeRow(tr("Frames dropped"), droppedFramesValue);
         lostFramesRow = makeRow(tr("Frames lost"), lostFramesValue);
         madeRow = makeRow(tr("Made in between"), madeValue);
+        // A game computer's link (from 0.9.10): there and back, whole pictures a second, its encoder
+        rttRow = makeRow(tr("Round trip"), rttValue);
+        fpsRow = makeRow(tr("Frame rate"), fpsValue);
+        encoderRow = makeRow(tr("Encoder"), encoderValue);
 
         outer->addWidget(panel, 0, Qt::AlignRight | Qt::AlignVCenter);
 
@@ -489,6 +493,7 @@ public:
             connect(current_session, &StreamSession::AveragePacketLossChanged, this, &StatsOverlayWidget::refresh);
             connect(current_session, &StreamSession::FramesLostChanged, this, &StatsOverlayWidget::refresh);
             connect(current_session, &StreamSession::ConnectedChanged, this, &StatsOverlayWidget::refresh);
+            connect(current_session, &StreamSession::LinkStatsChanged, this, &StatsOverlayWidget::refresh);
         }
     }
 
@@ -525,6 +530,24 @@ public:
                                             : kStatsBadColour);
         } else {
             packetLossValue->clear();
+        }
+
+        // A game computer: the round trip, pictures a second, and what its encoder does where it says
+        const bool link = hasSession && session->IsGameComputer() && session->GetLinkRttMs() >= 0;
+        rttRow->setVisible(link);
+        fpsRow->setVisible(link);
+        if (link) {
+            const int rtt = session->GetLinkRttMs();
+            rttValue->setText(tr("%1 ms").arg(rtt));
+            setValueColour(rttValue, rtt < 20 ? kStatsGoodColour : rtt < 60 ? kStatsWaitColour : kStatsBadColour);
+            fpsValue->setText(tr("%1 fps").arg(session->GetLinkFps()));
+        }
+        const bool encoder = link && session->GetLinkEncoderKbps() > 0;
+        encoderRow->setVisible(encoder);
+        if (encoder) {
+            const QString rate = tr("%1 Mbps").arg(session->GetLinkEncoderKbps() / 1000.0, 0, 'f', 1);
+            encoderValue->setText(session->GetLinkEncodeUs() > 0
+                ? tr("%1 · %2 ms").arg(rate).arg(session->GetLinkEncodeUs() / 1000.0, 0, 'f', 1) : rate);
         }
 
         const int droppedFrames = owner ? owner->droppedFrames() : 0;
@@ -575,6 +598,9 @@ private:
     QWidget *droppedFramesRow = nullptr;
     QWidget *lostFramesRow = nullptr;
     QWidget *madeRow = nullptr;
+    QWidget *rttRow = nullptr;
+    QWidget *fpsRow = nullptr;
+    QWidget *encoderRow = nullptr;
     QLabel *bitrateValue = nullptr;
     QLabel *queueDepthValue = nullptr;
     QLabel *pendingAgeValue = nullptr;
@@ -582,6 +608,9 @@ private:
     QLabel *droppedFramesValue = nullptr;
     QLabel *lostFramesValue = nullptr;
     QLabel *madeValue = nullptr;
+    QLabel *rttValue = nullptr;
+    QLabel *fpsValue = nullptr;
+    QLabel *encoderValue = nullptr;
 };
 
 class DeferredPresentPacerThread final : public QThread

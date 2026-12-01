@@ -399,6 +399,19 @@ class Settings : public QObject
 		void SetGameComputers(const QVariantList &list)	{ settings.setValue("gamecomputers/list", list); emit GameComputersUpdated(); }
 		/** This app's id towards game computers (32 hex), made once. */
 		QString GetGameComputerAppId();
+		/**
+		 * The picture a game computer sends (from 0.9.10, its own; before, the Host page's Picture and
+		 * Bit rate for this computer and the PS5's frame rate): its height (720, 1080, 1440, 2160; the
+		 * width follows the shape of what it shares), at first what "This computer" had.
+		 */
+		int GetGameComputerHeight() const		{ return settings.value("gamecomputers/height", GetCoPlayPcHeight()).toInt(); }
+		void SetGameComputerHeight(int h)		{ settings.setValue("gamecomputers/height", h); }
+		/** Its frame rate: 30, 60 or 120. */
+		int GetGameComputerFps() const			{ return settings.value("gamecomputers/fps", 60).toInt(); }
+		void SetGameComputerFps(int fps)		{ settings.setValue("gamecomputers/fps", fps); }
+		/** Its bit rate in kbit/s, fixed (up to 100 Mbit/s); 0: Auto, adapting to the network. */
+		int GetGameComputerBitrate() const		{ return settings.value("gamecomputers/bitrate", 0).toInt(); }
+		void SetGameComputerBitrate(int kbps)	{ settings.setValue("gamecomputers/bitrate", kbps); }
 		QVariantMap GetCoPlayPcTarget() const	{ return settings.value("coplay/pc_target").toMap(); }
 		void SetCoPlayPcTarget(const QVariantMap &t)	{ settings.setValue("coplay/pc_target", t); }
 		/** Its picture's bit rate in kbit/s, at most (the Host page's Bit rate); 0: by the picture's size and frame rate. */

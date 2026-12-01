@@ -96,6 +96,11 @@ void PictureSize(const Target &target, int height, int *width_out, int *height_o
 
 /** The bit rate for a picture of that size, in kbit/s: 15 Mbit/s for 1080p at 60, more for more. */
 int BitrateFor(int width, int height, int fps);
+/**
+ * The most a game computer's Auto bit rate grows to on a clean link, in kbit/s (it starts at
+ * BitrateFor()): 30 Mbit/s for 1080p at 60, more for more, at most 100 Mbit/s (4K at 60 and up).
+ */
+int AutoMaxBitrateFor(int width, int height, int fps);
 
 /**
  * The H.264 encoder on the graphics card that PcCapture would use ("h264_videotoolbox"), or

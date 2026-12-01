@@ -760,6 +760,15 @@ int PcSource::BitrateFor(int width, int height, int fps)
 	return std::clamp(static_cast<int>(std::lround(15000.0 * std::pow(pixels / base, 0.8))), 4000, 40000);
 }
 
+int PcSource::AutoMaxBitrateFor(int width, int height, int fps)
+{
+	const double pixels = static_cast<double>(width) * height * std::max(10, fps);
+	const double base = 1920.0 * 1080.0 * 60.0;
+	// Twice This computer's Auto, and over its 40 Mbit/s: a game computer's picture goes to the host
+	// alone (friends get at most 40 each), and Auto only grows as far as the network carries it
+	return std::clamp(static_cast<int>(std::lround(30000.0 * std::pow(pixels / base, 0.8))), 10000, 100000);
+}
+
 PcSource::Target PcSource::Find(const Target &chosen)
 {
 	if(chosen.kind == QLatin1String("test"))
