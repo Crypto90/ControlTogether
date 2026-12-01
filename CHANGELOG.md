@@ -4,7 +4,7 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
-## 0.9.10
+## 1.0.0
 
 - **Fixed: letting a friend control your game computer gave them this computer instead.** Since remote
   desktop came in 0.9.8, **Let them control the game computer** in a player's menu sent their pointer, clicks
