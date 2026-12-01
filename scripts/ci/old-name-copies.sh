@@ -1,12 +1,14 @@
 #!/bin/bash
 # Apps before 0.9.0, when the project was called PSRemotePlayTogether, update themselves only from a
-# release's files named PSRemotePlayTogether-<version>-… (gui/src/appupdate.cpp of then). So each
-# ControlTogether-… file is there under that name too, its .sha256 naming the copy.
+# release's files named PSRemotePlayTogether-<version>-… (gui/src/appupdate.cpp of then), and only from the
+# repository under that name. So scripts/bridge-release.sh publishes a copy of each ControlTogether-… file
+# there under that name, made here (the same bytes, its .sha256 naming the copy). Until 0.9.7 the release
+# job put the copies into ControlTogether's own releases too; nothing from 0.9.0 on looks for them there.
 #
 # The same for the game computer, which was called psrpt-host before 0.9.0: its own AppImage of
 # 0.8.x updates itself only from psrpt-host-<version>-linux-<cpu>.AppImage (with its .sha256), and
 # the install command people knew then fetches install-psrpt-host.sh. So each
-# controltogether-host-… file is there as psrpt-host-… too, and install-controltogether-host.sh as
+# controltogether-host-… file gets a copy as psrpt-host-…, and install-controltogether-host.sh one as
 # install-psrpt-host.sh (it names no file by its own name, so it works the same under either).
 #
 # The relay's files (controltogether-relay-…, psrpt-relay-… before 0.9.0) get no copies: a relay

@@ -338,8 +338,9 @@ name, so nothing changes for them and nothing has to be done:
   `~/.local/share/psrpt-host/psrpt-host.AppImage`;
 - the old words still work: `….AppImage psrpt-host COMMAND`, the `psrpt-host` link in
   `~/.local/bin`, and `install-psrpt-host.sh`, the install command's script under its old name
-  (each release has it, and its AppImages as `psrpt-host-<version>-linux-<cpu>.AppImage` too:
-  game computers of 0.8.x update themselves from those).
+  (the repository under the old name, Crypto90/PSRemotePlayTogether, has it with each release, and
+  the AppImages as `psrpt-host-<version>-linux-<cpu>.AppImage`: game computers of 0.8.x update
+  themselves from those; docs/releasing.md).
 
 ## Removing it
 
@@ -422,8 +423,8 @@ real network. Please report how it goes.
   `psrpt-host`, and `psrpt-pin-overlay`, the PIN's card for Game Mode from the app's own code, with Qt Gui and the
   xcb platform), built and checked by `scripts/ci/build-linux.sh`. The install command's script
   is `scripts/install-controltogether-host.sh.in`, which `scripts/ci/host-installer.sh` fills in for each
-  release; the release job copies it and the AppImages under their names of before 0.9.0
-  (`scripts/ci/old-name-copies.sh`). The update itself: `gui/host/hostupdate.cpp`, with the rules of the app's update in
+  release; `scripts/bridge-release.sh` copies it and the AppImages under their names of before 0.9.0
+  into the repository under the old name (`scripts/ci/old-name-copies.sh`). The update itself: `gui/host/hostupdate.cpp`, with the rules of the app's update in
   `gui/src/appupdate.cpp` (tests: `test/appupdate.cpp`). Trying it: `PSRPT_UPDATE_CHECK_URL`
   pointing at a server on this computer, as for the app (docs/releasing.md).
 - The service: `gui/host/` (`controltogether-host`, whose CMake target and program file keep the

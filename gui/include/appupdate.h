@@ -77,7 +77,7 @@ std::string TestServerPrefix(const std::string &check_url);
 /**
  * controltogether-host alone, without the app, as the releases name it:
  * "controltogether-host-<version>-linux-x86_64.AppImage" (`cpu` as Qt names it: "x86_64",
- * "arm64"). "" where the releases have none. (Each release also has it as
+ * "arm64"). "" where the releases have none. (The repository under the old name has it as
  * "psrpt-host-<version>-…", its name before 0.9.0, for the game computers of then.)
  */
 std::string HostAssetName(const std::string &version, const std::string &cpu);

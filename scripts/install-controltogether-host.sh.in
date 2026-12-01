@@ -14,8 +14,8 @@
 # the app's AppImage until now is replaced. From then on it updates itself.
 #
 # This file is made for each release by scripts/ci/host-installer.sh from
-# scripts/install-controltogether-host.sh.in. Each release has it under its name of before 0.9.0
-# too, install-psrpt-host.sh (scripts/ci/old-name-copies.sh), for the command people knew then: it
+# scripts/install-controltogether-host.sh.in. The repository under the old name has it under its name
+# of before 0.9.0, install-psrpt-host.sh (scripts/bridge-release.sh), for the command people knew then: it
 # names nothing by its own file name, so it works the same under either. PSRPT_HOST_RELEASE_URL
 # takes the release's files from somewhere else (for trying it with a server of one's own): the
 # sums stay the ones above, so nothing else can be installed with it.

@@ -22,6 +22,7 @@ The section of a version becomes the "What's new" part of its release notes
 - **A Steam Machine is called Steam Machine on its card** where it says what it is, also with SteamOS's name "steamdeck".
 - **Steam's own menus are the host's, unless guests may switch modes.** With **Mode switch for guests** off, friends could still switch a Steam Machine or Steam Deck to Desktop Mode through Steam's own menu. Now only the host's controller reaches Steam's home, its menu, Quick Access and the power menu in Game Mode; the friends' controllers rest meanwhile and play on as soon as the game has the input again. Needs the game computer from 0.9.8.
 - **The co-play tests get a second try in the Linux and Windows builds**, as on macOS and for the relay: the tests over a lossy link depend on timing, which a busy build machine sometimes misses.
+- **The release's files are named ControlTogether alone.** Its page on GitHub no longer lists every file twice: apps from before 0.9.0 and their game computers find their update under the old names in the repository under the project's old name, as they have since 0.9.0.
 
 ## 0.9.7
 

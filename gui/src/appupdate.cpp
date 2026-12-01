@@ -339,7 +339,7 @@ std::string HostAssetName(const std::string &version, const std::string &cpu)
 {
 	if(version.empty() || ReleaseVersion(version) != version)
 		return std::string();
-	// (psrpt-host-<version>-… before 0.9.0: releases have those too, for the game computers of then)
+	// (psrpt-host-<version>-… before 0.9.0: the repository under the old name has those, for the game computers of then)
 	if(cpu == "x86_64")
 		return "controltogether-host-" + version + "-linux-x86_64.AppImage";
 	if(cpu == "arm64")

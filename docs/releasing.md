@@ -65,7 +65,11 @@ app's protocol: a relay of an older version turns a newer app away with a messag
 
 6. Wait for the "Build" run of the tag. Its last job, "Publish the release",
    creates the release with the notes and every file.
-7. Post it on [r/ControlTogether](https://www.reddit.com/r/ControlTogether/),
+7. Give the apps from before 0.9.0 their update: `scripts/bridge-release.sh <version>`
+   publishes copies of the release's files under the old names in the repository under the
+   old name ("The repository under the old name" below). It needs `gh` signed in to the
+   project's account and about 2.6 GB free while it runs.
+8. Post it on [r/ControlTogether](https://www.reddit.com/r/ControlTogether/),
    with the flair **Release**: every release is announced there.
 
 A tag with a hyphen, such as `v1.0.0-rc1`, is published as a pre-release. The
@@ -195,11 +199,16 @@ name (the whole list: `promo/naming/RENAME-INVENTORY.md`, kept outside the repos
   entry, the word `psrpt-host` in front of its commands (`….AppImage psrpt-host install`,
   which units and update steps of 0.8.x say), the relay's link scheme `psrpt-relay://`, and
   the relay's folder `psrpt-relay` where one is there already (`coplay/tools/relay.cpp`).
-- **Both names on every release:** apps before 0.9.0 look for
+- **The repository under the old name:** apps before 0.9.0 look for
   `PSRemotePlayTogether-<version>-…` under
   `https://github.com/Crypto90/PSRemotePlayTogether/releases/download/` and
-  nothing else. The release job copies each file under the old name
-  (`scripts/ci/old-name-copies.sh`), and the release notes say why.
+  nothing else, game computers of 0.8.x for `psrpt-host-<version>-…` there, and the install
+  command of then fetches `install-psrpt-host.sh` from it. That repository (the bridge, below)
+  gets a release of each version with copies of the files under those names:
+  `scripts/bridge-release.sh <version>` after the release, step 7 of "Publishing a release".
+  From 0.9.8 on, ControlTogether's own releases carry the new names alone (0.9.0 to 0.9.7
+  had the copies too, from `scripts/ci/old-name-copies.sh` in the release job): every app from
+  0.9.0 on asks this repository for `ControlTogether-…` and `controltogether-host-…` only.
 - **The update check:** 0.9.0 asks the repository under the new name first and,
   while that one has no release (it answers 404), the one under the old name
   (`gui/src/qmlbackend_update.cpp`, `gui/host/hostupdate.cpp`). It trusts files

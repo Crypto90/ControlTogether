@@ -5,8 +5,8 @@
 #
 # from scripts/install-controltogether-host.sh.in, with the release's version and the SHA-256
 # sums of controltogether-host's own AppImages baked in (from the .sha256 files next to them), so
-# that it installs exactly those files and nothing else. (The release job then copies it to
-# install-psrpt-host.sh, its name before 0.9.0: scripts/ci/old-name-copies.sh.)
+# that it installs exactly those files and nothing else. (The repository under the old name gets a copy
+# named install-psrpt-host.sh, its name before 0.9.0: scripts/bridge-release.sh.)
 #
 #   scripts/ci/host-installer.sh VERSION DIR [OUT] [--only ARCH]
 #
