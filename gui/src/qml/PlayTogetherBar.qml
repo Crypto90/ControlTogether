@@ -984,6 +984,23 @@ Rectangle {
                     onToggled: panel.session.coplayDesktopOn = checked
                 }
 
+                // The host of a game computer: its own mouse and keyboard there, over its picture, as a
+                // guest's are (docs/remote-desktop.md). Remembered for that game computer. Not for a
+                // console, and not for this computer: the host sits at it. It wins over mouse and
+                // keyboard as a controller, which play again once it is off
+                C.ToggleRow {
+                    readonly property string there: !!panel.session && panel.session.gameComputerName
+                                                    ? panel.session.gameComputerName : qsTr("the game computer")
+                    readonly property string menuKeys: Qt.platform.os === "osx" ? "⌘O" : "Ctrl+O"
+                    visible: !panel.guest && !!panel.session && panel.session.gameComputer
+                    title: qsTr("Control the game computer")
+                    subtitle: Chiaki.settings.keyboardEnabled
+                              ? qsTr("Your mouse and keyboard work on %1 over its picture, and play as a controller only while this is off. %2 opens this menu.").arg(there).arg(menuKeys)
+                              : qsTr("Your mouse and keyboard work on %1 over its picture. %2 opens this menu.").arg(there).arg(menuKeys)
+                    checked: !!panel.session && panel.session.gameComputerDesktop
+                    onToggled: panel.session.gameComputerDesktop = checked
+                }
+
                 // A guest decides here, any time, whether picture and sound come to this computer
                 C.ToggleRow {
                     visible: panel.guest && panel.active

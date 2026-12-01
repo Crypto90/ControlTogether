@@ -9,10 +9,12 @@
 #include "streamsession.h"
 #include "pcsource.h"
 
+#include <coplay/desktop.h>
 #include <coplay/gamecomputer.h>
 #include <coplay/host.h>
 
 #include <chiaki/audio.h>
+#include <chiaki/time.h>
 
 #include <QMetaObject>
 #include <QNetworkInterface>
@@ -52,6 +54,8 @@ void StreamSession::GcStart()
 {
 	gc_cancel = false;
 	gc_own_pad = std::make_unique<coplay::PadState>();
+	gc_desktop_own = std::make_unique<coplay::KeyMouseState>();
+	gc_desktop_placed = false;
 	gc_rumble.fill(0);
 
 	coplay::GameComputerClientConfig config;
@@ -308,6 +312,10 @@ void StreamSession::GcConnected(const std::shared_ptr<coplay::GameComputerClient
 	}
 	GcSyncRoomModes();
 	const coplay::GcWelcome &w = client->Welcome();
+	// Remote desktop there (the host's own, the guests'): from 0.9.8 on
+	gc_takes_desktop = w.status.takes_desktop;
+	if(gc_desktop_on && !gc_takes_desktop)
+		GcDesktopTooOld();
 	CHIAKI_LOGI(GetChiakiLog(), "Game computer: %s shares %s, %ux%u at %u fps (%s), %u controller(s)",
 		qPrintable(gc_name), w.status.title.c_str(), w.status.width, w.status.height, w.status.fps,
 		w.status.encoder.c_str(), w.status.pads);
@@ -364,6 +372,8 @@ void StreamSession::GcConnected(const std::shared_ptr<coplay::GameComputerClient
 	Event(&connected);
 	PcPlugPads();
 	GcOnStatus(w.status);
+	// Control the game computer, and the guests' remote desktop there, are possible from now on
+	emit CoPlayChanged();
 }
 
 void StreamSession::GcStop()
@@ -376,9 +386,11 @@ void StreamSession::GcStop()
 	}
 	if(gc_connect_thread.joinable())
 		gc_connect_thread.join();
+	if(remote_pointer)
+		remote_pointer->Reset();
 	if(gc_client)
 	{
-		// Says goodbye: the game computer stops sharing and unplugs the controllers
+		// Says goodbye: the game computer stops sharing, unplugs the controllers, lets go of the keys
 		gc_client->Stop();
 		gc_client.reset();
 	}
@@ -417,23 +429,66 @@ void StreamSession::GcUpdatePads()
 	gc_client->SetPads(pads);
 }
 
-void StreamSession::GcDesktop(const coplay::KeyMouseUpdate &u)
+void StreamSession::setGameComputerDesktop(bool on)
 {
-	if(!gc_client)
-		return;
-	if(u.gone)
+	if(!gc_remote || on == gc_desktop_on)
 	{
-		gc_client->SetDesktop(coplay::KeyMouseState(), true);
+		emit CoPlayChanged(); // the switch shows what it is
 		return;
 	}
-	// The wheel as running totals of its own: whoever moves it, the game computer gets steps
-	gc_desktop_wheel_y += u.wheel_y;
-	gc_desktop_wheel_x += u.wheel_x;
-	coplay::KeyMouseState s = u.state;
-	s.absolute = true;
-	s.wheel_y = gc_desktop_wheel_y;
-	s.wheel_x = gc_desktop_wheel_x;
-	gc_client->SetDesktop(s, false);
+	// A game computer of before 0.9.8 would take nothing: said, and it stays off
+	if(on && gc_client && !gc_takes_desktop)
+	{
+		GcDesktopTooOld();
+		return;
+	}
+	gc_desktop_on = on;
+	CHIAKI_LOGI(GetChiakiLog(), on ? "Game computer: your own mouse and keyboard work on %s over its picture"
+		: "Game computer: your own mouse and keyboard no longer work on %s", qPrintable(gc_name));
+	if(!on)
+		GcDesktopLetGo();
+	emit GameComputerDesktopRemembered(gc_id, on);
+	emit CoPlayChanged();
+}
+
+void StreamSession::GcDesktopTooOld()
+{
+	CHIAKI_LOGW(GetChiakiLog(), "Game computer: %s is older than 0.9.8 and takes no mouse and keyboard: Control the game computer is off",
+		qPrintable(gc_name));
+	emit CoPlayNotice(tr("%1 does not take your mouse and keyboard yet: Control the game computer needs ControlTogether 0.9.8 or newer there. Update it from its card on the start page.").arg(gc_name));
+	if(gc_desktop_on)
+	{
+		gc_desktop_on = false;
+		emit GameComputerDesktopRemembered(gc_id, false);
+	}
+	emit CoPlayChanged();
+}
+
+bool StreamSession::GcDesktopCapturing() const
+{
+	return gc_remote && gc_desktop_on && gc_client && gc_takes_desktop;
+}
+
+void StreamSession::GcDesktopOwn(int wheel_y, int wheel_x)
+{
+	// Only from where the pointer is over the picture: never at a place it has not been
+	if(!GcDesktopCapturing() || !gc_desktop_own || !gc_desktop_placed)
+		return;
+	// The host's own takes the pointer at once; a guest gets it back once it rests
+	RemotePointer().Update(coplay::kDesktopHost, *gc_desktop_own, wheel_y, wheel_x, chiaki_time_now_monotonic_ms());
+}
+
+void StreamSession::GcDesktopLetGo()
+{
+	if(gc_desktop_own)
+	{
+		gc_desktop_own->buttons = 0;
+		gc_desktop_own->keys.clear();
+	}
+	// Where it is comes again with the next move over the picture
+	gc_desktop_placed = false;
+	if(remote_pointer)
+		remote_pointer->Leave(coplay::kDesktopHost);
 }
 
 void StreamSession::GcOnStatus(const coplay::GcStatus &status)

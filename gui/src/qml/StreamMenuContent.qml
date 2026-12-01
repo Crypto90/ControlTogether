@@ -1292,7 +1292,10 @@ FocusScope {
                     checked: Chiaki.keyMouse.aim
                     iconName: "keyboard"
                     text: qsTr("Mouse aims")
-                    tip: !checked ? qsTr("Aim with the mouse and walk with the keys, as in a game on a computer")
+                    // Control the game computer has them while it is on (the room panel says so too)
+                    tip: !!streamMenu.session && streamMenu.session.gameComputer && streamMenu.session.gameComputerDesktop
+                         ? qsTr("Control the game computer has your mouse and keyboard now: they aim and play once you switch it off")
+                         : !checked ? qsTr("Aim with the mouse and walk with the keys, as in a game on a computer")
                          : Chiaki.keyMouse.catchKey.length > 0
                            ? qsTr("While you play, the mouse is caught and aims. %1 lets it go and catches it again.").arg(Chiaki.keyMouse.catchKey)
                            : qsTr("While you play, the mouse is caught and aims. This menu lets it go.")
