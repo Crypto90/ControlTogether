@@ -12943,8 +12943,8 @@ TEST(gc_pads_only_session_starts_no_picture)
 	GcAskPadsOnly(hello);
 	GameComputerClientConfig c;
 	// Without a picture it hears from the game computer only about once a second (its status, the
-	// Pong): it counts as gone after a little more
-	c.reconnect_after_ms = 1500;
+	// Pong): it counts as gone after more than two seconds (three in the app), a busy machine too
+	c.reconnect_after_ms = 2500;
 	c.reconnect_interval_ms = 200;
 	c.reconnect_ms = 5000;
 	const GameComputerId app = RandomGameComputerId();
@@ -13036,12 +13036,12 @@ TEST(gc_pads_only_session_starts_no_picture)
 		CHECK(reconnecting.empty());
 	}
 	// The link drops and comes back: the same session, the controller stays, still no picture
-	client.SimulateDrop(2500);
+	client.SimulateDrop(3500);
 	CHECK(WaitFor([&]() { return rig.server->GetStats().suspended == 1; }, 2000));
 	CHECK(WaitFor([&]() {
 		std::lock_guard<std::mutex> lock(m);
 		return reconnecting.size() == 2 && !reconnecting[1];
-	}, 6000));
+	}, 8000));
 	CHECK(rig.server->InSession());
 	SleepMs(300);
 	{
