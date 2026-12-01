@@ -27,6 +27,7 @@ import { parseFriendLink } from './friends/client.js';
 import { FriendsPanel, info } from './friends/panel.js';
 import { buttonTip, badgeText, guestActivity, noticeLine, roomOfCard } from './friends/view.js';
 import { Hud } from './hud.js';
+import { installTooltips } from './tooltip.js';
 import { Lobby } from './lobby.js';
 import { cleanName, parseInvite } from './meet.js';
 import { StreamMenu, icon } from './menu.js';
@@ -4348,4 +4349,5 @@ function start() {
   if (TouchControls.likely() && !pad.gamepads().length) setTouch(true, true);
 }
 
+installTooltips();
 start();
