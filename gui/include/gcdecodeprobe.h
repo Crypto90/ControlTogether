@@ -10,8 +10,13 @@
 // initialisation returned error", at every key frame, while it decodes in software). So it is
 // tried: one tiny key frame, decoded with the same kind of device the stream's decoder uses.
 
+#include <cstdint>
 #include <string>
 
+// FFmpeg's older headers (the aarch64 build's) want the C limits macros in C++
+#ifndef __STDC_CONSTANT_MACROS
+#define __STDC_CONSTANT_MACROS
+#endif
 extern "C" {
 #include <libavcodec/codec_id.h>
 }
