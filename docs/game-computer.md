@@ -284,6 +284,13 @@ or an app before 1.0.0 always gets and sends H.264.
 | SteamOS, Linux | NVIDIA (NVENC), AMD and Intel (VAAPI: the Steam Deck's and Steam Machine's AMD graphics) | NVIDIA, and AMD/Intel where VAAPI has AV1 | not yet (see below) |
 | macOS | VideoToolbox | none (Apple's graphics decode AV1 from the M3 on, but encode none) | Apple silicon, macOS 15 |
 
+The app decodes HEVC everywhere (in software where its graphics card cannot), AV1 on a Mac with
+dav1d, and on Windows and Linux on the graphics card only (FFmpeg's own AV1 decoder through
+Direct3D 11, Vulkan, VAAPI or NVDEC): where its card has none, it does not ask for AV1, and the game
+computer sends HEVC or H.264. The FFmpeg that comes with the app and `controltogether-host` on
+Windows and Linux has these encoders and decoders from 1.0.0 (`scripts/build-ffmpeg.sh`,
+`scripts/ci/setup-windows-cross.sh`; the Mac's is Homebrew's).
+
 **HDR10** (Settings: **HDR**, on at first; it needs the Vulkan renderer, as a PS5's HDR): where
 the game computer's screen shows HDR and it can capture it, the picture comes in 10 bits, BT.2020
 with PQ, in HEVC Main10 or AV1, and the game computer sends HDR10's mastering and light levels
