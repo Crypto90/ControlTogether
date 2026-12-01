@@ -15,7 +15,9 @@ test('the flags\' last three bits: which way it switches, and the mode where gue
   // As the host writes them: 1 to the desktop, 2 to Game Mode, 3 its desktop asks; 4 and 5 guests
   // may switch it in Game Mode / Desktop Mode; 6 they may, while its desktop asks (back to Game Mode)
   const expect = [
-    [0, 0, 0], [1, 1, 0], [2, 2, 0], [3, 3, 0], [4, 0, 1], [5, 0, 2], [6, 3, 2], [7, 0, 0],
+    [0, 0, 0], [1, 1, 0], [2, 2, 0], [3, 3, 0], [4, 0, 1], [5, 0, 2], [6, 3, 2],
+    // From 0.9.10: the host's app comes back to its game computer after a drop
+    [7, P.GC_RECONNECTING, 0],
   ];
   for (const [bits, switching, mode] of expect) {
     // The other flags (PS5, DualSense, the source, asleep) do not reach into them
@@ -50,4 +52,13 @@ test('its words, as the app\'s switching screen', () => {
   assert.match(to(3).subtitle, /asks on its own screen what to share/);
   assert.deepEqual(to(2).steps, ['Switching modes', 'The picture comes']);
   assert.equal(to(2).step, 0);
+});
+
+test('the host comes back to its game computer after a drop: the room stays, in the app\'s words', () => {
+  const view = connectView('switching', { host: 'Mara', stream: { ...COMPUTER, gcSwitching: P.GC_RECONNECTING } });
+  assert.equal(P.GC_RECONNECTING, 5);
+  assert.equal(view.title, 'Reconnecting to the game computer');
+  assert.match(view.subtitle, /You stay in the room/);
+  assert.deepEqual(view.steps, ['Reaching it again', 'The picture comes']);
+  assert.equal(connectPhase({ ...JOINED, switching: true }), 'switching');
 });

@@ -31,12 +31,24 @@ enum class SessionPhase
 	None,
 	/** The Hello arrived, the picture is being started (on_session_request). */
 	Starting,
-	Active
+	Active,
+	/**
+	 * The app went quiet, and it can come back (kGcFeatureResume on both sides): the session, the
+	 * picture and the controllers stay for resume_grace_ms, the app's Hello takes it back.
+	 */
+	Suspended
 };
 
 constexpr size_t kMaxPairings = 32;
 constexpr uint64_t kPairingLifeMs = 120000;
 constexpr uint64_t kStatusIntervalMs = 1000;
+
+/** Whether a Hello asks for the same picture as the session's (an app that comes back sends its own again). */
+bool SamePicture(const GcHello &a, const GcHello &b)
+{
+	return a.target.kind == b.target.kind && a.target.handle == b.target.handle && a.target.token == b.target.token
+		&& a.height == b.height && a.fps == b.fps;
+}
 
 } // namespace
 
@@ -77,6 +89,23 @@ struct GameComputerServer::Private
 	uint32_t audio_seq = 0;
 	uint32_t last_pads_seq = 0;
 	Stats stats;
+	/** What this library does for it (config.features, kGcFeatureRate only with on_rate). */
+	uint32_t own_features = 0;
+	// With mutex: what the session's app and this one both can do, and what comes of it
+	uint32_t shared = 0;
+	uint64_t suspended_ms = 0;
+	/** Controllers the app sent last: as many go back to nothing pressed when it goes quiet. */
+	size_t pads_seen = 0;
+	uint32_t parity_group = 0;
+	uint32_t rate_kbps = 0;
+	uint32_t encoder_kbps = 0;
+	uint32_t encode_us = 0;
+	// What went out since the last Stats, and since the session began
+	uint64_t second_bytes = 0;
+	uint32_t second_frames = 0;
+	uint64_t second_started_ms = 0;
+	uint32_t session_frames = 0;
+	uint32_t session_resent = 0;
 
 	void Log(const std::string &line)
 	{
@@ -100,6 +129,13 @@ struct GameComputerServer::Private
 	/** With mutex held. */
 	bool SendSessionLocked(GcPacket type, const std::vector<uint8_t> &payload);
 	void SendStatusLocked();
+	/** Once a second with the status, to an app that can read it (kGcFeatureStats). */
+	void SendStatsLocked(uint64_t now_ms);
+	/** With mutex held: the Welcome for the session (new keys, a new connection id), sealed; false if it cannot be. */
+	bool MakeWelcomeLocked(const GcStatus &status, const AudioHeader &audio);
+	/** With mutex held: the counters of a session that starts, or that the app takes back. */
+	void ResetSessionLocked();
+	AudioHeader audio_header;
 	/** With mutex held: ends the session and says so (on_session_end after the lock is let go). */
 	std::string EndLocked(GcByeReason reason, const std::string &text, bool tell);
 	void Tick();
@@ -108,6 +144,8 @@ struct GameComputerServer::Private
 GameComputerServer::GameComputerServer(const GameComputerServerConfig &config) : d(new Private)
 {
 	d->config = config;
+	const uint32_t mine = kGcFeatureResume | kGcFeatureParity | kGcFeatureStats | (config.on_rate ? kGcFeatureRate : 0);
+	d->own_features = config.features & mine;
 }
 
 GameComputerServer::~GameComputerServer()
@@ -166,43 +204,22 @@ bool GameComputerServer::AcceptSession(const GcStatus &status, const AudioHeader
 	std::lock_guard<std::mutex> lock(d->mutex);
 	if(d->phase != SessionPhase::Starting)
 		return false;
-	GcWelcome w;
-	w.app_nonce = d->hello.nonce;
-	RandomBytes(w.gc_nonce.data(), w.gc_nonce.size());
-	do
-		RandomBytes(reinterpret_cast<uint8_t *>(&d->conn_id), sizeof(d->conn_id));
-	while(d->conn_id == 0);
-	w.conn_id = d->conn_id;
-	w.codec = VideoCodec::H264;
-	w.audio = audio;
-	w.status = status;
-	w.id = d->config.info.id;
-	w.name = d->config.info.name;
-	w.kind = d->config.info.kind;
-	std::vector<uint8_t> payload;
-	ByteWriter writer(payload);
-	WriteGcWelcome(writer, w);
-	d->welcome.clear();
-	if(!SealHandshakePacket(DeriveGcWelcomeKey(d->app.key), static_cast<PacketType>(GcPacket::Welcome), payload.data(),
-			payload.size(), d->welcome))
+	if(!d->MakeWelcomeLocked(status, audio))
 		return false;
-	d->keys = DeriveGcSessionKeys(d->app.key, w.app_nonce, w.gc_nonce);
-	d->send_counter = 0;
-	d->replay = ReplayWindow();
 	d->status = status;
-	d->cache.Clear();
-	d->resent.clear();
+	d->audio_header = audio;
 	d->frame_seq = 0;
 	d->audio_seq = 0;
-	d->last_pads_seq = 0;
-	d->have_desktop = false;
-	d->last_desktop_seq = 0;
-	d->last_desktop = KeyMouseState();
-	d->last_heard_ms = NowMs();
-	d->last_status_ms = NowMs();
+	d->ResetSessionLocked();
+	d->session_frames = 0;
+	d->session_resent = 0;
+	d->parity_group = 0;
+	d->rate_kbps = 0;
+	d->pads_seen = 0;
 	d->phase = SessionPhase::Active;
 	d->socket.SendTo(d->welcome.data(), d->welcome.size(), d->app_address);
-	d->Log("playing with \"" + d->app.name + "\" from " + d->app_address.ToString());
+	d->Log("playing with \"" + d->app.name + "\" from " + d->app_address.ToString()
+		+ ((d->shared & kGcFeatureResume) ? " (it can come back after a drop)" : ""));
 	return true;
 }
 
@@ -259,8 +276,24 @@ void GameComputerServer::PushVideo(const uint8_t *data, size_t size)
 		if(BuildVideoFragment(entry, i, false, payload))
 			d->SendSessionLocked(GcPacket::Video, payload);
 	}
+	// Then its parity, as much as the app's loss asks for (kGcFeatureParity): a lost fragment is
+	// made again at the app at once, without asking
+	if(d->parity_group && (d->shared & kGcFeatureParity))
+	{
+		const uint32_t groups = VideoParityGroups(count, d->parity_group);
+		for(uint32_t group = 0; group < groups; group++)
+		{
+			if(BuildVideoParity(entry, group, groups, payload))
+			{
+				d->SendSessionLocked(GcPacket::Parity, payload);
+				d->stats.parity_packets++;
+			}
+		}
+	}
 	d->stats.video_frames++;
 	d->stats.video_fragments += count;
+	d->second_frames++;
+	d->session_frames++;
 }
 
 void GameComputerServer::PushAudio(const uint8_t *data, size_t size)
@@ -322,10 +355,68 @@ void GameComputerServer::Unpaired(const GameComputerId &app)
 		d->config.on_session_end(ended);
 }
 
+void GameComputerServer::SetEncoderStats(uint32_t target_kbps, uint32_t encode_us)
+{
+	std::lock_guard<std::mutex> lock(d->mutex);
+	d->encoder_kbps = target_kbps;
+	d->encode_us = encode_us;
+}
+
 GameComputerServer::Stats GameComputerServer::GetStats() const
 {
 	std::lock_guard<std::mutex> lock(d->mutex);
-	return d->stats;
+	Stats s = d->stats;
+	s.parity_group = d->parity_group;
+	s.rate_kbps = d->rate_kbps;
+	return s;
+}
+
+bool GameComputerServer::Private::MakeWelcomeLocked(const GcStatus &status, const AudioHeader &audio)
+{
+	GcWelcome w;
+	w.app_nonce = hello.nonce;
+	RandomBytes(w.gc_nonce.data(), w.gc_nonce.size());
+	uint32_t id = 0;
+	do
+		RandomBytes(reinterpret_cast<uint8_t *>(&id), sizeof(id));
+	while(id == 0 || id == conn_id);
+	w.conn_id = id;
+	w.codec = VideoCodec::H264;
+	w.audio = audio;
+	w.status = status;
+	w.status.features |= own_features;
+	w.id = config.info.id;
+	w.name = config.info.name;
+	w.kind = config.info.kind;
+	std::vector<uint8_t> payload;
+	ByteWriter writer(payload);
+	WriteGcWelcome(writer, w);
+	std::vector<uint8_t> sealed;
+	if(!SealHandshakePacket(DeriveGcWelcomeKey(app.key), static_cast<PacketType>(GcPacket::Welcome), payload.data(),
+			payload.size(), sealed))
+		return false;
+	welcome = std::move(sealed);
+	conn_id = id;
+	keys = DeriveGcSessionKeys(app.key, w.app_nonce, w.gc_nonce);
+	shared = hello.features & own_features;
+	return true;
+}
+
+void GameComputerServer::Private::ResetSessionLocked()
+{
+	send_counter = 0;
+	replay = ReplayWindow();
+	cache.Clear();
+	resent.clear();
+	last_pads_seq = 0;
+	have_desktop = false;
+	last_desktop_seq = 0;
+	last_desktop = KeyMouseState();
+	last_heard_ms = NowMs();
+	last_status_ms = NowMs();
+	second_started_ms = NowMs();
+	second_bytes = 0;
+	second_frames = 0;
 }
 
 // ------------------------------------------------------------------ the network thread
@@ -355,15 +446,33 @@ void GameComputerServer::Private::Tick()
 			++it;
 	}
 	std::string ended;
+	std::vector<PadState> released;
 	{
 		std::lock_guard<std::mutex> lock(mutex);
 		if(phase == SessionPhase::Active)
 		{
-			if(ElapsedMs(now, last_heard_ms) > config.app_timeout_ms)
+			if(ElapsedMs(now, last_heard_ms) > config.app_timeout_ms && (shared & kGcFeatureResume))
+			{
+				// It may come back (a Wi-Fi that drops, a network that changes): the session and the
+				// controllers stay, with nothing pressed, so that the game keeps its players
+				phase = SessionPhase::Suspended;
+				suspended_ms = now;
+				stats.suspended++;
+				released.assign(pads_seen, PadState());
+				Log("\"" + app.name + "\" went quiet: its session and controllers wait "
+					+ std::to_string(config.resume_grace_ms / 1000) + " s for it to come back");
+			}
+			else if(ElapsedMs(now, last_heard_ms) > config.app_timeout_ms)
 				ended = EndLocked(GcByeReason::Quit, "\"" + app.name + "\" went quiet", false);
 			else if(ElapsedMs(now, last_status_ms) >= kStatusIntervalMs)
+			{
 				SendStatusLocked();
+				if(shared & kGcFeatureStats)
+					SendStatsLocked(now);
+			}
 		}
+		else if(phase == SessionPhase::Suspended && ElapsedMs(now, suspended_ms) > config.resume_grace_ms)
+			ended = EndLocked(GcByeReason::Quit, "\"" + app.name + "\" went quiet and did not come back", false);
 		else if(phase == SessionPhase::Starting && ElapsedMs(now, last_heard_ms) > config.app_timeout_ms * 4)
 		{
 			// The app gave up waiting
@@ -371,6 +480,8 @@ void GameComputerServer::Private::Tick()
 			ended = "\"" + app.name + "\" stopped waiting";
 		}
 	}
+	if(!released.empty() && config.on_pads)
+		config.on_pads(released);
 	if(!ended.empty() && config.on_session_end)
 		config.on_session_end(ended);
 }
@@ -407,6 +518,7 @@ void GameComputerServer::Private::Handle(const uint8_t *data, size_t size, const
 		case GcPacket::Bye:
 		case GcPacket::ModeSwitch:
 		case GcPacket::Desktop:
+		case GcPacket::Rate:
 			HandleSession(data, size, from);
 			return;
 		default:
@@ -700,6 +812,7 @@ void GameComputerServer::Private::HandleHandshake(const uint8_t *data, size_t si
 
 	std::string ended;
 	bool request = false;
+	bool resumed = false;
 	{
 		std::lock_guard<std::mutex> lock(mutex);
 		const bool same_app = phase != SessionPhase::None && app.id == app_id;
@@ -708,7 +821,7 @@ void GameComputerServer::Private::HandleHandshake(const uint8_t *data, size_t si
 			// Its Hello again: the answer it is waiting for
 			last_heard_ms = NowMs();
 			app_address = from;
-			if(phase == SessionPhase::Active)
+			if(phase == SessionPhase::Active || phase == SessionPhase::Suspended)
 				socket.SendTo(welcome.data(), welcome.size(), from);
 			else
 			{
@@ -724,37 +837,66 @@ void GameComputerServer::Private::HandleHandshake(const uint8_t *data, size_t si
 			}
 			return;
 		}
-		if(phase != SessionPhase::None && !same_app && !h.take_over)
+		// The app comes back after a drop (kGcFeatureResume on both sides): its own session again, with
+		// new keys; the picture and the controllers have stayed, the next picture is a key frame
+		if(same_app && h.take_over && (phase == SessionPhase::Active || phase == SessionPhase::Suspended)
+			&& (h.features & own_features & kGcFeatureResume) && (hello.features & kGcFeatureResume) && SamePicture(hello, h))
 		{
-			SendSealedReject(from, paired.key, h.nonce, GcRejectReason::Busy, app.name);
-			return;
+			const GcHello before = hello;
+			hello = h;
+			if(!MakeWelcomeLocked(status, audio_header))
+			{
+				hello = before;
+				return;
+			}
+			app_address = from;
+			ResetSessionLocked();
+			phase = SessionPhase::Active;
+			stats.resumed++;
+			resumed = true;
+			socket.SendTo(welcome.data(), welcome.size(), from);
+			Log("\"" + app.name + "\" came back from " + from.ToString());
 		}
-		if(phase != SessionPhase::None)
+		else
 		{
-			// The same app starts afresh, or another takes over
-			ended = EndLocked(same_app ? GcByeReason::Quit : GcByeReason::TakenOver,
-				same_app ? std::string() : "\"" + paired.name + "\" took over", !same_app);
+			if(phase != SessionPhase::None && !same_app && !h.take_over)
+			{
+				SendSealedReject(from, paired.key, h.nonce, GcRejectReason::Busy, app.name);
+				return;
+			}
+			if(phase != SessionPhase::None)
+			{
+				// The same app starts afresh, or another takes over
+				ended = EndLocked(same_app ? GcByeReason::Quit : GcByeReason::TakenOver,
+					same_app ? std::string() : "\"" + paired.name + "\" took over", !same_app);
+			}
+			phase = SessionPhase::Starting;
+			app = paired;
+			if(!h.app_name.empty())
+				app.name = h.app_name;
+			hello = h;
+			app_address = from;
+			last_heard_ms = NowMs();
+			welcome.clear();
+			waiting_for = 0;
+			request = true;
+			// It waits
+			std::vector<uint8_t> wait_payload;
+			ByteWriter w(wait_payload);
+			w.U8(kGameComputerVersion);
+			w.Bytes(h.nonce.data(), h.nonce.size());
+			w.U8(waiting_for);
+			std::vector<uint8_t> out;
+			if(SealHandshakePacket(DeriveGcWelcomeKey(app.key), static_cast<PacketType>(GcPacket::Waiting), wait_payload.data(),
+					wait_payload.size(), out))
+				socket.SendTo(out.data(), out.size(), from);
 		}
-		phase = SessionPhase::Starting;
-		app = paired;
-		if(!h.app_name.empty())
-			app.name = h.app_name;
-		hello = h;
-		app_address = from;
-		last_heard_ms = NowMs();
-		welcome.clear();
-		waiting_for = 0;
-		request = true;
-		// It waits
-		std::vector<uint8_t> wait_payload;
-		ByteWriter w(wait_payload);
-		w.U8(kGameComputerVersion);
-		w.Bytes(h.nonce.data(), h.nonce.size());
-		w.U8(waiting_for);
-		std::vector<uint8_t> out;
-		if(SealHandshakePacket(DeriveGcWelcomeKey(app.key), static_cast<PacketType>(GcPacket::Waiting), wait_payload.data(),
-				wait_payload.size(), out))
-			socket.SendTo(out.data(), out.size(), from);
+	}
+	if(resumed)
+	{
+		if(config.on_keyframe_request)
+			config.on_keyframe_request();
+		return;
 	}
 	if(!ended.empty() && config.on_session_end)
 		config.on_session_end(ended);
@@ -784,13 +926,22 @@ void GameComputerServer::Private::HandleSession(const uint8_t *data, size_t size
 	bool desktop = false, desktop_gone = false;
 	KeyMouseState desktop_state;
 	int desktop_wheel_y = 0, desktop_wheel_x = 0;
+	uint32_t new_rate = 0;
 	std::string ended;
 	{
 		std::lock_guard<std::mutex> lock(mutex);
-		if(phase != SessionPhase::Active || header.conn_id != conn_id)
+		if((phase != SessionPhase::Active && phase != SessionPhase::Suspended) || header.conn_id != conn_id)
 			return;
 		if(!OpenPacket(keys.guest_to_host, data, size, payload) || !replay.Accept(header.counter))
 			return;
+		if(phase == SessionPhase::Suspended)
+		{
+			// Heard again before it asked anew (the way back to it had dropped): the session as it was
+			phase = SessionPhase::Active;
+			stats.resumed++;
+			keyframe = true;
+			Log("\"" + app.name + "\" is back");
+		}
 		last_heard_ms = NowMs();
 		// It may move (another network, a new port): what it seals is what counts
 		app_address = from;
@@ -813,6 +964,7 @@ void GameComputerServer::Private::HandleSession(const uint8_t *data, size_t size
 						return;
 				}
 				last_pads_seq = seq;
+				pads_seen = pads.size();
 				stats.pads_packets++;
 				break;
 			}
@@ -871,6 +1023,7 @@ void GameComputerServer::Private::HandleSession(const uint8_t *data, size_t size
 						}
 					}
 				}
+				session_resent = static_cast<uint32_t>(stats.retransmitted);
 				if(resent.size() > 512)
 				{
 					for(auto it = resent.begin(); it != resent.end();)
@@ -921,10 +1074,35 @@ void GameComputerServer::Private::HandleSession(const uint8_t *data, size_t size
 				desktop = true;
 				break;
 			}
+			case GcPacket::Rate:
+			{
+				// From 0.9.10: what the app loses (the parity follows it) and the bit rate it asks for
+				GcRate rate;
+				if(!ReadGcRate(r, rate))
+					return;
+				if(shared & kGcFeatureParity)
+				{
+					const uint32_t group = VideoParityGroupFor(rate.loss_permille, parity_group);
+					if(group != parity_group)
+						Log(group ? "the app loses " + std::to_string(rate.loss_permille / 10) + "." + std::to_string(rate.loss_permille % 10)
+								+ " % of the picture on the way: one parity packet for every " + std::to_string(group) + " fragments"
+							: "the app loses next to nothing on the way: no more parity");
+					parity_group = group;
+				}
+				const uint32_t kbps = ClampGcKbps(rate.kbps);
+				if((shared & kGcFeatureRate) && kbps && kbps != rate_kbps)
+				{
+					rate_kbps = kbps;
+					new_rate = kbps;
+				}
+				break;
+			}
 			default:
 				return;
 		}
 	}
+	if(new_rate && config.on_rate)
+		config.on_rate(new_rate);
 	if(desktop && config.on_desktop)
 		config.on_desktop(desktop_state, desktop_wheel_y, desktop_wheel_x, desktop_gone);
 	if(!ended.empty())
@@ -947,6 +1125,7 @@ bool GameComputerServer::Private::SendSessionLocked(GcPacket type, const std::ve
 	if(!SealPacket(keys.host_to_guest, static_cast<PacketType>(type), conn_id, ++send_counter, payload.data(),
 			payload.size(), out))
 		return false;
+	second_bytes += out.size();
 	return socket.SendTo(out.data(), out.size(), app_address);
 }
 
@@ -954,9 +1133,32 @@ void GameComputerServer::Private::SendStatusLocked()
 {
 	std::vector<uint8_t> payload;
 	ByteWriter w(payload);
-	WriteGcStatus(w, status);
+	GcStatus s = status;
+	s.features |= own_features;
+	WriteGcStatus(w, s);
 	SendSessionLocked(GcPacket::Status, payload);
 	last_status_ms = NowMs();
+}
+
+void GameComputerServer::Private::SendStatsLocked(uint64_t now_ms)
+{
+	const uint64_t span = std::max<uint64_t>(1, ElapsedMs(now_ms, second_started_ms));
+	GcStats st;
+	st.target_kbps = encoder_kbps;
+	st.sent_kbps = static_cast<uint32_t>(std::min<uint64_t>(second_bytes * 8 / span, 0xffffffffu));
+	st.fps = static_cast<uint16_t>(std::min<uint64_t>((second_frames * 1000ull + span / 2) / span, 0xffff));
+	st.encode_us = encode_us;
+	st.frames = session_frames;
+	st.resent = session_resent;
+	st.parity_group = static_cast<uint8_t>(std::min<uint32_t>(parity_group, 255));
+	std::vector<uint8_t> payload;
+	ByteWriter w(payload);
+	WriteGcStats(w, st);
+	SendSessionLocked(GcPacket::Stats, payload);
+	stats.stats_packets++;
+	second_started_ms = now_ms;
+	second_bytes = 0;
+	second_frames = 0;
 }
 
 std::string GameComputerServer::Private::EndLocked(GcByeReason reason, const std::string &text, bool tell)

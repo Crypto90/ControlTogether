@@ -15,6 +15,8 @@ namespace {
 /** The players' controllers go out at least this often, also when nothing changes. */
 constexpr uint64_t kPadsRefreshMs = 100;
 constexpr uint64_t kPingIntervalMs = 1000;
+/** The link's numbers for LinkStats() are counted over this long. */
+constexpr uint64_t kLinkSecondMs = 1000;
 
 } // namespace
 
@@ -34,6 +36,14 @@ struct GameComputerClient::Private
 
 	std::mutex mutex;
 	uint64_t send_counter = 0; // with mutex
+	/** The session's keys and connection id; new when it comes back after a drop (with mutex). */
+	Key send_key{};
+	uint32_t conn_id = 0;
+	GcRateControl rate; // with mutex
+	bool rate_dirty = false; // with mutex: SetMaxKbps() changed it, it goes out at once
+	GcLinkStats link; // with mutex
+	std::atomic<uint32_t> shared{0};
+	std::atomic<uint64_t> drop_until{0};
 	std::vector<PadState> pads; // with mutex
 	uint32_t pads_seq = 0; // with mutex
 	uint32_t desktop_seq = 0; // with mutex
@@ -43,18 +53,63 @@ struct GameComputerClient::Private
 	FrameAssembler assembler;
 	FrameAssembler::Stats video_stats; // with mutex
 
+	/** SimulateDrop(): the link is down now. */
+	bool Dropped() const
+	{
+		const uint64_t until = drop_until.load();
+		return until && NowMs() < until;
+	}
+
 	bool Send(GcPacket type, const std::vector<uint8_t> &payload)
 	{
 		std::vector<uint8_t> out;
 		uint64_t counter;
+		Key key;
+		uint32_t id;
 		{
 			std::lock_guard<std::mutex> lock(mutex);
 			counter = ++send_counter;
+			key = send_key;
+			id = conn_id;
 		}
-		if(!SealPacket(keys.guest_to_host, static_cast<PacketType>(type), welcome.conn_id, counter, payload.data(),
-				payload.size(), out))
+		if(!SealPacket(key, static_cast<PacketType>(type), id, counter, payload.data(), payload.size(), out))
 			return false;
+		if(Dropped())
+			return true;
 		return socket.SendTo(out.data(), out.size(), config.address);
+	}
+
+	/** The session's keys from a Welcome: the first one, or the one that takes the session back. */
+	void Adopt(const GcWelcome &w, const HandshakeNonce &app_nonce)
+	{
+		const SessionKeys k = DeriveGcSessionKeys(config.pair_key, app_nonce, w.gc_nonce);
+		std::lock_guard<std::mutex> lock(mutex);
+		welcome = w;
+		keys = k;
+		send_key = k.guest_to_host;
+		conn_id = w.conn_id;
+		send_counter = 0;
+		shared = config.hello.features & w.status.features;
+	}
+
+	/** The rate and the loss, to a game computer that takes them (kGcFeatureRate, kGcFeatureParity). */
+	void SendRate(uint16_t loss_permille)
+	{
+		const uint32_t both = shared.load();
+		if(!(both & (kGcFeatureRate | kGcFeatureParity)))
+			return;
+		GcRate r;
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			r.kbps = (both & kGcFeatureRate) ? rate.TargetKbps() : 0;
+			rate_dirty = false;
+		}
+		r.loss_permille = loss_permille;
+		r.rtt_ms = static_cast<uint16_t>(std::min<uint32_t>(rtt_ms.load(), 0xffff));
+		std::vector<uint8_t> payload;
+		ByteWriter w(payload);
+		WriteGcRate(w, r);
+		Send(GcPacket::Rate, payload);
 	}
 
 	void SendPads()
@@ -80,6 +135,7 @@ GameComputerClient::GameComputerClient(const GameComputerClientConfig &config) :
 {
 	d->config = config;
 	d->assembler = FrameAssembler(config.assembler);
+	d->rate = GcRateControl(config.rate);
 }
 
 GameComputerClient::~GameComputerClient()
@@ -158,8 +214,7 @@ bool GameComputerClient::Connect(std::string *error, GcRejectReason *reject, std
 			GcWelcome welcome;
 			if(!ReadGcWelcome(r, welcome) || welcome.app_nonce != hello.nonce)
 				continue;
-			d->welcome = welcome;
-			d->keys = DeriveGcSessionKeys(d->config.pair_key, hello.nonce, welcome.gc_nonce);
+			d->Adopt(welcome, hello.nonce);
 			d->connected = true;
 			return true;
 		}
@@ -291,6 +346,38 @@ uint32_t GameComputerClient::RttMs() const
 	return d->rtt_ms;
 }
 
+GcLinkStats GameComputerClient::LinkStats() const
+{
+	std::lock_guard<std::mutex> lock(d->mutex);
+	GcLinkStats s = d->link;
+	s.rtt_ms = d->rtt_ms;
+	s.frames_dropped = d->video_stats.frames_dropped;
+	s.parity_recovered = d->video_stats.parity_recovered;
+	s.nacked = d->video_stats.nack_fragments;
+	s.target_kbps = (d->shared & kGcFeatureRate) ? d->rate.TargetKbps() : d->config.hello.kbps;
+	s.queue_delay_ms = d->rate.QueueDelayMs();
+	return s;
+}
+
+void GameComputerClient::SetMaxKbps(uint32_t kbps)
+{
+	std::lock_guard<std::mutex> lock(d->mutex);
+	const uint32_t before = d->rate.TargetKbps();
+	d->rate.SetMaxKbps(kbps);
+	if(d->rate.TargetKbps() != before)
+		d->rate_dirty = true;
+}
+
+uint32_t GameComputerClient::SharedFeatures() const
+{
+	return d->shared;
+}
+
+void GameComputerClient::SimulateDrop(uint32_t ms)
+{
+	d->drop_until = NowMs() + ms;
+}
+
 FrameAssembler::Stats GameComputerClient::VideoStats() const
 {
 	std::lock_guard<std::mutex> lock(d->mutex);
@@ -304,23 +391,95 @@ void GameComputerClient::Private::Run()
 	uint64_t last_pads = 0, last_ping = 0, last_keyframe = 0;
 	std::vector<uint8_t> payload;
 	std::vector<NackEntry> nacks;
+	// The link's numbers: this second's, and since the last decision on the rate
+	uint64_t second_started = NowMs(), rate_started = NowMs();
+	uint64_t second_bytes = 0, rate_bytes = 0;
+	uint32_t second_frames = 0;
+	uint64_t dropped_before = 0;
+	// Coming back after a drop (kGcFeatureResume): its Hello again, with take_over
+	bool reconnecting = false;
+	uint64_t reconnect_started = 0, last_hello = 0;
+	HandshakeNonce resume_nonce{};
+	std::vector<uint8_t> resume_packet;
+	const Key welcome_key = DeriveGcWelcomeKey(config.pair_key);
+	auto end = [&](GcEnd how, GcByeReason bye, const std::string &text) {
+		running = false;
+		connected = false;
+		if(callbacks.on_end)
+			callbacks.on_end(how, bye, text);
+	};
+	auto hand_out = [&](uint64_t now_ms) {
+		AssembledFrame frame;
+		while(assembler.PopReady(frame))
+		{
+			second_frames++;
+			if(!frame.recovered)
+			{
+				std::lock_guard<std::mutex> lock(mutex);
+				rate.OnFrame(frame.capture_ms, now_ms);
+			}
+			if(callbacks.on_video)
+				callbacks.on_video(frame);
+		}
+		std::lock_guard<std::mutex> lock(mutex);
+		video_stats = assembler.GetStats();
+	};
 	while(running)
 	{
 		const uint64_t now = NowMs();
-		if(ElapsedMs(now, last_heard) > config.timeout_ms)
+		const bool resume = (shared.load() & kGcFeatureResume) != 0;
+		if(!reconnecting && resume && ElapsedMs(now, last_heard) > config.reconnect_after_ms)
 		{
-			running = false;
-			connected = false;
-			if(callbacks.on_end)
-				callbacks.on_end(GcEnd::Timeout, GcByeReason::Quit, std::string());
+			// It went quiet: asked again, with the same picture, to take its own session back
+			GcHello h = config.hello;
+			RandomBytes(h.nonce.data(), h.nonce.size());
+			h.take_over = true;
+			{
+				std::lock_guard<std::mutex> lock(mutex);
+				// If it has started afresh meanwhile, at the rate of now
+				if(shared.load() & kGcFeatureRate)
+					h.kbps = rate.TargetKbps();
+				link.reconnecting = true;
+				link.reconnects++;
+			}
+			std::vector<uint8_t> hello_payload;
+			ByteWriter w(hello_payload);
+			WriteGcHello(w, h);
+			resume_packet.clear();
+			SealGcHandshake(GcPacket::Hello, config.app_id, DeriveGcHelloKey(config.pair_key), hello_payload, resume_packet);
+			resume_nonce = h.nonce;
+			reconnecting = true;
+			reconnect_started = now;
+			last_hello = 0;
+			if(callbacks.on_reconnecting)
+				callbacks.on_reconnecting(true);
+		}
+		else if(!reconnecting && !resume && ElapsedMs(now, last_heard) > config.timeout_ms)
+		{
+			end(GcEnd::Timeout, GcByeReason::Quit, std::string());
 			return;
 		}
-		bool send_pads = false, keyframe = false;
+		if(reconnecting)
+		{
+			if(ElapsedMs(now, reconnect_started) > config.reconnect_ms)
+			{
+				end(GcEnd::Timeout, GcByeReason::Quit, std::string());
+				return;
+			}
+			if(last_hello == 0 || ElapsedMs(now, last_hello) >= config.reconnect_interval_ms)
+			{
+				if(!Dropped() && !resume_packet.empty())
+					socket.SendTo(resume_packet.data(), resume_packet.size(), config.address);
+				last_hello = now;
+			}
+		}
+		bool send_pads = false, keyframe = false, rate_now = false;
 		{
 			std::lock_guard<std::mutex> lock(mutex);
 			send_pads = pads_dirty || ElapsedMs(now, last_pads) >= kPadsRefreshMs;
 			keyframe = keyframe_wanted;
 			keyframe_wanted = false;
+			rate_now = rate_dirty;
 		}
 		if(send_pads)
 		{
@@ -334,6 +493,41 @@ void GameComputerClient::Private::Run()
 			w.U64(now);
 			Send(GcPacket::Ping, ping);
 			last_ping = now;
+		}
+		// The bit rate and the loss (kGcFeatureRate, kGcFeatureParity), about twice a second
+		const uint64_t rate_span = ElapsedMs(now, rate_started);
+		if(rate_now || rate_span >= config.rate.interval_ms)
+		{
+			if(rate_span >= config.rate.interval_ms)
+			{
+				const FrameAssembler::Stats &vs = assembler.GetStats();
+				GcRateControl::Sample sample;
+				sample.loss_permille = assembler.LossPermille();
+				sample.received_kbps = static_cast<uint32_t>(rate_bytes * 8 / std::max<uint64_t>(1, rate_span));
+				sample.frames_dropped = static_cast<uint32_t>(vs.frames_dropped - dropped_before);
+				dropped_before = vs.frames_dropped;
+				// Not while it comes back: nothing arrives then, which says nothing about the bit rate
+				if(!reconnecting)
+				{
+					std::lock_guard<std::mutex> lock(mutex);
+					rate.Tick(now, sample);
+				}
+				rate_bytes = 0;
+				rate_started = now;
+			}
+			if(!reconnecting)
+				SendRate(assembler.LossPermille());
+		}
+		if(ElapsedMs(now, second_started) >= kLinkSecondMs)
+		{
+			const uint64_t span = ElapsedMs(now, second_started);
+			std::lock_guard<std::mutex> lock(mutex);
+			link.received_kbps = static_cast<uint32_t>(second_bytes * 8 / span);
+			link.fps = static_cast<uint16_t>(std::min<uint64_t>((second_frames * 1000ull + span / 2) / span, 0xffff));
+			link.loss_permille = assembler.LossPermille();
+			second_bytes = 0;
+			second_frames = 0;
+			second_started = now;
 		}
 		// The assembler's own wishes: parts to send again, a key frame after a loss
 		bool need_key = false;
@@ -360,16 +554,77 @@ void GameComputerClient::Private::Run()
 
 		Address from;
 		const int n = socket.RecvFrom(buf.data(), buf.size(), from, 5);
-		if(n <= 0 || !from.SameEndpoint(config.address))
+		if(n <= 0 || !from.SameEndpoint(config.address) || Dropped())
 			continue;
+		const GcPacket type = static_cast<GcPacket>(buf[0]);
+		if(reconnecting && (type == GcPacket::Welcome || type == GcPacket::Waiting || type == GcPacket::Reject))
+		{
+			// The answer to its Hello: the session back, the game computer still starting, or no
+			if(type == GcPacket::Reject && n >= 2 && buf[1] == kGameComputerVersion)
+			{
+				// In the clear: not paired (any more), or another version
+				ByteReader r(buf.data() + 2, static_cast<size_t>(n) - 2);
+				GameComputerId id{};
+				r.Bytes(id.data(), id.size());
+				const auto reason = static_cast<GcRejectReason>(r.U8());
+				if(r.ok() && id == config.app_id && reason == GcRejectReason::NotPaired)
+				{
+					end(GcEnd::Bye, GcByeReason::Unpaired, std::string());
+					return;
+				}
+			}
+			std::vector<uint8_t> plain;
+			if(!OpenPacket(welcome_key, buf.data(), static_cast<size_t>(n), plain))
+				continue;
+			ByteReader r(plain.data(), plain.size());
+			if(type == GcPacket::Welcome)
+			{
+				GcWelcome w;
+				if(!ReadGcWelcome(r, w) || w.app_nonce != resume_nonce)
+					continue;
+				Adopt(w, resume_nonce);
+				replay = ReplayWindow();
+				// It starts again at a key frame
+				assembler.Reset();
+				reconnecting = false;
+				last_heard = NowMs();
+				{
+					std::lock_guard<std::mutex> lock(mutex);
+					link.reconnecting = false;
+					video_stats = assembler.GetStats();
+				}
+				Send(GcPacket::KeyframeRequest, std::vector<uint8_t>());
+				last_keyframe = last_heard;
+				SendRate(0);
+				if(callbacks.on_status)
+					callbacks.on_status(w.status);
+				if(callbacks.on_reconnecting)
+					callbacks.on_reconnecting(false);
+				continue;
+			}
+			HandshakeNonce echo{};
+			if(r.U8() != kGameComputerVersion || !r.Bytes(echo.data(), echo.size()) || echo != resume_nonce)
+				continue;
+			if(type == GcPacket::Reject)
+			{
+				const auto reason = static_cast<GcRejectReason>(r.U8());
+				const std::string text = r.Str16();
+				end(GcEnd::Bye, reason == GcRejectReason::Busy ? GcByeReason::TakenOver : GcByeReason::SharingEnded, text);
+				return;
+			}
+			// Waiting: it started the session afresh (it was restarted meanwhile); the Welcome follows
+			continue;
+		}
 		PacketHeader header;
 		if(!ParseHeader(buf.data(), static_cast<size_t>(n), header) || header.conn_id != welcome.conn_id)
 			continue;
 		if(!OpenPacket(keys.host_to_guest, buf.data(), static_cast<size_t>(n), payload) || !replay.Accept(header.counter))
 			continue;
 		last_heard = NowMs();
+		second_bytes += static_cast<uint64_t>(n);
+		rate_bytes += static_cast<uint64_t>(n);
 		ByteReader r(payload.data(), payload.size());
-		switch(static_cast<GcPacket>(buf[0]))
+		switch(type)
 		{
 			case GcPacket::Video:
 			{
@@ -377,14 +632,19 @@ void GameComputerClient::Private::Run()
 				if(!ReadVideoFragmentHeader(r, h))
 					break;
 				assembler.OnFragment(h, r.cursor(), r.remaining(), last_heard);
-				AssembledFrame frame;
-				while(assembler.PopReady(frame))
-				{
-					if(callbacks.on_video)
-						callbacks.on_video(frame);
-				}
-				std::lock_guard<std::mutex> lock(mutex);
-				video_stats = assembler.GetStats();
+				hand_out(last_heard);
+				break;
+			}
+			case GcPacket::Parity:
+			{
+				// From 0.9.10 (kGcFeatureParity): a lost fragment made again without asking
+				VideoFragmentHeader h;
+				if(!ReadVideoFragmentHeader(r, h))
+					break;
+				const uint16_t groups = r.U16();
+				if(!r.ok() || !assembler.OnParity(h, groups, r.cursor(), r.remaining(), last_heard))
+					break;
+				hand_out(last_heard);
 				break;
 			}
 			case GcPacket::Audio:
@@ -397,8 +657,22 @@ void GameComputerClient::Private::Run()
 			case GcPacket::Status:
 			{
 				GcStatus s;
-				if(ReadGcStatus(r, s) && callbacks.on_status)
+				if(!ReadGcStatus(r, s))
+					break;
+				shared = config.hello.features & s.features;
+				if(callbacks.on_status)
 					callbacks.on_status(s);
+				break;
+			}
+			case GcPacket::Stats:
+			{
+				// From 0.9.10 (kGcFeatureStats): what its encoder and its sending see
+				GcStats st;
+				if(!ReadGcStats(r, st))
+					break;
+				std::lock_guard<std::mutex> lock(mutex);
+				link.gc = st;
+				link.have_gc = true;
 				break;
 			}
 			case GcPacket::Pong:
@@ -416,11 +690,8 @@ void GameComputerClient::Private::Run()
 			{
 				const auto reason = static_cast<GcByeReason>(r.U8());
 				const std::string text = r.Str16();
-				running = false;
 				// It has ended it: no Bye owed
-				connected = false;
-				if(callbacks.on_end)
-					callbacks.on_end(GcEnd::Bye, reason, text);
+				end(GcEnd::Bye, reason, text);
 				return;
 			}
 			default:

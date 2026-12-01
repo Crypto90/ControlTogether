@@ -460,6 +460,12 @@ enum GcSwitching : uint8_t
 	kGcSwitchingWaitsForChoice = 3,
 	/** Switching, the mode it goes to not known yet. */
 	kGcSwitchingModes = 4,
+	/**
+	 * Never sent by a game computer (0.9.10): the app's own while it comes back after a drop
+	 * (kGcFeatureResume), told to its guests in the room's StreamInfo::gc_switching. Guests before it
+	 * show their screen for switching modes meanwhile.
+	 */
+	kGcSwitchingReconnecting = 5,
 };
 
 void WriteGcStatus(ByteWriter &w, const GcStatus &s);
@@ -481,6 +487,160 @@ struct GcWelcome
 
 void WriteGcWelcome(ByteWriter &w, const GcWelcome &p);
 bool ReadGcWelcome(ByteReader &r, GcWelcome &p);
+
+/** A game computer's bit rate in kbit/s: what GcRate may ask for, and the app's own settings for it. */
+constexpr uint32_t kGcMinKbps = 1000;
+constexpr uint32_t kGcMaxKbps = 100000;
+/** A bit rate an app asks for, within kGcMinKbps..kGcMaxKbps; 0 stays 0 (leave it as it is). */
+uint32_t ClampGcKbps(uint32_t kbps);
+
+/**
+ * How long a game computer keeps a session whose app went quiet, for it to come back with a Hello
+ * of its own (kGcFeatureResume): the controllers stay plugged in meanwhile. A little longer than
+ * the app tries (kGcReconnectMs), counted from when it notices.
+ */
+constexpr uint32_t kGcResumeGraceMs = 65000;
+/** How long the app tries to come back after a drop (kGcFeatureResume). */
+constexpr uint32_t kGcReconnectMs = 60000;
+
+/**
+ * GcPacket::Rate (app -> gc, from 0.9.10), about twice a second to a game computer with kGcFeatureRate
+ * or kGcFeatureParity: u32 the bit rate from now on (kbit/s, 0: leave the encoder as it is), u16 how
+ * much of the picture got lost on the way lately (per thousand, before anything was sent again or
+ * made from parity: FrameAssembler::LossPermille), u16 the round trip (ms). Later versions may add
+ * to the end. The kbit/s count only with kGcFeatureRate on both sides, the loss is for the parity.
+ */
+struct GcRate
+{
+	uint32_t kbps = 0;
+	uint16_t loss_permille = 0;
+	uint16_t rtt_ms = 0;
+};
+
+void WriteGcRate(ByteWriter &w, const GcRate &rate);
+bool ReadGcRate(ByteReader &r, GcRate &rate);
+
+/**
+ * GcPacket::Stats (gc -> app, from 0.9.10, kGcFeatureStats on both sides): what the encoder and the
+ * sender see, once a second with the status. u32 target_kbps, u32 sent_kbps, u16 fps, u32 encode_us,
+ * u32 frames, u32 resent, u8 parity_group; later versions may add to the end.
+ */
+struct GcStats
+{
+	/** The encoder's bit rate now (kbit/s). */
+	uint32_t target_kbps = 0;
+	/** What went out in the last second: the picture, its parity and what was sent again (kbit/s). */
+	uint32_t sent_kbps = 0;
+	/** Pictures sent in the last second. */
+	uint16_t fps = 0;
+	/** A picture's time in the encoder, on average lately (microseconds; 0: not known). */
+	uint32_t encode_us = 0;
+	/** Pictures sent since the session began. */
+	uint32_t frames = 0;
+	/** Fragments sent again since the session began. */
+	uint32_t resent = 0;
+	/** One parity packet for so many of a picture's fragments now; 0: none. */
+	uint8_t parity_group = 0;
+};
+
+void WriteGcStats(ByteWriter &w, const GcStats &stats);
+bool ReadGcStats(ByteReader &r, GcStats &stats);
+
+/**
+ * The bit rate the app asks its game computer for (kGcFeatureRate), from what it sees of the
+ * picture on the way, in the manner of WebRTC's congestion control: it goes down at once when too
+ * much gets lost before repairs, frames have to be given up, or the delay grows (a queue fills
+ * somewhere before anything is lost); it grows slowly once the link has been clean for a while,
+ * quickly far below where it went wrong last and carefully near it, and never past what the encoder
+ * actually sends by more than half (a still picture tells nothing about the link). Fixed (not
+ * adaptive): the chosen rate, only ever lowered by SetMaxKbps().
+ *
+ * Nothing here knows the time by itself: every call takes the app's clock, so that the tests can
+ * play minutes in an instant.
+ */
+class GcRateControl
+{
+	public:
+		struct Config
+		{
+			/** Adapts between min_kbps and max_kbps; else stays at max_kbps (the user's own rate). */
+			bool adaptive = false;
+			uint32_t min_kbps = 3000;
+			uint32_t max_kbps = 15000;
+			/** Where it starts (within min..max; 0: max). */
+			uint32_t start_kbps = 0;
+			/** How often it decides. */
+			uint32_t interval_ms = 500;
+			/** Lost on the way before repairs (per thousand): this much is too much, below clean_loss it may grow. */
+			uint16_t overuse_loss_permille = 60;
+			uint16_t clean_loss_permille = 20;
+			/** Delay (ms) beyond the lowest of the last delay_window_ms: this much is a queue filling up. */
+			uint32_t overuse_delay_ms = 40;
+			uint32_t clean_delay_ms = 15;
+			uint32_t delay_window_ms = 10000;
+			/** After it went down, it does not grow for this long, and goes down again at most this often. */
+			uint32_t hold_ms = 3000;
+			uint32_t down_interval_ms = 1000;
+			/** Down to this share (more when much is lost: 1 - loss / 2 at most). */
+			double decrease = 0.85;
+			/** Up by this share a second: far below where it went wrong last, and near it. */
+			double fast_increase = 0.08;
+			double slow_increase = 0.02;
+		};
+
+		/** What the app saw of the picture since the last Tick(). */
+		struct Sample
+		{
+			/** Lost on the way before repairs, per thousand (FrameAssembler::LossPermille). */
+			uint16_t loss_permille = 0;
+			/** What arrived (kbit/s). */
+			uint32_t received_kbps = 0;
+			/** Frames that had to be given up. */
+			uint32_t frames_dropped = 0;
+		};
+
+		GcRateControl();
+		explicit GcRateControl(const Config &config);
+
+		/**
+		 * A whole frame arrived at `arrival_ms` (the app's clock) that left the game computer at
+		 * `capture_ms` (its own, AssembledFrame::capture_ms): for the delay. Frames that had to be
+		 * repaired are left out (their delay is the repair's).
+		 */
+		void OnFrame(uint32_t capture_ms, uint64_t arrival_ms);
+		/** Call regularly; true when the rate changed (then send it). */
+		bool Tick(uint64_t now_ms, const Sample &sample);
+		/** At most this from now on (a relay, guests); 0: the configured max again. Lowered at once. */
+		void SetMaxKbps(uint32_t kbps);
+
+		uint32_t TargetKbps() const { return target_kbps; }
+		uint32_t MaxKbps() const;
+		/** The delay beyond the lowest lately (ms): a queue on the way. */
+		uint32_t QueueDelayMs() const { return queue_delay_ms; }
+		uint32_t Decreases() const { return decreases; }
+
+	private:
+		Config config;
+		uint32_t target_kbps = 0;
+		uint32_t cap_kbps = 0;
+		uint64_t last_tick_ms = 0;
+		bool ticked = false;
+		uint64_t hold_until_ms = 0;
+		uint64_t next_down_ms = 0;
+		/** Where it went wrong last (kbit/s), 0: never. */
+		uint32_t last_overuse_kbps = 0;
+		uint32_t decreases = 0;
+		// The delay: the lowest one-way difference of each second, and of the frames since the last tick
+		struct Lowest
+		{
+			uint64_t second = 0;
+			uint32_t diff = 0;
+		};
+		std::vector<Lowest> lowest;
+		bool tick_have = false;
+		uint32_t tick_lowest = 0;
+		uint32_t queue_delay_ms = 0;
+};
 
 /**
  * The datagram that carries a Hello or a TargetsAsk: type, version, the app's id in the clear,
@@ -540,6 +700,12 @@ struct GameComputerServerConfig
 	 * network thread.
 	 */
 	std::function<void(const KeyMouseState &state, int wheel_y, int wheel_x, bool gone)> on_desktop;
+	/**
+	 * The app asks for another bit rate (kGcFeatureRate), within kGcMinKbps..kGcMaxKbps: the encoder
+	 * takes it from now on. Only when it changed. On the network thread. Without it, the game
+	 * computer does not say kGcFeatureRate.
+	 */
+	std::function<void(uint32_t kbps)> on_rate;
 	/** The session ended (the app left, went quiet, or another took over). */
 	std::function<void(const std::string &why)> on_session_end;
 	/**
@@ -550,6 +716,18 @@ struct GameComputerServerConfig
 	std::function<void(const std::string &line)> on_log;
 	/** The app counts as gone after this long without a packet. */
 	uint32_t app_timeout_ms = 6000;
+	/**
+	 * An app that can come back (kGcFeatureResume on both sides) is waited for this long once it went
+	 * quiet: the session stays, the controllers stay plugged in (with nothing pressed), the picture
+	 * waits; its Hello with take_over and the same picture takes the session back.
+	 */
+	uint32_t resume_grace_ms = kGcResumeGraceMs;
+	/**
+	 * What this library does for it of the GcFeature bits (said in every GcStatus, together with
+	 * what the status itself says): coming back, parity, its stats, and the rate where on_rate is
+	 * set. The tests leave bits out to play an older game computer.
+	 */
+	uint32_t features = kGcFeatureResume | kGcFeatureParity | kGcFeatureRate | kGcFeatureStats;
 	/** Simulated loss of what it sends, for the tests. */
 	double simulated_loss = 0.0;
 };
@@ -598,6 +776,11 @@ class GameComputerServer
 		void SetWaitingFor(uint8_t switching);
 		/** A paired app was removed: if it is the one playing, its session ends. */
 		void Unpaired(const GameComputerId &app);
+		/**
+		 * What the encoder does now, for the app's Stats (kGcFeatureStats): its bit rate (kbit/s) and a
+		 * picture's time in it (microseconds, 0: not known). From any thread.
+		 */
+		void SetEncoderStats(uint32_t target_kbps, uint32_t encode_us);
 
 		struct Stats
 		{
@@ -607,6 +790,16 @@ class GameComputerServer
 			uint64_t audio_frames = 0;
 			uint64_t keyframe_requests = 0;
 			uint64_t pads_packets = 0;
+			/** Parity packets sent (kGcFeatureParity), and the group they are for now (0: none). */
+			uint64_t parity_packets = 0;
+			uint32_t parity_group = 0;
+			/** The bit rate the app asked for last (kGcFeatureRate; 0: none). */
+			uint32_t rate_kbps = 0;
+			/** Stats packets sent (kGcFeatureStats). */
+			uint64_t stats_packets = 0;
+			/** Times the app went quiet and the session waited for it, and times it came back. */
+			uint64_t suspended = 0;
+			uint64_t resumed = 0;
 		};
 		Stats GetStats() const;
 
@@ -718,6 +911,20 @@ struct GameComputerClientConfig
 	uint32_t first_answer_timeout_ms = 4000;
 	uint32_t timeout_ms = 6000;
 	FrameAssembler::Config assembler;
+	/**
+	 * Coming back after a drop, where both sides can (kGcFeatureResume in hello.features and in the
+	 * game computer's status): after reconnect_after_ms without a packet it asks again with its Hello
+	 * (take_over, the same picture) every reconnect_interval_ms, for up to reconnect_ms; only then
+	 * the session ends (GcEnd::Timeout). With an older game computer timeout_ms ends it, as before.
+	 */
+	uint32_t reconnect_after_ms = 3000;
+	uint32_t reconnect_interval_ms = 1500;
+	uint32_t reconnect_ms = kGcReconnectMs;
+	/**
+	 * The bit rate it asks for (kGcFeatureRate on both sides): adaptive between min and max, or the
+	 * user's own (max). hello.kbps is where it starts.
+	 */
+	GcRateControl::Config rate;
 };
 
 enum class GcEnd
@@ -737,6 +944,35 @@ struct GameComputerClientCallbacks
 	/** The picture's size changed, the game, the controllers, the motors. */
 	std::function<void(const GcStatus &status)> on_status;
 	std::function<void(GcEnd end, GcByeReason bye, const std::string &text)> on_end;
+	/**
+	 * The link dropped and it tries to come back (true), or it is back (false; on_status follows with
+	 * what the game computer says now). kGcFeatureResume on both sides only.
+	 */
+	std::function<void(bool reconnecting)> on_reconnecting;
+};
+
+/** What the app sees of the link to its game computer (GameComputerClient::LinkStats()). */
+struct GcLinkStats
+{
+	uint32_t rtt_ms = 0;
+	/** All that arrived of the picture in the last second (kbit/s). */
+	uint32_t received_kbps = 0;
+	/** Lost on the way before repairs, per thousand (FrameAssembler::LossPermille). */
+	uint16_t loss_permille = 0;
+	/** Whole pictures handed out in the last second. */
+	uint16_t fps = 0;
+	/** Frames given up on, fragments made from parity, fragments asked for again: since the start. */
+	uint64_t frames_dropped = 0;
+	uint64_t parity_recovered = 0;
+	uint64_t nacked = 0;
+	/** What it asks the game computer for (kbit/s; 0: the game computer's own choice). */
+	uint32_t target_kbps = 0;
+	uint32_t queue_delay_ms = 0;
+	bool reconnecting = false;
+	uint32_t reconnects = 0;
+	/** The game computer's own Stats (kGcFeatureStats), once one came. */
+	bool have_gc = false;
+	GcStats gc;
 };
 
 class GameComputerClient
@@ -773,6 +1009,14 @@ class GameComputerClient
 		void SetDesktop(const KeyMouseState &state, bool gone);
 		uint32_t RttMs() const;
 		FrameAssembler::Stats VideoStats() const;
+		/** The bit rate, loss, round trip and frame rate as they are now, and the game computer's Stats. */
+		GcLinkStats LinkStats() const;
+		/** At most this bit rate from now on (a relay or guests); 0: the user's own again. */
+		void SetMaxKbps(uint32_t kbps);
+		/** The GcFeature bits both sides have (from the Welcome and each status). */
+		uint32_t SharedFeatures() const;
+		/** For the tests: nothing goes out and nothing that comes is taken for this long, as on a link that drops. */
+		void SimulateDrop(uint32_t ms);
 
 	private:
 		struct Private;

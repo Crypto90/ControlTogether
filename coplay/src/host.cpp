@@ -30,26 +30,6 @@ static const uint16_t kLossyPermille = 30;
 /** How long the host remembers what it sent again, to know when it is asked for the same again. */
 static const uint64_t kResentMemoryMs = 5000;
 
-/**
- * One parity packet for every so many fragments of a frame, for a guest that loses `permille` of
- * the picture on the way; 0: none. One parity makes one lost fragment of its group again at once,
- * which saves a round trip of asking, and every frame after it waits for that too: a frame of 1080p
- * at 15 Mbit/s is about 28 fragments, so the groups have to be small for most frames to come
- * through whole. It costs 1/group more upload for that guest only. On from 0.5 %, off again only
- * below 0.3 %, so that it does not flap.
- */
-static uint32_t ParityGroupFor(uint16_t permille, uint32_t current)
-{
-	if(permille < 3 || (permille < 5 && current == 0))
-		return 0;
-	if(permille < 15)
-		return 8;
-	if(permille < 30)
-		return 5;
-	if(permille < 60)
-		return 4;
-	return 3;
-}
 /** Live inputs go out at most this often, and at least every kInputsRefreshMs. */
 static const uint32_t kInputsMinIntervalMs = 16;
 static const uint32_t kInputsRefreshMs = 500;
@@ -1080,7 +1060,7 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 				if(r.ok() && loss <= 1000)
 				{
 					g.loss_permille = loss;
-					g.parity_group = g.video_parity && !g.web_peer ? ParityGroupFor(loss, g.parity_group) : 0;
+					g.parity_group = g.video_parity && !g.web_peer ? VideoParityGroupFor(loss, g.parity_group) : 0;
 				}
 			}
 			if(twitch != g.twitch)

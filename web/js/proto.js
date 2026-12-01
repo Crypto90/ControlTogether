@@ -139,9 +139,12 @@ export function modeSwitchFrame(mode) {
  * A game computer's modes in the stream info's last three flag bits (from 0.9.7, as
  * coplay/src/protocol.cpp GcModeBits): which way it switches (1 to the desktop, 2 to Game Mode,
  * 3 its desktop asks on its own screen what to share), and where the host lets guests switch it,
- * the mode it is in (1 Game Mode, 2 Desktop Mode).
+ * the mode it is in (1 Game Mode, 2 Desktop Mode). From 0.9.10, 7: the host's app comes back to
+ * its game computer after a drop (gcSwitching 5, GC_RECONNECTING).
  */
-const GC_SWITCHING = [0, 1, 2, 3, 0, 0, 3, 0];
+const GC_SWITCHING = [0, 1, 2, 3, 0, 0, 3, 5];
+/** gcSwitching while the host's app comes back to its game computer after a drop (kGcSwitchingReconnecting). */
+export const GC_RECONNECTING = 5;
 const GC_MODE = [0, 0, 0, 0, 1, 2, 2, 0];
 
 /** The stream info's flags byte → {gcSwitching, gcMode}. */
