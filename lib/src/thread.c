@@ -13,7 +13,15 @@
 #include <switch.h>
 #endif
 
-#if defined(__ANDROID__)
+// Without pthread_clockjoin_np (Android's Bionic, and musl, which the static Linux build of
+// controltogether-pad uses), a timed join waits for a helper thread that joins
+#if !defined(_WIN32) && !defined(__APPLE__) && !defined(__SWITCH__) && (defined(__ANDROID__) || !defined(__GLIBC__))
+#define CHIAKI_THREAD_TIMEDJOIN_HELPER 1
+#else
+#define CHIAKI_THREAD_TIMEDJOIN_HELPER 0
+#endif
+
+#if CHIAKI_THREAD_TIMEDJOIN_HELPER
 struct chiaki_timedjoin_ctx
 {
 	pthread_t target;
@@ -309,8 +317,8 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_thread_timedjoin(ChiakiThread *thread, void
 		return CHIAKI_ERR_THREAD;
 	if(retval)
 		*retval = thread->ret;
-#elif defined(__ANDROID__)
-	// Android Bionic lacks pthread_clockjoin_np/pthread_timedjoin_np.
+#elif CHIAKI_THREAD_TIMEDJOIN_HELPER
+	// Android Bionic lacks pthread_clockjoin_np/pthread_timedjoin_np, musl the first.
 	// Use a helper thread + condvar to implement timed join portably.
 	struct chiaki_timedjoin_ctx *ctx = calloc(1, sizeof(*ctx));
 	if(!ctx)
