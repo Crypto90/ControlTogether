@@ -11,6 +11,7 @@
 #include "pcinput.h"
 #include "virtualpads.h"
 #include "shareframe.h"
+#include "friends.h"
 
 #include <coplay/host.h>
 #include <chiaki/time.h>
@@ -385,11 +386,45 @@ void StreamSession::coplaySetKeyMouse(int slot, bool allowed)
 	CoPlayUpdatePlayers();
 }
 
+/** A guest's friends fingerprint as the friends list writes it (base64url); empty until it proved who it is. */
+static QString FriendFp(const coplay::GuestInfo &g)
+{
+	return g.friend_proven ? QString::fromStdString(coplay::Base64UrlEncode(g.friend_fp.data(), g.friend_fp.size())) : QString();
+}
+
 void StreamSession::coplaySetDesktop(int slot, bool allowed)
+{
+	// The host's own choice for this player: taken back, Friends may control this computer does not
+	// give it again this session; given, it is the host's, and stays when that switch goes off
+	coplay::Host *host = IsCoPlayHosting() ? CoPlayHost() : nullptr;
+	if(!host)
+		return;
+	QString fp;
+	for(const coplay::GuestInfo &g : host->Guests())
+	{
+		if(g.slot == slot)
+			fp = FriendFp(g);
+	}
+	if(!fp.isEmpty())
+	{
+		desktop_by_friends.remove(fp);
+		if(allowed)
+			desktop_kept_from.remove(fp);
+		else
+			desktop_kept_from.insert(fp);
+	}
+	if(allowed)
+		desktop_kept_from_slots.remove(slot);
+	else if(fp.isEmpty())
+		desktop_kept_from_slots.insert(slot);
+	CoPlayGiveDesktop(slot, allowed);
+}
+
+bool StreamSession::CoPlayGiveDesktop(int slot, bool allowed)
 {
 	coplay::Host *host = IsCoPlayHosting() ? CoPlayHost() : nullptr;
 	if(!host || slot < 1 || slot > 255 || (allowed && !GetCoPlayDesktopPossible()))
-		return;
+		return false;
 	// This computer: the way into it may not be open yet (mouse and keyboard for games are off).
 	// A game computer takes it in itself (GcDesktop): nothing here may open this computer's input
 	if(allowed && pc_source && !gc_remote && !pc_input)
@@ -403,7 +438,7 @@ void StreamSession::coplaySetDesktop(int slot, bool allowed)
 			CHIAKI_LOGW(GetChiakiLog(), "Remote desktop: cannot control this computer: %s", error.c_str());
 			emit CoPlayNotice(problem.isEmpty() ? tr("Your friend cannot control this computer: %1").arg(QString::fromStdString(error)) : problem);
 			PcInput::AskPermission();
-			return;
+			return false;
 		}
 		pc_input = std::move(input);
 	}
@@ -413,6 +448,7 @@ void StreamSession::coplaySetDesktop(int slot, bool allowed)
 	CHIAKI_LOGI(GetChiakiLog(), "Remote desktop: player %d %s", slot, allowed ? "may control this computer" : "may not control this computer any more");
 	CoPlayUpdatePlayers();
 	emit CoPlayChanged();
+	return true;
 }
 
 void StreamSession::coplayStopDesktop()
@@ -420,6 +456,14 @@ void StreamSession::coplayStopDesktop()
 	coplay::Host *host = IsCoPlayHosting() ? CoPlayHost() : nullptr;
 	if(!host)
 		return;
+	// Stop is for everybody: friends who join later do not get it by the switch either
+	if(desktop_for_friends)
+	{
+		desktop_for_friends = false;
+		host->SetFriendCheck(nullptr);
+		CHIAKI_LOGI(GetChiakiLog(), "Remote desktop: friends may not control this computer any more (Stop)");
+	}
+	desktop_by_friends.clear();
 	for(const coplay::GuestInfo &g : host->Guests())
 	{
 		if(g.desktop)
@@ -429,6 +473,93 @@ void StreamSession::coplayStopDesktop()
 	CHIAKI_LOGI(GetChiakiLog(), "Remote desktop: taken back from everybody");
 	CoPlayUpdatePlayers();
 	emit CoPlayChanged();
+}
+
+void StreamSession::SetFriends(FriendsClient *friends)
+{
+	friends_list = friends;
+	// Somebody became a friend, or is none any more (removed, blocked), while the switch is on
+	if(friends)
+		connect(friends, &FriendsClient::changed, this, [this] {
+			if(desktop_for_friends)
+				CoPlayApplyFriendsDesktop();
+		});
+}
+
+void StreamSession::coplaySetFriendsDesktop(bool on)
+{
+	coplay::Host *host = IsCoPlayHosting() ? CoPlayHost() : nullptr;
+	coplay::friends::Identity identity;
+	// Only where remote desktop is possible, and only with friends switched on: they prove who they are
+	if(!host || on == desktop_for_friends
+		|| (on && (!GetCoPlayDesktopPossible() || !friends_list || !friends_list->SessionIdentity(identity))))
+	{
+		emit CoPlayChanged(); // the switch shows what it is
+		return;
+	}
+	desktop_for_friends = on;
+	host->SetFriendCheck(on ? &identity : nullptr);
+	CHIAKI_LOGI(GetChiakiLog(), "Remote desktop: friends %s (this session)",
+		on ? "may control this computer" : "may not control this computer any more");
+	if(on)
+		CoPlayApplyFriendsDesktop(); // who proved it before, this session
+	else
+	{
+		// Off: from those it gave it to; whom the host let one by one keeps it
+		for(const coplay::GuestInfo &g : host->Guests())
+		{
+			if(g.desktop && desktop_by_friends.contains(FriendFp(g)))
+				CoPlayGiveDesktop(g.slot, false);
+		}
+		desktop_by_friends.clear();
+	}
+	emit CoPlayChanged();
+}
+
+void StreamSession::CoPlayApplyFriendsDesktop()
+{
+	coplay::Host *host = IsCoPlayHosting() ? CoPlayHost() : nullptr;
+	if(!host)
+		return;
+	const std::vector<coplay::GuestInfo> guests = host->Guests();
+	// Who the host took it back from before they proved who they are: only while they are here
+	QSet<int> present;
+	for(const coplay::GuestInfo &g : guests)
+		present.insert(g.slot);
+	desktop_kept_from_slots.intersect(present);
+	if(!desktop_for_friends)
+		return;
+	// Friends switched off on this computer meanwhile: nobody can be a friend any more
+	if(!friends_list || !friends_list->Enabled())
+	{
+		coplaySetFriendsDesktop(false);
+		return;
+	}
+	for(const coplay::GuestInfo &g : guests)
+	{
+		const QString fp = FriendFp(g);
+		if(fp.isEmpty())
+			continue;
+		// Taken back in the player's menu before it proved who it is: that holds for who it is
+		if(desktop_kept_from_slots.remove(g.slot))
+			desktop_kept_from.insert(fp);
+		const bool friend_now = friends_list->IsFriend(fp);
+		if(!g.desktop && friend_now && !desktop_kept_from.contains(fp))
+		{
+			if(!CoPlayGiveDesktop(g.slot, true))
+			{
+				// This computer's input does not open (the notice says why): every friend would only repeat it
+				coplaySetFriendsDesktop(false);
+				return;
+			}
+			desktop_by_friends.insert(fp);
+			// Under the name the room sees, and the one on the friends list, which only the friend can prove
+			CHIAKI_LOGI(GetChiakiLog(), "Remote desktop: %s, on your friends list as %s, may control this computer",
+				g.name.c_str(), qPrintable(friends_list->FriendName(fp)));
+		}
+		else if(g.desktop && !friend_now && desktop_by_friends.remove(fp))
+			CoPlayGiveDesktop(g.slot, false); // no friend any more: what the switch gave goes
+	}
 }
 
 bool StreamSession::GetCoPlayDesktopPossible() const

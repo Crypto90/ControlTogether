@@ -339,6 +339,59 @@ bool OpenBackup(const std::string &passphrase, const std::string &text, std::str
 /** "psrpt friends 1\n" op "\n" t "\n" and every other field, sorted: name "=" value "\n" */
 Bytes RequestMessage(const std::string &op, const std::string &t, const std::map<std::string, std::string> &fields);
 
+// ------------------------------------------------------------------ friends in a session
+
+/*
+ * A host asks each guest of a session whether it is one of its friends, and a friend proves it
+ * (docs/friends-protocol.md, "Friends in a session"; docs/remote-desktop.md). The ask names the
+ * host only to whoever knows its fingerprint already, and the host's signature in it is sealed
+ * under a key only they work out; a guest answers only a friend whose signature is good, and
+ * seals the answer to that friend's IKd, so that only the real host reads who answered. Both
+ * are bound to one connection: the host's challenge (new for each guest) and the nonce of the
+ * guest's Hello.
+ */
+constexpr uint8_t kFriendCheckVersion = 1;
+/** u8 version, challenge (16), tag (16), nonce (12), Seal(signature (64)) */
+constexpr size_t kFriendAskSize = 1 + 16 + 16 + 12 + 64 + 16;
+/** u8 version, challenge (16), EK.pub (65), nonce (12), Seal(IKs.pub, IKd.pub, signature) */
+constexpr size_t kFriendProofSize = 1 + 16 + 65 + 12 + 65 + 65 + 64 + 16;
+
+/** A friend as the guest knows it: its fingerprint and its identity's public keys (from its card). */
+struct KnownFriend
+{
+	Id16 fp{};
+	Pub iks{};
+	Pub ikd{};
+};
+
+/** tag = H("psrpt friend ask" || FP || challenge)[0..16]: whoever knows FP can tell that the ask is its. */
+Id16 FriendAskTag(const Id16 &host_fp, const Id16 &challenge);
+/** K = HKDF(challenge, FP, "psrpt friend ask key", 32): what the host's signature in an ask is sealed with. */
+Key32 FriendAskKey(const Id16 &host_fp, const Id16 &challenge);
+/** K = HKDF(challenge, DH(EK, host's IKd), "psrpt friend proof key", 32): what a proof is sealed with. */
+Key32 FriendProofKey(const Key32 &dh, const Id16 &challenge);
+/**
+ * The host's ask to one guest: challenge (Rand(16), the same in every ask on that connection) and
+ * hello_nonce (the guest_nonce of its Hello). The signature Sign(IKs, "psrpt friend ask signed" ||
+ * challenge || hello_nonce) travels sealed.
+ */
+bool MakeFriendAsk(const Identity &host, const Id16 &challenge, const Id16 &hello_nonce, Bytes &out,
+	const RandomSource &rnd = nullptr);
+/**
+ * A guest's answer to an ask. Only when the tag names one of `friends` and that friend's
+ * signature opens and is good: the proof (Sign(IKs, "psrpt friend proof" || challenge ||
+ * hello_nonce || host FP || own FP) with both public keys, sealed to the host's IKd with a new
+ * key pair EK) and, if asked, the host's fingerprint. Otherwise false, and nothing is sent.
+ */
+bool AnswerFriendAsk(const Identity &own, const std::vector<KnownFriend> &friends, const Id16 &hello_nonce, const Bytes &ask,
+	Bytes &proof, Id16 *host_fp = nullptr, const KeySource &keys = nullptr, const RandomSource &rnd = nullptr);
+/**
+ * The host's check of a proof that came for the challenge it sent this guest: the guest's
+ * fingerprint if it opens and its signature is good. Whether that one is a friend is the host's
+ * list's to say.
+ */
+bool CheckFriendProof(const Identity &host, const Id16 &challenge, const Id16 &hello_nonce, const Bytes &proof, Id16 &guest_fp);
+
 } // namespace friends
 } // namespace coplay
 

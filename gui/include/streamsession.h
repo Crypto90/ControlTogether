@@ -54,6 +54,8 @@
 #include <QThread>
 #include <QWaitCondition>
 #include <QAtomicInteger>
+#include <QPointer>
+#include <QSet>
 #if CHIAKI_GUI_ENABLE_SPEEX
 #include <QQueue>
 #include <speex/speex_echo.h>
@@ -63,6 +65,7 @@
 class QKeyEvent;
 class Settings;
 class KeyMouse;
+class FriendsClient;
 
 class PcCapture;
 class PcInput;
@@ -437,6 +440,11 @@ class StreamSession : public QObject
 	Q_PROPERTY(bool coplayDesktopAllowed READ GetCoPlayDesktopAllowed NOTIFY CoPlayChanged)
 	/** As a guest: we control the host's computer right now (the pointer is free over the picture). */
 	Q_PROPERTY(bool coplayDesktopOn READ GetCoPlayDesktopOn WRITE coplaySetDesktopOn NOTIFY CoPlayChanged)
+	/**
+	 * Hosting: Friends may control this computer (or the game computer), for this session: everybody
+	 * on the friends list who joins gets remote desktop, proved by their friends identity.
+	 */
+	Q_PROPERTY(bool coplayFriendsDesktop READ GetCoPlayFriendsDesktop WRITE coplaySetFriendsDesktop NOTIFY CoPlayChanged)
 	/** We may play music to the room: hosting, or as a guest where the host lets guests. */
 	Q_PROPERTY(bool coplayMusicMayPlay READ GetCoPlayMusicMayPlay NOTIFY CoPlayMusicChanged)
 	/**
@@ -731,6 +739,19 @@ class StreamSession : public QObject
 		uint64_t pc_desktop_owner_ms = 0;
 		/** When each guest that may control this computer last did something (for the red bar). */
 		std::map<uint8_t, uint64_t> pc_desktop_active_ms;
+		/** Gives or takes remote desktop for one guest; false if it could not be given (this computer's input did not open). */
+		bool CoPlayGiveDesktop(int slot, bool allowed);
+		/**
+		 * Friends may control this computer: gives it to every guest who proved to be a friend and was
+		 * not taken back, and takes it from those it gave it to who are no friends any more.
+		 */
+		void CoPlayApplyFriendsDesktop();
+		QPointer<FriendsClient> friends_list;
+		/** Friends may control this computer, on; who got it by it, and who the host took it back from (by fingerprint, or by place before they proved who they are). */
+		bool desktop_for_friends = false;
+		QSet<QString> desktop_by_friends;
+		QSet<QString> desktop_kept_from;
+		QSet<int> desktop_kept_from_slots;
 		/** The player a guest is (2..4), 0 if none; 1 for the host. Only in Each their own controller. */
 		int PcPlayerOf(uint8_t slot);
 		/** A console is at the other end: neither a guest's session nor a game on this computer. */
@@ -1106,8 +1127,17 @@ class StreamSession : public QObject
 		 * it, or the game computer), or not. Only in a private session; for this session only.
 		 */
 		Q_INVOKABLE void coplaySetDesktop(int slot, bool allowed);
-		/** Takes remote desktop back from everybody (the red bar's Stop). */
+		/** Takes remote desktop back from everybody, and from friends who join later (the red bar's Stop). */
 		Q_INVOKABLE void coplayStopDesktop();
+		/**
+		 * Friends may control this computer (docs/remote-desktop.md): every guest who proves to be on
+		 * the friends list gets remote desktop, but one the host took it back from in the player's
+		 * menu. Off takes it back from those it gave it to. Private sessions only, this session only.
+		 */
+		Q_INVOKABLE void coplaySetFriendsDesktop(bool on);
+		bool GetCoPlayFriendsDesktop() const { return desktop_for_friends; }
+		/** The friends list, for Friends may control this computer (hosting). */
+		void SetFriends(FriendsClient *friends);
 		/** As a guest: control the host's computer (where it lets us), or play again. */
 		Q_INVOKABLE void coplaySetDesktopOn(bool on);
 		/** As a guest: where the pointer is over the picture (0..1 each way), while we control the host's computer. */

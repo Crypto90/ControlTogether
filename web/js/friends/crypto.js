@@ -840,3 +840,114 @@ export function requestMessage(op, t, fields) {
   for (const [name, value] of entries) text += `${name}=${value}\n`;
   return encoder.encode(text);
 }
+
+// ------------------------------------------------------------------ friends in a session
+
+// A host asks each guest of a session whether it is one of its friends, and a friend proves it
+// (docs/friends-protocol.md, "Friends in a session"; docs/remote-desktop.md). The ask names the
+// host only to whoever knows its fingerprint already, and the host's signature in it is sealed
+// under a key only they work out; a guest answers only a friend whose signature is good, and
+// seals the answer to that friend's IKd, so that only the real host reads who answered. Both are
+// bound to one connection: the host's challenge (new for each guest) and the nonce of the
+// guest's Hello.
+
+export const FRIEND_CHECK_VERSION = 1;
+/** u8 version, challenge (16), tag (16), nonce (12), Seal(signature (64)) */
+export const FRIEND_ASK_SIZE = 1 + 16 + 16 + 12 + 64 + 16;
+/** u8 version, challenge (16), EK.pub (65), nonce (12), Seal(IKs.pub, IKd.pub, signature) */
+export const FRIEND_PROOF_SIZE = 1 + 16 + 65 + 12 + 65 + 65 + 64 + 16;
+const ASK_HEAD = 1 + 16 + 16;
+const PROOF_HEAD = 1 + 16 + 65;
+
+function askSigned(challenge, helloNonce) {
+  return concat(utf8('psrpt friend ask signed'), challenge, helloNonce);
+}
+
+function proofSigned(challenge, helloNonce, hostFp, guestFp) {
+  return concat(utf8('psrpt friend proof'), challenge, helloNonce, hostFp, guestFp);
+}
+
+/** tag = H("psrpt friend ask" || FP || challenge)[0..16]: whoever knows FP can tell that the ask is its. */
+export function friendAskTag(hostFp, challenge) {
+  return name16('psrpt friend ask', hostFp, challenge);
+}
+
+/** K = HKDF(challenge, FP, "psrpt friend ask key", 32): what the host's signature in an ask is sealed with. */
+export function friendAskKey(hostFp, challenge) {
+  return hkdf(challenge, hostFp, 'psrpt friend ask key', 32);
+}
+
+/** K = HKDF(challenge, DH(EK, host's IKd), "psrpt friend proof key", 32): what a proof is sealed with. */
+export function friendProofKey(dhOut, challenge) {
+  return hkdf(challenge, dhOut, 'psrpt friend proof key', 32);
+}
+
+/**
+ * The host's ask to one guest: challenge (16 random bytes, the same in every ask on that
+ * connection) and helloNonce (the nonce of its Hello). The page never hosts; this is for the tests.
+ */
+export async function makeFriendAsk(host, challenge, helloNonce, rnd) {
+  const sig = await sign(host.iks, askSigned(challenge, helloNonce));
+  const nonce = await random(rnd, 12);
+  const head = concat(new Uint8Array([FRIEND_CHECK_VERSION]), challenge, await friendAskTag(host.fp, challenge));
+  return concat(head, nonce, await seal(await friendAskKey(host.fp, challenge), nonce, head, sig));
+}
+
+/**
+ * Which of our friends' fingerprints an ask names, without any keys: the one to look up the card
+ * of, or null (an ask of somebody who is no friend of ours, or no ask at all).
+ * @param {Uint8Array[]} fps
+ */
+export async function friendAskedBy(fps, ask) {
+  if (!(ask instanceof Uint8Array) || ask.length < FRIEND_ASK_SIZE || ask[0] !== FRIEND_CHECK_VERSION) return null;
+  const challenge = ask.subarray(1, 17);
+  const tag = ask.subarray(17, 33);
+  for (const fp of fps) if (bytesEqual(await friendAskTag(fp, challenge), tag)) return fp;
+  return null;
+}
+
+/**
+ * A guest's answer to an ask. Only when the tag names one of `friends` ({fp, iks, ikd}, from
+ * their cards) and that friend's signature opens and is good: the proof, sealed to the host's
+ * IKd with a new key pair EK, and the host's fingerprint. Otherwise null, and nothing is sent.
+ * @returns {Promise<{proof: Uint8Array, hostFp: Uint8Array}|null>}
+ */
+export async function answerFriendAsk(own, friends, helloNonce, ask, keys, rnd) {
+  const named = await friendAskedBy(friends.map((f) => f.fp).filter((fp) => !bytesEqual(fp, own.fp)), ask);
+  const host = named && friends.find((f) => bytesEqual(f.fp, named));
+  if (!host || !bytesEqual(await fingerprint(host.iks, host.ikd), host.fp)) return null;
+  const challenge = ask.slice(1, 17);
+  // Its signature for this connection, or somebody who only knows its fingerprint asks
+  const hostSig = await open(await friendAskKey(host.fp, challenge), ask.subarray(ASK_HEAD, ASK_HEAD + 12),
+    ask.subarray(0, ASK_HEAD), ask.subarray(ASK_HEAD + 12, FRIEND_ASK_SIZE));
+  if (!hostSig || hostSig.length !== 64 || !(await verify(host.iks, askSigned(challenge, helloNonce), hostSig))) return null;
+  // Who we are, signed for this host and this connection, sealed so that only it reads it
+  const sig = await sign(own.iks, proofSigned(challenge, helloNonce, host.fp, own.fp));
+  const ek = await newPair(keys, 'ecdh', false);
+  const shared = await dh(ek, host.ikd);
+  if (!shared) return null;
+  const nonce = await random(rnd, 12);
+  const head = concat(new Uint8Array([FRIEND_CHECK_VERSION]), challenge, ek.pub);
+  const sealed = await seal(await friendProofKey(shared, challenge), nonce, head, concat(own.iks.pub, own.ikd.pub, sig));
+  return { proof: concat(head, nonce, sealed), hostFp: host.fp };
+}
+
+/**
+ * The host's check of a proof that came for the challenge it sent this guest: the guest's
+ * fingerprint if it opens and its signature is good, else null. The page never hosts; this is
+ * for the tests and for what may come.
+ */
+export async function checkFriendProof(host, challenge, helloNonce, proof) {
+  if (!(proof instanceof Uint8Array) || proof.length < FRIEND_PROOF_SIZE || proof[0] !== FRIEND_CHECK_VERSION
+    || !bytesEqual(proof.subarray(1, 17), challenge)) return null;
+  const shared = await dh(host.ikd, proof.slice(17, 82));
+  if (!shared) return null;
+  const plain = await open(await friendProofKey(shared, challenge), proof.subarray(PROOF_HEAD, PROOF_HEAD + 12),
+    proof.subarray(0, PROOF_HEAD), proof.subarray(PROOF_HEAD + 12, FRIEND_PROOF_SIZE));
+  if (!plain || plain.length !== 65 + 65 + 64) return null;
+  const iks = plain.slice(0, 65);
+  const ikd = plain.slice(65, 130);
+  const fp = await fingerprint(iks, ikd);
+  if (bytesEqual(fp, host.fp) || !(await verify(iks, proofSigned(challenge, helloNonce, host.fp, fp), plain.slice(130)))) return null;
+  return fp;
+}

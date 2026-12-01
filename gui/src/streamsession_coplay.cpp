@@ -665,7 +665,10 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 		}, Qt::QueuedConnection);
 	};
 	callbacks.on_guests_changed = [this] {
-		QMetaObject::invokeMethod(this, [this] { CoPlayUpdatePlayers(); }, Qt::QueuedConnection);
+		QMetaObject::invokeMethod(this, [this] {
+			CoPlayUpdatePlayers();
+			CoPlayApplyFriendsDesktop();
+		}, Qt::QueuedConnection);
 	};
 	callbacks.on_voice = [this](uint8_t slot, const uint8_t *data, size_t size) {
 		CoPlayOnVoice(slot, data, size);
@@ -711,6 +714,10 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 	config.join_policy = coplay->is_public ? JoinPolicyFromSetting(coplay->join_policy) : coplay::JoinPolicy::Open;
 	callbacks.on_pending_changed = [this] {
 		QMetaObject::invokeMethod(this, [this] { CoPlayUpdatePending(); }, Qt::QueuedConnection);
+	};
+	// Friends may control this computer: a guest proved who it is; the friends list decides
+	callbacks.on_friend_proven = [this](uint8_t, const std::string &, const std::array<uint8_t, 16> &) {
+		QMetaObject::invokeMethod(this, [this] { CoPlayApplyFriendsDesktop(); }, Qt::QueuedConnection);
 	};
 	callbacks.on_sleep_requested = [this](uint8_t, const std::string &name) {
 		QString who = QString::fromStdString(name);

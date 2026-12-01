@@ -1743,6 +1743,8 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
 
     try {
         session = new StreamSession(session_info, this);
+        // Friends may control this computer: who is a friend, and the keys that ask them
+        session->SetFriends(friends_client);
     } catch (const Exception &e) {
         emit error(tr("Couldn’t start the stream"), QString::fromLocal8Bit(e.what()));
         return;

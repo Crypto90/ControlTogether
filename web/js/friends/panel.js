@@ -565,6 +565,11 @@ export class FriendsPanel {
   }
 
   /** What this browser is doing, for the status ("Playing … with friends"); empty when nothing. */
+  /** A host's ask in a session whether we are its friend: our proof, or null (FriendsClient.answerFriendAsk). */
+  answerFriendAsk(ask, helloNonce) {
+    return this.fr.answerFriendAsk(ask, helloNonce);
+  }
+
   setActivity(text) {
     this.activity = text || '';
     if (this.started) this.fr.setActivity(this.activity);

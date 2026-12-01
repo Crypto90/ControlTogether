@@ -1377,6 +1377,26 @@ void Client::HandlePacket(const uint8_t *data, size_t size, const Address &from,
 				callbacks.on_picture(state);
 			break;
 		}
+		case PacketType::FriendAsk: {
+			// The host asks whether we are its friend (it lets its friends control its computer).
+			// Worked on once a second at most; the same ask again gets the same answer.
+			if(!config.has_friends_identity || config.friends.empty() || now_ms < friend_answer_next_ms)
+				break;
+			if(payload != friend_ask_seen)
+			{
+				friend_ask_seen = payload;
+				friend_proof.clear();
+				friends::Bytes proof;
+				if(friends::AnswerFriendAsk(config.friends_identity, config.friends, welcome.guest_nonce, payload, proof))
+					friend_proof = proof;
+				friend_answer_next_ms = now_ms + 1000;
+			}
+			else
+				friend_answer_next_ms = now_ms + 500;
+			if(!friend_proof.empty())
+				Send(PacketType::FriendProof, friend_proof);
+			break;
+		}
 		case PacketType::Bye: {
 			uint8_t reason = r.U8();
 			lost = true;

@@ -54,6 +54,10 @@ static uint32_t ParityGroupFor(uint16_t permille, uint32_t current)
 static const uint32_t kInputsMinIntervalMs = 16;
 static const uint32_t kInputsRefreshMs = 500;
 static const uint32_t kBlobPollIntervalMs = 50;
+/** Friends may control this computer: a guest is asked again this often until it proves it is a friend. */
+static const uint32_t kFriendAskIntervalMs = 2000;
+/** A guest's proofs are checked at most this often (a check is a key agreement and a signature). */
+static const uint32_t kFriendCheckMinIntervalMs = 250;
 /** An unacknowledged chat message goes out again after this long, until this long has passed. */
 static const uint32_t kChatResendMs = 400;
 static const uint32_t kChatGiveUpMs = 20000;
@@ -354,6 +358,11 @@ void Host::Fire(Deferred &d)
 	}
 	if(d.pending_changed && callbacks.on_pending_changed)
 		callbacks.on_pending_changed();
+	if(callbacks.on_friend_proven)
+	{
+		for(const auto &proven : d.friends_proven)
+			callbacks.on_friend_proven(std::get<0>(proven), std::get<1>(proven), std::get<2>(proven));
+	}
 	// Set before the network thread started and kept until it has ended
 	if(d.relay_answers_set && meet_worker)
 		meet_worker->SetExtraNote(d.relay_answers);
@@ -1340,6 +1349,9 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 			}
 			break;
 		}
+		case PacketType::FriendProof:
+			HandleFriendProof(g, payload, size, now_ms, d);
+			break;
 		case PacketType::Bye:
 		{
 			// Only what this host allowed and told the guest it may ask for: the last one out
@@ -1519,6 +1531,7 @@ void Host::Tick(uint64_t now_ms, Deferred &d)
 	// What the room's music is: again every two seconds, for those who came later or lost it
 	if((music_now.kind != kMusicNone || !music_jam.empty() || now_ms < music_now_quiet_until_ms) && now_ms - music_now_sent_ms >= 2000)
 		SendMusicNow(now_ms);
+	TickFriendCheck(now_ms);
 
 	// Right after a change the state goes out a few times in quick succession, so that
 	// a lost packet does not leave a controller rumbling for long
@@ -2756,6 +2769,70 @@ void Host::SetGuestDesktop(uint8_t slot, bool allowed)
 	Fire(d);
 }
 
+void Host::SetFriendCheck(const friends::Identity *identity)
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	const bool other = !identity || !friend_check || identity->fp != friend_identity.fp;
+	friend_check = identity != nullptr;
+	// Off: the keys are not kept a moment longer than needed
+	friend_identity = identity ? *identity : friends::Identity();
+	for(auto &entry : guests)
+	{
+		Guest &g = *entry.second;
+		// Signed with this identity, at once; who proved it already stays proved
+		if(other)
+			g.friend_ask.clear();
+		g.friend_ask_next_ms = 0;
+	}
+}
+
+void Host::TickFriendCheck(uint64_t now_ms)
+{
+	if(!friend_check)
+		return;
+	for(auto &entry : guests)
+	{
+		Guest &g = *entry.second;
+		if(!g.confirmed || g.friend_proven || now_ms < g.friend_ask_next_ms)
+			continue;
+		g.friend_ask_next_ms = now_ms + kFriendAskIntervalMs;
+		// One challenge for the whole connection: a proof for an ask that crossed a newer one still counts
+		if(!g.friend_challenge_set)
+		{
+			if(!RandomBytes(g.friend_challenge.data(), g.friend_challenge.size()))
+				continue;
+			g.friend_challenge_set = true;
+		}
+		if(g.friend_ask.empty() && !friends::MakeFriendAsk(friend_identity, g.friend_challenge, g.hello_nonce, g.friend_ask))
+		{
+			g.friend_ask.clear();
+			continue;
+		}
+		SendToGuest(g, PacketType::FriendAsk, g.friend_ask);
+	}
+}
+
+void Host::HandleFriendProof(Guest &g, const uint8_t *payload, size_t size, uint64_t now_ms, Deferred &d)
+{
+	// Only an answer to this host's own ask on this connection, once; checked a few times a second at most
+	if(!friend_check || g.friend_proven || !g.friend_challenge_set || now_ms < g.friend_check_next_ms)
+		return;
+	g.friend_check_next_ms = now_ms + kFriendCheckMinIntervalMs;
+	std::array<uint8_t, 16> fp{};
+	if(!friends::CheckFriendProof(friend_identity, g.friend_challenge, g.hello_nonce, std::vector<uint8_t>(payload, payload + size), fp))
+	{
+		// Made for another connection or another host, or broken on the way: said once
+		if(!g.friend_proof_refused)
+			d.logs.push_back(g.name + " sent an answer to whether they are your friend that is not good for this session");
+		g.friend_proof_refused = true;
+		return;
+	}
+	g.friend_proven = true;
+	g.friend_fp = fp;
+	d.friends_proven.emplace_back(g.slot, g.name, fp);
+	d.guests_changed = true;
+}
+
 void Host::SetKeyMouseForNewcomers(bool allowed)
 {
 	std::lock_guard<std::mutex> lock(mutex);
@@ -3424,6 +3501,8 @@ std::vector<GuestInfo> Host::Guests()
 		info.in_control = g.in_control;
 		info.key_mouse = g.key_mouse_allowed;
 		info.desktop = g.desktop_allowed;
+		info.friend_proven = g.friend_proven;
+		info.friend_fp = g.friend_fp;
 		info.supporter = g.supporter;
 		info.picture = g.step;
 		info.picture_reason = g.picture_reason;

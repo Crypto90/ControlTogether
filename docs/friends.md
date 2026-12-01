@@ -102,6 +102,11 @@ in the tray, and moderation: blocking people, and removing and banning them from
   version knows no codes: then none shows, and links work as before).
 - **In a session:** the menu of a player's tile gets **Add as friend**. The request goes over the
   session's own connection, peer to peer; the server is not needed for it.
+- **Proving a friendship in a session:** a host may give its friends something by itself (since
+  0.9.10 **Friends may control this computer**, `docs/remote-desktop.md`). It asks each guest, and a
+  friend proves it with its identity key, over the session's connection and bound to it; the ask
+  names the host only to who knows it, and only the host reads who answered
+  (`docs/friends-protocol.md`, "Friends in a session").
 - **A request** carries the sender's card, name, picture and a line of text. Accepting answers in
   the same conversation with the same, plus what the two need from then on: each other's **friends
   key** (for statuses, below) and a **write token** for each other's inboxes.

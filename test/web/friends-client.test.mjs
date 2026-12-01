@@ -1266,6 +1266,57 @@ test('linking stopped on the other device: the new device does not wait for ever
   late.close();
 });
 
+/** The identity in a client's backup, with its private keys, as a host app keeps one. */
+async function identityOf(client) {
+  const pass = 'correct horse battery';
+  const bundle = JSON.parse(await fc.openBackup(pass, await client.saveBackup(pass)));
+  const pair = async (text, usage) => {
+    const d = h(text);
+    return fc.importKeyPair(new Uint8Array([...d, ...await publicFromPrivate(d)]), { usage });
+  };
+  return fc.completeIdentity({ iks: await pair(bundle.identity.iks, 'ecdsa'), ikd: await pair(bundle.identity.ikd, 'ecdh') });
+}
+
+test('friends in a session: the page answers a friend who hosts, nobody else, and no more once unfriended',
+  { timeout: 120000 }, async (t) => {
+    if (!PHP) {
+      t.skip('php is not installed');
+      return;
+    }
+    const { url } = await friendsServer();
+    const a = await makeClient(url, 'Alice');
+    const b = await makeClient(url, 'Bob');
+    const c = await makeClient(url, 'Carol');
+    const off = await makeClient(url, 'Off');
+    await a.enable();
+    await b.enable();
+    await c.enable();
+    await settle(a, b, c);
+    await befriend(a, b);
+    const alice = await identityOf(a);
+    const carol = await identityOf(c);
+    assert.equal(b64(alice.fp), a.fingerprint);
+    const challenge = fc.randomBytes(16);
+    const nonce = fc.randomBytes(16);
+
+    // Alice hosts and asks: Bob's page answers, and only Alice reads that it is Bob
+    const proof = await b.answerFriendAsk(await fc.makeFriendAsk(alice, challenge, nonce), nonce);
+    assert.ok(proof instanceof Uint8Array && proof.length === fc.FRIEND_PROOF_SIZE);
+    assert.equal(b64(await fc.checkFriendProof(alice, challenge, nonce, proof)), b.fingerprint);
+    assert.equal(await fc.checkFriendProof(carol, challenge, nonce, proof), null);
+    // Carol is no friend of Bob's: no answer; nor from a page with friends off, nor from Alice herself
+    assert.equal(await b.answerFriendAsk(await fc.makeFriendAsk(carol, challenge, nonce), nonce), null);
+    assert.equal(await off.answerFriendAsk(await fc.makeFriendAsk(alice, challenge, nonce), nonce), null);
+    assert.equal(await a.answerFriendAsk(await fc.makeFriendAsk(alice, challenge, nonce), nonce), null);
+    // Somebody who knows Alice's fingerprint asks in her name: no answer either
+    const posing = { ...carol, fp: alice.fp };
+    assert.equal(await b.answerFriendAsk(await fc.makeFriendAsk(posing, challenge, nonce), nonce), null);
+    // Unfriended: Bob no longer answers Alice
+    await b.unfriend(a.fingerprint);
+    await settle(a, b);
+    assert.equal(await b.answerFriendAsk(await fc.makeFriendAsk(alice, challenge, nonce), nonce), null);
+  });
+
 test('a group: Alice (two devices), Bob, and Carol, who is no friend of Bob', { timeout: 300000 }, async (t) => {
   if (!PHP) {
     t.skip('php is not installed');

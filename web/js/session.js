@@ -5,7 +5,7 @@
 // Picture, sound and controllers go straight from browser to host and back;
 // only the two notes that set the connection up pass a server.
 
-import { hex } from './bytes.js';
+import { bytesEqual, concat, hex } from './bytes.js';
 import * as meet from './meet.js';
 import * as P from './proto.js';
 import { FrameAssembler } from './video.js';
@@ -118,6 +118,12 @@ export class Session {
     this.voiceSeq = 0;
     this.camSeq = 0;
     this.haveHaptics = false;
+    // A host's ask whether we are its friend (onFriendAsk): our Hello's nonce, the ask, our answer
+    this.helloNonce = null;
+    this.friendAsk = null;
+    this.friendProof = null;
+    this.friendBusy = false;
+    this.friendAnswerAt = 0;
     this.lastHapticsSeq = 0;
     this.haveInputs = false;
     this.lastInputsSeq = 0;
@@ -307,6 +313,8 @@ export class Session {
   async handshake() {
     const dc = this.dc;
     const nonce = crypto.getRandomValues(new Uint8Array(16));
+    // A host that asks whether we are its friend binds the answer to it (onFriendAsk)
+    this.helloNonce = nonce;
     const hello = P.helloFrame({
       nonce,
       want: this.want,
@@ -829,6 +837,9 @@ export class Session {
         if (chunk) this.onBlobChunk(chunk);
         break;
       }
+      case P.PT.FriendAsk:
+        this.onFriendAsk(payload, now);
+        break;
       case P.PT.Bye: {
         const reason = payload.length ? payload[0] : P.BYE_HOST_ENDED;
         this.lost(reason === P.BYE_KICKED ? 'kicked' : reason === P.BYE_RECONNECTING ? 'reconnecting' : 'ended');
@@ -837,6 +848,36 @@ export class Session {
       default:
         break;
     }
+  }
+
+  /**
+   * The host asks whether we are one of its friends (it lets its friends control its computer,
+   * docs/remote-desktop.md): onFriendAsk(ask, helloNonce) answers with the proof when the host is a
+   * friend of ours, else nothing. A new ask is worked on once a second at most; the same ask again
+   * gets the same answer.
+   */
+  onFriendAsk(ask, now) {
+    if (!this.h.onFriendAsk || !this.helloNonce || this.friendBusy || now < this.friendAnswerAt) return;
+    if (this.friendAsk && bytesEqual(ask, this.friendAsk)) {
+      this.friendAnswerAt = now + 500;
+      if (this.friendProof) this.send(this.friendProof);
+      return;
+    }
+    const asked = ask.slice();
+    this.friendAsk = asked;
+    this.friendProof = null;
+    this.friendBusy = true;
+    this.friendAnswerAt = now + 1000;
+    Promise.resolve()
+      .then(() => this.h.onFriendAsk(asked, this.helloNonce))
+      .then((proof) => {
+        if (this.closed || this.friendAsk !== asked || !(proof instanceof Uint8Array) || !proof.length) return;
+        this.friendProof = concat(new Uint8Array([P.PT.FriendProof]), proof);
+        this.send(this.friendProof);
+      }, () => {})
+      .finally(() => {
+        this.friendBusy = false;
+      });
   }
 
   // ------------------------------------------------------------------ pictures of the players

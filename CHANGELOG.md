@@ -23,6 +23,7 @@ The section of a version becomes the "What's new" part of its release notes
   and keys to the computer the app runs on, not to the Steam Machine, Steam Deck or PC whose picture they saw
   (and on a Mac without the Accessibility permission it only said that they could not control it). They now
   go to the game computer, and nothing opens this computer's input in a game computer's session.
+- **New: Friends may control this computer.** Sharing this computer or a game computer in a private session, the room panel in the stream menu has **Friends may control this computer** (**... the game computer**), under **Open to newcomers**: everybody on your friends list who joins gets remote desktop at once, without the player's menu one by one. Off at first and for this session only, never in public rooms. A friend proves it with their friends identity, checked with keys, never by the name they use in the session; the app and the web page both do it by themselves when you are among their friends. Who you take it back from in their menu stays without it for the session, **Stop** on the red bar takes it from everybody and switches it off, and switching it off takes it from those it gave it to. The ask tells nobody who you are unless they know your friend link already, and only you can read who answered. Older apps and pages just don't get it this way. See [docs/remote-desktop.md](docs/remote-desktop.md).
 
 ## 0.9.9
 

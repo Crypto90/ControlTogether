@@ -190,6 +190,14 @@ enum class PacketType : uint8_t
 	 * relays that do not know it pass it on or ignore it.
 	 */
 	MusicNow = 0x2E,
+	/**
+	 * host -> guest, from 0.9.10, only while the host lets its friends control its computer: is
+	 * this guest one of its friends? (friends::MakeFriendAsk, docs/friends-protocol.md "Friends in
+	 * a session"). Sent every two seconds until the guest proves it. It names the host only to
+	 * whoever knows its friends fingerprint already. Apps, pages and relays that do not know it
+	 * pass it on or ignore it.
+	 */
+	FriendAsk = 0x2F,
 
 	Nack = 0x30,            // guest -> host
 	KeyframeRequest = 0x31, // guest -> host
@@ -206,6 +214,12 @@ enum class PacketType : uint8_t
 	MusicUp = 0x33,
 	/** guest -> host, from 0.9.8: what the guest's music is (MusicNow); kMusicNone when it stops. */
 	MusicNowUp = 0x34,
+	/**
+	 * guest -> host, from 0.9.10: a friend's answer to FriendAsk (friends::AnswerFriendAsk), sealed
+	 * so that only the host reads who it is. Only a guest that has the host on its friends list
+	 * sends it. Older hosts ignore it.
+	 */
+	FriendProof = 0x35,
 
 	Bye = 0x40,             // both directions
 	BlobRequest = 0x41,     // both directions

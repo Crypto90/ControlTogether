@@ -1631,6 +1631,8 @@ function makeSession() {
     onBlob,
     onCamFragment,
     onClosed,
+    // A host that lets its friends control its computer asks whether we are one: our friends answer
+    onFriendAsk: (ask, helloNonce) => (friends ? friends.answerFriendAsk(ask, helloNonce) : null),
   });
   s.setMedia(mediaFlags());
   if (pad) {

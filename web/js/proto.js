@@ -58,6 +58,11 @@ export const PT = {
   Music: 0x2d,
   /** What the room's music is now (readMusicNow): to everybody, every two seconds and at each change. From 0.9.8. */
   MusicNow: 0x2e,
+  /**
+   * The host asks whether this guest is one of its friends (it lets its friends control its computer):
+   * friends/crypto.js answerFriendAsk(). From 0.9.10.
+   */
+  FriendAsk: 0x2f,
   Nack: 0x30,
   KeyframeRequest: 0x31,
   /** A press of the room's music's controls (musicControlFrame), where the host lets guests. From 0.9.8. */
@@ -66,6 +71,8 @@ export const PT = {
   MusicUp: 0x33,
   /** What a guest's own music is (musicNowUpFrame); kind 0 when it stops. From 0.9.8. */
   MusicNowUp: 0x34,
+  /** A friend's answer to FriendAsk, sealed so that only the host reads who it is. Older hosts ignore it. From 0.9.10. */
+  FriendProof: 0x35,
   Bye: 0x40,
   BlobRequest: 0x41,
   BlobChunk: 0x42,

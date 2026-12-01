@@ -1537,6 +1537,10 @@ struct TestHost
 	std::vector<std::pair<uint8_t, std::vector<uint8_t>>> cams;  // slot, picture
 	std::vector<ChatMessage> chats;
 	std::vector<BlobRef> chat_images;
+	/** Guests that proved who they are on the friends list (on_friend_proven): slot, fingerprint. */
+	std::vector<std::pair<uint8_t, std::array<uint8_t, 16>>> friends_proven;
+	/** Called after a proof is recorded, as the app's own decision would be (whether it is a friend). */
+	std::function<void(uint8_t slot, const std::array<uint8_t, 16> &fp)> on_proven;
 
 	~TestHost() { host->Stop(); } // before the counters the callbacks touch go away
 
@@ -1602,6 +1606,16 @@ struct TestHost
 		cb.on_chat_image = [this](const BlobRef &ref) {
 			std::lock_guard<std::mutex> lock(mutex);
 			chat_images.push_back(ref);
+		};
+		cb.on_friend_proven = [this](uint8_t slot, const std::string &, const std::array<uint8_t, 16> &fp) {
+			std::function<void(uint8_t, const std::array<uint8_t, 16> &)> then;
+			{
+				std::lock_guard<std::mutex> lock(mutex);
+				friends_proven.emplace_back(slot, fp);
+				then = on_proven;
+			}
+			if(then)
+				then(slot, fp);
 		};
 		host = std::make_unique<Host>(config, cb);
 		std::string error;
@@ -10254,6 +10268,309 @@ TEST(friends_friend_codes)
 	CHECK(!fc::OpenCodeLink(moved, data, fp_out, lk_out));
 	data.back() ^= 1;
 	CHECK(!fc::OpenCodeLink(alias, data, fp_out, lk_out));
+}
+
+// ------------------------------------------------------------------ friends in a session (Friends may control this computer)
+
+static fc::KnownFriend KnownAs(const fc::Identity &id)
+{
+	fc::KnownFriend f;
+	f.fp = id.fp;
+	f.iks = id.iks.pub;
+	f.ikd = id.ikd.pub;
+	return f;
+}
+
+/** Whether `part` appears anywhere in `bytes`. */
+template<size_t N> static bool Contains(const std::vector<uint8_t> &bytes, const std::array<uint8_t, N> &part)
+{
+	return std::search(bytes.begin(), bytes.end(), part.begin(), part.end()) != bytes.end();
+}
+
+static std::array<uint8_t, 16> Random16()
+{
+	std::array<uint8_t, 16> out{};
+	RandomBytes(out.data(), out.size());
+	return out;
+}
+
+TEST(friends_session_ask_and_proof)
+{
+	fc::Identity host, guest, other, stranger;
+	CHECK(fc::MakeIdentity(host) && fc::MakeIdentity(guest) && fc::MakeIdentity(other) && fc::MakeIdentity(stranger));
+	const auto challenge = Random16(), hello_nonce = Random16();
+
+	fc::Bytes ask;
+	CHECK(fc::MakeFriendAsk(host, challenge, hello_nonce, ask) && ask.size() == fc::kFriendAskSize);
+	// Nothing in it names the host to who does not know it: no fingerprint, no public key, and the
+	// signature sealed (a signature in the clear would give its public key back)
+	CHECK(!Contains(ask, host.fp) && !Contains(ask, host.iks.pub) && !Contains(ask, host.ikd.pub));
+	CHECK(fc::FriendAskTag(host.fp, challenge) != fc::FriendAskTag(host.fp, Random16())); // another for every connection
+	fc::Bytes again;
+	CHECK(fc::MakeFriendAsk(host, Random16(), hello_nonce, again) && again != ask);
+
+	// A friend answers, sealed: only the host reads who it is
+	fc::Bytes proof;
+	fc::Id16 named{};
+	CHECK(fc::AnswerFriendAsk(guest, { KnownAs(other), KnownAs(host) }, hello_nonce, ask, proof, &named));
+	CHECK(proof.size() == fc::kFriendProofSize && named == host.fp);
+	CHECK(!Contains(proof, guest.fp) && !Contains(proof, guest.iks.pub) && !Contains(proof, guest.ikd.pub));
+	fc::Id16 fp{};
+	CHECK(fc::CheckFriendProof(host, challenge, hello_nonce, proof, fp) && fp == guest.fp);
+	// Nobody else opens it, not even with the host's fingerprint
+	fc::Identity posing = other;
+	posing.fp = host.fp;
+	CHECK(!fc::CheckFriendProof(other, challenge, hello_nonce, proof, fp));
+	CHECK(!fc::CheckFriendProof(posing, challenge, hello_nonce, proof, fp));
+	// On another connection it is worth nothing: another challenge, or another guest's Hello
+	CHECK(!fc::CheckFriendProof(host, Random16(), hello_nonce, proof, fp));
+	CHECK(!fc::CheckFriendProof(host, challenge, Random16(), proof, fp));
+	// Changed on the way: nothing
+	for(size_t at : { size_t(0), size_t(1), size_t(20), size_t(90), fc::kFriendProofSize - 1 })
+	{
+		fc::Bytes broken = proof;
+		broken[at] ^= 1;
+		CHECK(!fc::CheckFriendProof(host, challenge, hello_nonce, broken, fp));
+	}
+	CHECK(!fc::CheckFriendProof(host, challenge, hello_nonce, fc::Bytes(proof.begin(), proof.end() - 1), fp));
+
+	// Who does not have the host among its friends says nothing; nor with no friends at all
+	fc::Bytes none;
+	CHECK(!fc::AnswerFriendAsk(guest, { KnownAs(other), KnownAs(stranger) }, hello_nonce, ask, none) && none.empty());
+	CHECK(!fc::AnswerFriendAsk(guest, {}, hello_nonce, ask, none));
+	// An ask made for another guest's Hello (recorded, played to this one) is not answered
+	CHECK(!fc::AnswerFriendAsk(guest, { KnownAs(host) }, Random16(), ask, none));
+	// Somebody who knows the host's fingerprint but not its keys asks in its name: not answered,
+	// so they learn not even that this guest is the host's friend
+	fc::Bytes forged;
+	CHECK(fc::MakeFriendAsk(posing, challenge, hello_nonce, forged));
+	CHECK(forged.size() == ask.size() && std::equal(forged.begin(), forged.begin() + 33, ask.begin()));
+	CHECK(!fc::AnswerFriendAsk(guest, { KnownAs(host) }, hello_nonce, forged, none));
+	// A friend's keys that are not its fingerprint's are not believed
+	fc::KnownFriend wrong = KnownAs(host);
+	wrong.ikd = other.ikd.pub;
+	CHECK(!fc::AnswerFriendAsk(guest, { wrong }, hello_nonce, ask, none));
+	// A changed ask, or one of a version not known yet, is not answered
+	fc::Bytes changed = ask;
+	changed.back() ^= 1;
+	CHECK(!fc::AnswerFriendAsk(guest, { KnownAs(host) }, hello_nonce, changed, none));
+	changed = ask;
+	changed[0] = 2;
+	CHECK(!fc::AnswerFriendAsk(guest, { KnownAs(host) }, hello_nonce, changed, none));
+	// The host's own other device in the room does not answer for itself
+	CHECK(!fc::AnswerFriendAsk(host, { KnownAs(host) }, hello_nonce, ask, none));
+}
+
+/** A guest in the app with a friends identity and its friends. */
+static std::function<void(ClientConfig &)> WithFriends(const fc::Identity &own, const std::vector<fc::Identity> &friends)
+{
+	return [own, friends](ClientConfig &c) {
+		c.has_friends_identity = true;
+		c.friends_identity = own;
+		for(const fc::Identity &f : friends)
+			c.friends.push_back(KnownAs(f));
+	};
+}
+
+static bool Proven(TestHost &h, uint8_t slot, std::array<uint8_t, 16> *fp = nullptr)
+{
+	for(const GuestInfo &g : h.host->Guests())
+	{
+		if(g.slot == slot && g.friend_proven)
+		{
+			if(fp)
+				*fp = g.friend_fp;
+			return true;
+		}
+	}
+	return false;
+}
+
+TEST(net_friends_get_the_computer_others_never)
+{
+	// Friends may control this computer: the host asks, its friends prove who they are, and the
+	// app's own list decides (here: only `friend_one` is the host's friend). Somebody who has the
+	// host among its friends but is not the host's own friend proves who it is and gets nothing;
+	// a guest who is no friend of the host says nothing; an older app never hears of it.
+	fc::Identity host_id, friend_one, one_sided, nobody, others_friend;
+	CHECK(fc::MakeIdentity(host_id) && fc::MakeIdentity(friend_one) && fc::MakeIdentity(one_sided) && fc::MakeIdentity(nobody)
+		&& fc::MakeIdentity(others_friend));
+	TestHost h(6);
+	h.on_proven = [&](uint8_t slot, const std::array<uint8_t, 16> &fp) {
+		if(fp == friend_one.fp)
+			h.host->SetGuestDesktop(slot, true);
+	};
+	TestGuest a(h.MakeInvite(), "Friend", 0, 3000, {}, 0, 1500, WithFriends(friend_one, { others_friend, host_id }));
+	TestGuest b(h.MakeInvite(), "OneSided", 0, 3000, {}, 0, 1500, WithFriends(one_sided, { host_id }));
+	TestGuest c(h.MakeInvite(), "Nobody", 0, 3000, {}, 0, 1500, WithFriends(nobody, { others_friend }));
+	TestGuest old(h.MakeInvite(), "Older", 0);
+	CHECK(a.Connect() && b.Connect() && c.Connect() && old.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 4; }, 2000));
+	const uint8_t sa = a.client->Welcome().slot, sb = b.client->Welcome().slot, sc = c.client->Welcome().slot,
+		so = old.client->Welcome().slot;
+
+	// Off at first: nobody is asked
+	SleepMs(300);
+	CHECK(!Proven(h, sa) && !Proven(h, sb));
+	h.host->SetFriendCheck(&host_id);
+	std::array<uint8_t, 16> fp{};
+	CHECK(WaitFor([&] { return Proven(h, sa, &fp); }, 2000));
+	CHECK(fp == friend_one.fp);
+	CHECK(WaitFor([&] { return a.LastState().desktop; }, 1000));
+	CHECK(WaitFor([&] { return Proven(h, sb, &fp); }, 2000));
+	CHECK(fp == one_sided.fp);
+	// Two more rounds of asking: the others stay silent, and only the friend may control the computer
+	SleepMs(2300);
+	CHECK(!Proven(h, sc) && !Proven(h, so));
+	CHECK(!b.LastState().desktop && !c.LastState().desktop && !old.LastState().desktop);
+	{
+		std::lock_guard<std::mutex> lock(h.mutex);
+		CHECK(h.friends_proven.size() == 2); // each once, not at every ask
+	}
+	// The older app is in the room as before
+	CHECK(old.disconnects == 0 && old.LastState().your_slot == so);
+
+	// Switched off: a newcomer is not asked; on again, it is
+	h.host->SetFriendCheck(nullptr);
+	TestGuest later(h.MakeInvite(), "Later", 0, 3000, {}, 0, 1500, WithFriends(friend_one, { host_id }));
+	CHECK(later.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 5; }, 2000));
+	const uint8_t sl = later.client->Welcome().slot;
+	SleepMs(400);
+	CHECK(!Proven(h, sl));
+	CHECK(Proven(h, sa)); // what was proved stays
+	h.host->SetFriendCheck(&host_id);
+	CHECK(WaitFor([&] { return Proven(h, sl); }, 2000));
+}
+
+/** A guest by hand, straight to the host: its Hello and Welcome, then sealed packets both ways. */
+struct RawGuest
+{
+	UdpSocket s;
+	Address host;
+	HelloPayload hello;
+	WelcomePayload welcome;
+	SessionKeys keys;
+	uint64_t counter = 0;
+
+	bool Join(const Invite &invite)
+	{
+		std::vector<Address> addrs;
+		if(!Resolve("127.0.0.1", invite.port, addrs, nullptr) || !s.OpenFor(addrs[0], nullptr))
+			return false;
+		host = addrs[0];
+		RandomBytes(hello.guest_nonce.data(), hello.guest_nonce.size());
+		hello.want = 0;
+		hello.name = "ByHand";
+		std::vector<uint8_t> body, packet;
+		ByteWriter w(body);
+		WriteHello(w, hello);
+		if(!SealHandshakePacket(DeriveHelloKey(invite.secret), PacketType::Hello, body.data(), body.size(), packet))
+			return false;
+		s.SendTo(packet.data(), packet.size(), host);
+		uint8_t buf[2048];
+		Address from;
+		const int n = s.RecvFrom(buf, sizeof(buf), from, 1000);
+		std::vector<uint8_t> payload;
+		if(n <= 0 || !OpenPacket(DeriveWelcomeKey(invite.secret), buf, static_cast<size_t>(n), payload))
+			return false;
+		ByteReader r(payload.data(), payload.size());
+		if(!ReadWelcome(r, welcome))
+			return false;
+		keys = DeriveSessionKeys(invite.secret, hello.guest_nonce, welcome.host_nonce);
+		// The first sealed packet makes it a guest of the room
+		std::vector<uint8_t> ping;
+		ByteWriter pw(ping);
+		pw.U32(1);
+		pw.U64(0);
+		pw.U8(0);
+		pw.U16(0);
+		pw.U8(0);
+		pw.U8(0);
+		pw.U8(kBatteryUnknown);
+		Send(PacketType::Ping, ping);
+		return true;
+	}
+
+	void Send(PacketType type, const std::vector<uint8_t> &payload)
+	{
+		std::vector<uint8_t> packet;
+		if(SealPacket(keys.guest_to_host, type, welcome.conn_id, ++counter, payload.data(), payload.size(), packet))
+			s.SendTo(packet.data(), packet.size(), host);
+	}
+
+	/** The next packet of this type, opened, within the time. */
+	bool Receive(PacketType type, std::vector<uint8_t> &payload, int timeout_ms)
+	{
+		const uint64_t until = NowMs() + static_cast<uint64_t>(timeout_ms);
+		uint8_t buf[2048];
+		while(NowMs() < until)
+		{
+			Address from;
+			const int n = s.RecvFrom(buf, sizeof(buf), from, 20);
+			PacketHeader header;
+			if(n > 0 && ParseHeader(buf, static_cast<size_t>(n), header) && header.type == type
+				&& OpenPacket(keys.host_to_guest, buf, static_cast<size_t>(n), payload))
+				return true;
+		}
+		return false;
+	}
+};
+
+TEST(net_friend_proof_of_another_connection_counts_for_nothing)
+{
+	// Somebody with the invite (it can read every guest's packets, as all keys come from the invite)
+	// sends a friend's proof made on another connection as its own: the host does not take it.
+	// And the ask it gets tells it nothing of who the host is.
+	fc::Identity host_id, friend_one;
+	CHECK(fc::MakeIdentity(host_id) && fc::MakeIdentity(friend_one));
+	TestHost h;
+	h.host->SetFriendCheck(&host_id);
+	RawGuest m;
+	CHECK(m.Join(h.MakeInvite()));
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 1; }, 2000));
+	const uint8_t slot = m.welcome.slot;
+	std::vector<uint8_t> ask;
+	CHECK(m.Receive(PacketType::FriendAsk, ask, 1000));
+	CHECK(ask.size() == fc::kFriendAskSize);
+	CHECK(!Contains(ask, host_id.fp) && !Contains(ask, host_id.iks.pub) && !Contains(ask, host_id.ikd.pub));
+
+	// The friend's real proof, from the friend's own connection to this host (its challenge, its Hello)
+	fc::Bytes elsewhere_ask, elsewhere_proof;
+	const auto friend_nonce = Random16();
+	CHECK(fc::MakeFriendAsk(host_id, Random16(), friend_nonce, elsewhere_ask));
+	CHECK(fc::AnswerFriendAsk(friend_one, { KnownAs(host_id) }, friend_nonce, elsewhere_ask, elsewhere_proof));
+	for(int i = 0; i < 3; i++)
+	{
+		m.Send(PacketType::FriendProof, elsewhere_proof);
+		SleepMs(300);
+	}
+	CHECK(!Proven(h, slot));
+	{
+		std::lock_guard<std::mutex> lock(h.mutex);
+		CHECK(h.friends_proven.empty());
+	}
+	// It is asked again, for as long as it has not proved anything
+	std::vector<uint8_t> again;
+	CHECK(m.Receive(PacketType::FriendAsk, again, 2500));
+	CHECK(again == ask);
+}
+
+TEST(net_friend_proves_itself_through_the_relay)
+{
+	// Behind a relay the guest's connection is the relay's (its own conn_id and host nonce); the
+	// proof is bound to the host's challenge and the guest's Hello, which come through unchanged
+	fc::Identity host_id, friend_one;
+	CHECK(fc::MakeIdentity(host_id) && fc::MakeIdentity(friend_one));
+	TestRelay r;
+	auto hp = HostWithRelay(r);
+	TestHost &h = *hp;
+	h.host->SetFriendCheck(&host_id);
+	TestGuest a(r.InviteFor(h), "Friend", 0, 3000, {}, 0, 1500, WithFriends(friend_one, { host_id }));
+	CHECK(a.Connect());
+	std::array<uint8_t, 16> fp{};
+	CHECK(WaitFor([&] { return Proven(h, a.client->Welcome().slot, &fp); }, 3000));
+	CHECK(fp == friend_one.fp);
 }
 
 TEST(room_codes)
