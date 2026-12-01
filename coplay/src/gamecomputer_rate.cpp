@@ -146,7 +146,7 @@ bool GcRateControl::Tick(uint64_t now_ms, const Sample &sample)
 		return false;
 	const uint32_t before = target_kbps;
 	const uint32_t most = MaxKbps();
-	const bool lossy = sample.loss_permille >= config.overuse_loss_permille;
+	const bool lossy = sample.loss_fresh && sample.loss_permille >= config.overuse_loss_permille;
 	const bool queued = queue_delay_ms >= config.overuse_delay_ms;
 	const bool dropped = sample.frames_dropped > 0;
 	if(lossy || queued || dropped)

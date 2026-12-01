@@ -182,6 +182,11 @@ class FrameAssembler
 		 * anything was sent again or made from parity (what the host needs to know to send parity).
 		 */
 		uint16_t LossPermille() const { return loss_permille; }
+		/**
+		 * How often LossPermille() was measured so far (every two seconds, once enough of the picture
+		 * came to tell): a still picture sends too little, and the last measurement stays until then.
+		 */
+		uint32_t LossMeasurements() const { return loss_measurements; }
 
 		/** Next frame for the decoder, if one is ready. */
 		bool PopReady(AssembledFrame &frame);
@@ -257,6 +262,7 @@ class FrameAssembler
 		uint32_t loss_average_fragments = 0;
 		uint16_t loss_permille = 0;
 		bool loss_measured = false;
+		uint32_t loss_measurements = 0;
 		/** Whether the last Admit() made the frame's entry. */
 		bool admitted_new = false;
 };

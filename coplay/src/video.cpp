@@ -543,6 +543,7 @@ void FrameAssembler::Poll(uint64_t now_ms, std::vector<NackEntry> &nacks, bool &
 			const uint32_t now_permille = static_cast<uint32_t>(static_cast<uint64_t>(lost) * 1000 / loss_expected);
 			loss_permille = static_cast<uint16_t>(loss_measured ? (loss_permille * 3u + now_permille + 2) / 4 : now_permille);
 			loss_measured = true;
+			loss_measurements++;
 			loss_expected = loss_arrived = 0;
 			loss_window_ms = now_ms;
 		}

@@ -1393,6 +1393,19 @@ TEST(assembler_measures_how_much_of_the_picture_gets_lost)
 	// 10 % of the fragments of 9 frames in 10, and all of every tenth frame: 19 %
 	const uint16_t loss = a.LossPermille();
 	CHECK(loss >= 150 && loss <= 230);
+	// The window still open at the end is measured two seconds on
+	now += 2000;
+	a.Poll(now, nacks, key);
+	const uint32_t measured = a.LossMeasurements();
+	const uint16_t settled = a.LossPermille();
+	CHECK(measured >= 2);
+	// A still picture: too little to tell, the measurement stays and is not counted again
+	for(int i = 0; i < 10; i++)
+	{
+		now += 1000;
+		a.Poll(now, nacks, key);
+	}
+	CHECK(a.LossMeasurements() == measured && a.LossPermille() == settled);
 
 	// Nothing lost: it goes down again (a quarter of the way every two seconds)
 	for(uint32_t seq = 201; seq <= 1400; seq++)
@@ -12304,6 +12317,8 @@ struct GcRateRun
 	uint64_t now = 100000;
 	uint32_t highest = 0;
 	uint32_t lowest = 0xffffffffu;
+	/** Whether each decision gets a loss measured anew (a still picture: no). */
+	bool loss_fresh = true;
 
 	explicit GcRateRun(const GcRateControl::Config &config) : control(config) {}
 
@@ -12319,6 +12334,7 @@ struct GcRateRun
 			{
 				GcRateControl::Sample sample;
 				sample.loss_permille = loss;
+				sample.loss_fresh = loss_fresh;
 				sample.received_kbps = static_cast<uint32_t>(control.TargetKbps() * use);
 				sample.frames_dropped = dropped;
 				control.Tick(now, sample);
@@ -12407,6 +12423,30 @@ TEST(gc_rate_control_backs_off_on_loss_delay_and_given_up_frames)
 		run.Play(500, 0, 0, 2);
 		CHECK(run.control.TargetKbps() < 20000 && run.control.Decreases() == 1);
 	}
+}
+
+TEST(gc_rate_control_an_old_loss_does_not_keep_lowering_the_rate)
+{
+	// A burst lost at the start (a key frame over a Wi-Fi repeater), then a quiet desktop that sends too
+	// little to measure again: the old measurement stays, and must not take the rate down to the floor
+	GcRateControl::Config c;
+	c.adaptive = true;
+	c.min_kbps = 3750;
+	c.max_kbps = 30000;
+	c.start_kbps = 15000;
+	GcRateRun run(c);
+	run.Play(1000);
+	run.Play(500, 156);
+	CHECK(run.control.Decreases() == 1);
+	const uint32_t after_burst = run.control.TargetKbps();
+	run.loss_fresh = false;
+	run.Play(30000, 156, 0, 0, 0.05);
+	CHECK(run.control.Decreases() == 1);
+	CHECK(run.control.TargetKbps() == after_burst);
+	// Measured anew and still lossy: down again
+	run.loss_fresh = true;
+	run.Play(500, 156);
+	CHECK(run.control.Decreases() == 2 && run.control.TargetKbps() < after_burst);
 }
 
 TEST(gc_rate_control_a_still_picture_does_not_lift_the_rate)

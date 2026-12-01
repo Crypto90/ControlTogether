@@ -614,6 +614,7 @@ void GameComputerClient::Private::Run()
 	uint64_t second_bytes = 0, rate_bytes = 0;
 	uint32_t second_frames = 0;
 	uint64_t dropped_before = 0;
+	uint32_t loss_measurements_before = 0;
 	// Coming back after a drop (kGcFeatureResume): its Hello again, with take_over
 	bool reconnecting = false;
 	uint64_t reconnect_started = 0, last_hello = 0;
@@ -721,6 +722,8 @@ void GameComputerClient::Private::Run()
 				const FrameAssembler::Stats &vs = assembler.GetStats();
 				GcRateControl::Sample sample;
 				sample.loss_permille = assembler.LossPermille();
+				sample.loss_fresh = assembler.LossMeasurements() != loss_measurements_before;
+				loss_measurements_before = assembler.LossMeasurements();
 				sample.received_kbps = static_cast<uint32_t>(rate_bytes * 8 / std::max<uint64_t>(1, rate_span));
 				sample.frames_dropped = static_cast<uint32_t>(vs.frames_dropped - dropped_before);
 				dropped_before = vs.frames_dropped;

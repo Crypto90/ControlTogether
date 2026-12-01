@@ -795,6 +795,13 @@ class GcRateControl
 		{
 			/** Lost on the way before repairs, per thousand (FrameAssembler::LossPermille). */
 			uint16_t loss_permille = 0;
+			/**
+			 * Whether loss_permille was measured anew since the last Tick(). A still picture sends too
+			 * little to measure it, and an old measurement says nothing about now: only a fresh one
+			 * lowers the rate (else a burst at the start kept it going down to the floor on a quiet
+			 * desktop, starting the encoder anew each time).
+			 */
+			bool loss_fresh = true;
 			/** What arrived (kbit/s). */
 			uint32_t received_kbps = 0;
 			/** Frames that had to be given up. */
