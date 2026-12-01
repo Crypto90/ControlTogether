@@ -111,6 +111,23 @@ if [ -n "$relay_rows" ]; then
 	echo "| --- | --- | --- |"
 	echo "$relay_rows"
 fi
+
+# controltogether-pad for CryptoPad: only when this release has it
+pad_rows="$(
+	row "Windows 10 / 11 (64-bit)" "controltogether-pad-windows.zip" "Unzip next to CryptoPad" "$@"
+	row "macOS 15 or newer (Apple silicon)" "controltogether-pad-macos.zip" "Unzip next to CryptoPad" "$@"
+	row "Linux x86_64 (any distribution)" "controltogether-pad-linux.zip" "Unzip next to CryptoPad" "$@"
+)"
+if [ -n "$pad_rows" ]; then
+	echo
+	echo "### controltogether-pad, for CryptoPad"
+	echo
+	echo "Plays on a PS5 or PS4, or on a ControlTogether game computer (a Steam Deck, Steam Machine or PC with controltogether-host), in your network with the controller only: [CryptoPad](https://github.com/Crypto90/CryptoPad) starts it to pass a controller of your computer through while it still draws it for OBS. Nothing to start by hand; the files keep their names from release to release. For developers: [docs/pad-helper.md]($SERVER/$REPO/blob/v$VERSION/docs/pad-helper.md)."
+	echo
+	echo "| System | File | How to start |"
+	echo "| --- | --- | --- |"
+	echo "$pad_rows"
+fi
 cat <<'NOTES'
 
 New here? ▶ **[See how it works in under a minute](https://www.youtube.com/watch?v=LBGrxeFblS8)** (YouTube, with sound).

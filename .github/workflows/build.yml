@@ -1,7 +1,9 @@
 # Builds ControlTogether for Linux, Windows and macOS on every push to main,
 # and publishes a release when a tag like v1.2.3 is pushed. See docs/releasing.md.
 # The relay a host can run on a server of its own (docs/relay.md) is built for all
-# three as one file each, and as a container image for a release.
+# three as one file each, and as a container image for a release. So is
+# controltogether-pad (docs/pad-helper.md), which CryptoPad starts to play on a
+# console or a game computer with the controller only: one zip per system.
 #
 # Every build job is "run one script from scripts/ inside a public image or on
 # a stock runner", so a build can be reproduced on your own machine (the scripts
@@ -110,6 +112,33 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  pad-linux:
+    # controltogether-pad as one static file for any x86_64 Linux, built in Alpine (musl). It
+    # needs no more of the project than the library's and co-play's sources and four small submodules.
+    name: Pad helper for Linux (x86_64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Fetch the submodules it uses
+        run: git submodule update --init --depth 1 test/munit third-party/nanopb third-party/jerasure third-party/gf-complete
+
+      - name: Build
+        run: |
+          version="$(scripts/ci/version.sh)"
+          docker run --rm -v "$PWD:/work" -w /work -e PSRPT_VERSION="$version" -e GITHUB_SHA \
+            docker.io/library/alpine:3.22 sh -c 'apk add --no-cache bash >/dev/null && scripts/ci/build-pad.sh linux'
+
+      - name: Keep the zip as an artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: controltogether-pad-linux
+          path: dist-pad/
+          if-no-files-found: error
+          retention-days: 14
+
   windows:
     name: Windows (cross-compiled)
     runs-on: ubuntu-24.04
@@ -159,6 +188,18 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # After the app's own artifact: a pad helper that does not build costs the app nothing
+      - name: Build the pad helper
+        run: scripts/ci/build-pad.sh windows
+
+      - name: Keep the pad helper as an artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: controltogether-pad-windows
+          path: dist-pad/
+          if-no-files-found: error
+          retention-days: 14
+
   macos:
     # GitHub's macos-15 runners are Apple silicon. The app bundles Homebrew's
     # libraries, so it runs on the runner's macOS version or newer.
@@ -200,12 +241,23 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Build the pad helper
+        run: scripts/ci/build-pad.sh macos
+
+      - name: Keep the pad helper as an artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: controltogether-pad-macos
+          path: dist-pad/
+          if-no-files-found: error
+          retention-days: 14
+
   release:
     # Only for a tag, and only when every platform has built: the release gets
     # all its files at once, with the notes from CHANGELOG.md
     name: Publish the release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, windows, macos, relay-linux]
+    needs: [linux, windows, macos, relay-linux, pad-linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
