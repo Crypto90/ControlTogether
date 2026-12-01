@@ -903,7 +903,21 @@ CHIAKI_EXPORT void ctrl_enable_features(ChiakiCtrl *ctrl)
 	if(ctrl->session->connect_info.enable_dualsense)
 	{
 		CHIAKI_LOGI(ctrl->session->log, "Enabling DualSense features");
-		const uint8_t enable[3] = { 0x00, 0x40, 0x00 };
+		uint8_t enable[3] = { 0x00, 0x40, 0x00 };
+		// A test (DualSense speaker sound): the three bytes from PSRPT_DS5_FEATURES, six hex digits
+		const char *test = getenv("PSRPT_DS5_FEATURES");
+		if(test && strlen(test) == 6 && strspn(test, "0123456789abcdefABCDEF") == 6)
+		{
+			for(int i = 0; i < 3; i++)
+			{
+				char pair[3] = { test[i * 2], test[i * 2 + 1], 0 };
+				enable[i] = (uint8_t)strtoul(pair, NULL, 16);
+			}
+			CHIAKI_LOGI(ctrl->session->log, "Test: DualSense features %02x%02x%02x (from PSRPT_DS5_FEATURES)",
+				enable[0], enable[1], enable[2]);
+		}
+		else if(test && *test)
+			CHIAKI_LOGW(ctrl->session->log, "Test: PSRPT_DS5_FEATURES \"%s\" is not six hex digits: the usual 004000", test);
 		ctrl_message_send(ctrl, CTRL_MESSAGE_TYPE_ENABLE_DUALSENSE_FEATURES, enable, 3);
 		const uint8_t connect[0x10] = { 0xa0, 0xab, 0x51, 0xbd, 0xd1, 0x7e, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00 };
 		ctrl_message_send(ctrl, 0x11, connect, 0x10);
