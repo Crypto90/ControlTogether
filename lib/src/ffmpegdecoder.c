@@ -76,6 +76,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_ffmpeg_decoder_init(ChiakiFfmpegDecoder *de
 
 	decoder->hw_device_ctx = hw_device_ctx ? av_buffer_ref(hw_device_ctx) : NULL;
 	decoder->hw_pix_fmt = AV_PIX_FMT_NONE;
+	decoder->software_codecs = 0;
 
 #if LIBAVCODEC_VERSION_INT < AV_VERSION_INT(58, 10, 100)
 	avcodec_register_all();
@@ -173,7 +174,9 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_ffmpeg_decoder_set_codec(ChiakiFfmpegDecode
 		return CHIAKI_ERR_MEMORY;
 	chiaki_mutex_lock(&decoder->mutex);
 	enum AVPixelFormat hw_pix_fmt = AV_PIX_FMT_NONE;
-	if(decoder->hw_device_ctx)
+	if(decoder->hw_device_ctx && (decoder->software_codecs & (1u << codec)))
+		CHIAKI_LOGI(decoder->log, "The graphics card does not decode %s here: decoding it in software", chiaki_codec_name(codec));
+	else if(decoder->hw_device_ctx)
 	{
 		const enum AVHWDeviceType type = ((AVHWDeviceContext *)decoder->hw_device_ctx->data)->type;
 		for(int i = 0;; i++)
@@ -211,6 +214,21 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_ffmpeg_decoder_set_codec(ChiakiFfmpegDecode
 	chiaki_mutex_unlock(&decoder->mutex);
 	CHIAKI_LOGI(decoder->log, "Decoding %s from now on", chiaki_codec_name(codec));
 	return CHIAKI_ERR_SUCCESS;
+}
+
+CHIAKI_EXPORT void chiaki_ffmpeg_decoder_set_software(ChiakiFfmpegDecoder *decoder, ChiakiCodec codec, bool software)
+{
+	uint32_t bits = 1u << codec;
+	if(codec == CHIAKI_CODEC_H265 || codec == CHIAKI_CODEC_H265_HDR)
+		bits = (1u << CHIAKI_CODEC_H265) | (1u << CHIAKI_CODEC_H265_HDR);
+	else if(codec == CHIAKI_CODEC_AV1 || codec == CHIAKI_CODEC_AV1_HDR)
+		bits = (1u << CHIAKI_CODEC_AV1) | (1u << CHIAKI_CODEC_AV1_HDR);
+	chiaki_mutex_lock(&decoder->mutex);
+	if(software)
+		decoder->software_codecs |= bits;
+	else
+		decoder->software_codecs &= ~bits;
+	chiaki_mutex_unlock(&decoder->mutex);
 }
 
 CHIAKI_EXPORT bool chiaki_ffmpeg_decoder_video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool frame_recovered, void *user)

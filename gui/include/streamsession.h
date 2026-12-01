@@ -901,6 +901,8 @@ class StreamSession : public QObject
 		QString gc_pads_note;
 		/** Why a PlayStation controller became an Xbox one there (GcStatus::pads_problem with controllers). */
 		QString gc_kinds_note;
+		/** The host was told once in this session that a PlayStation controller became an Xbox one there. */
+		bool gc_kinds_said = false;
 		/** What the game computer can do (coplay::GcFeature bits), from its status. */
 		uint32_t gc_features = 0;
 		QVariantList gc_games;

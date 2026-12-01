@@ -14,6 +14,7 @@
 
 #include "streamsession.h"
 #include "gcdesktop.h"
+#include "gcdecodeprobe.h"
 #include "pcsource.h"
 #include "voicechat.h"
 
@@ -171,12 +172,27 @@ uint32_t StreamSession::GcFeatures()
 		return f;
 	const bool hevc = avcodec_find_decoder(AV_CODEC_ID_HEVC) != nullptr;
 	const bool av1 = DecodesAv1(ffmpeg_decoder);
+	// Automatic asks for HEVC and AV1 only where they decode on the graphics card, as the stream's
+	// decoder would: tried once with a tiny key frame (gcdecodeprobe.h). A card FFmpeg has a decoder
+	// for may still refuse it when it starts, and decoding in software costs time and delay (an AMD
+	// Radeon R9 M395X with d3d11va and HEVC). Where it refuses, the decoder takes that codec in software
+	// from the start, without trying the card again at every key frame
+	std::string hevc_why, av1_why;
+	const bool hevc_card = hevc && GcDecodeProbe::InHardware(AV_CODEC_ID_HEVC, ffmpeg_decoder->hw_device_ctx, &hevc_why);
+	const bool av1_card = av1 && ffmpeg_decoder->hw_device_ctx && GcDecodeProbe::InHardware(AV_CODEC_ID_AV1, ffmpeg_decoder->hw_device_ctx, &av1_why);
+	if(ffmpeg_decoder->hw_device_ctx)
+	{
+		chiaki_ffmpeg_decoder_set_software(ffmpeg_decoder, CHIAKI_CODEC_H265, hevc && !hevc_card);
+		chiaki_ffmpeg_decoder_set_software(ffmpeg_decoder, CHIAKI_CODEC_AV1, av1 && !av1_card && !avcodec_find_decoder_by_name("libdav1d"));
+	}
+	CHIAKI_LOGI(GetChiakiLog(), "Game computer: this computer's graphics card decodes HEVC: %s (%s); AV1: %s (%s)",
+		hevc_card ? "yes" : "no", hevc_why.c_str(), av1_card ? "yes" : "no", av1_why.empty() ? "no card's decoder" : av1_why.c_str());
 	uint32_t codecs = 0;
 	switch(gc_codec_wish)
 	{
 		case 1: // H.264
 			break;
-		case 2:
+		case 2: // Chosen in Settings: as chosen, also where it decodes in software
 			codecs = hevc ? coplay::kGcFeatureHevc : 0;
 			break;
 		case 3:
@@ -184,8 +200,8 @@ uint32_t StreamSession::GcFeatures()
 				CHIAKI_LOGW(GetChiakiLog(), "Game computer: AV1 was chosen, but this computer does not decode it: %s", hevc ? "HEVC instead" : "H.264 instead");
 			codecs = av1 ? coplay::kGcFeatureAv1 : hevc ? coplay::kGcFeatureHevc : 0;
 			break;
-		default: // Automatic: whatever both can; HEVC comes first there
-			codecs = (hevc ? coplay::kGcFeatureHevc : 0) | (av1 ? coplay::kGcFeatureAv1 : 0);
+		default: // Automatic: whatever both can on the card; HEVC comes first there. Else H.264
+			codecs = (hevc_card ? coplay::kGcFeatureHevc : 0) | (av1_card ? coplay::kGcFeatureAv1 : 0);
 			break;
 	}
 	// AV1 is for the host alone: friends' apps and browsers decode H.264 and HEVC, and get the
@@ -193,7 +209,7 @@ uint32_t StreamSession::GcFeatures()
 	if((codecs & coplay::kGcFeatureAv1) && IsCoPlayHosting())
 	{
 		codecs &= ~static_cast<uint32_t>(coplay::kGcFeatureAv1);
-		if(hevc)
+		if(gc_codec_wish == 0 ? hevc_card : hevc)
 			codecs |= coplay::kGcFeatureHevc;
 		CHIAKI_LOGI(GetChiakiLog(), "Game computer: no AV1 while friends can join (their apps decode H.264 and HEVC)");
 	}
@@ -1097,13 +1113,22 @@ void StreamSession::GcOnStatus(const coplay::GcStatus &status)
 		SetCoPlayRoomGame(pc_game, QString());
 		emit PcGameChanged(pc_game);
 	}
-	// With controllers (from 1.0.0): why a player's PlayStation controller is an Xbox controller there
+	// With controllers (from 1.0.0): a player's PlayStation controller became an Xbox controller there
+	// (Linux without uhid allowed yet, an older driver on Windows). Said once, short; the whole reason
+	// is in the log here and there
 	const QString kinds_note = status.pads > 0 ? QString::fromStdString(status.pads_problem) : QString();
 	if(kinds_note != gc_kinds_note)
 	{
 		gc_kinds_note = kinds_note;
 		if(!kinds_note.isEmpty())
-			emit CoPlayNotice(tr("%1 plugs in an Xbox controller for a PlayStation controller: %2").arg(gc_name, kinds_note));
+		{
+			CHIAKI_LOGW(GetChiakiLog(), "Game computer: a PlayStation controller became an Xbox controller there: %s", qPrintable(kinds_note));
+			if(!gc_kinds_said)
+			{
+				gc_kinds_said = true;
+				emit CoPlayNotice(tr("%1 plays your PlayStation controller as an Xbox controller. \"Set up controllers\" there once changes that.").arg(gc_name));
+			}
+		}
 	}
 	// No controllers there: the players watch, and the host is told why once
 	const QString problem = status.pads == 0 && !status.pads_problem.empty() ? QString::fromStdString(status.pads_problem) : QString();
