@@ -144,6 +144,9 @@ shortcuts on each, and the app as the friend.
 without being the host's does not, a guest who is no friend and an older app never answer;
 `net_friend_proof_of_another_connection_counts_for_nothing`, `net_friend_proves_itself_through_the_relay`),
 the app's and the page's bytes against each other (`friend_check` in `test/web/friends-vectors.json`,
-`test/web/friends.test.mjs`), the page's answering in `test/web/desktop.test.mjs`. The room panel's
+`test/web/friends.test.mjs`), the page's answering in `test/web/desktop.test.mjs`, both friends clients against the real friends
+server (`test/friends-client.sh`: what the app hands a session of its friends;
+`test/web/friends-client.test.mjs`: the page answers a friend who hosts, nobody else, and no one
+once unfriended). The room panel's
 row rendered with `scripts/appshot`. **Not tried yet:** two real apps or an app and a page that are
 friends, in a real session.

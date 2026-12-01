@@ -25,6 +25,8 @@
 
 #include "friends.h"
 
+#include <coplay/crypto.h>
+
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
@@ -352,6 +354,27 @@ int main(int argc, char **argv)
 	// Both see the same safety code
 	const QString safety = Entry(a.Friends(), QStringLiteral("fp"), fb).value(QStringLiteral("safety")).toString();
 	CHECK(safety.size() == 29 && safety == Entry(b.Friends(), QStringLiteral("fp"), fa).value(QStringLiteral("safety")).toString());
+
+	// ---- friends in a session (Friends may control this computer): what the session gets of them
+	{
+		namespace fc = coplay::friends;
+		CHECK(a.IsFriend(fb) && b.IsFriend(fa) && !a.IsFriend(fa) && !a.IsFriend(QString()));
+		CHECK(a.FriendName(fb) == QLatin1String("Bob"));
+		fc::Identity alice, bob;
+		CHECK(a.SessionIdentity(alice) && b.SessionIdentity(bob));
+		CHECK(QString::fromStdString(coplay::Base64UrlEncode(alice.fp.data(), alice.fp.size())) == fa);
+		const std::vector<fc::KnownFriend> bobs = b.SessionFriends();
+		CHECK(bobs.size() == 1 && bobs[0].fp == alice.fp && bobs[0].iks == alice.iks.pub && bobs[0].ikd == alice.ikd.pub);
+		// Alice hosts and asks; Bob answers with what the session got; Alice reads that it is Bob
+		fc::Id16 challenge{}, nonce{};
+		coplay::RandomBytes(challenge.data(), challenge.size());
+		coplay::RandomBytes(nonce.data(), nonce.size());
+		fc::Bytes ask, proof;
+		fc::Id16 who{};
+		CHECK(fc::MakeFriendAsk(alice, challenge, nonce, ask));
+		CHECK(fc::AnswerFriendAsk(bob, bobs, nonce, ask, proof));
+		CHECK(fc::CheckFriendProof(alice, challenge, nonce, proof, who) && who == bob.fp);
+	}
 
 	// ---- statuses: what one does, the other sees
 	b.SetActivity(QStringLiteral("Playing Astro Bot on PS5"), QVariantMap());
@@ -807,6 +830,8 @@ int main(int argc, char **argv)
 	CHECK(b.Friends().isEmpty());
 	CHECK(Entry(a.Friends(), QStringLiteral("fp"), fb).isEmpty());
 	CHECK(Entry(a2.Friends(), QStringLiteral("fp"), fb).isEmpty());
+	// A session no longer counts them as friends
+	CHECK(!a.IsFriend(fb) && !b.IsFriend(fa) && b.SessionFriends().empty() && a.FriendName(fb).isEmpty());
 
 	// ---- blocking: a new request comes, Bob blocks, the next one never shows
 	a.sendRequest(b.Link(), QStringLiteral("Sorry, again?"));
