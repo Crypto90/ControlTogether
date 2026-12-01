@@ -129,10 +129,14 @@ bool ReadPadState(ByteReader &r, PadState &s)
  * A game computer's modes in three bits (StreamInfo::gc_switching, gc_mode_for_guests): 0 nothing;
  * 1 to the desktop, 2 to Game Mode, 3 its desktop asks on its screen; guests may switch it and it
  * is 4 in Game Mode, 5 in Desktop Mode, 6 its desktop asks on its screen (back to Game Mode). While
- * it goes from one mode to the other, guests switch nothing.
+ * it goes from one mode to the other, guests switch nothing. From 1.0.0, 7: the host's app comes
+ * back to its game computer after a drop (kGcSwitchingReconnecting, 5 in gc_switching); guests
+ * before it read 7 as nothing.
  */
 static uint8_t GcModeBits(const StreamInfo &s)
 {
+	if(s.gc_switching == 5)
+		return 7;
 	if(s.gc_switching == 1 || s.gc_switching == 2)
 		return s.gc_switching;
 	if(s.gc_switching == 3)
@@ -142,7 +146,7 @@ static uint8_t GcModeBits(const StreamInfo &s)
 
 static void ReadGcModeBits(uint8_t bits, StreamInfo &s)
 {
-	static const uint8_t switching[8] = { 0, 1, 2, 3, 0, 0, 3, 0 };
+	static const uint8_t switching[8] = { 0, 1, 2, 3, 0, 0, 3, 5 };
 	static const uint8_t may[8] = { 0, 0, 0, 0, 1, 2, 2, 0 };
 	s.gc_switching = switching[bits & 7];
 	s.gc_mode_for_guests = may[bits & 7];

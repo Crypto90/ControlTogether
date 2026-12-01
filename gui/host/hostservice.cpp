@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include "hostservice.h"
+#include "hostdisplay.h"
 #include "hostsystem.h"
 #include "hostupdate.h"
 
@@ -69,6 +70,52 @@ PcSource::Target FromGc(const coplay::GameComputerTarget &g)
 	return PcSource::Target::FromMap(m);
 }
 
+/** The codec on the wire (the Welcome's) of a capture's. */
+coplay::VideoCodec WireCodec(PcCapture::Config::Codec codec, bool hdr)
+{
+	switch(codec)
+	{
+		case PcCapture::Config::Codec::Hevc:
+			return hdr ? coplay::VideoCodec::H265Hdr : coplay::VideoCodec::H265;
+		case PcCapture::Config::Codec::Av1:
+			return hdr ? coplay::VideoCodec::Av1Hdr : coplay::VideoCodec::Av1;
+		default:
+			return coplay::VideoCodec::H264;
+	}
+}
+
+PcCapture::Config::Codec CaptureCodec(coplay::VideoCodec codec)
+{
+	switch(codec)
+	{
+		case coplay::VideoCodec::H265:
+		case coplay::VideoCodec::H265Hdr:
+			return PcCapture::Config::Codec::Hevc;
+		case coplay::VideoCodec::Av1:
+		case coplay::VideoCodec::Av1Hdr:
+			return PcCapture::Config::Codec::Av1;
+		default:
+			return PcCapture::Config::Codec::H264;
+	}
+}
+
+const char *CodecText(coplay::VideoCodec codec)
+{
+	switch(codec)
+	{
+		case coplay::VideoCodec::H265:
+			return "HEVC";
+		case coplay::VideoCodec::H265Hdr:
+			return "HEVC in HDR10";
+		case coplay::VideoCodec::Av1:
+			return "AV1";
+		case coplay::VideoCodec::Av1Hdr:
+			return "AV1 in HDR10";
+		default:
+			return "H.264";
+	}
+}
+
 /** What a game computer shares when the app leaves it the choice: like a console, its whole screen. */
 PcSource::Target DefaultTarget(const QString &portal_token)
 {
@@ -92,6 +139,12 @@ PcSource::Target DefaultTarget(const QString &portal_token)
 	}
 	for(const PcSource::Target &t : all)
 	{
+		// KDE without any screen (its TV unplugged): a screen of its own
+		if(t.kind == QLatin1String("virtual"))
+			return t;
+	}
+	for(const PcSource::Target &t : all)
+	{
 		if(t.kind == QLatin1String("portal"))
 		{
 			PcSource::Target p = t;
@@ -100,6 +153,19 @@ PcSource::Target DefaultTarget(const QString &portal_token)
 		}
 	}
 	return PcSource::Target();
+}
+
+/** A desktop's picture on Linux (its own screen sharing, or the system's), not Steam's Game Mode's. */
+bool DesktopKind(const QString &kind)
+{
+	return kind == QLatin1String("portal") || kind == QLatin1String("screen") || kind == QLatin1String("window")
+		|| kind == QLatin1String("virtual");
+}
+
+/** Whether two targets are of the same mode (Game Mode's picture, or the desktop's). */
+bool SameMode(const QString &a, const QString &b)
+{
+	return a == b || (DesktopKind(a) && DesktopKind(b));
 }
 
 } // namespace
@@ -113,6 +179,52 @@ HostService::HostService(HostStore *store, QObject *parent) : QObject(parent), s
 HostService::~HostService()
 {
 	Stop();
+	RestoreDisplay(QStringLiteral("as it stops"));
+}
+
+uint32_t HostService::MediaFeatures() const
+{
+	return own_features | (display_possible ? coplay::kGcFeatureDisplayMatch : 0);
+}
+
+void HostService::RestoreDisplay(const QString &when)
+{
+	if(!display || !display->Changed())
+		return;
+	QString what;
+	if(display->Restore(&what))
+	{
+		display_restore_said.clear();
+		Log(QStringLiteral("Its screen %1: %2").arg(when, what));
+		return;
+	}
+	// Tried again now and then (in Steam's Game Mode, until the desktop is back): said once each
+	if(what == display_restore_said)
+		return;
+	display_restore_said = what;
+	Log(QStringLiteral("Its screen could not be put back %1 (it tries again): %2").arg(when, what));
+}
+
+void HostService::SendHdrMeta(const PcSource::Target &target)
+{
+	if(!server)
+		return;
+	double peak = 0;
+	if(!coplay::IsHdr(session_codec) || !PcSource::HdrScreen(target, &peak))
+	{
+		server->SetHdrMeta(nullptr);
+		return;
+	}
+	// The screens HDR is captured from: a Mac's (Display P3), the test picture's as one; MaxCLL and
+	// MaxFALL are not known while a game is played
+	coplay::GcHdrMeta meta;
+	meta.primary_x = { 34000, 13250, 7500 };
+	meta.primary_y = { 16000, 34500, 3000 };
+	meta.white_x = 15635;
+	meta.white_y = 16450;
+	meta.max_luminance = static_cast<uint32_t>((peak > 0 ? peak : 1000) * 10000);
+	meta.min_luminance = 50; // 0.005 cd/m²
+	server->SetHdrMeta(&meta);
 }
 
 void HostService::Log(const QString &line) const
@@ -140,6 +252,23 @@ bool HostService::Start(QString *error)
 	for(const QString &mac : wake_said)
 		info.wake.push_back(mac.toStdString());
 	ReloadApps();
+
+	// What its graphics card encodes and its screen captures besides H.264 SDR, and whether it has
+	// a microphone for the players (docs/game-computer.md)
+	{
+		const PcSource::Encoders encoders = PcSource::HardwareEncoders();
+		const bool hdr = PcSource::CanCaptureHdr() && (encoders.hevc_10bit || encoders.av1_10bit);
+		own_features = (encoders.hevc.empty() ? 0 : coplay::kGcFeatureHevc) | (encoders.av1.empty() ? 0 : coplay::kGcFeatureAv1)
+			| (hdr ? coplay::kGcFeatureHdr : 0) | (PcVirtualMic::Unsupported().isEmpty() ? coplay::kGcFeatureMic : 0);
+		Log(QStringLiteral("Picture: H.264%1%2, HDR10 %3. Microphone for the players: %4")
+			.arg(encoders.hevc.empty() ? QString() : QStringLiteral(", HEVC (%1)").arg(QString::fromStdString(encoders.hevc)))
+			.arg(encoders.av1.empty() ? QString() : QStringLiteral(", AV1 (%1)").arg(QString::fromStdString(encoders.av1)))
+			.arg(hdr ? QStringLiteral("where its screen shows HDR") : QStringLiteral("not here"))
+			.arg(PcVirtualMic::Unsupported().isEmpty() ? QStringLiteral("yes") : PcVirtualMic::Unsupported()));
+	}
+	// A screen set to an app's picture by a run that ended without putting it back
+	display = std::make_unique<HostDisplay::Matcher>(store->Dir() + QStringLiteral("/display-changed.json"));
+	RestoreDisplay(QStringLiteral("after the last run"));
 
 	coplay::GameComputerServerConfig config;
 	config.port = settings.port;
@@ -219,27 +348,86 @@ bool HostService::Start(QString *error)
 		}
 		if(!pads || states.empty())
 			return;
-		// As many controllers as the app sends: one, or four with each their own controller
+		// As many controllers as the app sends (one for each player), each of the kind the player
+		// holds where the app says it (from 1.0.0), else Xbox 360 controllers as before
 		const int wanted = qBound(1, static_cast<int>(states.size()), VirtualPads::kMaxPads);
-		if(wanted != pad_count)
+		std::vector<uint8_t> kinds = pad_kinds;
+		kinds.resize(static_cast<size_t>(wanted), coplay::kGcPadXbox360);
+		if(wanted != pad_count || kinds != plugged_for)
 		{
-			pads->SetCount(wanted);
-			pad_count = wanted;
+			pads->SetKinds(kinds);
+			plugged_for = kinds;
+			pad_count = pads->Count();
+			for(int i = pad_count; i < VirtualPads::kMaxPads; i++)
+				server->ClearPadFeedback(static_cast<size_t>(i));
+			// What each player got, and why a PlayStation controller became an Xbox one
+			QString note;
+			QStringList said;
+			for(int i = 0; i < pad_count; i++)
+			{
+				const uint8_t got = pads->Kind(i);
+				if(kinds[static_cast<size_t>(i)] != coplay::kGcPadXbox360 && got == coplay::kGcPadXbox360)
+					note = pads->KindProblem();
+				said << QStringLiteral("player %1 %2").arg(i + 1).arg(got == coplay::kGcPadDualSense ? QStringLiteral("DualSense")
+					: got == coplay::kGcPadDualShock4 ? QStringLiteral("DualShock 4") : QStringLiteral("Xbox 360 controller"));
+			}
+			QMetaObject::invokeMethod(this, [this, note, said]() {
+				Log(QStringLiteral("Controllers: %1").arg(said.join(QStringLiteral(", "))));
+				if(!note.isEmpty() && note != pads_note)
+					Log(QStringLiteral("Note: %1").arg(note));
+				pads_note = note;
+				if(server && server->InSession())
+					server->SetStatus(Status());
+			}, Qt::QueuedConnection);
 		}
 		for(int i = 0; i < pad_count; i++)
 			pads->Set(i, states[static_cast<size_t>(i)]);
+	};
+	// Which controller each player holds (from 1.0.0): the next controllers' packet plugs them in
+	config.on_pad_kinds = [this](const std::vector<uint8_t> &kinds) {
+		std::lock_guard<std::mutex> lock(pads_mutex);
+		pad_kinds = kinds;
+	};
+	// Sleep, restart, shut down; Steam's games, Big Picture: the app's host only (the session's app)
+	config.on_power = [this](uint32_t request, uint8_t action) {
+		QMetaObject::invokeMethod(this, [this, request, action]() { Power(request, action); }, Qt::QueuedConnection);
+	};
+	config.on_launch = [this](uint32_t request, uint8_t op, uint32_t appid) {
+		QMetaObject::invokeMethod(this, [this, request, op, appid]() { Launch(request, op, appid); }, Qt::QueuedConnection);
 	};
 	config.on_keyframe_request = [this]() {
 		std::lock_guard<std::mutex> lock(pads_mutex);
 		if(capture)
 			capture->RequestKeyframe();
 	};
-	// Remote desktop: the guest the app's host lets control this computer
+	// Remote desktop: the app's host itself (Control the game computer), or a guest it lets
 	config.on_desktop = [this](const coplay::KeyMouseState &state, int wheel_y, int wheel_x, bool gone) {
 		QMetaObject::invokeMethod(this, [this, state, wheel_y, wheel_x, gone] { Desktop(state, wheel_y, wheel_x, gone); }, Qt::QueuedConnection);
 	};
 	config.on_mode_switch = [this](uint8_t mode) {
 		QMetaObject::invokeMethod(this, [this, mode]() { SwitchMode(mode); }, Qt::QueuedConnection);
+	};
+	// From 1.0.0: the app asks for another bit rate, as its loss and delay say (docs/game-computer.md,
+	// "Wi-Fi"); the encoder takes it without a stream of key frames (PcCapture::SetBitrate)
+	config.on_rate = [this](uint32_t kbps, uint16_t loss_permille) {
+		{
+			// Lower because much of the picture gets lost (the app's own threshold, 6 %): at once
+			std::lock_guard<std::mutex> lock(pads_mutex);
+			if(capture)
+				capture->SetBitrate(static_cast<int>(kbps), loss_permille >= 60);
+		}
+		QMetaObject::invokeMethod(this, [this, kbps]() {
+			// A picture started anew after a switch of modes starts at the rate of now
+			session_hello.kbps = kbps;
+			if(verbose)
+				Log(QStringLiteral("\"%1\" asks for %2 kbit/s").arg(app_name).arg(kbps));
+		}, Qt::QueuedConnection);
+	};
+	// The players' microphone, into "ControlTogether microphone"
+	config.on_mic = [this](const uint8_t *data, size_t size) {
+		std::lock_guard<std::mutex> lock(mic_mutex);
+		if(mic)
+			mic->PushOpus(data, size);
 	};
 	config.on_session_end = [this](const std::string &why) {
 		const QString text = QString::fromStdString(why);
@@ -289,9 +477,17 @@ bool HostService::Start(QString *error)
 	connect(&apps_timer, &QTimer::timeout, this, &HostService::ReloadApps);
 	apps_timer.start(2000);
 	connect(&game_timer, &QTimer::timeout, this, &HostService::CheckGame);
+	// A screen that could not be put back yet (the desktop that was set is not there now)
+	connect(&game_timer, &QTimer::timeout, this, [this]() {
+		if(display && display->Changed() && server && !server->InSession())
+			RestoreDisplay(QStringLiteral("later"));
+	});
 	game_timer.start(kGameCheckMs);
 	// The adapters change (a cable plugged in, waking switched on): asked again each minute
 	connect(&wake_timer, &QTimer::timeout, this, [this]() {
+		// Not while an app plays: on Windows the question takes a second (PowerShell)
+		if(server && server->InSession())
+			return;
 		const QStringList macs = HostSystem::WakeMacs();
 		if(macs == wake_said || !server)
 			return;
@@ -306,6 +502,19 @@ bool HostService::Start(QString *error)
 	wake_timer.start(60000);
 	connect(&pin_timer, &QTimer::timeout, this, &HostService::CheckPin);
 	pin_timer.start(1000);
+	// What the encoder does, for the app's stats
+	connect(&encoder_timer, &QTimer::timeout, this, [this]() {
+		PcCapture::Stats st;
+		{
+			std::lock_guard<std::mutex> lock(pads_mutex);
+			if(!capture)
+				return;
+			st = capture->GetStats();
+		}
+		if(server)
+			server->SetEncoderStats(static_cast<uint32_t>(std::max(0, st.target_kbps)), static_cast<uint32_t>(std::max(0, st.encode_us)));
+	});
+	encoder_timer.start(1000);
 
 	// What it was started from, to see when that is replaced
 	start_program = HostSystem::OwnProgram();
@@ -405,8 +614,18 @@ void HostService::StartSession(const coplay::GcPairedApp &app, const coplay::GcH
 	const int session = ++session_number;
 	app_name = QString::fromStdString(hello.app_name.empty() ? app.name : hello.app_name);
 	app_id = app.id;
+	// The controllers only (controltogether-pad, an app whose host plays on the TV here): no picture
+	if(coplay::GcPadsOnly(hello, Status().features))
+	{
+		StartPadsOnly(hello, session);
+		return;
+	}
 	PcSource::Target target;
-	if(hello.target.kind.empty())
+	// The system's question on the screen, chosen in the app before KDE's own screen sharing came (or
+	// on another desktop): where this desktop shares without asking, its main screen instead. Nobody
+	// is at a game computer's screen to answer.
+	const bool asks_where_none_needed = hello.target.kind == "portal" && DefaultTarget(QString()).kind != QLatin1String("portal");
+	if(hello.target.kind.empty() || asks_where_none_needed)
 		target = DefaultTarget(settings.portal_token);
 	else
 	{
@@ -424,8 +643,15 @@ void HostService::StartSession(const coplay::GcPairedApp &app, const coplay::GcH
 	{
 		const QString why = PcSource::Unsupported();
 		server->RejectSession(coplay::GcRejectReason::CannotShare,
-			(why.isEmpty() ? QStringLiteral("The game computer has nothing to share.") : why).toStdString());
+			CannotShareText(why.isEmpty() ? QStringLiteral("The game computer has nothing to share.") : why));
 		return;
+	}
+	if(target.kind == QLatin1String("virtual"))
+	{
+		// A screen of its own as large as the picture the app asks for (16:9): nothing to scale
+		const int h = std::clamp(static_cast<int>(hello.height > 0 ? hello.height : settings.height), 360, 2160) & ~1;
+		target.height = h;
+		target.width = ((h * 16 / 9) + 8) & ~15;
 	}
 	Log(QStringLiteral("\"%1\" wants to play: sharing %2").arg(app_name, target.title));
 	if(target.kind == QLatin1String("portal"))
@@ -446,6 +672,15 @@ void HostService::StartSession(const coplay::GcPairedApp &app, const coplay::GcH
 
 void HostService::StartPortal(const PcSource::Target &target, const coplay::GcHello &hello, int session, bool again)
 {
+	// Its screen is off (a TV switched off, none plugged in): nothing to share, and nobody could
+	// choose on it. Said at once, instead of the app waiting for a choice that cannot come
+	QString how;
+	if(HostDisplay::ScreensNow(&how) == HostDisplay::Screens::Off)
+	{
+		Log(QStringLiteral("Its screen is off (%1): nothing to share, the app is told so").arg(how));
+		server->RejectSession(coplay::GcRejectReason::CannotShare, HostDisplay::ScreenOffText(QString::fromStdString(info.name)).toStdString());
+		return;
+	}
 	// Linux: the system's screen sharing asks on this computer's screen, or shares what it
 	// shared last time without asking. The app shows meanwhile that somebody here has to choose.
 	auto on_screen = [this]() {
@@ -466,9 +701,10 @@ void HostService::StartPortal(const PcSource::Target &target, const coplay::GcHe
 			if(stream.fd < 0)
 			{
 				portal.reset();
-				server->RejectSession(coplay::GcRejectReason::CannotShare, (error.isEmpty()
+				// Its screen is off (a TV switched off, none plugged in): nothing to share, and nobody can choose
+				server->RejectSession(coplay::GcRejectReason::CannotShare, CannotShareText(error.isEmpty()
 					? QStringLiteral("Nobody chose what to share on the game computer's screen.")
-					: QStringLiteral("The game computer's screen sharing did not start: %1").arg(error)).toStdString());
+					: QStringLiteral("The game computer's screen sharing did not start: %1").arg(error)));
 				return;
 			}
 			portal_fd = stream.fd;
@@ -489,7 +725,7 @@ void HostService::StartPortal(const PcSource::Target &target, const coplay::GcHe
 	if(!asked && again)
 	{
 		server->RejectSession(coplay::GcRejectReason::CannotShare,
-			"The game computer's screen sharing does not start with its desktop's settings.");
+			CannotShareText(QStringLiteral("The game computer's screen sharing does not start with its desktop's settings.")));
 	}
 	else if(!asked)
 	{
@@ -539,37 +775,44 @@ void HostService::StartCapture(const PcSource::Target &target, const coplay::GcH
 {
 	if(session != session_number)
 		return;
+	// "Match its screen to this one": the app's picture height and frame rate, where it asks and
+	// this computer can now (not in Steam's Game Mode)
+	QString why_not;
+	display_possible = HostDisplay::Matcher::Possible(&why_not);
+	// (A screen of its own is made at the picture's size already)
+	if((hello.features & coplay::kGcFeatureDisplayMatch) && display && target.kind != QLatin1String("virtual"))
+	{
+		QString what;
+		if(!display_possible)
+			Log(QStringLiteral("\"%1\" asks to set its screen to %2 lines at %3 fps: not here, %4").arg(app_name).arg(hello.height).arg(hello.fps).arg(why_not));
+		else if(display->Match(target, hello.height, hello.fps, &what))
+		{
+			Log(QStringLiteral("Its screen is set to the picture for \"%1\": %2").arg(app_name, what));
+			// The screen takes a moment to show the new mode; then the picture starts, of the
+			// target as it is now (a screen's size changed)
+			QTimer::singleShot(2000, this, [this, target, hello, session]() {
+				if(session != session_number)
+					return;
+				const PcSource::Target now = PcSource::Find(target);
+				OpenPicture(now.Valid() ? now : target, hello, session);
+			});
+			return;
+		}
+		else
+			Log(QStringLiteral("Its screen stays as it is for \"%1\": %2").arg(app_name, what));
+	}
+	OpenPicture(target, hello, session);
+}
+
+void HostService::OpenPicture(const PcSource::Target &target, const coplay::GcHello &hello, int session)
+{
+	if(session != session_number)
+		return;
 	title = target.title;
 	shared_target = target.ToMap();
 	// The players' controllers; without the driver or uinput they watch
-	pads_problem.clear();
-	std::unique_ptr<VirtualPads> new_pads;
 	int count = 0;
-	if(hello.pads > 0 && target.kind != QLatin1String("device"))
-	{
-		new_pads = std::make_unique<VirtualPads>();
-		std::string error;
-		if(new_pads->Open(&error))
-		{
-			count = qBound(1, static_cast<int>(hello.pads), VirtualPads::kMaxPads);
-			new_pads->SetCount(count);
-			new_pads->on_rumble = [this](int index, uint8_t left, uint8_t right) {
-				if(server && index >= 0)
-					server->SetRumble(static_cast<size_t>(index), left, right);
-			};
-		}
-		else
-		{
-			pads_problem = QString::fromStdString(error);
-#ifdef __APPLE__
-			// The app's own words are for its host, who plays on the Mac itself; here nobody does
-			pads_problem = QStringLiteral("A Mac lets programs add game controllers only with a permission Apple gives out itself. "
-				"Somebody at the Mac can play with its own controller or keyboard.");
-#endif
-			new_pads.reset();
-			Log(QStringLiteral("No controllers for the players: %1").arg(pads_problem));
-		}
-	}
+	std::unique_ptr<VirtualPads> new_pads = OpenPads(hello, target.kind == QLatin1String("device"), &count);
 
 	std::string error;
 	auto new_capture = NewCapture(target, hello, session, &error);
@@ -577,7 +820,7 @@ void HostService::StartCapture(const PcSource::Target &target, const coplay::GcH
 	{
 		Log(QStringLiteral("The picture cannot be shared: %1").arg(QString::fromStdString(error)));
 		server->RejectSession(coplay::GcRejectReason::CannotShare,
-			QStringLiteral("The game computer cannot share its picture: %1").arg(QString::fromStdString(error)).toStdString());
+			CannotShareText(QStringLiteral("The game computer cannot share its picture: %1").arg(QString::fromStdString(error))));
 		if(new_pads)
 			new_pads->Close();
 		StopCapture();
@@ -585,11 +828,30 @@ void HostService::StartCapture(const PcSource::Target &target, const coplay::GcH
 	}
 	session_hello = hello;
 	current_target = target;
+	session_codec = WireCodec(new_capture->CodecInUse(), new_capture->Hdr());
 	{
 		std::lock_guard<std::mutex> lock(pads_mutex);
 		capture = std::move(new_capture);
 		pads = std::move(new_pads);
 		pad_count = pads ? count : 0;
+		pad_kinds.clear();
+		plugged_for.assign(static_cast<size_t>(pad_count), coplay::kGcPadXbox360);
+	}
+	pads_note.clear();
+	SendHdrMeta(target);
+	// The player's microphone, where the app sends one: a microphone of this computer's while it plays
+	{
+		std::lock_guard<std::mutex> lock(mic_mutex);
+		mic.reset();
+		if((hello.features & coplay::kGcFeatureMic) && (own_features & coplay::kGcFeatureMic))
+		{
+			auto new_mic = std::make_unique<PcVirtualMic>();
+			std::string mic_error;
+			if(new_mic->Open(&mic_error))
+				mic = std::move(new_mic);
+			else
+				Log(QStringLiteral("No microphone for the players: %1").arg(QString::fromStdString(mic_error)));
+		}
 	}
 	coplay::AudioHeader audio;
 	audio.valid = true;
@@ -598,7 +860,7 @@ void HostService::StartCapture(const PcSource::Target &target, const coplay::GcH
 	audio.rate = PcCapture::kAudioRate;
 	audio.frame_size = PcCapture::kAudioFrameSamples;
 	CheckGame();
-	if(!server->AcceptSession(Status(), audio))
+	if(!server->AcceptSession(Status(), audio, session_codec))
 	{
 		// The app gave up waiting meanwhile
 		Log(QStringLiteral("\"%1\" no longer waits: the picture stops again").arg(app_name));
@@ -611,13 +873,99 @@ void HostService::StartCapture(const PcSource::Target &target, const coplay::GcH
 	if(info.kind == "steamdeck" && pad_count > 0)
 		Log(QStringLiteral("Note: the Deck's own controls are the game's first controller, so the app's player 1 may be player 2 "
 			"in the game. Steam can reorder the controllers (Quick Access menu, controller settings)."));
-	Log(QStringLiteral("Playing with \"%1\": %2x%3 at %4 fps, %5, %6 controller(s)")
+	Log(QStringLiteral("Playing with \"%1\": %2x%3 at %4 fps, %5 (%6), %7 controller(s)%8")
 		.arg(app_name).arg(width).arg(height).arg(fps)
-		.arg(QString::fromStdString(capture->Encoder())).arg(pad_count));
+		.arg(QLatin1String(CodecText(session_codec)), QString::fromStdString(capture->Encoder())).arg(pad_count)
+		.arg(mic ? QStringLiteral(", the player's microphone as \"ControlTogether microphone\"") : QString()));
+}
+
+std::unique_ptr<VirtualPads> HostService::OpenPads(const coplay::GcHello &hello, bool for_device, int *count)
+{
+	pads_problem.clear();
+	*count = 0;
+	if(hello.pads == 0 || for_device)
+		return nullptr;
+	auto new_pads = std::make_unique<VirtualPads>();
+	std::string error;
+	if(!new_pads->Open(&error))
+	{
+		pads_problem = QString::fromStdString(error);
+#ifdef __APPLE__
+		// The app's own words are for its host, who plays on the Mac itself; here nobody does
+		pads_problem = QStringLiteral("A Mac lets programs add game controllers only with a permission Apple gives out itself. "
+			"Somebody at the Mac can play with its own controller or keyboard.");
+#endif
+		Log(QStringLiteral("No controllers for the players: %1").arg(pads_problem));
+		return nullptr;
+	}
+	new_pads->on_rumble = [this](int index, uint8_t left, uint8_t right) {
+		if(server && index >= 0)
+			server->SetRumble(static_cast<size_t>(index), left, right);
+	};
+	// What is plugged in for each player, and what the game sets on a DualSense or DualShock 4
+	new_pads->on_feedback = [this](int index, const coplay::GcPadFeedback &feedback) {
+		if(server && index >= 0)
+			server->SetPadFeedback(static_cast<size_t>(index), feedback);
+	};
+	// An app that says which controller each player holds: plugged in as its first controllers'
+	// packet says, not as Xbox controllers first and then again (from 1.0.0)
+	const bool kinds_come = (hello.features & coplay::kGcFeaturePadPlayStation) && VirtualPads::PlayStationBuilt();
+	*count = kinds_come ? 0 : qBound(1, static_cast<int>(hello.pads), VirtualPads::kMaxPads);
+	new_pads->SetCount(*count);
+	return new_pads;
+}
+
+void HostService::StartPadsOnly(const coplay::GcHello &hello, int session)
+{
+	if(session != session_number)
+		return;
+	// No picture, no sound, no screen sharing asked, its screen left as it is: the controllers alone
+	pads_only = true;
+	title.clear();
+	shared_target.clear();
+	current_target = PcSource::Target();
+	width = height = fps = 0;
+	int count = 0;
+	std::unique_ptr<VirtualPads> new_pads = OpenPads(hello, false, &count);
+	session_hello = hello;
+	session_codec = coplay::VideoCodec::H264;
+	{
+		std::lock_guard<std::mutex> lock(pads_mutex);
+		pads = std::move(new_pads);
+		pad_count = pads ? count : 0;
+		pad_kinds.clear();
+		plugged_for.assign(static_cast<size_t>(pad_count), coplay::kGcPadXbox360);
+	}
+	pads_note.clear();
+	CheckGame();
+	// No sound follows: its header says none
+	if(!server->AcceptSession(Status(), coplay::AudioHeader(), coplay::VideoCodec::H264))
+	{
+		Log(QStringLiteral("\"%1\" no longer waits").arg(app_name));
+		StopCapture();
+		return;
+	}
+	store->Seen(app_id);
+	// Nobody may be at this computer: it stays awake while the app plays
+	HostSystem::KeepAwake(true);
+	if(info.kind == "steamdeck" && pad_count > 0)
+		Log(QStringLiteral("Note: the Deck's own controls are the game's first controller, so the app's player 1 may be player 2 "
+			"in the game. Steam can reorder the controllers (Quick Access menu, controller settings)."));
+	Log(QStringLiteral("Playing with \"%1\": the controllers only (no picture or sound), %2 controller(s)")
+		.arg(app_name).arg(pad_count));
+}
+
+std::string HostService::CannotShareText(const QString &text) const
+{
+	QString how;
+	if(HostDisplay::ScreensNow(&how) != HostDisplay::Screens::Off)
+		return text.toStdString();
+	Log(QStringLiteral("Its screen is off (%1); the app is told so instead of: %2").arg(how, text));
+	return HostDisplay::ScreenOffText(QString::fromStdString(info.name)).toStdString();
 }
 
 std::unique_ptr<PcCapture> HostService::NewCapture(const PcSource::Target &target, const coplay::GcHello &hello, int session,
-	std::string *error)
+	std::string *error, bool restart)
 {
 	const int wanted_height = hello.height > 0 ? hello.height : settings.height;
 	PcSource::PictureSize(target, wanted_height, &width, &height);
@@ -631,6 +979,13 @@ std::unique_ptr<PcCapture> HostService::NewCapture(const PcSource::Target &targe
 	config.portal_fd = portal_fd;
 	// Its own stream: 0 named none, and PipeWire answered "no target node available"
 	config.portal_node = portal_node;
+	// The codec both can do (coplay::ChooseGcCodec), HDR10 where its screen shows HDR; after a switch
+	// of modes the session's own (the app decodes that), in HDR only where the other mode's screen still is
+	const bool hdr_screen = PcSource::HdrScreen(target);
+	const coplay::VideoCodec codec = restart ? session_codec : coplay::ChooseGcCodec(hello.features, own_features, hdr_screen);
+	config.codec = CaptureCodec(codec);
+	config.hdr = coplay::IsHdr(codec) && hdr_screen;
+	config.h264_fallback = !restart;
 	PcCapture::Callbacks callbacks;
 	callbacks.on_video = [this](const uint8_t *data, size_t size) {
 		if(server)
@@ -663,7 +1018,7 @@ std::unique_ptr<PcCapture> HostService::NewCapture(const PcSource::Target &targe
 			}
 			Log(QStringLiteral("Sharing stopped: %1").arg(text));
 			if(server)
-				server->EndSession(coplay::GcByeReason::SharingEnded, QStringLiteral("Sharing stopped on the game computer: %1").arg(text).toStdString());
+				server->EndSession(coplay::GcByeReason::SharingEnded, CannotShareText(QStringLiteral("Sharing stopped on the game computer: %1").arg(text)));
 			StopCapture();
 		}, Qt::QueuedConnection);
 	};
@@ -683,7 +1038,7 @@ bool HostService::ModeSwitched(const QString &why) const
 	// system, as its session closes for Game Mode
 	if(why.contains(QLatin1String("Game Mode was closed")))
 		return true;
-	return current_target.kind == QLatin1String("portal") && why.startsWith(QLatin1String("the system stopped the screen sharing"));
+	return DesktopKind(current_target.kind) && why.startsWith(QLatin1String("the system stopped the screen sharing"));
 #else
 	(void)why;
 	return false;
@@ -725,7 +1080,7 @@ void HostService::FollowMode(int session, const QString &why, bool again)
 	title = QStringLiteral("Switching modes: the picture comes back in a moment");
 	switching = again ? coplay::kGcSwitchingToGameMode
 		: follow_from == QLatin1String("node") ? coplay::kGcSwitchingToDesktop
-		: follow_from == QLatin1String("portal") ? coplay::kGcSwitchingToGameMode : coplay::kGcSwitchingModes;
+		: DesktopKind(follow_from) ? coplay::kGcSwitchingToGameMode : coplay::kGcSwitchingModes;
 	if(server)
 		server->SetStatus(Status());
 	follow_timer.start();
@@ -748,12 +1103,29 @@ void HostService::SwitchMode(uint8_t mode)
 	}
 	const QList<QStringList> commands = HostSystem::ModeSwitchCommands(mode);
 	Log(QStringLiteral("\"%1\" switches the game computer to %2").arg(app_name, to));
+	// A screen set to the picture goes back while the desktop that set it is still there
+	RestoreDisplay(QStringLiteral("before switching modes"));
 	// The app shows its switching screen at once, while the mode it leaves closes; the picture
 	// follows once it is gone (FollowMode)
 	mode_switch_to = mode;
 	mode_switch_ms = QDateTime::currentMSecsSinceEpoch();
 	title_before_switch = title;
 	switching_before_switch = switching;
+	if(pads_only)
+	{
+		// The controllers only: no picture to follow and no switching screen; they stay plugged in,
+		// and the status says the mode it is in once the switch has had its time
+		const int session = session_number;
+		RunModeSwitch(commands, session, {});
+		QTimer::singleShot(20000, this, [this, session]() {
+			if(session != session_number)
+				return;
+			mode_switch_to = 0;
+			if(server && server->InSession())
+				server->SetStatus(Status());
+		});
+		return;
+	}
 	if(follow_session == session_number)
 	{
 		// Following a switch already (its desktop asked on the screen): from here it follows this one
@@ -834,19 +1206,19 @@ void HostService::FollowTick()
 		follow_timer.stop();
 		portal.reset();
 		Log(QStringLiteral("No picture after switching modes: the session ends"));
-		server->EndSession(coplay::GcByeReason::SharingEnded, switching == coplay::kGcSwitchingWaitsForChoice
-			? "Nobody chose on the game computer's screen what to share."
-			: "The game computer changed modes and has no picture to share.");
+		server->EndSession(coplay::GcByeReason::SharingEnded, CannotShareText(switching == coplay::kGcSwitchingWaitsForChoice
+			? QStringLiteral("Nobody chose on the game computer's screen what to share.")
+			: QStringLiteral("The game computer changed modes and has no picture to share.")));
 		StopCapture();
 		return;
 	}
 	if(now < follow_retry_ms)
 		return; // a pause before asking again
-	const PcSource::Target target = DefaultTarget(settings.portal_token);
+	PcSource::Target target = DefaultTarget(settings.portal_token);
 	if(!target.Valid())
 		return;
 	// The mode it was in shuts down first, and may still be listed for a moment
-	if(target.kind == follow_from && now - follow_started_ms < 15000)
+	if(SameMode(target.kind, follow_from) && now - follow_started_ms < 15000)
 		return;
 	const int session = follow_session;
 	if(target.kind != QLatin1String("portal"))
@@ -867,6 +1239,14 @@ void HostService::FollowTick()
 		if(not_yet != follow_waits_for)
 			Log(QStringLiteral("Waiting for the desktop to start (%1)").arg(not_yet));
 		follow_waits_for = not_yet;
+		return;
+	}
+	// The desktop is up now: KDE's own screen sharing may be there by now too, which asks nobody
+	target = DefaultTarget(settings.portal_token);
+	if(target.Valid() && target.kind != QLatin1String("portal"))
+	{
+		follow_timer.stop();
+		RestartPicture(target, session);
 		return;
 	}
 	// The timer goes on meanwhile, for the minute's limit and to try again.
@@ -935,19 +1315,24 @@ void HostService::RestartPicture(const PcSource::Target &target, int session)
 	if(session != session_number || !server || !server->InSession())
 		return;
 	std::string error;
-	auto new_capture = NewCapture(target, session_hello, session, &error);
+	auto new_capture = NewCapture(target, session_hello, session, &error, true);
 	if(!new_capture)
 	{
 		Log(QStringLiteral("The picture cannot be shared after switching modes: %1").arg(QString::fromStdString(error)));
 		server->EndSession(coplay::GcByeReason::SharingEnded,
-			QStringLiteral("The game computer cannot share its picture after switching modes: %1").arg(QString::fromStdString(error)).toStdString());
+			CannotShareText(QStringLiteral("The game computer cannot share its picture after switching modes: %1").arg(QString::fromStdString(error))));
 		StopCapture();
 		return;
 	}
+	const bool hdr_now = new_capture->Hdr();
 	{
 		std::lock_guard<std::mutex> lock(pads_mutex);
 		capture = std::move(new_capture);
 	}
+	// The same codec; SDR where the other mode's screen gives no HDR (the app's decoder takes both)
+	if(coplay::IsHdr(session_codec) && !hdr_now)
+		Log(QStringLiteral("The picture is SDR after switching modes"));
+	SendHdrMeta(target);
 	current_target = target;
 	title = target.title;
 	shared_target = target.ToMap();
@@ -962,7 +1347,7 @@ void HostService::RestartPicture(const PcSource::Target &target, int session)
 
 void HostService::EndSession(const QString &why)
 {
-	if(capture || pads || portal)
+	if(capture || pads || portal || pads_only)
 		Log(QStringLiteral("The session ended: %1").arg(why));
 	StopCapture();
 }
@@ -974,6 +1359,7 @@ void HostService::StopCapture()
 	switching = coplay::kGcNotSwitching;
 	mode_switch_to = 0;
 	follow_picture_ms = 0;
+	pads_only = false;
 	std::unique_ptr<PcCapture> old_capture;
 	std::unique_ptr<VirtualPads> old_pads;
 	{
@@ -981,12 +1367,23 @@ void HostService::StopCapture()
 		old_capture = std::move(capture);
 		old_pads = std::move(pads);
 		pad_count = 0;
+		pad_kinds.clear();
+		plugged_for.clear();
 	}
+	pads_note.clear();
 	// Outside the lock: stopping waits for the capture's threads, which send through the server
 	if(old_capture)
 		old_capture->Stop();
 	if(old_pads)
 		old_pads->Close();
+	{
+		std::lock_guard<std::mutex> lock(mic_mutex);
+		mic.reset();
+	}
+	if(server)
+		server->SetHdrMeta(nullptr);
+	session_codec = coplay::VideoCodec::H264;
+	RestoreDisplay(QStringLiteral("after the session"));
 #ifndef _WIN32
 	if(portal_fd >= 0)
 	{
@@ -1082,7 +1479,7 @@ void HostService::Desktop(const coplay::KeyMouseState &state, int wheel_y, int w
 			return;
 		}
 		desktop_input = std::move(input);
-		Log(QStringLiteral("Remote desktop: a guest controls this computer"));
+		Log(QStringLiteral("Remote desktop: the app that plays here controls this computer (its host's own mouse and keyboard, or a guest's)"));
 	}
 	desktop_input->ApplyDesktop(state.x, state.y, wheel_y, wheel_x, state.buttons, state.keys);
 }
@@ -1091,12 +1488,13 @@ void HostService::CheckGame()
 {
 	{
 		std::lock_guard<std::mutex> lock(pads_mutex);
-		if(!capture)
+		if(!capture && !pads_only)
 			return;
 	}
 	// Game Mode may have come or gone (a switch): Steam's own screens are watched where it runs
 	WatchSteamMenu();
-	// The program of a shared window, or the game started last on a whole screen
+	// The program of a shared window, or the game started last on a whole screen (also with the
+	// controllers only: nothing shared)
 	const QString found = PcSource::DetectGame(PcSource::Target::FromMap(shared_target)).title;
 	if(found == game)
 		return;
@@ -1119,16 +1517,105 @@ coplay::GcStatus HostService::Status() const
 	s.title = title.toStdString();
 	s.game = game.toStdString();
 	s.pads = static_cast<uint8_t>(pad_count);
-	s.pads_problem = pads_problem.toStdString();
+	// With controllers (from 1.0.0): a note, why a player's PlayStation controller is an Xbox one here;
+	// apps before it read pads_problem only without controllers
+	s.pads_problem = (pads_problem.isEmpty() ? pads_note : pads_problem).toStdString();
 	s.switching = switching;
 	s.mode = HostSystem::SwitchableMode();
 	s.steam_menu = steam_menu ? 1 : 0;
+	// Its picture, screen and microphone (MediaFeatures), its controllers, power and Steam's games,
+	// and sessions of the controllers only (from 1.0.0)
+	s.features = MediaFeatures() | ControllerFeatures() | coplay::kGcFeaturePadsOnly;
+	{
+		// No microphone after all (PipeWire said no, or the controllers only): the app hides its button
+		std::lock_guard<std::mutex> lock(mic_mutex);
+		if(!mic && (capture || pads || pads_only))
+			s.features &= ~static_cast<uint32_t>(coplay::kGcFeatureMic);
+	}
 	if(capture)
 	{
 		s.encoder = capture->Encoder();
 		s.sound = capture->SoundSource();
 	}
 	return s;
+}
+
+uint32_t HostService::ControllerFeatures()
+{
+	// Sleep, restart, shut down, and Steam's games: on every system (each answer says what it cannot)
+	uint32_t features = coplay::kGcFeaturePower | coplay::kGcFeatureLaunch;
+	// A DualSense (Linux, uhid) or a DualShock 4 (Windows, ViGEmBus) for who holds one, its motion,
+	// touchpad and what the game sets on it; a Mac has no controllers for the players at all
+	if(VirtualPads::PlayStationBuilt())
+		features |= coplay::kGcFeaturePadPlayStation | coplay::kGcFeaturePadMotion | coplay::kGcFeaturePadFeedback;
+	return features;
+}
+
+void HostService::Power(uint32_t request, uint8_t action)
+{
+	if(!server || !server->InSession() || powering)
+		return;
+	const QString words = HostSystem::PowerWords(action);
+	Log(QStringLiteral("\"%1\" asks this computer to %2").arg(app_name, words));
+	QString why;
+	if(!HostSystem::CanPower(action, &why))
+	{
+		Log(QStringLiteral("It cannot: %1").arg(why));
+		server->AnswerPower(request, action, false, why.toStdString());
+		return;
+	}
+	const std::string bye = action == coplay::kGcPowerSleep ? "The game computer goes to sleep."
+		: action == coplay::kGcPowerRestart ? "The game computer restarts." : "The game computer shuts down.";
+	// The answer and the session's end go out first: the network goes with the computer
+	auto end_session = [this, request, action, bye]() {
+		server->AnswerPower(request, action, true, std::string());
+		server->EndSession(coplay::GcByeReason::Power, bye);
+		// The players' controllers out, and the inhibitor that keeps it awake let go
+		StopCapture();
+	};
+	if(!HostSystem::PowerEndsSessionFirst(action))
+	{
+		// A Mac's restart and shut down: macOS may ask on its screen first; the session ends once it said yes
+		if(!HostSystem::Power(action, &why))
+		{
+			Log(QStringLiteral("It did not: %1").arg(why));
+			server->AnswerPower(request, action, false, why.toStdString());
+			return;
+		}
+		end_session();
+		return;
+	}
+	powering = true;
+	end_session();
+	// A moment for the last words to leave
+	QTimer::singleShot(800, this, [this, action]() {
+		powering = false;
+		QString failed;
+		if(!HostSystem::Power(action, &failed))
+			Log(QStringLiteral("This computer did not %1: %2").arg(HostSystem::PowerWords(action), failed));
+	});
+}
+
+void HostService::Launch(uint32_t request, uint8_t op, uint32_t appid)
+{
+	if(!server || !server->InSession())
+		return;
+	if(op == coplay::kGcLaunchList)
+	{
+		QString problem;
+		const std::vector<coplay::GcGame> games = HostSystem::SteamGames(&problem);
+		Log(QStringLiteral("\"%1\" asks for Steam's games: %2").arg(app_name)
+			.arg(games.empty() ? problem : QStringLiteral("%1 installed").arg(games.size())));
+		server->SendGames(request, games, games.empty() ? problem.toStdString() : std::string());
+		return;
+	}
+	const QString url = op == coplay::kGcLaunchBigPicture ? QStringLiteral("steam://open/bigpicture")
+		: QStringLiteral("steam://rungameid/%1").arg(appid);
+	QString why;
+	const bool ok = HostSystem::OpenSteam(url, &why);
+	Log(ok ? QStringLiteral("\"%1\" starts %2").arg(app_name, url)
+		: QStringLiteral("\"%1\" asked for %2, which did not start: %3").arg(app_name, url, why));
+	server->AnswerLaunch(request, op, ok, ok ? std::string() : why.toStdString());
 }
 
 void HostService::ShowPin(const QString &asking)

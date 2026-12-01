@@ -105,3 +105,71 @@ test('the pointer, clicks and keys of remote desktop', () => {
   assert.ok(!typed.prevented);
   assert.deepEqual(d.state.keys, []);
 });
+
+// ------------------------------------------------------------------ friends may control the computer
+
+const fc = await import(path.join(web, 'friends', 'crypto.js'));
+const { Session } = await import(path.join(web, 'session.js'));
+
+function asked(onFriendAsk) {
+  const sent = [];
+  const s = new Session({ secret: new Uint8Array(16), meetUrl: '', name: 'Web', playerId: new Uint8Array(8) }, { onFriendAsk });
+  s.connected = true;
+  s.welcome = { slot: 2 };
+  s.helloNonce = crypto.getRandomValues(new Uint8Array(16));
+  s.dc = { readyState: 'open', send: (b) => sent.push(Uint8Array.from(b)) };
+  return { s, sent };
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
+
+test('a host that lets its friends control its computer asks; a friend\'s page answers, once for each ask', async () => {
+  const host = await fc.makeIdentity();
+  const me = await fc.makeIdentity();
+  const friends = [{ fp: host.fp, iks: host.iks.pub, ikd: host.ikd.pub }];
+  const challenge = crypto.getRandomValues(new Uint8Array(16));
+  let calls = 0;
+  const { s, sent } = asked(async (ask, nonce) => {
+    calls++;
+    const answer = await fc.answerFriendAsk(me, friends, nonce, ask);
+    return answer ? answer.proof : null;
+  });
+  const ask = await fc.makeFriendAsk(host, challenge, s.helloNonce);
+  s.onMessage(new Uint8Array([P.PT.FriendAsk, ...ask]));
+  await settle();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0][0], P.PT.FriendProof);
+  // The host reads who answered, for this connection
+  const proof = sent[0].subarray(1);
+  assert.deepEqual([...await fc.checkFriendProof(host, challenge, s.helloNonce, proof)], [...me.fp]);
+  // The same ask again, at once: nothing; a moment later: the same answer, not worked out again
+  s.onMessage(new Uint8Array([P.PT.FriendAsk, ...ask]));
+  await settle();
+  assert.equal(sent.length, 1);
+  s.friendAnswerAt = 0;
+  s.onMessage(new Uint8Array([P.PT.FriendAsk, ...ask]));
+  await settle();
+  assert.equal(sent.length, 2);
+  assert.deepEqual([...sent[1]], [...sent[0]]);
+  assert.equal(calls, 1);
+});
+
+test('a page whose friends do not include the host, or without friends, sends nothing', async () => {
+  const host = await fc.makeIdentity();
+  const me = await fc.makeIdentity();
+  const someone = await fc.makeIdentity();
+  const challenge = crypto.getRandomValues(new Uint8Array(16));
+  // Friends, but not the host
+  const other = asked(async (ask, nonce) => {
+    const answer = await fc.answerFriendAsk(me, [{ fp: someone.fp, iks: someone.iks.pub, ikd: someone.ikd.pub }], nonce, ask);
+    return answer ? answer.proof : null;
+  });
+  other.s.onMessage(new Uint8Array([P.PT.FriendAsk, ...await fc.makeFriendAsk(host, challenge, other.s.helloNonce)]));
+  await settle();
+  assert.equal(other.sent.length, 0);
+  // Friends off: the page has nothing to answer with
+  const off = asked(null);
+  off.s.onMessage(new Uint8Array([P.PT.FriendAsk, ...await fc.makeFriendAsk(host, challenge, off.s.helloNonce)]));
+  await settle();
+  assert.equal(off.sent.length, 0);
+});

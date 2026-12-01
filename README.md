@@ -469,6 +469,8 @@ Controller looks: DualSense in white, Midnight Black, Cosmic Red, Nova Pink, Sta
 
 </details>
 
+> **Just your own controller in OBS, without a session?** [CryptoPad](https://github.com/Crypto90/CryptoPad) is the project's small free app for that: the controller in your hands live in an OBS browser source, every button, both triggers and the sticks, in the real colours of your PS5, PS4 or Xbox controller, or in one of the [controller skins](docs/controller-skins.md). Your skins and your supporter key work there too, with the same code. Windows, macOS and Linux, open source.
+
 ---
 
 ## 🖼️ On the game picture
@@ -484,7 +486,7 @@ Choose **Arrange** in the stream menu to drag the pieces into place; the mouse w
   </tr>
 </table>
 
-**Controller skins** (since 0.8.1): everybody's controller in the look they chose for it, a free colour or one of the project's skins, on the shape of the controller they hold (PS5, PS4 or Xbox, or the one they chose under **Controller shape**), also in the OBS overlay; or one colour for all on your screen. Choose yours under **Settings → Controller skins**: skins in the app only, a free colour and the shape in a browser too ([docs/controller-skins.md](docs/controller-skins.md)). Every skin is included for supporters, or on [Ko-fi](https://ko-fi.com/crypto90/shop): 3 € each, 5 € a look with its skin, any 4 of your choice 9 €.
+**Controller skins** (since 0.8.1): everybody's controller in the look they chose for it, a free colour or one of the project's skins, on the shape of the controller they hold (PS5, PS4 or Xbox, or the one they chose under **Controller shape**), also in the OBS overlay; or one colour for all on your screen. Choose yours under **Settings → Controller skins**: skins in the app only, a free colour and the shape in a browser too ([docs/controller-skins.md](docs/controller-skins.md)). Every skin is included for supporters, or on [Ko-fi](https://ko-fi.com/crypto90/shop): 3 € each, 5 € a look with its skin, any 4 of your choice 9 €. The same skins, with the same code, put your own controller into OBS with [CryptoPad](https://github.com/Crypto90/CryptoPad).
 
 Three looks: transparent without boxes (the default), glass boxes, dark boxes. A set of choices is a **preset**: make as many as you like, for example one for playing and one for watching, and switch between them at any time.
 
@@ -533,7 +535,7 @@ Roughly the stream's bitrate per guest, plus 0.4 to 2.5 Mbit/s per webcam and re
 - **Enough upload:** the host sends the bitrate once to every friend.
 - **The app is more direct than a browser.** A browser's connection slows down whenever packets get lost, so a high bitrate can reach a friend in a browser late or in bursts. With the app, or with a lower bitrate, it is smooth. In a browser: Chrome or Edge, hardware acceleration switched on, the tab in front.
 - **A friend far away** (another country, another continent): the app, not a browser, and both on 0.8.3 or newer: the host then sends that friend parity with the picture, so that what gets lost on the long way is made again without waiting for it. A VPN does not help against loss on the way; a lower bitrate does, because a smaller frame has fewer pieces to lose, and **Auto** in the friend's picture choice moves to the smaller picture by itself when too much gets lost.
-- **Look at the numbers:** **Stats** in the stream menu's dock shows them on the picture, in the app and in a browser alike (in the app also **Settings → Sound & Wi-Fi → Stream statistics while playing**). Packet loss points to the connection; a long queue, old frames and dropped frames to a computer that cannot decode or draw fast enough.
+- **Look at the numbers:** **Stats** in the stream menu's dock shows them on the picture, in the app and in a browser alike: pressed once a compact line (by default the frames shown a second, the round trip, the bit rate and the loss), twice every number, a third time off. What the line shows and the corner it stands in: **Settings → Sound & Wi-Fi → Stream statistics while playing** (in a browser under **General**). Packet loss points to the connection; a long queue, old frames and dropped frames to a computer that cannot decode or draw fast enough.
 - **The picture is cut off at the edges?** Stream menu → **Picture** → **Fit**.
 
 **Do I have to forward a port in my router?**
@@ -636,7 +638,7 @@ Everything in the app stays free, and so does running your own servers. A suppor
 - **the project's relay**, for when your upload is too small for all your friends;
 - **a room link of your own**, `play.controltogether.com/r/yourname`, that always leads to the session you are hosting, whatever invite it has, with a preview of its own in chat apps, **also in your stream**: Play with us and the other scenes show it with its QR code, so viewers scan it and land in your session;
 - **every look for your stream scenes** while you're a supporter: colours, a background, music, alerts and a typeface of their own, and **a new one every week**, first for supporters (each one can also be bought on its own, and then stays yours for good);
-- **every controller skin**, also the new ones: everybody in your sessions sees yours (each one can also be bought on its own, with its look, or four of your choice, and then stays yours for good);
+- **every controller skin**, also the new ones: everybody in your sessions sees yours, and [CryptoPad](https://github.com/Crypto90/CryptoPad) puts it on your own controller in OBS (each one can also be bought on its own, with its look, or four of your choice, and then stays yours for good);
 - **the app's name off your scenes**, if you like;
 - your name in the credits if you like, and a say in what comes next.
 
@@ -645,6 +647,8 @@ Everything in the app stays free, and so does running your own servers. A suppor
 | **Supporter** | 4 € a month, or 40 € a year | everything above |
 | **Streamer** | 9 € a month | everything above, a look made just for you once a year (your colours, your name), and your wishes first |
 | **Venue** | 29 € a month | for LAN cafés and events: a key and a room link for each of up to 4 consoles, and help with setting up the [automation](docs/automation.md) |
+
+One code from Ko-fi works in ControlTogether and in [CryptoPad](https://github.com/Crypto90/CryptoPad), on up to six installations of yours: each app on each computer counts once.
 
 ### Sponsors
 

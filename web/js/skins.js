@@ -17,8 +17,8 @@ const KEY_COLOUR_XB = 'psrpt.skins.colourXb';
 const KEY_COLOUR_DS = 'psrpt.skins.colourDs';
 /** The PS4's and the Xbox controller's own colours, as their pictures' folders (padshapes.js shapeColours). */
 export const OWN_COLOURS = {
-  ds4: ['PS4', 'PS4 (white)', 'PS4 (blue)', 'PS4 (red)', 'PS4 (dracula)'],
-  xb: ['Xbox', 'Xbox (white)', 'Xbox (blue)', 'Xbox (dracula)'],
+  ds4: ['PS4', 'PS4 (white)', 'PS4 (blue)', 'PS4 (red)', 'PS4 (dracula)', 'PS4 (gold)', 'PS4 (silver)', 'PS4 (rose gold)', 'PS4 (midnight blue)', 'PS4 (steel black)', 'PS4 (titanium blue)', 'PS4 (electric purple)', 'PS4 (sunset orange)', 'PS4 (green camouflage)', 'PS4 (crystal)'],
+  xb: ['Xbox', 'Xbox (white)', 'Xbox (blue)', 'Xbox (dracula)', 'Xbox (pulse red)', 'Xbox (shock blue)', 'Xbox (electric volt)', 'Xbox (deep pink)', 'Xbox (velocity green)', 'Xbox (astral purple)', 'Xbox (stellar shift)', 'Xbox (mineral camo)', 'Xbox (arctic camo)', 'Xbox (elite series 2)', 'Xbox (elite core white)', 'Xbox (elite core red)', 'Xbox (elite core blue)'],
 };
 export const KEY_SUPPORTER = 'psrpt.supporter';
 /** What the page kept before skins were the app's alone: cleared the first time it starts. */

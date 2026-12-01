@@ -13,9 +13,9 @@ A look is released on a day of its own, so that a new one comes every week.
 
 A buyer can always get their purchase back by themselves, with the **e-mail address** of the Ko-fi
 order, never with the code alone (see [Getting a purchase back](#getting-a-purchase-back)): a new
-code for a lost one, a code moved to a new computer when its three places are taken, and a
+code for a lost one, a code moved to a new computer when its six places are taken, and a
 computer that gives up its places before it is sold or reset. A code that went round still gets
-nobody past its three installations.
+nobody past its six installations.
 
 A code can also carry a **membership** bought on Ko-fi (see [Memberships](#memberships)): the
 installation that redeems it gets a supporter key from a pool the project signed ahead, and the
@@ -28,8 +28,9 @@ A pack goes only to a valid **supporter key**, or to an installation of the app 
   do (`coplay/include/coplay/supporter.h`). There is no database of supporters and no account.
   Keys that ran out or were withdrawn (`PSRPT_SUPPORTER_REVOKED`) get nothing.
 - A code comes from the project's shop: the shop's webhook on the project's website makes one for
-  each Ko-fi order of looks and e-mails it to the buyer. It works on up to three installations
-  (`PSRPT_LOOKS_OWNERS_PER_CODE`): each installation of the app makes an **owner token** of its own
+  each Ko-fi order of looks and e-mails it to the buyer. It works on up to six installations
+  (`PSRPT_LOOKS_OWNERS_PER_CODE`), ControlTogether's and CryptoPad's alike, so three computers with
+  both apps: each installation of either app makes an **owner token** of its own
   once (32 random bytes) and sends it with the code. The server then hands that installation the
   code's looks for its owner token alone, also when a look was removed and is installed again.
 
@@ -262,7 +263,7 @@ before.
 - **The key** of a place is the pool key of its id that runs out first, but not before the place's
   paid time. A month's key runs until the 8th of the next month, so a renewal a few days late
   breaks nothing.
-- **Installations:** one place takes up to `PSRPT_LOOKS_OWNERS_PER_CODE` (3) installations; a
+- **Installations:** one place takes up to `PSRPT_LOOKS_OWNERS_PER_CODE` (6) installations; a
   membership of more places takes one installation for each.
 - **A lower tier** keeps the places beyond its number until their own paid time runs out; then they
   go, and their installations share the one that is left.
@@ -294,7 +295,7 @@ variable wins over the file, and the file over the constant.
 | `PSRPT_SUPPORTER_REVOKED` | (none) | A file of withdrawn supporter ids, one per line (the same as the room links') |
 | `PSRPT_LOOKS_PER_KEY_DAY` | 60 | Packs one key, or one installation with codes, may fetch per day (UTC) |
 | `PSRPT_LOOKS_CODES_DIR` | `codes` in the looks folder | The codes folder: keep it, back it up |
-| `PSRPT_LOOKS_OWNERS_PER_CODE` | 3 | Installations one code works on (one place of a membership) |
+| `PSRPT_LOOKS_OWNERS_PER_CODE` | 6 | Installations one code works on (one place of a membership); ControlTogether and CryptoPad take one each (3 until 2026-12) |
 | `PSRPT_SUPPORTER_POOL` | `pool.txt` in the codes folder | The supporter keys signed ahead |
 | `PSRPT_LOOKS_MAIL_KEY` | (none) | The key of the mail marks: the shop's webhook's (secret); without it no lost and no move |
 | `PSRPT_LOOKS_MAILER` | (none) | Only in `psrpt_looks.config.php`: `fn(string $to, string $subject, string $text): bool`, sends a plain-text e-mail |

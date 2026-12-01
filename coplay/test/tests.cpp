@@ -7,8 +7,11 @@
 
 #include <coplay/blob.h>
 #include <coplay/client.h>
+#include <coplay/desktop.h>
 #include <coplay/friends_crypto.h>
 #include <coplay/gamecomputer.h>
+#include <coplay/gamecomputer_pads.h>
+#include <coplay/gamecomputer_steam.h>
 #include <coplay/host.h>
 #include <coplay/invite.h>
 #include <coplay/media.h>
@@ -1390,6 +1393,19 @@ TEST(assembler_measures_how_much_of_the_picture_gets_lost)
 	// 10 % of the fragments of 9 frames in 10, and all of every tenth frame: 19 %
 	const uint16_t loss = a.LossPermille();
 	CHECK(loss >= 150 && loss <= 230);
+	// The window still open at the end is measured two seconds on
+	now += 2000;
+	a.Poll(now, nacks, key);
+	const uint32_t measured = a.LossMeasurements();
+	const uint16_t settled = a.LossPermille();
+	CHECK(measured >= 2);
+	// A still picture: too little to tell, the measurement stays and is not counted again
+	for(int i = 0; i < 10; i++)
+	{
+		now += 1000;
+		a.Poll(now, nacks, key);
+	}
+	CHECK(a.LossMeasurements() == measured && a.LossPermille() == settled);
 
 	// Nothing lost: it goes down again (a quarter of the way every two seconds)
 	for(uint32_t seq = 201; seq <= 1400; seq++)
@@ -1537,6 +1553,10 @@ struct TestHost
 	std::vector<std::pair<uint8_t, std::vector<uint8_t>>> cams;  // slot, picture
 	std::vector<ChatMessage> chats;
 	std::vector<BlobRef> chat_images;
+	/** Guests that proved who they are on the friends list (on_friend_proven): slot, fingerprint. */
+	std::vector<std::pair<uint8_t, std::array<uint8_t, 16>>> friends_proven;
+	/** Called after a proof is recorded, as the app's own decision would be (whether it is a friend). */
+	std::function<void(uint8_t slot, const std::array<uint8_t, 16> &fp)> on_proven;
 
 	~TestHost() { host->Stop(); } // before the counters the callbacks touch go away
 
@@ -1602,6 +1622,16 @@ struct TestHost
 		cb.on_chat_image = [this](const BlobRef &ref) {
 			std::lock_guard<std::mutex> lock(mutex);
 			chat_images.push_back(ref);
+		};
+		cb.on_friend_proven = [this](uint8_t slot, const std::string &, const std::array<uint8_t, 16> &fp) {
+			std::function<void(uint8_t, const std::array<uint8_t, 16> &)> then;
+			{
+				std::lock_guard<std::mutex> lock(mutex);
+				friends_proven.emplace_back(slot, fp);
+				then = on_proven;
+			}
+			if(then)
+				then(slot, fp);
 		};
 		host = std::make_unique<Host>(config, cb);
 		std::string error;
@@ -3267,6 +3297,8 @@ TEST(stream_info_carries_a_game_computers_modes_in_its_spare_bits)
 		{ 0, 1, 0, 1 }, { 0, 2, 0, 2 }, { 3, 2, 3, 2 },
 		// Going from one mode to the other, guests switch nothing
 		{ 1, 1, 1, 0 }, { 2, 2, 2, 0 },
+		// From 1.0.0: the host's app comes back to its game computer after a drop (kGcSwitchingReconnecting)
+		{ 5, 0, 5, 0 }, { 5, 2, 5, 0 },
 	};
 	for(const Case &c : cases)
 	{
@@ -10256,6 +10288,309 @@ TEST(friends_friend_codes)
 	CHECK(!fc::OpenCodeLink(alias, data, fp_out, lk_out));
 }
 
+// ------------------------------------------------------------------ friends in a session (Friends may control this computer)
+
+static fc::KnownFriend KnownAs(const fc::Identity &id)
+{
+	fc::KnownFriend f;
+	f.fp = id.fp;
+	f.iks = id.iks.pub;
+	f.ikd = id.ikd.pub;
+	return f;
+}
+
+/** Whether `part` appears anywhere in `bytes`. */
+template<size_t N> static bool Contains(const std::vector<uint8_t> &bytes, const std::array<uint8_t, N> &part)
+{
+	return std::search(bytes.begin(), bytes.end(), part.begin(), part.end()) != bytes.end();
+}
+
+static std::array<uint8_t, 16> Random16()
+{
+	std::array<uint8_t, 16> out{};
+	RandomBytes(out.data(), out.size());
+	return out;
+}
+
+TEST(friends_session_ask_and_proof)
+{
+	fc::Identity host, guest, other, stranger;
+	CHECK(fc::MakeIdentity(host) && fc::MakeIdentity(guest) && fc::MakeIdentity(other) && fc::MakeIdentity(stranger));
+	const auto challenge = Random16(), hello_nonce = Random16();
+
+	fc::Bytes ask;
+	CHECK(fc::MakeFriendAsk(host, challenge, hello_nonce, ask) && ask.size() == fc::kFriendAskSize);
+	// Nothing in it names the host to who does not know it: no fingerprint, no public key, and the
+	// signature sealed (a signature in the clear would give its public key back)
+	CHECK(!Contains(ask, host.fp) && !Contains(ask, host.iks.pub) && !Contains(ask, host.ikd.pub));
+	CHECK(fc::FriendAskTag(host.fp, challenge) != fc::FriendAskTag(host.fp, Random16())); // another for every connection
+	fc::Bytes again;
+	CHECK(fc::MakeFriendAsk(host, Random16(), hello_nonce, again) && again != ask);
+
+	// A friend answers, sealed: only the host reads who it is
+	fc::Bytes proof;
+	fc::Id16 named{};
+	CHECK(fc::AnswerFriendAsk(guest, { KnownAs(other), KnownAs(host) }, hello_nonce, ask, proof, &named));
+	CHECK(proof.size() == fc::kFriendProofSize && named == host.fp);
+	CHECK(!Contains(proof, guest.fp) && !Contains(proof, guest.iks.pub) && !Contains(proof, guest.ikd.pub));
+	fc::Id16 fp{};
+	CHECK(fc::CheckFriendProof(host, challenge, hello_nonce, proof, fp) && fp == guest.fp);
+	// Nobody else opens it, not even with the host's fingerprint
+	fc::Identity posing = other;
+	posing.fp = host.fp;
+	CHECK(!fc::CheckFriendProof(other, challenge, hello_nonce, proof, fp));
+	CHECK(!fc::CheckFriendProof(posing, challenge, hello_nonce, proof, fp));
+	// On another connection it is worth nothing: another challenge, or another guest's Hello
+	CHECK(!fc::CheckFriendProof(host, Random16(), hello_nonce, proof, fp));
+	CHECK(!fc::CheckFriendProof(host, challenge, Random16(), proof, fp));
+	// Changed on the way: nothing
+	for(size_t at : { size_t(0), size_t(1), size_t(20), size_t(90), fc::kFriendProofSize - 1 })
+	{
+		fc::Bytes broken = proof;
+		broken[at] ^= 1;
+		CHECK(!fc::CheckFriendProof(host, challenge, hello_nonce, broken, fp));
+	}
+	CHECK(!fc::CheckFriendProof(host, challenge, hello_nonce, fc::Bytes(proof.begin(), proof.end() - 1), fp));
+
+	// Who does not have the host among its friends says nothing; nor with no friends at all
+	fc::Bytes none;
+	CHECK(!fc::AnswerFriendAsk(guest, { KnownAs(other), KnownAs(stranger) }, hello_nonce, ask, none) && none.empty());
+	CHECK(!fc::AnswerFriendAsk(guest, {}, hello_nonce, ask, none));
+	// An ask made for another guest's Hello (recorded, played to this one) is not answered
+	CHECK(!fc::AnswerFriendAsk(guest, { KnownAs(host) }, Random16(), ask, none));
+	// Somebody who knows the host's fingerprint but not its keys asks in its name: not answered,
+	// so they learn not even that this guest is the host's friend
+	fc::Bytes forged;
+	CHECK(fc::MakeFriendAsk(posing, challenge, hello_nonce, forged));
+	CHECK(forged.size() == ask.size() && std::equal(forged.begin(), forged.begin() + 33, ask.begin()));
+	CHECK(!fc::AnswerFriendAsk(guest, { KnownAs(host) }, hello_nonce, forged, none));
+	// A friend's keys that are not its fingerprint's are not believed
+	fc::KnownFriend wrong = KnownAs(host);
+	wrong.ikd = other.ikd.pub;
+	CHECK(!fc::AnswerFriendAsk(guest, { wrong }, hello_nonce, ask, none));
+	// A changed ask, or one of a version not known yet, is not answered
+	fc::Bytes changed = ask;
+	changed.back() ^= 1;
+	CHECK(!fc::AnswerFriendAsk(guest, { KnownAs(host) }, hello_nonce, changed, none));
+	changed = ask;
+	changed[0] = 2;
+	CHECK(!fc::AnswerFriendAsk(guest, { KnownAs(host) }, hello_nonce, changed, none));
+	// The host's own other device in the room does not answer for itself
+	CHECK(!fc::AnswerFriendAsk(host, { KnownAs(host) }, hello_nonce, ask, none));
+}
+
+/** A guest in the app with a friends identity and its friends. */
+static std::function<void(ClientConfig &)> WithFriends(const fc::Identity &own, const std::vector<fc::Identity> &friends)
+{
+	return [own, friends](ClientConfig &c) {
+		c.has_friends_identity = true;
+		c.friends_identity = own;
+		for(const fc::Identity &f : friends)
+			c.friends.push_back(KnownAs(f));
+	};
+}
+
+static bool Proven(TestHost &h, uint8_t slot, std::array<uint8_t, 16> *fp = nullptr)
+{
+	for(const GuestInfo &g : h.host->Guests())
+	{
+		if(g.slot == slot && g.friend_proven)
+		{
+			if(fp)
+				*fp = g.friend_fp;
+			return true;
+		}
+	}
+	return false;
+}
+
+TEST(net_friends_get_the_computer_others_never)
+{
+	// Friends may control this computer: the host asks, its friends prove who they are, and the
+	// app's own list decides (here: only `friend_one` is the host's friend). Somebody who has the
+	// host among its friends but is not the host's own friend proves who it is and gets nothing;
+	// a guest who is no friend of the host says nothing; an older app never hears of it.
+	fc::Identity host_id, friend_one, one_sided, nobody, others_friend;
+	CHECK(fc::MakeIdentity(host_id) && fc::MakeIdentity(friend_one) && fc::MakeIdentity(one_sided) && fc::MakeIdentity(nobody)
+		&& fc::MakeIdentity(others_friend));
+	TestHost h(6);
+	h.on_proven = [&](uint8_t slot, const std::array<uint8_t, 16> &fp) {
+		if(fp == friend_one.fp)
+			h.host->SetGuestDesktop(slot, true);
+	};
+	TestGuest a(h.MakeInvite(), "Friend", 0, 3000, {}, 0, 1500, WithFriends(friend_one, { others_friend, host_id }));
+	TestGuest b(h.MakeInvite(), "OneSided", 0, 3000, {}, 0, 1500, WithFriends(one_sided, { host_id }));
+	TestGuest c(h.MakeInvite(), "Nobody", 0, 3000, {}, 0, 1500, WithFriends(nobody, { others_friend }));
+	TestGuest old(h.MakeInvite(), "Older", 0);
+	CHECK(a.Connect() && b.Connect() && c.Connect() && old.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 4; }, 2000));
+	const uint8_t sa = a.client->Welcome().slot, sb = b.client->Welcome().slot, sc = c.client->Welcome().slot,
+		so = old.client->Welcome().slot;
+
+	// Off at first: nobody is asked
+	SleepMs(300);
+	CHECK(!Proven(h, sa) && !Proven(h, sb));
+	h.host->SetFriendCheck(&host_id);
+	std::array<uint8_t, 16> fp{};
+	CHECK(WaitFor([&] { return Proven(h, sa, &fp); }, 2000));
+	CHECK(fp == friend_one.fp);
+	CHECK(WaitFor([&] { return a.LastState().desktop; }, 1000));
+	CHECK(WaitFor([&] { return Proven(h, sb, &fp); }, 2000));
+	CHECK(fp == one_sided.fp);
+	// Two more rounds of asking: the others stay silent, and only the friend may control the computer
+	SleepMs(2300);
+	CHECK(!Proven(h, sc) && !Proven(h, so));
+	CHECK(!b.LastState().desktop && !c.LastState().desktop && !old.LastState().desktop);
+	{
+		std::lock_guard<std::mutex> lock(h.mutex);
+		CHECK(h.friends_proven.size() == 2); // each once, not at every ask
+	}
+	// The older app is in the room as before
+	CHECK(old.disconnects == 0 && old.LastState().your_slot == so);
+
+	// Switched off: a newcomer is not asked; on again, it is
+	h.host->SetFriendCheck(nullptr);
+	TestGuest later(h.MakeInvite(), "Later", 0, 3000, {}, 0, 1500, WithFriends(friend_one, { host_id }));
+	CHECK(later.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 5; }, 2000));
+	const uint8_t sl = later.client->Welcome().slot;
+	SleepMs(400);
+	CHECK(!Proven(h, sl));
+	CHECK(Proven(h, sa)); // what was proved stays
+	h.host->SetFriendCheck(&host_id);
+	CHECK(WaitFor([&] { return Proven(h, sl); }, 2000));
+}
+
+/** A guest by hand, straight to the host: its Hello and Welcome, then sealed packets both ways. */
+struct RawGuest
+{
+	UdpSocket s;
+	Address host;
+	HelloPayload hello;
+	WelcomePayload welcome;
+	SessionKeys keys;
+	uint64_t counter = 0;
+
+	bool Join(const Invite &invite)
+	{
+		std::vector<Address> addrs;
+		if(!Resolve("127.0.0.1", invite.port, addrs, nullptr) || !s.OpenFor(addrs[0], nullptr))
+			return false;
+		host = addrs[0];
+		RandomBytes(hello.guest_nonce.data(), hello.guest_nonce.size());
+		hello.want = 0;
+		hello.name = "ByHand";
+		std::vector<uint8_t> body, packet;
+		ByteWriter w(body);
+		WriteHello(w, hello);
+		if(!SealHandshakePacket(DeriveHelloKey(invite.secret), PacketType::Hello, body.data(), body.size(), packet))
+			return false;
+		s.SendTo(packet.data(), packet.size(), host);
+		uint8_t buf[2048];
+		Address from;
+		const int n = s.RecvFrom(buf, sizeof(buf), from, 1000);
+		std::vector<uint8_t> payload;
+		if(n <= 0 || !OpenPacket(DeriveWelcomeKey(invite.secret), buf, static_cast<size_t>(n), payload))
+			return false;
+		ByteReader r(payload.data(), payload.size());
+		if(!ReadWelcome(r, welcome))
+			return false;
+		keys = DeriveSessionKeys(invite.secret, hello.guest_nonce, welcome.host_nonce);
+		// The first sealed packet makes it a guest of the room
+		std::vector<uint8_t> ping;
+		ByteWriter pw(ping);
+		pw.U32(1);
+		pw.U64(0);
+		pw.U8(0);
+		pw.U16(0);
+		pw.U8(0);
+		pw.U8(0);
+		pw.U8(kBatteryUnknown);
+		Send(PacketType::Ping, ping);
+		return true;
+	}
+
+	void Send(PacketType type, const std::vector<uint8_t> &payload)
+	{
+		std::vector<uint8_t> packet;
+		if(SealPacket(keys.guest_to_host, type, welcome.conn_id, ++counter, payload.data(), payload.size(), packet))
+			s.SendTo(packet.data(), packet.size(), host);
+	}
+
+	/** The next packet of this type, opened, within the time. */
+	bool Receive(PacketType type, std::vector<uint8_t> &payload, int timeout_ms)
+	{
+		const uint64_t until = NowMs() + static_cast<uint64_t>(timeout_ms);
+		uint8_t buf[2048];
+		while(NowMs() < until)
+		{
+			Address from;
+			const int n = s.RecvFrom(buf, sizeof(buf), from, 20);
+			PacketHeader header;
+			if(n > 0 && ParseHeader(buf, static_cast<size_t>(n), header) && header.type == type
+				&& OpenPacket(keys.host_to_guest, buf, static_cast<size_t>(n), payload))
+				return true;
+		}
+		return false;
+	}
+};
+
+TEST(net_friend_proof_of_another_connection_counts_for_nothing)
+{
+	// Somebody with the invite (it can read every guest's packets, as all keys come from the invite)
+	// sends a friend's proof made on another connection as its own: the host does not take it.
+	// And the ask it gets tells it nothing of who the host is.
+	fc::Identity host_id, friend_one;
+	CHECK(fc::MakeIdentity(host_id) && fc::MakeIdentity(friend_one));
+	TestHost h;
+	h.host->SetFriendCheck(&host_id);
+	RawGuest m;
+	CHECK(m.Join(h.MakeInvite()));
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 1; }, 2000));
+	const uint8_t slot = m.welcome.slot;
+	std::vector<uint8_t> ask;
+	CHECK(m.Receive(PacketType::FriendAsk, ask, 1000));
+	CHECK(ask.size() == fc::kFriendAskSize);
+	CHECK(!Contains(ask, host_id.fp) && !Contains(ask, host_id.iks.pub) && !Contains(ask, host_id.ikd.pub));
+
+	// The friend's real proof, from the friend's own connection to this host (its challenge, its Hello)
+	fc::Bytes elsewhere_ask, elsewhere_proof;
+	const auto friend_nonce = Random16();
+	CHECK(fc::MakeFriendAsk(host_id, Random16(), friend_nonce, elsewhere_ask));
+	CHECK(fc::AnswerFriendAsk(friend_one, { KnownAs(host_id) }, friend_nonce, elsewhere_ask, elsewhere_proof));
+	for(int i = 0; i < 3; i++)
+	{
+		m.Send(PacketType::FriendProof, elsewhere_proof);
+		SleepMs(300);
+	}
+	CHECK(!Proven(h, slot));
+	{
+		std::lock_guard<std::mutex> lock(h.mutex);
+		CHECK(h.friends_proven.empty());
+	}
+	// It is asked again, for as long as it has not proved anything
+	std::vector<uint8_t> again;
+	CHECK(m.Receive(PacketType::FriendAsk, again, 2500));
+	CHECK(again == ask);
+}
+
+TEST(net_friend_proves_itself_through_the_relay)
+{
+	// Behind a relay the guest's connection is the relay's (its own conn_id and host nonce); the
+	// proof is bound to the host's challenge and the guest's Hello, which come through unchanged
+	fc::Identity host_id, friend_one;
+	CHECK(fc::MakeIdentity(host_id) && fc::MakeIdentity(friend_one));
+	TestRelay r;
+	auto hp = HostWithRelay(r);
+	TestHost &h = *hp;
+	h.host->SetFriendCheck(&host_id);
+	TestGuest a(r.InviteFor(h), "Friend", 0, 3000, {}, 0, 1500, WithFriends(friend_one, { host_id }));
+	CHECK(a.Connect());
+	std::array<uint8_t, 16> fp{};
+	CHECK(WaitFor([&] { return Proven(h, a.client->Welcome().slot, &fp); }, 3000));
+	CHECK(fp == friend_one.fp);
+}
+
 TEST(room_codes)
 {
 	Secret secret{}, other{};
@@ -10313,6 +10648,23 @@ struct GcRig
 	/** Accepts every request itself after this long; -1: the test does it. */
 	int accept_after_ms = 0;
 	std::vector<GameComputerTarget> targets;
+	/** The bit rates the app asked for (kGcFeatureRate), as the encoder would take them. */
+	std::vector<uint32_t> rates;
+	/** What it says it can do in its status (GcStatus::features). */
+	std::atomic<uint32_t> features{0};
+	std::vector<std::vector<uint8_t>> kinds;
+	struct Asked { uint32_t request; uint8_t what; uint32_t appid; };
+	std::vector<Asked> power;
+	std::vector<Asked> launches;
+	/** What its encoders and its microphone can do (GcStatus::features), and whether its screen is in HDR. */
+	uint32_t own_features = 0;
+	bool hdr_picture = false;
+	/** The codec it accepted the last session with, and whether the server took it. */
+	VideoCodec accepted_codec = VideoCodec::H264;
+	bool accepted = false;
+	std::vector<std::vector<uint8_t>> mic;
+	/** Pictures it started, as the service starts its capture: none for the controllers only (kGcFeaturePadsOnly). */
+	std::atomic<int> captures{0};
 
 	explicit GcRig(double loss = 0.0)
 	{
@@ -10373,24 +10725,50 @@ struct GcRig
 			}
 			if(after < 0)
 				return;
-			// Like the service: the picture starts elsewhere, the answer comes later
-			std::thread([this, after]() {
+			// Like the service: the picture starts elsewhere (not for the controllers only), the answer
+			// comes later
+			uint32_t says;
+			{
+				std::lock_guard<std::mutex> lock(mutex);
+				says = features | own_features;
+			}
+			const bool pads_only = GcPadsOnly(hello, says);
+			if(!pads_only)
+				captures++;
+			std::thread([this, after, hello, pads_only]() {
 				SleepMs(after);
 				GcStatus s;
-				s.width = 1280;
-				s.height = 800;
-				s.fps = 60;
-				s.title = "Whole screen";
+				s.title = pads_only ? "" : "Whole screen";
 				s.game = "Celeste";
 				s.pads = 4;
-				s.encoder = "h264_test";
+				s.features = features;
 				AudioHeader a;
-				a.valid = true;
-				a.channels = 2;
-				a.bits = 16;
-				a.rate = 48000;
-				a.frame_size = 480;
-				server->AcceptSession(s, a);
+				if(!pads_only)
+				{
+					s.width = 1280;
+					s.height = 800;
+					s.fps = 60;
+					s.encoder = "h264_test";
+					a.valid = true;
+					a.channels = 2;
+					a.bits = 16;
+					a.rate = 48000;
+					a.frame_size = 480;
+				}
+				uint32_t own;
+				bool hdr;
+				{
+					std::lock_guard<std::mutex> lock(mutex);
+					own = own_features;
+					hdr = hdr_picture;
+				}
+				s.features |= own;
+				// As the service: the codec both can do
+				const VideoCodec codec = ChooseGcCodec(hello.features, own, hdr);
+				const bool ok = server->AcceptSession(s, a, codec);
+				std::lock_guard<std::mutex> lock(mutex);
+				accepted_codec = codec;
+				accepted = ok;
 			}).detach();
 		};
 		config.on_pads = [this](const std::vector<PadState> &p) {
@@ -10398,6 +10776,18 @@ struct GcRig
 			pads.push_back(p);
 		};
 		config.on_keyframe_request = [this]() { keyframes++; };
+		config.on_pad_kinds = [this](const std::vector<uint8_t> &k) {
+			std::lock_guard<std::mutex> lock(mutex);
+			kinds.push_back(k);
+		};
+		config.on_power = [this](uint32_t request, uint8_t action) {
+			std::lock_guard<std::mutex> lock(mutex);
+			power.push_back({ request, action, 0 });
+		};
+		config.on_launch = [this](uint32_t request, uint8_t op, uint32_t appid) {
+			std::lock_guard<std::mutex> lock(mutex);
+			launches.push_back({ request, op, appid });
+		};
 		config.on_mode_switch = [this](uint8_t mode) {
 			std::lock_guard<std::mutex> lock(mutex);
 			mode_switches.push_back(mode);
@@ -10410,6 +10800,22 @@ struct GcRig
 			std::lock_guard<std::mutex> lock(mutex);
 			ended.push_back(why);
 		};
+		config.on_rate = [this](uint32_t kbps, uint16_t) {
+			std::lock_guard<std::mutex> lock(mutex);
+			rates.push_back(kbps);
+		};
+		config.on_mic = [this](const uint8_t *data, size_t size) {
+			std::lock_guard<std::mutex> lock(mutex);
+			mic.emplace_back(data, data + size);
+		};
+		server.reset(new GameComputerServer(config));
+		std::string error;
+		CHECK(server->Start(&error));
+	}
+
+	/** A new server with the config as the test changed it (the apps stay paired). */
+	void Restart()
+	{
 		server.reset(new GameComputerServer(config));
 		std::string error;
 		CHECK(server->Start(&error));
@@ -10887,6 +11293,35 @@ TEST(wake_on_lan_magic_packet_reaches_the_address_it_is_sent_to)
 	CHECK(n == 102 && std::equal(packet.begin(), packet.end(), buf));
 }
 
+TEST(gc_hello_says_what_the_app_can_do_older_ones_say_nothing)
+{
+	GcHello h;
+	h.app_name = "Alex's Mac";
+	h.app_version = "1.0.0";
+	h.height = 1440;
+	h.fps = 120;
+	h.pads = 2;
+	h.take_over = true;
+	h.features = kGcFeatureResume | kGcFeaturePadMotion | kGcFeatureHdr;
+	std::vector<uint8_t> buf;
+	ByteWriter w(buf);
+	WriteGcHello(w, h);
+	{
+		ByteReader r(buf.data(), buf.size());
+		GcHello back;
+		CHECK(ReadGcHello(r, back));
+		CHECK(back.height == 1440 && back.fps == 120 && back.pads == 2 && back.take_over);
+		CHECK(back.features == (kGcFeatureResume | kGcFeaturePadMotion | kGcFeatureHdr));
+	}
+	{
+		// An app before 1.0.0 ends with take_over: it can do none of them
+		ByteReader r(buf.data(), buf.size() - 4);
+		GcHello older;
+		CHECK(ReadGcHello(r, older));
+		CHECK(older.take_over && older.features == 0);
+	}
+}
+
 TEST(gc_status_says_when_it_switches_modes_older_ones_do_not)
 {
 	// A game computer switching between Game Mode and Desktop Mode says so last in its status;
@@ -10899,6 +11334,7 @@ TEST(gc_status_says_when_it_switches_modes_older_ones_do_not)
 	s.switching = kGcSwitchingToGameMode;
 	s.mode = kGcModeDesktop;
 	s.steam_menu = 1;
+	s.features = kGcFeatureParity | kGcFeatureMic;
 	std::vector<uint8_t> buf;
 	ByteWriter w(buf);
 	WriteGcStatus(w, s);
@@ -10908,13 +11344,25 @@ TEST(gc_status_says_when_it_switches_modes_older_ones_do_not)
 		CHECK(ReadGcStatus(r, back));
 		CHECK(back.switching == kGcSwitchingToGameMode && back.rumble_left[3] == 7 && back.width == 1920);
 		CHECK(back.mode == kGcModeDesktop && back.steam_menu == 1);
+		// Steam's screens came with remote desktop (0.9.8): it takes Desktop packets
+		CHECK(back.takes_desktop);
+		CHECK(back.features == (kGcFeatureParity | kGcFeatureMic));
+	}
+	// Game computers before 1.0.0 end with Steam's own screens: no features
+	buf.resize(buf.size() - 4);
+	{
+		ByteReader r(buf.data(), buf.size());
+		GcStatus older;
+		CHECK(ReadGcStatus(r, older));
+		CHECK(older.steam_menu == 1 && older.features == 0 && older.takes_desktop);
 	}
 	{
-		// From 0.9.7: the mode, but nothing about Steam's own screens
+		// From 0.9.7: the mode, but nothing about Steam's own screens, nor remote desktop
 		ByteReader r(buf.data(), buf.size() - 1);
 		GcStatus older;
 		CHECK(ReadGcStatus(r, older));
 		CHECK(older.mode == kGcModeDesktop && older.steam_menu == 0);
+		CHECK(!older.takes_desktop);
 	}
 	{
 		// From before 0.9.7: switching, but no mode to switch from the app
@@ -11003,6 +11451,143 @@ TEST(gc_session_remote_desktop)
 		CHECK(rig.desktop[0].state.buttons == kMouseLeft && rig.desktop[0].state.keys == std::vector<uint8_t>{ 0x04 });
 		CHECK(rig.desktop[1].wheel_y == 120 && !rig.desktop[1].gone);
 		CHECK(rig.desktop[2].gone);
+	}
+	client.Stop();
+	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 2000));
+	rig.server->Stop();
+}
+
+TEST(desktop_pointer_host_at_once_guests_after_a_rest)
+{
+	// One pointer: whoever uses it keeps it; a guest gets it once it rests half a second, the
+	// host's own at once; what the one before held is let go of
+	std::vector<std::string> out;
+	DesktopPointer::Out o;
+	o.apply = [&](const KeyMouseState &s, int wheel_y, int) {
+		out.push_back("apply " + std::to_string(s.x) + " " + std::to_string(wheel_y));
+	};
+	o.let_go = [&]() { out.push_back("let go"); };
+	DesktopPointer p(o);
+	KeyMouseState a, b, h;
+	a.x = 1;
+	b.x = 2;
+	h.x = 9;
+	CHECK(p.Owner() == kDesktopNobody);
+	CHECK(p.Update(3, a, 0, 0, 1000));
+	CHECK(p.Owner() == 3);
+	// Another guest, while guest 3 is at it: dropped
+	CHECK(!p.Update(4, b, 0, 0, 1000 + kDesktopRestMs - 1));
+	// Guest 3 rested long enough: guest 4 gets it, guest 3's keys go first
+	CHECK(p.Update(4, b, 0, 0, 1000 + kDesktopRestMs));
+	CHECK(p.Owner() == 4);
+	// The host's own takes it at once
+	CHECK(p.Update(kDesktopHost, h, 120, 0, 1600));
+	CHECK(p.Owner() == kDesktopHost);
+	// ... and keeps it while it uses it: a guest waits for its rest
+	CHECK(!p.Update(4, b, 0, 0, 1601));
+	CHECK(!p.Update(3, a, 0, 0, 1600 + kDesktopRestMs - 1));
+	CHECK(p.Update(kDesktopHost, h, 0, 0, 2000));
+	CHECK(!p.Update(3, a, 0, 0, 2000 + kDesktopRestMs - 1));
+	// Somebody who does not have it stops: nothing happens
+	CHECK(!p.Leave(3));
+	// The host switches it off: everything is let go of, and the next guest has it at once
+	CHECK(p.Leave(kDesktopHost));
+	CHECK(p.Owner() == kDesktopNobody);
+	CHECK(!p.Leave(kDesktopHost));
+	CHECK(p.Update(3, a, 0, 0, 2001));
+	CHECK(p.Owner() == 3);
+	const std::vector<std::string> want = {
+		"apply 1 0",
+		"let go", "apply 2 0",
+		"let go", "apply 9 120",
+		"apply 9 0",
+		"let go",
+		"apply 1 0",
+	};
+	CHECK(out == want);
+	// Its output gone (the game computer's session ended): nobody, and not a word to it
+	p.Reset();
+	CHECK(p.Owner() == kDesktopNobody);
+	CHECK(out.size() == want.size());
+}
+
+TEST(gc_session_host_controls_its_game_computer)
+{
+	// The host's own mouse and keyboard on its game computer (Control the game computer): Desktop
+	// packets like a guest's, the pointer the host's at once over a guest's; off lets go of it all
+	GcRig rig;
+	rig.accept_after_ms = 0;
+	const GameComputerId app = RandomGameComputerId();
+	GcPairOutcome paired = rig.Pair(app);
+	CHECK(paired.result == GcPairResult::Paired);
+	GameComputerClientConfig c;
+	c.address = rig.Where();
+	c.app_id = app;
+	c.pair_key = paired.key;
+	GameComputerClient client(c);
+	std::string error;
+	CHECK(client.Connect(&error));
+	// A game computer of now says it takes remote desktop
+	CHECK(client.Welcome().status.takes_desktop);
+	client.Start(GameComputerClientCallbacks());
+	DesktopPointer::Out o;
+	o.apply = [&](const KeyMouseState &s, int wheel_y, int wheel_x) { client.MoveDesktop(s, wheel_y, wheel_x); };
+	o.let_go = [&]() { client.LetGoDesktop(); };
+	DesktopPointer pointer(o);
+	auto seen = [&](size_t n) {
+		return WaitFor([&]() {
+			std::lock_guard<std::mutex> lock(rig.mutex);
+			return rig.desktop.size() >= n;
+		}, 2000);
+	};
+
+	// A guest the host lets holds A over the top left and scrolls
+	KeyMouseState guest;
+	guest.absolute = true;
+	guest.x = 100;
+	guest.y = 200;
+	guest.keys = { 0x04 };
+	CHECK(pointer.Update(5, guest, 0, 0, 1000));
+	CHECK(pointer.Update(5, guest, 240, 0, 1010));
+	CHECK(seen(2));
+	// The host's own, 50 ms later: its at once, the guest's A let go of first
+	KeyMouseState own;
+	own.absolute = true;
+	own.x = 32768;
+	own.y = 40000;
+	own.buttons = kMouseLeft;
+	own.keys = { 0xE3 }; // the left Windows key or Command
+	CHECK(pointer.Update(kDesktopHost, own, 0, 0, 1060));
+	CHECK(pointer.Owner() == kDesktopHost);
+	// The guest goes on: dropped while the host uses the pointer
+	guest.x = 101;
+	CHECK(!pointer.Update(5, guest, 0, 0, 1100));
+	// The host's wheel, one notch down
+	own.buttons = 0;
+	CHECK(pointer.Update(kDesktopHost, own, -120, 0, 1200));
+	CHECK(!pointer.Update(5, guest, 0, 0, 1200 + kDesktopRestMs - 1));
+	// The host switches Control the game computer off: everything let go of
+	CHECK(pointer.Leave(kDesktopHost));
+	// The guest has it at once again, and its first step does not scroll
+	CHECK(pointer.Update(5, guest, 0, 0, 1300));
+	CHECK(seen(7));
+	SleepMs(150);
+	{
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		CHECK(rig.desktop.size() == 7);
+		if(rig.desktop.size() == 7)
+		{
+			const auto &d = rig.desktop;
+			CHECK(!d[0].gone && d[0].state.x == 100 && d[0].state.keys == std::vector<uint8_t>{ 0x04 });
+			CHECK(!d[1].gone && d[1].wheel_y == 240);
+			CHECK(d[2].gone && d[2].wheel_y == 0);
+			CHECK(!d[3].gone && d[3].state.absolute && d[3].state.x == 32768 && d[3].state.y == 40000);
+			CHECK(d[3].state.buttons == kMouseLeft && d[3].state.keys == std::vector<uint8_t>{ 0xE3 } && d[3].wheel_y == 0);
+			CHECK(!d[4].gone && d[4].wheel_y == -120 && d[4].state.buttons == 0);
+			CHECK(d[5].gone && d[5].wheel_y == 0);
+			// No step out of nowhere after letting go (the totals stayed)
+			CHECK(!d[6].gone && d[6].state.x == 101 && d[6].wheel_y == 0);
+		}
 	}
 	client.Stop();
 	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 2000));
@@ -11280,6 +11865,346 @@ TEST(gc_session_carries_picture_sound_and_four_controllers)
 	CHECK(!rig.ended.empty());
 }
 
+TEST(gc_codec_is_what_both_can_do)
+{
+	const uint32_t hevc = kGcFeatureHevc, av1 = kGcFeatureAv1, hdr = kGcFeatureHdr;
+	// An app or a game computer before 1.0.0 says nothing: H.264, as always
+	CHECK(ChooseGcCodec(0, hevc | av1 | hdr, true) == VideoCodec::H264);
+	CHECK(ChooseGcCodec(hevc | av1 | hdr, 0, true) == VideoCodec::H264);
+	// HEVC before AV1 where both have both
+	CHECK(ChooseGcCodec(hevc | av1, hevc | av1, false) == VideoCodec::H265);
+	CHECK(ChooseGcCodec(av1, hevc | av1, false) == VideoCodec::Av1);
+	CHECK(ChooseGcCodec(hevc | av1, av1, false) == VideoCodec::Av1);
+	CHECK(ChooseGcCodec(av1, hevc, false) == VideoCodec::H264);
+	// HDR only where both can and the screen gives it
+	CHECK(ChooseGcCodec(hevc | hdr, hevc | hdr, true) == VideoCodec::H265Hdr);
+	CHECK(ChooseGcCodec(hevc | hdr, hevc | hdr, false) == VideoCodec::H265);
+	CHECK(ChooseGcCodec(hevc, hevc | hdr, true) == VideoCodec::H265);
+	CHECK(ChooseGcCodec(hevc | hdr, hevc, true) == VideoCodec::H265);
+	CHECK(ChooseGcCodec(av1 | hdr, av1 | hdr, true) == VideoCodec::Av1Hdr);
+	// No HDR in H.264
+	CHECK(ChooseGcCodec(hdr, hdr, true) == VideoCodec::H264);
+}
+
+TEST(gc_welcome_says_the_codec_older_apps_read_h264)
+{
+	for(uint8_t c = 0; c <= static_cast<uint8_t>(VideoCodec::Av1Hdr); c++)
+	{
+		GcWelcome w;
+		w.conn_id = 7;
+		w.codec = static_cast<VideoCodec>(c);
+		w.name = "Steam Machine";
+		std::vector<uint8_t> buf;
+		ByteWriter writer(buf);
+		WriteGcWelcome(writer, w);
+		ByteReader r(buf.data(), buf.size());
+		GcWelcome back;
+		CHECK(ReadGcWelcome(r, back));
+		CHECK(back.codec == w.codec && back.conn_id == 7 && back.name == "Steam Machine");
+		// The byte sits after the version, both nonces and the connection: 1 + 2 * 16 + 4. An app
+		// before 1.0.0 reads it as H.265 if 1, else H.264 (it never asks for more than H.264)
+		CHECK(buf[1 + 2 * kHandshakeNonceSize + 4] == c);
+	}
+	// Something unknown is not taken for a codec
+	GcWelcome w;
+	std::vector<uint8_t> buf;
+	ByteWriter writer(buf);
+	WriteGcWelcome(writer, w);
+	buf[1 + 2 * kHandshakeNonceSize + 4] = 9;
+	ByteReader r(buf.data(), buf.size());
+	GcWelcome back;
+	CHECK(ReadGcWelcome(r, back) && back.codec == VideoCodec::H264);
+}
+
+TEST(gc_hdr_meta_round_trip)
+{
+	GcHdrMeta m;
+	// Display P3 at 1000 cd/m², as a Mac's screen
+	m.primary_x = { 34000, 13250, 7500 };
+	m.primary_y = { 16000, 34500, 3000 };
+	m.white_x = 15635;
+	m.white_y = 16450;
+	m.max_luminance = 10000000;
+	m.min_luminance = 50;
+	m.max_cll = 1000;
+	m.max_fall = 400;
+	std::vector<uint8_t> buf;
+	ByteWriter w(buf);
+	WriteGcHdrMeta(w, m);
+	CHECK(buf.size() == 28);
+	ByteReader r(buf.data(), buf.size());
+	GcHdrMeta back;
+	CHECK(ReadGcHdrMeta(r, back) && back == m);
+	// Cut short: no metadata
+	ByteReader cut(buf.data(), buf.size() - 1);
+	GcHdrMeta none;
+	CHECK(!ReadGcHdrMeta(cut, none));
+}
+
+TEST(gc_av1_key_frames_are_known_by_their_sequence_header)
+{
+	// OBUs with their sizes: a temporal delimiter, a sequence header, a frame
+	const uint8_t td[] = { 0x12, 0x00 };
+	const uint8_t seq[] = { 0x0a, 0x03, 0x00, 0x00, 0x00 };
+	const uint8_t frame[] = { 0x32, 0x04, 0x10, 0x20, 0x30, 0x40 };
+	std::vector<uint8_t> key(td, td + sizeof(td));
+	key.insert(key.end(), seq, seq + sizeof(seq));
+	key.insert(key.end(), frame, frame + sizeof(frame));
+	CHECK(ClassifyFrame(VideoCodec::Av1, key.data(), key.size()) == FrameKind::Key);
+	CHECK(ClassifyFrame(VideoCodec::Av1Hdr, key.data(), key.size()) == FrameKind::Key);
+	std::vector<uint8_t> delta(td, td + sizeof(td));
+	delta.insert(delta.end(), frame, frame + sizeof(frame));
+	CHECK(ClassifyFrame(VideoCodec::Av1, delta.data(), delta.size()) == FrameKind::Delta);
+	std::vector<uint8_t> config(seq, seq + sizeof(seq));
+	CHECK(ClassifyFrame(VideoCodec::Av1, config.data(), config.size()) == FrameKind::Config);
+	// A last OBU without its size runs to the end; one whose size runs past the end stops there
+	const uint8_t no_size[] = { 0x0a, 0x03, 0x00, 0x00, 0x00, 0x30, 0x10, 0x20 };
+	CHECK(ClassifyFrame(VideoCodec::Av1, no_size, sizeof(no_size)) == FrameKind::Key);
+	const uint8_t too_long[] = { 0x32, 0x7f, 0x10 };
+	CHECK(ClassifyFrame(VideoCodec::Av1, too_long, sizeof(too_long)) == FrameKind::Delta);
+	// H.264 and H.265 as before
+	const uint8_t idr265[] = { 0, 0, 0, 1, 0x26, 0x01, 0xaa };
+	CHECK(ClassifyFrame(VideoCodec::H265Hdr, idr265, sizeof(idr265)) == FrameKind::Key);
+}
+
+/** A session with the rig: the app says `features`; the codec it got. */
+static VideoCodec GcSessionCodec(GcRig &rig, uint32_t features, bool *accepted)
+{
+	const GameComputerId app = RandomGameComputerId();
+	GcPairOutcome paired = rig.Pair(app);
+	CHECK(paired.result == GcPairResult::Paired);
+	GameComputerClientConfig c;
+	c.address = rig.Where();
+	c.app_id = app;
+	c.pair_key = paired.key;
+	c.hello.features = features;
+	GameComputerClient client(c);
+	std::string error;
+	const bool connected = client.Connect(&error);
+	CHECK(connected);
+	const VideoCodec got = client.Welcome().codec;
+	client.Stop();
+	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 2000));
+	std::lock_guard<std::mutex> lock(rig.mutex);
+	*accepted = rig.accepted;
+	return got;
+}
+
+TEST(gc_session_codec_both_ways)
+{
+	GcRig rig;
+	rig.accept_after_ms = 0;
+	rig.own_features = kGcFeatureHevc | kGcFeatureAv1 | kGcFeatureHdr;
+	rig.hdr_picture = true;
+	bool accepted = false;
+	// An app of 1.0.0 that decodes HEVC and shows HDR: HEVC in HDR
+	CHECK(GcSessionCodec(rig, kGcFeatureHevc | kGcFeatureHdr, &accepted) == VideoCodec::H265Hdr && accepted);
+	// One that wants AV1 alone
+	CHECK(GcSessionCodec(rig, kGcFeatureAv1, &accepted) == VideoCodec::Av1 && accepted);
+	// An app before 1.0.0 says nothing: H.264
+	CHECK(GcSessionCodec(rig, 0, &accepted) == VideoCodec::H264 && accepted);
+	// A game computer before 1.0.0 (its encoders say nothing): H.264 for the newest app
+	rig.own_features = 0;
+	CHECK(GcSessionCodec(rig, kGcFeatureHevc | kGcFeatureAv1 | kGcFeatureHdr, &accepted) == VideoCodec::H264 && accepted);
+	rig.server->Stop();
+}
+
+TEST(gc_session_refuses_a_codec_the_app_did_not_ask_for)
+{
+	GcRig rig;
+	rig.accept_after_ms = -1;
+	const GameComputerId app = RandomGameComputerId();
+	GcPairOutcome paired = rig.Pair(app);
+	CHECK(paired.result == GcPairResult::Paired);
+	GameComputerClientConfig c;
+	c.address = rig.Where();
+	c.app_id = app;
+	c.pair_key = paired.key;
+	c.hello.features = kGcFeatureHevc;
+	c.first_answer_timeout_ms = 3000;
+	c.connect_timeout_ms = 3000;
+	GameComputerClient client(c);
+	std::thread accept([&]() {
+		CHECK(WaitFor([&]() {
+			std::lock_guard<std::mutex> lock(rig.mutex);
+			return !rig.requests.empty();
+		}, 2000));
+		AudioHeader a;
+		GcStatus s;
+		// AV1 and HDR were not asked for: refused; HEVC was
+		CHECK(!rig.server->AcceptSession(s, a, VideoCodec::Av1));
+		CHECK(!rig.server->AcceptSession(s, a, VideoCodec::H265Hdr));
+		CHECK(rig.server->AcceptSession(s, a, VideoCodec::H265));
+	});
+	std::string error;
+	CHECK(client.Connect(&error));
+	accept.join();
+	CHECK(client.Welcome().codec == VideoCodec::H265);
+	client.Stop();
+	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 2000));
+	rig.server->Stop();
+}
+
+TEST(gc_session_hdr_meta_comes_before_each_key_frame)
+{
+	GcRig rig;
+	rig.accept_after_ms = 0;
+	rig.own_features = kGcFeatureHevc | kGcFeatureHdr;
+	rig.hdr_picture = true;
+	const GameComputerId app = RandomGameComputerId();
+	GcPairOutcome paired = rig.Pair(app);
+	CHECK(paired.result == GcPairResult::Paired);
+	GameComputerClientConfig c;
+	c.address = rig.Where();
+	c.app_id = app;
+	c.pair_key = paired.key;
+	c.hello.features = kGcFeatureHevc | kGcFeatureHdr;
+	GameComputerClient client(c);
+	std::string error;
+	CHECK(client.Connect(&error));
+	CHECK(client.Welcome().codec == VideoCodec::H265Hdr);
+	std::mutex m;
+	// What arrives, in order: 'm' for metadata, 'k' a key frame, 'd' a delta frame
+	std::string order;
+	GcHdrMeta got;
+	GameComputerClientCallbacks cb;
+	cb.on_hdr_meta = [&](const GcHdrMeta &meta) {
+		std::lock_guard<std::mutex> lock(m);
+		got = meta;
+		order += 'm';
+	};
+	cb.on_video = [&](const AssembledFrame &f) {
+		std::lock_guard<std::mutex> lock(m);
+		order += f.key ? 'k' : 'd';
+	};
+	client.Start(cb);
+	GcHdrMeta meta;
+	meta.primary_x = { 35400, 8500, 6550 };
+	meta.primary_y = { 14600, 39850, 2300 };
+	meta.white_x = 15635;
+	meta.white_y = 16450;
+	meta.max_luminance = 6000000;
+	meta.min_luminance = 1;
+	meta.max_cll = 600;
+	rig.server->SetHdrMeta(&meta);
+	// H.265: VPS, SPS, PPS and an IDR; then a trailing picture
+	const std::vector<uint8_t> key = { 0, 0, 0, 1, 0x40, 0x01, 1, 0, 0, 0, 1, 0x42, 0x01, 2, 0, 0, 0, 1, 0x44, 0x01, 3,
+		0, 0, 0, 1, 0x26, 0x01, 0xaf, 0x10 };
+	const std::vector<uint8_t> delta = { 0, 0, 0, 1, 0x02, 0x01, 0xd0, 0x20 };
+	for(int round = 0; round < 2; round++)
+	{
+		rig.server->PushVideo(key.data(), key.size());
+		SleepMs(30);
+		rig.server->PushVideo(delta.data(), delta.size());
+		SleepMs(30);
+	}
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(m);
+		return order.size() >= 6;
+	}, 3000));
+	{
+		std::lock_guard<std::mutex> lock(m);
+		CHECK(order == "mkdmkd");
+		CHECK(got == meta);
+	}
+	CHECK(rig.server->GetStats().hdr_meta_sent == 2);
+	client.Stop();
+	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 2000));
+	rig.server->Stop();
+}
+
+TEST(gc_session_no_hdr_meta_without_hdr)
+{
+	// The app did not ask for HDR: the picture is SDR, and no metadata comes even if there is some
+	GcRig rig;
+	rig.accept_after_ms = 0;
+	rig.own_features = kGcFeatureHevc | kGcFeatureHdr;
+	rig.hdr_picture = true;
+	const GameComputerId app = RandomGameComputerId();
+	GcPairOutcome paired = rig.Pair(app);
+	CHECK(paired.result == GcPairResult::Paired);
+	GameComputerClientConfig c;
+	c.address = rig.Where();
+	c.app_id = app;
+	c.pair_key = paired.key;
+	c.hello.features = kGcFeatureHevc;
+	GameComputerClient client(c);
+	std::string error;
+	CHECK(client.Connect(&error));
+	CHECK(client.Welcome().codec == VideoCodec::H265);
+	std::atomic<int> metas{0}, frames{0};
+	GameComputerClientCallbacks cb;
+	cb.on_hdr_meta = [&](const GcHdrMeta &) { metas++; };
+	cb.on_video = [&](const AssembledFrame &) { frames++; };
+	client.Start(cb);
+	GcHdrMeta meta;
+	meta.max_luminance = 10000000;
+	rig.server->SetHdrMeta(&meta);
+	const std::vector<uint8_t> key = { 0, 0, 0, 1, 0x26, 0x01, 0xaf, 0x10 };
+	rig.server->PushVideo(key.data(), key.size());
+	CHECK(WaitFor([&]() { return frames.load() >= 1; }, 2000));
+	SleepMs(50);
+	CHECK(metas.load() == 0 && rig.server->GetStats().hdr_meta_sent == 0);
+	client.Stop();
+	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 2000));
+	rig.server->Stop();
+}
+
+/** Sends three microphone frames from an app that says `app_features` to a rig that says `own`; what arrived there. */
+static size_t GcMicFrames(uint32_t app_features, uint32_t own, bool *takes)
+{
+	GcRig rig;
+	rig.accept_after_ms = 0;
+	rig.own_features = own;
+	const GameComputerId app = RandomGameComputerId();
+	GcPairOutcome paired = rig.Pair(app);
+	CHECK(paired.result == GcPairResult::Paired);
+	GameComputerClientConfig c;
+	c.address = rig.Where();
+	c.app_id = app;
+	c.pair_key = paired.key;
+	c.hello.features = app_features;
+	GameComputerClient client(c);
+	std::string error;
+	CHECK(client.Connect(&error));
+	client.Start(GameComputerClientCallbacks());
+	*takes = client.TakesMic();
+	for(uint8_t i = 1; i <= 3; i++)
+	{
+		const uint8_t opus[] = { 0x78, i, i, i };
+		client.SendMic(opus, sizeof(opus));
+	}
+	if(*takes)
+	{
+		CHECK(WaitFor([&]() {
+			std::lock_guard<std::mutex> lock(rig.mutex);
+			return rig.mic.size() >= 3;
+		}, 2000));
+	}
+	SleepMs(100);
+	size_t count;
+	{
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		count = rig.mic.size();
+		for(size_t i = 0; i < rig.mic.size(); i++)
+			CHECK(rig.mic[i].size() == 4 && rig.mic[i][0] == 0x78 && rig.mic[i][1] == i + 1);
+	}
+	client.Stop();
+	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 2000));
+	rig.server->Stop();
+	return count;
+}
+
+TEST(gc_session_mic_flows_only_where_both_say_so)
+{
+	bool takes = false;
+	CHECK(GcMicFrames(kGcFeatureMic, kGcFeatureMic, &takes) == 3 && takes);
+	// A game computer without a microphone to play it into (or before 1.0.0)
+	CHECK(GcMicFrames(kGcFeatureMic, 0, &takes) == 0 && !takes);
+	// An app that did not say it (its packets would be ignored even if it sent some)
+	CHECK(GcMicFrames(0, kGcFeatureMic, &takes) == 0 && !takes);
+}
+
 TEST(gc_a_quiet_app_ends_the_session)
 {
 	GcRig rig;
@@ -11299,6 +12224,1601 @@ TEST(gc_a_quiet_app_ends_the_session)
 	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 3000));
 	std::lock_guard<std::mutex> lock(rig.mutex);
 	CHECK(rig.ended.size() == 1 && rig.ended[0].find("went quiet") != std::string::npos);
+}
+
+// ---------------------------------------------------------------- the host's own link to its game computer (1.0.0)
+
+/** What every GcFeature of this library's own a 1.0.0 app says. */
+static const uint32_t kGcLinkFeatures = kGcFeatureResume | kGcFeatureParity | kGcFeatureRate | kGcFeatureStats;
+
+/** An H.264 access unit for a game computer's picture: a key frame (SPS, PPS, IDR) or a delta frame. */
+static std::vector<uint8_t> GcTestFrame(bool key, uint8_t fill, size_t size)
+{
+	std::vector<uint8_t> f;
+	if(key)
+	{
+		const uint8_t sps_pps[] = { 0, 0, 0, 1, 0x67, 1, 2, 3, 0, 0, 0, 1, 0x68, 4, 5 };
+		f.insert(f.end(), sps_pps, sps_pps + sizeof(sps_pps));
+	}
+	const uint8_t start[] = { 0, 0, 0, 1, static_cast<uint8_t>(key ? 0x65 : 0x41) };
+	f.insert(f.end(), start, start + sizeof(start));
+	f.resize(size, fill);
+	return f;
+}
+
+TEST(gc_rate_and_stats_round_trip)
+{
+	GcRate rate;
+	rate.kbps = 42000;
+	rate.loss_permille = 37;
+	rate.rtt_ms = 12;
+	std::vector<uint8_t> buf;
+	ByteWriter w(buf);
+	WriteGcRate(w, rate);
+	CHECK(buf.size() == 8);
+	buf.push_back(0x55); // what a later version adds is not read
+	{
+		ByteReader r(buf.data(), buf.size());
+		GcRate back;
+		CHECK(ReadGcRate(r, back));
+		CHECK(back.kbps == 42000 && back.loss_permille == 37 && back.rtt_ms == 12);
+	}
+	{
+		ByteReader r(buf.data(), 5);
+		GcRate cut;
+		CHECK(!ReadGcRate(r, cut));
+	}
+	// More than all of it is lost: all of it
+	buf[4] = 0x27;
+	buf[5] = 0x10;
+	{
+		ByteReader r(buf.data(), buf.size());
+		GcRate back;
+		CHECK(ReadGcRate(r, back) && back.loss_permille == 1000);
+	}
+
+	GcStats st;
+	st.target_kbps = 25000;
+	st.sent_kbps = 26400;
+	st.fps = 119;
+	st.encode_us = 4100;
+	st.frames = 123456;
+	st.resent = 77;
+	st.parity_group = 4;
+	buf.clear();
+	ByteWriter w2(buf);
+	WriteGcStats(w2, st);
+	buf.push_back(0x01);
+	{
+		ByteReader r(buf.data(), buf.size());
+		GcStats back;
+		CHECK(ReadGcStats(r, back));
+		CHECK(back.target_kbps == 25000 && back.sent_kbps == 26400 && back.fps == 119 && back.encode_us == 4100);
+		CHECK(back.frames == 123456 && back.resent == 77 && back.parity_group == 4);
+	}
+	{
+		ByteReader r(buf.data(), 10);
+		GcStats cut;
+		CHECK(!ReadGcStats(r, cut));
+	}
+
+	CHECK(ClampGcKbps(0) == 0);
+	CHECK(ClampGcKbps(1) == kGcMinKbps && ClampGcKbps(500) == 1000);
+	CHECK(ClampGcKbps(150000) == kGcMaxKbps && ClampGcKbps(40000) == 40000);
+	// The parity a receiver gets for what it loses: none, then more for more, without flapping
+	CHECK(VideoParityGroupFor(0, 0) == 0 && VideoParityGroupFor(4, 0) == 0 && VideoParityGroupFor(4, 8) == 8);
+	CHECK(VideoParityGroupFor(10, 0) == 8 && VideoParityGroupFor(40, 0) == 4 && VideoParityGroupFor(200, 0) == 3);
+}
+
+/** The rate control on a link that carries what it is given, minute by minute in an instant. */
+struct GcRateRun
+{
+	GcRateControl control;
+	uint64_t now = 100000;
+	uint32_t highest = 0;
+	uint32_t lowest = 0xffffffffu;
+	/** Whether each decision gets a loss measured anew (a still picture: no). */
+	bool loss_fresh = true;
+
+	explicit GcRateRun(const GcRateControl::Config &config) : control(config) {}
+
+	/** `ms` of play, a decision every 500 ms; the encoder sends `use` of the rate (1: all of it). */
+	void Play(uint64_t ms, uint16_t loss = 0, uint32_t delay_ms = 0, uint32_t dropped = 0, double use = 1.0)
+	{
+		for(uint64_t t = 0; t < ms; t += 50)
+		{
+			now += 50;
+			// A frame every 50 ms: it left the game computer at `now` on its clock (an offset of its own)
+			control.OnFrame(static_cast<uint32_t>(now + 777777 - 20), now + delay_ms);
+			if(t % 500 == 450)
+			{
+				GcRateControl::Sample sample;
+				sample.loss_permille = loss;
+				sample.loss_fresh = loss_fresh;
+				sample.received_kbps = static_cast<uint32_t>(control.TargetKbps() * use);
+				sample.frames_dropped = dropped;
+				control.Tick(now, sample);
+				highest = std::max(highest, control.TargetKbps());
+				lowest = std::min(lowest, control.TargetKbps());
+			}
+		}
+	}
+};
+
+TEST(gc_rate_control_grows_on_a_clean_link_and_stays_within_bounds)
+{
+	GcRateControl::Config c;
+	c.adaptive = true;
+	c.min_kbps = 3000;
+	c.max_kbps = 30000;
+	c.start_kbps = 15000;
+	GcRateRun run(c);
+	CHECK(run.control.TargetKbps() == 15000);
+	// The start settles first, then it grows, not at once
+	run.Play(2500);
+	CHECK(run.control.TargetKbps() == 15000);
+	run.Play(3000);
+	CHECK(run.control.TargetKbps() > 15000 && run.control.TargetKbps() < 22000);
+	// A minute later: as much as allowed, never more
+	run.Play(60000);
+	CHECK(run.control.TargetKbps() == 30000 && run.highest == 30000);
+	CHECK(run.control.Decreases() == 0);
+	// Bounds of its own, whatever the settings say
+	GcRateControl::Config wild;
+	wild.adaptive = true;
+	wild.min_kbps = 10;
+	wild.max_kbps = 900000;
+	wild.start_kbps = 2000000;
+	GcRateControl bounded(wild);
+	CHECK(bounded.TargetKbps() == kGcMaxKbps && bounded.MaxKbps() == kGcMaxKbps);
+}
+
+TEST(gc_rate_control_backs_off_on_loss_delay_and_given_up_frames)
+{
+	GcRateControl::Config c;
+	c.adaptive = true;
+	c.min_kbps = 3000;
+	c.max_kbps = 40000;
+	c.start_kbps = 20000;
+	{
+		// A tenth lost before repairs: down at once, at most once a second, never below the floor
+		GcRateRun run(c);
+		run.Play(1000);
+		run.Play(500, 100);
+		const uint32_t first = run.control.TargetKbps();
+		CHECK(first <= 17000 && first >= 15000);
+		CHECK(run.control.Decreases() == 1);
+		run.Play(500, 100);
+		CHECK(run.control.Decreases() == 1);
+		run.Play(30000, 300);
+		CHECK(run.control.TargetKbps() == 3000 && run.lowest == 3000);
+		// Clean again: it holds a while, then grows back, carefully
+		const uint32_t floor = run.control.TargetKbps();
+		run.Play(1500);
+		CHECK(run.control.TargetKbps() == floor);
+		run.Play(20000);
+		CHECK(run.control.TargetKbps() > floor);
+	}
+	{
+		// A little loss is what the parity is for: it stays
+		GcRateRun run(c);
+		run.Play(1000);
+		run.Play(5000, 30);
+		CHECK(run.control.Decreases() == 0 && run.control.TargetKbps() == 20000);
+	}
+	{
+		// The delay grows (a queue fills before anything is lost): down
+		GcRateRun run(c);
+		run.Play(12000);
+		const uint32_t before = run.control.TargetKbps();
+		CHECK(run.control.QueueDelayMs() == 0);
+		run.Play(600, 0, 80);
+		CHECK(run.control.QueueDelayMs() >= 70);
+		CHECK(run.control.TargetKbps() < before && run.control.Decreases() == 1);
+	}
+	{
+		// Frames given up on: down
+		GcRateRun run(c);
+		run.Play(1000);
+		run.Play(500, 0, 0, 2);
+		CHECK(run.control.TargetKbps() < 20000 && run.control.Decreases() == 1);
+	}
+}
+
+TEST(gc_rate_control_an_old_loss_does_not_keep_lowering_the_rate)
+{
+	// A burst lost at the start (a key frame over a Wi-Fi repeater), then a quiet desktop that sends too
+	// little to measure again: the old measurement stays, and must not take the rate down to the floor
+	GcRateControl::Config c;
+	c.adaptive = true;
+	c.min_kbps = 3750;
+	c.max_kbps = 30000;
+	c.start_kbps = 15000;
+	GcRateRun run(c);
+	run.Play(1000);
+	run.Play(500, 156);
+	CHECK(run.control.Decreases() == 1);
+	const uint32_t after_burst = run.control.TargetKbps();
+	run.loss_fresh = false;
+	run.Play(30000, 156, 0, 0, 0.05);
+	CHECK(run.control.Decreases() == 1);
+	CHECK(run.control.TargetKbps() == after_burst);
+	// Measured anew and still lossy: down again
+	run.loss_fresh = true;
+	run.Play(500, 156);
+	CHECK(run.control.Decreases() == 2 && run.control.TargetKbps() < after_burst);
+}
+
+TEST(gc_rate_control_a_still_picture_does_not_lift_the_rate)
+{
+	// The encoder sends a tenth of the rate (a menu that does not move): that says nothing about
+	// the link, so the rate stays where it was instead of growing to the most
+	GcRateControl::Config c;
+	c.adaptive = true;
+	c.min_kbps = 3000;
+	c.max_kbps = 60000;
+	c.start_kbps = 15000;
+	GcRateRun run(c);
+	run.Play(60000, 0, 0, 0, 0.1);
+	CHECK(run.control.TargetKbps() == 15000);
+	// Most of it used: it grows
+	run.Play(10000, 0, 0, 0, 0.9);
+	CHECK(run.control.TargetKbps() > 15000);
+}
+
+TEST(gc_rate_control_fixed_and_limited)
+{
+	GcRateControl::Config c;
+	c.adaptive = false;
+	c.max_kbps = 40000;
+	GcRateRun fixed(c);
+	CHECK(fixed.control.TargetKbps() == 40000);
+	// Lost or not: the user's own rate
+	fixed.Play(5000, 200);
+	CHECK(fixed.control.TargetKbps() == 40000 && fixed.control.Decreases() == 0);
+	// A relay with guests asks for less: at once, and back when they are gone
+	fixed.control.SetMaxKbps(8000);
+	CHECK(fixed.control.TargetKbps() == 8000);
+	fixed.control.SetMaxKbps(0);
+	CHECK(fixed.control.TargetKbps() == 40000);
+
+	c.adaptive = true;
+	c.min_kbps = 6000;
+	c.start_kbps = 20000;
+	GcRateRun adapting(c);
+	adapting.control.SetMaxKbps(5000);
+	CHECK(adapting.control.TargetKbps() == 5000);
+	adapting.Play(60000);
+	CHECK(adapting.highest == 5000);
+	adapting.control.SetMaxKbps(0);
+	adapting.Play(60000);
+	CHECK(adapting.control.TargetKbps() == 40000);
+}
+
+TEST(gc_session_comes_back_after_a_drop_and_keeps_the_controllers)
+{
+	GcRig rig;
+	rig.config.app_timeout_ms = 600;
+	rig.config.resume_grace_ms = 5000;
+	rig.Restart();
+	const GameComputerId app = RandomGameComputerId();
+	GcPairOutcome paired = rig.Pair(app);
+	CHECK(paired.result == GcPairResult::Paired);
+	GameComputerClientConfig c;
+	c.address = rig.Where();
+	c.app_id = app;
+	c.pair_key = paired.key;
+	c.hello.features = kGcLinkFeatures;
+	c.hello.pads = 2;
+	c.reconnect_after_ms = 400;
+	c.reconnect_interval_ms = 200;
+	c.reconnect_ms = 5000;
+	GameComputerClient client(c);
+	std::string error;
+	CHECK(client.Connect(&error));
+	CHECK(client.SharedFeatures() == kGcLinkFeatures);
+
+	std::mutex m;
+	std::vector<bool> reconnecting;
+	std::vector<uint32_t> frames;
+	std::atomic<int> statuses{0};
+	std::atomic<bool> ended{false};
+	GameComputerClientCallbacks cb;
+	cb.on_video = [&](const AssembledFrame &f) {
+		std::lock_guard<std::mutex> lock(m);
+		frames.push_back(f.frame_seq);
+	};
+	cb.on_status = [&](const GcStatus &) { statuses++; };
+	cb.on_reconnecting = [&](bool on) {
+		std::lock_guard<std::mutex> lock(m);
+		reconnecting.push_back(on);
+	};
+	cb.on_end = [&](GcEnd, GcByeReason, const std::string &) { ended = true; };
+	client.Start(cb);
+
+	// Two players, one holding Cross
+	std::vector<PadState> pads(2);
+	pads[0].buttons = kButtonCross;
+	pads[1].left_x = 30000;
+	client.SetPads(pads);
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		return !rig.pads.empty() && rig.pads.back().size() == 2 && rig.pads.back()[0].buttons == kButtonCross;
+	}, 2000));
+	auto first = GcTestFrame(true, 1, 9000);
+	rig.server->PushVideo(first.data(), first.size());
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(m);
+		return frames.size() == 1;
+	}, 2000));
+
+	// The link drops for a second and a half (a Wi-Fi that goes away): the app tries to come back,
+	// the game computer keeps the session and the controllers, with nothing pressed meanwhile
+	client.SimulateDrop(1500);
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(m);
+		return !reconnecting.empty() && reconnecting[0];
+	}, 2000));
+	CHECK(client.LinkStats().reconnecting);
+	CHECK(WaitFor([&]() { return rig.server->GetStats().suspended == 1; }, 2000));
+	CHECK(rig.server->InSession());
+	{
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		CHECK(rig.ended.empty());
+		CHECK(!rig.pads.empty() && rig.pads.back().size() == 2);
+		CHECK(!rig.pads.empty() && rig.pads.back()[0] == PadState() && rig.pads.back()[1] == PadState());
+	}
+	const int keyframes_before = rig.keyframes.load();
+	// Back: the same session, no new request to play, a key frame to start the picture again
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(m);
+		return reconnecting.size() == 2 && !reconnecting[1];
+	}, 4000));
+	CHECK(!client.LinkStats().reconnecting && client.LinkStats().reconnects == 1);
+	CHECK(rig.server->GetStats().resumed >= 1);
+	CHECK(WaitFor([&]() { return rig.keyframes.load() > keyframes_before; }, 2000));
+	{
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		CHECK(rig.requests.size() == 1);
+		CHECK(rig.ended.empty());
+	}
+	CHECK(!ended.load());
+	// The controllers go on where they are
+	pads[0].buttons = kButtonCircle;
+	client.SetPads(pads);
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		return !rig.pads.empty() && rig.pads.back().size() == 2 && rig.pads.back()[0].buttons == kButtonCircle;
+	}, 2000));
+	// And the picture, from its next key frame
+	auto key = GcTestFrame(true, 2, 9000);
+	rig.server->PushVideo(key.data(), key.size());
+	auto delta = GcTestFrame(false, 3, 3000);
+	rig.server->PushVideo(delta.data(), delta.size());
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(m);
+		return frames.size() == 3;
+	}, 2000));
+	{
+		std::lock_guard<std::mutex> lock(m);
+		CHECK(frames.size() == 3 && frames[1] == 2 && frames[2] == 3);
+	}
+	client.Stop();
+	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 2000));
+	// on_session_end comes just after the session is over, on the game computer's thread
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		return rig.ended.size() == 1;
+	}, 2000));
+}
+
+TEST(gc_session_ends_when_the_app_does_not_come_back)
+{
+	GcRig rig;
+	rig.config.app_timeout_ms = 400;
+	rig.config.resume_grace_ms = 800;
+	rig.Restart();
+	const GameComputerId app = RandomGameComputerId();
+	GcPairOutcome paired = rig.Pair(app);
+	GameComputerClientConfig c;
+	c.address = rig.Where();
+	c.app_id = app;
+	c.pair_key = paired.key;
+	c.hello.features = kGcLinkFeatures;
+	c.reconnect_after_ms = 300;
+	c.reconnect_interval_ms = 200;
+	c.reconnect_ms = 1500;
+	GameComputerClient client(c);
+	std::string error;
+	CHECK(client.Connect(&error));
+	std::atomic<int> how{-1};
+	std::atomic<int> tries{0};
+	GameComputerClientCallbacks cb;
+	cb.on_reconnecting = [&](bool on) {
+		if(on)
+			tries++;
+	};
+	cb.on_end = [&](GcEnd end, GcByeReason, const std::string &) { how = static_cast<int>(end); };
+	client.Start(cb);
+	client.SimulateDrop(20000);
+	// The game computer waits its grace time, then ends it; the app gives up after its own
+	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 4000));
+	{
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		CHECK(rig.ended.size() == 1 && rig.ended[0].find("did not come back") != std::string::npos);
+	}
+	CHECK(WaitFor([&]() { return how.load() >= 0; }, 4000));
+	CHECK(how.load() == static_cast<int>(GcEnd::Timeout) && tries.load() == 1);
+	client.Stop();
+}
+
+TEST(gc_new_app_and_old_game_computer_and_the_other_way_round)
+{
+	{
+		// A game computer before 1.0.0: no features, so the app neither comes back nor sends the
+		// rate, and a drop ends the session as before
+		GcRig rig;
+		rig.config.features = 0;
+		rig.config.app_timeout_ms = 500;
+		rig.Restart();
+		const GameComputerId app = RandomGameComputerId();
+		GcPairOutcome paired = rig.Pair(app);
+		GameComputerClientConfig c;
+		c.address = rig.Where();
+		c.app_id = app;
+		c.pair_key = paired.key;
+		c.hello.features = kGcLinkFeatures;
+		c.timeout_ms = 600;
+		c.reconnect_after_ms = 200;
+		c.rate.adaptive = true;
+		c.rate.max_kbps = 30000;
+		c.rate.start_kbps = 10000;
+		GameComputerClient client(c);
+		std::string error;
+		CHECK(client.Connect(&error));
+		CHECK(client.SharedFeatures() == 0);
+		std::atomic<int> how{-1};
+		std::atomic<int> tries{0};
+		GameComputerClientCallbacks cb;
+		cb.on_reconnecting = [&](bool) { tries++; };
+		cb.on_end = [&](GcEnd end, GcByeReason, const std::string &) { how = static_cast<int>(end); };
+		client.Start(cb);
+		auto key = GcTestFrame(true, 1, 9000);
+		for(int i = 0; i < 20; i++)
+		{
+			rig.server->PushVideo(key.data(), key.size());
+			SleepMs(50);
+		}
+		CHECK(!client.LinkStats().have_gc);
+		{
+			std::lock_guard<std::mutex> lock(rig.mutex);
+			CHECK(rig.rates.empty());
+		}
+		CHECK(rig.server->GetStats().parity_packets == 0 && rig.server->GetStats().stats_packets == 0);
+		client.SimulateDrop(5000);
+		CHECK(WaitFor([&]() { return how.load() >= 0; }, 3000));
+		CHECK(how.load() == static_cast<int>(GcEnd::Timeout) && tries.load() == 0);
+		CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 3000));
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		CHECK(rig.ended.size() == 1 && rig.ended[0].find("went quiet") != std::string::npos);
+		CHECK(rig.server->GetStats().suspended == 0);
+	}
+	{
+		// An app before 1.0.0 (no features in its Hello) on a 1.0.0 game computer: it says what it
+		// can do, but sends neither stats nor parity, and does not wait for the app to come back
+		GcRig rig;
+		rig.config.app_timeout_ms = 500;
+		rig.Restart();
+		const GameComputerId app = RandomGameComputerId();
+		GcPairOutcome paired = rig.Pair(app);
+		GameComputerClientConfig c;
+		c.address = rig.Where();
+		c.app_id = app;
+		c.pair_key = paired.key;
+		GameComputerClient client(c);
+		std::string error;
+		CHECK(client.Connect(&error));
+		CHECK((client.Welcome().status.features & kGcLinkFeatures) == kGcLinkFeatures);
+		CHECK(client.SharedFeatures() == 0);
+		client.Start(GameComputerClientCallbacks());
+		rig.server->SetEncoderStats(20000, 3000);
+		auto key = GcTestFrame(true, 1, 9000);
+		for(int i = 0; i < 30; i++)
+		{
+			rig.server->PushVideo(key.data(), key.size());
+			SleepMs(50);
+		}
+		CHECK(rig.server->GetStats().stats_packets == 0 && rig.server->GetStats().parity_packets == 0);
+		CHECK(!client.LinkStats().have_gc);
+		client.SimulateDrop(5000);
+		CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 3000));
+		// on_session_end comes just after the session is over, on the game computer's thread
+		CHECK(WaitFor([&]() {
+			std::lock_guard<std::mutex> lock(rig.mutex);
+			return rig.ended.size() == 1 && rig.ended[0].find("went quiet") != std::string::npos;
+		}, 2000));
+		CHECK(rig.server->GetStats().suspended == 0);
+		client.Stop();
+	}
+}
+
+TEST(gc_session_parity_rebuilds_lost_fragments_and_its_stats_arrive)
+{
+	// A tenth of what the game computer sends is lost: the app says so, and the game computer sends
+	// parity with each picture, which makes lost fragments again without asking
+	GcRig rig(0.1);
+	const GameComputerId app = RandomGameComputerId();
+	GcPairOutcome paired = rig.Pair(app);
+	CHECK(paired.result == GcPairResult::Paired);
+	GameComputerClientConfig c;
+	c.address = rig.Where();
+	c.app_id = app;
+	c.pair_key = paired.key;
+	c.hello.features = kGcLinkFeatures;
+	c.hello.kbps = 12000;
+	c.rate.max_kbps = 12000;
+	GameComputerClient client(c);
+	std::string error;
+	CHECK(client.Connect(&error));
+	std::mutex m;
+	std::vector<AssembledFrame> frames;
+	GameComputerClientCallbacks cb;
+	cb.on_video = [&](const AssembledFrame &f) {
+		std::lock_guard<std::mutex> lock(m);
+		frames.push_back(f);
+	};
+	client.Start(cb);
+	rig.server->SetEncoderStats(12000, 4200);
+	std::vector<std::vector<uint8_t>> sent;
+	auto push = [&](int count) {
+		for(int i = 0; i < count; i++)
+		{
+			const size_t n = sent.size();
+			sent.push_back(GcTestFrame(n == 0, static_cast<uint8_t>(n), n == 0 ? 30000 : 6000 + 100 * (n % 7)));
+			rig.server->PushVideo(sent.back().data(), sent.back().size());
+			SleepMs(16);
+		}
+	};
+	// The app measures its loss and says it: parity from then on
+	push(60);
+	CHECK(WaitFor([&]() { return rig.server->GetStats().parity_group > 0; }, 4000));
+	push(120);
+	CHECK(rig.server->GetStats().parity_packets > 0);
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(m);
+		return frames.size() >= sent.size();
+	}, 5000));
+	{
+		std::lock_guard<std::mutex> lock(m);
+		bool same = frames.size() == sent.size();
+		for(size_t i = 0; same && i < frames.size(); i++)
+			same = frames[i].data == sent[i] && frames[i].frame_seq == i + 1;
+		CHECK(same);
+	}
+	CHECK(client.LinkStats().parity_recovered > 0);
+	// What its encoder and its sending see reaches the app, with the link's own numbers
+	CHECK(WaitFor([&]() {
+		const GcLinkStats s = client.LinkStats();
+		return s.have_gc && s.gc.parity_group > 0 && s.gc.frames >= 100;
+	}, 3000));
+	const GcLinkStats s = client.LinkStats();
+	CHECK(s.gc.target_kbps == 12000 && s.gc.encode_us == 4200 && s.gc.resent > 0);
+	CHECK(s.loss_permille > 30 && s.loss_permille < 250);
+	CHECK(s.target_kbps == 12000);
+	client.Stop();
+	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 2000));
+}
+
+TEST(gc_session_rate_moves_the_encoder_within_bounds)
+{
+	GcRig rig;
+	const GameComputerId app = RandomGameComputerId();
+	GcPairOutcome paired = rig.Pair(app);
+	GameComputerClientConfig c;
+	c.address = rig.Where();
+	c.app_id = app;
+	c.pair_key = paired.key;
+	c.hello.features = kGcLinkFeatures;
+	c.hello.kbps = 20000;
+	c.rate.adaptive = false;
+	c.rate.max_kbps = 20000;
+	c.rate.interval_ms = 100;
+	GameComputerClient client(c);
+	std::string error;
+	CHECK(client.Connect(&error));
+	client.Start(GameComputerClientCallbacks());
+	auto last_rate = [&]() {
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		return rig.rates.empty() ? 0u : rig.rates.back();
+	};
+	CHECK(WaitFor([&]() { return last_rate() == 20000; }, 2000));
+	// Guests through a relay that asks for less: the encoder follows at once
+	client.SetMaxKbps(6000);
+	CHECK(WaitFor([&]() { return last_rate() == 6000; }, 2000));
+	CHECK(rig.server->GetStats().rate_kbps == 6000);
+	// Never below the floor
+	client.SetMaxKbps(300);
+	CHECK(WaitFor([&]() { return last_rate() == kGcMinKbps; }, 2000));
+	// Alone again: the user's own rate
+	client.SetMaxKbps(0);
+	CHECK(WaitFor([&]() { return last_rate() == 20000; }, 2000));
+	SleepMs(400);
+	{
+		// The same rate again and again is taken once
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		CHECK(rig.rates.size() == 4);
+	}
+	client.Stop();
+	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 2000));
+}
+
+// ---------------------------------------------------------------- game computer: PlayStation controllers, power, launch
+
+/** A paired app connected to a rig, with what each side says it can do. */
+struct GcSession
+{
+	GcRig rig;
+	std::unique_ptr<GameComputerClient> client;
+	std::mutex m;
+	std::vector<std::pair<uint8_t, GcPadFeedback>> feedback;
+	struct Answer { uint8_t what; bool ok; std::string text; };
+	std::vector<Answer> power, launch;
+	std::vector<std::vector<GcGame>> games;
+	std::vector<std::string> games_problem;
+	std::atomic<int> bye{-1};
+	std::string bye_text;
+
+	GcSession(uint32_t gc_features, uint32_t app_features)
+	{
+		rig.accept_after_ms = 0;
+		rig.features = gc_features;
+		// It says gc_features and nothing else: the link's own (Resume, Parity, Rate, Stats) only if asked
+		rig.config.features = gc_features;
+		rig.Restart();
+		const GameComputerId app = RandomGameComputerId();
+		GcPairOutcome paired = rig.Pair(app);
+		CHECK(paired.result == GcPairResult::Paired);
+		GameComputerClientConfig c;
+		c.address = rig.Where();
+		c.app_id = app;
+		c.pair_key = paired.key;
+		c.hello.features = app_features;
+		client.reset(new GameComputerClient(c));
+		std::string error;
+		CHECK(client->Connect(&error));
+		GameComputerClientCallbacks cb;
+		cb.on_pad_feedback = [this](uint8_t pad, const GcPadFeedback &f) {
+			std::lock_guard<std::mutex> lock(m);
+			feedback.emplace_back(pad, f);
+		};
+		cb.on_power = [this](uint8_t action, bool doing, const std::string &text) {
+			std::lock_guard<std::mutex> lock(m);
+			power.push_back({ action, doing, text });
+		};
+		cb.on_launch = [this](uint8_t op, bool ok, const std::string &text) {
+			std::lock_guard<std::mutex> lock(m);
+			launch.push_back({ op, ok, text });
+		};
+		cb.on_games = [this](const std::vector<GcGame> &g, const std::string &problem) {
+			std::lock_guard<std::mutex> lock(m);
+			games.push_back(g);
+			games_problem.push_back(problem);
+		};
+		cb.on_end = [this](GcEnd end, GcByeReason why, const std::string &text) {
+			std::lock_guard<std::mutex> lock(m);
+			bye_text = text;
+			bye = end == GcEnd::Bye ? static_cast<int>(why) : 100;
+		};
+		client->Start(cb);
+	}
+
+	~GcSession()
+	{
+		client->Stop();
+		rig.server->Stop();
+	}
+};
+
+// ---------------------------------------------------------------- game computer: the controllers only
+
+/** A new app paired with the rig, connected with `hello`. */
+static std::unique_ptr<GameComputerClient> GcConnect(GcRig &rig, const GcHello &hello)
+{
+	const GameComputerId app = RandomGameComputerId();
+	GcPairOutcome paired = rig.Pair(app);
+	CHECK(paired.result == GcPairResult::Paired);
+	GameComputerClientConfig c;
+	c.address = rig.Where();
+	c.app_id = app;
+	c.pair_key = paired.key;
+	c.hello = hello;
+	std::unique_ptr<GameComputerClient> client(new GameComputerClient(c));
+	std::string error;
+	CHECK(client->Connect(&error));
+	return client;
+}
+
+TEST(gc_pads_only_hello)
+{
+	GcHello h;
+	h.target.kind = "window";
+	h.target.handle = 42;
+	h.height = 1440;
+	h.fps = 120;
+	h.kbps = 40000;
+	h.features = kGcFeatureResume;
+	GcAskPadsOnly(h);
+	// The bit, and the smallest picture of its whole screen for a game computer without it
+	CHECK(h.features == (kGcFeatureResume | kGcFeaturePadsOnly));
+	CHECK(h.target.kind.empty() && h.target.handle == 0);
+	CHECK(h.height == kGcSmallestHeight && h.height == 360 && h.fps == 15 && h.kbps == 1000);
+	// Both sides need it
+	CHECK(GcPadsOnly(h, kGcFeaturePadsOnly | kGcFeatureHevc));
+	CHECK(!GcPadsOnly(h, kGcFeatureHevc));
+	GcHello old;
+	CHECK(!GcPadsOnly(old, kGcFeaturePadsOnly));
+	// What goes over the wire, and what a game computer before 1.0.0 reads of it (up to take_over)
+	std::vector<uint8_t> buf;
+	ByteWriter w(buf);
+	WriteGcHello(w, h);
+	GcHello back;
+	ByteReader r(buf.data(), buf.size());
+	CHECK(ReadGcHello(r, back) && back.features == h.features && back.height == 360 && back.fps == 15 && back.kbps == 1000);
+	CHECK(GcPadsOnly(back, kGcFeaturePadsOnly));
+	GcHello before;
+	ByteReader cut(buf.data(), buf.size() - 4);
+	CHECK(ReadGcHello(cut, before) && before.features == 0 && before.height == 360 && before.fps == 15);
+}
+
+TEST(gc_pads_only_session_starts_no_picture)
+{
+	GcRig rig;
+	rig.config.app_timeout_ms = 600;
+	rig.config.resume_grace_ms = 5000;
+	rig.Restart();
+	// A game computer of 1.0.0: it says so, and plugs in PlayStation controllers
+	rig.features = kGcFeaturePadsOnly | kGcFeaturePadFeedback;
+	GcHello hello;
+	hello.features = kGcLinkFeatures | kGcFeaturePadFeedback;
+	GcAskPadsOnly(hello);
+	GameComputerClientConfig c;
+	// Without a picture it hears from the game computer only about once a second (its status, the
+	// Pong): it counts as gone after more than two seconds (three in the app), a busy machine too
+	c.reconnect_after_ms = 2500;
+	c.reconnect_interval_ms = 200;
+	c.reconnect_ms = 5000;
+	const GameComputerId app = RandomGameComputerId();
+	GcPairOutcome paired = rig.Pair(app);
+	CHECK(paired.result == GcPairResult::Paired);
+	c.address = rig.Where();
+	c.app_id = app;
+	c.pair_key = paired.key;
+	c.hello = hello;
+	GameComputerClient client(c);
+	std::string error;
+	CHECK(client.Connect(&error));
+	// Welcome as always, a picture of nothing, and no capture was started
+	CHECK(rig.captures.load() == 0);
+	CHECK(client.Welcome().status.width == 0 && client.Welcome().status.height == 0);
+	CHECK(!client.Welcome().audio.valid);
+	CHECK((client.SharedFeatures() & kGcFeaturePadsOnly) != 0);
+	CHECK((client.SharedFeatures() & kGcFeatureResume) != 0);
+
+	std::mutex m;
+	std::vector<GcStatus> statuses;
+	std::vector<std::pair<uint8_t, GcPadFeedback>> feedback;
+	std::vector<bool> reconnecting;
+	std::atomic<int> frames{0};
+	std::atomic<bool> ended{false};
+	GameComputerClientCallbacks cb;
+	cb.on_video = [&](const AssembledFrame &) { frames++; };
+	cb.on_status = [&](const GcStatus &s) {
+		std::lock_guard<std::mutex> lock(m);
+		statuses.push_back(s);
+	};
+	cb.on_pad_feedback = [&](uint8_t pad, const GcPadFeedback &f) {
+		std::lock_guard<std::mutex> lock(m);
+		feedback.emplace_back(pad, f);
+	};
+	cb.on_reconnecting = [&](bool on) {
+		std::lock_guard<std::mutex> lock(m);
+		reconnecting.push_back(on);
+	};
+	cb.on_end = [&](GcEnd, GcByeReason, const std::string &) { ended = true; };
+	client.Start(cb);
+
+	// The controller arrives
+	PadState pad;
+	pad.buttons = kButtonCross;
+	client.SetPads({ pad });
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		return !rig.pads.empty() && rig.pads.back().size() == 1 && rig.pads.back()[0].buttons == kButtonCross;
+	}, 2000));
+	// The motors and what the game sets on the controller come back
+	rig.server->SetRumble(0, 180, 20);
+	GcPadFeedback f;
+	f.kind = kGcPadDualSense;
+	f.set = kGcFeedbackLightBar;
+	f.light_bar = { 0, 0, 255 };
+	rig.server->SetPadFeedback(0, f);
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(m);
+		return std::any_of(statuses.begin(), statuses.end(), [](const GcStatus &s) { return s.rumble_left[0] == 180 && s.rumble_right[0] == 20; })
+			&& std::any_of(feedback.begin(), feedback.end(), [&](const std::pair<uint8_t, GcPadFeedback> &p) { return p.first == 0 && p.second == f; });
+	}, 3000));
+	// A picture or sound pushed all the same go nowhere; nobody asks for a key frame or a bit rate
+	auto frame = GcTestFrame(true, 1, 9000);
+	rig.server->PushVideo(frame.data(), frame.size());
+	const uint8_t opus[] = { 0xfc, 0xff, 0xfe };
+	rig.server->PushAudio(opus, sizeof(opus));
+	const size_t statuses_before = [&]() { std::lock_guard<std::mutex> lock(m); return statuses.size(); }();
+	SleepMs(1600);
+	{
+		const GameComputerServer::Stats st = rig.server->GetStats();
+		CHECK(st.video_frames == 0 && st.audio_frames == 0);
+		CHECK(st.keyframe_requests == 0 && rig.keyframes.load() == 0);
+		CHECK(st.stats_packets == 0);
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		CHECK(rig.rates.empty());
+	}
+	CHECK(frames.load() == 0);
+	// Its status every second all the same
+	{
+		std::lock_guard<std::mutex> lock(m);
+		CHECK(statuses.size() > statuses_before);
+	}
+	CHECK(client.RttMs() < 1000);
+
+	// Heard often enough: it never thought the link had dropped
+	{
+		std::lock_guard<std::mutex> lock(m);
+		CHECK(reconnecting.empty());
+	}
+	// The link drops and comes back: the same session, the controller stays, still no picture
+	client.SimulateDrop(3500);
+	CHECK(WaitFor([&]() { return rig.server->GetStats().suspended == 1; }, 2000));
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(m);
+		return reconnecting.size() == 2 && !reconnecting[1];
+	}, 8000));
+	CHECK(rig.server->InSession());
+	SleepMs(300);
+	{
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		CHECK(rig.requests.size() == 1);
+		CHECK(rig.ended.empty());
+	}
+	CHECK(rig.captures.load() == 0);
+	CHECK(rig.keyframes.load() == 0 && rig.server->GetStats().keyframe_requests == 0);
+	pad.buttons = kButtonCircle;
+	client.SetPads({ pad });
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		return !rig.pads.empty() && rig.pads.back().size() == 1 && rig.pads.back()[0].buttons == kButtonCircle;
+	}, 2000));
+	CHECK(!ended.load());
+	client.Stop();
+	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 2000));
+}
+
+TEST(gc_pads_only_with_an_older_game_computer_or_app)
+{
+	// A game computer before 1.0.0 (no bit in its status): the smallest picture, as before, which comes
+	{
+		GcRig rig;
+		GcHello hello;
+		hello.features = kGcLinkFeatures;
+		GcAskPadsOnly(hello);
+		auto client = GcConnect(rig, hello);
+		CHECK(rig.captures.load() == 1);
+		{
+			std::lock_guard<std::mutex> lock(rig.mutex);
+			CHECK(rig.requests.size() == 1);
+			const GcHello &h = rig.requests[0];
+			CHECK(h.height == 360 && h.fps == 15 && h.kbps == 1000 && h.target.kind.empty());
+			CHECK(!GcPadsOnly(h, rig.features | rig.own_features));
+		}
+		CHECK(client->Welcome().status.width == 1280);
+		CHECK(!(client->SharedFeatures() & kGcFeaturePadsOnly));
+		std::atomic<int> frames{0};
+		GameComputerClientCallbacks cb;
+		cb.on_video = [&](const AssembledFrame &) { frames++; };
+		client->Start(cb);
+		auto frame = GcTestFrame(true, 1, 3000);
+		rig.server->PushVideo(frame.data(), frame.size());
+		CHECK(WaitFor([&]() { return frames.load() == 1; }, 2000));
+		client->Stop();
+		CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 2000));
+	}
+	// A game computer of 1.0.0 and an app that wants its picture (an app before 1.0.0, or the app
+	// itself): it captures as before
+	for(uint32_t app_features : { 0u, kGcLinkFeatures | kGcFeatureHevc })
+	{
+		GcRig rig;
+		rig.features = kGcFeaturePadsOnly;
+		GcHello hello;
+		hello.features = app_features;
+		auto client = GcConnect(rig, hello);
+		CHECK(rig.captures.load() == 1);
+		CHECK(client->Welcome().status.width == 1280);
+		CHECK((client->Welcome().status.features & kGcFeaturePadsOnly) != 0);
+		CHECK(!(client->SharedFeatures() & kGcFeaturePadsOnly));
+		std::atomic<int> frames{0};
+		GameComputerClientCallbacks cb;
+		cb.on_video = [&](const AssembledFrame &) { frames++; };
+		client->Start(cb);
+		auto frame = GcTestFrame(true, 1, 3000);
+		rig.server->PushVideo(frame.data(), frame.size());
+		CHECK(WaitFor([&]() { return frames.load() == 1; }, 2000));
+		CHECK(rig.server->GetStats().video_frames == 1);
+		client->Stop();
+		CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 2000));
+	}
+}
+
+TEST(gc_pad_feedback_round_trip)
+{
+	GcPadFeedback f;
+	f.kind = kGcPadDualSense;
+	f.set = kGcFeedbackLightBar | kGcFeedbackPlayerLights | kGcFeedbackTriggers;
+	f.light_bar = { 255, 16, 0 };
+	f.player_lights = 0x0a;
+	f.trigger_left_mode = 0x21;
+	f.trigger_left = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
+	f.trigger_right_mode = 0x26;
+	f.trigger_right[9] = 0xee;
+	std::vector<uint8_t> buf;
+	ByteWriter w(buf);
+	WriteGcPadFeedback(w, 3, f);
+	{
+		ByteReader r(buf.data(), buf.size());
+		uint8_t pad = 0;
+		GcPadFeedback back;
+		CHECK(ReadGcPadFeedback(r, pad, back));
+		CHECK(pad == 3 && back == f);
+	}
+	// Cut short: nothing
+	{
+		ByteReader r(buf.data(), buf.size() - 1);
+		uint8_t pad = 0;
+		GcPadFeedback back;
+		CHECK(!ReadGcPadFeedback(r, pad, back));
+	}
+	// A kind of a later version reads as the Xbox controller; a fifth player is none
+	buf[1] = 9;
+	{
+		ByteReader r(buf.data(), buf.size());
+		uint8_t pad = 0;
+		GcPadFeedback back;
+		CHECK(ReadGcPadFeedback(r, pad, back) && back.kind == kGcPadXbox360);
+	}
+	buf[0] = 4;
+	{
+		ByteReader r(buf.data(), buf.size());
+		uint8_t pad = 0;
+		GcPadFeedback back;
+		CHECK(!ReadGcPadFeedback(r, pad, back));
+	}
+}
+
+TEST(gc_session_pad_kinds_motion_and_touch_reach_the_game_computer)
+{
+	const uint32_t pads = kGcFeaturePadPlayStation | kGcFeaturePadMotion | kGcFeaturePadFeedback;
+	GcSession s(pads, pads);
+	std::vector<PadState> states(3);
+	states[0].buttons = kButtonTouchpad;
+	states[0].gyro[0] = 1.5f;
+	states[0].accel[2] = -0.25f;
+	states[0].touches[0] = { 1919, 1079, 5 };
+	states[1].buttons = kButtonCross;
+	states[2].touches[1] = { 10, 20, 7 };
+	s.client->SetPads(states, { kGcPadDualSense, kGcPadXbox360, kGcPadDualShock4 });
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		return !s.rig.pads.empty() && !s.rig.kinds.empty();
+	}, 2000));
+	{
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		CHECK(s.rig.kinds.size() == 1);
+		CHECK(s.rig.kinds[0] == (std::vector<uint8_t>{ kGcPadDualSense, kGcPadXbox360, kGcPadDualShock4 }));
+		const auto &got = s.rig.pads.back();
+		CHECK(got.size() == 3);
+		CHECK(got[0].buttons == kButtonTouchpad && got[0].gyro[0] == 1.5f && got[0].accel[2] == -0.25f);
+		CHECK(got[0].touches[0].x == 1919 && got[0].touches[0].y == 1079 && got[0].touches[0].id == 5);
+		CHECK(got[2].touches[1].id == 7 && got[2].touches[1].y == 20);
+	}
+	// The same kinds again, other buttons: no second word about the kinds
+	states[1].buttons = kButtonCircle;
+	s.client->SetPads(states, { kGcPadDualSense, kGcPadXbox360, kGcPadDualShock4 });
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		return s.rig.pads.back().size() == 3 && s.rig.pads.back()[1].buttons == kButtonCircle;
+	}, 2000));
+	// A fourth player comes, saying nothing of its kind: an Xbox controller
+	states.resize(4);
+	s.client->SetPads(states, { kGcPadDualSense, kGcPadXbox360, kGcPadDualShock4 });
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		return s.rig.kinds.size() >= 2;
+	}, 2000));
+	{
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		CHECK(s.rig.kinds.size() == 2);
+		CHECK(s.rig.kinds[1] == (std::vector<uint8_t>{ kGcPadDualSense, kGcPadXbox360, kGcPadDualShock4, kGcPadXbox360 }));
+	}
+
+	// What the game sets on player 1's DualSense comes back, at once and every second
+	GcPadFeedback f;
+	f.kind = kGcPadDualSense;
+	f.set = kGcFeedbackLightBar | kGcFeedbackTriggers;
+	f.light_bar = { 0, 0, 255 };
+	f.trigger_right_mode = 0x21;
+	f.trigger_right[0] = 0x7f;
+	s.rig.server->SetPadFeedback(0, f);
+	GcPadFeedback ds4;
+	ds4.kind = kGcPadDualShock4;
+	s.rig.server->SetPadFeedback(2, ds4);
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(s.m);
+		size_t first = 0;
+		for(const auto &e : s.feedback)
+			first += e.first == 0 ? 1 : 0;
+		return first >= 3;
+	}, 4000));
+	{
+		std::lock_guard<std::mutex> lock(s.m);
+		bool seen0 = false, seen2 = false, other = false;
+		for(const auto &e : s.feedback)
+		{
+			if(e.first == 0)
+				seen0 = seen0 || e.second == f;
+			else if(e.first == 2)
+				seen2 = seen2 || e.second.kind == kGcPadDualShock4;
+			else
+				other = true;
+		}
+		CHECK(seen0 && seen2 && !other);
+	}
+	// Unplugged: told no more
+	s.rig.server->ClearPadFeedback(0);
+	s.rig.server->ClearPadFeedback(2);
+	SleepMs(100);
+	size_t before;
+	{
+		std::lock_guard<std::mutex> lock(s.m);
+		before = s.feedback.size();
+	}
+	SleepMs(1300);
+	std::lock_guard<std::mutex> lock(s.m);
+	CHECK(s.feedback.size() == before);
+}
+
+TEST(gc_pad_feedback_flows_after_coming_back_and_after_the_service_started_again)
+{
+	// Found on a Steam Machine: after its service was started again mid-session, the app came back to
+	// the new one, but the light bar the game set never reached the app's DualSense again
+	const uint32_t features = kGcLinkFeatures | kGcFeaturePadPlayStation | kGcFeaturePadFeedback;
+	GcRig rig;
+	rig.accept_after_ms = 0;
+	rig.features = features;
+	rig.config.features = features;
+	rig.config.app_timeout_ms = 600;
+	rig.config.resume_grace_ms = 5000;
+	rig.Restart();
+	const GameComputerId app = RandomGameComputerId();
+	GcPairOutcome paired = rig.Pair(app);
+	CHECK(paired.result == GcPairResult::Paired);
+	GameComputerClientConfig c;
+	c.address = rig.Where();
+	c.app_id = app;
+	c.pair_key = paired.key;
+	c.hello.features = features;
+	c.reconnect_after_ms = 400;
+	c.reconnect_interval_ms = 200;
+	c.reconnect_ms = 8000;
+	GameComputerClient client(c);
+	std::string error;
+	CHECK(client.Connect(&error));
+	std::mutex m;
+	std::vector<GcPadFeedback> seen;
+	std::vector<bool> reconnecting;
+	std::atomic<bool> ended{false};
+	GameComputerClientCallbacks cb;
+	cb.on_pad_feedback = [&](uint8_t pad, const GcPadFeedback &f) {
+		std::lock_guard<std::mutex> lock(m);
+		if(pad == 0)
+			seen.push_back(f);
+	};
+	cb.on_reconnecting = [&](bool on) {
+		std::lock_guard<std::mutex> lock(m);
+		reconnecting.push_back(on);
+	};
+	cb.on_end = [&](GcEnd, GcByeReason, const std::string &) { ended = true; };
+	client.Start(cb);
+	auto light = [](uint8_t r, uint8_t g, uint8_t b) {
+		GcPadFeedback f;
+		f.kind = kGcPadDualSense;
+		f.set = kGcFeedbackLightBar;
+		f.light_bar = { r, g, b };
+		return f;
+	};
+	auto arrives = [&](const GcPadFeedback &f) {
+		return WaitFor([&]() {
+			std::lock_guard<std::mutex> lock(m);
+			return !seen.empty() && seen.back() == f;
+		}, 3000);
+	};
+	// A game that changes the light bar often: its counter goes well up
+	for(uint8_t i = 1; i <= 40; i++)
+		rig.server->SetPadFeedback(0, light(i, 0, 0));
+	CHECK(arrives(light(40, 0, 0)));
+
+	// The link drops for a moment, and the app comes back to the same session
+	client.SimulateDrop(1500);
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(m);
+		return reconnecting.size() >= 2 && !reconnecting.back();
+	}, 5000));
+	rig.server->SetPadFeedback(0, light(0, 255, 0));
+	CHECK(arrives(light(0, 255, 0)));
+
+	// The service starts again (as after an update or a crash: no Bye reaches the app), on the same port:
+	// the app comes back to the new one, which counts its feedback from 1 again
+	const uint16_t port = rig.server->Port();
+	client.SimulateDrop(2500);
+	SleepMs(100);
+	rig.server.reset();
+	rig.config.port = port;
+	rig.Restart();
+	CHECK(rig.server->Port() == port);
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(m);
+		return reconnecting.size() >= 4 && !reconnecting.back();
+	}, 8000));
+	CHECK(!ended.load());
+	CHECK(WaitFor([&]() { return rig.server->InSession(); }, 3000));
+	rig.server->SetPadFeedback(0, light(255, 0, 0));
+	CHECK(arrives(light(255, 0, 0)));
+	// And what changes after it, too
+	rig.server->SetPadFeedback(0, light(0, 0, 255));
+	CHECK(arrives(light(0, 0, 255)));
+	client.Stop();
+	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 2000));
+	// on_session_end comes just after the session is over, on the game computer's thread
+	SleepMs(100);
+}
+
+TEST(gc_session_an_older_app_gets_no_pad_feedback_and_says_no_kinds)
+{
+	// A game computer of 1.0.0, an app before it (no features in its Hello)
+	const uint32_t pads = kGcFeaturePadPlayStation | kGcFeaturePadMotion | kGcFeaturePadFeedback;
+	GcSession s(pads, 0);
+	std::vector<PadState> states(2);
+	states[1].buttons = kButtonSquare;
+	// Even said, the kinds of an app that did not say it can are not taken
+	s.client->SetPads(states, { kGcPadDualSense, kGcPadDualSense });
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		return !s.rig.pads.empty() && s.rig.pads.back().size() == 2 && s.rig.pads.back()[1].buttons == kButtonSquare;
+	}, 2000));
+	GcPadFeedback f;
+	f.kind = kGcPadDualSense;
+	f.set = kGcFeedbackLightBar;
+	s.rig.server->SetPadFeedback(0, f);
+	SleepMs(1300);
+	{
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		CHECK(s.rig.kinds.empty());
+	}
+	std::lock_guard<std::mutex> lock(s.m);
+	CHECK(s.feedback.empty());
+}
+
+TEST(gc_session_an_older_game_computer_gets_no_kinds_power_or_launch)
+{
+	// An app of 1.0.0, a game computer before it (no features in its status)
+	GcSession s(0, kGcFeaturePadPlayStation | kGcFeaturePower | kGcFeatureLaunch);
+	CHECK(s.client->Features() == 0);
+	std::vector<PadState> states(1);
+	states[0].buttons = kButtonTriangle;
+	s.client->SetPads(states, { kGcPadDualSense });
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		return !s.rig.pads.empty() && s.rig.pads.back()[0].buttons == kButtonTriangle;
+	}, 2000));
+	CHECK(!s.client->Power(kGcPowerSleep));
+	CHECK(!s.client->ListGames());
+	CHECK(!s.client->Launch(kGcLaunchBigPicture));
+	SleepMs(200);
+	std::lock_guard<std::mutex> lock(s.rig.mutex);
+	CHECK(s.rig.kinds.empty() && s.rig.power.empty() && s.rig.launches.empty());
+}
+
+TEST(gc_session_power_from_the_app_that_can_once_per_ask)
+{
+	GcSession s(kGcFeaturePower, kGcFeaturePower);
+	CHECK(s.client->Features() == kGcFeaturePower);
+	CHECK(!s.client->Power(0));
+	CHECK(!s.client->Power(9));
+	CHECK(s.client->Power(kGcPowerSleep));
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		return !s.rig.power.empty();
+	}, 2000));
+	SleepMs(150);
+	uint32_t request;
+	{
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		// Sent three times, asked once
+		CHECK(s.rig.power.size() == 1 && s.rig.power[0].what == kGcPowerSleep);
+		request = s.rig.power[0].request;
+	}
+	s.rig.server->AnswerPower(request, kGcPowerSleep, false, "Another user is logged in.");
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(s.m);
+		return !s.power.empty();
+	}, 2000));
+	{
+		std::lock_guard<std::mutex> lock(s.m);
+		CHECK(s.power[0].what == kGcPowerSleep && !s.power[0].ok && s.power[0].text == "Another user is logged in.");
+	}
+	// A second ask is a new one
+	CHECK(s.client->Power(kGcPowerShutDown));
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		return s.rig.power.size() >= 2;
+	}, 2000));
+	{
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		CHECK(s.rig.power.size() == 2 && s.rig.power[1].what == kGcPowerShutDown && s.rig.power[1].request != request);
+	}
+	// It does it
+	{
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		request = s.rig.power[1].request;
+	}
+	s.rig.server->AnswerPower(request, kGcPowerShutDown, true, std::string());
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(s.m);
+		return s.power.size() >= 2;
+	}, 2000));
+	std::lock_guard<std::mutex> lock(s.m);
+	CHECK(s.power.size() >= 2 && s.power[1].ok && s.power[1].what == kGcPowerShutDown);
+}
+
+TEST(gc_session_power_is_not_taken_from_an_app_that_did_not_say_it_can)
+{
+	// The game computer can; the app's Hello did not say Power: whatever it sends is not done
+	GcSession s(kGcFeaturePower | kGcFeatureLaunch, 0);
+	CHECK(s.client->Power(kGcPowerRestart));
+	CHECK(s.client->Launch(kGcLaunchBigPicture));
+	SleepMs(400);
+	std::lock_guard<std::mutex> lock(s.rig.mutex);
+	CHECK(s.rig.power.empty() && s.rig.launches.empty());
+}
+
+TEST(gc_session_power_ends_with_its_own_reason)
+{
+	// Doing what the app asked, the game computer ends the session with the reason of its own
+	GcSession s(kGcFeaturePower, kGcFeaturePower);
+	s.rig.server->EndSession(GcByeReason::Power, "It goes to sleep now.");
+	CHECK(WaitFor([&]() { return s.bye.load() >= 0; }, 2000));
+	CHECK(s.bye.load() == static_cast<int>(GcByeReason::Power));
+	std::lock_guard<std::mutex> lock(s.m);
+	CHECK(s.bye_text == "It goes to sleep now.");
+}
+
+TEST(gc_session_lists_steam_games_in_pieces_and_starts_one)
+{
+	GcSession s(kGcFeatureLaunch, kGcFeatureLaunch);
+	CHECK(s.client->ListGames());
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		return !s.rig.launches.empty();
+	}, 2000));
+	SleepMs(100);
+	uint32_t request;
+	{
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		CHECK(s.rig.launches.size() == 1 && s.rig.launches[0].what == kGcLaunchList);
+		request = s.rig.launches[0].request;
+	}
+	// More than one datagram holds, with long names and short
+	std::vector<GcGame> games;
+	for(uint32_t i = 0; i < 300; i++)
+		games.push_back({ 1000 + i, std::string(i % 7 == 0 ? 110 : 12, static_cast<char>('a' + i % 26)) + std::to_string(i) });
+	s.rig.server->SendGames(request, games, std::string());
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(s.m);
+		return !s.games.empty();
+	}, 3000));
+	{
+		std::lock_guard<std::mutex> lock(s.m);
+		CHECK(s.games.size() == 1 && s.games_problem[0].empty());
+		bool same = s.games[0].size() == games.size();
+		for(size_t i = 0; same && i < games.size(); i++)
+			same = s.games[0][i].appid == games[i].appid && s.games[0][i].name == games[i].name;
+		CHECK(same);
+	}
+	// No Steam there: an empty list and why
+	CHECK(s.client->ListGames());
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		return s.rig.launches.size() >= 2;
+	}, 2000));
+	SleepMs(100);
+	{
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		request = s.rig.launches.back().request;
+	}
+	s.rig.server->SendGames(request, {}, "Steam is not installed here.");
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(s.m);
+		return s.games.size() >= 2;
+	}, 3000));
+	{
+		std::lock_guard<std::mutex> lock(s.m);
+		CHECK(s.games[1].empty() && s.games_problem[1] == "Steam is not installed here.");
+	}
+	// A game by its id, Big Picture; a game without an id is not asked
+	CHECK(!s.client->Launch(kGcLaunchGame, 0));
+	CHECK(!s.client->Launch(kGcLaunchList));
+	CHECK(s.client->Launch(kGcLaunchGame, 1145360));
+	CHECK(s.client->Launch(kGcLaunchBigPicture));
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		return s.rig.launches.size() >= 4;
+	}, 2000));
+	SleepMs(150);
+	{
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		CHECK(s.rig.launches.size() == 4);
+		CHECK(s.rig.launches[2].what == kGcLaunchGame && s.rig.launches[2].appid == 1145360);
+		CHECK(s.rig.launches[3].what == kGcLaunchBigPicture && s.rig.launches[3].appid == 0);
+		request = s.rig.launches[2].request;
+	}
+	s.rig.server->AnswerLaunch(request, kGcLaunchGame, true, "Hades starts.");
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(s.m);
+		return !s.launch.empty();
+	}, 2000));
+	std::lock_guard<std::mutex> lock(s.m);
+	CHECK(s.launch[0].what == kGcLaunchGame && s.launch[0].ok && s.launch[0].text == "Hades starts.");
+}
+
+TEST(gc_session_a_list_that_never_comes_is_given_up)
+{
+	GcSession s(kGcFeatureLaunch, kGcFeatureLaunch);
+	CHECK(s.client->ListGames());
+	// Asked again twice, then the app is told
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(s.m);
+		return !s.games.empty();
+	}, 7000));
+	{
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		CHECK(s.rig.launches.size() == 3);
+	}
+	std::lock_guard<std::mutex> lock(s.m);
+	CHECK(s.games[0].empty() && !s.games_problem[0].empty());
+}
+
+// ---------------------------------------------------------------- the controllers' reports
+
+TEST(gc_dualsense_input_report)
+{
+	PadState p;
+	p.buttons = kButtonCross | kButtonTriangle | kButtonDpadUp | kButtonDpadRight | kButtonL1 | kButtonShare | kButtonR3
+		| kButtonPs | kButtonTouchpad;
+	p.left_x = -32768;
+	p.left_y = 32767;
+	p.right_x = 0;
+	p.right_y = -32768;
+	p.l2 = 0;
+	p.r2 = 200;
+	// 90°/s about x, 1 g down z
+	p.gyro[0] = 3.14159265f / 2;
+	p.accel[0] = 0;
+	p.accel[1] = 0;
+	p.accel[2] = -1.0f;
+	p.touches[0] = { 1919, 1079, 3 };
+	p.touches[1] = { 0, 0, -1 };
+	std::array<uint8_t, kDualSenseInputReportSize> r{};
+	BuildDualSenseInputReport(p, 42, 0x01020304, r);
+	CHECK(r[0] == 0x01);
+	CHECK(r[1] == 0 && r[2] == 255 && r[3] == 128 && r[4] == 0);
+	CHECK(r[5] == 0 && r[6] == 200 && r[7] == 42);
+	// Up and right: north-east (1); cross and triangle
+	CHECK(r[8] == (1 | 0x20 | 0x80));
+	// L1, R2's own button (it moved), Create, R3
+	CHECK(r[9] == (0x01 | 0x08 | 0x10 | 0x80));
+	// PS and the touchpad's click, each its own
+	CHECK(r[10] == (0x01 | 0x02));
+	auto le16 = [&](size_t at) { return static_cast<int16_t>(r[at] | (r[at + 1] << 8)); };
+	CHECK(le16(16) == 1440 && le16(18) == 0 && le16(20) == 0);
+	CHECK(le16(22) == 0 && le16(24) == 0 && le16(26) == -8192);
+	CHECK(r[28] == 0x04 && r[29] == 0x03 && r[30] == 0x02 && r[31] == 0x01);
+	// A touch at the far corner: id 3, x 1919, y 1079
+	CHECK(r[33] == 3);
+	CHECK((r[34] | ((r[35] & 0x0f) << 8)) == 1919);
+	CHECK(((r[35] >> 4) | (r[36] << 4)) == 1079);
+	// The second finger is up
+	CHECK(r[37] & 0x80);
+	// Nothing pressed: the hat says so
+	BuildDualSenseInputReport(PadState(), 0, 0, r);
+	CHECK(r[8] == 8 && r[9] == 0 && r[10] == 0 && le16(24) == 8192);
+	CHECK(PadGyroRaw(1000.0f) == 32767 && PadGyroRaw(-1000.0f) == -32768 && PadGyroRaw(NAN) == 0);
+}
+
+TEST(gc_dualsense_feature_reports_answer_what_the_driver_asks)
+{
+	const std::array<uint8_t, 6> mac = { 0x02, 0x11, 0x22, 0x33, 0x44, 0x55 };
+	std::vector<uint8_t> f;
+	CHECK(DualSenseFeatureReport(0x05, mac, f) && f.size() == 41 && f[0] == 0x05);
+	auto le16 = [&](size_t at) { return static_cast<int16_t>(f[at] | (f[at + 1] << 8)); };
+	// No bias; gyro: (speed+ + speed-) × 1024 / (plus - minus) = 64, as SDL and hid-playstation reckon
+	CHECK(le16(1) == 0 && le16(3) == 0 && le16(5) == 0);
+	CHECK((le16(19) + le16(21)) * 1024 / (le16(7) - le16(9)) == 64);
+	CHECK(le16(11) - le16(13) == le16(7) - le16(9) && le16(15) - le16(17) == le16(7) - le16(9));
+	// Accelerometer: ±1 g at ±8192, bias (plus - range/2) 0
+	CHECK(le16(23) == 8192 && le16(25) == -8192 && le16(31) - le16(33) == 16384);
+	CHECK(DualSenseFeatureReport(0x09, mac, f) && f.size() == 20 && f[0] == 0x09);
+	// The address last byte first, as hid-playstation reads it
+	CHECK(f[1] == 0x55 && f[6] == 0x02);
+	CHECK(DualSenseFeatureReport(0x20, mac, f) && f.size() == 64 && f[0] == 0x20);
+	CHECK(!DualSenseFeatureReport(0x22, mac, f));
+	// The descriptor declares the reports with those sizes: input 1 of 63 bytes, feature 5 of 40
+	const std::vector<uint8_t> &d = DualSenseReportDescriptor();
+	CHECK(d.size() > 200 && d.front() == 0x05 && d.back() == 0xC0);
+	const uint8_t feature5[] = { 0x85, 0x05, 0x09, 0x33, 0x95, 0x28, 0xB1, 0x02 };
+	CHECK(std::search(d.begin(), d.end(), feature5, feature5 + sizeof(feature5)) != d.end());
+}
+
+TEST(gc_dualsense_output_report_sets_what_its_flags_say)
+{
+	// As hid-playstation sends it (USB, 63 bytes): motors, the right trigger, light bar, player lights
+	std::vector<uint8_t> out(63, 0);
+	out[0] = 0x02;
+	uint8_t *c = &out[1];
+	c[0] = 0x01 | 0x04;
+	c[1] = 0x04 | 0x10;
+	c[2] = 30;  // right (weak) motor
+	c[3] = 200; // left (strong) motor
+	c[10] = 0x26;
+	for(int i = 0; i < 10; i++)
+		c[11 + i] = static_cast<uint8_t>(i + 1);
+	c[21] = 0x21; // the left trigger's bytes, but its flag is not set
+	c[43] = 0x20 | 0x0a;
+	c[44] = 255;
+	c[45] = 128;
+	c[46] = 0;
+	DualSenseOutput o;
+	CHECK(ParseDualSenseOutputReport(out.data(), out.size(), o));
+	CHECK(o.rumble && o.rumble_left == 200 && o.rumble_right == 30);
+	CHECK(o.right_trigger && !o.left_trigger);
+	CHECK(o.feedback.set == (kGcFeedbackTriggers | kGcFeedbackLightBar | kGcFeedbackPlayerLights));
+	CHECK(o.feedback.trigger_right_mode == 0x26 && o.feedback.trigger_right[9] == 10);
+	CHECK(o.feedback.light_bar == (std::array<uint8_t, 3>{ 255, 128, 0 }));
+	CHECK(o.feedback.player_lights == 0x0a);
+	// What it did not set stays as it was
+	GcPadFeedback kept;
+	kept.kind = kGcPadDualSense;
+	kept.trigger_left_mode = 0x02;
+	kept.trigger_left[0] = 99;
+	ApplyDualSenseOutput(o, kept);
+	CHECK(kept.trigger_left_mode == 0x02 && kept.trigger_left[0] == 99);
+	CHECK(kept.trigger_right_mode == 0x26 && kept.light_bar[0] == 255 && kept.player_lights == 0x0a);
+	CHECK(kept.set == (kGcFeedbackTriggers | kGcFeedbackLightBar | kGcFeedbackPlayerLights));
+	// Only the motors, the newer firmware's way (valid_flag2)
+	std::vector<uint8_t> motors(63, 0);
+	motors[0] = 0x02;
+	motors[1 + 38] = 0x04;
+	motors[1 + 3] = 77;
+	CHECK(ParseDualSenseOutputReport(motors.data(), motors.size(), o));
+	CHECK(o.rumble && o.rumble_left == 77 && o.feedback.set == 0);
+	// Bluetooth's (0x31, its tag first) reads the same; others, or too short, are not read
+	std::vector<uint8_t> bt(78, 0);
+	bt[0] = 0x31;
+	bt[2 + 1] = 0x04;
+	bt[2 + 46] = 9;
+	CHECK(ParseDualSenseOutputReport(bt.data(), bt.size(), o) && o.feedback.light_bar[2] == 9);
+	CHECK(!ParseDualSenseOutputReport(out.data(), 20, o));
+	out[0] = 0x05;
+	CHECK(!ParseDualSenseOutputReport(out.data(), out.size(), o));
+	CHECK(DualSensePlayerLights(1) == 0x04 && DualSensePlayerLights(2) == 0x0a && DualSensePlayerLights(4) == 0x1b);
+	CHECK(DualSensePlayerLights(0) == 0 && DualSensePlayerLights(6) == 0);
+}
+
+TEST(gc_dualshock4_report)
+{
+	PadState p;
+	p.buttons = kButtonSquare | kButtonOptions | kButtonL3 | kButtonDpadDown | kButtonDpadLeft | kButtonTouchpad;
+	p.l2 = 255;
+	p.left_y = -32768;
+	p.gyro[1] = -3.14159265f / 2;
+	p.touches[0] = { 960, 1079, 2 };
+	std::array<uint8_t, kDualShock4ReportSize> r{};
+	BuildDualShock4Report(p, 0x1234, 9, r);
+	CHECK(r[0] == 128 && r[1] == 0);
+	const uint16_t buttons = static_cast<uint16_t>(r[4] | (r[5] << 8));
+	// South-west (5), square, L2's own button, Options, L3
+	CHECK((buttons & 0x0f) == 5);
+	CHECK(buttons == (5 | (1u << 4) | (1u << 10) | (1u << 13) | (1u << 14)));
+	CHECK(r[6] == 0x02 && r[7] == 255 && r[8] == 0);
+	CHECK(r[9] == 0x34 && r[10] == 0x12);
+	auto le16 = [&](size_t at) { return static_cast<int16_t>(r[at] | (r[at + 1] << 8)); };
+	CHECK(le16(14) == -1440 && le16(20) == 8192);
+	CHECK(r[29] == 0x1b && r[32] == 1 && r[33] == 9);
+	// The touchpad is lower: y 1079 is its 942
+	CHECK(r[34] == 2);
+	CHECK((r[35] | ((r[36] & 0x0f) << 8)) == 960);
+	CHECK(((r[36] >> 4) | (r[37] << 4)) == 942);
+	CHECK(r[38] & 0x80);
+}
+
+// ---------------------------------------------------------------- Steam's games
+
+TEST(gc_steam_library_folders_both_forms)
+{
+	const std::string newer = R"("libraryfolders"
+{
+	"0"
+	{
+		"path"		"/home/deck/.local/share/Steam"
+		"label"		""
+		"apps"
+		{
+			"228980"		"123"
+			"1145360"		"456"
+		}
+	}
+	// a card
+	"1"
+	{
+		"path"		"/run/media/mmcblk0p1"
+	}
+})";
+	auto folders = SteamLibraryFolders(newer);
+	CHECK(folders == (std::vector<std::string>{ "/home/deck/.local/share/Steam", "/run/media/mmcblk0p1" }));
+	const std::string older = R"("LibraryFolders"
+{
+	"TimeNextStatsReport"		"1600000000"
+	"ContentStatsID"		"-123"
+	"1"		"D:\\SteamLibrary"
+	"2"		"E:\\Games \"Steam\""
+})";
+	folders = SteamLibraryFolders(older);
+	CHECK(folders == (std::vector<std::string>{ "D:\\SteamLibrary", "E:\\Games \"Steam\"" }));
+	CHECK(SteamLibraryFolders("\"libraryfolders\" { \"0\" { \"path\" ").empty());
+	VdfNode root;
+	CHECK(!ParseVdf("\"a\" { \"b\" \"c\" ", root));
+	CHECK(ParseVdf("\"a\" { \"B\" \"c\" }", root) && root.Find("A") && root.Find("A")->Get("b") == "c");
+}
+
+TEST(gc_steam_installed_games_without_steams_own_tools)
+{
+	auto manifest = [](const std::string &appid, const std::string &name, const std::string &flags) {
+		return "\"AppState\"\n{\n\t\"appid\"\t\t\"" + appid + "\"\n\t\"Universe\"\t\t\"1\"\n\t\"name\"\t\t\"" + name
+			+ "\"\n\t\"StateFlags\"\t\t\"" + flags + "\"\n}\n";
+	};
+	GcGame g;
+	CHECK(SteamGameFromManifest(manifest("1145360", "Hades", "4"), g) && g.appid == 1145360 && g.name == "Hades");
+	// Being updated still counts; being downloaded first does not
+	CHECK(SteamGameFromManifest(manifest("367520", "Hollow Knight", "1030"), g));
+	CHECK(!SteamGameFromManifest(manifest("570", "Dota 2", "1026"), g));
+	CHECK(!SteamGameFromManifest(manifest("1493710", "Proton Experimental", "4"), g));
+	CHECK(!SteamGameFromManifest(manifest("2805730", "Proton 9.0", "4"), g));
+	CHECK(!SteamGameFromManifest(manifest("1628350", "Steam Linux Runtime 3.0 (sniper)", "4"), g));
+	CHECK(!SteamGameFromManifest(manifest("228980", "Steamworks Common Redistributables", "4"), g));
+	CHECK(!SteamGameFromManifest(manifest("abc", "Broken", "4"), g));
+	CHECK(!SteamGameFromManifest("\"AppState\" { \"appid\" \"10\" ", g));
+	// A game whose name only begins like Proton's is a game
+	CHECK(SteamGameFromManifest(manifest("4242", "Protonopia", "4"), g));
+	std::vector<GcGame> games = { { 3, "celeste" }, { 1, "Hades" }, { 2, "Balatro" }, { 1, "Hades" }, { 4, "Celeste 64" } };
+	SortSteamGames(games);
+	CHECK(games.size() == 4);
+	CHECK(games[0].name == "Balatro" && games[1].name == "celeste" && games[2].name == "Celeste 64" && games[3].name == "Hades");
 }
 
 // ---------------------------------------------------------------- pictures: original and smaller

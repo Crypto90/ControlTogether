@@ -351,6 +351,31 @@ int main()
 			+ "\",\"invite\":" + Quote(invite) + ",\"web\":" + Quote(web) + ",\"data\":\"" + Hex(data) + "\",\"data_alone\":\"" + Hex(data_alone) + "\"}");
 	}
 
+	// ---- friends in a session: Alice hosts and asks, Bob is her friend and proves it
+	{
+		Id16 challenge{}, hello_nonce{};
+		for(size_t i = 0; i < 16; i++)
+		{
+			challenge[i] = static_cast<uint8_t>(0xc0 + i);
+			hello_nonce[i] = static_cast<uint8_t>(0x30 + i);
+		}
+		const uint32_t ask_rnd = f.next_rnd;
+		Bytes ask;
+		MakeFriendAsk(alice, challenge, hello_nonce, ask, f.Random());
+		const uint32_t ek_number = f.next_key;
+		const uint32_t proof_rnd = f.next_rnd;
+		Bytes proof;
+		AnswerFriendAsk(bob, { KnownFriend{ alice.fp, alice.iks.pub, alice.ikd.pub } }, hello_nonce, ask, proof, nullptr, f.Keys(), f.Random());
+		const KeyPair ek = FixedKey(ek_number);
+		Key32 dh{};
+		Dh(ek, alice.ikd.pub, dh);
+		add("friend_check", "{\"challenge\":\"" + Hex(challenge) + "\",\"hello_nonce\":\"" + Hex(hello_nonce) + "\",\"tag\":\""
+			+ Hex(FriendAskTag(alice.fp, challenge)) + "\",\"ask_key\":\"" + Hex(FriendAskKey(alice.fp, challenge)) + "\",\"ask_rnd\":"
+			+ std::to_string(ask_rnd) + ",\"ask\":\"" + Hex(ask) + "\",\"ek\":" + KeyJson(ek) + ",\"ek_number\":" + std::to_string(ek_number)
+			+ ",\"proof_rnd\":" + std::to_string(proof_rnd) + ",\"dh\":\"" + Hex(dh) + "\",\"proof_key\":\"" + Hex(FriendProofKey(dh, challenge))
+			+ "\",\"proof\":\"" + Hex(proof) + "\"}");
+	}
+
 	std::printf("{\n");
 	for(size_t i = 0; i < parts.size(); i++)
 		std::printf("  %s%s\n", parts[i].c_str(), i + 1 < parts.size() ? "," : "");

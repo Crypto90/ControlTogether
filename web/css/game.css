@@ -3221,6 +3221,32 @@
   text-shadow: 0 0 4px rgba(0, 0, 0, 0.9), 0 0 2px rgba(0, 0, 0, 0.9);
 }
 
+/* In the corner chosen (js/statsline.js), the card's rows or the compact line */
+.stats.corner-tl, .stats.corner-tr, .stats.corner-bl, .stats.corner-br {
+  top: auto;
+  bottom: auto;
+  left: auto;
+  right: auto;
+  transform: none;
+}
+.stats.corner-tl { top: 8px; left: 8px; align-items: flex-start; }
+.stats.corner-tr { top: 8px; right: 8px; }
+.stats.corner-bl { bottom: 8px; left: 8px; align-items: flex-start; }
+.stats.corner-br { bottom: 8px; right: 8px; }
+
+.stats.compact {
+  flex-direction: row;
+  padding: 3px 10px;
+  border-radius: 10px;
+  background: rgba(21, 18, 43, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #f3f1ff;
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .stat {
   display: flex;
   align-items: baseline;

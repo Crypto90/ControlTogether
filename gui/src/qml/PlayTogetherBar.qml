@@ -541,10 +541,12 @@ Rectangle {
                     spacing: 4
 
                     Tag {
-                        // Each their own controller: the player the game sees
+                        // Each their own controller: the player the game sees; a game computer's host
+                        // with more controllers that are players of their own: each of them ("P1 P2")
                         visible: (tile.player.player || 0) > 0
                         color: Qt.rgba(14 / 255, 165 / 255, 233 / 255, 0.92)
-                        text: qsTr("P%1").arg(tile.player.player)
+                        text: [tile.player.player].concat(tile.player.localPlayers || [])
+                              .map((n) => qsTr("P%1").arg(n)).join(" ")
                     }
 
                     Tag {
@@ -984,6 +986,24 @@ Rectangle {
                     onToggled: panel.session.coplayDesktopOn = checked
                 }
 
+                // The host of a game computer: its own mouse and keyboard there, over its picture, as a
+                // guest's are (docs/remote-desktop.md). On by default on its desktop, off in Game Mode;
+                // what the host switches is kept for that game computer and that mode (gcdesktop.h). Not for a
+                // console, and not for this computer: the host sits at it. It wins over mouse and
+                // keyboard as a controller, which play again once it is off
+                C.ToggleRow {
+                    readonly property string there: !!panel.session && panel.session.gameComputerName
+                                                    ? panel.session.gameComputerName : qsTr("the game computer")
+                    readonly property string menuKeys: Qt.platform.os === "osx" ? "⌘O" : "Ctrl+O"
+                    visible: !panel.guest && !!panel.session && panel.session.gameComputer
+                    title: qsTr("Control the game computer")
+                    subtitle: Chiaki.settings.keyboardEnabled
+                              ? qsTr("Your mouse and keyboard work on %1 over its picture, and play as a controller only while this is off. On by default on its desktop, off in Game Mode. %2 opens this menu.").arg(there).arg(menuKeys)
+                              : qsTr("Your mouse and keyboard work on %1 over its picture. On by default on its desktop, off in Game Mode. %2 opens this menu.").arg(there).arg(menuKeys)
+                    checked: !!panel.session && panel.session.gameComputerDesktop
+                    onToggled: panel.session.gameComputerDesktop = checked
+                }
+
                 // A guest decides here, any time, whether picture and sound come to this computer
                 C.ToggleRow {
                     visible: panel.guest && panel.active
@@ -1024,6 +1044,21 @@ Rectangle {
                     subtitle: checked ? qsTr("Switch off to keep the room as it is") : qsTr("Closed: nobody new gets in")
                     checked: panel.hosting && !panel.session.coplayLocked
                     onToggled: panel.session.coplayLocked = !checked
+                }
+
+                // Remote desktop for everybody on the friends list who joins, each proved by their friends
+                // identity (docs/remote-desktop.md): this session only, private sessions only. Players the
+                // host took it back from in their menu stay without it; the red bar's Stop switches it off.
+                C.ToggleRow {
+                    readonly property bool gameComputer: !!panel.session && panel.session.gameComputer
+                    readonly property bool friendsOn: !!Chiaki.friends && Chiaki.friends.enabled
+                    visible: panel.hosting && panel.session.coplayDesktopPossible
+                    enabled: friendsOn || checked
+                    title: gameComputer ? qsTr("Friends may control the game computer") : qsTr("Friends may control this computer")
+                    subtitle: friendsOn || checked ? qsTr("Everybody on your friends list who joins can use the pointer and keys. Only for this session.")
+                                                   : qsTr("Switch on friends first: only people on your friends list get it.")
+                    checked: panel.hosting && panel.session.coplayFriendsDesktop
+                    onToggled: panel.session.coplayFriendsDesktop = checked
                 }
 
                 // How many may be in, changed while playing; fewer than are in removes nobody

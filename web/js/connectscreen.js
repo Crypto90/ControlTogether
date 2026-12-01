@@ -107,6 +107,16 @@ export function connectView(phase, info = {}) {
   case 'switching': {
     // As the app's switching screen (StreamView.qml): the room stays, the picture comes back
     const way = info.stream ? info.stream.gcSwitching : 0;
+    // From 1.0.0: the host's app comes back to its game computer after a drop (proto.js GC_RECONNECTING)
+    if (way === 5) {
+      return {
+        ...base,
+        title: 'Reconnecting to the game computer',
+        subtitle: 'The host\'s connection to its game computer dropped. You stay in the room: the picture comes back as soon as it answers.',
+        steps: ['Reaching it again', 'The picture comes'],
+        step: 0,
+      };
+    }
     return {
       ...base,
       title: way === 1 ? 'Switching to Desktop Mode' : way === 2 ? 'Switching to Game Mode'

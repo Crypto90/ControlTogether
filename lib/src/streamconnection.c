@@ -3,6 +3,7 @@
 
 #include "chiaki/common.h"
 #include <chiaki/streamconnection.h>
+#include <stdlib.h>
 #include <chiaki/session.h>
 #include <chiaki/launchspec.h>
 #include <chiaki/base64.h>
@@ -1013,6 +1014,13 @@ static ChiakiErrorCode stream_connection_send_big(ChiakiStreamConnection *stream
 		char json[LAUNCH_SPEC_JSON_BUF_SIZE];
 		char b64[LAUNCH_SPEC_JSON_BUF_SIZE * 2];
 	} launch_spec_buf;
+	// Tests (DualSense speaker sound): what the launch spec says the client is, where set
+	if(getenv("PSRPT_LAUNCH_MODEL") && *getenv("PSRPT_LAUNCH_MODEL"))
+		CHIAKI_LOGI(stream_connection->log, "Test: launch model %s (from PSRPT_LAUNCH_MODEL)", chiaki_launchspec_test_model());
+	if(getenv("PSRPT_LAUNCH_PLATFORM") && *getenv("PSRPT_LAUNCH_PLATFORM"))
+		CHIAKI_LOGI(stream_connection->log, "Test: launch platform %s (from PSRPT_LAUNCH_PLATFORM)", chiaki_launchspec_test_platform());
+	if(getenv("PSRPT_LAUNCH_CONTROLLERS") && *getenv("PSRPT_LAUNCH_CONTROLLERS"))
+		CHIAKI_LOGI(stream_connection->log, "Test: connected controllers %s (from PSRPT_LAUNCH_CONTROLLERS)", chiaki_launchspec_test_controllers());
 	int launch_spec_json_size = chiaki_launchspec_format(launch_spec_buf.json, sizeof(launch_spec_buf.json), &launch_spec);
 	if(launch_spec_json_size < 0)
 	{

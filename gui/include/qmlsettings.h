@@ -35,6 +35,12 @@ class QmlSettings : public QObject
     Q_PROPERTY(int echoSuppressLevel READ echoSuppressLevel WRITE setEchoSuppressLevel NOTIFY echoSuppressLevelChanged)
 #endif
     Q_PROPERTY(bool showStreamStats READ showStreamStats WRITE setShowStreamStats NOTIFY showStreamStatsChanged)
+    /** The stream statistics in levels (StreamStats::Level): 0 off, 1 compact, 2 detailed. */
+    Q_PROPERTY(int streamStatsLevel READ streamStatsLevel WRITE setStreamStatsLevel NOTIFY showStreamStatsChanged)
+    /** What the compact line shows (StreamStats::Item bits). */
+    Q_PROPERTY(int streamStatsItems READ streamStatsItems WRITE setStreamStatsItems NOTIFY streamStatsItemsChanged)
+    /** Where the statistics stand (StreamStats::Corner): 0 top left, 1 top right, 2 bottom left, 3 bottom right. */
+    Q_PROPERTY(int streamStatsCorner READ streamStatsCorner WRITE setStreamStatsCorner NOTIFY streamStatsCornerChanged)
     Q_PROPERTY(bool streamerMode READ streamerMode WRITE setStreamerMode NOTIFY streamerModeChanged)
     // The intro film: "pending" (plays by itself at the next start), "seen", or "" (never opened here)
     Q_PROPERTY(QString introState READ introState WRITE setIntroState NOTIFY introStateChanged)
@@ -166,8 +172,16 @@ class QmlSettings : public QObject
     Q_PROPERTY(bool automationEnabled READ automationEnabled WRITE setAutomationEnabled NOTIFY automationChanged)
     Q_PROPERTY(int automationPort READ automationPort WRITE setAutomationPort NOTIFY automationChanged)
     Q_PROPERTY(QString automationToken READ automationToken NOTIFY automationChanged)
+    /** A game computer's picture: 0 Automatic, 1 H.264, 2 HEVC, 3 AV1; HDR10; its screen set to the picture. */
+    Q_PROPERTY(int gameComputerCodec READ gameComputerCodec WRITE setGameComputerCodec NOTIFY coplayChanged)
+    Q_PROPERTY(bool gameComputerHdr READ gameComputerHdr WRITE setGameComputerHdr NOTIFY coplayChanged)
+    Q_PROPERTY(bool gameComputerMatchScreen READ gameComputerMatchScreen WRITE setGameComputerMatchScreen NOTIFY coplayChanged)
     /** A game on this computer: the picture's height (720, 1080, 1440, 2160). */
     Q_PROPERTY(int coplayPcHeight READ coplayPcHeight WRITE setCoplayPcHeight NOTIFY coplayChanged)
+    /** What a game computer sends (Settings, Stream quality): its picture's height, frame rate, bit rate (kbit/s, 0 Auto). */
+    Q_PROPERTY(int gameComputerHeight READ gameComputerHeight WRITE setGameComputerHeight NOTIFY gameComputerQualityChanged)
+    Q_PROPERTY(int gameComputerFps READ gameComputerFps WRITE setGameComputerFps NOTIFY gameComputerQualityChanged)
+    Q_PROPERTY(int gameComputerBitrate READ gameComputerBitrate WRITE setGameComputerBitrate NOTIFY gameComputerQualityChanged)
     /** This computer's picture: its bit rate in kbit/s (the Host page's Bit rate); 0 Auto. */
     Q_PROPERTY(int coplayPcBitrate READ coplayPcBitrate WRITE setCoplayPcBitrate NOTIFY coplayChanged)
     Q_PROPERTY(bool coplayPcKeyMouse READ coplayPcKeyMouse WRITE setCoplayPcKeyMouse NOTIFY coplayChanged)
@@ -368,6 +382,12 @@ public:
 
     bool showStreamStats() const;
     void setShowStreamStats(bool enabled);
+    int streamStatsLevel() const;
+    void setStreamStatsLevel(int level);
+    int streamStatsItems() const;
+    void setStreamStatsItems(int items);
+    int streamStatsCorner() const;
+    void setStreamStatsCorner(int corner);
 
     bool streamerMode() const;
     QString introState() const;
@@ -843,8 +863,20 @@ public:
      * looks stay, without updates; a supporter key from a code goes, since its place goes too.
      */
     Q_INVOKABLE void releasePurchases();
+    int gameComputerCodec() const;
+    void setGameComputerCodec(int codec);
+    bool gameComputerHdr() const;
+    void setGameComputerHdr(bool on);
+    bool gameComputerMatchScreen() const;
+    void setGameComputerMatchScreen(bool on);
     int coplayPcHeight() const;
     void setCoplayPcHeight(int height);
+    int gameComputerHeight() const;
+    void setGameComputerHeight(int height);
+    int gameComputerFps() const;
+    void setGameComputerFps(int fps);
+    int gameComputerBitrate() const;
+    void setGameComputerBitrate(int kbps);
     int coplayPcBitrate() const;
     void setCoplayPcBitrate(int kbps);
     bool coplayPcKeyMouse() const;
@@ -1133,6 +1165,9 @@ signals:
     void hapticOverrideChanged();
     void audioVideoDisabledChanged();
     void showStreamStatsChanged();
+    void streamStatsItemsChanged();
+    void streamStatsCornerChanged();
+    void gameComputerQualityChanged();
     void streamerModeChanged();
     void introStateChanged();
     void introSoundChanged();

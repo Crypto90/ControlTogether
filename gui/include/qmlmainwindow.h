@@ -115,6 +115,10 @@ public:
 
     bool hasVideo() const;
     int droppedFrames() const;
+    /** Pictures the screen showed in the last second (counted where a new one is drawn); -1 without a stream. */
+    int shownFps() const { return shown_fps; }
+    /** Pictures that arrived from the decoder in the last second; -1 without a stream. */
+    int arrivingFps() const { return arriving_fps; }
     void increaseDroppedFrames();
 
     bool directStream() const;
@@ -199,6 +203,8 @@ public slots:
 signals:
     void hasVideoChanged();
     void droppedFramesChanged();
+    /** shownFps() and arrivingFps(), once a second. */
+    void frameRatesChanged();
     void keepVideoChanged();
     void videoModeChanged();
     void zoomFactorChanged();
@@ -380,6 +386,14 @@ private:
     MouseCatch wantedMouseCatch() const;
     /** Catches the mouse or lets it go, as things are now. */
     void updateMouseCatch();
+    /**
+     * Remote desktop: this computer's pointer hidden where it is over the picture (the other computer's
+     * own is drawn in it), shown over the bars around it and wherever the other one is not drawn (Steam's
+     * Game Mode). Set again at every move: QML items under the pointer set the window's cursor too.
+     */
+    void desktopCursor(QPointF pos);
+    /** desktopCursor() where the pointer is now (the game computer switched modes). */
+    void desktopCursorNow();
     /** The caught mouse moved: in points on a Mac, in the screen's own pixels elsewhere. */
     void mouseCaughtMoved(double dx, double dy);
     /** Takes mouse and keys while the mouse is caught, while a key is chosen in the settings, and while they are tried there; true if the event was taken. */
@@ -398,6 +412,13 @@ private:
     bool is_window_adjustable = false;
     bool is_stream_window_adjustable = false;
     QAtomicInteger<int> dropped_frames_current = 0;
+    // The stream statistics' frame rates (StreamStats): pictures drawn anew and pictures arrived, this second
+    QAtomicInteger<int> shown_frames_current = 0;
+    QAtomicInteger<int> arrived_frames_current = 0;
+    int shown_fps = -1;
+    int arriving_fps = -1;
+    /** The render thread's: the picture drawn last (its signature in the queue), to count a new one. */
+    uint64_t last_shown_signature = 0;
     bool going_full = false;
     VideoMode video_mode = VideoMode::Normal;
     float zoom_factor = 0;

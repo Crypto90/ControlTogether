@@ -190,6 +190,14 @@ enum class PacketType : uint8_t
 	 * relays that do not know it pass it on or ignore it.
 	 */
 	MusicNow = 0x2E,
+	/**
+	 * host -> guest, from 1.0.0, only while the host lets its friends control its computer: is
+	 * this guest one of its friends? (friends::MakeFriendAsk, docs/friends-protocol.md "Friends in
+	 * a session"). Sent every two seconds until the guest proves it. It names the host only to
+	 * whoever knows its friends fingerprint already. Apps, pages and relays that do not know it
+	 * pass it on or ignore it.
+	 */
+	FriendAsk = 0x2F,
 
 	Nack = 0x30,            // guest -> host
 	KeyframeRequest = 0x31, // guest -> host
@@ -206,6 +214,12 @@ enum class PacketType : uint8_t
 	MusicUp = 0x33,
 	/** guest -> host, from 0.9.8: what the guest's music is (MusicNow); kMusicNone when it stops. */
 	MusicNowUp = 0x34,
+	/**
+	 * guest -> host, from 1.0.0: a friend's answer to FriendAsk (friends::AnswerFriendAsk), sealed
+	 * so that only the host reads who it is. Only a guest that has the host on its friends list
+	 * sends it. Older hosts ignore it.
+	 */
+	FriendProof = 0x35,
 
 	Bye = 0x40,             // both directions
 	BlobRequest = 0x41,     // both directions
@@ -458,7 +472,13 @@ enum class VideoCodec : uint8_t
 {
 	H264 = 0,
 	H265 = 1,
-	H265Hdr = 2
+	H265Hdr = 2,
+	/**
+	 * From 1.0.0, only between a game computer and its app (GcWelcome::codec): a guest never
+	 * gets AV1, StreamInfo and PictureState refuse it (co-play's guests decode H.264 and H.265).
+	 */
+	Av1 = 3,
+	Av1Hdr = 4
 };
 
 /* Same bit values as ChiakiControllerButton. */

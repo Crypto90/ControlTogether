@@ -44,9 +44,11 @@ extern "C" {
 #include <QFile>
 #include <QWidget>
 #include <QLabel>
+#include "streamstats.h"
 #include <QMessageBox>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
+#include <QGridLayout>
 #include <QFrame>
 #include <QFont>
 #include <QFontDatabase>
@@ -345,10 +347,11 @@ static constexpr const char *kStatsBadColour = "#f0466e";
 class StatsOverlayWidget : public QWidget
 {
 public:
-    StatsOverlayWidget(QmlMainWindow *owner, QmlBackend *backend)
+    StatsOverlayWidget(QmlMainWindow *owner, QmlBackend *backend, Settings *settings)
         : QWidget(nullptr)
         , owner(owner)
         , backend(backend)
+        , settings(settings)
     {
         setObjectName(QStringLiteral("statsOverlayWidget"));
         setWindowFlags(Qt::ToolTip | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::WindowDoesNotAcceptFocus | Qt::WindowTransparentForInput);
@@ -358,10 +361,10 @@ public:
         setFocusPolicy(Qt::NoFocus);
         setAutoFillBackground(false);
 
-        auto *outer = new QHBoxLayout(this);
-        outer->setContentsMargins(0, 0, 6, 0);
+        // In the corner chosen in Settings (StreamStats::Corner): the card, or the compact line
+        outer = new QGridLayout(this);
+        outer->setContentsMargins(10, 10, 10, 10);
         outer->setSpacing(0);
-        outer->addStretch(1);
 
         // The app's dark glass card, dark enough that the words stay readable over a bright game picture
         auto *panel = new QFrame(this);
@@ -426,12 +429,46 @@ public:
         droppedFramesRow = makeRow(tr("Frames dropped"), droppedFramesValue);
         lostFramesRow = makeRow(tr("Frames lost"), lostFramesValue);
         madeRow = makeRow(tr("Made in between"), madeValue);
+        // A game computer's link (from 1.0.0): there and back, whole pictures a second, its encoder
+        rttRow = makeRow(tr("Round trip"), rttValue);
+        fpsRow = makeRow(tr("Frame rate"), fpsValue);
+        encoderRow = makeRow(tr("Encoder"), encoderValue);
 
-        outer->addWidget(panel, 0, Qt::AlignRight | Qt::AlignVCenter);
+        outer->addWidget(panel, 0, 0, Qt::AlignRight | Qt::AlignTop);
+        this->panel = panel;
+
+        // The compact line (StreamStats::kCompact): one small line of what the player chose
+        compact = new QFrame(this);
+        compact->setObjectName(QStringLiteral("statsCompact"));
+        compact->setStyleSheet(QStringLiteral(
+            "#statsCompact {"
+            "  background: rgba(21, 18, 43, 200);"
+            "  border: 1px solid rgba(255, 255, 255, 26);"
+            "  border-radius: 10px;"
+            "}"
+            "QLabel { background: transparent; }"));
+        auto *compactLayout = new QHBoxLayout(compact);
+        compactLayout->setContentsMargins(10, 4, 10, 4);
+        compactText = new QLabel(compact);
+        QFont compactFont = valueFont;
+        compactFont.setPixelSize(13);
+        compactFont.setWeight(QFont::Medium);
+        compactText->setFont(compactFont);
+        compactText->setTextInteractionFlags(Qt::NoTextInteraction);
+        setValueColour(compactText, kStatsTextColour);
+        compactLayout->addWidget(compactText);
+        compact->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+        outer->addWidget(compact, 0, 0, Qt::AlignRight | Qt::AlignTop);
+        compact->hide();
+
+        // Settings changed meanwhile (the level by the stream menu's button, the corner, the items)
+        refresh_timer.setInterval(500);
+        connect(&refresh_timer, &QTimer::timeout, this, &StatsOverlayWidget::refresh);
 
         connect(owner, &QmlMainWindow::queueDepthAverageChanged, this, &StatsOverlayWidget::refresh);
         connect(owner, &QmlMainWindow::pendingFrameAgeChanged, this, &StatsOverlayWidget::refresh);
         connect(owner, &QmlMainWindow::droppedFramesChanged, this, &StatsOverlayWidget::refresh);
+        connect(owner, &QmlMainWindow::frameRatesChanged, this, &StatsOverlayWidget::refresh);
         if (backend) {
             connect(backend, &QmlBackend::sessionChanged, this, [this](StreamSession *s) {
                 setSession(s);
@@ -453,7 +490,9 @@ public:
             updateTransientParent();
             if (owner)
                 owner->requestActivate();
+            refresh_timer.start();
         } else {
+            refresh_timer.stop();
             if (QWindow *overlay_window = windowHandle())
                 overlay_window->setTransientParent(nullptr);
             hide();
@@ -489,6 +528,7 @@ public:
             connect(current_session, &StreamSession::AveragePacketLossChanged, this, &StatsOverlayWidget::refresh);
             connect(current_session, &StreamSession::FramesLostChanged, this, &StatsOverlayWidget::refresh);
             connect(current_session, &StreamSession::ConnectedChanged, this, &StatsOverlayWidget::refresh);
+            connect(current_session, &StreamSession::LinkStatsChanged, this, &StatsOverlayWidget::refresh);
         }
     }
 
@@ -496,6 +536,27 @@ public:
     {
         StreamSession *session = current_session;
         const bool hasSession = session != nullptr;
+        // The level and the corner chosen (the stream menu's button steps through the levels)
+        const int level = settings ? settings->GetStreamStatsLevel() : StreamStats::kDetailed;
+        const int corner = settings ? settings->GetStreamStatsCorner() : StreamStats::kTopRight;
+        const Qt::Alignment align = (corner == StreamStats::kTopLeft || corner == StreamStats::kBottomLeft ? Qt::AlignLeft : Qt::AlignRight)
+            | (corner == StreamStats::kBottomLeft || corner == StreamStats::kBottomRight ? Qt::AlignBottom : Qt::AlignTop);
+        if (align != placed) {
+            placed = align;
+            outer->setAlignment(panel, align);
+            outer->setAlignment(compact, align);
+        }
+        const bool detailed = level == StreamStats::kDetailed;
+        panel->setVisible(detailed);
+        compact->setVisible(level == StreamStats::kCompact);
+        if (level == StreamStats::kCompact) {
+            const QString line = StreamStats::CompactLine(Values(session),
+                settings ? settings->GetStreamStatsItems() : StreamStats::kDefaultItems);
+            if (compactText->text() != line)
+                compactText->setText(line.isEmpty() ? QStringLiteral("…") : line);
+            compact->adjustSize();
+            return;
+        }
 
         bitrateRow->setVisible(hasSession);
         if (hasSession)
@@ -527,6 +588,24 @@ public:
             packetLossValue->clear();
         }
 
+        // A game computer: the round trip, pictures a second, and what its encoder does where it says
+        const bool link = hasSession && session->IsGameComputer() && session->GetLinkRttMs() >= 0;
+        rttRow->setVisible(link);
+        fpsRow->setVisible(link);
+        if (link) {
+            const int rtt = session->GetLinkRttMs();
+            rttValue->setText(tr("%1 ms").arg(rtt));
+            setValueColour(rttValue, rtt < 20 ? kStatsGoodColour : rtt < 60 ? kStatsWaitColour : kStatsBadColour);
+            fpsValue->setText(tr("%1 fps").arg(session->GetLinkFps()));
+        }
+        const bool encoder = link && session->GetLinkEncoderKbps() > 0;
+        encoderRow->setVisible(encoder);
+        if (encoder) {
+            const QString rate = tr("%1 Mbps").arg(session->GetLinkEncoderKbps() / 1000.0, 0, 'f', 1);
+            encoderValue->setText(session->GetLinkEncodeUs() > 0
+                ? tr("%1 · %2 ms").arg(rate).arg(session->GetLinkEncodeUs() / 1000.0, 0, 'f', 1) : rate);
+        }
+
         const int droppedFrames = owner ? owner->droppedFrames() : 0;
         droppedFramesValue->setText(QString::number(droppedFrames));
         droppedFramesRow->setVisible(droppedFrames > 0);
@@ -543,6 +622,33 @@ public:
     }
 
 private:
+    /** The numbers of now for the compact line; what does not apply stays negative (left out). */
+    StreamStats::Values Values(StreamSession *session) const
+    {
+        StreamStats::Values v;
+        if (owner) {
+            v.shown_fps = owner->shownFps();
+            v.arriving_fps = owner->arrivingFps();
+            v.frames_dropped = owner->droppedFrames();
+        }
+        if (!session)
+            return v;
+        v.mbps = session->GetMeasuredBitrate();
+        const double loss = session->GetAveragePacketLoss() * 100.0;
+        v.loss_percent = std::isfinite(loss) ? loss : -1;
+        v.frames_lost = session->GetFramesLost();
+        v.rtt_ms = session->GetRoundTripMs();
+        v.decode_ms = session->GetDecodeMs();
+        // A game computer: the pictures that arrive as its link counts them, its encoder's time
+        if (session->IsGameComputer()) {
+            if (session->GetLinkFps() > 0)
+                v.arriving_fps = session->GetLinkFps();
+            if (session->GetLinkEncodeUs() > 0)
+                v.encode_ms = session->GetLinkEncodeUs() / 1000.0;
+        }
+        return v;
+    }
+
     // The app's font, loaded once for every overlay; empty where it could not be loaded
     static QString statsFontFamily()
     {
@@ -567,7 +673,14 @@ private:
 
     QPointer<QmlMainWindow> owner;
     QPointer<QmlBackend> backend;
+    Settings *settings = nullptr;
     QPointer<StreamSession> current_session;
+    QGridLayout *outer = nullptr;
+    QFrame *panel = nullptr;
+    QFrame *compact = nullptr;
+    QLabel *compactText = nullptr;
+    Qt::Alignment placed = Qt::AlignRight | Qt::AlignTop;
+    QTimer refresh_timer;
     QWidget *bitrateRow = nullptr;
     QWidget *queueRow = nullptr;
     QWidget *pendingRow = nullptr;
@@ -575,6 +688,9 @@ private:
     QWidget *droppedFramesRow = nullptr;
     QWidget *lostFramesRow = nullptr;
     QWidget *madeRow = nullptr;
+    QWidget *rttRow = nullptr;
+    QWidget *fpsRow = nullptr;
+    QWidget *encoderRow = nullptr;
     QLabel *bitrateValue = nullptr;
     QLabel *queueDepthValue = nullptr;
     QLabel *pendingAgeValue = nullptr;
@@ -582,6 +698,9 @@ private:
     QLabel *droppedFramesValue = nullptr;
     QLabel *lostFramesValue = nullptr;
     QLabel *madeValue = nullptr;
+    QLabel *rttValue = nullptr;
+    QLabel *fpsValue = nullptr;
+    QLabel *encoderValue = nullptr;
 };
 
 class DeferredPresentPacerThread final : public QThread
@@ -3419,6 +3538,7 @@ void QmlMainWindow::presentFrame(ChiakiFfmpegFrame frame, int32_t frames_lost, q
 
     if (!frame.frame)
         return;
+    arrived_frames_current.fetchAndAddRelaxed(1);
 
     if (bypass_frame_queue) {
         bool stored_direct = false;
@@ -5581,6 +5701,9 @@ renderer_backend_ready:
     deferred_swap_thread->start(QThread::HighPriority);
 
     qml_engine = new QQmlEngine(this);
+    // The app's Qt Quick Controls style (qtquickcontrols2.conf: ControlTogetherStyle, Material with its own
+    // tooltip) is a module in the resources there; Qt 6.5 and later look there anyway
+    qml_engine->addImportPath(QStringLiteral("qrc:/qt/qml"));
     qml_engine->addImageProvider(QStringLiteral("svg"), new QmlSvgProvider);
     qml_engine->addImageProvider(QStringLiteral("coplaycam"), new CoPlayCamProvider);
     qml_engine->addImageProvider(QStringLiteral("musiccover"), new MusicCoverProvider);
@@ -5591,7 +5714,7 @@ renderer_backend_ready:
     connect(qml_engine, &QQmlEngine::quit, this, &QWindow::close);
 
     backend = new QmlBackend(settings, this);
-    stats_overlay_widget = new StatsOverlayWidget(this, backend);
+    stats_overlay_widget = new StatsOverlayWidget(this, backend, settings);
     // The mouse is caught and let go as soon as what decides it changes, not at the next event
     connect(backend->keyMouse(), &KeyMouse::optionsChanged, this, &QmlMainWindow::updateMouseCatch);
     connect(backend->keyMouse(), &KeyMouse::tryingChanged, this, &QmlMainWindow::updateMouseCatch);
@@ -5612,6 +5735,8 @@ renderer_backend_ready:
             session->BlockInput(0);
             // Remote desktop given or taken back, game mouse switched: caught or let go at once
             connect(session, &StreamSession::CoPlayChanged, this, &QmlMainWindow::updateMouseCatch, Qt::UniqueConnection);
+            // The game computer switched modes: its pointer in the picture now, or not (Game Mode)
+            connect(session, &StreamSession::GameComputerSwitchingChanged, this, &QmlMainWindow::desktopCursorNow, Qt::UniqueConnection);
         }
         updateMouseCatch();
         // Only drain at session end (teardown): prevents frame_mix use-after-free.
@@ -5773,6 +5898,17 @@ renderer_backend_ready:
         if (dropped_frames != dropped_frames_next) {
             dropped_frames = dropped_frames_next;
             emit droppedFramesChanged();
+        }
+        // Pictures drawn and arrived this second (the stream statistics), none without a picture
+        const int shown = shown_frames_current.fetchAndStoreRelaxed(0);
+        const int arrived = arrived_frames_current.fetchAndStoreRelaxed(0);
+        const bool picture = session && has_video;
+        const int shown_next = picture ? shown : -1;
+        const int arriving_next = picture ? arrived : -1;
+        if (shown_next != shown_fps || arriving_next != arriving_fps) {
+            shown_fps = shown_next;
+            arriving_fps = arriving_next;
+            emit frameRatesChanged();
         }
     });
 
@@ -7401,6 +7537,8 @@ void QmlMainWindow::render()
     const std::remove_cv_t<std::remove_pointer_t<decltype(pl_frame_mix::timestamps)>> direct_timestamps[] = { 0 };
     // The direct picture, also while delivery has just changed to the queue and it has none yet
     bool draw_direct_frame = bypass_frame_queue;
+    // A picture not drawn before is drawn now (the stream statistics' shown frame rate)
+    bool new_picture = false;
     if (draw_direct_frame) {
         AVFrame *incoming = nullptr;
         bool reset_direct_frame = false;
@@ -7413,6 +7551,7 @@ void QmlMainWindow::render()
             mapDirectFrame(nullptr);
         if (incoming)
             mapDirectFrame(incoming);
+        new_picture = incoming != nullptr;
         direct_render_frame = direct_frame;
         frame_mix = {};
         frame_mix.num_frames = direct_frame.num_planes > 0 ? 1 : 0;
@@ -7520,6 +7659,19 @@ void QmlMainWindow::render()
         if (queue_status == PL_QUEUE_ERR) {
             finalize_render();
             return;
+        }
+    }
+    if (!draw_direct_frame && frame_mix.num_frames > 0 && frame_mix.signatures) {
+        // The queue's picture of now: the last one that has begun
+        int current = 0;
+        for (int i = 0; i < frame_mix.num_frames; i++) {
+            if (frame_mix.timestamps[i] > 0)
+                break;
+            current = i;
+        }
+        if (frame_mix.signatures[current] != last_shown_signature) {
+            last_shown_signature = frame_mix.signatures[current];
+            new_picture = true;
         }
     }
     if (!draw_direct_frame && direct_frame.num_planes > 0) {
@@ -8252,6 +8404,8 @@ void QmlMainWindow::render()
             return;
         }
     }
+    if (new_picture && frame_mix.num_frames > 0)
+        shown_frames_current.fetchAndAddRelaxed(1);
 
     const qint64 render_setup_ready_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
     if (render_setup_ready_us >= render_setup_config_after_us) {
@@ -9105,7 +9259,7 @@ void QmlMainWindow::updateMouseCatch()
             macmouse::End();
 #endif
         if (wanted == MouseCatch::Desktop)
-            setCursor(Qt::ArrowCursor); // the host's pointer goes where this one is
+            setCursor(Qt::ArrowCursor); // the host's pointer goes where this one is (desktopCursor() below)
         else if (session && has_video && !grab_input && settings->GetHideCursor())
             setCursor(Qt::BlankCursor);
         else
@@ -9119,6 +9273,7 @@ void QmlMainWindow::updateMouseCatch()
         const QPoint at = mapFromGlobal(QCursor::pos());
         if (QRect(0, 0, width(), height()).contains(at))
             desktopPointer(at);
+        desktopCursor(at);
     }
     if (KeyMouse *key_mouse = backend ? backend->keyMouse() : nullptr) {
         // Let go while the mouse still aims: the window or a menu took it, and no button will be seen coming up
@@ -9279,14 +9434,22 @@ bool QmlMainWindow::desktopEvent(QEvent *event)
         return true;
     case QEvent::MouseMove:
         desktopPointer(static_cast<QMouseEvent*>(event)->position());
+        desktopCursor(static_cast<QMouseEvent*>(event)->position());
         return true;
     case QEvent::MouseButtonPress:
     case QEvent::MouseButtonRelease:
     case QEvent::MouseButtonDblClick:
         // Where it is first, then the click there
         desktopPointer(static_cast<QMouseEvent*>(event)->position());
+        desktopCursor(static_cast<QMouseEvent*>(event)->position());
         session->CoPlayKeyMouseEvent(event);
         return true;
+    case QEvent::Enter:
+        // Back from the title bar, a border or another window, where the system showed its own: set
+        // anew (Qt leaves a cursor of the same shape as it is)
+        unsetCursor();
+        desktopCursor(mapFromGlobal(QCursor::pos()));
+        return false;
     case QEvent::Wheel:
         session->CoPlayKeyMouseEvent(event);
         return true;
@@ -9308,6 +9471,35 @@ bool QmlMainWindow::desktopEvent(QEvent *event)
     default:
         return false;
     }
+}
+
+void QmlMainWindow::desktopCursorNow()
+{
+    desktopCursor(mapFromGlobal(QCursor::pos()));
+}
+
+void QmlMainWindow::desktopCursor(QPointF pos)
+{
+    if (mouse_catch != MouseCatch::Desktop || !session)
+        return;
+    QRectF picture;
+    {
+        QMutexLocker locker(&picture_rect_mutex);
+        picture = picture_rect;
+    }
+    const bool over_picture = width() > 0 && height() > 0 && picture.width() > 0.0 && picture.height() > 0.0
+        && picture.contains(QPointF(pos.x() / width(), pos.y() / height()));
+    const Qt::CursorShape wanted = over_picture && session->CoPlayDesktopPointerShown() ? Qt::BlankCursor : Qt::ArrowCursor;
+    // Set again whenever it is not what it should be: QML's items under the pointer set the window's
+    // cursor as well (a menu's, the dock's)
+    if (cursor().shape() != wanted)
+        setCursor(wanted);
+#if defined(Q_OS_WIN)
+    // Windows shows its own over the title bar, the borders and a screen's edge, and Qt sets this
+    // window's again only when it changes: hidden at every move over the picture, whatever came before
+    if (wanted == Qt::BlankCursor)
+        ::SetCursor(nullptr);
+#endif
 }
 
 void QmlMainWindow::desktopPointer(QPointF pos)

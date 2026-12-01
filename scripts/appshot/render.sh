@@ -49,7 +49,7 @@ TMP=$(mktemp -d)
 trap 'rm -rf $TMP' EXIT
 run() { # run <stage.qml> <width> <height> <out.png> <page>: one picture of the app's QML
 	FILMSHOT_SETTLE=${SETTLE:-4000} APPSHOT_VERSION=$VERSION \
-	QML_IMPORT_PATH=$ROOT/scripts/appshot/qml QT_QUICK_CONTROLS_STYLE=Material \
+	QML_IMPORT_PATH=$ROOT/scripts/appshot/qml:$ROOT/gui/src/qml QT_QUICK_CONTROLS_STYLE=ControlTogetherStyle \
 	QT_QUICK_CONTROLS_CONF=$ROOT/gui/src/qml/qtquickcontrols2.conf \
 		$APPSHOT $1 $2 $3 shot $4 0 page=$5 >$4.log 2>&1 || { cat $4.log; exit 1; }
 }

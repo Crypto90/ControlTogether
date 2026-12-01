@@ -170,7 +170,7 @@ export class SkinsDialog {
     if (shape === drawn) head.append(el('span', 'skin-drawn-now', 'drawn now'));
     const follows = shape !== 'ds' && !skins.ownColour(shape);
     const lead = shape === 'ds' ? 'Fourteen colours of the PS5 controller.'
-      : shape === 'ds4' ? 'The PS4 controller in its five colours.' : 'The Xbox controller in its four colours.';
+      : shape === 'ds4' ? 'The PS4 controller in its fifteen colours.' : 'The Xbox controller in its seventeen colours.';
     const note = el('p', 'skin-section-note', shape === 'ds' ? lead
       : follows ? `${lead} Until you pick one, it is the one nearest to your PS5 colour: now ${colourName(padFolder(shape, skins.colourDs))}.`
         : `${lead} Your own pick.`);

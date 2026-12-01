@@ -25,14 +25,29 @@ then
         --enable-decoder=hevc_cuvid
         --enable-hwaccel=h264_nvdec
         --enable-hwaccel=hevc_nvdec
+        --enable-hwaccel=av1_nvdec
         --enable-cuvid
         --enable-nvdec
         --enable-ffnvcodec
-        # Going live: NVIDIA's encoder
+        # Going live: NVIDIA's encoder; a game computer's picture also in HEVC and AV1
+        # (gui/src/pcsource.cpp's kHevcEncoders, kAv1Encoders)
         --enable-nvenc
         --enable-encoder=h264_nvenc
+        --enable-encoder=hevc_nvenc
+        --enable-encoder=av1_nvenc
     )
 fi
+
+# A game computer's picture (docs/game-computer.md, "Its picture"): HEVC and AV1 from Intel's and
+# AMD's graphics cards (VAAPI; HEVC Main10 is the same encoder), and the app decodes AV1 on the
+# graphics card (FFmpeg's own av1 decoder has no software path: VAAPI, Vulkan, NVDEC above)
+FFMPEG_GC_FLAGS=(
+    --enable-encoder=hevc_vaapi
+    --enable-encoder=av1_vaapi
+    --enable-decoder=av1
+    --enable-hwaccel=av1_vaapi
+    --enable-hwaccel=av1_vulkan
+)
 
 # Going live (gui/src/livestream.cpp): H.264 in hardware (VAAPI here, NVENC above), AAC,
 # FLV over RTMP or RTMPS (TLS through OpenSSL 3, which FFmpeg takes as LGPL v3)
@@ -66,6 +81,21 @@ fi
 
 git clone https://github.com/FFmpeg/FFmpeg.git ffmpeg --depth 1 -b $TAG && cd ffmpeg || exit 1
 git apply ${SCRIPT_DIR}/flatpak/0001-vulkan-ignore-frames-without-hw-context.patch || exit 1
-./configure --disable-all --enable-static --enable-avformat --enable-vulkan --enable-libdrm --enable-avcodec --enable-decoder=h264 --enable-decoder=hevc --enable-hwaccel=h264_vaapi --enable-hwaccel=hevc_vaapi --enable-hwaccel=h264_vulkan --enable-hwaccel=hevc_vulkan "${FFMPEG_NV_CODEC_FLAGS[@]}" "${FFMPEG_LIVE_FLAGS[@]}" --prefix=/usr "$@" || exit 1
+./configure --disable-all --enable-static --enable-avformat --enable-vulkan --enable-libdrm --enable-avcodec --enable-decoder=h264 --enable-decoder=hevc --enable-hwaccel=h264_vaapi --enable-hwaccel=hevc_vaapi --enable-hwaccel=h264_vulkan --enable-hwaccel=hevc_vulkan "${FFMPEG_NV_CODEC_FLAGS[@]}" "${FFMPEG_GC_FLAGS[@]}" "${FFMPEG_LIVE_FLAGS[@]}" --prefix=/usr "$@" || exit 1
+# What a game computer and the app got of HEVC and AV1 (configure leaves out what the system's
+# headers cannot do, an old libva's AV1, without a word): said in the log, the essential ones checked
+echo "== FFmpeg for game computers:"
+for c in HEVC_VAAPI_ENCODER AV1_VAAPI_ENCODER HEVC_NVENC_ENCODER AV1_NVENC_ENCODER AV1_DECODER AV1_VAAPI_HWACCEL AV1_VULKAN_HWACCEL AV1_NVDEC_HWACCEL
+do
+    grep -E "^#define CONFIG_${c} " config_components.h || true
+done
+for c in HEVC_VAAPI_ENCODER AV1_DECODER
+do
+    grep -qE "^#define CONFIG_${c} 1" config_components.h || { echo "error: FFmpeg was configured without ${c}" >&2; exit 1; }
+done
+if [ "${#FFMPEG_NV_CODEC_FLAGS[@]}" -gt 0 ]
+then
+    grep -qE "^#define CONFIG_HEVC_NVENC_ENCODER 1" config_components.h || { echo "error: FFmpeg was configured without HEVC_NVENC_ENCODER" >&2; exit 1; }
+fi
 make -j4 || exit 1
 make install || exit 1

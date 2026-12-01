@@ -372,6 +372,74 @@ a restored copy is a new device of the identity, with its own device id, prekeys
 The first line may end in `\r\n` (a file an editor saved on Windows). The passphrase is taken as
 UTF-8 after Unicode normalisation (NFC), at least 8 characters.
 
+## Friends in a session
+
+A host asks the guests of a session whether one of them is its friend, and a friend proves it, so
+that the host can give its friends something by itself (since 1.0.0: **Friends may control this
+computer**, `docs/remote-desktop.md`). It travels inside the session (`coplay/include/coplay/protocol.h`,
+`FriendAsk` and `FriendProof`), never through the friends server. What the guest is called in the
+session counts for nothing: only the identity it proves.
+
+Who asks must not give itself away, and who answers must not either:
+
+- The **ask** names the host only to whoever knows its `FP` already, a new way on every connection,
+  and its signature is sealed: a signature in the clear would give its public key back (ECDSA key
+  recovery), and so link the host across sessions.
+- A guest answers only a host on its own friends list whose signature in the ask is good: somebody
+  who only knows a friend's fingerprint and asks in its name gets no answer at all, and so does not
+  even learn that this guest is that one's friend.
+- The **proof** is sealed to the host's `IKd`: only the real host reads who answered.
+
+Both are bound to one connection: `challenge` (`Rand(16)`, made by the host for each guest's
+connection, the same in every ask on it) and `hello_nonce` (the `guest_nonce` of that guest's Hello,
+which the host and the guest both know on every way in: directly, from a browser, and through a
+relay, which replaces the handshake's host nonce and `conn_id` with its own but passes the Hello on
+unchanged).
+
+**FriendAsk** (host → guest, 125 bytes):
+
+```
+u8      version = 1
+bytes   challenge (16)
+bytes   tag (16)            H("psrpt friend ask" || FP || challenge)[0..16]
+bytes   nonce (12)          Rand(12)
+bytes   sealed (80)         Seal(K_ask, nonce, version || challenge || tag, sig)
+```
+
+with `K_ask = HKDF(challenge, FP, "psrpt friend ask key", 32)` and
+`sig = Sign(IKs, "psrpt friend ask signed" || challenge || hello_nonce)`. A guest works out the tag of
+each friend's `FP`; for the one that matches, it opens `sealed` and checks `sig` with that friend's
+`IKs` (from the friend's card, whose `FP` has to be that friend's). An ask of a version it does not
+know, or that does not check out, is not answered.
+
+**FriendProof** (guest → host, 304 bytes):
+
+```
+u8      version = 1
+bytes   challenge (16)      the ask's
+bytes   EK.pub (65)         a key pair made for this proof
+bytes   nonce (12)          Rand(12)
+bytes   sealed (210)        Seal(K_proof, nonce, version || challenge || EK.pub,
+                                 IKs.pub || IKd.pub || sig)
+```
+
+with `K_proof = HKDF(challenge, DH(EK, IKd of the host), "psrpt friend proof key", 32)` and
+`sig = Sign(IKs, "psrpt friend proof" || challenge || hello_nonce || FP of the host || own FP)`.
+The host takes a proof only for the challenge it sent that guest: it opens it with `DH(IKd, EK.pub)`,
+works out `FP = H("psrpt id" || IKs.pub || IKd.pub)[0..16]`, and checks `sig` (an `FP` that is its
+own does not count). Whether that `FP` is a friend is for the host's own friends list to say: a
+guest may have the host on its list without being on the host's.
+
+How often: the host asks every two seconds until the guest has proved it, and checks a guest's
+proofs a few times a second at most; a guest works on a new ask once a second at most and sends
+the same answer again for the same ask.
+
+**The limit:** the session's keys all come from the invite (a pre-shared key), so somebody who has
+the invite and is on the way between the host and a friend, or who gets a friend to join through
+them, can pass a live ask and its proof on and be taken for that friend; the proof cannot be bound
+to the channel itself. What cannot be done: use a proof on another connection, make one without the
+friend's key, or read who answered.
+
 ## The server
 
 One PHP file. Requests are `POST`, `application/x-www-form-urlencoded`; answers are JSON with
@@ -528,7 +596,8 @@ friend code aliases 30 days after the last put (one per identity, 256 bytes).
 without a one-time prekey), a run of ratchet messages in both directions, a
 sender-key chain, a status note, the six-digit link code, a backup file, and a friend code (three
 candidates of a link key, one of a link key whose first six bytes are over the limit, its alias
-with the real 200 000 rounds, and the link sealed under it). Messages out of order,
+with the real 200 000 rounds, and the link sealed under it), and a friend in a session (Alice's
+ask, its tag and keys, and Bob's proof, made with a fixed key pair `EK`). Messages out of order,
 skipped keys and their limits are checked by the tests on each side rather than by the vectors. `coplay/test` checks the C++ side
 against them, `test/web/friends.test.mjs` the browser's. ECDSA signatures are random each time (in
 WebCrypto too), so the vectors carry signatures to verify, not to make again; everything else,

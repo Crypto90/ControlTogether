@@ -16,6 +16,7 @@
 #include "coplaymeet.h"
 #include "coplayrecent.h"
 #include "coplayrooms.h"
+#include "friends.h"
 #include "supporterlinks.h"
 
 #include <QClipboard>
@@ -151,6 +152,19 @@ void QmlBackend::joinCoPlay(const QString &invite_text, const QString &name, boo
         if (look == 2 && !proof.isEmpty()) {
             config.ownership_proof = proof.toStdString();
             config.has_installation_key = !supporter::InstallationKey(settings, &config.installation_key).isEmpty();
+        }
+    }
+
+    // A host that lets its friends control its computer asks whether we are one of them: our
+    // friends identity answers, only a host on our friends list, and only it reads who we are
+    // (docs/remote-desktop.md). The friends as they are now, for this session and its rejoins.
+    if (friends_client) {
+        coplay::friends::Identity identity;
+        std::vector<coplay::friends::KnownFriend> known = friends_client->SessionFriends();
+        if (!known.empty() && friends_client->SessionIdentity(identity)) {
+            config.has_friends_identity = true;
+            config.friends_identity = identity;
+            config.friends = std::move(known);
         }
     }
 

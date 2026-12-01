@@ -42,19 +42,29 @@ in a session).
   controller: a DualSense, or a DualShock 4 on a PS4. A game on a computer gets the host's.
 - **A free colour for each controller** (since 0.9.8, as in CryptoPad 0.3): **Free colours** has a
   picker for each controller, the one drawn now first: the PS5 controller's fourteen colours, the PS4's
-  five (Black, White, Blue, Red, Dracula) and the Xbox's four (Black, White, Blue, Dracula), named as
-  CryptoPad names them (`colourName()`). Until a PS4 or Xbox colour is picked, that controller follows
+  fifteen (CryptoPad's Black, White, Blue, Red, Dracula, then Gold, Silver, Rose Gold, Midnight Blue, Steel
+  Black, Titanium Blue, Electric Purple, Sunset Orange, Green Camouflage, Crystal) and the Xbox's seventeen
+  (CryptoPad's Black, White, Blue, Dracula, then Pulse Red, Shock Blue, Electric Volt, Deep Pink, Velocity
+  Green, Astral Purple, Stellar Shift, Mineral Camo, Arctic Camo, Elite Series 2, Elite Core White, Red and
+  Blue), named as CryptoPad names them (`colourName()`). The ones after CryptoPad's own are drawn by
+  `scripts/padcolours/make.py` from CryptoPad's blue PS4 and white Xbox pictures, a part of the drawing at a
+  time (the shell, the wells, the d-pad, the rings, the grips), into the app's and the page's folders and,
+  with `--cryptopad <its checkout>`, into CryptoPad's; an older app that gets one of them from a player
+  draws that controller in the nearest of the player's PS5 colour instead. Until a PS4 or Xbox colour is picked, that controller follows
   your PS5 colour by the nearest of its own (its card says **In use · nearest**, its note "Until you pick
   one, it is the one nearest to your PS5 colour: now …"); **Follow my PS5 colour instead** goes back to
   that. Picking one makes your look a free colour with the PS5 colour chosen last. Kept as
   `skins/colour_ds4`, `skins/colour_xb` (`""`: follow), and on the page `psrpt.skins.colourDs4`/`Xb`.
-- **The free colours on the PS4 and the Xbox controller** while they follow: CryptoPad's pictures of those (five PS4 and
-  four Xbox colours) in the nearest colour, by one table (`web/js/padshapes.js`, the app's
-  `gui/src/qml/controls/padshapes.js`, the OBS overlay's `overlay.js`; `test/web/padshapes.test.mjs` holds
-  them together): White, 30th Anniversary, Chroma Pearl and Sterling Silver the white ones; Black and Gray
-  Camouflage the black ones; Cobalt Blue, Starlight Blue and Chroma Teal the blue ones; Cosmic and Volcanic
-  Red the red PS4 and the black Xbox controller; Galactic Purple and Nova Pink the Dracula ones; Chroma
-  Indigo the blue PS4 and the Dracula Xbox controller. Without a colour: the plain controller (the white
+- **The free colours on the PS4 and the Xbox controller** while they follow: their pictures in the nearest
+  colour, by one table (`web/js/padshapes.js`, the app's `gui/src/qml/controls/padshapes.js`, the OBS
+  overlay's `overlay.js`; `test/web/padshapes.test.mjs` holds them together): White and Chroma Pearl the
+  white ones; 30th Anniversary and Sterling Silver the silver PS4 and the white Xbox controller; Black the
+  black ones; Gray Camouflage the Steel Black PS4 and the Mineral Camo Xbox controller; Cobalt Blue the blue
+  PS4 and the Shock Blue Xbox controller; Starlight Blue the Crystal PS4 and the blue Xbox controller;
+  Chroma Teal the blue ones; Cosmic and Volcanic Red the red PS4 and the Pulse Red Xbox controller; Galactic
+  Purple and Chroma Indigo the Electric Purple PS4 and the Astral Purple Xbox controller; Nova Pink the Rose
+  Gold PS4 and the Deep Pink Xbox controller (until 0.9.9 the PS4 and Xbox controllers had fewer colours,
+  and some of these were drawn black, white or Dracula). Without a colour: the plain controller (the white
   PS5, the black PS4 and Xbox), as the OBS overlay has always drawn it.
 
 ## Having them
@@ -66,8 +76,9 @@ in a session).
   cards say **With its skin 5 €**), or **Any 4 skins of your choice** (9 €), **skins to choose**: the
   code holds a number of skins, picked one by one, any time, in the app. Each pick asks first: it can't
   be changed, and it is the code's for good, on all its computers.
-- Codes are redeemed under **Settings → Supporter → Bought on Ko-fi**, on up to three computers, as for
-  the looks; **Lost your code?** and **Remove this computer from my purchases** are there too. The page
+- Codes are redeemed under **Settings → Supporter → Bought on Ko-fi**, on up to six installations, as for
+  the looks: the same code also works in [CryptoPad](https://github.com/Crypto90/CryptoPad), the project's
+  controller overlay for OBS, and each app on each computer takes one place; **Lost your code?** and **Remove this computer from my purchases** are there too. The page
   for web browsers redeems none (until 2026-11-27 it could; what it kept of it is cleared).
 - A skin made for a look is never out before its look: the server hands nothing of it out (list, file,
   codes, choosing) until the look's day in its `looks.json`.

@@ -225,6 +225,46 @@ void QmlSettings::setCoplayCardTarget(const QVariantMap &target)
     emit coplayChanged();
 }
 
+int QmlSettings::gameComputerCodec() const
+{
+    return settings->GetGameComputerCodec();
+}
+
+void QmlSettings::setGameComputerCodec(int codec)
+{
+    codec = std::clamp(codec, 0, 3);
+    if (codec == settings->GetGameComputerCodec())
+        return;
+    settings->SetGameComputerCodec(codec);
+    emit coplayChanged();
+}
+
+bool QmlSettings::gameComputerHdr() const
+{
+    return settings->GetGameComputerHdr();
+}
+
+void QmlSettings::setGameComputerHdr(bool on)
+{
+    if (on == settings->GetGameComputerHdr())
+        return;
+    settings->SetGameComputerHdr(on);
+    emit coplayChanged();
+}
+
+bool QmlSettings::gameComputerMatchScreen() const
+{
+    return settings->GetGameComputerMatchScreen();
+}
+
+void QmlSettings::setGameComputerMatchScreen(bool on)
+{
+    if (on == settings->GetGameComputerMatchScreen())
+        return;
+    settings->SetGameComputerMatchScreen(on);
+    emit coplayChanged();
+}
+
 int QmlSettings::coplayPcHeight() const
 {
     return settings->GetCoPlayPcHeight();
@@ -236,6 +276,48 @@ void QmlSettings::setCoplayPcHeight(int height)
         return;
     settings->SetCoPlayPcHeight(height);
     emit coplayChanged();
+}
+
+int QmlSettings::gameComputerHeight() const
+{
+    return settings->GetGameComputerHeight();
+}
+
+void QmlSettings::setGameComputerHeight(int height)
+{
+    if (height == settings->GetGameComputerHeight())
+        return;
+    settings->SetGameComputerHeight(height);
+    emit gameComputerQualityChanged();
+}
+
+int QmlSettings::gameComputerFps() const
+{
+    return settings->GetGameComputerFps();
+}
+
+void QmlSettings::setGameComputerFps(int fps)
+{
+    fps = fps >= 120 ? 120 : fps >= 60 ? 60 : 30;
+    if (fps == settings->GetGameComputerFps())
+        return;
+    settings->SetGameComputerFps(fps);
+    emit gameComputerQualityChanged();
+}
+
+int QmlSettings::gameComputerBitrate() const
+{
+    return settings->GetGameComputerBitrate();
+}
+
+void QmlSettings::setGameComputerBitrate(int kbps)
+{
+    // 0 Auto, else 2 to 100 Mbit/s
+    kbps = kbps <= 0 ? 0 : std::clamp(kbps, 2000, 100000);
+    if (kbps == settings->GetGameComputerBitrate())
+        return;
+    settings->SetGameComputerBitrate(kbps);
+    emit gameComputerQualityChanged();
 }
 
 int QmlSettings::coplayPcBitrate() const

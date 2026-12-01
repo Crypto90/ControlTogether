@@ -8,7 +8,13 @@
 // Xbox app all take. On Windows through the ViGEmBus driver (BSD-3-Clause, by Nefarius
 // Software Solutions), whose signed setup comes with the app; on Linux through the kernel's
 // uinput; macOS has none for apps (friends watch there).
+//
+// A game computer (docs/game-computer.md) plugs in what each player holds where it can (from
+// 1.0.0, SetKinds()): a DualSense on Linux through the kernel's uhid (hid-playstation takes it as
+// the real one: motion, touchpad, adaptive triggers, light bar), a DualShock 4 on Windows through
+// ViGEmBus (motion, touchpad, light bar); the reports are coplay/gamecomputer_pads.h's.
 
+#include <coplay/gamecomputer.h>
 #include <coplay/protocol.h>
 
 #include <QString>
@@ -35,6 +41,18 @@ class VirtualPads
 		static QString DriverSetup();
 		/** Linux: the command that lets this app add controllers (a udev rule); empty elsewhere. */
 		static QString FixCommand();
+		/**
+		 * Whether this build can plug in PlayStation controllers on this system at all: Linux (a
+		 * DualSense, uhid) and Windows (a DualShock 4, ViGEmBus).
+		 */
+		static bool PlayStationBuilt();
+		/**
+		 * Why a DualSense cannot be plugged in now though Xbox controllers can (Linux: /dev/uhid not
+		 * open to this user; SetUp() allows it with the same rule); empty if it can, or elsewhere.
+		 */
+		static QString PlayStationProblem();
+		/** The kind this system plugs in for a player who holds `wanted` (coplay::GcPadKind), if it can. */
+		static uint8_t NearestKind(uint8_t wanted);
 
 		/** How SetUp() went. */
 		enum class SetUpResult
@@ -88,11 +106,28 @@ class VirtualPads
 		 */
 		void SetCount(int count);
 		int Count() const;
-		/** What controller `index` presses now. */
+		/**
+		 * Makes sure there are as many controllers as `kinds` has (a coplay::GcPadKind each), in this
+		 * order: a player whose kind changes is unplugged and plugged in again as that kind. Where
+		 * this system has no such controller it plugs in the nearest it has (NearestKind()), and an
+		 * Xbox 360 controller where that fails (Kind() says what is plugged in).
+		 */
+		void SetKinds(const std::vector<uint8_t> &kinds);
+		/** What is plugged in for controller `index` (a coplay::GcPadKind). */
+		uint8_t Kind(int index) const;
+		/** Why the last PlayStation controller asked for became an Xbox 360 controller; empty if none did. */
+		QString KindProblem() const;
+		/** What controller `index` presses now (motion and touch on a DualSense or DualShock 4). */
 		void Set(int index, const coplay::PadState &state);
 
 		/** The game makes a controller rumble (0..255 each); on the driver's thread. */
 		std::function<void(int index, uint8_t left, uint8_t right)> on_rumble;
+		/**
+		 * A DualSense or DualShock 4 was plugged in, or the game set its triggers, light bar or
+		 * player lights: everything set so far, with its kind. On the driver's thread (or the one
+		 * that plugs it in).
+		 */
+		std::function<void(int index, const coplay::GcPadFeedback &feedback)> on_feedback;
 
 	private:
 		struct Private;

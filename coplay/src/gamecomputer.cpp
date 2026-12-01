@@ -590,6 +590,8 @@ void WriteGcHello(ByteWriter &w, const GcHello &h)
 	w.U32(h.kbps);
 	w.U8(h.pads);
 	w.U8(h.take_over ? 1 : 0);
+	// Last: game computers before 1.0.0 do not read it
+	w.U32(h.features);
 }
 
 bool ReadGcHello(ByteReader &r, GcHello &h)
@@ -606,6 +608,8 @@ bool ReadGcHello(ByteReader &r, GcHello &h)
 	h.kbps = r.U32();
 	h.pads = std::min<uint8_t>(r.U8(), kGameComputerMaxPads);
 	h.take_over = (r.U8() & 1) != 0;
+	// Apps before 1.0.0 do not send it
+	h.features = r.ok() && r.remaining() >= 4 ? r.U32() : 0;
 	return r.ok();
 }
 
@@ -629,6 +633,7 @@ void WriteGcStatus(ByteWriter &w, const GcStatus &s)
 	w.U8(s.switching);
 	w.U8(s.mode);
 	w.U8(s.steam_menu ? 1 : 0);
+	w.U32(s.features);
 }
 
 bool ReadGcStatus(ByteReader &r, GcStatus &s)
@@ -650,8 +655,99 @@ bool ReadGcStatus(ByteReader &r, GcStatus &s)
 	// Game computers before it do not send it
 	s.switching = r.ok() && r.remaining() > 0 ? r.U8() : 0;
 	s.mode = r.ok() && r.remaining() > 0 ? r.U8() : 0;
-	s.steam_menu = r.ok() && r.remaining() > 0 ? (r.U8() & 1) : 0;
+	// It came with remote desktop (0.9.8): whoever sends it takes Desktop packets
+	s.takes_desktop = r.ok() && r.remaining() > 0;
+	s.steam_menu = s.takes_desktop ? (r.U8() & 1) : 0;
+	s.features = r.ok() && r.remaining() >= 4 ? r.U32() : 0;
 	return r.ok();
+}
+
+void WriteGcPadFeedback(ByteWriter &w, uint8_t pad, const GcPadFeedback &f)
+{
+	w.U8(pad);
+	w.U8(f.kind);
+	w.U8(f.set);
+	w.Bytes(f.light_bar.data(), f.light_bar.size());
+	w.U8(f.player_lights);
+	w.U8(f.trigger_left_mode);
+	w.Bytes(f.trigger_left.data(), f.trigger_left.size());
+	w.U8(f.trigger_right_mode);
+	w.Bytes(f.trigger_right.data(), f.trigger_right.size());
+}
+
+bool ReadGcPadFeedback(ByteReader &r, uint8_t &pad, GcPadFeedback &f)
+{
+	f = GcPadFeedback();
+	pad = r.U8();
+	f.kind = r.U8();
+	f.set = r.U8();
+	r.Bytes(f.light_bar.data(), f.light_bar.size());
+	f.player_lights = r.U8();
+	f.trigger_left_mode = r.U8();
+	r.Bytes(f.trigger_left.data(), f.trigger_left.size());
+	f.trigger_right_mode = r.U8();
+	r.Bytes(f.trigger_right.data(), f.trigger_right.size());
+	// A kind this app does not know yet counts as the Xbox controller it can always handle
+	if(f.kind > kGcPadDualShock4)
+		f.kind = kGcPadXbox360;
+	return r.ok() && pad < kGameComputerMaxPads;
+}
+
+void WriteGcHdrMeta(ByteWriter &w, const GcHdrMeta &m)
+{
+	for(size_t i = 0; i < 3; i++)
+	{
+		w.U16(m.primary_x[i]);
+		w.U16(m.primary_y[i]);
+	}
+	w.U16(m.white_x);
+	w.U16(m.white_y);
+	w.U32(m.max_luminance);
+	w.U32(m.min_luminance);
+	w.U16(m.max_cll);
+	w.U16(m.max_fall);
+}
+
+bool ReadGcHdrMeta(ByteReader &r, GcHdrMeta &m)
+{
+	for(size_t i = 0; i < 3; i++)
+	{
+		m.primary_x[i] = r.U16();
+		m.primary_y[i] = r.U16();
+	}
+	m.white_x = r.U16();
+	m.white_y = r.U16();
+	m.max_luminance = r.U32();
+	m.min_luminance = r.U32();
+	m.max_cll = r.U16();
+	m.max_fall = r.U16();
+	return r.ok();
+}
+
+VideoCodec ChooseGcCodec(uint32_t app, uint32_t own, bool hdr_picture)
+{
+	const uint32_t both = app & own;
+	const bool hdr = hdr_picture && (both & kGcFeatureHdr);
+	if(both & kGcFeatureHevc)
+		return hdr ? VideoCodec::H265Hdr : VideoCodec::H265;
+	if(both & kGcFeatureAv1)
+		return hdr ? VideoCodec::Av1Hdr : VideoCodec::Av1;
+	return VideoCodec::H264;
+}
+
+void GcAskPadsOnly(GcHello &hello)
+{
+	hello.features |= kGcFeaturePadsOnly;
+	// A game computer before 1.0.0 starts its picture all the same: the smallest, of its whole screen
+	hello.target = GameComputerTarget();
+	hello.height = kGcSmallestHeight;
+	hello.fps = kGcSmallestFps;
+	hello.kbps = kGcSmallestKbps;
+}
+
+bool GcPadsOnly(const GcHello &hello, uint32_t gc_features)
+{
+	return (hello.features & gc_features & kGcFeaturePadsOnly) != 0;
 }
 
 void WriteGcWelcome(ByteWriter &w, const GcWelcome &p)
@@ -680,8 +776,9 @@ bool ReadGcWelcome(ByteReader &r, GcWelcome &p)
 	r.Bytes(p.app_nonce.data(), p.app_nonce.size());
 	r.Bytes(p.gc_nonce.data(), p.gc_nonce.size());
 	p.conn_id = r.U32();
+	// Game computers before 1.0.0 always say 0; something unknown is not decoded as something else
 	const uint8_t codec = r.U8();
-	p.codec = codec == 1 ? VideoCodec::H265 : VideoCodec::H264;
+	p.codec = codec <= static_cast<uint8_t>(VideoCodec::Av1Hdr) ? static_cast<VideoCodec>(codec) : VideoCodec::H264;
 	p.audio.valid = r.U8() != 0;
 	p.audio.channels = r.U8();
 	p.audio.bits = r.U8();

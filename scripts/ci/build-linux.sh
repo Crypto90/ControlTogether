@@ -40,6 +40,14 @@ if command -v apt-get >/dev/null; then
 		|| echo "note: libpipewire-0.3-dev is not available, sharing a game on this computer will be off"
 fi
 
+# KDE Plasma's own screen sharing (controltogether-capture, gui/include/pckwin.h): libwayland-client's
+# headers and wayland-scanner; the library itself is the system's
+if command -v apt-get >/dev/null && ! command -v wayland-scanner >/dev/null; then
+	DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends libwayland-dev >/dev/null 2>&1 \
+		|| { apt-get update -qq >/dev/null 2>&1 && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends libwayland-dev >/dev/null 2>&1; } \
+		|| echo "note: libwayland-dev is not available, KDE Plasma's desktop will ask on its screen what to share"
+fi
+
 # No FUSE in a CI container: let linuxdeploy and its plugins unpack themselves instead
 export APPIMAGE_EXTRACT_AND_RUN=1
 # build-appimage.sh expects this file name whatever the desktop file calls the app
@@ -74,6 +82,18 @@ echo "== Look pack tests"
 build_appimage/gui/scenepacks-test
 echo "== What a game computer keeps"
 build_appimage/gui/hoststore-test
+echo "== A game computer's screen matched to the picture (the parts that change no screen)"
+build_appimage/gui/hostdisplay-test
+echo "== KDE Plasma's own screen sharing (what it lists, the desktop file)"
+build_appimage/gui/pckwin-test
+echo "== Control the game computer by its mode"
+build_appimage/gui/gcdesktop-test
+echo "== The mouse pointer drawn into a shared picture"
+build_appimage/gui/pccursor-test
+echo "== HEVC and AV1 on the graphics card (the key frames it tries)"
+build_appimage/gui/gcdecodeprobe-test
+echo "== The stream statistics' compact line"
+build_appimage/gui/streamstats-test
 echo "== Opening the ports on the router (the parts without a router)"
 build_appimage/gui/coplayupnp-test
 echo "== Room codes"

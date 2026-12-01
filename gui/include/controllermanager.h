@@ -146,6 +146,8 @@ class Controller : public QObject
 		void EnableAnalogStickMapping(bool enabled);
 		void ChangeLEDColor(const uint8_t *led_color);
 		void ChangePlayerIndex(const uint8_t player_index);
+		/** A DualSense's five player lights as a game sets them (bit 0 the leftmost); others: nothing. */
+		void SetPlayerLights(uint8_t lights);
 		bool IsDualSense();
 		bool IsHandheld();
 		bool IsSteamVirtual();

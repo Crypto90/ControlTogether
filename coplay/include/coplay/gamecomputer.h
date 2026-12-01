@@ -7,7 +7,8 @@
  * A game computer (docs/game-computer.md): a computer that runs controltogether-host, the app's "This
  * computer" game source without the app, and lets a paired app play on it as on a console.
  * The app takes its picture and sound, passes them on to its guests like a console's, and
- * sends every player's controller back (player 1 the app's own, 2 to 4 its guests).
+ * sends every player's controller back (player 1 the app's own, 2 to 4 its guests or, from
+ * 1.0.0, more controllers at the app's side), with the kind each player holds (GcPadKind).
  *
  * Everything goes over one UDP port (kGameComputerPort) of the game computer.
  *
@@ -118,6 +119,11 @@ enum class GcPacket : uint8_t
 	UpdateReply = 0x97,
 
 	// app -> gc, in a session
+	/**
+	 * u32 sequence, u8 count, the players' PadStates (motion and touch with them), the app's own
+	 * first. From 1.0.0, to a game computer with kGcFeaturePadPlayStation: then u8 count and a
+	 * GcPadKind for each player (older game computers read up to the PadStates).
+	 */
 	Pads = 0xA0,
 	Nack = 0xA1,
 	KeyframeRequest = 0xA2,
@@ -131,6 +137,32 @@ enum class GcPacket : uint8_t
 	 * wheel's running totals. Older game computers ignore it.
 	 */
 	Desktop = 0xA6,
+	/*
+	 * Kept for what comes next (1.0.0, docs/game-computer.md "What each side can do"); each is
+	 * sent only to a game computer whose GcStatus::features has its bit, older ones ignore it.
+	 */
+	/** The bit rate from now on, as the app's loss and delay ask (kGcFeatureRate). */
+	Rate = 0xA7,
+	/**
+	 * Sleep, restart or shut down (kGcFeaturePower), the host's own app only: u32 request, u8
+	 * GcPowerAction (sent three times, done once). The game computer answers with the same type:
+	 * u32 request, u8 action, u8 1 when it does it (it then ends the session, GcByeReason::Power)
+	 * or 0 when it cannot, Str16 why.
+	 */
+	Power = 0xA8,
+	/**
+	 * Start Steam's Big Picture or a game, or list Steam's games (kGcFeatureLaunch): u32 request,
+	 * u8 GcLaunchOp, u32 Steam app id (kGcLaunchGame). Answered with the same type: u32 request,
+	 * u8 op, u8 1 done or 0 not, Str16 why; for kGcLaunchList then u16 games in all, u16 the first
+	 * one here, u8 how many here, and each a u32 app id and Str8 name (the list in pieces).
+	 */
+	Launch = 0xA9,
+	/**
+	 * The host's microphone into a microphone of the game computer's that its games and voice
+	 * chats can choose (kGcFeatureMic): u32 sequence, then one Opus frame, 48 kHz, one channel,
+	 * 20 ms (as the voice chat makes them). Quiet stretches are left out: none comes then.
+	 */
+	Mic = 0xAA,
 
 	// gc -> app, in a session
 	Video = 0xB0,
@@ -138,6 +170,67 @@ enum class GcPacket : uint8_t
 	Status = 0xB2,
 	Pong = 0xB3,
 	GcBye = 0xB4,
+	/** Kept for what comes next, sent only to an app whose GcHello::features has the bit: */
+	/** Parity of the picture's fragments, to rebuild a lost one without asking (kGcFeatureParity). */
+	Parity = 0xB5,
+	/**
+	 * Adaptive triggers, the light bar and the player lights a game sets on a DualSense or DualShock 4
+	 * plugged in there, and which kind each player has there (kGcFeaturePadFeedback): u32 sequence,
+	 * u8 count, then WriteGcPadFeedback() for each. When something changes, and every second.
+	 */
+	PadFeedback = 0xB6,
+	/** HDR10's mastering and light levels (GcHdrMeta), before each key frame in HDR (kGcFeatureHdr). */
+	HdrMeta = 0xB7,
+	/** What the encoder and the sender see (bit rate, frames sent, lost), now and then (kGcFeatureStats). */
+	Stats = 0xB8,
+};
+
+/**
+ * What each side can do (from 1.0.0): the app says it in GcHello::features, the game computer in
+ * GcStatus::features. A feature is used only when both have its bit; older ones send none (0).
+ */
+enum GcFeature : uint32_t
+{
+	/** The app comes back after a drop with a Hello that takes over its own session (take_over). */
+	kGcFeatureResume = 1u << 0,
+	kGcFeatureParity = 1u << 1,
+	kGcFeatureRate = 1u << 2,
+	kGcFeatureStats = 1u << 3,
+	/** Plugs in a DualSense (Linux: uhid) or a DualShock 4 (Windows: ViGEm) instead of an Xbox 360 pad. */
+	kGcFeaturePadPlayStation = 1u << 4,
+	/** Takes the pads' motion (gyro) and touchpad. */
+	kGcFeaturePadMotion = 1u << 5,
+	kGcFeaturePadFeedback = 1u << 6,
+	kGcFeaturePower = 1u << 7,
+	kGcFeatureLaunch = 1u << 8,
+	/**
+	 * The picture in HEVC, or AV1: the app can decode it (and wants it), the game computer has an
+	 * encoder for it on its graphics card. It chooses (ChooseGcCodec()) and says so in GcWelcome::codec.
+	 */
+	kGcFeatureHevc = 1u << 9,
+	kGcFeatureAv1 = 1u << 10,
+	/** HDR10 in HEVC or AV1: the app shows it (and wants it), the game computer captures and encodes it. */
+	kGcFeatureHdr = 1u << 11,
+	/** The app sends its microphone (GcPacket::Mic), the game computer has a microphone to play it into. */
+	kGcFeatureMic = 1u << 12,
+	/**
+	 * Sets its screen to the picture size and frame rate the app asks (and back after): the app
+	 * asks for it in its Hello, the game computer says it can in its status.
+	 */
+	kGcFeatureDisplayMatch = 1u << 13,
+	/** The host's own mouse and keyboard over the picture (GcPacket::Desktop from the host, too). */
+	kGcFeatureHostDesktop = 1u << 14,
+	/**
+	 * The controllers only, no picture and no sound (controltogether-pad, an app whose host plays on
+	 * the TV with no friends to pass the picture on to): the app asks for it in its Hello, together
+	 * with the smallest picture (GcAskPadsOnly()) for a game computer without the bit, which starts
+	 * its picture as before and the app throws it away. A game computer that says it in its status
+	 * starts no capture, no encoder and no sound, never asks the system's screen sharing and leaves
+	 * its screen as it is (no kGcFeatureDisplayMatch); its Welcome says a picture of 0 x 0 and none
+	 * follows. The controllers, the status every second with the motors, PadFeedback, Power, Launch,
+	 * Ping and coming back after a drop work as in every session (GcPadsOnly()).
+	 */
+	kGcFeaturePadsOnly = 1u << 15,
 };
 
 enum class GcRejectReason : uint8_t
@@ -182,7 +275,95 @@ enum class GcByeReason : uint8_t
 	Unpaired = 3,
 	/** Another app took over. */
 	TakenOver = 4,
+	/**
+	 * From 1.0.0: the app asked it to sleep, restart or shut down (GcPacket::Power), and it does
+	 * now; the text says which. Older apps show the text.
+	 */
+	Power = 5,
 };
+
+/**
+ * The controller a game computer plugs in for a player (from 1.0.0, kGcFeaturePadPlayStation): the
+ * app says which each player holds after the Pads (a byte each), the game computer plugs in the
+ * same kind where it can (a DualSense on Linux through uhid, a DualShock 4 on Windows through
+ * ViGEmBus), else an Xbox 360 controller as before. What it did plug in, it says in PadFeedback.
+ */
+enum GcPadKind : uint8_t
+{
+	kGcPadXbox360 = 0,
+	kGcPadDualSense = 1,
+	kGcPadDualShock4 = 2,
+};
+
+/** Which parts of a GcPadFeedback the game has set. */
+enum GcPadFeedbackPart : uint8_t
+{
+	kGcFeedbackLightBar = 1 << 0,
+	kGcFeedbackPlayerLights = 1 << 1,
+	kGcFeedbackTriggers = 1 << 2,
+};
+
+/**
+ * What the game sets on a DualSense or DualShock 4 the game computer plugged in for a player, for
+ * the player's own controller (GcPacket::PadFeedback, kGcFeaturePadFeedback). The motors stay in
+ * GcStatus' rumble, as for every controller; this is the rest.
+ */
+struct GcPadFeedback
+{
+	/** What is plugged in for this player there (GcPadKind): it may not be what the app asked for. */
+	uint8_t kind = kGcPadXbox360;
+	/** What the game has set (GcPadFeedbackPart bits); what it never set, the controller keeps its own. */
+	uint8_t set = 0;
+	std::array<uint8_t, 3> light_bar{};
+	/** The DualSense's five player lights, bit 0 the leftmost. */
+	uint8_t player_lights = 0;
+	/** The adaptive triggers as a DualSense's output report has them: the mode, then ten parameters. */
+	uint8_t trigger_left_mode = 0;
+	std::array<uint8_t, 10> trigger_left{};
+	uint8_t trigger_right_mode = 0;
+	std::array<uint8_t, 10> trigger_right{};
+
+	bool operator==(const GcPadFeedback &o) const
+	{
+		return kind == o.kind && set == o.set && light_bar == o.light_bar && player_lights == o.player_lights
+			&& trigger_left_mode == o.trigger_left_mode && trigger_left == o.trigger_left
+			&& trigger_right_mode == o.trigger_right_mode && trigger_right == o.trigger_right;
+	}
+	bool operator!=(const GcPadFeedback &o) const { return !(*this == o); }
+};
+
+/** One player's feedback in a PadFeedback packet: its index (0 is player 1), then the feedback. */
+void WriteGcPadFeedback(ByteWriter &w, uint8_t pad, const GcPadFeedback &f);
+bool ReadGcPadFeedback(ByteReader &r, uint8_t &pad, GcPadFeedback &f);
+
+/** What GcPacket::Power asks for (kGcFeaturePower). */
+enum GcPowerAction : uint8_t
+{
+	kGcPowerSleep = 1,
+	kGcPowerRestart = 2,
+	kGcPowerShutDown = 3,
+};
+
+/** What GcPacket::Launch asks for (kGcFeatureLaunch). */
+enum GcLaunchOp : uint8_t
+{
+	/** Steam's installed games, for the app to show. */
+	kGcLaunchList = 1,
+	/** Steam's Big Picture (in Game Mode: Steam's library). */
+	kGcLaunchBigPicture = 2,
+	/** A Steam game by its app id (steam://rungameid/<id>). */
+	kGcLaunchGame = 3,
+};
+
+/** A game Steam has installed on the game computer. */
+struct GcGame
+{
+	uint32_t appid = 0;
+	std::string name;
+};
+
+/** The most games one list says; the rest are left out (Steam's own tools are left out before). */
+constexpr size_t kGcMaxGames = 2000;
 
 /** What a game computer says about itself when it is looked for. */
 struct GameComputerInfo
@@ -333,6 +514,8 @@ struct GcHello
 	uint8_t pads = 1;
 	/** Take over from another app that plays on it now. */
 	bool take_over = false;
+	/** From 1.0.0: what this app can do (GcFeature bits). Last: game computers before it do not read it. */
+	uint32_t features = 0;
 };
 
 void WriteGcHello(ByteWriter &w, const GcHello &h);
@@ -378,6 +561,17 @@ struct GcStatus
 	 * do not send it.
 	 */
 	uint8_t steam_menu = 0;
+	/**
+	 * Read, never sent: the game computer takes remote desktop (GcPacket::Desktop), which came
+	 * with steam_menu in 0.9.8. Its status carries that byte; older ones neither (they ignore
+	 * Desktop packets). Apps say so instead of sending into nothing.
+	 */
+	bool takes_desktop = false;
+	/**
+	 * From 1.0.0: what this game computer can do (GcFeature bits). Last: apps before it do not
+	 * read it, game computers before it do not send it (0).
+	 */
+	uint32_t features = 0;
 };
 
 /** What GcStatus::mode says, and what GcPacket::ModeSwitch asks for. */
@@ -404,16 +598,86 @@ enum GcSwitching : uint8_t
 	kGcSwitchingWaitsForChoice = 3,
 	/** Switching, the mode it goes to not known yet. */
 	kGcSwitchingModes = 4,
+	/**
+	 * Never sent by a game computer (1.0.0): the app's own while it comes back after a drop
+	 * (kGcFeatureResume), told to its guests in the room's StreamInfo::gc_switching. Guests before it
+	 * show their screen for switching modes meanwhile.
+	 */
+	kGcSwitchingReconnecting = 5,
 };
 
 void WriteGcStatus(ByteWriter &w, const GcStatus &s);
 bool ReadGcStatus(ByteReader &r, GcStatus &s);
+
+/**
+ * HDR10's static metadata (SMPTE ST 2086 and the content light levels), as HEVC's SEI and
+ * DXGI_HDR_METADATA_HDR10 have it. On the wire (GcPacket::HdrMeta) in this order: u16 x and y of
+ * red, green, blue and the white point (0.00002 each), u32 the mastering display's most and
+ * least light (0.0001 cd/m² each), u16 MaxCLL and MaxFALL (cd/m², 0: not known); 28 bytes.
+ */
+struct GcHdrMeta
+{
+	/** Red, green, blue. */
+	std::array<uint16_t, 3> primary_x{};
+	std::array<uint16_t, 3> primary_y{};
+	uint16_t white_x = 0;
+	uint16_t white_y = 0;
+	uint32_t max_luminance = 0;
+	uint32_t min_luminance = 0;
+	uint16_t max_cll = 0;
+	uint16_t max_fall = 0;
+
+	bool operator==(const GcHdrMeta &o) const
+	{
+		return primary_x == o.primary_x && primary_y == o.primary_y && white_x == o.white_x && white_y == o.white_y
+			&& max_luminance == o.max_luminance && min_luminance == o.min_luminance && max_cll == o.max_cll
+			&& max_fall == o.max_fall;
+	}
+	bool operator!=(const GcHdrMeta &o) const { return !(*this == o); }
+};
+
+void WriteGcHdrMeta(ByteWriter &w, const GcHdrMeta &m);
+bool ReadGcHdrMeta(ByteReader &r, GcHdrMeta &m);
+
+/**
+ * The picture's codec a game computer chooses: `app` is what the app can decode and wants
+ * (GcHello::features), `own` what the game computer's encoders can do (kGcFeatureHevc,
+ * kGcFeatureAv1, kGcFeatureHdr), `hdr_picture` whether its screen gives HDR now. HEVC before
+ * AV1 (decoded on the graphics card nearly everywhere), H.264 where they share neither; HDR
+ * only where both can and the screen is in HDR.
+ */
+VideoCodec ChooseGcCodec(uint32_t app, uint32_t own, bool hdr_picture);
+
+/**
+ * The smallest picture a game computer makes (its capture takes 360 lines at the least, 15 frames
+ * a second is the least the app asks for, 1 Mbit/s): what an app that wants the controllers only
+ * asks of a game computer that does not know kGcFeaturePadsOnly.
+ */
+constexpr uint16_t kGcSmallestHeight = 360;
+constexpr uint8_t kGcSmallestFps = 15;
+constexpr uint32_t kGcSmallestKbps = 1000;
+
+/**
+ * A Hello for the controllers only (kGcFeaturePadsOnly): the bit, and the smallest picture
+ * (its whole screen) for a game computer without it.
+ */
+void GcAskPadsOnly(GcHello &hello);
+/**
+ * Whether a session is the controllers only: the app's Hello asks for it and the game computer
+ * can (`gc_features`, what its status says). Then it starts no picture and no sound.
+ */
+bool GcPadsOnly(const GcHello &hello, uint32_t gc_features);
 
 struct GcWelcome
 {
 	HandshakeNonce app_nonce{};
 	HandshakeNonce gc_nonce{};
 	uint32_t conn_id = 0;
+	/**
+	 * The picture's codec (from 1.0.0, ChooseGcCodec()): H.264, H.265, H.265 HDR, AV1 or AV1 HDR,
+	 * a byte of VideoCodec's values. Apps before it read 1 as H.265 and anything else as H.264;
+	 * they never get anything but H.264, since they say no kGcFeatureHevc or kGcFeatureAv1.
+	 */
 	VideoCodec codec = VideoCodec::H264;
 	AudioHeader audio;
 	GcStatus status;
@@ -425,6 +689,167 @@ struct GcWelcome
 
 void WriteGcWelcome(ByteWriter &w, const GcWelcome &p);
 bool ReadGcWelcome(ByteReader &r, GcWelcome &p);
+
+/** A game computer's bit rate in kbit/s: what GcRate may ask for, and the app's own settings for it. */
+constexpr uint32_t kGcMinKbps = 1000;
+constexpr uint32_t kGcMaxKbps = 100000;
+/** A bit rate an app asks for, within kGcMinKbps..kGcMaxKbps; 0 stays 0 (leave it as it is). */
+uint32_t ClampGcKbps(uint32_t kbps);
+
+/**
+ * How long a game computer keeps a session whose app went quiet, for it to come back with a Hello
+ * of its own (kGcFeatureResume): the controllers stay plugged in meanwhile. A little longer than
+ * the app tries (kGcReconnectMs), counted from when it notices.
+ */
+constexpr uint32_t kGcResumeGraceMs = 65000;
+/** How long the app tries to come back after a drop (kGcFeatureResume). */
+constexpr uint32_t kGcReconnectMs = 60000;
+
+/**
+ * GcPacket::Rate (app -> gc, from 1.0.0), about twice a second to a game computer with kGcFeatureRate
+ * or kGcFeatureParity: u32 the bit rate from now on (kbit/s, 0: leave the encoder as it is), u16 how
+ * much of the picture got lost on the way lately (per thousand, before anything was sent again or
+ * made from parity: FrameAssembler::LossPermille), u16 the round trip (ms). Later versions may add
+ * to the end. The kbit/s count only with kGcFeatureRate on both sides, the loss is for the parity.
+ */
+struct GcRate
+{
+	uint32_t kbps = 0;
+	uint16_t loss_permille = 0;
+	uint16_t rtt_ms = 0;
+};
+
+void WriteGcRate(ByteWriter &w, const GcRate &rate);
+bool ReadGcRate(ByteReader &r, GcRate &rate);
+
+/**
+ * GcPacket::Stats (gc -> app, from 1.0.0, kGcFeatureStats on both sides): what the encoder and the
+ * sender see, once a second with the status. u32 target_kbps, u32 sent_kbps, u16 fps, u32 encode_us,
+ * u32 frames, u32 resent, u8 parity_group; later versions may add to the end.
+ */
+struct GcStats
+{
+	/** The encoder's bit rate now (kbit/s). */
+	uint32_t target_kbps = 0;
+	/** What went out in the last second: the picture, its parity and what was sent again (kbit/s). */
+	uint32_t sent_kbps = 0;
+	/** Pictures sent in the last second. */
+	uint16_t fps = 0;
+	/** A picture's time in the encoder, on average lately (microseconds; 0: not known). */
+	uint32_t encode_us = 0;
+	/** Pictures sent since the session began. */
+	uint32_t frames = 0;
+	/** Fragments sent again since the session began. */
+	uint32_t resent = 0;
+	/** One parity packet for so many of a picture's fragments now; 0: none. */
+	uint8_t parity_group = 0;
+};
+
+void WriteGcStats(ByteWriter &w, const GcStats &stats);
+bool ReadGcStats(ByteReader &r, GcStats &stats);
+
+/**
+ * The bit rate the app asks its game computer for (kGcFeatureRate), from what it sees of the
+ * picture on the way, in the manner of WebRTC's congestion control: it goes down at once when too
+ * much gets lost before repairs, frames have to be given up, or the delay grows (a queue fills
+ * somewhere before anything is lost); it grows slowly once the link has been clean for a while,
+ * quickly far below where it went wrong last and carefully near it, and never past what the encoder
+ * actually sends by more than half (a still picture tells nothing about the link). Fixed (not
+ * adaptive): the chosen rate, only ever lowered by SetMaxKbps().
+ *
+ * Nothing here knows the time by itself: every call takes the app's clock, so that the tests can
+ * play minutes in an instant.
+ */
+class GcRateControl
+{
+	public:
+		struct Config
+		{
+			/** Adapts between min_kbps and max_kbps; else stays at max_kbps (the user's own rate). */
+			bool adaptive = false;
+			uint32_t min_kbps = 3000;
+			uint32_t max_kbps = 15000;
+			/** Where it starts (within min..max; 0: max). */
+			uint32_t start_kbps = 0;
+			/** How often it decides. */
+			uint32_t interval_ms = 500;
+			/** Lost on the way before repairs (per thousand): this much is too much, below clean_loss it may grow. */
+			uint16_t overuse_loss_permille = 60;
+			uint16_t clean_loss_permille = 20;
+			/** Delay (ms) beyond the lowest of the last delay_window_ms: this much is a queue filling up. */
+			uint32_t overuse_delay_ms = 40;
+			uint32_t clean_delay_ms = 15;
+			uint32_t delay_window_ms = 10000;
+			/** After it went down, it does not grow for this long, and goes down again at most this often. */
+			uint32_t hold_ms = 3000;
+			uint32_t down_interval_ms = 1000;
+			/** Down to this share (more when much is lost: 1 - loss / 2 at most). */
+			double decrease = 0.85;
+			/** Up by this share a second: far below where it went wrong last, and near it. */
+			double fast_increase = 0.08;
+			double slow_increase = 0.02;
+		};
+
+		/** What the app saw of the picture since the last Tick(). */
+		struct Sample
+		{
+			/** Lost on the way before repairs, per thousand (FrameAssembler::LossPermille). */
+			uint16_t loss_permille = 0;
+			/**
+			 * Whether loss_permille was measured anew since the last Tick(). A still picture sends too
+			 * little to measure it, and an old measurement says nothing about now: only a fresh one
+			 * lowers the rate (else a burst at the start kept it going down to the floor on a quiet
+			 * desktop, starting the encoder anew each time).
+			 */
+			bool loss_fresh = true;
+			/** What arrived (kbit/s). */
+			uint32_t received_kbps = 0;
+			/** Frames that had to be given up. */
+			uint32_t frames_dropped = 0;
+		};
+
+		GcRateControl();
+		explicit GcRateControl(const Config &config);
+
+		/**
+		 * A whole frame arrived at `arrival_ms` (the app's clock) that left the game computer at
+		 * `capture_ms` (its own, AssembledFrame::capture_ms): for the delay. Frames that had to be
+		 * repaired are left out (their delay is the repair's).
+		 */
+		void OnFrame(uint32_t capture_ms, uint64_t arrival_ms);
+		/** Call regularly; true when the rate changed (then send it). */
+		bool Tick(uint64_t now_ms, const Sample &sample);
+		/** At most this from now on (a relay, guests); 0: the configured max again. Lowered at once. */
+		void SetMaxKbps(uint32_t kbps);
+
+		uint32_t TargetKbps() const { return target_kbps; }
+		uint32_t MaxKbps() const;
+		/** The delay beyond the lowest lately (ms): a queue on the way. */
+		uint32_t QueueDelayMs() const { return queue_delay_ms; }
+		uint32_t Decreases() const { return decreases; }
+
+	private:
+		Config config;
+		uint32_t target_kbps = 0;
+		uint32_t cap_kbps = 0;
+		uint64_t last_tick_ms = 0;
+		bool ticked = false;
+		uint64_t hold_until_ms = 0;
+		uint64_t next_down_ms = 0;
+		/** Where it went wrong last (kbit/s), 0: never. */
+		uint32_t last_overuse_kbps = 0;
+		uint32_t decreases = 0;
+		// The delay: the lowest one-way difference of each second, and of the frames since the last tick
+		struct Lowest
+		{
+			uint64_t second = 0;
+			uint32_t diff = 0;
+		};
+		std::vector<Lowest> lowest;
+		bool tick_have = false;
+		uint32_t tick_lowest = 0;
+		uint32_t queue_delay_ms = 0;
+};
 
 /**
  * The datagram that carries a Hello or a TargetsAsk: type, version, the app's id in the clear,
@@ -474,16 +899,47 @@ struct GameComputerServerConfig
 	std::function<void(const GcPairedApp &app, const GcHello &hello)> on_session_request;
 	/** The players' controllers (one per plugged controller, the app's own first). */
 	std::function<void(const std::vector<PadState> &pads)> on_pads;
+	/**
+	 * Which controller each player holds (a GcPadKind each, players in order), when the app says it
+	 * first and whenever it changes; before on_pads with the same packet. Only for an app whose
+	 * Hello has kGcFeaturePadPlayStation. On the network thread.
+	 */
+	std::function<void(const std::vector<uint8_t> &kinds)> on_pad_kinds;
+	/**
+	 * The app asks it to sleep, restart or shut down (a GcPowerAction), once per request; answer with
+	 * AnswerPower(). Only for an app whose Hello has kGcFeaturePower; unset: it is never asked.
+	 * On the network thread.
+	 */
+	std::function<void(uint32_t request, uint8_t action)> on_power;
+	/**
+	 * The app asks for Steam's games or to start something (a GcLaunchOp; `appid` for a game), once
+	 * per request; answer with SendGames() or AnswerLaunch(). Only for an app whose Hello has
+	 * kGcFeatureLaunch. On the network thread.
+	 */
+	std::function<void(uint32_t request, uint8_t op, uint32_t appid)> on_launch;
 	/** A key frame, for the app to start decoding again. */
 	std::function<void()> on_keyframe_request;
 	/** The app asks to switch to Game Mode or Desktop Mode (a GcMode). On the network thread. */
 	std::function<void(uint8_t mode)> on_mode_switch;
+	/**
+	 * One Opus frame of the app's microphone (GcPacket::Mic), in order (late ones are left out);
+	 * only while the app's Hello and the status both have kGcFeatureMic. On the network thread.
+	 */
+	std::function<void(const uint8_t *data, size_t size)> on_mic;
 	/**
 	 * Remote desktop: the pointer to state.x/state.y over the shared picture, these buttons and
 	 * keys held, scrolled by wheel_y/wheel_x since the last; `gone`: let go of everything. On the
 	 * network thread.
 	 */
 	std::function<void(const KeyMouseState &state, int wheel_y, int wheel_x, bool gone)> on_desktop;
+	/**
+	 * The app asks for another bit rate (kGcFeatureRate), within kGcMinKbps..kGcMaxKbps: the encoder
+	 * takes it from now on. Only when it changed. With what the app lost of the picture lately (‰,
+	 * GcRate::loss_permille): a lower rate because of loss is wanted at once, one because of delay
+	 * or a higher one can wait (an encoder that starts anew for it costs a key frame). On the network
+	 * thread. Without it, the game computer does not say kGcFeatureRate.
+	 */
+	std::function<void(uint32_t kbps, uint16_t loss_permille)> on_rate;
 	/** The session ended (the app left, went quiet, or another took over). */
 	std::function<void(const std::string &why)> on_session_end;
 	/**
@@ -494,6 +950,18 @@ struct GameComputerServerConfig
 	std::function<void(const std::string &line)> on_log;
 	/** The app counts as gone after this long without a packet. */
 	uint32_t app_timeout_ms = 6000;
+	/**
+	 * An app that can come back (kGcFeatureResume on both sides) is waited for this long once it went
+	 * quiet: the session stays, the controllers stay plugged in (with nothing pressed), the picture
+	 * waits; its Hello with take_over and the same picture takes the session back.
+	 */
+	uint32_t resume_grace_ms = kGcResumeGraceMs;
+	/**
+	 * What this library does for it of the GcFeature bits (said in every GcStatus, together with
+	 * what the status itself says): coming back, parity, its stats, and the rate where on_rate is
+	 * set. The tests leave bits out to play an older game computer.
+	 */
+	uint32_t features = kGcFeatureResume | kGcFeatureParity | kGcFeatureRate | kGcFeatureStats;
 	/** Simulated loss of what it sends, for the tests. */
 	double simulated_loss = 0.0;
 };
@@ -516,10 +984,11 @@ class GameComputerServer
 		void SetWake(const std::vector<std::string> &wake);
 
 		/**
-		 * The session asked for (on_session_request) can start: this is what it gets. False if
-		 * nobody waits for it any more (the app gave up): then stop what was started for it.
+		 * The session asked for (on_session_request) can start: this is what it gets, the picture
+		 * in `codec` (ChooseGcCodec(): never one the app did not ask for). False if nobody waits
+		 * for it any more (the app gave up): then stop what was started for it.
 		 */
-		bool AcceptSession(const GcStatus &status, const AudioHeader &audio);
+		bool AcceptSession(const GcStatus &status, const AudioHeader &audio, VideoCodec codec = VideoCodec::H264);
 		void RejectSession(GcRejectReason reason, const std::string &text);
 		/** Ends the session, telling the app why. */
 		void EndSession(GcByeReason reason, const std::string &text);
@@ -527,12 +996,32 @@ class GameComputerServer
 		/** The app that plays now (empty if none). */
 		std::string SessionAppName() const;
 
-		/** One access unit, Annex B. From any thread. */
+		/**
+		 * One access unit, Annex B (AV1: its OBUs, a key frame with the sequence header in front).
+		 * Before each key frame of an HDR picture the HdrMeta goes out, where SetHdrMeta() gave one.
+		 * From any thread.
+		 */
 		void PushVideo(const uint8_t *data, size_t size);
+		/** HDR10's metadata of the picture from now on (null: none), for an app that asked for HDR. From any thread. */
+		void SetHdrMeta(const GcHdrMeta *meta);
 		/** One Opus frame. From any thread. */
 		void PushAudio(const uint8_t *data, size_t size);
 		/** What the game makes controller `pad` do (0..255). From any thread. */
 		void SetRumble(size_t pad, uint8_t left, uint8_t right);
+		/**
+		 * What is plugged in for player `pad` and what the game sets on it (PadFeedback): sent at
+		 * once when it changes, and every second, to an app with kGcFeaturePadFeedback. Pads not
+		 * set since the session started are not told. From any thread.
+		 */
+		void SetPadFeedback(size_t pad, const GcPadFeedback &feedback);
+		/** Player `pad` is unplugged: it is told no more. */
+		void ClearPadFeedback(size_t pad);
+		/** The answer to on_power: `doing` it now (then end the session, GcByeReason::Power), or why not. */
+		void AnswerPower(uint32_t request, uint8_t action, bool doing, const std::string &text);
+		/** The answer to on_launch for kGcLaunchBigPicture and kGcLaunchGame. */
+		void AnswerLaunch(uint32_t request, uint8_t op, bool ok, const std::string &text);
+		/** The answer to on_launch for kGcLaunchList: Steam's games, or why there are none (`problem`). */
+		void SendGames(uint32_t request, const std::vector<GcGame> &games, const std::string &problem);
 		/** The picture's size, the game, the controllers: sent to the app now and every second. */
 		void SetStatus(const GcStatus &status);
 		/**
@@ -542,6 +1031,11 @@ class GameComputerServer
 		void SetWaitingFor(uint8_t switching);
 		/** A paired app was removed: if it is the one playing, its session ends. */
 		void Unpaired(const GameComputerId &app);
+		/**
+		 * What the encoder does now, for the app's Stats (kGcFeatureStats): its bit rate (kbit/s) and a
+		 * picture's time in it (microseconds, 0: not known). From any thread.
+		 */
+		void SetEncoderStats(uint32_t target_kbps, uint32_t encode_us);
 
 		struct Stats
 		{
@@ -551,6 +1045,18 @@ class GameComputerServer
 			uint64_t audio_frames = 0;
 			uint64_t keyframe_requests = 0;
 			uint64_t pads_packets = 0;
+			/** Parity packets sent (kGcFeatureParity), and the group they are for now (0: none). */
+			uint64_t parity_packets = 0;
+			uint32_t parity_group = 0;
+			/** The bit rate the app asked for last (kGcFeatureRate; 0: none). */
+			uint32_t rate_kbps = 0;
+			/** Stats packets sent (kGcFeatureStats). */
+			uint64_t stats_packets = 0;
+			/** Times the app went quiet and the session waited for it, and times it came back. */
+			uint64_t suspended = 0;
+			uint64_t resumed = 0;
+			uint64_t hdr_meta_sent = 0;
+			uint64_t mic_frames = 0;
 		};
 		Stats GetStats() const;
 
@@ -662,6 +1168,20 @@ struct GameComputerClientConfig
 	uint32_t first_answer_timeout_ms = 4000;
 	uint32_t timeout_ms = 6000;
 	FrameAssembler::Config assembler;
+	/**
+	 * Coming back after a drop, where both sides can (kGcFeatureResume in hello.features and in the
+	 * game computer's status): after reconnect_after_ms without a packet it asks again with its Hello
+	 * (take_over, the same picture) every reconnect_interval_ms, for up to reconnect_ms; only then
+	 * the session ends (GcEnd::Timeout). With an older game computer timeout_ms ends it, as before.
+	 */
+	uint32_t reconnect_after_ms = 3000;
+	uint32_t reconnect_interval_ms = 1500;
+	uint32_t reconnect_ms = kGcReconnectMs;
+	/**
+	 * The bit rate it asks for (kGcFeatureRate on both sides): adaptive between min and max, or the
+	 * user's own (max). hello.kbps is where it starts.
+	 */
+	GcRateControl::Config rate;
 };
 
 enum class GcEnd
@@ -680,7 +1200,49 @@ struct GameComputerClientCallbacks
 	std::function<void(const uint8_t *data, size_t size)> on_audio;
 	/** The picture's size changed, the game, the controllers, the motors. */
 	std::function<void(const GcStatus &status)> on_status;
+	/**
+	 * What is plugged in for a player there and what the game sets on it (kGcFeaturePadFeedback):
+	 * on every PadFeedback, for each player it describes (0 is player 1).
+	 */
+	std::function<void(uint8_t pad, const GcPadFeedback &feedback)> on_pad_feedback;
+	/** The answer to Power(): it does it now (the session ends with GcByeReason::Power), or why not. */
+	std::function<void(uint8_t action, bool doing, const std::string &text)> on_power;
+	/** The answer to Launch() for Big Picture or a game. */
+	std::function<void(uint8_t op, bool ok, const std::string &text)> on_launch;
+	/** The answer to ListGames(), once it is whole: Steam's games, or why there are none. */
+	std::function<void(const std::vector<GcGame> &games, const std::string &problem)> on_games;
+	/** HDR10's metadata, before each key frame of an HDR picture (GcPacket::HdrMeta). */
+	std::function<void(const GcHdrMeta &meta)> on_hdr_meta;
 	std::function<void(GcEnd end, GcByeReason bye, const std::string &text)> on_end;
+	/**
+	 * The link dropped and it tries to come back (true), or it is back (false; on_status follows with
+	 * what the game computer says now). kGcFeatureResume on both sides only.
+	 */
+	std::function<void(bool reconnecting)> on_reconnecting;
+};
+
+/** What the app sees of the link to its game computer (GameComputerClient::LinkStats()). */
+struct GcLinkStats
+{
+	uint32_t rtt_ms = 0;
+	/** All that arrived of the picture in the last second (kbit/s). */
+	uint32_t received_kbps = 0;
+	/** Lost on the way before repairs, per thousand (FrameAssembler::LossPermille). */
+	uint16_t loss_permille = 0;
+	/** Whole pictures handed out in the last second. */
+	uint16_t fps = 0;
+	/** Frames given up on, fragments made from parity, fragments asked for again: since the start. */
+	uint64_t frames_dropped = 0;
+	uint64_t parity_recovered = 0;
+	uint64_t nacked = 0;
+	/** What it asks the game computer for (kbit/s; 0: the game computer's own choice). */
+	uint32_t target_kbps = 0;
+	uint32_t queue_delay_ms = 0;
+	bool reconnecting = false;
+	uint32_t reconnects = 0;
+	/** The game computer's own Stats (kGcFeatureStats), once one came. */
+	bool have_gc = false;
+	GcStats gc;
 };
 
 class GameComputerClient
@@ -706,17 +1268,56 @@ class GameComputerClient
 
 		/** Every player's controller, the app's own first; sent at once and again regularly. */
 		void SetPads(const std::vector<PadState> &pads);
+		/**
+		 * As SetPads(), with the controller each player holds (a GcPadKind each), which a game
+		 * computer with kGcFeaturePadPlayStation plugs in for them.
+		 */
+		void SetPads(const std::vector<PadState> &pads, const std::vector<uint8_t> &kinds);
+		/** What the game computer can do: GcStatus::features of its Welcome, and of every status since. */
+		uint32_t Features() const;
+		/**
+		 * Asks it to sleep, restart or shut down (a GcPowerAction); on_power answers. False, and
+		 * nothing sent, where it cannot (no kGcFeaturePower) or the session has not started.
+		 */
+		bool Power(uint8_t action);
+		/** Asks for Steam's games there; on_games answers. False where it cannot (kGcFeatureLaunch). */
+		bool ListGames();
+		/** Starts Big Picture or a game (kGcLaunchBigPicture, kGcLaunchGame with its app id); on_launch answers. */
+		bool Launch(uint8_t op, uint32_t appid = 0);
 		/** Asks for a key frame (a guest starts decoding). */
 		void RequestKeyframe();
 		/** Asks the game computer to switch to Game Mode or Desktop Mode (a GcMode; see GcStatus::mode). */
 		void SwitchMode(uint8_t mode);
 		/**
-		 * Remote desktop: what the guest that controls the game computer holds and where its
-		 * pointer is (KeyMouseState::absolute; the wheel as running totals), or `gone` to let go.
+		 * Remote desktop: what controls the game computer holds and where its pointer is
+		 * (KeyMouseState::absolute; the wheel as running totals), or `gone` to let go (the wheel's
+		 * totals stay as they were, so that the next steps count from them).
 		 */
 		void SetDesktop(const KeyMouseState &state, bool gone);
+		/**
+		 * The same, as a DesktopPointer gives it (desktop.h): the wheel moved by wheel_y/wheel_x
+		 * since the last, the client keeping the totals.
+		 */
+		void MoveDesktop(const KeyMouseState &state, int wheel_y, int wheel_x);
+		/** Remote desktop: lets go of every key and button there. */
+		void LetGoDesktop();
+		/**
+		 * Whether the game computer takes this app's microphone: both said kGcFeatureMic (the
+		 * Hello, its latest status).
+		 */
+		bool TakesMic() const;
+		/** One Opus frame of the host's microphone (48 kHz, one channel, 20 ms); only where TakesMic(). Any thread. */
+		void SendMic(const uint8_t *data, size_t size);
 		uint32_t RttMs() const;
 		FrameAssembler::Stats VideoStats() const;
+		/** The bit rate, loss, round trip and frame rate as they are now, and the game computer's Stats. */
+		GcLinkStats LinkStats() const;
+		/** At most this bit rate from now on (a relay or guests); 0: the user's own again. */
+		void SetMaxKbps(uint32_t kbps);
+		/** The GcFeature bits both sides have (from the Welcome and each status). */
+		uint32_t SharedFeatures() const;
+		/** For the tests: nothing goes out and nothing that comes is taken for this long, as on a link that drops. */
+		void SimulateDrop(uint32_t ms);
 
 	private:
 		struct Private;

@@ -142,15 +142,24 @@ test('the PS4 and the Xbox controller in a player\'s own colour, the nearest oth
   const S = await import(path.join(web, 'padshapes.js'));
   assert.equal(S.padFolder('ds4', 'PS5 (cosmic red)'), 'PS4 (red)');
   assert.equal(S.padFolder('ds4', 'PS5 (cosmic red)', 'PS4 (white)'), 'PS4 (white)');
-  assert.equal(S.padFolder('xb', 'PS5 (cosmic red)', 'PS4 (white)'), 'Xbox'); // not the Xbox's: the nearest
+  assert.equal(S.padFolder('xb', 'PS5 (cosmic red)', 'PS4 (white)'), 'Xbox (pulse red)'); // not the Xbox's: the nearest
   assert.equal(S.padFolder('ds', 'PS5 (cosmic red)', 'PS4 (white)'), 'PS5 (cosmic red)');
-  assert.deepEqual(S.shapeColours('ds4'), ['PS4', 'PS4 (white)', 'PS4 (blue)', 'PS4 (red)', 'PS4 (dracula)']);
-  assert.deepEqual(S.shapeColours('xb'), ['Xbox', 'Xbox (white)', 'Xbox (blue)', 'Xbox (dracula)']);
+  // CryptoPad's own first (black, white, blue, red, dracula), then the ones scripts/padcolours/make.py draws
+  assert.deepEqual(S.shapeColours('ds4'), ['PS4', 'PS4 (white)', 'PS4 (blue)', 'PS4 (red)', 'PS4 (dracula)', 'PS4 (gold)', 'PS4 (silver)', 'PS4 (rose gold)', 'PS4 (midnight blue)', 'PS4 (steel black)', 'PS4 (titanium blue)', 'PS4 (electric purple)', 'PS4 (sunset orange)', 'PS4 (green camouflage)', 'PS4 (crystal)']);
+  assert.deepEqual(S.shapeColours('xb'), ['Xbox', 'Xbox (white)', 'Xbox (blue)', 'Xbox (dracula)', 'Xbox (pulse red)', 'Xbox (shock blue)', 'Xbox (electric volt)', 'Xbox (deep pink)', 'Xbox (velocity green)', 'Xbox (astral purple)', 'Xbox (stellar shift)', 'Xbox (mineral camo)', 'Xbox (arctic camo)', 'Xbox (elite series 2)', 'Xbox (elite core white)', 'Xbox (elite core red)', 'Xbox (elite core blue)']);
   assert.equal(S.shapeColours('ds').length, 14);
-  assert.deepEqual(['PS5', 'PS4', 'Xbox', 'PS5 (30th anniversary)', 'PS4 (dracula)', 'Xbox (white)'].map(S.colourName),
-    ['White', 'Black', 'Black', '30th Anniversary', 'Dracula', 'White']);
+  assert.deepEqual(['PS5', 'PS4', 'Xbox', 'PS5 (30th anniversary)', 'PS4 (dracula)', 'Xbox (white)', 'Xbox (elite series 2)', 'PS4 (green camouflage)'].map(S.colourName),
+    ['White', 'Black', 'Black', '30th Anniversary', 'Dracula', 'White', 'Elite Series 2', 'Green Camouflage']);
   // Every folder the pickers offer is a picture the shapes have
   for (const shape of ['ds4', 'xb']) for (const f of S.shapeColours(shape)) assert.ok(S.PAD_SHAPES[shape].folders.includes(f), f);
+  // and the page has every picture each one draws with, and the nearest of every PS5 colour is one of them
+  for (const shape of ['ds4', 'xb']) {
+    assert.equal(S.PAD_SHAPES[shape].folders.length, S.shapeColours(shape).length);
+    for (const f of S.PAD_SHAPES[shape].folders)
+      for (const part of new Set(S.PAD_SHAPES[shape].parts.map((p) => p.file).concat(['base.svg'])))
+        assert.ok(fs.existsSync(path.join(web, '..', 'pad', f, part)), f + '/' + part);
+    for (const near of Object.values(S.PAD_COLOURS)) assert.ok(S.PAD_SHAPES[shape].folders.includes(near[shape]), near[shape]);
+  }
 });
 
 test('the demo plays as CryptoPad\'s: one button at a time, sticks round, triggers in turn; the app\'s is the same', async () => {

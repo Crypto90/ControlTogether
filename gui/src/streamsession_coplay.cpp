@@ -24,6 +24,7 @@
 #include <coplay/web.h>
 #include <coplay/blob.h>
 #include <coplay/client.h>
+#include <coplay/gamecomputer.h>
 #include <coplay/host.h>
 #include <coplay/invite.h>
 #include <coplay/relay.h>
@@ -467,6 +468,11 @@ static coplay::PadState ToPad(const ChiakiControllerState &s)
 	return p;
 }
 
+coplay::PadState StreamSession::PadOf(const ChiakiControllerState &state)
+{
+	return ToPad(state);
+}
+
 static void FromPad(const coplay::PadState &p, ChiakiControllerState *s)
 {
 	s->buttons = p.buttons;
@@ -665,7 +671,10 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 		}, Qt::QueuedConnection);
 	};
 	callbacks.on_guests_changed = [this] {
-		QMetaObject::invokeMethod(this, [this] { CoPlayUpdatePlayers(); }, Qt::QueuedConnection);
+		QMetaObject::invokeMethod(this, [this] {
+			CoPlayUpdatePlayers();
+			CoPlayApplyFriendsDesktop();
+		}, Qt::QueuedConnection);
 	};
 	callbacks.on_voice = [this](uint8_t slot, const uint8_t *data, size_t size) {
 		CoPlayOnVoice(slot, data, size);
@@ -711,6 +720,10 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 	config.join_policy = coplay->is_public ? JoinPolicyFromSetting(coplay->join_policy) : coplay::JoinPolicy::Open;
 	callbacks.on_pending_changed = [this] {
 		QMetaObject::invokeMethod(this, [this] { CoPlayUpdatePending(); }, Qt::QueuedConnection);
+	};
+	// Friends may control this computer: a guest proved who it is; the friends list decides
+	callbacks.on_friend_proven = [this](uint8_t, const std::string &, const std::array<uint8_t, 16> &) {
+		QMetaObject::invokeMethod(this, [this] { CoPlayApplyFriendsDesktop(); }, Qt::QueuedConnection);
 	};
 	callbacks.on_sleep_requested = [this](uint8_t, const std::string &name) {
 		QString who = QString::fromStdString(name);
@@ -2191,13 +2204,123 @@ bool StreamSession::GetCoPlayDesktopAllowed() const
 
 bool StreamSession::GetCoPlayDesktopOn() const
 {
-	return CoPlayDesktopCapturing();
+	return GuestDesktopCapturing();
+}
+
+bool StreamSession::GuestDesktopCapturing() const
+{
+	return IsCoPlayGuest() && coplay->desktop_on && coplay->desktop_allowed;
 }
 
 bool StreamSession::CoPlayDesktopCapturing() const
 {
-	return IsCoPlayGuest() && coplay->desktop_on && coplay->desktop_allowed;
+	// A guest on the host's computer, or the host on its own game computer
+	return GuestDesktopCapturing() || GcDesktopCapturing();
 }
+
+int StreamSession::GetRoundTripMs() const
+{
+	if(gc_remote)
+		return gc_link_rtt_ms;
+	if(std::shared_ptr<coplay::Client> client = CoPlayClient())
+	{
+		const uint32_t rtt = client->Stats().rtt_ms;
+		return rtt ? static_cast<int>(rtt) : -1;
+	}
+	if(!HasConsole())
+		return -1;
+	// The console's, measured as the session started (Senkusha)
+	return session.rtt_us ? static_cast<int>((session.rtt_us + 500) / 1000) : -1;
+}
+
+bool StreamSession::CoPlayDesktopPointerShown() const
+{
+	// Windows, macOS and the Linux desktops share the pointer in the picture (KDE's and GNOME's drawn
+	// in by the game computer from 1.0.0); gamescope draws none
+	return gc_mode != coplay::kGcModeGame;
+}
+
+namespace {
+
+/** Holds a key (a USB HID usage) down or lets it go in `km`; false if nothing changed. */
+bool HoldKey(coplay::KeyMouseState &km, uint8_t hid, bool down)
+{
+	auto it = std::find(km.keys.begin(), km.keys.end(), hid);
+	if(down && it == km.keys.end() && km.keys.size() < coplay::KeyMouseState::kMaxKeys)
+		km.keys.push_back(hid);
+	else if(!down && it != km.keys.end())
+		km.keys.erase(it);
+	else
+		return false;
+	return true;
+}
+
+/**
+ * A key, a mouse button or the wheel into `km` (the wheel added to its totals); false for what it
+ * does not carry (a repeated key, a key without its place on the keyboard, another event).
+ */
+bool KeyMouseFromEvent(QEvent *event, coplay::KeyMouseState &km)
+{
+	switch(event->type())
+	{
+		case QEvent::KeyPress:
+		case QEvent::KeyRelease:
+		{
+			auto e = static_cast<QKeyEvent *>(event);
+			if(e->isAutoRepeat())
+				return false;
+			// The key's place on the keyboard, whatever its letter
+#if defined(Q_OS_WIN)
+			const uint8_t hid = KeyMap::WindowsToHid(e->nativeScanCode());
+#elif defined(Q_OS_MACOS)
+			const uint8_t hid = KeyMap::MacToHid(e->nativeVirtualKey());
+#else
+			const uint8_t hid = e->nativeScanCode() > 8 ? KeyMap::EvdevToHid(e->nativeScanCode() - 8) : 0;
+#endif
+			if(!hid)
+				return false;
+			HoldKey(km, hid, event->type() == QEvent::KeyPress);
+			return true;
+		}
+		case QEvent::MouseButtonPress:
+		case QEvent::MouseButtonDblClick:
+		case QEvent::MouseButtonRelease:
+		{
+			const Qt::MouseButtons held = static_cast<QMouseEvent *>(event)->buttons();
+			uint8_t buttons = 0;
+			if(held & Qt::LeftButton)
+				buttons |= coplay::kMouseLeft;
+			if(held & Qt::RightButton)
+				buttons |= coplay::kMouseRight;
+			if(held & Qt::MiddleButton)
+				buttons |= coplay::kMouseMiddle;
+			if(held & Qt::BackButton)
+				buttons |= coplay::kMouseBack;
+			if(held & Qt::ForwardButton)
+				buttons |= coplay::kMouseForward;
+			km.buttons = buttons;
+			return true;
+		}
+		case QEvent::Wheel:
+		{
+			// In 1/120 of a notch, up and right positive, as on the wire
+			const QPoint angle = static_cast<QWheelEvent *>(event)->angleDelta();
+			km.wheel_y += angle.y();
+			km.wheel_x += angle.x();
+			return true;
+		}
+		default:
+			return false;
+	}
+}
+
+/** Where the pointer is over the picture, 0..1 each way, as 0..65535 on the wire. */
+uint16_t PicturePlace(double v)
+{
+	return static_cast<uint16_t>(std::lround(std::clamp(v, 0.0, 1.0) * 65535.0));
+}
+
+} // namespace
 
 void StreamSession::coplaySetDesktopOn(bool on)
 {
@@ -2221,28 +2344,45 @@ void StreamSession::coplaySetDesktopOn(bool on)
 
 void StreamSession::CoPlayDesktopPointer(double x, double y)
 {
-	if(!CoPlayDesktopCapturing())
+	// The host's own on its game computer: only when it moved (using the pointer keeps it the host's)
+	if(GcDesktopCapturing())
+	{
+		if(!gc_desktop_own)
+			return;
+		coplay::KeyMouseState &own = *gc_desktop_own;
+		const uint16_t px = PicturePlace(x), py = PicturePlace(y);
+		if(gc_desktop_placed && px == own.x && py == own.y)
+			return;
+		own.absolute = true;
+		own.x = px;
+		own.y = py;
+		gc_desktop_placed = true;
+		GcDesktopOwn(0, 0);
+		return;
+	}
+	if(!GuestDesktopCapturing())
 		return;
 	coplay::KeyMouseState &km = coplay->key_mouse;
 	km.absolute = true;
-	km.x = static_cast<uint16_t>(std::lround(std::clamp(x, 0.0, 1.0) * 65535.0));
-	km.y = static_cast<uint16_t>(std::lround(std::clamp(y, 0.0, 1.0) * 65535.0));
+	km.x = PicturePlace(x);
+	km.y = PicturePlace(y);
 	coplay->client->SetKeyMouse(km);
 }
 
 void StreamSession::CoPlayDesktopKey(uint8_t hid, bool down)
 {
-	if(!CoPlayDesktopCapturing() || !hid)
+	if(!hid)
 		return;
-	coplay::KeyMouseState &km = coplay->key_mouse;
-	auto it = std::find(km.keys.begin(), km.keys.end(), hid);
-	if(down && it == km.keys.end() && km.keys.size() < coplay::KeyMouseState::kMaxKeys)
-		km.keys.push_back(hid);
-	else if(!down && it != km.keys.end())
-		km.keys.erase(it);
-	else
+	if(GcDesktopCapturing())
+	{
+		if(gc_desktop_own && HoldKey(*gc_desktop_own, hid, down))
+			GcDesktopOwn(0, 0);
 		return;
-	coplay->client->SetKeyMouse(km);
+	}
+	if(!GuestDesktopCapturing())
+		return;
+	if(HoldKey(coplay->key_mouse, hid, down))
+		coplay->client->SetKeyMouse(coplay->key_mouse);
 }
 
 void StreamSession::CoPlayKeyMouseMove(int dx, int dy)
@@ -2256,6 +2396,12 @@ void StreamSession::CoPlayKeyMouseMove(int dx, int dy)
 
 void StreamSession::CoPlayKeyMouseLetGo()
 {
+	// The host's own on its game computer: let go, and the pointer is free for the guests at once
+	if(gc_remote)
+	{
+		GcDesktopLetGo();
+		return;
+	}
 	if(!IsCoPlayGuest())
 		return;
 	coplay::KeyMouseState &km = coplay->key_mouse;
@@ -2268,65 +2414,21 @@ void StreamSession::CoPlayKeyMouseLetGo()
 
 void StreamSession::CoPlayKeyMouseEvent(QEvent *event)
 {
-	if(!CoPlayKeyMouseCapturing() && !CoPlayDesktopCapturing())
-		return;
-	coplay::KeyMouseState &km = coplay->key_mouse;
-	switch(event->type())
+	// The host's own on its game computer
+	if(GcDesktopCapturing())
 	{
-		case QEvent::KeyPress:
-		case QEvent::KeyRelease:
-		{
-			auto e = static_cast<QKeyEvent *>(event);
-			if(e->isAutoRepeat())
-				return;
-			// The key's place on the keyboard, whatever its letter
-#if defined(Q_OS_WIN)
-			const uint8_t hid = KeyMap::WindowsToHid(e->nativeScanCode());
-#elif defined(Q_OS_MACOS)
-			const uint8_t hid = KeyMap::MacToHid(e->nativeVirtualKey());
-#else
-			const uint8_t hid = e->nativeScanCode() > 8 ? KeyMap::EvdevToHid(e->nativeScanCode() - 8) : 0;
-#endif
-			if(!hid)
-				return;
-			auto it = std::find(km.keys.begin(), km.keys.end(), hid);
-			if(event->type() == QEvent::KeyPress && it == km.keys.end() && km.keys.size() < coplay::KeyMouseState::kMaxKeys)
-				km.keys.push_back(hid);
-			else if(event->type() == QEvent::KeyRelease && it != km.keys.end())
-				km.keys.erase(it);
-			break;
-		}
-		case QEvent::MouseButtonPress:
-		case QEvent::MouseButtonDblClick:
-		case QEvent::MouseButtonRelease:
-		{
-			const Qt::MouseButtons held = static_cast<QMouseEvent *>(event)->buttons();
-			uint8_t buttons = 0;
-			if(held & Qt::LeftButton)
-				buttons |= coplay::kMouseLeft;
-			if(held & Qt::RightButton)
-				buttons |= coplay::kMouseRight;
-			if(held & Qt::MiddleButton)
-				buttons |= coplay::kMouseMiddle;
-			if(held & Qt::BackButton)
-				buttons |= coplay::kMouseBack;
-			if(held & Qt::ForwardButton)
-				buttons |= coplay::kMouseForward;
-			km.buttons = buttons;
-			break;
-		}
-		case QEvent::Wheel:
-		{
-			// In 1/120 of a notch, up and right positive, as on the wire
-			const QPoint angle = static_cast<QWheelEvent *>(event)->angleDelta();
-			km.wheel_y += angle.y();
-			km.wheel_x += angle.x();
-			break;
-		}
-		default:
+		if(!gc_desktop_own)
 			return;
+		coplay::KeyMouseState &own = *gc_desktop_own;
+		const int32_t wheel_y = own.wheel_y, wheel_x = own.wheel_x;
+		if(KeyMouseFromEvent(event, own))
+			GcDesktopOwn(own.wheel_y - wheel_y, own.wheel_x - wheel_x);
+		return;
 	}
-	coplay->client->SetKeyMouse(km);
+	if(!CoPlayKeyMouseCapturing() && !GuestDesktopCapturing())
+		return;
+	if(KeyMouseFromEvent(event, coplay->key_mouse))
+		coplay->client->SetKeyMouse(coplay->key_mouse);
 }
 
 bool StreamSession::GetCoPlayVideoEnabled() const
@@ -2411,7 +2513,12 @@ void StreamSession::CoPlaySetPictureSize(int width, int height, int fps)
 	if(!coplay || !coplay->host)
 		return;
 	coplay::StreamInfo info = coplay->console_stream;
-	info.codec = coplay::VideoCodec::H264;
+	// A game computer's picture goes to the guests as it comes, H.265 (in HDR) too, as a PS5's; AV1
+	// never comes in a room (GcFeatures())
+	info.codec = gc_remote && gc_codec <= static_cast<int>(coplay::VideoCodec::H265Hdr)
+		? static_cast<coplay::VideoCodec>(gc_codec) : coplay::VideoCodec::H264;
+	if(gc_remote && gc_codec > static_cast<int>(coplay::VideoCodec::H265Hdr))
+		CHIAKI_LOGW(GetChiakiLog(), "Play Together: the game computer sends AV1, which friends cannot decode");
 	info.width = static_cast<uint16_t>(std::clamp(width, 0, 65535));
 	info.height = static_cast<uint16_t>(std::clamp(height, 0, 65535));
 	if(fps > 0)
@@ -2463,11 +2570,24 @@ void StreamSession::CoPlayUpdatePlayers()
 		return;
 	// Each their own controller on this computer: newcomers get a player, leavers free theirs
 	PcAssignPlayers();
+	// A game computer sends at most what friends may get while they are there
+	GcGuestLimit();
 	QVariantList players;
 	if(coplay->hosting)
 	{
 		QVariantMap me;
 		me["player"] = PcPlayerOf(0);
+		// A game computer: the other controllers here that are players of their own (2..4)
+		if(gc_remote)
+		{
+			QVariantList local;
+			for(const QVariant &v : GetGameComputerPlayers())
+			{
+				if(v.toMap().value(QStringLiteral("player")).toInt() > 1)
+					local.append(v.toMap().value(QStringLiteral("player")));
+			}
+			me["localPlayers"] = local;
+		}
 		me["slot"] = 0;
 		me["name"] = coplay->host_name;
 		me["host"] = true;

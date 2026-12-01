@@ -31,6 +31,10 @@ set(SOURCE_FILES
 	src/streamsession_coplay.cpp
 	src/streamsession_pc.cpp
 	src/streamsession_gc.cpp
+	include/gcdecodeprobe.h
+	src/gcdecodeprobe.cpp
+	include/streamstats.h
+	src/streamstats.cpp
 	include/sessionlog.h
 	src/sessionlog.cpp
 	include/settings.h
@@ -249,6 +253,8 @@ add_library(psrpt-pc STATIC
 	src/pcsource.cpp
 	include/pcscale.h
 	src/pcscale.cpp
+	include/pccursor.h
+	src/pccursor.cpp
 	include/virtualpads.h
 	src/virtualpads.cpp
 	include/keymap.h
@@ -308,7 +314,7 @@ elseif(APPLE)
 	target_sources(psrpt-pc PRIVATE src/pcinput_mac.mm)
 	set_source_files_properties(src/pcsource_mac.mm src/pcinput_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 	target_link_libraries(psrpt-pc PUBLIC "-framework ScreenCaptureKit" "-framework CoreMedia" "-framework CoreVideo"
-		"-framework CoreGraphics" "-framework AppKit" "-framework ApplicationServices")
+		"-framework CoreGraphics" "-framework AppKit" "-framework ApplicationServices" "-framework VideoToolbox")
 	target_compile_definitions(psrpt-pc PRIVATE PSRPT_PC_SCREENCAPTUREKIT=1)
 	message(STATUS "Sharing a game on this computer: ScreenCaptureKit")
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -317,12 +323,39 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 	find_package(PkgConfig REQUIRED)
 	pkg_check_modules(PIPEWIRE libpipewire-0.3)
 	if(PIPEWIRE_FOUND AND Qt6DBus_FOUND)
-		target_sources(psrpt-pc PRIVATE src/pcsource_linux.cpp)
+		target_sources(psrpt-pc PRIVATE src/pcsource_linux.cpp include/pckwin.h src/pckwin.cpp include/pcmutter.h src/pcmutter.cpp)
 		target_include_directories(psrpt-pc PRIVATE ${PIPEWIRE_INCLUDE_DIRS})
 		target_link_libraries(psrpt-pc PUBLIC Qt::DBus ${CMAKE_DL_LIBS})
 		# Public: controltogether-host asks whether Steam's Game Mode runs (PcLinux::GamescopeRunning())
 		target_compile_definitions(psrpt-pc PUBLIC PSRPT_PC_PIPEWIRE=1)
 		message(STATUS "Sharing a game on this computer: PipeWire ${PIPEWIRE_VERSION} headers")
+		# KDE Plasma's own screen sharing, without a question on the screen (include/pckwin.h): a small
+		# program of its own with nothing but libwayland-client, next to the app and controltogether-host
+		pkg_check_modules(WAYLAND_CLIENT wayland-client)
+		find_program(WAYLAND_SCANNER wayland-scanner)
+		if(WAYLAND_CLIENT_FOUND AND WAYLAND_SCANNER)
+			set(capture_generated "${CMAKE_CURRENT_BINARY_DIR}/capture")
+			file(MAKE_DIRECTORY "${capture_generated}")
+			set(capture_sources capture/controltogether-capture.c)
+			foreach(protocol zkde-screencast-unstable-v1 plasma-window-management kde-output-order-v1)
+				set(xml "${CMAKE_CURRENT_SOURCE_DIR}/capture/${protocol}.xml")
+				add_custom_command(
+					OUTPUT "${capture_generated}/${protocol}-client-protocol.h" "${capture_generated}/${protocol}-protocol.c"
+					COMMAND ${WAYLAND_SCANNER} client-header "${xml}" "${capture_generated}/${protocol}-client-protocol.h"
+					COMMAND ${WAYLAND_SCANNER} private-code "${xml}" "${capture_generated}/${protocol}-protocol.c"
+					DEPENDS "${xml}" VERBATIM)
+				list(APPEND capture_sources "${capture_generated}/${protocol}-client-protocol.h" "${capture_generated}/${protocol}-protocol.c")
+			endforeach()
+			add_executable(controltogether-capture ${capture_sources})
+			target_include_directories(controltogether-capture PRIVATE "${capture_generated}" ${WAYLAND_CLIENT_INCLUDE_DIRS})
+			target_link_libraries(controltogether-capture ${WAYLAND_CLIENT_LIBRARIES})
+			install(TARGETS controltogether-capture RUNTIME DESTINATION bin)
+			# Built with whatever builds the programs that run it
+			add_dependencies(psrpt-pc controltogether-capture)
+			message(STATUS "KDE's own screen sharing: controltogether-capture (wayland-client ${WAYLAND_CLIENT_VERSION})")
+		else()
+			message(WARNING "No wayland-client headers or wayland-scanner (libwayland-dev): KDE Plasma's desktop asks on its screen what to share")
+		endif()
 	else()
 		message(WARNING "No PipeWire headers (libpipewire-0.3-dev) or Qt D-Bus: sharing a game on this computer is off")
 	endif()
@@ -343,8 +376,12 @@ add_executable(psrpt-host WIN32
 	host/hoststore.cpp
 	host/hostsystem.h
 	host/hostsystem.cpp
+	host/hostwake.h
+	host/hostwake.cpp
 	host/hostupdate.h
 	host/hostupdate.cpp
+	host/hostdisplay.h
+	host/hostdisplay.cpp
 	include/appupdate.h
 	src/appupdate.cpp
 	src/pcdevice.cpp
@@ -365,7 +402,8 @@ if(APPLE)
 	# Staying awake while an app plays
 	target_link_libraries(psrpt-host "-framework IOKit" "-framework CoreFoundation")
 elseif(WIN32)
-	target_link_libraries(psrpt-host advapi32 user32)
+	# powrprof: sleep when a paired app asks (SetSuspendState); shell32: Steam's addresses
+	target_link_libraries(psrpt-host advapi32 user32 powrprof shell32)
 endif()
 install(TARGETS psrpt-host RUNTIME DESTINATION bin)
 
@@ -469,6 +507,14 @@ if(COPLAY_ENABLE_TESTS)
 	# ctest (it needs an H.264 encoder): run build/gui/pcsource-rate-test
 	add_executable(pcsource-rate-test "${CMAKE_SOURCE_DIR}/test/pcsource-rate.cpp" src/pcdevice.cpp)
 	target_link_libraries(pcsource-rate-test psrpt-pc)
+	# A game computer's encoder takes another bit rate while it runs, at up to 120 fps (test/pcsource-retarget.cpp);
+	# not part of ctest (it needs an H.264 encoder): run build/gui/pcsource-retarget-test
+	add_executable(pcsource-retarget-test "${CMAKE_SOURCE_DIR}/test/pcsource-retarget.cpp" src/pcdevice.cpp)
+	target_link_libraries(pcsource-retarget-test psrpt-pc)
+	# A game computer's picture in H.264, HEVC and AV1, and in HDR10, decoded again (test/pcsource-codec.cpp);
+	# not part of ctest (it needs the graphics card's encoders): run build/gui/pcsource-codec-test
+	add_executable(pcsource-codec-test "${CMAKE_SOURCE_DIR}/test/pcsource-codec.cpp" src/pcdevice.cpp)
+	target_link_libraries(pcsource-codec-test psrpt-pc)
 	# The room's music: one program's sound alone, as the host shares it (test/program-sound.cpp);
 	# not part of ctest (it needs a program that plays): run build/gui/program-sound-test
 	add_executable(program-sound-test "${CMAKE_SOURCE_DIR}/test/program-sound.cpp" src/pcdevice.cpp)
@@ -488,6 +534,37 @@ if(COPLAY_ENABLE_TESTS)
 	add_executable(hoststore-test "${CMAKE_SOURCE_DIR}/test/hoststore.cpp" host/hoststore.h host/hoststore.cpp)
 	target_include_directories(hoststore-test PRIVATE host)
 	target_link_libraries(hoststore-test coplay Qt::Core)
+	# What Windows and macOS say about waking a game computer from afar, read from their commands (test/hostwake.cpp)
+	add_executable(hostwake-test "${CMAKE_SOURCE_DIR}/test/hostwake.cpp" host/hostwake.h host/hostwake.cpp)
+	target_include_directories(hostwake-test PRIVATE host)
+	target_link_libraries(hostwake-test Qt::Core)
+	# What KDE Plasma's own screen sharing lists, read from controltogether-capture's lines, and the
+	# desktop file that lets KWin trust it (test/pckwin.cpp); every system builds the reading part
+	add_executable(pckwin-test "${CMAKE_SOURCE_DIR}/test/pckwin.cpp" include/pckwin.h src/pckwin.cpp)
+	target_include_directories(pckwin-test PRIVATE include)
+	target_link_libraries(pckwin-test Qt::Core)
+	# Control the game computer on or off by the game computer's mode, and the choice kept for each
+	# mode (test/gcdesktop.cpp)
+	add_executable(gcdesktop-test "${CMAKE_SOURCE_DIR}/test/gcdesktop.cpp" include/gcdesktop.h)
+	target_include_directories(gcdesktop-test PRIVATE include)
+	target_link_libraries(gcdesktop-test coplay Qt::Core)
+	# The mouse pointer drawn into a shared picture: its tip, the edges, the byte orders (test/pccursor.cpp)
+	add_executable(pccursor-test "${CMAKE_SOURCE_DIR}/test/pccursor.cpp" include/pccursor.h src/pccursor.cpp)
+	target_include_directories(pccursor-test PRIVATE include)
+	target_link_libraries(pccursor-test FFMPEG::avutil)
+	# Whether HEVC and AV1 decode on this computer's graphics card: the key frames it tries (test/gcdecodeprobe.cpp)
+	add_executable(gcdecodeprobe-test "${CMAKE_SOURCE_DIR}/test/gcdecodeprobe.cpp" include/gcdecodeprobe.h src/gcdecodeprobe.cpp)
+	target_include_directories(gcdecodeprobe-test PRIVATE include)
+	target_link_libraries(gcdecodeprobe-test FFMPEG::avcodec FFMPEG::avutil)
+	# The stream statistics' compact line and levels (test/streamstats.cpp)
+	add_executable(streamstats-test "${CMAKE_SOURCE_DIR}/test/streamstats.cpp" include/streamstats.h src/streamstats.cpp)
+	target_include_directories(streamstats-test PRIVATE include)
+	target_link_libraries(streamstats-test Qt::Core)
+	# A game computer's screen matched to the picture: the mode chosen, Linux's tools read, putting back
+	# (test/hostdisplay.cpp); nothing changes a screen. Run build/gui/hostdisplay-test
+	add_executable(hostdisplay-test "${CMAKE_SOURCE_DIR}/test/hostdisplay.cpp" host/hostdisplay.h host/hostdisplay.cpp src/pcdevice.cpp)
+	target_include_directories(hostdisplay-test PRIVATE host)
+	target_link_libraries(hostdisplay-test psrpt-pc Qt::Core)
 	# Look packs for the stream scenes and the look of the week (test/scenepacks.cpp)
 	add_executable(scenepacks-test "${CMAKE_SOURCE_DIR}/test/scenepacks.cpp" include/scenepacks.h src/scenepacks.cpp
 		include/weeklylook.h src/weeklylook.cpp)

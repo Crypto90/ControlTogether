@@ -17,6 +17,7 @@
 
 #include "blob.h"
 #include "crypto.h"
+#include "friends_crypto.h"
 #include "media.h"
 #include "meet.h"
 #include "mixer.h"
@@ -195,6 +196,12 @@ struct GuestInfo
 	bool key_mouse = false;
 	/** The host lets it control the host's computer (remote desktop). */
 	bool desktop = false;
+	/**
+	 * It proved who it is on the friends list (Host::SetFriendCheck): its fingerprint. Whether that
+	 * one is a friend is the host's own list's to say.
+	 */
+	bool friend_proven = false;
+	std::array<uint8_t, 16> friend_fp{};
 	/** Its supporter key is valid (supporter.h). */
 	bool supporter = false;
 	/** How its controller looks to everybody: a skin only once it is here and checked; see Host::Skin(). */
@@ -273,6 +280,11 @@ struct HostCallbacks
 	std::function<void(const uint8_t *data, size_t size)> on_dj_music;
 	/** Somebody knocked, or stopped waiting; see Host::Pending(). */
 	std::function<void()> on_pending_changed;
+	/**
+	 * A guest proved who it is on the friends list (Host::SetFriendCheck): its fingerprint, checked
+	 * to be signed for this host and this connection. Whether it is a friend is for the host's list.
+	 */
+	std::function<void(uint8_t slot, const std::string &name, const std::array<uint8_t, 16> &fp)> on_friend_proven;
 	/**
 	 * A guest in a web browser keeps falling behind: its connection cannot carry the picture
 	 * the way the console sends it, so the picture has had to start over for it several times
@@ -499,6 +511,13 @@ class Host
 		 * newcomer. Taken back, everything it held is let go.
 		 */
 		void SetGuestDesktop(uint8_t slot, bool allowed);
+		/**
+		 * Friends may control this computer (docs/remote-desktop.md): with the host's friends
+		 * identity, every guest is asked whether it is a friend of it (FriendAsk, again every two
+		 * seconds until it proves it), and on_friend_proven says who proved it; null stops asking.
+		 * What was proved stays (GuestInfo::friend_fp). Any thread.
+		 */
+		void SetFriendCheck(const friends::Identity *identity);
 		void SetKeyMouseForNewcomers(bool allowed);
 		/**
 		 * Whether the last guest out may ask for the console to be put to sleep when leaving:
@@ -596,6 +615,19 @@ class Host
 			std::string ownership_proof;
 			std::array<uint8_t, 64> ownership_sig{};
 			std::array<uint8_t, 16> hello_nonce{};
+			/**
+			 * Friends may control this computer: the challenge of the asks on this connection (made
+			 * once), the ask itself, when the next one goes and when a proof may be checked next;
+			 * and who it proved to be.
+			 */
+			bool friend_challenge_set = false;
+			std::array<uint8_t, 16> friend_challenge{};
+			std::vector<uint8_t> friend_ask;
+			uint64_t friend_ask_next_ms = 0;
+			uint64_t friend_check_next_ms = 0;
+			bool friend_proven = false;
+			std::array<uint8_t, 16> friend_fp{};
+			bool friend_proof_refused = false;
 			std::vector<uint8_t> welcome_packet;
 			uint8_t media = 0;
 			bool silenced = false;
@@ -718,6 +750,8 @@ class Host
 			std::vector<BlobRef> chat_images;
 			bool chat_marks_changed = false;
 			std::vector<KeyMouseUpdate> key_mouse;
+			/** Guests that proved who they are on the friends list: slot, name, fingerprint. */
+			std::vector<std::tuple<uint8_t, std::string, std::array<uint8_t, 16>>> friends_proven;
 			/** What the relay asks to leave at the meeting point for browsers (relay_answers_set). */
 			bool relay_answers_set = false;
 			std::string relay_answers;
@@ -754,6 +788,14 @@ class Host
 		bool SkinOwned(const Guest &g, const std::vector<uint8_t> &file, int64_t now) const;
 		bool SupporterValid(const std::string &key) const;
 		bool own_supporter = false;
+
+		/** Friends may control this computer: the host's identity while it asks (SetFriendCheck). */
+		bool friend_check = false;
+		friends::Identity friend_identity;
+		/** Asks every guest that has not proved it yet whether it is a friend, every two seconds. */
+		void TickFriendCheck(uint64_t now_ms);
+		/** A guest's FriendProof: checked against the ask it got; under the lock. */
+		void HandleFriendProof(Guest &g, const uint8_t *payload, size_t size, uint64_t now_ms, Deferred &d);
 
 		void StopWith(ByeReason reason);
 		void ThreadMain();

@@ -12,6 +12,9 @@
 // libpipewire is opened when needed, so the app also starts where there is none.
 
 #include "pcsource_p.h"
+#include "pckwin.h"
+#include "pcmutter.h"
+#include "pccursor.h"
 #include "pcscale.h"
 
 #include <QCoreApplication>
@@ -37,6 +40,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
+#include <deque>
 #include <map>
 #include <mutex>
 #include <thread>
@@ -249,17 +253,34 @@ class PsrptPortalSession : public QObject
 				// Ends the sharing; nobody waits for the answer
 				QDBusMessage close = QDBusMessage::createMethodCall(QLatin1String(kPortalService), session_path,
 					QStringLiteral("org.freedesktop.portal.Session"), QStringLiteral("Close"));
-				QDBusConnection::sessionBus().asyncCall(close);
+				bus.call(close, QDBus::NoBlock);
 			}
+			// Its own connection: the portal ends whatever is left of the session with it
+			if(!bus_name.isEmpty())
+				QDBusConnection::disconnectFromBus(bus_name);
 		}
 
 		void Begin()
 		{
-			QDBusConnection bus = QDBusConnection::sessionBus();
+			// A connection of its own, told first which app this is (xdg-desktop-portal 1.19.1 and later):
+			// the question names ControlTogether instead of "an unidentifiable application". It has to
+			// come before anything else asked of the portal on that connection.
+			static std::atomic<int> connections{0};
+			bus_name = QStringLiteral("psrpt-portal-%1").arg(++connections);
+			bus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, bus_name);
 			if(!bus.isConnected())
 			{
 				Finish(PcPortal::Stream(), tr("There is no session bus to ask the system for its screen sharing."));
 				return;
+			}
+			if(PcKwin::DesktopFileReady())
+			{
+				QDBusMessage reg = QDBusMessage::createMethodCall(QLatin1String(kPortalService), QLatin1String(kPortalPath),
+					QStringLiteral("org.freedesktop.host.portal.Registry"), QStringLiteral("Register"));
+				reg << QLatin1String(PcKwin::kDesktopId) << QVariantMap();
+				const QDBusMessage answer = bus.call(reg, QDBus::Block, 2000);
+				if(answer.type() != QDBusMessage::ReplyMessage)
+					qInfo("Screen sharing: the portal was not told this app's name (%s)", qPrintable(answer.errorMessage()));
 			}
 			const QVariant types = PortalProperty("AvailableSourceTypes");
 			if(!types.isValid())
@@ -282,7 +303,7 @@ class PsrptPortalSession : public QObject
 	private slots:
 		void OnResponse(uint response, const QVariantMap &results)
 		{
-			QDBusConnection::sessionBus().disconnect(QLatin1String(kPortalService), request_path,
+			bus.disconnect(QLatin1String(kPortalService), request_path,
 				QStringLiteral("org.freedesktop.portal.Request"), QStringLiteral("Response"),
 				this, SLOT(OnResponse(uint, QVariantMap)));
 			if(response == 1)
@@ -308,8 +329,12 @@ class PsrptPortalSession : public QObject
 				QVariantMap options;
 				options[QStringLiteral("types")] = source_types;
 				options[QStringLiteral("multiple")] = false;
-				// The mouse pointer in the picture, where the system can
-				if(cursor_modes & 2u)
+				// The mouse pointer beside the picture, drawn in here (PcCursor), where the system can: a
+				// desktop that draws it in gives a new picture only when something else changes. Else
+				// drawn in by the system
+				if(cursor_modes & 4u)
+					options[QStringLiteral("cursor_mode")] = 4u;
+				else if(cursor_modes & 2u)
 					options[QStringLiteral("cursor_mode")] = 2u;
 				if(version >= 4)
 				{
@@ -363,7 +388,7 @@ class PsrptPortalSession : public QObject
 			QDBusMessage open = QDBusMessage::createMethodCall(QLatin1String(kPortalService), QLatin1String(kPortalPath),
 				QLatin1String(kScreenCast), QStringLiteral("OpenPipeWireRemote"));
 			open << QVariant::fromValue(QDBusObjectPath(session_path)) << QVariantMap();
-			const QDBusMessage reply = QDBusConnection::sessionBus().call(open, QDBus::Block, 5000);
+			const QDBusMessage reply = bus.call(open, QDBus::Block, 5000);
 			const QDBusUnixFileDescriptor fd = reply.arguments().isEmpty()
 				? QDBusUnixFileDescriptor() : reply.arguments().first().value<QDBusUnixFileDescriptor>();
 			if(reply.type() != QDBusMessage::ReplyMessage || !fd.isValid())
@@ -385,7 +410,6 @@ class PsrptPortalSession : public QObject
 			const QString handle = QStringLiteral("psrpt_request_%1").arg(Next());
 			options[QStringLiteral("handle_token")] = handle;
 			request_path = QStringLiteral("/org/freedesktop/portal/desktop/request/%1/%2").arg(sender, handle);
-			QDBusConnection bus = QDBusConnection::sessionBus();
 			// Listening before asking: the answer may come at once
 			bus.connect(QLatin1String(kPortalService), request_path, QStringLiteral("org.freedesktop.portal.Request"),
 				QStringLiteral("Response"), this, SLOT(OnResponse(uint, QVariantMap)));
@@ -421,6 +445,8 @@ class PsrptPortalSession : public QObject
 				close(stream.fd);
 		}
 
+		QString bus_name;
+		QDBusConnection bus{QString()};
 		QString sender;
 		QString request_path;
 		uint source_types = 3;
@@ -589,8 +615,9 @@ QString PcLinux::Unsupported()
 			return QString();
 		portal = PortalProperty("AvailableSourceTypes").isValid() ? 1 : 0;
 	}
-	// Steam Deck's Game Mode has no screen sharing of the system, but gamescope's own picture
-	if(!portal && !GamescopeRunning())
+	// Steam Deck's Game Mode has no screen sharing of the system, but gamescope's own picture; KDE
+	// Plasma and GNOME share their own without the system's (PcKwin, PcMutter)
+	if(!portal && !GamescopeRunning() && !PcKwin::List().refused.isEmpty() && PcMutter::Targets().isEmpty())
 		return QCoreApplication::translate("PcSource", "Sharing a game on this computer needs the system's screen sharing (xdg-desktop-portal with the portal of your desktop, e.g. xdg-desktop-portal-gnome, -kde or -wlr).");
 	return QString();
 }
@@ -626,14 +653,31 @@ QList<PcSource::Target> PcLinux::Targets()
 	QList<PcSource::Target> list;
 	if(GamescopeRunning())
 	{
+		// Steam's Game Mode: one screen and no windows, gamescope's picture
 		PcSource::Target g;
 		g.kind = QStringLiteral("node");
 		g.handle = 0;
 		g.title = QCoreApplication::translate("PcSource", "The game screen (Game Mode)");
 		g.token = QStringLiteral("gamescope");
 		list.append(g);
+		return list;
 	}
-	// The system shows its own list when sharing starts
+	// KDE Plasma: its screens (the main one first) and windows, shared without a question on the
+	// screen (PcKwin); the choice is made here, in the app
+	const PcKwin::Listing kwin = PcKwin::List();
+	if(kwin.refused.isEmpty())
+	{
+		list.append(PcKwin::TargetsOf(kwin, static_cast<quint32>(getpid())));
+		if(!list.isEmpty())
+			return list;
+	}
+	else if(kwin.refused != QLatin1String("no-wayland") && kwin.refused != QLatin1String("no-screencast"))
+		qInfo("KDE's screen sharing is not there for this app (%s): the system's screen sharing asks instead", qPrintable(kwin.refused));
+	// GNOME: its screens, the primary one first, also without a question (PcMutter)
+	list.append(PcMutter::Targets());
+	if(!list.isEmpty())
+		return list;
+	// Elsewhere the system shows its own list when sharing starts
 	PcSource::Target t;
 	t.kind = QStringLiteral("portal");
 	t.handle = 0;
@@ -865,6 +909,8 @@ class PwVideo : public PcFrameSource
 			connection.Close();
 			if(latest)
 				av_frame_free(&latest);
+			if(clean)
+				av_frame_free(&clean);
 		}
 
 		bool Open(const PcCapture::Config &config, AVPixelFormat out, std::string *error)
@@ -881,13 +927,34 @@ class PwVideo : public PcFrameSource
 			// Steam Deck's Game Mode: gamescope's own stream, on this user's PipeWire, needs no
 			// question of the system's screen sharing
 			const bool node = config.target.kind == QLatin1String("node");
-			if(config.portal_fd < 0 && !node)
+			// GNOME: one of Mutter's streams (PcMutter); KDE Plasma: one of KWin's (PcKwin). Both on this
+			// user's PipeWire too, without a question on the screen
+			const bool mutter = config.portal_fd < 0 && config.target.kind == QLatin1String("screen")
+				&& config.target.token.startsWith(QLatin1String(PcMutter::kTokenPrefix));
+			const bool kwin = config.portal_fd < 0 && !mutter && (config.target.kind == QLatin1String("screen")
+				|| config.target.kind == QLatin1String("window") || config.target.kind == QLatin1String("virtual"));
+			uint32_t stream_node = config.portal_node;
+			if(mutter)
+			{
+				mutter_stream = std::make_unique<PcMutter::Stream>();
+				if(!mutter_stream->Start(config.target, error))
+					return false;
+				stream_node = mutter_stream->Node();
+			}
+			else if(kwin)
+			{
+				kwin_stream = std::make_unique<PcKwin::Stream>();
+				if(!kwin_stream->Start(config.target, config.width, config.height, error))
+					return false;
+				stream_node = kwin_stream->Node();
+			}
+			else if(config.portal_fd < 0 && !node)
 			{
 				*error = "the system's screen sharing gave no stream";
 				return false;
 			}
 			// A copy each time: the encoders are tried one after the other
-			const int fd = node ? -1 : fcntl(config.portal_fd, F_DUPFD_CLOEXEC, 3);
+			const int fd = node || kwin || mutter ? -1 : fcntl(config.portal_fd, F_DUPFD_CLOEXEC, 3);
 			if(!connection.Open("psrpt-picture", fd, error))
 				return false;
 			const PwApi &pw = Pw();
@@ -909,7 +976,7 @@ class PwVideo : public PcFrameSource
 				if(node)
 					target_name = node_name.toStdString();
 				else
-					target_id = config.portal_node;
+					target_id = stream_node;
 				registry = pw_core_get_registry(connection.core, PW_VERSION_REGISTRY, 0);
 				if(registry)
 				{
@@ -954,7 +1021,7 @@ class PwVideo : public PcFrameSource
 			spa_pod_builder_add(&b, SPA_FORMAT_VIDEO_framerate, SPA_POD_Fraction(&rate_zero), 0);
 			spa_pod_builder_add(&b, SPA_FORMAT_VIDEO_maxFramerate, SPA_POD_CHOICE_RANGE_Fraction(&rate_def, &rate_min, &rate_max), 0);
 			const spa_pod *params[1] = { static_cast<const spa_pod *>(spa_pod_builder_pop(&b, &f)) };
-			const int err = pw.stream_connect(stream, PW_DIRECTION_INPUT, node ? PW_ID_ANY : config.portal_node,
+			const int err = pw.stream_connect(stream, PW_DIRECTION_INPUT, node ? PW_ID_ANY : stream_node,
 				static_cast<pw_stream_flags>(PW_STREAM_FLAG_AUTOCONNECT | PW_STREAM_FLAG_MAP_BUFFERS), params, 1);
 			connection.Unlock();
 			if(err < 0)
@@ -968,19 +1035,38 @@ class PwVideo : public PcFrameSource
 		AVFrame *Next(bool *ended_out, std::string *error) override
 		{
 			std::unique_lock<std::mutex> lock(mutex);
-			changed.wait_for(lock, std::chrono::seconds(1), [this] { return latest || ended; });
-			if(latest)
+			const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+			for(;;)
 			{
-				AVFrame *f = latest;
-				latest = nullptr;
-				return f;
+				if(latest)
+				{
+					AVFrame *f = latest;
+					latest = nullptr;
+					return f;
+				}
+				if(ended)
+				{
+					*ended_out = true;
+					*error = why;
+					return nullptr;
+				}
+				const auto now = std::chrono::steady_clock::now();
+				if(now >= deadline)
+					return nullptr;
+				// A new picture or pointer that came too soon after the last one goes out once it is time
+				if(dirty && clean)
+				{
+					const auto due = last_publish + Interval();
+					if(now >= due)
+					{
+						Compose(now);
+						continue;
+					}
+					changed.wait_until(lock, std::min(due, deadline));
+				}
+				else
+					changed.wait_until(lock, deadline);
 			}
-			if(ended)
-			{
-				*ended_out = true;
-				*error = why;
-			}
-			return nullptr;
 		}
 
 	private:
@@ -1041,10 +1127,12 @@ class PwVideo : public PcFrameSource
 			self->format_known = FromSpa(info.format, &self->layout);
 			self->in_width = static_cast<int>(info.size.width);
 			self->in_height = static_cast<int>(info.size.height);
-			// Buffers in memory, and where a window's picture lies in them
-			uint8_t buffer[512];
+			// Buffers in memory, where a window's picture lies in them, and the mouse pointer beside the
+			// picture (KDE and GNOME send it so when asked for it: PcCursor). Both sides have to name a
+			// kind of metadata for it to come: the pointer's in any size its picture may have
+			uint8_t buffer[1024];
 			spa_pod_builder b = SPA_POD_BUILDER_INIT(buffer, sizeof(buffer));
-			const spa_pod *params[2];
+			const spa_pod *params[3];
 			params[0] = static_cast<const spa_pod *>(spa_pod_builder_add_object(&b,
 				SPA_TYPE_OBJECT_ParamBuffers, SPA_PARAM_Buffers,
 				SPA_PARAM_BUFFERS_buffers, SPA_POD_CHOICE_RANGE_Int(8, 2, 16),
@@ -1053,38 +1141,175 @@ class PwVideo : public PcFrameSource
 				SPA_TYPE_OBJECT_ParamMeta, SPA_PARAM_Meta,
 				SPA_PARAM_META_type, SPA_POD_Id(SPA_META_VideoCrop),
 				SPA_PARAM_META_size, SPA_POD_Int(sizeof(spa_meta_region))));
-			Pw().stream_update_params(self->stream, params, 2);
+			params[2] = static_cast<const spa_pod *>(spa_pod_builder_add_object(&b,
+				SPA_TYPE_OBJECT_ParamMeta, SPA_PARAM_Meta,
+				SPA_PARAM_META_type, SPA_POD_Id(SPA_META_Cursor),
+				SPA_PARAM_META_size, SPA_POD_CHOICE_RANGE_Int(CursorMetaSize(64, 64), CursorMetaSize(1, 1), CursorMetaSize(1024, 1024))));
+			Pw().stream_update_params(self->stream, params, 3);
+		}
+
+		static int CursorMetaSize(int w, int h)
+		{
+			return static_cast<int>(sizeof(spa_meta_cursor) + sizeof(spa_meta_bitmap)) + w * h * 4;
 		}
 
 		static void OnProcess(void *data)
 		{
 			auto self = static_cast<PwVideo *>(data);
 			const PwApi &pw = Pw();
-			// Only the newest picture counts
+			// Only the newest picture counts; the pointer as the last buffer says (a buffer with only the
+			// pointer comes whenever it moves while nothing else changes)
 			pw_buffer *newest = nullptr;
+			bool pointer_moved = false;
 			while(pw_buffer *b = pw.stream_dequeue_buffer(self->stream))
 			{
+				pointer_moved = self->ReadCursor(b->buffer) || pointer_moved;
+				if(!HasPicture(b->buffer))
+				{
+					pw.stream_queue_buffer(self->stream, b);
+					continue;
+				}
 				if(newest)
 					pw.stream_queue_buffer(self->stream, newest);
 				newest = b;
 			}
-			if(!newest)
+			if(newest)
+			{
+				self->Take(newest->buffer);
+				pw.stream_queue_buffer(self->stream, newest);
+			}
+			else if(pointer_moved)
+				self->PointerMoved();
+		}
+
+		/** Whether a buffer has a picture in it, not only the pointer's place. */
+		static bool HasPicture(const spa_buffer *buf)
+		{
+			if(!buf || buf->n_datas < 1)
+				return false;
+			const spa_data &d = buf->datas[0];
+			// "Corrupted": do not look at it (KWin's and Mutter's buffers with only the pointer)
+			return d.data && d.chunk && d.chunk->size != 0 && !(d.chunk->flags & SPA_CHUNK_FLAG_CORRUPTED);
+		}
+
+		/** The pointer as a buffer says it (beside the picture: PcCursor); true if it changed. */
+		bool ReadCursor(spa_buffer *buf)
+		{
+			const spa_meta *meta = buf ? spa_buffer_find_meta(buf, SPA_META_Cursor) : nullptr;
+			if(!meta || !meta->data || meta->size < sizeof(spa_meta_cursor))
+				return false;
+			const auto *mc = static_cast<const spa_meta_cursor *>(meta->data);
+			std::lock_guard<std::mutex> lock(mutex);
+			if(mc->id == 0)
+			{
+				// Not over this picture (or hidden)
+				if(!cursor.visible)
+					return false;
+				cursor.visible = false;
+				dirty = true;
+				return true;
+			}
+			bool moved = !cursor.visible || cursor.x != mc->position.x || cursor.y != mc->position.y
+				|| cursor.hot_x != mc->hotspot.x || cursor.hot_y != mc->hotspot.y;
+			cursor.visible = true;
+			cursor.x = mc->position.x;
+			cursor.y = mc->position.y;
+			cursor.hot_x = mc->hotspot.x;
+			cursor.hot_y = mc->hotspot.y;
+			// Its picture only when it changed; else the one before stays
+			if(mc->bitmap_offset >= sizeof(spa_meta_cursor) && mc->bitmap_offset + sizeof(spa_meta_bitmap) <= meta->size)
+			{
+				const auto *mb = reinterpret_cast<const spa_meta_bitmap *>(static_cast<const uint8_t *>(meta->data) + mc->bitmap_offset);
+				const int w = static_cast<int>(mb->size.width), h = static_cast<int>(mb->size.height);
+				const size_t end = static_cast<size_t>(mc->bitmap_offset) + mb->offset + (h > 0 ? static_cast<size_t>(h - 1) * mb->stride : 0)
+					+ static_cast<size_t>(w) * 4;
+				PcCursor::Layout layout = PcCursor::Layout::RGBA;
+				bool known = true;
+				switch(mb->format)
+				{
+					case SPA_VIDEO_FORMAT_RGBA: layout = PcCursor::Layout::RGBA; break;
+					case SPA_VIDEO_FORMAT_BGRA: layout = PcCursor::Layout::BGRA; break;
+					case SPA_VIDEO_FORMAT_ARGB: layout = PcCursor::Layout::ARGB; break;
+					case SPA_VIDEO_FORMAT_ABGR: layout = PcCursor::Layout::ABGR; break;
+					default: known = false; break;
+				}
+				if(known && w > 0 && h > 0 && mb->stride > 0 && end <= meta->size)
+				{
+					const uint8_t *pixels = reinterpret_cast<const uint8_t *>(mb) + mb->offset;
+					PcCursor::Bitmap bitmap;
+					if(PcCursor::ToRgba(pixels, w, h, mb->stride, layout, &bitmap))
+					{
+						cursor.bitmap = std::move(bitmap);
+						moved = true;
+					}
+				}
+			}
+			if(moved)
+				dirty = true;
+			return moved;
+		}
+
+		/** At most the frame rate the guests get (a little early is fine: the encoder takes the newest). */
+		std::chrono::microseconds Interval() const
+		{
+			return std::chrono::microseconds(800000 / std::max(1, fps));
+		}
+
+		/** Only the pointer moved: the last picture with the pointer in its new place, once it is time. */
+		void PointerMoved()
+		{
+			const auto now = std::chrono::steady_clock::now();
+			{
+				std::lock_guard<std::mutex> lock(mutex);
+				if(!clean || !dirty || now < last_publish + Interval())
+					return; // Next() sends it when it is time
+				Compose(now);
+			}
+			changed.notify_one();
+		}
+
+		/** The newest picture with the pointer drawn in, for Next(); with the mutex held. */
+		void Compose(std::chrono::steady_clock::time_point now)
+		{
+			AVFrame *f = nullptr;
+			if(cursor.visible && !cursor.bitmap.Empty())
+			{
+				f = av_frame_alloc();
+				if(!f)
+					return;
+				f->format = clean->format;
+				f->width = clean->width;
+				f->height = clean->height;
+				if(av_frame_get_buffer(f, 0) < 0 || av_frame_copy(f, clean) < 0)
+				{
+					av_frame_free(&f);
+					return;
+				}
+				PcCursor::Draw(f, cursor, place);
+			}
+			else
+				f = av_frame_clone(clean); // the same picture, shared: nobody draws in it
+			if(!f)
 				return;
-			self->Take(newest->buffer);
-			pw.stream_queue_buffer(self->stream, newest);
+			if(latest)
+				av_frame_free(&latest);
+			latest = f;
+			dirty = false;
+			last_publish = now;
 		}
 
 		void Take(spa_buffer *buf)
 		{
-			if(!buf || buf->n_datas < 1 || !format_known)
+			if(!buf || buf->n_datas < 1 || !format_known || !HasPicture(buf))
 				return;
 			const spa_data &d = buf->datas[0];
-			if(!d.data || !d.chunk || d.chunk->size == 0 || (d.chunk->flags & SPA_CHUNK_FLAG_CORRUPTED))
-				return;
-			// At most the frame rate the guests get
+			// At most the frame rate the guests get: a screen faster than that is not converted each time
 			const auto now = std::chrono::steady_clock::now();
-			if(have_last && now - last_frame < std::chrono::microseconds(800000 / std::max(1, fps)))
+			if(have_last && now - last_frame < Interval())
+			{
+				PointerMoved();
 				return;
+			}
 			int x = 0, y = 0, w = in_width, h = in_height;
 			if(auto crop = static_cast<spa_meta_region *>(spa_buffer_find_meta_data(buf, SPA_META_VideoCrop, sizeof(spa_meta_region))))
 			{
@@ -1103,28 +1328,43 @@ class PwVideo : public PcFrameSource
 			const size_t needed = d.chunk->offset + static_cast<size_t>(y + h - 1) * stride + static_cast<size_t>(x + w) * 4;
 			if(needed > d.maxsize)
 				return;
-			AVFrame *f = Convert(pixels + static_cast<size_t>(y) * stride + static_cast<size_t>(x) * 4, stride, w, h);
+			PcCursor::Placement placed;
+			AVFrame *f = Convert(pixels + static_cast<size_t>(y) * stride + static_cast<size_t>(x) * 4, stride, w, h, &placed);
 			if(!f)
 				return;
+			placed.src_x = x;
+			placed.src_y = y;
 			have_last = true;
 			last_frame = now;
 			{
+				// The picture without the pointer, kept for when only the pointer moves; out at once, or
+				// by Next() when it is time
 				std::lock_guard<std::mutex> lock(mutex);
-				if(latest)
-					av_frame_free(&latest);
-				latest = f;
+				if(clean)
+					av_frame_free(&clean);
+				clean = f;
+				place = placed;
+				dirty = true;
+				if(now >= last_publish + Interval())
+					Compose(now);
 			}
 			changed.notify_one();
 		}
 
 		/** Into the picture size, keeping the shape: black bars where it does not fill it. */
-		AVFrame *Convert(const uint8_t *pixels, int stride, int w, int h)
+		AVFrame *Convert(const uint8_t *pixels, int stride, int w, int h, PcCursor::Placement *placed)
 		{
 			const double fit = std::min(static_cast<double>(width) / w, static_cast<double>(height) / h);
 			const int fw = std::clamp(static_cast<int>(w * fit) & ~1, 2, width);
 			const int fh = std::clamp(static_cast<int>(h * fit) & ~1, 2, height);
 			const int ox = ((width - fw) / 2) & ~1;
 			const int oy = ((height - fh) / 2) & ~1;
+			placed->src_w = w;
+			placed->src_h = h;
+			placed->dst_x = ox;
+			placed->dst_y = oy;
+			placed->dst_w = fw;
+			placed->dst_h = fh;
 			AVFrame *f = av_frame_alloc();
 			f->format = format_out;
 			f->width = width;
@@ -1167,6 +1407,9 @@ class PwVideo : public PcFrameSource
 			changed.notify_all();
 		}
 
+		// KWin's or Mutter's stream, for as long as this picture: declared first, so that they end last
+		std::unique_ptr<PcKwin::Stream> kwin_stream;
+		std::unique_ptr<PcMutter::Stream> mutter_stream;
 		PwConnection connection;
 		pw_stream *stream = nullptr;
 		spa_hook stream_listener = {};
@@ -1187,6 +1430,7 @@ class PwVideo : public PcFrameSource
 		int in_width = 0, in_height = 0;
 		PcScaler scaler;
 
+		// When a picture was last converted (PipeWire's thread only)
 		bool have_last = false;
 		std::chrono::steady_clock::time_point last_frame;
 
@@ -1195,6 +1439,13 @@ class PwVideo : public PcFrameSource
 		AVFrame *latest = nullptr;
 		bool ended = false;
 		std::string why;
+		// With the mutex: the newest picture without the pointer and where the picture lies in it, the
+		// pointer, whether either changed since the last picture handed out, and when that was
+		AVFrame *clean = nullptr;
+		PcCursor::Placement place;
+		PcCursor::State cursor;
+		bool dirty = false;
+		std::chrono::steady_clock::time_point last_publish;
 };
 
 } // namespace
@@ -1700,6 +1951,149 @@ class PwSound : public PcSoundSource
 };
 
 } // namespace
+
+// ------------------------------------------------------------------ a microphone for the players
+
+namespace {
+
+/**
+ * "ControlTogether microphone": a PipeWire node of the class Audio/Source, which programs list
+ * among the microphones (PipeWire's own, PulseAudio's and ALSA's through PipeWire). Its samples
+ * come from Push(); a little is kept before it starts playing, silence where none come.
+ */
+class PwMic : public PcMicSink
+{
+	public:
+		~PwMic() override
+		{
+			const PwApi &pw = Pw();
+			if(connection.loop && stream)
+			{
+				connection.Lock();
+				pw.stream_disconnect(stream);
+				pw.stream_destroy(stream);
+				stream = nullptr;
+				connection.Unlock();
+			}
+			connection.Close();
+		}
+
+		bool Open(std::string *error)
+		{
+			if(!connection.Open("psrpt-mic", -1, error))
+				return false;
+			const PwApi &pw = Pw();
+			connection.Lock();
+			// Not linked by the system to a speaker: it is a microphone that programs record from
+			stream = pw.stream_new(connection.core, "ControlTogether microphone",
+				pw.properties_new(PW_KEY_MEDIA_TYPE, "Audio", PW_KEY_MEDIA_CATEGORY, "Playback", PW_KEY_MEDIA_CLASS, "Audio/Source",
+					PW_KEY_MEDIA_ROLE, "Communication", PW_KEY_NODE_NAME, "controltogether.microphone",
+					PW_KEY_NODE_DESCRIPTION, "ControlTogether microphone", PW_KEY_NODE_NICK, "ControlTogether",
+					PW_KEY_NODE_LATENCY, "480/48000", PW_KEY_NODE_AUTOCONNECT, "false", nullptr));
+			if(!stream)
+			{
+				connection.Unlock();
+				*error = "PipeWire gave no stream";
+				return false;
+			}
+			spa_zero(stream_events);
+			stream_events.version = PW_VERSION_STREAM_EVENTS;
+			stream_events.process = &PwMic::OnProcess;
+			pw.stream_add_listener(stream, &stream_listener, &stream_events, this);
+			uint8_t buffer[512];
+			spa_pod_builder b = SPA_POD_BUILDER_INIT(buffer, sizeof(buffer));
+			spa_audio_info_raw raw;
+			spa_zero(raw);
+			raw.format = SPA_AUDIO_FORMAT_S16;
+			raw.rate = 48000;
+			raw.channels = 1;
+			raw.position[0] = SPA_AUDIO_CHANNEL_MONO;
+			const spa_pod *params[1] = { spa_format_audio_raw_build(&b, SPA_PARAM_EnumFormat, &raw) };
+			const int err = pw.stream_connect(stream, PW_DIRECTION_OUTPUT, PW_ID_ANY,
+				static_cast<pw_stream_flags>(PW_STREAM_FLAG_MAP_BUFFERS | PW_STREAM_FLAG_RT_PROCESS), params, 1);
+			connection.Unlock();
+			if(err < 0)
+			{
+				*error = "the microphone could not be connected to PipeWire";
+				return false;
+			}
+			return true;
+		}
+
+		void Push(const int16_t *samples, size_t count) override
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			// At most a quarter of a second waits: more would be heard late, the oldest goes
+			const size_t most = 48000 / 4;
+			ring.insert(ring.end(), samples, samples + count);
+			if(ring.size() > most)
+				ring.erase(ring.begin(), ring.begin() + static_cast<std::ptrdiff_t>(ring.size() - most));
+		}
+
+	private:
+		static void OnProcess(void *data)
+		{
+			auto self = static_cast<PwMic *>(data);
+			const PwApi &pw = Pw();
+			pw_buffer *b = pw.stream_dequeue_buffer(self->stream);
+			if(!b)
+				return;
+			spa_buffer *buf = b->buffer;
+			if(buf->n_datas > 0 && buf->datas[0].data && buf->datas[0].chunk)
+			{
+				spa_data &d = buf->datas[0];
+				auto out = static_cast<int16_t *>(d.data);
+				// What PipeWire asks for this round (from 0.3.49), else the node's 10 ms
+				size_t count = 480;
+#if PW_CHECK_VERSION(0, 3, 49)
+				if(b->requested)
+					count = static_cast<size_t>(b->requested);
+#endif
+				count = std::min<size_t>(count, d.maxsize / sizeof(int16_t));
+				self->Fill(out, count);
+				d.chunk->offset = 0;
+				d.chunk->stride = sizeof(int16_t);
+				d.chunk->size = static_cast<uint32_t>(count * sizeof(int16_t));
+			}
+			pw.stream_queue_buffer(self->stream, b);
+		}
+
+		/** On PipeWire's thread: what came, after 40 ms have gathered (and again after it ran dry). */
+		void Fill(int16_t *out, size_t count)
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			if(!playing && ring.size() >= 48000 / 25)
+				playing = true;
+			size_t taken = 0;
+			if(playing)
+			{
+				taken = std::min(count, ring.size());
+				std::copy(ring.begin(), ring.begin() + static_cast<std::ptrdiff_t>(taken), out);
+				ring.erase(ring.begin(), ring.begin() + static_cast<std::ptrdiff_t>(taken));
+				if(ring.empty())
+					playing = false;
+			}
+			std::fill(out + taken, out + count, static_cast<int16_t>(0));
+		}
+
+		PwConnection connection;
+		pw_stream *stream = nullptr;
+		spa_hook stream_listener = {};
+		pw_stream_events stream_events = {};
+		std::mutex mutex;
+		std::deque<int16_t> ring;
+		bool playing = false;
+};
+
+} // namespace
+
+std::unique_ptr<PcMicSink> PcLinux::OpenMic(std::string *error)
+{
+	auto mic = std::make_unique<PwMic>();
+	if(!mic->Open(error))
+		return nullptr;
+	return mic;
+}
 
 std::unique_ptr<PcSoundSource> PcLinux::OpenSound(const PcCapture::Config &config, PcSamples samples, PcSoundInfo *info, std::string *error)
 {

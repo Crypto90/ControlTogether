@@ -7,6 +7,8 @@
 #include "appupdate.h"
 #include "discoverymanager.h"
 #include "gamecomputersetup.h"
+#include "gcdesktop.h"
+#include "pcsource.h"
 #include "qmlmainwindow.h"
 #include "settings.h"
 #include "streamsession.h"
@@ -19,6 +21,7 @@
 #include <QSet>
 #include <QSysInfo>
 
+#include <algorithm>
 #include <thread>
 
 namespace {
@@ -449,6 +452,24 @@ void QmlBackend::gameComputerNotPaired(const QString &id)
 	settings->SetGameComputers(stored);
 }
 
+QVariantMap QmlBackend::gameComputerPicture(int height, int fps, int kbps) const
+{
+	const int h = std::clamp(height, 360, 2160);
+	const int width = (h * 16 / 9 + 1) & ~1;
+	const int rate = std::clamp(fps, 15, 120);
+	QVariantMap m;
+	m[QStringLiteral("width")] = width;
+	m[QStringLiteral("height")] = h;
+	m[QStringLiteral("fps")] = rate;
+	m[QStringLiteral("auto")] = kbps <= 0;
+	m[QStringLiteral("startMbps")] = qRound(PcSource::BitrateFor(width, h, rate) / 1000.0);
+	m[QStringLiteral("maxMbps")] = qRound(PcSource::AutoMaxBitrateFor(width, h, rate) / 1000.0);
+	m[QStringLiteral("mbps")] = kbps > 0 ? qRound(kbps / 1000.0) : 0;
+	// As the session keeps it while friends are there (streamsession_gc.cpp, kGcGuestMaxKbps)
+	m[QStringLiteral("friendsMbps")] = 40;
+	return m;
+}
+
 void QmlBackend::startGameComputer(const QString &id)
 {
 	const QVariantMap e = gameComputerEntry(id);
@@ -505,6 +526,11 @@ void QmlBackend::startGameComputer(const QString &id)
 	// Not found, and it said which adapters wake it: woken first ("Wake up & play")
 	if(f.isEmpty())
 		info.gc_wake = s.value(QStringLiteral("wake")).toStringList();
+	// Control the game computer: as the host chose it for its desktop and for Game Mode, else by the
+	// mode it is in (on its desktop, off in Game Mode: gcdesktop.h)
+	info.gc_desktop = GcDesktop::FromEntry(s, GcDesktop::KeyFor(coplay::kGcModeDesktop));
+	info.gc_desktop_game = GcDesktop::FromEntry(s, GcDesktop::KeyFor(coplay::kGcModeGame));
+	info.gc_can_wake = !s.value(QStringLiteral("wake")).toStringList().isEmpty();
 	// What it shares: a window or a screen of it chosen in the app, else its whole screen
 	info.pc_target = s.value(QStringLiteral("target")).toMap();
 	if(info.pc_target.value(QStringLiteral("kind")).toString().isEmpty())
@@ -512,18 +538,49 @@ void QmlBackend::startGameComputer(const QString &id)
 		info.pc_target.clear();
 		info.pc_target[QStringLiteral("title")] = info.gc_name;
 	}
-	// The picture as high as for a game on this computer; its width follows its shape there
-	const int height = settings->GetCoPlayPcHeight();
+	// Its own picture (Settings, Stream quality, from 1.0.0): as high as chosen there (the width follows
+	// its shape there), 30, 60 or 120 frames a second, and its bit rate (0: Auto, adapting to the network)
+	const int height = settings->GetGameComputerHeight();
 	info.video_profile.height = static_cast<unsigned int>(height);
 	info.video_profile.width = static_cast<unsigned int>((height * 16 / 9 + 1) & ~1);
-	if (info.video_profile.max_fps < 30)
-		info.video_profile.max_fps = 60;
-	info.pc_video_kbps = settings->GetCoPlayPcBitrate();
+	info.video_profile.max_fps = static_cast<unsigned int>(std::clamp(settings->GetGameComputerFps(), 30, 120));
+	info.pc_video_kbps = settings->GetGameComputerBitrate();
+	// The decoder starts with H.264; the Welcome says the codec it chose from what this app asks for
 	info.video_profile.codec = CHIAKI_CODEC_H264;
+	info.gc_codec = settings->GetGameComputerCodec();
+	// HDR needs the Vulkan renderer, as a console's
+	info.gc_hdr = settings->GetGameComputerHdr() && settings->GetRenderBackend() != RenderBackend::OpenGL;
+	info.gc_match_screen = settings->GetGameComputerMatchScreen();
 	info.enable_dualsense = false;
 	info.coplay_room_game = e.value(QStringLiteral("app")).toString();
 	info.coplay_room_title_id = QString();
 	createSession(info);
 	if (session)
+	{
 		connect(session, &StreamSession::GameComputerNotPaired, this, &QmlBackend::gameComputerNotPaired);
+		connect(session, &StreamSession::GameComputerDesktopRemembered, this, &QmlBackend::rememberGameComputerDesktop);
+	}
+}
+
+void QmlBackend::rememberGameComputerDesktop(const QString &id, int mode, int choice)
+{
+	// For that mode only: "desktop" for its desktop (and a game computer without modes), "desktop_game"
+	// for Game Mode; none: by the mode again
+	const QString key = GcDesktop::KeyFor(mode);
+	QVariantList stored = settings->GetGameComputers();
+	bool changed = false;
+	for(QVariant &v : stored)
+	{
+		QVariantMap m = v.toMap();
+		if(m.value(QStringLiteral("id")).toString() != id || GcDesktop::FromEntry(m, key) == choice)
+			continue;
+		if(choice == GcDesktop::kAutomatic)
+			m.remove(key);
+		else
+			m[key] = choice == GcDesktop::kOn;
+		v = m;
+		changed = true;
+	}
+	if(changed)
+		settings->SetGameComputers(stored);
 }

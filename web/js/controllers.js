@@ -529,6 +529,13 @@ export function readGeneralPrefs(get) {
     menuButtons: cleanButtons(buttons, DEFAULT_MENU_BUTTONS),
     // Notifications say who wrote, not what, unless the player wants the words (off, as in the app)
     notifyWords: get('psrpt.notifyWords') === '1',
+    // The stream statistics (js/statsline.js): off, compact, detailed; on before 1.0.0 is detailed
+    statsLevel: get('psrpt.statsLevel') !== null && get('psrpt.statsLevel') !== undefined
+      ? Math.max(0, Math.min(2, Number(get('psrpt.statsLevel')) || 0)) : (get('psrpt.stats') === '1' ? 2 : 0),
+    statsItems: Number.isFinite(Number(get('psrpt.statsItems'))) && get('psrpt.statsItems') !== null && get('psrpt.statsItems') !== undefined
+      ? Number(get('psrpt.statsItems')) & 255 : 1 | 4 | 8 | 16,
+    statsCorner: [0, 1, 2, 3].includes(Number(get('psrpt.statsCorner'))) && get('psrpt.statsCorner') !== null && get('psrpt.statsCorner') !== undefined
+      ? Number(get('psrpt.statsCorner')) : 1,
   };
 }
 
@@ -540,6 +547,9 @@ export function generalPrefEntry(name, value) {
     case 'menuOn': return ['psrpt.menuOn', value ? '1' : '0'];
     case 'menuButtons': return ['psrpt.menuButtons', JSON.stringify(value)];
     case 'notifyWords': return ['psrpt.notifyWords', value ? '1' : '0'];
+    case 'statsLevel': return ['psrpt.statsLevel', String(value)];
+    case 'statsItems': return ['psrpt.statsItems', String(value & 255)];
+    case 'statsCorner': return ['psrpt.statsCorner', String(value)];
     default: return null;
   }
 }

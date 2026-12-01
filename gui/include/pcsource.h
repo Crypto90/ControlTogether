@@ -96,12 +96,44 @@ void PictureSize(const Target &target, int height, int *width_out, int *height_o
 
 /** The bit rate for a picture of that size, in kbit/s: 15 Mbit/s for 1080p at 60, more for more. */
 int BitrateFor(int width, int height, int fps);
+/**
+ * The most a game computer's Auto bit rate grows to on a clean link, in kbit/s (it starts at
+ * BitrateFor()): 30 Mbit/s for 1080p at 60, more for more, at most 100 Mbit/s (4K at 60 and up).
+ */
+int AutoMaxBitrateFor(int width, int height, int fps);
 
 /**
  * The H.264 encoder on the graphics card that PcCapture would use ("h264_videotoolbox"), or
  * empty if there is none and it would encode in software. Tried once, then remembered.
  */
 std::string HardwareEncoder();
+
+/**
+ * What the graphics card encodes besides H.264 (a game computer's picture, docs/game-computer.md):
+ * HEVC and AV1, and each in 10 bits for HDR. Only on the card: in software they cannot keep up
+ * with a game. Tried once (each encoder opened for a moment), then remembered.
+ */
+struct Encoders
+{
+	std::string hevc;
+	std::string av1;
+	bool hevc_10bit = false;
+	bool av1_10bit = false;
+};
+Encoders HardwareEncoders();
+
+/**
+ * Whether this computer can capture its screen in HDR (10 bits, BT.2020 with PQ) where the
+ * screen shows HDR: a Mac with Apple silicon from macOS 15 (ScreenCaptureKit). Not Windows and
+ * Linux yet (docs/game-computer.md says why).
+ */
+bool CanCaptureHdr();
+
+/**
+ * Whether the screen of a target shows HDR now (a Mac: an XDR or other EDR screen), and the most
+ * light it gives, in cd/m² (0 where it does not say).
+ */
+bool HdrScreen(const Target &target, double *peak_nits = nullptr);
 
 /** The window or screen again, by what was chosen earlier: the same handle, or the same program and title. */
 Target Find(const Target &chosen);
@@ -177,12 +209,28 @@ class PcCapture
 			quint32 portal_node = 0;
 			/** Not null: the pictures come from here, NV12 at width x height (the target is only named). */
 			std::shared_ptr<PcFrameFeed> feed;
+			/**
+			 * The picture's codec (a game computer's: what the app can decode, coplay::ChooseGcCodec()).
+			 * HEVC and AV1 only on the graphics card; where none opens, H.264 (h264_fallback) or nothing.
+			 */
+			enum class Codec { H264, Hevc, Av1 };
+			Codec codec = Codec::H264;
+			/**
+			 * HDR10 (HEVC and AV1 only): captured in 10 bits (P010), BT.2020 with PQ. Where the capture
+			 * or the encoder cannot, the picture is SDR in the same codec (Hdr() says which).
+			 */
+			bool hdr = false;
+			/** Where no encoder of `codec` opens: H.264 instead (false: Start() fails, the session keeps its codec). */
+			bool h264_fallback = true;
 		};
 
 		/** Called from the capture's own threads. */
 		struct Callbacks
 		{
-			/** One access unit, Annex B, with SPS and PPS in front of every key frame. */
+			/**
+			 * One access unit, Annex B, with SPS and PPS (H.265: VPS, SPS, PPS) in front of every key
+			 * frame; AV1: its OBUs, the sequence header in front of every key frame.
+			 */
 			std::function<void(const uint8_t *data, size_t size)> on_video;
 			/** One Opus frame (480 samples, stereo, 48 kHz). */
 			std::function<void(const uint8_t *data, size_t size)> on_audio;
@@ -208,6 +256,32 @@ class PcCapture
 		void RequestKeyframe();
 		/** The encoder in use ("h264_nvenc"), once started. */
 		std::string Encoder() const;
+		/**
+		 * The bit rate from now on (kbit/s, 1000 to 100000), as a game computer's app asks for it
+		 * (docs/game-computer.md, "Wi-Fi"). x264 takes it as it goes; the encoders on graphics cards
+		 * (and Windows' own) start anew with it, which costs a key frame and a short pause: those change
+		 * only for a quarter or more and at most every 10 seconds, the newest wish winning; `forced`
+		 * (lower because the picture gets lost on the way) or a drop to well under two thirds after 2
+		 * seconds already. From any thread.
+		 */
+		void SetBitrate(int kbps, bool forced = false);
+		struct Stats
+		{
+			/** The encoder's bit rate now (kbit/s). */
+			int target_kbps = 0;
+			/** A picture's time in the encoder lately, on average (microseconds; 0: not known yet). */
+			int encode_us = 0;
+			/** Pictures encoded in the last second. */
+			int fps = 0;
+			/** Times the encoder took another bit rate, and of those, started anew for it. */
+			int retargets = 0;
+			int restarts = 0;
+		};
+		Stats GetStats() const;
+		/** The codec in use, once started: Config::codec, or H.264 where none of it opened. */
+		Config::Codec CodecInUse() const;
+		/** Whether the picture is HDR10, once started. */
+		bool Hdr() const;
 		/** Whether the sound is the program's alone, or everything but this app's. */
 		std::string SoundSource() const;
 
@@ -250,6 +324,35 @@ class PcProgramSound
 
 		void Start();
 		void Stop();
+
+	private:
+		struct Private;
+		std::unique_ptr<Private> d;
+};
+
+/**
+ * A microphone of this computer's that its games and voice chats can choose, "ControlTogether
+ * microphone": a game computer's player speaks into the game through it (docs/game-computer.md).
+ * Linux and SteamOS: a PipeWire source that is there while this object is (and goes with the
+ * program, also when it ends unexpectedly). Windows and macOS have no such microphone without a
+ * driver installed for it: Unsupported() says so.
+ */
+class PcVirtualMic
+{
+	public:
+		/** Why there is none on this computer, in words; empty where there can be one. */
+		static QString Unsupported();
+
+		PcVirtualMic();
+		~PcVirtualMic();
+		PcVirtualMic(const PcVirtualMic &) = delete;
+		PcVirtualMic &operator=(const PcVirtualMic &) = delete;
+
+		bool Open(std::string *error);
+		void Close();
+		bool IsOpen() const;
+		/** One Opus frame (48 kHz, one channel, as the app's voice chat makes them). Any thread. */
+		void PushOpus(const uint8_t *data, size_t size);
 
 	private:
 		struct Private;

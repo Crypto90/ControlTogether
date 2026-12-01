@@ -19,6 +19,7 @@ QtObject {
     property int gameComputerMode: 0
     property bool gameComputerWaking: false
     property bool coplayGuestsSwitchModes: false
+    property bool gameComputerDesktop: false
     property string pcSourceName: ""
     property string pcSourceKind: ""
     property string gameComputerKind: ""
@@ -76,6 +77,7 @@ QtObject {
     property var coplayDesktopGuests: []
     property bool coplayDesktopAllowed: false
     property bool coplayDesktopOn: false
+    property bool coplayFriendsDesktop: false
     property bool coplayMusicMayPlay: false
     property var coplayMusicUpNext: []
     property bool coplayMusicMayChoose: false
@@ -105,6 +107,7 @@ QtObject {
     function coplaySetKeyMouse() { return undefined; }
     function coplaySetDesktop() { return undefined; }
     function coplayStopDesktop() { return undefined; }
+    function coplaySetFriendsDesktop() { return undefined; }
     function coplaySetDesktopOn() { return undefined; }
     function coplayBlock() { return undefined; }
     function coplayAdmit() { return undefined; }

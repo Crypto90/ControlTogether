@@ -11,7 +11,7 @@ import "../controls" as C
 C.SettingsPage {
     id: page
     title: qsTr("Stream quality")
-    description: qsTr("What the console sends you. Each kind of console keeps its own values, for at home and away.")
+    description: qsTr("What your consoles and game computers send you. Each kind of console keeps its own values, for at home and away; game computers have theirs at the end.")
 
     /** The values shown are the PS5's, else the PS4's. */
     property bool ps5: true
@@ -569,6 +569,141 @@ C.SettingsPage {
                              : qsTr("The PS4 values for at home and away go back to the defaults."),
                     () => page.resetDefaults(), null,
                     { kind: "warning", icon: "refresh", danger: true, kicker: qsTr("Stream quality"), yes: qsTr("Back to the defaults"), no: qsTr("Cancel") })
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ game computers
+
+    // What a game computer sends (docs/game-computer.md, from 1.0.0 its own: before, This computer's
+    // Picture and Bit rate on the Host page and the PS5's frame rate), its codec and HDR, and its screen
+    C.SettingsGroup {
+        id: gameComputers
+        readonly property var picture: Chiaki.gameComputerPicture(Chiaki.settings.gameComputerHeight,
+                                                                  Chiaki.settings.gameComputerFps,
+                                                                  Chiaki.settings.gameComputerBitrate)
+        title: qsTr("Game computers")
+
+        C.SettingsRow {
+            title: qsTr("Picture")
+            subtitle: qsTr("Its height; the width follows the shape of what the game computer shares.")
+            keywords: qsTr("game computer resolution 720p 1080p 1440p 4K picture size steam deck pc")
+            textMinimum: 220
+
+            C.Segmented {
+                readonly property var heights: [720, 1080, 1440, 2160]
+                Accessible.name: qsTr("A game computer's picture")
+                model: ["720p", "1080p", "1440p", "4K"]
+                currentIndex: Math.max(0, heights.indexOf(Chiaki.settings.gameComputerHeight))
+                onActivated: (index) => Chiaki.settings.gameComputerHeight = heights[index]
+            }
+        }
+
+        C.SettingsRow {
+            title: qsTr("Frame rate")
+            subtitle: qsTr("Pictures per second. 120 wants a game, a graphics card and a network there that keep up.")
+            keywords: qsTr("game computer fps 30 60 120 smooth")
+            textMinimum: 220
+
+            C.Segmented {
+                readonly property var rates: [30, 60, 120]
+                Accessible.name: qsTr("A game computer's frame rate")
+                model: [qsTr("30 fps"), qsTr("60 fps"), qsTr("120 fps")]
+                currentIndex: Math.max(0, rates.indexOf(Chiaki.settings.gameComputerFps))
+                onActivated: (index) => Chiaki.settings.gameComputerFps = rates[index]
+            }
+        }
+
+        C.SettingsRow {
+            readonly property var picture: gameComputers.picture
+            title: qsTr("Bit rate")
+            subtitle: picture.auto
+                      ? qsTr("Adapts to the network as you play: about %1 Mbit/s at first, up to %2 for this picture, at most %3 while friends are there.")
+                        .arg(picture.startMbps).arg(picture.maxMbps).arg(Math.min(picture.maxMbps, picture.friendsMbps))
+                      : qsTr("Stays at what you choose, up to 100 Mbit/s; at most %1 while friends are there, as each gets a copy.")
+                        .arg(picture.friendsMbps)
+            keywords: qsTr("game computer bitrate mbit mbps auto adaptive wifi network fixed")
+            textMinimum: 220
+
+            RowLayout {
+                spacing: 12
+
+                C.Segmented {
+                    Accessible.name: qsTr("A game computer's bit rate")
+                    model: [qsTr("Auto"), qsTr("Fixed")]
+                    currentIndex: Chiaki.settings.gameComputerBitrate > 0 ? 1 : 0
+                    // Fixed starts where Auto would start
+                    onActivated: (index) => Chiaki.settings.gameComputerBitrate = index === 0 ? 0 : gameComputers.picture.startMbps * 1000
+                }
+
+                C.ValueSlider {
+                    visible: Chiaki.settings.gameComputerBitrate > 0
+                    Accessible.name: qsTr("A game computer's bit rate in Mbit/s")
+                    implicitWidth: 230
+                    valueWidth: 84
+                    from: 2
+                    to: 100
+                    stepSize: 1
+                    value: Chiaki.settings.gameComputerBitrate / 1000
+                    valueText: qsTr("%1 Mbit/s").arg(Math.round(value))
+                    onMoved: Chiaki.settings.gameComputerBitrate = Math.round(value) * 1000
+                }
+            }
+        }
+
+        C.SettingsRow {
+            title: qsTr("Video codec")
+            subtitle: Chiaki.settings.gameComputerCodec === 3
+                      ? qsTr("AV1 where its graphics card encodes it and this computer decodes it. With friends in your room HEVC instead: their apps and browsers decode H.264 and HEVC.")
+                      : Chiaki.settings.gameComputerCodec === 2
+                      ? qsTr("HEVC where its graphics card encodes it: sharper than H.264 at the same bit rate.")
+                      : Chiaki.settings.gameComputerCodec === 1
+                      ? qsTr("H.264 always, as before: every computer and phone decodes it.")
+                      : qsTr("HEVC or AV1 where both computers can, else H.264. AV1 only while you play alone.")
+            keywords: qsTr("h264 h265 hevc av1 codec game computer picture")
+            textMinimum: 220
+
+            C.Segmented {
+                // Chiaki.settings.gameComputerCodec: 0 Automatic, 1 H.264, 2 HEVC, 3 AV1
+                Accessible.name: qsTr("Video codec of a game computer")
+                model: [qsTr("Automatic"), "H.264", "HEVC", "AV1"]
+                currentIndex: Chiaki.settings.gameComputerCodec
+                onActivated: (index) => Chiaki.settings.gameComputerCodec = index
+            }
+        }
+
+        C.SettingsRow {
+            title: qsTr("HDR")
+            subtitle: Chiaki.settings.rendererBackend === 1
+                      ? qsTr("Needs the Vulkan renderer (Settings, Picture).")
+                      : Chiaki.settings.gameComputerCodec === 1
+                      ? qsTr("Needs HEVC or AV1.")
+                      : qsTr("HDR10 where its screen shows HDR and it captures it: a Mac with Apple silicon so far. Elsewhere the picture stays SDR.")
+            keywords: qsTr("hdr hdr10 pq bt.2020 game computer")
+            textMinimum: 220
+            switchItem: gcHdr
+
+            C.Toggle {
+                id: gcHdr
+                Accessible.name: qsTr("HDR from a game computer")
+                enabled: Chiaki.settings.rendererBackend !== 1 && Chiaki.settings.gameComputerCodec !== 1
+                checked: Chiaki.settings.gameComputerHdr
+                onToggled: Chiaki.settings.gameComputerHdr = checked
+            }
+        }
+
+        C.SettingsRow {
+            title: qsTr("Match its screen to this one")
+            subtitle: qsTr("Its screen gets your picture's height and frame rate while you play, and goes back after. Not in Steam's Game Mode, where Steam sets the screen.")
+            keywords: qsTr("resolution refresh rate display mode match screen game computer")
+            textMinimum: 220
+            switchItem: gcMatch
+
+            C.Toggle {
+                id: gcMatch
+                Accessible.name: qsTr("Match its screen to this one")
+                checked: Chiaki.settings.gameComputerMatchScreen
+                onToggled: Chiaki.settings.gameComputerMatchScreen = checked
             }
         }
     }

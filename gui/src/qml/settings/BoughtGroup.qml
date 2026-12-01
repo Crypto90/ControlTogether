@@ -28,7 +28,7 @@ C.SettingsGroup {
         readonly property string note: Chiaki.settings.codeWhere === "shop" ? Chiaki.settings.codeNote : ""
         title: qsTr("Redeem a code")
         subtitle: redeemRow.note.length > 0 ? redeemRow.note
-                  : qsTr("Bought a look, a controller skin or a membership on Ko-fi? Enter the code from the e-mail of your order. It works on up to three of your computers. Looks then wait under Settings › Stream scenes › Look, skins under Settings › Controller skins; a membership's key goes into the field above.")
+                  : qsTr("Bought a look, a controller skin or a membership on Ko-fi? Enter the code from the e-mail of your order. The same code works in ControlTogether and in CryptoPad, six times in all: each app on each computer counts once. Looks then wait under Settings › Stream scenes › Look, skins under Settings › Controller skins; a membership's key goes into the field above.")
         keywords: qsTr("redeem code ko-fi bought buy purchase order e-mail look skin voucher membership supporter key")
         textMinimum: 200
 

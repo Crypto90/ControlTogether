@@ -295,6 +295,12 @@ public:
     /** This computer's picture: width, height, fps, auto (no Bit rate chosen) and mbps for each friend.
      *  `kbps` is the Host page's Bit rate (0 Auto); without it, the setting's. */
     Q_INVOKABLE QVariantMap pcPicture(const QVariantMap &target, int height, int kbps = -1) const;
+    /**
+     * What a game computer sends at these settings (Settings, Stream quality): "width" (16:9, the
+     * shape there may differ), "height", "fps", "auto" (kbps 0), "startMbps" and "maxMbps" (Auto starts
+     * there and grows at most to there), "mbps" (a chosen rate), "friendsMbps" (the most while friends are there).
+     */
+    Q_INVOKABLE QVariantMap gameComputerPicture(int height, int fps, int kbps) const;
     /** Host: share a window or a screen of this computer, as set up on the Host page. */
     Q_INVOKABLE void hostThisComputer(const QVariantMap &target);
     /** A session without a game: the players only talk, see each other and write ("Just talk"). */
@@ -472,6 +478,11 @@ private:
     QString gameComputerAppName() const;
     void startGameComputer(const QString &id);
     void gameComputerNotPaired(const QString &id);
+    /**
+     * Control the game computer, switched in a session in a mode: kept for that game computer and that
+     * mode (its entry's "desktop" or "desktop_game", a GcDesktop::Choice; gcdesktop.h).
+     */
+    void rememberGameComputerDesktop(const QString &id, int mode, int choice);
     /** Host: shares what was found (and, on Linux, what the system's screen sharing gave). */
     void startThisComputer(const PcSource::Target &target, std::shared_ptr<PcPortal> portal, int portal_fd, quint32 portal_node);
     /** Linux: the system is asking which window or screen. */

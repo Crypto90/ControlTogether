@@ -2,6 +2,8 @@
 
 #include <streamsession.h>
 #include "audiodevices.h"
+#include "gcdesktop.h"
+#include "voicechat.h"
 #include "supporterlinks.h"
 #include "liveskins.h"
 #include <settings.h>
@@ -12,6 +14,7 @@
 #include <virtualpads.h>
 #include <keymouse.h>
 
+#include <coplay/desktop.h>
 #include <coplay/gamecomputer.h>
 
 #include <chiaki/base64.h>
@@ -441,6 +444,14 @@ static void SessionSetsuCb(SetsuEvent *event, void *user);
 #if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
 static void SessionSDeckCb(SDeckEvent *event, void *user);
 #endif
+double StreamSession::GetDecodeMs() const
+{
+	if(!ffmpeg_decoder)
+		return -1;
+	const double us = chiaki_ffmpeg_decoder_decode_us(ffmpeg_decoder);
+	return us > 0 ? us / 1000.0 : -1;
+}
+
 static void FfmpegFrameCb(ChiakiFfmpegDecoder *decoder, void *user);
 
 StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObject *parent)
@@ -494,8 +505,9 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 		pc_portal = connect_info.pc_portal;
 		pc_portal_fd = connect_info.pc_portal_fd;
 		pc_portal_node = connect_info.pc_portal_node;
-		// A game computer's 0 is its own Auto: the limit is kept when it is asked (GcStart)
-		pc_video_kbps = RelayKbps(connect_info.pc_video_kbps);
+		// A game computer's own bit rate keeps the relay's limit only while friends are there (GcStart,
+		// GcGuestLimit); its 0 is its own Auto
+		pc_video_kbps = connect_info.gc_remote ? connect_info.pc_video_kbps : RelayKbps(connect_info.pc_video_kbps);
 		if(pc_video_kbps < connect_info.pc_video_kbps)
 			CHIAKI_LOGI(GetChiakiLog(), "Play Together: %d kbit/s instead of %d, the most the relay asks for each guest",
 				pc_video_kbps, connect_info.pc_video_kbps);
@@ -515,6 +527,16 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 			gc_name = connect_info.gc_name;
 			gc_kind = connect_info.gc_kind;
 			gc_wake = connect_info.gc_wake;
+			// Control the game computer as the host chose it there, else by its mode (gcdesktop.h): on its
+			// desktop, off in Game Mode. Until its mode is known (the Welcome), as on a desktop
+			gc_desktop_choice = connect_info.gc_desktop;
+			gc_desktop_game_choice = connect_info.gc_desktop_game;
+			gc_desktop_on = GcDesktop::On(coplay::kGcModeNone, static_cast<GcDesktop::Choice>(gc_desktop_choice),
+				static_cast<GcDesktop::Choice>(gc_desktop_game_choice));
+			gc_can_wake = connect_info.gc_can_wake;
+			gc_codec_wish = connect_info.gc_codec;
+			gc_hdr_wish = connect_info.gc_hdr;
+			gc_match_screen = connect_info.gc_match_screen;
 			// Mouse and keyboard reach a game on this computer only
 			pc_key_mouse = false;
 		}
@@ -659,6 +681,8 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	{
 		local_video_off = console_video_off;
 		local_audio_off = console_audio_off;
+		// Neither wanted here, and no friends can join to get them: the game computer starts neither
+		gc_pads_only = console_video_off && console_audio_off && !connect_info.coplay_host_enabled;
 	}
 
 	dpad_touch_shortcut1 = connect_info.dpad_touch_shortcut1;
@@ -889,6 +913,12 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	packet_loss_timer->setInterval(200);
 	packet_loss_timer->start();
 	connect(packet_loss_timer, &QTimer::timeout, this, [this]() {
+		// A game computer: what its link says (bit rate, loss, round trip, frame rate)
+		if(gc_client)
+		{
+			GcUpdateLinkStats();
+			return;
+		}
 		if(!HasConsole())
 			return;
 		if(packet_loss_history.size() > 10)
@@ -1153,6 +1183,13 @@ void StreamSession::GoToBed()
 
 void StreamSession::ToggleMute()
 {
+	// A game computer: the host's microphone into a microphone there (GcToggleMic)
+	if(gc_remote && !IsCoPlayGuest())
+	{
+		if(GcToggleMic())
+			emit MutedChanged();
+		return;
+	}
 	// Guests of a shared session have no microphone channel to the console
 	if(!allow_unmute || !HasConsole())
 		return;
@@ -1487,6 +1524,8 @@ void StreamSession::UpdateGamepads()
 		{
 			CHIAKI_LOGI(log.GetChiakiLog(), "Controller %d disconnected", controller->GetDeviceID());
 			controllers.remove(controller_id);
+			// A game computer: its player is free again
+			GcForgetLocal(controller->GetDeviceID());
 			if (controller->IsDualSense() || controller->IsDualSenseEdge())
 			{
 				DisconnectHaptics();
@@ -1598,6 +1637,9 @@ void StreamSession::DpadSendFeedbackState()
 	for(auto controller : controllers)
 	{
 		auto controller_state = controller->GetState();
+		// A game computer: a controller here that is a player of its own is not player 1's
+		if(gc_remote && GcLocalPlayer(controller, controller_state))
+			continue;
 		chiaki_controller_state_or(&state, &state, &controller_state);
 	}
 
@@ -1663,6 +1705,9 @@ void StreamSession::SendFeedbackState()
 	for(auto controller : controllers)
 	{
 		auto controller_state = controller->GetState();
+		// A game computer: a controller here that is a player of its own is not player 1's
+		if(gc_remote && GcLocalPlayer(controller, controller_state))
+			continue;
 		chiaki_controller_state_or(&state, &state, &controller_state);
 	}
 
@@ -2799,6 +2844,9 @@ void StreamSession::Event(ChiakiEvent *event)
 			QMetaObject::invokeMethod(this, [this, left, right, left_adj, right_adj]() {
 				for(auto controller : controllers)
 				{
+					// A game computer: a controller here with a player of its own rumbles as that player
+					if(GcSeated(controller))
+						continue;
 #if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
 					if(haptics_handheld < 1 && (controller->IsHandheld() || (sdeck && controller->IsSteamVirtualUnmasked())))
 #else

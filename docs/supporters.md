@@ -39,7 +39,9 @@ the project's server and puts your supporter key in place. You wait for nobody.
   your membership runs, your app fetches the next key on its own, a few days before the
   old one runs out; the Supporter page says "The key renews by itself while your
   membership runs". Your id stays the same, and with it your room link.
-- **On up to three computers** with the same code. A **Venue** membership has a key
+- **On up to six installations** with the same code: ControlTogether and
+  [CryptoPad](https://github.com/Crypto90/CryptoPad) take one each, so three computers with both apps,
+  or six with one. A **Venue** membership has a key
   for each of up to 4 consoles: each computer that enters the code gets its own. A lost
   code, a computer that replaces one of them and a computer you sell work as for bought
   looks, with the e-mail address you paid with ([Bought on Ko-fi](stream-scenes.md#bought-on-ko-fi)):

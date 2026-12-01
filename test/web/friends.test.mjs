@@ -605,3 +605,67 @@ test('the message a request to the server is signed over', () => {
   assert.equal(str(fc.requestMessage(r.op, r.t, new Map(Object.entries(r.fields)))), r.message);
   assert.equal(str(fc.requestMessage('status_put', '123', { note: 'N', fp: 'F' })), 'psrpt friends 1\nstatus_put\n123\nfp=F\nnote=N\n');
 });
+
+test('friends in a session: the ask and the proof, as the C++ makes them', async () => {
+  const v = V.friend_check;
+  const alice = await identity(V.alice);
+  const bob = await identity(V.bob);
+  const challenge = h(v.challenge);
+  const nonce = h(v.hello_nonce);
+  // The names and keys, worked out the same
+  assert.deepEqual(await fixedKey(v.ek_number), v.ek);
+  assert.equal(hex(await fc.friendAskTag(alice.fp, challenge)), v.tag);
+  assert.equal(hex(await fc.friendAskKey(alice.fp, challenge)), v.ask_key);
+  assert.equal(hex(await fc.dh(await kp(v.ek), alice.ikd.pub)), v.dh);
+  assert.equal(hex(await fc.friendProofKey(h(v.dh), challenge)), v.proof_key);
+
+  // Alice's ask: the head and the nonce to the byte; the sealed signature is random each time
+  const ask = h(v.ask);
+  assert.equal(ask.length, fc.FRIEND_ASK_SIZE);
+  assert.equal(hex(ask.subarray(0, 33)), '01' + v.challenge + v.tag);
+  assert.equal(hex(ask.subarray(33, 45)), hex(await fixedRandom(v.ask_rnd, 12)));
+  const own = await fc.makeFriendAsk(alice, challenge, nonce, randomFrom(v.ask_rnd));
+  assert.equal(hex(own.subarray(0, 45)), hex(ask.subarray(0, 45)));
+  // It names Alice to nobody who does not know her: no fingerprint, no key in it
+  for (const part of [alice.fp, alice.iks.pub, alice.ikd.pub]) assert.ok(!hex(ask).includes(hex(part)));
+
+  // Bob answers the C++'s ask as the C++ did, up to his signature: the head, the nonce, and his two keys sealed
+  const friends = [{ fp: alice.fp, iks: alice.iks.pub, ikd: alice.ikd.pub }];
+  const answer = await fc.answerFriendAsk(bob, friends, nonce, ask, keysFrom([v.ek]), randomFrom(v.proof_rnd));
+  assert.ok(answer, 'Bob answers his friend');
+  assert.equal(hex(answer.hostFp), hex(alice.fp));
+  const proof = h(v.proof);
+  assert.equal(answer.proof.length, fc.FRIEND_PROOF_SIZE);
+  assert.equal(proof.length, fc.FRIEND_PROOF_SIZE);
+  assert.equal(hex(answer.proof.subarray(0, 82 + 12 + 130)), hex(proof.subarray(0, 82 + 12 + 130)));
+  for (const part of [bob.fp, bob.iks.pub, bob.ikd.pub]) assert.ok(!hex(proof).includes(hex(part)));
+
+  // Alice reads who answered: the C++'s proof, the page's, and the page's answer to the page's ask
+  assert.equal(hex(await fc.checkFriendProof(alice, challenge, nonce, proof)), hex(bob.fp));
+  assert.equal(hex(await fc.checkFriendProof(alice, challenge, nonce, answer.proof)), hex(bob.fp));
+  const ownAnswer = await fc.answerFriendAsk(bob, friends, nonce, own);
+  assert.equal(hex(await fc.checkFriendProof(alice, challenge, nonce, ownAnswer.proof)), hex(bob.fp));
+
+  // Worth nothing on another connection, to anybody else, or changed
+  assert.equal(await fc.checkFriendProof(alice, new Uint8Array(16), nonce, proof), null);
+  assert.equal(await fc.checkFriendProof(alice, challenge, new Uint8Array(16), proof), null);
+  assert.equal(await fc.checkFriendProof(bob, challenge, nonce, proof), null);
+  const broken = proof.slice();
+  broken[100] ^= 1;
+  assert.equal(await fc.checkFriendProof(alice, challenge, nonce, broken), null);
+
+  // Not answered: an ask for another guest's Hello, by somebody who is no friend, changed, or by
+  // somebody who knows Alice's fingerprint but not her keys
+  assert.equal(await fc.answerFriendAsk(bob, friends, new Uint8Array(16), ask), null);
+  assert.equal(await fc.answerFriendAsk(bob, [{ fp: bob.fp, iks: bob.iks.pub, ikd: bob.ikd.pub }], nonce, ask), null);
+  assert.equal(await fc.answerFriendAsk(bob, [], nonce, ask), null);
+  const changed = ask.slice();
+  changed[changed.length - 1] ^= 1;
+  assert.equal(await fc.answerFriendAsk(bob, friends, nonce, changed), null);
+  const posing = { ...bob, fp: alice.fp };
+  assert.equal(await fc.answerFriendAsk(bob, friends, nonce, await fc.makeFriendAsk(posing, challenge, nonce)), null);
+  // Which friend an ask names, from the fingerprints alone (what the page looks up a card for)
+  assert.equal(hex(await fc.friendAskedBy([bob.fp, alice.fp], ask)), hex(alice.fp));
+  assert.equal(await fc.friendAskedBy([bob.fp], ask), null);
+  assert.equal(await fc.friendAskedBy([alice.fp], ask.subarray(0, 40)), null);
+});

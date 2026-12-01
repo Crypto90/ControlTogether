@@ -1243,5 +1243,137 @@ Bytes RequestMessage(const std::string &op, const std::string &t, const std::map
 	return Bytes(text.begin(), text.end());
 }
 
+// ------------------------------------------------------------------ friends in a session
+
+static constexpr size_t kAskHead = 1 + 16 + 16;      // version, challenge, tag: the sealed part's additional data
+static constexpr size_t kProofHead = 1 + 16 + 65;    // version, challenge, EK.pub: likewise
+static constexpr size_t kProofPlain = 65 + 65 + 64;  // IKs.pub, IKd.pub, signature
+
+static Bytes AskSigned(const Id16 &challenge, const Id16 &hello_nonce)
+{
+	return Cat({ Label("psrpt friend ask signed"), B(challenge), B(hello_nonce) });
+}
+
+static Bytes ProofSigned(const Id16 &challenge, const Id16 &hello_nonce, const Id16 &host_fp, const Id16 &guest_fp)
+{
+	return Cat({ Label("psrpt friend proof"), B(challenge), B(hello_nonce), B(host_fp), B(guest_fp) });
+}
+
+static Key32 Key32Of(const Bytes &b)
+{
+	Key32 out{};
+	std::memcpy(out.data(), b.data(), std::min(b.size(), out.size()));
+	return out;
+}
+
+Id16 FriendAskTag(const Id16 &host_fp, const Id16 &challenge)
+{
+	return Prefix<16>(Sha256(Cat({ Label("psrpt friend ask"), B(host_fp), B(challenge) })));
+}
+
+Key32 FriendAskKey(const Id16 &host_fp, const Id16 &challenge)
+{
+	return Key32Of(Hkdf(B(challenge), B(host_fp), "psrpt friend ask key", 32));
+}
+
+Key32 FriendProofKey(const Key32 &dh, const Id16 &challenge)
+{
+	return Key32Of(Hkdf(B(challenge), B(dh), "psrpt friend proof key", 32));
+}
+
+bool MakeFriendAsk(const Identity &host, const Id16 &challenge, const Id16 &hello_nonce, Bytes &out, const RandomSource &rnd)
+{
+	Sig sig;
+	uint8_t nonce[12];
+	if(!Sign(host.iks, AskSigned(challenge, hello_nonce), sig) || !Rnd(rnd, nonce, sizeof(nonce)))
+		return false;
+	const Id16 tag = FriendAskTag(host.fp, challenge);
+	Bytes head = Cat({ Bytes{ kFriendCheckVersion }, B(challenge), B(tag) });
+	const Key32 key = FriendAskKey(host.fp, challenge);
+	Bytes sealed;
+	if(!Seal(key.data(), nonce, head, B(sig), sealed))
+		return false;
+	out = Cat({ head, Bytes(nonce, nonce + sizeof(nonce)), sealed });
+	return out.size() == kFriendAskSize;
+}
+
+bool AnswerFriendAsk(const Identity &own, const std::vector<KnownFriend> &friends, const Id16 &hello_nonce, const Bytes &ask,
+	Bytes &proof, Id16 *host_fp, const KeySource &keys, const RandomSource &rnd)
+{
+	if(ask.size() < kFriendAskSize || ask[0] != kFriendCheckVersion)
+		return false;
+	Id16 challenge{}, tag{};
+	std::memcpy(challenge.data(), ask.data() + 1, 16);
+	std::memcpy(tag.data(), ask.data() + 17, 16);
+	// Which friend, if any, the tag names: no one else can tell
+	const KnownFriend *host = nullptr;
+	for(const KnownFriend &f : friends)
+	{
+		if(f.fp != own.fp && FriendAskTag(f.fp, challenge) == tag)
+		{
+			host = &f;
+			break;
+		}
+	}
+	if(!host || Fingerprint(host->iks, host->ikd) != host->fp)
+		return false;
+	// Its signature for this connection, or somebody who only knows its fingerprint asks
+	const Key32 ask_key = FriendAskKey(host->fp, challenge);
+	Bytes sig_bytes;
+	if(!Open(ask_key.data(), ask.data() + kAskHead, Bytes(ask.begin(), ask.begin() + kAskHead),
+			Bytes(ask.begin() + kAskHead + 12, ask.begin() + kFriendAskSize), sig_bytes) || sig_bytes.size() != 64)
+		return false;
+	Sig host_sig{};
+	std::memcpy(host_sig.data(), sig_bytes.data(), 64);
+	if(!Verify(host->iks, AskSigned(challenge, hello_nonce), host_sig))
+		return false;
+
+	// Who we are, signed for this host and this connection, sealed so that only it reads it
+	Sig sig;
+	if(!Sign(own.iks, ProofSigned(challenge, hello_nonce, host->fp, own.fp), sig))
+		return false;
+	KeyPair ek;
+	Key32 dh;
+	uint8_t nonce[12];
+	if(!NewPair(keys, ek) || !Dh(ek, host->ikd, dh) || !Rnd(rnd, nonce, sizeof(nonce)))
+		return false;
+	const Key32 key = FriendProofKey(dh, challenge);
+	Bytes head = Cat({ Bytes{ kFriendCheckVersion }, B(challenge), B(ek.pub) });
+	Bytes sealed;
+	if(!Seal(key.data(), nonce, head, Cat({ B(own.iks.pub), B(own.ikd.pub), B(sig) }), sealed))
+		return false;
+	proof = Cat({ head, Bytes(nonce, nonce + sizeof(nonce)), sealed });
+	if(host_fp)
+		*host_fp = host->fp;
+	return proof.size() == kFriendProofSize;
+}
+
+bool CheckFriendProof(const Identity &host, const Id16 &challenge, const Id16 &hello_nonce, const Bytes &proof, Id16 &guest_fp)
+{
+	if(proof.size() < kFriendProofSize || proof[0] != kFriendCheckVersion
+		|| std::memcmp(proof.data() + 1, challenge.data(), challenge.size()) != 0)
+		return false;
+	Pub ek{};
+	std::memcpy(ek.data(), proof.data() + 17, ek.size());
+	Key32 dh;
+	if(!Dh(host.ikd, ek, dh))
+		return false;
+	const Key32 key = FriendProofKey(dh, challenge);
+	Bytes plain;
+	if(!Open(key.data(), proof.data() + kProofHead, Bytes(proof.begin(), proof.begin() + kProofHead),
+			Bytes(proof.begin() + kProofHead + 12, proof.begin() + kFriendProofSize), plain) || plain.size() != kProofPlain)
+		return false;
+	Pub iks{}, ikd{};
+	Sig sig{};
+	std::memcpy(iks.data(), plain.data(), 65);
+	std::memcpy(ikd.data(), plain.data() + 65, 65);
+	std::memcpy(sig.data(), plain.data() + 130, 64);
+	const Id16 fp = Fingerprint(iks, ikd);
+	if(fp == host.fp || !Verify(iks, ProofSigned(challenge, hello_nonce, host.fp, fp), sig))
+		return false;
+	guest_fp = fp;
+	return true;
+}
+
 } // namespace friends
 } // namespace coplay

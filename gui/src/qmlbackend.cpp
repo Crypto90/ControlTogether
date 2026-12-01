@@ -1743,6 +1743,8 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
 
     try {
         session = new StreamSession(session_info, this);
+        // Friends may control this computer: who is a friend, and the keys that ask them
+        session->SetFriends(friends_client);
     } catch (const Exception &e) {
         emit error(tr("Couldn’t start the stream"), QString::fromLocal8Bit(e.what()));
         return;
@@ -1758,6 +1760,8 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         ChiakiFfmpegFrame frame = chiaki_ffmpeg_decoder_pull_frame(decoder, &frames_lost);
         if (!frame.frame)
             return;
+        // A game computer's HDR10: its light levels where the picture does not carry them
+        session->GcFrameHdr(frame.frame);
         logDecoderDeliveryStats(static_cast<qint64>(chiaki_time_now_monotonic_us()), frames_lost, frame.recovered);
         logDecoderFramePtsStats(static_cast<qint64>(chiaki_time_now_monotonic_us()), frame.pts, frame.duration);
         if (frame.recovered)
@@ -2340,6 +2344,9 @@ QVariantList QmlBackend::pcTargets() const
     // Linux: what the system shared last time comes first, shared again without asking
     const PcSource::Target last = PcSource::Target::FromMap(settings->GetCoPlayPcTarget());
     for (const PcSource::Target &t : PcSource::Targets()) {
+        // A screen of its own (KDE) is for a game computer nobody sits at, not for this computer's host
+        if (t.kind == QLatin1String("virtual"))
+            continue;
         if (t.kind == QLatin1String("portal") && last.kind == t.kind && !last.token.isEmpty())
             list.append(last.ToMap());
         list.append(t.ToMap());

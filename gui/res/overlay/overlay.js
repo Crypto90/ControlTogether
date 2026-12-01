@@ -20,25 +20,25 @@
   // <pad-colours>
   const PAD_COLOURS = {
     "PS5": { "ds4": "PS4 (white)", "xb": "Xbox (white)" },
-    "PS5 (30th anniversary)": { "ds4": "PS4 (white)", "xb": "Xbox (white)" },
+    "PS5 (30th anniversary)": { "ds4": "PS4 (silver)", "xb": "Xbox (white)" },
     "PS5 (black)": { "ds4": "PS4", "xb": "Xbox" },
-    "PS5 (chroma indigo)": { "ds4": "PS4 (blue)", "xb": "Xbox (dracula)" },
+    "PS5 (chroma indigo)": { "ds4": "PS4 (electric purple)", "xb": "Xbox (astral purple)" },
     "PS5 (chroma pearl)": { "ds4": "PS4 (white)", "xb": "Xbox (white)" },
     "PS5 (chroma teal)": { "ds4": "PS4 (blue)", "xb": "Xbox (blue)" },
-    "PS5 (cobalt blue)": { "ds4": "PS4 (blue)", "xb": "Xbox (blue)" },
-    "PS5 (cosmic red)": { "ds4": "PS4 (red)", "xb": "Xbox" },
-    "PS5 (galactic purple)": { "ds4": "PS4 (dracula)", "xb": "Xbox (dracula)" },
-    "PS5 (gray camouflage)": { "ds4": "PS4", "xb": "Xbox" },
-    "PS5 (nova pink)": { "ds4": "PS4 (dracula)", "xb": "Xbox (dracula)" },
-    "PS5 (starlight blue)": { "ds4": "PS4 (blue)", "xb": "Xbox (blue)" },
-    "PS5 (sterling silver)": { "ds4": "PS4 (white)", "xb": "Xbox (white)" },
-    "PS5 (volcanic red)": { "ds4": "PS4 (red)", "xb": "Xbox" }
+    "PS5 (cobalt blue)": { "ds4": "PS4 (blue)", "xb": "Xbox (shock blue)" },
+    "PS5 (cosmic red)": { "ds4": "PS4 (red)", "xb": "Xbox (pulse red)" },
+    "PS5 (galactic purple)": { "ds4": "PS4 (electric purple)", "xb": "Xbox (astral purple)" },
+    "PS5 (gray camouflage)": { "ds4": "PS4 (steel black)", "xb": "Xbox (mineral camo)" },
+    "PS5 (nova pink)": { "ds4": "PS4 (rose gold)", "xb": "Xbox (deep pink)" },
+    "PS5 (starlight blue)": { "ds4": "PS4 (crystal)", "xb": "Xbox (blue)" },
+    "PS5 (sterling silver)": { "ds4": "PS4 (silver)", "xb": "Xbox (white)" },
+    "PS5 (volcanic red)": { "ds4": "PS4 (red)", "xb": "Xbox (pulse red)" }
   };
   // </pad-colours>
   // The PS4's and the Xbox controller's own colours (their pictures' folders), a player's own choice since 0.9.8
   const OWN_COLOURS = {
-    ds4: ['PS4', 'PS4 (white)', 'PS4 (blue)', 'PS4 (red)', 'PS4 (dracula)'],
-    xb: ['Xbox', 'Xbox (white)', 'Xbox (blue)', 'Xbox (dracula)'],
+    ds4: ['PS4', 'PS4 (white)', 'PS4 (blue)', 'PS4 (red)', 'PS4 (dracula)', 'PS4 (gold)', 'PS4 (silver)', 'PS4 (rose gold)', 'PS4 (midnight blue)', 'PS4 (steel black)', 'PS4 (titanium blue)', 'PS4 (electric purple)', 'PS4 (sunset orange)', 'PS4 (green camouflage)', 'PS4 (crystal)'],
+    xb: ['Xbox', 'Xbox (white)', 'Xbox (blue)', 'Xbox (dracula)', 'Xbox (pulse red)', 'Xbox (shock blue)', 'Xbox (electric volt)', 'Xbox (deep pink)', 'Xbox (velocity green)', 'Xbox (astral purple)', 'Xbox (stellar shift)', 'Xbox (mineral camo)', 'Xbox (arctic camo)', 'Xbox (elite series 2)', 'Xbox (elite core white)', 'Xbox (elite core red)', 'Xbox (elite core blue)'],
   };
 
   const params = new URLSearchParams(window.location.search);

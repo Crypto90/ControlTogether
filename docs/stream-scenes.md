@@ -242,20 +242,22 @@ order, `XXXX-XXXX-XXXX-XXXX`, one code for all the looks of that order.
 3. The looks it covers show under **From the project** with **Install** (and later
    **Update**); a click installs one and uses it.
 
-- The code works on **up to three computers** of yours. Each installation of the app makes
+- The code works on **up to six installations** of yours: ControlTogether and
+  [CryptoPad](https://github.com/Crypto90/CryptoPad) (which wears the controller skins) take one each,
+  so three computers with both apps, or six with one. Each installation makes
   an owner token of its own once (32 random bytes, kept in the settings as `looks/owner` and
-  never shown) and sends it with the code; the server binds the code to it. A fourth computer
+  never shown) and sends it with the code; the server binds the code to it. A seventh installation
   is refused. On a new computer you redeem the code again.
 - **Your purchase is always yours to get back** (0.8.0), with the e-mail address you paid with
-  on Ko-fi, never with the code alone. A code that went round gets nobody past its three
-  computers.
+  on Ko-fi, never with the code alone. A code that went round gets nobody past its six
+  installations.
   - **Lost your code?** Right below **Redeem a code**: type that address and choose **Send me
     a new code**. Every code of that address gets a new one in its place, all in one e-mail to
     it; the old ones stop working, and the computers that used them keep working with the new
     ones (with updates). The app always says the same, "If this address bought looks or a
     membership on Ko-fi, a new code is on its way", so nobody learns which addresses bought.
     Three a day per address.
-  - **All three places taken** (a reinstalled system or reset settings count as a new
+  - **All six places taken** (a reinstalled system or reset settings count as a new
     computer)? When redeeming says so, **Move it to this computer** shows below: type the
     address, **Send a number**, and type the 6-digit number from the e-mail within an hour,
     then **Move**. This computer takes the place of the one used longest ago (each code notes,

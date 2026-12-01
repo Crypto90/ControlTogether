@@ -393,12 +393,39 @@ class Settings : public QObject
 		 * Game computers (docs/game-computer.md): each a map with "id" (32 hex), "name", "kind",
 		 * "key" (the pair key, base64url; empty: not paired), "address" (where it was last
 		 * found or was added), "port", "manual" (added by hand), "target" (what it shares: a
-		 * window or screen of it, empty for its whole screen).
+		 * window or screen of it, empty for its whole screen), "desktop" and "desktop_game"
+		 * (Control the game computer as the host switched it on its desktop and in Game Mode:
+		 * true or false; none: by the mode, gcdesktop.h).
 		 */
 		QVariantList GetGameComputers() const	{ return settings.value("gamecomputers/list").toList(); }
 		void SetGameComputers(const QVariantList &list)	{ settings.setValue("gamecomputers/list", list); emit GameComputersUpdated(); }
 		/** This app's id towards game computers (32 hex), made once. */
 		QString GetGameComputerAppId();
+		/**
+		 * The picture a game computer sends (from 1.0.0, its own; before, the Host page's Picture and
+		 * Bit rate for this computer and the PS5's frame rate): its height (720, 1080, 1440, 2160; the
+		 * width follows the shape of what it shares), at first what "This computer" had.
+		 */
+		int GetGameComputerHeight() const		{ return settings.value("gamecomputers/height", GetCoPlayPcHeight()).toInt(); }
+		void SetGameComputerHeight(int h)		{ settings.setValue("gamecomputers/height", h); }
+		/** Its frame rate: 30, 60 or 120. */
+		int GetGameComputerFps() const			{ return settings.value("gamecomputers/fps", 60).toInt(); }
+		void SetGameComputerFps(int fps)		{ settings.setValue("gamecomputers/fps", fps); }
+		/** Its bit rate in kbit/s, fixed (up to 100 Mbit/s); 0: Auto, adapting to the network. */
+		int GetGameComputerBitrate() const		{ return settings.value("gamecomputers/bitrate", 0).toInt(); }
+		void SetGameComputerBitrate(int kbps)	{ settings.setValue("gamecomputers/bitrate", kbps); }
+		/**
+		 * A game computer's picture (docs/game-computer.md): 0 Automatic (HEVC or AV1 where both can,
+		 * else H.264), 1 H.264, 2 HEVC, 3 AV1.
+		 */
+		int GetGameComputerCodec() const		{ return qBound(0, settings.value("gamecomputers/codec", 0).toInt(), 3); }
+		void SetGameComputerCodec(int codec)	{ settings.setValue("gamecomputers/codec", codec); }
+		/** HDR10 where the game computer's screen shows HDR (HEVC and AV1, the Vulkan renderer). */
+		bool GetGameComputerHdr() const			{ return settings.value("gamecomputers/hdr", true).toBool(); }
+		void SetGameComputerHdr(bool on)		{ settings.setValue("gamecomputers/hdr", on); }
+		/** "Match its screen to this one": the game computer's screen set to the picture's height and frame rate. */
+		bool GetGameComputerMatchScreen() const	{ return settings.value("gamecomputers/match_screen", false).toBool(); }
+		void SetGameComputerMatchScreen(bool on)	{ settings.setValue("gamecomputers/match_screen", on); }
 		QVariantMap GetCoPlayPcTarget() const	{ return settings.value("coplay/pc_target").toMap(); }
 		void SetCoPlayPcTarget(const QVariantMap &t)	{ settings.setValue("coplay/pc_target", t); }
 		/** Its picture's bit rate in kbit/s, at most (the Host page's Bit rate); 0: by the picture's size and frame rate. */
@@ -610,8 +637,31 @@ class Settings : public QObject
 		RumbleHapticsIntensity GetRumbleHapticsIntensity() const;
 		void SetRumbleHapticsIntensity(RumbleHapticsIntensity intensity);
 
-		bool GetShowStreamStats() const            { return settings.value("settings/show_stream_stats", false).toBool(); }
-		void SetShowStreamStats(bool enabled)      { settings.setValue("settings/show_stream_stats", enabled); }
+		/** The stream statistics shown at all (a level above off: StreamStats::Level). */
+		bool GetShowStreamStats() const            { return GetStreamStatsLevel() > 0; }
+		void SetShowStreamStats(bool enabled)      { SetStreamStatsLevel(enabled ? 2 : 0); }
+		/**
+		 * The stream statistics' level (from 1.0.0, StreamStats::Level): 0 off, 1 the compact line, 2 the
+		 * detailed card. Before, only on or off ("show_stream_stats"): on is the detailed card. That key is
+		 * kept as it was for an app before 1.0.0.
+		 */
+		int GetStreamStatsLevel() const
+		{
+			if(settings.contains("settings/stream_stats_level"))
+				return qBound(0, settings.value("settings/stream_stats_level").toInt(), 2);
+			return settings.value("settings/show_stream_stats", false).toBool() ? 2 : 0;
+		}
+		void SetStreamStatsLevel(int level)
+		{
+			settings.setValue("settings/stream_stats_level", qBound(0, level, 2));
+			settings.setValue("settings/show_stream_stats", level > 0);
+		}
+		/** What the compact line shows (StreamStats::Item bits; StreamStats::kDefaultItems until chosen). */
+		uint32_t GetStreamStatsItems() const      { return settings.value("settings/stream_stats_items", 1u | 4u | 8u | 16u).toUInt() & 0xffu; }
+		void SetStreamStatsItems(uint32_t items)  { settings.setValue("settings/stream_stats_items", items & 0xffu); }
+		/** Where they stand on the picture (StreamStats::Corner): top right until chosen. */
+		int GetStreamStatsCorner() const           { return qBound(0, settings.value("settings/stream_stats_corner", 1).toInt(), 3); }
+		void SetStreamStatsCorner(int corner)      { settings.setValue("settings/stream_stats_corner", qBound(0, corner, 3)); }
 
 		// Asking GitHub at start whether a newer release exists (qmlbackend_update.cpp)
 		bool GetUpdateCheckEnabled() const		{ return settings.value("settings/update_check", true).toBool(); }

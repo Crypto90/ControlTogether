@@ -25,6 +25,8 @@
 
 class HostUpdater;
 class VirtualPads;
+class PcVirtualMic;
+namespace HostDisplay { class Matcher; }
 
 class HostService : public QObject
 {
@@ -74,6 +76,20 @@ class HostService : public QObject
 		coplay::GameComputerId app_id{};
 		int width = 0, height = 0, fps = 60;
 		int pad_count = 0;
+		/** What each player holds, as the app says it (coplay::GcPadKind each); with pads_mutex. */
+		std::vector<uint8_t> pad_kinds;
+		/** What the controllers were last plugged in for (what was asked, not what came); with pads_mutex. */
+		std::vector<uint8_t> plugged_for;
+		/** Why a player who holds a PlayStation controller got an Xbox controller here; with the status. */
+		QString pads_note;
+		/** What this game computer can do with controllers, power and Steam's games (coplay::GcFeature bits), in its status. */
+		static uint32_t ControllerFeatures();
+		/** The app asks to sleep, restart or shut down this computer (a coplay::GcPowerAction). */
+		void Power(uint32_t request, uint8_t action);
+		/** One is under way: the session has ended, the system is asked in a moment. */
+		bool powering = false;
+		/** The app asks for Steam's games, Big Picture or a game (a coplay::GcLaunchOp). */
+		void Launch(uint32_t request, uint8_t op, uint32_t appid);
 		/** Counts sessions, so that a late answer of the system's screen sharing is for this one. */
 		int session_number = 0;
 		std::mutex pads_mutex;
@@ -105,15 +121,62 @@ class HostService : public QObject
 		 */
 		bool AskPortal(const QString &token, std::function<void()> on_screen,
 			std::function<void(const PcPortal::Stream &stream, const QString &error)> done);
+		/** Matches the screen to the picture first where the app asks (and it can), then OpenPicture(). */
 		void StartCapture(const PcSource::Target &target, const coplay::GcHello &hello, int session);
-		/** The picture and sound of a target for the session, started; null with *error if it cannot. */
+		void OpenPicture(const PcSource::Target &target, const coplay::GcHello &hello, int session);
+		/**
+		 * The players' virtual controllers for a session (none to watch, or for a capture device);
+		 * `count` how many are plugged in at once. Without the driver or uinput null, with pads_problem.
+		 */
+		std::unique_ptr<VirtualPads> OpenPads(const coplay::GcHello &hello, bool for_device, int *count);
+		/**
+		 * The controllers only (coplay::kGcFeaturePadsOnly, controltogether-pad): the players' controllers
+		 * and the session, without a picture, sound or the system's screen sharing; its screen stays.
+		 */
+		void StartPadsOnly(const coplay::GcHello &hello, int session);
+		/** A session of the controllers only runs (StartPadsOnly), until StopCapture(). */
+		bool pads_only = false;
+		/**
+		 * Why the picture could not start, for the app: that this computer's screen is off where it
+		 * is (HostDisplay::ScreensNow()), else `text`.
+		 */
+		std::string CannotShareText(const QString &text) const;
+		/**
+		 * The picture and sound of a target for the session, started; null with *error if it cannot.
+		 * `restart`: after switching modes, in the codec the session has (the app's decoder stays with it).
+		 */
 		std::unique_ptr<PcCapture> NewCapture(const PcSource::Target &target, const coplay::GcHello &hello, int session,
-			std::string *error);
+			std::string *error, bool restart = false);
+
+		// What it can do beyond H.264 SDR (docs/game-computer.md): GcStatus::features
+		/** Its encoders' HEVC and AV1, HDR where it also captures HDR, its microphone: found once at start. */
+		uint32_t own_features = 0;
+		/** Whether it can set its screen's mode now (not in Steam's Game Mode): found at each session's start. */
+		bool display_possible = false;
+		/** What the status says it can do now of these (with ControllerFeatures(): GcStatus::features). */
+		uint32_t MediaFeatures() const;
+		/** The session's codec (the Welcome's) and whether it is HDR10 now. */
+		coplay::VideoCodec session_codec = coplay::VideoCodec::H264;
+		/** HDR10's metadata for the app, where the picture is HDR. */
+		void SendHdrMeta(const PcSource::Target &target);
+		/** The players' microphone (PcVirtualMic), while an app that sends one plays. */
+		std::unique_ptr<PcVirtualMic> mic;
+		mutable std::mutex mic_mutex;
+		/** Its screen set to the picture (HostDisplay), and put back. */
+		std::unique_ptr<HostDisplay::Matcher> display;
+		/** Why it could not put the screen back, said once. */
+		QString display_restore_said;
+		void RestoreDisplay(const QString &when);
 
 		// Switching between Game Mode and Desktop Mode (Linux): the session and the players'
 		// controllers stay, the picture follows the mode that comes
-		/** What the app asked for when the session started: its picture's size, frame rate, bit rate. */
+		/**
+		 * What the app asked for when the session started: its picture's size, frame rate, bit rate
+		 * (the bit rate it asked for since, from 1.0.0: a picture started anew after a switch starts there).
+		 */
 		coplay::GcHello session_hello;
+		/** The encoder's bit rate and a picture's time in it, told to the app each second (coplay::GcStats). */
+		QTimer encoder_timer;
 		/** What is shared now. */
 		PcSource::Target current_target;
 		QTimer follow_timer;

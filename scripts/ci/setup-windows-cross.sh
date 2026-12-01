@@ -24,6 +24,9 @@ AQT_VERSION=3.3.0
 # Same FFmpeg and NVIDIA header versions as scripts/build-ffmpeg-windows.sh
 FFMPEG_TAG=n9.0.2
 NV_CODEC_TAG=n13.1.15.0
+# Raised whenever FFmpeg's configure line below changes: an environment built before (a local
+# Docker volume) builds FFmpeg again. 2: HEVC and AV1 encoders, the AV1 decoder (1.0.0)
+FFMPEG_BUILD="$FFMPEG_TAG-2"
 # The controller driver friends play through (gui/src/virtualpads.cpp): ViGEmBus' own setup as its
 # makers released and signed it (BSD-3-Clause; the project is archived, this is its last release).
 # It goes into the app's folder; the installer and the app's "Set up controllers" run it.
@@ -126,9 +129,10 @@ if [ ! -f "$ROOT/msys2/packages.json" ]; then
 fi
 
 ### FFmpeg ###################################################################
-# (libavfilter: an older environment without the capture filters is built again)
-if [ ! -f "$ROOT/ffmpeg/lib/pkgconfig/libavfilter.pc" ]; then
-	echo "== FFmpeg $FFMPEG_TAG"
+# (an environment built with another configure line, FFMPEG_BUILD, is built again)
+if [ ! -f "$ROOT/ffmpeg/lib/pkgconfig/libavfilter.pc" ] || [ "$(cat "$ROOT/ffmpeg/psrpt-build.txt" 2>/dev/null)" != "$FFMPEG_BUILD" ]; then
+	echo "== FFmpeg $FFMPEG_TAG ($FFMPEG_BUILD)"
+	rm -rf "$ROOT/ffmpeg"
 	WORK="$(mktemp -d)"
 	git -c advice.detachedHead=false clone --quiet --depth 1 -b "$NV_CODEC_TAG" https://github.com/FFmpeg/nv-codec-headers.git "$WORK/nv-codec-headers"
 	make -C "$WORK/nv-codec-headers" PREFIX="$ROOT/ffmpeg" install >/dev/null
@@ -142,6 +146,9 @@ if [ ! -f "$ROOT/ffmpeg/lib/pkgconfig/libavfilter.pc" ]; then
 		# The decoder and encoder lists are the ones of scripts/build-ffmpeg-windows.sh.
 		# Going live: H.264 from NVIDIA, AMD or Windows' own encoder (Media Foundation, which
 		# also uses Intel's), AAC, FLV over RTMP or RTMPS (TLS through Windows' Schannel).
+		# A game computer's picture (gui/src/pcsource.cpp's kHevcEncoders, kAv1Encoders): HEVC and
+		# AV1 from the same three; the app decodes AV1 on the graphics card (FFmpeg's own av1
+		# decoder has no software path: Direct3D 11, Vulkan, NVDEC).
 		# Sharing a game on this computer: a window or a screen through Windows Graphics
 		# Capture (gfxcapture) or Desktop Duplication (ddagrab), made NV12 on the graphics card
 		PKG_CONFIG_LIBDIR="$ROOT/ffmpeg/lib/pkgconfig:$ROOT/msys2/clang64/lib/pkgconfig:$ROOT/msys2/clang64/share/pkgconfig" \
@@ -153,17 +160,17 @@ if [ ! -f "$ROOT/ffmpeg/lib/pkgconfig/libavfilter.pc" ]; then
 			--extra-cflags="-I$ROOT/msys2/clang64/include" \
 			--disable-all --disable-doc --disable-debug --enable-shared --disable-static \
 			--enable-avformat --enable-avcodec \
-			--enable-decoder=h264 --enable-decoder=hevc \
+			--enable-decoder=h264 --enable-decoder=hevc --enable-decoder=av1 \
 			--enable-decoder=h264_cuvid --enable-decoder=hevc_cuvid \
-			--enable-hwaccel=h264_vulkan --enable-hwaccel=hevc_vulkan \
-			--enable-hwaccel=h264_d3d11va --enable-hwaccel=hevc_d3d11va \
-			--enable-hwaccel=h264_d3d11va2 --enable-hwaccel=hevc_d3d11va2 \
-			--enable-hwaccel=h264_nvdec --enable-hwaccel=hevc_nvdec \
+			--enable-hwaccel=h264_vulkan --enable-hwaccel=hevc_vulkan --enable-hwaccel=av1_vulkan \
+			--enable-hwaccel=h264_d3d11va --enable-hwaccel=hevc_d3d11va --enable-hwaccel=av1_d3d11va \
+			--enable-hwaccel=h264_d3d11va2 --enable-hwaccel=hevc_d3d11va2 --enable-hwaccel=av1_d3d11va2 \
+			--enable-hwaccel=h264_nvdec --enable-hwaccel=hevc_nvdec --enable-hwaccel=av1_nvdec \
 			--enable-cuvid --enable-nvdec --enable-ffnvcodec \
 			--enable-encoder=aac \
-			--enable-nvenc --enable-encoder=h264_nvenc \
-			--enable-amf --enable-encoder=h264_amf \
-			--enable-mediafoundation --enable-encoder=h264_mf \
+			--enable-nvenc --enable-encoder=h264_nvenc,hevc_nvenc,av1_nvenc \
+			--enable-amf --enable-encoder=h264_amf,hevc_amf,av1_amf \
+			--enable-mediafoundation --enable-encoder=h264_mf,hevc_mf,av1_mf \
 			--enable-muxer=flv --enable-schannel \
 			--enable-protocol=rtmp --enable-protocol=rtmps --enable-protocol=tcp \
 			--enable-protocol=tls --enable-protocol=file \
@@ -174,13 +181,23 @@ if [ ! -f "$ROOT/ffmpeg/lib/pkgconfig/libavfilter.pc" ]; then
 			|| { echo "error: FFmpeg was configured without the gfxcapture filter" >&2; exit 1; }
 		# The app asks FFmpeg for Direct3D 11 through a device context: that is the d3d11va2 hwaccel
 		# (the older d3d11va one has none), without it "d3d11va" decoding fails on every Windows PC
-		for h in H264_D3D11VA2 HEVC_D3D11VA2; do
+		for h in H264_D3D11VA2 HEVC_D3D11VA2 AV1_D3D11VA2; do
 			grep -qE "^#define CONFIG_${h}_HWACCEL 1" config_components.h \
 				|| { echo "error: FFmpeg was configured without the ${h} hwaccel" >&2; exit 1; }
+		done
+		# A game computer's HEVC and AV1, and the app's AV1: said in the log; all but Vulkan's
+		# (which the headers decide) checked
+		echo "== FFmpeg for game computers:"
+		for c in HEVC_NVENC_ENCODER AV1_NVENC_ENCODER HEVC_AMF_ENCODER AV1_AMF_ENCODER HEVC_MF_ENCODER AV1_MF_ENCODER \
+			AV1_DECODER AV1_NVDEC_HWACCEL AV1_VULKAN_HWACCEL; do
+			grep -E "^#define CONFIG_${c} " config_components.h || true
+			[ "$c" = AV1_VULKAN_HWACCEL ] || grep -qE "^#define CONFIG_${c} 1" config_components.h \
+				|| { echo "error: FFmpeg was configured without ${c}" >&2; exit 1; }
 		done
 		make -j"$(nproc)" >/dev/null
 		make install >/dev/null
 	)
+	echo "$FFMPEG_BUILD" > "$ROOT/ffmpeg/psrpt-build.txt"
 	rm -rf "$WORK"
 fi
 

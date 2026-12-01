@@ -5,6 +5,7 @@
 #include <libavutil/hwcontext.h>
 #include <libavutil/pixdesc.h>
 #include <math.h>
+#include <string.h>
 
 static enum AVCodecID chiaki_codec_av_codec_id(ChiakiCodec codec)
 {
@@ -13,9 +14,35 @@ static enum AVCodecID chiaki_codec_av_codec_id(ChiakiCodec codec)
 		case CHIAKI_CODEC_H265:
 		case CHIAKI_CODEC_H265_HDR:
 			return AV_CODEC_ID_H265;
+		case CHIAKI_CODEC_AV1:
+		case CHIAKI_CODEC_AV1_HDR:
+			return AV_CODEC_ID_AV1;
 		default:
 			return AV_CODEC_ID_H264;
 	}
+}
+
+/**
+ * The decoder for a codec: AV1 with libdav1d where it is built in (in software, and it never fails
+ * for want of the graphics card), else FFmpeg's own "av1" on the card the decoder uses (which
+ * decodes nothing without the card's AV1).
+ */
+static const AVCodec *chiaki_codec_find_decoder(ChiakiCodec codec, AVBufferRef *hw_device_ctx)
+{
+	if(chiaki_codec_is_av1(codec) && !avcodec_find_decoder_by_name("libdav1d") && hw_device_ctx)
+	{
+		const AVCodec *native = avcodec_find_decoder_by_name("av1");
+		const enum AVHWDeviceType type = ((AVHWDeviceContext *)hw_device_ctx->data)->type;
+		for(int i = 0; native; i++)
+		{
+			const AVCodecHWConfig *config = avcodec_get_hw_config(native, i);
+			if(!config)
+				break;
+			if(config->methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX && config->device_type == type)
+				return native;
+		}
+	}
+	return avcodec_find_decoder(chiaki_codec_av_codec_id(codec));
 }
 
 static double chiaki_ffmpeg_decoder_default_frame_duration_us(unsigned int max_fps)
@@ -37,7 +64,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_ffmpeg_decoder_init(ChiakiFfmpegDecoder *de
 	decoder->log = log;
 	decoder->frame_available_cb = frame_available_cb;
 	decoder->frame_available_cb_user = frame_available_cb_user;
-	decoder->hdr_enabled = codec == CHIAKI_CODEC_H265_HDR;
+	decoder->hdr_enabled = chiaki_codec_is_hdr(codec);
 	decoder->frames_lost = 0;
 	decoder->frame_recovered = false;
 	decoder->synthetic_packet_pts = 0;
@@ -50,6 +77,11 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_ffmpeg_decoder_init(ChiakiFfmpegDecoder *de
 
 	decoder->hw_device_ctx = hw_device_ctx ? av_buffer_ref(hw_device_ctx) : NULL;
 	decoder->hw_pix_fmt = AV_PIX_FMT_NONE;
+	decoder->software_codecs = 0;
+	memset(decoder->decode_in_pts, 0, sizeof(decoder->decode_in_pts));
+	memset(decoder->decode_in_us, 0, sizeof(decoder->decode_in_us));
+	decoder->decode_in_next = 0;
+	decoder->decode_us = 0.0;
 
 #if LIBAVCODEC_VERSION_INT < AV_VERSION_INT(58, 10, 100)
 	avcodec_register_all();
@@ -136,7 +168,7 @@ CHIAKI_EXPORT void chiaki_ffmpeg_decoder_fini(ChiakiFfmpegDecoder *decoder)
 
 CHIAKI_EXPORT ChiakiErrorCode chiaki_ffmpeg_decoder_set_codec(ChiakiFfmpegDecoder *decoder, ChiakiCodec codec)
 {
-	const AVCodec *av_codec = avcodec_find_decoder(chiaki_codec_av_codec_id(codec));
+	const AVCodec *av_codec = chiaki_codec_find_decoder(codec, decoder->hw_device_ctx);
 	if(!av_codec)
 	{
 		CHIAKI_LOGE(decoder->log, "%s Codec not available", chiaki_codec_name(codec));
@@ -147,7 +179,9 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_ffmpeg_decoder_set_codec(ChiakiFfmpegDecode
 		return CHIAKI_ERR_MEMORY;
 	chiaki_mutex_lock(&decoder->mutex);
 	enum AVPixelFormat hw_pix_fmt = AV_PIX_FMT_NONE;
-	if(decoder->hw_device_ctx)
+	if(decoder->hw_device_ctx && (decoder->software_codecs & (1u << codec)))
+		CHIAKI_LOGI(decoder->log, "The graphics card does not decode %s here: decoding it in software", chiaki_codec_name(codec));
+	else if(decoder->hw_device_ctx)
 	{
 		const enum AVHWDeviceType type = ((AVHWDeviceContext *)decoder->hw_device_ctx->data)->type;
 		for(int i = 0;; i++)
@@ -181,10 +215,34 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_ffmpeg_decoder_set_codec(ChiakiFfmpegDecode
 	decoder->av_codec = av_codec;
 	if(hw_pix_fmt != AV_PIX_FMT_NONE)
 		decoder->hw_pix_fmt = hw_pix_fmt;
-	decoder->hdr_enabled = codec == CHIAKI_CODEC_H265_HDR;
+	decoder->hdr_enabled = chiaki_codec_is_hdr(codec);
 	chiaki_mutex_unlock(&decoder->mutex);
 	CHIAKI_LOGI(decoder->log, "Decoding %s from now on", chiaki_codec_name(codec));
 	return CHIAKI_ERR_SUCCESS;
+}
+
+CHIAKI_EXPORT double chiaki_ffmpeg_decoder_decode_us(ChiakiFfmpegDecoder *decoder)
+{
+	double us;
+	chiaki_mutex_lock(&decoder->mutex);
+	us = decoder->decode_us;
+	chiaki_mutex_unlock(&decoder->mutex);
+	return us;
+}
+
+CHIAKI_EXPORT void chiaki_ffmpeg_decoder_set_software(ChiakiFfmpegDecoder *decoder, ChiakiCodec codec, bool software)
+{
+	uint32_t bits = 1u << codec;
+	if(codec == CHIAKI_CODEC_H265 || codec == CHIAKI_CODEC_H265_HDR)
+		bits = (1u << CHIAKI_CODEC_H265) | (1u << CHIAKI_CODEC_H265_HDR);
+	else if(codec == CHIAKI_CODEC_AV1 || codec == CHIAKI_CODEC_AV1_HDR)
+		bits = (1u << CHIAKI_CODEC_AV1) | (1u << CHIAKI_CODEC_AV1_HDR);
+	chiaki_mutex_lock(&decoder->mutex);
+	if(software)
+		decoder->software_codecs |= bits;
+	else
+		decoder->software_codecs &= ~bits;
+	chiaki_mutex_unlock(&decoder->mutex);
 }
 
 CHIAKI_EXPORT bool chiaki_ffmpeg_decoder_video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool frame_recovered, void *user)
@@ -251,6 +309,10 @@ CHIAKI_EXPORT bool chiaki_ffmpeg_decoder_video_sample_cb(uint8_t *buf, size_t bu
 	packet->time_base = decoder->synthetic_time_base;
 #endif
 	decoder->synthetic_packet_pts += synthetic_duration_pts;
+	// When it went in, for its time in the decoder (chiaki_ffmpeg_decoder_decode_us())
+	decoder->decode_in_pts[decoder->decode_in_next % 16] = packet->pts;
+	decoder->decode_in_us[decoder->decode_in_next % 16] = chiaki_time_now_monotonic_us();
+	decoder->decode_in_next++;
 	int r;
 send_packet:
 	r = avcodec_send_packet(decoder->codec_context, packet);
@@ -324,6 +386,21 @@ CHIAKI_EXPORT ChiakiFfmpegFrame chiaki_ffmpeg_decoder_pull_frame(ChiakiFfmpegDec
 			av_frame_free(&frame);
 			frame = frame_last;
 			break;
+		}
+	}
+	if(frame && frame->pts != AV_NOPTS_VALUE)
+	{
+		// Its time in the decoder: from its packet going in to now
+		for(unsigned i = 0; i < 16; i++)
+		{
+			if(decoder->decode_in_us[i] && decoder->decode_in_pts[i] == frame->pts)
+			{
+				const uint64_t now = chiaki_time_now_monotonic_us();
+				const double took = now > decoder->decode_in_us[i] ? (double)(now - decoder->decode_in_us[i]) : 0.0;
+				decoder->decode_us = decoder->decode_us > 0.0 ? decoder->decode_us * 0.9 + took * 0.1 : took;
+				decoder->decode_in_us[i] = 0;
+				break;
+			}
 		}
 	}
 	*frames_lost = decoder->frames_lost;

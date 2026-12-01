@@ -42,6 +42,13 @@ target_include_directories(keymouse-unit PRIVATE "${CMAKE_SOURCE_DIR}/gui/includ
 set_target_properties(keymouse-unit PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 add_test(NAME keymouse COMMAND keymouse-unit)
 
+# controltogether-pad (pad/, docs/pad-helper.md): its command line and the lines it reads and
+# writes, without a console. Its own build (cmake -S pad) has the same as pad-tests.
+add_executable(pad-unit pad.c "${CMAKE_SOURCE_DIR}/pad/src/padproto.c")
+target_include_directories(pad-unit PRIVATE "${CMAKE_SOURCE_DIR}/pad/src")
+target_link_libraries(pad-unit chiaki-lib munit)
+add_test(NAME pad COMMAND pad-unit)
+
 # The app updating itself: which file, which addresses, the sum, the script for Windows, and
 # the changelog taken apart (plain C++ as well)
 add_executable(appupdate-unit appupdate.cpp "${CMAKE_SOURCE_DIR}/gui/src/appupdate.cpp")
