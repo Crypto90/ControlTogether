@@ -131,6 +131,18 @@ enum class GcPacket : uint8_t
 	 * wheel's running totals. Older game computers ignore it.
 	 */
 	Desktop = 0xA6,
+	/*
+	 * Kept for what comes next (0.9.10, docs/game-computer.md "What each side can do"); each is
+	 * sent only to a game computer whose GcStatus::features has its bit, older ones ignore it.
+	 */
+	/** The bit rate from now on, as the app's loss and delay ask (kGcFeatureRate). */
+	Rate = 0xA7,
+	/** Sleep, restart or shut down (kGcFeaturePower). */
+	Power = 0xA8,
+	/** Start Steam's Big Picture or a game (kGcFeatureLaunch). */
+	Launch = 0xA9,
+	/** The host's microphone, Opus, into the game computer's own microphone (kGcFeatureMic). */
+	Mic = 0xAA,
 
 	// gc -> app, in a session
 	Video = 0xB0,
@@ -138,6 +150,43 @@ enum class GcPacket : uint8_t
 	Status = 0xB2,
 	Pong = 0xB3,
 	GcBye = 0xB4,
+	/** Kept for what comes next, sent only to an app whose GcHello::features has the bit: */
+	/** Parity of the picture's fragments, to rebuild a lost one without asking (kGcFeatureParity). */
+	Parity = 0xB5,
+	/** Haptics, adaptive triggers and the light bar for a DualSense or DualShock 4 (kGcFeaturePadFeedback). */
+	PadFeedback = 0xB6,
+	/** HDR10's mastering and light levels, with each key frame in HDR (kGcFeatureHdr). */
+	HdrMeta = 0xB7,
+	/** What the encoder and the sender see (bit rate, frames sent, lost), now and then (kGcFeatureStats). */
+	Stats = 0xB8,
+};
+
+/**
+ * What each side can do (from 0.9.10): the app says it in GcHello::features, the game computer in
+ * GcStatus::features. A feature is used only when both have its bit; older ones send none (0).
+ */
+enum GcFeature : uint32_t
+{
+	/** The app comes back after a drop with a Hello that takes over its own session (take_over). */
+	kGcFeatureResume = 1u << 0,
+	kGcFeatureParity = 1u << 1,
+	kGcFeatureRate = 1u << 2,
+	kGcFeatureStats = 1u << 3,
+	/** Plugs in a DualSense (Linux: uhid) or a DualShock 4 (Windows: ViGEm) instead of an Xbox 360 pad. */
+	kGcFeaturePadPlayStation = 1u << 4,
+	/** Takes the pads' motion (gyro) and touchpad. */
+	kGcFeaturePadMotion = 1u << 5,
+	kGcFeaturePadFeedback = 1u << 6,
+	kGcFeaturePower = 1u << 7,
+	kGcFeatureLaunch = 1u << 8,
+	kGcFeatureHevc = 1u << 9,
+	kGcFeatureAv1 = 1u << 10,
+	kGcFeatureHdr = 1u << 11,
+	kGcFeatureMic = 1u << 12,
+	/** Sets its screen to the picture size and frame rate the app asks (and back after). */
+	kGcFeatureDisplayMatch = 1u << 13,
+	/** The host's own mouse and keyboard over the picture (GcPacket::Desktop from the host, too). */
+	kGcFeatureHostDesktop = 1u << 14,
 };
 
 enum class GcRejectReason : uint8_t
@@ -333,6 +382,8 @@ struct GcHello
 	uint8_t pads = 1;
 	/** Take over from another app that plays on it now. */
 	bool take_over = false;
+	/** From 0.9.10: what this app can do (GcFeature bits). Last: game computers before it do not read it. */
+	uint32_t features = 0;
 };
 
 void WriteGcHello(ByteWriter &w, const GcHello &h);
@@ -378,6 +429,11 @@ struct GcStatus
 	 * do not send it.
 	 */
 	uint8_t steam_menu = 0;
+	/**
+	 * From 0.9.10: what this game computer can do (GcFeature bits). Last: apps before it do not
+	 * read it, game computers before it do not send it (0).
+	 */
+	uint32_t features = 0;
 };
 
 /** What GcStatus::mode says, and what GcPacket::ModeSwitch asks for. */

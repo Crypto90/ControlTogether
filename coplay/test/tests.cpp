@@ -10887,6 +10887,35 @@ TEST(wake_on_lan_magic_packet_reaches_the_address_it_is_sent_to)
 	CHECK(n == 102 && std::equal(packet.begin(), packet.end(), buf));
 }
 
+TEST(gc_hello_says_what_the_app_can_do_older_ones_say_nothing)
+{
+	GcHello h;
+	h.app_name = "Alex's Mac";
+	h.app_version = "0.9.10";
+	h.height = 1440;
+	h.fps = 120;
+	h.pads = 2;
+	h.take_over = true;
+	h.features = kGcFeatureResume | kGcFeaturePadMotion | kGcFeatureHdr;
+	std::vector<uint8_t> buf;
+	ByteWriter w(buf);
+	WriteGcHello(w, h);
+	{
+		ByteReader r(buf.data(), buf.size());
+		GcHello back;
+		CHECK(ReadGcHello(r, back));
+		CHECK(back.height == 1440 && back.fps == 120 && back.pads == 2 && back.take_over);
+		CHECK(back.features == (kGcFeatureResume | kGcFeaturePadMotion | kGcFeatureHdr));
+	}
+	{
+		// An app before 0.9.10 ends with take_over: it can do none of them
+		ByteReader r(buf.data(), buf.size() - 4);
+		GcHello older;
+		CHECK(ReadGcHello(r, older));
+		CHECK(older.take_over && older.features == 0);
+	}
+}
+
 TEST(gc_status_says_when_it_switches_modes_older_ones_do_not)
 {
 	// A game computer switching between Game Mode and Desktop Mode says so last in its status;
@@ -10899,6 +10928,7 @@ TEST(gc_status_says_when_it_switches_modes_older_ones_do_not)
 	s.switching = kGcSwitchingToGameMode;
 	s.mode = kGcModeDesktop;
 	s.steam_menu = 1;
+	s.features = kGcFeatureParity | kGcFeatureMic;
 	std::vector<uint8_t> buf;
 	ByteWriter w(buf);
 	WriteGcStatus(w, s);
@@ -10908,6 +10938,15 @@ TEST(gc_status_says_when_it_switches_modes_older_ones_do_not)
 		CHECK(ReadGcStatus(r, back));
 		CHECK(back.switching == kGcSwitchingToGameMode && back.rumble_left[3] == 7 && back.width == 1920);
 		CHECK(back.mode == kGcModeDesktop && back.steam_menu == 1);
+		CHECK(back.features == (kGcFeatureParity | kGcFeatureMic));
+	}
+	// Game computers before 0.9.10 end with Steam's own screens: no features
+	buf.resize(buf.size() - 4);
+	{
+		ByteReader r(buf.data(), buf.size());
+		GcStatus older;
+		CHECK(ReadGcStatus(r, older));
+		CHECK(older.steam_menu == 1 && older.features == 0);
 	}
 	{
 		// From 0.9.7: the mode, but nothing about Steam's own screens

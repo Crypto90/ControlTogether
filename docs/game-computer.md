@@ -417,6 +417,13 @@ real network. Please report how it goes.
   version stays 1: an app of 0.8.0 passes over the line it does not know, and a game computer of
   0.8.0 leaves the packet unanswered (the app only sends it to one that says `host-update:1`). A
   recorded `UpdateAsk` sent again only makes the game computer look for an update.
+- What each side can do (from 0.9.10): the app's `GcHello` and the game computer's `GcStatus`
+  each end with a `u32` of `GcFeature` bits (`kGcFeatureResume`, `Parity`, `Rate`, `Stats`,
+  `PadPlayStation`, `PadMotion`, `PadFeedback`, `Power`, `Launch`, `Hevc`, `Av1`, `Hdr`, `Mic`,
+  `DisplayMatch`, `HostDesktop`). A feature is used only when both sides have its bit; older ones
+  send nothing there, which reads as none, and ignore packets they don't know. Kept for them: app
+  → game computer `Rate` 0xA7, `Power` 0xA8, `Launch` 0xA9, `Mic` 0xAA; game computer → app
+  `Parity` 0xB5, `PadFeedback` 0xB6, `HdrMeta` 0xB7, `Stats` 0xB8. The protocol's version stays 1.
 - Without the app: `coplay-sim gc-find`, `coplay-sim gc-pair ADDRESS`, `coplay-sim gc-play
   ADDRESS --app-id … --key … --pads 4 --press`, `coplay-sim gc-update ADDRESS --app-id … --key …`.
 - controltogether-host's own AppImage: `scripts/build-host-appimage.sh` (the service's program,
