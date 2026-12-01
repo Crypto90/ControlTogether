@@ -88,6 +88,8 @@ echo "== KDE Plasma's own screen sharing (what it lists, the desktop file)"
 build_appimage/gui/pckwin-test
 echo "== Control the game computer by its mode"
 build_appimage/gui/gcdesktop-test
+echo "== The mouse pointer drawn into a shared picture"
+build_appimage/gui/pccursor-test
 echo "== Opening the ports on the router (the parts without a router)"
 build_appimage/gui/coplayupnp-test
 echo "== Room codes"

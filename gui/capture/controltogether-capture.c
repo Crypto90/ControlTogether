@@ -636,8 +636,13 @@ static const struct zkde_screencast_stream_unstable_v1_listener stream_listener 
 	.serial = stream_serial,
 };
 
-/** The mouse pointer drawn into the picture, as on the screen. */
-#define POINTER_EMBEDDED 2
+/**
+ * The mouse pointer beside the picture (PipeWire's SPA_META_Cursor), drawn in by whoever takes the
+ * stream (gui/include/pccursor.h). Drawn in by KWin ("embedded", 2), it moves only when something
+ * else on the screen changes: KWin 6.8 sends no new picture for the pointer alone then (3 to 4
+ * pictures a second while only the pointer moved). As metadata it comes on its own whenever it moves.
+ */
+#define POINTER_METADATA 4
 
 static int run_stream(int argc, char **argv)
 {
@@ -673,10 +678,10 @@ static int run_stream(int argc, char **argv)
 			say("failed\tthere is no screen");
 			return 1;
 		}
-		g.stream = zkde_screencast_unstable_v1_stream_output(g.screencast, o->wl, POINTER_EMBEDDED);
+		g.stream = zkde_screencast_unstable_v1_stream_output(g.screencast, o->wl, POINTER_METADATA);
 	}
 	else if(!strcmp(kind, "window") && argc >= 2)
-		g.stream = zkde_screencast_unstable_v1_stream_window(g.screencast, argv[1], POINTER_EMBEDDED);
+		g.stream = zkde_screencast_unstable_v1_stream_window(g.screencast, argv[1], POINTER_METADATA);
 	else if(!strcmp(kind, "virtual") && argc >= 5)
 	{
 		const int width = atoi(argv[2]), height = atoi(argv[3]);
@@ -688,10 +693,10 @@ static int run_stream(int argc, char **argv)
 		}
 		if(g.screencast_version >= 4)
 			g.stream = zkde_screencast_unstable_v1_stream_virtual_output_with_description(g.screencast, argv[1],
-				"ControlTogether", width, height, wl_fixed_from_double(scale), POINTER_EMBEDDED);
+				"ControlTogether", width, height, wl_fixed_from_double(scale), POINTER_METADATA);
 		else if(g.screencast_version >= 2)
 			g.stream = zkde_screencast_unstable_v1_stream_virtual_output(g.screencast, argv[1], width, height,
-				wl_fixed_from_double(scale), POINTER_EMBEDDED);
+				wl_fixed_from_double(scale), POINTER_METADATA);
 		else
 		{
 			say("failed\tthis KWin makes no screens of their own");

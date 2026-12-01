@@ -14,6 +14,7 @@
 #include "pcsource_p.h"
 #include "pckwin.h"
 #include "pcmutter.h"
+#include "pccursor.h"
 #include "pcscale.h"
 
 #include <QCoreApplication>
@@ -328,8 +329,12 @@ class PsrptPortalSession : public QObject
 				QVariantMap options;
 				options[QStringLiteral("types")] = source_types;
 				options[QStringLiteral("multiple")] = false;
-				// The mouse pointer in the picture, where the system can
-				if(cursor_modes & 2u)
+				// The mouse pointer beside the picture, drawn in here (PcCursor), where the system can: a
+				// desktop that draws it in gives a new picture only when something else changes. Else
+				// drawn in by the system
+				if(cursor_modes & 4u)
+					options[QStringLiteral("cursor_mode")] = 4u;
+				else if(cursor_modes & 2u)
 					options[QStringLiteral("cursor_mode")] = 2u;
 				if(version >= 4)
 				{
@@ -904,6 +909,8 @@ class PwVideo : public PcFrameSource
 			connection.Close();
 			if(latest)
 				av_frame_free(&latest);
+			if(clean)
+				av_frame_free(&clean);
 		}
 
 		bool Open(const PcCapture::Config &config, AVPixelFormat out, std::string *error)
@@ -1028,19 +1035,38 @@ class PwVideo : public PcFrameSource
 		AVFrame *Next(bool *ended_out, std::string *error) override
 		{
 			std::unique_lock<std::mutex> lock(mutex);
-			changed.wait_for(lock, std::chrono::seconds(1), [this] { return latest || ended; });
-			if(latest)
+			const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+			for(;;)
 			{
-				AVFrame *f = latest;
-				latest = nullptr;
-				return f;
+				if(latest)
+				{
+					AVFrame *f = latest;
+					latest = nullptr;
+					return f;
+				}
+				if(ended)
+				{
+					*ended_out = true;
+					*error = why;
+					return nullptr;
+				}
+				const auto now = std::chrono::steady_clock::now();
+				if(now >= deadline)
+					return nullptr;
+				// A new picture or pointer that came too soon after the last one goes out once it is time
+				if(dirty && clean)
+				{
+					const auto due = last_publish + Interval();
+					if(now >= due)
+					{
+						Compose(now);
+						continue;
+					}
+					changed.wait_until(lock, std::min(due, deadline));
+				}
+				else
+					changed.wait_until(lock, deadline);
 			}
-			if(ended)
-			{
-				*ended_out = true;
-				*error = why;
-			}
-			return nullptr;
 		}
 
 	private:
@@ -1101,10 +1127,12 @@ class PwVideo : public PcFrameSource
 			self->format_known = FromSpa(info.format, &self->layout);
 			self->in_width = static_cast<int>(info.size.width);
 			self->in_height = static_cast<int>(info.size.height);
-			// Buffers in memory, and where a window's picture lies in them
-			uint8_t buffer[512];
+			// Buffers in memory, where a window's picture lies in them, and the mouse pointer beside the
+			// picture (KDE and GNOME send it so when asked for it: PcCursor). Both sides have to name a
+			// kind of metadata for it to come: the pointer's in any size its picture may have
+			uint8_t buffer[1024];
 			spa_pod_builder b = SPA_POD_BUILDER_INIT(buffer, sizeof(buffer));
-			const spa_pod *params[2];
+			const spa_pod *params[3];
 			params[0] = static_cast<const spa_pod *>(spa_pod_builder_add_object(&b,
 				SPA_TYPE_OBJECT_ParamBuffers, SPA_PARAM_Buffers,
 				SPA_PARAM_BUFFERS_buffers, SPA_POD_CHOICE_RANGE_Int(8, 2, 16),
@@ -1113,38 +1141,175 @@ class PwVideo : public PcFrameSource
 				SPA_TYPE_OBJECT_ParamMeta, SPA_PARAM_Meta,
 				SPA_PARAM_META_type, SPA_POD_Id(SPA_META_VideoCrop),
 				SPA_PARAM_META_size, SPA_POD_Int(sizeof(spa_meta_region))));
-			Pw().stream_update_params(self->stream, params, 2);
+			params[2] = static_cast<const spa_pod *>(spa_pod_builder_add_object(&b,
+				SPA_TYPE_OBJECT_ParamMeta, SPA_PARAM_Meta,
+				SPA_PARAM_META_type, SPA_POD_Id(SPA_META_Cursor),
+				SPA_PARAM_META_size, SPA_POD_CHOICE_RANGE_Int(CursorMetaSize(64, 64), CursorMetaSize(1, 1), CursorMetaSize(1024, 1024))));
+			Pw().stream_update_params(self->stream, params, 3);
+		}
+
+		static int CursorMetaSize(int w, int h)
+		{
+			return static_cast<int>(sizeof(spa_meta_cursor) + sizeof(spa_meta_bitmap)) + w * h * 4;
 		}
 
 		static void OnProcess(void *data)
 		{
 			auto self = static_cast<PwVideo *>(data);
 			const PwApi &pw = Pw();
-			// Only the newest picture counts
+			// Only the newest picture counts; the pointer as the last buffer says (a buffer with only the
+			// pointer comes whenever it moves while nothing else changes)
 			pw_buffer *newest = nullptr;
+			bool pointer_moved = false;
 			while(pw_buffer *b = pw.stream_dequeue_buffer(self->stream))
 			{
+				pointer_moved = self->ReadCursor(b->buffer) || pointer_moved;
+				if(!HasPicture(b->buffer))
+				{
+					pw.stream_queue_buffer(self->stream, b);
+					continue;
+				}
 				if(newest)
 					pw.stream_queue_buffer(self->stream, newest);
 				newest = b;
 			}
-			if(!newest)
+			if(newest)
+			{
+				self->Take(newest->buffer);
+				pw.stream_queue_buffer(self->stream, newest);
+			}
+			else if(pointer_moved)
+				self->PointerMoved();
+		}
+
+		/** Whether a buffer has a picture in it, not only the pointer's place. */
+		static bool HasPicture(const spa_buffer *buf)
+		{
+			if(!buf || buf->n_datas < 1)
+				return false;
+			const spa_data &d = buf->datas[0];
+			// "Corrupted": do not look at it (KWin's and Mutter's buffers with only the pointer)
+			return d.data && d.chunk && d.chunk->size != 0 && !(d.chunk->flags & SPA_CHUNK_FLAG_CORRUPTED);
+		}
+
+		/** The pointer as a buffer says it (beside the picture: PcCursor); true if it changed. */
+		bool ReadCursor(spa_buffer *buf)
+		{
+			const spa_meta *meta = buf ? spa_buffer_find_meta(buf, SPA_META_Cursor) : nullptr;
+			if(!meta || !meta->data || meta->size < sizeof(spa_meta_cursor))
+				return false;
+			const auto *mc = static_cast<const spa_meta_cursor *>(meta->data);
+			std::lock_guard<std::mutex> lock(mutex);
+			if(mc->id == 0)
+			{
+				// Not over this picture (or hidden)
+				if(!cursor.visible)
+					return false;
+				cursor.visible = false;
+				dirty = true;
+				return true;
+			}
+			bool moved = !cursor.visible || cursor.x != mc->position.x || cursor.y != mc->position.y
+				|| cursor.hot_x != mc->hotspot.x || cursor.hot_y != mc->hotspot.y;
+			cursor.visible = true;
+			cursor.x = mc->position.x;
+			cursor.y = mc->position.y;
+			cursor.hot_x = mc->hotspot.x;
+			cursor.hot_y = mc->hotspot.y;
+			// Its picture only when it changed; else the one before stays
+			if(mc->bitmap_offset >= sizeof(spa_meta_cursor) && mc->bitmap_offset + sizeof(spa_meta_bitmap) <= meta->size)
+			{
+				const auto *mb = reinterpret_cast<const spa_meta_bitmap *>(static_cast<const uint8_t *>(meta->data) + mc->bitmap_offset);
+				const int w = static_cast<int>(mb->size.width), h = static_cast<int>(mb->size.height);
+				const size_t end = static_cast<size_t>(mc->bitmap_offset) + mb->offset + (h > 0 ? static_cast<size_t>(h - 1) * mb->stride : 0)
+					+ static_cast<size_t>(w) * 4;
+				PcCursor::Layout layout = PcCursor::Layout::RGBA;
+				bool known = true;
+				switch(mb->format)
+				{
+					case SPA_VIDEO_FORMAT_RGBA: layout = PcCursor::Layout::RGBA; break;
+					case SPA_VIDEO_FORMAT_BGRA: layout = PcCursor::Layout::BGRA; break;
+					case SPA_VIDEO_FORMAT_ARGB: layout = PcCursor::Layout::ARGB; break;
+					case SPA_VIDEO_FORMAT_ABGR: layout = PcCursor::Layout::ABGR; break;
+					default: known = false; break;
+				}
+				if(known && w > 0 && h > 0 && mb->stride > 0 && end <= meta->size)
+				{
+					const uint8_t *pixels = reinterpret_cast<const uint8_t *>(mb) + mb->offset;
+					PcCursor::Bitmap bitmap;
+					if(PcCursor::ToRgba(pixels, w, h, mb->stride, layout, &bitmap))
+					{
+						cursor.bitmap = std::move(bitmap);
+						moved = true;
+					}
+				}
+			}
+			if(moved)
+				dirty = true;
+			return moved;
+		}
+
+		/** At most the frame rate the guests get (a little early is fine: the encoder takes the newest). */
+		std::chrono::microseconds Interval() const
+		{
+			return std::chrono::microseconds(800000 / std::max(1, fps));
+		}
+
+		/** Only the pointer moved: the last picture with the pointer in its new place, once it is time. */
+		void PointerMoved()
+		{
+			const auto now = std::chrono::steady_clock::now();
+			{
+				std::lock_guard<std::mutex> lock(mutex);
+				if(!clean || !dirty || now < last_publish + Interval())
+					return; // Next() sends it when it is time
+				Compose(now);
+			}
+			changed.notify_one();
+		}
+
+		/** The newest picture with the pointer drawn in, for Next(); with the mutex held. */
+		void Compose(std::chrono::steady_clock::time_point now)
+		{
+			AVFrame *f = nullptr;
+			if(cursor.visible && !cursor.bitmap.Empty())
+			{
+				f = av_frame_alloc();
+				if(!f)
+					return;
+				f->format = clean->format;
+				f->width = clean->width;
+				f->height = clean->height;
+				if(av_frame_get_buffer(f, 0) < 0 || av_frame_copy(f, clean) < 0)
+				{
+					av_frame_free(&f);
+					return;
+				}
+				PcCursor::Draw(f, cursor, place);
+			}
+			else
+				f = av_frame_clone(clean); // the same picture, shared: nobody draws in it
+			if(!f)
 				return;
-			self->Take(newest->buffer);
-			pw.stream_queue_buffer(self->stream, newest);
+			if(latest)
+				av_frame_free(&latest);
+			latest = f;
+			dirty = false;
+			last_publish = now;
 		}
 
 		void Take(spa_buffer *buf)
 		{
-			if(!buf || buf->n_datas < 1 || !format_known)
+			if(!buf || buf->n_datas < 1 || !format_known || !HasPicture(buf))
 				return;
 			const spa_data &d = buf->datas[0];
-			if(!d.data || !d.chunk || d.chunk->size == 0 || (d.chunk->flags & SPA_CHUNK_FLAG_CORRUPTED))
-				return;
-			// At most the frame rate the guests get
+			// At most the frame rate the guests get: a screen faster than that is not converted each time
 			const auto now = std::chrono::steady_clock::now();
-			if(have_last && now - last_frame < std::chrono::microseconds(800000 / std::max(1, fps)))
+			if(have_last && now - last_frame < Interval())
+			{
+				PointerMoved();
 				return;
+			}
 			int x = 0, y = 0, w = in_width, h = in_height;
 			if(auto crop = static_cast<spa_meta_region *>(spa_buffer_find_meta_data(buf, SPA_META_VideoCrop, sizeof(spa_meta_region))))
 			{
@@ -1163,28 +1328,43 @@ class PwVideo : public PcFrameSource
 			const size_t needed = d.chunk->offset + static_cast<size_t>(y + h - 1) * stride + static_cast<size_t>(x + w) * 4;
 			if(needed > d.maxsize)
 				return;
-			AVFrame *f = Convert(pixels + static_cast<size_t>(y) * stride + static_cast<size_t>(x) * 4, stride, w, h);
+			PcCursor::Placement placed;
+			AVFrame *f = Convert(pixels + static_cast<size_t>(y) * stride + static_cast<size_t>(x) * 4, stride, w, h, &placed);
 			if(!f)
 				return;
+			placed.src_x = x;
+			placed.src_y = y;
 			have_last = true;
 			last_frame = now;
 			{
+				// The picture without the pointer, kept for when only the pointer moves; out at once, or
+				// by Next() when it is time
 				std::lock_guard<std::mutex> lock(mutex);
-				if(latest)
-					av_frame_free(&latest);
-				latest = f;
+				if(clean)
+					av_frame_free(&clean);
+				clean = f;
+				place = placed;
+				dirty = true;
+				if(now >= last_publish + Interval())
+					Compose(now);
 			}
 			changed.notify_one();
 		}
 
 		/** Into the picture size, keeping the shape: black bars where it does not fill it. */
-		AVFrame *Convert(const uint8_t *pixels, int stride, int w, int h)
+		AVFrame *Convert(const uint8_t *pixels, int stride, int w, int h, PcCursor::Placement *placed)
 		{
 			const double fit = std::min(static_cast<double>(width) / w, static_cast<double>(height) / h);
 			const int fw = std::clamp(static_cast<int>(w * fit) & ~1, 2, width);
 			const int fh = std::clamp(static_cast<int>(h * fit) & ~1, 2, height);
 			const int ox = ((width - fw) / 2) & ~1;
 			const int oy = ((height - fh) / 2) & ~1;
+			placed->src_w = w;
+			placed->src_h = h;
+			placed->dst_x = ox;
+			placed->dst_y = oy;
+			placed->dst_w = fw;
+			placed->dst_h = fh;
 			AVFrame *f = av_frame_alloc();
 			f->format = format_out;
 			f->width = width;
@@ -1250,6 +1430,7 @@ class PwVideo : public PcFrameSource
 		int in_width = 0, in_height = 0;
 		PcScaler scaler;
 
+		// When a picture was last converted (PipeWire's thread only)
 		bool have_last = false;
 		std::chrono::steady_clock::time_point last_frame;
 
@@ -1258,6 +1439,13 @@ class PwVideo : public PcFrameSource
 		AVFrame *latest = nullptr;
 		bool ended = false;
 		std::string why;
+		// With the mutex: the newest picture without the pointer and where the picture lies in it, the
+		// pointer, whether either changed since the last picture handed out, and when that was
+		AVFrame *clean = nullptr;
+		PcCursor::Placement place;
+		PcCursor::State cursor;
+		bool dirty = false;
+		std::chrono::steady_clock::time_point last_publish;
 };
 
 } // namespace

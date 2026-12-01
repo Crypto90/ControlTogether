@@ -8,7 +8,6 @@
 #include <QCoreApplication>
 #include <QDBusArgument>
 #include <QDBusConnection>
-#include <QDBusConnectionInterface>
 #include <QDBusMessage>
 #include <QDBusObjectPath>
 #include <QDBusVariant>
@@ -230,9 +229,10 @@ class MutterThread : public QThread
 				return;
 			}
 			*session_path = reply.arguments().first().value<QDBusObjectPath>().path();
-			// The mouse pointer in the picture, as on the screen
+			// The mouse pointer beside the picture (2: metadata), drawn in by the game computer (PcCursor),
+			// so that it moves as often as the screen refreshes
 			QVariantMap props;
-			props[QStringLiteral("cursor-mode")] = QVariant::fromValue(1u);
+			props[QStringLiteral("cursor-mode")] = QVariant::fromValue(2u);
 			QDBusMessage record = QDBusMessage::createMethodCall(QLatin1String(kScreenCast), *session_path,
 				QLatin1String(kSession), QStringLiteral("RecordMonitor"));
 			record << connector << props;
@@ -269,8 +269,14 @@ QList<PcSource::Target> PcMutter::Targets()
 {
 	QList<PcSource::Target> list;
 	QDBusConnection bus = QDBusConnection::sessionBus();
-	QDBusConnectionInterface *names = bus.interface();
-	if(!bus.isConnected() || !names || !names->isServiceRegistered(QLatin1String(kScreenCast)).value())
+	if(!bus.isConnected())
+		return list;
+	// Asked with a plain message: this runs on any thread (the game computer's list on co-play's own)
+	QDBusMessage has = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.DBus"), QStringLiteral("/org/freedesktop/DBus"),
+		QStringLiteral("org.freedesktop.DBus"), QStringLiteral("NameHasOwner"));
+	has << QLatin1String(kScreenCast);
+	const QDBusMessage owned = bus.call(has, QDBus::Block, 2000);
+	if(owned.type() != QDBusMessage::ReplyMessage || owned.arguments().isEmpty() || !owned.arguments().first().toBool())
 		return list;
 	QDBusMessage get = QDBusMessage::createMethodCall(QLatin1String(kDisplayConfig), QLatin1String(kDisplayConfigPath),
 		QLatin1String(kDisplayConfig), QStringLiteral("GetCurrentState"));

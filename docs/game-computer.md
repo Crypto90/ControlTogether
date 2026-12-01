@@ -251,6 +251,14 @@ screen. With its TV on, it is a second screen beside the TV: games and Steam ope
 always do, so move what you play onto it (with **Control the game computer**, by dragging it
 over). Not tried on a real game computer yet (see below).
 
+**The mouse pointer** comes beside the picture from KDE Plasma and GNOME (PipeWire's
+`SPA_META_Cursor`), also on its own whenever it moves while nothing else changes, and the game
+computer draws it into the picture (`gui/include/pccursor.h`): it moves as smoothly as the frame
+rate allows. Drawn in by KWin itself, it moved 3 to 4 times a second (a new picture came only when
+something else changed). The system's screen sharing is asked for it the same way where it offers
+it. Steam's Game Mode leaves the pointer out of its picture altogether (gamescope paints none into
+the picture it shares); with **Control the game computer** your own pointer shows where it is.
+
 **Where the system still asks** (other desktops), its question names the app **ControlTogether**
 (xdg-desktop-portal 1.19.1 and later, which lets the service tell it so) instead of "an
 unidentifiable application". On wlroots desktops, xdg-desktop-portal-wlr can share without the

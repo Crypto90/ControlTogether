@@ -249,6 +249,8 @@ add_library(psrpt-pc STATIC
 	src/pcsource.cpp
 	include/pcscale.h
 	src/pcscale.cpp
+	include/pccursor.h
+	src/pccursor.cpp
 	include/virtualpads.h
 	src/virtualpads.cpp
 	include/keymap.h
@@ -542,6 +544,10 @@ if(COPLAY_ENABLE_TESTS)
 	add_executable(gcdesktop-test "${CMAKE_SOURCE_DIR}/test/gcdesktop.cpp" include/gcdesktop.h)
 	target_include_directories(gcdesktop-test PRIVATE include)
 	target_link_libraries(gcdesktop-test coplay Qt::Core)
+	# The mouse pointer drawn into a shared picture: its tip, the edges, the byte orders (test/pccursor.cpp)
+	add_executable(pccursor-test "${CMAKE_SOURCE_DIR}/test/pccursor.cpp" include/pccursor.h src/pccursor.cpp)
+	target_include_directories(pccursor-test PRIVATE include)
+	target_link_libraries(pccursor-test FFMPEG::avutil)
 	# A game computer's screen matched to the picture: the mode chosen, Linux's tools read, putting back
 	# (test/hostdisplay.cpp); nothing changes a screen. Run build/gui/hostdisplay-test
 	add_executable(hostdisplay-test "${CMAKE_SOURCE_DIR}/test/hostdisplay.cpp" host/hostdisplay.h host/hostdisplay.cpp src/pcdevice.cpp)
