@@ -589,9 +589,12 @@ From 1.0.0 the link between your app and the game computer looks after itself (b
   half again what the encoder actually sends (a still menu says nothing about the link), between
   a floor (a quarter of where it starts, at least 2 Mbit/s) and its ceiling.
 - **Without a stream of key frames.** x264 takes another bit rate as it goes. The encoders on
-  graphics cards (VideoToolbox, NVENC, AMF, VAAPI, Media Foundation) take it only when they start,
-  in FFmpeg 9, so the game computer starts them anew, which costs one key frame: down after two
-  seconds for at least 15 % less, up after six for at least 20 % more, the newest wish winning.
+  graphics cards (VideoToolbox, AMF, VAAPI, Media Foundation) take it only when they start, in
+  FFmpeg 9 (NVENC could change it in place where the card allows, with a key frame all the same),
+  so the game computer starts them anew, which costs one key frame and a short pause: only for a
+  quarter more or less, at most every 10 seconds, the newest wish winning; down after two seconds
+  already (for at least 15 % less) where the app loses 6 % of the picture or more, or the rate has to
+  fall by more than a third.
 - **Real stats.** The stats overlay (Settings › Sound & Wi-Fi: Stream statistics while playing) shows what
   arrives: the bit rate, the loss before repairs, frames lost, and for a game computer also the
   round trip, the frame rate, and its encoder's bit rate and time for a picture. The stream menu's

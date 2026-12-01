@@ -30,6 +30,8 @@
 #include <linux/uhid.h>
 #include <linux/uinput.h>
 #include <random>
+#include <condition_variable>
+#include <mutex>
 #include <atomic>
 #include <cerrno>
 #include <chrono>
@@ -493,12 +495,19 @@ class UhidDualSense
 			// At once: the driver asks for its feature reports while it starts
 			reader = std::thread([this] { Read(); });
 			Set(coplay::PadState());
+			ticker = std::thread([this] { Tick(); });
 			return true;
 		}
 
 		void Close()
 		{
-			running = false;
+			{
+				std::lock_guard<std::mutex> lock(state_mutex);
+				running = false;
+			}
+			state_changed.notify_all();
+			if(ticker.joinable())
+				ticker.join();
 			if(reader.joinable())
 				reader.join();
 			if(fd >= 0)
@@ -512,20 +521,44 @@ class UhidDualSense
 			}
 		}
 
+		/**
+		 * The player's controller as it is now. A real DualSense reports at a steady rate (1000 a second
+		 * over USB, about 250 over Bluetooth); this one reports a change of a button, stick, trigger or
+		 * the touchpad at once (at most once a millisecond), and otherwise 250 times a second with the
+		 * newest motion (Tick()): before, every state the app sent became a report, about 1,250 a second.
+		 */
 		void Set(const coplay::PadState &p)
 		{
 			if(fd < 0)
 				return;
-			std::array<uint8_t, coplay::kDualSenseInputReportSize> report;
-			// The controller's clock: a third of a microsecond a step
-			const auto us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count();
-			coplay::BuildDualSenseInputReport(p, seq++, static_cast<uint32_t>(us * 3), report);
-			uhid_event ev;
-			memset(&ev, 0, sizeof(ev));
-			ev.type = UHID_INPUT2;
-			ev.u.input2.size = static_cast<__u16>(report.size());
-			memcpy(ev.u.input2.data, report.data(), report.size());
-			Write(ev);
+			std::lock_guard<std::mutex> lock(state_mutex);
+			latest = p;
+			const auto now = std::chrono::steady_clock::now();
+			if(!SameControls(p, sent) && now - last_report >= std::chrono::milliseconds(1))
+				Report(now);
+		}
+
+		/** The steady reports (kReportInterval), from a thread of its own. */
+		void Tick()
+		{
+			std::unique_lock<std::mutex> lock(state_mutex);
+			while(running)
+			{
+				const auto due = last_report + kReportInterval;
+				if(std::chrono::steady_clock::now() < due)
+				{
+					state_changed.wait_until(lock, due);
+					continue;
+				}
+				Report(std::chrono::steady_clock::now());
+			}
+		}
+
+		/** Whether two states differ only in their motion (which a steady report carries). */
+		static bool SameControls(const coplay::PadState &a, const coplay::PadState &b)
+		{
+			return a.buttons == b.buttons && a.l2 == b.l2 && a.r2 == b.r2 && a.left_x == b.left_x && a.left_y == b.left_y
+				&& a.right_x == b.right_x && a.right_y == b.right_y && a.touches[0] == b.touches[0] && a.touches[1] == b.touches[1];
 		}
 
 		coplay::GcPadFeedback Feedback() const
@@ -535,6 +568,26 @@ class UhidDualSense
 		}
 
 	private:
+		/** 250 reports a second, as a DualSense over Bluetooth: motion stays smooth. */
+		static constexpr std::chrono::microseconds kReportInterval{4000};
+
+		/** One input report of the newest state; with state_mutex held. */
+		void Report(std::chrono::steady_clock::time_point now)
+		{
+			std::array<uint8_t, coplay::kDualSenseInputReportSize> report;
+			// The controller's clock: a third of a microsecond a step
+			const auto us = std::chrono::duration_cast<std::chrono::microseconds>(now - start).count();
+			coplay::BuildDualSenseInputReport(latest, seq++, static_cast<uint32_t>(us * 3), report);
+			uhid_event ev;
+			memset(&ev, 0, sizeof(ev));
+			ev.type = UHID_INPUT2;
+			ev.u.input2.size = static_cast<__u16>(report.size());
+			memcpy(ev.u.input2.data, report.data(), report.size());
+			Write(ev);
+			sent = latest;
+			last_report = now;
+		}
+
 		bool Write(const uhid_event &ev)
 		{
 			std::lock_guard<std::mutex> lock(write_mutex);
@@ -614,11 +667,18 @@ class UhidDualSense
 
 		int fd = -1;
 		std::array<uint8_t, 6> mac{};
-		uint8_t seq = 0;
 		std::chrono::steady_clock::time_point start;
 		std::atomic<bool> running{false};
 		std::thread reader;
+		std::thread ticker;
 		std::mutex write_mutex;
+		// With state_mutex: the newest state, the last one reported and when, the report's counter
+		std::mutex state_mutex;
+		std::condition_variable state_changed;
+		coplay::PadState latest;
+		coplay::PadState sent;
+		std::chrono::steady_clock::time_point last_report;
+		uint8_t seq = 0;
 		mutable std::mutex feedback_mutex;
 		coplay::GcPadFeedback kept;
 		std::function<void(uint8_t, uint8_t)> on_rumble;

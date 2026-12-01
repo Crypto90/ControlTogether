@@ -259,10 +259,12 @@ class PcCapture
 		/**
 		 * The bit rate from now on (kbit/s, 1000 to 100000), as a game computer's app asks for it
 		 * (docs/game-computer.md, "Wi-Fi"). x264 takes it as it goes; the encoders on graphics cards
-		 * (and Windows' own) start anew with it, which costs a key frame: those change at most every few
-		 * seconds and only for a real difference, the newest wish winning. From any thread.
+		 * (and Windows' own) start anew with it, which costs a key frame and a short pause: those change
+		 * only for a quarter or more and at most every 10 seconds, the newest wish winning; `forced`
+		 * (lower because the picture gets lost on the way) or a drop to well under two thirds after 2
+		 * seconds already. From any thread.
 		 */
-		void SetBitrate(int kbps);
+		void SetBitrate(int kbps, bool forced = false);
 		struct Stats
 		{
 			/** The encoder's bit rate now (kbit/s). */

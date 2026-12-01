@@ -409,11 +409,12 @@ bool HostService::Start(QString *error)
 	};
 	// From 1.0.0: the app asks for another bit rate, as its loss and delay say (docs/game-computer.md,
 	// "Wi-Fi"); the encoder takes it without a stream of key frames (PcCapture::SetBitrate)
-	config.on_rate = [this](uint32_t kbps) {
+	config.on_rate = [this](uint32_t kbps, uint16_t loss_permille) {
 		{
+			// Lower because much of the picture gets lost (the app's own threshold, 6 %): at once
 			std::lock_guard<std::mutex> lock(pads_mutex);
 			if(capture)
-				capture->SetBitrate(static_cast<int>(kbps));
+				capture->SetBitrate(static_cast<int>(kbps), loss_permille >= 60);
 		}
 		QMetaObject::invokeMethod(this, [this, kbps]() {
 			// A picture started anew after a switch of modes starts at the rate of now

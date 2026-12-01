@@ -927,10 +927,12 @@ struct GameComputerServerConfig
 	std::function<void(const KeyMouseState &state, int wheel_y, int wheel_x, bool gone)> on_desktop;
 	/**
 	 * The app asks for another bit rate (kGcFeatureRate), within kGcMinKbps..kGcMaxKbps: the encoder
-	 * takes it from now on. Only when it changed. On the network thread. Without it, the game
-	 * computer does not say kGcFeatureRate.
+	 * takes it from now on. Only when it changed. With what the app lost of the picture lately (‰,
+	 * GcRate::loss_permille): a lower rate because of loss is wanted at once, one because of delay
+	 * or a higher one can wait (an encoder that starts anew for it costs a key frame). On the network
+	 * thread. Without it, the game computer does not say kGcFeatureRate.
 	 */
-	std::function<void(uint32_t kbps)> on_rate;
+	std::function<void(uint32_t kbps, uint16_t loss_permille)> on_rate;
 	/** The session ended (the app left, went quiet, or another took over). */
 	std::function<void(const std::string &why)> on_session_end;
 	/**

@@ -31,6 +31,8 @@ set(SOURCE_FILES
 	src/streamsession_coplay.cpp
 	src/streamsession_pc.cpp
 	src/streamsession_gc.cpp
+	include/gcdecodeprobe.h
+	src/gcdecodeprobe.cpp
 	include/sessionlog.h
 	src/sessionlog.cpp
 	include/settings.h
@@ -548,6 +550,10 @@ if(COPLAY_ENABLE_TESTS)
 	add_executable(pccursor-test "${CMAKE_SOURCE_DIR}/test/pccursor.cpp" include/pccursor.h src/pccursor.cpp)
 	target_include_directories(pccursor-test PRIVATE include)
 	target_link_libraries(pccursor-test FFMPEG::avutil)
+	# Whether HEVC and AV1 decode on this computer's graphics card: the key frames it tries (test/gcdecodeprobe.cpp)
+	add_executable(gcdecodeprobe-test "${CMAKE_SOURCE_DIR}/test/gcdecodeprobe.cpp" include/gcdecodeprobe.h src/gcdecodeprobe.cpp)
+	target_include_directories(gcdecodeprobe-test PRIVATE include)
+	target_link_libraries(gcdecodeprobe-test FFMPEG::avcodec FFMPEG::avutil)
 	# A game computer's screen matched to the picture: the mode chosen, Linux's tools read, putting back
 	# (test/hostdisplay.cpp); nothing changes a screen. Run build/gui/hostdisplay-test
 	add_executable(hostdisplay-test "${CMAKE_SOURCE_DIR}/test/hostdisplay.cpp" host/hostdisplay.h host/hostdisplay.cpp src/pcdevice.cpp)

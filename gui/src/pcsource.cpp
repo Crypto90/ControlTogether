@@ -1745,6 +1745,8 @@ struct PcCapture::Private
 
 	// Another bit rate (SetBitrate()): the newest wish, taken on the encoder's thread
 	std::atomic<int> wanted_kbps{0};
+	/** The newest wish is lower because the picture gets lost: taken sooner (Retarget()). */
+	std::atomic<bool> wanted_forced{false};
 	std::chrono::steady_clock::time_point last_retarget;
 	// What the encoder does (GetStats()): a picture's time in it, pictures a second
 	std::deque<std::pair<int64_t, std::chrono::steady_clock::time_point>> in_encoder;
@@ -1770,8 +1772,10 @@ struct PcCapture::Private
 
 	/**
 	 * Takes the newest wished bit rate when it is due: in place at once for a real difference; where
-	 * the encoder has to start anew (a key frame), down after 2 s for a fifth less, up after 6 s for a
-	 * fifth more, so that no stream of key frames comes of a rate that moves. On the encoder's thread.
+	 * the encoder has to start anew (a key frame and a short pause: VAAPI, AMF, VideoToolbox, Media
+	 * Foundation, NVENC), only for a quarter or more and at most every 10 s, so that no stream of key
+	 * frames comes of a rate that moves; down already after 2 s where the picture gets lost (forced)
+	 * or the rate has to fall by more than a third. On the encoder's thread.
 	 */
 	void Retarget()
 	{
@@ -1797,7 +1801,10 @@ struct PcCapture::Private
 			return;
 		}
 		const bool down = change < 0;
-		if((down && (change > -0.15 || since < std::chrono::seconds(2))) || (!down && (change < 0.2 || since < std::chrono::seconds(6))))
+		// A link that loses the picture, or one that needs far less at once, cannot wait 10 seconds
+		const bool urgent = down && (wanted_forced.load() || change <= -0.35);
+		if(urgent ? (change > -0.15 || since < std::chrono::seconds(2))
+			: (std::abs(change) < 0.25 || since < std::chrono::seconds(10)))
 			return;
 		// What it still holds goes out first, then it starts anew at the new rate (with a key frame)
 		AVPacket *packet = av_packet_alloc();
@@ -2497,8 +2504,9 @@ std::string PcCapture::Encoder() const
 	return d->encoder_name;
 }
 
-void PcCapture::SetBitrate(int kbps)
+void PcCapture::SetBitrate(int kbps, bool forced)
 {
+	d->wanted_forced = forced;
 	d->wanted_kbps = std::clamp(kbps, 1000, 100000);
 	d->frame_changed.notify_one();
 }

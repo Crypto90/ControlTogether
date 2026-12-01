@@ -90,6 +90,8 @@ echo "== Control the game computer by its mode"
 build_appimage/gui/gcdesktop-test
 echo "== The mouse pointer drawn into a shared picture"
 build_appimage/gui/pccursor-test
+echo "== HEVC and AV1 on the graphics card (the key frames it tries)"
+build_appimage/gui/gcdecodeprobe-test
 echo "== Opening the ports on the router (the parts without a router)"
 build_appimage/gui/coplayupnp-test
 echo "== Room codes"

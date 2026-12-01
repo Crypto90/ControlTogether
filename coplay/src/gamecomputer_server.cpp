@@ -1104,6 +1104,7 @@ void GameComputerServer::Private::HandleSession(const uint8_t *data, size_t size
 	KeyMouseState desktop_state;
 	int desktop_wheel_y = 0, desktop_wheel_x = 0;
 	uint32_t new_rate = 0;
+	uint16_t new_rate_loss = 0;
 	std::string ended;
 	{
 		std::lock_guard<std::mutex> lock(mutex);
@@ -1337,6 +1338,7 @@ void GameComputerServer::Private::HandleSession(const uint8_t *data, size_t size
 				{
 					rate_kbps = kbps;
 					new_rate = kbps;
+					new_rate_loss = rate.loss_permille;
 				}
 				break;
 			}
@@ -1345,7 +1347,7 @@ void GameComputerServer::Private::HandleSession(const uint8_t *data, size_t size
 		}
 	}
 	if(new_rate && config.on_rate)
-		config.on_rate(new_rate);
+		config.on_rate(new_rate, new_rate_loss);
 	if(desktop && config.on_desktop)
 		config.on_desktop(desktop_state, desktop_wheel_y, desktop_wheel_x, desktop_gone);
 	if(!mic.empty() && config.on_mic)

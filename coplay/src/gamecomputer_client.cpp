@@ -54,7 +54,7 @@ struct GameComputerClient::Private
 	std::atomic<uint32_t> features{0};
 	/** Power and Launch: the last request's number (with mutex). */
 	uint32_t request_seq = 0;
-	/** Feedback older than what was applied is skipped (network thread). */
+	/** Feedback older than what was applied is skipped (network thread; anew with each Welcome: Adopt()). */
 	uint32_t last_feedback_seq = 0;
 	/** Answers come twice: the request each answered last (network thread). */
 	uint32_t power_answered = 0;
@@ -155,6 +155,11 @@ struct GameComputerClient::Private
 		send_counter = 0;
 		shared = config.hello.features & w.status.features;
 		features = w.status.features;
+		// The controllers' feedback counts anew with each Welcome: a game computer whose service started
+		// again counts from 1, and what it says would all look older than what came before (found on a
+		// Steam Machine: after a restart its DualSense's light bar never reached the app again). What
+		// was sealed with the keys before cannot come any more
+		last_feedback_seq = 0;
 	}
 
 	/** The rate and the loss, to a game computer that takes them (kGcFeatureRate, kGcFeatureParity). */

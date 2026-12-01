@@ -10787,7 +10787,7 @@ struct GcRig
 			std::lock_guard<std::mutex> lock(mutex);
 			ended.push_back(why);
 		};
-		config.on_rate = [this](uint32_t kbps) {
+		config.on_rate = [this](uint32_t kbps, uint16_t) {
 			std::lock_guard<std::mutex> lock(mutex);
 			rates.push_back(kbps);
 		};
@@ -13252,6 +13252,101 @@ TEST(gc_session_pad_kinds_motion_and_touch_reach_the_game_computer)
 	SleepMs(1300);
 	std::lock_guard<std::mutex> lock(s.m);
 	CHECK(s.feedback.size() == before);
+}
+
+TEST(gc_pad_feedback_flows_after_coming_back_and_after_the_service_started_again)
+{
+	// Found on a Steam Machine: after its service was started again mid-session, the app came back to
+	// the new one, but the light bar the game set never reached the app's DualSense again
+	const uint32_t features = kGcLinkFeatures | kGcFeaturePadPlayStation | kGcFeaturePadFeedback;
+	GcRig rig;
+	rig.accept_after_ms = 0;
+	rig.features = features;
+	rig.config.features = features;
+	rig.config.app_timeout_ms = 600;
+	rig.config.resume_grace_ms = 5000;
+	rig.Restart();
+	const GameComputerId app = RandomGameComputerId();
+	GcPairOutcome paired = rig.Pair(app);
+	CHECK(paired.result == GcPairResult::Paired);
+	GameComputerClientConfig c;
+	c.address = rig.Where();
+	c.app_id = app;
+	c.pair_key = paired.key;
+	c.hello.features = features;
+	c.reconnect_after_ms = 400;
+	c.reconnect_interval_ms = 200;
+	c.reconnect_ms = 8000;
+	GameComputerClient client(c);
+	std::string error;
+	CHECK(client.Connect(&error));
+	std::mutex m;
+	std::vector<GcPadFeedback> seen;
+	std::vector<bool> reconnecting;
+	std::atomic<bool> ended{false};
+	GameComputerClientCallbacks cb;
+	cb.on_pad_feedback = [&](uint8_t pad, const GcPadFeedback &f) {
+		std::lock_guard<std::mutex> lock(m);
+		if(pad == 0)
+			seen.push_back(f);
+	};
+	cb.on_reconnecting = [&](bool on) {
+		std::lock_guard<std::mutex> lock(m);
+		reconnecting.push_back(on);
+	};
+	cb.on_end = [&](GcEnd, GcByeReason, const std::string &) { ended = true; };
+	client.Start(cb);
+	auto light = [](uint8_t r, uint8_t g, uint8_t b) {
+		GcPadFeedback f;
+		f.kind = kGcPadDualSense;
+		f.set = kGcFeedbackLightBar;
+		f.light_bar = { r, g, b };
+		return f;
+	};
+	auto arrives = [&](const GcPadFeedback &f) {
+		return WaitFor([&]() {
+			std::lock_guard<std::mutex> lock(m);
+			return !seen.empty() && seen.back() == f;
+		}, 3000);
+	};
+	// A game that changes the light bar often: its counter goes well up
+	for(uint8_t i = 1; i <= 40; i++)
+		rig.server->SetPadFeedback(0, light(i, 0, 0));
+	CHECK(arrives(light(40, 0, 0)));
+
+	// The link drops for a moment, and the app comes back to the same session
+	client.SimulateDrop(1500);
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(m);
+		return reconnecting.size() >= 2 && !reconnecting.back();
+	}, 5000));
+	rig.server->SetPadFeedback(0, light(0, 255, 0));
+	CHECK(arrives(light(0, 255, 0)));
+
+	// The service starts again (as after an update or a crash: no Bye reaches the app), on the same port:
+	// the app comes back to the new one, which counts its feedback from 1 again
+	const uint16_t port = rig.server->Port();
+	client.SimulateDrop(2500);
+	SleepMs(100);
+	rig.server.reset();
+	rig.config.port = port;
+	rig.Restart();
+	CHECK(rig.server->Port() == port);
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(m);
+		return reconnecting.size() >= 4 && !reconnecting.back();
+	}, 8000));
+	CHECK(!ended.load());
+	CHECK(WaitFor([&]() { return rig.server->InSession(); }, 3000));
+	rig.server->SetPadFeedback(0, light(255, 0, 0));
+	CHECK(arrives(light(255, 0, 0)));
+	// And what changes after it, too
+	rig.server->SetPadFeedback(0, light(0, 0, 255));
+	CHECK(arrives(light(0, 0, 255)));
+	client.Stop();
+	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 2000));
+	// on_session_end comes just after the session is over, on the game computer's thread
+	SleepMs(100);
 }
 
 TEST(gc_session_an_older_app_gets_no_pad_feedback_and_says_no_kinds)

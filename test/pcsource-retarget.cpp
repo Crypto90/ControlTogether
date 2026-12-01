@@ -136,7 +136,8 @@ int main(int argc, char **argv)
 
 	// Up again: where the encoder starts anew, only after a while
 	capture.SetBitrate(kbps);
-	std::this_thread::sleep_for(std::chrono::milliseconds(in_place ? 1500 : 7000));
+	// (An encoder that starts anew takes a higher rate 10 s after its last change at the earliest)
+	std::this_thread::sleep_for(std::chrono::milliseconds(in_place ? 1500 : 11000));
 	const Window up = Measure(3);
 	const PcCapture::Stats s2 = capture.GetStats();
 	std::printf("up to %d kbit/s: %.1f pictures a second, %.2f Mbit/s, %lld key frame(s); %d change(s), %d restart(s)\n",
