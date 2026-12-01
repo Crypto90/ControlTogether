@@ -596,6 +596,19 @@ void pad_out_bytes(PadOut *out, const char *key, const uint8_t *bytes, size_t le
 	out_raw(out, "]", 1);
 }
 
+void pad_out_str_list(PadOut *out, const char *key, const char *const *values, size_t count)
+{
+	out_key(out, key);
+	out_raw(out, "[", 1);
+	for(size_t i = 0; i < count; i++)
+	{
+		if(i)
+			out_raw(out, ",", 1);
+		out_string(out, values[i] ? values[i] : "", values[i] ? strlen(values[i]) : 0);
+	}
+	out_raw(out, "]", 1);
+}
+
 const char *pad_out_end(PadOut *out)
 {
 	if(out->overflow)
@@ -669,6 +682,37 @@ bool pad_regist_key_credential(const uint8_t regist_key[CHIAKI_SESSION_AUTH_SIZE
 	}
 	*credential = v;
 	return true;
+}
+
+bool pad_mac_parse(const char *text, uint8_t mac[6])
+{
+	if(!text || strlen(text) != 17)
+		return false;
+	char sep = text[2];
+	if(sep != ':' && sep != '-')
+		return false;
+	for(size_t i = 0; i < 6; i++)
+	{
+		const char *p = text + 3 * i;
+		if(i < 5 && p[2] != sep)
+			return false;
+		int hi = hex_value(p[0]), lo = hex_value(p[1]);
+		if(hi < 0 || lo < 0)
+			return false;
+		mac[i] = (uint8_t)(hi << 4 | lo);
+	}
+	return true;
+}
+
+void pad_mac_format(const uint8_t mac[6], char *out)
+{
+	static const char digits[] = "0123456789abcdef";
+	for(size_t i = 0; i < 6; i++)
+	{
+		out[3 * i] = digits[mac[i] >> 4];
+		out[3 * i + 1] = digits[mac[i] & 15];
+		out[3 * i + 2] = i < 5 ? ':' : '\0';
+	}
 }
 
 void pad_error_set(PadError *err, const char *code, const char *fmt, ...)
@@ -882,6 +926,83 @@ bool pad_parse_play_input(const char *line, size_t len, PadPlayInput *in, PadErr
 	return true;
 }
 
+bool pad_parse_pin_input(const char *line, size_t len, PadPinInput *in, PadError *err)
+{
+	PadJsonDoc doc;
+	memset(in, 0, sizeof(*in));
+	const char *why = NULL;
+	if(!pad_json_parse(&doc, line, len, &why))
+	{
+		pad_error_set(err, "bad_input", "The line with the PIN is not JSON: %s.", why);
+		return false;
+	}
+	const PadJsonNode *root = pad_json_root(&doc);
+	if(root->type != PAD_JSON_OBJECT)
+	{
+		pad_error_set(err, "bad_input", "The line with the PIN has to be a JSON object.");
+		return false;
+	}
+	const PadJsonNode *cmd = pad_json_member(&doc, root, "cmd");
+	if(cmd && cmd->type == PAD_JSON_STRING && strcmp(cmd->str, "stop") == 0)
+	{
+		in->stop = true;
+		return true;
+	}
+	// As the game computer shows it, also with spaces ("1234 5678"); a number has lost its
+	// leading zeros, which are put back
+	const PadJsonNode *pin = pad_json_member(&doc, root, "pin");
+	size_t digits = 0;
+	bool ok = false;
+	if(pin && pin->type == PAD_JSON_STRING)
+	{
+		ok = true;
+		for(size_t i = 0; i < pin->str_len && ok; i++)
+		{
+			char c = pin->str[i];
+			if(c == ' ' || c == '-')
+				continue;
+			if(!json_is_digit(c) || digits >= 8)
+				ok = false;
+			else
+				in->pin[digits++] = c;
+		}
+		ok = ok && digits == 8;
+	}
+	else if(pin && pin->type == PAD_JSON_NUMBER)
+	{
+		int64_t v;
+		if(json_integer(pin, 0, 99999999, &v))
+		{
+			snprintf(in->pin, sizeof(in->pin), "%08lld", (long long)v);
+			ok = true;
+		}
+	}
+	if(!ok)
+	{
+		memset(in, 0, sizeof(*in));
+		pad_error_set(err, "bad_input", "The line on stdin needs \"pin\": the 8 digits the game computer shows.");
+		return false;
+	}
+	in->pin[8] = '\0';
+	return true;
+}
+
+bool pad_parse_gc_play_input(const char *line, size_t len, PadGcPlayInput *in, PadError *err)
+{
+	PadJsonDoc doc;
+	memset(in, 0, sizeof(*in));
+	if(!parse_secrets_line(&doc, line, len, err))
+		return false;
+	if(!member_hex(&doc, "app_id", in->app_id, sizeof(in->app_id), true, NULL, err)
+		|| !member_hex(&doc, "pair_key", in->pair_key, sizeof(in->pair_key), true, NULL, err)
+		|| !member_hex(&doc, "id", in->id, sizeof(in->id), false, &in->have_id, err))
+	{
+		memset(in, 0, sizeof(*in));
+		return false;
+	}
+	return true;
+}
+
 // ---- Command line --------------------------------------------------------------------------
 
 static bool parse_uint(const char *s, unsigned int max, unsigned int *out)
@@ -902,6 +1023,7 @@ static const char *command_name(PadCommand cmd)
 	{
 		case PAD_CMD_DISCOVER: return "discover";
 		case PAD_CMD_REGISTER: return "register";
+		case PAD_CMD_PAIR: return "pair";
 		case PAD_CMD_WAKE: return "wake";
 		case PAD_CMD_PLAY: return "play";
 		default: return "this command";
@@ -913,9 +1035,10 @@ bool pad_args_parse(int argc, char **argv, PadArgs *args, PadError *err)
 	memset(args, 0, sizeof(*args));
 	args->timeout_ms = PAD_DISCOVER_TIMEOUT_DEFAULT_MS;
 	args->retry_seconds = PAD_RETRY_SECONDS_DEFAULT;
+	args->port = PAD_GC_PORT_DEFAULT;
 	if(argc < 2 || !argv[1])
 	{
-		pad_error_set(err, "bad_arguments", "No command given: discover, register, wake or play.");
+		pad_error_set(err, "bad_arguments", "No command given: discover, register, pair, wake or play.");
 		return false;
 	}
 	const char *c = argv[1];
@@ -923,6 +1046,8 @@ bool pad_args_parse(int argc, char **argv, PadArgs *args, PadError *err)
 		args->cmd = PAD_CMD_DISCOVER;
 	else if(strcmp(c, "register") == 0)
 		args->cmd = PAD_CMD_REGISTER;
+	else if(strcmp(c, "pair") == 0)
+		args->cmd = PAD_CMD_PAIR;
 	else if(strcmp(c, "wake") == 0)
 		args->cmd = PAD_CMD_WAKE;
 	else if(strcmp(c, "play") == 0)
@@ -933,7 +1058,7 @@ bool pad_args_parse(int argc, char **argv, PadArgs *args, PadError *err)
 		args->cmd = PAD_CMD_HELP;
 	else
 	{
-		pad_error_set(err, "bad_arguments", "Unknown command \"%.40s\": discover, register, wake or play.", c);
+		pad_error_set(err, "bad_arguments", "Unknown command \"%.40s\": discover, register, pair, wake or play.", c);
 		return false;
 	}
 	if(args->cmd == PAD_CMD_VERSION || args->cmd == PAD_CMD_HELP)
@@ -970,7 +1095,8 @@ bool pad_args_parse(int argc, char **argv, PadArgs *args, PadError *err)
 			value = eq + 1;
 
 		bool takes_value = strcmp(name, "host") == 0 || strcmp(name, "target") == 0
-			|| strcmp(name, "timeout-ms") == 0 || strcmp(name, "retry-seconds") == 0;
+			|| strcmp(name, "timeout-ms") == 0 || strcmp(name, "retry-seconds") == 0
+			|| strcmp(name, "port") == 0 || strcmp(name, "app-id") == 0 || strcmp(name, "mac") == 0;
 		bool is_flag = strcmp(name, "dualsense") == 0 || strcmp(name, "verbose") == 0;
 		if(!takes_value && !is_flag)
 		{
@@ -999,6 +1125,12 @@ bool pad_args_parse(int argc, char **argv, PadArgs *args, PadError *err)
 			allowed = args->cmd != PAD_CMD_DISCOVER;
 		else if(strcmp(name, "timeout-ms") == 0)
 			allowed = args->cmd == PAD_CMD_DISCOVER;
+		else if(strcmp(name, "port") == 0)
+			allowed = args->cmd == PAD_CMD_DISCOVER || args->cmd == PAD_CMD_PAIR || args->cmd == PAD_CMD_PLAY;
+		else if(strcmp(name, "app-id") == 0)
+			allowed = args->cmd == PAD_CMD_PAIR;
+		else if(strcmp(name, "mac") == 0)
+			allowed = args->cmd == PAD_CMD_WAKE;
 		else // retry-seconds, dualsense
 			allowed = args->cmd == PAD_CMD_PLAY;
 		if(!allowed)
@@ -1025,16 +1157,54 @@ bool pad_args_parse(int argc, char **argv, PadArgs *args, PadError *err)
 		}
 		else if(strcmp(name, "target") == 0)
 		{
+			args->ps5 = false;
+			args->gc = false;
 			if(strcmp(value, "ps5") == 0)
 				args->ps5 = true;
-			else if(strcmp(value, "ps4") == 0)
-				args->ps5 = false;
-			else
+			else if(strcmp(value, "gc") == 0)
+				args->gc = true;
+			else if(strcmp(value, "ps4") != 0)
 			{
-				pad_error_set(err, "bad_arguments", "\"--target\" has to be ps5 or ps4.");
+				pad_error_set(err, "bad_arguments", "\"--target\" has to be ps5, ps4 or gc (a game computer).");
 				return false;
 			}
 			args->target_set = true;
+		}
+		else if(strcmp(name, "port") == 0)
+		{
+			unsigned int port;
+			if(!parse_uint(value, 65535, &port) || port == 0)
+			{
+				pad_error_set(err, "bad_arguments", "\"--port\" has to be a port from 1 to 65535.");
+				return false;
+			}
+			args->port = (uint16_t)port;
+			args->port_set = true;
+		}
+		else if(strcmp(name, "app-id") == 0)
+		{
+			if(!pad_hex_decode(value, strlen(value), args->app_id, sizeof(args->app_id)))
+			{
+				pad_error_set(err, "bad_arguments", "\"--app-id\" has to be %u hex digits, the app_id that pair printed.",
+					(unsigned int)(2 * sizeof(args->app_id)));
+				return false;
+			}
+			args->app_id_set = true;
+		}
+		else if(strcmp(name, "mac") == 0)
+		{
+			uint8_t mac[6];
+			if(!pad_mac_parse(value, mac))
+			{
+				pad_error_set(err, "bad_arguments", "\"--mac\" has to be a network adapter's address such as aa:bb:cc:dd:ee:ff.");
+				return false;
+			}
+			if(args->mac_count >= PAD_MACS_MAX)
+			{
+				pad_error_set(err, "bad_arguments", "At most %u \"--mac\".", (unsigned int)PAD_MACS_MAX);
+				return false;
+			}
+			args->macs[args->mac_count++] = value;
 		}
 		else if(strcmp(name, "timeout-ms") == 0)
 		{
@@ -1058,18 +1228,49 @@ bool pad_args_parse(int argc, char **argv, PadArgs *args, PadError *err)
 			args->verbose = true;
 	}
 
+	if(args->cmd == PAD_CMD_PAIR)
+	{
+		// Only a game computer pairs; a console registers
+		if(args->target_set && !args->gc)
+		{
+			pad_error_set(err, "bad_arguments", "pair is for a game computer; a PS5 or PS4 registers (register).");
+			return false;
+		}
+		args->target_set = true;
+		args->gc = true;
+	}
 	if(args->cmd != PAD_CMD_DISCOVER)
 	{
 		if(!args->host)
 		{
-			pad_error_set(err, "bad_arguments", "%s needs --host, the console's address.", cmd_name);
+			pad_error_set(err, "bad_arguments", "%s needs --host, the address of the console or game computer.", cmd_name);
 			return false;
 		}
 		if(!args->target_set)
 		{
-			pad_error_set(err, "bad_arguments", "%s needs --target ps5 or --target ps4.", cmd_name);
+			pad_error_set(err, "bad_arguments", "%s needs --target ps5, ps4 or gc.", cmd_name);
 			return false;
 		}
+	}
+	if(args->cmd == PAD_CMD_REGISTER && args->gc)
+	{
+		pad_error_set(err, "bad_arguments", "A game computer is paired, not registered: pair --host IP.");
+		return false;
+	}
+	if(args->cmd == PAD_CMD_WAKE && args->gc && args->mac_count == 0)
+	{
+		pad_error_set(err, "bad_arguments", "wake --target gc needs --mac: the adapters that discover listed under \"wake\".");
+		return false;
+	}
+	if(args->mac_count && !args->gc)
+	{
+		pad_error_set(err, "bad_arguments", "\"--mac\" is for a game computer (--target gc).");
+		return false;
+	}
+	if(args->port_set && args->cmd == PAD_CMD_PLAY && !args->gc)
+	{
+		pad_error_set(err, "bad_arguments", "\"--port\" is for a game computer (--target gc).");
+		return false;
 	}
 	return true;
 }
@@ -1205,9 +1406,11 @@ bool pad_input_apply_line(PadInputState *s, const char *line, size_t len, PadLin
 			res->kind = PAD_LINE_STOP;
 		else if(cmd->type == PAD_JSON_STRING && strcmp(cmd->str, "standby") == 0)
 			res->kind = PAD_LINE_STANDBY;
+		else if(cmd->type == PAD_JSON_STRING && strcmp(cmd->str, "take_over") == 0)
+			res->kind = PAD_LINE_TAKE_OVER;
 		else
 		{
-			pad_error_set(err, "bad_input", "\"cmd\" has to be \"stop\" or \"standby\".");
+			pad_error_set(err, "bad_input", "\"cmd\" has to be \"stop\", \"standby\" or \"take_over\".");
 			return false;
 		}
 		return true;

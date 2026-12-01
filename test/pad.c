@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 // controltogether-pad (pad/, docs/pad-helper.md): its command line, the lines it reads on stdin
-// and writes on stdout, and the filter that lets only changes through, without a console.
-// Built by pad/CMakeLists.txt as pad-tests (scripts/ci/build-pad.sh runs it), and by the
-// project's own build as pad-unit.
+// and writes on stdout, and the filter that lets only changes through, without a console or a
+// game computer. Built by pad/CMakeLists.txt as pad-tests (scripts/ci/build-pad.sh runs it), and
+// by the project's own build as pad-unit. A game computer's side: test/pad_gc.cpp.
 
 #include <munit.h>
 
@@ -73,6 +73,37 @@ static MunitResult test_args(const MunitParameter params[], void *user)
 	munit_assert_false(args.dualsense);
 	munit_assert_uint(args.retry_seconds, ==, 20);
 
+	munit_assert_false(args.gc);
+	munit_assert_false(args.port_set);
+	munit_assert_uint(args.port, ==, 9413);
+
+	// A game computer
+	ARGS_OK(args, "discover", "--port", "9500");
+	munit_assert_true(args.port_set);
+	munit_assert_uint(args.port, ==, 9500);
+	ARGS_OK(args, "pair", "--host", "192.168.1.30");
+	munit_assert_int(args.cmd, ==, PAD_CMD_PAIR);
+	munit_assert_true(args.gc);
+	munit_assert_false(args.ps5);
+	munit_assert_false(args.app_id_set);
+	munit_assert_uint(args.port, ==, 9413);
+	ARGS_OK(args, "pair", "--host", "192.168.1.30", "--target", "gc", "--port=9414", "--app-id", "00112233445566778899AABBCCDDEEFF");
+	munit_assert_true(args.gc);
+	munit_assert_uint(args.port, ==, 9414);
+	munit_assert_true(args.app_id_set);
+	munit_assert_uint8(args.app_id[0], ==, 0x00);
+	munit_assert_uint8(args.app_id[15], ==, 0xff);
+	ARGS_OK(args, "wake", "--host", "192.168.1.30", "--target", "gc", "--mac", "aa:bb:cc:dd:ee:ff", "--mac=AA-BB-CC-DD-EE-00");
+	munit_assert_int(args.cmd, ==, PAD_CMD_WAKE);
+	munit_assert_true(args.gc);
+	munit_assert_size(args.mac_count, ==, 2);
+	munit_assert_string_equal(args.macs[1], "AA-BB-CC-DD-EE-00");
+	ARGS_OK(args, "play", "--host", "steamdeck.local", "--target", "gc", "--port", "9413", "--retry-seconds", "90", "--dualsense");
+	munit_assert_int(args.cmd, ==, PAD_CMD_PLAY);
+	munit_assert_true(args.gc);
+	munit_assert_false(args.ps5);
+	munit_assert_uint(args.retry_seconds, ==, 90);
+
 	ARGS_OK(args, "--version");
 	munit_assert_int(args.cmd, ==, PAD_CMD_VERSION);
 	ARGS_OK(args, "--help");
@@ -103,6 +134,26 @@ static MunitResult test_args(const MunitParameter params[], void *user)
 	ARGS_BAD("play", "--host", "10.0.0.2", "--target", "ps5", "--retry-seconds", "601");
 	ARGS_BAD("play", "--host", "10.0.0.2", "--target", "ps5", "--timeout-ms", "100");
 	ARGS_BAD("--version", "--verbose");
+	// A game computer's options only where they mean something
+	ARGS_BAD("pair");
+	ARGS_BAD("pair", "--host", "10.0.0.2", "--target", "ps5");
+	ARGS_BAD("pair", "--host", "10.0.0.2", "--app-id", "0011");
+	ARGS_BAD("pair", "--host", "10.0.0.2", "--app-id", "00112233445566778899aabbccddeefg");
+	ARGS_BAD("pair", "--host", "10.0.0.2", "--retry-seconds", "5");
+	ARGS_BAD("register", "--host", "10.0.0.2", "--target", "gc");
+	ARGS_BAD("wake", "--host", "10.0.0.2", "--target", "gc");
+	ARGS_BAD("wake", "--host", "10.0.0.2", "--target", "ps5", "--mac", "aa:bb:cc:dd:ee:ff");
+	ARGS_BAD("wake", "--host", "10.0.0.2", "--target", "gc", "--mac", "aa:bb:cc:dd:ee");
+	ARGS_BAD("wake", "--host", "10.0.0.2", "--target", "gc", "--mac", "aa:bb-cc:dd:ee:ff");
+	ARGS_BAD("wake", "--host", "10.0.0.2", "--target", "gc", "--mac", "aa:bb:cc:dd:ee:fg");
+	ARGS_BAD("wake", "--host", "10.0.0.2", "--target", "gc", "--mac", "aa:bb:cc:dd:ee:ff", "--port", "9413");
+	ARGS_BAD("play", "--host", "10.0.0.2", "--target", "ps5", "--port", "9413");
+	ARGS_BAD("play", "--host", "10.0.0.2", "--target", "gc", "--port", "0");
+	ARGS_BAD("play", "--host", "10.0.0.2", "--target", "gc", "--port", "65536");
+	ARGS_BAD("play", "--host", "10.0.0.2", "--target", "gc", "--mac", "aa:bb:cc:dd:ee:ff");
+	ARGS_BAD("play", "--host", "10.0.0.2", "--target", "xbox");
+	ARGS_BAD("discover", "--mac", "aa:bb:cc:dd:ee:ff");
+	ARGS_BAD("discover", "--app-id", "00112233445566778899aabbccddeeff");
 	return MUNIT_OK;
 }
 
@@ -210,6 +261,12 @@ static MunitResult test_json_out(const MunitParameter params[], void *user)
 	pad_out_bytes(&out, "b", bytes, sizeof(bytes));
 	munit_assert_string_equal(pad_out_end(&out),
 		"{\"event\":\"console\",\"host\":\"192.168.1.20\",\"n\":-42,\"ok\":true,\"b\":[0,7,255]}");
+	const char *list[] = { "aa:bb:cc:dd:ee:ff", "x\"y" };
+	pad_out_begin(&out, "game_computer");
+	pad_out_str_list(&out, "wake", list, 2);
+	pad_out_str_list(&out, "none", NULL, 0);
+	munit_assert_string_equal(pad_out_end(&out),
+		"{\"event\":\"game_computer\",\"wake\":[\"aa:bb:cc:dd:ee:ff\",\"x\\\"y\"],\"none\":[]}");
 
 	munit_assert_string_equal(out_line("a\"b\\c/d", 7), "{\"event\":\"e\",\"v\":\"a\\\"b\\\\c/d\"}");
 	munit_assert_string_equal(out_line("\n\r\t\b\f\x01\x1f\x7f", 8),
@@ -269,6 +326,22 @@ static MunitResult test_hex(const MunitParameter params[], void *user)
 	munit_assert_false(pad_regist_key_credential(empty, &credential));
 	uint8_t not_hex[16] = { 'x', 'y' };
 	munit_assert_false(pad_regist_key_credential(not_hex, &credential));
+
+	// A network adapter's address, as a game computer lists it and --mac takes it
+	uint8_t mac[6];
+	char text[18];
+	munit_assert_true(pad_mac_parse("AA-bb-0C-dd-EE-f1", mac));
+	pad_mac_format(mac, text);
+	munit_assert_string_equal(text, "aa:bb:0c:dd:ee:f1");
+	munit_assert_true(pad_mac_parse("00:11:22:33:44:55", mac));
+	munit_assert_uint8(mac[5], ==, 0x55);
+	munit_assert_false(pad_mac_parse("00:11:22:33:44", mac));
+	munit_assert_false(pad_mac_parse("00:11:22:33:44:55:66", mac));
+	munit_assert_false(pad_mac_parse("00:11-22:33:44:55", mac));
+	munit_assert_false(pad_mac_parse("0011.2233.4455", mac));
+	munit_assert_false(pad_mac_parse("00:11:22:33:44:5x", mac));
+	munit_assert_false(pad_mac_parse("", mac));
+	munit_assert_false(pad_mac_parse(NULL, mac));
 	return MUNIT_OK;
 }
 
@@ -351,6 +424,45 @@ static MunitResult test_secrets(const MunitParameter params[], void *user)
 	SECRET_BAD(pad_parse_play_input, play, "{\"regist_key\":\"" REGIST_KEY_HEX "\",\"rp_key\":\"" RP_KEY_HEX "\",\"server_mac\":\"a0b1\"}", RP_KEY_HEX);
 	SECRET_BAD(pad_parse_play_input, play, "{\"regist_key\":\"" REGIST_KEY_HEX "\",\"rp_key\":\"" RP_KEY_HEX "\",\"rp_key_type\":\"2\"}", RP_KEY_HEX);
 	SECRET_BAD(pad_parse_play_input, play, "{\"regist_key\":\"" REGIST_KEY_HEX "\",\"rp_key\":\"" RP_KEY_HEX "\",\"rp_key_type\":-1}", RP_KEY_HEX);
+
+	// A game computer: the PIN it shows, as typed (with a space), as a number (its zeros lost)
+	PadPinInput pin;
+	SECRET_OK(pad_parse_pin_input, pin, "{\"pin\":\"01234567\"}");
+	munit_assert_string_equal(pin.pin, "01234567");
+	munit_assert_false(pin.stop);
+	SECRET_OK(pad_parse_pin_input, pin, "{\"pin\":\"0123 4567\"}");
+	munit_assert_string_equal(pin.pin, "01234567");
+	SECRET_OK(pad_parse_pin_input, pin, "{\"pin\":1234567}");
+	munit_assert_string_equal(pin.pin, "01234567");
+	SECRET_OK(pad_parse_pin_input, pin, "{\"cmd\":\"stop\"}");
+	munit_assert_true(pin.stop);
+	SECRET_BAD(pad_parse_pin_input, pin, "{\"pin\":\"1234567\"}", "1234567");
+	SECRET_BAD(pad_parse_pin_input, pin, "{\"pin\":\"123456789\"}", "123456789");
+	SECRET_BAD(pad_parse_pin_input, pin, "{\"pin\":\"1234567a\"}", "1234567a");
+	SECRET_BAD(pad_parse_pin_input, pin, "{\"pin\":123456789}", "123456789");
+	SECRET_BAD(pad_parse_pin_input, pin, "{\"pin\":-1}", "");
+	SECRET_BAD(pad_parse_pin_input, pin, "{}", "");
+	SECRET_BAD(pad_parse_pin_input, pin, "12345678", "12345678");
+	munit_assert_string_equal(pin.pin, "");
+
+#define GC_ID_HEX "00112233445566778899aabbccddeeff"
+#define GC_KEY_HEX "ffeeddccbbaa99887766554433221100" "0123456789abcdef0123456789abcdef"
+	PadGcPlayInput gc;
+	SECRET_OK(pad_parse_gc_play_input, gc, "{\"app_id\":\"" GC_ID_HEX "\",\"pair_key\":\"" GC_KEY_HEX "\"}");
+	munit_assert_false(gc.have_id);
+	munit_assert_uint8(gc.app_id[1], ==, 0x11);
+	munit_assert_uint8(gc.pair_key[0], ==, 0xff);
+	munit_assert_uint8(gc.pair_key[31], ==, 0xef);
+	SECRET_OK(pad_parse_gc_play_input, gc, "{\"id\":\"" GC_ID_HEX "\",\"app_id\":\"" GC_ID_HEX "\",\"pair_key\":\"" GC_KEY_HEX "\",\"name\":\"steamdeck\"}");
+	munit_assert_true(gc.have_id);
+	munit_assert_uint8(gc.id[15], ==, 0xff);
+	SECRET_BAD(pad_parse_gc_play_input, gc, "{\"app_id\":\"" GC_ID_HEX "\"}", "");
+	SECRET_BAD(pad_parse_gc_play_input, gc, "{\"pair_key\":\"" GC_KEY_HEX "\"}", GC_KEY_HEX);
+	SECRET_BAD(pad_parse_gc_play_input, gc, "{\"app_id\":\"" GC_ID_HEX "\",\"pair_key\":\"ffeeddcc\"}", "ffeeddcc");
+	SECRET_BAD(pad_parse_gc_play_input, gc, "{\"app_id\":\"0011\",\"pair_key\":\"" GC_KEY_HEX "\"}", GC_KEY_HEX);
+	SECRET_BAD(pad_parse_gc_play_input, gc, "{\"id\":\"0011\",\"app_id\":\"" GC_ID_HEX "\",\"pair_key\":\"" GC_KEY_HEX "\"}", GC_KEY_HEX);
+	SECRET_BAD(pad_parse_gc_play_input, gc, "{\"regist_key\":\"" REGIST_KEY_HEX "\",\"rp_key\":\"" RP_KEY_HEX "\"}", RP_KEY_HEX);
+	munit_assert_uint8(gc.pair_key[0], ==, 0);
 	return MUNIT_OK;
 }
 
@@ -417,6 +529,8 @@ static MunitResult test_controller_lines(const MunitParameter params[], void *us
 	munit_assert_int(res.kind, ==, PAD_LINE_STOP);
 	APPLY_OK(s, "{\"cmd\":\"standby\"}", res);
 	munit_assert_int(res.kind, ==, PAD_LINE_STANDBY);
+	APPLY_OK(s, "{\"cmd\":\"take_over\"}", res);
+	munit_assert_int(res.kind, ==, PAD_LINE_TAKE_OVER);
 	APPLY_OK(s, "{\"login_pin\":\"0420\"}", res);
 	munit_assert_int(res.kind, ==, PAD_LINE_LOGIN_PIN);
 	munit_assert_size(res.login_pin_len, ==, 4);

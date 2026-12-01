@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
-// controltogether-pad: a PS5 or PS4 over Remote Play with the controller only, for a program
-// that starts it and talks to it through stdin and stdout, such as CryptoPad. The interface is
-// docs/pad-helper.md. JSON lines go to stdout and nothing else does; people read stderr.
+// controltogether-pad: a PS5 or PS4 over Remote Play, or a ControlTogether game computer, with
+// the controller only, for a program that starts it and talks to it through stdin and stdout,
+// such as CryptoPad. The interface is docs/pad-helper.md. JSON lines go to stdout and nothing
+// else does; people read stderr. The game computer's side is padgc.cpp.
 
+#include "padgc.h"
 #include "padproto.h"
 
 #include <chiaki/common.h>
@@ -39,8 +41,8 @@
 
 // Exit codes: 0 done, 1 it did not work (an error line says why), 2 the command line or the
 // first line on stdin was wrong
-#define EXIT_FAILED 1
-#define EXIT_USAGE 2
+#define EXIT_FAILED PAD_EXIT_FAILED
+#define EXIT_USAGE PAD_EXIT_USAGE
 
 // ---- Output --------------------------------------------------------------------------------
 
@@ -145,8 +147,8 @@ static void finish(int code)
 
 // ---- stdin ---------------------------------------------------------------------------------
 
-#define LINE_EOF (-1)
-#define LINE_TOO_LONG (-2)
+#define LINE_EOF PAD_LINE_EOF
+#define LINE_TOO_LONG PAD_LINE_TOO_LONG
 #define LINE_BUF_SIZE (PAD_LINE_MAX + 3) // the line, "\r\n" and the NUL
 
 /** One line without its "\n" or "\r\n" */
@@ -209,6 +211,31 @@ static void wipe(void *p, size_t n)
 		*v++ = 0;
 }
 
+// What the game computer's commands (padgc.cpp) write and read through
+static bool verbose_log;
+
+static void io_emit(PadOut *out, void *user)
+{
+	(void)user;
+	emit(out);
+}
+
+static long io_read_line(char *buf, size_t size, void *user)
+{
+	(void)user;
+	return read_line(buf, size);
+}
+
+static void io_log(char level, const char *text, void *user)
+{
+	(void)user;
+	if(level == 'V' && !verbose_log)
+		return;
+	fprintf(stderr, "[%c] %s\n", level, text);
+}
+
+static const PadIo pad_io = { io_emit, io_read_line, io_log, NULL };
+
 // ---- discover ------------------------------------------------------------------------------
 
 #define DISCOVER_SEEN_MAX 64
@@ -222,6 +249,16 @@ typedef struct
 	size_t seen_count;
 	bool answered;
 } DiscoverCtx;
+
+/** A game computer answered (padgc.cpp's search, on its own thread) */
+static void discover_gc_answered(void *user)
+{
+	DiscoverCtx *ctx = user;
+	chiaki_mutex_lock(&ctx->mutex);
+	ctx->answered = true;
+	chiaki_cond_signal(&ctx->cond);
+	chiaki_mutex_unlock(&ctx->mutex);
+}
 
 static const char *host_state_name(ChiakiDiscoveryHostState state)
 {
@@ -325,6 +362,8 @@ static int cmd_discover(const PadArgs *args)
 		chiaki_discovery_fini(&discovery);
 		return fail(EXIT_FAILED, "internal", "Could not start looking for consoles.", true);
 	}
+	// And ControlTogether's game computers, on their own port, at the same time
+	PadGcSearch *gc_search = pad_gc_search_start(args->host, args->port, &pad_io, discover_gc_answered, &ctx);
 
 	// Asked again every half second: a console may miss one packet, and one in rest mode
 	// answers slowly. An answer only wakes this loop (for --host); it never sends sooner.
@@ -365,6 +404,7 @@ static int cmd_discover(const PadArgs *args)
 			break;
 	}
 
+	pad_gc_search_stop(gc_search);
 	chiaki_discovery_thread_stop(&thread);
 	chiaki_discovery_fini(&discovery);
 	if(!sent)
@@ -685,6 +725,12 @@ static void *play_reader(void *user)
 		}
 		if(res.kind == PAD_LINE_STOP)
 			break;
+		if(res.kind == PAD_LINE_TAKE_OVER)
+		{
+			pad_error_set(&err, "unsupported", "\"take_over\" is for a game computer: the line was skipped.");
+			play_warning(&err, &warned_ms, &skipped);
+			continue;
+		}
 		chiaki_mutex_lock(&ctx->call_mutex);
 		if(ctx->session_alive)
 		{
@@ -877,14 +923,19 @@ static int cmd_play(const PadArgs *args)
 // ---- main ----------------------------------------------------------------------------------
 
 static const char usage[] =
-	"controltogether-pad " PSRPT_PAD_VERSION ": a PS5 or PS4 over Remote Play with the controller only.\n"
-	"JSON lines on stdout, logs on stderr; keys and PINs come as the first line on stdin.\n"
+	"controltogether-pad " PSRPT_PAD_VERSION ": a PS5 or PS4 over Remote Play, or a ControlTogether game\n"
+	"computer, with the controller only. JSON lines on stdout, logs on stderr; keys and PINs come on stdin.\n"
 	"\n"
-	"  controltogether-pad discover [--host IP] [--timeout-ms 2000]\n"
+	"  controltogether-pad discover [--host IP] [--port 9413] [--timeout-ms 2000]\n"
 	"  controltogether-pad register --host IP --target ps5|ps4      stdin: {\"pin\":\"12345678\",\"account_id\":\"<base64>\"}\n"
+	"  controltogether-pad pair --host IP [--port 9413] [--app-id HEX]\n"
+	"                                     a game computer: stdin {\"pin\":\"12345678\"} once it shows its PIN\n"
 	"  controltogether-pad wake --host IP --target ps5|ps4          stdin: {\"regist_key\":\"<hex>\"}\n"
+	"  controltogether-pad wake --host IP --target gc --mac aa:bb:cc:dd:ee:ff [--mac ...]\n"
 	"  controltogether-pad play --host IP --target ps5|ps4 [--dualsense] [--retry-seconds 20]\n"
 	"                                     stdin: {\"regist_key\":\"<hex>\",\"rp_key\":\"<hex>\"}, then controller states\n"
+	"  controltogether-pad play --host IP --target gc [--port 9413] [--retry-seconds 20]\n"
+	"                                     stdin: {\"app_id\":\"<hex>\",\"pair_key\":\"<hex>\"}, then controller states\n"
 	"  controltogether-pad --version\n"
 	"\n"
 	"Every command also takes --verbose. The interface: docs/pad-helper.md in\n"
@@ -916,6 +967,9 @@ int main(int argc, char *argv[])
 		pad_out_int(&out, "protocol", PAD_PROTOCOL_VERSION);
 		// Linked in: its source belongs to this program's (LICENSE.txt, the additional permission)
 		pad_out_str(&out, "openssl", OpenSSL_version(OPENSSL_VERSION));
+		// What it can play on: --target ps5, ps4 and gc (a game computer)
+		static const char *const targets[] = { "ps5", "ps4", "gc" };
+		pad_out_str_list(&out, "targets", targets, sizeof(targets) / sizeof(targets[0]));
 		emit(&out);
 		finish(0);
 	}
@@ -927,13 +981,15 @@ int main(int argc, char *argv[])
 	if(r != CHIAKI_ERR_SUCCESS)
 		finish(fail(EXIT_FAILED, "internal", "The Remote Play library did not start.", false));
 
+	verbose_log = args.verbose;
 	int code;
 	switch(args.cmd)
 	{
 		case PAD_CMD_DISCOVER: code = cmd_discover(&args); break;
 		case PAD_CMD_REGISTER: code = cmd_register(&args); break;
-		case PAD_CMD_WAKE: code = cmd_wake(&args); break;
-		case PAD_CMD_PLAY: code = cmd_play(&args); break;
+		case PAD_CMD_PAIR: code = pad_gc_pair(&args, &pad_io); break;
+		case PAD_CMD_WAKE: code = args.gc ? pad_gc_wake(&args, &pad_io) : cmd_wake(&args); break;
+		case PAD_CMD_PLAY: code = args.gc ? pad_gc_play(&args, &pad_io, PSRPT_PAD_VERSION) : cmd_play(&args); break;
 		default: code = EXIT_USAGE; break;
 	}
 	finish(code);

@@ -1,28 +1,32 @@
-# controltogether-pad: a PS5 or PS4 over Remote Play with the controller only, for a program
-# that starts it and talks to it through stdin and stdout, such as CryptoPad (docs/pad-helper.md).
+# controltogether-pad: a PS5 or PS4 over Remote Play, or a ControlTogether game computer, with
+# the controller only, for a program that starts it and talks to it through stdin and stdout,
+# such as CryptoPad (docs/pad-helper.md).
 #
 # A project of its own, like the relay's: it builds the library's sources (lib/) without what
 # Remote Play over the internet needs (curl, json-c, miniupnpc, libevent; src/lanonly.c stands
-# in for it) and without Opus and FFmpeg, so it needs nothing but OpenSSL's libcrypto, and a
-# static build links that in. No Qt.
+# in for it) and without Opus and FFmpeg, and of co-play (coplay/) only its game computer
+# protocol, so it needs nothing but OpenSSL's libcrypto, and a static build links that in. No Qt.
 #
 #   cmake -S pad -B build-pad -G Ninja && cmake --build build-pad
 #   scripts/ci/build-pad.sh linux|macos|windows        as the CI builds and packs it
 #
-# Needs: a C compiler, OpenSSL, protoc and Python 3 with the protobuf module (nanopb's generator),
+# Needs: a C and a C++17 compiler, OpenSSL, protoc and Python 3 with the protobuf module (nanopb's generator),
 # and the submodules third-party/nanopb, third-party/jerasure, third-party/gf-complete and
 # test/munit (for the tests). curl's headers: from third-party/curl, or the system's.
 
 cmake_minimum_required(VERSION 3.16)
-project(controltogether-pad C)
+project(controltogether-pad C CXX)
 
-option(PAD_ENABLE_TESTS "Build pad-tests (test/pad.c)" ON)
+option(PAD_ENABLE_TESTS "Build pad-tests (test/pad.c) and pad-gc-tests (test/pad_gc.cpp)" ON)
 option(PAD_STATIC "Link controltogether-pad statically, so that it is one file without libraries next to it" OFF)
 set(PSRPT_PAD_VERSION "" CACHE STRING "What --version says (default: the app's version, from the top-level CMakeLists.txt)")
 
 get_filename_component(CT_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
 if(NOT PSRPT_PAD_VERSION)
 	file(STRINGS "${CT_ROOT}/CMakeLists.txt" PAD_VERSION_LINES REGEX "^set\\(PSRPT_VERSION_(MAJOR|MINOR|PATCH) [0-9]+\\)")
@@ -131,18 +135,49 @@ if(NOT WIN32)
 	target_link_libraries(pad-chiaki PUBLIC m)
 endif()
 
+##### Co-play's game computer protocol ########################################################
+
+# Only what finding, pairing, waking and playing with a game computer need (coplay/gamecomputer.h,
+# as the app uses it), in C++17 with nothing but libcrypto: X25519, ChaCha20-Poly1305, HKDF,
+# HMAC, SHA-256 and the big numbers of Elligator 2 are all OpenSSL's. Not the rest of co-play: no
+# WebRTC, relay, Opus or STUN. src/gcrelaykeys.cpp stands in for the two X25519 functions of the
+# relay's file. The game computer's own side (gamecomputer_server.cpp) is for the tests: nothing
+# of it is linked into the program.
+add_library(pad-coplay STATIC
+	"${CT_ROOT}/coplay/src/crypto.cpp"
+	"${CT_ROOT}/coplay/src/gamecomputer.cpp"
+	"${CT_ROOT}/coplay/src/gamecomputer_client.cpp"
+	"${CT_ROOT}/coplay/src/gamecomputer_server.cpp"
+	"${CT_ROOT}/coplay/src/protocol.cpp"
+	"${CT_ROOT}/coplay/src/socket.cpp"
+	"${CT_ROOT}/coplay/src/video.cpp"
+	src/gcrelaykeys.cpp)
+target_include_directories(pad-coplay PUBLIC "${CT_ROOT}/coplay/include")
+target_link_libraries(pad-coplay PUBLIC OpenSSL::Crypto Threads::Threads)
+if(WIN32)
+	target_link_libraries(pad-coplay PUBLIC ws2_32 iphlpapi)
+endif()
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+	target_compile_options(pad-coplay PRIVATE -Wall -Wextra)
+endif()
+
 ##### The program ##############################################################################
 
 add_library(pad-proto STATIC src/padproto.c src/padproto.h)
 target_include_directories(pad-proto PUBLIC src)
 target_link_libraries(pad-proto PUBLIC pad-chiaki)
 
+# A game computer (C++, with a C interface for main.c)
+add_library(pad-gc STATIC src/padgc.cpp src/padgc.h)
+target_link_libraries(pad-gc PUBLIC pad-proto pad-coplay)
+
 add_executable(controltogether-pad src/main.c)
-target_link_libraries(controltogether-pad pad-proto)
+target_link_libraries(controltogether-pad pad-gc)
 target_compile_definitions(controltogether-pad PRIVATE PSRPT_PAD_VERSION="${PSRPT_PAD_VERSION}")
 if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
 	target_compile_options(controltogether-pad PRIVATE -Wall -Wextra)
 	target_compile_options(pad-proto PRIVATE -Wall -Wextra)
+	target_compile_options(pad-gc PRIVATE -Wall -Wextra)
 endif()
 # One file with everything in it. macOS has no static system libraries: there OpenSSL is linked
 # in when OPENSSL_USE_STATIC_LIBS is set, and the rest comes with every Mac.
@@ -163,6 +198,14 @@ if(PAD_ENABLE_TESTS)
 	if(PAD_STATIC AND NOT APPLE)
 		target_link_options(pad-tests PRIVATE -static)
 	endif()
+	# A game computer: what the session sends and prints, and pairing and playing on 127.0.0.1
+	# with co-play's own game computer side, in this process
+	add_executable(pad-gc-tests "${CT_ROOT}/test/pad_gc.cpp")
+	target_link_libraries(pad-gc-tests pad-gc pad-munit)
+	if(PAD_STATIC AND NOT APPLE)
+		target_link_options(pad-gc-tests PRIVATE -static)
+	endif()
 	enable_testing()
 	add_test(NAME pad COMMAND pad-tests)
+	add_test(NAME pad-gc COMMAND pad-gc-tests)
 endif()
