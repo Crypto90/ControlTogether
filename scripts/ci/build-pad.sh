@@ -162,8 +162,10 @@ case "$SYSTEM" in
 		echo "== Building controltogether-pad $VERSION for windows-x64"
 		export PSRPT_WIN_ROOT="${PSRPT_WIN_ROOT:-/opt/psrpt-win}"
 		[ -x "$PSRPT_WIN_ROOT/llvm-mingw/bin/x86_64-w64-mingw32-clang" ] || scripts/ci/setup-windows-cross.sh
+		# The build machine's Python runs nanopb's generator (as for the app's Windows build)
 		cmake -S pad -B "$BUILD_DIR" "${CMAKE_ARGS[@]}" \
-			-DCMAKE_TOOLCHAIN_FILE="$PWD/scripts/ci/windows-toolchain.cmake"
+			-DCMAKE_TOOLCHAIN_FILE="$PWD/scripts/ci/windows-toolchain.cmake" \
+			-DPYTHON_EXECUTABLE="$(command -v python3)"
 		cmake --build "$BUILD_DIR"
 		EXE="$BUILD_DIR/controltogether-pad.exe"
 		"$PSRPT_WIN_ROOT/llvm-mingw/bin/llvm-strip" "$EXE"

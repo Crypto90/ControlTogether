@@ -121,7 +121,8 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/openssl-version.txt" "${OPENSSL_VERSION}
 find_package(Threads REQUIRED)
 target_link_libraries(pad-chiaki PUBLIC OpenSSL::Crypto Threads::Threads protobuf-nanopb-static pad-jerasure)
 if(WIN32)
-	target_link_libraries(pad-chiaki PUBLIC ws2_32 wsock32 bcrypt iphlpapi crypt32)
+	# The library's, and what a static OpenSSL needs of Windows itself
+	target_link_libraries(pad-chiaki PUBLIC ws2_32 wsock32 bcrypt iphlpapi crypt32 user32 advapi32)
 endif()
 if(APPLE)
 	target_link_libraries(pad-chiaki PUBLIC "-framework CoreServices")
@@ -147,10 +148,6 @@ endif()
 # in when OPENSSL_USE_STATIC_LIBS is set, and the rest comes with every Mac.
 if(PAD_STATIC AND NOT APPLE)
 	target_link_options(controltogether-pad PRIVATE -static)
-endif()
-if(PAD_STATIC AND WIN32)
-	# What a static OpenSSL needs of Windows itself
-	target_link_libraries(controltogether-pad crypt32 ws2_32 bcrypt user32 advapi32)
 endif()
 install(TARGETS controltogether-pad)
 
