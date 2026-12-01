@@ -4,7 +4,7 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
-## Unreleased
+## 1.0.0
 
 - **More free colours for the PS4 and the Xbox controller, in the app and in CryptoPad.** The PS4 controller
   gets ten more: Gold, Silver, Rose Gold, Midnight Blue, Steel Black, Titanium Blue, Electric Purple, Sunset
@@ -18,6 +18,11 @@ The section of a version becomes the "What's new" part of its release notes
   Purple and Chroma Indigo in purple, Nova Pink in Rose Gold and Deep Pink, Sterling Silver and 30th
   Anniversary in Silver, Gray Camouflage in Mineral Camo, Cobalt Blue in Shock Blue. Older versions keep
   drawing the colours they know.
+- **Fixed: letting a friend control your game computer gave them this computer instead.** Since remote
+  desktop came in 0.9.8, **Let them control the game computer** in a player's menu sent their pointer, clicks
+  and keys to the computer the app runs on, not to the Steam Machine, Steam Deck or PC whose picture they saw
+  (and on a Mac without the Accessibility permission it only said that they could not control it). They now
+  go to the game computer, and nothing opens this computer's input in a game computer's session.
 
 ## 0.9.9
 
