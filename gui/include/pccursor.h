@@ -10,6 +10,7 @@
 // 6.8 while only the pointer moved). Drawn here into the picture as it goes to the encoder: NV12 or
 // YUV420P, BT.709 in video range, as pcscale.cpp makes it.
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -33,7 +34,7 @@ struct Bitmap
 	int height = 0;
 	std::vector<uint8_t> rgba;
 
-	bool Empty() const { return width <= 0 || height <= 0 || rgba.size() < static_cast<size_t>(width) * height * 4; }
+	bool Empty() const { return width <= 0 || height <= 0 || rgba.size() < static_cast<std::size_t>(width) * height * 4; }
 };
 
 /** The pointer's picture as sent (at most 1024 x 1024); false where it is unusable. */
