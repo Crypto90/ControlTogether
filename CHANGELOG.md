@@ -6,12 +6,13 @@ The section of a version becomes the "What's new" part of its release notes
 
 ## 0.9.9
 
-- **Fixed: the app no longer freezes for good when the graphics card stops finishing pictures.** On some
-  Windows computers with an AMD graphics card, choosing **This computer** on the Host page could leave the
-  whole window frozen ("not responding") until it was closed, in 0.9.8 and before. The app now waits at
-  most two seconds for a picture; then it says that the graphics card stopped answering, starts again with
-  OpenGL and keeps it on that computer, as it already did after a crash while starting Vulkan. Vulkan can be
-  switched back on under **Settings › Picture › Renderer**.
+- **Fixed: choosing This computer no longer freezes the app.** On Windows with some AMD graphics cards (seen
+  with a Radeon R9 M395X, driver 23.4.2), clicking **This computer** on the Host page left the whole window
+  "not responding" until it was closed, in 0.9.8 and before. The graphics driver sometimes did not wake the
+  app when a picture was done, and the app waited for that without end. It now checks for itself every few
+  milliseconds whether the picture is done, and stays on Vulkan. Should the graphics card really stop
+  finishing pictures, the app notices within two seconds and starts again with OpenGL for that time,
+  instead of hanging.
 
 ## 0.9.8
 

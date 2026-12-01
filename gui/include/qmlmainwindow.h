@@ -265,9 +265,14 @@ private:
     void render();
     // Clears the Vulkan startup marker once Vulkan has presented a frame; callable from any thread
     void confirmVulkanStartup();
+    /**
+     * Waits until the timeline semaphore reaches the value, for at most budget_ns: in short slices,
+     * asking its counter between them, since a driver can miss the wake-up of vkWaitSemaphores
+     * (AMD on Windows: This computer froze the app, 0.9.7 to 0.9.8).
+     */
+    VkResult waitTimelineSemaphore(VkSemaphore sem, uint64_t value, uint64_t budget_ns);
     void handleVulkanDeviceLost(const QString &reason);
-    /** keep_opengl: OpenGL from now on (stored), not only for the next launch. */
-    void handleVulkanRendererFallback(const QString &title, const QString &message, const QString &fallback_reason, bool keep_opengl = false);
+    void handleVulkanRendererFallback(const QString &title, const QString &message, const QString &fallback_reason);
     void applyPendingFrame();
     void queuePendingFrameRelease();
     bool applyPendingFrameIfQueueHasCapacity();
@@ -502,6 +507,8 @@ private:
     QOpenGLFramebufferObject *quick_fbo = {};
     VkSemaphore quick_sem = VK_NULL_HANDLE;
     uint64_t quick_sem_value = 0;
+    /** Waits that a missed wake-up of vkWaitSemaphores would have held (waitTimelineSemaphore()). */
+    quint64 missed_semaphore_wakeups = 0;
     VkImage quick_vk_image = VK_NULL_HANDLE;
 
     // Going live (livestream.h): the picture drawn a second time at stream size, as NV12,
@@ -644,6 +651,7 @@ private:
 #endif
         PFN_vkDestroySurfaceKHR vkDestroySurfaceKHR;
         PFN_vkWaitSemaphores vkWaitSemaphores;
+        PFN_vkGetSemaphoreCounterValue vkGetSemaphoreCounterValue;
         PFN_vkGetPhysicalDeviceQueueFamilyProperties vkGetPhysicalDeviceQueueFamilyProperties;
         PFN_vkGetPhysicalDeviceProperties2 vkGetPhysicalDeviceProperties2;
     } vk_funcs;

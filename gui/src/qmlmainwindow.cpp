@@ -5475,6 +5475,7 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
         goto vulkan_setup_done; \
     } }
         GET_PROC(vkWaitSemaphores)
+        GET_PROC(vkGetSemaphoreCounterValue)
 #undef GET_PROC
 
         uint32_t queueFamilyCount = 0;
@@ -6842,17 +6843,11 @@ void QmlMainWindow::beginFrame()
             test_stall_at_us = -1;
         }
     }
-    VkSemaphoreWaitInfo wait_info = {
-        .sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO,
-        .semaphoreCount = 1,
-        .pSemaphores = &quick_sem,
-        .pValues = &wait_value,
-    };
-    // A few seconds at most: a wait without end froze the whole app (the GUI thread waits for this
-    // one in update()) when the graphics card never got to the frame, as on an AMD card in 0.9.7 and
-    // 0.9.8 with This computer chosen. Then Vulkan counts as stopped, and the app starts again with
-    // OpenGL, as when the device is lost.
-    const VkResult wait_result = vk_funcs.vkWaitSemaphores(placebo_vulkan->device, &wait_info, kQuickGpuWaitNs);
+    // Never without end (the GUI thread waits for this one in update()): in slices that ask the
+    // semaphore's counter (waitTimelineSemaphore(), for a driver that misses the wake-up), and two
+    // seconds at most. A frame the graphics card really does not finish then counts as Vulkan having
+    // stopped, and the app starts again with OpenGL, as when the device is lost.
+    const VkResult wait_result = waitTimelineSemaphore(quick_sem, wait_value, kQuickGpuWaitNs);
     if (wait_result != VK_SUCCESS) {
         qCWarning(chiakiGui)
             << "Failed waiting for Qt Quick Vulkan semaphore"
@@ -6866,15 +6861,7 @@ void QmlMainWindow::beginFrame()
         if (wait_result == VK_ERROR_DEVICE_LOST) {
             handleVulkanDeviceLost(QStringLiteral("vkWaitSemaphores returned VK_ERROR_DEVICE_LOST"));
         } else if (wait_result == VK_TIMEOUT) {
-            // A graphics card that stopped finishing frames once does it again (on the AMD iMac at every
-            // click on This computer): OpenGL from now on, as after a Vulkan crash at start
-            handleVulkanRendererFallback(
-                tr("The graphics card stopped answering"),
-                tr("Vulkan stopped finishing pictures on this computer, so ControlTogether starts again with OpenGL and keeps it. "
-                   "You can switch back under Settings > Picture > Renderer."),
-                tr("The graphics card did not finish a picture within %1 s with Vulkan. OpenGL is used from now on: "
-                   "switch back under Settings > Picture > Renderer.").arg(kQuickGpuWaitNs / 1000000000ull),
-                true);
+            handleVulkanDeviceLost(QStringLiteral("the graphics card did not finish a picture within %1 s").arg(kQuickGpuWaitNs / 1000000000ull));
         } else {
             swapchain_recreate_pending.storeRelease(1);
             QMetaObject::invokeMethod(this, [this]() {
@@ -6895,13 +6882,7 @@ void QmlMainWindow::beginFrame()
 
     // The stream drew the display's picture: Qt may only draw into it again once that is done
     if (live_overlay_wait && live_overlay_sem) {
-        VkSemaphoreWaitInfo live_wait_info = {
-            .sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO,
-            .semaphoreCount = 1,
-            .pSemaphores = &live_overlay_sem,
-            .pValues = &live_overlay_sem_value,
-        };
-        if (vk_funcs.vkWaitSemaphores(placebo_vulkan->device, &live_wait_info, kQuickGpuWaitNs) == VK_TIMEOUT)
+        if (waitTimelineSemaphore(live_overlay_sem, live_overlay_sem_value, kQuickGpuWaitNs) == VK_TIMEOUT)
             qCWarning(chiakiGui) << "The stream's picture was not drawn within" << kQuickGpuWaitNs / 1000000000ull << "s";
         live_overlay_wait = false;
     }
@@ -6968,6 +6949,45 @@ void QmlMainWindow::confirmVulkanStartup()
     }, Qt::QueuedConnection);
 }
 
+VkResult QmlMainWindow::waitTimelineSemaphore(VkSemaphore sem, uint64_t value, uint64_t budget_ns)
+{
+    // AMD's Windows driver (23.4.2 on a Radeon R9 M395X) missed the wake-up of a host wait: with This
+    // computer chosen, vkWaitSemaphores slept on - for good, without a time limit - while
+    // vkGetSemaphoreCounterValue already gave the value it waited for. So the wait goes in short
+    // slices, and the counter is asked before each one: a missed wake-up costs a slice, not the app.
+    static constexpr uint64_t kSliceNs = 4000000ull;
+    VkSemaphoreWaitInfo info = {
+        .sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO,
+        .semaphoreCount = 1,
+        .pSemaphores = &sem,
+        .pValues = &value,
+    };
+    const VkDevice device = placebo_vulkan->device;
+    const qint64 deadline_us = static_cast<qint64>(chiaki_time_now_monotonic_us()) + static_cast<qint64>(budget_ns / 1000);
+    bool sliced = false;
+    while (true) {
+        uint64_t reached = 0;
+        if (vk_funcs.vkGetSemaphoreCounterValue(device, sem, &reached) == VK_SUCCESS && reached >= value) {
+            if (sliced) {
+                // A slice ran out although the value was there, or came in just then
+                const quint64 rescued = ++missed_semaphore_wakeups;
+                if (rescued == 1 || rescued % 100 == 0)
+                    qCInfo(chiakiGui) << "Vulkan: a finished frame was found by its semaphore's counter after a wait slice ran out, times:" << rescued;
+            }
+            return VK_SUCCESS;
+        }
+        const VkResult r = vk_funcs.vkWaitSemaphores(device, &info, kSliceNs);
+        if (r != VK_TIMEOUT)
+            return r;
+        sliced = true;
+        if (static_cast<qint64>(chiaki_time_now_monotonic_us()) >= deadline_us) {
+            if (vk_funcs.vkGetSemaphoreCounterValue(device, sem, &reached) == VK_SUCCESS && reached >= value)
+                return VK_SUCCESS;
+            return VK_TIMEOUT;
+        }
+    }
+}
+
 void QmlMainWindow::handleVulkanDeviceLost(const QString &reason)
 {
     handleVulkanRendererFallback(
@@ -6976,7 +6996,7 @@ void QmlMainWindow::handleVulkanDeviceLost(const QString &reason)
         tr("Vulkan device was lost. OpenGL is being used for this launch only. Reason: %1").arg(reason));
 }
 
-void QmlMainWindow::handleVulkanRendererFallback(const QString &title, const QString &message, const QString &fallback_reason, bool keep_opengl)
+void QmlMainWindow::handleVulkanRendererFallback(const QString &title, const QString &message, const QString &fallback_reason)
 {
     if (render_backend != RenderBackend::Vulkan)
         return;
@@ -6994,12 +7014,7 @@ void QmlMainWindow::handleVulkanRendererFallback(const QString &title, const QSt
     if (buffered_pace_thread)
         buffered_pace_thread->disarm();
 
-    QMetaObject::invokeMethod(this, [this, title, message, fallback_reason, keep_opengl]() {
-        if (keep_opengl && settings) {
-            // On this (GUI) thread, which owns the settings; the launch that follows reads it
-            settings->SetRenderBackend(RenderBackend::OpenGL);
-            settings->Sync();
-        }
+    QMetaObject::invokeMethod(this, [this, title, message, fallback_reason]() {
         if (backend) {
             // The signal has three arguments: with two the call found no such method and said nothing.
             // The technical reason goes below the words, as for every session that ended by mistake.
