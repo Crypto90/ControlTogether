@@ -641,6 +641,15 @@ void HostService::StartSession(const coplay::GcPairedApp &app, const coplay::GcH
 
 void HostService::StartPortal(const PcSource::Target &target, const coplay::GcHello &hello, int session, bool again)
 {
+	// Its screen is off (a TV switched off, none plugged in): nothing to share, and nobody could
+	// choose on it. Said at once, instead of the app waiting for a choice that cannot come
+	QString how;
+	if(HostDisplay::ScreensNow(&how) == HostDisplay::Screens::Off)
+	{
+		Log(QStringLiteral("Its screen is off (%1): nothing to share, the app is told so").arg(how));
+		server->RejectSession(coplay::GcRejectReason::CannotShare, HostDisplay::ScreenOffText(QString::fromStdString(info.name)).toStdString());
+		return;
+	}
 	// Linux: the system's screen sharing asks on this computer's screen, or shares what it
 	// shared last time without asking. The app shows meanwhile that somebody here has to choose.
 	auto on_screen = [this]() {

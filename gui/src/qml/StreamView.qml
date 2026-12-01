@@ -351,6 +351,7 @@ Item {
                     // After a wake the waking screen's three steps go on, the first one done
                     readonly property bool woke: view.afterWake && !guest
                     steps: switching === 5 ? [qsTr("Reaching it again"), qsTr("The picture comes")]
+                         : switching === 3 ? [qsTr("Somebody chooses there"), qsTr("The picture comes")]
                          : switching > 0 ? [qsTr("Switching modes"), qsTr("The picture comes")]
                          : view.gcWaking ? [qsTr("Waking it"), qsTr("Reaching it"), qsTr("Starting the picture")]
                          : view.sessionError || controllerOnly ? []
