@@ -106,8 +106,15 @@ QString Permission();
 void AskPermission();
 QList<PcSource::Target> Targets();
 PcSource::Game DetectGame(const PcSource::Target &target);
-/** A window or a screen through ScreenCaptureKit, scaled by the system, in NV12. */
+/**
+ * A window or a screen through ScreenCaptureKit, scaled by the system, in NV12; in P010 (HDR10:
+ * BT.2020 with PQ) where CanCaptureHdr().
+ */
 std::unique_ptr<PcFrameSource> OpenVideo(const PcCapture::Config &config, AVPixelFormat format, std::string *error);
+/** ScreenCaptureKit captures in HDR: macOS 15 on Apple silicon. */
+bool CanCaptureHdr();
+/** Whether the target's screen shows HDR (an EDR screen), and how bright it gets. */
+bool HdrScreen(const PcSource::Target &target, double *peak_nits);
 /** The program's own sound (a window), or everything but this app's (a screen). */
 std::unique_ptr<PcSoundSource> OpenSound(const PcCapture::Config &config, PcSamples samples, PcSoundInfo *info, std::string *error);
 } // namespace PcMac

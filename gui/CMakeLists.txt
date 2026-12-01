@@ -308,7 +308,7 @@ elseif(APPLE)
 	target_sources(psrpt-pc PRIVATE src/pcinput_mac.mm)
 	set_source_files_properties(src/pcsource_mac.mm src/pcinput_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 	target_link_libraries(psrpt-pc PUBLIC "-framework ScreenCaptureKit" "-framework CoreMedia" "-framework CoreVideo"
-		"-framework CoreGraphics" "-framework AppKit" "-framework ApplicationServices")
+		"-framework CoreGraphics" "-framework AppKit" "-framework ApplicationServices" "-framework VideoToolbox")
 	target_compile_definitions(psrpt-pc PRIVATE PSRPT_PC_SCREENCAPTUREKIT=1)
 	message(STATUS "Sharing a game on this computer: ScreenCaptureKit")
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -469,6 +469,10 @@ if(COPLAY_ENABLE_TESTS)
 	# ctest (it needs an H.264 encoder): run build/gui/pcsource-rate-test
 	add_executable(pcsource-rate-test "${CMAKE_SOURCE_DIR}/test/pcsource-rate.cpp" src/pcdevice.cpp)
 	target_link_libraries(pcsource-rate-test psrpt-pc)
+	# A game computer's picture in H.264, HEVC and AV1, and in HDR10, decoded again (test/pcsource-codec.cpp);
+	# not part of ctest (it needs the graphics card's encoders): run build/gui/pcsource-codec-test
+	add_executable(pcsource-codec-test "${CMAKE_SOURCE_DIR}/test/pcsource-codec.cpp" src/pcdevice.cpp)
+	target_link_libraries(pcsource-codec-test psrpt-pc)
 	# The room's music: one program's sound alone, as the host shares it (test/program-sound.cpp);
 	# not part of ctest (it needs a program that plays): run build/gui/program-sound-test
 	add_executable(program-sound-test "${CMAKE_SOURCE_DIR}/test/program-sound.cpp" src/pcdevice.cpp)

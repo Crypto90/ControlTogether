@@ -103,6 +103,33 @@ int BitrateFor(int width, int height, int fps);
  */
 std::string HardwareEncoder();
 
+/**
+ * What the graphics card encodes besides H.264 (a game computer's picture, docs/game-computer.md):
+ * HEVC and AV1, and each in 10 bits for HDR. Only on the card: in software they cannot keep up
+ * with a game. Tried once (each encoder opened for a moment), then remembered.
+ */
+struct Encoders
+{
+	std::string hevc;
+	std::string av1;
+	bool hevc_10bit = false;
+	bool av1_10bit = false;
+};
+Encoders HardwareEncoders();
+
+/**
+ * Whether this computer can capture its screen in HDR (10 bits, BT.2020 with PQ) where the
+ * screen shows HDR: a Mac with Apple silicon from macOS 15 (ScreenCaptureKit). Not Windows and
+ * Linux yet (docs/game-computer.md says why).
+ */
+bool CanCaptureHdr();
+
+/**
+ * Whether the screen of a target shows HDR now (a Mac: an XDR or other EDR screen), and the most
+ * light it gives, in cd/m² (0 where it does not say).
+ */
+bool HdrScreen(const Target &target, double *peak_nits = nullptr);
+
 /** The window or screen again, by what was chosen earlier: the same handle, or the same program and title. */
 Target Find(const Target &chosen);
 
@@ -177,12 +204,28 @@ class PcCapture
 			quint32 portal_node = 0;
 			/** Not null: the pictures come from here, NV12 at width x height (the target is only named). */
 			std::shared_ptr<PcFrameFeed> feed;
+			/**
+			 * The picture's codec (a game computer's: what the app can decode, coplay::ChooseGcCodec()).
+			 * HEVC and AV1 only on the graphics card; where none opens, H.264 (h264_fallback) or nothing.
+			 */
+			enum class Codec { H264, Hevc, Av1 };
+			Codec codec = Codec::H264;
+			/**
+			 * HDR10 (HEVC and AV1 only): captured in 10 bits (P010), BT.2020 with PQ. Where the capture
+			 * or the encoder cannot, the picture is SDR in the same codec (Hdr() says which).
+			 */
+			bool hdr = false;
+			/** Where no encoder of `codec` opens: H.264 instead (false: Start() fails, the session keeps its codec). */
+			bool h264_fallback = true;
 		};
 
 		/** Called from the capture's own threads. */
 		struct Callbacks
 		{
-			/** One access unit, Annex B, with SPS and PPS in front of every key frame. */
+			/**
+			 * One access unit, Annex B, with SPS and PPS (H.265: VPS, SPS, PPS) in front of every key
+			 * frame; AV1: its OBUs, the sequence header in front of every key frame.
+			 */
 			std::function<void(const uint8_t *data, size_t size)> on_video;
 			/** One Opus frame (480 samples, stereo, 48 kHz). */
 			std::function<void(const uint8_t *data, size_t size)> on_audio;
@@ -208,6 +251,10 @@ class PcCapture
 		void RequestKeyframe();
 		/** The encoder in use ("h264_nvenc"), once started. */
 		std::string Encoder() const;
+		/** The codec in use, once started: Config::codec, or H.264 where none of it opened. */
+		Config::Codec CodecInUse() const;
+		/** Whether the picture is HDR10, once started. */
+		bool Hdr() const;
 		/** Whether the sound is the program's alone, or everything but this app's. */
 		std::string SoundSource() const;
 

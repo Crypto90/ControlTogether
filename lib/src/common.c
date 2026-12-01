@@ -122,6 +122,10 @@ CHIAKI_EXPORT const char *chiaki_codec_name(ChiakiCodec codec)
 			return "H265";
 		case CHIAKI_CODEC_H265_HDR:
 			return "H265/HDR";
+		case CHIAKI_CODEC_AV1:
+			return "AV1";
+		case CHIAKI_CODEC_AV1_HDR:
+			return "AV1/HDR";
 		default:
 			return "unknown";
 	}
