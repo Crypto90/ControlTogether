@@ -45,9 +45,9 @@ set(CHIAKI_VERSION ${CHIAKI_VERSION_MAJOR}.${CHIAKI_VERSION_MINOR}.${CHIAKI_VERS
 
 # The version of ControlTogether itself: what the app shows and what a release is
 # tagged with (v<this>). The numbers above stay those of the chiaki-ng it is built on.
-set(PSRPT_VERSION_MAJOR 0)
-set(PSRPT_VERSION_MINOR 9)
-set(PSRPT_VERSION_PATCH 9)
+set(PSRPT_VERSION_MAJOR 1)
+set(PSRPT_VERSION_MINOR 0)
+set(PSRPT_VERSION_PATCH 0)
 set(PSRPT_VERSION ${PSRPT_VERSION_MAJOR}.${PSRPT_VERSION_MINOR}.${PSRPT_VERSION_PATCH})
 
 set(CPACK_PACKAGE_NAME "chiaki-ng")
