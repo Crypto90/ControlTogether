@@ -12,6 +12,7 @@
 // libpipewire is opened when needed, so the app also starts where there is none.
 
 #include "pcsource_p.h"
+#include "pckwin.h"
 #include "pcscale.h"
 
 #include <QCoreApplication>
@@ -590,8 +591,9 @@ QString PcLinux::Unsupported()
 			return QString();
 		portal = PortalProperty("AvailableSourceTypes").isValid() ? 1 : 0;
 	}
-	// Steam Deck's Game Mode has no screen sharing of the system, but gamescope's own picture
-	if(!portal && !GamescopeRunning())
+	// Steam Deck's Game Mode has no screen sharing of the system, but gamescope's own picture; KDE
+	// Plasma shares its own without the system's (PcKwin)
+	if(!portal && !GamescopeRunning() && !PcKwin::List().refused.isEmpty())
 		return QCoreApplication::translate("PcSource", "Sharing a game on this computer needs the system's screen sharing (xdg-desktop-portal with the portal of your desktop, e.g. xdg-desktop-portal-gnome, -kde or -wlr).");
 	return QString();
 }
@@ -627,14 +629,27 @@ QList<PcSource::Target> PcLinux::Targets()
 	QList<PcSource::Target> list;
 	if(GamescopeRunning())
 	{
+		// Steam's Game Mode: one screen and no windows, gamescope's picture
 		PcSource::Target g;
 		g.kind = QStringLiteral("node");
 		g.handle = 0;
 		g.title = QCoreApplication::translate("PcSource", "The game screen (Game Mode)");
 		g.token = QStringLiteral("gamescope");
 		list.append(g);
+		return list;
 	}
-	// The system shows its own list when sharing starts
+	// KDE Plasma: its screens (the main one first) and windows, shared without a question on the
+	// screen (PcKwin); the choice is made here, in the app
+	const PcKwin::Listing kwin = PcKwin::List();
+	if(kwin.refused.isEmpty())
+	{
+		list.append(PcKwin::TargetsOf(kwin, static_cast<quint32>(getpid())));
+		if(!list.isEmpty())
+			return list;
+	}
+	else if(kwin.refused != QLatin1String("no-wayland") && kwin.refused != QLatin1String("no-screencast"))
+		qInfo("KDE's screen sharing is not there for this app (%s): the system's screen sharing asks instead", qPrintable(kwin.refused));
+	// Elsewhere the system shows its own list when sharing starts
 	PcSource::Target t;
 	t.kind = QStringLiteral("portal");
 	t.handle = 0;
@@ -882,13 +897,24 @@ class PwVideo : public PcFrameSource
 			// Steam Deck's Game Mode: gamescope's own stream, on this user's PipeWire, needs no
 			// question of the system's screen sharing
 			const bool node = config.target.kind == QLatin1String("node");
-			if(config.portal_fd < 0 && !node)
+			// KDE Plasma: a stream of KWin's own, on this user's PipeWire too (PcKwin)
+			const bool kwin = config.portal_fd < 0 && (config.target.kind == QLatin1String("screen")
+				|| config.target.kind == QLatin1String("window") || config.target.kind == QLatin1String("virtual"));
+			uint32_t stream_node = config.portal_node;
+			if(kwin)
+			{
+				kwin_stream = std::make_unique<PcKwin::Stream>();
+				if(!kwin_stream->Start(config.target, config.width, config.height, error))
+					return false;
+				stream_node = kwin_stream->Node();
+			}
+			else if(config.portal_fd < 0 && !node)
 			{
 				*error = "the system's screen sharing gave no stream";
 				return false;
 			}
 			// A copy each time: the encoders are tried one after the other
-			const int fd = node ? -1 : fcntl(config.portal_fd, F_DUPFD_CLOEXEC, 3);
+			const int fd = node || kwin ? -1 : fcntl(config.portal_fd, F_DUPFD_CLOEXEC, 3);
 			if(!connection.Open("psrpt-picture", fd, error))
 				return false;
 			const PwApi &pw = Pw();
@@ -910,7 +936,7 @@ class PwVideo : public PcFrameSource
 				if(node)
 					target_name = node_name.toStdString();
 				else
-					target_id = config.portal_node;
+					target_id = stream_node;
 				registry = pw_core_get_registry(connection.core, PW_VERSION_REGISTRY, 0);
 				if(registry)
 				{
@@ -955,7 +981,7 @@ class PwVideo : public PcFrameSource
 			spa_pod_builder_add(&b, SPA_FORMAT_VIDEO_framerate, SPA_POD_Fraction(&rate_zero), 0);
 			spa_pod_builder_add(&b, SPA_FORMAT_VIDEO_maxFramerate, SPA_POD_CHOICE_RANGE_Fraction(&rate_def, &rate_min, &rate_max), 0);
 			const spa_pod *params[1] = { static_cast<const spa_pod *>(spa_pod_builder_pop(&b, &f)) };
-			const int err = pw.stream_connect(stream, PW_DIRECTION_INPUT, node ? PW_ID_ANY : config.portal_node,
+			const int err = pw.stream_connect(stream, PW_DIRECTION_INPUT, node ? PW_ID_ANY : stream_node,
 				static_cast<pw_stream_flags>(PW_STREAM_FLAG_AUTOCONNECT | PW_STREAM_FLAG_MAP_BUFFERS), params, 1);
 			connection.Unlock();
 			if(err < 0)
@@ -1168,6 +1194,8 @@ class PwVideo : public PcFrameSource
 			changed.notify_all();
 		}
 
+		// KWin's stream (PcKwin), for as long as this picture: declared first, so that it ends last
+		std::unique_ptr<PcKwin::Stream> kwin_stream;
 		PwConnection connection;
 		pw_stream *stream = nullptr;
 		spa_hook stream_listener = {};

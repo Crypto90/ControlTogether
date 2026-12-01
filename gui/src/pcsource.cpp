@@ -100,7 +100,7 @@ PcSource::Target PcSource::Target::FromMap(const QVariantMap &m)
 	t.kind = m.value(QStringLiteral("kind")).toString();
 	if(t.kind != QLatin1String("window") && t.kind != QLatin1String("screen") && t.kind != QLatin1String("portal")
 		&& t.kind != QLatin1String("node") && t.kind != QLatin1String("test") && t.kind != QLatin1String("device")
-		&& t.kind != QLatin1String("program"))
+		&& t.kind != QLatin1String("program") && t.kind != QLatin1String("virtual"))
 		return Target();
 	t.handle = m.value(QStringLiteral("handle")).toString().toULongLong();
 	t.title = m.value(QStringLiteral("title")).toString();

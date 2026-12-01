@@ -317,12 +317,39 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 	find_package(PkgConfig REQUIRED)
 	pkg_check_modules(PIPEWIRE libpipewire-0.3)
 	if(PIPEWIRE_FOUND AND Qt6DBus_FOUND)
-		target_sources(psrpt-pc PRIVATE src/pcsource_linux.cpp)
+		target_sources(psrpt-pc PRIVATE src/pcsource_linux.cpp include/pckwin.h src/pckwin.cpp)
 		target_include_directories(psrpt-pc PRIVATE ${PIPEWIRE_INCLUDE_DIRS})
 		target_link_libraries(psrpt-pc PUBLIC Qt::DBus ${CMAKE_DL_LIBS})
 		# Public: controltogether-host asks whether Steam's Game Mode runs (PcLinux::GamescopeRunning())
 		target_compile_definitions(psrpt-pc PUBLIC PSRPT_PC_PIPEWIRE=1)
 		message(STATUS "Sharing a game on this computer: PipeWire ${PIPEWIRE_VERSION} headers")
+		# KDE Plasma's own screen sharing, without a question on the screen (include/pckwin.h): a small
+		# program of its own with nothing but libwayland-client, next to the app and controltogether-host
+		pkg_check_modules(WAYLAND_CLIENT wayland-client)
+		find_program(WAYLAND_SCANNER wayland-scanner)
+		if(WAYLAND_CLIENT_FOUND AND WAYLAND_SCANNER)
+			set(capture_generated "${CMAKE_CURRENT_BINARY_DIR}/capture")
+			file(MAKE_DIRECTORY "${capture_generated}")
+			set(capture_sources capture/controltogether-capture.c)
+			foreach(protocol zkde-screencast-unstable-v1 plasma-window-management kde-output-order-v1)
+				set(xml "${CMAKE_CURRENT_SOURCE_DIR}/capture/${protocol}.xml")
+				add_custom_command(
+					OUTPUT "${capture_generated}/${protocol}-client-protocol.h" "${capture_generated}/${protocol}-protocol.c"
+					COMMAND ${WAYLAND_SCANNER} client-header "${xml}" "${capture_generated}/${protocol}-client-protocol.h"
+					COMMAND ${WAYLAND_SCANNER} private-code "${xml}" "${capture_generated}/${protocol}-protocol.c"
+					DEPENDS "${xml}" VERBATIM)
+				list(APPEND capture_sources "${capture_generated}/${protocol}-client-protocol.h" "${capture_generated}/${protocol}-protocol.c")
+			endforeach()
+			add_executable(controltogether-capture ${capture_sources})
+			target_include_directories(controltogether-capture PRIVATE "${capture_generated}" ${WAYLAND_CLIENT_INCLUDE_DIRS})
+			target_link_libraries(controltogether-capture ${WAYLAND_CLIENT_LIBRARIES})
+			install(TARGETS controltogether-capture RUNTIME DESTINATION bin)
+			# Built with whatever builds the programs that run it
+			add_dependencies(psrpt-pc controltogether-capture)
+			message(STATUS "KDE's own screen sharing: controltogether-capture (wayland-client ${WAYLAND_CLIENT_VERSION})")
+		else()
+			message(WARNING "No wayland-client headers or wayland-scanner (libwayland-dev): KDE Plasma's desktop asks on its screen what to share")
+		endif()
 	else()
 		message(WARNING "No PipeWire headers (libpipewire-0.3-dev) or Qt D-Bus: sharing a game on this computer is off")
 	endif()
@@ -505,6 +532,11 @@ if(COPLAY_ENABLE_TESTS)
 	add_executable(hostwake-test "${CMAKE_SOURCE_DIR}/test/hostwake.cpp" host/hostwake.h host/hostwake.cpp)
 	target_include_directories(hostwake-test PRIVATE host)
 	target_link_libraries(hostwake-test Qt::Core)
+	# What KDE Plasma's own screen sharing lists, read from controltogether-capture's lines, and the
+	# desktop file that lets KWin trust it (test/pckwin.cpp); every system builds the reading part
+	add_executable(pckwin-test "${CMAKE_SOURCE_DIR}/test/pckwin.cpp" include/pckwin.h src/pckwin.cpp)
+	target_include_directories(pckwin-test PRIVATE include)
+	target_link_libraries(pckwin-test Qt::Core)
 	# A game computer's screen matched to the picture: the mode chosen, Linux's tools read, putting back
 	# (test/hostdisplay.cpp); nothing changes a screen. Run build/gui/hostdisplay-test
 	add_executable(hostdisplay-test "${CMAKE_SOURCE_DIR}/test/hostdisplay.cpp" host/hostdisplay.h host/hostdisplay.cpp src/pcdevice.cpp)

@@ -7,6 +7,9 @@
 #                               program file keeps its name of before 0.9.0 (gui/CMakeLists.txt)
 #   usr/bin/psrpt-pin-overlay   the PIN over Steam's Game Mode (Qt Gui with the xcb platform),
 #                               which the app's AppImage draws with the app's own program
+#   usr/bin/controltogether-capture
+#                               KDE Plasma's own screen sharing without a question on the screen
+#                               (gui/include/pckwin.h); the service copies it to a fixed place
 #   AppRun                      every argument goes to the service's program: "… install",
 #                               "… pair"; "… controltogether-host install" works too, as with
 #                               the app's AppImage, and so does "… psrpt-host install"
@@ -48,6 +51,12 @@ done
 rm -rf "$appdir"
 mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications"
 install -m 755 build_appimage/gui/psrpt-host build_appimage/gui/psrpt-pin-overlay "$appdir/usr/bin/"
+# Where the build had libwayland-dev (scripts/ci/build-linux.sh): without it KDE's desktop asks on its screen
+if [ -x build_appimage/gui/controltogether-capture ]; then
+	install -m 755 build_appimage/gui/controltogether-capture "$appdir/usr/bin/"
+else
+	echo "note: build_appimage/gui/controltogether-capture is missing: KDE Plasma's desktop will ask on its screen what to share" >&2
+fi
 
 # AppImages need a desktop entry and an icon; it is no app to start from a menu
 cat > "$appdir/usr/share/applications/psrpt-host.desktop" <<'DESKTOP'

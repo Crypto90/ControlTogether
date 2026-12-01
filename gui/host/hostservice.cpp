@@ -149,6 +149,19 @@ PcSource::Target DefaultTarget(const QString &portal_token)
 	return PcSource::Target();
 }
 
+/** A desktop's picture on Linux (its own screen sharing, or the system's), not Steam's Game Mode's. */
+bool DesktopKind(const QString &kind)
+{
+	return kind == QLatin1String("portal") || kind == QLatin1String("screen") || kind == QLatin1String("window")
+		|| kind == QLatin1String("virtual");
+}
+
+/** Whether two targets are of the same mode (Game Mode's picture, or the desktop's). */
+bool SameMode(const QString &a, const QString &b)
+{
+	return a == b || (DesktopKind(a) && DesktopKind(b));
+}
+
 } // namespace
 
 HostService::HostService(HostStore *store, QObject *parent) : QObject(parent), store(store)
@@ -601,7 +614,11 @@ void HostService::StartSession(const coplay::GcPairedApp &app, const coplay::GcH
 		return;
 	}
 	PcSource::Target target;
-	if(hello.target.kind.empty())
+	// The system's question on the screen, chosen in the app before KDE's own screen sharing came (or
+	// on another desktop): where this desktop shares without asking, its main screen instead. Nobody
+	// is at a game computer's screen to answer.
+	const bool asks_where_none_needed = hello.target.kind == "portal" && DefaultTarget(QString()).kind != QLatin1String("portal");
+	if(hello.target.kind.empty() || asks_where_none_needed)
 		target = DefaultTarget(settings.portal_token);
 	else
 	{
@@ -1006,7 +1023,7 @@ bool HostService::ModeSwitched(const QString &why) const
 	// system, as its session closes for Game Mode
 	if(why.contains(QLatin1String("Game Mode was closed")))
 		return true;
-	return current_target.kind == QLatin1String("portal") && why.startsWith(QLatin1String("the system stopped the screen sharing"));
+	return DesktopKind(current_target.kind) && why.startsWith(QLatin1String("the system stopped the screen sharing"));
 #else
 	(void)why;
 	return false;
@@ -1048,7 +1065,7 @@ void HostService::FollowMode(int session, const QString &why, bool again)
 	title = QStringLiteral("Switching modes: the picture comes back in a moment");
 	switching = again ? coplay::kGcSwitchingToGameMode
 		: follow_from == QLatin1String("node") ? coplay::kGcSwitchingToDesktop
-		: follow_from == QLatin1String("portal") ? coplay::kGcSwitchingToGameMode : coplay::kGcSwitchingModes;
+		: DesktopKind(follow_from) ? coplay::kGcSwitchingToGameMode : coplay::kGcSwitchingModes;
 	if(server)
 		server->SetStatus(Status());
 	follow_timer.start();
@@ -1182,11 +1199,11 @@ void HostService::FollowTick()
 	}
 	if(now < follow_retry_ms)
 		return; // a pause before asking again
-	const PcSource::Target target = DefaultTarget(settings.portal_token);
+	PcSource::Target target = DefaultTarget(settings.portal_token);
 	if(!target.Valid())
 		return;
 	// The mode it was in shuts down first, and may still be listed for a moment
-	if(target.kind == follow_from && now - follow_started_ms < 15000)
+	if(SameMode(target.kind, follow_from) && now - follow_started_ms < 15000)
 		return;
 	const int session = follow_session;
 	if(target.kind != QLatin1String("portal"))
@@ -1207,6 +1224,14 @@ void HostService::FollowTick()
 		if(not_yet != follow_waits_for)
 			Log(QStringLiteral("Waiting for the desktop to start (%1)").arg(not_yet));
 		follow_waits_for = not_yet;
+		return;
+	}
+	// The desktop is up now: KDE's own screen sharing may be there by now too, which asks nobody
+	target = DefaultTarget(settings.portal_token);
+	if(target.Valid() && target.kind != QLatin1String("portal"))
+	{
+		follow_timer.stop();
+		RestartPicture(target, session);
 		return;
 	}
 	// The timer goes on meanwhile, for the minute's limit and to try again.
