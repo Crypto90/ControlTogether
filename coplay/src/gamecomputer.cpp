@@ -650,7 +650,9 @@ bool ReadGcStatus(ByteReader &r, GcStatus &s)
 	// Game computers before it do not send it
 	s.switching = r.ok() && r.remaining() > 0 ? r.U8() : 0;
 	s.mode = r.ok() && r.remaining() > 0 ? r.U8() : 0;
-	s.steam_menu = r.ok() && r.remaining() > 0 ? (r.U8() & 1) : 0;
+	// It came with remote desktop (0.9.8): whoever sends it takes Desktop packets
+	s.takes_desktop = r.ok() && r.remaining() > 0;
+	s.steam_menu = s.takes_desktop ? (r.U8() & 1) : 0;
 	return r.ok();
 }
 
