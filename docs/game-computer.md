@@ -222,6 +222,16 @@ choice. The game computer's sound is yours as well as your friends'.
 
 One app plays on a game computer at a time. While it is busy its card says who plays.
 
+### Your mouse and keyboard on it
+
+Since 0.9.10, **Control the game computer** in the stream menu's room panel lets your own mouse
+and keyboard work on the game computer over its picture, as a remote desktop: point, click,
+scroll and type there, in Game Mode and on the desktop, whether friends are in the session or not.
+Off at first, then remembered for that game computer. **Ctrl+O** (**⌘O** on a Mac) still opens
+the menu. Friends you let control the game computer share the one pointer with you, yours first.
+It needs the game computer from 0.9.8 (the app says so with an older one); a Mac game computer
+needs the Accessibility permission for `psrpt-host`. Details: [remote-desktop.md](remote-desktop.md#control-the-game-computer).
+
 ### Waking it from the app
 
 A game computer that sleeps can be woken from the app, as a PS5 in rest mode: its search answers
