@@ -541,10 +541,12 @@ Rectangle {
                     spacing: 4
 
                     Tag {
-                        // Each their own controller: the player the game sees
+                        // Each their own controller: the player the game sees; a game computer's host
+                        // with more controllers that are players of their own: each of them ("P1 P2")
                         visible: (tile.player.player || 0) > 0
                         color: Qt.rgba(14 / 255, 165 / 255, 233 / 255, 0.92)
-                        text: qsTr("P%1").arg(tile.player.player)
+                        text: [tile.player.player].concat(tile.player.localPlayers || [])
+                              .map((n) => qsTr("P%1").arg(n)).join(" ")
                     }
 
                     Tag {

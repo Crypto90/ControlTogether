@@ -5,6 +5,12 @@
 // to the guests exactly like a console's. Every player's controller goes back to it: the host's
 // own as player 1, the guests' mixed into it or, with each their own controller, as players 2
 // to 4. The session is a game on "this computer" (pc_source) whose capture is far away.
+//
+// From 0.9.10: every controller at the host's side is a player of its own once it is used (couch
+// co-op), from the same players 2 to 4 as the guests'; the game computer plugs in what each player
+// holds (a DualSense or DualShock 4 where it can), and what its game sets on them comes back to the
+// controllers here (PadFeedback). The host alone may make it sleep, restart or shut down, and
+// start Big Picture or a Steam game there.
 
 #include "streamsession.h"
 #include "pcsource.h"
@@ -12,6 +18,7 @@
 #include <coplay/desktop.h>
 #include <coplay/gamecomputer.h>
 #include <coplay/host.h>
+#include <controllermanager.h>
 
 #include <chiaki/audio.h>
 #include <chiaki/time.h>
@@ -53,9 +60,52 @@ QString ByeText(coplay::GcByeReason bye, const QString &name, const QString &tex
 			return StreamSession::tr("%1 removed this app from its paired apps. Pair again to play there.").arg(name);
 		case coplay::GcByeReason::TakenOver:
 			return StreamSession::tr("Another app took over %1.").arg(name);
+		case coplay::GcByeReason::Power:
+			return StreamSession::tr("%1 was asked to sleep, restart or shut down, and does so now.").arg(name);
 		case coplay::GcByeReason::Quit:
 		default:
 			return text.isEmpty() ? StreamSession::tr("%1 ended the session.").arg(name) : text;
+	}
+}
+
+/** The kind a game computer plugs in for a controller here (Controller::CoPlayKind(): 1 a DualSense, 4 a DualShock 4). */
+uint8_t GcKindOfController(int kind)
+{
+	return kind == 1 ? coplay::kGcPadDualSense : kind == 4 ? coplay::kGcPadDualShock4 : coplay::kGcPadXbox360;
+}
+
+/** ... for a guest's controller. */
+uint8_t GcKindOfGuest(coplay::ControllerKind kind)
+{
+	return kind == coplay::ControllerKind::DualSense ? coplay::kGcPadDualSense
+		: kind == coplay::ControllerKind::DualShock4 ? coplay::kGcPadDualShock4 : coplay::kGcPadXbox360;
+}
+
+QString GcKindWord(uint8_t kind)
+{
+	return kind == coplay::kGcPadDualSense ? QStringLiteral("dualsense")
+		: kind == coplay::kGcPadDualShock4 ? QStringLiteral("dualshock4") : QStringLiteral("xbox");
+}
+
+/** Somebody holds it: a button, a trigger, or a stick well away from its middle (a resting stick drifts). */
+bool GcUsed(const ChiakiControllerState &s)
+{
+	auto far_out = [](int16_t v) { return v > 20000 || v < -20000; };
+	return s.buttons || s.l2_state > 60 || s.r2_state > 60 || far_out(s.left_x) || far_out(s.left_y)
+		|| far_out(s.right_x) || far_out(s.right_y);
+}
+
+/** The player a DualSense's player lights show (PS5's patterns), 0 for another pattern. */
+int GcPlayerOfLights(uint8_t lights)
+{
+	switch(lights & 0x1f)
+	{
+		case 0x04: return 1;
+		case 0x0a: return 2;
+		case 0x15: return 3;
+		case 0x1b: return 4;
+		case 0x1f: return 5;
+		default: return 0;
 	}
 }
 
@@ -68,6 +118,19 @@ void StreamSession::GcStart()
 	gc_desktop_own = std::make_unique<coplay::KeyMouseState>();
 	gc_desktop_placed = false;
 	gc_rumble.fill(0);
+	gc_features = 0;
+	gc_power_asked = 0;
+	gc_power_doing = false;
+	gc_feedback.assign(coplay::kGameComputerMaxPads, coplay::GcPadFeedback());
+	gc_feedback_seen.fill(false);
+	{
+		std::lock_guard<std::mutex> lock(pc_players_mutex);
+		gc_local_first = -1;
+		gc_local_pad_of.clear();
+		gc_local_pads.assign(coplay::kGameComputerMaxPads - 1, coplay::PadState());
+		gc_local_kind.clear();
+		gc_local_name.clear();
+	}
 
 	coplay::GameComputerClientConfig config;
 	if(!coplay::GameComputerIdFromString(gc_app_id.toStdString(), config.app_id) || gc_key.size() != static_cast<int>(config.pair_key.size()))
@@ -120,6 +183,11 @@ void StreamSession::GcStart()
 		static_cast<unsigned>(config.rate.min_kbps), static_cast<unsigned>(config.rate.max_kbps));
 	coplay::Host *host = IsCoPlayHosting() ? CoPlayHost() : nullptr;
 	hello.pads = host && host->GetMixMode() == coplay::MixMode::EachOwn ? 4 : 1;
+	// What this app can do with a game computer of 0.9.10 (each used only where it can too): plug
+	// in what each player holds, with motion and touchpad, and send back what the game sets on it;
+	// sleep, restart, shut down; Steam's Big Picture and games
+	hello.features |= coplay::kGcFeaturePadPlayStation | coplay::kGcFeaturePadMotion | coplay::kGcFeaturePadFeedback
+		| coplay::kGcFeaturePower | coplay::kGcFeatureLaunch;
 
 	const std::string address = gc_address.toStdString();
 	const uint16_t port = gc_port;
@@ -384,10 +452,65 @@ void StreamSession::GcConnected(const std::shared_ptr<coplay::GameComputerClient
 	callbacks.on_reconnecting = [this](bool on) {
 		QMetaObject::invokeMethod(this, [this, on]() { GcReconnecting(on); }, Qt::QueuedConnection);
 	};
+	callbacks.on_pad_feedback = [this](uint8_t pad, const coplay::GcPadFeedback &feedback) {
+		QMetaObject::invokeMethod(this, [this, pad, feedback]() { GcOnPadFeedback(pad, feedback); }, Qt::QueuedConnection);
+	};
+	callbacks.on_power = [this](uint8_t action, bool doing, const std::string &text) {
+		const QString why = QString::fromStdString(text);
+		QMetaObject::invokeMethod(this, [this, action, doing, why]() {
+			if(doing)
+			{
+				CHIAKI_LOGI(GetChiakiLog(), "Game computer: %s does it now (%d)", qPrintable(gc_name), static_cast<int>(action));
+				gc_power_doing = true;
+				return; // the session ends with its Bye
+			}
+			gc_power_asked = 0;
+			CHIAKI_LOGW(GetChiakiLog(), "Game computer: %s cannot (%d): %s", qPrintable(gc_name), static_cast<int>(action), qPrintable(why));
+			emit CoPlayNotice(action == coplay::kGcPowerSleep ? tr("%1 cannot go to sleep from here: %2").arg(gc_name, why)
+				: action == coplay::kGcPowerRestart ? tr("%1 cannot restart from here: %2").arg(gc_name, why)
+				: tr("%1 cannot shut down from here: %2").arg(gc_name, why));
+		}, Qt::QueuedConnection);
+	};
+	callbacks.on_launch = [this](uint8_t op, bool ok, const std::string &text) {
+		const QString why = QString::fromStdString(text);
+		QMetaObject::invokeMethod(this, [this, op, ok, why]() {
+			if(ok)
+			{
+				emit CoPlayNotice(op == coplay::kGcLaunchBigPicture ? tr("Big Picture opens on %1.").arg(gc_name)
+					: tr("Steam starts the game on %1.").arg(gc_name));
+				return;
+			}
+			emit CoPlayNotice(tr("Steam did not start it on %1: %2").arg(gc_name, why));
+		}, Qt::QueuedConnection);
+	};
+	callbacks.on_games = [this](const std::vector<coplay::GcGame> &games, const std::string &problem) {
+		QVariantList list;
+		for(const coplay::GcGame &g : games)
+			list.append(QVariantMap{ { QStringLiteral("appid"), static_cast<qint64>(g.appid) }, { QStringLiteral("name"), QString::fromStdString(g.name) } });
+		const QString why = QString::fromStdString(problem);
+		QMetaObject::invokeMethod(this, [this, list, why]() {
+			gc_games = list;
+			gc_games_problem = list.isEmpty() ? (why.isEmpty() ? tr("Steam has no games installed there.") : why) : QString();
+			gc_games_loading = false;
+			emit GameComputerGamesChanged();
+		}, Qt::QueuedConnection);
+	};
 	callbacks.on_end = [this](coplay::GcEnd end, coplay::GcByeReason bye, const std::string &text) {
-		const QString why = end == coplay::GcEnd::Timeout
+		// Asked by the host to go: said as what it does (it wakes from the app, where it can be woken)
+		const int asked = gc_power_asked;
+		QString why = end == coplay::GcEnd::Timeout
 			? tr("%1 does not answer any more.").arg(gc_name)
 			: ByeText(bye, gc_name, QString::fromStdString(text));
+		// Its Bye said so, or it went quiet after it said it does it
+		if((end == coplay::GcEnd::Bye && bye == coplay::GcByeReason::Power) || (end == coplay::GcEnd::Timeout && gc_power_doing))
+		{
+			why = asked == coplay::kGcPowerSleep
+				? (!gc_can_wake ? tr("%1 went to sleep.").arg(gc_name)
+					: tr("%1 went to sleep. Play on it again to wake it.").arg(gc_name))
+				: asked == coplay::kGcPowerRestart ? tr("%1 restarts. Play on it again in a minute.").arg(gc_name)
+				: asked == coplay::kGcPowerShutDown ? tr("%1 shuts down.").arg(gc_name)
+				: why;
+		}
 		const bool unpaired = end == coplay::GcEnd::Bye && bye == coplay::GcByeReason::Unpaired;
 		QMetaObject::invokeMethod(this, [this, why, unpaired]() {
 			if(unpaired)
@@ -396,6 +519,8 @@ void StreamSession::GcConnected(const std::shared_ptr<coplay::GameComputerClient
 		}, Qt::QueuedConnection);
 	};
 	client->Start(callbacks);
+	gc_features = w.status.features;
+	emit GameComputerSwitchingChanged();
 
 	// Connected, as a console's session is: the stream shows, the guests may come
 	ChiakiEvent connected = {};
@@ -551,33 +676,71 @@ void StreamSession::GcUpdatePads()
 {
 	if(!gc_client || !gc_own_pad)
 		return;
-	std::vector<coplay::PadState> pads;
 	coplay::Host *host = IsCoPlayHosting() ? CoPlayHost() : nullptr;
-	// Steam's own menus have the input (where the modes switch): only the host's controller
-	// reaches them, the guests' rest as if nothing were pressed
+	const bool each = host && host->GetMixMode() == coplay::MixMode::EachOwn;
+	// Steam's own menus have the input (where the modes switch): only the host's controllers
+	// reach them, the guests' rest as if nothing were pressed
 	const bool held = GcHoldsGuests();
-	if(host && host->GetMixMode() == coplay::MixMode::EachOwn)
+	// Player 1: the host's own controller (and keyboard), with the guests' mixed in where they
+	// share it (together, one at a time, only the host)
+	const coplay::PadState first = host && !each && !held ? host->MixedInput() : *gc_own_pad;
+	// Player 1's kind: its controller's, else the one a DualSense wins among the others here
+	uint8_t first_kind = coplay::kGcPadXbox360;
+	for(auto controller : controllers)
 	{
-		// Player 1 the host, 2 to 4 the guests who have them
-		pads.resize(4);
-		pads[0] = *gc_own_pad;
-		std::lock_guard<std::mutex> lock(pc_players_mutex);
-		for(const auto &e : pc_pad_of)
+		if(GcSeated(controller))
+			continue;
+		const uint8_t kind = GcKindOfController(controller->CoPlayKind());
+		if(controller->GetDeviceID() == gc_local_first)
 		{
-			if(e.second >= 0 && e.second < 3 && !held)
-				pads[static_cast<size_t>(e.second) + 1] = host->GuestInput(e.first);
+			first_kind = kind;
+			break;
+		}
+		if(first_kind == coplay::kGcPadXbox360 || kind == coplay::kGcPadDualSense)
+			first_kind = kind;
+	}
+	std::vector<coplay::PadState> pads(1, first);
+	std::vector<uint8_t> kinds(1, first_kind);
+	const std::vector<coplay::GuestInfo> guests = each ? host->Guests() : std::vector<coplay::GuestInfo>();
+	{
+		std::lock_guard<std::mutex> lock(pc_players_mutex);
+		// Players 2 to 4: the guests who have them (each their own controller), the controllers here
+		// that are players of their own; the last one that has anybody decides how many there are
+		size_t count = each ? coplay::kGameComputerMaxPads : 1;
+		for(const auto &e : gc_local_pad_of)
+		{
+			if(e.second >= 0)
+				count = std::max(count, static_cast<size_t>(e.second) + 2);
+		}
+		pads.resize(count);
+		kinds.resize(count, coplay::kGcPadXbox360);
+		if(each)
+		{
+			for(const auto &e : pc_pad_of)
+			{
+				if(e.second < 0 || e.second >= static_cast<int>(coplay::kGameComputerMaxPads) - 1)
+					continue;
+				const size_t i = static_cast<size_t>(e.second) + 1;
+				if(!held)
+					pads[i] = host->GuestInput(e.first);
+				for(const coplay::GuestInfo &g : guests)
+				{
+					if(g.slot == e.first)
+						kinds[i] = GcKindOfGuest(g.controller);
+				}
+			}
+		}
+		for(const auto &e : gc_local_pad_of)
+		{
+			if(e.second < 0 || static_cast<size_t>(e.second) >= gc_local_pads.size())
+				continue;
+			const size_t i = static_cast<size_t>(e.second) + 1;
+			pads[i] = controller_off ? coplay::PadState() : gc_local_pads[static_cast<size_t>(e.second)];
+			auto k = gc_local_kind.find(e.first);
+			kinds[i] = k != gc_local_kind.end() ? k->second : coplay::kGcPadXbox360;
 		}
 	}
-	else if(host && held)
-		pads.push_back(*gc_own_pad);
-	else if(host)
-	{
-		// Together, one at a time, or only the host: one controller, as a console has
-		pads.push_back(host->MixedInput());
-	}
-	else
-		pads.push_back(*gc_own_pad);
-	gc_client->SetPads(pads);
+	gc_client->SetPads(pads, kinds);
 }
 
 void StreamSession::setGameComputerDesktop(bool on)
@@ -658,6 +821,7 @@ void StreamSession::GcOnStatus(const coplay::GcStatus &status)
 		const uint8_t left = status.rumble_left[i], right = status.rumble_right[i];
 		if(i == 0)
 		{
+			// Player 1's controllers here (not the ones with a player of their own), and the guests sharing it
 			ChiakiEvent rumble = {};
 			rumble.type = CHIAKI_EVENT_RUMBLE;
 			rumble.rumble.left = left;
@@ -665,8 +829,15 @@ void StreamSession::GcOnStatus(const coplay::GcStatus &status)
 			Event(&rumble);
 			if(host && !each)
 				host->SetRumble(left, right);
+			continue;
 		}
-		else if(host && each)
+		// A controller here with that player of its own
+		for(auto controller : controllers)
+		{
+			if(GcPlayerOfLocal(controller) == static_cast<int>(i))
+				GcRumbleLocal(controller, left, right);
+		}
+		if(host && each)
 		{
 			std::lock_guard<std::mutex> lock(pc_players_mutex);
 			for(const auto &e : pc_pad_of)
@@ -711,6 +882,19 @@ void StreamSession::GcOnStatus(const coplay::GcStatus &status)
 		SetCoPlayRoomGame(pc_game, QString());
 		emit PcGameChanged(pc_game);
 	}
+	if(status.features != gc_features)
+	{
+		gc_features = status.features;
+		emit GameComputerSwitchingChanged();
+	}
+	// With controllers (from 0.9.10): why a player's PlayStation controller is an Xbox controller there
+	const QString kinds_note = status.pads > 0 ? QString::fromStdString(status.pads_problem) : QString();
+	if(kinds_note != gc_kinds_note)
+	{
+		gc_kinds_note = kinds_note;
+		if(!kinds_note.isEmpty())
+			emit CoPlayNotice(tr("%1 plugs in an Xbox controller for a PlayStation controller: %2").arg(gc_name, kinds_note));
+	}
 	// No controllers there: the players watch, and the host is told why once
 	const QString problem = status.pads == 0 && !status.pads_problem.empty() ? QString::fromStdString(status.pads_problem) : QString();
 	if(problem != gc_pads_note)
@@ -727,4 +911,267 @@ void StreamSession::GcOnStatus(const coplay::GcStatus &status)
 		pc_height = status.height;
 		CoPlaySetPictureSize(pc_width, pc_height, pc_fps);
 	}
+}
+
+// ------------------------------------------------------------------ each controller here its own player
+
+bool StreamSession::GcSeated(Controller *controller) const
+{
+	if(!gc_remote || !controller)
+		return false;
+	std::lock_guard<std::mutex> lock(pc_players_mutex);
+	auto it = gc_local_pad_of.find(controller->GetDeviceID());
+	return it != gc_local_pad_of.end() && it->second >= 0;
+}
+
+int StreamSession::GcPlayerOfLocal(Controller *controller) const
+{
+	if(!gc_remote || !controller)
+		return 0;
+	std::lock_guard<std::mutex> lock(pc_players_mutex);
+	auto it = gc_local_pad_of.find(controller->GetDeviceID());
+	return it != gc_local_pad_of.end() && it->second >= 0 ? it->second + 1 : 0;
+}
+
+bool StreamSession::GcLocalPlayer(Controller *controller, const ChiakiControllerState &state)
+{
+	if(!gc_remote || !controller || gc_local_pads.empty())
+		return false;
+	const int id = controller->GetDeviceID();
+	int pad = -1;
+	bool now_seated = false, no_seat = false;
+	{
+		std::lock_guard<std::mutex> lock(pc_players_mutex);
+		auto it = gc_local_pad_of.find(id);
+		if(it != gc_local_pad_of.end())
+			pad = it->second;
+		else if(id != gc_local_first && GcUsed(state))
+		{
+			if(gc_local_first < 0)
+				gc_local_first = id; // the first one used: player 1
+			else
+			{
+				// The lowest player that neither a guest nor another controller here has
+				const int places = static_cast<int>(coplay::kGameComputerMaxPads) - 1;
+				for(int p = 0; p < places && pad < 0; p++)
+				{
+					bool taken = false;
+					for(const auto &e : pc_pad_of)
+						taken = taken || e.second == p;
+					for(const auto &e : gc_local_pad_of)
+						taken = taken || e.second == p;
+					if(!taken)
+						pad = p;
+				}
+				gc_local_pad_of[id] = pad;
+				gc_local_kind[id] = GcKindOfController(controller->CoPlayKind());
+				gc_local_name[id] = controller->GetName();
+				now_seated = pad >= 0;
+				no_seat = pad < 0;
+			}
+		}
+		if(pad >= 0 && static_cast<size_t>(pad) < gc_local_pads.size())
+			gc_local_pads[static_cast<size_t>(pad)] = controller_off ? coplay::PadState() : PadOf(state);
+	}
+	if(now_seated || no_seat)
+	{
+		const QString name = controller->GetName();
+		CHIAKI_LOGI(GetChiakiLog(), now_seated ? "Game computer: %s plays as player %d" : "Game computer: %s plays as player 1 (no player free)",
+			qPrintable(name), pad + 2);
+		if(now_seated)
+		{
+			// Its lights say which player, until the game sets them
+			controller->ChangePlayerIndex(static_cast<uint8_t>(pad + 1));
+			emit CoPlayNotice(tr("%1 plays as player %2 on %3.").arg(name).arg(pad + 2).arg(gc_name));
+		}
+		else
+			emit CoPlayNotice(tr("All four players on %1 are taken: %2 plays along as player 1.").arg(gc_name, name));
+		QMetaObject::invokeMethod(this, [this]() {
+			PcAssignPlayers();
+			CoPlayUpdatePlayers();
+			emit GameComputerPlayersChanged();
+		}, Qt::QueuedConnection);
+	}
+	return pad >= 0;
+}
+
+void StreamSession::GcForgetLocal(int id)
+{
+	if(!gc_remote)
+		return;
+	bool changed = false;
+	{
+		std::lock_guard<std::mutex> lock(pc_players_mutex);
+		if(gc_local_first == id)
+		{
+			// Player 1 keeps the keyboard and the others' places: the next one used is player 1's
+			gc_local_first = -1;
+			changed = true;
+		}
+		auto it = gc_local_pad_of.find(id);
+		if(it != gc_local_pad_of.end())
+		{
+			if(it->second >= 0 && static_cast<size_t>(it->second) < gc_local_pads.size())
+				gc_local_pads[static_cast<size_t>(it->second)] = coplay::PadState();
+			gc_local_pad_of.erase(it);
+			changed = true;
+		}
+		gc_local_kind.erase(id);
+		gc_local_name.erase(id);
+	}
+	if(!changed)
+		return;
+	PcAssignPlayers();
+	GcUpdatePads();
+	CoPlayUpdatePlayers();
+	emit GameComputerPlayersChanged();
+}
+
+QVariantList StreamSession::GetGameComputerPlayers() const
+{
+	QVariantList list;
+	if(!gc_remote)
+		return list;
+	auto kind_there = [this](int player) {
+		const size_t i = static_cast<size_t>(player - 1);
+		return i < gc_feedback.size() && gc_feedback_seen[i] ? GcKindWord(gc_feedback[i].kind) : QString();
+	};
+	QString first_name;
+	std::map<int, std::pair<int, QString>> seated; // player -> (device, name)
+	{
+		std::lock_guard<std::mutex> lock(pc_players_mutex);
+		auto own = gc_local_name.find(gc_local_first);
+		if(own != gc_local_name.end())
+			first_name = own->second;
+		for(const auto &e : gc_local_pad_of)
+		{
+			if(e.second >= 0)
+			{
+				auto n = gc_local_name.find(e.first);
+				seated[e.second + 2] = { e.first, n != gc_local_name.end() ? n->second : QString() };
+			}
+		}
+	}
+	if(first_name.isEmpty())
+	{
+		for(auto controller : controllers)
+		{
+			if(controller->GetDeviceID() == gc_local_first)
+				first_name = controller->GetName();
+		}
+	}
+	list.append(QVariantMap{ { QStringLiteral("player"), 1 }, { QStringLiteral("name"), first_name }, { QStringLiteral("kind"), kind_there(1) } });
+	for(const auto &e : seated)
+		list.append(QVariantMap{ { QStringLiteral("player"), e.first }, { QStringLiteral("name"), e.second.second }, { QStringLiteral("kind"), kind_there(e.first) } });
+	return list;
+}
+
+void StreamSession::GcRumbleLocal(Controller *controller, uint8_t left, uint8_t right)
+{
+	if(!controller || ps5_rumble_intensity < 0)
+		return;
+	if(controller->IsDualSense() || controller->IsDualSenseEdge())
+		controller->SetRumble(left, right);
+	else
+		controller->SetRumble(static_cast<uint8_t>(left * rumble_multiplier), static_cast<uint8_t>(right * rumble_multiplier));
+}
+
+void StreamSession::GcOnPadFeedback(uint8_t pad, const coplay::GcPadFeedback &f)
+{
+	if(!gc_client || pad >= gc_feedback.size())
+		return;
+	coplay::GcPadFeedback &before = gc_feedback[pad];
+	const bool first = !gc_feedback_seen[pad];
+	const bool kind_changed = first || before.kind != f.kind;
+	auto changed = [&](uint8_t part, bool differs) {
+		return (f.set & part) && (first || !(before.set & part) || differs);
+	};
+	const bool light_bar = changed(coplay::kGcFeedbackLightBar, before.light_bar != f.light_bar);
+	const bool player_lights = changed(coplay::kGcFeedbackPlayerLights, before.player_lights != f.player_lights);
+	const bool triggers = changed(coplay::kGcFeedbackTriggers, before.trigger_left_mode != f.trigger_left_mode
+		|| before.trigger_left != f.trigger_left || before.trigger_right_mode != f.trigger_right_mode || before.trigger_right != f.trigger_right);
+	before = f;
+	gc_feedback_seen[pad] = true;
+	if(kind_changed)
+	{
+		CHIAKI_LOGI(GetChiakiLog(), "Game computer: player %d has a %s there", pad + 1,
+			f.kind == coplay::kGcPadDualSense ? "DualSense" : f.kind == coplay::kGcPadDualShock4 ? "DualShock 4" : "Xbox 360 controller");
+		emit GameComputerPlayersChanged();
+	}
+	if(!light_bar && !player_lights && !triggers)
+		return;
+	// The controllers here that are this player: player 1's are all but the ones with a player of their own
+	for(auto controller : controllers)
+	{
+		if(GcPlayerOfLocal(controller) != pad)
+			continue;
+		if(light_bar)
+			controller->ChangeLEDColor(f.light_bar.data());
+		if(player_lights)
+		{
+			if(controller->IsDualSense() || controller->IsDualSenseEdge())
+				controller->SetPlayerLights(f.player_lights);
+			else if(const int number = GcPlayerOfLights(f.player_lights))
+				controller->ChangePlayerIndex(static_cast<uint8_t>(number - 1));
+		}
+		if(triggers && ps5_trigger_intensity >= 0)
+			controller->SetTriggerEffects(f.trigger_left_mode, f.trigger_left.data(), f.trigger_right_mode, f.trigger_right.data());
+	}
+	// Player 1's guests, as from a console, where they share the one controller
+	coplay::Host *host = IsCoPlayHosting() ? CoPlayHost() : nullptr;
+	if(host && pad == 0 && host->GetMixMode() != coplay::MixMode::EachOwn)
+	{
+		if(light_bar)
+			host->SetLed(f.light_bar.data());
+		if(triggers)
+			host->SetTriggerEffects(f.trigger_left_mode, f.trigger_right_mode, f.trigger_left.data(), f.trigger_right.data());
+	}
+}
+
+bool StreamSession::GetGameComputerCanPower() const
+{
+	return gc_client && !IsCoPlayGuest() && (gc_features & coplay::kGcFeaturePower);
+}
+
+bool StreamSession::GetGameComputerCanLaunch() const
+{
+	return gc_client && !IsCoPlayGuest() && (gc_features & coplay::kGcFeatureLaunch);
+}
+
+void StreamSession::gameComputerPower(int action)
+{
+	// The host's own: a guest never has the game computer's session
+	if(!GetGameComputerCanPower() || action < coplay::kGcPowerSleep || action > coplay::kGcPowerShutDown)
+		return;
+	CHIAKI_LOGI(GetChiakiLog(), "Game computer: asking %s to %s", qPrintable(gc_name),
+		action == coplay::kGcPowerSleep ? "go to sleep" : action == coplay::kGcPowerRestart ? "restart" : "shut down");
+	if(gc_client->Power(static_cast<uint8_t>(action)))
+		gc_power_asked = action;
+	// No answer at all: it never heard (the session goes on)
+	QTimer::singleShot(10000, this, [this, action]() {
+		if(gc_power_asked != action || !gc_client)
+			return;
+		gc_power_asked = 0;
+		emit CoPlayNotice(tr("%1 did not answer. Its log there says why (journalctl --user -u psrpt-host).").arg(gc_name));
+	});
+}
+
+void StreamSession::gameComputerListGames()
+{
+	if(!GetGameComputerCanLaunch())
+		return;
+	gc_games_loading = gc_client->ListGames();
+	gc_games_problem.clear();
+	emit GameComputerGamesChanged();
+}
+
+void StreamSession::gameComputerLaunch(int appid)
+{
+	if(!GetGameComputerCanLaunch() || appid < 0)
+		return;
+	if(appid)
+		CHIAKI_LOGI(GetChiakiLog(), "Game computer: starting Steam's game %d on %s", appid, qPrintable(gc_name));
+	else
+		CHIAKI_LOGI(GetChiakiLog(), "Game computer: starting Big Picture on %s", qPrintable(gc_name));
+	gc_client->Launch(appid ? coplay::kGcLaunchGame : coplay::kGcLaunchBigPicture, static_cast<uint32_t>(appid));
 }

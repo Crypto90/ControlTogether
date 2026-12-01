@@ -293,6 +293,9 @@ void StreamSession::PcAssignPlayers()
 				bool taken = false;
 				for(const auto &e : pc_pad_of)
 					taken = taken || e.second == pad;
+				// A game computer: the controllers here that are players of their own have theirs
+				for(const auto &e : gc_local_pad_of)
+					taken = taken || e.second == pad;
 				if(!taken)
 					free_pad = pad;
 			}
@@ -308,6 +311,16 @@ void StreamSession::PcAssignPlayers()
 int StreamSession::PcPlayerOf(uint8_t slot)
 {
 	coplay::Host *host = pc_source ? CoPlayHost() : nullptr;
+	// A game computer with controllers here that are players of their own: the host is player 1 there
+	if(slot == 0 && gc_remote)
+	{
+		std::lock_guard<std::mutex> lock(pc_players_mutex);
+		for(const auto &e : gc_local_pad_of)
+		{
+			if(e.second >= 0)
+				return 1;
+		}
+	}
 	if(!host || host->GetMixMode() != coplay::MixMode::EachOwn)
 		return 0;
 	if(slot == 0)
@@ -333,6 +346,16 @@ void StreamSession::coplaySetPlayerNumber(int slot, int number)
 		{
 			if(e.first != slot && e.second == pad)
 				e.second = old;
+		}
+		// A controller at the host's side (a game computer) that has that player swaps too
+		for(auto &e : gc_local_pad_of)
+		{
+			if(e.second == pad)
+			{
+				if(old >= 0 && static_cast<size_t>(old) < gc_local_pads.size() && static_cast<size_t>(pad) < gc_local_pads.size())
+					std::swap(gc_local_pads[static_cast<size_t>(old)], gc_local_pads[static_cast<size_t>(pad)]);
+				e.second = old;
+			}
 		}
 		mine->second = pad;
 	}

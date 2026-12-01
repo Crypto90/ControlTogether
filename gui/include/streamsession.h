@@ -73,7 +73,7 @@ class QEvent;
 namespace coplay { struct KeyMouseUpdate; struct KeyMouseState; class DesktopPointer; }
 class PcPortal;
 class VirtualPads;
-namespace coplay { class GameComputerClient; struct GcStatus; struct PadState; }
+namespace coplay { class GameComputerClient; struct GcStatus; struct PadState; struct GcPadFeedback; struct GcGame; }
 namespace coplay { class Client; class Host; struct ClientConfig; enum class DisconnectReason; struct ChatMessage; struct ChatEmbed; struct BlobRef; struct ChatMarks; }
 namespace coplay { struct HostConfig; struct HostCallbacks; struct ClientCallbacks; struct MusicControl; }
 struct CoPlayState;
@@ -280,6 +280,8 @@ class SdeckHapticsWorker;
 		QStringList gc_wake;
 		/** Control the game computer was on the last time (its entry's "desktop", Settings::GetGameComputers()). */
 		bool gc_desktop = false;
+		/** It said which adapters wake it (asleep or not): the app wakes it the next time. */
+		bool gc_can_wake = false;
 
 	StreamSessionConnectInfo() {}
 	StreamSessionConnectInfo(
@@ -344,6 +346,23 @@ class StreamSession : public QObject
 	 * for that game computer (StreamSessionConnectInfo::gc_desktop).
 	 */
 	Q_PROPERTY(bool gameComputerDesktop READ GetGameComputerDesktop WRITE setGameComputerDesktop NOTIFY CoPlayChanged)
+	/** The host's game computer sleeps, restarts and shuts down when the host asks (coplay::kGcFeaturePower). */
+	Q_PROPERTY(bool gameComputerCanPower READ GetGameComputerCanPower NOTIFY GameComputerSwitchingChanged)
+	/** The host's game computer starts Big Picture and Steam's games when the host asks (coplay::kGcFeatureLaunch). */
+	Q_PROPERTY(bool gameComputerCanLaunch READ GetGameComputerCanLaunch NOTIFY GameComputerSwitchingChanged)
+	/** The game computer wakes over the network from the app (it said which adapters do). */
+	Q_PROPERTY(bool gameComputerWakes READ GetGameComputerWakes CONSTANT)
+	/** Steam's games on the game computer as gameComputerListGames() got them: {appid, name} each, by name. */
+	Q_PROPERTY(QVariantList gameComputerGames READ GetGameComputerGames NOTIFY GameComputerGamesChanged)
+	/** Why there are none (no Steam there); empty while they come and when there are. */
+	Q_PROPERTY(QString gameComputerGamesProblem READ GetGameComputerGamesProblem NOTIFY GameComputerGamesChanged)
+	Q_PROPERTY(bool gameComputerGamesLoading READ GetGameComputerGamesLoading NOTIFY GameComputerGamesChanged)
+	/**
+	 * The host's players on the game computer: {player (1..4), name (the controller's), kind
+	 * ("dualsense", "dualshock4", "xbox": what is plugged in there)}, player 1 first; one entry per
+	 * controller at the host's side that plays (each its own player once used).
+	 */
+	Q_PROPERTY(QVariantList gameComputerPlayers READ GetGameComputerPlayers NOTIFY GameComputerPlayersChanged)
 	Q_PROPERTY(QString pcSourceName READ GetPcSourceName CONSTANT)
 	/** What its picture is: "window", "screen", "device" (a capture card), ... (PcSource::Target). */
 	Q_PROPERTY(QString pcSourceKind READ GetPcSourceKind CONSTANT)
@@ -816,6 +835,8 @@ class StreamSession : public QObject
 		int gc_link_encode_us = -1;
 		/** The bit rate asked for, as the log said it last. */
 		uint32_t gc_link_logged_kbps = 0;
+		/** It said which adapters wake it (the app keeps them): sleeping is no goodbye. */
+		bool gc_can_wake = false;
 		/** The room's StreamInfo with the game computer's switching and whether guests may switch it. */
 		void GcSyncRoomModes();
 		/** A guest asks the host to switch its game computer (a coplay::GcMode). */
@@ -837,6 +858,46 @@ class StreamSession : public QObject
 		bool gc_switch_asked = false;
 		bool gc_switch_seen = false;
 		QString gc_pads_note;
+		/** Why a PlayStation controller became an Xbox one there (GcStatus::pads_problem with controllers). */
+		QString gc_kinds_note;
+		/** What the game computer can do (coplay::GcFeature bits), from its status. */
+		uint32_t gc_features = 0;
+		QVariantList gc_games;
+		QString gc_games_problem;
+		bool gc_games_loading = false;
+		/** Sleep, restart or shut down asked for (a coplay::GcPowerAction), 0 if none: the session ends with it. */
+		std::atomic<int> gc_power_asked{0};
+		/** The game computer said it does it now. */
+		std::atomic<bool> gc_power_doing{false};
+
+		// Each controller at the host's side its own player (from 0.9.10): the first one used is
+		// player 1 with the keyboard and everything else; each other one, once used, the lowest player
+		// free (the same places as the guests' with each their own controller); none free: player 1
+		/** Player 1's controller here (a device id), -1 while none was used yet. */
+		int gc_local_first = -1;
+		/** The other local controllers used: their place (0..2 for players 2 to 4), -1 none free. With pc_players_mutex. */
+		std::map<int, int> gc_local_pad_of;
+		/** What each of them presses now, by place (3); with pc_players_mutex. */
+		std::vector<coplay::PadState> gc_local_pads;
+		/** Their kind (coplay::GcPadKind) and name, by device id; with pc_players_mutex. */
+		std::map<int, uint8_t> gc_local_kind;
+		std::map<int, QString> gc_local_name;
+		/** A controller's state as the protocol has it. */
+		static coplay::PadState PadOf(const ChiakiControllerState &state);
+		/** A local controller's state, in the loop that combines them: false if it is not a player of its own (combine it). */
+		bool GcLocalPlayer(Controller *controller, const ChiakiControllerState &state);
+		/** Whether this local controller is a player of its own on the game computer (feedback for player 1 skips it). */
+		bool GcSeated(Controller *controller) const;
+		/** A local controller went: its player is free again. */
+		void GcForgetLocal(int id);
+		/** The player (0 is player 1) a local controller is there. */
+		int GcPlayerOfLocal(Controller *controller) const;
+		/** What the game computer plugged in for each player and what its game set (as last applied), 4. */
+		std::vector<coplay::GcPadFeedback> gc_feedback;
+		std::array<bool, 4> gc_feedback_seen{};
+		void GcOnPadFeedback(uint8_t pad, const coplay::GcPadFeedback &feedback);
+		/** Rumble for a local controller, as the stream's rumble strength says. */
+		void GcRumbleLocal(Controller *controller, uint8_t left, uint8_t right);
 		void GcStart();
 		void GcConnected(const std::shared_ptr<coplay::GameComputerClient> &client);
 		void GcStop();
@@ -1056,6 +1117,22 @@ class StreamSession : public QObject
 		int GetLinkEncoderKbps() const { return gc_link_encoder_kbps; }
 		int GetLinkEncodeUs() const { return gc_link_encode_us; }
 		QString GetGameComputerKind() const { return gc_kind; }
+		bool GetGameComputerCanPower() const;
+		bool GetGameComputerCanLaunch() const;
+		bool GetGameComputerWakes() const { return gc_can_wake; }
+		QVariantList GetGameComputerGames() const { return gc_games; }
+		QString GetGameComputerGamesProblem() const { return gc_games_problem; }
+		bool GetGameComputerGamesLoading() const { return gc_games_loading; }
+		QVariantList GetGameComputerPlayers() const;
+		/**
+		 * The host asks its game computer to sleep (1), restart (2) or shut down (3), a coplay::GcPowerAction;
+		 * the session ends once it does, or a notice says why it cannot. Never for a guest.
+		 */
+		Q_INVOKABLE void gameComputerPower(int action);
+		/** Asks the game computer for Steam's games (gameComputerGames). */
+		Q_INVOKABLE void gameComputerListGames();
+		/** Starts Steam's Big Picture there (appid 0) or a Steam game; a notice says when it cannot. */
+		Q_INVOKABLE void gameComputerLaunch(int appid);
 		/** No console session: the room of a console that sleeps (StreamSessionConnectInfo::coplay_asleep). */
 		bool IsAsleepRoom() const { return asleep_room; }
 		/** The guests wait when this session ends, for the one that comes next (asleep room, waking). */
@@ -1403,6 +1480,8 @@ class StreamSession : public QObject
 		void GameComputerSwitchingChanged();
 		/** The link to the game computer has new numbers (GetLinkRttMs() and the others). */
 		void LinkStatsChanged();
+		void GameComputerGamesChanged();
+		void GameComputerPlayersChanged();
 		/** The game computer (its id) does not know this app any more: it has to pair again. */
 		void GameComputerNotPaired(const QString &id);
 		/** Control the game computer was switched on or off: kept for that game computer (its id) for next time. */

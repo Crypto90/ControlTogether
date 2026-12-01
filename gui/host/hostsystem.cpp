@@ -7,6 +7,7 @@
 #include "appupdate.h"
 
 #include <coplay/gamecomputer.h>
+#include <coplay/gamecomputer_steam.h>
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -25,6 +26,8 @@
 
 #if defined(_WIN32)
 #include <windows.h>
+#include <powrprof.h>
+#include <shellapi.h>
 #include <thread>
 #elif defined(__APPLE__)
 #include <csignal>
@@ -1096,5 +1099,301 @@ void HostSystem::AttachConsole()
 		if(!out)
 			std::fputs("\n", stdout);
 	}
+#endif
+}
+
+// ------------------------------------------------------------------ power and Steam (from 0.9.10)
+
+QString HostSystem::PowerWords(uint8_t action)
+{
+	switch(action)
+	{
+		case coplay::kGcPowerSleep: return QStringLiteral("go to sleep");
+		case coplay::kGcPowerRestart: return QStringLiteral("restart");
+		case coplay::kGcPowerShutDown: return QStringLiteral("shut down");
+		default: return QStringLiteral("do that");
+	}
+}
+
+#if defined(_WIN32)
+/** Shutting down, restarting and sleeping want the shutdown privilege switched on in this process' token. */
+static bool EnableShutdownPrivilege(QString *why)
+{
+	HANDLE token = nullptr;
+	if(!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &token))
+	{
+		*why = QStringLiteral("Windows did not let it ask for the right to shut down (error %1).").arg(GetLastError());
+		return false;
+	}
+	TOKEN_PRIVILEGES tp = {};
+	tp.PrivilegeCount = 1;
+	tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+	const bool found = LookupPrivilegeValueW(nullptr, L"SeShutdownPrivilege", &tp.Privileges[0].Luid);
+	const bool adjusted = found && AdjustTokenPrivileges(token, FALSE, &tp, 0, nullptr, nullptr);
+	// It says it did, but did not, when the user has no such right (ERROR_NOT_ALL_ASSIGNED)
+	const DWORD error = GetLastError();
+	CloseHandle(token);
+	if(!adjusted || error == ERROR_NOT_ALL_ASSIGNED)
+	{
+		*why = QStringLiteral("This Windows user may not shut the computer down (no SeShutdownPrivilege).");
+		return false;
+	}
+	return true;
+}
+#endif
+
+#if PSRPT_HOST_DBUS
+/** logind's answer to CanSuspend, CanReboot or CanPowerOff: "yes", "challenge", "no", "na"; empty without one. */
+static QString LogindCan(const QString &method)
+{
+	QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.login1"), QStringLiteral("/org/freedesktop/login1"),
+		QStringLiteral("org.freedesktop.login1.Manager"), method);
+	const QDBusReply<QString> reply = QDBusConnection::systemBus().call(m, QDBus::Block, 5000);
+	return reply.isValid() ? reply.value() : QString();
+}
+#endif
+
+bool HostSystem::CanPower(uint8_t action, QString *why)
+{
+	if(action < coplay::kGcPowerSleep || action > coplay::kGcPowerShutDown)
+	{
+		*why = QStringLiteral("It does not know what to do.");
+		return false;
+	}
+#if PSRPT_HOST_DBUS
+	const QString method = action == coplay::kGcPowerSleep ? QStringLiteral("CanSuspend")
+		: action == coplay::kGcPowerRestart ? QStringLiteral("CanReboot") : QStringLiteral("CanPowerOff");
+	const QString can = LogindCan(method);
+	if(can == QLatin1String("yes") || can.isEmpty())
+		return true; // no answer: systemctl may still (Power() says if not)
+	if(can == QLatin1String("challenge"))
+		*why = QStringLiteral("This computer wants a password before a program may %1 it (polkit): another user may be logged in, or the system is set up so. Do it there.")
+			.arg(PowerWords(action));
+	else if(can == QLatin1String("na"))
+		*why = QStringLiteral("This computer cannot %1 (logind says it is not available here).").arg(PowerWords(action));
+	else
+		*why = QStringLiteral("This computer does not let a program %1 it (logind says no).").arg(PowerWords(action));
+	return false;
+#elif defined(_WIN32)
+	if(action == coplay::kGcPowerSleep && !IsPwrSuspendAllowed())
+	{
+		*why = QStringLiteral("This computer cannot go to sleep (Windows says sleep is not available here).");
+		return false;
+	}
+	return EnableShutdownPrivilege(why);
+#else
+	(void)why;
+	return true;
+#endif
+}
+
+bool HostSystem::PowerEndsSessionFirst(uint8_t action)
+{
+#if defined(__APPLE__)
+	// System Events restarts and shuts down, and macOS may first ask on its screen whether it may
+	return action == coplay::kGcPowerSleep;
+#else
+	(void)action;
+	return true;
+#endif
+}
+
+bool HostSystem::Power(uint8_t action, QString *why)
+{
+#if defined(__linux__)
+#if PSRPT_HOST_DBUS
+	// logind directly, not interactively: as the user who is logged in, which its rules let sleep,
+	// restart and shut down without a password (from a user service: the user's session counts)
+	const QString method = action == coplay::kGcPowerSleep ? QStringLiteral("Suspend")
+		: action == coplay::kGcPowerRestart ? QStringLiteral("Reboot") : QStringLiteral("PowerOff");
+	QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.login1"), QStringLiteral("/org/freedesktop/login1"),
+		QStringLiteral("org.freedesktop.login1.Manager"), method);
+	m << false;
+	const QDBusMessage reply = QDBusConnection::systemBus().call(m, QDBus::Block, 15000);
+	if(reply.type() != QDBusMessage::ErrorMessage)
+		return true;
+	*why = reply.errorMessage();
+#endif
+	// Without D-Bus, or when it said no: systemctl, which says why
+	QString said;
+	const QString verb = action == coplay::kGcPowerSleep ? QStringLiteral("suspend")
+		: action == coplay::kGcPowerRestart ? QStringLiteral("reboot") : QStringLiteral("poweroff");
+	if(Run(QStringLiteral("systemctl"), { verb }, &said, 15000))
+		return true;
+	*why = said.isEmpty() ? QStringLiteral("systemctl %1 did not work").arg(verb) : said;
+	return false;
+#elif defined(_WIN32)
+	if(!EnableShutdownPrivilege(why))
+		return false;
+	if(action == coplay::kGcPowerSleep)
+	{
+		// Sleep, not hibernation; wake-up events (the network's magic packet) stay allowed
+		if(SetSuspendState(FALSE, FALSE, FALSE))
+			return true;
+		*why = QStringLiteral("Windows did not go to sleep (error %1).").arg(GetLastError());
+		return false;
+	}
+	// As `shutdown /r /f` and `shutdown /s /f`: open programs are closed, nobody is there to answer them
+	const DWORD flags = (action == coplay::kGcPowerRestart ? SHUTDOWN_RESTART : SHUTDOWN_POWEROFF) | SHUTDOWN_FORCE_SELF | SHUTDOWN_FORCE_OTHERS;
+	const DWORD result = InitiateShutdownW(nullptr, nullptr, 0, flags,
+		SHTDN_REASON_MAJOR_OTHER | SHTDN_REASON_MINOR_OTHER | SHTDN_REASON_FLAG_PLANNED);
+	if(result == ERROR_SUCCESS)
+		return true;
+	*why = QStringLiteral("Windows did not %1 (error %2).").arg(PowerWords(action)).arg(result);
+	return false;
+#elif defined(__APPLE__)
+	QString said;
+	if(action == coplay::kGcPowerSleep)
+	{
+		if(Run(QStringLiteral("/usr/bin/pmset"), { QStringLiteral("sleepnow") }, &said, 10000))
+			return true;
+		*why = said.isEmpty() ? QStringLiteral("pmset sleepnow did not work") : said;
+		return false;
+	}
+	// Through System Events, as the Apple menu does: macOS asks once on its screen whether
+	// controltogether-host may (Privacy & Security, Automation)
+	const QString script = action == coplay::kGcPowerRestart ? QStringLiteral("tell application \"System Events\" to restart")
+		: QStringLiteral("tell application \"System Events\" to shut down");
+	if(Run(QStringLiteral("/usr/bin/osascript"), { QStringLiteral("-e"), script }, &said, 20000))
+		return true;
+	*why = said.contains(QLatin1String("-1743")) || said.contains(QLatin1String("did not finish"))
+		? QStringLiteral("macOS asks on the Mac's screen whether controltogether-host may control System Events: allow it there once "
+			"(System Settings, Privacy & Security, Automation), then ask again.")
+		: (said.isEmpty() ? QStringLiteral("System Events did not %1 the Mac.").arg(PowerWords(action)) : said);
+	return false;
+#else
+	(void)action;
+	*why = QStringLiteral("Not on this system.");
+	return false;
+#endif
+}
+
+/** Where Steam keeps its own files here (each holds steamapps/); the first that are there, each once. */
+static QStringList SteamRoots()
+{
+	QStringList candidates;
+	const QString home = QDir::homePath();
+#if defined(_WIN32)
+	QSettings steam(QStringLiteral("HKEY_CURRENT_USER\\Software\\Valve\\Steam"), QSettings::NativeFormat);
+	const QString path = steam.value(QStringLiteral("SteamPath")).toString();
+	if(!path.isEmpty())
+		candidates << path;
+	candidates << QStringLiteral("C:/Program Files (x86)/Steam") << QStringLiteral("C:/Program Files/Steam");
+#elif defined(__APPLE__)
+	candidates << home + QStringLiteral("/Library/Application Support/Steam");
+#else
+	candidates << home + QStringLiteral("/.steam/steam") << home + QStringLiteral("/.local/share/Steam")
+		<< home + QStringLiteral("/.steam/root") << home + QStringLiteral("/.var/app/com.valvesoftware.Steam/.local/share/Steam");
+#endif
+	QStringList roots, seen;
+	for(const QString &c : candidates)
+	{
+		const QFileInfo info(c + QStringLiteral("/steamapps"));
+		const QString canonical = info.canonicalFilePath();
+		if(canonical.isEmpty() || seen.contains(canonical))
+			continue;
+		seen << canonical;
+		roots << c;
+	}
+	return roots;
+}
+
+static QString ReadText(const QString &path)
+{
+	QFile f(path);
+	if(!f.open(QIODevice::ReadOnly) || f.size() > 4 * 1024 * 1024)
+		return QString();
+	return QString::fromUtf8(f.readAll());
+}
+
+std::vector<coplay::GcGame> HostSystem::SteamGames(QString *problem)
+{
+	std::vector<coplay::GcGame> games;
+	const QStringList roots = SteamRoots();
+	if(roots.isEmpty())
+	{
+		*problem = QStringLiteral("Steam is not installed on this computer (for this user).");
+		return games;
+	}
+	// Every library: Steam's own folder, and those libraryfolders.vdf names (other drives, a card)
+	QStringList libraries, seen;
+	for(const QString &root : roots)
+	{
+		QStringList found = { root };
+		for(const std::string &folder : coplay::SteamLibraryFolders(ReadText(root + QStringLiteral("/steamapps/libraryfolders.vdf")).toStdString()))
+			found << QString::fromStdString(folder);
+		for(const QString &library : found)
+		{
+			const QString canonical = QFileInfo(library + QStringLiteral("/steamapps")).canonicalFilePath();
+			if(canonical.isEmpty() || seen.contains(canonical))
+				continue;
+			seen << canonical;
+			libraries << canonical;
+		}
+	}
+	for(const QString &steamapps : libraries)
+	{
+		const QDir dir(steamapps);
+		for(const QString &name : dir.entryList({ QStringLiteral("appmanifest_*.acf") }, QDir::Files))
+		{
+			coplay::GcGame g;
+			if(coplay::SteamGameFromManifest(ReadText(dir.filePath(name)).toStdString(), g))
+				games.push_back(g);
+		}
+	}
+	coplay::SortSteamGames(games);
+	if(games.empty())
+		*problem = QStringLiteral("Steam has no games installed on this computer.");
+	return games;
+}
+
+bool HostSystem::OpenSteam(const QString &url, QString *why)
+{
+	if(!url.startsWith(QLatin1String("steam://")))
+	{
+		*why = QStringLiteral("Not an address for Steam.");
+		return false;
+	}
+#if defined(_WIN32)
+	const std::wstring address = url.toStdWString();
+	const HINSTANCE result = ShellExecuteW(nullptr, L"open", address.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+	if(reinterpret_cast<INT_PTR>(result) > 32)
+		return true;
+	*why = QStringLiteral("Steam did not take it (is Steam installed for this user?).");
+	return false;
+#elif defined(__APPLE__)
+	QString said;
+	if(Run(QStringLiteral("/usr/bin/open"), { url }, &said, 10000))
+		return true;
+	*why = said.isEmpty() ? QStringLiteral("Steam did not take it (is Steam installed?).") : said;
+	return false;
+#elif defined(__linux__)
+	// Steam's own command hands it to the Steam that runs (Game Mode's too), or starts Steam on
+	// the screen Steam runs on; the Flatpak's where that is the Steam there is
+	QString program = QStandardPaths::findExecutable(QStringLiteral("steam"));
+	QStringList args = { url };
+	if(program.isEmpty() && QFileInfo::exists(QDir::homePath() + QStringLiteral("/.var/app/com.valvesoftware.Steam")))
+	{
+		program = QStandardPaths::findExecutable(QStringLiteral("flatpak"));
+		args = { QStringLiteral("run"), QStringLiteral("com.valvesoftware.Steam"), url };
+	}
+	if(program.isEmpty())
+	{
+		*why = QStringLiteral("Steam is not installed on this computer (no steam command).");
+		return false;
+	}
+	QProcess process;
+	process.setProgram(program);
+	process.setArguments(args);
+	process.setProcessEnvironment(GameModeEnvironment());
+	process.setStandardOutputFile(QProcess::nullDevice());
+	process.setStandardErrorFile(QProcess::nullDevice());
+	if(process.startDetached())
+		return true;
+	*why = QStringLiteral("%1 did not start.").arg(program);
+	return false;
+#else
+	*why = QStringLiteral("Not on this system.");
+	return false;
 #endif
 }

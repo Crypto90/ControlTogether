@@ -938,6 +938,22 @@ void Controller::ChangePlayerIndex(const uint8_t player_index)
 #endif
 }
 
+void Controller::SetPlayerLights(uint8_t lights)
+{
+#ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER
+	if((!is_dualsense && !is_dualsense_edge) || !controller)
+		return;
+	DS5EffectsState_t state;
+	SDL_zero(state);
+	// Only the player lights (valid_flag1's 0x10), lit at once (0x20) rather than faded in
+	state.ucEnableBits2 |= 0x10;
+	state.ucPadLights = static_cast<Uint8>((lights & 0x1f) | 0x20);
+	SDL_GameControllerSendEffect(controller, &state, sizeof(state));
+#else
+	(void)lights;
+#endif
+}
+
 void Controller::SetTriggerEffects(uint8_t type_left, const uint8_t *data_left, uint8_t type_right, const uint8_t *data_right)
 {
 #ifdef CHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER

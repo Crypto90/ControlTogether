@@ -10,6 +10,8 @@
 #include <coplay/desktop.h>
 #include <coplay/friends_crypto.h>
 #include <coplay/gamecomputer.h>
+#include <coplay/gamecomputer_pads.h>
+#include <coplay/gamecomputer_steam.h>
 #include <coplay/host.h>
 #include <coplay/invite.h>
 #include <coplay/media.h>
@@ -10635,6 +10637,12 @@ struct GcRig
 	std::vector<GameComputerTarget> targets;
 	/** The bit rates the app asked for (kGcFeatureRate), as the encoder would take them. */
 	std::vector<uint32_t> rates;
+	/** What it says it can do in its status (GcStatus::features). */
+	std::atomic<uint32_t> features{0};
+	std::vector<std::vector<uint8_t>> kinds;
+	struct Asked { uint32_t request; uint8_t what; uint32_t appid; };
+	std::vector<Asked> power;
+	std::vector<Asked> launches;
 
 	explicit GcRig(double loss = 0.0)
 	{
@@ -10706,6 +10714,7 @@ struct GcRig
 				s.game = "Celeste";
 				s.pads = 4;
 				s.encoder = "h264_test";
+				s.features = features;
 				AudioHeader a;
 				a.valid = true;
 				a.channels = 2;
@@ -10720,6 +10729,18 @@ struct GcRig
 			pads.push_back(p);
 		};
 		config.on_keyframe_request = [this]() { keyframes++; };
+		config.on_pad_kinds = [this](const std::vector<uint8_t> &k) {
+			std::lock_guard<std::mutex> lock(mutex);
+			kinds.push_back(k);
+		};
+		config.on_power = [this](uint32_t request, uint8_t action) {
+			std::lock_guard<std::mutex> lock(mutex);
+			power.push_back({ request, action, 0 });
+		};
+		config.on_launch = [this](uint32_t request, uint8_t op, uint32_t appid) {
+			std::lock_guard<std::mutex> lock(mutex);
+			launches.push_back({ request, op, appid });
+		};
 		config.on_mode_switch = [this](uint8_t mode) {
 			std::lock_guard<std::mutex> lock(mutex);
 			mode_switches.push_back(mode);
@@ -12405,6 +12426,642 @@ TEST(gc_session_rate_moves_the_encoder_within_bounds)
 	}
 	client.Stop();
 	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 2000));
+}
+
+// ---------------------------------------------------------------- game computer: PlayStation controllers, power, launch
+
+/** A paired app connected to a rig, with what each side says it can do. */
+struct GcSession
+{
+	GcRig rig;
+	std::unique_ptr<GameComputerClient> client;
+	std::mutex m;
+	std::vector<std::pair<uint8_t, GcPadFeedback>> feedback;
+	struct Answer { uint8_t what; bool ok; std::string text; };
+	std::vector<Answer> power, launch;
+	std::vector<std::vector<GcGame>> games;
+	std::vector<std::string> games_problem;
+	std::atomic<int> bye{-1};
+	std::string bye_text;
+
+	GcSession(uint32_t gc_features, uint32_t app_features)
+	{
+		rig.accept_after_ms = 0;
+		rig.features = gc_features;
+		// It says gc_features and nothing else: the link's own (Resume, Parity, Rate, Stats) only if asked
+		rig.config.features = gc_features;
+		rig.Restart();
+		const GameComputerId app = RandomGameComputerId();
+		GcPairOutcome paired = rig.Pair(app);
+		CHECK(paired.result == GcPairResult::Paired);
+		GameComputerClientConfig c;
+		c.address = rig.Where();
+		c.app_id = app;
+		c.pair_key = paired.key;
+		c.hello.features = app_features;
+		client.reset(new GameComputerClient(c));
+		std::string error;
+		CHECK(client->Connect(&error));
+		GameComputerClientCallbacks cb;
+		cb.on_pad_feedback = [this](uint8_t pad, const GcPadFeedback &f) {
+			std::lock_guard<std::mutex> lock(m);
+			feedback.emplace_back(pad, f);
+		};
+		cb.on_power = [this](uint8_t action, bool doing, const std::string &text) {
+			std::lock_guard<std::mutex> lock(m);
+			power.push_back({ action, doing, text });
+		};
+		cb.on_launch = [this](uint8_t op, bool ok, const std::string &text) {
+			std::lock_guard<std::mutex> lock(m);
+			launch.push_back({ op, ok, text });
+		};
+		cb.on_games = [this](const std::vector<GcGame> &g, const std::string &problem) {
+			std::lock_guard<std::mutex> lock(m);
+			games.push_back(g);
+			games_problem.push_back(problem);
+		};
+		cb.on_end = [this](GcEnd end, GcByeReason why, const std::string &text) {
+			std::lock_guard<std::mutex> lock(m);
+			bye_text = text;
+			bye = end == GcEnd::Bye ? static_cast<int>(why) : 100;
+		};
+		client->Start(cb);
+	}
+
+	~GcSession()
+	{
+		client->Stop();
+		rig.server->Stop();
+	}
+};
+
+TEST(gc_pad_feedback_round_trip)
+{
+	GcPadFeedback f;
+	f.kind = kGcPadDualSense;
+	f.set = kGcFeedbackLightBar | kGcFeedbackPlayerLights | kGcFeedbackTriggers;
+	f.light_bar = { 255, 16, 0 };
+	f.player_lights = 0x0a;
+	f.trigger_left_mode = 0x21;
+	f.trigger_left = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
+	f.trigger_right_mode = 0x26;
+	f.trigger_right[9] = 0xee;
+	std::vector<uint8_t> buf;
+	ByteWriter w(buf);
+	WriteGcPadFeedback(w, 3, f);
+	{
+		ByteReader r(buf.data(), buf.size());
+		uint8_t pad = 0;
+		GcPadFeedback back;
+		CHECK(ReadGcPadFeedback(r, pad, back));
+		CHECK(pad == 3 && back == f);
+	}
+	// Cut short: nothing
+	{
+		ByteReader r(buf.data(), buf.size() - 1);
+		uint8_t pad = 0;
+		GcPadFeedback back;
+		CHECK(!ReadGcPadFeedback(r, pad, back));
+	}
+	// A kind of a later version reads as the Xbox controller; a fifth player is none
+	buf[1] = 9;
+	{
+		ByteReader r(buf.data(), buf.size());
+		uint8_t pad = 0;
+		GcPadFeedback back;
+		CHECK(ReadGcPadFeedback(r, pad, back) && back.kind == kGcPadXbox360);
+	}
+	buf[0] = 4;
+	{
+		ByteReader r(buf.data(), buf.size());
+		uint8_t pad = 0;
+		GcPadFeedback back;
+		CHECK(!ReadGcPadFeedback(r, pad, back));
+	}
+}
+
+TEST(gc_session_pad_kinds_motion_and_touch_reach_the_game_computer)
+{
+	const uint32_t pads = kGcFeaturePadPlayStation | kGcFeaturePadMotion | kGcFeaturePadFeedback;
+	GcSession s(pads, pads);
+	std::vector<PadState> states(3);
+	states[0].buttons = kButtonTouchpad;
+	states[0].gyro[0] = 1.5f;
+	states[0].accel[2] = -0.25f;
+	states[0].touches[0] = { 1919, 1079, 5 };
+	states[1].buttons = kButtonCross;
+	states[2].touches[1] = { 10, 20, 7 };
+	s.client->SetPads(states, { kGcPadDualSense, kGcPadXbox360, kGcPadDualShock4 });
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		return !s.rig.pads.empty() && !s.rig.kinds.empty();
+	}, 2000));
+	{
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		CHECK(s.rig.kinds.size() == 1);
+		CHECK(s.rig.kinds[0] == (std::vector<uint8_t>{ kGcPadDualSense, kGcPadXbox360, kGcPadDualShock4 }));
+		const auto &got = s.rig.pads.back();
+		CHECK(got.size() == 3);
+		CHECK(got[0].buttons == kButtonTouchpad && got[0].gyro[0] == 1.5f && got[0].accel[2] == -0.25f);
+		CHECK(got[0].touches[0].x == 1919 && got[0].touches[0].y == 1079 && got[0].touches[0].id == 5);
+		CHECK(got[2].touches[1].id == 7 && got[2].touches[1].y == 20);
+	}
+	// The same kinds again, other buttons: no second word about the kinds
+	states[1].buttons = kButtonCircle;
+	s.client->SetPads(states, { kGcPadDualSense, kGcPadXbox360, kGcPadDualShock4 });
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		return s.rig.pads.back().size() == 3 && s.rig.pads.back()[1].buttons == kButtonCircle;
+	}, 2000));
+	// A fourth player comes, saying nothing of its kind: an Xbox controller
+	states.resize(4);
+	s.client->SetPads(states, { kGcPadDualSense, kGcPadXbox360, kGcPadDualShock4 });
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		return s.rig.kinds.size() >= 2;
+	}, 2000));
+	{
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		CHECK(s.rig.kinds.size() == 2);
+		CHECK(s.rig.kinds[1] == (std::vector<uint8_t>{ kGcPadDualSense, kGcPadXbox360, kGcPadDualShock4, kGcPadXbox360 }));
+	}
+
+	// What the game sets on player 1's DualSense comes back, at once and every second
+	GcPadFeedback f;
+	f.kind = kGcPadDualSense;
+	f.set = kGcFeedbackLightBar | kGcFeedbackTriggers;
+	f.light_bar = { 0, 0, 255 };
+	f.trigger_right_mode = 0x21;
+	f.trigger_right[0] = 0x7f;
+	s.rig.server->SetPadFeedback(0, f);
+	GcPadFeedback ds4;
+	ds4.kind = kGcPadDualShock4;
+	s.rig.server->SetPadFeedback(2, ds4);
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(s.m);
+		size_t first = 0;
+		for(const auto &e : s.feedback)
+			first += e.first == 0 ? 1 : 0;
+		return first >= 3;
+	}, 4000));
+	{
+		std::lock_guard<std::mutex> lock(s.m);
+		bool seen0 = false, seen2 = false, other = false;
+		for(const auto &e : s.feedback)
+		{
+			if(e.first == 0)
+				seen0 = seen0 || e.second == f;
+			else if(e.first == 2)
+				seen2 = seen2 || e.second.kind == kGcPadDualShock4;
+			else
+				other = true;
+		}
+		CHECK(seen0 && seen2 && !other);
+	}
+	// Unplugged: told no more
+	s.rig.server->ClearPadFeedback(0);
+	s.rig.server->ClearPadFeedback(2);
+	SleepMs(100);
+	size_t before;
+	{
+		std::lock_guard<std::mutex> lock(s.m);
+		before = s.feedback.size();
+	}
+	SleepMs(1300);
+	std::lock_guard<std::mutex> lock(s.m);
+	CHECK(s.feedback.size() == before);
+}
+
+TEST(gc_session_an_older_app_gets_no_pad_feedback_and_says_no_kinds)
+{
+	// A game computer of 0.9.10, an app before it (no features in its Hello)
+	const uint32_t pads = kGcFeaturePadPlayStation | kGcFeaturePadMotion | kGcFeaturePadFeedback;
+	GcSession s(pads, 0);
+	std::vector<PadState> states(2);
+	states[1].buttons = kButtonSquare;
+	// Even said, the kinds of an app that did not say it can are not taken
+	s.client->SetPads(states, { kGcPadDualSense, kGcPadDualSense });
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		return !s.rig.pads.empty() && s.rig.pads.back().size() == 2 && s.rig.pads.back()[1].buttons == kButtonSquare;
+	}, 2000));
+	GcPadFeedback f;
+	f.kind = kGcPadDualSense;
+	f.set = kGcFeedbackLightBar;
+	s.rig.server->SetPadFeedback(0, f);
+	SleepMs(1300);
+	{
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		CHECK(s.rig.kinds.empty());
+	}
+	std::lock_guard<std::mutex> lock(s.m);
+	CHECK(s.feedback.empty());
+}
+
+TEST(gc_session_an_older_game_computer_gets_no_kinds_power_or_launch)
+{
+	// An app of 0.9.10, a game computer before it (no features in its status)
+	GcSession s(0, kGcFeaturePadPlayStation | kGcFeaturePower | kGcFeatureLaunch);
+	CHECK(s.client->Features() == 0);
+	std::vector<PadState> states(1);
+	states[0].buttons = kButtonTriangle;
+	s.client->SetPads(states, { kGcPadDualSense });
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		return !s.rig.pads.empty() && s.rig.pads.back()[0].buttons == kButtonTriangle;
+	}, 2000));
+	CHECK(!s.client->Power(kGcPowerSleep));
+	CHECK(!s.client->ListGames());
+	CHECK(!s.client->Launch(kGcLaunchBigPicture));
+	SleepMs(200);
+	std::lock_guard<std::mutex> lock(s.rig.mutex);
+	CHECK(s.rig.kinds.empty() && s.rig.power.empty() && s.rig.launches.empty());
+}
+
+TEST(gc_session_power_from_the_app_that_can_once_per_ask)
+{
+	GcSession s(kGcFeaturePower, kGcFeaturePower);
+	CHECK(s.client->Features() == kGcFeaturePower);
+	CHECK(!s.client->Power(0));
+	CHECK(!s.client->Power(9));
+	CHECK(s.client->Power(kGcPowerSleep));
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		return !s.rig.power.empty();
+	}, 2000));
+	SleepMs(150);
+	uint32_t request;
+	{
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		// Sent three times, asked once
+		CHECK(s.rig.power.size() == 1 && s.rig.power[0].what == kGcPowerSleep);
+		request = s.rig.power[0].request;
+	}
+	s.rig.server->AnswerPower(request, kGcPowerSleep, false, "Another user is logged in.");
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(s.m);
+		return !s.power.empty();
+	}, 2000));
+	{
+		std::lock_guard<std::mutex> lock(s.m);
+		CHECK(s.power[0].what == kGcPowerSleep && !s.power[0].ok && s.power[0].text == "Another user is logged in.");
+	}
+	// A second ask is a new one
+	CHECK(s.client->Power(kGcPowerShutDown));
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		return s.rig.power.size() >= 2;
+	}, 2000));
+	{
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		CHECK(s.rig.power.size() == 2 && s.rig.power[1].what == kGcPowerShutDown && s.rig.power[1].request != request);
+	}
+	// It does it
+	{
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		request = s.rig.power[1].request;
+	}
+	s.rig.server->AnswerPower(request, kGcPowerShutDown, true, std::string());
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(s.m);
+		return s.power.size() >= 2;
+	}, 2000));
+	std::lock_guard<std::mutex> lock(s.m);
+	CHECK(s.power.size() >= 2 && s.power[1].ok && s.power[1].what == kGcPowerShutDown);
+}
+
+TEST(gc_session_power_is_not_taken_from_an_app_that_did_not_say_it_can)
+{
+	// The game computer can; the app's Hello did not say Power: whatever it sends is not done
+	GcSession s(kGcFeaturePower | kGcFeatureLaunch, 0);
+	CHECK(s.client->Power(kGcPowerRestart));
+	CHECK(s.client->Launch(kGcLaunchBigPicture));
+	SleepMs(400);
+	std::lock_guard<std::mutex> lock(s.rig.mutex);
+	CHECK(s.rig.power.empty() && s.rig.launches.empty());
+}
+
+TEST(gc_session_power_ends_with_its_own_reason)
+{
+	// Doing what the app asked, the game computer ends the session with the reason of its own
+	GcSession s(kGcFeaturePower, kGcFeaturePower);
+	s.rig.server->EndSession(GcByeReason::Power, "It goes to sleep now.");
+	CHECK(WaitFor([&]() { return s.bye.load() >= 0; }, 2000));
+	CHECK(s.bye.load() == static_cast<int>(GcByeReason::Power));
+	std::lock_guard<std::mutex> lock(s.m);
+	CHECK(s.bye_text == "It goes to sleep now.");
+}
+
+TEST(gc_session_lists_steam_games_in_pieces_and_starts_one)
+{
+	GcSession s(kGcFeatureLaunch, kGcFeatureLaunch);
+	CHECK(s.client->ListGames());
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		return !s.rig.launches.empty();
+	}, 2000));
+	SleepMs(100);
+	uint32_t request;
+	{
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		CHECK(s.rig.launches.size() == 1 && s.rig.launches[0].what == kGcLaunchList);
+		request = s.rig.launches[0].request;
+	}
+	// More than one datagram holds, with long names and short
+	std::vector<GcGame> games;
+	for(uint32_t i = 0; i < 300; i++)
+		games.push_back({ 1000 + i, std::string(i % 7 == 0 ? 110 : 12, static_cast<char>('a' + i % 26)) + std::to_string(i) });
+	s.rig.server->SendGames(request, games, std::string());
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(s.m);
+		return !s.games.empty();
+	}, 3000));
+	{
+		std::lock_guard<std::mutex> lock(s.m);
+		CHECK(s.games.size() == 1 && s.games_problem[0].empty());
+		bool same = s.games[0].size() == games.size();
+		for(size_t i = 0; same && i < games.size(); i++)
+			same = s.games[0][i].appid == games[i].appid && s.games[0][i].name == games[i].name;
+		CHECK(same);
+	}
+	// No Steam there: an empty list and why
+	CHECK(s.client->ListGames());
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		return s.rig.launches.size() >= 2;
+	}, 2000));
+	SleepMs(100);
+	{
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		request = s.rig.launches.back().request;
+	}
+	s.rig.server->SendGames(request, {}, "Steam is not installed here.");
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(s.m);
+		return s.games.size() >= 2;
+	}, 3000));
+	{
+		std::lock_guard<std::mutex> lock(s.m);
+		CHECK(s.games[1].empty() && s.games_problem[1] == "Steam is not installed here.");
+	}
+	// A game by its id, Big Picture; a game without an id is not asked
+	CHECK(!s.client->Launch(kGcLaunchGame, 0));
+	CHECK(!s.client->Launch(kGcLaunchList));
+	CHECK(s.client->Launch(kGcLaunchGame, 1145360));
+	CHECK(s.client->Launch(kGcLaunchBigPicture));
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		return s.rig.launches.size() >= 4;
+	}, 2000));
+	SleepMs(150);
+	{
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		CHECK(s.rig.launches.size() == 4);
+		CHECK(s.rig.launches[2].what == kGcLaunchGame && s.rig.launches[2].appid == 1145360);
+		CHECK(s.rig.launches[3].what == kGcLaunchBigPicture && s.rig.launches[3].appid == 0);
+		request = s.rig.launches[2].request;
+	}
+	s.rig.server->AnswerLaunch(request, kGcLaunchGame, true, "Hades starts.");
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(s.m);
+		return !s.launch.empty();
+	}, 2000));
+	std::lock_guard<std::mutex> lock(s.m);
+	CHECK(s.launch[0].what == kGcLaunchGame && s.launch[0].ok && s.launch[0].text == "Hades starts.");
+}
+
+TEST(gc_session_a_list_that_never_comes_is_given_up)
+{
+	GcSession s(kGcFeatureLaunch, kGcFeatureLaunch);
+	CHECK(s.client->ListGames());
+	// Asked again twice, then the app is told
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(s.m);
+		return !s.games.empty();
+	}, 7000));
+	{
+		std::lock_guard<std::mutex> lock(s.rig.mutex);
+		CHECK(s.rig.launches.size() == 3);
+	}
+	std::lock_guard<std::mutex> lock(s.m);
+	CHECK(s.games[0].empty() && !s.games_problem[0].empty());
+}
+
+// ---------------------------------------------------------------- the controllers' reports
+
+TEST(gc_dualsense_input_report)
+{
+	PadState p;
+	p.buttons = kButtonCross | kButtonTriangle | kButtonDpadUp | kButtonDpadRight | kButtonL1 | kButtonShare | kButtonR3
+		| kButtonPs | kButtonTouchpad;
+	p.left_x = -32768;
+	p.left_y = 32767;
+	p.right_x = 0;
+	p.right_y = -32768;
+	p.l2 = 0;
+	p.r2 = 200;
+	// 90°/s about x, 1 g down z
+	p.gyro[0] = 3.14159265f / 2;
+	p.accel[0] = 0;
+	p.accel[1] = 0;
+	p.accel[2] = -1.0f;
+	p.touches[0] = { 1919, 1079, 3 };
+	p.touches[1] = { 0, 0, -1 };
+	std::array<uint8_t, kDualSenseInputReportSize> r{};
+	BuildDualSenseInputReport(p, 42, 0x01020304, r);
+	CHECK(r[0] == 0x01);
+	CHECK(r[1] == 0 && r[2] == 255 && r[3] == 128 && r[4] == 0);
+	CHECK(r[5] == 0 && r[6] == 200 && r[7] == 42);
+	// Up and right: north-east (1); cross and triangle
+	CHECK(r[8] == (1 | 0x20 | 0x80));
+	// L1, R2's own button (it moved), Create, R3
+	CHECK(r[9] == (0x01 | 0x08 | 0x10 | 0x80));
+	// PS and the touchpad's click, each its own
+	CHECK(r[10] == (0x01 | 0x02));
+	auto le16 = [&](size_t at) { return static_cast<int16_t>(r[at] | (r[at + 1] << 8)); };
+	CHECK(le16(16) == 1440 && le16(18) == 0 && le16(20) == 0);
+	CHECK(le16(22) == 0 && le16(24) == 0 && le16(26) == -8192);
+	CHECK(r[28] == 0x04 && r[29] == 0x03 && r[30] == 0x02 && r[31] == 0x01);
+	// A touch at the far corner: id 3, x 1919, y 1079
+	CHECK(r[33] == 3);
+	CHECK((r[34] | ((r[35] & 0x0f) << 8)) == 1919);
+	CHECK(((r[35] >> 4) | (r[36] << 4)) == 1079);
+	// The second finger is up
+	CHECK(r[37] & 0x80);
+	// Nothing pressed: the hat says so
+	BuildDualSenseInputReport(PadState(), 0, 0, r);
+	CHECK(r[8] == 8 && r[9] == 0 && r[10] == 0 && le16(24) == 8192);
+	CHECK(PadGyroRaw(1000.0f) == 32767 && PadGyroRaw(-1000.0f) == -32768 && PadGyroRaw(NAN) == 0);
+}
+
+TEST(gc_dualsense_feature_reports_answer_what_the_driver_asks)
+{
+	const std::array<uint8_t, 6> mac = { 0x02, 0x11, 0x22, 0x33, 0x44, 0x55 };
+	std::vector<uint8_t> f;
+	CHECK(DualSenseFeatureReport(0x05, mac, f) && f.size() == 41 && f[0] == 0x05);
+	auto le16 = [&](size_t at) { return static_cast<int16_t>(f[at] | (f[at + 1] << 8)); };
+	// No bias; gyro: (speed+ + speed-) × 1024 / (plus - minus) = 64, as SDL and hid-playstation reckon
+	CHECK(le16(1) == 0 && le16(3) == 0 && le16(5) == 0);
+	CHECK((le16(19) + le16(21)) * 1024 / (le16(7) - le16(9)) == 64);
+	CHECK(le16(11) - le16(13) == le16(7) - le16(9) && le16(15) - le16(17) == le16(7) - le16(9));
+	// Accelerometer: ±1 g at ±8192, bias (plus - range/2) 0
+	CHECK(le16(23) == 8192 && le16(25) == -8192 && le16(31) - le16(33) == 16384);
+	CHECK(DualSenseFeatureReport(0x09, mac, f) && f.size() == 20 && f[0] == 0x09);
+	// The address last byte first, as hid-playstation reads it
+	CHECK(f[1] == 0x55 && f[6] == 0x02);
+	CHECK(DualSenseFeatureReport(0x20, mac, f) && f.size() == 64 && f[0] == 0x20);
+	CHECK(!DualSenseFeatureReport(0x22, mac, f));
+	// The descriptor declares the reports with those sizes: input 1 of 63 bytes, feature 5 of 40
+	const std::vector<uint8_t> &d = DualSenseReportDescriptor();
+	CHECK(d.size() > 200 && d.front() == 0x05 && d.back() == 0xC0);
+	const uint8_t feature5[] = { 0x85, 0x05, 0x09, 0x33, 0x95, 0x28, 0xB1, 0x02 };
+	CHECK(std::search(d.begin(), d.end(), feature5, feature5 + sizeof(feature5)) != d.end());
+}
+
+TEST(gc_dualsense_output_report_sets_what_its_flags_say)
+{
+	// As hid-playstation sends it (USB, 63 bytes): motors, the right trigger, light bar, player lights
+	std::vector<uint8_t> out(63, 0);
+	out[0] = 0x02;
+	uint8_t *c = &out[1];
+	c[0] = 0x01 | 0x04;
+	c[1] = 0x04 | 0x10;
+	c[2] = 30;  // right (weak) motor
+	c[3] = 200; // left (strong) motor
+	c[10] = 0x26;
+	for(int i = 0; i < 10; i++)
+		c[11 + i] = static_cast<uint8_t>(i + 1);
+	c[21] = 0x21; // the left trigger's bytes, but its flag is not set
+	c[43] = 0x20 | 0x0a;
+	c[44] = 255;
+	c[45] = 128;
+	c[46] = 0;
+	DualSenseOutput o;
+	CHECK(ParseDualSenseOutputReport(out.data(), out.size(), o));
+	CHECK(o.rumble && o.rumble_left == 200 && o.rumble_right == 30);
+	CHECK(o.right_trigger && !o.left_trigger);
+	CHECK(o.feedback.set == (kGcFeedbackTriggers | kGcFeedbackLightBar | kGcFeedbackPlayerLights));
+	CHECK(o.feedback.trigger_right_mode == 0x26 && o.feedback.trigger_right[9] == 10);
+	CHECK(o.feedback.light_bar == (std::array<uint8_t, 3>{ 255, 128, 0 }));
+	CHECK(o.feedback.player_lights == 0x0a);
+	// What it did not set stays as it was
+	GcPadFeedback kept;
+	kept.kind = kGcPadDualSense;
+	kept.trigger_left_mode = 0x02;
+	kept.trigger_left[0] = 99;
+	ApplyDualSenseOutput(o, kept);
+	CHECK(kept.trigger_left_mode == 0x02 && kept.trigger_left[0] == 99);
+	CHECK(kept.trigger_right_mode == 0x26 && kept.light_bar[0] == 255 && kept.player_lights == 0x0a);
+	CHECK(kept.set == (kGcFeedbackTriggers | kGcFeedbackLightBar | kGcFeedbackPlayerLights));
+	// Only the motors, the newer firmware's way (valid_flag2)
+	std::vector<uint8_t> motors(63, 0);
+	motors[0] = 0x02;
+	motors[1 + 38] = 0x04;
+	motors[1 + 3] = 77;
+	CHECK(ParseDualSenseOutputReport(motors.data(), motors.size(), o));
+	CHECK(o.rumble && o.rumble_left == 77 && o.feedback.set == 0);
+	// Bluetooth's (0x31, its tag first) reads the same; others, or too short, are not read
+	std::vector<uint8_t> bt(78, 0);
+	bt[0] = 0x31;
+	bt[2 + 1] = 0x04;
+	bt[2 + 46] = 9;
+	CHECK(ParseDualSenseOutputReport(bt.data(), bt.size(), o) && o.feedback.light_bar[2] == 9);
+	CHECK(!ParseDualSenseOutputReport(out.data(), 20, o));
+	out[0] = 0x05;
+	CHECK(!ParseDualSenseOutputReport(out.data(), out.size(), o));
+	CHECK(DualSensePlayerLights(1) == 0x04 && DualSensePlayerLights(2) == 0x0a && DualSensePlayerLights(4) == 0x1b);
+	CHECK(DualSensePlayerLights(0) == 0 && DualSensePlayerLights(6) == 0);
+}
+
+TEST(gc_dualshock4_report)
+{
+	PadState p;
+	p.buttons = kButtonSquare | kButtonOptions | kButtonL3 | kButtonDpadDown | kButtonDpadLeft | kButtonTouchpad;
+	p.l2 = 255;
+	p.left_y = -32768;
+	p.gyro[1] = -3.14159265f / 2;
+	p.touches[0] = { 960, 1079, 2 };
+	std::array<uint8_t, kDualShock4ReportSize> r{};
+	BuildDualShock4Report(p, 0x1234, 9, r);
+	CHECK(r[0] == 128 && r[1] == 0);
+	const uint16_t buttons = static_cast<uint16_t>(r[4] | (r[5] << 8));
+	// South-west (5), square, L2's own button, Options, L3
+	CHECK((buttons & 0x0f) == 5);
+	CHECK(buttons == (5 | (1u << 4) | (1u << 10) | (1u << 13) | (1u << 14)));
+	CHECK(r[6] == 0x02 && r[7] == 255 && r[8] == 0);
+	CHECK(r[9] == 0x34 && r[10] == 0x12);
+	auto le16 = [&](size_t at) { return static_cast<int16_t>(r[at] | (r[at + 1] << 8)); };
+	CHECK(le16(14) == -1440 && le16(20) == 8192);
+	CHECK(r[29] == 0x1b && r[32] == 1 && r[33] == 9);
+	// The touchpad is lower: y 1079 is its 942
+	CHECK(r[34] == 2);
+	CHECK((r[35] | ((r[36] & 0x0f) << 8)) == 960);
+	CHECK(((r[36] >> 4) | (r[37] << 4)) == 942);
+	CHECK(r[38] & 0x80);
+}
+
+// ---------------------------------------------------------------- Steam's games
+
+TEST(gc_steam_library_folders_both_forms)
+{
+	const std::string newer = R"("libraryfolders"
+{
+	"0"
+	{
+		"path"		"/home/deck/.local/share/Steam"
+		"label"		""
+		"apps"
+		{
+			"228980"		"123"
+			"1145360"		"456"
+		}
+	}
+	// a card
+	"1"
+	{
+		"path"		"/run/media/mmcblk0p1"
+	}
+})";
+	auto folders = SteamLibraryFolders(newer);
+	CHECK(folders == (std::vector<std::string>{ "/home/deck/.local/share/Steam", "/run/media/mmcblk0p1" }));
+	const std::string older = R"("LibraryFolders"
+{
+	"TimeNextStatsReport"		"1600000000"
+	"ContentStatsID"		"-123"
+	"1"		"D:\\SteamLibrary"
+	"2"		"E:\\Games \"Steam\""
+})";
+	folders = SteamLibraryFolders(older);
+	CHECK(folders == (std::vector<std::string>{ "D:\\SteamLibrary", "E:\\Games \"Steam\"" }));
+	CHECK(SteamLibraryFolders("\"libraryfolders\" { \"0\" { \"path\" ").empty());
+	VdfNode root;
+	CHECK(!ParseVdf("\"a\" { \"b\" \"c\" ", root));
+	CHECK(ParseVdf("\"a\" { \"B\" \"c\" }", root) && root.Find("A") && root.Find("A")->Get("b") == "c");
+}
+
+TEST(gc_steam_installed_games_without_steams_own_tools)
+{
+	auto manifest = [](const std::string &appid, const std::string &name, const std::string &flags) {
+		return "\"AppState\"\n{\n\t\"appid\"\t\t\"" + appid + "\"\n\t\"Universe\"\t\t\"1\"\n\t\"name\"\t\t\"" + name
+			+ "\"\n\t\"StateFlags\"\t\t\"" + flags + "\"\n}\n";
+	};
+	GcGame g;
+	CHECK(SteamGameFromManifest(manifest("1145360", "Hades", "4"), g) && g.appid == 1145360 && g.name == "Hades");
+	// Being updated still counts; being downloaded first does not
+	CHECK(SteamGameFromManifest(manifest("367520", "Hollow Knight", "1030"), g));
+	CHECK(!SteamGameFromManifest(manifest("570", "Dota 2", "1026"), g));
+	CHECK(!SteamGameFromManifest(manifest("1493710", "Proton Experimental", "4"), g));
+	CHECK(!SteamGameFromManifest(manifest("2805730", "Proton 9.0", "4"), g));
+	CHECK(!SteamGameFromManifest(manifest("1628350", "Steam Linux Runtime 3.0 (sniper)", "4"), g));
+	CHECK(!SteamGameFromManifest(manifest("228980", "Steamworks Common Redistributables", "4"), g));
+	CHECK(!SteamGameFromManifest(manifest("abc", "Broken", "4"), g));
+	CHECK(!SteamGameFromManifest("\"AppState\" { \"appid\" \"10\" ", g));
+	// A game whose name only begins like Proton's is a game
+	CHECK(SteamGameFromManifest(manifest("4242", "Protonopia", "4"), g));
+	std::vector<GcGame> games = { { 3, "celeste" }, { 1, "Hades" }, { 2, "Balatro" }, { 1, "Hades" }, { 4, "Celeste 64" } };
+	SortSteamGames(games);
+	CHECK(games.size() == 4);
+	CHECK(games[0].name == "Balatro" && games[1].name == "celeste" && games[2].name == "Celeste 64" && games[3].name == "Hades");
 }
 
 // ---------------------------------------------------------------- pictures: original and smaller

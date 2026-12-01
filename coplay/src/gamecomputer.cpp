@@ -662,6 +662,37 @@ bool ReadGcStatus(ByteReader &r, GcStatus &s)
 	return r.ok();
 }
 
+void WriteGcPadFeedback(ByteWriter &w, uint8_t pad, const GcPadFeedback &f)
+{
+	w.U8(pad);
+	w.U8(f.kind);
+	w.U8(f.set);
+	w.Bytes(f.light_bar.data(), f.light_bar.size());
+	w.U8(f.player_lights);
+	w.U8(f.trigger_left_mode);
+	w.Bytes(f.trigger_left.data(), f.trigger_left.size());
+	w.U8(f.trigger_right_mode);
+	w.Bytes(f.trigger_right.data(), f.trigger_right.size());
+}
+
+bool ReadGcPadFeedback(ByteReader &r, uint8_t &pad, GcPadFeedback &f)
+{
+	f = GcPadFeedback();
+	pad = r.U8();
+	f.kind = r.U8();
+	f.set = r.U8();
+	r.Bytes(f.light_bar.data(), f.light_bar.size());
+	f.player_lights = r.U8();
+	f.trigger_left_mode = r.U8();
+	r.Bytes(f.trigger_left.data(), f.trigger_left.size());
+	f.trigger_right_mode = r.U8();
+	r.Bytes(f.trigger_right.data(), f.trigger_right.size());
+	// A kind this app does not know yet counts as the Xbox controller it can always handle
+	if(f.kind > kGcPadDualShock4)
+		f.kind = kGcPadXbox360;
+	return r.ok() && pad < kGameComputerMaxPads;
+}
+
 void WriteGcWelcome(ByteWriter &w, const GcWelcome &p)
 {
 	w.U8(kGameComputerVersion);

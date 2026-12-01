@@ -527,6 +527,7 @@ void QmlBackend::startGameComputer(const QString &id)
 		info.gc_wake = s.value(QStringLiteral("wake")).toStringList();
 	// Control the game computer: on again where it was on the last time
 	info.gc_desktop = s.value(QStringLiteral("desktop")).toBool();
+	info.gc_can_wake = !s.value(QStringLiteral("wake")).toStringList().isEmpty();
 	// What it shares: a window or a screen of it chosen in the app, else its whole screen
 	info.pc_target = s.value(QStringLiteral("target")).toMap();
 	if(info.pc_target.value(QStringLiteral("kind")).toString().isEmpty())

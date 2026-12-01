@@ -367,7 +367,8 @@ if(APPLE)
 	# Staying awake while an app plays
 	target_link_libraries(psrpt-host "-framework IOKit" "-framework CoreFoundation")
 elseif(WIN32)
-	target_link_libraries(psrpt-host advapi32 user32)
+	# powrprof: sleep when a paired app asks (SetSuspendState); shell32: Steam's addresses
+	target_link_libraries(psrpt-host advapi32 user32 powrprof shell32)
 endif()
 install(TARGETS psrpt-host RUNTIME DESTINATION bin)
 

@@ -102,6 +102,15 @@ FocusScope {
             gcModeQuestion.chosen = false;
             gcModeQuestion.close();
         }
+        if (gcPowerQuestion.opened) {
+            gcPowerQuestion.chosen = false;
+            gcPowerQuestion.close();
+        }
+        if (gcGamesBox.opened) {
+            gcGamesBox.chosen = -1;
+            gcGamesBox.close();
+        }
+        gcMenu.close();
         panel.closeMenus();
         controllerMenu.close();
         overlaysMenu.close();
@@ -723,6 +732,32 @@ FocusScope {
         }
     }
 
+    // The game computer's Sleep, Restart and Shut down, asked as the mode is; the session ends with them
+    GameComputerPowerDialog {
+        id: gcPowerQuestion
+        onClosed: {
+            if (!chosen)
+                return;
+            chosen = false;
+            if (streamMenu.session)
+                streamMenu.session.gameComputerPower(action);
+            streamMenu.closeRequested();
+        }
+    }
+
+    // A Steam game there, or Big Picture: once chosen, the menu closes and the game comes in the picture
+    GameComputerGamesDialog {
+        id: gcGamesBox
+        session: streamMenu.session
+        onClosed: {
+            if (chosen < 0 || !streamMenu.session)
+                return;
+            streamMenu.session.gameComputerLaunch(chosen);
+            chosen = -1;
+            streamMenu.closeRequested();
+        }
+    }
+
     // ------------------------------------------------------------ the side: Play Together
 
     PlayTogetherBar {
@@ -1278,13 +1313,19 @@ FocusScope {
                     id: controllerOffButton
                     // This player's controller out of the game and off everybody's display, and back
                     // (session.coplayControllerOff). Not for the host of "This computer": its own
-                    // controllers reach the game on that computer directly
+                    // controllers reach the game on that computer directly. A game computer's host
+                    // has them over the network, as a console's: there it is (all of them here)
                     readonly property bool off: streamMenu.connected && streamMenu.session.coplayControllerOff
-                    visible: streamMenu.connected && !(streamMenu.session.pcSource && !streamMenu.guest)
+                    readonly property bool several: streamMenu.connected && streamMenu.session.gameComputer
+                                                    && (streamMenu.session.gameComputerPlayers || []).length > 1
+                    visible: streamMenu.connected
+                             && !(streamMenu.session.pcSource && !streamMenu.session.gameComputer && !streamMenu.guest)
                              && (streamMenu.padConnected || Chiaki.settings.keyboardEnabled || off)
                     iconName: "gamepad"
-                    text: off ? qsTr("Connect controller") : qsTr("Disconnect controller")
+                    text: off ? (several ? qsTr("Connect controllers") : qsTr("Connect controller"))
+                              : (several ? qsTr("Disconnect controllers") : qsTr("Disconnect controller"))
                     tip: off ? qsTr("Your controller is disconnected: the game gets nothing from it, and nobody sees it. Connect it again to play.")
+                             : several ? qsTr("All controllers here stop playing and leave everybody's display, until you connect them again.")
                              : qsTr("Your controller stops playing and leaves everybody's display, until you connect it again.")
                     onClicked: streamMenu.session.coplayControllerOff = !off
                 }
@@ -1326,6 +1367,92 @@ FocusScope {
                         gcModeQuestion.toDesktop = mode === 1;
                         gcModeQuestion.there = there;
                         gcModeQuestion.open();
+                    }
+                }
+
+                // The host's game computer: Big Picture and Steam's games there, and sleep, restart or
+                // shut it down (session.gameComputerCanLaunch / gameComputerCanPower). Never for a guest
+                DockButton {
+                    id: gcButton
+                    readonly property string there: streamMenu.session && streamMenu.session.gameComputerName
+                                                    ? streamMenu.session.gameComputerName : qsTr("the game computer")
+                    readonly property bool canLaunch: streamMenu.connected && !streamMenu.guest && streamMenu.session.gameComputerCanLaunch
+                    readonly property bool canPower: streamMenu.connected && !streamMenu.guest && streamMenu.session.gameComputerCanPower
+                    visible: canLaunch || canPower
+                    iconName: "power"
+                    text: qsTr("Game computer")
+                    chevron: true
+                    onClicked: panel.openMenu(gcMenu, gcButton, "above", streamMenu)
+
+                    C.Menu {
+                        id: gcMenu
+                        property var placement: null
+                        onAboutToShow: if (placement) placement()
+                        padding: 6
+                        font.pixelSize: 14
+                        background: PlayTogetherBar.MenuGround {}
+
+                        PlayTogetherBar.MenuEntry {
+                            visible: gcButton.canLaunch
+                            iconName: "tv"
+                            text: qsTr("Start Big Picture")
+                            detail: qsTr("Steam's big screen on %1").arg(gcButton.there)
+                            onTriggered: {
+                                streamMenu.session.gameComputerLaunch(0);
+                                streamMenu.closeRequested();
+                            }
+                        }
+
+                        PlayTogetherBar.MenuEntry {
+                            visible: gcButton.canLaunch
+                            iconName: "play"
+                            text: qsTr("Start a game…")
+                            detail: qsTr("One of Steam's games installed there")
+                            onTriggered: {
+                                gcGamesBox.there = gcButton.there;
+                                gcGamesBox.open();
+                            }
+                        }
+
+                        PlayTogetherBar.MenuLine {
+                            visible: gcButton.canLaunch && gcButton.canPower
+                        }
+
+                        PlayTogetherBar.MenuEntry {
+                            visible: gcButton.canPower
+                            iconName: "moon"
+                            text: qsTr("Sleep")
+                            detail: streamMenu.session && streamMenu.session.gameComputerWakes
+                                    ? qsTr("Ends the session; the app wakes it next time")
+                                    : qsTr("Ends the session; wake it there to play again")
+                            onTriggered: gcButton.ask(1)
+                        }
+
+                        PlayTogetherBar.MenuEntry {
+                            visible: gcButton.canPower
+                            iconName: "refresh"
+                            text: qsTr("Restart")
+                            detail: qsTr("Ends the session; back in a minute or two")
+                            onTriggered: gcButton.ask(2)
+                        }
+
+                        PlayTogetherBar.MenuEntry {
+                            visible: gcButton.canPower
+                            iconName: "power"
+                            danger: true
+                            text: qsTr("Shut down")
+                            detail: qsTr("Ends the session; switch it on there to play again")
+                            onTriggered: gcButton.ask(3)
+                        }
+                    }
+
+                    function ask(action) {
+                        gcPowerQuestion.action = action;
+                        gcPowerQuestion.there = there;
+                        gcPowerQuestion.wakes = !!streamMenu.session && streamMenu.session.gameComputerWakes;
+                        gcPowerQuestion.friends = !!streamMenu.session
+                            && (streamMenu.session.coplayPlayers || []).filter((p) => !p.host).length > 0;
+                        gcPowerQuestion.open();
                     }
                 }
 

@@ -28,6 +28,8 @@
     <file>ConfirmDialog.qml</file>
     <file>SessionStopDialog.qml</file>
     <file>GameComputerModeDialog.qml</file>
+    <file>GameComputerPowerDialog.qml</file>
+    <file>GameComputerGamesDialog.qml</file>
     <file>SessionPinDialog.qml</file>
     <file>RemindDialog.qml</file>
     <file>WeeklyLookNotice.qml</file>

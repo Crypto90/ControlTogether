@@ -2,6 +2,8 @@
 
 #include "virtualpads.h"
 
+#include <coplay/gamecomputer_pads.h>
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QProcess>
@@ -10,6 +12,8 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <cstring>
 
 #if PSRPT_VIGEM
 #include <windows.h>
@@ -20,9 +24,12 @@
 #endif
 
 #if defined(__linux__)
-// Linux: uinput, the kernel's own way to add input devices (docs/pc-source.md)
+// Linux: uinput, the kernel's own way to add input devices (docs/pc-source.md); uhid for a
+// DualSense, which the kernel's hid-playstation then drives as the real one
 #define PSRPT_UINPUT 1
+#include <linux/uhid.h>
 #include <linux/uinput.h>
+#include <random>
 #include <atomic>
 #include <cerrno>
 #include <chrono>
@@ -63,6 +70,8 @@ QString VirtualPads::DriverSetup()
 #if PSRPT_UINPUT
 // The rule Steam's controller support installs too: the person at the computer may add input devices
 static const char *const kUinputRule = "KERNEL==\"uinput\", SUBSYSTEM==\"misc\", OPTIONS+=\"static_node=uinput\", TAG+=\"uaccess\"";
+// From 0.9.10, for a game computer's DualSense: the same for uhid, as Sunshine's rule has it
+static const char *const kUhidRule = "KERNEL==\"uhid\", SUBSYSTEM==\"misc\", OPTIONS+=\"static_node=uhid\", TAG+=\"uaccess\"";
 // (the file keeps the name of before 0.9.0: a second one would do the same)
 static const char *const kUinputRuleFile = "/etc/udev/rules.d/60-psremoteplaytogether-uinput.rules";
 #endif
@@ -70,11 +79,51 @@ static const char *const kUinputRuleFile = "/etc/udev/rules.d/60-psremoteplaytog
 QString VirtualPads::FixCommand()
 {
 #if PSRPT_UINPUT
-	return QStringLiteral("echo '%1' | sudo tee %2 && sudo modprobe uinput "
+	// uhid may be built into the kernel: its modprobe may say nothing and fail
+	return QStringLiteral("printf '%s\\n' '%1' '%2' | sudo tee %3 && sudo modprobe uinput && { sudo modprobe uhid || true; } "
 		"&& sudo udevadm control --reload-rules && sudo udevadm trigger")
-		.arg(QLatin1String(kUinputRule), QLatin1String(kUinputRuleFile));
+		.arg(QLatin1String(kUinputRule), QLatin1String(kUhidRule), QLatin1String(kUinputRuleFile));
 #else
 	return QString();
+#endif
+}
+
+bool VirtualPads::PlayStationBuilt()
+{
+#if PSRPT_VIGEM || PSRPT_UINPUT
+	return true;
+#else
+	return false;
+#endif
+}
+
+QString VirtualPads::PlayStationProblem()
+{
+#if PSRPT_UINPUT
+	const int fd = open("/dev/uhid", O_RDWR | O_CLOEXEC);
+	if(fd >= 0)
+	{
+		close(fd);
+		return QString();
+	}
+	return QCoreApplication::translate("VirtualPads", "A DualSense for a player needs the kernel's uhid, which this computer does not let programs use yet: "
+		"they get an Xbox controller. Allow it once with \"Set up controllers\" (controltogether-host controllers), as for the Xbox controllers.");
+#else
+	return QString();
+#endif
+}
+
+uint8_t VirtualPads::NearestKind(uint8_t wanted)
+{
+#if PSRPT_VIGEM
+	// ViGEmBus has a DualShock 4, no DualSense
+	return wanted == coplay::kGcPadDualSense || wanted == coplay::kGcPadDualShock4 ? coplay::kGcPadDualShock4 : coplay::kGcPadXbox360;
+#elif PSRPT_UINPUT
+	// uhid takes the DualSense, which hid-playstation knows best: a DualShock 4's player gets one too
+	return wanted == coplay::kGcPadDualSense || wanted == coplay::kGcPadDualShock4 ? coplay::kGcPadDualSense : coplay::kGcPadXbox360;
+#else
+	(void)wanted;
+	return coplay::kGcPadXbox360;
 #endif
 }
 
@@ -164,8 +213,9 @@ VirtualPads::SetUpResult VirtualPads::SetUp(quintptr window, QString *why)
 		return SetUpResult::Failed;
 	}
 	// FixCommand() as root, in one go: one question for the password
-	const QString script = QStringLiteral("printf '%s\\n' '%1' > %2 && modprobe uinput && udevadm control --reload-rules && udevadm trigger")
-		.arg(QLatin1String(kUinputRule), QLatin1String(kUinputRuleFile));
+	const QString script = QStringLiteral("printf '%s\\n' '%1' '%2' > %3 && modprobe uinput && { modprobe uhid || true; } "
+		"&& udevadm control --reload-rules && udevadm trigger")
+		.arg(QLatin1String(kUinputRule), QLatin1String(kUhidRule), QLatin1String(kUinputRuleFile));
 	QProcess process;
 	process.setProcessChannelMode(QProcess::MergedChannels);
 	process.start(pkexec, { QStringLiteral("/bin/sh"), QStringLiteral("-c"), script });
@@ -188,8 +238,8 @@ VirtualPads::SetUpResult VirtualPads::SetUp(quintptr window, QString *why)
 			: QCoreApplication::translate("VirtualPads", "It did not work: %1. Run the command below in a terminal instead.").arg(said.section(QLatin1Char('\n'), -1));
 		return SetUpResult::Failed;
 	}
-	// The rule gives the person at the computer the device a moment later
-	for(int i = 0; i < 10 && !Problem().isEmpty(); i++)
+	// The rule gives the person at the computer the devices a moment later
+	for(int i = 0; i < 10 && (!Problem().isEmpty() || !PlayStationProblem().isEmpty()); i++)
 		QThread::msleep(300);
 	if(Problem().isEmpty())
 		return SetUpResult::Done;
@@ -385,6 +435,195 @@ class UinputPad
 		std::thread reader;
 		std::function<void(uint8_t, uint8_t)> on_rumble;
 };
+
+/**
+ * A DualSense through uhid (from 0.9.10, a game computer's player who holds one): the kernel's
+ * hid-playstation takes it as a wired DualSense, with its motion sensors and touchpad, and Steam
+ * and SDL read it as one. The reports are coplay/gamecomputer_pads.h's; this answers the feature
+ * reports the driver asks for while it starts, and reads what the game sets (motors, adaptive
+ * triggers, light bar, player lights).
+ */
+class UhidDualSense
+{
+	public:
+		~UhidDualSense() { Close(); }
+
+		bool Open(int number, std::function<void(uint8_t, uint8_t)> rumble,
+			std::function<void(const coplay::GcPadFeedback &)> feedback, std::string *error)
+		{
+			on_rumble = std::move(rumble);
+			on_feedback = std::move(feedback);
+			fd = open("/dev/uhid", O_RDWR | O_CLOEXEC);
+			if(fd < 0)
+			{
+				*error = std::string("/dev/uhid: ") + strerror(errno);
+				return false;
+			}
+			// An address of its own (locally administered): hid-playstation takes one controller per address
+			std::random_device entropy;
+			for(uint8_t &b : mac)
+				b = static_cast<uint8_t>(entropy());
+			mac[0] = static_cast<uint8_t>((mac[0] & 0xfc) | 0x02);
+			uhid_event ev;
+			memset(&ev, 0, sizeof(ev));
+			ev.type = UHID_CREATE2;
+			// The app's own controller list leaves these out by this name (controllermanager.cpp)
+			snprintf(reinterpret_cast<char *>(ev.u.create2.name), sizeof(ev.u.create2.name),
+				"DualSense Wireless Controller (ControlTogether %d)", number);
+			snprintf(reinterpret_cast<char *>(ev.u.create2.uniq), sizeof(ev.u.create2.uniq),
+				"%02x:%02x:%02x:%02x:%02x:%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+			const std::vector<uint8_t> &descriptor = coplay::DualSenseReportDescriptor();
+			memcpy(ev.u.create2.rd_data, descriptor.data(), descriptor.size());
+			ev.u.create2.rd_size = static_cast<__u16>(descriptor.size());
+			ev.u.create2.bus = BUS_USB;
+			ev.u.create2.vendor = coplay::kDualSenseVendorId;
+			ev.u.create2.product = coplay::kDualSenseProductId;
+			ev.u.create2.version = 0x0100;
+			if(!Write(ev))
+			{
+				*error = std::string("the DualSense could not be added: ") + strerror(errno);
+				close(fd);
+				fd = -1;
+				return false;
+			}
+			kept = coplay::GcPadFeedback();
+			kept.kind = coplay::kGcPadDualSense;
+			start = std::chrono::steady_clock::now();
+			running = true;
+			// At once: the driver asks for its feature reports while it starts
+			reader = std::thread([this] { Read(); });
+			Set(coplay::PadState());
+			return true;
+		}
+
+		void Close()
+		{
+			running = false;
+			if(reader.joinable())
+				reader.join();
+			if(fd >= 0)
+			{
+				uhid_event ev;
+				memset(&ev, 0, sizeof(ev));
+				ev.type = UHID_DESTROY;
+				Write(ev);
+				close(fd);
+				fd = -1;
+			}
+		}
+
+		void Set(const coplay::PadState &p)
+		{
+			if(fd < 0)
+				return;
+			std::array<uint8_t, coplay::kDualSenseInputReportSize> report;
+			// The controller's clock: a third of a microsecond a step
+			const auto us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count();
+			coplay::BuildDualSenseInputReport(p, seq++, static_cast<uint32_t>(us * 3), report);
+			uhid_event ev;
+			memset(&ev, 0, sizeof(ev));
+			ev.type = UHID_INPUT2;
+			ev.u.input2.size = static_cast<__u16>(report.size());
+			memcpy(ev.u.input2.data, report.data(), report.size());
+			Write(ev);
+		}
+
+		coplay::GcPadFeedback Feedback() const
+		{
+			std::lock_guard<std::mutex> lock(feedback_mutex);
+			return kept;
+		}
+
+	private:
+		bool Write(const uhid_event &ev)
+		{
+			std::lock_guard<std::mutex> lock(write_mutex);
+			return write(fd, &ev, sizeof(ev)) == static_cast<ssize_t>(sizeof(ev));
+		}
+
+		void Read()
+		{
+			// What it is, first and from this thread: what the game sets later can only come after it
+			if(on_feedback)
+				on_feedback(Feedback());
+			while(running)
+			{
+				pollfd pfd = { fd, POLLIN, 0 };
+				if(poll(&pfd, 1, 100) <= 0)
+					continue;
+				uhid_event ev;
+				memset(&ev, 0, sizeof(ev));
+				if(read(fd, &ev, sizeof(ev)) <= 0)
+					continue;
+				switch(ev.type)
+				{
+					case UHID_GET_REPORT:
+					{
+						// Calibration, its address, its firmware: what the driver and Steam ask for
+						uhid_event reply;
+						memset(&reply, 0, sizeof(reply));
+						reply.type = UHID_GET_REPORT_REPLY;
+						reply.u.get_report_reply.id = ev.u.get_report.id;
+						std::vector<uint8_t> data;
+						if(ev.u.get_report.rtype == UHID_FEATURE_REPORT && coplay::DualSenseFeatureReport(ev.u.get_report.rnum, mac, data))
+						{
+							reply.u.get_report_reply.err = 0;
+							reply.u.get_report_reply.size = static_cast<__u16>(data.size());
+							memcpy(reply.u.get_report_reply.data, data.data(), data.size());
+						}
+						else
+							reply.u.get_report_reply.err = EIO;
+						Write(reply);
+						break;
+					}
+					case UHID_SET_REPORT:
+					{
+						uhid_event reply;
+						memset(&reply, 0, sizeof(reply));
+						reply.type = UHID_SET_REPORT_REPLY;
+						reply.u.set_report_reply.id = ev.u.set_report.id;
+						reply.u.set_report_reply.err = 0;
+						Write(reply);
+						break;
+					}
+					case UHID_OUTPUT:
+					{
+						coplay::DualSenseOutput out;
+						if(!coplay::ParseDualSenseOutputReport(ev.u.output.data, std::min<size_t>(ev.u.output.size, sizeof(ev.u.output.data)), out))
+							break;
+						if(out.rumble && on_rumble)
+							on_rumble(out.rumble_left, out.rumble_right);
+						coplay::GcPadFeedback now;
+						{
+							std::lock_guard<std::mutex> lock(feedback_mutex);
+							const coplay::GcPadFeedback before = kept;
+							coplay::ApplyDualSenseOutput(out, kept);
+							if(kept == before)
+								break;
+							now = kept;
+						}
+						if(on_feedback)
+							on_feedback(now);
+						break;
+					}
+					default:
+						break;
+				}
+			}
+		}
+
+		int fd = -1;
+		std::array<uint8_t, 6> mac{};
+		uint8_t seq = 0;
+		std::chrono::steady_clock::time_point start;
+		std::atomic<bool> running{false};
+		std::thread reader;
+		std::mutex write_mutex;
+		mutable std::mutex feedback_mutex;
+		coplay::GcPadFeedback kept;
+		std::function<void(uint8_t, uint8_t)> on_rumble;
+		std::function<void(const coplay::GcPadFeedback &)> on_feedback;
+};
 #endif
 
 #if PSRPT_VIGEM
@@ -427,6 +666,20 @@ static XUSB_REPORT ToXusb(const PadState &p)
 	r.sThumbRY = up(p.right_y);
 	return r;
 }
+
+/** A DualShock 4's whole report (motion, touchpad) for ViGEm, from coplay's bytes. */
+static DS4_REPORT_EX ToDs4(const PadState &p, uint8_t touch_packet)
+{
+	std::array<uint8_t, coplay::kDualShock4ReportSize> bytes;
+	// Its clock: 5.33 µs a step
+	static const auto start = std::chrono::steady_clock::now();
+	const auto us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count();
+	coplay::BuildDualShock4Report(p, static_cast<uint16_t>(us * 3 / 16), touch_packet, bytes);
+	DS4_REPORT_EX r;
+	memset(&r, 0, sizeof(r));
+	memcpy(r.ReportBuffer, bytes.data(), std::min(sizeof(r.ReportBuffer), bytes.size()));
+	return r;
+}
 #endif
 
 namespace {
@@ -439,14 +692,65 @@ std::atomic<int> plug_generation{0};
 struct VirtualPads::Private
 {
 	mutable std::mutex mutex;
+	/** Why the last PlayStation controller asked for became an Xbox 360 controller (with mutex). */
+	QString kind_problem;
 #if PSRPT_UINPUT
 	bool open = false;
-	std::vector<std::unique_ptr<UinputPad>> pads;
+	/** One player's controller: an Xbox 360 controller (uinput) or a DualSense (uhid). */
+	struct Pad
+	{
+		uint8_t kind = coplay::kGcPadXbox360;
+		std::unique_ptr<UinputPad> xbox;
+		std::unique_ptr<UhidDualSense> dualsense;
+	};
+	std::vector<Pad> pads;
 #endif
 #if PSRPT_VIGEM
 	PVIGEM_CLIENT client = nullptr;
 	std::vector<PVIGEM_TARGET> pads;
+	/** Each one's kind, and for a DualShock 4 its touch counter, last touches and what the game set. */
+	std::vector<uint8_t> kinds;
+	std::vector<uint8_t> touch_packets;
+	std::vector<std::array<coplay::PadTouch, 2>> touches;
+	std::vector<coplay::GcPadFeedback> feedback;
 	VirtualPads *owner = nullptr;
+
+	// Deprecated in ViGEmClient for the raw output reports, still there: the motors and the light bar
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
+	static void CALLBACK OnDs4Notification(PVIGEM_CLIENT, PVIGEM_TARGET target, UCHAR large_motor, UCHAR small_motor,
+		DS4_LIGHTBAR_COLOR light_bar, LPVOID user)
+	{
+		auto self = static_cast<Private *>(user);
+		int index = -1;
+		coplay::GcPadFeedback now;
+		bool changed = false;
+		{
+			std::lock_guard<std::mutex> lock(self->mutex);
+			auto it = std::find(self->pads.begin(), self->pads.end(), target);
+			if(it != self->pads.end())
+			{
+				index = static_cast<int>(it - self->pads.begin());
+				coplay::GcPadFeedback &f = self->feedback[static_cast<size_t>(index)];
+				const std::array<uint8_t, 3> rgb = { light_bar.Red, light_bar.Green, light_bar.Blue };
+				changed = !(f.set & coplay::kGcFeedbackLightBar) || f.light_bar != rgb;
+				f.set |= coplay::kGcFeedbackLightBar;
+				f.light_bar = rgb;
+				now = f;
+			}
+		}
+		if(index < 0)
+			return;
+		if(self->owner->on_rumble)
+			self->owner->on_rumble(index, large_motor, small_motor);
+		if(changed && self->owner->on_feedback)
+			self->owner->on_feedback(index, now);
+	}
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
 
 	static void CALLBACK OnNotification(PVIGEM_CLIENT, PVIGEM_TARGET target, UCHAR large, UCHAR small, UCHAR, LPVOID user)
 	{
@@ -623,79 +927,198 @@ bool VirtualPads::IsOpen() const
 
 void VirtualPads::SetCount(int count)
 {
-#if PSRPT_VIGEM
+	// The ones there keep their kind; new ones are Xbox 360 controllers
 	count = std::clamp(count, 0, kMaxPads);
-	std::vector<PVIGEM_TARGET> added, gone;
+	std::vector<uint8_t> kinds;
+	for(int i = 0; i < count; i++)
+		kinds.push_back(i < Count() ? Kind(i) : coplay::kGcPadXbox360);
+	SetKinds(kinds);
+}
+
+void VirtualPads::SetKinds(const std::vector<uint8_t> &asked)
+{
+	std::vector<uint8_t> wanted;
+	for(size_t i = 0; i < asked.size() && i < static_cast<size_t>(kMaxPads); i++)
+		wanted.push_back(NearestKind(asked[i]));
+	// What was plugged in: its kind, told once it is
+	std::vector<std::pair<int, coplay::GcPadFeedback>> plugged;
+#if PSRPT_VIGEM
+	std::vector<std::pair<PVIGEM_TARGET, uint8_t>> added, gone;
 	PVIGEM_CLIENT client = nullptr;
 	{
 		std::lock_guard<std::mutex> lock(d->mutex);
 		client = d->client;
 		if(!client)
 			return;
-		if(d->pads.empty() && count > 0)
+		if(d->pads.empty() && !wanted.empty())
 			plug_generation++;
-		while(static_cast<int>(d->pads.size()) < count)
+		// From the first player whose kind changes on, all are plugged in again: games number them as they come
+		size_t keep = 0;
+		while(keep < d->pads.size() && keep < wanted.size() && d->kinds[keep] == wanted[keep])
+			keep++;
+		while(d->pads.size() > keep)
 		{
-			PVIGEM_TARGET pad = vigem_target_x360_alloc();
-			if(!pad)
-				break;
-			if(!VIGEM_SUCCESS(vigem_target_add(client, pad)))
+			gone.emplace_back(d->pads.back(), d->kinds.back());
+			d->pads.pop_back();
+			d->kinds.pop_back();
+			d->touch_packets.pop_back();
+			d->touches.pop_back();
+			d->feedback.pop_back();
+		}
+		while(d->pads.size() < wanted.size())
+		{
+			uint8_t kind = wanted[d->pads.size()];
+			PVIGEM_TARGET pad = kind == coplay::kGcPadDualShock4 ? vigem_target_ds4_alloc() : vigem_target_x360_alloc();
+			VIGEM_ERROR err = pad ? vigem_target_add(client, pad) : VIGEM_ERROR_NO_FREE_SLOT;
+			if(pad && !VIGEM_SUCCESS(err))
 			{
 				vigem_target_free(pad);
-				break;
+				pad = nullptr;
 			}
+			if(!pad && kind != coplay::kGcPadXbox360)
+			{
+				// No DualShock 4 (an older driver?): the Xbox controller every game takes
+				d->kind_problem = QCoreApplication::translate("VirtualPads", "The controller driver did not add a DualShock 4 (error 0x%1): "
+					"an Xbox controller instead.").arg(static_cast<unsigned>(err), 8, 16, QLatin1Char('0'));
+				kind = coplay::kGcPadXbox360;
+				pad = vigem_target_x360_alloc();
+				if(pad && !VIGEM_SUCCESS(vigem_target_add(client, pad)))
+				{
+					vigem_target_free(pad);
+					pad = nullptr;
+				}
+			}
+			if(!pad)
+				break;
+			coplay::GcPadFeedback f;
+			f.kind = kind;
+			plugged.emplace_back(static_cast<int>(d->pads.size()), f);
 			d->pads.push_back(pad);
-			added.push_back(pad);
-		}
-		while(static_cast<int>(d->pads.size()) > count)
-		{
-			gone.push_back(d->pads.back());
-			d->pads.pop_back();
+			d->kinds.push_back(kind);
+			d->touch_packets.push_back(0);
+			d->touches.push_back({});
+			d->feedback.push_back(f);
+			added.emplace_back(pad, kind);
 		}
 	}
 	// Outside the lock: the driver may call back right away, and the callback takes it
-	for(PVIGEM_TARGET pad : added)
-		vigem_target_x360_register_notification(client, pad, &Private::OnNotification, d.get());
-	for(PVIGEM_TARGET pad : gone)
+	for(const auto &e : gone)
 	{
-		vigem_target_x360_unregister_notification(pad);
-		vigem_target_remove(client, pad);
-		vigem_target_free(pad);
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
+		if(e.second == coplay::kGcPadDualShock4)
+			vigem_target_ds4_unregister_notification(e.first);
+		else
+			vigem_target_x360_unregister_notification(e.first);
+		vigem_target_remove(client, e.first);
+		vigem_target_free(e.first);
+	}
+	for(const auto &e : added)
+	{
+		if(e.second == coplay::kGcPadDualShock4)
+			vigem_target_ds4_register_notification(client, e.first, &Private::OnDs4Notification, d.get());
+		else
+			vigem_target_x360_register_notification(client, e.first, &Private::OnNotification, d.get());
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
 	}
 #elif PSRPT_UINPUT
-	count = std::clamp(count, 0, kMaxPads);
-	std::vector<std::unique_ptr<UinputPad>> gone;
+	std::vector<Private::Pad> gone;
 	{
 		std::lock_guard<std::mutex> lock(d->mutex);
 		if(!d->open)
 			return;
-		if(d->pads.empty() && count > 0)
+		if(d->pads.empty() && !wanted.empty())
 			plug_generation++;
-		while(static_cast<int>(d->pads.size()) < count)
+		// From the first player whose kind changes on, all are plugged in again: games number them as they come
+		size_t keep = 0;
+		while(keep < d->pads.size() && keep < wanted.size() && d->pads[keep].kind == wanted[keep])
+			keep++;
+		while(d->pads.size() > keep)
+		{
+			gone.push_back(std::move(d->pads.back()));
+			d->pads.pop_back();
+		}
+		while(d->pads.size() < wanted.size())
 		{
 			const int index = static_cast<int>(d->pads.size());
-			auto pad = std::make_unique<UinputPad>();
-			std::string error;
 			// On the pad's own thread; the owner forwards it
 			auto rumble = [this, index](uint8_t left, uint8_t right) {
 				if(on_rumble)
 					on_rumble(index, left, right);
 			};
-			if(!pad->Open(index + 1, rumble, &error))
-				break;
+			Private::Pad pad;
+			std::string error;
+			if(wanted[static_cast<size_t>(index)] == coplay::kGcPadDualSense)
+			{
+				auto feedback = [this, index](const coplay::GcPadFeedback &f) {
+					if(on_feedback)
+						on_feedback(index, f);
+				};
+				auto dualsense = std::make_unique<UhidDualSense>();
+				if(dualsense->Open(index + 1, rumble, feedback, &error))
+				{
+					pad.kind = coplay::kGcPadDualSense;
+					pad.dualsense = std::move(dualsense);
+				}
+				else
+				{
+					const QString problem = PlayStationProblem();
+					d->kind_problem = problem.isEmpty() ? QString::fromStdString(error) : problem;
+				}
+			}
+			if(!pad.dualsense)
+			{
+				auto xbox = std::make_unique<UinputPad>();
+				if(!xbox->Open(index + 1, rumble, &error))
+					break;
+				pad.kind = coplay::kGcPadXbox360;
+				pad.xbox = std::move(xbox);
+			}
+			// A DualSense says what it is from its own thread (UhidDualSense::Read())
+			if(!pad.dualsense)
+			{
+				coplay::GcPadFeedback f;
+				f.kind = pad.kind;
+				plugged.emplace_back(index, f);
+			}
 			d->pads.push_back(std::move(pad));
-		}
-		while(static_cast<int>(d->pads.size()) > count)
-		{
-			gone.push_back(std::move(d->pads.back()));
-			d->pads.pop_back();
 		}
 	}
 	// Outside the lock: their threads end first
 	gone.clear();
 #else
-	(void)count;
+	(void)wanted;
 #endif
+	for(const auto &e : plugged)
+	{
+		if(on_feedback)
+			on_feedback(e.first, e.second);
+	}
+}
+
+uint8_t VirtualPads::Kind(int index) const
+{
+	std::lock_guard<std::mutex> lock(d->mutex);
+#if PSRPT_VIGEM
+	if(index >= 0 && index < static_cast<int>(d->kinds.size()))
+		return d->kinds[static_cast<size_t>(index)];
+#elif PSRPT_UINPUT
+	if(index >= 0 && index < static_cast<int>(d->pads.size()))
+		return d->pads[static_cast<size_t>(index)].kind;
+#else
+	(void)index;
+#endif
+	return coplay::kGcPadXbox360;
+}
+
+QString VirtualPads::KindProblem() const
+{
+	std::lock_guard<std::mutex> lock(d->mutex);
+	return d->kind_problem;
 }
 
 int VirtualPads::Count() const
@@ -714,12 +1137,28 @@ void VirtualPads::Set(int index, const PadState &state)
 	std::lock_guard<std::mutex> lock(d->mutex);
 	if(!d->client || index < 0 || index >= static_cast<int>(d->pads.size()))
 		return;
-	vigem_target_x360_update(d->client, d->pads[static_cast<size_t>(index)], ToXusb(state));
+	const size_t i = static_cast<size_t>(index);
+	if(d->kinds[i] == coplay::kGcPadDualShock4)
+	{
+		// Its touch reports count up when what is touched changes
+		if(!(d->touches[i][0] == state.touches[0]) || !(d->touches[i][1] == state.touches[1]))
+		{
+			d->touch_packets[i]++;
+			d->touches[i] = { state.touches[0], state.touches[1] };
+		}
+		vigem_target_ds4_update_ex(d->client, d->pads[i], ToDs4(state, d->touch_packets[i]));
+	}
+	else
+		vigem_target_x360_update(d->client, d->pads[i], ToXusb(state));
 #elif PSRPT_UINPUT
 	std::lock_guard<std::mutex> lock(d->mutex);
 	if(index < 0 || index >= static_cast<int>(d->pads.size()))
 		return;
-	d->pads[static_cast<size_t>(index)]->Set(state);
+	Private::Pad &pad = d->pads[static_cast<size_t>(index)];
+	if(pad.dualsense)
+		pad.dualsense->Set(state);
+	else if(pad.xbox)
+		pad.xbox->Set(state);
 #else
 	(void)index;
 	(void)state;

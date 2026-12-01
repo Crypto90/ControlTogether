@@ -7,7 +7,8 @@
  * A game computer (docs/game-computer.md): a computer that runs controltogether-host, the app's "This
  * computer" game source without the app, and lets a paired app play on it as on a console.
  * The app takes its picture and sound, passes them on to its guests like a console's, and
- * sends every player's controller back (player 1 the app's own, 2 to 4 its guests).
+ * sends every player's controller back (player 1 the app's own, 2 to 4 its guests or, from
+ * 0.9.10, more controllers at the app's side), with the kind each player holds (GcPadKind).
  *
  * Everything goes over one UDP port (kGameComputerPort) of the game computer.
  *
@@ -118,6 +119,11 @@ enum class GcPacket : uint8_t
 	UpdateReply = 0x97,
 
 	// app -> gc, in a session
+	/**
+	 * u32 sequence, u8 count, the players' PadStates (motion and touch with them), the app's own
+	 * first. From 0.9.10, to a game computer with kGcFeaturePadPlayStation: then u8 count and a
+	 * GcPadKind for each player (older game computers read up to the PadStates).
+	 */
 	Pads = 0xA0,
 	Nack = 0xA1,
 	KeyframeRequest = 0xA2,
@@ -137,9 +143,19 @@ enum class GcPacket : uint8_t
 	 */
 	/** The bit rate from now on, as the app's loss and delay ask (kGcFeatureRate). */
 	Rate = 0xA7,
-	/** Sleep, restart or shut down (kGcFeaturePower). */
+	/**
+	 * Sleep, restart or shut down (kGcFeaturePower), the host's own app only: u32 request, u8
+	 * GcPowerAction (sent three times, done once). The game computer answers with the same type:
+	 * u32 request, u8 action, u8 1 when it does it (it then ends the session, GcByeReason::Power)
+	 * or 0 when it cannot, Str16 why.
+	 */
 	Power = 0xA8,
-	/** Start Steam's Big Picture or a game (kGcFeatureLaunch). */
+	/**
+	 * Start Steam's Big Picture or a game, or list Steam's games (kGcFeatureLaunch): u32 request,
+	 * u8 GcLaunchOp, u32 Steam app id (kGcLaunchGame). Answered with the same type: u32 request,
+	 * u8 op, u8 1 done or 0 not, Str16 why; for kGcLaunchList then u16 games in all, u16 the first
+	 * one here, u8 how many here, and each a u32 app id and Str8 name (the list in pieces).
+	 */
 	Launch = 0xA9,
 	/** The host's microphone, Opus, into the game computer's own microphone (kGcFeatureMic). */
 	Mic = 0xAA,
@@ -153,7 +169,11 @@ enum class GcPacket : uint8_t
 	/** Kept for what comes next, sent only to an app whose GcHello::features has the bit: */
 	/** Parity of the picture's fragments, to rebuild a lost one without asking (kGcFeatureParity). */
 	Parity = 0xB5,
-	/** Haptics, adaptive triggers and the light bar for a DualSense or DualShock 4 (kGcFeaturePadFeedback). */
+	/**
+	 * Adaptive triggers, the light bar and the player lights a game sets on a DualSense or DualShock 4
+	 * plugged in there, and which kind each player has there (kGcFeaturePadFeedback): u32 sequence,
+	 * u8 count, then WriteGcPadFeedback() for each. When something changes, and every second.
+	 */
 	PadFeedback = 0xB6,
 	/** HDR10's mastering and light levels, with each key frame in HDR (kGcFeatureHdr). */
 	HdrMeta = 0xB7,
@@ -231,7 +251,95 @@ enum class GcByeReason : uint8_t
 	Unpaired = 3,
 	/** Another app took over. */
 	TakenOver = 4,
+	/**
+	 * From 0.9.10: the app asked it to sleep, restart or shut down (GcPacket::Power), and it does
+	 * now; the text says which. Older apps show the text.
+	 */
+	Power = 5,
 };
+
+/**
+ * The controller a game computer plugs in for a player (from 0.9.10, kGcFeaturePadPlayStation): the
+ * app says which each player holds after the Pads (a byte each), the game computer plugs in the
+ * same kind where it can (a DualSense on Linux through uhid, a DualShock 4 on Windows through
+ * ViGEmBus), else an Xbox 360 controller as before. What it did plug in, it says in PadFeedback.
+ */
+enum GcPadKind : uint8_t
+{
+	kGcPadXbox360 = 0,
+	kGcPadDualSense = 1,
+	kGcPadDualShock4 = 2,
+};
+
+/** Which parts of a GcPadFeedback the game has set. */
+enum GcPadFeedbackPart : uint8_t
+{
+	kGcFeedbackLightBar = 1 << 0,
+	kGcFeedbackPlayerLights = 1 << 1,
+	kGcFeedbackTriggers = 1 << 2,
+};
+
+/**
+ * What the game sets on a DualSense or DualShock 4 the game computer plugged in for a player, for
+ * the player's own controller (GcPacket::PadFeedback, kGcFeaturePadFeedback). The motors stay in
+ * GcStatus' rumble, as for every controller; this is the rest.
+ */
+struct GcPadFeedback
+{
+	/** What is plugged in for this player there (GcPadKind): it may not be what the app asked for. */
+	uint8_t kind = kGcPadXbox360;
+	/** What the game has set (GcPadFeedbackPart bits); what it never set, the controller keeps its own. */
+	uint8_t set = 0;
+	std::array<uint8_t, 3> light_bar{};
+	/** The DualSense's five player lights, bit 0 the leftmost. */
+	uint8_t player_lights = 0;
+	/** The adaptive triggers as a DualSense's output report has them: the mode, then ten parameters. */
+	uint8_t trigger_left_mode = 0;
+	std::array<uint8_t, 10> trigger_left{};
+	uint8_t trigger_right_mode = 0;
+	std::array<uint8_t, 10> trigger_right{};
+
+	bool operator==(const GcPadFeedback &o) const
+	{
+		return kind == o.kind && set == o.set && light_bar == o.light_bar && player_lights == o.player_lights
+			&& trigger_left_mode == o.trigger_left_mode && trigger_left == o.trigger_left
+			&& trigger_right_mode == o.trigger_right_mode && trigger_right == o.trigger_right;
+	}
+	bool operator!=(const GcPadFeedback &o) const { return !(*this == o); }
+};
+
+/** One player's feedback in a PadFeedback packet: its index (0 is player 1), then the feedback. */
+void WriteGcPadFeedback(ByteWriter &w, uint8_t pad, const GcPadFeedback &f);
+bool ReadGcPadFeedback(ByteReader &r, uint8_t &pad, GcPadFeedback &f);
+
+/** What GcPacket::Power asks for (kGcFeaturePower). */
+enum GcPowerAction : uint8_t
+{
+	kGcPowerSleep = 1,
+	kGcPowerRestart = 2,
+	kGcPowerShutDown = 3,
+};
+
+/** What GcPacket::Launch asks for (kGcFeatureLaunch). */
+enum GcLaunchOp : uint8_t
+{
+	/** Steam's installed games, for the app to show. */
+	kGcLaunchList = 1,
+	/** Steam's Big Picture (in Game Mode: Steam's library). */
+	kGcLaunchBigPicture = 2,
+	/** A Steam game by its app id (steam://rungameid/<id>). */
+	kGcLaunchGame = 3,
+};
+
+/** A game Steam has installed on the game computer. */
+struct GcGame
+{
+	uint32_t appid = 0;
+	std::string name;
+};
+
+/** The most games one list says; the rest are left out (Steam's own tools are left out before). */
+constexpr size_t kGcMaxGames = 2000;
 
 /** What a game computer says about itself when it is looked for. */
 struct GameComputerInfo
@@ -696,6 +804,24 @@ struct GameComputerServerConfig
 	std::function<void(const GcPairedApp &app, const GcHello &hello)> on_session_request;
 	/** The players' controllers (one per plugged controller, the app's own first). */
 	std::function<void(const std::vector<PadState> &pads)> on_pads;
+	/**
+	 * Which controller each player holds (a GcPadKind each, players in order), when the app says it
+	 * first and whenever it changes; before on_pads with the same packet. Only for an app whose
+	 * Hello has kGcFeaturePadPlayStation. On the network thread.
+	 */
+	std::function<void(const std::vector<uint8_t> &kinds)> on_pad_kinds;
+	/**
+	 * The app asks it to sleep, restart or shut down (a GcPowerAction), once per request; answer with
+	 * AnswerPower(). Only for an app whose Hello has kGcFeaturePower; unset: it is never asked.
+	 * On the network thread.
+	 */
+	std::function<void(uint32_t request, uint8_t action)> on_power;
+	/**
+	 * The app asks for Steam's games or to start something (a GcLaunchOp; `appid` for a game), once
+	 * per request; answer with SendGames() or AnswerLaunch(). Only for an app whose Hello has
+	 * kGcFeatureLaunch. On the network thread.
+	 */
+	std::function<void(uint32_t request, uint8_t op, uint32_t appid)> on_launch;
 	/** A key frame, for the app to start decoding again. */
 	std::function<void()> on_keyframe_request;
 	/** The app asks to switch to Game Mode or Desktop Mode (a GcMode). On the network thread. */
@@ -773,6 +899,20 @@ class GameComputerServer
 		void PushAudio(const uint8_t *data, size_t size);
 		/** What the game makes controller `pad` do (0..255). From any thread. */
 		void SetRumble(size_t pad, uint8_t left, uint8_t right);
+		/**
+		 * What is plugged in for player `pad` and what the game sets on it (PadFeedback): sent at
+		 * once when it changes, and every second, to an app with kGcFeaturePadFeedback. Pads not
+		 * set since the session started are not told. From any thread.
+		 */
+		void SetPadFeedback(size_t pad, const GcPadFeedback &feedback);
+		/** Player `pad` is unplugged: it is told no more. */
+		void ClearPadFeedback(size_t pad);
+		/** The answer to on_power: `doing` it now (then end the session, GcByeReason::Power), or why not. */
+		void AnswerPower(uint32_t request, uint8_t action, bool doing, const std::string &text);
+		/** The answer to on_launch for kGcLaunchBigPicture and kGcLaunchGame. */
+		void AnswerLaunch(uint32_t request, uint8_t op, bool ok, const std::string &text);
+		/** The answer to on_launch for kGcLaunchList: Steam's games, or why there are none (`problem`). */
+		void SendGames(uint32_t request, const std::vector<GcGame> &games, const std::string &problem);
 		/** The picture's size, the game, the controllers: sent to the app now and every second. */
 		void SetStatus(const GcStatus &status);
 		/**
@@ -949,6 +1089,17 @@ struct GameComputerClientCallbacks
 	std::function<void(const uint8_t *data, size_t size)> on_audio;
 	/** The picture's size changed, the game, the controllers, the motors. */
 	std::function<void(const GcStatus &status)> on_status;
+	/**
+	 * What is plugged in for a player there and what the game sets on it (kGcFeaturePadFeedback):
+	 * on every PadFeedback, for each player it describes (0 is player 1).
+	 */
+	std::function<void(uint8_t pad, const GcPadFeedback &feedback)> on_pad_feedback;
+	/** The answer to Power(): it does it now (the session ends with GcByeReason::Power), or why not. */
+	std::function<void(uint8_t action, bool doing, const std::string &text)> on_power;
+	/** The answer to Launch() for Big Picture or a game. */
+	std::function<void(uint8_t op, bool ok, const std::string &text)> on_launch;
+	/** The answer to ListGames(), once it is whole: Steam's games, or why there are none. */
+	std::function<void(const std::vector<GcGame> &games, const std::string &problem)> on_games;
 	std::function<void(GcEnd end, GcByeReason bye, const std::string &text)> on_end;
 	/**
 	 * The link dropped and it tries to come back (true), or it is back (false; on_status follows with
@@ -1004,6 +1155,22 @@ class GameComputerClient
 
 		/** Every player's controller, the app's own first; sent at once and again regularly. */
 		void SetPads(const std::vector<PadState> &pads);
+		/**
+		 * As SetPads(), with the controller each player holds (a GcPadKind each), which a game
+		 * computer with kGcFeaturePadPlayStation plugs in for them.
+		 */
+		void SetPads(const std::vector<PadState> &pads, const std::vector<uint8_t> &kinds);
+		/** What the game computer can do: GcStatus::features of its Welcome, and of every status since. */
+		uint32_t Features() const;
+		/**
+		 * Asks it to sleep, restart or shut down (a GcPowerAction); on_power answers. False, and
+		 * nothing sent, where it cannot (no kGcFeaturePower) or the session has not started.
+		 */
+		bool Power(uint8_t action);
+		/** Asks for Steam's games there; on_games answers. False where it cannot (kGcFeatureLaunch). */
+		bool ListGames();
+		/** Starts Big Picture or a game (kGcLaunchBigPicture, kGcLaunchGame with its app id); on_launch answers. */
+		bool Launch(uint8_t op, uint32_t appid = 0);
 		/** Asks for a key frame (a guest starts decoding). */
 		void RequestKeyframe();
 		/** Asks the game computer to switch to Game Mode or Desktop Mode (a GcMode; see GcStatus::mode). */

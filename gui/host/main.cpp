@@ -236,6 +236,8 @@ int StatusJson(HostStore &store)
 	o[QStringLiteral("controllersOnMac")] = true;
 #else
 	o[QStringLiteral("controllers")] = VirtualPads::Problem();
+	// From 0.9.10: why a player who holds a DualSense gets an Xbox controller (Linux: no uhid)
+	o[QStringLiteral("controllersPlayStation")] = VirtualPads::PlayStationProblem();
 	o[QStringLiteral("controllersFix")] = VirtualPads::FixCommand();
 	// Whether "controltogether-host controllers" (and the app's own button) can set them up at one click
 	o[QStringLiteral("controllersSetUp")] = VirtualPads::CanSetUp();
@@ -275,6 +277,19 @@ int Status(HostStore &store)
 	const QString pads = VirtualPads::Problem();
 #endif
 	Out(QStringLiteral("Controllers for the players: %1").arg(pads.isEmpty() ? QStringLiteral("possible") : pads));
+#ifndef __APPLE__
+	if(pads.isEmpty() && VirtualPads::PlayStationBuilt())
+	{
+		const QString playstation = VirtualPads::PlayStationProblem();
+#ifdef _WIN32
+		const QString kind = QStringLiteral("a DualShock 4");
+#else
+		const QString kind = QStringLiteral("a DualSense");
+#endif
+		Out(playstation.isEmpty() ? QStringLiteral("  Who holds a PlayStation controller gets %1 here (motion, touchpad, light bar)").arg(kind)
+			: QStringLiteral("  %1").arg(playstation));
+	}
+#endif
 	if(!pads.isEmpty() && VirtualPads::CanSetUp())
 		Out(QStringLiteral("  To set them up: controltogether-host controllers"));
 	if(!pads.isEmpty() && !VirtualPads::FixCommand().isEmpty())
@@ -326,14 +341,16 @@ int Controllers()
 	Err(QStringLiteral("None on a Mac: macOS lets programs add game controllers only with a permission Apple gives out itself. The players watch."));
 	return 1;
 #else
-	if(VirtualPads::Problem().isEmpty())
+	// From 0.9.10 the same rule lets it add a DualSense (uhid) too
+	const QString problem = !VirtualPads::Problem().isEmpty() ? VirtualPads::Problem() : VirtualPads::PlayStationProblem();
+	if(problem.isEmpty())
 	{
 		Out(QStringLiteral("Controllers for the players: possible already."));
 		return 0;
 	}
 	if(!VirtualPads::CanSetUp())
 	{
-		Err(VirtualPads::Problem());
+		Err(problem);
 		if(!VirtualPads::FixCommand().isEmpty())
 			Err(QStringLiteral("In a terminal: %1").arg(VirtualPads::FixCommand()));
 		return 1;
@@ -354,7 +371,7 @@ int Controllers()
 		case VirtualPads::SetUpResult::Failed:
 			break;
 	}
-	Err(why.isEmpty() ? VirtualPads::Problem() : why);
+	Err(why.isEmpty() ? problem : why);
 	if(!VirtualPads::FixCommand().isEmpty())
 		Err(QStringLiteral("In a terminal: %1").arg(VirtualPads::FixCommand()));
 	return 1;

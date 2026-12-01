@@ -219,15 +219,52 @@ bool HostService::Start(QString *error)
 		}
 		if(!pads || states.empty())
 			return;
-		// As many controllers as the app sends: one, or four with each their own controller
+		// As many controllers as the app sends (one for each player), each of the kind the player
+		// holds where the app says it (from 0.9.10), else Xbox 360 controllers as before
 		const int wanted = qBound(1, static_cast<int>(states.size()), VirtualPads::kMaxPads);
-		if(wanted != pad_count)
+		std::vector<uint8_t> kinds = pad_kinds;
+		kinds.resize(static_cast<size_t>(wanted), coplay::kGcPadXbox360);
+		if(wanted != pad_count || kinds != plugged_for)
 		{
-			pads->SetCount(wanted);
-			pad_count = wanted;
+			pads->SetKinds(kinds);
+			plugged_for = kinds;
+			pad_count = pads->Count();
+			for(int i = pad_count; i < VirtualPads::kMaxPads; i++)
+				server->ClearPadFeedback(static_cast<size_t>(i));
+			// What each player got, and why a PlayStation controller became an Xbox one
+			QString note;
+			QStringList said;
+			for(int i = 0; i < pad_count; i++)
+			{
+				const uint8_t got = pads->Kind(i);
+				if(kinds[static_cast<size_t>(i)] != coplay::kGcPadXbox360 && got == coplay::kGcPadXbox360)
+					note = pads->KindProblem();
+				said << QStringLiteral("player %1 %2").arg(i + 1).arg(got == coplay::kGcPadDualSense ? QStringLiteral("DualSense")
+					: got == coplay::kGcPadDualShock4 ? QStringLiteral("DualShock 4") : QStringLiteral("Xbox 360 controller"));
+			}
+			QMetaObject::invokeMethod(this, [this, note, said]() {
+				Log(QStringLiteral("Controllers: %1").arg(said.join(QStringLiteral(", "))));
+				if(!note.isEmpty() && note != pads_note)
+					Log(QStringLiteral("Note: %1").arg(note));
+				pads_note = note;
+				if(server && server->InSession())
+					server->SetStatus(Status());
+			}, Qt::QueuedConnection);
 		}
 		for(int i = 0; i < pad_count; i++)
 			pads->Set(i, states[static_cast<size_t>(i)]);
+	};
+	// Which controller each player holds (from 0.9.10): the next controllers' packet plugs them in
+	config.on_pad_kinds = [this](const std::vector<uint8_t> &kinds) {
+		std::lock_guard<std::mutex> lock(pads_mutex);
+		pad_kinds = kinds;
+	};
+	// Sleep, restart, shut down; Steam's games, Big Picture: the app's host only (the session's app)
+	config.on_power = [this](uint32_t request, uint8_t action) {
+		QMetaObject::invokeMethod(this, [this, request, action]() { Power(request, action); }, Qt::QueuedConnection);
+	};
+	config.on_launch = [this](uint32_t request, uint8_t op, uint32_t appid) {
+		QMetaObject::invokeMethod(this, [this, request, op, appid]() { Launch(request, op, appid); }, Qt::QueuedConnection);
 	};
 	config.on_keyframe_request = [this]() {
 		std::lock_guard<std::mutex> lock(pads_mutex);
@@ -582,12 +619,20 @@ void HostService::StartCapture(const PcSource::Target &target, const coplay::GcH
 		std::string error;
 		if(new_pads->Open(&error))
 		{
-			count = qBound(1, static_cast<int>(hello.pads), VirtualPads::kMaxPads);
-			new_pads->SetCount(count);
 			new_pads->on_rumble = [this](int index, uint8_t left, uint8_t right) {
 				if(server && index >= 0)
 					server->SetRumble(static_cast<size_t>(index), left, right);
 			};
+			// What is plugged in for each player, and what the game sets on a DualSense or DualShock 4
+			new_pads->on_feedback = [this](int index, const coplay::GcPadFeedback &feedback) {
+				if(server && index >= 0)
+					server->SetPadFeedback(static_cast<size_t>(index), feedback);
+			};
+			// An app that says which controller each player holds: plugged in as its first controllers'
+			// packet says, not as Xbox controllers first and then again (from 0.9.10)
+			const bool kinds_come = (hello.features & coplay::kGcFeaturePadPlayStation) && VirtualPads::PlayStationBuilt();
+			count = kinds_come ? 0 : qBound(1, static_cast<int>(hello.pads), VirtualPads::kMaxPads);
+			new_pads->SetCount(count);
 		}
 		else
 		{
@@ -621,7 +666,10 @@ void HostService::StartCapture(const PcSource::Target &target, const coplay::GcH
 		capture = std::move(new_capture);
 		pads = std::move(new_pads);
 		pad_count = pads ? count : 0;
+		pad_kinds.clear();
+		plugged_for.assign(static_cast<size_t>(pad_count), coplay::kGcPadXbox360);
 	}
+	pads_note.clear();
 	coplay::AudioHeader audio;
 	audio.valid = true;
 	audio.channels = PcCapture::kAudioChannels;
@@ -1012,7 +1060,10 @@ void HostService::StopCapture()
 		old_capture = std::move(capture);
 		old_pads = std::move(pads);
 		pad_count = 0;
+		pad_kinds.clear();
+		plugged_for.clear();
 	}
+	pads_note.clear();
 	// Outside the lock: stopping waits for the capture's threads, which send through the server
 	if(old_capture)
 		old_capture->Stop();
@@ -1150,7 +1201,10 @@ coplay::GcStatus HostService::Status() const
 	s.title = title.toStdString();
 	s.game = game.toStdString();
 	s.pads = static_cast<uint8_t>(pad_count);
-	s.pads_problem = pads_problem.toStdString();
+	// With controllers (from 0.9.10): a note, why a player's PlayStation controller is an Xbox one here;
+	// apps before it read pads_problem only without controllers
+	s.pads_problem = (pads_problem.isEmpty() ? pads_note : pads_problem).toStdString();
+	s.features |= Features();
 	s.switching = switching;
 	s.mode = HostSystem::SwitchableMode();
 	s.steam_menu = steam_menu ? 1 : 0;
@@ -1160,6 +1214,84 @@ coplay::GcStatus HostService::Status() const
 		s.sound = capture->SoundSource();
 	}
 	return s;
+}
+
+uint32_t HostService::Features()
+{
+	// Sleep, restart, shut down, and Steam's games: on every system (each answer says what it cannot)
+	uint32_t features = coplay::kGcFeaturePower | coplay::kGcFeatureLaunch;
+	// A DualSense (Linux, uhid) or a DualShock 4 (Windows, ViGEmBus) for who holds one, its motion,
+	// touchpad and what the game sets on it; a Mac has no controllers for the players at all
+	if(VirtualPads::PlayStationBuilt())
+		features |= coplay::kGcFeaturePadPlayStation | coplay::kGcFeaturePadMotion | coplay::kGcFeaturePadFeedback;
+	return features;
+}
+
+void HostService::Power(uint32_t request, uint8_t action)
+{
+	if(!server || !server->InSession() || powering)
+		return;
+	const QString words = HostSystem::PowerWords(action);
+	Log(QStringLiteral("\"%1\" asks this computer to %2").arg(app_name, words));
+	QString why;
+	if(!HostSystem::CanPower(action, &why))
+	{
+		Log(QStringLiteral("It cannot: %1").arg(why));
+		server->AnswerPower(request, action, false, why.toStdString());
+		return;
+	}
+	const std::string bye = action == coplay::kGcPowerSleep ? "The game computer goes to sleep."
+		: action == coplay::kGcPowerRestart ? "The game computer restarts." : "The game computer shuts down.";
+	// The answer and the session's end go out first: the network goes with the computer
+	auto end_session = [this, request, action, bye]() {
+		server->AnswerPower(request, action, true, std::string());
+		server->EndSession(coplay::GcByeReason::Power, bye);
+		// The players' controllers out, and the inhibitor that keeps it awake let go
+		StopCapture();
+	};
+	if(!HostSystem::PowerEndsSessionFirst(action))
+	{
+		// A Mac's restart and shut down: macOS may ask on its screen first; the session ends once it said yes
+		if(!HostSystem::Power(action, &why))
+		{
+			Log(QStringLiteral("It did not: %1").arg(why));
+			server->AnswerPower(request, action, false, why.toStdString());
+			return;
+		}
+		end_session();
+		return;
+	}
+	powering = true;
+	end_session();
+	// A moment for the last words to leave
+	QTimer::singleShot(800, this, [this, action]() {
+		powering = false;
+		QString failed;
+		if(!HostSystem::Power(action, &failed))
+			Log(QStringLiteral("This computer did not %1: %2").arg(HostSystem::PowerWords(action), failed));
+	});
+}
+
+void HostService::Launch(uint32_t request, uint8_t op, uint32_t appid)
+{
+	if(!server || !server->InSession())
+		return;
+	if(op == coplay::kGcLaunchList)
+	{
+		QString problem;
+		const std::vector<coplay::GcGame> games = HostSystem::SteamGames(&problem);
+		Log(QStringLiteral("\"%1\" asks for Steam's games: %2").arg(app_name)
+			.arg(games.empty() ? problem : QStringLiteral("%1 installed").arg(games.size())));
+		server->SendGames(request, games, games.empty() ? problem.toStdString() : std::string());
+		return;
+	}
+	const QString url = op == coplay::kGcLaunchBigPicture ? QStringLiteral("steam://open/bigpicture")
+		: QStringLiteral("steam://rungameid/%1").arg(appid);
+	QString why;
+	const bool ok = HostSystem::OpenSteam(url, &why);
+	Log(ok ? QStringLiteral("\"%1\" starts %2").arg(app_name, url)
+		: QStringLiteral("\"%1\" asked for %2, which did not start: %3").arg(app_name, url, why));
+	server->AnswerLaunch(request, op, ok, ok ? std::string() : why.toStdString());
 }
 
 void HostService::ShowPin(const QString &asking)

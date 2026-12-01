@@ -313,6 +313,74 @@ While an app plays on it, the game computer stays awake and keeps its screen on 
 inhibitor on Linux and SteamOS, an assertion on a Mac, Windows' own setting), even when nobody
 touches it; afterwards it sleeps as it is set to.
 
+### The controllers there (from 0.9.10)
+
+**What each player holds.** The game computer plugs in the kind of controller each player
+holds, where it can: a **DualSense** on Linux and SteamOS (through the kernel's uhid, which the
+kernel's own `hid-playstation` driver then drives as a wired DualSense, so Steam, SDL and games
+see the real thing), a **DualShock 4** on Windows (through the bundled ViGEmBus driver, which has
+no DualSense). Who holds a DualShock 4 gets a DualSense on Linux, who holds a DualSense a
+DualShock 4 on Windows; who holds an Xbox or another controller, or plays with the keyboard, an
+Xbox 360 controller as before. A Mac has no controllers for the players at all (as before). The
+app says which kind each player holds after the controllers it sends; a game computer before
+0.9.10 does not read it and plugs in Xbox controllers.
+
+**Motion and touchpad.** A DualSense or DualShock 4 there gets the player's gyro and
+accelerometer (as the app's controller reads them) and both touch points; the touchpad's click
+is its own button there (on an Xbox controller it stays **Back**, as before).
+
+**What the game sets comes back.** With a DualSense or DualShock 4 there, what the game sets on
+it comes back to the player's own controller: the motors (as before, for every kind), and on a
+DualSense the **adaptive triggers**, the **light bar** and the **player lights**, on a DualShock 4
+the light bar. For the host's own controllers here it is applied as for a PS5 session; friends who
+share player 1 get the triggers and the light bar too, a friend with a player of their own the
+motors only. A DualSense's haptics (its speaker-driven vibration) do not travel: the game computer
+only has the motors' values of a USB DualSense.
+
+**Permissions.** On Linux the DualSense needs `/dev/uhid` for the user, as the Xbox controllers
+need `/dev/uinput`: **Set up controllers** in the app, or `controltogether-host controllers`, writes
+one udev rule for both (`KERNEL=="uhid", SUBSYSTEM=="misc", OPTIONS+="static_node=uhid",
+TAG+="uaccess"`, as Sunshine's) and loads `uhid`. Without it, a player who holds a PlayStation
+controller gets an Xbox controller, and the app says why. On Windows the DualShock 4 needs nothing
+more than ViGEmBus.
+
+**Each controller here its own player.** Every controller at the host's side is a player of its
+own on a game computer (couch co-op), once somebody uses it: the first one used is player 1 (with
+the keyboard and anything else), each other one the lowest player that is free, from the same
+players 2 to 4 as the friends with **Each their own controller**; a notice says "… plays as player
+2", its lights say so too, and the host's place in the room's list shows **P1 P2**. With all four
+taken, another controller plays along as player 1. A controller that goes frees its player; when
+player 1's goes, the next one used is player 1's. **Disconnect controller(s)** in the stream menu
+takes all of them out of the game, as for a console. With a game computer before 0.9.10 the same
+happens: it plugs in as many Xbox controllers as there are players.
+
+### Sleep, restart, shut down, Big Picture and games (from 0.9.10)
+
+The stream menu has **Game computer** for the host (never for a friend): **Start Big Picture**,
+**Start a game…** (Steam's installed games there, with a field to find one), **Sleep**, **Restart**
+and **Shut down**. Each of the last three asks first, says what happens (the session ends, for the
+friends too; open programs are closed on a restart or shut down), and the session then ends with
+"… went to sleep", "… restarts" or "… shuts down". Where it cannot, a notice says why, and the
+session goes on.
+
+How each system does it, as the user controltogether-host runs as (no administrator):
+
+| | Sleep | Restart, shut down | Needs |
+| :--- | :--- | :--- | :--- |
+| Linux, SteamOS | logind `Suspend` | logind `Reboot`, `PowerOff` (`systemctl` without D-Bus) | logind's own rules: the user of the active session may, without a password (from a user service polkit takes the user's session); asked first with `CanSuspend`/`CanReboot`/`CanPowerOff`, so "challenge" (another user logged in, or a system set up so) is said instead of tried |
+| Windows | `SetSuspendState` (sleep, not hibernation) | `InitiateShutdown` (open programs closed, as `shutdown /f`) | the user's own `SeShutdownPrivilege`, which every desktop user has; switched on in the process first |
+| macOS | `pmset sleepnow` | System Events' `restart` / `shut down` | macOS asks once on the Mac's screen whether controltogether-host may control System Events (Privacy & Security, Automation); until somebody allows it there, the app is told so |
+
+Its own inhibitor (which keeps it awake while somebody plays) is let go first; logind does not
+let one's own inhibitor stop one's own sleep anyway.
+
+Big Picture and games go through Steam: `steam://open/bigpicture` and `steam://rungameid/<id>`,
+handed to Steam's own command on Linux (on the display Steam runs on, so the Steam that runs takes
+it, Game Mode's too, or the Flatpak's), to the shell on Windows, to `open` on a Mac. The list is
+read from Steam's own files there, nothing of Steam's is asked: `steamapps/libraryfolders.vdf` for
+every library (other drives, a card), and each library's `appmanifest_*.acf` that is installed
+(Proton, Steam's runtimes, its redistributables and SteamVR are left out), by name.
+
 ### Player order on a Steam Deck (and with a controller at the game computer)
 
 The game numbers the controllers in the order the game computer has them. On a Steam Deck the
@@ -465,6 +533,18 @@ and the service started anew (exit 75, as for launchd) within a minute after it.
 AppImage itself is built by the CI only: what is in it, its size, and the PIN over Game Mode
 from it are proven there and on a Deck.
 
+Tried for 0.9.10 (2026-12-01), on a Mac only: the protocol of the controllers' kinds, motion,
+touch and feedback, power and Steam's games (old and new apps and game computers both ways), the
+DualSense's and DualShock 4's report bytes and the reading of Steam's files, by the library's
+tests; the app and controltogether-host built for the Mac; the Linux (uhid) and Windows
+(ViGEmBus DualShock 4, sleep, shut down) parts built by the CI only. **Not tried yet:** a virtual
+DualSense on a real Linux or SteamOS game computer (whether hid-playstation and Steam take it as
+the code expects, the feature reports, the calibration), a DualShock 4 through ViGEmBus, the
+adaptive triggers and light bar coming back to a real DualSense, sleep, restart and shut down on
+any real game computer (polkit on SteamOS, Windows' privilege, the Mac's Automation question),
+Big Picture and games through Steam, and two or more controllers at the host as separate players
+with a real game.
+
 Not tried yet: a real **Steam Deck** (Game Mode's gamescope picture, Desktop Mode's screen
 sharing, uinput there, the player order, whether Game Mode's own sleep respects the inhibitor,
 the PIN over Game Mode: its window and its mark were checked on an X server, not under gamescope), **SteamOS** on a Steam Machine, a real **Windows** PC (capture,
@@ -533,6 +613,25 @@ computer.
     guests are there. Tests: `coplay-tests gc_rate`, `gc_session_comes_back`, `gc_session_ends_when`,
     `gc_new_app`, `gc_session_parity`, `gc_session_rate`; the encoder: `pcsource-retarget-test`; the
     wake settings: `hostwake-test`.
+- Controllers' kinds (0.9.10, `kGcFeaturePadPlayStation`): after the `Pads` packet's PadStates,
+  `u8 count` and a `GcPadKind` per player (0 Xbox 360, 1 DualSense, 2 DualShock 4), only to a game
+  computer with the bit; it reads them only from an app whose Hello has it, and tells
+  `on_pad_kinds` when they change. `PadFeedback` (0xB6, `kGcFeaturePadFeedback`): `u32` sequence,
+  `u8` count, then per player its index, the kind plugged in there, which parts the game set
+  (`GcPadFeedbackPart`), the light bar's RGB, the five player lights, and both triggers' mode and
+  ten parameters as a DualSense's output report has them; when something changes and every second.
+  The motors stay in `GcStatus`. A PlayStation controller that became an Xbox one: why, in
+  `GcStatus::pads_problem` with controllers (apps before read it only without). The reports
+  themselves: `coplay/include/coplay/gamecomputer_pads.h` (tests `gc_dualsense_*`,
+  `gc_dualshock4_report`); the devices: `gui/src/virtualpads.cpp` (`UhidDualSense`, ViGEm's
+  `vigem_target_ds4_update_ex`).
+- Power (0xA8, `kGcFeaturePower`) and Launch (0xA9, `kGcFeatureLaunch`): app → game computer
+  `u32` request, `u8` action (`GcPowerAction`) or op (`GcLaunchOp`, then `u32` Steam app id), sent
+  three times and done once; answered with the same type (`u32` request, `u8` what, `u8` done,
+  `Str16` why; the list of games in pieces of `u16` total, `u16` first, `u8` count, `u32` id and
+  `Str8` name each). The game computer takes them only from an app whose Hello says it can; the app
+  sends them only to one whose status says it can. Done, the session ends with
+  `GcByeReason::Power` (5). Steam's files: `coplay/include/coplay/gamecomputer_steam.h`.
 - Without the app: `coplay-sim gc-find`, `coplay-sim gc-pair ADDRESS`, `coplay-sim gc-play
   ADDRESS --app-id … --key … --pads 4 --press`, `coplay-sim gc-update ADDRESS --app-id … --key …`.
 - controltogether-host's own AppImage: `scripts/build-host-appimage.sh` (the service's program,
