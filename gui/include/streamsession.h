@@ -1166,6 +1166,14 @@ class StreamSession : public QObject
 		 * -1 where it is not known (no game computer, or one before 1.0.0 for the encoder).
 		 */
 		int GetLinkRttMs() const { return gc_link_rtt_ms; }
+		/**
+		 * There and back (ms) for the stream statistics: to a game computer (its link), to the host (a
+		 * guest's link), to a console (measured as the session started); -1 where it does not apply
+		 * (this computer) or is not known yet.
+		 */
+		int GetRoundTripMs() const;
+		/** A picture's time in the decoder lately (ms), -1 where not known (StreamStats). */
+		double GetDecodeMs() const;
 		int GetLinkFps() const { return gc_link_fps; }
 		int GetLinkEncoderKbps() const { return gc_link_encoder_kbps; }
 		int GetLinkEncodeUs() const { return gc_link_encode_us; }

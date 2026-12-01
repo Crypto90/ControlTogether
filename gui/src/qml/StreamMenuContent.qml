@@ -1471,14 +1471,17 @@ FocusScope {
                     onClicked: Chiaki.window.toggleFullscreen()
                 }
 
-                // Settings → Sound & Wi-Fi → Stream statistics while playing, at hand
+                // Settings → Sound & Wi-Fi → Stream statistics while playing, at hand: off, compact,
+                // detailed, off
                 DockButton {
                     id: statsButton
                     visible: streamMenu.pictureShown
-                    checked: Chiaki.settings.showStreamStats
+                    checked: Chiaki.settings.streamStatsLevel > 0
                     iconName: "stats"
-                    tip: qsTr("Stream statistics while playing")
-                    onClicked: Chiaki.settings.showStreamStats = !Chiaki.settings.showStreamStats
+                    tip: Chiaki.settings.streamStatsLevel === 1 ? qsTr("Stream statistics: compact (next: detailed)")
+                         : Chiaki.settings.streamStatsLevel === 2 ? qsTr("Stream statistics: detailed (next: off)")
+                         : qsTr("Stream statistics (next: compact)")
+                    onClicked: Chiaki.settings.streamStatsLevel = (Chiaki.settings.streamStatsLevel + 1) % 3
                 }
 
                 DockButton {

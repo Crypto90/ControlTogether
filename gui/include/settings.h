@@ -637,8 +637,31 @@ class Settings : public QObject
 		RumbleHapticsIntensity GetRumbleHapticsIntensity() const;
 		void SetRumbleHapticsIntensity(RumbleHapticsIntensity intensity);
 
-		bool GetShowStreamStats() const            { return settings.value("settings/show_stream_stats", false).toBool(); }
-		void SetShowStreamStats(bool enabled)      { settings.setValue("settings/show_stream_stats", enabled); }
+		/** The stream statistics shown at all (a level above off: StreamStats::Level). */
+		bool GetShowStreamStats() const            { return GetStreamStatsLevel() > 0; }
+		void SetShowStreamStats(bool enabled)      { SetStreamStatsLevel(enabled ? 2 : 0); }
+		/**
+		 * The stream statistics' level (from 1.0.0, StreamStats::Level): 0 off, 1 the compact line, 2 the
+		 * detailed card. Before, only on or off ("show_stream_stats"): on is the detailed card. That key is
+		 * kept as it was for an app before 1.0.0.
+		 */
+		int GetStreamStatsLevel() const
+		{
+			if(settings.contains("settings/stream_stats_level"))
+				return qBound(0, settings.value("settings/stream_stats_level").toInt(), 2);
+			return settings.value("settings/show_stream_stats", false).toBool() ? 2 : 0;
+		}
+		void SetStreamStatsLevel(int level)
+		{
+			settings.setValue("settings/stream_stats_level", qBound(0, level, 2));
+			settings.setValue("settings/show_stream_stats", level > 0);
+		}
+		/** What the compact line shows (StreamStats::Item bits; StreamStats::kDefaultItems until chosen). */
+		uint32_t GetStreamStatsItems() const      { return settings.value("settings/stream_stats_items", 1u | 4u | 8u | 16u).toUInt() & 0xffu; }
+		void SetStreamStatsItems(uint32_t items)  { settings.setValue("settings/stream_stats_items", items & 0xffu); }
+		/** Where they stand on the picture (StreamStats::Corner): top right until chosen. */
+		int GetStreamStatsCorner() const           { return qBound(0, settings.value("settings/stream_stats_corner", 1).toInt(), 3); }
+		void SetStreamStatsCorner(int corner)      { settings.setValue("settings/stream_stats_corner", qBound(0, corner, 3)); }
 
 		// Asking GitHub at start whether a newer release exists (qmlbackend_update.cpp)
 		bool GetUpdateCheckEnabled() const		{ return settings.value("settings/update_check", true).toBool(); }

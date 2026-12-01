@@ -1777,8 +1777,11 @@ export class StreamMenu {
     this.fullButton.classList.toggle('checked', !!full);
     this.fullButton.setAttribute('aria-pressed', full ? 'true' : 'false');
     this.fullButton.title = full ? 'Leave full screen' : 'Full screen';
+    // stats: the statistics' level (js/statsline.js), stepped through by the button as in the app
     this.statsButton.classList.toggle('checked', !!stats);
     this.statsButton.setAttribute('aria-pressed', stats ? 'true' : 'false');
+    this.statsButton.title = stats === 1 ? 'Stream statistics: compact (next: detailed)'
+      : stats === 2 ? 'Stream statistics: detailed (next: off)' : 'Stream statistics (next: compact)';
     this.layoutSoon();
     this.recoverSoon();
   }

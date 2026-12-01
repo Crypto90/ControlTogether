@@ -44,9 +44,11 @@ extern "C" {
 #include <QFile>
 #include <QWidget>
 #include <QLabel>
+#include "streamstats.h"
 #include <QMessageBox>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
+#include <QGridLayout>
 #include <QFrame>
 #include <QFont>
 #include <QFontDatabase>
@@ -345,10 +347,11 @@ static constexpr const char *kStatsBadColour = "#f0466e";
 class StatsOverlayWidget : public QWidget
 {
 public:
-    StatsOverlayWidget(QmlMainWindow *owner, QmlBackend *backend)
+    StatsOverlayWidget(QmlMainWindow *owner, QmlBackend *backend, Settings *settings)
         : QWidget(nullptr)
         , owner(owner)
         , backend(backend)
+        , settings(settings)
     {
         setObjectName(QStringLiteral("statsOverlayWidget"));
         setWindowFlags(Qt::ToolTip | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::WindowDoesNotAcceptFocus | Qt::WindowTransparentForInput);
@@ -358,10 +361,10 @@ public:
         setFocusPolicy(Qt::NoFocus);
         setAutoFillBackground(false);
 
-        auto *outer = new QHBoxLayout(this);
-        outer->setContentsMargins(0, 0, 6, 0);
+        // In the corner chosen in Settings (StreamStats::Corner): the card, or the compact line
+        outer = new QGridLayout(this);
+        outer->setContentsMargins(10, 10, 10, 10);
         outer->setSpacing(0);
-        outer->addStretch(1);
 
         // The app's dark glass card, dark enough that the words stay readable over a bright game picture
         auto *panel = new QFrame(this);
@@ -431,11 +434,41 @@ public:
         fpsRow = makeRow(tr("Frame rate"), fpsValue);
         encoderRow = makeRow(tr("Encoder"), encoderValue);
 
-        outer->addWidget(panel, 0, Qt::AlignRight | Qt::AlignVCenter);
+        outer->addWidget(panel, 0, 0, Qt::AlignRight | Qt::AlignTop);
+        this->panel = panel;
+
+        // The compact line (StreamStats::kCompact): one small line of what the player chose
+        compact = new QFrame(this);
+        compact->setObjectName(QStringLiteral("statsCompact"));
+        compact->setStyleSheet(QStringLiteral(
+            "#statsCompact {"
+            "  background: rgba(21, 18, 43, 200);"
+            "  border: 1px solid rgba(255, 255, 255, 26);"
+            "  border-radius: 10px;"
+            "}"
+            "QLabel { background: transparent; }"));
+        auto *compactLayout = new QHBoxLayout(compact);
+        compactLayout->setContentsMargins(10, 4, 10, 4);
+        compactText = new QLabel(compact);
+        QFont compactFont = valueFont;
+        compactFont.setPixelSize(13);
+        compactFont.setWeight(QFont::Medium);
+        compactText->setFont(compactFont);
+        compactText->setTextInteractionFlags(Qt::NoTextInteraction);
+        setValueColour(compactText, kStatsTextColour);
+        compactLayout->addWidget(compactText);
+        compact->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+        outer->addWidget(compact, 0, 0, Qt::AlignRight | Qt::AlignTop);
+        compact->hide();
+
+        // Settings changed meanwhile (the level by the stream menu's button, the corner, the items)
+        refresh_timer.setInterval(500);
+        connect(&refresh_timer, &QTimer::timeout, this, &StatsOverlayWidget::refresh);
 
         connect(owner, &QmlMainWindow::queueDepthAverageChanged, this, &StatsOverlayWidget::refresh);
         connect(owner, &QmlMainWindow::pendingFrameAgeChanged, this, &StatsOverlayWidget::refresh);
         connect(owner, &QmlMainWindow::droppedFramesChanged, this, &StatsOverlayWidget::refresh);
+        connect(owner, &QmlMainWindow::frameRatesChanged, this, &StatsOverlayWidget::refresh);
         if (backend) {
             connect(backend, &QmlBackend::sessionChanged, this, [this](StreamSession *s) {
                 setSession(s);
@@ -457,7 +490,9 @@ public:
             updateTransientParent();
             if (owner)
                 owner->requestActivate();
+            refresh_timer.start();
         } else {
+            refresh_timer.stop();
             if (QWindow *overlay_window = windowHandle())
                 overlay_window->setTransientParent(nullptr);
             hide();
@@ -501,6 +536,27 @@ public:
     {
         StreamSession *session = current_session;
         const bool hasSession = session != nullptr;
+        // The level and the corner chosen (the stream menu's button steps through the levels)
+        const int level = settings ? settings->GetStreamStatsLevel() : StreamStats::kDetailed;
+        const int corner = settings ? settings->GetStreamStatsCorner() : StreamStats::kTopRight;
+        const Qt::Alignment align = (corner == StreamStats::kTopLeft || corner == StreamStats::kBottomLeft ? Qt::AlignLeft : Qt::AlignRight)
+            | (corner == StreamStats::kBottomLeft || corner == StreamStats::kBottomRight ? Qt::AlignBottom : Qt::AlignTop);
+        if (align != placed) {
+            placed = align;
+            outer->setAlignment(panel, align);
+            outer->setAlignment(compact, align);
+        }
+        const bool detailed = level == StreamStats::kDetailed;
+        panel->setVisible(detailed);
+        compact->setVisible(level == StreamStats::kCompact);
+        if (level == StreamStats::kCompact) {
+            const QString line = StreamStats::CompactLine(Values(session),
+                settings ? settings->GetStreamStatsItems() : StreamStats::kDefaultItems);
+            if (compactText->text() != line)
+                compactText->setText(line.isEmpty() ? QStringLiteral("…") : line);
+            compact->adjustSize();
+            return;
+        }
 
         bitrateRow->setVisible(hasSession);
         if (hasSession)
@@ -566,6 +622,33 @@ public:
     }
 
 private:
+    /** The numbers of now for the compact line; what does not apply stays negative (left out). */
+    StreamStats::Values Values(StreamSession *session) const
+    {
+        StreamStats::Values v;
+        if (owner) {
+            v.shown_fps = owner->shownFps();
+            v.arriving_fps = owner->arrivingFps();
+            v.frames_dropped = owner->droppedFrames();
+        }
+        if (!session)
+            return v;
+        v.mbps = session->GetMeasuredBitrate();
+        const double loss = session->GetAveragePacketLoss() * 100.0;
+        v.loss_percent = std::isfinite(loss) ? loss : -1;
+        v.frames_lost = session->GetFramesLost();
+        v.rtt_ms = session->GetRoundTripMs();
+        v.decode_ms = session->GetDecodeMs();
+        // A game computer: the pictures that arrive as its link counts them, its encoder's time
+        if (session->IsGameComputer()) {
+            if (session->GetLinkFps() > 0)
+                v.arriving_fps = session->GetLinkFps();
+            if (session->GetLinkEncodeUs() > 0)
+                v.encode_ms = session->GetLinkEncodeUs() / 1000.0;
+        }
+        return v;
+    }
+
     // The app's font, loaded once for every overlay; empty where it could not be loaded
     static QString statsFontFamily()
     {
@@ -590,7 +673,14 @@ private:
 
     QPointer<QmlMainWindow> owner;
     QPointer<QmlBackend> backend;
+    Settings *settings = nullptr;
     QPointer<StreamSession> current_session;
+    QGridLayout *outer = nullptr;
+    QFrame *panel = nullptr;
+    QFrame *compact = nullptr;
+    QLabel *compactText = nullptr;
+    Qt::Alignment placed = Qt::AlignRight | Qt::AlignTop;
+    QTimer refresh_timer;
     QWidget *bitrateRow = nullptr;
     QWidget *queueRow = nullptr;
     QWidget *pendingRow = nullptr;
@@ -3448,6 +3538,7 @@ void QmlMainWindow::presentFrame(ChiakiFfmpegFrame frame, int32_t frames_lost, q
 
     if (!frame.frame)
         return;
+    arrived_frames_current.fetchAndAddRelaxed(1);
 
     if (bypass_frame_queue) {
         bool stored_direct = false;
@@ -5620,7 +5711,7 @@ renderer_backend_ready:
     connect(qml_engine, &QQmlEngine::quit, this, &QWindow::close);
 
     backend = new QmlBackend(settings, this);
-    stats_overlay_widget = new StatsOverlayWidget(this, backend);
+    stats_overlay_widget = new StatsOverlayWidget(this, backend, settings);
     // The mouse is caught and let go as soon as what decides it changes, not at the next event
     connect(backend->keyMouse(), &KeyMouse::optionsChanged, this, &QmlMainWindow::updateMouseCatch);
     connect(backend->keyMouse(), &KeyMouse::tryingChanged, this, &QmlMainWindow::updateMouseCatch);
@@ -5804,6 +5895,17 @@ renderer_backend_ready:
         if (dropped_frames != dropped_frames_next) {
             dropped_frames = dropped_frames_next;
             emit droppedFramesChanged();
+        }
+        // Pictures drawn and arrived this second (the stream statistics), none without a picture
+        const int shown = shown_frames_current.fetchAndStoreRelaxed(0);
+        const int arrived = arrived_frames_current.fetchAndStoreRelaxed(0);
+        const bool picture = session && has_video;
+        const int shown_next = picture ? shown : -1;
+        const int arriving_next = picture ? arrived : -1;
+        if (shown_next != shown_fps || arriving_next != arriving_fps) {
+            shown_fps = shown_next;
+            arriving_fps = arriving_next;
+            emit frameRatesChanged();
         }
     });
 
@@ -7432,6 +7534,8 @@ void QmlMainWindow::render()
     const std::remove_cv_t<std::remove_pointer_t<decltype(pl_frame_mix::timestamps)>> direct_timestamps[] = { 0 };
     // The direct picture, also while delivery has just changed to the queue and it has none yet
     bool draw_direct_frame = bypass_frame_queue;
+    // A picture not drawn before is drawn now (the stream statistics' shown frame rate)
+    bool new_picture = false;
     if (draw_direct_frame) {
         AVFrame *incoming = nullptr;
         bool reset_direct_frame = false;
@@ -7444,6 +7548,7 @@ void QmlMainWindow::render()
             mapDirectFrame(nullptr);
         if (incoming)
             mapDirectFrame(incoming);
+        new_picture = incoming != nullptr;
         direct_render_frame = direct_frame;
         frame_mix = {};
         frame_mix.num_frames = direct_frame.num_planes > 0 ? 1 : 0;
@@ -7551,6 +7656,19 @@ void QmlMainWindow::render()
         if (queue_status == PL_QUEUE_ERR) {
             finalize_render();
             return;
+        }
+    }
+    if (!draw_direct_frame && frame_mix.num_frames > 0 && frame_mix.signatures) {
+        // The queue's picture of now: the last one that has begun
+        int current = 0;
+        for (int i = 0; i < frame_mix.num_frames; i++) {
+            if (frame_mix.timestamps[i] > 0)
+                break;
+            current = i;
+        }
+        if (frame_mix.signatures[current] != last_shown_signature) {
+            last_shown_signature = frame_mix.signatures[current];
+            new_picture = true;
         }
     }
     if (!draw_direct_frame && direct_frame.num_planes > 0) {
@@ -8283,6 +8401,8 @@ void QmlMainWindow::render()
             return;
         }
     }
+    if (new_picture && frame_mix.num_frames > 0)
+        shown_frames_current.fetchAndAddRelaxed(1);
 
     const qint64 render_setup_ready_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
     if (render_setup_ready_us >= render_setup_config_after_us) {

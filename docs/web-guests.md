@@ -116,7 +116,8 @@ app, piece by piece, from the app's own sources:
   because a page cannot count on a keyboard. While it is open nothing goes to
   the game, as in the app. The dock has the app's **Controller** list (rumble
   strength, **Controllers…**, **Keyboard & mouse…**), **Full screen** and the
-  **Stream statistics while playing** with the app's numbers, the panel
+  **Stream statistics while playing** with the app's numbers (off, the compact line, every number;
+  what the line shows and its corner under **General**), the panel
   **Voice & webcam…**; the app's stream menu has the same.
 - **The connecting screen** (`gui/src/qml/connect/ConnectScene.qml`, on the page
   `js/connectscreen.js`): from being let in to the first picture the app's

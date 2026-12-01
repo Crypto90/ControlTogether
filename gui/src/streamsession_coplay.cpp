@@ -2218,6 +2218,21 @@ bool StreamSession::CoPlayDesktopCapturing() const
 	return GuestDesktopCapturing() || GcDesktopCapturing();
 }
 
+int StreamSession::GetRoundTripMs() const
+{
+	if(gc_remote)
+		return gc_link_rtt_ms;
+	if(std::shared_ptr<coplay::Client> client = CoPlayClient())
+	{
+		const uint32_t rtt = client->Stats().rtt_ms;
+		return rtt ? static_cast<int>(rtt) : -1;
+	}
+	if(!HasConsole())
+		return -1;
+	// The console's, measured as the session started (Senkusha)
+	return session.rtt_us ? static_cast<int>((session.rtt_us + 500) / 1000) : -1;
+}
+
 bool StreamSession::CoPlayDesktopPointerShown() const
 {
 	// Windows, macOS and the Linux desktops share the pointer in the picture (KDE's and GNOME's drawn

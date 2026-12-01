@@ -283,15 +283,66 @@ C.SettingsPage {
 
                 C.SettingsRow {
                     title: qsTr("Stream statistics while playing")
-                    keywords: qsTr("stats bitrate latency fps packet loss numbers")
+                    subtitle: Chiaki.settings.streamStatsLevel === 1 ? qsTr("One small line of what you choose below.")
+                              : Chiaki.settings.streamStatsLevel === 2 ? qsTr("Every number on a card.")
+                              : qsTr("The stats button in the stream menu steps through these too.")
+                    keywords: qsTr("stats bitrate latency fps packet loss numbers compact detailed")
                     textMinimum: 180
-                    switchItem: stats
 
-                    C.Toggle {
-                        id: stats
-                        Accessible.name: qsTr("Stream statistics while playing")
-                        checked: Chiaki.settings.showStreamStats
-                        onToggled: Chiaki.settings.showStreamStats = checked
+                    C.Segmented {
+                        // Chiaki.settings.streamStatsLevel: 0 off, 1 compact, 2 detailed
+                        model: [qsTr("Off"), qsTr("Compact"), qsTr("Detailed")]
+                        currentIndex: Chiaki.settings.streamStatsLevel
+                        onActivated: (index) => Chiaki.settings.streamStatsLevel = index
+                    }
+                }
+
+                C.SettingsRow {
+                    title: qsTr("Where they stand")
+                    subtitle: qsTr("The corner of the picture for the line or the card.")
+                    keywords: qsTr("stats corner position top bottom left right")
+                    textMinimum: 180
+                    sub: true
+                    visible: Chiaki.settings.streamStatsLevel > 0
+
+                    C.Segmented {
+                        // Chiaki.settings.streamStatsCorner: 0 top left, 1 top right, 2 bottom left, 3 bottom right
+                        model: [qsTr("Top left"), qsTr("Top right"), qsTr("Bottom left"), qsTr("Bottom right")]
+                        currentIndex: Chiaki.settings.streamStatsCorner
+                        onActivated: (index) => Chiaki.settings.streamStatsCorner = index
+                    }
+                }
+
+                // What the compact line shows: one switch each (StreamStats::Item bits)
+                Repeater {
+                    model: [
+                        { bit: 1, title: qsTr("Shown frame rate"), text: qsTr("Pictures your screen shows a second.") },
+                        { bit: 2, title: qsTr("Arriving frame rate"), text: qsTr("Pictures that arrive a second, before they are shown.") },
+                        { bit: 4, title: qsTr("Round trip"), text: qsTr("There and back to the console, the host or the game computer.") },
+                        { bit: 8, title: qsTr("Bit rate"), text: qsTr("How much of the picture and sound arrives a second.") },
+                        { bit: 16, title: qsTr("Loss"), text: qsTr("What gets lost on the way, before it is repaired.") },
+                        { bit: 32, title: qsTr("Lost and dropped frames"), text: qsTr("Pictures lost on the way, and the ones dropped here.") },
+                        { bit: 64, title: qsTr("Decode time"), text: qsTr("A picture's time in this computer's decoder.") },
+                        { bit: 128, title: qsTr("Encoder"), text: qsTr("A game computer's time to encode a picture.") }
+                    ]
+
+                    delegate: C.SettingsRow {
+                        required property var modelData
+                        title: modelData.title
+                        subtitle: modelData.text
+                        keywords: qsTr("stats compact line")
+                        textMinimum: 180
+                        sub: true
+                        visible: Chiaki.settings.streamStatsLevel === 1
+                        switchItem: itemToggle
+
+                        C.Toggle {
+                            id: itemToggle
+                            Accessible.name: modelData.title
+                            checked: (Chiaki.settings.streamStatsItems & modelData.bit) !== 0
+                            onToggled: Chiaki.settings.streamStatsItems = checked ? (Chiaki.settings.streamStatsItems | modelData.bit)
+                                                                                  : (Chiaki.settings.streamStatsItems & ~modelData.bit)
+                        }
                     }
                 }
             }

@@ -444,6 +444,14 @@ static void SessionSetsuCb(SetsuEvent *event, void *user);
 #if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
 static void SessionSDeckCb(SDeckEvent *event, void *user);
 #endif
+double StreamSession::GetDecodeMs() const
+{
+	if(!ffmpeg_decoder)
+		return -1;
+	const double us = chiaki_ffmpeg_decoder_decode_us(ffmpeg_decoder);
+	return us > 0 ? us / 1000.0 : -1;
+}
+
 static void FfmpegFrameCb(ChiakiFfmpegDecoder *decoder, void *user);
 
 StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObject *parent)

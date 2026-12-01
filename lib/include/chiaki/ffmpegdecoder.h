@@ -55,6 +55,12 @@ struct chiaki_ffmpeg_decoder_t
 	 * the card refuses it when it starts (chiaki_ffmpeg_decoder_set_software()).
 	 */
 	uint32_t software_codecs;
+	/** When the last packets went in (their pts and the time), for a picture's time in the decoder. */
+	int64_t decode_in_pts[16];
+	uint64_t decode_in_us[16];
+	unsigned decode_in_next;
+	/** A picture's time in the decoder lately (µs, averaged; 0: not known yet). */
+	double decode_us;
 };
 
 CHIAKI_EXPORT ChiakiErrorCode chiaki_ffmpeg_decoder_init(ChiakiFfmpegDecoder *decoder, ChiakiLog *log,
@@ -73,6 +79,8 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_ffmpeg_decoder_set_codec(ChiakiFfmpegDecode
  * it starts, FFmpeg tries again (and says so) at every key frame and decodes in software anyway.
  */
 CHIAKI_EXPORT void chiaki_ffmpeg_decoder_set_software(ChiakiFfmpegDecoder *decoder, ChiakiCodec codec, bool software);
+/** A picture's time from going into the decoder to coming out of it lately (µs, averaged); 0 while not known. */
+CHIAKI_EXPORT double chiaki_ffmpeg_decoder_decode_us(ChiakiFfmpegDecoder *decoder);
 CHIAKI_EXPORT bool chiaki_ffmpeg_decoder_video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool frame_recovered, void *user);
 CHIAKI_EXPORT ChiakiFfmpegFrame chiaki_ffmpeg_decoder_pull_frame(ChiakiFfmpegDecoder *decoder, int32_t *frames_lost);
 CHIAKI_EXPORT enum AVPixelFormat chiaki_ffmpeg_decoder_get_pixel_format(ChiakiFfmpegDecoder *decoder);

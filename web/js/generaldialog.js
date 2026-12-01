@@ -10,6 +10,7 @@ import { el } from './dom.js';
 import { group, pill, row, segmented, toggle } from './setparts.js';
 import { MENU_CAPS } from './controllers.js';
 import { buttonSelects, capsFor } from './controllersdialog.js';
+import { STATS_ITEMS } from './statsline.js';
 
 const MAC = /Mac|iPhone|iPad/.test((typeof navigator !== 'undefined' && (navigator.platform || navigator.userAgent)) || '');
 
@@ -116,7 +117,32 @@ export class GeneralDialog {
     this.menuButtonsRow = row({ title: 'Buttons', subtitle: 'Up to four, held together.', sub: true, textMin: 120, controls: [this.menuSelects] });
     const streaming = group('While streaming', [menu, this.menuButtonsRow]);
 
-    this.body.replaceChildren(notify, ends, streaming);
+    // ---- the stream statistics (the app's Settings › Sound & Wi-Fi), the same rows and words
+    this.statsSeg = segmented('Stream statistics while playing', ['Off', 'Compact', 'Detailed'], prefs.statsLevel || 0,
+      (index) => {
+        this.h.onPref('statsLevel', index);
+        this.refresh();
+      });
+    this.statsRow = row({ title: 'Stream statistics while playing', subtitle: ' ', controls: [this.statsSeg] });
+    this.cornerSeg = segmented('Where they stand', ['Top left', 'Top right', 'Bottom left', 'Bottom right'], prefs.statsCorner,
+      (index) => {
+        this.h.onPref('statsCorner', index);
+        this.refresh();
+      });
+    this.cornerRow = row({ title: 'Where they stand', subtitle: 'The corner of the picture for the line or the card.', sub: true, controls: [this.cornerSeg] });
+    this.itemRows = STATS_ITEMS.map((item) => {
+      const t = toggle(item.title, (prefs.statsItems & item.bit) !== 0, (on) => {
+        const now = this.h.prefs().statsItems;
+        this.h.onPref('statsItems', on ? (now | item.bit) : (now & ~item.bit));
+      });
+      const r = row({ title: item.title, subtitle: item.text, sub: true, switch: t });
+      r.toggle_ = t;
+      r.bit_ = item.bit;
+      return r;
+    });
+    const stats = group('Stream statistics', [this.statsRow, this.cornerRow, ...this.itemRows]);
+
+    this.body.replaceChildren(notify, ends, streaming, stats);
     this.refresh();
   }
 
@@ -137,5 +163,17 @@ export class GeneralDialog {
     this.menuChange.set('ghost', this.changingCombination ? 'Done' : 'Change…', '');
     this.menuButtonsRow.hidden = !(this.changingCombination && prefs.menuOn);
     this.menuSelects.set(prefs.menuButtons);
+    if (this.statsSeg) {
+      const level = prefs.statsLevel || 0;
+      this.statsSeg.set(level);
+      this.statsRow.setSubtitle(level === 1 ? 'One small line of what you choose below.'
+        : level === 2 ? 'Every number on a card.' : 'The stats button in the stream menu steps through these too.');
+      this.cornerSeg.set(prefs.statsCorner);
+      this.cornerRow.hidden = level === 0;
+      for (const r of this.itemRows) {
+        r.toggle_.checked = (prefs.statsItems & r.bit_) !== 0;
+        r.hidden = level !== 1;
+      }
+    }
   }
 }

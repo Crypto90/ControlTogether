@@ -5,6 +5,7 @@
 #include <libavutil/hwcontext.h>
 #include <libavutil/pixdesc.h>
 #include <math.h>
+#include <string.h>
 
 static enum AVCodecID chiaki_codec_av_codec_id(ChiakiCodec codec)
 {
@@ -77,6 +78,10 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_ffmpeg_decoder_init(ChiakiFfmpegDecoder *de
 	decoder->hw_device_ctx = hw_device_ctx ? av_buffer_ref(hw_device_ctx) : NULL;
 	decoder->hw_pix_fmt = AV_PIX_FMT_NONE;
 	decoder->software_codecs = 0;
+	memset(decoder->decode_in_pts, 0, sizeof(decoder->decode_in_pts));
+	memset(decoder->decode_in_us, 0, sizeof(decoder->decode_in_us));
+	decoder->decode_in_next = 0;
+	decoder->decode_us = 0.0;
 
 #if LIBAVCODEC_VERSION_INT < AV_VERSION_INT(58, 10, 100)
 	avcodec_register_all();
@@ -216,6 +221,15 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_ffmpeg_decoder_set_codec(ChiakiFfmpegDecode
 	return CHIAKI_ERR_SUCCESS;
 }
 
+CHIAKI_EXPORT double chiaki_ffmpeg_decoder_decode_us(ChiakiFfmpegDecoder *decoder)
+{
+	double us;
+	chiaki_mutex_lock(&decoder->mutex);
+	us = decoder->decode_us;
+	chiaki_mutex_unlock(&decoder->mutex);
+	return us;
+}
+
 CHIAKI_EXPORT void chiaki_ffmpeg_decoder_set_software(ChiakiFfmpegDecoder *decoder, ChiakiCodec codec, bool software)
 {
 	uint32_t bits = 1u << codec;
@@ -295,6 +309,10 @@ CHIAKI_EXPORT bool chiaki_ffmpeg_decoder_video_sample_cb(uint8_t *buf, size_t bu
 	packet->time_base = decoder->synthetic_time_base;
 #endif
 	decoder->synthetic_packet_pts += synthetic_duration_pts;
+	// When it went in, for its time in the decoder (chiaki_ffmpeg_decoder_decode_us())
+	decoder->decode_in_pts[decoder->decode_in_next % 16] = packet->pts;
+	decoder->decode_in_us[decoder->decode_in_next % 16] = chiaki_time_now_monotonic_us();
+	decoder->decode_in_next++;
 	int r;
 send_packet:
 	r = avcodec_send_packet(decoder->codec_context, packet);
@@ -368,6 +386,21 @@ CHIAKI_EXPORT ChiakiFfmpegFrame chiaki_ffmpeg_decoder_pull_frame(ChiakiFfmpegDec
 			av_frame_free(&frame);
 			frame = frame_last;
 			break;
+		}
+	}
+	if(frame && frame->pts != AV_NOPTS_VALUE)
+	{
+		// Its time in the decoder: from its packet going in to now
+		for(unsigned i = 0; i < 16; i++)
+		{
+			if(decoder->decode_in_us[i] && decoder->decode_in_pts[i] == frame->pts)
+			{
+				const uint64_t now = chiaki_time_now_monotonic_us();
+				const double took = now > decoder->decode_in_us[i] ? (double)(now - decoder->decode_in_us[i]) : 0.0;
+				decoder->decode_us = decoder->decode_us > 0.0 ? decoder->decode_us * 0.9 + took * 0.1 : took;
+				decoder->decode_in_us[i] = 0;
+				break;
+			}
 		}
 	}
 	*frames_lost = decoder->frames_lost;

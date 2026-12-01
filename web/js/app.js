@@ -40,6 +40,7 @@ import { HUD_KEYS, HUD_PRESETS, PresetSettings } from './presets.js';
 import * as P from './proto.js';
 import { DEFAULT_ROOMS_URL, LANGUAGES, consoleName, fetchRooms, filterRooms, languageName } from './rooms.js';
 import { DesktopControl, KeyMouse, canvasPictureRect } from './keymouse.js';
+import { STATS_COMPACT, STATS_DETAILED, STATS_OFF, compactLine, nextLevel } from './statsline.js';
 import { JoinError, Session } from './session.js';
 import { Skins } from './skins.js';
 import { readSkinFile } from './skinrender.js';
@@ -261,7 +262,7 @@ const cams = new Map(); // slot -> what is collected of that player's webcam
 const camShown = new Map(); // slot -> the pictures on screen, to give their memory back
 let statsLast = { at: 0, bytes: 0, shown: 0, fragments: 0, nacks: 0 };
 let numbers = { mbps: '0.0', fps: 0, loss: 0 };
-const prefs = { volume: 100, voiceVolume: 100, camSize: 1, camOn: false, mode: 'fit', zoom: 0, stats: false, noStreams: false, showCams: true, picture: P.PICTURE_AUTO, quality: 'default',
+const prefs = { volume: 100, voiceVolume: 100, camSize: 1, camOn: false, mode: 'fit', zoom: 0, noStreams: false, showCams: true, picture: P.PICTURE_AUTO, quality: 'default',
   musicVolume: 70, musicDuck: true, musicMuted: false };
 
 // ------------------------------------------------------------------ small helpers
@@ -2876,14 +2877,29 @@ function updateStats() {
   const a = session.assembler.stats;
   const fragments = a.fragments - statsLast.fragments;
   const nacks = a.nackFragments - statsLast.nacks;
+  const delivered = a.delivered || 0;
   numbers = {
     mbps: (((session.stats.bytes - statsLast.bytes) * 8) / seconds / 1e6).toFixed(1),
     fps: Math.round((shown - statsLast.shown) / seconds),
+    arriving: statsLast.at ? Math.round((delivered - (statsLast.delivered || 0)) / seconds) : -1,
     loss: fragments + nacks > 0 ? (nacks / (fragments + nacks)) * 100 : 0,
   };
-  statsLast = { at: now, bytes: session.stats.bytes, shown, fragments: a.fragments, nacks: a.nackFragments };
+  statsLast = { at: now, bytes: session.stats.bytes, shown, fragments: a.fragments, nacks: a.nackFragments, delivered };
   if (menu.open) syncConnection();
   if (ui.stats.hidden) return;
+  // The compact line of what the player chose (as in the app), or every row
+  if (gprefs.statsLevel === STATS_COMPACT) {
+    ui.stats.textContent = compactLine({
+      shownFps: numbers.fps,
+      arrivingFps: numbers.arriving,
+      rttMs: session.rttMs > 0 ? session.rttMs : -1,
+      mbps: Number(numbers.mbps),
+      lossPercent: numbers.loss,
+      framesLost: a.dropped,
+      framesDropped: player ? player.stats.skipped : -1,
+    }, gprefs.statsItems) || '…';
+    return;
+  }
   if (!statRows) statRows = buildStats();
   statRows.rate.textContent = numbers.mbps;
   statRows.queue.textContent = (player ? player.queueAverage : 0).toFixed(1);
@@ -2901,9 +2917,20 @@ function updateStats() {
   }
 }
 
-/** Like in the app: not while the menu is in front, and not without a picture. */
+/** Like in the app: not while the menu is in front, and not without a picture; in the corner chosen. */
 function showStats() {
-  ui.stats.hidden = !prefs.stats || !hasPicture() || menu.open || menu.closing;
+  const level = gprefs ? gprefs.statsLevel : STATS_OFF;
+  ui.stats.hidden = level === STATS_OFF || !hasPicture() || menu.open || menu.closing;
+  // The rows or the line, made anew when the level changed
+  const compact = level === STATS_COMPACT;
+  if (ui.stats.classList.contains('compact') !== compact) {
+    ui.stats.replaceChildren();
+    statRows = null;
+  }
+  ui.stats.classList.toggle('compact', compact);
+  const corner = gprefs ? gprefs.statsCorner : 1;
+  for (const [i, name] of ['corner-tl', 'corner-tr', 'corner-bl', 'corner-br'].entries())
+    ui.stats.classList.toggle(name, i === corner);
   statsLast.at = 0;
   if (session && !ui.stats.hidden) updateStats();
 }
@@ -3340,6 +3367,11 @@ function setGeneralPref(name, value) {
   gprefs = { ...gprefs, [name]: value };
   // What the lines that name the stream menu's buttons say
   if (menu) syncController();
+  // The stream statistics: their level, corner and line as chosen
+  if (name.startsWith('stats') && menu) {
+    syncPictureMenu();
+    showStats();
+  }
 }
 
 /** Which picture the host sends, and why: in the menu and the stats. */
@@ -3482,7 +3514,7 @@ function canUpscale() {
 
 /** The dock's picture controls: Fit, Zoom, Stretch, full screen, statistics, Quality. */
 function syncPictureMenu() {
-  menu.setPicture(prefs.mode, prefs.zoom, !!document.fullscreenElement, prefs.stats, hasPicture(), VideoPlayer.supported());
+  menu.setPicture(prefs.mode, prefs.zoom, !!document.fullscreenElement, gprefs ? gprefs.statsLevel : 0, hasPicture(), VideoPlayer.supported());
   menu.setQuality(prefs.quality, canUpscale(), hasPicture() && VideoPlayer.supported());
 }
 
@@ -3563,7 +3595,6 @@ function start() {
   prefs.mode = ['fit', 'zoom', 'stretch'].includes(recall('psrpt.pictureMode')) ? recall('psrpt.pictureMode') : 'fit';
   prefs.zoom = Number(recall('psrpt.zoom', '-1'));
   if (!Number.isFinite(prefs.zoom)) prefs.zoom = -1;
-  prefs.stats = recall('psrpt.stats') === '1';
   // Quality: HQ + spatial only when chosen here (off by default)
   prefs.quality = recall('psrpt.quality') === 'spatial' ? 'spatial' : 'default';
   prefs.picture = [P.PICTURE_AUTO, P.PICTURE_ORIGINAL, P.PICTURE_SMALLER].includes(Number(recall('psrpt.picture', '0')))
@@ -3687,11 +3718,14 @@ function start() {
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
       else if (ui.stage.requestFullscreen) ui.stage.requestFullscreen().catch(() => {});
     },
+    // Off, compact, detailed, off: as the app's button
     onStats: () => {
-      prefs.stats = !prefs.stats;
-      remember('psrpt.stats', prefs.stats ? '1' : '0');
+      setGeneralPref('statsLevel', nextLevel(gprefs.statsLevel));
+      // An older page here reads this one
+      remember('psrpt.stats', gprefs.statsLevel === STATS_DETAILED ? '1' : '0');
       syncPictureMenu();
       showStats();
+      if (generalDialog) generalDialog.refresh();
     },
     onTouch: () => setTouch(!touch.visible, false),
     // The quick choice of Rumble strength, the same setting as under Controllers

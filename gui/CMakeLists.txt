@@ -33,6 +33,8 @@ set(SOURCE_FILES
 	src/streamsession_gc.cpp
 	include/gcdecodeprobe.h
 	src/gcdecodeprobe.cpp
+	include/streamstats.h
+	src/streamstats.cpp
 	include/sessionlog.h
 	src/sessionlog.cpp
 	include/settings.h
@@ -554,6 +556,10 @@ if(COPLAY_ENABLE_TESTS)
 	add_executable(gcdecodeprobe-test "${CMAKE_SOURCE_DIR}/test/gcdecodeprobe.cpp" include/gcdecodeprobe.h src/gcdecodeprobe.cpp)
 	target_include_directories(gcdecodeprobe-test PRIVATE include)
 	target_link_libraries(gcdecodeprobe-test FFMPEG::avcodec FFMPEG::avutil)
+	# The stream statistics' compact line and levels (test/streamstats.cpp)
+	add_executable(streamstats-test "${CMAKE_SOURCE_DIR}/test/streamstats.cpp" include/streamstats.h src/streamstats.cpp)
+	target_include_directories(streamstats-test PRIVATE include)
+	target_link_libraries(streamstats-test Qt::Core)
 	# A game computer's screen matched to the picture: the mode chosen, Linux's tools read, putting back
 	# (test/hostdisplay.cpp); nothing changes a screen. Run build/gui/hostdisplay-test
 	add_executable(hostdisplay-test "${CMAKE_SOURCE_DIR}/test/hostdisplay.cpp" host/hostdisplay.h host/hostdisplay.cpp src/pcdevice.cpp)

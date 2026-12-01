@@ -124,6 +124,45 @@ void QmlSettings::setShowStreamStats(bool enabled)
     emit showStreamStatsChanged();
 }
 
+int QmlSettings::streamStatsLevel() const
+{
+    return settings->GetStreamStatsLevel();
+}
+
+void QmlSettings::setStreamStatsLevel(int level)
+{
+    if (level == settings->GetStreamStatsLevel())
+        return;
+    settings->SetStreamStatsLevel(level);
+    emit showStreamStatsChanged();
+}
+
+int QmlSettings::streamStatsItems() const
+{
+    return static_cast<int>(settings->GetStreamStatsItems());
+}
+
+void QmlSettings::setStreamStatsItems(int items)
+{
+    if (static_cast<uint32_t>(items) == settings->GetStreamStatsItems())
+        return;
+    settings->SetStreamStatsItems(static_cast<uint32_t>(items));
+    emit streamStatsItemsChanged();
+}
+
+int QmlSettings::streamStatsCorner() const
+{
+    return settings->GetStreamStatsCorner();
+}
+
+void QmlSettings::setStreamStatsCorner(int corner)
+{
+    if (corner == settings->GetStreamStatsCorner())
+        return;
+    settings->SetStreamStatsCorner(corner);
+    emit streamStatsCornerChanged();
+}
+
 bool QmlSettings::streamerMode() const
 {
     return settings->GetStreamerMode();
@@ -2039,6 +2078,8 @@ void QmlSettings::refreshAllKeys()
     emit allowJoystickBackgroundEventsChanged();
     emit startMicUnmutedChanged();
     emit showStreamStatsChanged();
+    emit streamStatsItemsChanged();
+    emit streamStatsCornerChanged();
     emit streamerModeChanged();
 #ifdef CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
     emit verticalDeckChanged();

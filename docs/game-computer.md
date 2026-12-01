@@ -595,7 +595,7 @@ From 1.0.0 the link between your app and the game computer looks after itself (b
   quarter more or less, at most every 10 seconds, the newest wish winning; down after two seconds
   already (for at least 15 % less) where the app loses 6 % of the picture or more, or the rate has to
   fall by more than a third.
-- **Real stats.** The stats overlay (Settings › Sound & Wi-Fi: Stream statistics while playing) shows what
+- **Real stats.** The stats overlay (Settings › Sound & Wi-Fi: Stream statistics while playing, Detailed; the compact line can show the round trip and the encoder too) shows what
   arrives: the bit rate, the loss before repairs, frames lost, and for a game computer also the
   round trip, the frame rate, and its encoder's bit rate and time for a picture. The stream menu's
   badges show the same bit rate and loss. The app's log says the bit rate whenever it moved a fifth.

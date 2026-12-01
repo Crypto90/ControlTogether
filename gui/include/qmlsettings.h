@@ -35,6 +35,12 @@ class QmlSettings : public QObject
     Q_PROPERTY(int echoSuppressLevel READ echoSuppressLevel WRITE setEchoSuppressLevel NOTIFY echoSuppressLevelChanged)
 #endif
     Q_PROPERTY(bool showStreamStats READ showStreamStats WRITE setShowStreamStats NOTIFY showStreamStatsChanged)
+    /** The stream statistics in levels (StreamStats::Level): 0 off, 1 compact, 2 detailed. */
+    Q_PROPERTY(int streamStatsLevel READ streamStatsLevel WRITE setStreamStatsLevel NOTIFY showStreamStatsChanged)
+    /** What the compact line shows (StreamStats::Item bits). */
+    Q_PROPERTY(int streamStatsItems READ streamStatsItems WRITE setStreamStatsItems NOTIFY streamStatsItemsChanged)
+    /** Where the statistics stand (StreamStats::Corner): 0 top left, 1 top right, 2 bottom left, 3 bottom right. */
+    Q_PROPERTY(int streamStatsCorner READ streamStatsCorner WRITE setStreamStatsCorner NOTIFY streamStatsCornerChanged)
     Q_PROPERTY(bool streamerMode READ streamerMode WRITE setStreamerMode NOTIFY streamerModeChanged)
     // The intro film: "pending" (plays by itself at the next start), "seen", or "" (never opened here)
     Q_PROPERTY(QString introState READ introState WRITE setIntroState NOTIFY introStateChanged)
@@ -376,6 +382,12 @@ public:
 
     bool showStreamStats() const;
     void setShowStreamStats(bool enabled);
+    int streamStatsLevel() const;
+    void setStreamStatsLevel(int level);
+    int streamStatsItems() const;
+    void setStreamStatsItems(int items);
+    int streamStatsCorner() const;
+    void setStreamStatsCorner(int corner);
 
     bool streamerMode() const;
     QString introState() const;
@@ -1153,6 +1165,8 @@ signals:
     void hapticOverrideChanged();
     void audioVideoDisabledChanged();
     void showStreamStatsChanged();
+    void streamStatsItemsChanged();
+    void streamStatsCornerChanged();
     void gameComputerQualityChanged();
     void streamerModeChanged();
     void introStateChanged();
