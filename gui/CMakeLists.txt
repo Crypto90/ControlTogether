@@ -469,6 +469,10 @@ if(COPLAY_ENABLE_TESTS)
 	# ctest (it needs an H.264 encoder): run build/gui/pcsource-rate-test
 	add_executable(pcsource-rate-test "${CMAKE_SOURCE_DIR}/test/pcsource-rate.cpp" src/pcdevice.cpp)
 	target_link_libraries(pcsource-rate-test psrpt-pc)
+	# A game computer's encoder takes another bit rate while it runs, at up to 120 fps (test/pcsource-retarget.cpp);
+	# not part of ctest (it needs an H.264 encoder): run build/gui/pcsource-retarget-test
+	add_executable(pcsource-retarget-test "${CMAKE_SOURCE_DIR}/test/pcsource-retarget.cpp" src/pcdevice.cpp)
+	target_link_libraries(pcsource-retarget-test psrpt-pc)
 	# The room's music: one program's sound alone, as the host shares it (test/program-sound.cpp);
 	# not part of ctest (it needs a program that plays): run build/gui/program-sound-test
 	add_executable(program-sound-test "${CMAKE_SOURCE_DIR}/test/program-sound.cpp" src/pcdevice.cpp)

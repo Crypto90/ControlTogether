@@ -17,6 +17,7 @@
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
+#include <deque>
 #include <cstring>
 #include <mutex>
 #include <thread>
@@ -873,7 +874,13 @@ class TestSource : public FrameSource
 {
 	public:
 		TestSource(int width, int height, int fps, AVPixelFormat format)
-			: width(width), height(height), fps(fps), format(format), start(std::chrono::steady_clock::now()) {}
+			: width(width), height(height), fps(fps), format(format), start(std::chrono::steady_clock::now())
+		{
+			// PSRPT_PC_TEST_GRAIN=1: grain over it, new in every picture, so that the encoder has as much
+			// to do as with a game and sends what its bit rate allows (test/pcsource-retarget.cpp)
+			const char *grain_env = std::getenv("PSRPT_PC_TEST_GRAIN");
+			grain = grain_env && *grain_env && *grain_env != '0';
+		}
 
 		AVFrame *Next(bool *ended, std::string *error) override
 		{
@@ -926,6 +933,13 @@ class TestSource : public FrameSource
 						const int bit = x * 16 / width;
 						luma = ((count >> (15 - bit)) & 1) ? 235 : 16;
 					}
+					else if(grain)
+					{
+						noise ^= noise << 13;
+						noise ^= noise >> 17;
+						noise ^= noise << 5;
+						luma = static_cast<uint8_t>(std::clamp(luma + static_cast<int>(noise & 31) - 16, 16, 235));
+					}
 					row[x] = luma;
 				}
 			}
@@ -958,6 +972,8 @@ class TestSource : public FrameSource
 		AVPixelFormat format;
 		std::chrono::steady_clock::time_point start;
 		int64_t count = 0;
+		bool grain = false;
+		uint32_t noise = 2463534242u;
 };
 
 #if PSRPT_PC_CAPTURE_FILTERS
@@ -1518,10 +1534,96 @@ struct PcCapture::Private
 	std::chrono::steady_clock::time_point started;
 	int64_t last_pts = -1;
 
+	// Another bit rate (SetBitrate()): the newest wish, taken on the encoder's thread
+	std::atomic<int> wanted_kbps{0};
+	std::chrono::steady_clock::time_point last_retarget;
+	// What the encoder does (GetStats()): a picture's time in it, pictures a second
+	std::deque<std::pair<int64_t, std::chrono::steady_clock::time_point>> in_encoder;
+	int64_t encode_sum_us = 0;
+	int encode_count = 0;
+	std::atomic<int> encode_us{0};
+	std::atomic<int> fps_now{0};
+	std::atomic<int> kbps_now{0};
+	std::atomic<int> retargets{0};
+	std::atomic<int> restarts{0};
+
 	void Log(const std::string &line)
 	{
 		if(callbacks.on_log)
 			callbacks.on_log(line);
+	}
+
+	/** Whether the encoder in use takes another bit rate as it goes, without starting anew (FFmpeg's libx264). */
+	bool RetargetsInPlace() const
+	{
+		return choice && strcmp(choice->name, "libx264") == 0;
+	}
+
+	/**
+	 * Takes the newest wished bit rate when it is due: in place at once for a real difference; where
+	 * the encoder has to start anew (a key frame), down after 2 s for a fifth less, up after 6 s for a
+	 * fifth more, so that no stream of key frames comes of a rate that moves. On the encoder's thread.
+	 */
+	void Retarget()
+	{
+		const int wanted = wanted_kbps.load();
+		const int now_kbps = config.video_kbps;
+		if(wanted <= 0 || wanted == now_kbps || !encoder || !choice)
+			return;
+		const auto now = std::chrono::steady_clock::now();
+		const auto since = now - last_retarget;
+		const double change = static_cast<double>(wanted - now_kbps) / now_kbps;
+		if(RetargetsInPlace())
+		{
+			if(std::abs(change) < 0.05 || since < std::chrono::seconds(1))
+				return;
+			encoder->bit_rate = static_cast<int64_t>(wanted) * 1000;
+			encoder->rc_max_rate = encoder->bit_rate;
+			encoder->rc_buffer_size = static_cast<int>(encoder->bit_rate / 4);
+			config.video_kbps = wanted;
+			kbps_now = wanted;
+			last_retarget = now;
+			retargets++;
+			Log("bit rate now " + std::to_string(wanted) + " kbit/s");
+			return;
+		}
+		const bool down = change < 0;
+		if((down && (change > -0.15 || since < std::chrono::seconds(2))) || (!down && (change < 0.2 || since < std::chrono::seconds(6))))
+			return;
+		// What it still holds goes out first, then it starts anew at the new rate (with a key frame)
+		AVPacket *packet = av_packet_alloc();
+		if(avcodec_send_frame(encoder, nullptr) >= 0)
+		{
+			while(packet && avcodec_receive_packet(encoder, packet) >= 0)
+			{
+				Deliver(packet);
+				av_packet_unref(packet);
+			}
+		}
+		av_packet_free(&packet);
+		avcodec_free_context(&encoder);
+		in_encoder.clear();
+		const int before = config.video_kbps;
+		config.video_kbps = wanted;
+		std::string why;
+		if(!OpenEncoder(*choice, &why))
+		{
+			Log("the encoder did not start again at " + std::to_string(wanted) + " kbit/s (" + why + "): back to "
+				+ std::to_string(before));
+			config.video_kbps = before;
+			wanted_kbps = before;
+			if(!OpenEncoder(*choice, &why))
+			{
+				Fail("the encoder did not start again: " + why);
+				return;
+			}
+		}
+		kbps_now = config.video_kbps;
+		last_retarget = now;
+		retargets++;
+		restarts++;
+		keyframe_wanted = true;
+		Log("bit rate now " + std::to_string(config.video_kbps) + " kbit/s (the encoder started anew)");
 	}
 
 	void Fail(const std::string &why)
@@ -1777,6 +1879,8 @@ struct PcCapture::Private
 		const auto interval = std::chrono::microseconds(1000000 / std::max(1, config.fps));
 		auto next_due = std::chrono::steady_clock::now();
 		int sent = 0;
+		int second_sent = 0;
+		auto second_started = std::chrono::steady_clock::now();
 		auto counted_from = std::chrono::steady_clock::now();
 		auto log_at = counted_from + std::chrono::seconds(5);
 		while(running)
@@ -1810,6 +1914,9 @@ struct PcCapture::Private
 			}
 			else if(!last || (!keyframe_wanted && now - last_sent < std::chrono::milliseconds(500)))
 				continue;
+			Retarget();
+			if(!running || !encoder)
+				break;
 			AVFrame *send = av_frame_clone(last);
 			if(!send)
 				continue;
@@ -1846,8 +1953,24 @@ struct PcCapture::Private
 				Fail("the encoder stopped: " + AvError(err));
 				break;
 			}
+			// When it went in, to know how long it took when it comes out (GetStats())
+			in_encoder.emplace_back(pts, now);
+			if(in_encoder.size() > 16)
+				in_encoder.pop_front();
 			last_sent = now;
 			sent++;
+			second_sent++;
+			if(now - second_started >= std::chrono::seconds(1))
+			{
+				const double seconds = std::chrono::duration<double>(now - second_started).count();
+				fps_now = static_cast<int>(second_sent / seconds + 0.5);
+				if(encode_count > 0)
+					encode_us = static_cast<int>(encode_sum_us / encode_count);
+				encode_sum_us = 0;
+				encode_count = 0;
+				second_sent = 0;
+				second_started = now;
+			}
 			next_due += interval;
 			if(next_due < now)
 				next_due = now + interval; // after a still picture or a pause: no burst to catch up
@@ -1880,6 +2003,17 @@ struct PcCapture::Private
 
 	void Deliver(const AVPacket *packet)
 	{
+		// Its time in the encoder, by the picture it came from
+		for(auto it = in_encoder.begin(); it != in_encoder.end(); ++it)
+		{
+			if(it->first == packet->pts)
+			{
+				encode_sum_us += std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - it->second).count();
+				encode_count++;
+				in_encoder.erase(in_encoder.begin(), it + 1);
+				break;
+			}
+		}
 		if(!callbacks.on_video || packet->size <= 0)
 			return;
 		const uint8_t *data = packet->data;
@@ -2014,6 +2148,8 @@ bool PcCapture::Start(std::string *error)
 	if(const char *dump = getenv("PSRPT_PC_DUMP"))
 		d->dump = *dump ? fopen(dump, "wb") : nullptr;
 	d->started = std::chrono::steady_clock::now();
+	d->last_retarget = d->started;
+	d->kbps_now = d->config.video_kbps;
 	d->running = true;
 	d->failed = false;
 	d->keyframe_wanted = true;
@@ -2056,6 +2192,23 @@ std::string PcCapture::Encoder() const
 {
 	std::lock_guard<std::mutex> lock(d->info_mutex);
 	return d->encoder_name;
+}
+
+void PcCapture::SetBitrate(int kbps)
+{
+	d->wanted_kbps = std::clamp(kbps, 1000, 100000);
+	d->frame_changed.notify_one();
+}
+
+PcCapture::Stats PcCapture::GetStats() const
+{
+	Stats s;
+	s.target_kbps = d->kbps_now;
+	s.encode_us = d->encode_us;
+	s.fps = d->fps_now;
+	s.retargets = d->retargets;
+	s.restarts = d->restarts;
+	return s;
 }
 
 std::string PcCapture::SoundSource() const

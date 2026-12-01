@@ -241,6 +241,21 @@ bool HostService::Start(QString *error)
 	config.on_mode_switch = [this](uint8_t mode) {
 		QMetaObject::invokeMethod(this, [this, mode]() { SwitchMode(mode); }, Qt::QueuedConnection);
 	};
+	// From 0.9.10: the app asks for another bit rate, as its loss and delay say (docs/game-computer.md,
+	// "Wi-Fi"); the encoder takes it without a stream of key frames (PcCapture::SetBitrate)
+	config.on_rate = [this](uint32_t kbps) {
+		{
+			std::lock_guard<std::mutex> lock(pads_mutex);
+			if(capture)
+				capture->SetBitrate(static_cast<int>(kbps));
+		}
+		QMetaObject::invokeMethod(this, [this, kbps]() {
+			// A picture started anew after a switch of modes starts at the rate of now
+			session_hello.kbps = kbps;
+			if(verbose)
+				Log(QStringLiteral("\"%1\" asks for %2 kbit/s").arg(app_name).arg(kbps));
+		}, Qt::QueuedConnection);
+	};
 	config.on_session_end = [this](const std::string &why) {
 		const QString text = QString::fromStdString(why);
 		QMetaObject::invokeMethod(this, [this, text]() { EndSession(text); }, Qt::QueuedConnection);
@@ -306,6 +321,19 @@ bool HostService::Start(QString *error)
 	wake_timer.start(60000);
 	connect(&pin_timer, &QTimer::timeout, this, &HostService::CheckPin);
 	pin_timer.start(1000);
+	// What the encoder does, for the app's stats
+	connect(&encoder_timer, &QTimer::timeout, this, [this]() {
+		PcCapture::Stats st;
+		{
+			std::lock_guard<std::mutex> lock(pads_mutex);
+			if(!capture)
+				return;
+			st = capture->GetStats();
+		}
+		if(server)
+			server->SetEncoderStats(static_cast<uint32_t>(std::max(0, st.target_kbps)), static_cast<uint32_t>(std::max(0, st.encode_us)));
+	});
+	encoder_timer.start(1000);
 
 	// What it was started from, to see when that is replaced
 	start_program = HostSystem::OwnProgram();
