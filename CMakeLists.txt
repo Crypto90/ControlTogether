@@ -158,9 +158,9 @@ set(PSRPT_SUPPORTER_PUBKEY "3T_eRiJiscwiP1dkxhdM6wJTb8vELICk5DXUoJSozdU" CACHE S
 # Empty: the build draws no skins (free colours still travel).
 set(PSRPT_SKIN_PUBKEY "kF57pEeza3fAG7yGRxYH6Y5x5u-fBM2wB0jsH2KrLA0" CACHE STRING "Public key for controller skins (base64url, 32 bytes)")
 # Ownership proofs (docs/controller-skins.md, "Ownership"): the public half of the looks server's proof
-# key, made on the server with "php psrpt_looks.php proofkey <file>". Empty: the build knows no proofs,
-# and skins and looks bought count as they did before (the settings' lists).
-set(PSRPT_PROOF_PUBKEY "" CACHE STRING "Public key for ownership proofs (base64url, 32 bytes)")
+# key, made on the server with "php psrpt_looks.php proofkey <file>" (gamernova.net's, 2026-12-01).
+# Empty: the build knows no proofs, and skins and looks bought count as they did before (the settings' lists).
+set(PSRPT_PROOF_PUBKEY "V7VsVnK8372km23so04DALe9uieXZ3P4zrjNAjwaL2w" CACHE STRING "Public key for ownership proofs (base64url, 32 bytes)")
 add_definitions(-DPSRPT_SERVER_BASE=\"${PSRPT_SERVER_BASE}\" -DPSRPT_PAGE_URL=\"${PSRPT_PAGE_URL}\"
 	-DPSRPT_SUPPORTER_PUBKEY=\"${PSRPT_SUPPORTER_PUBKEY}\" -DPSRPT_SKIN_PUBKEY=\"${PSRPT_SKIN_PUBKEY}\"
 	-DPSRPT_PROOF_PUBKEY=\"${PSRPT_PROOF_PUBKEY}\")
