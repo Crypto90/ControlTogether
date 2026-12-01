@@ -704,7 +704,7 @@ if ($action === 'code' || $action === 'uncode') {
     }
     if ($action === 'uncode') {
         if ($existing !== null) {
-            @unlink($path);
+            @unlink($path); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - the codes folder and the alias, 64 hex digits checked above (psrpt_rooms_code_path())
         }
         psrpt_rooms_answer(200, ['ok' => true, 'refresh' => $code_ms]);
     }
@@ -735,8 +735,8 @@ if ($action === 'code' || $action === 'uncode') {
     }
     $temp = $path . '.' . bin2hex(random_bytes(4)) . '.tmp';
     $entry = ['token' => $token_hash, 'data' => $data, 't' => time()];
-    if (@file_put_contents($temp, json_encode($entry, JSON_UNESCAPED_SLASHES)) === false || !@rename($temp, $path)) {
-        @unlink($temp);
+    if (@file_put_contents($temp, json_encode($entry, JSON_UNESCAPED_SLASHES)) === false || !@rename($temp, $path)) { // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - the codes folder and the alias, 64 hex digits checked above (psrpt_rooms_code_path())
+        @unlink($temp); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - the codes folder and the alias, 64 hex digits checked above (psrpt_rooms_code_path())
         psrpt_rooms_answer(503, ['ok' => false, 'error' => 'the list cannot keep the code']);
     }
     psrpt_rooms_answer(200, ['ok' => true, 'refresh' => $code_ms]);
