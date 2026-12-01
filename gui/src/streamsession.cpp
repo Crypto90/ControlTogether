@@ -2,6 +2,7 @@
 
 #include <streamsession.h>
 #include "audiodevices.h"
+#include "gcdesktop.h"
 #include "voicechat.h"
 #include "supporterlinks.h"
 #include "liveskins.h"
@@ -518,8 +519,12 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 			gc_name = connect_info.gc_name;
 			gc_kind = connect_info.gc_kind;
 			gc_wake = connect_info.gc_wake;
-			// Control the game computer as it was the last time (its row in the room panel)
-			gc_desktop_on = connect_info.gc_desktop;
+			// Control the game computer as the host chose it there, else by its mode (gcdesktop.h): on its
+			// desktop, off in Game Mode. Until its mode is known (the Welcome), as on a desktop
+			gc_desktop_choice = connect_info.gc_desktop;
+			gc_desktop_game_choice = connect_info.gc_desktop_game;
+			gc_desktop_on = GcDesktop::On(coplay::kGcModeNone, static_cast<GcDesktop::Choice>(gc_desktop_choice),
+				static_cast<GcDesktop::Choice>(gc_desktop_game_choice));
 			gc_can_wake = connect_info.gc_can_wake;
 			gc_codec_wish = connect_info.gc_codec;
 			gc_hdr_wish = connect_info.gc_hdr;

@@ -537,6 +537,11 @@ if(COPLAY_ENABLE_TESTS)
 	add_executable(pckwin-test "${CMAKE_SOURCE_DIR}/test/pckwin.cpp" include/pckwin.h src/pckwin.cpp)
 	target_include_directories(pckwin-test PRIVATE include)
 	target_link_libraries(pckwin-test Qt::Core)
+	# Control the game computer on or off by the game computer's mode, and the choice kept for each
+	# mode (test/gcdesktop.cpp)
+	add_executable(gcdesktop-test "${CMAKE_SOURCE_DIR}/test/gcdesktop.cpp" include/gcdesktop.h)
+	target_include_directories(gcdesktop-test PRIVATE include)
+	target_link_libraries(gcdesktop-test coplay Qt::Core)
 	# A game computer's screen matched to the picture: the mode chosen, Linux's tools read, putting back
 	# (test/hostdisplay.cpp); nothing changes a screen. Run build/gui/hostdisplay-test
 	add_executable(hostdisplay-test "${CMAKE_SOURCE_DIR}/test/hostdisplay.cpp" host/hostdisplay.h host/hostdisplay.cpp src/pcdevice.cpp)

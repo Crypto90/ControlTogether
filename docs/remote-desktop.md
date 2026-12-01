@@ -75,12 +75,20 @@ is possible (this computer or a game computer, a private session).
 Since 1.0.0 the host of a **game computer** has the same as a friend, with its own mouse and
 keyboard: the stream menu's room panel has **Control the game computer** where a friend has
 **Control the computer**, with one line under it: *Your mouse and keyboard work on Steam Machine
-over its picture. Ctrl+O (⌘O on a Mac) opens this menu.*
+over its picture. On by default on its desktop, off in Game Mode. Ctrl+O (⌘O on a Mac) opens this
+menu.*
 
 - Only for a game computer (`docs/game-computer.md`): not for a console, and not for this computer,
   where you sit already.
-- Off at first. Switched on, it stays on for that game computer: the next session with it starts
-  with it on (it is kept with the game computer's pairing, as `"desktop"` of its entry).
+- On by default on a desktop (SteamOS's Desktop Mode, and a game computer without modes: Windows,
+  macOS, a Linux desktop), off by default in Steam's Game Mode, where a controller plays (from
+  1.0.0; before, off at first everywhere). What you switch is kept for that game computer and that
+  mode alone (with the game computer's pairing, as `"desktop"` and `"desktop_game"` of its entry;
+  a `"desktop": true` of before counts as the desktop's): off on its desktop leaves Game Mode as it
+  is, and the other way round. When the game computer switches modes while you play, the switch
+  follows (your choice for the new mode, else its default), and lets go of every key and button on
+  the way. Friends never get it by default. The default and the choices: `gui/include/gcdesktop.h`
+  (`gcdesktop-test`).
 - While it is on and the stream window is in front, your pointer over the picture, clicks, double
   clicks, dragging, the wheel and every key go to the game computer, the system's own shortcuts
   included where this computer lets the app take them (as for a friend, above). The pointer stays

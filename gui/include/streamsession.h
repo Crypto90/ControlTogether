@@ -280,8 +280,13 @@ class SdeckHapticsWorker;
 		QString gc_kind;
 		/** Asleep (not found, but it said which adapters wake it): woken first (magic packet), "aa:bb:…" each. */
 		QStringList gc_wake;
-		/** Control the game computer was on the last time (its entry's "desktop", Settings::GetGameComputers()). */
-		bool gc_desktop = false;
+		/**
+		 * Control the game computer as the host chose it for that game computer: on its desktop (its
+		 * entry's "desktop") and in Game Mode ("desktop_game"), a GcDesktop::Choice each; by the mode
+		 * where nothing was chosen (gcdesktop.h).
+		 */
+		int gc_desktop = -1;
+		int gc_desktop_game = -1;
 		/** It said which adapters wake it (asleep or not): the app wakes it the next time. */
 		bool gc_can_wake = false;
 		/** Its picture: Settings::GetGameComputerCodec(), HDR10, its screen set to the picture. */
@@ -940,6 +945,9 @@ class StreamSession : public QObject
 		void GcUpdatePads();
 		/** Control the game computer is on (gameComputerDesktop). */
 		bool gc_desktop_on = false;
+		/** What the host chose for its desktop and for Game Mode (GcDesktop::Choice): the switch follows the mode. */
+		int gc_desktop_choice = -1;
+		int gc_desktop_game_choice = -1;
 		/** What the host's own mouse and keys hold there, and where its pointer is over the picture. */
 		std::unique_ptr<coplay::KeyMouseState> gc_desktop_own;
 		/** The host's pointer has been over the picture since the window caught it: until then nothing goes. */
@@ -954,6 +962,11 @@ class StreamSession : public QObject
 		void GcDesktopLetGo();
 		/** Control the game computer cannot work with this game computer (older than 0.9.8): said once, and off. */
 		void GcDesktopTooOld();
+		/**
+		 * Control the game computer as the game computer's mode (gc_mode) has it, now that it is known or
+		 * changed: the host's choice for that mode, else on but in Game Mode. Lets go of everything first.
+		 */
+		void GcDesktopFollowMode();
 		/** As a guest: the host lets us control its computer, and we do now. */
 		bool GuestDesktopCapturing() const;
 		void GcOnStatus(const coplay::GcStatus &status);
@@ -1140,7 +1153,7 @@ class StreamSession : public QObject
 		bool GetCoPlayGuestsSwitchModes() const { return gc_guests_switch_modes; }
 		void SetCoPlayGuestsSwitchModes(bool on);
 		bool GetGameComputerDesktop() const { return gc_desktop_on; }
-		/** Control the game computer, on or off; kept for that game computer (GameComputerDesktopRemembered). */
+		/** Control the game computer, on or off; kept for that game computer and its mode (GameComputerDesktopRemembered). */
 		void setGameComputerDesktop(bool on);
 		/** Asks the game computer to switch to its other mode (gameComputerMode): Game Mode or Desktop Mode. */
 		Q_INVOKABLE void gameComputerSwitchMode();
@@ -1528,8 +1541,11 @@ class StreamSession : public QObject
 		void GameComputerMediaChanged();
 		/** The game computer (its id) does not know this app any more: it has to pair again. */
 		void GameComputerNotPaired(const QString &id);
-		/** Control the game computer was switched on or off: kept for that game computer (its id) for next time. */
-		void GameComputerDesktopRemembered(const QString &id, bool on);
+		/**
+		 * Control the game computer was switched on or off in a mode (a coplay::GcMode): kept for that game
+		 * computer (its id) and that mode for next time, a GcDesktop::Choice (kAutomatic: by the mode again).
+		 */
+		void GameComputerDesktopRemembered(const QString &id, int mode, int choice);
 		void CoPlayMediaChanged();
 		void CoPlayMusicChanged();
 		void CoPlayMusicListChanged();

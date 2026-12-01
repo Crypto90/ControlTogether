@@ -393,8 +393,9 @@ class Settings : public QObject
 		 * Game computers (docs/game-computer.md): each a map with "id" (32 hex), "name", "kind",
 		 * "key" (the pair key, base64url; empty: not paired), "address" (where it was last
 		 * found or was added), "port", "manual" (added by hand), "target" (what it shares: a
-		 * window or screen of it, empty for its whole screen), "desktop" (Control the game
-		 * computer was on the last time: the host's own mouse and keyboard work there).
+		 * window or screen of it, empty for its whole screen), "desktop" and "desktop_game"
+		 * (Control the game computer as the host switched it on its desktop and in Game Mode:
+		 * true or false; none: by the mode, gcdesktop.h).
 		 */
 		QVariantList GetGameComputers() const	{ return settings.value("gamecomputers/list").toList(); }
 		void SetGameComputers(const QVariantList &list)	{ settings.setValue("gamecomputers/list", list); emit GameComputersUpdated(); }

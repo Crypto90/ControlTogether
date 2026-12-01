@@ -987,7 +987,8 @@ Rectangle {
                 }
 
                 // The host of a game computer: its own mouse and keyboard there, over its picture, as a
-                // guest's are (docs/remote-desktop.md). Remembered for that game computer. Not for a
+                // guest's are (docs/remote-desktop.md). On by default on its desktop, off in Game Mode;
+                // what the host switches is kept for that game computer and that mode (gcdesktop.h). Not for a
                 // console, and not for this computer: the host sits at it. It wins over mouse and
                 // keyboard as a controller, which play again once it is off
                 C.ToggleRow {
@@ -997,8 +998,8 @@ Rectangle {
                     visible: !panel.guest && !!panel.session && panel.session.gameComputer
                     title: qsTr("Control the game computer")
                     subtitle: Chiaki.settings.keyboardEnabled
-                              ? qsTr("Your mouse and keyboard work on %1 over its picture, and play as a controller only while this is off. %2 opens this menu.").arg(there).arg(menuKeys)
-                              : qsTr("Your mouse and keyboard work on %1 over its picture. %2 opens this menu.").arg(there).arg(menuKeys)
+                              ? qsTr("Your mouse and keyboard work on %1 over its picture, and play as a controller only while this is off. On by default on its desktop, off in Game Mode. %2 opens this menu.").arg(there).arg(menuKeys)
+                              : qsTr("Your mouse and keyboard work on %1 over its picture. On by default on its desktop, off in Game Mode. %2 opens this menu.").arg(there).arg(menuKeys)
                     checked: !!panel.session && panel.session.gameComputerDesktop
                     onToggled: panel.session.gameComputerDesktop = checked
                 }

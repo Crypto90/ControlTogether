@@ -13,6 +13,7 @@
 // start Big Picture or a Steam game there.
 
 #include "streamsession.h"
+#include "gcdesktop.h"
 #include "pcsource.h"
 #include "voicechat.h"
 
@@ -510,10 +511,10 @@ void StreamSession::GcConnected(const std::shared_ptr<coplay::GameComputerClient
 	}
 	GcSyncRoomModes();
 	const coplay::GcWelcome &w = client->Welcome();
-	// Remote desktop there (the host's own, the guests'): from 0.9.8 on
+	// Remote desktop there (the host's own, the guests'): from 0.9.8 on. Control the game computer
+	// as the host chose it for the mode it is in, else by that mode
 	gc_takes_desktop = w.status.takes_desktop;
-	if(gc_desktop_on && !gc_takes_desktop)
-		GcDesktopTooOld();
+	GcDesktopFollowMode();
 	CHIAKI_LOGI(GetChiakiLog(), "Game computer: %s shares %s, %ux%u at %u fps (%s), %u controller(s)",
 		qPrintable(gc_name), w.status.title.c_str(), w.status.width, w.status.height, w.status.fps,
 		w.status.encoder.c_str(), w.status.pads);
@@ -904,7 +905,13 @@ void StreamSession::setGameComputerDesktop(bool on)
 		: "Game computer: your own mouse and keyboard no longer work on %s", qPrintable(gc_name));
 	if(!on)
 		GcDesktopLetGo();
-	emit GameComputerDesktopRemembered(gc_id, on);
+	// Kept for this mode only: switched off on its desktop, Game Mode still goes by its own
+	const int choice = on ? GcDesktop::kOn : GcDesktop::kOff;
+	if(gc_mode == coplay::kGcModeGame)
+		gc_desktop_game_choice = choice;
+	else
+		gc_desktop_choice = choice;
+	emit GameComputerDesktopRemembered(gc_id, gc_mode, choice);
 	emit CoPlayChanged();
 }
 
@@ -916,8 +923,48 @@ void StreamSession::GcDesktopTooOld()
 	if(gc_desktop_on)
 	{
 		gc_desktop_on = false;
-		emit GameComputerDesktopRemembered(gc_id, false);
+		// By the mode again next time (said once more there, until it is updated)
+		if(gc_mode == coplay::kGcModeGame)
+			gc_desktop_game_choice = GcDesktop::kAutomatic;
+		else
+			gc_desktop_choice = GcDesktop::kAutomatic;
+		emit GameComputerDesktopRemembered(gc_id, gc_mode, GcDesktop::kAutomatic);
 	}
+	emit CoPlayChanged();
+}
+
+void StreamSession::GcDesktopFollowMode()
+{
+	if(!gc_remote)
+		return;
+	const GcDesktop::Choice choice = GcDesktop::ForMode(gc_mode, static_cast<GcDesktop::Choice>(gc_desktop_choice),
+		static_cast<GcDesktop::Choice>(gc_desktop_game_choice));
+	const bool on = GcDesktop::On(gc_mode, static_cast<GcDesktop::Choice>(gc_desktop_choice),
+		static_cast<GcDesktop::Choice>(gc_desktop_game_choice));
+	// Nothing held there goes over into the other mode
+	if(gc_desktop_on)
+		GcDesktopLetGo();
+	if(on && gc_client && !gc_takes_desktop)
+	{
+		// A game computer before 0.9.8: said where the host chose it, quietly off where only the mode would have it on
+		if(choice == GcDesktop::kOn)
+		{
+			gc_desktop_on = true;
+			GcDesktopTooOld();
+		}
+		else if(gc_desktop_on)
+		{
+			gc_desktop_on = false;
+			emit CoPlayChanged();
+		}
+		return;
+	}
+	if(on == gc_desktop_on)
+		return;
+	gc_desktop_on = on;
+	CHIAKI_LOGI(GetChiakiLog(), "Game computer: %s, Control the game computer is %s%s", gc_mode == coplay::kGcModeGame ? "Game Mode"
+		: gc_mode == coplay::kGcModeDesktop ? "Desktop Mode" : "no modes", on ? "on" : "off",
+		choice == GcDesktop::kAutomatic ? " (by the mode)" : " (as you chose it there)");
 	emit CoPlayChanged();
 }
 
@@ -1031,10 +1078,14 @@ void StreamSession::GcOnStatus(const coplay::GcStatus &status)
 		if(switching != gc_switching && !gc_reconnecting)
 			CHIAKI_LOGI(GetChiakiLog(), status.switching ? "Game computer: switching modes (%d), the session stays"
 				: "Game computer: the picture is back after switching modes", status.switching);
+		const bool mode_changed = status.mode != gc_mode;
 		gc_switching = switching;
 		gc_mode = status.mode;
 		emit GameComputerSwitchingChanged();
 		GcSyncRoomModes();
+		// Control the game computer follows the mode: the host's choice for it, else on but in Game Mode
+		if(mode_changed)
+			GcDesktopFollowMode();
 	}
 	// The game it runs, for the room and the others
 	const QString game = QString::fromStdString(status.game);

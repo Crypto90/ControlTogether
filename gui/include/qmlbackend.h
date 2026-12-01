@@ -478,8 +478,11 @@ private:
     QString gameComputerAppName() const;
     void startGameComputer(const QString &id);
     void gameComputerNotPaired(const QString &id);
-    /** Control the game computer, switched in a session: on next time too, or off (its entry's "desktop"). */
-    void rememberGameComputerDesktop(const QString &id, bool on);
+    /**
+     * Control the game computer, switched in a session in a mode: kept for that game computer and that
+     * mode (its entry's "desktop" or "desktop_game", a GcDesktop::Choice; gcdesktop.h).
+     */
+    void rememberGameComputerDesktop(const QString &id, int mode, int choice);
     /** Host: shares what was found (and, on Linux, what the system's screen sharing gave). */
     void startThisComputer(const PcSource::Target &target, std::shared_ptr<PcPortal> portal, int portal_fd, quint32 portal_node);
     /** Linux: the system is asking which window or screen. */

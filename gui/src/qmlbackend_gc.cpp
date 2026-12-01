@@ -7,6 +7,7 @@
 #include "appupdate.h"
 #include "discoverymanager.h"
 #include "gamecomputersetup.h"
+#include "gcdesktop.h"
 #include "pcsource.h"
 #include "qmlmainwindow.h"
 #include "settings.h"
@@ -525,8 +526,10 @@ void QmlBackend::startGameComputer(const QString &id)
 	// Not found, and it said which adapters wake it: woken first ("Wake up & play")
 	if(f.isEmpty())
 		info.gc_wake = s.value(QStringLiteral("wake")).toStringList();
-	// Control the game computer: on again where it was on the last time
-	info.gc_desktop = s.value(QStringLiteral("desktop")).toBool();
+	// Control the game computer: as the host chose it for its desktop and for Game Mode, else by the
+	// mode it is in (on its desktop, off in Game Mode: gcdesktop.h)
+	info.gc_desktop = GcDesktop::FromEntry(s, GcDesktop::KeyFor(coplay::kGcModeDesktop));
+	info.gc_desktop_game = GcDesktop::FromEntry(s, GcDesktop::KeyFor(coplay::kGcModeGame));
 	info.gc_can_wake = !s.value(QStringLiteral("wake")).toStringList().isEmpty();
 	// What it shares: a window or a screen of it chosen in the app, else its whole screen
 	info.pc_target = s.value(QStringLiteral("target")).toMap();
@@ -559,19 +562,22 @@ void QmlBackend::startGameComputer(const QString &id)
 	}
 }
 
-void QmlBackend::rememberGameComputerDesktop(const QString &id, bool on)
+void QmlBackend::rememberGameComputerDesktop(const QString &id, int mode, int choice)
 {
+	// For that mode only: "desktop" for its desktop (and a game computer without modes), "desktop_game"
+	// for Game Mode; none: by the mode again
+	const QString key = GcDesktop::KeyFor(mode);
 	QVariantList stored = settings->GetGameComputers();
 	bool changed = false;
 	for(QVariant &v : stored)
 	{
 		QVariantMap m = v.toMap();
-		if(m.value(QStringLiteral("id")).toString() != id || m.value(QStringLiteral("desktop")).toBool() == on)
+		if(m.value(QStringLiteral("id")).toString() != id || GcDesktop::FromEntry(m, key) == choice)
 			continue;
-		if(on)
-			m[QStringLiteral("desktop")] = true;
+		if(choice == GcDesktop::kAutomatic)
+			m.remove(key);
 		else
-			m.remove(QStringLiteral("desktop"));
+			m[key] = choice == GcDesktop::kOn;
 		v = m;
 		changed = true;
 	}
