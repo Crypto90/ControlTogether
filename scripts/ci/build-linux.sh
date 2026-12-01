@@ -74,6 +74,8 @@ echo "== Look pack tests"
 build_appimage/gui/scenepacks-test
 echo "== What a game computer keeps"
 build_appimage/gui/hoststore-test
+echo "== A game computer's screen matched to the picture (the parts that change no screen)"
+build_appimage/gui/hostdisplay-test
 echo "== Opening the ports on the router (the parts without a router)"
 build_appimage/gui/coplayupnp-test
 echo "== Room codes"

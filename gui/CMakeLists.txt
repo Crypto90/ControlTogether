@@ -496,7 +496,7 @@ if(COPLAY_ENABLE_TESTS)
 	target_link_libraries(hoststore-test coplay Qt::Core)
 	# A game computer's screen matched to the picture: the mode chosen, Linux's tools read, putting back
 	# (test/hostdisplay.cpp); nothing changes a screen. Run build/gui/hostdisplay-test
-	add_executable(hostdisplay-test "${CMAKE_SOURCE_DIR}/test/hostdisplay.cpp" host/hostdisplay.h host/hostdisplay.cpp)
+	add_executable(hostdisplay-test "${CMAKE_SOURCE_DIR}/test/hostdisplay.cpp" host/hostdisplay.h host/hostdisplay.cpp src/pcdevice.cpp)
 	target_include_directories(hostdisplay-test PRIVATE host)
 	target_link_libraries(hostdisplay-test psrpt-pc Qt::Core)
 	# Look packs for the stream scenes and the look of the week (test/scenepacks.cpp)
