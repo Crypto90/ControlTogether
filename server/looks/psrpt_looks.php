@@ -17,7 +17,7 @@
 // addresses, no e-mail addresses and no log.
 //
 // A buyer can always get their purchase back, while a code alone that went around gets nobody
-// further than its three installations: the e-mail address of the Ko-fi order is the proof, kept
+// further than its six installations: the e-mail address of the Ko-fi order is the proof, kept
 // only as a keyed hash (the "mail mark", psrpt_looks_mail_mark(): the same as the shop's webhook
 // makes, with the same key). With it a lost code is replaced by a new one sent to that address
 // (action lost), and a code in use on all its computers moves to a new one with a number sent there
@@ -178,8 +178,11 @@ const PSRPT_SUPPORTER_REVOKED = '';
 const PSRPT_LOOKS_PER_KEY_DAY = 60;
 /** Folder for the codes of looks bought on Ko-fi; keep it and back it up. Empty: "codes" in the looks folder. Must not be reachable from the web. */
 const PSRPT_LOOKS_CODES_DIR = '';
-/** Installations one code may be redeemed on: the buyer's own computers. */
-const PSRPT_LOOKS_OWNERS_PER_CODE = 3;
+/**
+ * Installations one code may be redeemed on: the buyer's own. ControlTogether and CryptoPad take one
+ * each, so six are three computers with both apps (3 until 2026-12, before CryptoPad took codes).
+ */
+const PSRPT_LOOKS_OWNERS_PER_CODE = 6;
 /** The supporter keys signed ahead for memberships (supporter-keys pool); private, backed up. Empty: "pool.txt" in the codes folder. */
 const PSRPT_SUPPORTER_POOL = '';
 /**

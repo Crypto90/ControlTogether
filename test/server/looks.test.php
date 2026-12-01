@@ -38,6 +38,8 @@ $config = <<<'PHP'
 $work = %WORK%;
 return ['PSRPT_LOOKS_DIR' => $work . '/looks', 'PSRPT_SUPPORTER_PUBKEY' => %PUBKEY%, 'PSRPT_SUPPORTER_REVOKED' => $work . '/revoked.txt',
     'PSRPT_LOOKS_PER_KEY_DAY' => 3, 'PSRPT_LOOKS_MOVES_PER_DAY' => 5, 'PSRPT_LOOKS_CHOOSE_PER_DAY' => 6,
+    // Three places here, as the cases below count them; without the setting a code takes six (checked below)
+    'PSRPT_LOOKS_OWNERS_PER_CODE' => 3,
     'PSRPT_LOOKS_ORIGINS' => is_file($work . '/page-origins') ? 'https://play.gamernova.net, https://crypto90.github.io/' : '',
     // A server of its own with no proxy in front: the page's origin back (gamernova.net leaves it to BunkerWeb)
     'PSRPT_LOOKS_CORS' => is_file($work . '/page-origins') ? 'origin' : '',
@@ -358,6 +360,15 @@ fclose($pipes[1]);
 fclose($pipes[2]);
 proc_close($lib);
 check('as a library it only defines its functions', $said === 'functions', $said);
+
+// Without the setting a code works on six installations: ControlTogether and CryptoPad on three computers
+$lib = proc_open([PHP_BINARY, '-r', 'define("PSRPT_LOOKS_LIBRARY", true); require $argv[1]; echo PSRPT_LOOKS_OWNERS_PER_CODE;',
+    $work . '/site/psrpt_looks.php'], [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+$said = (string) stream_get_contents($pipes[1]) . (string) stream_get_contents($pipes[2]);
+fclose($pipes[1]);
+fclose($pipes[2]);
+proc_close($lib);
+check('a code takes six installations unless the server says otherwise', $said === '6', $said);
 
 // Redeeming binds the code to an installation (its owner token), up to three of them
 $tokens = array_map(fn () => $b64(random_bytes(32)), range(0, 4));

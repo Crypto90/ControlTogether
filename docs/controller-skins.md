@@ -66,8 +66,9 @@ in a session).
   cards say **With its skin 5 €**), or **Any 4 skins of your choice** (9 €), **skins to choose**: the
   code holds a number of skins, picked one by one, any time, in the app. Each pick asks first: it can't
   be changed, and it is the code's for good, on all its computers.
-- Codes are redeemed under **Settings → Supporter → Bought on Ko-fi**, on up to three computers, as for
-  the looks; **Lost your code?** and **Remove this computer from my purchases** are there too. The page
+- Codes are redeemed under **Settings → Supporter → Bought on Ko-fi**, on up to six installations, as for
+  the looks: the same code also works in [CryptoPad](https://github.com/Crypto90/CryptoPad), the project's
+  controller overlay for OBS, and each app on each computer takes one place; **Lost your code?** and **Remove this computer from my purchases** are there too. The page
   for web browsers redeems none (until 2026-11-27 it could; what it kept of it is cleared).
 - A skin made for a look is never out before its look: the server hands nothing of it out (list, file,
   codes, choosing) until the look's day in its `looks.json`.
