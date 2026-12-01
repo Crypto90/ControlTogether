@@ -73,7 +73,7 @@ named `controltogether-pad-windows`, `-macos` and `-linux`
   (sometimes with `"detail"`, the library's own last words, for a log) and an exit
   code that is not 0.
 - `controltogether-pad --version` prints
-  `{"event":"version","version":"0.9.9","protocol":1,"openssl":"OpenSSL 3.x.y ..."}`.
+  `{"event":"version","version":"0.9.9","protocol":1,"openssl":"OpenSSL ..."}`.
   `protocol` goes up only when something changes that an older CryptoPad would get
   wrong; check that it is `1`.
 

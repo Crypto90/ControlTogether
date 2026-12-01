@@ -34,20 +34,24 @@ CMAKE_ARGS=(-G Ninja -DCMAKE_BUILD_TYPE=Release -DPAD_STATIC=ON -DOPENSSL_USE_ST
 COMMIT="${GITHUB_SHA:-$(git rev-parse HEAD 2>/dev/null || echo unknown)}"
 mkdir -p "$OUT_DIR"
 
-# Tries the program against 127.0.0.1, where no console answers: what it prints and how it ends
+# Tries the program against 127.0.0.1, where no console answers: what it prints and how it ends.
+#   smoke [RUNNER...] EXE     (RUNNER: wine for the Windows one)
+# Only lines that start with "{" count: a runner may print its own on stdout. SMOKE_HOLD_S is how
+# long stdin stays open, longer than the start of the program and its one try.
 smoke() {
-	local exe="$1" out code keys
+	local out code keys hold="${SMOKE_HOLD_S:-3}"
 	echo "== Trying controltogether-pad against 127.0.0.1"
-	out="$("$exe" discover --host 127.0.0.1 --timeout-ms 300 2>/dev/null)"
+	out="$("$@" discover --host 127.0.0.1 --timeout-ms 300 2>/dev/null | grep '^{' || true)"
 	[ "$out" = '{"event":"done"}' ] || { echo "error: discover printed: $out" >&2; exit 1; }
 	code=0
-	out="$("$exe" play --host 127.0.0.1 2>/dev/null)" || code=$?
+	out="$("$@" play --host 127.0.0.1 2>/dev/null)" || code=$?
 	[ "$code" = 2 ] && echo "$out" | grep -q '"code":"bad_arguments"' \
 		|| { echo "error: play without --target: exit $code, $out" >&2; exit 1; }
 	keys='{"regist_key":"61316232633364340000000000000000","rp_key":"00112233445566778899aabbccddeeff"}'
 	code=0
-	out="$({ printf '%s\n{"buttons":1}\nnot json\n' "$keys"; sleep 3; } \
-		| "$exe" play --host 127.0.0.1 --target ps5 --retry-seconds 0 2>/dev/null)" || code=$?
+	out="$({ printf '%s\r\n{"buttons":1}\nnot json\n' "$keys"; sleep "$hold"; } \
+		| "$@" play --host 127.0.0.1 --target ps5 --retry-seconds 0 2>/dev/null)" || code=$?
+	out="$(echo "$out" | grep '^{' || true)"
 	echo "$out" | sed 's/^/   /'
 	[ "$code" = 1 ] && [ "$(echo "$out" | head -1)" = '{"event":"connecting"}' ] \
 		&& echo "$out" | grep -q '^{"event":"warning","code":"bad_input"' \
@@ -182,6 +186,8 @@ case "$SYSTEM" in
 			echo "== The tests (Wine)"
 			wine "$BUILD_DIR/pad-tests.exe"
 			wine "$EXE" --version
+			# Wine takes a while to start a program
+			SMOKE_HOLD_S=15 smoke wine "$EXE"
 		else
 			echo "note: wine is not installed, the tests did not run"
 		fi
