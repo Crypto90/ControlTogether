@@ -607,7 +607,7 @@ if ($method !== 'POST') {
         if (!$taken) {
             $retry = 3600 - time() % 3600;
             header('Retry-After: ' . $retry);
-            psrpt_rooms_answer(429, ['ok' => false, 'error' => 'too many codes tried', 'retry' => $retry]);
+            psrpt_rooms_answer(429, ['ok' => false, 'error' => 'too many codes tried', 'code' => 'rate_limited', 'retry' => $retry]);
         }
         $entry = psrpt_rooms_code_read(psrpt_rooms_code_path($dir, $alias), $code_ttl);
         if ($entry === null) {
@@ -714,7 +714,7 @@ if ($action === 'code' || $action === 'uncode') {
     }
     if (!$taken) {
         header('Retry-After: ' . (3600 - time() % 3600));
-        psrpt_rooms_answer(429, ['ok' => false, 'error' => 'too many codes from one address']);
+        psrpt_rooms_answer(429, ['ok' => false, 'error' => 'too many codes from one address', 'code' => 'rate_limited']);
     }
     if ($existing === null) {
         $max_codes = (int) psrpt_rooms_setting('PSRPT_ROOMS_CODES_MAX', PSRPT_ROOMS_CODES_MAX);

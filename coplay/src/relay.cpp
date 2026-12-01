@@ -1027,7 +1027,9 @@ void Relay::HandleTrunkHello(const uint8_t *data, size_t size, const Address &fr
 		refuse(refusal);
 		return;
 	}
-	// A key that has sent its share for this month waits for the next one
+	// A key that has sent its share for this month waits for the next one: the month as of now, since
+	// a round may not have read the clock yet since the month changed (a host coming in its first moment)
+	month_now = RelayMonthOf(WallClock());
 	if(OverShare(account))
 	{
 		refuse(TrunkRefusal::KeyOverShare);

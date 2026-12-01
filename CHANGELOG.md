@@ -23,6 +23,7 @@ The section of a version becomes the "What's new" part of its release notes
 - **Steam's own menus are the host's, unless guests may switch modes.** With **Mode switch for guests** off, friends could still switch a Steam Machine or Steam Deck to Desktop Mode through Steam's own menu. Now only the host's controller reaches Steam's home, its menu, Quick Access and the power menu in Game Mode; the friends' controllers rest meanwhile and play on as soon as the game has the input again. Needs the game computer from 0.9.8.
 - **The co-play tests get a second try in the Linux and Windows builds**, as on macOS and for the relay: the tests over a lossy link depend on timing, which a busy build machine sometimes misses.
 - **The release's files are named ControlTogether alone.** Its page on GitHub no longer lists every file twice: apps from before 0.9.0 and their game computers find their update under the old names in the repository under the project's old name, as they have since 0.9.0.
+- **A relay with a monthly share for each key no longer turns a host away in the first moment of a new month**, when it had not yet noticed that the month changed.
 
 ## 0.9.7
 
