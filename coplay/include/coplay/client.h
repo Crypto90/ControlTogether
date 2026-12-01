@@ -16,6 +16,7 @@
 
 #include "blob.h"
 #include "crypto.h"
+#include "friends_crypto.h"
 #include "invite.h"
 #include "media.h"
 #include "meet.h"
@@ -55,6 +56,15 @@ struct ClientConfig
 	std::string ownership_proof;
 	std::array<uint8_t, 32> installation_key{};
 	bool has_installation_key = false;
+	/**
+	 * Our friends identity and our friends (their keys, from their cards), for a host that asks
+	 * whether we are its friend (FriendAsk, docs/friends-protocol.md "Friends in a session"): we
+	 * answer only a host on this list whose signature in the ask is good, and only it can read the
+	 * answer. Without an identity (friends off) nobody is answered.
+	 */
+	bool has_friends_identity = false;
+	friends::Identity friends_identity;
+	std::vector<friends::KnownFriend> friends;
 	uint32_t connect_timeout_ms = 5000;
 	/** How long a guest waits for the host to let it in (JoinPolicy::Ask on the host). */
 	uint32_t admission_timeout_ms = 120000;
@@ -338,6 +348,10 @@ class Client
 		uint32_t last_music_seq = 0;
 		bool have_haptics = false;
 		uint32_t last_haptics_seq = 0;
+		/** The host's last FriendAsk and our answer to it (empty: none), and when the next may be worked on. */
+		std::vector<uint8_t> friend_ask_seen;
+		std::vector<uint8_t> friend_proof;
+		uint64_t friend_answer_next_ms = 0;
 		uint64_t last_rx_ms = 0;
 		uint64_t last_ping_ms = 0;
 		uint32_t ping_id = 0;

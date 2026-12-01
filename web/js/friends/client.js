@@ -812,6 +812,29 @@ export class FriendsClient extends EventTarget {
     return out;
   }
 
+  /**
+   * A host's ask in a session whether we are its friend (it lets its friends control its computer,
+   * docs/remote-desktop.md): the proof to send back when the host is one of our friends and its
+   * signature in the ask is good, else null. Only that host can read who answered.
+   * @param {Uint8Array} ask the FriendAsk's payload
+   * @param {Uint8Array} helloNonce the nonce of our Hello on that connection
+   */
+  async answerFriendAsk(ask, helloNonce) {
+    const id = this.#enabled ? this.#identity() : null;
+    if (!id) return null;
+    const fps = [];
+    for (const [fp, f] of Object.entries(this.#friendsObj())) {
+      const bytes = f.state === 'friend' ? unb64(fp, 16) : null;
+      if (bytes) fps.push(bytes);
+    }
+    // Only the card of the friend the ask names is opened: its keys check the host's signature
+    const named = await fc.friendAskedBy(fps, ask);
+    const card = named ? await this.#decode(str(isObject(this.#state.cards) ? this.#state.cards[b64(named)] : '')) : null;
+    if (!card || !bytesEqual(card.fp, named)) return null;
+    const answer = await fc.answerFriendAsk(id, [{ fp: card.fp, iks: card.iks, ikd: card.ikd }], helloNonce, ask);
+    return answer ? answer.proof : null;
+  }
+
   /** Each: fp, name, avatar, text, incoming, unsent, at. */
   get requests() {
     const out = [];
