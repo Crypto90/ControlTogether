@@ -515,6 +515,7 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 			gc_name = connect_info.gc_name;
 			gc_kind = connect_info.gc_kind;
 			gc_wake = connect_info.gc_wake;
+			gc_can_wake = connect_info.gc_can_wake;
 			// Mouse and keyboard reach a game on this computer only
 			pc_key_mouse = false;
 		}
@@ -1487,6 +1488,8 @@ void StreamSession::UpdateGamepads()
 		{
 			CHIAKI_LOGI(log.GetChiakiLog(), "Controller %d disconnected", controller->GetDeviceID());
 			controllers.remove(controller_id);
+			// A game computer: its player is free again
+			GcForgetLocal(controller->GetDeviceID());
 			if (controller->IsDualSense() || controller->IsDualSenseEdge())
 			{
 				DisconnectHaptics();
@@ -1598,6 +1601,9 @@ void StreamSession::DpadSendFeedbackState()
 	for(auto controller : controllers)
 	{
 		auto controller_state = controller->GetState();
+		// A game computer: a controller here that is a player of its own is not player 1's
+		if(gc_remote && GcLocalPlayer(controller, controller_state))
+			continue;
 		chiaki_controller_state_or(&state, &state, &controller_state);
 	}
 
@@ -1663,6 +1669,9 @@ void StreamSession::SendFeedbackState()
 	for(auto controller : controllers)
 	{
 		auto controller_state = controller->GetState();
+		// A game computer: a controller here that is a player of its own is not player 1's
+		if(gc_remote && GcLocalPlayer(controller, controller_state))
+			continue;
 		chiaki_controller_state_or(&state, &state, &controller_state);
 	}
 
@@ -2799,6 +2808,9 @@ void StreamSession::Event(ChiakiEvent *event)
 			QMetaObject::invokeMethod(this, [this, left, right, left_adj, right_adj]() {
 				for(auto controller : controllers)
 				{
+					// A game computer: a controller here with a player of its own rumbles as that player
+					if(GcSeated(controller))
+						continue;
 #if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
 					if(haptics_handheld < 1 && (controller->IsHandheld() || (sdeck && controller->IsSteamVirtualUnmasked())))
 #else

@@ -7,7 +7,8 @@
  * A game computer (docs/game-computer.md): a computer that runs controltogether-host, the app's "This
  * computer" game source without the app, and lets a paired app play on it as on a console.
  * The app takes its picture and sound, passes them on to its guests like a console's, and
- * sends every player's controller back (player 1 the app's own, 2 to 4 its guests).
+ * sends every player's controller back (player 1 the app's own, 2 to 4 its guests or, from
+ * 0.9.10, more controllers at the app's side), with the kind each player holds (GcPadKind).
  *
  * Everything goes over one UDP port (kGameComputerPort) of the game computer.
  *

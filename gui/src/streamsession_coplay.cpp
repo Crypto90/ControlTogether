@@ -467,6 +467,11 @@ static coplay::PadState ToPad(const ChiakiControllerState &s)
 	return p;
 }
 
+coplay::PadState StreamSession::PadOf(const ChiakiControllerState &state)
+{
+	return ToPad(state);
+}
+
 static void FromPad(const coplay::PadState &p, ChiakiControllerState *s)
 {
 	s->buttons = p.buttons;
@@ -2468,6 +2473,17 @@ void StreamSession::CoPlayUpdatePlayers()
 	{
 		QVariantMap me;
 		me["player"] = PcPlayerOf(0);
+		// A game computer: the other controllers here that are players of their own (2..4)
+		if(gc_remote)
+		{
+			QVariantList local;
+			for(const QVariant &v : GetGameComputerPlayers())
+			{
+				if(v.toMap().value(QStringLiteral("player")).toInt() > 1)
+					local.append(v.toMap().value(QStringLiteral("player")));
+			}
+			me["localPlayers"] = local;
+		}
 		me["slot"] = 0;
 		me["name"] = coplay->host_name;
 		me["host"] = true;
