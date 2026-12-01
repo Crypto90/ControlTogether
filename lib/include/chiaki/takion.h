@@ -38,6 +38,8 @@ typedef struct chiaki_takion_av_packet_t
 	bool uses_nalu_info_structs;
 	bool is_video;
 	bool is_haptics;
+	/** Protocol 12, audio: the byte before the units that says what they are (0x02: the DualSense's haptics). */
+	uint8_t audio_kind;
 	ChiakiSeqNum16 unit_index;
 	uint16_t units_in_frame_total; // source + units_in_frame_fec
 	uint16_t units_in_frame_fec;
@@ -187,6 +189,14 @@ typedef struct chiaki_takion_t
 	ChiakiKeyState key_state;
 
 	bool enable_dualsense;
+	/**
+	 * Protocol 12: the kinds of audio packets seen (a bit each), the kind the game's sound came in
+	 * first (-1: none yet), and packets of yet another kind (not the game's sound, not the haptics),
+	 * which go to no decoder: counted, the first few logged.
+	 */
+	uint32_t audio_kinds_seen[8];
+	int audio_game_kind;
+	uint64_t audio_other_count;
 } ChiakiTakion;
 
 

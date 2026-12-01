@@ -241,6 +241,9 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_takion_connect(ChiakiTakion *takion, Chiaki
 	takion->postponed_packets_size = 0;
 	takion->postponed_packets_count = 0;
 	takion->enable_dualsense = info->enable_dualsense;
+	memset(takion->audio_kinds_seen, 0, sizeof(takion->audio_kinds_seen));
+	takion->audio_game_kind = -1;
+	takion->audio_other_count = 0;
 
 	CHIAKI_LOGI(takion->log, "Takion connecting (version %u)", (unsigned int)info->protocol_version);
 	bool mac_dontfrag = true;
@@ -1690,6 +1693,46 @@ static void takion_handle_packet_av(ChiakiTakion *takion, uint8_t base_type, uin
 		free(buf);
 		return;
 	}
+	if(base_type == TAKION_PACKET_TYPE_AUDIO && takion->av_packet_parse == chiaki_takion_v12_av_packet_parse && !packet.is_video)
+	{
+		// What kinds of audio come (the game's sound, the DualSense's haptics 0x02, maybe its speaker):
+		// each said once a session
+		const uint8_t kind = packet.audio_kind;
+		uint32_t *seen = &takion->audio_kinds_seen[kind >> 5];
+		if(!(*seen & (1u << (kind & 31))))
+		{
+			*seen |= 1u << (kind & 31);
+			CHIAKI_LOGI(takion->log, "Audio packets of kind 0x%02x arrive (unit size %u, units per packet %u)%s", (unsigned int)kind,
+				(unsigned int)chiaki_takion_av_packet_audio_unit_size(&packet), (unsigned int)packet.units_in_frame_total,
+				kind == 0x02 ? ": the DualSense's haptics" : takion->audio_game_kind < 0 ? ": the game's sound" : "");
+		}
+		if(kind != 0x02)
+		{
+			// The first kind other than the haptics is the game's sound (it starts with the stream); another
+			// one is something else: not for the game's sound decoder
+			if(takion->audio_game_kind < 0)
+				takion->audio_game_kind = kind;
+			else if(kind != takion->audio_game_kind)
+			{
+				takion->audio_other_count++;
+				if(takion->audio_other_count <= 5)
+				{
+					char hex[32 * 3 + 1];
+					size_t n = buf_size < 32 ? buf_size : 32;
+					for(size_t i = 0; i < n; i++)
+						snprintf(hex + i * 3, 4, "%02x ", buf[i]);
+					hex[n ? n * 3 - 1 : 0] = '\0';
+					CHIAKI_LOGI(takion->log, "Audio packet of kind 0x%02x (not the game's sound 0x%02x), %llu bytes: %s", (unsigned int)kind,
+						(unsigned int)takion->audio_game_kind, (unsigned long long)buf_size, hex);
+				}
+				else if(takion->audio_other_count % 1000 == 0)
+					CHIAKI_LOGI(takion->log, "%llu audio packets of kinds other than the game's sound and the haptics so far",
+						(unsigned long long)takion->audio_other_count);
+				free(buf);
+				return;
+			}
+		}
+	}
 	if((takion->disable_audio_video & CHIAKI_AUDIO_DISABLED) && (base_type == TAKION_PACKET_TYPE_AUDIO) && !packet.is_haptics)
 	{
 		free(buf);
@@ -1834,8 +1877,10 @@ static ChiakiErrorCode av_packet_parse(bool v12, ChiakiTakionAVPacket *packet, C
 		av_size -= 3;
 	}
 
+	packet->audio_kind = 0;
 	if(v12 && !packet->is_video)
 	{
+		packet->audio_kind = *av;
 		packet->is_haptics = *av == 0x02;
 		av += 1;
 		av_size -= 1;
