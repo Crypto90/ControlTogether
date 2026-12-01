@@ -266,7 +266,8 @@ private:
     // Clears the Vulkan startup marker once Vulkan has presented a frame; callable from any thread
     void confirmVulkanStartup();
     void handleVulkanDeviceLost(const QString &reason);
-    void handleVulkanRendererFallback(const QString &title, const QString &message, const QString &fallback_reason);
+    /** keep_opengl: OpenGL from now on (stored), not only for the next launch. */
+    void handleVulkanRendererFallback(const QString &title, const QString &message, const QString &fallback_reason, bool keep_opengl = false);
     void applyPendingFrame();
     void queuePendingFrameRelease();
     bool applyPendingFrameIfQueueHasCapacity();

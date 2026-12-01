@@ -331,8 +331,11 @@ private:
 
 // The stream statistics' colours, the app's own: its text, its quieter labels, and its
 // good, waiting and bad states
-/** The longest the render thread waits for the graphics card to finish a frame (beginFrame()). */
-static constexpr uint64_t kQuickGpuWaitNs = 5000000000ull;
+/**
+ * The longest the render thread waits for the graphics card to finish a frame (beginFrame()): a normal
+ * one takes milliseconds, and Windows calls a window "not responding" after about five seconds.
+ */
+static constexpr uint64_t kQuickGpuWaitNs = 2000000000ull;
 static constexpr const char *kStatsTextColour = "#f3f1ff";
 static constexpr const char *kStatsLabelColour = "#b9b4d6";
 static constexpr const char *kStatsGoodColour = "#34d399";
@@ -6824,11 +6827,26 @@ void QmlMainWindow::beginFrame()
     }
 
     const qint64 quick_wait_begin_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
+    // For trying the way out of a stalled graphics card: with PSRPT_TEST_GPU_STALL=<seconds>, the first
+    // frame that many seconds after the first one waits for a signal that never comes, as the frames did
+    // on an AMD card with This computer chosen (0.9.9)
+    static const qint64 test_stall_after_s = qEnvironmentVariableIntValue("PSRPT_TEST_GPU_STALL");
+    static qint64 test_stall_at_us = 0;
+    uint64_t wait_value = quick_sem_value;
+    if (test_stall_after_s > 0 && test_stall_at_us >= 0) {
+        if (test_stall_at_us == 0) {
+            test_stall_at_us = quick_wait_begin_us + test_stall_after_s * 1000000;
+        } else if (quick_wait_begin_us >= test_stall_at_us) {
+            qCWarning(chiakiGui) << "PSRPT_TEST_GPU_STALL: this frame waits for a signal that never comes";
+            wait_value = quick_sem_value + (1ull << 40);
+            test_stall_at_us = -1;
+        }
+    }
     VkSemaphoreWaitInfo wait_info = {
         .sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO,
         .semaphoreCount = 1,
         .pSemaphores = &quick_sem,
-        .pValues = &quick_sem_value,
+        .pValues = &wait_value,
     };
     // A few seconds at most: a wait without end froze the whole app (the GUI thread waits for this
     // one in update()) when the graphics card never got to the frame, as on an AMD card in 0.9.7 and
@@ -6848,7 +6866,15 @@ void QmlMainWindow::beginFrame()
         if (wait_result == VK_ERROR_DEVICE_LOST) {
             handleVulkanDeviceLost(QStringLiteral("vkWaitSemaphores returned VK_ERROR_DEVICE_LOST"));
         } else if (wait_result == VK_TIMEOUT) {
-            handleVulkanDeviceLost(QStringLiteral("the graphics card did not finish a frame within %1 s").arg(kQuickGpuWaitNs / 1000000000ull));
+            // A graphics card that stopped finishing frames once does it again (on the AMD iMac at every
+            // click on This computer): OpenGL from now on, as after a Vulkan crash at start
+            handleVulkanRendererFallback(
+                tr("The graphics card stopped answering"),
+                tr("Vulkan stopped finishing pictures on this computer, so ControlTogether starts again with OpenGL and keeps it. "
+                   "You can switch back under Settings > Picture > Renderer."),
+                tr("The graphics card did not finish a picture within %1 s with Vulkan. OpenGL is used from now on: "
+                   "switch back under Settings > Picture > Renderer.").arg(kQuickGpuWaitNs / 1000000000ull),
+                true);
         } else {
             swapchain_recreate_pending.storeRelease(1);
             QMetaObject::invokeMethod(this, [this]() {
@@ -6950,7 +6976,7 @@ void QmlMainWindow::handleVulkanDeviceLost(const QString &reason)
         tr("Vulkan device was lost. OpenGL is being used for this launch only. Reason: %1").arg(reason));
 }
 
-void QmlMainWindow::handleVulkanRendererFallback(const QString &title, const QString &message, const QString &fallback_reason)
+void QmlMainWindow::handleVulkanRendererFallback(const QString &title, const QString &message, const QString &fallback_reason, bool keep_opengl)
 {
     if (render_backend != RenderBackend::Vulkan)
         return;
@@ -6968,7 +6994,12 @@ void QmlMainWindow::handleVulkanRendererFallback(const QString &title, const QSt
     if (buffered_pace_thread)
         buffered_pace_thread->disarm();
 
-    QMetaObject::invokeMethod(this, [this, title, message, fallback_reason]() {
+    QMetaObject::invokeMethod(this, [this, title, message, fallback_reason, keep_opengl]() {
+        if (keep_opengl && settings) {
+            // On this (GUI) thread, which owns the settings; the launch that follows reads it
+            settings->SetRenderBackend(RenderBackend::OpenGL);
+            settings->Sync();
+        }
         if (backend) {
             // The signal has three arguments: with two the call found no such method and said nothing.
             // The technical reason goes below the words, as for every session that ended by mistake.
