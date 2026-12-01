@@ -830,7 +830,7 @@ class StreamSession : public QObject
 		QStringList gc_wake;
 		bool gc_waking = false;
 		/**
-		 * The link dropped and the app comes back (coplay kGcFeatureResume, from 0.9.10): gc_switching is
+		 * The link dropped and the app comes back (coplay kGcFeatureResume, from 1.0.0): gc_switching is
 		 * kGcSwitchingReconnecting meanwhile, for this screen and the guests'; what the game computer's
 		 * status says is kept for when it is back.
 		 */
@@ -900,7 +900,7 @@ class StreamSession : public QObject
 		/** The game computer said it does it now. */
 		std::atomic<bool> gc_power_doing{false};
 
-		// Each controller at the host's side its own player (from 0.9.10): the first one used is
+		// Each controller at the host's side its own player (from 1.0.0): the first one used is
 		// player 1 with the keyboard and everything else; each other one, once used, the lowest player
 		// free (the same places as the guests' with each their own controller); none free: player 1
 		/** Player 1's controller here (a device id), -1 while none was used yet. */
@@ -1142,7 +1142,7 @@ class StreamSession : public QObject
 		/**
 		 * The link to a game computer as the stats overlay shows it (LinkStatsChanged): the round trip
 		 * (ms), whole pictures a second, the bit rate its encoder has and a picture's time in it (µs);
-		 * -1 where it is not known (no game computer, or one before 0.9.10 for the encoder).
+		 * -1 where it is not known (no game computer, or one before 1.0.0 for the encoder).
 		 */
 		int GetLinkRttMs() const { return gc_link_rtt_ms; }
 		int GetLinkFps() const { return gc_link_fps; }

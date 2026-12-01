@@ -4,7 +4,7 @@
 #define COPLAY_GAMECOMPUTER_STEAM_H
 
 /*
- * Steam's installed games on a game computer (from 0.9.10, GcPacket::Launch): Steam keeps its
+ * Steam's installed games on a game computer (from 1.0.0, GcPacket::Launch): Steam keeps its
  * libraries in steamapps/libraryfolders.vdf and each installed game in that library's
  * steamapps/appmanifest_<appid>.acf, both in Valve's KeyValues text. Reading them needs nothing of
  * Steam's: controltogether-host finds the files (hostsystem.cpp), this reads them.

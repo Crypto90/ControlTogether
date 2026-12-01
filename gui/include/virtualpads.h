@@ -10,7 +10,7 @@
 // uinput; macOS has none for apps (friends watch there).
 //
 // A game computer (docs/game-computer.md) plugs in what each player holds where it can (from
-// 0.9.10, SetKinds()): a DualSense on Linux through the kernel's uhid (hid-playstation takes it as
+// 1.0.0, SetKinds()): a DualSense on Linux through the kernel's uhid (hid-playstation takes it as
 // the real one: motion, touchpad, adaptive triggers, light bar), a DualShock 4 on Windows through
 // ViGEmBus (motion, touchpad, light bar); the reports are coplay/gamecomputer_pads.h's.
 

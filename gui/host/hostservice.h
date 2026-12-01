@@ -155,7 +155,7 @@ class HostService : public QObject
 		// controllers stay, the picture follows the mode that comes
 		/**
 		 * What the app asked for when the session started: its picture's size, frame rate, bit rate
-		 * (the bit rate it asked for since, from 0.9.10: a picture started anew after a switch starts there).
+		 * (the bit rate it asked for since, from 1.0.0: a picture started anew after a switch starts there).
 		 */
 		coplay::GcHello session_hello;
 		/** The encoder's bit rate and a picture's time in it, told to the app each second (coplay::GcStats). */

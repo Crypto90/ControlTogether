@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
 // What Windows and macOS say about waking a game computer from afar (gui/host/hostwake.cpp, from
-// 0.9.10, docs/game-computer.md "Waking it from the app"), read from their commands as they print
+// 1.0.0, docs/game-computer.md "Waking it from the app"), read from their commands as they print
 // it: pmset's "Wake for network access", networksetup's ports, PowerShell's adapters with their Wake
 // on Magic Packet, powercfg's devices that may wake the computer. The addresses are made up.
 //

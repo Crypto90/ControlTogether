@@ -3284,7 +3284,7 @@ TEST(stream_info_carries_a_game_computers_modes_in_its_spare_bits)
 		{ 0, 1, 0, 1 }, { 0, 2, 0, 2 }, { 3, 2, 3, 2 },
 		// Going from one mode to the other, guests switch nothing
 		{ 1, 1, 1, 0 }, { 2, 2, 2, 0 },
-		// From 0.9.10: the host's app comes back to its game computer after a drop (kGcSwitchingReconnecting)
+		// From 1.0.0: the host's app comes back to its game computer after a drop (kGcSwitchingReconnecting)
 		{ 5, 0, 5, 0 }, { 5, 2, 5, 0 },
 	};
 	for(const Case &c : cases)
@@ -11270,7 +11270,7 @@ TEST(gc_hello_says_what_the_app_can_do_older_ones_say_nothing)
 {
 	GcHello h;
 	h.app_name = "Alex's Mac";
-	h.app_version = "0.9.10";
+	h.app_version = "1.0.0";
 	h.height = 1440;
 	h.fps = 120;
 	h.pads = 2;
@@ -11287,7 +11287,7 @@ TEST(gc_hello_says_what_the_app_can_do_older_ones_say_nothing)
 		CHECK(back.features == (kGcFeatureResume | kGcFeaturePadMotion | kGcFeatureHdr));
 	}
 	{
-		// An app before 0.9.10 ends with take_over: it can do none of them
+		// An app before 1.0.0 ends with take_over: it can do none of them
 		ByteReader r(buf.data(), buf.size() - 4);
 		GcHello older;
 		CHECK(ReadGcHello(r, older));
@@ -11321,7 +11321,7 @@ TEST(gc_status_says_when_it_switches_modes_older_ones_do_not)
 		CHECK(back.takes_desktop);
 		CHECK(back.features == (kGcFeatureParity | kGcFeatureMic));
 	}
-	// Game computers before 0.9.10 end with Steam's own screens: no features
+	// Game computers before 1.0.0 end with Steam's own screens: no features
 	buf.resize(buf.size() - 4);
 	{
 		ByteReader r(buf.data(), buf.size());
@@ -11841,7 +11841,7 @@ TEST(gc_session_carries_picture_sound_and_four_controllers)
 TEST(gc_codec_is_what_both_can_do)
 {
 	const uint32_t hevc = kGcFeatureHevc, av1 = kGcFeatureAv1, hdr = kGcFeatureHdr;
-	// An app or a game computer before 0.9.10 says nothing: H.264, as always
+	// An app or a game computer before 1.0.0 says nothing: H.264, as always
 	CHECK(ChooseGcCodec(0, hevc | av1 | hdr, true) == VideoCodec::H264);
 	CHECK(ChooseGcCodec(hevc | av1 | hdr, 0, true) == VideoCodec::H264);
 	// HEVC before AV1 where both have both
@@ -11875,7 +11875,7 @@ TEST(gc_welcome_says_the_codec_older_apps_read_h264)
 		CHECK(ReadGcWelcome(r, back));
 		CHECK(back.codec == w.codec && back.conn_id == 7 && back.name == "Steam Machine");
 		// The byte sits after the version, both nonces and the connection: 1 + 2 * 16 + 4. An app
-		// before 0.9.10 reads it as H.265 if 1, else H.264 (it never asks for more than H.264)
+		// before 1.0.0 reads it as H.265 if 1, else H.264 (it never asks for more than H.264)
 		CHECK(buf[1 + 2 * kHandshakeNonceSize + 4] == c);
 	}
 	// Something unknown is not taken for a codec
@@ -11970,13 +11970,13 @@ TEST(gc_session_codec_both_ways)
 	rig.own_features = kGcFeatureHevc | kGcFeatureAv1 | kGcFeatureHdr;
 	rig.hdr_picture = true;
 	bool accepted = false;
-	// An app of 0.9.10 that decodes HEVC and shows HDR: HEVC in HDR
+	// An app of 1.0.0 that decodes HEVC and shows HDR: HEVC in HDR
 	CHECK(GcSessionCodec(rig, kGcFeatureHevc | kGcFeatureHdr, &accepted) == VideoCodec::H265Hdr && accepted);
 	// One that wants AV1 alone
 	CHECK(GcSessionCodec(rig, kGcFeatureAv1, &accepted) == VideoCodec::Av1 && accepted);
-	// An app before 0.9.10 says nothing: H.264
+	// An app before 1.0.0 says nothing: H.264
 	CHECK(GcSessionCodec(rig, 0, &accepted) == VideoCodec::H264 && accepted);
-	// A game computer before 0.9.10 (its encoders say nothing): H.264 for the newest app
+	// A game computer before 1.0.0 (its encoders say nothing): H.264 for the newest app
 	rig.own_features = 0;
 	CHECK(GcSessionCodec(rig, kGcFeatureHevc | kGcFeatureAv1 | kGcFeatureHdr, &accepted) == VideoCodec::H264 && accepted);
 	rig.server->Stop();
@@ -12172,7 +12172,7 @@ TEST(gc_session_mic_flows_only_where_both_say_so)
 {
 	bool takes = false;
 	CHECK(GcMicFrames(kGcFeatureMic, kGcFeatureMic, &takes) == 3 && takes);
-	// A game computer without a microphone to play it into (or before 0.9.10)
+	// A game computer without a microphone to play it into (or before 1.0.0)
 	CHECK(GcMicFrames(kGcFeatureMic, 0, &takes) == 0 && !takes);
 	// An app that did not say it (its packets would be ignored even if it sent some)
 	CHECK(GcMicFrames(0, kGcFeatureMic, &takes) == 0 && !takes);
@@ -12199,9 +12199,9 @@ TEST(gc_a_quiet_app_ends_the_session)
 	CHECK(rig.ended.size() == 1 && rig.ended[0].find("went quiet") != std::string::npos);
 }
 
-// ---------------------------------------------------------------- the host's own link to its game computer (0.9.10)
+// ---------------------------------------------------------------- the host's own link to its game computer (1.0.0)
 
-/** What every GcFeature of this library's own a 0.9.10 app says. */
+/** What every GcFeature of this library's own a 1.0.0 app says. */
 static const uint32_t kGcLinkFeatures = kGcFeatureResume | kGcFeatureParity | kGcFeatureRate | kGcFeatureStats;
 
 /** An H.264 access unit for a game computer's picture: a key frame (SPS, PPS, IDR) or a delta frame. */
@@ -12598,7 +12598,7 @@ TEST(gc_session_ends_when_the_app_does_not_come_back)
 TEST(gc_new_app_and_old_game_computer_and_the_other_way_round)
 {
 	{
-		// A game computer before 0.9.10: no features, so the app neither comes back nor sends the
+		// A game computer before 1.0.0: no features, so the app neither comes back nor sends the
 		// rate, and a drop ends the session as before
 		GcRig rig;
 		rig.config.features = 0;
@@ -12647,7 +12647,7 @@ TEST(gc_new_app_and_old_game_computer_and_the_other_way_round)
 		CHECK(rig.server->GetStats().suspended == 0);
 	}
 	{
-		// An app before 0.9.10 (no features in its Hello) on a 0.9.10 game computer: it says what it
+		// An app before 1.0.0 (no features in its Hello) on a 1.0.0 game computer: it says what it
 		// can do, but sends neither stats nor parity, and does not wait for the app to come back
 		GcRig rig;
 		rig.config.app_timeout_ms = 500;
@@ -12998,7 +12998,7 @@ TEST(gc_session_pad_kinds_motion_and_touch_reach_the_game_computer)
 
 TEST(gc_session_an_older_app_gets_no_pad_feedback_and_says_no_kinds)
 {
-	// A game computer of 0.9.10, an app before it (no features in its Hello)
+	// A game computer of 1.0.0, an app before it (no features in its Hello)
 	const uint32_t pads = kGcFeaturePadPlayStation | kGcFeaturePadMotion | kGcFeaturePadFeedback;
 	GcSession s(pads, 0);
 	std::vector<PadState> states(2);
@@ -13024,7 +13024,7 @@ TEST(gc_session_an_older_app_gets_no_pad_feedback_and_says_no_kinds)
 
 TEST(gc_session_an_older_game_computer_gets_no_kinds_power_or_launch)
 {
-	// An app of 0.9.10, a game computer before it (no features in its status)
+	// An app of 1.0.0, a game computer before it (no features in its status)
 	GcSession s(0, kGcFeaturePadPlayStation | kGcFeaturePower | kGcFeatureLaunch);
 	CHECK(s.client->Features() == 0);
 	std::vector<PadState> states(1);

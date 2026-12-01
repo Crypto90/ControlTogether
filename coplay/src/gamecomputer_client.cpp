@@ -875,7 +875,7 @@ void GameComputerClient::Private::Run()
 			}
 			case GcPacket::Parity:
 			{
-				// From 0.9.10 (kGcFeatureParity): a lost fragment made again without asking
+				// From 1.0.0 (kGcFeatureParity): a lost fragment made again without asking
 				VideoFragmentHeader h;
 				if(!ReadVideoFragmentHeader(r, h))
 					break;
@@ -905,7 +905,7 @@ void GameComputerClient::Private::Run()
 			}
 			case GcPacket::Stats:
 			{
-				// From 0.9.10 (kGcFeatureStats): what its encoder and its sending see
+				// From 1.0.0 (kGcFeatureStats): what its encoder and its sending see
 				GcStats st;
 				if(!ReadGcStats(r, st))
 					break;

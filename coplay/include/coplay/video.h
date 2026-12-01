@@ -23,7 +23,7 @@ enum class FrameKind
 
 /**
  * Looks at the NAL unit types of an Annex B buffer as delivered by the console. AV1 (a game
- * computer's, from 0.9.10) comes as OBUs with their sizes (the low overhead format), and a key
+ * computer's, from 1.0.0) comes as OBUs with their sizes (the low overhead format), and a key
  * frame there has the sequence header in front of it (PcCapture puts it there).
  */
 FrameKind ClassifyFrame(VideoCodec codec, const uint8_t *data, size_t size);

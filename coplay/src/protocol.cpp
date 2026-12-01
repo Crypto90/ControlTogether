@@ -129,7 +129,7 @@ bool ReadPadState(ByteReader &r, PadState &s)
  * A game computer's modes in three bits (StreamInfo::gc_switching, gc_mode_for_guests): 0 nothing;
  * 1 to the desktop, 2 to Game Mode, 3 its desktop asks on its screen; guests may switch it and it
  * is 4 in Game Mode, 5 in Desktop Mode, 6 its desktop asks on its screen (back to Game Mode). While
- * it goes from one mode to the other, guests switch nothing. From 0.9.10, 7: the host's app comes
+ * it goes from one mode to the other, guests switch nothing. From 1.0.0, 7: the host's app comes
  * back to its game computer after a drop (kGcSwitchingReconnecting, 5 in gc_switching); guests
  * before it read 7 as nothing.
  */

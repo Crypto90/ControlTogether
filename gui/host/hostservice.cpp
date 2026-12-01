@@ -330,7 +330,7 @@ bool HostService::Start(QString *error)
 		if(!pads || states.empty())
 			return;
 		// As many controllers as the app sends (one for each player), each of the kind the player
-		// holds where the app says it (from 0.9.10), else Xbox 360 controllers as before
+		// holds where the app says it (from 1.0.0), else Xbox 360 controllers as before
 		const int wanted = qBound(1, static_cast<int>(states.size()), VirtualPads::kMaxPads);
 		std::vector<uint8_t> kinds = pad_kinds;
 		kinds.resize(static_cast<size_t>(wanted), coplay::kGcPadXbox360);
@@ -364,7 +364,7 @@ bool HostService::Start(QString *error)
 		for(int i = 0; i < pad_count; i++)
 			pads->Set(i, states[static_cast<size_t>(i)]);
 	};
-	// Which controller each player holds (from 0.9.10): the next controllers' packet plugs them in
+	// Which controller each player holds (from 1.0.0): the next controllers' packet plugs them in
 	config.on_pad_kinds = [this](const std::vector<uint8_t> &kinds) {
 		std::lock_guard<std::mutex> lock(pads_mutex);
 		pad_kinds = kinds;
@@ -388,7 +388,7 @@ bool HostService::Start(QString *error)
 	config.on_mode_switch = [this](uint8_t mode) {
 		QMetaObject::invokeMethod(this, [this, mode]() { SwitchMode(mode); }, Qt::QueuedConnection);
 	};
-	// From 0.9.10: the app asks for another bit rate, as its loss and delay say (docs/game-computer.md,
+	// From 1.0.0: the app asks for another bit rate, as its loss and delay say (docs/game-computer.md,
 	// "Wi-Fi"); the encoder takes it without a stream of key frames (PcCapture::SetBitrate)
 	config.on_rate = [this](uint32_t kbps) {
 		{
@@ -782,7 +782,7 @@ void HostService::OpenPicture(const PcSource::Target &target, const coplay::GcHe
 					server->SetPadFeedback(static_cast<size_t>(index), feedback);
 			};
 			// An app that says which controller each player holds: plugged in as its first controllers'
-			// packet says, not as Xbox controllers first and then again (from 0.9.10)
+			// packet says, not as Xbox controllers first and then again (from 1.0.0)
 			const bool kinds_come = (hello.features & coplay::kGcFeaturePadPlayStation) && VirtualPads::PlayStationBuilt();
 			count = kinds_come ? 0 : qBound(1, static_cast<int>(hello.pads), VirtualPads::kMaxPads);
 			new_pads->SetCount(count);
@@ -1393,7 +1393,7 @@ coplay::GcStatus HostService::Status() const
 	s.title = title.toStdString();
 	s.game = game.toStdString();
 	s.pads = static_cast<uint8_t>(pad_count);
-	// With controllers (from 0.9.10): a note, why a player's PlayStation controller is an Xbox one here;
+	// With controllers (from 1.0.0): a note, why a player's PlayStation controller is an Xbox one here;
 	// apps before it read pads_problem only without controllers
 	s.pads_problem = (pads_problem.isEmpty() ? pads_note : pads_problem).toStdString();
 	s.switching = switching;

@@ -1030,7 +1030,7 @@ DialogView {
                                 }
                             }
 
-                            // Its picture, frame rate and bit rate are a game computer's own (from 0.9.10)
+                            // Its picture, frame rate and bit rate are a game computer's own (from 1.0.0)
                             Label {
                                 readonly property var picture: dialog.gcChosen
                                     ? Chiaki.gameComputerPicture(Chiaki.settings.gameComputerHeight, Chiaki.settings.gameComputerFps,

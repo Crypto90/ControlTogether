@@ -590,7 +590,7 @@ void WriteGcHello(ByteWriter &w, const GcHello &h)
 	w.U32(h.kbps);
 	w.U8(h.pads);
 	w.U8(h.take_over ? 1 : 0);
-	// Last: game computers before 0.9.10 do not read it
+	// Last: game computers before 1.0.0 do not read it
 	w.U32(h.features);
 }
 
@@ -608,7 +608,7 @@ bool ReadGcHello(ByteReader &r, GcHello &h)
 	h.kbps = r.U32();
 	h.pads = std::min<uint8_t>(r.U8(), kGameComputerMaxPads);
 	h.take_over = (r.U8() & 1) != 0;
-	// Apps before 0.9.10 do not send it
+	// Apps before 1.0.0 do not send it
 	h.features = r.ok() && r.remaining() >= 4 ? r.U32() : 0;
 	return r.ok();
 }
@@ -761,7 +761,7 @@ bool ReadGcWelcome(ByteReader &r, GcWelcome &p)
 	r.Bytes(p.app_nonce.data(), p.app_nonce.size());
 	r.Bytes(p.gc_nonce.data(), p.gc_nonce.size());
 	p.conn_id = r.U32();
-	// Game computers before 0.9.10 always say 0; something unknown is not decoded as something else
+	// Game computers before 1.0.0 always say 0; something unknown is not decoded as something else
 	const uint8_t codec = r.U8();
 	p.codec = codec <= static_cast<uint8_t>(VideoCodec::Av1Hdr) ? static_cast<VideoCodec>(codec) : VideoCodec::H264;
 	p.audio.valid = r.U8() != 0;

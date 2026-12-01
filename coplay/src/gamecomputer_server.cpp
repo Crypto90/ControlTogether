@@ -88,7 +88,7 @@ struct GameComputerServer::Private
 	uint32_t frame_seq = 0;
 	uint32_t audio_seq = 0;
 	uint32_t last_pads_seq = 0;
-	/** The players' controllers as the app says them (GcPadKind each), from 0.9.10. */
+	/** The players' controllers as the app says them (GcPadKind each), from 1.0.0. */
 	std::vector<uint8_t> pad_kinds;
 	/** What is plugged in for each player and what the game set on it (SetPadFeedback); bit i: pad i is told. */
 	std::array<GcPadFeedback, kGameComputerMaxPads> feedback{};
@@ -1134,7 +1134,7 @@ void GameComputerServer::Private::HandleSession(const uint8_t *data, size_t size
 					if(!ReadPadState(r, p))
 						return;
 				}
-				// From 0.9.10: which controller each player holds, for an app that says it can
+				// From 1.0.0: which controller each player holds, for an app that says it can
 				if(AppCan(kGcFeaturePadPlayStation) && r.remaining() > 0)
 				{
 					const uint8_t said = r.U8();
@@ -1309,7 +1309,7 @@ void GameComputerServer::Private::HandleSession(const uint8_t *data, size_t size
 			}
 			case GcPacket::Rate:
 			{
-				// From 0.9.10: what the app loses (the parity follows it) and the bit rate it asks for
+				// From 1.0.0: what the app loses (the parity follows it) and the bit rate it asks for
 				GcRate rate;
 				if(!ReadGcRate(r, rate))
 					return;

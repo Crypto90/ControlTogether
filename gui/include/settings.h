@@ -401,7 +401,7 @@ class Settings : public QObject
 		/** This app's id towards game computers (32 hex), made once. */
 		QString GetGameComputerAppId();
 		/**
-		 * The picture a game computer sends (from 0.9.10, its own; before, the Host page's Picture and
+		 * The picture a game computer sends (from 1.0.0, its own; before, the Host page's Picture and
 		 * Bit rate for this computer and the PS5's frame rate): its height (720, 1080, 1440, 2160; the
 		 * width follows the shape of what it shares), at first what "This computer" had.
 		 */

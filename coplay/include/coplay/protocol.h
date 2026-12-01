@@ -191,7 +191,7 @@ enum class PacketType : uint8_t
 	 */
 	MusicNow = 0x2E,
 	/**
-	 * host -> guest, from 0.9.10, only while the host lets its friends control its computer: is
+	 * host -> guest, from 1.0.0, only while the host lets its friends control its computer: is
 	 * this guest one of its friends? (friends::MakeFriendAsk, docs/friends-protocol.md "Friends in
 	 * a session"). Sent every two seconds until the guest proves it. It names the host only to
 	 * whoever knows its friends fingerprint already. Apps, pages and relays that do not know it
@@ -215,7 +215,7 @@ enum class PacketType : uint8_t
 	/** guest -> host, from 0.9.8: what the guest's music is (MusicNow); kMusicNone when it stops. */
 	MusicNowUp = 0x34,
 	/**
-	 * guest -> host, from 0.9.10: a friend's answer to FriendAsk (friends::AnswerFriendAsk), sealed
+	 * guest -> host, from 1.0.0: a friend's answer to FriendAsk (friends::AnswerFriendAsk), sealed
 	 * so that only the host reads who it is. Only a guest that has the host on its friends list
 	 * sends it. Older hosts ignore it.
 	 */
@@ -474,7 +474,7 @@ enum class VideoCodec : uint8_t
 	H265 = 1,
 	H265Hdr = 2,
 	/**
-	 * From 0.9.10, only between a game computer and its app (GcWelcome::codec): a guest never
+	 * From 1.0.0, only between a game computer and its app (GcWelcome::codec): a guest never
 	 * gets AV1, StreamInfo and PictureState refuse it (co-play's guests decode H.264 and H.265).
 	 */
 	Av1 = 3,

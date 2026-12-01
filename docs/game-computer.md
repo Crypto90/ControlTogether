@@ -216,7 +216,7 @@ game screen). Or one of its windows or screens: **What it shares…** in the car
 on the Host page under the chosen game computer, lists what it has. A chosen window has to be
 open when you start.
 
-**What it sends** has settings of its own (from 0.9.10), in **Settings › Stream quality** under
+**What it sends** has settings of its own (from 1.0.0), in **Settings › Stream quality** under
 **Game computers**, for all of them: **Picture** 720p, 1080p, 1440p or 4K (its width follows the
 shape of what is shared; at first what "This computer" had on the Host page), **Frame rate** 30,
 60 or 120, and **Bit rate** **Auto** or **Fixed** (2 to 100 Mbit/s). Auto adapts to the network as
@@ -224,28 +224,28 @@ you play (see [Wi-Fi](#wi-fi-and-busy-networks)): it starts where This computer'
 Mbit/s at 1080p and 60 frames a second) and grows on a clean link up to 30 Mbit/s at 1080p60, more
 for more, 100 Mbit/s at 4K. While friends are in the room, it sends at most 40 Mbit/s, as each gets a copy
 over your upload, or what a relay asks for each guest; alone again, your own choice applies. The
-Host page says under a chosen game computer what it sends. Before 0.9.10 a game computer used
-This computer's Picture and Bit rate and the PS5's frame rate. A game computer before 0.9.10 gets
+Host page says under a chosen game computer what it sends. Before 1.0.0 a game computer used
+This computer's Picture and Bit rate and the PS5's frame rate. A game computer before 1.0.0 gets
 the picture and frame rate you choose, but keeps the bit rate it starts with. The game computer's
 sound is yours as well as your friends'.
 
 ### When the connection drops
 
 A Wi-Fi that goes away for a moment, a laptop that changes networks, a router that restarts:
-from 0.9.10 the session and the room stay. After three seconds without a word from the game
+from 1.0.0 the session and the room stay. After three seconds without a word from the game
 computer the stream says **Reconnecting to** its name, your friends see **Reconnecting to the game
 computer** in the app and in a browser, and the app asks again every second and a half, for up to
 a minute. The game computer keeps the session meanwhile (65 seconds), with the players'
 controllers plugged in and nothing pressed, so that the game keeps its players; once the app is
 back, the picture starts again at its next key frame. Only after a minute without an answer does
-the session end, as before ("… does not answer any more."). Both have to be 0.9.10 or newer:
+the session end, as before ("… does not answer any more."). Both have to be 1.0.0 or newer:
 with an older game computer or app, six seconds of silence end the session as before.
 
 One app plays on a game computer at a time. While it is busy its card says who plays.
 
 ### Your mouse and keyboard on it
 
-Since 0.9.10, **Control the game computer** in the stream menu's room panel lets your own mouse
+Since 1.0.0, **Control the game computer** in the stream menu's room panel lets your own mouse
 and keyboard work on the game computer over its picture, as a remote desktop: point, click,
 scroll and type there, in Game Mode and on the desktop, whether friends are in the session or not.
 Off at first, then remembered for that game computer. **Ctrl+O** (**⌘O** on a Mac) still opens
@@ -255,12 +255,12 @@ needs the Accessibility permission for `psrpt-host`. Details: [remote-desktop.md
 
 ### Its picture: H.264, HEVC, AV1 and HDR10
 
-From 0.9.10 the app and the game computer agree on the picture's codec when a session starts:
+From 1.0.0 the app and the game computer agree on the picture's codec when a session starts:
 the app says what it decodes and what it wants (**Settings › Stream quality › Game computers ›
 Video codec**: Automatic, H.264, HEVC or AV1), the game computer what its graphics card
 encodes, and it chooses: HEVC where both can, else AV1, else H.264, as before. HEVC and AV1 are
 only encoded on the graphics card; in software they cannot keep up with a game. A game computer
-or an app before 0.9.10 always gets and sends H.264.
+or an app before 1.0.0 always gets and sends H.264.
 
 | Game computer | HEVC | AV1 | HDR10 |
 |---|---|---|---|
@@ -301,7 +301,7 @@ between two computers.
 
 ### Your microphone in its games
 
-From 0.9.10, on a game computer with **Linux or SteamOS** the stream menu's microphone button is
+From 1.0.0, on a game computer with **Linux or SteamOS** the stream menu's microphone button is
 **Microphone on <its name>**: your microphone goes to the game computer (as Opus, recorded as the
 voice chat records: quiet stretches are left out), which plays it into **ControlTogether
 microphone**, a microphone of its own that its games, Steam's voice chat and Discord list among
@@ -363,11 +363,11 @@ send the packet.
 
 - **Linux and SteamOS:** through NetworkManager. Over Wi-Fi it needs a chip and driver with
   WoWLAN (`iw phy`), over a cable the adapter's Wake-on-LAN.
-- **Windows** (from 0.9.10): an adapter wakes it where its own **Wake on Magic Packet** is on and
+- **Windows** (from 1.0.0): an adapter wakes it where its own **Wake on Magic Packet** is on and
   Windows lets it wake the computer (Device Manager, the adapter's Power Management: **Allow this
   device to wake the computer**; `powercfg /devicequery wake_armed`). `wake on` switches both on as
   an administrator. Over a cable this is common; over Wi-Fi only some adapters can.
-- **macOS** (from 0.9.10): **Wake for network access** (System Settings, Energy or Battery;
+- **macOS** (from 1.0.0): **Wake for network access** (System Settings, Energy or Battery;
   `pmset -g` says `womp 1`) for its Wi-Fi and Ethernet ports; `wake on` runs `pmset -a womp 1`
   (macOS asks for the password). A Mac on Ethernet wakes; over Wi-Fi it depends on the Mac.
 
@@ -407,7 +407,7 @@ While an app plays on it, the game computer stays awake and keeps its screen on 
 inhibitor on Linux and SteamOS, an assertion on a Mac, Windows' own setting), even when nobody
 touches it; afterwards it sleeps as it is set to.
 
-### The controllers there (from 0.9.10)
+### The controllers there (from 1.0.0)
 
 **What each player holds.** The game computer plugs in the kind of controller each player
 holds, where it can: a **DualSense** on Linux and SteamOS (through the kernel's uhid, which the
@@ -417,7 +417,7 @@ no DualSense). Who holds a DualShock 4 gets a DualSense on Linux, who holds a Du
 DualShock 4 on Windows; who holds an Xbox or another controller, or plays with the keyboard, an
 Xbox 360 controller as before. A Mac has no controllers for the players at all (as before). The
 app says which kind each player holds after the controllers it sends; a game computer before
-0.9.10 does not read it and plugs in Xbox controllers.
+1.0.0 does not read it and plugs in Xbox controllers.
 
 **Motion and touchpad.** A DualSense or DualShock 4 there gets the player's gyro and
 accelerometer (as the app's controller reads them) and both touch points; the touchpad's click
@@ -445,10 +445,10 @@ players 2 to 4 as the friends with **Each their own controller**; a notice says 
 2", its lights say so too, and the host's place in the room's list shows **P1 P2**. With all four
 taken, another controller plays along as player 1. A controller that goes frees its player; when
 player 1's goes, the next one used is player 1's. **Disconnect controller(s)** in the stream menu
-takes all of them out of the game, as for a console. With a game computer before 0.9.10 the same
+takes all of them out of the game, as for a console. With a game computer before 1.0.0 the same
 happens: it plugs in as many Xbox controllers as there are players.
 
-### Sleep, restart, shut down, Big Picture and games (from 0.9.10)
+### Sleep, restart, shut down, Big Picture and games (from 1.0.0)
 
 The stream menu has **Game computer** for the host (never for a friend): **Start Big Picture**,
 **Start a game…** (Steam's installed games there, with a field to find one), **Sleep**, **Restart**
@@ -498,8 +498,8 @@ only, it does not matter: every connected controller plays player 1 in most of t
 
 ### Wi-Fi and busy networks
 
-From 0.9.10 the link between your app and the game computer looks after itself (both have to be
-0.9.10 or newer):
+From 1.0.0 the link between your app and the game computer looks after itself (both have to be
+1.0.0 or newer):
 
 - **Parity.** The app tells the game computer twice a second how much of the picture gets lost on
   the way. From 0.5 % on, the game computer sends a parity packet for every few pieces of each
@@ -627,7 +627,7 @@ and the service started anew (exit 75, as for launchd) within a minute after it.
 AppImage itself is built by the CI only: what is in it, its size, and the PIN over Game Mode
 from it are proven there and on a Deck.
 
-Tried for 0.9.10 (2026-12-01), on a Mac only: the protocol of the controllers' kinds, motion,
+Tried for 1.0.0 (2026-12-01), on a Mac only: the protocol of the controllers' kinds, motion,
 touch and feedback, power and Steam's games (old and new apps and game computers both ways), the
 DualSense's and DualShock 4's report bytes and the reading of Steam's files, by the library's
 tests; the app and controltogether-host built for the Mac; the Linux (uhid) and Windows
@@ -646,7 +646,7 @@ ViGEmBus, the Run entry, the firewall question, the installer and update stoppin
 Linux desktop's systemd unit and notifications, real games, and two different computers on a
 real network. Please report how it goes.
 
-Tried for 0.9.10 (2026-12-01), on a Mac only: coming back after a drop, the parity, the bit rate
+Tried for 1.0.0 (2026-12-01), on a Mac only: coming back after a drop, the parity, the bit rate
 and the stats are covered by the library's tests (a drop of a second and a half that comes back
 with its session and controllers, one that does not, an older app or game computer on either
 side, a tenth of the picture lost and made again from parity, the rate within its bounds); the
@@ -670,14 +670,14 @@ computer.
   version stays 1: an app of 0.8.0 passes over the line it does not know, and a game computer of
   0.8.0 leaves the packet unanswered (the app only sends it to one that says `host-update:1`). A
   recorded `UpdateAsk` sent again only makes the game computer look for an update.
-- What each side can do (from 0.9.10): the app's `GcHello` and the game computer's `GcStatus`
+- What each side can do (from 1.0.0): the app's `GcHello` and the game computer's `GcStatus`
   each end with a `u32` of `GcFeature` bits (`kGcFeatureResume`, `Parity`, `Rate`, `Stats`,
   `PadPlayStation`, `PadMotion`, `PadFeedback`, `Power`, `Launch`, `Hevc`, `Av1`, `Hdr`, `Mic`,
   `DisplayMatch`, `HostDesktop`). A feature is used only when both sides have its bit; older ones
   send nothing there, which reads as none, and ignore packets they don't know. Kept for them: app
   → game computer `Rate` 0xA7, `Power` 0xA8, `Launch` 0xA9, `Mic` 0xAA; game computer → app
   `Parity` 0xB5, `PadFeedback` 0xB6, `HdrMeta` 0xB7, `Stats` 0xB8. The protocol's version stays 1.
-- The host's own link (0.9.10, `coplay/src/gamecomputer_client.cpp`, `gamecomputer_server.cpp`,
+- The host's own link (1.0.0, `coplay/src/gamecomputer_client.cpp`, `gamecomputer_server.cpp`,
   `gamecomputer_rate.cpp`):
   - **Coming back** (`kGcFeatureResume` both ways): a game computer whose app was quiet for
     `app_timeout_ms` (6 s) suspends the session for `resume_grace_ms` (65 s): nothing goes out, the
@@ -689,7 +689,7 @@ computer.
     for a key frame, without `on_session_request`. A packet on the old keys while suspended takes
     the session back as it was. Anything else is a new session, as before. The room tells its
     guests in `StreamInfo`'s spare 7 (`kGcSwitchingReconnecting`, 5 in `gc_switching`); guests
-    before 0.9.10 read nothing there.
+    before 1.0.0 read nothing there.
   - **`Rate`** (0xA7, app → game computer, sealed, twice a second where the game computer says
     `kGcFeatureRate` or `kGcFeatureParity`): `u32` kbit/s (0: leave it), `u16` loss before repairs
     per thousand (`FrameAssembler::LossPermille`), `u16` round trip in ms; later versions may add to
@@ -707,7 +707,7 @@ computer.
     guests are there. Tests: `coplay-tests gc_rate`, `gc_session_comes_back`, `gc_session_ends_when`,
     `gc_new_app`, `gc_session_parity`, `gc_session_rate`; the encoder: `pcsource-retarget-test`; the
     wake settings: `hostwake-test`.
-- Controllers' kinds (0.9.10, `kGcFeaturePadPlayStation`): after the `Pads` packet's PadStates,
+- Controllers' kinds (1.0.0, `kGcFeaturePadPlayStation`): after the `Pads` packet's PadStates,
   `u8 count` and a `GcPadKind` per player (0 Xbox 360, 1 DualSense, 2 DualShock 4), only to a game
   computer with the bit; it reads them only from an app whose Hello has it, and tells
   `on_pad_kinds` when they change. `PadFeedback` (0xB6, `kGcFeaturePadFeedback`): `u32` sequence,
@@ -726,7 +726,7 @@ computer.
   `Str8` name each). The game computer takes them only from an app whose Hello says it can; the app
   sends them only to one whose status says it can. Done, the session ends with
   `GcByeReason::Power` (5). Steam's files: `coplay/include/coplay/gamecomputer_steam.h`.
-- The picture's codec (0.9.10): the app's `kGcFeatureHevc`, `kGcFeatureAv1` and `kGcFeatureHdr`
+- The picture's codec (1.0.0): the app's `kGcFeatureHevc`, `kGcFeatureAv1` and `kGcFeatureHdr`
   say what it decodes and wants, the game computer's what it encodes; `ChooseGcCodec()` picks
   (HEVC before AV1, HDR only where both can and its screen shows HDR), and the `GcWelcome`'s codec
   byte says it with `VideoCodec`'s values (0 H.264, 1 H.265, 2 H.265 HDR, 3 AV1, 4 AV1 HDR; apps

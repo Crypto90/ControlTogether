@@ -426,7 +426,7 @@ public:
         droppedFramesRow = makeRow(tr("Frames dropped"), droppedFramesValue);
         lostFramesRow = makeRow(tr("Frames lost"), lostFramesValue);
         madeRow = makeRow(tr("Made in between"), madeValue);
-        // A game computer's link (from 0.9.10): there and back, whole pictures a second, its encoder
+        // A game computer's link (from 1.0.0): there and back, whole pictures a second, its encoder
         rttRow = makeRow(tr("Round trip"), rttValue);
         fpsRow = makeRow(tr("Frame rate"), fpsValue);
         encoderRow = makeRow(tr("Encoder"), encoderValue);

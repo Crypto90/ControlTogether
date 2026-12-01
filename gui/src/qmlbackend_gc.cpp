@@ -535,7 +535,7 @@ void QmlBackend::startGameComputer(const QString &id)
 		info.pc_target.clear();
 		info.pc_target[QStringLiteral("title")] = info.gc_name;
 	}
-	// Its own picture (Settings, Stream quality, from 0.9.10): as high as chosen there (the width follows
+	// Its own picture (Settings, Stream quality, from 1.0.0): as high as chosen there (the width follows
 	// its shape there), 30, 60 or 120 frames a second, and its bit rate (0: Auto, adapting to the network)
 	const int height = settings->GetGameComputerHeight();
 	info.video_profile.height = static_cast<unsigned int>(height);

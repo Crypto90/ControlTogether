@@ -375,7 +375,7 @@ UTF-8 after Unicode normalisation (NFC), at least 8 characters.
 ## Friends in a session
 
 A host asks the guests of a session whether one of them is its friend, and a friend proves it, so
-that the host can give its friends something by itself (since 0.9.10: **Friends may control this
+that the host can give its friends something by itself (since 1.0.0: **Friends may control this
 computer**, `docs/remote-desktop.md`). It travels inside the session (`coplay/include/coplay/protocol.h`,
 `FriendAsk` and `FriendProof`), never through the friends server. What the guest is called in the
 session counts for nothing: only the identity it proves.

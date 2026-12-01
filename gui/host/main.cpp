@@ -236,7 +236,7 @@ int StatusJson(HostStore &store)
 	o[QStringLiteral("controllersOnMac")] = true;
 #else
 	o[QStringLiteral("controllers")] = VirtualPads::Problem();
-	// From 0.9.10: why a player who holds a DualSense gets an Xbox controller (Linux: no uhid)
+	// From 1.0.0: why a player who holds a DualSense gets an Xbox controller (Linux: no uhid)
 	o[QStringLiteral("controllersPlayStation")] = VirtualPads::PlayStationProblem();
 	o[QStringLiteral("controllersFix")] = VirtualPads::FixCommand();
 	// Whether "controltogether-host controllers" (and the app's own button) can set them up at one click
@@ -341,7 +341,7 @@ int Controllers()
 	Err(QStringLiteral("None on a Mac: macOS lets programs add game controllers only with a permission Apple gives out itself. The players watch."));
 	return 1;
 #else
-	// From 0.9.10 the same rule lets it add a DualSense (uhid) too
+	// From 1.0.0 the same rule lets it add a DualSense (uhid) too
 	const QString problem = !VirtualPads::Problem().isEmpty() ? VirtualPads::Problem() : VirtualPads::PlayStationProblem();
 	if(problem.isEmpty())
 	{

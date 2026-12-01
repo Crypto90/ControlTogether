@@ -103,7 +103,7 @@ in the tray, and moderation: blocking people, and removing and banning them from
 - **In a session:** the menu of a player's tile gets **Add as friend**. The request goes over the
   session's own connection, peer to peer; the server is not needed for it.
 - **Proving a friendship in a session:** a host may give its friends something by itself (since
-  0.9.10 **Friends may control this computer**, `docs/remote-desktop.md`). It asks each guest, and a
+  1.0.0 **Friends may control this computer**, `docs/remote-desktop.md`). It asks each guest, and a
   friend proves it with its identity key, over the session's connection and bound to it; the ask
   names the host only to who knows it, and only the host reads who answered
   (`docs/friends-protocol.md`, "Friends in a session").

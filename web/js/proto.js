@@ -60,7 +60,7 @@ export const PT = {
   MusicNow: 0x2e,
   /**
    * The host asks whether this guest is one of its friends (it lets its friends control its computer):
-   * friends/crypto.js answerFriendAsk(). From 0.9.10.
+   * friends/crypto.js answerFriendAsk(). From 1.0.0.
    */
   FriendAsk: 0x2f,
   Nack: 0x30,
@@ -71,7 +71,7 @@ export const PT = {
   MusicUp: 0x33,
   /** What a guest's own music is (musicNowUpFrame); kind 0 when it stops. From 0.9.8. */
   MusicNowUp: 0x34,
-  /** A friend's answer to FriendAsk, sealed so that only the host reads who it is. Older hosts ignore it. From 0.9.10. */
+  /** A friend's answer to FriendAsk, sealed so that only the host reads who it is. Older hosts ignore it. From 1.0.0. */
   FriendProof: 0x35,
   Bye: 0x40,
   BlobRequest: 0x41,
@@ -146,7 +146,7 @@ export function modeSwitchFrame(mode) {
  * A game computer's modes in the stream info's last three flag bits (from 0.9.7, as
  * coplay/src/protocol.cpp GcModeBits): which way it switches (1 to the desktop, 2 to Game Mode,
  * 3 its desktop asks on its own screen what to share), and where the host lets guests switch it,
- * the mode it is in (1 Game Mode, 2 Desktop Mode). From 0.9.10, 7: the host's app comes back to
+ * the mode it is in (1 Game Mode, 2 Desktop Mode). From 1.0.0, 7: the host's app comes back to
  * its game computer after a drop (gcSwitching 5, GC_RECONNECTING).
  */
 const GC_SWITCHING = [0, 1, 2, 3, 0, 0, 3, 5];

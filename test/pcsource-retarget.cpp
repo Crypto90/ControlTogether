@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 // A game computer's encoder takes another bit rate while it runs (PcCapture::SetBitrate(), from
-// 0.9.10, docs/game-computer.md "Wi-Fi"), at the frame rate asked for (up to 120). The test picture
+// 1.0.0, docs/game-computer.md "Wi-Fi"), at the frame rate asked for (up to 120). The test picture
 // goes out at `fps`; the rate is set down, a little (nothing happens), and up again. What the
 // encoder hands out is counted: pictures, key frames, bytes.
 //

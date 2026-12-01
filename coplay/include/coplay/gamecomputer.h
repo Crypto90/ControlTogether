@@ -8,7 +8,7 @@
  * computer" game source without the app, and lets a paired app play on it as on a console.
  * The app takes its picture and sound, passes them on to its guests like a console's, and
  * sends every player's controller back (player 1 the app's own, 2 to 4 its guests or, from
- * 0.9.10, more controllers at the app's side), with the kind each player holds (GcPadKind).
+ * 1.0.0, more controllers at the app's side), with the kind each player holds (GcPadKind).
  *
  * Everything goes over one UDP port (kGameComputerPort) of the game computer.
  *
@@ -121,7 +121,7 @@ enum class GcPacket : uint8_t
 	// app -> gc, in a session
 	/**
 	 * u32 sequence, u8 count, the players' PadStates (motion and touch with them), the app's own
-	 * first. From 0.9.10, to a game computer with kGcFeaturePadPlayStation: then u8 count and a
+	 * first. From 1.0.0, to a game computer with kGcFeaturePadPlayStation: then u8 count and a
 	 * GcPadKind for each player (older game computers read up to the PadStates).
 	 */
 	Pads = 0xA0,
@@ -138,7 +138,7 @@ enum class GcPacket : uint8_t
 	 */
 	Desktop = 0xA6,
 	/*
-	 * Kept for what comes next (0.9.10, docs/game-computer.md "What each side can do"); each is
+	 * Kept for what comes next (1.0.0, docs/game-computer.md "What each side can do"); each is
 	 * sent only to a game computer whose GcStatus::features has its bit, older ones ignore it.
 	 */
 	/** The bit rate from now on, as the app's loss and delay ask (kGcFeatureRate). */
@@ -186,7 +186,7 @@ enum class GcPacket : uint8_t
 };
 
 /**
- * What each side can do (from 0.9.10): the app says it in GcHello::features, the game computer in
+ * What each side can do (from 1.0.0): the app says it in GcHello::features, the game computer in
  * GcStatus::features. A feature is used only when both have its bit; older ones send none (0).
  */
 enum GcFeature : uint32_t
@@ -265,14 +265,14 @@ enum class GcByeReason : uint8_t
 	/** Another app took over. */
 	TakenOver = 4,
 	/**
-	 * From 0.9.10: the app asked it to sleep, restart or shut down (GcPacket::Power), and it does
+	 * From 1.0.0: the app asked it to sleep, restart or shut down (GcPacket::Power), and it does
 	 * now; the text says which. Older apps show the text.
 	 */
 	Power = 5,
 };
 
 /**
- * The controller a game computer plugs in for a player (from 0.9.10, kGcFeaturePadPlayStation): the
+ * The controller a game computer plugs in for a player (from 1.0.0, kGcFeaturePadPlayStation): the
  * app says which each player holds after the Pads (a byte each), the game computer plugs in the
  * same kind where it can (a DualSense on Linux through uhid, a DualShock 4 on Windows through
  * ViGEmBus), else an Xbox 360 controller as before. What it did plug in, it says in PadFeedback.
@@ -503,7 +503,7 @@ struct GcHello
 	uint8_t pads = 1;
 	/** Take over from another app that plays on it now. */
 	bool take_over = false;
-	/** From 0.9.10: what this app can do (GcFeature bits). Last: game computers before it do not read it. */
+	/** From 1.0.0: what this app can do (GcFeature bits). Last: game computers before it do not read it. */
 	uint32_t features = 0;
 };
 
@@ -557,7 +557,7 @@ struct GcStatus
 	 */
 	bool takes_desktop = false;
 	/**
-	 * From 0.9.10: what this game computer can do (GcFeature bits). Last: apps before it do not
+	 * From 1.0.0: what this game computer can do (GcFeature bits). Last: apps before it do not
 	 * read it, game computers before it do not send it (0).
 	 */
 	uint32_t features = 0;
@@ -588,7 +588,7 @@ enum GcSwitching : uint8_t
 	/** Switching, the mode it goes to not known yet. */
 	kGcSwitchingModes = 4,
 	/**
-	 * Never sent by a game computer (0.9.10): the app's own while it comes back after a drop
+	 * Never sent by a game computer (1.0.0): the app's own while it comes back after a drop
 	 * (kGcFeatureResume), told to its guests in the room's StreamInfo::gc_switching. Guests before it
 	 * show their screen for switching modes meanwhile.
 	 */
@@ -643,7 +643,7 @@ struct GcWelcome
 	HandshakeNonce gc_nonce{};
 	uint32_t conn_id = 0;
 	/**
-	 * The picture's codec (from 0.9.10, ChooseGcCodec()): H.264, H.265, H.265 HDR, AV1 or AV1 HDR,
+	 * The picture's codec (from 1.0.0, ChooseGcCodec()): H.264, H.265, H.265 HDR, AV1 or AV1 HDR,
 	 * a byte of VideoCodec's values. Apps before it read 1 as H.265 and anything else as H.264;
 	 * they never get anything but H.264, since they say no kGcFeatureHevc or kGcFeatureAv1.
 	 */
@@ -675,7 +675,7 @@ constexpr uint32_t kGcResumeGraceMs = 65000;
 constexpr uint32_t kGcReconnectMs = 60000;
 
 /**
- * GcPacket::Rate (app -> gc, from 0.9.10), about twice a second to a game computer with kGcFeatureRate
+ * GcPacket::Rate (app -> gc, from 1.0.0), about twice a second to a game computer with kGcFeatureRate
  * or kGcFeatureParity: u32 the bit rate from now on (kbit/s, 0: leave the encoder as it is), u16 how
  * much of the picture got lost on the way lately (per thousand, before anything was sent again or
  * made from parity: FrameAssembler::LossPermille), u16 the round trip (ms). Later versions may add
@@ -692,7 +692,7 @@ void WriteGcRate(ByteWriter &w, const GcRate &rate);
 bool ReadGcRate(ByteReader &r, GcRate &rate);
 
 /**
- * GcPacket::Stats (gc -> app, from 0.9.10, kGcFeatureStats on both sides): what the encoder and the
+ * GcPacket::Stats (gc -> app, from 1.0.0, kGcFeatureStats on both sides): what the encoder and the
  * sender see, once a second with the status. u32 target_kbps, u32 sent_kbps, u16 fps, u32 encode_us,
  * u32 frames, u32 resent, u8 parity_group; later versions may add to the end.
  */

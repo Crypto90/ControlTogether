@@ -7,7 +7,7 @@ a click, or a game played with the mouse on the desktop itself.
 
 It is the friend who gets the host's whole computer for that time, so it is never on by itself.
 
-Since 0.9.10 the host can do the same with its own mouse and keyboard on its **game computer**
+Since 1.0.0 the host can do the same with its own mouse and keyboard on its **game computer**
 (a Steam Machine, a Steam Deck, a PC in another room): [Control the game computer](#control-the-game-computer).
 
 ## What the host does
@@ -27,7 +27,7 @@ Since 0.9.10 the host can do the same with its own mouse and keyboard on its **g
 
 ## Friends may control this computer
 
-Since 0.9.10, for everybody on your friends list at once (`docs/friends.md`), without the player's
+Since 1.0.0, for everybody on your friends list at once (`docs/friends.md`), without the player's
 menu one by one: the room panel in the stream menu has **Friends may control this computer**
 (**Friends may control the game computer**), under **Open to newcomers**, wherever remote desktop
 is possible (this computer or a game computer, a private session).
@@ -72,7 +72,7 @@ is possible (this computer or a game computer, a private session).
 
 ## Control the game computer
 
-Since 0.9.10 the host of a **game computer** has the same as a friend, with its own mouse and
+Since 1.0.0 the host of a **game computer** has the same as a friend, with its own mouse and
 keyboard: the stream menu's room panel has **Control the game computer** where a friend has
 **Control the computer**, with one line under it: *Your mouse and keyboard work on Steam Machine
 over its picture. Ctrl+O (⌘O on a Mac) opens this menu.*

@@ -108,7 +108,7 @@ int SteamMenuLine(const QByteArray &line);
 QList<QStringList> ModeSwitchCommands(uint8_t mode);
 
 /**
- * A network adapter, as far as waking from afar goes: Linux (NetworkManager, iw), from 0.9.10 also
+ * A network adapter, as far as waking from afar goes: Linux (NetworkManager, iw), from 1.0.0 also
  * Windows (Get-NetAdapterPowerManagement's Wake on Magic Packet and powercfg's wake_armed) and macOS
  * (pmset's womp, "Wake for network access", for its Wi-Fi and Ethernet ports).
  */

@@ -4,7 +4,7 @@
 #define COPLAY_GAMECOMPUTER_PADS_H
 
 /*
- * The PlayStation controllers a game computer plugs in for the players (from 0.9.10,
+ * The PlayStation controllers a game computer plugs in for the players (from 1.0.0,
  * docs/game-computer.md): the reports of a DualSense and of a DualShock 4 as the system's drivers,
  * Steam and games read them, built from a player's PadState, and what a game's output report sets
  * on them. Plain bytes only: VirtualPads (gui/) hands them to uhid on Linux (a DualSense, as the

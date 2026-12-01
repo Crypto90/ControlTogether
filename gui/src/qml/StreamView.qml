@@ -286,7 +286,7 @@ Item {
     /**
      * A game computer switches between Game Mode and Desktop Mode (coplay::GcSwitching), the session
      * stays: the connecting screen is up until the picture is back. 5: the host's link to it dropped
-     * and the app comes back (from 0.9.10), the room stays.
+     * and the app comes back (from 1.0.0), the room stays.
      */
     readonly property int gcSwitching: !!Chiaki.session ? Chiaki.session.gameComputerSwitching : 0
     /** A game computer that was asleep: woken, the session starts once it answers. */

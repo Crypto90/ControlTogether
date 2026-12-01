@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
-// The bit rate between the app and its game computer (gamecomputer.h, from 0.9.10): what the app
+// The bit rate between the app and its game computer (gamecomputer.h, from 1.0.0): what the app
 // asks for (GcRate, GcRateControl) and what the game computer tells about its encoder (GcStats).
 
 #include <coplay/gamecomputer.h>

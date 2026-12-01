@@ -16,7 +16,7 @@ test('the flags\' last three bits: which way it switches, and the mode where gue
   // may switch it in Game Mode / Desktop Mode; 6 they may, while its desktop asks (back to Game Mode)
   const expect = [
     [0, 0, 0], [1, 1, 0], [2, 2, 0], [3, 3, 0], [4, 0, 1], [5, 0, 2], [6, 3, 2],
-    // From 0.9.10: the host's app comes back to its game computer after a drop
+    // From 1.0.0: the host's app comes back to its game computer after a drop
     [7, P.GC_RECONNECTING, 0],
   ];
   for (const [bits, switching, mode] of expect) {

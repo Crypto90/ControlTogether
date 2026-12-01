@@ -6,7 +6,7 @@
 // own as player 1, the guests' mixed into it or, with each their own controller, as players 2
 // to 4. The session is a game on "this computer" (pc_source) whose capture is far away.
 //
-// From 0.9.10: every controller at the host's side is a player of its own once it is used (couch
+// From 1.0.0: every controller at the host's side is a player of its own once it is used (couch
 // co-op), from the same players 2 to 4 as the guests'; the game computer plugs in what each player
 // holds (a DualSense or DualShock 4 where it can), and what its game sets on them comes back to the
 // controllers here (PadFeedback). The host alone may make it sleep, restart or shut down, and
@@ -52,7 +52,7 @@ namespace {
  */
 constexpr uint32_t kGcGuestMaxKbps = 40000;
 
-/** What this app does of the link's features (coplay::GcFeature, from 0.9.10). */
+/** What this app does of the link's features (coplay::GcFeature, from 1.0.0). */
 constexpr uint32_t kGcAppFeatures = coplay::kGcFeatureResume | coplay::kGcFeatureParity | coplay::kGcFeatureRate
 	| coplay::kGcFeatureStats;
 
@@ -260,7 +260,7 @@ void StreamSession::GcStart()
 	config.rate.min_kbps = static_cast<uint32_t>(std::clamp(base / 4, 2000, 6000));
 	const uint32_t start = adaptive ? static_cast<uint32_t>(base) : config.rate.max_kbps;
 	hello.kbps = start;
-	// A game computer before 0.9.10 keeps the rate it starts with, whoever joins: through a relay that
+	// A game computer before 1.0.0 keeps the rate it starts with, whoever joins: through a relay that
 	// asks for less, at most that (a newer one gets the host's own while nobody is there)
 	if(relay_max_kbps && start > relay_max_kbps)
 	{
@@ -274,7 +274,7 @@ void StreamSession::GcStart()
 		static_cast<unsigned>(config.rate.min_kbps), static_cast<unsigned>(config.rate.max_kbps));
 	coplay::Host *host = IsCoPlayHosting() ? CoPlayHost() : nullptr;
 	hello.pads = host && host->GetMixMode() == coplay::MixMode::EachOwn ? 4 : 1;
-	// What this app can do with a game computer of 0.9.10 (each used only where it can too): plug
+	// What this app can do with a game computer of 1.0.0 (each used only where it can too): plug
 	// in what each player holds, with motion and touchpad, and send back what the game sets on it;
 	// sleep, restart, shut down; Steam's Big Picture and games
 	hello.features |= coplay::kGcFeaturePadPlayStation | coplay::kGcFeaturePadMotion | coplay::kGcFeaturePadFeedback
@@ -505,9 +505,9 @@ void StreamSession::GcConnected(const std::shared_ptr<coplay::GameComputerClient
 		w.status.encoder.c_str(), w.status.pads);
 	const uint32_t both = client->SharedFeatures();
 	CHIAKI_LOGI(GetChiakiLog(), "Game computer: %s", (both & kGcAppFeatures) == kGcAppFeatures
-		? "comes back after a drop, parity, its own bit rate and stats (0.9.10)"
+		? "comes back after a drop, parity, its own bit rate and stats (1.0.0)"
 		: both ? "some of the newer link (an older game computer, or another build)"
-		: "a game computer before 0.9.10: no coming back after a drop, a fixed bit rate, no stats");
+		: "a game computer before 1.0.0: no coming back after a drop, a fixed bit rate, no stats");
 	pc_width = w.status.width;
 	pc_height = w.status.height;
 	if(w.status.fps)
@@ -1022,7 +1022,7 @@ void StreamSession::GcOnStatus(const coplay::GcStatus &status)
 		SetCoPlayRoomGame(pc_game, QString());
 		emit PcGameChanged(pc_game);
 	}
-	// With controllers (from 0.9.10): why a player's PlayStation controller is an Xbox controller there
+	// With controllers (from 1.0.0): why a player's PlayStation controller is an Xbox controller there
 	const QString kinds_note = status.pads > 0 ? QString::fromStdString(status.pads_problem) : QString();
 	if(kinds_note != gc_kinds_note)
 	{

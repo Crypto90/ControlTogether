@@ -70,7 +70,7 @@ QString VirtualPads::DriverSetup()
 #if PSRPT_UINPUT
 // The rule Steam's controller support installs too: the person at the computer may add input devices
 static const char *const kUinputRule = "KERNEL==\"uinput\", SUBSYSTEM==\"misc\", OPTIONS+=\"static_node=uinput\", TAG+=\"uaccess\"";
-// From 0.9.10, for a game computer's DualSense: the same for uhid, as Sunshine's rule has it
+// From 1.0.0, for a game computer's DualSense: the same for uhid, as Sunshine's rule has it
 static const char *const kUhidRule = "KERNEL==\"uhid\", SUBSYSTEM==\"misc\", OPTIONS+=\"static_node=uhid\", TAG+=\"uaccess\"";
 // (the file keeps the name of before 0.9.0: a second one would do the same)
 static const char *const kUinputRuleFile = "/etc/udev/rules.d/60-psremoteplaytogether-uinput.rules";
@@ -437,7 +437,7 @@ class UinputPad
 };
 
 /**
- * A DualSense through uhid (from 0.9.10, a game computer's player who holds one): the kernel's
+ * A DualSense through uhid (from 1.0.0, a game computer's player who holds one): the kernel's
  * hid-playstation takes it as a wired DualSense, with its motion sensors and touchpad, and Steam
  * and SDL read it as one. The reports are coplay/gamecomputer_pads.h's; this answers the feature
  * reports the driver asks for while it starts, and reads what the game sets (motors, adaptive

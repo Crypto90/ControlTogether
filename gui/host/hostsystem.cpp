@@ -1102,7 +1102,7 @@ void HostSystem::AttachConsole()
 #endif
 }
 
-// ------------------------------------------------------------------ power and Steam (from 0.9.10)
+// ------------------------------------------------------------------ power and Steam (from 1.0.0)
 
 QString HostSystem::PowerWords(uint8_t action)
 {

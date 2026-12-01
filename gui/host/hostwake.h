@@ -3,7 +3,7 @@
 #ifndef PSRPT_HOSTWAKE_H
 #define PSRPT_HOSTWAKE_H
 
-// What Windows and macOS say about waking from afar (HostSystem::WakeAdapters(), from 0.9.10), read
+// What Windows and macOS say about waking from afar (HostSystem::WakeAdapters(), from 1.0.0), read
 // from their commands' words: on its own, so that test/hostwake.cpp can check it with their output.
 
 #include <QList>
