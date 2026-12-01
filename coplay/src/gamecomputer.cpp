@@ -660,6 +660,48 @@ bool ReadGcStatus(ByteReader &r, GcStatus &s)
 	return r.ok();
 }
 
+void WriteGcHdrMeta(ByteWriter &w, const GcHdrMeta &m)
+{
+	for(size_t i = 0; i < 3; i++)
+	{
+		w.U16(m.primary_x[i]);
+		w.U16(m.primary_y[i]);
+	}
+	w.U16(m.white_x);
+	w.U16(m.white_y);
+	w.U32(m.max_luminance);
+	w.U32(m.min_luminance);
+	w.U16(m.max_cll);
+	w.U16(m.max_fall);
+}
+
+bool ReadGcHdrMeta(ByteReader &r, GcHdrMeta &m)
+{
+	for(size_t i = 0; i < 3; i++)
+	{
+		m.primary_x[i] = r.U16();
+		m.primary_y[i] = r.U16();
+	}
+	m.white_x = r.U16();
+	m.white_y = r.U16();
+	m.max_luminance = r.U32();
+	m.min_luminance = r.U32();
+	m.max_cll = r.U16();
+	m.max_fall = r.U16();
+	return r.ok();
+}
+
+VideoCodec ChooseGcCodec(uint32_t app, uint32_t own, bool hdr_picture)
+{
+	const uint32_t both = app & own;
+	const bool hdr = hdr_picture && (both & kGcFeatureHdr);
+	if(both & kGcFeatureHevc)
+		return hdr ? VideoCodec::H265Hdr : VideoCodec::H265;
+	if(both & kGcFeatureAv1)
+		return hdr ? VideoCodec::Av1Hdr : VideoCodec::Av1;
+	return VideoCodec::H264;
+}
+
 void WriteGcWelcome(ByteWriter &w, const GcWelcome &p)
 {
 	w.U8(kGameComputerVersion);
@@ -686,8 +728,9 @@ bool ReadGcWelcome(ByteReader &r, GcWelcome &p)
 	r.Bytes(p.app_nonce.data(), p.app_nonce.size());
 	r.Bytes(p.gc_nonce.data(), p.gc_nonce.size());
 	p.conn_id = r.U32();
+	// Game computers before 0.9.10 always say 0; something unknown is not decoded as something else
 	const uint8_t codec = r.U8();
-	p.codec = codec == 1 ? VideoCodec::H265 : VideoCodec::H264;
+	p.codec = codec <= static_cast<uint8_t>(VideoCodec::Av1Hdr) ? static_cast<VideoCodec>(codec) : VideoCodec::H264;
 	p.audio.valid = r.U8() != 0;
 	p.audio.channels = r.U8();
 	p.audio.bits = r.U8();

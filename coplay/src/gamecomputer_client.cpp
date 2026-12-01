@@ -37,6 +37,9 @@ struct GameComputerClient::Private
 	std::vector<PadState> pads; // with mutex
 	uint32_t pads_seq = 0; // with mutex
 	uint32_t desktop_seq = 0; // with mutex
+	uint32_t mic_seq = 0; // with mutex
+	/** What the game computer can do, as its latest status says (GcStatus::features). */
+	std::atomic<uint32_t> gc_features{0};
 	bool pads_dirty = false; // with mutex
 	bool keyframe_wanted = false; // with mutex
 	std::atomic<uint32_t> rtt_ms{0};
@@ -159,6 +162,7 @@ bool GameComputerClient::Connect(std::string *error, GcRejectReason *reject, std
 			if(!ReadGcWelcome(r, welcome) || welcome.app_nonce != hello.nonce)
 				continue;
 			d->welcome = welcome;
+			d->gc_features = welcome.status.features;
 			d->keys = DeriveGcSessionKeys(d->config.pair_key, hello.nonce, welcome.gc_nonce);
 			d->connected = true;
 			return true;
@@ -286,6 +290,25 @@ void GameComputerClient::SetDesktop(const KeyMouseState &state, bool gone)
 		d->Send(GcPacket::Desktop, payload);
 }
 
+bool GameComputerClient::TakesMic() const
+{
+	return (d->config.hello.features & kGcFeatureMic) && (d->gc_features.load() & kGcFeatureMic);
+}
+
+void GameComputerClient::SendMic(const uint8_t *data, size_t size)
+{
+	if(!d->running || !data || size == 0 || size > kMaxPayload - 8 || !TakesMic())
+		return;
+	std::vector<uint8_t> payload;
+	ByteWriter w(payload);
+	{
+		std::lock_guard<std::mutex> lock(d->mutex);
+		w.U32(++d->mic_seq);
+	}
+	w.Bytes(data, size);
+	d->Send(GcPacket::Mic, payload);
+}
+
 uint32_t GameComputerClient::RttMs() const
 {
 	return d->rtt_ms;
@@ -397,8 +420,18 @@ void GameComputerClient::Private::Run()
 			case GcPacket::Status:
 			{
 				GcStatus s;
-				if(ReadGcStatus(r, s) && callbacks.on_status)
+				if(!ReadGcStatus(r, s))
+					break;
+				gc_features = s.features;
+				if(callbacks.on_status)
 					callbacks.on_status(s);
+				break;
+			}
+			case GcPacket::HdrMeta:
+			{
+				GcHdrMeta m;
+				if(ReadGcHdrMeta(r, m) && callbacks.on_hdr_meta)
+					callbacks.on_hdr_meta(m);
 				break;
 			}
 			case GcPacket::Pong:

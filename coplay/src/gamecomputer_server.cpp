@@ -76,6 +76,14 @@ struct GameComputerServer::Private
 	uint32_t frame_seq = 0;
 	uint32_t audio_seq = 0;
 	uint32_t last_pads_seq = 0;
+	/** The picture's codec, as the Welcome said. */
+	VideoCodec codec = VideoCodec::H264;
+	/** HDR10's metadata, sent before each key frame of an HDR picture (with mutex). */
+	bool have_hdr_meta = false;
+	GcHdrMeta hdr_meta;
+	/** The app's microphone: the last frame's number, for leaving out late ones. */
+	bool have_mic = false;
+	uint32_t last_mic_seq = 0;
 	Stats stats;
 
 	void Log(const std::string &line)
@@ -161,11 +169,20 @@ void GameComputerServer::SetWake(const std::vector<std::string> &wake)
 	d->wake = wake;
 }
 
-bool GameComputerServer::AcceptSession(const GcStatus &status, const AudioHeader &audio)
+bool GameComputerServer::AcceptSession(const GcStatus &status, const AudioHeader &audio, VideoCodec codec)
 {
 	std::lock_guard<std::mutex> lock(d->mutex);
 	if(d->phase != SessionPhase::Starting)
 		return false;
+	// Never a codec the app did not ask for: it could not decode it (an app before 0.9.10 asks for none)
+	const bool asked = codec == VideoCodec::H264
+		|| ((codec == VideoCodec::H265 || codec == VideoCodec::H265Hdr) && (d->hello.features & kGcFeatureHevc))
+		|| ((codec == VideoCodec::Av1 || codec == VideoCodec::Av1Hdr) && (d->hello.features & kGcFeatureAv1));
+	if(!asked || (IsHdr(codec) && !(d->hello.features & kGcFeatureHdr)))
+	{
+		d->Log("the picture's codec was not asked for by the app: refused");
+		return false;
+	}
 	GcWelcome w;
 	w.app_nonce = d->hello.nonce;
 	RandomBytes(w.gc_nonce.data(), w.gc_nonce.size());
@@ -173,7 +190,7 @@ bool GameComputerServer::AcceptSession(const GcStatus &status, const AudioHeader
 		RandomBytes(reinterpret_cast<uint8_t *>(&d->conn_id), sizeof(d->conn_id));
 	while(d->conn_id == 0);
 	w.conn_id = d->conn_id;
-	w.codec = VideoCodec::H264;
+	w.codec = codec;
 	w.audio = audio;
 	w.status = status;
 	w.id = d->config.info.id;
@@ -195,6 +212,9 @@ bool GameComputerServer::AcceptSession(const GcStatus &status, const AudioHeader
 	d->frame_seq = 0;
 	d->audio_seq = 0;
 	d->last_pads_seq = 0;
+	d->codec = codec;
+	d->have_mic = false;
+	d->last_mic_seq = 0;
 	d->have_desktop = false;
 	d->last_desktop_seq = 0;
 	d->last_desktop = KeyMouseState();
@@ -248,7 +268,16 @@ void GameComputerServer::PushVideo(const uint8_t *data, size_t size)
 		return;
 	FrameCache::Entry entry;
 	entry.frame_seq = ++d->frame_seq;
-	entry.flags = ClassifyFrame(VideoCodec::H264, data, size) == FrameKind::Delta ? 0 : kVideoKey;
+	entry.flags = ClassifyFrame(d->codec, data, size) == FrameKind::Delta ? 0 : kVideoKey;
+	// HDR10's light levels before the key frame: an app that starts decoding there has them
+	if((entry.flags & kVideoKey) && d->have_hdr_meta && IsHdr(d->codec) && (d->hello.features & kGcFeatureHdr))
+	{
+		std::vector<uint8_t> meta;
+		ByteWriter w(meta);
+		WriteGcHdrMeta(w, d->hdr_meta);
+		d->SendSessionLocked(GcPacket::HdrMeta, meta);
+		d->stats.hdr_meta_sent++;
+	}
 	entry.capture_ms = static_cast<uint32_t>(NowMs());
 	entry.data = std::make_shared<const std::vector<uint8_t>>(data, data + size);
 	d->cache.Put(entry);
@@ -261,6 +290,13 @@ void GameComputerServer::PushVideo(const uint8_t *data, size_t size)
 	}
 	d->stats.video_frames++;
 	d->stats.video_fragments += count;
+}
+
+void GameComputerServer::SetHdrMeta(const GcHdrMeta *meta)
+{
+	std::lock_guard<std::mutex> lock(d->mutex);
+	d->have_hdr_meta = meta != nullptr;
+	d->hdr_meta = meta ? *meta : GcHdrMeta();
 }
 
 void GameComputerServer::PushAudio(const uint8_t *data, size_t size)
@@ -407,6 +443,7 @@ void GameComputerServer::Private::Handle(const uint8_t *data, size_t size, const
 		case GcPacket::Bye:
 		case GcPacket::ModeSwitch:
 		case GcPacket::Desktop:
+		case GcPacket::Mic:
 			HandleSession(data, size, from);
 			return;
 		default:
@@ -782,6 +819,7 @@ void GameComputerServer::Private::HandleSession(const uint8_t *data, size_t size
 	bool keyframe = false;
 	uint8_t mode_switch = kGcModeNone;
 	bool desktop = false, desktop_gone = false;
+	std::vector<uint8_t> mic;
 	KeyMouseState desktop_state;
 	int desktop_wheel_y = 0, desktop_wheel_x = 0;
 	std::string ended;
@@ -901,6 +939,23 @@ void GameComputerServer::Private::HandleSession(const uint8_t *data, size_t size
 				if(!r.ok() || (mode_switch != kGcModeGame && mode_switch != kGcModeDesktop))
 					return;
 				break;
+			case GcPacket::Mic:
+			{
+				// Only where both said so: the app in its Hello, this one in its status
+				if(!(hello.features & kGcFeatureMic) || !(status.features & kGcFeatureMic))
+					return;
+				const uint32_t seq = r.U32();
+				if(!r.ok() || r.remaining() == 0)
+					return;
+				// A late one would sound out of place: left out
+				if(have_mic && static_cast<int32_t>(seq - last_mic_seq) <= 0)
+					return;
+				have_mic = true;
+				last_mic_seq = seq;
+				mic.assign(r.cursor(), r.cursor() + r.remaining());
+				stats.mic_frames++;
+				break;
+			}
 			case GcPacket::Desktop:
 			{
 				const uint32_t seq = r.U32();
@@ -927,6 +982,8 @@ void GameComputerServer::Private::HandleSession(const uint8_t *data, size_t size
 	}
 	if(desktop && config.on_desktop)
 		config.on_desktop(desktop_state, desktop_wheel_y, desktop_wheel_x, desktop_gone);
+	if(!mic.empty() && config.on_mic)
+		config.on_mic(mic.data(), mic.size());
 	if(!ended.empty())
 	{
 		if(config.on_session_end)

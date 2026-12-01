@@ -7,8 +7,57 @@
 
 namespace coplay {
 
+/** AV1's OBUs (low overhead format, each with its size): a sequence header and a frame is a key frame. */
+static FrameKind ClassifyAv1(const uint8_t *data, size_t size)
+{
+	bool sequence_header = false, frame = false;
+	size_t p = 0;
+	while(p < size)
+	{
+		const uint8_t header = data[p];
+		if(header & 0x80)
+			break; // obu_forbidden_bit: not AV1
+		const unsigned type = (header >> 3) & 0x0f;
+		size_t at = p + 1 + ((header >> 2) & 1); // with obu_extension_flag a byte more
+		size_t obu_size = 0;
+		if(header & 0x02)
+		{
+			// obu_has_size_field: leb128
+			unsigned shift = 0;
+			bool done = false;
+			while(at < size && shift < 56)
+			{
+				const uint8_t b = data[at++];
+				obu_size |= static_cast<size_t>(b & 0x7f) << shift;
+				shift += 7;
+				if(!(b & 0x80))
+				{
+					done = true;
+					break;
+				}
+			}
+			if(!done)
+				break;
+		}
+		else
+			obu_size = at <= size ? size - at : 0; // the last OBU, to the end
+		if(type == 1)
+			sequence_header = true; // OBU_SEQUENCE_HEADER
+		else if(type == 3 || type == 6)
+			frame = true; // OBU_FRAME_HEADER, OBU_FRAME
+		if(at > size || obu_size > size - at)
+			break;
+		p = at + obu_size;
+	}
+	if(sequence_header)
+		return frame ? FrameKind::Key : FrameKind::Config;
+	return FrameKind::Delta;
+}
+
 FrameKind ClassifyFrame(VideoCodec codec, const uint8_t *data, size_t size)
 {
+	if(IsAv1(codec))
+		return ClassifyAv1(data, size);
 	bool has_parameter_set = false;
 	size_t i = 0;
 	while(i + 3 < size)

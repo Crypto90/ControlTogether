@@ -141,7 +141,11 @@ enum class GcPacket : uint8_t
 	Power = 0xA8,
 	/** Start Steam's Big Picture or a game (kGcFeatureLaunch). */
 	Launch = 0xA9,
-	/** The host's microphone, Opus, into the game computer's own microphone (kGcFeatureMic). */
+	/**
+	 * The host's microphone into a microphone of the game computer's that its games and voice
+	 * chats can choose (kGcFeatureMic): u32 sequence, then one Opus frame, 48 kHz, one channel,
+	 * 20 ms (as the voice chat makes them). Quiet stretches are left out: none comes then.
+	 */
 	Mic = 0xAA,
 
 	// gc -> app, in a session
@@ -155,7 +159,7 @@ enum class GcPacket : uint8_t
 	Parity = 0xB5,
 	/** Haptics, adaptive triggers and the light bar for a DualSense or DualShock 4 (kGcFeaturePadFeedback). */
 	PadFeedback = 0xB6,
-	/** HDR10's mastering and light levels, with each key frame in HDR (kGcFeatureHdr). */
+	/** HDR10's mastering and light levels (GcHdrMeta), before each key frame in HDR (kGcFeatureHdr). */
 	HdrMeta = 0xB7,
 	/** What the encoder and the sender see (bit rate, frames sent, lost), now and then (kGcFeatureStats). */
 	Stats = 0xB8,
@@ -179,11 +183,20 @@ enum GcFeature : uint32_t
 	kGcFeaturePadFeedback = 1u << 6,
 	kGcFeaturePower = 1u << 7,
 	kGcFeatureLaunch = 1u << 8,
+	/**
+	 * The picture in HEVC, or AV1: the app can decode it (and wants it), the game computer has an
+	 * encoder for it on its graphics card. It chooses (ChooseGcCodec()) and says so in GcWelcome::codec.
+	 */
 	kGcFeatureHevc = 1u << 9,
 	kGcFeatureAv1 = 1u << 10,
+	/** HDR10 in HEVC or AV1: the app shows it (and wants it), the game computer captures and encodes it. */
 	kGcFeatureHdr = 1u << 11,
+	/** The app sends its microphone (GcPacket::Mic), the game computer has a microphone to play it into. */
 	kGcFeatureMic = 1u << 12,
-	/** Sets its screen to the picture size and frame rate the app asks (and back after). */
+	/**
+	 * Sets its screen to the picture size and frame rate the app asks (and back after): the app
+	 * asks for it in its Hello, the game computer says it can in its status.
+	 */
 	kGcFeatureDisplayMatch = 1u << 13,
 	/** The host's own mouse and keyboard over the picture (GcPacket::Desktop from the host, too). */
 	kGcFeatureHostDesktop = 1u << 14,
@@ -465,11 +478,55 @@ enum GcSwitching : uint8_t
 void WriteGcStatus(ByteWriter &w, const GcStatus &s);
 bool ReadGcStatus(ByteReader &r, GcStatus &s);
 
+/**
+ * HDR10's static metadata (SMPTE ST 2086 and the content light levels), as HEVC's SEI and
+ * DXGI_HDR_METADATA_HDR10 have it. On the wire (GcPacket::HdrMeta) in this order: u16 x and y of
+ * red, green, blue and the white point (0.00002 each), u32 the mastering display's most and
+ * least light (0.0001 cd/m² each), u16 MaxCLL and MaxFALL (cd/m², 0: not known); 28 bytes.
+ */
+struct GcHdrMeta
+{
+	/** Red, green, blue. */
+	std::array<uint16_t, 3> primary_x{};
+	std::array<uint16_t, 3> primary_y{};
+	uint16_t white_x = 0;
+	uint16_t white_y = 0;
+	uint32_t max_luminance = 0;
+	uint32_t min_luminance = 0;
+	uint16_t max_cll = 0;
+	uint16_t max_fall = 0;
+
+	bool operator==(const GcHdrMeta &o) const
+	{
+		return primary_x == o.primary_x && primary_y == o.primary_y && white_x == o.white_x && white_y == o.white_y
+			&& max_luminance == o.max_luminance && min_luminance == o.min_luminance && max_cll == o.max_cll
+			&& max_fall == o.max_fall;
+	}
+	bool operator!=(const GcHdrMeta &o) const { return !(*this == o); }
+};
+
+void WriteGcHdrMeta(ByteWriter &w, const GcHdrMeta &m);
+bool ReadGcHdrMeta(ByteReader &r, GcHdrMeta &m);
+
+/**
+ * The picture's codec a game computer chooses: `app` is what the app can decode and wants
+ * (GcHello::features), `own` what the game computer's encoders can do (kGcFeatureHevc,
+ * kGcFeatureAv1, kGcFeatureHdr), `hdr_picture` whether its screen gives HDR now. HEVC before
+ * AV1 (decoded on the graphics card nearly everywhere), H.264 where they share neither; HDR
+ * only where both can and the screen is in HDR.
+ */
+VideoCodec ChooseGcCodec(uint32_t app, uint32_t own, bool hdr_picture);
+
 struct GcWelcome
 {
 	HandshakeNonce app_nonce{};
 	HandshakeNonce gc_nonce{};
 	uint32_t conn_id = 0;
+	/**
+	 * The picture's codec (from 0.9.10, ChooseGcCodec()): H.264, H.265, H.265 HDR, AV1 or AV1 HDR,
+	 * a byte of VideoCodec's values. Apps before it read 1 as H.265 and anything else as H.264;
+	 * they never get anything but H.264, since they say no kGcFeatureHevc or kGcFeatureAv1.
+	 */
 	VideoCodec codec = VideoCodec::H264;
 	AudioHeader audio;
 	GcStatus status;
@@ -535,6 +592,11 @@ struct GameComputerServerConfig
 	/** The app asks to switch to Game Mode or Desktop Mode (a GcMode). On the network thread. */
 	std::function<void(uint8_t mode)> on_mode_switch;
 	/**
+	 * One Opus frame of the app's microphone (GcPacket::Mic), in order (late ones are left out);
+	 * only while the app's Hello and the status both have kGcFeatureMic. On the network thread.
+	 */
+	std::function<void(const uint8_t *data, size_t size)> on_mic;
+	/**
 	 * Remote desktop: the pointer to state.x/state.y over the shared picture, these buttons and
 	 * keys held, scrolled by wheel_y/wheel_x since the last; `gone`: let go of everything. On the
 	 * network thread.
@@ -572,10 +634,11 @@ class GameComputerServer
 		void SetWake(const std::vector<std::string> &wake);
 
 		/**
-		 * The session asked for (on_session_request) can start: this is what it gets. False if
-		 * nobody waits for it any more (the app gave up): then stop what was started for it.
+		 * The session asked for (on_session_request) can start: this is what it gets, the picture
+		 * in `codec` (ChooseGcCodec(): never one the app did not ask for). False if nobody waits
+		 * for it any more (the app gave up): then stop what was started for it.
 		 */
-		bool AcceptSession(const GcStatus &status, const AudioHeader &audio);
+		bool AcceptSession(const GcStatus &status, const AudioHeader &audio, VideoCodec codec = VideoCodec::H264);
 		void RejectSession(GcRejectReason reason, const std::string &text);
 		/** Ends the session, telling the app why. */
 		void EndSession(GcByeReason reason, const std::string &text);
@@ -583,8 +646,14 @@ class GameComputerServer
 		/** The app that plays now (empty if none). */
 		std::string SessionAppName() const;
 
-		/** One access unit, Annex B. From any thread. */
+		/**
+		 * One access unit, Annex B (AV1: its OBUs, a key frame with the sequence header in front).
+		 * Before each key frame of an HDR picture the HdrMeta goes out, where SetHdrMeta() gave one.
+		 * From any thread.
+		 */
 		void PushVideo(const uint8_t *data, size_t size);
+		/** HDR10's metadata of the picture from now on (null: none), for an app that asked for HDR. From any thread. */
+		void SetHdrMeta(const GcHdrMeta *meta);
 		/** One Opus frame. From any thread. */
 		void PushAudio(const uint8_t *data, size_t size);
 		/** What the game makes controller `pad` do (0..255). From any thread. */
@@ -607,6 +676,8 @@ class GameComputerServer
 			uint64_t audio_frames = 0;
 			uint64_t keyframe_requests = 0;
 			uint64_t pads_packets = 0;
+			uint64_t hdr_meta_sent = 0;
+			uint64_t mic_frames = 0;
 		};
 		Stats GetStats() const;
 
@@ -736,6 +807,8 @@ struct GameComputerClientCallbacks
 	std::function<void(const uint8_t *data, size_t size)> on_audio;
 	/** The picture's size changed, the game, the controllers, the motors. */
 	std::function<void(const GcStatus &status)> on_status;
+	/** HDR10's metadata, before each key frame of an HDR picture (GcPacket::HdrMeta). */
+	std::function<void(const GcHdrMeta &meta)> on_hdr_meta;
 	std::function<void(GcEnd end, GcByeReason bye, const std::string &text)> on_end;
 };
 
@@ -771,6 +844,13 @@ class GameComputerClient
 		 * pointer is (KeyMouseState::absolute; the wheel as running totals), or `gone` to let go.
 		 */
 		void SetDesktop(const KeyMouseState &state, bool gone);
+		/**
+		 * Whether the game computer takes this app's microphone: both said kGcFeatureMic (the
+		 * Hello, its latest status).
+		 */
+		bool TakesMic() const;
+		/** One Opus frame of the host's microphone (48 kHz, one channel, 20 ms); only where TakesMic(). Any thread. */
+		void SendMic(const uint8_t *data, size_t size);
 		uint32_t RttMs() const;
 		FrameAssembler::Stats VideoStats() const;
 

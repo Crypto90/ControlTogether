@@ -458,7 +458,13 @@ enum class VideoCodec : uint8_t
 {
 	H264 = 0,
 	H265 = 1,
-	H265Hdr = 2
+	H265Hdr = 2,
+	/**
+	 * From 0.9.10, only between a game computer and its app (GcWelcome::codec): a guest never
+	 * gets AV1, StreamInfo and PictureState refuse it (co-play's guests decode H.264 and H.265).
+	 */
+	Av1 = 3,
+	Av1Hdr = 4
 };
 
 /* Same bit values as ChiakiControllerButton. */
