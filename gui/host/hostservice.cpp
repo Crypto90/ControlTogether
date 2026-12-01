@@ -174,9 +174,16 @@ void HostService::RestoreDisplay(const QString &when)
 		return;
 	QString what;
 	if(display->Restore(&what))
+	{
+		display_restore_said.clear();
 		Log(QStringLiteral("Its screen %1: %2").arg(when, what));
-	else
-		Log(QStringLiteral("Its screen could not be put back %1 (again later): %2").arg(when, what));
+		return;
+	}
+	// Tried again now and then (in Steam's Game Mode, until the desktop is back): said once each
+	if(what == display_restore_said)
+		return;
+	display_restore_said = what;
+	Log(QStringLiteral("Its screen could not be put back %1 (it tries again): %2").arg(when, what));
 }
 
 void HostService::SendHdrMeta(const PcSource::Target &target)
@@ -398,6 +405,11 @@ bool HostService::Start(QString *error)
 	connect(&apps_timer, &QTimer::timeout, this, &HostService::ReloadApps);
 	apps_timer.start(2000);
 	connect(&game_timer, &QTimer::timeout, this, &HostService::CheckGame);
+	// A screen that could not be put back yet (the desktop that was set is not there now)
+	connect(&game_timer, &QTimer::timeout, this, [this]() {
+		if(display && display->Changed() && server && !server->InSession())
+			RestoreDisplay(QStringLiteral("later"));
+	});
 	game_timer.start(kGameCheckMs);
 	// The adapters change (a cable plugged in, waking switched on): asked again each minute
 	connect(&wake_timer, &QTimer::timeout, this, [this]() {
@@ -790,12 +802,11 @@ std::unique_ptr<PcCapture> HostService::NewCapture(const PcSource::Target &targe
 	// Its own stream: 0 named none, and PipeWire answered "no target node available"
 	config.portal_node = portal_node;
 	// The codec both can do (coplay::ChooseGcCodec), HDR10 where its screen shows HDR; after a switch
-	// of modes the session's own (the app decodes that), in HDR only where it still can
+	// of modes the session's own (the app decodes that), in HDR only where the other mode's screen still is
 	const bool hdr_screen = PcSource::HdrScreen(target);
 	const coplay::VideoCodec codec = restart ? session_codec : coplay::ChooseGcCodec(hello.features, own_features, hdr_screen);
 	config.codec = CaptureCodec(codec);
-	config.hdr = (restart ? (hello.features & coplay::kGcFeatureHdr) && (own_features & coplay::kGcFeatureHdr) && hdr_screen
-		: coplay::IsHdr(codec));
+	config.hdr = coplay::IsHdr(codec) && hdr_screen;
 	config.h264_fallback = !restart;
 	PcCapture::Callbacks callbacks;
 	callbacks.on_video = [this](const uint8_t *data, size_t size) {
@@ -1117,9 +1128,9 @@ void HostService::RestartPicture(const PcSource::Target &target, int session)
 		std::lock_guard<std::mutex> lock(pads_mutex);
 		capture = std::move(new_capture);
 	}
-	// The same codec; HDR as the other mode's screen gives it
-	if(coplay::IsHdr(session_codec) != hdr_now)
-		session_codec = WireCodec(CaptureCodec(session_codec), hdr_now);
+	// The same codec; SDR where the other mode's screen gives no HDR (the app's decoder takes both)
+	if(coplay::IsHdr(session_codec) && !hdr_now)
+		Log(QStringLiteral("The picture is SDR after switching modes"));
 	SendHdrMeta(target);
 	current_target = target;
 	title = target.title;

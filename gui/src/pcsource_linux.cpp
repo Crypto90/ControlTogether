@@ -1793,9 +1793,13 @@ class PwMic : public PcMicSink
 			{
 				spa_data &d = buf->datas[0];
 				auto out = static_cast<int16_t *>(d.data);
-				size_t count = d.maxsize / sizeof(int16_t);
+				// What PipeWire asks for this round (from 0.3.49), else the node's 10 ms
+				size_t count = 480;
+#if PW_CHECK_VERSION(0, 3, 49)
 				if(b->requested)
-					count = std::min<size_t>(count, b->requested);
+					count = static_cast<size_t>(b->requested);
+#endif
+				count = std::min<size_t>(count, d.maxsize / sizeof(int16_t));
 				self->Fill(out, count);
 				d.chunk->offset = 0;
 				d.chunk->stride = sizeof(int16_t);

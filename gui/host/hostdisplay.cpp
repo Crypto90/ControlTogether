@@ -374,7 +374,7 @@ QString WindowsDevice(const PcSource::Target &target)
 	}
 	MONITORINFOEXW info = {};
 	info.cbSize = sizeof(info);
-	if(!monitor || !GetMonitorInfoW(monitor, &info))
+	if(!monitor || !GetMonitorInfoW(monitor, reinterpret_cast<MONITORINFO *>(&info)))
 		return QString();
 	return QString::fromWCharArray(info.szDevice);
 }

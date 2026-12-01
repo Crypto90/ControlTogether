@@ -133,6 +133,8 @@ class HostService : public QObject
 		mutable std::mutex mic_mutex;
 		/** Its screen set to the picture (HostDisplay), and put back. */
 		std::unique_ptr<HostDisplay::Matcher> display;
+		/** Why it could not put the screen back, said once. */
+		QString display_restore_said;
 		void RestoreDisplay(const QString &when);
 
 		// Switching between Game Mode and Desktop Mode (Linux): the session and the players'

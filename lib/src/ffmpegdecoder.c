@@ -22,12 +22,13 @@ static enum AVCodecID chiaki_codec_av_codec_id(ChiakiCodec codec)
 }
 
 /**
- * The decoder for a codec: for AV1 with a graphics card's device, FFmpeg's own "av1", which decodes
- * on the card (libdav1d, found first where it is built in, decodes only in software).
+ * The decoder for a codec: AV1 with libdav1d where it is built in (in software, and it never fails
+ * for want of the graphics card), else FFmpeg's own "av1" on the card the decoder uses (which
+ * decodes nothing without the card's AV1).
  */
 static const AVCodec *chiaki_codec_find_decoder(ChiakiCodec codec, AVBufferRef *hw_device_ctx)
 {
-	if(chiaki_codec_is_av1(codec) && hw_device_ctx)
+	if(chiaki_codec_is_av1(codec) && !avcodec_find_decoder_by_name("libdav1d") && hw_device_ctx)
 	{
 		const AVCodec *native = avcodec_find_decoder_by_name("av1");
 		const enum AVHWDeviceType type = ((AVHWDeviceContext *)hw_device_ctx->data)->type;
