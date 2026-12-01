@@ -1,0 +1,4 @@
+module ControlTogetherStyle
+import QtQuick.Controls.Material auto
+ToolTip 6.0 ToolTip.qml
+ToolTip 2.0 ToolTip.qml

@@ -5701,6 +5701,9 @@ renderer_backend_ready:
     deferred_swap_thread->start(QThread::HighPriority);
 
     qml_engine = new QQmlEngine(this);
+    // The app's Qt Quick Controls style (qtquickcontrols2.conf: ControlTogetherStyle, Material with its own
+    // tooltip) is a module in the resources there; Qt 6.5 and later look there anyway
+    qml_engine->addImportPath(QStringLiteral("qrc:/qt/qml"));
     qml_engine->addImageProvider(QStringLiteral("svg"), new QmlSvgProvider);
     qml_engine->addImageProvider(QStringLiteral("coplaycam"), new CoPlayCamProvider);
     qml_engine->addImageProvider(QStringLiteral("musiccover"), new MusicCoverProvider);
