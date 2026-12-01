@@ -51,6 +51,7 @@ add_library(coplay STATIC
 	src/friends_crypto.cpp
 	src/gamecomputer.cpp
 	src/gamecomputer_client.cpp
+	src/gamecomputer_rate.cpp
 	src/gamecomputer_server.cpp
 	src/skin.cpp
 	src/supporter.cpp

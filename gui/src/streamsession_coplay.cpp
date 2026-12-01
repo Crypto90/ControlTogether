@@ -2537,6 +2537,8 @@ void StreamSession::CoPlayUpdatePlayers()
 		return;
 	// Each their own controller on this computer: newcomers get a player, leavers free theirs
 	PcAssignPlayers();
+	// A game computer sends at most what friends may get while they are there
+	GcGuestLimit();
 	QVariantList players;
 	if(coplay->hosting)
 	{

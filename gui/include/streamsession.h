@@ -797,6 +797,25 @@ class StreamSession : public QObject
 		int gc_mode = 0;
 		QStringList gc_wake;
 		bool gc_waking = false;
+		/**
+		 * The link dropped and the app comes back (coplay kGcFeatureResume, from 0.9.10): gc_switching is
+		 * kGcSwitchingReconnecting meanwhile, for this screen and the guests'; what the game computer's
+		 * status says is kept for when it is back.
+		 */
+		bool gc_reconnecting = false;
+		int gc_status_switching = 0;
+		void GcReconnecting(bool on);
+		/** Guests are there: at most what they may get (a relay's limit, 40 Mbit/s each); alone, the host's own choice. */
+		void GcGuestLimit();
+		uint32_t gc_guest_limit = 0;
+		/** LinkStats() into the stats the overlay and the stream menu show (every 200 ms). */
+		void GcUpdateLinkStats();
+		int gc_link_rtt_ms = -1;
+		int gc_link_fps = -1;
+		int gc_link_encoder_kbps = -1;
+		int gc_link_encode_us = -1;
+		/** The bit rate asked for, as the log said it last. */
+		uint32_t gc_link_logged_kbps = 0;
 		/** The room's StreamInfo with the game computer's switching and whether guests may switch it. */
 		void GcSyncRoomModes();
 		/** A guest asks the host to switch its game computer (a coplay::GcMode). */
@@ -1027,6 +1046,15 @@ class StreamSession : public QObject
 		/** Asks the game computer to switch to its other mode (gameComputerMode): Game Mode or Desktop Mode. */
 		Q_INVOKABLE void gameComputerSwitchMode();
 		QString GetGameComputerName() const { return gc_name; }
+		/**
+		 * The link to a game computer as the stats overlay shows it (LinkStatsChanged): the round trip
+		 * (ms), whole pictures a second, the bit rate its encoder has and a picture's time in it (µs);
+		 * -1 where it is not known (no game computer, or one before 0.9.10 for the encoder).
+		 */
+		int GetLinkRttMs() const { return gc_link_rtt_ms; }
+		int GetLinkFps() const { return gc_link_fps; }
+		int GetLinkEncoderKbps() const { return gc_link_encoder_kbps; }
+		int GetLinkEncodeUs() const { return gc_link_encode_us; }
 		QString GetGameComputerKind() const { return gc_kind; }
 		/** No console session: the room of a console that sleeps (StreamSessionConnectInfo::coplay_asleep). */
 		bool IsAsleepRoom() const { return asleep_room; }
@@ -1373,6 +1401,8 @@ class StreamSession : public QObject
 		/** A game on this computer: the game found in what is shared changed (empty: none). */
 		void PcGameChanged(const QString &game);
 		void GameComputerSwitchingChanged();
+		/** The link to the game computer has new numbers (GetLinkRttMs() and the others). */
+		void LinkStatsChanged();
 		/** The game computer (its id) does not know this app any more: it has to pair again. */
 		void GameComputerNotPaired(const QString &id);
 		/** Control the game computer was switched on or off: kept for that game computer (its id) for next time. */

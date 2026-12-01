@@ -590,6 +590,8 @@ void WriteGcHello(ByteWriter &w, const GcHello &h)
 	w.U32(h.kbps);
 	w.U8(h.pads);
 	w.U8(h.take_over ? 1 : 0);
+	// Last: game computers before 0.9.10 do not read it
+	w.U32(h.features);
 }
 
 bool ReadGcHello(ByteReader &r, GcHello &h)
@@ -606,6 +608,8 @@ bool ReadGcHello(ByteReader &r, GcHello &h)
 	h.kbps = r.U32();
 	h.pads = std::min<uint8_t>(r.U8(), kGameComputerMaxPads);
 	h.take_over = (r.U8() & 1) != 0;
+	// Apps before 0.9.10 do not send it
+	h.features = r.ok() && r.remaining() >= 4 ? r.U32() : 0;
 	return r.ok();
 }
 
@@ -629,6 +633,7 @@ void WriteGcStatus(ByteWriter &w, const GcStatus &s)
 	w.U8(s.switching);
 	w.U8(s.mode);
 	w.U8(s.steam_menu ? 1 : 0);
+	w.U32(s.features);
 }
 
 bool ReadGcStatus(ByteReader &r, GcStatus &s)
@@ -653,6 +658,7 @@ bool ReadGcStatus(ByteReader &r, GcStatus &s)
 	// It came with remote desktop (0.9.8): whoever sends it takes Desktop packets
 	s.takes_desktop = r.ok() && r.remaining() > 0;
 	s.steam_menu = s.takes_desktop ? (r.U8() & 1) : 0;
+	s.features = r.ok() && r.remaining() >= 4 ? r.U32() : 0;
 	return r.ok();
 }
 

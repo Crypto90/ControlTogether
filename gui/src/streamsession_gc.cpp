@@ -29,6 +29,17 @@
 
 namespace {
 
+/**
+ * With friends in the room, a game computer sends at most this much (kbit/s), as This computer's
+ * Auto does for each friend (PcSource::BitrateFor): each gets a copy of the host's (issue #4).
+ * Through a relay, at most what it asks for each guest. Alone, the host's own choice applies.
+ */
+constexpr uint32_t kGcGuestMaxKbps = 40000;
+
+/** What this app does of the link's features (coplay::GcFeature, from 0.9.10). */
+constexpr uint32_t kGcAppFeatures = coplay::kGcFeatureResume | coplay::kGcFeatureParity | coplay::kGcFeatureRate
+	| coplay::kGcFeatureStats;
+
 /** The game computer's own words for why it ended the session, in the app's. */
 QString ByeText(coplay::GcByeReason bye, const QString &name, const QString &text)
 {
@@ -82,21 +93,31 @@ void StreamSession::GcStart()
 	}
 	hello.height = static_cast<uint16_t>(std::clamp(pc_height, 360, 2160));
 	hello.fps = static_cast<uint8_t>(std::clamp(pc_fps, 15, 120));
-	hello.kbps = pc_video_kbps > 0 ? static_cast<uint32_t>(pc_video_kbps) : 0;
-	// Through a relay that asks for less than the game computer's Auto would send: at most that
-	if(relay_max_kbps)
+	hello.features = kGcAppFeatures;
+	// Its bit rate (Settings, Stream quality): Auto adapts to the network between a floor and a
+	// ceiling for this picture, starting where This computer's Auto would; a chosen one stays as it is
+	// (both lowered while friends are there: GcGuestLimit)
+	const bool adaptive = pc_video_kbps <= 0;
+	const int base = PcSource::BitrateFor(pc_width, pc_height, pc_fps);
+	config.rate.adaptive = adaptive;
+	config.rate.max_kbps = static_cast<uint32_t>(adaptive ? PcSource::AutoMaxBitrateFor(pc_width, pc_height, pc_fps)
+		: std::clamp(pc_video_kbps, 2000, 100000));
+	config.rate.start_kbps = adaptive ? static_cast<uint32_t>(base) : 0;
+	config.rate.min_kbps = static_cast<uint32_t>(std::clamp(base / 4, 2000, 6000));
+	const uint32_t start = adaptive ? static_cast<uint32_t>(base) : config.rate.max_kbps;
+	hello.kbps = start;
+	// A game computer before 0.9.10 keeps the rate it starts with, whoever joins: through a relay that
+	// asks for less, at most that (a newer one gets the host's own while nobody is there)
+	if(relay_max_kbps && start > relay_max_kbps)
 	{
-		const int wanted = pc_video_kbps > 0 ? pc_video_kbps : PcSource::BitrateFor(pc_width, pc_height, pc_fps);
-		if(wanted > static_cast<int>(relay_max_kbps))
-		{
-			hello.kbps = relay_max_kbps;
-			CHIAKI_LOGI(GetChiakiLog(), "Game computer: asking for %u kbit/s instead of %d, the most the relay asks for each guest",
-				static_cast<unsigned>(relay_max_kbps), wanted);
-		}
-		sent_kbps = std::min(wanted, static_cast<int>(relay_max_kbps));
+		hello.kbps = relay_max_kbps;
+		CHIAKI_LOGI(GetChiakiLog(), "Game computer: starting at %u kbit/s instead of %u, the most the relay asks for each guest",
+			static_cast<unsigned>(relay_max_kbps), static_cast<unsigned>(start));
 	}
-	else
-		sent_kbps = pc_video_kbps > 0 ? pc_video_kbps : PcSource::BitrateFor(pc_width, pc_height, pc_fps);
+	sent_kbps = static_cast<int>(hello.kbps);
+	CHIAKI_LOGI(GetChiakiLog(), adaptive ? "Game computer: %d fps, bit rate Auto from %u kbit/s, between %u and %u as the network allows"
+		: "Game computer: %d fps, bit rate %u kbit/s (%u to %u)", static_cast<int>(hello.fps), static_cast<unsigned>(start),
+		static_cast<unsigned>(config.rate.min_kbps), static_cast<unsigned>(config.rate.max_kbps));
 	coplay::Host *host = IsCoPlayHosting() ? CoPlayHost() : nullptr;
 	hello.pads = host && host->GetMixMode() == coplay::MixMode::EachOwn ? 4 : 1;
 
@@ -304,6 +325,8 @@ void StreamSession::GcGuestSwitchesMode(const QString &who, uint8_t mode)
 void StreamSession::GcConnected(const std::shared_ptr<coplay::GameComputerClient> &client)
 {
 	gc_client = client;
+	gc_reconnecting = false;
+	gc_status_switching = client->Welcome().status.switching;
 	if(gc_switching != client->Welcome().status.switching || gc_mode != client->Welcome().status.mode)
 	{
 		gc_switching = client->Welcome().status.switching;
@@ -319,6 +342,11 @@ void StreamSession::GcConnected(const std::shared_ptr<coplay::GameComputerClient
 	CHIAKI_LOGI(GetChiakiLog(), "Game computer: %s shares %s, %ux%u at %u fps (%s), %u controller(s)",
 		qPrintable(gc_name), w.status.title.c_str(), w.status.width, w.status.height, w.status.fps,
 		w.status.encoder.c_str(), w.status.pads);
+	const uint32_t both = client->SharedFeatures();
+	CHIAKI_LOGI(GetChiakiLog(), "Game computer: %s", (both & kGcAppFeatures) == kGcAppFeatures
+		? "comes back after a drop, parity, its own bit rate and stats (0.9.10)"
+		: both ? "some of the newer link (an older game computer, or another build)"
+		: "a game computer before 0.9.10: no coming back after a drop, a fixed bit rate, no stats");
 	pc_width = w.status.width;
 	pc_height = w.status.height;
 	if(w.status.fps)
@@ -353,6 +381,9 @@ void StreamSession::GcConnected(const std::shared_ptr<coplay::GameComputerClient
 	callbacks.on_status = [this](const coplay::GcStatus &status) {
 		QMetaObject::invokeMethod(this, [this, status]() { GcOnStatus(status); }, Qt::QueuedConnection);
 	};
+	callbacks.on_reconnecting = [this](bool on) {
+		QMetaObject::invokeMethod(this, [this, on]() { GcReconnecting(on); }, Qt::QueuedConnection);
+	};
 	callbacks.on_end = [this](coplay::GcEnd end, coplay::GcByeReason bye, const std::string &text) {
 		const QString why = end == coplay::GcEnd::Timeout
 			? tr("%1 does not answer any more.").arg(gc_name)
@@ -374,6 +405,124 @@ void StreamSession::GcConnected(const std::shared_ptr<coplay::GameComputerClient
 	GcOnStatus(w.status);
 	// Control the game computer, and the guests' remote desktop there, are possible from now on
 	emit CoPlayChanged();
+	// Friends may be there already
+	gc_guest_limit = 0;
+	GcGuestLimit();
+}
+
+void StreamSession::GcReconnecting(bool on)
+{
+	if(!gc_client || on == gc_reconnecting)
+		return;
+	gc_reconnecting = on;
+	if(on)
+	{
+		CHIAKI_LOGI(GetChiakiLog(), "Game computer: the link to %s dropped; coming back for up to a minute, the session and the room stay",
+			qPrintable(gc_name));
+		gc_switching = coplay::kGcSwitchingReconnecting;
+		// Nothing rumbles on meanwhile; the game computer lets go of every button itself
+		coplay::Host *host = IsCoPlayHosting() ? CoPlayHost() : nullptr;
+		for(size_t i = 0; i < gc_rumble.size(); i++)
+		{
+			if(!gc_rumble[i])
+				continue;
+			gc_rumble[i] = 0;
+			if(i == 0)
+			{
+				ChiakiEvent rumble = {};
+				rumble.type = CHIAKI_EVENT_RUMBLE;
+				Event(&rumble);
+				if(host)
+					host->SetRumble(0, 0);
+			}
+			else if(host)
+			{
+				std::lock_guard<std::mutex> lock(pc_players_mutex);
+				for(const auto &e : pc_pad_of)
+				{
+					if(e.second == static_cast<int>(i) - 1)
+						host->SetGuestRumble(e.first, 0, 0);
+				}
+			}
+		}
+	}
+	else
+	{
+		CHIAKI_LOGI(GetChiakiLog(), "Game computer: back on %s after the drop", qPrintable(gc_name));
+		gc_switching = gc_status_switching;
+	}
+	emit GameComputerSwitchingChanged();
+	GcSyncRoomModes();
+}
+
+void StreamSession::GcGuestLimit()
+{
+	if(!gc_client)
+		return;
+	coplay::Host *host = IsCoPlayHosting() ? CoPlayHost() : nullptr;
+	uint32_t limit = 0;
+	if(host && !host->Guests().empty())
+		limit = relay_max_kbps ? std::min(kGcGuestMaxKbps, relay_max_kbps) : kGcGuestMaxKbps;
+	if(limit == gc_guest_limit)
+		return;
+	gc_guest_limit = limit;
+	gc_client->SetMaxKbps(limit);
+	if(!(gc_client->SharedFeatures() & coplay::kGcFeatureRate))
+		return;
+	if(limit)
+		CHIAKI_LOGI(GetChiakiLog(), "Game computer: friends are there, at most %u kbit/s%s", static_cast<unsigned>(limit),
+			relay_max_kbps && relay_max_kbps < kGcGuestMaxKbps ? " (the relay's limit for each guest)" : " for each friend");
+	else
+		CHIAKI_LOGI(GetChiakiLog(), "Game computer: nobody else there, its own bit rate again");
+}
+
+void StreamSession::GcUpdateLinkStats()
+{
+	if(!gc_client)
+		return;
+	const coplay::GcLinkStats s = gc_client->LinkStats();
+	const double mbps = s.received_kbps / 1000.0;
+	if(mbps != measured_bitrate)
+	{
+		measured_bitrate = mbps;
+		emit MeasuredBitrateChanged();
+	}
+	// Lost on the way before repairs: what the Wi-Fi does, also where the parity made up for it
+	const double loss = s.loss_permille / 1000.0;
+	if(loss != average_packet_loss)
+	{
+		average_packet_loss = loss;
+		emit AveragePacketLossChanged();
+	}
+	const int32_t lost = static_cast<int32_t>(std::min<uint64_t>(s.frames_dropped, INT32_MAX));
+	if(lost != frames_lost)
+	{
+		frames_lost = lost;
+		emit FramesLostChanged();
+	}
+	const int rtt = static_cast<int>(s.rtt_ms);
+	const int fps = static_cast<int>(s.fps);
+	const int encoder_kbps = s.have_gc ? static_cast<int>(s.gc.target_kbps) : -1;
+	const int encode_us = s.have_gc && s.gc.encode_us ? static_cast<int>(s.gc.encode_us) : -1;
+	if(rtt != gc_link_rtt_ms || fps != gc_link_fps || encoder_kbps != gc_link_encoder_kbps || encode_us != gc_link_encode_us)
+	{
+		gc_link_rtt_ms = rtt;
+		gc_link_fps = fps;
+		gc_link_encoder_kbps = encoder_kbps;
+		gc_link_encode_us = encode_us;
+		emit LinkStatsChanged();
+	}
+	if(s.target_kbps)
+		sent_kbps = static_cast<int>(s.target_kbps);
+	// The bit rate asked for, in the log when it moved a fifth since it was said last
+	if(s.target_kbps && (!gc_link_logged_kbps || s.target_kbps * 5 >= gc_link_logged_kbps * 6 || s.target_kbps * 5 <= gc_link_logged_kbps * 4))
+	{
+		gc_link_logged_kbps = s.target_kbps;
+		CHIAKI_LOGI(GetChiakiLog(), "Game computer: %u kbit/s now (%u arrive; %.1f %% lost before repairs, %u ms round trip, %u ms queued, %llu made from parity)",
+			static_cast<unsigned>(s.target_kbps), static_cast<unsigned>(s.received_kbps), s.loss_permille / 10.0,
+			static_cast<unsigned>(s.rtt_ms), static_cast<unsigned>(s.queue_delay_ms),
+			static_cast<unsigned long long>(s.parity_recovered));
+	}
 }
 
 void StreamSession::GcStop()
@@ -394,6 +543,8 @@ void StreamSession::GcStop()
 		gc_client->Stop();
 		gc_client.reset();
 	}
+	gc_reconnecting = false;
+	gc_guest_limit = 0;
 }
 
 void StreamSession::GcUpdatePads()
@@ -537,12 +688,15 @@ void StreamSession::GcOnStatus(const coplay::GcStatus &status)
 			: "Game computer: a game has the input again");
 		GcUpdatePads();
 	}
-	if(status.switching != gc_switching || status.mode != gc_mode)
+	// While it comes back after a drop, its screen stays; what the status says counts once it is back
+	gc_status_switching = status.switching;
+	const int switching = gc_reconnecting ? static_cast<int>(coplay::kGcSwitchingReconnecting) : static_cast<int>(status.switching);
+	if(switching != gc_switching || status.mode != gc_mode)
 	{
-		if(status.switching != gc_switching)
+		if(switching != gc_switching && !gc_reconnecting)
 			CHIAKI_LOGI(GetChiakiLog(), status.switching ? "Game computer: switching modes (%d), the session stays"
 				: "Game computer: the picture is back after switching modes", status.switching);
-		gc_switching = status.switching;
+		gc_switching = switching;
 		gc_mode = status.mode;
 		emit GameComputerSwitchingChanged();
 		GcSyncRoomModes();

@@ -69,6 +69,28 @@ inline uint32_t VideoParityGroups(uint32_t frag_count, uint32_t group_size)
 }
 
 /**
+ * One parity packet for every so many fragments of a frame, for a receiver that loses `permille` of
+ * the picture on the way; 0: none. One parity makes one lost fragment of its group again at once,
+ * which saves a round trip of asking, and every frame after it waits for that too: a frame of 1080p
+ * at 15 Mbit/s is about 28 fragments, so the groups have to be small for most frames to come
+ * through whole. It costs 1/group more upload for that receiver only. On from 0.5 %, off again only
+ * below 0.3 %, so that it does not flap. A co-play host chooses it for each guest, a game computer
+ * for its app (kGcFeatureParity).
+ */
+inline uint32_t VideoParityGroupFor(uint16_t permille, uint32_t current)
+{
+	if(permille < 3 || (permille < 5 && current == 0))
+		return 0;
+	if(permille < 15)
+		return 8;
+	if(permille < 30)
+		return 5;
+	if(permille < 60)
+		return 4;
+	return 3;
+}
+
+/**
  * Builds the payload of one VideoParity packet: the frame's VideoFragmentHeader with frag_index
  * the group and frag_count the frame's fragments, then the number of groups (u16), then the XOR of
  * the group's fragments, each filled up with zeros to kVideoFragmentSize.

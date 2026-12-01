@@ -343,6 +343,8 @@ add_executable(psrpt-host WIN32
 	host/hoststore.cpp
 	host/hostsystem.h
 	host/hostsystem.cpp
+	host/hostwake.h
+	host/hostwake.cpp
 	host/hostupdate.h
 	host/hostupdate.cpp
 	include/appupdate.h
@@ -469,6 +471,10 @@ if(COPLAY_ENABLE_TESTS)
 	# ctest (it needs an H.264 encoder): run build/gui/pcsource-rate-test
 	add_executable(pcsource-rate-test "${CMAKE_SOURCE_DIR}/test/pcsource-rate.cpp" src/pcdevice.cpp)
 	target_link_libraries(pcsource-rate-test psrpt-pc)
+	# A game computer's encoder takes another bit rate while it runs, at up to 120 fps (test/pcsource-retarget.cpp);
+	# not part of ctest (it needs an H.264 encoder): run build/gui/pcsource-retarget-test
+	add_executable(pcsource-retarget-test "${CMAKE_SOURCE_DIR}/test/pcsource-retarget.cpp" src/pcdevice.cpp)
+	target_link_libraries(pcsource-retarget-test psrpt-pc)
 	# The room's music: one program's sound alone, as the host shares it (test/program-sound.cpp);
 	# not part of ctest (it needs a program that plays): run build/gui/program-sound-test
 	add_executable(program-sound-test "${CMAKE_SOURCE_DIR}/test/program-sound.cpp" src/pcdevice.cpp)
@@ -488,6 +494,10 @@ if(COPLAY_ENABLE_TESTS)
 	add_executable(hoststore-test "${CMAKE_SOURCE_DIR}/test/hoststore.cpp" host/hoststore.h host/hoststore.cpp)
 	target_include_directories(hoststore-test PRIVATE host)
 	target_link_libraries(hoststore-test coplay Qt::Core)
+	# What Windows and macOS say about waking a game computer from afar, read from their commands (test/hostwake.cpp)
+	add_executable(hostwake-test "${CMAKE_SOURCE_DIR}/test/hostwake.cpp" host/hostwake.h host/hostwake.cpp)
+	target_include_directories(hostwake-test PRIVATE host)
+	target_link_libraries(hostwake-test Qt::Core)
 	# Look packs for the stream scenes and the look of the week (test/scenepacks.cpp)
 	add_executable(scenepacks-test "${CMAKE_SOURCE_DIR}/test/scenepacks.cpp" include/scenepacks.h src/scenepacks.cpp
 		include/weeklylook.h src/weeklylook.cpp)

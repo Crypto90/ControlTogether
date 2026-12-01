@@ -96,6 +96,11 @@ void PictureSize(const Target &target, int height, int *width_out, int *height_o
 
 /** The bit rate for a picture of that size, in kbit/s: 15 Mbit/s for 1080p at 60, more for more. */
 int BitrateFor(int width, int height, int fps);
+/**
+ * The most a game computer's Auto bit rate grows to on a clean link, in kbit/s (it starts at
+ * BitrateFor()): 30 Mbit/s for 1080p at 60, more for more, at most 100 Mbit/s (4K at 60 and up).
+ */
+int AutoMaxBitrateFor(int width, int height, int fps);
 
 /**
  * The H.264 encoder on the graphics card that PcCapture would use ("h264_videotoolbox"), or
@@ -208,6 +213,26 @@ class PcCapture
 		void RequestKeyframe();
 		/** The encoder in use ("h264_nvenc"), once started. */
 		std::string Encoder() const;
+		/**
+		 * The bit rate from now on (kbit/s, 1000 to 100000), as a game computer's app asks for it
+		 * (docs/game-computer.md, "Wi-Fi"). x264 takes it as it goes; the encoders on graphics cards
+		 * (and Windows' own) start anew with it, which costs a key frame: those change at most every few
+		 * seconds and only for a real difference, the newest wish winning. From any thread.
+		 */
+		void SetBitrate(int kbps);
+		struct Stats
+		{
+			/** The encoder's bit rate now (kbit/s). */
+			int target_kbps = 0;
+			/** A picture's time in the encoder lately, on average (microseconds; 0: not known yet). */
+			int encode_us = 0;
+			/** Pictures encoded in the last second. */
+			int fps = 0;
+			/** Times the encoder took another bit rate, and of those, started anew for it. */
+			int retargets = 0;
+			int restarts = 0;
+		};
+		Stats GetStats() const;
 		/** Whether the sound is the program's alone, or everything but this app's. */
 		std::string SoundSource() const;
 

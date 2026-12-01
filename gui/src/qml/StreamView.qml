@@ -285,7 +285,8 @@ Item {
 
     /**
      * A game computer switches between Game Mode and Desktop Mode (coplay::GcSwitching), the session
-     * stays: the connecting screen is up until the picture is back.
+     * stays: the connecting screen is up until the picture is back. 5: the host's link to it dropped
+     * and the app comes back (from 0.9.10), the room stays.
      */
     readonly property int gcSwitching: !!Chiaki.session ? Chiaki.session.gameComputerSwitching : 0
     /** A game computer that was asleep: woken, the session starts once it answers. */
@@ -330,6 +331,7 @@ Item {
                     hostName: view.peer.host
                     cover: guest && !view.sessionError ? view.peer.cover : ""
                     title: view.sessionError ? view.errorTitle
+                         : switching === 5 ? (guest ? qsTr("Reconnecting to the game computer") : qsTr("Reconnecting to %1").arg(view.gcName))
                          : switching === 1 ? qsTr("Switching to Desktop Mode")
                          : switching === 2 ? qsTr("Switching to Game Mode")
                          : switching === 3 ? qsTr("Choose what to share")
@@ -339,6 +341,8 @@ Item {
                          : view.peer.title
                     detail: view.sessionError ? view.errorDetail : ""
                     subtitle: view.sessionError ? view.errorText
+                            : switching === 5 ? (guest ? qsTr("The host's connection to its game computer dropped. You stay in the room: the picture comes back as soon as it answers.")
+                                                       : qsTr("The connection to %1 dropped. You and your friends stay in the room: the picture comes back as soon as it answers, within a minute.").arg(view.gcName))
                             : switching === 3 ? qsTr("%1 is in Desktop Mode and asks on its own screen what to share. Somebody there chooses once; it remembers it.").arg(view.gcName)
                             : switching > 0 ? qsTr("%1 changes modes. You stay connected: the picture comes back in a moment.").arg(view.gcName)
                             : view.gcWaking ? qsTr("It was asleep: the app woke it over the network. It connects by itself as soon as it is up.")
@@ -346,7 +350,8 @@ Item {
                             : view.peer.subtitle
                     // After a wake the waking screen's three steps go on, the first one done
                     readonly property bool woke: view.afterWake && !guest
-                    steps: switching > 0 ? [qsTr("Switching modes"), qsTr("The picture comes")]
+                    steps: switching === 5 ? [qsTr("Reaching it again"), qsTr("The picture comes")]
+                         : switching > 0 ? [qsTr("Switching modes"), qsTr("The picture comes")]
                          : view.gcWaking ? [qsTr("Waking it"), qsTr("Reaching it"), qsTr("Starting the picture")]
                          : view.sessionError || controllerOnly ? []
                          : guest ? [view.peer.reach, qsTr("The picture comes")]

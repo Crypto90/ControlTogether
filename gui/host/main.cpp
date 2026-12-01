@@ -303,7 +303,7 @@ int Wake(const QString &what)
 	const QList<HostSystem::WakeAdapter> adapters = HostSystem::WakeAdapters();
 	if(adapters.isEmpty())
 	{
-		Out(QStringLiteral("No network adapters to wake it through that this system lets controltogether-host see (Linux only for now)."));
+		Out(QStringLiteral("No network adapters to wake it through that this system lets controltogether-host see."));
 		return 0;
 	}
 	bool any = false;

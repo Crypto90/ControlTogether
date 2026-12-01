@@ -3282,6 +3282,8 @@ TEST(stream_info_carries_a_game_computers_modes_in_its_spare_bits)
 		{ 0, 1, 0, 1 }, { 0, 2, 0, 2 }, { 3, 2, 3, 2 },
 		// Going from one mode to the other, guests switch nothing
 		{ 1, 1, 1, 0 }, { 2, 2, 2, 0 },
+		// From 0.9.10: the host's app comes back to its game computer after a drop (kGcSwitchingReconnecting)
+		{ 5, 0, 5, 0 }, { 5, 2, 5, 0 },
 	};
 	for(const Case &c : cases)
 	{
@@ -10631,6 +10633,8 @@ struct GcRig
 	/** Accepts every request itself after this long; -1: the test does it. */
 	int accept_after_ms = 0;
 	std::vector<GameComputerTarget> targets;
+	/** The bit rates the app asked for (kGcFeatureRate), as the encoder would take them. */
+	std::vector<uint32_t> rates;
 
 	explicit GcRig(double loss = 0.0)
 	{
@@ -10728,6 +10732,18 @@ struct GcRig
 			std::lock_guard<std::mutex> lock(mutex);
 			ended.push_back(why);
 		};
+		config.on_rate = [this](uint32_t kbps) {
+			std::lock_guard<std::mutex> lock(mutex);
+			rates.push_back(kbps);
+		};
+		server.reset(new GameComputerServer(config));
+		std::string error;
+		CHECK(server->Start(&error));
+	}
+
+	/** A new server with the config as the test changed it (the apps stay paired). */
+	void Restart()
+	{
 		server.reset(new GameComputerServer(config));
 		std::string error;
 		CHECK(server->Start(&error));
@@ -11205,6 +11221,35 @@ TEST(wake_on_lan_magic_packet_reaches_the_address_it_is_sent_to)
 	CHECK(n == 102 && std::equal(packet.begin(), packet.end(), buf));
 }
 
+TEST(gc_hello_says_what_the_app_can_do_older_ones_say_nothing)
+{
+	GcHello h;
+	h.app_name = "Alex's Mac";
+	h.app_version = "0.9.10";
+	h.height = 1440;
+	h.fps = 120;
+	h.pads = 2;
+	h.take_over = true;
+	h.features = kGcFeatureResume | kGcFeaturePadMotion | kGcFeatureHdr;
+	std::vector<uint8_t> buf;
+	ByteWriter w(buf);
+	WriteGcHello(w, h);
+	{
+		ByteReader r(buf.data(), buf.size());
+		GcHello back;
+		CHECK(ReadGcHello(r, back));
+		CHECK(back.height == 1440 && back.fps == 120 && back.pads == 2 && back.take_over);
+		CHECK(back.features == (kGcFeatureResume | kGcFeaturePadMotion | kGcFeatureHdr));
+	}
+	{
+		// An app before 0.9.10 ends with take_over: it can do none of them
+		ByteReader r(buf.data(), buf.size() - 4);
+		GcHello older;
+		CHECK(ReadGcHello(r, older));
+		CHECK(older.take_over && older.features == 0);
+	}
+}
+
 TEST(gc_status_says_when_it_switches_modes_older_ones_do_not)
 {
 	// A game computer switching between Game Mode and Desktop Mode says so last in its status;
@@ -11217,6 +11262,7 @@ TEST(gc_status_says_when_it_switches_modes_older_ones_do_not)
 	s.switching = kGcSwitchingToGameMode;
 	s.mode = kGcModeDesktop;
 	s.steam_menu = 1;
+	s.features = kGcFeatureParity | kGcFeatureMic;
 	std::vector<uint8_t> buf;
 	ByteWriter w(buf);
 	WriteGcStatus(w, s);
@@ -11228,6 +11274,15 @@ TEST(gc_status_says_when_it_switches_modes_older_ones_do_not)
 		CHECK(back.mode == kGcModeDesktop && back.steam_menu == 1);
 		// Steam's screens came with remote desktop (0.9.8): it takes Desktop packets
 		CHECK(back.takes_desktop);
+		CHECK(back.features == (kGcFeatureParity | kGcFeatureMic));
+	}
+	// Game computers before 0.9.10 end with Steam's own screens: no features
+	buf.resize(buf.size() - 4);
+	{
+		ByteReader r(buf.data(), buf.size());
+		GcStatus older;
+		CHECK(ReadGcStatus(r, older));
+		CHECK(older.steam_menu == 1 && older.features == 0 && older.takes_desktop);
 	}
 	{
 		// From 0.9.7: the mode, but nothing about Steam's own screens, nor remote desktop
@@ -11757,6 +11812,599 @@ TEST(gc_a_quiet_app_ends_the_session)
 	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 3000));
 	std::lock_guard<std::mutex> lock(rig.mutex);
 	CHECK(rig.ended.size() == 1 && rig.ended[0].find("went quiet") != std::string::npos);
+}
+
+// ---------------------------------------------------------------- the host's own link to its game computer (0.9.10)
+
+/** What every GcFeature of this library's own a 0.9.10 app says. */
+static const uint32_t kGcLinkFeatures = kGcFeatureResume | kGcFeatureParity | kGcFeatureRate | kGcFeatureStats;
+
+/** An H.264 access unit for a game computer's picture: a key frame (SPS, PPS, IDR) or a delta frame. */
+static std::vector<uint8_t> GcTestFrame(bool key, uint8_t fill, size_t size)
+{
+	std::vector<uint8_t> f;
+	if(key)
+	{
+		const uint8_t sps_pps[] = { 0, 0, 0, 1, 0x67, 1, 2, 3, 0, 0, 0, 1, 0x68, 4, 5 };
+		f.insert(f.end(), sps_pps, sps_pps + sizeof(sps_pps));
+	}
+	const uint8_t start[] = { 0, 0, 0, 1, static_cast<uint8_t>(key ? 0x65 : 0x41) };
+	f.insert(f.end(), start, start + sizeof(start));
+	f.resize(size, fill);
+	return f;
+}
+
+TEST(gc_rate_and_stats_round_trip)
+{
+	GcRate rate;
+	rate.kbps = 42000;
+	rate.loss_permille = 37;
+	rate.rtt_ms = 12;
+	std::vector<uint8_t> buf;
+	ByteWriter w(buf);
+	WriteGcRate(w, rate);
+	CHECK(buf.size() == 8);
+	buf.push_back(0x55); // what a later version adds is not read
+	{
+		ByteReader r(buf.data(), buf.size());
+		GcRate back;
+		CHECK(ReadGcRate(r, back));
+		CHECK(back.kbps == 42000 && back.loss_permille == 37 && back.rtt_ms == 12);
+	}
+	{
+		ByteReader r(buf.data(), 5);
+		GcRate cut;
+		CHECK(!ReadGcRate(r, cut));
+	}
+	// More than all of it is lost: all of it
+	buf[4] = 0x27;
+	buf[5] = 0x10;
+	{
+		ByteReader r(buf.data(), buf.size());
+		GcRate back;
+		CHECK(ReadGcRate(r, back) && back.loss_permille == 1000);
+	}
+
+	GcStats st;
+	st.target_kbps = 25000;
+	st.sent_kbps = 26400;
+	st.fps = 119;
+	st.encode_us = 4100;
+	st.frames = 123456;
+	st.resent = 77;
+	st.parity_group = 4;
+	buf.clear();
+	ByteWriter w2(buf);
+	WriteGcStats(w2, st);
+	buf.push_back(0x01);
+	{
+		ByteReader r(buf.data(), buf.size());
+		GcStats back;
+		CHECK(ReadGcStats(r, back));
+		CHECK(back.target_kbps == 25000 && back.sent_kbps == 26400 && back.fps == 119 && back.encode_us == 4100);
+		CHECK(back.frames == 123456 && back.resent == 77 && back.parity_group == 4);
+	}
+	{
+		ByteReader r(buf.data(), 10);
+		GcStats cut;
+		CHECK(!ReadGcStats(r, cut));
+	}
+
+	CHECK(ClampGcKbps(0) == 0);
+	CHECK(ClampGcKbps(1) == kGcMinKbps && ClampGcKbps(500) == 1000);
+	CHECK(ClampGcKbps(150000) == kGcMaxKbps && ClampGcKbps(40000) == 40000);
+	// The parity a receiver gets for what it loses: none, then more for more, without flapping
+	CHECK(VideoParityGroupFor(0, 0) == 0 && VideoParityGroupFor(4, 0) == 0 && VideoParityGroupFor(4, 8) == 8);
+	CHECK(VideoParityGroupFor(10, 0) == 8 && VideoParityGroupFor(40, 0) == 4 && VideoParityGroupFor(200, 0) == 3);
+}
+
+/** The rate control on a link that carries what it is given, minute by minute in an instant. */
+struct GcRateRun
+{
+	GcRateControl control;
+	uint64_t now = 100000;
+	uint32_t highest = 0;
+	uint32_t lowest = 0xffffffffu;
+
+	explicit GcRateRun(const GcRateControl::Config &config) : control(config) {}
+
+	/** `ms` of play, a decision every 500 ms; the encoder sends `use` of the rate (1: all of it). */
+	void Play(uint64_t ms, uint16_t loss = 0, uint32_t delay_ms = 0, uint32_t dropped = 0, double use = 1.0)
+	{
+		for(uint64_t t = 0; t < ms; t += 50)
+		{
+			now += 50;
+			// A frame every 50 ms: it left the game computer at `now` on its clock (an offset of its own)
+			control.OnFrame(static_cast<uint32_t>(now + 777777 - 20), now + delay_ms);
+			if(t % 500 == 450)
+			{
+				GcRateControl::Sample sample;
+				sample.loss_permille = loss;
+				sample.received_kbps = static_cast<uint32_t>(control.TargetKbps() * use);
+				sample.frames_dropped = dropped;
+				control.Tick(now, sample);
+				highest = std::max(highest, control.TargetKbps());
+				lowest = std::min(lowest, control.TargetKbps());
+			}
+		}
+	}
+};
+
+TEST(gc_rate_control_grows_on_a_clean_link_and_stays_within_bounds)
+{
+	GcRateControl::Config c;
+	c.adaptive = true;
+	c.min_kbps = 3000;
+	c.max_kbps = 30000;
+	c.start_kbps = 15000;
+	GcRateRun run(c);
+	CHECK(run.control.TargetKbps() == 15000);
+	// The start settles first, then it grows, not at once
+	run.Play(2500);
+	CHECK(run.control.TargetKbps() == 15000);
+	run.Play(3000);
+	CHECK(run.control.TargetKbps() > 15000 && run.control.TargetKbps() < 22000);
+	// A minute later: as much as allowed, never more
+	run.Play(60000);
+	CHECK(run.control.TargetKbps() == 30000 && run.highest == 30000);
+	CHECK(run.control.Decreases() == 0);
+	// Bounds of its own, whatever the settings say
+	GcRateControl::Config wild;
+	wild.adaptive = true;
+	wild.min_kbps = 10;
+	wild.max_kbps = 900000;
+	wild.start_kbps = 2000000;
+	GcRateControl bounded(wild);
+	CHECK(bounded.TargetKbps() == kGcMaxKbps && bounded.MaxKbps() == kGcMaxKbps);
+}
+
+TEST(gc_rate_control_backs_off_on_loss_delay_and_given_up_frames)
+{
+	GcRateControl::Config c;
+	c.adaptive = true;
+	c.min_kbps = 3000;
+	c.max_kbps = 40000;
+	c.start_kbps = 20000;
+	{
+		// A tenth lost before repairs: down at once, at most once a second, never below the floor
+		GcRateRun run(c);
+		run.Play(1000);
+		run.Play(500, 100);
+		const uint32_t first = run.control.TargetKbps();
+		CHECK(first <= 17000 && first >= 15000);
+		CHECK(run.control.Decreases() == 1);
+		run.Play(500, 100);
+		CHECK(run.control.Decreases() == 1);
+		run.Play(30000, 300);
+		CHECK(run.control.TargetKbps() == 3000 && run.lowest == 3000);
+		// Clean again: it holds a while, then grows back, carefully
+		const uint32_t floor = run.control.TargetKbps();
+		run.Play(1500);
+		CHECK(run.control.TargetKbps() == floor);
+		run.Play(20000);
+		CHECK(run.control.TargetKbps() > floor);
+	}
+	{
+		// A little loss is what the parity is for: it stays
+		GcRateRun run(c);
+		run.Play(1000);
+		run.Play(5000, 30);
+		CHECK(run.control.Decreases() == 0 && run.control.TargetKbps() == 20000);
+	}
+	{
+		// The delay grows (a queue fills before anything is lost): down
+		GcRateRun run(c);
+		run.Play(12000);
+		const uint32_t before = run.control.TargetKbps();
+		CHECK(run.control.QueueDelayMs() == 0);
+		run.Play(600, 0, 80);
+		CHECK(run.control.QueueDelayMs() >= 70);
+		CHECK(run.control.TargetKbps() < before && run.control.Decreases() == 1);
+	}
+	{
+		// Frames given up on: down
+		GcRateRun run(c);
+		run.Play(1000);
+		run.Play(500, 0, 0, 2);
+		CHECK(run.control.TargetKbps() < 20000 && run.control.Decreases() == 1);
+	}
+}
+
+TEST(gc_rate_control_a_still_picture_does_not_lift_the_rate)
+{
+	// The encoder sends a tenth of the rate (a menu that does not move): that says nothing about
+	// the link, so the rate stays where it was instead of growing to the most
+	GcRateControl::Config c;
+	c.adaptive = true;
+	c.min_kbps = 3000;
+	c.max_kbps = 60000;
+	c.start_kbps = 15000;
+	GcRateRun run(c);
+	run.Play(60000, 0, 0, 0, 0.1);
+	CHECK(run.control.TargetKbps() == 15000);
+	// Most of it used: it grows
+	run.Play(10000, 0, 0, 0, 0.9);
+	CHECK(run.control.TargetKbps() > 15000);
+}
+
+TEST(gc_rate_control_fixed_and_limited)
+{
+	GcRateControl::Config c;
+	c.adaptive = false;
+	c.max_kbps = 40000;
+	GcRateRun fixed(c);
+	CHECK(fixed.control.TargetKbps() == 40000);
+	// Lost or not: the user's own rate
+	fixed.Play(5000, 200);
+	CHECK(fixed.control.TargetKbps() == 40000 && fixed.control.Decreases() == 0);
+	// A relay with guests asks for less: at once, and back when they are gone
+	fixed.control.SetMaxKbps(8000);
+	CHECK(fixed.control.TargetKbps() == 8000);
+	fixed.control.SetMaxKbps(0);
+	CHECK(fixed.control.TargetKbps() == 40000);
+
+	c.adaptive = true;
+	c.min_kbps = 6000;
+	c.start_kbps = 20000;
+	GcRateRun adapting(c);
+	adapting.control.SetMaxKbps(5000);
+	CHECK(adapting.control.TargetKbps() == 5000);
+	adapting.Play(60000);
+	CHECK(adapting.highest == 5000);
+	adapting.control.SetMaxKbps(0);
+	adapting.Play(60000);
+	CHECK(adapting.control.TargetKbps() == 40000);
+}
+
+TEST(gc_session_comes_back_after_a_drop_and_keeps_the_controllers)
+{
+	GcRig rig;
+	rig.config.app_timeout_ms = 600;
+	rig.config.resume_grace_ms = 5000;
+	rig.Restart();
+	const GameComputerId app = RandomGameComputerId();
+	GcPairOutcome paired = rig.Pair(app);
+	CHECK(paired.result == GcPairResult::Paired);
+	GameComputerClientConfig c;
+	c.address = rig.Where();
+	c.app_id = app;
+	c.pair_key = paired.key;
+	c.hello.features = kGcLinkFeatures;
+	c.hello.pads = 2;
+	c.reconnect_after_ms = 400;
+	c.reconnect_interval_ms = 200;
+	c.reconnect_ms = 5000;
+	GameComputerClient client(c);
+	std::string error;
+	CHECK(client.Connect(&error));
+	CHECK(client.SharedFeatures() == kGcLinkFeatures);
+
+	std::mutex m;
+	std::vector<bool> reconnecting;
+	std::vector<uint32_t> frames;
+	std::atomic<int> statuses{0};
+	std::atomic<bool> ended{false};
+	GameComputerClientCallbacks cb;
+	cb.on_video = [&](const AssembledFrame &f) {
+		std::lock_guard<std::mutex> lock(m);
+		frames.push_back(f.frame_seq);
+	};
+	cb.on_status = [&](const GcStatus &) { statuses++; };
+	cb.on_reconnecting = [&](bool on) {
+		std::lock_guard<std::mutex> lock(m);
+		reconnecting.push_back(on);
+	};
+	cb.on_end = [&](GcEnd, GcByeReason, const std::string &) { ended = true; };
+	client.Start(cb);
+
+	// Two players, one holding Cross
+	std::vector<PadState> pads(2);
+	pads[0].buttons = kButtonCross;
+	pads[1].left_x = 30000;
+	client.SetPads(pads);
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		return !rig.pads.empty() && rig.pads.back().size() == 2 && rig.pads.back()[0].buttons == kButtonCross;
+	}, 2000));
+	auto first = GcTestFrame(true, 1, 9000);
+	rig.server->PushVideo(first.data(), first.size());
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(m);
+		return frames.size() == 1;
+	}, 2000));
+
+	// The link drops for a second and a half (a Wi-Fi that goes away): the app tries to come back,
+	// the game computer keeps the session and the controllers, with nothing pressed meanwhile
+	client.SimulateDrop(1500);
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(m);
+		return !reconnecting.empty() && reconnecting[0];
+	}, 2000));
+	CHECK(client.LinkStats().reconnecting);
+	CHECK(WaitFor([&]() { return rig.server->GetStats().suspended == 1; }, 2000));
+	CHECK(rig.server->InSession());
+	{
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		CHECK(rig.ended.empty());
+		CHECK(!rig.pads.empty() && rig.pads.back().size() == 2);
+		CHECK(!rig.pads.empty() && rig.pads.back()[0] == PadState() && rig.pads.back()[1] == PadState());
+	}
+	const int keyframes_before = rig.keyframes.load();
+	// Back: the same session, no new request to play, a key frame to start the picture again
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(m);
+		return reconnecting.size() == 2 && !reconnecting[1];
+	}, 4000));
+	CHECK(!client.LinkStats().reconnecting && client.LinkStats().reconnects == 1);
+	CHECK(rig.server->GetStats().resumed >= 1);
+	CHECK(WaitFor([&]() { return rig.keyframes.load() > keyframes_before; }, 2000));
+	{
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		CHECK(rig.requests.size() == 1);
+		CHECK(rig.ended.empty());
+	}
+	CHECK(!ended.load());
+	// The controllers go on where they are
+	pads[0].buttons = kButtonCircle;
+	client.SetPads(pads);
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		return !rig.pads.empty() && rig.pads.back().size() == 2 && rig.pads.back()[0].buttons == kButtonCircle;
+	}, 2000));
+	// And the picture, from its next key frame
+	auto key = GcTestFrame(true, 2, 9000);
+	rig.server->PushVideo(key.data(), key.size());
+	auto delta = GcTestFrame(false, 3, 3000);
+	rig.server->PushVideo(delta.data(), delta.size());
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(m);
+		return frames.size() == 3;
+	}, 2000));
+	{
+		std::lock_guard<std::mutex> lock(m);
+		CHECK(frames.size() == 3 && frames[1] == 2 && frames[2] == 3);
+	}
+	client.Stop();
+	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 2000));
+	std::lock_guard<std::mutex> lock(rig.mutex);
+	CHECK(rig.ended.size() == 1);
+}
+
+TEST(gc_session_ends_when_the_app_does_not_come_back)
+{
+	GcRig rig;
+	rig.config.app_timeout_ms = 400;
+	rig.config.resume_grace_ms = 800;
+	rig.Restart();
+	const GameComputerId app = RandomGameComputerId();
+	GcPairOutcome paired = rig.Pair(app);
+	GameComputerClientConfig c;
+	c.address = rig.Where();
+	c.app_id = app;
+	c.pair_key = paired.key;
+	c.hello.features = kGcLinkFeatures;
+	c.reconnect_after_ms = 300;
+	c.reconnect_interval_ms = 200;
+	c.reconnect_ms = 1500;
+	GameComputerClient client(c);
+	std::string error;
+	CHECK(client.Connect(&error));
+	std::atomic<int> how{-1};
+	std::atomic<int> tries{0};
+	GameComputerClientCallbacks cb;
+	cb.on_reconnecting = [&](bool on) {
+		if(on)
+			tries++;
+	};
+	cb.on_end = [&](GcEnd end, GcByeReason, const std::string &) { how = static_cast<int>(end); };
+	client.Start(cb);
+	client.SimulateDrop(20000);
+	// The game computer waits its grace time, then ends it; the app gives up after its own
+	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 4000));
+	{
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		CHECK(rig.ended.size() == 1 && rig.ended[0].find("did not come back") != std::string::npos);
+	}
+	CHECK(WaitFor([&]() { return how.load() >= 0; }, 4000));
+	CHECK(how.load() == static_cast<int>(GcEnd::Timeout) && tries.load() == 1);
+	client.Stop();
+}
+
+TEST(gc_new_app_and_old_game_computer_and_the_other_way_round)
+{
+	{
+		// A game computer before 0.9.10: no features, so the app neither comes back nor sends the
+		// rate, and a drop ends the session as before
+		GcRig rig;
+		rig.config.features = 0;
+		rig.config.app_timeout_ms = 500;
+		rig.Restart();
+		const GameComputerId app = RandomGameComputerId();
+		GcPairOutcome paired = rig.Pair(app);
+		GameComputerClientConfig c;
+		c.address = rig.Where();
+		c.app_id = app;
+		c.pair_key = paired.key;
+		c.hello.features = kGcLinkFeatures;
+		c.timeout_ms = 600;
+		c.reconnect_after_ms = 200;
+		c.rate.adaptive = true;
+		c.rate.max_kbps = 30000;
+		c.rate.start_kbps = 10000;
+		GameComputerClient client(c);
+		std::string error;
+		CHECK(client.Connect(&error));
+		CHECK(client.SharedFeatures() == 0);
+		std::atomic<int> how{-1};
+		std::atomic<int> tries{0};
+		GameComputerClientCallbacks cb;
+		cb.on_reconnecting = [&](bool) { tries++; };
+		cb.on_end = [&](GcEnd end, GcByeReason, const std::string &) { how = static_cast<int>(end); };
+		client.Start(cb);
+		auto key = GcTestFrame(true, 1, 9000);
+		for(int i = 0; i < 20; i++)
+		{
+			rig.server->PushVideo(key.data(), key.size());
+			SleepMs(50);
+		}
+		CHECK(!client.LinkStats().have_gc);
+		{
+			std::lock_guard<std::mutex> lock(rig.mutex);
+			CHECK(rig.rates.empty());
+		}
+		CHECK(rig.server->GetStats().parity_packets == 0 && rig.server->GetStats().stats_packets == 0);
+		client.SimulateDrop(5000);
+		CHECK(WaitFor([&]() { return how.load() >= 0; }, 3000));
+		CHECK(how.load() == static_cast<int>(GcEnd::Timeout) && tries.load() == 0);
+		CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 3000));
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		CHECK(rig.ended.size() == 1 && rig.ended[0].find("went quiet") != std::string::npos);
+		CHECK(rig.server->GetStats().suspended == 0);
+	}
+	{
+		// An app before 0.9.10 (no features in its Hello) on a 0.9.10 game computer: it says what it
+		// can do, but sends neither stats nor parity, and does not wait for the app to come back
+		GcRig rig;
+		rig.config.app_timeout_ms = 500;
+		rig.Restart();
+		const GameComputerId app = RandomGameComputerId();
+		GcPairOutcome paired = rig.Pair(app);
+		GameComputerClientConfig c;
+		c.address = rig.Where();
+		c.app_id = app;
+		c.pair_key = paired.key;
+		GameComputerClient client(c);
+		std::string error;
+		CHECK(client.Connect(&error));
+		CHECK((client.Welcome().status.features & kGcLinkFeatures) == kGcLinkFeatures);
+		CHECK(client.SharedFeatures() == 0);
+		client.Start(GameComputerClientCallbacks());
+		rig.server->SetEncoderStats(20000, 3000);
+		auto key = GcTestFrame(true, 1, 9000);
+		for(int i = 0; i < 30; i++)
+		{
+			rig.server->PushVideo(key.data(), key.size());
+			SleepMs(50);
+		}
+		CHECK(rig.server->GetStats().stats_packets == 0 && rig.server->GetStats().parity_packets == 0);
+		CHECK(!client.LinkStats().have_gc);
+		client.SimulateDrop(5000);
+		CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 3000));
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		CHECK(rig.ended.size() == 1 && rig.ended[0].find("went quiet") != std::string::npos);
+		CHECK(rig.server->GetStats().suspended == 0);
+		client.Stop();
+	}
+}
+
+TEST(gc_session_parity_rebuilds_lost_fragments_and_its_stats_arrive)
+{
+	// A tenth of what the game computer sends is lost: the app says so, and the game computer sends
+	// parity with each picture, which makes lost fragments again without asking
+	GcRig rig(0.1);
+	const GameComputerId app = RandomGameComputerId();
+	GcPairOutcome paired = rig.Pair(app);
+	CHECK(paired.result == GcPairResult::Paired);
+	GameComputerClientConfig c;
+	c.address = rig.Where();
+	c.app_id = app;
+	c.pair_key = paired.key;
+	c.hello.features = kGcLinkFeatures;
+	c.hello.kbps = 12000;
+	c.rate.max_kbps = 12000;
+	GameComputerClient client(c);
+	std::string error;
+	CHECK(client.Connect(&error));
+	std::mutex m;
+	std::vector<AssembledFrame> frames;
+	GameComputerClientCallbacks cb;
+	cb.on_video = [&](const AssembledFrame &f) {
+		std::lock_guard<std::mutex> lock(m);
+		frames.push_back(f);
+	};
+	client.Start(cb);
+	rig.server->SetEncoderStats(12000, 4200);
+	std::vector<std::vector<uint8_t>> sent;
+	auto push = [&](int count) {
+		for(int i = 0; i < count; i++)
+		{
+			const size_t n = sent.size();
+			sent.push_back(GcTestFrame(n == 0, static_cast<uint8_t>(n), n == 0 ? 30000 : 6000 + 100 * (n % 7)));
+			rig.server->PushVideo(sent.back().data(), sent.back().size());
+			SleepMs(16);
+		}
+	};
+	// The app measures its loss and says it: parity from then on
+	push(60);
+	CHECK(WaitFor([&]() { return rig.server->GetStats().parity_group > 0; }, 4000));
+	push(120);
+	CHECK(rig.server->GetStats().parity_packets > 0);
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(m);
+		return frames.size() >= sent.size();
+	}, 5000));
+	{
+		std::lock_guard<std::mutex> lock(m);
+		bool same = frames.size() == sent.size();
+		for(size_t i = 0; same && i < frames.size(); i++)
+			same = frames[i].data == sent[i] && frames[i].frame_seq == i + 1;
+		CHECK(same);
+	}
+	CHECK(client.LinkStats().parity_recovered > 0);
+	// What its encoder and its sending see reaches the app, with the link's own numbers
+	CHECK(WaitFor([&]() {
+		const GcLinkStats s = client.LinkStats();
+		return s.have_gc && s.gc.parity_group > 0 && s.gc.frames >= 100;
+	}, 3000));
+	const GcLinkStats s = client.LinkStats();
+	CHECK(s.gc.target_kbps == 12000 && s.gc.encode_us == 4200 && s.gc.resent > 0);
+	CHECK(s.loss_permille > 30 && s.loss_permille < 250);
+	CHECK(s.target_kbps == 12000);
+	client.Stop();
+	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 2000));
+}
+
+TEST(gc_session_rate_moves_the_encoder_within_bounds)
+{
+	GcRig rig;
+	const GameComputerId app = RandomGameComputerId();
+	GcPairOutcome paired = rig.Pair(app);
+	GameComputerClientConfig c;
+	c.address = rig.Where();
+	c.app_id = app;
+	c.pair_key = paired.key;
+	c.hello.features = kGcLinkFeatures;
+	c.hello.kbps = 20000;
+	c.rate.adaptive = false;
+	c.rate.max_kbps = 20000;
+	c.rate.interval_ms = 100;
+	GameComputerClient client(c);
+	std::string error;
+	CHECK(client.Connect(&error));
+	client.Start(GameComputerClientCallbacks());
+	auto last_rate = [&]() {
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		return rig.rates.empty() ? 0u : rig.rates.back();
+	};
+	CHECK(WaitFor([&]() { return last_rate() == 20000; }, 2000));
+	// Guests through a relay that asks for less: the encoder follows at once
+	client.SetMaxKbps(6000);
+	CHECK(WaitFor([&]() { return last_rate() == 6000; }, 2000));
+	CHECK(rig.server->GetStats().rate_kbps == 6000);
+	// Never below the floor
+	client.SetMaxKbps(300);
+	CHECK(WaitFor([&]() { return last_rate() == kGcMinKbps; }, 2000));
+	// Alone again: the user's own rate
+	client.SetMaxKbps(0);
+	CHECK(WaitFor([&]() { return last_rate() == 20000; }, 2000));
+	SleepMs(400);
+	{
+		// The same rate again and again is taken once
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		CHECK(rig.rates.size() == 4);
+	}
+	client.Stop();
+	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 2000));
 }
 
 // ---------------------------------------------------------------- pictures: original and smaller

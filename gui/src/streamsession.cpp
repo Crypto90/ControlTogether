@@ -495,8 +495,9 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 		pc_portal = connect_info.pc_portal;
 		pc_portal_fd = connect_info.pc_portal_fd;
 		pc_portal_node = connect_info.pc_portal_node;
-		// A game computer's 0 is its own Auto: the limit is kept when it is asked (GcStart)
-		pc_video_kbps = RelayKbps(connect_info.pc_video_kbps);
+		// A game computer's own bit rate keeps the relay's limit only while friends are there (GcStart,
+		// GcGuestLimit); its 0 is its own Auto
+		pc_video_kbps = connect_info.gc_remote ? connect_info.pc_video_kbps : RelayKbps(connect_info.pc_video_kbps);
 		if(pc_video_kbps < connect_info.pc_video_kbps)
 			CHIAKI_LOGI(GetChiakiLog(), "Play Together: %d kbit/s instead of %d, the most the relay asks for each guest",
 				pc_video_kbps, connect_info.pc_video_kbps);
@@ -892,6 +893,12 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	packet_loss_timer->setInterval(200);
 	packet_loss_timer->start();
 	connect(packet_loss_timer, &QTimer::timeout, this, [this]() {
+		// A game computer: what its link says (bit rate, loss, round trip, frame rate)
+		if(gc_client)
+		{
+			GcUpdateLinkStats();
+			return;
+		}
 		if(!HasConsole())
 			return;
 		if(packet_loss_history.size() > 10)

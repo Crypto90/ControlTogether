@@ -168,6 +168,10 @@ class QmlSettings : public QObject
     Q_PROPERTY(QString automationToken READ automationToken NOTIFY automationChanged)
     /** A game on this computer: the picture's height (720, 1080, 1440, 2160). */
     Q_PROPERTY(int coplayPcHeight READ coplayPcHeight WRITE setCoplayPcHeight NOTIFY coplayChanged)
+    /** What a game computer sends (Settings, Stream quality): its picture's height, frame rate, bit rate (kbit/s, 0 Auto). */
+    Q_PROPERTY(int gameComputerHeight READ gameComputerHeight WRITE setGameComputerHeight NOTIFY gameComputerQualityChanged)
+    Q_PROPERTY(int gameComputerFps READ gameComputerFps WRITE setGameComputerFps NOTIFY gameComputerQualityChanged)
+    Q_PROPERTY(int gameComputerBitrate READ gameComputerBitrate WRITE setGameComputerBitrate NOTIFY gameComputerQualityChanged)
     /** This computer's picture: its bit rate in kbit/s (the Host page's Bit rate); 0 Auto. */
     Q_PROPERTY(int coplayPcBitrate READ coplayPcBitrate WRITE setCoplayPcBitrate NOTIFY coplayChanged)
     Q_PROPERTY(bool coplayPcKeyMouse READ coplayPcKeyMouse WRITE setCoplayPcKeyMouse NOTIFY coplayChanged)
@@ -845,6 +849,12 @@ public:
     Q_INVOKABLE void releasePurchases();
     int coplayPcHeight() const;
     void setCoplayPcHeight(int height);
+    int gameComputerHeight() const;
+    void setGameComputerHeight(int height);
+    int gameComputerFps() const;
+    void setGameComputerFps(int fps);
+    int gameComputerBitrate() const;
+    void setGameComputerBitrate(int kbps);
     int coplayPcBitrate() const;
     void setCoplayPcBitrate(int kbps);
     bool coplayPcKeyMouse() const;
@@ -1133,6 +1143,7 @@ signals:
     void hapticOverrideChanged();
     void audioVideoDisabledChanged();
     void showStreamStatsChanged();
+    void gameComputerQualityChanged();
     void streamerModeChanged();
     void introStateChanged();
     void introSoundChanged();

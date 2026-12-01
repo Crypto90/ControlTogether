@@ -1030,6 +1030,23 @@ DialogView {
                                 }
                             }
 
+                            // Its picture, frame rate and bit rate are a game computer's own (from 0.9.10)
+                            Label {
+                                readonly property var picture: dialog.gcChosen
+                                    ? Chiaki.gameComputerPicture(Chiaki.settings.gameComputerHeight, Chiaki.settings.gameComputerFps,
+                                                                 Chiaki.settings.gameComputerBitrate) : null
+                                Layout.fillWidth: true
+                                visible: dialog.gcChosen
+                                wrapMode: Text.WordWrap
+                                color: C.Theme.textDim
+                                font.pixelSize: 12
+                                text: !picture ? ""
+                                      : qsTr("%1p at %2 frames a second, %3 (Settings, Stream quality). While friends are there, at most %4 Mbit/s for each.")
+                                        .arg(picture.height).arg(picture.fps)
+                                        .arg(picture.auto ? qsTr("bit rate Auto") : qsTr("%1 Mbit/s").arg(picture.mbps))
+                                        .arg(picture.friendsMbps)
+                            }
+
                             // A console whose HDMI goes through a capture card: friends get the card's
                             // picture and sound, their controllers still reach the console
                             ColumnLayout {
