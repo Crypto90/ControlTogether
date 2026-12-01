@@ -83,7 +83,10 @@ export class KeyMouse {
       menu: (e) => {
         if (this.locked) e.preventDefault();
       },
-      blur: () => this.letGo(),
+      blur: () => {
+        this.letGo();
+        this.stage.style.cursor = '';
+      },
     };
   }
 
@@ -175,18 +178,22 @@ export class DesktopControl {
    * @param {(state: object) => void} onChange gets {buttons, moveX, moveY, wheelY, wheelX, keys, absolute, x, y}
    * @param {(e: KeyboardEvent) => boolean} isShortcut keys the page keeps (the stream menu's)
    * @param {() => boolean} paused the page has the keys now (a menu or a window of its own is open)
+   * @param {() => boolean} [pointerShown] the host's pointer is drawn into the picture (not in Steam's
+   *   Game Mode, where gamescope draws none): this page's own is then hidden over the picture
    */
-  constructor(stage, pictureRect, onChange, isShortcut, paused) {
+  constructor(stage, pictureRect, onChange, isShortcut, paused, pointerShown) {
     this.stage = stage;
     this.pictureRect = pictureRect;
     this.onChange = onChange;
     this.isShortcut = isShortcut;
     this.paused = paused || (() => false);
+    this.pointerShown = pointerShown || (() => true);
     this.on = false;
     this.state = { buttons: 0, moveX: 0, moveY: 0, wheelY: 0, wheelX: 0, keys: [], absolute: true, x: 32768, y: 32768 };
     const onPicture = (e) => !!e.target && (e.target.tagName === 'CANVAS' || e.target === this.stage) && this.stage.contains(e.target);
     this.handlers = {
       move: (e) => {
+        this.cursor(e.clientX, e.clientY);
         if (this.paused()) return;
         if (this.point(e.clientX, e.clientY)) this.emit();
       },
@@ -252,9 +259,23 @@ export class DesktopControl {
       window.removeEventListener('blur', h.blur);
       document.removeEventListener('fullscreenchange', h.fullscreen);
       this.stage.classList.remove('desktop');
+      this.stage.style.cursor = '';
       this.letGo();
     }
     this.lockKeys();
+  }
+
+  /**
+   * This page's pointer hidden where it is over the picture (the host's own is drawn in it), shown
+   * over the bars around it, over the menu, and where the host's is not drawn (Game Mode). As in the app.
+   */
+  cursor(clientX, clientY) {
+    const r = this.pictureRect();
+    const over = !!r && r.width > 0 && r.height > 0 && clientX >= r.left && clientX < r.left + r.width
+      && clientY >= r.top && clientY < r.top + r.height;
+    const hide = this.on && over && !this.paused() && this.pointerShown();
+    const want = hide ? 'none' : '';
+    if (this.stage.style.cursor !== want) this.stage.style.cursor = want;
   }
 
   /** In full screen, the keys the browser keeps otherwise, where it lets the page have them. */

@@ -5641,6 +5641,8 @@ renderer_backend_ready:
             session->BlockInput(0);
             // Remote desktop given or taken back, game mouse switched: caught or let go at once
             connect(session, &StreamSession::CoPlayChanged, this, &QmlMainWindow::updateMouseCatch, Qt::UniqueConnection);
+            // The game computer switched modes: its pointer in the picture now, or not (Game Mode)
+            connect(session, &StreamSession::GameComputerSwitchingChanged, this, &QmlMainWindow::desktopCursorNow, Qt::UniqueConnection);
         }
         updateMouseCatch();
         // Only drain at session end (teardown): prevents frame_mix use-after-free.
@@ -9134,7 +9136,7 @@ void QmlMainWindow::updateMouseCatch()
             macmouse::End();
 #endif
         if (wanted == MouseCatch::Desktop)
-            setCursor(Qt::ArrowCursor); // the host's pointer goes where this one is
+            setCursor(Qt::ArrowCursor); // the host's pointer goes where this one is (desktopCursor() below)
         else if (session && has_video && !grab_input && settings->GetHideCursor())
             setCursor(Qt::BlankCursor);
         else
@@ -9148,6 +9150,7 @@ void QmlMainWindow::updateMouseCatch()
         const QPoint at = mapFromGlobal(QCursor::pos());
         if (QRect(0, 0, width(), height()).contains(at))
             desktopPointer(at);
+        desktopCursor(at);
     }
     if (KeyMouse *key_mouse = backend ? backend->keyMouse() : nullptr) {
         // Let go while the mouse still aims: the window or a menu took it, and no button will be seen coming up
@@ -9308,14 +9311,22 @@ bool QmlMainWindow::desktopEvent(QEvent *event)
         return true;
     case QEvent::MouseMove:
         desktopPointer(static_cast<QMouseEvent*>(event)->position());
+        desktopCursor(static_cast<QMouseEvent*>(event)->position());
         return true;
     case QEvent::MouseButtonPress:
     case QEvent::MouseButtonRelease:
     case QEvent::MouseButtonDblClick:
         // Where it is first, then the click there
         desktopPointer(static_cast<QMouseEvent*>(event)->position());
+        desktopCursor(static_cast<QMouseEvent*>(event)->position());
         session->CoPlayKeyMouseEvent(event);
         return true;
+    case QEvent::Enter:
+        // Back from the title bar, a border or another window, where the system showed its own: set
+        // anew (Qt leaves a cursor of the same shape as it is)
+        unsetCursor();
+        desktopCursor(mapFromGlobal(QCursor::pos()));
+        return false;
     case QEvent::Wheel:
         session->CoPlayKeyMouseEvent(event);
         return true;
@@ -9337,6 +9348,35 @@ bool QmlMainWindow::desktopEvent(QEvent *event)
     default:
         return false;
     }
+}
+
+void QmlMainWindow::desktopCursorNow()
+{
+    desktopCursor(mapFromGlobal(QCursor::pos()));
+}
+
+void QmlMainWindow::desktopCursor(QPointF pos)
+{
+    if (mouse_catch != MouseCatch::Desktop || !session)
+        return;
+    QRectF picture;
+    {
+        QMutexLocker locker(&picture_rect_mutex);
+        picture = picture_rect;
+    }
+    const bool over_picture = width() > 0 && height() > 0 && picture.width() > 0.0 && picture.height() > 0.0
+        && picture.contains(QPointF(pos.x() / width(), pos.y() / height()));
+    const Qt::CursorShape wanted = over_picture && session->CoPlayDesktopPointerShown() ? Qt::BlankCursor : Qt::ArrowCursor;
+    // Set again whenever it is not what it should be: QML's items under the pointer set the window's
+    // cursor as well (a menu's, the dock's)
+    if (cursor().shape() != wanted)
+        setCursor(wanted);
+#if defined(Q_OS_WIN)
+    // Windows shows its own over the title bar, the borders and a screen's edge, and Qt sets this
+    // window's again only when it changes: hidden at every move over the picture, whatever came before
+    if (wanted == Qt::BlankCursor)
+        ::SetCursor(nullptr);
+#endif
 }
 
 void QmlMainWindow::desktopPointer(QPointF pos)

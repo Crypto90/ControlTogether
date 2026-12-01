@@ -24,6 +24,7 @@
 #include <coplay/web.h>
 #include <coplay/blob.h>
 #include <coplay/client.h>
+#include <coplay/gamecomputer.h>
 #include <coplay/host.h>
 #include <coplay/invite.h>
 #include <coplay/relay.h>
@@ -2215,6 +2216,13 @@ bool StreamSession::CoPlayDesktopCapturing() const
 {
 	// A guest on the host's computer, or the host on its own game computer
 	return GuestDesktopCapturing() || GcDesktopCapturing();
+}
+
+bool StreamSession::CoPlayDesktopPointerShown() const
+{
+	// Windows, macOS and the Linux desktops share the pointer in the picture (KDE's and GNOME's drawn
+	// in by the game computer from 1.0.0); gamescope draws none
+	return gc_mode != coplay::kGcModeGame;
 }
 
 namespace {

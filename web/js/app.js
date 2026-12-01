@@ -2621,7 +2621,9 @@ function toggleDesktop() {
     if (!desktop) {
       desktop = new DesktopControl(ui.stage, () => canvasPictureRect(ui.screen), (km) => {
         if (session) session.setKeyMouse(km);
-      }, (e) => e.code === 'KeyO' && (e.ctrlKey || e.metaKey), () => typing());
+      }, (e) => e.code === 'KeyO' && (e.ctrlKey || e.metaKey), () => typing(),
+      // gamescope (Steam's Game Mode) draws no pointer into the picture: ours stays seen there
+      () => !(lastState && lastState.stream && lastState.stream.gcMode === 1));
     }
     if (keyMouse && keyMouse.on) keyMouse.setOn(false);
     if (mouseAim && mouseAim.caught) setAim(false);

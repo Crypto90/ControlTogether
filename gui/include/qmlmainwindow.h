@@ -380,6 +380,14 @@ private:
     MouseCatch wantedMouseCatch() const;
     /** Catches the mouse or lets it go, as things are now. */
     void updateMouseCatch();
+    /**
+     * Remote desktop: this computer's pointer hidden where it is over the picture (the other computer's
+     * own is drawn in it), shown over the bars around it and wherever the other one is not drawn (Steam's
+     * Game Mode). Set again at every move: QML items under the pointer set the window's cursor too.
+     */
+    void desktopCursor(QPointF pos);
+    /** desktopCursor() where the pointer is now (the game computer switched modes). */
+    void desktopCursorNow();
     /** The caught mouse moved: in points on a Mac, in the screen's own pixels elsewhere. */
     void mouseCaughtMoved(double dx, double dy);
     /** Takes mouse and keys while the mouse is caught, while a key is chosen in the settings, and while they are tried there; true if the event was taken. */

@@ -1335,6 +1335,12 @@ class StreamSession : public QObject
 		void CoPlayDesktopKey(uint8_t hid, bool down);
 		/** This window's pointer, clicks and keys go to a computer over its picture now (QmlMainWindow::MouseCatch::Desktop). */
 		bool CoPlayDesktopCapturing() const;
+		/**
+		 * The other computer's pointer is drawn into the picture (remote desktop): this computer's own is
+		 * then hidden over it. Not in Steam's Game Mode, where gamescope draws none into what it shares
+		 * (a guest knows the mode only where the host lets guests switch it).
+		 */
+		bool CoPlayDesktopPointerShown() const;
 		/** Hosting: remote desktop can be given here (a game on this computer or a game computer, a private session). */
 		bool GetCoPlayDesktopPossible() const;
 		/** Hosting: who may control this computer now, by name. */

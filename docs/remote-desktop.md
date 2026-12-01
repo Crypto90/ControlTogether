@@ -91,8 +91,14 @@ menu.*
   (`gcdesktop-test`).
 - While it is on and the stream window is in front, your pointer over the picture, clicks, double
   clicks, dragging, the wheel and every key go to the game computer, the system's own shortcuts
-  included where this computer lets the app take them (as for a friend, above). The pointer stays
-  yours and visible. **Ctrl+O** (**⌘O**) still opens the stream menu, which lets go of every key and
+  included where this computer lets the app take them (as for a friend, above). Over the picture
+  your own pointer is hidden (from 1.0.0): the other computer's is drawn in the picture, also on a
+  Linux desktop, where KDE and GNOME send it beside the picture and the game computer draws it in.
+  It shows again over the bars around the picture, outside the window, when the window goes to the
+  background or the menu opens, and when you switch it off; and in Steam's Game Mode, where
+  gamescope draws no pointer into the picture. The app sets it again at every move (QML's items
+  and Windows' title bar and borders show their own). A friend's app and page do the same (a friend
+  knows Game Mode only where the host lets friends switch modes). **Ctrl+O** (**⌘O**) still opens the stream menu, which lets go of every key and
   button there; another window in front does the same.
 - With or without friends in the session, played alone (**Play**) or hosted, on the same network or
   over the internet, in Game Mode and on the desktop of SteamOS, and with Windows, Linux and macOS
