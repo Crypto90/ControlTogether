@@ -70,6 +70,7 @@ struct GameComputerClient::Private
 	uint32_t desktop_seq = 0; // with mutex
 	/** Remote desktop's last state sent (its wheel totals); with mutex. */
 	KeyMouseState desktop_sent;
+	uint32_t mic_seq = 0; // with mutex
 	bool pads_dirty = false; // with mutex
 	bool keyframe_wanted = false; // with mutex
 	std::atomic<uint32_t> rtt_ms{0};
@@ -533,6 +534,25 @@ void GameComputerClient::Private::HandleLaunch(ByteReader &r)
 		callbacks.on_games(games, ok ? std::string() : text);
 }
 
+bool GameComputerClient::TakesMic() const
+{
+	return (d->config.hello.features & kGcFeatureMic) && (d->features.load() & kGcFeatureMic);
+}
+
+void GameComputerClient::SendMic(const uint8_t *data, size_t size)
+{
+	if(!d->running || !data || size == 0 || size > kMaxPayload - 8 || !TakesMic())
+		return;
+	std::vector<uint8_t> payload;
+	ByteWriter w(payload);
+	{
+		std::lock_guard<std::mutex> lock(d->mutex);
+		w.U32(++d->mic_seq);
+	}
+	w.Bytes(data, size);
+	d->Send(GcPacket::Mic, payload);
+}
+
 uint32_t GameComputerClient::RttMs() const
 {
 	return d->rtt_ms;
@@ -938,6 +958,13 @@ void GameComputerClient::Private::Run()
 			case GcPacket::Launch:
 			{
 				HandleLaunch(r);
+				break;
+			}
+			case GcPacket::HdrMeta:
+			{
+				GcHdrMeta m;
+				if(ReadGcHdrMeta(r, m) && callbacks.on_hdr_meta)
+					callbacks.on_hdr_meta(m);
 				break;
 			}
 			case GcPacket::Pong:

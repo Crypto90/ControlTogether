@@ -127,7 +127,7 @@ C.SettingsPage {
 
                 C.SettingsRow {
                     title: qsTr("Console microphone on at the start")
-                    subtitle: qsTr("The microphone the console hears, not the voice chat.")
+                    subtitle: qsTr("The microphone the console or a game computer hears, not the voice chat.")
                     keywords: qsTr("mic unmuted muted start")
                     textMinimum: 180
                     switchItem: startMic

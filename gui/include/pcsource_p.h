@@ -48,6 +48,15 @@ struct PcSoundInfo
 	std::string what;
 };
 
+/** Where a virtual microphone's sound goes (PcVirtualMic): 16-bit samples, one channel, 48 kHz. */
+class PcMicSink
+{
+	public:
+		virtual ~PcMicSink() = default;
+		/** From any thread; silence where none come. */
+		virtual void Push(const int16_t *samples, size_t count) = 0;
+};
+
 namespace PcSource {
 
 /** Whether a program is a game, by where it is installed (the GamerNova client's rules). */
@@ -96,6 +105,8 @@ std::unique_ptr<PcSoundSource> OpenSound(const PcCapture::Config &config, PcSamp
 QList<PcSource::Target> SoundPrograms();
 /** Why a program's sound cannot be shared here (no PipeWire), or empty. */
 QString SoundUnsupported();
+/** A PipeWire source ("Audio/Source") that plays what is pushed into it, while it lives. */
+std::unique_ptr<PcMicSink> OpenMic(std::string *error);
 } // namespace PcLinux
 #endif
 
@@ -106,8 +117,15 @@ QString Permission();
 void AskPermission();
 QList<PcSource::Target> Targets();
 PcSource::Game DetectGame(const PcSource::Target &target);
-/** A window or a screen through ScreenCaptureKit, scaled by the system, in NV12. */
+/**
+ * A window or a screen through ScreenCaptureKit, scaled by the system, in NV12; in P010 (HDR10:
+ * BT.2020 with PQ) where CanCaptureHdr().
+ */
 std::unique_ptr<PcFrameSource> OpenVideo(const PcCapture::Config &config, AVPixelFormat format, std::string *error);
+/** ScreenCaptureKit captures in HDR: macOS 15 on Apple silicon. */
+bool CanCaptureHdr();
+/** Whether the target's screen shows HDR (an EDR screen), and how bright it gets. */
+bool HdrScreen(const PcSource::Target &target, double *peak_nits);
 /** The program's own sound (a window), or everything but this app's (a screen). */
 std::unique_ptr<PcSoundSource> OpenSound(const PcCapture::Config &config, PcSamples samples, PcSoundInfo *info, std::string *error);
 } // namespace PcMac

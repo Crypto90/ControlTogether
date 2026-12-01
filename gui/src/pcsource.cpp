@@ -928,6 +928,11 @@ class TestSource : public FrameSource
 			const int bx = phase < range ? phase : 2 * range - phase;
 			const int by = height / 2 - block / 2;
 			const bool planar = format == AV_PIX_FMT_YUV420P;
+			if(format == AV_PIX_FMT_P010LE)
+			{
+				DrawHdr(f, bars, shift, block, bx, by);
+				return;
+			}
 			for(int y = 0; y < height; y++)
 			{
 				uint8_t *row = f->data[0] + y * f->linesize[0];
@@ -973,6 +978,44 @@ class TestSource : public FrameSource
 						u[x * 2] = cb;
 						u[x * 2 + 1] = cr;
 					}
+				}
+			}
+		}
+
+		/**
+		 * The same picture in 10 bits (P010: in the upper bits of 16), as from an HDR screen, in video
+		 * range: the bars up to the light of SDR's white in HDR (PQ code 573 of 64 to 940, 203 cd/m²),
+		 * the block at 1000 cd/m² (723), which only HDR shows brighter than the bars.
+		 */
+		void DrawHdr(AVFrame *f, const uint8_t bars[8][3], int shift, int block, int bx, int by)
+		{
+			auto pq = [](int luma8) { return static_cast<uint16_t>((64 + (luma8 - 16) * (573 - 64) / 219) << 6); };
+			for(int y = 0; y < height; y++)
+			{
+				auto row = reinterpret_cast<uint16_t *>(f->data[0] + y * f->linesize[0]);
+				for(int x = 0; x < width; x++)
+				{
+					const int bar = ((x + shift) % width) * 8 / width;
+					uint16_t luma = pq(bars[bar][0]);
+					if(x >= bx && x < bx + block && y >= by && y < by + block)
+						luma = static_cast<uint16_t>(723 << 6);
+					if(y >= height - height / 12)
+						luma = ((count >> (15 - x * 16 / width)) & 1) ? pq(235) : pq(16);
+					row[x] = luma;
+				}
+			}
+			for(int y = 0; y < height / 2; y++)
+			{
+				auto uv = reinterpret_cast<uint16_t *>(f->data[1] + y * f->linesize[1]);
+				for(int x = 0; x < width / 2; x++)
+				{
+					const int bar = ((x * 2 + shift) % width) * 8 / width;
+					int cb = bars[bar][1], cr = bars[bar][2];
+					const int px = x * 2, py = y * 2;
+					if((px >= bx && px < bx + block && py >= by && py < by + block) || py >= height - height / 12)
+						cb = cr = 128;
+					uv[x * 2] = static_cast<uint16_t>((cb * 4) << 6);
+					uv[x * 2 + 1] = static_cast<uint16_t>((cr * 4) << 6);
 				}
 			}
 		}
@@ -1122,6 +1165,71 @@ const EncoderChoice kEncoders[] = {
 	{ "libopenh264", false, AV_PIX_FMT_YUV420P, "rc_mode=bitrate:allow_skip_frames=0" },
 };
 
+// HEVC and AV1, for a game computer whose app decodes them: only on the graphics card (in
+// software they cannot keep up with a game). The same options as H.264's, for little delay.
+const EncoderChoice kHevcEncoders[] = {
+#if defined(_WIN32)
+	{ "hevc_nvenc", true, AV_PIX_FMT_NV12, "preset=p1:tune=ull:rc=cbr:zerolatency=1:delay=0:forced-idr=1" },
+	{ "hevc_amf", true, AV_PIX_FMT_NV12, "usage=ultralowlatency:rc=cbr:quality=speed:forced_idr=1:header_insertion_mode=idr" },
+	{ "hevc_nvenc", false, AV_PIX_FMT_NV12, "preset=p1:tune=ull:rc=cbr:zerolatency=1:delay=0:forced-idr=1" },
+	{ "hevc_amf", false, AV_PIX_FMT_NV12, "usage=ultralowlatency:rc=cbr:quality=speed:forced_idr=1:header_insertion_mode=idr" },
+	{ "hevc_mf", false, AV_PIX_FMT_NV12, "hw_encoding=1:rate_control=cbr:scenario=display_remoting" },
+#elif defined(__APPLE__)
+	{ "hevc_videotoolbox", false, AV_PIX_FMT_NV12, "realtime=1:prio_speed=1" },
+#else
+	{ "hevc_nvenc", false, AV_PIX_FMT_NV12, "preset=p1:tune=ull:rc=cbr:zerolatency=1:delay=0:forced-idr=1" },
+	{ "hevc_vaapi", false, AV_PIX_FMT_NV12, "rc_mode=CBR:async_depth=1", AV_HWDEVICE_TYPE_VAAPI },
+#endif
+};
+
+const EncoderChoice kAv1Encoders[] = {
+#if defined(_WIN32)
+	{ "av1_nvenc", true, AV_PIX_FMT_NV12, "preset=p1:tune=ull:rc=cbr:zerolatency=1:delay=0:forced-idr=1" },
+	{ "av1_amf", true, AV_PIX_FMT_NV12, "usage=ultralowlatency:rc=cbr:quality=speed:forced_idr=1:header_insertion_mode=keyframe" },
+	{ "av1_nvenc", false, AV_PIX_FMT_NV12, "preset=p1:tune=ull:rc=cbr:zerolatency=1:delay=0:forced-idr=1" },
+	{ "av1_amf", false, AV_PIX_FMT_NV12, "usage=ultralowlatency:rc=cbr:quality=speed:forced_idr=1:header_insertion_mode=keyframe" },
+	{ "av1_mf", false, AV_PIX_FMT_NV12, "hw_encoding=1:rate_control=cbr:scenario=display_remoting" },
+#elif defined(__APPLE__)
+	// A Mac's graphics card decodes AV1 (from the M3 on), but encodes none
+#else
+	{ "av1_nvenc", false, AV_PIX_FMT_NV12, "preset=p1:tune=ull:rc=cbr:zerolatency=1:delay=0:forced-idr=1" },
+	{ "av1_vaapi", false, AV_PIX_FMT_NV12, "rc_mode=CBR:async_depth=1", AV_HWDEVICE_TYPE_VAAPI },
+#endif
+	{ nullptr, false, AV_PIX_FMT_NONE, "" },
+};
+
+/**
+ * The encoders for a codec, hardware first; 10 bits for HDR (P010: the same encoders, in Main10
+ * or AV1's 10 bits).
+ */
+static std::vector<EncoderChoice> EncodersFor(PcCapture::Config::Codec codec, bool ten_bits)
+{
+	std::vector<EncoderChoice> list;
+	auto add = [&](const EncoderChoice *first, size_t count) {
+		for(size_t i = 0; i < count; i++)
+		{
+			if(!first[i].name)
+				continue;
+			EncoderChoice c = first[i];
+			if(ten_bits)
+				c.input = AV_PIX_FMT_P010LE;
+			list.push_back(c);
+		}
+	};
+	if(codec == PcCapture::Config::Codec::Hevc)
+		add(kHevcEncoders, sizeof(kHevcEncoders) / sizeof(kHevcEncoders[0]));
+	else if(codec == PcCapture::Config::Codec::Av1)
+		add(kAv1Encoders, sizeof(kAv1Encoders) / sizeof(kAv1Encoders[0]));
+	else if(!ten_bits)
+		add(kEncoders, sizeof(kEncoders) / sizeof(kEncoders[0]));
+	return list;
+}
+
+static const char *CodecName(PcCapture::Config::Codec codec)
+{
+	return codec == PcCapture::Config::Codec::Hevc ? "HEVC" : codec == PcCapture::Config::Codec::Av1 ? "AV1" : "H.264";
+}
+
 /** Whether an encoder of the table works in software (the system's or FFmpeg's own). */
 static bool InSoftware(const EncoderChoice &c)
 {
@@ -1143,6 +1251,8 @@ static bool HardwareEncoderOpens(const EncoderChoice &c)
 	ctx->bit_rate = 2000000;
 	ctx->max_b_frames = 0;
 	ctx->pix_fmt = c.input;
+	if(c.input == AV_PIX_FMT_P010LE && strncmp(c.name, "hevc_", 5) == 0)
+		ctx->profile = AV_PROFILE_HEVC_MAIN_10;
 	AVBufferRef *frames = nullptr;
 	if(c.upload != AV_HWDEVICE_TYPE_NONE)
 	{
@@ -1206,14 +1316,51 @@ static std::vector<std::pair<size_t, size_t>> NalUnits(const uint8_t *data, size
 	return units;
 }
 
-/** SPS and PPS out of an encoder's extradata, which may be Annex B or avcC. */
-static std::vector<uint8_t> ParameterSetsFrom(const uint8_t *data, size_t size)
+/** Whether a NAL unit is a parameter set: H.264's SPS and PPS, H.265's VPS, SPS and PPS. */
+static bool IsParameterSet(uint8_t nal, bool hevc)
+{
+	if(hevc)
+	{
+		const unsigned type = (nal >> 1) & 0x3f;
+		return type >= 32 && type <= 34;
+	}
+	const unsigned type = nal & 0x1f;
+	return type == 7 || type == 8;
+}
+
+/** SPS and PPS out of an encoder's extradata, which may be Annex B, avcC or (H.265) hvcC. */
+static std::vector<uint8_t> ParameterSetsFrom(const uint8_t *data, size_t size, bool hevc = false)
 {
 	static const uint8_t start[] = { 0, 0, 0, 1 };
 	std::vector<uint8_t> out;
 	if(!data || size < 4)
 		return out;
-	if(data[0] == 1 && size >= 7)
+	if(hevc && data[0] == 1 && size >= 23)
+	{
+		// hvcC: 22 bytes of what the stream is, then arrays of NAL units by type, 16-bit lengths
+		size_t p = 22;
+		const unsigned arrays = data[p++];
+		for(unsigned a = 0; a < arrays && p + 3 <= size; a++)
+		{
+			const unsigned count = (static_cast<unsigned>(data[p + 1]) << 8) | data[p + 2];
+			p += 3;
+			for(unsigned n = 0; n < count && p + 2 <= size; n++)
+			{
+				const size_t length = (static_cast<size_t>(data[p]) << 8) | data[p + 1];
+				p += 2;
+				if(p + length > size)
+					return std::vector<uint8_t>();
+				if(length > 0 && IsParameterSet(data[p], true))
+				{
+					out.insert(out.end(), start, start + 4);
+					out.insert(out.end(), data + p, data + p + length);
+				}
+				p += length;
+			}
+		}
+		return out;
+	}
+	if(!hevc && data[0] == 1 && size >= 7)
 	{
 		// avcC: version, profile, compat, level, length size, then SPS and PPS with 16-bit lengths
 		size_t p = 5;
@@ -1235,14 +1382,61 @@ static std::vector<uint8_t> ParameterSetsFrom(const uint8_t *data, size_t size)
 	}
 	for(const auto &unit : NalUnits(data, size))
 	{
-		const unsigned type = data[unit.first] & 0x1f;
-		if(type == 7 || type == 8)
+		if(unit.second > 0 && IsParameterSet(data[unit.first], hevc))
 		{
 			out.insert(out.end(), start, start + 4);
 			out.insert(out.end(), data + unit.first, data + unit.first + unit.second);
 		}
 	}
 	return out;
+}
+
+/**
+ * AV1's sequence header OBU in a packet (OBUs with their sizes), or in an encoder's extradata
+ * (av1C: four bytes, then the sequence header); empty if there is none.
+ */
+static std::vector<uint8_t> Av1SequenceHeader(const uint8_t *data, size_t size)
+{
+	if(!data || size < 2)
+		return std::vector<uint8_t>();
+	size_t p = 0;
+	if(data[0] == 0x81 && size > 4)
+		p = 4; // av1C's marker and version
+	while(p < size)
+	{
+		const uint8_t header = data[p];
+		if(header & 0x80)
+			break;
+		const unsigned type = (header >> 3) & 0x0f;
+		size_t at = p + 1 + ((header >> 2) & 1);
+		size_t obu_size = 0;
+		if(header & 0x02)
+		{
+			unsigned shift = 0;
+			bool done = false;
+			while(at < size && shift < 56)
+			{
+				const uint8_t b = data[at++];
+				obu_size |= static_cast<size_t>(b & 0x7f) << shift;
+				shift += 7;
+				if(!(b & 0x80))
+				{
+					done = true;
+					break;
+				}
+			}
+			if(!done)
+				break;
+		}
+		else
+			obu_size = at <= size ? size - at : 0;
+		if(at > size || obu_size > size - at)
+			break;
+		if(type == 1) // OBU_SEQUENCE_HEADER, whole (with its size), as it goes in front of a key frame
+			return std::vector<uint8_t>(data + p, data + at + obu_size);
+		p = at + obu_size;
+	}
+	return std::vector<uint8_t>();
 }
 
 } // namespace
@@ -1518,8 +1712,14 @@ struct PcCapture::Private
 	AVCodecContext *encoder = nullptr;
 	/** The pictures go to the card before the encoder (EncoderChoice::upload). */
 	bool upload = false;
-	const EncoderChoice *choice = nullptr;
+	/** The encoder that opened (a copy: the lists of HEVC and AV1 are made for each start). */
+	EncoderChoice choice{};
+	/** The codec and HDR in use, once opened. */
+	Config::Codec codec_in_use = Config::Codec::H264;
+	bool hdr_in_use = false;
 	std::vector<uint8_t> parameter_sets;
+	/** AV1: the sequence header, put in front of a key frame that comes without it. */
+	std::vector<uint8_t> av1_sequence_header;
 
 	std::thread capture_thread;
 	std::thread encode_thread;
@@ -1565,7 +1765,7 @@ struct PcCapture::Private
 	/** Whether the encoder in use takes another bit rate as it goes, without starting anew (FFmpeg's libx264). */
 	bool RetargetsInPlace() const
 	{
-		return choice && strcmp(choice->name, "libx264") == 0;
+		return choice.name && strcmp(choice.name, "libx264") == 0;
 	}
 
 	/**
@@ -1577,7 +1777,7 @@ struct PcCapture::Private
 	{
 		const int wanted = wanted_kbps.load();
 		const int now_kbps = config.video_kbps;
-		if(wanted <= 0 || wanted == now_kbps || !encoder || !choice)
+		if(wanted <= 0 || wanted == now_kbps || !encoder || !choice.name)
 			return;
 		const auto now = std::chrono::steady_clock::now();
 		const auto since = now - last_retarget;
@@ -1615,13 +1815,15 @@ struct PcCapture::Private
 		const int before = config.video_kbps;
 		config.video_kbps = wanted;
 		std::string why;
-		if(!OpenEncoder(*choice, &why))
+		// The same encoder, codec and HDR as before (OpenEncoder() keeps a copy of what opened)
+		const EncoderChoice again = choice;
+		if(!OpenEncoder(again, &why))
 		{
 			Log("the encoder did not start again at " + std::to_string(wanted) + " kbit/s (" + why + "): back to "
 				+ std::to_string(before));
 			config.video_kbps = before;
 			wanted_kbps = before;
-			if(!OpenEncoder(*choice, &why))
+			if(!OpenEncoder(again, &why))
 			{
 				Fail("the encoder did not start again: " + why);
 				return;
@@ -1665,6 +1867,13 @@ struct PcCapture::Private
 				*error = "the test picture is made in memory";
 				return false;
 			}
+			// PSRPT_PC_TEST_HDR: the test picture as if the screen were in HDR (10 bits, its white block
+			// very bright), for trying HDR10 out without such a screen
+			if(input == AV_PIX_FMT_P010LE && !std::getenv("PSRPT_PC_TEST_HDR"))
+			{
+				*error = "the test picture is SDR (PSRPT_PC_TEST_HDR=1 makes it HDR)";
+				return false;
+			}
 			// PSRPT_PC_TEST_FPS: the test picture changes this often, also faster than the frame rate, as
 			// a fast screen or a frame generation tool does where Windows doesn't limit the capture (issue #4)
 			const char *test_fps = std::getenv("PSRPT_PC_TEST_FPS");
@@ -1679,6 +1888,11 @@ struct PcCapture::Private
 				*error = "a capture device gives pictures in memory";
 				return false;
 			}
+			if(input == AV_PIX_FMT_P010LE)
+			{
+				*error = "a capture device's picture is SDR";
+				return false;
+			}
 			std::string what;
 			source = PcDevice::OpenVideo(config, input, error, &what);
 			if(source && !what.empty())
@@ -1688,7 +1902,9 @@ struct PcCapture::Private
 #if PSRPT_PC_CAPTURE_FILTERS
 		if(input != AV_PIX_FMT_NV12)
 		{
-			*error = "the capture gives NV12";
+			// HDR: Windows gives an HDR screen as scRGB (16-bit float, linear); turning that into
+			// BT.2020 with PQ on the card is not built yet (docs/game-computer.md)
+			*error = input == AV_PIX_FMT_P010LE ? "HDR is not captured on Windows yet" : "the capture gives NV12";
 			return false;
 		}
 #if defined(_WIN32)
@@ -1707,6 +1923,12 @@ struct PcCapture::Private
 			return false;
 		}
 #if defined(__linux__)
+		if(input == AV_PIX_FMT_P010LE)
+		{
+			// Neither gamescope's picture nor the desktop's screen sharing says that it is HDR
+			*error = "the system's screen sharing gives no HDR";
+			return false;
+		}
 		source = PcLinux::OpenVideo(config, input, error);
 #else
 		source = PcMac::OpenVideo(config, input, error);
@@ -1745,11 +1967,18 @@ struct PcCapture::Private
 		ctx->rc_max_rate = ctx->bit_rate;
 		// A quarter of a second: little delay, room enough for a key frame
 		ctx->rc_buffer_size = static_cast<int>(ctx->bit_rate / 4);
-		ctx->profile = strcmp(c.name, "libopenh264") == 0 ? AV_PROFILE_H264_CONSTRAINED_BASELINE : AV_PROFILE_H264_HIGH;
+		const bool ten_bits = c.input == AV_PIX_FMT_P010LE;
+		if(strncmp(c.name, "hevc_", 5) == 0)
+			ctx->profile = ten_bits ? AV_PROFILE_HEVC_MAIN_10 : AV_PROFILE_HEVC_MAIN;
+		else if(strncmp(c.name, "av1_", 4) == 0)
+			ctx->profile = AV_PROFILE_AV1_MAIN; // 8 and 10 bits
+		else
+			ctx->profile = strcmp(c.name, "libopenh264") == 0 ? AV_PROFILE_H264_CONSTRAINED_BASELINE : AV_PROFILE_H264_HIGH;
 		ctx->color_range = AVCOL_RANGE_MPEG;
-		ctx->colorspace = AVCOL_SPC_BT709;
-		ctx->color_primaries = AVCOL_PRI_BT709;
-		ctx->color_trc = AVCOL_TRC_BT709;
+		// HDR10: BT.2020 with PQ, as the capture gives it; the decoder and the app's renderer go by these
+		ctx->colorspace = ten_bits ? AVCOL_SPC_BT2020_NCL : AVCOL_SPC_BT709;
+		ctx->color_primaries = ten_bits ? AVCOL_PRI_BT2020 : AVCOL_PRI_BT709;
+		ctx->color_trc = ten_bits ? AVCOL_TRC_SMPTE2084 : AVCOL_TRC_BT709;
 		ctx->flags |= AV_CODEC_FLAG_LOW_DELAY;
 		ctx->pix_fmt = c.input;
 		if(c.upload != AV_HWDEVICE_TYPE_NONE)
@@ -1803,18 +2032,57 @@ struct PcCapture::Private
 			return false;
 		}
 		encoder = ctx;
-		choice = &c;
+		choice = c;
 		upload = c.upload != AV_HWDEVICE_TYPE_NONE;
-		parameter_sets = ParameterSetsFrom(ctx->extradata, static_cast<size_t>(ctx->extradata_size));
+		const bool av1 = strncmp(c.name, "av1_", 4) == 0;
+		parameter_sets = av1 ? std::vector<uint8_t>()
+			: ParameterSetsFrom(ctx->extradata, static_cast<size_t>(ctx->extradata_size), strncmp(c.name, "hevc_", 5) == 0);
+		av1_sequence_header = av1 ? Av1SequenceHeader(ctx->extradata, static_cast<size_t>(ctx->extradata_size)) : std::vector<uint8_t>();
 		return true;
 	}
 
-	/** Capture and encoder that work together: the card's frames straight to the encoder where it can. */
+	/**
+	 * Capture and encoder that work together: the card's frames straight to the encoder where it
+	 * can. The codec asked for in HDR, else in SDR, else (h264_fallback) H.264.
+	 */
 	bool Open(std::string *error)
+	{
+		std::string tried;
+		struct Way
+		{
+			Config::Codec codec;
+			bool hdr;
+		};
+		std::vector<Way> ways;
+		if(config.codec != Config::Codec::H264 && config.hdr)
+			ways.push_back({ config.codec, true });
+		if(config.codec != Config::Codec::H264)
+			ways.push_back({ config.codec, false });
+		if(config.codec == Config::Codec::H264 || config.h264_fallback)
+			ways.push_back({ Config::Codec::H264, false });
+		for(const Way &way : ways)
+		{
+			std::string why;
+			if(OpenWith(way.codec, way.hdr, &why))
+			{
+				codec_in_use = way.codec;
+				hdr_in_use = way.hdr;
+				if(!tried.empty())
+					Log(tried);
+				return true;
+			}
+			tried += std::string(tried.empty() ? "" : "; ") + CodecName(way.codec) + (way.hdr ? " in HDR" : "") + ": " + why;
+		}
+		*error = tried;
+		return false;
+	}
+
+	bool OpenWith(Config::Codec codec, bool hdr, std::string *error)
 	{
 		const char *forced = getenv("PSRPT_PC_ENCODER");
 		std::string tried;
-		for(const EncoderChoice &c : kEncoders)
+		const std::vector<EncoderChoice> list = EncodersFor(codec, hdr);
+		for(const EncoderChoice &c : list)
 		{
 			if(forced && *forced && strcmp(forced, c.name) != 0)
 				continue;
@@ -1843,7 +2111,10 @@ struct PcCapture::Private
 			tried += std::string(tried.empty() ? "" : ", ") + c.name + (c.on_card ? " from the graphics card" : "") + " (" + why + ")";
 		}
 		source.reset();
-		*error = tried.empty() ? "no H.264 encoder in this build" : "no encoder could be opened: " + tried;
+		last_on_card = false;
+		last_input = AV_PIX_FMT_NONE;
+		*error = tried.empty() ? std::string("no ") + CodecName(codec) + " encoder " + (codec == Config::Codec::H264 ? "in this build" : "on this graphics card")
+			: "no encoder could be opened: " + tried;
 		return false;
 	}
 	bool last_on_card = false;
@@ -2032,17 +2303,39 @@ struct PcCapture::Private
 			fwrite(data, 1, size, dump);
 			fflush(dump);
 		}
+		if(codec_in_use == Config::Codec::Av1)
+		{
+			// OBUs, no parameter sets: a key frame comes with the sequence header in front, which
+			// tells the app's decoder (and the game computer's sender) where decoding can start
+			std::vector<uint8_t> sequence_header = Av1SequenceHeader(data, size);
+			if(!sequence_header.empty())
+				av1_sequence_header = std::move(sequence_header);
+			else if((packet->flags & AV_PKT_FLAG_KEY) && !av1_sequence_header.empty())
+			{
+				std::vector<uint8_t> whole(av1_sequence_header);
+				whole.insert(whole.end(), data, data + size);
+				callbacks.on_video(whole.data(), whole.size());
+				return;
+			}
+			callbacks.on_video(data, size);
+			return;
+		}
+		const bool hevc = codec_in_use == Config::Codec::Hevc;
 		bool key = false, has_sps = false;
 		std::vector<uint8_t> sets;
 		static const uint8_t start[] = { 0, 0, 0, 1 };
 		for(const auto &unit : NalUnits(data, size))
 		{
-			const unsigned type = data[unit.first] & 0x1f;
-			if(type == 5)
+			if(unit.second == 0)
+				continue;
+			const uint8_t nal = data[unit.first];
+			const unsigned type = hevc ? (nal >> 1) & 0x3f : nal & 0x1f;
+			// H.264's IDR; H.265's random access pictures (BLA, IDR, CRA)
+			if(hevc ? (type >= 16 && type <= 21) : type == 5)
 				key = true;
-			else if(type == 7 || type == 8)
+			else if(IsParameterSet(nal, hevc))
 			{
-				has_sps = has_sps || type == 7;
+				has_sps = has_sps || type == (hevc ? 33u : 7u);
 				sets.insert(sets.end(), start, start + 4);
 				sets.insert(sets.end(), data + unit.first, data + unit.first + unit.second);
 			}
@@ -2151,7 +2444,8 @@ bool PcCapture::Start(std::string *error)
 		return true;
 	if(!d->Open(error))
 		return false;
-	d->Log("sharing \"" + d->config.target.title.toStdString() + "\" with " + d->encoder_name + " at "
+	d->Log("sharing \"" + d->config.target.title.toStdString() + "\" with " + d->encoder_name
+		+ (d->hdr_in_use ? " in HDR10" : "") + " at "
 		+ std::to_string(d->config.width) + "x" + std::to_string(d->config.height) + ", "
 		+ std::to_string(d->config.fps) + " fps, " + std::to_string(d->config.video_kbps) + " kbit/s");
 	if(const char *dump = getenv("PSRPT_PC_DUMP"))
@@ -2220,6 +2514,16 @@ PcCapture::Stats PcCapture::GetStats() const
 	return s;
 }
 
+PcCapture::Config::Codec PcCapture::CodecInUse() const
+{
+	return d->codec_in_use;
+}
+
+bool PcCapture::Hdr() const
+{
+	return d->hdr_in_use;
+}
+
 std::string PcCapture::SoundSource() const
 {
 	std::lock_guard<std::mutex> lock(d->info_mutex);
@@ -2275,6 +2579,150 @@ std::string PcSource::HardwareEncoder()
 		}
 	});
 	return found;
+}
+
+// ------------------------------------------------------------------ a microphone for the players
+
+struct PcVirtualMic::Private
+{
+	std::mutex mutex;
+	std::unique_ptr<PcMicSink> sink;
+	OpusDecoder *decoder = nullptr;
+	std::vector<int16_t> pcm;
+};
+
+QString PcVirtualMic::Unsupported()
+{
+#if defined(__linux__) && PSRPT_PC_PIPEWIRE
+	return PcLinux::SoundUnsupported().isEmpty() ? QString()
+		: QCoreApplication::translate("PcSource", "A microphone for the players needs PipeWire, which this system does not have.");
+#elif defined(_WIN32)
+	return QCoreApplication::translate("PcSource", "Windows has no microphone that a program can add without a driver installed for it.");
+#elif defined(__APPLE__)
+	return QCoreApplication::translate("PcSource", "macOS has no microphone that a program can add without a driver installed for it.");
+#else
+	return QCoreApplication::translate("PcSource", "This build has no microphone for the players.");
+#endif
+}
+
+PcVirtualMic::PcVirtualMic() : d(std::make_unique<Private>())
+{
+}
+
+PcVirtualMic::~PcVirtualMic()
+{
+	Close();
+}
+
+bool PcVirtualMic::Open(std::string *error)
+{
+	std::lock_guard<std::mutex> lock(d->mutex);
+	if(d->sink)
+		return true;
+#if defined(__linux__) && PSRPT_PC_PIPEWIRE
+	int err = 0;
+	d->decoder = opus_decoder_create(48000, 1, &err);
+	if(!d->decoder || err != OPUS_OK)
+	{
+		d->decoder = nullptr;
+		*error = "the Opus decoder could not be opened";
+		return false;
+	}
+	d->sink = PcLinux::OpenMic(error);
+	if(!d->sink)
+	{
+		opus_decoder_destroy(d->decoder);
+		d->decoder = nullptr;
+		return false;
+	}
+	return true;
+#else
+	*error = Unsupported().toStdString();
+	return false;
+#endif
+}
+
+void PcVirtualMic::Close()
+{
+	std::lock_guard<std::mutex> lock(d->mutex);
+	d->sink.reset();
+	if(d->decoder)
+	{
+		opus_decoder_destroy(d->decoder);
+		d->decoder = nullptr;
+	}
+}
+
+bool PcVirtualMic::IsOpen() const
+{
+	std::lock_guard<std::mutex> lock(d->mutex);
+	return d->sink != nullptr;
+}
+
+void PcVirtualMic::PushOpus(const uint8_t *data, size_t size)
+{
+	std::lock_guard<std::mutex> lock(d->mutex);
+	if(!d->sink || !d->decoder || !data || size == 0)
+		return;
+	// 120 ms at most in one Opus frame
+	d->pcm.resize(48000 * 120 / 1000);
+	const int samples = opus_decode(d->decoder, data, static_cast<opus_int32>(size), d->pcm.data(), static_cast<int>(d->pcm.size()), 0);
+	if(samples > 0)
+		d->sink->Push(d->pcm.data(), static_cast<size_t>(samples));
+}
+
+PcSource::Encoders PcSource::HardwareEncoders()
+{
+	static std::once_flag once;
+	static Encoders found;
+	std::call_once(once, [] {
+		using Codec = PcCapture::Config::Codec;
+		auto first = [](Codec codec, bool ten_bits) {
+			for(const EncoderChoice &c : EncodersFor(codec, ten_bits))
+			{
+				// In memory: the same encoder also takes the card's frames
+				if(c.on_card || !avcodec_find_encoder_by_name(c.name))
+					continue;
+				if(HardwareEncoderOpens(c))
+					return std::string(c.name);
+			}
+			return std::string();
+		};
+		found.hevc = first(Codec::Hevc, false);
+		found.av1 = first(Codec::Av1, false);
+		found.hevc_10bit = !found.hevc.empty() && !first(Codec::Hevc, true).empty();
+		found.av1_10bit = !found.av1.empty() && !first(Codec::Av1, true).empty();
+	});
+	return found;
+}
+
+bool PcSource::CanCaptureHdr()
+{
+#if defined(__APPLE__) && PSRPT_PC_SCREENCAPTUREKIT
+	return PcMac::CanCaptureHdr();
+#else
+	return false;
+#endif
+}
+
+bool PcSource::HdrScreen(const Target &target, double *peak_nits)
+{
+	if(peak_nits)
+		*peak_nits = 0;
+	if(target.kind == QLatin1String("test"))
+	{
+		// PSRPT_PC_TEST_HDR: the test picture as from an HDR screen of 1000 cd/m²
+		if(!std::getenv("PSRPT_PC_TEST_HDR"))
+			return false;
+		if(peak_nits)
+			*peak_nits = 1000;
+		return true;
+	}
+#if defined(__APPLE__) && PSRPT_PC_SCREENCAPTUREKIT
+	return PcMac::HdrScreen(target, peak_nits);
+#else
+	return false;
+#endif
 }
 
 PcFrameFeed::~PcFrameFeed()

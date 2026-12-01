@@ -10643,6 +10643,13 @@ struct GcRig
 	struct Asked { uint32_t request; uint8_t what; uint32_t appid; };
 	std::vector<Asked> power;
 	std::vector<Asked> launches;
+	/** What its encoders and its microphone can do (GcStatus::features), and whether its screen is in HDR. */
+	uint32_t own_features = 0;
+	bool hdr_picture = false;
+	/** The codec it accepted the last session with, and whether the server took it. */
+	VideoCodec accepted_codec = VideoCodec::H264;
+	bool accepted = false;
+	std::vector<std::vector<uint8_t>> mic;
 
 	explicit GcRig(double loss = 0.0)
 	{
@@ -10704,7 +10711,7 @@ struct GcRig
 			if(after < 0)
 				return;
 			// Like the service: the picture starts elsewhere, the answer comes later
-			std::thread([this, after]() {
+			std::thread([this, after, hello]() {
 				SleepMs(after);
 				GcStatus s;
 				s.width = 1280;
@@ -10721,7 +10728,20 @@ struct GcRig
 				a.bits = 16;
 				a.rate = 48000;
 				a.frame_size = 480;
-				server->AcceptSession(s, a);
+				uint32_t own;
+				bool hdr;
+				{
+					std::lock_guard<std::mutex> lock(mutex);
+					own = own_features;
+					hdr = hdr_picture;
+				}
+				s.features |= own;
+				// As the service: the codec both can do
+				const VideoCodec codec = ChooseGcCodec(hello.features, own, hdr);
+				const bool ok = server->AcceptSession(s, a, codec);
+				std::lock_guard<std::mutex> lock(mutex);
+				accepted_codec = codec;
+				accepted = ok;
 			}).detach();
 		};
 		config.on_pads = [this](const std::vector<PadState> &p) {
@@ -10756,6 +10776,10 @@ struct GcRig
 		config.on_rate = [this](uint32_t kbps) {
 			std::lock_guard<std::mutex> lock(mutex);
 			rates.push_back(kbps);
+		};
+		config.on_mic = [this](const uint8_t *data, size_t size) {
+			std::lock_guard<std::mutex> lock(mutex);
+			mic.emplace_back(data, data + size);
 		};
 		server.reset(new GameComputerServer(config));
 		std::string error;
@@ -11812,6 +11836,346 @@ TEST(gc_session_carries_picture_sound_and_four_controllers)
 	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 2000));
 	std::lock_guard<std::mutex> lock(rig.mutex);
 	CHECK(!rig.ended.empty());
+}
+
+TEST(gc_codec_is_what_both_can_do)
+{
+	const uint32_t hevc = kGcFeatureHevc, av1 = kGcFeatureAv1, hdr = kGcFeatureHdr;
+	// An app or a game computer before 0.9.10 says nothing: H.264, as always
+	CHECK(ChooseGcCodec(0, hevc | av1 | hdr, true) == VideoCodec::H264);
+	CHECK(ChooseGcCodec(hevc | av1 | hdr, 0, true) == VideoCodec::H264);
+	// HEVC before AV1 where both have both
+	CHECK(ChooseGcCodec(hevc | av1, hevc | av1, false) == VideoCodec::H265);
+	CHECK(ChooseGcCodec(av1, hevc | av1, false) == VideoCodec::Av1);
+	CHECK(ChooseGcCodec(hevc | av1, av1, false) == VideoCodec::Av1);
+	CHECK(ChooseGcCodec(av1, hevc, false) == VideoCodec::H264);
+	// HDR only where both can and the screen gives it
+	CHECK(ChooseGcCodec(hevc | hdr, hevc | hdr, true) == VideoCodec::H265Hdr);
+	CHECK(ChooseGcCodec(hevc | hdr, hevc | hdr, false) == VideoCodec::H265);
+	CHECK(ChooseGcCodec(hevc, hevc | hdr, true) == VideoCodec::H265);
+	CHECK(ChooseGcCodec(hevc | hdr, hevc, true) == VideoCodec::H265);
+	CHECK(ChooseGcCodec(av1 | hdr, av1 | hdr, true) == VideoCodec::Av1Hdr);
+	// No HDR in H.264
+	CHECK(ChooseGcCodec(hdr, hdr, true) == VideoCodec::H264);
+}
+
+TEST(gc_welcome_says_the_codec_older_apps_read_h264)
+{
+	for(uint8_t c = 0; c <= static_cast<uint8_t>(VideoCodec::Av1Hdr); c++)
+	{
+		GcWelcome w;
+		w.conn_id = 7;
+		w.codec = static_cast<VideoCodec>(c);
+		w.name = "Steam Machine";
+		std::vector<uint8_t> buf;
+		ByteWriter writer(buf);
+		WriteGcWelcome(writer, w);
+		ByteReader r(buf.data(), buf.size());
+		GcWelcome back;
+		CHECK(ReadGcWelcome(r, back));
+		CHECK(back.codec == w.codec && back.conn_id == 7 && back.name == "Steam Machine");
+		// The byte sits after the version, both nonces and the connection: 1 + 2 * 16 + 4. An app
+		// before 0.9.10 reads it as H.265 if 1, else H.264 (it never asks for more than H.264)
+		CHECK(buf[1 + 2 * kHandshakeNonceSize + 4] == c);
+	}
+	// Something unknown is not taken for a codec
+	GcWelcome w;
+	std::vector<uint8_t> buf;
+	ByteWriter writer(buf);
+	WriteGcWelcome(writer, w);
+	buf[1 + 2 * kHandshakeNonceSize + 4] = 9;
+	ByteReader r(buf.data(), buf.size());
+	GcWelcome back;
+	CHECK(ReadGcWelcome(r, back) && back.codec == VideoCodec::H264);
+}
+
+TEST(gc_hdr_meta_round_trip)
+{
+	GcHdrMeta m;
+	// Display P3 at 1000 cd/m², as a Mac's screen
+	m.primary_x = { 34000, 13250, 7500 };
+	m.primary_y = { 16000, 34500, 3000 };
+	m.white_x = 15635;
+	m.white_y = 16450;
+	m.max_luminance = 10000000;
+	m.min_luminance = 50;
+	m.max_cll = 1000;
+	m.max_fall = 400;
+	std::vector<uint8_t> buf;
+	ByteWriter w(buf);
+	WriteGcHdrMeta(w, m);
+	CHECK(buf.size() == 28);
+	ByteReader r(buf.data(), buf.size());
+	GcHdrMeta back;
+	CHECK(ReadGcHdrMeta(r, back) && back == m);
+	// Cut short: no metadata
+	ByteReader cut(buf.data(), buf.size() - 1);
+	GcHdrMeta none;
+	CHECK(!ReadGcHdrMeta(cut, none));
+}
+
+TEST(gc_av1_key_frames_are_known_by_their_sequence_header)
+{
+	// OBUs with their sizes: a temporal delimiter, a sequence header, a frame
+	const uint8_t td[] = { 0x12, 0x00 };
+	const uint8_t seq[] = { 0x0a, 0x03, 0x00, 0x00, 0x00 };
+	const uint8_t frame[] = { 0x32, 0x04, 0x10, 0x20, 0x30, 0x40 };
+	std::vector<uint8_t> key(td, td + sizeof(td));
+	key.insert(key.end(), seq, seq + sizeof(seq));
+	key.insert(key.end(), frame, frame + sizeof(frame));
+	CHECK(ClassifyFrame(VideoCodec::Av1, key.data(), key.size()) == FrameKind::Key);
+	CHECK(ClassifyFrame(VideoCodec::Av1Hdr, key.data(), key.size()) == FrameKind::Key);
+	std::vector<uint8_t> delta(td, td + sizeof(td));
+	delta.insert(delta.end(), frame, frame + sizeof(frame));
+	CHECK(ClassifyFrame(VideoCodec::Av1, delta.data(), delta.size()) == FrameKind::Delta);
+	std::vector<uint8_t> config(seq, seq + sizeof(seq));
+	CHECK(ClassifyFrame(VideoCodec::Av1, config.data(), config.size()) == FrameKind::Config);
+	// A last OBU without its size runs to the end; one whose size runs past the end stops there
+	const uint8_t no_size[] = { 0x0a, 0x03, 0x00, 0x00, 0x00, 0x30, 0x10, 0x20 };
+	CHECK(ClassifyFrame(VideoCodec::Av1, no_size, sizeof(no_size)) == FrameKind::Key);
+	const uint8_t too_long[] = { 0x32, 0x7f, 0x10 };
+	CHECK(ClassifyFrame(VideoCodec::Av1, too_long, sizeof(too_long)) == FrameKind::Delta);
+	// H.264 and H.265 as before
+	const uint8_t idr265[] = { 0, 0, 0, 1, 0x26, 0x01, 0xaa };
+	CHECK(ClassifyFrame(VideoCodec::H265Hdr, idr265, sizeof(idr265)) == FrameKind::Key);
+}
+
+/** A session with the rig: the app says `features`; the codec it got. */
+static VideoCodec GcSessionCodec(GcRig &rig, uint32_t features, bool *accepted)
+{
+	const GameComputerId app = RandomGameComputerId();
+	GcPairOutcome paired = rig.Pair(app);
+	CHECK(paired.result == GcPairResult::Paired);
+	GameComputerClientConfig c;
+	c.address = rig.Where();
+	c.app_id = app;
+	c.pair_key = paired.key;
+	c.hello.features = features;
+	GameComputerClient client(c);
+	std::string error;
+	const bool connected = client.Connect(&error);
+	CHECK(connected);
+	const VideoCodec got = client.Welcome().codec;
+	client.Stop();
+	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 2000));
+	std::lock_guard<std::mutex> lock(rig.mutex);
+	*accepted = rig.accepted;
+	return got;
+}
+
+TEST(gc_session_codec_both_ways)
+{
+	GcRig rig;
+	rig.accept_after_ms = 0;
+	rig.own_features = kGcFeatureHevc | kGcFeatureAv1 | kGcFeatureHdr;
+	rig.hdr_picture = true;
+	bool accepted = false;
+	// An app of 0.9.10 that decodes HEVC and shows HDR: HEVC in HDR
+	CHECK(GcSessionCodec(rig, kGcFeatureHevc | kGcFeatureHdr, &accepted) == VideoCodec::H265Hdr && accepted);
+	// One that wants AV1 alone
+	CHECK(GcSessionCodec(rig, kGcFeatureAv1, &accepted) == VideoCodec::Av1 && accepted);
+	// An app before 0.9.10 says nothing: H.264
+	CHECK(GcSessionCodec(rig, 0, &accepted) == VideoCodec::H264 && accepted);
+	// A game computer before 0.9.10 (its encoders say nothing): H.264 for the newest app
+	rig.own_features = 0;
+	CHECK(GcSessionCodec(rig, kGcFeatureHevc | kGcFeatureAv1 | kGcFeatureHdr, &accepted) == VideoCodec::H264 && accepted);
+	rig.server->Stop();
+}
+
+TEST(gc_session_refuses_a_codec_the_app_did_not_ask_for)
+{
+	GcRig rig;
+	rig.accept_after_ms = -1;
+	const GameComputerId app = RandomGameComputerId();
+	GcPairOutcome paired = rig.Pair(app);
+	CHECK(paired.result == GcPairResult::Paired);
+	GameComputerClientConfig c;
+	c.address = rig.Where();
+	c.app_id = app;
+	c.pair_key = paired.key;
+	c.hello.features = kGcFeatureHevc;
+	c.first_answer_timeout_ms = 3000;
+	c.connect_timeout_ms = 3000;
+	GameComputerClient client(c);
+	std::thread accept([&]() {
+		CHECK(WaitFor([&]() {
+			std::lock_guard<std::mutex> lock(rig.mutex);
+			return !rig.requests.empty();
+		}, 2000));
+		AudioHeader a;
+		GcStatus s;
+		// AV1 and HDR were not asked for: refused; HEVC was
+		CHECK(!rig.server->AcceptSession(s, a, VideoCodec::Av1));
+		CHECK(!rig.server->AcceptSession(s, a, VideoCodec::H265Hdr));
+		CHECK(rig.server->AcceptSession(s, a, VideoCodec::H265));
+	});
+	std::string error;
+	CHECK(client.Connect(&error));
+	accept.join();
+	CHECK(client.Welcome().codec == VideoCodec::H265);
+	client.Stop();
+	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 2000));
+	rig.server->Stop();
+}
+
+TEST(gc_session_hdr_meta_comes_before_each_key_frame)
+{
+	GcRig rig;
+	rig.accept_after_ms = 0;
+	rig.own_features = kGcFeatureHevc | kGcFeatureHdr;
+	rig.hdr_picture = true;
+	const GameComputerId app = RandomGameComputerId();
+	GcPairOutcome paired = rig.Pair(app);
+	CHECK(paired.result == GcPairResult::Paired);
+	GameComputerClientConfig c;
+	c.address = rig.Where();
+	c.app_id = app;
+	c.pair_key = paired.key;
+	c.hello.features = kGcFeatureHevc | kGcFeatureHdr;
+	GameComputerClient client(c);
+	std::string error;
+	CHECK(client.Connect(&error));
+	CHECK(client.Welcome().codec == VideoCodec::H265Hdr);
+	std::mutex m;
+	// What arrives, in order: 'm' for metadata, 'k' a key frame, 'd' a delta frame
+	std::string order;
+	GcHdrMeta got;
+	GameComputerClientCallbacks cb;
+	cb.on_hdr_meta = [&](const GcHdrMeta &meta) {
+		std::lock_guard<std::mutex> lock(m);
+		got = meta;
+		order += 'm';
+	};
+	cb.on_video = [&](const AssembledFrame &f) {
+		std::lock_guard<std::mutex> lock(m);
+		order += f.key ? 'k' : 'd';
+	};
+	client.Start(cb);
+	GcHdrMeta meta;
+	meta.primary_x = { 35400, 8500, 6550 };
+	meta.primary_y = { 14600, 39850, 2300 };
+	meta.white_x = 15635;
+	meta.white_y = 16450;
+	meta.max_luminance = 6000000;
+	meta.min_luminance = 1;
+	meta.max_cll = 600;
+	rig.server->SetHdrMeta(&meta);
+	// H.265: VPS, SPS, PPS and an IDR; then a trailing picture
+	const std::vector<uint8_t> key = { 0, 0, 0, 1, 0x40, 0x01, 1, 0, 0, 0, 1, 0x42, 0x01, 2, 0, 0, 0, 1, 0x44, 0x01, 3,
+		0, 0, 0, 1, 0x26, 0x01, 0xaf, 0x10 };
+	const std::vector<uint8_t> delta = { 0, 0, 0, 1, 0x02, 0x01, 0xd0, 0x20 };
+	for(int round = 0; round < 2; round++)
+	{
+		rig.server->PushVideo(key.data(), key.size());
+		SleepMs(30);
+		rig.server->PushVideo(delta.data(), delta.size());
+		SleepMs(30);
+	}
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(m);
+		return order.size() >= 6;
+	}, 3000));
+	{
+		std::lock_guard<std::mutex> lock(m);
+		CHECK(order == "mkdmkd");
+		CHECK(got == meta);
+	}
+	CHECK(rig.server->GetStats().hdr_meta_sent == 2);
+	client.Stop();
+	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 2000));
+	rig.server->Stop();
+}
+
+TEST(gc_session_no_hdr_meta_without_hdr)
+{
+	// The app did not ask for HDR: the picture is SDR, and no metadata comes even if there is some
+	GcRig rig;
+	rig.accept_after_ms = 0;
+	rig.own_features = kGcFeatureHevc | kGcFeatureHdr;
+	rig.hdr_picture = true;
+	const GameComputerId app = RandomGameComputerId();
+	GcPairOutcome paired = rig.Pair(app);
+	CHECK(paired.result == GcPairResult::Paired);
+	GameComputerClientConfig c;
+	c.address = rig.Where();
+	c.app_id = app;
+	c.pair_key = paired.key;
+	c.hello.features = kGcFeatureHevc;
+	GameComputerClient client(c);
+	std::string error;
+	CHECK(client.Connect(&error));
+	CHECK(client.Welcome().codec == VideoCodec::H265);
+	std::atomic<int> metas{0}, frames{0};
+	GameComputerClientCallbacks cb;
+	cb.on_hdr_meta = [&](const GcHdrMeta &) { metas++; };
+	cb.on_video = [&](const AssembledFrame &) { frames++; };
+	client.Start(cb);
+	GcHdrMeta meta;
+	meta.max_luminance = 10000000;
+	rig.server->SetHdrMeta(&meta);
+	const std::vector<uint8_t> key = { 0, 0, 0, 1, 0x26, 0x01, 0xaf, 0x10 };
+	rig.server->PushVideo(key.data(), key.size());
+	CHECK(WaitFor([&]() { return frames.load() >= 1; }, 2000));
+	SleepMs(50);
+	CHECK(metas.load() == 0 && rig.server->GetStats().hdr_meta_sent == 0);
+	client.Stop();
+	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 2000));
+	rig.server->Stop();
+}
+
+/** Sends three microphone frames from an app that says `app_features` to a rig that says `own`; what arrived there. */
+static size_t GcMicFrames(uint32_t app_features, uint32_t own, bool *takes)
+{
+	GcRig rig;
+	rig.accept_after_ms = 0;
+	rig.own_features = own;
+	const GameComputerId app = RandomGameComputerId();
+	GcPairOutcome paired = rig.Pair(app);
+	CHECK(paired.result == GcPairResult::Paired);
+	GameComputerClientConfig c;
+	c.address = rig.Where();
+	c.app_id = app;
+	c.pair_key = paired.key;
+	c.hello.features = app_features;
+	GameComputerClient client(c);
+	std::string error;
+	CHECK(client.Connect(&error));
+	client.Start(GameComputerClientCallbacks());
+	*takes = client.TakesMic();
+	for(uint8_t i = 1; i <= 3; i++)
+	{
+		const uint8_t opus[] = { 0x78, i, i, i };
+		client.SendMic(opus, sizeof(opus));
+	}
+	if(*takes)
+	{
+		CHECK(WaitFor([&]() {
+			std::lock_guard<std::mutex> lock(rig.mutex);
+			return rig.mic.size() >= 3;
+		}, 2000));
+	}
+	SleepMs(100);
+	size_t count;
+	{
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		count = rig.mic.size();
+		for(size_t i = 0; i < rig.mic.size(); i++)
+			CHECK(rig.mic[i].size() == 4 && rig.mic[i][0] == 0x78 && rig.mic[i][1] == i + 1);
+	}
+	client.Stop();
+	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 2000));
+	rig.server->Stop();
+	return count;
+}
+
+TEST(gc_session_mic_flows_only_where_both_say_so)
+{
+	bool takes = false;
+	CHECK(GcMicFrames(kGcFeatureMic, kGcFeatureMic, &takes) == 3 && takes);
+	// A game computer without a microphone to play it into (or before 0.9.10)
+	CHECK(GcMicFrames(kGcFeatureMic, 0, &takes) == 0 && !takes);
+	// An app that did not say it (its packets would be ignored even if it sent some)
+	CHECK(GcMicFrames(0, kGcFeatureMic, &takes) == 0 && !takes);
 }
 
 TEST(gc_a_quiet_app_ends_the_session)

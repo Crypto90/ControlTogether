@@ -11,6 +11,7 @@
 #import <CoreMedia/CoreMedia.h>
 #import <CoreVideo/CoreVideo.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
+#import <VideoToolbox/VideoToolbox.h>
 
 // FFmpeg's enum AVMediaType and AVFoundation's AVMediaType share a name: FFmpeg's is renamed here
 #define AVMediaType PsrptFFmpegMediaType
@@ -396,13 +397,26 @@ class MacVideo : public PcFrameSource, public MacStream
 			std::lock_guard<std::mutex> lock(mutex);
 			if(latest)
 				av_frame_free(&latest);
+			if(transfer)
+			{
+				VTPixelTransferSessionInvalidate(transfer);
+				CFRelease(transfer);
+			}
+			if(pool)
+				CVPixelBufferPoolRelease(pool);
 		}
 
 		bool Open(const PcCapture::Config &config, AVPixelFormat format, std::string *error) API_AVAILABLE(macos(13.0))
 		{
-			if(format != AV_PIX_FMT_NV12 && format != AV_PIX_FMT_YUV420P)
+			if(format != AV_PIX_FMT_NV12 && format != AV_PIX_FMT_YUV420P && format != AV_PIX_FMT_P010LE)
 			{
-				*error = "the picture is made NV12 or YUV420P";
+				*error = "the picture is made NV12, YUV420P or P010";
+				return false;
+			}
+			const bool hdr = format == AV_PIX_FMT_P010LE;
+			if(hdr && !PcMac::CanCaptureHdr())
+			{
+				*error = "ScreenCaptureKit captures HDR from macOS 15 on, on Apple silicon";
 				return false;
 			}
 			out_format = format;
@@ -416,15 +430,36 @@ class MacVideo : public PcFrameSource, public MacStream
 			SCContentFilter *filter = found.window
 				? [[SCContentFilter alloc] initWithDesktopIndependentWindow:found.window]
 				: [[SCContentFilter alloc] initWithDisplay:found.display excludingApplications:found.excluded exceptingWindows:@[]];
-			SCStreamConfiguration *conf = [[SCStreamConfiguration alloc] init];
+			SCStreamConfiguration *conf = nil;
+			if(hdr)
+			{
+				// HDR10 for any HDR screen (not only this one's): Apple's own settings for it, in
+				// 10 bits; what does not come as P010 with BT.2020 and PQ is made so (OnSample)
+				if(@available(macOS 15.0, *))
+				{
+					conf = [SCStreamConfiguration streamConfigurationWithPreset:SCStreamConfigurationPresetCaptureHDRStreamCanonicalDisplay];
+					conf.captureDynamicRange = SCCaptureDynamicRangeHDRCanonicalDisplay;
+				}
+			}
+			if(!conf)
+				conf = [[SCStreamConfiguration alloc] init];
 			// Scaled by the system into the picture size, keeping the shape, in the encoder's NV12
 			conf.width = static_cast<size_t>(width);
 			conf.height = static_cast<size_t>(height);
 			conf.scalesToFit = YES;
 			if(@available(macOS 14.0, *))
 				conf.preservesAspectRatio = YES;
-			conf.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
-			conf.colorMatrix = kCGDisplayStreamYCbCrMatrix_ITU_R_709_2;
+			if(hdr)
+			{
+				conf.pixelFormat = kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange;
+				conf.colorMatrix = kCVImageBufferYCbCrMatrix_ITU_R_2020; // CGDisplayStream names none for BT.2020: the same text
+				conf.colorSpaceName = kCGColorSpaceITUR_2100_PQ;
+			}
+			else
+			{
+				conf.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
+				conf.colorMatrix = kCGDisplayStreamYCbCrMatrix_ITU_R_709_2;
+			}
 			conf.backgroundColor = CGColorGetConstantColor(kCGColorBlack);
 			conf.minimumFrameInterval = CMTimeMake(1, std::max(10, config.fps));
 			conf.queueDepth = 5;
@@ -477,7 +512,14 @@ class MacVideo : public PcFrameSource, public MacStream
 					return;
 			}
 			CVPixelBufferRef pixels = CMSampleBufferGetImageBuffer(sample);
-			if(!pixels || CVPixelBufferGetPlaneCount(pixels) < 2)
+			if(!pixels)
+				return;
+			if(out_format == AV_PIX_FMT_P010LE)
+			{
+				OnHdrSample(pixels);
+				return;
+			}
+			if(CVPixelBufferGetPlaneCount(pixels) < 2)
 				return;
 			AVFrame *f = av_frame_alloc();
 			f->format = out_format;
@@ -549,6 +591,119 @@ class MacVideo : public PcFrameSource, public MacStream
 		}
 
 	private:
+		/**
+		 * HDR: the picture as P010 with BT.2020 and PQ. ScreenCaptureKit gives it so where it takes
+		 * the settings; anything else (10-bit RGB, another colour space) is made so on the graphics
+		 * card first (VTPixelTransferSession), once a format other than that is seen.
+		 */
+		void OnHdrSample(CVPixelBufferRef pixels)
+		{
+			CVPixelBufferRef p010 = nullptr;
+			const OSType format = CVPixelBufferGetPixelFormatType(pixels);
+			if(format != said_format)
+			{
+				said_format = format;
+				const char c[5] = { static_cast<char>(format >> 24), static_cast<char>(format >> 16),
+					static_cast<char>(format >> 8), static_cast<char>(format), 0 };
+				NSLog(@"ControlTogether: ScreenCaptureKit gives HDR as '%s'%s", c,
+					format == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange ? "" : ", made P010 with BT.2020 and PQ");
+			}
+			if(format == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange)
+				p010 = CVPixelBufferRetain(pixels);
+			else if(!Convert(pixels, &p010))
+				return;
+			AVFrame *f = av_frame_alloc();
+			f->format = AV_PIX_FMT_P010LE;
+			f->width = width;
+			f->height = height;
+			f->color_range = AVCOL_RANGE_MPEG;
+			f->colorspace = AVCOL_SPC_BT2020_NCL;
+			f->color_primaries = AVCOL_PRI_BT2020;
+			f->color_trc = AVCOL_TRC_SMPTE2084;
+			if(av_frame_get_buffer(f, 0) < 0)
+			{
+				av_frame_free(&f);
+				CVPixelBufferRelease(p010);
+				return;
+			}
+			CVPixelBufferLockBaseAddress(p010, kCVPixelBufferLock_ReadOnly);
+			const int w = std::min(width, static_cast<int>(CVPixelBufferGetWidth(p010)));
+			const int h = std::min(height, static_cast<int>(CVPixelBufferGetHeight(p010)));
+			// Black (video range in 10 bits, in the upper bits) where the system's picture is smaller
+			if(w < width || h < height)
+			{
+				for(int row = 0; row < height; row++)
+					std::fill_n(reinterpret_cast<uint16_t *>(f->data[0] + row * f->linesize[0]), width, static_cast<uint16_t>(64 << 6));
+				for(int row = 0; row < height / 2; row++)
+					std::fill_n(reinterpret_cast<uint16_t *>(f->data[1] + row * f->linesize[1]), width, static_cast<uint16_t>(512 << 6));
+			}
+			const uint8_t *y = static_cast<const uint8_t *>(CVPixelBufferGetBaseAddressOfPlane(p010, 0));
+			const size_t y_stride = CVPixelBufferGetBytesPerRowOfPlane(p010, 0);
+			const uint8_t *uv = static_cast<const uint8_t *>(CVPixelBufferGetBaseAddressOfPlane(p010, 1));
+			const size_t uv_stride = CVPixelBufferGetBytesPerRowOfPlane(p010, 1);
+			// 'x420' keeps its 10 bits in the upper bits of 16, as P010 does
+			for(int row = 0; row < h; row++)
+				memcpy(f->data[0] + row * f->linesize[0], y + row * y_stride, static_cast<size_t>(w) * 2);
+			for(int row = 0; row < h / 2; row++)
+				memcpy(f->data[1] + row * f->linesize[1], uv + row * uv_stride, static_cast<size_t>(w & ~1) * 2);
+			CVPixelBufferUnlockBaseAddress(p010, kCVPixelBufferLock_ReadOnly);
+			CVPixelBufferRelease(p010);
+			{
+				std::lock_guard<std::mutex> lock(mutex);
+				if(latest)
+					av_frame_free(&latest);
+				latest = f;
+			}
+			changed.notify_one();
+		}
+
+		/** Into P010 with BT.2020 and PQ, on the graphics card. */
+		bool Convert(CVPixelBufferRef from, CVPixelBufferRef *to)
+		{
+			if(!transfer)
+			{
+				if(VTPixelTransferSessionCreate(kCFAllocatorDefault, &transfer) != noErr)
+				{
+					transfer = nullptr;
+					return false;
+				}
+				VTSessionSetProperty(transfer, kVTPixelTransferPropertyKey_DestinationColorPrimaries, kCVImageBufferColorPrimaries_ITU_R_2020);
+				VTSessionSetProperty(transfer, kVTPixelTransferPropertyKey_DestinationTransferFunction, kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ);
+				VTSessionSetProperty(transfer, kVTPixelTransferPropertyKey_DestinationYCbCrMatrix, kCVImageBufferYCbCrMatrix_ITU_R_2020);
+			}
+			if(!pool)
+			{
+				NSDictionary *attributes = @{
+					(__bridge NSString *)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange),
+					(__bridge NSString *)kCVPixelBufferWidthKey: @(width),
+					(__bridge NSString *)kCVPixelBufferHeightKey: @(height),
+					(__bridge NSString *)kCVPixelBufferIOSurfacePropertiesKey: @{},
+				};
+				if(CVPixelBufferPoolCreate(kCFAllocatorDefault, nullptr, (__bridge CFDictionaryRef)attributes, &pool) != kCVReturnSuccess)
+				{
+					pool = nullptr;
+					return false;
+				}
+			}
+			CVPixelBufferRef out = nullptr;
+			if(CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &out) != kCVReturnSuccess)
+				return false;
+			CVBufferSetAttachment(out, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_2020, kCVAttachmentMode_ShouldPropagate);
+			CVBufferSetAttachment(out, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ, kCVAttachmentMode_ShouldPropagate);
+			CVBufferSetAttachment(out, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_2020, kCVAttachmentMode_ShouldPropagate);
+			if(VTPixelTransferSessionTransferImage(transfer, from, out) != noErr)
+			{
+				CVPixelBufferRelease(out);
+				return false;
+			}
+			*to = out;
+			return true;
+		}
+
+		VTPixelTransferSessionRef transfer = nullptr;
+		CVPixelBufferPoolRef pool = nullptr;
+		OSType said_format = 0;
+
 		bool WindowExists() const
 		{
 			CFArrayRef list = CGWindowListCopyWindowInfo(kCGWindowListOptionIncludingWindow, window_id);
@@ -670,6 +825,58 @@ std::unique_ptr<PcFrameSource> PcMac::OpenVideo(const PcCapture::Config &config,
 	}
 	*error = "macOS 13 or newer is needed";
 	return nullptr;
+}
+
+bool PcMac::CanCaptureHdr()
+{
+#if defined(__aarch64__) || defined(__arm64__)
+	if(@available(macOS 15.0, *))
+		return true;
+#endif
+	// Intel Macs: ScreenCaptureKit ignores HDR there
+	return false;
+}
+
+bool PcMac::HdrScreen(const PcSource::Target &target, double *peak_nits)
+{
+	if(peak_nits)
+		*peak_nits = 0;
+	// The target's display: a screen's own, else the one most of a window is on, else the main one
+	CGDirectDisplayID display = CGMainDisplayID();
+	if(target.kind == QLatin1String("screen"))
+		display = static_cast<CGDirectDisplayID>(target.handle);
+	else if(target.kind == QLatin1String("window"))
+	{
+		CFArrayRef list = CGWindowListCopyWindowInfo(kCGWindowListOptionIncludingWindow, static_cast<CGWindowID>(target.handle));
+		if(list && CFArrayGetCount(list) > 0)
+		{
+			NSDictionary *info = (__bridge NSDictionary *)CFArrayGetValueAtIndex(list, 0);
+			CGRect frame = CGRectZero;
+			if(CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)info[(__bridge NSString *)kCGWindowBounds], &frame))
+			{
+				uint32_t count = 0;
+				CGDirectDisplayID found = 0;
+				if(CGGetDisplaysWithPoint(CGPointMake(CGRectGetMidX(frame), CGRectGetMidY(frame)), 1, &found, &count) == kCGErrorSuccess && count)
+					display = found;
+			}
+		}
+		if(list)
+			CFRelease(list);
+	}
+	for(NSScreen *screen in NSScreen.screens)
+	{
+		NSNumber *number = screen.deviceDescription[@"NSScreenNumber"];
+		if(!number || number.unsignedIntValue != display)
+			continue;
+		// An EDR screen (XDR, an HDR monitor): brighter than SDR's white can be shown
+		if(screen.maximumPotentialExtendedDynamicRangeColorComponentValue <= 1.0)
+			return false;
+		// What HDR made for "any HDR screen" is mastered for: a P3 screen of 1000 cd/m²
+		if(peak_nits)
+			*peak_nits = 1000;
+		return true;
+	}
+	return false;
 }
 
 std::unique_ptr<PcSoundSource> PcMac::OpenSound(const PcCapture::Config &config, PcSamples samples, PcSoundInfo *info, std::string *error)

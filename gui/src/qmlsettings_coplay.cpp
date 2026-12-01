@@ -225,6 +225,46 @@ void QmlSettings::setCoplayCardTarget(const QVariantMap &target)
     emit coplayChanged();
 }
 
+int QmlSettings::gameComputerCodec() const
+{
+    return settings->GetGameComputerCodec();
+}
+
+void QmlSettings::setGameComputerCodec(int codec)
+{
+    codec = std::clamp(codec, 0, 3);
+    if (codec == settings->GetGameComputerCodec())
+        return;
+    settings->SetGameComputerCodec(codec);
+    emit coplayChanged();
+}
+
+bool QmlSettings::gameComputerHdr() const
+{
+    return settings->GetGameComputerHdr();
+}
+
+void QmlSettings::setGameComputerHdr(bool on)
+{
+    if (on == settings->GetGameComputerHdr())
+        return;
+    settings->SetGameComputerHdr(on);
+    emit coplayChanged();
+}
+
+bool QmlSettings::gameComputerMatchScreen() const
+{
+    return settings->GetGameComputerMatchScreen();
+}
+
+void QmlSettings::setGameComputerMatchScreen(bool on)
+{
+    if (on == settings->GetGameComputerMatchScreen())
+        return;
+    settings->SetGameComputerMatchScreen(on);
+    emit coplayChanged();
+}
+
 int QmlSettings::coplayPcHeight() const
 {
     return settings->GetCoPlayPcHeight();

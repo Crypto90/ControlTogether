@@ -21,8 +21,16 @@ enum class FrameKind
 	Delta   // depends on earlier pictures
 };
 
-/** Looks at the NAL unit types of an Annex B buffer as delivered by the console. */
+/**
+ * Looks at the NAL unit types of an Annex B buffer as delivered by the console. AV1 (a game
+ * computer's, from 0.9.10) comes as OBUs with their sizes (the low overhead format), and a key
+ * frame there has the sequence header in front of it (PcCapture puts it there).
+ */
 FrameKind ClassifyFrame(VideoCodec codec, const uint8_t *data, size_t size);
+/** Whether AV1's (or AV1 HDR's) OBUs; else H.264 and H.265 in Annex B. */
+inline bool IsAv1(VideoCodec codec) { return codec == VideoCodec::Av1 || codec == VideoCodec::Av1Hdr; }
+/** HDR10: 10 bits, BT.2020 with PQ. */
+inline bool IsHdr(VideoCodec codec) { return codec == VideoCodec::H265Hdr || codec == VideoCodec::Av1Hdr; }
 
 /** Host side: keeps recently sent frames so lost fragments can be sent again. */
 class FrameCache

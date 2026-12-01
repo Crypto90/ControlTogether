@@ -97,7 +97,10 @@ typedef enum
 	// values must not change
 	CHIAKI_CODEC_H264 = 0,
 	CHIAKI_CODEC_H265 = 1,
-	CHIAKI_CODEC_H265_HDR = 2
+	CHIAKI_CODEC_H265_HDR = 2,
+	// Only from a game computer (coplay::VideoCodec's values), never a console
+	CHIAKI_CODEC_AV1 = 3,
+	CHIAKI_CODEC_AV1_HDR = 4
 } ChiakiCodec;
 
 static inline bool chiaki_codec_is_h265(ChiakiCodec codec)
@@ -107,7 +110,12 @@ static inline bool chiaki_codec_is_h265(ChiakiCodec codec)
 
 static inline bool chiaki_codec_is_hdr(ChiakiCodec codec)
 {
-	return codec == CHIAKI_CODEC_H265_HDR;
+	return codec == CHIAKI_CODEC_H265_HDR || codec == CHIAKI_CODEC_AV1_HDR;
+}
+
+static inline bool chiaki_codec_is_av1(ChiakiCodec codec)
+{
+	return codec == CHIAKI_CODEC_AV1 || codec == CHIAKI_CODEC_AV1_HDR;
 }
 
 CHIAKI_EXPORT const char *chiaki_codec_name(ChiakiCodec codec);

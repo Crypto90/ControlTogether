@@ -253,6 +253,100 @@ the menu. Friends you let control the game computer share the one pointer with y
 It needs the game computer from 0.9.8 (the app says so with an older one); a Mac game computer
 needs the Accessibility permission for `psrpt-host`. Details: [remote-desktop.md](remote-desktop.md#control-the-game-computer).
 
+### Its picture: H.264, HEVC, AV1 and HDR10
+
+From 0.9.10 the app and the game computer agree on the picture's codec when a session starts:
+the app says what it decodes and what it wants (**Settings › Game computer › Playing on a game
+computer › Video codec**: Automatic, H.264, HEVC or AV1), the game computer what its graphics card
+encodes, and it chooses: HEVC where both can, else AV1, else H.264, as before. HEVC and AV1 are
+only encoded on the graphics card; in software they cannot keep up with a game. A game computer
+or an app before 0.9.10 always gets and sends H.264.
+
+| Game computer | HEVC | AV1 | HDR10 |
+|---|---|---|---|
+| Windows | NVIDIA (NVENC), AMD (AMF), Intel and others (Media Foundation) | NVIDIA RTX 40 and later, AMD RX 7000 and later, through FFmpeg's encoders where they open | not yet (see below) |
+| SteamOS, Linux | NVIDIA (NVENC), AMD and Intel (VAAPI: the Steam Deck's and Steam Machine's AMD graphics) | NVIDIA, and AMD/Intel where VAAPI has AV1 | not yet (see below) |
+| macOS | VideoToolbox | none (Apple's graphics decode AV1 from the M3 on, but encode none) | Apple silicon, macOS 15 |
+
+**HDR10** (Settings: **HDR**, on at first; it needs the Vulkan renderer, as a PS5's HDR): where
+the game computer's screen shows HDR and it can capture it, the picture comes in 10 bits, BT.2020
+with PQ, in HEVC Main10 or AV1, and the game computer sends HDR10's mastering and light levels
+(`HdrMeta`) before each key frame. The app's renderer shows it as it shows a PS5's HDR: in HDR
+on an HDR screen, tone mapped on any other. Elsewhere, and on an SDR screen, the picture stays SDR.
+
+- **macOS** (Apple silicon, macOS 15): ScreenCaptureKit's HDR for any HDR screen (an XDR screen,
+  an HDR monitor), made P010 with BT.2020 and PQ on the graphics card where it comes otherwise.
+  Its light levels are a Display P3 screen's at 1000 cd/m². Intel Macs: ScreenCaptureKit ignores
+  HDR there.
+- **Windows**: an HDR screen is captured as scRGB (16-bit floating point, linear light, BT.709's
+  colours beyond 1.0). Turning that into BT.2020 with PQ in 10 bits on the graphics card needs a
+  colour conversion step of its own, which is not built yet: the picture is SDR (Windows' own
+  tone mapping of the HDR desktop), as before.
+- **SteamOS and Linux**: neither gamescope's picture (Game Mode) nor the desktop's screen sharing
+  (PipeWire through xdg-desktop-portal, Desktop Mode) says that what it gives is HDR, or gives it
+  in 10 bits: SDR.
+
+**Friends** get the picture as it comes, H.265 (in HDR) as from a PS5: their apps decode it, and a
+browser that cannot gets the host's smaller H.264 picture, as with a PS5. AV1 is for the host
+alone: while friends can join, the app asks for HEVC instead (friends' apps and browsers decode
+H.264 and HEVC, and an older app would not take a picture it does not know).
+
+Tried on a Mac (2026-12-01): the test picture through H.264, HEVC and HEVC in HDR10 with
+VideoToolbox (`build/gui/pcsource-codec-test`), each decoded again whole and from a later key
+frame; HDR10 came out as `yuv420p10le` with PQ and BT.2020. The choice of codec both ways, the
+Welcome's codec as older apps read it, `HdrMeta` before each key frame and none without HDR are
+in `coplay-tests gc_`. Not tried yet: AV1 (no encoder on a Mac), NVENC, AMF and VAAPI's HEVC and
+AV1 on real graphics cards, ScreenCaptureKit's HDR on a real HDR screen, and the whole of it
+between two computers.
+
+### Your microphone in its games
+
+From 0.9.10, on a game computer with **Linux or SteamOS** the stream menu's microphone button is
+**Microphone on <its name>**: your microphone goes to the game computer (as Opus, recorded as the
+voice chat records: quiet stretches are left out), which plays it into **ControlTogether
+microphone**, a microphone of its own that its games, Steam's voice chat and Discord list among
+the others. It is there while an app plays (a PipeWire source of the class `Audio/Source`, made
+by the service and gone with the session, also if the service ends unexpectedly); choose it in
+the game or program once, or make it the default microphone. Off at the start of a session,
+unless **Settings › Sound › Console microphone on at the start** is on; a headset keeps the
+game's own sound out of it.
+
+**Windows and macOS** have no microphone that a program can add without a driver installed for
+it (a virtual audio device such as VB-CABLE or BlackHole): a Windows or Mac game computer says it
+has none, and the app does not show the button there.
+
+Tried: the packet both ways in `coplay-tests gc_` (it flows only where both sides say so). Not
+tried yet: PipeWire's microphone on a real Steam Machine or Linux desktop, and a game or Steam
+picking it.
+
+### Its screen set to your picture
+
+**Settings › Game computer › Playing on a game computer › Match its screen to this one** (off at
+first): while you play, the game computer's screen gets your picture's height and frame rate, in
+the screen's own shape (a 16:10 screen stays 16:10; the fewest lines that are at least as many
+as the picture's, the frame rate closest to it), and goes back after. The game then draws only
+as many lines as you see, and nothing is scaled down on the way.
+
+- **Windows**: `ChangeDisplaySettingsEx` on the screen that is shared, only for now (Windows puts
+  it back itself when the service ends).
+- **macOS**: a display configuration for the service alone (macOS puts it back when it ends).
+- **Linux**: KDE Plasma, which is SteamOS's **Desktop Mode** (`kscreen-doctor`), wlroots desktops
+  (`wlr-randr`), X11 (`xrandr`); the main screen. GNOME has no tool for it that this version
+  knows.
+- **SteamOS's Game Mode**: Steam sets gamescope's screen itself (Settings › Display on the game
+  computer); there is no supported way to change its output's mode from outside without
+  restarting Game Mode, so it is left as it is and the app says so once.
+
+Before a change, the mode it had is written down (`display-changed.json` next to the paired apps).
+It goes back when the session ends, before switching between Game Mode and Desktop Mode, and at
+the service's next start if it ended without (a crash, a power cut) - but only while the screen
+still shows what it was set to: a mode somebody chose since stays. The service's log says what it
+set and put back.
+
+Tried: the choice of mode, `kscreen-doctor --json`'s, `wlr-randr --json`'s and `xrandr`'s lists,
+and putting back only what still shows, in `build/gui/hostdisplay-test`. Not tried yet: changing a
+real screen on any system.
+
 ### Waking it from the app
 
 A game computer that sleeps can be woken from the app, as a PS5 in rest mode: its search answers
@@ -632,6 +726,20 @@ computer.
   `Str8` name each). The game computer takes them only from an app whose Hello says it can; the app
   sends them only to one whose status says it can. Done, the session ends with
   `GcByeReason::Power` (5). Steam's files: `coplay/include/coplay/gamecomputer_steam.h`.
+- The picture's codec (0.9.10): the app's `kGcFeatureHevc`, `kGcFeatureAv1` and `kGcFeatureHdr`
+  say what it decodes and wants, the game computer's what it encodes; `ChooseGcCodec()` picks
+  (HEVC before AV1, HDR only where both can and its screen shows HDR), and the `GcWelcome`'s codec
+  byte says it with `VideoCodec`'s values (0 H.264, 1 H.265, 2 H.265 HDR, 3 AV1, 4 AV1 HDR; apps
+  before it read 1 as H.265 and anything else as H.264, and never get more than H.264).
+  `AcceptSession()` refuses a codec the app did not ask for. AV1 comes as OBUs with their sizes,
+  a key frame with the sequence header in front (`ClassifyFrame()`). `HdrMeta` (0xB7, 28 bytes):
+  u16 x and y of red, green, blue and the white point (0.00002), u32 the mastering display's most
+  and least light (0.0001 cd/m²), u16 MaxCLL and MaxFALL; before each key frame of an HDR
+  picture. `Mic` (0xAA): u32 sequence and one Opus frame (48 kHz, one channel, 20 ms), only
+  where the Hello and the status both have `kGcFeatureMic`; late ones are left out.
+  `kGcFeatureDisplayMatch` in the Hello asks for the screen to be matched, in the status says it
+  can be now. Encoders: `PcCapture::Config::codec` and `hdr` (`gui/src/pcsource.cpp`); the
+  screen: `gui/host/hostdisplay.cpp`; the microphone: `PcVirtualMic` (`gui/src/pcsource_linux.cpp`).
 - Without the app: `coplay-sim gc-find`, `coplay-sim gc-pair ADDRESS`, `coplay-sim gc-play
   ADDRESS --app-id … --key … --pads 4 --press`, `coplay-sim gc-update ADDRESS --app-id … --key …`.
 - controltogether-host's own AppImage: `scripts/build-host-appimage.sh` (the service's program,

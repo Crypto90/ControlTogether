@@ -13,9 +13,35 @@ static enum AVCodecID chiaki_codec_av_codec_id(ChiakiCodec codec)
 		case CHIAKI_CODEC_H265:
 		case CHIAKI_CODEC_H265_HDR:
 			return AV_CODEC_ID_H265;
+		case CHIAKI_CODEC_AV1:
+		case CHIAKI_CODEC_AV1_HDR:
+			return AV_CODEC_ID_AV1;
 		default:
 			return AV_CODEC_ID_H264;
 	}
+}
+
+/**
+ * The decoder for a codec: AV1 with libdav1d where it is built in (in software, and it never fails
+ * for want of the graphics card), else FFmpeg's own "av1" on the card the decoder uses (which
+ * decodes nothing without the card's AV1).
+ */
+static const AVCodec *chiaki_codec_find_decoder(ChiakiCodec codec, AVBufferRef *hw_device_ctx)
+{
+	if(chiaki_codec_is_av1(codec) && !avcodec_find_decoder_by_name("libdav1d") && hw_device_ctx)
+	{
+		const AVCodec *native = avcodec_find_decoder_by_name("av1");
+		const enum AVHWDeviceType type = ((AVHWDeviceContext *)hw_device_ctx->data)->type;
+		for(int i = 0; native; i++)
+		{
+			const AVCodecHWConfig *config = avcodec_get_hw_config(native, i);
+			if(!config)
+				break;
+			if(config->methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX && config->device_type == type)
+				return native;
+		}
+	}
+	return avcodec_find_decoder(chiaki_codec_av_codec_id(codec));
 }
 
 static double chiaki_ffmpeg_decoder_default_frame_duration_us(unsigned int max_fps)
@@ -37,7 +63,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_ffmpeg_decoder_init(ChiakiFfmpegDecoder *de
 	decoder->log = log;
 	decoder->frame_available_cb = frame_available_cb;
 	decoder->frame_available_cb_user = frame_available_cb_user;
-	decoder->hdr_enabled = codec == CHIAKI_CODEC_H265_HDR;
+	decoder->hdr_enabled = chiaki_codec_is_hdr(codec);
 	decoder->frames_lost = 0;
 	decoder->frame_recovered = false;
 	decoder->synthetic_packet_pts = 0;
@@ -136,7 +162,7 @@ CHIAKI_EXPORT void chiaki_ffmpeg_decoder_fini(ChiakiFfmpegDecoder *decoder)
 
 CHIAKI_EXPORT ChiakiErrorCode chiaki_ffmpeg_decoder_set_codec(ChiakiFfmpegDecoder *decoder, ChiakiCodec codec)
 {
-	const AVCodec *av_codec = avcodec_find_decoder(chiaki_codec_av_codec_id(codec));
+	const AVCodec *av_codec = chiaki_codec_find_decoder(codec, decoder->hw_device_ctx);
 	if(!av_codec)
 	{
 		CHIAKI_LOGE(decoder->log, "%s Codec not available", chiaki_codec_name(codec));
@@ -181,7 +207,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_ffmpeg_decoder_set_codec(ChiakiFfmpegDecode
 	decoder->av_codec = av_codec;
 	if(hw_pix_fmt != AV_PIX_FMT_NONE)
 		decoder->hw_pix_fmt = hw_pix_fmt;
-	decoder->hdr_enabled = codec == CHIAKI_CODEC_H265_HDR;
+	decoder->hdr_enabled = chiaki_codec_is_hdr(codec);
 	chiaki_mutex_unlock(&decoder->mutex);
 	CHIAKI_LOGI(decoder->log, "Decoding %s from now on", chiaki_codec_name(codec));
 	return CHIAKI_ERR_SUCCESS;

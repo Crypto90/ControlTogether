@@ -37,6 +37,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
+#include <deque>
 #include <map>
 #include <mutex>
 #include <thread>
@@ -1700,6 +1701,149 @@ class PwSound : public PcSoundSource
 };
 
 } // namespace
+
+// ------------------------------------------------------------------ a microphone for the players
+
+namespace {
+
+/**
+ * "ControlTogether microphone": a PipeWire node of the class Audio/Source, which programs list
+ * among the microphones (PipeWire's own, PulseAudio's and ALSA's through PipeWire). Its samples
+ * come from Push(); a little is kept before it starts playing, silence where none come.
+ */
+class PwMic : public PcMicSink
+{
+	public:
+		~PwMic() override
+		{
+			const PwApi &pw = Pw();
+			if(connection.loop && stream)
+			{
+				connection.Lock();
+				pw.stream_disconnect(stream);
+				pw.stream_destroy(stream);
+				stream = nullptr;
+				connection.Unlock();
+			}
+			connection.Close();
+		}
+
+		bool Open(std::string *error)
+		{
+			if(!connection.Open("psrpt-mic", -1, error))
+				return false;
+			const PwApi &pw = Pw();
+			connection.Lock();
+			// Not linked by the system to a speaker: it is a microphone that programs record from
+			stream = pw.stream_new(connection.core, "ControlTogether microphone",
+				pw.properties_new(PW_KEY_MEDIA_TYPE, "Audio", PW_KEY_MEDIA_CATEGORY, "Playback", PW_KEY_MEDIA_CLASS, "Audio/Source",
+					PW_KEY_MEDIA_ROLE, "Communication", PW_KEY_NODE_NAME, "controltogether.microphone",
+					PW_KEY_NODE_DESCRIPTION, "ControlTogether microphone", PW_KEY_NODE_NICK, "ControlTogether",
+					PW_KEY_NODE_LATENCY, "480/48000", PW_KEY_NODE_AUTOCONNECT, "false", nullptr));
+			if(!stream)
+			{
+				connection.Unlock();
+				*error = "PipeWire gave no stream";
+				return false;
+			}
+			spa_zero(stream_events);
+			stream_events.version = PW_VERSION_STREAM_EVENTS;
+			stream_events.process = &PwMic::OnProcess;
+			pw.stream_add_listener(stream, &stream_listener, &stream_events, this);
+			uint8_t buffer[512];
+			spa_pod_builder b = SPA_POD_BUILDER_INIT(buffer, sizeof(buffer));
+			spa_audio_info_raw raw;
+			spa_zero(raw);
+			raw.format = SPA_AUDIO_FORMAT_S16;
+			raw.rate = 48000;
+			raw.channels = 1;
+			raw.position[0] = SPA_AUDIO_CHANNEL_MONO;
+			const spa_pod *params[1] = { spa_format_audio_raw_build(&b, SPA_PARAM_EnumFormat, &raw) };
+			const int err = pw.stream_connect(stream, PW_DIRECTION_OUTPUT, PW_ID_ANY,
+				static_cast<pw_stream_flags>(PW_STREAM_FLAG_MAP_BUFFERS | PW_STREAM_FLAG_RT_PROCESS), params, 1);
+			connection.Unlock();
+			if(err < 0)
+			{
+				*error = "the microphone could not be connected to PipeWire";
+				return false;
+			}
+			return true;
+		}
+
+		void Push(const int16_t *samples, size_t count) override
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			// At most a quarter of a second waits: more would be heard late, the oldest goes
+			const size_t most = 48000 / 4;
+			ring.insert(ring.end(), samples, samples + count);
+			if(ring.size() > most)
+				ring.erase(ring.begin(), ring.begin() + static_cast<std::ptrdiff_t>(ring.size() - most));
+		}
+
+	private:
+		static void OnProcess(void *data)
+		{
+			auto self = static_cast<PwMic *>(data);
+			const PwApi &pw = Pw();
+			pw_buffer *b = pw.stream_dequeue_buffer(self->stream);
+			if(!b)
+				return;
+			spa_buffer *buf = b->buffer;
+			if(buf->n_datas > 0 && buf->datas[0].data && buf->datas[0].chunk)
+			{
+				spa_data &d = buf->datas[0];
+				auto out = static_cast<int16_t *>(d.data);
+				// What PipeWire asks for this round (from 0.3.49), else the node's 10 ms
+				size_t count = 480;
+#if PW_CHECK_VERSION(0, 3, 49)
+				if(b->requested)
+					count = static_cast<size_t>(b->requested);
+#endif
+				count = std::min<size_t>(count, d.maxsize / sizeof(int16_t));
+				self->Fill(out, count);
+				d.chunk->offset = 0;
+				d.chunk->stride = sizeof(int16_t);
+				d.chunk->size = static_cast<uint32_t>(count * sizeof(int16_t));
+			}
+			pw.stream_queue_buffer(self->stream, b);
+		}
+
+		/** On PipeWire's thread: what came, after 40 ms have gathered (and again after it ran dry). */
+		void Fill(int16_t *out, size_t count)
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			if(!playing && ring.size() >= 48000 / 25)
+				playing = true;
+			size_t taken = 0;
+			if(playing)
+			{
+				taken = std::min(count, ring.size());
+				std::copy(ring.begin(), ring.begin() + static_cast<std::ptrdiff_t>(taken), out);
+				ring.erase(ring.begin(), ring.begin() + static_cast<std::ptrdiff_t>(taken));
+				if(ring.empty())
+					playing = false;
+			}
+			std::fill(out + taken, out + count, static_cast<int16_t>(0));
+		}
+
+		PwConnection connection;
+		pw_stream *stream = nullptr;
+		spa_hook stream_listener = {};
+		pw_stream_events stream_events = {};
+		std::mutex mutex;
+		std::deque<int16_t> ring;
+		bool playing = false;
+};
+
+} // namespace
+
+std::unique_ptr<PcMicSink> PcLinux::OpenMic(std::string *error)
+{
+	auto mic = std::make_unique<PwMic>();
+	if(!mic->Open(error))
+		return nullptr;
+	return mic;
+}
 
 std::unique_ptr<PcSoundSource> PcLinux::OpenSound(const PcCapture::Config &config, PcSamples samples, PcSoundInfo *info, std::string *error)
 {

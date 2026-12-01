@@ -413,6 +413,18 @@ class Settings : public QObject
 		/** Its bit rate in kbit/s, fixed (up to 100 Mbit/s); 0: Auto, adapting to the network. */
 		int GetGameComputerBitrate() const		{ return settings.value("gamecomputers/bitrate", 0).toInt(); }
 		void SetGameComputerBitrate(int kbps)	{ settings.setValue("gamecomputers/bitrate", kbps); }
+		/**
+		 * A game computer's picture (docs/game-computer.md): 0 Automatic (HEVC or AV1 where both can,
+		 * else H.264), 1 H.264, 2 HEVC, 3 AV1.
+		 */
+		int GetGameComputerCodec() const		{ return qBound(0, settings.value("gamecomputers/codec", 0).toInt(), 3); }
+		void SetGameComputerCodec(int codec)	{ settings.setValue("gamecomputers/codec", codec); }
+		/** HDR10 where the game computer's screen shows HDR (HEVC and AV1, the Vulkan renderer). */
+		bool GetGameComputerHdr() const			{ return settings.value("gamecomputers/hdr", true).toBool(); }
+		void SetGameComputerHdr(bool on)		{ settings.setValue("gamecomputers/hdr", on); }
+		/** "Match its screen to this one": the game computer's screen set to the picture's height and frame rate. */
+		bool GetGameComputerMatchScreen() const	{ return settings.value("gamecomputers/match_screen", false).toBool(); }
+		void SetGameComputerMatchScreen(bool on)	{ settings.setValue("gamecomputers/match_screen", on); }
 		QVariantMap GetCoPlayPcTarget() const	{ return settings.value("coplay/pc_target").toMap(); }
 		void SetCoPlayPcTarget(const QVariantMap &t)	{ settings.setValue("coplay/pc_target", t); }
 		/** Its picture's bit rate in kbit/s, at most (the Host page's Bit rate); 0: by the picture's size and frame rate. */

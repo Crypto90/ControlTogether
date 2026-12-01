@@ -25,6 +25,8 @@
 
 class HostUpdater;
 class VirtualPads;
+class PcVirtualMic;
+namespace HostDisplay { class Matcher; }
 
 class HostService : public QObject
 {
@@ -80,8 +82,8 @@ class HostService : public QObject
 		std::vector<uint8_t> plugged_for;
 		/** Why a player who holds a PlayStation controller got an Xbox controller here; with the status. */
 		QString pads_note;
-		/** What this game computer can do (coplay::GcFeature bits), in its status. */
-		static uint32_t Features();
+		/** What this game computer can do with controllers, power and Steam's games (coplay::GcFeature bits), in its status. */
+		static uint32_t ControllerFeatures();
 		/** The app asks to sleep, restart or shut down this computer (a coplay::GcPowerAction). */
 		void Power(uint32_t request, uint8_t action);
 		/** One is under way: the session has ended, the system is asked in a moment. */
@@ -119,10 +121,35 @@ class HostService : public QObject
 		 */
 		bool AskPortal(const QString &token, std::function<void()> on_screen,
 			std::function<void(const PcPortal::Stream &stream, const QString &error)> done);
+		/** Matches the screen to the picture first where the app asks (and it can), then OpenPicture(). */
 		void StartCapture(const PcSource::Target &target, const coplay::GcHello &hello, int session);
-		/** The picture and sound of a target for the session, started; null with *error if it cannot. */
+		void OpenPicture(const PcSource::Target &target, const coplay::GcHello &hello, int session);
+		/**
+		 * The picture and sound of a target for the session, started; null with *error if it cannot.
+		 * `restart`: after switching modes, in the codec the session has (the app's decoder stays with it).
+		 */
 		std::unique_ptr<PcCapture> NewCapture(const PcSource::Target &target, const coplay::GcHello &hello, int session,
-			std::string *error);
+			std::string *error, bool restart = false);
+
+		// What it can do beyond H.264 SDR (docs/game-computer.md): GcStatus::features
+		/** Its encoders' HEVC and AV1, HDR where it also captures HDR, its microphone: found once at start. */
+		uint32_t own_features = 0;
+		/** Whether it can set its screen's mode now (not in Steam's Game Mode): found at each session's start. */
+		bool display_possible = false;
+		/** What the status says it can do now of these (with ControllerFeatures(): GcStatus::features). */
+		uint32_t MediaFeatures() const;
+		/** The session's codec (the Welcome's) and whether it is HDR10 now. */
+		coplay::VideoCodec session_codec = coplay::VideoCodec::H264;
+		/** HDR10's metadata for the app, where the picture is HDR. */
+		void SendHdrMeta(const PcSource::Target &target);
+		/** The players' microphone (PcVirtualMic), while an app that sends one plays. */
+		std::unique_ptr<PcVirtualMic> mic;
+		mutable std::mutex mic_mutex;
+		/** Its screen set to the picture (HostDisplay), and put back. */
+		std::unique_ptr<HostDisplay::Matcher> display;
+		/** Why it could not put the screen back, said once. */
+		QString display_restore_said;
+		void RestoreDisplay(const QString &when);
 
 		// Switching between Game Mode and Desktop Mode (Linux): the session and the players'
 		// controllers stay, the picture follows the mode that comes

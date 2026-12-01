@@ -542,7 +542,12 @@ void QmlBackend::startGameComputer(const QString &id)
 	info.video_profile.width = static_cast<unsigned int>((height * 16 / 9 + 1) & ~1);
 	info.video_profile.max_fps = static_cast<unsigned int>(std::clamp(settings->GetGameComputerFps(), 30, 120));
 	info.pc_video_kbps = settings->GetGameComputerBitrate();
+	// The decoder starts with H.264; the Welcome says the codec it chose from what this app asks for
 	info.video_profile.codec = CHIAKI_CODEC_H264;
+	info.gc_codec = settings->GetGameComputerCodec();
+	// HDR needs the Vulkan renderer, as a console's
+	info.gc_hdr = settings->GetGameComputerHdr() && settings->GetRenderBackend() != RenderBackend::OpenGL;
+	info.gc_match_screen = settings->GetGameComputerMatchScreen();
 	info.enable_dualsense = false;
 	info.coplay_room_game = e.value(QStringLiteral("app")).toString();
 	info.coplay_room_title_id = QString();
