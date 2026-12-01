@@ -826,13 +826,14 @@ int pad_gc_play(const PadArgs *args, const PadIo *io, const char *version)
 	// One controller: player 1 (an Xbox 360 pad there; --dualsense changes nothing yet)
 	hello.pads = 1;
 
+	// First: a warning about a line on stdin comes after it
+	EmitSimple(io, "connecting");
 	auto play = std::make_shared<GcPlay>();
 	play->io = *io;
 	// Detached: when the session ends by itself it may still wait for a line; the program ends
 	// without it (main.c's finish)
 	std::thread(ReadStdin, play).detach();
 
-	EmitSimple(io, "connecting");
 	const uint64_t started = coplay::NowMs();
 	unsigned int attempt = 0;
 	PadGcEnd end = PadGcEnd::Stopped;
