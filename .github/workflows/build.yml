@@ -3,7 +3,7 @@
 # The relay a host can run on a server of its own (docs/relay.md) is built for all
 # three as one file each, and as a container image for a release. So is
 # controltogether-pad (docs/pad-helper.md), which CryptoPad starts to play on a
-# console with the controller only: one zip per system.
+# console or a game computer with the controller only: one zip per system.
 #
 # Every build job is "run one script from scripts/ inside a public image or on
 # a stock runner", so a build can be reproduced on your own machine (the scripts
@@ -114,7 +114,7 @@ jobs:
 
   pad-linux:
     # controltogether-pad as one static file for any x86_64 Linux, built in Alpine (musl). It
-    # needs no more of the project than the library's sources and four small submodules.
+    # needs no more of the project than the library's and co-play's sources and four small submodules.
     name: Pad helper for Linux (x86_64)
     runs-on: ubuntu-24.04
     timeout-minutes: 20

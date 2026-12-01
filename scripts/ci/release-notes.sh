@@ -122,7 +122,7 @@ if [ -n "$pad_rows" ]; then
 	echo
 	echo "### controltogether-pad, for CryptoPad"
 	echo
-	echo "Plays on a PS5 or PS4 in your network with the controller only: [CryptoPad](https://github.com/Crypto90/CryptoPad) starts it to pass a controller of your computer through to the console while it still draws it for OBS. Nothing to start by hand; the files keep their names from release to release. For developers: [docs/pad-helper.md]($SERVER/$REPO/blob/v$VERSION/docs/pad-helper.md)."
+	echo "Plays on a PS5 or PS4, or on a ControlTogether game computer (a Steam Deck, Steam Machine or PC with controltogether-host), in your network with the controller only: [CryptoPad](https://github.com/Crypto90/CryptoPad) starts it to pass a controller of your computer through while it still draws it for OBS. Nothing to start by hand; the files keep their names from release to release. For developers: [docs/pad-helper.md]($SERVER/$REPO/blob/v$VERSION/docs/pad-helper.md)."
 	echo
 	echo "| System | File | How to start |"
 	echo "| --- | --- | --- |"
