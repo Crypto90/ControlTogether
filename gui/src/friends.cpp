@@ -1248,6 +1248,47 @@ QString FriendsClient::Fingerprint() const
 	return enabled ? OwnFp(state) : QString();
 }
 
+bool FriendsClient::SessionIdentity(fc::Identity &out) const
+{
+	return enabled && Identity(out);
+}
+
+std::vector<fc::KnownFriend> FriendsClient::SessionFriends() const
+{
+	std::vector<fc::KnownFriend> out;
+	if(!enabled)
+		return out;
+	const QJsonObject friends = state.value(QStringLiteral("friends")).toObject();
+	const QJsonObject cards = state.value(QStringLiteral("cards")).toObject();
+	for(auto it = friends.constBegin(); it != friends.constEnd(); ++it)
+	{
+		if(it.value().toObject().value(QStringLiteral("state")).toString() != QLatin1String("friend"))
+			continue;
+		// Its keys from its card, checked again: the host's signature in an ask is checked with them
+		fc::Bytes bytes;
+		fc::Card card;
+		if(!UnB64(cards.value(it.key()).toString(), bytes) || !fc::DecodeCard(bytes, card) || B64(card.fp) != it.key())
+			continue;
+		fc::KnownFriend f;
+		f.fp = card.fp;
+		f.iks = card.iks;
+		f.ikd = card.ikd;
+		out.push_back(f);
+	}
+	return out;
+}
+
+bool FriendsClient::IsFriend(const QString &fp) const
+{
+	return enabled && !fp.isEmpty() && fp != OwnFp(state)
+		&& state.value(QStringLiteral("friends")).toObject().value(fp).toObject().value(QStringLiteral("state")).toString() == QLatin1String("friend");
+}
+
+QString FriendsClient::FriendName(const QString &fp) const
+{
+	return IsFriend(fp) ? state.value(QStringLiteral("friends")).toObject().value(fp).toObject().value(QStringLiteral("name")).toString() : QString();
+}
+
 QString FriendsClient::Link() const
 {
 	if(!enabled)

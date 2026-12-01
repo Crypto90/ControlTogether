@@ -1026,6 +1026,21 @@ Rectangle {
                     onToggled: panel.session.coplayLocked = !checked
                 }
 
+                // Remote desktop for everybody on the friends list who joins, each proved by their friends
+                // identity (docs/remote-desktop.md): this session only, private sessions only. Players the
+                // host took it back from in their menu stay without it; the red bar's Stop switches it off.
+                C.ToggleRow {
+                    readonly property bool gameComputer: !!panel.session && panel.session.gameComputer
+                    readonly property bool friendsOn: !!Chiaki.friends && Chiaki.friends.enabled
+                    visible: panel.hosting && panel.session.coplayDesktopPossible
+                    enabled: friendsOn || checked
+                    title: gameComputer ? qsTr("Friends may control the game computer") : qsTr("Friends may control this computer")
+                    subtitle: friendsOn || checked ? qsTr("Everybody on your friends list who joins can use the pointer and keys. Only for this session.")
+                                                   : qsTr("Switch on friends first: only people on your friends list get it.")
+                    checked: panel.hosting && panel.session.coplayFriendsDesktop
+                    onToggled: panel.session.coplayFriendsDesktop = checked
+                }
+
                 // How many may be in, changed while playing; fewer than are in removes nobody
                 RowLayout {
                     Layout.fillWidth: true

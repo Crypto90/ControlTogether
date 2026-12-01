@@ -99,6 +99,17 @@ class FriendsClient : public QObject
 		int Pending() const { return pending_calls; }
 		/** This identity's fingerprint, base64url. */
 		QString Fingerprint() const;
+		/**
+		 * For a session (Friends may control this computer, docs/remote-desktop.md): this identity's
+		 * keys; false while friends are off.
+		 */
+		bool SessionIdentity(coplay::friends::Identity &out) const;
+		/** For a session: every friend whose card is here, with its identity's public keys. */
+		std::vector<coplay::friends::KnownFriend> SessionFriends() const;
+		/** Whether a fingerprint (base64url) is a friend's now: on the list, not only asked, nor blocked. */
+		bool IsFriend(const QString &fp) const;
+		/** A friend's name as the friends list shows it; empty for none. */
+		QString FriendName(const QString &fp) const;
 		bool Online() const { return online; }
 		QString Problem() const { return problem; }
 		QString Link() const;
