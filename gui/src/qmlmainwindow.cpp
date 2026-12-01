@@ -331,6 +331,8 @@ private:
 
 // The stream statistics' colours, the app's own: its text, its quieter labels, and its
 // good, waiting and bad states
+/** The longest the render thread waits for the graphics card to finish a frame (beginFrame()). */
+static constexpr uint64_t kQuickGpuWaitNs = 5000000000ull;
 static constexpr const char *kStatsTextColour = "#f3f1ff";
 static constexpr const char *kStatsLabelColour = "#b9b4d6";
 static constexpr const char *kStatsGoodColour = "#34d399";
@@ -6828,7 +6830,11 @@ void QmlMainWindow::beginFrame()
         .pSemaphores = &quick_sem,
         .pValues = &quick_sem_value,
     };
-    const VkResult wait_result = vk_funcs.vkWaitSemaphores(placebo_vulkan->device, &wait_info, UINT64_MAX);
+    // A few seconds at most: a wait without end froze the whole app (the GUI thread waits for this
+    // one in update()) when the graphics card never got to the frame, as on an AMD card in 0.9.7 and
+    // 0.9.8 with This computer chosen. Then Vulkan counts as stopped, and the app starts again with
+    // OpenGL, as when the device is lost.
+    const VkResult wait_result = vk_funcs.vkWaitSemaphores(placebo_vulkan->device, &wait_info, kQuickGpuWaitNs);
     if (wait_result != VK_SUCCESS) {
         qCWarning(chiakiGui)
             << "Failed waiting for Qt Quick Vulkan semaphore"
@@ -6841,6 +6847,8 @@ void QmlMainWindow::beginFrame()
         pl_vulkan_release_ex(placebo_vulkan->gpu, &release_params);
         if (wait_result == VK_ERROR_DEVICE_LOST) {
             handleVulkanDeviceLost(QStringLiteral("vkWaitSemaphores returned VK_ERROR_DEVICE_LOST"));
+        } else if (wait_result == VK_TIMEOUT) {
+            handleVulkanDeviceLost(QStringLiteral("the graphics card did not finish a frame within %1 s").arg(kQuickGpuWaitNs / 1000000000ull));
         } else {
             swapchain_recreate_pending.storeRelease(1);
             QMetaObject::invokeMethod(this, [this]() {
@@ -6867,7 +6875,8 @@ void QmlMainWindow::beginFrame()
             .pSemaphores = &live_overlay_sem,
             .pValues = &live_overlay_sem_value,
         };
-        vk_funcs.vkWaitSemaphores(placebo_vulkan->device, &live_wait_info, UINT64_MAX);
+        if (vk_funcs.vkWaitSemaphores(placebo_vulkan->device, &live_wait_info, kQuickGpuWaitNs) == VK_TIMEOUT)
+            qCWarning(chiakiGui) << "The stream's picture was not drawn within" << kQuickGpuWaitNs / 1000000000ull << "s";
         live_overlay_wait = false;
     }
 

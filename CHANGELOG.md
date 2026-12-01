@@ -4,6 +4,14 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
+## 0.9.9
+
+- **Fixed: the app no longer freezes for good when the graphics card stops finishing pictures.** On some
+  Windows computers with an AMD graphics card, choosing **This computer** on the Host page could leave the
+  whole window frozen ("not responding") until it was closed, in 0.9.8 and before. The app now waits at
+  most five seconds for a picture; then it says that the graphics card stopped answering and starts again
+  with OpenGL for this time, as it already did when the graphics card was lost.
+
 ## 0.9.8
 
 - **New: room codes, twelve digits to tell somebody.** Every session you host has a room code such as `4721 0386 5590`, easy to say over voice chat or to type with a controller. It is on the **Host…** page above the invites and in the stream menu's room panel, each with **Copy**. A friend types it under **Join…** in the app (or `join 123456789012` on the command line), or at the top of [play.controltogether.com](https://play.controltogether.com/) in a browser, and gets in as with the invite. It works while you host, and **New invite** makes a new one. Free for everybody. The list of rooms keeps the invite sealed under a name worked out from the code and never sees the code or the invite; one network can look up 20 codes an hour, so nobody guesses their way in. Hidden in streamer mode. See [docs/room-codes.md](docs/room-codes.md).
