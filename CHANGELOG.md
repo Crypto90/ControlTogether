@@ -4,6 +4,12 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
+## 0.9.10
+
+- **New: a game computer's picture in HEVC or AV1, and in HDR.** The app and a game computer now agree on the picture's codec when you start: HEVC where both can (sharper than H.264 at the same bit rate), else AV1, else H.264 as before. HEVC and AV1 come from the game computer's graphics card: NVIDIA, AMD and Intel on Windows, NVIDIA, AMD and Intel on SteamOS and Linux (the Steam Deck's and Steam Machine's AMD graphics too), VideoToolbox's HEVC on a Mac. Where its screen shows HDR and it can capture it, the picture comes in HDR10, shown by the app as a PS5's HDR; so far on a Mac with Apple silicon and macOS 15 (Windows and SteamOS give the screen sharing no HDR yet: SDR there). **Settings › Game computer › Playing on a game computer** has **Video codec** (Automatic, H.264, HEVC, AV1) and **HDR**. Friends get the HEVC picture as from a PS5; AV1 only while you play alone. Both computers need 0.9.10. See [docs/game-computer.md](docs/game-computer.md).
+- **New: your microphone in the game computer's games.** On a SteamOS or Linux game computer, the stream menu's microphone button is **Microphone on <its name>**: what you say goes to **ControlTogether microphone** there, which its games, Steam's voice chat and Discord list among their microphones, while you play. Windows and macOS have no such microphone without a driver installed for it, so the button does not show for them.
+- **New: Match its screen to this one.** Switched on in the same place, the game computer's screen takes your picture's height and frame rate while you play (a 4K TV at 1080p and 120 Hz when that is what you stream), so the game draws only what you see, and goes back afterwards, also after a crash. On Windows, a Mac, and SteamOS's Desktop Mode or another Linux desktop with KDE, wlroots or X11; not in Steam's Game Mode, where Steam sets the screen.
+
 ## 0.9.9
 
 - **Fixed: choosing This computer no longer freezes the app.** On Windows with some AMD graphics cards (seen
