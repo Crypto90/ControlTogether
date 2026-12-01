@@ -70,7 +70,7 @@ class FriendsClient;
 class PcCapture;
 class PcInput;
 class QEvent;
-namespace coplay { struct KeyMouseUpdate; }
+namespace coplay { struct KeyMouseUpdate; struct KeyMouseState; class DesktopPointer; }
 class PcPortal;
 class VirtualPads;
 namespace coplay { class GameComputerClient; struct GcStatus; struct PadState; }
@@ -278,6 +278,8 @@ class SdeckHapticsWorker;
 		QString gc_kind;
 		/** Asleep (not found, but it said which adapters wake it): woken first (magic packet), "aa:bb:…" each. */
 		QStringList gc_wake;
+		/** Control the game computer was on the last time (its entry's "desktop", Settings::GetGameComputers()). */
+		bool gc_desktop = false;
 
 	StreamSessionConnectInfo() {}
 	StreamSessionConnectInfo(
@@ -336,6 +338,12 @@ class StreamSession : public QObject
 	 * too (a guest then has gameComputerMode). Set with the setting coplayGuestsSwitchModes.
 	 */
 	Q_PROPERTY(bool coplayGuestsSwitchModes READ GetCoPlayGuestsSwitchModes WRITE SetCoPlayGuestsSwitchModes NOTIFY GameComputerSwitchingChanged)
+	/**
+	 * The host of a game computer: Control the game computer. Its own mouse and keyboard work
+	 * there, over its picture, while this window is in front (docs/remote-desktop.md); remembered
+	 * for that game computer (StreamSessionConnectInfo::gc_desktop).
+	 */
+	Q_PROPERTY(bool gameComputerDesktop READ GetGameComputerDesktop WRITE setGameComputerDesktop NOTIFY CoPlayChanged)
 	Q_PROPERTY(QString pcSourceName READ GetPcSourceName CONSTANT)
 	/** What its picture is: "window", "screen", "device" (a capture card), ... (PcSource::Target). */
 	Q_PROPERTY(QString pcSourceKind READ GetPcSourceKind CONSTANT)
@@ -734,9 +742,12 @@ class StreamSession : public QObject
 		void PcKeyMouse(const coplay::KeyMouseUpdate &u);
 		/** Remote desktop: the guest that may control this computer (or the game computer) moves, clicks, types. */
 		void PcDesktop(const coplay::KeyMouseUpdate &u);
-		/** Who moves the remote pointer now (a slot, 0 nobody), and when it last did. */
-		uint8_t pc_desktop_owner = 0;
-		uint64_t pc_desktop_owner_ms = 0;
+		/**
+		 * Remote desktop's one pointer (coplay/desktop.h): the guests who may control this computer or
+		 * the game computer, and the host's own on its game computer. Made when first needed.
+		 */
+		std::unique_ptr<coplay::DesktopPointer> remote_pointer;
+		coplay::DesktopPointer &RemotePointer();
 		/** When each guest that may control this computer last did something (for the red bar). */
 		std::map<uint8_t, uint64_t> pc_desktop_active_ms;
 		/** Gives or takes remote desktop for one guest; false if it could not be given (this computer's input did not open). */
@@ -811,10 +822,24 @@ class StreamSession : public QObject
 		void GcConnected(const std::shared_ptr<coplay::GameComputerClient> &client);
 		void GcStop();
 		void GcUpdatePads();
-		/** Remote desktop on the game computer: what the guest that controls it holds and where it points. */
-		void GcDesktop(const coplay::KeyMouseUpdate &u);
-		int32_t gc_desktop_wheel_y = 0;
-		int32_t gc_desktop_wheel_x = 0;
+		/** Control the game computer is on (gameComputerDesktop). */
+		bool gc_desktop_on = false;
+		/** What the host's own mouse and keys hold there, and where its pointer is over the picture. */
+		std::unique_ptr<coplay::KeyMouseState> gc_desktop_own;
+		/** The host's pointer has been over the picture since the window caught it: until then nothing goes. */
+		bool gc_desktop_placed = false;
+		/** The game computer takes Desktop packets (0.9.8 and newer: coplay::GcStatus::takes_desktop). */
+		bool gc_takes_desktop = false;
+		/** The host's own mouse and keys go to the game computer now: on, connected, and it takes them. */
+		bool GcDesktopCapturing() const;
+		/** The host's own state to the game computer, with the wheel moved by these steps. */
+		void GcDesktopOwn(int wheel_y, int wheel_x);
+		/** The host's own lets go of everything there (its menu opened, switched off, the window went). */
+		void GcDesktopLetGo();
+		/** Control the game computer cannot work with this game computer (older than 0.9.8): said once, and off. */
+		void GcDesktopTooOld();
+		/** As a guest: the host lets us control its computer, and we do now. */
+		bool GuestDesktopCapturing() const;
 		void GcOnStatus(const coplay::GcStatus &status);
 		/** Cancels a handshake that is still running (GcStop()); guarded by pc_players_mutex. */
 		std::shared_ptr<coplay::GameComputerClient> gc_client_pending;
@@ -996,6 +1021,9 @@ class StreamSession : public QObject
 		bool GetGameComputerWaking() const { return gc_waking; }
 		bool GetCoPlayGuestsSwitchModes() const { return gc_guests_switch_modes; }
 		void SetCoPlayGuestsSwitchModes(bool on);
+		bool GetGameComputerDesktop() const { return gc_desktop_on; }
+		/** Control the game computer, on or off; kept for that game computer (GameComputerDesktopRemembered). */
+		void setGameComputerDesktop(bool on);
 		/** Asks the game computer to switch to its other mode (gameComputerMode): Game Mode or Desktop Mode. */
 		Q_INVOKABLE void gameComputerSwitchMode();
 		QString GetGameComputerName() const { return gc_name; }
@@ -1069,7 +1097,7 @@ class StreamSession : public QObject
 		void SetCoPlayKeyMouse(bool on);
 		/** This window's mouse and keys go to the host's game now (QmlMainWindow::event). */
 		bool CoPlayKeyMouseCapturing() const;
-		/** A key, a mouse button or the wheel, while CoPlayKeyMouseCapturing(). */
+		/** A key, a mouse button or the wheel, while CoPlayKeyMouseCapturing() or CoPlayDesktopCapturing(). */
 		void CoPlayKeyMouseEvent(QEvent *event);
 		/** The mouse moved this many pixels, while CoPlayKeyMouseCapturing(). */
 		void CoPlayKeyMouseMove(int dx, int dy);
@@ -1140,10 +1168,14 @@ class StreamSession : public QObject
 		void SetFriends(FriendsClient *friends);
 		/** As a guest: control the host's computer (where it lets us), or play again. */
 		Q_INVOKABLE void coplaySetDesktopOn(bool on);
-		/** As a guest: where the pointer is over the picture (0..1 each way), while we control the host's computer. */
+		/**
+		 * Where the pointer is over the picture (0..1 each way), while we control the host's computer
+		 * as a guest, or our own game computer as its host (Control the game computer).
+		 */
 		void CoPlayDesktopPointer(double x, double y);
-		/** As a guest: a key the system would keep (the Windows key, Alt+Tab), taken from it while we control the host's computer. */
+		/** A key the system would keep (the Windows key, Alt+Tab), taken from it meanwhile. */
 		void CoPlayDesktopKey(uint8_t hid, bool down);
+		/** This window's pointer, clicks and keys go to a computer over its picture now (QmlMainWindow::MouseCatch::Desktop). */
 		bool CoPlayDesktopCapturing() const;
 		/** Hosting: remote desktop can be given here (a game on this computer or a game computer, a private session). */
 		bool GetCoPlayDesktopPossible() const;
@@ -1343,6 +1375,8 @@ class StreamSession : public QObject
 		void GameComputerSwitchingChanged();
 		/** The game computer (its id) does not know this app any more: it has to pair again. */
 		void GameComputerNotPaired(const QString &id);
+		/** Control the game computer was switched on or off: kept for that game computer (its id) for next time. */
+		void GameComputerDesktopRemembered(const QString &id, bool on);
 		void CoPlayMediaChanged();
 		void CoPlayMusicChanged();
 		void CoPlayMusicListChanged();

@@ -505,6 +505,8 @@ void QmlBackend::startGameComputer(const QString &id)
 	// Not found, and it said which adapters wake it: woken first ("Wake up & play")
 	if(f.isEmpty())
 		info.gc_wake = s.value(QStringLiteral("wake")).toStringList();
+	// Control the game computer: on again where it was on the last time
+	info.gc_desktop = s.value(QStringLiteral("desktop")).toBool();
 	// What it shares: a window or a screen of it chosen in the app, else its whole screen
 	info.pc_target = s.value(QStringLiteral("target")).toMap();
 	if(info.pc_target.value(QStringLiteral("kind")).toString().isEmpty())
@@ -525,5 +527,28 @@ void QmlBackend::startGameComputer(const QString &id)
 	info.coplay_room_title_id = QString();
 	createSession(info);
 	if (session)
+	{
 		connect(session, &StreamSession::GameComputerNotPaired, this, &QmlBackend::gameComputerNotPaired);
+		connect(session, &StreamSession::GameComputerDesktopRemembered, this, &QmlBackend::rememberGameComputerDesktop);
+	}
+}
+
+void QmlBackend::rememberGameComputerDesktop(const QString &id, bool on)
+{
+	QVariantList stored = settings->GetGameComputers();
+	bool changed = false;
+	for(QVariant &v : stored)
+	{
+		QVariantMap m = v.toMap();
+		if(m.value(QStringLiteral("id")).toString() != id || m.value(QStringLiteral("desktop")).toBool() == on)
+			continue;
+		if(on)
+			m[QStringLiteral("desktop")] = true;
+		else
+			m.remove(QStringLiteral("desktop"));
+		v = m;
+		changed = true;
+	}
+	if(changed)
+		settings->SetGameComputers(stored);
 }

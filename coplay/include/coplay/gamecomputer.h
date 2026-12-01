@@ -378,6 +378,12 @@ struct GcStatus
 	 * do not send it.
 	 */
 	uint8_t steam_menu = 0;
+	/**
+	 * Read, never sent: the game computer takes remote desktop (GcPacket::Desktop), which came
+	 * with steam_menu in 0.9.8. Its status carries that byte; older ones neither (they ignore
+	 * Desktop packets). Apps say so instead of sending into nothing.
+	 */
+	bool takes_desktop = false;
 };
 
 /** What GcStatus::mode says, and what GcPacket::ModeSwitch asks for. */
@@ -711,10 +717,18 @@ class GameComputerClient
 		/** Asks the game computer to switch to Game Mode or Desktop Mode (a GcMode; see GcStatus::mode). */
 		void SwitchMode(uint8_t mode);
 		/**
-		 * Remote desktop: what the guest that controls the game computer holds and where its
-		 * pointer is (KeyMouseState::absolute; the wheel as running totals), or `gone` to let go.
+		 * Remote desktop: what controls the game computer holds and where its pointer is
+		 * (KeyMouseState::absolute; the wheel as running totals), or `gone` to let go (the wheel's
+		 * totals stay as they were, so that the next steps count from them).
 		 */
 		void SetDesktop(const KeyMouseState &state, bool gone);
+		/**
+		 * The same, as a DesktopPointer gives it (desktop.h): the wheel moved by wheel_y/wheel_x
+		 * since the last, the client keeping the totals.
+		 */
+		void MoveDesktop(const KeyMouseState &state, int wheel_y, int wheel_x);
+		/** Remote desktop: lets go of every key and button there. */
+		void LetGoDesktop();
 		uint32_t RttMs() const;
 		FrameAssembler::Stats VideoStats() const;
 

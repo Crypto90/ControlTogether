@@ -12,6 +12,7 @@
 #include <virtualpads.h>
 #include <keymouse.h>
 
+#include <coplay/desktop.h>
 #include <coplay/gamecomputer.h>
 
 #include <chiaki/base64.h>
@@ -515,6 +516,8 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 			gc_name = connect_info.gc_name;
 			gc_kind = connect_info.gc_kind;
 			gc_wake = connect_info.gc_wake;
+			// Control the game computer as it was the last time (its row in the room panel)
+			gc_desktop_on = connect_info.gc_desktop;
 			// Mouse and keyboard reach a game on this computer only
 			pc_key_mouse = false;
 		}

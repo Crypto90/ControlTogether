@@ -234,7 +234,7 @@ bool HostService::Start(QString *error)
 		if(capture)
 			capture->RequestKeyframe();
 	};
-	// Remote desktop: the guest the app's host lets control this computer
+	// Remote desktop: the app's host itself (Control the game computer), or a guest it lets
 	config.on_desktop = [this](const coplay::KeyMouseState &state, int wheel_y, int wheel_x, bool gone) {
 		QMetaObject::invokeMethod(this, [this, state, wheel_y, wheel_x, gone] { Desktop(state, wheel_y, wheel_x, gone); }, Qt::QueuedConnection);
 	};
@@ -1082,7 +1082,7 @@ void HostService::Desktop(const coplay::KeyMouseState &state, int wheel_y, int w
 			return;
 		}
 		desktop_input = std::move(input);
-		Log(QStringLiteral("Remote desktop: a guest controls this computer"));
+		Log(QStringLiteral("Remote desktop: the app that plays here controls this computer (its host's own mouse and keyboard, or a guest's)"));
 	}
 	desktop_input->ApplyDesktop(state.x, state.y, wheel_y, wheel_x, state.buttons, state.keys);
 }

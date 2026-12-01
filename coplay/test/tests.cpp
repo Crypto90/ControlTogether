@@ -7,6 +7,7 @@
 
 #include <coplay/blob.h>
 #include <coplay/client.h>
+#include <coplay/desktop.h>
 #include <coplay/friends_crypto.h>
 #include <coplay/gamecomputer.h>
 #include <coplay/host.h>
@@ -11225,13 +11226,16 @@ TEST(gc_status_says_when_it_switches_modes_older_ones_do_not)
 		CHECK(ReadGcStatus(r, back));
 		CHECK(back.switching == kGcSwitchingToGameMode && back.rumble_left[3] == 7 && back.width == 1920);
 		CHECK(back.mode == kGcModeDesktop && back.steam_menu == 1);
+		// Steam's screens came with remote desktop (0.9.8): it takes Desktop packets
+		CHECK(back.takes_desktop);
 	}
 	{
-		// From 0.9.7: the mode, but nothing about Steam's own screens
+		// From 0.9.7: the mode, but nothing about Steam's own screens, nor remote desktop
 		ByteReader r(buf.data(), buf.size() - 1);
 		GcStatus older;
 		CHECK(ReadGcStatus(r, older));
 		CHECK(older.mode == kGcModeDesktop && older.steam_menu == 0);
+		CHECK(!older.takes_desktop);
 	}
 	{
 		// From before 0.9.7: switching, but no mode to switch from the app
@@ -11320,6 +11324,143 @@ TEST(gc_session_remote_desktop)
 		CHECK(rig.desktop[0].state.buttons == kMouseLeft && rig.desktop[0].state.keys == std::vector<uint8_t>{ 0x04 });
 		CHECK(rig.desktop[1].wheel_y == 120 && !rig.desktop[1].gone);
 		CHECK(rig.desktop[2].gone);
+	}
+	client.Stop();
+	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 2000));
+	rig.server->Stop();
+}
+
+TEST(desktop_pointer_host_at_once_guests_after_a_rest)
+{
+	// One pointer: whoever uses it keeps it; a guest gets it once it rests half a second, the
+	// host's own at once; what the one before held is let go of
+	std::vector<std::string> out;
+	DesktopPointer::Out o;
+	o.apply = [&](const KeyMouseState &s, int wheel_y, int) {
+		out.push_back("apply " + std::to_string(s.x) + " " + std::to_string(wheel_y));
+	};
+	o.let_go = [&]() { out.push_back("let go"); };
+	DesktopPointer p(o);
+	KeyMouseState a, b, h;
+	a.x = 1;
+	b.x = 2;
+	h.x = 9;
+	CHECK(p.Owner() == kDesktopNobody);
+	CHECK(p.Update(3, a, 0, 0, 1000));
+	CHECK(p.Owner() == 3);
+	// Another guest, while guest 3 is at it: dropped
+	CHECK(!p.Update(4, b, 0, 0, 1000 + kDesktopRestMs - 1));
+	// Guest 3 rested long enough: guest 4 gets it, guest 3's keys go first
+	CHECK(p.Update(4, b, 0, 0, 1000 + kDesktopRestMs));
+	CHECK(p.Owner() == 4);
+	// The host's own takes it at once
+	CHECK(p.Update(kDesktopHost, h, 120, 0, 1600));
+	CHECK(p.Owner() == kDesktopHost);
+	// ... and keeps it while it uses it: a guest waits for its rest
+	CHECK(!p.Update(4, b, 0, 0, 1601));
+	CHECK(!p.Update(3, a, 0, 0, 1600 + kDesktopRestMs - 1));
+	CHECK(p.Update(kDesktopHost, h, 0, 0, 2000));
+	CHECK(!p.Update(3, a, 0, 0, 2000 + kDesktopRestMs - 1));
+	// Somebody who does not have it stops: nothing happens
+	CHECK(!p.Leave(3));
+	// The host switches it off: everything is let go of, and the next guest has it at once
+	CHECK(p.Leave(kDesktopHost));
+	CHECK(p.Owner() == kDesktopNobody);
+	CHECK(!p.Leave(kDesktopHost));
+	CHECK(p.Update(3, a, 0, 0, 2001));
+	CHECK(p.Owner() == 3);
+	const std::vector<std::string> want = {
+		"apply 1 0",
+		"let go", "apply 2 0",
+		"let go", "apply 9 120",
+		"apply 9 0",
+		"let go",
+		"apply 1 0",
+	};
+	CHECK(out == want);
+	// Its output gone (the game computer's session ended): nobody, and not a word to it
+	p.Reset();
+	CHECK(p.Owner() == kDesktopNobody);
+	CHECK(out.size() == want.size());
+}
+
+TEST(gc_session_host_controls_its_game_computer)
+{
+	// The host's own mouse and keyboard on its game computer (Control the game computer): Desktop
+	// packets like a guest's, the pointer the host's at once over a guest's; off lets go of it all
+	GcRig rig;
+	rig.accept_after_ms = 0;
+	const GameComputerId app = RandomGameComputerId();
+	GcPairOutcome paired = rig.Pair(app);
+	CHECK(paired.result == GcPairResult::Paired);
+	GameComputerClientConfig c;
+	c.address = rig.Where();
+	c.app_id = app;
+	c.pair_key = paired.key;
+	GameComputerClient client(c);
+	std::string error;
+	CHECK(client.Connect(&error));
+	// A game computer of now says it takes remote desktop
+	CHECK(client.Welcome().status.takes_desktop);
+	client.Start(GameComputerClientCallbacks());
+	DesktopPointer::Out o;
+	o.apply = [&](const KeyMouseState &s, int wheel_y, int wheel_x) { client.MoveDesktop(s, wheel_y, wheel_x); };
+	o.let_go = [&]() { client.LetGoDesktop(); };
+	DesktopPointer pointer(o);
+	auto seen = [&](size_t n) {
+		return WaitFor([&]() {
+			std::lock_guard<std::mutex> lock(rig.mutex);
+			return rig.desktop.size() >= n;
+		}, 2000);
+	};
+
+	// A guest the host lets holds A over the top left and scrolls
+	KeyMouseState guest;
+	guest.absolute = true;
+	guest.x = 100;
+	guest.y = 200;
+	guest.keys = { 0x04 };
+	CHECK(pointer.Update(5, guest, 0, 0, 1000));
+	CHECK(pointer.Update(5, guest, 240, 0, 1010));
+	CHECK(seen(2));
+	// The host's own, 50 ms later: its at once, the guest's A let go of first
+	KeyMouseState own;
+	own.absolute = true;
+	own.x = 32768;
+	own.y = 40000;
+	own.buttons = kMouseLeft;
+	own.keys = { 0xE3 }; // the left Windows key or Command
+	CHECK(pointer.Update(kDesktopHost, own, 0, 0, 1060));
+	CHECK(pointer.Owner() == kDesktopHost);
+	// The guest goes on: dropped while the host uses the pointer
+	guest.x = 101;
+	CHECK(!pointer.Update(5, guest, 0, 0, 1100));
+	// The host's wheel, one notch down
+	own.buttons = 0;
+	CHECK(pointer.Update(kDesktopHost, own, -120, 0, 1200));
+	CHECK(!pointer.Update(5, guest, 0, 0, 1200 + kDesktopRestMs - 1));
+	// The host switches Control the game computer off: everything let go of
+	CHECK(pointer.Leave(kDesktopHost));
+	// The guest has it at once again, and its first step does not scroll
+	CHECK(pointer.Update(5, guest, 0, 0, 1300));
+	CHECK(seen(7));
+	SleepMs(150);
+	{
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		CHECK(rig.desktop.size() == 7);
+		if(rig.desktop.size() == 7)
+		{
+			const auto &d = rig.desktop;
+			CHECK(!d[0].gone && d[0].state.x == 100 && d[0].state.keys == std::vector<uint8_t>{ 0x04 });
+			CHECK(!d[1].gone && d[1].wheel_y == 240);
+			CHECK(d[2].gone && d[2].wheel_y == 0);
+			CHECK(!d[3].gone && d[3].state.absolute && d[3].state.x == 32768 && d[3].state.y == 40000);
+			CHECK(d[3].state.buttons == kMouseLeft && d[3].state.keys == std::vector<uint8_t>{ 0xE3 } && d[3].wheel_y == 0);
+			CHECK(!d[4].gone && d[4].wheel_y == -120 && d[4].state.buttons == 0);
+			CHECK(d[5].gone && d[5].wheel_y == 0);
+			// No step out of nowhere after letting go (the totals stayed)
+			CHECK(!d[6].gone && d[6].state.x == 101 && d[6].wheel_y == 0);
+		}
 	}
 	client.Stop();
 	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 2000));

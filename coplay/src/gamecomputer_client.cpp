@@ -37,6 +37,8 @@ struct GameComputerClient::Private
 	std::vector<PadState> pads; // with mutex
 	uint32_t pads_seq = 0; // with mutex
 	uint32_t desktop_seq = 0; // with mutex
+	/** Remote desktop's last state sent (its wheel totals); with mutex. */
+	KeyMouseState desktop_sent;
 	bool pads_dirty = false; // with mutex
 	bool keyframe_wanted = false; // with mutex
 	std::atomic<uint32_t> rtt_ms{0};
@@ -55,6 +57,46 @@ struct GameComputerClient::Private
 				payload.size(), out))
 			return false;
 		return socket.SendTo(out.data(), out.size(), config.address);
+	}
+
+	/**
+	 * Remote desktop: `state` as it is, or with the wheel moved by wheel_y/wheel_x from the totals
+	 * sent last (`steps`). Letting go keeps the totals: the game computer counts the wheel's next
+	 * steps from what it got last, a let-go included.
+	 */
+	void SendDesktop(const KeyMouseState &state, bool gone, bool steps, int wheel_y, int wheel_x)
+	{
+		if(!running)
+			return;
+		KeyMouseState s = state;
+		uint32_t seq;
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			seq = ++desktop_seq;
+			if(gone)
+			{
+				s = KeyMouseState();
+				s.x = desktop_sent.x;
+				s.y = desktop_sent.y;
+				s.wheel_y = desktop_sent.wheel_y;
+				s.wheel_x = desktop_sent.wheel_x;
+			}
+			else if(steps)
+			{
+				s.wheel_y = desktop_sent.wheel_y + wheel_y;
+				s.wheel_x = desktop_sent.wheel_x + wheel_x;
+			}
+			s.absolute = true;
+			desktop_sent = s;
+		}
+		std::vector<uint8_t> payload;
+		ByteWriter w(payload);
+		w.U32(seq);
+		w.U8(gone ? 1 : 0);
+		WriteKeyMouseState(w, s);
+		// Twice: a lost key-up would leave a key held
+		for(int i = 0; i < 2; i++)
+			Send(GcPacket::Desktop, payload);
 	}
 
 	void SendPads()
@@ -267,23 +309,17 @@ void GameComputerClient::SwitchMode(uint8_t mode)
 
 void GameComputerClient::SetDesktop(const KeyMouseState &state, bool gone)
 {
-	if(!d->running)
-		return;
-	uint32_t seq;
-	{
-		std::lock_guard<std::mutex> lock(d->mutex);
-		seq = ++d->desktop_seq;
-	}
-	std::vector<uint8_t> payload;
-	ByteWriter w(payload);
-	w.U32(seq);
-	w.U8(gone ? 1 : 0);
-	KeyMouseState s = state;
-	s.absolute = true;
-	WriteKeyMouseState(w, s);
-	// Twice: a lost key-up would leave a key held
-	for(int i = 0; i < 2; i++)
-		d->Send(GcPacket::Desktop, payload);
+	d->SendDesktop(state, gone, false, 0, 0);
+}
+
+void GameComputerClient::MoveDesktop(const KeyMouseState &state, int wheel_y, int wheel_x)
+{
+	d->SendDesktop(state, false, true, wheel_y, wheel_x);
+}
+
+void GameComputerClient::LetGoDesktop()
+{
+	d->SendDesktop(KeyMouseState(), true, false, 0, 0);
 }
 
 uint32_t GameComputerClient::RttMs() const

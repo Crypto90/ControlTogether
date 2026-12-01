@@ -19,6 +19,7 @@ QtObject {
     property int gameComputerMode: 0
     property bool gameComputerWaking: false
     property bool coplayGuestsSwitchModes: false
+    property bool gameComputerDesktop: false
     property string pcSourceName: ""
     property string pcSourceKind: ""
     property string gameComputerKind: ""
