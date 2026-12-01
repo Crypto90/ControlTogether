@@ -1077,7 +1077,7 @@ C.SettingsPage {
                             const shape = colourBox.modelData;
                             if (shape === "ds")
                                 return qsTr("Fourteen colours of the PS5 controller.");
-                            const lead = shape === "ds4" ? qsTr("The PS4 controller in its five colours.") : qsTr("The Xbox controller in its four colours.");
+                            const lead = shape === "ds4" ? qsTr("The PS4 controller in its fifteen colours.") : qsTr("The Xbox controller in its seventeen colours.");
                             return colourBox.follows
                                 ? lead + " " + qsTr("Until you pick one, it is the one nearest to your PS5 colour: now %1.").arg(page.colourName(page.nearestOf(shape)))
                                 : lead + " " + qsTr("Your own pick.");

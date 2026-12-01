@@ -53,8 +53,13 @@ BackendBase {
         function stringForStreamMenuShortcut() { return "⌘O"; }
         overlaySkins: ["PS5", "PS5 (30th anniversary)", "PS5 (black)", "PS5 (chroma indigo)", "PS5 (chroma pearl)", "PS5 (chroma teal)",
                        "PS5 (cobalt blue)", "PS5 (cosmic red)", "PS5 (galactic purple)", "PS5 (gray camouflage)", "PS5 (nova pink)",
-                       "PS5 (starlight blue)", "PS5 (sterling silver)", "PS5 (volcanic red)", "PS4", "PS4 (blue)", "PS4 (dracula)",
-                       "PS4 (red)", "PS4 (white)", "Xbox", "Xbox (blue)", "Xbox (dracula)", "Xbox (white)"]
+                       "PS5 (starlight blue)", "PS5 (sterling silver)", "PS5 (volcanic red)", "PS4", "PS4 (blue)", "PS4 (crystal)",
+                       "PS4 (dracula)", "PS4 (electric purple)", "PS4 (gold)", "PS4 (green camouflage)", "PS4 (midnight blue)", "PS4 (red)",
+                       "PS4 (rose gold)", "PS4 (silver)", "PS4 (steel black)", "PS4 (sunset orange)", "PS4 (titanium blue)", "PS4 (white)",
+                       "Xbox", "Xbox (arctic camo)", "Xbox (astral purple)", "Xbox (blue)", "Xbox (deep pink)", "Xbox (dracula)",
+                       "Xbox (electric volt)", "Xbox (elite core blue)", "Xbox (elite core red)", "Xbox (elite core white)",
+                       "Xbox (elite series 2)", "Xbox (mineral camo)", "Xbox (pulse red)", "Xbox (shock blue)", "Xbox (stellar shift)",
+                       "Xbox (velocity green)", "Xbox (white)"]
         // Join → Public rooms: rooms of made-up hosts and games, each with a live picture
         coplayRoomsState: 2
         coplayRooms: [

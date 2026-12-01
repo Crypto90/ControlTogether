@@ -9,7 +9,9 @@ for the display on the game picture and for the OBS overlay
   face buttons and borrow everything else from the white one (`PS5`).
 - **PS4** (`PS4`, `PS4 (…)`) and **Xbox** (`Xbox`, `Xbox (…)`): the pictures
   the free colours are drawn with on those controllers (js/padshapes.js), only
-  the files that drawing uses.
+  the files that drawing uses. The colours after CryptoPad's own (Gold, Elite
+  Series 2 and the others) are CryptoPad's blue PS4 and white Xbox pictures
+  coloured anew by `scripts/padcolours/make.py`.
 
 Vectorised DualSense and DualShock 4 designs copyright (c) CrazyGrape 2021,
 Creative Commons Attribution 3.0 United States,

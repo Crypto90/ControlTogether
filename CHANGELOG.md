@@ -4,6 +4,21 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
+## Unreleased
+
+- **More free colours for the PS4 and the Xbox controller, in the app and in CryptoPad.** The PS4 controller
+  gets ten more: Gold, Silver, Rose Gold, Midnight Blue, Steel Black, Titanium Blue, Electric Purple, Sunset
+  Orange, Green Camouflage and a see-through Crystal. The Xbox controller gets thirteen: Pulse Red, Shock Blue,
+  Electric Volt, Deep Pink, Velocity Green, Astral Purple, Stellar Shift, Mineral Camo, Arctic Camo, and the
+  Elite Series 2 (black, with a steel d-pad and stick rings, rubber grips and grey letters) with its Core in
+  White, Red and Blue. Pick them in **Controller skins → Free colours**, in a web browser too; they show on the
+  game picture, to everybody in the session and in OBS.
+- **A PS5 colour on a PS4 or Xbox controller is drawn in a nearer colour**, while that controller follows
+  your PS5 colour: Cosmic and Volcanic Red now in Pulse Red on the Xbox controller instead of black, Galactic
+  Purple and Chroma Indigo in purple, Nova Pink in Rose Gold and Deep Pink, Sterling Silver and 30th
+  Anniversary in Silver, Gray Camouflage in Mineral Camo, Cobalt Blue in Shock Blue. Older versions keep
+  drawing the colours they know.
+
 ## 0.9.9
 
 - **Fixed: choosing This computer no longer freezes the app.** On Windows with some AMD graphics cards (seen

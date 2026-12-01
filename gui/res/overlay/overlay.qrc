@@ -200,5 +200,268 @@
     <file>cryptopad/static/images/PS5 (30th anniversary)/button.png</file>
     <file>cryptopad/static/ps5-30th-anniversary-controller.css</file>
     <file>cryptopad/templates/PS5 (30th anniversary)/index.html</file>
+    <file>cryptopad/static/images/PS4 (gold)/base.svg</file>
+    <file>cryptopad/static/images/PS4 (gold)/bumper.svg</file>
+    <file>cryptopad/static/images/PS4 (gold)/buttons.svg</file>
+    <file>cryptopad/static/images/PS4 (gold)/disconnected.svg</file>
+    <file>cryptopad/static/images/PS4 (gold)/face.svg</file>
+    <file>cryptopad/static/images/PS4 (gold)/meta.svg</file>
+    <file>cryptopad/static/images/PS4 (gold)/start.svg</file>
+    <file>cryptopad/static/images/PS4 (gold)/sticks.svg</file>
+    <file>cryptopad/static/images/PS4 (gold)/touchpad.svg</file>
+    <file>cryptopad/static/images/PS4 (gold)/triggers.svg</file>
+    <file>cryptopad/static/ps4-gold-controller.css</file>
+    <file>cryptopad/templates/PS4 (gold)/index.html</file>
+    <file>cryptopad/static/images/PS4 (silver)/base.svg</file>
+    <file>cryptopad/static/images/PS4 (silver)/bumper.svg</file>
+    <file>cryptopad/static/images/PS4 (silver)/buttons.svg</file>
+    <file>cryptopad/static/images/PS4 (silver)/disconnected.svg</file>
+    <file>cryptopad/static/images/PS4 (silver)/face.svg</file>
+    <file>cryptopad/static/images/PS4 (silver)/meta.svg</file>
+    <file>cryptopad/static/images/PS4 (silver)/start.svg</file>
+    <file>cryptopad/static/images/PS4 (silver)/sticks.svg</file>
+    <file>cryptopad/static/images/PS4 (silver)/touchpad.svg</file>
+    <file>cryptopad/static/images/PS4 (silver)/triggers.svg</file>
+    <file>cryptopad/static/ps4-silver-controller.css</file>
+    <file>cryptopad/templates/PS4 (silver)/index.html</file>
+    <file>cryptopad/static/images/PS4 (rose gold)/base.svg</file>
+    <file>cryptopad/static/images/PS4 (rose gold)/bumper.svg</file>
+    <file>cryptopad/static/images/PS4 (rose gold)/buttons.svg</file>
+    <file>cryptopad/static/images/PS4 (rose gold)/disconnected.svg</file>
+    <file>cryptopad/static/images/PS4 (rose gold)/face.svg</file>
+    <file>cryptopad/static/images/PS4 (rose gold)/meta.svg</file>
+    <file>cryptopad/static/images/PS4 (rose gold)/start.svg</file>
+    <file>cryptopad/static/images/PS4 (rose gold)/sticks.svg</file>
+    <file>cryptopad/static/images/PS4 (rose gold)/touchpad.svg</file>
+    <file>cryptopad/static/images/PS4 (rose gold)/triggers.svg</file>
+    <file>cryptopad/static/ps4-rose-gold-controller.css</file>
+    <file>cryptopad/templates/PS4 (rose gold)/index.html</file>
+    <file>cryptopad/static/images/PS4 (midnight blue)/base.svg</file>
+    <file>cryptopad/static/images/PS4 (midnight blue)/bumper.svg</file>
+    <file>cryptopad/static/images/PS4 (midnight blue)/buttons.svg</file>
+    <file>cryptopad/static/images/PS4 (midnight blue)/disconnected.svg</file>
+    <file>cryptopad/static/images/PS4 (midnight blue)/face.svg</file>
+    <file>cryptopad/static/images/PS4 (midnight blue)/meta.svg</file>
+    <file>cryptopad/static/images/PS4 (midnight blue)/start.svg</file>
+    <file>cryptopad/static/images/PS4 (midnight blue)/sticks.svg</file>
+    <file>cryptopad/static/images/PS4 (midnight blue)/touchpad.svg</file>
+    <file>cryptopad/static/images/PS4 (midnight blue)/triggers.svg</file>
+    <file>cryptopad/static/ps4-midnight-blue-controller.css</file>
+    <file>cryptopad/templates/PS4 (midnight blue)/index.html</file>
+    <file>cryptopad/static/images/PS4 (steel black)/base.svg</file>
+    <file>cryptopad/static/images/PS4 (steel black)/bumper.svg</file>
+    <file>cryptopad/static/images/PS4 (steel black)/buttons.svg</file>
+    <file>cryptopad/static/images/PS4 (steel black)/disconnected.svg</file>
+    <file>cryptopad/static/images/PS4 (steel black)/face.svg</file>
+    <file>cryptopad/static/images/PS4 (steel black)/meta.svg</file>
+    <file>cryptopad/static/images/PS4 (steel black)/start.svg</file>
+    <file>cryptopad/static/images/PS4 (steel black)/sticks.svg</file>
+    <file>cryptopad/static/images/PS4 (steel black)/touchpad.svg</file>
+    <file>cryptopad/static/images/PS4 (steel black)/triggers.svg</file>
+    <file>cryptopad/static/ps4-steel-black-controller.css</file>
+    <file>cryptopad/templates/PS4 (steel black)/index.html</file>
+    <file>cryptopad/static/images/PS4 (titanium blue)/base.svg</file>
+    <file>cryptopad/static/images/PS4 (titanium blue)/bumper.svg</file>
+    <file>cryptopad/static/images/PS4 (titanium blue)/buttons.svg</file>
+    <file>cryptopad/static/images/PS4 (titanium blue)/disconnected.svg</file>
+    <file>cryptopad/static/images/PS4 (titanium blue)/face.svg</file>
+    <file>cryptopad/static/images/PS4 (titanium blue)/meta.svg</file>
+    <file>cryptopad/static/images/PS4 (titanium blue)/start.svg</file>
+    <file>cryptopad/static/images/PS4 (titanium blue)/sticks.svg</file>
+    <file>cryptopad/static/images/PS4 (titanium blue)/touchpad.svg</file>
+    <file>cryptopad/static/images/PS4 (titanium blue)/triggers.svg</file>
+    <file>cryptopad/static/ps4-titanium-blue-controller.css</file>
+    <file>cryptopad/templates/PS4 (titanium blue)/index.html</file>
+    <file>cryptopad/static/images/PS4 (electric purple)/base.svg</file>
+    <file>cryptopad/static/images/PS4 (electric purple)/bumper.svg</file>
+    <file>cryptopad/static/images/PS4 (electric purple)/buttons.svg</file>
+    <file>cryptopad/static/images/PS4 (electric purple)/disconnected.svg</file>
+    <file>cryptopad/static/images/PS4 (electric purple)/face.svg</file>
+    <file>cryptopad/static/images/PS4 (electric purple)/meta.svg</file>
+    <file>cryptopad/static/images/PS4 (electric purple)/start.svg</file>
+    <file>cryptopad/static/images/PS4 (electric purple)/sticks.svg</file>
+    <file>cryptopad/static/images/PS4 (electric purple)/touchpad.svg</file>
+    <file>cryptopad/static/images/PS4 (electric purple)/triggers.svg</file>
+    <file>cryptopad/static/ps4-electric-purple-controller.css</file>
+    <file>cryptopad/templates/PS4 (electric purple)/index.html</file>
+    <file>cryptopad/static/images/PS4 (sunset orange)/base.svg</file>
+    <file>cryptopad/static/images/PS4 (sunset orange)/bumper.svg</file>
+    <file>cryptopad/static/images/PS4 (sunset orange)/buttons.svg</file>
+    <file>cryptopad/static/images/PS4 (sunset orange)/disconnected.svg</file>
+    <file>cryptopad/static/images/PS4 (sunset orange)/face.svg</file>
+    <file>cryptopad/static/images/PS4 (sunset orange)/meta.svg</file>
+    <file>cryptopad/static/images/PS4 (sunset orange)/start.svg</file>
+    <file>cryptopad/static/images/PS4 (sunset orange)/sticks.svg</file>
+    <file>cryptopad/static/images/PS4 (sunset orange)/touchpad.svg</file>
+    <file>cryptopad/static/images/PS4 (sunset orange)/triggers.svg</file>
+    <file>cryptopad/static/ps4-sunset-orange-controller.css</file>
+    <file>cryptopad/templates/PS4 (sunset orange)/index.html</file>
+    <file>cryptopad/static/images/PS4 (green camouflage)/base.svg</file>
+    <file>cryptopad/static/images/PS4 (green camouflage)/bumper.svg</file>
+    <file>cryptopad/static/images/PS4 (green camouflage)/buttons.svg</file>
+    <file>cryptopad/static/images/PS4 (green camouflage)/disconnected.svg</file>
+    <file>cryptopad/static/images/PS4 (green camouflage)/face.svg</file>
+    <file>cryptopad/static/images/PS4 (green camouflage)/meta.svg</file>
+    <file>cryptopad/static/images/PS4 (green camouflage)/start.svg</file>
+    <file>cryptopad/static/images/PS4 (green camouflage)/sticks.svg</file>
+    <file>cryptopad/static/images/PS4 (green camouflage)/touchpad.svg</file>
+    <file>cryptopad/static/images/PS4 (green camouflage)/triggers.svg</file>
+    <file>cryptopad/static/ps4-green-camouflage-controller.css</file>
+    <file>cryptopad/templates/PS4 (green camouflage)/index.html</file>
+    <file>cryptopad/static/images/PS4 (crystal)/base.svg</file>
+    <file>cryptopad/static/images/PS4 (crystal)/bumper.svg</file>
+    <file>cryptopad/static/images/PS4 (crystal)/buttons.svg</file>
+    <file>cryptopad/static/images/PS4 (crystal)/disconnected.svg</file>
+    <file>cryptopad/static/images/PS4 (crystal)/face.svg</file>
+    <file>cryptopad/static/images/PS4 (crystal)/meta.svg</file>
+    <file>cryptopad/static/images/PS4 (crystal)/start.svg</file>
+    <file>cryptopad/static/images/PS4 (crystal)/sticks.svg</file>
+    <file>cryptopad/static/images/PS4 (crystal)/touchpad.svg</file>
+    <file>cryptopad/static/images/PS4 (crystal)/triggers.svg</file>
+    <file>cryptopad/static/ps4-crystal-controller.css</file>
+    <file>cryptopad/templates/PS4 (crystal)/index.html</file>
+    <file>cryptopad/static/images/Xbox (pulse red)/abxy.svg</file>
+    <file>cryptopad/static/images/Xbox (pulse red)/base.svg</file>
+    <file>cryptopad/static/images/Xbox (pulse red)/bumper.svg</file>
+    <file>cryptopad/static/images/Xbox (pulse red)/disconnected.svg</file>
+    <file>cryptopad/static/images/Xbox (pulse red)/dpad.svg</file>
+    <file>cryptopad/static/images/Xbox (pulse red)/quadrant.svg</file>
+    <file>cryptopad/static/images/Xbox (pulse red)/start-select.svg</file>
+    <file>cryptopad/static/images/Xbox (pulse red)/stick.svg</file>
+    <file>cryptopad/static/images/Xbox (pulse red)/trigger.svg</file>
+    <file>cryptopad/static/xbox-pulse-red-controller.css</file>
+    <file>cryptopad/templates/Xbox (pulse red)/index.html</file>
+    <file>cryptopad/static/images/Xbox (shock blue)/abxy.svg</file>
+    <file>cryptopad/static/images/Xbox (shock blue)/base.svg</file>
+    <file>cryptopad/static/images/Xbox (shock blue)/bumper.svg</file>
+    <file>cryptopad/static/images/Xbox (shock blue)/disconnected.svg</file>
+    <file>cryptopad/static/images/Xbox (shock blue)/dpad.svg</file>
+    <file>cryptopad/static/images/Xbox (shock blue)/quadrant.svg</file>
+    <file>cryptopad/static/images/Xbox (shock blue)/start-select.svg</file>
+    <file>cryptopad/static/images/Xbox (shock blue)/stick.svg</file>
+    <file>cryptopad/static/images/Xbox (shock blue)/trigger.svg</file>
+    <file>cryptopad/static/xbox-shock-blue-controller.css</file>
+    <file>cryptopad/templates/Xbox (shock blue)/index.html</file>
+    <file>cryptopad/static/images/Xbox (electric volt)/abxy.svg</file>
+    <file>cryptopad/static/images/Xbox (electric volt)/base.svg</file>
+    <file>cryptopad/static/images/Xbox (electric volt)/bumper.svg</file>
+    <file>cryptopad/static/images/Xbox (electric volt)/disconnected.svg</file>
+    <file>cryptopad/static/images/Xbox (electric volt)/dpad.svg</file>
+    <file>cryptopad/static/images/Xbox (electric volt)/quadrant.svg</file>
+    <file>cryptopad/static/images/Xbox (electric volt)/start-select.svg</file>
+    <file>cryptopad/static/images/Xbox (electric volt)/stick.svg</file>
+    <file>cryptopad/static/images/Xbox (electric volt)/trigger.svg</file>
+    <file>cryptopad/static/xbox-electric-volt-controller.css</file>
+    <file>cryptopad/templates/Xbox (electric volt)/index.html</file>
+    <file>cryptopad/static/images/Xbox (deep pink)/abxy.svg</file>
+    <file>cryptopad/static/images/Xbox (deep pink)/base.svg</file>
+    <file>cryptopad/static/images/Xbox (deep pink)/bumper.svg</file>
+    <file>cryptopad/static/images/Xbox (deep pink)/disconnected.svg</file>
+    <file>cryptopad/static/images/Xbox (deep pink)/dpad.svg</file>
+    <file>cryptopad/static/images/Xbox (deep pink)/quadrant.svg</file>
+    <file>cryptopad/static/images/Xbox (deep pink)/start-select.svg</file>
+    <file>cryptopad/static/images/Xbox (deep pink)/stick.svg</file>
+    <file>cryptopad/static/images/Xbox (deep pink)/trigger.svg</file>
+    <file>cryptopad/static/xbox-deep-pink-controller.css</file>
+    <file>cryptopad/templates/Xbox (deep pink)/index.html</file>
+    <file>cryptopad/static/images/Xbox (velocity green)/abxy.svg</file>
+    <file>cryptopad/static/images/Xbox (velocity green)/base.svg</file>
+    <file>cryptopad/static/images/Xbox (velocity green)/bumper.svg</file>
+    <file>cryptopad/static/images/Xbox (velocity green)/disconnected.svg</file>
+    <file>cryptopad/static/images/Xbox (velocity green)/dpad.svg</file>
+    <file>cryptopad/static/images/Xbox (velocity green)/quadrant.svg</file>
+    <file>cryptopad/static/images/Xbox (velocity green)/start-select.svg</file>
+    <file>cryptopad/static/images/Xbox (velocity green)/stick.svg</file>
+    <file>cryptopad/static/images/Xbox (velocity green)/trigger.svg</file>
+    <file>cryptopad/static/xbox-velocity-green-controller.css</file>
+    <file>cryptopad/templates/Xbox (velocity green)/index.html</file>
+    <file>cryptopad/static/images/Xbox (astral purple)/abxy.svg</file>
+    <file>cryptopad/static/images/Xbox (astral purple)/base.svg</file>
+    <file>cryptopad/static/images/Xbox (astral purple)/bumper.svg</file>
+    <file>cryptopad/static/images/Xbox (astral purple)/disconnected.svg</file>
+    <file>cryptopad/static/images/Xbox (astral purple)/dpad.svg</file>
+    <file>cryptopad/static/images/Xbox (astral purple)/quadrant.svg</file>
+    <file>cryptopad/static/images/Xbox (astral purple)/start-select.svg</file>
+    <file>cryptopad/static/images/Xbox (astral purple)/stick.svg</file>
+    <file>cryptopad/static/images/Xbox (astral purple)/trigger.svg</file>
+    <file>cryptopad/static/xbox-astral-purple-controller.css</file>
+    <file>cryptopad/templates/Xbox (astral purple)/index.html</file>
+    <file>cryptopad/static/images/Xbox (stellar shift)/abxy.svg</file>
+    <file>cryptopad/static/images/Xbox (stellar shift)/base.svg</file>
+    <file>cryptopad/static/images/Xbox (stellar shift)/bumper.svg</file>
+    <file>cryptopad/static/images/Xbox (stellar shift)/disconnected.svg</file>
+    <file>cryptopad/static/images/Xbox (stellar shift)/dpad.svg</file>
+    <file>cryptopad/static/images/Xbox (stellar shift)/quadrant.svg</file>
+    <file>cryptopad/static/images/Xbox (stellar shift)/start-select.svg</file>
+    <file>cryptopad/static/images/Xbox (stellar shift)/stick.svg</file>
+    <file>cryptopad/static/images/Xbox (stellar shift)/trigger.svg</file>
+    <file>cryptopad/static/xbox-stellar-shift-controller.css</file>
+    <file>cryptopad/templates/Xbox (stellar shift)/index.html</file>
+    <file>cryptopad/static/images/Xbox (mineral camo)/abxy.svg</file>
+    <file>cryptopad/static/images/Xbox (mineral camo)/base.svg</file>
+    <file>cryptopad/static/images/Xbox (mineral camo)/bumper.svg</file>
+    <file>cryptopad/static/images/Xbox (mineral camo)/disconnected.svg</file>
+    <file>cryptopad/static/images/Xbox (mineral camo)/dpad.svg</file>
+    <file>cryptopad/static/images/Xbox (mineral camo)/quadrant.svg</file>
+    <file>cryptopad/static/images/Xbox (mineral camo)/start-select.svg</file>
+    <file>cryptopad/static/images/Xbox (mineral camo)/stick.svg</file>
+    <file>cryptopad/static/images/Xbox (mineral camo)/trigger.svg</file>
+    <file>cryptopad/static/xbox-mineral-camo-controller.css</file>
+    <file>cryptopad/templates/Xbox (mineral camo)/index.html</file>
+    <file>cryptopad/static/images/Xbox (arctic camo)/abxy.svg</file>
+    <file>cryptopad/static/images/Xbox (arctic camo)/base.svg</file>
+    <file>cryptopad/static/images/Xbox (arctic camo)/bumper.svg</file>
+    <file>cryptopad/static/images/Xbox (arctic camo)/disconnected.svg</file>
+    <file>cryptopad/static/images/Xbox (arctic camo)/dpad.svg</file>
+    <file>cryptopad/static/images/Xbox (arctic camo)/quadrant.svg</file>
+    <file>cryptopad/static/images/Xbox (arctic camo)/start-select.svg</file>
+    <file>cryptopad/static/images/Xbox (arctic camo)/stick.svg</file>
+    <file>cryptopad/static/images/Xbox (arctic camo)/trigger.svg</file>
+    <file>cryptopad/static/xbox-arctic-camo-controller.css</file>
+    <file>cryptopad/templates/Xbox (arctic camo)/index.html</file>
+    <file>cryptopad/static/images/Xbox (elite series 2)/abxy.svg</file>
+    <file>cryptopad/static/images/Xbox (elite series 2)/base.svg</file>
+    <file>cryptopad/static/images/Xbox (elite series 2)/bumper.svg</file>
+    <file>cryptopad/static/images/Xbox (elite series 2)/disconnected.svg</file>
+    <file>cryptopad/static/images/Xbox (elite series 2)/dpad.svg</file>
+    <file>cryptopad/static/images/Xbox (elite series 2)/quadrant.svg</file>
+    <file>cryptopad/static/images/Xbox (elite series 2)/start-select.svg</file>
+    <file>cryptopad/static/images/Xbox (elite series 2)/stick.svg</file>
+    <file>cryptopad/static/images/Xbox (elite series 2)/trigger.svg</file>
+    <file>cryptopad/static/xbox-elite-series-2-controller.css</file>
+    <file>cryptopad/templates/Xbox (elite series 2)/index.html</file>
+    <file>cryptopad/static/images/Xbox (elite core white)/abxy.svg</file>
+    <file>cryptopad/static/images/Xbox (elite core white)/base.svg</file>
+    <file>cryptopad/static/images/Xbox (elite core white)/bumper.svg</file>
+    <file>cryptopad/static/images/Xbox (elite core white)/disconnected.svg</file>
+    <file>cryptopad/static/images/Xbox (elite core white)/dpad.svg</file>
+    <file>cryptopad/static/images/Xbox (elite core white)/quadrant.svg</file>
+    <file>cryptopad/static/images/Xbox (elite core white)/start-select.svg</file>
+    <file>cryptopad/static/images/Xbox (elite core white)/stick.svg</file>
+    <file>cryptopad/static/images/Xbox (elite core white)/trigger.svg</file>
+    <file>cryptopad/static/xbox-elite-core-white-controller.css</file>
+    <file>cryptopad/templates/Xbox (elite core white)/index.html</file>
+    <file>cryptopad/static/images/Xbox (elite core red)/abxy.svg</file>
+    <file>cryptopad/static/images/Xbox (elite core red)/base.svg</file>
+    <file>cryptopad/static/images/Xbox (elite core red)/bumper.svg</file>
+    <file>cryptopad/static/images/Xbox (elite core red)/disconnected.svg</file>
+    <file>cryptopad/static/images/Xbox (elite core red)/dpad.svg</file>
+    <file>cryptopad/static/images/Xbox (elite core red)/quadrant.svg</file>
+    <file>cryptopad/static/images/Xbox (elite core red)/start-select.svg</file>
+    <file>cryptopad/static/images/Xbox (elite core red)/stick.svg</file>
+    <file>cryptopad/static/images/Xbox (elite core red)/trigger.svg</file>
+    <file>cryptopad/static/xbox-elite-core-red-controller.css</file>
+    <file>cryptopad/templates/Xbox (elite core red)/index.html</file>
+    <file>cryptopad/static/images/Xbox (elite core blue)/abxy.svg</file>
+    <file>cryptopad/static/images/Xbox (elite core blue)/base.svg</file>
+    <file>cryptopad/static/images/Xbox (elite core blue)/bumper.svg</file>
+    <file>cryptopad/static/images/Xbox (elite core blue)/disconnected.svg</file>
+    <file>cryptopad/static/images/Xbox (elite core blue)/dpad.svg</file>
+    <file>cryptopad/static/images/Xbox (elite core blue)/quadrant.svg</file>
+    <file>cryptopad/static/images/Xbox (elite core blue)/start-select.svg</file>
+    <file>cryptopad/static/images/Xbox (elite core blue)/stick.svg</file>
+    <file>cryptopad/static/images/Xbox (elite core blue)/trigger.svg</file>
+    <file>cryptopad/static/xbox-elite-core-blue-controller.css</file>
+    <file>cryptopad/templates/Xbox (elite core blue)/index.html</file>
   </qresource>
 </RCC>

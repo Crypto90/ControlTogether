@@ -74,7 +74,7 @@ test('every free colour has its nearest on the PS4 and the Xbox controller, as t
   assert.equal(S.padFolder('ds', ''), 'PS5');
   assert.equal(S.padFolder('ds4', ''), 'PS4');
   assert.equal(S.padFolder('xb', ''), 'Xbox');
-  assert.equal(S.padFolder('xb', 'PS5 (cosmic red)'), 'Xbox');
+  assert.equal(S.padFolder('xb', 'PS5 (cosmic red)'), 'Xbox (pulse red)');
   assert.equal(S.padFolder('ds4', 'PS5 (cosmic red)'), 'PS4 (red)');
   for (const kind of [0, 1, 2, 3, 4, 9]) assert.equal(a.shapeOfKind(kind), S.shapeOfKind(kind));
 });

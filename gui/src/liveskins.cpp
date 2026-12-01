@@ -144,9 +144,19 @@ void LiveSkins::setMine(const QString &value)
 
 // The PS4's and the Xbox's own colours, as their pictures' folders (padshapes.js PAD_SHAPES)
 static const QStringList kDs4Colours = { QStringLiteral("PS4"), QStringLiteral("PS4 (white)"), QStringLiteral("PS4 (blue)"),
-	QStringLiteral("PS4 (red)"), QStringLiteral("PS4 (dracula)") };
+	QStringLiteral("PS4 (red)"), QStringLiteral("PS4 (dracula)"), QStringLiteral("PS4 (gold)"),
+	QStringLiteral("PS4 (silver)"), QStringLiteral("PS4 (rose gold)"), QStringLiteral("PS4 (midnight blue)"),
+	QStringLiteral("PS4 (steel black)"), QStringLiteral("PS4 (titanium blue)"),
+	QStringLiteral("PS4 (electric purple)"), QStringLiteral("PS4 (sunset orange)"),
+	QStringLiteral("PS4 (green camouflage)"), QStringLiteral("PS4 (crystal)") };
 static const QStringList kXbColours = { QStringLiteral("Xbox"), QStringLiteral("Xbox (white)"), QStringLiteral("Xbox (blue)"),
-	QStringLiteral("Xbox (dracula)") };
+	QStringLiteral("Xbox (dracula)"), QStringLiteral("Xbox (pulse red)"), QStringLiteral("Xbox (shock blue)"),
+	QStringLiteral("Xbox (electric volt)"), QStringLiteral("Xbox (deep pink)"),
+	QStringLiteral("Xbox (velocity green)"), QStringLiteral("Xbox (astral purple)"),
+	QStringLiteral("Xbox (stellar shift)"), QStringLiteral("Xbox (mineral camo)"),
+	QStringLiteral("Xbox (arctic camo)"), QStringLiteral("Xbox (elite series 2)"),
+	QStringLiteral("Xbox (elite core white)"), QStringLiteral("Xbox (elite core red)"),
+	QStringLiteral("Xbox (elite core blue)") };
 
 void LiveSkins::setDemo(bool on)
 {
