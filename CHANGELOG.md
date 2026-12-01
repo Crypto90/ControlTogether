@@ -7,9 +7,10 @@ The section of a version becomes the "What's new" part of its release notes
 ## 0.9.9
 
 - **Fixed: choosing This computer no longer freezes the app.** On Windows with some AMD graphics cards (seen
-  with a Radeon R9 M395X, driver 23.4.2), clicking **This computer** on the Host page left the whole window
-  "not responding" until it was closed, in 0.9.8 and before. The graphics driver sometimes did not wake the
-  app when a picture was done, and the app waited for that without end. It now checks for itself every few
+  with a Radeon R9 M395X, driver 23.4.2), clicking **This computer** on the Host page could leave the whole
+  window "not responding" until it was closed, in every version since This computer came in 0.5.0 (tried
+  with 0.5.0, 0.8.0, 0.9.7 and 0.9.8). The graphics driver sometimes did not wake the app when a picture was
+  done, and the app waited for that without end. It now checks for itself every few
   milliseconds whether the picture is done, and stays on Vulkan. Should the graphics card really stop
   finishing pictures, the app notices within two seconds and starts again with OpenGL for that time,
   instead of hanging.
