@@ -408,7 +408,9 @@ void StreamSession::GcStart()
 			{
 				if(not_paired)
 					emit GameComputerNotPaired(gc_id);
-				PcFinish(CHIAKI_QUIT_REASON_STREAM_CONNECTION_UNKNOWN, tr("%1: %2").arg(gc_name, why));
+				// The game computer's own words may already name it ("Steam Machine's screen is off: ...")
+				PcFinish(CHIAKI_QUIT_REASON_STREAM_CONNECTION_UNKNOWN,
+					why.startsWith(gc_name) ? why : tr("%1: %2").arg(gc_name, why));
 				return;
 			}
 			GcConnected(client);
