@@ -139,6 +139,12 @@ PcSource::Target DefaultTarget(const QString &portal_token)
 	}
 	for(const PcSource::Target &t : all)
 	{
+		// KDE without any screen (its TV unplugged): a screen of its own
+		if(t.kind == QLatin1String("virtual"))
+			return t;
+	}
+	for(const PcSource::Target &t : all)
+	{
 		if(t.kind == QLatin1String("portal"))
 		{
 			PcSource::Target p = t;
@@ -639,6 +645,13 @@ void HostService::StartSession(const coplay::GcPairedApp &app, const coplay::GcH
 			CannotShareText(why.isEmpty() ? QStringLiteral("The game computer has nothing to share.") : why));
 		return;
 	}
+	if(target.kind == QLatin1String("virtual"))
+	{
+		// A screen of its own as large as the picture the app asks for (16:9): nothing to scale
+		const int h = std::clamp(static_cast<int>(hello.height > 0 ? hello.height : settings.height), 360, 2160) & ~1;
+		target.height = h;
+		target.width = ((h * 16 / 9) + 8) & ~15;
+	}
 	Log(QStringLiteral("\"%1\" wants to play: sharing %2").arg(app_name, target.title));
 	if(target.kind == QLatin1String("portal"))
 	{
@@ -765,7 +778,8 @@ void HostService::StartCapture(const PcSource::Target &target, const coplay::GcH
 	// this computer can now (not in Steam's Game Mode)
 	QString why_not;
 	display_possible = HostDisplay::Matcher::Possible(&why_not);
-	if((hello.features & coplay::kGcFeatureDisplayMatch) && display)
+	// (A screen of its own is made at the picture's size already)
+	if((hello.features & coplay::kGcFeatureDisplayMatch) && display && target.kind != QLatin1String("virtual"))
 	{
 		QString what;
 		if(!display_possible)

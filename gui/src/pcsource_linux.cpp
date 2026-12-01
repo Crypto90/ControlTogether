@@ -13,6 +13,7 @@
 
 #include "pcsource_p.h"
 #include "pckwin.h"
+#include "pcmutter.h"
 #include "pcscale.h"
 
 #include <QCoreApplication>
@@ -251,17 +252,34 @@ class PsrptPortalSession : public QObject
 				// Ends the sharing; nobody waits for the answer
 				QDBusMessage close = QDBusMessage::createMethodCall(QLatin1String(kPortalService), session_path,
 					QStringLiteral("org.freedesktop.portal.Session"), QStringLiteral("Close"));
-				QDBusConnection::sessionBus().asyncCall(close);
+				bus.call(close, QDBus::NoBlock);
 			}
+			// Its own connection: the portal ends whatever is left of the session with it
+			if(!bus_name.isEmpty())
+				QDBusConnection::disconnectFromBus(bus_name);
 		}
 
 		void Begin()
 		{
-			QDBusConnection bus = QDBusConnection::sessionBus();
+			// A connection of its own, told first which app this is (xdg-desktop-portal 1.19.1 and later):
+			// the question names ControlTogether instead of "an unidentifiable application". It has to
+			// come before anything else asked of the portal on that connection.
+			static std::atomic<int> connections{0};
+			bus_name = QStringLiteral("psrpt-portal-%1").arg(++connections);
+			bus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, bus_name);
 			if(!bus.isConnected())
 			{
 				Finish(PcPortal::Stream(), tr("There is no session bus to ask the system for its screen sharing."));
 				return;
+			}
+			if(PcKwin::DesktopFileReady())
+			{
+				QDBusMessage reg = QDBusMessage::createMethodCall(QLatin1String(kPortalService), QLatin1String(kPortalPath),
+					QStringLiteral("org.freedesktop.host.portal.Registry"), QStringLiteral("Register"));
+				reg << QLatin1String(PcKwin::kDesktopId) << QVariantMap();
+				const QDBusMessage answer = bus.call(reg, QDBus::Block, 2000);
+				if(answer.type() != QDBusMessage::ReplyMessage)
+					qInfo("Screen sharing: the portal was not told this app's name (%s)", qPrintable(answer.errorMessage()));
 			}
 			const QVariant types = PortalProperty("AvailableSourceTypes");
 			if(!types.isValid())
@@ -284,7 +302,7 @@ class PsrptPortalSession : public QObject
 	private slots:
 		void OnResponse(uint response, const QVariantMap &results)
 		{
-			QDBusConnection::sessionBus().disconnect(QLatin1String(kPortalService), request_path,
+			bus.disconnect(QLatin1String(kPortalService), request_path,
 				QStringLiteral("org.freedesktop.portal.Request"), QStringLiteral("Response"),
 				this, SLOT(OnResponse(uint, QVariantMap)));
 			if(response == 1)
@@ -365,7 +383,7 @@ class PsrptPortalSession : public QObject
 			QDBusMessage open = QDBusMessage::createMethodCall(QLatin1String(kPortalService), QLatin1String(kPortalPath),
 				QLatin1String(kScreenCast), QStringLiteral("OpenPipeWireRemote"));
 			open << QVariant::fromValue(QDBusObjectPath(session_path)) << QVariantMap();
-			const QDBusMessage reply = QDBusConnection::sessionBus().call(open, QDBus::Block, 5000);
+			const QDBusMessage reply = bus.call(open, QDBus::Block, 5000);
 			const QDBusUnixFileDescriptor fd = reply.arguments().isEmpty()
 				? QDBusUnixFileDescriptor() : reply.arguments().first().value<QDBusUnixFileDescriptor>();
 			if(reply.type() != QDBusMessage::ReplyMessage || !fd.isValid())
@@ -387,7 +405,6 @@ class PsrptPortalSession : public QObject
 			const QString handle = QStringLiteral("psrpt_request_%1").arg(Next());
 			options[QStringLiteral("handle_token")] = handle;
 			request_path = QStringLiteral("/org/freedesktop/portal/desktop/request/%1/%2").arg(sender, handle);
-			QDBusConnection bus = QDBusConnection::sessionBus();
 			// Listening before asking: the answer may come at once
 			bus.connect(QLatin1String(kPortalService), request_path, QStringLiteral("org.freedesktop.portal.Request"),
 				QStringLiteral("Response"), this, SLOT(OnResponse(uint, QVariantMap)));
@@ -423,6 +440,8 @@ class PsrptPortalSession : public QObject
 				close(stream.fd);
 		}
 
+		QString bus_name;
+		QDBusConnection bus{QString()};
 		QString sender;
 		QString request_path;
 		uint source_types = 3;
@@ -592,8 +611,8 @@ QString PcLinux::Unsupported()
 		portal = PortalProperty("AvailableSourceTypes").isValid() ? 1 : 0;
 	}
 	// Steam Deck's Game Mode has no screen sharing of the system, but gamescope's own picture; KDE
-	// Plasma shares its own without the system's (PcKwin)
-	if(!portal && !GamescopeRunning() && !PcKwin::List().refused.isEmpty())
+	// Plasma and GNOME share their own without the system's (PcKwin, PcMutter)
+	if(!portal && !GamescopeRunning() && !PcKwin::List().refused.isEmpty() && PcMutter::Targets().isEmpty())
 		return QCoreApplication::translate("PcSource", "Sharing a game on this computer needs the system's screen sharing (xdg-desktop-portal with the portal of your desktop, e.g. xdg-desktop-portal-gnome, -kde or -wlr).");
 	return QString();
 }
@@ -649,6 +668,10 @@ QList<PcSource::Target> PcLinux::Targets()
 	}
 	else if(kwin.refused != QLatin1String("no-wayland") && kwin.refused != QLatin1String("no-screencast"))
 		qInfo("KDE's screen sharing is not there for this app (%s): the system's screen sharing asks instead", qPrintable(kwin.refused));
+	// GNOME: its screens, the primary one first, also without a question (PcMutter)
+	list.append(PcMutter::Targets());
+	if(!list.isEmpty())
+		return list;
 	// Elsewhere the system shows its own list when sharing starts
 	PcSource::Target t;
 	t.kind = QStringLiteral("portal");
@@ -897,11 +920,21 @@ class PwVideo : public PcFrameSource
 			// Steam Deck's Game Mode: gamescope's own stream, on this user's PipeWire, needs no
 			// question of the system's screen sharing
 			const bool node = config.target.kind == QLatin1String("node");
-			// KDE Plasma: a stream of KWin's own, on this user's PipeWire too (PcKwin)
-			const bool kwin = config.portal_fd < 0 && (config.target.kind == QLatin1String("screen")
+			// GNOME: one of Mutter's streams (PcMutter); KDE Plasma: one of KWin's (PcKwin). Both on this
+			// user's PipeWire too, without a question on the screen
+			const bool mutter = config.portal_fd < 0 && config.target.kind == QLatin1String("screen")
+				&& config.target.token.startsWith(QLatin1String(PcMutter::kTokenPrefix));
+			const bool kwin = config.portal_fd < 0 && !mutter && (config.target.kind == QLatin1String("screen")
 				|| config.target.kind == QLatin1String("window") || config.target.kind == QLatin1String("virtual"));
 			uint32_t stream_node = config.portal_node;
-			if(kwin)
+			if(mutter)
+			{
+				mutter_stream = std::make_unique<PcMutter::Stream>();
+				if(!mutter_stream->Start(config.target, error))
+					return false;
+				stream_node = mutter_stream->Node();
+			}
+			else if(kwin)
 			{
 				kwin_stream = std::make_unique<PcKwin::Stream>();
 				if(!kwin_stream->Start(config.target, config.width, config.height, error))
@@ -914,7 +947,7 @@ class PwVideo : public PcFrameSource
 				return false;
 			}
 			// A copy each time: the encoders are tried one after the other
-			const int fd = node || kwin ? -1 : fcntl(config.portal_fd, F_DUPFD_CLOEXEC, 3);
+			const int fd = node || kwin || mutter ? -1 : fcntl(config.portal_fd, F_DUPFD_CLOEXEC, 3);
 			if(!connection.Open("psrpt-picture", fd, error))
 				return false;
 			const PwApi &pw = Pw();
@@ -1194,8 +1227,9 @@ class PwVideo : public PcFrameSource
 			changed.notify_all();
 		}
 
-		// KWin's stream (PcKwin), for as long as this picture: declared first, so that it ends last
+		// KWin's or Mutter's stream, for as long as this picture: declared first, so that they end last
 		std::unique_ptr<PcKwin::Stream> kwin_stream;
+		std::unique_ptr<PcMutter::Stream> mutter_stream;
 		PwConnection connection;
 		pw_stream *stream = nullptr;
 		spa_hook stream_listener = {};

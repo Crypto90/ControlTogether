@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <mutex>
 #include <string>
@@ -125,6 +126,18 @@ QList<PcSource::Target> PcKwin::TargetsOf(const Listing &listing, quint32 own_pi
 			t.title = QStringLiteral("%1 (%2)").arg(model, s.name);
 		t.width = s.width;
 		t.height = s.height;
+		list.append(t);
+	}
+	// A screen of its own beside them (KWin makes it while it is shared): for a game computer whose
+	// TV is off or unplugged, or to play beside what its screen shows. Its size is the picture's.
+	if(listing.screencast_version >= 2)
+	{
+		PcSource::Target t;
+		t.kind = QStringLiteral("virtual");
+		t.handle = Handle(QStringLiteral("virtual"));
+		t.title = QCoreApplication::translate("PcSource", "A screen of its own");
+		t.width = 1920;
+		t.height = 1080;
 		list.append(t);
 	}
 	for(const Window &w : listing.windows)
@@ -252,6 +265,46 @@ QString PcKwin::Helper()
 		}
 	}
 	return fixed;
+}
+
+namespace {
+
+QString DesktopPath()
+{
+	const QString data = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+	return data.isEmpty() ? QString() : data + QStringLiteral("/applications/") + QLatin1String(PcKwin::kDesktopId) + QStringLiteral(".desktop");
+}
+
+} // namespace
+
+bool PcKwin::DesktopFileReady()
+{
+	const QString desktop = DesktopPath();
+	if(desktop.isEmpty())
+		return false;
+	if(Helper().isEmpty())
+	{
+		// No program to name: this one, only for the name the system's screen sharing shows
+		std::lock_guard<std::mutex> lock(helper_mutex);
+		bool changed = false;
+		const QString self = QFileInfo(qEnvironmentVariable("APPIMAGE")).isFile() ? qEnvironmentVariable("APPIMAGE")
+			: QCoreApplication::applicationFilePath();
+		WriteIfChanged(desktop, DesktopFile(self), false, &changed);
+	}
+	return QFileInfo::exists(desktop);
+}
+
+void PcKwin::RemoveFiles()
+{
+	std::lock_guard<std::mutex> lock(helper_mutex);
+	const QString data = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+	if(data.isEmpty())
+		return;
+	QFile::remove(DesktopPath());
+	QFile::remove(data + QStringLiteral("/controltogether/bin/") + QLatin1String(kHelperName));
+	// Its folders only where nothing else is in them
+	QDir().rmdir(data + QStringLiteral("/controltogether/bin"));
+	QDir().rmdir(data + QStringLiteral("/controltogether"));
 }
 
 // ------------------------------------------------------------------ running it
@@ -469,8 +522,12 @@ bool PcKwin::Stream::Start(const PcSource::Target &target, int width, int height
 	if(target.kind == QLatin1String("window"))
 		args << QStringLiteral("window") << target.token;
 	else if(target.kind == QLatin1String("virtual"))
+	{
+		// Its desktop as large as on a TV of that size: scaled from 1080 lines up, in steps of a quarter
+		const double scale = std::max(1.0, std::round(height / 1080.0 * 4.0) / 4.0);
 		args << QStringLiteral("virtual") << QStringLiteral("ControlTogether") << QString::number(width) << QString::number(height)
-			<< QStringLiteral("1");
+			<< QString::number(scale, 'f', 2);
+	}
 	else
 	{
 		args << QStringLiteral("screen");

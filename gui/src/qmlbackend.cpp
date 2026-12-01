@@ -2344,6 +2344,9 @@ QVariantList QmlBackend::pcTargets() const
     // Linux: what the system shared last time comes first, shared again without asking
     const PcSource::Target last = PcSource::Target::FromMap(settings->GetCoPlayPcTarget());
     for (const PcSource::Target &t : PcSource::Targets()) {
+        // A screen of its own (KDE) is for a game computer nobody sits at, not for this computer's host
+        if (t.kind == QLatin1String("virtual"))
+            continue;
         if (t.kind == QLatin1String("portal") && last.kind == t.kind && !last.token.isEmpty())
             list.append(last.ToMap());
         list.append(t.ToMap());

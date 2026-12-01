@@ -35,8 +35,10 @@ DialogView {
             return qsTr("Whole screen · %1 × %2").arg(t.width).arg(t.height);
         if (t.kind === "node")
             return qsTr("Steam's Game Mode picture, without asking");
+        if (t.kind === "virtual")
+            return qsTr("An extra screen made for the picture, at its size · what you move onto it, or everything when its TV is off");
         if (t.kind === "portal")
-            return qsTr("Asked on its own screen the first time, then remembered");
+            return qsTr("This desktop asks on its own screen once what to share, then remembers it");
         if (t.kind === "test")
             return qsTr("Moving test picture and a beep, for trying it out");
         if (t.xbox)

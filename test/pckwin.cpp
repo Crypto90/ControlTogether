@@ -80,20 +80,24 @@ static void Targets()
 		"window\t{min}\t5151\t1000\t700\t2\torg.kde.dolphin\t\n"
 		"end\n";
 	const QList<PcSource::Target> list = TargetsOf(ParseList(text), 777);
-	CHECK(list.size() == 4);
+	CHECK(list.size() == 5);
 	// The main screen first: what a game computer shares when the app leaves it the choice
 	CHECK(list.value(0).kind == QLatin1String("screen"));
 	CHECK(list.value(0).token == QLatin1String("HDMI-A-1"));
 	CHECK(list.value(0).title == QLatin1String("Bose Corporation HDMI-A-1-Bose LS (HDMI-A-1)"));
 	CHECK(list.value(0).width == 1920 && list.value(0).height == 1080);
 	CHECK(list.value(1).kind == QLatin1String("screen") && list.value(1).token == QLatin1String("DP-2"));
-	CHECK(list.value(2).kind == QLatin1String("window"));
-	CHECK(list.value(2).token == QLatin1String("{game}"));
-	CHECK(list.value(2).title == QLatin1String("Baldur's Gate 3"));
-	CHECK(list.value(2).app == QLatin1String("steam_app_1086940"));
-	CHECK(list.value(2).pid == 4242);
+	// A screen of its own after the screens (KWin's screen sharing from version 2)
+	CHECK(list.value(2).kind == QLatin1String("virtual"));
+	CHECK(list.value(2).title == QLatin1String("A screen of its own"));
+	CHECK(list.value(2).token.isEmpty());
+	CHECK(list.value(3).kind == QLatin1String("window"));
+	CHECK(list.value(3).token == QLatin1String("{game}"));
+	CHECK(list.value(3).title == QLatin1String("Baldur's Gate 3"));
+	CHECK(list.value(3).app == QLatin1String("steam_app_1086940"));
+	CHECK(list.value(3).pid == 4242);
 	// A window without a title is named by its program
-	CHECK(list.value(3).title == QLatin1String("org.kde.dolphin"));
+	CHECK(list.value(4).title == QLatin1String("org.kde.dolphin"));
 	for(const PcSource::Target &t : list)
 	{
 		CHECK(t.handle != 0);
@@ -107,7 +111,11 @@ static void Targets()
 	CHECK(TargetsOf(ParseList("none\tuntrusted\n"), 0).isEmpty());
 	// A screen whose description is only its name
 	const QList<PcSource::Target> bare = TargetsOf(ParseList("kwin\t1\t0\nscreen\tVirtual-1\t1280\t720\t0\t0\t1\tVirtual-1\nend\n"), 0);
+	// (Version 1 of KWin's screen sharing makes no screens of its own)
 	CHECK(bare.size() == 1 && bare.value(0).title == QLatin1String("Virtual-1"));
+	// No screen at all (its TV unplugged): a screen of its own is still there to share
+	const QList<PcSource::Target> none = TargetsOf(ParseList("kwin\t6\t16\nend\n"), 0);
+	CHECK(none.size() == 1 && none.value(0).kind == QLatin1String("virtual"));
 }
 
 static void Desktop()

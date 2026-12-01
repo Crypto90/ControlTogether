@@ -100,6 +100,15 @@ QByteArray DesktopFile(const QString &helper_path);
  */
 QString Helper();
 
+/**
+ * The desktop file is there (with Helper(), else naming this program): the system's screen sharing
+ * then calls this app ControlTogether where it still asks (PcPortal). Any thread.
+ */
+bool DesktopFileReady();
+
+/** Takes the copied program and the desktop file away again (controltogether-host uninstall). */
+void RemoveFiles();
+
 /** What KWin offers to share; refused says why not. Any thread; waits at most timeout_ms. */
 Listing List(int timeout_ms = 3000);
 

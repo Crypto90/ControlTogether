@@ -5,6 +5,9 @@
 #include "hostwake.h"
 
 #include "appupdate.h"
+#if PSRPT_PC_PIPEWIRE
+#include "pckwin.h"
+#endif
 
 #include <coplay/gamecomputer.h>
 #include <coplay/gamecomputer_steam.h>
@@ -1012,6 +1015,10 @@ bool HostSystem::UninstallService(QString *message)
 		return false;
 	}
 	Run(QStringLiteral("systemctl"), { QStringLiteral("--user"), QStringLiteral("daemon-reload") });
+#if PSRPT_PC_PIPEWIRE
+	// KDE's screen sharing: the copied program and its desktop file (the app puts them back where it needs them)
+	PcKwin::RemoveFiles();
+#endif
 	*message = QStringLiteral("Stopped, and it no longer starts with your login.");
 	return true;
 #endif

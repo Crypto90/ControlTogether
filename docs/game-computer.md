@@ -29,8 +29,8 @@ through gamernova.net. Like the rest of the project it is open source (AGPLv3) a
 
 | System | Picture and sound | Controllers for the players |
 | :--- | :--- | :--- |
-| **Steam Deck / SteamOS** (Game Mode and Desktop Mode) | Game Mode: the game screen straight from gamescope, without asking. Desktop Mode: the system's screen sharing asks once which screen, then remembers. | Xbox controllers through the kernel's uinput: SteamOS allows it for the user at the Deck. |
-| **Linux** with PipeWire | The system's screen sharing (xdg-desktop-portal) asks once on that computer's screen, then remembers. | uinput; `controltogether-host controllers` allows it (it asks for the password through pkexec), or `controltogether-host status` shows the one command that does. |
+| **Steam Deck / SteamOS** (Game Mode and Desktop Mode) | Game Mode: the game screen straight from gamescope, without asking. Desktop Mode: its main screen straight from KDE Plasma, without asking (from 1.0.0; before, the system's screen sharing asked on its screen). | Xbox controllers through the kernel's uinput: SteamOS allows it for the user at the Deck. |
+| **Linux** with PipeWire | KDE Plasma and GNOME: straight from the desktop, without asking (from 1.0.0). Other desktops: the system's screen sharing (xdg-desktop-portal) asks once on that computer's screen, then remembers. See [What it shares on Linux](#what-it-shares-on-linux). | uinput; `controltogether-host controllers` allows it (it asks for the password through pkexec), or `controltogether-host status` shows the one command that does. |
 | **Windows 10 2004+ / 11** | Windows Graphics Capture, the graphics card's encoder. | A small controller driver ([ViGEmBus](https://github.com/nefarius/ViGEmBus), BSD-3-Clause), which comes with the app: the installer sets it up, or `controltogether-host controllers` (Windows asks once for permission). |
 | **macOS 13+** | ScreenCaptureKit: allow `psrpt-host` (its program file, named as before 0.9.0) once under **Privacy & Security → Screen & System Audio Recording**. | None: macOS lets programs add game controllers only with a permission Apple gives out itself. On a Mac game computer everybody watches; somebody at the Mac can play with its own controller or keyboard. |
 
@@ -212,9 +212,50 @@ they join a console. **Who controls** has **Each their own controller** for it, 
 on this computer: you are player 1, your friends 2, 3 and 4.
 
 **What it shares:** its whole screen, as a console does (on a Steam Deck in Game Mode: the
-game screen). Or one of its windows or screens: **What it shares…** in the card's menu, or
-on the Host page under the chosen game computer, lists what it has. A chosen window has to be
-open when you start.
+game screen; on a desktop with more than one screen: the main one). Or one of its windows or
+screens: **What it shares…** in the card's menu, or on the Host page under the chosen game
+computer, lists what it has, and the app keeps the choice for that game computer. A chosen
+window has to be open when you start. The choice is always made here, in the app: nobody has to
+answer anything on the game computer's screen (from 1.0.0 also on Linux desktops, see below).
+
+### What it shares on Linux
+
+From 1.0.0 a Linux game computer shares without a question on its own screen wherever its
+desktop lets it; the list in **What it shares…** comes from the desktop itself.
+
+| Desktop | What it shares, and how | What the app lists |
+| :--- | :--- | :--- |
+| **Steam's Game Mode** (SteamOS, Bazzite) | gamescope's picture on PipeWire, as Steam's own recording takes it | The game screen only: Game Mode has one screen and no windows |
+| **KDE Plasma** on Wayland (SteamOS's Desktop Mode, Kubuntu, Fedora KDE, …) | KWin's own screen sharing (`zkde_screencast_unstable_v1`, the window list from `org_kde_plasma_window_management`), through the small program `controltogether-capture` | Its screens (the main one first: KDE's first in Display Configuration), **A screen of its own**, and its windows |
+| **GNOME** on Wayland | Mutter's own screen sharing (`org.gnome.Mutter.ScreenCast`, the screens from `org.gnome.Mutter.DisplayConfig`); GNOME shows its sharing mark in the top bar | Its screens (the primary one first); GNOME gives its window list to its own screen sharing only |
+| **Other desktops** (wlroots: Sway, Hyprland; X11) | The system's screen sharing (xdg-desktop-portal), which asks on that computer's screen once, then remembers | **A window or a screen**, with the line "This desktop asks on its own screen once what to share" |
+
+**KDE Plasma's permission.** KWin lets a program use its screen sharing directly only if it
+trusts it. From Plasma 6.8 it trusts every program that is not in a Flatpak or Snap. Before 6.8
+(and in Plasma 5) it trusts a program that a desktop file names, by the program file's path, in
+`X-KDE-Wayland-Interfaces`. The service and the app run from an AppImage, which is mounted under
+a new `/tmp/.mount_…` path each time, so the first time they share they copy
+`controltogether-capture` (a few kB, nothing but the C library and libwayland-client) to
+`~/.local/share/controltogether/bin/` and write
+`~/.local/share/applications/com.controltogether.capture.desktop` (no menu entry), which names it;
+KDE takes it in at once (`kbuildsycoca6`). An update of the app puts the new copy in place.
+`controltogether-host uninstall` takes both away again. In a Flatpak, KWin trusts neither, and the
+system's screen sharing asks.
+
+**A screen of its own** (KDE Plasma): KWin makes an extra screen while the app plays, as large as
+the app's picture (720p to 4K; KDE's scale grows with it, so its desktop looks as on a TV of that
+size) at 60 frames a second (KWin's own rate for such screens), and shares it; it goes away when
+the session ends. With the game computer's TV unplugged (the desktop then has no screen), the game
+computer takes it by itself when the app leaves the choice to it, and it is the desktop's only
+screen. With its TV on, it is a second screen beside the TV: games and Steam open where they
+always do, so move what you play onto it (with **Control the game computer**, by dragging it
+over). Not tried on a real game computer yet (see below).
+
+**Where the system still asks** (other desktops), its question names the app **ControlTogether**
+(xdg-desktop-portal 1.19.1 and later, which lets the service tell it so) instead of "an
+unidentifiable application". On wlroots desktops, xdg-desktop-portal-wlr can share without the
+question: `chooser_type=none` (and `output_name=` the screen) in the `[screencast]` part of
+`~/.config/xdg-desktop-portal-wlr/config`.
 
 **What it sends** has settings of its own (from 1.0.0), in **Settings › Stream quality** under
 **Game computers**, for all of them: **Picture** 720p, 1080p, 1440p or 4K (its width follows the
@@ -420,11 +461,13 @@ Either way the session stays. The app shows **Switching to Desktop Mode** (or to
 in the look of its connect screens, and the picture of the new mode comes as soon as it is
 up: Game Mode's within a second or two, the desktop's after a few seconds, once the desktop
 has started (asked earlier, the system's screen sharing would start with Game Mode's
-settings and share nothing for the whole desktop session). The desktop's screen sharing asks
-on the game computer's own screen what to share, the first time only: somebody there
-chooses (with **Allow restoring** ticked, where KDE offers it), and the app says so
-meanwhile with **Choose what to share**; from there **Game Mode** in the stream menu goes
-back. Without a picture a minute after the switch, the session ends.
+settings and share nothing for the whole desktop session). From 1.0.0 the desktop's picture is
+its main screen, straight from KDE Plasma, without a question on its screen. Where the desktop
+has no screen sharing of its own (see [What it shares on Linux](#what-it-shares-on-linux)), the
+system's screen sharing asks on the game computer's own screen what to share, the first time
+only: somebody there chooses, and the app says so meanwhile with **Choose what to share**; from
+there **Game Mode** in the stream menu goes back. Without a picture a minute after the switch,
+the session ends.
 
 While an app plays on it, the game computer stays awake and keeps its screen on (a logind
 inhibitor on Linux and SteamOS, an assertion on a Mac, Windows' own setting), even when nobody
@@ -605,7 +648,9 @@ controltogether-host uninstall
 It stops, and no longer starts with your login. Uninstalling the app on Windows does the same.
 controltogether-host's own AppImage stays where it is until you delete it: `rm -r ~/.local/share/psrpt-host`
 (and `rm ~/.local/bin/controltogether-host ~/.local/bin/psrpt-host` if the install command made
-those links). To forget the paired apps too, delete its settings folder (above).
+those links). To forget the paired apps too, delete its settings folder (above). On Linux,
+`uninstall` also removes what KDE's screen sharing needed (`~/.local/share/controltogether/bin/`
+and `~/.local/share/applications/com.controltogether.capture.desktop`).
 
 ## When something does not work
 
@@ -616,8 +661,13 @@ those links). To forget the paired apps too, delete its settings folder (above).
   9413/udp`). On a Mac the app needs **Local Network** under Privacy & Security, as for consoles.
   Or add it by its address.
 - **Black picture:** a game in exclusive fullscreen or protected video can stay black on
-  Windows (use borderless or windowed). On a Mac, allow Screen Recording for `psrpt-host`. On
-  Linux desktop, somebody has to answer the system's question on its screen once.
+  Windows (use borderless or windowed). On a Mac, allow Screen Recording for `psrpt-host`. On a
+  Linux desktop other than KDE Plasma and GNOME, somebody has to answer the system's question on
+  its screen once. With **A screen of its own** and its TV on, the game is still on the TV's
+  screen: move it over, or choose the TV's screen.
+- **KDE asks on its screen anyway:** KWin did not trust `controltogether-capture` (a Flatpak, or a
+  KDE before 6.8 that did not take its desktop file in): `controltogether-host targets` then
+  lists **A window or a screen** instead of the screens, and its log says why.
 - **"… screen is off":** its TV or monitor is switched off or unplugged, so there is no picture
   to share: switch it on (some TVs let go of HDMI in standby, and then the computer has no
   screen at all), then play again. Playing with the controller only (I play on the TV, or
@@ -685,8 +735,32 @@ Auto bit rate on a real busy network, NVENC, AMF, VAAPI and Media Foundation tak
 and 120 frames a second (they are built by the CI only), and waking a real Windows or Mac game
 computer.
 
+Tried for 1.0.0 (2026-12-01) on the real Steam Machine (SteamOS 3.10, KDE Plasma 6.8.2 on
+Wayland, a TV on HDMI-A-1): KWin 6.8.2 lets a program outside a Flatpak use its screen sharing and
+window list without any desktop file (as its sources say: from 6.8 only sandboxed programs are
+refused); `controltogether-capture list` from a transient systemd unit (the TV as the main screen,
+Steam's window), a stream of the TV taken from its PipeWire node with nothing shown on the TV;
+`controltogether-host targets` of the new AppImage (the TV's screen and Steam's window, no
+question); and the iMac's app playing on it in Desktop Mode: its main screen in HEVC, nothing
+shown on its TV. Not tried yet: a KDE before 6.8 trusting the desktop file (KWin's sources of 6.0
+to 6.7 compare Exec's first word, made canonical, with `/proc/PID/exe`), **A screen of its own**
+on a real game computer, switching between Game Mode and Desktop Mode with KWin's screens, a window
+as the target, GNOME (Mutter's interfaces as their documentation and sources describe them: built,
+never run on GNOME), and the system's screen sharing naming the app ControlTogether.
+
 ## For developers
 
+- What a Linux desktop shares (1.0.0): `gui/include/pckwin.h` (KDE Plasma) runs
+  `controltogether-capture` (`gui/capture/`, C and libwayland-client; the protocols' XML files
+  from plasma-wayland-protocols, made into code by `wayland-scanner` at build time):
+  `controltogether-capture list` prints `kwin`, `screen` and `window` lines separated by tabs and
+  `end` (or `none untrusted`, `none no-screencast`, `none no-wayland`); `controltogether-capture
+  stream screen [NAME]`, `stream window UUID` and `stream virtual NAME W H SCALE` print the stream's
+  PipeWire `node` and keep it until their standard input closes. `gui/include/pcmutter.h` (GNOME)
+  talks to Mutter over D-Bus on a thread with a connection of its own. Both give a node on the
+  user's own PipeWire, which `PwVideo` takes like gamescope's. Targets: kind `screen` (token: the
+  screen's name, `mutter:` and its connector for GNOME), `window` (token: KWin's uuid) and
+  `virtual`; handles stay the same for the same screen or window. Tests: `pckwin-test`.
 - The protocol: [`coplay/include/coplay/gamecomputer.h`](../coplay/include/coplay/gamecomputer.h)
   (discovery text on UDP like a PS5's, CPace pairing, a Hello sealed with a key from the pair
   key, then co-play's video fragments with Nack and key frame requests, Opus sound, up to four
