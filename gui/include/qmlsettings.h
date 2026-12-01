@@ -166,6 +166,10 @@ class QmlSettings : public QObject
     Q_PROPERTY(bool automationEnabled READ automationEnabled WRITE setAutomationEnabled NOTIFY automationChanged)
     Q_PROPERTY(int automationPort READ automationPort WRITE setAutomationPort NOTIFY automationChanged)
     Q_PROPERTY(QString automationToken READ automationToken NOTIFY automationChanged)
+    /** A game computer's picture: 0 Automatic, 1 H.264, 2 HEVC, 3 AV1; HDR10; its screen set to the picture. */
+    Q_PROPERTY(int gameComputerCodec READ gameComputerCodec WRITE setGameComputerCodec NOTIFY coplayChanged)
+    Q_PROPERTY(bool gameComputerHdr READ gameComputerHdr WRITE setGameComputerHdr NOTIFY coplayChanged)
+    Q_PROPERTY(bool gameComputerMatchScreen READ gameComputerMatchScreen WRITE setGameComputerMatchScreen NOTIFY coplayChanged)
     /** A game on this computer: the picture's height (720, 1080, 1440, 2160). */
     Q_PROPERTY(int coplayPcHeight READ coplayPcHeight WRITE setCoplayPcHeight NOTIFY coplayChanged)
     /** This computer's picture: its bit rate in kbit/s (the Host page's Bit rate); 0 Auto. */
@@ -843,6 +847,12 @@ public:
      * looks stay, without updates; a supporter key from a code goes, since its place goes too.
      */
     Q_INVOKABLE void releasePurchases();
+    int gameComputerCodec() const;
+    void setGameComputerCodec(int codec);
+    bool gameComputerHdr() const;
+    void setGameComputerHdr(bool on);
+    bool gameComputerMatchScreen() const;
+    void setGameComputerMatchScreen(bool on);
     int coplayPcHeight() const;
     void setCoplayPcHeight(int height);
     int coplayPcBitrate() const;

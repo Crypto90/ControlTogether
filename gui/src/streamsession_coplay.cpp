@@ -2411,7 +2411,12 @@ void StreamSession::CoPlaySetPictureSize(int width, int height, int fps)
 	if(!coplay || !coplay->host)
 		return;
 	coplay::StreamInfo info = coplay->console_stream;
-	info.codec = coplay::VideoCodec::H264;
+	// A game computer's picture goes to the guests as it comes, H.265 (in HDR) too, as a PS5's; AV1
+	// never comes in a room (GcFeatures())
+	info.codec = gc_remote && gc_codec <= static_cast<int>(coplay::VideoCodec::H265Hdr)
+		? static_cast<coplay::VideoCodec>(gc_codec) : coplay::VideoCodec::H264;
+	if(gc_remote && gc_codec > static_cast<int>(coplay::VideoCodec::H265Hdr))
+		CHIAKI_LOGW(GetChiakiLog(), "Play Together: the game computer sends AV1, which friends cannot decode");
 	info.width = static_cast<uint16_t>(std::clamp(width, 0, 65535));
 	info.height = static_cast<uint16_t>(std::clamp(height, 0, 65535));
 	if(fps > 0)

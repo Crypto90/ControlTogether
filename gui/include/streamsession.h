@@ -70,7 +70,9 @@ class QEvent;
 namespace coplay { struct KeyMouseUpdate; }
 class PcPortal;
 class VirtualPads;
-namespace coplay { class GameComputerClient; struct GcStatus; struct PadState; }
+namespace coplay { class GameComputerClient; struct GcStatus; struct GcHdrMeta; struct PadState; }
+class VoiceChat;
+struct AVFrame;
 namespace coplay { class Client; class Host; struct ClientConfig; enum class DisconnectReason; struct ChatMessage; struct ChatEmbed; struct BlobRef; struct ChatMarks; }
 namespace coplay { struct HostConfig; struct HostCallbacks; struct ClientCallbacks; struct MusicControl; }
 struct CoPlayState;
@@ -275,6 +277,10 @@ class SdeckHapticsWorker;
 		QString gc_kind;
 		/** Asleep (not found, but it said which adapters wake it): woken first (magic packet), "aa:bb:…" each. */
 		QStringList gc_wake;
+		/** Its picture: Settings::GetGameComputerCodec(), HDR10, its screen set to the picture. */
+		int gc_codec = 0;
+		bool gc_hdr = true;
+		bool gc_match_screen = false;
 
 	StreamSessionConnectInfo() {}
 	StreamSessionConnectInfo(
@@ -328,6 +334,13 @@ class StreamSession : public QObject
 	Q_PROPERTY(int gameComputerMode READ GetGameComputerMode NOTIFY GameComputerSwitchingChanged)
 	/** The game computer was asleep: woken over the network, the session starts once it answers. */
 	Q_PROPERTY(bool gameComputerWaking READ GetGameComputerWaking NOTIFY GameComputerSwitchingChanged)
+	/**
+	 * The game computer takes this app's microphone (coplay::kGcFeatureMic on both sides): the
+	 * microphone button sends it there ("ControlTogether microphone" on the game computer).
+	 */
+	Q_PROPERTY(bool gameComputerTakesMic READ GetGameComputerTakesMic NOTIFY GameComputerMediaChanged)
+	/** The picture's codec from the game computer, in words ("HEVC in HDR10"); empty before it plays. */
+	Q_PROPERTY(QString gameComputerPicture READ GetGameComputerPicture NOTIFY GameComputerMediaChanged)
 	/**
 	 * The host of a game computer's room: friends may switch it between Game Mode and Desktop Mode
 	 * too (a guest then has gameComputerMode). Set with the setting coplayGuestsSwitchModes.
@@ -765,6 +778,25 @@ class StreamSession : public QObject
 		int gc_mode = 0;
 		QStringList gc_wake;
 		bool gc_waking = false;
+		// Its picture and the host's microphone (docs/game-computer.md)
+		int gc_codec_wish = 0;
+		bool gc_hdr_wish = true;
+		bool gc_match_screen = false;
+		/** The codec the Welcome said (coplay::VideoCodec's value). */
+		int gc_codec = 0;
+		/** What the GcHello said this app can do (coplay::GcFeature). */
+		uint32_t GcFeatures();
+		/** The game computer's own features, as its latest status said. */
+		uint32_t gc_features = 0;
+		bool gc_display_noted = false;
+		std::mutex gc_hdr_mutex;
+		/** HDR10's metadata of the picture (coplay::GcPacket::HdrMeta); null before any. */
+		std::shared_ptr<const coplay::GcHdrMeta> gc_hdr_meta;
+		/** The host's microphone for the game computer: recorded and made Opus as the voice chat does. */
+		std::unique_ptr<VoiceChat> gc_mic;
+		uint64_t gc_mic_request = 0;
+		bool GcToggleMic();
+		void GcCloseMic();
 		/** The room's StreamInfo with the game computer's switching and whether guests may switch it. */
 		void GcSyncRoomModes();
 		/** A guest asks the host to switch its game computer (a coplay::GcMode). */
@@ -973,6 +1005,8 @@ class StreamSession : public QObject
 		int GetGameComputerSwitching() const { return gc_switching; }
 		int GetGameComputerMode() const { return gc_mode; }
 		bool GetGameComputerWaking() const { return gc_waking; }
+		bool GetGameComputerTakesMic() const;
+		QString GetGameComputerPicture() const;
 		bool GetCoPlayGuestsSwitchModes() const { return gc_guests_switch_modes; }
 		void SetCoPlayGuestsSwitchModes(bool on);
 		/** Asks the game computer to switch to its other mode (gameComputerMode): Game Mode or Desktop Mode. */
@@ -1266,6 +1300,11 @@ class StreamSession : public QObject
 		ChiakiLog *GetChiakiLog()				{ return log.GetChiakiLog(); }
 		QList<Controller *> GetControllers()	{ return controllers.values(); }
 		ChiakiFfmpegDecoder *GetFfmpegDecoder()	{ return ffmpeg_decoder; }
+		/**
+		 * A game computer's HDR10 picture: its mastering and light levels (HdrMeta) on a decoded frame
+		 * that does not carry them itself, for the renderer's tone mapping. The frame thread.
+		 */
+		void GcFrameHdr(AVFrame *frame);
 #if CHIAKI_LIB_ENABLE_PI_DECODER
 		ChiakiPiDecoder *GetPiDecoder()	{ return pi_decoder; }
 #endif
@@ -1311,6 +1350,7 @@ class StreamSession : public QObject
 		/** A game on this computer: the game found in what is shared changed (empty: none). */
 		void PcGameChanged(const QString &game);
 		void GameComputerSwitchingChanged();
+		void GameComputerMediaChanged();
 		/** The game computer (its id) does not know this app any more: it has to pair again. */
 		void GameComputerNotPaired(const QString &id);
 		void CoPlayMediaChanged();

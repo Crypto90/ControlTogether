@@ -2,6 +2,7 @@
 
 #include <streamsession.h>
 #include "audiodevices.h"
+#include "voicechat.h"
 #include "supporterlinks.h"
 #include "liveskins.h"
 #include <settings.h>
@@ -515,6 +516,9 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 			gc_name = connect_info.gc_name;
 			gc_kind = connect_info.gc_kind;
 			gc_wake = connect_info.gc_wake;
+			gc_codec_wish = connect_info.gc_codec;
+			gc_hdr_wish = connect_info.gc_hdr;
+			gc_match_screen = connect_info.gc_match_screen;
 			// Mouse and keyboard reach a game on this computer only
 			pc_key_mouse = false;
 		}
@@ -1153,6 +1157,13 @@ void StreamSession::GoToBed()
 
 void StreamSession::ToggleMute()
 {
+	// A game computer: the host's microphone into a microphone there (GcToggleMic)
+	if(gc_remote && !IsCoPlayGuest())
+	{
+		if(GcToggleMic())
+			emit MutedChanged();
+		return;
+	}
 	// Guests of a shared session have no microphone channel to the console
 	if(!allow_unmute || !HasConsole())
 		return;

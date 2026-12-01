@@ -228,6 +228,74 @@ C.SettingsPage {
         }
     }
 
+    // Playing on a game computer from this app (docs/game-computer.md): its picture and screen
+    C.SettingsGroup {
+        title: qsTr("Playing on a game computer")
+
+        C.SettingsRow {
+            title: qsTr("Video codec")
+            subtitle: Chiaki.settings.gameComputerCodec === 3
+                      ? qsTr("AV1 where its graphics card encodes it and this computer decodes it. With friends in your room HEVC instead: their apps and browsers decode H.264 and HEVC.")
+                      : Chiaki.settings.gameComputerCodec === 2
+                      ? qsTr("HEVC where its graphics card encodes it: sharper than H.264 at the same bit rate.")
+                      : Chiaki.settings.gameComputerCodec === 1
+                      ? qsTr("H.264 always, as before: every computer and phone decodes it.")
+                      : qsTr("HEVC or AV1 where both computers can, else H.264. AV1 only while you play alone.")
+            keywords: qsTr("h264 h265 hevc av1 codec game computer picture")
+            textMinimum: 200
+
+            C.Segmented {
+                // Chiaki.settings.gameComputerCodec: 0 Automatic, 1 H.264, 2 HEVC, 3 AV1
+                Accessible.name: qsTr("Video codec of a game computer")
+                model: [qsTr("Automatic"), "H.264", "HEVC", "AV1"]
+                currentIndex: Chiaki.settings.gameComputerCodec
+                onActivated: (index) => Chiaki.settings.gameComputerCodec = index
+            }
+        }
+
+        C.SettingsRow {
+            title: qsTr("HDR")
+            subtitle: Chiaki.settings.rendererBackend === 1
+                      ? qsTr("Needs the Vulkan renderer (Settings, Picture).")
+                      : Chiaki.settings.gameComputerCodec === 1
+                      ? qsTr("Needs HEVC or AV1.")
+                      : qsTr("HDR10 where its screen shows HDR and it captures it: a Mac with Apple silicon so far. Elsewhere the picture stays SDR.")
+            keywords: qsTr("hdr hdr10 pq bt.2020 game computer")
+            textMinimum: 200
+            switchItem: gcHdr
+
+            C.Toggle {
+                id: gcHdr
+                Accessible.name: qsTr("HDR from a game computer")
+                enabled: Chiaki.settings.rendererBackend !== 1 && Chiaki.settings.gameComputerCodec !== 1
+                checked: Chiaki.settings.gameComputerHdr
+                onToggled: Chiaki.settings.gameComputerHdr = checked
+            }
+        }
+
+        C.SettingsRow {
+            title: qsTr("Match its screen to this one")
+            subtitle: qsTr("Its screen gets your picture's height and frame rate while you play, and goes back after. Not in Steam's Game Mode, where Steam sets the screen.")
+            keywords: qsTr("resolution refresh rate display mode match screen game computer")
+            textMinimum: 200
+            switchItem: gcMatch
+
+            C.Toggle {
+                id: gcMatch
+                Accessible.name: qsTr("Match its screen to this one")
+                checked: Chiaki.settings.gameComputerMatchScreen
+                onToggled: Chiaki.settings.gameComputerMatchScreen = checked
+            }
+        }
+
+        C.SettingsRow {
+            title: qsTr("Your microphone")
+            subtitle: qsTr("The microphone button of the stream sends it there, as “ControlTogether microphone” for its games, Steam and Discord. On Linux and SteamOS; Windows and macOS have no such microphone without a driver for it.")
+            keywords: qsTr("microphone mic voice game computer steam discord")
+            textMinimum: 200
+        }
+    }
+
     C.SettingsGroup {
         visible: !!page.thisPc && page.thisPc.available
         title: qsTr("Found by your other computers")

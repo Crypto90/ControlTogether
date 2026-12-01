@@ -8,11 +8,20 @@
 
 #include "streamsession.h"
 #include "pcsource.h"
+#include "voicechat.h"
 
 #include <coplay/gamecomputer.h>
 #include <coplay/host.h>
+#include <coplay/video.h>
 
 #include <chiaki/audio.h>
+#include <chiaki/ffmpegdecoder.h>
+
+extern "C" {
+#include <libavcodec/avcodec.h>
+#include <libavutil/hwcontext.h>
+#include <libavutil/mastering_display_metadata.h>
+}
 
 #include <QMetaObject>
 #include <QNetworkInterface>
@@ -46,7 +55,89 @@ QString ByeText(coplay::GcByeReason bye, const QString &name, const QString &tex
 	}
 }
 
+/** Whether FFmpeg here decodes AV1: in software (libdav1d), or on the graphics card the decoder uses. */
+bool DecodesAv1(ChiakiFfmpegDecoder *decoder)
+{
+	if(avcodec_find_decoder_by_name("libdav1d"))
+		return true;
+	const AVCodec *native = avcodec_find_decoder_by_name("av1");
+	if(!native || !decoder || !decoder->hw_device_ctx)
+		return false;
+	const AVHWDeviceType type = reinterpret_cast<AVHWDeviceContext *>(decoder->hw_device_ctx->data)->type;
+	for(int i = 0;; i++)
+	{
+		const AVCodecHWConfig *config = avcodec_get_hw_config(native, i);
+		if(!config)
+			return false;
+		if((config->methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX) && config->device_type == type)
+			return true;
+	}
+}
+
+QString CodecWords(int codec)
+{
+	switch(static_cast<coplay::VideoCodec>(codec))
+	{
+		case coplay::VideoCodec::H265:
+			return QStringLiteral("HEVC");
+		case coplay::VideoCodec::H265Hdr:
+			return QStringLiteral("HEVC in HDR10");
+		case coplay::VideoCodec::Av1:
+			return QStringLiteral("AV1");
+		case coplay::VideoCodec::Av1Hdr:
+			return QStringLiteral("AV1 in HDR10");
+		default:
+			return QStringLiteral("H.264");
+	}
+}
+
 } // namespace
+
+uint32_t StreamSession::GcFeatures()
+{
+	// The host's microphone: sent while its button is on, where the game computer has a microphone for it
+	uint32_t f = coplay::kGcFeatureMic;
+	if(gc_match_screen)
+		f |= coplay::kGcFeatureDisplayMatch;
+#if CHIAKI_LIB_ENABLE_PI_DECODER
+	if(pi_decoder)
+		return f; // H.264 alone
+#endif
+	if(!ffmpeg_decoder)
+		return f;
+	const bool hevc = avcodec_find_decoder(AV_CODEC_ID_HEVC) != nullptr;
+	const bool av1 = DecodesAv1(ffmpeg_decoder);
+	uint32_t codecs = 0;
+	switch(gc_codec_wish)
+	{
+		case 1: // H.264
+			break;
+		case 2:
+			codecs = hevc ? coplay::kGcFeatureHevc : 0;
+			break;
+		case 3:
+			if(!av1)
+				CHIAKI_LOGW(GetChiakiLog(), "Game computer: AV1 was chosen, but this computer does not decode it: %s", hevc ? "HEVC instead" : "H.264 instead");
+			codecs = av1 ? coplay::kGcFeatureAv1 : hevc ? coplay::kGcFeatureHevc : 0;
+			break;
+		default: // Automatic: whatever both can; HEVC comes first there
+			codecs = (hevc ? coplay::kGcFeatureHevc : 0) | (av1 ? coplay::kGcFeatureAv1 : 0);
+			break;
+	}
+	// AV1 is for the host alone: friends' apps and browsers decode H.264 and HEVC, and get the
+	// picture as it comes. With friends, HEVC instead
+	if((codecs & coplay::kGcFeatureAv1) && IsCoPlayHosting())
+	{
+		codecs &= ~static_cast<uint32_t>(coplay::kGcFeatureAv1);
+		if(hevc)
+			codecs |= coplay::kGcFeatureHevc;
+		CHIAKI_LOGI(GetChiakiLog(), "Game computer: no AV1 while friends can join (their apps decode H.264 and HEVC)");
+	}
+	f |= codecs;
+	if(gc_hdr_wish && codecs)
+		f |= coplay::kGcFeatureHdr;
+	return f;
+}
 
 void StreamSession::GcStart()
 {
@@ -95,6 +186,8 @@ void StreamSession::GcStart()
 		sent_kbps = pc_video_kbps > 0 ? pc_video_kbps : PcSource::BitrateFor(pc_width, pc_height, pc_fps);
 	coplay::Host *host = IsCoPlayHosting() ? CoPlayHost() : nullptr;
 	hello.pads = host && host->GetMixMode() == coplay::MixMode::EachOwn ? 4 : 1;
+	// The picture's codec and HDR it may choose, the microphone, its screen set to the picture
+	hello.features |= GcFeatures();
 
 	const std::string address = gc_address.toStdString();
 	const uint16_t port = gc_port;
@@ -316,6 +409,21 @@ void StreamSession::GcConnected(const std::shared_ptr<coplay::GameComputerClient
 	if(w.status.fps)
 		pc_fps = w.status.fps;
 	pc_target[QStringLiteral("title")] = QString::fromStdString(w.status.title);
+	// The codec it chose from what this app asked for: the decoder follows (it started with H.264)
+	gc_codec = static_cast<int>(w.codec);
+	gc_features = w.status.features;
+	CHIAKI_LOGI(GetChiakiLog(), "Game computer: the picture comes in %s", qPrintable(CodecWords(gc_codec)));
+	if(w.codec != coplay::VideoCodec::H264 && ffmpeg_decoder
+		&& chiaki_ffmpeg_decoder_set_codec(ffmpeg_decoder, static_cast<ChiakiCodec>(gc_codec)) != CHIAKI_ERR_SUCCESS)
+	{
+		client->Stop();
+		gc_client.reset();
+		PcFinish(CHIAKI_QUIT_REASON_STREAM_CONNECTION_UNKNOWN,
+			tr("This computer cannot decode %1, which %2 sends. Choose H.264 in the settings (Game computer), then try again.")
+				.arg(CodecWords(gc_codec), gc_name));
+		return;
+	}
+	emit GameComputerMediaChanged();
 
 	// The guests' decoders get its picture's size, as for a game on this computer
 	CoPlaySetPictureSize(w.status.width, w.status.height, pc_fps);
@@ -345,6 +453,12 @@ void StreamSession::GcConnected(const std::shared_ptr<coplay::GameComputerClient
 	callbacks.on_status = [this](const coplay::GcStatus &status) {
 		QMetaObject::invokeMethod(this, [this, status]() { GcOnStatus(status); }, Qt::QueuedConnection);
 	};
+	// HDR10's mastering and light levels, for frames that do not carry them (GcFrameHdr)
+	callbacks.on_hdr_meta = [this](const coplay::GcHdrMeta &meta) {
+		std::lock_guard<std::mutex> lock(gc_hdr_mutex);
+		if(!gc_hdr_meta || *gc_hdr_meta != meta)
+			gc_hdr_meta = std::make_shared<const coplay::GcHdrMeta>(meta);
+	};
 	callbacks.on_end = [this](coplay::GcEnd end, coplay::GcByeReason bye, const std::string &text) {
 		const QString why = end == coplay::GcEnd::Timeout
 			? tr("%1 does not answer any more.").arg(gc_name)
@@ -368,6 +482,11 @@ void StreamSession::GcConnected(const std::shared_ptr<coplay::GameComputerClient
 
 void StreamSession::GcStop()
 {
+	GcCloseMic();
+	{
+		std::lock_guard<std::mutex> lock(gc_hdr_mutex);
+		gc_hdr_meta.reset();
+	}
 	gc_cancel = true;
 	{
 		std::lock_guard<std::mutex> lock(pc_players_mutex);
@@ -440,6 +559,25 @@ void StreamSession::GcOnStatus(const coplay::GcStatus &status)
 {
 	if(!gc_client)
 		return;
+	// What it can do: its microphone may go (or come); its screen may not be set in Game Mode
+	if(status.features != gc_features)
+	{
+		gc_features = status.features;
+		if(!gc_client->TakesMic() && !muted)
+		{
+			GcCloseMic();
+			muted = true;
+			emit MutedChanged();
+		}
+		emit GameComputerMediaChanged();
+	}
+	if(gc_match_screen && !gc_display_noted && status.features && !(status.features & coplay::kGcFeatureDisplayMatch))
+	{
+		gc_display_noted = true;
+		emit CoPlayNotice(status.mode == coplay::kGcModeGame
+			? tr("%1 keeps its screen as it is: in Steam's Game Mode, Steam sets it (Settings, Display there).").arg(gc_name)
+			: tr("%1 keeps its screen as it is: it cannot set its mode here. Its log says why.").arg(gc_name));
+	}
 	coplay::Host *host = IsCoPlayHosting() ? CoPlayHost() : nullptr;
 	const bool each = host && host->GetMixMode() == coplay::MixMode::EachOwn;
 	// The motors of its controllers: player 1's are the host's own, the others the guests'
@@ -517,5 +655,109 @@ void StreamSession::GcOnStatus(const coplay::GcStatus &status)
 		pc_width = status.width;
 		pc_height = status.height;
 		CoPlaySetPictureSize(pc_width, pc_height, pc_fps);
+	}
+}
+
+// ------------------------------------------------------------------ its picture and the host's microphone
+
+bool StreamSession::GetGameComputerTakesMic() const
+{
+	return gc_client && gc_client->TakesMic();
+}
+
+QString StreamSession::GetGameComputerPicture() const
+{
+	return gc_client ? CodecWords(gc_codec) : QString();
+}
+
+bool StreamSession::GcToggleMic()
+{
+	if(!gc_client || !gc_client->TakesMic())
+		return false;
+	if(!muted)
+	{
+		// Off: the microphone closes, nothing more goes there
+		GcCloseMic();
+		muted = true;
+		CHIAKI_LOGI(GetChiakiLog(), "Game computer: your microphone is off");
+		return true;
+	}
+	// On: recorded as the voice chat records (quiet stretches left out), Opus to the game computer,
+	// which plays it into "ControlTogether microphone" there
+	auto mic = std::make_unique<VoiceChat>(GetChiakiLog());
+	std::shared_ptr<coplay::GameComputerClient> client = gc_client;
+	mic->SetSendCallback([client](const uint8_t *data, size_t size) { client->SendMic(data, size); });
+	const uint64_t request = ++gc_mic_request;
+	QString error;
+	const QString device = audio_in_device_name == QLatin1String("Auto") ? QString() : audio_in_device_name;
+	// Opens on the sound device thread: it may wait for the system's question (macOS asks once)
+	const bool opening = mic->OpenMicrophone(device, this, [this, request](bool ok, const QString &why) {
+		if(request != gc_mic_request || ok)
+			return;
+		CHIAKI_LOGE(GetChiakiLog(), "Game computer: your microphone could not be opened: %s", qPrintable(why));
+		emit CoPlayNotice(tr("Your microphone could not be opened (%1).").arg(why));
+		GcCloseMic();
+		muted = true;
+		emit MutedChanged();
+	}, &error);
+	if(!opening)
+	{
+		CHIAKI_LOGE(GetChiakiLog(), "Game computer: your microphone could not be opened: %s", qPrintable(error));
+		emit CoPlayNotice(tr("Your microphone could not be opened (%1).").arg(error));
+		return false;
+	}
+	mic->SetMuted(false);
+	gc_mic = std::move(mic);
+	muted = false;
+	CHIAKI_LOGI(GetChiakiLog(), "Game computer: your microphone goes to %s", qPrintable(gc_name));
+	return true;
+}
+
+void StreamSession::GcCloseMic()
+{
+	gc_mic_request++;
+	if(gc_mic)
+	{
+		gc_mic->CloseMicrophone();
+		gc_mic.reset();
+	}
+}
+
+void StreamSession::GcFrameHdr(AVFrame *frame)
+{
+	if(!gc_remote || !frame || frame->color_trc != AVCOL_TRC_SMPTE2084)
+		return;
+	std::shared_ptr<const coplay::GcHdrMeta> meta;
+	{
+		std::lock_guard<std::mutex> lock(gc_hdr_mutex);
+		meta = gc_hdr_meta;
+	}
+	if(!meta)
+		return;
+	// The encoder may have put them into the picture itself (SEI): those stay
+	if(!av_frame_get_side_data(frame, AV_FRAME_DATA_MASTERING_DISPLAY_METADATA) && meta->max_luminance)
+	{
+		if(AVMasteringDisplayMetadata *m = av_mastering_display_metadata_create_side_data(frame))
+		{
+			for(int i = 0; i < 3; i++)
+			{
+				m->display_primaries[i][0] = av_make_q(meta->primary_x[static_cast<size_t>(i)], 50000);
+				m->display_primaries[i][1] = av_make_q(meta->primary_y[static_cast<size_t>(i)], 50000);
+			}
+			m->white_point[0] = av_make_q(meta->white_x, 50000);
+			m->white_point[1] = av_make_q(meta->white_y, 50000);
+			m->max_luminance = av_make_q(static_cast<int>(meta->max_luminance), 10000);
+			m->min_luminance = av_make_q(static_cast<int>(meta->min_luminance), 10000);
+			m->has_primaries = 1;
+			m->has_luminance = 1;
+		}
+	}
+	if((meta->max_cll || meta->max_fall) && !av_frame_get_side_data(frame, AV_FRAME_DATA_CONTENT_LIGHT_LEVEL))
+	{
+		if(AVContentLightMetadata *c = av_content_light_metadata_create_side_data(frame))
+		{
+			c->MaxCLL = meta->max_cll;
+			c->MaxFALL = meta->max_fall;
+		}
 	}
 }

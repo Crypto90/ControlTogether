@@ -1260,12 +1260,17 @@ FocusScope {
 
                 DockButton {
                     id: muteButton
-                    // The console's own microphone; voice chat has its own switch in the panel
-                    visible: !streamMenu.guest
+                    // The console's own microphone; a game computer's "ControlTogether microphone",
+                    // where it has one (Linux and SteamOS). Voice chat has its own switch in the panel
+                    readonly property bool toGameComputer: !!streamMenu.session && streamMenu.session.gameComputer
+                    readonly property string computerName: toGameComputer && streamMenu.session.gameComputerName
+                                                           ? streamMenu.session.gameComputerName : qsTr("the game computer")
+                    visible: !streamMenu.guest && (!toGameComputer || streamMenu.session.gameComputerTakesMic)
                     enabled: streamMenu.connected
                     checked: streamMenu.connected && !streamMenu.session.muted
                     iconName: checked ? "mic" : "mic-off"
-                    tip: checked ? qsTr("Console mic on") : qsTr("Console mic off")
+                    tip: toGameComputer ? (checked ? qsTr("Microphone on %1: on").arg(computerName) : qsTr("Microphone on %1: off").arg(computerName))
+                                        : (checked ? qsTr("Console mic on") : qsTr("Console mic off"))
                     onClicked: streamMenu.session.muted = !streamMenu.session.muted
                 }
 
