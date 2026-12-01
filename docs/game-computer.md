@@ -216,9 +216,30 @@ game screen). Or one of its windows or screens: **What it shares…** in the car
 on the Host page under the chosen game computer, lists what it has. A chosen window has to be
 open when you start.
 
-The picture is as high as **Picture** says for "This computer" on the Host page (its width
-follows the shape of what is shared), at the bit rate set there or the game computer's own
-choice. The game computer's sound is yours as well as your friends'.
+**What it sends** has settings of its own (from 0.9.10), in **Settings › Stream quality** under
+**Game computers**, for all of them: **Picture** 720p, 1080p, 1440p or 4K (its width follows the
+shape of what is shared; at first what "This computer" had on the Host page), **Frame rate** 30,
+60 or 120, and **Bit rate** **Auto** or **Fixed** (2 to 100 Mbit/s). Auto adapts to the network as
+you play (see [Wi-Fi](#wi-fi-and-busy-networks)): it starts where This computer's Auto would (15
+Mbit/s at 1080p and 60 frames a second) and grows on a clean link up to 30 Mbit/s at 1080p60, more
+for more, 100 Mbit/s at 4K. While friends are in the room, it sends at most 40 Mbit/s, as each gets a copy
+over your upload, or what a relay asks for each guest; alone again, your own choice applies. The
+Host page says under a chosen game computer what it sends. Before 0.9.10 a game computer used
+This computer's Picture and Bit rate and the PS5's frame rate. A game computer before 0.9.10 gets
+the picture and frame rate you choose, but keeps the bit rate it starts with. The game computer's
+sound is yours as well as your friends'.
+
+### When the connection drops
+
+A Wi-Fi that goes away for a moment, a laptop that changes networks, a router that restarts:
+from 0.9.10 the session and the room stay. After three seconds without a word from the game
+computer the stream says **Reconnecting to** its name, your friends see **Reconnecting to the game
+computer** in the app and in a browser, and the app asks again every second and a half, for up to
+a minute. The game computer keeps the session meanwhile (65 seconds), with the players'
+controllers plugged in and nothing pressed, so that the game keeps its players; once the app is
+back, the picture starts again at its next key frame. Only after a minute without an answer does
+the session end, as before ("… does not answer any more."). Both have to be 0.9.10 or newer:
+with an older game computer or app, six seconds of silence end the session as before.
 
 One app plays on a game computer at a time. While it is busy its card says who plays.
 
@@ -230,12 +251,21 @@ with the pairing. Not found and with such an adapter, its card says **Asleep**, 
 play** sends the packet (to every network the app's computer is on and to the address it had)
 and connects as soon as it answers, for up to a minute and a half, with a Waking screen.
 
-On Linux and SteamOS, `controltogether-host wake` lists the adapters and whether they wake it;
-`controltogether-host wake on` switches it on for the connected ones. Over Wi-Fi it needs a
-chip and driver with WoWLAN (`iw phy`), over a cable the adapter's Wake-on-LAN. It wakes from
+`controltogether-host wake` lists the adapters and whether they wake it; `controltogether-host
+wake on` switches it on for the connected ones (the system asks for permission). It wakes from
 sleep, not from being switched off (some computers do over a cable, if their firmware is set
 for it), and only on the same network: from the internet, something on that network has to
-send the packet. Windows and Mac game computers do not say how they wake yet.
+send the packet.
+
+- **Linux and SteamOS:** through NetworkManager. Over Wi-Fi it needs a chip and driver with
+  WoWLAN (`iw phy`), over a cable the adapter's Wake-on-LAN.
+- **Windows** (from 0.9.10): an adapter wakes it where its own **Wake on Magic Packet** is on and
+  Windows lets it wake the computer (Device Manager, the adapter's Power Management: **Allow this
+  device to wake the computer**; `powercfg /devicequery wake_armed`). `wake on` switches both on as
+  an administrator. Over a cable this is common; over Wi-Fi only some adapters can.
+- **macOS** (from 0.9.10): **Wake for network access** (System Settings, Energy or Battery;
+  `pmset -g` says `womp 1`) for its Wi-Fi and Ethernet ports; `wake on` runs `pmset -a womp 1`
+  (macOS asks for the password). A Mac on Ethernet wakes; over Wi-Fi it depends on the Mac.
 
 ### Game Mode and Desktop Mode (SteamOS)
 
@@ -293,6 +323,33 @@ only, it does not matter: every connected controller plays player 1 in most of t
   Over the internet, forward UDP 9413 on its router to it, or better use a VPN between the two.
 - Your friends never talk to the game computer: they talk to your app, as with a console.
   Your upload carries the game to them, the game computer's upload only to you.
+
+### Wi-Fi and busy networks
+
+From 0.9.10 the link between your app and the game computer looks after itself (both have to be
+0.9.10 or newer):
+
+- **Parity.** The app tells the game computer twice a second how much of the picture gets lost on
+  the way. From 0.5 % on, the game computer sends a parity packet for every few pieces of each
+  picture (every 8 pieces at a little loss, every 3 at 6 % and more), and the app makes a lost
+  piece again from it at once instead of asking for it and waiting a round trip. It costs an
+  eighth to a third more of the game computer's upload, only while something gets lost. It is the
+  same parity co-play's host sends a guest who loses some of the picture.
+- **Auto bit rate.** With Bit rate on Auto, the app watches what it gets: how much is lost before
+  repairs, pictures it had to give up, and the delay (a queue that fills up on the Wi-Fi shows as
+  delay before anything is lost). Too much of any, and it asks the game computer at once for 15 %
+  less (more when much is lost), at most once a second; a clean link for three seconds, and it
+  asks for more, 8 % a second far below where it went wrong last, 2 % near it, never more than
+  half again what the encoder actually sends (a still menu says nothing about the link), between
+  a floor (a quarter of where it starts, at least 2 Mbit/s) and its ceiling.
+- **Without a stream of key frames.** x264 takes another bit rate as it goes. The encoders on
+  graphics cards (VideoToolbox, NVENC, AMF, VAAPI, Media Foundation) take it only when they start,
+  in FFmpeg 9, so the game computer starts them anew, which costs one key frame: down after two
+  seconds for at least 15 % less, up after six for at least 20 % more, the newest wish winning.
+- **Real stats.** The stats overlay (Settings › Sound & Wi-Fi: Stream statistics while playing) shows what
+  arrives: the bit rate, the loss before repairs, frames lost, and for a game computer also the
+  round trip, the frame rate, and its encoder's bit rate and time for a picture. The stream menu's
+  badges show the same bit rate and loss. The app's log says the bit rate whenever it moved a fifth.
 
 ## Commands
 
@@ -405,6 +462,18 @@ ViGEmBus, the Run entry, the firewall question, the installer and update stoppin
 Linux desktop's systemd unit and notifications, real games, and two different computers on a
 real network. Please report how it goes.
 
+Tried for 0.9.10 (2026-12-01), on a Mac only: coming back after a drop, the parity, the bit rate
+and the stats are covered by the library's tests (a drop of a second and a half that comes back
+with its session and controllers, one that does not, an older app or game computer on either
+side, a tenth of the picture lost and made again from parity, the rate within its bounds); the
+rate control by tests that play minutes of a link in an instant; this Mac's VideoToolbox at 1080p
+and 120 frames a second, 20 → 5 → 20 Mbit/s and up to 100 Mbit/s, one restart each change
+(`pcsource-retarget-test`), x264 in place; the Windows and Mac wake settings from their commands'
+output (`hostwake-test`). Not tried yet: a real game computer over a real Wi-Fi that drops, the
+Auto bit rate on a real busy network, NVENC, AMF, VAAPI and Media Foundation taking another rate
+and 120 frames a second (they are built by the CI only), and waking a real Windows or Mac game
+computer.
+
 ## For developers
 
 - The protocol: [`coplay/include/coplay/gamecomputer.h`](../coplay/include/coplay/gamecomputer.h)
@@ -424,6 +493,36 @@ real network. Please report how it goes.
   send nothing there, which reads as none, and ignore packets they don't know. Kept for them: app
   → game computer `Rate` 0xA7, `Power` 0xA8, `Launch` 0xA9, `Mic` 0xAA; game computer → app
   `Parity` 0xB5, `PadFeedback` 0xB6, `HdrMeta` 0xB7, `Stats` 0xB8. The protocol's version stays 1.
+- The host's own link (0.9.10, `coplay/src/gamecomputer_client.cpp`, `gamecomputer_server.cpp`,
+  `gamecomputer_rate.cpp`):
+  - **Coming back** (`kGcFeatureResume` both ways): a game computer whose app was quiet for
+    `app_timeout_ms` (6 s) suspends the session for `resume_grace_ms` (65 s): nothing goes out, the
+    controllers get one last state with nothing pressed and stay plugged in. The app, quiet for
+    `reconnect_after_ms` (3 s), sends its own `GcHello` again with a new nonce and `take_over` every
+    `reconnect_interval_ms` (1.5 s) for `reconnect_ms` (60 s). The same app, the same picture
+    (target, height, frame rate), `take_over` and the bit in both Hellos: the game computer answers
+    with a new `Welcome` (new keys, a new connection id, the status of now) and asks the encoder
+    for a key frame, without `on_session_request`. A packet on the old keys while suspended takes
+    the session back as it was. Anything else is a new session, as before. The room tells its
+    guests in `StreamInfo`'s spare 7 (`kGcSwitchingReconnecting`, 5 in `gc_switching`); guests
+    before 0.9.10 read nothing there.
+  - **`Rate`** (0xA7, app → game computer, sealed, twice a second where the game computer says
+    `kGcFeatureRate` or `kGcFeatureParity`): `u32` kbit/s (0: leave it), `u16` loss before repairs
+    per thousand (`FrameAssembler::LossPermille`), `u16` round trip in ms; later versions may add to
+    the end. The kbit/s count only with `kGcFeatureRate` on both sides (1000 to 100000, passed to
+    `on_rate` when they change); the loss chooses the parity (`VideoParityGroupFor`).
+  - **`Parity`** (0xB5, game computer → app, with `kGcFeatureParity` on both sides): co-play's
+    `VideoParity` payload (`BuildVideoParity`: the frame's fragment header with the group as
+    `frag_index`, `u16` groups, the XOR of the group's fragments), after each picture's fragments.
+  - **`Stats`** (0xB8, game computer → app, with `kGcFeatureStats` on both sides, once a second with
+    the status): `u32` encoder kbit/s, `u32` kbit/s that went out (picture, parity, repairs), `u16`
+    pictures a second, `u32` encode time in µs, `u32` pictures and `u32` fragments resent since the
+    start, `u8` parity group; later versions may add to the end. The app's `LinkStats()` adds what
+    it measures itself.
+  - `GcRateControl` decides the rate on the app; `GameComputerClient::SetMaxKbps()` caps it while
+    guests are there. Tests: `coplay-tests gc_rate`, `gc_session_comes_back`, `gc_session_ends_when`,
+    `gc_new_app`, `gc_session_parity`, `gc_session_rate`; the encoder: `pcsource-retarget-test`; the
+    wake settings: `hostwake-test`.
 - Without the app: `coplay-sim gc-find`, `coplay-sim gc-pair ADDRESS`, `coplay-sim gc-play
   ADDRESS --app-id … --key … --pads 4 --press`, `coplay-sim gc-update ADDRESS --app-id … --key …`.
 - controltogether-host's own AppImage: `scripts/build-host-appimage.sh` (the service's program,

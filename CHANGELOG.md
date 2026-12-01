@@ -4,6 +4,14 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
+## 0.9.10
+
+- **A game computer's connection may drop: the session and the room stay.** When the Wi-Fi goes away for a moment or a laptop changes networks, the stream says **Reconnecting to** the game computer, your friends see the same and stay in the room, and the app comes back by itself within a minute. The game computer keeps the session meanwhile, with everybody's controllers still plugged in (and nothing pressed), so the game keeps its players. Before, a few seconds of silence ended the session and the room. Both the app and the game computer need 0.9.10.
+- **Smoother over Wi-Fi.** The game computer sends a little parity with each picture as soon as something gets lost on the way, so the app makes a lost piece again at once instead of asking for it and waiting; with Bit rate on Auto, the app asks for less the moment the Wi-Fi gets busy (loss, or delay before anything is lost) and for more again once it is clean, without a stream of key frames. See [Wi-Fi and busy networks](docs/game-computer.md#wi-fi-and-busy-networks).
+- **Game computers have their own quality.** **Settings › Stream quality** has **Game computers**: Picture 720p to 4K, Frame rate 30, 60 or **120**, and Bit rate **Auto** (adapts to the network, up to 100 Mbit/s for a 4K picture) or **Fixed** up to 100 Mbit/s. Before, a game computer borrowed This computer's picture and bit rate and the PS5's frame rate. While friends are in the room it sends at most 40 Mbit/s (or a relay's limit), as each gets a copy; alone, your choice applies.
+- **Real stats for a game computer.** The stream statistics and the stream menu showed 0 for its bit rate and loss; now they show what arrives, and the statistics add the round trip, the frame rate and the game computer's encoder (its bit rate and time for a picture).
+- **Wake up & play for Windows and Mac game computers.** They now say which network adapters wake them, so their card says **Asleep** and the app wakes them as Linux and SteamOS ones: on Windows an adapter with **Wake on Magic Packet** that may wake the computer, on a Mac **Wake for network access**. `controltogether-host wake on` switches it on there (the system asks for permission).
+
 ## 0.9.9
 
 - **Fixed: choosing This computer no longer freezes the app.** On Windows with some AMD graphics cards (seen
