@@ -12551,8 +12551,11 @@ TEST(gc_session_comes_back_after_a_drop_and_keeps_the_controllers)
 	}
 	client.Stop();
 	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 2000));
-	std::lock_guard<std::mutex> lock(rig.mutex);
-	CHECK(rig.ended.size() == 1);
+	// on_session_end comes just after the session is over, on the game computer's thread
+	CHECK(WaitFor([&]() {
+		std::lock_guard<std::mutex> lock(rig.mutex);
+		return rig.ended.size() == 1;
+	}, 2000));
 }
 
 TEST(gc_session_ends_when_the_app_does_not_come_back)
@@ -12675,8 +12678,11 @@ TEST(gc_new_app_and_old_game_computer_and_the_other_way_round)
 		CHECK(!client.LinkStats().have_gc);
 		client.SimulateDrop(5000);
 		CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 3000));
-		std::lock_guard<std::mutex> lock(rig.mutex);
-		CHECK(rig.ended.size() == 1 && rig.ended[0].find("went quiet") != std::string::npos);
+		// on_session_end comes just after the session is over, on the game computer's thread
+		CHECK(WaitFor([&]() {
+			std::lock_guard<std::mutex> lock(rig.mutex);
+			return rig.ended.size() == 1 && rig.ended[0].find("went quiet") != std::string::npos;
+		}, 2000));
 		CHECK(rig.server->GetStats().suspended == 0);
 		client.Stop();
 	}
