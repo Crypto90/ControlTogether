@@ -409,6 +409,14 @@ static int cmd_discover(const PadArgs *args)
 	chiaki_discovery_fini(&discovery);
 	if(!sent)
 		return fail(EXIT_FAILED, "network", "Could not send to the network. Check that this computer is connected, and allowed to use the local network.", true);
+	// Not a single answer: on a Mac, most likely its question about the local network (the answers
+	// are kept from a program it does not allow, without an error)
+	if(!ctx.answered && pad_warns_local_network())
+	{
+		PadOut out;
+		pad_out_local_network_warning(&out, true);
+		emit(&out);
+	}
 	emit_simple("done");
 	return 0;
 }

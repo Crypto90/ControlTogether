@@ -47,7 +47,14 @@ smoke() {
 	out="$("$@" --version 2>/dev/null | grep '^{' || true)"
 	echo "$out" | grep -q '"targets":\["ps5","ps4","gc"\]' || { echo "error: --version printed: $out" >&2; exit 1; }
 	out="$("$@" discover --host 127.0.0.1 --port 1 --timeout-ms 300 2>/dev/null | grep '^{' || true)"
-	[ "$out" = '{"event":"done"}' ] || { echo "error: discover printed: $out" >&2; exit 1; }
+	# Nothing answered: on a Mac first why that may be (its question about the local network)
+	if [ "$SYSTEM" = macos ]; then
+		[ "$(echo "$out" | head -1 | cut -c1-49)" = '{"event":"warning","code":"local_network","messag' ] \
+			&& [ "$(echo "$out" | sed -n 2p)" = '{"event":"done"}' ] && [ "$(echo "$out" | wc -l | tr -d ' ')" = 2 ] \
+			|| { echo "error: discover printed: $out" >&2; exit 1; }
+	else
+		[ "$out" = '{"event":"done"}' ] || { echo "error: discover printed: $out" >&2; exit 1; }
+	fi
 	code=0
 	out="$("$@" play --host 127.0.0.1 2>/dev/null)" || code=$?
 	[ "$code" = 2 ] && echo "$out" | grep -q '"code":"bad_arguments"' \

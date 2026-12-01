@@ -292,6 +292,18 @@ static MunitResult test_json_out(const MunitParameter params[], void *user)
 	munit_assert_true(pad_json_parse(&doc, line, strlen(line), &why));
 	munit_assert_string_equal(pad_json_member(&doc, pad_json_root(&doc), "v")->str, text);
 
+	// On a Mac, why nothing answered: valid JSON, the arrows as UTF-8
+	pad_out_local_network_warning(&out, true);
+	munit_assert_string_equal(pad_out_end(&out), "{\"event\":\"warning\",\"code\":\"local_network\",\"message\":\"Nothing answered. "
+		"On a Mac, allow CryptoPad under System Settings \xe2\x80\xba Privacy & Security \xe2\x80\xba Local Network, then search again.\"}");
+	pad_out_local_network_warning(&out, false);
+	munit_assert_not_null(strstr(pad_out_end(&out), "Local Network, then try again.\"}"));
+#ifdef __APPLE__
+	munit_assert_true(pad_warns_local_network());
+#else
+	munit_assert_false(pad_warns_local_network());
+#endif
+
 	// A line that does not fit becomes an error line, still one valid JSON object
 	static char big[PAD_OUT_MAX];
 	memset(big, 'x', sizeof(big));

@@ -609,6 +609,24 @@ void pad_out_str_list(PadOut *out, const char *key, const char *const *values, s
 	out_raw(out, "]", 1);
 }
 
+bool pad_warns_local_network(void)
+{
+#ifdef __APPLE__
+	return true;
+#else
+	return false;
+#endif
+}
+
+void pad_out_local_network_warning(PadOut *out, bool search)
+{
+	pad_out_begin(out, "warning");
+	pad_out_str(out, "code", "local_network");
+	pad_out_str(out, "message", search
+		? "Nothing answered. On a Mac, allow CryptoPad under System Settings \xe2\x80\xba Privacy & Security \xe2\x80\xba Local Network, then search again."
+		: "Nothing answered. On a Mac, allow CryptoPad under System Settings \xe2\x80\xba Privacy & Security \xe2\x80\xba Local Network, then try again.");
+}
+
 const char *pad_out_end(PadOut *out)
 {
 	if(out->overflow)

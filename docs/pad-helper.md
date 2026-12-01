@@ -123,7 +123,16 @@ controltogether-pad discover [--host IP] [--port 9413] [--timeout-ms 2000]
 
 Asks every console and game computer in the network (or only the one at `--host`) and
 prints one line for each that answers, as they answer, then `done`. Nothing that
-answers is not an error.
+answers is not an error. On a Mac, when nothing at all answered, a warning comes before
+`done`:
+
+```
+{"event":"warning","code":"local_network","message":"Nothing answered. On a Mac, allow CryptoPad under System Settings › Privacy & Security › Local Network, then search again."}
+```
+
+macOS keeps the answers of the local network from a program whose app the user has not
+allowed there, without an error: sending works, nothing comes back. Show the message, or
+point the user at that switch (see [Systems](#systems)). Other systems never print it.
 
 ```
 {"event":"console","host":"192.168.1.20","name":"PS5-123","target":"ps5","state":"ready","id":"A1B2C3D4E5F6","system_version":"...","app_name":"...","app_id":"..."}
@@ -226,7 +235,7 @@ replaces its entry there instead of adding a second one.
 
 | Error code | Meaning |
 | --- | --- |
-| `no_answer` | no game computer answers at that address (and port), or it stopped answering |
+| `no_answer` | no game computer answers at that address (and port), or it stopped answering. On a Mac, when nothing answered at all, the `local_network` warning (as for `discover`, ending "then try again.") comes before it |
 | `app_only` | the ControlTogether app is open there, but no `controltogether-host` runs: nothing to pair with |
 | `wrong_pin` | not the PIN it shows; run `pair` again (the same PIN stays up, with a few tries) |
 | `pin_expired` | it has no PIN up any more: 5 minutes passed, or the PIN was used; `pair` again shows a new one |
@@ -438,7 +447,7 @@ Lines on stdout, in order:
 | --- | --- |
 | `stopped` | stopped from stdin (exit 0) |
 | `gc_stopped` | its `controltogether-host` stopped, or it went to sleep (exit 0) |
-| `no_answer` | nothing answered at that address and port, also after `--retry-seconds` |
+| `no_answer` | nothing answered at that address and port, also after `--retry-seconds`; on a Mac the `local_network` warning comes before the `quit` line |
 | `not_paired` | it does not know this computer (any more: its owner removed it from the paired apps): pair again |
 | `version_mismatch` | it speaks another version of the protocol: update ControlTogether there |
 | `cannot_share` | it could not start its picture, which a game computer before 1.0.0 needs for every session; `detail` says why (from 1.0.0 a game computer whose screen is off says so there, though it plays with the controller only all the same) |
@@ -503,7 +512,11 @@ def start_gc(exe, host, port, paired):
 
 - **macOS** asks once whether the app may use the local network: allow it, or the
   program finds no console or game computer (`network`, `no_answer`). The question is
-  about the app that starts it (CryptoPad, or the Terminal when trying it by hand).
+  about the app that starts it (CryptoPad, or the Terminal when trying it by hand). Said
+  no once, or never asked (a program that is not signed is new to macOS with every
+  build), nothing comes back: no error, only no answers. Then `discover` prints the
+  `local_network` warning before `done`, and `pair` and `play` before their `no_answer`;
+  the switch is under System Settings › Privacy & Security › Local Network.
 - **Windows** may ask the firewall's question for `controltogether-pad.exe` on its first
   `discover`: allow private networks.
 - Ports it uses: UDP 987 (PS4) and 9302 (PS5) to find and wake a console, TCP 9295
@@ -541,8 +554,8 @@ its own process and the commands against it: `discover` finds it with its adapte
 `pair` pairs with the PIN it shows (and fails with a wrong one), `play` asks for the
 controllers only (and the smallest picture for one before 1.0.0, which starts it) with one
 controller, a game computer of 1.0.0 starts no picture, its lines arrive there as player 1,
-its rumble comes back, busy and taken over, stopped, unpaired, its service stopping; and
-how a state becomes the game computer's controller. The build script also starts the
+its rumble comes back, busy and taken over, stopped, unpaired, its service stopping, the
+`local_network` warning on a Mac; and how a state becomes the game computer's controller. The build script also starts the
 program against 127.0.0.1, where nothing answers, and checks what it prints.
 
 **Not tried yet with a real console or game computer**: discovery, registration,

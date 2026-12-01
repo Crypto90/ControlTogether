@@ -614,6 +614,10 @@ static MunitResult test_pair(const MunitParameter params[], void *user)
 	const PadArgs nobody = Args(PAD_CMD_PAIR, quiet.LocalPort());
 	munit_assert_int(pad_gc_pair(&nobody, &io->io), ==, PAD_EXIT_FAILED);
 	ASSERT_STR(Str(io->Lines().back(), "code"), "no_answer");
+	// On a Mac, first why that may be
+	munit_assert_size(io->Lines().size(), ==, pad_warns_local_network() ? 2 : 1);
+	if(pad_warns_local_network())
+		ASSERT_STR(Str(io->Lines().front(), "code"), "local_network");
 	io->Close();
 	return MUNIT_OK;
 }
@@ -887,9 +891,17 @@ static MunitResult test_no_answer_and_wake(const MunitParameter params[], void *
 	const auto started = std::chrono::steady_clock::now();
 	munit_assert_int(pad_gc_play(&args, &io->io, "1.2.3"), ==, PAD_EXIT_FAILED);
 	munit_assert_int(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - started).count(), <, 10);
-	const std::vector<std::string> lines = io->Lines();
-	munit_assert_size(lines.size(), ==, 3);
+	std::vector<std::string> lines = io->Lines();
 	ASSERT_STR(lines[0], "{\"event\":\"connecting\"}");
+	// On a Mac first why that may be: its question about the local network
+	if(pad_warns_local_network())
+	{
+		munit_assert_size(lines.size(), ==, 4);
+		ASSERT_STR(Str(lines[1], "code"), "local_network");
+		ASSERT_STR(Str(lines[1], "event"), "warning");
+		lines.erase(lines.begin() + 1);
+	}
+	munit_assert_size(lines.size(), ==, 3);
 	ASSERT_STR(Str(lines[1], "reason"), "no_answer");
 	ASSERT_STR(Str(lines[2], "code"), "no_answer");
 	io->Close();

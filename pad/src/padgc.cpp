@@ -70,6 +70,16 @@ void Log(const PadIo *io, char level, const char *fmt, ...)
 		io->log(level, text, io->user);
 }
 
+/** Nothing answered at all: on a Mac, why that may be (pad_warns_local_network) */
+void WarnLocalNetwork(const PadIo *io)
+{
+	if(!pad_warns_local_network())
+		return;
+	PadOut out;
+	pad_out_local_network_warning(&out, false);
+	Emit(io, out);
+}
+
 /** An error line; returns the exit code */
 int Fail(const PadIo *io, int code, const char *error_code, const std::string &message, const std::string &detail = std::string())
 {
@@ -535,8 +545,11 @@ int pad_gc_pair(const PadArgs *args, const PadIo *io)
 	// Who answers there: its id is part of the pairing
 	coplay::GameComputerInfo info;
 	if(!AskWho(to, kAskTimeoutMs, info))
+	{
+		WarnLocalNetwork(io);
 		return Fail(io, PAD_EXIT_FAILED, "no_answer",
 			"No game computer answers at that address. Is controltogether-host running there, and is this its address (and --port)?");
+	}
 	if(info.open_app)
 		return Fail(io, PAD_EXIT_FAILED, "app_only",
 			"ControlTogether is open on that computer, but it is no game computer: controltogether-host does not run there. "
@@ -1029,6 +1042,8 @@ int pad_gc_play(const PadArgs *args, const PadIo *io, const char *version)
 	}
 	client.reset();
 
+	if(end == PadGcEnd::NoAnswer)
+		WarnLocalNetwork(io);
 	EmitQuit(io, end, detail);
 	if(!PadGcEndIsError(end))
 		return 0;

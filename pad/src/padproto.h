@@ -103,6 +103,18 @@ void pad_out_str_list(PadOut *out, const char *key, const char *const *values, s
 /** Closes the object. The line, without its newline; a line that would not fit is an error line instead. */
 const char *pad_out_end(PadOut *out);
 
+/**
+ * Whether this program says why nothing may have answered (macOS): a Mac keeps the answers of the
+ * local network from a program whose app the user has not allowed there (System Settings › Privacy
+ * & Security › Local Network), without an error. Sending works all the same.
+ */
+bool pad_warns_local_network(void);
+/**
+ * That warning, {"event":"warning","code":"local_network",...}: after a search (`discover`, "then
+ * search again") or a `pair` or `play` that nothing answered ("then try again").
+ */
+void pad_out_local_network_warning(PadOut *out, bool search);
+
 // ---- Values --------------------------------------------------------------------------------
 
 /** Exactly out_size bytes as 2 * out_size hex digits, either case */
