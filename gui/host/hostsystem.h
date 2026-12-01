@@ -104,22 +104,28 @@ int SteamMenuLine(const QByteArray &line);
 /** The commands that switch to `mode` (a coplay::GcMode), to try in turn: SteamOS's own first. */
 QList<QStringList> ModeSwitchCommands(uint8_t mode);
 
-/** A network adapter, as far as waking from afar goes (Linux; elsewhere none are listed). */
+/**
+ * A network adapter, as far as waking from afar goes: Linux (NetworkManager, iw), from 0.9.10 also
+ * Windows (Get-NetAdapterPowerManagement's Wake on Magic Packet and powercfg's wake_armed) and macOS
+ * (pmset's womp, "Wake for network access", for its Wi-Fi and Ethernet ports).
+ */
 struct WakeAdapter
 {
-	QString name;      // "wlan0", "enp5s0"
+	QString name;      // "wlan0", "enp5s0"; "Ethernet"; "en0"
 	QString mac;       // "aa:bb:cc:dd:ee:ff"
 	bool wifi = false;
 	bool up = false;   // connected now
 	bool wakes = false; // a magic packet wakes the computer through it
-	QString connection; // NetworkManager's connection on it (its UUID), for switching it on
+	/** NetworkManager's connection on it (its UUID), for switching it on; Windows: its description; macOS: its port. */
+	QString connection;
 };
 QList<WakeAdapter> WakeAdapters();
 /** The adapters that are up and wake the computer: what the search answers say (GameComputerInfo::wake). */
 QStringList WakeMacs();
 /**
  * Switches waking by magic packet on (or back to the system's default) for every connected
- * adapter, through NetworkManager; the system may ask for permission. The words for the user.
+ * adapter: through NetworkManager (the system may ask for permission), on Windows as an administrator
+ * (Windows asks), on a Mac with pmset (macOS asks for the password). The words for the user.
  */
 bool SetWake(bool on, QString *message);
 

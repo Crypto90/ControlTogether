@@ -307,6 +307,9 @@ bool HostService::Start(QString *error)
 	game_timer.start(kGameCheckMs);
 	// The adapters change (a cable plugged in, waking switched on): asked again each minute
 	connect(&wake_timer, &QTimer::timeout, this, [this]() {
+		// Not while an app plays: on Windows the question takes a second (PowerShell)
+		if(server && server->InSession())
+			return;
 		const QStringList macs = HostSystem::WakeMacs();
 		if(macs == wake_said || !server)
 			return;

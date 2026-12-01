@@ -2,6 +2,7 @@
 
 #include "hostsystem.h"
 #include "hoststore.h"
+#include "hostwake.h"
 
 #include "appupdate.h"
 
@@ -11,6 +12,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QHash>
+#include <QNetworkInterface>
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
@@ -312,6 +314,57 @@ QList<HostSystem::WakeAdapter> HostSystem::WakeAdapters()
 		}
 		list.append(a);
 	}
+#elif defined(_WIN32)
+	// Each physical adapter, and whether a magic packet wakes the computer through it: its own "Wake
+	// on Magic Packet" (Get-NetAdapterPowerManagement), and Windows letting it wake the computer
+	// (powercfg's wake_armed, "Allow this device to wake the computer" in the Device Manager)
+	QString adapters;
+	Run(QStringLiteral("powershell.exe"), { QStringLiteral("-NoProfile"), QStringLiteral("-NonInteractive"), QStringLiteral("-Command"),
+		QStringLiteral("$ErrorActionPreference='SilentlyContinue'; Get-NetAdapter -Physical | ForEach-Object { "
+			"$p = Get-NetAdapterPowerManagement -Name $_.Name; "
+			"'{0}|{1}|{2}|{3}|{4}|{5}' -f $_.Name, $_.MacAddress, $_.Status, $_.PhysicalMediaType, $p.WakeOnMagicPacket, $_.InterfaceDescription }") },
+		&adapters, 15000);
+	QString armed_text;
+	const bool armed_known = Run(QStringLiteral("powercfg.exe"), { QStringLiteral("/devicequery"), QStringLiteral("wake_armed") }, &armed_text, 10000);
+	const QStringList armed = HostWake::ParseWakeArmed(armed_text);
+	for(const HostWake::WindowsAdapter &w : HostWake::ParseWindowsAdapters(adapters))
+	{
+		WakeAdapter a;
+		a.name = w.name;
+		a.mac = w.mac;
+		a.wifi = w.wifi;
+		a.up = w.up;
+		a.wakes = HostWake::WindowsAdapterWakes(w, armed, armed_known);
+		a.connection = w.description;
+		list.append(a);
+	}
+#elif defined(__APPLE__)
+	// "Wake for network access" (pmset's womp, in System Settings under Energy or Battery): the Mac
+	// wakes for a magic packet through its adapters; Ethernet surely, Wi-Fi where the Mac can
+	QString pmset;
+	Run(QStringLiteral("pmset"), { QStringLiteral("-g") }, &pmset, 5000);
+	const bool womp = HostWake::PmsetWakesForNetwork(pmset);
+	QString ports;
+	Run(QStringLiteral("networksetup"), { QStringLiteral("-listallhardwareports") }, &ports, 5000);
+	for(const HostWake::HardwarePort &port : HostWake::ParseHardwarePorts(ports))
+	{
+		if(!HostWake::WakeablePort(port))
+			continue;
+		WakeAdapter a;
+		a.name = port.device;
+		a.mac = port.mac;
+		a.wifi = port.port.contains(QLatin1String("Wi-Fi")) || port.port.contains(QLatin1String("AirPort"));
+		// Connected: up, running, and with an address of its own
+		const QNetworkInterface nic = QNetworkInterface::interfaceFromName(port.device);
+		if(nic.isValid() && (nic.flags() & QNetworkInterface::IsUp) && (nic.flags() & QNetworkInterface::IsRunning))
+		{
+			for(const QNetworkAddressEntry &e : nic.addressEntries())
+				a.up = a.up || e.ip().protocol() == QAbstractSocket::IPv4Protocol;
+		}
+		a.wakes = womp;
+		a.connection = port.port;
+		list.append(a);
+	}
 #endif
 	return list;
 }
@@ -364,9 +417,50 @@ bool HostSystem::SetWake(bool on, QString *message)
 	*message = on ? QStringLiteral("Waking from afar switched on for %1.").arg(done.join(QStringLiteral(", ")))
 		: QStringLiteral("Waking from afar back as the system had it for %1.").arg(done.join(QStringLiteral(", ")));
 	return true;
+#elif defined(_WIN32)
+	// As an administrator (Windows asks): for each connected physical adapter its own Wake on Magic
+	// Packet, and Windows letting it wake the computer. The script travels encoded: names with quotes
+	const QString script = QStringLiteral("$ErrorActionPreference='Stop'; Get-NetAdapter -Physical | Where-Object Status -eq 'Up' | "
+		"ForEach-Object { Set-NetAdapterPowerManagement -Name $_.Name -WakeOnMagicPacket %1; powercfg.exe %2 $_.InterfaceDescription }")
+		.arg(on ? QStringLiteral("Enabled") : QStringLiteral("Disabled"), on ? QStringLiteral("/deviceenablewake") : QStringLiteral("/devicedisablewake"));
+	const QByteArray utf16(reinterpret_cast<const char *>(script.utf16()), script.size() * 2);
+	const QString encoded = QString::fromLatin1(utf16.toBase64());
+	QString said;
+	const bool ran = Run(QStringLiteral("powershell.exe"), { QStringLiteral("-NoProfile"), QStringLiteral("-NonInteractive"), QStringLiteral("-Command"),
+		QStringLiteral("Start-Process powershell.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-EncodedCommand','%1'").arg(encoded) },
+		&said, 120000);
+	QStringList now;
+	for(const WakeAdapter &a : WakeAdapters())
+	{
+		if(a.up && a.wakes == on)
+			now.append(a.name);
+	}
+	if(!ran || now.isEmpty())
+	{
+		*message = QStringLiteral("Not switched %1%2. In the Device Manager, the network adapter's Power Management: \"Allow this device to wake the computer\", and under Advanced: \"Wake on Magic Packet\".")
+			.arg(on ? QStringLiteral("on") : QStringLiteral("off"), said.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(said.section(QLatin1Char('\n'), 0, 0)));
+		return false;
+	}
+	*message = on ? QStringLiteral("Waking from afar switched on for %1.").arg(now.join(QStringLiteral(", ")))
+		: QStringLiteral("Waking from afar switched off for %1.").arg(now.join(QStringLiteral(", ")));
+	return true;
+#elif defined(__APPLE__)
+	// "Wake for network access": pmset as an administrator (macOS asks for the password on the screen)
+	const QString command = QStringLiteral("/usr/bin/pmset -a womp %1").arg(on ? 1 : 0);
+	QString said;
+	if(!Run(QStringLiteral("osascript"), { QStringLiteral("-e"),
+			QStringLiteral("do shell script \"%1\" with administrator privileges").arg(command) }, &said, 180000))
+	{
+		*message = QStringLiteral("Not switched %1%2. In a terminal: sudo pmset -a womp %3 (or System Settings, Energy: Wake for network access).")
+			.arg(on ? QStringLiteral("on") : QStringLiteral("off"), said.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(said), on ? QStringLiteral("1") : QStringLiteral("0"));
+		return false;
+	}
+	*message = on ? QStringLiteral("Wake for network access switched on (pmset womp 1).")
+		: QStringLiteral("Wake for network access switched off (pmset womp 0).");
+	return true;
 #else
 	(void)on;
-	*message = QStringLiteral("Only on Linux for now: on this system, Wake-on-LAN is switched on in its network settings.");
+	*message = QStringLiteral("On this system, Wake-on-LAN is switched on in its network settings.");
 	return false;
 #endif
 }

@@ -343,6 +343,8 @@ add_executable(psrpt-host WIN32
 	host/hoststore.cpp
 	host/hostsystem.h
 	host/hostsystem.cpp
+	host/hostwake.h
+	host/hostwake.cpp
 	host/hostupdate.h
 	host/hostupdate.cpp
 	include/appupdate.h
@@ -492,6 +494,10 @@ if(COPLAY_ENABLE_TESTS)
 	add_executable(hoststore-test "${CMAKE_SOURCE_DIR}/test/hoststore.cpp" host/hoststore.h host/hoststore.cpp)
 	target_include_directories(hoststore-test PRIVATE host)
 	target_link_libraries(hoststore-test coplay Qt::Core)
+	# What Windows and macOS say about waking a game computer from afar, read from their commands (test/hostwake.cpp)
+	add_executable(hostwake-test "${CMAKE_SOURCE_DIR}/test/hostwake.cpp" host/hostwake.h host/hostwake.cpp)
+	target_include_directories(hostwake-test PRIVATE host)
+	target_link_libraries(hostwake-test Qt::Core)
 	# Look packs for the stream scenes and the look of the week (test/scenepacks.cpp)
 	add_executable(scenepacks-test "${CMAKE_SOURCE_DIR}/test/scenepacks.cpp" include/scenepacks.h src/scenepacks.cpp
 		include/weeklylook.h src/weeklylook.cpp)
