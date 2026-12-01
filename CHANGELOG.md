@@ -4,6 +4,14 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
+## 0.9.10
+
+- **Fixed: letting a friend control your game computer gave them this computer instead.** Since remote
+  desktop came in 0.9.8, **Let them control the game computer** in a player's menu sent their pointer, clicks
+  and keys to the computer the app runs on, not to the Steam Machine, Steam Deck or PC whose picture they saw
+  (and on a Mac without the Accessibility permission it only said that they could not control it). They now
+  go to the game computer, and nothing opens this computer's input in a game computer's session.
+
 ## 0.9.9
 
 - **Fixed: choosing This computer no longer freezes the app.** On Windows with some AMD graphics cards (seen

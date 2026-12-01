@@ -390,8 +390,9 @@ void StreamSession::coplaySetDesktop(int slot, bool allowed)
 	coplay::Host *host = IsCoPlayHosting() ? CoPlayHost() : nullptr;
 	if(!host || slot < 1 || slot > 255 || (allowed && !GetCoPlayDesktopPossible()))
 		return;
-	// This computer: the way into it may not be open yet (mouse and keyboard for games are off)
-	if(allowed && pc_source && !pc_input)
+	// This computer: the way into it may not be open yet (mouse and keyboard for games are off).
+	// A game computer takes it in itself (GcDesktop): nothing here may open this computer's input
+	if(allowed && pc_source && !gc_remote && !pc_input)
 	{
 		const PcSource::Target target = PcSource::Find(PcSource::Target::FromMap(pc_target));
 		auto input = std::make_unique<PcInput>(target);
@@ -457,26 +458,33 @@ void StreamSession::PcDesktop(const coplay::KeyMouseUpdate &u)
 		if(pc_desktop_owner == u.slot)
 		{
 			pc_desktop_owner = 0;
-			if(pc_input)
+			if(gc_remote)
+			{
+				if(gc_client)
+					GcDesktop(u);
+			}
+			else if(pc_input)
 				pc_input->ReleaseAll();
-			if(gc_client)
-				GcDesktop(u);
 		}
 		return;
 	}
 	// One pointer: whoever has it keeps it while they use it; somebody else gets it once it rests
 	if(pc_desktop_owner != u.slot && pc_desktop_owner != 0 && now - pc_desktop_owner_ms < 500)
 		return;
-	if(pc_desktop_owner != u.slot && pc_input)
+	if(pc_desktop_owner != u.slot && pc_input && !gc_remote)
 		pc_input->ReleaseAll();
 	pc_desktop_owner = u.slot;
 	pc_desktop_owner_ms = now;
 	const bool was_active = pc_desktop_active_ms.count(u.slot) && now - pc_desktop_active_ms[u.slot] < 3000;
 	pc_desktop_active_ms[u.slot] = now;
-	if(pc_input)
+	// A game computer's session puts it in there, never on this computer
+	if(gc_remote)
+	{
+		if(gc_client)
+			GcDesktop(u);
+	}
+	else if(pc_input)
 		pc_input->ApplyDesktop(u.state.x, u.state.y, u.wheel_y, u.wheel_x, u.state.buttons, u.state.keys);
-	else if(gc_client)
-		GcDesktop(u);
 	if(!was_active)
 		emit CoPlayChanged();
 }
