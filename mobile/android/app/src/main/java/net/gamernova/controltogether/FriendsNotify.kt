@@ -50,6 +50,9 @@ object FriendsNotify {
     private const val PREF_WANTED = "friends_notify"
     private const val PREF_FRIENDS_ON = "friends_on"
     private const val MAX_LINES = 6
+    /** A chat's notification keeps its lines and count, for the next one of the chat. */
+    private const val EXTRA_LINES = "ct_lines"
+    private const val EXTRA_COUNT = "ct_count"
 
     private fun prefs(c: Context) = c.getSharedPreferences("controltogether", Context.MODE_PRIVATE)
 
@@ -161,9 +164,6 @@ object FriendsNotify {
 
     // ---------------------------------------------------------------- notifications
 
-    /** The lines and count of each chat's notification while it is still shown (this process's memory). */
-    private val shown = HashMap<String, Pair<List<String>, Int>>()
-
     /**
      * One notification ({kind, chat, tag, title, body, lines, count}, as check.js makes them): one
      * per chat, its newest messages as lines while it is still shown.
@@ -182,12 +182,11 @@ object FriendsNotify {
         val title = item.optString("title")
         val body = item.optString("body")
         val fresh = item.optJSONArray("lines")?.let { a -> (0 until a.length()).map { a.optString(it) } }?.takeIf { it.isNotEmpty() } ?: listOf(body)
-        // Still shown from before: its lines stay above the new ones
-        val still = runCatching { nm.activeNotifications.any { it.tag == tag && it.id == ID } }.getOrDefault(false)
-        val before = if (still && kind == "message") shown[tag] else null
-        val lines = ((before?.first ?: emptyList()) + fresh).takeLast(MAX_LINES)
-        val count = (before?.second ?: 0) + item.optInt("count", 1).coerceAtLeast(1)
-        shown[tag] = lines to count
+        // Still shown from before (by this process or an earlier one): its lines stay above the new ones
+        val before = if (kind != "message") null
+            else runCatching { nm.activeNotifications.firstOrNull { it.tag == tag && it.id == ID }?.notification?.extras }.getOrNull()
+        val lines = ((before?.getStringArray(EXTRA_LINES)?.toList() ?: emptyList()) + fresh).takeLast(MAX_LINES)
+        val count = (before?.getInt(EXTRA_COUNT) ?: 0) + item.optInt("count", 1).coerceAtLeast(1)
 
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val open = PendingIntent.getActivity(
@@ -219,6 +218,10 @@ object FriendsNotify {
             .setCategory(if (kind == "message") NotificationCompat.CATEGORY_MESSAGE else NotificationCompat.CATEGORY_SOCIAL)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(hidden)
+            .addExtras(android.os.Bundle().apply {
+                putStringArray(EXTRA_LINES, lines.toTypedArray())
+                putInt(EXTRA_COUNT, count)
+            })
         if (lines.size > 1) {
             b.setStyle(NotificationCompat.InboxStyle().also { s -> lines.forEach { s.addLine(it) } }.setSummaryText("$count new messages"))
             b.setNumber(count)

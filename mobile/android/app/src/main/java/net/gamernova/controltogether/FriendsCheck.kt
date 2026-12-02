@@ -51,6 +51,8 @@ class FriendsCheckWorker(context: Context, params: WorkerParameters) : Coroutine
         android.util.Log.i("ControlTogether", "friends: a look in the background: $state, ${items?.length() ?: 0} to tell")
         when (state) {
             "ok" -> items?.let { for (i in 0 until it.length()) it.optJSONObject(i)?.let { item -> FriendsNotify.show(c, item) } }
+            // The app's own Friends came up meanwhile (they have the friends): they look
+            "elsewhere" -> if (!test) FriendsNotify.checkLive(20_000)
             // Friends were switched off here: no more looks until they are on again
             "off" -> if (!test) FriendsNotify.friendsOn(c, false)
         }
