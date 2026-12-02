@@ -593,25 +593,25 @@ struct ct_host
 	}
 
 	/** The room as the list takes it (gui/src/coplayrooms.cpp, CoPlayRoomAnnouncer::Announce). */
-	std::string AnnounceForm(const RoomText &r, const std::string &code_inv)
+	std::string AnnounceForm(const RoomText &r, const std::string &code_inv, const std::string &web, const std::string &supporter)
 	{
 		const std::vector<GuestInfo> guests = host->Guests();
 		std::string initials = Initial(name);
 		for(const GuestInfo &g : guests)
 			initials += Initial(g.name);
 		std::string key;
-		if(!supporter_key.empty())
+		if(!supporter.empty())
 		{
 			// Only while valid, and the list is the project's own (no other list exists for these apps)
-			if(CheckSupporterKey(supporter_key, CTMOBILE_SUPPORTER_PUBKEY, static_cast<int64_t>(std::time(nullptr)), {}) == SupporterCheck::Valid)
-				key = supporter_key;
+			if(CheckSupporterKey(supporter, CTMOBILE_SUPPORTER_PUBKEY, static_cast<int64_t>(std::time(nullptr)), {}) == SupporterCheck::Valid)
+				key = supporter;
 		}
 		std::vector<std::pair<std::string, std::string>> f = {
 			{"v", "1"}, {"action", "announce"}, {"id", room_id}, {"token", room_token},
 			{"title", r.title.empty() ? name + "'s room" : r.title}, {"lang", r.lang}, {"game", r.game}, {"host", name},
 			{"players", std::to_string(1 + guests.size())}, {"max", std::to_string(host->MaxGuests() + 1)},
 			{"policy", PolicyOf(host->GetJoinPolicy())}, {"control", ControlOf(host->GetMixMode())},
-			{"web", web_link.empty() ? "0" : "1"}, {"invite", code_inv}, {"proto", std::to_string(kProtocolVersion)},
+			{"web", web.empty() ? "0" : "1"}, {"invite", code_inv}, {"proto", std::to_string(kProtocolVersion)},
 			{"title_id", TitleId(r.title_id) ? r.title_id : std::string()}, {"console", r.console}, {"cover", ""},
 			{"initials", initials}, {"twitch", ""}};
 		if(r.gc)
@@ -630,6 +630,7 @@ struct ct_host
 			const bool changed = room_changed;
 			room_changed = false;
 			RoomText r = room;
+			const std::string supporter = supporter_key;
 			// Nothing of the host's or the invites' while holding the room's lock: they call back
 			lock.unlock();
 			std::string code_inv, web;
@@ -646,7 +647,7 @@ struct ct_host
 			if(r.listed && can_list && !locked)
 			{
 				lock.unlock();
-				const std::string form = AnnounceForm(r, code_inv);
+				const std::string form = AnnounceForm(r, code_inv, web, supporter);
 				lock.lock();
 				if(changed || form != announced_form || now >= next_announce)
 				{
