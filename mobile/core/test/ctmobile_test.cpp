@@ -60,10 +60,70 @@ struct Seen
 	std::atomic<int> cams{0};
 	std::string blob_hash, marks, music, inputs;
 	std::atomic<int> channels{0}, rate{0};
+	// The DualSense's haptics and the console's effects (console events)
+	std::atomic<int> haptics{0}, haptics_frames{0}, haptics_rate{0}, haptics_sample{0};
+	std::string effects;
 };
+
+static std::vector<uint8_t> FromHex(const char *hex)
+{
+	std::vector<uint8_t> out;
+	for(size_t i = 0; hex[i] && hex[i + 1]; i += 2)
+		out.push_back(static_cast<uint8_t>(std::stoi(std::string(hex + i, 2), nullptr, 16)));
+	return out;
+}
+
+/** Parameter sets as video_config hands them: each NAL unit after a start code. */
+static std::vector<uint8_t> AnnexB(std::initializer_list<const char *> units)
+{
+	std::vector<uint8_t> out;
+	for(const char *u : units)
+	{
+		const std::vector<uint8_t> b = FromHex(u);
+		out.insert(out.end(), { 0, 0, 0, 1 });
+		out.insert(out.end(), b.begin(), b.end());
+	}
+	return out;
+}
+
+/** The picture's colours from real encoders' parameter sets (x265, x264, VideoToolbox). */
+static void TestVideoColour()
+{
+	ct_video_color c{};
+	// H.265 Main 10, BT.2020 with PQ (HDR10), as a PS5 sends HDR
+	const std::vector<uint8_t> pq = AnnexB({ "40010c01ffff02200000030090000003000003007b959809",
+		"42010102200000030090000003000003007ba003c08010e4d96566924caf016a12201208000003000800000301e040", "4401c172b46240" });
+	CHECK(ct_video_color_read(CT_CODEC_H265_HDR, pq.data(), pq.size(), &c) == 1);
+	CHECK(c.primaries == 9 && c.transfer == 16 && c.matrix == 9 && c.full_range == 0 && c.bit_depth == 10 && c.hdr == 1);
+	// H.265 Main 10, HLG in full range, with scaling lists on
+	const std::vector<uint8_t> hlg = AnnexB({ "40010c01ffff02200000030090000003000003007b959809",
+		"42010102200000030090000003000003007ba003c08010e4d96566924e5780b709120904000003000400000300f020", "4401c172b46240" });
+	CHECK(ct_video_color_read(CT_CODEC_H265, hlg.data(), hlg.size(), &c) == 1);
+	CHECK(c.primaries == 9 && c.transfer == 18 && c.matrix == 9 && c.full_range == 1 && c.bit_depth == 10 && c.hdr == 1);
+	// H.265 Main without a colour description: SDR, nothing said
+	const std::vector<uint8_t> sdr = AnnexB({ "40010c01ffff016000000300900000030000030078959809",
+		"420101016000000300900000030000030078a00280802d165959a4932bc05a020000030002000003007810", "4401c172b46240" });
+	CHECK(ct_video_color_read(CT_CODEC_H265, sdr.data(), sdr.size(), &c) == 1);
+	CHECK(c.primaries == 2 && c.transfer == 2 && c.matrix == 2 && c.bit_depth == 8 && c.hdr == 0);
+	// H.265 from Apple's encoder: BT.2020 matrix, no transfer said: not HDR
+	const std::vector<uint8_t> vt = AnnexB({ "40010c01ffff016000000300b00000030000030096170240",
+		"420101016000000300b00000030000030096a00280802d16205ee45914bff2e7f13fac05a810104804", "4401c072f05324" });
+	CHECK(ct_video_color_read(CT_CODEC_H265, vt.data(), vt.size(), &c) == 1);
+	CHECK(c.matrix == 9 && c.transfer == 2 && c.bit_depth == 8 && c.hdr == 0);
+	// H.264 High (x264): BT.709 matrix
+	const std::vector<uint8_t> avc = AnnexB({ "67640020acd9405005bb016a04040280000003008000003c078c18cb", "68ebe3cb22c0" });
+	CHECK(ct_video_color_read(CT_CODEC_H264, avc.data(), avc.size(), &c) == 1);
+	CHECK(c.matrix == 1 && c.primaries == 2 && c.bit_depth == 8 && c.hdr == 0);
+	// No SPS, or a cut one
+	const std::vector<uint8_t> pps_only = AnnexB({ "4401c172b46240" });
+	CHECK(ct_video_color_read(CT_CODEC_H265, pps_only.data(), pps_only.size(), &c) == 0);
+	CHECK(ct_video_color_read(CT_CODEC_H265, pq.data(), 40, &c) == 0);
+}
 
 int main()
 {
+	TestVideoColour();
+
 	// A host, as the desktop app runs it while sharing its console
 	HostConfig hc;
 	hc.port = 0;
@@ -183,6 +243,19 @@ int main()
 		auto *s = static_cast<Seen *>(u);
 		std::lock_guard<std::mutex> lock(s->mutex);
 		s->marks = json;
+	};
+	cb.haptics = [](void *u, const int16_t *pcm, size_t frames, int rate) {
+		auto *s = static_cast<Seen *>(u);
+		s->haptics_frames = static_cast<int>(frames);
+		s->haptics_rate = rate;
+		s->haptics_sample = frames >= 4 ? pcm[3] : 0; // the right hand's second sample
+		s->haptics++;
+	};
+	cb.console = [](void *u, const char *json) {
+		auto *s = static_cast<Seen *>(u);
+		std::lock_guard<std::mutex> lock(s->mutex);
+		s->effects += json;
+		s->effects += '\n';
 	};
 
 	char err[256] = "";
@@ -339,6 +412,48 @@ int main()
 	host.SetRumble(200, 50);
 	CHECK(WaitFor([&] { return seen.rumbles > 0; }, 3000));
 	CHECK(seen.rumble_left == 200);
+
+	// The DualSense's haptics from the host's console reach the haptics callback: 10 ms of 16-bit
+	// stereo at 3 kHz a packet, as a PS5 sends them (little-endian on the wire)
+	std::vector<uint8_t> haptic(120);
+	for(size_t i = 0; i < 60; i++)
+	{
+		const int16_t v = static_cast<int16_t>((i % 2 ? -250 : 250) * static_cast<int>(i));
+		haptic[2 * i] = static_cast<uint8_t>(static_cast<uint16_t>(v) & 0xff);
+		haptic[2 * i + 1] = static_cast<uint8_t>(static_cast<uint16_t>(v) >> 8);
+	}
+	for(int i = 0; i < 5; i++)
+	{
+		host.PushHaptics(haptic.data(), haptic.size());
+		std::this_thread::sleep_for(std::chrono::milliseconds(10));
+	}
+	CHECK(WaitFor([&] { return seen.haptics >= 3; }, 3000));
+	CHECK(seen.haptics_frames == 30 && seen.haptics_rate == 3000);
+	CHECK(seen.haptics_sample == -750);
+
+	// The console's adaptive triggers, light bar and strength come as console events
+	const uint8_t left[10] = { 0xff, 0x03, 0x05, 0, 0, 0, 0, 0, 0, 0 }, right[10] = { 2, 9, 7, 0, 0, 0, 0, 0, 40, 0 };
+	host.SetHapticIntensity(2);
+	host.SetTriggerIntensity(3);
+	host.SetTriggerEffects(0x21, 0x26, left, right);
+	const uint8_t rgb[3] = { 0, 0, 255 };
+	host.SetLed(rgb);
+	host.SetPlayerIndex(2);
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(seen.mutex);
+		return seen.effects.find("\"typeLeft\":33,\"typeRight\":38,\"left\":[255,3,5,0,0,0,0,0,0,0],\"right\":[2,9,7,0,0,0,0,0,40,0]")
+				!= std::string::npos
+			&& seen.effects.find("{\"event\":\"intensity\",\"kind\":\"haptics\",\"value\":2}") != std::string::npos
+			&& seen.effects.find("{\"event\":\"intensity\",\"kind\":\"triggers\",\"value\":3}") != std::string::npos
+			&& seen.effects.find("{\"event\":\"led\",\"rgb\":[0,0,255]}") != std::string::npos
+			&& seen.effects.find("{\"event\":\"player\",\"index\":2}") != std::string::npos;
+	}, 3000));
+	{
+		// Each once: the state comes again and again, the events only when something changed
+		std::lock_guard<std::mutex> lock(seen.mutex);
+		const size_t first = seen.effects.find("\"typeLeft\":33");
+		CHECK(first != std::string::npos && seen.effects.find("\"typeLeft\":33", first + 1) == std::string::npos);
+	}
 
 	// The chat, ours coming back from the host, and the host's
 	CHECK(ct_session_chat(s, "Hi from the couch") != 0);

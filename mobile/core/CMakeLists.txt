@@ -114,6 +114,8 @@ endif()
 # The keyboard and the mouse as a controller: the desktop app's converter, plain C++
 add_library(ctmobile STATIC include/ctmobile.h src/ctmobile.cpp src/ctgc.cpp src/ctkeypad.cpp src/cthost.cpp src/ctinternal.h
 	"${CTMOBILE_ROOT}/gui/src/keymousepad.cpp")
+# The DualSense's effects and haptics, and the picture's colours (HDR)
+target_sources(ctmobile PRIVATE src/ctfeedback.cpp src/ctvideo.cpp)
 target_include_directories(ctmobile PRIVATE "${CTMOBILE_ROOT}/gui/include")
 if(CTMOBILE_CONSOLE)
 	target_sources(ctmobile PRIVATE src/ctconsole.cpp)
