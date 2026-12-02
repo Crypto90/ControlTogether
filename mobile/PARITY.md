@@ -58,17 +58,20 @@ has to be Chrome 90 or newer (else Friends say how to update it); iOS 16's is.
 
 | | Desktop | Android, TV | iPhone, iPad | Notes |
 | :--- | :---: | :---: | :---: | :--- |
-| A PS5 or PS4 over Remote Play (home and PSN) | ✅ | ⬜ | ⬜ | phase 3: chiaki's library in the core |
-| A game computer (controltogether-host) | ✅ | ⬜ | ⬜ | phase 3: Steam-Link-like from a phone, tablet or TV |
-| Wake up & play | ✅ | ⬜ | ⬜ | phase 3 |
+| A PS5 or PS4 over Remote Play | ✅ | ✅ | ✅ | the console library (lib/) in the core: found on the network or by address, registered with its PIN and the PSN account (Sony's sign-in page), login PIN, Put it to rest. Away from home over PSN: later. Untested with a real console |
+| A game computer (controltogether-host) | ✅ | ✅ | ✅ | found, paired with the PIN it shows, played (the controller in hand plugged in there), Sleep, Its desktop. Untested with a real one |
+| Wake up & play | ✅ | ✅ | ✅ | a resting console woken from the start page |
+| DualSense effects | ✅ | 🟡 | ✅ | light bar (Android 12+); iOS also player lights and adaptive triggers (Apple's modes). Android has no adaptive triggers |
+| Keyboard and mouse | ✅ | ✅ | ✅ | as a controller with the desktop's converter (shooter layout), or to the host's computer where it lets |
+| Remote desktop | ✅ | ✅ | ✅ | the finger is the pointer: where the host lets, and one's own game computer |
 
 ## Hosting
 
 | | Desktop | Android, TV | iPhone, iPad | Notes |
 | :--- | :---: | :---: | :---: | :--- |
-| Share a PS5 or PS4 with friends | ✅ | ⬜ | 🟡 | phase 4: the console's picture passed on as it is (no encoding). iOS only while the app is in front |
+| Share a PS5 or PS4 (or a game computer) with friends | ✅ | ✅ | 🟡 | the console's picture passed on as it is; the meeting point and an address at home. iOS only while the app is in front; Android while it is open too (a service that keeps it going: later). Untested on real devices |
 | Share this device's screen | ✅ | ⬜ | ✖ | Android: watch only (nobody can press in another app); iOS allows no such capture |
-| Who gets in, public rooms, room code, relay | ✅ | ⬜ | ⬜ | with hosting |
+| Who gets in, public rooms, room code, relay | ✅ | 🟡 | 🟡 | how everybody plays, letting in, removing, closing the room, chat; friends in a web browser, public rooms, room codes and the relay: later |
 | Going live on Twitch, OBS overlays, stream scenes | ✅ | ✖ | ✖ | a desktop thing: the phone's own streaming apps do it |
 
 ## Settings and the rest
@@ -89,9 +92,11 @@ has to be Chrome 90 or newer (else Friends say how to update it); iOS 16's is.
    controller skins and the overlays on the game picture, supporter key and Ko-fi codes, the
    settings pages, the Android app's own updates. Playing music of one's own to the room and push
    notifications: later.
-3. **Phase 3:** a PS5 or PS4 and a game computer of your own, DualSense effects, keyboard and mouse,
-   remote desktop.
-4. **Phase 4:** hosting a PS5 or PS4 from Android (and iOS while in front).
+3. **Phase 3 (done 2026-12-02, untested with real consoles and devices):** a PS5 or PS4 and a game
+   computer of your own, DualSense effects, keyboard and mouse, remote desktop.
+4. **Phase 4 (first part done 2026-12-02):** hosting one's own console or game computer from Android
+   and iOS (while in front). Still to come: friends in a web browser, public rooms, room codes, the
+   relay, and on Android a service that keeps sharing in the background.
 
 Every phase is tested as the first one: the core against a real co-play host, the Android app in the
 emulator against `coplay-sim`, the iOS app in the simulator; and on the owner's devices (Fire TV
