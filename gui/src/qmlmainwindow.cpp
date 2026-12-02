@@ -3,6 +3,8 @@
 #include "framegen.h"
 #include "pcsource.h"
 #include "qmlbackend.h"
+#include "qmlsettings.h"
+#include "globalhotkey.h"
 #include "qmlsvgprovider.h"
 #include "skinprovider.h"
 #include "coplaycamera.h"
@@ -53,6 +55,10 @@ extern "C" {
 #include <QFont>
 #include <QFontDatabase>
 #include <QFontMetrics>
+#include <QKeySequence>
+#include <QMap>
+#include <QPainter>
+#include <QPaintEvent>
 #include <QOpenGLContext>
 #include <QOpenGLExtraFunctions>
 #include <QOpenGLFramebufferObject>
@@ -344,6 +350,255 @@ static constexpr const char *kStatsGoodColour = "#34d399";
 static constexpr const char *kStatsWaitColour = "#f5b942";
 static constexpr const char *kStatsBadColour = "#f0466e";
 
+/** A colour of the statistics for a guest's health (StreamStats::Health). */
+static const char *HealthColour(int health)
+{
+    return health == StreamStats::kHealthBad ? kStatsBadColour
+         : health == StreamStats::kHealthWait ? kStatsWaitColour
+         : health == StreamStats::kHealthGood ? kStatsGoodColour : kStatsLabelColour;
+}
+
+/**
+ * A guest's frame times of the last seconds (the host's statistics of its guests, Detailed): a bar
+ * for each picture, the newest at the right, green while it keeps the usual pace, amber and red
+ * for the ones that took much longer; a quiet line at the usual time.
+ */
+class FrameTimeGraph : public QWidget
+{
+public:
+    explicit FrameTimeGraph(QWidget *parent) : QWidget(parent)
+    {
+        setAttribute(Qt::WA_TranslucentBackground);
+        setFixedHeight(44);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    }
+
+    void setTimes(const std::vector<float> &times)
+    {
+        if (times == frame_times)
+            return;
+        frame_times = times;
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing, false);
+        const QRectF area = QRectF(rect()).adjusted(0, 2, 0, -1);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(255, 255, 255, 12));
+        p.drawRoundedRect(rect(), 6, 6);
+        if (frame_times.empty())
+            return;
+        // Two pixels a picture and one between them: the newest that fit
+        const int step = 3;
+        const size_t fit = static_cast<size_t>(std::max(1, static_cast<int>(area.width()) / step));
+        const size_t first = frame_times.size() > fit ? frame_times.size() - fit : 0;
+        std::vector<float> shown(frame_times.begin() + static_cast<std::ptrdiff_t>(first), frame_times.end());
+        // The usual pace: the median of what is shown
+        std::vector<float> sorted = shown;
+        std::nth_element(sorted.begin(), sorted.begin() + static_cast<std::ptrdiff_t>(sorted.size() / 2), sorted.end());
+        const float usual = std::max(1.0f, sorted[sorted.size() / 2]);
+        // Room for three times the usual (a picture that took that long is red anyway), at least 34 ms
+        const float top = std::max(34.0f, usual * 3.0f);
+        const double x0 = area.right() - static_cast<double>(shown.size()) * step + 1;
+        for (size_t i = 0; i < shown.size(); i++) {
+            const float t = shown[i];
+            const double h = std::max(1.0, std::min(1.0, static_cast<double>(t / top)) * area.height());
+            const char *colour = t >= usual * 3.0f ? kStatsBadColour : t >= usual * 1.6f ? kStatsWaitColour : kStatsGoodColour;
+            QColor c = QColor::fromString(QLatin1String(colour));
+            c.setAlpha(t >= usual * 1.6f ? 255 : 200);
+            p.fillRect(QRectF(x0 + static_cast<double>(i) * step, area.bottom() - h, 2, h), c);
+        }
+        // The usual time, quietly
+        QColor line = QColor::fromString(QLatin1String(kStatsLabelColour));
+        line.setAlpha(110);
+        QPen pen(line, 1, Qt::DashLine);
+        p.setPen(pen);
+        const double y = area.bottom() - std::min(1.0, static_cast<double>(usual / top)) * area.height();
+        p.drawLine(QPointF(area.left() + 4, y), QPointF(area.right() - 4, y));
+    }
+
+private:
+    std::vector<float> frame_times;
+};
+
+/**
+ * One guest in the host's statistics, Detailed: its name with a dot for how it does and its route,
+ * every number it and the host have, and its frame times.
+ */
+class GuestStatsCard : public QFrame
+{
+public:
+    GuestStatsCard(QWidget *parent, const QFont &titleFont, const QFont &valueFont) : QFrame(parent)
+    {
+        setObjectName(QStringLiteral("guestStatsCard"));
+        setStyleSheet(QStringLiteral(
+            "#guestStatsCard {"
+            "  background: rgba(21, 18, 43, 224);"
+            "  border: 1px solid rgba(255, 255, 255, 26);"
+            "  border-radius: 14px;"
+            "}"
+            "QLabel { background: transparent; }"));
+        setFixedWidth(312);
+        auto *layout = new QVBoxLayout(this);
+        layout->setContentsMargins(14, 10, 14, 12);
+        layout->setSpacing(6);
+
+        // The name, a dot for how it does, and how it reaches the host
+        auto *head = new QHBoxLayout();
+        head->setSpacing(8);
+        dot = new QLabel(QStringLiteral("●"), this);
+        QFont dotFont = titleFont;
+        dotFont.setPixelSize(11);
+        dot->setFont(dotFont);
+        name = new QLabel(this);
+        QFont nameFont = valueFont;
+        nameFont.setPixelSize(15);
+        name->setFont(nameFont);
+        name->setTextFormat(Qt::PlainText);
+        setColour(name, kStatsTextColour);
+        route = new QLabel(this);
+        QFont routeFont = titleFont;
+        routeFont.setPixelSize(12);
+        route->setFont(routeFont);
+        setColour(route, kStatsLabelColour);
+        head->addWidget(dot);
+        head->addWidget(name, 1);
+        head->addWidget(route);
+        layout->addLayout(head);
+
+        // Every number, two to a line
+        auto *grid = new QGridLayout();
+        grid->setHorizontalSpacing(10);
+        grid->setVerticalSpacing(3);
+        QFont small = titleFont;
+        small.setPixelSize(12);
+        QFont number = valueFont;
+        number.setPixelSize(14);
+        auto cell = [this, grid, &small, &number](int row, int column, const QString &title) {
+            auto *t = new QLabel(title, this);
+            t->setFont(small);
+            setColour(t, kStatsLabelColour);
+            auto *v = new QLabel(QStringLiteral("–"), this);
+            v->setFont(number);
+            v->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+            setColour(v, kStatsTextColour);
+            grid->addWidget(t, row, column * 2);
+            grid->addWidget(v, row, column * 2 + 1);
+            return v;
+        };
+        rtt = cell(0, 0, QCoreApplication::translate("StreamStats", "Round trip"));
+        jitter = cell(0, 1, QCoreApplication::translate("StreamStats", "Jitter"));
+        arriving = cell(1, 0, QCoreApplication::translate("StreamStats", "Frames in"));
+        shown = cell(1, 1, QCoreApplication::translate("StreamStats", "Shown"));
+        frame = cell(2, 0, QCoreApplication::translate("StreamStats", "Frame time"));
+        worst = cell(2, 1, QCoreApplication::translate("StreamStats", "Worst"));
+        bitrate = cell(3, 0, QCoreApplication::translate("StreamStats", "Bit rate"));
+        loss = cell(3, 1, QCoreApplication::translate("StreamStats", "Loss"));
+        lost = cell(4, 0, QCoreApplication::translate("StreamStats", "Lost"));
+        dropped = cell(4, 1, QCoreApplication::translate("StreamStats", "Dropped"));
+        decode = cell(5, 0, QCoreApplication::translate("StreamStats", "Decode"));
+        behind = cell(5, 1, QCoreApplication::translate("StreamStats", "Fell behind"));
+        grid->setColumnStretch(1, 1);
+        grid->setColumnStretch(3, 1);
+        grid->setColumnMinimumWidth(1, 64);
+        grid->setColumnMinimumWidth(3, 64);
+        layout->addLayout(grid);
+
+        // What is missing and why (an older app, controller only, waiting for its first report)
+        note = new QLabel(this);
+        note->setFont(small);
+        note->setWordWrap(true);
+        setColour(note, kStatsLabelColour);
+        layout->addWidget(note);
+
+        graph = new FrameTimeGraph(this);
+        layout->addWidget(graph);
+    }
+
+    void setValues(const StreamStats::GuestValues &v)
+    {
+        auto text = [](QLabel *label, const QString &t) {
+            if (label->text() != t)
+                label->setText(t);
+        };
+        auto ms = [](double value) {
+            return value < 0 ? QStringLiteral("–") : QCoreApplication::translate("StreamStats", "%1 ms").arg(StreamStats::Milliseconds(value));
+        };
+        auto fps = [](double value) {
+            return value < 0 ? QStringLiteral("–") : QCoreApplication::translate("StreamStats", "%1 fps").arg(std::lround(value));
+        };
+        auto count = [](int value) { return value < 0 ? QStringLiteral("–") : QString::number(value); };
+        text(name, StreamStats::GuestName(v));
+        text(route, StreamStats::RouteWord(v.route));
+        setColour(dot, HealthColour(StreamStats::GuestHealth(v)));
+        text(rtt, ms(v.rtt_ms));
+        setColour(rtt, v.rtt_ms < 0 ? kStatsTextColour : v.rtt_ms < 80 ? kStatsGoodColour : v.rtt_ms < 150 ? kStatsWaitColour : kStatsBadColour);
+        text(jitter, ms(v.jitter_ms));
+        setColour(jitter, v.jitter_ms < 0 ? kStatsTextColour : v.jitter_ms < 5 ? kStatsGoodColour : v.jitter_ms < 12 ? kStatsWaitColour : kStatsBadColour);
+        text(arriving, fps(v.arriving_fps));
+        text(shown, fps(v.shown_fps));
+        text(frame, ms(v.frame_ms));
+        text(worst, ms(v.worst_ms));
+        const double ratio = v.frame_ms > 0 && v.worst_ms >= 0 ? v.worst_ms / v.frame_ms : -1;
+        setColour(worst, ratio < 0 ? kStatsTextColour : ratio < 4 ? kStatsGoodColour : ratio < 8 ? kStatsWaitColour : kStatsBadColour);
+        text(bitrate, v.mbps < 0 ? QStringLiteral("–") : QCoreApplication::translate("StreamStats", "%1 Mbps").arg(v.mbps, 0, 'f', 1));
+        text(loss, v.loss_percent < 0 ? QStringLiteral("–") : QStringLiteral("%1%").arg(v.loss_percent, 0, 'f', 1));
+        setColour(loss, v.loss_percent < 0 ? kStatsTextColour : v.loss_percent < 1 ? kStatsGoodColour : v.loss_percent < 3 ? kStatsWaitColour : kStatsBadColour);
+        text(lost, count(v.frames_lost));
+        setColour(lost, v.frames_lost > 0 ? kStatsWaitColour : kStatsTextColour);
+        text(dropped, count(v.frames_dropped));
+        setColour(dropped, v.frames_dropped > 0 ? kStatsWaitColour : kStatsTextColour);
+        text(decode, ms(v.decode_ms));
+        const bool browser = v.route == StreamStats::kRouteBrowser || v.route == StreamStats::kRouteBrowserRelay;
+        text(behind, browser ? QString::number(v.fell_behind) : QStringLiteral("–"));
+        setColour(behind, v.fell_behind > 0 ? kStatsWaitColour : kStatsTextColour);
+
+        QString why;
+        if (!v.video)
+            why = QCoreApplication::translate("StreamStats", "Controller only: no picture goes there.");
+        else if (!v.reports)
+            why = QCoreApplication::translate("StreamStats", "An older app or page: it says its round trip and loss, nothing more.");
+        else if (v.arriving_fps < 0)
+            why = QCoreApplication::translate("StreamStats", "Waiting for its numbers…");
+        text(note, why);
+        note->setVisible(!why.isEmpty());
+        graph->setTimes(v.frame_times_ms);
+        graph->setVisible(v.video && v.reports);
+    }
+
+private:
+    static void setColour(QLabel *label, const char *colour)
+    {
+        const QString value = QLatin1String(colour);
+        if (label->property("statsColour").toString() == value)
+            return;
+        label->setProperty("statsColour", value);
+        label->setStyleSheet(QStringLiteral("color: %1;").arg(value));
+    }
+
+    QLabel *dot = nullptr;
+    QLabel *name = nullptr;
+    QLabel *route = nullptr;
+    QLabel *rtt = nullptr;
+    QLabel *jitter = nullptr;
+    QLabel *arriving = nullptr;
+    QLabel *shown = nullptr;
+    QLabel *frame = nullptr;
+    QLabel *worst = nullptr;
+    QLabel *bitrate = nullptr;
+    QLabel *loss = nullptr;
+    QLabel *lost = nullptr;
+    QLabel *dropped = nullptr;
+    QLabel *decode = nullptr;
+    QLabel *behind = nullptr;
+    QLabel *note = nullptr;
+    FrameTimeGraph *graph = nullptr;
+};
+
 class StatsOverlayWidget : public QWidget
 {
 public:
@@ -366,8 +621,15 @@ public:
         outer->setContentsMargins(10, 10, 10, 10);
         outer->setSpacing(0);
 
+        // One column in the corner: the own card or line, and the guests while hosting (from 1.0.1)
+        column = new QWidget(this);
+        column->setAttribute(Qt::WA_TranslucentBackground);
+        columnLayout = new QVBoxLayout(column);
+        columnLayout->setContentsMargins(0, 0, 0, 0);
+        columnLayout->setSpacing(8);
+
         // The app's dark glass card, dark enough that the words stay readable over a bright game picture
-        auto *panel = new QFrame(this);
+        auto *panel = new QFrame(column);
         panel->setObjectName(QStringLiteral("statsPanel"));
         panel->setStyleSheet(QStringLiteral(
             "#statsPanel {"
@@ -434,11 +696,12 @@ public:
         fpsRow = makeRow(tr("Frame rate"), fpsValue);
         encoderRow = makeRow(tr("Encoder"), encoderValue);
 
-        outer->addWidget(panel, 0, 0, Qt::AlignRight | Qt::AlignTop);
         this->panel = panel;
+        title_font = titleFont;
+        value_font = valueFont;
 
         // The compact line (StreamStats::kCompact): one small line of what the player chose
-        compact = new QFrame(this);
+        compact = new QFrame(column);
         compact->setObjectName(QStringLiteral("statsCompact"));
         compact->setStyleSheet(QStringLiteral(
             "#statsCompact {"
@@ -458,12 +721,31 @@ public:
         setValueColour(compactText, kStatsTextColour);
         compactLayout->addWidget(compactText);
         compact->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
-        outer->addWidget(compact, 0, 0, Qt::AlignRight | Qt::AlignTop);
         compact->hide();
 
-        // Settings changed meanwhile (the level by the stream menu's button, the corner, the items)
+        // While hosting, Detailed: a card for each guest, in as many columns as the height needs
+        guestsBox = new QWidget(column);
+        guestsBox->setAttribute(Qt::WA_TranslucentBackground);
+        guestsGrid = new QGridLayout(guestsBox);
+        guestsGrid->setContentsMargins(0, 0, 0, 0);
+        guestsGrid->setSpacing(8);
+        guestsBox->hide();
+
+        placeColumn(Qt::AlignRight | Qt::AlignTop);
+        outer->addWidget(column, 0, 0, Qt::AlignRight | Qt::AlignTop);
+
+        // Settings changed meanwhile (the level by the stream menu's button, the corner, the items),
+        // and the guests' numbers, which come once a second
         refresh_timer.setInterval(500);
-        connect(&refresh_timer, &QTimer::timeout, this, &StatsOverlayWidget::refresh);
+        connect(&refresh_timer, &QTimer::timeout, this, [this]() {
+            updateGuests();
+            refresh();
+            // PSRPT_STATS_OVERLAY_PNG=<file>: what the statistics look like, drawn into that picture
+            // twice a second while they show (for checking their look, as PSRPT_PIN_OVERLAY_PNG)
+            static const QString picture = qEnvironmentVariable("PSRPT_STATS_OVERLAY_PNG");
+            if (!picture.isEmpty() && isVisible())
+                grab(column->geometry().adjusted(-10, -10, 10, 10)).save(picture);
+        });
 
         connect(owner, &QmlMainWindow::queueDepthAverageChanged, this, &StatsOverlayWidget::refresh);
         connect(owner, &QmlMainWindow::pendingFrameAgeChanged, this, &StatsOverlayWidget::refresh);
@@ -484,11 +766,15 @@ public:
         if (visible) {
             updateTransientParent();
             syncGeometry();
+            updateGuests();
             refresh();
+            // Shown while the stream window is in front, it stays in front. Shown by the key while
+            // a game on this computer is (sharing this computer), the game stays in front
+            const bool was_active = owner && owner->isActive();
             if (!isVisible())
                 show();
             updateTransientParent();
-            if (owner)
+            if (owner && was_active)
                 owner->requestActivate();
             refresh_timer.start();
         } else {
@@ -543,20 +829,43 @@ public:
             | (corner == StreamStats::kBottomLeft || corner == StreamStats::kBottomRight ? Qt::AlignBottom : Qt::AlignTop);
         if (align != placed) {
             placed = align;
-            outer->setAlignment(panel, align);
-            outer->setAlignment(compact, align);
+            outer->setAlignment(column, align);
+            placeColumn(align);
         }
         const bool detailed = level == StreamStats::kDetailed;
+        const bool guests = showsGuests();
         panel->setVisible(detailed);
         compact->setVisible(level == StreamStats::kCompact);
+        guestsBox->setVisible(detailed && guests);
         if (level == StreamStats::kCompact) {
             const QString line = StreamStats::CompactLine(Values(session),
                 settings ? settings->GetStreamStatsItems() : StreamStats::kDefaultItems);
-            if (compactText->text() != line)
-                compactText->setText(line.isEmpty() ? QStringLiteral("…") : line);
+            QString text = line.isEmpty() && !guests ? QStringLiteral("…") : line;
+            // While hosting, a line for each guest under it: a dot for how it does, its name, its numbers
+            if (guests) {
+                QStringList lines;
+                if (!line.isEmpty())
+                    lines << line.toHtmlEscaped();
+                const uint32_t items = settings ? settings->GetStreamStatsGuestItems() : StreamStats::kDefaultGuestItems;
+                for (const StreamStats::GuestValues &v : std::as_const(guest_values)) {
+                    const QString name = StreamStats::GuestName(v);
+                    const QString rest = StreamStats::GuestLine(v, items).mid(name.size());
+                    lines << QStringLiteral("<span style=\"color:%1\">●</span>&nbsp;<span style=\"color:%2\">%3</span>%4")
+                        .arg(QLatin1String(HealthColour(StreamStats::GuestHealth(v))), QLatin1String(kStatsLabelColour),
+                             name.toHtmlEscaped(), rest.toHtmlEscaped());
+                }
+                text = lines.join(QStringLiteral("<br>"));
+            }
+            const Qt::TextFormat format = guests ? Qt::RichText : Qt::PlainText;
+            if (compactText->textFormat() != format)
+                compactText->setTextFormat(format);
+            if (compactText->text() != text)
+                compactText->setText(text);
             compact->adjustSize();
             return;
         }
+        if (detailed && guests)
+            layoutGuestCards();
 
         bitrateRow->setVisible(hasSession);
         if (hasSession)
@@ -622,6 +931,81 @@ public:
     }
 
 private:
+    /** The guests are shown: hosting with guests, and the setting allows it. */
+    bool showsGuests() const
+    {
+        return (!settings || settings->GetStreamStatsGuests()) && !guest_values.isEmpty();
+    }
+
+    /** The guests' numbers of now (they come once a second; asked for twice a second). */
+    void updateGuests()
+    {
+        StreamSession *session = current_session;
+        const bool wanted = session && session->IsCoPlayHosting() && (!settings || settings->GetStreamStatsGuests())
+            && settings && settings->GetStreamStatsLevel() > 0;
+        guest_values = wanted ? session->GetCoPlayGuestStats() : QList<StreamStats::GuestValues>();
+    }
+
+    /** The own card or line and the guests' cards in the corner's order: the guests nearer the middle. */
+    void placeColumn(Qt::Alignment align)
+    {
+        const Qt::Alignment side = align & (Qt::AlignLeft | Qt::AlignRight);
+        while (columnLayout->count() > 0)
+            columnLayout->takeAt(0);
+        const bool bottom = align & Qt::AlignBottom;
+        if (bottom)
+            columnLayout->addWidget(guestsBox, 0, side);
+        columnLayout->addWidget(panel, 0, side);
+        columnLayout->addWidget(compact, 0, side);
+        if (!bottom)
+            columnLayout->addWidget(guestsBox, 0, side);
+        guest_rows = 0; // laid out again
+    }
+
+    /** A card for each guest, in columns: as many under each other as fit, the first nearest the edge. */
+    void layoutGuestCards()
+    {
+        QList<int> places;
+        for (const StreamStats::GuestValues &v : std::as_const(guest_values))
+            places << v.slot;
+        // The cards of guests who left go, new guests get one
+        for (auto it = guest_cards.begin(); it != guest_cards.end();) {
+            if (!places.contains(it.key())) {
+                delete it.value();
+                it = guest_cards.erase(it);
+            } else
+                ++it;
+        }
+        bool added = false;
+        for (const StreamStats::GuestValues &v : std::as_const(guest_values)) {
+            GuestStatsCard *card = guest_cards.value(v.slot);
+            if (!card) {
+                card = new GuestStatsCard(guestsBox, title_font, value_font);
+                guest_cards.insert(v.slot, card);
+                added = true;
+            }
+            card->setValues(v);
+        }
+        const int count = static_cast<int>(guest_values.size());
+        const int card_height = guest_cards.isEmpty() ? 1 : std::max(1, guest_cards.first()->sizeHint().height());
+        const int room = height() - 20 - (panel->isVisible() ? panel->sizeHint().height() + 8 : 0);
+        const int rows = std::max(1, std::min(count, (room + 8) / (card_height + 8)));
+        if (!added && rows == guest_rows && places == guest_order)
+            return;
+        guest_rows = rows;
+        guest_order = places;
+        while (guestsGrid->count() > 0)
+            guestsGrid->takeAt(0);
+        const bool right = placed & Qt::AlignRight;
+        const int columns = (count + rows - 1) / rows;
+        for (int i = 0; i < count; i++) {
+            const int at = i / rows;
+            guestsGrid->addWidget(guest_cards.value(guest_values[i].slot), i % rows, right ? columns - 1 - at : at,
+                                  (placed & Qt::AlignBottom ? Qt::AlignBottom : Qt::AlignTop) | (right ? Qt::AlignRight : Qt::AlignLeft));
+        }
+        guestsBox->adjustSize();
+    }
+
     /** The numbers of now for the compact line; what does not apply stays negative (left out). */
     StreamStats::Values Values(StreamSession *session) const
     {
@@ -676,8 +1060,19 @@ private:
     Settings *settings = nullptr;
     QPointer<StreamSession> current_session;
     QGridLayout *outer = nullptr;
+    QWidget *column = nullptr;
+    QVBoxLayout *columnLayout = nullptr;
     QFrame *panel = nullptr;
     QFrame *compact = nullptr;
+    // The guests while hosting: their numbers, a card each by place (Detailed), how they were laid out
+    QWidget *guestsBox = nullptr;
+    QGridLayout *guestsGrid = nullptr;
+    QList<StreamStats::GuestValues> guest_values;
+    QMap<int, GuestStatsCard *> guest_cards;
+    QList<int> guest_order;
+    int guest_rows = 0;
+    QFont title_font;
+    QFont value_font;
     QLabel *compactText = nullptr;
     Qt::Alignment placed = Qt::AlignRight | Qt::AlignTop;
     QTimer refresh_timer;
@@ -5715,6 +6110,10 @@ renderer_backend_ready:
 
     backend = new QmlBackend(settings, this);
     stats_overlay_widget = new StatsOverlayWidget(this, backend, settings);
+    // The statistics' key from the system while a game on this computer is in front (sharing it)
+    stats_hotkey = new GlobalHotkey(this);
+    connect(stats_hotkey, &GlobalHotkey::pressed, this, &QmlMainWindow::toggleStreamStats);
+    connect(backend->qmlSettings(), &QmlSettings::streamStatsKeyChanged, this, &QmlMainWindow::updateStatsHotkey);
     // The mouse is caught and let go as soon as what decides it changes, not at the next event
     connect(backend->keyMouse(), &KeyMouse::optionsChanged, this, &QmlMainWindow::updateMouseCatch);
     connect(backend->keyMouse(), &KeyMouse::tryingChanged, this, &QmlMainWindow::updateMouseCatch);
@@ -5739,6 +6138,7 @@ renderer_backend_ready:
             connect(session, &StreamSession::GameComputerSwitchingChanged, this, &QmlMainWindow::desktopCursorNow, Qt::UniqueConnection);
         }
         updateMouseCatch();
+        updateStatsHotkey();
         // Only drain at session end (teardown): prevents frame_mix use-after-free.
         // At session start draining would visibly freeze the connecting UI, so the
         // queue reset below waits only for a render that is drawing queued frames.
@@ -5910,6 +6310,9 @@ renderer_backend_ready:
             arriving_fps = arriving_next;
             emit frameRatesChanged();
         }
+        // A guest tells the host how the picture plays here (the host's statistics of its guests)
+        if (session)
+            session->NoteShownStats(shown_next, dropped_frames_next);
     });
 
     this->renderparams_opts = pl_options_alloc(this->placebo_log);
@@ -9140,6 +9543,48 @@ void QmlMainWindow::captureLiveFrame(const struct pl_frame *image)
     }
 }
 
+bool QmlMainWindow::isStatsKey(const QKeyEvent *event) const
+{
+    if (!settings)
+        return false;
+    const QString text = settings->GetStreamStatsKey();
+    if (text.isEmpty())
+        return false;
+    const QKeySequence sequence = QKeySequence::fromString(text, QKeySequence::PortableText);
+    if (sequence.isEmpty())
+        return false;
+    const QKeyCombination wanted = sequence[0];
+    const Qt::KeyboardModifiers held = event->modifiers()
+        & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
+    return event->key() == wanted.key() && held == wanted.keyboardModifiers();
+}
+
+void QmlMainWindow::updateStatsHotkey()
+{
+    if (!stats_hotkey || !settings)
+        return;
+    // Only while sharing this computer: its game is in front then, not this window. Elsewhere the
+    // window has the key, and other programs keep it
+    const bool sharing = session && session->IsPcSource() && !session->IsGameComputer();
+    const QString key = sharing ? settings->GetStreamStatsKey() : QString();
+    if (key == stats_hotkey->Key())
+        return;
+    if (!stats_hotkey->Set(key) && !key.isEmpty())
+        qCWarning(chiakiGui) << "The statistics' key" << key << "could not be taken from the system (another program has it?)";
+    else if (!key.isEmpty())
+        qCInfo(chiakiGui) << "The statistics' key" << key << "works while the shared game is in front";
+}
+
+void QmlMainWindow::toggleStreamStats()
+{
+    // The system's key and the window's may both see one press: once
+    if (stats_toggled.isValid() && stats_toggled.elapsed() < 200)
+        return;
+    stats_toggled.start();
+    if (backend && backend->qmlSettings())
+        backend->qmlSettings()->toggleStreamStats();
+}
+
 bool QmlMainWindow::handleShortcut(QKeyEvent *event)
 {
     // A shortcut acts once for each press. Held a moment longer, the system repeats the key
@@ -9147,6 +9592,17 @@ bool QmlMainWindow::handleShortcut(QKeyEvent *event)
     // at once, and Ctrl+M or F11 flipped back and forth. The repeats are still taken here, so
     // that they do not reach the game or the menu either.
     const bool repeat = event->isAutoRepeat();
+    // The statistics' key (Settings › Sound & Wi-Fi), unless the keyboard plays the game with it
+    if (isStatsKey(event)) {
+        KeyMouse *km = backend ? backend->keyMouse() : nullptr;
+        const bool plays = session && !grab_input && session->KeyboardPlays() && km
+            && (km->Binds(event->key()) || (event->modifiers().testFlag(Qt::ControlModifier) && km->Binds(Qt::Key_Control)));
+        if (!plays) {
+            if (!repeat)
+                toggleStreamStats();
+            return true;
+        }
+    }
     if (event->modifiers() == Qt::NoModifier) {
         switch (event->key()) {
         case Qt::Key_F11:

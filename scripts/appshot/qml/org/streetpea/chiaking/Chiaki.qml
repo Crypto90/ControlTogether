@@ -25,6 +25,13 @@ BackendBase {
         gameComputerHdr: chiaki.page === "settings:quality:gc"
         gameComputerMatchScreen: chiaki.page === "settings:quality:gc"
         coplayName: "Alex"
+        // settings:sound: the statistics in Compact with the guests' line, the key that shows or hides them
+        streamStatsLevel: chiaki.page.startsWith("settings:sound") ? 1 : 0
+        streamStatsItems: 1 | 4 | 8 | 16
+        streamStatsGuests: true
+        streamStatsGuestItems: 1 | 2 | 8 | 128
+        streamStatsKey: "Ctrl+Shift+S"
+        streamStatsKeyText: "⇧⌘S"
         // the game's sound at 80 % (128 is full)
         audioVolume: 102
         // the OBS overlay, on at its usual address (http://localhost:9412/)

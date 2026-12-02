@@ -31,6 +31,7 @@
 #include "sessionlog.h"
 #include "controllermanager.h"
 #include "settings.h"
+#include "streamstats.h"
 
 #include <array>
 #include <atomic>
@@ -857,6 +858,8 @@ class StreamSession : public QObject
 		int gc_link_fps = -1;
 		int gc_link_encoder_kbps = -1;
 		int gc_link_encode_us = -1;
+		/** A guest: pictures dropped by the window since it joined, for its report to the host. */
+		int64_t shown_dropped_total = 0;
 		/** The bit rate asked for, as the log said it last. */
 		uint32_t gc_link_logged_kbps = 0;
 		/** It said which adapters wake it (the app keeps them): sleeping is no goodbye. */
@@ -1174,6 +1177,16 @@ class StreamSession : public QObject
 		int GetRoundTripMs() const;
 		/** A picture's time in the decoder lately (ms), -1 where not known (StreamStats). */
 		double GetDecodeMs() const;
+		/**
+		 * While hosting, each guest's connection for the statistics (from 1.0.1): what the host knows,
+		 * and what the guest's app or page reports; empty otherwise.
+		 */
+		QList<StreamStats::GuestValues> GetCoPlayGuestStats() const;
+		/**
+		 * A guest: what the window counted this second (pictures shown, -1 without a picture; pictures
+		 * dropped), for its report to the host, with the decoder's time.
+		 */
+		void NoteShownStats(int shown_fps, int dropped_this_second);
 		int GetLinkFps() const { return gc_link_fps; }
 		int GetLinkEncoderKbps() const { return gc_link_encoder_kbps; }
 		int GetLinkEncodeUs() const { return gc_link_encode_us; }

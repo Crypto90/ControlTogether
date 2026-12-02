@@ -1478,9 +1478,12 @@ FocusScope {
                     visible: streamMenu.pictureShown
                     checked: Chiaki.settings.streamStatsLevel > 0
                     iconName: "stats"
-                    tip: Chiaki.settings.streamStatsLevel === 1 ? qsTr("Stream statistics: compact (next: detailed)")
+                    // The key that shows or hides them, where there is one (Settings → Sound & Wi-Fi)
+                    readonly property string keyNote: Chiaki.settings.streamStatsKeyText
+                        ? "\n" + qsTr("%1 shows or hides them").arg(Chiaki.settings.streamStatsKeyText) : ""
+                    tip: (Chiaki.settings.streamStatsLevel === 1 ? qsTr("Stream statistics: compact (next: detailed)")
                          : Chiaki.settings.streamStatsLevel === 2 ? qsTr("Stream statistics: detailed (next: off)")
-                         : qsTr("Stream statistics (next: compact)")
+                         : qsTr("Stream statistics (next: compact)")) + keyNote
                     onClicked: Chiaki.settings.streamStatsLevel = (Chiaki.settings.streamStatsLevel + 1) % 3
                 }
 
