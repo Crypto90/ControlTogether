@@ -259,9 +259,14 @@ int main()
 	}
 
 	// A decoder that starts anew asks for a key frame
+	// (the host lets one through while none is on its way from the console: asked until it is)
 	const int asked_before = key_requests;
-	ct_session_request_keyframe(s);
-	CHECK(WaitFor([&] { return key_requests > asked_before; }, 3000));
+	int polls = 0;
+	CHECK(WaitFor([&] {
+		if(polls++ % 50 == 0)
+			ct_session_request_keyframe(s);
+		return key_requests > asked_before;
+	}, 8000));
 
 	// The sound: real Opus frames come out as 10 ms of stereo at 48 kHz
 	int oerr = 0;
@@ -453,6 +458,38 @@ int main()
 	host.Stop();
 	CHECK(WaitFor([&] { return seen.ended >= 0; }, 8000));
 	ct_session_free(s);
+
+	// One's own console: looking finds nobody here, registering and playing where no console is
+	// fail by themselves and say why
+	{
+		ct_finder *finder = ct_finder_new("127.0.0.1", [](void *, const char *) {}, nullptr);
+		CHECK(finder != nullptr);
+		ct_finder_free(finder);
+		char out[512] = "", why[256] = "";
+		CHECK(ct_console_register("127.0.0.1", 1, 0, "AAAAAAAAAAA=", "1234", out, sizeof(out), why, sizeof(why)) == 0);
+		CHECK(why[0] != '\0'); // the PIN has eight digits
+		CHECK(ct_console_wake("127.0.0.1", 1, "not hex") == 0);
+		CHECK(ct_console_new("127.0.0.1", 1, "{}", 720, 60, CT_CODEC_H264, nullptr, why, sizeof(why)) == nullptr);
+		struct Ended
+		{
+			std::atomic<int> reason{-1};
+		} ended;
+		ct_callbacks ccb{};
+		ccb.user = &ended;
+		ccb.ended = [](void *u, int reason) { static_cast<Ended *>(u)->reason = reason; };
+		const char *reg = "{\"key\":\"61626364000000000000000000000000\",\"morning\":\"00112233445566778899aabbccddeeff\"}";
+		ct_console *console = ct_console_new("127.0.0.1", 1, reg, 720, 60, CT_CODEC_H264, &ccb, why, sizeof(why));
+		CHECK(console != nullptr);
+		if(console)
+		{
+			CHECK(ct_console_start(console) == 1);
+			CHECK(WaitFor([&] { return ended.reason >= 0; }, 15000));
+			char stats[200];
+			ct_console_stats_json(console, stats, sizeof(stats));
+			CHECK(stats[0] == '{');
+			ct_console_free(console);
+		}
+	}
 
 	std::printf("ctmobile %s: %s\n", ct_version(), failures ? "FAILED" : "all passed");
 	return failures ? 1 : 0;

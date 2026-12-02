@@ -138,6 +138,14 @@ typedef struct ct_callbacks
 	 * "players":[{"slot",...the same}]}, for the display on the game picture.
 	 */
 	void (*inputs)(void *user, const char *json);
+	/*
+	 * One's own console (ct_console_*) says something: as JSON with "event" one of
+	 * "connected", "pin" ({"incorrect"}: it wants its login PIN, ct_console_login_pin()),
+	 * "nickname" ({"name"}), "led" ({"rgb":[r,g,b]}), "player" ({"index"}),
+	 * "triggers" ({"typeLeft","typeRight","left":[10],"right":[10]}: the DualSense's
+	 * adaptive triggers), "intensity" ({"haptics","triggers"}), "quit" ({"reason","error"}).
+	 */
+	void (*console)(void *user, const char *json);
 	/* The session ended by itself (not after ct_session_free): a CT_END_*. */
 	void (*ended)(void *user, int reason);
 } ct_callbacks;
@@ -295,6 +303,50 @@ void ct_session_free(ct_session *session);
  */
 int ct_room_code_alias(const char *digits, char *id_hex, size_t id_size, uint8_t alias[64]);
 int ct_room_code_open(const uint8_t alias[64], const char *sealed_base64url, char *invite, size_t invite_size);
+
+/* ------------------------------------------------------------------ one's own PS5 or PS4 */
+
+/*
+ * Looking for PS5s and PS4s on the local network, and at `address` too where it is not empty,
+ * until ct_finder_free(): `found` gets each one as JSON whenever what is known of it changes:
+ * {"host","name","ps5","target","state":"ready"|"standby"|"unknown","id","firmware","running"}.
+ * Null when it cannot look (no network).
+ */
+typedef struct ct_finder ct_finder;
+ct_finder *ct_finder_new(const char *address, void (*found)(void *user, const char *json), void *user);
+void ct_finder_free(ct_finder *finder);
+
+/*
+ * This app made known to a console, once, with the PIN the console shows (Settings › System ›
+ * Remote Play › Pair device) and the PSN account id (base64 of 8 bytes) of the account that plays.
+ * Blocking, up to about half a minute. `target` from the finder (0: as for a current PS5 or PS4).
+ * 1 and into `out` {"key","morning","nickname","mac","target"} (keep it); 0 and why.
+ */
+int ct_console_register(const char *host, int ps5, int target, const char *account_id, const char *pin,
+	char *out, size_t out_size, char *error, size_t error_size);
+
+/* Wakes a resting console with what ct_console_register() gave (its "key"). */
+int ct_console_wake(const char *host, int ps5, const char *key);
+
+/*
+ * Playing on one's own console: `registration` is what ct_console_register() gave; `height`
+ * 360, 540, 720 or 1080, `fps` 30 or 60, `codec` a CT_CODEC_* (H.265 only on a PS5). The
+ * callbacks used: video_config, video_frame, audio (CT_STREAM_GAME), rumble, console, ended.
+ * Null and why when the registration is not one.
+ */
+typedef struct ct_console ct_console;
+ct_console *ct_console_new(const char *host, int ps5, const char *registration, int height, int fps, int codec,
+	const ct_callbacks *callbacks, char *error, size_t error_size);
+int ct_console_start(ct_console *console);
+void ct_console_set_pad(ct_console *console, const ct_pad *pad);
+void ct_console_login_pin(ct_console *console, const char *pin);
+void ct_console_request_keyframe(ct_console *console);
+/* Puts the console to rest and ends the session. */
+void ct_console_sleep(ct_console *console);
+/* {"rtt","fps","kbps","lost"} */
+void ct_console_stats_json(ct_console *console, char *out, size_t out_size);
+/* Ends the session (if it still runs) and frees it. */
+void ct_console_free(ct_console *console);
 
 /* The version of the co-play protocol and of this library ("1.0.1"). */
 const char *ct_version(void);

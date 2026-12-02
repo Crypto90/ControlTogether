@@ -40,8 +40,10 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - name: Submodules for the console library
+        run: git submodule update --init --depth 1 third-party/curl third-party/nanopb third-party/jerasure third-party/gf-complete
       - name: Libraries
-        run: sudo apt-get update && sudo apt-get install -y libssl-dev libopus-dev
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev libopus-dev protobuf-compiler python3-protobuf
       - name: Build and test
         run: |
           cmake -S mobile/core -B build/core -DCTMOBILE_TESTS=ON -DCTMOBILE_SYSTEM_OPUS=ON -DCMAKE_BUILD_TYPE=Debug
@@ -56,6 +58,10 @@ jobs:
       CMAKE_VERSION: 3.22.1
     steps:
       - uses: actions/checkout@v4
+      - name: Submodules for the console library, and its generator's tools
+        run: |
+          git submodule update --init --depth 1 third-party/curl third-party/nanopb third-party/jerasure third-party/gf-complete
+          sudo apt-get update && sudo apt-get install -y protobuf-compiler python3-protobuf
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -128,8 +134,12 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - name: XcodeGen
-        run: brew install xcodegen
+      - name: Submodules for the console library
+        run: git submodule update --init --depth 1 third-party/curl third-party/nanopb third-party/jerasure third-party/gf-complete
+      - name: XcodeGen and the console library's generator tools
+        run: |
+          brew install xcodegen protobuf
+          python3 -m pip install --break-system-packages protobuf
       - name: OpenSSL (cached)
         uses: actions/cache@v4
         with:

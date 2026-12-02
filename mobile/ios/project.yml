@@ -33,7 +33,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: net.gamernova.controltogether
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        OTHER_LDFLAGS: "-lc++"
+        # curl (the console library's) wants zlib and the system's network settings
+        OTHER_LDFLAGS: "-lc++ -lz -framework SystemConfiguration -framework Security -framework CoreFoundation"
         GENERATE_INFOPLIST_FILE: NO
     info:
       path: ControlTogether/Info.plist

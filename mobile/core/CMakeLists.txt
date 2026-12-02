@@ -61,7 +61,50 @@ else()
 	set(CTMOBILE_OPUS opus)
 endif()
 
+# One's own PS5 or PS4 (the console library, lib/, as the desktop app builds it): needs protoc and
+# Python's protobuf on the building machine, the submodules third-party/curl, nanopb, jerasure and
+# gf-complete, and fetches json-c and miniupnpc
+option(CTMOBILE_CONSOLE "One's own PS5 and PS4 too (lib/)" ON)
+if(CTMOBILE_CONSOLE)
+	foreach(_off CHIAKI_ENABLE_TESTS CHIAKI_ENABLE_CLI CHIAKI_ENABLE_GUI CHIAKI_ENABLE_ANDROID CHIAKI_ENABLE_BOREALIS
+			CHIAKI_ENABLE_FFMPEG_DECODER CHIAKI_ENABLE_PI_DECODER CHIAKI_LIB_ENABLE_OPUS CHIAKI_ENABLE_SETSU
+			CHIAKI_ENABLE_STEAMDECK_NATIVE CHIAKI_ENABLE_STEAM_SHORTCUT CHIAKI_ENABLE_SPEEX CHIAKI_LIB_ENABLE_MBEDTLS
+			CHIAKI_USE_SYSTEM_JERASURE CHIAKI_USE_SYSTEM_NANOPB CHIAKI_USE_SYSTEM_CURL CHIAKI_LIB_OPENSSL_EXTERNAL_PROJECT)
+		set(${_off} OFF CACHE STRING "" FORCE)
+	endforeach()
+	set(CHIAKI_LIB_JSONC_EXTERNAL_PROJECT ON CACHE BOOL "" FORCE)
+	set(CHIAKI_LIB_MINIUPNPC_EXTERNAL_PROJECT ON CACHE BOOL "" FORCE)
+	list(APPEND CMAKE_MODULE_PATH "${CTMOBILE_ROOT}/cmake")
+	find_package(PythonInterp 3 REQUIRED) # nanopb's generator
+	find_package(OpenSSL REQUIRED)
+	include(JsoncExternalProject)
+	include(MiniupnpcExternalProject)
+	# The library's version, from the top CMakeLists.txt
+	file(STRINGS "${CTMOBILE_ROOT}/CMakeLists.txt" _ct_chiaki_lines REGEX "set\\(CHIAKI_VERSION_(MAJOR|MINOR|PATCH) [0-9]+\\)")
+	set(_ct_cv "")
+	foreach(_l ${_ct_chiaki_lines})
+		string(REGEX MATCH "[0-9]+\\)" _n "${_l}")
+		string(REPLACE ")" "" _n "${_n}")
+		list(APPEND _ct_cv ${_n})
+	endforeach()
+	list(GET _ct_cv 0 CHIAKI_VERSION_MAJOR)
+	list(GET _ct_cv 1 CHIAKI_VERSION_MINOR)
+	list(GET _ct_cv 2 CHIAKI_VERSION_PATCH)
+	set(CHIAKI_VERSION "${CHIAKI_VERSION_MAJOR}.${CHIAKI_VERSION_MINOR}.${CHIAKI_VERSION_PATCH}")
+	add_definitions(-DCHIAKI_VERSION_MAJOR=${CHIAKI_VERSION_MAJOR} -DCHIAKI_VERSION_MINOR=${CHIAKI_VERSION_MINOR}
+		-DCHIAKI_VERSION_PATCH=${CHIAKI_VERSION_PATCH} -DCHIAKI_VERSION=\"${CHIAKI_VERSION}\")
+	add_subdirectory("${CTMOBILE_ROOT}/third-party" "${CMAKE_CURRENT_BINARY_DIR}/third-party" EXCLUDE_FROM_ALL)
+	add_subdirectory("${CTMOBILE_ROOT}/lib" "${CMAKE_CURRENT_BINARY_DIR}/chiaki" EXCLUDE_FROM_ALL)
+endif()
+
 add_library(ctmobile STATIC include/ctmobile.h src/ctmobile.cpp)
+if(CTMOBILE_CONSOLE)
+	target_sources(ctmobile PRIVATE src/ctconsole.cpp)
+	target_link_libraries(ctmobile PRIVATE chiaki-lib)
+	target_compile_definitions(ctmobile PRIVATE CTMOBILE_CONSOLE=1)
+else()
+	target_sources(ctmobile PRIVATE src/ctconsole_none.cpp)
+endif()
 target_compile_features(ctmobile PUBLIC cxx_std_17)
 set_target_properties(ctmobile PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(ctmobile PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")

@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+//
+// A build without the console library (CTMOBILE_CONSOLE off): one's own console is not there.
+
+#include "ctmobile.h"
+
+#include <cstring>
+
+namespace {
+void Say(const char *text, char *out, size_t size)
+{
+	if(!out || !size)
+		return;
+	std::strncpy(out, text, size - 1);
+	out[size - 1] = '\0';
+}
+} // namespace
+
+extern "C" {
+
+ct_finder *ct_finder_new(const char *, void (*)(void *, const char *), void *) { return nullptr; }
+void ct_finder_free(ct_finder *) {}
+
+int ct_console_register(const char *, int, int, const char *, const char *, char *, size_t, char *error, size_t error_size)
+{
+	Say("This build plays no console of its own.", error, error_size);
+	return 0;
+}
+
+int ct_console_wake(const char *, int, const char *) { return 0; }
+
+ct_console *ct_console_new(const char *, int, const char *, int, int, int, const ct_callbacks *, char *error, size_t error_size)
+{
+	Say("This build plays no console of its own.", error, error_size);
+	return nullptr;
+}
+
+int ct_console_start(ct_console *) { return 0; }
+void ct_console_set_pad(ct_console *, const ct_pad *) {}
+void ct_console_login_pin(ct_console *, const char *) {}
+void ct_console_request_keyframe(ct_console *) {}
+void ct_console_sleep(ct_console *) {}
+void ct_console_stats_json(ct_console *, char *out, size_t out_size) { Say("{}", out, out_size); }
+void ct_console_free(ct_console *) {}
+
+} // extern "C"

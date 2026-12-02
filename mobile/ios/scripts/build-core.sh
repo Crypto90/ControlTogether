@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 #
-# The shared core (mobile/core: the co-play guest, Opus, OpenSSL's libcrypto) for iOS and iPadOS,
+# The shared core (mobile/core: the co-play guest, Opus, one's own console with the console library,
+# OpenSSL) for iOS and iPadOS,
 # as CTCore.xcframework: one static library for devices (arm64) and one for the simulator (arm64),
 # with ctmobile.h and a module map, so that Swift says `import CTCore`. macOS with Xcode.
 #
@@ -60,8 +61,9 @@ core() { # platform
 		-DOPENSSL_USE_STATIC_LIBS=TRUE > /dev/null
 	cmake --build "$b" --config Release -j "$JOBS" -- -sdk "$p" -quiet > "$b.log" 2>&1 || { tail -40 "$b.log"; exit 1; }
 	local libs
-	libs="$(find "$b" -name '*.a' -path '*Release*' | grep -E 'libctmobile|libcoplay|libopus')"
-	libtool -static -o "$OUT/libctcore-$p.a" $libs "$ssl/lib/libcrypto.a"
+	# The core, co-play, Opus, and one's own console: the console library and what it needs
+	libs="$(find "$b" -name '*.a' -path '*Release*' | grep -E 'libctmobile|libcoplay|libopus|libchiaki|libcurl|libjson-c|libminiupnpc|nanopb|libjerasure|libgf_complete')"
+	libtool -static -o "$OUT/libctcore-$p.a" $libs "$ssl/lib/libssl.a" "$ssl/lib/libcrypto.a"
 }
 
 for p in iphoneos iphonesimulator; do
