@@ -127,6 +127,17 @@ fun HomeScreen(
     ) {
         item {
             Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp)) {
+                // Friends at the top right, as the desktop's people button on its start page, with what is new
+                Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.End) {
+                    Box {
+                        CtButton("Friends", primary = false, onClick = onFriends,
+                            padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 9.dp))
+                        if (friendsNews > 0)
+                            Text(if (friendsNews > 99) "99+" else "$friendsNews", style = MaterialTheme.typography.labelMedium, color = androidx.compose.ui.graphics.Color.White,
+                                modifier = Modifier.align(Alignment.TopEnd).clip(androidx.compose.foundation.shape.RoundedCornerShape(999.dp))
+                                    .background(Ct.brandTo).padding(horizontal = 6.dp, vertical = 1.dp))
+                    }
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Image(painterResource(R.drawable.logo), contentDescription = null, modifier = Modifier.size(if (tv) 72.dp else 56.dp))
                     Spacer(Modifier.size(14.dp))
@@ -146,16 +157,7 @@ fun HomeScreen(
                         Text("Play your friends' games with them, from here.", style = MaterialTheme.typography.bodyMedium)
                       }
                     }
-                    Spacer(Modifier.size(10.dp))
-                    // Friends, as the desktop's people button at the top of the start page, with what is new
-                    Box {
-                        CtButton("Friends", primary = false, onClick = onFriends,
-                            padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 10.dp))
-                        if (friendsNews > 0)
-                            Text(if (friendsNews > 99) "99+" else "$friendsNews", style = MaterialTheme.typography.labelMedium, color = androidx.compose.ui.graphics.Color.White,
-                                modifier = Modifier.align(Alignment.TopEnd).clip(androidx.compose.foundation.shape.RoundedCornerShape(999.dp))
-                                    .background(Ct.brandTo).padding(horizontal = 6.dp, vertical = 1.dp))
-                    }
+
                 }
             }
         }

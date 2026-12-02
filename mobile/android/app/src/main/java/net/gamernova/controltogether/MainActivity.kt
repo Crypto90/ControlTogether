@@ -52,7 +52,7 @@ class MainActivity : ComponentActivity() {
     private val keep by lazy { Keep(this) }
 
     // Friends (the page's panel in a web view that lives as long as the app: FriendsWeb)
-    private var friends: FriendsWeb? = null
+    private var friends by mutableStateOf<FriendsWeb?>(null)
     private var friendsOpen by mutableStateOf(false)
     private var friendsNews by mutableStateOf(0)
 
@@ -190,9 +190,9 @@ class MainActivity : ComponentActivity() {
                         onFriends = { openFriends() },
                     )
                 }
-                friends?.let { f ->
-                    if (friendsOpen) net.gamernova.controltogether.ui.FriendsScreen(f, inGame = session != null, onClose = { friendsOpen = false })
-                }
+                val f = friends
+                if (friendsOpen && f != null)
+                    net.gamernova.controltogether.ui.FriendsScreen(f, inGame = session != null, onClose = { friendsOpen = false })
               }
             }
         }
@@ -201,6 +201,8 @@ class MainActivity : ComponentActivity() {
             startFriends()
             if (intent?.getBooleanExtra("friends", false) == true) openFriends() // the tests' way in
         }
+        // Opened with an invite link: straight into the session, as when the app was running already
+        if (link.isNotEmpty()) join(link)
     }
 
     override fun onNewIntent(intent: Intent) {
