@@ -1,0 +1,85 @@
+# ControlTogether on phones, tablets and TVs
+
+Join a friend's session from an Android phone or tablet, an Android TV or Fire TV, a handheld such as
+the AYN Thor, an iPhone or an iPad: their game on your screen, your controller (or the glass) in their
+game. The apps are guests only; hosting stays with the desktop app.
+
+| | |
+| :--- | :--- |
+| `core/` | the part all of them share: a guest of a co-play session (`coplay::Client`) behind a C interface (`include/ctmobile.h`), with the sound decoded from Opus; `test/` joins a real co-play host over loopback |
+| `android/` | one APK for phones, tablets, Android TV, Fire TV and handhelds (Kotlin, Jetpack Compose); the picture decoded by MediaCodec straight onto the screen |
+| `ios/` | iPhone and iPad (Swift, SwiftUI); the picture decoded by AVSampleBufferDisplayLayer |
+
+## What they do
+
+- **Join** with the invite link (pasted, or opened from a message: links open the app), with the
+  **room code** from the host's screen, or from the list of **public rooms**.
+- **The picture** decoded by the device's own hardware, shown as soon as each frame is ready;
+  H.264 and H.265. **The game's sound.**
+- **Controllers** by the place of their buttons (the bottom one is Cross / A): DualSense, DualShock 4,
+  Xbox controllers, the Shield's, Fire TV's game controllers, a handheld's built-in controls.
+  Without one, **touch controls** on phones and tablets: a stick where the left thumb lands, d-pad,
+  face buttons, shoulders and triggers, right stick, Options, Create, PS. The console's rumble on
+  Android controllers.
+- **The players**, the **chat**, the **statistics**, **waking** a sleeping console where the host
+  lets you. On a TV everything works with the remote.
+
+Not yet: voice, webcam, room music, the DualSense's haptics and trigger effects, rumble on iOS.
+
+## Installing them
+
+These are test builds, not in any store yet. They come from GitHub (the **Mobile** workflow's
+artifacts, later the releases).
+
+**Android phones and tablets** (a Samsung tablet, the AYN Thor): open the `.apk` on the device and
+allow your browser or file manager to install apps once (Android asks).
+
+**Fire HD tablets:** Settings › Security & Privacy › Apps from Unknown Sources, then open the `.apk`.
+
+**Fire TV sticks:** Settings › My Fire TV › Developer Options › Install unknown apps (no Developer
+Options? Settings › My Fire TV › About, press the device name seven times). Install the
+*Downloader* app from the Amazon store, allow it there, and enter the APK's address.
+
+**NVIDIA Shield and other Android TVs:** the same with *Downloader* (from Google Play), or from a
+computer with `adb connect <its address>` and `adb install ControlTogether-…-android.apk` once
+Network debugging is on (Developer options).
+
+**iPhone and iPad:** the `.ipa` is unsigned. Sign and install it with your own Apple ID through
+**Sideloadly** (Windows, macOS) or **AltStore**. With a free Apple ID the app works for 7 days, then
+it is installed the same way again; iOS 16 and newer ask once to switch on Developer Mode
+(Settings › Privacy & Security). An Apple Developer account would make that a year, and the App Store
+would need one.
+
+The Android test builds are signed with the build machine's own test key, which changes: to update,
+remove the app first. A release key comes with the first release.
+
+## Building
+
+**The core and its test** (any computer with CMake, OpenSSL and Opus):
+
+```bash
+cmake -S mobile/core -B build/core -DCTMOBILE_TESTS=ON -DCTMOBILE_SYSTEM_OPUS=ON
+cmake --build build/core && build/core/ctmobile-test
+```
+
+**Android** (the Android SDK with NDK 27.2.12479018 and CMake 3.22.1, JDK 17, Gradle 8.11):
+
+```bash
+ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/27.2.12479018 mobile/android/scripts/build-openssl.sh
+cd mobile/android && gradle assembleRelease
+```
+
+**iOS** (macOS with Xcode, `brew install xcodegen`):
+
+```bash
+mobile/ios/scripts/build-core.sh
+cd mobile/ios && xcodegen generate && open ControlTogether.xcodeproj
+```
+
+`.github/workflows/mobile.yml` does all of it: the core's test, the APK, the unsigned IPA, a picture
+of the iOS app in the simulator, and the Android app joining a simulated host (`coplay-sim`) in the
+emulator.
+
+The icons and the TV banner come from the project's own icon: `android/art/render.sh` and
+`ios/art/render.sh` make them again. The typeface is Plus Jakarta Sans (SIL Open Font License,
+`android/PlusJakartaSans-OFL.txt`).
