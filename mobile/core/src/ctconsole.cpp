@@ -5,6 +5,7 @@
 // a session with a friend, so that the apps draw, play and hear a console the way they do a host.
 
 #include "ctmobile.h"
+#include "ctinternal.h"
 
 #include <chiaki/base64.h>
 #include <chiaki/controller.h>
@@ -396,6 +397,9 @@ struct ct_console
 	ChiakiControllerState pad;
 	std::mutex pad_mutex;
 	uint32_t frame_seq = 0;
+	// Shared with friends from this device (cthost.cpp): everything to the host too
+	std::atomic<coplay::Host *> share{nullptr};
+	AudioHeader audio_header;
 	// Statistics
 	std::mutex stats_mutex;
 	uint64_t frames = 0, bytes = 0, lost = 0;
@@ -429,6 +433,8 @@ bool VideoSample(uint8_t *buf, size_t size, int32_t frames_lost, bool, void *use
 		if(frames_lost > 0)
 			c->lost += static_cast<uint64_t>(frames_lost);
 	}
+	if(coplay::Host *h = c->share.load())
+		h->PushVideo(buf, size, frames_lost, false);
 	if(kind == FrameKind::Config)
 	{
 		if(c->cb.video_config)
@@ -450,6 +456,14 @@ void AudioHeaderCb(ChiakiAudioHeader *header, void *user)
 	}
 	c->channels = header->channels ? header->channels : 2;
 	c->rate = header->rate ? static_cast<int>(header->rate) : 48000;
+	c->audio_header.valid = true;
+	c->audio_header.channels = header->channels;
+	c->audio_header.bits = header->bits;
+	c->audio_header.rate = header->rate;
+	c->audio_header.frame_size = header->frame_size;
+	c->audio_header.unknown = header->unknown;
+	if(coplay::Host *h = c->share.load())
+		h->SetAudioHeader(c->audio_header);
 	int err = 0;
 	c->opus = opus_decoder_create(c->rate, c->channels, &err);
 	if(err != OPUS_OK)
@@ -460,6 +474,8 @@ void AudioHeaderCb(ChiakiAudioHeader *header, void *user)
 void AudioFrameCb(uint8_t *buf, size_t size, void *user)
 {
 	auto *c = static_cast<ct_console *>(user);
+	if(coplay::Host *h = c->share.load())
+		h->PushAudio(buf, size);
 	if(!c->opus || !c->cb.audio)
 		return;
 	const int frames = opus_decode(c->opus, buf, static_cast<opus_int32>(size), c->pcm.data(), 5760, 0);
@@ -496,10 +512,14 @@ void EventCb(ChiakiEvent *e, void *user)
 			c->Event("{\"event\":\"nickname\",\"name\":" + Quote(std::string(e->server_nickname, strnlen(e->server_nickname, sizeof(e->server_nickname)))) + "}");
 			break;
 		case CHIAKI_EVENT_RUMBLE:
+			if(coplay::Host *h = c->share.load())
+				h->SetRumble(e->rumble.left, e->rumble.right);
 			if(c->cb.rumble)
 				c->cb.rumble(c->cb.user, e->rumble.left, e->rumble.right);
 			break;
 		case CHIAKI_EVENT_LED_COLOR:
+			if(coplay::Host *h = c->share.load())
+				h->SetLed(e->led_state);
 			c->Event("{\"event\":\"led\",\"rgb\":[" + std::to_string(e->led_state[0]) + "," + std::to_string(e->led_state[1]) + "," + std::to_string(e->led_state[2]) + "]}");
 			break;
 		case CHIAKI_EVENT_PLAYER_INDEX:
@@ -507,6 +527,9 @@ void EventCb(ChiakiEvent *e, void *user)
 			break;
 		case CHIAKI_EVENT_TRIGGER_EFFECTS:
 		{
+			if(coplay::Host *h = c->share.load())
+				h->SetTriggerEffects(e->trigger_effects.type_left, e->trigger_effects.type_right, e->trigger_effects.left,
+					e->trigger_effects.right);
 			std::string j = "{\"event\":\"triggers\",\"typeLeft\":" + std::to_string(e->trigger_effects.type_left);
 			j += ",\"typeRight\":" + std::to_string(e->trigger_effects.type_right) + ",\"left\":[";
 			for(int i = 0; i < 10; i++)
@@ -608,6 +631,20 @@ void ct_console_set_pad(ct_console *c, const ct_pad *p)
 {
 	if(!c || !p || !c->started)
 		return;
+	// Shared: the host mixes ours with the guests' and gives the console that (ctinternal::ConsoleMixed)
+	if(coplay::Host *h = c->share.load())
+	{
+		PadState s;
+		s.buttons = p->buttons;
+		s.l2 = p->l2;
+		s.r2 = p->r2;
+		s.left_x = p->left_x;
+		s.left_y = p->left_y;
+		s.right_x = p->right_x;
+		s.right_y = p->right_y;
+		h->SetLocalInput(s);
+		return;
+	}
 	std::lock_guard<std::mutex> lock(c->pad_mutex);
 	// The same buttons as the console library's (coplay::PadButton follows them)
 	c->pad.buttons = p->buttons;
@@ -684,3 +721,53 @@ void ct_console_free(ct_console *c)
 }
 
 } // extern "C"
+
+// ------------------------------------------------------------------ shared from this device
+
+namespace ctinternal {
+
+void ConsoleShare(ct_console *c, coplay::Host *host)
+{
+	if(!c)
+		return;
+	c->share = host;
+	if(host && c->audio_header.valid)
+		host->SetAudioHeader(c->audio_header);
+}
+
+void ConsoleMixed(ct_console *c, const coplay::PadState &p)
+{
+	if(!c || !c->started)
+		return;
+	std::lock_guard<std::mutex> lock(c->pad_mutex);
+	c->pad.buttons = p.buttons;
+	c->pad.l2_state = p.l2;
+	c->pad.r2_state = p.r2;
+	c->pad.left_x = p.left_x;
+	c->pad.left_y = p.left_y;
+	c->pad.right_x = p.right_x;
+	c->pad.right_y = p.right_y;
+	chiaki_session_set_controller_state(&c->session, &c->pad);
+}
+
+void ConsoleKeyframe(ct_console *c)
+{
+	if(c && c->started)
+		chiaki_session_request_idr(&c->session);
+}
+
+coplay::StreamInfo ConsoleStream(ct_console *c)
+{
+	coplay::StreamInfo info;
+	if(!c)
+		return info;
+	info.codec = static_cast<VideoCodec>(c->codec);
+	info.width = static_cast<uint16_t>(c->width);
+	info.height = static_cast<uint16_t>(c->height);
+	info.fps = 60;
+	info.ps5 = c->ps5;
+	info.source = coplay::GameSource::Console;
+	return info;
+}
+
+} // namespace ctinternal

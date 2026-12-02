@@ -266,7 +266,12 @@ fun ConsolePlayScreen(
     padInUse: Boolean,
     onTouchPad: (PadState) -> Unit,
     onLeave: () -> Unit,
+    /** Sharing it with friends from here (HostShare), while it does. */
+    host: net.gamernova.controltogether.HostShare? = null,
+    onShare: () -> Unit = {},
+    onStopSharing: () -> Unit = {},
 ) {
+    var hostOpen by remember { mutableStateOf(false) }
     BackHandler { onLeave() }
     val state by session.state.collectAsState()
     val stats by session.stats.collectAsState()
@@ -341,12 +346,24 @@ fun ConsolePlayScreen(
                         if (session.label == "Game computer" && !tv) CtButton("Its desktop", primary = false, onClick = { menu = false; desktop = true })
                     }
                     Spacer(Modifier.size(10.dp))
+                    ButtonRow(Modifier.padding(bottom = 10.dp)) {
+                        CtButton(if (host == null) "Share with friends" else "Friends here", onClick = {
+                            menu = false
+                            if (host == null) onShare()
+                            hostOpen = true
+                        })
+                    }
                     ButtonRow {
                         CtButton("Back to the game", primary = false, onClick = { menu = false })
                         CtButton(if (session.label == "Game computer") "Sleep" else "Put it to rest", primary = false, onClick = { menu = false; session.sleep() })
                         CtButton("Leave", primary = false, onClick = onLeave)
                     }
                 }
+            }
+        }
+        if (hostOpen && host != null) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)), contentAlignment = Alignment.Center) {
+                HostPanel(host, onStop = { hostOpen = false; onStopSharing() }, onClose = { hostOpen = false })
             }
         }
     }

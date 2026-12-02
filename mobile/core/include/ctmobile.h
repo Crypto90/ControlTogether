@@ -435,6 +435,37 @@ void ct_gc_desktop(ct_gc *gc, int buttons, int x, int y, int wheel_y, int wheel_
 void ct_gc_stats_json(ct_gc *gc, char *out, size_t out_size);
 void ct_gc_free(ct_gc *gc);
 
+/* ------------------------------------------------------------------ hosting from this device */
+
+/*
+ * Sharing one's own console or game computer with friends, as the desktop app's Host page: a
+ * co-play host on this device, with up to `max_guests` friends (1..15), letting each in by hand
+ * where `ask`. Callbacks used: http_post (the meeting point: friends elsewhere get in without a
+ * forwarded port), state ({"you":0,"mode","locked","players":[{"slot","name","host","canControl",
+ * "inControl","controller","battery","media","rtt","web"}],"pending":[{"id","name"}],"meet",
+ * "publicAddress"}), chat ({"seq","slot","name","text","own"}).
+ */
+typedef struct ct_host ct_host;
+ct_host *ct_host_new(const char *name, const uint8_t *avatar, size_t avatar_size, int max_guests, int ask,
+	const ct_callbacks *callbacks, char *error, size_t error_size);
+/* Starts sharing: into `invite` the link for friends (with `address`, this device's own, where one is
+ * given; else the meeting point alone finds it). */
+int ct_host_start(ct_host *host, const char *address, char *invite, size_t invite_size, char *error, size_t error_size);
+/* What is shared: one's own console's or game computer's picture and sound go to the guests too,
+ * and everybody's controllers, mixed (ct_host_set_mode), go to it. ct_console_set_pad() and
+ * ct_gc_set_pad() are then the host player's own controller. */
+void ct_host_share_console(ct_host *host, ct_console *console);
+void ct_host_share_gc(ct_host *host, ct_gc *gc);
+/* 0 Together, 1 One at a time, 2 Only me, 3 Each their own controller. */
+void ct_host_set_mode(ct_host *host, int mode);
+void ct_host_admit(ct_host *host, const char *pending_id, int allow);
+void ct_host_kick(ct_host *host, int slot);
+/* Closed: nobody new gets in. */
+void ct_host_lock(ct_host *host, int locked);
+int ct_host_chat(ct_host *host, const char *text);
+/* Stops sharing (the source goes on by itself) and frees it. */
+void ct_host_free(ct_host *host);
+
 /* The version of the co-play protocol and of this library ("1.0.1"). */
 const char *ct_version(void);
 

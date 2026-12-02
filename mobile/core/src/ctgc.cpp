@@ -6,6 +6,7 @@
 // PS5 (docs/game-computer.md).
 
 #include "ctmobile.h"
+#include "ctinternal.h"
 
 #include <coplay/gamecomputer.h>
 #include <coplay/protocol.h>
@@ -144,6 +145,10 @@ struct ct_gc
 	int channels = 2, rate = 48000;
 	std::vector<int16_t> pcm;
 	std::mutex mutex;
+	// Shared with friends from this device (cthost.cpp)
+	std::atomic<coplay::Host *> share{nullptr};
+	AudioHeader audio;
+	int fps = 60;
 
 	~ct_gc()
 	{
@@ -299,11 +304,15 @@ int ct_gc_connect(ct_gc *gc, char *error, size_t error_size)
 	if(err != OPUS_OK)
 		gc->opus = nullptr;
 	gc->pcm.assign(static_cast<size_t>(5760 * gc->channels), 0);
+	gc->audio = w.audio;
+	gc->fps = w.status.fps ? w.status.fps : 60;
 
 	GameComputerClientCallbacks cb;
 	cb.on_video = [gc](const AssembledFrame &f) {
 		if(gc->ended)
 			return;
+		if(coplay::Host *h = gc->share.load())
+			h->PushVideo(f.data.data(), f.data.size(), static_cast<int32_t>(f.frames_lost), f.recovered);
 		const FrameKind kind = ClassifyFrame(gc->codec, f.data.data(), f.data.size());
 		if(kind == FrameKind::Config)
 		{
@@ -314,6 +323,8 @@ int ct_gc_connect(ct_gc *gc, char *error, size_t error_size)
 			gc->cb.video_frame(gc->cb.user, f.data.data(), f.data.size(), kind == FrameKind::Key ? 1 : 0, f.frame_seq);
 	};
 	cb.on_audio = [gc](const uint8_t *d, size_t n) {
+		if(coplay::Host *h = gc->share.load())
+			h->PushAudio(d, n);
 		if(!gc->opus || !gc->cb.audio || gc->ended)
 			return;
 		const int frames = opus_decode(gc->opus, d, static_cast<opus_int32>(n), gc->pcm.data(), 5760, 0);
@@ -326,6 +337,8 @@ int ct_gc_connect(ct_gc *gc, char *error, size_t error_size)
 			gc->width = s.width;
 			gc->height = s.height;
 		}
+		if(coplay::Host *h = gc->share.load())
+			h->SetRumble(s.rumble_left[0], s.rumble_right[0]);
 		if(gc->cb.rumble && !gc->ended)
 			gc->cb.rumble(gc->cb.user, s.rumble_left[0], s.rumble_right[0]);
 		gc->Event("{\"event\":\"status\",\"width\":" + std::to_string(s.width) + ",\"height\":" + std::to_string(s.height)
@@ -376,6 +389,11 @@ void ct_gc_set_pad(ct_gc *gc, const ct_pad *p, int kind)
 	s.left_y = p->left_y;
 	s.right_x = p->right_x;
 	s.right_y = p->right_y;
+	if(coplay::Host *h = gc->share.load())
+	{
+		h->SetLocalInput(s); // mixed with the guests' (ctinternal::GcMixed)
+		return;
+	}
 	const uint8_t k = kind == CT_CONTROLLER_DUALSENSE ? kGcPadDualSense : kind == CT_CONTROLLER_DUALSHOCK4 ? kGcPadDualShock4 : kGcPadXbox360;
 	gc->client->SetPads({ s }, { k });
 }
@@ -447,3 +465,45 @@ void ct_gc_free(ct_gc *gc)
 }
 
 } // extern "C"
+
+// ------------------------------------------------------------------ shared from this device
+
+namespace ctinternal {
+
+void GcShare(ct_gc *gc, coplay::Host *host)
+{
+	if(!gc)
+		return;
+	gc->share = host;
+	if(host && gc->audio.valid)
+		host->SetAudioHeader(gc->audio);
+}
+
+void GcMixed(ct_gc *gc, const coplay::PadState &p)
+{
+	if(gc && gc->started)
+		gc->client->SetPads({ p });
+}
+
+void GcKeyframe(ct_gc *gc)
+{
+	if(gc && gc->started)
+		gc->client->RequestKeyframe();
+}
+
+coplay::StreamInfo GcStream(ct_gc *gc)
+{
+	coplay::StreamInfo info;
+	if(!gc)
+		return info;
+	std::lock_guard<std::mutex> lock(gc->mutex);
+	info.codec = gc->codec;
+	info.width = static_cast<uint16_t>(gc->width);
+	info.height = static_cast<uint16_t>(gc->height);
+	info.fps = static_cast<uint8_t>(gc->fps);
+	info.ps5 = false;
+	info.source = coplay::GameSource::Computer;
+	return info;
+}
+
+} // namespace ctinternal

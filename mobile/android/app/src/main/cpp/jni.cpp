@@ -638,6 +638,124 @@ JNIEXPORT void JNICALL FN(keyMouse)(JNIEnv *env, jobject, jlong h, jint buttons,
 		ct_session_key_mouse(s->session, buttons, mx, my, wy, wx, k.data(), k.size(), absolute ? 1 : 0, x, y);
 }
 
+// ---- hosting from this device
+
+/** A host, with its listener in Kotlin (HostListener: onState, onChat, httpPost). */
+struct HostJni
+{
+	ct_host *host = nullptr;
+	jobject listener = nullptr;
+	jmethodID on_state = nullptr, on_chat = nullptr, http_post = nullptr;
+};
+
+void HostCall(HostJni *h, jmethodID m, const char *json)
+{
+	JNIEnv *env = Env();
+	if(!env || !h->listener)
+		return;
+	jbyteArray a = Bytes(env, json);
+	env->CallVoidMethod(h->listener, m, a);
+	env->DeleteLocalRef(a);
+	if(env->ExceptionCheck())
+		env->ExceptionClear();
+}
+
+int HostHttpPost(void *user, void *answer, const char *url, const char *body, uint32_t timeout_ms)
+{
+	auto *h = static_cast<HostJni *>(user);
+	JNIEnv *env = Env();
+	if(!env || !h->listener)
+		return 0;
+	jstring u = env->NewStringUTF(url);
+	jstring b = env->NewStringUTF(body);
+	auto reply = static_cast<jbyteArray>(env->CallObjectMethod(h->listener, h->http_post, u, b, static_cast<jint>(timeout_ms)));
+	env->DeleteLocalRef(u);
+	env->DeleteLocalRef(b);
+	if(env->ExceptionCheck())
+	{
+		env->ExceptionClear();
+		return 0;
+	}
+	if(!reply)
+		return 0;
+	const jsize n = env->GetArrayLength(reply);
+	std::string text(static_cast<size_t>(n), '\0');
+	env->GetByteArrayRegion(reply, 0, n, reinterpret_cast<jbyte *>(&text[0]));
+	env->DeleteLocalRef(reply);
+	const size_t nl = text.find('\n');
+	const int status = std::atoi(text.substr(0, nl).c_str());
+	const std::string content = nl == std::string::npos ? std::string() : text.substr(nl + 1);
+	ct_http_answer(answer, status, content.data(), content.size());
+	return 1;
+}
+
+JNIEXPORT jlong JNICALL FN(hostNew)(JNIEnv *env, jobject, jstring name, jbyteArray avatar, jint max_guests, jboolean ask, jobject listener)
+{
+	auto *h = new HostJni;
+	h->listener = env->NewGlobalRef(listener);
+	jclass c = env->GetObjectClass(listener);
+	h->on_state = env->GetMethodID(c, "onState", "([B)V");
+	h->on_chat = env->GetMethodID(c, "onChat", "([B)V");
+	h->http_post = env->GetMethodID(c, "httpPost", "(Ljava/lang/String;Ljava/lang/String;I)[B");
+	ct_callbacks cb{};
+	cb.user = h;
+	cb.http_post = HostHttpPost;
+	cb.state = [](void *u, const char *json) { HostCall(static_cast<HostJni *>(u), static_cast<HostJni *>(u)->on_state, json); };
+	cb.chat = [](void *u, const char *json) { HostCall(static_cast<HostJni *>(u), static_cast<HostJni *>(u)->on_chat, json); };
+	const std::vector<uint8_t> a = Vec(env, avatar);
+	char why[256] = "";
+	h->host = ct_host_new(Str(env, name).c_str(), a.empty() ? nullptr : a.data(), a.size(), max_guests, ask ? 1 : 0, &cb, why, sizeof(why));
+	if(!h->host)
+	{
+		env->DeleteGlobalRef(h->listener);
+		delete h;
+		return 0;
+	}
+	return reinterpret_cast<jlong>(h);
+}
+
+/** The invite, or "!" and why. */
+JNIEXPORT jstring JNICALL FN(hostStart)(JNIEnv *env, jobject, jlong h, jstring address)
+{
+	char invite[2048] = "", why[256] = "";
+	if(!ct_host_start(reinterpret_cast<HostJni *>(h)->host, Str(env, address).c_str(), invite, sizeof(invite), why, sizeof(why)))
+		return env->NewStringUTF((std::string("!") + why).c_str());
+	return env->NewStringUTF(invite);
+}
+
+/** Shares what a session plays (one's own console or game computer). */
+JNIEXPORT void JNICALL FN(hostShare)(JNIEnv *, jobject, jlong h, jlong session)
+{
+	Session *s = From(session);
+	ct_host *host = reinterpret_cast<HostJni *>(h)->host;
+	if(s->console)
+		ct_host_share_console(host, s->console);
+	else if(s->gc)
+		ct_host_share_gc(host, s->gc);
+}
+
+JNIEXPORT void JNICALL FN(hostMode)(JNIEnv *, jobject, jlong h, jint mode) { ct_host_set_mode(reinterpret_cast<HostJni *>(h)->host, mode); }
+JNIEXPORT void JNICALL FN(hostAdmit)(JNIEnv *env, jobject, jlong h, jstring id, jboolean allow)
+{
+	ct_host_admit(reinterpret_cast<HostJni *>(h)->host, Str(env, id).c_str(), allow ? 1 : 0);
+}
+JNIEXPORT void JNICALL FN(hostKick)(JNIEnv *, jobject, jlong h, jint slot) { ct_host_kick(reinterpret_cast<HostJni *>(h)->host, slot); }
+JNIEXPORT void JNICALL FN(hostLock)(JNIEnv *, jobject, jlong h, jboolean locked) { ct_host_lock(reinterpret_cast<HostJni *>(h)->host, locked ? 1 : 0); }
+JNIEXPORT jint JNICALL FN(hostChat)(JNIEnv *env, jobject, jlong h, jstring text)
+{
+	return ct_host_chat(reinterpret_cast<HostJni *>(h)->host, Str(env, text).c_str());
+}
+
+JNIEXPORT void JNICALL FN(hostFree)(JNIEnv *env, jobject, jlong h)
+{
+	auto *host = reinterpret_cast<HostJni *>(h);
+	if(!host)
+		return;
+	ct_host_free(host->host); // no callback after this
+	env->DeleteGlobalRef(host->listener);
+	delete host;
+}
+
 /** Looking for consoles: the listener's onFound([B) gets each as JSON. */
 struct Finder
 {

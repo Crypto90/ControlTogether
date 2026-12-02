@@ -99,7 +99,7 @@ if(CTMOBILE_CONSOLE)
 endif()
 
 # The keyboard and the mouse as a controller: the desktop app's converter, plain C++
-add_library(ctmobile STATIC include/ctmobile.h src/ctmobile.cpp src/ctgc.cpp src/ctkeypad.cpp
+add_library(ctmobile STATIC include/ctmobile.h src/ctmobile.cpp src/ctgc.cpp src/ctkeypad.cpp src/cthost.cpp src/ctinternal.h
 	"${CTMOBILE_ROOT}/gui/src/keymousepad.cpp")
 target_include_directories(ctmobile PRIVATE "${CTMOBILE_ROOT}/gui/include")
 if(CTMOBILE_CONSOLE)

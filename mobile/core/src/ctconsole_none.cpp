@@ -3,6 +3,7 @@
 // A build without the console library (CTMOBILE_CONSOLE off): one's own console is not there.
 
 #include "ctmobile.h"
+#include "ctinternal.h"
 
 #include <cstring>
 
@@ -44,3 +45,10 @@ void ct_console_stats_json(ct_console *, char *out, size_t out_size) { Say("{}",
 void ct_console_free(ct_console *) {}
 
 } // extern "C"
+
+namespace ctinternal {
+void ConsoleShare(ct_console *, coplay::Host *) {}
+void ConsoleMixed(ct_console *, const coplay::PadState &) {}
+void ConsoleKeyframe(ct_console *) {}
+coplay::StreamInfo ConsoleStream(ct_console *) { return {}; }
+} // namespace ctinternal

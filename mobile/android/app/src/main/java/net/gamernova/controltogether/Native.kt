@@ -90,6 +90,21 @@ object Native {
     external fun keyMouse(handle: Long, buttons: Int, moveX: Int, moveY: Int, wheelY: Int, wheelX: Int, keys: ByteArray?,
         absolute: Boolean, x: Int, y: Int)
 
+    // ---- hosting from this device: one's own console or game computer shared with friends
+
+    external fun hostNew(name: String, avatar: ByteArray?, maxGuests: Int, ask: Boolean, listener: HostListener): Long
+    /** The invite for friends, or "!" and why. */
+    external fun hostStart(host: Long, address: String): String
+    /** Shares what a session (one's own console or game computer) plays. */
+    external fun hostShare(host: Long, session: Long)
+    /** 0 Together, 1 One at a time, 2 Only me, 3 Each their own controller. */
+    external fun hostMode(host: Long, mode: Int)
+    external fun hostAdmit(host: Long, id: String, allow: Boolean)
+    external fun hostKick(host: Long, slot: Int)
+    external fun hostLock(host: Long, locked: Boolean)
+    external fun hostChat(host: Long, text: String): Int
+    external fun hostFree(host: Long)
+
     /** Looking for consoles (and at `address` too): the listener's onFound gets each as JSON; 0 without a network. */
     external fun finderNew(address: String, listener: FinderListener): Long
     external fun finderFree(handle: Long)
@@ -191,4 +206,11 @@ interface SessionListener {
 /** Consoles found on the network (Native.finderNew). */
 interface FinderListener {
     fun onFound(json: ByteArray)
+}
+
+/** A host on this device (Native.hostNew): who is here, the chat, the meeting point's requests. */
+interface HostListener {
+    fun onState(json: ByteArray)
+    fun onChat(json: ByteArray)
+    fun httpPost(url: String, body: String, timeoutMs: Int): ByteArray?
 }

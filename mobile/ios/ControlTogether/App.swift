@@ -136,6 +136,22 @@ final class AppModel: ObservableObject {
         rawButtons = 0
     }
 
+    /// Sharing one's own console or game computer with friends from this device.
+    @Published var hostShare: HostShare?
+
+    func startSharing() {
+        guard let s = consoleSession, hostShare == nil else { return }
+        // Seven friends at most, as a room of the desktop's without a relay (eight with the host)
+        let h = HostShare(name: name.isEmpty ? "Player" : name, avatar: avatar, maxGuests: 7)
+        hostShare = h
+        h.start(s)
+    }
+
+    func stopSharing() {
+        hostShare?.close()
+        hostShare = nil
+    }
+
     // Your game computer
     let gcStore = GameComputerStore()
     @Published var myComputers: [MyGameComputer] = []
@@ -206,6 +222,7 @@ final class AppModel: ObservableObject {
     }
 
     func leaveConsole() {
+        stopSharing()
         letGoKeyMouse()
         pads.clearEffects()
         consoleSession?.close()

@@ -323,6 +323,9 @@ class ConsoleSession private constructor(
         if (handle != 0L && !closed && label == "Game computer") Native.keyMouse(handle, buttons, 0, 0, wheelY, 0, keys, true, x, y)
     }
 
+    /** Shares what it plays with a host on this device (HostShare). */
+    fun shareWith(host: Long) = synchronized(lock) { if (handle != 0L && !closed) Native.hostShare(host, handle) }
+
     /** The kind of controller in hand (a game computer plugs in the same). */
     fun setController(kind: Int) = synchronized(lock) { if (handle != 0L && !closed) Native.setController(handle, kind) }
 

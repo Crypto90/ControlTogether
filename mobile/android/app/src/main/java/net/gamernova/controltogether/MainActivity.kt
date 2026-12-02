@@ -63,6 +63,22 @@ class MainActivity : ComponentActivity() {
     private var finderJob: kotlinx.coroutines.Job? = null
     private var consoleSession by mutableStateOf<ConsoleSession?>(null)
     private var registering by mutableStateOf<FoundConsole?>(null)
+    /** Sharing one's own console or game computer with friends from this device. */
+    private var hostShare by mutableStateOf<HostShare?>(null)
+
+    private fun startSharing() {
+        val s = consoleSession ?: return
+        if (hostShare != null) return
+        // Seven friends at most, as a room of the desktop's without a relay (eight with the host)
+        val h = HostShare(this, name.ifBlank { defaultName() }, avatar, 7, false)
+        hostShare = h
+        h.start(s)
+    }
+
+    private fun stopSharing() {
+        hostShare?.close()
+        hostShare = null
+    }
     // Your game computer
     private val gcStore by lazy { GameComputerStore(this) }
     private var myComputers by mutableStateOf<List<MyGameComputer>>(emptyList())
@@ -140,6 +156,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun leaveConsole() {
+        stopSharing()
         letGoKeyMouse()
         clearLights()
         consoleSession?.close()
@@ -490,6 +507,7 @@ class MainActivity : ComponentActivity() {
                     net.gamernova.controltogether.ui.ConsolePlayScreen(
                         session = cs, tv = tv, padInUse = padInUse,
                         onTouchPad = { touchPad = it; sendPad() }, onLeave = { leaveConsole() },
+                        host = hostShare, onShare = { startSharing() }, onStopSharing = { stopSharing() },
                     )
                 } else if (s != null && secondOn && gameOnSecond) {
                     CompanionScreen(s, onSwap = { swapScreens() }, onLeave = { leave() })

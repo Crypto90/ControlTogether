@@ -380,6 +380,12 @@ final class ConsoleSession: ObservableObject {
     /// The kind of controller in hand (a game computer plugs in the same).
     func setController(_ k: Int32) { kind = k }
 
+    /// Shares what it plays with a host on this device (HostShare).
+    func shareWith(_ host: OpaquePointer) {
+        withHandle { ct_host_share_console(host, $0) }
+        withComputer { ct_host_share_gc(host, $0) }
+    }
+
     /// Its desktop from here (a game computer): the pointer at x, y (0...65535), buttons, the wheel's step, keys held.
     func desktop(buttons: Int, x: Int, y: Int, wheelY: Int, keys: [UInt8]) {
         withComputer { g in
@@ -660,6 +666,7 @@ struct ConsolePlayView: View {
     @State private var showStats = false
     @State private var pin = ""
     @State private var desktop = false
+    @State private var hostOpen = false
 
     var body: some View {
         ZStack {
@@ -726,6 +733,13 @@ struct ConsolePlayView: View {
                         }
                     }
                     Flow(spacing: 8) {
+                        Button(model.hostShare == nil ? "Share with friends" : "Friends here") {
+                            menu = false
+                            if model.hostShare == nil { model.startSharing() }
+                            hostOpen = true
+                        }.buttonStyle(CtButtonStyle())
+                    }
+                    Flow(spacing: 8) {
                         Button("Back to the game") { menu = false }.buttonStyle(CtButtonStyle(primary: false))
                         Button(session.isComputer ? "Sleep" : "Put it to rest") { menu = false; session.sleep() }.buttonStyle(CtButtonStyle(primary: false))
                         Button("Leave") { model.leaveConsole() }.buttonStyle(CtButtonStyle(primary: false))
@@ -735,6 +749,14 @@ struct ConsolePlayView: View {
                 .frame(maxWidth: 440)
                 .background(RoundedRectangle(cornerRadius: 22).fill(Ct.card))
                 .padding(20)
+            }
+        }
+        .overlay {
+            if hostOpen, let h = model.hostShare {
+                ZStack {
+                    Color.black.opacity(0.5).ignoresSafeArea()
+                    HostPanel(host: h, stop: { hostOpen = false; model.stopSharing() }, close: { hostOpen = false })
+                }
             }
         }
         .statusBarHidden(true)

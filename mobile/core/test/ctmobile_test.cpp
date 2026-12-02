@@ -594,6 +594,61 @@ int main()
 			char gstats[256];
 			ct_gc_stats_json(gc, gstats, sizeof(gstats));
 			CHECK(gstats[0] == '{');
+
+			// Hosting from this device: the game computer shared with a friend who joins with the
+			// invite, sees its picture, and plays on it
+			struct HostSeen
+			{
+				std::mutex mutex;
+				std::string state;
+			} hseen;
+			ct_callbacks hcb{};
+			hcb.user = &hseen;
+			hcb.state = [](void *u, const char *json) {
+				auto *h = static_cast<HostSeen *>(u);
+				std::lock_guard<std::mutex> lock(h->mutex);
+				h->state = json;
+			};
+			ct_host *hs = ct_host_new("Phone", nullptr, 0, 4, 0, &hcb, why, sizeof(why));
+			CHECK(hs != nullptr);
+			char inv[1024] = "";
+			CHECK(ct_host_start(hs, "127.0.0.1", inv, sizeof(inv), why, sizeof(why)) == 1);
+			ct_host_share_gc(hs, gc);
+			struct FriendSeen
+			{
+				std::atomic<int> configs{0}, frames{0};
+			} fseen;
+			ct_callbacks fcb{};
+			fcb.user = &fseen;
+			fcb.video_config = [](void *u, int, int, int, const uint8_t *, size_t) { static_cast<FriendSeen *>(u)->configs++; };
+			fcb.video_frame = [](void *u, const uint8_t *, size_t, int, uint32_t) { static_cast<FriendSeen *>(u)->frames++; };
+			ct_session *fr = ct_session_new(inv, "Friend", 77, CT_CONTROLLER_XBOX, &fcb, why, sizeof(why));
+			CHECK(fr != nullptr);
+			if(fr)
+			{
+				CHECK(ct_session_connect(fr, why, sizeof(why)) == 1);
+				ct_session_start(fr);
+				CHECK(WaitFor([&] {
+					std::lock_guard<std::mutex> lock(hseen.mutex);
+					return hseen.state.find("\"Friend\"") != std::string::npos;
+				}, 3000));
+				CHECK(WaitFor([&] {
+					server.PushVideo(params.data(), params.size());
+					server.PushVideo(idr.data(), idr.size());
+					return fseen.configs > 0 && fseen.frames > 0;
+				}, 5000));
+				ct_pad none{};
+				ct_gc_set_pad(gc, &none, CT_CONTROLLER_DUALSENSE); // the host's own lets go
+				const int before = gpads;
+				ct_pad fp{};
+				fp.buttons = CT_BUTTON_CROSS;
+				CHECK(WaitFor([&] {
+					ct_session_set_pad(fr, &fp);
+					return gpads > before;
+				}, 3000));
+				ct_session_free(fr);
+			}
+			ct_host_free(hs);
 			ct_gc_free(gc);
 		}
 		server.Stop();
