@@ -54,6 +54,8 @@ import kotlinx.coroutines.withContext
 import net.gamernova.controltogether.ConsoleSession
 import net.gamernova.controltogether.ConsoleStore
 import net.gamernova.controltogether.FoundConsole
+import net.gamernova.controltogether.FoundGameComputer
+import net.gamernova.controltogether.MyGameComputer
 import net.gamernova.controltogether.MyConsole
 import net.gamernova.controltogether.Native
 import net.gamernova.controltogether.PadState
@@ -127,11 +129,11 @@ fun ConsolesCard(
 }
 
 @Composable
-private fun ConsoleRow(name: String, line: String, ps5: Boolean, buttons: @Composable () -> Unit) {
+private fun ConsoleRow(name: String, line: String, ps5: Boolean, badge: String = "", buttons: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(Ct.raised), contentAlignment = Alignment.Center) {
-                Text(if (ps5) "PS5" else "PS4", style = MaterialTheme.typography.labelMedium, color = Ct.headingSoft)
+                Text(badge.ifEmpty { if (ps5) "PS5" else "PS4" }, style = MaterialTheme.typography.labelMedium, color = Ct.headingSoft)
             }
             Spacer(Modifier.size(12.dp))
             Column(Modifier.weight(1f)) {
@@ -289,20 +291,20 @@ fun ConsolePlayScreen(
         if (!tv && playing && !(touch && !padInUse))
             Box(Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { menu = !menu })
         if (playing && touch && !padInUse && !tv) {
-            TouchControls(playstation = true, onPad = onTouchPad)
+            TouchControls(playstation = session.playstation, onPad = onTouchPad)
             Box(Modifier.fillMaxSize().padding(top = 56.dp), contentAlignment = Alignment.TopCenter) {
                 CtButton("☰", primary = false, onClick = { menu = true }, padding = PaddingValues(horizontal = 14.dp, vertical = 6.dp))
             }
         }
         if (showStats) stats?.let { s ->
-            Text(String.format("%.0f fps · %d ms · %.1f Mbps", s.fps, s.rtt, s.kbps / 1000) + if (s.lost > 0) " · ${s.lost} lost" else "",
+            Text(String.format("%.0f fps · %d ms · %.1f Mbps", s.fps, s.rttMs, s.kbps / 1000) + if (s.lost > 0) " · ${s.lost} lost" else "",
                 color = Color.White, style = MaterialTheme.typography.labelMedium,
                 modifier = Modifier.padding(12.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 8.dp, vertical = 4.dp))
         }
         when (val s = state) {
             is ConsoleSession.State.Connecting -> Centre {
                 CircularProgressIndicator(color = Ct.focus)
-                Text("Connecting to ${session.console.name.ifBlank { "your console" }}…", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 14.dp))
+                Text("Connecting to ${session.name}…", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 14.dp))
                 CtButton("Cancel", primary = false, onClick = onLeave, modifier = Modifier.padding(top = 14.dp))
             }
             is ConsoleSession.State.Pin -> Centre {
@@ -328,8 +330,8 @@ fun ConsolePlayScreen(
         if (menu && playing) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)).clickable { menu = false }, contentAlignment = Alignment.Center) {
                 Column(Modifier.widthIn(max = 440.dp).padding(20.dp).clip(RoundedCornerShape(22.dp)).background(Ct.card).padding(20.dp)) {
-                    Text(session.console.name.ifBlank { "Your console" }, style = MaterialTheme.typography.headlineSmall)
-                    Text("Your own ${if (session.console.ps5) "PS5" else "PS4"}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 12.dp))
+                    Text(session.name, style = MaterialTheme.typography.headlineSmall)
+                    Text("Your own ${if (session.label == "Game computer") "game computer" else session.label}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 12.dp))
                     ButtonRow {
                         if (!tv) CtButton(if (touch) "Hide touch" else "Touch controls", primary = false, onClick = { touch = !touch })
                         CtButton(if (showStats) "Hide stats" else "Stats", primary = false, onClick = { showStats = !showStats })
@@ -337,7 +339,7 @@ fun ConsolePlayScreen(
                     Spacer(Modifier.size(10.dp))
                     ButtonRow {
                         CtButton("Back to the game", primary = false, onClick = { menu = false })
-                        CtButton("Put it to rest", primary = false, onClick = { menu = false; session.sleep() })
+                        CtButton(if (session.label == "Game computer") "Sleep" else "Put it to rest", primary = false, onClick = { menu = false; session.sleep() })
                         CtButton("Leave", primary = false, onClick = onLeave)
                     }
                 }
@@ -350,5 +352,96 @@ fun ConsolePlayScreen(
 private fun Centre(content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize().background(Ct.ground.copy(alpha = 0.92f)), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 480.dp).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) { content() }
+    }
+}
+
+/**
+ * Your game computer (a computer that runs controltogether-host), on the start page as on the
+ * desktop's Your consoles: paired ones, found ones, pairing with the PIN it shows.
+ */
+@Composable
+fun GameComputersCard(
+    mine: List<MyGameComputer>,
+    found: Map<String, FoundGameComputer>,
+    onPlay: (MyGameComputer) -> Unit,
+    onPair: (FoundGameComputer) -> Unit,
+    onForget: (MyGameComputer) -> Unit,
+) {
+    if (mine.isEmpty() && found.isEmpty()) return
+    CtCard(Modifier.padding(top = 14.dp)) {
+        Text("Your game computer", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "A computer that runs ControlTogether's host service: its screen and games here, your controller there.",
+            style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
+        )
+        mine.forEach { g ->
+            val seen = found[g.id]
+            ConsoleRow(g.name.ifBlank { "Game computer" },
+                when {
+                    seen == null -> "Not seen on this network · ${g.address}"
+                    seen.busy -> "Someone plays on it"
+                    seen.game.isNotBlank() -> "On · ${seen.game}"
+                    else -> "On"
+                }, ps5 = false, badge = "PC") {
+                CtButton("Play", onClick = { onPlay(g) }, padding = PaddingValues(horizontal = 16.dp, vertical = 8.dp))
+                CtButton("Forget", primary = false, onClick = { onForget(g) }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
+            }
+        }
+        found.values.filter { f -> mine.none { it.id == f.id } }.forEach { f ->
+            ConsoleRow(f.name.ifBlank { "Game computer" }, "Found on this network · not paired here yet", ps5 = false, badge = "PC") {
+                CtButton("Pair", onClick = { onPair(f) }, padding = PaddingValues(horizontal = 16.dp, vertical = 8.dp))
+            }
+        }
+    }
+}
+
+/** Pairing with a game computer: it shows a PIN on its screen, typed here. */
+@Composable
+fun PairScreen(computer: FoundGameComputer, appId: String, appName: String, onDone: (MyGameComputer) -> Unit, onClose: () -> Unit) {
+    BackHandler { onClose() }
+    val scope = rememberCoroutineScope()
+    var pin by remember { mutableStateOf("") }
+    var asked by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        val shown = withContext(Dispatchers.IO) { Native.gcAskPin(computer.address, appId, appName) }
+        asked = true
+        if (!shown) error = "It shows no PIN. On the computer: controltogether-host pair, or the notification of its service."
+    }
+    Column(
+        Modifier.fillMaxSize().background(Ct.ground).systemBarsPadding().padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("Pair with ${computer.name.ifBlank { "the game computer" }}", style = MaterialTheme.typography.headlineSmall)
+        Text(if (asked) "Type the PIN it shows on its screen." else "Asking it to show a PIN…", style = MaterialTheme.typography.bodyMedium)
+        OutlinedTextField(
+            value = pin, onValueChange = { pin = it.filter(Char::isDigit).take(8) }, singleLine = true,
+            label = { Text("The PIN (8 digits)") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            colors = fieldColors(), textStyle = TextStyle(fontFamily = Jakarta, fontSize = 18.sp, color = Ct.text),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (error.isNotEmpty()) Text(error, color = Ct.bad, style = MaterialTheme.typography.bodyMedium)
+        ButtonRow {
+            CtButton(if (busy) "Pairing…" else "Pair", enabled = !busy && pin.length == 8, onClick = {
+                busy = true
+                error = ""
+                scope.launch {
+                    val answer = withContext(Dispatchers.IO) { Native.gcPair(computer.address, appId, appName, computer.id, pin) }
+                    busy = false
+                    if (answer.startsWith("!")) error = answer.substring(1)
+                    else {
+                        val o = JSONObject(answer)
+                        onDone(MyGameComputer(o.optString("hostId").ifBlank { computer.id }, computer.address,
+                            o.optString("name").ifBlank { computer.name }, o.optString("kind"), answer))
+                    }
+                }
+            })
+            CtButton("Ask again", primary = false, onClick = {
+                scope.launch { withContext(Dispatchers.IO) { Native.gcAskPin(computer.address, appId, appName) } }
+            })
+            CtButton("Cancel", primary = false, onClick = onClose)
+        }
     }
 }

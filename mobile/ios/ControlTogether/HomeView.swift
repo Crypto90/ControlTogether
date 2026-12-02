@@ -21,6 +21,7 @@ struct HomeView: View {
             VStack(spacing: 14) {
                 header
                 joinCard
+                ConsolesSection()
                 nameCard
                 if !model.recent.isEmpty { recentSection }
                 roomsSection

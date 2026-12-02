@@ -86,6 +86,69 @@ class ConsoleStore(context: Context) {
         set(v) = prefs.edit().putInt("console_fps", v).apply()
 }
 
+/** A game computer this app is paired with: what ct_gc_pair gave, kept. */
+data class MyGameComputer(val id: String, val address: String, val name: String, val kind: String, val pairing: String)
+
+/** A game computer the network shows (ct_gc_find). */
+data class FoundGameComputer(val id: String, val address: String, val name: String, val kind: String, val system: String,
+    val game: String, val busy: Boolean, val openApp: Boolean)
+
+/** Paired game computers and this app's id with them, kept. */
+class GameComputerStore(context: Context) {
+    private val prefs = context.getSharedPreferences("controltogether", Context.MODE_PRIVATE)
+
+    fun list(): List<MyGameComputer> = runCatching {
+        val a = JSONArray(prefs.getString("game_computers", "[]"))
+        (0 until a.length()).map { a.getJSONObject(it) }.map {
+            MyGameComputer(it.optString("id"), it.optString("address"), it.optString("name"), it.optString("kind"), it.optString("pairing"))
+        }
+    }.getOrDefault(emptyList())
+
+    private fun save(list: List<MyGameComputer>) {
+        val a = JSONArray()
+        list.forEach { a.put(JSONObject().put("id", it.id).put("address", it.address).put("name", it.name).put("kind", it.kind).put("pairing", it.pairing)) }
+        prefs.edit().putString("game_computers", a.toString()).apply()
+    }
+
+    fun keep(g: MyGameComputer): List<MyGameComputer> = (listOf(g) + list().filter { it.id != g.id }).also { save(it) }
+    fun forget(g: MyGameComputer): List<MyGameComputer> = list().filter { it != g }.also { save(it) }
+    fun moved(id: String, address: String) {
+        val l = list()
+        if (l.any { it.id == id && it.address != address }) save(l.map { if (it.id == id) it.copy(address = address) else it })
+    }
+
+    /** This app's id with game computers, made once. */
+    val appId: String
+        get() = prefs.getString("gc_app_id", null) ?: Native.gcNewAppId().also { prefs.edit().putString("gc_app_id", it).apply() }
+}
+
+/** Looking for game computers every few seconds while it lives (and at an address). */
+class GameComputerFinder(private val address: String = "") {
+    private val _found = MutableStateFlow<Map<String, FoundGameComputer>>(emptyMap())
+    val found: StateFlow<Map<String, FoundGameComputer>> = _found
+    @Volatile private var running = true
+
+    init {
+        thread(name = "ct-gc-find") {
+            while (running) {
+                val text = Native.gcFind(address, 800)
+                val a = runCatching { JSONArray(text) }.getOrNull()
+                if (a != null) {
+                    val map = (0 until a.length()).map { a.getJSONObject(it) }.filter { !it.optBoolean("openApp") }.associate {
+                        val addr = it.optString("address").let { h -> if (it.optInt("port") != 9413) "$h:${it.optInt("port")}" else h }
+                        it.optString("id") to FoundGameComputer(it.optString("id"), addr, it.optString("name"), it.optString("kind"),
+                            it.optString("system"), it.optString("game"), it.optBoolean("busy"), false)
+                    }
+                    _found.value = map
+                }
+                repeat(30) { if (running) Thread.sleep(100) }
+            }
+        }
+    }
+
+    fun close() { running = false }
+}
+
 /** Looking for consoles on the network while it lives. */
 class ConsoleFinder(address: String = "") : FinderListener {
     private val _found = MutableStateFlow<Map<String, FoundConsole>>(emptyMap())
@@ -158,17 +221,48 @@ object Psn {
 }
 
 /**
- * Playing on one's own console: the same picture and sound path as a friend's session
- * (Native's Session with ct_console inside), with its own few states.
+ * Playing on what is one's own, a PS5 or PS4 (ct_console) or a game computer (ct_gc): the same
+ * picture and sound path as a friend's session (Native's Session with either inside), with its
+ * own few states.
  */
-class ConsoleSession(
-    val console: MyConsole,
-    private val height: Int,
-    private val fps: Int,
+class ConsoleSession private constructor(
+    /** Its name, and what it is ("PS5", "PS4", "Game computer"). */
+    val name: String,
+    val label: String,
+    /** PlayStation buttons on the touch controls (a console), else Xbox ones (a computer's games). */
+    val playstation: Boolean,
+    private val create: (SessionListener, Array<String?>) -> Long,
+    /** Starts it: null, or why it did not. Blocking. */
+    private val start: (Long) -> String?,
+    private val toSleep: (Long) -> Unit,
     private val onRumble: (Int, Int) -> Unit,
-    /** The console's DualSense effects and the like, as its JSON events (LED, triggers). */
-    private val onEffect: (JSONObject) -> Unit = {},
+    /** The DualSense effects and the like, as JSON events (LED, triggers). */
+    private val onEffect: (JSONObject) -> Unit,
 ) : SessionListener {
+    companion object {
+        fun console(c: MyConsole, height: Int, fps: Int, onRumble: (Int, Int) -> Unit, onEffect: (JSONObject) -> Unit = {}) =
+            ConsoleSession(
+                c.name.ifBlank { if (c.ps5) "PS5" else "PS4" }, if (c.ps5) "PS5" else "PS4", true,
+                create = { l, e ->
+                    // H.265 where the console has it (a PS5): the same picture in less data
+                    Native.consoleCreate(c.host, c.ps5, c.registration, height, fps, if (c.ps5) 1 else 0, l, e)
+                },
+                start = { h -> if (Native.consoleStart(h)) null else "The session could not start." },
+                toSleep = { h -> Native.consoleSleep(h) },
+                onRumble = onRumble, onEffect = onEffect,
+            )
+
+        fun gameComputer(g: MyGameComputer, appId: String, appName: String, height: Int, fps: Int,
+            onRumble: (Int, Int) -> Unit, onEffect: (JSONObject) -> Unit = {}) =
+            ConsoleSession(
+                g.name.ifBlank { "Game computer" }, "Game computer", false,
+                create = { l, e -> Native.gcCreate(g.address, appId, appName, g.pairing, height, fps, l, e) },
+                start = { h -> Native.gcConnect(h) },
+                toSleep = { h -> Native.gcPower(h, 1) },
+                onRumble = onRumble, onEffect = onEffect,
+            )
+    }
+
     sealed class State {
         data object Connecting : State()
         data object Playing : State()
@@ -188,11 +282,9 @@ class ConsoleSession(
     @Volatile var volume = 1f
 
     fun begin() {
-        thread(name = "ct-console") {
+        thread(name = "ct-own") {
             val error = arrayOfNulls<String>(1)
-            // H.265 where the console has it (a PS5): the same picture in less data
-            val codec = if (console.ps5) 1 else 0
-            val h = Native.consoleCreate(console.host, console.ps5, console.registration, height, fps, codec, this, error)
+            val h = create(this, error)
             if (h == 0L) {
                 _state.value = State.Ended(error[0] ?: "The session could not start.", true)
                 return@thread
@@ -204,8 +296,13 @@ class ConsoleSession(
                 }
                 handle = h
                 Native.setSurface(h, surface)
-                if (!Native.consoleStart(h)) {
-                    _state.value = State.Ended("The session could not start.", true)
+            }
+            // A game computer's start waits for its picture: not under the lock
+            val why = start(h)
+            synchronized(lock) {
+                if (closed) return@thread
+                if (why != null) {
+                    _state.value = State.Ended(why, true)
                     return@thread
                 }
             }
@@ -220,6 +317,9 @@ class ConsoleSession(
             }
         }
     }
+
+    /** The kind of controller in hand (a game computer plugs in the same). */
+    fun setController(kind: Int) = synchronized(lock) { if (handle != 0L && !closed) Native.setController(handle, kind) }
 
     fun setSurface(s: Surface?) = synchronized(lock) {
         surface = s
@@ -244,8 +344,8 @@ class ConsoleSession(
         }
     }
 
-    /** Puts the console to rest; the session ends with it. */
-    fun sleep() = synchronized(lock) { if (handle != 0L && !closed) Native.consoleSleep(handle) }
+    /** Puts it to rest (a console) or to sleep (a game computer); the session ends with it. */
+    fun sleep() = synchronized(lock) { if (handle != 0L && !closed) toSleep(handle) }
 
     fun close() {
         val h: Long
@@ -255,6 +355,7 @@ class ConsoleSession(
             h = handle
             handle = 0L
         }
+        if (h != 0L && label == "Game computer") Native.gcCancel(h) // a connect still waiting gives up
         thread(name = "ct-console-end") {
             if (h != 0L) Native.free(h)
             out.release()
@@ -269,6 +370,7 @@ class ConsoleSession(
             "connected" -> _state.value = State.Playing
             "pin" -> _state.value = State.Pin(o.optBoolean("incorrect"))
             "quit" -> _state.value = State.Ended(o.optString("reason"), o.optBoolean("error"))
+            "waiting", "status", "reconnecting", "power" -> {}
             else -> onEffect(o)
         }
     }
@@ -282,7 +384,7 @@ class ConsoleSession(
 
     override fun onEnded(reason: Int) {
         if (_state.value !is State.Ended)
-            _state.value = State.Ended(if (reason == Native.END_REMOVED) "Someone else plays on it with Remote Play." else "The console is gone.", true)
+            _state.value = State.Ended(if (reason == Native.END_REMOVED) "Someone else took it over." else "$name is gone.", true)
     }
 
     override fun onWaiting() {}

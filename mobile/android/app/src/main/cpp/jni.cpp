@@ -239,6 +239,9 @@ struct Session
 	ct_session *session = nullptr;
 	/** One's own console instead of a friend's session (ct_console_*): the same picture and sound. */
 	ct_console *console = nullptr;
+	/** Or one's own game computer (ct_gc_*), and the kind of controller in hand for it. */
+	ct_gc *gc = nullptr;
+	int gc_kind = 0;
 	Video video;
 	std::atomic<bool> closing{false};
 
@@ -247,7 +250,9 @@ struct Session
 
 void RequestKey(Session *s)
 {
-	if(s->console)
+	if(s->gc)
+		ct_gc_request_keyframe(s->gc);
+	else if(s->console)
 		ct_console_request_keyframe(s->console);
 	else if(s->session)
 		ct_session_request_keyframe(s->session);
@@ -391,6 +396,87 @@ Session *From(jlong h) { return reinterpret_cast<Session *>(h); }
 /** A session's listener and callbacks, a friend's session's or one's own console's. */
 Session *NewSession(JNIEnv *env, jobject listener)
 {
+	auto *s = new Session;
+	s->listener = env->NewGlobalRef(listener);
+	jclass c = env->GetObjectClass(listener);
+	s->on_waiting = env->GetMethodID(c, "onWaiting", "()V");
+	s->on_state = env->GetMethodID(c, "onState", "([B)V");
+	s->on_chat = env->GetMethodID(c, "onChat", "([B)V");
+	s->on_audio = env->GetMethodID(c, "onAudio", "(I[SIII)V");
+	s->on_rumble = env->GetMethodID(c, "onRumble", "(II)V");
+	s->on_ended = env->GetMethodID(c, "onEnded", "(I)V");
+	s->http_post = env->GetMethodID(c, "httpPost", "(Ljava/lang/String;Ljava/lang/String;I)[B");
+	s->on_blob = env->GetMethodID(c, "onBlob", "(Ljava/lang/String;[B)V");
+	s->on_marks = env->GetMethodID(c, "onMarks", "([B)V");
+	s->on_cam = env->GetMethodID(c, "onCam", "(I[B)V");
+	s->on_music = env->GetMethodID(c, "onMusic", "([B)V");
+	s->on_inputs = env->GetMethodID(c, "onInputs", "([B)V");
+	s->on_console = env->GetMethodID(c, "onConsole", "([B)V");
+	s->pcm = static_cast<jshortArray>(env->NewGlobalRef(env->NewShortArray(5760 * 2)));
+	return s;
+}
+
+ct_callbacks CallbacksOf(Session *s)
+{
+	ct_callbacks cb{};
+	cb.user = s;
+	cb.http_post = HttpPost;
+	cb.waiting = OnWaiting;
+	cb.state = OnState;
+	cb.video_config = OnVideoConfig;
+	cb.video_frame = OnVideoFrame;
+	cb.audio = OnAudio;
+	cb.chat = OnChat;
+	cb.rumble = OnRumble;
+	cb.ended = OnEnded;
+	cb.blob = OnBlob;
+	cb.marks = OnMarks;
+	cb.cam = OnCam;
+	cb.music = OnMusic;
+	cb.inputs = OnInputs;
+	cb.console = OnConsole;
+	return cb;
+}
+
+void DropSession(JNIEnv *env, Session *s)
+{
+	env->DeleteGlobalRef(s->pcm);
+	env->DeleteGlobalRef(s->listener);
+	delete s;
+}
+
+} // namespace
+
+extern "C" {
+
+JNIEXPORT jint JNI_OnLoad(JavaVM *v, void *)
+{
+	vm = v;
+	pthread_key_create(&detach_key, [](void *) { vm->DetachCurrentThread(); });
+	return JNI_VERSION_1_6;
+}
+
+#define FN(name) Java_net_gamernova_controltogether_Native_##name
+
+JNIEXPORT jstring JNICALL FN(version)(JNIEnv *env, jobject)
+{
+	return env->NewStringUTF(ct_version());
+}
+
+/** "host name\nconsole" when the text is an invite, else null. */
+JNIEXPORT jbyteArray JNICALL FN(readInvite)(JNIEnv *env, jobject, jstring text)
+{
+	char name[128] = "", console[32] = "";
+	if(!ct_invite_read(Str(env, text).c_str(), name, sizeof(name), console, sizeof(console)))
+		return nullptr;
+	const std::string out = std::string(name) + "\n" + console;
+	return Bytes(env, out.c_str());
+}
+
+/** A session, or 0 with the reason in error[0]. */
+JNIEXPORT jlong JNICALL FN(create)(JNIEnv *env, jobject, jstring invite, jstring name, jlong player_id, jint controller,
+	jobject listener, jobjectArray error)
+{
 	Session *s = NewSession(env, listener);
 	ct_callbacks cb = CallbacksOf(s);
 	char why[256] = "";
@@ -444,6 +530,69 @@ JNIEXPORT jboolean JNICALL FN(consoleWake)(JNIEnv *env, jobject, jstring host, j
 {
 	return ct_console_wake(Str(env, host).c_str(), ps5 ? 1 : 0, Str(env, key).c_str()) ? JNI_TRUE : JNI_FALSE;
 }
+
+// ---- one's own game computer
+
+JNIEXPORT jstring JNICALL FN(gcFind)(JNIEnv *env, jobject, jstring addresses, jint timeout_ms)
+{
+	std::vector<char> out(16384);
+	ct_gc_find(Str(env, addresses).c_str(), static_cast<uint32_t>(timeout_ms), out.data(), out.size());
+	return env->NewStringUTF(out.data());
+}
+
+JNIEXPORT jstring JNICALL FN(gcNewAppId)(JNIEnv *env, jobject)
+{
+	char id[64] = "";
+	ct_gc_new_app_id(id, sizeof(id));
+	return env->NewStringUTF(id);
+}
+
+JNIEXPORT jboolean JNICALL FN(gcAskPin)(JNIEnv *env, jobject, jstring address, jstring app_id, jstring app_name)
+{
+	return ct_gc_ask_pin(Str(env, address).c_str(), Str(env, app_id).c_str(), Str(env, app_name).c_str()) ? JNI_TRUE : JNI_FALSE;
+}
+
+/** Pairing: {"key",...} as JSON, or "!" and why. Blocking. */
+JNIEXPORT jstring JNICALL FN(gcPair)(JNIEnv *env, jobject, jstring address, jstring app_id, jstring app_name, jstring host_id, jstring pin)
+{
+	char out[1024] = "", why[256] = "";
+	if(!ct_gc_pair(Str(env, address).c_str(), Str(env, app_id).c_str(), Str(env, app_name).c_str(), Str(env, host_id).c_str(),
+			Str(env, pin).c_str(), out, sizeof(out), why, sizeof(why)))
+		return env->NewStringUTF((std::string("!") + why).c_str());
+	return env->NewStringUTF(out);
+}
+
+/** A session with one's own game computer, or 0 with the reason in error[0]. */
+JNIEXPORT jlong JNICALL FN(gcCreate)(JNIEnv *env, jobject, jstring address, jstring app_id, jstring app_name, jstring pairing,
+	jint height, jint fps, jobject listener, jobjectArray error)
+{
+	Session *s = NewSession(env, listener);
+	ct_callbacks cb = CallbacksOf(s);
+	char why[256] = "";
+	s->gc = ct_gc_new(Str(env, address).c_str(), Str(env, app_id).c_str(), Str(env, app_name).c_str(), Str(env, pairing).c_str(),
+		height, fps, &cb, why, sizeof(why));
+	if(!s->gc)
+	{
+		if(error && env->GetArrayLength(error) > 0)
+			env->SetObjectArrayElement(error, 0, env->NewStringUTF(why));
+		DropSession(env, s);
+		return 0;
+	}
+	return reinterpret_cast<jlong>(s);
+}
+
+/** Until the picture starts: null, or why it did not. Blocking. */
+JNIEXPORT jstring JNICALL FN(gcConnect)(JNIEnv *env, jobject, jlong h)
+{
+	char why[256] = "";
+	if(ct_gc_connect(From(h)->gc, why, sizeof(why)))
+		return nullptr;
+	return env->NewStringUTF(why[0] ? why : "The game computer did not let us in.");
+}
+
+JNIEXPORT void JNICALL FN(gcCancel)(JNIEnv *, jobject, jlong h) { ct_gc_cancel(From(h)->gc); }
+JNIEXPORT jboolean JNICALL FN(gcPower)(JNIEnv *, jobject, jlong h, jint action) { return ct_gc_power(From(h)->gc, action) ? JNI_TRUE : JNI_FALSE; }
+JNIEXPORT void JNICALL FN(gcSwitchMode)(JNIEnv *, jobject, jlong h, jint mode) { ct_gc_switch_mode(From(h)->gc, mode); }
 
 /** Looking for consoles: the listener's onFound([B) gets each as JSON. */
 struct Finder
@@ -628,13 +777,22 @@ JNIEXPORT void JNICALL FN(setPad)(JNIEnv *, jobject, jlong h, jint buttons, jint
 	pad.right_x = axis(rx);
 	pad.right_y = axis(ry);
 	Session *s = From(h);
-	if(s->console)
+	if(s->gc)
+		ct_gc_set_pad(s->gc, &pad, s->gc_kind);
+	else if(s->console)
 		ct_console_set_pad(s->console, &pad);
 	else
 		ct_session_set_pad(s->session, &pad);
 }
 
-JNIEXPORT void JNICALL FN(setController)(JNIEnv *, jobject, jlong h, jint kind) { ct_session_set_controller(From(h)->session, kind); }
+JNIEXPORT void JNICALL FN(setController)(JNIEnv *, jobject, jlong h, jint kind)
+{
+	Session *s = From(h);
+	if(s->session)
+		ct_session_set_controller(s->session, kind);
+	else
+		s->gc_kind = kind; // a game computer plugs in the same kind; a console has its own
+}
 JNIEXPORT void JNICALL FN(setBattery)(JNIEnv *, jobject, jlong h, jint battery) { ct_session_set_battery(From(h)->session, battery); }
 JNIEXPORT void JNICALL FN(wake)(JNIEnv *, jobject, jlong h) { ct_session_wake(From(h)->session); }
 JNIEXPORT void JNICALL FN(setPicture)(JNIEnv *, jobject, jlong h, jint choice) { ct_session_set_picture(From(h)->session, choice); }
@@ -697,7 +855,9 @@ JNIEXPORT jbyteArray JNICALL FN(stats)(JNIEnv *env, jobject, jlong h)
 {
 	char buf[512];
 	Session *s = From(h);
-	if(s->console)
+	if(s->gc)
+		ct_gc_stats_json(s->gc, buf, sizeof(buf));
+	else if(s->console)
 		ct_console_stats_json(s->console, buf, sizeof(buf));
 	else
 		ct_session_stats_json(s->session, buf, sizeof(buf));
@@ -709,12 +869,15 @@ JNIEXPORT void JNICALL FN(free)(JNIEnv *env, jobject, jlong h)
 	Session *s = From(h);
 	s->closing = true;
 	// Joins the library's threads: no callback after this
-	if(s->console)
+	if(s->gc)
+		ct_gc_free(s->gc);
+	else if(s->console)
 		ct_console_free(s->console);
 	else
 		ct_session_free(s->session);
 	s->session = nullptr;
 	s->console = nullptr;
+	s->gc = nullptr;
 	s->video.SetWindow(nullptr);
 	DropSession(env, s);
 }

@@ -46,6 +46,25 @@ object Native {
     /** Registering with the console's PIN and the PSN account id: its registration as JSON, or "!" and why. Blocking. */
     external fun consoleRegister(host: String, ps5: Boolean, target: Int, accountId: String, pin: String): String
     external fun consoleWake(host: String, ps5: Boolean, key: String): Boolean
+    // ---- one's own game computer (controltogether-host)
+
+    /** Game computers on the network and at the addresses (comma-separated): a JSON array. Blocking. */
+    external fun gcFind(addresses: String, timeoutMs: Int): String
+    external fun gcNewAppId(): String
+    /** Asks it to show a PIN: true when it shows one. Blocking. */
+    external fun gcAskPin(address: String, appId: String, appName: String): Boolean
+    /** Pairing with the PIN it shows: {"key",...} as JSON, or "!" and why. Blocking. */
+    external fun gcPair(address: String, appId: String, appName: String, hostId: String, pin: String): String
+    external fun gcCreate(address: String, appId: String, appName: String, pairing: String, height: Int, fps: Int,
+        listener: SessionListener, error: Array<String?>): Long
+    /** Until its picture starts: null, or why not. Blocking. */
+    external fun gcConnect(handle: Long): String?
+    external fun gcCancel(handle: Long)
+    /** 1 sleep, 2 restart, 3 shut down. */
+    external fun gcPower(handle: Long, action: Int): Boolean
+    /** 1 Game Mode, 2 Desktop Mode. */
+    external fun gcSwitchMode(handle: Long, mode: Int)
+
     /** Looking for consoles (and at `address` too): the listener's onFound gets each as JSON; 0 without a network. */
     external fun finderNew(address: String, listener: FinderListener): Long
     external fun finderFree(handle: Long)

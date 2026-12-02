@@ -98,7 +98,7 @@ if(CTMOBILE_CONSOLE)
 	add_subdirectory("${CTMOBILE_ROOT}/lib" "${CMAKE_CURRENT_BINARY_DIR}/chiaki" EXCLUDE_FROM_ALL)
 endif()
 
-add_library(ctmobile STATIC include/ctmobile.h src/ctmobile.cpp)
+add_library(ctmobile STATIC include/ctmobile.h src/ctmobile.cpp src/ctgc.cpp)
 if(CTMOBILE_CONSOLE)
 	target_sources(ctmobile PRIVATE src/ctconsole.cpp)
 	target_link_libraries(ctmobile PRIVATE chiaki-lib)

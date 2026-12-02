@@ -63,10 +63,51 @@ class MainActivity : ComponentActivity() {
     private var finderJob: kotlinx.coroutines.Job? = null
     private var consoleSession by mutableStateOf<ConsoleSession?>(null)
     private var registering by mutableStateOf<FoundConsole?>(null)
+    // Your game computer
+    private val gcStore by lazy { GameComputerStore(this) }
+    private var myComputers by mutableStateOf<List<MyGameComputer>>(emptyList())
+    private var foundComputers by mutableStateOf<Map<String, FoundGameComputer>>(emptyMap())
+    private var gcFinder: GameComputerFinder? = null
+    private var gcFinderJob: kotlinx.coroutines.Job? = null
+    private var pairing by mutableStateOf<FoundGameComputer?>(null)
+
+    private fun startGcFinder(address: String = "") {
+        stopGcFinder()
+        val f = GameComputerFinder(address)
+        gcFinder = f
+        gcFinderJob = lifecycleScope.launch {
+            f.found.collect { map ->
+                foundComputers = map
+                map.values.forEach { gcStore.moved(it.id, it.address) }
+            }
+        }
+    }
+
+    private fun stopGcFinder() {
+        gcFinderJob?.cancel()
+        gcFinderJob = null
+        gcFinder?.close()
+        gcFinder = null
+    }
+
+    private fun playComputer(g: MyGameComputer) {
+        stopFinder()
+        stopGcFinder()
+        pads.reset()
+        touchPad = PadState()
+        sentKind = -1
+        val s = ConsoleSession.gameComputer(g, gcStore.appId, "ControlTogether on ${defaultName()}", consoleStore.height, consoleStore.fps,
+            onRumble = { l, r -> rumble(l, r) })
+        s.volume = keep.gameVolume / 100f
+        consoleSession = s
+        s.begin()
+        enterGame(true)
+    }
 
     /** Looking for consoles while the start page shows (and at an address typed there). */
     private fun startFinder(address: String = "") {
         stopFinder()
+        startGcFinder(address)
         val f = ConsoleFinder(address)
         if (!f.works) return
         finder = f
@@ -80,6 +121,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun stopFinder() {
+        stopGcFinder()
         finderJob?.cancel()
         finderJob = null
         finder?.close()
@@ -90,7 +132,7 @@ class MainActivity : ComponentActivity() {
         stopFinder()
         pads.reset()
         touchPad = PadState()
-        val s = ConsoleSession(c, consoleStore.height, consoleStore.fps, onRumble = { l, r -> rumble(l, r) })
+        val s = ConsoleSession.console(c, consoleStore.height, consoleStore.fps, onRumble = { l, r -> rumble(l, r) })
         s.volume = keep.gameVolume / 100f
         consoleSession = s
         s.begin()
@@ -367,6 +409,11 @@ class MainActivity : ComponentActivity() {
                                 onForget = { myConsoles = consoleStore.forget(it) },
                                 onAddress = { startFinder(it) },
                             )
+                            net.gamernova.controltogether.ui.GameComputersCard(
+                                mine = myComputers, found = foundComputers,
+                                onPlay = { playComputer(it) }, onPair = { pairing = it },
+                                onForget = { myComputers = gcStore.forget(it) },
+                            )
                         },
                     )
                 } else {
@@ -402,6 +449,11 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 looks?.let { l -> net.gamernova.controltogether.ui.LooksScreen(l, onClose = { closeLooks() }) }
+                pairing?.let { p ->
+                    net.gamernova.controltogether.ui.PairScreen(p, gcStore.appId, "ControlTogether on ${defaultName()}",
+                        onDone = { g -> myComputers = gcStore.keep(g); pairing = null },
+                        onClose = { pairing = null })
+                }
                 registering?.let { r ->
                     net.gamernova.controltogether.ui.RegisterScreen(r, consoleStore,
                         onDone = { c -> myConsoles = consoleStore.keep(c); registering = null },
@@ -491,6 +543,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         myConsoles = consoleStore.list()
+        myComputers = gcStore.list()
         if (session == null && consoleSession == null && finder == null) startFinder()
     }
 
@@ -577,7 +630,15 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun sendPad() {
-        consoleSession?.let { it.setPad(pads.state or touchPad); return }
+        consoleSession?.let {
+            val kind = shownKind()
+            if (kind != sentKind) {
+                sentKind = kind
+                it.setController(kind)
+            }
+            it.setPad(pads.state or touchPad)
+            return
+        }
         val s = session ?: return
         val kind = shownKind()
         if (kind != sentKind) {

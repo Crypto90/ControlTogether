@@ -1,0 +1,430 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+//
+// A game computer of one's own for the phone, tablet and TV apps (ctmobile.h, "a game computer"):
+// coplay's GameComputerClient behind the same C calls and callbacks as one's own console, so that
+// the apps find, pair, see, hear and play a computer that runs controltogether-host as they do a
+// PS5 (docs/game-computer.md).
+
+#include "ctmobile.h"
+
+#include <coplay/gamecomputer.h>
+#include <coplay/protocol.h>
+#include <coplay/socket.h>
+#include <coplay/video.h>
+
+#include <opus.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cstdio>
+#include <cstring>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+using namespace coplay;
+
+namespace {
+
+void Put(const std::string &text, char *out, size_t size)
+{
+	if(!out || !size)
+		return;
+	const size_t n = std::min(text.size(), size - 1);
+	std::memcpy(out, text.data(), n);
+	out[n] = '\0';
+}
+
+std::string Q(const std::string &s)
+{
+	std::string out = "\"";
+	for(unsigned char c : s)
+	{
+		if(c == '"' || c == '\\')
+		{
+			out += '\\';
+			out += static_cast<char>(c);
+		}
+		else if(c < 0x20)
+		{
+			char b[8];
+			std::snprintf(b, sizeof(b), "\\u%04x", c);
+			out += b;
+		}
+		else
+			out += static_cast<char>(c);
+	}
+	return out + "\"";
+}
+
+std::string HexOf(const uint8_t *d, size_t n)
+{
+	static const char *digits = "0123456789abcdef";
+	std::string s;
+	for(size_t i = 0; i < n; i++)
+	{
+		s += digits[d[i] >> 4];
+		s += digits[d[i] & 15];
+	}
+	return s;
+}
+
+bool HexTo(const std::string &s, uint8_t *out, size_t n)
+{
+	if(s.size() != n * 2)
+		return false;
+	for(size_t i = 0; i < n; i++)
+	{
+		unsigned v = 0;
+		if(std::sscanf(s.c_str() + i * 2, "%2x", &v) != 1)
+			return false;
+		out[i] = static_cast<uint8_t>(v);
+	}
+	return true;
+}
+
+std::string Field(const std::string &json, const std::string &key)
+{
+	const std::string k = "\"" + key + "\"";
+	size_t at = json.find(k);
+	if(at == std::string::npos)
+		return "";
+	at = json.find(':', at + k.size());
+	at = at == std::string::npos ? at : json.find('"', at);
+	if(at == std::string::npos)
+		return "";
+	const size_t end = json.find('"', at + 1);
+	return end == std::string::npos ? "" : json.substr(at + 1, end - at - 1);
+}
+
+/** An address as typed: "host" or "host:port" (the game computer's port when none is given). */
+bool AddressOf(const std::string &text, Address &out)
+{
+	std::string host = text;
+	uint16_t port = kGameComputerPort;
+	const size_t colon = text.rfind(':');
+	if(colon != std::string::npos && text.find(':') == colon)
+	{
+		host = text.substr(0, colon);
+		port = static_cast<uint16_t>(std::atoi(text.c_str() + colon + 1));
+	}
+	if(ParseAddress(host, port, out))
+		return true;
+	std::vector<Address> resolved;
+	if(!Resolve(host, port, resolved, nullptr) || resolved.empty())
+		return false;
+	out = resolved.front();
+	return true;
+}
+
+std::string InfoJson(const GameComputerInfo &i)
+{
+	std::string j = "{\"id\":\"" + GameComputerIdToString(i.id) + "\"";
+	j += ",\"name\":" + Q(i.name) + ",\"kind\":" + Q(i.kind) + ",\"system\":" + Q(i.system);
+	j += ",\"address\":" + Q(i.address) + ",\"port\":" + std::to_string(i.port);
+	j += ",\"game\":" + Q(i.game) + ",\"busy\":" + std::string(i.busy ? "true" : "false");
+	j += ",\"busyWith\":" + Q(i.busy_with) + ",\"version\":" + Q(i.version);
+	j += ",\"openApp\":" + std::string(i.open_app ? "true" : "false") + "}";
+	return j;
+}
+
+} // namespace
+
+struct ct_gc
+{
+	GameComputerClientConfig config;
+	std::unique_ptr<GameComputerClient> client;
+	ct_callbacks cb{};
+	std::atomic<bool> ended{false};
+	bool started = false;
+	VideoCodec codec = VideoCodec::H264;
+	int width = 0, height = 0;
+	OpusDecoder *opus = nullptr;
+	int channels = 2, rate = 48000;
+	std::vector<int16_t> pcm;
+	std::mutex mutex;
+
+	~ct_gc()
+	{
+		if(opus)
+			opus_decoder_destroy(opus);
+	}
+
+	void Event(const std::string &json)
+	{
+		if(cb.console && !ended)
+			cb.console(cb.user, json.c_str());
+	}
+};
+
+extern "C" {
+
+int ct_gc_find(const char *addresses, uint32_t timeout_ms, char *out, size_t out_size)
+{
+	std::vector<Address> to;
+	Address broadcast;
+	if(ParseAddress("255.255.255.255", kGameComputerPort, broadcast))
+		to.push_back(broadcast);
+	const std::string list = addresses ? addresses : "";
+	size_t at = 0;
+	while(at < list.size())
+	{
+		size_t end = list.find(',', at);
+		if(end == std::string::npos)
+			end = list.size();
+		const std::string one = list.substr(at, end - at);
+		Address a;
+		if(!one.empty() && AddressOf(one, a))
+			to.push_back(a);
+		at = end + 1;
+	}
+	const std::vector<GameComputerInfo> found = FindGameComputers(to, timeout_ms ? timeout_ms : 800);
+	std::string j = "[";
+	for(size_t i = 0; i < found.size(); i++)
+		j += (i ? "," : "") + InfoJson(found[i]);
+	j += "]";
+	Put(j, out, out_size);
+	return static_cast<int>(found.size());
+}
+
+void ct_gc_new_app_id(char *out, size_t out_size)
+{
+	Put(GameComputerIdToString(RandomGameComputerId()), out, out_size);
+}
+
+int ct_gc_ask_pin(const char *address, const char *app_id, const char *app_name)
+{
+	Address to;
+	GameComputerId id{};
+	if(!address || !AddressOf(address, to) || !app_id || !GameComputerIdFromString(app_id, id))
+		return 0;
+	const GcPinAsk ask = AskGameComputerForPin(to, id, app_name ? app_name : "ControlTogether", 3000);
+	return ask.answered && ask.shown ? 1 : 0;
+}
+
+int ct_gc_pair(const char *address, const char *app_id, const char *app_name, const char *host_id, const char *pin,
+	char *out, size_t out_size, char *error, size_t error_size)
+{
+	Address to;
+	GameComputerId id{}, host{};
+	if(!address || !AddressOf(address, to) || !app_id || !GameComputerIdFromString(app_id, id))
+	{
+		Put("That is no address of a game computer.", error, error_size);
+		return 0;
+	}
+	if(host_id && *host_id)
+		GameComputerIdFromString(host_id, host);
+	if(!pin || !ValidGameComputerPin(pin))
+	{
+		Put("Type the PIN the game computer shows.", error, error_size);
+		return 0;
+	}
+	const GcPairOutcome o = PairWithGameComputer(to, id, app_name ? app_name : "ControlTogether", host, pin, 10000);
+	switch(o.result)
+	{
+		case GcPairResult::Paired:
+		{
+			std::string j = "{\"key\":\"" + HexOf(o.key.data(), o.key.size()) + "\"";
+			j += ",\"hostId\":\"" + GameComputerIdToString(o.host_id) + "\"";
+			j += ",\"name\":" + Q(o.name) + ",\"kind\":" + Q(o.kind) + "}";
+			Put(j, out, out_size);
+			return 1;
+		}
+		case GcPairResult::WrongPin: Put("That is not the PIN it shows. Try again.", error, error_size); break;
+		case GcPairResult::NoPin: Put("It shows no PIN now: ask for one first.", error, error_size); break;
+		case GcPairResult::NoTriesLeft: Put("Too many wrong PINs: ask for a new one.", error, error_size); break;
+		case GcPairResult::NoAnswer: Put("The game computer did not answer.", error, error_size); break;
+		default: Put("Pairing did not work.", error, error_size); break;
+	}
+	return 0;
+}
+
+ct_gc *ct_gc_new(const char *address, const char *app_id, const char *app_name, const char *pairing, int height, int fps,
+	const ct_callbacks *callbacks, char *error, size_t error_size)
+{
+	auto gc = std::make_unique<ct_gc>();
+	if(!address || !AddressOf(address, gc->config.address) || !app_id || !GameComputerIdFromString(app_id, gc->config.app_id))
+	{
+		Put("That is no address of a game computer.", error, error_size);
+		return nullptr;
+	}
+	if(!pairing || !HexTo(Field(pairing, "key"), gc->config.pair_key.data(), gc->config.pair_key.size()))
+	{
+		Put("This game computer is not paired here yet.", error, error_size);
+		return nullptr;
+	}
+	if(callbacks)
+		gc->cb = *callbacks;
+	GcHello &hello = gc->config.hello;
+	hello.app_name = app_name && *app_name ? app_name : "ControlTogether";
+	hello.app_version = ct_version();
+	hello.height = static_cast<uint16_t>(std::clamp(height, 360, 2160));
+	hello.fps = static_cast<uint8_t>(std::clamp(fps, 15, 120));
+	hello.pads = 1;
+	// What a phone does with one: come back after a drop, repair, its own bit rate, statistics; what
+	// each player holds and what the game sets on it; sleep and restart; Steam's games; H.265
+	hello.features = kGcFeatureResume | kGcFeatureParity | kGcFeatureRate | kGcFeatureStats | kGcFeaturePadPlayStation
+		| kGcFeaturePadFeedback | kGcFeaturePower | kGcFeatureLaunch | kGcFeatureHevc;
+	const uint32_t max = height >= 1080 ? 30000 : height >= 720 ? 15000 : 8000;
+	gc->config.rate.adaptive = true;
+	gc->config.rate.max_kbps = max;
+	gc->config.rate.start_kbps = max / 2;
+	gc->config.rate.min_kbps = 2000;
+	hello.kbps = max / 2;
+	return gc.release();
+}
+
+int ct_gc_connect(ct_gc *gc, char *error, size_t error_size)
+{
+	if(!gc || gc->started)
+		return 0;
+	gc->client = std::make_unique<GameComputerClient>(gc->config);
+	std::string why;
+	if(!gc->client->Connect(&why, nullptr, [gc](uint8_t waiting) {
+			gc->Event("{\"event\":\"waiting\",\"for\":" + std::to_string(waiting) + "}");
+		}))
+	{
+		Put(why.empty() ? "The game computer did not let us in." : why, error, error_size);
+		return 0;
+	}
+	const GcWelcome &w = gc->client->Welcome();
+	gc->codec = w.codec;
+	gc->width = w.status.width;
+	gc->height = w.status.height;
+	gc->channels = w.audio.channels ? w.audio.channels : 2;
+	gc->rate = w.audio.rate ? static_cast<int>(w.audio.rate) : 48000;
+	int err = 0;
+	gc->opus = opus_decoder_create(gc->rate, gc->channels, &err);
+	if(err != OPUS_OK)
+		gc->opus = nullptr;
+	gc->pcm.assign(static_cast<size_t>(5760 * gc->channels), 0);
+
+	GameComputerClientCallbacks cb;
+	cb.on_video = [gc](const AssembledFrame &f) {
+		if(gc->ended)
+			return;
+		const FrameKind kind = ClassifyFrame(gc->codec, f.data.data(), f.data.size());
+		if(kind == FrameKind::Config)
+		{
+			if(gc->cb.video_config)
+				gc->cb.video_config(gc->cb.user, static_cast<int>(gc->codec), gc->width, gc->height, f.data.data(), f.data.size());
+		}
+		else if(gc->cb.video_frame)
+			gc->cb.video_frame(gc->cb.user, f.data.data(), f.data.size(), kind == FrameKind::Key ? 1 : 0, f.frame_seq);
+	};
+	cb.on_audio = [gc](const uint8_t *d, size_t n) {
+		if(!gc->opus || !gc->cb.audio || gc->ended)
+			return;
+		const int frames = opus_decode(gc->opus, d, static_cast<opus_int32>(n), gc->pcm.data(), 5760, 0);
+		if(frames > 0)
+			gc->cb.audio(gc->cb.user, CT_STREAM_GAME, gc->pcm.data(), static_cast<size_t>(frames), gc->channels, gc->rate);
+	};
+	cb.on_status = [gc](const GcStatus &s) {
+		{
+			std::lock_guard<std::mutex> lock(gc->mutex);
+			gc->width = s.width;
+			gc->height = s.height;
+		}
+		if(gc->cb.rumble && !gc->ended)
+			gc->cb.rumble(gc->cb.user, s.rumble_left[0], s.rumble_right[0]);
+		gc->Event("{\"event\":\"status\",\"width\":" + std::to_string(s.width) + ",\"height\":" + std::to_string(s.height)
+			+ ",\"fps\":" + std::to_string(s.fps) + ",\"title\":" + Q(s.title) + ",\"game\":" + Q(s.game)
+			+ ",\"mode\":" + std::to_string(s.mode) + "}");
+	};
+	// The DualSense's light bar and adaptive triggers, as one's own console says them
+	cb.on_pad_feedback = [gc](uint8_t pad, const GcPadFeedback &f) {
+		if(pad != 0)
+			return;
+		gc->Event("{\"event\":\"led\",\"rgb\":[" + std::to_string(f.light_bar[0]) + "," + std::to_string(f.light_bar[1]) + ","
+			+ std::to_string(f.light_bar[2]) + "]}");
+		std::string j = "{\"event\":\"triggers\",\"typeLeft\":" + std::to_string(f.trigger_left_mode)
+			+ ",\"typeRight\":" + std::to_string(f.trigger_right_mode) + ",\"left\":[";
+		for(size_t i = 0; i < 10; i++)
+			j += (i ? "," : "") + std::to_string(f.trigger_left[i]);
+		j += "],\"right\":[";
+		for(size_t i = 0; i < 10; i++)
+			j += (i ? "," : "") + std::to_string(f.trigger_right[i]);
+		gc->Event(j + "]}");
+	};
+	cb.on_power = [gc](uint8_t action, bool doing, const std::string &text) {
+		gc->Event("{\"event\":\"power\",\"action\":" + std::to_string(action) + ",\"doing\":" + (doing ? "true" : "false")
+			+ ",\"text\":" + Q(text) + "}");
+	};
+	cb.on_reconnecting = [gc](bool on) { gc->Event(std::string("{\"event\":\"reconnecting\",\"on\":") + (on ? "true" : "false") + "}"); };
+	cb.on_end = [gc](GcEnd, GcByeReason bye, const std::string &text) {
+		gc->Event("{\"event\":\"quit\",\"reason\":" + Q(text.empty() ? "The game computer ended the session." : text)
+			+ ",\"error\":" + (bye == GcByeReason::Quit || bye == GcByeReason::Power ? "false" : "true") + "}");
+		if(!gc->ended.exchange(true) && gc->cb.ended)
+			gc->cb.ended(gc->cb.user, bye == GcByeReason::TakenOver ? CT_END_REMOVED : CT_END_HOST_ENDED);
+	};
+	gc->client->Start(cb);
+	gc->started = true;
+	gc->Event("{\"event\":\"connected\"}");
+	return 1;
+}
+
+void ct_gc_set_pad(ct_gc *gc, const ct_pad *p, int kind)
+{
+	if(!gc || !p || !gc->started)
+		return;
+	PadState s;
+	s.buttons = p->buttons;
+	s.l2 = p->l2;
+	s.r2 = p->r2;
+	s.left_x = p->left_x;
+	s.left_y = p->left_y;
+	s.right_x = p->right_x;
+	s.right_y = p->right_y;
+	const uint8_t k = kind == CT_CONTROLLER_DUALSENSE ? kGcPadDualSense : kind == CT_CONTROLLER_DUALSHOCK4 ? kGcPadDualShock4 : kGcPadXbox360;
+	gc->client->SetPads({ s }, { k });
+}
+
+void ct_gc_request_keyframe(ct_gc *gc)
+{
+	if(gc && gc->started)
+		gc->client->RequestKeyframe();
+}
+
+int ct_gc_power(ct_gc *gc, int action)
+{
+	return gc && gc->started && gc->client->Power(static_cast<uint8_t>(action)) ? 1 : 0;
+}
+
+void ct_gc_switch_mode(ct_gc *gc, int mode)
+{
+	if(gc && gc->started)
+		gc->client->SwitchMode(static_cast<uint8_t>(mode));
+}
+
+void ct_gc_stats_json(ct_gc *gc, char *out, size_t out_size)
+{
+	if(!gc || !gc->started)
+	{
+		Put("{}", out, out_size);
+		return;
+	}
+	const GcLinkStats s = gc->client->LinkStats();
+	char text[200];
+	std::snprintf(text, sizeof(text), "{\"rtt\":%u,\"fps\":%u,\"kbps\":%u,\"lost\":%llu,\"recovered\":%llu}", s.rtt_ms, s.fps,
+		s.received_kbps, static_cast<unsigned long long>(s.frames_dropped), static_cast<unsigned long long>(s.parity_recovered));
+	Put(text, out, out_size);
+}
+
+void ct_gc_cancel(ct_gc *gc)
+{
+	if(gc && gc->client && !gc->started)
+		gc->client->CancelConnect();
+}
+
+void ct_gc_free(ct_gc *gc)
+{
+	if(!gc)
+		return;
+	gc->ended = true;
+	if(gc->client)
+		gc->client->Stop();
+	delete gc;
+}
+
+} // extern "C"

@@ -6,6 +6,7 @@
 
 #include "ctmobile.h"
 
+#include <coplay/gamecomputer.h>
 #include <coplay/host.h>
 #include <coplay/invite.h>
 #include <coplay/roomcode.h>
@@ -19,6 +20,7 @@
 #include <functional>
 #include <mutex>
 #include <string>
+#include <map>
 #include <thread>
 #include <vector>
 
@@ -458,6 +460,143 @@ int main()
 	host.Stop();
 	CHECK(WaitFor([&] { return seen.ended >= 0; }, 8000));
 	ct_session_free(s);
+
+	// A game computer of one's own: found at its address, paired with the PIN it shows, played
+	{
+		std::mutex gm;
+		std::string gpin;
+		std::map<GameComputerId, GcPairedApp> apps;
+		std::atomic<int> gpads{0};
+		GameComputerServer *srv = nullptr;
+		GameComputerServerConfig gcfg;
+		gcfg.port = 0;
+		gcfg.info.id = RandomGameComputerId();
+		gcfg.info.name = "steammachine";
+		gcfg.info.kind = "steammachine";
+		gcfg.info.system = "linux";
+		gcfg.find_app = [&](const GameComputerId &id, GcPairedApp &out) {
+			std::lock_guard<std::mutex> lock(gm);
+			auto it = apps.find(id);
+			if(it == apps.end())
+				return false;
+			out = it->second;
+			return true;
+		};
+		gcfg.open_pin = [&](const std::string &, bool &shown, uint32_t &left) {
+			std::lock_guard<std::mutex> lock(gm);
+			gpin = RandomGameComputerPin();
+			shown = true;
+			left = 300;
+		};
+		gcfg.take_pin_try = [&](std::string &out, bool &) {
+			std::lock_guard<std::mutex> lock(gm);
+			if(gpin.empty())
+				return false;
+			out = gpin;
+			return true;
+		};
+		gcfg.on_paired = [&](const GcPairedApp &app) {
+			std::lock_guard<std::mutex> lock(gm);
+			apps[app.id] = app;
+			gpin.clear();
+		};
+		gcfg.on_session_request = [&](const GcPairedApp &, const GcHello &) {
+			std::thread([&] {
+				GcStatus st;
+				st.width = 1280;
+				st.height = 720;
+				st.fps = 60;
+				st.title = "Whole screen";
+				st.game = "Celeste";
+				st.pads = 4;
+				AudioHeader a;
+				a.valid = true;
+				a.channels = 2;
+				a.bits = 16;
+				a.rate = 48000;
+				a.frame_size = 480;
+				srv->AcceptSession(st, a, VideoCodec::H264);
+			}).detach();
+		};
+		gcfg.on_pads = [&](const std::vector<PadState> &p) {
+			if(!p.empty() && (p[0].buttons & CT_BUTTON_CROSS))
+				gpads++;
+		};
+		GameComputerServer server(gcfg);
+		srv = &server;
+		std::string gerr;
+		CHECK(server.Start(&gerr));
+		const std::string where = "127.0.0.1:" + std::to_string(server.Port());
+		char list[2048] = "";
+		CHECK(ct_gc_find(where.c_str(), 600, list, sizeof(list)) >= 1);
+		CHECK(std::string(list).find("\"steammachine\"") != std::string::npos);
+		// Its id, as finding it told: pairing proves it is that one
+		std::string host_id;
+		{
+			const std::string l = list;
+			const size_t at = l.find("\"id\":\"");
+			if(at != std::string::npos)
+				host_id = l.substr(at + 6, 32);
+		}
+		CHECK(host_id == GameComputerIdToString(gcfg.info.id));
+		char app_id[64] = "";
+		ct_gc_new_app_id(app_id, sizeof(app_id));
+		CHECK(std::strlen(app_id) == 32);
+		CHECK(ct_gc_ask_pin(where.c_str(), app_id, "Phone") == 1);
+		std::string shown;
+		{
+			std::lock_guard<std::mutex> lock(gm);
+			shown = gpin;
+		}
+		char pairing[512] = "", why[256] = "";
+		CHECK(ct_gc_pair(where.c_str(), app_id, "Phone", host_id.c_str(), "00000000", pairing, sizeof(pairing), why, sizeof(why)) == 0);
+		{
+			std::lock_guard<std::mutex> lock(gm);
+			gpin = shown; // a wrong try took no PIN away here, but be sure it is up
+		}
+		CHECK(ct_gc_pair(where.c_str(), app_id, "Phone", host_id.c_str(), shown.c_str(), pairing, sizeof(pairing), why, sizeof(why)) == 1);
+		CHECK(std::string(pairing).find("\"key\":\"") != std::string::npos);
+
+		struct GcSeen
+		{
+			std::atomic<int> configs{0}, frames{0}, connected{0};
+		} gseen;
+		ct_callbacks gcb{};
+		gcb.user = &gseen;
+		gcb.video_config = [](void *u, int, int, int, const uint8_t *, size_t) { static_cast<GcSeen *>(u)->configs++; };
+		gcb.video_frame = [](void *u, const uint8_t *, size_t, int, uint32_t) { static_cast<GcSeen *>(u)->frames++; };
+		gcb.console = [](void *u, const char *json) {
+			if(std::strstr(json, "\"connected\""))
+				static_cast<GcSeen *>(u)->connected++;
+		};
+		ct_gc *gc = ct_gc_new(where.c_str(), app_id, "Phone", pairing, 720, 60, &gcb, why, sizeof(why));
+		CHECK(gc != nullptr);
+		if(gc)
+		{
+			CHECK(ct_gc_connect(gc, why, sizeof(why)) == 1);
+			CHECK(gseen.connected == 1);
+			std::vector<uint8_t> sps = Nal(0x67, 20, 1), pps = Nal(0x68, 6, 2);
+			std::vector<uint8_t> params = sps;
+			params.insert(params.end(), pps.begin(), pps.end());
+			const std::vector<uint8_t> idr = Nal(0x65, 900, 3);
+			CHECK(WaitFor([&] {
+				server.PushVideo(params.data(), params.size());
+				server.PushVideo(idr.data(), idr.size());
+				return gseen.configs > 0 && gseen.frames > 0;
+			}, 4000));
+			ct_pad gp{};
+			gp.buttons = CT_BUTTON_CROSS;
+			CHECK(WaitFor([&] {
+				ct_gc_set_pad(gc, &gp, CT_CONTROLLER_DUALSENSE);
+				return gpads > 0;
+			}, 3000));
+			char gstats[256];
+			ct_gc_stats_json(gc, gstats, sizeof(gstats));
+			CHECK(gstats[0] == '{');
+			ct_gc_free(gc);
+		}
+		server.Stop();
+	}
 
 	// One's own console: looking finds nobody here, registering and playing where no console is
 	// fail by themselves and say why

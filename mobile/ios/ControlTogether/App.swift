@@ -50,6 +50,64 @@ final class AppModel: ObservableObject {
         }
     }
     let settings = AppSettings()
+    // Your PS5 or PS4: the consoles registered here, the ones the network shows, a session with one
+    let consoleStore = ConsoleStore()
+    @Published var myConsoles: [MyConsole] = []
+    @Published var finder: ConsoleFinder?
+    @Published var consoleSession: ConsoleSession?
+    @Published var registering: FoundConsole?
+    private var finderWatch: AnyCancellable?
+
+    /// Looking for consoles (and at an address typed); iOS asks first whether the app may.
+    func startFinder(address: String) {
+        stopFinder()
+        let f = ConsoleFinder(address: address)
+        guard f.works else { return }
+        finder = f
+        finderWatch = f.$found.sink { [weak self] map in
+            guard let self else { return }
+            for c in map.values where !c.consoleId.isEmpty { self.consoleStore.moved(id: c.consoleId, host: c.host) }
+            let list = self.consoleStore.list
+            if list != self.myConsoles { self.myConsoles = list }
+        }
+    }
+
+    func stopFinder() {
+        finderWatch = nil
+        finder?.close()
+        finder = nil
+    }
+
+    func playConsole(_ c: MyConsole) {
+        stopFinder()
+        touch = PadState()
+        let s = ConsoleSession(console: c, height: consoleStore.height, fps: consoleStore.fps)
+        s.volume = Float(settings.gameVolume) / 100
+        s.onRumble = { [weak self] l, r in self?.rumble(l, r) }
+        consoleSession = s
+        s.begin()
+        UIApplication.shared.isIdleTimerDisabled = true
+    }
+
+    func leaveConsole() {
+        consoleSession?.close()
+        consoleSession = nil
+        UIApplication.shared.isIdleTimerDisabled = false
+    }
+
+    func wakeConsole(_ c: MyConsole) {
+        notice = "Waking \(c.name.isEmpty ? "the console" : c.name)…"
+        DispatchQueue.global().async { _ = ct_console_wake(c.host, c.ps5 ? 1 : 0, c.key) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.notice = nil }
+    }
+
+    func forgetConsole(_ c: MyConsole) { myConsoles = consoleStore.forget(c) }
+
+    func keepConsole(_ c: MyConsole) {
+        myConsoles = consoleStore.keep(c)
+        registering = nil
+    }
+
     /// Controller skins (web/looks.html), over the start, the settings or the session.
     @Published var looks: LooksWeb?
     /// The display on the game picture (web/hud.html), while in a session.
@@ -142,6 +200,7 @@ final class AppModel: ObservableObject {
         picture = UserDefaults.standard.integer(forKey: "picture")
         avatar = try? Data(contentsOf: Self.avatarURL)
         recent = Recent.load()
+        myConsoles = consoleStore.list
         pads.onChange = { [weak self] state in
             guard let self else { return }
             self.sendPad()
@@ -208,6 +267,7 @@ final class AppModel: ObservableObject {
     }
 
     func join(_ invite: String) {
+        stopFinder()
         session?.close()
         lastInvite = invite
         link = ""
@@ -295,6 +355,10 @@ final class AppModel: ObservableObject {
     }
 
     private func sendPad() {
+        if let c = consoleSession {
+            if !settingsOpen && looks == nil { c.setPad(pads.state.merged(touch)) }
+            return
+        }
         guard let s = session, !settingsOpen, looks == nil else { return }
         let kind = shownKind()
         if kind != sentKind {
@@ -310,10 +374,15 @@ struct RootView: View {
 
     var body: some View {
         ZStack {
-            if let session = model.session {
+            if let console = model.consoleSession {
+                ConsolePlayView(session: console, pads: model.pads)
+            } else if let session = model.session {
                 PlayView(session: session, pads: model.pads)
             } else {
                 HomeView()
+            }
+            if let r = model.registering {
+                RegisterView(console: r)
             }
             if let hud = model.hud {
                 HudLayer(web: hud)

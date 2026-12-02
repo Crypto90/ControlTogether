@@ -348,6 +348,45 @@ void ct_console_stats_json(ct_console *console, char *out, size_t out_size);
 /* Ends the session (if it still runs) and frees it. */
 void ct_console_free(ct_console *console);
 
+/* ------------------------------------------------------------------ a game computer of one's own */
+
+/*
+ * Game computers (a computer that runs controltogether-host, docs/game-computer.md) on the network
+ * and at `addresses` (comma-separated "host" or "host:port", may be empty), asked for `timeout_ms`:
+ * into `out` a JSON array [{"id","name","kind","system","address","port","game","busy","busyWith",
+ * "version","openApp"}]; how many. Blocking.
+ */
+int ct_gc_find(const char *addresses, uint32_t timeout_ms, char *out, size_t out_size);
+/* A new id for this app with game computers (32 hex digits): made once and kept. */
+void ct_gc_new_app_id(char *out, size_t out_size);
+/* Asks a game computer to show a PIN for pairing: 1 when it shows one. Blocking. */
+int ct_gc_ask_pin(const char *address, const char *app_id, const char *app_name);
+/* Pairs with the PIN it shows: 1 and {"key","hostId","name","kind"} (keep it); 0 and why. Blocking. */
+int ct_gc_pair(const char *address, const char *app_id, const char *app_name, const char *host_id, const char *pin,
+	char *out, size_t out_size, char *error, size_t error_size);
+
+/*
+ * Playing on a paired game computer: `pairing` what ct_gc_pair() gave. ct_gc_connect() blocks
+ * until its picture starts (the console callback hears {"event":"waiting"} meanwhile). The
+ * callbacks used: video_config, video_frame, audio, rumble, console ("connected", "status"
+ * {"width","height","fps","title","game","mode"}, "led", "triggers", "power", "reconnecting",
+ * "quit"), ended.
+ */
+typedef struct ct_gc ct_gc;
+ct_gc *ct_gc_new(const char *address, const char *app_id, const char *app_name, const char *pairing, int height, int fps,
+	const ct_callbacks *callbacks, char *error, size_t error_size);
+int ct_gc_connect(ct_gc *gc, char *error, size_t error_size);
+void ct_gc_cancel(ct_gc *gc);
+/* The controller in hand, and its kind (a CT_CONTROLLER_*): a game computer plugs in the same where it can. */
+void ct_gc_set_pad(ct_gc *gc, const ct_pad *pad, int kind);
+void ct_gc_request_keyframe(ct_gc *gc);
+/* 1 sleep, 2 restart, 3 shut down: the console callback hears "power". */
+int ct_gc_power(ct_gc *gc, int action);
+/* 1 Game Mode, 2 Desktop Mode (SteamOS). */
+void ct_gc_switch_mode(ct_gc *gc, int mode);
+void ct_gc_stats_json(ct_gc *gc, char *out, size_t out_size);
+void ct_gc_free(ct_gc *gc);
+
 /* The version of the co-play protocol and of this library ("1.0.1"). */
 const char *ct_version(void);
 
