@@ -219,6 +219,7 @@ fun HostPanel(host: HostShare, onStop: () -> Unit, onClose: () -> Unit, onTalk: 
     val talking by host.talking.collectAsState()
     val muted by host.muted.collectAsState()
     var text by remember { mutableStateOf("") }
+    var touchHelp by remember { mutableStateOf(false) }
     Column(
         Modifier.widthIn(max = 560.dp).padding(16.dp).clip(RoundedCornerShape(22.dp)).background(Ct.card)
             .heightIn(max = 680.dp).verticalScroll(rememberScrollState()).padding(20.dp),
@@ -267,7 +268,8 @@ fun HostPanel(host: HostShare, onStop: () -> Unit, onClose: () -> Unit, onTalk: 
 
         SectionTitle("How everybody plays", Modifier.padding(top = 14.dp))
         if (host.device)
-            Text("Your friends watch: on a phone, nobody can press in another app.", style = MaterialTheme.typography.bodySmall)
+            Text("Your friends watch: a phone takes no controller from outside. A friend you let tap can touch your screen from theirs.",
+                style = MaterialTheme.typography.bodySmall)
         else ButtonRow(spacing = 6.dp) {
             listOf(0 to "together" to "Together", 1 to "turns" to "One at a time", 2 to "host" to "Only me").forEach { (mm, label) ->
                 CtButton(label, primary = room.mode == mm.second, onClick = { host.mode(mm.first) },
@@ -290,7 +292,29 @@ fun HostPanel(host: HostShare, onStop: () -> Unit, onClose: () -> Unit, onTalk: 
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
+                if (!p.host && host.device) {
+                    val on = p.slot in room.touching
+                    CtButton(if (on) "No taps" else "Let them tap", primary = false, onClick = {
+                        if (!on && !net.gamernova.controltogether.RemoteTouch.on(context)) touchHelp = true
+                        else host.letTouch(p.slot, !on)
+                    }, padding = PaddingValues(horizontal = 12.dp, vertical = 6.dp))
+                    Spacer(Modifier.size(6.dp))
+                }
                 if (!p.host) CtButton("Remove", primary = false, onClick = { host.kick(p.slot) }, padding = PaddingValues(horizontal = 12.dp, vertical = 6.dp))
+            }
+        }
+        if (touchHelp) {
+            Text(
+                "Friends' taps need Android's permission once: in Accessibility, turn on \"ControlTogether: friends' taps\". " +
+                    "Then let each friend tap here. It works only while you share, and reads nothing on your screen.",
+                style = MaterialTheme.typography.bodySmall, color = Ct.headingSoft, modifier = Modifier.padding(top = 6.dp),
+            )
+            ButtonRow(Modifier.padding(top = 8.dp)) {
+                CtButton("Open Android's settings", onClick = {
+                    touchHelp = false
+                    runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
+                CtButton("Not now", primary = false, onClick = { touchHelp = false }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
             }
         }
         room.pending.forEach { k ->

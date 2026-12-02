@@ -645,7 +645,8 @@ struct HostJni
 {
 	ct_host *host = nullptr;
 	jobject listener = nullptr;
-	jmethodID on_state = nullptr, on_chat = nullptr, on_audio = nullptr, on_blob = nullptr, on_keyframe = nullptr, http_post = nullptr;
+	jmethodID on_state = nullptr, on_chat = nullptr, on_audio = nullptr, on_blob = nullptr, on_keyframe = nullptr, on_pointer = nullptr,
+		http_post = nullptr;
 	jshortArray pcm = nullptr; // friends' voices, handed over in one array
 	std::mutex pcm_mutex;
 };
@@ -734,6 +735,17 @@ void HostKeyframe(void *user)
 		env->ExceptionClear();
 }
 
+void HostPointer(void *user, int slot, int buttons, int x, int y, int wheel_y, int gone)
+{
+	auto *h = static_cast<HostJni *>(user);
+	JNIEnv *env = Env();
+	if(!env || !h->listener)
+		return;
+	env->CallVoidMethod(h->listener, h->on_pointer, slot, buttons, x, y, wheel_y, gone ? JNI_TRUE : JNI_FALSE);
+	if(env->ExceptionCheck())
+		env->ExceptionClear();
+}
+
 ct_host *HostOf(jlong h) { return h ? reinterpret_cast<HostJni *>(h)->host : nullptr; }
 
 JNIEXPORT jlong JNICALL FN(hostNew)(JNIEnv *env, jobject, jstring name, jbyteArray avatar, jint max_guests, jint policy, jobject listener)
@@ -746,6 +758,7 @@ JNIEXPORT jlong JNICALL FN(hostNew)(JNIEnv *env, jobject, jstring name, jbyteArr
 	h->on_audio = env->GetMethodID(c, "onAudio", "(I[SIII)V");
 	h->on_blob = env->GetMethodID(c, "onBlob", "(Ljava/lang/String;[B)V");
 	h->on_keyframe = env->GetMethodID(c, "onKeyframe", "()V");
+	h->on_pointer = env->GetMethodID(c, "onPointer", "(IIIIIZ)V");
 	h->http_post = env->GetMethodID(c, "httpPost", "(Ljava/lang/String;Ljava/lang/String;I)[B");
 	h->pcm = static_cast<jshortArray>(env->NewGlobalRef(env->NewShortArray(5760 * 2)));
 	ct_callbacks cb{};
@@ -756,6 +769,7 @@ JNIEXPORT jlong JNICALL FN(hostNew)(JNIEnv *env, jobject, jstring name, jbyteArr
 	cb.audio = HostAudio;
 	cb.blob = HostBlob;
 	cb.keyframe = HostKeyframe;
+	cb.pointer = HostPointer;
 	const std::vector<uint8_t> a = Vec(env, avatar);
 	char why[256] = "";
 	h->host = ct_host_new(Str(env, name).c_str(), a.empty() ? nullptr : a.data(), a.size(), max_guests, policy, &cb, why, sizeof(why));
@@ -867,6 +881,11 @@ JNIEXPORT void JNICALL FN(hostDeviceAudio)(JNIEnv *env, jobject, jlong h, jshort
 JNIEXPORT void JNICALL FN(hostSetMic)(JNIEnv *, jobject, jlong h, jboolean open, jboolean muted)
 {
 	ct_host_set_mic(HostOf(h), open ? 1 : 0, muted ? 1 : 0);
+}
+
+JNIEXPORT void JNICALL FN(hostDesktop)(JNIEnv *, jobject, jlong h, jint slot, jboolean allowed)
+{
+	ct_host_set_desktop(HostOf(h), slot, allowed ? 1 : 0);
 }
 
 JNIEXPORT void JNICALL FN(hostMic)(JNIEnv *env, jobject, jlong h, jshortArray pcm, jint count, jint rate)

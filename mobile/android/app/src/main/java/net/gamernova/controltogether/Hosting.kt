@@ -34,6 +34,8 @@ data class HostRoom(
     val relayFallback: Boolean = false,
     /** How often the list of public rooms takes a picture of the game (0: never). */
     val previewMs: Int = 0,
+    /** The friends who may touch this device's screen. */
+    val touching: Set<Int> = emptySet(),
 )
 
 /** How sharing starts: what the share sheet chose and what Settings › Hosting says. */
@@ -216,6 +218,8 @@ class HostShare(private val context: Context, private val keep: Keep, name: Stri
     }
 
     fun mode(m: Int) = call { Native.hostMode(it, m) }
+    /** Lets a friend touch this device's screen (RemoteTouch, which the user turns on in Android's settings), or not. */
+    fun letTouch(slot: Int, on: Boolean) = call { Native.hostDesktop(it, slot, on) }
     fun admit(k: Knock, allow: Boolean) = call { Native.hostAdmit(it, k.id, allow) }
     fun kick(slot: Int) = call { Native.hostKick(it, slot) }
     fun lock(on: Boolean) = call { Native.hostLock(it, on) }
@@ -279,6 +283,7 @@ class HostShare(private val context: Context, private val keep: Keep, name: Stri
             listed = o.optBoolean("listed"), listProblem = o.optString("listProblem"),
             relay = o.optInt("relay"), relayError = o.optString("relayError"), relayFallback = o.optBoolean("relayFallback"),
             previewMs = o.optInt("previewMs"),
+            touching = (0 until (pl?.length() ?: 0)).map { pl!!.getJSONObject(it) }.filter { it.optBoolean("desktop") }.map { it.optInt("slot") }.toSet(),
         )
         if (players.size != before.players.size) onCount?.invoke(players.size)
         faces()
@@ -301,6 +306,19 @@ class HostShare(private val context: Context, private val keep: Keep, name: Stri
     override fun onBlob(hash: String, data: ByteArray) {
         _pictures.value = _pictures.value + (hash to data)
         faces()
+    }
+
+    override fun onPointer(slot: Int, buttons: Int, x: Int, y: Int, wheel: Int, gone: Boolean) {
+        val c = synchronized(lock) { capture } ?: return
+        val (sw, sh) = screenSize()
+        RemoteTouch.pointer(slot, buttons, x, y, wheel, gone, c.width, c.height, sw, sh)
+    }
+
+    /** The whole screen as it stands now (turned or not), as the shared picture shows it. */
+    private fun screenSize(): Pair<Int, Int> {
+        val wm = context.getSystemService(android.view.WindowManager::class.java)
+        return if (android.os.Build.VERSION.SDK_INT >= 30) wm.maximumWindowMetrics.bounds.let { it.width() to it.height() }
+        else android.graphics.Point().also { @Suppress("DEPRECATION") wm.defaultDisplay.getRealSize(it) }.let { it.x to it.y }
     }
 
     override fun onKeyframe() {

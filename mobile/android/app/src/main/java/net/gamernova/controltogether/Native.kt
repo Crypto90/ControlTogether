@@ -116,6 +116,8 @@ object Native {
     external fun hostDeviceAudio(host: Long, pcm: ShortArray, frames: Int, channels: Int, rate: Int)
     /** The host's own voice chat, as setMic and mic. */
     external fun hostSetMic(host: Long, open: Boolean, muted: Boolean)
+    /** Lets a friend touch this device's screen (their pointer: HostListener.onPointer), or not. */
+    external fun hostDesktop(host: Long, slot: Int, allowed: Boolean)
     external fun hostMic(host: Long, pcm: ShortArray, count: Int, rate: Int)
     /** Shares what a session (one's own console or game computer) plays. */
     external fun hostShare(host: Long, session: Long)
@@ -240,5 +242,7 @@ interface HostListener {
     fun onBlob(hash: String, data: ByteArray)
     /** Sharing this device: the encoder's next frame should be a key frame. */
     fun onKeyframe()
+    /** A friend the host lets touch this device points at the picture (0..65535), buttons held, the wheel; gone: let go. */
+    fun onPointer(slot: Int, buttons: Int, x: Int, y: Int, wheel: Int, gone: Boolean)
     fun httpPost(url: String, body: String, timeoutMs: Int): ByteArray?
 }
