@@ -2593,12 +2593,19 @@ struct PcCapture::Private
 
 	bool OpenWith(Config::Codec codec, bool hdr, std::string *error)
 	{
-		const char *forced = getenv("PSRPT_PC_ENCODER");
+		// PSRPT_PC_ENCODER=<name> takes only that encoder; <name>/memory only its entry that takes
+		// the pictures in memory (the capture downloads them), for tests
+		const char *forced_env = getenv("PSRPT_PC_ENCODER");
+		std::string forced = forced_env ? forced_env : "";
+		const size_t slash = forced.find('/');
+		const bool forced_memory = slash != std::string::npos && forced.compare(slash + 1, std::string::npos, "memory") == 0;
+		if(slash != std::string::npos)
+			forced.resize(slash);
 		std::string tried;
 		const std::vector<EncoderChoice> list = EncodersFor(codec, hdr);
 		for(const EncoderChoice &c : list)
 		{
-			if(forced && *forced && strcmp(forced, c.name) != 0)
+			if(!forced.empty() && (forced != c.name || (forced_memory && c.on_card)))
 				continue;
 			if(!avcodec_find_encoder_by_name(c.name))
 				continue;
