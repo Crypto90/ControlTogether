@@ -20,6 +20,8 @@ struct FoundConsole: Identifiable, Equatable {
     let state: String
     let consoleId: String
     let running: String
+    /// The running game's title id (PPSA01234), for its picture in a public room; "" when none.
+    var titleId: String = ""
 }
 
 struct MyConsole: Codable, Identifiable, Equatable {
@@ -81,7 +83,8 @@ final class ConsoleFinder: ObservableObject {
             let finder = Unmanaged<ConsoleFinder>.fromOpaque(user).takeUnretainedValue()
             let c = FoundConsole(host: o["host"] as? String ?? "", name: o["name"] as? String ?? "", ps5: o["ps5"] as? Bool ?? true,
                                  target: Int32(o["target"] as? Int ?? 0), state: o["state"] as? String ?? "",
-                                 consoleId: o["id"] as? String ?? "", running: o["running"] as? String ?? "")
+                                 consoleId: o["id"] as? String ?? "", running: o["running"] as? String ?? "",
+                                 titleId: o["titleId"] as? String ?? "")
             DispatchQueue.main.async { finder.found[c.host] = c }
         }, Unmanaged.passUnretained(self).toOpaque())
     }
@@ -279,6 +282,13 @@ final class ConsoleSession: ObservableObject {
         lock.lock()
         defer { lock.unlock() }
         if let h = handle, !closed { f(h) }
+    }
+
+    /// What the picture shows now, for a public room's picture in the list: the next key frame, asked for now.
+    func still(_ done: @escaping (CGImage?) -> Void) {
+        video.nextStill(done)
+        withHandle { ct_console_request_keyframe($0) }
+        withComputer { ct_gc_request_keyframe($0) }
     }
 
     private func withComputer(_ f: (OpaquePointer) -> Void) {
@@ -760,7 +770,8 @@ struct ConsolePlayView: View {
                         setupOpen = false
                         model.startSharing(choice)
                         hostOpen = true
-                    }, cancel: { setupOpen = false })
+                    }, cancel: { setupOpen = false },
+                    playing: model.playingSeen?.running ?? "", titleId: model.playingSeen?.titleId ?? "")
                 }
             } else if hostOpen, let h = model.hostShare {
                 ZStack {

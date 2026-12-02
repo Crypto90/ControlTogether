@@ -11,6 +11,7 @@ import CTCore
 import CoreMedia
 import SwiftUI
 import UIKit
+import VideoToolbox
 
 final class VideoLayer {
     let layer = AVSampleBufferDisplayLayer()
@@ -23,6 +24,8 @@ final class VideoLayer {
     private var needKey = true
     private var away = false
     private var observers: [NSObjectProtocol] = []
+    /// A still of the next key frame is wanted (a public room's picture in the list): decoded apart, then nil again.
+    private var wantStill: ((CGImage?) -> Void)?
 
     init() {
         layer.videoGravity = .resizeAspect
@@ -65,7 +68,34 @@ final class VideoLayer {
             needKey = false
             guard let sample = sampleBuffer(lengthPrefixed(data), format: format) else { return }
             layer.enqueue(sample)
+            if key, let done = wantStill {
+                wantStill = nil
+                done(still(sample, format: format))
+            }
         }
+    }
+
+    /// The picture of the next key frame, decoded on its own (the layer cannot be read back); nil without one.
+    func nextStill(_ done: @escaping (CGImage?) -> Void) {
+        queue.async { [self] in
+            wantStill?(nil)
+            wantStill = done
+        }
+    }
+
+    private func still(_ sample: CMSampleBuffer, format: CMVideoFormatDescription) -> CGImage? {
+        var session: VTDecompressionSession?
+        let attributes = [kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA] as CFDictionary
+        guard VTDecompressionSessionCreate(allocator: nil, formatDescription: format, decoderSpecification: nil,
+                                           imageBufferAttributes: attributes, outputCallback: nil,
+                                           decompressionSessionOut: &session) == noErr, let session else { return nil }
+        defer { VTDecompressionSessionInvalidate(session) }
+        var image: CGImage?
+        let status = VTDecompressionSessionDecodeFrame(session, sampleBuffer: sample, flags: [], infoFlagsOut: nil) { status, _, buffer, _, _ in
+            if status == noErr, let buffer { VTCreateCGImageFromCVPixelBuffer(buffer, options: nil, imageOut: &image) }
+        }
+        VTDecompressionSessionWaitForAsynchronousFrames(session)
+        return status == noErr ? image : nil
     }
 
     /// The layer starts anew (back from the background): a key frame first.

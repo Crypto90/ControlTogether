@@ -86,6 +86,16 @@ final class ScreenEncoder {
     }
 
     /// A friend needs a key frame: the next picture is one (sent again at once when the screen is still).
+    /// The last picture sent, for a public room's picture in the list (nil before the first).
+    func lastImage() -> CGImage? {
+        queue.sync {
+            guard let l = last else { return nil }
+            var image: CGImage?
+            VTCreateCGImageFromCVPixelBuffer(l, options: nil, imageOut: &image)
+            return image
+        }
+    }
+
     func forceKeyFrame() {
         queue.async { [weak self] in
             guard let self else { return }
