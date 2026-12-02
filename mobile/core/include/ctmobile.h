@@ -541,4 +541,7 @@ const char *ct_version(void);
 }
 #endif
 
+/* The room's extras: one's own music to the room, the chat's emoji and link previews, the statistics' line */
+#include "ctroom.h"
+
 #endif /* CTMOBILE_H */

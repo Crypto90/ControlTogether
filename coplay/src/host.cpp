@@ -1526,8 +1526,10 @@ void Host::Tick(uint64_t now_ms, Deferred &d)
 	SendInputs(now_ms);
 	PollBlobs(now_ms);
 	ResendChats(now_ms);
-	// What the room's music is: again every two seconds, for those who came later or lost it
-	if((music_now.kind != kMusicNone || !music_jam.empty() || now_ms < music_now_quiet_until_ms) && now_ms - music_now_sent_ms >= 2000)
+	// What the room's music is: again every two seconds, for those who came later or lost it (also
+	// that guests may play their own, while nothing plays)
+	if((music_now.kind != kMusicNone || !music_jam.empty() || guests_play_music || now_ms < music_now_quiet_until_ms)
+		&& now_ms - music_now_sent_ms >= 2000)
 		SendMusicNow(now_ms);
 	TickFriendCheck(now_ms);
 
