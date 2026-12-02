@@ -18,6 +18,30 @@ struct Player: Identifiable, Equatable {
     let web: Bool
     let supporter: Bool
     let mayWake: Bool
+    let battery: Int
+    /// MediaFlags: 1 voice chat open, 2 muted, 4 webcam on.
+    let media: Int
+    /// The hash of their picture (Session.blobs), or empty.
+    let avatar: String
+}
+
+/// One at a time: who plays, who is next, how long is left.
+struct Control: Equatable {
+    let policy: String
+    let holder: Int
+    let next: Int
+    let turnMs: Int
+    let leftMs: Int
+    let mayPass: Bool
+    let paused: Bool
+}
+
+/// Which picture we get: the choice (0 Auto, 1 Original, 2 Smaller) and the sizes.
+struct PictureNow: Equatable {
+    let choice: Int
+    let step: Int
+    let originalHeight: Int
+    let smallerHeight: Int
 }
 
 struct RoomState: Equatable {
@@ -27,6 +51,9 @@ struct RoomState: Equatable {
     let height: Int
     let source: Int
     let asleep: Bool
+    let gcModeForGuests: Int
+    let control: Control?
+    let picture: PictureNow?
     let players: [Player]
 
     var me: Player? { players.first { $0.slot == you } }
@@ -43,15 +70,36 @@ struct RoomState: Equatable {
             height: o["height"] as? Int ?? 0,
             source: o["source"] as? Int ?? 0,
             asleep: o["asleep"] as? Bool ?? false,
+            gcModeForGuests: o["gcModeForGuests"] as? Int ?? 0,
+            control: (o["control"] as? [String: Any]).map { c in
+                Control(policy: c["policy"] as? String ?? "", holder: c["holder"] as? Int ?? -1, next: c["next"] as? Int ?? -1,
+                        turnMs: c["turnMs"] as? Int ?? 0, leftMs: c["leftMs"] as? Int ?? 0,
+                        mayPass: c["mayPass"] as? Bool ?? false, paused: c["paused"] as? Bool ?? false)
+            },
+            picture: (o["picture"] as? [String: Any]).map { p in
+                PictureNow(choice: p["choice"] as? Int ?? 0, step: p["step"] as? Int ?? 0,
+                           originalHeight: (p["original"] as? [String: Any])?["height"] as? Int ?? 0,
+                           smallerHeight: (p["smaller"] as? [String: Any])?["height"] as? Int ?? 0)
+            },
             players: list.map { p in
                 Player(
                     slot: p["slot"] as? Int ?? 0, name: p["name"] as? String ?? "",
                     host: p["host"] as? Bool ?? false, inControl: p["inControl"] as? Bool ?? false,
                     canControl: p["canControl"] as? Bool ?? false, controller: p["controller"] as? Int ?? 0,
                     web: p["web"] as? Bool ?? false, supporter: p["supporter"] as? Bool ?? false,
-                    mayWake: p["mayWake"] as? Bool ?? false)
+                    mayWake: p["mayWake"] as? Bool ?? false, battery: p["battery"] as? Int ?? 255,
+                    media: p["media"] as? Int ?? 0, avatar: p["avatar"] as? String ?? "")
             })
     }
+}
+
+/// A link's preview in a message: its picture by hash (Session.blobs).
+struct Embed: Equatable {
+    let url: String
+    let site: String
+    let title: String
+    let description: String
+    let image: String
 }
 
 struct ChatLine: Identifiable, Equatable {
@@ -63,6 +111,15 @@ struct ChatLine: Identifiable, Equatable {
     let text: String
     let own: Bool
     let history: Bool
+    var reply: Int = 0
+    var embed: Embed? = nil
+}
+
+/// Who read how far, the reactions (message -> emoji -> slots), and what was deleted.
+struct Marks: Equatable {
+    var read: [Int: Int] = [:]
+    var reactions: [Int: [String: [Int]]] = [:]
+    var deleted: Set<Int> = []
 }
 
 struct Stats: Equatable {
@@ -100,6 +157,15 @@ final class Session: ObservableObject {
     @Published private(set) var room: RoomState?
     @Published private(set) var chat: [ChatLine] = []
     @Published private(set) var stats: Stats?
+    @Published private(set) var blobs: [String: Data] = [:]
+    @Published private(set) var marks = Marks()
+    /// Who is talking now (their voice was heard in the last half second), by slot.
+    @Published private(set) var speaking: Set<Int> = []
+    /// Players muted just for us: their voice is not played here.
+    @Published private(set) var mutedForMe: Set<Int> = []
+    private var heardAt: [Int: Date] = [:]
+    private let avatarData: Data?
+    private let pictureChoice: Int32
     @Published private(set) var talking = false
     @Published private(set) var muted = false
 
@@ -115,7 +181,9 @@ final class Session: ObservableObject {
     private var connecting = false
     private var closed = false
 
-    init(invite: String, name: String, playerId: UInt64, controller: Int32) {
+    init(invite: String, name: String, playerId: UInt64, controller: Int32, avatar: Data? = nil, picture: Int32 = 0) {
+        self.avatarData = avatar
+        self.pictureChoice = picture
         self.invite = invite
         self.name = name
         self.playerId = playerId
@@ -180,7 +248,25 @@ final class Session: ObservableObject {
             }
             cb.audio = { user, stream, pcm, frames, channels, rate in
                 guard let pcm else { return }
-                Session.of(user).audio.play(stream: stream, pcm, frames: Int(frames), channels: Int(channels), rate: Double(rate))
+                let s = Session.of(user)
+                if stream >= 16 {
+                    let slot = Int(stream) - 16
+                    if s.mutedNow.contains(slot) { return }
+                    var peak: Int32 = 0
+                    for i in 0..<Int(frames) { peak = max(peak, abs(Int32(pcm[i]))) }
+                    if peak > 1500 { s.heard(slot) }
+                }
+                s.audio.play(stream: stream, pcm, frames: Int(frames), channels: Int(channels), rate: Double(rate))
+            }
+            cb.blob = { user, hash, data, size in
+                guard let hash, let data else { return }
+                let key = String(cString: hash)
+                let bytes = Data(bytes: data, count: size)
+                Session.of(user).publish { $0.blobs[key] = bytes }
+            }
+            cb.marks = { user, json in
+                guard let json, let m = Session.parseMarks(String(cString: json)) else { return }
+                Session.of(user).publish { $0.marks = m }
             }
             cb.chat = { user, json in
                 guard let json else { return }
@@ -200,6 +286,9 @@ final class Session: ObservableObject {
             handle = h
             connecting = true
             lock.unlock()
+            if let a = avatarData {
+                a.withUnsafeBytes { ct_session_set_avatar(h, $0.bindMemory(to: UInt8.self).baseAddress, a.count) }
+            }
 
             let ok = ct_session_connect(h, &error, error.count) != 0
             lock.lock()
@@ -212,6 +301,7 @@ final class Session: ObservableObject {
                 return
             }
             ct_session_start(h)
+            if pictureChoice != 0 { ct_session_set_picture(h, pictureChoice) }
             started = true
             lock.unlock()
             publish { $0.phase = .playing }
@@ -245,9 +335,14 @@ final class Session: ObservableObject {
     private func addChat(_ json: String) {
         guard let data = json.data(using: .utf8),
               let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
-        let line = ChatLine(seq: o["seq"] as? Int ?? 0, up: o["up"] as? Int ?? 0, slot: o["slot"] as? Int ?? 0,
+        var line = ChatLine(seq: o["seq"] as? Int ?? 0, up: o["up"] as? Int ?? 0, slot: o["slot"] as? Int ?? 0,
                             name: o["name"] as? String ?? "", text: o["text"] as? String ?? "",
                             own: o["own"] as? Bool ?? false, history: o["history"] as? Bool ?? false)
+        line.reply = o["reply"] as? Int ?? 0
+        if let e = o["embed"] as? [String: Any] {
+            line.embed = Embed(url: e["url"] as? String ?? "", site: e["site"] as? String ?? "", title: e["title"] as? String ?? "",
+                               description: e["description"] as? String ?? "", image: e["image"] as? String ?? "")
+        }
         publish { s in
             var list = s.chat.filter { !($0.seq == line.seq && line.seq != 0) }
             list.append(line)
@@ -280,6 +375,53 @@ final class Session: ObservableObject {
     }
 
     func read(_ seq: Int) { withHandle { ct_session_chat_read($0, UInt32(seq)) } }
+    func setPicture(_ choice: Int) { withHandle { ct_session_set_picture($0, Int32(choice)) } }
+    func passControl(_ slot: Int) { withHandle { ct_session_pass_control($0, Int32(slot)) } }
+    func endTurn() { withHandle { ct_session_end_turn($0) } }
+    func switchMode(_ mode: Int) { withHandle { ct_session_switch_mode($0, Int32(mode)) } }
+    func deleteMessage(_ seq: Int) { withHandle { ct_session_chat_delete($0, UInt32(seq)) } }
+    func reply(_ text: String, to seq: Int) {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        withHandle { _ = ct_session_chat_reply($0, t, UInt32(seq)) }
+    }
+    func react(_ seq: Int, _ emoji: String, _ on: Bool) { withHandle { ct_session_react($0, UInt32(seq), emoji, on ? 1 : 0) } }
+
+    /// Mute a player just for us, or hear them again.
+    func muteForMe(_ slot: Int, _ on: Bool) {
+        if on { mutedForMe.insert(slot) } else { mutedForMe.remove(slot) }
+        lock.lock(); mutedNow = mutedForMe; lock.unlock()
+    }
+
+    /// Read on the sound's thread: who is muted just for us.
+    fileprivate var mutedNow: Set<Int> = []
+
+    fileprivate func heard(_ slot: Int) {
+        let now = Date()
+        publish { s in
+            s.heardAt[slot] = now
+            s.speaking = Set(s.heardAt.filter { now.timeIntervalSince($0.value) < 0.5 }.keys)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+            guard let self else { return }
+            let later = Date()
+            self.speaking = Set(self.heardAt.filter { later.timeIntervalSince($0.value) < 0.5 }.keys)
+        }
+    }
+
+    static func parseMarks(_ json: String) -> Marks? {
+        guard let data = json.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        var m = Marks()
+        for (k, v) in o["read"] as? [String: Any] ?? [:] { if let slot = Int(k), let seq = v as? Int { m.read[slot] = seq } }
+        for (k, v) in o["reactions"] as? [String: Any] ?? [:] {
+            guard let seq = Int(k), let e = v as? [String: Any] else { continue }
+            var byEmoji: [String: [Int]] = [:]
+            for (emoji, slots) in e { byEmoji[emoji] = slots as? [Int] ?? [] }
+            m.reactions[seq] = byEmoji
+        }
+        m.deleted = Set(o["deleted"] as? [Int] ?? [])
+        return m
+    }
     func wake() { withHandle { ct_session_wake($0) } }
     func requestKeyframe() { withHandle { ct_session_request_keyframe($0) } }
 

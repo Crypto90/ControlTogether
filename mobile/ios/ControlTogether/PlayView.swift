@@ -44,6 +44,10 @@ struct PlayView: View {
 
             overlay
 
+            if session.phase == .playing, let room = session.room {
+                TurnBanner(room: room).frame(maxHeight: .infinity, alignment: .top).padding(.top, 14)
+            }
+
             if stats, let s = session.stats {
                 Text(String(format: "%.0f fps · %d ms · %.1f Mbps", s.fps, s.rtt, s.kbps / 1000) + (s.lost > 0 ? " · \(s.lost) lost" : ""))
                     .font(.system(size: 12, weight: .medium)).foregroundColor(.white)
@@ -151,12 +155,14 @@ struct PlayView: View {
     private var menuCard: some View {
         ZStack {
             Color.black.opacity(0.55).ignoresSafeArea().onTapGesture { menu = false }
+            ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Text(session.room.map { "\($0.hostName)'s session" } ?? "Session").font(Ct.font(22, .bold)).foregroundColor(Ct.text)
                 Text(modeText(session.room?.mode)).font(Ct.font(14)).foregroundColor(Ct.textSoft).padding(.top, 2).padding(.bottom, 12)
                 ForEach(session.room?.players ?? []) { p in
-                    PlayerRow(player: p, you: p.slot == session.room?.you)
+                    PlayerRow(player: p, you: p.slot == session.room?.you, session: session)
                 }
+                if let room = session.room { RoomActions(room: room, session: session) }
                 HStack(spacing: 8) {
                     Button("Chat") { chatOpen = true; menu = false }.buttonStyle(CtButtonStyle())
                     Button(touch ? "Hide touch" : "Touch controls") { touch.toggle() }.buttonStyle(CtButtonStyle(primary: false))
@@ -179,6 +185,8 @@ struct PlayView: View {
             .background(RoundedRectangle(cornerRadius: 22).fill(Ct.card))
             .overlay(RoundedRectangle(cornerRadius: 22).stroke(Ct.lineStrong, lineWidth: 1))
             .padding(20)
+            .frame(maxWidth: .infinity)
+            }
         }
     }
 
@@ -190,87 +198,5 @@ struct PlayView: View {
         case "each": return "Each on their own controller"
         default: return ""
         }
-    }
-}
-
-private struct PlayerRow: View {
-    let player: Player
-    let you: Bool
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Text(String(player.name.prefix(1)).uppercased()).font(Ct.font(14, .bold)).foregroundColor(.white)
-                .frame(width: 34, height: 34).background(Circle().fill(player.host ? Ct.buttonFrom : Ct.raised))
-            VStack(alignment: .leading, spacing: 1) {
-                Text(player.name + (you ? " (you)" : "")).font(Ct.font(14, .semibold)).foregroundColor(Ct.text).lineLimit(1)
-                Text(detail).font(Ct.font(12)).foregroundColor(Ct.textDim)
-            }
-            Spacer()
-            if player.supporter { Text("♥").foregroundColor(Ct.brandTo) }
-        }
-        .padding(.vertical, 5)
-    }
-
-    private var detail: String {
-        var parts: [String] = []
-        if player.host { parts.append("Host") }
-        if player.inControl { parts.append("Playing") } else if !player.host && !player.canControl { parts.append("Watching") }
-        switch Int(player.controller) {
-        case Int(CT_CONTROLLER_DUALSENSE): parts.append("DualSense")
-        case Int(CT_CONTROLLER_DUALSHOCK4): parts.append("DualShock 4")
-        case Int(CT_CONTROLLER_XBOX): parts.append("Xbox controller")
-        case Int(CT_CONTROLLER_OTHER): parts.append("Controller")
-        default: break
-        }
-        if player.web { parts.append("Browser") }
-        return parts.joined(separator: " · ")
-    }
-}
-
-struct ChatView: View {
-    @ObservedObject var session: Session
-    @State private var text = ""
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Text("Chat").font(Ct.font(17, .bold)).foregroundColor(Ct.text).frame(maxWidth: .infinity, alignment: .leading).padding(16)
-            ScrollViewReader { reader in
-                ScrollView {
-                    LazyVStack(spacing: 8) {
-                        ForEach(session.chat) { m in
-                            let mine = m.own || m.slot == session.room?.you
-                            VStack(alignment: mine ? .trailing : .leading, spacing: 2) {
-                                if !mine { Text(m.name).font(Ct.font(12, .semibold)).foregroundColor(Ct.headingSoft) }
-                                Text(m.text).font(Ct.font(16)).foregroundColor(Ct.text)
-                                    .padding(.horizontal, 12).padding(.vertical, 7)
-                                    .background(RoundedRectangle(cornerRadius: 14).fill(mine ? Ct.buttonFrom.opacity(0.55) : Ct.raised))
-                            }
-                            .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
-                            .id(m.id)
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                }
-                .onChange(of: session.chat.count) { _ in
-                    if let last = session.chat.last { withAnimation { reader.scrollTo(last.id, anchor: .bottom) } }
-                }
-            }
-            HStack(spacing: 8) {
-                TextField("", text: $text, prompt: Text("Write something").foregroundColor(Ct.textDim))
-                    .font(Ct.font(15)).foregroundColor(Ct.text)
-                    .submitLabel(.send).onSubmit(send)
-                    .padding(12)
-                    .background(RoundedRectangle(cornerRadius: 12).fill(Ct.field))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Ct.lineStrong, lineWidth: 1))
-                Button("Send", action: send).buttonStyle(CtButtonStyle()).disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
-            .padding(16)
-        }
-        .background(Ct.card.ignoresSafeArea())
-    }
-
-    private func send() {
-        session.send(text)
-        text = ""
     }
 }

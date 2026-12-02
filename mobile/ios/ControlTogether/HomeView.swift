@@ -2,6 +2,7 @@
 //
 // The start: join a friend with their link or room code, or a public room; your name.
 
+import PhotosUI
 import SwiftUI
 import UIKit
 
@@ -13,6 +14,7 @@ struct HomeView: View {
     @State private var rooms: [PublicRoom]?
     @State private var roomsError = ""
     @State private var loading = false
+    @State private var photo: PhotosPickerItem?
 
     var body: some View {
         ScrollView {
@@ -20,6 +22,7 @@ struct HomeView: View {
                 header
                 joinCard
                 nameCard
+                if !model.recent.isEmpty { recentSection }
                 roomsSection
                 Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") · controltogether.com")
                     .font(Ct.font(12)).foregroundColor(Ct.textDim)
@@ -82,15 +85,66 @@ struct HomeView: View {
 
     private var nameCard: some View {
         CtCard {
-            Text("Your name").font(Ct.font(17, .bold)).foregroundColor(Ct.text)
-            Text("What the others see next to your controller.")
+            Text("You").font(Ct.font(17, .bold)).foregroundColor(Ct.text)
+            Text("Your name and picture, what the others see next to your controller.")
                 .font(Ct.font(14)).foregroundColor(Ct.textSoft).padding(.top, 4).padding(.bottom, 12)
-            TextField("", text: Binding(get: { model.name }, set: { model.name = String($0.prefix(32)) }),
-                      prompt: Text("Player").foregroundColor(Ct.textDim))
-                .font(Ct.font(15)).foregroundColor(Ct.text)
-                .padding(12)
-                .background(RoundedRectangle(cornerRadius: 12).fill(Ct.field))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Ct.lineStrong, lineWidth: 1))
+            HStack(spacing: 12) {
+                ZStack {
+                    Circle().fill(Ct.raised)
+                    if let data = model.avatar, let image = UIImage(data: data) {
+                        Image(uiImage: image).resizable().scaledToFill()
+                    } else {
+                        Text(String(model.name.prefix(1)).uppercased()).font(Ct.font(17, .bold)).foregroundColor(Ct.text)
+                    }
+                }
+                .frame(width: 52, height: 52).clipShape(Circle())
+                TextField("", text: Binding(get: { model.name }, set: { model.name = String($0.prefix(32)) }),
+                          prompt: Text("Player").foregroundColor(Ct.textDim))
+                    .font(Ct.font(15)).foregroundColor(Ct.text)
+                    .padding(12)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(Ct.field))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Ct.lineStrong, lineWidth: 1))
+            }
+            HStack(spacing: 8) {
+                PhotosPicker(selection: $photo, matching: .images) {
+                    Text(model.avatar == nil ? "Choose a picture" : "Another picture")
+                }
+                .buttonStyle(CtButtonStyle(primary: false))
+                if model.avatar != nil {
+                    Button("Remove") { model.clearAvatar() }.buttonStyle(CtButtonStyle(primary: false))
+                }
+            }
+            .padding(.top, 12)
+            .onChange(of: photo) { item in
+                Task { if let data = try? await item?.loadTransferable(type: Data.self) { model.setAvatar(data) } }
+            }
+            Text("Picture").font(Ct.font(14, .semibold)).foregroundColor(Ct.text).padding(.top, 16)
+            Text("Auto takes the smaller picture when the connection is too slow for the original.")
+                .font(Ct.font(12)).foregroundColor(Ct.textDim).padding(.top, 2)
+            HStack(spacing: 6) {
+                ForEach([(0, "Auto"), (1, "Original"), (2, "Smaller")], id: \.0) { choice, label in
+                    Button(label) { model.picture = choice }.buttonStyle(CtButtonStyle(primary: model.picture == choice))
+                }
+            }
+            .padding(.top, 8)
+        }
+    }
+
+    private var recentSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("RECENT SESSIONS").font(Ct.font(12, .semibold)).foregroundColor(Ct.heading).kerning(0.6).padding(.top, 8)
+            ForEach(model.recent) { r in
+                CtCard {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text((r.host.isEmpty ? "A friend" : r.host) + "'s session").font(Ct.font(14, .semibold)).foregroundColor(Ct.text)
+                            Text(r.time, style: .relative).font(Ct.font(12)).foregroundColor(Ct.textDim)
+                        }
+                        Spacer()
+                        Button("Join") { model.join(r.invite) }.buttonStyle(CtButtonStyle())
+                    }
+                }
+            }
         }
     }
 

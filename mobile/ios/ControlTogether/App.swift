@@ -3,6 +3,7 @@
 // ControlTogether for iPhone and iPad: join a friend's session (their link, room code, or a public
 // room) and play with them, with a controller or on the glass.
 
+import Combine
 import CTCore
 import SwiftUI
 import UIKit
@@ -28,6 +29,15 @@ final class AppModel: ObservableObject {
         didSet { UserDefaults.standard.set(name, forKey: "name") }
     }
     let pads = Pads()
+    /// Our picture as the others get it (JPEG, at most 48 KB), kept in the app's documents.
+    @Published var avatar: Data?
+    /// The picture we start with: 0 the host decides, 1 the original, 2 the smaller one.
+    @Published var picture: Int { didSet { UserDefaults.standard.set(picture, forKey: "picture") } }
+    @Published var recent: [Recent] = []
+    private var watch: AnyCancellable?
+    private static var avatarURL: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("avatar.jpg")
+    }
     private var touch = PadState()
     private var sentKind: Int32 = -1
     private(set) var lastInvite = ""
@@ -43,6 +53,9 @@ final class AppModel: ObservableObject {
 
     init() {
         name = UserDefaults.standard.string(forKey: "name") ?? UIDevice.current.name
+        picture = UserDefaults.standard.integer(forKey: "picture")
+        avatar = try? Data(contentsOf: Self.avatarURL)
+        recent = Recent.load()
         pads.onChange = { [weak self] _ in self?.sendPad() }
     }
 
@@ -57,9 +70,14 @@ final class AppModel: ObservableObject {
         link = ""
         touch = PadState()
         sentKind = -1
-        let s = Session(invite: invite, name: name.isEmpty ? "Player" : name, playerId: playerId, controller: pads.kind)
+        let s = Session(invite: invite, name: name.isEmpty ? "Player" : name, playerId: playerId, controller: pads.kind,
+                        avatar: avatar, picture: Int32(picture))
         session = s
         s.begin()
+        // In: the session goes into Recent sessions with its host's name
+        watch = s.$room.compactMap { $0?.hostName }.filter { !$0.isEmpty }.first().sink { [weak self] host in
+            self?.recent = Recent.remember(invite: invite, host: host)
+        }
         UIApplication.shared.isIdleTimerDisabled = true
     }
 
@@ -73,6 +91,34 @@ final class AppModel: ObservableObject {
         let invite = lastInvite
         leave()
         join(invite)
+    }
+
+    /// A picture from the photo library: square from its middle, 256 points, JPEG of at most 48 KB.
+    func setAvatar(_ data: Data) {
+        guard let image = UIImage(data: data) else { return }
+        let side = min(image.size.width, image.size.height)
+        var size: CGFloat = 256
+        var quality: CGFloat = 0.88
+        var out = Data()
+        while true {
+            let renderer = UIGraphicsImageRenderer(size: CGSize(width: size, height: size), format: {
+                let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }())
+            let square = renderer.image { _ in
+                let scale = size / side
+                image.draw(in: CGRect(x: -(image.size.width - side) / 2 * scale, y: -(image.size.height - side) / 2 * scale,
+                                      width: image.size.width * scale, height: image.size.height * scale))
+            }
+            out = square.jpegData(compressionQuality: quality) ?? Data()
+            if out.count <= 48 * 1024 || size <= 96 { break }
+            if quality > 0.6 { quality -= 0.1 } else { size -= 32 }
+        }
+        try? out.write(to: Self.avatarURL)
+        avatar = out
+    }
+
+    func clearAvatar() {
+        try? FileManager.default.removeItem(at: Self.avatarURL)
+        avatar = nil
     }
 
     func setTouch(_ p: PadState) {
@@ -99,5 +145,26 @@ struct RootView: View {
         } else {
             HomeView()
         }
+    }
+}
+
+/// A session we were in, for Recent sessions on the start screen.
+struct Recent: Codable, Identifiable, Equatable {
+    var id: String { invite }
+    let invite: String
+    let host: String
+    let time: Date
+
+    static func load() -> [Recent] {
+        guard let data = UserDefaults.standard.data(forKey: "recent") else { return [] }
+        return (try? JSONDecoder().decode([Recent].self, from: data)) ?? []
+    }
+
+    /// The newest first, eight at most, one entry per host.
+    static func remember(invite: String, host: String) -> [Recent] {
+        let list = Array(([Recent(invite: invite, host: host, time: Date())]
+            + load().filter { $0.invite != invite && $0.host != host }).prefix(8))
+        UserDefaults.standard.set(try? JSONEncoder().encode(list), forKey: "recent")
+        return list
     }
 }
