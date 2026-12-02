@@ -87,7 +87,7 @@ fun ConsolesCard(
     CtCard {
         Text("Your PS5 or PS4", style = MaterialTheme.typography.titleMedium)
         Text(
-            "Play your own console here, as with Sony's Remote Play: at home, or away with it awake.",
+            "Play your own console here, as with Sony's Remote Play: on the same network, or by its address.",
             style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
         )
         mine.forEach { c ->

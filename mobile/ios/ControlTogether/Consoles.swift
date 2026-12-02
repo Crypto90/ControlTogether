@@ -477,7 +477,7 @@ struct ConsolesCard: View {
     var body: some View {
         CtCard {
             Text("Your PS5 or PS4").font(Ct.font(17, .bold)).foregroundColor(Ct.text)
-            Text("Play your own console here, as with Sony's Remote Play: at home, or away with it awake.")
+            Text("Play your own console here, as with Sony's Remote Play: on the same network, or by its address.")
                 .font(Ct.font(14)).foregroundColor(Ct.textSoft).padding(.top, 4).padding(.bottom, 10)
             ForEach(model.myConsoles) { c in
                 let seen = found.values.first { !c.consoleId.isEmpty && $0.consoleId == c.consoleId } ?? found[c.host]
