@@ -143,7 +143,9 @@ typedef struct ct_callbacks
 	 * "connected", "pin" ({"incorrect"}: it wants its login PIN, ct_console_login_pin()),
 	 * "nickname" ({"name"}), "led" ({"rgb":[r,g,b]}), "player" ({"index"}),
 	 * "triggers" ({"typeLeft","typeRight","left":[10],"right":[10]}: the DualSense's
-	 * adaptive triggers), "intensity" ({"haptics","triggers"}), "quit" ({"reason","error"}).
+	 * adaptive triggers), "intensity" ({"kind":"haptics"|"triggers","value"}: the console's
+	 * setting, 0 off, 1 strong, 2 medium, 3 weak), "quit" ({"reason","error"}). A guest hears
+	 * "led", "player", "triggers" and "intensity" of the host's console too.
 	 */
 	void (*console)(void *user, const char *json);
 	/* The session ended by itself (not after ct_session_free): a CT_END_*. */
@@ -159,6 +161,13 @@ typedef struct ct_callbacks
 	 * wheel_y (1/120 notches, up positive) since the last; `gone`: they let go of everything.
 	 */
 	void (*pointer)(void *user, int slot, int buttons, int x, int y, int wheel_y, int gone);
+	/*
+	 * The DualSense's haptics as the console plays them (what drives its two actuators, as the
+	 * desktop app plays them on the controller's channels 3 and 4): 16-bit samples, interleaved
+	 * left hand and right hand, at `rate` (3000), about 10 ms at a time as they come. One's own PS5
+	 * sends them, and a host whose console does (the session asks for them when this is set).
+	 */
+	void (*haptics)(void *user, const int16_t *pcm, size_t frames, int rate);
 } ct_callbacks;
 
 /* For http_post: the meeting point's answer. */
@@ -541,6 +550,24 @@ void ct_host_lock(ct_host *host, int locked);
 int ct_host_chat(ct_host *host, const char *text);
 /* Stops sharing (the source goes on by itself) and frees it. */
 void ct_host_free(ct_host *host);
+
+/* ------------------------------------------------------------------ the picture's colours */
+
+/*
+ * What the picture's parameter sets (as video_config gives them, Annex B) say about its colours,
+ * from the sequence parameter set: the ITU-T H.273 codes `primaries` (1 BT.709, 9 BT.2020),
+ * `transfer` (1 BT.709, 16 PQ, 18 HLG) and `matrix` (1 BT.709, 9 BT.2020 non-constant), 2 for
+ * "not said"; `full_range`; the luma's bit depth. 1 when the SPS was read. `hdr` is 1 for PQ or
+ * HLG: the picture is HDR and wants a screen that shows it.
+ */
+typedef struct ct_video_color
+{
+	int primaries, transfer, matrix;
+	int full_range;
+	int bit_depth;
+	int hdr;
+} ct_video_color;
+int ct_video_color_read(int codec, const uint8_t *data, size_t size, ct_video_color *out);
 
 /* The version of the co-play protocol and of this library ("1.0.1"). */
 const char *ct_version(void);

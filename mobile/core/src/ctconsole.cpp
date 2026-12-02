@@ -484,6 +484,15 @@ void AudioFrameCb(uint8_t *buf, size_t size, void *user)
 		c->cb.audio(c->cb.user, CT_STREAM_GAME, c->pcm.data(), static_cast<size_t>(frames), c->channels, c->rate);
 }
 
+/** The DualSense's haptics (a PS5's): to the app, and to the friends when shared. */
+void HapticsFrameCb(uint8_t *buf, size_t size, void *user)
+{
+	auto *c = static_cast<ct_console *>(user);
+	if(coplay::Host *h = c->share.load())
+		h->PushHaptics(buf, size);
+	ctinternal::HapticsOut(c->cb, buf, size);
+}
+
 int EndOf(ChiakiQuitReason r)
 {
 	switch(r)
@@ -524,6 +533,8 @@ void EventCb(ChiakiEvent *e, void *user)
 			c->Event("{\"event\":\"led\",\"rgb\":[" + std::to_string(e->led_state[0]) + "," + std::to_string(e->led_state[1]) + "," + std::to_string(e->led_state[2]) + "]}");
 			break;
 		case CHIAKI_EVENT_PLAYER_INDEX:
+			if(coplay::Host *h = c->share.load())
+				h->SetPlayerIndex(e->player_index);
 			c->Event("{\"event\":\"player\",\"index\":" + std::to_string(e->player_index) + "}");
 			break;
 		case CHIAKI_EVENT_TRIGGER_EFFECTS:
@@ -531,20 +542,20 @@ void EventCb(ChiakiEvent *e, void *user)
 			if(coplay::Host *h = c->share.load())
 				h->SetTriggerEffects(e->trigger_effects.type_left, e->trigger_effects.type_right, e->trigger_effects.left,
 					e->trigger_effects.right);
-			std::string j = "{\"event\":\"triggers\",\"typeLeft\":" + std::to_string(e->trigger_effects.type_left);
-			j += ",\"typeRight\":" + std::to_string(e->trigger_effects.type_right) + ",\"left\":[";
-			for(int i = 0; i < 10; i++)
-				j += (i ? "," : "") + std::to_string(e->trigger_effects.left[i]);
-			j += "],\"right\":[";
-			for(int i = 0; i < 10; i++)
-				j += (i ? "," : "") + std::to_string(e->trigger_effects.right[i]);
-			c->Event(j + "]}");
+			c->Event(ctinternal::TriggersJson(e->trigger_effects.type_left, e->trigger_effects.type_right, e->trigger_effects.left,
+				e->trigger_effects.right));
 			break;
 		}
 		case CHIAKI_EVENT_HAPTIC_INTENSITY:
 		case CHIAKI_EVENT_TRIGGER_INTENSITY:
-			c->Event("{\"event\":\"intensity\",\"kind\":\"" + std::string(e->type == CHIAKI_EVENT_HAPTIC_INTENSITY ? "haptics" : "triggers")
-				+ "\",\"value\":" + std::to_string(static_cast<int>(e->intensity)) + "}");
+			if(coplay::Host *h = c->share.load())
+			{
+				if(e->type == CHIAKI_EVENT_HAPTIC_INTENSITY)
+					h->SetHapticIntensity(static_cast<uint8_t>(e->intensity));
+				else
+					h->SetTriggerIntensity(static_cast<uint8_t>(e->intensity));
+			}
+			c->Event(ctinternal::IntensityJson(e->type == CHIAKI_EVENT_HAPTIC_INTENSITY, static_cast<int>(e->intensity)));
 			break;
 		case CHIAKI_EVENT_QUIT:
 		{
@@ -615,6 +626,10 @@ ct_console *ct_console_new(const char *host, int ps5, const char *registration, 
 	sink.header_cb = AudioHeaderCb;
 	sink.frame_cb = AudioFrameCb;
 	chiaki_session_set_audio_sink(&c->session, &sink);
+	ChiakiAudioSink haptics = {};
+	haptics.user = c;
+	haptics.frame_cb = HapticsFrameCb;
+	chiaki_session_set_haptics_sink(&c->session, &haptics);
 	return c;
 }
 

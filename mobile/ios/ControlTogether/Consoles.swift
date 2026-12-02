@@ -306,6 +306,7 @@ final class ConsoleSession: ObservableObject {
     }
 
     func begin() {
+        let hdr = Hdr.consoleWanted // asked of the screen here, on the main thread
         Thread.detachNewThread { [self] in
             var cb = ct_callbacks()
             cb.user = Unmanaged.passUnretained(self).toOpaque()
@@ -322,6 +323,10 @@ final class ConsoleSession: ObservableObject {
                 ConsoleSession.of(user).audio.play(stream: stream, pcm, frames: Int(frames), channels: Int(channels), rate: Double(rate))
             }
             cb.rumble = { user, left, right in ConsoleSession.of(user).publish { $0.onRumble?(Int(left), Int(right)) } }
+            cb.haptics = { _, pcm, frames, rate in
+                guard let pcm else { return }
+                PadHaptics.shared.play(pcm, frames: Int(frames), rate: Int(rate))
+            }
             cb.console = { user, json in
                 guard let json, let data = String(cString: json).data(using: .utf8),
                       let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
@@ -329,7 +334,7 @@ final class ConsoleSession: ObservableObject {
                 switch o["event"] as? String ?? "" {
                 case "connected": s.publish { $0.state = .playing }
                 case "pin": s.publish { $0.state = .pin(incorrect: o["incorrect"] as? Bool ?? false) }
-                case "led", "triggers", "player": s.publish { $0.onEffect?(o) }
+                case "led", "triggers", "player", "intensity": s.publish { $0.onEffect?(o) }
                 case "quit": s.publish { $0.state = .ended(why: o["reason"] as? String ?? "", error: o["error"] as? Bool ?? true) }
                 default: break
                 }
@@ -343,8 +348,8 @@ final class ConsoleSession: ObservableObject {
             var error = [CChar](repeating: 0, count: 256)
             switch target {
             case .console(let console):
-                // H.265 where the console has it (a PS5): the same picture in less data
-                let codec = Int32(console.ps5 ? CT_CODEC_H265 : CT_CODEC_H264)
+                // H.265 where the console has it (a PS5): the same picture in less data; HDR where this screen shows it
+                let codec = Int32(console.ps5 ? (hdr ? CT_CODEC_H265_HDR : CT_CODEC_H265) : CT_CODEC_H264)
                 guard let h = ct_console_new(console.host, console.ps5 ? 1 : 0, console.registration, height, fps, codec, &cb, &error, error.count) else {
                     let why = String(cString: error)
                     publish { $0.state = .ended(why: why.isEmpty ? "The session could not start." : why, error: true) }
