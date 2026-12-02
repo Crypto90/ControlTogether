@@ -220,6 +220,12 @@ jobs:
           xcrun simctl launch "$device" net.gamernova.controltogether --looks --looks-skins
           sleep 30
           xcrun simctl io "$device" screenshot ../../dist/ios-skins-2.png
+      - name: Why the app stopped
+        if: failure()
+        run: |
+          for f in $(ls -t ~/Library/Logs/DiagnosticReports/ControlTogether* 2>/dev/null | head -2); do echo "== $f"; head -c 12000 "$f"; echo; done
+          xcrun simctl spawn booted log show --last 15m --style compact \
+            --predicate 'process == "ControlTogether" AND (messageType == fault OR messageType == error OR eventMessage CONTAINS[c] "exception" OR eventMessage CONTAINS[c] "assert")' | tail -60 || true
       - uses: actions/upload-artifact@v4
         with:
           name: ios
