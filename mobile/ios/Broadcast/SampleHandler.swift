@@ -35,6 +35,10 @@ final class SampleHandler: RPBroadcastSampleHandler {
     private var isPublic = false
     private var lastCommand: Int64 = 0
     private var heartbeat: DispatchSourceTimer?
+    /// A public room's pictures in the list (RoomPictures): how often it takes one of the screen, and the players'.
+    private var previewMs = 0
+    private var nextPicture = 0.0
+    private let faces = RoomFaces()
     // With `encoderLock`
     private let encoderLock = NSLock()
     private var encoder: ScreenEncoder?
@@ -73,6 +77,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
             beat.setEventHandler { [weak self] in
                 self?.writeState(tell: false) // the app sees by its time that the sharing still runs
                 self?.applyCommands()
+                self?.roomPicture()
             }
             beat.resume()
             heartbeat = beat
@@ -106,6 +111,11 @@ final class SampleHandler: RPBroadcastSampleHandler {
             SampleHandler.of(user)?.chatCame(o)
         }
         cb.keyframe = { user in SampleHandler.of(user)?.currentEncoder()?.forceKeyFrame() }
+        cb.blob = { user, hash, data, size in
+            guard let hash, let data, let s = SampleHandler.of(user) else { return }
+            s.faces.blob(String(cString: hash), Data(bytes: data, count: size))
+            s.files.async { if s.isPublic, let f = s.faces.again() { s.withHost { RoomPictures.sendFaces($0, f) } } }
+        }
         var error = [CChar](repeating: 0, count: 256)
         let made = avatar.withUnsafeBytes {
             ct_host_new(name, avatar.isEmpty ? nil : $0.bindMemory(to: UInt8.self).baseAddress, avatar.count, relay != 0 ? 15 : 7, policy,
@@ -208,6 +218,22 @@ final class SampleHandler: RPBroadcastSampleHandler {
         files.async { [self] in
             state = o
             writeState(tell: true)
+            let ms = o["previewMs"] as? Int ?? 0
+            if ms > 0 && previewMs <= 0 { nextPicture = ProcessInfo.processInfo.systemUptime + 1.5 }
+            previewMs = ms
+            if isPublic, let f = faces.players((o["players"] as? [[String: Any]] ?? []).map { $0["avatar"] as? String ?? "" }) {
+                withHost { RoomPictures.sendFaces($0, f) }
+            }
+        }
+    }
+
+    /// On `files`, every second: a picture of the screen as often as the list of public rooms takes one.
+    private func roomPicture() {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard isPublic, previewMs > 0, now >= nextPicture, let image = currentEncoder()?.lastImage() else { return }
+        nextPicture = now + Double(max(previewMs, 15000)) / 1000
+        if let jpeg = RoomPictures.jpeg(image, width: 640, height: 360, most: 48 * 1024) {
+            withHost { RoomPictures.sendPicture($0, jpeg) }
         }
     }
 

@@ -78,6 +78,13 @@ final class HostShare: ObservableObject {
     private var voicesOn = true
     private let audio: AudioOut?
     private weak var remote: DeviceShare?
+    /// A public room's pictures in the list (RoomPictures): how often it takes one of the game, the players'.
+    private var previewMs = 0
+    private var nextPicture = Date.distantPast
+    private var pictureTimer: Timer?
+    private let faces = RoomFaces()
+    /// What the game shows now (the console's next key frame), for the list's picture of the room.
+    private var snapshot: ((@escaping (CGImage?) -> Void) -> Void)?
 
     /// Sharing one's own console or game computer: the host here, set up as the settings say.
     init(name: String, avatar: Data?, choice: ShareChoice, settings: AppSettings, audio: AudioOut) {
@@ -104,6 +111,13 @@ final class HostShare: ObservableObject {
             guard let user, let pcm, stream >= Int32(CT_STREAM_VOICE) else { return }
             Unmanaged<HostShare>.fromOpaque(user).takeUnretainedValue().voice(stream, pcm, Int(frames), Int(channels), Double(rate))
         }
+        // Players' pictures, for the list of public rooms
+        cb.blob = { user, hash, data, size in
+            guard let user, let hash, let data else { return }
+            let h = Unmanaged<HostShare>.fromOpaque(user).takeUnretainedValue()
+            h.faces.blob(String(cString: hash), Data(bytes: data, count: size))
+            DispatchQueue.main.async { if h.isPublic, let f = h.faces.again() { h.withAnyHandle { RoomPictures.sendFaces($0, f) } } }
+        }
         let relaySetup = settings.relaySetup
         var error = [CChar](repeating: 0, count: 256)
         let a = avatar ?? Data()
@@ -126,6 +140,35 @@ final class HostShare: ObservableObject {
         ct_host_set_room(h, choice.room)
         let key = settings.validSupporterKey
         if !key.isEmpty { ct_host_set_supporter(h, key) }
+        // A public room shows the game's picture from Sony's catalog, and one of the game now and then
+        let (pub, titleId) = RoomPictures.publicTitle(choice.room)
+        if pub && !titleId.isEmpty {
+            let room = choice.room
+            RoomPictures.cover(titleId: titleId) { [weak self] cover in
+                guard !cover.isEmpty else { return }
+                self?.withAnyHandle { ct_host_set_room($0, RoomPictures.room(room, cover: cover)) }
+            }
+        }
+        if pub {
+            pictureTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.roomPicture() }
+        }
+    }
+
+    /// Every second: a picture of the game as often as the list of public rooms takes one.
+    private func roomPicture() {
+        guard previewMs > 0, Date() >= nextPicture, let take = snapshot else { return }
+        nextPicture = Date().addingTimeInterval(Double(max(previewMs, 15000)) / 1000)
+        take { [weak self] image in
+            guard let image, let jpeg = RoomPictures.jpeg(image, width: 640, height: 360, most: 48 * 1024) else { return }
+            self?.withAnyHandle { RoomPictures.sendPicture($0, jpeg) }
+        }
+    }
+
+    /// The host while it is there, starting or not (what is safe at any time: the room, its pictures).
+    private func withAnyHandle(_ body: (OpaquePointer) -> Void) {
+        gate.lock()
+        defer { gate.unlock() }
+        if let h = handle { body(h) }
     }
 
     /// This device: the broadcast extension is the host; this shows what it writes and sends it commands.
@@ -166,6 +209,9 @@ final class HostShare: ObservableObject {
                 if ok {
                     if self.invite.isEmpty { self.invite = Rooms.shown(text) }
                     withHandle { session.shareWith($0) }
+                    self.snapshot = { [weak session] done in
+                        if let session { session.still(done) } else { done(nil) }
+                    }
                 } else {
                     problem = reason.isEmpty ? "Sharing could not start here." : HostShare.plain(reason)
                 }
@@ -206,6 +252,12 @@ final class HostShare: ObservableObject {
         relay = o["relay"] as? Int ?? 0
         relayError = HostShare.plain(o["relayError"] as? String ?? "")
         relayFallback = o["relayFallback"] as? Bool ?? false
+        let ms = o["previewMs"] as? Int ?? 0
+        if ms > 0 && previewMs <= 0 { nextPicture = Date().addingTimeInterval(1.5) }
+        previewMs = ms
+        if isPublic && !device, let f = faces.players(players.map { $0.avatar }) {
+            withAnyHandle { RoomPictures.sendFaces($0, f) }
+        }
     }
 
     /// This device: what the extension wrote (its state with the room's, and the chat).
@@ -281,6 +333,9 @@ final class HostShare: ObservableObject {
     /// Stops sharing one's console or game computer (it goes on by itself).
     func close() {
         guard !device else { return }
+        pictureTimer?.invalidate()
+        pictureTimer = nil
+        snapshot = nil
         voiceGate.lock()
         voicesOn = false
         voiceGate.unlock()
@@ -481,6 +536,9 @@ struct ShareSetupView: View {
     let kind: ShareKind
     let start: (ShareChoice) -> Void
     let cancel: () -> Void
+    /// What one's console says it plays, and its title id (for the game's picture in the list).
+    var playing = ""
+    var titleId = ""
     @State private var policy = 2
     @State private var listed = false
     @State private var title = ""
@@ -550,7 +608,7 @@ struct ShareSetupView: View {
             if kind == .device && policy == 0 { policy = 2 }
             listed = s.sharePublic
             title = s.shareTitle
-            game = s.shareGame
+            game = playing.isEmpty ? s.shareGame : playing
             lang = s.shareLang
         }
     }
@@ -562,17 +620,18 @@ struct ShareSetupView: View {
         s.shareTitle = title
         s.shareGame = game
         s.shareLang = lang
-        start(ShareChoice(policy: policy, isPublic: listed, room: Self.room(kind: kind, listed: listed, title: title, game: game, lang: lang)))
+        let id = game.trimmingCharacters(in: .whitespaces) == playing.trimmingCharacters(in: .whitespaces) ? titleId : ""
+        start(ShareChoice(policy: policy, isPublic: listed, room: Self.room(kind: kind, listed: listed, title: title, game: game, lang: lang, titleId: id)))
     }
 
     /// The room as ct_host_set_room takes it.
-    static func room(kind: ShareKind, listed: Bool, title: String, game: String, lang: String) -> String {
+    static func room(kind: ShareKind, listed: Bool, title: String, game: String, lang: String, titleId: String = "") -> String {
         var o: [String: Any] = [
             "public": listed,
             "title": title.trimmingCharacters(in: .whitespacesAndNewlines),
             "game": game.trimmingCharacters(in: .whitespacesAndNewlines),
             "lang": lang,
-            "titleId": "",
+            "titleId": titleId,
         ]
         switch kind {
         case .console(let ps5):

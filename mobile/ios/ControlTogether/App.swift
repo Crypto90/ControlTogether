@@ -237,7 +237,11 @@ final class AppModel: ObservableObject {
         gcFinder = nil
     }
 
+    /// What one's own console said it plays when it was last seen on the network (for a shared room).
+    var playingSeen: FoundConsole?
+
     func playConsole(_ c: MyConsole) {
+        playingSeen = finder?.found.values.first { (!$0.consoleId.isEmpty && $0.consoleId == c.consoleId) || $0.host == c.host }
         stopFinder()
         touch = PadState()
         sentKind = -1
