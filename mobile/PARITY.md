@@ -27,9 +27,9 @@ Status: ✅ in the apps · 🟡 in part · ⬜ to come · ✖ not possible there
 | Game computer: switch Game Mode / Desktop | ✅ | ✅ | ✅ | where the host lets guests |
 | Voice chat, mute | ✅ | ✅ | ✅ | |
 | Mute somebody just for me | ✅ | ✅ | ✅ | |
-| Webcams (see and send) | ✅ | ⬜ | ⬜ | phase 2 |
+| Webcams (see and send) | ✅ | ✅ | ✅ | the front camera, eight small pictures a second, as the desktop's |
 | Room music: hear it | ✅ | ✅ | ✅ | |
-| Room music: now playing, cover, controls, play my own | ✅ | ⬜ | ⬜ | phase 2 |
+| Room music: now playing, cover, controls, the host's list | ✅ | ✅ | ✅ | playing music of one's own to the room: later |
 | Text chat | ✅ | ✅ | ✅ | |
 | Chat: replies, reactions, read marks, link previews, emoji | ✅ | ✅ | ✅ | emoji from the system's keyboard; shortcodes and sending a preview of one's own link: later |
 | Players: pictures, controllers, battery, supporter heart, who talks | ✅ | ✅ | ✅ | |
@@ -43,14 +43,16 @@ Status: ✅ in the apps · 🟡 in part · ⬜ to come · ✖ not possible there
 
 | | Desktop | Android, TV | iPhone, iPad | Notes |
 | :--- | :---: | :---: | :---: | :--- |
-| Identity, friend code and link, devices sharing one identity | ✅ | ⬜ | ⬜ | phase 2 |
-| Who is online, what they play, when they are free, Join | ✅ | ⬜ | ⬜ | phase 2 |
-| Chats with each friend and in groups, plans | ✅ | ⬜ | ⬜ | phase 2 |
-| Notifications | ✅ (tray) | ⬜ | ⬜ | phase 2: the app open; in the background needs push (later) |
+| Identity, friend code and link, devices sharing one identity | ✅ | ✅ | ✅ | |
+| Who is online, what they play, when they are free, Join | ✅ | ✅ | ✅ | Join goes straight into the session in the app |
+| Chats with each friend and in groups, plans | ✅ | ✅ | ✅ | |
+| Notifications | ✅ (tray) | 🟡 | 🟡 | a notice while the app is open; in the background needs push (later) |
 
-Friends move into the shared core (C++, the same code for Android and iOS, held to the same test
-vectors as the desktop app and the page: `test/web/friends-vectors.json`), from the desktop's client
-(`gui/src/friends.cpp`) without Qt, with its cryptography as it is (`coplay/src/friends_crypto.cpp`).
+Friends are the page's own (`web/friends.html` with `js/friendsapp.js`): its friends panel, which
+the page keeps the same as the desktop app's, in a web view that lives as long as the app, with the
+page's files packed into the app. Its requests to the friends server go through the app, without a
+page's Origin, as the desktop app's do (the server refuses other pages). Android's system web view
+has to be Chrome 90 or newer (else Friends say how to update it); iOS 16's is.
 
 ## Playing your own console or computer
 

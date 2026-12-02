@@ -8,6 +8,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
@@ -56,7 +58,9 @@ fun FriendsScreen(web: FriendsWeb, inGame: Boolean, onClose: () -> Unit) {
         }
         AndroidView(
             factory = { web.detached() },
-            modifier = if (side) Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(480.dp) else Modifier.fillMaxSize(),
+            // The page cannot see Android's bars (no safe-area insets in a web view): room for them here
+            modifier = (if (side) Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(480.dp) else Modifier.fillMaxSize())
+                .background(Ct.ground).systemBarsPadding().imePadding(),
         )
     }
 }
