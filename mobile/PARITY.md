@@ -69,16 +69,17 @@ has to be Chrome 90 or newer (else Friends say how to update it); iOS 16's is.
 
 | | Desktop | Android, TV | iPhone, iPad | Notes |
 | :--- | :---: | :---: | :---: | :--- |
-| Share a PS5 or PS4 (or a game computer) with friends | ✅ | ✅ | 🟡 | the console's picture passed on as it is; the meeting point and an address at home. iOS only while the app is in front; Android while it is open too (a service that keeps it going: later). Untested on real devices |
-| Share this device's screen | ✅ | ⬜ | ✖ | Android: watch only (nobody can press in another app); iOS allows no such capture |
-| Who gets in, public rooms, room code, relay | ✅ | 🟡 | 🟡 | how everybody plays, letting in, removing, closing the room, chat; friends in a web browser, public rooms, room codes and the relay: later |
+| Share a PS5 or PS4 (or a game computer) with friends | ✅ | ✅ | ✅ | the console's picture passed on as it is; the meeting point and an address at home. Goes on in the background: Android with a notification and Stop sharing (a foreground service, the processor and Wi-Fi kept awake), iOS while its sound plays. Untested on real devices |
+| Share this device's screen (This device) | ✅ | ✅ | ✅ | friends watch and talk: a phone takes no controller from outside. Android: MediaProjection onto the H.264 encoder, other apps' sound from Android 10 on; a friend the host lets tap can touch the screen (an accessibility service the user turns on once). iOS: a screen broadcast (ReplayKit extension, started from iOS's sheet); friends' voices are not played while it runs (iOS would send them back to them) |
+| Who gets in, public rooms, room code, relay, web browsers | ✅ | ✅ | ✅ | Ask to join, Join as viewers, Join and play; how everybody plays, letting in, removing, closing the room, chat, the host's voice chat; friends in a web browser (libdatachannel in the core), the public room with its cover, pictures of the game and the players' pictures, the room code, the relay (the project's with a supporter key, or one's own): Settings › Hosting and the share sheet |
 | Going live on Twitch, OBS overlays, stream scenes | ✅ | ✖ | ✖ | a desktop thing: the phone's own streaming apps do it |
 
 ## Settings and the rest
 
 | | Desktop | Android, TV | iPhone, iPad | Notes |
 | :--- | :---: | :---: | :---: | :--- |
-| Settings (name, picture, network, meeting point, stream quality, sound, controllers) | ✅ | ✅ | ✅ | picture size; game, voices and room music each with its volume; controller test and rumble strength (the desktop's six levels); meeting point and STUN server; About. Hosting's settings come with hosting |
+| Settings (name, picture, network, meeting point, stream quality, sound, controllers, hosting) | ✅ | ✅ | ✅ | picture size; game, voices and room music each with its volume; controller test and rumble strength (the desktop's six levels); meeting point and STUN server; hosting (friends in a web browser, the relay); About |
+| The intro film | ✅ | ✅ | ✅ | the desktop's film in the apps' words (one's PlayStation, game computer, This device), rendered to `mobile/intro/raw`: by itself at the first start, again from How it works; upright on a phone held upright; its doors pressed where it draws them |
 | Supporter key, Ko-fi codes, skins | ✅ | ✅ | ✅ | Settings › Controller skins: the page's skins page (web/looks.html) with the project's skins (try on, wear, choose with a code's credits), codes from Ko-fi, membership keys; proofs and the installation key as the desktop's |
 | Updates | ✅ (in the app) | ✅ | ⬜ | Android: Settings › Updates installs the release's APK, checked against its `.sha256`, with Android's confirmation; once a day at the start (`mobile/README.md`, "Updates and signing"). iOS: through the store or re-signing |
 | Stores | – | ⬜ | ⬜ | later: Play Store, Amazon Appstore, App Store (needs an Apple Developer account) |
@@ -94,9 +95,13 @@ has to be Chrome 90 or newer (else Friends say how to update it); iOS 16's is.
    notifications: later.
 3. **Phase 3 (done 2026-12-02, untested with real consoles and devices):** a PS5 or PS4 and a game
    computer of your own, DualSense effects, keyboard and mouse, remote desktop.
-4. **Phase 4 (first part done 2026-12-02):** hosting one's own console or game computer from Android
-   and iOS (while in front). Still to come: friends in a web browser, public rooms, room codes, the
-   relay, and on Android a service that keeps sharing in the background.
+4. **Phase 4 (done 2026-12-02, real devices untested):** hosting from Android and iOS as the
+   desktop's Host page: one's own console or game computer, or This device's screen; friends in a
+   web browser, public rooms with their pictures, room codes, the relay, the host's voice chat,
+   sharing in the background; friends' taps on an Android phone; the intro film.
+5. **Phase 5 (under way):** Remote Play away from home over PSN, DualSense haptics and Android's
+   adaptive triggers, HDR, playing music of one's own to the room, the chat's shortcodes and one's
+   own link previews, choosing the statistics line, friends' news while the app is closed.
 
 Every phase is tested as the first one: the core against a real co-play host, the Android app in the
 emulator against `coplay-sim`, the iOS app in the simulator; and on the owner's devices (Fire TV

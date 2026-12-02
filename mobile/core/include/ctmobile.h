@@ -153,6 +153,12 @@ typedef struct ct_callbacks
 	 * next frame the app's encoder makes should be one.
 	 */
 	void (*keyframe)(void *user);
+	/*
+	 * Sharing this device: a friend the host lets touch it (ct_host_set_desktop) points at the shared
+	 * picture: x, y 0..65535 from its top left, buttons (1 left, 2 right) held now, the wheel moved by
+	 * wheel_y (1/120 notches, up positive) since the last; `gone`: they let go of everything.
+	 */
+	void (*pointer)(void *user, int slot, int buttons, int x, int y, int wheel_y, int gone);
 } ct_callbacks;
 
 /* For http_post: the meeting point's answer. */
@@ -523,6 +529,8 @@ void ct_host_device_audio(ct_host *host, const int16_t *pcm, size_t frames, int 
  * maybe muted); while open and not muted, what it hears goes to everybody.
  */
 void ct_host_set_mic(ct_host *host, int open, int muted);
+/* Lets a friend touch this device's screen (their pointer through ct_callbacks pointer), or not; "desktop" in the state's players. */
+void ct_host_set_desktop(ct_host *host, int slot, int allowed);
 void ct_host_mic(ct_host *host, const int16_t *pcm, size_t frames, int rate);
 /* 0 Together, 1 One at a time, 2 Only me, 3 Each their own controller. */
 void ct_host_set_mode(ct_host *host, int mode);

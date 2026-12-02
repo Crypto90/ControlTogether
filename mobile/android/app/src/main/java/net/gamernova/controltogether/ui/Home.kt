@@ -76,6 +76,8 @@ fun HomeScreen(
     friendsNews: Int = 0,
     onFriends: () -> Unit = {},
     onSettings: () -> Unit = {},
+    /** How it works: the intro film again. */
+    onIntro: () -> Unit = {},
     /** Your PS5 or PS4 (ConsolesCard), under joining a friend. */
     consoles: (@Composable () -> Unit)? = null,
 ) {
@@ -130,6 +132,8 @@ fun HomeScreen(
             Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp)) {
                 // Friends at the top right, as the desktop's people button on its start page, with what is new
                 Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                    CtButton("How it works", primary = false, onClick = onIntro,
+                        padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 9.dp))
                     CtButton("Settings", primary = false, onClick = onSettings,
                         padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 9.dp))
                     Box {

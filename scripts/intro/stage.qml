@@ -18,6 +18,8 @@ Item {
      * first second decides whether anybody watches the next.
      */
     property string promo: ""
+    /** "1": the film for the apps on phones, tablets and TVs (IntroFilm's mobile), as mobile/ plays it. */
+    property string mobile: ""
 
     readonly property bool upright: tall === "1"
     readonly property bool video: promo === "1"
@@ -48,6 +50,7 @@ Item {
             t: root.t
             tall: root.upright
             promo: root.video
+            mobile: root.mobile === "1"
         }
 
         // The line the upright video opens with: there from its first picture, gone when the name comes

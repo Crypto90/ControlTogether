@@ -1041,7 +1041,8 @@ int main()
 			std::mutex mutex;
 			std::vector<std::string> bodies;
 			std::string state;
-			std::atomic<int> keyframes{0}, voices{0};
+			std::atomic<int> keyframes{0}, voices{0}, taps{0};
+			std::atomic<int> tap_x{0};
 			bool Sent(const std::string &part)
 			{
 				std::lock_guard<std::mutex> lock(mutex);
@@ -1076,6 +1077,14 @@ int main()
 			l->state = json;
 		};
 		hcb.keyframe = [](void *u) { static_cast<ListSeen *>(u)->keyframes++; };
+		hcb.pointer = [](void *u, int, int buttons, int x, int, int, int gone) {
+			auto *l = static_cast<ListSeen *>(u);
+			if(!gone && (buttons & 1))
+			{
+				l->tap_x = x;
+				l->taps++;
+			}
+		};
 		hcb.audio = [](void *u, int stream, const int16_t *, size_t, int, int) {
 			if(stream >= CT_STREAM_VOICE)
 				static_cast<ListSeen *>(u)->voices++;
@@ -1177,6 +1186,14 @@ int main()
 			}, 5000));
 			// The list hears of the second player
 			CHECK(WaitFor([&] { return ls.Sent("players=2"); }, 5000));
+			// A friend the host lets touch the screen: their pointer reaches the app
+			ct_host_set_desktop(hs, 1, 1);
+			CHECK(WaitFor([&] { return ls.Says("\"desktop\":true"); }, 3000));
+			CHECK(WaitFor([&] {
+				ct_session_key_mouse(fr, 1, 0, 0, 0, 0, nullptr, 0, 1, 32768, 16000);
+				return ls.taps > 0;
+			}, 5000));
+			CHECK(ls.tap_x == 32768);
 			ct_session_free(fr);
 		}
 		ct_host_free(hs);

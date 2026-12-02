@@ -178,6 +178,11 @@ jobs:
           xcrun simctl launch "$device" net.gamernova.controltogether
           sleep 8
           mkdir -p ../../dist
+          # The first start shows the intro film by itself; the start page with the tests' way in
+          xcrun simctl io "$device" screenshot ../../dist/ios-intro.png
+          xcrun simctl terminate "$device" net.gamernova.controltogether || true
+          xcrun simctl launch "$device" net.gamernova.controltogether --start
+          sleep 6
           xcrun simctl io "$device" screenshot ../../dist/ios-start.png
           # Friends: the page's panel in the app (and whether its web view has WebCrypto)
           xcrun simctl terminate "$device" net.gamernova.controltogether || true
@@ -250,8 +255,12 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
             adb install -r dist/*.apk
+            # The first start shows the intro film by itself; Back skips it to the start page
             adb shell am start -n net.gamernova.controltogether/.MainActivity
-            sleep 6
+            sleep 8
+            adb exec-out screencap -p > dist/android-intro.png
+            adb shell input keyevent KEYCODE_BACK
+            sleep 3
             adb exec-out screencap -p > dist/android-home.png
             adb shell am force-stop net.gamernova.controltogether
             adb shell am start -n net.gamernova.controltogether/.MainActivity --ez friends true

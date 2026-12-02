@@ -229,6 +229,16 @@ class MainActivity : ComponentActivity() {
         finder = null
     }
 
+    /** The intro film over everything: at the first start of a new installation, and from How it works. */
+    private var introOpen by mutableStateOf(false)
+
+    private fun introDone(door: String) {
+        introOpen = false
+        keep.introState = "seen"
+        // Its doors: Host a game goes to what can be shared here, Join a friend to the start page's invite
+        if (door == "host") android.widget.Toast.makeText(this, "Your PS5 or PS4, your game computer, or This device: further down the start page.", android.widget.Toast.LENGTH_LONG).show()
+    }
+
     /** One's own console that plays now (for what a shared room says it plays). */
     private var playingConsole: MyConsole? = null
 
@@ -591,6 +601,8 @@ class MainActivity : ComponentActivity() {
         readLink(intent)
         displays.registerDisplayListener(displayListener, null)
         if (Build.VERSION.SDK_INT >= 26) window.decorView.setOnCapturedPointerListener { _, e -> onCaptured(e) }
+        // The intro film by itself once, at the first start (not when a link opened the app, nor in the tests)
+        if (keep.introState == "pending" && intent?.data == null && intent?.extras == null) introOpen = true
         // Stop sharing from the notification (or the app swiped away)
         HostingService.onStop = { runOnUiThread { stopSharing() } }
         setContent {
@@ -635,6 +647,7 @@ class MainActivity : ComponentActivity() {
                         friendsNews = friendsNews,
                         onFriends = { openFriends() },
                         onSettings = { settingsOpen = true },
+                        onIntro = { introOpen = true },
                         consoles = {
                             net.gamernova.controltogether.ui.ConsolesCard(
                                 mine = myConsoles, found = found,
@@ -701,6 +714,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 looks?.let { l -> net.gamernova.controltogether.ui.LooksScreen(l, onClose = { closeLooks() }) }
+                if (introOpen) net.gamernova.controltogether.ui.IntroScreen(onDone = { introDone(it) })
                 pairing?.let { p ->
                     net.gamernova.controltogether.ui.PairScreen(p, gcStore.appId, "ControlTogether on ${defaultName()}",
                         onDone = { g -> myComputers = gcStore.keep(g); pairing = null },

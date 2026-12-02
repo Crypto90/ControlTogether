@@ -1,201 +1,599 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
-// Sharing one's own console or game computer with friends from this iPhone or iPad (ct_host_*):
-// the desktop app's Host page in short. iOS lets it run while the app is open.
+// Sharing with friends from this iPhone or iPad (ct_host_*): one's own console or game computer
+// (the host runs here, and goes on in the background while the console's sound plays), or this
+// device's own screen (the host runs in the broadcast extension, DeviceShare.swift). The desktop
+// app's Host page in short: Share with friends first (who gets in, a public room), then the panel
+// with the invite, the room code, the link for web browsers, the relay, the voice chat, who is
+// here, who knocks and the chat.
 
 import CTCore
 import SwiftUI
 import UIKit
 
+/// What is shared.
+enum ShareKind: Equatable {
+    case console(ps5: Bool)
+    case gameComputer
+    case device
+}
+
+/// What Share with friends chose: who gets in (ct_host_new's policy), and the room as ct_host_set_room takes it.
+struct ShareChoice {
+    let policy: Int
+    let isPublic: Bool
+    let room: String
+}
+
+extension ConsoleSession {
+    var shareKind: ShareKind {
+        switch target {
+        case .console(let c): return .console(ps5: c.ps5)
+        case .gameComputer: return .gameComputer
+        }
+    }
+}
+
 struct Knock: Identifiable, Equatable {
     let id: String
     let name: String
+    var web = false
 }
 
+/// A room shared from here: what the panel shows, and what it can do. The host is the core on this
+/// device (one's console or game computer), or the broadcast extension (This device, `remote`).
 final class HostShare: ObservableObject {
     @Published private(set) var invite = ""
+    /// The link for friends in a web browser ("" without).
+    @Published private(set) var web = ""
+    /// The room code, "1234 5678 9012", while the list keeps it.
+    @Published private(set) var code = ""
+    @Published private(set) var isPublic: Bool
+    @Published private(set) var listed = false
+    @Published private(set) var listProblem = ""
+    /// The relay: 0 off, 1 connecting, 2 connected, 3 failed.
+    @Published private(set) var relay = 0
+    @Published private(set) var relayError = ""
+    @Published private(set) var relayFallback = false
+    /// What the relay's setting said at the start: shared without the relay then.
+    @Published private(set) var relayProblem = ""
     @Published private(set) var problem = ""
     @Published private(set) var mode = "together"
     @Published private(set) var locked = false
     @Published private(set) var players: [Player] = []
     @Published private(set) var pending: [Knock] = []
     @Published private(set) var chat: [ChatLine] = []
-    private var handle: OpaquePointer?
+    @Published private(set) var talking = false
+    @Published private(set) var muted = false
+    /// This device: the broadcast hears the microphone (switched on in iOS's window).
+    @Published private(set) var micSeen = false
+    /// This device's screen, shared by the broadcast extension.
+    let device: Bool
 
-    init(name: String, avatar: Data?, maxGuests: Int) {
+    private let gate = NSLock()
+    private var handle: OpaquePointer?
+    private var starting = false
+    /// Friends' voices go to the console's sound while this is on (with `voiceGate`).
+    private let voiceGate = NSLock()
+    private var voicesOn = true
+    private let audio: AudioOut?
+    private weak var remote: DeviceShare?
+    /// A public room's pictures in the list (RoomPictures): how often it takes one of the game, the players'.
+    private var previewMs = 0
+    private var nextPicture = Date.distantPast
+    private var pictureTimer: Timer?
+    private let faces = RoomFaces()
+    /// What the game shows now (the console's next key frame), for the list's picture of the room.
+    private var snapshot: ((@escaping (CGImage?) -> Void) -> Void)?
+
+    /// Sharing one's own console or game computer: the host here, set up as the settings say.
+    init(name: String, avatar: Data?, choice: ShareChoice, settings: AppSettings, audio: AudioOut) {
+        device = false
+        isPublic = choice.isPublic
+        self.audio = audio
         var cb = ct_callbacks()
         cb.user = Unmanaged.passUnretained(self).toOpaque()
-        cb.http_post = { _, answer, url, body, timeout in
-            guard let url = url.flatMap({ URL(string: String(cString: $0)) }) else { return 0 }
-            var request = URLRequest(url: url, timeoutInterval: TimeInterval(timeout) / 1000)
-            request.httpMethod = "POST"
-            request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-            request.httpBody = body.map { Data(String(cString: $0).utf8) }
-            let done = DispatchSemaphore(value: 0)
-            var status: Int32 = -1
-            var payload = Data()
-            URLSession.shared.dataTask(with: request) { data, response, _ in
-                if let r = response as? HTTPURLResponse {
-                    status = Int32(r.statusCode)
-                    payload = (data ?? Data()).prefix(64 * 1024)
-                }
-                done.signal()
-            }.resume()
-            done.wait()
-            if status < 0 { return 0 }
-            payload.withUnsafeBytes { raw in ct_http_answer(answer, status, raw.bindMemory(to: CChar.self).baseAddress, payload.count) }
-            return 1
-        }
+        cb.http_post = HostNet.post
         cb.state = { user, json in
             guard let user, let json, let data = String(cString: json).data(using: .utf8),
                   let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
             let h = Unmanaged<HostShare>.fromOpaque(user).takeUnretainedValue()
-            let players = (o["players"] as? [[String: Any]] ?? []).map { p in
-                Player(slot: p["slot"] as? Int ?? 0, name: p["name"] as? String ?? "", host: p["host"] as? Bool ?? false,
-                       inControl: p["inControl"] as? Bool ?? false, canControl: p["canControl"] as? Bool ?? false,
-                       controller: p["controller"] as? Int ?? 0, web: p["web"] as? Bool ?? false, supporter: false, mayWake: false,
-                       battery: p["battery"] as? Int ?? 255, media: p["media"] as? Int ?? 0, avatar: "")
-            }
-            let pending = (o["pending"] as? [[String: Any]] ?? []).map { Knock(id: $0["id"] as? String ?? "", name: $0["name"] as? String ?? "") }
-            let mode = o["mode"] as? String ?? "together"
-            let locked = o["locked"] as? Bool ?? false
-            DispatchQueue.main.async {
-                h.players = players
-                h.pending = pending
-                h.mode = mode
-                h.locked = locked
-            }
+            DispatchQueue.main.async { h.apply(o) }
         }
         cb.chat = { user, json in
             guard let user, let json, let data = String(cString: json).data(using: .utf8),
                   let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
             let h = Unmanaged<HostShare>.fromOpaque(user).takeUnretainedValue()
-            let line = ChatLine(seq: o["seq"] as? Int ?? 0, up: 0, slot: o["slot"] as? Int ?? 0, name: o["name"] as? String ?? "",
-                                text: o["text"] as? String ?? "", own: o["own"] as? Bool ?? false, history: false)
-            DispatchQueue.main.async { h.chat = (h.chat.filter { $0.seq != line.seq } + [line]).suffix(200).map { $0 } }
+            let line = HostShare.chatLine(o)
+            DispatchQueue.main.async { h.chat = Array((h.chat.filter { $0.seq != line.seq } + [line]).suffix(200)) }
         }
+        cb.audio = { user, stream, pcm, frames, channels, rate in
+            guard let user, let pcm, stream >= Int32(CT_STREAM_VOICE) else { return }
+            Unmanaged<HostShare>.fromOpaque(user).takeUnretainedValue().voice(stream, pcm, Int(frames), Int(channels), Double(rate))
+        }
+        // Players' pictures, for the list of public rooms
+        cb.blob = { user, hash, data, size in
+            guard let user, let hash, let data else { return }
+            let h = Unmanaged<HostShare>.fromOpaque(user).takeUnretainedValue()
+            h.faces.blob(String(cString: hash), Data(bytes: data, count: size))
+            DispatchQueue.main.async { if h.isPublic, let f = h.faces.again() { h.withAnyHandle { RoomPictures.sendFaces($0, f) } } }
+        }
+        let relaySetup = settings.relaySetup
         var error = [CChar](repeating: 0, count: 256)
         let a = avatar ?? Data()
-        handle = a.withUnsafeBytes {
-            ct_host_new(name, a.isEmpty ? nil : $0.bindMemory(to: UInt8.self).baseAddress, a.count, Int32(maxGuests), 0, &cb, &error, error.count)
+        // Seven friends at most, fifteen with a relay (the core keeps to it)
+        let made = a.withUnsafeBytes {
+            ct_host_new(name, a.isEmpty ? nil : $0.bindMemory(to: UInt8.self).baseAddress, a.count, relaySetup.mode != 0 ? 15 : 7,
+                        Int32(choice.policy), &cb, &error, error.count)
         }
+        handle = made
+        guard let h = made else { return }
+        _ = ct_host_set_network(h, settings.meet ? 1 : 0, settings.stun)
+        _ = ct_host_set_web(h, settings.hostWeb ? 1 : 0)
+        if relaySetup.mode != 0 {
+            var why = [CChar](repeating: 0, count: 256)
+            if ct_host_set_relay(h, relaySetup.mode, relaySetup.key, &why, why.count) == 0 {
+                relayProblem = HostShare.plain(String(cString: why))
+                _ = ct_host_set_relay(h, 0, nil, nil, 0)
+            }
+        }
+        ct_host_set_room(h, choice.room)
+        let key = settings.validSupporterKey
+        if !key.isEmpty { ct_host_set_supporter(h, key) }
+        // A public room shows the game's picture from Sony's catalog, and one of the game now and then
+        let (pub, titleId) = RoomPictures.publicTitle(choice.room)
+        if pub && !titleId.isEmpty {
+            let room = choice.room
+            RoomPictures.cover(titleId: titleId) { [weak self] cover in
+                guard !cover.isEmpty else { return }
+                self?.withAnyHandle { ct_host_set_room($0, RoomPictures.room(room, cover: cover)) }
+            }
+        }
+        if pub {
+            pictureTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.roomPicture() }
+        }
+    }
+
+    /// Every second: a picture of the game as often as the list of public rooms takes one.
+    private func roomPicture() {
+        guard previewMs > 0, Date() >= nextPicture, let take = snapshot else { return }
+        nextPicture = Date().addingTimeInterval(Double(max(previewMs, 15000)) / 1000)
+        take { [weak self] image in
+            guard let image, let jpeg = RoomPictures.jpeg(image, width: 640, height: 360, most: 48 * 1024) else { return }
+            self?.withAnyHandle { RoomPictures.sendPicture($0, jpeg) }
+        }
+    }
+
+    /// The host while it is there, starting or not (what is safe at any time: the room, its pictures).
+    private func withAnyHandle(_ body: (OpaquePointer) -> Void) {
+        gate.lock()
+        defer { gate.unlock() }
+        if let h = handle { body(h) }
+    }
+
+    /// This device: the broadcast extension is the host; this shows what it writes and sends it commands.
+    init(remote: DeviceShare) {
+        device = true
+        isPublic = false
+        audio = nil
+        self.remote = remote
     }
 
     /// Starts sharing what `session` plays; the invite comes into `invite`.
     func start(_ session: ConsoleSession) {
-        guard let h = handle else { problem = "Sharing could not start here."; return }
-        let address = Self.localAddress()
-        DispatchQueue.global().async { [weak self] in
-            var invite = [CChar](repeating: 0, count: 2048)
+        gate.lock()
+        guard let h = handle, !starting else {
+            gate.unlock()
+            problem = "Sharing could not start here."
+            return
+        }
+        starting = true
+        gate.unlock()
+        let address = HostNet.localAddress()
+        DispatchQueue.global().async { [self] in
+            var link = [CChar](repeating: 0, count: 2048)
             var why = [CChar](repeating: 0, count: 256)
-            let ok = ct_host_start(h, address, &invite, invite.count, &why, why.count) != 0
-            let text = String(cString: invite)
+            let ok = ct_host_start(h, address, &link, link.count, &why, why.count) != 0
+            let text = String(cString: link)
             let reason = String(cString: why)
-            DispatchQueue.main.async {
-                guard let self else { return }
+            gate.lock()
+            starting = false
+            let gone = handle == nil
+            gate.unlock()
+            if gone {
+                // Closed while it started
+                ct_host_free(h)
+                return
+            }
+            DispatchQueue.main.async { [self] in
                 if ok {
-                    self.invite = Rooms.shown(text)
-                    session.shareWith(h)
+                    if self.invite.isEmpty { self.invite = Rooms.shown(text) }
+                    withHandle { session.shareWith($0) }
+                    self.snapshot = { [weak session] done in
+                        if let session { session.still(done) } else { done(nil) }
+                    }
                 } else {
-                    self.problem = reason.isEmpty ? "Sharing could not start here." : reason
+                    problem = reason.isEmpty ? "Sharing could not start here." : HostShare.plain(reason)
                 }
             }
         }
     }
 
-    func setMode(_ m: Int32) { if let h = handle { ct_host_set_mode(h, m) } }
-    func admit(_ k: Knock, _ allow: Bool) { if let h = handle { ct_host_admit(h, k.id, allow ? 1 : 0) } }
-    func kick(_ slot: Int) { if let h = handle { ct_host_kick(h, Int32(slot)) } }
-    func lock(_ on: Bool) { if let h = handle { ct_host_lock(h, on ? 1 : 0) } }
-    func say(_ text: String) { if let h = handle, !text.isEmpty { _ = ct_host_chat(h, text) } }
+    private func withHandle(_ body: (OpaquePointer) -> Void) {
+        gate.lock()
+        defer { gate.unlock() }
+        if let h = handle, !starting { body(h) }
+    }
 
+    private func voice(_ stream: Int32, _ pcm: UnsafePointer<Int16>, _ frames: Int, _ channels: Int, _ rate: Double) {
+        voiceGate.lock()
+        defer { voiceGate.unlock() }
+        if voicesOn { audio?.play(stream: stream, pcm, frames: frames, channels: channels, rate: rate) }
+    }
+
+    /// The room's state as the core has it (ct_host_new's state JSON), on the main thread.
+    func apply(_ o: [String: Any]) {
+        players = (o["players"] as? [[String: Any]] ?? []).map { p in
+            Player(slot: p["slot"] as? Int ?? 0, name: p["name"] as? String ?? "", host: p["host"] as? Bool ?? false,
+                   inControl: p["inControl"] as? Bool ?? false, canControl: p["canControl"] as? Bool ?? false,
+                   controller: p["controller"] as? Int ?? 0, web: p["web"] as? Bool ?? false, supporter: p["supporter"] as? Bool ?? false,
+                   mayWake: false, battery: p["battery"] as? Int ?? 255, media: p["media"] as? Int ?? 0, avatar: p["avatar"] as? String ?? "")
+        }
+        pending = (o["pending"] as? [[String: Any]] ?? []).map {
+            Knock(id: $0["id"] as? String ?? "", name: $0["name"] as? String ?? "", web: $0["web"] as? Bool ?? false)
+        }
+        mode = o["mode"] as? String ?? "together"
+        locked = o["locked"] as? Bool ?? false
+        if let i = o["invite"] as? String, !i.isEmpty { invite = Rooms.shown(i) }
+        web = o["web"] as? String ?? ""
+        code = o["code"] as? String ?? ""
+        listed = o["listed"] as? Bool ?? false
+        listProblem = HostShare.plain(o["listProblem"] as? String ?? "")
+        relay = o["relay"] as? Int ?? 0
+        relayError = HostShare.plain(o["relayError"] as? String ?? "")
+        relayFallback = o["relayFallback"] as? Bool ?? false
+        let ms = o["previewMs"] as? Int ?? 0
+        if ms > 0 && previewMs <= 0 { nextPicture = Date().addingTimeInterval(1.5) }
+        previewMs = ms
+        if isPublic && !device, let f = faces.players(players.map { $0.avatar }) {
+            withAnyHandle { RoomPictures.sendFaces($0, f) }
+        }
+    }
+
+    /// This device: what the extension wrote (its state with the room's, and the chat).
+    func applyRemote(_ o: [String: Any], chat lines: [[String: Any]]) {
+        if let h = o["host"] as? [String: Any] { apply(h) }
+        isPublic = o["public"] as? Bool ?? false
+        problem = HostShare.plain(o["problem"] as? String ?? "")
+        relayProblem = HostShare.plain(o["relayProblem"] as? String ?? "")
+        micSeen = o["micSeen"] as? Bool ?? false
+        talking = o["talking"] as? Bool ?? false
+        muted = o["muted"] as? Bool ?? false
+        let list = lines.map(HostShare.chatLine)
+        if list != chat { chat = list }
+    }
+
+    /// The core's words with the links' names people know (it still writes the old "psrpt…" in places).
+    static func plain(_ text: String) -> String {
+        text.replacingOccurrences(of: "psrpt-relay://", with: "controltogether-relay://")
+            .replacingOccurrences(of: "psrpt://", with: "controltogether://")
+    }
+
+    static func chatLine(_ o: [String: Any]) -> ChatLine {
+        ChatLine(seq: o["seq"] as? Int ?? 0, up: 0, slot: o["slot"] as? Int ?? 0, name: o["name"] as? String ?? "",
+                 text: o["text"] as? String ?? "", own: o["own"] as? Bool ?? false, history: false)
+    }
+
+    // ---- what the panel does
+
+    func setMode(_ m: Int32) { if !device { withHandle { ct_host_set_mode($0, m) } } }
+
+    func admit(_ k: Knock, _ allow: Bool) {
+        if device { remote?.send(["do": "admit", "id": k.id, "allow": allow]) } else { withHandle { ct_host_admit($0, k.id, allow ? 1 : 0) } }
+    }
+
+    func kick(_ slot: Int) {
+        if device { remote?.send(["do": "kick", "slot": slot]) } else { withHandle { ct_host_kick($0, Int32(slot)) } }
+    }
+
+    func lock(_ on: Bool) {
+        if device { remote?.send(["do": "lock", "on": on]) } else { withHandle { ct_host_lock($0, on ? 1 : 0) } }
+    }
+
+    func say(_ text: String) {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        if device { remote?.send(["do": "chat", "text": t]) } else { withHandle { _ = ct_host_chat($0, t) } }
+    }
+
+    /// The voice chat: the host's microphone open or closed (iOS asks for it the first time).
+    func talk(_ on: Bool) {
+        talking = on
+        if device {
+            remote?.send(["do": "mic", "open": on, "muted": muted])
+            return
+        }
+        guard let audio else { return }
+        if on {
+            audio.onMic = { [weak self] pcm, frames, rate in self?.withHandle { ct_host_mic($0, pcm, frames, Int32(rate)) } }
+        }
+        withHandle { ct_host_set_mic($0, on ? 1 : 0, muted ? 1 : 0) }
+        audio.microphone(on)
+        if !on { audio.onMic = nil }
+    }
+
+    func mute(_ on: Bool) {
+        muted = on
+        if device { remote?.send(["do": "mic", "open": talking, "muted": on]) } else { withHandle { ct_host_set_mic($0, talking ? 1 : 0, on ? 1 : 0) } }
+    }
+
+    /// This device: the broadcast ends.
+    func stopRemote() { remote?.send(["do": "stop"]) }
+
+    /// Stops sharing one's console or game computer (it goes on by itself).
     func close() {
-        guard let h = handle else { return }
-        handle = nil
-        DispatchQueue.global().async { ct_host_free(h) }
-    }
-
-    /// This device's address on its Wi-Fi, for friends at home; the meeting point finds it for the rest.
-    static func localAddress() -> String {
-        var address = ""
-        var list: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&list) == 0, let first = list else { return "" }
-        defer { freeifaddrs(list) }
-        var p: UnsafeMutablePointer<ifaddrs>? = first
-        while let i = p {
-            let name = String(cString: i.pointee.ifa_name)
-            if let sa = i.pointee.ifa_addr, sa.pointee.sa_family == UInt8(AF_INET), name == "en0" {
-                var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-                if getnameinfo(sa, socklen_t(sa.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 {
-                    address = String(cString: host)
-                }
-            }
-            p = i.pointee.ifa_next
+        guard !device else { return }
+        pictureTimer?.invalidate()
+        pictureTimer = nil
+        snapshot = nil
+        voiceGate.lock()
+        voicesOn = false
+        voiceGate.unlock()
+        if talking {
+            audio?.microphone(false)
+            audio?.onMic = nil
+            talking = false
         }
-        return address
+        gate.lock()
+        let h = handle
+        handle = nil
+        let later = starting // freed where it starts, once it has
+        gate.unlock()
+        guard let h, !later else { return }
+        // This stays alive until the core is gone: its callbacks point at it
+        DispatchQueue.global().async {
+            ct_host_free(h)
+            withExtendedLifetime(self) {}
+        }
     }
 }
 
-/// The sharing panel: the invite to send, who is here, who knocks, how everybody plays, the chat.
+/// The sharing panel: the invite to send, the room code, the link for browsers, the voice chat, who
+/// is here, who knocks, how everybody plays, the chat.
 struct HostPanel: View {
     @ObservedObject var host: HostShare
+    /// On the start page (This device): a card in the page, not over it.
+    var embedded = false
     let stop: () -> Void
-    let close: () -> Void
+    /// Back to the game (one's console or game computer).
+    var close: (() -> Void)?
     @State private var text = ""
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Sharing with friends").font(Ct.font(22, .bold)).foregroundColor(Ct.text)
-                if !host.problem.isEmpty {
-                    Text(host.problem).font(Ct.font(14)).foregroundColor(Ct.bad)
-                } else if host.invite.isEmpty {
-                    Text("Getting the invite ready…").font(Ct.font(14)).foregroundColor(Ct.textSoft)
-                } else {
-                    Text("Send them this invite: they join with the app, here or on a computer.").font(Ct.font(14)).foregroundColor(Ct.textSoft)
-                    Text(host.invite).font(Ct.font(12)).foregroundColor(Ct.text).lineLimit(2)
-                        .padding(10).frame(maxWidth: .infinity, alignment: .leading).background(RoundedRectangle(cornerRadius: 10).fill(Ct.field))
-                    Flow(spacing: 8) {
-                        ShareLink(item: host.invite) { Text("Share") }.buttonStyle(CtButtonStyle())
-                        Button("Copy") { UIPasteboard.general.string = host.invite }.buttonStyle(CtButtonStyle(primary: false))
-                    }
+        if embedded {
+            content
+                .padding(18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 18).fill(Ct.card))
+                .overlay(RoundedRectangle(cornerRadius: 18).stroke(Ct.line, lineWidth: 1))
+        } else {
+            ScrollView { content.padding(20) }
+                .frame(maxWidth: 520, maxHeight: 640)
+                .background(RoundedRectangle(cornerRadius: 22).fill(Ct.card))
+                .padding(16)
+        }
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(host.device ? "Sharing this device" : "Sharing with friends").font(Ct.font(22, .bold)).foregroundColor(Ct.text)
+            if !host.problem.isEmpty {
+                Text(host.problem).font(Ct.font(14)).foregroundColor(Ct.bad)
+            } else if host.invite.isEmpty {
+                Text("Getting the invite ready…").font(Ct.font(14)).foregroundColor(Ct.textSoft)
+            } else {
+                Text("Send them this invite: they join with the app, here or on a computer.").font(Ct.font(14)).foregroundColor(Ct.textSoft)
+                linkBox(host.invite)
+                shareButtons(host.invite)
+            }
+            if !host.code.isEmpty {
+                heading("Room code")
+                HStack(spacing: 12) {
+                    Text(host.code).font(Ct.font(24, .heavy)).foregroundColor(Ct.text).lineLimit(1).minimumScaleFactor(0.7)
+                    Spacer(minLength: 0)
+                    Button("Copy") { UIPasteboard.general.string = host.code }.buttonStyle(CtButtonStyle(primary: false))
                 }
-                Text("HOW EVERYBODY PLAYS").font(Ct.font(12, .bold)).foregroundColor(Ct.heading).padding(.top, 8)
+                Text("Friends type it under Join, in the app or on play.controltogether.com.")
+                    .font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
+            }
+            if !host.web.isEmpty {
+                heading("For friends without the app")
+                Text("They open this link in their web browser.").font(Ct.font(14)).foregroundColor(Ct.textSoft)
+                linkBox(host.web)
+                shareButtons(host.web)
+            }
+            if host.isPublic {
+                if host.listed {
+                    Text("In Public rooms").font(Ct.font(13, .semibold)).foregroundColor(Ct.good)
+                } else if !host.listProblem.isEmpty {
+                    Text(host.listProblem).font(Ct.font(13)).foregroundColor(Ct.wait).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if let line = relayLine {
+                Text(line.0).font(Ct.font(13)).foregroundColor(line.1).fixedSize(horizontal: false, vertical: true)
+            }
+
+            heading("Voice chat")
+            if host.device {
+                if host.micSeen { talkButtons }
+                Text(host.micSeen
+                     ? "Your friends hear you. Their voices cannot be played here while this device is shared."
+                     : "To talk, switch on the microphone in iOS's window when you start sharing. Your friends' voices cannot be played here while this device is shared.")
+                    .font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
+            } else {
+                talkButtons
+            }
+
+            heading("How everybody plays")
+            if host.device {
+                Text("Your friends watch: on a phone, nobody can press in another app.")
+                    .font(Ct.font(14)).foregroundColor(Ct.textSoft).fixedSize(horizontal: false, vertical: true)
+            } else {
                 Flow(spacing: 6) {
                     ForEach([(Int32(0), "together", "Together"), (1, "turns", "One at a time"), (2, "host", "Only me")], id: \.1) { m in
                         Button(m.2) { host.setMode(m.0) }.buttonStyle(CtButtonStyle(primary: host.mode == m.1))
                     }
                 }
-                Text("WHO IS HERE").font(Ct.font(12, .bold)).foregroundColor(Ct.heading).padding(.top, 8)
-                ForEach(host.players) { p in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(p.name + (p.host ? " (you)" : "")).font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
-                            Text(p.inControl ? "Plays now" : p.canControl ? "Plays" : "Watches").font(Ct.font(12)).foregroundColor(Ct.textDim)
+            }
+
+            heading("Who is here")
+            ForEach(host.players) { p in
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(p.name + (p.host ? " (you)" : "")).font(Ct.font(15, .semibold)).foregroundColor(Ct.text).lineLimit(1)
+                            if p.supporter { Text("♥").foregroundColor(Ct.brandTo) }
                         }
-                        Spacer()
-                        if !p.host { Button("Remove") { host.kick(p.slot) }.buttonStyle(CtButtonStyle(primary: false)) }
+                        Text((p.inControl ? "Plays now" : p.canControl ? "Plays" : "Watches") + (p.web ? " · in a web browser" : ""))
+                            .font(Ct.font(12)).foregroundColor(Ct.textDim)
                     }
+                    Spacer()
+                    if !p.host { Button("Remove") { host.kick(p.slot) }.buttonStyle(CtButtonStyle(primary: false)) }
                 }
-                ForEach(host.pending) { k in
-                    HStack {
-                        Text("\(k.name) would like to join").font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
-                        Spacer()
-                        Button("Let in") { host.admit(k, true) }.buttonStyle(CtButtonStyle())
-                        Button("No") { host.admit(k, false) }.buttonStyle(CtButtonStyle(primary: false))
-                    }
+            }
+            ForEach(host.pending) { k in
+                HStack {
+                    Text("\(k.name) would like to join" + (k.web ? " from a web browser" : ""))
+                        .font(Ct.font(15, .semibold)).foregroundColor(Ct.text).fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("Let in") { host.admit(k, true) }.buttonStyle(CtButtonStyle())
+                    Button("No") { host.admit(k, false) }.buttonStyle(CtButtonStyle(primary: false))
                 }
-                Text("CHAT").font(Ct.font(12, .bold)).foregroundColor(Ct.heading).padding(.top, 8)
-                ForEach(host.chat.suffix(6)) { m in
-                    Text("\(m.name): \(m.text)").font(Ct.font(13)).foregroundColor(Ct.textSoft)
-                }
-                TextField("", text: $text, prompt: Text("Say something").foregroundColor(Ct.textDim))
-                    .font(Ct.font(14)).foregroundColor(Ct.text).padding(10).background(RoundedRectangle(cornerRadius: 10).fill(Ct.field))
-                    .onSubmit { host.say(text); text = "" }
-                Flow(spacing: 8) {
-                    Button(host.locked ? "Open again" : "Close the room") { host.lock(!host.locked) }.buttonStyle(CtButtonStyle(primary: false))
-                    Button("Stop sharing") { stop() }.buttonStyle(CtButtonStyle(primary: false))
+            }
+
+            heading("Chat")
+            ForEach(host.chat.suffix(6)) { m in
+                Text("\(m.name): \(m.text)").font(Ct.font(13)).foregroundColor(Ct.textSoft)
+            }
+            TextField("", text: $text, prompt: Text("Say something").foregroundColor(Ct.textDim))
+                .font(Ct.font(14)).foregroundColor(Ct.text).padding(10).background(RoundedRectangle(cornerRadius: 10).fill(Ct.field))
+                .submitLabel(.send)
+                .onSubmit { host.say(text); text = "" }
+            Flow(spacing: 8) {
+                Button(host.locked ? "Open again" : "Close the room") { host.lock(!host.locked) }.buttonStyle(CtButtonStyle(primary: false))
+                Button("Stop sharing") { stop() }.buttonStyle(CtButtonStyle(primary: false))
+                if let close {
                     Button("Back to the game") { close() }.buttonStyle(CtButtonStyle())
+                }
+            }
+            .padding(.top, 8)
+        }
+    }
+
+    private var talkButtons: some View {
+        Flow(spacing: 8) {
+            Button(host.talking ? "Stop talking" : "Talk") { host.talk(!host.talking) }.buttonStyle(CtButtonStyle(primary: !host.talking))
+            if host.talking {
+                Button(host.muted ? "Unmute" : "Mute") { host.mute(!host.muted) }.buttonStyle(CtButtonStyle(primary: false))
+            }
+        }
+    }
+
+    /// The relay's line, and its colour.
+    private var relayLine: (String, Color)? {
+        switch host.relay {
+        case 1: return ("Connecting to the relay…", Ct.textSoft)
+        case 2: return ("Friends join through the relay.", Ct.good)
+        case 3:
+            return host.relayFallback ? ("The relay did not take your key: friends join this device directly.", Ct.wait)
+                : ("The relay: " + host.relayError, Ct.bad)
+        default:
+            return host.relayProblem.isEmpty ? nil : ("The relay: " + host.relayProblem, Ct.bad)
+        }
+    }
+
+    private func heading(_ title: String) -> some View {
+        Text(title.uppercased()).font(Ct.font(12, .bold)).foregroundColor(Ct.heading).padding(.top, 8)
+    }
+
+    private func linkBox(_ link: String) -> some View {
+        Text(link).font(Ct.font(12)).foregroundColor(Ct.text).lineLimit(2)
+            .padding(10).frame(maxWidth: .infinity, alignment: .leading).background(RoundedRectangle(cornerRadius: 10).fill(Ct.field))
+    }
+
+    private func shareButtons(_ link: String) -> some View {
+        Flow(spacing: 8) {
+            ShareLink(item: link) { Text("Share") }.buttonStyle(CtButtonStyle())
+            Button("Copy") { UIPasteboard.general.string = link }.buttonStyle(CtButtonStyle(primary: false))
+        }
+    }
+}
+
+/// Share with friends: who gets in and whether the room is in Public rooms, before sharing starts.
+/// The last choices are kept.
+struct ShareSetupView: View {
+    @EnvironmentObject var model: AppModel
+    let kind: ShareKind
+    let start: (ShareChoice) -> Void
+    let cancel: () -> Void
+    /// What one's console says it plays, and its title id (for the game's picture in the list).
+    var playing = ""
+    var titleId = ""
+    @State private var policy = 2
+    @State private var listed = false
+    @State private var title = ""
+    @State private var game = ""
+    @State private var lang = ""
+
+    /// The languages a room can say it speaks (web/js/rooms.js, gui/src/coplayrooms.cpp): code, its own name.
+    static let languages: [(String, String)] = [
+        ("en", "English"), ("de", "Deutsch"), ("fr", "Français"), ("es", "Español"), ("it", "Italiano"),
+        ("pt", "Português"), ("nl", "Nederlands"), ("pl", "Polski"), ("tr", "Türkçe"), ("ru", "Русский"),
+        ("uk", "Українська"), ("cs", "Čeština"), ("sv", "Svenska"), ("da", "Dansk"), ("no", "Norsk"),
+        ("fi", "Suomi"), ("hu", "Magyar"), ("ro", "Română"), ("el", "Ελληνικά"), ("ar", "العربية"),
+        ("hi", "हिन्दी"), ("ja", "日本語"), ("ko", "한국어"), ("zh", "中文"),
+    ]
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Share with friends").font(Ct.font(22, .bold)).foregroundColor(Ct.text)
+
+                heading("Who gets in")
+                choice(2, "Ask to join", "You let each friend in.")
+                choice(1, "Join as viewers", kind == .device ? "Everyone with the invite gets in and watches." : "Friends watch until you let them play.")
+                if kind != .device {
+                    choice(0, "Join and play", "Everyone with the invite gets in and plays.")
+                }
+
+                heading("Public room")
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("List it in Public rooms").font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
+                        Text("Anyone can find it in the app and on play.controltogether.com.")
+                            .font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                    Toggle("", isOn: $listed).labelsHidden().tint(Ct.buttonFrom)
+                }
+                if listed {
+                    field("Title", text: $title, prompt: "\(model.name.isEmpty ? "Player" : model.name)'s room")
+                    field("Game", text: $game, prompt: "")
+                    HStack {
+                        Text("Language").font(Ct.font(13, .semibold)).foregroundColor(Ct.textSoft)
+                        Spacer()
+                        Picker("Language", selection: $lang) {
+                            Text("Any").tag("")
+                            ForEach(Self.languages, id: \.0) { l in Text(l.1).tag(l.0) }
+                        }
+                        .pickerStyle(.menu)
+                        .tint(Ct.focus)
+                    }
+                }
+
+                Flow(spacing: 8) {
+                    Button("Start sharing") { go() }.buttonStyle(CtButtonStyle())
+                    Button("Cancel") { cancel() }.buttonStyle(CtButtonStyle(primary: false))
                 }
                 .padding(.top, 8)
             }
@@ -204,5 +602,85 @@ struct HostPanel: View {
         .frame(maxWidth: 520, maxHeight: 640)
         .background(RoundedRectangle(cornerRadius: 22).fill(Ct.card))
         .padding(16)
+        .onAppear {
+            let s = model.settings
+            policy = kind == .device ? s.shareDevicePolicy : s.sharePolicy
+            if kind == .device && policy == 0 { policy = 2 }
+            listed = s.sharePublic
+            title = s.shareTitle
+            game = playing.isEmpty ? s.shareGame : playing
+            lang = s.shareLang
+        }
+    }
+
+    private func go() {
+        let s = model.settings
+        if kind == .device { s.shareDevicePolicy = policy } else { s.sharePolicy = policy }
+        s.sharePublic = listed
+        s.shareTitle = title
+        s.shareGame = game
+        s.shareLang = lang
+        let id = game.trimmingCharacters(in: .whitespaces) == playing.trimmingCharacters(in: .whitespaces) ? titleId : ""
+        start(ShareChoice(policy: policy, isPublic: listed, room: Self.room(kind: kind, listed: listed, title: title, game: game, lang: lang, titleId: id)))
+    }
+
+    /// The room as ct_host_set_room takes it.
+    static func room(kind: ShareKind, listed: Bool, title: String, game: String, lang: String, titleId: String = "") -> String {
+        var o: [String: Any] = [
+            "public": listed,
+            "title": title.trimmingCharacters(in: .whitespacesAndNewlines),
+            "game": game.trimmingCharacters(in: .whitespacesAndNewlines),
+            "lang": lang,
+            "titleId": titleId,
+        ]
+        switch kind {
+        case .console(let ps5):
+            o["console"] = ps5 ? "ps5" : "ps4"
+            o["gc"] = false
+        case .gameComputer:
+            o["console"] = "pc"
+            o["gc"] = true
+        case .device:
+            o["console"] = ""
+            o["gc"] = false
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: o) else { return "{}" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    private func heading(_ title: String) -> some View {
+        Text(title.uppercased()).font(Ct.font(12, .bold)).foregroundColor(Ct.heading).padding(.top, 8)
+    }
+
+    /// One choice of who gets in: its title and the line that explains it.
+    private func choice(_ value: Int, _ title: String, _ line: String) -> some View {
+        Button { policy = value } label: {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: policy == value ? "largecircle.fill.circle" : "circle")
+                    .font(.system(size: 18)).foregroundColor(policy == value ? Ct.focus : Ct.textDim)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
+                    Text(line).font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 12).fill(policy == value ? Ct.raised : Ct.field))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(policy == value ? Ct.focus.opacity(0.6) : Ct.line, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func field(_ label: String, text: Binding<String>, prompt: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(Ct.font(13, .semibold)).foregroundColor(Ct.textSoft)
+            TextField("", text: text, prompt: Text(prompt).foregroundColor(Ct.textDim))
+                .font(Ct.font(15)).foregroundColor(Ct.text)
+                .padding(.horizontal, 12).padding(.vertical, 10)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Ct.field))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Ct.lineStrong, lineWidth: 1))
+                .onChange(of: text.wrappedValue) { v in if v.count > 80 { text.wrappedValue = String(v.prefix(80)) } }
+        }
     }
 }

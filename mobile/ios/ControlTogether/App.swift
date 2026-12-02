@@ -50,6 +50,14 @@ final class AppModel: ObservableObject {
         }
     }
     let settings = AppSettings()
+    /// The intro film over everything: at the first start of a new installation, and from How it works.
+    @Published var introOpen = false
+
+    /// The film closed (Skip, or one of its doors: the start page has both what can be shared and the invite).
+    func introDone(_ door: String) {
+        introOpen = false
+        UserDefaults.standard.set("seen", forKey: "intro")
+    }
     // Your PS5 or PS4: the consoles registered here, the ones the network shows, a session with one
     let consoleStore = ConsoleStore()
     @Published var myConsoles: [MyConsole] = []
@@ -138,13 +146,34 @@ final class AppModel: ObservableObject {
 
     /// Sharing one's own console or game computer with friends from this device.
     @Published var hostShare: HostShare?
+    /// Sharing this device's own screen (the broadcast extension).
+    let deviceShare = DeviceShare()
 
-    func startSharing() {
+    func startSharing(_ choice: ShareChoice) {
         guard let s = consoleSession, hostShare == nil else { return }
-        // Seven friends at most, as a room of the desktop's without a relay (eight with the host)
-        let h = HostShare(name: name.isEmpty ? "Player" : name, avatar: avatar, maxGuests: 7)
+        let h = HostShare(name: name.isEmpty ? "Player" : name, avatar: avatar, choice: choice, settings: settings, audio: s.audio)
         hostShare = h
+        s.audio.setVolumes(game: Float(settings.gameVolume) / 100, voices: Float(settings.voiceVolume) / 100, music: 1)
+        // The sound runs from now on, so iOS keeps the app, and the sharing, going in the background
+        s.audio.keepRunning()
         h.start(s)
+    }
+
+    /// This device's screen for friends: what the broadcast extension is to do, then iOS's window that starts it.
+    func shareDevice(_ choice: ShareChoice) {
+        let relay = settings.relaySetup
+        deviceShare.ask([
+            "name": name.isEmpty ? "Player" : name,
+            "avatar": avatar?.base64EncodedString() ?? "",
+            "policy": choice.policy,
+            "web": settings.hostWeb,
+            "relay": Int(relay.mode),
+            "relayKey": relay.key,
+            "room": choice.room,
+            "supporter": settings.validSupporterKey,
+            "meet": settings.meet,
+            "stun": settings.stun,
+        ])
     }
 
     func stopSharing() {
@@ -208,7 +237,11 @@ final class AppModel: ObservableObject {
         gcFinder = nil
     }
 
+    /// What one's own console said it plays when it was last seen on the network (for a shared room).
+    var playingSeen: FoundConsole?
+
     func playConsole(_ c: MyConsole) {
+        playingSeen = finder?.found.values.first { (!$0.consoleId.isEmpty && $0.consoleId == c.consoleId) || $0.host == c.host }
         stopFinder()
         touch = PadState()
         sentKind = -1
@@ -331,6 +364,11 @@ final class AppModel: ObservableObject {
     }()
 
     init() {
+        // The intro film by itself once, at the first start of a new installation (one from before the film has seen it)
+        let firstStart = UserDefaults.standard.string(forKey: "name") == nil && UserDefaults.standard.data(forKey: "recent") == nil
+        if UserDefaults.standard.string(forKey: "intro") == nil {
+            UserDefaults.standard.set(firstStart ? "pending" : "seen", forKey: "intro")
+        }
         name = UserDefaults.standard.string(forKey: "name") ?? UIDevice.current.name
         picture = UserDefaults.standard.integer(forKey: "picture")
         avatar = try? Data(contentsOf: Self.avatarURL)
@@ -375,6 +413,9 @@ final class AppModel: ObservableObject {
                 if CommandLine.arguments.contains("--looks-skins") { self?.looks?.showAtReady = "Controller skins" }
             }
         }
+        // The film by itself at the first start (the tests open their own page instead)
+        let testing = CommandLine.arguments.contains { $0.hasPrefix("--") }
+        introOpen = !testing && UserDefaults.standard.string(forKey: "intro") == "pending"
     }
 
     private var webcam: Webcam?
@@ -557,6 +598,9 @@ struct RootView: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                 }
+            }
+            if model.introOpen {
+                IntroView()
             }
             if let notice = model.notice {
                 Text(notice).font(Ct.font(14)).foregroundColor(Ct.text).lineLimit(2)

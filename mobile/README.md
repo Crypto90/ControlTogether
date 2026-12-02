@@ -2,11 +2,12 @@
 
 Join a friend's session from an Android phone or tablet, an Android TV or Fire TV, a handheld such as
 the AYN Thor, an iPhone or an iPad: their game on your screen, your controller (or the glass) in their
-game. The apps are guests only; hosting stays with the desktop app.
+game. Or play your own PS5, PS4 or game computer, and share it with friends, or the device's own
+screen, as the desktop app's Host page does.
 
 | | |
 | :--- | :--- |
-| `core/` | the part all of them share: a guest of a co-play session (`coplay::Client`) behind a C interface (`include/ctmobile.h`), with the sound decoded from Opus; `test/` joins a real co-play host over loopback |
+| `core/` | the part all of them share, behind a C interface (`include/ctmobile.h`): a guest of a co-play session (`coplay::Client`), one's own console (the console library, `lib/`) and game computer, and a host (`coplay::Host`) with the meeting point, web browsers (libdatachannel), the relay, the list of public rooms and room codes; `test/` joins a real co-play host over loopback and hosts one |
 | `android/` | one APK for phones, tablets, Android TV, Fire TV and handhelds (Kotlin, Jetpack Compose); the picture decoded by MediaCodec straight onto the screen |
 | `ios/` | iPhone and iPad (Swift, SwiftUI); the picture decoded by AVSampleBufferDisplayLayer |
 
@@ -22,9 +23,24 @@ game. The apps are guests only; hosting stays with the desktop app.
   face buttons, shoulders and triggers, right stick, Options, Create, PS. The console's rumble on
   Android controllers.
 - **The players**, the **chat**, the **statistics**, **waking** a sleeping console where the host
-  lets you. On a TV everything works with the remote.
+  lets you, the voice chat, webcams, the room's music, controller skins. On a TV everything works
+  with the remote.
+- **Your own PS5 or PS4** (Remote Play at home: found on the network or by its address, registered
+  once with its PIN and your PSN account) and **your game computer** (paired with the PIN it shows).
+- **Share with friends**, as the desktop's Host page: who gets in (Ask to join, Join as viewers,
+  Join and play), a public room on the list, the invite, the room code, a link for friends in a web
+  browser, the relay (Settings › Hosting), how everybody plays, the voice chat. Up to 8 with you, 16
+  with a relay. Android keeps sharing in the background with a notification and Stop sharing.
+- **This device**: its own screen and sound shared with friends, who watch and talk (on a phone
+  nobody else can press in another app). Android: the system asks to record the screen; other apps'
+  sound from Android 10 on. iPhone and iPad: a screen broadcast, started from the system's sheet.
 
-Not yet: voice, webcam, room music, the DualSense's haptics and trigger effects, rumble on iOS.
+- **The intro film**, the desktop's in the apps' words, at the first start and from How it works.
+
+Not yet (under way): Remote Play away from home over PSN, HDR, DualSense haptics (and adaptive
+triggers on Android), playing music of one's own to the room, emoji shortcodes and previews of one's
+own links in the chat, choosing the statistics line, friends' news while the app is closed. On iOS,
+friends' voices are not heard while This device is shared (iOS would send them back to them).
 
 ## Installing them
 

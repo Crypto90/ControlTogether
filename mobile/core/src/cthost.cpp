@@ -503,6 +503,7 @@ struct ct_host
 			j += ",\"battery\":" + std::to_string(g.battery) + ",\"media\":" + std::to_string(g.media);
 			j += ",\"rtt\":" + std::to_string(g.rtt_ms) + ",\"web\":" + std::string(g.web ? "true" : "false");
 			j += ",\"supporter\":" + std::string(g.supporter ? "true" : "false");
+			j += ",\"desktop\":" + std::string(g.desktop ? "true" : "false");
 			j += ",\"avatar\":\"" + BlobHex(g.avatar) + "\"}";
 		}
 		j += "],\"pending\":[";
@@ -1186,6 +1187,15 @@ int ct_host_start(ct_host *h, const char *address, char *invite, size_t invite_s
 	hcb.on_pending_changed = [self] { self->SendState(); };
 	hcb.on_reach_changed = [self] { self->OnReach(); };
 	hcb.on_voice = [self](uint8_t slot, const uint8_t *data, size_t size) { self->OnVoice(slot, data, size); };
+	// A friend's pointer over this device's screen, where the host lets them (only the pointer: a phone takes no keys from outside)
+	hcb.on_key_mouse = [self](const KeyMouseUpdate &u) {
+		if(!self->cb.pointer || !self->device)
+			return;
+		if(u.gone)
+			self->cb.pointer(self->cb.user, u.slot, 0, 0, 0, 0, 1);
+		else if(u.desktop && u.state.absolute)
+			self->cb.pointer(self->cb.user, u.slot, u.state.buttons, u.state.x, u.state.y, u.wheel_y, 0);
+	};
 	hcb.on_chat = [self](const ChatMessage &m) {
 		if(!self->cb.chat)
 			return;
@@ -1354,6 +1364,14 @@ void ct_host_mic(ct_host *h, const int16_t *pcm, size_t frames, int rate)
 		at += 960;
 	}
 	h->mic.erase(h->mic.begin(), h->mic.begin() + static_cast<std::ptrdiff_t>(at));
+}
+
+void ct_host_set_desktop(ct_host *h, int slot, int allowed)
+{
+	if(!h || !h->host || slot <= 0)
+		return;
+	h->host->SetGuestDesktop(static_cast<uint8_t>(slot), allowed != 0);
+	h->SendState();
 }
 
 void ct_host_set_mode(ct_host *h, int mode)
