@@ -160,7 +160,9 @@ final class AppModel: ObservableObject {
         guard let s = consoleSession, hostShare == nil else { return }
         let h = HostShare(name: name.isEmpty ? "Player" : name, avatar: avatar, choice: choice, settings: settings, audio: s.audio)
         hostShare = h
-        s.audio.setVolumes(game: Float(settings.gameVolume) / 100, voices: Float(settings.voiceVolume) / 100, music: 1)
+        // The music: one's own and a friend's played to the room (OwnMusic), at the Music volume
+        s.audio.setVolumes(game: Float(settings.gameVolume) / 100, voices: Float(settings.voiceVolume) / 100,
+                           music: Float(settings.musicVolume) / 100)
         // The sound runs from now on, so iOS keeps the app, and the sharing, going in the background
         s.audio.keepRunning()
         h.start(s)

@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
@@ -102,13 +103,17 @@ class Video
 					return;
 			}
 			if(need_key && !key)
+			{
+				dropped++;
 				return;
+			}
 			need_key = false;
 			const ssize_t index = AMediaCodec_dequeueInputBuffer(codec, 30000);
 			if(index < 0)
 			{
 				need_key = true; // a frame dropped: the next ones cannot be used without it
 				wants_key = true;
+				dropped++;
 				return;
 			}
 			size_t capacity = 0;
@@ -123,6 +128,7 @@ class Video
 			std::memcpy(buf + n, data, take);
 			n += take;
 			pts_us += 16667;
+			queued_at[(pts_us / 16667) % kQueued] = { pts_us, NowUs() };
 			AMediaCodec_queueInputBuffer(codec, static_cast<size_t>(index), 0, n, pts_us, 0);
 			frames++;
 		}
@@ -137,6 +143,14 @@ class Video
 		}
 
 		uint64_t Frames() const { return frames; }
+
+		/** For the statistics: frames shown and dropped since the start, a frame's time in the decoder now (ms, -1 unknown). */
+		void Numbers(uint64_t &shown_out, uint64_t &dropped_out, double &decode_ms) const
+		{
+			shown_out = shown;
+			dropped_out = dropped;
+			decode_ms = decode_us < 0 ? -1.0 : decode_us / 1000.0;
+		}
 
 	private:
 		bool StartLocked()
@@ -211,7 +225,18 @@ class Video
 				AMediaCodecBufferInfo info;
 				const ssize_t index = AMediaCodec_dequeueOutputBuffer(codec, &info, 8000);
 				if(index >= 0)
+				{
+					// How long it was in the decoder (an average that follows the last second or so)
+					const Queued q = queued_at[(info.presentationTimeUs / 16667) % kQueued];
+					if(q.pts == info.presentationTimeUs && q.at)
+					{
+						const double us = static_cast<double>(NowUs() - q.at);
+						const double before = decode_us;
+						decode_us = before < 0 ? us : before * 0.95 + us * 0.05;
+					}
 					AMediaCodec_releaseOutputBuffer(codec, static_cast<size_t>(index), true);
+					shown++;
+				}
 			}
 		}
 
@@ -227,6 +252,20 @@ class Video
 		bool wants_key = false;
 		int64_t pts_us = 0;
 		std::atomic<uint64_t> frames{0};
+		std::atomic<uint64_t> shown{0}, dropped{0};
+		std::atomic<double> decode_us{-1.0};
+		struct Queued
+		{
+			int64_t pts = 0;
+			int64_t at = 0;
+		};
+		static constexpr int64_t kQueued = 64;
+		Queued queued_at[kQueued] = {};
+
+		static int64_t NowUs()
+		{
+			return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+		}
 };
 
 struct Session;
@@ -1335,3 +1374,20 @@ JNIEXPORT jstring JNICALL FN(roomCodeOpen)(JNIEnv *env, jobject, jbyteArray alia
 }
 
 } // extern "C"
+
+// For the room's extras (jni_room.cpp): this thread's JNIEnv, and the core's session and host of a handle
+namespace ctjni {
+
+JNIEnv *ThreadEnv() { return Env(); }
+ct_session *SessionOf(jlong h) { return h ? From(h)->session : nullptr; }
+ct_host *HostOfHandle(jlong h) { return HostOf(h); }
+
+void VideoNumbers(jlong h, uint64_t &shown, uint64_t &dropped, double &decode_ms)
+{
+	shown = dropped = 0;
+	decode_ms = -1;
+	if(h)
+		From(h)->video.Numbers(shown, dropped, decode_ms);
+}
+
+} // namespace ctjni

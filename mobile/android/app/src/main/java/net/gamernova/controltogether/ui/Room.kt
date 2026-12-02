@@ -155,19 +155,19 @@ internal fun ChatPanel(
     val room by session.room.collectAsState()
     val marks by session.marks.collectAsState()
     val blobs by session.blobs.collectAsState()
+    val pending by session.pending.collectAsState()
     val you = room?.you ?: -1
-    var text by remember { mutableStateOf("") }
+    var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue("")) }
     var replyTo by remember { mutableStateOf<ChatLine?>(null) }
     var menuFor by remember { mutableStateOf<Int?>(null) }
     val list = rememberLazyListState()
     val context = LocalContext.current
     val shown = chat.filter { it.seq !in marks.deleted }
-    LaunchedEffect(shown.size) { if (shown.isNotEmpty()) list.animateScrollToItem(shown.size - 1) }
+    LaunchedEffect(shown.size, pending.size) { if (shown.size + pending.size > 0) list.animateScrollToItem(shown.size + pending.size - 1) }
 
     fun send() {
-        val r = replyTo
-        if (r != null) session.reply(text, r.seq) else session.send(text)
-        text = ""
+        session.say(field.text, replyTo?.seq ?: 0)
+        field = androidx.compose.ui.text.input.TextFieldValue("")
         replyTo = null
     }
 
@@ -195,17 +195,7 @@ internal fun ChatPanel(
                                     modifier = Modifier.padding(bottom = 4.dp))
                             }
                             Text(m.text, style = MaterialTheme.typography.bodyLarge)
-                            m.embed?.let { e ->
-                                Column(Modifier.padding(top = 6.dp).clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.25f)).padding(8.dp)) {
-                                    val bytes = blobs[e.image]
-                                    val image = remember(bytes) { bytes?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() } }
-                                    if (image != null) Image(image, null, contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(8.dp)))
-                                    if (e.site.isNotBlank()) Text(e.site, style = MaterialTheme.typography.bodySmall, color = Ct.headingSoft)
-                                    if (e.title.isNotBlank()) Text(e.title, style = MaterialTheme.typography.titleSmall, maxLines = 2)
-                                    if (e.description.isNotBlank()) Text(e.description, style = MaterialTheme.typography.bodySmall, maxLines = 3)
-                                }
-                            }
+                            m.embed?.let { e -> EmbedCard(e, blobs[e.image], Modifier.padding(top = 6.dp)) }
                         }
                         DropdownMenu(expanded = menuFor == m.seq, onDismissRequest = { menuFor = null }) {
                             Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -240,6 +230,7 @@ internal fun ChatPanel(
                     }
                 }
             }
+            items(pending, key = { "pending-${it.key}" }) { p -> PendingBubble(p.text) }
         }
         replyTo?.let { r ->
             Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -247,18 +238,10 @@ internal fun ChatPanel(
                 Text("✕", color = Ct.textDim, modifier = Modifier.clickable { replyTo = null }.padding(6.dp))
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = text, onValueChange = { text = it.take(400) }, singleLine = true,
-                placeholder = { Text(if (replyTo != null) "Your answer" else "Write something", color = Ct.textDim) },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { if (text.isNotBlank()) send() }),
-                textStyle = TextStyle(fontFamily = Jakarta, fontSize = 15.sp, color = Ct.text),
-                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Ct.focus, unfocusedBorderColor = Ct.lineStrong, cursorColor = Ct.focus),
-                modifier = Modifier.weight(1f),
-            )
+        Row(verticalAlignment = Alignment.Bottom) {
+            ChatField(field, { field = it }, if (replyTo != null) "Your answer" else "Write something", onSend = { send() }, Modifier.weight(1f))
             Spacer(Modifier.size(8.dp))
-            CtButton("Send", onClick = { send() }, enabled = text.isNotBlank(), padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp))
+            CtButton("Send", onClick = { send() }, enabled = field.text.isNotBlank(), padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp))
         }
     }
 }

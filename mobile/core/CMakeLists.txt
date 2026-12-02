@@ -122,6 +122,27 @@ add_library(ctmobile STATIC include/ctmobile.h src/ctmobile.cpp src/ctgc.cpp src
 # The DualSense's effects and haptics, and the picture's colours (HDR)
 target_sources(ctmobile PRIVATE src/ctfeedback.cpp src/ctvideo.cpp)
 target_include_directories(ctmobile PRIVATE "${CTMOBILE_ROOT}/gui/include")
+
+# The room's extras (include/ctroom.h): one's own music to the room, the chat's emoji and link
+# previews, the statistics' compact line. The chat's :shortcodes: are the page's own list
+# (web/js/friends/chattext.js), so that the apps, the page and the desktop say the same
+set(_ct_chat_js "${CTMOBILE_ROOT}/web/js/friends/chattext.js")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_ct_chat_js}")
+file(READ "${_ct_chat_js}" _ct_chat)
+string(REGEX MATCH "SHORTCODES = {[^}]*}" _ct_codes_block "${_ct_chat}")
+string(REGEX MATCHALL "'[^']+': '[^']+'" _ct_codes "${_ct_codes_block}")
+list(LENGTH _ct_codes _ct_codes_count)
+if(_ct_codes_count LESS 10)
+	message(FATAL_ERROR "No :shortcodes: found in ${_ct_chat_js} (SHORTCODES = { ':smile:': '…', … })")
+endif()
+set(_ct_codes_inc "// Made from web/js/friends/chattext.js when the core is built (mobile/core/CMakeLists.txt)\n")
+foreach(_c ${_ct_codes})
+	string(REGEX REPLACE "^'([^']+)': '([^']+)'$" "{ \"\\1\", \"\\2\" },\n" _line "${_c}")
+	string(APPEND _ct_codes_inc "${_line}")
+endforeach()
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/ct_shortcodes.inc" CONTENT "${_ct_codes_inc}" @ONLY)
+target_sources(ctmobile PRIVATE include/ctroom.h src/ctroom_internal.h src/ctroom_music.cpp src/ctroom_chat.cpp)
+target_include_directories(ctmobile PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 if(CTMOBILE_CONSOLE)
 	target_sources(ctmobile PRIVATE src/ctconsole.cpp src/ctpsn.cpp src/ctconsole_internal.h)
 	target_link_libraries(ctmobile PRIVATE chiaki-lib)

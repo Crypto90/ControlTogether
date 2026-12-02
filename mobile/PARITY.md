@@ -16,7 +16,7 @@ Status: ✅ in the apps · 🟡 in part · ⬜ to come · ✖ not possible there
 | Picture (H.264, H.265), sound | ✅ | ✅ | ✅ | the device's hardware decoder |
 | HDR picture | ✅ | ✅ | ✅ | the stream's colours read from its parameter sets (PQ, HLG); Android tells MediaCodec, iOS the format description (EDR); Picture › HDR asks one's own PS5 for HDR where the screen shows it. Untested with a real HDR stream |
 | Picture choice (Original / Smaller / Auto) | ✅ | ✅ | ✅ | in the menu, and the one to start with on the start screen |
-| Statistics, levels | ✅ | ✅ | ✅ | one line, every number, off; choosing the line's items: later |
+| Statistics, levels | ✅ | ✅ | ✅ | Off, Compact (a line of one's choice, the desktop's items), Detailed; Settings › Stream statistics. Decode time on Android only (iOS's display layer decodes); where they stand: later |
 | Controllers by place, rumble | ✅ | ✅ | ✅ | iOS through the controller's haptics |
 | DualSense haptics and trigger effects | ✅ | 🟡 | ✅ | the console's haptics (3 kHz, both hands), light bar, player lights, adaptive triggers, for one's own console and as a guest. Android: on a USB cable (Controllers › DualSense on a cable) the app drives it itself (output reports, haptics on its sound channels 3–4); over Bluetooth haptics become rumble and the triggers stay plain (Android has no way there). iOS: Core Haptics on the controller, Apple's trigger modes. Untested with a real DualSense |
 | Touch controls | (web) | ✅ | ✅ | |
@@ -29,9 +29,10 @@ Status: ✅ in the apps · 🟡 in part · ⬜ to come · ✖ not possible there
 | Mute somebody just for me | ✅ | ✅ | ✅ | |
 | Webcams (see and send) | ✅ | ✅ | ✅ | the front camera, eight small pictures a second, as the desktop's |
 | Room music: hear it | ✅ | ✅ | ✅ | |
-| Room music: now playing, cover, controls, the host's list | ✅ | ✅ | ✅ | playing music of one's own to the room: later |
+| Room music: now playing, cover, controls, the host's list | ✅ | ✅ | ✅ | |
+| Room music: playing one's own to the room | ✅ | ✅ | ✅ | as a guest where the host lets guests, and as the host sharing from the phone (the list, shuffle, repeat, guests controlling it): files (Android also folders) chosen in the system's picker, decoded on the device, Opus in the core; the player after the desktop's music window. iOS: not while sharing This device (that host lives in the broadcast extension). Untested on real devices |
 | Text chat | ✅ | ✅ | ✅ | |
-| Chat: replies, reactions, read marks, link previews, emoji | ✅ | ✅ | ✅ | emoji from the system's keyboard; shortcodes and sending a preview of one's own link: later |
+| Chat: replies, reactions, read marks, link previews, emoji | ✅ | ✅ | ✅ | shortcodes (:smile:) from the page's own list (web/js/friends/chattext.js) with suggestions while typing; a preview of one's own links as the desktop makes it (Settings › Chat › Preview links I post) |
 | Players: pictures, controllers, battery, supporter heart, who talks | ✅ | ✅ | ✅ | |
 | My picture | ✅ | ✅ | ✅ | the system's photo picker |
 | Controller skins (drawn for everybody) | ✅ | ✅ | ✅ | the page's own drawing (web/hud.html) over the picture; others' skin files checked by the app (`ct_skin_check`). A stream look (theme) never travels to guests |
@@ -99,9 +100,10 @@ has to be Chrome 90 or newer (else Friends say how to update it); iOS 16's is.
    desktop's Host page: one's own console or game computer, or This device's screen; friends in a
    web browser, public rooms with their pictures, room codes, the relay, the host's voice chat,
    sharing in the background; friends' taps on an Android phone; the intro film.
-5. **Phase 5 (under way):** Remote Play away from home over PSN, DualSense haptics and Android's
-   adaptive triggers, HDR, playing music of one's own to the room, the chat's shortcodes and one's
-   own link previews, choosing the statistics line, friends' news while the app is closed.
+5. **Phase 5 (2026-12-03, real devices untested):** Remote Play away from home over PSN, DualSense
+   haptics and Android's adaptive triggers (on a cable), HDR, playing music of one's own to the
+   room, the chat's shortcodes and one's own link previews, choosing the statistics line. Friends'
+   news while the app is closed: under way.
 
 Every phase is tested as the first one: the core against a real co-play host, the Android app in the
 emulator against `coplay-sim`, the iOS app in the simulator; and on the owner's devices (Fire TV

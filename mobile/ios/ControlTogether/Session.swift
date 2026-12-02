@@ -142,6 +142,8 @@ struct Music: Equatable {
     let guestsControl: Bool
     let dj: Int
     let list: [Song]
+    /// The host lets guests play music of their own to the room.
+    var guestsPlay = false
 }
 
 /// Who read how far, the reactions (message -> emoji -> slots), and what was deleted.
@@ -157,6 +159,11 @@ struct Stats: Equatable {
     let kbps: Double
     let lost: Int
     var recovered: Int = 0
+    /// Lost on the way before repairs, in per cent (-1 not known yet).
+    var loss: Double = -1
+    /// Pictures shown a second here, and dropped here since the last (-1 not known).
+    var shown: Double = -1
+    var dropped: Int = -1
 }
 
 enum Phase: Equatable {
@@ -225,6 +232,13 @@ final class Session: ObservableObject {
     private let pictureChoice: Int32
     @Published private(set) var talking = false
     @Published private(set) var muted = false
+    /// Our own music to the room (ct_music_*), once in: where the host lets guests play theirs.
+    @Published private(set) var ownMusic: OwnMusic?
+    /// The same, for freeing it before the session (with lock).
+    private var ownMusicCore: OwnMusic?
+    /// Our messages on their way (their preview, then the host): shown dimmed until they come back.
+    @Published private(set) var pending: [PendingChat] = []
+    private var pendingId = 0
 
     let video = VideoLayer()
     /// The console's rumble for the controller in hand (0..255 each), on the main thread.
@@ -416,7 +430,8 @@ final class Session: ObservableObject {
                 let m = Music(kind: o["kind"] as? Int ?? 0, playing: o["playing"] as? Bool ?? false, track: o["track"] as? Int ?? 0,
                               positionMs: o["positionMs"] as? Int ?? 0, durationMs: o["durationMs"] as? Int ?? 0,
                               title: o["title"] as? String ?? "", artist: o["artist"] as? String ?? "", cover: o["cover"] as? String ?? "",
-                              guestsControl: o["guestsControl"] as? Bool ?? false, dj: o["dj"] as? Int ?? 0, list: list)
+                              guestsControl: o["guestsControl"] as? Bool ?? false, dj: o["dj"] as? Int ?? 0, list: list,
+                              guestsPlay: o["guestsPlay"] as? Bool ?? false)
                 Session.of(user).publish { $0.music = m }
             }
             cb.marks = { user, json in
@@ -485,8 +500,13 @@ final class Session: ObservableObject {
             ct_session_start(h)
             if pictureChoice != 0 { ct_session_set_picture(h, pictureChoice) }
             started = true
+            // Our own music to the room, where the host lets guests: heard here at the Music volume
+            let own = OwnMusic.guest(h) { [audio] pcm, frames in
+                audio.play(stream: OwnMusic.stream, pcm, frames: frames, channels: 2, rate: 48000)
+            }
+            ownMusicCore = own
             lock.unlock()
-            publish { $0.phase = .playing }
+            publish { $0.phase = .playing; $0.ownMusic = own }
 
             // The numbers for the statistics, once a second
             var buf = [CChar](repeating: 0, count: 512)
@@ -496,11 +516,13 @@ final class Session: ObservableObject {
                 guard !closed, let h = handle else { lock.unlock(); return }
                 ct_session_stats_json(h, &buf, buf.count)
                 lock.unlock()
+                let shown = video.takeCounts()
                 if let data = String(cString: buf).data(using: .utf8),
                    let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                    let s = Stats(rtt: o["rtt"] as? Int ?? 0, fps: o["fps"] as? Double ?? 0,
-                                  kbps: o["kbps"] as? Double ?? 0, lost: o["lost"] as? Int ?? 0,
-                                  recovered: o["recovered"] as? Int ?? 0)
+                    let s = Stats(rtt: o["rtt"] as? Int ?? 0, fps: (o["fps"] as? NSNumber)?.doubleValue ?? 0,
+                                  kbps: (o["kbps"] as? NSNumber)?.doubleValue ?? 0, lost: o["lost"] as? Int ?? 0,
+                                  recovered: o["recovered"] as? Int ?? 0, loss: (o["loss"] as? NSNumber)?.doubleValue ?? -1,
+                                  shown: Double(shown.shown), dropped: shown.dropped)
                     publish { $0.stats = s }
                 }
             }
@@ -513,6 +535,35 @@ final class Session: ObservableObject {
 
     private func publish(_ change: @escaping (Session) -> Void) {
         DispatchQueue.main.async { change(self) }
+    }
+
+    /// Writes in the chat as the desktop's: with the preview of the first link (made here, once, where
+    /// the settings let it), the :shortcodes: as emoji, answering `reply` (0: nothing).
+    func say(_ text: String, reply: Int = 0, previews: Bool) {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        pendingId += 1
+        let id = pendingId
+        pending.append(PendingChat(id: id, text: LinkPreview.emoji(t), reply: reply))
+        let go: (LinkPreviewResult?) -> Void = { [weak self] preview in self?.sendNow(id, t, reply, preview) }
+        if previews { LinkPreview.make(for: t, done: go) } else { go(nil) }
+    }
+
+    private func sendNow(_ id: Int, _ text: String, _ reply: Int, _ p: LinkPreviewResult?) {
+        var up: UInt32 = 0
+        let jpeg = p?.jpeg ?? Data()
+        withHandle { h in
+            jpeg.withUnsafeBytes { raw in
+                up = ct_session_chat_embed(h, text, UInt32(max(0, reply)), p?.url ?? "", p?.site ?? "", p?.title ?? "",
+                                           p?.description ?? "", jpeg.isEmpty ? nil : raw.bindMemory(to: UInt8.self).baseAddress, jpeg.count)
+            }
+        }
+        if up == 0 {
+            pending.removeAll { $0.id == id }
+        } else if let i = pending.firstIndex(where: { $0.id == id }) {
+            // Back already (it can be quicker than this): gone; else it waits for its "up"
+            if chat.contains(where: { $0.own && $0.up == Int(up) }) { pending.remove(at: i) } else { pending[i].up = Int(up) }
+        }
     }
 
     private func addChat(_ json: String) {
@@ -530,6 +581,7 @@ final class Session: ObservableObject {
             var list = s.chat.filter { !($0.seq == line.seq && line.seq != 0) }
             list.append(line)
             s.chat = Array(list.sorted { $0.seq < $1.seq }.suffix(200))
+            if line.own && line.up != 0 { s.pending.removeAll { $0.up == line.up } }
         }
     }
 
@@ -631,9 +683,12 @@ final class Session: ObservableObject {
         handle = nil
         if let h { ct_session_cancel(h) }
         let joining = connecting
+        let own = ownMusicCore
+        ownMusicCore = nil
         lock.unlock()
         if joining { return } // the joining thread frees it once connect has returned
         DispatchQueue.global().async { [audio] in
+            own?.close() // before the session it plays to
             if let h { ct_session_free(h) }
             audio.stop()
         }

@@ -285,8 +285,18 @@ final class SampleHandler: RPBroadcastSampleHandler {
                 let on: Int32 = (c["on"] as? Bool ?? false) ? 1 : 0
                 withHost { ct_host_lock($0, on) }
             case "chat":
+                // With its link's preview where the app made one; the :shortcodes: become emoji in the core
                 let text = c["text"] as? String ?? ""
-                if !text.isEmpty { withHost { _ = ct_host_chat($0, text) } }
+                let jpeg = (c["jpeg"] as? String).flatMap { Data(base64Encoded: $0) } ?? Data()
+                if !text.isEmpty {
+                    withHost { h in
+                        jpeg.withUnsafeBytes { raw in
+                            _ = ct_host_chat_embed(h, text, 0, c["url"] as? String ?? "", c["site"] as? String ?? "",
+                                                   c["title"] as? String ?? "", c["description"] as? String ?? "",
+                                                   jpeg.isEmpty ? nil : raw.bindMemory(to: UInt8.self).baseAddress, jpeg.count)
+                        }
+                    }
+                }
             case "mic":
                 lock.lock()
                 talk = c["open"] as? Bool ?? talk

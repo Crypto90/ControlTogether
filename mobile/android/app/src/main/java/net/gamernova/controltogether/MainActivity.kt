@@ -464,10 +464,12 @@ class MainActivity : ComponentActivity() {
 
     /** Each sound's volume from the settings, into the session (at once, while it plays). */
     private fun applyVolumes() {
+        hostShare?.music?.volume = keep.musicVolume / 100f
         val s = session ?: return
         s.gameVolume = keep.gameVolume / 100f
         s.voiceVolume = keep.voiceVolume / 100f
         s.musicVolume = keep.musicVolume / 100f
+        s.linkPreviews = keep.linkPreviews
     }
 
     private fun tryRumble() {
@@ -794,7 +796,8 @@ class MainActivity : ComponentActivity() {
         touchPad = PadState()
         sentKind = -1
         val s = GuestSession(invite, name.ifBlank { defaultName() }, playerId, shownKind(), onRumble = { l, r -> rumble(l, r) },
-            avatar = avatar, pictureChoice = picture, meet = keep.meet, stun = keep.stun, look = keep.ownLook())
+            avatar = avatar, pictureChoice = picture, meet = keep.meet, stun = keep.stun, look = keep.ownLook(),
+            ownMusic = OwnMusic(this, hosting = false))
         s.onEffect = { effect(it) } // the host's console's light bar, triggers and strengths
         // In: the session goes into Recent sessions with its host's name
         lifecycleScope.launch {

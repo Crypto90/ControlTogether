@@ -102,14 +102,19 @@ fun PlayScreen(
     var chatOpen by remember { mutableStateOf(false) }
     /** Remote desktop: the finger is the host computer's pointer (where the host lets us). */
     var desktop by remember { mutableStateOf(false) }
-    /** The statistics: 0 off, 1 one line, 2 every number (as the desktop's stats button steps). */
-    var showStats by remember { mutableStateOf(0) }
+    /** The statistics: 0 off, 1 the compact line of what Settings chose, 2 every number (as the desktop's stats button steps; kept). */
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val keep = remember { net.gamernova.controltogether.Keep(context) }
+    var showStats by remember { mutableStateOf(keep.statsLevel) }
+    /** One's own music to the room: its player over the game. */
+    var musicOpen by remember { mutableStateOf(false) }
     var touch by remember { mutableStateOf(!tv) }
     var lastSeen by remember { mutableStateOf(0) }
     var toast by remember { mutableStateOf<String?>(null) }
 
     BackHandler {
         when {
+            musicOpen -> musicOpen = false
             chatOpen -> chatOpen = false
             menu -> menu = false
             phase !is Phase.Playing -> onLeave()
@@ -117,7 +122,7 @@ fun PlayScreen(
         }
     }
 
-    LaunchedEffect(menu, chatOpen) { onFront(menu || chatOpen) }
+    LaunchedEffect(menu, chatOpen, musicOpen) { onFront(menu || chatOpen || musicOpen) }
     // A new message from somebody else shows for a few seconds while the chat is closed
     LaunchedEffect(chat.size) {
         val newest = chat.lastOrNull() ?: return@LaunchedEffect
@@ -239,11 +244,20 @@ fun PlayScreen(
         }
 
         if (showStats > 0) stats?.let { s ->
-            Text(
-                if (showStats == 1) "%.0f fps · %d ms · %.1f Mbps%s".format(s.fps, s.rttMs, s.kbps / 1000, if (s.lost > 0) " · ${s.lost} lost" else "")
-                else "%.1f frames a second\n%d ms there and back\n%.2f Mbit/s\n%d frames lost, %d repaired\n%s".format(
-                    s.fps, s.rttMs, s.kbps / 1000, s.lost, s.recovered,
-                    room?.let { "${it.width} × ${it.height}, ${if (it.codec == 0) "H.264" else "H.265"}" } ?: ""),
+            // Compact: the line of what Settings chose (what does not apply is left out); detailed: every number
+            val text = if (showStats == 1) net.gamernova.controltogether.RoomNative.text(net.gamernova.controltogether.RoomNative.statsLine(s.values(), keep.statsItems))
+                else listOfNotNull(
+                    "%.1f frames a second".format(s.fps),
+                    if (s.shownFps >= 0) "%.0f shown a second".format(s.shownFps) else null,
+                    "%d ms there and back".format(s.rttMs),
+                    "%.2f Mbit/s".format(s.kbps / 1000),
+                    if (s.loss >= 0) "%.1f %% lost on the way, before repairs".format(s.loss) else null,
+                    "%d frames lost, %d repaired".format(s.lost, s.recovered),
+                    if (s.decodeMs >= 0) "%.1f ms in the decoder".format(s.decodeMs) else null,
+                    room?.let { "${it.width} × ${it.height}, ${if (it.codec == 0) "H.264" else "H.265"}" },
+                ).joinToString("\n")
+            if (text.isNotEmpty()) Text(
+                text,
                 color = Color.White, fontSize = 12.sp,
                 modifier = Modifier.align(Alignment.TopStart).padding(12.dp).clip(RoundedCornerShape(8.dp))
                     .background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 8.dp, vertical = 4.dp),
@@ -271,7 +285,7 @@ fun PlayScreen(
                     Text(modeText(room?.mode), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 2.dp, bottom = 12.dp))
                     room?.players?.forEach { PlayerRow(it, it.slot == room?.you, session) }
                     room?.let { r -> RoomActions(r, session) }
-                    MusicCard(session)
+                    MusicCard(session, onOwnMusic = session.ownMusic?.let { { menu = false; musicOpen = true } })
                     Spacer(Modifier.size(14.dp))
                     ButtonRow {
                         CtButton("Chat", onClick = { chatOpen = true; menu = false })
@@ -280,7 +294,7 @@ fun PlayScreen(
                         if (room?.desktop == true) CtButton("Remote desktop", primary = false, onClick = { menu = false; desktop = true })
                         if (!tv) CtButton(if (touch) "Hide touch" else "Touch controls", primary = false, onClick = { touch = !touch })
                         CtButton(when (showStats) { 0 -> "Stats"; 1 -> "Every number"; else -> "Hide stats" }, primary = false,
-                            onClick = { showStats = (showStats + 1) % 3 })
+                            onClick = { showStats = (showStats + 1) % 3; keep.statsLevel = showStats })
                     }
                     Spacer(Modifier.size(10.dp))
                     ButtonRow {
@@ -305,6 +319,9 @@ fun PlayScreen(
         ) {
             ChatPanel(session = session, onClose = { chatOpen = false })
         }
+
+        // One's own music to the room
+        if (musicOpen) session.ownMusic?.let { m -> MusicOverlay(m, onClose = { musicOpen = false }) }
     }
 }
 
