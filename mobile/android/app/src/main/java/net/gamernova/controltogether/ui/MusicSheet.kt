@@ -49,6 +49,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
@@ -182,15 +184,103 @@ fun MusicPlayer(music: OwnMusic, onClose: () -> Unit, modifier: Modifier = Modif
             .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(22.dp)),
     ) {
         val tall = maxHeight
+        // Wide and low (a phone on its side): what plays on the left, the list on the right
+        val wide = maxWidth >= 600.dp && maxWidth > maxHeight
         // The cover's colours over the top, fading into the ground
-        Box(Modifier.fillMaxWidth().fillMaxHeight(0.62f)) {
+        Box(Modifier.fillMaxWidth().fillMaxHeight(if (wide) 1f else 0.62f)) {
             if (wash != null)
                 Image(wash, null, contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.Low,
                     modifier = Modifier.fillMaxSize().alpha(0.75f))
             else
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Purple.copy(alpha = 0.35f), Cyan.copy(alpha = 0.06f)))))
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                0f to Ground.copy(alpha = 0.25f), 0.7f to Ground.copy(alpha = 0.75f), 1f to Ground.copy(alpha = 0.97f))))
+            Box(Modifier.fillMaxSize().background(
+                if (wide) Brush.horizontalGradient(0f to Ground.copy(alpha = 0.3f), 0.55f to Ground.copy(alpha = 0.8f), 1f to Ground.copy(alpha = 0.97f))
+                else Brush.verticalGradient(0f to Ground.copy(alpha = 0.25f), 0.7f to Ground.copy(alpha = 0.75f), 1f to Ground.copy(alpha = 0.97f))))
+        }
+
+        // ---- what plays: the cover, the song, the bar, the controls
+        val nowPlaying: @Composable (Dp) -> Unit = { coverSize ->
+            if (coverSize > 0.dp)
+                Box(Modifier.fillMaxWidth().padding(top = 14.dp), contentAlignment = Alignment.Center) {
+                    CoverArt(cover, coverSize, 18.dp, glow = true)
+                }
+            Text(shown?.title?.ifBlank { null } ?: "Nothing chosen yet", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Ct.text,
+                textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
+            val sub = shown?.let { listOf(it.artist, it.album).filter { t -> t.isNotBlank() }.joinToString(" · ") }.orEmpty()
+            if (sub.isNotEmpty())
+                Text(sub, fontSize = 13.sp, color = Ct.textSoft, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth())
+            val at = if (dragging >= 0) (dragging * duration).toLong() else if (ours) minOf(position, if (duration > 0) duration else position) else 0L
+            SeekBar(
+                fraction = if (duration > 0) (at.toFloat() / duration).coerceIn(0f, 1f) else 0f,
+                enabled = ours && duration > 0,
+                onDrag = { dragging = it ?: -1f },
+                onSeek = { f -> music.seek((f * duration).toLong()); dragging = -1f },
+                modifier = Modifier.padding(top = 8.dp),
+            )
+            Row(Modifier.fillMaxWidth()) {
+                Text(clockOf(at), fontSize = 11.sp, color = Ct.textDim, style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"))
+                Spacer(Modifier.weight(1f))
+                Text(clockOf(duration), fontSize = 11.sp, color = Ct.textDim, style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"))
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                RoundIcon(Glyph.SHUFFLE, if (s.shuffle) "Shuffle: on" else "Shuffle: off", small = true, on = s.shuffle, enabled = s.may) {
+                    music.shuffle(!s.shuffle)
+                }
+                Spacer(Modifier.width(12.dp))
+                RoundIcon(Glyph.PREVIOUS, "Previous", enabled = s.may) { music.previous() }
+                Spacer(Modifier.width(12.dp))
+                BigPlay(playing, enabled = s.may) { music.toggle() }
+                Spacer(Modifier.width(12.dp))
+                RoundIcon(Glyph.NEXT, "Next", enabled = s.may) { music.next() }
+                Spacer(Modifier.width(12.dp))
+                RoundIcon(if (s.repeat == 2) Glyph.REPEAT_ONE else Glyph.REPEAT,
+                    when (s.repeat) { 2 -> "Repeat: this song"; 1 -> "Repeat: the whole list"; else -> "Repeat: off" },
+                    small = true, on = s.repeat > 0, enabled = s.may) { music.repeat((s.repeat + 1) % 3) }
+            }
+        }
+
+        // ---- the list
+        val upNext: @Composable (Modifier) -> Unit = { listModifier ->
+            Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("UP NEXT", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.4.sp, color = Ct.headingSoft)
+                    Text(listLine(s), fontSize = 12.sp, color = Ct.textDim)
+                }
+                AddPill(onSongs = { addSongs() }, onFolder = { addFolder() }, onClear = { music.clear() })
+            }
+            val listState = rememberLazyListState()
+            LaunchedEffect(s.current) { if (s.current >= 0) runCatching { listState.animateScrollToItem(maxOf(0, s.current - 1)) } }
+            LazyColumn(listModifier.padding(top = 6.dp), state = listState, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                itemsIndexed(s.list, key = { i, t -> "$i:${t.uri}" }) { i, t ->
+                    TrackRow(
+                        index = i, title = t.title, artist = t.artist, durationMs = t.durationMs, cover = covers[t.uri],
+                        current = i == s.current, playing = playing && i == s.current,
+                        onPlay = { if (i == s.current && ours) music.toggle() else music.play(i) },
+                        onPlayNext = { music.playNext(i) }, onRemove = { music.remove(i) }, enabled = s.may,
+                    )
+                }
+            }
+        }
+
+        // ---- what may be, and stopping
+        val footer: @Composable () -> Unit = {
+            if (!s.may && !s.host)
+                Text("The host lets friends play music to the room in Music…; it is off now.", fontSize = 12.sp, color = Ct.wait,
+                    textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+            if (ours)
+                Box(Modifier.fillMaxWidth().padding(top = 10.dp), contentAlignment = Alignment.Center) {
+                    CtButton(if (s.host) "Stop the music" else "Stop playing your music", primary = false, onClick = { music.stop() },
+                        padding = PaddingValues(horizontal = 16.dp, vertical = 8.dp))
+                }
+            Text(
+                when {
+                    !s.host -> "While yours plays, only you play, pause and skip it. The host can take over."
+                    s.guestsControl -> "Your friends can play, pause and skip too."
+                    else -> "Only you play, pause and skip it. Music… in the room lets friends do it too."
+                },
+                fontSize = 11.sp, color = Ct.textDim, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            )
         }
 
         Column(Modifier.fillMaxSize().padding(20.dp)) {
@@ -214,87 +304,26 @@ fun MusicPlayer(music: OwnMusic, onClose: () -> Unit, modifier: Modifier = Modif
                 Banner("Now playing · ${s.djName}: " + listOf(s.djNow!!.title, s.djNow!!.artist).filter { it.isNotBlank() }.joinToString(" · "))
             AnimatedVisibility(notice.isNotEmpty(), enter = fadeIn(), exit = fadeOut()) { Banner(notice, warm = true) }
 
-            if (s.list.isEmpty()) {
-                Empty(Modifier.weight(1f).padding(top = 14.dp), onSongs = { addSongs() }, onFolder = { addFolder() })
-            } else {
-                // ---- what plays
-                val coverSize = minOf(184.dp, tall * 0.25f)
-                Box(Modifier.fillMaxWidth().padding(top = 14.dp), contentAlignment = Alignment.Center) {
-                    CoverArt(cover, coverSize, 18.dp, glow = true)
+            when {
+                s.list.isEmpty() -> {
+                    Empty(Modifier.weight(1f).padding(top = 14.dp), onSongs = { addSongs() }, onFolder = { addFolder() })
+                    footer()
                 }
-                Text(shown?.title?.ifBlank { null } ?: "Nothing chosen yet", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Ct.text,
-                    textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
-                val sub = shown?.let { listOf(it.artist, it.album).filter { t -> t.isNotBlank() }.joinToString(" · ") }.orEmpty()
-                if (sub.isNotEmpty())
-                    Text(sub, fontSize = 13.sp, color = Ct.textSoft, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth())
-                val at = if (dragging >= 0) (dragging * duration).toLong() else if (ours) minOf(position, if (duration > 0) duration else position) else 0L
-                SeekBar(
-                    fraction = if (duration > 0) (at.toFloat() / duration).coerceIn(0f, 1f) else 0f,
-                    enabled = ours && duration > 0,
-                    onDrag = { dragging = it ?: -1f },
-                    onSeek = { f -> music.seek((f * duration).toLong()); dragging = -1f },
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-                Row(Modifier.fillMaxWidth()) {
-                    Text(clockOf(at), fontSize = 11.sp, color = Ct.textDim, style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"))
-                    Spacer(Modifier.weight(1f))
-                    Text(clockOf(duration), fontSize = 11.sp, color = Ct.textDim, style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"))
-                }
-                // The controls
-                Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    RoundIcon(Glyph.SHUFFLE, if (s.shuffle) "Shuffle: on" else "Shuffle: off", small = true, on = s.shuffle, enabled = s.may) {
-                        music.shuffle(!s.shuffle)
+                wide -> Row(Modifier.weight(1f).padding(top = 4.dp)) {
+                    Column(Modifier.weight(0.95f).fillMaxHeight().verticalScroll(rememberScrollState())) {
+                        nowPlaying(minOf(150.dp, tall * 0.3f))
+                        footer()
                     }
-                    Spacer(Modifier.width(14.dp))
-                    RoundIcon(Glyph.PREVIOUS, "Previous", enabled = s.may) { music.previous() }
-                    Spacer(Modifier.width(14.dp))
-                    BigPlay(playing, enabled = s.may) { music.toggle() }
-                    Spacer(Modifier.width(14.dp))
-                    RoundIcon(Glyph.NEXT, "Next", enabled = s.may) { music.next() }
-                    Spacer(Modifier.width(14.dp))
-                    RoundIcon(if (s.repeat == 2) Glyph.REPEAT_ONE else Glyph.REPEAT,
-                        when (s.repeat) { 2 -> "Repeat: this song"; 1 -> "Repeat: the whole list"; else -> "Repeat: off" },
-                        small = true, on = s.repeat > 0, enabled = s.may) { music.repeat((s.repeat + 1) % 3) }
+                    Spacer(Modifier.width(18.dp))
+                    Column(Modifier.weight(1.05f).fillMaxHeight()) { upNext(Modifier.weight(1f)) }
                 }
-
-                // ---- the list
-                Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("UP NEXT", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.4.sp, color = Ct.headingSoft)
-                        Text(listLine(s), fontSize = 12.sp, color = Ct.textDim)
-                    }
-                    AddPill(onSongs = { addSongs() }, onFolder = { addFolder() }, onClear = { music.clear() })
-                }
-                val listState = rememberLazyListState()
-                LaunchedEffect(s.current) { if (s.current >= 0) runCatching { listState.animateScrollToItem(maxOf(0, s.current - 1)) } }
-                LazyColumn(Modifier.weight(1f).padding(top = 6.dp), state = listState, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    itemsIndexed(s.list, key = { i, t -> "$i:${t.uri}" }) { i, t ->
-                        TrackRow(
-                            index = i, title = t.title, artist = t.artist, durationMs = t.durationMs, cover = covers[t.uri],
-                            current = i == s.current, playing = playing && i == s.current,
-                            onPlay = { if (i == s.current && ours) music.toggle() else music.play(i) },
-                            onPlayNext = { music.playNext(i) }, onRemove = { music.remove(i) }, enabled = s.may,
-                        )
-                    }
+                else -> {
+                    // Low: the big cover gives way to the list
+                    nowPlaying(if (tall < 520.dp) 0.dp else minOf(184.dp, tall * 0.25f))
+                    upNext(Modifier.weight(1f))
+                    footer()
                 }
             }
-
-            // ---- what may be, and stopping
-            if (!s.may && !s.host)
-                Text("The host lets friends play music to the room in Music…; it is off now.", fontSize = 12.sp, color = Ct.wait,
-                    modifier = Modifier.padding(top = 8.dp))
-            if (ours)
-                CtButton(if (s.host) "Stop the music" else "Stop playing your music", primary = false, onClick = { music.stop() },
-                    modifier = Modifier.padding(top = 10.dp).align(Alignment.CenterHorizontally), padding = PaddingValues(horizontal = 16.dp, vertical = 8.dp))
-            Text(
-                when {
-                    !s.host -> "While yours plays, only you play, pause and skip it. The host can take over."
-                    s.guestsControl -> "Your friends can play, pause and skip too."
-                    else -> "Only you play, pause and skip it. Music… in the room lets friends do it too."
-                },
-                fontSize = 11.sp, color = Ct.textDim, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            )
         }
     }
 }
@@ -310,7 +339,7 @@ fun MusicOverlay(music: OwnMusic, onClose: () -> Unit) {
     ) {
         MusicPlayer(
             music, onClose,
-            Modifier.widthIn(max = 480.dp).fillMaxWidth().fillMaxHeight().padding(12.dp)
+            Modifier.widthIn(max = 880.dp).fillMaxWidth().fillMaxHeight().padding(12.dp)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
         )
     }

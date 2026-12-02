@@ -223,7 +223,7 @@ fun HostPanel(host: HostShare, onStop: () -> Unit, onClose: () -> Unit, onTalk: 
     var musicOpen by remember { mutableStateOf(false) }
     if (musicOpen) {
         MusicPlayer(host.music, onClose = { musicOpen = false },
-            Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(16.dp).heightIn(max = 720.dp).fillMaxHeight())
+            Modifier.widthIn(max = 880.dp).fillMaxWidth().padding(16.dp).heightIn(max = 720.dp).fillMaxHeight())
         return
     }
     Column(
