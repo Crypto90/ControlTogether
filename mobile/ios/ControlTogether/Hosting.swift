@@ -28,7 +28,7 @@ struct ShareChoice {
 extension ConsoleSession {
     var shareKind: ShareKind {
         switch target {
-        case .console(let c): return .console(ps5: c.ps5)
+        case .console(let c), .away(let c, _, _, _): return .console(ps5: c.ps5)
         case .gameComputer: return .gameComputer
         }
     }

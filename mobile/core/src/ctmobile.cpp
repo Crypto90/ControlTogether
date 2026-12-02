@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include "ctmobile.h"
+#include "ctinternal.h"
 #include "ctroom_internal.h"
 
 #include <coplay/client.h>
@@ -213,6 +214,8 @@ struct ct_session
 	bool has_state = false;
 	uint16_t rumble_seq = 0;
 	bool rumble_seen = false;
+	/** The console's effects as last handed on (the triggers, light, player lights, strengths). */
+	Feedback feedback_applied;
 	OpusDecoder *opus = nullptr;
 	int opus_channels = 0;
 	int opus_rate = 0;
@@ -281,10 +284,12 @@ struct ct_session
 	{
 		std::string json;
 		int left = -1, right = -1;
+		std::vector<std::string> effects;
 		{
 			std::lock_guard<std::mutex> lock(mutex);
 			state = s;
 			has_state = true;
+			effects = ctinternal::FeedbackEvents(s.feedback, feedback_applied);
 			if(!rumble_seen || s.feedback.rumble_seq != rumble_seq)
 			{
 				if(rumble_seen)
@@ -301,6 +306,9 @@ struct ct_session
 			cb.state(cb.user, json.c_str());
 		if(left >= 0 && cb.rumble)
 			cb.rumble(cb.user, left, right);
+		for(const std::string &e : effects)
+			if(cb.console)
+				cb.console(cb.user, e.c_str());
 	}
 
 	void OnAudio(const uint8_t *data, size_t size)
@@ -538,6 +546,8 @@ ct_session *ct_session_new(const char *invite_text, const char *name, uint64_t p
 	c.player_id = player_id;
 	c.controller = ControllerKindFromWire(static_cast<uint8_t>(std::max(0, controller)));
 	c.want = kWantVideo | kWantAudio | kWantVoice | kWantMusic | kWantCams;
+	if(s->cb.haptics)
+		c.want |= kWantHaptics; // the DualSense's haptics, where the app plays them
 	if(s->cb.http_post)
 	{
 		c.meet.url = MeetUrlFromInvite(invite.meet);
@@ -602,6 +612,7 @@ void ct_session_start(ct_session *s)
 			s->cb.video_frame(s->cb.user, f.data.data(), f.data.size(), f.key ? 1 : 0, f.frame_seq);
 	};
 	cb.on_audio = [s](const uint8_t *d, size_t n) { s->OnAudio(d, n); };
+	cb.on_haptics = [s](const uint8_t *d, size_t n) { ctinternal::HapticsOut(s->cb, d, n); };
 	cb.on_chat = [s](const ChatMessage &m) { s->OnChat(m); };
 	cb.on_chat_marks = [s] { s->OnMarks(); };
 	cb.on_avatar = [s](const BlobRef &b) { s->OnBlob(b, false); };

@@ -243,6 +243,8 @@ final class Session: ObservableObject {
     let video = VideoLayer()
     /// The console's rumble for the controller in hand (0..255 each), on the main thread.
     var onRumble: ((Int, Int) -> Void)?
+    /// The host's console's light bar, player lights, adaptive triggers and strengths (JSON events), on the main thread.
+    var onEffect: (([String: Any]) -> Void)?
     private let audio = AudioOut()
     private let invite: String
     private let name: String
@@ -442,6 +444,16 @@ final class Session: ObservableObject {
             }
             cb.ended = { user, reason in Session.of(user).publish { $0.phase = .ended(reason) } }
             cb.rumble = { user, left, right in Session.of(user).publish { $0.onRumble?(Int(left), Int(right)) } }
+            // The DualSense's haptics and effects of the host's console, as one's own console's
+            cb.haptics = { _, pcm, frames, rate in
+                guard let pcm else { return }
+                PadHaptics.shared.play(pcm, frames: Int(frames), rate: Int(rate))
+            }
+            cb.console = { user, json in
+                guard let json, let data = String(cString: json).data(using: .utf8),
+                      let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+                Session.of(user).publish { $0.onEffect?(o) }
+            }
 
             var error = [CChar](repeating: 0, count: 256)
             let h = ct_session_new(invite, name, playerId, controller, &cb, &error, error.count)

@@ -127,6 +127,21 @@ fun SettingsScreen(
                         }
                     }
                 }
+                // HDR from one's own PS5, where this screen shows it (Hdr.kt)
+                val hdrShown = remember { net.gamernova.controltogether.Hdr.supported }
+                var hdr by remember { mutableStateOf(net.gamernova.controltogether.Hdr.wanted) }
+                Option(
+                    "HDR",
+                    if (hdrShown) "Your own PS5 sends its picture in HDR: brighter highlights, richer colours. Friends' sessions come as their host sends them."
+                    else "This screen does not show HDR, so your own PS5 sends its picture without it, and HDR from friends is shown in SDR.",
+                ) {
+                    Switch(
+                        checked = hdrShown && hdr,
+                        enabled = hdrShown,
+                        onCheckedChange = { hdr = it; net.gamernova.controltogether.Hdr.wanted = it },
+                        colors = SwitchDefaults.colors(checkedTrackColor = Ct.brandFrom, checkedThumbColor = Color.White, uncheckedTrackColor = Ct.raised),
+                    )
+                }
                 if (inGame) Note("The picture size changes at the next join.")
             }
         }
@@ -166,6 +181,19 @@ fun SettingsScreen(
                         Stepper(level, 0, 5, RumbleNames[level]) { level = it; keep.rumbleLevel = it }
                         CtButton("Try", primary = false, enabled = level > 0, onClick = onTryRumble, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
                     }
+                }
+                // What a DualSense gets over Bluetooth, and what only with the cable (DualSense.kt)
+                var cable by remember { mutableStateOf(net.gamernova.controltogether.DualSense.cableWanted) }
+                Option(
+                    "DualSense on a cable",
+                    "Plugged in with USB, your DualSense plays the game's haptics and adaptive triggers (Android asks once). " +
+                        "Over Bluetooth Android lets apps only rumble it: the haptics become rumble, the triggers stay plain.",
+                ) {
+                    Switch(
+                        checked = cable,
+                        onCheckedChange = { cable = it; net.gamernova.controltogether.DualSense.cableWanted = it },
+                        colors = SwitchDefaults.colors(checkedTrackColor = Ct.brandFrom, checkedThumbColor = Color.White, uncheckedTrackColor = Ct.raised),
+                    )
                 }
             }
         }

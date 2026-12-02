@@ -33,6 +33,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,11 +44,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -60,6 +64,7 @@ import net.gamernova.controltogether.MyConsole
 import net.gamernova.controltogether.Native
 import net.gamernova.controltogether.PadState
 import net.gamernova.controltogether.Psn
+import net.gamernova.controltogether.PsnAway
 import org.json.JSONObject
 
 @Composable
@@ -71,7 +76,9 @@ private fun fieldColors() = OutlinedTextFieldDefaults.colors(
 
 /**
  * Your PS5 or PS4, on the start page as the desktop's Your consoles: the consoles this app is
- * registered with (resting or ready), the ones the network shows, one added by its address.
+ * registered with (resting or ready), the ones the network shows, one added by its address; away
+ * from home, the registered ones PSN reaches (PsnAway), as the desktop's "Play via PSN" entries
+ * for consoles not on the network.
  */
 @Composable
 fun ConsolesCard(
@@ -82,8 +89,14 @@ fun ConsolesCard(
     onRegister: (FoundConsole) -> Unit,
     onForget: (MyConsole) -> Unit,
     onAddress: (String) -> Unit,
+    /** Playing it away from home, through PSN. */
+    onPlayAway: (MyConsole) -> Unit = {},
 ) {
     var address by remember { mutableStateOf("") }
+    val away = PsnAway.get(LocalContext.current)
+    var signingIn by remember { mutableStateOf(false) }
+    var signInError by remember { mutableStateOf("") }
+    LaunchedEffect(away.signedIn) { away.update() }
     CtCard {
         Text("Your PS5 or PS4", style = MaterialTheme.typography.titleMedium)
         Text(
@@ -92,17 +105,20 @@ fun ConsolesCard(
         )
         mine.forEach { c ->
             val seen = found.values.firstOrNull { it.id == c.id && c.id.isNotEmpty() } ?: found[c.host]
+            // Not on this network and PSN reaches it: away from home (on the network it plays directly)
+            val reachable = seen == null && away.duidFor(c) != null
             ConsoleRow(
                 name = c.name.ifBlank { if (c.ps5) "PS5" else "PS4" },
                 line = when (seen?.state) {
                     "ready" -> if (seen.running.isNotBlank()) "On · ${seen.running}" else "On"
                     "standby" -> "Resting"
-                    else -> "Not seen on this network · ${c.host}"
+                    else -> if (reachable) "Not on this network · away from home through PSN" else "Not seen on this network · ${c.host}"
                 },
                 ps5 = c.ps5,
             ) {
                 if (seen?.state == "standby") CtButton("Wake up", primary = false, onClick = { onWake(c) }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-                CtButton("Play", onClick = { onPlay(c) }, padding = PaddingValues(horizontal = 16.dp, vertical = 8.dp))
+                if (reachable) CtButton("Play away from home", onClick = { onPlayAway(c) }, padding = PaddingValues(horizontal = 16.dp, vertical = 8.dp))
+                CtButton("Play", primary = !reachable, onClick = { onPlay(c) }, padding = PaddingValues(horizontal = 16.dp, vertical = 8.dp))
                 CtButton("Forget", primary = false, onClick = { onForget(c) }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
             }
         }
@@ -124,6 +140,33 @@ fun ConsolesCard(
             Spacer(Modifier.size(8.dp))
             CtButton("Look", primary = false, enabled = address.isNotBlank(), onClick = { onAddress(address.trim()) },
                 padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp))
+        }
+        // Away from home: signed in to PSN or not (the desktop's Settings › Away from home (PSN))
+        if (mine.isNotEmpty() || away.signedIn) {
+            Text("Away from home", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp))
+            Text(
+                if (away.signedIn) "Signed in to PSN. A console registered here that is not on this network plays through PSN: Play away from home."
+                else "Play the consoles registered here from anywhere, through PSN. Sign in once with the PlayStation account that plays on them.",
+                style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp),
+            )
+            val problem = signInError.ifEmpty { away.note }
+            if (problem.isNotEmpty())
+                Text(problem, style = MaterialTheme.typography.bodySmall, color = Ct.bad, modifier = Modifier.padding(top = 4.dp))
+            ButtonRow(Modifier.padding(top = 8.dp)) {
+                if (away.signedIn) CtButton("Sign out of PSN", primary = false, onClick = { signInError = ""; away.signOut() },
+                    padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
+                else CtButton("Sign in with PlayStation", primary = false, onClick = { signInError = ""; signingIn = true },
+                    padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
+            }
+        }
+    }
+    if (signingIn) {
+        Dialog(onDismissRequest = { signingIn = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            PsnSignIn(
+                onAccount = { signingIn = false },
+                onError = { signInError = it; signingIn = false },
+                onClose = { signingIn = false },
+            )
         }
     }
 }
@@ -220,12 +263,16 @@ fun RegisterScreen(console: FoundConsole, store: ConsoleStore, onDone: (MyConsol
     }
 }
 
-/** Sony's own sign-in page; its redirect's code becomes the account id (Psn). */
+/**
+ * Sony's own sign-in page; its redirect's code becomes the tokens and the account id (Psn), kept
+ * for away from home too (PsnAway).
+ */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun PsnSignIn(onAccount: (String) -> Unit, onError: (String) -> Unit, onClose: () -> Unit) {
     BackHandler { onClose() }
     val scope = rememberCoroutineScope()
+    val away = PsnAway.get(LocalContext.current)
     var working by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().background(Color.White).systemBarsPadding()) {
         AndroidView(factory = { context ->
@@ -243,13 +290,14 @@ private fun PsnSignIn(onAccount: (String) -> Unit, onError: (String) -> Unit, on
                         }
                         working = true
                         scope.launch {
-                            val r = withContext(Dispatchers.IO) { runCatching { Psn.accountId(code) } }
-                            r.onSuccess(onAccount).onFailure { onError(it.message ?: "The account id could not be found.") }
+                            val r = withContext(Dispatchers.IO) { runCatching { Psn.signIn(code) } }
+                            r.onSuccess { away.keep(it); onAccount(it.accountId) }
+                                .onFailure { onError(it.message ?: "The account id could not be found.") }
                         }
                         return true
                     }
                 }
-                loadUrl(Psn.LOGIN_URL)
+                loadUrl(Psn.loginUrl())
             }
         }, modifier = Modifier.fillMaxSize())
         if (working) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)), contentAlignment = Alignment.Center) {
@@ -327,6 +375,14 @@ fun ConsolePlayScreen(
             is ConsoleSession.State.Connecting -> Centre {
                 CircularProgressIndicator(color = Ct.focus)
                 Text("Connecting to ${session.name}…", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 14.dp))
+                if (session.away) {
+                    // As the desktop's PSN view: over the internet, its three steps
+                    val step by session.step.collectAsState()
+                    Text("Over the internet, through PSN. This takes a few seconds.", style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(top = 6.dp))
+                    Text(when (step) { "console" -> "Linking the console…"; "connecting" -> "Connecting to it…"; else -> "Reaching PSN…" },
+                        style = MaterialTheme.typography.bodySmall, color = Ct.textDim, modifier = Modifier.padding(top = 4.dp))
+                }
                 CtButton("Cancel", primary = false, onClick = onLeave, modifier = Modifier.padding(top = 14.dp))
             }
             is ConsoleSession.State.Pin -> Centre {
@@ -343,7 +399,10 @@ fun ConsolePlayScreen(
                 }
             }
             is ConsoleSession.State.Ended -> Centre {
-                Text(if (s.error) "The session ended" else "The session is over", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    if (session.away && !session.played) "Couldn't connect over the internet" else if (s.error) "The session ended" else "The session is over",
+                    style = MaterialTheme.typography.headlineSmall,
+                )
                 Text(s.why, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp, bottom = 14.dp))
                 CtButton("Back", onClick = onLeave)
             }

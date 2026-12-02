@@ -34,6 +34,9 @@ targets:
       - path: build/web
         type: folder
         buildPhase: resources
+      # Away from home: the certificates PSN's servers are checked against, copied by scripts/build-core.sh
+      - path: build/certs/psn-certificates.pem
+        buildPhase: resources
     dependencies:
       - framework: build/CTCore.xcframework
         embed: false

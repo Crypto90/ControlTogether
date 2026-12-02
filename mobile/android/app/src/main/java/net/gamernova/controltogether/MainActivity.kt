@@ -242,12 +242,17 @@ class MainActivity : ComponentActivity() {
     /** One's own console that plays now (for what a shared room says it plays). */
     private var playingConsole: MyConsole? = null
 
-    private fun playConsole(c: MyConsole) {
+    /** Plays one's own console: on the network or at its address, or away from home through PSN (PsnAway). */
+    private fun playConsole(c: MyConsole, away: Boolean = false) {
+        val s = if (away) {
+            PsnAway.get(this).session(c, consoleStore.height, consoleStore.fps, onRumble = { l, r -> rumble(l, r) }, onEffect = { effect(it) }) ?: return
+        } else {
+            ConsoleSession.console(c, consoleStore.height, consoleStore.fps, onRumble = { l, r -> rumble(l, r) }, onEffect = { effect(it) })
+        }
         playingConsole = c
         stopFinder()
         pads.reset()
         touchPad = PadState()
-        val s = ConsoleSession.console(c, consoleStore.height, consoleStore.fps, onRumble = { l, r -> rumble(l, r) }, onEffect = { effect(it) })
         s.volume = keep.gameVolume / 100f
         consoleSession = s
         s.begin()
@@ -339,6 +344,7 @@ class MainActivity : ComponentActivity() {
     private val lightSessions = mutableListOf<Any>()
 
     private fun effect(o: org.json.JSONObject) {
+        if (DualSense.effect(o)) return // a DualSense on a cable, the console's strengths
         if (o.optString("event") != "led") return
         val a = o.optJSONArray("rgb") ?: return
         runOnUiThread { lightBar(a.optInt(0), a.optInt(1), a.optInt(2)) }
@@ -596,6 +602,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        DualSense.attach(this); Hdr.attach(this)
         name = prefs.getString("name", null) ?: defaultName()
         avatar = keep.avatar()
         recent = keep.recent()
@@ -653,7 +660,7 @@ class MainActivity : ComponentActivity() {
                         consoles = {
                             net.gamernova.controltogether.ui.ConsolesCard(
                                 mine = myConsoles, found = found,
-                                onPlay = { playConsole(it) }, onWake = { wakeConsole(it) },
+                                onPlay = { playConsole(it) }, onWake = { wakeConsole(it) }, onPlayAway = { playConsole(it, away = true) },
                                 onRegister = { registering = it },
                                 onForget = { myConsoles = consoleStore.forget(it) },
                                 onAddress = { startFinder(it) },
@@ -784,6 +791,7 @@ class MainActivity : ComponentActivity() {
         val s = GuestSession(invite, name.ifBlank { defaultName() }, playerId, shownKind(), onRumble = { l, r -> rumble(l, r) },
             avatar = avatar, pictureChoice = picture, meet = keep.meet, stun = keep.stun, look = keep.ownLook(),
             ownMusic = OwnMusic(this, hosting = false))
+        s.onEffect = { effect(it) } // the host's console's light bar, triggers and strengths
         // In: the session goes into Recent sessions with its host's name
         lifecycleScope.launch {
             val joined = s.room.first { it != null && it.hostName.isNotBlank() }
@@ -825,6 +833,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         HostingService.onStop = null
+        DualSense.end()
         stopSharing()
         consoleSession?.close()
         session?.close()
@@ -886,8 +895,12 @@ class MainActivity : ComponentActivity() {
         gameOnSecond = !gameOnSecond
     }
 
-    /** In a session: the whole screen, landscape on a phone, the screen kept on. */
+    /**
+     * In a session: the whole screen, landscape on a phone, the screen kept on; a DualSense on a
+     * cable taken over for its haptics and adaptive triggers (DualSense.kt), its buttons to the game.
+     */
     private fun enterGame(on: Boolean) {
+        if (on) DualSense.begin { notePadUse(); padTest = pads.state; sendPad() } else DualSense.end()
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         if (on) {
             controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -994,6 +1007,7 @@ class MainActivity : ComponentActivity() {
 
     /** The console's rumble on the controller in hand (Android 12 and newer can address it). */
     private fun rumble(left: Int, right: Int) {
+        if (DualSense.rumble(left, right)) return
         val strength = net.gamernova.controltogether.ui.rumbleAt(keep.rumbleLevel, maxOf(left, right))
         val ids = InputDevice.getDeviceIds()
         for (id in ids) {

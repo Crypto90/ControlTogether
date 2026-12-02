@@ -44,6 +44,31 @@ void ct_console_sleep(ct_console *) {}
 void ct_console_stats_json(ct_console *, char *out, size_t out_size) { Say("{}", out, out_size); }
 void ct_console_free(ct_console *) {}
 
+void ct_psn_ca_file(const char *) {}
+void ct_psn_client_duid(char *out, size_t out_size) { Say("", out, out_size); }
+
+int ct_psn_consoles(const char *, char *out, size_t out_size, char *error, size_t error_size)
+{
+	Say("[]", out, out_size);
+	Say("This build plays no console of its own.", error, error_size);
+	return 0;
+}
+
+ct_console *ct_console_new_psn(const char *, const char *, const char *, int, int, int, int, const ct_callbacks *, char *error,
+	size_t error_size)
+{
+	Say("This build plays no console of its own.", error, error_size);
+	return nullptr;
+}
+
+int ct_console_connect(ct_console *, char *error, size_t error_size)
+{
+	Say("This build plays no console of its own.", error, error_size);
+	return 0;
+}
+
+void ct_console_cancel(ct_console *) {}
+
 } // extern "C"
 
 namespace ctinternal {

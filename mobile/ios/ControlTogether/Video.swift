@@ -4,7 +4,9 @@
 // with the hardware and shows each frame at once. Annex B (start codes) becomes the length-prefixed
 // form the layer takes; the parameter sets become its format description. In the background (a
 // shared console's sound goes on there) the layer gets nothing, as iOS lets no decoder work there;
-// back in front, it starts anew with a key frame.
+// back in front, it starts anew with a key frame. An HDR picture (a PS5's H.265 HDR10) carries its
+// colours in the format description: the layer shows it in HDR (EDR) where the screen can, and maps
+// it to SDR elsewhere.
 
 import AVFoundation
 import CTCore
@@ -21,6 +23,7 @@ final class VideoLayer {
     private let queue = DispatchQueue(label: "ct.video")
     private var format: CMVideoFormatDescription?
     private var hevc = false
+    private var codec = Int32(CT_CODEC_H264)
     private var needKey = true
     private var away = false
     private var observers: [NSObjectProtocol] = []
@@ -33,6 +36,7 @@ final class VideoLayer {
     init() {
         layer.videoGravity = .resizeAspect
         layer.backgroundColor = UIColor.black.cgColor
+        if #available(iOS 17.0, *) { layer.wantsExtendedDynamicRangeContent = true }
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil) { [weak self] _ in
             self?.queue.async { self?.away = true }
@@ -49,6 +53,7 @@ final class VideoLayer {
     func configure(codec: Int32, data: Data) {
         queue.async { [self] in
             hevc = codec != Int32(CT_CODEC_H264)
+            self.codec = codec
             makeFormat(from: data)
             needKey = true
         }
@@ -158,10 +163,11 @@ final class VideoLayer {
         if hevc {
             guard let vps = first(32), let sps = first(33), let pps = first(34) else { return }
             let sets = [vps, sps, pps]
+            let colours = hdrColours(data)
             withPointers(sets) { pointers, sizes in
                 CMVideoFormatDescriptionCreateFromHEVCParameterSets(allocator: nil, parameterSetCount: sets.count,
                     parameterSetPointers: pointers, parameterSetSizes: sizes, nalUnitHeaderLength: 4,
-                    extensions: nil, formatDescriptionOut: &made)
+                    extensions: colours, formatDescriptionOut: &made)
             }
         } else {
             guard let sps = first(7), let pps = first(8) else { return }
@@ -173,6 +179,33 @@ final class VideoLayer {
             }
         }
         if let made { format = made }
+    }
+
+    /**
+     An HDR picture's colours (PQ or HLG in BT.2020, as its sequence parameter set says, or HDR10 when
+     only the codec says so) for its format description; nil for SDR, whose description stays as the
+     parameter sets make it.
+     */
+    private func hdrColours(_ data: Data) -> CFDictionary? {
+        var c = ct_video_color()
+        let read = data.withUnsafeBytes { raw in
+            ct_video_color_read(codec, raw.bindMemory(to: UInt8.self).baseAddress, data.count, &c)
+        }
+        if read == 0 {
+            guard codec == Int32(CT_CODEC_H265_HDR) else { return nil }
+            c.primaries = 9; c.transfer = 16; c.matrix = 9; c.full_range = 0; c.hdr = 1
+        }
+        guard c.hdr != 0 else { return nil }
+        let colours: [CFString: Any] = [
+            kCMFormatDescriptionExtension_ColorPrimaries: c.primaries == 1 ? kCMFormatDescriptionColorPrimaries_ITU_R_709_2
+                : kCMFormatDescriptionColorPrimaries_ITU_R_2020,
+            kCMFormatDescriptionExtension_TransferFunction: c.transfer == 18 ? kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG
+                : kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ,
+            kCMFormatDescriptionExtension_YCbCrMatrix: c.matrix == 1 ? kCMFormatDescriptionYCbCrMatrix_ITU_R_709_2
+                : kCMFormatDescriptionYCbCrMatrix_ITU_R_2020,
+            kCMFormatDescriptionExtension_FullRangeVideo: c.full_range != 0,
+        ]
+        return colours as CFDictionary
     }
 
     private func withPointers(_ sets: [Data], _ body: (UnsafePointer<UnsafePointer<UInt8>>, UnsafePointer<Int>) -> Void) {
@@ -247,4 +280,19 @@ struct VideoView: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: Host, context: Context) {}
+}
+
+/// HDR from one's own PS5: asked for where this screen shows HDR (EDR) and the setting is on.
+enum Hdr {
+    /// This screen shows more than SDR's brightness (an HDR or XDR screen). The main thread's.
+    static var supported: Bool { UIScreen.main.potentialEDRHeadroom > 1.0 }
+
+    /// Settings › Picture › HDR, on unless switched off.
+    static var wanted: Bool {
+        get { UserDefaults.standard.object(forKey: "console_hdr") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "console_hdr") }
+    }
+
+    /// Whether to ask one's own PS5 for HDR now. The main thread's.
+    static var consoleWanted: Bool { wanted && supported }
 }

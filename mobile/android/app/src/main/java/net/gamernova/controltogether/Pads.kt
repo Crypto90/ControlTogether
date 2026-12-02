@@ -43,17 +43,19 @@ class Pads {
     private var ry = 0f
     private var hat = 0
 
-    /** The controller in hand, as the others see it, from the last device that was used. */
+    /** The controller in hand, as the others see it, from the last device that was used (a DualSense on the app's cable: that). */
     var kind = Native.CONTROLLER_NONE
+        get() = if (DualSense.onCable) Native.CONTROLLER_DUALSENSE else field
         private set
 
+    /** What the controllers do now: Android's, and a DualSense on a cable that the app reads itself while playing. */
     val state: PadState
         get() = PadState(
             buttons = buttons or hat,
             l2 = if (digitalL2) 255 else (l2 * 255).roundToInt(),
             r2 = if (digitalR2) 255 else (r2 * 255).roundToInt(),
             lx = axis(lx), ly = axis(ly), rx = axis(rx), ry = axis(ry),
-        )
+        ).let { if (DualSense.onCable) it or DualSense.pad else it }
 
     private fun axis(v: Float) = (v * 32767).roundToInt().coerceIn(-32768, 32767)
 
