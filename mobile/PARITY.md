@@ -15,29 +15,29 @@ Status: ✅ in the apps · 🟡 in part · ⬜ to come · ✖ not possible there
 | Invite link, room code, public rooms | ✅ | ✅ | ✅ | links open the app |
 | Picture (H.264, H.265), sound | ✅ | ✅ | ✅ | the device's hardware decoder |
 | HDR picture | ✅ | ⬜ | ⬜ | H.265 HDR shown as SDR for now |
-| Picture choice (Original / Smaller / Auto) | ✅ | ⬜ | ⬜ | phase 1 (`PictureRequest`) |
-| Statistics, levels | ✅ | 🟡 | 🟡 | one line; the levels and items as the desktop's: phase 1 |
-| Controllers by place, rumble | ✅ | ✅ | 🟡 | iOS rumble: phase 1 (Core Haptics on the controller) |
+| Picture choice (Original / Smaller / Auto) | ✅ | ✅ | ✅ | in the menu, and the one to start with on the start screen |
+| Statistics, levels | ✅ | ✅ | ✅ | one line, every number, off; choosing the line's items: later |
+| Controllers by place, rumble | ✅ | ✅ | ✅ | iOS through the controller's haptics |
 | DualSense haptics and trigger effects | ✅ | ⬜ | ⬜ | phase 3; iOS has the trigger API, Android needs the raw HID |
 | Touch controls | (web) | ✅ | ✅ | |
 | Keyboard and mouse as a controller | ✅ | ⬜ | ⬜ | phase 3 (tablets with a keyboard) |
 | Remote desktop for trusted guests | ✅ | ⬜ | ⬜ | phase 3 (touch as the pointer) |
-| Turns: pass on, end my turn, time left | ✅ | ⬜ | ⬜ | phase 1 |
+| Turns: pass on, end my turn, time left | ✅ | ✅ | ✅ | |
 | Wake a sleeping console | ✅ | ✅ | ✅ | |
-| Game computer: switch Game Mode / Desktop | ✅ | ⬜ | ⬜ | phase 1 |
+| Game computer: switch Game Mode / Desktop | ✅ | ✅ | ✅ | where the host lets guests |
 | Voice chat, mute | ✅ | ✅ | ✅ | |
-| Mute somebody just for me | ✅ | ⬜ | ⬜ | phase 1 |
+| Mute somebody just for me | ✅ | ✅ | ✅ | |
 | Webcams (see and send) | ✅ | ⬜ | ⬜ | phase 2 |
 | Room music: hear it | ✅ | ✅ | ✅ | |
 | Room music: now playing, cover, controls, play my own | ✅ | ⬜ | ⬜ | phase 2 |
 | Text chat | ✅ | ✅ | ✅ | |
-| Chat: replies, reactions, read marks, link previews, emoji | ✅ | ⬜ | ⬜ | phase 1 |
-| Players: pictures, controllers, battery, supporter heart, who talks | ✅ | 🟡 | 🟡 | names and controllers; pictures and the rest: phase 1 |
-| My picture | ✅ | ⬜ | ⬜ | phase 1 |
+| Chat: replies, reactions, read marks, link previews, emoji | ✅ | ✅ | ✅ | emoji from the system's keyboard; shortcodes and sending a preview of one's own link: later |
+| Players: pictures, controllers, battery, supporter heart, who talks | ✅ | ✅ | ✅ | |
+| My picture | ✅ | ✅ | ✅ | the system's photo picker |
 | Controller skins (drawn for everybody) | ✅ | ⬜ | ⬜ | phase 2; a look never travels to guests |
 | Everybody on the game picture (overlays) | ✅ | ⬜ | ⬜ | phase 2 |
 | Second screen (AYN Thor) | – | ✅ | – | |
-| Recent sessions | ✅ | ⬜ | ⬜ | phase 1 |
+| Recent sessions | ✅ | ✅ | ✅ | |
 
 ## Friends
 
@@ -73,18 +73,18 @@ vectors as the desktop app and the page: `test/web/friends-vectors.json`), from 
 
 | | Desktop | Android, TV | iPhone, iPad | Notes |
 | :--- | :---: | :---: | :---: | :--- |
-| Settings (name, picture, network, meeting point, stream quality, sound, controllers) | ✅ | 🟡 | 🟡 | name only; the rest: phase 1 |
+| Settings (name, picture, network, meeting point, stream quality, sound, controllers) | ✅ | 🟡 | 🟡 | name, picture, picture choice; the rest: phase 2 |
 | Supporter key, Ko-fi codes, skins | ✅ | ⬜ | ⬜ | phase 2 |
 | Updates | ✅ (in the app) | ⬜ | ⬜ | Android: in the app (phase 2); iOS: through the store or re-signing |
 | Stores | – | ⬜ | ⬜ | later: Play Store, Amazon Appstore, App Store (needs an Apple Developer account) |
 
 ## The order
 
-1. **Phase 1, a guest like the desktop's:** picture choice, the statistics' levels, turns, mode switch,
-   muting a player, the chat's replies, reactions, read marks, link previews and emoji, players'
-   pictures, battery, who talks, my picture, recent sessions, the settings pages, rumble on iOS.
+1. **Phase 1, a guest like the desktop's (done 2026-12-02):** picture choice, the statistics' levels,
+   turns, mode switch, muting a player, the chat's replies, reactions, read marks and link previews,
+   players' pictures, battery, who talks, my picture, recent sessions, rumble on iOS.
 2. **Phase 2:** friends, webcams, room music's player, controller skins and the overlays on the game
-   picture, supporter key and Ko-fi codes, the Android app's own updates.
+   picture, supporter key and Ko-fi codes, the settings pages, the Android app's own updates.
 3. **Phase 3:** a PS5 or PS4 and a game computer of your own, DualSense effects, keyboard and mouse,
    remote desktop.
 4. **Phase 4:** hosting a PS5 or PS4 from Android (and iOS while in front).
