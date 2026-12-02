@@ -191,6 +191,19 @@ jobs:
           xcrun simctl io "$device" screenshot ../../dist/ios-friends.png
           xcrun simctl spawn "$device" log show --last 2m --predicate 'eventMessage CONTAINS "ControlTogether friends"' --style compact | tail -5 || true
           xcrun simctl terminate "$device" net.gamernova.controltogether || true
+          # Friends' news in the background (FriendsNotify): the page answers without a window while the
+          # app is in the background (friends are off here, so it has nothing to tell)
+          xcrun simctl launch "$device" net.gamernova.controltogether --friends-check
+          sleep 4
+          xcrun simctl launch "$device" com.apple.Preferences
+          for i in $(seq 1 40); do
+            xcrun simctl spawn "$device" log show --last 2m --predicate 'eventMessage CONTAINS "a look in the background"' --style compact | grep -q "a look in the background" && break
+            sleep 1
+          done
+          xcrun simctl spawn "$device" log show --last 3m --predicate 'eventMessage CONTAINS "ControlTogether friends"' --style compact | tee ../../dist/ios-friends-check.txt
+          grep -q "a look in the background: off" ../../dist/ios-friends-check.txt
+          xcrun simctl terminate "$device" com.apple.Preferences || true
+          xcrun simctl terminate "$device" net.gamernova.controltogether || true
           xcrun simctl launch "$device" net.gamernova.controltogether --settings
           sleep 6
           xcrun simctl io "$device" screenshot ../../dist/ios-settings.png
@@ -213,6 +226,7 @@ jobs:
           path: |
             dist/*.ipa
             dist/*.png
+            dist/*.txt
 
   android-test:
     name: Android, joining a session in the emulator

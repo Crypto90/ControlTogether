@@ -32,7 +32,24 @@ final class FriendsWeb: NSObject, WKScriptMessageHandler, WKURLSchemeHandler, WK
         return v
     }()
 
-    func start() { _ = view }
+    func start() {
+        _ = view
+        // While the app is in the background, iOS's look goes through this page (FriendsNotify)
+        FriendsNotify.shared.live = self
+    }
+
+    /// A look at the inboxes now (FriendsNotify, in the background): what came comes as events;
+    /// `done` once it is through, false if the page did not answer in time. Awaited, so that WebKit
+    /// keeps the page's process going in the background meanwhile.
+    func check(timeout: TimeInterval, done: @escaping (Bool) -> Void) {
+        guard ready else { return done(false) }
+        let once = Once()
+        let finish = { (ok: Bool) in if once.first() { done(ok) } }
+        view.callAsyncJavaScript("await ctFriends.check(); return true", arguments: [:], in: nil, in: .page) { result in
+            if case .failure = result { finish(false) } else { finish(true) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { finish(false) }
+    }
 
     func show(chat: String = "") { js("ctFriends.show(\(quote(chat)))") }
     func showLink(_ link: String) { js("ctFriends.showLink(\(quote(link)))") }
@@ -75,8 +92,11 @@ final class FriendsWeb: NSObject, WKScriptMessageHandler, WKURLSchemeHandler, WK
             let invite = (m["invite"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? (m["web"] as? String ?? "")
             onJoin?(invite)
         case "count":
+            if let on = m["on"] as? Bool { FriendsNotify.shared.friendsOn(on) }
             onCount?(m["news"] as? Int ?? 0)
         case "event":
+            // Not in front: iOS's notification instead of the notice on the screen
+            if FriendsNotify.shared.fromPage(m) { break }
             let name = m["name"] as? String ?? ""
             switch m["kind"] as? String ?? "" {
             case "request": onEvent?("\(name) would like to be your friend")

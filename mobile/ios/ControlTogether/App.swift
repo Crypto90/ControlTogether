@@ -11,6 +11,8 @@ import UIKit
 @main
 struct ControlTogetherApp: App {
     @StateObject private var model = AppModel()
+    // Friends' news while the app is closed (FriendsNotify): iOS's looks in the background, taps on their notifications
+    @UIApplicationDelegateAdaptor(FriendsAppDelegate.self) private var friendsNotify
 
     var body: some Scene {
         WindowGroup {
@@ -18,6 +20,11 @@ struct ControlTogetherApp: App {
                 .environmentObject(model)
                 .preferredColorScheme(.dark)
                 .onOpenURL { url in model.open(url.absoluteString) }
+                .onReceive(FriendsNotify.shared.$opened.compactMap { $0 }) { chat in
+                    FriendsNotify.shared.opened = nil
+                    model.friendsOpen = true
+                    model.friends.show(chat: chat)
+                }
         }
     }
 }
