@@ -12,11 +12,15 @@ on:
     paths:
       - 'mobile/**'
       - 'coplay/**'
+      # The apps carry the page's Friends, Overlays and Controller skins
+      - 'web/**'
       - '.github/workflows/mobile.yml'
   pull_request:
     paths:
       - 'mobile/**'
       - 'coplay/**'
+      # The apps carry the page's Friends, Overlays and Controller skins
+      - 'web/**'
       - '.github/workflows/mobile.yml'
   workflow_dispatch:
   # A release (build.yml, for a tag): only the APK, signed with the project's key, for the release's files
