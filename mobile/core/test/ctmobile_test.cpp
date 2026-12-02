@@ -15,6 +15,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -65,6 +66,343 @@ struct Seen
 	std::atomic<int> haptics{0}, haptics_frames{0}, haptics_rate{0}, haptics_sample{0};
 	std::string effects;
 };
+
+/** A number after "key": in a JSON text (-1 when it is not there). */
+static long JsonNumber(const std::string &json, const std::string &key)
+{
+	const size_t at = json.find("\"" + key + "\":");
+	return at == std::string::npos ? -1 : std::atol(json.c_str() + at + key.size() + 3);
+}
+
+/**
+ * Decodes "files" for a music player as an app does: a tone at 44.1 kHz, stereo, as long as the
+ * player takes it; each open starts anew.
+ */
+struct Feeder
+{
+	ct_music *music = nullptr;
+	std::atomic<uint32_t> gen{0};
+	std::atomic<int> opens{0};
+	std::atomic<bool> quit{false};
+	std::thread thread;
+
+	void Start()
+	{
+		thread = std::thread([this] {
+			std::vector<int16_t> pcm(441 * 2);
+			uint32_t fed_gen = 0;
+			size_t at = 0;
+			while(!quit)
+			{
+				const uint32_t g = gen;
+				if(!g || !music)
+				{
+					std::this_thread::sleep_for(std::chrono::milliseconds(5));
+					continue;
+				}
+				if(g != fed_gen)
+				{
+					fed_gen = g;
+					at = 0;
+				}
+				for(size_t i = 0; i < 441; i++, at++)
+					pcm[i * 2] = pcm[i * 2 + 1] = static_cast<int16_t>(8000.0 * std::sin(static_cast<double>(at) * 2 * 3.14159265 * 440 / 44100));
+				const int r = ct_music_feed(music, g, pcm.data(), 441, 2, 44100);
+				if(r == 0)
+				{
+					uint32_t expected = g;
+					gen.compare_exchange_strong(expected, 0);
+				}
+				else if(r == 2)
+				{
+					// Enough waits: ask again in a moment, as an app does
+					while(!quit && gen == g && ct_music_feed(music, g, nullptr, 0, 2, 44100) == 2)
+						std::this_thread::sleep_for(std::chrono::milliseconds(20));
+				}
+			}
+		});
+	}
+
+	void Stop()
+	{
+		quit = true;
+		if(thread.joinable())
+			thread.join();
+	}
+};
+
+struct MusicSeen
+{
+	std::mutex mutex;
+	std::string state, blob;
+	std::atomic<int> audio{0}, blob_size{0};
+	Feeder *feeder = nullptr;
+
+	bool Says(const std::string &part)
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		return state.find(part) != std::string::npos;
+	}
+};
+
+static ct_music_callbacks MusicCallbacks(MusicSeen &seen)
+{
+	ct_music_callbacks mc{};
+	mc.user = &seen;
+	mc.open = [](void *u, const char *, uint32_t, uint32_t gen) {
+		auto *s = static_cast<MusicSeen *>(u);
+		s->feeder->opens++;
+		s->feeder->gen = gen;
+	};
+	mc.state = [](void *u, const char *json) {
+		auto *s = static_cast<MusicSeen *>(u);
+		std::lock_guard<std::mutex> lock(s->mutex);
+		s->state = json;
+	};
+	mc.audio = [](void *u, const int16_t *, size_t frames) {
+		if(frames >= 960)
+			static_cast<MusicSeen *>(u)->audio++;
+	};
+	mc.blob = [](void *u, const char *hash, const uint8_t *, size_t size) {
+		auto *s = static_cast<MusicSeen *>(u);
+		std::lock_guard<std::mutex> lock(s->mutex);
+		s->blob = hash;
+		s->blob_size = static_cast<int>(size);
+	};
+	return mc;
+}
+
+/** What a guest of the room's extras test sees. */
+struct RoomSeen
+{
+	std::mutex mutex;
+	std::string state, music, chat;
+	std::atomic<int> music_frames{0};
+	std::map<size_t, std::string> blobs; // by size: the test's pictures have sizes of their own
+
+	bool Has(const std::string &what, const std::string &part)
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		const std::string &s = what == "state" ? state : what == "music" ? music : chat;
+		return s.find(part) != std::string::npos;
+	}
+
+	std::string Blob(size_t size)
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		auto it = blobs.find(size);
+		return it == blobs.end() ? std::string() : it->second;
+	}
+};
+
+static ct_callbacks RoomCallbacks(RoomSeen &seen)
+{
+	ct_callbacks cb{};
+	cb.user = &seen;
+	cb.state = [](void *u, const char *json) {
+		auto *s = static_cast<RoomSeen *>(u);
+		std::lock_guard<std::mutex> lock(s->mutex);
+		s->state = json;
+	};
+	cb.music = [](void *u, const char *json) {
+		auto *s = static_cast<RoomSeen *>(u);
+		std::lock_guard<std::mutex> lock(s->mutex);
+		s->music = json;
+	};
+	cb.chat = [](void *u, const char *json) {
+		auto *s = static_cast<RoomSeen *>(u);
+		std::lock_guard<std::mutex> lock(s->mutex);
+		s->chat += json;
+		s->chat += "\n";
+	};
+	cb.audio = [](void *u, int stream, const int16_t *, size_t, int channels, int) {
+		if(stream == CT_STREAM_MUSIC && channels == 2)
+			static_cast<RoomSeen *>(u)->music_frames++;
+	};
+	cb.blob = [](void *u, const char *hash, const uint8_t *, size_t size) {
+		auto *s = static_cast<RoomSeen *>(u);
+		std::lock_guard<std::mutex> lock(s->mutex);
+		s->blobs[size] = hash;
+	};
+	return cb;
+}
+
+/** A JPEG's bytes of a size of its own. */
+static std::vector<uint8_t> Picture(size_t size, uint8_t fill)
+{
+	std::vector<uint8_t> p(size, fill);
+	p[0] = 0xff;
+	p[1] = 0xd8;
+	p[size - 2] = 0xff;
+	p[size - 1] = 0xd9;
+	return p;
+}
+
+/**
+ * The room's extras (ctroom.h): the chat's emoji and link previews read from a page, the statistics'
+ * line, and in a room shared from this device with two friends: the host's own music reaching them,
+ * a friend pressing its controls, a friend's music reaching the host and the other friend (with its
+ * cover), the host taking over, and chat messages with a preview and its picture both ways.
+ */
+static void RoomExtras()
+{
+	char out[4096];
+	// Emoji as the desktop's and the page's chat make them
+	ct_chat_emoji(":Smile: well done :) at 10:30 :fire:", out, sizeof(out));
+	CHECK(std::string(out) == "\xF0\x9F\x98\x84 well done \xF0\x9F\x99\x82 at 10:30 \xF0\x9F\x94\xA5");
+	ct_chat_shortcodes("that was :th", out, sizeof(out));
+	CHECK(std::string(out).find("\"query\":\":th\"") != std::string::npos);
+	CHECK(std::string(out).find("\":thumbsup:\"") != std::string::npos);
+	CHECK(std::string(out).find("\":thinking:\"") != std::string::npos);
+	ct_chat_shortcodes("10:3", out, sizeof(out));
+	CHECK(std::string(out).find("\"codes\":[]") != std::string::npos);
+	ct_chat_first_link("look (https://example.org/a?b=1).", out, sizeof(out));
+	CHECK(std::string(out) == "https://example.org/a?b=1");
+	CHECK(ct_link_preview_fetch("https://youtu.be/abc", out, sizeof(out)) == 1);
+	CHECK(std::string(out).rfind("https://www.youtube.com/oembed?url=https%3A%2F%2Fyoutu.be%2Fabc", 0) == 0);
+	const std::string page = "<html><head><title>Fallback</title><meta property=\"og:title\" content=\"Big &amp; Bold\">"
+		"<meta name=\"description\" content=\"A page about things\"><meta property=\"og:image\" content=\"/img/card.jpg\">"
+		"</head></html>";
+	CHECK(ct_link_preview_read("https://example.org/news/one", "text/html; charset=utf-8",
+		reinterpret_cast<const uint8_t *>(page.data()), page.size(), out, sizeof(out)) == 1);
+	CHECK(std::string(out).find("\"title\":\"Big & Bold\"") != std::string::npos);
+	CHECK(std::string(out).find("\"site\":\"example.org\"") != std::string::npos);
+	CHECK(std::string(out).find("\"image\":\"https://example.org/img/card.jpg\"") != std::string::npos);
+	const std::string empty = "<html><body>nothing</body></html>";
+	CHECK(ct_link_preview_read("https://example.org/", "text/html", reinterpret_cast<const uint8_t *>(empty.data()), empty.size(),
+		out, sizeof(out)) == 0);
+
+	// The statistics' line, as the desktop's: the chosen items that apply, in a fixed order
+	ct_stats_values v{ 59.6, 60.2, 3.24, 18.4, 0.21, 2, 0, -1, -1 };
+	ct_stats_line(&v, CT_STATS_DEFAULT, out, sizeof(out));
+	CHECK(std::string(out) == "60 fps \xC2\xB7 3.2 ms \xC2\xB7 18 Mbps \xC2\xB7 0.2 % loss");
+	ct_stats_line(&v, CT_STATS_ARRIVING_FPS | CT_STATS_FRAMES | CT_STATS_DECODE, out, sizeof(out));
+	CHECK(std::string(out) == "60 fps in \xC2\xB7 2 lost");
+	ct_stats_items(CT_STATS_ENCODER, out, sizeof(out));
+	CHECK(std::string(out).find("\"Shown frame rate\"") != std::string::npos && std::string(out).find("Encoder") == std::string::npos);
+
+	// A room shared from this device, two friends in it
+	RoomSeen hseen, ava, ben;
+	ct_callbacks hcb = RoomCallbacks(hseen);
+	char why[256] = "";
+	ct_host *hs = ct_host_new("Pocket", nullptr, 0, 4, 0, &hcb, why, sizeof(why));
+	CHECK(hs != nullptr);
+	char inv[1024] = "";
+	CHECK(hs && ct_host_start(hs, "127.0.0.1", inv, sizeof(inv), why, sizeof(why)) == 1);
+	if(!hs || !inv[0])
+		return;
+	ct_callbacks acb = RoomCallbacks(ava), bcb = RoomCallbacks(ben);
+	ct_session *a = ct_session_new(inv, "Ava", 91, CT_CONTROLLER_DUALSENSE, &acb, why, sizeof(why));
+	ct_session *b = ct_session_new(inv, "Ben", 92, CT_CONTROLLER_XBOX, &bcb, why, sizeof(why));
+	CHECK(a && b);
+	if(!a || !b)
+		return;
+	CHECK(ct_session_connect(a, why, sizeof(why)) == 1);
+	ct_session_start(a);
+	CHECK(ct_session_connect(b, why, sizeof(why)) == 1);
+	ct_session_start(b);
+	CHECK(WaitFor([&] { return hseen.Has("state", "\"Ava\"") && hseen.Has("state", "\"Ben\""); }, 5000));
+	CHECK(WaitFor([&] { return JsonNumber(ava.state, "you") > 0; }, 3000));
+	const long ava_slot = JsonNumber(ava.state, "you");
+
+	// The host's own music: Ben hears it and sees what plays; the host hears it too
+	Feeder hfeed, afeed;
+	MusicSeen hm_seen, am_seen;
+	hm_seen.feeder = &hfeed;
+	am_seen.feeder = &afeed;
+	const ct_music_callbacks hmc = MusicCallbacks(hm_seen), amc = MusicCallbacks(am_seen);
+	ct_music *hm = ct_music_new_host(hs, &hmc);
+	ct_music *am = ct_music_new_guest(a, &amc);
+	CHECK(hm && am);
+	hfeed.music = hm;
+	afeed.music = am;
+	hfeed.Start();
+	afeed.Start();
+	CHECK(ct_music_add(hm, "file:///music/one.flac", "Morning Run", "Mika", "Laps", 20000) == 0);
+	CHECK(ct_music_add(hm, "file:///music/two.flac", "Second Wind", "Mika", "Laps", 20000) == 1);
+	CHECK(WaitFor([&] { return hm_seen.Says("\"Second Wind\""); }, 2000));
+	ct_music_play(hm, 0);
+	CHECK(WaitFor([&] { return hfeed.opens > 0; }, 2000));
+	CHECK(WaitFor([&] { return ben.Has("music", "\"Morning Run\"") && ben.music_frames > 10; }, 5000));
+	CHECK(WaitFor([&] { return hm_seen.audio > 10; }, 3000));
+	CHECK(hm_seen.Says("\"on\":true") && hm_seen.Says("\"playing\":true"));
+
+	// Friends may control it, and play their own: Ben skips to the next song
+	ct_music_set_guests(hm, 1, 1);
+	CHECK(WaitFor([&] { return ben.Has("music", "\"guestsControl\":true") && ben.Has("music", "\"guestsPlay\":true"); }, 3000));
+	long track = -1;
+	{
+		std::lock_guard<std::mutex> lock(ben.mutex);
+		track = JsonNumber(ben.music, "track");
+	}
+	CHECK(track > 0);
+	ct_session_music(b, 3, static_cast<uint32_t>(track), 0);
+	CHECK(WaitFor([&] { return hm_seen.Says("\"current\":1,") && ben.Has("music", "\"Second Wind\""); }, 4000));
+
+	// Ava's own music to the room: the host's stops, Ben and the host hear Ava's, with its cover
+	CHECK(WaitFor([&] { return am_seen.Says("\"may\":true"); }, 4000));
+	const std::vector<uint8_t> cover = Picture(1500, 0x51);
+	CHECK(ct_music_add(am, "content://ava/song", "song.mp3", "", "", 0) == 0);
+	ct_music_tags(am, "content://ava/song", "Ava's Song", "Ava", "Home", 15000, cover.data(), cover.size());
+	ct_music_play(am, 0);
+	CHECK(WaitFor([&] { return afeed.opens > 0 && am_seen.audio > 5; }, 3000));
+	CHECK(WaitFor([&] { return hm_seen.Says("\"djName\":\"Ava\"") && hm_seen.Says("\"on\":false"); }, 4000));
+	CHECK(WaitFor([&] { return ben.Has("music", "\"Ava's Song\"") && ben.Has("music", "\"dj\":" + std::to_string(ava_slot) + ","); }, 4000));
+	const int ben_before = ben.music_frames;
+	CHECK(WaitFor([&] { return ben.music_frames > ben_before + 10; }, 4000));
+	const int host_before = hm_seen.audio;
+	CHECK(WaitFor([&] { return hm_seen.audio > host_before + 10; }, 4000)); // the host hears Ava's too
+	CHECK(WaitFor([&] { return hm_seen.blob_size == 1500 && hm_seen.Says(hm_seen.blob); }, 5000));
+	CHECK(WaitFor([&] { return !ben.Blob(1500).empty(); }, 5000));
+	CHECK(am_seen.Says("\"on\":true"));
+
+	// The host takes over: Ava's stops and says why
+	ct_music_play(hm, 0);
+	CHECK(WaitFor([&] { return ben.Has("music", "\"Morning Run\"") && ben.Has("music", "\"dj\":0,"); }, 4000));
+	CHECK(WaitFor([&] { return am_seen.Says("\"on\":false") && am_seen.Says("Somebody else plays music to the room now."); }, 4000));
+	// Switched off for guests: Ava may no longer
+	ct_music_set_guests(hm, 0, 0);
+	CHECK(WaitFor([&] { return am_seen.Says("\"may\":false"); }, 4000));
+
+	// A message with a link's preview and its picture, from Ava: the host and Ben get both, Ava her own picture
+	const std::vector<uint8_t> shot = Picture(2100, 0x62);
+	CHECK(ct_session_chat_embed(a, "Look :fire: https://example.org/x", 0, "https://example.org/x", "Example", "A page", "About it",
+		shot.data(), shot.size()) != 0);
+	CHECK(WaitFor([&] { return hseen.Has("chat", "Look \xF0\x9F\x94\xA5") && hseen.Has("chat", "\"title\":\"A page\""); }, 4000));
+	CHECK(WaitFor([&] { return !hseen.Blob(2100).empty() && hseen.Has("chat", "\"image\":\"" + hseen.Blob(2100) + "\""); }, 5000));
+	CHECK(WaitFor([&] { return !ben.Blob(2100).empty() && ben.Has("chat", "\"site\":\"Example\""); }, 5000));
+	CHECK(WaitFor([&] { return ava.Blob(2100) == hseen.Blob(2100); }, 3000));
+	// And from the host
+	const std::vector<uint8_t> card = Picture(2300, 0x73);
+	CHECK(ct_host_chat_embed(hs, "Mine :+1:", 0, "https://example.com/y", "", "Another", "", card.data(), card.size()) != 0);
+	CHECK(hseen.Has("chat", "Mine \xF0\x9F\x91\x8D") && !hseen.Blob(2300).empty());
+	CHECK(WaitFor([&] { return ava.Has("chat", "\"Another\"") && ava.Has("chat", "\"site\":\"example.com\"") && !ava.Blob(2300).empty(); }, 5000));
+	CHECK(ava.Blob(2300) == hseen.Blob(2300));
+
+	// A friend who comes later, while nothing of a friend's plays, still hears that friends may play theirs
+	ct_music_stop(hm);
+	ct_music_set_guests(hm, 0, 1);
+	std::this_thread::sleep_for(std::chrono::milliseconds(7000));
+	RoomSeen cleo;
+	ct_callbacks ccb = RoomCallbacks(cleo);
+	ct_session *c = ct_session_new(inv, "Cleo", 93, CT_CONTROLLER_XBOX, &ccb, why, sizeof(why));
+	CHECK(c != nullptr);
+	if(c)
+	{
+		CHECK(ct_session_connect(c, why, sizeof(why)) == 1);
+		ct_session_start(c);
+		CHECK(WaitFor([&] { return cleo.Has("music", "\"guestsPlay\":true"); }, 4000));
+		ct_session_free(c);
+	}
+
+	ct_music_free(am);
+	ct_music_free(hm);
+	hfeed.Stop();
+	afeed.Stop();
+	ct_session_free(a);
+	ct_session_free(b);
+	ct_host_free(hs);
+}
 
 static std::vector<uint8_t> FromHex(const char *hex)
 {
@@ -1111,6 +1449,8 @@ int main()
 		CHECK(ls.Sent("action=remove"));
 		CHECK(ls.Sent("action=uncode"));
 	}
+
+	RoomExtras();
 
 	std::printf("ctmobile %s: %s\n", ct_version(), failures ? "FAILED" : "all passed");
 	return failures ? 1 : 0;

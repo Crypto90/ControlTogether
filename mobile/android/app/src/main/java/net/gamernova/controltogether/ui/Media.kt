@@ -69,14 +69,25 @@ private fun Tile(jpeg: ByteArray, name: String, mirror: Boolean) {
 
 private fun clock(ms: Long) = "%d:%02d".format(ms / 60000, ms / 1000 % 60)
 
-/** The room's music, as the desktop's music player shows it to guests: cover, song, progress, the controls the host allows, its list. */
+/**
+ * The room's music, as the desktop's music player shows it to guests: cover, song, progress, the
+ * controls the host allows, its list; and one's own music where the host lets guests play theirs
+ * (`onOwnMusic` opens the player).
+ */
 @Composable
-fun MusicCard(session: GuestSession) {
+fun MusicCard(session: GuestSession, onOwnMusic: (() -> Unit)? = null) {
     val music by session.music.collectAsState()
     val blobs by session.blobs.collectAsState()
     val room by session.room.collectAsState()
-    val m = music ?: return
-    if (m.kind == 0) return
+    // Ours plays to the room (or may): the player is a tap away
+    val own = session.ownMusic?.state?.collectAsState()?.value
+    val ownOn = own?.on == true
+    val mayOwn = onOwnMusic != null && (music?.guestsPlay == true || ownOn)
+    val m = music
+    if (m == null || m.kind == 0) {
+        if (mayOwn) OwnMusicEntry(session, ownOn, onOwnMusic!!, Modifier.padding(top = 14.dp))
+        return
+    }
     var position by remember(m.track, m.positionMs) { mutableLongStateOf(m.positionMs) }
     LaunchedEffect(m.track, m.positionMs, m.playing) {
         while (m.playing) { delay(1000); position += 1000 }
@@ -92,7 +103,7 @@ fun MusicCard(session: GuestSession) {
             Spacer(Modifier.size(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(m.title.ifBlank { "Music" }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val who = room?.players?.firstOrNull { it.slot == m.dj }?.name
+                val who = if (m.dj != 0 && m.dj == room?.you) "you" else room?.players?.firstOrNull { it.slot == m.dj }?.name
                 Text(listOfNotNull(m.artist.ifBlank { null }, who?.let { "from $it" }).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -108,6 +119,7 @@ fun MusicCard(session: GuestSession) {
                 Text(clock(m.durationMs), style = MaterialTheme.typography.bodySmall)
             }
         }
+        if (mayOwn) OwnMusicButtons(session, ownOn, onOwnMusic!!, Modifier.padding(top = 10.dp))
         if (m.guestsControl) {
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 CtButton("⏮", primary = false, onClick = { session.music(4, m.track) }, padding = pad)
@@ -128,6 +140,34 @@ fun MusicCard(session: GuestSession) {
                 }
             }
         }
+    }
+}
+
+/** While nothing plays and the host lets guests play their own: a small card that opens one's player. */
+@Composable
+private fun OwnMusicEntry(session: GuestSession, ownOn: Boolean, onOpen: () -> Unit, modifier: Modifier) {
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ct.raised).padding(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(36.dp).clip(RoundedCornerShape(11.dp)).background(androidx.compose.ui.graphics.Brush.horizontalGradient(
+                listOf(Color(0xFF8C52FF), Color(0xFF00C8E0)))), contentAlignment = Alignment.Center) {
+                Text("♪", color = Color.White)
+            }
+            Spacer(Modifier.size(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Music", style = MaterialTheme.typography.titleSmall)
+                Text("Music files from this device, played to everybody: the last who starts plays", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        OwnMusicButtons(session, ownOn, onOpen, Modifier.padding(top = 10.dp))
+    }
+}
+
+@Composable
+private fun OwnMusicButtons(session: GuestSession, ownOn: Boolean, onOpen: () -> Unit, modifier: Modifier) {
+    val pad = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        CtButton("Your own music…", primary = !ownOn, onClick = onOpen, padding = pad)
+        if (ownOn) CtButton("Stop playing your music", primary = false, onClick = { session.ownMusic?.stop() }, padding = pad)
     }
 }
 

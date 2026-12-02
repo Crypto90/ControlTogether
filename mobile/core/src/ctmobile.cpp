@@ -2,6 +2,7 @@
 
 #include "ctmobile.h"
 #include "ctinternal.h"
+#include "ctroom_internal.h"
 
 #include <coplay/client.h>
 #include <coplay/invite.h>
@@ -235,6 +236,9 @@ struct ct_session
 	uint64_t frames_at = 0;
 	uint64_t bytes_at = 0;
 	uint64_t dropped_at = 0;
+	uint64_t fragments_at = 0;
+	uint64_t nack_at = 0;
+	uint64_t parity_at = 0;
 
 	~ct_session()
 	{
@@ -926,10 +930,22 @@ size_t ct_session_stats_json(ct_session *s, char *out, size_t size)
 		s->bytes_at = st.bytes_received;
 		s->dropped_at = st.video.frames_dropped;
 	}
-	char buf[256];
-	std::snprintf(buf, sizeof(buf), "{\"rtt\":%u,\"fps\":%.1f,\"kbps\":%.0f,\"lost\":%llu,\"recovered\":%llu}",
+	// Loss before repairs (asked for again, or made again from parity), of what came: -1 while nothing came
+	double loss = -1;
+	{
+		std::lock_guard<std::mutex> lock(s->mutex);
+		const uint64_t missed = (st.video.nack_fragments - s->nack_at) + (st.video.parity_recovered - s->parity_at);
+		const uint64_t came = st.video.fragments - s->fragments_at;
+		if(came + missed > 0 && s->fragments_at)
+			loss = 100.0 * static_cast<double>(missed) / static_cast<double>(came + missed);
+		s->nack_at = st.video.nack_fragments;
+		s->parity_at = st.video.parity_recovered;
+		s->fragments_at = st.video.fragments;
+	}
+	char buf[320];
+	std::snprintf(buf, sizeof(buf), "{\"rtt\":%u,\"fps\":%.1f,\"kbps\":%.0f,\"lost\":%llu,\"recovered\":%llu,\"loss\":%.2f}",
 		st.rtt_ms, fps, kbps, static_cast<unsigned long long>(lost),
-		static_cast<unsigned long long>(st.video.parity_recovered));
+		static_cast<unsigned long long>(st.video.parity_recovered), loss);
 	return CopyOut(buf, out, size);
 }
 
@@ -1190,3 +1206,27 @@ const char *ct_version(void)
 }
 
 } // extern "C"
+
+// For the room's extras (ctroom_internal.h)
+namespace ctinternal {
+
+Client *SessionClient(ct_session *s) { return s ? s->client.get() : nullptr; }
+const ct_callbacks &SessionAppCallbacks(ct_session *s) { return s->cb; }
+
+MusicNow SessionMusicNow(ct_session *s)
+{
+	if(!s)
+		return MusicNow();
+	std::lock_guard<std::mutex> lock(s->mutex);
+	return s->music_now;
+}
+
+int SessionSlot(ct_session *s)
+{
+	if(!s)
+		return -1;
+	std::lock_guard<std::mutex> lock(s->mutex);
+	return s->has_state ? static_cast<int>(s->state.your_slot) : -1;
+}
+
+} // namespace ctinternal

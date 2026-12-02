@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -214,12 +215,17 @@ fun HostPanel(host: HostShare, onStop: () -> Unit, onClose: () -> Unit, onTalk: 
     val context = LocalContext.current
     val problem by host.problem.collectAsState()
     val room by host.room.collectAsState()
-    val chat by host.chat.collectAsState()
     val pictures by host.pictures.collectAsState()
     val talking by host.talking.collectAsState()
     val muted by host.muted.collectAsState()
-    var text by remember { mutableStateOf("") }
     var touchHelp by remember { mutableStateOf(false) }
+    // Our own music: its player in the panel's place while open
+    var musicOpen by remember { mutableStateOf(false) }
+    if (musicOpen) {
+        MusicPlayer(host.music, onClose = { musicOpen = false },
+            Modifier.widthIn(max = 880.dp).fillMaxWidth().padding(16.dp).heightIn(max = 720.dp).fillMaxHeight())
+        return
+    }
     Column(
         Modifier.widthIn(max = 560.dp).padding(16.dp).clip(RoundedCornerShape(22.dp)).background(Ct.card)
             .heightIn(max = 680.dp).verticalScroll(rememberScrollState()).padding(20.dp),
@@ -326,11 +332,9 @@ fun HostPanel(host: HostShare, onStop: () -> Unit, onClose: () -> Unit, onTalk: 
                 CtButton("No", primary = false, onClick = { host.admit(k, false) }, padding = PaddingValues(horizontal = 12.dp, vertical = 6.dp))
             }
         }
+        HostMusicSection(host, onOpen = { musicOpen = true })
         SectionTitle("Chat", Modifier.padding(top = 14.dp))
-        chat.takeLast(6).forEach { m ->
-            Text("${m.name}: ${m.text}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 2.dp))
-        }
-        Field(text, { text = it }, "Say something", Modifier.padding(top = 6.dp), onDone = { host.say(text); text = "" })
+        HostChat(host, pictures)
         ButtonRow(Modifier.padding(top = 14.dp)) {
             CtButton(if (room.locked) "Open again" else "Close the room", primary = false, onClick = { host.lock(!room.locked) },
                 padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))

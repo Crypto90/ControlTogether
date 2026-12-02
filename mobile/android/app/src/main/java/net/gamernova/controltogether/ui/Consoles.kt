@@ -327,7 +327,10 @@ fun ConsolePlayScreen(
     val stats by session.stats.collectAsState()
     var menu by remember { mutableStateOf(false) }
     var touch by remember { mutableStateOf(true) }
-    var showStats by remember { mutableStateOf(false) }
+    /** The statistics as for a friend's session: 0 off, 1 the compact line, 2 every number (kept). */
+    val keepContext = androidx.compose.ui.platform.LocalContext.current
+    val keep = remember { net.gamernova.controltogether.Keep(keepContext) }
+    var showStats by remember { mutableStateOf(keep.statsLevel) }
     var pin by remember { mutableStateOf("") }
     var desktop by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -354,8 +357,17 @@ fun ConsolePlayScreen(
                 CtButton("☰", primary = false, onClick = { menu = true }, padding = PaddingValues(horizontal = 14.dp, vertical = 6.dp))
             }
         }
-        if (showStats) stats?.let { s ->
-            Text(String.format("%.0f fps · %d ms · %.1f Mbps", s.fps, s.rttMs, s.kbps / 1000) + if (s.lost > 0) " · ${s.lost} lost" else "",
+        if (showStats > 0) stats?.let { s ->
+            val text = if (showStats == 1) net.gamernova.controltogether.RoomNative.text(net.gamernova.controltogether.RoomNative.statsLine(s.values(), keep.statsItems))
+                else listOfNotNull(
+                    "%.1f frames a second".format(s.fps),
+                    if (s.shownFps >= 0) "%.0f shown a second".format(s.shownFps) else null,
+                    "%d ms there and back".format(s.rttMs),
+                    "%.2f Mbit/s".format(s.kbps / 1000),
+                    "%d frames lost, %d repaired".format(s.lost, s.recovered),
+                    if (s.decodeMs >= 0) "%.1f ms in the decoder".format(s.decodeMs) else null,
+                ).joinToString("\n")
+            if (text.isNotEmpty()) Text(text,
                 color = Color.White, style = MaterialTheme.typography.labelMedium,
                 modifier = Modifier.padding(12.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 8.dp, vertical = 4.dp))
         }
@@ -403,7 +415,8 @@ fun ConsolePlayScreen(
                     Text("Your own ${if (session.label == "Game computer") "game computer" else session.label}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 12.dp))
                     ButtonRow {
                         if (!tv) CtButton(if (touch) "Hide touch" else "Touch controls", primary = false, onClick = { touch = !touch })
-                        CtButton(if (showStats) "Hide stats" else "Stats", primary = false, onClick = { showStats = !showStats })
+                        CtButton(when (showStats) { 0 -> "Stats"; 1 -> "Every number"; else -> "Hide stats" }, primary = false,
+                            onClick = { showStats = (showStats + 1) % 3; keep.statsLevel = showStats })
                         if (session.label == "Game computer" && !tv) CtButton("Its desktop", primary = false, onClick = { menu = false; desktop = true })
                     }
                     Spacer(Modifier.size(10.dp))

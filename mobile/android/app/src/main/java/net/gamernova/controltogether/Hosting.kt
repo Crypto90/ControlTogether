@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.Inet4Address
@@ -93,6 +94,12 @@ class HostShare(private val context: Context, private val keep: Keep, name: Stri
     @Volatile private var closed = false
     private var facesSent: List<String>? = null
     private val voices = HashMap<Int, AudioOut>()
+    /** Our own music to the room ("Your music"), and a friend's while it plays: from when sharing starts. */
+    val music = OwnMusic(context, hosting = true).also { it.volume = keep.musicVolume / 100f }
+    /** Our messages on their way (their preview being made). */
+    private val _pending = MutableStateFlow<List<PendingLine>>(emptyList())
+    val pending: StateFlow<List<PendingLine>> = _pending
+    private var pendingKey = 0
     private val mic = MicIn { pcm, count, rate -> synchronized(lock) { if (handle != 0L) Native.hostMic(handle, pcm, count, rate) } }
 
     init {
@@ -212,6 +219,7 @@ class HostShare(private val context: Context, private val keep: Keep, name: Stri
             return false
         }
         _room.value = _room.value.copy(invite = Rooms.shown(answer))
+        music.attachHost(h, keep.musicGuestsControl, keep.musicGuestsPlay)
         _started.value = true
         if (setup.listed) pictures()
         return true
@@ -223,7 +231,29 @@ class HostShare(private val context: Context, private val keep: Keep, name: Stri
     fun admit(k: Knock, allow: Boolean) = call { Native.hostAdmit(it, k.id, allow) }
     fun kick(slot: Int) = call { Native.hostKick(it, slot) }
     fun lock(on: Boolean) = call { Native.hostLock(it, on) }
-    fun say(text: String) { if (text.isNotBlank()) call { Native.hostChat(it, text.trim()) } }
+    /** Writes in the chat as the desktop's host: :shortcodes: as emoji, a link's preview where "Preview links I post" is on. */
+    fun say(text: String, reply: Int = 0) {
+        val t = text.trim()
+        if (t.isEmpty() || closed) return
+        val line = PendingLine(synchronized(lock) { ++pendingKey }, RoomNative.text(RoomNative.chatEmoji(RoomNative.utf8(t))), reply)
+        val previews = keep.linkPreviews
+        if (previews && RoomNative.chatFirstLink(RoomNative.utf8(t)).isNotEmpty()) _pending.update { it + line }
+        thread(name = "ct-host-chat") {
+            val made = if (previews) runCatching { LinkPreview.make(line.text) }.getOrNull() else null
+            call {
+                RoomNative.hostChatEmbed(it, RoomNative.utf8(t), reply, RoomNative.utf8(made?.url ?: ""), RoomNative.utf8(made?.site ?: ""),
+                    RoomNative.utf8(made?.title ?: ""), RoomNative.utf8(made?.description ?: ""), made?.jpeg)
+            }
+            _pending.update { list -> list.filterNot { it.key == line.key } }
+        }
+    }
+
+    /** "Guests control the music" and "Guests play music to the room", kept for the next time. */
+    fun musicGuests(control: Boolean, play: Boolean) {
+        keep.musicGuestsControl = control
+        keep.musicGuestsPlay = play
+        music.guests(control, play)
+    }
 
     /** The voice chat: the microphone open or not (the app asked for it first), muted or not. */
     fun talk(on: Boolean) {
@@ -256,7 +286,11 @@ class HostShare(private val context: Context, private val keep: Keep, name: Stri
             voices.values.forEach { it.release() }
             voices.clear()
         }
-        if (h != 0L) thread(name = "ct-host-end") { Native.hostFree(h) }
+        if (h != 0L) thread(name = "ct-host-end") {
+            music.detach() // before the host it belongs to
+            Native.hostFree(h)
+        }
+        else music.detach()
     }
 
     /** This device's address on its Wi-Fi or wired network, for friends at home; the meeting point finds it for the rest. */
@@ -291,8 +325,10 @@ class HostShare(private val context: Context, private val keep: Keep, name: Stri
 
     override fun onChat(json: ByteArray) {
         val o = runCatching { JSONObject(String(json, Charsets.UTF_8)) }.getOrNull() ?: return
+        val e = o.optJSONObject("embed")
         val line = ChatLine(seq = o.optInt("seq"), up = 0, slot = o.optInt("slot"), name = o.optString("name"), text = o.optString("text"),
-            own = o.optBoolean("own"), history = false, reply = 0, embed = null)
+            own = o.optBoolean("own"), history = false, reply = o.optInt("reply"),
+            embed = e?.let { Embed(it.optString("url"), it.optString("site"), it.optString("title"), it.optString("description"), it.optString("image")) })
         _chat.value = (_chat.value.filterNot { it.seq == line.seq } + line).takeLast(200)
     }
 

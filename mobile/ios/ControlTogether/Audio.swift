@@ -58,8 +58,9 @@ final class AudioOut {
         }
     }
 
+    /// The room's music (1) and one's own played to it (2, OwnMusic) at the Music volume.
     private func volume(_ stream: Int32) -> Float {
-        stream >= 16 ? voiceVolume : stream == 1 ? musicVolume : gameVolume
+        stream >= 16 ? voiceVolume : stream == 1 || stream == 2 ? musicVolume : gameVolume
     }
 
     /// The settings' volumes, at once for what plays.

@@ -8,6 +8,7 @@
 
 #include "ctmobile.h"
 #include "ctinternal.h"
+#include "ctroom_internal.h"
 
 #include <coplay/friends_crypto.h>
 #include <coplay/host.h>
@@ -1202,6 +1203,8 @@ int ct_host_start(ct_host *h, const char *address, char *invite, size_t invite_s
 			+ ",\"text\":" + Js(m.text) + ",\"own\":" + (m.slot == 0 ? "true" : "false") + "}";
 		self->cb.chat(self->cb.user, j.c_str());
 	};
+	// The room's extras: friends' presses of our music, a friend's music, the chat with its previews
+	ctinternal::HostRoomHooks(self, hcb);
 	h->host = std::make_unique<Host>(c, hcb);
 	std::string why;
 	if(!h->host->Start(&why))
@@ -1447,3 +1450,12 @@ void ct_host_free(ct_host *h)
 }
 
 } // extern "C"
+
+// For the room's extras (ctroom_internal.h)
+namespace ctinternal {
+
+Host *HostCore(ct_host *h) { return h ? h->host.get() : nullptr; }
+const ct_callbacks &HostAppCallbacks(ct_host *h) { return h->cb; }
+std::string HostName(ct_host *h) { return h ? h->name : std::string(); }
+
+} // namespace ctinternal
