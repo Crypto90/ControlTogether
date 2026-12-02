@@ -76,6 +76,8 @@ fun HomeScreen(
     friendsNews: Int = 0,
     onFriends: () -> Unit = {},
     onSettings: () -> Unit = {},
+    /** Your PS5 or PS4 (ConsolesCard), under joining a friend. */
+    consoles: (@Composable () -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     var text by remember(link) { mutableStateOf(link) }
@@ -230,6 +232,9 @@ fun HomeScreen(
                     }
                 }
             }
+        }
+        if (consoles != null) item {
+            Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 20.dp)) { consoles() }
         }
         if (recent.isNotEmpty()) item {
             Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 20.dp)) {

@@ -35,6 +35,21 @@ object Native {
     external fun installationPublic(seed: ByteArray): String?
     /** Of the proofs (one per line), the one for this installation and skin, valid now. */
     external fun proofPick(proofs: String, seed: ByteArray, skin: String): String?
+    // ---- one's own PS5 or PS4 (the same listener as a friend's session; picture and sound alike)
+
+    /** A session with one's own console (its registration from consoleRegister), or 0 and why in error[0]. */
+    external fun consoleCreate(host: String, ps5: Boolean, registration: String, height: Int, fps: Int, codec: Int,
+        listener: SessionListener, error: Array<String?>): Long
+    external fun consoleStart(handle: Long): Boolean
+    external fun consoleLoginPin(handle: Long, pin: String)
+    external fun consoleSleep(handle: Long)
+    /** Registering with the console's PIN and the PSN account id: its registration as JSON, or "!" and why. Blocking. */
+    external fun consoleRegister(host: String, ps5: Boolean, target: Int, accountId: String, pin: String): String
+    external fun consoleWake(host: String, ps5: Boolean, key: String): Boolean
+    /** Looking for consoles (and at `address` too): the listener's onFound gets each as JSON; 0 without a network. */
+    external fun finderNew(address: String, listener: FinderListener): Long
+    external fun finderFree(handle: Long)
+
     /** Our picture for the others (an image file, at most 48 KB), before connect(). */
     external fun setAvatar(handle: Long, data: ByteArray)
     external fun connect(handle: Long): String?
@@ -123,6 +138,13 @@ interface SessionListener {
     fun onMusic(json: ByteArray)
     /** Everybody's inputs (JSON), while asked for. */
     fun onInputs(json: ByteArray)
+    /** One's own console says something (JSON with "event"): its login PIN wanted, its LED, its triggers. */
+    fun onConsole(json: ByteArray)
     /** One POST to the meeting point: "status\nbody" as bytes, or null when no answer came. */
     fun httpPost(url: String, body: String, timeoutMs: Int): ByteArray?
+}
+
+/** Consoles found on the network (Native.finderNew). */
+interface FinderListener {
+    fun onFound(json: ByteArray)
 }

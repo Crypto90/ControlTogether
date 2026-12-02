@@ -388,6 +388,8 @@ class GuestSession(
         display?.state(text)
     }
 
+    override fun onConsole(json: ByteArray) {}
+
     override fun onInputs(json: ByteArray) {
         display?.inputs(String(json, Charsets.UTF_8))
     }

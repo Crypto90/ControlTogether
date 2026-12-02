@@ -29,6 +29,7 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlin.concurrent.thread
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import net.gamernova.controltogether.ui.CompanionScreen
@@ -53,6 +54,60 @@ class MainActivity : ComponentActivity() {
 
     // Friends (the page's panel in a web view that lives as long as the app: FriendsWeb)
     private var friends by mutableStateOf<FriendsWeb?>(null)
+
+    // Your PS5 or PS4: the consoles registered here, the ones the network shows, a session with one
+    private val consoleStore by lazy { ConsoleStore(this) }
+    private var myConsoles by mutableStateOf<List<MyConsole>>(emptyList())
+    private var found by mutableStateOf<Map<String, FoundConsole>>(emptyMap())
+    private var finder: ConsoleFinder? = null
+    private var finderJob: kotlinx.coroutines.Job? = null
+    private var consoleSession by mutableStateOf<ConsoleSession?>(null)
+    private var registering by mutableStateOf<FoundConsole?>(null)
+
+    /** Looking for consoles while the start page shows (and at an address typed there). */
+    private fun startFinder(address: String = "") {
+        stopFinder()
+        val f = ConsoleFinder(address)
+        if (!f.works) return
+        finder = f
+        finderJob = lifecycleScope.launch {
+            f.found.collect { map ->
+                found = map
+                map.values.forEach { c -> if (c.id.isNotEmpty()) consoleStore.moved(c.id, c.host) }
+                if (map.values.any { c -> myConsoles.any { it.id == c.id && it.host != c.host } }) myConsoles = consoleStore.list()
+            }
+        }
+    }
+
+    private fun stopFinder() {
+        finderJob?.cancel()
+        finderJob = null
+        finder?.close()
+        finder = null
+    }
+
+    private fun playConsole(c: MyConsole) {
+        stopFinder()
+        pads.reset()
+        touchPad = PadState()
+        val s = ConsoleSession(c, consoleStore.height, consoleStore.fps, onRumble = { l, r -> rumble(l, r) })
+        s.volume = keep.gameVolume / 100f
+        consoleSession = s
+        s.begin()
+        enterGame(true)
+    }
+
+    private fun leaveConsole() {
+        consoleSession?.close()
+        consoleSession = null
+        enterGame(false)
+        startFinder()
+    }
+
+    private fun wakeConsole(c: MyConsole) {
+        thread(name = "ct-wake") { Native.consoleWake(c.host, c.ps5, c.key) }
+        android.widget.Toast.makeText(this, "Waking ${c.name.ifBlank { "the console" }}…", android.widget.Toast.LENGTH_SHORT).show()
+    }
 
     // Settings (over the start or the session), with a live test of the controller in hand
     private var settingsOpen by mutableStateOf(false)
@@ -280,7 +335,13 @@ class MainActivity : ComponentActivity() {
             CtTheme {
               androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
                 val s = session
-                if (s != null && secondOn && gameOnSecond) {
+                val cs = consoleSession
+                if (cs != null) {
+                    net.gamernova.controltogether.ui.ConsolePlayScreen(
+                        session = cs, tv = tv, padInUse = padInUse,
+                        onTouchPad = { touchPad = it; sendPad() }, onLeave = { leaveConsole() },
+                    )
+                } else if (s != null && secondOn && gameOnSecond) {
                     CompanionScreen(s, onSwap = { swapScreens() }, onLeave = { leave() })
                 } else if (s == null) {
                     HomeScreen(
@@ -298,6 +359,15 @@ class MainActivity : ComponentActivity() {
                         friendsNews = friendsNews,
                         onFriends = { openFriends() },
                         onSettings = { settingsOpen = true },
+                        consoles = {
+                            net.gamernova.controltogether.ui.ConsolesCard(
+                                mine = myConsoles, found = found,
+                                onPlay = { playConsole(it) }, onWake = { wakeConsole(it) },
+                                onRegister = { registering = it },
+                                onForget = { myConsoles = consoleStore.forget(it) },
+                                onAddress = { startFinder(it) },
+                            )
+                        },
                     )
                 } else {
                     PlayScreen(
@@ -332,6 +402,11 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 looks?.let { l -> net.gamernova.controltogether.ui.LooksScreen(l, onClose = { closeLooks() }) }
+                registering?.let { r ->
+                    net.gamernova.controltogether.ui.RegisterScreen(r, consoleStore,
+                        onDone = { c -> myConsoles = consoleStore.keep(c); registering = null },
+                        onClose = { registering = null })
+                }
                 androidx.compose.runtime.LaunchedEffect(friendsOpen, settingsOpen, looks, secondOn, gameOnSecond) { syncAway() }
                 val f = friends
                 if (friendsOpen && f != null)
@@ -393,6 +468,7 @@ class MainActivity : ComponentActivity() {
             val joined = s.room.first { it != null && it.hostName.isNotBlank() }
             recent = keep.remember(invite, joined!!.hostName)
         }
+        stopFinder()
         session = s
         applyVolumes()
         startHud(s)
@@ -412,7 +488,19 @@ class MainActivity : ComponentActivity() {
         updateSecondScreen()
     }
 
+    override fun onResume() {
+        super.onResume()
+        myConsoles = consoleStore.list()
+        if (session == null && consoleSession == null && finder == null) startFinder()
+    }
+
+    override fun onPause() {
+        stopFinder()
+        super.onPause()
+    }
+
     override fun onDestroy() {
+        consoleSession?.close()
         session?.close()
         displays.unregisterDisplayListener(displayListener)
         second?.dismiss()
@@ -489,6 +577,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun sendPad() {
+        consoleSession?.let { it.setPad(pads.state or touchPad); return }
         val s = session ?: return
         val kind = shownKind()
         if (kind != sentKind) {
@@ -519,7 +608,7 @@ class MainActivity : ComponentActivity() {
             return super.dispatchKeyEvent(event)
         }
         val s = session
-        if (s != null && pads.isPad(event.device)) {
+        if ((s != null || consoleSession != null) && pads.isPad(event.device)) {
             // A controller's B on the menu screens goes back as usual; in the game every button is the game's
             val gameKey = event.keyCode != KeyEvent.KEYCODE_BACK
             if (gameKey && pads.onKey(event)) {
@@ -539,7 +628,7 @@ class MainActivity : ComponentActivity() {
             }
             return super.dispatchGenericMotionEvent(event) // a hat d-pad still moves around the page
         }
-        if (session != null && pads.onMotion(event)) {
+        if ((session != null || consoleSession != null) && pads.onMotion(event)) {
             notePadUse()
             sendPad()
             return true

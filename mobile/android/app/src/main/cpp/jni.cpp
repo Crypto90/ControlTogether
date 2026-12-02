@@ -227,18 +227,31 @@ class Video
 		std::atomic<uint64_t> frames{0};
 };
 
+struct Session;
+void RequestKey(Session *s);
+
 /** One session, with the listener in Kotlin (SessionListener). */
 struct Session
 {
 	jobject listener = nullptr; // global
-	jmethodID on_waiting, on_state, on_chat, on_audio, on_rumble, on_ended, http_post, on_blob, on_marks, on_cam, on_music, on_inputs;
+	jmethodID on_waiting, on_state, on_chat, on_audio, on_rumble, on_ended, http_post, on_blob, on_marks, on_cam, on_music, on_inputs, on_console;
 	jshortArray pcm = nullptr; // global, reused
 	ct_session *session = nullptr;
+	/** One's own console instead of a friend's session (ct_console_*): the same picture and sound. */
+	ct_console *console = nullptr;
 	Video video;
 	std::atomic<bool> closing{false};
 
 	static Session *Of(void *user) { return static_cast<Session *>(user); }
 };
+
+void RequestKey(Session *s)
+{
+	if(s->console)
+		ct_console_request_keyframe(s->console);
+	else if(s->session)
+		ct_session_request_keyframe(s->session);
+}
 
 int HttpPost(void *user, void *answer, const char *url, const char *body, uint32_t timeout_ms)
 {
@@ -296,6 +309,7 @@ void OnState(void *user, const char *json) { CallBytes(Session::Of(user), Sessio
 void OnMarks(void *user, const char *json) { CallBytes(Session::Of(user), Session::Of(user)->on_marks, json); }
 void OnMusic(void *user, const char *json) { CallBytes(Session::Of(user), Session::Of(user)->on_music, json); }
 void OnInputs(void *user, const char *json) { CallBytes(Session::Of(user), Session::Of(user)->on_inputs, json); }
+void OnConsole(void *user, const char *json) { CallBytes(Session::Of(user), Session::Of(user)->on_console, json); }
 
 void OnCam(void *user, int slot, const uint8_t *jpeg, size_t size)
 {
@@ -337,8 +351,8 @@ void OnVideoFrame(void *user, const uint8_t *data, size_t size, int key, uint32_
 {
 	Session *s = Session::Of(user);
 	s->video.Frame(data, size, key != 0);
-	if(s->video.TakeWantsKey() && s->session)
-		ct_session_request_keyframe(s->session);
+	if(s->video.TakeWantsKey())
+		RequestKey(s);
 }
 
 void OnAudio(void *user, int stream, const int16_t *pcm, size_t frames, int channels, int rate)
@@ -374,71 +388,11 @@ void OnEnded(void *user, int reason)
 
 Session *From(jlong h) { return reinterpret_cast<Session *>(h); }
 
-} // namespace
-
-extern "C" {
-
-JNIEXPORT jint JNI_OnLoad(JavaVM *v, void *)
+/** A session's listener and callbacks, a friend's session's or one's own console's. */
+Session *NewSession(JNIEnv *env, jobject listener)
 {
-	vm = v;
-	pthread_key_create(&detach_key, [](void *) { vm->DetachCurrentThread(); });
-	return JNI_VERSION_1_6;
-}
-
-#define FN(name) Java_net_gamernova_controltogether_Native_##name
-
-JNIEXPORT jstring JNICALL FN(version)(JNIEnv *env, jobject)
-{
-	return env->NewStringUTF(ct_version());
-}
-
-/** "host name\nconsole" when the text is an invite, else null. */
-JNIEXPORT jbyteArray JNICALL FN(readInvite)(JNIEnv *env, jobject, jstring text)
-{
-	char name[128] = "", console[32] = "";
-	if(!ct_invite_read(Str(env, text).c_str(), name, sizeof(name), console, sizeof(console)))
-		return nullptr;
-	const std::string out = std::string(name) + "\n" + console;
-	return Bytes(env, out.c_str());
-}
-
-/** A session, or 0 with the reason in error[0]. */
-JNIEXPORT jlong JNICALL FN(create)(JNIEnv *env, jobject, jstring invite, jstring name, jlong player_id, jint controller,
-	jobject listener, jobjectArray error)
-{
-	auto *s = new Session;
-	s->listener = env->NewGlobalRef(listener);
-	jclass c = env->GetObjectClass(listener);
-	s->on_waiting = env->GetMethodID(c, "onWaiting", "()V");
-	s->on_state = env->GetMethodID(c, "onState", "([B)V");
-	s->on_chat = env->GetMethodID(c, "onChat", "([B)V");
-	s->on_audio = env->GetMethodID(c, "onAudio", "(I[SIII)V");
-	s->on_rumble = env->GetMethodID(c, "onRumble", "(II)V");
-	s->on_ended = env->GetMethodID(c, "onEnded", "(I)V");
-	s->http_post = env->GetMethodID(c, "httpPost", "(Ljava/lang/String;Ljava/lang/String;I)[B");
-	s->on_blob = env->GetMethodID(c, "onBlob", "(Ljava/lang/String;[B)V");
-	s->on_marks = env->GetMethodID(c, "onMarks", "([B)V");
-	s->on_cam = env->GetMethodID(c, "onCam", "(I[B)V");
-	s->on_music = env->GetMethodID(c, "onMusic", "([B)V");
-	s->on_inputs = env->GetMethodID(c, "onInputs", "([B)V");
-	s->pcm = static_cast<jshortArray>(env->NewGlobalRef(env->NewShortArray(5760 * 2)));
-
-	ct_callbacks cb{};
-	cb.user = s;
-	cb.http_post = HttpPost;
-	cb.waiting = OnWaiting;
-	cb.state = OnState;
-	cb.video_config = OnVideoConfig;
-	cb.video_frame = OnVideoFrame;
-	cb.audio = OnAudio;
-	cb.chat = OnChat;
-	cb.rumble = OnRumble;
-	cb.ended = OnEnded;
-	cb.blob = OnBlob;
-	cb.marks = OnMarks;
-	cb.cam = OnCam;
-	cb.music = OnMusic;
-	cb.inputs = OnInputs;
+	Session *s = NewSession(env, listener);
+	ct_callbacks cb = CallbacksOf(s);
 	char why[256] = "";
 	s->session = ct_session_new(Str(env, invite).c_str(), Str(env, name).c_str(), static_cast<uint64_t>(player_id),
 		controller, &cb, why, sizeof(why));
@@ -446,12 +400,95 @@ JNIEXPORT jlong JNICALL FN(create)(JNIEnv *env, jobject, jstring invite, jstring
 	{
 		if(error && env->GetArrayLength(error) > 0)
 			env->SetObjectArrayElement(error, 0, env->NewStringUTF(why));
-		env->DeleteGlobalRef(s->pcm);
-		env->DeleteGlobalRef(s->listener);
-		delete s;
+		DropSession(env, s);
 		return 0;
 	}
 	return reinterpret_cast<jlong>(s);
+}
+
+// ---- one's own PS5 or PS4
+
+/** A session with one's own console, or 0 with the reason in error[0]. */
+JNIEXPORT jlong JNICALL FN(consoleCreate)(JNIEnv *env, jobject, jstring host, jboolean ps5, jstring registration, jint height,
+	jint fps, jint codec, jobject listener, jobjectArray error)
+{
+	Session *s = NewSession(env, listener);
+	ct_callbacks cb = CallbacksOf(s);
+	char why[256] = "";
+	s->console = ct_console_new(Str(env, host).c_str(), ps5 ? 1 : 0, Str(env, registration).c_str(), height, fps, codec, &cb, why, sizeof(why));
+	if(!s->console)
+	{
+		if(error && env->GetArrayLength(error) > 0)
+			env->SetObjectArrayElement(error, 0, env->NewStringUTF(why));
+		DropSession(env, s);
+		return 0;
+	}
+	return reinterpret_cast<jlong>(s);
+}
+
+JNIEXPORT jboolean JNICALL FN(consoleStart)(JNIEnv *, jobject, jlong h) { return ct_console_start(From(h)->console) ? JNI_TRUE : JNI_FALSE; }
+JNIEXPORT void JNICALL FN(consoleLoginPin)(JNIEnv *env, jobject, jlong h, jstring pin) { ct_console_login_pin(From(h)->console, Str(env, pin).c_str()); }
+JNIEXPORT void JNICALL FN(consoleSleep)(JNIEnv *, jobject, jlong h) { ct_console_sleep(From(h)->console); }
+
+/** Registering: {"key",...} as JSON, or "!" and why. Blocking: off the main thread. */
+JNIEXPORT jstring JNICALL FN(consoleRegister)(JNIEnv *env, jobject, jstring host, jboolean ps5, jint target, jstring account, jstring pin)
+{
+	char out[1024] = "", why[256] = "";
+	if(!ct_console_register(Str(env, host).c_str(), ps5 ? 1 : 0, target, Str(env, account).c_str(), Str(env, pin).c_str(),
+			out, sizeof(out), why, sizeof(why)))
+		return env->NewStringUTF((std::string("!") + why).c_str());
+	return env->NewStringUTF(out);
+}
+
+JNIEXPORT jboolean JNICALL FN(consoleWake)(JNIEnv *env, jobject, jstring host, jboolean ps5, jstring key)
+{
+	return ct_console_wake(Str(env, host).c_str(), ps5 ? 1 : 0, Str(env, key).c_str()) ? JNI_TRUE : JNI_FALSE;
+}
+
+/** Looking for consoles: the listener's onFound([B) gets each as JSON. */
+struct Finder
+{
+	ct_finder *finder = nullptr;
+	jobject listener = nullptr;
+	jmethodID on_found = nullptr;
+};
+
+void OnFound(void *user, const char *json)
+{
+	auto *f = static_cast<Finder *>(user);
+	JNIEnv *env = Env();
+	if(!env || !f->listener)
+		return;
+	jbyteArray a = Bytes(env, json);
+	env->CallVoidMethod(f->listener, f->on_found, a);
+	env->DeleteLocalRef(a);
+	if(env->ExceptionCheck())
+		env->ExceptionClear();
+}
+
+JNIEXPORT jlong JNICALL FN(finderNew)(JNIEnv *env, jobject, jstring address, jobject listener)
+{
+	auto *f = new Finder;
+	f->listener = env->NewGlobalRef(listener);
+	f->on_found = env->GetMethodID(env->GetObjectClass(listener), "onFound", "([B)V");
+	f->finder = ct_finder_new(Str(env, address).c_str(), OnFound, f);
+	if(!f->finder)
+	{
+		env->DeleteGlobalRef(f->listener);
+		delete f;
+		return 0;
+	}
+	return reinterpret_cast<jlong>(f);
+}
+
+JNIEXPORT void JNICALL FN(finderFree)(JNIEnv *env, jobject, jlong h)
+{
+	auto *f = reinterpret_cast<Finder *>(h);
+	if(!f)
+		return;
+	ct_finder_free(f->finder); // its thread is gone after this
+	env->DeleteGlobalRef(f->listener);
+	delete f;
 }
 
 JNIEXPORT jboolean JNICALL FN(checkStun)(JNIEnv *env, jobject, jstring stun)
@@ -576,7 +613,7 @@ JNIEXPORT void JNICALL FN(setSurface)(JNIEnv *env, jobject, jlong h, jobject sur
 	Session *s = From(h);
 	ANativeWindow *w = surface ? ANativeWindow_fromSurface(env, surface) : nullptr;
 	if(s->video.SetWindow(w))
-		ct_session_request_keyframe(s->session); // a new decoder starts at a key frame
+		RequestKey(s); // a new decoder starts at a key frame
 }
 
 JNIEXPORT void JNICALL FN(setPad)(JNIEnv *, jobject, jlong h, jint buttons, jint l2, jint r2, jint lx, jint ly, jint rx, jint ry)
@@ -590,7 +627,11 @@ JNIEXPORT void JNICALL FN(setPad)(JNIEnv *, jobject, jlong h, jint buttons, jint
 	pad.left_y = axis(ly);
 	pad.right_x = axis(rx);
 	pad.right_y = axis(ry);
-	ct_session_set_pad(From(h)->session, &pad);
+	Session *s = From(h);
+	if(s->console)
+		ct_console_set_pad(s->console, &pad);
+	else
+		ct_session_set_pad(s->session, &pad);
 }
 
 JNIEXPORT void JNICALL FN(setController)(JNIEnv *, jobject, jlong h, jint kind) { ct_session_set_controller(From(h)->session, kind); }
@@ -655,7 +696,11 @@ JNIEXPORT jint JNICALL FN(chat)(JNIEnv *env, jobject, jlong h, jbyteArray text)
 JNIEXPORT jbyteArray JNICALL FN(stats)(JNIEnv *env, jobject, jlong h)
 {
 	char buf[512];
-	ct_session_stats_json(From(h)->session, buf, sizeof(buf));
+	Session *s = From(h);
+	if(s->console)
+		ct_console_stats_json(s->console, buf, sizeof(buf));
+	else
+		ct_session_stats_json(s->session, buf, sizeof(buf));
 	return Bytes(env, buf);
 }
 
@@ -663,12 +708,15 @@ JNIEXPORT void JNICALL FN(free)(JNIEnv *env, jobject, jlong h)
 {
 	Session *s = From(h);
 	s->closing = true;
-	ct_session_free(s->session); // joins the library's threads: no callback after this
+	// Joins the library's threads: no callback after this
+	if(s->console)
+		ct_console_free(s->console);
+	else
+		ct_session_free(s->session);
 	s->session = nullptr;
+	s->console = nullptr;
 	s->video.SetWindow(nullptr);
-	env->DeleteGlobalRef(s->pcm);
-	env->DeleteGlobalRef(s->listener);
-	delete s;
+	DropSession(env, s);
 }
 
 /** The alias of a room code: 64 bytes (its id first), or null if it is not twelve digits. */

@@ -1,0 +1,354 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+package net.gamernova.controltogether.ui
+
+import android.annotation.SuppressLint
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import net.gamernova.controltogether.ConsoleSession
+import net.gamernova.controltogether.ConsoleStore
+import net.gamernova.controltogether.FoundConsole
+import net.gamernova.controltogether.MyConsole
+import net.gamernova.controltogether.Native
+import net.gamernova.controltogether.PadState
+import net.gamernova.controltogether.Psn
+import org.json.JSONObject
+
+@Composable
+private fun fieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = Ct.focus, unfocusedBorderColor = Ct.lineStrong,
+    focusedContainerColor = Ct.field, unfocusedContainerColor = Ct.field,
+    cursorColor = Ct.focus, focusedTextColor = Ct.text, unfocusedTextColor = Ct.text,
+)
+
+/**
+ * Your PS5 or PS4, on the start page as the desktop's Your consoles: the consoles this app is
+ * registered with (resting or ready), the ones the network shows, one added by its address.
+ */
+@Composable
+fun ConsolesCard(
+    mine: List<MyConsole>,
+    found: Map<String, FoundConsole>,
+    onPlay: (MyConsole) -> Unit,
+    onWake: (MyConsole) -> Unit,
+    onRegister: (FoundConsole) -> Unit,
+    onForget: (MyConsole) -> Unit,
+    onAddress: (String) -> Unit,
+) {
+    var address by remember { mutableStateOf("") }
+    CtCard {
+        Text("Your PS5 or PS4", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Play your own console here, as with Sony's Remote Play: at home, or away with it awake.",
+            style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
+        )
+        mine.forEach { c ->
+            val seen = found.values.firstOrNull { it.id == c.id && c.id.isNotEmpty() } ?: found[c.host]
+            ConsoleRow(
+                name = c.name.ifBlank { if (c.ps5) "PS5" else "PS4" },
+                line = when (seen?.state) {
+                    "ready" -> if (seen.running.isNotBlank()) "On · ${seen.running}" else "On"
+                    "standby" -> "Resting"
+                    else -> "Not seen on this network · ${c.host}"
+                },
+                ps5 = c.ps5,
+            ) {
+                if (seen?.state == "standby") CtButton("Wake up", primary = false, onClick = { onWake(c) }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
+                CtButton("Play", onClick = { onPlay(c) }, padding = PaddingValues(horizontal = 16.dp, vertical = 8.dp))
+                CtButton("Forget", primary = false, onClick = { onForget(c) }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
+            }
+        }
+        found.values.filter { f -> mine.none { (it.id.isNotEmpty() && it.id == f.id) || it.host == f.host } }.forEach { f ->
+            ConsoleRow(f.name.ifBlank { if (f.ps5) "PS5" else "PS4" }, "Found on this network · not registered here yet", f.ps5) {
+                CtButton("Register", onClick = { onRegister(f) }, padding = PaddingValues(horizontal = 16.dp, vertical = 8.dp))
+            }
+        }
+        if (mine.isEmpty() && found.isEmpty())
+            Text("Looking on this network… A console resting or switched off with Remote Play allowed shows up too.",
+                style = MaterialTheme.typography.bodySmall, color = Ct.textDim)
+        Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = address, onValueChange = { address = it }, singleLine = true,
+                placeholder = { Text("Its address, such as 192.168.1.20", color = Ct.textDim) },
+                colors = fieldColors(), textStyle = TextStyle(fontFamily = Jakarta, fontSize = 14.sp, color = Ct.text),
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.size(8.dp))
+            CtButton("Look", primary = false, enabled = address.isNotBlank(), onClick = { onAddress(address.trim()) },
+                padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp))
+        }
+    }
+}
+
+@Composable
+private fun ConsoleRow(name: String, line: String, ps5: Boolean, buttons: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(Ct.raised), contentAlignment = Alignment.Center) {
+                Text(if (ps5) "PS5" else "PS4", style = MaterialTheme.typography.labelMedium, color = Ct.headingSoft)
+            }
+            Spacer(Modifier.size(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(name, style = MaterialTheme.typography.titleSmall)
+                Text(line, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        ButtonRow(Modifier.padding(top = 8.dp, start = 54.dp), spacing = 6.dp) { buttons() }
+    }
+}
+
+/**
+ * Registering this app with a console, once: the PIN the console shows (Settings › System ›
+ * Remote Play › Pair device) and the PSN account that plays (signing in, or its id typed).
+ */
+@Composable
+fun RegisterScreen(console: FoundConsole, store: ConsoleStore, onDone: (MyConsole) -> Unit, onClose: () -> Unit) {
+    BackHandler { onClose() }
+    val scope = rememberCoroutineScope()
+    var pin by remember { mutableStateOf("") }
+    var account by remember { mutableStateOf(store.accountId) }
+    var signingIn by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    if (signingIn) {
+        PsnSignIn(
+            onAccount = { account = it; store.accountId = it; signingIn = false; error = "" },
+            onError = { error = it; signingIn = false },
+            onClose = { signingIn = false },
+        )
+        return
+    }
+    Column(
+        Modifier.fillMaxSize().background(Ct.ground).systemBarsPadding().padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("Register ${console.name.ifBlank { "the console" }}", style = MaterialTheme.typography.headlineSmall)
+        Text(
+            "Once for this device. On the console: Settings › System › Remote Play › Pair device, then type the number it shows.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        OutlinedTextField(
+            value = pin, onValueChange = { pin = it.filter(Char::isDigit).take(8) }, singleLine = true,
+            label = { Text("The console's number (8 digits)") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            colors = fieldColors(), textStyle = TextStyle(fontFamily = Jakarta, fontSize = 18.sp, color = Ct.text),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text("Your PlayStation Network account", style = MaterialTheme.typography.titleSmall)
+        Text(
+            if (account.isNotEmpty()) "Its id: $account" else "The console wants to know who plays. Sign in once with PlayStation, or type the account id.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        ButtonRow {
+            CtButton(if (account.isEmpty()) "Sign in with PlayStation" else "Sign in again", primary = account.isEmpty(),
+                onClick = { signingIn = true }, padding = PaddingValues(horizontal = 16.dp, vertical = 10.dp))
+        }
+        OutlinedTextField(
+            value = account, onValueChange = { account = it.trim() }, singleLine = true,
+            label = { Text("Or the account id (such as aBcD1234eFg=)") },
+            colors = fieldColors(), textStyle = TextStyle(fontFamily = Jakarta, fontSize = 14.sp, color = Ct.text),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (error.isNotEmpty()) Text(error, color = Ct.bad, style = MaterialTheme.typography.bodyMedium)
+        ButtonRow {
+            CtButton(if (busy) "Registering…" else "Register", enabled = !busy && pin.length == 8 && Psn.isAccountId(account), onClick = {
+                busy = true
+                error = ""
+                store.accountId = account
+                scope.launch {
+                    val answer = withContext(Dispatchers.IO) { Native.consoleRegister(console.host, console.ps5, console.target, account, pin) }
+                    busy = false
+                    if (answer.startsWith("!")) {
+                        error = answer.substring(1)
+                    } else {
+                        val name = runCatching { JSONObject(answer).optString("nickname") }.getOrDefault("").ifBlank { console.name }
+                        onDone(MyConsole(console.id, console.host, name, console.ps5, answer))
+                    }
+                }
+            })
+            CtButton("Cancel", primary = false, onClick = onClose)
+        }
+        if (busy) CircularProgressIndicator(color = Ct.focus, modifier = Modifier.size(28.dp))
+    }
+}
+
+/** Sony's own sign-in page; its redirect's code becomes the account id (Psn). */
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun PsnSignIn(onAccount: (String) -> Unit, onError: (String) -> Unit, onClose: () -> Unit) {
+    BackHandler { onClose() }
+    val scope = rememberCoroutineScope()
+    var working by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize().background(Color.White).systemBarsPadding()) {
+        AndroidView(factory = { context ->
+            WebView(context).apply {
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                        val url = request.url.toString()
+                        if (!url.startsWith(Psn.REDIRECT)) return false
+                        val code = request.url.getQueryParameter("code")
+                        if (code.isNullOrEmpty()) {
+                            onError("Signing in did not finish.")
+                            return true
+                        }
+                        working = true
+                        scope.launch {
+                            val r = withContext(Dispatchers.IO) { runCatching { Psn.accountId(code) } }
+                            r.onSuccess(onAccount).onFailure { onError(it.message ?: "The account id could not be found.") }
+                        }
+                        return true
+                    }
+                }
+                loadUrl(Psn.LOGIN_URL)
+            }
+        }, modifier = Modifier.fillMaxSize())
+        if (working) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = Ct.focus)
+        }
+    }
+}
+
+/** Playing on one's own console: the picture, the touch controls or a controller, a small menu. */
+@Composable
+fun ConsolePlayScreen(
+    session: ConsoleSession,
+    tv: Boolean,
+    padInUse: Boolean,
+    onTouchPad: (PadState) -> Unit,
+    onLeave: () -> Unit,
+) {
+    BackHandler { onLeave() }
+    val state by session.state.collectAsState()
+    val stats by session.stats.collectAsState()
+    var menu by remember { mutableStateOf(false) }
+    var touch by remember { mutableStateOf(true) }
+    var showStats by remember { mutableStateOf(false) }
+    var pin by remember { mutableStateOf("") }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        AndroidView(
+            factory = { context ->
+                SurfaceView(context).apply {
+                    holder.addCallback(object : SurfaceHolder.Callback {
+                        override fun surfaceCreated(h: SurfaceHolder) = session.setSurface(h.surface)
+                        override fun surfaceChanged(h: SurfaceHolder, format: Int, width: Int, height: Int) {}
+                        override fun surfaceDestroyed(h: SurfaceHolder) = session.surfaceGone(h.surface)
+                    })
+                }
+            },
+            modifier = Modifier.fillMaxSize().wrapContentSize(Alignment.Center).aspectRatio(16f / 9f),
+        )
+        val playing = state is ConsoleSession.State.Playing
+        if (!tv && playing && !(touch && !padInUse))
+            Box(Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { menu = !menu })
+        if (playing && touch && !padInUse && !tv) {
+            TouchControls(playstation = true, onPad = onTouchPad)
+            Box(Modifier.fillMaxSize().padding(top = 56.dp), contentAlignment = Alignment.TopCenter) {
+                CtButton("☰", primary = false, onClick = { menu = true }, padding = PaddingValues(horizontal = 14.dp, vertical = 6.dp))
+            }
+        }
+        if (showStats) stats?.let { s ->
+            Text(String.format("%.0f fps · %d ms · %.1f Mbps", s.fps, s.rtt, s.kbps / 1000) + if (s.lost > 0) " · ${s.lost} lost" else "",
+                color = Color.White, style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.padding(12.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 8.dp, vertical = 4.dp))
+        }
+        when (val s = state) {
+            is ConsoleSession.State.Connecting -> Centre {
+                CircularProgressIndicator(color = Ct.focus)
+                Text("Connecting to ${session.console.name.ifBlank { "your console" }}…", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 14.dp))
+                CtButton("Cancel", primary = false, onClick = onLeave, modifier = Modifier.padding(top = 14.dp))
+            }
+            is ConsoleSession.State.Pin -> Centre {
+                Text(if (s.incorrect) "That was not the console's login PIN. Again:" else "The console asks for its login PIN.", style = MaterialTheme.typography.titleMedium)
+                OutlinedTextField(
+                    value = pin, onValueChange = { pin = it.filter(Char::isDigit).take(4) }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    colors = fieldColors(), textStyle = TextStyle(fontFamily = Jakarta, fontSize = 20.sp, color = Ct.text),
+                    modifier = Modifier.padding(top = 10.dp).widthIn(max = 200.dp),
+                )
+                ButtonRow(Modifier.padding(top = 12.dp)) {
+                    CtButton("OK", enabled = pin.length == 4, onClick = { session.loginPin(pin); pin = "" })
+                    CtButton("Leave", primary = false, onClick = onLeave)
+                }
+            }
+            is ConsoleSession.State.Ended -> Centre {
+                Text(if (s.error) "The session ended" else "The session is over", style = MaterialTheme.typography.headlineSmall)
+                Text(s.why, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp, bottom = 14.dp))
+                CtButton("Back", onClick = onLeave)
+            }
+            is ConsoleSession.State.Playing -> {}
+        }
+        if (menu && playing) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)).clickable { menu = false }, contentAlignment = Alignment.Center) {
+                Column(Modifier.widthIn(max = 440.dp).padding(20.dp).clip(RoundedCornerShape(22.dp)).background(Ct.card).padding(20.dp)) {
+                    Text(session.console.name.ifBlank { "Your console" }, style = MaterialTheme.typography.headlineSmall)
+                    Text("Your own ${if (session.console.ps5) "PS5" else "PS4"}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 12.dp))
+                    ButtonRow {
+                        if (!tv) CtButton(if (touch) "Hide touch" else "Touch controls", primary = false, onClick = { touch = !touch })
+                        CtButton(if (showStats) "Hide stats" else "Stats", primary = false, onClick = { showStats = !showStats })
+                    }
+                    Spacer(Modifier.size(10.dp))
+                    ButtonRow {
+                        CtButton("Back to the game", primary = false, onClick = { menu = false })
+                        CtButton("Put it to rest", primary = false, onClick = { menu = false; session.sleep() })
+                        CtButton("Leave", primary = false, onClick = onLeave)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Centre(content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize().background(Ct.ground.copy(alpha = 0.92f)), contentAlignment = Alignment.Center) {
+        Column(Modifier.widthIn(max = 480.dp).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) { content() }
+    }
+}
