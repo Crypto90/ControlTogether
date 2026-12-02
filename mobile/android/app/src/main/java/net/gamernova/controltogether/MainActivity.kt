@@ -242,12 +242,17 @@ class MainActivity : ComponentActivity() {
     /** One's own console that plays now (for what a shared room says it plays). */
     private var playingConsole: MyConsole? = null
 
-    private fun playConsole(c: MyConsole) {
+    /** Plays one's own console: on the network or at its address, or away from home through PSN (PsnAway). */
+    private fun playConsole(c: MyConsole, away: Boolean = false) {
+        val s = if (away) {
+            PsnAway.get(this).session(c, consoleStore.height, consoleStore.fps, onRumble = { l, r -> rumble(l, r) }, onEffect = { effect(it) }) ?: return
+        } else {
+            ConsoleSession.console(c, consoleStore.height, consoleStore.fps, onRumble = { l, r -> rumble(l, r) }, onEffect = { effect(it) })
+        }
         playingConsole = c
         stopFinder()
         pads.reset()
         touchPad = PadState()
-        val s = ConsoleSession.console(c, consoleStore.height, consoleStore.fps, onRumble = { l, r -> rumble(l, r) }, onEffect = { effect(it) })
         s.volume = keep.gameVolume / 100f
         consoleSession = s
         s.begin()
@@ -653,7 +658,7 @@ class MainActivity : ComponentActivity() {
                         consoles = {
                             net.gamernova.controltogether.ui.ConsolesCard(
                                 mine = myConsoles, found = found,
-                                onPlay = { playConsole(it) }, onWake = { wakeConsole(it) },
+                                onPlay = { playConsole(it) }, onWake = { wakeConsole(it) }, onPlayAway = { playConsole(it, away = true) },
                                 onRegister = { registering = it },
                                 onForget = { myConsoles = consoleStore.forget(it) },
                                 onAddress = { startFinder(it) },

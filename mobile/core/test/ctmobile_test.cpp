@@ -16,6 +16,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <mutex>
@@ -822,6 +823,122 @@ int main()
 			ct_console_stats_json(console, stats, sizeof(stats));
 			CHECK(stats[0] == '{');
 			ct_console_free(console);
+		}
+	}
+
+	// Away from home through PSN: without a token, an account id or the console's id it says why at
+	// once; a console through PSN is made and freed without connecting (nothing goes on the network)
+	{
+		char out[4096] = "", why[256] = "", duid[64] = "";
+		ct_psn_client_duid(duid, sizeof(duid));
+		CHECK(std::strlen(duid) == 48 && std::strncmp(duid, "0000000700410080", 16) == 0);
+		char duid2[64] = "";
+		ct_psn_client_duid(duid2, sizeof(duid2));
+		CHECK(std::strcmp(duid, duid2) != 0);
+		CHECK(ct_psn_consoles("", out, sizeof(out), why, sizeof(why)) == 0);
+		CHECK(std::strcmp(out, "[]") == 0 && std::strstr(why, "Sign in") != nullptr);
+		CHECK(ct_psn_consoles(nullptr, out, sizeof(out), why, sizeof(why)) == 0);
+		const char *ps5 = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+		const char *account = "AAAAAAAAAAA=";
+		why[0] = '\0';
+		CHECK(ct_console_new_psn("", account, ps5, 1, 720, 60, CT_CODEC_H264, nullptr, why, sizeof(why)) == nullptr);
+		CHECK(std::strstr(why, "Sign in") != nullptr);
+		why[0] = '\0';
+		CHECK(ct_console_new_psn("token", "not an id", ps5, 1, 720, 60, CT_CODEC_H264, nullptr, why, sizeof(why)) == nullptr);
+		CHECK(why[0] != '\0');
+		why[0] = '\0';
+		CHECK(ct_console_new_psn("token", account, "abc", 1, 720, 60, CT_CODEC_H264, nullptr, why, sizeof(why)) == nullptr);
+		CHECK(why[0] != '\0');
+		CHECK(ct_console_new_psn("token", account, "", 1, 720, 60, CT_CODEC_H264, nullptr, why, sizeof(why)) == nullptr);
+		CHECK(ct_console_connect(nullptr, why, sizeof(why)) == 0 && why[0] != '\0');
+		// The account's main PS4 needs no id of its own; a PS5 is made with its id; both freed unstarted
+		ct_console *ps4c = ct_console_new_psn("token", account, "", 0, 720, 60, CT_CODEC_H264, nullptr, why, sizeof(why));
+		CHECK(ps4c != nullptr);
+		ct_console_free(ps4c);
+		ct_console *psn = ct_console_new_psn("token", account, ps5, 1, 1080, 60, CT_CODEC_H265, nullptr, why, sizeof(why));
+		CHECK(psn != nullptr);
+		if(psn)
+		{
+			ct_pad idle{};
+			ct_console_set_pad(psn, &idle); // not started: nothing goes anywhere
+			ct_console_login_pin(psn, "1234");
+			ct_console_request_keyframe(psn);
+			ct_console_sleep(psn);
+			char stats[200];
+			ct_console_stats_json(psn, stats, sizeof(stats));
+			CHECK(stats[0] == '{');
+			ct_console_free(psn);
+		}
+		// Given up before it began (the app left while it was being made): it does not begin, at once,
+		// and says so; not again either
+		ct_console *gone = ct_console_new_psn("token", account, ps5, 1, 720, 60, CT_CODEC_H264, nullptr, why, sizeof(why));
+		CHECK(gone != nullptr);
+		if(gone)
+		{
+			ct_console_cancel(gone);
+			const auto t0 = std::chrono::steady_clock::now();
+			why[0] = '\0';
+			CHECK(ct_console_connect(gone, why, sizeof(why)) == 0);
+			CHECK(std::strcmp(why, "Cancelled.") == 0);
+			CHECK(ct_console_start(gone) == 0);
+			CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::milliseconds(500));
+			ct_console_free(gone);
+		}
+		ct_console_cancel(nullptr);
+	}
+
+	// Through PSN without a network (CTMOBILE_TEST_PSN_OFFLINE=1, in a container with none): connecting
+	// fails by itself and says why, and giving up while it connects ends it soon
+	if(const char *offline = std::getenv("CTMOBILE_TEST_PSN_OFFLINE"); offline && *offline == '1')
+	{
+		const char *ps5 = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+		struct Steps
+		{
+			std::mutex mutex;
+			std::string seen;
+		} steps;
+		ct_callbacks pcb{};
+		pcb.user = &steps;
+		pcb.console = [](void *u, const char *json) {
+			auto *st = static_cast<Steps *>(u);
+			std::lock_guard<std::mutex> lock(st->mutex);
+			st->seen += json;
+		};
+		char why[256] = "";
+		ct_console *a = ct_console_new_psn("not-a-token", "AAAAAAAAAAA=", ps5, 1, 720, 60, CT_CODEC_H264, &pcb, why, sizeof(why));
+		CHECK(a != nullptr);
+		if(a)
+		{
+			const auto t0 = std::chrono::steady_clock::now();
+			CHECK(ct_console_connect(a, why, sizeof(why)) == 0);
+			std::printf("through PSN without a network: %s (%lld ms)\n", why, static_cast<long long>(
+				std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count()));
+			CHECK(std::strstr(why, "PSN") != nullptr);
+			{
+				std::lock_guard<std::mutex> lock(steps.mutex);
+				CHECK(steps.seen.find("\"step\":\"psn\"") != std::string::npos);
+			}
+			CHECK(ct_console_connect(a, why, sizeof(why)) == 0); // once
+			ct_console_free(a);
+		}
+		// Given up while it connects (from another thread, as the apps' Leave): the connect ends soon and
+		// says so, then it is freed
+		ct_console *b = ct_console_new_psn("not-a-token", "AAAAAAAAAAA=", ps5, 1, 720, 60, CT_CODEC_H264, nullptr, why, sizeof(why));
+		CHECK(b != nullptr);
+		if(b)
+		{
+			std::atomic<int> result{-1};
+			char bwhy[256] = "";
+			std::thread t([&] { result = ct_console_connect(b, bwhy, sizeof(bwhy)); });
+			std::this_thread::sleep_for(std::chrono::milliseconds(50));
+			const auto t0 = std::chrono::steady_clock::now();
+			ct_console_cancel(b);
+			t.join();
+			const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+			std::printf("through PSN, given up while connecting: %d, %s (%lld ms)\n", result.load(), bwhy, static_cast<long long>(ms));
+			CHECK(result == 0 && bwhy[0] != '\0');
+			CHECK(ms < 30000);
+			ct_console_free(b);
 		}
 	}
 

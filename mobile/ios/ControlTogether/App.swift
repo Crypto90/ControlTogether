@@ -240,12 +240,14 @@ final class AppModel: ObservableObject {
     /// What one's own console said it plays when it was last seen on the network (for a shared room).
     var playingSeen: FoundConsole?
 
-    func playConsole(_ c: MyConsole) {
+    /// Plays one's own console: on the network or at its address, or away from home through PSN (PsnAway).
+    func playConsole(_ c: MyConsole, away: Bool = false) {
+        guard let target = away ? PsnAway.shared.target(for: c) : ConsoleSession.Target.console(c) else { return }
         playingSeen = finder?.found.values.first { (!$0.consoleId.isEmpty && $0.consoleId == c.consoleId) || $0.host == c.host }
         stopFinder()
         touch = PadState()
         sentKind = -1
-        let s = ConsoleSession(target: .console(c), height: consoleStore.height, fps: consoleStore.fps)
+        let s = ConsoleSession(target: target, height: consoleStore.height, fps: consoleStore.fps)
         s.volume = Float(settings.gameVolume) / 100
         s.onEffect = { [weak self] o in self?.pads.effect(o) }
         s.onRumble = { [weak self] l, r in self?.rumble(l, r) }

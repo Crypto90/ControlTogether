@@ -378,6 +378,42 @@ void ct_console_stats_json(ct_console *console, char *out, size_t out_size);
 /* Ends the session (if it still runs) and frees it. */
 void ct_console_free(ct_console *console);
 
+/*
+ * Away from home, through PSN (as the desktop app's "Play via PSN"): the app signs in on Sony's own
+ * page with "duid=" from ct_psn_client_duid() in its address, keeps the tokens and gives these
+ * calls a fresh access token (it lasts about an hour; the refresh token makes a new one).
+ *
+ * ct_psn_ca_file(): the certificates (one PEM file) that PSN's servers are checked against: the
+ * system's on Android, the app's own copy on iOS. Once, early, before the other calls here.
+ */
+void ct_psn_ca_file(const char *path);
+/* A new id of this device for signing in (Sony's "duid"), 48 hex digits. */
+void ct_psn_client_duid(char *out, size_t out_size);
+/*
+ * The account's PS5s that allow Remote Play, from PSN: 1 and into `out`
+ * [{"duid" (64 hex digits),"name","ps5":true}], or 0 and why. Blocking, a few seconds. PSN lists
+ * PS5s only; a PS4 is reached as the account's main PS4 (`duid` "" below).
+ */
+int ct_psn_consoles(const char *access_token, char *out, size_t out_size, char *error, size_t error_size);
+/*
+ * Playing on one's own console through PSN: `duid` from ct_psn_consoles() ("" for the account's
+ * main PS4), `account_id` the account's id (base64 of 8 bytes), the rest as ct_console_new(); no
+ * registration needed (the console takes the account through PSN). Making it touches no network.
+ * The way to the console is opened in ct_console_start()/ct_console_connect(), once, which block
+ * meanwhile (some seconds, up to about a minute): the console callback hears
+ * {"event":"psn","step":"psn"|"console"|"connecting"} as the desktop app tells it (reaching PSN,
+ * linking the console, connecting to it), then "connected" or "quit" as at home.
+ */
+ct_console *ct_console_new_psn(const char *access_token, const char *account_id, const char *duid, int ps5, int height,
+	int fps, int codec, const ct_callbacks *callbacks, char *error, size_t error_size);
+/* ct_console_start() with why it did not into `error` ("" when it did): through PSN, what blocked the way. */
+int ct_console_connect(ct_console *console, char *error, size_t error_size);
+/*
+ * From another thread: a ct_console_start()/ct_console_connect() still opening the way through PSN
+ * gives up soon (one not begun yet does not begin). Free the console once that call returned.
+ */
+void ct_console_cancel(ct_console *console);
+
 /* ------------------------------------------------------------------ keyboard and mouse */
 
 /*
