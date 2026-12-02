@@ -75,6 +75,12 @@ void AskPermission();
 QString Note();
 
 /**
+ * What the Host page says when a single window is chosen; empty if nothing. Windows 10: its own
+ * yellow border around the window, which a whole screen goes without.
+ */
+QString WindowNote();
+
+/**
  * The windows and screens that can be shared, the screens last. Leaves out this app's own
  * windows and windows nobody sees. With PSRPT_PC_SOURCE_TEST set, a test picture comes first,
  * on every system.

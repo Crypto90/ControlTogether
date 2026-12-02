@@ -2419,6 +2419,11 @@ QString QmlBackend::pcNote() const
     return PcSource::Note();
 }
 
+QString QmlBackend::pcWindowNote() const
+{
+    return PcSource::WindowNote();
+}
+
 QString QmlBackend::pcKeyMouseProblem() const
 {
     return PcInput::Problem();

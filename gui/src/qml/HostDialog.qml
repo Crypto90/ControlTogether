@@ -62,6 +62,8 @@ DialogView {
     property string pcPermission: ""
     /** Why friends' mouse and keyboard cannot reach the game (macOS: Accessibility); empty if they can. */
     property string pcKeyMouseProblem: ""
+    /** What to know when a single window is chosen (Windows 10: its own yellow border); empty if nothing. */
+    property string pcWindowNote: ""
     /** The game found in what is chosen, for the room. */
     property string pcGame: ""
 
@@ -82,6 +84,7 @@ DialogView {
         pcPadsProblem = Chiaki.pcPadsProblem();
         pcPermission = Chiaki.pcPermission();
         pcKeyMouseProblem = Chiaki.pcKeyMouseProblem();
+        pcWindowNote = Chiaki.pcWindowNote();
     }
     onPcTargetChanged: pcGame = pcTarget ? Chiaki.pcGameIn(pcTarget) : ""
     onPcChosenChanged: if (pcChosen) refreshPc(); else refreshCard()
@@ -751,6 +754,16 @@ DialogView {
                                         color: C.Theme.textSoft
                                         font.pixelSize: 13
                                         text: qsTr("A capture device brings the picture and sound of what is plugged into it, a console or another computer. Your friends watch and hear it with you; their controllers cannot reach what is plugged into the card.")
+                                    }
+
+                                    // Windows 10: its own yellow border around a shared window, which a whole screen goes without
+                                    Label {
+                                        Layout.fillWidth: true
+                                        visible: !!dialog.pcTarget && dialog.pcTarget.kind === "window" && dialog.pcWindowNote !== ""
+                                        wrapMode: Text.WordWrap
+                                        color: C.Theme.textSoft
+                                        font.pixelSize: 13
+                                        text: dialog.pcWindowNote
                                     }
 
                                     // How sharp: the window's own shape, as high as chosen
