@@ -216,7 +216,7 @@ class MainActivity : ComponentActivity() {
     private fun readLink(intent: Intent?) {
         val data = intent?.dataString ?: intent?.getStringExtra(Intent.EXTRA_TEXT) ?: return
         if (Native.readInvite(data) != null)
-            link = data
+            link = Rooms.shown(data)
         else if (data.contains("#f=")) { // a friend link: Friends open at it
             friendLink = data
             if (friends?.ready == true) showFriendLink()

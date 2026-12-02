@@ -86,6 +86,19 @@ object Rooms {
             ?: throw IllegalStateException("No room has this code right now. Check the digits, or ask whether they still host.")
     }
 
+    /**
+     * An invite as people see it: with the project's name ("controltogether://…") also where it came
+     * with the old one ("psrpt://…", which every version reads and the library still writes for
+     * apps before 0.9.0).
+     */
+    fun shown(text: String): String = text.trim().let {
+        when {
+            it.startsWith("psrpt-relay://") -> "controltogether-relay://" + it.removePrefix("psrpt-relay://")
+            it.startsWith("psrpt://") -> "controltogether://" + it.removePrefix("psrpt://")
+            else -> it
+        }
+    }
+
     /** Twelve digits, with spaces or dashes between, is a room code. */
     fun isRoomCode(text: String): Boolean {
         val digits = text.filter { it.isDigit() }

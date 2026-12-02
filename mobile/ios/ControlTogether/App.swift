@@ -103,7 +103,7 @@ final class AppModel: ObservableObject {
             return
         }
         guard Rooms.isInvite(text) else { return }
-        if session == nil { join(text) } else { link = text }
+        if session == nil { join(text) } else { link = Rooms.shown(text) }
     }
 
     func join(_ invite: String) {

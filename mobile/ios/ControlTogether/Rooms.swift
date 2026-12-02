@@ -49,6 +49,16 @@ enum Rooms {
         }
     }
 
+    /// An invite as people see it: with the project's name ("controltogether://…") also where it came
+    /// with the old one ("psrpt://…", which every version reads and the library still writes for apps
+    /// before 0.9.0).
+    static func shown(_ text: String) -> String {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.hasPrefix("psrpt-relay://") { return "controltogether-relay://" + t.dropFirst("psrpt-relay://".count) }
+        if t.hasPrefix("psrpt://") { return "controltogether://" + t.dropFirst("psrpt://".count) }
+        return t
+    }
+
     /// Twelve digits, with spaces or dashes between, is a room code.
     static func isRoomCode(_ text: String) -> Bool {
         let digits = text.filter(\.isNumber)

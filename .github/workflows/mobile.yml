@@ -159,7 +159,8 @@ jobs:
           nohup build/coplay/coplay-sim host build/test.h264 --address 10.0.2.2 --port 9295 --name Mika --chat --seconds 900 \
             > build/host.log 2>&1 &
           for i in $(seq 1 30); do grep -q "Invite:" build/host.log && break; sleep 1; done
-          grep -oE '(psrpt|controltogether)://[^ ]+' build/host.log | head -1 > build/invite.txt
+          # As people get it: with the project's name (coplay-sim prints the old one, which every version reads)
+          grep -oE '(psrpt|controltogether)://[^ ]+' build/host.log | head -1 | sed 's#^psrpt://#controltogether://#' > build/invite.txt
           cat build/invite.txt
       - name: KVM for the emulator
         run: |
