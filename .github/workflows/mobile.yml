@@ -19,6 +19,12 @@ on:
       - 'coplay/**'
       - '.github/workflows/mobile.yml'
   workflow_dispatch:
+  # A release (build.yml, for a tag): only the APK, signed with the project's key, for the release's files
+  workflow_call:
+    inputs:
+      release:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -26,6 +32,7 @@ permissions:
 jobs:
   core:
     name: Shared core
+    if: ${{ !inputs.release }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -65,22 +72,55 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
+      - name: Signing key
+        # The project's own key from the repository's secrets (scripts/android-signing-key.sh), so that
+        # each version installs over the one before and the app can update itself. Without them (a
+        # pull request from a fork) the build machine's debug key, as before.
+        env:
+          KEYSTORE_BASE64: ${{ secrets.CT_ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/controltogether-android.jks"
+            echo "CT_ANDROID_KEYSTORE=$RUNNER_TEMP/controltogether-android.jks" >> "$GITHUB_ENV"
+            echo "Signed with the project's key"
+          else
+            echo "::notice::No CT_ANDROID_KEYSTORE_BASE64 secret: the APK is signed with this machine's debug key, which no release can update"
+          fi
       - name: Build
         working-directory: mobile/android
+        env:
+          CT_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.CT_ANDROID_KEYSTORE_PASSWORD }}
+          CT_ANDROID_KEY_ALIAS: ${{ secrets.CT_ANDROID_KEY_ALIAS }}
+          CT_ANDROID_KEY_PASSWORD: ${{ secrets.CT_ANDROID_KEY_PASSWORD }}
         run: gradle assembleRelease -PctNdkVersion="$NDK_VERSION" -PctCmakeVersion="$CMAKE_VERSION" --stacktrace
       - name: Name the APK
+        env:
+          RELEASE: ${{ inputs.release }}
         run: |
           v=$(sed -nE 's/^set\(PSRPT_VERSION_(MAJOR|MINOR|PATCH) ([0-9]+)\)/\2/p' CMakeLists.txt | paste -sd. -)
+          apk="ControlTogether-$v-android.apk"
           mkdir -p dist
-          cp mobile/android/app/build/outputs/apk/release/app-release.apk "dist/ControlTogether-$v-android.apk"
+          # A release carries only an APK that later ones can update; without the key it goes out without one
+          if [ "$RELEASE" = "true" ] && [ -z "${CT_ANDROID_KEYSTORE:-}" ]; then
+            echo "::warning::No signing key in the secrets (scripts/android-signing-key.sh): this release has no Android app"
+            exit 0
+          fi
+          cp mobile/android/app/build/outputs/apk/release/app-release.apk "dist/$apk"
+          ( cd dist && sha256sum "$apk" > "$apk.sha256" )
+          # Which key signed it (its certificate's sum, nothing secret)
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
+          "$apksigner" verify --print-certs "dist/$apk" | grep -E "certificate (DN|SHA-256)" || true
           ls -la dist
       - uses: actions/upload-artifact@v4
         with:
           name: android-apk
-          path: dist/*.apk
+          path: |
+            dist/*.apk
+            dist/*.apk.sha256
 
   ios:
     name: iOS and iPadOS
+    if: ${{ !inputs.release }}
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -139,6 +179,11 @@ jobs:
           xcrun simctl launch "$device" net.gamernova.controltogether --settings --settings-controllers
           sleep 6
           xcrun simctl io "$device" screenshot ../../dist/ios-settings-2.png
+          # Controller skins: the page's page with the project's skins (from the live looks server)
+          xcrun simctl terminate "$device" net.gamernova.controltogether || true
+          xcrun simctl launch "$device" net.gamernova.controltogether --looks
+          sleep 20
+          xcrun simctl io "$device" screenshot ../../dist/ios-skins.png
       - uses: actions/upload-artifact@v4
         with:
           name: ios
@@ -149,6 +194,7 @@ jobs:
   android-test:
     name: Android, joining a session in the emulator
     needs: android
+    if: ${{ !inputs.release }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -203,6 +249,23 @@ jobs:
             adb shell input swipe 160 560 160 60 400
             sleep 1
             adb exec-out screencap -p > dist/android-settings-3.png
+            adb shell input swipe 160 560 160 60 400
+            sleep 1
+            adb exec-out screencap -p > dist/android-settings-4.png
+            adb shell am force-stop net.gamernova.controltogether
+            # Controller skins: the page's page with the project's skins (from the live looks server)
+            adb shell am start -n net.gamernova.controltogether/.MainActivity --ez looks true
+            sleep 20
+            adb exec-out screencap -p > dist/android-skins.png
+            adb shell input swipe 160 560 160 60 400
+            adb shell input swipe 160 560 160 60 400
+            sleep 2
+            adb exec-out screencap -p > dist/android-skins-2.png
+            adb shell input swipe 160 560 160 60 400
+            adb shell input swipe 160 560 160 60 400
+            adb shell input swipe 160 560 160 60 400
+            sleep 2
+            adb exec-out screencap -p > dist/android-skins-3.png
             adb shell am force-stop net.gamernova.controltogether
             adb shell am start -a android.intent.action.VIEW -d "$(cat build/invite.txt)" net.gamernova.controltogether
             sleep 20

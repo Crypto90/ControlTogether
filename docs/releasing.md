@@ -17,6 +17,7 @@ machine.
 | The relay ([relay.md](relay.md)), Linux | "Relay for Linux (x86_64)" and "(arm64)", in Alpine on a runner of that type | `controltogether-relay-<version>-linux-x86_64`, `controltogether-relay-<version>-linux-arm64`: static, for any distribution |
 | The relay, Windows and macOS | a step of the Windows and of the macOS job | `controltogether-relay-<version>-windows-x64.exe`, `controltogether-relay-<version>-macos-arm64`: OpenSSL and the C++ runtime linked in |
 | The relay's container image | "Publish the relay's container image", for a tag only, after the release | `ghcr.io/crypto90/controltogether-relay:<version>` and `:latest`, for amd64 and arm64, made of the two Linux files |
+| Android: phones, tablets, Android TV, Fire TV ([mobile/README.md](../mobile/README.md)) | "Android APK", for a tag only: `.github/workflows/mobile.yml`'s Android job, called with `release: true` (every push builds it in the Mobile workflow) | `ControlTogether-<version>-android.apk`, signed with the project's key from the repository's secrets |
 
 Every file comes with a `.sha256` next to it. The install command's script has a fixed name, so
 that `releases/latest/download/install-controltogether-host.sh` is always the latest release's; it only
@@ -64,7 +65,10 @@ app's protocol: a relay of an older version turns a newer app away with a messag
    ```
 
 6. Wait for the "Build" run of the tag. Its last job, "Publish the release",
-   creates the release with the notes and every file.
+   creates the release with the notes and every file. The Android APK is among them only
+   when the repository has the app's signing key in its secrets (`scripts/android-signing-key.sh`,
+   once; see "The Android app in a release" below): without it the release goes out without the
+   APK, and the "Android APK" job says so in a warning.
 7. Give the apps from before 0.9.0 their update: `scripts/bridge-release.sh <version>`
    publishes copies of the release's files under the old names in the repository under the
    old name ("The repository under the old name" below). It needs `gh` signed in to the
@@ -164,6 +168,14 @@ game computer's systemd unit to the new AppImage (`appupdate::AppImageSwapScript
 Mac controltogether-host starts anew from the new bundle once nobody plays on it, and on Windows the
 swap script and the installer stop and start it.
 
+**The Android app** updates itself by the same rules (`mobile/android/app/src/main/java/net/gamernova/controltogether/Updater.kt`):
+it takes `ControlTogether-<version>-android.apk` of the latest release and its `.sha256` (GitHub's
+digest has to agree too), from the same addresses only, downloads it into its cache and hands it
+to Android's PackageInstaller, which asks the user to confirm and replaces the app. A release
+without the APK leaves the Android apps on their version (they say a newer version is out for
+computers). Android installs it only over a copy signed with the same key, so the release's APK
+has to be signed with the project's key (below and `mobile/README.md`, "Updates and signing").
+
 **Trying it without a release.** `PSRPT_UPDATE_CHECK_URL` makes the app (and controltogether-host)
 ask another address than GitHub's for the latest release. If that address is on
 this computer (`127.0.0.1`, `localhost` or `::1`), files it names there are followed
@@ -173,6 +185,24 @@ local web server, and start a copy of the app with the variable set: a copy,
 because the update replaces the app it runs from. `PSRPT_UPDATE_CHECK_EVERY` (seconds,
 at least 10) asks again that often instead of every six hours, to see what a release
 found during a session does (the note over the stream, the question after it).
+
+### The Android app in a release
+
+For a tag, `build.yml`'s "Android APK" job calls `.github/workflows/mobile.yml` with
+`release: true`: of that workflow only the Android job runs (not the core's test, iOS or the
+emulator), and its `android-apk` artifact, `ControlTogether-<version>-android.apk` and its
+`.sha256`, is collected by "Publish the release" with all the others; `scripts/ci/release-notes.sh`
+lists it under Downloads. The release waits for that job like for every platform.
+
+The job signs with the key in the repository's secrets `CT_ANDROID_KEYSTORE_BASE64`,
+`CT_ANDROID_KEYSTORE_PASSWORD`, `CT_ANDROID_KEY_ALIAS` and `CT_ANDROID_KEY_PASSWORD`, which
+`scripts/android-signing-key.sh` makes and uploads once (run it yourself; it never prints the
+password or the key). Without them it still builds, but leaves the APK out of the release (a
+warning in the run), since an APK signed with a build machine's key could never be updated by
+the next one. Keep the keystore and its password backed up outside GitHub: a new key would mean
+every user uninstalls the app once. The log of "Name the APK" shows the certificate's SHA-256,
+which is the same for every release. `scripts/bridge-release.sh` leaves the APK out of the
+repository under the old name.
 
 ### The rename to ControlTogether (0.9.0)
 

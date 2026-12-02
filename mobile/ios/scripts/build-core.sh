@@ -69,10 +69,10 @@ for p in iphoneos iphonesimulator; do
 	core "$p"
 done
 
-# ---- Friends: the page's panel and what it needs, for the app's resources (project.yml: build/web)
+# ---- The page's parts in the app: Friends, the display on the game picture, Controller skins (project.yml: build/web)
 rm -rf "$OUT/web"
 mkdir -p "$OUT/web"
-(cd "$ROOT/web" && cp -R friends.html css js fonts img "$OUT/web/")
+(cd "$ROOT/web" && cp -R friends.html hud.html looks.html css js fonts img pad "$OUT/web/")
 
 # ---- The xcframework
 H="$OUT/headers"

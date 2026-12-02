@@ -33,6 +33,10 @@ export class SkinsDialog {
    * @param {() => void} h.onChange one's own look changed: for the next session
    * @param {() => number} [h.heldKind] the kind of the controller held now (pad.js), 0 for none
    * @param {() => object} [h.ownPad] what the controller held does now ({buttons, l2, r2, lx, ly, rx, ry}), for the stage
+   * The phone and TV apps (mobile/, js/looksapp.js), where the project's skins are chosen too:
+   * @param {(shape: string) => object|null} [h.stageView] the stage's controller in the skin worn or tried on
+   * @param {() => boolean} [h.skinChosen] a skin is one's look: no free colour is in use
+   * @param {() => HTMLElement[]} [h.extraGroups] the groups after the free colours (the skins, Bought on Ko-fi)
    */
   constructor(dialog, body, skins, h) {
     this.dialog = dialog;
@@ -76,7 +80,7 @@ export class SkinsDialog {
     const colour = mine ? mine.slice(7) : '';
     const shape = this.shape;
     const own = mine ? this.skins.ownColour(shape) : '';
-    const view = freePadView(shape, colour, STAGE_FACTOR, own);
+    const view = (this.h.stageView && this.h.stageView(shape)) || freePadView(shape, colour, STAGE_FACTOR, own);
     this.stageView = view;
     const padBox = el('div', 'skin-stage-pad');
     padBox.append(view.el);
@@ -135,7 +139,8 @@ export class SkinsDialog {
         this.draw();
       }),
     });
-    const g = group('Skin', [shapeRow, demoRow, skinsRow]);
+    const app = !!this.h.extraGroups;
+    const g = group('Skin', app ? [shapeRow, demoRow] : [shapeRow, demoRow, skinsRow]);
     g.card.prepend(this.stage());
     g.card.append(el('h4', 'skin-section', 'Free colours · for everybody'));
     g.card.append(el('p', 'skin-section-note', 'Each controller in its own real colours, free for everybody. Pick one for each: everybody sees the one of the controller you show.'));
@@ -151,7 +156,8 @@ export class SkinsDialog {
     key.value = skins.supporterKey;
     const thanks = 'Thank you! The others see the heart next to your name.';
     const keyRow = row({ title: 'Supporter key', textMin: 200, subtitle: skins.supporter ? thanks
-      : 'With the key of a membership on Ko-fi, the others see the heart next to your name. The app shows yours under Settings → Supporter.' });
+      : app ? 'With the key of a membership on Ko-fi, the others see the heart next to your name, and every skin is yours.'
+        : 'With the key of a membership on Ko-fi, the others see the heart next to your name. The app shows yours under Settings → Supporter.' });
     key.addEventListener('change', async () => {
       const check = await skins.setSupporterKey(key.value);
       keyRow.setSubtitle(check.valid ? thanks : check.why || '');
@@ -159,7 +165,7 @@ export class SkinsDialog {
     });
     keyRow.querySelector('.set-controls').append(key);
 
-    this.body.replaceChildren(g, group('Supporter', [keyRow]));
+    this.body.replaceChildren(g, ...(app ? this.h.extraGroups() : []), group('Supporter', [keyRow]));
     this.runStage();
   }
 
@@ -215,9 +221,10 @@ export class SkinsDialog {
     const skins = this.skins;
     const colour = value.startsWith('colour:') ? value.slice(7) : '';
     const folder = value.startsWith('own:') ? value.slice(4) : colour;
-    const usesColour = !!skins.mine;
+    const skinOn = this.h.skinChosen ? this.h.skinChosen() : false;
+    const usesColour = !skinOn && !!skins.mine;
     const nearest = shape !== 'ds' && usesColour && !skins.ownColour(shape) && padFolder(shape, skins.colourDs) === folder;
-    const inUse = shape === 'ds' ? skins.mine === value : usesColour && (skins.ownColour(shape) === folder || nearest);
+    const inUse = shape === 'ds' ? !skinOn && skins.mine === value : usesColour && (skins.ownColour(shape) === folder || nearest);
     const pad = shape === 'ds' ? freePadView('ds', colour, 0.2).el : freePadView(shape, skins.colourDs, 0.2, folder).el;
     let picture = pad;
     if (!folder) {

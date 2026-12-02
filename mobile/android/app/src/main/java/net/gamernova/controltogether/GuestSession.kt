@@ -144,6 +144,28 @@ sealed class Phase {
  * One visit to a friend's session: joins on a thread of its own, plays the sound, takes the
  * controller and the surface for the picture, and says what happens through its flows.
  */
+/** How our controller looks to everybody, and what proves it ours: set before the session connects. */
+class OwnLook(
+    val kind: Int = Native.LOOK_NONE,
+    val colour: String = "",
+    val colourDs4: String = "",
+    val colourXb: String = "",
+    /** A skin's signed file, for LOOK_SKIN. */
+    val skin: ByteArray? = null,
+    val supporterKey: String = "",
+    /** The looks server's proof that this installation bought the skin, and this installation's key. */
+    val proof: String = "",
+    val seed: ByteArray? = null,
+)
+
+/** What the display on the game picture (HudWeb) gets from the session, on the session's threads. */
+interface DisplayFeed {
+    fun state(json: String)
+    fun inputs(json: String)
+    fun blob(hash: String, data: ByteArray, skin: Boolean)
+    fun cam(slot: Int, jpeg: ByteArray)
+}
+
 class GuestSession(
     private val invite: String,
     private val name: String,
@@ -157,7 +179,30 @@ class GuestSession(
     /** Network & invites: the meeting point, and the STUN server ("" the default, "off", or one's own). */
     private val meet: Boolean = true,
     private val stun: String = "",
+    /** Our controller's look, supporter key and proof. */
+    private val look: OwnLook = OwnLook(),
 ) : SessionListener {
+    /** The display on the game picture, while there is one. */
+    @Volatile var display: DisplayFeed? = null
+    @Volatile private var wantInputs = false
+    /** The skins' files that arrived, by hash, for a display that comes later. */
+    private val skinFiles = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+    @Volatile private var lastStateJson = ""
+
+    /** Hands the display what came before it: the state, the pictures and skins. */
+    fun attach(feed: DisplayFeed?) {
+        display = feed
+        if (feed == null) return
+        _blobs.value.forEach { (hash, data) -> feed.blob(hash, data, false) }
+        skinFiles.forEach { (hash, data) -> feed.blob(hash, data, true) }
+        if (lastStateJson.isNotEmpty()) feed.state(lastStateJson)
+    }
+
+    /** Everybody's inputs, while the display draws controllers. */
+    fun wantInputs(on: Boolean) = synchronized(lock) {
+        wantInputs = on
+        if (handle != 0L && !closed) Native.wantInputs(handle, on)
+    }
     /** Each sound's volume, 0..1: the game, the voices, the room's music. */
     @Volatile var gameVolume = 1f
     @Volatile var voiceVolume = 1f
@@ -223,6 +268,11 @@ class GuestSession(
             }
             avatar?.let { Native.setAvatar(h, it) }
             Native.setNetwork(h, meet, stun)
+            if (look.kind != Native.LOOK_NONE)
+                Native.setLook(h, look.kind, look.colour, look.colourDs4, look.colourXb, look.skin)
+            if (look.supporterKey.isNotEmpty()) Native.setSupporter(h, look.supporterKey)
+            if (look.proof.isNotEmpty() && look.seed != null) Native.setOwnership(h, look.proof, look.seed)
+            if (wantInputs) Native.wantInputs(h, true)
             val why = Native.connect(h)
             var leave = false
             synchronized(lock) {
@@ -332,7 +382,14 @@ class GuestSession(
     }
 
     override fun onState(json: ByteArray) {
-        RoomState.parse(String(json, Charsets.UTF_8))?.let { _room.value = it }
+        val text = String(json, Charsets.UTF_8)
+        RoomState.parse(text)?.let { _room.value = it }
+        lastStateJson = text
+        display?.state(text)
+    }
+
+    override fun onInputs(json: ByteArray) {
+        display?.inputs(String(json, Charsets.UTF_8))
     }
 
     override fun onChat(json: ByteArray) {
@@ -373,6 +430,7 @@ class GuestSession(
 
     override fun onCam(slot: Int, jpeg: ByteArray) {
         _cams.value = _cams.value + (slot to jpeg)
+        display?.cam(slot, jpeg)
     }
 
     override fun onMusic(json: ByteArray) {
@@ -406,7 +464,16 @@ class GuestSession(
     }
 
     override fun onBlob(hash: String, data: ByteArray) {
+        // A player's controller skin: drawn only when it is the project's (checked here)
+        if (data.size > 4 && data[0] == 'P'.code.toByte() && data[1] == 'S'.code.toByte() && data[2] == 'K'.code.toByte() && data[3] == 'N'.code.toByte()) {
+            if (Native.skinCheck(data)) {
+                skinFiles[hash] = data
+                display?.blob(hash, data, true)
+            }
+            return
+        }
         _blobs.value = _blobs.value + (hash to data)
+        display?.blob(hash, data, false)
     }
 
     override fun onMarks(json: ByteArray) {

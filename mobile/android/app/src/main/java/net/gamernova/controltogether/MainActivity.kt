@@ -62,6 +62,77 @@ class MainActivity : ComponentActivity() {
         settingsOpen = false
         pads.reset()
         sendPad()
+        syncAway()
+    }
+
+    // Controller skins (web/looks.html), over the start, the settings or the session
+    private var looks by mutableStateOf<LooksWeb?>(null)
+
+    private fun openLooks() {
+        if (looks == null) looks = LooksWeb(this, keep) { closeLooks() }
+        syncAway()
+    }
+
+    private fun closeLooks() {
+        looks?.destroy()
+        looks = null
+        pads.reset()
+        sendPad()
+        syncAway()
+    }
+
+    // The display on the game picture (web/hud.html), laid over everything while in a session: its
+    // web view lets touches through to what is under it, unless it is being arranged
+    private var hud: HudWeb? = null
+    private var hudJobs: List<kotlinx.coroutines.Job> = emptyList()
+    private var front = false
+
+    private fun startHud(s: GuestSession) {
+        stopHud()
+        val h = HudWeb(this, onWant = { session?.wantInputs(it) }, onTouch = {})
+        hud = h
+        findViewById<android.widget.FrameLayout>(android.R.id.content).addView(h.view,
+            android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
+        s.attach(h)
+        var seen = 0
+        hudJobs = listOf(
+            lifecycleScope.launch { s.speaking.collect { h.talking(it) } },
+            lifecycleScope.launch {
+                s.chat.collect { list ->
+                    list.filter { it.seq > seen && !it.own && !it.history }.forEach { h.chat(it.slot, it.name, it.text) }
+                    seen = maxOf(seen, list.lastOrNull()?.seq ?: 0)
+                }
+            },
+        )
+        syncAway()
+    }
+
+    private fun stopHud() {
+        hudJobs.forEach { it.cancel() }
+        hudJobs = emptyList()
+        session?.attach(null)
+        hud?.let {
+            (it.view.parent as? android.view.ViewGroup)?.removeView(it.view)
+            it.view.destroy()
+        }
+        hud = null
+    }
+
+    /** The display steps back while something of the app's is in front of the game. */
+    private fun syncAway() {
+        hud?.away(front || settingsOpen || friendsOpen || looks != null || (secondOn && gameOnSecond))
+    }
+
+    /** The Controller shape chosen in Controller skins, while a controller is held; else the one held. */
+    private fun shownKind(): Int {
+        val held = pads.kind
+        if (held == Native.CONTROLLER_NONE) return held
+        return when (keep.shape) {
+            "ds" -> Native.CONTROLLER_DUALSENSE
+            "ds4" -> Native.CONTROLLER_DUALSHOCK4
+            "xb" -> Native.CONTROLLER_XBOX
+            else -> held
+        }
     }
 
     /** Each sound's volume from the settings, into the session (at once, while it plays). */
@@ -232,8 +303,11 @@ class MainActivity : ComponentActivity() {
                         onAgain = { leave(); join(lastInvite) },
                         onTalk = { talk(it) },
                         onFriends = { openFriends() },
-                        onSettings = { settingsOpen = true },
+                        onSettings = { settingsOpen = true; syncAway() },
                         onCamera = if (hasCamera) { on -> camera(on) } else null,
+                        onDisplay = { hud?.options() },
+                        onFront = { front = it; syncAway() },
+                        chatNotes = false,
                     )
                 }
                 if (settingsOpen) {
@@ -247,9 +321,12 @@ class MainActivity : ComponentActivity() {
                         onPicture = { picture = it; keep.picture = it },
                         onVolumes = { applyVolumes() },
                         onTryRumble = { tryRumble() },
+                        onLooks = { openLooks() },
                         onClose = { closeSettings() },
                     )
                 }
+                looks?.let { l -> net.gamernova.controltogether.ui.LooksScreen(l, onClose = { closeLooks() }) }
+                androidx.compose.runtime.LaunchedEffect(friendsOpen, settingsOpen, looks, secondOn, gameOnSecond) { syncAway() }
                 val f = friends
                 if (friendsOpen && f != null)
                     net.gamernova.controltogether.ui.FriendsScreen(f, inGame = session != null, onClose = { friendsOpen = false })
@@ -262,6 +339,11 @@ class MainActivity : ComponentActivity() {
             if (intent?.getBooleanExtra("friends", false) == true) openFriends() // the tests' way in
         }
         if (intent?.getBooleanExtra("settings", false) == true) settingsOpen = true // the tests' way in
+        if (intent?.getBooleanExtra("looks", false) == true) openLooks()
+        // Once a day: whether a newer version is out (Settings › Updates installs it)
+        Updater.get(this).checkDaily { v ->
+            android.widget.Toast.makeText(this, "ControlTogether $v is out: Settings › Updates", android.widget.Toast.LENGTH_LONG).show()
+        }
         // Opened with an invite link: straight into the session, as when the app was running already
         if (link.isNotEmpty()) join(link)
     }
@@ -295,8 +377,8 @@ class MainActivity : ComponentActivity() {
         pads.reset()
         touchPad = PadState()
         sentKind = -1
-        val s = GuestSession(invite, name.ifBlank { defaultName() }, playerId, pads.kind, onRumble = { l, r -> rumble(l, r) },
-            avatar = avatar, pictureChoice = picture, meet = keep.meet, stun = keep.stun)
+        val s = GuestSession(invite, name.ifBlank { defaultName() }, playerId, shownKind(), onRumble = { l, r -> rumble(l, r) },
+            avatar = avatar, pictureChoice = picture, meet = keep.meet, stun = keep.stun, look = keep.ownLook())
         // In: the session goes into Recent sessions with its host's name
         lifecycleScope.launch {
             val joined = s.room.first { it != null && it.hostName.isNotBlank() }
@@ -304,6 +386,7 @@ class MainActivity : ComponentActivity() {
         }
         session = s
         applyVolumes()
+        startHud(s)
         s.begin()
         enterGame(true)
         friends?.setPlaying("")
@@ -312,6 +395,7 @@ class MainActivity : ComponentActivity() {
 
     private fun leave() {
         webcam?.stop()
+        stopHud()
         session?.close()
         session = null
         friends?.setPlaying(null)
@@ -397,9 +481,10 @@ class MainActivity : ComponentActivity() {
 
     private fun sendPad() {
         val s = session ?: return
-        if (pads.kind != sentKind) {
-            sentKind = pads.kind
-            s.setController(pads.kind)
+        val kind = shownKind()
+        if (kind != sentKind) {
+            sentKind = kind
+            s.setController(kind)
         }
         s.setPad(pads.state or touchPad)
     }
@@ -412,9 +497,10 @@ class MainActivity : ComponentActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         // Settings open: the controller's test sees every button, and the buttons still find their way around the page
-        if (settingsOpen) {
+        if (settingsOpen || looks != null) {
             if (pads.isPad(event.device) && pads.onKey(event)) {
                 padTest = pads.state
+                looks?.pad(pads.state, pads.kind)
                 // The d-pad and A move around the page and press; the other buttons (B too) are only tested
                 val moves = event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
                     event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ||
@@ -437,8 +523,11 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
-        if (settingsOpen) {
-            if (pads.onMotion(event)) padTest = pads.state
+        if (settingsOpen || looks != null) {
+            if (pads.onMotion(event)) {
+                padTest = pads.state
+                looks?.pad(pads.state, pads.kind)
+            }
             return super.dispatchGenericMotionEvent(event) // a hat d-pad still moves around the page
         }
         if (session != null && pads.onMotion(event)) {

@@ -23,6 +23,8 @@ trap 'rm -rf "$DIR"' EXIT
 
 gh release download "v$VERSION" -R "$NEW" -D "$DIR" \
 	-p "ControlTogether-$VERSION-*" -p "controltogether-host-$VERSION-*" -p "install-controltogether-host.sh*"
+# The Android app came after the rename: nothing there looks for it under the old name
+rm -f "$DIR/ControlTogether-$VERSION-android.apk" "$DIR/ControlTogether-$VERSION-android.apk.sha256"
 scripts/ci/old-name-copies.sh "$DIR" >/dev/null
 
 # Only the copies go there

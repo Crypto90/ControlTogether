@@ -45,6 +45,8 @@ export async function checkSupporterKey(key, publicKey = SUPPORTER_PUBLIC_KEY, n
     sig = base64UrlDecode(m[2]);
     pub = await crypto.subtle.importKey('raw', base64UrlDecode(publicKey), { name: 'Ed25519' }, false, ['verify']);
   } catch (e) {
+    // The phone and TV apps (mobile/) check it natively where their web view cannot
+    if (typeof globalThis.ctCheckSupporterKey === 'function') return globalThis.ctCheckSupporterKey(String(key).trim());
     return { valid: false, why: 'This browser cannot check supporter keys.' };
   }
   const text = new TextDecoder().decode(payload);
@@ -54,6 +56,7 @@ export async function checkSupporterKey(key, publicKey = SUPPORTER_PUBLIC_KEY, n
   try {
     good = await crypto.subtle.verify({ name: 'Ed25519' }, pub, sig, payload);
   } catch (e) {
+    if (typeof globalThis.ctCheckSupporterKey === 'function') return globalThis.ctCheckSupporterKey(String(key).trim());
     good = false;
   }
   if (!good) return { valid: false, why: 'This key was not made by the project.' };

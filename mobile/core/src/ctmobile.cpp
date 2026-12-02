@@ -5,8 +5,11 @@
 #include <coplay/client.h>
 #include <coplay/invite.h>
 #include <coplay/meet.h>
+#include <coplay/ownership.h>
 #include <coplay/roomcode.h>
+#include <coplay/skin.h>
 #include <coplay/stun.h>
+#include <coplay/supporter.h>
 
 #include <opus.h>
 
@@ -172,6 +175,11 @@ std::string StateJson(const SessionState &s, const PictureState *picture)
 		j += ",\"player\":" + std::to_string(p.player);
 		j += ",\"media\":" + std::to_string(p.media);
 		j += ",\"avatar\":\"" + BlobHex(p.avatar) + "\"";
+		// How their controller looks: a free colour, or a skin (its file arrives as a blob)
+		j += ",\"look\":{\"kind\":" + std::to_string(static_cast<int>(p.look.kind));
+		j += ",\"colour\":" + Quote(p.look.colour) + ",\"colourDs4\":" + Quote(p.look.colour_ds4);
+		j += ",\"colourXb\":" + Quote(p.look.colour_xb);
+		j += ",\"skin\":\"" + (p.look.kind == LookKind::Skin ? BlobHex(p.look.skin) : std::string()) + "\"}";
 		j += "}";
 	}
 	j += "]}";
@@ -591,6 +599,21 @@ void ct_session_start(ct_session *s)
 	cb.on_chat = [s](const ChatMessage &m) { s->OnChat(m); };
 	cb.on_chat_marks = [s] { s->OnMarks(); };
 	cb.on_avatar = [s](const BlobRef &b) { s->OnBlob(b, false); };
+	cb.on_skin = [s](const BlobRef &b) { s->OnBlob(b, false); };
+	cb.on_inputs = [s](const InputsSnapshot &in) {
+		if(!s->cb.inputs)
+			return;
+		auto one = [](const PlayerInput &p) {
+			return "\"buttons\":" + std::to_string(p.buttons) + ",\"l2\":" + std::to_string(p.l2) + ",\"r2\":" + std::to_string(p.r2)
+				+ ",\"lx\":" + std::to_string(p.left_x) + ",\"ly\":" + std::to_string(p.left_y)
+				+ ",\"rx\":" + std::to_string(p.right_x) + ",\"ry\":" + std::to_string(p.right_y);
+		};
+		std::string j = "{\"combined\":{" + one(in.combined) + "},\"players\":[";
+		for(size_t i = 0; i < in.players.size(); i++)
+			j += std::string(i ? "," : "") + "{\"slot\":" + std::to_string(in.players[i].slot) + "," + one(in.players[i]) + "}";
+		j += "]}";
+		s->cb.inputs(s->cb.user, j.c_str());
+	};
 	cb.on_chat_image = [s](const BlobRef &b) { s->OnBlob(b, true); };
 	cb.on_picture = [s](const PictureState &p) { s->OnPicture(p); };
 	cb.on_cam_frame = [s](uint8_t slot, const std::vector<uint8_t> &jpeg) {
@@ -979,6 +1002,145 @@ int ct_room_code_open(const uint8_t alias[64], const char *sealed, char *invite,
 		return 0;
 	Copy(app, invite, invite_size);
 	return 1;
+}
+
+int ct_session_set_look(ct_session *s, int kind, const char *colour, const char *colour_ds4, const char *colour_xb,
+	const uint8_t *skin, size_t skin_size)
+{
+	if(!s || s->client)
+		return 0;
+	PlayerLook look;
+	std::vector<uint8_t> file;
+	switch(kind)
+	{
+		case CT_LOOK_NONE:
+			break;
+		case CT_LOOK_COLOUR:
+		case CT_LOOK_COLOURS:
+			look.kind = kind == CT_LOOK_COLOUR ? LookKind::Colour : LookKind::Colours;
+			look.colour = CleanLookColour(colour ? colour : "");
+			if(look.colour.empty())
+				return 0;
+			if(kind == CT_LOOK_COLOURS)
+			{
+				look.colour_ds4 = CleanLookColour(colour_ds4 ? colour_ds4 : "");
+				look.colour_xb = CleanLookColour(colour_xb ? colour_xb : "");
+			}
+			break;
+		case CT_LOOK_SKIN:
+			if(!skin || !skin_size)
+				return 0;
+			look.kind = LookKind::Skin;
+			file.assign(skin, skin + skin_size);
+			break;
+		default:
+			return 0;
+	}
+	s->config.look = look;
+	s->config.skin = std::move(file);
+	return 1;
+}
+
+void ct_session_set_supporter(ct_session *s, const char *key)
+{
+	if(s && !s->client)
+		s->config.supporter_key = key ? key : "";
+}
+
+void ct_session_set_ownership(ct_session *s, const char *proof, const uint8_t installation_key[32])
+{
+	if(!s || s->client)
+		return;
+	s->config.ownership_proof = proof ? proof : "";
+	s->config.has_installation_key = installation_key != nullptr && s->config.ownership_proof.size() > 0;
+	if(s->config.has_installation_key)
+		std::copy(installation_key, installation_key + 32, s->config.installation_key.begin());
+}
+
+int64_t UnixNow()
+{
+	return static_cast<int64_t>(std::chrono::duration_cast<std::chrono::seconds>(
+		std::chrono::system_clock::now().time_since_epoch()).count());
+}
+
+int ct_supporter_check(const char *key, int64_t *until, char *why, size_t why_size)
+{
+	SupporterKey read;
+	const SupporterCheck check = CheckSupporterKey(key ? key : "", CTMOBILE_SUPPORTER_PUBKEY, UnixNow(), {}, &read);
+	if(until)
+		*until = read.expires;
+	Copy(check == SupporterCheck::Valid ? "" : SupporterCheckText(check), why, why_size);
+	return check == SupporterCheck::Valid ? 1 : 0;
+}
+
+int ct_installation_new(uint8_t seed[32], char *public_text, size_t public_size)
+{
+	InstallationPrivateKey priv{};
+	InstallationPublicKey pub{};
+	if(!seed || !GenerateInstallationKey(priv, pub))
+		return 0;
+	std::copy(priv.begin(), priv.end(), seed);
+	Copy(InstallationKeyToText(pub), public_text, public_size);
+	return 1;
+}
+
+int ct_installation_public(const uint8_t seed[32], char *public_text, size_t public_size)
+{
+	if(!seed)
+		return 0;
+	InstallationPrivateKey priv{};
+	std::copy(seed, seed + 32, priv.begin());
+	InstallationPublicKey pub{};
+	if(!InstallationPublicFromPrivate(priv, pub))
+		return 0;
+	Copy(InstallationKeyToText(pub), public_text, public_size);
+	return 1;
+}
+
+int ct_proof_pick(const char *proofs, const uint8_t seed[32], const char *skin_id, char *out, size_t out_size)
+{
+	char mine[64] = "";
+	if(!proofs || !skin_id || !ct_installation_public(seed, mine, sizeof(mine)))
+		return 0;
+	const std::string all = proofs;
+	const int64_t now = UnixNow();
+	size_t at = 0;
+	while(at <= all.size())
+	{
+		size_t end = all.find('\n', at);
+		if(end == std::string::npos)
+			end = all.size();
+		std::string line = all.substr(at, end - at);
+		while(!line.empty() && (line.back() == '\r' || line.back() == ' '))
+			line.pop_back();
+		OwnershipProof proof;
+		if(!line.empty() && CheckOwnershipProof(line, CTMOBILE_PROOF_PUBKEY, now, &proof) == OwnershipCheck::Valid
+			&& proof.installation == mine && proof.kind == "skin" && proof.id == skin_id)
+		{
+			Copy(line, out, out_size);
+			return 1;
+		}
+		at = end + 1;
+	}
+	return 0;
+}
+
+int ct_skin_check(const uint8_t *data, size_t size)
+{
+	if(!data || !size || size > kMaxSkinSize)
+		return 0;
+	const std::vector<uint8_t> file(data, data + size);
+	return CheckSkinFile(file, CTMOBILE_SKIN_PUBKEY) == SkinCheck::Valid ? 1 : 0;
+}
+
+void ct_session_want_inputs(ct_session *s, int on)
+{
+	if(!s)
+		return;
+	const uint32_t want = on ? (s->config.want | kWantInputs) : (s->config.want & ~kWantInputs);
+	s->config.want = static_cast<uint8_t>(want);
+	if(s->client && s->client->IsConnected())
+		s->client->SetWant(s->config.want);
 }
 
 int ct_stun_check(const char *stun)

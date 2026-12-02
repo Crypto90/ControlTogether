@@ -82,6 +82,12 @@ fun PlayScreen(
     onTalk: (Boolean) -> Unit = { session.talk(it) },
     onFriends: () -> Unit = {},
     onSettings: () -> Unit = {},
+    /** The display on the game picture's options (arrange, what it shows); null without one. */
+    onDisplay: (() -> Unit)? = null,
+    /** The menu or the chat is in front of the game, or not. */
+    onFront: (Boolean) -> Unit = {},
+    /** New messages as a note on the picture here; the display shows its own where there is one. */
+    chatNotes: Boolean = true,
     /** The webcam on or off; null where the device has none (a TV). */
     onCamera: ((Boolean) -> Unit)? = null,
 ) {
@@ -109,10 +115,11 @@ fun PlayScreen(
         }
     }
 
+    LaunchedEffect(menu, chatOpen) { onFront(menu || chatOpen) }
     // A new message from somebody else shows for a few seconds while the chat is closed
     LaunchedEffect(chat.size) {
         val newest = chat.lastOrNull() ?: return@LaunchedEffect
-        if (!chatOpen && !newest.own && !newest.history && newest.seq > lastSeen) {
+        if (chatNotes && !chatOpen && !newest.own && !newest.history && newest.seq > lastSeen) {
             toast = "${newest.name}: ${newest.text}"
             delay(5000)
             toast = null
@@ -263,6 +270,7 @@ fun PlayScreen(
                     ButtonRow {
                         CtButton("Chat", onClick = { chatOpen = true; menu = false })
                         CtButton("Friends", primary = false, onClick = { menu = false; onFriends() })
+                        onDisplay?.let { d -> CtButton("Display", primary = false, onClick = { menu = false; d() }) }
                         if (!tv) CtButton(if (touch) "Hide touch" else "Touch controls", primary = false, onClick = { touch = !touch })
                         CtButton(when (showStats) { 0 -> "Stats"; 1 -> "Every number"; else -> "Hide stats" }, primary = false,
                             onClick = { showStats = (showStats + 1) % 3 })

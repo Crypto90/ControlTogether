@@ -1,0 +1,79 @@
+/* SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL */
+
+/*
+ * The phone, tablet and TV apps' own pages (mobile/): the display on the game picture (hud.html),
+ * on a clear background over the app's picture, and Controller skins (looks.html), filling the
+ * app's screen as the page's dialog of that name.
+ */
+
+html:has(body.hud-app),
+body.hud-app {
+  background: transparent;
+  overflow: hidden;
+}
+
+body.hud-app .stage {
+  position: fixed;
+  inset: 0;
+}
+
+/* Arranging and the Display options: the apps put a veil of their own nowhere, the page's is enough */
+body.hud-app .options {
+  max-height: calc(100vh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+}
+
+body.looks-app {
+  height: auto;
+  min-height: 100%;
+  background-attachment: scroll;
+}
+
+.looks-page {
+  position: static;
+  display: block;
+  width: auto;
+  max-width: 960px;
+  max-height: none;
+  margin: 0 auto;
+  padding: calc(env(safe-area-inset-top) + 18px) 18px calc(env(safe-area-inset-bottom) + 32px);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.looks-head {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.looks-head h2 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 800;
+}
+
+.looks-head p {
+  margin: 4px 0 0;
+  font-size: 14px;
+  line-height: 1.3;
+  color: var(--text-soft);
+}
+
+.looks-head button {
+  flex: none;
+}
+
+.looks-page .set-body {
+  overflow: visible;
+}
+
+/* A skin's picture while its file comes */
+.skin-card-wait {
+  width: 100%;
+  aspect-ratio: 807 / 560;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+}

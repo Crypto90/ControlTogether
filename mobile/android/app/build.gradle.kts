@@ -13,6 +13,15 @@ val ctVersion: List<Int> = run {
     }
 }
 
+// The project's own signing key (scripts/android-signing-key.sh puts it into the repository's
+// secrets, mobile.yml hands it over in these variables): every version signed with it installs over
+// the one before, so the app can update itself. Without it (a pull request from a fork, a build of
+// your own) the build machine's debug key, which no release can update.
+val ctKeystore: java.io.File? = System.getenv("CT_ANDROID_KEYSTORE")
+    ?.takeIf { it.isNotBlank() }
+    ?.let { java.io.File(it) }
+    ?.takeIf { it.isFile }
+
 // OpenSSL for Android, from scripts/build-openssl.sh
 val openssl: String = (findProperty("ctOpenssl") as String?) ?: rootProject.file("build/openssl-android").absolutePath
 
@@ -20,7 +29,7 @@ val openssl: String = (findProperty("ctOpenssl") as String?) ?: rootProject.file
 val webAssets = layout.buildDirectory.dir("generated/webassets")
 val copyWeb by tasks.registering(Sync::class) {
     from(rootProject.file("../../web")) {
-        include("friends.html", "css/**", "js/**", "fonts/**", "img/**")
+        include("friends.html", "hud.html", "looks.html", "css/**", "js/**", "fonts/**", "img/**", "pad/**")
     }
     into(webAssets.map { it.dir("web") })
 }
@@ -35,8 +44,11 @@ android {
         applicationId = "net.gamernova.controltogether"
         minSdk = 24
         targetSdk = 35
+        // Grows with every version (1.0.1 is 10001, 1.0.2 10002, 1.1.0 10100), as Android wants of an update
         versionCode = ctVersion[0] * 10000 + ctVersion[1] * 100 + ctVersion[2]
         versionName = ctVersion.joinToString(".")
+        // Whether this build can be updated by a release (signed with the project's key): Updater.kt
+        buildConfigField("boolean", "PROJECT_KEY", "false")
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
         }
@@ -54,11 +66,25 @@ android {
         }
     }
 
+    signingConfigs {
+        if (ctKeystore != null) {
+            create("project") {
+                storeFile = ctKeystore
+                storePassword = System.getenv("CT_ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("CT_ANDROID_KEY_ALIAS")
+                // A PKCS12 keystore (keytool's kind since Java 9) has one password for both
+                keyPassword = System.getenv("CT_ANDROID_KEY_PASSWORD")?.takeIf { it.isNotEmpty() }
+                    ?: System.getenv("CT_ANDROID_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Test builds for now: signed with the build machine's debug key (see mobile/README.md)
-            signingConfig = signingConfigs.getByName("debug")
+            // The project's key when CI has it, else the build machine's debug key (see mobile/README.md)
+            signingConfig = signingConfigs.getByName(if (ctKeystore != null) "project" else "debug")
+            buildConfigField("boolean", "PROJECT_KEY", (ctKeystore != null).toString())
         }
     }
 

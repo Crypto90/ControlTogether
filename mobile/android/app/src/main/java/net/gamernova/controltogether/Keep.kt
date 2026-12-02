@@ -58,6 +58,75 @@ class Keep(private val context: Context) {
         get() = prefs.getInt("rumble_level", 3)
         set(v) = prefs.edit().putInt("rumble_level", v.coerceIn(0, 5)).apply()
 
+    // ---- Controller skins (looks.html says what is chosen; the app keeps what a session needs)
+
+    /** One's look: a Native.LOOK_*, the free colours' names, the skin worn and its version. */
+    var lookKind: Int
+        get() = prefs.getInt("look_kind", Native.LOOK_NONE)
+        set(v) = prefs.edit().putInt("look_kind", v).apply()
+    var lookColour: String
+        get() = prefs.getString("look_colour", "") ?: ""
+        set(v) = prefs.edit().putString("look_colour", v).apply()
+    var lookColourDs4: String
+        get() = prefs.getString("look_colour_ds4", "") ?: ""
+        set(v) = prefs.edit().putString("look_colour_ds4", v).apply()
+    var lookColourXb: String
+        get() = prefs.getString("look_colour_xb", "") ?: ""
+        set(v) = prefs.edit().putString("look_colour_xb", v).apply()
+    var lookSkin: String
+        get() = prefs.getString("look_skin", "") ?: ""
+        set(v) = prefs.edit().putString("look_skin", v).apply()
+    var lookSkinVersion: Int
+        get() = prefs.getInt("look_skin_version", 0)
+        set(v) = prefs.edit().putInt("look_skin_version", v).apply()
+    /** The Controller shape: "" Automatic, "ds", "ds4" or "xb". */
+    var shape: String
+        get() = prefs.getString("look_shape", "") ?: ""
+        set(v) = prefs.edit().putString("look_shape", v).apply()
+    var supporterKey: String
+        get() = prefs.getString("supporter_key", "") ?: ""
+        set(v) = prefs.edit().putString("supporter_key", v).apply()
+    /** The looks server's proofs of what this installation bought, one per line. */
+    var proofs: String
+        get() = prefs.getString("proofs", "") ?: ""
+        set(v) = prefs.edit().putString("proofs", v).apply()
+
+    /** 32 random bytes in base64url, made once: who this installation is to the looks server. */
+    val ownerToken: String
+        get() = prefs.getString("owner_token", null) ?: run {
+            val b = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+            android.util.Base64.encodeToString(b, android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP)
+                .also { prefs.edit().putString("owner_token", it).apply() }
+        }
+
+    /** This installation's own key (its seed), made once; it signs the Hello for a bought skin. */
+    val installationSeed: ByteArray?
+        get() {
+            prefs.getString("installation_seed", null)?.let { return android.util.Base64.decode(it, android.util.Base64.NO_WRAP) }
+            val seed = Native.installationNew() ?: return null
+            prefs.edit().putString("installation_seed", android.util.Base64.encodeToString(seed, android.util.Base64.NO_WRAP)).apply()
+            return seed
+        }
+
+    private val skinsDir = File(context.filesDir, "skins")
+
+    fun skinFile(id: String, version: Int): File = File(skinsDir.apply { mkdirs() }, "${id.filter { it.isLetterOrDigit() || it == '-' }}-v$version.psrptskin")
+
+    /** One's look for a session, with the skin's file and proof where one is worn and owned. */
+    fun ownLook(): OwnLook {
+        val key = supporterKey.takeIf { it.isNotEmpty() && org.json.JSONObject(Native.supporterCheck(it)).optBoolean("valid") } ?: ""
+        if (lookKind == Native.LOOK_SKIN && lookSkin.isNotEmpty()) {
+            val file = skinFile(lookSkin, lookSkinVersion).takeIf { it.exists() }?.readBytes()
+            val seed = installationSeed
+            val proof = if (seed != null) Native.proofPick(proofs, seed, lookSkin) ?: "" else ""
+            if (file != null && Native.skinCheck(file))
+                return OwnLook(Native.LOOK_SKIN, skin = file, supporterKey = key, proof = proof, seed = seed)
+        }
+        if (lookKind == Native.LOOK_COLOUR || lookKind == Native.LOOK_COLOURS)
+            return OwnLook(lookKind, lookColour, lookColourDs4, lookColourXb, supporterKey = key)
+        return OwnLook(supporterKey = key)
+    }
+
     fun avatar(): ByteArray? = avatarFile.takeIf { it.exists() }?.readBytes()
 
     fun clearAvatar() {

@@ -56,6 +56,7 @@ row "Windows 10 / 11 (64-bit), without installing" "ControlTogether-$VERSION-win
 row "macOS 15 or newer (Apple silicon)" "ControlTogether-$VERSION-macos-arm64.dmg" "Open, drag the app to Applications" "$@"
 row "Linux x86_64" "ControlTogether-$VERSION-linux-x86_64.AppImage" "\`chmod +x\`, then run it" "$@"
 row "Linux arm64" "ControlTogether-$VERSION-linux-aarch64.AppImage" "\`chmod +x\`, then run it" "$@"
+row "Android 7 or newer: phones, tablets, Android TV, Fire TV (to join a session)" "ControlTogether-$VERSION-android.apk" "Open it on the device and allow the install ([how, also on a TV]($SERVER/$REPO/blob/v$VERSION/mobile/README.md#installing-them)); from then on it updates itself" "$@"
 if ls "$@" 2>/dev/null | grep -q '/PSRemotePlayTogether-'; then
 	echo
 	echo "The files named \`PSRemotePlayTogether-$VERSION-…\` are the same ones under the project's name before 0.9.0: apps from then find their update by it."

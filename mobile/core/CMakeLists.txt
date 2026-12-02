@@ -25,6 +25,15 @@ if(NOT CTMOBILE_VERSION)
 	set(CTMOBILE_VERSION "dev")
 endif()
 
+# The project's public keys, from the top CMakeLists.txt as the desktop app has them: supporter keys,
+# controller skins, ownership proofs (docs/supporters.md, docs/controller-skins.md)
+foreach(_key SUPPORTER SKIN PROOF)
+	file(STRINGS "${CTMOBILE_ROOT}/CMakeLists.txt" _ct_key_line REGEX "set\\(PSRPT_${_key}_PUBKEY \"[^\"]*\"")
+	string(REGEX MATCH "\"[^\"]*\"" _ct_key "${_ct_key_line}")
+	string(REPLACE "\"" "" _ct_key "${_ct_key}")
+	set(CTMOBILE_${_key}_PUBKEY "${_ct_key}")
+endforeach()
+
 # The co-play library, guest side only: no tests, no simulator, no web gateway, no relay
 set(COPLAY_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
 set(COPLAY_ENABLE_SIM OFF CACHE BOOL "" FORCE)
@@ -56,7 +65,9 @@ add_library(ctmobile STATIC include/ctmobile.h src/ctmobile.cpp)
 target_compile_features(ctmobile PUBLIC cxx_std_17)
 set_target_properties(ctmobile PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(ctmobile PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
-target_compile_definitions(ctmobile PRIVATE CTMOBILE_VERSION="${CTMOBILE_VERSION}")
+target_compile_definitions(ctmobile PRIVATE CTMOBILE_VERSION="${CTMOBILE_VERSION}"
+	CTMOBILE_SUPPORTER_PUBKEY="${CTMOBILE_SUPPORTER_PUBKEY}" CTMOBILE_SKIN_PUBKEY="${CTMOBILE_SKIN_PUBKEY}"
+	CTMOBILE_PROOF_PUBKEY="${CTMOBILE_PROOF_PUBKEY}")
 target_link_libraries(ctmobile PUBLIC coplay PRIVATE ${CTMOBILE_OPUS})
 
 if(CTMOBILE_TESTS)

@@ -1,0 +1,238 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+//
+// The display on the game picture in the phone, tablet and TV apps (hud.html, mobile/): the page's
+// (hud.js) and its Display options (options.js), fed by the app with what the session says. The
+// same players, controllers, skins, webcams, notes and arrange mode as on the page and in the
+// desktop app. What the app and the display say to each other:
+//
+//   display -> app  {type: 'ready'}
+//                   {type: 'want', inputs}      whether everybody's inputs are needed (ct_session_want_inputs)
+//                   {type: 'touch', on}         the display takes touches now (arranging, its options)
+//   app -> display  ctHud.state(json)           the session's state (mobile/core ct_callbacks.state)
+//                   ctHud.inputs(json)          everybody's inputs (ct_callbacks.inputs)
+//                   ctHud.blob(hash, base64, checked)  a player's picture, or a skin's file the app has
+//                                               checked (ct_skin_check): checked true
+//                   ctHud.talking([slots]), ctHud.cam(slot, jpegBase64 | ''), ctHud.chat({slot, name, text})
+//                   ctHud.chatOpen(bool), ctHud.away(bool)  the app's chat or menu is in front
+//                   ctHud.options(), ctHud.arrange(), ctHud.clear()
+
+import { Hud } from './hud.js';
+import { OverlayOptions } from './options.js';
+import { HUD_KEYS, HUD_PRESETS, PresetSettings } from './presets.js';
+import { readSkinBody } from './skinrender.js';
+import { turnTags } from './turns.js';
+import * as P from './proto.js';
+
+function post(message) {
+  if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.ct) {
+    window.webkit.messageHandlers.ct.postMessage(message);
+  } else if (window.CtNative) {
+    window.CtNative.post(JSON.stringify(message));
+  }
+}
+
+function bytes(base64) {
+  const text = atob(base64 || '');
+  const out = new Uint8Array(text.length);
+  for (let i = 0; i < text.length; i++) out[i] = text.charCodeAt(i);
+  return out;
+}
+
+const $ = (id) => document.getElementById(id);
+const settings = new PresetSettings('hud', HUD_KEYS, HUD_PRESETS);
+const hud = new Hud($('hud'), settings);
+const blobUrls = new Map(); // hash -> object URL of a player's picture
+const skins = new Map(); // hash -> the skin, read (null while it is read)
+const camUrls = new Map(); // slot -> object URL of the newest webcam picture
+let last = null; // the newest state
+let lastKey = '';
+let touching = false;
+
+function syncTouch() {
+  const on = hud.editing || options.isOpen;
+  if (on === touching) return;
+  touching = on;
+  post({ type: 'touch', on });
+}
+
+const options = new OverlayOptions($('options'), settings, {
+  onArrange: () => {
+    options.close();
+    hud.setEditing(true);
+  },
+  onClose: () => syncTouch(),
+});
+hud.skinOf = (player) => (player && player.skinKey ? skins.get(player.skinKey) || null : null);
+hud.onWantChange = () => post({ type: 'want', inputs: !!hud.wantPads });
+hud.onEditingChange = () => syncTouch();
+settings.onChange = () => hud.settingsChanged();
+settings.onPresetsChange = () => hud.settingsChanged();
+
+const MODES = { together: P.MIX_TOGETHER, turns: P.MIX_LAST_ACTIVE, host: P.MIX_HOST_ONLY, each: P.MIX_EACH_OWN };
+const POLICIES = { pickup: P.TURN_PICK_UP, host: P.TURN_HOST_PICKS, turns: P.TURN_TURNS };
+
+/** A player of the app's state as the display has them (as the page's playersNow() makes them). */
+function playerOf(p, s) {
+  const mode = MODES[s.mode] ?? P.MIX_TOGETHER;
+  const look = p.look || { kind: 0 };
+  let lookPart = { look: '', lookColour: '', lookColourDs4: '', lookColourXb: '', skinKey: '' };
+  if (look.kind === P.LOOK_COLOUR || look.kind === P.LOOK_COLOURS) {
+    lookPart = { look: 'colour', lookColour: look.colour || '', lookColourDs4: look.colourDs4 || '', lookColourXb: look.colourXb || '', skinKey: '' };
+  } else if (look.kind === P.LOOK_SKIN && look.skin && skins.get(look.skin)) {
+    lookPart = { look: 'skin', lookColour: '', lookColourDs4: '', lookColourXb: '', skinKey: look.skin };
+  }
+  return {
+    slot: p.slot,
+    name: p.name,
+    you: p.slot === s.you,
+    web: !!p.web,
+    host: !!p.host,
+    canControl: !!p.canControl && (p.host || mode !== P.MIX_HOST_ONLY) && (p.host || mode !== P.MIX_EACH_OWN || p.player > 0),
+    player: p.player || 0,
+    watching: !p.host && (!p.canControl || mode === P.MIX_HOST_ONLY),
+    supporter: !!p.supporter,
+    inControl: !!p.inControl,
+    voice: (p.media & P.MEDIA_VOICE) !== 0,
+    muted: (p.media & P.MEDIA_MUTED) !== 0,
+    silenced: (p.media & P.MEDIA_SILENCED) !== 0,
+    camera: (p.media & P.MEDIA_CAMERA) !== 0,
+    battery: p.battery,
+    controller: p.controller,
+    avatarUrl: p.avatar ? blobUrls.get(p.avatar) || '' : '',
+    ...lookPart,
+  };
+}
+
+/** Taking turns' tags, from the app's state as the page's turns.js reads its own. */
+function turnsOf(s) {
+  const c = s.control;
+  if (!c) return null;
+  const state = {
+    mixMode: MODES[s.mode] ?? P.MIX_TOGETHER,
+    receivedMs: s.receivedMs,
+    control: {
+      has: true,
+      policy: POLICIES[c.policy] ?? P.TURN_PICK_UP,
+      holder: c.holder < 0 ? P.NO_SLOT : c.holder,
+      next: c.next < 0 ? P.NO_SLOT : c.next,
+      turnMs: c.turnMs,
+      leftMs: c.leftMs,
+      paused: !!c.paused,
+    },
+  };
+  return turnTags(state, performance.now());
+}
+
+function show() {
+  if (!last) return;
+  const s = last;
+  const players = (s.players || []).map((p) => playerOf(p, s));
+  const mode = MODES[s.mode] ?? P.MIX_TOGETHER;
+  const exclusive = mode === P.MIX_LAST_ACTIVE || mode === P.MIX_HOST_ONLY;
+  const consoleShape = s.source === P.SOURCE_CONSOLE ? (s.ps5 ? 'ds' : 'ds4') : '';
+  const key = JSON.stringify([players, exclusive, consoleShape]);
+  if (key !== lastKey) {
+    lastKey = key;
+    hud.setPlayers(players, exclusive, consoleShape);
+  }
+  hud.setTurns(turnsOf(s));
+}
+
+// The turn's clock runs between states
+setInterval(() => {
+  if (last && last.control) hud.setTurns(turnsOf(last));
+}, 250);
+
+window.ctHud = {
+  state(json) {
+    try {
+      last = typeof json === 'string' ? JSON.parse(json) : json;
+    } catch (e) {
+      return;
+    }
+    last.receivedMs = performance.now();
+    show();
+  },
+  inputs(json) {
+    let inputs;
+    try {
+      inputs = typeof json === 'string' ? JSON.parse(json) : json;
+    } catch (e) {
+      return;
+    }
+    const states = { combined: inputs.combined };
+    for (const p of inputs.players || []) states[String(p.slot)] = p;
+    hud.setPadStates(states);
+  },
+  blob(hash, base64, checked) {
+    if (!hash || !base64) return;
+    const data = bytes(base64);
+    if (checked) {
+      // A skin's file, checked by the app (signature and form): drawn once it is read
+      if (skins.has(hash)) return;
+      skins.set(hash, null);
+      readSkinBody(data).then((read) => {
+        if (!read.skin) {
+          skins.delete(hash);
+          return;
+        }
+        skins.set(hash, read.skin);
+        lastKey = '';
+        show();
+      });
+      return;
+    }
+    if (!blobUrls.has(hash)) blobUrls.set(hash, URL.createObjectURL(new Blob([data])));
+    lastKey = '';
+    show();
+  },
+  talking(slots) {
+    hud.setTalking(new Set(slots || []));
+  },
+  cam(slot, base64) {
+    const old = camUrls.get(slot);
+    if (!base64) {
+      camUrls.delete(slot);
+      hud.setCamFrame(slot, '');
+    } else {
+      const url = URL.createObjectURL(new Blob([bytes(base64)], { type: 'image/jpeg' }));
+      camUrls.set(slot, url);
+      hud.setCamFrame(slot, url);
+    }
+    // The picture before is shown no more once the new one is drawn
+    if (old) setTimeout(() => URL.revokeObjectURL(old), 1000);
+  },
+  chat(message) {
+    const m = typeof message === 'string' ? JSON.parse(message) : message;
+    hud.chatMessage({ slot: m.slot, name: m.name || '', text: m.text || '', embed: m.embed || null });
+  },
+  chatOpen(open) {
+    hud.chatOpen = !!open;
+  },
+  away(on) {
+    hud.root.classList.toggle('away', !!on);
+  },
+  options() {
+    if (hud.editing) hud.setEditing(false);
+    options.show();
+    syncTouch();
+  },
+  arrange() {
+    options.close();
+    hud.setEditing(true);
+  },
+  clear() {
+    last = null;
+    lastKey = '';
+    for (const url of blobUrls.values()) URL.revokeObjectURL(url);
+    for (const url of camUrls.values()) URL.revokeObjectURL(url);
+    blobUrls.clear();
+    camUrls.clear();
+    skins.clear();
+    options.close();
+    hud.clear();
+  },
+};
+
+post({ type: 'ready' });
+post({ type: 'want', inputs: !!hud.wantPads });

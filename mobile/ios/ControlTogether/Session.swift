@@ -177,6 +177,28 @@ struct PadState: Equatable {
     }
 }
 
+/// How our controller looks to everybody, and what proves it ours: set before the session connects.
+struct OwnLook {
+    var kind = Int32(CT_LOOK_NONE)
+    var colour = ""
+    var colourDs4 = ""
+    var colourXb = ""
+    /// A skin's signed file, for CT_LOOK_SKIN.
+    var skin: Data?
+    var supporterKey = ""
+    /// The looks server's proof that this installation bought the skin, and this installation's key.
+    var proof = ""
+    var seed: Data?
+}
+
+/// What the display on the game picture (HudWeb) gets from the session, on the session's threads.
+protocol DisplayFeed: AnyObject {
+    func state(_ json: String)
+    func inputs(_ json: String)
+    func blob(_ hash: String, _ data: Data, skin: Bool)
+    func cam(_ slot: Int, _ jpeg: Data)
+}
+
 final class Session: ObservableObject {
     @Published private(set) var phase: Phase = .connecting
     @Published private(set) var room: RoomState?
@@ -216,11 +238,42 @@ final class Session: ObservableObject {
     /// Network & invites: the meeting point, and the STUN server ("" the default, "off", or one's own).
     private let meet: Bool
     private let stun: String
+    /// Our controller's look, supporter key and proof.
+    private let look: OwnLook
+    /// The display on the game picture, while there is one.
+    weak var display: DisplayFeed?
+    private var wantInputsOn = false
+    /// The skins' files that arrived and the newest state, for a display that comes later (with lock).
+    private var skinFiles: [String: Data] = [:]
+    private var lastStateJson = ""
+
+    /// Hands the display what came before it: the state, the pictures and skins.
+    func attach(_ feed: DisplayFeed?) {
+        display = feed
+        guard let feed else { return }
+        lock.lock()
+        let skins = skinFiles
+        let state = lastStateJson
+        lock.unlock()
+        for (hash, data) in blobs { feed.blob(hash, data, skin: false) }
+        for (hash, data) in skins { feed.blob(hash, data, skin: true) }
+        if !state.isEmpty { feed.state(state) }
+    }
+
+    /// Everybody's inputs, while the display draws controllers.
+    func wantInputs(_ on: Bool) {
+        lock.lock()
+        wantInputsOn = on
+        let h = closed ? nil : handle
+        lock.unlock()
+        if let h { ct_session_want_inputs(h, on ? 1 : 0) }
+    }
 
     init(invite: String, name: String, playerId: UInt64, controller: Int32, avatar: Data? = nil, picture: Int32 = 0,
-         meet: Bool = true, stun: String = "") {
+         meet: Bool = true, stun: String = "", look: OwnLook = OwnLook()) {
         self.meet = meet
         self.stun = stun
+        self.look = look
         self.avatarData = avatar
         self.pictureChoice = picture
         self.invite = invite
@@ -279,8 +332,19 @@ final class Session: ObservableObject {
             }
             cb.waiting = { user in Session.of(user).publish { $0.phase = .waiting } }
             cb.state = { user, json in
-                guard let json, let state = RoomState.parse(String(cString: json)) else { return }
-                Session.of(user).publish { $0.room = state }
+                guard let json else { return }
+                let text = String(cString: json)
+                let s = Session.of(user)
+                s.lock.lock()
+                s.lastStateJson = text
+                s.lock.unlock()
+                s.display?.state(text)
+                guard let state = RoomState.parse(text) else { return }
+                s.publish { $0.room = state }
+            }
+            cb.inputs = { user, json in
+                guard let json else { return }
+                Session.of(user).display?.inputs(String(cString: json))
             }
             cb.video_config = { user, codec, _, _, data, size in
                 guard let data else { return }
@@ -306,11 +370,24 @@ final class Session: ObservableObject {
                 guard let hash, let data else { return }
                 let key = String(cString: hash)
                 let bytes = Data(bytes: data, count: size)
-                Session.of(user).publish { $0.blobs[key] = bytes }
+                let s = Session.of(user)
+                // A player's controller skin: drawn only when it is the project's (checked here)
+                if bytes.count > 4, bytes.prefix(4) == Data("PSKN".utf8) {
+                    if ct_skin_check(data, size) != 0 {
+                        s.lock.lock()
+                        s.skinFiles[key] = bytes
+                        s.lock.unlock()
+                        s.display?.blob(key, bytes, skin: true)
+                    }
+                    return
+                }
+                s.display?.blob(key, bytes, skin: false)
+                s.publish { $0.blobs[key] = bytes }
             }
             cb.cam = { user, slot, jpeg, size in
                 guard let jpeg else { return }
                 let data = Data(bytes: jpeg, count: size)
+                Session.of(user).display?.cam(Int(slot), data)
                 Session.of(user).publish { $0.cams[Int(slot)] = data }
             }
             cb.music = { user, json in
@@ -352,6 +429,21 @@ final class Session: ObservableObject {
                 a.withUnsafeBytes { ct_session_set_avatar(h, $0.bindMemory(to: UInt8.self).baseAddress, a.count) }
             }
             _ = ct_session_set_network(h, meet ? 1 : 0, stun)
+            if look.kind != Int32(CT_LOOK_NONE) {
+                let skin = look.skin ?? Data()
+                _ = skin.withUnsafeBytes { raw in
+                    ct_session_set_look(h, look.kind, look.colour, look.colourDs4, look.colourXb,
+                                        skin.isEmpty ? nil : raw.bindMemory(to: UInt8.self).baseAddress, skin.count)
+                }
+            }
+            if !look.supporterKey.isEmpty { ct_session_set_supporter(h, look.supporterKey) }
+            if !look.proof.isEmpty, let seed = look.seed, seed.count == 32 {
+                seed.withUnsafeBytes { ct_session_set_ownership(h, look.proof, $0.bindMemory(to: UInt8.self).baseAddress) }
+            }
+            lock.lock()
+            let wantNow = wantInputsOn
+            lock.unlock()
+            if wantNow { ct_session_want_inputs(h, 1) }
 
             let ok = ct_session_connect(h, &error, error.count) != 0
             lock.lock()

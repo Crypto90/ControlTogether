@@ -18,6 +18,23 @@ object Native {
     external fun setNetwork(handle: Long, meet: Boolean, stun: String): Boolean
     /** Whether a STUN server as typed is one setNetwork() takes. */
     external fun checkStun(stun: String): Boolean
+    /** How our controller looks to everybody, before connect(): a LOOK_*, free colours' names, a skin's file. */
+    external fun setLook(handle: Long, kind: Int, colour: String, colourDs4: String, colourXb: String, skin: ByteArray?): Boolean
+    /** Our supporter key, before connect(). */
+    external fun setSupporter(handle: Long, key: String)
+    /** With a bought skin, before connect(): its proof and this installation's key. */
+    external fun setOwnership(handle: Long, proof: String, seed: ByteArray)
+    /** Everybody's inputs (onInputs), for the display on the game picture. */
+    external fun wantInputs(handle: Long, on: Boolean)
+    /** Whether a skin's file is the project's. */
+    external fun skinCheck(data: ByteArray): Boolean
+    /** A supporter key as typed: {"valid","until","why"}. */
+    external fun supporterCheck(key: String): String
+    /** A new installation key (its seed), and its public half as the looks server names it. */
+    external fun installationNew(): ByteArray?
+    external fun installationPublic(seed: ByteArray): String?
+    /** Of the proofs (one per line), the one for this installation and skin, valid now. */
+    external fun proofPick(proofs: String, seed: ByteArray, skin: String): String?
     /** Our picture for the others (an image file, at most 48 KB), before connect(). */
     external fun setAvatar(handle: Long, data: ByteArray)
     external fun connect(handle: Long): String?
@@ -70,6 +87,11 @@ object Native {
     const val TOUCHPAD = 1 shl 14
     const val PS = 1 shl 15
 
+    const val LOOK_NONE = 0
+    const val LOOK_COLOUR = 1
+    const val LOOK_SKIN = 2
+    const val LOOK_COLOURS = 3
+
     const val CONTROLLER_NONE = 0
     const val CONTROLLER_DUALSENSE = 1
     const val CONTROLLER_XBOX = 2
@@ -99,6 +121,8 @@ interface SessionListener {
     fun onCam(slot: Int, jpeg: ByteArray)
     /** The room's music (JSON). */
     fun onMusic(json: ByteArray)
+    /** Everybody's inputs (JSON), while asked for. */
+    fun onInputs(json: ByteArray)
     /** One POST to the meeting point: "status\nbody" as bytes, or null when no answer came. */
     fun httpPost(url: String, body: String, timeoutMs: Int): ByteArray?
 }

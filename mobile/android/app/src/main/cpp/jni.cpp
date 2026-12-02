@@ -231,7 +231,7 @@ class Video
 struct Session
 {
 	jobject listener = nullptr; // global
-	jmethodID on_waiting, on_state, on_chat, on_audio, on_rumble, on_ended, http_post, on_blob, on_marks, on_cam, on_music;
+	jmethodID on_waiting, on_state, on_chat, on_audio, on_rumble, on_ended, http_post, on_blob, on_marks, on_cam, on_music, on_inputs;
 	jshortArray pcm = nullptr; // global, reused
 	ct_session *session = nullptr;
 	Video video;
@@ -295,6 +295,7 @@ void OnWaiting(void *user)
 void OnState(void *user, const char *json) { CallBytes(Session::Of(user), Session::Of(user)->on_state, json); }
 void OnMarks(void *user, const char *json) { CallBytes(Session::Of(user), Session::Of(user)->on_marks, json); }
 void OnMusic(void *user, const char *json) { CallBytes(Session::Of(user), Session::Of(user)->on_music, json); }
+void OnInputs(void *user, const char *json) { CallBytes(Session::Of(user), Session::Of(user)->on_inputs, json); }
 
 void OnCam(void *user, int slot, const uint8_t *jpeg, size_t size)
 {
@@ -419,6 +420,7 @@ JNIEXPORT jlong JNICALL FN(create)(JNIEnv *env, jobject, jstring invite, jstring
 	s->on_marks = env->GetMethodID(c, "onMarks", "([B)V");
 	s->on_cam = env->GetMethodID(c, "onCam", "(I[B)V");
 	s->on_music = env->GetMethodID(c, "onMusic", "([B)V");
+	s->on_inputs = env->GetMethodID(c, "onInputs", "([B)V");
 	s->pcm = static_cast<jshortArray>(env->NewGlobalRef(env->NewShortArray(5760 * 2)));
 
 	ct_callbacks cb{};
@@ -436,6 +438,7 @@ JNIEXPORT jlong JNICALL FN(create)(JNIEnv *env, jobject, jstring invite, jstring
 	cb.marks = OnMarks;
 	cb.cam = OnCam;
 	cb.music = OnMusic;
+	cb.inputs = OnInputs;
 	char why[256] = "";
 	s->session = ct_session_new(Str(env, invite).c_str(), Str(env, name).c_str(), static_cast<uint64_t>(player_id),
 		controller, &cb, why, sizeof(why));
@@ -459,6 +462,91 @@ JNIEXPORT jboolean JNICALL FN(checkStun)(JNIEnv *env, jobject, jstring stun)
 JNIEXPORT jboolean JNICALL FN(setNetwork)(JNIEnv *env, jobject, jlong h, jboolean meet, jstring stun)
 {
 	return ct_session_set_network(From(h)->session, meet ? 1 : 0, Str(env, stun).c_str()) ? JNI_TRUE : JNI_FALSE;
+}
+
+std::vector<uint8_t> Vec(JNIEnv *env, jbyteArray data)
+{
+	if(!data)
+		return {};
+	const jsize n = env->GetArrayLength(data);
+	std::vector<uint8_t> b(static_cast<size_t>(n));
+	env->GetByteArrayRegion(data, 0, n, reinterpret_cast<jbyte *>(b.data()));
+	return b;
+}
+
+JNIEXPORT jboolean JNICALL FN(setLook)(JNIEnv *env, jobject, jlong h, jint kind, jstring colour, jstring ds4, jstring xb, jbyteArray skin)
+{
+	const std::vector<uint8_t> file = Vec(env, skin);
+	return ct_session_set_look(From(h)->session, kind, Str(env, colour).c_str(), Str(env, ds4).c_str(), Str(env, xb).c_str(),
+		file.empty() ? nullptr : file.data(), file.size()) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL FN(setSupporter)(JNIEnv *env, jobject, jlong h, jstring key)
+{
+	ct_session_set_supporter(From(h)->session, Str(env, key).c_str());
+}
+
+JNIEXPORT void JNICALL FN(setOwnership)(JNIEnv *env, jobject, jlong h, jstring proof, jbyteArray seed)
+{
+	const std::vector<uint8_t> k = Vec(env, seed);
+	if(k.size() == 32)
+		ct_session_set_ownership(From(h)->session, Str(env, proof).c_str(), k.data());
+}
+
+JNIEXPORT void JNICALL FN(wantInputs)(JNIEnv *, jobject, jlong h, jboolean on)
+{
+	ct_session_want_inputs(From(h)->session, on ? 1 : 0);
+}
+
+JNIEXPORT jboolean JNICALL FN(skinCheck)(JNIEnv *env, jobject, jbyteArray data)
+{
+	const std::vector<uint8_t> b = Vec(env, data);
+	return ct_skin_check(b.data(), b.size()) ? JNI_TRUE : JNI_FALSE;
+}
+
+/** {"valid","until","why"} */
+JNIEXPORT jstring JNICALL FN(supporterCheck)(JNIEnv *env, jobject, jstring key)
+{
+	int64_t until = 0;
+	char why[160] = "";
+	const int ok = ct_supporter_check(Str(env, key).c_str(), &until, why, sizeof(why));
+	std::string w;
+	for(const char *p = why; *p; p++)
+		if(*p != '"' && *p != '\\')
+			w += *p;
+	const std::string out = std::string("{\"valid\":") + (ok ? "true" : "false") + ",\"until\":" + std::to_string(until)
+		+ ",\"why\":\"" + w + "\"}";
+	return env->NewStringUTF(out.c_str());
+}
+
+/** A new installation key: its 32-byte seed. */
+JNIEXPORT jbyteArray JNICALL FN(installationNew)(JNIEnv *env, jobject)
+{
+	uint8_t seed[32];
+	char pub[64];
+	if(!ct_installation_new(seed, pub, sizeof(pub)))
+		return nullptr;
+	jbyteArray a = env->NewByteArray(32);
+	env->SetByteArrayRegion(a, 0, 32, reinterpret_cast<const jbyte *>(seed));
+	return a;
+}
+
+JNIEXPORT jstring JNICALL FN(installationPublic)(JNIEnv *env, jobject, jbyteArray seed)
+{
+	const std::vector<uint8_t> k = Vec(env, seed);
+	char pub[64] = "";
+	if(k.size() != 32 || !ct_installation_public(k.data(), pub, sizeof(pub)))
+		return nullptr;
+	return env->NewStringUTF(pub);
+}
+
+JNIEXPORT jstring JNICALL FN(proofPick)(JNIEnv *env, jobject, jstring proofs, jbyteArray seed, jstring skin)
+{
+	const std::vector<uint8_t> k = Vec(env, seed);
+	char out[512] = "";
+	if(k.size() != 32 || !ct_proof_pick(Str(env, proofs).c_str(), k.data(), Str(env, skin).c_str(), out, sizeof(out)))
+		return nullptr;
+	return env->NewStringUTF(out);
 }
 
 JNIEXPORT void JNICALL FN(setAvatar)(JNIEnv *env, jobject, jlong h, jbyteArray data)

@@ -39,12 +39,84 @@ final class AppModel: ObservableObject {
     @Published var recent: [Recent] = []
     /// Friends: the page's panel in a web view that lives as long as the app (FriendsWeb).
     let friends = FriendsWeb()
-    @Published var friendsOpen = false
+    @Published var friendsOpen = false {
+        didSet { syncAway() }
+    }
     /// Settings (over the start or the session), kept in UserDefaults.
     @Published var settingsOpen = false {
-        didSet { if !settingsOpen { sendPad() } }
+        didSet {
+            if !settingsOpen { sendPad() }
+            syncAway()
+        }
     }
     let settings = AppSettings()
+    /// Controller skins (web/looks.html), over the start, the settings or the session.
+    @Published var looks: LooksWeb?
+    /// The display on the game picture (web/hud.html), while in a session.
+    @Published var hud: HudWeb?
+    /// The session's menu or chat is in front of the game.
+    var front = false {
+        didSet { syncAway() }
+    }
+    private var hudWatch: [AnyCancellable] = []
+
+    func openLooks() {
+        if looks == nil {
+            let l = LooksWeb(settings: settings)
+            l.onClose = { [weak self] in self?.closeLooks() }
+            looks = l
+        }
+        syncAway()
+    }
+
+    func closeLooks() {
+        looks?.close()
+        looks = nil
+        sendPad()
+        syncAway()
+    }
+
+    private func startHud(_ s: Session) {
+        stopHud()
+        let h = HudWeb()
+        h.onWant = { [weak s] on in s?.wantInputs(on) }
+        h.start()
+        hud = h
+        s.attach(h)
+        var seen = 0
+        hudWatch = [
+            s.$speaking.sink { [weak h] in h?.talking($0) },
+            s.$chat.sink { [weak h] list in
+                for line in list where line.seq > seen && !line.own && !line.history { h?.chat(slot: line.slot, name: line.name, text: line.text) }
+                seen = max(seen, list.last?.seq ?? 0)
+            },
+        ]
+        syncAway()
+    }
+
+    private func stopHud() {
+        hudWatch.removeAll()
+        session?.attach(nil)
+        hud?.close()
+        hud = nil
+    }
+
+    /// The display steps back while something of the app's is in front of the game.
+    func syncAway() {
+        hud?.away(front || settingsOpen || friendsOpen || looks != nil)
+    }
+
+    /// The Controller shape chosen in Controller skins, while a controller is held; else the one held.
+    private func shownKind() -> Int32 {
+        let held = pads.kind
+        if held == Int32(CT_CONTROLLER_NONE) { return held }
+        switch settings.shape {
+        case "ds": return Int32(CT_CONTROLLER_DUALSENSE)
+        case "ds4": return Int32(CT_CONTROLLER_DUALSHOCK4)
+        case "xb": return Int32(CT_CONTROLLER_XBOX)
+        default: return held
+        }
+    }
     @Published var friendsNews = 0
     @Published var notice: String?
     private var friendLink = ""
@@ -70,7 +142,11 @@ final class AppModel: ObservableObject {
         picture = UserDefaults.standard.integer(forKey: "picture")
         avatar = try? Data(contentsOf: Self.avatarURL)
         recent = Recent.load()
-        pads.onChange = { [weak self] _ in self?.sendPad() }
+        pads.onChange = { [weak self] state in
+            guard let self else { return }
+            self.sendPad()
+            self.looks?.pad(state, kind: self.pads.kind)
+        }
         friends.onJoin = { [weak self] invite in
             guard let self else { return }
             self.friendsOpen = false
@@ -95,6 +171,7 @@ final class AppModel: ObservableObject {
             self?.friends.start()
             if CommandLine.arguments.contains("--friends") { self?.openFriends() }
             if CommandLine.arguments.contains("--settings") { self?.settingsOpen = true } // the tests' way in
+            if CommandLine.arguments.contains("--looks") { self?.openLooks() }
         }
     }
 
@@ -133,10 +210,11 @@ final class AppModel: ObservableObject {
         link = ""
         touch = PadState()
         sentKind = -1
-        let s = Session(invite: invite, name: name.isEmpty ? "Player" : name, playerId: playerId, controller: pads.kind,
-                        avatar: avatar, picture: Int32(picture), meet: settings.meet, stun: settings.stun)
+        let s = Session(invite: invite, name: name.isEmpty ? "Player" : name, playerId: playerId, controller: shownKind(),
+                        avatar: avatar, picture: Int32(picture), meet: settings.meet, stun: settings.stun, look: settings.ownLook())
         session = s
         applyVolumes()
+        startHud(s)
         s.onRumble = { [weak self] l, r in self?.rumble(l, r) }
         s.begin()
         friends.setPlaying("")
@@ -149,6 +227,7 @@ final class AppModel: ObservableObject {
 
     func leave() {
         webcam?.stop()
+        stopHud()
         session?.close()
         session = nil
         friends.setPlaying(nil)
@@ -213,10 +292,11 @@ final class AppModel: ObservableObject {
     }
 
     private func sendPad() {
-        guard let s = session, !settingsOpen else { return }
-        if pads.kind != sentKind {
-            sentKind = pads.kind
-            s.setController(pads.kind)
+        guard let s = session, !settingsOpen, looks == nil else { return }
+        let kind = shownKind()
+        if kind != sentKind {
+            sentKind = kind
+            s.setController(kind)
         }
         s.setPad(pads.state.merged(touch))
     }
@@ -232,8 +312,16 @@ struct RootView: View {
             } else {
                 HomeView()
             }
+            if let hud = model.hud {
+                HudLayer(web: hud)
+            }
             if model.settingsOpen {
                 SettingsView()
+            }
+            if let looks = model.looks {
+                LooksView(web: looks)
+                    .ignoresSafeArea(edges: .bottom)
+                    .background(Ct.ground.ignoresSafeArea())
             }
             if model.friendsOpen {
                 GeometryReader { geo in
@@ -277,5 +365,15 @@ struct Recent: Codable, Identifiable, Equatable {
             + load().filter { $0.invite != invite && $0.host != host }).prefix(8))
         UserDefaults.standard.set(try? JSONEncoder().encode(list), forKey: "recent")
         return list
+    }
+}
+
+/// The display over the game picture: touches go through it, unless it is being arranged.
+struct HudLayer: View {
+    @ObservedObject var web: HudWeb
+    var body: some View {
+        HudView(web: web)
+            .ignoresSafeArea()
+            .allowsHitTesting(web.touching)
     }
 }

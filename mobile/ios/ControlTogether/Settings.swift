@@ -26,6 +26,86 @@ final class AppSettings {
 
     static let rumbleNames = ["Off", "Very weak", "Weak", "Normal", "Strong", "Very strong"]
 
+    // ---- Controller skins (looks.html says what is chosen; the app keeps what a session needs)
+
+    var lookKind: Int { get { d.integer(forKey: "look_kind") } set { d.set(newValue, forKey: "look_kind") } }
+    var lookColour: String { get { d.string(forKey: "look_colour") ?? "" } set { d.set(newValue, forKey: "look_colour") } }
+    var lookColourDs4: String { get { d.string(forKey: "look_colour_ds4") ?? "" } set { d.set(newValue, forKey: "look_colour_ds4") } }
+    var lookColourXb: String { get { d.string(forKey: "look_colour_xb") ?? "" } set { d.set(newValue, forKey: "look_colour_xb") } }
+    var lookSkin: String { get { d.string(forKey: "look_skin") ?? "" } set { d.set(newValue, forKey: "look_skin") } }
+    var lookSkinVersion: Int { get { d.integer(forKey: "look_skin_version") } set { d.set(newValue, forKey: "look_skin_version") } }
+    /// The Controller shape: "" Automatic, "ds", "ds4" or "xb".
+    var shape: String { get { d.string(forKey: "look_shape") ?? "" } set { d.set(newValue, forKey: "look_shape") } }
+    var supporterKey: String { get { d.string(forKey: "supporter_key") ?? "" } set { d.set(newValue, forKey: "supporter_key") } }
+    /// The looks server's proofs of what this installation bought, one per line.
+    var proofs: String { get { d.string(forKey: "proofs") ?? "" } set { d.set(newValue, forKey: "proofs") } }
+
+    /// 32 random bytes in base64url, made once: who this installation is to the looks server.
+    var ownerToken: String {
+        if let t = d.string(forKey: "owner_token") { return t }
+        var b = [UInt8](repeating: 0, count: 32)
+        _ = SecRandomCopyBytes(kSecRandomDefault, b.count, &b)
+        let t = Data(b).base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        d.set(t, forKey: "owner_token")
+        return t
+    }
+
+    /// This installation's own key (its seed), made once; it signs the Hello for a bought skin.
+    var installationSeed: Data? {
+        if let s = d.data(forKey: "installation_seed"), s.count == 32 { return s }
+        var seed = [UInt8](repeating: 0, count: 32)
+        var pub = [CChar](repeating: 0, count: 64)
+        guard ct_installation_new(&seed, &pub, pub.count) != 0 else { return nil }
+        d.set(Data(seed), forKey: "installation_seed")
+        return Data(seed)
+    }
+
+    var installationPublic: String {
+        guard let seed = installationSeed else { return "" }
+        var pub = [CChar](repeating: 0, count: 64)
+        let ok = seed.withUnsafeBytes { ct_installation_public($0.bindMemory(to: UInt8.self).baseAddress, &pub, pub.count) }
+        return ok != 0 ? String(cString: pub) : ""
+    }
+
+    func skinFile(_ id: String, version: Int) -> URL {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("skins")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("\(id)-v\(version).psrptskin")
+    }
+
+    static func skinOK(_ data: Data) -> Bool {
+        data.withUnsafeBytes { ct_skin_check($0.bindMemory(to: UInt8.self).baseAddress, data.count) != 0 }
+    }
+
+    /// A supporter key as typed: {valid, until, why}.
+    static func checkSupporter(_ key: String) -> [String: Any] {
+        var until: Int64 = 0
+        var why = [CChar](repeating: 0, count: 160)
+        let ok = ct_supporter_check(key, &until, &why, why.count) != 0
+        return ["valid": ok, "until": until, "why": String(cString: why)]
+    }
+
+    /// One's look for a session, with the skin's file and proof where one is worn and owned.
+    func ownLook() -> OwnLook {
+        let key = !supporterKey.isEmpty && (Self.checkSupporter(supporterKey)["valid"] as? Bool ?? false) ? supporterKey : ""
+        if lookKind == Int(CT_LOOK_SKIN), !lookSkin.isEmpty,
+           let file = try? Data(contentsOf: skinFile(lookSkin, version: lookSkinVersion)), Self.skinOK(file) {
+            var proof = ""
+            let seed = installationSeed
+            if let seed {
+                var out = [CChar](repeating: 0, count: 512)
+                let ok = seed.withUnsafeBytes { ct_proof_pick(proofs, $0.bindMemory(to: UInt8.self).baseAddress, lookSkin, &out, out.count) }
+                if ok != 0 { proof = String(cString: out) }
+            }
+            return OwnLook(kind: Int32(CT_LOOK_SKIN), skin: file, supporterKey: key, proof: proof, seed: seed)
+        }
+        if lookKind == Int(CT_LOOK_COLOUR) || lookKind == Int(CT_LOOK_COLOURS) {
+            return OwnLook(kind: Int32(lookKind), colour: lookColour, colourDs4: lookColourDs4, colourXb: lookColourXb, supporterKey: key)
+        }
+        return OwnLook(supporterKey: key)
+    }
+
     /// A rumble value (0...255) at one of the levels: as the desktop app scales it.
     static func rumble(_ level: Int, _ value: Int) -> Int {
         let v: Int
@@ -122,6 +202,12 @@ struct SettingsView: View {
                                 .buttonStyle(SmallButton(primary: false)).disabled(rumble >= 5)
                             Button("Try") { model.tryRumble() }.buttonStyle(SmallButton(primary: false)).disabled(rumble == 0)
                         }
+                    }
+                }
+
+                group("Controller skins") {
+                    option("Your controller's look", "How your controller looks to everybody in your sessions: a free colour, or one of the project's skins. Your supporter key and codes from Ko-fi are there too.") {
+                        Button("Choose your look") { model.openLooks() }.buttonStyle(SmallButton(primary: true))
                     }
                 }
 

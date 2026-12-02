@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+package net.gamernova.controltogether
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Color
+import android.os.Handler
+import android.os.Looper
+import android.util.Base64
+import android.view.MotionEvent
+import android.webkit.JavascriptInterface
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.webkit.WebViewAssetLoader
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * The display on the game picture: the page's own (web/hud.html: who plays, everybody's
+ * controller in their skin or colour, what the console gets, webcams, notes, arrange mode) on a
+ * clear web view laid over the picture. Touches go through it to the game and the touch controls,
+ * except while it is arranged or its options are open.
+ */
+@SuppressLint("SetJavaScriptEnabled", "ViewConstructor")
+class HudWeb(context: Context, private val onWant: (Boolean) -> Unit, private val onTouch: (Boolean) -> Unit) : DisplayFeed {
+    private val main = Handler(Looper.getMainLooper())
+    private val loader = WebViewAssetLoader.Builder()
+        .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
+        .build()
+    private var ready = false
+    private val waiting = ArrayList<String>()
+    /** The display takes touches (arranging, its options); otherwise they go to what is under it. */
+    @Volatile var touching = false
+        private set
+
+    val view: WebView = object : WebView(context) {
+        override fun dispatchTouchEvent(event: MotionEvent): Boolean = if (touching) super.dispatchTouchEvent(event) else false
+    }.apply {
+        settings.javaScriptEnabled = true
+        settings.domStorageEnabled = true
+        settings.allowFileAccess = false
+        settings.allowContentAccess = false
+        setBackgroundColor(Color.TRANSPARENT)
+        isFocusable = false
+        webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                loader.shouldInterceptRequest(request.url)
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
+        }
+        webChromeClient = object : android.webkit.WebChromeClient() {
+            override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean {
+                android.util.Log.i("ControlTogether", "display: ${m.message()} (${m.sourceId()}:${m.lineNumber()})")
+                return true
+            }
+        }
+        addJavascriptInterface(Bridge(), "CtNative")
+        loadUrl("https://appassets.androidplatform.net/assets/web/hud.html")
+    }
+
+    private fun js(code: String) {
+        main.post { if (ready) view.evaluateJavascript(code, null) else waiting.add(code) }
+    }
+
+    private fun b64(data: ByteArray) = Base64.encodeToString(data, Base64.NO_WRAP)
+
+    // ---- from the session (its threads)
+
+    override fun state(json: String) = js("ctHud.state(${JSONObject.quote(json)})")
+    override fun inputs(json: String) {
+        // Several dozen a second: only once the page is up, never queued
+        main.post { if (ready) view.evaluateJavascript("ctHud.inputs($json)", null) }
+    }
+    override fun blob(hash: String, data: ByteArray, skin: Boolean) =
+        js("ctHud.blob(${JSONObject.quote(hash)}, ${JSONObject.quote(b64(data))}, $skin)")
+    override fun cam(slot: Int, jpeg: ByteArray) {
+        main.post { if (ready) view.evaluateJavascript("ctHud.cam($slot, ${JSONObject.quote(b64(jpeg))})", null) }
+    }
+
+    // ---- from the app
+
+    fun talking(slots: Set<Int>) = js("ctHud.talking(${JSONArray(slots.toList())})")
+    fun chat(slot: Int, name: String, text: String) =
+        js("ctHud.chat(${JSONObject().put("slot", slot).put("name", name).put("text", text)})")
+    fun chatOpen(open: Boolean) = js("ctHud.chatOpen($open)")
+    /** Something of the app's is in front (its menu, chat, Friends, Settings): the display steps back. */
+    fun away(on: Boolean) = js("ctHud.away($on)")
+    fun options() = js("ctHud.options()")
+    fun arrange() = js("ctHud.arrange()")
+    fun clear() = js("ctHud.clear()")
+
+    private inner class Bridge {
+        @JavascriptInterface
+        fun post(json: String) {
+            val m = runCatching { JSONObject(json) }.getOrNull() ?: return
+            main.post {
+                when (m.optString("type")) {
+                    "ready" -> {
+                        ready = true
+                        waiting.forEach { view.evaluateJavascript(it, null) }
+                        waiting.clear()
+                    }
+                    "want" -> onWant(m.optBoolean("inputs"))
+                    "touch" -> {
+                        touching = m.optBoolean("on")
+                        view.isFocusable = touching
+                        if (touching) view.requestFocus()
+                        onTouch(touching)
+                    }
+                }
+            }
+        }
+    }
+}

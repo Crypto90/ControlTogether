@@ -80,7 +80,7 @@ struct PlayView: View {
             if chatOpen {
                 lastSeen = newest.seq
                 session.read(newest.seq)
-            } else if !newest.own && !newest.history && newest.seq > lastSeen {
+            } else if model.hud == nil && !newest.own && !newest.history && newest.seq > lastSeen { // the display has notes of its own
                 toast = "\(newest.name): \(newest.text)"
                 DispatchQueue.main.asyncAfter(deadline: .now() + 5) { toast = nil }
             }
@@ -88,6 +88,8 @@ struct PlayView: View {
         .onChange(of: scenePhase) { phase in
             if phase == .active { session.video.restart() }
         }
+        .onChange(of: menu) { on in model.front = on || chatOpen }
+        .onChange(of: chatOpen) { on in model.front = on || menu }
     }
 
     @ViewBuilder private var overlay: some View {
@@ -173,6 +175,9 @@ struct PlayView: View {
                 Flow(spacing: 8) {
                     Button("Chat") { chatOpen = true; menu = false }.buttonStyle(CtButtonStyle())
                     Button("Friends") { menu = false; model.openFriends() }.buttonStyle(CtButtonStyle(primary: false))
+                    if model.hud != nil {
+                        Button("Display") { menu = false; model.hud?.options() }.buttonStyle(CtButtonStyle(primary: false))
+                    }
                     Button(touch ? "Hide touch" : "Touch controls") { touch.toggle() }.buttonStyle(CtButtonStyle(primary: false))
                     Button(stats == 0 ? "Stats" : stats == 1 ? "Every number" : "Hide stats") { stats = (stats + 1) % 3 }
                         .buttonStyle(CtButtonStyle(primary: false))

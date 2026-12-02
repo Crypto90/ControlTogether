@@ -28,8 +28,9 @@ Not yet: voice, webcam, room music, the DualSense's haptics and trigger effects,
 
 ## Installing them
 
-These are test builds, not in any store yet. They come from GitHub (the **Mobile** workflow's
-artifacts, later the releases).
+They are not in any store yet. The Android app comes with every release on GitHub
+(`ControlTogether-<version>-android.apk`) and then updates itself; test builds are the **Mobile**
+workflow's artifacts.
 
 **Android phones and tablets** (a Samsung tablet, the AYN Thor): open the `.apk` on the device and
 allow your browser or file manager to install apps once (Android asks).
@@ -50,8 +51,44 @@ it is installed the same way again; iOS 16 and newer ask once to switch on Devel
 (Settings › Privacy & Security). An Apple Developer account would make that a year, and the App Store
 would need one.
 
-The Android test builds are signed with the build machine's own test key, which changes: to update,
-remove the app first. A release key comes with the first release.
+## Updates and signing (Android)
+
+**Settings › Updates** asks GitHub for the latest release of Crypto90/ControlTogether when the page
+opens, and once a day when the app starts (**Check for updates** switches that off; nothing is
+downloaded by itself). With a newer `ControlTogether-<version>-android.apk` it shows the version and
+its "What's new", and **Update** downloads the APK into the app's cache, checks it against the
+release's `.sha256` (and GitHub's own digest of the file), and hands it to Android's
+PackageInstaller, which shows its own confirmation and then closes the app to replace it. The
+first time, Android 8 and newer ask to allow the app to install apps (**Open the setting** goes
+there; on a Fire TV it is under Settings › My Fire TV › Developer options › Install unknown apps).
+All of it works with a TV's remote, no browser needed. The code: `Updater.kt`, `ui/Updates.kt`, as
+the desktop's update (`docs/releasing.md`, "The app updating itself").
+
+Android puts a version over the installed one only when both are signed with the same key. So
+every APK from CI is signed with **the project's key**, from the repository's secrets:
+
+| Secret | What it is |
+| --- | --- |
+| `CT_ANDROID_KEYSTORE_BASE64` | the keystore (PKCS12), base64 |
+| `CT_ANDROID_KEYSTORE_PASSWORD` | its password |
+| `CT_ANDROID_KEY_ALIAS` | the key's name in it (`controltogether`) |
+| `CT_ANDROID_KEY_PASSWORD` | the key's password, the same as the keystore's |
+
+`scripts/android-signing-key.sh` makes the key once on your Mac (with keytool, in
+`~/ControlTogether-android.jks` unless you name another place), asks for the password without
+showing it, and uploads all four with `gh secret set`. **Back up the keystore and its password**:
+GitHub never gives a secret back, and without the key no new version installs over the app any
+more, so everybody would have to uninstall it and install it again. Run the script again with the
+same file to upload it once more.
+
+`app/build.gradle.kts` signs with it when `CT_ANDROID_KEYSTORE` (the decoded file) and the
+passwords are in the environment, which the Mobile workflow's **Signing key** step sets up;
+without them (a pull request from a fork, a build of your own) it signs with the build machine's
+debug key, and `BuildConfig.PROJECT_KEY` is false: such a copy shows a newer version but says it
+has to be uninstalled first, since Android would refuse the update. `versionCode` grows with every
+version (`major × 10000 + minor × 100 + patch`, from the top `CMakeLists.txt`), as Android wants of
+an update. Test builds from before the key, and any copy signed otherwise, have to be removed once
+before the first signed version.
 
 ## Building
 
@@ -78,7 +115,8 @@ cd mobile/ios && xcodegen generate && open ControlTogether.xcodeproj
 
 `.github/workflows/mobile.yml` does all of it: the core's test, the APK, the unsigned IPA, a picture
 of the iOS app in the simulator, and the Android app joining a simulated host (`coplay-sim`) in the
-emulator.
+emulator. For a release, the **Build** workflow (`build.yml`) calls it with `release: true`, which
+builds only the APK and its `.sha256` for the release's files (`docs/releasing.md`).
 
 The icons and the TV banner come from the project's own icon: `android/art/render.sh` and
 `ios/art/render.sh` make them again. The typeface is Plus Jakarta Sans (SIL Open Font License,

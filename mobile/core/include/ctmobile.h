@@ -132,6 +132,12 @@ typedef struct ct_callbacks
 	 * (the cover arrives as a blob; the list where the host lets guests choose).
 	 */
 	void (*music)(void *user, const char *json);
+	/*
+	 * What everybody presses and what the console gets out of it, while asked for
+	 * (ct_session_want_inputs()): {"combined":{"buttons","l2","r2","lx","ly","rx","ry"},
+	 * "players":[{"slot",...the same}]}, for the display on the game picture.
+	 */
+	void (*inputs)(void *user, const char *json);
 	/* The session ended by itself (not after ct_session_free): a CT_END_*. */
 	void (*ended)(void *user, int reason);
 } ct_callbacks;
@@ -162,6 +168,61 @@ int ct_session_set_network(ct_session *session, int meet, const char *stun);
 
 /* Whether `stun` is one the above takes ("", "off", or "host[:port]"): for a settings page. */
 int ct_stun_check(const char *stun);
+
+/* The kinds of a controller look (docs/controller-skins.md). */
+enum
+{
+	CT_LOOK_NONE = 0,
+	CT_LOOK_COLOUR = 1,
+	CT_LOOK_SKIN = 2,
+	CT_LOOK_COLOURS = 3
+};
+
+/*
+ * How our controller looks to everybody, before ct_session_connect(): a free colour by its name
+ * (the PS5's, and for CT_LOOK_COLOURS the PS4's and the Xbox's of their own, "" for the nearest),
+ * or a skin: its signed file, which the host fetches from us and checks. 0 if the colour is not one.
+ */
+int ct_session_set_look(ct_session *session, int kind, const char *colour, const char *colour_ds4, const char *colour_xb,
+	const uint8_t *skin, size_t skin_size);
+
+/* Our supporter key, before ct_session_connect(): the host shows a heart next to our name. */
+void ct_session_set_supporter(ct_session *session, const char *key);
+
+/*
+ * With a bought skin, before ct_session_connect(): the proof that this installation bought it and
+ * the installation's own key (32 bytes), which signs the Hello for it.
+ */
+void ct_session_set_ownership(ct_session *session, const char *proof, const uint8_t installation_key[32]);
+
+/*
+ * Whether a controller skin's file (a player's, as a blob; or one of ours) is the project's: signed
+ * with its content key and well-formed. Only checked skins are drawn.
+ */
+int ct_skin_check(const uint8_t *data, size_t size);
+
+/*
+ * A supporter key as typed: 1 if it is valid now (`until` its end, Unix seconds), else 0 and in
+ * `why` what is wrong with it, in words for people (docs/supporters.md).
+ */
+int ct_supporter_check(const char *key, int64_t *until, char *why, size_t why_size);
+
+/*
+ * This installation's own key (docs/controller-skins.md, "Ownership"): a new one into `seed` (kept
+ * by the app, never shown), and its public half as the looks server and the proofs name it
+ * (base64url, 43 characters).
+ */
+int ct_installation_new(uint8_t seed[32], char *public_text, size_t public_size);
+int ct_installation_public(const uint8_t seed[32], char *public_text, size_t public_size);
+
+/*
+ * Of the proofs the looks server gave (one per line, "psrpt-o1.…"), the one valid now for this
+ * installation and the skin `skin_id`: into `out`, 1; or 0 if there is none.
+ */
+int ct_proof_pick(const char *proofs, const uint8_t seed[32], const char *skin_id, char *out, size_t out_size);
+
+/* Whether to get everybody's inputs (the inputs callback), for the display on the game picture. */
+void ct_session_want_inputs(ct_session *session, int on);
 
 /* Our picture for the others (an image file, at most 48 KB); before ct_session_connect(). */
 void ct_session_set_avatar(ct_session *session, const uint8_t *data, size_t size);

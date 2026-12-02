@@ -92,6 +92,7 @@ fun SettingsScreen(
     onPicture: (Int) -> Unit,
     onVolumes: () -> Unit,
     onTryRumble: () -> Unit,
+    onLooks: () -> Unit = {},
     onClose: () -> Unit,
 ) {
     BackHandler { onClose() }
@@ -151,6 +152,18 @@ fun SettingsScreen(
                         Stepper(level, 0, 5, RumbleNames[level]) { level = it; keep.rumbleLevel = it }
                         CtButton("Try", primary = false, enabled = level > 0, onClick = onTryRumble, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
                     }
+                }
+            }
+        }
+
+        item {
+            Group("Controller skins") {
+                Option(
+                    "Your controller's look",
+                    "How your controller looks to everybody in your sessions: a free colour, or one of the project's skins. " +
+                        "Your supporter key and codes from Ko-fi are there too.",
+                ) {
+                    CtButton("Choose your look", onClick = onLooks, padding = PaddingValues(horizontal = 16.dp, vertical = 10.dp))
                 }
             }
         }
@@ -220,6 +233,8 @@ fun SettingsScreen(
                 if (inGame) Note("Network settings count from the next join.")
             }
         }
+
+        item { UpdatesGroup() }
 
         item {
             Group("About") {

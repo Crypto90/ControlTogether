@@ -56,7 +56,7 @@ struct Seen
 	std::atomic<int> rumble_left{0};
 	std::atomic<int> blobs{0};
 	std::atomic<int> cams{0};
-	std::string blob_hash, marks, music;
+	std::string blob_hash, marks, music, inputs;
 	std::atomic<int> channels{0}, rate{0};
 };
 
@@ -172,6 +172,11 @@ int main()
 		std::lock_guard<std::mutex> lock(s->mutex);
 		s->music = json;
 	};
+	cb.inputs = [](void *u, const char *json) {
+		auto *s = static_cast<Seen *>(u);
+		std::lock_guard<std::mutex> lock(s->mutex);
+		s->inputs = json;
+	};
 	cb.marks = [](void *u, const char *json) {
 		auto *s = static_cast<Seen *>(u);
 		std::lock_guard<std::mutex> lock(s->mutex);
@@ -198,6 +203,25 @@ int main()
 	CHECK(ct_stun_check(":3478") == 0);
 	CHECK(ct_session_set_network(s, 1, "[::1") == 0);
 	CHECK(ct_session_set_network(s, 0, "") == 1);
+	// Our controller's look: a free colour, as everybody sees it
+	CHECK(ct_session_set_look(s, CT_LOOK_COLOUR, "", "", "", nullptr, 0) == 0);
+	// Supporter keys, this installation's key and proofs: what the looks page and the Hello use
+	{
+		int64_t until = -1;
+		char why[128] = "";
+		CHECK(ct_supporter_check("psrpt-s1.nonsense.nonsense", &until, why, sizeof(why)) == 0);
+		CHECK(why[0] != '\0');
+		uint8_t seed[32] = {};
+		char pub[64] = "", again[64] = "", proof[512] = "";
+		CHECK(ct_installation_new(seed, pub, sizeof(pub)) == 1);
+		CHECK(std::strlen(pub) == 43);
+		CHECK(ct_installation_public(seed, again, sizeof(again)) == 1);
+		CHECK(std::string(pub) == again);
+		CHECK(ct_proof_pick("psrpt-o1.not.one\n", seed, "night-drive", proof, sizeof(proof)) == 0);
+	}
+	std::vector<uint8_t> not_a_skin(200, 0x50);
+	CHECK(ct_skin_check(not_a_skin.data(), not_a_skin.size()) == 0);
+	CHECK(ct_session_set_look(s, CT_LOOK_COLOUR, "PS5 (cosmic red)", "", "", nullptr, 0) == 1);
 	CHECK(ct_session_connect(s, err, sizeof(err)) == 1);
 	CHECK(ct_session_set_network(s, 1, "") == 0); // too late once connected
 	ct_session_start(s);
@@ -291,6 +315,17 @@ int main()
 	pad.left_x = 20000;
 	ct_session_set_pad(s, &pad);
 	CHECK(WaitFor([&] { return input_changes > 0; }, 3000));
+
+	// Everybody's inputs, for the display on the game picture: ours among them; and our look
+	ct_session_want_inputs(s, 1);
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(seen.mutex);
+		return seen.inputs.find("\"buttons\":1,") != std::string::npos && seen.inputs.find("\"lx\":20000") != std::string::npos;
+	}, 3000));
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(seen.mutex);
+		return seen.state.find("\"colour\":\"PS5 (cosmic red)\"") != std::string::npos;
+	}, 3000));
 
 	// Rumble from the console reaches our controller
 	host.SetRumble(200, 50);

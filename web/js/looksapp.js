@@ -1,0 +1,487 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+//
+// Controller skins in the phone, tablet and TV apps (looks.html, mobile/): the page's own page of
+// that name (skinsdialog.js: the stage, the Controller shape, the free colours, the supporter key)
+// with what only the apps have, as the desktop app's SkinsPage.qml: the project's skins to wear,
+// try on and choose, and codes bought on Ko-fi. The app does what needs keys and files: it checks
+// supporter keys and skin files, keeps this installation's key and owner token, fetches from the
+// looks server without a page's Origin, and takes one's look into the next session.
+//
+//   page -> app  {type: 'call', id, name, args}  answered with ctLooksDone(id, result):
+//                  identity -> {owner, inst}       this installation's owner token and public key
+//                  fetch {url, body} -> {status, text}   to the looks server (POST with a body, else GET)
+//                  skinFile {id, version} -> {ok, data}  a skin's file, kept and checked by the app
+//                  checkSupporter {key} -> {valid, until, why}
+//                  setLook {kind, colour, colourDs4, colourXb, shape, skin, version, supporterKey}
+//                  setProofs {proofs}             the looks server's proofs of what this installation bought
+//                  open {url}                     a link (Ko-fi), outside the app
+//                {type: 'close'}
+//   app -> page  ctLooks.pad({buttons, l2, r2, lx, ly, rx, ry}), ctLooks.held(kind)
+
+import { el } from './dom.js';
+import { group, pill, row } from './setparts.js';
+import { Skins } from './skins.js';
+import { SkinsDialog } from './skinsdialog.js';
+import { SkinPadView } from './skinpad.js';
+import { readSkinBody } from './skinrender.js';
+
+const LOOKS_URL = 'https://gamernova.net/api/psrpt_looks.php';
+const KOFI_SHOP = 'https://ko-fi.com/crypto90/shop';
+const KOFI_PACK = 'https://ko-fi.com/s/d33b0bdbf8';
+const KEY_SKIN = 'ct.skins.skin';
+const KEY_OWNED = 'ct.skins.owned';
+const KEY_CODES = 'ct.skins.codes';
+const KEY_FROM_CODE = 'ct.supporter.fromCode';
+const KEY_PROOFS_AT = 'ct.skins.proofsAt';
+const FAMILIES = [['look', 'From our looks'], ['classic', 'Inspired by classics'], ['own', 'Our own']];
+
+function post(message) {
+  if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.ct) {
+    window.webkit.messageHandlers.ct.postMessage(message);
+  } else if (window.CtNative) {
+    window.CtNative.post(JSON.stringify(message));
+  }
+}
+
+let seq = 0;
+const waiting = new Map();
+window.ctLooksDone = (id, result) => {
+  const done = waiting.get(id);
+  if (!done) return;
+  waiting.delete(id);
+  done(typeof result === 'string' ? JSON.parse(result || 'null') : result);
+};
+
+function call(name, args = {}) {
+  return new Promise((resolve) => {
+    const id = ++seq;
+    waiting.set(id, resolve);
+    post({ type: 'call', id, name, args });
+    setTimeout(() => {
+      if (waiting.delete(id)) resolve(null);
+    }, 30000);
+  });
+}
+
+function bytes(base64) {
+  const text = atob(base64 || '');
+  const out = new Uint8Array(text.length);
+  for (let i = 0; i < text.length; i++) out[i] = text.charCodeAt(i);
+  return out;
+}
+
+const form = (fields) => Object.entries(fields).map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&');
+
+/** A Ko-fi code as typed: "XXXX-XXXX-XXXX-XXXX", or "" when it is none. */
+function shopCode(text) {
+  const t = String(text || '').toUpperCase().replace(/[^0-9A-Z]/g, '');
+  return /^[2-9A-HJ-NP-Z]{16}$/.test(t) ? t.match(/.{4}/g).join('-') : '';
+}
+
+// The page checks supporter keys itself where its web view can, else here, through the app
+globalThis.ctCheckSupporterKey = async (key) => (await call('checkSupporter', { key })) || { valid: false, why: 'The key could not be checked.' };
+
+/** One's look as the page keeps it, and in the apps also a skin of the project's. */
+class AppSkins extends Skins {
+  get skin() {
+    return this.get(KEY_SKIN, '');
+  }
+
+  setSkin(id) {
+    this.set(KEY_SKIN, id || null);
+    if (id) this.set('psrpt.skins.mine', null);
+    this.changed();
+  }
+
+  setMine(value) {
+    this.set(KEY_SKIN, null);
+    super.setMine(value);
+  }
+
+  setOwnColour(shape, folder) {
+    this.set(KEY_SKIN, null);
+    super.setOwnColour(shape, folder);
+  }
+
+  get owned() {
+    try {
+      const list = JSON.parse(this.get(KEY_OWNED, '[]'));
+      return Array.isArray(list) ? list.filter((x) => typeof x === 'string') : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  addOwned(ids) {
+    const all = new Set(this.owned);
+    for (const id of ids || []) if (typeof id === 'string') all.add(id);
+    this.set(KEY_OWNED, JSON.stringify([...all]));
+  }
+
+  /** code -> skins it may still choose */
+  get codes() {
+    try {
+      const c = JSON.parse(this.get(KEY_CODES, '{}'));
+      return c && typeof c === 'object' ? c : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  setCode(code, credits) {
+    const c = this.codes;
+    c[code] = Math.max(0, Number(credits) || 0);
+    this.set(KEY_CODES, JSON.stringify(c));
+  }
+
+  /** A supporter key, or a Ko-fi code typed into its field: the code is redeemed instead. */
+  async setSupporterKey(key) {
+    const code = shopCode(key);
+    if (code) {
+      const said = await page.redeem(code);
+      return { valid: false, why: said };
+    }
+    this.set(KEY_FROM_CODE, null);
+    return super.setSupporterKey(key);
+  }
+}
+
+const skins = new AppSkins();
+
+class Page {
+  constructor() {
+    this.list = null; // the looks server's skins: [{id, name, version, family, kofi, about}]
+    this.listError = '';
+    this.read = new Map(); // id -> the skin, read (null while it is fetched)
+    this.tryOn = '';
+    this.note = '';
+    this.identity = null;
+    this.pad = null;
+    this.held = 0;
+    this.dialog = new SkinsDialog({ open: true, addEventListener() {} }, document.getElementById('skins-body'), skins, {
+      onChange: () => this.changed(),
+      heldKind: () => this.held,
+      ownPad: () => this.pad,
+      stageView: (shape) => this.stageView(shape),
+      skinChosen: () => !!this.worn,
+      extraGroups: () => this.groups(),
+    });
+  }
+
+  /** The skin worn: one's choice, while it is one's own and its file is here. */
+  get worn() {
+    const id = skins.skin;
+    return id && this.owns(id) ? id : '';
+  }
+
+  owns(id) {
+    return skins.supporter || skins.owned.includes(id);
+  }
+
+  credits() {
+    return Object.values(skins.codes).reduce((a, b) => a + (Number(b) || 0), 0);
+  }
+
+  changed() {
+    this.draw();
+    this.push();
+  }
+
+  draw() {
+    this.dialog.draw();
+  }
+
+  /** One's look for the next session, to the app. */
+  async push() {
+    const id = this.worn;
+    const entry = id && this.list ? this.list.find((s) => s.id === id) : null;
+    const look = id && entry ? { kind: 2, skin: id, version: entry.version } : { ...(await skins.ownLook()), skin: '', version: 0 };
+    call('setLook', {
+      kind: look.kind || 0,
+      colour: look.colour || '',
+      colourDs4: look.colourDs4 || '',
+      colourXb: look.colourXb || '',
+      shape: skins.shape,
+      skin: look.skin || '',
+      version: look.version || 0,
+      supporterKey: skins.supporterKey,
+    });
+  }
+
+  stageView(shape) {
+    const id = this.tryOn || this.worn;
+    const skin = id ? this.read.get(id) : null;
+    return skin ? new SkinPadView(skin, shape, 0.4) : null;
+  }
+
+  // ------------------------------------------------------------ the looks server
+
+  async server(fields) {
+    if (!this.identity) this.identity = await call('identity');
+    const id = this.identity || {};
+    const r = await call('fetch', { url: LOOKS_URL, body: form({ v: 1, owner: id.owner || '', inst: id.inst || '', ...fields }) });
+    let answer = null;
+    try {
+      answer = r && r.text ? JSON.parse(r.text) : null;
+    } catch (e) {
+      answer = null;
+    }
+    return { status: r ? r.status : 0, answer };
+  }
+
+  /** What a code's answer gives (redeem and choose answer the same): as the desktop app takes it. */
+  take(code, a) {
+    skins.addOwned(a.skins);
+    skins.setCode(code, a.skin_credits || 0);
+    if (Array.isArray(a.proofs) && a.proofs.length) call('setProofs', { proofs: a.proofs });
+    if (a.member === 'active' && a.key && (!skins.supporter || skins.get(KEY_FROM_CODE, ''))) {
+      skins.set(KEY_FROM_CODE, '1');
+      super_setKey(a.key);
+    }
+  }
+
+  failure(status, a) {
+    const c = a && a.code;
+    if (c === 'full') return 'This code is in use on as many installations as it may be. Use it there, or move it here from the desktop app.';
+    if (c === 'replaced' || status === 410) return 'This code was replaced by a new one: look for it in your e-mail.';
+    if (c === 'none') return 'This code has no choices left.';
+    if (c === 'covered') return 'This skin is yours already.';
+    if (status === 404) return 'There is no such code, or the skin is not out yet.';
+    if (status === 429) return 'Too many tries today. Try again tomorrow.';
+    if (!status) return 'The looks server could not be reached.';
+    return (a && a.error) || 'That did not work.';
+  }
+
+  async redeem(code) {
+    const { status, answer } = await this.server({ action: 'redeem', code });
+    if (!answer || !answer.ok) {
+      this.note = this.failure(status, answer);
+    } else {
+      this.take(code, answer);
+      const n = (answer.skins || []).length;
+      const credits = answer.skin_credits || 0;
+      this.note = answer.member === 'active' ? 'Your membership is in: every skin is yours, and the others see the heart next to your name.'
+        : credits ? `Redeemed: choose ${credits} skin${credits === 1 ? '' : 's'} below.`
+          : n ? `Redeemed: ${n} skin${n === 1 ? ' is' : 's are'} yours.` : 'Redeemed. Looks are for streaming with the desktop app.';
+    }
+    this.changed();
+    return this.note;
+  }
+
+  async choose(id) {
+    const code = Object.keys(skins.codes).find((c) => skins.codes[c] > 0);
+    if (!code) return;
+    const { status, answer } = await this.server({ action: 'choose', code, skin: id });
+    if (!answer || !answer.ok) {
+      this.note = this.failure(status, answer);
+    } else {
+      this.take(code, answer);
+      this.tryOn = '';
+      skins.setSkin(id);
+      this.note = 'It is yours now.';
+    }
+    this.changed();
+  }
+
+  /** On opening: codes with choices left again (another installation may have chosen), proofs now and then. */
+  async sync() {
+    for (const [code, credits] of Object.entries(skins.codes)) {
+      if (!(credits > 0)) continue;
+      const { answer } = await this.server({ action: 'redeem', code });
+      if (answer && answer.ok) this.take(code, answer);
+    }
+    const at = Number(skins.get(KEY_PROOFS_AT, '0')) || 0;
+    if ((skins.owned.length || Object.keys(skins.codes).length) && Date.now() - at > 6 * 3600 * 1000) {
+      const { answer } = await this.server({ action: 'proof' });
+      if (answer && answer.ok && Array.isArray(answer.proofs) && answer.proofs.length) {
+        call('setProofs', { proofs: answer.proofs });
+        skins.set(KEY_PROOFS_AT, String(Date.now()));
+      }
+    }
+    this.changed();
+  }
+
+  async load() {
+    const r = await call('fetch', { url: LOOKS_URL + '?v=1' });
+    try {
+      const a = JSON.parse(r && r.text);
+      this.list = Array.isArray(a.skins) ? a.skins.filter((s) => s && typeof s.id === 'string') : [];
+      this.listError = '';
+    } catch (e) {
+      this.list = this.list || [];
+      this.listError = 'The list of skins could not be reached.';
+    }
+    this.draw();
+    // Each skin's file, for its picture: a few at a time, the one worn first
+    const queue = [...this.list].sort((a, b) => (b.id === skins.skin) - (a.id === skins.skin));
+    const next = async () => {
+      const s = queue.shift();
+      if (!s) return;
+      if (!this.read.has(s.id)) {
+        this.read.set(s.id, null);
+        const f = await call('skinFile', { id: s.id, version: s.version });
+        const read = f && f.ok ? await readSkinBody(bytes(f.data)) : null;
+        if (read && read.skin) {
+          this.read.set(s.id, read.skin);
+          this.scheduleDraw();
+        } else {
+          this.read.delete(s.id);
+        }
+      }
+      await next();
+    };
+    await Promise.all([next(), next(), next(), next()]);
+    this.push();
+  }
+
+  scheduleDraw() {
+    if (this.drawTimer) return;
+    this.drawTimer = setTimeout(() => {
+      this.drawTimer = 0;
+      this.draw();
+    }, 150);
+  }
+
+  // ------------------------------------------------------------ the groups
+
+  groups() {
+    return [this.skinsGroup(), this.codesGroup()];
+  }
+
+  skinsGroup() {
+    const supporter = skins.supporter;
+    const credits = this.credits();
+    const intro = row({
+      title: "The project's skins",
+      textMin: 150,
+      subtitle: supporter ? 'Every skin is yours as a supporter. Everybody in your sessions sees the one you wear.'
+        : credits ? `You may choose ${credits} more skin${credits === 1 ? '' : 's'} with your code: try one on, then choose it. It stays yours.`
+          : 'Each 3 € on Ko-fi, any four for 9 €, or all of them with a membership. Try one on to see it on your controller.',
+      controls: supporter ? [] : [pill('ghost', 'Ko-fi shop', 'link', () => call('open', { url: KOFI_SHOP }))],
+    });
+    const rows = [intro];
+    const trying = this.tryOn ? (this.list || []).find((s) => s.id === this.tryOn) : null;
+    if (trying) {
+      const controls = [];
+      if (credits > 0 && !this.owns(trying.id)) controls.push(pill('primary', `Choose it · ${credits} left`, '', () => this.confirmChoose(trying)));
+      if (!this.owns(trying.id)) controls.push(pill('ghost', 'Get it · 3 €', 'link', () => call('open', { url: trying.kofi ? 'https://ko-fi.com/s/' + trying.kofi : KOFI_SHOP })));
+      controls.push(pill('ghost', 'Take it off', '', () => {
+        this.tryOn = '';
+        this.draw();
+      }));
+      rows.push(row({ title: `Trying on ${trying.name}`, subtitle: trying.about || 'On the stage above, on the controller everybody sees.', textMin: 150, controls }));
+    }
+    if (trying && this.confirming === trying.id) {
+      rows.push(row({
+        title: `Choose ${trying.name}?`,
+        subtitle: "It becomes yours for good, on every installation of your code. This can't be changed.",
+        textMin: 150,
+        controls: [
+          pill('primary', 'Choose it', 'check', () => {
+            this.confirming = '';
+            this.choose(trying.id);
+          }),
+          pill('ghost', 'Cancel', '', () => {
+            this.confirming = '';
+            this.draw();
+          }),
+        ],
+      }));
+    }
+    if (this.note) rows.push(row({ title: '', subtitle: this.note }));
+    const g = group('Controller skins', rows);
+    if (this.list === null) g.card.append(el('p', 'skin-section-note', 'Looking for the skins…'));
+    else if (this.listError) g.card.append(el('p', 'skin-section-note', this.listError));
+    for (const [family, title] of FAMILIES) {
+      const list = (this.list || []).filter((s) => (s.family || 'own') === family);
+      if (!list.length) continue;
+      g.card.append(el('h4', 'skin-section', title));
+      const grid = el('div', 'skin-grid');
+      grid.append(...list.map((s) => this.card(s, credits)));
+      g.card.append(grid);
+    }
+    return g;
+  }
+
+  card(s, credits) {
+    const skin = this.read.get(s.id);
+    const shape = this.dialog.shape;
+    const picture = skin ? new SkinPadView(skin, shape, 0.2).el : el('div', 'skin-card-wait');
+    const owned = this.owns(s.id);
+    const inUse = this.worn === s.id;
+    const line = inUse ? 'In use' : owned ? 'Use' : this.tryOn === s.id ? 'Trying on'
+      : credits > 0 && !skins.supporter ? 'Try it on · choose it' : 'Try it on · 3 €';
+    return this.dialog.cardShell(picture, s.name, line, {
+      chosen: inUse,
+      onClick: inUse || !skin ? null : () => {
+        if (owned) {
+          this.tryOn = '';
+          skins.setSkin(s.id);
+          this.note = '';
+          this.push();
+        } else {
+          this.tryOn = s.id;
+          this.note = '';
+          this.draw();
+        }
+      },
+    });
+  }
+
+  /** As the desktop app asks first: a choice cannot be undone. */
+  confirmChoose(s) {
+    this.confirming = s.id;
+    this.draw();
+  }
+
+  codesGroup() {
+    const field = el('input', 'gfield');
+    field.placeholder = 'XXXX-XXXX-XXXX-XXXX';
+    field.setAttribute('aria-label', 'Code from Ko-fi');
+    field.autocapitalize = 'characters';
+    const go = pill('primary', 'Redeem', '', async () => {
+      const code = shopCode(field.value);
+      if (!code) {
+        this.note = 'A code has sixteen letters and digits, as in the e-mail from Ko-fi.';
+        this.draw();
+        return;
+      }
+      go.disabled = true;
+      await this.redeem(code);
+    });
+    const rows = [row({
+      title: 'Code from Ko-fi',
+      textMin: 150,
+      subtitle: 'The code in your e-mail after buying a skin, a pack of four, or a membership.',
+      controls: [field, go],
+    })];
+    for (const [code, credits] of Object.entries(skins.codes)) {
+      rows.push(row({ title: code, sub: true, subtitle: credits > 0 ? `${credits} skin${credits === 1 ? '' : 's'} left to choose` : 'Redeemed' }));
+    }
+    if (!skins.supporter) {
+      rows.push(row({ title: 'Any four skins', sub: true, subtitle: 'A pack of four for 9 €: you choose them here.', controls: [pill('ghost', 'On Ko-fi', 'link', () => call('open', { url: KOFI_PACK }))] }));
+    }
+    return group('Bought on Ko-fi', rows);
+  }
+}
+
+// The supporter key from a membership's code goes in by itself (Page.take)
+const super_setKey = (key) => Skins.prototype.setSupporterKey.call(skins, key).then(() => page.changed());
+
+const page = new Page();
+window.ctLooks = {
+  pad(state) {
+    page.pad = typeof state === 'string' ? JSON.parse(state) : state;
+  },
+  held(kind) {
+    const before = page.held;
+    page.held = Number(kind) || 0;
+    if (before !== page.held) page.draw();
+  },
+};
+document.getElementById('done').addEventListener('click', () => post({ type: 'close' }));
+page.draw();
+page.dialog.runStage();
+skins.refresh().then(() => page.changed());
+page.load().then(() => page.sync());
+post({ type: 'ready' });
