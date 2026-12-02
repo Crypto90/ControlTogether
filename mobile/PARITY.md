@@ -14,11 +14,11 @@ Status: ✅ in the apps · 🟡 in part · ⬜ to come · ✖ not possible there
 | :--- | :---: | :---: | :---: | :--- |
 | Invite link, room code, public rooms | ✅ | ✅ | ✅ | links open the app |
 | Picture (H.264, H.265), sound | ✅ | ✅ | ✅ | the device's hardware decoder |
-| HDR picture | ✅ | ⬜ | ⬜ | H.265 HDR shown as SDR for now |
+| HDR picture | ✅ | ✅ | ✅ | the stream's colours read from its parameter sets (PQ, HLG); Android tells MediaCodec, iOS the format description (EDR); Picture › HDR asks one's own PS5 for HDR where the screen shows it. Untested with a real HDR stream |
 | Picture choice (Original / Smaller / Auto) | ✅ | ✅ | ✅ | in the menu, and the one to start with on the start screen |
 | Statistics, levels | ✅ | ✅ | ✅ | one line, every number, off; choosing the line's items: later |
 | Controllers by place, rumble | ✅ | ✅ | ✅ | iOS through the controller's haptics |
-| DualSense haptics and trigger effects | ✅ | ⬜ | ⬜ | phase 3; iOS has the trigger API, Android needs the raw HID |
+| DualSense haptics and trigger effects | ✅ | 🟡 | ✅ | the console's haptics (3 kHz, both hands), light bar, player lights, adaptive triggers, for one's own console and as a guest. Android: on a USB cable (Controllers › DualSense on a cable) the app drives it itself (output reports, haptics on its sound channels 3–4); over Bluetooth haptics become rumble and the triggers stay plain (Android has no way there). iOS: Core Haptics on the controller, Apple's trigger modes. Untested with a real DualSense |
 | Touch controls | (web) | ✅ | ✅ | |
 | Keyboard and mouse as a controller | ✅ | ⬜ | ⬜ | phase 3 (tablets with a keyboard) |
 | Remote desktop for trusted guests | ✅ | ⬜ | ⬜ | phase 3 (touch as the pointer) |
