@@ -76,6 +76,7 @@ QtObject {
     function pcLastTarget() { return ({}); }
     function pcGameIn() { return ""; }
     function pcPicture() { return ({}); }
+    function gameComputerPicture() { return ({}); }
     function hostThisComputer() { return undefined; }
     function hostTalk() { return undefined; }
     function stopSession() { return undefined; }

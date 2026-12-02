@@ -40,13 +40,14 @@ Item {
         }
         const parts = page.split(":");
         switch (parts[0]) {
-        case "host": main.showHostDialog(); break;
+        case "host": main.showHostDialog(); if (parts[1] === "pc") hostPc.start(); break;
         case "rooms": main.showJoinDialog(1); break;
         case "join": main.showJoinDialog(0); break;
         case "settings": main.showSettingsDialog(parts[1] || "general", parts[2] || ""); break;
         case "friends": main.showFriends(parts[1] || ""); break;
         case "stream-menu":
         case "stream-turns":
+        case "stream-gc":
         case "stream-chat":
         case "stream-friends":
         case "stream-music":
@@ -84,13 +85,24 @@ Item {
             const view = stage.named("StreamView");
             switch (stage.page) {
             case "stream-menu":
-            case "stream-turns": Chiaki.window.menuRequested(); break;
+            case "stream-turns":
+            case "stream-gc": Chiaki.window.menuRequested(); break;
             case "stream-chat": stage.liftWindow("StreamChatPanel", (w) => Chiaki.window.chatRequested()); break;
             case "stream-friends": stage.liftWindow("StreamFriendsWindow", (w) => w.open = true); break;
             case "stream-music": stage.liftWindow("StreamMusicWindow", (w) => w.open = true); break;
             case "stream-overlays": stage.liftWindow("StreamSettingsWindow", (w) => w.page = "overlays"); break;
             case "stream-arrange": view.hud.editing = true; break;
             }
+        }
+    }
+
+    // host:pc: the Host page with This computer chosen (its picture and bit rate)
+    Timer {
+        id: hostPc
+        interval: 300
+        onTriggered: {
+            const d = stage.named("HostDialog");
+            if (d) d.consoleChoice = d.consoles.length;
         }
     }
 
