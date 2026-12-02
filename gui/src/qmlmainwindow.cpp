@@ -950,8 +950,9 @@ private:
     void placeColumn(Qt::Alignment align)
     {
         const Qt::Alignment side = align & (Qt::AlignLeft | Qt::AlignRight);
+        // The layout's items go, not the widgets they hold
         while (columnLayout->count() > 0)
-            columnLayout->takeAt(0);
+            delete columnLayout->takeAt(0);
         const bool bottom = align & Qt::AlignBottom;
         if (bottom)
             columnLayout->addWidget(guestsBox, 0, side);
@@ -995,7 +996,7 @@ private:
         guest_rows = rows;
         guest_order = places;
         while (guestsGrid->count() > 0)
-            guestsGrid->takeAt(0);
+            delete guestsGrid->takeAt(0);
         const bool right = placed & Qt::AlignRight;
         const int columns = (count + rows - 1) / rows;
         for (int i = 0; i < count; i++) {
