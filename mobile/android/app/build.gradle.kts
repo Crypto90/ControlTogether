@@ -17,9 +17,9 @@ val ctVersion: List<Int> = run {
 // secrets, mobile.yml hands it over in these variables): every version signed with it installs over
 // the one before, so the app can update itself. Without it (a pull request from a fork, a build of
 // your own) the build machine's debug key, which no release can update.
-val ctKeystore: java.io.File? = System.getenv("CT_ANDROID_KEYSTORE")
+val ctKeystore: File? = System.getenv("CT_ANDROID_KEYSTORE")
     ?.takeIf { it.isNotBlank() }
-    ?.let { java.io.File(it) }
+    ?.let { file(it) }
     ?.takeIf { it.isFile }
 
 // OpenSSL for Android, from scripts/build-openssl.sh
