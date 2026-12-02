@@ -75,7 +75,7 @@ has to be Chrome 90 or newer (else Friends say how to update it); iOS 16's is.
 
 | | Desktop | Android, TV | iPhone, iPad | Notes |
 | :--- | :---: | :---: | :---: | :--- |
-| Settings (name, picture, network, meeting point, stream quality, sound, controllers) | ✅ | 🟡 | 🟡 | name, picture, picture choice; the rest: phase 2 |
+| Settings (name, picture, network, meeting point, stream quality, sound, controllers) | ✅ | ✅ | ✅ | picture size; game, voices and room music each with its volume; controller test and rumble strength (the desktop's six levels); meeting point and STUN server; About. Hosting's settings come with hosting |
 | Supporter key, Ko-fi codes, skins | ✅ | ⬜ | ⬜ | phase 2 |
 | Updates | ✅ (in the app) | ⬜ | ⬜ | Android: in the app (phase 2); iOS: through the store or re-signing |
 | Stores | – | ⬜ | ⬜ | later: Play Store, Amazon Appstore, App Store (needs an Apple Developer account) |

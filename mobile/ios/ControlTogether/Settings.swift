@@ -265,9 +265,10 @@ private struct PadTestView: View {
     let pad: PadState
     let kind: Int32
 
+    private func b<T: BinaryInteger>(_ v: T) -> UInt32 { UInt32(v) }
+
     var body: some View {
         let xbox = kind == Int32(CT_CONTROLLER_XBOX) || kind == Int32(CT_CONTROLLER_OTHER)
-        func b<T: BinaryInteger>(_ v: T) -> UInt32 { UInt32(v) }
         let names: [(UInt32, String)] = xbox ? [
             (b(CT_BUTTON_CROSS), "A"), (b(CT_BUTTON_CIRCLE), "B"), (b(CT_BUTTON_SQUARE), "X"), (b(CT_BUTTON_TRIANGLE), "Y"),
             (b(CT_BUTTON_L1), "LB"), (b(CT_BUTTON_R1), "RB"), (b(CT_BUTTON_L3), "LS"), (b(CT_BUTTON_R3), "RS"),
