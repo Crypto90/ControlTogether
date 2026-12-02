@@ -110,7 +110,13 @@ A **game computer** is a computer you play on from another one, as if it were a 
 2. In the app, **Pair** on its card, and type the 8-digit PIN it shows on its screen (on a Steam Deck in Game Mode right over the game; without a screen, `controltogether-host pair` shows it over SSH). Only paired apps can ever connect.
 3. **Play**, or choose it on the **Host…** page: your friends join as they join a console, and with **Each their own controller** they are players 2, 3 and 4 on it.
 
-It shares its whole screen, as a console does (on a Steam Deck in Game Mode the game screen itself), or a window of your choice. Controllers become Xbox controllers there (uinput on Linux and SteamOS, ViGEmBus on Windows); on a Mac everybody watches. Nothing of it passes through gamernova.net. Setup, removal, the network and what has been tried: [docs/game-computer.md](docs/game-computer.md).
+It shares its whole screen, as a console does (on a Steam Deck in Game Mode the game screen itself), or a window of your choice: in **HEVC or AV1** where both computers can (sharper than H.264), up to **4K at 120** frames a second with a quality of its own (**Settings › Stream quality › Game computers**), and in **HDR** from a Mac with Apple silicon. While you play, the stream menu has:
+
+- **Control the game computer:** your own mouse and keyboard there, over its picture, in Game Mode and on the desktop. **Friends may control the game computer** lets everybody on your friends list who joins do the same, for this session only.
+- **Game computer:** **Start Big Picture** or one of Steam's games installed there, and **Sleep**, **Restart** or **Shut down**. A sleeping one shows **Asleep**, and **Wake up & play** wakes it (SteamOS, Linux, Windows and Mac).
+- **Desktop Mode** and **Game Mode** on a Steam Machine or Steam Deck without ending the session, and on SteamOS and Linux **Microphone on** it, which its games, Steam and Discord list as a microphone.
+
+Each player's controller becomes the kind they hold where it can: a **DualSense** on SteamOS and Linux (with gyro, touchpad, and the adaptive triggers and light bar coming back), a **DualShock 4** on Windows (with the ViGEmBus driver the app brings), an Xbox controller otherwise. Every controller at your side is a player of its own. On a Mac game computer controllers cannot be plugged in, but mouse and keyboard work (with the Accessibility permission). [CryptoPad](https://controltogether.com/cryptopad/) plays its controller on a game computer too, without any picture (`controltogether-pad`). Nothing of it passes through gamernova.net. Setup, removal, the network and what has been tried: [docs/game-computer.md](docs/game-computer.md).
 
 ---
 
@@ -384,7 +390,7 @@ Programs on your own computer, a booking system or a stream deck, can do the sam
   <img src="docs/images/screenshots/stream-menu.jpg" alt="The stream menu: the Play Together panel with the room, who gets in, who controls, the players with a webcam, voice and webcam, and the bar at the bottom" width="820">
 </div>
 
-The **chat** (**Ctrl+T**, **⌘T** on a Mac) and your **friends** open beside the game, so the game goes on while you write.
+The **chat** (**Ctrl+T**, **⌘T** on a Mac) and your **friends** open beside the game, so the game goes on while you write. The **statistics** button steps through one compact line (what it shows is yours to choose under Settings › Sound & Wi-Fi), every number, and none.
 
 <table>
   <tr>
