@@ -121,12 +121,20 @@ fun HomeScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Image(painterResource(R.drawable.logo), contentDescription = null, modifier = Modifier.size(if (tv) 72.dp else 56.dp))
                     Spacer(Modifier.size(14.dp))
-                    Column {
+                    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f)) {
+                      Column {
+                        // One line always: smaller on a narrow phone
                         Text(
                             "ControlTogether",
-                            style = MaterialTheme.typography.displaySmall.copy(brush = Ct.nameGradient),
+                            style = MaterialTheme.typography.displaySmall.copy(
+                                brush = Ct.nameGradient,
+                                fontSize = if (maxWidth < 300.dp) 24.sp else if (maxWidth < 380.dp) 28.sp else 34.sp,
+                            ),
+                            maxLines = 1,
+                            softWrap = false,
                         )
                         Text("Play your friends' games with them, from here.", style = MaterialTheme.typography.bodyMedium)
+                      }
                     }
                 }
             }
