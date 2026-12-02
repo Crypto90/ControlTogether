@@ -4,6 +4,10 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
+## 1.0.1
+
+- **The new look of the week comes with its controller skin.** The window that shows this week's new look now also shows the look's own controller skin, standing in front of the look's picture and playing by itself as on the Controller skins page, on the controller you chose there or the one you hold; the line under it names the skin.
+
 ## 1.0.0
 
 - **New: Control the game computer, with your own mouse and keyboard.** Playing on a game computer (a Steam Machine, a Steam Deck, a PC in another room), the stream menu's room panel has **Control the game computer**: switched on, your pointer over its picture, clicks, the wheel and every key work there, in Game Mode and on the desktop, alone or with friends, at home or over the internet. **Ctrl+O** (**⌘O** on a Mac) still opens the menu, which lets go of every key. It is on by default on the game computer's desktop (SteamOS's Desktop Mode, Windows, macOS, a Linux desktop) and off in Game Mode, where a controller plays; what you switch is kept for that game computer and that mode, and it follows when the game computer switches modes. Friends you let control it share the one pointer with you, yours first. While it is on, the mouse and keyboard work there rather than as a controller, and your own pointer hides over the picture, where the game computer's is drawn (it shows over the bars around it, the menu, and in Game Mode, whose picture has no pointer). Needs the game computer from 0.9.8 (the app says so with an older one); a Mac game computer needs the Accessibility permission. See [docs/remote-desktop.md](docs/remote-desktop.md#control-the-game-computer).
