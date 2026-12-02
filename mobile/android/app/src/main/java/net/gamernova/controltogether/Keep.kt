@@ -53,6 +53,40 @@ class Keep(private val context: Context) {
     var stun: String
         get() = prefs.getString("stun", "") ?: ""
         set(v) = prefs.edit().putString("stun", v).apply()
+    // ---- Hosting: sharing one's console, game computer or this device with friends
+
+    /** Friends without the app join in their web browser. */
+    var hostWeb: Boolean
+        get() = prefs.getBoolean("host_web", true)
+        set(v) = prefs.edit().putBoolean("host_web", v).apply()
+    /** The relay: 0 off, 1 the project's (a supporter key, or an access key of its own), 2 one's own (its link). */
+    var relayMode: Int
+        get() = prefs.getInt("relay_mode", 0)
+        set(v) = prefs.edit().putInt("relay_mode", v).apply()
+    var relayKey: String
+        get() = prefs.getString("relay_key", "") ?: ""
+        set(v) = prefs.edit().putString("relay_key", v).apply()
+    var relayLink: String
+        get() = prefs.getString("relay_link", "") ?: ""
+        set(v) = prefs.edit().putString("relay_link", v).apply()
+    /** Who gets in: 0 Join and play, 1 Join as viewers, 2 Ask to join (ct_host_new's policy). */
+    var hostPolicy: Int
+        get() = prefs.getInt("host_policy", 2)
+        set(v) = prefs.edit().putInt("host_policy", v).apply()
+    /** A public room: on the list, with its title, game and language. */
+    var roomPublic: Boolean
+        get() = prefs.getBoolean("room_public", false)
+        set(v) = prefs.edit().putBoolean("room_public", v).apply()
+    var roomTitle: String
+        get() = prefs.getString("room_title", "") ?: ""
+        set(v) = prefs.edit().putString("room_title", v).apply()
+    var roomGame: String
+        get() = prefs.getString("room_game", "") ?: ""
+        set(v) = prefs.edit().putString("room_game", v).apply()
+    var roomLang: String
+        get() = prefs.getString("room_lang", "") ?: ""
+        set(v) = prefs.edit().putString("room_lang", v).apply()
+
     /** How strongly the controller rumbles: 0 off … 3 normal … 5 very strong (the desktop's levels). */
     var rumbleLevel: Int
         get() = prefs.getInt("rumble_level", 3)

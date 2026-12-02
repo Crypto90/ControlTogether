@@ -16,7 +16,10 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.WindowManager
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -63,21 +66,102 @@ class MainActivity : ComponentActivity() {
     private var finderJob: kotlinx.coroutines.Job? = null
     private var consoleSession by mutableStateOf<ConsoleSession?>(null)
     private var registering by mutableStateOf<FoundConsole?>(null)
-    /** Sharing one's own console or game computer with friends from this device. */
+    /** Sharing one's own console or game computer, or this device's screen, with friends from here. */
     private var hostShare by mutableStateOf<HostShare?>(null)
+    /** The share sheet: 0 not shown, 1 for the console or game computer playing, 2 for this device. */
+    private var shareAsk by mutableStateOf(0)
+    /** The host's voice chat waits for the microphone's permission. */
+    private var hostTalkAsked = false
 
-    private fun startSharing() {
+    private fun newHost(setup: HostSetup): HostShare {
+        val h = HostShare(this, keep, name.ifBlank { defaultName() }, avatar, setup)
+        h.onCount = { n -> HostingService.update(this, n) }
+        return h
+    }
+
+    /** Sharing what plays here (one's console or game computer); it goes on in the background (HostingService). */
+    private fun startSharing(setup: HostSetup) {
         val s = consoleSession ?: return
         if (hostShare != null) return
-        // Seven friends at most, as a room of the desktop's without a relay (eight with the host)
-        val h = HostShare(this, name.ifBlank { defaultName() }, avatar, 7, false)
+        val h = newHost(setup)
         hostShare = h
         h.start(s)
+        askNotifications()
+        HostingService.startConsole(this)
+    }
+
+    /** Sharing this device's own screen: Android asks for the sound (the microphone's permission) and the notification, then for the screen. */
+    private fun shareDevice(setup: HostSetup) {
+        if (hostShare != null) return
+        hostShare = newHost(setup)
+        val wanted = buildList {
+            if (Build.VERSION.SDK_INT >= 29 && ContextCompat.checkSelfPermission(this@MainActivity, android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+                add(android.Manifest.permission.RECORD_AUDIO)
+            if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this@MainActivity, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                add(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (wanted.isEmpty()) askScreen() else askDevicePermissions.launch(wanted.toTypedArray())
+    }
+
+    private val askDevicePermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { askScreen() }
+    private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
+    private fun askNotifications() {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            askNotify.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    private fun askScreen() {
+        if (hostShare?.device != true) return
+        val mpm = getSystemService(android.media.projection.MediaProjectionManager::class.java)
+        val asked = mpm != null && runCatching { screenAnswer.launch(mpm.createScreenCaptureIntent()) }.isSuccess
+        if (!asked) {
+            stopSharing()
+            android.widget.Toast.makeText(this, "This device cannot share its screen.", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /** Android's "Start now" (or not): the service starts, and gets the screen for us. */
+    private val screenAnswer = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val data = r.data
+        if (hostShare?.device != true) return@registerForActivityResult
+        if (r.resultCode != RESULT_OK || data == null) {
+            stopSharing()
+            return@registerForActivityResult
+        }
+        HostingService.onProjection = { projection -> runOnUiThread { deviceProjection(projection) } }
+        HostingService.startDevice(this, r.resultCode, data)
+    }
+
+    private fun deviceProjection(projection: android.media.projection.MediaProjection?) {
+        val h = hostShare
+        if (projection == null || h == null || !h.device) {
+            projection?.stop()
+            stopSharing()
+            if (projection == null) android.widget.Toast.makeText(this, "This device's screen could not be shared.", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        val capture = DeviceCapture(this, projection)
+        capture.onEnded = { runOnUiThread { stopSharing() } }
+        h.startDevice(capture)
     }
 
     private fun stopSharing() {
+        HostingService.onProjection = null
         hostShare?.close()
         hostShare = null
+        hostTalkAsked = false
+        HostingService.stop(this)
+    }
+
+    /** The host's own voice chat: the microphone's permission first, as for a guest. */
+    private fun hostTalk(on: Boolean) {
+        val h = hostShare ?: return
+        if (on && ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            hostTalkAsked = true
+            askMic.launch(android.Manifest.permission.RECORD_AUDIO)
+        } else
+            h.talk(on)
     }
     // Your game computer
     private val gcStore by lazy { GameComputerStore(this) }
@@ -429,7 +513,10 @@ class MainActivity : ComponentActivity() {
 
     /** The voice chat asks for the microphone the first time it is switched on. */
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) session?.talk(true)
+        if (granted) {
+            if (hostTalkAsked) hostShare?.talk(true) else session?.talk(true)
+        }
+        hostTalkAsked = false
     }
 
     /** The webcam asks for the camera the first time it is switched on. */
@@ -498,6 +585,8 @@ class MainActivity : ComponentActivity() {
         readLink(intent)
         displays.registerDisplayListener(displayListener, null)
         if (Build.VERSION.SDK_INT >= 26) window.decorView.setOnCapturedPointerListener { _, e -> onCaptured(e) }
+        // Stop sharing from the notification (or the app swiped away)
+        HostingService.onStop = { runOnUiThread { stopSharing() } }
         setContent {
             CtTheme {
               androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
@@ -507,8 +596,21 @@ class MainActivity : ComponentActivity() {
                     net.gamernova.controltogether.ui.ConsolePlayScreen(
                         session = cs, tv = tv, padInUse = padInUse,
                         onTouchPad = { touchPad = it; sendPad() }, onLeave = { leaveConsole() },
-                        host = hostShare, onShare = { startSharing() }, onStopSharing = { stopSharing() },
+                        host = hostShare, onShare = { shareAsk = 1 }, onStopSharing = { stopSharing() },
+                        onHostTalk = { hostTalk(it) },
                     )
+                } else if (s == null && hostShare?.device == true) {
+                    // Sharing this device: the panel is the app's page while it runs
+                    val h = hostShare!!
+                    androidx.compose.foundation.layout.Box(
+                        androidx.compose.ui.Modifier.fillMaxSize()
+                            .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(net.gamernova.controltogether.ui.Ct.ground, net.gamernova.controltogether.ui.Ct.field)))
+                            .statusBarsPadding().navigationBarsPadding(),
+                        contentAlignment = androidx.compose.ui.Alignment.Center,
+                    ) {
+                        net.gamernova.controltogether.ui.HostPanel(h, onStop = { stopSharing() }, onClose = { moveTaskToBack(true) },
+                            onTalk = { hostTalk(it) }, closeLabel = "Back to your game")
+                    }
                 } else if (s != null && secondOn && gameOnSecond) {
                     CompanionScreen(s, onSwap = { swapScreens() }, onLeave = { leave() })
                 } else if (s == null) {
@@ -540,6 +642,7 @@ class MainActivity : ComponentActivity() {
                                 onPlay = { playComputer(it) }, onPair = { pairing = it },
                                 onForget = { myComputers = gcStore.forget(it) },
                             )
+                            net.gamernova.controltogether.ui.ThisDeviceCard(onShare = { shareAsk = 2 })
                         },
                     )
                 } else {
@@ -573,6 +676,20 @@ class MainActivity : ComponentActivity() {
                         onLooks = { openLooks() },
                         onClose = { closeSettings() },
                     )
+                }
+                if (shareAsk != 0) {
+                    val device = shareAsk == 2
+                    val cs2 = consoleSession
+                    val kind = if (device || cs2 == null) "" else if (cs2.label == "Game computer") "pc" else if (cs2.label == "PS5") "ps5" else "ps4"
+                    androidx.compose.foundation.layout.Box(
+                        androidx.compose.ui.Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f))
+                            .statusBarsPadding().navigationBarsPadding(),
+                        contentAlignment = androidx.compose.ui.Alignment.Center,
+                    ) {
+                        net.gamernova.controltogether.ui.ShareSetup(keep, name.ifBlank { defaultName() }, kind, device,
+                            onStart = { setup -> shareAsk = 0; if (setup.device) shareDevice(setup) else startSharing(setup) },
+                            onClose = { shareAsk = 0 })
+                    }
                 }
                 looks?.let { l -> net.gamernova.controltogether.ui.LooksScreen(l, onClose = { closeLooks() }) }
                 pairing?.let { p ->
@@ -681,6 +798,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        HostingService.onStop = null
+        stopSharing()
         consoleSession?.close()
         session?.close()
         displays.unregisterDisplayListener(displayListener)

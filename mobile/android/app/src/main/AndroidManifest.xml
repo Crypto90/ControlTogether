@@ -18,6 +18,15 @@
     <!-- The app updating itself from the project's releases (Updater.kt): Android asks the user to
          allow it once, and to confirm each update -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Sharing with friends goes on in the background (HostingService): its notification, the
+         processor and the Wi-Fi kept awake; one's console or game computer is a connected device,
+         this device's own screen a media projection -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.software.leanback" android:required="false" />
@@ -66,6 +75,12 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+
+        <!-- Sharing with friends while the app is in the background (HostingService.kt) -->
+        <service
+            android:name=".HostingService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice|mediaProjection" />
 
         <!-- Android's answers to an update's install (Updater.kt): only the app's own PendingIntent reaches it -->
         <receiver

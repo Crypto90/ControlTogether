@@ -12,59 +12,175 @@ import java.net.URL
 import kotlin.concurrent.thread
 
 /** Somebody who knocks while friends are let in by hand. */
-data class Knock(val id: String, val name: String)
+data class Knock(val id: String, val name: String, val web: Boolean = false)
 
-/** Who is here while sharing from this device. */
+/** Who is here while sharing from this device, and how friends find the room. */
 data class HostRoom(
     val mode: String = "together",
     val locked: Boolean = false,
     val players: List<Player> = emptyList(),
     val pending: List<Knock> = emptyList(),
+    /** The invite for the app, the link for web browsers ("" without), the room code ("" until the list keeps it). */
+    val invite: String = "",
+    val web: String = "",
+    val code: String = "",
+    val codeProblem: String = "",
+    /** On the list of public rooms; why not when it should be. */
+    val listed: Boolean = false,
+    val listProblem: String = "",
+    /** The relay: 0 off, 1 connecting, 2 connected, 3 failed; fallback: friends join this device directly instead. */
+    val relay: Int = 0,
+    val relayError: String = "",
+    val relayFallback: Boolean = false,
 )
 
+/** How sharing starts: what the share sheet chose and what Settings › Hosting says. */
+data class HostSetup(
+    /** 0 Join and play, 1 Join as viewers, 2 Ask to join. */
+    val policy: Int,
+    val listed: Boolean,
+    val title: String,
+    val game: String,
+    val lang: String,
+    /** "ps5", "ps4", "pc" (a game computer) or "" (this device). */
+    val console: String,
+    val gameComputer: Boolean,
+    val device: Boolean,
+) {
+    fun roomJson(): String = JSONObject()
+        .put("public", listed).put("title", title.trim()).put("game", game.trim()).put("lang", lang)
+        .put("console", console).put("titleId", "").put("gc", gameComputer)
+        .toString()
+}
+
 /**
- * Sharing one's own console or game computer with friends from this device (ct_host_*): the
- * desktop app's Host page in short. The session plays on as before; its picture and sound go to
- * the guests too, and everybody's controllers, mixed, go to the console.
+ * Sharing with friends from this device (ct_host_*), the desktop app's Host page in short: one's
+ * own console or game computer (its picture and sound to the friends too, everybody's controllers
+ * mixed back to it), or this device's own screen and sound (DeviceCapture), which friends watch.
+ * The invite, the link for web browsers, the room code, the public room, the relay, the voice chat.
  */
-class HostShare(private val context: Context, name: String, avatar: ByteArray?, maxGuests: Int, ask: Boolean) : HostListener {
-    private var handle = Native.hostNew(name, avatar, maxGuests, ask, this)
+class HostShare(private val context: Context, private val keep: Keep, name: String, avatar: ByteArray?, val setup: HostSetup) : HostListener {
+    private val lock = Any()
+    private var handle = 0L
     private val _room = MutableStateFlow(HostRoom())
     val room: StateFlow<HostRoom> = _room
     private val _chat = MutableStateFlow<List<ChatLine>>(emptyList())
     val chat: StateFlow<List<ChatLine>> = _chat
-    private val _invite = MutableStateFlow("")
-    val invite: StateFlow<String> = _invite
     private val _problem = MutableStateFlow("")
     val problem: StateFlow<String> = _problem
+    private val _pictures = MutableStateFlow<Map<String, ByteArray>>(emptyMap())
+    /** Players' pictures by their hash (Player.avatar). */
+    val pictures: StateFlow<Map<String, ByteArray>> = _pictures
+    private val _talking = MutableStateFlow(false)
+    val talking: StateFlow<Boolean> = _talking
+    private val _muted = MutableStateFlow(false)
+    val muted: StateFlow<Boolean> = _muted
+    /** Whether sharing has started (the invite is there). */
+    private val _started = MutableStateFlow(false)
+    val started: StateFlow<Boolean> = _started
+    val device get() = setup.device
+    /** Called with the number of people here (the host too) when it changes: the notification says it. */
+    var onCount: ((Int) -> Unit)? = null
+    private var capture: DeviceCapture? = null
+    private val voices = HashMap<Int, AudioOut>()
+    private val mic = MicIn { pcm, count, rate -> synchronized(lock) { if (handle != 0L) Native.hostMic(handle, pcm, count, rate) } }
 
-    /** Starts sharing what `session` plays; the invite comes into `invite`. */
-    fun start(session: ConsoleSession) {
-        val h = handle
-        if (h == 0L) {
-            _problem.value = "Sharing could not start here."
-            return
-        }
-        thread(name = "ct-host-start") {
-            val answer = Native.hostStart(h, localAddress())
-            if (answer.startsWith("!")) {
-                _problem.value = answer.substring(1)
-                return@thread
+    init {
+        val relay = keep.relayMode
+        // Eight in the room with the host, sixteen with a relay
+        val h = Native.hostNew(name, avatar, if (relay != 0) 15 else 7, setup.policy, this)
+        handle = h
+        if (h == 0L) _problem.value = "Sharing could not start here."
+        else {
+            Native.hostNetwork(h, keep.meet, keep.stun)
+            Native.hostWeb(h, keep.hostWeb)
+            if (relay != 0) {
+                val key = if (relay == 1) keep.relayKey.ifBlank { keep.supporterKey } else keep.relayLink
+                Native.hostRelay(h, relay, key)?.let { _problem.value = "The relay: $it Change it in Settings › Hosting." }
             }
-            _invite.value = Rooms.shown(answer)
+            Native.hostRoom(h, setup.roomJson())
+            if (keep.supporterKey.isNotBlank()) Native.hostSupporter(h, keep.supporterKey)
+        }
+    }
+
+    /** Starts sharing what `session` plays; the invite comes into `room`. */
+    fun start(session: ConsoleSession) {
+        if (_problem.value.isNotEmpty()) return
+        thread(name = "ct-host-start") {
+            val h = synchronized(lock) { handle }
+            if (h == 0L) return@thread
+            if (!begin(h)) return@thread
             session.shareWith(h)
         }
     }
 
-    fun mode(m: Int) { if (handle != 0L) Native.hostMode(handle, m) }
-    fun admit(k: Knock, allow: Boolean) { if (handle != 0L) Native.hostAdmit(handle, k.id, allow) }
-    fun kick(slot: Int) { if (handle != 0L) Native.hostKick(handle, slot) }
-    fun lock(on: Boolean) { if (handle != 0L) Native.hostLock(handle, on) }
-    fun say(text: String) { if (handle != 0L && text.isNotBlank()) Native.hostChat(handle, text.trim()) }
+    /** Starts sharing this device's own screen and sound from `c`, which has its projection already. */
+    fun startDevice(c: DeviceCapture) {
+        if (_problem.value.isNotEmpty()) {
+            c.stop()
+            return
+        }
+        thread(name = "ct-host-start") {
+            val h = synchronized(lock) { handle }
+            if (h == 0L || !begin(h)) {
+                c.stop()
+                return@thread
+            }
+            Native.hostShareDevice(h, c.width, c.height, c.fps)
+            synchronized(lock) { capture = c }
+            c.onVideo = { buf, offset, size -> synchronized(lock) { if (handle != 0L) Native.hostDeviceVideo(handle, buf, offset, size) } }
+            c.onAudio = { pcm, frames -> synchronized(lock) { if (handle != 0L) Native.hostDeviceAudio(handle, pcm, frames, 2, 48000) } }
+            if (!c.begin()) _problem.value = "This device's screen could not be shared."
+        }
+    }
+
+    private fun begin(h: Long): Boolean {
+        val answer = Native.hostStart(h, localAddress())
+        if (answer.startsWith("!")) {
+            _problem.value = answer.substring(1)
+            return false
+        }
+        _room.value = _room.value.copy(invite = Rooms.shown(answer))
+        _started.value = true
+        return true
+    }
+
+    fun mode(m: Int) = call { Native.hostMode(it, m) }
+    fun admit(k: Knock, allow: Boolean) = call { Native.hostAdmit(it, k.id, allow) }
+    fun kick(slot: Int) = call { Native.hostKick(it, slot) }
+    fun lock(on: Boolean) = call { Native.hostLock(it, on) }
+    fun say(text: String) { if (text.isNotBlank()) call { Native.hostChat(it, text.trim()) } }
+
+    /** The voice chat: the microphone open or not (the app asked for it first), muted or not. */
+    fun talk(on: Boolean) {
+        _talking.value = on
+        if (!on) _muted.value = false
+        call { Native.hostSetMic(it, on, _muted.value) }
+        if (on) mic.start() else mic.stop()
+    }
+
+    fun mute(on: Boolean) {
+        _muted.value = on
+        call { Native.hostSetMic(it, _talking.value, on) }
+    }
+
+    private inline fun call(f: (Long) -> Unit) {
+        synchronized(lock) { if (handle != 0L) f(handle) }
+    }
 
     fun close() {
-        val h = handle
-        handle = 0L
+        mic.stop()
+        val (h, c) = synchronized(lock) {
+            val pair = handle to capture
+            handle = 0L
+            capture = null
+            pair
+        }
+        c?.stop()
+        synchronized(voices) {
+            voices.values.forEach { it.release() }
+            voices.clear()
+        }
         if (h != 0L) thread(name = "ct-host-end") { Native.hostFree(h) }
     }
 
@@ -80,11 +196,19 @@ class HostShare(private val context: Context, name: String, avatar: ByteArray?, 
         val pl = o.optJSONArray("players")
         val players = (0 until (pl?.length() ?: 0)).map { pl!!.getJSONObject(it) }.map {
             Player(it.optInt("slot"), it.optString("name"), it.optBoolean("host"), it.optBoolean("inControl"), it.optBoolean("canControl"),
-                it.optInt("controller"), it.optBoolean("web"), false, false, it.optInt("battery", 255), it.optInt("media"), "")
+                it.optInt("controller"), it.optBoolean("web"), it.optBoolean("supporter"), false, it.optInt("battery", 255), it.optInt("media"), it.optString("avatar"))
         }
         val pe = o.optJSONArray("pending")
-        val pending = (0 until (pe?.length() ?: 0)).map { pe!!.getJSONObject(it) }.map { Knock(it.optString("id"), it.optString("name")) }
-        _room.value = HostRoom(o.optString("mode"), o.optBoolean("locked"), players, pending)
+        val pending = (0 until (pe?.length() ?: 0)).map { pe!!.getJSONObject(it) }.map { Knock(it.optString("id"), it.optString("name"), it.optBoolean("web")) }
+        val before = _room.value
+        val invite = o.optString("invite").takeIf { it.isNotEmpty() }?.let { Rooms.shown(it) } ?: before.invite
+        _room.value = HostRoom(
+            mode = o.optString("mode"), locked = o.optBoolean("locked"), players = players, pending = pending,
+            invite = invite, web = o.optString("web"), code = o.optString("code"), codeProblem = o.optString("codeProblem"),
+            listed = o.optBoolean("listed"), listProblem = o.optString("listProblem"),
+            relay = o.optInt("relay"), relayError = o.optString("relayError"), relayFallback = o.optBoolean("relayFallback"),
+        )
+        if (players.size != before.players.size) onCount?.invoke(players.size)
     }
 
     override fun onChat(json: ByteArray) {
@@ -92,6 +216,21 @@ class HostShare(private val context: Context, name: String, avatar: ByteArray?, 
         val line = ChatLine(seq = o.optInt("seq"), up = 0, slot = o.optInt("slot"), name = o.optString("name"), text = o.optString("text"),
             own = o.optBoolean("own"), history = false, reply = 0, embed = null)
         _chat.value = (_chat.value.filterNot { it.seq == line.seq } + line).takeLast(200)
+    }
+
+    /** Friends' voices, each its own player, at the voices' volume. */
+    override fun onAudio(stream: Int, pcm: ShortArray, count: Int, channels: Int, rate: Int) {
+        val out = synchronized(voices) { voices.getOrPut(stream) { AudioOut(voice = true) } }
+        out.volume = keep.voiceVolume / 100f
+        out.write(pcm, count, channels, rate)
+    }
+
+    override fun onBlob(hash: String, data: ByteArray) {
+        _pictures.value = _pictures.value + (hash to data)
+    }
+
+    override fun onKeyframe() {
+        synchronized(lock) { capture }?.requestKeyframe()
     }
 
     override fun httpPost(url: String, body: String, timeoutMs: Int): ByteArray? = runCatching {

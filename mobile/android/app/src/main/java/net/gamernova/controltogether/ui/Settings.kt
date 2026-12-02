@@ -234,6 +234,45 @@ fun SettingsScreen(
             }
         }
 
+        item {
+            Group("Hosting") {
+                var web by remember { mutableStateOf(keep.hostWeb) }
+                Option("Friends in a web browser", "Friends without the app join in their web browser with a link.") {
+                    Switch(
+                        checked = web,
+                        onCheckedChange = { web = it; keep.hostWeb = it },
+                        colors = SwitchDefaults.colors(checkedTrackColor = Ct.brandFrom, checkedThumbColor = Color.White, uncheckedTrackColor = Ct.raised),
+                    )
+                }
+                val offered = remember { Native.relayOffered() }
+                var relay by remember { mutableIntStateOf(keep.relayMode.let { if (it == 1 && !offered) 0 else it }) }
+                var key by remember { mutableStateOf(keep.relayKey) }
+                var link by remember { mutableStateOf(keep.relayLink) }
+                Option(
+                    "Relay",
+                    when (relay) {
+                        1 -> "For supporters: friends join through the project's server, so this device sends the game only once, and up to 16 can play."
+                        2 -> "Paste your relay's link (controltogether-relay://…). Friends join through it, up to 16 with you."
+                        else -> "Off: friends join this device directly, up to 8 with you."
+                    },
+                ) {
+                    ButtonRow(spacing = 6.dp) {
+                        CtButton("Off", primary = relay == 0, onClick = { relay = 0; keep.relayMode = 0 }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
+                        if (offered) CtButton("The project's relay", primary = relay == 1, onClick = { relay = 1; keep.relayMode = 1 },
+                            padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
+                        CtButton("Your own relay", primary = relay == 2, onClick = { relay = 2; keep.relayMode = 2 }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
+                    }
+                }
+                if (relay == 1) {
+                    SettingField(key, { key = it; keep.relayKey = it.trim() }, "Access key")
+                    Note(if (keep.supporterKey.isBlank()) "Empty: your supporter key (Settings › Controller skins), which you do not have here yet."
+                        else "Empty: your supporter key.")
+                }
+                if (relay == 2) SettingField(link, { link = it; keep.relayLink = it.trim() }, "controltogether-relay://…")
+                if (inGame) Note("Hosting settings count from the next time you share.")
+            }
+        }
+
         item { UpdatesGroup() }
 
         item {
@@ -273,6 +312,24 @@ private fun Option(title: String, text: String, control: @Composable () -> Unit)
         }
         Box(Modifier.padding(top = 8.dp)) { control() }
     }
+}
+
+@Composable
+private fun SettingField(value: String, onChange: (String) -> Unit, placeholder: String) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        singleLine = true,
+        placeholder = { Text(placeholder, color = Ct.textDim) },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = Ct.focus, unfocusedBorderColor = Ct.lineStrong,
+            focusedContainerColor = Ct.field, unfocusedContainerColor = Ct.field,
+            cursorColor = Ct.focus, focusedTextColor = Ct.text, unfocusedTextColor = Ct.text,
+        ),
+        textStyle = TextStyle(fontFamily = Jakarta, fontSize = 15.sp, color = Ct.text),
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+    )
 }
 
 @Composable

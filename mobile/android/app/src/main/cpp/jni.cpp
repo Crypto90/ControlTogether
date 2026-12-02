@@ -640,12 +640,14 @@ JNIEXPORT void JNICALL FN(keyMouse)(JNIEnv *env, jobject, jlong h, jint buttons,
 
 // ---- hosting from this device
 
-/** A host, with its listener in Kotlin (HostListener: onState, onChat, httpPost). */
+/** A host, with its listener in Kotlin (HostListener: onState, onChat, onAudio, onBlob, onKeyframe, httpPost). */
 struct HostJni
 {
 	ct_host *host = nullptr;
 	jobject listener = nullptr;
-	jmethodID on_state = nullptr, on_chat = nullptr, http_post = nullptr;
+	jmethodID on_state = nullptr, on_chat = nullptr, on_audio = nullptr, on_blob = nullptr, on_keyframe = nullptr, http_post = nullptr;
+	jshortArray pcm = nullptr; // friends' voices, handed over in one array
+	std::mutex pcm_mutex;
 };
 
 void HostCall(HostJni *h, jmethodID m, const char *json)
@@ -689,24 +691,77 @@ int HostHttpPost(void *user, void *answer, const char *url, const char *body, ui
 	return 1;
 }
 
-JNIEXPORT jlong JNICALL FN(hostNew)(JNIEnv *env, jobject, jstring name, jbyteArray avatar, jint max_guests, jboolean ask, jobject listener)
+void HostAudio(void *user, int stream, const int16_t *pcm, size_t frames, int channels, int rate)
+{
+	auto *h = static_cast<HostJni *>(user);
+	JNIEnv *env = Env();
+	if(!env || !h->listener)
+		return;
+	std::lock_guard<std::mutex> lock(h->pcm_mutex);
+	const jsize n = static_cast<jsize>(frames * channels);
+	if(n > env->GetArrayLength(h->pcm))
+		return;
+	env->SetShortArrayRegion(h->pcm, 0, n, pcm);
+	env->CallVoidMethod(h->listener, h->on_audio, stream, h->pcm, n, channels, rate);
+	if(env->ExceptionCheck())
+		env->ExceptionClear();
+}
+
+void HostBlob(void *user, const char *hash, const uint8_t *data, size_t size)
+{
+	auto *h = static_cast<HostJni *>(user);
+	JNIEnv *env = Env();
+	if(!env || !h->listener)
+		return;
+	jstring hs = env->NewStringUTF(hash);
+	jbyteArray a = env->NewByteArray(static_cast<jsize>(size));
+	env->SetByteArrayRegion(a, 0, static_cast<jsize>(size), reinterpret_cast<const jbyte *>(data));
+	env->CallVoidMethod(h->listener, h->on_blob, hs, a);
+	env->DeleteLocalRef(hs);
+	env->DeleteLocalRef(a);
+	if(env->ExceptionCheck())
+		env->ExceptionClear();
+}
+
+void HostKeyframe(void *user)
+{
+	auto *h = static_cast<HostJni *>(user);
+	JNIEnv *env = Env();
+	if(!env || !h->listener)
+		return;
+	env->CallVoidMethod(h->listener, h->on_keyframe);
+	if(env->ExceptionCheck())
+		env->ExceptionClear();
+}
+
+ct_host *HostOf(jlong h) { return h ? reinterpret_cast<HostJni *>(h)->host : nullptr; }
+
+JNIEXPORT jlong JNICALL FN(hostNew)(JNIEnv *env, jobject, jstring name, jbyteArray avatar, jint max_guests, jint policy, jobject listener)
 {
 	auto *h = new HostJni;
 	h->listener = env->NewGlobalRef(listener);
 	jclass c = env->GetObjectClass(listener);
 	h->on_state = env->GetMethodID(c, "onState", "([B)V");
 	h->on_chat = env->GetMethodID(c, "onChat", "([B)V");
+	h->on_audio = env->GetMethodID(c, "onAudio", "(I[SIII)V");
+	h->on_blob = env->GetMethodID(c, "onBlob", "(Ljava/lang/String;[B)V");
+	h->on_keyframe = env->GetMethodID(c, "onKeyframe", "()V");
 	h->http_post = env->GetMethodID(c, "httpPost", "(Ljava/lang/String;Ljava/lang/String;I)[B");
+	h->pcm = static_cast<jshortArray>(env->NewGlobalRef(env->NewShortArray(5760 * 2)));
 	ct_callbacks cb{};
 	cb.user = h;
 	cb.http_post = HostHttpPost;
 	cb.state = [](void *u, const char *json) { HostCall(static_cast<HostJni *>(u), static_cast<HostJni *>(u)->on_state, json); };
 	cb.chat = [](void *u, const char *json) { HostCall(static_cast<HostJni *>(u), static_cast<HostJni *>(u)->on_chat, json); };
+	cb.audio = HostAudio;
+	cb.blob = HostBlob;
+	cb.keyframe = HostKeyframe;
 	const std::vector<uint8_t> a = Vec(env, avatar);
 	char why[256] = "";
-	h->host = ct_host_new(Str(env, name).c_str(), a.empty() ? nullptr : a.data(), a.size(), max_guests, ask ? 1 : 0, &cb, why, sizeof(why));
+	h->host = ct_host_new(Str(env, name).c_str(), a.empty() ? nullptr : a.data(), a.size(), max_guests, policy, &cb, why, sizeof(why));
 	if(!h->host)
 	{
+		env->DeleteGlobalRef(h->pcm);
 		env->DeleteGlobalRef(h->listener);
 		delete h;
 		return 0;
@@ -714,11 +769,35 @@ JNIEXPORT jlong JNICALL FN(hostNew)(JNIEnv *env, jobject, jstring name, jbyteArr
 	return reinterpret_cast<jlong>(h);
 }
 
+JNIEXPORT jboolean JNICALL FN(hostNetwork)(JNIEnv *env, jobject, jlong h, jboolean meet, jstring stun)
+{
+	return ct_host_set_network(HostOf(h), meet ? 1 : 0, Str(env, stun).c_str()) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL FN(hostWeb)(JNIEnv *, jobject, jlong h, jboolean on)
+{
+	return ct_host_set_web(HostOf(h), on ? 1 : 0) ? JNI_TRUE : JNI_FALSE;
+}
+
+/** Null when the relay is set, or why not. */
+JNIEXPORT jstring JNICALL FN(hostRelay)(JNIEnv *env, jobject, jlong h, jint mode, jstring key)
+{
+	char why[256] = "";
+	if(ct_host_set_relay(HostOf(h), mode, Str(env, key).c_str(), why, sizeof(why)))
+		return nullptr;
+	return env->NewStringUTF(why[0] ? why : "The relay cannot be used.");
+}
+
+JNIEXPORT jboolean JNICALL FN(relayOffered)(JNIEnv *, jobject) { return ct_relay_offered() ? JNI_TRUE : JNI_FALSE; }
+
+JNIEXPORT void JNICALL FN(hostRoom)(JNIEnv *env, jobject, jlong h, jstring json) { ct_host_set_room(HostOf(h), Str(env, json).c_str()); }
+JNIEXPORT void JNICALL FN(hostSupporter)(JNIEnv *env, jobject, jlong h, jstring key) { ct_host_set_supporter(HostOf(h), Str(env, key).c_str()); }
+
 /** The invite, or "!" and why. */
 JNIEXPORT jstring JNICALL FN(hostStart)(JNIEnv *env, jobject, jlong h, jstring address)
 {
 	char invite[2048] = "", why[256] = "";
-	if(!ct_host_start(reinterpret_cast<HostJni *>(h)->host, Str(env, address).c_str(), invite, sizeof(invite), why, sizeof(why)))
+	if(!ct_host_start(HostOf(h), Str(env, address).c_str(), invite, sizeof(invite), why, sizeof(why)))
 		return env->NewStringUTF((std::string("!") + why).c_str());
 	return env->NewStringUTF(invite);
 }
@@ -727,23 +806,61 @@ JNIEXPORT jstring JNICALL FN(hostStart)(JNIEnv *env, jobject, jlong h, jstring a
 JNIEXPORT void JNICALL FN(hostShare)(JNIEnv *, jobject, jlong h, jlong session)
 {
 	Session *s = From(session);
-	ct_host *host = reinterpret_cast<HostJni *>(h)->host;
+	ct_host *host = HostOf(h);
 	if(s->console)
 		ct_host_share_console(host, s->console);
 	else if(s->gc)
 		ct_host_share_gc(host, s->gc);
 }
 
-JNIEXPORT void JNICALL FN(hostMode)(JNIEnv *, jobject, jlong h, jint mode) { ct_host_set_mode(reinterpret_cast<HostJni *>(h)->host, mode); }
+JNIEXPORT void JNICALL FN(hostShareDevice)(JNIEnv *, jobject, jlong h, jint width, jint height, jint fps)
+{
+	ct_host_share_device(HostOf(h), width, height, fps);
+}
+
+/** One buffer of the encoder's output, straight from its direct ByteBuffer. */
+JNIEXPORT void JNICALL FN(hostDeviceVideo)(JNIEnv *env, jobject, jlong h, jobject buffer, jint offset, jint size)
+{
+	auto *data = static_cast<const uint8_t *>(env->GetDirectBufferAddress(buffer));
+	const jlong capacity = env->GetDirectBufferCapacity(buffer);
+	if(!data || offset < 0 || size <= 0 || offset + size > capacity)
+		return;
+	ct_host_device_video(HostOf(h), data + offset, static_cast<size_t>(size));
+}
+
+JNIEXPORT void JNICALL FN(hostDeviceAudio)(JNIEnv *env, jobject, jlong h, jshortArray pcm, jint frames, jint channels, jint rate)
+{
+	if(!pcm || frames <= 0 || channels <= 0 || frames * channels > env->GetArrayLength(pcm))
+		return;
+	jshort *p = env->GetShortArrayElements(pcm, nullptr);
+	ct_host_device_audio(HostOf(h), p, static_cast<size_t>(frames), channels, rate);
+	env->ReleaseShortArrayElements(pcm, p, JNI_ABORT);
+}
+
+JNIEXPORT void JNICALL FN(hostSetMic)(JNIEnv *, jobject, jlong h, jboolean open, jboolean muted)
+{
+	ct_host_set_mic(HostOf(h), open ? 1 : 0, muted ? 1 : 0);
+}
+
+JNIEXPORT void JNICALL FN(hostMic)(JNIEnv *env, jobject, jlong h, jshortArray pcm, jint count, jint rate)
+{
+	if(!pcm || count <= 0 || count > env->GetArrayLength(pcm))
+		return;
+	jshort *p = env->GetShortArrayElements(pcm, nullptr);
+	ct_host_mic(HostOf(h), p, static_cast<size_t>(count), rate);
+	env->ReleaseShortArrayElements(pcm, p, JNI_ABORT);
+}
+
+JNIEXPORT void JNICALL FN(hostMode)(JNIEnv *, jobject, jlong h, jint mode) { ct_host_set_mode(HostOf(h), mode); }
 JNIEXPORT void JNICALL FN(hostAdmit)(JNIEnv *env, jobject, jlong h, jstring id, jboolean allow)
 {
-	ct_host_admit(reinterpret_cast<HostJni *>(h)->host, Str(env, id).c_str(), allow ? 1 : 0);
+	ct_host_admit(HostOf(h), Str(env, id).c_str(), allow ? 1 : 0);
 }
-JNIEXPORT void JNICALL FN(hostKick)(JNIEnv *, jobject, jlong h, jint slot) { ct_host_kick(reinterpret_cast<HostJni *>(h)->host, slot); }
-JNIEXPORT void JNICALL FN(hostLock)(JNIEnv *, jobject, jlong h, jboolean locked) { ct_host_lock(reinterpret_cast<HostJni *>(h)->host, locked ? 1 : 0); }
+JNIEXPORT void JNICALL FN(hostKick)(JNIEnv *, jobject, jlong h, jint slot) { ct_host_kick(HostOf(h), slot); }
+JNIEXPORT void JNICALL FN(hostLock)(JNIEnv *, jobject, jlong h, jboolean locked) { ct_host_lock(HostOf(h), locked ? 1 : 0); }
 JNIEXPORT jint JNICALL FN(hostChat)(JNIEnv *env, jobject, jlong h, jstring text)
 {
-	return ct_host_chat(reinterpret_cast<HostJni *>(h)->host, Str(env, text).c_str());
+	return ct_host_chat(HostOf(h), Str(env, text).c_str());
 }
 
 JNIEXPORT void JNICALL FN(hostFree)(JNIEnv *env, jobject, jlong h)
@@ -752,6 +869,7 @@ JNIEXPORT void JNICALL FN(hostFree)(JNIEnv *env, jobject, jlong h)
 	if(!host)
 		return;
 	ct_host_free(host->host); // no callback after this
+	env->DeleteGlobalRef(host->pcm);
 	env->DeleteGlobalRef(host->listener);
 	delete host;
 }

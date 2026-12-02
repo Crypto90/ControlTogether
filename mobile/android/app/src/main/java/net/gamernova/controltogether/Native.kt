@@ -92,9 +92,28 @@ object Native {
 
     // ---- hosting from this device: one's own console or game computer shared with friends
 
-    external fun hostNew(name: String, avatar: ByteArray?, maxGuests: Int, ask: Boolean, listener: HostListener): Long
+    /** policy: 0 Join and play, 1 Join as viewers, 2 Ask to join. */
+    external fun hostNew(name: String, avatar: ByteArray?, maxGuests: Int, policy: Int, listener: HostListener): Long
+    /** Before hostStart: the meeting point and the STUN server, as setNetwork. */
+    external fun hostNetwork(host: Long, meet: Boolean, stun: String): Boolean
+    /** Before hostStart: friends in a web browser too; false when this build cannot. */
+    external fun hostWeb(host: Long, on: Boolean): Boolean
+    /** Before hostStart: 0 no relay, 1 the project's (key: a supporter or access key), 2 one's own (key: its link). Null, or why not. */
+    external fun hostRelay(host: Long, mode: Int, key: String): String?
+    /** Whether this build knows the project's relay. */
+    external fun relayOffered(): Boolean
+    /** The room for invites and the list of public rooms (JSON: public, title, game, lang, console, titleId, gc). */
+    external fun hostRoom(host: Long, json: String)
+    external fun hostSupporter(host: Long, key: String)
     /** The invite for friends, or "!" and why. */
     external fun hostStart(host: Long, address: String): String
+    /** This device's own screen as what is shared: its size and frame rate; then its encoder's H.264 and its sound. */
+    external fun hostShareDevice(host: Long, width: Int, height: Int, fps: Int)
+    external fun hostDeviceVideo(host: Long, data: java.nio.ByteBuffer, offset: Int, size: Int)
+    external fun hostDeviceAudio(host: Long, pcm: ShortArray, frames: Int, channels: Int, rate: Int)
+    /** The host's own voice chat, as setMic and mic. */
+    external fun hostSetMic(host: Long, open: Boolean, muted: Boolean)
+    external fun hostMic(host: Long, pcm: ShortArray, count: Int, rate: Int)
     /** Shares what a session (one's own console or game computer) plays. */
     external fun hostShare(host: Long, session: Long)
     /** 0 Together, 1 One at a time, 2 Only me, 3 Each their own controller. */
@@ -208,9 +227,15 @@ interface FinderListener {
     fun onFound(json: ByteArray)
 }
 
-/** A host on this device (Native.hostNew): who is here, the chat, the meeting point's requests. */
+/** A host on this device (Native.hostNew): who is here, the chat, the meeting point's and the list's requests. */
 interface HostListener {
     fun onState(json: ByteArray)
     fun onChat(json: ByteArray)
+    /** A friend's voice (stream 16 + their slot), decoded. */
+    fun onAudio(stream: Int, pcm: ShortArray, count: Int, channels: Int, rate: Int)
+    /** A player's picture by its hash. */
+    fun onBlob(hash: String, data: ByteArray)
+    /** Sharing this device: the encoder's next frame should be a key frame. */
+    fun onKeyframe()
     fun httpPost(url: String, body: String, timeoutMs: Int): ByteArray?
 }

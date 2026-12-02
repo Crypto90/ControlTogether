@@ -270,6 +270,8 @@ fun ConsolePlayScreen(
     host: net.gamernova.controltogether.HostShare? = null,
     onShare: () -> Unit = {},
     onStopSharing: () -> Unit = {},
+    /** The host's own voice chat (the app asks for the microphone first). */
+    onHostTalk: (Boolean) -> Unit = {},
 ) {
     var hostOpen by remember { mutableStateOf(false) }
     BackHandler { onLeave() }
@@ -363,7 +365,7 @@ fun ConsolePlayScreen(
         }
         if (hostOpen && host != null) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)), contentAlignment = Alignment.Center) {
-                HostPanel(host, onStop = { hostOpen = false; onStopSharing() }, onClose = { hostOpen = false })
+                HostPanel(host, onStop = { hostOpen = false; onStopSharing() }, onClose = { hostOpen = false }, onTalk = onHostTalk)
             }
         }
     }
