@@ -26,6 +26,9 @@ final class VideoLayer {
     private var observers: [NSObjectProtocol] = []
     /// A still of the next key frame is wanted (a public room's picture in the list): decoded apart, then nil again.
     private var wantStill: ((CGImage?) -> Void)?
+    /// Frames handed to the layer to show, and frames left out here (waiting for a key frame), since asked (on `queue`).
+    private var shownCount = 0
+    private var droppedCount = 0
 
     init() {
         layer.videoGravity = .resizeAspect
@@ -58,20 +61,32 @@ final class VideoLayer {
                 makeFormat(from: data) // parameter sets in band, as some hosts send them
             }
             guard let format else { return }
-            if needKey && !key { return }
+            if needKey && !key { droppedCount += 1; return }
             if layer.status == .failed {
                 layer.flush()
                 needKey = true
+                droppedCount += 1
                 onNeedKeyframe?()
                 return
             }
             needKey = false
             guard let sample = sampleBuffer(lengthPrefixed(data), format: format) else { return }
             layer.enqueue(sample)
+            shownCount += 1
             if key, let done = wantStill {
                 wantStill = nil
                 done(still(sample, format: format))
             }
+        }
+    }
+
+    /// For the statistics: frames shown and dropped here since the last call (not from the queue).
+    func takeCounts() -> (shown: Int, dropped: Int) {
+        queue.sync {
+            let c = (shown: shownCount, dropped: droppedCount)
+            shownCount = 0
+            droppedCount = 0
+            return c
         }
     }
 

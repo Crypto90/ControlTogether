@@ -135,7 +135,8 @@ struct ChatView: View {
     @ObservedObject var session: Session
     @State private var text = ""
     @State private var replyTo: ChatLine?
-    @Environment(\.openURL) private var openURL
+    /// Settings › Chat: Preview links I post.
+    @AppStorage("chat_previews") private var previews = true
 
     private var you: Int { session.room?.you ?? -1 }
     private var shown: [ChatLine] { session.chat.filter { !session.marks.deleted.contains($0.seq) } }
@@ -147,11 +148,24 @@ struct ChatView: View {
                 ScrollView {
                     LazyVStack(spacing: 10) {
                         ForEach(shown) { m in message(m).id(m.id) }
+                        // Ours on their way: their preview being made, or the host not there yet
+                        ForEach(session.pending) { p in
+                            VStack(alignment: .trailing, spacing: 2) {
+                                Text(p.text).font(Ct.font(16)).foregroundColor(Ct.text)
+                                    .padding(.horizontal, 12).padding(.vertical, 7)
+                                    .background(RoundedRectangle(cornerRadius: 14).fill(Ct.buttonFrom.opacity(0.3)))
+                                Text("Sending…").font(Ct.font(11)).foregroundColor(Ct.textDim)
+                            }
+                            .opacity(0.7)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                            .id("pending-\(p.id)")
+                        }
                     }
                     .padding(.horizontal, 16)
                 }
-                .onChange(of: shown.count) { _ in
-                    if let last = shown.last { withAnimation { reader.scrollTo(last.id, anchor: .bottom) } }
+                .onChange(of: shown.count + session.pending.count) { _ in
+                    if let p = session.pending.last { withAnimation { reader.scrollTo("pending-\(p.id)", anchor: .bottom) } }
+                    else if let last = shown.last { withAnimation { reader.scrollTo(last.id, anchor: .bottom) } }
                 }
             }
             if let r = replyTo {
@@ -161,16 +175,8 @@ struct ChatView: View {
                     Button("✕") { replyTo = nil }.foregroundColor(Ct.textDim)
                 }.padding(.horizontal, 16)
             }
-            HStack(spacing: 8) {
-                TextField("", text: $text, prompt: Text(replyTo == nil ? "Write something" : "Your answer").foregroundColor(Ct.textDim))
-                    .font(Ct.font(15)).foregroundColor(Ct.text)
-                    .submitLabel(.send).onSubmit(send)
-                    .padding(12)
-                    .background(RoundedRectangle(cornerRadius: 12).fill(Ct.field))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Ct.lineStrong, lineWidth: 1))
-                Button("Send", action: send).buttonStyle(CtButtonStyle()).disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
-            .padding(16)
+            ChatComposer(text: $text, prompt: replyTo == nil ? "Write something" : "Your answer", send: send)
+                .padding(16)
         }
         .background(Ct.card.ignoresSafeArea())
     }
@@ -184,18 +190,7 @@ struct ChatView: View {
                     Text("↪ \(q.name): \(q.text)").font(Ct.font(12)).foregroundColor(Ct.textDim).lineLimit(1)
                 }
                 Text(m.text).font(Ct.font(16)).foregroundColor(Ct.text)
-                if let e = m.embed {
-                    VStack(alignment: .leading, spacing: 2) {
-                        if let data = session.blobs[e.image], let image = UIImage(data: data) {
-                            Image(uiImage: image).resizable().scaledToFill().frame(height: 120).clipped().cornerRadius(8)
-                        }
-                        if !e.site.isEmpty { Text(e.site).font(Ct.font(12)).foregroundColor(Ct.headingSoft) }
-                        if !e.title.isEmpty { Text(e.title).font(Ct.font(14, .semibold)).foregroundColor(Ct.text).lineLimit(2) }
-                        if !e.description.isEmpty { Text(e.description).font(Ct.font(12)).foregroundColor(Ct.textSoft).lineLimit(3) }
-                    }
-                    .padding(8).background(RoundedRectangle(cornerRadius: 10).fill(Color.black.opacity(0.25)))
-                    .onTapGesture { if let url = URL(string: e.url) { openURL(url) } }
-                }
+                if let e = m.embed { EmbedCard(embed: e, pictures: session.blobs) }
             }
             .padding(.horizontal, 12).padding(.vertical, 7)
             .background(RoundedRectangle(cornerRadius: 14).fill(mine ? Ct.buttonFrom.opacity(0.55) : Ct.raised))
@@ -230,7 +225,8 @@ struct ChatView: View {
     }
 
     private func send() {
-        if let r = replyTo { session.reply(text, to: r.seq) } else { session.send(text) }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        session.say(text, reply: replyTo?.seq ?? 0, previews: previews)
         text = ""
         replyTo = nil
     }

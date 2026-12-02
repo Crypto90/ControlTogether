@@ -13,8 +13,37 @@ final class AppSettings {
 
     init() {
         d.register(defaults: ["vol_game": 100, "vol_voice": 100, "vol_music": 80, "meet": true, "stun": "", "rumble_level": 3,
-                              "host_web": true, "share_policy": 2, "share_device_policy": 2])
+                              "host_web": true, "share_policy": 2, "share_device_policy": 2,
+                              "chat_previews": true, "stats_level": 0, "stats_items": Int(CT_STATS_DEFAULT)])
     }
+
+    // ---- The chat and the stream statistics (the desktop's Voice & webcam › Chat, Sound & Wi-Fi › Stream statistics)
+
+    /// Preview links I post: this app opens the link once to make the preview.
+    var chatPreviews: Bool { get { d.bool(forKey: "chat_previews") } set { d.set(newValue, forKey: "chat_previews") } }
+    /// The statistics while playing: 0 off, 1 compact (one line of the chosen items), 2 detailed.
+    var statsLevel: Int { get { d.integer(forKey: "stats_level") } set { d.set(max(0, min(2, newValue)), forKey: "stats_level") } }
+    /// What the compact line shows: CT_STATS_* bits.
+    var statsItems: Int { get { d.integer(forKey: "stats_items") } set { d.set(newValue, forKey: "stats_items") } }
+
+    /// What this app cannot measure: a decoder's time (the system's display layer decodes), a game computer's encoder.
+    static let statsSkipped = UInt32(CT_STATS_DECODE) | UInt32(CT_STATS_ENCODER)
+
+    /// The compact line's items with the desktop's words: (bit, title, explaining line).
+    static let statsChoices: [(bit: Int, title: String, text: String)] = {
+        var out = [CChar](repeating: 0, count: 4096)
+        _ = ct_stats_items(statsSkipped, &out, out.count)
+        guard let data = String(cString: out).data(using: .utf8),
+              let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
+        return list.map { (bit: $0["bit"] as? Int ?? 0, title: $0["title"] as? String ?? "", text: $0["text"] as? String ?? "") }
+    }()
+
+    // ---- Hosting: one's own music in the room (the desktop's Music… menu)
+
+    /// Guests play music of their own to the room.
+    var guestsPlayMusic: Bool { get { d.bool(forKey: "host_guests_play_music") } set { d.set(newValue, forKey: "host_guests_play_music") } }
+    /// Guests play, pause and skip the host's music.
+    var guestsControlMusic: Bool { get { d.bool(forKey: "host_guests_control_music") } set { d.set(newValue, forKey: "host_guests_control_music") } }
 
     var gameVolume: Int { get { d.integer(forKey: "vol_game") } set { d.set(newValue, forKey: "vol_game") } }
     var voiceVolume: Int { get { d.integer(forKey: "vol_voice") } set { d.set(newValue, forKey: "vol_voice") } }
@@ -199,6 +228,9 @@ struct SettingsView: View {
     @State private var relay = 0
     @State private var relayLink = ""
     @State private var accessKey = ""
+    @State private var previews = true
+    @State private var statsLevel = 0
+    @State private var statsItems = Int(CT_STATS_DEFAULT)
     private let relayOffered = ct_relay_offered() != 0
 
     var body: some View {
@@ -226,10 +258,46 @@ struct SettingsView: View {
                     if model.session != nil { note("The picture size changes at the next join.") }
                 }
 
+                group("Stream statistics") {
+                    option("Stream statistics while playing", statsLevel == 1 ? "One small line of what you choose below."
+                           : statsLevel == 2 ? "Every number on a card." : "The stats button in the stream menu steps through these too.") {
+                        Flow(spacing: 6) {
+                            ForEach([(0, "Off"), (1, "Compact"), (2, "Detailed")], id: \.0) { level, label in
+                                Button(label) { statsLevel = level; model.settings.statsLevel = level }
+                                    .buttonStyle(SmallButton(primary: statsLevel == level))
+                            }
+                        }
+                    }
+                    if statsLevel == 1 {
+                        ForEach(AppSettings.statsChoices, id: \.bit) { item in
+                            HStack(alignment: .top, spacing: 12) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.title).font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
+                                    Text(item.text).font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
+                                }
+                                Spacer(minLength: 8)
+                                Toggle("", isOn: Binding(get: { statsItems & item.bit != 0 }, set: { on in
+                                    statsItems = on ? (statsItems | item.bit) : (statsItems & ~item.bit)
+                                    model.settings.statsItems = statsItems
+                                })).labelsHidden().tint(Ct.buttonFrom)
+                            }
+                            .padding(.vertical, 6)
+                            .padding(.leading, 12)
+                        }
+                    }
+                }
+
                 group("Sound") {
                     volume("Game sound", "What the console or computer plays.", $game) { model.settings.gameVolume = $0 }
                     volume("Voices", "Everyone in the voice chat.", $voices) { model.settings.voiceVolume = $0 }
                     volume("Room music", "The music the host plays to the room.", $music) { model.settings.musicVolume = $0 }
+                }
+
+                group("Chat") {
+                    option("Preview links I post", "In sessions. Your app opens the link once to make the preview; the others never open it.") {
+                        Toggle("", isOn: $previews).labelsHidden().tint(Ct.buttonFrom)
+                            .onChange(of: previews) { model.settings.chatPreviews = $0 }
+                    }
                 }
 
                 Color.clear.frame(height: 0).id("controllers")
@@ -350,6 +418,9 @@ struct SettingsView: View {
             own = s.stun == "off" ? "" : s.stun
             ownOpen = !s.stun.isEmpty && s.stun != "off"
             hostWeb = s.hostWeb
+            previews = s.chatPreviews
+            statsLevel = s.statsLevel
+            statsItems = s.statsItems
             relay = s.hostRelay == 1 && !relayOffered ? 0 : s.hostRelay
             relayLink = Rooms.shown(s.hostRelayLink)
             accessKey = s.hostAccessKey

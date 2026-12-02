@@ -67,6 +67,17 @@ final class HostShare: ObservableObject {
     @Published private(set) var muted = false
     /// This device: the broadcast hears the microphone (switched on in iOS's window).
     @Published private(set) var micSeen = false
+    /// One's own music to the room, and a friend's heard here (ct_music_*): once sharing runs (not This device).
+    @Published private(set) var ownMusic: OwnMusic?
+    /// The desktop's Music… switches: friends play their own music to the room, friends control ours.
+    @Published private(set) var guestsPlayMusic = false
+    @Published private(set) var guestsControlMusic = false
+    /// The chat's pictures (link previews) by hash.
+    @Published private(set) var pictures: [String: Data] = [:]
+    /// Our messages while their preview is made.
+    @Published private(set) var pendingChat: [PendingChat] = []
+    private var pendingId = 0
+    private var settings: AppSettings?
     /// This device's screen, shared by the broadcast extension.
     let device: Bool
 
@@ -91,6 +102,9 @@ final class HostShare: ObservableObject {
         device = false
         isPublic = choice.isPublic
         self.audio = audio
+        self.settings = settings
+        guestsPlayMusic = settings.guestsPlayMusic
+        guestsControlMusic = settings.guestsControlMusic
         var cb = ct_callbacks()
         cb.user = Unmanaged.passUnretained(self).toOpaque()
         cb.http_post = HostNet.post
@@ -111,12 +125,17 @@ final class HostShare: ObservableObject {
             guard let user, let pcm, stream >= Int32(CT_STREAM_VOICE) else { return }
             Unmanaged<HostShare>.fromOpaque(user).takeUnretainedValue().voice(stream, pcm, Int(frames), Int(channels), Double(rate))
         }
-        // Players' pictures, for the list of public rooms
+        // Players' pictures, for the list of public rooms; the chat's link previews' pictures
         cb.blob = { user, hash, data, size in
             guard let user, let hash, let data else { return }
             let h = Unmanaged<HostShare>.fromOpaque(user).takeUnretainedValue()
-            h.faces.blob(String(cString: hash), Data(bytes: data, count: size))
-            DispatchQueue.main.async { if h.isPublic, let f = h.faces.again() { h.withAnyHandle { RoomPictures.sendFaces($0, f) } } }
+            let key = String(cString: hash)
+            let bytes = Data(bytes: data, count: size)
+            h.faces.blob(key, bytes)
+            DispatchQueue.main.async {
+                h.pictures[key] = bytes
+                if h.isPublic, let f = h.faces.again() { h.withAnyHandle { RoomPictures.sendFaces($0, f) } }
+            }
         }
         let relaySetup = settings.relaySetup
         var error = [CChar](repeating: 0, count: 256)
@@ -209,6 +228,14 @@ final class HostShare: ObservableObject {
                 if ok {
                     if self.invite.isEmpty { self.invite = Rooms.shown(text) }
                     withHandle { session.shareWith($0) }
+                    // Our own music, and a friend's played to the room: heard here at the Music volume
+                    let audio = self.audio
+                    withHandle { h in
+                        self.ownMusic = OwnMusic.host(h) { pcm, frames in
+                            audio?.play(stream: OwnMusic.stream, pcm, frames: frames, channels: 2, rate: 48000)
+                        }
+                    }
+                    ownMusic?.setGuests(control: guestsControlMusic, play: guestsPlayMusic)
                     self.snapshot = { [weak session] done in
                         if let session { session.still(done) } else { done(nil) }
                     }
@@ -280,8 +307,14 @@ final class HostShare: ObservableObject {
     }
 
     static func chatLine(_ o: [String: Any]) -> ChatLine {
-        ChatLine(seq: o["seq"] as? Int ?? 0, up: 0, slot: o["slot"] as? Int ?? 0, name: o["name"] as? String ?? "",
-                 text: o["text"] as? String ?? "", own: o["own"] as? Bool ?? false, history: false)
+        var line = ChatLine(seq: o["seq"] as? Int ?? 0, up: o["up"] as? Int ?? 0, slot: o["slot"] as? Int ?? 0, name: o["name"] as? String ?? "",
+                            text: o["text"] as? String ?? "", own: o["own"] as? Bool ?? false, history: false)
+        line.reply = o["reply"] as? Int ?? 0
+        if let e = o["embed"] as? [String: Any] {
+            line.embed = Embed(url: e["url"] as? String ?? "", site: e["site"] as? String ?? "", title: e["title"] as? String ?? "",
+                               description: e["description"] as? String ?? "", image: e["image"] as? String ?? "")
+        }
+        return line
     }
 
     // ---- what the panel does
@@ -300,10 +333,47 @@ final class HostShare: ObservableObject {
         if device { remote?.send(["do": "lock", "on": on]) } else { withHandle { ct_host_lock($0, on ? 1 : 0) } }
     }
 
-    func say(_ text: String) {
+    /// Writes in the chat as the desktop's host: with the preview of the first link (made here, where the
+    /// settings let it), the :shortcodes: as emoji.
+    func say(_ text: String, previews: Bool) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
-        if device { remote?.send(["do": "chat", "text": t]) } else { withHandle { _ = ct_host_chat($0, t) } }
+        pendingId += 1
+        let id = pendingId
+        pendingChat.append(PendingChat(id: id, text: LinkPreview.emoji(t)))
+        let go: (LinkPreviewResult?) -> Void = { [weak self] p in
+            guard let self else { return }
+            self.pendingChat.removeAll { $0.id == id }
+            if self.device {
+                var c: [String: Any] = ["do": "chat", "text": t]
+                if let p {
+                    c["url"] = p.url
+                    c["site"] = p.site
+                    c["title"] = p.title
+                    c["description"] = p.description
+                    if let jpeg = p.jpeg { c["jpeg"] = jpeg.base64EncodedString() }
+                }
+                self.remote?.send(c)
+                return
+            }
+            let jpeg = p?.jpeg ?? Data()
+            self.withHandle { h in
+                jpeg.withUnsafeBytes { raw in
+                    _ = ct_host_chat_embed(h, t, 0, p?.url ?? "", p?.site ?? "", p?.title ?? "", p?.description ?? "",
+                                           jpeg.isEmpty ? nil : raw.bindMemory(to: UInt8.self).baseAddress, jpeg.count)
+                }
+            }
+        }
+        if previews { LinkPreview.make(for: t, done: go) } else { go(nil) }
+    }
+
+    /// The desktop's Music… switches, kept for the next sharing.
+    func setGuestsMusic(play: Bool, control: Bool) {
+        guestsPlayMusic = play
+        guestsControlMusic = control
+        settings?.guestsPlayMusic = play
+        settings?.guestsControlMusic = control
+        ownMusic?.setGuests(control: control, play: play)
     }
 
     /// The voice chat: the host's microphone open or closed (iOS asks for it the first time).
@@ -349,9 +419,12 @@ final class HostShare: ObservableObject {
         handle = nil
         let later = starting // freed where it starts, once it has
         gate.unlock()
+        let own = ownMusic
+        ownMusic = nil
         guard let h, !later else { return }
         // This stays alive until the core is gone: its callbacks point at it
         DispatchQueue.global().async {
+            own?.close() // before the host it plays to
             ct_host_free(h)
             withExtendedLifetime(self) {}
         }
@@ -368,6 +441,8 @@ struct HostPanel: View {
     /// Back to the game (one's console or game computer).
     var close: (() -> Void)?
     @State private var text = ""
+    /// Settings › Chat: Preview links I post.
+    @AppStorage("chat_previews") private var previews = true
 
     var body: some View {
         if embedded {
@@ -471,14 +546,24 @@ struct HostPanel: View {
                 }
             }
 
+            if !host.device, let music = host.ownMusic {
+                HostMusicSection(host: host, music: music)
+            }
+
             heading("Chat")
             ForEach(host.chat.suffix(6)) { m in
-                Text("\(m.name): \(m.text)").font(Ct.font(13)).foregroundColor(Ct.textSoft)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("\(m.name): \(m.text)").font(Ct.font(13)).foregroundColor(Ct.textSoft)
+                    if let e = m.embed { EmbedCard(embed: e, pictures: host.pictures, compact: true) }
+                }
             }
-            TextField("", text: $text, prompt: Text("Say something").foregroundColor(Ct.textDim))
-                .font(Ct.font(14)).foregroundColor(Ct.text).padding(10).background(RoundedRectangle(cornerRadius: 10).fill(Ct.field))
-                .submitLabel(.send)
-                .onSubmit { host.say(text); text = "" }
+            ForEach(host.pendingChat) { p in
+                Text("\(p.text) · Sending…").font(Ct.font(13)).foregroundColor(Ct.textDim).opacity(0.7)
+            }
+            ChatComposer(text: $text, prompt: "Say something", compact: true) {
+                host.say(text, previews: previews)
+                text = ""
+            }
             Flow(spacing: 8) {
                 Button(host.locked ? "Open again" : "Close the room") { host.lock(!host.locked) }.buttonStyle(CtButtonStyle(primary: false))
                 Button("Stop sharing") { stop() }.buttonStyle(CtButtonStyle(primary: false))
@@ -525,6 +610,71 @@ struct HostPanel: View {
         Flow(spacing: 8) {
             ShareLink(item: link) { Text("Share") }.buttonStyle(CtButtonStyle())
             Button("Copy") { UIPasteboard.general.string = link }.buttonStyle(CtButtonStyle(primary: false))
+        }
+    }
+}
+
+/// The sharing panel's Music, as the desktop's Music… menu: one's own music, whether friends play theirs
+/// and control ours, stopping it; a friend's that plays now.
+private struct HostMusicSection: View {
+    @ObservedObject var host: HostShare
+    @ObservedObject var music: OwnMusic
+    @State private var open = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("MUSIC").font(Ct.font(12, .bold)).foregroundColor(Ct.heading).padding(.top, 8)
+            let s = music.state
+            if s.dj != 0 {
+                HStack(spacing: 10) {
+                    CoverArt(image: music.friendCovers[s.djNow.cover].flatMap { UIImage(data: $0) }, size: 44, radius: 9)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Now playing · \(s.djName)").font(Ct.font(11, .heavy)).foregroundColor(Ct.headingSoft)
+                        Text(s.djNow.title.isEmpty ? "Music" : s.djNow.title).font(Ct.font(14, .semibold)).foregroundColor(Ct.text).lineLimit(1)
+                        if !s.djNow.artist.isEmpty { Text(s.djNow.artist).font(Ct.font(12)).foregroundColor(Ct.textSoft).lineLimit(1) }
+                    }
+                    Spacer(minLength: 0)
+                    MusicBars(playing: s.djNow.playing)
+                }
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 12).fill(Ct.raised))
+            } else if s.on, s.current >= 0, s.current < s.list.count {
+                let song = s.list[s.current]
+                HStack(spacing: 10) {
+                    CoverArt(image: music.covers[song.uri], size: 44, radius: 9)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Now playing").font(Ct.font(11, .heavy)).foregroundColor(Ct.headingSoft)
+                        Text(song.title).font(Ct.font(14, .semibold)).foregroundColor(Ct.text).lineLimit(1)
+                        if !song.artist.isEmpty { Text(song.artist).font(Ct.font(12)).foregroundColor(Ct.textSoft).lineLimit(1) }
+                    }
+                    Spacer(minLength: 0)
+                    MusicBars(playing: s.sounding)
+                }
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 12).fill(Ct.raised))
+            }
+            Flow(spacing: 8) {
+                Button("Your own music…") { open = true }.buttonStyle(CtButtonStyle(primary: !s.on))
+                if s.on { Button("Stop the music") { music.stop() }.buttonStyle(CtButtonStyle(primary: false)) }
+            }
+            choice("Guests play music to the room",
+                   host.guestsPlayMusic ? "On: friends play their own music to everybody, the last who starts" : "Off: only you play music to the room",
+                   Binding(get: { host.guestsPlayMusic }, set: { host.setGuestsMusic(play: $0, control: host.guestsControlMusic) }))
+            choice("Guests control the music",
+                   host.guestsControlMusic ? "On: friends play, pause and skip your music too" : "Off: only you play, pause and skip it",
+                   Binding(get: { host.guestsControlMusic }, set: { host.setGuestsMusic(play: host.guestsPlayMusic, control: $0) }))
+        }
+        .sheet(isPresented: $open) { OwnMusicSheet(music: music).presentationDetents([.large]) }
+    }
+
+    private func choice(_ title: String, _ line: String, _ on: Binding<Bool>) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
+                Text(line).font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            Toggle("", isOn: on).labelsHidden().tint(Ct.buttonFrom)
         }
     }
 }

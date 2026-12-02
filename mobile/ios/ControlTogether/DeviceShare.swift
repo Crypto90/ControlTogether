@@ -83,7 +83,8 @@ final class DeviceShare: ObservableObject {
         seq += 1
         var c = command
         c["seq"] = NSNumber(value: seq)
-        commands = Array((commands + [c]).suffix(40))
+        // A chat's picture goes once: the older commands keep their words only
+        commands = Array((commands.map { var o = $0; o["jpeg"] = nil; return o } + [c]).suffix(40))
         ShareChannel.write(["list": commands], to: ShareChannel.commandsFile)
         ShareChannel.post(ShareChannel.commandNote)
     }
