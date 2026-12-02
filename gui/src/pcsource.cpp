@@ -872,6 +872,17 @@ QString PcSource::Note()
 #endif
 }
 
+QString PcSource::WindowNote()
+{
+#if defined(_WIN32) && PSRPT_PC_CAPTURE_FILTERS
+	// Windows 10 draws its border around a window it captures, and no app can leave it out; a whole
+	// screen goes without it, through Desktop Duplication (issue #3). PSRPT_PC_CAPTURE=ddagrab: as there.
+	if(WindowsBuild() < 20348 || qgetenv("PSRPT_PC_CAPTURE") == "ddagrab")
+		return QCoreApplication::translate("PcSource", "Windows 10 draws its own yellow border around a shared window; only Windows 11 lets apps leave it out. Share the whole screen to play without it.");
+#endif
+	return QString();
+}
+
 QList<PcSource::Target> PcSource::Targets()
 {
 	QList<Target> list;

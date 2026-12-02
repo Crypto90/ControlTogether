@@ -71,6 +71,7 @@ QtObject {
     function pcPermission() { return ""; }
     function pcAskPermission() { return undefined; }
     function pcNote() { return ""; }
+    function pcWindowNote() { return ""; }
     function pcKeyMouseProblem() { return ""; }
     function pcAskKeyMouse() { return undefined; }
     function pcLastTarget() { return ({}); }
