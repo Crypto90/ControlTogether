@@ -190,9 +190,11 @@ struct OwnMusicSheet: View {
 
     var body: some View {
         GeometryReader { geo in
+            // Wide and low (a phone on its side, an iPad): what plays on the left, the list on the right
+            let wide = geo.size.width >= 600 && geo.size.width > geo.size.height
             ZStack(alignment: .top) {
                 Ct.ground.ignoresSafeArea()
-                wash.frame(height: geo.size.height * 0.62)
+                wash(wide: wide).frame(height: wide ? geo.size.height : geo.size.height * 0.62)
                 VStack(spacing: 12) {
                     header
                     if let n = music.notice {
@@ -205,12 +207,29 @@ struct OwnMusicSheet: View {
                     if music.hosting && s.dj != 0 { friendPlays }
                     if s.list.isEmpty {
                         empty
+                        footer
+                    } else if wide {
+                        HStack(alignment: .top, spacing: 18) {
+                            ScrollView(showsIndicators: false) {
+                                VStack(spacing: 12) {
+                                    nowPlaying(coverSide: min(150, geo.size.height * 0.3))
+                                    footer
+                                }
+                                .padding(.bottom, 8)
+                            }
+                            .frame(width: max(0, geo.size.width - 40 - 18) * 0.475)
+                            VStack(spacing: 6) {
+                                listHead
+                                list
+                            }
+                        }
                     } else {
-                        nowPlaying(coverSide: min(184, max(110, geo.size.height * 0.22)))
+                        // Low: the big cover gives way to the list
+                        nowPlaying(coverSide: geo.size.height < 520 ? 0 : min(184, geo.size.height * 0.25))
                         listHead
                         list
+                        footer
                     }
-                    footer
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 18)
@@ -226,7 +245,8 @@ struct OwnMusicSheet: View {
 
     // ---- the cover's colours over the top, fading into the ground
 
-    private var wash: some View {
+    /// Tall: over the top, fading down; wide: over the whole height, fading to the right (under the list).
+    private func wash(wide: Bool) -> some View {
         ZStack {
             if let cover = shownCover {
                 Image(uiImage: cover).resizable().scaledToFill()
@@ -236,15 +256,23 @@ struct OwnMusicSheet: View {
                 LinearGradient(colors: [Color(red: 140 / 255, green: 82 / 255, blue: 1).opacity(0.35), Color(red: 0, green: 242 / 255, blue: 1).opacity(0.06)],
                                startPoint: .top, endPoint: .bottom)
             }
-            LinearGradient(stops: [
-                .init(color: Ct.ground.opacity(0.25), location: 0),
-                .init(color: Ct.ground.opacity(0.75), location: 0.7),
-                .init(color: Ct.ground.opacity(0.97), location: 1),
-            ], startPoint: .top, endPoint: .bottom)
+            if wide {
+                LinearGradient(stops: [
+                    .init(color: Ct.ground.opacity(0.3), location: 0),
+                    .init(color: Ct.ground.opacity(0.8), location: 0.55),
+                    .init(color: Ct.ground.opacity(0.97), location: 1),
+                ], startPoint: .leading, endPoint: .trailing)
+            } else {
+                LinearGradient(stops: [
+                    .init(color: Ct.ground.opacity(0.25), location: 0),
+                    .init(color: Ct.ground.opacity(0.75), location: 0.7),
+                    .init(color: Ct.ground.opacity(0.97), location: 1),
+                ], startPoint: .top, endPoint: .bottom)
+            }
         }
         .frame(maxWidth: .infinity)
         .clipped()
-        .ignoresSafeArea(edges: .top)
+        .ignoresSafeArea(edges: wide ? .all : .top)
         .animation(.easeInOut(duration: 0.5), value: shown?.uri)
     }
 
@@ -274,9 +302,11 @@ struct OwnMusicSheet: View {
 
     private func nowPlaying(coverSide: CGFloat) -> some View {
         VStack(spacing: 6) {
-            CoverArt(image: shownCover, size: coverSide, radius: 18, glow: true)
-                .padding(.top, 6)
-                .animation(.easeInOut(duration: 0.3), value: shown?.uri)
+            if coverSide > 0 {
+                CoverArt(image: shownCover, size: coverSide, radius: 18, glow: true)
+                    .padding(.top, 6)
+                    .animation(.easeInOut(duration: 0.3), value: shown?.uri)
+            }
             Text(shown.map { $0.title } ?? "Nothing chosen yet")
                 .font(Ct.font(20, .heavy)).foregroundColor(Ct.text).lineLimit(1).padding(.top, 8)
             let line = [shown?.artist ?? "", shown?.album ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
