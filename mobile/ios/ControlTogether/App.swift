@@ -138,13 +138,34 @@ final class AppModel: ObservableObject {
 
     /// Sharing one's own console or game computer with friends from this device.
     @Published var hostShare: HostShare?
+    /// Sharing this device's own screen (the broadcast extension).
+    let deviceShare = DeviceShare()
 
-    func startSharing() {
+    func startSharing(_ choice: ShareChoice) {
         guard let s = consoleSession, hostShare == nil else { return }
-        // Seven friends at most, as a room of the desktop's without a relay (eight with the host)
-        let h = HostShare(name: name.isEmpty ? "Player" : name, avatar: avatar, maxGuests: 7)
+        let h = HostShare(name: name.isEmpty ? "Player" : name, avatar: avatar, choice: choice, settings: settings, audio: s.audio)
         hostShare = h
+        s.audio.setVolumes(game: Float(settings.gameVolume) / 100, voices: Float(settings.voiceVolume) / 100, music: 1)
+        // The sound runs from now on, so iOS keeps the app, and the sharing, going in the background
+        s.audio.keepRunning()
         h.start(s)
+    }
+
+    /// This device's screen for friends: what the broadcast extension is to do, then iOS's window that starts it.
+    func shareDevice(_ choice: ShareChoice) {
+        let relay = settings.relaySetup
+        deviceShare.ask([
+            "name": name.isEmpty ? "Player" : name,
+            "avatar": avatar?.base64EncodedString() ?? "",
+            "policy": choice.policy,
+            "web": settings.hostWeb,
+            "relay": Int(relay.mode),
+            "relayKey": relay.key,
+            "room": choice.room,
+            "supporter": settings.validSupporterKey,
+            "meet": settings.meet,
+            "stun": settings.stun,
+        ])
     }
 
     func stopSharing() {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
-// The start: join a friend with their link or room code, or a public room; your name.
+// The start: join a friend with their link or room code, or a public room; your consoles and game
+// computers, sharing this device's screen; your name.
 
 import PhotosUI
 import SwiftUI
@@ -15,6 +16,9 @@ struct HomeView: View {
     @State private var roomsError = ""
     @State private var loading = false
     @State private var photo: PhotosPickerItem?
+    /// Share with friends for This device, over the page.
+    @State private var deviceSetup = false
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ScrollView {
@@ -23,6 +27,7 @@ struct HomeView: View {
                 joinCard
                 ConsolesSection()
                 GameComputersSection()
+                DeviceShareSection(share: model.deviceShare) { deviceSetup = true }
                 nameCard
                 if !model.recent.isEmpty { recentSection }
                 roomsSection
@@ -38,6 +43,18 @@ struct HomeView: View {
         .task { await refresh() }
         .onAppear { if !model.link.isEmpty { text = model.link } }
         .onChange(of: model.link) { link in if !link.isEmpty { text = link } }
+        .onChange(of: scenePhase) { phase in if phase == .active { model.deviceShare.refresh() } }
+        .overlay {
+            if deviceSetup {
+                ZStack {
+                    Color.black.opacity(0.5).ignoresSafeArea().onTapGesture { deviceSetup = false }
+                    ShareSetupView(kind: .device, start: { choice in
+                        deviceSetup = false
+                        model.shareDevice(choice)
+                    }, cancel: { deviceSetup = false })
+                }
+            }
+        }
     }
 
     private var header: some View {

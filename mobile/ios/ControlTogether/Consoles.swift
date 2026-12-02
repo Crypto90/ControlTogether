@@ -257,7 +257,8 @@ final class ConsoleSession: ObservableObject {
     let video = VideoLayer()
     var onRumble: ((Int, Int) -> Void)?
     var volume: Float = 1 { didSet { audio.setVolumes(game: volume, voices: 1, music: 1) } }
-    private let audio = AudioOut()
+    /// Its sound; while it is shared, friends' voices and the host's microphone too (HostShare).
+    let audio = AudioOut()
     private let height: Int32
     private let fps: Int32
     private let lock = NSLock()
@@ -667,6 +668,7 @@ struct ConsolePlayView: View {
     @State private var pin = ""
     @State private var desktop = false
     @State private var hostOpen = false
+    @State private var setupOpen = false
 
     var body: some View {
         ZStack {
@@ -735,8 +737,7 @@ struct ConsolePlayView: View {
                     Flow(spacing: 8) {
                         Button(model.hostShare == nil ? "Share with friends" : "Friends here") {
                             menu = false
-                            if model.hostShare == nil { model.startSharing() }
-                            hostOpen = true
+                            if model.hostShare == nil { setupOpen = true } else { hostOpen = true }
                         }.buttonStyle(CtButtonStyle())
                     }
                     Flow(spacing: 8) {
@@ -752,7 +753,16 @@ struct ConsolePlayView: View {
             }
         }
         .overlay {
-            if hostOpen, let h = model.hostShare {
+            if setupOpen {
+                ZStack {
+                    Color.black.opacity(0.5).ignoresSafeArea()
+                    ShareSetupView(kind: session.shareKind, start: { choice in
+                        setupOpen = false
+                        model.startSharing(choice)
+                        hostOpen = true
+                    }, cancel: { setupOpen = false })
+                }
+            } else if hostOpen, let h = model.hostShare {
                 ZStack {
                     Color.black.opacity(0.5).ignoresSafeArea()
                     HostPanel(host: h, stop: { hostOpen = false; model.stopSharing() }, close: { hostOpen = false })
