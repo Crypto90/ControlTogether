@@ -50,6 +50,14 @@ final class AppModel: ObservableObject {
         }
     }
     let settings = AppSettings()
+    /// The intro film over everything: at the first start of a new installation, and from How it works.
+    @Published var introOpen = false
+
+    /// The film closed (Skip, or one of its doors: the start page has both what can be shared and the invite).
+    func introDone(_ door: String) {
+        introOpen = false
+        UserDefaults.standard.set("seen", forKey: "intro")
+    }
     // Your PS5 or PS4: the consoles registered here, the ones the network shows, a session with one
     let consoleStore = ConsoleStore()
     @Published var myConsoles: [MyConsole] = []
@@ -352,6 +360,11 @@ final class AppModel: ObservableObject {
     }()
 
     init() {
+        // The intro film by itself once, at the first start of a new installation (one from before the film has seen it)
+        let firstStart = UserDefaults.standard.string(forKey: "name") == nil && UserDefaults.standard.data(forKey: "recent") == nil
+        if UserDefaults.standard.string(forKey: "intro") == nil {
+            UserDefaults.standard.set(firstStart ? "pending" : "seen", forKey: "intro")
+        }
         name = UserDefaults.standard.string(forKey: "name") ?? UIDevice.current.name
         picture = UserDefaults.standard.integer(forKey: "picture")
         avatar = try? Data(contentsOf: Self.avatarURL)
@@ -396,6 +409,9 @@ final class AppModel: ObservableObject {
                 if CommandLine.arguments.contains("--looks-skins") { self?.looks?.showAtReady = "Controller skins" }
             }
         }
+        // The film by itself at the first start (the tests open their own page instead)
+        let testing = CommandLine.arguments.contains { $0.hasPrefix("--") }
+        introOpen = !testing && UserDefaults.standard.string(forKey: "intro") == "pending"
     }
 
     private var webcam: Webcam?
@@ -578,6 +594,9 @@ struct RootView: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                 }
+            }
+            if model.introOpen {
+                IntroView()
             }
             if let notice = model.notice {
                 Text(notice).font(Ct.font(14)).foregroundColor(Ct.text).lineLimit(2)

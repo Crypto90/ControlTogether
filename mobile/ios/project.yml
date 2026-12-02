@@ -27,6 +27,9 @@ targets:
       - path: ControlTogether
       # What the app and the broadcast extension share (their files and notes, the host's network)
       - path: Shared
+      # The intro film (mobile/intro/raw), shared with the Android app
+      - path: ../intro/raw
+        buildPhase: resources
       # Friends: the page's panel (web/friends.html and what it needs), copied by scripts/build-core.sh
       - path: build/web
         type: folder

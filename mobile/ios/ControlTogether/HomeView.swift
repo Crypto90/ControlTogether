@@ -62,6 +62,8 @@ struct HomeView: View {
             // Settings, and Friends as the desktop's people button at the top of the start page, with what is new
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
+                Button("How it works") { model.introOpen = true }
+                    .buttonStyle(CtButtonStyle(primary: false))
                 Button("Settings") { model.settingsOpen = true }
                     .buttonStyle(CtButtonStyle(primary: false))
                 Button("Friends") { model.openFriends() }
