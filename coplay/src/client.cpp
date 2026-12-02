@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <thread>
 
@@ -27,6 +28,8 @@ static const uint32_t kInputRefreshMs = 40;
 /** A changed state is sent this many times in quick succession to survive packet loss. */
 static const int kInputBurst = 3;
 static const uint32_t kInputBurstSpacingMs = 4;
+/** How often a guest tells the host how the picture arrives and plays here (StatsUp). */
+static const uint32_t kStatsIntervalMs = 1000;
 
 Client::Client(const ClientConfig &config) : config(config), assembler(config.assembler), picture_request(config.picture)
 {
@@ -946,9 +949,113 @@ void Client::HandOutFrames()
 			assembler.Reset();
 			break;
 		}
+		NoteFrameArrived(frame, NowUs());
 		if(callbacks.on_video_frame)
 			callbacks.on_video_frame(frame);
 	}
+}
+
+void Client::NoteFrameArrived(const AssembledFrame &frame, uint64_t now_us)
+{
+	report_frames++;
+	if(have_last_frame && now_us >= last_frame_us)
+	{
+		const uint64_t gap_us = now_us - last_frame_us;
+		report_time_sum_us += gap_us;
+		report_time_count++;
+		// The newest ones, where more arrive than a report carries
+		if(report_times.size() >= kMaxReportFrameTimes)
+			report_times.erase(report_times.begin());
+		report_times.push_back(FrameTimeStep(gap_us));
+		// RFC 3550's interarrival jitter on the capture times (the host's clock, which wraps): how
+		// much later or sooner this one came than the time between their captures says
+		const int32_t captured_ms = static_cast<int32_t>(frame.capture_ms - last_frame_capture_ms);
+		const double d = std::fabs(gap_us / 1000.0 - captured_ms);
+		// A jump of seconds is a pause of the picture (a menu, another picture), no jitter
+		if(d < 1000.0)
+			jitter_ms += (d - jitter_ms) / 16.0;
+	}
+	have_last_frame = true;
+	last_frame_us = now_us;
+	last_frame_capture_ms = frame.capture_ms;
+}
+
+void Client::SetShownStats(double shown_fps, double decode_ms, int64_t frames_dropped)
+{
+	shown_fps_x100 = shown_fps >= 0 && shown_fps < 1e6 ? static_cast<int32_t>(shown_fps * 100.0 + 0.5) : -1;
+	decode_x100 = decode_ms >= 0 && decode_ms < 1e6 ? static_cast<int32_t>(decode_ms * 100.0 + 0.5) : -1;
+	shown_dropped = frames_dropped;
+}
+
+bool Client::LastStatsReport(StatsReport &out)
+{
+	std::lock_guard<std::mutex> lock(stats_mutex);
+	if(have_report)
+		out = last_report;
+	return have_report;
+}
+
+void Client::SendStats(uint64_t now_ms)
+{
+	uint64_t bytes = 0;
+	uint64_t lost = 0;
+	{
+		std::lock_guard<std::mutex> lock(stats_mutex);
+		bytes = stats.bytes_received;
+		lost = stats.video.frames_dropped;
+	}
+	if(report_ms == 0 || now_ms < report_ms)
+	{
+		// The first second starts now
+		report_ms = now_ms;
+		report_bytes = bytes;
+		report_frames = 0;
+		report_time_sum_us = 0;
+		report_time_count = 0;
+		report_times.clear();
+		return;
+	}
+	const uint64_t elapsed_ms = now_ms - report_ms;
+	if(elapsed_ms < kStatsIntervalMs)
+		return;
+	auto clamp16 = [](double v) { return static_cast<uint16_t>(v < 0 ? 0 : v > 0xfffe ? 0xfffe : v + 0.5); };
+	StatsReport report;
+	report.fps_x10 = clamp16(report_frames * 10000.0 / elapsed_ms);
+	report.kbps = static_cast<uint32_t>(std::min<uint64_t>((bytes - report_bytes) * 8 / elapsed_ms, 0xfffffffe));
+	report.loss_permille = assembler.LossPermille();
+	if(report_time_count > 0)
+		report.frame_time_x10 = clamp16(report_time_sum_us / 100.0 / report_time_count);
+	if(have_last_frame)
+		report.jitter_x10 = clamp16(jitter_ms * 10.0);
+	const int32_t shown = shown_fps_x100;
+	if(shown >= 0)
+		report.shown_fps_x10 = clamp16(shown / 10.0);
+	const int32_t decode = decode_x100;
+	if(decode >= 0)
+		report.decode_x10 = clamp16(decode / 10.0);
+	report.frames_lost = static_cast<uint32_t>(std::min<uint64_t>(lost, 0xfffffffe));
+	const int64_t dropped = shown_dropped;
+	if(dropped >= 0)
+		report.frames_dropped = static_cast<uint32_t>(std::min<int64_t>(dropped, 0xfffffffe));
+	report.frame_times = report_times;
+
+	report_ms = now_ms;
+	report_bytes = bytes;
+	report_frames = 0;
+	report_time_sum_us = 0;
+	report_time_count = 0;
+	report_times.clear();
+
+	if(config.abilities & kAbilityStats)
+	{
+		std::vector<uint8_t> payload;
+		ByteWriter w(payload);
+		WriteStatsReport(w, report);
+		Send(PacketType::StatsUp, payload);
+	}
+	std::lock_guard<std::mutex> lock(stats_mutex);
+	have_report = true;
+	last_report = std::move(report);
 }
 
 void Client::HandlePacket(const uint8_t *data, size_t size, const Address &from, uint64_t now_ms)
@@ -1428,7 +1535,11 @@ void Client::Tick(uint64_t now_ms)
 
 	uint8_t current_want = want;
 	if((current_want & kWantVideo) && !(applied_want & kWantVideo))
+	{
 		assembler.Reset(); // video was off: what we knew about the stream is outdated
+		have_last_frame = false;
+		report_ms = 0;
+	}
 	applied_want = current_want;
 
 	uint32_t ping_interval = pings_sent < kFastPings ? kFastPingIntervalMs : kPingIntervalMs;
@@ -1507,8 +1618,11 @@ void Client::Tick(uint64_t now_ms)
 		}
 		if(need_keyframe)
 			Send(PacketType::KeyframeRequest, std::vector<uint8_t>());
-		std::lock_guard<std::mutex> lock(stats_mutex);
-		stats.video = assembler.GetStats();
+		{
+			std::lock_guard<std::mutex> lock(stats_mutex);
+			stats.video = assembler.GetStats();
+		}
+		SendStats(now_ms);
 	}
 }
 

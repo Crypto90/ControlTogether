@@ -73,6 +73,8 @@ export const PT = {
   MusicNowUp: 0x34,
   /** A friend's answer to FriendAsk, sealed so that only the host reads who it is. Older hosts ignore it. From 1.0.0. */
   FriendProof: 0x35,
+  /** How the picture arrives and plays here (statsFrame), once a second, for the host's statistics. From 1.0.1. */
+  StatsUp: 0x36,
   Bye: 0x40,
   BlobRequest: 0x41,
   BlobChunk: 0x42,
@@ -392,6 +394,13 @@ export const MAX_NAME = 32;
 export const MAX_GUESTS = 16;
 /** What the page can do, said at the end of its Hello (the app's HelloAbilities). */
 export const ABILITY_BIG_ROOMS = 1;
+/** Sends how the picture arrives and plays here (StatsUp), once a second (from 1.0.1). */
+export const ABILITY_STATS = 4;
+/** A number of a stats report that is not known (the app's kStatUnknown16, kStatUnknown32). */
+export const STAT_UNKNOWN16 = 0xffff;
+export const STAT_UNKNOWN32 = 0xffffffff;
+/** Frame times in one report at most, each in halves of a millisecond (the app's kMaxReportFrameTimes, kFrameTimeUnitUs). */
+export const MAX_REPORT_FRAME_TIMES = 240;
 export const MAX_VOICE_FRAME = 1000;
 export const CAM_FRAGMENT_SIZE = 1150;
 export const MAX_CAM_FRAME = 256 * 1024;
@@ -587,7 +596,7 @@ export function helloFrame({ nonce, want, controller, name, avatar, media, batte
   w.u8(media);
   w.u8(battery);
   w.bytes(playerId); // 8 random bytes, the same for as long as the page is open
-  w.u8(ABILITY_BIG_ROOMS); // reads rooms of up to MAX_GUESTS guests
+  w.u8(ABILITY_BIG_ROOMS | ABILITY_STATS); // reads rooms of up to MAX_GUESTS guests, says how the picture plays
   // The supporter key (the host checks it and shows a heart), then how our controller looks: as the
   // app sends them, the key written (empty) whenever a look follows
   const key = typeof supporterKey === 'string' && supporterKey.length <= 255 ? supporterKey : '';
@@ -902,6 +911,33 @@ export function pingFrame({ id, sentUs, want, rtt, controller, media, battery })
   w.u8(controller);
   w.u8(media);
   w.u8(battery);
+  return w.done();
+}
+
+/**
+ * How the picture arrives and plays here (the app's StatsReport, version 1): tenths of a frame a
+ * second and of a millisecond, kbit/s, per thousand; null or a negative number is not known.
+ * frameTimes: each picture's time since the one before, in halves of a millisecond, the newest last.
+ */
+export function statsFrame({ fps, shownFps, kbps, lossPermille, frameTimeMs, jitterMs, decodeMs, framesLost, framesDropped, frameTimes }) {
+  const known = (v) => typeof v === 'number' && isFinite(v) && v >= 0;
+  const tenths = (v) => (known(v) ? Math.min(0xfffe, Math.round(v * 10)) : STAT_UNKNOWN16);
+  const whole32 = (v) => (known(v) ? Math.min(0xfffffffe, Math.round(v)) : STAT_UNKNOWN32);
+  const times = (frameTimes || []).slice(-MAX_REPORT_FRAME_TIMES);
+  const w = new Writer(32 + times.length);
+  w.u8(PT.StatsUp);
+  w.u8(1); // version
+  w.u16(tenths(fps));
+  w.u16(tenths(shownFps));
+  w.u32(whole32(kbps));
+  w.u16(known(lossPermille) ? Math.min(1000, Math.round(lossPermille)) : STAT_UNKNOWN16);
+  w.u16(tenths(frameTimeMs));
+  w.u16(tenths(jitterMs));
+  w.u16(tenths(decodeMs));
+  w.u32(whole32(framesLost));
+  w.u32(whole32(framesDropped));
+  w.u8(times.length);
+  for (const t of times) w.u8(Math.max(0, Math.min(255, t | 0)));
   return w.done();
 }
 

@@ -1,0 +1,11 @@
+{
+  "reports": [
+    {"fps_x10": 598, "shown_fps_x10": 600, "kbps": 18250, "loss_permille": 3, "frame_time_x10": 167, "jitter_x10": 21, "decode_x10": 32, "frames_lost": 2, "frames_dropped": 5, "frame_times": [33, 33, 33, 66, 33, 33, 33, 66, 33, 33, 33, 66], "hex": "01025602580000474a000300a70015002000000002000000050c212121422121214221212142"},
+    {"fps_x10": 300, "shown_fps_x10": 65535, "kbps": 4500, "loss_permille": 0, "frame_time_x10": 333, "jitter_x10": 0, "decode_x10": 65535, "frames_lost": 0, "frames_dropped": 4294967295, "frame_times": [67, 66, 67, 255, 0], "hex": "01012cffff000011940000014d0000ffff00000000ffffffff05434243ff00"},
+    {"fps_x10": 0, "shown_fps_x10": 65535, "kbps": 12, "loss_permille": 1000, "frame_time_x10": 65535, "jitter_x10": 65535, "decode_x10": 65535, "frames_lost": 123456, "frames_dropped": 4294967295, "frame_times": [], "hex": "010000ffff0000000c03e8ffffffffffff0001e240ffffffff00"}
+  ],
+  "type": 54,
+  "ability": 4,
+  "max_frame_times": 240,
+  "unit_us": 500
+}

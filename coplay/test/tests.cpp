@@ -421,6 +421,77 @@ TEST(largest_session_state_fits_one_packet)
 	CHECK(buf.size() <= kMaxPayload);
 }
 
+TEST(stats_report_round_trip)
+{
+	StatsReport a;
+	a.fps_x10 = 598;
+	a.shown_fps_x10 = 600;
+	a.kbps = 18250;
+	a.loss_permille = 3;
+	a.frame_time_x10 = 167;
+	a.jitter_x10 = 21;
+	a.decode_x10 = 32;
+	a.frames_lost = 2;
+	a.frames_dropped = kStatUnknown32;
+	for(int i = 0; i < 60; i++)
+		a.frame_times.push_back(static_cast<uint8_t>(33 + i % 3));
+	std::vector<uint8_t> buf;
+	ByteWriter w(buf);
+	WriteStatsReport(w, a);
+	CHECK(buf.size() <= kMaxPayload);
+	CHECK(buf[0] == kStatsReportVersion);
+	StatsReport b;
+	ByteReader r(buf.data(), buf.size());
+	CHECK(ReadStatsReport(r, b));
+	CHECK(b.fps_x10 == 598 && b.shown_fps_x10 == 600 && b.kbps == 18250 && b.loss_permille == 3);
+	CHECK(b.frame_time_x10 == 167 && b.jitter_x10 == 21 && b.decode_x10 == 32);
+	CHECK(b.frames_lost == 2 && b.frames_dropped == kStatUnknown32);
+	CHECK(b.frame_times == a.frame_times);
+
+	// A newer version adds at the end: what this one knows is read, the rest skipped
+	std::vector<uint8_t> newer = buf;
+	newer[0] = kStatsReportVersion + 1;
+	newer.push_back(7);
+	newer.push_back(8);
+	StatsReport c;
+	ByteReader rn(newer.data(), newer.size());
+	CHECK(ReadStatsReport(rn, c) && c.fps_x10 == 598 && c.frame_times == a.frame_times);
+
+	// No version 0, nothing cut short, no more frame times than one report carries
+	std::vector<uint8_t> zero = buf;
+	zero[0] = 0;
+	ByteReader rz(zero.data(), zero.size());
+	CHECK(!ReadStatsReport(rz, c));
+	ByteReader rs(buf.data(), buf.size() - 1);
+	CHECK(!ReadStatsReport(rs, c));
+	std::vector<uint8_t> many = buf;
+	many.resize(buf.size() - a.frame_times.size() - 1);
+	many.push_back(static_cast<uint8_t>(kMaxReportFrameTimes + 1));
+	many.resize(many.size() + kMaxReportFrameTimes + 1, 33);
+	ByteReader rm(many.data(), many.size());
+	CHECK(!ReadStatsReport(rm, c));
+
+	// The writer keeps the newest ones where there are more; a loss beyond everything is none
+	StatsReport d;
+	d.loss_permille = 1500;
+	for(size_t i = 0; i < kMaxReportFrameTimes + 10; i++)
+		d.frame_times.push_back(static_cast<uint8_t>(i % 200));
+	buf.clear();
+	ByteWriter w2(buf);
+	WriteStatsReport(w2, d);
+	CHECK(buf.size() <= kMaxPayload);
+	ByteReader r2(buf.data(), buf.size());
+	CHECK(ReadStatsReport(r2, c));
+	CHECK(c.frame_times.size() == kMaxReportFrameTimes && c.frame_times.front() == 10);
+	CHECK(c.loss_permille == kStatUnknown16);
+
+	// Frame times in halves of a millisecond, 127.5 ms and longer the last step
+	CHECK(FrameTimeStep(16667) == 33);
+	CHECK(FrameTimeStep(8333) == 17);
+	CHECK(FrameTimeStep(0) == 0);
+	CHECK(FrameTimeStep(127500) == 255 && FrameTimeStep(900000) == 255);
+}
+
 TEST(nack_round_trip_and_split)
 {
 	std::vector<NackEntry> entries;
@@ -4035,6 +4106,108 @@ TEST(net_video_without_loss)
 	CheckDecodable(g, console);
 	ClientStats stats = g.client->Stats();
 	CHECK(stats.video.frames_dropped == 0);
+}
+
+TEST(net_guest_reports_its_stats_to_the_host)
+{
+	TestHost h;
+	FakeConsole console(h);
+	console.PushConfig();
+	TestGuest g(h.MakeInvite(), "Friend");
+	CHECK(g.Connect());
+	CHECK(WaitFor([&] { return h.keyframe_requests > 0; }, 2000));
+	// What only the app knows, as it would say it
+	g.client->SetShownStats(59.9, 3.24, 4);
+	// About 60 pictures a second for a while: the reports come once a second
+	auto stats_of = [&](GuestStatsInfo &out) {
+		const std::vector<GuestStatsInfo> all = h.host->GuestStats();
+		if(all.size() != 1)
+			return false;
+		out = all[0];
+		return true;
+	};
+	GuestStatsInfo info;
+	const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(6000);
+	int reports_seen = 0;
+	uint64_t last_age = UINT64_MAX;
+	while(std::chrono::steady_clock::now() < deadline)
+	{
+		console.PushFrame();
+		SleepMs(16);
+		if(stats_of(info) && info.have_report && info.report_age_ms < last_age)
+			reports_seen++;
+		if(info.have_report)
+			last_age = info.report_age_ms;
+		// Two whole seconds of pictures arrived
+		if(reports_seen >= 3 && info.report.fps_x10 > 300)
+			break;
+	}
+	CHECK(stats_of(info));
+	CHECK(info.name == "Friend");
+	CHECK(info.route == GuestRoute::Direct);
+	CHECK(info.video);
+	CHECK(info.reports);
+	CHECK(info.have_report);
+	CHECK(info.report_age_ms < 1500);
+	// Pictures every 16 ms or so, on a busy test machine somewhere between
+	std::printf("    report: %.1f fps, %.1f ms frame time, %.1f ms jitter, %u kbit/s, %zu frame times kept\n",
+		info.report.fps_x10 / 10.0, info.report.frame_time_x10 / 10.0, info.report.jitter_x10 / 10.0,
+		info.report.kbps, info.frame_times.size());
+	CHECK(info.report.fps_x10 > 300 && info.report.fps_x10 < 800);
+	CHECK(info.report.frame_time_x10 > 100 && info.report.frame_time_x10 < 400);
+	CHECK(info.report.jitter_x10 != kStatUnknown16);
+	CHECK(info.report.kbps > 0 && info.report.kbps != kStatUnknown32);
+	CHECK(info.report.shown_fps_x10 == 599);
+	CHECK(info.report.decode_x10 == 32);
+	CHECK(info.report.frames_dropped == 4);
+	CHECK(info.report.frames_lost == 0);
+	CHECK(info.loss_permille != kStatUnknown16 && info.loss_permille < 10);
+	CHECK(info.frame_times.size() >= 60);
+	// The host's copy is what the guest sent last
+	StatsReport sent;
+	CHECK(g.client->LastStatsReport(sent));
+	CHECK(sent.shown_fps_x10 == 599);
+
+	// What the app does not know stays unknown
+	g.client->SetShownStats(-1, -1, -1);
+	CHECK(KeepStreamingUntil({ &console }, [&] {
+		return stats_of(info) && info.report.shown_fps_x10 == kStatUnknown16;
+	}, 3000));
+	CHECK(info.report.decode_x10 == kStatUnknown16 && info.report.frames_dropped == kStatUnknown32);
+
+	// Without the picture, the reports stop; with it again, they come back
+	g.client->SetWant(kWantAudio | kWantHaptics);
+	CHECK(WaitFor([&] { return stats_of(info) && !info.video; }, 2000));
+	SleepMs(1500);
+	CHECK(stats_of(info) && info.report_age_ms >= 1000);
+}
+
+TEST(net_older_guest_says_no_stats)
+{
+	TestHost h;
+	FakeConsole console(h);
+	console.PushConfig();
+	// An app before 1.0.1: no kAbilityStats, no reports
+	TestGuest g(h.MakeInvite(), "Old", kWantAll, 3000, {}, 0, 1500, [](ClientConfig &c) {
+		c.abilities = kAbilityBigRooms | kAbilityVideoParity;
+	});
+	CHECK(g.Connect());
+	CHECK(KeepStreamingUntil({ &console }, [&] {
+		const std::vector<GuestStatsInfo> all = h.host->GuestStats();
+		return all.size() == 1 && all[0].loss_permille != kStatUnknown16;
+	}, 4000));
+	KeepStreamingUntil({ &console }, [] { return false; }, 1500);
+	const std::vector<GuestStatsInfo> all = h.host->GuestStats();
+	CHECK(all.size() == 1);
+	if(all.size() == 1)
+	{
+		CHECK(!all[0].reports);
+		CHECK(!all[0].have_report);
+		CHECK(all[0].frame_times.empty());
+		// What the host knows anyway: the round trip (under a millisecond here) and the loss from its Ping
+		CHECK(all[0].rtt_ms < 100);
+		CHECK(all[0].loss_permille != kStatUnknown16);
+	}
 }
 
 TEST(net_video_recovers_from_packet_loss)
