@@ -78,3 +78,56 @@ jobs:
         with:
           name: android-apk
           path: dist/*.apk
+
+  ios:
+    name: iOS and iPadOS
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: XcodeGen
+        run: brew install xcodegen
+      - name: OpenSSL (cached)
+        uses: actions/cache@v4
+        with:
+          path: |
+            mobile/ios/build/openssl-iphoneos
+            mobile/ios/build/openssl-iphonesimulator
+          key: openssl-ios-${{ hashFiles('mobile/ios/scripts/build-core.sh') }}
+      - name: Core
+        run: mobile/ios/scripts/build-core.sh
+      - name: Project
+        working-directory: mobile/ios
+        run: xcodegen generate
+      - name: App for devices (unsigned)
+        working-directory: mobile/ios
+        run: |
+          v=$(sed -nE 's/^set\(PSRPT_VERSION_(MAJOR|MINOR|PATCH) ([0-9]+)\)/\2/p' ../../CMakeLists.txt | paste -sd. -)
+          set -o pipefail
+          xcodebuild -project ControlTogether.xcodeproj -target ControlTogether -configuration Release -sdk iphoneos \
+            MARKETING_VERSION="$v" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build \
+            > build/device.log 2>&1 || { grep -E "error:|warning: .*Swift" build/device.log | head -60; tail -30 build/device.log; exit 1; }
+          rm -rf Payload && mkdir Payload
+          cp -R build/Release-iphoneos/ControlTogether.app Payload/
+          mkdir -p ../../dist
+          zip -qry "../../dist/ControlTogether-$v-ios-unsigned.ipa" Payload
+          ls -la ../../dist
+      - name: App for the simulator, and a picture of its start
+        working-directory: mobile/ios
+        run: |
+          set -o pipefail
+          xcodebuild -project ControlTogether.xcodeproj -target ControlTogether -configuration Debug -sdk iphonesimulator \
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build > build/sim.log 2>&1 || { grep -E "error:" build/sim.log | head -60; exit 1; }
+          device=$(xcrun simctl list devices available | grep -m1 -E "iPhone 1[0-9]" | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b > /dev/null
+          xcrun simctl install "$device" build/Debug-iphonesimulator/ControlTogether.app
+          xcrun simctl launch "$device" net.gamernova.controltogether
+          sleep 8
+          mkdir -p ../../dist
+          xcrun simctl io "$device" screenshot ../../dist/ios-start.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios
+          path: |
+            dist/*.ipa
+            dist/*.png

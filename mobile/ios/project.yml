@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+# ControlTogether for iPhone and iPad, as an Xcode project made by XcodeGen (`xcodegen generate`).
+# Needs build/CTCore.xcframework (scripts/build-core.sh). See mobile/README.md.
+name: ControlTogether
+options:
+  bundleIdPrefix: net.gamernova
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    MARKETING_VERSION: "1.0.1"
+    CURRENT_PROJECT_VERSION: "10001"
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Manual
+    ENABLE_BITCODE: NO
+targets:
+  ControlTogether:
+    type: application
+    platform: iOS
+    sources:
+      - path: ControlTogether
+    dependencies:
+      - framework: build/CTCore.xcframework
+        embed: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: net.gamernova.controltogether
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        OTHER_LDFLAGS: "-lc++"
+        GENERATE_INFOPLIST_FILE: NO
+    info:
+      path: ControlTogether/Info.plist
+      properties:
+        CFBundleDisplayName: ControlTogether
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationCategoryType: public.app-category.games
+        LSRequiresIPhoneOS: true
+        UILaunchScreen:
+          UIColorName: ""
+        UIApplicationSupportsIndirectInputEvents: true
+        UIRequiresFullScreen: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIAppFonts:
+          - PlusJakartaSans.ttf
+        GCSupportsControllerUserInteraction: true
+        GCSupportedGameControllers:
+          - ProfileName: ExtendedGamepad
+        NSLocalNetworkUsageDescription: ControlTogether connects you with friends in the same network who share their game.
+        CFBundleURLTypes:
+          - CFBundleURLName: net.gamernova.controltogether.invite
+            CFBundleURLSchemes:
+              - controltogether
+              - psrpt
+        ITSAppUsesNonExemptEncryption: false

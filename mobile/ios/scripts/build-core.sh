@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+#
+# The shared core (mobile/core: the co-play guest, Opus, OpenSSL's libcrypto) for iOS and iPadOS,
+# as CTCore.xcframework: one static library for devices (arm64) and one for the simulator (arm64),
+# with ctmobile.h and a module map, so that Swift says `import CTCore`. macOS with Xcode.
+#
+#   mobile/ios/scripts/build-core.sh [out dir, default: mobile/ios/build]
+
+set -euo pipefail
+
+OPENSSL_VERSION=3.5.10
+OPENSSL_SHA256=809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
+MIN_IOS=16.0
+
+ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
+OUT="${1:-$ROOT/mobile/ios/build}"
+mkdir -p "$OUT"
+JOBS="$(sysctl -n hw.ncpu 2>/dev/null || echo 4)"
+
+# ---- OpenSSL's libcrypto, for each platform
+openssl() { # platform (iphoneos|iphonesimulator)
+	local p="$1" dest="$OUT/openssl-$1"
+	[ -f "$dest/lib/libcrypto.a" ] && return
+	local work
+	work="$(mktemp -d)"
+	curl -fsSL -o "$work/o.tar.gz" "https://github.com/openssl/openssl/releases/download/openssl-$OPENSSL_VERSION/openssl-$OPENSSL_VERSION.tar.gz"
+	echo "$OPENSSL_SHA256  $work/o.tar.gz" | shasum -a 256 -c - > /dev/null
+	tar xzf "$work/o.tar.gz" -C "$work" --strip-components=1
+	(
+		cd "$work"
+		local target extra=""
+		if [ "$p" = iphoneos ]; then
+			target=ios64-xcrun
+		elif grep -q '"iossimulator-arm64-xcrun"' Configurations/15-ios.conf; then
+			target=iossimulator-arm64-xcrun
+		else
+			target=iossimulator-xcrun
+			extra="-arch arm64"
+		fi
+		./Configure "$target" $extra -mios-version-min=$MIN_IOS --prefix="$dest" --libdir=lib \
+			no-shared no-tests no-apps no-docs no-engine no-dso no-ui-console > /dev/null
+		make -j"$JOBS" build_libs > /dev/null
+		make install_dev > /dev/null
+	)
+	rm -rf "$work"
+}
+
+# ---- ctmobile with coplay and Opus, for each platform, in one static library
+core() { # platform
+	local p="$1" b="$OUT/core-$1" ssl="$OUT/openssl-$1"
+	cmake -S "$ROOT/mobile/core" -B "$b" -G Xcode \
+		-DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT="$p" -DCMAKE_OSX_ARCHITECTURES=arm64 \
+		-DCMAKE_OSX_DEPLOYMENT_TARGET=$MIN_IOS -DCMAKE_XCODE_ATTRIBUTE_ONLY_ACTIVE_ARCH=NO \
+		-DOPENSSL_ROOT_DIR="$ssl" -DOPENSSL_INCLUDE_DIR="$ssl/include" \
+		-DOPENSSL_CRYPTO_LIBRARY="$ssl/lib/libcrypto.a" -DOPENSSL_SSL_LIBRARY="$ssl/lib/libssl.a" \
+		-DOPENSSL_USE_STATIC_LIBS=TRUE > /dev/null
+	cmake --build "$b" --config Release -j "$JOBS" -- -sdk "$p" -quiet > "$b.log" 2>&1 || { tail -40 "$b.log"; exit 1; }
+	local libs
+	libs="$(find "$b" -name '*.a' -path '*Release*' | grep -E 'libctmobile|libcoplay|libopus')"
+	libtool -static -o "$OUT/libctcore-$p.a" $libs "$ssl/lib/libcrypto.a"
+}
+
+for p in iphoneos iphonesimulator; do
+	openssl "$p"
+	core "$p"
+done
+
+# ---- The xcframework
+H="$OUT/headers"
+rm -rf "$H" "$OUT/CTCore.xcframework"
+mkdir -p "$H"
+cp "$ROOT/mobile/core/include/ctmobile.h" "$H/"
+cat > "$H/module.modulemap" <<'MAP'
+module CTCore {
+    header "ctmobile.h"
+    export *
+}
+MAP
+xcodebuild -create-xcframework \
+	-library "$OUT/libctcore-iphoneos.a" -headers "$H" \
+	-library "$OUT/libctcore-iphonesimulator.a" -headers "$H" \
+	-output "$OUT/CTCore.xcframework" > /dev/null
+echo "Built $OUT/CTCore.xcframework"

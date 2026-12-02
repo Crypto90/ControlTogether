@@ -1,0 +1,187 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+//
+// The picture: H.264 or H.265 as it arrives, handed to AVSampleBufferDisplayLayer, which decodes it
+// with the hardware and shows each frame at once. Annex B (start codes) becomes the length-prefixed
+// form the layer takes; the parameter sets become its format description.
+
+import AVFoundation
+import CoreMedia
+import SwiftUI
+import UIKit
+
+final class VideoLayer {
+    let layer = AVSampleBufferDisplayLayer()
+    /// The layer failed or a frame was refused: the host should send a key frame.
+    var onNeedKeyframe: (() -> Void)?
+
+    private let queue = DispatchQueue(label: "ct.video")
+    private var format: CMVideoFormatDescription?
+    private var hevc = false
+    private var needKey = true
+
+    init() {
+        layer.videoGravity = .resizeAspect
+        layer.backgroundColor = UIColor.black.cgColor
+    }
+
+    func configure(codec: Int32, data: Data) {
+        queue.async { [self] in
+            hevc = codec != Int32(CT_CODEC_H264)
+            makeFormat(from: data)
+            needKey = true
+        }
+    }
+
+    func frame(_ data: Data, key: Bool) {
+        queue.async { [self] in
+            if key {
+                makeFormat(from: data) // parameter sets in band, as some hosts send them
+            }
+            guard let format else { return }
+            if needKey && !key { return }
+            if layer.status == .failed {
+                layer.flush()
+                needKey = true
+                onNeedKeyframe?()
+                return
+            }
+            needKey = false
+            guard let sample = sampleBuffer(lengthPrefixed(data), format: format) else { return }
+            layer.enqueue(sample)
+        }
+    }
+
+    /// The layer starts anew (back from the background): a key frame first.
+    func restart() {
+        queue.async { [self] in
+            layer.flush()
+            needKey = true
+            onNeedKeyframe?()
+        }
+    }
+
+    // ---- Annex B
+
+    private func nalUnits(_ data: Data) -> [Data] {
+        var units: [Data] = []
+        let b = [UInt8](data)
+        var i = 0
+        var start = -1
+        while i + 2 < b.count {
+            if b[i] == 0 && b[i + 1] == 0 && (b[i + 2] == 1 || (i + 3 < b.count && b[i + 2] == 0 && b[i + 3] == 1)) {
+                let codeLength = b[i + 2] == 1 ? 3 : 4
+                if start >= 0 { units.append(Data(b[start..<i])) }
+                i += codeLength
+                start = i
+            } else {
+                i += 1
+            }
+        }
+        if start >= 0 && start < b.count { units.append(Data(b[start...])) }
+        return units.filter { !$0.isEmpty }
+    }
+
+    private func type(of unit: Data) -> Int {
+        guard let first = unit.first else { return -1 }
+        return hevc ? Int((first >> 1) & 0x3f) : Int(first & 0x1f)
+    }
+
+    private func isParameterSet(_ t: Int) -> Bool { hevc ? (t == 32 || t == 33 || t == 34) : (t == 7 || t == 8) }
+
+    private func makeFormat(from data: Data) {
+        let units = nalUnits(data)
+        func first(_ t: Int) -> Data? { units.first { type(of: $0) == t } }
+        var made: CMVideoFormatDescription?
+        if hevc {
+            guard let vps = first(32), let sps = first(33), let pps = first(34) else { return }
+            let sets = [vps, sps, pps]
+            withPointers(sets) { pointers, sizes in
+                CMVideoFormatDescriptionCreateFromHEVCParameterSets(allocator: nil, parameterSetCount: sets.count,
+                    parameterSetPointers: pointers, parameterSetSizes: sizes, nalUnitHeaderLength: 4,
+                    extensions: nil, formatDescriptionOut: &made)
+            }
+        } else {
+            guard let sps = first(7), let pps = first(8) else { return }
+            let sets = [sps, pps]
+            withPointers(sets) { pointers, sizes in
+                CMVideoFormatDescriptionCreateFromH264ParameterSets(allocator: nil, parameterSetCount: sets.count,
+                    parameterSetPointers: pointers, parameterSetSizes: sizes, nalUnitHeaderLength: 4,
+                    formatDescriptionOut: &made)
+            }
+        }
+        if let made { format = made }
+    }
+
+    private func withPointers(_ sets: [Data], _ body: (UnsafePointer<UnsafePointer<UInt8>>, UnsafePointer<Int>) -> Void) {
+        let copies = sets.map { d -> UnsafeMutablePointer<UInt8> in
+            let p = UnsafeMutablePointer<UInt8>.allocate(capacity: d.count)
+            d.copyBytes(to: p, count: d.count)
+            return p
+        }
+        defer { copies.forEach { $0.deallocate() } }
+        let pointers = copies.map { UnsafePointer($0) }
+        let sizes = sets.map { $0.count }
+        pointers.withUnsafeBufferPointer { pp in
+            sizes.withUnsafeBufferPointer { sp in body(pp.baseAddress!, sp.baseAddress!) }
+        }
+    }
+
+    /// Each NAL unit with its length in front (4 bytes, big endian), without the parameter sets.
+    private func lengthPrefixed(_ data: Data) -> Data {
+        var out = Data(capacity: data.count + 16)
+        for unit in nalUnits(data) where !isParameterSet(type(of: unit)) {
+            var n = UInt32(unit.count).bigEndian
+            out.append(Data(bytes: &n, count: 4))
+            out.append(unit)
+        }
+        return out
+    }
+
+    private func sampleBuffer(_ data: Data, format: CMVideoFormatDescription) -> CMSampleBuffer? {
+        guard !data.isEmpty else { return nil }
+        var block: CMBlockBuffer?
+        guard CMBlockBufferCreateWithMemoryBlock(allocator: kCFAllocatorDefault, memoryBlock: nil, blockLength: data.count,
+            blockAllocator: kCFAllocatorDefault, customBlockSource: nil, offsetToData: 0, dataLength: data.count,
+            flags: 0, blockBufferOut: &block) == kCMBlockBufferNoErr, let block else { return nil }
+        data.withUnsafeBytes { raw in
+            _ = CMBlockBufferReplaceDataBytes(with: raw.baseAddress!, blockBuffer: block, offsetIntoDestination: 0, dataLength: data.count)
+        }
+        var sample: CMSampleBuffer?
+        var size = data.count
+        guard CMSampleBufferCreateReady(allocator: kCFAllocatorDefault, dataBuffer: block, formatDescription: format,
+            sampleCount: 1, sampleTimingEntryCount: 0, sampleTimingArray: nil, sampleSizeEntryCount: 1,
+            sampleSizeArray: &size, sampleBufferOut: &sample) == noErr, let sample else { return nil }
+        if let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: true) {
+            let dict = unsafeBitCast(CFArrayGetValueAtIndex(attachments, 0), to: CFMutableDictionary.self)
+            CFDictionarySetValue(dict, Unmanaged.passUnretained(kCMSampleAttachmentKey_DisplayImmediately).toOpaque(),
+                                 Unmanaged.passUnretained(kCFBooleanTrue).toOpaque())
+        }
+        return sample
+    }
+}
+
+/** The layer in a view, filling the screen; the picture keeps its shape. */
+struct VideoView: UIViewRepresentable {
+    let video: VideoLayer
+
+    final class Host: UIView {
+        var video: VideoLayer?
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            video?.layer.frame = bounds
+            CATransaction.commit()
+        }
+    }
+
+    func makeUIView(context: Context) -> Host {
+        let v = Host()
+        v.backgroundColor = .black
+        v.video = video
+        v.layer.addSublayer(video.layer)
+        return v
+    }
+
+    func updateUIView(_ uiView: Host, context: Context) {}
+}

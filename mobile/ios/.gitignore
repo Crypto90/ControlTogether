@@ -1,0 +1,4 @@
+build/
+Payload/
+ControlTogether.xcodeproj/
+ControlTogether/Info.plist
