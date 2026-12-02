@@ -231,7 +231,7 @@ class Video
 struct Session
 {
 	jobject listener = nullptr; // global
-	jmethodID on_waiting, on_state, on_chat, on_audio, on_rumble, on_ended, http_post;
+	jmethodID on_waiting, on_state, on_chat, on_audio, on_rumble, on_ended, http_post, on_blob, on_marks;
 	jshortArray pcm = nullptr; // global, reused
 	ct_session *session = nullptr;
 	Video video;
@@ -293,6 +293,23 @@ void OnWaiting(void *user)
 }
 
 void OnState(void *user, const char *json) { CallBytes(Session::Of(user), Session::Of(user)->on_state, json); }
+void OnMarks(void *user, const char *json) { CallBytes(Session::Of(user), Session::Of(user)->on_marks, json); }
+
+void OnBlob(void *user, const char *hash, const uint8_t *data, size_t size)
+{
+	Session *s = Session::Of(user);
+	JNIEnv *env = Env();
+	if(!env || s->closing)
+		return;
+	jstring h = env->NewStringUTF(hash);
+	jbyteArray a = env->NewByteArray(static_cast<jsize>(size));
+	env->SetByteArrayRegion(a, 0, static_cast<jsize>(size), reinterpret_cast<const jbyte *>(data));
+	env->CallVoidMethod(s->listener, s->on_blob, h, a);
+	env->DeleteLocalRef(h);
+	env->DeleteLocalRef(a);
+	if(env->ExceptionCheck())
+		env->ExceptionClear();
+}
 void OnChat(void *user, const char *json) { CallBytes(Session::Of(user), Session::Of(user)->on_chat, json); }
 
 void OnVideoConfig(void *user, int codec, int width, int height, const uint8_t *data, size_t size)
@@ -383,6 +400,8 @@ JNIEXPORT jlong JNICALL FN(create)(JNIEnv *env, jobject, jstring invite, jstring
 	s->on_rumble = env->GetMethodID(c, "onRumble", "(II)V");
 	s->on_ended = env->GetMethodID(c, "onEnded", "(I)V");
 	s->http_post = env->GetMethodID(c, "httpPost", "(Ljava/lang/String;Ljava/lang/String;I)[B");
+	s->on_blob = env->GetMethodID(c, "onBlob", "(Ljava/lang/String;[B)V");
+	s->on_marks = env->GetMethodID(c, "onMarks", "([B)V");
 	s->pcm = static_cast<jshortArray>(env->NewGlobalRef(env->NewShortArray(5760 * 2)));
 
 	ct_callbacks cb{};
@@ -396,6 +415,8 @@ JNIEXPORT jlong JNICALL FN(create)(JNIEnv *env, jobject, jstring invite, jstring
 	cb.chat = OnChat;
 	cb.rumble = OnRumble;
 	cb.ended = OnEnded;
+	cb.blob = OnBlob;
+	cb.marks = OnMarks;
 	char why[256] = "";
 	s->session = ct_session_new(Str(env, invite).c_str(), Str(env, name).c_str(), static_cast<uint64_t>(player_id),
 		controller, &cb, why, sizeof(why));
@@ -409,6 +430,16 @@ JNIEXPORT jlong JNICALL FN(create)(JNIEnv *env, jobject, jstring invite, jstring
 		return 0;
 	}
 	return reinterpret_cast<jlong>(s);
+}
+
+JNIEXPORT void JNICALL FN(setAvatar)(JNIEnv *env, jobject, jlong h, jbyteArray data)
+{
+	if(!data)
+		return;
+	const jsize n = env->GetArrayLength(data);
+	std::vector<uint8_t> b(static_cast<size_t>(n));
+	env->GetByteArrayRegion(data, 0, n, reinterpret_cast<jbyte *>(b.data()));
+	ct_session_set_avatar(From(h)->session, b.data(), b.size());
 }
 
 /** Null when in, else why not. Blocks: call it off the main thread. */
@@ -448,6 +479,28 @@ JNIEXPORT void JNICALL FN(setPad)(JNIEnv *, jobject, jlong h, jint buttons, jint
 JNIEXPORT void JNICALL FN(setController)(JNIEnv *, jobject, jlong h, jint kind) { ct_session_set_controller(From(h)->session, kind); }
 JNIEXPORT void JNICALL FN(setBattery)(JNIEnv *, jobject, jlong h, jint battery) { ct_session_set_battery(From(h)->session, battery); }
 JNIEXPORT void JNICALL FN(wake)(JNIEnv *, jobject, jlong h) { ct_session_wake(From(h)->session); }
+JNIEXPORT void JNICALL FN(setPicture)(JNIEnv *, jobject, jlong h, jint choice) { ct_session_set_picture(From(h)->session, choice); }
+JNIEXPORT void JNICALL FN(passControl)(JNIEnv *, jobject, jlong h, jint slot) { ct_session_pass_control(From(h)->session, slot); }
+JNIEXPORT void JNICALL FN(endTurn)(JNIEnv *, jobject, jlong h) { ct_session_end_turn(From(h)->session); }
+JNIEXPORT void JNICALL FN(switchMode)(JNIEnv *, jobject, jlong h, jint mode) { ct_session_switch_mode(From(h)->session, mode); }
+JNIEXPORT void JNICALL FN(chatDelete)(JNIEnv *, jobject, jlong h, jint seq) { ct_session_chat_delete(From(h)->session, static_cast<uint32_t>(seq)); }
+
+JNIEXPORT jint JNICALL FN(chatReply)(JNIEnv *env, jobject, jlong h, jbyteArray text, jint reply)
+{
+	const jsize n = env->GetArrayLength(text);
+	std::string t(static_cast<size_t>(n), '\0');
+	env->GetByteArrayRegion(text, 0, n, reinterpret_cast<jbyte *>(&t[0]));
+	return static_cast<jint>(ct_session_chat_reply(From(h)->session, t.c_str(), static_cast<uint32_t>(reply)));
+}
+
+JNIEXPORT void JNICALL FN(react)(JNIEnv *env, jobject, jlong h, jint seq, jbyteArray emoji, jboolean on)
+{
+	const jsize n = env->GetArrayLength(emoji);
+	std::string e(static_cast<size_t>(n), '\0');
+	env->GetByteArrayRegion(emoji, 0, n, reinterpret_cast<jbyte *>(&e[0]));
+	ct_session_react(From(h)->session, static_cast<uint32_t>(seq), e.c_str(), on ? 1 : 0);
+}
+
 JNIEXPORT void JNICALL FN(setMic)(JNIEnv *, jobject, jlong h, jboolean open, jboolean muted)
 {
 	ct_session_set_mic(From(h)->session, open ? 1 : 0, muted ? 1 : 0);

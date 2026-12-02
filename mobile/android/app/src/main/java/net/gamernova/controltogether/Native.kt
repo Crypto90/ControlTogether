@@ -14,6 +14,8 @@ object Native {
     external fun readInvite(text: String): ByteArray?
     external fun create(invite: String, name: String, playerId: Long, controller: Int, listener: SessionListener, error: Array<String?>): Long
     /** Null when in, else why not. Blocks for seconds. */
+    /** Our picture for the others (an image file, at most 48 KB), before connect(). */
+    external fun setAvatar(handle: Long, data: ByteArray)
     external fun connect(handle: Long): String?
     external fun cancel(handle: Long)
     external fun start(handle: Long)
@@ -22,6 +24,15 @@ object Native {
     external fun setController(handle: Long, kind: Int)
     external fun setBattery(handle: Long, battery: Int)
     external fun wake(handle: Long)
+    /** 0 the host decides, 1 the original picture, 2 the smaller one. */
+    external fun setPicture(handle: Long, choice: Int)
+    external fun passControl(handle: Long, slot: Int)
+    external fun endTurn(handle: Long)
+    /** A game computer: 1 Game Mode, 2 Desktop Mode. */
+    external fun switchMode(handle: Long, mode: Int)
+    external fun chatReply(handle: Long, text: ByteArray, reply: Int): Int
+    external fun react(handle: Long, seq: Int, emoji: ByteArray, on: Boolean)
+    external fun chatDelete(handle: Long, seq: Int)
     external fun setMic(handle: Long, open: Boolean, muted: Boolean)
     /** Our microphone: mono 16-bit samples at any rate. */
     external fun mic(handle: Long, pcm: ShortArray, count: Int, rate: Int)
@@ -71,6 +82,10 @@ interface SessionListener {
     fun onAudio(stream: Int, pcm: ShortArray, count: Int, channels: Int, rate: Int)
     fun onRumble(left: Int, right: Int)
     fun onEnded(reason: Int)
+    /** A picture the state or the chat names by its hash. */
+    fun onBlob(hash: String, data: ByteArray)
+    /** Read marks, reactions, deleted messages (JSON). */
+    fun onMarks(json: ByteArray)
     /** One POST to the meeting point: "status\nbody" as bytes, or null when no answer came. */
     fun httpPost(url: String, body: String, timeoutMs: Int): ByteArray?
 }

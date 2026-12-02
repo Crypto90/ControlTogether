@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -210,6 +211,10 @@ fun PlayScreen(
             }
         }
 
+        if (phase is Phase.Playing) room?.let { r ->
+            TurnBanner(r, Modifier.align(Alignment.TopCenter).padding(top = 14.dp))
+        }
+
         if (showStats) stats?.let { s ->
             Text(
                 "%.0f fps · %d ms · %.1f Mbps%s".format(s.fps, s.rttMs, s.kbps / 1000, if (s.lost > 0) " · ${s.lost} lost" else ""),
@@ -232,12 +237,14 @@ fun PlayScreen(
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable(
                 interactionSource = remember { MutableInteractionSource() }, indication = null) { menu = false }) {
                 Column(
-                    Modifier.align(Alignment.Center).width(420.dp).clip(RoundedCornerShape(22.dp)).background(Ct.card)
+                    Modifier.align(Alignment.Center).width(440.dp).padding(vertical = 12.dp)
+                        .verticalScroll(androidx.compose.foundation.rememberScrollState()).clip(RoundedCornerShape(22.dp)).background(Ct.card)
                         .border(1.dp, Ct.lineStrong, RoundedCornerShape(22.dp)).padding(20.dp),
                 ) {
                     Text(room?.hostName?.let { "$it's session" } ?: "Session", style = MaterialTheme.typography.headlineSmall)
                     Text(modeText(room?.mode), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 2.dp, bottom = 12.dp))
-                    room?.players?.forEach { PlayerRow(it, it.slot == room?.you) }
+                    room?.players?.forEach { PlayerRow(it, it.slot == room?.you, session) }
+                    room?.let { r -> RoomActions(r, session) }
                     Spacer(Modifier.size(14.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CtButton("Chat", onClick = { chatOpen = true; menu = false })
@@ -263,7 +270,7 @@ fun PlayScreen(
             chatOpen, modifier = Modifier.align(Alignment.CenterEnd),
             enter = slideInHorizontally { it }, exit = slideOutHorizontally { it },
         ) {
-            ChatPanel(chat = chat, you = room?.you ?: -1, onSend = { session.send(it) }, onClose = { chatOpen = false })
+            ChatPanel(session = session, onClose = { chatOpen = false })
         }
     }
 }
@@ -283,75 +290,35 @@ private fun Centre(content: @Composable () -> Unit) {
     }
 }
 
+/**
+ * What a player may do in the menu, as the desktop's stream menu: which picture, ending or passing
+ * on a turn, and a game computer's Game Mode or desktop where the host lets guests.
+ */
 @Composable
-internal fun PlayerRow(p: Player, you: Boolean) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier.size(34.dp).clip(CircleShape).background(if (p.host) Ct.buttonFrom else Ct.raised),
-            contentAlignment = Alignment.Center,
-        ) { Text(p.name.take(1).uppercase(), fontWeight = FontWeight.Bold, color = Color.White) }
-        Spacer(Modifier.size(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(p.name + if (you) " (you)" else "", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                listOfNotNull(
-                    if (p.host) "Host" else null,
-                    if (p.inControl) "Playing" else if (!p.host && !p.canControl) "Watching" else null,
-                    when (p.controller) {
-                        Native.CONTROLLER_DUALSENSE -> "DualSense"; Native.CONTROLLER_DUALSHOCK4 -> "DualShock 4"
-                        Native.CONTROLLER_XBOX -> "Xbox controller"; Native.CONTROLLER_OTHER -> "Controller"; else -> null
-                    },
-                    if (p.web) "Browser" else null,
-                ).joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-        if (p.supporter) Text("♥", color = Ct.brandTo)
-    }
-}
-
-@Composable
-internal fun ChatPanel(
-    chat: List<net.gamernova.controltogether.ChatLine>, you: Int, onSend: (String) -> Unit, onClose: (() -> Unit)?,
-    modifier: Modifier = Modifier.fillMaxHeight().width(360.dp),
-) {
-    var text by remember { mutableStateOf("") }
-    val list = rememberLazyListState()
-    LaunchedEffect(chat.size) { if (chat.isNotEmpty()) list.animateScrollToItem(chat.size - 1) }
-    Column(
-        modifier.background(Ct.card).border(1.dp, Ct.line).padding(14.dp).imePadding(),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Chat", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            if (onClose != null)
-                CtButton("Close", primary = false, onClick = onClose, padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 7.dp))
-        }
-        LazyColumn(Modifier.weight(1f).padding(vertical = 10.dp), state = list, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(chat, key = { "${it.seq}-${it.up}" }) { m ->
-                val mine = m.own || m.slot == you
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
-                    if (!mine) Text(m.name, style = MaterialTheme.typography.labelMedium, color = Ct.headingSoft)
-                    Text(
-                        m.text, style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(if (mine) Ct.buttonFrom.copy(alpha = 0.55f) else Ct.raised)
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
-                    )
-                }
+internal fun RoomActions(room: net.gamernova.controltogether.RoomState, session: GuestSession) {
+    val pad = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+    room.picture?.let { pic ->
+        Text("Picture", style = MaterialTheme.typography.labelMedium, color = Ct.heading, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(0 to "Auto", 1 to (if (pic.originalHeight > 0) "Original ${pic.originalHeight}p" else "Original"),
+                2 to (if (pic.smallerHeight > 0) "Smaller ${pic.smallerHeight}p" else "Smaller")).forEach { (choice, label) ->
+                CtButton(label, primary = pic.choice == choice, onClick = { session.setPicture(choice) }, padding = pad)
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = text, onValueChange = { text = it.take(500) }, singleLine = true,
-                placeholder = { Text("Write something", color = Ct.textDim) },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { onSend(text); text = "" }),
-                textStyle = TextStyle(fontFamily = Jakarta, fontSize = 15.sp, color = Ct.text),
-                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Ct.focus, unfocusedBorderColor = Ct.lineStrong, cursorColor = Ct.focus),
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.size(8.dp))
-            CtButton("Send", onClick = { onSend(text); text = "" }, enabled = text.isNotBlank(),
-                padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 12.dp))
+    }
+    val c = room.control
+    if (c != null && c.holder == room.you && room.mode == "turns") {
+        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (c.policy == "turns") CtButton("End my turn", primary = false, onClick = { session.endTurn() }, padding = pad)
+            if (c.mayPass) room.players.filter { it.slot != room.you && (it.canControl || it.host) }.take(3).forEach { p ->
+                CtButton("Pass to ${p.name}", primary = false, onClick = { session.passControl(p.slot) }, padding = pad)
+            }
+        }
+    }
+    if (room.gcModeForGuests != 0) {
+        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            CtButton("Game Mode", primary = room.gcModeForGuests == 1, onClick = { session.switchMode(1) }, padding = pad)
+            CtButton("Desktop Mode", primary = room.gcModeForGuests == 2, onClick = { session.switchMode(2) }, padding = pad)
         }
     }
 }

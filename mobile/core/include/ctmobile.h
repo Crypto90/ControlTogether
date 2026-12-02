@@ -112,6 +112,16 @@ typedef struct ct_callbacks
 	void (*chat)(void *user, const char *json);
 	/* Rumble for the controller in hand, 0..255 each. */
 	void (*rumble)(void *user, int left, int right);
+	/*
+	 * A picture the state or the chat names by its hash ("avatar" of a player, "image" of a link
+	 * preview) has arrived: an image file's bytes (JPEG or PNG), to keep by its hash.
+	 */
+	void (*blob)(void *user, const char *hash, const uint8_t *data, size_t size);
+	/*
+	 * Who read how far, the reactions and the deleted messages, whenever they change:
+	 * {"read":{"<slot>":seq},"reactions":{"<seq>":{"<emoji>":[slots]}},"deleted":[seq]}
+	 */
+	void (*marks)(void *user, const char *json);
 	/* The session ended by itself (not after ct_session_free): a CT_END_*. */
 	void (*ended)(void *user, int reason);
 } ct_callbacks;
@@ -133,6 +143,9 @@ int ct_invite_read(const char *text, char *host_name, size_t host_name_size, cha
 ct_session *ct_session_new(const char *invite, const char *name, uint64_t player_id, int controller,
 	const ct_callbacks *callbacks, char *error, size_t error_size);
 
+/* Our picture for the others (an image file, at most 48 KB); before ct_session_connect(). */
+void ct_session_set_avatar(ct_session *session, const uint8_t *data, size_t size);
+
 /* Finds the host and joins; blocks for seconds (longer while the host decides). 1 when in. */
 int ct_session_connect(ct_session *session, char *error, size_t error_size);
 /* From another thread: ct_session_connect() gives up at once. */
@@ -152,8 +165,22 @@ void ct_session_set_battery(ct_session *session, int battery);
 void ct_session_set_mic(ct_session *session, int open, int muted);
 void ct_session_mic(ct_session *session, const int16_t *pcm, size_t frames, int rate);
 
+/* Which picture: 0 the host decides (Auto), 1 the original, 2 the smaller one. */
+void ct_session_set_picture(ct_session *session, int choice);
+/* One at a time, while it is ours: hand the controller to a player (0: back to the host), or end our turn. */
+void ct_session_pass_control(ct_session *session, int slot);
+void ct_session_end_turn(ct_session *session);
+/* A game computer: ask for Game Mode (1) or Desktop Mode (2), where the host lets guests. */
+void ct_session_switch_mode(ct_session *session, int mode);
+
 /* Writes in the chat; our number for the message (its "up" when it comes back), 0 if not sent. */
 uint32_t ct_session_chat(ct_session *session, const char *text);
+/* An answer to a message (its "seq"). */
+uint32_t ct_session_chat_reply(ct_session *session, const char *text, uint32_t reply_seq);
+/* Our reaction to a message, given (on = 1) or taken back. */
+void ct_session_react(ct_session *session, uint32_t seq, const char *emoji, int on);
+/* Deletes one of our messages for everybody. */
+void ct_session_chat_delete(ct_session *session, uint32_t seq);
 /* We have read up to this message (its "seq"). */
 void ct_session_chat_read(ct_session *session, uint32_t seq);
 /* Asks the host for a key frame: the picture's decoder starts anew (back from the background). */

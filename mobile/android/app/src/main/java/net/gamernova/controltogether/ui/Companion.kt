@@ -68,11 +68,8 @@ fun CompanionScreen(session: GuestSession, onSwap: () -> Unit, onLeave: () -> Un
             }
         }
         Column(Modifier.padding(top = 10.dp).verticalScroll(rememberScrollState()).weight(0.38f)) {
-            room?.players?.forEach { PlayerRow(it, it.slot == room?.you) }
+            room?.players?.forEach { PlayerRow(it, it.slot == room?.you, session) }
         }
-        ChatPanel(
-            chat = chat, you = room?.you ?: -1, onSend = { session.send(it) }, onClose = null,
-            modifier = Modifier.fillMaxWidth().weight(0.62f).padding(top = 8.dp),
-        )
+        ChatPanel(session = session, onClose = null, modifier = Modifier.fillMaxWidth().weight(0.62f).padding(top = 8.dp))
     }
 }

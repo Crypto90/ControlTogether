@@ -24,7 +24,18 @@ data class Player(
     val web: Boolean,
     val supporter: Boolean,
     val mayWake: Boolean,
+    val battery: Int,
+    /** MediaFlags: 1 voice chat open, 2 muted, 4 webcam on. */
+    val media: Int,
+    /** The hash of their picture (GuestSession.blobs), or empty. */
+    val avatar: String,
 )
+
+/** One at a time: who plays, who is next, how long is left. */
+data class Control(val policy: String, val holder: Int, val next: Int, val turnMs: Long, val leftMs: Long, val mayPass: Boolean, val paused: Boolean)
+
+/** Which picture we get: the choice (0 Auto, 1 Original, 2 Smaller) and what comes now (0 the original, 1 the smaller). */
+data class PictureNow(val choice: Int, val step: Int, val originalHeight: Int, val smallerHeight: Int)
 
 data class RoomState(
     val you: Int,
@@ -35,6 +46,13 @@ data class RoomState(
     val ps5: Boolean,
     val source: Int,
     val asleep: Boolean,
+    val talkOnly: Boolean,
+    /** A game computer whose host lets guests switch it: 1 in Game Mode, 2 on the desktop; else 0. */
+    val gcModeForGuests: Int,
+    /** A game computer switching: 1 to the desktop, 2 to Game Mode, 3 its desktop asks what to share; else 0. */
+    val gcSwitching: Int,
+    val control: Control?,
+    val picture: PictureNow?,
     val players: List<Player>,
 ) {
     val me: Player? get() = players.firstOrNull { it.slot == you }
@@ -56,8 +74,13 @@ data class RoomState(
                     web = p.optBoolean("web"),
                     supporter = p.optBoolean("supporter"),
                     mayWake = p.optBoolean("mayWake"),
+                    battery = p.optInt("battery", 255),
+                    media = p.optInt("media"),
+                    avatar = p.optString("avatar"),
                 )
             }
+            val c = o.optJSONObject("control")
+            val pic = o.optJSONObject("picture")
             RoomState(
                 you = o.optInt("you"),
                 mode = o.optString("mode"),
@@ -67,13 +90,33 @@ data class RoomState(
                 ps5 = o.optBoolean("ps5", true),
                 source = o.optInt("source"),
                 asleep = o.optBoolean("asleep"),
+                talkOnly = o.optBoolean("talkOnly"),
+                gcModeForGuests = o.optInt("gcModeForGuests"),
+                gcSwitching = o.optInt("gcSwitching"),
+                control = c?.let {
+                    Control(it.optString("policy"), it.optInt("holder", -1), it.optInt("next", -1), it.optLong("turnMs"),
+                        it.optLong("leftMs"), it.optBoolean("mayPass"), it.optBoolean("paused"))
+                },
+                picture = pic?.let {
+                    PictureNow(it.optInt("choice"), it.optInt("step"),
+                        it.optJSONObject("original")?.optInt("height") ?: 0, it.optJSONObject("smaller")?.optInt("height") ?: 0)
+                },
                 players = players,
             )
         }.getOrNull()
     }
 }
 
-data class ChatLine(val seq: Int, val up: Int, val slot: Int, val name: String, val text: String, val own: Boolean, val history: Boolean)
+/** A link's preview in a message: its picture by hash (GuestSession.blobs). */
+data class Embed(val url: String, val site: String, val title: String, val description: String, val image: String)
+
+data class ChatLine(
+    val seq: Int, val up: Int, val slot: Int, val name: String, val text: String, val own: Boolean, val history: Boolean,
+    val reply: Int = 0, val embed: Embed? = null,
+)
+
+/** Who read how far, the reactions (message -> emoji -> slots), and what was deleted. */
+data class Marks(val read: Map<Int, Int> = emptyMap(), val reactions: Map<Int, Map<String, List<Int>>> = emptyMap(), val deleted: Set<Int> = emptySet())
 
 data class Stats(val rttMs: Int, val fps: Double, val kbps: Double, val lost: Long)
 
@@ -95,6 +138,10 @@ class GuestSession(
     private val playerId: Long,
     controller: Int,
     private val onRumble: (Int, Int) -> Unit,
+    /** Our picture (an image file, at most 48 KB), or null. */
+    private val avatar: ByteArray? = null,
+    /** The picture we start with: 0 the host decides, 1 the original, 2 the smaller one. */
+    private val pictureChoice: Int = 0,
 ) : SessionListener {
     private val _phase = MutableStateFlow<Phase>(Phase.Connecting)
     val phase: StateFlow<Phase> = _phase
@@ -104,6 +151,18 @@ class GuestSession(
     val chat: StateFlow<List<ChatLine>> = _chat
     private val _stats = MutableStateFlow<Stats?>(null)
     val stats: StateFlow<Stats?> = _stats
+    /** The players' pictures and the links' previews by their hash, as they arrive (image files). */
+    private val _blobs = MutableStateFlow<Map<String, ByteArray>>(emptyMap())
+    val blobs: StateFlow<Map<String, ByteArray>> = _blobs
+    private val _marks = MutableStateFlow(Marks())
+    val marks: StateFlow<Marks> = _marks
+    /** Who is talking now (their voice was heard in the last half second), by slot. */
+    private val _speaking = MutableStateFlow<Set<Int>>(emptySet())
+    val speaking: StateFlow<Set<Int>> = _speaking
+    private val heardAt = HashMap<Int, Long>()
+    /** Players muted just for us, by slot: their voice is not played here. */
+    private val _mutedForMe = MutableStateFlow<Set<Int>>(emptySet())
+    val mutedForMe: StateFlow<Set<Int>> = _mutedForMe
 
     private val lock = Any()
     private var handle = 0L
@@ -136,6 +195,7 @@ class GuestSession(
                 handle = h
                 connecting = true
             }
+            avatar?.let { Native.setAvatar(h, it) }
             val why = Native.connect(h)
             var leave = false
             synchronized(lock) {
@@ -157,6 +217,7 @@ class GuestSession(
                 Native.start(h)
                 started = true
                 Native.setSurface(h, surface)
+                if (pictureChoice != 0) Native.setPicture(h, pictureChoice)
             }
             _phase.value = Phase.Playing
             // The numbers for the statistics, once a second
@@ -249,17 +310,78 @@ class GuestSession(
 
     override fun onChat(json: ByteArray) {
         val o = runCatching { JSONObject(String(json, Charsets.UTF_8)) }.getOrNull() ?: return
+        val e = o.optJSONObject("embed")
         val line = ChatLine(
             seq = o.optInt("seq"), up = o.optInt("up"), slot = o.optInt("slot"), name = o.optString("name"),
             text = o.optString("text"), own = o.optBoolean("own"), history = o.optBoolean("history"),
+            reply = o.optInt("reply"),
+            embed = e?.let { Embed(it.optString("url"), it.optString("site"), it.optString("title"), it.optString("description"), it.optString("image")) },
         )
         val list = _chat.value.filterNot { it.seq == line.seq && line.seq != 0 }
         _chat.value = (list + line).sortedBy { it.seq }.takeLast(200)
     }
 
     override fun onAudio(stream: Int, pcm: ShortArray, count: Int, channels: Int, rate: Int) {
+        if (stream >= 16) {
+            val slot = stream - 16
+            if (slot in _mutedForMe.value) return
+            noteVoice(slot, pcm, count)
+        }
         val out = synchronized(audio) { audio.getOrPut(stream) { AudioOut(voice = stream >= 16) } }
         out.write(pcm, count, channels, rate)
+    }
+
+    /** Who talks: a voice louder than a murmur marks its player for half a second. */
+    private fun noteVoice(slot: Int, pcm: ShortArray, count: Int) {
+        var peak = 0
+        for (i in 0 until count) peak = maxOf(peak, kotlin.math.abs(pcm[i].toInt()))
+        val now = android.os.SystemClock.uptimeMillis()
+        synchronized(heardAt) {
+            if (peak > 1500) heardAt[slot] = now
+            val talking = heardAt.filterValues { now - it < 500 }.keys
+            if (talking != _speaking.value) _speaking.value = talking
+        }
+    }
+
+    override fun onBlob(hash: String, data: ByteArray) {
+        _blobs.value = _blobs.value + (hash to data)
+    }
+
+    override fun onMarks(json: ByteArray) {
+        val o = runCatching { JSONObject(String(json, Charsets.UTF_8)) }.getOrNull() ?: return
+        val read = o.optJSONObject("read")?.let { r -> r.keys().asSequence().associate { it.toInt() to r.optInt(it) } }.orEmpty()
+        val reactions = o.optJSONObject("reactions")?.let { r ->
+            r.keys().asSequence().associate { seq ->
+                val e = r.getJSONObject(seq)
+                seq.toInt() to e.keys().asSequence().associate { emoji ->
+                    val a = e.getJSONArray(emoji)
+                    emoji to (0 until a.length()).map { a.getInt(it) }
+                }
+            }
+        }.orEmpty()
+        val deleted = o.optJSONArray("deleted")?.let { a -> (0 until a.length()).map { a.getInt(it) }.toSet() }.orEmpty()
+        _marks.value = Marks(read, reactions, deleted)
+    }
+
+    // ---- what a player does
+
+    fun setPicture(choice: Int) = synchronized(lock) { if (started && !closed) Native.setPicture(handle, choice) }
+    fun passControl(slot: Int) = synchronized(lock) { if (started && !closed) Native.passControl(handle, slot) }
+    fun endTurn() = synchronized(lock) { if (started && !closed) Native.endTurn(handle) }
+    fun switchMode(mode: Int) = synchronized(lock) { if (started && !closed) Native.switchMode(handle, mode) }
+    fun deleteMessage(seq: Int) = synchronized(lock) { if (started && !closed) Native.chatDelete(handle, seq) }
+
+    fun reply(text: String, seq: Int) = synchronized(lock) {
+        if (started && !closed && text.isNotBlank()) Native.chatReply(handle, text.trim().toByteArray(Charsets.UTF_8), seq)
+    }
+
+    fun react(seq: Int, emoji: String, on: Boolean) = synchronized(lock) {
+        if (started && !closed) Native.react(handle, seq, emoji.toByteArray(Charsets.UTF_8), on)
+    }
+
+    /** Mute a player just for us, or hear them again. */
+    fun muteForMe(slot: Int, on: Boolean) {
+        _mutedForMe.value = if (on) _mutedForMe.value + slot else _mutedForMe.value - slot
     }
 
     private fun releaseAudio() = synchronized(audio) {

@@ -54,6 +54,8 @@ struct Seen
 	int config_codec = -1;
 	std::atomic<int> frames{0}, keys{0}, audio_frames{0}, music_frames{0}, voice_frames{0}, chats{0}, rumbles{0}, ended{-1};
 	std::atomic<int> rumble_left{0};
+	std::atomic<int> blobs{0};
+	std::string blob_hash, marks;
 	std::atomic<int> channels{0}, rate{0};
 };
 
@@ -64,6 +66,7 @@ int main()
 	hc.port = 0;
 	hc.secret = GenerateSecret();
 	hc.name = "Mika";
+	hc.avatar = std::vector<uint8_t>(600, 0x42); // a picture: the guest gets it by its hash
 	std::atomic<int> input_changes{0};
 	std::atomic<int> key_requests{0};
 	std::atomic<int> host_voice{0};
@@ -73,6 +76,8 @@ int main()
 	hcb.on_input_changed = [&] { input_changes++; };
 	hcb.on_keyframe_needed = [&] { key_requests++; };
 	hcb.on_voice = [&](uint8_t, const uint8_t *, size_t) { host_voice++; };
+	std::atomic<uint32_t> host_reply{0};
+	hcb.on_chat = [&](const ChatMessage &m) { if(m.reply) host_reply = m.reply; };
 	Host host(hc, hcb);
 	std::string error;
 	CHECK(host.Start(&error));
@@ -146,6 +151,18 @@ int main()
 		s->rumbles++;
 	};
 	cb.ended = [](void *u, int reason) { static_cast<Seen *>(u)->ended = reason; };
+	cb.blob = [](void *u, const char *hash, const uint8_t *, size_t size) {
+		auto *s = static_cast<Seen *>(u);
+		std::lock_guard<std::mutex> lock(s->mutex);
+		if(size == 600)
+			s->blob_hash = hash;
+		s->blobs++;
+	};
+	cb.marks = [](void *u, const char *json) {
+		auto *s = static_cast<Seen *>(u);
+		std::lock_guard<std::mutex> lock(s->mutex);
+		s->marks = json;
+	};
 
 	char err[256] = "";
 	CHECK(ct_session_new("not a link", "Nova", 1, CT_CONTROLLER_XBOX, &cb, err, sizeof(err)) == nullptr);
@@ -155,6 +172,8 @@ int main()
 	CHECK(s != nullptr);
 	if(!s)
 		return 1;
+	std::vector<uint8_t> mine(700, 0x17);
+	ct_session_set_avatar(s, mine.data(), mine.size()); // our picture, in the Hello
 	CHECK(ct_session_connect(s, err, sizeof(err)) == 1);
 	ct_session_start(s);
 
@@ -266,6 +285,48 @@ int main()
 	}, 3000));
 
 	CHECK(ct_session_stats_json(s, buf, sizeof(buf)) < sizeof(buf) && std::strstr(buf, "\"rtt\":") != nullptr);
+
+	// Pictures: the host's arrives by its hash, which the state names; ours is in the state too
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(seen.mutex);
+		return !seen.blob_hash.empty() && seen.state.find(seen.blob_hash) != std::string::npos;
+	}, 3000));
+	{
+		std::lock_guard<std::mutex> lock(seen.mutex);
+		// two players with a picture: the host's and ours
+		size_t n = 0;
+		for(size_t at = seen.state.find("\"avatar\":\""); at != std::string::npos; at = seen.state.find("\"avatar\":\"", at + 1))
+			if(seen.state[at + 10] != '"')
+				n++;
+		CHECK(n == 2);
+	}
+
+	// A reaction to the host's message, and an answer to it
+	uint32_t welcome_seq = 0;
+	{
+		std::lock_guard<std::mutex> lock(seen.mutex);
+		const size_t at = seen.chat.find("\"seq\":");
+		if(at != std::string::npos)
+			welcome_seq = static_cast<uint32_t>(std::atoi(seen.chat.c_str() + at + 6));
+	}
+	CHECK(welcome_seq != 0);
+	ct_session_react(s, welcome_seq, "\xF0\x9F\x91\x8D", 1); // thumbs up
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(seen.mutex);
+		return seen.marks.find("\xF0\x9F\x91\x8D") != std::string::npos;
+	}, 3000));
+	CHECK(ct_session_chat_reply(s, "Thanks!", welcome_seq) != 0);
+	CHECK(WaitFor([&] { return host_reply == welcome_seq; }, 3000));
+
+	// Taking turns: the state says so
+	host.SetMixMode(MixMode::LastActive);
+	host.SetTurnPolicy(TurnPolicy::Turns);
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(seen.mutex);
+		return seen.state.find("\"policy\":\"turns\"") != std::string::npos;
+	}, 3000));
+	ct_session_set_picture(s, 2); // the smaller picture: a host that offers none goes on as before
+	ct_session_end_turn(s);
 
 	// A room code: the alias for the list, and what the list keeps opened again
 	const std::string code = RoomCode(hc.secret);

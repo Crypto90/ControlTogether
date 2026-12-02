@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
@@ -68,6 +69,12 @@ fun HomeScreen(
     link: String,
     onJoin: (invite: String) -> Unit,
     tv: Boolean,
+    avatar: ByteArray? = null,
+    onPickAvatar: () -> Unit = {},
+    onClearAvatar: () -> Unit = {},
+    recent: List<net.gamernova.controltogether.Recent> = emptyList(),
+    picture: Int = 0,
+    onPicture: (Int) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     var text by remember(link) { mutableStateOf(link) }
@@ -181,17 +188,56 @@ fun HomeScreen(
         item {
             Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 20.dp)) {
                 CtCard {
-                    Text("Your name", style = MaterialTheme.typography.titleMedium)
-                    Text("What the others see next to your controller.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { onName(it.take(32)) },
-                        singleLine = true,
-                        placeholder = { Text("Player", color = Ct.textDim) },
-                        colors = fieldColors(),
-                        textStyle = TextStyle(fontFamily = Jakarta, fontSize = 15.sp, color = Ct.text),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    Text("You", style = MaterialTheme.typography.titleMedium)
+                    Text("Your name and picture, what the others see next to your controller.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val image = remember(avatar) { avatar?.let { runCatching { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() } }
+                        Box(Modifier.size(52.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Ct.raised), contentAlignment = Alignment.Center) {
+                            if (image != null) Image(image, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.size(52.dp))
+                            else Text(name.take(1).uppercase().ifEmpty { "?" }, style = MaterialTheme.typography.titleMedium)
+                        }
+                        Spacer(Modifier.size(12.dp))
+                        OutlinedTextField(
+                            value = name,
+                            onValueChange = { onName(it.take(32)) },
+                            singleLine = true,
+                            placeholder = { Text("Player", color = Ct.textDim) },
+                            colors = fieldColors(),
+                            textStyle = TextStyle(fontFamily = Jakarta, fontSize = 15.sp, color = Ct.text),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CtButton(if (avatar == null) "Choose a picture" else "Another picture", primary = false, onClick = onPickAvatar,
+                            padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 8.dp))
+                        if (avatar != null) CtButton("Remove", primary = false, onClick = onClearAvatar,
+                            padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 8.dp))
+                    }
+                    Text("Picture", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp, bottom = 6.dp))
+                    Text("Auto takes the smaller picture when the connection is too slow for the original.", style = MaterialTheme.typography.bodySmall)
+                    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(0 to "Auto", 1 to "Original", 2 to "Smaller").forEach { (c, label) ->
+                            CtButton(label, primary = picture == c, onClick = { onPicture(c) },
+                                padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 8.dp))
+                        }
+                    }
+                }
+            }
+        }
+        if (recent.isNotEmpty()) item {
+            Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 20.dp)) {
+                SectionTitle("Recent sessions")
+                recent.forEach { r ->
+                    CtCard(Modifier.padding(bottom = 10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(r.host.ifBlank { "A friend" } + "'s session", style = MaterialTheme.typography.titleSmall)
+                                Text(android.text.format.DateUtils.getRelativeTimeSpanString(r.time).toString(), style = MaterialTheme.typography.bodySmall)
+                            }
+                            CtButton("Join", onClick = { onJoin(r.invite) },
+                                padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 10.dp))
+                        }
+                    }
                 }
             }
         }

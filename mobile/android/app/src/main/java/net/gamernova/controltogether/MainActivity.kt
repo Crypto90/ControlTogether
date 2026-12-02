@@ -25,6 +25,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import net.gamernova.controltogether.ui.CompanionScreen
@@ -45,6 +48,15 @@ class MainActivity : ComponentActivity() {
     private var padUsedAt = 0L
     private var sentKind = -1
     private val prefs by lazy { getSharedPreferences("controltogether", MODE_PRIVATE) }
+    private val keep by lazy { Keep(this) }
+    private var avatar by mutableStateOf<ByteArray?>(null)
+    private var recent by mutableStateOf<List<Recent>>(emptyList())
+    private var picture by mutableStateOf(0)
+
+    /** Our picture, from the gallery (no permission needed: the system's photo picker). */
+    private val pickAvatar = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) keep.setAvatar(uri)?.let { avatar = it }
+    }
 
     /** The voice chat asks for the microphone the first time it is switched on. */
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -89,6 +101,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         name = prefs.getString("name", null) ?: defaultName()
+        avatar = keep.avatar()
+        recent = keep.recent()
+        picture = keep.picture
         readLink(intent)
         displays.registerDisplayListener(displayListener, null)
         setContent {
@@ -103,6 +118,14 @@ class MainActivity : ComponentActivity() {
                         link = link,
                         onJoin = { join(it) },
                         tv = tv,
+                        avatar = avatar,
+                        onPickAvatar = {
+                            pickAvatar.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                        onClearAvatar = { keep.clearAvatar(); avatar = null },
+                        recent = recent,
+                        picture = picture,
+                        onPicture = { picture = it; keep.picture = it },
                     )
                 } else {
                     PlayScreen(
@@ -144,7 +167,13 @@ class MainActivity : ComponentActivity() {
         pads.reset()
         touchPad = PadState()
         sentKind = -1
-        val s = GuestSession(invite, name.ifBlank { defaultName() }, playerId, pads.kind, onRumble = { l, r -> rumble(l, r) })
+        val s = GuestSession(invite, name.ifBlank { defaultName() }, playerId, pads.kind, onRumble = { l, r -> rumble(l, r) },
+            avatar = avatar, pictureChoice = picture)
+        // In: the session goes into Recent sessions with its host's name
+        lifecycleScope.launch {
+            val joined = s.room.first { it != null && it.hostName.isNotBlank() }
+            recent = keep.remember(invite, joined!!.hostName)
+        }
         session = s
         s.begin()
         enterGame(true)

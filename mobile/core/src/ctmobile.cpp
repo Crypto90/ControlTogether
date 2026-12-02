@@ -11,6 +11,7 @@
 #include <opus.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -84,7 +85,37 @@ const char *ModeName(MixMode mode)
 	}
 }
 
-std::string StateJson(const SessionState &s)
+std::string Hex(const uint8_t *d, size_t n)
+{
+	static const char hex[] = "0123456789abcdef";
+	std::string h;
+	for(size_t i = 0; i < n; i++)
+	{
+		h += hex[d[i] >> 4];
+		h += hex[d[i] & 15];
+	}
+	return h;
+}
+
+std::string BlobHex(const BlobRef &b) { return b.Valid() ? Hex(b.hash.data(), b.hash.size()) : std::string(); }
+
+const char *PolicyName(TurnPolicy p)
+{
+	switch(p)
+	{
+		case TurnPolicy::HostPicks: return "host";
+		case TurnPolicy::Turns: return "turns";
+		default: return "pickup";
+	}
+}
+
+std::string FormatJson(const PictureFormat &f)
+{
+	return "{\"codec\":" + std::to_string(static_cast<int>(f.codec)) + ",\"width\":" + std::to_string(f.width)
+		+ ",\"height\":" + std::to_string(f.height) + ",\"fps\":" + std::to_string(f.fps) + "}";
+}
+
+std::string StateJson(const SessionState &s, const PictureState *picture)
 {
 	std::string j = "{";
 	j += "\"you\":" + std::to_string(s.your_slot);
@@ -97,6 +128,30 @@ std::string StateJson(const SessionState &s)
 	j += ",\"source\":" + std::to_string(static_cast<int>(s.stream.source));
 	j += ",\"asleep\":" + std::string(Bool(s.stream.console_asleep));
 	j += ",\"holder\":" + std::to_string(s.has_control ? static_cast<int>(s.control.holder) : -1);
+	j += ",\"talkOnly\":" + std::string(Bool(s.stream.TalkOnly()));
+	j += ",\"gcSwitching\":" + std::to_string(s.stream.gc_switching);
+	j += ",\"gcModeForGuests\":" + std::to_string(s.stream.gc_mode_for_guests);
+	if(s.has_control)
+	{
+		const ControlState &c = s.control;
+		j += ",\"control\":{\"policy\":\"" + std::string(PolicyName(c.policy)) + "\"";
+		j += ",\"holder\":" + std::to_string(c.holder == kNoSlot ? -1 : static_cast<int>(c.holder));
+		j += ",\"next\":" + std::to_string(c.next == kNoSlot ? -1 : static_cast<int>(c.next));
+		j += ",\"turnMs\":" + std::to_string(c.turn_ms) + ",\"leftMs\":" + std::to_string(c.left_ms);
+		j += ",\"mayPass\":" + std::string(Bool(c.flags & kControlMayPass));
+		j += ",\"paused\":" + std::string(Bool(c.flags & kControlPaused));
+		j += ",\"order\":[";
+		for(size_t i = 0; i < c.order.size(); i++)
+			j += (i ? "," : "") + std::to_string(c.order[i]);
+		j += "]}";
+	}
+	if(picture)
+	{
+		j += ",\"picture\":{\"choice\":" + std::to_string(static_cast<int>(picture->choice));
+		j += ",\"step\":" + std::to_string(static_cast<int>(picture->step));
+		j += ",\"reason\":" + std::to_string(static_cast<int>(picture->reason));
+		j += ",\"original\":" + FormatJson(picture->original) + ",\"smaller\":" + FormatJson(picture->smaller) + "}";
+	}
 	j += ",\"players\":[";
 	bool first = true;
 	for(const Participant &p : s.participants)
@@ -115,6 +170,8 @@ std::string StateJson(const SessionState &s)
 		j += ",\"controller\":" + std::to_string(static_cast<int>(p.controller));
 		j += ",\"battery\":" + std::to_string(p.battery);
 		j += ",\"player\":" + std::to_string(p.player);
+		j += ",\"media\":" + std::to_string(p.media);
+		j += ",\"avatar\":\"" + BlobHex(p.avatar) + "\"";
 		j += "}";
 	}
 	j += "]}";
@@ -133,8 +190,12 @@ struct ct_session
 {
 	ct_callbacks cb{};
 	ClientConfig config;
+	/** Made by ct_session_connect(), so that what is set before (our picture) goes into its Hello. */
 	std::unique_ptr<Client> client;
+	std::atomic<bool> cancelled{false};
 	bool started = false;
+	PictureState picture;
+	bool has_picture = false;
 
 	std::mutex mutex; // what follows
 	SessionState state;
@@ -220,7 +281,7 @@ struct ct_session
 				rumble_seen = true;
 				rumble_seq = s.feedback.rumble_seq;
 			}
-			json = StateJson(s);
+			json = StateJson(s, has_picture ? &picture : nullptr);
 		}
 		if(cb.state)
 			cb.state(cb.user, json.c_str());
@@ -278,6 +339,71 @@ struct ct_session
 		cb.video_config(cb.user, codec, width, height, data, size);
 	}
 
+	void OnMarks()
+	{
+		if(!cb.marks)
+			return;
+		const ChatMarks m = client->GetChatMarks();
+		std::string j = "{\"read\":{";
+		bool first = true;
+		for(const auto &r : m.read)
+		{
+			j += std::string(first ? "" : ",") + "\"" + std::to_string(r.first) + "\":" + std::to_string(r.second);
+			first = false;
+		}
+		j += "},\"reactions\":{";
+		first = true;
+		for(const auto &msg : m.reactions)
+		{
+			j += std::string(first ? "" : ",") + "\"" + std::to_string(msg.first) + "\":{";
+			first = false;
+			bool f2 = true;
+			for(const auto &e : msg.second)
+			{
+				j += std::string(f2 ? "" : ",") + Quote(e.first) + ":[";
+				f2 = false;
+				for(size_t i = 0; i < e.second.size(); i++)
+					j += (i ? "," : "") + std::to_string(e.second[i]);
+				j += "]";
+			}
+			j += "}";
+		}
+		j += "},\"deleted\":[";
+		first = true;
+		for(uint32_t seq : m.deleted)
+		{
+			j += (first ? "" : ",") + std::to_string(seq);
+			first = false;
+		}
+		j += "]}";
+		cb.marks(cb.user, j.c_str());
+	}
+
+	/** A player's picture or a link preview's picture has arrived. */
+	void OnBlob(const BlobRef &ref, bool chat_image)
+	{
+		if(!cb.blob)
+			return;
+		BlobData data = chat_image ? client->ChatImage(ref.hash) : client->Avatar(ref.hash);
+		if(data && !data->empty())
+			cb.blob(cb.user, BlobHex(ref).c_str(), data->data(), data->size());
+	}
+
+	void OnPicture(const PictureState &p)
+	{
+		std::string json;
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			picture = p;
+			has_picture = true;
+			if(!has_state)
+				return;
+			json = StateJson(state, &picture);
+		}
+		if(cb.state)
+			cb.state(cb.user, json.c_str());
+	}
+
 	void OnChat(const ChatMessage &m)
 	{
 		if(!cb.chat)
@@ -296,6 +422,12 @@ struct ct_session
 		j += ",\"history\":" + std::string(Bool(m.flags & kChatHistory));
 		j += ",\"own\":" + std::string(Bool(m.slot == you && m.slot != 0));
 		j += ",\"reply\":" + std::to_string(m.reply);
+		if(m.embed.Valid())
+		{
+			j += ",\"embed\":{\"url\":" + Quote(m.embed.url) + ",\"site\":" + Quote(m.embed.site);
+			j += ",\"title\":" + Quote(m.embed.title) + ",\"description\":" + Quote(m.embed.description);
+			j += ",\"image\":\"" + BlobHex(m.embed.image) + "\"}";
+		}
 		j += "}";
 		cb.chat(cb.user, j.c_str());
 	}
@@ -357,7 +489,6 @@ ct_session *ct_session_new(const char *invite_text, const char *name, uint64_t p
 		if(s->cb.waiting)
 			s->cb.waiting(s->cb.user);
 	};
-	s->client = std::make_unique<Client>(c);
 	return s;
 }
 
@@ -365,6 +496,15 @@ int ct_session_connect(ct_session *s, char *error, size_t error_size)
 {
 	if(!s)
 		return 0;
+	if(s->cancelled)
+	{
+		Copy("Cancelled.", error, error_size);
+		return 0;
+	}
+	if(!s->client)
+		s->client = std::make_unique<Client>(s->config);
+	if(s->cancelled)
+		s->client->CancelConnect();
 	std::string why;
 	if(!s->client->Connect(&why))
 	{
@@ -377,12 +517,16 @@ int ct_session_connect(ct_session *s, char *error, size_t error_size)
 void ct_session_cancel(ct_session *s)
 {
 	if(s)
-		s->client->CancelConnect();
+	{
+		s->cancelled = true;
+		if(s->client)
+			s->client->CancelConnect();
+	}
 }
 
 void ct_session_start(ct_session *s)
 {
-	if(!s || s->started || !s->client->IsConnected())
+	if(!s || s->started || !s->client || !s->client->IsConnected())
 		return;
 	s->started = true;
 	ClientCallbacks cb;
@@ -394,6 +538,10 @@ void ct_session_start(ct_session *s)
 	};
 	cb.on_audio = [s](const uint8_t *d, size_t n) { s->OnAudio(d, n); };
 	cb.on_chat = [s](const ChatMessage &m) { s->OnChat(m); };
+	cb.on_chat_marks = [s] { s->OnMarks(); };
+	cb.on_avatar = [s](const BlobRef &b) { s->OnBlob(b, false); };
+	cb.on_chat_image = [s](const BlobRef &b) { s->OnBlob(b, true); };
+	cb.on_picture = [s](const PictureState &p) { s->OnPicture(p); };
 	cb.on_music = [s](const uint8_t *d, size_t n) { s->Decode(s->music, 2, CT_STREAM_MUSIC, d, n); };
 	cb.on_voice = [s](uint8_t slot, const uint8_t *d, size_t n) {
 		OpusDecoder *&decoder = s->voices[slot]; // a new speaker gets a decoder of their own
@@ -417,7 +565,7 @@ void ct_session_start(ct_session *s)
 
 void ct_session_set_pad(ct_session *s, const ct_pad *pad)
 {
-	if(!s || !pad)
+	if(!s || !pad || !s->client)
 		return;
 	PadState state;
 	state.buttons = pad->buttons;
@@ -432,7 +580,7 @@ void ct_session_set_pad(ct_session *s, const ct_pad *pad)
 
 void ct_session_set_mic(ct_session *s, int open, int muted)
 {
-	if(!s)
+	if(!s || !s->client)
 		return;
 	{
 		std::lock_guard<std::mutex> lock(s->mic_mutex);
@@ -448,7 +596,7 @@ void ct_session_set_mic(ct_session *s, int open, int muted)
 
 void ct_session_mic(ct_session *s, const int16_t *pcm, size_t frames, int rate)
 {
-	if(!s || !pcm || !frames || rate <= 0)
+	if(!s || !pcm || !frames || rate <= 0 || !s->client)
 		return;
 	std::lock_guard<std::mutex> lock(s->mic_mutex);
 	if(!s->mic_open || s->mic_muted || !s->client->IsConnected())
@@ -493,13 +641,13 @@ void ct_session_mic(ct_session *s, const int16_t *pcm, size_t frames, int rate)
 
 void ct_session_set_controller(ct_session *s, int controller)
 {
-	if(s)
+	if(s && s->client)
 		s->client->SetController(ControllerKindFromWire(static_cast<uint8_t>(std::max(0, controller))));
 }
 
 void ct_session_set_battery(ct_session *s, int battery)
 {
-	if(!s)
+	if(!s || !s->client)
 		return;
 	uint8_t b = kBatteryUnknown;
 	if(battery == 200)
@@ -511,26 +659,82 @@ void ct_session_set_battery(ct_session *s, int battery)
 
 uint32_t ct_session_chat(ct_session *s, const char *text)
 {
-	if(!s || !text || !*text)
+	if(!s || !text || !*text || !s->client)
 		return 0;
 	return s->client->SendChat(text, ChatEmbed{}, {});
 }
 
 void ct_session_chat_read(ct_session *s, uint32_t seq)
 {
-	if(s)
+	if(s && s->client)
 		s->client->SetChatRead(seq);
+}
+
+void ct_session_set_avatar(ct_session *s, const uint8_t *data, size_t size)
+{
+	if(!s || s->client)
+		return; // only before joining: it goes in the Hello
+	if(data && size && size <= kMaxAvatarSize)
+		s->config.avatar.assign(data, data + size);
+	else
+		s->config.avatar.clear();
+}
+
+void ct_session_set_picture(ct_session *s, int choice)
+{
+	if(!s || !s->client)
+		return;
+	PictureRequest r = s->client->PictureWanted();
+	r.choice = choice == 1 ? PictureChoice::Original : choice == 2 ? PictureChoice::Smaller : PictureChoice::Auto;
+	s->client->SetPicture(r);
+}
+
+void ct_session_pass_control(ct_session *s, int slot)
+{
+	if(s && s->client && slot >= 0 && slot < 255)
+		s->client->PassControl(static_cast<uint8_t>(slot));
+}
+
+void ct_session_end_turn(ct_session *s)
+{
+	if(s && s->client)
+		s->client->EndTurn();
+}
+
+void ct_session_switch_mode(ct_session *s, int mode)
+{
+	if(s && s->client && (mode == 1 || mode == 2))
+		s->client->RequestModeSwitch(static_cast<uint8_t>(mode));
+}
+
+uint32_t ct_session_chat_reply(ct_session *s, const char *text, uint32_t reply_seq)
+{
+	if(!s || !text || !*text || !s->client)
+		return 0;
+	return s->client->SendChat(text, ChatEmbed{}, {}, reply_seq);
+}
+
+void ct_session_react(ct_session *s, uint32_t seq, const char *emoji, int on)
+{
+	if(s && s->client && emoji && ValidReaction(emoji))
+		s->client->React(seq, emoji, on != 0);
+}
+
+void ct_session_chat_delete(ct_session *s, uint32_t seq)
+{
+	if(s && s->client)
+		s->client->DeleteChat(seq);
 }
 
 void ct_session_request_keyframe(ct_session *s)
 {
-	if(s)
+	if(s && s->client)
 		s->client->RequestKeyframe();
 }
 
 void ct_session_wake(ct_session *s)
 {
-	if(s)
+	if(s && s->client)
 		s->client->RequestWake();
 }
 
@@ -539,12 +743,12 @@ size_t ct_session_state_json(ct_session *s, char *out, size_t size)
 	if(!s)
 		return CopyOut("{}", out, size);
 	std::lock_guard<std::mutex> lock(s->mutex);
-	return CopyOut(s->has_state ? StateJson(s->state) : std::string("{}"), out, size);
+	return CopyOut(s->has_state ? StateJson(s->state, s->has_picture ? &s->picture : nullptr) : std::string("{}"), out, size);
 }
 
 size_t ct_session_stats_json(ct_session *s, char *out, size_t size)
 {
-	if(!s)
+	if(!s || !s->client)
 		return CopyOut("{}", out, size);
 	const ClientStats st = s->client->Stats();
 	const uint64_t now = SteadyMs();
@@ -575,9 +779,12 @@ void ct_session_free(ct_session *s)
 {
 	if(!s)
 		return;
-	s->client->CancelConnect();
-	s->client->Stop();
-	s->client.reset();
+	if(s->client)
+	{
+		s->client->CancelConnect();
+		s->client->Stop();
+		s->client.reset();
+	}
 	delete s;
 }
 
