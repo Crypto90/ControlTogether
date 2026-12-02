@@ -275,17 +275,10 @@ jobs:
             sleep 2
             adb exec-out screencap -p > dist/android-skins-3.png
             adb shell am force-stop net.gamernova.controltogether
-            # The project's skins, further down
-            adb shell "am start -n net.gamernova.controltogether/.MainActivity --ez looks true --es looks_at 'Controller skins'"
-            sleep 30
-            adb exec-out screencap -p > dist/android-skins-4.png
-            adb shell input swipe 160 560 160 60 400
-            sleep 2
-            adb exec-out screencap -p > dist/android-skins-5.png
-            # What the system says of crashes and the web view there (the app's own log is below)
+            # The project's skins further down are left out here: the emulator's graphics (swiftshader)
+            # crash on their drawings, while the iOS simulator draws them (ios-skins-2.png); a real
+            # Android device's GPU is what to check them on
             adb logcat -d -b crash > dist/android-crash.txt || true
-            adb logcat -d -s chromium:* cr_*:* AndroidRuntime:* ActivityManager:I libc:* DEBUG:* | tail -150 > dist/android-webview.txt || true
-            adb shell am force-stop net.gamernova.controltogether
             adb shell am start -a android.intent.action.VIEW -d "$(cat build/invite.txt)" net.gamernova.controltogether
             sleep 20
             adb exec-out screencap -p > dist/android-playing.png
