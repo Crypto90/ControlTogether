@@ -6,6 +6,7 @@
 
 #include "ctmobile.h"
 #include "ctinternal.h"
+#include "ctconsole_internal.h"
 
 #include <chiaki/base64.h>
 #include <chiaki/controller.h>
@@ -30,6 +31,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <string>
@@ -389,8 +391,17 @@ struct ct_console
 	int codec = 0;
 	int width = 0;
 	int height = 0;
-	bool started = false;
+	std::atomic<bool> started{false};
 	std::atomic<bool> ended{false};
+	// Through PSN (ctpsn.cpp): the way to the console opened first, in ct_console_start(), which
+	// ct_console_cancel() makes give up and ct_console_free() waits for
+	std::function<std::string()> connect;
+	std::function<void()> cancel;
+	bool psn = false;
+	std::atomic<bool> connected{false};
+	std::mutex start_mutex;
+	std::condition_variable start_cv;
+	bool starting = false, cancelled = false, tried = false;
 	OpusDecoder *opus = nullptr;
 	int channels = 2;
 	int rate = 48000;
@@ -504,7 +515,13 @@ void EventCb(ChiakiEvent *e, void *user)
 	switch(e->type)
 	{
 		case CHIAKI_EVENT_CONNECTED:
+			c->connected = true;
 			c->Event("{\"event\":\"connected\"}");
+			break;
+		case CHIAKI_EVENT_HOLEPUNCH:
+			// Through PSN: the picture's way to the console, the last step ("Connecting to it")
+			if(!e->data_holepunch.finished)
+				c->Event("{\"event\":\"psn\",\"step\":\"connecting\"}");
 			break;
 		case CHIAKI_EVENT_LOGIN_PIN_REQUEST:
 			c->Event(std::string("{\"event\":\"pin\",\"incorrect\":") + (e->login_pin_request.pin_incorrect ? "true" : "false") + "}");
@@ -549,7 +566,8 @@ void EventCb(ChiakiEvent *e, void *user)
 		case CHIAKI_EVENT_QUIT:
 		{
 			const ChiakiQuitReason r = e->quit.reason;
-			c->Event("{\"event\":\"quit\",\"reason\":" + Quote(chiaki_quit_reason_string(r))
+			const std::string why = c->psn ? ctpsn::QuitText(r, c->connected) : "";
+			c->Event("{\"event\":\"quit\",\"reason\":" + Quote(why.empty() ? chiaki_quit_reason_string(r) : why)
 				+ ",\"error\":" + (chiaki_quit_reason_is_error(r) ? "true" : "false") + "}");
 			if(!c->ended.exchange(true) && c->cb.ended)
 				c->cb.ended(c->cb.user, EndOf(r));
@@ -580,52 +598,73 @@ ct_console *ct_console_new(const char *host, int ps5, const char *registration, 
 		CopyText("This console is not registered here yet.", error, error_size);
 		return nullptr;
 	}
-	auto *c = new ct_console;
-	if(callbacks)
-		c->cb = *callbacks;
-	c->host = host;
-	c->ps5 = ps5 != 0;
-	info.ps5 = c->ps5;
-	info.host = c->host.c_str();
-	const ChiakiVideoResolutionPreset preset = height >= 1080 ? CHIAKI_VIDEO_RESOLUTION_PRESET_1080p
-		: height >= 720 ? CHIAKI_VIDEO_RESOLUTION_PRESET_720p
-		: height >= 540 ? CHIAKI_VIDEO_RESOLUTION_PRESET_540p : CHIAKI_VIDEO_RESOLUTION_PRESET_360p;
-	chiaki_connect_video_profile_preset(&info.video_profile, preset, fps >= 60 ? CHIAKI_VIDEO_FPS_PRESET_60 : CHIAKI_VIDEO_FPS_PRESET_30);
-	// H.265 only from a PS5; a PS4 sends H.264
-	info.video_profile.codec = c->ps5 ? static_cast<ChiakiCodec>(codec) : CHIAKI_CODEC_H264;
-	info.video_profile_auto_downgrade = true;
-	info.enable_keyboard = false;
-	info.enable_dualsense = true;
-	info.packet_loss_max = 0.05;
-	info.enable_idr_on_fec_failure = true;
-	c->codec = static_cast<int>(info.video_profile.codec);
-	c->width = static_cast<int>(info.video_profile.width);
-	c->height = static_cast<int>(info.video_profile.height);
-	chiaki_controller_state_set_idle(&c->pad);
-	if(chiaki_session_init(&c->session, &info, Log()) != CHIAKI_ERR_SUCCESS)
-	{
-		CopyText("The session could not be made.", error, error_size);
-		delete c;
-		return nullptr;
-	}
-	chiaki_session_set_event_cb(&c->session, EventCb, c);
-	chiaki_session_set_video_sample_cb(&c->session, VideoSample, c);
-	ChiakiAudioSink sink = {};
-	sink.user = c;
-	sink.header_cb = AudioHeaderCb;
-	sink.frame_cb = AudioFrameCb;
-	chiaki_session_set_audio_sink(&c->session, &sink);
-	return c;
+	info.ps5 = ps5 != 0;
+	return ctconsole::Make(info, host, height, fps, codec, callbacks, error, error_size);
 }
 
 int ct_console_start(ct_console *c)
 {
-	if(!c || c->started)
+	return ct_console_connect(c, nullptr, 0);
+}
+
+int ct_console_connect(ct_console *c, char *error, size_t error_size)
+{
+	if(!c)
+	{
+		CopyText("Something is missing.", error, error_size);
 		return 0;
-	if(chiaki_session_start(&c->session) != CHIAKI_ERR_SUCCESS)
-		return 0;
-	c->started = true;
-	return 1;
+	}
+	{
+		std::lock_guard<std::mutex> lock(c->start_mutex);
+		if(c->cancelled)
+		{
+			CopyText("Cancelled.", error, error_size);
+			return 0;
+		}
+		if(c->started || c->starting)
+		{
+			CopyText("It has started already.", error, error_size);
+			return 0;
+		}
+		// The way through PSN is opened once: a new try is a new ct_console
+		if(c->psn && c->tried)
+		{
+			CopyText("It was tried already.", error, error_size);
+			return 0;
+		}
+		c->starting = true;
+		c->tried = true;
+	}
+	// Through PSN the way to the console first: blocking, given up by ct_console_cancel()
+	std::string why = c->connect ? c->connect() : std::string();
+	bool ok = why.empty();
+	std::lock_guard<std::mutex> lock(c->start_mutex);
+	if(ok && c->cancelled)
+	{
+		ok = false;
+		why = "Cancelled.";
+	}
+	if(ok && chiaki_session_start(&c->session) != CHIAKI_ERR_SUCCESS)
+	{
+		ok = false;
+		why = "The session could not start.";
+	}
+	c->started = ok;
+	c->starting = false;
+	CopyText(why, error, error_size);
+	// Under the lock: ct_console_free() may go on (and free) only once nothing here touches it
+	c->start_cv.notify_all();
+	return ok ? 1 : 0;
+}
+
+void ct_console_cancel(ct_console *c)
+{
+	if(!c)
+		return;
+	std::lock_guard<std::mutex> lock(c->start_mutex);
+	c->cancelled = true;
+	if(c->starting && c->cancel)
+		c->cancel();
 }
 
 void ct_console_set_pad(ct_console *c, const ct_pad *p)
@@ -712,6 +751,14 @@ void ct_console_free(ct_console *c)
 	if(!c)
 		return;
 	c->ended = true; // no more callbacks of ours
+	{
+		// Still connecting through PSN (on another thread): it gives up, and is waited for
+		std::unique_lock<std::mutex> lock(c->start_mutex);
+		c->cancelled = true;
+		if(c->starting && c->cancel)
+			c->cancel();
+		c->start_cv.wait(lock, [c] { return !c->starting; });
+	}
 	if(c->started)
 	{
 		chiaki_session_stop(&c->session);
@@ -722,6 +769,70 @@ void ct_console_free(ct_console *c)
 }
 
 } // extern "C"
+
+// ------------------------------------------------------------------ made here, and through PSN (ctpsn.cpp)
+
+namespace ctconsole {
+
+ChiakiLog *Log()
+{
+	return ::Log();
+}
+
+ct_console *Make(ChiakiConnectInfo &info, const char *host, int height, int fps, int codec, const ct_callbacks *callbacks,
+	char *error, size_t error_size)
+{
+	auto *c = new ct_console;
+	if(callbacks)
+		c->cb = *callbacks;
+	c->host = host ? host : "";
+	c->ps5 = info.ps5;
+	info.host = c->host.c_str();
+	const ChiakiVideoResolutionPreset preset = height >= 1080 ? CHIAKI_VIDEO_RESOLUTION_PRESET_1080p
+		: height >= 720 ? CHIAKI_VIDEO_RESOLUTION_PRESET_720p
+		: height >= 540 ? CHIAKI_VIDEO_RESOLUTION_PRESET_540p : CHIAKI_VIDEO_RESOLUTION_PRESET_360p;
+	chiaki_connect_video_profile_preset(&info.video_profile, preset, fps >= 60 ? CHIAKI_VIDEO_FPS_PRESET_60 : CHIAKI_VIDEO_FPS_PRESET_30);
+	// H.265 only from a PS5; a PS4 sends H.264
+	info.video_profile.codec = c->ps5 ? static_cast<ChiakiCodec>(codec) : CHIAKI_CODEC_H264;
+	info.video_profile_auto_downgrade = true;
+	info.enable_keyboard = false;
+	info.enable_dualsense = true;
+	info.packet_loss_max = 0.05;
+	info.enable_idr_on_fec_failure = true;
+	c->codec = static_cast<int>(info.video_profile.codec);
+	c->width = static_cast<int>(info.video_profile.width);
+	c->height = static_cast<int>(info.video_profile.height);
+	chiaki_controller_state_set_idle(&c->pad);
+	if(chiaki_session_init(&c->session, &info, Log()) != CHIAKI_ERR_SUCCESS)
+	{
+		CopyText("The session could not be made.", error, error_size);
+		delete c;
+		return nullptr;
+	}
+	chiaki_session_set_event_cb(&c->session, EventCb, c);
+	chiaki_session_set_video_sample_cb(&c->session, VideoSample, c);
+	ChiakiAudioSink sink = {};
+	sink.user = c;
+	sink.header_cb = AudioHeaderCb;
+	sink.frame_cb = AudioFrameCb;
+	chiaki_session_set_audio_sink(&c->session, &sink);
+	return c;
+}
+
+void SetConnect(ct_console *c, std::function<std::string()> connect, std::function<void()> cancel)
+{
+	c->psn = true;
+	c->connect = std::move(connect);
+	c->cancel = std::move(cancel);
+}
+
+void Event(ct_console *c, const std::string &json)
+{
+	if(!c->ended)
+		c->Event(json);
+}
+
+} // namespace ctconsole
 
 // ------------------------------------------------------------------ shared from this device
 
