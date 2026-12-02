@@ -37,10 +37,13 @@ screen, as the desktop app's Host page does.
 
 - **The intro film**, the desktop's in the apps' words, at the first start and from How it works.
 
-Not yet (under way): Remote Play away from home over PSN, HDR, DualSense haptics (and adaptive
-triggers on Android), playing music of one's own to the room, emoji shortcodes and previews of one's
-own links in the chat, choosing the statistics line, friends' news while the app is closed. On iOS,
-friends' voices are not heard while This device is shared (iOS would send them back to them).
+- **Remote Play away from home** over PSN for one's own PS5 or PS4, **DualSense haptics** and
+  effects (adaptive triggers on Android need the cable), **HDR**, **music of one's own** to the room,
+  emoji shortcodes and **previews of one's own links** in the chat, **the statistics line** of one's
+  choice.
+
+Not yet: friends' news while the app is closed (under way). On iOS, friends' voices are not heard
+while This device is shared (iOS would send them back to them).
 
 ## Installing them
 
