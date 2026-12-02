@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+#
+# ctmobile: the co-play guest for the phone, tablet and TV apps (include/ctmobile.h).
+# Used by mobile/android (through its CMake) and mobile/ios; on a desktop it builds a test that
+# joins a co-play host in the same process (CTMOBILE_TESTS).
+
+cmake_minimum_required(VERSION 3.20)
+project(ctmobile CXX C)
+
+option(CTMOBILE_TESTS "Build the test that joins a host in this process" OFF)
+option(CTMOBILE_SYSTEM_OPUS "Use the system's libopus instead of building one" OFF)
+
+get_filename_component(CTMOBILE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
+
+# The app's version, from the top CMakeLists.txt (PSRPT_VERSION_MAJOR/MINOR/PATCH)
+file(STRINGS "${CTMOBILE_ROOT}/CMakeLists.txt" _ct_version_lines REGEX "set\\(PSRPT_VERSION_(MAJOR|MINOR|PATCH) [0-9]+\\)")
+set(_ct_v "")
+foreach(_l ${_ct_version_lines})
+	string(REGEX MATCH "[0-9]+\\)" _n "${_l}")
+	string(REPLACE ")" "" _n "${_n}")
+	list(APPEND _ct_v ${_n})
+endforeach()
+string(REPLACE ";" "." CTMOBILE_VERSION "${_ct_v}")
+if(NOT CTMOBILE_VERSION)
+	set(CTMOBILE_VERSION "dev")
+endif()
+
+# The co-play library, guest side only: no tests, no simulator, no web gateway, no relay
+set(COPLAY_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
+set(COPLAY_ENABLE_SIM OFF CACHE BOOL "" FORCE)
+set(COPLAY_ENABLE_WEB OFF CACHE BOOL "" FORCE)
+set(COPLAY_ENABLE_RELAY OFF CACHE BOOL "" FORCE)
+if(NOT TARGET coplay)
+	add_subdirectory("${CTMOBILE_ROOT}/coplay" "${CMAKE_CURRENT_BINARY_DIR}/coplay")
+endif()
+
+# Opus (BSD), for the game's sound
+if(CTMOBILE_SYSTEM_OPUS)
+	find_package(PkgConfig REQUIRED)
+	pkg_check_modules(OPUS REQUIRED IMPORTED_TARGET opus)
+	set(CTMOBILE_OPUS PkgConfig::OPUS)
+else()
+	include(FetchContent)
+	set(OPUS_BUILD_PROGRAMS OFF CACHE BOOL "" FORCE)
+	set(OPUS_BUILD_TESTING OFF CACHE BOOL "" FORCE)
+	set(OPUS_INSTALL_PKG_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
+	set(OPUS_INSTALL_CMAKE_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
+	FetchContent_Declare(opus
+		URL https://downloads.xiph.org/releases/opus/opus-1.5.2.tar.gz
+		URL_HASH SHA256=65c1d2f78b9f2fb20082c38cbe47c951ad5839345876e46941612ee87f9a7ce1)
+	FetchContent_MakeAvailable(opus)
+	set(CTMOBILE_OPUS opus)
+endif()
+
+add_library(ctmobile STATIC include/ctmobile.h src/ctmobile.cpp)
+target_compile_features(ctmobile PUBLIC cxx_std_17)
+set_target_properties(ctmobile PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(ctmobile PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_compile_definitions(ctmobile PRIVATE CTMOBILE_VERSION="${CTMOBILE_VERSION}")
+target_link_libraries(ctmobile PUBLIC coplay PRIVATE ${CTMOBILE_OPUS})
+
+if(CTMOBILE_TESTS)
+	add_executable(ctmobile-test test/ctmobile_test.cpp)
+	target_link_libraries(ctmobile-test PRIVATE ctmobile coplay ${CTMOBILE_OPUS})
+endif()

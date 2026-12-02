@@ -1,0 +1,489 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+//
+// The Android app's native side (net.gamernova.controltogether.Native): a session of the shared
+// core (ctmobile.h), its events passed on to a Kotlin listener, and the picture decoded by the
+// system's MediaCodec onto the SurfaceView's surface, with no copy through Java.
+
+#include <jni.h>
+
+#include <android/log.h>
+#include <android/native_window_jni.h>
+#include <media/NdkMediaCodec.h>
+#include <media/NdkMediaFormat.h>
+#include <pthread.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cstdlib>
+#include <cstring>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "ctmobile.h"
+
+#define LOG(...) __android_log_print(ANDROID_LOG_INFO, "ControlTogether", __VA_ARGS__)
+
+namespace {
+
+JavaVM *vm = nullptr;
+pthread_key_t detach_key;
+
+/** The JNIEnv of this thread; a library thread is attached once and detached when it ends. */
+JNIEnv *Env()
+{
+	JNIEnv *env = nullptr;
+	if(vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) == JNI_OK)
+		return env;
+	if(vm->AttachCurrentThread(&env, nullptr) != JNI_OK)
+		return nullptr;
+	pthread_setspecific(detach_key, env);
+	return env;
+}
+
+std::string Str(JNIEnv *env, jstring s)
+{
+	if(!s)
+		return {};
+	const char *c = env->GetStringUTFChars(s, nullptr);
+	std::string out = c ? c : "";
+	if(c)
+		env->ReleaseStringUTFChars(s, c);
+	return out;
+}
+
+/** Java's modified UTF-8 refuses 4-byte sequences (emoji): passed as bytes, made a String in Kotlin. */
+jbyteArray Bytes(JNIEnv *env, const char *text)
+{
+	const jsize n = static_cast<jsize>(std::strlen(text));
+	jbyteArray a = env->NewByteArray(n);
+	env->SetByteArrayRegion(a, 0, n, reinterpret_cast<const jbyte *>(text));
+	return a;
+}
+
+/** The picture: MediaCodec onto a surface, started at a key frame, again after the surface changes. */
+class Video
+{
+	public:
+		~Video() { SetWindow(nullptr); }
+
+		/** The surface to draw on, or none (the app went to the background). True if a key frame is needed now. */
+		bool SetWindow(ANativeWindow *w)
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			StopLocked();
+			if(window)
+				ANativeWindow_release(window);
+			window = w;
+			need_key = true;
+			return window != nullptr && !config.empty();
+		}
+
+		void Config(int codec, int w, int h, const uint8_t *data, size_t size)
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			if(codec != codec_type || w != width || h != height)
+				StopLocked();
+			codec_type = codec;
+			width = w > 0 ? w : 1920;
+			height = h > 0 ? h : 1080;
+			config.assign(data, data + size);
+			need_key = true;
+		}
+
+		void Frame(const uint8_t *data, size_t size, bool key)
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			if(!codec)
+			{
+				if(!key || !window || config.empty() || !StartLocked())
+					return;
+			}
+			if(need_key && !key)
+				return;
+			need_key = false;
+			const ssize_t index = AMediaCodec_dequeueInputBuffer(codec, 30000);
+			if(index < 0)
+			{
+				need_key = true; // a frame dropped: the next ones cannot be used without it
+				wants_key = true;
+				return;
+			}
+			size_t capacity = 0;
+			uint8_t *buf = AMediaCodec_getInputBuffer(codec, static_cast<size_t>(index), &capacity);
+			size_t n = 0;
+			if(key && config.size() + size <= capacity)
+			{
+				std::memcpy(buf, config.data(), config.size()); // parameter sets in band: every decoder takes them
+				n = config.size();
+			}
+			const size_t take = std::min(size, capacity - n);
+			std::memcpy(buf + n, data, take);
+			n += take;
+			pts_us += 16667;
+			AMediaCodec_queueInputBuffer(codec, static_cast<size_t>(index), 0, n, pts_us, 0);
+			frames++;
+		}
+
+		/** Whether the decoder lost a frame since it was last asked: the host should send a key frame. */
+		bool TakeWantsKey()
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			const bool w = wants_key;
+			wants_key = false;
+			return w;
+		}
+
+		uint64_t Frames() const { return frames; }
+
+	private:
+		bool StartLocked()
+		{
+			const char *mime = codec_type == CT_CODEC_H264 ? "video/avc" : "video/hevc";
+			codec = AMediaCodec_createDecoderByType(mime);
+			if(!codec)
+			{
+				LOG("no decoder for %s", mime);
+				return false;
+			}
+			AMediaFormat *format = AMediaFormat_new();
+			AMediaFormat_setString(format, AMEDIAFORMAT_KEY_MIME, mime);
+			AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_WIDTH, width);
+			AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_HEIGHT, height);
+			AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_MAX_INPUT_SIZE, width * height);
+			// As soon as a frame is decoded, not after a few more (Android 11 and many vendors' own keys)
+			AMediaFormat_setInt32(format, "low-latency", 1);
+			AMediaFormat_setInt32(format, "priority", 0);
+			AMediaFormat_setInt32(format, "vendor.qti-ext-dec-low-latency.enable", 1);
+			AMediaFormat_setInt32(format, "vendor.qti-ext-dec-picture-order.enable", 1);
+			AMediaFormat_setInt32(format, "vendor.rtc-ext-dec-low-latency.enable", 1);
+			AMediaFormat_setInt32(format, "vendor.low-latency.enable", 1);
+			media_status_t st = AMediaCodec_configure(codec, format, window, nullptr, 0);
+			AMediaFormat_delete(format);
+			if(st != AMEDIA_OK || AMediaCodec_start(codec) != AMEDIA_OK)
+			{
+				LOG("decoder did not start (%d)", st);
+				AMediaCodec_delete(codec);
+				codec = nullptr;
+				return false;
+			}
+			LOG("decoder started: %s %dx%d", mime, width, height);
+			running = true;
+			out = std::thread([this] { Drain(); });
+			return true;
+		}
+
+		void StopLocked()
+		{
+			if(!codec)
+				return;
+			running = false;
+			if(out.joinable())
+				out.join();
+			AMediaCodec_stop(codec);
+			AMediaCodec_delete(codec);
+			codec = nullptr;
+		}
+
+		/** Shows every decoded frame at once. */
+		void Drain()
+		{
+			while(running)
+			{
+				AMediaCodecBufferInfo info;
+				const ssize_t index = AMediaCodec_dequeueOutputBuffer(codec, &info, 8000);
+				if(index >= 0)
+					AMediaCodec_releaseOutputBuffer(codec, static_cast<size_t>(index), true);
+			}
+		}
+
+		std::mutex mutex;
+		ANativeWindow *window = nullptr;
+		AMediaCodec *codec = nullptr;
+		std::thread out;
+		std::atomic<bool> running{false};
+		int codec_type = -1;
+		int width = 0, height = 0;
+		std::vector<uint8_t> config;
+		bool need_key = true;
+		bool wants_key = false;
+		int64_t pts_us = 0;
+		std::atomic<uint64_t> frames{0};
+};
+
+/** One session, with the listener in Kotlin (SessionListener). */
+struct Session
+{
+	jobject listener = nullptr; // global
+	jmethodID on_waiting, on_state, on_chat, on_audio, on_rumble, on_ended, http_post;
+	jshortArray pcm = nullptr; // global, reused
+	ct_session *session = nullptr;
+	Video video;
+	std::atomic<bool> closing{false};
+
+	static Session *Of(void *user) { return static_cast<Session *>(user); }
+};
+
+int HttpPost(void *user, void *answer, const char *url, const char *body, uint32_t timeout_ms)
+{
+	Session *s = Session::Of(user);
+	JNIEnv *env = Env();
+	if(!env || s->closing)
+		return 0;
+	jstring u = env->NewStringUTF(url);
+	jstring b = env->NewStringUTF(body);
+	auto reply = static_cast<jbyteArray>(env->CallObjectMethod(s->listener, s->http_post, u, b, static_cast<jint>(timeout_ms)));
+	env->DeleteLocalRef(u);
+	env->DeleteLocalRef(b);
+	if(env->ExceptionCheck())
+	{
+		env->ExceptionClear();
+		return 0;
+	}
+	if(!reply)
+		return 0;
+	// "status\nbody"
+	const jsize n = env->GetArrayLength(reply);
+	std::string text(static_cast<size_t>(n), '\0');
+	env->GetByteArrayRegion(reply, 0, n, reinterpret_cast<jbyte *>(&text[0]));
+	env->DeleteLocalRef(reply);
+	const size_t nl = text.find('\n');
+	const int status = std::atoi(text.substr(0, nl).c_str());
+	const std::string content = nl == std::string::npos ? std::string() : text.substr(nl + 1);
+	ct_http_answer(answer, status, content.data(), content.size());
+	return 1;
+}
+
+void CallBytes(Session *s, jmethodID m, const char *json)
+{
+	if(s->closing)
+		return;
+	JNIEnv *env = Env();
+	if(!env)
+		return;
+	jbyteArray a = Bytes(env, json);
+	env->CallVoidMethod(s->listener, m, a);
+	env->DeleteLocalRef(a);
+	if(env->ExceptionCheck())
+		env->ExceptionClear();
+}
+
+void OnWaiting(void *user)
+{
+	Session *s = Session::Of(user);
+	JNIEnv *env = Env();
+	if(env && !s->closing)
+		env->CallVoidMethod(s->listener, s->on_waiting);
+}
+
+void OnState(void *user, const char *json) { CallBytes(Session::Of(user), Session::Of(user)->on_state, json); }
+void OnChat(void *user, const char *json) { CallBytes(Session::Of(user), Session::Of(user)->on_chat, json); }
+
+void OnVideoConfig(void *user, int codec, int width, int height, const uint8_t *data, size_t size)
+{
+	Session::Of(user)->video.Config(codec, width, height, data, size);
+}
+
+void OnVideoFrame(void *user, const uint8_t *data, size_t size, int key, uint32_t)
+{
+	Session *s = Session::Of(user);
+	s->video.Frame(data, size, key != 0);
+	if(s->video.TakeWantsKey() && s->session)
+		ct_session_request_keyframe(s->session);
+}
+
+void OnAudio(void *user, const int16_t *pcm, size_t frames, int channels, int rate)
+{
+	Session *s = Session::Of(user);
+	JNIEnv *env = Env();
+	if(!env || s->closing)
+		return;
+	const jsize n = static_cast<jsize>(frames * channels);
+	if(n > env->GetArrayLength(s->pcm))
+		return;
+	env->SetShortArrayRegion(s->pcm, 0, n, pcm);
+	env->CallVoidMethod(s->listener, s->on_audio, s->pcm, n, channels, rate);
+	if(env->ExceptionCheck())
+		env->ExceptionClear();
+}
+
+void OnRumble(void *user, int left, int right)
+{
+	Session *s = Session::Of(user);
+	JNIEnv *env = Env();
+	if(env && !s->closing)
+		env->CallVoidMethod(s->listener, s->on_rumble, left, right);
+}
+
+void OnEnded(void *user, int reason)
+{
+	Session *s = Session::Of(user);
+	JNIEnv *env = Env();
+	if(env && !s->closing)
+		env->CallVoidMethod(s->listener, s->on_ended, reason);
+}
+
+Session *From(jlong h) { return reinterpret_cast<Session *>(h); }
+
+} // namespace
+
+extern "C" {
+
+JNIEXPORT jint JNI_OnLoad(JavaVM *v, void *)
+{
+	vm = v;
+	pthread_key_create(&detach_key, [](void *) { vm->DetachCurrentThread(); });
+	return JNI_VERSION_1_6;
+}
+
+#define FN(name) Java_net_gamernova_controltogether_Native_##name
+
+JNIEXPORT jstring JNICALL FN(version)(JNIEnv *env, jobject)
+{
+	return env->NewStringUTF(ct_version());
+}
+
+/** "host name\nconsole" when the text is an invite, else null. */
+JNIEXPORT jbyteArray JNICALL FN(readInvite)(JNIEnv *env, jobject, jstring text)
+{
+	char name[128] = "", console[32] = "";
+	if(!ct_invite_read(Str(env, text).c_str(), name, sizeof(name), console, sizeof(console)))
+		return nullptr;
+	const std::string out = std::string(name) + "\n" + console;
+	return Bytes(env, out.c_str());
+}
+
+/** A session, or 0 with the reason in error[0]. */
+JNIEXPORT jlong JNICALL FN(create)(JNIEnv *env, jobject, jstring invite, jstring name, jlong player_id, jint controller,
+	jobject listener, jobjectArray error)
+{
+	auto *s = new Session;
+	s->listener = env->NewGlobalRef(listener);
+	jclass c = env->GetObjectClass(listener);
+	s->on_waiting = env->GetMethodID(c, "onWaiting", "()V");
+	s->on_state = env->GetMethodID(c, "onState", "([B)V");
+	s->on_chat = env->GetMethodID(c, "onChat", "([B)V");
+	s->on_audio = env->GetMethodID(c, "onAudio", "([SIII)V");
+	s->on_rumble = env->GetMethodID(c, "onRumble", "(II)V");
+	s->on_ended = env->GetMethodID(c, "onEnded", "(I)V");
+	s->http_post = env->GetMethodID(c, "httpPost", "(Ljava/lang/String;Ljava/lang/String;I)[B");
+	s->pcm = static_cast<jshortArray>(env->NewGlobalRef(env->NewShortArray(5760 * 2)));
+
+	ct_callbacks cb{};
+	cb.user = s;
+	cb.http_post = HttpPost;
+	cb.waiting = OnWaiting;
+	cb.state = OnState;
+	cb.video_config = OnVideoConfig;
+	cb.video_frame = OnVideoFrame;
+	cb.audio = OnAudio;
+	cb.chat = OnChat;
+	cb.rumble = OnRumble;
+	cb.ended = OnEnded;
+	char why[256] = "";
+	s->session = ct_session_new(Str(env, invite).c_str(), Str(env, name).c_str(), static_cast<uint64_t>(player_id),
+		controller, &cb, why, sizeof(why));
+	if(!s->session)
+	{
+		if(error && env->GetArrayLength(error) > 0)
+			env->SetObjectArrayElement(error, 0, env->NewStringUTF(why));
+		env->DeleteGlobalRef(s->pcm);
+		env->DeleteGlobalRef(s->listener);
+		delete s;
+		return 0;
+	}
+	return reinterpret_cast<jlong>(s);
+}
+
+/** Null when in, else why not. Blocks: call it off the main thread. */
+JNIEXPORT jstring JNICALL FN(connect)(JNIEnv *env, jobject, jlong h)
+{
+	char why[256] = "";
+	if(ct_session_connect(From(h)->session, why, sizeof(why)))
+		return nullptr;
+	return env->NewStringUTF(why);
+}
+
+JNIEXPORT void JNICALL FN(cancel)(JNIEnv *, jobject, jlong h) { ct_session_cancel(From(h)->session); }
+JNIEXPORT void JNICALL FN(start)(JNIEnv *, jobject, jlong h) { ct_session_start(From(h)->session); }
+
+JNIEXPORT void JNICALL FN(setSurface)(JNIEnv *env, jobject, jlong h, jobject surface)
+{
+	Session *s = From(h);
+	ANativeWindow *w = surface ? ANativeWindow_fromSurface(env, surface) : nullptr;
+	if(s->video.SetWindow(w))
+		ct_session_request_keyframe(s->session); // a new decoder starts at a key frame
+}
+
+JNIEXPORT void JNICALL FN(setPad)(JNIEnv *, jobject, jlong h, jint buttons, jint l2, jint r2, jint lx, jint ly, jint rx, jint ry)
+{
+	ct_pad pad{};
+	pad.buttons = static_cast<uint32_t>(buttons);
+	pad.l2 = static_cast<uint8_t>(std::max(0, std::min(255, static_cast<int>(l2))));
+	pad.r2 = static_cast<uint8_t>(std::max(0, std::min(255, static_cast<int>(r2))));
+	auto axis = [](jint v) { return static_cast<int16_t>(std::max(-32768, std::min(32767, static_cast<int>(v)))); };
+	pad.left_x = axis(lx);
+	pad.left_y = axis(ly);
+	pad.right_x = axis(rx);
+	pad.right_y = axis(ry);
+	ct_session_set_pad(From(h)->session, &pad);
+}
+
+JNIEXPORT void JNICALL FN(setController)(JNIEnv *, jobject, jlong h, jint kind) { ct_session_set_controller(From(h)->session, kind); }
+JNIEXPORT void JNICALL FN(setBattery)(JNIEnv *, jobject, jlong h, jint battery) { ct_session_set_battery(From(h)->session, battery); }
+JNIEXPORT void JNICALL FN(wake)(JNIEnv *, jobject, jlong h) { ct_session_wake(From(h)->session); }
+JNIEXPORT void JNICALL FN(chatRead)(JNIEnv *, jobject, jlong h, jint seq) { ct_session_chat_read(From(h)->session, static_cast<uint32_t>(seq)); }
+
+JNIEXPORT jint JNICALL FN(chat)(JNIEnv *env, jobject, jlong h, jbyteArray text)
+{
+	const jsize n = env->GetArrayLength(text);
+	std::string t(static_cast<size_t>(n), '\0');
+	env->GetByteArrayRegion(text, 0, n, reinterpret_cast<jbyte *>(&t[0]));
+	return static_cast<jint>(ct_session_chat(From(h)->session, t.c_str()));
+}
+
+JNIEXPORT jbyteArray JNICALL FN(stats)(JNIEnv *env, jobject, jlong h)
+{
+	char buf[512];
+	ct_session_stats_json(From(h)->session, buf, sizeof(buf));
+	return Bytes(env, buf);
+}
+
+JNIEXPORT void JNICALL FN(free)(JNIEnv *env, jobject, jlong h)
+{
+	Session *s = From(h);
+	s->closing = true;
+	ct_session_free(s->session); // joins the library's threads: no callback after this
+	s->session = nullptr;
+	s->video.SetWindow(nullptr);
+	env->DeleteGlobalRef(s->pcm);
+	env->DeleteGlobalRef(s->listener);
+	delete s;
+}
+
+/** The alias of a room code: 64 bytes (its id first), or null if it is not twelve digits. */
+JNIEXPORT jbyteArray JNICALL FN(roomCodeAlias)(JNIEnv *env, jobject, jstring digits)
+{
+	uint8_t alias[64];
+	char id[80];
+	if(!ct_room_code_alias(Str(env, digits).c_str(), id, sizeof(id), alias))
+		return nullptr;
+	jbyteArray a = env->NewByteArray(64);
+	env->SetByteArrayRegion(a, 0, 64, reinterpret_cast<const jbyte *>(alias));
+	return a;
+}
+
+JNIEXPORT jstring JNICALL FN(roomCodeOpen)(JNIEnv *env, jobject, jbyteArray alias, jstring sealed)
+{
+	if(!alias || env->GetArrayLength(alias) != 64)
+		return nullptr;
+	uint8_t a[64];
+	env->GetByteArrayRegion(alias, 0, 64, reinterpret_cast<jbyte *>(a));
+	char invite[2048];
+	if(!ct_room_code_open(a, Str(env, sealed).c_str(), invite, sizeof(invite)))
+		return nullptr;
+	return env->NewStringUTF(invite);
+}
+
+} // extern "C"

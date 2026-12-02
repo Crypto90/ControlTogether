@@ -185,6 +185,11 @@ class Client
 
 		void SetInput(const PadState &state);
 		/**
+		 * Asks the host for a key frame: for a decoder that starts anew (a phone app back from the
+		 * background), which cannot use the frames before the next one.
+		 */
+		void RequestKeyframe();
+		/**
 		 * Mouse and keyboard for a game on the host's computer, with running totals of movement
 		 * and wheel (KeyMouseState). Only a host that lets this player (kParticipantKeyMouse) acts on it.
 		 */

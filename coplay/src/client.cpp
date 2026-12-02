@@ -429,6 +429,12 @@ void Client::SendKeyMouse(uint64_t now_ms)
 	Send(PacketType::KeyMouse, payload);
 }
 
+void Client::RequestKeyframe()
+{
+	if(connected)
+		Send(PacketType::KeyframeRequest, std::vector<uint8_t>());
+}
+
 void Client::RequestWake()
 {
 	if(!connected || lost)

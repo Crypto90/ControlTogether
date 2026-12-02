@@ -1,0 +1,549 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+
+#include "ctmobile.h"
+
+#include <coplay/client.h>
+#include <coplay/invite.h>
+#include <coplay/meet.h>
+#include <coplay/roomcode.h>
+#include <coplay/stun.h>
+
+#include <opus.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <mutex>
+#include <string>
+
+#ifndef CTMOBILE_VERSION
+#define CTMOBILE_VERSION "dev"
+#endif
+
+using namespace coplay;
+
+namespace {
+
+void Copy(const std::string &text, char *out, size_t size)
+{
+	if(!out || !size)
+		return;
+	const size_t n = std::min(text.size(), size - 1);
+	std::memcpy(out, text.data(), n);
+	out[n] = '\0';
+}
+
+size_t CopyOut(const std::string &text, char *out, size_t size)
+{
+	Copy(text, out, size);
+	return text.size() + 1;
+}
+
+/** A JSON string, with the quotes. */
+std::string Quote(const std::string &text)
+{
+	std::string out;
+	out.reserve(text.size() + 2);
+	out += '"';
+	for(unsigned char c : text)
+	{
+		switch(c)
+		{
+			case '"': out += "\\\""; break;
+			case '\\': out += "\\\\"; break;
+			case '\n': out += "\\n"; break;
+			case '\r': out += "\\r"; break;
+			case '\t': out += "\\t"; break;
+			default:
+				if(c < 0x20)
+				{
+					char buf[8];
+					std::snprintf(buf, sizeof(buf), "\\u%04x", c);
+					out += buf;
+				}
+				else
+					out += static_cast<char>(c);
+		}
+	}
+	out += '"';
+	return out;
+}
+
+const char *Bool(bool b) { return b ? "true" : "false"; }
+
+const char *ModeName(MixMode mode)
+{
+	switch(mode)
+	{
+		case MixMode::Together: return "together";
+		case MixMode::LastActive: return "turns";
+		case MixMode::HostOnly: return "host";
+		default: return "each";
+	}
+}
+
+std::string StateJson(const SessionState &s)
+{
+	std::string j = "{";
+	j += "\"you\":" + std::to_string(s.your_slot);
+	j += ",\"mode\":\"" + std::string(ModeName(s.mix_mode)) + "\"";
+	j += ",\"codec\":" + std::to_string(static_cast<int>(s.stream.codec));
+	j += ",\"width\":" + std::to_string(s.stream.width);
+	j += ",\"height\":" + std::to_string(s.stream.height);
+	j += ",\"fps\":" + std::to_string(s.stream.fps);
+	j += ",\"ps5\":" + std::string(Bool(s.stream.ps5));
+	j += ",\"source\":" + std::to_string(static_cast<int>(s.stream.source));
+	j += ",\"asleep\":" + std::string(Bool(s.stream.console_asleep));
+	j += ",\"holder\":" + std::to_string(s.has_control ? static_cast<int>(s.control.holder) : -1);
+	j += ",\"players\":[";
+	bool first = true;
+	for(const Participant &p : s.participants)
+	{
+		if(!first)
+			j += ',';
+		first = false;
+		j += "{\"slot\":" + std::to_string(p.slot);
+		j += ",\"name\":" + Quote(p.name);
+		j += ",\"host\":" + std::string(Bool(p.flags & kParticipantHost));
+		j += ",\"canControl\":" + std::string(Bool(p.flags & kParticipantCanControl));
+		j += ",\"inControl\":" + std::string(Bool(p.flags & kParticipantInControl));
+		j += ",\"mayWake\":" + std::string(Bool(p.flags & kParticipantMayWake));
+		j += ",\"web\":" + std::string(Bool(p.flags & kParticipantWeb));
+		j += ",\"supporter\":" + std::string(Bool(p.flags & kParticipantSupporter));
+		j += ",\"controller\":" + std::to_string(static_cast<int>(p.controller));
+		j += ",\"battery\":" + std::to_string(p.battery);
+		j += ",\"player\":" + std::to_string(p.player);
+		j += "}";
+	}
+	j += "]}";
+	return j;
+}
+
+uint64_t SteadyMs()
+{
+	return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+		std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+
+} // namespace
+
+struct ct_session
+{
+	ct_callbacks cb{};
+	ClientConfig config;
+	std::unique_ptr<Client> client;
+	bool started = false;
+
+	std::mutex mutex; // what follows
+	SessionState state;
+	bool has_state = false;
+	uint16_t rumble_seq = 0;
+	bool rumble_seen = false;
+	OpusDecoder *opus = nullptr;
+	int opus_channels = 0;
+	int opus_rate = 0;
+	std::vector<int16_t> pcm;
+
+	// Statistics between two calls of ct_session_stats_json
+	uint64_t stats_at = 0;
+	uint64_t frames_at = 0;
+	uint64_t bytes_at = 0;
+	uint64_t dropped_at = 0;
+
+	~ct_session()
+	{
+		if(opus)
+			opus_decoder_destroy(opus);
+	}
+
+	void OnState(const SessionState &s)
+	{
+		std::string json;
+		int left = -1, right = -1;
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			state = s;
+			has_state = true;
+			if(!rumble_seen || s.feedback.rumble_seq != rumble_seq)
+			{
+				if(rumble_seen)
+				{
+					left = s.feedback.rumble_left;
+					right = s.feedback.rumble_right;
+				}
+				rumble_seen = true;
+				rumble_seq = s.feedback.rumble_seq;
+			}
+			json = StateJson(s);
+		}
+		if(cb.state)
+			cb.state(cb.user, json.c_str());
+		if(left >= 0 && cb.rumble)
+			cb.rumble(cb.user, left, right);
+	}
+
+	void OnAudio(const uint8_t *data, size_t size)
+	{
+		if(!cb.audio)
+			return;
+		int channels = 2, rate = 48000;
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			if(has_state && state.audio.valid)
+			{
+				channels = std::max(1, std::min<int>(2, state.audio.channels));
+				rate = state.audio.rate ? static_cast<int>(state.audio.rate) : 48000;
+			}
+			if(!opus || channels != opus_channels || rate != opus_rate)
+			{
+				if(opus)
+					opus_decoder_destroy(opus);
+				int err = 0;
+				opus = opus_decoder_create(rate, channels, &err);
+				if(err != OPUS_OK)
+				{
+					opus = nullptr;
+					return;
+				}
+				opus_channels = channels;
+				opus_rate = rate;
+			}
+			pcm.resize(5760 * channels);
+			const int frames = opus_decode(opus, data, static_cast<opus_int32>(size), pcm.data(), 5760, 0);
+			if(frames <= 0)
+				return;
+			pcm.resize(static_cast<size_t>(frames) * channels);
+		}
+		cb.audio(cb.user, pcm.data(), pcm.size() / channels, channels, rate);
+	}
+
+	void OnVideoConfig(const uint8_t *data, size_t size)
+	{
+		if(!cb.video_config)
+			return;
+		int codec = 0, width = 0, height = 0;
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			const StreamInfo &info = has_state ? state.stream : client->Welcome().stream;
+			codec = static_cast<int>(info.codec);
+			width = info.width;
+			height = info.height;
+		}
+		cb.video_config(cb.user, codec, width, height, data, size);
+	}
+
+	void OnChat(const ChatMessage &m)
+	{
+		if(!cb.chat)
+			return;
+		uint8_t you = 0;
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			you = state.your_slot;
+		}
+		std::string j = "{\"seq\":" + std::to_string(m.seq);
+		j += ",\"up\":" + std::to_string(m.up_id);
+		j += ",\"slot\":" + std::to_string(m.slot);
+		j += ",\"name\":" + Quote(m.name);
+		j += ",\"text\":" + Quote(m.text);
+		j += ",\"time\":" + std::to_string(m.time_ms);
+		j += ",\"history\":" + std::string(Bool(m.flags & kChatHistory));
+		j += ",\"own\":" + std::string(Bool(m.slot == you && m.slot != 0));
+		j += ",\"reply\":" + std::to_string(m.reply);
+		j += "}";
+		cb.chat(cb.user, j.c_str());
+	}
+};
+
+extern "C" {
+
+void ct_http_answer(void *answer, int status, const char *body, size_t size)
+{
+	auto *response = static_cast<HttpResponse *>(answer);
+	if(!response)
+		return;
+	response->status = status;
+	response->body.assign(body ? body : "", body ? size : 0);
+}
+
+int ct_invite_read(const char *text, char *host_name, size_t host_name_size, char *console, size_t console_size)
+{
+	Invite invite;
+	if(!text || !DecodeInvite(text, invite, nullptr))
+		return 0;
+	Copy(invite.host_name, host_name, host_name_size);
+	Copy(invite.console, console, console_size);
+	return 1;
+}
+
+ct_session *ct_session_new(const char *invite_text, const char *name, uint64_t player_id, int controller,
+	const ct_callbacks *callbacks, char *error, size_t error_size)
+{
+	Invite invite;
+	std::string why;
+	if(!invite_text || !DecodeInvite(invite_text, invite, &why))
+	{
+		Copy(why.empty() ? "This is not an invite." : why, error, error_size);
+		return nullptr;
+	}
+	auto *s = new ct_session;
+	if(callbacks)
+		s->cb = *callbacks;
+	ClientConfig &c = s->config;
+	c.invite = invite;
+	c.name = name && *name ? name : "Guest";
+	c.player_id = player_id;
+	c.controller = ControllerKindFromWire(static_cast<uint8_t>(std::max(0, controller)));
+	c.want = kWantVideo | kWantAudio;
+	if(s->cb.http_post)
+	{
+		c.meet.url = MeetUrlFromInvite(invite.meet);
+		ct_callbacks cb = s->cb;
+		c.meet.post = [cb](const HttpRequest &request, HttpResponse &response, std::string *err) {
+			const int got = cb.http_post(cb.user, &response, request.url.c_str(), request.body.c_str(), request.timeout_ms);
+			if(!got && err)
+				*err = "The meeting point did not answer.";
+			return got != 0;
+		};
+		c.meet.stun_servers = DefaultStunServers();
+	}
+	c.on_waiting = [s] {
+		if(s->cb.waiting)
+			s->cb.waiting(s->cb.user);
+	};
+	s->client = std::make_unique<Client>(c);
+	return s;
+}
+
+int ct_session_connect(ct_session *s, char *error, size_t error_size)
+{
+	if(!s)
+		return 0;
+	std::string why;
+	if(!s->client->Connect(&why))
+	{
+		Copy(why.empty() ? "The host could not be reached." : why, error, error_size);
+		return 0;
+	}
+	return 1;
+}
+
+void ct_session_cancel(ct_session *s)
+{
+	if(s)
+		s->client->CancelConnect();
+}
+
+void ct_session_start(ct_session *s)
+{
+	if(!s || s->started || !s->client->IsConnected())
+		return;
+	s->started = true;
+	ClientCallbacks cb;
+	cb.on_state = [s](const SessionState &state) { s->OnState(state); };
+	cb.on_video_config = [s](const uint8_t *d, size_t n) { s->OnVideoConfig(d, n); };
+	cb.on_video_frame = [s](const AssembledFrame &f) {
+		if(s->cb.video_frame)
+			s->cb.video_frame(s->cb.user, f.data.data(), f.data.size(), f.key ? 1 : 0, f.frame_seq);
+	};
+	cb.on_audio = [s](const uint8_t *d, size_t n) { s->OnAudio(d, n); };
+	cb.on_chat = [s](const ChatMessage &m) { s->OnChat(m); };
+	cb.on_disconnected = [s](DisconnectReason reason) {
+		if(!s->cb.ended)
+			return;
+		int r = CT_END_HOST_ENDED;
+		switch(reason)
+		{
+			case DisconnectReason::HostEnded: r = CT_END_HOST_ENDED; break;
+			case DisconnectReason::Kicked: r = CT_END_REMOVED; break;
+			case DisconnectReason::Timeout: r = CT_END_LOST; break;
+			case DisconnectReason::HostReconnecting: r = CT_END_HOST_RECONNECTING; break;
+		}
+		s->cb.ended(s->cb.user, r);
+	};
+	s->client->Start(cb);
+}
+
+void ct_session_set_pad(ct_session *s, const ct_pad *pad)
+{
+	if(!s || !pad)
+		return;
+	PadState state;
+	state.buttons = pad->buttons;
+	state.l2 = pad->l2;
+	state.r2 = pad->r2;
+	state.left_x = pad->left_x;
+	state.left_y = pad->left_y;
+	state.right_x = pad->right_x;
+	state.right_y = pad->right_y;
+	s->client->SetInput(state);
+}
+
+void ct_session_set_controller(ct_session *s, int controller)
+{
+	if(s)
+		s->client->SetController(ControllerKindFromWire(static_cast<uint8_t>(std::max(0, controller))));
+}
+
+void ct_session_set_battery(ct_session *s, int battery)
+{
+	if(!s)
+		return;
+	uint8_t b = kBatteryUnknown;
+	if(battery == 200)
+		b = kBatteryWired;
+	else if(battery >= 0 && battery <= 100)
+		b = static_cast<uint8_t>(battery);
+	s->client->SetBattery(b);
+}
+
+uint32_t ct_session_chat(ct_session *s, const char *text)
+{
+	if(!s || !text || !*text)
+		return 0;
+	return s->client->SendChat(text, ChatEmbed{}, {});
+}
+
+void ct_session_chat_read(ct_session *s, uint32_t seq)
+{
+	if(s)
+		s->client->SetChatRead(seq);
+}
+
+void ct_session_request_keyframe(ct_session *s)
+{
+	if(s)
+		s->client->RequestKeyframe();
+}
+
+void ct_session_wake(ct_session *s)
+{
+	if(s)
+		s->client->RequestWake();
+}
+
+size_t ct_session_state_json(ct_session *s, char *out, size_t size)
+{
+	if(!s)
+		return CopyOut("{}", out, size);
+	std::lock_guard<std::mutex> lock(s->mutex);
+	return CopyOut(s->has_state ? StateJson(s->state) : std::string("{}"), out, size);
+}
+
+size_t ct_session_stats_json(ct_session *s, char *out, size_t size)
+{
+	if(!s)
+		return CopyOut("{}", out, size);
+	const ClientStats st = s->client->Stats();
+	const uint64_t now = SteadyMs();
+	double fps = 0, kbps = 0;
+	uint64_t lost = 0;
+	{
+		std::lock_guard<std::mutex> lock(s->mutex);
+		const uint64_t dt = s->stats_at ? now - s->stats_at : 0;
+		if(dt > 0)
+		{
+			fps = (st.video.frames_delivered - s->frames_at) * 1000.0 / dt;
+			kbps = (st.bytes_received - s->bytes_at) * 8.0 / dt;
+			lost = st.video.frames_dropped - s->dropped_at;
+		}
+		s->stats_at = now;
+		s->frames_at = st.video.frames_delivered;
+		s->bytes_at = st.bytes_received;
+		s->dropped_at = st.video.frames_dropped;
+	}
+	char buf[256];
+	std::snprintf(buf, sizeof(buf), "{\"rtt\":%u,\"fps\":%.1f,\"kbps\":%.0f,\"lost\":%llu,\"recovered\":%llu}",
+		st.rtt_ms, fps, kbps, static_cast<unsigned long long>(lost),
+		static_cast<unsigned long long>(st.video.parity_recovered));
+	return CopyOut(buf, out, size);
+}
+
+void ct_session_free(ct_session *s)
+{
+	if(!s)
+		return;
+	s->client->CancelConnect();
+	s->client->Stop();
+	s->client.reset();
+	delete s;
+}
+
+int ct_room_code_alias(const char *digits, char *id_hex, size_t id_size, uint8_t alias[64])
+{
+	if(!digits || !alias)
+		return 0;
+	std::string clean;
+	for(const char *p = digits; *p; p++)
+		if(*p >= '0' && *p <= '9')
+			clean += *p;
+	if(clean.size() != 12)
+		return 0;
+	const friends::CodeAlias a = RoomCodeAlias(clean);
+	static const char hex[] = "0123456789abcdef";
+	std::string h;
+	for(uint8_t b : a.id)
+	{
+		h += hex[b >> 4];
+		h += hex[b & 15];
+	}
+	Copy(h, id_hex, id_size);
+	std::memcpy(alias, a.id.data(), 32);
+	std::memcpy(alias + 32, a.key.data(), 32);
+	return 1;
+}
+
+static bool FromBase64Url(const std::string &in, std::vector<uint8_t> &out)
+{
+	auto value = [](char c) -> int {
+		if(c >= 'A' && c <= 'Z') return c - 'A';
+		if(c >= 'a' && c <= 'z') return c - 'a' + 26;
+		if(c >= '0' && c <= '9') return c - '0' + 52;
+		if(c == '-' || c == '+') return 62;
+		if(c == '_' || c == '/') return 63;
+		return -1;
+	};
+	uint32_t acc = 0;
+	int bits = 0;
+	for(char c : in)
+	{
+		if(c == '=')
+			break;
+		const int v = value(c);
+		if(v < 0)
+			return false;
+		acc = (acc << 6) | static_cast<uint32_t>(v);
+		bits += 6;
+		if(bits >= 8)
+		{
+			bits -= 8;
+			out.push_back(static_cast<uint8_t>((acc >> bits) & 0xff));
+		}
+	}
+	return true;
+}
+
+int ct_room_code_open(const uint8_t alias[64], const char *sealed, char *invite, size_t invite_size)
+{
+	if(!alias || !sealed)
+		return 0;
+	friends::CodeAlias a;
+	std::memcpy(a.id.data(), alias, 32);
+	std::memcpy(a.key.data(), alias + 32, 32);
+	std::vector<uint8_t> raw;
+	if(!FromBase64Url(sealed, raw))
+		return 0;
+	std::string app, web;
+	if(!OpenRoomCode(a, friends::Bytes(raw.begin(), raw.end()), app, web))
+		return 0;
+	Copy(app, invite, invite_size);
+	return 1;
+}
+
+const char *ct_version(void)
+{
+	return CTMOBILE_VERSION;
+}
+
+} // extern "C"

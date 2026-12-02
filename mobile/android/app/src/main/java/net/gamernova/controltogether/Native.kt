@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+package net.gamernova.controltogether
+
+import android.view.Surface
+
+/** The native side (src/main/cpp/jni.cpp): the shared co-play guest (mobile/core/include/ctmobile.h). */
+object Native {
+    init {
+        System.loadLibrary("controltogether")
+    }
+
+    external fun version(): String
+    /** "host name\nconsole" (both may be empty) when the text is an invite, else null. */
+    external fun readInvite(text: String): ByteArray?
+    external fun create(invite: String, name: String, playerId: Long, controller: Int, listener: SessionListener, error: Array<String?>): Long
+    /** Null when in, else why not. Blocks for seconds. */
+    external fun connect(handle: Long): String?
+    external fun cancel(handle: Long)
+    external fun start(handle: Long)
+    external fun setSurface(handle: Long, surface: Surface?)
+    external fun setPad(handle: Long, buttons: Int, l2: Int, r2: Int, lx: Int, ly: Int, rx: Int, ry: Int)
+    external fun setController(handle: Long, kind: Int)
+    external fun setBattery(handle: Long, battery: Int)
+    external fun wake(handle: Long)
+    external fun chatRead(handle: Long, seq: Int)
+    external fun chat(handle: Long, text: ByteArray): Int
+    external fun stats(handle: Long): ByteArray
+    external fun free(handle: Long)
+    external fun roomCodeAlias(digits: String): ByteArray?
+    external fun roomCodeOpen(alias: ByteArray, sealed: String): String?
+
+    // Buttons, as the desktop app's
+    const val CROSS = 1 shl 0
+    const val CIRCLE = 1 shl 1
+    const val SQUARE = 1 shl 2
+    const val TRIANGLE = 1 shl 3
+    const val LEFT = 1 shl 4
+    const val RIGHT = 1 shl 5
+    const val UP = 1 shl 6
+    const val DOWN = 1 shl 7
+    const val L1 = 1 shl 8
+    const val R1 = 1 shl 9
+    const val L3 = 1 shl 10
+    const val R3 = 1 shl 11
+    const val OPTIONS = 1 shl 12
+    const val SHARE = 1 shl 13
+    const val TOUCHPAD = 1 shl 14
+    const val PS = 1 shl 15
+
+    const val CONTROLLER_NONE = 0
+    const val CONTROLLER_DUALSENSE = 1
+    const val CONTROLLER_XBOX = 2
+    const val CONTROLLER_OTHER = 3
+    const val CONTROLLER_DUALSHOCK4 = 4
+
+    const val END_HOST_ENDED = 0
+    const val END_REMOVED = 1
+    const val END_LOST = 2
+    const val END_HOST_RECONNECTING = 3
+}
+
+/** What the native side tells a session; called from its threads. Texts come as UTF-8 bytes. */
+interface SessionListener {
+    fun onWaiting()
+    fun onState(json: ByteArray)
+    fun onChat(json: ByteArray)
+    fun onAudio(pcm: ShortArray, count: Int, channels: Int, rate: Int)
+    fun onRumble(left: Int, right: Int)
+    fun onEnded(reason: Int)
+    /** One POST to the meeting point: "status\nbody" as bytes, or null when no answer came. */
+    fun httpPost(url: String, body: String, timeoutMs: Int): ByteArray?
+}

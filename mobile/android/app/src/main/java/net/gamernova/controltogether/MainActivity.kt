@@ -1,0 +1,211 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+package net.gamernova.controltogether
+
+import android.app.UiModeManager
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.os.Build
+import android.os.Bundle
+import android.os.SystemClock
+import android.os.VibrationEffect
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import net.gamernova.controltogether.ui.CtTheme
+import net.gamernova.controltogether.ui.HomeScreen
+import net.gamernova.controltogether.ui.PlayScreen
+import kotlin.random.Random
+
+class MainActivity : ComponentActivity() {
+    private val pads = Pads()
+    private var touchPad = PadState()
+    private var session by mutableStateOf<GuestSession?>(null)
+    private var lastInvite = ""
+    private var link by mutableStateOf("")
+    private var name by mutableStateOf("")
+    /** A controller was used lately: the touch controls step aside. */
+    private var padInUse by mutableStateOf(false)
+    private var padUsedAt = 0L
+    private var sentKind = -1
+    private val prefs by lazy { getSharedPreferences("controltogether", MODE_PRIVATE) }
+
+    private val tv: Boolean by lazy {
+        val ui = getSystemService(UI_MODE_SERVICE) as UiModeManager
+        ui.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
+            packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
+            packageManager.hasSystemFeature("amazon.hardware.fire_tv")
+    }
+
+    /** Random and the same for this installation: the host gives us our place back after a drop. */
+    private val playerId: Long by lazy {
+        prefs.getLong("player_id", 0L).takeIf { it != 0L } ?: Random.nextLong().let { if (it == 0L) 1L else it }.also {
+            prefs.edit().putLong("player_id", it).apply()
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        name = prefs.getString("name", null) ?: defaultName()
+        readLink(intent)
+        setContent {
+            CtTheme {
+                val s = session
+                if (s == null) {
+                    HomeScreen(
+                        name = name,
+                        onName = { name = it; prefs.edit().putString("name", it).apply() },
+                        link = link,
+                        onJoin = { join(it) },
+                        tv = tv,
+                    )
+                } else {
+                    PlayScreen(
+                        session = s,
+                        tv = tv,
+                        padInUse = padInUse,
+                        onTouchPad = { touchPad = it; sendPad() },
+                        onLeave = { leave() },
+                        onAgain = { leave(); join(lastInvite) },
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        readLink(intent)
+        if (session == null && link.isNotEmpty())
+            join(link)
+    }
+
+    /** An invite link opened with the app (controltogether://…, or the page's link). */
+    private fun readLink(intent: Intent?) {
+        val data = intent?.dataString ?: intent?.getStringExtra(Intent.EXTRA_TEXT) ?: return
+        if (Native.readInvite(data) != null)
+            link = data
+    }
+
+    private fun defaultName(): String = Build.MODEL?.takeIf { it.isNotBlank() && it.length <= 24 } ?: "Player"
+
+    private fun join(invite: String) {
+        if (invite.isBlank())
+            return
+        session?.close()
+        lastInvite = invite
+        link = ""
+        pads.reset()
+        touchPad = PadState()
+        sentKind = -1
+        val s = GuestSession(invite, name.ifBlank { defaultName() }, playerId, pads.kind, onRumble = { l, r -> rumble(l, r) })
+        session = s
+        s.begin()
+        enterGame(true)
+    }
+
+    private fun leave() {
+        session?.close()
+        session = null
+        enterGame(false)
+    }
+
+    override fun onDestroy() {
+        session?.close()
+        super.onDestroy()
+    }
+
+    /** In a session: the whole screen, landscape on a phone, the screen kept on. */
+    private fun enterGame(on: Boolean) {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        if (on) {
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (!tv)
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
+    private fun sendPad() {
+        val s = session ?: return
+        if (pads.kind != sentKind) {
+            sentKind = pads.kind
+            s.setController(pads.kind)
+        }
+        s.setPad(pads.state or touchPad)
+    }
+
+    private fun notePadUse() {
+        padUsedAt = SystemClock.uptimeMillis()
+        if (!padInUse)
+            padInUse = true
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val s = session
+        if (s != null && pads.isPad(event.device)) {
+            // A controller's B on the menu screens goes back as usual; in the game every button is the game's
+            val gameKey = event.keyCode != KeyEvent.KEYCODE_BACK
+            if (gameKey && pads.onKey(event)) {
+                notePadUse()
+                sendPad()
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (session != null && pads.onMotion(event)) {
+            notePadUse()
+            sendPad()
+            return true
+        }
+        return super.dispatchGenericMotionEvent(event)
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        // Touching the screen again brings the touch controls back after a while without a controller
+        if (padInUse && event.actionMasked == MotionEvent.ACTION_DOWN && SystemClock.uptimeMillis() - padUsedAt > 4000)
+            padInUse = false
+        return super.dispatchTouchEvent(event)
+    }
+
+    /** The console's rumble on the controller in hand (Android 12 and newer can address it). */
+    private fun rumble(left: Int, right: Int) {
+        val strength = maxOf(left, right)
+        val ids = InputDevice.getDeviceIds()
+        for (id in ids) {
+            val device = InputDevice.getDevice(id) ?: continue
+            if (!pads.isPad(device))
+                continue
+            @Suppress("DEPRECATION")
+            val vibrator = if (Build.VERSION.SDK_INT >= 31) device.vibratorManager.defaultVibrator else device.vibrator
+            if (!vibrator.hasVibrator())
+                continue
+            if (strength == 0)
+                vibrator.cancel()
+            else if (Build.VERSION.SDK_INT >= 26)
+                vibrator.vibrate(VibrationEffect.createOneShot(5000, strength.coerceIn(1, 255)))
+            else
+                @Suppress("DEPRECATION") vibrator.vibrate(5000)
+        }
+    }
+}

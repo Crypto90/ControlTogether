@@ -1,0 +1,80 @@
+# ControlTogether for phones, tablets and TVs (mobile/): the Android app (phones, tablets, Android
+# TV, Fire TV, handhelds) as one APK, and the shared core's test against a real co-play host.
+# See mobile/README.md.
+
+name: Mobile
+
+on:
+  push:
+    branches:
+      - main
+      - mobile
+    paths:
+      - 'mobile/**'
+      - 'coplay/**'
+      - '.github/workflows/mobile.yml'
+  pull_request:
+    paths:
+      - 'mobile/**'
+      - 'coplay/**'
+      - '.github/workflows/mobile.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    name: Shared core
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Libraries
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev libopus-dev
+      - name: Build and test
+        run: |
+          cmake -S mobile/core -B build/core -DCTMOBILE_TESTS=ON -DCTMOBILE_SYSTEM_OPUS=ON -DCMAKE_BUILD_TYPE=Debug
+          cmake --build build/core -j"$(nproc)"
+          build/core/ctmobile-test
+
+  android:
+    name: Android
+    runs-on: ubuntu-24.04
+    env:
+      NDK_VERSION: 27.2.12479018
+      CMAKE_VERSION: 3.22.1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Android NDK and CMake
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" "cmake;$CMAKE_VERSION" > /dev/null
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+      - name: OpenSSL (cached)
+        id: openssl
+        uses: actions/cache@v4
+        with:
+          path: mobile/android/build/openssl-android
+          key: openssl-android-${{ env.NDK_VERSION }}-${{ hashFiles('mobile/android/scripts/build-openssl.sh') }}
+      - name: OpenSSL
+        if: steps.openssl.outputs.cache-hit != 'true'
+        run: mobile/android/scripts/build-openssl.sh
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Build
+        working-directory: mobile/android
+        run: gradle assembleRelease -PctNdkVersion="$NDK_VERSION" -PctCmakeVersion="$CMAKE_VERSION" --stacktrace
+      - name: Name the APK
+        run: |
+          v=$(sed -nE 's/^set\(PSRPT_VERSION_(MAJOR|MINOR|PATCH) ([0-9]+)\)/\2/p' CMakeLists.txt | paste -sd. -)
+          mkdir -p dist
+          cp mobile/android/app/build/outputs/apk/release/app-release.apk "dist/ControlTogether-$v-android.apk"
+          ls -la dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: dist/*.apk

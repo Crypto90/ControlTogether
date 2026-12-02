@@ -1,0 +1,171 @@
+/* SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL */
+
+/*
+ * ControlTogether on phones, tablets and TVs: the part they share. A guest of a co-play session
+ * (coplay::Client) behind a plain C interface, which the Android app reaches through JNI and the
+ * iOS app from Swift. It joins with an invite link, hands out the picture as it arrives (H.264 or
+ * H.265, Annex B: the app decodes it with the system's decoder), the sound already decoded from
+ * Opus, the session's state and the chat as JSON, and takes the controller.
+ *
+ * Every callback comes from a thread of the library, never the app's main thread, in the order
+ * things arrived; buffers are valid only during the call.
+ */
+
+#ifndef CTMOBILE_H
+#define CTMOBILE_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct ct_session ct_session;
+
+/* Buttons in ct_pad.buttons: the same bits as the desktop app's (coplay::PadButton). */
+enum
+{
+	CT_BUTTON_CROSS = 1u << 0,
+	CT_BUTTON_CIRCLE = 1u << 1,
+	CT_BUTTON_SQUARE = 1u << 2,
+	CT_BUTTON_TRIANGLE = 1u << 3,
+	CT_BUTTON_DPAD_LEFT = 1u << 4,
+	CT_BUTTON_DPAD_RIGHT = 1u << 5,
+	CT_BUTTON_DPAD_UP = 1u << 6,
+	CT_BUTTON_DPAD_DOWN = 1u << 7,
+	CT_BUTTON_L1 = 1u << 8,
+	CT_BUTTON_R1 = 1u << 9,
+	CT_BUTTON_L3 = 1u << 10,
+	CT_BUTTON_R3 = 1u << 11,
+	CT_BUTTON_OPTIONS = 1u << 12,
+	CT_BUTTON_SHARE = 1u << 13,
+	CT_BUTTON_TOUCHPAD = 1u << 14,
+	CT_BUTTON_PS = 1u << 15
+};
+
+/* The controller in hand, as the others see it. */
+enum
+{
+	CT_CONTROLLER_NONE = 0,
+	CT_CONTROLLER_DUALSENSE = 1,
+	CT_CONTROLLER_XBOX = 2,
+	CT_CONTROLLER_OTHER = 3,
+	CT_CONTROLLER_DUALSHOCK4 = 4
+};
+
+/* The picture's codec (ct_callbacks.video_config). */
+enum
+{
+	CT_CODEC_H264 = 0,
+	CT_CODEC_H265 = 1,
+	CT_CODEC_H265_HDR = 2
+};
+
+/* Why a session ended (ct_callbacks.ended). */
+enum
+{
+	CT_END_HOST_ENDED = 0,
+	CT_END_REMOVED = 1,
+	CT_END_LOST = 2,
+	/* The host lost its console and gets it back: joining again works in a moment. */
+	CT_END_HOST_RECONNECTING = 3
+};
+
+typedef struct ct_pad
+{
+	uint32_t buttons;
+	uint8_t l2, r2; /* 0..255 */
+	int16_t left_x, left_y, right_x, right_y; /* -32768..32767, y down */
+} ct_pad;
+
+typedef struct ct_callbacks
+{
+	void *user;
+	/*
+	 * One POST to the meeting point, which finds a host behind a router without a forwarded
+	 * port: `body` is a form (application/x-www-form-urlencoded). The answer goes to
+	 * ct_http_answer(answer, ...). Return 1 when an answer came (with any status), 0 when none
+	 * did. May be null: then only the address in the invite is tried.
+	 */
+	int (*http_post)(void *user, void *answer, const char *url, const char *body, uint32_t timeout_ms);
+	/* The host lets guests in by hand: we wait for it (ct_session_connect goes on waiting). */
+	void (*waiting)(void *user);
+	/* The session's state, whenever it changes: see ct_session_state_json() for its form. */
+	void (*state)(void *user, const char *json);
+	/* Parameter sets (SPS/PPS, VPS too for H.265), before the first frame that needs them. */
+	void (*video_config)(void *user, int codec, int width, int height, const uint8_t *data, size_t size);
+	/* One whole frame, Annex B, in order. `key`: a key frame. */
+	void (*video_frame)(void *user, const uint8_t *data, size_t size, int key, uint32_t frame_seq);
+	/* Game sound, decoded: interleaved 16-bit samples. */
+	void (*audio)(void *user, const int16_t *pcm, size_t frames, int channels, int rate);
+	/* A chat message, ours included once the host has it: {"seq","up","slot","name","text","time","own"}. */
+	void (*chat)(void *user, const char *json);
+	/* Rumble for the controller in hand, 0..255 each. */
+	void (*rumble)(void *user, int left, int right);
+	/* The session ended by itself (not after ct_session_free): a CT_END_*. */
+	void (*ended)(void *user, int reason);
+} ct_callbacks;
+
+/* For http_post: the meeting point's answer. */
+void ct_http_answer(void *answer, int status, const char *body, size_t size);
+
+/*
+ * Whether `text` is an invite: "controltogether://…" (or the old "psrpt://…"), or the link for
+ * web browsers ("https://…#…"). Fills what the link says about its host (may be empty) when 1.
+ */
+int ct_invite_read(const char *text, char *host_name, size_t host_name_size, char *console, size_t console_size);
+
+/*
+ * A session that is not connected yet. `player_id`: random and the same for this installation
+ * (the host gives a player their place back after a drop). Null and a reason in `error` if the
+ * invite is not one.
+ */
+ct_session *ct_session_new(const char *invite, const char *name, uint64_t player_id, int controller,
+	const ct_callbacks *callbacks, char *error, size_t error_size);
+
+/* Finds the host and joins; blocks for seconds (longer while the host decides). 1 when in. */
+int ct_session_connect(ct_session *session, char *error, size_t error_size);
+/* From another thread: ct_session_connect() gives up at once. */
+void ct_session_cancel(ct_session *session);
+/* Starts receiving; once, after a successful connect. */
+void ct_session_start(ct_session *session);
+
+void ct_session_set_pad(ct_session *session, const ct_pad *pad);
+void ct_session_set_controller(ct_session *session, int controller);
+/* 0..100, or -1 unknown, or 200 on a cable. */
+void ct_session_set_battery(ct_session *session, int battery);
+/* Writes in the chat; our number for the message (its "up" when it comes back), 0 if not sent. */
+uint32_t ct_session_chat(ct_session *session, const char *text);
+/* We have read up to this message (its "seq"). */
+void ct_session_chat_read(ct_session *session, uint32_t seq);
+/* Asks the host for a key frame: the picture's decoder starts anew (back from the background). */
+void ct_session_request_keyframe(ct_session *session);
+/* Asks the host to wake its sleeping console, where it lets us. */
+void ct_session_wake(ct_session *session);
+
+/* The state as JSON, as the state callback gets it, into `out`; the length it needs. */
+size_t ct_session_state_json(ct_session *session, char *out, size_t size);
+/* Numbers for the statistics: {"rtt","fps","kbps","lost","loss"}; the length it needs. */
+size_t ct_session_stats_json(ct_session *session, char *out, size_t size);
+
+/* Says goodbye to the host (when connected), stops, and frees everything. */
+void ct_session_free(ct_session *session);
+
+/*
+ * Room codes (twelve digits): the public rooms list keeps the invite sealed under an alias.
+ * ct_room_code_alias() works out the alias's id (64 hex digits) for the list's request, and keeps
+ * the key in `alias` (64 bytes) for ct_room_code_open(), which opens what the list answered
+ * (base64url) and writes the app's invite into `invite`. 1 on success.
+ */
+int ct_room_code_alias(const char *digits, char *id_hex, size_t id_size, uint8_t alias[64]);
+int ct_room_code_open(const uint8_t alias[64], const char *sealed_base64url, char *invite, size_t invite_size);
+
+/* The version of the co-play protocol and of this library ("1.0.1"). */
+const char *ct_version(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* CTMOBILE_H */
