@@ -79,6 +79,7 @@ struct SettingsView: View {
     @State private var ownError = ""
 
     var body: some View {
+        ScrollViewReader { scroll in
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .center) {
@@ -108,6 +109,7 @@ struct SettingsView: View {
                     volume("Room music", "The music the host plays to the room.", $music) { model.settings.musicVolume = $0 }
                 }
 
+                Color.clear.frame(height: 0).id("controllers")
                 group("Controllers") {
                     option("Test", watch.name.isEmpty ? "Press a button or move a stick on your controller." : watch.name) { EmptyView() }
                     PadTestView(pad: watch.state, kind: watch.kind)
@@ -180,6 +182,13 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity)
         }
         .background(LinearGradient(colors: [Ct.ground, Ct.field], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
+        .onAppear {
+            // The tests' way to the controllers' part
+            if CommandLine.arguments.contains("--settings-controllers") {
+                DispatchQueue.main.async { scroll.scrollTo("controllers", anchor: .top) }
+            }
+        }
+        }
         .onAppear {
             let s = model.settings
             game = Double(s.gameVolume); voices = Double(s.voiceVolume); music = Double(s.musicVolume)

@@ -110,7 +110,7 @@ fun SettingsScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Settings", style = MaterialTheme.typography.headlineMedium)
+                    Text("Settings", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
                     Text("Kept on this device. Sound and rumble change at once.", style = MaterialTheme.typography.bodyMedium)
                 }
                 CtButton("Done", onClick = onClose, padding = PaddingValues(horizontal = 18.dp, vertical = 10.dp))
@@ -266,6 +266,7 @@ private fun Note(text: String) {
 }
 
 /** A volume from 0 to 100 %: a slider, which a TV remote's left and right move in steps of five. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun Volume(title: String, text: String, value: Int, onChange: (Int) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
@@ -276,11 +277,20 @@ private fun Volume(title: String, text: String, value: Int, onChange: (Int) -> U
             }
             Text(if (value == 0) "Off" else "$value %", style = MaterialTheme.typography.labelLarge, color = Ct.headingSoft)
         }
+        val colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Ct.brandFrom, inactiveTrackColor = Ct.raised)
         Slider(
             value = value.toFloat(),
             onValueChange = { onChange(it.toInt().coerceIn(0, 100)) },
             valueRange = 0f..100f,
-            colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Ct.brandFrom, inactiveTrackColor = Ct.raised),
+            colors = colors,
+            // A round knob on a plain track, as the desktop's sliders
+            thumb = {
+                Box(Modifier.size(20.dp).clip(RoundedCornerShape(999.dp)).background(Color.White).border(2.dp, Ct.brandFrom, RoundedCornerShape(999.dp)))
+            },
+            track = { state ->
+                SliderDefaults.Track(sliderState = state, colors = colors, thumbTrackGapSize = 0.dp, drawStopIndicator = null,
+                    modifier = Modifier.height(6.dp))
+            },
             modifier = Modifier.fillMaxWidth().onKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
                 when (e.key) {
