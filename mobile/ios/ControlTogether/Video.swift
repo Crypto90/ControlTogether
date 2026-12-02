@@ -5,6 +5,7 @@
 // form the layer takes; the parameter sets become its format description.
 
 import AVFoundation
+import CTCore
 import CoreMedia
 import SwiftUI
 import UIKit
