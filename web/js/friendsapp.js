@@ -84,7 +84,7 @@ function startPanel() {
   // here once it is done, instead of saying that another tab has them
   let again = 0;
   const takeBack = () => {
-    if (again || !panel || !/another tab/.test(panel.fr.problem)) return;
+    if (again || !panel || panel.fr.enabled || !/another tab/.test(panel.fr.problem)) return;
     again = setTimeout(() => {
       again = 0;
       panel.fr.setStorage(new IndexedDbStore());

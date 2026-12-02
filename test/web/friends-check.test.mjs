@@ -142,6 +142,20 @@ test('a look without friends here, or while the app\'s own Friends have them', a
   assert.equal((await checkOnce({ client: new FriendsClient({ timers: false }), store: broken })).state, 'unreadable');
 });
 
+test('the app\'s own Friends try again once a look lets go: what held them before is forgotten', async () => {
+  // friendsapp.js: the panel found the look holding the friends, and sets its store again later
+  const c = new FriendsClient({ timers: false });
+  const held = new MemoryStore();
+  held.claim = async () => false;
+  await c.setStorage(held);
+  assert.match(c.problem, /another tab/);
+  assert.equal(c.enabled, false);
+  await c.setStorage(new MemoryStore());
+  assert.equal(c.problem, '', 'free now: no other tab any more');
+  assert.equal(c.enabled, false, 'and friends were never on here');
+  c.close();
+});
+
 // ------------------------------------------------------------------ against the friends server
 
 const cleanup = [];
@@ -331,6 +345,17 @@ test('looks in the background: what came since, once each', async (t) => {
   await a.setActivity('Playing on PS5', { invite: 'https://example.invalid/#r=room2', title: 'Again' });
   await settle(a);
   assert.deepEqual((await look(bobStore, 'Bob', stopped.hosting)).items.map((i) => i.body), ['Again']);
+
+  // The app comes back while a look holds the friends: its own Friends take them once it is done
+  const app = new FriendsClient({ timers: false });
+  const held = new MemoryStore();
+  held.claim = async () => false;
+  await app.setStorage(held);
+  assert.equal(app.enabled, false);
+  await app.setStorage(bobStore);
+  assert.equal(app.enabled, true);
+  assert.equal(app.problem, '');
+  app.close();
 
   a.close();
   c.close();

@@ -597,6 +597,8 @@ export class FriendsClient extends EventTarget {
       this.#safety.clear();
       this.#cardFetched.clear();
       this.#elsewhere = false;
+      // What the store before had against it (another tab had it) is not this one's
+      this.#problem = '';
       if (store && store.claim && !(await store.claim())) {
         // Another tab is this browser's device: this one neither reads nor writes the state
         this.#elsewhere = true;
