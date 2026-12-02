@@ -24,6 +24,8 @@ data class FoundConsole(
     val id: String,
     val firmware: String,
     val running: String,
+    /** The running game's title id (PPSA01234), for its picture in a public room; "" when none. */
+    val titleId: String = "",
 )
 
 /** A console this app is registered with: what ct_console_register gave, kept. */
@@ -160,7 +162,7 @@ class ConsoleFinder(address: String = "") : FinderListener {
         val o = runCatching { JSONObject(String(json, Charsets.UTF_8)) }.getOrNull() ?: return
         val c = FoundConsole(
             o.optString("host"), o.optString("name"), o.optBoolean("ps5"), o.optInt("target"), o.optString("state"),
-            o.optString("id"), o.optString("firmware"), o.optString("running"),
+            o.optString("id"), o.optString("firmware"), o.optString("running"), o.optString("titleId"),
         )
         _found.value = _found.value + (c.host to c)
     }
@@ -328,6 +330,18 @@ class ConsoleSession private constructor(
 
     /** The kind of controller in hand (a game computer plugs in the same). */
     fun setController(kind: Int) = synchronized(lock) { if (handle != 0L && !closed) Native.setController(handle, kind) }
+
+    /** What the picture shows now, at most 640 x 360, for a public room's picture in the list; null without a picture. */
+    fun snapshot(done: (android.graphics.Bitmap?) -> Unit) {
+        val s = synchronized(lock) { surface }
+        if (s == null || !s.isValid) return done(null)
+        val bitmap = android.graphics.Bitmap.createBitmap(640, 360, android.graphics.Bitmap.Config.ARGB_8888)
+        runCatching {
+            android.view.PixelCopy.request(s, bitmap, { result ->
+                done(if (result == android.view.PixelCopy.SUCCESS) bitmap else null)
+            }, android.os.Handler(android.os.Looper.getMainLooper()))
+        }.onFailure { done(null) }
+    }
 
     fun setSurface(s: Surface?) = synchronized(lock) {
         surface = s

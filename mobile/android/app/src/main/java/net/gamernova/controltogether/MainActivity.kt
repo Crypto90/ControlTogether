@@ -85,6 +85,7 @@ class MainActivity : ComponentActivity() {
         if (hostShare != null) return
         val h = newHost(setup)
         hostShare = h
+        h.snapshot = { done -> s.snapshot(done) }
         h.start(s)
         askNotifications()
         HostingService.startConsole(this)
@@ -228,7 +229,11 @@ class MainActivity : ComponentActivity() {
         finder = null
     }
 
+    /** One's own console that plays now (for what a shared room says it plays). */
+    private var playingConsole: MyConsole? = null
+
     private fun playConsole(c: MyConsole) {
+        playingConsole = c
         stopFinder()
         pads.reset()
         touchPad = PadState()
@@ -240,6 +245,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun leaveConsole() {
+        playingConsole = null
         stopSharing()
         letGoKeyMouse()
         clearLights()
@@ -686,9 +692,12 @@ class MainActivity : ComponentActivity() {
                             .statusBarsPadding().navigationBarsPadding(),
                         contentAlignment = androidx.compose.ui.Alignment.Center,
                     ) {
-                        net.gamernova.controltogether.ui.ShareSetup(keep, name.ifBlank { defaultName() }, kind, device,
+                        // What one's console says it plays (seen on the network before playing)
+                    val seen = if (device) null else playingConsole?.let { pc -> found.values.firstOrNull { it.id.isNotEmpty() && it.id == pc.id } ?: found[pc.host] }
+                    net.gamernova.controltogether.ui.ShareSetup(keep, name.ifBlank { defaultName() }, kind, device,
                             onStart = { setup -> shareAsk = 0; if (setup.device) shareDevice(setup) else startSharing(setup) },
-                            onClose = { shareAsk = 0 })
+                            onClose = { shareAsk = 0 },
+                            playing = seen?.running.orEmpty(), titleId = seen?.titleId.orEmpty())
                     }
                 }
                 looks?.let { l -> net.gamernova.controltogether.ui.LooksScreen(l, onClose = { closeLooks() }) }

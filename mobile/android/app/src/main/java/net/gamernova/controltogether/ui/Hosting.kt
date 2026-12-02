@@ -70,12 +70,16 @@ val RoomLanguages = listOf(
  * `console`: "ps5", "ps4", "pc" for a game computer, "" for this device.
  */
 @Composable
-fun ShareSetup(keep: Keep, name: String, console: String, device: Boolean, onStart: (HostSetup) -> Unit, onClose: () -> Unit) {
+fun ShareSetup(
+    keep: Keep, name: String, console: String, device: Boolean, onStart: (HostSetup) -> Unit, onClose: () -> Unit,
+    /** What the console says it plays now, and its title id (for the game's picture in the list). */
+    playing: String = "", titleId: String = "",
+) {
     androidx.activity.compose.BackHandler { onClose() }
     var policy by remember { mutableIntStateOf(keep.hostPolicy.let { if (device && it == 0) 1 else it }) }
     var listed by remember { mutableStateOf(keep.roomPublic) }
     var title by remember { mutableStateOf(keep.roomTitle) }
-    var game by remember { mutableStateOf(keep.roomGame) }
+    var game by remember { mutableStateOf(playing.ifBlank { keep.roomGame }) }
     var lang by remember { mutableStateOf(keep.roomLang) }
     var langOpen by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -130,7 +134,8 @@ fun ShareSetup(keep: Keep, name: String, console: String, device: Boolean, onSta
                     keep.roomTitle = title
                     keep.roomGame = game
                     keep.roomLang = lang
-                    onStart(HostSetup(policy, listed, title, game, lang, console, console == "pc", device))
+                    onStart(HostSetup(policy, listed, title, game, lang, console, console == "pc", device,
+                        titleId = if (game.trim() == playing.trim()) titleId else ""))
                 }, padding = PaddingValues(horizontal = 18.dp, vertical = 10.dp))
                 CtButton("Cancel", primary = false, onClick = onClose, padding = PaddingValues(horizontal = 16.dp, vertical = 10.dp))
             }

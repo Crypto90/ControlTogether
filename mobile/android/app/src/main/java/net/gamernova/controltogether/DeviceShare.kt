@@ -162,6 +162,41 @@ class DeviceCapture(private val context: Context, private val projection: MediaP
         }
     }
 
+    /**
+     * What the screen shows now, for a public room's picture in the list: the screen goes to a
+     * picture reader for one frame and back to the encoder (which repeats its last frame meanwhile).
+     */
+    fun snapshot(done: (android.graphics.Bitmap?) -> Unit) {
+        val d = display
+        val back = surface
+        if (!running || d == null || back == null) return done(null)
+        val reader = android.media.ImageReader.newInstance(width, height, android.graphics.PixelFormat.RGBA_8888, 2)
+        val main = Handler(Looper.getMainLooper())
+        var finished = false
+        fun finish(b: android.graphics.Bitmap?) {
+            if (finished) return
+            finished = true
+            runCatching { if (running) d.surface = back }
+            reader.close()
+            done(b)
+        }
+        reader.setOnImageAvailableListener({ r ->
+            val image = runCatching { r.acquireLatestImage() }.getOrNull() ?: return@setOnImageAvailableListener
+            val bitmap = runCatching {
+                val plane = image.planes[0]
+                val rowPixels = plane.rowStride / plane.pixelStride
+                val full = android.graphics.Bitmap.createBitmap(rowPixels, height, android.graphics.Bitmap.Config.ARGB_8888)
+                full.copyPixelsFromBuffer(plane.buffer)
+                android.graphics.Bitmap.createBitmap(full, 0, 0, width, height)
+            }.getOrNull()
+            image.close()
+            finish(bitmap)
+        }, main)
+        runCatching { d.surface = reader.surface }.onFailure { finish(null); return }
+        // A screen that does not change draws nothing new: no picture then
+        main.postDelayed({ finish(null) }, 1500)
+    }
+
     /** A friend needs a key frame: the encoder's next frame is one. */
     fun requestKeyframe() {
         val c = codec ?: return

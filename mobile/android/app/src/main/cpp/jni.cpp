@@ -793,6 +793,33 @@ JNIEXPORT jboolean JNICALL FN(relayOffered)(JNIEnv *, jobject) { return ct_relay
 JNIEXPORT void JNICALL FN(hostRoom)(JNIEnv *env, jobject, jlong h, jstring json) { ct_host_set_room(HostOf(h), Str(env, json).c_str()); }
 JNIEXPORT void JNICALL FN(hostSupporter)(JNIEnv *env, jobject, jlong h, jstring key) { ct_host_set_supporter(HostOf(h), Str(env, key).c_str()); }
 
+JNIEXPORT void JNICALL FN(hostRoomPicture)(JNIEnv *env, jobject, jlong h, jbyteArray jpeg)
+{
+	const std::vector<uint8_t> j = Vec(env, jpeg);
+	if(!j.empty())
+		ct_host_room_picture(HostOf(h), j.data(), j.size());
+}
+
+JNIEXPORT void JNICALL FN(hostRoomFaces)(JNIEnv *env, jobject, jlong h, jobjectArray faces)
+{
+	const jsize n = faces ? env->GetArrayLength(faces) : 0;
+	std::vector<std::vector<uint8_t>> list(static_cast<size_t>(n));
+	std::vector<const uint8_t *> pointers(static_cast<size_t>(n), nullptr);
+	std::vector<size_t> sizes(static_cast<size_t>(n), 0);
+	for(jsize i = 0; i < n; i++)
+	{
+		auto a = static_cast<jbyteArray>(env->GetObjectArrayElement(faces, i));
+		if(a)
+		{
+			list[static_cast<size_t>(i)] = Vec(env, a);
+			env->DeleteLocalRef(a);
+		}
+		pointers[static_cast<size_t>(i)] = list[static_cast<size_t>(i)].empty() ? nullptr : list[static_cast<size_t>(i)].data();
+		sizes[static_cast<size_t>(i)] = list[static_cast<size_t>(i)].size();
+	}
+	ct_host_room_faces(HostOf(h), pointers.data(), sizes.data(), static_cast<size_t>(n));
+}
+
 /** The invite, or "!" and why. */
 JNIEXPORT jstring JNICALL FN(hostStart)(JNIEnv *env, jobject, jlong h, jstring address)
 {

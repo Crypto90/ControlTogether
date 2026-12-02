@@ -105,6 +105,9 @@ object Native {
     /** The room for invites and the list of public rooms (JSON: public, title, game, lang, console, titleId, gc). */
     external fun hostRoom(host: Long, json: String)
     external fun hostSupporter(host: Long, key: String)
+    /** A public room's picture of the game (JPEG, at most 640 x 360 and 48 KB), and the players' pictures (64 x 64 JPEGs, null for none). */
+    external fun hostRoomPicture(host: Long, jpeg: ByteArray)
+    external fun hostRoomFaces(host: Long, faces: Array<ByteArray?>)
     /** The invite for friends, or "!" and why. */
     external fun hostStart(host: Long, address: String): String
     /** This device's own screen as what is shared: its size and frame rate; then its encoder's H.264 and its sound. */
