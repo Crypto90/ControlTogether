@@ -184,10 +184,18 @@ class MainActivity : ComponentActivity() {
         if (second?.display?.displayId == other.displayId)
             return
         second?.dismiss()
-        // The game on the larger screen: if the app runs on the smaller one, the game goes to the other
-        val here = resources.displayMetrics
-        val there = android.util.DisplayMetrics().also { @Suppress("DEPRECATION") other.getRealMetrics(it) }
-        gameOnSecond = there.widthPixels.toLong() * there.heightPixels > here.widthPixels.toLong() * here.heightPixels
+        // By default the game on the larger screen and the chat on the smaller one: on the AYN Thor the
+        // game on top (1920 x 1080) and the chat below (1240 x 1080), whichever screen the app was
+        // started on. Equal screens: the game on the main one. Swap screens changes it for the session.
+        fun area(d: Display): Long {
+            val m = android.util.DisplayMetrics()
+            @Suppress("DEPRECATION") d.getRealMetrics(m)
+            return m.widthPixels.toLong() * m.heightPixels
+        }
+        val mine = if (Build.VERSION.SDK_INT >= 30) display else @Suppress("DEPRECATION") windowManager.defaultDisplay
+        val hereArea = mine?.let { area(it) } ?: 0L
+        val thereArea = area(other)
+        gameOnSecond = thereArea > hereArea || (thereArea == hereArea && other.displayId == Display.DEFAULT_DISPLAY)
         val screen = SecondScreen(this, other) {
             val now = session
             if (now != null && gameOnSecond)
