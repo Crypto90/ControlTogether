@@ -32,6 +32,8 @@ class FriendsWeb(context: Context, private val events: Events) {
         fun onEvent(kind: String, name: String, text: String, title: String)
         fun onClose()
         fun onReady()
+        /** The page is gone (its renderer crashed): a new one is needed. */
+        fun onGone() {}
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -65,6 +67,12 @@ class FriendsWeb(context: Context, private val events: Events) {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 // A link in a chat opens outside, never in here
                 runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, request.url)) }
+                return true
+            }
+            // Its drawing process gave up (memory, a crash): only this page goes, never the app
+            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                android.util.Log.w("ControlTogether", "friends: the web view's renderer is gone (crashed: ${detail.didCrash()})")
+                main.post { events.onGone() }
                 return true
             }
         }

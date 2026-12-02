@@ -282,6 +282,9 @@ jobs:
             adb shell input swipe 160 560 160 60 400
             sleep 2
             adb exec-out screencap -p > dist/android-skins-5.png
+            # What the system says of crashes and the web view there (the app's own log is below)
+            adb logcat -d -b crash > dist/android-crash.txt || true
+            adb logcat -d -s chromium:* cr_*:* AndroidRuntime:* ActivityManager:I libc:* DEBUG:* | tail -150 > dist/android-webview.txt || true
             adb shell am force-stop net.gamernova.controltogether
             adb shell am start -a android.intent.action.VIEW -d "$(cat build/invite.txt)" net.gamernova.controltogether
             sleep 20

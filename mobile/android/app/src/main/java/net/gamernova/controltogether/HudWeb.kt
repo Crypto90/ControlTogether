@@ -24,7 +24,13 @@ import org.json.JSONObject
  * except while it is arranged or its options are open.
  */
 @SuppressLint("SetJavaScriptEnabled", "ViewConstructor")
-class HudWeb(context: Context, private val onWant: (Boolean) -> Unit, private val onTouch: (Boolean) -> Unit) : DisplayFeed {
+class HudWeb(
+    context: Context,
+    private val onWant: (Boolean) -> Unit,
+    private val onTouch: (Boolean) -> Unit,
+    /** Its page is gone (its renderer crashed): the session goes on without overlays. */
+    private val onGone: () -> Unit = {},
+) : DisplayFeed {
     private val main = Handler(Looper.getMainLooper())
     private val loader = WebViewAssetLoader.Builder()
         .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
@@ -48,6 +54,12 @@ class HudWeb(context: Context, private val onWant: (Boolean) -> Unit, private va
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                 loader.shouldInterceptRequest(request.url)
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
+            // Its drawing process gave up (memory, a crash): only this page goes, never the app
+            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                android.util.Log.w("ControlTogether", "overlays: the web view's renderer is gone (crashed: ${detail.didCrash()})")
+                main.post { onGone() }
+                return true
+            }
         }
         webChromeClient = object : android.webkit.WebChromeClient() {
             override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean {

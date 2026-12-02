@@ -52,6 +52,12 @@ class LooksWeb(private val context: Context, private val keep: Keep, private val
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                 loader.shouldInterceptRequest(request.url)
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
+            // Its drawing process gave up (memory, a crash): only this page goes, never the app
+            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                android.util.Log.w("ControlTogether", "skins page: the web view's renderer is gone (crashed: ${detail.didCrash()})")
+                main.post { onClose() }
+                return true
+            }
         }
         webChromeClient = object : android.webkit.WebChromeClient() {
             override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean {

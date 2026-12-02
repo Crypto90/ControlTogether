@@ -89,7 +89,7 @@ class MainActivity : ComponentActivity() {
 
     private fun startHud(s: GuestSession) {
         stopHud()
-        val h = HudWeb(this, onWant = { session?.wantInputs(it) }, onTouch = {})
+        val h = HudWeb(this, onWant = { session?.wantInputs(it) }, onTouch = {}, onGone = { stopHud() })
         hud = h
         findViewById<android.widget.FrameLayout>(android.R.id.content).addView(h.view,
             android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
@@ -169,6 +169,12 @@ class MainActivity : ComponentActivity() {
                 android.widget.Toast.makeText(this@MainActivity, line, android.widget.Toast.LENGTH_LONG).show()
             }
             override fun onClose() { friendsOpen = false }
+            override fun onGone() {
+                friendsOpen = false
+                friends?.detached()
+                friends = null
+                window.decorView.postDelayed({ startFriends() }, 1000)
+            }
             override fun onReady() {
                 friends?.setProfile(name, avatar)
                 friends?.setPlaying(if (session != null) "" else null)
