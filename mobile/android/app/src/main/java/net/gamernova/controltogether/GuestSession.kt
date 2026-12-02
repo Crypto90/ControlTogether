@@ -8,6 +8,7 @@ import android.os.Build
 import android.view.Surface
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -131,12 +132,24 @@ data class Music(
     val kind: Int, val playing: Boolean, val track: Int, val positionMs: Long, val durationMs: Long,
     val title: String, val artist: String, val cover: String, val guestsControl: Boolean, val dj: Int, val jam: String,
     val list: List<Song>, val listTotal: Int,
+    /** The host lets guests play music of their own to the room. */
+    val guestsPlay: Boolean = false,
 )
+
+/** A message of ours on its way (its preview being made, or not back from the host yet): shown dimmed. */
+data class PendingLine(val key: Int, val text: String, val reply: Int, val up: Int = 0)
 
 /** Who read how far, the reactions (message -> emoji -> slots), and what was deleted. */
 data class Marks(val read: Map<Int, Int> = emptyMap(), val reactions: Map<Int, Map<String, List<Int>>> = emptyMap(), val deleted: Set<Int> = emptySet())
 
-data class Stats(val rttMs: Int, val fps: Double, val kbps: Double, val lost: Long, val recovered: Long = 0)
+data class Stats(
+    val rttMs: Int, val fps: Double, val kbps: Double, val lost: Long, val recovered: Long = 0,
+    /** Loss before repairs (%), frames shown here a second, frames dropped here, a frame's time in the decoder: -1 unknown. */
+    val loss: Double = -1.0, val shownFps: Double = -1.0, val dropped: Long = -1, val decodeMs: Double = -1.0,
+) {
+    /** The compact line's values (RoomNative.statsLine). */
+    fun values(): DoubleArray = doubleArrayOf(shownFps, fps, rttMs.toDouble(), kbps / 1000, loss, lost.toDouble(), dropped.toDouble(), decodeMs, -1.0)
+}
 
 sealed class Phase {
     data object Connecting : Phase()
@@ -187,6 +200,8 @@ class GuestSession(
     private val stun: String = "",
     /** Our controller's look, supporter key and proof. */
     private val look: OwnLook = OwnLook(),
+    /** Our own music to the room, where the host lets guests (made for this session, freed with it). */
+    val ownMusic: OwnMusic? = null,
 ) : SessionListener {
     /** The display on the game picture, while there is one. */
     @Volatile var display: DisplayFeed? = null
@@ -213,6 +228,16 @@ class GuestSession(
     @Volatile var gameVolume = 1f
     @Volatile var voiceVolume = 1f
     @Volatile var musicVolume = 0.8f
+        set(v) {
+            field = v
+            ownMusic?.volume = v
+        }
+    /** "Preview links I post": our app opens a link we write once to make its preview. */
+    @Volatile var linkPreviews = true
+    private val _pending = MutableStateFlow<List<PendingLine>>(emptyList())
+    /** Our messages on their way. */
+    val pending: StateFlow<List<PendingLine>> = _pending
+    private var pendingKey = 0
     private val _phase = MutableStateFlow<Phase>(Phase.Connecting)
     val phase: StateFlow<Phase> = _phase
     private val _room = MutableStateFlow<RoomState?>(null)
@@ -286,6 +311,7 @@ class GuestSession(
                 leave = closed
             }
             if (leave) { // left while joining: only this thread may free it now
+                ownMusic?.detach()
                 Native.free(h)
                 releaseAudio()
                 return@thread
@@ -301,16 +327,27 @@ class GuestSession(
                 started = true
                 Native.setSurface(h, surface)
                 if (pictureChoice != 0) Native.setPicture(h, pictureChoice)
+                ownMusic?.attachGuest(h)
             }
             _phase.value = Phase.Playing
             // The numbers for the statistics, once a second
+            var shownBefore = -1L
+            var droppedBefore = -1L
             while (true) {
                 Thread.sleep(1000)
                 synchronized(lock) {
                     if (closed || handle == 0L)
                         return@thread
                     val o = JSONObject(String(Native.stats(handle), Charsets.UTF_8))
-                    _stats.value = Stats(o.optInt("rtt"), o.optDouble("fps"), o.optDouble("kbps"), o.optLong("lost"), o.optLong("recovered"))
+                    // What this device's decoder did: shown a second, dropped (since the last), its time
+                    val v = RoomNative.videoNumbers(handle)
+                    val shown = if (shownBefore >= 0) (v[0] - shownBefore).toDouble() else -1.0
+                    val dropped = if (droppedBefore >= 0) v[1] - droppedBefore else -1L
+                    shownBefore = v[0]
+                    droppedBefore = v[1]
+                    _stats.value = Stats(o.optInt("rtt"), o.optDouble("fps"), o.optDouble("kbps"), o.optLong("lost"), o.optLong("recovered"),
+                        loss = o.optDouble("loss", -1.0), shownFps = shown, dropped = dropped,
+                        decodeMs = if (v[2] >= 0) v[2] / 1000.0 else -1.0)
                 }
             }
         }
@@ -344,9 +381,34 @@ class GuestSession(
             Native.setBattery(handle, percent)
     }
 
-    fun send(text: String) = synchronized(lock) {
-        if (started && !closed && text.isNotBlank())
-            Native.chat(handle, text.trim().toByteArray(Charsets.UTF_8))
+    fun send(text: String) = say(text, 0)
+
+    /**
+     * Writes in the chat, as the desktop's: :shortcodes: become emoji, and with "Preview links I
+     * post" a link's preview goes along (made here first, at most five seconds). Shown dimmed until
+     * it comes back from the host.
+     */
+    fun say(text: String, reply: Int) {
+        val t = text.trim()
+        if (t.isEmpty()) return
+        val shown = RoomNative.text(RoomNative.chatEmoji(RoomNative.utf8(t)))
+        val line = synchronized(lock) {
+            if (!started || closed) return
+            PendingLine(++pendingKey, shown, reply)
+        }
+        _pending.update { it + line }
+        val previews = linkPreviews
+        thread(name = "ct-chat-send") {
+            val made = if (previews) runCatching { LinkPreview.make(shown) }.getOrNull() else null
+            val up = synchronized(lock) {
+                if (!started || closed) 0
+                else RoomNative.sessionChatEmbed(handle, RoomNative.utf8(t), reply, RoomNative.utf8(made?.url ?: ""), RoomNative.utf8(made?.site ?: ""),
+                    RoomNative.utf8(made?.title ?: ""), RoomNative.utf8(made?.description ?: ""), made?.jpeg)
+            }
+            // Not sent, or already back: no longer on its way
+            val back = up != 0 && _chat.value.any { it.own && it.up == up }
+            _pending.update { list -> if (up == 0 || back) list.filterNot { it.key == line.key } else list.map { if (it.key == line.key) it.copy(up = up) else it } }
+        }
     }
 
     fun read(seq: Int) = synchronized(lock) {
@@ -380,6 +442,7 @@ class GuestSession(
         }
         mic.stop()
         thread(name = "ct-leave") {
+            ownMusic?.detach() // before the session it belongs to
             if (h != 0L)
                 Native.free(h)
             releaseAudio()
@@ -416,6 +479,9 @@ class GuestSession(
         )
         val list = _chat.value.filterNot { it.seq == line.seq && line.seq != 0 }
         _chat.value = (list + line).sortedBy { it.seq }.takeLast(200)
+        // Ours is back: no longer on its way
+        if (line.own && line.up != 0)
+            _pending.update { list -> list.filterNot { it.up == line.up } }
     }
 
     override fun onAudio(stream: Int, pcm: ShortArray, count: Int, channels: Int, rate: Int) {
@@ -453,7 +519,7 @@ class GuestSession(
             kind = o.optInt("kind"), playing = o.optBoolean("playing"), track = o.optInt("track"),
             positionMs = o.optLong("positionMs"), durationMs = o.optLong("durationMs"), title = o.optString("title"),
             artist = o.optString("artist"), cover = o.optString("cover"), guestsControl = o.optBoolean("guestsControl"),
-            dj = o.optInt("dj"), jam = o.optString("jam"),
+            dj = o.optInt("dj"), jam = o.optString("jam"), guestsPlay = o.optBoolean("guestsPlay"),
             list = (0 until (a?.length() ?: 0)).map { i -> a!!.getJSONObject(i).let { Song(it.optString("title"), it.optString("artist"), it.optLong("durationMs")) } },
             listTotal = o.optInt("listTotal"),
         )
@@ -513,9 +579,7 @@ class GuestSession(
     fun switchMode(mode: Int) = synchronized(lock) { if (started && !closed) Native.switchMode(handle, mode) }
     fun deleteMessage(seq: Int) = synchronized(lock) { if (started && !closed) Native.chatDelete(handle, seq) }
 
-    fun reply(text: String, seq: Int) = synchronized(lock) {
-        if (started && !closed && text.isNotBlank()) Native.chatReply(handle, text.trim().toByteArray(Charsets.UTF_8), seq)
-    }
+    fun reply(text: String, seq: Int) = say(text, seq)
 
     fun react(seq: Int, emoji: String, on: Boolean) = synchronized(lock) {
         if (started && !closed) Native.react(handle, seq, emoji.toByteArray(Charsets.UTF_8), on)

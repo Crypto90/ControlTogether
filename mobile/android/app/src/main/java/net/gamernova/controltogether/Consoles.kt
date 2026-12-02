@@ -308,13 +308,19 @@ class ConsoleSession private constructor(
                     return@thread
                 }
             }
+            var shownBefore = -1L
             while (true) {
                 Thread.sleep(1000)
                 synchronized(lock) {
                     if (closed || handle == 0L)
                         return@thread
                     val o = JSONObject(String(Native.stats(handle), Charsets.UTF_8))
-                    _stats.value = Stats(o.optInt("rtt"), o.optDouble("fps"), o.optDouble("kbps"), o.optLong("lost"), o.optLong("recovered"))
+                    // What this device's decoder did: shown a second, its time
+                    val v = RoomNative.videoNumbers(handle)
+                    val shown = if (shownBefore >= 0) (v[0] - shownBefore).toDouble() else -1.0
+                    shownBefore = v[0]
+                    _stats.value = Stats(o.optInt("rtt"), o.optDouble("fps"), o.optDouble("kbps"), o.optLong("lost"), o.optLong("recovered"),
+                        shownFps = shown, decodeMs = if (v[2] >= 0) v[2] / 1000.0 else -1.0)
                 }
             }
         }

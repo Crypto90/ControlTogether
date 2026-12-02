@@ -143,6 +143,20 @@ fun SettingsScreen(
         }
 
         item {
+            Group("Chat") {
+                var previews by remember { mutableStateOf(keep.linkPreviews) }
+                Option("Preview links I post", "In sessions. Your app opens the link once to make the preview; the others never open it.") {
+                    Switch(
+                        checked = previews, onCheckedChange = { previews = it; keep.linkPreviews = it; onVolumes() },
+                        colors = SwitchDefaults.colors(checkedTrackColor = Ct.brandFrom, checkedThumbColor = Color.White, uncheckedTrackColor = Ct.raised),
+                    )
+                }
+            }
+        }
+
+        item { StatsGroup(keep) }
+
+        item {
             Group("Controllers") {
                 Option("Test", if (padName.isBlank()) "Press a button or move a stick on your controller." else padName) {}
                 PadTest(pad, padKind)
@@ -289,6 +303,54 @@ fun SettingsScreen(
             }
         }
         item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+/**
+ * The stream statistics, as the desktop's (Settings › Sound & Wi-Fi): off, a compact line of what
+ * is chosen here, or every number; the stats button in the session's menu steps through them too.
+ */
+@Composable
+private fun StatsGroup(keep: Keep) {
+    Group("Stream statistics") {
+        var level by remember { mutableIntStateOf(keep.statsLevel) }
+        var items by remember { mutableIntStateOf(keep.statsItems) }
+        Option(
+            "Stream statistics while playing",
+            when (level) {
+                1 -> "One small line of what you choose below."
+                2 -> "Every number on a card."
+                else -> "The stats button in the stream menu steps through these too."
+            },
+        ) {
+            ButtonRow(spacing = 6.dp) {
+                listOf(0 to "Off", 1 to "Compact", 2 to "Detailed").forEach { (l, label) ->
+                    CtButton(label, primary = level == l, onClick = { level = l; keep.statsLevel = l }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
+                }
+            }
+        }
+        if (level == 1) {
+            // What this app measures: no game computer's encoder here
+            val choices = remember {
+                runCatching {
+                    val a = org.json.JSONArray(net.gamernova.controltogether.RoomNative.text(net.gamernova.controltogether.RoomNative.statsItems(net.gamernova.controltogether.RoomNative.STATS_ENCODER)))
+                    (0 until a.length()).map { a.getJSONObject(it) }.map { Triple(it.optInt("bit"), it.optString("title"), it.optString("text")) }
+                }.getOrDefault(emptyList())
+            }
+            choices.forEach { (bit, title, text) ->
+                Row(Modifier.fillMaxWidth().padding(start = 12.dp, top = 6.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(title, style = MaterialTheme.typography.titleSmall)
+                        Text(text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp))
+                    }
+                    Switch(
+                        checked = items and bit != 0,
+                        onCheckedChange = { on -> items = if (on) items or bit else items and bit.inv(); keep.statsItems = items },
+                        colors = SwitchDefaults.colors(checkedTrackColor = Ct.brandFrom, checkedThumbColor = Color.White, uncheckedTrackColor = Ct.raised),
+                    )
+                }
+            }
+        }
     }
 }
 

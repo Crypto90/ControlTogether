@@ -95,6 +95,28 @@ class Keep(private val context: Context) {
         get() = prefs.getString("room_lang", "") ?: ""
         set(v) = prefs.edit().putString("room_lang", v).apply()
 
+    // ---- The room: statistics, the chat, one's own music (as the desktop's settings)
+
+    /** The stream statistics while playing: 0 off, 1 compact (one line of the chosen items), 2 detailed. */
+    var statsLevel: Int
+        get() = prefs.getInt("stats_level", 0)
+        set(v) = prefs.edit().putInt("stats_level", v.coerceIn(0, 2)).apply()
+    /** What the compact line shows (RoomNative.STATS_* bits). */
+    var statsItems: Int
+        get() = prefs.getInt("stats_items", RoomNative.STATS_DEFAULT)
+        set(v) = prefs.edit().putInt("stats_items", v).apply()
+    /** "Preview links I post". */
+    var linkPreviews: Boolean
+        get() = prefs.getBoolean("link_previews", true)
+        set(v) = prefs.edit().putBoolean("link_previews", v).apply()
+    /** Hosting: "Guests control the music" and "Guests play music to the room" (both off at first). */
+    var musicGuestsControl: Boolean
+        get() = prefs.getBoolean("music_guests_control", false)
+        set(v) = prefs.edit().putBoolean("music_guests_control", v).apply()
+    var musicGuestsPlay: Boolean
+        get() = prefs.getBoolean("music_guests_play", false)
+        set(v) = prefs.edit().putBoolean("music_guests_play", v).apply()
+
     /** How strongly the controller rumbles: 0 off … 3 normal … 5 very strong (the desktop's levels). */
     var rumbleLevel: Int
         get() = prefs.getInt("rumble_level", 3)
