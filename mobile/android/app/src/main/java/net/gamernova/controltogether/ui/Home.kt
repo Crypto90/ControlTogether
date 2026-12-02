@@ -122,13 +122,14 @@ fun HomeScreen(
                     Image(painterResource(R.drawable.logo), contentDescription = null, modifier = Modifier.size(if (tv) 72.dp else 56.dp))
                     Spacer(Modifier.size(14.dp))
                     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f)) {
+                      val room = maxWidth
                       Column {
                         // One line always: smaller on a narrow phone
                         Text(
                             "ControlTogether",
                             style = MaterialTheme.typography.displaySmall.copy(
                                 brush = Ct.nameGradient,
-                                fontSize = if (maxWidth < 300.dp) 24.sp else if (maxWidth < 380.dp) 28.sp else 34.sp,
+                                fontSize = if (room < 300.dp) 24.sp else if (room < 380.dp) 28.sp else 34.sp,
                             ),
                             maxLines = 1,
                             softWrap = false,
