@@ -47,6 +47,8 @@ struct PlayView: View {
 
             if session.phase == .playing, let room = session.room {
                 TurnBanner(room: room).frame(maxHeight: .infinity, alignment: .top).padding(.top, 14)
+                WebcamTiles(session: session).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .padding(.top, 12).padding(.trailing, 12)
             }
 
             if stats > 0, let s = session.stats {
@@ -167,6 +169,7 @@ struct PlayView: View {
                     PlayerRow(player: p, you: p.slot == session.room?.you, session: session)
                 }
                 if let room = session.room { RoomActions(room: room, session: session) }
+                MusicCard(session: session)
                 HStack(spacing: 8) {
                     Button("Chat") { chatOpen = true; menu = false }.buttonStyle(CtButtonStyle())
                     Button("Friends") { menu = false; model.openFriends() }.buttonStyle(CtButtonStyle(primary: false))
@@ -179,6 +182,9 @@ struct PlayView: View {
                         .buttonStyle(CtButtonStyle(primary: !session.talking))
                     if session.talking {
                         Button(session.muted ? "Unmute" : "Mute") { session.mute(!session.muted) }.buttonStyle(CtButtonStyle(primary: false))
+                    }
+                    if Webcam.available {
+                        Button(session.camera ? "Camera off" : "Camera") { model.camera(!session.camera) }.buttonStyle(CtButtonStyle(primary: false))
                     }
                 }.padding(.top, 10)
                 HStack(spacing: 8) {

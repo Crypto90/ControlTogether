@@ -117,6 +117,28 @@ struct ChatLine: Identifiable, Equatable {
     var embed: Embed? = nil
 }
 
+/// A song of the host's list.
+struct Song: Equatable {
+    let title: String
+    let artist: String
+    let durationMs: Int
+}
+
+/// The room's music: what plays (0 none, 1 a program, 2 files), its cover by hash, the host's list.
+struct Music: Equatable {
+    let kind: Int
+    let playing: Bool
+    let track: Int
+    let positionMs: Int
+    let durationMs: Int
+    let title: String
+    let artist: String
+    let cover: String
+    let guestsControl: Bool
+    let dj: Int
+    let list: [Song]
+}
+
 /// Who read how far, the reactions (message -> emoji -> slots), and what was deleted.
 struct Marks: Equatable {
     var read: [Int: Int] = [:]
@@ -161,6 +183,11 @@ final class Session: ObservableObject {
     @Published private(set) var chat: [ChatLine] = []
     @Published private(set) var stats: Stats?
     @Published private(set) var blobs: [String: Data] = [:]
+    /// The players' webcams: the newest picture of each (JPEG), by slot; ours too.
+    @Published private(set) var cams: [Int: Data] = [:]
+    @Published private(set) var ownCam: Data?
+    @Published private(set) var camera = false
+    @Published private(set) var music: Music?
     @Published private(set) var marks = Marks()
     /// Who is talking now (their voice was heard in the last half second), by slot.
     @Published private(set) var speaking: Set<Int> = []
@@ -268,6 +295,23 @@ final class Session: ObservableObject {
                 let key = String(cString: hash)
                 let bytes = Data(bytes: data, count: size)
                 Session.of(user).publish { $0.blobs[key] = bytes }
+            }
+            cb.cam = { user, slot, jpeg, size in
+                guard let jpeg else { return }
+                let data = Data(bytes: jpeg, count: size)
+                Session.of(user).publish { $0.cams[Int(slot)] = data }
+            }
+            cb.music = { user, json in
+                guard let json, let data = String(cString: json).data(using: .utf8),
+                      let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+                let list = (o["list"] as? [[String: Any]] ?? []).map {
+                    Song(title: $0["title"] as? String ?? "", artist: $0["artist"] as? String ?? "", durationMs: $0["durationMs"] as? Int ?? 0)
+                }
+                let m = Music(kind: o["kind"] as? Int ?? 0, playing: o["playing"] as? Bool ?? false, track: o["track"] as? Int ?? 0,
+                              positionMs: o["positionMs"] as? Int ?? 0, durationMs: o["durationMs"] as? Int ?? 0,
+                              title: o["title"] as? String ?? "", artist: o["artist"] as? String ?? "", cover: o["cover"] as? String ?? "",
+                              guestsControl: o["guestsControl"] as? Bool ?? false, dj: o["dj"] as? Int ?? 0, list: list)
+                Session.of(user).publish { $0.music = m }
             }
             cb.marks = { user, json in
                 guard let json, let m = Session.parseMarks(String(cString: json)) else { return }
@@ -383,6 +427,20 @@ final class Session: ObservableObject {
 
     func read(_ seq: Int) { withHandle { ct_session_chat_read($0, UInt32(seq)) } }
     func setPicture(_ choice: Int) { withHandle { ct_session_set_picture($0, Int32(choice)) } }
+    func music(_ action: Int, track: Int = 0, position: Int = 0) {
+        withHandle { ct_session_music($0, Int32(action), UInt32(max(0, track)), UInt32(max(0, position))) }
+    }
+
+    /// Our webcam on or off, as the others see it; while on, sendCam() its pictures.
+    func setCamera(_ on: Bool) {
+        camera = on
+        withHandle { ct_session_set_camera($0, on ? 1 : 0) }
+    }
+
+    func sendCam(_ jpeg: Data) {
+        withHandle { h in jpeg.withUnsafeBytes { ct_session_cam(h, $0.bindMemory(to: UInt8.self).baseAddress, jpeg.count) } }
+        publish { $0.ownCam = jpeg }
+    }
     func passControl(_ slot: Int) { withHandle { ct_session_pass_control($0, Int32(slot)) } }
     func endTurn() { withHandle { ct_session_end_turn($0) } }
     func switchMode(_ mode: Int) { withHandle { ct_session_switch_mode($0, Int32(mode)) } }

@@ -92,6 +92,21 @@ final class AppModel: ObservableObject {
         }
     }
 
+    private var webcam: Webcam?
+
+    /// Our webcam for the others (iOS asks for the camera the first time).
+    func camera(_ on: Bool) {
+        guard let s = session else { return }
+        s.setCamera(on)
+        if on {
+            if webcam == nil { webcam = Webcam() }
+            webcam?.onFrame = { [weak s] jpeg in s?.sendCam(jpeg) }
+            webcam?.start()
+        } else {
+            webcam?.stop()
+        }
+    }
+
     func openFriends() {
         friendsOpen = true
         friends.show()
@@ -126,6 +141,7 @@ final class AppModel: ObservableObject {
     }
 
     func leave() {
+        webcam?.stop()
         session?.close()
         session = nil
         friends.setPlaying(nil)

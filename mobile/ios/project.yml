@@ -62,6 +62,7 @@ targets:
         GCSupportedGameControllers:
           - ProfileName: ExtendedGamepad
         NSLocalNetworkUsageDescription: ControlTogether connects you with friends in the same network who share their game.
+        NSCameraUsageDescription: ControlTogether shows your webcam to the players of a session, once you switch it on.
         NSMicrophoneUsageDescription: ControlTogether uses your microphone for the voice chat with the players of a session, once you switch it on.
         CFBundleURLTypes:
           - CFBundleURLName: net.gamernova.controltogether.invite
