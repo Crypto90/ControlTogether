@@ -153,6 +153,12 @@ typedef struct ct_callbacks
 	 * next frame the app's encoder makes should be one.
 	 */
 	void (*keyframe)(void *user);
+	/*
+	 * Sharing this device: a friend the host lets touch it (ct_host_set_desktop) points at the shared
+	 * picture: x, y 0..65535 from its top left, buttons (1 left, 2 right) held now, the wheel moved by
+	 * wheel_y (1/120 notches, up positive) since the last; `gone`: they let go of everything.
+	 */
+	void (*pointer)(void *user, int slot, int buttons, int x, int y, int wheel_y, int gone);
 } ct_callbacks;
 
 /* For http_post: the meeting point's answer. */
@@ -454,7 +460,7 @@ void ct_gc_free(ct_gc *gc);
  *    "publicAddress","invite","web" (the link for web browsers, "" without),"code" ("1234 5678 9012"
  *    while the list keeps it, else ""),"codeProblem","listed","listProblem","relay" (0 off,
  *    1 connecting, 2 connected, 3 failed),"relayError","relayFallback","source" ("console", "gc",
- *    "device" or "")};
+ *    "device" or ""),"previewMs" (how often the list of public rooms takes a picture, 0 never)};
  *  - chat ({"seq","slot","name","text","own"}), blob (players' pictures by their "avatar" hash),
  *    audio (CT_STREAM_VOICE + slot: friends' voices), keyframe (ct_host_share_device).
  */
@@ -485,9 +491,19 @@ int ct_relay_offered(void);
 /*
  * What friends see of the room, any time: invites and the list of public rooms. JSON:
  * {"public":bool (on the list, which needs the meeting point),"title","game","lang" (a language
- * code, "" for none),"console" ("ps5", "ps4", "pc" or ""),"titleId" ("PPSA01234" or ""),"gc":bool}.
+ * code, "" for none),"console" ("ps5", "ps4", "pc" or ""),"titleId" ("PPSA01234" or ""),"gc":bool,
+ * "cover" (the game's picture on Sony's image server, https://image.api.playstation.com/…, or "")}.
  */
 void ct_host_set_room(ct_host *host, const char *json);
+/*
+ * A public room's pictures for the list, which shows them with the room: while the state's
+ * "previewMs" is not 0 (the list takes pictures that often), a small JPEG of the game now and then
+ * (at most 640x360, 48 KB), sent when the list wants one; and the players' pictures, each a 64x64
+ * JPEG (at most 8 KB, size 0 for a player without one) in the order of the state's players (the
+ * host first), sent when they change.
+ */
+void ct_host_room_picture(ct_host *host, const uint8_t *jpeg, size_t size);
+void ct_host_room_faces(ct_host *host, const uint8_t *const *jpegs, const size_t *sizes, size_t count);
 /* The host's supporter key: the heart for everybody, and in the list of public rooms. "" for none. */
 void ct_host_set_supporter(ct_host *host, const char *key);
 /* Starts sharing: into `invite` the link for friends (with `address`, this device's own, where one is
@@ -513,6 +529,8 @@ void ct_host_device_audio(ct_host *host, const int16_t *pcm, size_t frames, int 
  * maybe muted); while open and not muted, what it hears goes to everybody.
  */
 void ct_host_set_mic(ct_host *host, int open, int muted);
+/* Lets a friend touch this device's screen (their pointer through ct_callbacks pointer), or not; "desktop" in the state's players. */
+void ct_host_set_desktop(ct_host *host, int slot, int allowed);
 void ct_host_mic(ct_host *host, const int16_t *pcm, size_t frames, int rate);
 /* 0 Together, 1 One at a time, 2 Only me, 3 Each their own controller. */
 void ct_host_set_mode(ct_host *host, int mode);

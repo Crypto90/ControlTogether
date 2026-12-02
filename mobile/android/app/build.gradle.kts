@@ -104,6 +104,8 @@ android {
         jniLibs.useLegacyPackaging = false
     }
     sourceSets["main"].assets.srcDir(webAssets)
+    // The intro film (mobile/intro/raw), shared with the iOS app
+    sourceSets["main"].res.srcDir(rootProject.file("../intro"))
 }
 
 dependencies {

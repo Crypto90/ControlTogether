@@ -82,6 +82,21 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice|mediaProjection" />
 
+        <!-- Friends' taps while this device is shared (RemoteTouch.kt): the user turns it on in
+             Android's accessibility settings, and lets each friend in the sharing panel -->
+        <service
+            android:name=".RemoteTouch"
+            android:exported="false"
+            android:label="@string/remote_touch_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/remote_touch" />
+        </service>
+
         <!-- Android's answers to an update's install (Updater.kt): only the app's own PendingIntent reaches it -->
         <receiver
             android:name=".UpdateReceiver"

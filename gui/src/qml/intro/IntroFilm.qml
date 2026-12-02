@@ -29,6 +29,12 @@ Item {
     property bool tall: false
     /** A video about the app, not the app: the end has nothing to press, so it does not offer to play again. */
     property bool promo: false
+    /**
+     * The film for the apps on phones, tablets and TVs (mobile/, rendered by scripts/intro): what
+     * one shares there is one's PlayStation, one's game computer or the device itself, not this
+     * computer or an Xbox. The app here never sets it.
+     */
+    property bool mobile: false
     readonly property real midX: width / 2
     /** Where the last chapter has arrived and the film rests. */
     readonly property real duration: chapters[chapters.length - 1].start + 2.6
@@ -1437,7 +1443,7 @@ Item {
         world: F.track(film.t, [[film.tSource2 - 0.3, 0], [film.tSource2 + 0.3, 1], [film.tSource3 - 0.3, 1], [film.tSource3 + 0.3, 2],
                                 [film.tInvite - 0.2, 2], [film.tInvite + 0.6, 3], [film.tModes + 0.15, 3], [film.tModes + 0.2, 0]])
         tag: film.t < film.tShare + 0.7 || film.t > film.tInvite ? ""
-             : film.t < film.tSource2 ? "PS5" : film.t < film.tSource3 ? "PC" : "Xbox"
+             : film.t < film.tSource2 ? "PS5" : film.t < film.tSource3 ? "PC" : film.mobile ? qsTr("This device") : "Xbox"
     }
 
     // The screen the film follows: where it is and how wide, chapter by chapter
@@ -1604,8 +1610,8 @@ Item {
             x: film.tall ? 180 : 190
             y: film.tall ? 776 : 373
             iconName: "monitor"
-            title: qsTr("This computer")
-            line: qsTr("A game on Windows, Linux or macOS")
+            title: film.mobile ? qsTr("Your game computer") : qsTr("This computer")
+            line: film.mobile ? qsTr("Its games and its desktop, at home") : qsTr("A game on Windows, Linux or macOS")
             tint: film.cyan
             at: film.tShare + 0.45
             onFrom: film.tSource2 - 0.15
@@ -1616,9 +1622,9 @@ Item {
         Source {
             x: film.tall ? 180 : 190
             y: film.tall ? 922 : 531
-            iconName: "gamepad"
-            title: qsTr("Your Xbox")
-            line: qsTr("Through the Xbox app on this computer")
+            iconName: film.mobile ? "broadcast" : "gamepad"
+            title: film.mobile ? qsTr("This device") : qsTr("Your Xbox")
+            line: film.mobile ? qsTr("Its screen and sound, for friends to watch") : qsTr("Through the Xbox app on this computer")
             tint: Qt.rgba(0.56, 0.89, 0.42, 1)
             at: film.tShare + 0.6
             onFrom: film.tSource3 - 0.15
@@ -1629,7 +1635,7 @@ Item {
         Caption {
             head: qsTr("Share")
             accent: qsTr("what you play.")
-            line: qsTr("From your PS5 or PS4, from this computer, or from an Xbox.")
+            line: film.mobile ? qsTr("From your PS5 or PS4, your game computer, or this device.") : qsTr("From your PS5 or PS4, from this computer, or from an Xbox.")
             from: film.tShare + 0.7
             to: film.tInvite - 0.05
         }
@@ -1992,7 +1998,7 @@ Item {
             y: film.tall ? 780 : 236
             kind: 2
             title: qsTr("Each their own")
-            line: qsTr("Player 1, 2, 3 and 4, for a game on this computer.")
+            line: film.mobile ? qsTr("Player 1, 2, 3 and 4, for a game on a computer.") : qsTr("Player 1, 2, 3 and 4, for a game on this computer.")
             at: film.tModes + 0.65
             onFrom: film.tModes + 4.65
             onTo: film.tCouch - 0.25
@@ -2505,7 +2511,7 @@ Item {
                 width: 410
                 wrapMode: Text.WordWrap
                 lineHeight: 1.15
-                text: qsTr("Share your console or a game on this computer, and invite your friends.")
+                text: film.mobile ? qsTr("Share your console or this device, and invite your friends.") : qsTr("Share your console or a game on this computer, and invite your friends.")
                 color: Qt.rgba(1, 1, 1, 0.9)
                 font.pixelSize: 22
                 font.weight: Font.Medium

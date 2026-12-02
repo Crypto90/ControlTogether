@@ -2,7 +2,9 @@
 //
 // The picture: H.264 or H.265 as it arrives, handed to AVSampleBufferDisplayLayer, which decodes it
 // with the hardware and shows each frame at once. Annex B (start codes) becomes the length-prefixed
-// form the layer takes; the parameter sets become its format description.
+// form the layer takes; the parameter sets become its format description. In the background (a
+// shared console's sound goes on there) the layer gets nothing, as iOS lets no decoder work there;
+// back in front, it starts anew with a key frame.
 
 import AVFoundation
 import CTCore
@@ -19,10 +21,23 @@ final class VideoLayer {
     private var format: CMVideoFormatDescription?
     private var hevc = false
     private var needKey = true
+    private var away = false
+    private var observers: [NSObjectProtocol] = []
 
     init() {
         layer.videoGravity = .resizeAspect
         layer.backgroundColor = UIColor.black.cgColor
+        let center = NotificationCenter.default
+        observers.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil) { [weak self] _ in
+            self?.queue.async { self?.away = true }
+        })
+        observers.append(center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil) { [weak self] _ in
+            self?.restart()
+        })
+    }
+
+    deinit {
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
     }
 
     func configure(codec: Int32, data: Data) {
@@ -35,6 +50,7 @@ final class VideoLayer {
 
     func frame(_ data: Data, key: Bool) {
         queue.async { [self] in
+            if away { return } // the next key frame is asked for when the app is back
             if key {
                 makeFormat(from: data) // parameter sets in band, as some hosts send them
             }
@@ -55,6 +71,7 @@ final class VideoLayer {
     /// The layer starts anew (back from the background): a key frame first.
     func restart() {
         queue.async { [self] in
+            away = false
             layer.flush()
             needKey = true
             onNeedKeyframe?()

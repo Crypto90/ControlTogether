@@ -311,7 +311,16 @@ struct RoomText
 	std::string console;
 	std::string title_id;
 	bool gc = false;
+	std::string cover;
 };
+
+/** A picture of the game on Sony's image server, as the list shows one (CoPlayRooms::IsCover). */
+bool IsCover(const std::string &url)
+{
+	const std::string at = "https://image.api.playstation.com/";
+	return url.size() > at.size() && url.size() < 512 && url.compare(0, at.size(), at) == 0
+		&& url.find_first_of("\"'<> \\") == std::string::npos;
+}
 
 /** Gathers 16-bit samples of any rate into 48 kHz stereo Opus frames of 10 ms, as a console sends its sound. */
 class GamePacker
@@ -420,6 +429,8 @@ struct ct_host
 	std::thread room_thread;
 	bool room_stop = false;
 	bool room_changed = true;
+	/** Something new to send (a picture), without the room itself having changed. */
+	bool room_poke = false;
 	RoomText room;
 	std::string supporter_key;
 	std::string rooms_url;
@@ -440,6 +451,14 @@ struct ct_host
 	friends::CodeAlias code_alias;
 	std::string code_token = RandomHex(16);
 	std::string code_invite;
+	// The room's pictures for the list (ct_host_room_picture, ct_host_room_faces), and how often it takes them
+	std::vector<uint8_t> picture;
+	bool picture_new = false;
+	uint64_t next_picture = 0;
+	int picture_ms = 0;
+	std::vector<std::vector<uint8_t>> faces;
+	bool faces_sent = true;
+	bool faces_ever = false;
 	/** What the code was last sent to lead to: sent again at once when that changes. */
 	std::string code_for;
 	uint64_t next_code = 0;
@@ -483,6 +502,7 @@ struct ct_host
 			j += ",\"battery\":" + std::to_string(g.battery) + ",\"media\":" + std::to_string(g.media);
 			j += ",\"rtt\":" + std::to_string(g.rtt_ms) + ",\"web\":" + std::string(g.web ? "true" : "false");
 			j += ",\"supporter\":" + std::string(g.supporter ? "true" : "false");
+			j += ",\"desktop\":" + std::string(g.desktop ? "true" : "false");
 			j += ",\"avatar\":\"" + BlobHex(g.avatar) + "\"}";
 		}
 		j += "],\"pending\":[";
@@ -505,6 +525,7 @@ struct ct_host
 			j += ",\"code\":" + Js(code_kept ? code_shown : std::string()) + ",\"codeProblem\":" + Js(code_problem);
 			j += ",\"listed\":" + std::string(room_announced && list_problem.empty() ? "true" : "false");
 			j += ",\"listProblem\":" + Js(room.listed ? list_problem : std::string());
+			j += ",\"previewMs\":" + std::to_string(room.listed && room_announced ? picture_ms : 0);
 		}
 		j += ",\"relay\":" + std::to_string(static_cast<int>(r.relay)) + ",\"relayError\":" + Js(r.relay_error);
 		j += ",\"relayFallback\":" + std::string(r.relay_fallback ? "true" : "false") + "}";
@@ -612,13 +633,40 @@ struct ct_host
 			{"players", std::to_string(1 + guests.size())}, {"max", std::to_string(host->MaxGuests() + 1)},
 			{"policy", PolicyOf(host->GetJoinPolicy())}, {"control", ControlOf(host->GetMixMode())},
 			{"web", web.empty() ? "0" : "1"}, {"invite", code_inv}, {"proto", std::to_string(kProtocolVersion)},
-			{"title_id", TitleId(r.title_id) ? r.title_id : std::string()}, {"console", r.console}, {"cover", ""},
+			{"title_id", TitleId(r.title_id) ? r.title_id : std::string()}, {"console", r.console}, {"cover", IsCover(r.cover) ? r.cover : std::string()},
 			{"initials", initials}, {"twitch", ""}};
 		if(r.gc)
 			f.push_back({"gc", "1"});
 		if(!key.empty())
 			f.push_back({"supporter", key});
 		return Form(f);
+	}
+
+	/** The players' pictures to the list, on the room thread with `lock` held (let go while asking). */
+	void SendFaces(std::unique_lock<std::mutex> &lock)
+	{
+		std::string parts;
+		bool any = false;
+		for(size_t i = 0; i < faces.size(); i++)
+		{
+			const std::vector<uint8_t> &f = faces[i];
+			const bool ok = !f.empty() && f.size() <= 8 * 1024;
+			parts += (i ? "," : "") + (ok ? Base64UrlEncode(f.data(), f.size()) : std::string());
+			any = any || ok;
+		}
+		faces_sent = true;
+		// Nobody with a picture: nothing to send, the list shows initials
+		if(!any && !faces_ever)
+			return;
+		faces_ever = faces_ever || any;
+		const std::string form = Form({{"v", "1"}, {"action", "faces"}, {"id", room_id}, {"token", room_token}, {"faces", parts}});
+		lock.unlock();
+		std::string answer;
+		const bool got = Ask(form, answer);
+		lock.lock();
+		// Not taken (the room was not there yet, for one): again with the next announcement
+		if(!got || !JsonBool(answer, "ok"))
+			faces_sent = false;
 	}
 
 	void RoomLoop()
@@ -629,6 +677,7 @@ struct ct_host
 			const uint64_t now = SteadyMs();
 			const bool changed = room_changed;
 			room_changed = false;
+			room_poke = false;
 			RoomText r = room;
 			const std::string supporter = supporter_key;
 			// Nothing of the host's or the invites' while holding the room's lock: they call back
@@ -668,7 +717,22 @@ struct ct_host
 							problem = "The list of public rooms did not take the room.";
 					}
 					else
+					{
 						poll = JsonInt(answer, "poll", 15000);
+						// A list that says nothing about pictures does not know them
+						const int was = picture_ms;
+						picture_ms = JsonInt(answer, "preview", 0);
+						if(picture_ms > 0 && was <= 0)
+							next_picture = SteadyMs() + 1500; // the first one soon, so that the room does not wait without one
+						if(answer.find("\"preview\"") != std::string::npos && !faces_sent)
+							SendFaces(lock);
+						if(picture_ms != was)
+						{
+							lock.unlock();
+							SendState();
+							lock.lock();
+						}
+					}
 					next_announce = SteadyMs() + static_cast<uint64_t>(std::max(5000, std::min(60000, poll)));
 					if(problem != list_problem)
 					{
@@ -678,13 +742,29 @@ struct ct_host
 						lock.lock();
 					}
 				}
+				// A picture of the game, as often as the list takes one
+				if(room_announced && picture_ms > 0 && picture_new && SteadyMs() >= next_picture)
+				{
+					const std::string form = Form({{"v", "1"}, {"action", "preview"}, {"id", room_id}, {"token", room_token},
+						{"image", Base64UrlEncode(picture.data(), picture.size())}});
+					picture_new = false;
+					next_picture = SteadyMs() + static_cast<uint64_t>(std::max(15000, std::min(600000, picture_ms)));
+					lock.unlock();
+					std::string answer;
+					Ask(form, answer); // one that did not arrive is simply missing until the next
+					lock.lock();
+				}
+				if(room_announced && !faces_sent)
+					SendFaces(lock);
 			}
 			else if(room_announced)
 			{
-				// Off the list: not public any more, or closed to newcomers
+				// Off the list: not public any more, or closed to newcomers; the list forgets its pictures with it
 				room_announced = false;
 				announced_form.clear();
 				list_problem.clear();
+				picture_ms = 0;
+				faces_sent = false;
 				lock.unlock();
 				std::string answer;
 				Ask(Form({{"v", "1"}, {"action", "remove"}, {"id", room_id}, {"token", room_token}}), answer);
@@ -771,15 +851,17 @@ struct ct_host
 				}
 			}
 
-			if(room_stop || room_changed)
+			if(room_stop || room_changed || room_poke)
 				continue;
 			uint64_t until = SteadyMs() + 60000;
 			if(room_announced || (r.listed && can_list))
 				until = std::min(until, std::max(next_announce, SteadyMs() + 400));
+			if(room_announced && picture_ms > 0 && picture_new)
+				until = std::min(until, std::max(next_picture, SteadyMs() + 400));
 			if(can_list && !code_refused)
 				until = std::min(until, std::max(next_code, SteadyMs() + 400));
 			const uint64_t wait = until > SteadyMs() ? until - SteadyMs() : 0;
-			room_wake.wait_for(lock, std::chrono::milliseconds(wait), [this] { return room_stop || room_changed; });
+			room_wake.wait_for(lock, std::chrono::milliseconds(wait), [this] { return room_stop || room_changed || room_poke; });
 		}
 		// The end: off the list, and the code leads nowhere any more
 		const bool was_listed = room_announced;
@@ -1003,6 +1085,7 @@ void ct_host_set_room(ct_host *h, const char *json)
 		r.console.clear();
 	r.title_id = JsonText(j, "titleId");
 	r.gc = JsonBool(j, "gc");
+	r.cover = JsonText(j, "cover");
 	if(r.title.size() > 80)
 		r.title.resize(80);
 	if(r.game.size() > 80)
@@ -1029,6 +1112,42 @@ void ct_host_set_supporter(ct_host *h, const char *key)
 		h->host->SetOwnSupporterKey(k);
 	else
 		h->config.own_supporter_key = k;
+	h->room_wake.notify_all();
+}
+
+void ct_host_room_picture(ct_host *h, const uint8_t *jpeg, size_t size)
+{
+	if(!h || !jpeg || !size || size > 48 * 1024)
+		return;
+	{
+		std::lock_guard<std::mutex> lock(h->room_mutex);
+		h->picture.assign(jpeg, jpeg + size);
+		h->picture_new = true;
+		h->room_poke = true;
+	}
+	h->room_wake.notify_all();
+}
+
+void ct_host_room_faces(ct_host *h, const uint8_t *const *jpegs, const size_t *sizes, size_t count)
+{
+	if(!h)
+		return;
+	std::vector<std::vector<uint8_t>> list;
+	for(size_t i = 0; i < count && i < kRoomSize; i++)
+	{
+		if(jpegs && sizes && jpegs[i] && sizes[i] && sizes[i] <= 8 * 1024)
+			list.emplace_back(jpegs[i], jpegs[i] + sizes[i]);
+		else
+			list.emplace_back();
+	}
+	{
+		std::lock_guard<std::mutex> lock(h->room_mutex);
+		if(list == h->faces)
+			return;
+		h->faces = std::move(list);
+		h->faces_sent = false;
+		h->room_poke = true;
+	}
 	h->room_wake.notify_all();
 }
 
@@ -1067,6 +1186,15 @@ int ct_host_start(ct_host *h, const char *address, char *invite, size_t invite_s
 	hcb.on_pending_changed = [self] { self->SendState(); };
 	hcb.on_reach_changed = [self] { self->OnReach(); };
 	hcb.on_voice = [self](uint8_t slot, const uint8_t *data, size_t size) { self->OnVoice(slot, data, size); };
+	// A friend's pointer over this device's screen, where the host lets them (only the pointer: a phone takes no keys from outside)
+	hcb.on_key_mouse = [self](const KeyMouseUpdate &u) {
+		if(!self->cb.pointer || !self->device)
+			return;
+		if(u.gone)
+			self->cb.pointer(self->cb.user, u.slot, 0, 0, 0, 0, 1);
+		else if(u.desktop && u.state.absolute)
+			self->cb.pointer(self->cb.user, u.slot, u.state.buttons, u.state.x, u.state.y, u.wheel_y, 0);
+	};
 	hcb.on_chat = [self](const ChatMessage &m) {
 		if(!self->cb.chat)
 			return;
@@ -1233,6 +1361,14 @@ void ct_host_mic(ct_host *h, const int16_t *pcm, size_t frames, int rate)
 		at += 960;
 	}
 	h->mic.erase(h->mic.begin(), h->mic.begin() + static_cast<std::ptrdiff_t>(at));
+}
+
+void ct_host_set_desktop(ct_host *h, int slot, int allowed)
+{
+	if(!h || !h->host || slot <= 0)
+		return;
+	h->host->SetGuestDesktop(static_cast<uint8_t>(slot), allowed != 0);
+	h->SendState();
 }
 
 void ct_host_set_mode(ct_host *h, int mode)

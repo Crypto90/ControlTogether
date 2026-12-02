@@ -719,7 +719,8 @@ int main()
 			std::mutex mutex;
 			std::vector<std::string> bodies;
 			std::string state;
-			std::atomic<int> keyframes{0}, voices{0};
+			std::atomic<int> keyframes{0}, voices{0}, taps{0};
+			std::atomic<int> tap_x{0};
 			bool Sent(const std::string &part)
 			{
 				std::lock_guard<std::mutex> lock(mutex);
@@ -744,7 +745,7 @@ int main()
 				std::lock_guard<std::mutex> lock(l->mutex);
 				l->bodies.push_back(body);
 			}
-			const char *ok = "{\"ok\":true,\"poll\":5000,\"refresh\":15000}";
+			const char *ok = "{\"ok\":true,\"poll\":5000,\"refresh\":15000,\"preview\":20000}";
 			ct_http_answer(answer, 200, ok, std::strlen(ok));
 			return 1;
 		};
@@ -754,6 +755,14 @@ int main()
 			l->state = json;
 		};
 		hcb.keyframe = [](void *u) { static_cast<ListSeen *>(u)->keyframes++; };
+		hcb.pointer = [](void *u, int, int buttons, int x, int, int, int gone) {
+			auto *l = static_cast<ListSeen *>(u);
+			if(!gone && (buttons & 1))
+			{
+				l->tap_x = x;
+				l->taps++;
+			}
+		};
 		hcb.audio = [](void *u, int stream, const int16_t *, size_t, int, int) {
 			if(stream >= CT_STREAM_VOICE)
 				static_cast<ListSeen *>(u)->voices++;
@@ -770,7 +779,8 @@ int main()
 		CHECK(ct_host_set_relay(hs, 0, nullptr, why, sizeof(why)) == 1);
 		const int web = ct_host_set_web(hs, 1);
 		std::printf("friends in a web browser: %s\n", web ? "this build can" : "not in this build");
-		ct_host_set_room(hs, "{\"public\":true,\"title\":\"Phone & friends\",\"game\":\"Puzzle\",\"lang\":\"en\",\"console\":\"\"}");
+		ct_host_set_room(hs, "{\"public\":true,\"title\":\"Phone & friends\",\"game\":\"Puzzle\",\"lang\":\"en\",\"console\":\"\","
+			"\"cover\":\"https://image.api.playstation.com/vulcan/img/cover.png\"}");
 		char inv[1024] = "";
 		CHECK(ct_host_start(hs, "127.0.0.1", inv, sizeof(inv), why, sizeof(why)) == 1);
 		ct_host_share_device(hs, 1280, 576, 30);
@@ -783,6 +793,16 @@ int main()
 		CHECK(ls.Sent("invite=controltogether") || ls.Sent("invite=psrpt"));
 		CHECK(WaitFor([&] { return ls.Says("\"listed\":true") && !ls.Says("\"code\":\"\""); }, 5000));
 		CHECK(ls.Says("\"source\":\"device\""));
+		CHECK(ls.Sent("cover=https%3A%2F%2Fimage.api.playstation.com%2Fvulcan%2Fimg%2Fcover.png"));
+		// The list takes pictures: the game's, and the players'
+		CHECK(WaitFor([&] { return ls.Says("\"previewMs\":20000"); }, 5000));
+		const uint8_t jpeg[] = { 0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 0xff, 0xd9 };
+		ct_host_room_picture(hs, jpeg, sizeof(jpeg));
+		const uint8_t *faces[] = { jpeg };
+		const size_t face_sizes[] = { sizeof(jpeg) };
+		ct_host_room_faces(hs, faces, face_sizes, 1);
+		CHECK(WaitFor([&] { return ls.Sent("action=preview") && ls.Sent("action=faces"); }, 5000));
+		CHECK(ls.Sent("image=_9j_4AECAwT_2Q"));
 		if(web)
 			CHECK(ls.Says("\"web\":\"https://"));
 
@@ -844,6 +864,14 @@ int main()
 			}, 5000));
 			// The list hears of the second player
 			CHECK(WaitFor([&] { return ls.Sent("players=2"); }, 5000));
+			// A friend the host lets touch the screen: their pointer reaches the app
+			ct_host_set_desktop(hs, 1, 1);
+			CHECK(WaitFor([&] { return ls.Says("\"desktop\":true"); }, 3000));
+			CHECK(WaitFor([&] {
+				ct_session_key_mouse(fr, 1, 0, 0, 0, 0, nullptr, 0, 1, 32768, 16000);
+				return ls.taps > 0;
+			}, 5000));
+			CHECK(ls.tap_x == 32768);
 			ct_session_free(fr);
 		}
 		ct_host_free(hs);

@@ -3,7 +3,8 @@
 // The sound: the game, the room's music and each player's voice on players of their own in one
 // AVAudioEngine, with little waiting (at most about 80 ms queued each; a frame that comes when that
 // is full is left out). With the voice chat on, the microphone too, through the system's voice
-// processing (its echo cancelling keeps the game and the others' voices out of it).
+// processing (its echo cancelling keeps the game and the others' voices out of it). When the system
+// stops the engine (a call, another app's sound, a new route), the next sound starts it again.
 
 import AVFoundation
 
@@ -13,12 +14,49 @@ final class AudioOut {
     private var players: [Int32: (node: AVAudioPlayerNode, format: AVAudioFormat, queued: Int)] = [:]
     private var running = false
     private var micOn = false
+    private var tapped = false
+    /// After a start that failed: not tried again before then (systemUptime).
+    private var retryAt = 0.0
+    private var observers: [NSObjectProtocol] = []
     /// What the microphone hears, mono 16-bit, while the voice chat is on.
     var onMic: ((UnsafePointer<Int16>, Int, Int) -> Void)?
     /// Each sound's volume, 0...1: the game, the voices, the room's music.
     private var gameVolume: Float = 1
     private var voiceVolume: Float = 1
     private var musicVolume: Float = 0.8
+
+    init() {
+        // Later, not on the posting thread: it may post while this holds the lock (starting the engine)
+        let center = NotificationCenter.default
+        observers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
+            DispatchQueue.global().async { self?.lost() }
+        })
+        observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: nil) { [weak self] _ in
+            DispatchQueue.global().async { self?.lost() }
+        })
+    }
+
+    deinit {
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
+    }
+
+    /// The system stopped the engine: everything is set up again with the next sound.
+    private func lost() {
+        lock.lock()
+        defer { lock.unlock() }
+        if running && !engine.isRunning { stopLocked() }
+    }
+
+    /// Starts the sound now, before the first of it comes, and so keeps the app running in the
+    /// background (sharing one's console goes on while another app is in front).
+    func keepRunning() {
+        lock.lock()
+        defer { lock.unlock() }
+        if !running || !engine.isRunning {
+            stopLocked()
+            startLocked()
+        }
+    }
 
     private func volume(_ stream: Int32) -> Float {
         stream >= 16 ? voiceVolume : stream == 1 ? musicVolume : gameVolume
@@ -37,7 +75,11 @@ final class AudioOut {
     func play(stream: Int32, _ pcm: UnsafePointer<Int16>, frames: Int, channels: Int, rate: Double) {
         lock.lock()
         defer { lock.unlock() }
-        if !running { startLocked() }
+        if !running || !engine.isRunning {
+            if ProcessInfo.processInfo.systemUptime < retryAt { return }
+            stopLocked()
+            startLocked()
+        }
         guard running else { return }
         var entry = players[stream]
         if entry == nil || entry!.format.sampleRate != rate || Int(entry!.format.channelCount) != channels {
@@ -83,6 +125,7 @@ final class AudioOut {
     }
 
     private func startLocked() {
+        _ = engine.mainMixerNode // the mixer to the speaker: an engine without it does not start
         let session = AVAudioSession.sharedInstance()
         if micOn {
             try? session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth, .allowBluetoothA2DP, .mixWithOthers])
@@ -102,12 +145,14 @@ final class AudioOut {
                 for i in 0..<n { mono[i] = Int16(max(-32768, min(32767, data[0][i] * 32767))) }
                 mono.withUnsafeBufferPointer { self.onMic?($0.baseAddress!, n, Int(format.sampleRate)) }
             }
+            tapped = true
         }
         do {
             try engine.start()
             running = true
         } catch {
             running = false
+            retryAt = ProcessInfo.processInfo.systemUptime + 1
         }
     }
 
@@ -119,8 +164,11 @@ final class AudioOut {
     }
 
     private func stopLocked() {
-        if running {
+        if tapped {
             engine.inputNode.removeTap(onBus: 0)
+            tapped = false
+        }
+        if running {
             for (_, p) in players { p.node.stop(); engine.detach(p.node) }
             engine.stop()
         }

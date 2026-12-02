@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
 // Settings, as the desktop app's for someone who joins: Picture, Sound, Controllers, Network &
-// invites, and what this app is. Each change is kept at once; sound and rumble change at once in a
-// session too, the network from the next join on.
+// invites, Hosting, and what this app is. Each change is kept at once; sound and rumble change at
+// once in a session too, the network from the next join on, hosting from the next sharing on.
 
 import CTCore
 import SwiftUI
@@ -12,7 +12,8 @@ final class AppSettings {
     private let d = UserDefaults.standard
 
     init() {
-        d.register(defaults: ["vol_game": 100, "vol_voice": 100, "vol_music": 80, "meet": true, "stun": "", "rumble_level": 3])
+        d.register(defaults: ["vol_game": 100, "vol_voice": 100, "vol_music": 80, "meet": true, "stun": "", "rumble_level": 3,
+                              "host_web": true, "share_policy": 2, "share_device_policy": 2])
     }
 
     var gameVolume: Int { get { d.integer(forKey: "vol_game") } set { d.set(newValue, forKey: "vol_game") } }
@@ -25,6 +26,43 @@ final class AppSettings {
     var rumbleLevel: Int { get { d.integer(forKey: "rumble_level") } set { d.set(max(0, min(5, newValue)), forKey: "rumble_level") } }
 
     static let rumbleNames = ["Off", "Very weak", "Weak", "Normal", "Strong", "Very strong"]
+
+    // ---- Hosting: sharing one's console, game computer or this device
+
+    /// Friends without the app join in their web browser.
+    var hostWeb: Bool { get { d.bool(forKey: "host_web") } set { d.set(newValue, forKey: "host_web") } }
+    /// The relay: 0 off, 1 the project's (for supporters), 2 one's own.
+    var hostRelay: Int { get { d.integer(forKey: "host_relay") } set { d.set(newValue, forKey: "host_relay") } }
+    /// One's own relay's link (controltogether-relay://…).
+    var hostRelayLink: String { get { d.string(forKey: "host_relay_link") ?? "" } set { d.set(newValue, forKey: "host_relay_link") } }
+    /// An access key for the project's relay; empty: the supporter key.
+    var hostAccessKey: String { get { d.string(forKey: "host_access_key") ?? "" } set { d.set(newValue, forKey: "host_access_key") } }
+
+    /// The relay as ct_host_set_relay takes it: its mode, and the key or the link.
+    var relaySetup: (mode: Int32, key: String) {
+        switch hostRelay {
+        case 1 where ct_relay_offered() != 0:
+            let access = hostAccessKey.trimmingCharacters(in: .whitespacesAndNewlines)
+            return (1, access.isEmpty ? supporterKey : access)
+        case 2:
+            return (2, hostRelayLink.trimmingCharacters(in: .whitespacesAndNewlines))
+        default:
+            return (0, "")
+        }
+    }
+
+    /// The supporter key while it is valid: the heart for everybody, and in Public rooms.
+    var validSupporterKey: String {
+        !supporterKey.isEmpty && (Self.checkSupporter(supporterKey)["valid"] as? Bool ?? false) ? supporterKey : ""
+    }
+
+    // Share with friends: the last choices (who gets in: 0 Join and play, 1 Join as viewers, 2 Ask to join)
+    var sharePolicy: Int { get { d.integer(forKey: "share_policy") } set { d.set(newValue, forKey: "share_policy") } }
+    var shareDevicePolicy: Int { get { d.integer(forKey: "share_device_policy") } set { d.set(newValue, forKey: "share_device_policy") } }
+    var sharePublic: Bool { get { d.bool(forKey: "share_public") } set { d.set(newValue, forKey: "share_public") } }
+    var shareTitle: String { get { d.string(forKey: "share_title") ?? "" } set { d.set(newValue, forKey: "share_title") } }
+    var shareGame: String { get { d.string(forKey: "share_game") ?? "" } set { d.set(newValue, forKey: "share_game") } }
+    var shareLang: String { get { d.string(forKey: "share_lang") ?? "" } set { d.set(newValue, forKey: "share_lang") } }
 
     // ---- Controller skins (looks.html says what is chosen; the app keeps what a session needs)
 
@@ -157,6 +195,11 @@ struct SettingsView: View {
     @State private var own = ""
     @State private var ownOpen = false
     @State private var ownError = ""
+    @State private var hostWeb = true
+    @State private var relay = 0
+    @State private var relayLink = ""
+    @State private var accessKey = ""
+    private let relayOffered = ct_relay_offered() != 0
 
     var body: some View {
         ScrollViewReader { scroll in
@@ -248,6 +291,31 @@ struct SettingsView: View {
                     if model.session != nil { note("Network settings count from the next join.") }
                 }
 
+                group("Hosting") {
+                    option("Friends in a web browser", "Friends without the app join in their web browser with a link.") {
+                        Toggle("", isOn: $hostWeb).labelsHidden().tint(Ct.buttonFrom)
+                            .onChange(of: hostWeb) { model.settings.hostWeb = $0 }
+                    }
+                    option("Relay", relayText) {
+                        Flow(spacing: 6) {
+                            Button("Off") { setRelay(0) }.buttonStyle(SmallButton(primary: relay == 0))
+                            if relayOffered {
+                                Button("The project's relay") { setRelay(1) }.buttonStyle(SmallButton(primary: relay == 1))
+                            }
+                            Button("Your own relay") { setRelay(2) }.buttonStyle(SmallButton(primary: relay == 2))
+                        }
+                    }
+                    if relay == 1 {
+                        option("Access key", "Empty: your supporter key.") {
+                            settingField("", text: $accessKey) { model.settings.hostAccessKey = $0 }
+                        }
+                    } else if relay == 2 {
+                        settingField("controltogether-relay://…", text: $relayLink) { model.settings.hostRelayLink = $0 }
+                            .padding(.top, 4)
+                    }
+                    if model.hostShare != nil || model.deviceShare.host != nil { note("Hosting settings count from the next sharing.") }
+                }
+
                 group("About") {
                     let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
                     Text("ControlTogether \(version)").font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
@@ -281,9 +349,37 @@ struct SettingsView: View {
             rumble = s.rumbleLevel; meet = s.meet; stun = s.stun
             own = s.stun == "off" ? "" : s.stun
             ownOpen = !s.stun.isEmpty && s.stun != "off"
+            hostWeb = s.hostWeb
+            relay = s.hostRelay == 1 && !relayOffered ? 0 : s.hostRelay
+            relayLink = Rooms.shown(s.hostRelayLink)
+            accessKey = s.hostAccessKey
             watch.start(model.pads)
         }
         .onDisappear { watch.stop() }
+    }
+
+    private var relayText: String {
+        switch relay {
+        case 1: return "For supporters: friends join through the project's server, so this device sends the game only once, and up to 16 can play."
+        case 2: return "Paste your relay's link (controltogether-relay://…)."
+        default: return "Friends join this device directly, and its upload carries them all. A relay helps when it cannot."
+        }
+    }
+
+    private func setRelay(_ value: Int) {
+        relay = value
+        model.settings.hostRelay = value
+    }
+
+    /// A text field of the settings, kept as it is typed.
+    private func settingField(_ prompt: String, text: Binding<String>, save: @escaping (String) -> Void) -> some View {
+        TextField("", text: text, prompt: Text(prompt).foregroundColor(Ct.textDim))
+            .font(Ct.font(15)).foregroundColor(Ct.text)
+            .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Ct.field))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Ct.lineStrong, lineWidth: 1))
+            .onChange(of: text.wrappedValue) { save($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
     }
 
     private func setStun(_ value: String) {

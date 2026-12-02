@@ -32,6 +32,10 @@ data class HostRoom(
     val relay: Int = 0,
     val relayError: String = "",
     val relayFallback: Boolean = false,
+    /** How often the list of public rooms takes a picture of the game (0: never). */
+    val previewMs: Int = 0,
+    /** The friends who may touch this device's screen. */
+    val touching: Set<Int> = emptySet(),
 )
 
 /** How sharing starts: what the share sheet chose and what Settings › Hosting says. */
@@ -46,10 +50,12 @@ data class HostSetup(
     val console: String,
     val gameComputer: Boolean,
     val device: Boolean,
+    /** The running game's title id (a PS5's or PS4's, PPSA01234), for its picture in the list; "" when unknown. */
+    val titleId: String = "",
 ) {
-    fun roomJson(): String = JSONObject()
+    fun roomJson(cover: String = ""): String = JSONObject()
         .put("public", listed).put("title", title.trim()).put("game", game.trim()).put("lang", lang)
-        .put("console", console).put("titleId", "").put("gc", gameComputer)
+        .put("console", console).put("titleId", titleId).put("gc", gameComputer).put("cover", cover)
         .toString()
 }
 
@@ -82,6 +88,10 @@ class HostShare(private val context: Context, private val keep: Keep, name: Stri
     /** Called with the number of people here (the host too) when it changes: the notification says it. */
     var onCount: ((Int) -> Unit)? = null
     private var capture: DeviceCapture? = null
+    /** What the game shows now (one's console's picture, or this device's screen), for the list's picture of the room. */
+    var snapshot: (((android.graphics.Bitmap?) -> Unit) -> Unit)? = null
+    @Volatile private var closed = false
+    private var facesSent: List<String>? = null
     private val voices = HashMap<Int, AudioOut>()
     private val mic = MicIn { pcm, count, rate -> synchronized(lock) { if (handle != 0L) Native.hostMic(handle, pcm, count, rate) } }
 
@@ -100,7 +110,67 @@ class HostShare(private val context: Context, private val keep: Keep, name: Stri
             }
             Native.hostRoom(h, setup.roomJson())
             if (keep.supporterKey.isNotBlank()) Native.hostSupporter(h, keep.supporterKey)
+            // A public room shows the game's picture from Sony's catalog
+            if (setup.listed && setup.titleId.isNotEmpty()) thread(name = "ct-cover") {
+                val cover = Covers.find(setup.titleId)
+                if (cover.isNotEmpty()) call { Native.hostRoom(it, setup.roomJson(cover)) }
+            }
         }
+    }
+
+    /** While the room is on the list and it takes pictures: one of the game as often as it wants. */
+    private fun pictures() = thread(name = "ct-room-picture") {
+        var next = 0L
+        while (!closed) {
+            Thread.sleep(1000)
+            val every = _room.value.previewMs
+            val take = snapshot
+            if (every <= 0 || take == null || System.currentTimeMillis() < next) continue
+            next = System.currentTimeMillis() + maxOf(every, 15000)
+            take { bitmap ->
+                if (bitmap != null) thread(name = "ct-room-jpeg") {
+                    val jpeg = jpegWithin(bitmap, 640, 360, 48 * 1024)
+                    if (jpeg != null) call { Native.hostRoomPicture(it, jpeg) }
+                }
+            }
+        }
+    }
+
+    /** The players' pictures for the list, 64 x 64, in the order of the players (the host first), when they change. */
+    @Synchronized
+    private fun faces() {
+        if (!setup.listed) return
+        val players = _room.value.players
+        val pics = _pictures.value
+        val key = players.map { it.avatar.takeIf { a -> pics.containsKey(a) } ?: "" }
+        if (key == facesSent) return
+        facesSent = key
+        thread(name = "ct-room-faces") {
+            val list = key.map { hash ->
+                if (hash.isEmpty()) null else runCatching {
+                    val bytes = pics[hash] ?: return@runCatching null
+                    val b = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@runCatching null
+                    val side = minOf(b.width, b.height)
+                    val square = android.graphics.Bitmap.createBitmap(b, (b.width - side) / 2, (b.height - side) / 2, side, side)
+                    jpegWithin(android.graphics.Bitmap.createScaledBitmap(square, 64, 64, true), 64, 64, 8 * 1024)
+                }.getOrNull()
+            }
+            call { Native.hostRoomFaces(it, list.toTypedArray()) }
+        }
+    }
+
+    /** A JPEG of `b` within w x h and `most` bytes, or null. */
+    private fun jpegWithin(b: android.graphics.Bitmap, w: Int, h: Int, most: Int): ByteArray? {
+        val scale = minOf(w.toFloat() / b.width, h.toFloat() / b.height, 1f)
+        val sized = if (scale < 1f) android.graphics.Bitmap.createScaledBitmap(b, (b.width * scale).toInt().coerceAtLeast(1), (b.height * scale).toInt().coerceAtLeast(1), true) else b
+        var quality = 80
+        while (quality >= 30) {
+            val out = java.io.ByteArrayOutputStream()
+            sized.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, out)
+            if (out.size() <= most) return out.toByteArray()
+            quality -= 12
+        }
+        return null
     }
 
     /** Starts sharing what `session` plays; the invite comes into `room`. */
@@ -128,6 +198,7 @@ class HostShare(private val context: Context, private val keep: Keep, name: Stri
             }
             Native.hostShareDevice(h, c.width, c.height, c.fps)
             synchronized(lock) { capture = c }
+            snapshot = { done -> c.snapshot(done) }
             c.onVideo = { buf, offset, size -> synchronized(lock) { if (handle != 0L) Native.hostDeviceVideo(handle, buf, offset, size) } }
             c.onAudio = { pcm, frames -> synchronized(lock) { if (handle != 0L) Native.hostDeviceAudio(handle, pcm, frames, 2, 48000) } }
             if (!c.begin()) _problem.value = "This device's screen could not be shared."
@@ -142,10 +213,13 @@ class HostShare(private val context: Context, private val keep: Keep, name: Stri
         }
         _room.value = _room.value.copy(invite = Rooms.shown(answer))
         _started.value = true
+        if (setup.listed) pictures()
         return true
     }
 
     fun mode(m: Int) = call { Native.hostMode(it, m) }
+    /** Lets a friend touch this device's screen (RemoteTouch, which the user turns on in Android's settings), or not. */
+    fun letTouch(slot: Int, on: Boolean) = call { Native.hostDesktop(it, slot, on) }
     fun admit(k: Knock, allow: Boolean) = call { Native.hostAdmit(it, k.id, allow) }
     fun kick(slot: Int) = call { Native.hostKick(it, slot) }
     fun lock(on: Boolean) = call { Native.hostLock(it, on) }
@@ -169,6 +243,7 @@ class HostShare(private val context: Context, private val keep: Keep, name: Stri
     }
 
     fun close() {
+        closed = true
         mic.stop()
         val (h, c) = synchronized(lock) {
             val pair = handle to capture
@@ -207,8 +282,11 @@ class HostShare(private val context: Context, private val keep: Keep, name: Stri
             invite = invite, web = o.optString("web"), code = o.optString("code"), codeProblem = o.optString("codeProblem"),
             listed = o.optBoolean("listed"), listProblem = o.optString("listProblem"),
             relay = o.optInt("relay"), relayError = o.optString("relayError"), relayFallback = o.optBoolean("relayFallback"),
+            previewMs = o.optInt("previewMs"),
+            touching = (0 until (pl?.length() ?: 0)).map { pl!!.getJSONObject(it) }.filter { it.optBoolean("desktop") }.map { it.optInt("slot") }.toSet(),
         )
         if (players.size != before.players.size) onCount?.invoke(players.size)
+        faces()
     }
 
     override fun onChat(json: ByteArray) {
@@ -227,6 +305,20 @@ class HostShare(private val context: Context, private val keep: Keep, name: Stri
 
     override fun onBlob(hash: String, data: ByteArray) {
         _pictures.value = _pictures.value + (hash to data)
+        faces()
+    }
+
+    override fun onPointer(slot: Int, buttons: Int, x: Int, y: Int, wheel: Int, gone: Boolean) {
+        val c = synchronized(lock) { capture } ?: return
+        val (sw, sh) = screenSize()
+        RemoteTouch.pointer(slot, buttons, x, y, wheel, gone, c.width, c.height, sw, sh)
+    }
+
+    /** The whole screen as it stands now (turned or not), as the shared picture shows it. */
+    private fun screenSize(): Pair<Int, Int> {
+        val wm = context.getSystemService(android.view.WindowManager::class.java)
+        return if (android.os.Build.VERSION.SDK_INT >= 30) wm.maximumWindowMetrics.bounds.let { it.width() to it.height() }
+        else android.graphics.Point().also { @Suppress("DEPRECATION") wm.defaultDisplay.getRealSize(it) }.let { it.x to it.y }
     }
 
     override fun onKeyframe() {

@@ -105,6 +105,9 @@ object Native {
     /** The room for invites and the list of public rooms (JSON: public, title, game, lang, console, titleId, gc). */
     external fun hostRoom(host: Long, json: String)
     external fun hostSupporter(host: Long, key: String)
+    /** A public room's picture of the game (JPEG, at most 640 x 360 and 48 KB), and the players' pictures (64 x 64 JPEGs, null for none). */
+    external fun hostRoomPicture(host: Long, jpeg: ByteArray)
+    external fun hostRoomFaces(host: Long, faces: Array<ByteArray?>)
     /** The invite for friends, or "!" and why. */
     external fun hostStart(host: Long, address: String): String
     /** This device's own screen as what is shared: its size and frame rate; then its encoder's H.264 and its sound. */
@@ -113,6 +116,8 @@ object Native {
     external fun hostDeviceAudio(host: Long, pcm: ShortArray, frames: Int, channels: Int, rate: Int)
     /** The host's own voice chat, as setMic and mic. */
     external fun hostSetMic(host: Long, open: Boolean, muted: Boolean)
+    /** Lets a friend touch this device's screen (their pointer: HostListener.onPointer), or not. */
+    external fun hostDesktop(host: Long, slot: Int, allowed: Boolean)
     external fun hostMic(host: Long, pcm: ShortArray, count: Int, rate: Int)
     /** Shares what a session (one's own console or game computer) plays. */
     external fun hostShare(host: Long, session: Long)
@@ -237,5 +242,7 @@ interface HostListener {
     fun onBlob(hash: String, data: ByteArray)
     /** Sharing this device: the encoder's next frame should be a key frame. */
     fun onKeyframe()
+    /** A friend the host lets touch this device points at the picture (0..65535), buttons held, the wheel; gone: let go. */
+    fun onPointer(slot: Int, buttons: Int, x: Int, y: Int, wheel: Int, gone: Boolean)
     fun httpPost(url: String, body: String, timeoutMs: Int): ByteArray?
 }

@@ -206,6 +206,7 @@ static void FinderHosts(ChiakiDiscoveryHost *hosts, size_t count, void *user)
 		j += ",\"id\":" + Quote(h.host_id ? h.host_id : "");
 		j += ",\"firmware\":" + Quote(h.system_version ? h.system_version : "");
 		j += ",\"running\":" + Quote(h.running_app_name ? h.running_app_name : "");
+		j += ",\"titleId\":" + Quote(h.running_app_titleid ? h.running_app_titleid : "");
 		j += "}";
 		{
 			std::lock_guard<std::mutex> lock(f->mutex);
