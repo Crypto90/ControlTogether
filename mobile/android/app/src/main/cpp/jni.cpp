@@ -147,28 +147,43 @@ class Video
 				LOG("no decoder for %s", mime);
 				return false;
 			}
-			AMediaFormat *format = AMediaFormat_new();
-			AMediaFormat_setString(format, AMEDIAFORMAT_KEY_MIME, mime);
-			AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_WIDTH, width);
-			AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_HEIGHT, height);
-			AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_MAX_INPUT_SIZE, width * height);
-			// As soon as a frame is decoded, not after a few more (Android 11 and many vendors' own keys)
-			AMediaFormat_setInt32(format, "low-latency", 1);
-			AMediaFormat_setInt32(format, "priority", 0);
-			AMediaFormat_setInt32(format, "vendor.qti-ext-dec-low-latency.enable", 1);
-			AMediaFormat_setInt32(format, "vendor.qti-ext-dec-picture-order.enable", 1);
-			AMediaFormat_setInt32(format, "vendor.rtc-ext-dec-low-latency.enable", 1);
-			AMediaFormat_setInt32(format, "vendor.low-latency.enable", 1);
-			media_status_t st = AMediaCodec_configure(codec, format, window, nullptr, 0);
-			AMediaFormat_delete(format);
-			if(st != AMEDIA_OK || AMediaCodec_start(codec) != AMEDIA_OK)
+			// First with the hints for showing each frame at once (Android 11's and vendors' own keys);
+			// a decoder that refuses them gets the plain format
+			media_status_t st = AMEDIA_ERROR_UNKNOWN;
+			for(int tuned = 1; tuned >= 0; tuned--)
 			{
-				LOG("decoder did not start (%d)", st);
-				AMediaCodec_delete(codec);
+				if(!codec)
+					codec = AMediaCodec_createDecoderByType(mime);
+				if(!codec)
+					break;
+				AMediaFormat *format = AMediaFormat_new();
+				AMediaFormat_setString(format, AMEDIAFORMAT_KEY_MIME, mime);
+				AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_WIDTH, width);
+				AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_HEIGHT, height);
+				if(tuned)
+				{
+					AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_MAX_INPUT_SIZE, width * height);
+					AMediaFormat_setInt32(format, "low-latency", 1);
+					AMediaFormat_setInt32(format, "priority", 0);
+					AMediaFormat_setInt32(format, "vendor.qti-ext-dec-low-latency.enable", 1);
+					AMediaFormat_setInt32(format, "vendor.qti-ext-dec-picture-order.enable", 1);
+					AMediaFormat_setInt32(format, "vendor.rtc-ext-dec-low-latency.enable", 1);
+				}
+				st = AMediaCodec_configure(codec, format, window, nullptr, 0);
+				AMediaFormat_delete(format);
+				if(st == AMEDIA_OK)
+					st = AMediaCodec_start(codec);
+				if(st == AMEDIA_OK)
+				{
+					LOG("decoder started: %s %dx%d%s", mime, width, height, tuned ? " (low latency)" : "");
+					break;
+				}
+				LOG("decoder refused the %s format (%d)", tuned ? "low-latency" : "plain", st);
+				AMediaCodec_delete(codec); // a codec that failed to configure is used up
 				codec = nullptr;
-				return false;
 			}
-			LOG("decoder started: %s %dx%d", mime, width, height);
+			if(!codec)
+				return false;
 			running = true;
 			out = std::thread([this] { Drain(); });
 			return true;

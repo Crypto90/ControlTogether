@@ -38,7 +38,10 @@ openssl() { # platform (iphoneos|iphonesimulator)
 			target=iossimulator-xcrun
 			extra="-arch arm64"
 		fi
-		./Configure "$target" $extra -mios-version-min=$MIN_IOS --prefix="$dest" --libdir=lib \
+		# The simulator's objects must say so: with -mios-version-min they would count as a device's
+		local min="-mios-version-min=$MIN_IOS"
+		[ "$p" = iphonesimulator ] && min="-mios-simulator-version-min=$MIN_IOS"
+		./Configure "$target" $extra $min --prefix="$dest" --libdir=lib \
 			no-shared no-tests no-apps no-docs no-engine no-dso no-ui-console > /dev/null
 		make -j"$JOBS" build_libs > /dev/null
 		make install_dev > /dev/null
