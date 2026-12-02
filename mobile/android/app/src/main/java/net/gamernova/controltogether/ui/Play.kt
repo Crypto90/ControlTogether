@@ -80,6 +80,7 @@ fun PlayScreen(
     onLeave: () -> Unit,
     onAgain: () -> Unit,
     onTalk: (Boolean) -> Unit = { session.talk(it) },
+    onFriends: () -> Unit = {},
 ) {
     val phase by session.phase.collectAsState()
     val talking by session.talking.collectAsState()
@@ -252,6 +253,7 @@ fun PlayScreen(
                     Spacer(Modifier.size(14.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CtButton("Chat", onClick = { chatOpen = true; menu = false })
+                        CtButton("Friends", primary = false, onClick = { menu = false; onFriends() })
                         if (!tv) CtButton(if (touch) "Hide touch" else "Touch controls", primary = false, onClick = { touch = !touch })
                         CtButton(when (showStats) { 0 -> "Stats"; 1 -> "Every number"; else -> "Hide stats" }, primary = false,
                             onClick = { showStats = (showStats + 1) % 3 })

@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+//
+// Friends, chats, groups, plans and statuses: the page's friends panel (web/friends.html, packed
+// into the app) in one web view that lives as long as the app, so that counts and messages keep
+// coming. Its requests to the friends server go through here, without a page's Origin, as the
+// desktop app's do.
+
+import SwiftUI
+import UIKit
+import WebKit
+
+final class FriendsWeb: NSObject, WKScriptMessageHandler, WKURLSchemeHandler, WKNavigationDelegate {
+    var onJoin: ((String) -> Void)?
+    var onCount: ((Int) -> Void)?
+    var onEvent: ((String) -> Void)?
+    var onClose: (() -> Void)?
+    var onReady: (() -> Void)?
+    private(set) var ready = false
+    private(set) var secure = false
+
+    lazy var view: WKWebView = {
+        let config = WKWebViewConfiguration()
+        config.setURLSchemeHandler(self, forURLScheme: "ctapp")
+        config.userContentController.add(self, name: "ct")
+        config.websiteDataStore = .default()
+        let v = WKWebView(frame: .zero, configuration: config)
+        v.isOpaque = false
+        v.backgroundColor = UIColor(red: 0x0C / 255, green: 0x0A / 255, blue: 0x1D / 255, alpha: 1)
+        v.scrollView.contentInsetAdjustmentBehavior = .never
+        v.navigationDelegate = self
+        v.load(URLRequest(url: URL(string: "ctapp://app/friends.html")!))
+        return v
+    }()
+
+    func start() { _ = view }
+
+    func show(chat: String = "") { js("ctFriends.show(\(quote(chat)))") }
+    func showLink(_ link: String) { js("ctFriends.showLink(\(quote(link)))") }
+    func setProfile(name: String, avatar: Data?) {
+        js("ctFriends.setProfile(\(quote(name)), \(quote(avatar?.base64EncodedString() ?? "")))")
+    }
+    /// In a friend's session (the game's name, or empty), or in none (nil).
+    func setPlaying(_ game: String?) { js("ctFriends.setPlaying(\(game.map { quote($0) } ?? "null"))") }
+
+    private func js(_ code: String) {
+        DispatchQueue.main.async { [self] in if ready { view.evaluateJavaScript(code) } }
+    }
+
+    private func quote(_ s: String) -> String {
+        let data = (try? JSONSerialization.data(withJSONObject: [s])) ?? Data("[\"\"]".utf8)
+        let text = String(data: data, encoding: .utf8) ?? "[\"\"]"
+        return String(text.dropFirst().dropLast())
+    }
+
+    // ---- the panel's messages
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let m = message.body as? [String: Any], let type = m["type"] as? String else { return }
+        switch type {
+        case "ready":
+            ready = true
+            secure = m["secure"] as? Bool ?? false
+            NSLog("ControlTogether friends: ready, secure context %@", secure ? "yes" : "no")
+            onReady?()
+        case "fetch":
+            forward(id: m["id"] as? Int ?? 0, url: m["url"] as? String ?? "", body: m["body"] as? String ?? "")
+        case "join":
+            let invite = (m["invite"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? (m["web"] as? String ?? "")
+            onJoin?(invite)
+        case "count":
+            onCount?(m["news"] as? Int ?? 0)
+        case "event":
+            let name = m["name"] as? String ?? ""
+            switch m["kind"] as? String ?? "" {
+            case "request": onEvent?("\(name) would like to be your friend")
+            case "hosting": onEvent?("\(name) is hosting" + ((m["title"] as? String).map { $0.isEmpty ? "" : ": \($0)" } ?? ""))
+            default: onEvent?("\(name): \(m["text"] as? String ?? "")")
+            }
+        case "close":
+            onClose?()
+        default:
+            break
+        }
+    }
+
+    /// One request to the friends server, only there: a form, as the page's client writes it.
+    private func forward(id: Int, url: String, body: String) {
+        guard url.hasPrefix("https://"), let u = URL(string: url) else {
+            js("ctFetchDone(\(id), 0, \"\")")
+            return
+        }
+        var request = URLRequest(url: u, timeoutInterval: 15)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.setValue("ControlTogether-iOS", forHTTPHeaderField: "User-Agent")
+        request.httpBody = Data(body.utf8)
+        URLSession.shared.dataTask(with: request) { [weak self] data, response, _ in
+            guard let self else { return }
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let text = String(data: (data ?? Data()).prefix(512 * 1024), encoding: .utf8) ?? ""
+            self.js("ctFetchDone(\(id), \(status), \(self.quote(text)))")
+        }.resume()
+    }
+
+    // ---- the page's files, from the app
+
+    func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
+        guard let url = task.request.url, let root = Bundle.main.url(forResource: "web", withExtension: nil) else {
+            task.didFailWithError(URLError(.fileDoesNotExist))
+            return
+        }
+        let path = url.path.isEmpty || url.path == "/" ? "/friends.html" : url.path
+        let file = root.appendingPathComponent(String(path.dropFirst())).standardizedFileURL
+        guard file.path.hasPrefix(root.standardizedFileURL.path), let data = try? Data(contentsOf: file) else {
+            task.didFailWithError(URLError(.fileDoesNotExist))
+            return
+        }
+        let types = ["html": "text/html", "js": "text/javascript", "css": "text/css", "svg": "image/svg+xml",
+                     "png": "image/png", "jpg": "image/jpeg", "woff2": "font/woff2", "ttf": "font/ttf", "json": "application/json"]
+        let mime = types[file.pathExtension.lowercased()] ?? "application/octet-stream"
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+                                       headerFields: ["Content-Type": mime, "Content-Length": String(data.count)])!
+        task.didReceive(response)
+        task.didReceive(data)
+        task.didFinish()
+    }
+
+    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
+
+    /// A link in a chat opens outside, never in here.
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if let url = action.request.url, url.scheme != "ctapp" {
+            UIApplication.shared.open(url)
+            decisionHandler(.cancel)
+        } else {
+            decisionHandler(.allow)
+        }
+    }
+}
+
+/// The web view on screen: the whole screen at the start, beside the game on a wide screen in a session.
+struct FriendsView: UIViewRepresentable {
+    let web: FriendsWeb
+    func makeUIView(context: Context) -> WKWebView {
+        web.view.removeFromSuperview()
+        return web.view
+    }
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+}

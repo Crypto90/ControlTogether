@@ -1,0 +1,16 @@
+/* Friends in the phone, tablet and TV apps (friends.html): the panel fills the app's screen. */
+body.friends-app {
+  margin: 0;
+  background: var(--ground);
+  overflow: hidden;
+}
+
+.friends-app .fr-veil {
+  display: none;
+}
+
+.friends-app .fr-panel {
+  width: 100vw;
+  border-left: 0;
+  padding-top: env(safe-area-inset-top);
+}

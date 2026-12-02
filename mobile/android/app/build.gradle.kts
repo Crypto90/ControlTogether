@@ -16,6 +16,16 @@ val ctVersion: List<Int> = run {
 // OpenSSL for Android, from scripts/build-openssl.sh
 val openssl: String = (findProperty("ctOpenssl") as String?) ?: rootProject.file("build/openssl-android").absolutePath
 
+// Friends come from the page (web/friends.html and what it needs), into the APK's assets
+val webAssets = layout.buildDirectory.dir("generated/webassets")
+val copyWeb by tasks.registering(Sync::class) {
+    from(rootProject.file("../../web")) {
+        include("friends.html", "css/**", "js/**", "fonts/**", "img/**")
+    }
+    into(webAssets.map { it.dir("web") })
+}
+tasks.named("preBuild") { dependsOn(copyWeb) }
+
 android {
     namespace = "net.gamernova.controltogether"
     compileSdk = 35
@@ -67,6 +77,7 @@ android {
     packaging {
         jniLibs.useLegacyPackaging = false
     }
+    sourceSets["main"].assets.srcDir(webAssets)
 }
 
 dependencies {
@@ -77,5 +88,6 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    implementation("androidx.webkit:webkit:1.12.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 }

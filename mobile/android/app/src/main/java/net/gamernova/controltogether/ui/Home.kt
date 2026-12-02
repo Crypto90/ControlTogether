@@ -75,6 +75,8 @@ fun HomeScreen(
     recent: List<net.gamernova.controltogether.Recent> = emptyList(),
     picture: Int = 0,
     onPicture: (Int) -> Unit = {},
+    friendsNews: Int = 0,
+    onFriends: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     var text by remember(link) { mutableStateOf(link) }
@@ -143,6 +145,16 @@ fun HomeScreen(
                         )
                         Text("Play your friends' games with them, from here.", style = MaterialTheme.typography.bodyMedium)
                       }
+                    }
+                    Spacer(Modifier.size(10.dp))
+                    // Friends, as the desktop's people button at the top of the start page, with what is new
+                    Box {
+                        CtButton("Friends", primary = false, onClick = onFriends,
+                            padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 10.dp))
+                        if (friendsNews > 0)
+                            Text(if (friendsNews > 99) "99+" else "$friendsNews", style = MaterialTheme.typography.labelMedium, color = androidx.compose.ui.graphics.Color.White,
+                                modifier = Modifier.align(Alignment.TopEnd).clip(androidx.compose.foundation.shape.RoundedCornerShape(999.dp))
+                                    .background(Ct.brandTo).padding(horizontal = 6.dp, vertical = 1.dp))
                     }
                 }
             }

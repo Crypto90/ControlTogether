@@ -16,6 +16,7 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.WindowManager
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -49,13 +50,60 @@ class MainActivity : ComponentActivity() {
     private var sentKind = -1
     private val prefs by lazy { getSharedPreferences("controltogether", MODE_PRIVATE) }
     private val keep by lazy { Keep(this) }
+
+    // Friends (the page's panel in a web view that lives as long as the app: FriendsWeb)
+    private var friends: FriendsWeb? = null
+    private var friendsOpen by mutableStateOf(false)
+    private var friendsNews by mutableStateOf(0)
+
+    private fun startFriends() {
+        if (friends != null) return
+        friends = FriendsWeb(this, object : FriendsWeb.Events {
+            override fun onJoin(invite: String, title: String) {
+                friendsOpen = false
+                if (session != null) leave()
+                join(invite)
+            }
+            override fun onCount(news: Int, online: Int) { friendsNews = news }
+            override fun onEvent(kind: String, name: String, text: String, title: String) {
+                if (friendsOpen) return
+                val line = when (kind) {
+                    "request" -> "$name would like to be your friend"
+                    "hosting" -> "$name is hosting" + if (title.isNotBlank()) ": $title" else ""
+                    else -> "$name: $text"
+                }
+                android.widget.Toast.makeText(this@MainActivity, line, android.widget.Toast.LENGTH_LONG).show()
+            }
+            override fun onClose() { friendsOpen = false }
+            override fun onReady() {
+                friends?.setProfile(name, avatar)
+                friends?.setPlaying(if (session != null) "" else null)
+                showFriendLink()
+            }
+        })
+    }
+
+    private var friendLink = ""
+
+    private fun showFriendLink() {
+        val l = friendLink.takeIf { it.isNotEmpty() } ?: return
+        friendLink = ""
+        friendsOpen = true
+        friends?.showLink(l)
+    }
+
+    private fun openFriends() {
+        startFriends()
+        friendsOpen = true
+        friends?.show()
+    }
     private var avatar by mutableStateOf<ByteArray?>(null)
     private var recent by mutableStateOf<List<Recent>>(emptyList())
     private var picture by mutableStateOf(0)
 
     /** Our picture, from the gallery (no permission needed: the system's photo picker). */
     private val pickAvatar = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) keep.setAvatar(uri)?.let { avatar = it }
+        if (uri != null) keep.setAvatar(uri)?.let { avatar = it; friends?.setProfile(name, it) }
     }
 
     /** The voice chat asks for the microphone the first time it is switched on. */
@@ -108,13 +156,14 @@ class MainActivity : ComponentActivity() {
         displays.registerDisplayListener(displayListener, null)
         setContent {
             CtTheme {
+              androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
                 val s = session
                 if (s != null && secondOn && gameOnSecond) {
                     CompanionScreen(s, onSwap = { swapScreens() }, onLeave = { leave() })
                 } else if (s == null) {
                     HomeScreen(
                         name = name,
-                        onName = { name = it; prefs.edit().putString("name", it).apply() },
+                        onName = { name = it; prefs.edit().putString("name", it).apply(); friends?.setProfile(it, avatar) },
                         link = link,
                         onJoin = { join(it) },
                         tv = tv,
@@ -126,6 +175,8 @@ class MainActivity : ComponentActivity() {
                         recent = recent,
                         picture = picture,
                         onPicture = { picture = it; keep.picture = it },
+                        friendsNews = friendsNews,
+                        onFriends = { openFriends() },
                     )
                 } else {
                     PlayScreen(
@@ -136,9 +187,19 @@ class MainActivity : ComponentActivity() {
                         onLeave = { leave() },
                         onAgain = { leave(); join(lastInvite) },
                         onTalk = { talk(it) },
+                        onFriends = { openFriends() },
                     )
                 }
+                friends?.let { f ->
+                    if (friendsOpen) net.gamernova.controltogether.ui.FriendsScreen(f, inGame = session != null, onClose = { friendsOpen = false })
+                }
+              }
             }
+        }
+        // Friends start with the app, so that their news and messages come while it is open
+        window.decorView.post {
+            startFriends()
+            if (intent?.getBooleanExtra("friends", false) == true) openFriends() // the tests' way in
         }
     }
 
@@ -154,6 +215,10 @@ class MainActivity : ComponentActivity() {
         val data = intent?.dataString ?: intent?.getStringExtra(Intent.EXTRA_TEXT) ?: return
         if (Native.readInvite(data) != null)
             link = data
+        else if (data.contains("#f=")) { // a friend link: Friends open at it
+            friendLink = data
+            if (friends?.ready == true) showFriendLink()
+        }
     }
 
     private fun defaultName(): String = Build.MODEL?.takeIf { it.isNotBlank() && it.length <= 24 } ?: "Player"
@@ -177,12 +242,14 @@ class MainActivity : ComponentActivity() {
         session = s
         s.begin()
         enterGame(true)
+        friends?.setPlaying("")
         updateSecondScreen()
     }
 
     private fun leave() {
         session?.close()
         session = null
+        friends?.setPlaying(null)
         enterGame(false)
         updateSecondScreen()
     }

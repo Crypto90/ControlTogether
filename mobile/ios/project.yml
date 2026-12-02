@@ -22,6 +22,10 @@ targets:
     platform: iOS
     sources:
       - path: ControlTogether
+      # Friends: the page's panel (web/friends.html and what it needs), copied by scripts/build-core.sh
+      - path: build/web
+        type: folder
+        buildPhase: resources
     dependencies:
       - framework: build/CTCore.xcframework
         embed: false

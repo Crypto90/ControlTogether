@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+package net.gamernova.controltogether
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.util.Base64
+import android.view.ViewGroup
+import android.webkit.JavascriptInterface
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.webkit.WebViewAssetLoader
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlin.concurrent.thread
+
+/**
+ * Friends, chats, groups, plans and statuses: the page's friends panel (web/friends.html, from the
+ * APK's assets) in one web view that lives as long as the app, so that counts and messages keep
+ * coming. Its requests to the friends server go through here, without a page's Origin, as the
+ * desktop app's do.
+ */
+@SuppressLint("SetJavaScriptEnabled")
+class FriendsWeb(context: Context, private val events: Events) {
+    interface Events {
+        fun onJoin(invite: String, title: String)
+        fun onCount(news: Int, online: Int)
+        fun onEvent(kind: String, name: String, text: String, title: String)
+        fun onClose()
+        fun onReady()
+    }
+
+    private val main = Handler(Looper.getMainLooper())
+    private val loader = WebViewAssetLoader.Builder()
+        .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
+        .build()
+    var ready = false
+        private set
+
+    val view: WebView = WebView(context).apply {
+        settings.javaScriptEnabled = true
+        settings.domStorageEnabled = true
+        settings.allowFileAccess = false
+        settings.allowContentAccess = false
+        setBackgroundColor(0xFF0C0A1D.toInt())
+        webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                loader.shouldInterceptRequest(request.url)
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                // A link in a chat opens outside, never in here
+                runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, request.url)) }
+                return true
+            }
+        }
+        addJavascriptInterface(Bridge(), "CtNative")
+        loadUrl("https://appassets.androidplatform.net/assets/web/friends.html")
+    }
+
+    /** Detached from where it was shown, to be shown somewhere else. */
+    fun detached(): WebView = view.also { (it.parent as? ViewGroup)?.removeView(it) }
+
+    fun show(chat: String = "") = js("ctFriends.show(${JSONObject.quote(chat)})")
+    fun showLink(link: String) = js("ctFriends.showLink(${JSONObject.quote(link)})")
+
+    fun setProfile(name: String, avatar: ByteArray?) {
+        val b64 = avatar?.let { Base64.encodeToString(it, Base64.NO_WRAP) } ?: ""
+        js("ctFriends.setProfile(${JSONObject.quote(name)}, ${JSONObject.quote(b64)})")
+    }
+
+    /** In a friend's session (the game's name, or empty), or in none (null). */
+    fun setPlaying(game: String?) = js("ctFriends.setPlaying(${if (game == null) "null" else JSONObject.quote(game)})")
+
+    private fun js(code: String) {
+        main.post { if (ready) view.evaluateJavascript(code, null) }
+    }
+
+    private inner class Bridge {
+        @JavascriptInterface
+        fun post(json: String) {
+            val m = runCatching { JSONObject(json) }.getOrNull() ?: return
+            when (m.optString("type")) {
+                "fetch" -> forward(m.optInt("id"), m.optString("url"), m.optString("body"))
+                else -> main.post { handle(m) }
+            }
+        }
+    }
+
+    private fun handle(m: JSONObject) {
+        when (m.optString("type")) {
+            "ready" -> {
+                ready = true
+                if (!m.optBoolean("secure")) android.util.Log.w("ControlTogether", "friends: no WebCrypto in the web view")
+                events.onReady()
+            }
+            "join" -> events.onJoin(m.optString("invite").ifEmpty { m.optString("web") }, m.optString("title"))
+            "count" -> events.onCount(m.optInt("news"), m.optInt("online"))
+            "event" -> events.onEvent(m.optString("kind"), m.optString("name"), m.optString("text"), m.optString("title"))
+            "close" -> events.onClose()
+        }
+    }
+
+    /** One request to the friends server, only there: a form, as the page's client writes it. */
+    private fun forward(id: Int, url: String, body: String) {
+        thread(name = "ct-friends") {
+            var status = 0
+            var text = ""
+            if (url.startsWith("https://")) runCatching {
+                val c = URL(url).openConnection() as HttpURLConnection
+                c.requestMethod = "POST"
+                c.connectTimeout = 10000
+                c.readTimeout = 15000
+                c.doOutput = true
+                c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+                c.setRequestProperty("User-Agent", "ControlTogether-Android/${BuildConfig.VERSION_NAME}")
+                c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                status = c.responseCode
+                val stream = if (status >= 400) c.errorStream else c.inputStream
+                text = stream?.use { String(it.readBytes().take(512 * 1024).toByteArray(), Charsets.UTF_8) } ?: ""
+                c.disconnect()
+            }
+            main.post { view.evaluateJavascript("ctFetchDone($id, $status, ${JSONObject.quote(text)})", null) }
+        }
+    }
+}

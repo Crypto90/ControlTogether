@@ -26,7 +26,10 @@ final class AppModel: ObservableObject {
     @Published var session: Session?
     @Published var link = ""
     @Published var name: String {
-        didSet { UserDefaults.standard.set(name, forKey: "name") }
+        didSet {
+            UserDefaults.standard.set(name, forKey: "name")
+            friends.setProfile(name: name, avatar: avatar)
+        }
     }
     let pads = Pads()
     /// Our picture as the others get it (JPEG, at most 48 KB), kept in the app's documents.
@@ -34,6 +37,12 @@ final class AppModel: ObservableObject {
     /// The picture we start with: 0 the host decides, 1 the original, 2 the smaller one.
     @Published var picture: Int { didSet { UserDefaults.standard.set(picture, forKey: "picture") } }
     @Published var recent: [Recent] = []
+    /// Friends: the page's panel in a web view that lives as long as the app (FriendsWeb).
+    let friends = FriendsWeb()
+    @Published var friendsOpen = false
+    @Published var friendsNews = 0
+    @Published var notice: String?
+    private var friendLink = ""
     private var watch: AnyCancellable?
     private static var avatarURL: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("avatar.jpg")
@@ -57,9 +66,42 @@ final class AppModel: ObservableObject {
         avatar = try? Data(contentsOf: Self.avatarURL)
         recent = Recent.load()
         pads.onChange = { [weak self] _ in self?.sendPad() }
+        friends.onJoin = { [weak self] invite in
+            guard let self else { return }
+            self.friendsOpen = false
+            if self.session != nil { self.leave() }
+            self.join(invite)
+        }
+        friends.onCount = { [weak self] news in self?.friendsNews = news }
+        friends.onClose = { [weak self] in self?.friendsOpen = false }
+        friends.onEvent = { [weak self] line in
+            guard let self, !self.friendsOpen else { return }
+            self.notice = line
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { if self.notice == line { self.notice = nil } }
+        }
+        friends.onReady = { [weak self] in
+            guard let self else { return }
+            self.friends.setProfile(name: self.name, avatar: self.avatar)
+            self.friends.setPlaying(self.session != nil ? "" : nil)
+            if !self.friendLink.isEmpty { self.friendsOpen = true; self.friends.showLink(self.friendLink); self.friendLink = "" }
+        }
+        // Friends start with the app, so that their news and messages come while it is open
+        DispatchQueue.main.async { [weak self] in
+            self?.friends.start()
+            if CommandLine.arguments.contains("--friends") { self?.openFriends() }
+        }
+    }
+
+    func openFriends() {
+        friendsOpen = true
+        friends.show()
     }
 
     func open(_ text: String) {
+        if text.contains("#f=") { // a friend link: Friends open at it
+            if friends.ready { friendsOpen = true; friends.showLink(text) } else { friendLink = text }
+            return
+        }
         guard Rooms.isInvite(text) else { return }
         if session == nil { join(text) } else { link = text }
     }
@@ -75,6 +117,7 @@ final class AppModel: ObservableObject {
         session = s
         s.onRumble = { [weak self] l, r in self?.pads.rumble(l, r) }
         s.begin()
+        friends.setPlaying("")
         // In: the session goes into Recent sessions with its host's name
         watch = s.$room.compactMap { $0?.hostName }.filter { !$0.isEmpty }.first().sink { [weak self] host in
             self?.recent = Recent.remember(invite: invite, host: host)
@@ -85,6 +128,7 @@ final class AppModel: ObservableObject {
     func leave() {
         session?.close()
         session = nil
+        friends.setPlaying(nil)
         UIApplication.shared.isIdleTimerDisabled = false
     }
 
@@ -115,6 +159,7 @@ final class AppModel: ObservableObject {
         }
         try? out.write(to: Self.avatarURL)
         avatar = out
+        friends.setProfile(name: name, avatar: out)
     }
 
     func clearAvatar() {
@@ -141,10 +186,32 @@ struct RootView: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        if let session = model.session {
-            PlayView(session: session, pads: model.pads)
-        } else {
-            HomeView()
+        ZStack {
+            if let session = model.session {
+                PlayView(session: session, pads: model.pads)
+            } else {
+                HomeView()
+            }
+            if model.friendsOpen {
+                GeometryReader { geo in
+                    let side = model.session != nil && geo.size.width >= 720
+                    ZStack(alignment: .trailing) {
+                        if side { Color.black.opacity(0.35).ignoresSafeArea().onTapGesture { model.friendsOpen = false } }
+                        FriendsView(web: model.friends)
+                            .frame(width: side ? 480 : geo.size.width)
+                            .ignoresSafeArea(edges: .bottom)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                }
+            }
+            if let notice = model.notice {
+                Text(notice).font(Ct.font(14)).foregroundColor(Ct.text).lineLimit(2)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(Ct.popup))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Ct.lineStrong, lineWidth: 1))
+                    .frame(maxHeight: .infinity, alignment: .top).padding(.top, 14)
+                    .onTapGesture { model.openFriends(); model.notice = nil }
+            }
         }
     }
 }

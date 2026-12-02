@@ -1,0 +1,25 @@
+<!doctype html>
+<!--
+  Friends alone, for the phone, tablet and TV apps (mobile/): the page's friends panel
+  (js/friends/panel.js) filling the app's screen, so that friends, chats, groups, plans and
+  statuses are the same there as here and in the desktop app. The app talks to it through
+  js/friendsapp.js: requests to the friends server go through the app, as the desktop's do.
+  Not linked from the page.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src https:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Friends</title>
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/friends.css">
+<link rel="stylesheet" href="css/chat.css">
+<link rel="stylesheet" href="css/friendsapp.css">
+<script type="module" src="js/friendsapp.js"></script>
+</head>
+<body class="friends-app"></body>
+</html>

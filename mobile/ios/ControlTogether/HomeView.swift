@@ -49,6 +49,15 @@ struct HomeView: View {
                     .font(Ct.font(14)).foregroundColor(Ct.textSoft)
             }
             Spacer(minLength: 0)
+            // Friends, as the desktop's people button at the top of the start page, with what is new
+            Button("Friends") { model.openFriends() }
+                .buttonStyle(CtButtonStyle(primary: false))
+                .overlay(alignment: .topTrailing) {
+                    if model.friendsNews > 0 {
+                        Text(model.friendsNews > 99 ? "99+" : "\(model.friendsNews)").font(Ct.font(11, .bold)).foregroundColor(.white)
+                            .padding(.horizontal, 6).padding(.vertical, 1).background(Capsule().fill(Ct.brandTo)).offset(x: 4, y: -4)
+                    }
+                }
         }
         .padding(.top, 18)
     }

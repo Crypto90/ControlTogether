@@ -356,10 +356,12 @@ export class FriendsPanel {
    * @param {() => boolean} [o.notifyWords] notifications show the words (General)
    * @param {() => void} [o.onClose] the panel has closed
    * @param {() => void} [o.onNotifications] where notifications stand changed (General shows it)
+   * @param {Function} [o.fetch] how requests reach the friends server: the phone and TV apps send them
+   *   through themselves (mobile/), as the desktop app does, without a page's Origin
    */
   constructor(o) {
     this.o = o;
-    this.fr = new FriendsClient();
+    this.fr = new FriendsClient(o.fetch ? { fetch: o.fetch } : {});
     this.started = null;
     this.isOpen = false;
     /** "main" (off, lists or a chat) or "settings" */
