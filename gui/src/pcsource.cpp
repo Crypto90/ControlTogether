@@ -459,8 +459,10 @@ static bool ProcessLoopbackSupported()
 // Windows draws a yellow border around what an app captures. FFmpeg's capture asks for none
 // (gfxcapture's display_border=0, IsBorderRequired), but Windows heeds that only from an app that
 // asked for border-free capture first: GraphicsCaptureAccess.RequestAccessAsync(Borderless), as
-// OBS does (issue #3). An app without a package gets it without a question, on Windows 10 21H1
-// (UniversalApiContract 12) and later. mingw-w64 does not know the interface yet: it is declared
+// OBS does (issue #3). An app without a package gets it without a question, from build 20348 on
+// (UniversalApiContract 12: Windows 11, Windows Server 2022). Windows 10 never got it (its last
+// version, 22H2, is build 19045): there the class is missing and Windows keeps its border, as a
+// Windows 10 22H2 log showed (0x80040154). mingw-w64 does not know the interface yet: it is declared
 // here as Windows' metadata has it (Windows.Graphics.Capture.IGraphicsCaptureAccessStatics), and
 // Windows' runtime functions are looked up by name, as FFmpeg's capture does.
 namespace {
@@ -534,9 +536,10 @@ static void AskForBorderlessCapture()
 				free_string(name);
 			if(FAILED(hr) || !access)
 			{
-				// Windows before 10 21H1: it keeps its border
-				char text[96];
-				snprintf(text, sizeof(text), "border-free capture: not on this Windows (0x%08lx)", static_cast<unsigned long>(hr));
+				// Windows before build 20348 (all of Windows 10): it keeps its border
+				char text[160];
+				snprintf(text, sizeof(text), "border-free capture: not on this Windows, which keeps its yellow border (Windows 11 has it) (0x%08lx)",
+					static_cast<unsigned long>(hr));
 				said = text;
 			}
 			else
