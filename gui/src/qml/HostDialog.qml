@@ -755,6 +755,7 @@ DialogView {
 
                                     // How sharp: the window's own shape, as high as chosen
                                     ColumnLayout {
+                                        id: pcQuality
                                         Layout.fillWidth: true
                                         visible: !!dialog.pcTarget
                                         spacing: 6
@@ -793,7 +794,8 @@ DialogView {
                                         }
 
                                         // How much of the upload each friend's copy may take: by the picture, or at most
-                                        // a limit (issue #4: a 4K share at 120 fps took 60 Mbit/s, too much for a phone)
+                                        // a limit (issue #4: a 4K share at 120 fps took 60 Mbit/s, too much for a phone;
+                                        // any limit in steps of 1 Mbit/s, as a game computer's under Stream quality)
                                         Label {
                                             Layout.topMargin: 6
                                             text: qsTr("Bit rate")
@@ -802,12 +804,31 @@ DialogView {
                                             font.weight: Font.ExtraBold
                                         }
 
-                                        C.Segmented {
+                                        RowLayout {
                                             Layout.fillWidth: true
-                                            readonly property var values: [0, 5000, 10000, 20000, 40000]
-                                            model: [qsTr("Auto"), qsTr("5 Mbit/s"), qsTr("10 Mbit/s"), qsTr("20 Mbit/s"), qsTr("40 Mbit/s")]
-                                            currentIndex: values.indexOf(Chiaki.settings.coplayPcBitrate)
-                                            onActivated: (index) => Chiaki.settings.coplayPcBitrate = values[index]
+                                            spacing: 12
+
+                                            C.Segmented {
+                                                Accessible.name: qsTr("This computer's bit rate")
+                                                model: [qsTr("Auto"), qsTr("Fixed")]
+                                                currentIndex: Chiaki.settings.coplayPcBitrate > 0 ? 1 : 0
+                                                // Fixed starts where Auto is for this picture
+                                                onActivated: (index) => Chiaki.settings.coplayPcBitrate = index === 0 ? 0
+                                                    : Math.max(1, pcQuality.picture ? pcQuality.picture.mbps : 10) * 1000
+                                            }
+
+                                            C.ValueSlider {
+                                                Layout.fillWidth: true
+                                                visible: Chiaki.settings.coplayPcBitrate > 0
+                                                Accessible.name: qsTr("This computer's bit rate in Mbit/s")
+                                                valueWidth: 84
+                                                from: 1
+                                                to: 100
+                                                stepSize: 1
+                                                value: Chiaki.settings.coplayPcBitrate / 1000
+                                                valueText: qsTr("%1 Mbit/s").arg(Math.round(value))
+                                                onMoved: Chiaki.settings.coplayPcBitrate = Math.round(value) * 1000
+                                            }
                                         }
 
                                         Label {

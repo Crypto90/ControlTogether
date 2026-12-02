@@ -6,6 +6,7 @@ The section of a version becomes the "What's new" part of its release notes
 
 ## 1.0.1
 
+- **This computer's bit rate in steps of 1 Mbit/s.** The Host page's Bit rate for This computer is now **Auto** or **Fixed**, with a slider from 1 to 100 Mbit/s for each friend, as Settings › Stream quality has for game computers, instead of 5, 10, 20 or 40 alone. A choice made before stays. Asked for in [issue #4](https://github.com/Crypto90/ControlTogether/issues/4).
 - **The new look of the week comes with its controller skin.** The window that shows this week's new look now also shows the look's own controller skin, standing in front of the look's picture and playing by itself as on the Controller skins page, on the controller you chose there or the one you hold; the line under it names the skin.
 
 ## 1.0.0
