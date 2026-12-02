@@ -271,6 +271,15 @@ jobs:
             sleep 1
             adb exec-out screencap -p > dist/android-settings-4.png
             adb shell am force-stop net.gamernova.controltogether
+            # Friends' news in the background (FriendsCheck): the page answers without a window, the app
+            # in the background (friends are off here, so it has nothing to tell)
+            adb shell am start -n net.gamernova.controltogether/.MainActivity --ez friends_check true
+            sleep 2
+            adb shell input keyevent KEYCODE_HOME
+            for i in $(seq 1 45); do adb logcat -d -s ControlTogether:* | grep -q "a look in the background" && break; sleep 1; done
+            adb logcat -d -s ControlTogether:* | grep "friends" | tee dist/android-friends-check.txt
+            grep -q "a look in the background: off" dist/android-friends-check.txt
+            adb shell am force-stop net.gamernova.controltogether
             # Controller skins: the page's page with the project's skins (from the live looks server)
             adb shell am start -n net.gamernova.controltogether/.MainActivity --ez looks true
             sleep 20

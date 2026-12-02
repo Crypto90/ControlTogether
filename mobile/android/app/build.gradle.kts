@@ -119,4 +119,6 @@ dependencies {
     implementation("androidx.camera:camera-camera2:1.4.1")
     implementation("androidx.camera:camera-lifecycle:1.4.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    // Friends' news while the app is closed: Android's periodic work (FriendsNotify, FriendsCheck)
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
 }
