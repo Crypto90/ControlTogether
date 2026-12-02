@@ -77,8 +77,21 @@ fun CtButton(
             text,
             style = MaterialTheme.typography.labelLarge,
             color = if (enabled) Color.White else Ct.textDim,
+            maxLines = 1,
+            softWrap = false,
         )
     }
+}
+
+/** Buttons side by side; the ones that do not fit go on to the next line (a narrow phone). */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun ButtonRow(modifier: Modifier = Modifier, spacing: androidx.compose.ui.unit.Dp = 8.dp, content: @Composable () -> Unit) {
+    androidx.compose.foundation.layout.FlowRow(
+        modifier,
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(spacing),
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(spacing),
+    ) { content() }
 }
 
 /** A small label in a pill: what a room lets you do, a count. */

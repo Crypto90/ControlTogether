@@ -94,7 +94,7 @@ struct SettingsView: View {
 
                 group("Picture") {
                     option("Picture size", "Auto takes the smaller picture when the connection is too slow for the original.") {
-                        HStack(spacing: 6) {
+                        Flow(spacing: 6) {
                             ForEach([(0, "Auto"), (1, "Original"), (2, "Smaller")], id: \.0) { choice, label in
                                 Button(label) { model.picture = choice }.buttonStyle(SmallButton(primary: model.picture == choice))
                             }
@@ -136,7 +136,7 @@ struct SettingsView: View {
                            ? "Never asked: your internet address is not looked up, so only the invite's address is tried."
                            : !stun.isEmpty ? "Your own server: \(stun)"
                            : "Asked only for your internet address, so the meeting point can connect you. Google's, then Cloudflare's.") {
-                        HStack(spacing: 6) {
+                        Flow(spacing: 6) {
                             Button("Default") { setStun(""); ownOpen = false }.buttonStyle(SmallButton(primary: stun.isEmpty && !ownOpen))
                             Button("Never") { setStun("off"); ownOpen = false }.buttonStyle(SmallButton(primary: stun == "off"))
                             Button("Use my own…") { ownOpen = true }.buttonStyle(SmallButton(primary: ownOpen))
@@ -167,7 +167,7 @@ struct SettingsView: View {
                     Text("ControlTogether \(version)").font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
                     Text("Core \(String(cString: ct_version())) · free software under the GNU AGPL 3.0")
                         .font(Ct.font(12)).foregroundColor(Ct.textDim).padding(.top, 2)
-                    HStack(spacing: 8) {
+                    Flow(spacing: 8) {
                         Link("controltogether.com", destination: URL(string: "https://controltogether.com")!)
                             .buttonStyle(SmallButton(primary: false))
                         Link("Source code", destination: URL(string: "https://github.com/Crypto90/ControlTogether")!)
@@ -337,34 +337,5 @@ private struct PadTestView: View {
                 .offset(x: CGFloat(x) / 32767 * 22, y: CGFloat(y) / 32767 * 22)
         }
         .frame(width: 64, height: 64)
-    }
-}
-
-/// Lays its children in rows, as many as fit, then the next row.
-private struct Flow: Layout {
-    var spacing: CGFloat = 6
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? .infinity
-        var x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0, widest: CGFloat = 0
-        for v in subviews {
-            let s = v.sizeThatFits(.unspecified)
-            if x > 0 && x + s.width > width { y += row + spacing; x = 0; row = 0 }
-            x += s.width + spacing
-            row = max(row, s.height)
-            widest = max(widest, x - spacing)
-        }
-        return CGSize(width: min(widest, width), height: y + row)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = bounds.minX, y = bounds.minY, row: CGFloat = 0
-        for v in subviews {
-            let s = v.sizeThatFits(.unspecified)
-            if x > bounds.minX && x + s.width > bounds.maxX { y += row + spacing; x = bounds.minX; row = 0 }
-            v.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(s))
-            x += s.width + spacing
-            row = max(row, s.height)
-        }
     }
 }

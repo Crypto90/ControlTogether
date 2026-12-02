@@ -222,7 +222,7 @@ fun HomeScreen(
                             modifier = Modifier.weight(1f),
                         )
                     }
-                    Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ButtonRow(Modifier.padding(top = 12.dp)) {
                         CtButton(if (avatar == null) "Choose a picture" else "Another picture", primary = false, onClick = onPickAvatar,
                             padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 8.dp))
                         if (avatar != null) CtButton("Remove", primary = false, onClick = onClearAvatar,

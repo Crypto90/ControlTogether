@@ -170,14 +170,14 @@ struct PlayView: View {
                 }
                 if let room = session.room { RoomActions(room: room, session: session) }
                 MusicCard(session: session)
-                HStack(spacing: 8) {
+                Flow(spacing: 8) {
                     Button("Chat") { chatOpen = true; menu = false }.buttonStyle(CtButtonStyle())
                     Button("Friends") { menu = false; model.openFriends() }.buttonStyle(CtButtonStyle(primary: false))
                     Button(touch ? "Hide touch" : "Touch controls") { touch.toggle() }.buttonStyle(CtButtonStyle(primary: false))
                     Button(stats == 0 ? "Stats" : stats == 1 ? "Every number" : "Hide stats") { stats = (stats + 1) % 3 }
                         .buttonStyle(CtButtonStyle(primary: false))
                 }.padding(.top, 14)
-                HStack(spacing: 8) {
+                Flow(spacing: 8) {
                     Button(session.talking ? "Stop talking" : "Talk") { session.talk(!session.talking) }
                         .buttonStyle(CtButtonStyle(primary: !session.talking))
                     if session.talking {
@@ -187,7 +187,7 @@ struct PlayView: View {
                         Button(session.camera ? "Camera off" : "Camera") { model.camera(!session.camera) }.buttonStyle(CtButtonStyle(primary: false))
                     }
                 }.padding(.top, 10)
-                HStack(spacing: 8) {
+                Flow(spacing: 8) {
                     Button("Back to the game") { menu = false }.buttonStyle(CtButtonStyle(primary: false))
                     Button("Settings") { menu = false; model.settingsOpen = true }.buttonStyle(CtButtonStyle(primary: false))
                     Button("Leave") { model.leave() }.buttonStyle(CtButtonStyle(primary: false))

@@ -104,7 +104,7 @@ struct RoomActions: View {
         VStack(alignment: .leading, spacing: 8) {
             if let pic = room.picture {
                 Text("PICTURE").font(Ct.font(12, .semibold)).foregroundColor(Ct.heading).padding(.top, 12)
-                HStack(spacing: 6) {
+                Flow(spacing: 6) {
                     ForEach([(0, "Auto"), (1, pic.originalHeight > 0 ? "Original \(pic.originalHeight)p" : "Original"),
                              (2, pic.smallerHeight > 0 ? "Smaller \(pic.smallerHeight)p" : "Smaller")], id: \.0) { choice, label in
                         Button(label) { session.setPicture(choice) }.buttonStyle(CtButtonStyle(primary: pic.choice == choice))
@@ -112,7 +112,7 @@ struct RoomActions: View {
                 }
             }
             if let c = room.control, c.holder == room.you, room.mode == "turns" {
-                HStack(spacing: 6) {
+                Flow(spacing: 6) {
                     if c.policy == "turns" { Button("End my turn") { session.endTurn() }.buttonStyle(CtButtonStyle(primary: false)) }
                     if c.mayPass {
                         ForEach(room.players.filter { $0.slot != room.you && ($0.canControl || $0.host) }.prefix(3)) { p in
@@ -122,7 +122,7 @@ struct RoomActions: View {
                 }.padding(.top, 12)
             }
             if room.gcModeForGuests != 0 {
-                HStack(spacing: 6) {
+                Flow(spacing: 6) {
                     Button("Game Mode") { session.switchMode(1) }.buttonStyle(CtButtonStyle(primary: room.gcModeForGuests == 1))
                     Button("Desktop Mode") { session.switchMode(2) }.buttonStyle(CtButtonStyle(primary: room.gcModeForGuests == 2))
                 }.padding(.top, 12)

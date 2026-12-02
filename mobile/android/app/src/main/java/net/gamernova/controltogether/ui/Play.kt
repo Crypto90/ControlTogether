@@ -260,7 +260,7 @@ fun PlayScreen(
                     room?.let { r -> RoomActions(r, session) }
                     MusicCard(session)
                     Spacer(Modifier.size(14.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ButtonRow {
                         CtButton("Chat", onClick = { chatOpen = true; menu = false })
                         CtButton("Friends", primary = false, onClick = { menu = false; onFriends() })
                         if (!tv) CtButton(if (touch) "Hide touch" else "Touch controls", primary = false, onClick = { touch = !touch })
@@ -268,13 +268,13 @@ fun PlayScreen(
                             onClick = { showStats = (showStats + 1) % 3 })
                     }
                     Spacer(Modifier.size(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ButtonRow {
                         CtButton(if (talking) "Stop talking" else "Talk", primary = !talking, onClick = { onTalk(!talking) })
                         if (talking) CtButton(if (muted) "Unmute" else "Mute", primary = false, onClick = { session.mute(!muted) })
                         onCamera?.let { cam -> CtButton(if (cameraOn) "Camera off" else "Camera", primary = false, onClick = { cam(!cameraOn) }) }
                     }
                     Spacer(Modifier.size(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ButtonRow {
                         CtButton("Back to the game", primary = false, onClick = { menu = false })
                         CtButton("Settings", primary = false, onClick = { menu = false; onSettings() })
                         CtButton("Leave", primary = false, onClick = onLeave)
@@ -317,7 +317,7 @@ internal fun RoomActions(room: net.gamernova.controltogether.RoomState, session:
     val pad = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 8.dp)
     room.picture?.let { pic ->
         Text("Picture", style = MaterialTheme.typography.labelMedium, color = Ct.heading, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        ButtonRow(spacing = 6.dp) {
             listOf(0 to "Auto", 1 to (if (pic.originalHeight > 0) "Original ${pic.originalHeight}p" else "Original"),
                 2 to (if (pic.smallerHeight > 0) "Smaller ${pic.smallerHeight}p" else "Smaller")).forEach { (choice, label) ->
                 CtButton(label, primary = pic.choice == choice, onClick = { session.setPicture(choice) }, padding = pad)
@@ -326,7 +326,7 @@ internal fun RoomActions(room: net.gamernova.controltogether.RoomState, session:
     }
     val c = room.control
     if (c != null && c.holder == room.you && room.mode == "turns") {
-        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        ButtonRow(Modifier.padding(top = 12.dp), spacing = 6.dp) {
             if (c.policy == "turns") CtButton("End my turn", primary = false, onClick = { session.endTurn() }, padding = pad)
             if (c.mayPass) room.players.filter { it.slot != room.you && (it.canControl || it.host) }.take(3).forEach { p ->
                 CtButton("Pass to ${p.name}", primary = false, onClick = { session.passControl(p.slot) }, padding = pad)
@@ -334,7 +334,7 @@ internal fun RoomActions(room: net.gamernova.controltogether.RoomState, session:
         }
     }
     if (room.gcModeForGuests != 0) {
-        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        ButtonRow(Modifier.padding(top = 12.dp), spacing = 6.dp) {
             CtButton("Game Mode", primary = room.gcModeForGuests == 1, onClick = { session.switchMode(1) }, padding = pad)
             CtButton("Desktop Mode", primary = room.gcModeForGuests == 2, onClick = { session.switchMode(2) }, padding = pad)
         }

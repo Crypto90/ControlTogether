@@ -120,7 +120,7 @@ fun SettingsScreen(
         item {
             Group("Picture") {
                 Option("Picture size", "Auto takes the smaller picture when the connection is too slow for the original.") {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ButtonRow(spacing = 6.dp) {
                         listOf(0 to "Auto", 1 to "Original", 2 to "Smaller").forEach { (c, label) ->
                             CtButton(label, primary = picture == c, onClick = { onPicture(c) }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
                         }
@@ -181,7 +181,7 @@ fun SettingsScreen(
                         else -> "Asked only for your internet address, so the meeting point can connect you. Google's, then Cloudflare's."
                     },
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ButtonRow(spacing = 6.dp) {
                         CtButton("Default", primary = stun.isEmpty() && !ownOpen, onClick = { stun = ""; keep.stun = ""; ownOpen = false; ownError = "" },
                             padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
                         CtButton("Never", primary = stun == "off", onClick = { stun = "off"; keep.stun = "off"; ownOpen = false; ownError = "" },
@@ -226,7 +226,7 @@ fun SettingsScreen(
                 val uri = LocalUriHandler.current
                 Text("ControlTogether ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleSmall)
                 Text("Core ${Native.version()} · free software under the GNU AGPL 3.0", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp))
-                Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ButtonRow(Modifier.padding(top = 12.dp)) {
                     CtButton("controltogether.com", primary = false, onClick = { runCatching { uri.openUri("https://controltogether.com") } },
                         padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
                     CtButton("Source code", primary = false, onClick = { runCatching { uri.openUri("https://github.com/Crypto90/ControlTogether") } },
