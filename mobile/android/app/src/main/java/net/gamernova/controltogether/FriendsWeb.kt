@@ -35,6 +35,18 @@ class FriendsWeb(context: Context, private val events: Events) {
     }
 
     private val main = Handler(Looper.getMainLooper())
+
+    /**
+     * Whether the system's web view reads the page's JavaScript (Chrome 90 and newer): an older one
+     * (an Android 7 to 10 device or a Fire TV stick that has not updated it) shows a blank page.
+     */
+    val webViewOk: Boolean = runCatching {
+        val version = androidx.webkit.WebViewCompat.getCurrentWebViewPackage(context)?.versionName ?: return@runCatching true
+        (version.substringBefore('.').toIntOrNull() ?: 0) >= 90
+    }.getOrDefault(true)
+    val webViewName: String = runCatching {
+        androidx.webkit.WebViewCompat.getCurrentWebViewPackage(context)?.let { "${it.packageName} ${it.versionName}" }
+    }.getOrNull() ?: ""
     private val loader = WebViewAssetLoader.Builder()
         .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
         .build()

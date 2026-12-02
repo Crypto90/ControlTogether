@@ -14,3 +14,8 @@ body.friends-app {
   border-left: 0;
   padding-top: env(safe-area-inset-top);
 }
+
+/* What a browser cannot promise: in the app the page's files come with the app itself */
+.friends-app .fr-private-web {
+  display: none;
+}
