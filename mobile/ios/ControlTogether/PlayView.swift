@@ -176,7 +176,7 @@ struct PlayView: View {
                     Button("Chat") { chatOpen = true; menu = false }.buttonStyle(CtButtonStyle())
                     Button("Friends") { menu = false; model.openFriends() }.buttonStyle(CtButtonStyle(primary: false))
                     if model.hud != nil {
-                        Button("Display") { menu = false; model.hud?.options() }.buttonStyle(CtButtonStyle(primary: false))
+                        Button("Overlays") { menu = false; model.hud?.options() }.buttonStyle(CtButtonStyle(primary: false))
                     }
                     Button(touch ? "Hide touch" : "Touch controls") { touch.toggle() }.buttonStyle(CtButtonStyle(primary: false))
                     Button(stats == 0 ? "Stats" : stats == 1 ? "Every number" : "Hide stats") { stats = (stats + 1) % 3 }

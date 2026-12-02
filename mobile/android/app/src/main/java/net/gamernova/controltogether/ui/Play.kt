@@ -270,7 +270,7 @@ fun PlayScreen(
                     ButtonRow {
                         CtButton("Chat", onClick = { chatOpen = true; menu = false })
                         CtButton("Friends", primary = false, onClick = { menu = false; onFriends() })
-                        onDisplay?.let { d -> CtButton("Display", primary = false, onClick = { menu = false; d() }) }
+                        onDisplay?.let { d -> CtButton("Overlays", primary = false, onClick = { menu = false; d() }) }
                         if (!tv) CtButton(if (touch) "Hide touch" else "Touch controls", primary = false, onClick = { touch = !touch })
                         CtButton(when (showStats) { 0 -> "Stats"; 1 -> "Every number"; else -> "Hide stats" }, primary = false,
                             onClick = { showStats = (showStats + 1) % 3 })
