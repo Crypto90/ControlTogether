@@ -58,7 +58,7 @@ has to be Chrome 90 or newer (else Friends say how to update it); iOS 16's is.
 
 | | Desktop | Android, TV | iPhone, iPad | Notes |
 | :--- | :---: | :---: | :---: | :--- |
-| A PS5 or PS4 over Remote Play | ✅ | ✅ | ✅ | the console library (lib/) in the core: found on the network or by address, registered with its PIN and the PSN account (Sony's sign-in page), login PIN, Put it to rest. Away from home over PSN: later. Untested with a real console |
+| A PS5 or PS4 over Remote Play | ✅ | ✅ | ✅ | the console library (lib/) in the core: found on the network or by address, registered with its PIN and the PSN account (Sony's sign-in page), login PIN, Put it to rest. Away from home over PSN (Play away from home, as the desktop's Play via PSN: the PSN sign-in kept and refreshed, the account's consoles from PSN, hole punching). Untested with a real console |
 | A game computer (controltogether-host) | ✅ | ✅ | ✅ | found, paired with the PIN it shows, played (the controller in hand plugged in there), Sleep, Its desktop. Untested with a real one |
 | Wake up & play | ✅ | ✅ | ✅ | a resting console woken from the start page |
 | DualSense effects | ✅ | 🟡 | ✅ | light bar (Android 12+); iOS also player lights and adaptive triggers (Apple's modes). Android has no adaptive triggers |
