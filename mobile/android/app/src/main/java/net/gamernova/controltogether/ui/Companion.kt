@@ -59,6 +59,12 @@ fun CompanionScreen(session: GuestSession, onSwap: () -> Unit, onLeave: () -> Un
             }
             stats?.let { s ->
                 Text("%.0f fps · %d ms".format(s.fps, s.rttMs), style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.size(10.dp))
+            }
+            // The buttons up here with the rest, so that the chat's input is the last thing at the bottom
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CtButton("Swap screens", primary = false, onClick = onSwap, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
+                CtButton("Leave", primary = false, onClick = onLeave, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
             }
         }
         Column(Modifier.padding(top = 10.dp).verticalScroll(rememberScrollState()).weight(0.38f)) {
@@ -68,10 +74,5 @@ fun CompanionScreen(session: GuestSession, onSwap: () -> Unit, onLeave: () -> Un
             chat = chat, you = room?.you ?: -1, onSend = { session.send(it) }, onClose = null,
             modifier = Modifier.fillMaxWidth().weight(0.62f).padding(top = 8.dp),
         )
-        Spacer(Modifier.size(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CtButton("Swap screens", primary = false, onClick = onSwap, padding = PaddingValues(horizontal = 16.dp, vertical = 10.dp))
-            CtButton("Leave", primary = false, onClick = onLeave, padding = PaddingValues(horizontal = 16.dp, vertical = 10.dp))
-        }
     }
 }
