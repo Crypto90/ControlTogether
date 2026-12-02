@@ -56,6 +56,13 @@ class FriendsWeb(context: Context, private val events: Events) {
                 return true
             }
         }
+        // What the page says on its console (an error above all) goes into the app's log
+        webChromeClient = object : android.webkit.WebChromeClient() {
+            override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean {
+                android.util.Log.i("ControlTogether", "friends page: ${m.message()} (${m.sourceId()}:${m.lineNumber()})")
+                return true
+            }
+        }
         addJavascriptInterface(Bridge(), "CtNative")
         loadUrl("https://appassets.androidplatform.net/assets/web/friends.html")
     }
@@ -96,6 +103,7 @@ class FriendsWeb(context: Context, private val events: Events) {
         when (m.optString("type")) {
             "ready" -> {
                 ready = true
+                android.util.Log.i("ControlTogether", "friends: ready, secure context ${m.optBoolean("secure")}")
                 waiting.forEach { view.evaluateJavascript(it, null) }
                 waiting.clear()
                 if (!m.optBoolean("secure")) android.util.Log.w("ControlTogether", "friends: no WebCrypto in the web view")
