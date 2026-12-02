@@ -246,8 +246,8 @@ class ConsoleSession private constructor(
             ConsoleSession(
                 c.name.ifBlank { if (c.ps5) "PS5" else "PS4" }, if (c.ps5) "PS5" else "PS4", true,
                 create = { l, e ->
-                    // H.265 where the console has it (a PS5): the same picture in less data
-                    Native.consoleCreate(c.host, c.ps5, c.registration, height, fps, if (c.ps5) 1 else 0, l, e)
+                    // H.265 where the console has it (a PS5): the same picture in less data; HDR where this screen shows it
+                    Native.consoleCreate(c.host, c.ps5, c.registration, height, fps, Hdr.consoleCodec(c.ps5), l, e)
                 },
                 start = { h -> if (Native.consoleStart(h)) null else "The session could not start." },
                 toSleep = { h -> Native.consoleSleep(h) },

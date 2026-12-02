@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "ctmobile.h"
+#include "hdr.h"
 
 #define LOG(...) __android_log_print(ANDROID_LOG_INFO, "ControlTogether", __VA_ARGS__)
 
@@ -160,6 +161,7 @@ class Video
 				AMediaFormat_setString(format, AMEDIAFORMAT_KEY_MIME, mime);
 				AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_WIDTH, width);
 				AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_HEIGHT, height);
+				const bool hdr = HdrFormat(format, codec_type, config); // an HDR picture said to be one
 				if(tuned)
 				{
 					AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_MAX_INPUT_SIZE, width * height);
@@ -175,7 +177,7 @@ class Video
 					st = AMediaCodec_start(codec);
 				if(st == AMEDIA_OK)
 				{
-					LOG("decoder started: %s %dx%d%s", mime, width, height, tuned ? " (low latency)" : "");
+					LOG("decoder started: %s %dx%d%s%s", mime, width, height, tuned ? " (low latency)" : "", hdr ? " HDR" : "");
 					break;
 				}
 				LOG("decoder refused the %s format (%d)", tuned ? "low-latency" : "plain", st);
@@ -391,6 +393,51 @@ void OnEnded(void *user, int reason)
 		env->CallVoidMethod(s->listener, s->on_ended, reason);
 }
 
+// The DualSense's haptics (ct_callbacks.haptics) to Kotlin's DualSense.haptics, a static method
+// found while a Java thread loads the library: a library thread's FindClass sees only the system's
+jclass dualsense_class = nullptr; // global
+jmethodID dualsense_haptics = nullptr;
+
+void HapticsBind(JNIEnv *env)
+{
+	jclass c = env->FindClass("net/gamernova/controltogether/DualSense");
+	jmethodID m = c ? env->GetStaticMethodID(c, "haptics", "([SII)V") : nullptr;
+	if(env->ExceptionCheck())
+	{
+		env->ExceptionClear();
+		m = nullptr;
+	}
+	if(c && m)
+	{
+		dualsense_class = static_cast<jclass>(env->NewGlobalRef(c));
+		dualsense_haptics = m;
+	}
+	if(c)
+		env->DeleteLocalRef(c);
+}
+
+void OnHaptics(void *user, const int16_t *pcm, size_t frames, int rate)
+{
+	Session *s = Session::Of(user);
+	if(!dualsense_class || s->closing || !pcm || frames == 0 || frames > 960)
+		return;
+	JNIEnv *env = Env();
+	if(!env)
+		return;
+	const jsize n = static_cast<jsize>(frames * 2);
+	jshortArray a = env->NewShortArray(n);
+	if(!a)
+	{
+		env->ExceptionClear();
+		return;
+	}
+	env->SetShortArrayRegion(a, 0, n, pcm);
+	env->CallStaticVoidMethod(dualsense_class, dualsense_haptics, a, static_cast<jint>(frames), static_cast<jint>(rate));
+	env->DeleteLocalRef(a);
+	if(env->ExceptionCheck())
+		env->ExceptionClear();
+}
+
 Session *From(jlong h) { return reinterpret_cast<Session *>(h); }
 
 /** A session's listener and callbacks, a friend's session's or one's own console's. */
@@ -435,6 +482,7 @@ ct_callbacks CallbacksOf(Session *s)
 	cb.music = OnMusic;
 	cb.inputs = OnInputs;
 	cb.console = OnConsole;
+	cb.haptics = OnHaptics;
 	return cb;
 }
 
@@ -453,6 +501,9 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *v, void *)
 {
 	vm = v;
 	pthread_key_create(&detach_key, [](void *) { vm->DetachCurrentThread(); });
+	JNIEnv *env = nullptr;
+	if(v->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) == JNI_OK)
+		HapticsBind(env);
 	return JNI_VERSION_1_6;
 }
 
