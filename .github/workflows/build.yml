@@ -252,12 +252,32 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  web-page:
+    # The web page's tests, as the Pages workflow runs them before it publishes web/ (after a merge):
+    # here too, so that a pull request, a release's above all, fails before the page could not be
+    # published (1.0.0 kept the page at 0.9.9: web/js/version.js was not set, and a test was stale)
+    name: Web page tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Test the page
+        # the page's files are modules without a package.json saying so
+        run: node --experimental-default-type=module --test test/web/*.test.mjs
+
   release:
     # Only for a tag, and only when every platform has built: the release gets
     # all its files at once, with the notes from CHANGELOG.md
     name: Publish the release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, windows, macos, relay-linux, pad-linux]
+    needs: [linux, windows, macos, relay-linux, pad-linux, web-page]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
