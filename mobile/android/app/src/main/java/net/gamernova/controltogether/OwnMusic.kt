@@ -98,8 +98,7 @@ class OwnMusic(private val context: Context, val hosting: Boolean) : MusicListen
     }
 
     private fun attach(make: () -> Long) {
-        val saved: List<OwnTrack>
-        synchronized(lock) {
+        val saved = synchronized(lock) {
             if (handle != 0L || gone) return
             handle = make()
             if (handle == 0L) return
@@ -109,9 +108,10 @@ class OwnMusic(private val context: Context, val hosting: Boolean) : MusicListen
             runCatching { JSONObject(prefs.getString("folder_covers", "{}") ?: "{}") }.getOrNull()?.let { o ->
                 o.keys().forEach { k -> folderCovers[k] = o.optString(k) }
             }
-            saved = loadList()
-            saved.forEach { t -> RoomNative.musicAdd(handle, t.uri, utf8(t.title), utf8(t.artist), utf8(t.album), t.durationMs.toInt()) }
+            val list = loadList()
+            list.forEach { t -> RoomNative.musicAdd(handle, t.uri, utf8(t.title), utf8(t.artist), utf8(t.album), t.durationMs.toInt()) }
             restored = true
+            list
         }
         // Their covers again (and tags that changed)
         saved.forEach { readTags(it.uri) }
