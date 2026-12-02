@@ -34,8 +34,8 @@ Status: ✅ in the apps · 🟡 in part · ⬜ to come · ✖ not possible there
 | Chat: replies, reactions, read marks, link previews, emoji | ✅ | ✅ | ✅ | emoji from the system's keyboard; shortcodes and sending a preview of one's own link: later |
 | Players: pictures, controllers, battery, supporter heart, who talks | ✅ | ✅ | ✅ | |
 | My picture | ✅ | ✅ | ✅ | the system's photo picker |
-| Controller skins (drawn for everybody) | ✅ | ⬜ | ⬜ | phase 2; a look never travels to guests |
-| Everybody on the game picture (overlays) | ✅ | ⬜ | ⬜ | phase 2 |
+| Controller skins (drawn for everybody) | ✅ | ✅ | ✅ | the page's own drawing (web/hud.html) over the picture; others' skin files checked by the app (`ct_skin_check`). A stream look (theme) never travels to guests |
+| Everybody on the game picture (overlays) | ✅ | ✅ | ✅ | the page's display and its Overlays options (players, webcams, everybody's controller, what the console gets, notes, arrange mode), in the session menu as Overlays |
 | Second screen (AYN Thor) | – | ✅ | – | |
 | Recent sessions | ✅ | ✅ | ✅ | |
 
@@ -76,7 +76,7 @@ has to be Chrome 90 or newer (else Friends say how to update it); iOS 16's is.
 | | Desktop | Android, TV | iPhone, iPad | Notes |
 | :--- | :---: | :---: | :---: | :--- |
 | Settings (name, picture, network, meeting point, stream quality, sound, controllers) | ✅ | ✅ | ✅ | picture size; game, voices and room music each with its volume; controller test and rumble strength (the desktop's six levels); meeting point and STUN server; About. Hosting's settings come with hosting |
-| Supporter key, Ko-fi codes, skins | ✅ | ⬜ | ⬜ | phase 2 |
+| Supporter key, Ko-fi codes, skins | ✅ | ✅ | ✅ | Settings › Controller skins: the page's skins page (web/looks.html) with the project's skins (try on, wear, choose with a code's credits), codes from Ko-fi, membership keys; proofs and the installation key as the desktop's |
 | Updates | ✅ (in the app) | ✅ | ⬜ | Android: Settings › Updates installs the release's APK, checked against its `.sha256`, with Android's confirmation; once a day at the start (`mobile/README.md`, "Updates and signing"). iOS: through the store or re-signing |
 | Stores | – | ⬜ | ⬜ | later: Play Store, Amazon Appstore, App Store (needs an Apple Developer account) |
 
@@ -85,8 +85,10 @@ has to be Chrome 90 or newer (else Friends say how to update it); iOS 16's is.
 1. **Phase 1, a guest like the desktop's (done 2026-12-02):** picture choice, the statistics' levels,
    turns, mode switch, muting a player, the chat's replies, reactions, read marks and link previews,
    players' pictures, battery, who talks, my picture, recent sessions, rumble on iOS.
-2. **Phase 2:** friends, webcams, room music's player, controller skins and the overlays on the game
-   picture, supporter key and Ko-fi codes, the settings pages, the Android app's own updates.
+2. **Phase 2 (done 2026-12-02, real devices untested):** friends, webcams, room music's player,
+   controller skins and the overlays on the game picture, supporter key and Ko-fi codes, the
+   settings pages, the Android app's own updates. Playing music of one's own to the room and push
+   notifications: later.
 3. **Phase 3:** a PS5 or PS4 and a game computer of your own, DualSense effects, keyboard and mouse,
    remote desktop.
 4. **Phase 4:** hosting a PS5 or PS4 from Android (and iOS while in front).

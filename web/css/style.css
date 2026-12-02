@@ -4756,6 +4756,19 @@ kbd {
   z-index: 1;
 }
 
+/* A narrow phone (the page, the phone apps): the stage's controller smaller, so that it stays whole */
+@media (max-width: 440px) {
+  .skin-stage-pad > .pad {
+    zoom: 0.8;
+  }
+}
+
+@media (max-width: 370px) {
+  .skin-stage-pad > .pad {
+    zoom: 0.68;
+  }
+}
+
 .skin-stage-status {
   position: absolute;
   top: 12px;
