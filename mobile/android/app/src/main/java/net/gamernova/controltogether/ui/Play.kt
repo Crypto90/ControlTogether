@@ -100,6 +100,8 @@ fun PlayScreen(
     val stats by session.stats.collectAsState()
     var menu by remember { mutableStateOf(false) }
     var chatOpen by remember { mutableStateOf(false) }
+    /** Remote desktop: the finger is the host computer's pointer (where the host lets us). */
+    var desktop by remember { mutableStateOf(false) }
     /** The statistics: 0 off, 1 one line, 2 every number (as the desktop's stats button steps). */
     var showStats by remember { mutableStateOf(0) }
     var touch by remember { mutableStateOf(!tv) }
@@ -149,12 +151,16 @@ fun PlayScreen(
             modifier = Modifier.fillMaxSize().wrapContentSize(Alignment.Center).aspectRatio(ratio),
         )
 
+        if (desktop && room?.desktop == true) {
+            DesktopLayer(ratio, send = { b, x, y, w, keys -> session.keyMouse(b, 0, 0, w, keys, true, x, y) }, onDone = { desktop = false })
+        }
+
         // A tap on the picture opens the menu (phones and tablets)
-        if (!tv && phase is Phase.Playing && !(touch && !padInUse)) {
+        if (!tv && phase is Phase.Playing && !(touch && !padInUse) && !desktop) {
             Box(Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { menu = !menu })
         }
 
-        if (phase is Phase.Playing && touch && !padInUse && !tv) {
+        if (phase is Phase.Playing && touch && !padInUse && !tv && !desktop) {
             TouchControls(playstation = playstation, onPad = onTouchPad)
             // A small button in the touch layout for the menu
             Box(
@@ -271,6 +277,7 @@ fun PlayScreen(
                         CtButton("Chat", onClick = { chatOpen = true; menu = false })
                         CtButton("Friends", primary = false, onClick = { menu = false; onFriends() })
                         onDisplay?.let { d -> CtButton("Overlays", primary = false, onClick = { menu = false; d() }) }
+                        if (room?.desktop == true) CtButton("Remote desktop", primary = false, onClick = { menu = false; desktop = true })
                         if (!tv) CtButton(if (touch) "Hide touch" else "Touch controls", primary = false, onClick = { touch = !touch })
                         CtButton(when (showStats) { 0 -> "Stats"; 1 -> "Every number"; else -> "Hide stats" }, primary = false,
                             onClick = { showStats = (showStats + 1) % 3 })

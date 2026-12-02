@@ -22,6 +22,7 @@ struct HomeView: View {
                 header
                 joinCard
                 ConsolesSection()
+                GameComputersSection()
                 nameCard
                 if !model.recent.isEmpty { recentSection }
                 roomsSection

@@ -23,6 +23,8 @@ struct Player: Identifiable, Equatable {
     let media: Int
     /// The hash of their picture (Session.blobs), or empty.
     let avatar: String
+    /// The host lets them play a game on its computer with mouse and keyboard.
+    var keyMouse = false
 }
 
 /// One at a time: who plays, who is next, how long is left.
@@ -53,6 +55,8 @@ struct RoomState: Equatable {
     let source: Int
     let asleep: Bool
     let gcModeForGuests: Int
+    /// The host lets us control its computer (remote desktop).
+    var desktop = false
     let control: Control?
     let picture: PictureNow?
     let players: [Player]
@@ -73,6 +77,7 @@ struct RoomState: Equatable {
             source: o["source"] as? Int ?? 0,
             asleep: o["asleep"] as? Bool ?? false,
             gcModeForGuests: o["gcModeForGuests"] as? Int ?? 0,
+            desktop: o["desktop"] as? Bool ?? false,
             control: (o["control"] as? [String: Any]).map { c in
                 Control(policy: c["policy"] as? String ?? "", holder: c["holder"] as? Int ?? -1, next: c["next"] as? Int ?? -1,
                         turnMs: c["turnMs"] as? Int ?? 0, leftMs: c["leftMs"] as? Int ?? 0,
@@ -90,7 +95,7 @@ struct RoomState: Equatable {
                     canControl: p["canControl"] as? Bool ?? false, controller: p["controller"] as? Int ?? 0,
                     web: p["web"] as? Bool ?? false, supporter: p["supporter"] as? Bool ?? false,
                     mayWake: p["mayWake"] as? Bool ?? false, battery: p["battery"] as? Int ?? 255,
-                    media: p["media"] as? Int ?? 0, avatar: p["avatar"] as? String ?? "")
+                    media: p["media"] as? Int ?? 0, avatar: p["avatar"] as? String ?? "", keyMouse: p["keyMouse"] as? Bool ?? false)
             })
     }
 }
@@ -283,6 +288,16 @@ final class Session: ObservableObject {
         video.onNeedKeyframe = { [weak self] in self?.requestKeyframe() }
         audio.onMic = { [weak self] pcm, frames, rate in
             self?.withHandle { ct_session_mic($0, pcm, frames, Int32(rate)) }
+        }
+    }
+
+    /// Mouse and keyboard to the host's computer, or with `absolute` the pointer at x, y (0...65535) over its picture.
+    func keyMouse(buttons: Int, moveX: Int, moveY: Int, wheelY: Int, keys: [UInt8], absolute: Bool, x: Int, y: Int) {
+        withHandle { h in
+            keys.withUnsafeBufferPointer { k in
+                ct_session_key_mouse(h, Int32(buttons), Int32(moveX), Int32(moveY), Int32(wheelY), 0, k.baseAddress, k.count,
+                                     absolute ? 1 : 0, Int32(x), Int32(y))
+            }
         }
     }
 

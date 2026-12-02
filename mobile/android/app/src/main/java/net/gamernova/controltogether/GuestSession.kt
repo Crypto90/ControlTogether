@@ -29,6 +29,8 @@ data class Player(
     val media: Int,
     /** The hash of their picture (GuestSession.blobs), or empty. */
     val avatar: String,
+    /** The host lets them play a game on its computer with mouse and keyboard. */
+    val keyMouse: Boolean = false,
 )
 
 /** One at a time: who plays, who is next, how long is left. */
@@ -52,6 +54,8 @@ data class RoomState(
     val gcModeForGuests: Int,
     /** A game computer switching: 1 to the desktop, 2 to Game Mode, 3 its desktop asks what to share; else 0. */
     val gcSwitching: Int,
+    /** The host lets us control its computer (remote desktop). */
+    val desktop: Boolean = false,
     val control: Control?,
     val picture: PictureNow?,
     val players: List<Player>,
@@ -78,6 +82,7 @@ data class RoomState(
                     battery = p.optInt("battery", 255),
                     media = p.optInt("media"),
                     avatar = p.optString("avatar"),
+                    keyMouse = p.optBoolean("keyMouse"),
                 )
             }
             val c = o.optJSONObject("control")
@@ -95,6 +100,7 @@ data class RoomState(
                 talkOnly = o.optBoolean("talkOnly"),
                 gcModeForGuests = o.optInt("gcModeForGuests"),
                 gcSwitching = o.optInt("gcSwitching"),
+                desktop = o.optBoolean("desktop"),
                 control = c?.let {
                     Control(it.optString("policy"), it.optInt("holder", -1), it.optInt("next", -1), it.optLong("turnMs"),
                         it.optLong("leftMs"), it.optBoolean("mayPass"), it.optBoolean("paused"))
@@ -346,6 +352,11 @@ class GuestSession(
     fun read(seq: Int) = synchronized(lock) {
         if (started && !closed)
             Native.chatRead(handle, seq)
+    }
+
+    /** Mouse and keyboard to the host's computer, or the pointer over its picture (remote desktop). */
+    fun keyMouse(buttons: Int, moveX: Int, moveY: Int, wheelY: Int, keys: ByteArray, absolute: Boolean, x: Int, y: Int) = synchronized(lock) {
+        if (started && !closed) Native.keyMouse(handle, buttons, moveX, moveY, wheelY, 0, keys, absolute, x, y)
     }
 
     fun wake() = synchronized(lock) {

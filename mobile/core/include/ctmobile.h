@@ -229,6 +229,16 @@ int ct_installation_public(const uint8_t seed[32], char *public_text, size_t pub
  */
 int ct_proof_pick(const char *proofs, const uint8_t seed[32], const char *skin_id, char *out, size_t out_size);
 
+/*
+ * Mouse and keyboard to the host's computer, where the host lets this player ("keyMouse" of a
+ * player in the state) or lets this guest control its computer (remote desktop, "desktop" in the
+ * state): buttons (1 left, 2 right, 4 middle), the movement's and the wheel's running totals
+ * (the wheel in 1/120 notches), the keys held as USB HID usages (at most 16); with `absolute` the
+ * pointer at x, y (0..65535 over the picture from its top left) instead of a movement.
+ */
+void ct_session_key_mouse(ct_session *session, int buttons, int move_x, int move_y, int wheel_y, int wheel_x,
+	const uint8_t *keys, size_t key_count, int absolute, int x, int y);
+
 /* Whether to get everybody's inputs (the inputs callback), for the display on the game picture. */
 void ct_session_want_inputs(ct_session *session, int on);
 
@@ -348,6 +358,38 @@ void ct_console_stats_json(ct_console *console, char *out, size_t out_size);
 /* Ends the session (if it still runs) and frees it. */
 void ct_console_free(ct_console *console);
 
+/* ------------------------------------------------------------------ keyboard and mouse */
+
+/*
+ * The keyboard and the mouse as a controller, as the desktop app's (its "shooter" layout: WASD,
+ * the mouse aims the right stick, its buttons R2 and L2, Space Cross, Escape Options, F8 lets
+ * the mouse go). Keys by USB HID usage; mouse buttons CT_KEYPAD_MOUSE + 1 (left) to + 5. Times
+ * in milliseconds of any steady clock.
+ */
+enum
+{
+	CT_KEYPAD_MOUSE = 0x40000000u,
+	CT_KEYPAD_WHEEL_UP = 0x40001001u,
+	CT_KEYPAD_WHEEL_DOWN = 0x40001002u
+};
+enum
+{
+	CT_KEYPAD_NOTHING = 0, /* not bound: the key is someone else's */
+	CT_KEYPAD_BOUND = 1,
+	CT_KEYPAD_CATCH = 2 /* the key that catches the mouse for aiming and lets it go */
+};
+typedef struct ct_keypad ct_keypad;
+ct_keypad *ct_keypad_new(void);
+void ct_keypad_free(ct_keypad *keypad);
+int ct_keypad_press(ct_keypad *keypad, uint32_t input, int down);
+void ct_keypad_wheel(ct_keypad *keypad, int notches, uint64_t now_ms);
+void ct_keypad_move(ct_keypad *keypad, double dx, double dy, uint64_t now_ms);
+/* Whether the mouse aims (moves the stick; its buttons count): on at first. */
+void ct_keypad_aim(ct_keypad *keypad, int on);
+void ct_keypad_release_all(ct_keypad *keypad);
+/* The controller now, into `pad`; 1 when it still changes by itself (ask again soon). */
+int ct_keypad_state(ct_keypad *keypad, uint64_t now_ms, ct_pad *pad);
+
 /* ------------------------------------------------------------------ a game computer of one's own */
 
 /*
@@ -384,6 +426,12 @@ void ct_gc_request_keyframe(ct_gc *gc);
 int ct_gc_power(ct_gc *gc, int action);
 /* 1 Game Mode, 2 Desktop Mode (SteamOS). */
 void ct_gc_switch_mode(ct_gc *gc, int mode);
+/*
+ * Its desktop from here: the pointer at x, y (0..65535 over the picture), buttons (1 left, 2 right,
+ * 4 middle), the wheel moved by wheel_y/wheel_x (1/120 notches) since the last, the keys held as
+ * USB HID usages; `gone` lets go of everything.
+ */
+void ct_gc_desktop(ct_gc *gc, int buttons, int x, int y, int wheel_y, int wheel_x, const uint8_t *keys, size_t key_count, int gone);
 void ct_gc_stats_json(ct_gc *gc, char *out, size_t out_size);
 void ct_gc_free(ct_gc *gc);
 

@@ -12,6 +12,8 @@ struct PlayView: View {
     @ObservedObject private var pads: Pads
     @State private var menu = false
     @State private var chatOpen = false
+    /// Remote desktop: the finger is the host computer's pointer (where the host lets us).
+    @State private var desktop = false
     /// The statistics: 0 off, 1 one line, 2 every number (as the desktop's stats button steps).
     @State private var stats = 0
     @State private var touch = true
@@ -31,7 +33,11 @@ struct PlayView: View {
             Color.black.ignoresSafeArea()
             VideoView(video: session.video).ignoresSafeArea()
 
-            if session.phase == .playing && touch && !pads.inUse {
+            if desktop && session.phase == .playing && session.room?.desktop == true {
+                let r = session.room.map { $0.width > 0 && $0.height > 0 ? CGFloat($0.width) / CGFloat($0.height) : 16 / 9 } ?? 16 / 9
+                DesktopLayer(ratio: r, send: { b, x, y, w, k in session.keyMouse(buttons: b, moveX: 0, moveY: 0, wheelY: w, keys: k, absolute: true, x: x, y: y) },
+                             done: { desktop = false })
+            } else if session.phase == .playing && touch && !pads.inUse {
                 TouchControls(playstation: playstation) { model.setTouch($0) }
                     .ignoresSafeArea()
                 Button { menu = true } label: {
@@ -178,6 +184,9 @@ struct PlayView: View {
                     Button("Friends") { menu = false; model.openFriends() }.buttonStyle(CtButtonStyle(primary: false))
                     if model.hud != nil {
                         Button("Overlays") { menu = false; model.hud?.options() }.buttonStyle(CtButtonStyle(primary: false))
+                    }
+                    if session.room?.desktop == true {
+                        Button("Remote desktop") { menu = false; desktop = true }.buttonStyle(CtButtonStyle(primary: false))
                     }
                     Button(touch ? "Hide touch" : "Touch controls") { touch.toggle() }.buttonStyle(CtButtonStyle(primary: false))
                     Button(stats == 0 ? "Stats" : stats == 1 ? "Every number" : "Hide stats") { stats = (stats + 1) % 3 }

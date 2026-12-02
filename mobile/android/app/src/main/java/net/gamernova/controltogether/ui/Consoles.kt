@@ -274,6 +274,7 @@ fun ConsolePlayScreen(
     var touch by remember { mutableStateOf(true) }
     var showStats by remember { mutableStateOf(false) }
     var pin by remember { mutableStateOf("") }
+    var desktop by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(
             factory = { context ->
@@ -288,9 +289,11 @@ fun ConsolePlayScreen(
             modifier = Modifier.fillMaxSize().wrapContentSize(Alignment.Center).aspectRatio(16f / 9f),
         )
         val playing = state is ConsoleSession.State.Playing
-        if (!tv && playing && !(touch && !padInUse))
+        if (desktop && playing)
+            DesktopLayer(16f / 9f, send = { b, x, y, w, keys -> session.desktop(b, x, y, w, keys) }, onDone = { desktop = false })
+        if (!tv && playing && !(touch && !padInUse) && !desktop)
             Box(Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { menu = !menu })
-        if (playing && touch && !padInUse && !tv) {
+        if (playing && touch && !padInUse && !tv && !desktop) {
             TouchControls(playstation = session.playstation, onPad = onTouchPad)
             Box(Modifier.fillMaxSize().padding(top = 56.dp), contentAlignment = Alignment.TopCenter) {
                 CtButton("☰", primary = false, onClick = { menu = true }, padding = PaddingValues(horizontal = 14.dp, vertical = 6.dp))
@@ -335,6 +338,7 @@ fun ConsolePlayScreen(
                     ButtonRow {
                         if (!tv) CtButton(if (touch) "Hide touch" else "Touch controls", primary = false, onClick = { touch = !touch })
                         CtButton(if (showStats) "Hide stats" else "Stats", primary = false, onClick = { showStats = !showStats })
+                        if (session.label == "Game computer" && !tv) CtButton("Its desktop", primary = false, onClick = { menu = false; desktop = true })
                     }
                     Spacer(Modifier.size(10.dp))
                     ButtonRow {

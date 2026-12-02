@@ -594,6 +594,50 @@ JNIEXPORT void JNICALL FN(gcCancel)(JNIEnv *, jobject, jlong h) { ct_gc_cancel(F
 JNIEXPORT jboolean JNICALL FN(gcPower)(JNIEnv *, jobject, jlong h, jint action) { return ct_gc_power(From(h)->gc, action) ? JNI_TRUE : JNI_FALSE; }
 JNIEXPORT void JNICALL FN(gcSwitchMode)(JNIEnv *, jobject, jlong h, jint mode) { ct_gc_switch_mode(From(h)->gc, mode); }
 
+// ---- keyboard and mouse
+
+std::vector<uint8_t> Vec(JNIEnv *env, jbyteArray data);
+
+JNIEXPORT jlong JNICALL FN(keypadNew)(JNIEnv *, jobject) { return reinterpret_cast<jlong>(ct_keypad_new()); }
+JNIEXPORT void JNICALL FN(keypadFree)(JNIEnv *, jobject, jlong k) { ct_keypad_free(reinterpret_cast<ct_keypad *>(k)); }
+JNIEXPORT jint JNICALL FN(keypadPress)(JNIEnv *, jobject, jlong k, jint input, jboolean down)
+{
+	return ct_keypad_press(reinterpret_cast<ct_keypad *>(k), static_cast<uint32_t>(input), down ? 1 : 0);
+}
+JNIEXPORT void JNICALL FN(keypadWheel)(JNIEnv *, jobject, jlong k, jint notches, jlong now)
+{
+	ct_keypad_wheel(reinterpret_cast<ct_keypad *>(k), notches, static_cast<uint64_t>(now));
+}
+JNIEXPORT void JNICALL FN(keypadMove)(JNIEnv *, jobject, jlong k, jfloat dx, jfloat dy, jlong now)
+{
+	ct_keypad_move(reinterpret_cast<ct_keypad *>(k), dx, dy, static_cast<uint64_t>(now));
+}
+JNIEXPORT void JNICALL FN(keypadAim)(JNIEnv *, jobject, jlong k, jboolean on) { ct_keypad_aim(reinterpret_cast<ct_keypad *>(k), on ? 1 : 0); }
+JNIEXPORT void JNICALL FN(keypadReleaseAll)(JNIEnv *, jobject, jlong k) { ct_keypad_release_all(reinterpret_cast<ct_keypad *>(k)); }
+
+/** The controller now: [buttons, l2, r2, lx, ly, rx, ry, busy]. */
+JNIEXPORT jintArray JNICALL FN(keypadState)(JNIEnv *env, jobject, jlong k, jlong now)
+{
+	ct_pad p{};
+	const int busy = ct_keypad_state(reinterpret_cast<ct_keypad *>(k), static_cast<uint64_t>(now), &p);
+	const jint v[8] = { static_cast<jint>(p.buttons), p.l2, p.r2, p.left_x, p.left_y, p.right_x, p.right_y, busy };
+	jintArray a = env->NewIntArray(8);
+	env->SetIntArrayRegion(a, 0, 8, v);
+	return a;
+}
+
+/** Mouse and keyboard to the host's computer, or the pointer over its picture (remote desktop). */
+JNIEXPORT void JNICALL FN(keyMouse)(JNIEnv *env, jobject, jlong h, jint buttons, jint mx, jint my, jint wy, jint wx,
+	jbyteArray keys, jboolean absolute, jint x, jint y)
+{
+	const std::vector<uint8_t> k = Vec(env, keys);
+	Session *s = From(h);
+	if(s->gc)
+		ct_gc_desktop(s->gc, buttons, x, y, wy, wx, k.data(), k.size(), 0);
+	else if(s->session)
+		ct_session_key_mouse(s->session, buttons, mx, my, wy, wx, k.data(), k.size(), absolute ? 1 : 0, x, y);
+}
+
 /** Looking for consoles: the listener's onFound([B) gets each as JSON. */
 struct Finder
 {

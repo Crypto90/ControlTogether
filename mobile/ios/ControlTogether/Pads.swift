@@ -40,6 +40,98 @@ final class Pads: ObservableObject {
             self?.onChange?(PadState())
         })
         GCController.controllers().forEach { attach($0) }
+        // A keyboard and a mouse: their keys (GCKeyCode is the USB HID usage) and movements
+        observers.append(center.addObserver(forName: .GCKeyboardDidConnect, object: nil, queue: .main) { [weak self] n in
+            self?.attachKeyboard(n.object as? GCKeyboard)
+        })
+        observers.append(center.addObserver(forName: .GCMouseDidConnect, object: nil, queue: .main) { [weak self] n in
+            self?.attachMouse(n.object as? GCMouse)
+        })
+        attachKeyboard(GCKeyboard.coalesced)
+        GCMouse.mice().forEach { attachMouse($0) }
+    }
+
+    /// A key went down or up (its USB HID usage).
+    var onKey: ((Int, Bool) -> Void)?
+    /// The mouse moved (down and right positive), a button (1 left, 2 right, 3 middle), the wheel (notches, up positive).
+    var onMouseMove: ((Double, Double) -> Void)?
+    var onMouseButton: ((Int, Bool) -> Void)?
+    var onWheel: ((Int) -> Void)?
+
+    private func attachKeyboard(_ k: GCKeyboard?) {
+        k?.keyboardInput?.keyChangedHandler = { [weak self] _, _, code, pressed in
+            DispatchQueue.main.async { self?.onKey?(Int(code.rawValue), pressed) }
+        }
+    }
+
+    private func attachMouse(_ m: GCMouse?) {
+        guard let input = m?.mouseInput else { return }
+        input.mouseMovedHandler = { [weak self] _, dx, dy in
+            DispatchQueue.main.async { self?.onMouseMove?(Double(dx), Double(-dy)) }
+        }
+        input.leftButton.pressedChangedHandler = { [weak self] _, _, on in DispatchQueue.main.async { self?.onMouseButton?(1, on) } }
+        input.rightButton?.pressedChangedHandler = { [weak self] _, _, on in DispatchQueue.main.async { self?.onMouseButton?(2, on) } }
+        input.middleButton?.pressedChangedHandler = { [weak self] _, _, on in DispatchQueue.main.async { self?.onMouseButton?(3, on) } }
+        input.scroll.yAxis.valueChangedHandler = { [weak self] _, v in
+            let notches = Int(v.rounded())
+            if notches != 0 { DispatchQueue.main.async { self?.onWheel?(notches) } }
+        }
+    }
+
+    // ---- what the game sets on a DualSense: its light bar, player lights and adaptive triggers
+
+    func effect(_ o: [String: Any]) {
+        guard let c = GCController.current ?? GCController.controllers().first else { return }
+        switch o["event"] as? String ?? "" {
+        case "led":
+            let rgb = o["rgb"] as? [Int] ?? [0, 0, 0]
+            guard rgb.count == 3 else { return }
+            c.light?.color = GCColor(red: Float(rgb[0]) / 255, green: Float(rgb[1]) / 255, blue: Float(rgb[2]) / 255)
+        case "player":
+            let i = (o["index"] as? Int ?? 0) - 1
+            c.playerIndex = GCControllerPlayerIndex(rawValue: i) ?? .indexUnset
+        case "triggers":
+            guard let ds = c.extendedGamepad as? GCDualSenseGamepad else { return }
+            Self.trigger(ds.leftTrigger, type: o["typeLeft"] as? Int ?? 0, p: o["left"] as? [Int] ?? [])
+            Self.trigger(ds.rightTrigger, type: o["typeRight"] as? Int ?? 0, p: o["right"] as? [Int] ?? [])
+        default:
+            break
+        }
+    }
+
+    /**
+     The DualSense's trigger effect as the game sends it (its mode byte and ten parameters) in
+     Apple's terms: resistance from a point, a section like a gun's trigger, or vibration. The
+     zone forms (0x21, 0x25, 0x26) are taken at their first zone and their strength.
+     */
+    private static func trigger(_ t: GCDualSenseAdaptiveTrigger, type: Int, p: [Int]) {
+        let v = p + [Int](repeating: 0, count: max(0, 10 - p.count))
+        func f(_ x: Int, _ of: Float = 255) -> Float { max(0, min(1, Float(x) / of)) }
+        func zones() -> (first: Float, last: Float) {
+            let bits = v[0] | v[1] << 8
+            guard bits != 0 else { return (0, 1) }
+            let first = (0..<10).first { bits & (1 << $0) != 0 } ?? 0
+            let last = (0..<10).last { bits & (1 << $0) != 0 } ?? 9
+            return (Float(first) / 9, Float(last) / 9)
+        }
+        switch type {
+        case 0x01: t.setModeFeedbackWithStartPosition(f(v[0]), resistiveStrength: f(v[1]))
+        case 0x02: t.setModeWeaponWithStartPosition(f(v[0]), endPosition: f(v[1]), resistiveStrength: f(v[2]))
+        case 0x06: t.setModeVibrationWithStartPosition(f(v[2]), amplitude: f(v[1]), frequency: f(v[0]))
+        case 0x21: t.setModeFeedbackWithStartPosition(zones().first, resistiveStrength: f((v[2] & 7) + 1, 8))
+        case 0x25: t.setModeWeaponWithStartPosition(zones().first, endPosition: zones().last, resistiveStrength: f(v[2] + 1, 8))
+        case 0x26: t.setModeVibrationWithStartPosition(zones().first, amplitude: f((v[2] & 7) + 1, 8), frequency: f(v[8]))
+        default: t.setModeOff()
+        }
+    }
+
+    /// Back to the controller's own: no light set, triggers free.
+    func clearEffects() {
+        guard let c = GCController.current ?? GCController.controllers().first else { return }
+        if let ds = c.extendedGamepad as? GCDualSenseGamepad {
+            ds.leftTrigger.setModeOff()
+            ds.rightTrigger.setModeOff()
+        }
     }
 
     deinit {

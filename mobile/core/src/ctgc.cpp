@@ -397,6 +397,25 @@ void ct_gc_switch_mode(ct_gc *gc, int mode)
 		gc->client->SwitchMode(static_cast<uint8_t>(mode));
 }
 
+void ct_gc_desktop(ct_gc *gc, int buttons, int x, int y, int wheel_y, int wheel_x, const uint8_t *keys, size_t key_count, int gone)
+{
+	if(!gc || !gc->started)
+		return;
+	if(gone)
+	{
+		gc->client->LetGoDesktop();
+		return;
+	}
+	KeyMouseState k;
+	k.buttons = static_cast<uint8_t>(buttons);
+	for(size_t i = 0; keys && i < key_count && i < KeyMouseState::kMaxKeys; i++)
+		k.keys.push_back(keys[i]);
+	k.absolute = true;
+	k.x = static_cast<uint16_t>(std::max(0, std::min(65535, x)));
+	k.y = static_cast<uint16_t>(std::max(0, std::min(65535, y)));
+	gc->client->MoveDesktop(k, wheel_y, wheel_x);
+}
+
 void ct_gc_stats_json(ct_gc *gc, char *out, size_t out_size)
 {
 	if(!gc || !gc->started)

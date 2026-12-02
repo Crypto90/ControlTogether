@@ -134,6 +134,7 @@ std::string StateJson(const SessionState &s, const PictureState *picture)
 	j += ",\"talkOnly\":" + std::string(Bool(s.stream.TalkOnly()));
 	j += ",\"gcSwitching\":" + std::to_string(s.stream.gc_switching);
 	j += ",\"gcModeForGuests\":" + std::to_string(s.stream.gc_mode_for_guests);
+	j += ",\"desktop\":" + std::string(Bool(s.desktop));
 	if(s.has_control)
 	{
 		const ControlState &c = s.control;
@@ -170,6 +171,7 @@ std::string StateJson(const SessionState &s, const PictureState *picture)
 		j += ",\"mayWake\":" + std::string(Bool(p.flags & kParticipantMayWake));
 		j += ",\"web\":" + std::string(Bool(p.flags & kParticipantWeb));
 		j += ",\"supporter\":" + std::string(Bool(p.flags & kParticipantSupporter));
+		j += ",\"keyMouse\":" + std::string(Bool(p.flags & kParticipantKeyMouse));
 		j += ",\"controller\":" + std::to_string(static_cast<int>(p.controller));
 		j += ",\"battery\":" + std::to_string(p.battery);
 		j += ",\"player\":" + std::to_string(p.player);
@@ -1002,6 +1004,25 @@ int ct_room_code_open(const uint8_t alias[64], const char *sealed, char *invite,
 		return 0;
 	Copy(app, invite, invite_size);
 	return 1;
+}
+
+void ct_session_key_mouse(ct_session *s, int buttons, int move_x, int move_y, int wheel_y, int wheel_x,
+	const uint8_t *keys, size_t key_count, int absolute, int x, int y)
+{
+	if(!s || !s->client || !s->client->IsConnected())
+		return;
+	KeyMouseState k;
+	k.buttons = static_cast<uint8_t>(buttons);
+	k.move_x = move_x;
+	k.move_y = move_y;
+	k.wheel_y = wheel_y;
+	k.wheel_x = wheel_x;
+	for(size_t i = 0; keys && i < key_count && i < KeyMouseState::kMaxKeys; i++)
+		k.keys.push_back(keys[i]);
+	k.absolute = absolute != 0;
+	k.x = static_cast<uint16_t>(std::max(0, std::min(65535, x)));
+	k.y = static_cast<uint16_t>(std::max(0, std::min(65535, y)));
+	s->client->SetKeyMouse(k);
 }
 
 int ct_session_set_look(ct_session *s, int kind, const char *colour, const char *colour_ds4, const char *colour_xb,

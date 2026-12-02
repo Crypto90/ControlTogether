@@ -148,8 +148,88 @@ enum Psn {
     }
 }
 
-/// Playing on one's own console.
+/// A game computer this app is paired with: what ct_gc_pair gave, kept.
+struct MyGameComputer: Codable, Identifiable, Equatable {
+    let id: String
+    var address: String
+    let name: String
+    let kind: String
+    let pairing: String
+}
+
+struct FoundGameComputer: Identifiable, Equatable {
+    let id: String
+    let address: String
+    let name: String
+    let game: String
+    let busy: Bool
+}
+
+/// Paired game computers and this app's id with them, kept in UserDefaults.
+final class GameComputerStore {
+    private let d = UserDefaults.standard
+
+    var list: [MyGameComputer] {
+        get { (try? JSONDecoder().decode([MyGameComputer].self, from: d.data(forKey: "game_computers") ?? Data())) ?? [] }
+        set { d.set(try? JSONEncoder().encode(newValue), forKey: "game_computers") }
+    }
+
+    func keep(_ g: MyGameComputer) -> [MyGameComputer] { list = [g] + list.filter { $0.id != g.id }; return list }
+    func forget(_ g: MyGameComputer) -> [MyGameComputer] { list = list.filter { $0 != g }; return list }
+    func moved(id: String, address: String) {
+        if list.contains(where: { $0.id == id && $0.address != address }) {
+            list = list.map { var g = $0; if g.id == id { g.address = address }; return g }
+        }
+    }
+
+    /// This app's id with game computers, made once.
+    var appId: String {
+        if let id = d.string(forKey: "gc_app_id") { return id }
+        var buf = [CChar](repeating: 0, count: 64)
+        ct_gc_new_app_id(&buf, buf.count)
+        let id = String(cString: buf)
+        d.set(id, forKey: "gc_app_id")
+        return id
+    }
+}
+
+/// Looking for game computers every few seconds while it lives.
+final class GameComputerFinder: ObservableObject {
+    @Published private(set) var found: [String: FoundGameComputer] = [:]
+    private var running = true
+    private let address: String
+
+    init(address: String = "") {
+        self.address = address
+        Thread.detachNewThread { [weak self] in
+            while let self, self.running {
+                var out = [CChar](repeating: 0, count: 16384)
+                ct_gc_find(self.address, 800, &out, out.count)
+                if let data = String(cString: out).data(using: .utf8), let a = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
+                    var map: [String: FoundGameComputer] = [:]
+                    for o in a where !(o["openApp"] as? Bool ?? false) {
+                        let port = o["port"] as? Int ?? 9413
+                        let host = o["address"] as? String ?? ""
+                        let g = FoundGameComputer(id: o["id"] as? String ?? "", address: port == 9413 ? host : "\(host):\(port)",
+                                                  name: o["name"] as? String ?? "", game: o["game"] as? String ?? "", busy: o["busy"] as? Bool ?? false)
+                        map[g.id] = g
+                    }
+                    DispatchQueue.main.async { self.found = map }
+                }
+                for _ in 0..<30 where self.running { Thread.sleep(forTimeInterval: 0.1) }
+            }
+        }
+    }
+
+    func close() { running = false }
+}
+
+/// Playing on what is one's own: a PS5 or PS4 (ct_console) or a game computer (ct_gc).
 final class ConsoleSession: ObservableObject {
+    enum Target {
+        case console(MyConsole)
+        case gameComputer(MyGameComputer, appId: String, appName: String)
+    }
     enum State: Equatable {
         case connecting
         case playing
@@ -159,7 +239,21 @@ final class ConsoleSession: ObservableObject {
 
     @Published private(set) var state: State = .connecting
     @Published private(set) var stats: Stats?
-    let console: MyConsole
+    let target: Target
+    /// Its name, and what it is ("PS5", "PS4", "Game computer").
+    var name: String {
+        switch target {
+        case .console(let c): return c.name.isEmpty ? (c.ps5 ? "PS5" : "PS4") : c.name
+        case .gameComputer(let g, _, _): return g.name.isEmpty ? "Game computer" : g.name
+        }
+    }
+    var label: String {
+        if case .console(let c) = target { return c.ps5 ? "PS5" : "PS4" }
+        return "Game computer"
+    }
+    var isComputer: Bool { if case .gameComputer = target { return true }; return false }
+    private var gc: OpaquePointer?
+    private var kind = Int32(CT_CONTROLLER_NONE)
     let video = VideoLayer()
     var onRumble: ((Int, Int) -> Void)?
     var volume: Float = 1 { didSet { audio.setVolumes(game: volume, voices: 1, music: 1) } }
@@ -170,17 +264,26 @@ final class ConsoleSession: ObservableObject {
     private var handle: OpaquePointer?
     private var closed = false
 
-    init(console: MyConsole, height: Int, fps: Int) {
-        self.console = console
+    init(target: Target, height: Int, fps: Int) {
+        self.target = target
         self.height = Int32(height)
         self.fps = Int32(fps)
-        video.onNeedKeyframe = { [weak self] in self?.withHandle { ct_console_request_keyframe($0) } }
+        video.onNeedKeyframe = { [weak self] in
+            self?.withHandle { ct_console_request_keyframe($0) }
+            self?.withComputer { ct_gc_request_keyframe($0) }
+        }
     }
 
     private func withHandle(_ f: (OpaquePointer) -> Void) {
         lock.lock()
         defer { lock.unlock() }
         if let h = handle, !closed { f(h) }
+    }
+
+    private func withComputer(_ f: (OpaquePointer) -> Void) {
+        lock.lock()
+        defer { lock.unlock() }
+        if let g = gc, !closed { f(g) }
     }
 
     private func publish(_ change: @escaping (ConsoleSession) -> Void) {
@@ -215,6 +318,7 @@ final class ConsoleSession: ObservableObject {
                 switch o["event"] as? String ?? "" {
                 case "connected": s.publish { $0.state = .playing }
                 case "pin": s.publish { $0.state = .pin(incorrect: o["incorrect"] as? Bool ?? false) }
+                case "led", "triggers", "player": s.publish { $0.onEffect?(o) }
                 case "quit": s.publish { $0.state = .ended(why: o["reason"] as? String ?? "", error: o["error"] as? Bool ?? true) }
                 default: break
                 }
@@ -222,29 +326,48 @@ final class ConsoleSession: ObservableObject {
             cb.ended = { user, reason in
                 ConsoleSession.of(user).publish {
                     if case .ended = $0.state { return }
-                    $0.state = .ended(why: reason == Int32(CT_END_REMOVED) ? "Someone else plays on it with Remote Play." : "The console is gone.", error: true)
+                    $0.state = .ended(why: reason == Int32(CT_END_REMOVED) ? "Someone else took it over." : "\($0.name) is gone.", error: true)
                 }
             }
             var error = [CChar](repeating: 0, count: 256)
-            // H.265 where the console has it (a PS5): the same picture in less data
-            let codec = Int32(console.ps5 ? CT_CODEC_H265 : CT_CODEC_H264)
-            guard let h = ct_console_new(console.host, console.ps5 ? 1 : 0, console.registration, height, fps, codec, &cb, &error, error.count) else {
-                let why = String(cString: error)
-                publish { $0.state = .ended(why: why.isEmpty ? "The session could not start." : why, error: true) }
-                return
+            switch target {
+            case .console(let console):
+                // H.265 where the console has it (a PS5): the same picture in less data
+                let codec = Int32(console.ps5 ? CT_CODEC_H265 : CT_CODEC_H264)
+                guard let h = ct_console_new(console.host, console.ps5 ? 1 : 0, console.registration, height, fps, codec, &cb, &error, error.count) else {
+                    let why = String(cString: error)
+                    publish { $0.state = .ended(why: why.isEmpty ? "The session could not start." : why, error: true) }
+                    return
+                }
+                lock.lock()
+                if closed { lock.unlock(); ct_console_free(h); return }
+                handle = h
+                let ok = ct_console_start(h) != 0
+                lock.unlock()
+                if !ok { publish { $0.state = .ended(why: "The session could not start.", error: true) } }
+            case .gameComputer(let g, let appId, let appName):
+                guard let h = ct_gc_new(g.address, appId, appName, g.pairing, height, fps, &cb, &error, error.count) else {
+                    let why = String(cString: error)
+                    publish { $0.state = .ended(why: why.isEmpty ? "The session could not start." : why, error: true) }
+                    return
+                }
+                lock.lock()
+                if closed { lock.unlock(); ct_gc_free(h); return }
+                gc = h
+                lock.unlock()
+                // Until its picture starts: not under the lock
+                if ct_gc_connect(h, &error, error.count) == 0 {
+                    let why = String(cString: error)
+                    publish { $0.state = .ended(why: why.isEmpty ? "The game computer did not let us in." : why, error: true) }
+                    return
+                }
             }
-            lock.lock()
-            if closed { lock.unlock(); ct_console_free(h); return }
-            handle = h
-            let ok = ct_console_start(h) != 0
-            lock.unlock()
-            if !ok { publish { $0.state = .ended(why: "The session could not start.", error: true) } }
             while true {
                 Thread.sleep(forTimeInterval: 1)
                 lock.lock()
-                guard let h = handle, !closed else { lock.unlock(); return }
+                guard !closed, handle != nil || gc != nil else { lock.unlock(); return }
                 var buf = [CChar](repeating: 0, count: 256)
-                ct_console_stats_json(h, &buf, buf.count)
+                if let h = handle { ct_console_stats_json(h, &buf, buf.count) } else if let g = gc { ct_gc_stats_json(g, &buf, buf.count) }
                 lock.unlock()
                 if let data = String(cString: buf).data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
                     let st = Stats(rtt: o["rtt"] as? Int ?? 0, fps: o["fps"] as? Double ?? 0, kbps: o["kbps"] as? Double ?? 0, lost: o["lost"] as? Int ?? 0)
@@ -254,7 +377,30 @@ final class ConsoleSession: ObservableObject {
         }
     }
 
+    /// The kind of controller in hand (a game computer plugs in the same).
+    func setController(_ k: Int32) { kind = k }
+
+    /// Its desktop from here (a game computer): the pointer at x, y (0...65535), buttons, the wheel's step, keys held.
+    func desktop(buttons: Int, x: Int, y: Int, wheelY: Int, keys: [UInt8]) {
+        withComputer { g in
+            keys.withUnsafeBufferPointer { ct_gc_desktop(g, Int32(buttons), Int32(x), Int32(y), Int32(wheelY), 0, $0.baseAddress, $0.count, 0) }
+        }
+    }
+
+    /// The DualSense's light bar and adaptive triggers, as the game sets them (JSON events).
+    var onEffect: (([String: Any]) -> Void)?
+
     func setPad(_ p: PadState) {
+        var gpad = ct_pad()
+        gpad.buttons = p.buttons
+        gpad.l2 = p.l2
+        gpad.r2 = p.r2
+        gpad.left_x = p.lx
+        gpad.left_y = p.ly
+        gpad.right_x = p.rx
+        gpad.right_y = p.ry
+        let k = kind
+        withComputer { ct_gc_set_pad($0, &gpad, k) }
         withHandle { h in
             var pad = ct_pad()
             pad.buttons = p.buttons
@@ -273,17 +419,24 @@ final class ConsoleSession: ObservableObject {
         state = .connecting
     }
 
-    func sleep() { withHandle { ct_console_sleep($0) } }
+    func sleep() {
+        withHandle { ct_console_sleep($0) }
+        withComputer { _ = ct_gc_power($0, 1) }
+    }
 
     func close() {
         lock.lock()
         guard !closed else { lock.unlock(); return }
         closed = true
         let h = handle
+        let g = gc
         handle = nil
+        gc = nil
         lock.unlock()
+        if let g { ct_gc_cancel(g) } // a connect still waiting gives up
         DispatchQueue.global().async { [audio] in
             if let h { ct_console_free(h) }
+            if let g { ct_gc_free(g) }
             audio.stop()
         }
     }
@@ -506,13 +659,17 @@ struct ConsolePlayView: View {
     @State private var touch = true
     @State private var showStats = false
     @State private var pin = ""
+    @State private var desktop = false
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             VideoView(video: session.video).ignoresSafeArea()
-            if session.state == .playing && touch && !pads.inUse {
-                TouchControls(playstation: true) { model.setTouch($0) }.ignoresSafeArea()
+            if desktop && session.state == .playing {
+                DesktopLayer(ratio: 16 / 9, send: { b, x, y, w, k in session.desktop(buttons: b, x: x, y: y, wheelY: w, keys: k) },
+                             done: { desktop = false })
+            } else if session.state == .playing && touch && !pads.inUse {
+                TouchControls(playstation: !session.isComputer) { model.setTouch($0) }.ignoresSafeArea()
                 Button { menu = true } label: {
                     Image(systemName: "line.3.horizontal").font(.system(size: 18, weight: .semibold)).foregroundColor(.white)
                         .frame(width: 44, height: 44).background(Circle().fill(Color.white.opacity(0.12)))
@@ -532,7 +689,7 @@ struct ConsolePlayView: View {
             case .connecting:
                 centre {
                     ProgressView().tint(Ct.focus)
-                    Text("Connecting to \(session.console.name.isEmpty ? "your console" : session.console.name)…")
+                    Text("Connecting to \(session.name)…")
                         .font(Ct.font(17, .semibold)).foregroundColor(Ct.text).padding(.top, 14)
                     Button("Cancel") { model.leaveConsole() }.buttonStyle(CtButtonStyle(primary: false)).padding(.top, 14)
                 }
@@ -559,15 +716,18 @@ struct ConsolePlayView: View {
             if menu && session.state == .playing {
                 Color.black.opacity(0.45).ignoresSafeArea().onTapGesture { menu = false }
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(session.console.name.isEmpty ? "Your console" : session.console.name).font(Ct.font(22, .bold)).foregroundColor(Ct.text)
-                    Text("Your own \(session.console.ps5 ? "PS5" : "PS4")").font(Ct.font(14)).foregroundColor(Ct.textSoft)
+                    Text(session.name).font(Ct.font(22, .bold)).foregroundColor(Ct.text)
+                    Text("Your own \(session.isComputer ? "game computer" : session.label)").font(Ct.font(14)).foregroundColor(Ct.textSoft)
                     Flow(spacing: 8) {
                         Button(touch ? "Hide touch" : "Touch controls") { touch.toggle() }.buttonStyle(CtButtonStyle(primary: false))
                         Button(showStats ? "Hide stats" : "Stats") { showStats.toggle() }.buttonStyle(CtButtonStyle(primary: false))
+                        if session.isComputer {
+                            Button("Its desktop") { menu = false; desktop = true }.buttonStyle(CtButtonStyle(primary: false))
+                        }
                     }
                     Flow(spacing: 8) {
                         Button("Back to the game") { menu = false }.buttonStyle(CtButtonStyle(primary: false))
-                        Button("Put it to rest") { menu = false; session.sleep() }.buttonStyle(CtButtonStyle(primary: false))
+                        Button(session.isComputer ? "Sleep" : "Put it to rest") { menu = false; session.sleep() }.buttonStyle(CtButtonStyle(primary: false))
                         Button("Leave") { model.leaveConsole() }.buttonStyle(CtButtonStyle(primary: false))
                     }
                 }
@@ -586,5 +746,225 @@ struct ConsolePlayView: View {
             Ct.ground.opacity(0.92).ignoresSafeArea()
             VStack(spacing: 0) { content() }.padding(24).frame(maxWidth: 480)
         }
+    }
+}
+
+/// Your game computer (a computer that runs controltogether-host), on the start page.
+struct GameComputersSection: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        if let f = model.gcFinder {
+            Observed(finder: f)
+        } else if !model.myComputers.isEmpty {
+            GameComputersCard(found: [:])
+        }
+    }
+
+    private struct Observed: View {
+        @ObservedObject var finder: GameComputerFinder
+        var body: some View { GameComputersCard(found: finder.found) }
+    }
+}
+
+struct GameComputersCard: View {
+    @EnvironmentObject var model: AppModel
+    let found: [String: FoundGameComputer]
+
+    var body: some View {
+        if !model.myComputers.isEmpty || !found.isEmpty {
+            CtCard {
+                Text("Your game computer").font(Ct.font(17, .bold)).foregroundColor(Ct.text)
+                Text("A computer that runs ControlTogether's host service: its screen and games here, your controller there.")
+                    .font(Ct.font(14)).foregroundColor(Ct.textSoft).padding(.top, 4).padding(.bottom, 10)
+                ForEach(model.myComputers) { g in
+                    let seen = found[g.id]
+                    row(g.name.isEmpty ? "Game computer" : g.name,
+                        seen == nil ? "Not seen on this network · \(g.address)" : seen!.busy ? "Someone plays on it"
+                            : seen!.game.isEmpty ? "On" : "On · \(seen!.game)") {
+                        Button("Play") { model.playComputer(g) }.buttonStyle(CtButtonStyle())
+                        Button("Forget") { model.forgetComputer(g) }.buttonStyle(CtButtonStyle(primary: false))
+                    }
+                }
+                ForEach(found.values.filter { f in !model.myComputers.contains { $0.id == f.id } }.sorted { $0.name < $1.name }) { f in
+                    row(f.name.isEmpty ? "Game computer" : f.name, "Found on this network · not paired here yet") {
+                        Button("Pair") { model.pairingComputer = f }.buttonStyle(CtButtonStyle())
+                    }
+                }
+            }
+        }
+    }
+
+    private func row<B: View>(_ name: String, _ line: String, @ViewBuilder buttons: () -> B) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                Text("PC").font(Ct.font(12, .bold)).foregroundColor(Ct.headingSoft)
+                    .frame(width: 42, height: 42).background(RoundedRectangle(cornerRadius: 12).fill(Ct.raised))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
+                    Text(line).font(Ct.font(12)).foregroundColor(Ct.textDim)
+                }
+            }
+            Flow(spacing: 6) { buttons() }.padding(.leading, 54)
+        }
+        .padding(.vertical, 6)
+    }
+}
+
+/// Pairing with a game computer: it shows a PIN on its screen, typed here.
+struct PairView: View {
+    @EnvironmentObject var model: AppModel
+    let computer: FoundGameComputer
+    @State private var pin = ""
+    @State private var asked = false
+    @State private var busy = false
+    @State private var error = ""
+
+    var body: some View {
+        ZStack {
+            Ct.ground.ignoresSafeArea()
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Pair with \(computer.name.isEmpty ? "the game computer" : computer.name)").font(Ct.font(24, .heavy)).foregroundColor(Ct.text)
+                Text(asked ? "Type the PIN it shows on its screen." : "Asking it to show a PIN…").font(Ct.font(14)).foregroundColor(Ct.textSoft)
+                TextField("", text: $pin, prompt: Text("The PIN (8 digits)").foregroundColor(Ct.textDim))
+                    .font(Ct.font(18)).foregroundColor(Ct.text).keyboardType(.numberPad)
+                    .padding(12).background(RoundedRectangle(cornerRadius: 10).fill(Ct.field))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Ct.lineStrong, lineWidth: 1))
+                if !error.isEmpty { Text(error).font(Ct.font(14)).foregroundColor(Ct.bad) }
+                Flow(spacing: 8) {
+                    Button(busy ? "Pairing…" : "Pair") { pair() }.buttonStyle(CtButtonStyle()).disabled(busy || pin.filter(\.isNumber).count != 8)
+                    Button("Ask again") { ask() }.buttonStyle(CtButtonStyle(primary: false))
+                    Button("Cancel") { model.pairingComputer = nil }.buttonStyle(CtButtonStyle(primary: false))
+                }
+                Spacer()
+            }
+            .padding(20)
+            .frame(maxWidth: 720)
+        }
+        .onAppear { ask() }
+    }
+
+    private func ask() {
+        let c = computer
+        let id = model.gcStore.appId
+        let name = model.appName
+        DispatchQueue.global().async {
+            let shown = ct_gc_ask_pin(c.address, id, name) != 0
+            DispatchQueue.main.async {
+                asked = true
+                if !shown { error = "It shows no PIN. On the computer: controltogether-host pair, or the notification of its service." }
+            }
+        }
+    }
+
+    private func pair() {
+        busy = true
+        error = ""
+        let c = computer
+        let id = model.gcStore.appId
+        let name = model.appName
+        let digits = pin.filter(\.isNumber)
+        DispatchQueue.global().async {
+            var out = [CChar](repeating: 0, count: 1024)
+            var why = [CChar](repeating: 0, count: 256)
+            let ok = ct_gc_pair(c.address, id, name, c.id, digits, &out, out.count, &why, why.count) != 0
+            let answer = String(cString: out)
+            let reason = String(cString: why)
+            DispatchQueue.main.async {
+                busy = false
+                guard ok else { error = reason; return }
+                var gname = c.name
+                var kind = ""
+                var hostId = c.id
+                if let data = answer.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                    if let n = o["name"] as? String, !n.isEmpty { gname = n }
+                    kind = o["kind"] as? String ?? ""
+                    if let h = o["hostId"] as? String, !h.isEmpty { hostId = h }
+                }
+                model.keepComputer(MyGameComputer(id: hostId, address: c.address, name: gname, kind: kind, pairing: answer))
+            }
+        }
+    }
+}
+
+/**
+ Remote desktop over the picture: the finger is the pointer (where it touches, the pointer is), a
+ tap clicks, a touch held half a second clicks with the right button; the wheel by its buttons; a
+ field below types on the computer. `send(buttons, x, y, wheelY, keys)` with x, y 0...65535.
+ */
+struct DesktopLayer: View {
+    let ratio: CGFloat
+    let send: (Int, Int, Int, Int, [UInt8]) -> Void
+    let done: () -> Void
+    @State private var text = ""
+    @State private var last = (0, 0)
+    @State private var started: Date?
+    @State private var moved: CGFloat = 0
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            GeometryReader { geo in
+                let w = min(geo.size.width, geo.size.height * ratio)
+                let h = w / ratio
+                Color.white.opacity(0.001)
+                    .frame(width: w, height: h)
+                    .position(x: geo.size.width / 2, y: geo.size.height / 2)
+                    .gesture(DragGesture(minimumDistance: 0).onChanged { v in
+                        if started == nil { started = Date(); moved = 0 }
+                        let p = (Int(max(0, min(1, v.location.x / w)) * 65535), Int(max(0, min(1, v.location.y / h)) * 65535))
+                        moved = max(moved, abs(v.translation.width) + abs(v.translation.height))
+                        last = p
+                        send(0, p.0, p.1, 0, [])
+                    }.onEnded { _ in
+                        let held = Date().timeIntervalSince(started ?? Date())
+                        if moved < 12 {
+                            // A tap: a click; a touch held half a second: the right button
+                            send(held > 0.5 ? 2 : 1, last.0, last.1, 0, [])
+                            send(0, last.0, last.1, 0, [])
+                        }
+                        started = nil
+                    })
+            }
+            HStack(spacing: 8) {
+                TextField("", text: $text, prompt: Text("Type on the computer").foregroundColor(Ct.textDim))
+                    .font(Ct.font(15)).foregroundColor(Ct.text).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .padding(10).background(RoundedRectangle(cornerRadius: 10).fill(Ct.field.opacity(0.92)))
+                    .onSubmit { type(text + "\n"); text = "" }
+                Button("▲") { send(0, last.0, last.1, 120, []) }.buttonStyle(CtButtonStyle(primary: false))
+                Button("▼") { send(0, last.0, last.1, -120, []) }.buttonStyle(CtButtonStyle(primary: false))
+                Button("Done") { done() }.buttonStyle(CtButtonStyle(primary: false))
+            }
+            .padding(12)
+            .frame(maxWidth: 680)
+        }
+    }
+
+    /// Typed text as key presses: each character down and up again, with Shift where it needs it (US layout).
+    private func type(_ s: String) {
+        for c in s {
+            guard let u = Self.usage(of: c) else { continue }
+            send(0, last.0, last.1, 0, u.1 ? [0xE1, u.0] : [u.0])
+            send(0, last.0, last.1, 0, [])
+        }
+    }
+
+    static func usage(of c: Character) -> (UInt8, Bool)? {
+        if let a = c.asciiValue {
+            switch a {
+            case 97...122: return (UInt8(0x04 + Int(a) - 97), false)
+            case 65...90: return (UInt8(0x04 + Int(a) - 65), true)
+            case 49...57: return (UInt8(0x1E + Int(a) - 49), false)
+            case 48: return (0x27, false)
+            case 32: return (0x2C, false)
+            case 10: return (0x28, false)
+            default: break
+            }
+        }
+        let table: [Character: (UInt8, Bool)] = [
+            "-": (0x2D, false), "_": (0x2D, true), "=": (0x2E, false), "+": (0x2E, true), ".": (0x37, false), ">": (0x37, true),
+            ",": (0x36, false), "<": (0x36, true), "/": (0x38, false), "?": (0x38, true), ";": (0x33, false), ":": (0x33, true),
+            "'": (0x34, false), "\"": (0x34, true), "!": (0x1E, true), "@": (0x1F, true), "#": (0x20, true), "$": (0x21, true),
+            "%": (0x22, true), "^": (0x23, true), "&": (0x24, true), "*": (0x25, true), "(": (0x26, true), ")": (0x27, true),
+        ]
+        return table[c]
     }
 }

@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+package net.gamernova.controltogether
+
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
+
+/** Android's key codes as USB HID usages (what the core and hosts name keys by). */
+object HidKeys {
+    private val map: Map<Int, Int> = buildMap {
+        for (i in 0 until 26) put(KeyEvent.KEYCODE_A + i, 0x04 + i)
+        for (i in 1..9) put(KeyEvent.KEYCODE_1 + i - 1, 0x1E + i - 1)
+        put(KeyEvent.KEYCODE_0, 0x27)
+        put(KeyEvent.KEYCODE_ENTER, 0x28); put(KeyEvent.KEYCODE_NUMPAD_ENTER, 0x58)
+        put(KeyEvent.KEYCODE_ESCAPE, 0x29); put(KeyEvent.KEYCODE_DEL, 0x2A); put(KeyEvent.KEYCODE_TAB, 0x2B)
+        put(KeyEvent.KEYCODE_SPACE, 0x2C); put(KeyEvent.KEYCODE_MINUS, 0x2D); put(KeyEvent.KEYCODE_EQUALS, 0x2E)
+        put(KeyEvent.KEYCODE_LEFT_BRACKET, 0x2F); put(KeyEvent.KEYCODE_RIGHT_BRACKET, 0x30); put(KeyEvent.KEYCODE_BACKSLASH, 0x31)
+        put(KeyEvent.KEYCODE_SEMICOLON, 0x33); put(KeyEvent.KEYCODE_APOSTROPHE, 0x34); put(KeyEvent.KEYCODE_GRAVE, 0x35)
+        put(KeyEvent.KEYCODE_COMMA, 0x36); put(KeyEvent.KEYCODE_PERIOD, 0x37); put(KeyEvent.KEYCODE_SLASH, 0x38)
+        put(KeyEvent.KEYCODE_CAPS_LOCK, 0x39)
+        for (i in 0 until 12) put(KeyEvent.KEYCODE_F1 + i, 0x3A + i)
+        put(KeyEvent.KEYCODE_INSERT, 0x49); put(KeyEvent.KEYCODE_MOVE_HOME, 0x4A); put(KeyEvent.KEYCODE_PAGE_UP, 0x4B)
+        put(KeyEvent.KEYCODE_FORWARD_DEL, 0x4C); put(KeyEvent.KEYCODE_MOVE_END, 0x4D); put(KeyEvent.KEYCODE_PAGE_DOWN, 0x4E)
+        put(KeyEvent.KEYCODE_DPAD_RIGHT, 0x4F); put(KeyEvent.KEYCODE_DPAD_LEFT, 0x50)
+        put(KeyEvent.KEYCODE_DPAD_DOWN, 0x51); put(KeyEvent.KEYCODE_DPAD_UP, 0x52)
+        put(KeyEvent.KEYCODE_CTRL_LEFT, 0xE0); put(KeyEvent.KEYCODE_SHIFT_LEFT, 0xE1); put(KeyEvent.KEYCODE_ALT_LEFT, 0xE2)
+        put(KeyEvent.KEYCODE_META_LEFT, 0xE3); put(KeyEvent.KEYCODE_CTRL_RIGHT, 0xE4); put(KeyEvent.KEYCODE_SHIFT_RIGHT, 0xE5)
+        put(KeyEvent.KEYCODE_ALT_RIGHT, 0xE6); put(KeyEvent.KEYCODE_META_RIGHT, 0xE7)
+    }
+
+    fun of(keyCode: Int): Int = map[keyCode] ?: 0
+
+    /** A typed character as the keys that make it: its usage and whether Shift is held (US layout). */
+    fun ofChar(c: Char): Pair<Int, Boolean>? = when (c) {
+        in 'a'..'z' -> (0x04 + (c - 'a')) to false
+        in 'A'..'Z' -> (0x04 + (c - 'A')) to true
+        in '1'..'9' -> (0x1E + (c - '1')) to false
+        '0' -> 0x27 to false
+        ' ' -> 0x2C to false
+        '\n' -> 0x28 to false
+        '-' -> 0x2D to false; '_' -> 0x2D to true
+        '=' -> 0x2E to false; '+' -> 0x2E to true
+        '.' -> 0x37 to false; '>' -> 0x37 to true
+        ',' -> 0x36 to false; '<' -> 0x36 to true
+        '/' -> 0x38 to false; '?' -> 0x38 to true
+        ';' -> 0x33 to false; ':' -> 0x33 to true
+        '\'' -> 0x34 to false; '"' -> 0x34 to true
+        '!' -> 0x1E to true; '@' -> 0x1F to true; '#' -> 0x20 to true; '$' -> 0x21 to true; '%' -> 0x22 to true
+        '^' -> 0x23 to true; '&' -> 0x24 to true; '*' -> 0x25 to true; '(' -> 0x26 to true; ')' -> 0x27 to true
+        else -> null
+    }
+
+    /** A real keyboard (letters), not a TV remote or a controller's buttons. */
+    fun isKeyboard(device: InputDevice?): Boolean {
+        device ?: return false
+        if ((device.sources and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD) return false
+        return (device.sources and InputDevice.SOURCE_KEYBOARD) == InputDevice.SOURCE_KEYBOARD &&
+            device.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC
+    }
+}
+
+/**
+ * The keyboard and the mouse as a controller (the desktop's converter in the core), and what is
+ * held for the host's own computer where it lets this player.
+ */
+class KeyMouse {
+    private val keypad = Native.keypadNew()
+    /** The mouse aims (moves the stick): its pointer is caught. */
+    var aiming = false
+        private set
+    private val held = LinkedHashSet<Int>()
+    private var buttons = 0
+
+    fun now() = SystemClock.uptimeMillis()
+
+    /** A key: true when it is taken (bound, or held for the host's computer when `raw`). */
+    fun key(e: KeyEvent, raw: Boolean): Boolean {
+        val usage = HidKeys.of(e.keyCode)
+        if (usage == 0 || e.repeatCount > 0 && e.action == KeyEvent.ACTION_DOWN) return usage != 0
+        val down = e.action == KeyEvent.ACTION_DOWN
+        if (raw) {
+            if (down) held.add(usage) else held.remove(usage)
+            return true
+        }
+        return when (Native.keypadPress(keypad, usage, down)) {
+            Native.KEYPAD_CATCH -> { aiming = !aiming; true }
+            Native.KEYPAD_BOUND -> true
+            else -> false
+        }
+    }
+
+    /** A mouse button (1 left, 2 right, 3 middle, 4 back, 5 forward). */
+    fun button(n: Int, down: Boolean, raw: Boolean) {
+        val bit = when (n) { 1 -> 1; 2 -> 2; 3 -> 4; else -> 0 }
+        if (raw) {
+            buttons = if (down) buttons or bit else buttons and bit.inv()
+            return
+        }
+        Native.keypadPress(keypad, Native.KEYPAD_MOUSE + n, down)
+    }
+
+    fun move(dx: Float, dy: Float) = Native.keypadMove(keypad, dx, dy, now())
+    fun wheel(notches: Int) = Native.keypadWheel(keypad, notches, now())
+
+    /** The controller as the keys and the mouse make it, and whether it still changes by itself. */
+    fun state(): Pair<PadState, Boolean> {
+        val v = Native.keypadState(keypad, now())
+        return PadState(v[0], v[1], v[2], v[3], v[4], v[5], v[6]) to (v[7] != 0)
+    }
+
+    val rawButtons: Int get() = buttons
+    val rawKeys: ByteArray get() = held.take(16).map { it.toByte() }.toByteArray()
+
+    fun releaseAll() {
+        Native.keypadReleaseAll(keypad)
+        held.clear()
+        buttons = 0
+    }
+
+    fun close() = Native.keypadFree(keypad)
+}
+
+/** A mouse's buttons from a captured pointer's event, as 1..5 that changed. */
+fun mouseButtonsOf(e: MotionEvent): Int =
+    (if (e.isButtonPressed(MotionEvent.BUTTON_PRIMARY)) 1 else 0) or
+        (if (e.isButtonPressed(MotionEvent.BUTTON_SECONDARY)) 2 else 0) or
+        (if (e.isButtonPressed(MotionEvent.BUTTON_TERTIARY)) 4 else 0) or
+        (if (e.isButtonPressed(MotionEvent.BUTTON_BACK)) 8 else 0) or
+        (if (e.isButtonPressed(MotionEvent.BUTTON_FORWARD)) 16 else 0)

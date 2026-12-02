@@ -236,6 +236,7 @@ int main()
 	{
 		std::lock_guard<std::mutex> lock(seen.mutex);
 		CHECK(seen.state.find("\"width\":1280") != std::string::npos);
+		CHECK(seen.state.find("\"desktop\":false") != std::string::npos);
 		CHECK(seen.state.find("\"controller\":2") != std::string::npos);
 	}
 	char buf[2048];
@@ -596,6 +597,30 @@ int main()
 			ct_gc_free(gc);
 		}
 		server.Stop();
+	}
+
+	// The keyboard and the mouse as a controller: W pushes the left stick up, Space is Cross,
+	// the mouse's left button R2, moving it the right stick; a key of nobody's is not taken
+	{
+		ct_keypad *kp = ct_keypad_new();
+		CHECK(ct_keypad_press(kp, 0x1A, 1) == CT_KEYPAD_BOUND);
+		CHECK(ct_keypad_press(kp, 0x2C, 1) == CT_KEYPAD_BOUND);
+		CHECK(ct_keypad_press(kp, CT_KEYPAD_MOUSE + 1, 1) == CT_KEYPAD_BOUND);
+		CHECK(ct_keypad_press(kp, 0x41, 1) == CT_KEYPAD_CATCH);
+		CHECK(ct_keypad_press(kp, 0x41, 0) == CT_KEYPAD_BOUND);
+		CHECK(ct_keypad_press(kp, 0x1D, 1) == CT_KEYPAD_NOTHING); // Z
+		for(int i = 0; i < 6; i++)
+			ct_keypad_move(kp, 20, 0, 1000 + static_cast<uint64_t>(i) * 4);
+		ct_pad kpad{};
+		ct_keypad_state(kp, 1024, &kpad);
+		CHECK(kpad.left_y < -20000);
+		CHECK(kpad.buttons & CT_BUTTON_CROSS);
+		CHECK(kpad.r2 > 200);
+		CHECK(kpad.right_x > 1000);
+		ct_keypad_release_all(kp);
+		ct_keypad_state(kp, 2000, &kpad);
+		CHECK(kpad.left_y == 0 && kpad.buttons == 0);
+		ct_keypad_free(kp);
 	}
 
 	// One's own console: looking finds nobody here, registering and playing where no console is

@@ -57,10 +57,121 @@ final class AppModel: ObservableObject {
     @Published var consoleSession: ConsoleSession?
     @Published var registering: FoundConsole?
     private var finderWatch: AnyCancellable?
+    // The keyboard and the mouse: a controller (the desktop's converter), or the host's own computer's
+    private let keypad = ct_keypad_new()
+    private var keyPad = PadState()
+    private var rawKeys: [UInt8] = []
+    private var rawButtons = 0
+    private var rawMoveX = 0
+    private var rawMoveY = 0
+    private var rawWheel = 0
+    private var keyTimer: Timer?
+
+    /// The host lets this player use mouse and keyboard on its computer, and a computer's game is shown.
+    private var rawKeyMouse: Bool {
+        guard let r = session?.room, let me = r.players.first(where: { $0.slot == r.you }) else { return false }
+        return me.keyMouse && r.source != 0
+    }
+
+    private var keysTaken: Bool { (session != nil || consoleSession != nil) && !settingsOpen && looks == nil && !friendsOpen }
+    private func keyNow() -> UInt64 { UInt64(ProcessInfo.processInfo.systemUptime * 1000) }
+
+    func onKey(_ usage: Int, _ down: Bool) {
+        guard keysTaken, usage > 0, usage < 256 else { return }
+        if rawKeyMouse {
+            if down { if !rawKeys.contains(UInt8(usage)) { rawKeys.append(UInt8(usage)) } } else { rawKeys.removeAll { $0 == UInt8(usage) } }
+            sendRawKeyMouse()
+            return
+        }
+        if ct_keypad_press(keypad, UInt32(usage), down ? 1 : 0) != 0 { refreshKeyPad() }
+    }
+
+    func onMouseMove(_ dx: Double, _ dy: Double) {
+        guard keysTaken else { return }
+        if rawKeyMouse { rawMoveX += Int(dx); rawMoveY += Int(dy); sendRawKeyMouse(); return }
+        ct_keypad_move(keypad, dx, dy, keyNow())
+        refreshKeyPad()
+    }
+
+    func onMouseButton(_ n: Int, _ down: Bool) {
+        guard keysTaken else { return }
+        if rawKeyMouse {
+            let bit = n == 1 ? 1 : n == 2 ? 2 : 4
+            rawButtons = down ? rawButtons | bit : rawButtons & ~bit
+            sendRawKeyMouse()
+            return
+        }
+        ct_keypad_press(keypad, UInt32(CT_KEYPAD_MOUSE) + UInt32(n), down ? 1 : 0)
+        refreshKeyPad()
+    }
+
+    func onWheel(_ notches: Int) {
+        guard keysTaken else { return }
+        if rawKeyMouse { rawWheel += notches * 120; sendRawKeyMouse(); return }
+        ct_keypad_wheel(keypad, Int32(notches), keyNow())
+        refreshKeyPad()
+    }
+
+    private func refreshKeyPad() {
+        keyTimer?.invalidate()
+        var p = ct_pad()
+        let busy = ct_keypad_state(keypad, keyNow(), &p) != 0
+        let now = PadState(buttons: p.buttons, l2: p.l2, r2: p.r2, lx: p.left_x, ly: p.left_y, rx: p.right_x, ry: p.right_y)
+        if now != keyPad {
+            keyPad = now
+            sendPad()
+        }
+        if busy { keyTimer = Timer.scheduledTimer(withTimeInterval: 0.008, repeats: false) { [weak self] _ in self?.refreshKeyPad() } }
+    }
+
+    private func sendRawKeyMouse() {
+        session?.keyMouse(buttons: rawButtons, moveX: rawMoveX, moveY: rawMoveY, wheelY: rawWheel, keys: rawKeys, absolute: false, x: 0, y: 0)
+    }
+
+    /// Nothing stays held when a game ends or a menu comes in front.
+    private func letGoKeyMouse() {
+        ct_keypad_release_all(keypad)
+        keyPad = PadState()
+        rawKeys = []
+        rawButtons = 0
+    }
+
+    // Your game computer
+    let gcStore = GameComputerStore()
+    @Published var myComputers: [MyGameComputer] = []
+    @Published var gcFinder: GameComputerFinder?
+    @Published var pairingComputer: FoundGameComputer?
+    private var gcFinderWatch: AnyCancellable?
+    var appName: String { "ControlTogether on \(UIDevice.current.name)" }
+
+    func playComputer(_ g: MyGameComputer) {
+        stopFinder()
+        touch = PadState()
+        sentKind = -1
+        let s = ConsoleSession(target: .gameComputer(g, appId: gcStore.appId, appName: appName), height: consoleStore.height, fps: consoleStore.fps)
+        s.volume = Float(settings.gameVolume) / 100
+        s.onEffect = { [weak self] o in self?.pads.effect(o) }
+        s.onRumble = { [weak self] l, r in self?.rumble(l, r) }
+        consoleSession = s
+        s.begin()
+        UIApplication.shared.isIdleTimerDisabled = true
+    }
+
+    func forgetComputer(_ g: MyGameComputer) { myComputers = gcStore.forget(g) }
+
+    func keepComputer(_ g: MyGameComputer) {
+        myComputers = gcStore.keep(g)
+        pairingComputer = nil
+    }
 
     /// Looking for consoles (and at an address typed); iOS asks first whether the app may.
     func startFinder(address: String) {
         stopFinder()
+        let gf = GameComputerFinder(address: address)
+        gcFinder = gf
+        gcFinderWatch = gf.$found.sink { [weak self] map in
+            for g in map.values { self?.gcStore.moved(id: g.id, address: g.address) }
+        }
         let f = ConsoleFinder(address: address)
         guard f.works else { return }
         finder = f
@@ -76,13 +187,18 @@ final class AppModel: ObservableObject {
         finderWatch = nil
         finder?.close()
         finder = nil
+        gcFinderWatch = nil
+        gcFinder?.close()
+        gcFinder = nil
     }
 
     func playConsole(_ c: MyConsole) {
         stopFinder()
         touch = PadState()
-        let s = ConsoleSession(console: c, height: consoleStore.height, fps: consoleStore.fps)
+        sentKind = -1
+        let s = ConsoleSession(target: .console(c), height: consoleStore.height, fps: consoleStore.fps)
         s.volume = Float(settings.gameVolume) / 100
+        s.onEffect = { [weak self] o in self?.pads.effect(o) }
         s.onRumble = { [weak self] l, r in self?.rumble(l, r) }
         consoleSession = s
         s.begin()
@@ -90,6 +206,8 @@ final class AppModel: ObservableObject {
     }
 
     func leaveConsole() {
+        letGoKeyMouse()
+        pads.clearEffects()
         consoleSession?.close()
         consoleSession = nil
         UIApplication.shared.isIdleTimerDisabled = false
@@ -201,6 +319,11 @@ final class AppModel: ObservableObject {
         avatar = try? Data(contentsOf: Self.avatarURL)
         recent = Recent.load()
         myConsoles = consoleStore.list
+        myComputers = gcStore.list
+        pads.onKey = { [weak self] in self?.onKey($0, $1) }
+        pads.onMouseMove = { [weak self] in self?.onMouseMove($0, $1) }
+        pads.onMouseButton = { [weak self] in self?.onMouseButton($0, $1) }
+        pads.onWheel = { [weak self] in self?.onWheel($0) }
         pads.onChange = { [weak self] state in
             guard let self else { return }
             self.sendPad()
@@ -289,6 +412,7 @@ final class AppModel: ObservableObject {
     }
 
     func leave() {
+        letGoKeyMouse()
         webcam?.stop()
         stopHud()
         session?.close()
@@ -356,7 +480,14 @@ final class AppModel: ObservableObject {
 
     private func sendPad() {
         if let c = consoleSession {
-            if !settingsOpen && looks == nil { c.setPad(pads.state.merged(touch)) }
+            if !settingsOpen && looks == nil {
+                let kind = shownKind()
+                if kind != sentKind {
+                    sentKind = kind
+                    c.setController(kind)
+                }
+                c.setPad(pads.state.merged(touch).merged(keyPad))
+            }
             return
         }
         guard let s = session, !settingsOpen, looks == nil else { return }
@@ -365,7 +496,7 @@ final class AppModel: ObservableObject {
             sentKind = kind
             s.setController(kind)
         }
-        s.setPad(pads.state.merged(touch))
+        s.setPad(pads.state.merged(touch).merged(keyPad))
     }
 }
 
@@ -383,6 +514,9 @@ struct RootView: View {
             }
             if let r = model.registering {
                 RegisterView(console: r)
+            }
+            if let p = model.pairingComputer {
+                PairView(computer: p)
             }
             if let hud = model.hud {
                 HudLayer(web: hud)

@@ -318,6 +318,11 @@ class ConsoleSession private constructor(
         }
     }
 
+    /** Its desktop from here (a game computer): the pointer at x, y (0..65535), buttons, the wheel's step, keys held. */
+    fun desktop(buttons: Int, x: Int, y: Int, wheelY: Int, keys: ByteArray) = synchronized(lock) {
+        if (handle != 0L && !closed && label == "Game computer") Native.keyMouse(handle, buttons, 0, 0, wheelY, 0, keys, true, x, y)
+    }
+
     /** The kind of controller in hand (a game computer plugs in the same). */
     fun setController(kind: Int) = synchronized(lock) { if (handle != 0L && !closed) Native.setController(handle, kind) }
 

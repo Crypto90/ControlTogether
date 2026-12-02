@@ -97,7 +97,7 @@ class MainActivity : ComponentActivity() {
         touchPad = PadState()
         sentKind = -1
         val s = ConsoleSession.gameComputer(g, gcStore.appId, "ControlTogether on ${defaultName()}", consoleStore.height, consoleStore.fps,
-            onRumble = { l, r -> rumble(l, r) })
+            onRumble = { l, r -> rumble(l, r) }, onEffect = { effect(it) })
         s.volume = keep.gameVolume / 100f
         consoleSession = s
         s.begin()
@@ -132,7 +132,7 @@ class MainActivity : ComponentActivity() {
         stopFinder()
         pads.reset()
         touchPad = PadState()
-        val s = ConsoleSession.console(c, consoleStore.height, consoleStore.fps, onRumble = { l, r -> rumble(l, r) })
+        val s = ConsoleSession.console(c, consoleStore.height, consoleStore.fps, onRumble = { l, r -> rumble(l, r) }, onEffect = { effect(it) })
         s.volume = keep.gameVolume / 100f
         consoleSession = s
         s.begin()
@@ -140,6 +140,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun leaveConsole() {
+        letGoKeyMouse()
+        clearLights()
         consoleSession?.close()
         consoleSession = null
         enterGame(false)
@@ -149,6 +151,111 @@ class MainActivity : ComponentActivity() {
     private fun wakeConsole(c: MyConsole) {
         thread(name = "ct-wake") { Native.consoleWake(c.host, c.ps5, c.key) }
         android.widget.Toast.makeText(this, "Waking ${c.name.ifBlank { "the console" }}…", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    // The keyboard and the mouse: a controller (the desktop's converter), or the host's own computer's
+    private val keyMouse by lazy { KeyMouse() }
+    private var keyPad = PadState()
+    private var captured = false
+    private var rawMoveX = 0
+    private var rawMoveY = 0
+    private var rawWheel = 0
+    private val keyTick = Runnable { refreshKeyPad() }
+
+    /** The host lets this player use mouse and keyboard on its computer, and a computer's game is shown. */
+    private fun rawKeyMouse(): Boolean {
+        val r = session?.room?.value ?: return false
+        return r.me?.keyMouse == true && r.source != 0
+    }
+
+    private fun refreshKeyPad() {
+        window.decorView.removeCallbacks(keyTick)
+        val (p, busy) = keyMouse.state()
+        if (p != keyPad) {
+            keyPad = p
+            sendPad()
+        }
+        if (busy) window.decorView.postDelayed(keyTick, 8)
+    }
+
+    private fun sendRawKeyMouse() {
+        session?.keyMouse(keyMouse.rawButtons, rawMoveX, rawMoveY, rawWheel, keyMouse.rawKeys, false, 0, 0)
+    }
+
+    /** The mouse caught for aiming (its pointer gone), or let go. */
+    private fun setCapture(on: Boolean) {
+        if (on == captured) return
+        captured = on
+        if (Build.VERSION.SDK_INT < 26) return // Android 8 and newer can catch the mouse
+        if (on) window.decorView.requestPointerCapture() else window.decorView.releasePointerCapture()
+    }
+
+    private fun onCaptured(e: MotionEvent): Boolean {
+        val raw = rawKeyMouse()
+        when (e.actionMasked) {
+            MotionEvent.ACTION_MOVE, MotionEvent.ACTION_HOVER_MOVE -> {
+                if (raw) { rawMoveX += e.x.toInt(); rawMoveY += e.y.toInt(); sendRawKeyMouse() }
+                else { keyMouse.move(e.x, e.y); refreshKeyPad() }
+            }
+            MotionEvent.ACTION_BUTTON_PRESS, MotionEvent.ACTION_BUTTON_RELEASE -> {
+                val n = when (e.actionButton) {
+                    MotionEvent.BUTTON_PRIMARY -> 1; MotionEvent.BUTTON_SECONDARY -> 2; MotionEvent.BUTTON_TERTIARY -> 3
+                    MotionEvent.BUTTON_BACK -> 4; MotionEvent.BUTTON_FORWARD -> 5; else -> 0
+                }
+                if (n != 0) {
+                    keyMouse.button(n, e.actionMasked == MotionEvent.ACTION_BUTTON_PRESS, raw)
+                    if (raw) sendRawKeyMouse() else refreshKeyPad()
+                }
+            }
+            MotionEvent.ACTION_SCROLL -> {
+                val notches = Math.round(e.getAxisValue(MotionEvent.AXIS_VSCROLL))
+                if (notches != 0) {
+                    if (raw) { rawWheel += notches * 120; sendRawKeyMouse() }
+                    else { keyMouse.wheel(notches); refreshKeyPad() }
+                }
+            }
+        }
+        return true
+    }
+
+    // The DualSense's light bar as the game sets it (Android 12 and newer: its lights), while playing
+    private val lightSessions = mutableListOf<Any>()
+
+    private fun effect(o: org.json.JSONObject) {
+        if (o.optString("event") != "led") return
+        val a = o.optJSONArray("rgb") ?: return
+        runOnUiThread { lightBar(a.optInt(0), a.optInt(1), a.optInt(2)) }
+    }
+
+    private fun lightBar(r: Int, g: Int, b: Int) {
+        if (Build.VERSION.SDK_INT < 31) return
+        clearLights()
+        for (id in InputDevice.getDeviceIds()) {
+            val d = InputDevice.getDevice(id) ?: continue
+            if (!pads.isPad(d)) continue
+            val lights = d.lightsManager.lights.filter { it.hasRgbControl() }
+            if (lights.isEmpty()) continue
+            val session = d.lightsManager.openSession()
+            val request = android.hardware.lights.LightsRequest.Builder().apply {
+                val state = android.hardware.lights.LightState.Builder().setColor(android.graphics.Color.rgb(r, g, b)).build()
+                lights.forEach { addLight(it, state) }
+            }.build()
+            runCatching { session.requestLights(request) }
+            lightSessions.add(session) // open while it shows: closing gives the light back
+        }
+    }
+
+    private fun clearLights() {
+        if (Build.VERSION.SDK_INT < 31) return
+        lightSessions.forEach { runCatching { (it as android.hardware.lights.LightsManager.LightsSession).close() } }
+        lightSessions.clear()
+    }
+
+    /** Leaving a game or a menu in front: nothing stays held, the mouse is given back. */
+    private fun letGoKeyMouse() {
+        setCapture(false)
+        keyMouse.releaseAll()
+        keyPad = PadState()
     }
 
     // Settings (over the start or the session), with a live test of the controller in hand
@@ -373,6 +480,7 @@ class MainActivity : ComponentActivity() {
         picture = keep.picture
         readLink(intent)
         displays.registerDisplayListener(displayListener, null)
+        if (Build.VERSION.SDK_INT >= 26) window.decorView.setOnCapturedPointerListener { _, e -> onCaptured(e) }
         setContent {
             CtTheme {
               androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
@@ -531,6 +639,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun leave() {
+        letGoKeyMouse()
         webcam?.stop()
         stopHud()
         session?.close()
@@ -548,6 +657,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        letGoKeyMouse()
         stopFinder()
         super.onPause()
     }
@@ -636,7 +746,7 @@ class MainActivity : ComponentActivity() {
                 sentKind = kind
                 it.setController(kind)
             }
-            it.setPad(pads.state or touchPad)
+            it.setPad(pads.state or touchPad or keyPad)
             return
         }
         val s = session ?: return
@@ -645,7 +755,7 @@ class MainActivity : ComponentActivity() {
             sentKind = kind
             s.setController(kind)
         }
-        s.setPad(pads.state or touchPad)
+        s.setPad(pads.state or touchPad or keyPad)
     }
 
     private fun notePadUse() {
@@ -667,6 +777,15 @@ class MainActivity : ComponentActivity() {
                 if (!moves) return true
             }
             return super.dispatchKeyEvent(event)
+        }
+        // A keyboard in a game: the converter's controller, or keys for the host's computer
+        if ((session != null || consoleSession != null) && !friendsOpen && HidKeys.isKeyboard(event.device)) {
+            val raw = rawKeyMouse()
+            if (keyMouse.key(event, raw)) {
+                if (raw) sendRawKeyMouse() else refreshKeyPad()
+                setCapture(keyMouse.aiming)
+                return true
+            }
         }
         val s = session
         if ((s != null || consoleSession != null) && pads.isPad(event.device)) {
@@ -698,6 +817,12 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        // A mouse's click on the game catches the mouse for aiming, as in a game on a computer
+        if (event.isFromSource(InputDevice.SOURCE_MOUSE) && event.actionMasked == MotionEvent.ACTION_DOWN &&
+            (consoleSession != null || session?.room?.value?.me?.keyMouse == true) && !friendsOpen && !settingsOpen && !captured) {
+            setCapture(true)
+            return true
+        }
         // Touching the screen again brings the touch controls back after a while without a controller
         if (padInUse && event.actionMasked == MotionEvent.ACTION_DOWN && SystemClock.uptimeMillis() - padUsedAt > 4000)
             padInUse = false

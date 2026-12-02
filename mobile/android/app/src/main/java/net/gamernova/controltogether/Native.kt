@@ -65,6 +65,31 @@ object Native {
     /** 1 Game Mode, 2 Desktop Mode. */
     external fun gcSwitchMode(handle: Long, mode: Int)
 
+    // ---- keyboard and mouse: as a controller (the desktop's converter), or to the host's computer
+
+    const val KEYPAD_MOUSE = 0x40000000
+    const val KEYPAD_WHEEL_UP = 0x40001001
+    const val KEYPAD_WHEEL_DOWN = 0x40001002
+    const val KEYPAD_NOTHING = 0
+    const val KEYPAD_BOUND = 1
+    const val KEYPAD_CATCH = 2
+    external fun keypadNew(): Long
+    external fun keypadFree(keypad: Long)
+    /** A key (USB HID usage) or mouse button (KEYPAD_MOUSE + 1..5): KEYPAD_NOTHING, _BOUND or _CATCH. */
+    external fun keypadPress(keypad: Long, input: Int, down: Boolean): Int
+    external fun keypadWheel(keypad: Long, notches: Int, nowMs: Long)
+    external fun keypadMove(keypad: Long, dx: Float, dy: Float, nowMs: Long)
+    external fun keypadAim(keypad: Long, on: Boolean)
+    external fun keypadReleaseAll(keypad: Long)
+    /** [buttons, l2, r2, lx, ly, rx, ry, busy] */
+    external fun keypadState(keypad: Long, nowMs: Long): IntArray
+    /**
+     * Mouse and keyboard to the host's computer (where it lets this player), or with `absolute` the
+     * pointer at x, y (0..65535) over the picture (remote desktop; a game computer's desktop too).
+     */
+    external fun keyMouse(handle: Long, buttons: Int, moveX: Int, moveY: Int, wheelY: Int, wheelX: Int, keys: ByteArray?,
+        absolute: Boolean, x: Int, y: Int)
+
     /** Looking for consoles (and at `address` too): the listener's onFound gets each as JSON; 0 without a network. */
     external fun finderNew(address: String, listener: FinderListener): Long
     external fun finderFree(handle: Long)
