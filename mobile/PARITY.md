@@ -1,0 +1,94 @@
+# The apps on phones, tablets and TVs, next to the desktop app
+
+The aim (the owner, 2026-12-02): "bring the new apps as close as possible to all functionalities which
+our desktop app offers. The more identical the better, so in the end it does not matter if a user
+uses a tablet, a phone or a PC." This is the list of what the desktop app does, where the mobile apps
+stand, and the order in which the rest comes. Words and places follow the desktop app's (and its
+page's), as for the web page.
+
+Status: ✅ in the apps · 🟡 in part · ⬜ to come · ✖ not possible there (and why).
+
+## Joining a session
+
+| | Desktop | Android, TV | iPhone, iPad | Notes |
+| :--- | :---: | :---: | :---: | :--- |
+| Invite link, room code, public rooms | ✅ | ✅ | ✅ | links open the app |
+| Picture (H.264, H.265), sound | ✅ | ✅ | ✅ | the device's hardware decoder |
+| HDR picture | ✅ | ⬜ | ⬜ | H.265 HDR shown as SDR for now |
+| Picture choice (Original / Smaller / Auto) | ✅ | ⬜ | ⬜ | phase 1 (`PictureRequest`) |
+| Statistics, levels | ✅ | 🟡 | 🟡 | one line; the levels and items as the desktop's: phase 1 |
+| Controllers by place, rumble | ✅ | ✅ | 🟡 | iOS rumble: phase 1 (Core Haptics on the controller) |
+| DualSense haptics and trigger effects | ✅ | ⬜ | ⬜ | phase 3; iOS has the trigger API, Android needs the raw HID |
+| Touch controls | (web) | ✅ | ✅ | |
+| Keyboard and mouse as a controller | ✅ | ⬜ | ⬜ | phase 3 (tablets with a keyboard) |
+| Remote desktop for trusted guests | ✅ | ⬜ | ⬜ | phase 3 (touch as the pointer) |
+| Turns: pass on, end my turn, time left | ✅ | ⬜ | ⬜ | phase 1 |
+| Wake a sleeping console | ✅ | ✅ | ✅ | |
+| Game computer: switch Game Mode / Desktop | ✅ | ⬜ | ⬜ | phase 1 |
+| Voice chat, mute | ✅ | ✅ | ✅ | |
+| Mute somebody just for me | ✅ | ⬜ | ⬜ | phase 1 |
+| Webcams (see and send) | ✅ | ⬜ | ⬜ | phase 2 |
+| Room music: hear it | ✅ | ✅ | ✅ | |
+| Room music: now playing, cover, controls, play my own | ✅ | ⬜ | ⬜ | phase 2 |
+| Text chat | ✅ | ✅ | ✅ | |
+| Chat: replies, reactions, read marks, link previews, emoji | ✅ | ⬜ | ⬜ | phase 1 |
+| Players: pictures, controllers, battery, supporter heart, who talks | ✅ | 🟡 | 🟡 | names and controllers; pictures and the rest: phase 1 |
+| My picture | ✅ | ⬜ | ⬜ | phase 1 |
+| Controller skins (drawn for everybody) | ✅ | ⬜ | ⬜ | phase 2; a look never travels to guests |
+| Everybody on the game picture (overlays) | ✅ | ⬜ | ⬜ | phase 2 |
+| Second screen (AYN Thor) | – | ✅ | – | |
+| Recent sessions | ✅ | ⬜ | ⬜ | phase 1 |
+
+## Friends
+
+| | Desktop | Android, TV | iPhone, iPad | Notes |
+| :--- | :---: | :---: | :---: | :--- |
+| Identity, friend code and link, devices sharing one identity | ✅ | ⬜ | ⬜ | phase 2 |
+| Who is online, what they play, when they are free, Join | ✅ | ⬜ | ⬜ | phase 2 |
+| Chats with each friend and in groups, plans | ✅ | ⬜ | ⬜ | phase 2 |
+| Notifications | ✅ (tray) | ⬜ | ⬜ | phase 2: the app open; in the background needs push (later) |
+
+Friends move into the shared core (C++, the same code for Android and iOS, held to the same test
+vectors as the desktop app and the page: `test/web/friends-vectors.json`), from the desktop's client
+(`gui/src/friends.cpp`) without Qt, with its cryptography as it is (`coplay/src/friends_crypto.cpp`).
+
+## Playing your own console or computer
+
+| | Desktop | Android, TV | iPhone, iPad | Notes |
+| :--- | :---: | :---: | :---: | :--- |
+| A PS5 or PS4 over Remote Play (home and PSN) | ✅ | ⬜ | ⬜ | phase 3: chiaki's library in the core |
+| A game computer (controltogether-host) | ✅ | ⬜ | ⬜ | phase 3: Steam-Link-like from a phone, tablet or TV |
+| Wake up & play | ✅ | ⬜ | ⬜ | phase 3 |
+
+## Hosting
+
+| | Desktop | Android, TV | iPhone, iPad | Notes |
+| :--- | :---: | :---: | :---: | :--- |
+| Share a PS5 or PS4 with friends | ✅ | ⬜ | 🟡 | phase 4: the console's picture passed on as it is (no encoding). iOS only while the app is in front |
+| Share this device's screen | ✅ | ⬜ | ✖ | Android: watch only (nobody can press in another app); iOS allows no such capture |
+| Who gets in, public rooms, room code, relay | ✅ | ⬜ | ⬜ | with hosting |
+| Going live on Twitch, OBS overlays, stream scenes | ✅ | ✖ | ✖ | a desktop thing: the phone's own streaming apps do it |
+
+## Settings and the rest
+
+| | Desktop | Android, TV | iPhone, iPad | Notes |
+| :--- | :---: | :---: | :---: | :--- |
+| Settings (name, picture, network, meeting point, stream quality, sound, controllers) | ✅ | 🟡 | 🟡 | name only; the rest: phase 1 |
+| Supporter key, Ko-fi codes, skins | ✅ | ⬜ | ⬜ | phase 2 |
+| Updates | ✅ (in the app) | ⬜ | ⬜ | Android: in the app (phase 2); iOS: through the store or re-signing |
+| Stores | – | ⬜ | ⬜ | later: Play Store, Amazon Appstore, App Store (needs an Apple Developer account) |
+
+## The order
+
+1. **Phase 1, a guest like the desktop's:** picture choice, the statistics' levels, turns, mode switch,
+   muting a player, the chat's replies, reactions, read marks, link previews and emoji, players'
+   pictures, battery, who talks, my picture, recent sessions, the settings pages, rumble on iOS.
+2. **Phase 2:** friends, webcams, room music's player, controller skins and the overlays on the game
+   picture, supporter key and Ko-fi codes, the Android app's own updates.
+3. **Phase 3:** a PS5 or PS4 and a game computer of your own, DualSense effects, keyboard and mouse,
+   remote desktop.
+4. **Phase 4:** hosting a PS5 or PS4 from Android (and iOS while in front).
+
+Every phase is tested as the first one: the core against a real co-play host, the Android app in the
+emulator against `coplay-sim`, the iOS app in the simulator; and on the owner's devices (Fire TV
+sticks, NVIDIA Shield, a Samsung tablet, the AYN Thor, a Fire HD 10, an iPad and an iPhone).
