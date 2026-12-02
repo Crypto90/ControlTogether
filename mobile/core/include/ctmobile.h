@@ -122,6 +122,16 @@ typedef struct ct_callbacks
 	 * {"read":{"<slot>":seq},"reactions":{"<seq>":{"<emoji>":[slots]}},"deleted":[seq]}
 	 */
 	void (*marks)(void *user, const char *json);
+	/* A player's webcam: one whole picture (JPEG). */
+	void (*cam)(void *user, int slot, const uint8_t *jpeg, size_t size);
+	/*
+	 * The room's music, every two seconds while there is some and at each change:
+	 * {"kind":0 none|1 a program|2 files,"playing","track","positionMs","durationMs","title","artist",
+	 *  "album","cover":hash,"index","count","guestsControl","guestsPlay","dj":slot,"jam":link,
+	 *  "list":[{"title","artist","durationMs"}],"listTotal","listId"}
+	 * (the cover arrives as a blob; the list where the host lets guests choose).
+	 */
+	void (*music)(void *user, const char *json);
 	/* The session ended by itself (not after ct_session_free): a CT_END_*. */
 	void (*ended)(void *user, int reason);
 } ct_callbacks;
@@ -172,6 +182,16 @@ void ct_session_pass_control(ct_session *session, int slot);
 void ct_session_end_turn(ct_session *session);
 /* A game computer: ask for Game Mode (1) or Desktop Mode (2), where the host lets guests. */
 void ct_session_switch_mode(ct_session *session, int mode);
+
+/* Our webcam on or off, as the others see it; while on, ct_session_cam() sends its pictures (JPEG). */
+void ct_session_set_camera(ct_session *session, int on);
+void ct_session_cam(ct_session *session, const uint8_t *jpeg, size_t size);
+/*
+ * A control of the room's music, where the host lets guests: 1 play, 2 pause, 3 next, 4 previous,
+ * 5 seek (to position_ms), 6 play the song of the host's list at place `track` (from 0), 7 put it
+ * next. `track` is the music's "track" for 3, 4 and 5.
+ */
+void ct_session_music(ct_session *session, int action, uint32_t track, uint32_t position_ms);
 
 /* Writes in the chat; our number for the message (its "up" when it comes back), 0 if not sent. */
 uint32_t ct_session_chat(ct_session *session, const char *text);

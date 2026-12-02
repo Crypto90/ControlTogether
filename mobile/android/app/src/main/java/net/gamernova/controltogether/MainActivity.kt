@@ -111,6 +111,28 @@ class MainActivity : ComponentActivity() {
         if (granted) session?.talk(true)
     }
 
+    /** The webcam asks for the camera the first time it is switched on. */
+    private val askCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) camera(true)
+    }
+    private var webcam: Webcam? = null
+    val hasCamera: Boolean by lazy { packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
+
+    private fun camera(on: Boolean) {
+        val s = session ?: return
+        if (on && ContextCompat.checkSelfPermission(this, android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            askCamera.launch(android.Manifest.permission.CAMERA)
+            return
+        }
+        s.setCamera(on)
+        if (on) {
+            webcam = webcam ?: Webcam(this) { jpeg -> session?.let { it.sendCam(jpeg); it.ownCam(jpeg) } }
+            webcam?.start()
+        } else {
+            webcam?.stop()
+        }
+    }
+
     private fun talk(on: Boolean) {
         val s = session ?: return
         if (on && ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
@@ -188,6 +210,7 @@ class MainActivity : ComponentActivity() {
                         onAgain = { leave(); join(lastInvite) },
                         onTalk = { talk(it) },
                         onFriends = { openFriends() },
+                        onCamera = if (hasCamera) { on -> camera(on) } else null,
                     )
                 }
                 val f = friends
@@ -249,6 +272,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun leave() {
+        webcam?.stop()
         session?.close()
         session = null
         friends?.setPlaying(null)

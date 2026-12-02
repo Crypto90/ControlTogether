@@ -81,7 +81,10 @@ fun PlayScreen(
     onAgain: () -> Unit,
     onTalk: (Boolean) -> Unit = { session.talk(it) },
     onFriends: () -> Unit = {},
+    /** The webcam on or off; null where the device has none (a TV). */
+    onCamera: ((Boolean) -> Unit)? = null,
 ) {
+    val cameraOn by session.camera.collectAsState()
     val phase by session.phase.collectAsState()
     val talking by session.talking.collectAsState()
     val muted by session.muted.collectAsState()
@@ -216,6 +219,10 @@ fun PlayScreen(
         if (phase is Phase.Playing) room?.let { r ->
             TurnBanner(r, Modifier.align(Alignment.TopCenter).padding(top = 14.dp))
         }
+        if (phase is Phase.Playing) {
+            WebcamTiles(session, Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 12.dp))
+            NowPlaying(session, Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp))
+        }
 
         if (showStats > 0) stats?.let { s ->
             Text(
@@ -250,6 +257,7 @@ fun PlayScreen(
                     Text(modeText(room?.mode), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 2.dp, bottom = 12.dp))
                     room?.players?.forEach { PlayerRow(it, it.slot == room?.you, session) }
                     room?.let { r -> RoomActions(r, session) }
+                    MusicCard(session)
                     Spacer(Modifier.size(14.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CtButton("Chat", onClick = { chatOpen = true; menu = false })
@@ -262,6 +270,7 @@ fun PlayScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CtButton(if (talking) "Stop talking" else "Talk", primary = !talking, onClick = { onTalk(!talking) })
                         if (talking) CtButton(if (muted) "Unmute" else "Mute", primary = false, onClick = { session.mute(!muted) })
+                        onCamera?.let { cam -> CtButton(if (cameraOn) "Camera off" else "Camera", primary = false, onClick = { cam(!cameraOn) }) }
                     }
                     Spacer(Modifier.size(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

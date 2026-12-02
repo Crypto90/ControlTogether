@@ -117,6 +117,16 @@ data class ChatLine(
     val reply: Int = 0, val embed: Embed? = null,
 )
 
+/** A song of the host's list. */
+data class Song(val title: String, val artist: String, val durationMs: Long)
+
+/** The room's music: what plays (0 none, 1 a program, 2 files), its cover by hash, the host's list. */
+data class Music(
+    val kind: Int, val playing: Boolean, val track: Int, val positionMs: Long, val durationMs: Long,
+    val title: String, val artist: String, val cover: String, val guestsControl: Boolean, val dj: Int, val jam: String,
+    val list: List<Song>, val listTotal: Int,
+)
+
 /** Who read how far, the reactions (message -> emoji -> slots), and what was deleted. */
 data class Marks(val read: Map<Int, Int> = emptyMap(), val reactions: Map<Int, Map<String, List<Int>>> = emptyMap(), val deleted: Set<Int> = emptySet())
 
@@ -158,6 +168,13 @@ class GuestSession(
     val blobs: StateFlow<Map<String, ByteArray>> = _blobs
     private val _marks = MutableStateFlow(Marks())
     val marks: StateFlow<Marks> = _marks
+    /** The players' webcams: the newest picture of each (JPEG), by slot. */
+    private val _cams = MutableStateFlow<Map<Int, ByteArray>>(emptyMap())
+    val cams: StateFlow<Map<Int, ByteArray>> = _cams
+    private val _music = MutableStateFlow<Music?>(null)
+    val music: StateFlow<Music?> = _music
+    private val _camera = MutableStateFlow(false)
+    val camera: StateFlow<Boolean> = _camera
     /** Who is talking now (their voice was heard in the last half second), by slot. */
     private val _speaking = MutableStateFlow<Set<Int>>(emptySet())
     val speaking: StateFlow<Set<Int>> = _speaking
@@ -343,6 +360,40 @@ class GuestSession(
             val talking = heardAt.filterValues { now - it < 500 }.keys
             if (talking != _speaking.value) _speaking.value = talking
         }
+    }
+
+    override fun onCam(slot: Int, jpeg: ByteArray) {
+        _cams.value = _cams.value + (slot to jpeg)
+    }
+
+    override fun onMusic(json: ByteArray) {
+        val o = runCatching { JSONObject(String(json, Charsets.UTF_8)) }.getOrNull() ?: return
+        val a = o.optJSONArray("list")
+        _music.value = Music(
+            kind = o.optInt("kind"), playing = o.optBoolean("playing"), track = o.optInt("track"),
+            positionMs = o.optLong("positionMs"), durationMs = o.optLong("durationMs"), title = o.optString("title"),
+            artist = o.optString("artist"), cover = o.optString("cover"), guestsControl = o.optBoolean("guestsControl"),
+            dj = o.optInt("dj"), jam = o.optString("jam"),
+            list = (0 until (a?.length() ?: 0)).map { i -> a!!.getJSONObject(i).let { Song(it.optString("title"), it.optString("artist"), it.optLong("durationMs")) } },
+            listTotal = o.optInt("listTotal"),
+        )
+    }
+
+    /** Our webcam on or off, as the others see it; while on, send() its pictures. */
+    fun setCamera(on: Boolean) = synchronized(lock) {
+        _camera.value = on
+        if (started && !closed) Native.setCamera(handle, on)
+    }
+
+    /** Our own webcam's newest picture, to see ourselves as the others do. */
+    private val _ownCam = MutableStateFlow<ByteArray?>(null)
+    val ownCam: StateFlow<ByteArray?> = _ownCam
+    fun ownCam(jpeg: ByteArray) { _ownCam.value = jpeg }
+
+    fun sendCam(jpeg: ByteArray) = synchronized(lock) { if (started && !closed && _camera.value) Native.cam(handle, jpeg) }
+
+    fun music(action: Int, track: Int = 0, position: Int = 0) = synchronized(lock) {
+        if (started && !closed) Native.music(handle, action, track, position)
     }
 
     override fun onBlob(hash: String, data: ByteArray) {

@@ -231,7 +231,7 @@ class Video
 struct Session
 {
 	jobject listener = nullptr; // global
-	jmethodID on_waiting, on_state, on_chat, on_audio, on_rumble, on_ended, http_post, on_blob, on_marks;
+	jmethodID on_waiting, on_state, on_chat, on_audio, on_rumble, on_ended, http_post, on_blob, on_marks, on_cam, on_music;
 	jshortArray pcm = nullptr; // global, reused
 	ct_session *session = nullptr;
 	Video video;
@@ -294,6 +294,21 @@ void OnWaiting(void *user)
 
 void OnState(void *user, const char *json) { CallBytes(Session::Of(user), Session::Of(user)->on_state, json); }
 void OnMarks(void *user, const char *json) { CallBytes(Session::Of(user), Session::Of(user)->on_marks, json); }
+void OnMusic(void *user, const char *json) { CallBytes(Session::Of(user), Session::Of(user)->on_music, json); }
+
+void OnCam(void *user, int slot, const uint8_t *jpeg, size_t size)
+{
+	Session *s = Session::Of(user);
+	JNIEnv *env = Env();
+	if(!env || s->closing)
+		return;
+	jbyteArray a = env->NewByteArray(static_cast<jsize>(size));
+	env->SetByteArrayRegion(a, 0, static_cast<jsize>(size), reinterpret_cast<const jbyte *>(jpeg));
+	env->CallVoidMethod(s->listener, s->on_cam, slot, a);
+	env->DeleteLocalRef(a);
+	if(env->ExceptionCheck())
+		env->ExceptionClear();
+}
 
 void OnBlob(void *user, const char *hash, const uint8_t *data, size_t size)
 {
@@ -402,6 +417,8 @@ JNIEXPORT jlong JNICALL FN(create)(JNIEnv *env, jobject, jstring invite, jstring
 	s->http_post = env->GetMethodID(c, "httpPost", "(Ljava/lang/String;Ljava/lang/String;I)[B");
 	s->on_blob = env->GetMethodID(c, "onBlob", "(Ljava/lang/String;[B)V");
 	s->on_marks = env->GetMethodID(c, "onMarks", "([B)V");
+	s->on_cam = env->GetMethodID(c, "onCam", "(I[B)V");
+	s->on_music = env->GetMethodID(c, "onMusic", "([B)V");
 	s->pcm = static_cast<jshortArray>(env->NewGlobalRef(env->NewShortArray(5760 * 2)));
 
 	ct_callbacks cb{};
@@ -417,6 +434,8 @@ JNIEXPORT jlong JNICALL FN(create)(JNIEnv *env, jobject, jstring invite, jstring
 	cb.ended = OnEnded;
 	cb.blob = OnBlob;
 	cb.marks = OnMarks;
+	cb.cam = OnCam;
+	cb.music = OnMusic;
 	char why[256] = "";
 	s->session = ct_session_new(Str(env, invite).c_str(), Str(env, name).c_str(), static_cast<uint64_t>(player_id),
 		controller, &cb, why, sizeof(why));
@@ -480,6 +499,19 @@ JNIEXPORT void JNICALL FN(setController)(JNIEnv *, jobject, jlong h, jint kind) 
 JNIEXPORT void JNICALL FN(setBattery)(JNIEnv *, jobject, jlong h, jint battery) { ct_session_set_battery(From(h)->session, battery); }
 JNIEXPORT void JNICALL FN(wake)(JNIEnv *, jobject, jlong h) { ct_session_wake(From(h)->session); }
 JNIEXPORT void JNICALL FN(setPicture)(JNIEnv *, jobject, jlong h, jint choice) { ct_session_set_picture(From(h)->session, choice); }
+JNIEXPORT void JNICALL FN(setCamera)(JNIEnv *, jobject, jlong h, jboolean on) { ct_session_set_camera(From(h)->session, on ? 1 : 0); }
+JNIEXPORT void JNICALL FN(music)(JNIEnv *, jobject, jlong h, jint action, jint track, jint position)
+{
+	ct_session_music(From(h)->session, action, static_cast<uint32_t>(track), static_cast<uint32_t>(position));
+}
+
+JNIEXPORT void JNICALL FN(cam)(JNIEnv *env, jobject, jlong h, jbyteArray jpeg)
+{
+	const jsize n = env->GetArrayLength(jpeg);
+	std::vector<uint8_t> b(static_cast<size_t>(n));
+	env->GetByteArrayRegion(jpeg, 0, n, reinterpret_cast<jbyte *>(b.data()));
+	ct_session_cam(From(h)->session, b.data(), b.size());
+}
 JNIEXPORT void JNICALL FN(passControl)(JNIEnv *, jobject, jlong h, jint slot) { ct_session_pass_control(From(h)->session, slot); }
 JNIEXPORT void JNICALL FN(endTurn)(JNIEnv *, jobject, jlong h) { ct_session_end_turn(From(h)->session); }
 JNIEXPORT void JNICALL FN(switchMode)(JNIEnv *, jobject, jlong h, jint mode) { ct_session_switch_mode(From(h)->session, mode); }

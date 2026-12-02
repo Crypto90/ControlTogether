@@ -55,7 +55,8 @@ struct Seen
 	std::atomic<int> frames{0}, keys{0}, audio_frames{0}, music_frames{0}, voice_frames{0}, chats{0}, rumbles{0}, ended{-1};
 	std::atomic<int> rumble_left{0};
 	std::atomic<int> blobs{0};
-	std::string blob_hash, marks;
+	std::atomic<int> cams{0};
+	std::string blob_hash, marks, music;
 	std::atomic<int> channels{0}, rate{0};
 };
 
@@ -77,6 +78,10 @@ int main()
 	hcb.on_keyframe_needed = [&] { key_requests++; };
 	hcb.on_voice = [&](uint8_t, const uint8_t *, size_t) { host_voice++; };
 	std::atomic<uint32_t> host_reply{0};
+	std::atomic<int> host_cams{0};
+	std::atomic<int> host_music_actions{0};
+	hcb.on_cam_frame = [&](uint8_t, const std::vector<uint8_t> &) { host_cams++; };
+	hcb.on_music_control = [&](uint8_t, const std::string &, const MusicControl &c) { if(c.action == kMusicNext) host_music_actions++; };
 	hcb.on_chat = [&](const ChatMessage &m) { if(m.reply) host_reply = m.reply; };
 	Host host(hc, hcb);
 	std::string error;
@@ -157,6 +162,15 @@ int main()
 		if(size == 600)
 			s->blob_hash = hash;
 		s->blobs++;
+	};
+	cb.cam = [](void *u, int slot, const uint8_t *, size_t size) {
+		if(slot == 0 && size == 900)
+			static_cast<Seen *>(u)->cams++;
+	};
+	cb.music = [](void *u, const char *json) {
+		auto *s = static_cast<Seen *>(u);
+		std::lock_guard<std::mutex> lock(s->mutex);
+		s->music = json;
 	};
 	cb.marks = [](void *u, const char *json) {
 		auto *s = static_cast<Seen *>(u);
@@ -327,6 +341,39 @@ int main()
 	}, 3000));
 	ct_session_set_picture(s, 2); // the smaller picture: a host that offers none goes on as before
 	ct_session_end_turn(s);
+
+	// Webcams: the host's reaches us, ours reaches the host
+	host.SetLocalMedia(kMediaVoice | kMediaCamera);
+	std::vector<uint8_t> cam(900, 0x33);
+	for(int i = 0; i < 5; i++)
+	{
+		host.PushCamFrame(cam.data(), cam.size());
+		std::this_thread::sleep_for(std::chrono::milliseconds(30));
+	}
+	CHECK(WaitFor([&] { return seen.cams > 0; }, 3000));
+	ct_session_set_camera(s, 1);
+	std::vector<uint8_t> mine_cam(800, 0x44);
+	CHECK(WaitFor([&] {
+		ct_session_cam(s, mine_cam.data(), mine_cam.size());
+		return host_cams > 0;
+	}, 3000));
+
+	// The room's music: what plays, and a control where the host lets guests
+	MusicNow now;
+	now.kind = kMusicFiles;
+	now.playing = true;
+	now.track = 7;
+	now.title = "Calm Arpeggio";
+	now.artist = "Mika";
+	now.duration_ms = 180000;
+	now.guests_control = true;
+	host.SetMusicNow(now, {});
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(seen.mutex);
+		return seen.music.find("Calm Arpeggio") != std::string::npos && seen.music.find("\"guestsControl\":true") != std::string::npos;
+	}, 3000));
+	ct_session_music(s, 3, 7, 0); // next
+	CHECK(WaitFor([&] { return host_music_actions > 0; }, 3000));
 
 	// A room code: the alias for the list, and what the list keeps opened again
 	const std::string code = RoomCode(hc.secret);

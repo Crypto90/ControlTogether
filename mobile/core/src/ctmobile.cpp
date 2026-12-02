@@ -389,6 +389,57 @@ struct ct_session
 			cb.blob(cb.user, BlobHex(ref).c_str(), data->data(), data->size());
 	}
 
+	MusicNow music_now;
+	std::string music_list_json = "[]";
+	uint16_t music_list_total = 0;
+	uint32_t music_list_id = 0;
+
+	void SendMusic()
+	{
+		if(!cb.music)
+			return;
+		std::string j;
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			const MusicNow &m = music_now;
+			j = "{\"kind\":" + std::to_string(m.kind) + ",\"playing\":" + Bool(m.playing);
+			j += ",\"track\":" + std::to_string(m.track) + ",\"positionMs\":" + std::to_string(m.position_ms);
+			j += ",\"durationMs\":" + std::to_string(m.duration_ms) + ",\"title\":" + Quote(m.title);
+			j += ",\"artist\":" + Quote(m.artist) + ",\"album\":" + Quote(m.album);
+			j += ",\"cover\":\"" + BlobHex(m.cover) + "\",\"index\":" + std::to_string(m.index) + ",\"count\":" + std::to_string(m.count);
+			j += ",\"guestsControl\":" + std::string(Bool(m.guests_control)) + ",\"guestsPlay\":" + Bool(m.guests_play);
+			j += ",\"dj\":" + std::to_string(m.dj) + ",\"jam\":" + Quote(m.jam);
+			j += ",\"list\":" + music_list_json + ",\"listTotal\":" + std::to_string(music_list_total);
+			j += ",\"listId\":" + std::to_string(music_list_id) + "}";
+		}
+		cb.music(cb.user, j.c_str());
+	}
+
+	void OnMusicList(const BlobRef &ref)
+	{
+		BlobData data = client->Avatar(ref.hash);
+		if(!data)
+			return;
+		std::vector<MusicListEntry> entries;
+		uint16_t total = 0;
+		if(!ReadMusicList(data->data(), data->size(), entries, total))
+			return;
+		std::string j = "[";
+		for(size_t i = 0; i < entries.size(); i++)
+		{
+			j += std::string(i ? "," : "") + "{\"title\":" + Quote(entries[i].title) + ",\"artist\":" + Quote(entries[i].artist);
+			j += ",\"durationMs\":" + std::to_string(entries[i].duration_ms) + "}";
+		}
+		j += "]";
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			music_list_json = j;
+			music_list_total = total;
+			music_list_id = MusicListId(ref);
+		}
+		SendMusic();
+	}
+
 	void OnPicture(const PictureState &p)
 	{
 		std::string json;
@@ -472,7 +523,7 @@ ct_session *ct_session_new(const char *invite_text, const char *name, uint64_t p
 	c.name = name && *name ? name : "Guest";
 	c.player_id = player_id;
 	c.controller = ControllerKindFromWire(static_cast<uint8_t>(std::max(0, controller)));
-	c.want = kWantVideo | kWantAudio | kWantVoice | kWantMusic;
+	c.want = kWantVideo | kWantAudio | kWantVoice | kWantMusic | kWantCams;
 	if(s->cb.http_post)
 	{
 		c.meet.url = MeetUrlFromInvite(invite.meet);
@@ -542,6 +593,19 @@ void ct_session_start(ct_session *s)
 	cb.on_avatar = [s](const BlobRef &b) { s->OnBlob(b, false); };
 	cb.on_chat_image = [s](const BlobRef &b) { s->OnBlob(b, true); };
 	cb.on_picture = [s](const PictureState &p) { s->OnPicture(p); };
+	cb.on_cam_frame = [s](uint8_t slot, const std::vector<uint8_t> &jpeg) {
+		if(s->cb.cam)
+			s->cb.cam(s->cb.user, slot, jpeg.data(), jpeg.size());
+	};
+	cb.on_music_now = [s](const MusicNow &m) {
+		{
+			std::lock_guard<std::mutex> lock(s->mutex);
+			s->music_now = m;
+		}
+		s->SendMusic();
+	};
+	cb.on_music_cover = [s](const BlobRef &b) { s->OnBlob(b, false); };
+	cb.on_music_list = [s](const BlobRef &b) { s->OnMusicList(b); };
 	cb.on_music = [s](const uint8_t *d, size_t n) { s->Decode(s->music, 2, CT_STREAM_MUSIC, d, n); };
 	cb.on_voice = [s](uint8_t slot, const uint8_t *d, size_t n) {
 		OpusDecoder *&decoder = s->voices[slot]; // a new speaker gets a decoder of their own
@@ -724,6 +788,40 @@ void ct_session_chat_delete(ct_session *s, uint32_t seq)
 {
 	if(s && s->client)
 		s->client->DeleteChat(seq);
+}
+
+void ct_session_set_camera(ct_session *s, int on)
+{
+	if(!s || !s->client)
+		return;
+	uint8_t media = s->client->Media() & ~static_cast<uint8_t>(kMediaCamera);
+	if(on)
+		media |= kMediaCamera;
+	s->client->SetMedia(media);
+}
+
+void ct_session_cam(ct_session *s, const uint8_t *jpeg, size_t size)
+{
+	if(s && s->client && jpeg && size && (s->client->Media() & kMediaCamera))
+		s->client->SendCamFrame(jpeg, size);
+}
+
+void ct_session_music(ct_session *s, int action, uint32_t track, uint32_t position_ms)
+{
+	if(!s || !s->client || action < 1 || action > 7)
+		return;
+	if(action == kMusicPlayIndex || action == kMusicPlayNext)
+	{
+		// A song of the host's list: named by the list's name and the song's place in it (from 0)
+		uint32_t list = 0;
+		{
+			std::lock_guard<std::mutex> lock(s->mutex);
+			list = s->music_list_id;
+		}
+		s->client->SendMusicControl(static_cast<uint8_t>(action), list, track);
+		return;
+	}
+	s->client->SendMusicControl(static_cast<uint8_t>(action), track, position_ms);
 }
 
 void ct_session_request_keyframe(ct_session *s)

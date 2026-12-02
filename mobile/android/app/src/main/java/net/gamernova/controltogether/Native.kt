@@ -26,6 +26,11 @@ object Native {
     external fun wake(handle: Long)
     /** 0 the host decides, 1 the original picture, 2 the smaller one. */
     external fun setPicture(handle: Long, choice: Int)
+    external fun setCamera(handle: Long, on: Boolean)
+    /** One picture of our webcam (JPEG). */
+    external fun cam(handle: Long, jpeg: ByteArray)
+    /** A control of the room's music: 1 play, 2 pause, 3 next, 4 previous, 5 seek, 6 play the list's song at `track`, 7 put it next. */
+    external fun music(handle: Long, action: Int, track: Int, position: Int)
     external fun passControl(handle: Long, slot: Int)
     external fun endTurn(handle: Long)
     /** A game computer: 1 Game Mode, 2 Desktop Mode. */
@@ -86,6 +91,10 @@ interface SessionListener {
     fun onBlob(hash: String, data: ByteArray)
     /** Read marks, reactions, deleted messages (JSON). */
     fun onMarks(json: ByteArray)
+    /** A player's webcam: one whole picture (JPEG). */
+    fun onCam(slot: Int, jpeg: ByteArray)
+    /** The room's music (JSON). */
+    fun onMusic(json: ByteArray)
     /** One POST to the meeting point: "status\nbody" as bytes, or null when no answer came. */
     fun httpPost(url: String, body: String, timeoutMs: Int): ByteArray?
 }
