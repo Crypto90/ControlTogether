@@ -74,8 +74,11 @@ class FriendsWeb(context: Context, private val events: Events) {
     /** In a friend's session (the game's name, or empty), or in none (null). */
     fun setPlaying(game: String?) = js("ctFriends.setPlaying(${if (game == null) "null" else JSONObject.quote(game)})")
 
+    /** What the app says before the page is up waits for it (opening Friends at the start, the profile). */
+    private val waiting = ArrayList<String>()
+
     private fun js(code: String) {
-        main.post { if (ready) view.evaluateJavascript(code, null) }
+        main.post { if (ready) view.evaluateJavascript(code, null) else waiting.add(code) }
     }
 
     private inner class Bridge {
@@ -93,6 +96,8 @@ class FriendsWeb(context: Context, private val events: Events) {
         when (m.optString("type")) {
             "ready" -> {
                 ready = true
+                waiting.forEach { view.evaluateJavascript(it, null) }
+                waiting.clear()
                 if (!m.optBoolean("secure")) android.util.Log.w("ControlTogether", "friends: no WebCrypto in the web view")
                 events.onReady()
             }

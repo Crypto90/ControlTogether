@@ -42,8 +42,13 @@ final class FriendsWeb: NSObject, WKScriptMessageHandler, WKURLSchemeHandler, WK
     /// In a friend's session (the game's name, or empty), or in none (nil).
     func setPlaying(_ game: String?) { js("ctFriends.setPlaying(\(game.map { quote($0) } ?? "null"))") }
 
+    /// What the app says before the page is up waits for it (opening Friends at the start, the profile).
+    private var waiting: [String] = []
+
     private func js(_ code: String) {
-        DispatchQueue.main.async { [self] in if ready { view.evaluateJavaScript(code) } }
+        DispatchQueue.main.async { [self] in
+            if ready { view.evaluateJavaScript(code) } else { waiting.append(code) }
+        }
     }
 
     private func quote(_ s: String) -> String {
@@ -59,6 +64,8 @@ final class FriendsWeb: NSObject, WKScriptMessageHandler, WKURLSchemeHandler, WK
         switch type {
         case "ready":
             ready = true
+            waiting.forEach { view.evaluateJavaScript($0) }
+            waiting.removeAll()
             secure = m["secure"] as? Bool ?? false
             NSLog("ControlTogether friends: ready, secure context %@", secure ? "yes" : "no")
             onReady?()
