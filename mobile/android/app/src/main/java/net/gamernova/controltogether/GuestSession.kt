@@ -43,6 +43,7 @@ data class RoomState(
     val width: Int,
     val height: Int,
     val fps: Int,
+    val codec: Int = 0,
     val ps5: Boolean,
     val source: Int,
     val asleep: Boolean,
@@ -87,6 +88,7 @@ data class RoomState(
                 width = o.optInt("width"),
                 height = o.optInt("height"),
                 fps = o.optInt("fps"),
+                codec = o.optInt("codec"),
                 ps5 = o.optBoolean("ps5", true),
                 source = o.optInt("source"),
                 asleep = o.optBoolean("asleep"),
@@ -118,7 +120,7 @@ data class ChatLine(
 /** Who read how far, the reactions (message -> emoji -> slots), and what was deleted. */
 data class Marks(val read: Map<Int, Int> = emptyMap(), val reactions: Map<Int, Map<String, List<Int>>> = emptyMap(), val deleted: Set<Int> = emptySet())
 
-data class Stats(val rttMs: Int, val fps: Double, val kbps: Double, val lost: Long)
+data class Stats(val rttMs: Int, val fps: Double, val kbps: Double, val lost: Long, val recovered: Long = 0)
 
 sealed class Phase {
     data object Connecting : Phase()
@@ -227,7 +229,7 @@ class GuestSession(
                     if (closed || handle == 0L)
                         return@thread
                     val o = JSONObject(String(Native.stats(handle), Charsets.UTF_8))
-                    _stats.value = Stats(o.optInt("rtt"), o.optDouble("fps"), o.optDouble("kbps"), o.optLong("lost"))
+                    _stats.value = Stats(o.optInt("rtt"), o.optDouble("fps"), o.optDouble("kbps"), o.optLong("lost"), o.optLong("recovered"))
                 }
             }
         }

@@ -89,7 +89,8 @@ fun PlayScreen(
     val stats by session.stats.collectAsState()
     var menu by remember { mutableStateOf(false) }
     var chatOpen by remember { mutableStateOf(false) }
-    var showStats by remember { mutableStateOf(false) }
+    /** The statistics: 0 off, 1 one line, 2 every number (as the desktop's stats button steps). */
+    var showStats by remember { mutableStateOf(0) }
     var touch by remember { mutableStateOf(!tv) }
     var lastSeen by remember { mutableStateOf(0) }
     var toast by remember { mutableStateOf<String?>(null) }
@@ -215,9 +216,12 @@ fun PlayScreen(
             TurnBanner(r, Modifier.align(Alignment.TopCenter).padding(top = 14.dp))
         }
 
-        if (showStats) stats?.let { s ->
+        if (showStats > 0) stats?.let { s ->
             Text(
-                "%.0f fps · %d ms · %.1f Mbps%s".format(s.fps, s.rttMs, s.kbps / 1000, if (s.lost > 0) " · ${s.lost} lost" else ""),
+                if (showStats == 1) "%.0f fps · %d ms · %.1f Mbps%s".format(s.fps, s.rttMs, s.kbps / 1000, if (s.lost > 0) " · ${s.lost} lost" else "")
+                else "%.1f frames a second\n%d ms there and back\n%.2f Mbit/s\n%d frames lost, %d repaired\n%s".format(
+                    s.fps, s.rttMs, s.kbps / 1000, s.lost, s.recovered,
+                    room?.let { "${it.width} × ${it.height}, ${if (it.codec == 0) "H.264" else "H.265"}" } ?: ""),
                 color = Color.White, fontSize = 12.sp,
                 modifier = Modifier.align(Alignment.TopStart).padding(12.dp).clip(RoundedCornerShape(8.dp))
                     .background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 8.dp, vertical = 4.dp),
@@ -249,7 +253,8 @@ fun PlayScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CtButton("Chat", onClick = { chatOpen = true; menu = false })
                         if (!tv) CtButton(if (touch) "Hide touch" else "Touch controls", primary = false, onClick = { touch = !touch })
-                        CtButton(if (showStats) "Hide stats" else "Stats", primary = false, onClick = { showStats = !showStats })
+                        CtButton(when (showStats) { 0 -> "Stats"; 1 -> "Every number"; else -> "Hide stats" }, primary = false,
+                            onClick = { showStats = (showStats + 1) % 3 })
                     }
                     Spacer(Modifier.size(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

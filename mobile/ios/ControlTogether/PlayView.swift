@@ -12,7 +12,8 @@ struct PlayView: View {
     @ObservedObject private var pads: Pads
     @State private var menu = false
     @State private var chatOpen = false
-    @State private var stats = false
+    /// The statistics: 0 off, 1 one line, 2 every number (as the desktop's stats button steps).
+    @State private var stats = 0
     @State private var touch = true
     @State private var toast: String?
     @State private var lastSeen = 0
@@ -48,8 +49,11 @@ struct PlayView: View {
                 TurnBanner(room: room).frame(maxHeight: .infinity, alignment: .top).padding(.top, 14)
             }
 
-            if stats, let s = session.stats {
-                Text(String(format: "%.0f fps · %d ms · %.1f Mbps", s.fps, s.rtt, s.kbps / 1000) + (s.lost > 0 ? " · \(s.lost) lost" : ""))
+            if stats > 0, let s = session.stats {
+                Text(stats == 1
+                     ? String(format: "%.0f fps · %d ms · %.1f Mbps", s.fps, s.rtt, s.kbps / 1000) + (s.lost > 0 ? " · \(s.lost) lost" : "")
+                     : String(format: "%.1f frames a second\n%d ms there and back\n%.2f Mbit/s\n%d frames lost, %d repaired\n", s.fps, s.rtt, s.kbps / 1000, s.lost, s.recovered)
+                        + (session.room.map { "\($0.width) × \($0.height), \($0.codec == 0 ? "H.264" : "H.265")" } ?? ""))
                     .font(.system(size: 12, weight: .medium)).foregroundColor(.white)
                     .padding(.horizontal, 8).padding(.vertical, 4)
                     .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.55)))
@@ -166,7 +170,8 @@ struct PlayView: View {
                 HStack(spacing: 8) {
                     Button("Chat") { chatOpen = true; menu = false }.buttonStyle(CtButtonStyle())
                     Button(touch ? "Hide touch" : "Touch controls") { touch.toggle() }.buttonStyle(CtButtonStyle(primary: false))
-                    Button(stats ? "Hide stats" : "Stats") { stats.toggle() }.buttonStyle(CtButtonStyle(primary: false))
+                    Button(stats == 0 ? "Stats" : stats == 1 ? "Every number" : "Hide stats") { stats = (stats + 1) % 3 }
+                        .buttonStyle(CtButtonStyle(primary: false))
                 }.padding(.top, 14)
                 HStack(spacing: 8) {
                     Button(session.talking ? "Stop talking" : "Talk") { session.talk(!session.talking) }

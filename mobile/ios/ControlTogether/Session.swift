@@ -49,6 +49,7 @@ struct RoomState: Equatable {
     let mode: String
     let width: Int
     let height: Int
+    let codec: Int
     let source: Int
     let asleep: Bool
     let gcModeForGuests: Int
@@ -68,6 +69,7 @@ struct RoomState: Equatable {
             mode: o["mode"] as? String ?? "",
             width: o["width"] as? Int ?? 0,
             height: o["height"] as? Int ?? 0,
+            codec: o["codec"] as? Int ?? 0,
             source: o["source"] as? Int ?? 0,
             asleep: o["asleep"] as? Bool ?? false,
             gcModeForGuests: o["gcModeForGuests"] as? Int ?? 0,
@@ -127,6 +129,7 @@ struct Stats: Equatable {
     let fps: Double
     let kbps: Double
     let lost: Int
+    var recovered: Int = 0
 }
 
 enum Phase: Equatable {
@@ -170,6 +173,8 @@ final class Session: ObservableObject {
     @Published private(set) var muted = false
 
     let video = VideoLayer()
+    /// The console's rumble for the controller in hand (0..255 each), on the main thread.
+    var onRumble: ((Int, Int) -> Void)?
     private let audio = AudioOut()
     private let invite: String
     private let name: String
@@ -273,6 +278,7 @@ final class Session: ObservableObject {
                 Session.of(user).addChat(String(cString: json))
             }
             cb.ended = { user, reason in Session.of(user).publish { $0.phase = .ended(reason) } }
+            cb.rumble = { user, left, right in Session.of(user).publish { $0.onRumble?(Int(left), Int(right)) } }
 
             var error = [CChar](repeating: 0, count: 256)
             let h = ct_session_new(invite, name, playerId, controller, &cb, &error, error.count)
@@ -317,7 +323,8 @@ final class Session: ObservableObject {
                 if let data = String(cString: buf).data(using: .utf8),
                    let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
                     let s = Stats(rtt: o["rtt"] as? Int ?? 0, fps: o["fps"] as? Double ?? 0,
-                                  kbps: o["kbps"] as? Double ?? 0, lost: o["lost"] as? Int ?? 0)
+                                  kbps: o["kbps"] as? Double ?? 0, lost: o["lost"] as? Int ?? 0,
+                                  recovered: o["recovered"] as? Int ?? 0)
                     publish { $0.stats = s }
                 }
             }

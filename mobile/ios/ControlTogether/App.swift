@@ -73,6 +73,7 @@ final class AppModel: ObservableObject {
         let s = Session(invite: invite, name: name.isEmpty ? "Player" : name, playerId: playerId, controller: pads.kind,
                         avatar: avatar, picture: Int32(picture))
         session = s
+        s.onRumble = { [weak self] l, r in self?.pads.rumble(l, r) }
         s.begin()
         // In: the session goes into Recent sessions with its host's name
         watch = s.$room.compactMap { $0?.hostName }.filter { !$0.isEmpty }.first().sink { [weak self] host in

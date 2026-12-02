@@ -5,6 +5,7 @@
 
 import CTCore
 import Combine
+import CoreHaptics
 import GameController
 
 final class Pads: ObservableObject {
@@ -31,6 +32,29 @@ final class Pads: ObservableObject {
 
     deinit {
         observers.forEach { NotificationCenter.default.removeObserver($0) }
+    }
+
+    private var engine: CHHapticEngine?
+    private var player: CHHapticAdvancedPatternPlayer?
+
+    /// The console's rumble on the controller in hand (0..255 each), through its haptics.
+    func rumble(_ left: Int, _ right: Int) {
+        guard let controller = GCController.current ?? GCController.controllers().first, let haptics = controller.haptics else { return }
+        if engine == nil {
+            engine = haptics.createEngine(withLocality: .default)
+            try? engine?.start()
+        }
+        try? player?.stop(atTime: CHHapticTimeImmediate)
+        let strength = Float(max(left, right)) / 255
+        guard strength > 0, let engine else { return }
+        let event = CHHapticEvent(eventType: .hapticContinuous, parameters: [
+            CHHapticEventParameter(parameterID: .hapticIntensity, value: strength),
+            CHHapticEventParameter(parameterID: .hapticSharpness, value: Float(right) / 255 * 0.8 + 0.1),
+        ], relativeTime: 0, duration: 5) // until the console says otherwise (it sends again before then)
+        if let pattern = try? CHHapticPattern(events: [event], parameters: []) {
+            player = try? engine.makeAdvancedPlayer(with: pattern)
+            try? player?.start(atTime: CHHapticTimeImmediate)
+        }
     }
 
     private func attach(_ controller: GCController?) {
