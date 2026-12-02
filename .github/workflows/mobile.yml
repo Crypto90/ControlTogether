@@ -250,8 +250,12 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
             adb install -r dist/*.apk
+            # The first start shows the intro film by itself; Back skips it to the start page
             adb shell am start -n net.gamernova.controltogether/.MainActivity
-            sleep 6
+            sleep 8
+            adb exec-out screencap -p > dist/android-intro.png
+            adb shell input keyevent KEYCODE_BACK
+            sleep 3
             adb exec-out screencap -p > dist/android-home.png
             adb shell am force-stop net.gamernova.controltogether
             adb shell am start -n net.gamernova.controltogether/.MainActivity --ez friends true

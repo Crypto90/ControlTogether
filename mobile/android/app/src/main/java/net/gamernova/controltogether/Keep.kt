@@ -53,6 +53,14 @@ class Keep(private val context: Context) {
     var stun: String
         get() = prefs.getString("stun", "") ?: ""
         set(v) = prefs.edit().putString("stun", v).apply()
+    /**
+     * The intro film: "pending" at the first start of a new installation (it shows by itself once),
+     * "seen" after; an installation from before the film counts as having seen it.
+     */
+    var introState: String
+        get() = prefs.getString("intro", null) ?: (if (prefs.contains("name") || prefs.contains("recent")) "seen" else "pending").also { introState = it }
+        set(v) = prefs.edit().putString("intro", v).apply()
+
     // ---- Hosting: sharing one's console, game computer or this device with friends
 
     /** Friends without the app join in their web browser. */
