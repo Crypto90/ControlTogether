@@ -73,10 +73,9 @@ fun HomeScreen(
     onPickAvatar: () -> Unit = {},
     onClearAvatar: () -> Unit = {},
     recent: List<net.gamernova.controltogether.Recent> = emptyList(),
-    picture: Int = 0,
-    onPicture: (Int) -> Unit = {},
     friendsNews: Int = 0,
     onFriends: () -> Unit = {},
+    onSettings: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     var text by remember(link) { mutableStateOf(link) }
@@ -128,7 +127,9 @@ fun HomeScreen(
         item {
             Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp)) {
                 // Friends at the top right, as the desktop's people button on its start page, with what is new
-                Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.End) {
+                Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                    CtButton("Settings", primary = false, onClick = onSettings,
+                        padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 9.dp))
                     Box {
                         CtButton("Friends", primary = false, onClick = onFriends,
                             padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 9.dp))
@@ -226,14 +227,6 @@ fun HomeScreen(
                             padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 8.dp))
                         if (avatar != null) CtButton("Remove", primary = false, onClick = onClearAvatar,
                             padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-                    }
-                    Text("Picture", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp, bottom = 6.dp))
-                    Text("Auto takes the smaller picture when the connection is too slow for the original.", style = MaterialTheme.typography.bodySmall)
-                    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(0 to "Auto", 1 to "Original", 2 to "Smaller").forEach { (c, label) ->
-                            CtButton(label, primary = picture == c, onClick = { onPicture(c) },
-                                padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-                        }
                     }
                 }
             }

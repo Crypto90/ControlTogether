@@ -81,6 +81,7 @@ fun PlayScreen(
     onAgain: () -> Unit,
     onTalk: (Boolean) -> Unit = { session.talk(it) },
     onFriends: () -> Unit = {},
+    onSettings: () -> Unit = {},
     /** The webcam on or off; null where the device has none (a TV). */
     onCamera: ((Boolean) -> Unit)? = null,
 ) {
@@ -275,6 +276,7 @@ fun PlayScreen(
                     Spacer(Modifier.size(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CtButton("Back to the game", primary = false, onClick = { menu = false })
+                        CtButton("Settings", primary = false, onClick = { menu = false; onSettings() })
                         CtButton("Leave", primary = false, onClick = onLeave)
                     }
                 }

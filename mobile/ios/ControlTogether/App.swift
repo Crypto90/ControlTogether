@@ -40,6 +40,11 @@ final class AppModel: ObservableObject {
     /// Friends: the page's panel in a web view that lives as long as the app (FriendsWeb).
     let friends = FriendsWeb()
     @Published var friendsOpen = false
+    /// Settings (over the start or the session), kept in UserDefaults.
+    @Published var settingsOpen = false {
+        didSet { if !settingsOpen { sendPad() } }
+    }
+    let settings = AppSettings()
     @Published var friendsNews = 0
     @Published var notice: String?
     private var friendLink = ""
@@ -89,6 +94,7 @@ final class AppModel: ObservableObject {
         DispatchQueue.main.async { [weak self] in
             self?.friends.start()
             if CommandLine.arguments.contains("--friends") { self?.openFriends() }
+            if CommandLine.arguments.contains("--settings") { self?.settingsOpen = true } // the tests' way in
         }
     }
 
@@ -128,9 +134,10 @@ final class AppModel: ObservableObject {
         touch = PadState()
         sentKind = -1
         let s = Session(invite: invite, name: name.isEmpty ? "Player" : name, playerId: playerId, controller: pads.kind,
-                        avatar: avatar, picture: Int32(picture))
+                        avatar: avatar, picture: Int32(picture), meet: settings.meet, stun: settings.stun)
         session = s
-        s.onRumble = { [weak self] l, r in self?.pads.rumble(l, r) }
+        applyVolumes()
+        s.onRumble = { [weak self] l, r in self?.rumble(l, r) }
         s.begin()
         friends.setPlaying("")
         // In: the session goes into Recent sessions with its host's name
@@ -183,13 +190,30 @@ final class AppModel: ObservableObject {
         avatar = nil
     }
 
+    /// The settings' volumes into the session, at once while it plays.
+    func applyVolumes() {
+        session?.setVolumes(game: Float(settings.gameVolume) / 100, voices: Float(settings.voiceVolume) / 100,
+                            music: Float(settings.musicVolume) / 100)
+    }
+
+    /// The console's rumble at the strength chosen in the settings.
+    func rumble(_ left: Int, _ right: Int) {
+        let level = settings.rumbleLevel
+        pads.rumble(AppSettings.rumble(level, left), AppSettings.rumble(level, right))
+    }
+
+    func tryRumble() {
+        rumble(160, 160)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in self?.rumble(0, 0) }
+    }
+
     func setTouch(_ p: PadState) {
         touch = p
         sendPad()
     }
 
     private func sendPad() {
-        guard let s = session else { return }
+        guard let s = session, !settingsOpen else { return }
         if pads.kind != sentKind {
             sentKind = pads.kind
             s.setController(pads.kind)
@@ -207,6 +231,9 @@ struct RootView: View {
                 PlayView(session: session, pads: model.pads)
             } else {
                 HomeView()
+            }
+            if model.settingsOpen {
+                SettingsView()
             }
             if model.friendsOpen {
                 GeometryReader { geo in

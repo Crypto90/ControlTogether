@@ -188,7 +188,18 @@ int main()
 		return 1;
 	std::vector<uint8_t> mine(700, 0x17);
 	ct_session_set_avatar(s, mine.data(), mine.size()); // our picture, in the Hello
+
+	// Network & invites: what a settings page may type, and no meeting point (the invite's address only)
+	CHECK(ct_stun_check("") == 1);
+	CHECK(ct_stun_check("off") == 1);
+	CHECK(ct_stun_check("stun.example.org:3478") == 1);
+	CHECK(ct_stun_check("[::1]:3478") == 1);
+	CHECK(ct_stun_check("[::1") == 0);
+	CHECK(ct_stun_check(":3478") == 0);
+	CHECK(ct_session_set_network(s, 1, "[::1") == 0);
+	CHECK(ct_session_set_network(s, 0, "") == 1);
 	CHECK(ct_session_connect(s, err, sizeof(err)) == 1);
+	CHECK(ct_session_set_network(s, 1, "") == 0); // too late once connected
 	ct_session_start(s);
 
 	// The state: the host and us, the picture's size

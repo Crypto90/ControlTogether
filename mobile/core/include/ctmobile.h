@@ -153,6 +153,16 @@ int ct_invite_read(const char *text, char *host_name, size_t host_name_size, cha
 ct_session *ct_session_new(const char *invite, const char *name, uint64_t player_id, int controller,
 	const ct_callbacks *callbacks, char *error, size_t error_size);
 
+/*
+ * Network & invites, as the desktop's settings (before ct_session_connect()): meet 0 finds hosts
+ * only at the invite's address (no meeting point); stun "" the default servers, "off" none, or
+ * "host[:port]" one of one's own. 0 when the server is not one.
+ */
+int ct_session_set_network(ct_session *session, int meet, const char *stun);
+
+/* Whether `stun` is one the above takes ("", "off", or "host[:port]"): for a settings page. */
+int ct_stun_check(const char *stun);
+
 /* Our picture for the others (an image file, at most 48 KB); before ct_session_connect(). */
 void ct_session_set_avatar(ct_session *session, const uint8_t *data, size_t size);
 

@@ -14,6 +14,10 @@ object Native {
     external fun readInvite(text: String): ByteArray?
     external fun create(invite: String, name: String, playerId: Long, controller: Int, listener: SessionListener, error: Array<String?>): Long
     /** Null when in, else why not. Blocks for seconds. */
+    /** Network & invites, before connect(): the meeting point on or off; STUN "" default, "off", or "host[:port]". */
+    external fun setNetwork(handle: Long, meet: Boolean, stun: String): Boolean
+    /** Whether a STUN server as typed is one setNetwork() takes. */
+    external fun checkStun(stun: String): Boolean
     /** Our picture for the others (an image file, at most 48 KB), before connect(). */
     external fun setAvatar(handle: Long, data: ByteArray)
     external fun connect(handle: Long): String?

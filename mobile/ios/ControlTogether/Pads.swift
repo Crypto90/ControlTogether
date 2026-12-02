@@ -15,6 +15,10 @@ final class Pads: ObservableObject {
     /// What the controller in hand does now.
     private(set) var state = PadState()
     var onChange: ((PadState) -> Void)?
+    /// The settings' test, while it is shown: every change of the controller in hand.
+    var onTest: ((PadState) -> Void)?
+    /// The controller in hand's own name, for the test.
+    private(set) var name = ""
     private var observers: [NSObjectProtocol] = []
 
     init() {
@@ -63,11 +67,14 @@ final class Pads: ObservableObject {
         // The home button goes to the game, not to the system's own screen
         pad.buttonHome?.preferredSystemGestureState = .disabled
         pad.buttonOptions?.preferredSystemGestureState = .disabled
+        let name = controller?.vendorName ?? ""
         pad.valueChangedHandler = { [weak self] gamepad, _ in
             guard let self else { return }
             self.kind = Self.kind(of: gamepad)
+            self.name = name
             self.state = Self.state(of: gamepad)
             self.onChange?(self.state)
+            self.onTest?(self.state)
         }
     }
 

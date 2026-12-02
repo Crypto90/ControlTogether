@@ -15,6 +15,24 @@ final class AudioOut {
     private var micOn = false
     /// What the microphone hears, mono 16-bit, while the voice chat is on.
     var onMic: ((UnsafePointer<Int16>, Int, Int) -> Void)?
+    /// Each sound's volume, 0...1: the game, the voices, the room's music.
+    private var gameVolume: Float = 1
+    private var voiceVolume: Float = 1
+    private var musicVolume: Float = 0.8
+
+    private func volume(_ stream: Int32) -> Float {
+        stream >= 16 ? voiceVolume : stream == 1 ? musicVolume : gameVolume
+    }
+
+    /// The settings' volumes, at once for what plays.
+    func setVolumes(game: Float, voices: Float, music: Float) {
+        lock.lock()
+        defer { lock.unlock() }
+        gameVolume = game
+        voiceVolume = voices
+        musicVolume = music
+        for (stream, p) in players { p.node.volume = volume(stream) }
+    }
 
     func play(stream: Int32, _ pcm: UnsafePointer<Int16>, frames: Int, channels: Int, rate: Double) {
         lock.lock()
@@ -29,6 +47,7 @@ final class AudioOut {
             let node = AVAudioPlayerNode()
             engine.attach(node)
             engine.connect(node, to: engine.mainMixerNode, format: f)
+            node.volume = volume(stream)
             node.play()
             entry = (node, f, 0)
         }

@@ -39,25 +39,33 @@ struct HomeView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 14) {
-            Image("Logo").resizable().frame(width: 58, height: 58)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("ControlTogether")
-                    .font(Ct.font(32, .heavy))
-                    .foregroundStyle(Ct.nameGradient)
-                Text("Play your friends' games with them, from here.")
-                    .font(Ct.font(14)).foregroundColor(Ct.textSoft)
-            }
-            Spacer(minLength: 0)
-            // Friends, as the desktop's people button at the top of the start page, with what is new
-            Button("Friends") { model.openFriends() }
-                .buttonStyle(CtButtonStyle(primary: false))
-                .overlay(alignment: .topTrailing) {
-                    if model.friendsNews > 0 {
-                        Text(model.friendsNews > 99 ? "99+" : "\(model.friendsNews)").font(Ct.font(11, .bold)).foregroundColor(.white)
-                            .padding(.horizontal, 6).padding(.vertical, 1).background(Capsule().fill(Ct.brandTo)).offset(x: 4, y: -4)
+        VStack(alignment: .leading, spacing: 6) {
+            // Settings, and Friends as the desktop's people button at the top of the start page, with what is new
+            HStack(spacing: 8) {
+                Spacer(minLength: 0)
+                Button("Settings") { model.settingsOpen = true }
+                    .buttonStyle(CtButtonStyle(primary: false))
+                Button("Friends") { model.openFriends() }
+                    .buttonStyle(CtButtonStyle(primary: false))
+                    .overlay(alignment: .topTrailing) {
+                        if model.friendsNews > 0 {
+                            Text(model.friendsNews > 99 ? "99+" : "\(model.friendsNews)").font(Ct.font(11, .bold)).foregroundColor(.white)
+                                .padding(.horizontal, 6).padding(.vertical, 1).background(Capsule().fill(Ct.brandTo)).offset(x: 4, y: -4)
+                        }
                     }
+            }
+            HStack(spacing: 14) {
+                Image("Logo").resizable().frame(width: 58, height: 58)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("ControlTogether")
+                        .font(Ct.font(32, .heavy))
+                        .foregroundStyle(Ct.nameGradient)
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                    Text("Play your friends' games with them, from here.")
+                        .font(Ct.font(14)).foregroundColor(Ct.textSoft)
                 }
+                Spacer(minLength: 0)
+            }
         }
         .padding(.top, 18)
     }
@@ -127,15 +135,6 @@ struct HomeView: View {
             .onChange(of: photo) { item in
                 Task { if let data = try? await item?.loadTransferable(type: Data.self) { model.setAvatar(data) } }
             }
-            Text("Picture").font(Ct.font(14, .semibold)).foregroundColor(Ct.text).padding(.top, 16)
-            Text("Auto takes the smaller picture when the connection is too slow for the original.")
-                .font(Ct.font(12)).foregroundColor(Ct.textDim).padding(.top, 2)
-            HStack(spacing: 6) {
-                ForEach([(0, "Auto"), (1, "Original"), (2, "Smaller")], id: \.0) { choice, label in
-                    Button(label) { model.picture = choice }.buttonStyle(CtButtonStyle(primary: model.picture == choice))
-                }
-            }
-            .padding(.top, 8)
         }
     }
 

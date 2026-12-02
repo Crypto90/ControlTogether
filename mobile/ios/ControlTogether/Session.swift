@@ -213,7 +213,14 @@ final class Session: ObservableObject {
     private var connecting = false
     private var closed = false
 
-    init(invite: String, name: String, playerId: UInt64, controller: Int32, avatar: Data? = nil, picture: Int32 = 0) {
+    /// Network & invites: the meeting point, and the STUN server ("" the default, "off", or one's own).
+    private let meet: Bool
+    private let stun: String
+
+    init(invite: String, name: String, playerId: UInt64, controller: Int32, avatar: Data? = nil, picture: Int32 = 0,
+         meet: Bool = true, stun: String = "") {
+        self.meet = meet
+        self.stun = stun
         self.avatarData = avatar
         self.pictureChoice = picture
         self.invite = invite
@@ -224,6 +231,11 @@ final class Session: ObservableObject {
         audio.onMic = { [weak self] pcm, frames, rate in
             self?.withHandle { ct_session_mic($0, pcm, frames, Int32(rate)) }
         }
+    }
+
+    /// Each sound's volume (0...1), at once.
+    func setVolumes(game: Float, voices: Float, music: Float) {
+        audio.setVolumes(game: game, voices: voices, music: music)
     }
 
     /// The voice chat: our microphone on or off (iOS asks for it the first time).
@@ -339,6 +351,7 @@ final class Session: ObservableObject {
             if let a = avatarData {
                 a.withUnsafeBytes { ct_session_set_avatar(h, $0.bindMemory(to: UInt8.self).baseAddress, a.count) }
             }
+            _ = ct_session_set_network(h, meet ? 1 : 0, stun)
 
             let ok = ct_session_connect(h, &error, error.count) != 0
             lock.lock()

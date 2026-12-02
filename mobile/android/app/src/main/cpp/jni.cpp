@@ -451,6 +451,16 @@ JNIEXPORT jlong JNICALL FN(create)(JNIEnv *env, jobject, jstring invite, jstring
 	return reinterpret_cast<jlong>(s);
 }
 
+JNIEXPORT jboolean JNICALL FN(checkStun)(JNIEnv *env, jobject, jstring stun)
+{
+	return ct_stun_check(Str(env, stun).c_str()) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL FN(setNetwork)(JNIEnv *env, jobject, jlong h, jboolean meet, jstring stun)
+{
+	return ct_session_set_network(From(h)->session, meet ? 1 : 0, Str(env, stun).c_str()) ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT void JNICALL FN(setAvatar)(JNIEnv *env, jobject, jlong h, jbyteArray data)
 {
 	if(!data)

@@ -734,6 +734,30 @@ void ct_session_chat_read(ct_session *s, uint32_t seq)
 		s->client->SetChatRead(seq);
 }
 
+int ct_session_set_network(ct_session *s, int meet, const char *stun)
+{
+	if(!s || s->client)
+		return 0;
+	if(!meet)
+	{
+		s->config.meet = MeetConfig{}; // the invite's address only
+		return 1;
+	}
+	const std::string text = stun ? stun : "";
+	if(text.empty())
+		s->config.meet.stun_servers = DefaultStunServers();
+	else if(text == "off")
+		s->config.meet.stun_servers.clear();
+	else
+	{
+		StunServer server;
+		if(!ParseStunServer(text, server) || server.host.empty())
+			return 0;
+		s->config.meet.stun_servers = { server };
+	}
+	return 1;
+}
+
 void ct_session_set_avatar(ct_session *s, const uint8_t *data, size_t size)
 {
 	if(!s || s->client)
@@ -955,6 +979,15 @@ int ct_room_code_open(const uint8_t alias[64], const char *sealed, char *invite,
 		return 0;
 	Copy(app, invite, invite_size);
 	return 1;
+}
+
+int ct_stun_check(const char *stun)
+{
+	const std::string text = stun ? stun : "";
+	if(text.empty() || text == "off")
+		return 1;
+	StunServer server;
+	return ParseStunServer(text, server) && !server.host.empty() ? 1 : 0;
 }
 
 const char *ct_version(void)

@@ -131,6 +131,10 @@ jobs:
           sleep 10
           xcrun simctl io "$device" screenshot ../../dist/ios-friends.png
           xcrun simctl spawn "$device" log show --last 2m --predicate 'eventMessage CONTAINS "ControlTogether friends"' --style compact | tail -5 || true
+          xcrun simctl terminate "$device" net.gamernova.controltogether || true
+          xcrun simctl launch "$device" net.gamernova.controltogether --settings
+          sleep 6
+          xcrun simctl io "$device" screenshot ../../dist/ios-settings.png
       - uses: actions/upload-artifact@v4
         with:
           name: ios
@@ -185,6 +189,10 @@ jobs:
             adb shell am start -n net.gamernova.controltogether/.MainActivity --ez friends true
             sleep 10
             adb exec-out screencap -p > dist/android-friends.png
+            adb shell am force-stop net.gamernova.controltogether
+            adb shell am start -n net.gamernova.controltogether/.MainActivity --ez settings true
+            sleep 6
+            adb exec-out screencap -p > dist/android-settings.png
             adb shell am force-stop net.gamernova.controltogether
             adb shell am start -a android.intent.action.VIEW -d "$(cat build/invite.txt)" net.gamernova.controltogether
             sleep 20

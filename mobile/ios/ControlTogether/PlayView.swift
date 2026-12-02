@@ -189,6 +189,7 @@ struct PlayView: View {
                 }.padding(.top, 10)
                 HStack(spacing: 8) {
                     Button("Back to the game") { menu = false }.buttonStyle(CtButtonStyle(primary: false))
+                    Button("Settings") { menu = false; model.settingsOpen = true }.buttonStyle(CtButtonStyle(primary: false))
                     Button("Leave") { model.leave() }.buttonStyle(CtButtonStyle(primary: false))
                 }.padding(.top, 10)
             }

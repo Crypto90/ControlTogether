@@ -53,6 +53,29 @@ class MainActivity : ComponentActivity() {
 
     // Friends (the page's panel in a web view that lives as long as the app: FriendsWeb)
     private var friends by mutableStateOf<FriendsWeb?>(null)
+
+    // Settings (over the start or the session), with a live test of the controller in hand
+    private var settingsOpen by mutableStateOf(false)
+    private var padTest by mutableStateOf(PadState())
+
+    private fun closeSettings() {
+        settingsOpen = false
+        pads.reset()
+        sendPad()
+    }
+
+    /** Each sound's volume from the settings, into the session (at once, while it plays). */
+    private fun applyVolumes() {
+        val s = session ?: return
+        s.gameVolume = keep.gameVolume / 100f
+        s.voiceVolume = keep.voiceVolume / 100f
+        s.musicVolume = keep.musicVolume / 100f
+    }
+
+    private fun tryRumble() {
+        rumble(160, 160)
+        window.decorView.postDelayed({ rumble(0, 0) }, 450)
+    }
     private var friendsOpen by mutableStateOf(false)
     private var friendsNews by mutableStateOf(0)
 
@@ -195,10 +218,9 @@ class MainActivity : ComponentActivity() {
                         },
                         onClearAvatar = { keep.clearAvatar(); avatar = null },
                         recent = recent,
-                        picture = picture,
-                        onPicture = { picture = it; keep.picture = it },
                         friendsNews = friendsNews,
                         onFriends = { openFriends() },
+                        onSettings = { settingsOpen = true },
                     )
                 } else {
                     PlayScreen(
@@ -210,7 +232,22 @@ class MainActivity : ComponentActivity() {
                         onAgain = { leave(); join(lastInvite) },
                         onTalk = { talk(it) },
                         onFriends = { openFriends() },
+                        onSettings = { settingsOpen = true },
                         onCamera = if (hasCamera) { on -> camera(on) } else null,
+                    )
+                }
+                if (settingsOpen) {
+                    net.gamernova.controltogether.ui.SettingsScreen(
+                        keep = keep,
+                        inGame = s != null,
+                        pad = padTest,
+                        padName = pads.name,
+                        padKind = pads.kind,
+                        picture = picture,
+                        onPicture = { picture = it; keep.picture = it },
+                        onVolumes = { applyVolumes() },
+                        onTryRumble = { tryRumble() },
+                        onClose = { closeSettings() },
                     )
                 }
                 val f = friends
@@ -224,6 +261,7 @@ class MainActivity : ComponentActivity() {
             startFriends()
             if (intent?.getBooleanExtra("friends", false) == true) openFriends() // the tests' way in
         }
+        if (intent?.getBooleanExtra("settings", false) == true) settingsOpen = true // the tests' way in
         // Opened with an invite link: straight into the session, as when the app was running already
         if (link.isNotEmpty()) join(link)
     }
@@ -258,13 +296,14 @@ class MainActivity : ComponentActivity() {
         touchPad = PadState()
         sentKind = -1
         val s = GuestSession(invite, name.ifBlank { defaultName() }, playerId, pads.kind, onRumble = { l, r -> rumble(l, r) },
-            avatar = avatar, pictureChoice = picture)
+            avatar = avatar, pictureChoice = picture, meet = keep.meet, stun = keep.stun)
         // In: the session goes into Recent sessions with its host's name
         lifecycleScope.launch {
             val joined = s.room.first { it != null && it.hostName.isNotBlank() }
             recent = keep.remember(invite, joined!!.hostName)
         }
         session = s
+        applyVolumes()
         s.begin()
         enterGame(true)
         friends?.setPlaying("")
@@ -372,6 +411,18 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Settings open: the controller's test sees every button, and the buttons still find their way around the page
+        if (settingsOpen) {
+            if (pads.isPad(event.device) && pads.onKey(event)) {
+                padTest = pads.state
+                // The d-pad and A move around the page and press; the other buttons (B too) are only tested
+                val moves = event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
+                    event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ||
+                    event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_BUTTON_A
+                if (!moves) return true
+            }
+            return super.dispatchKeyEvent(event)
+        }
         val s = session
         if (s != null && pads.isPad(event.device)) {
             // A controller's B on the menu screens goes back as usual; in the game every button is the game's
@@ -386,6 +437,10 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (settingsOpen) {
+            if (pads.onMotion(event)) padTest = pads.state
+            return super.dispatchGenericMotionEvent(event) // a hat d-pad still moves around the page
+        }
         if (session != null && pads.onMotion(event)) {
             notePadUse()
             sendPad()
@@ -403,7 +458,7 @@ class MainActivity : ComponentActivity() {
 
     /** The console's rumble on the controller in hand (Android 12 and newer can address it). */
     private fun rumble(left: Int, right: Int) {
-        val strength = maxOf(left, right)
+        val strength = net.gamernova.controltogether.ui.rumbleAt(keep.rumbleLevel, maxOf(left, right))
         val ids = InputDevice.getDeviceIds()
         for (id in ids) {
             val device = InputDevice.getDevice(id) ?: continue

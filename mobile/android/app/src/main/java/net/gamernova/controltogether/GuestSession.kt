@@ -154,7 +154,14 @@ class GuestSession(
     private val avatar: ByteArray? = null,
     /** The picture we start with: 0 the host decides, 1 the original, 2 the smaller one. */
     private val pictureChoice: Int = 0,
+    /** Network & invites: the meeting point, and the STUN server ("" the default, "off", or one's own). */
+    private val meet: Boolean = true,
+    private val stun: String = "",
 ) : SessionListener {
+    /** Each sound's volume, 0..1: the game, the voices, the room's music. */
+    @Volatile var gameVolume = 1f
+    @Volatile var voiceVolume = 1f
+    @Volatile var musicVolume = 0.8f
     private val _phase = MutableStateFlow<Phase>(Phase.Connecting)
     val phase: StateFlow<Phase> = _phase
     private val _room = MutableStateFlow<RoomState?>(null)
@@ -215,6 +222,7 @@ class GuestSession(
                 connecting = true
             }
             avatar?.let { Native.setAvatar(h, it) }
+            Native.setNetwork(h, meet, stun)
             val why = Native.connect(h)
             var leave = false
             synchronized(lock) {
@@ -347,6 +355,7 @@ class GuestSession(
             noteVoice(slot, pcm, count)
         }
         val out = synchronized(audio) { audio.getOrPut(stream) { AudioOut(voice = stream >= 16) } }
+        out.volume = when { stream >= 16 -> voiceVolume; stream == 1 -> musicVolume; else -> gameVolume }
         out.write(pcm, count, channels, rate)
     }
 
@@ -487,6 +496,11 @@ class GuestSession(
 /** One sound: as little buffered as the device allows, newest first when it falls behind. */
 class AudioOut(private val voice: Boolean = false) {
     private var track: AudioTrack? = null
+    /** 0..1, applied as it changes. */
+    var volume = 1f
+        set(v) {
+            if (v != field) { field = v; track?.setVolume(v) }
+        }
     private var channels = 0
     private var rate = 0
 
@@ -514,7 +528,7 @@ class AudioOut(private val voice: Boolean = false) {
                 .setTransferMode(AudioTrack.MODE_STREAM)
             if (Build.VERSION.SDK_INT >= 26)
                 builder.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
-            track = runCatching { builder.build().also { it.play() } }.getOrNull()
+            track = runCatching { builder.build().also { it.setVolume(volume); it.play() } }.getOrNull()
             channels = ch
             rate = r
         }

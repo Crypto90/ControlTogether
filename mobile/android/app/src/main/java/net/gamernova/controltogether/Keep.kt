@@ -36,6 +36,28 @@ class Keep(private val context: Context) {
         get() = prefs.getInt("picture", 0)
         set(v) = prefs.edit().putInt("picture", v).apply()
 
+    /** Sound: each its own volume, 0..100. */
+    var gameVolume: Int
+        get() = prefs.getInt("vol_game", 100)
+        set(v) = prefs.edit().putInt("vol_game", v).apply()
+    var voiceVolume: Int
+        get() = prefs.getInt("vol_voice", 100)
+        set(v) = prefs.edit().putInt("vol_voice", v).apply()
+    var musicVolume: Int
+        get() = prefs.getInt("vol_music", 80)
+        set(v) = prefs.edit().putInt("vol_music", v).apply()
+    /** Network & invites: the meeting point, and the STUN server ("" the default, "off", or one's own). */
+    var meet: Boolean
+        get() = prefs.getBoolean("meet", true)
+        set(v) = prefs.edit().putBoolean("meet", v).apply()
+    var stun: String
+        get() = prefs.getString("stun", "") ?: ""
+        set(v) = prefs.edit().putString("stun", v).apply()
+    /** How strongly the controller rumbles: 0 off … 3 normal … 5 very strong (the desktop's levels). */
+    var rumbleLevel: Int
+        get() = prefs.getInt("rumble_level", 3)
+        set(v) = prefs.edit().putInt("rumble_level", v.coerceIn(0, 5)).apply()
+
     fun avatar(): ByteArray? = avatarFile.takeIf { it.exists() }?.readBytes()
 
     fun clearAvatar() {

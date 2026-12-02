@@ -64,8 +64,13 @@ class Pads {
             (s and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
     }
 
+    /** The controller in hand's own name, for the settings' test. */
+    var name = ""
+        private set
+
     private fun noteDevice(device: InputDevice?) {
         device ?: return
+        name = device.name ?: ""
         kind = when (device.vendorId) {
             0x054C -> when (device.productId) {
                 0x0CE6, 0x0DF2 -> Native.CONTROLLER_DUALSENSE
