@@ -131,6 +131,8 @@ struct HudView: UIViewRepresentable {
 final class LooksWeb: NSObject, WKScriptMessageHandler {
     static let looksURL = "https://gamernova.net/api/psrpt_looks.php"
     var onClose: (() -> Void)?
+    /// A group to show once the page is up (the tests' way to the skins' list).
+    var showAtReady: String?
     private let files = AppPageFiles()
     private let settings: AppSettings
     private var ready = false
@@ -164,7 +166,9 @@ final class LooksWeb: NSObject, WKScriptMessageHandler {
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let m = message.body as? [String: Any], let type = m["type"] as? String else { return }
         switch type {
-        case "ready": ready = true
+        case "ready":
+            ready = true
+            if let part = showAtReady { view.evaluateJavaScript("ctLooks.show(\(jsQuote(part)))") }
         case "close": onClose?()
         case "call":
             let id = m["id"] as? Int ?? 0

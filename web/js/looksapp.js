@@ -478,6 +478,15 @@ window.ctLooks = {
     page.held = Number(kind) || 0;
     if (before !== page.held) page.draw();
   },
+  /** To a group by its title ("Controller skins"), once the list is there: the tests' way to it. */
+  show(title) {
+    const go = () => {
+      const h = [...document.querySelectorAll('.set-label')].find((e) => e.textContent.trim().toLowerCase() === String(title).toLowerCase());
+      if (h) h.scrollIntoView({ block: 'start' });
+    };
+    go();
+    setTimeout(go, 4000);
+  },
 };
 document.getElementById('done').addEventListener('click', () => post({ type: 'close' }));
 page.draw();

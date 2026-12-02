@@ -171,7 +171,10 @@ final class AppModel: ObservableObject {
             self?.friends.start()
             if CommandLine.arguments.contains("--friends") { self?.openFriends() }
             if CommandLine.arguments.contains("--settings") { self?.settingsOpen = true } // the tests' way in
-            if CommandLine.arguments.contains("--looks") { self?.openLooks() }
+            if CommandLine.arguments.contains("--looks") {
+                self?.openLooks()
+                if CommandLine.arguments.contains("--looks-skins") { self?.looks?.showAtReady = "Controller skins" }
+            }
         }
     }
 

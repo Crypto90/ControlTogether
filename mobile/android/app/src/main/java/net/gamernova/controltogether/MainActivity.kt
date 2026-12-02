@@ -339,7 +339,10 @@ class MainActivity : ComponentActivity() {
             if (intent?.getBooleanExtra("friends", false) == true) openFriends() // the tests' way in
         }
         if (intent?.getBooleanExtra("settings", false) == true) settingsOpen = true // the tests' way in
-        if (intent?.getBooleanExtra("looks", false) == true) openLooks()
+        if (intent?.getBooleanExtra("looks", false) == true) {
+            openLooks()
+            looks?.showAtReady = intent?.getStringExtra("looks_at")
+        }
         // Once a day: whether a newer version is out (Settings › Updates installs it)
         Updater.get(this).checkDaily { v ->
             android.widget.Toast.makeText(this, "ControlTogether $v is out: Settings › Updates", android.widget.Toast.LENGTH_LONG).show()

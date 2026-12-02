@@ -39,6 +39,8 @@ class LooksWeb(private val context: Context, private val keep: Keep, private val
         .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
         .build()
     private var ready = false
+    /** A group to show once the page is up (the tests' way to the skins' list). */
+    var showAtReady: String? = null
 
     val view: WebView = WebView(context).apply {
         settings.javaScriptEnabled = true
@@ -85,7 +87,10 @@ class LooksWeb(private val context: Context, private val keep: Keep, private val
         fun post(json: String) {
             val m = runCatching { JSONObject(json) }.getOrNull() ?: return
             when (m.optString("type")) {
-                "ready" -> main.post { ready = true }
+                "ready" -> main.post {
+                    ready = true
+                    showAtReady?.let { view.evaluateJavascript("ctLooks.show(${JSONObject.quote(it)})", null) }
+                }
                 "close" -> main.post { onClose() }
                 "call" -> {
                     val id = m.optInt("id")

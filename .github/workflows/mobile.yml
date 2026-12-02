@@ -184,6 +184,10 @@ jobs:
           xcrun simctl launch "$device" net.gamernova.controltogether --looks
           sleep 20
           xcrun simctl io "$device" screenshot ../../dist/ios-skins.png
+          xcrun simctl terminate "$device" net.gamernova.controltogether || true
+          xcrun simctl launch "$device" net.gamernova.controltogether --looks --looks-skins
+          sleep 30
+          xcrun simctl io "$device" screenshot ../../dist/ios-skins-2.png
       - uses: actions/upload-artifact@v4
         with:
           name: ios
@@ -266,6 +270,14 @@ jobs:
             adb shell input swipe 160 560 160 60 400
             sleep 2
             adb exec-out screencap -p > dist/android-skins-3.png
+            adb shell am force-stop net.gamernova.controltogether
+            # The project's skins, further down
+            adb shell am start -n net.gamernova.controltogether/.MainActivity --ez looks true --es looks_at "Controller skins"
+            sleep 30
+            adb exec-out screencap -p > dist/android-skins-4.png
+            adb shell input swipe 160 560 160 60 400
+            sleep 2
+            adb exec-out screencap -p > dist/android-skins-5.png
             adb shell am force-stop net.gamernova.controltogether
             adb shell am start -a android.intent.action.VIEW -d "$(cat build/invite.txt)" net.gamernova.controltogether
             sleep 20
