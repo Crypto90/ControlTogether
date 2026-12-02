@@ -339,7 +339,7 @@ class Page {
     this.drawTimer = setTimeout(() => {
       this.drawTimer = 0;
       this.draw();
-    }, 150);
+    }, 600);
   }
 
   // ------------------------------------------------------------ the groups
@@ -403,10 +403,34 @@ class Page {
     return g;
   }
 
+  /**
+   * A skin's picture, drawn only once its card comes near the screen: dozens of skins drawn at once
+   * are too much for a TV stick or a small phone.
+   */
+  lazyPicture(skin, shape) {
+    const box = el('div', 'skin-card-wait');
+    const draw = () => {
+      if (box.firstChild) return;
+      box.className = 'skin-card-lazy';
+      box.append(new SkinPadView(skin, shape, 0.2).el);
+    };
+    if (typeof IntersectionObserver !== 'function') {
+      draw();
+      return box;
+    }
+    const seen = new IntersectionObserver((entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      seen.disconnect();
+      draw();
+    }, { rootMargin: '300px 0px' });
+    seen.observe(box);
+    return box;
+  }
+
   card(s, credits) {
     const skin = this.read.get(s.id);
     const shape = this.dialog.shape;
-    const picture = skin ? new SkinPadView(skin, shape, 0.2).el : el('div', 'skin-card-wait');
+    const picture = skin ? this.lazyPicture(skin, shape) : el('div', 'skin-card-wait');
     const owned = this.owns(s.id);
     const inUse = this.worn === s.id;
     const line = inUse ? 'In use' : owned ? 'Use' : this.tryOn === s.id ? 'Trying on'
