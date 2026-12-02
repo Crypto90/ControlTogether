@@ -15,6 +15,8 @@ body.hud-app {
 body.hud-app .stage {
   position: fixed;
   inset: 0;
+  /* The app's picture is under the display: nothing here may hide it */
+  background: transparent;
 }
 
 /* Arranging and the Display options: the apps put a veil of their own nowhere, the page's is enough */
