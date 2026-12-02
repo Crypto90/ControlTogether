@@ -45,8 +45,10 @@ final class FriendsWeb: NSObject, WKScriptMessageHandler, WKURLSchemeHandler, WK
         guard ready else { return done(false) }
         let once = Once()
         let finish = { (ok: Bool) in if once.first() { done(ok) } }
-        view.callAsyncJavaScript("await ctFriends.check(); return true", arguments: [:], in: nil, in: .page) { result in
-            if case .failure = result { finish(false) } else { finish(true) }
+        // The Objective-C call: the Swift one (with a Result) is in WebKit's Swift library
+        // (libswiftWebKit), which the simulator's iOS did not have, so the app did not even start
+        view.__callAsyncJavaScript("await ctFriends.check(); return true", arguments: [:], inFrame: nil, in: .page) { _, error in
+            finish(error == nil)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { finish(false) }
     }

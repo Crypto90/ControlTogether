@@ -391,7 +391,8 @@ final class FriendsCheck: NSObject, WKScriptMessageHandler {
                 return finish(nil)
             }
             // Awaited: WebKit keeps the page's process going in the background until the look is done
-            view?.callAsyncJavaScript("await ctFriendsCheck.run(name); return true", arguments: ["name": name], in: nil, in: .page) { _ in }
+            // (The Objective-C call, as in FriendsWeb.check)
+            view?.__callAsyncJavaScript("await ctFriendsCheck.run(name); return true", arguments: ["name": name], inFrame: nil, in: .page) { _, _ in }
         case "fetch":
             forward(id: m["id"] as? Int ?? 0, url: m["url"] as? String ?? "", body: m["body"] as? String ?? "")
         case "checked":
