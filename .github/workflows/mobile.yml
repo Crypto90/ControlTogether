@@ -131,3 +131,61 @@ jobs:
           path: |
             dist/*.ipa
             dist/*.png
+
+  android-test:
+    name: Android, joining a session in the emulator
+    needs: android
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-apk
+          path: dist
+      - name: A host to join (coplay-sim with a test picture)
+        run: |
+          sudo apt-get update && sudo apt-get install -y libssl-dev libopus-dev ffmpeg
+          cmake -S coplay -B build/coplay -DCOPLAY_ENABLE_TESTS=OFF -DCOPLAY_ENABLE_WEB=OFF -DCMAKE_BUILD_TYPE=Release > /dev/null
+          cmake --build build/coplay --target coplay-sim -j"$(nproc)" > /dev/null
+          ffmpeg -loglevel error -f lavfi -i testsrc2=size=1280x720:rate=60 -t 20 -c:v libx264 -preset ultrafast \
+            -tune zerolatency -g 60 -bf 0 -pix_fmt yuv420p -bsf:v h264_mp4toannexb build/test.h264
+          # 10.0.2.2 is this machine as the emulator sees it
+          nohup build/coplay/coplay-sim host build/test.h264 --address 10.0.2.2 --port 9295 --name Mika --chat --seconds 900 \
+            > build/host.log 2>&1 &
+          for i in $(seq 1 30); do grep -q "Invite:" build/host.log && break; sleep 1; done
+          grep -oE '(psrpt|controltogether)://[^ ]+' build/host.log | head -1 > build/invite.txt
+          cat build/invite.txt
+      - name: KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Join from the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            adb install -r dist/*.apk
+            adb shell am start -n net.gamernova.controltogether/.MainActivity
+            sleep 6
+            adb exec-out screencap -p > dist/android-home.png
+            adb shell am start -a android.intent.action.VIEW -d "$(cat build/invite.txt)" net.gamernova.controltogether
+            sleep 20
+            adb exec-out screencap -p > dist/android-playing.png
+            adb logcat -d -s ControlTogether:* > dist/android-log.txt || true
+            cat dist/android-log.txt
+            grep -q "decoder started" dist/android-log.txt
+      - name: What the host saw
+        if: always()
+        run: tail -40 build/host.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-test
+          path: |
+            dist/*.png
+            dist/*.txt
