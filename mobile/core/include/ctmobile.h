@@ -62,6 +62,15 @@ enum
 	CT_CODEC_H265_HDR = 2
 };
 
+/* Which sound (ct_callbacks.audio): each its own player, so that they never wait for each other. */
+enum
+{
+	CT_STREAM_GAME = 0,
+	CT_STREAM_MUSIC = 1,
+	/* A player's voice: CT_STREAM_VOICE + their slot */
+	CT_STREAM_VOICE = 16
+};
+
 /* Why a session ended (ct_callbacks.ended). */
 enum
 {
@@ -97,8 +106,8 @@ typedef struct ct_callbacks
 	void (*video_config)(void *user, int codec, int width, int height, const uint8_t *data, size_t size);
 	/* One whole frame, Annex B, in order. `key`: a key frame. */
 	void (*video_frame)(void *user, const uint8_t *data, size_t size, int key, uint32_t frame_seq);
-	/* Game sound, decoded: interleaved 16-bit samples. */
-	void (*audio)(void *user, const int16_t *pcm, size_t frames, int channels, int rate);
+	/* Sound, decoded: the game's, the room's music, or a player's voice (a CT_STREAM_*), interleaved 16-bit samples. */
+	void (*audio)(void *user, int stream, const int16_t *pcm, size_t frames, int channels, int rate);
 	/* A chat message, ours included once the host has it: {"seq","up","slot","name","text","time","own"}. */
 	void (*chat)(void *user, const char *json);
 	/* Rumble for the controller in hand, 0..255 each. */
@@ -135,6 +144,14 @@ void ct_session_set_pad(ct_session *session, const ct_pad *pad);
 void ct_session_set_controller(ct_session *session, int controller);
 /* 0..100, or -1 unknown, or 200 on a cable. */
 void ct_session_set_battery(ct_session *session, int battery);
+/*
+ * The voice chat: our microphone is open (and maybe muted), as the others see it. While open and not
+ * muted, ct_session_mic() takes what it hears: mono 16-bit samples at any rate, sent as Opus at 48 kHz
+ * in 20 ms frames, as the desktop app's.
+ */
+void ct_session_set_mic(ct_session *session, int open, int muted);
+void ct_session_mic(ct_session *session, const int16_t *pcm, size_t frames, int rate);
+
 /* Writes in the chat; our number for the message (its "up" when it comes back), 0 if not sent. */
 uint32_t ct_session_chat(ct_session *session, const char *text);
 /* We have read up to this message (its "seq"). */

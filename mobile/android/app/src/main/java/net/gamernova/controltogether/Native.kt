@@ -22,6 +22,9 @@ object Native {
     external fun setController(handle: Long, kind: Int)
     external fun setBattery(handle: Long, battery: Int)
     external fun wake(handle: Long)
+    external fun setMic(handle: Long, open: Boolean, muted: Boolean)
+    /** Our microphone: mono 16-bit samples at any rate. */
+    external fun mic(handle: Long, pcm: ShortArray, count: Int, rate: Int)
     external fun chatRead(handle: Long, seq: Int)
     external fun chat(handle: Long, text: ByteArray): Int
     external fun stats(handle: Long): ByteArray
@@ -64,7 +67,8 @@ interface SessionListener {
     fun onWaiting()
     fun onState(json: ByteArray)
     fun onChat(json: ByteArray)
-    fun onAudio(pcm: ShortArray, count: Int, channels: Int, rate: Int)
+    /** stream: 0 the game, 1 the room's music, 16 + slot a player's voice. */
+    fun onAudio(stream: Int, pcm: ShortArray, count: Int, channels: Int, rate: Int)
     fun onRumble(left: Int, right: Int)
     fun onEnded(reason: Int)
     /** One POST to the meeting point: "status\nbody" as bytes, or null when no answer came. */

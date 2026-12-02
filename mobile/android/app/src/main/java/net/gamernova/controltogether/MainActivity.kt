@@ -6,10 +6,12 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.os.VibrationEffect
+import android.view.Display
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -17,12 +19,15 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import net.gamernova.controltogether.ui.CompanionScreen
 import net.gamernova.controltogether.ui.CtTheme
 import net.gamernova.controltogether.ui.HomeScreen
 import net.gamernova.controltogether.ui.PlayScreen
@@ -40,6 +45,31 @@ class MainActivity : ComponentActivity() {
     private var padUsedAt = 0L
     private var sentKind = -1
     private val prefs by lazy { getSharedPreferences("controltogether", MODE_PRIVATE) }
+
+    /** The voice chat asks for the microphone the first time it is switched on. */
+    private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) session?.talk(true)
+    }
+
+    private fun talk(on: Boolean) {
+        val s = session ?: return
+        if (on && ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+            askMic.launch(android.Manifest.permission.RECORD_AUDIO)
+        else
+            s.talk(on)
+    }
+
+    // A second built-in screen (a dual-screen handheld such as the AYN Thor): the game on one, its
+    // companion (players, chat, numbers) on the other
+    private val displays by lazy { getSystemService(DisplayManager::class.java) }
+    private var second: SecondScreen? = null
+    private var secondOn by mutableStateOf(false)
+    private var gameOnSecond by mutableStateOf(false)
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(id: Int) = updateSecondScreen()
+        override fun onDisplayRemoved(id: Int) = updateSecondScreen()
+        override fun onDisplayChanged(id: Int) {}
+    }
 
     private val tv: Boolean by lazy {
         val ui = getSystemService(UI_MODE_SERVICE) as UiModeManager
@@ -60,10 +90,13 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         name = prefs.getString("name", null) ?: defaultName()
         readLink(intent)
+        displays.registerDisplayListener(displayListener, null)
         setContent {
             CtTheme {
                 val s = session
-                if (s == null) {
+                if (s != null && secondOn && gameOnSecond) {
+                    CompanionScreen(s, onSwap = { swapScreens() }, onLeave = { leave() })
+                } else if (s == null) {
                     HomeScreen(
                         name = name,
                         onName = { name = it; prefs.edit().putString("name", it).apply() },
@@ -79,6 +112,7 @@ class MainActivity : ComponentActivity() {
                         onTouchPad = { touchPad = it; sendPad() },
                         onLeave = { leave() },
                         onAgain = { leave(); join(lastInvite) },
+                        onTalk = { talk(it) },
                     )
                 }
             }
@@ -114,17 +148,66 @@ class MainActivity : ComponentActivity() {
         session = s
         s.begin()
         enterGame(true)
+        updateSecondScreen()
     }
 
     private fun leave() {
         session?.close()
         session = null
         enterGame(false)
+        updateSecondScreen()
     }
 
     override fun onDestroy() {
         session?.close()
+        displays.unregisterDisplayListener(displayListener)
+        second?.dismiss()
         super.onDestroy()
+    }
+
+    /** The other built-in screen, while in a session: shows the game or its companion. */
+    private fun otherDisplay(): Display? {
+        val mine = if (Build.VERSION.SDK_INT >= 30) display?.displayId else @Suppress("DEPRECATION") windowManager.defaultDisplay.displayId
+        return displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION).firstOrNull { it.displayId != mine }
+    }
+
+    private fun updateSecondScreen() {
+        val s = session
+        val other = if (s != null) otherDisplay() else null
+        if (other == null) {
+            second?.dismiss()
+            second = null
+            secondOn = false
+            gameOnSecond = false
+            return
+        }
+        if (second?.display?.displayId == other.displayId)
+            return
+        second?.dismiss()
+        // The game on the larger screen: if the app runs on the smaller one, the game goes to the other
+        val here = resources.displayMetrics
+        val there = android.util.DisplayMetrics().also { @Suppress("DEPRECATION") other.getRealMetrics(it) }
+        gameOnSecond = there.widthPixels.toLong() * there.heightPixels > here.widthPixels.toLong() * here.heightPixels
+        val screen = SecondScreen(this, other) {
+            val now = session
+            if (now != null && gameOnSecond)
+                PlayScreen(
+                    session = now, tv = false, padInUse = padInUse,
+                    onTouchPad = { touchPad = it; sendPad() }, onLeave = { leave() }, onAgain = { leave(); join(lastInvite) },
+                    onTalk = { talk(it) },
+                )
+            else if (now != null)
+                CompanionScreen(now, onSwap = { swapScreens() }, onLeave = { leave() })
+        }
+        screen.setOnDismissListener { if (second === screen) { second = null; secondOn = false } }
+        runCatching { screen.show() }.onSuccess {
+            second = screen
+            secondOn = true
+        }
+    }
+
+    private fun swapScreens() {
+        gameOnSecond = !gameOnSecond
     }
 
     /** In a session: the whole screen, landscape on a phone, the screen kept on. */

@@ -14,6 +14,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <mutex>
 #include <string>
 
@@ -144,6 +145,16 @@ struct ct_session
 	int opus_channels = 0;
 	int opus_rate = 0;
 	std::vector<int16_t> pcm;
+	OpusDecoder *music = nullptr;
+	std::map<uint8_t, OpusDecoder *> voices;
+
+	// Our microphone: samples at 48 kHz waiting for a whole frame, and its encoder
+	std::mutex mic_mutex;
+	OpusEncoder *mic_encoder = nullptr;
+	std::vector<int16_t> mic;
+	double mic_phase = 0;
+	bool mic_open = false;
+	bool mic_muted = false;
 
 	// Statistics between two calls of ct_session_stats_json
 	uint64_t stats_at = 0;
@@ -155,7 +166,41 @@ struct ct_session
 	{
 		if(opus)
 			opus_decoder_destroy(opus);
+		if(music)
+			opus_decoder_destroy(music);
+		for(auto &v : voices)
+			opus_decoder_destroy(v.second);
+		if(mic_encoder)
+			opus_encoder_destroy(mic_encoder);
 	}
+
+	/** One Opus frame of music (stereo) or a voice (mono), at 48 kHz, decoded and handed on. */
+	void Decode(OpusDecoder *&decoder, int channels, int stream, const uint8_t *data, size_t size)
+	{
+		if(!cb.audio)
+			return;
+		std::vector<int16_t> out;
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			if(!decoder)
+			{
+				int err = 0;
+				decoder = opus_decoder_create(48000, channels, &err);
+				if(err != OPUS_OK)
+				{
+					decoder = nullptr;
+					return;
+				}
+			}
+			out.resize(5760 * channels);
+			const int frames = opus_decode(decoder, data, static_cast<opus_int32>(size), out.data(), 5760, 0);
+			if(frames <= 0)
+				return;
+			out.resize(static_cast<size_t>(frames) * channels);
+		}
+		cb.audio(cb.user, stream, out.data(), out.size() / channels, channels, 48000);
+	}
+
 
 	void OnState(const SessionState &s)
 	{
@@ -215,7 +260,7 @@ struct ct_session
 				return;
 			pcm.resize(static_cast<size_t>(frames) * channels);
 		}
-		cb.audio(cb.user, pcm.data(), pcm.size() / channels, channels, rate);
+		cb.audio(cb.user, CT_STREAM_GAME, pcm.data(), pcm.size() / channels, channels, rate);
 	}
 
 	void OnVideoConfig(const uint8_t *data, size_t size)
@@ -295,7 +340,7 @@ ct_session *ct_session_new(const char *invite_text, const char *name, uint64_t p
 	c.name = name && *name ? name : "Guest";
 	c.player_id = player_id;
 	c.controller = ControllerKindFromWire(static_cast<uint8_t>(std::max(0, controller)));
-	c.want = kWantVideo | kWantAudio;
+	c.want = kWantVideo | kWantAudio | kWantVoice | kWantMusic;
 	if(s->cb.http_post)
 	{
 		c.meet.url = MeetUrlFromInvite(invite.meet);
@@ -349,6 +394,11 @@ void ct_session_start(ct_session *s)
 	};
 	cb.on_audio = [s](const uint8_t *d, size_t n) { s->OnAudio(d, n); };
 	cb.on_chat = [s](const ChatMessage &m) { s->OnChat(m); };
+	cb.on_music = [s](const uint8_t *d, size_t n) { s->Decode(s->music, 2, CT_STREAM_MUSIC, d, n); };
+	cb.on_voice = [s](uint8_t slot, const uint8_t *d, size_t n) {
+		OpusDecoder *&decoder = s->voices[slot]; // a new speaker gets a decoder of their own
+		s->Decode(decoder, 1, CT_STREAM_VOICE + slot, d, n);
+	};
 	cb.on_disconnected = [s](DisconnectReason reason) {
 		if(!s->cb.ended)
 			return;
@@ -378,6 +428,67 @@ void ct_session_set_pad(ct_session *s, const ct_pad *pad)
 	state.right_x = pad->right_x;
 	state.right_y = pad->right_y;
 	s->client->SetInput(state);
+}
+
+void ct_session_set_mic(ct_session *s, int open, int muted)
+{
+	if(!s)
+		return;
+	{
+		std::lock_guard<std::mutex> lock(s->mic_mutex);
+		s->mic_open = open != 0;
+		s->mic_muted = muted != 0;
+		s->mic.clear();
+	}
+	uint8_t media = s->client->Media() & ~static_cast<uint8_t>(kMediaVoice | kMediaMuted);
+	if(open)
+		media |= kMediaVoice | (muted ? kMediaMuted : 0);
+	s->client->SetMedia(media);
+}
+
+void ct_session_mic(ct_session *s, const int16_t *pcm, size_t frames, int rate)
+{
+	if(!s || !pcm || !frames || rate <= 0)
+		return;
+	std::lock_guard<std::mutex> lock(s->mic_mutex);
+	if(!s->mic_open || s->mic_muted || !s->client->IsConnected())
+		return;
+	if(!s->mic_encoder)
+	{
+		int err = 0;
+		s->mic_encoder = opus_encoder_create(48000, 1, OPUS_APPLICATION_VOIP, &err);
+		if(err != OPUS_OK)
+		{
+			s->mic_encoder = nullptr;
+			return;
+		}
+		opus_encoder_ctl(s->mic_encoder, OPUS_SET_BITRATE(32000)); // as the desktop app's voice chat
+	}
+	// To 48 kHz (linear: a voice, not music)
+	if(rate == 48000)
+		s->mic.insert(s->mic.end(), pcm, pcm + frames);
+	else
+	{
+		const double step = static_cast<double>(rate) / 48000.0;
+		for(; s->mic_phase < static_cast<double>(frames - 1); s->mic_phase += step)
+		{
+			const size_t i = static_cast<size_t>(s->mic_phase);
+			const double f = s->mic_phase - i;
+			s->mic.push_back(static_cast<int16_t>(pcm[i] * (1 - f) + pcm[i + 1] * f));
+		}
+		s->mic_phase -= static_cast<double>(frames - 1);
+	}
+	// Whole 20 ms frames go out
+	size_t at = 0;
+	uint8_t packet[1500];
+	while(s->mic.size() - at >= 960)
+	{
+		const int n = opus_encode(s->mic_encoder, s->mic.data() + at, 960, packet, sizeof(packet));
+		if(n > 0)
+			s->client->SendVoice(packet, static_cast<size_t>(n));
+		at += 960;
+	}
+	s->mic.erase(s->mic.begin(), s->mic.begin() + static_cast<std::ptrdiff_t>(at));
 }
 
 void ct_session_set_controller(ct_session *s, int controller)

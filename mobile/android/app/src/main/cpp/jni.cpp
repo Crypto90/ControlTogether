@@ -293,7 +293,7 @@ void OnVideoFrame(void *user, const uint8_t *data, size_t size, int key, uint32_
 		ct_session_request_keyframe(s->session);
 }
 
-void OnAudio(void *user, const int16_t *pcm, size_t frames, int channels, int rate)
+void OnAudio(void *user, int stream, const int16_t *pcm, size_t frames, int channels, int rate)
 {
 	Session *s = Session::Of(user);
 	JNIEnv *env = Env();
@@ -303,7 +303,7 @@ void OnAudio(void *user, const int16_t *pcm, size_t frames, int channels, int ra
 	if(n > env->GetArrayLength(s->pcm))
 		return;
 	env->SetShortArrayRegion(s->pcm, 0, n, pcm);
-	env->CallVoidMethod(s->listener, s->on_audio, s->pcm, n, channels, rate);
+	env->CallVoidMethod(s->listener, s->on_audio, stream, s->pcm, n, channels, rate);
 	if(env->ExceptionCheck())
 		env->ExceptionClear();
 }
@@ -364,7 +364,7 @@ JNIEXPORT jlong JNICALL FN(create)(JNIEnv *env, jobject, jstring invite, jstring
 	s->on_waiting = env->GetMethodID(c, "onWaiting", "()V");
 	s->on_state = env->GetMethodID(c, "onState", "([B)V");
 	s->on_chat = env->GetMethodID(c, "onChat", "([B)V");
-	s->on_audio = env->GetMethodID(c, "onAudio", "([SIII)V");
+	s->on_audio = env->GetMethodID(c, "onAudio", "(I[SIII)V");
 	s->on_rumble = env->GetMethodID(c, "onRumble", "(II)V");
 	s->on_ended = env->GetMethodID(c, "onEnded", "(I)V");
 	s->http_post = env->GetMethodID(c, "httpPost", "(Ljava/lang/String;Ljava/lang/String;I)[B");
@@ -433,6 +433,17 @@ JNIEXPORT void JNICALL FN(setPad)(JNIEnv *, jobject, jlong h, jint buttons, jint
 JNIEXPORT void JNICALL FN(setController)(JNIEnv *, jobject, jlong h, jint kind) { ct_session_set_controller(From(h)->session, kind); }
 JNIEXPORT void JNICALL FN(setBattery)(JNIEnv *, jobject, jlong h, jint battery) { ct_session_set_battery(From(h)->session, battery); }
 JNIEXPORT void JNICALL FN(wake)(JNIEnv *, jobject, jlong h) { ct_session_wake(From(h)->session); }
+JNIEXPORT void JNICALL FN(setMic)(JNIEnv *, jobject, jlong h, jboolean open, jboolean muted)
+{
+	ct_session_set_mic(From(h)->session, open ? 1 : 0, muted ? 1 : 0);
+}
+
+JNIEXPORT void JNICALL FN(mic)(JNIEnv *env, jobject, jlong h, jshortArray pcm, jint count, jint rate)
+{
+	jshort *p = env->GetShortArrayElements(pcm, nullptr);
+	ct_session_mic(From(h)->session, p, static_cast<size_t>(count), rate);
+	env->ReleaseShortArrayElements(pcm, p, JNI_ABORT);
+}
 JNIEXPORT void JNICALL FN(chatRead)(JNIEnv *, jobject, jlong h, jint seq) { ct_session_chat_read(From(h)->session, static_cast<uint32_t>(seq)); }
 
 JNIEXPORT jint JNICALL FN(chat)(JNIEnv *env, jobject, jlong h, jbyteArray text)

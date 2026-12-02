@@ -176,6 +176,11 @@ jobs:
             adb shell am start -a android.intent.action.VIEW -d "$(cat build/invite.txt)" net.gamernova.controltogether
             sleep 20
             adb exec-out screencap -p > dist/android-playing.png
+            # A second screen, as on a dual-screen handheld (the AYN Thor): the game on one, its companion on the other
+            adb shell settings put global overlay_display_devices 720x480/240
+            sleep 10
+            adb exec-out screencap -p > dist/android-two-screens.png
+            adb shell settings delete global overlay_display_devices
             adb logcat -d -s ControlTogether:* > dist/android-log.txt || true
             cat dist/android-log.txt
             grep -q "decoder started" dist/android-log.txt

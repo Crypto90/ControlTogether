@@ -112,7 +112,13 @@ class GuestSession(
     private var closed = false
     private var surface: Surface? = null
     private var controllerKind = controller
-    private val audio = AudioOut()
+    /** A player for each sound: the game, the room's music, each voice. */
+    private val audio = HashMap<Int, AudioOut>()
+    private val mic = MicIn { pcm, count, rate -> synchronized(lock) { if (started && !closed) Native.mic(handle, pcm, count, rate) } }
+    private val _talking = MutableStateFlow(false)
+    val talking: StateFlow<Boolean> = _talking
+    private val _muted = MutableStateFlow(false)
+    val muted: StateFlow<Boolean> = _muted
 
     fun begin() {
         thread(name = "ct-join") {
@@ -138,7 +144,7 @@ class GuestSession(
             }
             if (leave) { // left while joining: only this thread may free it now
                 Native.free(h)
-                audio.release()
+                releaseAudio()
                 return@thread
             }
             synchronized(lock) {
@@ -170,6 +176,12 @@ class GuestSession(
         surface = s
         if (started && !closed)
             Native.setSurface(handle, s)
+    }
+
+    /** A surface went away: only if it is the one in use (a new one on the other screen may already have come). */
+    fun surfaceGone(s: Surface) = synchronized(lock) {
+        if (surface === s)
+            setSurface(null)
     }
 
     fun setPad(p: PadState) = synchronized(lock) {
@@ -217,10 +229,11 @@ class GuestSession(
             if (connecting)
                 return // the joining thread frees it once connect() has returned
         }
+        mic.stop()
         thread(name = "ct-leave") {
             if (h != 0L)
                 Native.free(h)
-            audio.release()
+            releaseAudio()
         }
     }
 
@@ -244,8 +257,31 @@ class GuestSession(
         _chat.value = (list + line).sortedBy { it.seq }.takeLast(200)
     }
 
-    override fun onAudio(pcm: ShortArray, count: Int, channels: Int, rate: Int) {
-        audio.write(pcm, count, channels, rate)
+    override fun onAudio(stream: Int, pcm: ShortArray, count: Int, channels: Int, rate: Int) {
+        val out = synchronized(audio) { audio.getOrPut(stream) { AudioOut(voice = stream >= 16) } }
+        out.write(pcm, count, channels, rate)
+    }
+
+    private fun releaseAudio() = synchronized(audio) {
+        audio.values.forEach { it.release() }
+        audio.clear()
+    }
+
+    /** The voice chat: our microphone on (it needs the permission, which the activity asks for). */
+    fun talk(on: Boolean) {
+        synchronized(lock) {
+            if (!started || closed) return
+            Native.setMic(handle, on, _muted.value)
+        }
+        _talking.value = on
+        if (on) mic.start() else mic.stop()
+    }
+
+    fun mute(on: Boolean) {
+        _muted.value = on
+        synchronized(lock) {
+            if (started && !closed) Native.setMic(handle, _talking.value, on)
+        }
     }
 
     override fun onRumble(left: Int, right: Int) {
@@ -273,8 +309,8 @@ class GuestSession(
     }.getOrNull()
 }
 
-/** The game's sound: as little buffered as the device allows, newest first when it falls behind. */
-class AudioOut {
+/** One sound: as little buffered as the device allows, newest first when it falls behind. */
+class AudioOut(private val voice: Boolean = false) {
     private var track: AudioTrack? = null
     private var channels = 0
     private var rate = 0
@@ -289,7 +325,7 @@ class AudioOut {
                 .setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_GAME)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                        .setContentType(if (voice) AudioAttributes.CONTENT_TYPE_SPEECH else AudioAttributes.CONTENT_TYPE_MOVIE)
                         .build()
                 )
                 .setAudioFormat(
@@ -319,5 +355,54 @@ class AudioOut {
             it.release()
         }
         track = null
+    }
+}
+
+
+/**
+ * Our microphone for the voice chat: what it hears, mono at 48 kHz, through the system's voice
+ * path (its echo cancelling keeps the game's sound and the others' voices out).
+ */
+class MicIn(private val out: (ShortArray, Int, Int) -> Unit) {
+    @Volatile private var running = false
+    private var worker: Thread? = null
+
+    @Synchronized
+    fun start() {
+        if (running) return
+        running = true
+        worker = thread(name = "ct-mic") {
+            val rate = 48000
+            val min = android.media.AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            val record = runCatching {
+                @Suppress("MissingPermission")
+                android.media.AudioRecord(
+                    android.media.MediaRecorder.AudioSource.VOICE_COMMUNICATION, rate,
+                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, rate / 10 * 2),
+                )
+            }.getOrNull()
+            if (record == null || record.state != android.media.AudioRecord.STATE_INITIALIZED) {
+                running = false
+                return@thread
+            }
+            if (android.media.audiofx.AcousticEchoCanceler.isAvailable())
+                runCatching { android.media.audiofx.AcousticEchoCanceler.create(record.audioSessionId)?.enabled = true }
+            if (android.media.audiofx.NoiseSuppressor.isAvailable())
+                runCatching { android.media.audiofx.NoiseSuppressor.create(record.audioSessionId)?.enabled = true }
+            val buf = ShortArray(960)
+            record.startRecording()
+            while (running) {
+                val n = record.read(buf, 0, buf.size)
+                if (n > 0) out(buf, n, rate)
+            }
+            record.stop()
+            record.release()
+        }
+    }
+
+    @Synchronized
+    fun stop() {
+        running = false
+        worker = null
     }
 }

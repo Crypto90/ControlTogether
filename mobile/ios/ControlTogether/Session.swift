@@ -100,6 +100,8 @@ final class Session: ObservableObject {
     @Published private(set) var room: RoomState?
     @Published private(set) var chat: [ChatLine] = []
     @Published private(set) var stats: Stats?
+    @Published private(set) var talking = false
+    @Published private(set) var muted = false
 
     let video = VideoLayer()
     private let audio = AudioOut()
@@ -119,6 +121,21 @@ final class Session: ObservableObject {
         self.playerId = playerId
         self.controller = controller
         video.onNeedKeyframe = { [weak self] in self?.requestKeyframe() }
+        audio.onMic = { [weak self] pcm, frames, rate in
+            self?.withHandle { ct_session_mic($0, pcm, frames, Int32(rate)) }
+        }
+    }
+
+    /// The voice chat: our microphone on or off (iOS asks for it the first time).
+    func talk(_ on: Bool) {
+        withHandle { ct_session_set_mic($0, on ? 1 : 0, muted ? 1 : 0) }
+        talking = on
+        audio.microphone(on)
+    }
+
+    func mute(_ on: Bool) {
+        muted = on
+        withHandle { ct_session_set_mic($0, talking ? 1 : 0, on ? 1 : 0) }
     }
 
     func begin() {
@@ -161,9 +178,9 @@ final class Session: ObservableObject {
                 guard let data else { return }
                 Session.of(user).video.frame(Data(bytes: data, count: size), key: key != 0)
             }
-            cb.audio = { user, pcm, frames, channels, rate in
+            cb.audio = { user, stream, pcm, frames, channels, rate in
                 guard let pcm else { return }
-                Session.of(user).audio.play(pcm, frames: Int(frames), channels: Int(channels), rate: Double(rate))
+                Session.of(user).audio.play(stream: stream, pcm, frames: Int(frames), channels: Int(channels), rate: Double(rate))
             }
             cb.chat = { user, json in
                 guard let json else { return }

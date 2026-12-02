@@ -52,7 +52,7 @@ struct Seen
 	std::string state, chat;
 	std::vector<uint8_t> config;
 	int config_codec = -1;
-	std::atomic<int> frames{0}, keys{0}, audio_frames{0}, chats{0}, rumbles{0}, ended{-1};
+	std::atomic<int> frames{0}, keys{0}, audio_frames{0}, music_frames{0}, voice_frames{0}, chats{0}, rumbles{0}, ended{-1};
 	std::atomic<int> rumble_left{0};
 	std::atomic<int> channels{0}, rate{0};
 };
@@ -66,11 +66,13 @@ int main()
 	hc.name = "Mika";
 	std::atomic<int> input_changes{0};
 	std::atomic<int> key_requests{0};
+	std::atomic<int> host_voice{0};
 	std::vector<ChatMessage> host_chats;
 	std::mutex host_mutex;
 	HostCallbacks hcb;
 	hcb.on_input_changed = [&] { input_changes++; };
 	hcb.on_keyframe_needed = [&] { key_requests++; };
+	hcb.on_voice = [&](uint8_t, const uint8_t *, size_t) { host_voice++; };
 	Host host(hc, hcb);
 	std::string error;
 	CHECK(host.Start(&error));
@@ -118,12 +120,19 @@ int main()
 		if(key)
 			s->keys++;
 	};
-	cb.audio = [](void *u, const int16_t *, size_t frames, int channels, int rate) {
+	cb.audio = [](void *u, int stream, const int16_t *, size_t frames, int channels, int rate) {
 		auto *s = static_cast<Seen *>(u);
-		if(frames == 480)
-			s->audio_frames++;
-		s->channels = channels;
-		s->rate = rate;
+		if(stream == CT_STREAM_GAME)
+		{
+			if(frames == 480)
+				s->audio_frames++;
+			s->channels = channels;
+			s->rate = rate;
+		}
+		else if(stream == CT_STREAM_MUSIC && channels == 2)
+			s->music_frames++;
+		else if(stream == CT_STREAM_VOICE && channels == 1) // the host's voice: slot 0
+			s->voice_frames++;
 	};
 	cb.chat = [](void *u, const char *json) {
 		auto *s = static_cast<Seen *>(u);
@@ -200,9 +209,37 @@ int main()
 		CHECK(n > 0);
 		host.PushAudio(packet, static_cast<size_t>(n));
 	}
-	opus_encoder_destroy(enc);
 	CHECK(WaitFor([&] { return seen.audio_frames >= 20; }, 3000));
 	CHECK(seen.channels == 2 && seen.rate == 48000);
+
+	// The room's music (stereo) and the host's voice (mono) come as streams of their own
+	for(int i = 0; i < 10; i++)
+	{
+		uint8_t packet[1500];
+		const int n = opus_encode(enc, pcm.data(), 480, packet, sizeof(packet));
+		host.PushMusic(packet, static_cast<size_t>(n));
+	}
+	opus_encoder_destroy(enc);
+	OpusEncoder *venc = opus_encoder_create(48000, 1, OPUS_APPLICATION_VOIP, &oerr);
+	std::vector<int16_t> mono(960, 1000);
+	host.SetLocalMedia(kMediaVoice);
+	for(int i = 0; i < 10; i++)
+	{
+		uint8_t packet[1500];
+		const int n = opus_encode(venc, mono.data(), 960, packet, sizeof(packet));
+		host.PushVoice(packet, static_cast<size_t>(n));
+	}
+	opus_encoder_destroy(venc);
+	CHECK(WaitFor([&] { return seen.music_frames >= 5; }, 3000));
+	CHECK(WaitFor([&] { return seen.voice_frames >= 5; }, 3000));
+
+	// Our microphone: the host hears our voice
+	std::atomic<int> heard{0};
+	ct_session_set_mic(s, 1, 0);
+	std::vector<int16_t> speech(441 * 4, 2000); // 40 ms at 44.1 kHz: resampled to two 20 ms frames
+	ct_session_mic(s, speech.data(), speech.size(), 44100);
+	CHECK(WaitFor([&] { return host_voice > 0; }, 3000));
+	(void)heard;
 
 	// The controller: what we press reaches the host
 	ct_pad pad{};

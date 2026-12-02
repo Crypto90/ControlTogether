@@ -1,57 +1,91 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
-// The game's sound: the core's 16-bit samples played through AVAudioEngine, with little waiting
-// (at most about 80 ms queued; a frame that comes when that is full is left out).
+// The sound: the game, the room's music and each player's voice on players of their own in one
+// AVAudioEngine, with little waiting (at most about 80 ms queued each; a frame that comes when that
+// is full is left out). With the voice chat on, the microphone too, through the system's voice
+// processing (its echo cancelling keeps the game and the others' voices out of it).
 
 import AVFoundation
 
 final class AudioOut {
     private let engine = AVAudioEngine()
-    private let player = AVAudioPlayerNode()
-    private var format: AVAudioFormat?
     private let lock = NSLock()
-    private var queued = 0
+    private var players: [Int32: (node: AVAudioPlayerNode, format: AVAudioFormat, queued: Int)] = [:]
     private var running = false
+    private var micOn = false
+    /// What the microphone hears, mono 16-bit, while the voice chat is on.
+    var onMic: ((UnsafePointer<Int16>, Int, Int) -> Void)?
 
-    func play(_ pcm: UnsafePointer<Int16>, frames: Int, channels: Int, rate: Double) {
+    func play(stream: Int32, _ pcm: UnsafePointer<Int16>, frames: Int, channels: Int, rate: Double) {
         lock.lock()
         defer { lock.unlock() }
-        if format == nil || format!.sampleRate != rate || Int(format!.channelCount) != channels {
-            start(channels: channels, rate: rate)
+        if !running { startLocked() }
+        guard running else { return }
+        var entry = players[stream]
+        if entry == nil || entry!.format.sampleRate != rate || Int(entry!.format.channelCount) != channels {
+            if let old = entry { old.node.stop(); engine.detach(old.node) }
+            guard let f = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate,
+                                        channels: AVAudioChannelCount(channels), interleaved: false) else { return }
+            let node = AVAudioPlayerNode()
+            engine.attach(node)
+            engine.connect(node, to: engine.mainMixerNode, format: f)
+            node.play()
+            entry = (node, f, 0)
         }
-        guard running, let format, queued < 8,
-              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)) else { return }
+        guard var e = entry, e.queued < 8,
+              let buffer = AVAudioPCMBuffer(pcmFormat: e.format, frameCapacity: AVAudioFrameCount(frames)) else {
+            players[stream] = entry
+            return
+        }
         buffer.frameLength = AVAudioFrameCount(frames)
-        let scale = 1.0 / 32768.0
+        let scale: Float = 1.0 / 32768.0
         for c in 0..<channels {
             let out = buffer.floatChannelData![c]
-            for i in 0..<frames {
-                out[i] = Float(Double(pcm[i * channels + c]) * scale)
-            }
+            for i in 0..<frames { out[i] = Float(pcm[i * channels + c]) * scale }
         }
-        queued += 1
-        player.scheduleBuffer(buffer) { [weak self] in
+        e.queued += 1
+        players[stream] = e
+        e.node.scheduleBuffer(buffer) { [weak self] in
             guard let self else { return }
             self.lock.lock()
-            self.queued -= 1
+            if var x = self.players[stream] { x.queued -= 1; self.players[stream] = x }
             self.lock.unlock()
         }
     }
 
-    private func start(channels: Int, rate: Double) {
-        stopLocked()
+    /// The voice chat's microphone on or off (the system asks for permission the first time).
+    func microphone(_ on: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard on != micOn else { return }
+        micOn = on
+        stopLocked() // the session's category and the voice processing change: start again
+        startLocked()
+    }
+
+    private func startLocked() {
         let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+        if micOn {
+            try? session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth, .allowBluetoothA2DP, .mixWithOthers])
+        } else {
+            try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+        }
         try? session.setPreferredIOBufferDuration(0.005)
         try? session.setActive(true)
-        guard let f = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate,
-                                    channels: AVAudioChannelCount(channels), interleaved: false) else { return }
-        engine.attach(player)
-        engine.connect(player, to: engine.mainMixerNode, format: f)
+        if micOn {
+            let input = engine.inputNode
+            try? input.setVoiceProcessingEnabled(true)
+            let format = input.outputFormat(forBus: 0)
+            input.installTap(onBus: 0, bufferSize: 960, format: format) { [weak self] buffer, _ in
+                guard let self, let data = buffer.floatChannelData else { return }
+                let n = Int(buffer.frameLength)
+                var mono = [Int16](repeating: 0, count: n)
+                for i in 0..<n { mono[i] = Int16(max(-32768, min(32767, data[0][i] * 32767))) }
+                mono.withUnsafeBufferPointer { self.onMic?($0.baseAddress!, n, Int(format.sampleRate)) }
+            }
+        }
         do {
             try engine.start()
-            player.play()
-            format = f
             running = true
         } catch {
             running = false
@@ -60,18 +94,18 @@ final class AudioOut {
 
     func stop() {
         lock.lock()
+        micOn = false
         stopLocked()
         lock.unlock()
     }
 
     private func stopLocked() {
         if running {
-            player.stop()
+            engine.inputNode.removeTap(onBus: 0)
+            for (_, p) in players { p.node.stop(); engine.detach(p.node) }
             engine.stop()
-            engine.detach(player)
         }
+        players.removeAll()
         running = false
-        format = nil
-        queued = 0
     }
 }

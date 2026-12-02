@@ -78,8 +78,11 @@ fun PlayScreen(
     onTouchPad: (PadState) -> Unit,
     onLeave: () -> Unit,
     onAgain: () -> Unit,
+    onTalk: (Boolean) -> Unit = { session.talk(it) },
 ) {
     val phase by session.phase.collectAsState()
+    val talking by session.talking.collectAsState()
+    val muted by session.muted.collectAsState()
     val room by session.room.collectAsState()
     val chat by session.chat.collectAsState()
     val stats by session.stats.collectAsState()
@@ -125,7 +128,7 @@ fun PlayScreen(
                     holder.addCallback(object : SurfaceHolder.Callback {
                         override fun surfaceCreated(h: SurfaceHolder) = session.setSurface(h.surface)
                         override fun surfaceChanged(h: SurfaceHolder, format: Int, width: Int, height: Int) {}
-                        override fun surfaceDestroyed(h: SurfaceHolder) = session.setSurface(null)
+                        override fun surfaceDestroyed(h: SurfaceHolder) = session.surfaceGone(h.surface)
                     })
                 }
             },
@@ -243,6 +246,11 @@ fun PlayScreen(
                     }
                     Spacer(Modifier.size(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CtButton(if (talking) "Stop talking" else "Talk", primary = !talking, onClick = { onTalk(!talking) })
+                        if (talking) CtButton(if (muted) "Unmute" else "Mute", primary = false, onClick = { session.mute(!muted) })
+                    }
+                    Spacer(Modifier.size(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CtButton("Back to the game", primary = false, onClick = { menu = false })
                         CtButton("Leave", primary = false, onClick = onLeave)
                     }
@@ -260,7 +268,7 @@ fun PlayScreen(
     }
 }
 
-private fun modeText(mode: String?) = when (mode) {
+internal fun modeText(mode: String?) = when (mode) {
     "together" -> "Together: everybody controls at once"
     "turns" -> "One at a time"
     "host" -> "Only the host plays: you watch"
@@ -276,7 +284,7 @@ private fun Centre(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun PlayerRow(p: Player, you: Boolean) {
+internal fun PlayerRow(p: Player, you: Boolean) {
     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier.size(34.dp).clip(CircleShape).background(if (p.host) Ct.buttonFrom else Ct.raised),
@@ -303,16 +311,20 @@ private fun PlayerRow(p: Player, you: Boolean) {
 }
 
 @Composable
-private fun ChatPanel(chat: List<net.gamernova.controltogether.ChatLine>, you: Int, onSend: (String) -> Unit, onClose: () -> Unit) {
+internal fun ChatPanel(
+    chat: List<net.gamernova.controltogether.ChatLine>, you: Int, onSend: (String) -> Unit, onClose: (() -> Unit)?,
+    modifier: Modifier = Modifier.fillMaxHeight().width(360.dp),
+) {
     var text by remember { mutableStateOf("") }
     val list = rememberLazyListState()
     LaunchedEffect(chat.size) { if (chat.isNotEmpty()) list.animateScrollToItem(chat.size - 1) }
     Column(
-        Modifier.fillMaxHeight().width(360.dp).background(Ct.card).border(1.dp, Ct.line).padding(14.dp).imePadding(),
+        modifier.background(Ct.card).border(1.dp, Ct.line).padding(14.dp).imePadding(),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Chat", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            CtButton("Close", primary = false, onClick = onClose, padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 7.dp))
+            if (onClose != null)
+                CtButton("Close", primary = false, onClick = onClose, padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 7.dp))
         }
         LazyColumn(Modifier.weight(1f).padding(vertical = 10.dp), state = list, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(chat, key = { "${it.seq}-${it.up}" }) { m ->

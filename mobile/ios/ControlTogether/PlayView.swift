@@ -163,6 +163,13 @@ struct PlayView: View {
                     Button(stats ? "Hide stats" : "Stats") { stats.toggle() }.buttonStyle(CtButtonStyle(primary: false))
                 }.padding(.top, 14)
                 HStack(spacing: 8) {
+                    Button(session.talking ? "Stop talking" : "Talk") { session.talk(!session.talking) }
+                        .buttonStyle(CtButtonStyle(primary: !session.talking))
+                    if session.talking {
+                        Button(session.muted ? "Unmute" : "Mute") { session.mute(!session.muted) }.buttonStyle(CtButtonStyle(primary: false))
+                    }
+                }.padding(.top, 10)
+                HStack(spacing: 8) {
                     Button("Back to the game") { menu = false }.buttonStyle(CtButtonStyle(primary: false))
                     Button("Leave") { model.leave() }.buttonStyle(CtButtonStyle(primary: false))
                 }.padding(.top, 10)
