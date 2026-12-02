@@ -4,4 +4,4 @@
 // app names its own. The same number as PSRPT_VERSION in the top-level CMakeLists.txt
 // (test/web/version.test.mjs checks it), so a release changes both.
 
-export const VERSION = '0.9.9';
+export const VERSION = '1.0.0';
