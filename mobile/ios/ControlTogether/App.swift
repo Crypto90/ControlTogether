@@ -440,6 +440,7 @@ final class AppModel: ObservableObject {
         applyVolumes()
         startHud(s)
         s.onRumble = { [weak self] l, r in self?.rumble(l, r) }
+        s.onEffect = { [weak self] o in self?.pads.effect(o) }
         s.begin()
         friends.setPlaying("")
         // In: the session goes into Recent sessions with its host's name
@@ -451,6 +452,7 @@ final class AppModel: ObservableObject {
 
     func leave() {
         letGoKeyMouse()
+        pads.clearEffects()
         webcam?.stop()
         stopHud()
         session?.close()
