@@ -19,6 +19,13 @@ final class Pads: ObservableObject {
     var onTest: ((PadState) -> Void)?
     /// The controller in hand's own name, for the test.
     private(set) var name = ""
+    /**
+     A controller was used lately: the touch controls step aside, as on Android. Just connecting one
+     is not enough (it may be asleep, or someone else's); touching the screen again after a few
+     seconds without it brings them back.
+     */
+    @Published private(set) var inUse = false
+    private var usedAt = Date.distantPast
     private var observers: [NSObjectProtocol] = []
 
     init() {
@@ -28,6 +35,7 @@ final class Pads: ObservableObject {
         })
         observers.append(center.addObserver(forName: .GCControllerDidDisconnect, object: nil, queue: .main) { [weak self] _ in
             self?.connected = !GCController.controllers().isEmpty
+            if GCController.controllers().isEmpty { self?.inUse = false }
             self?.state = PadState()
             self?.onChange?(PadState())
         })
@@ -61,6 +69,23 @@ final class Pads: ObservableObject {
         }
     }
 
+    /// A button, a trigger or a stick moved on purpose (not a resting stick's drift): in use.
+    private func noteUse(_ s: PadState) {
+        let moved = s.buttons != 0 || s.l2 > 24 || s.r2 > 24
+            || abs(Int(s.lx)) > 8000 || abs(Int(s.ly)) > 8000 || abs(Int(s.rx)) > 8000 || abs(Int(s.ry)) > 8000
+        guard moved else { return }
+        usedAt = Date()
+        if !inUse { inUse = true }
+    }
+
+    /// The screen was touched: true when that brought the touch controls back (no controller for a while).
+    @discardableResult
+    func touched() -> Bool {
+        guard inUse, Date().timeIntervalSince(usedAt) > 4 else { return false }
+        inUse = false
+        return true
+    }
+
     private func attach(_ controller: GCController?) {
         guard let pad = controller?.extendedGamepad else { return }
         connected = true
@@ -73,6 +98,7 @@ final class Pads: ObservableObject {
             self.kind = Self.kind(of: gamepad)
             self.name = name
             self.state = Self.state(of: gamepad)
+            self.noteUse(self.state)
             self.onChange?(self.state)
             self.onTest?(self.state)
         }

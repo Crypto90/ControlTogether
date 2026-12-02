@@ -31,7 +31,7 @@ struct PlayView: View {
             Color.black.ignoresSafeArea()
             VideoView(video: session.video).ignoresSafeArea()
 
-            if session.phase == .playing && touch && !pads.connected {
+            if session.phase == .playing && touch && !pads.inUse {
                 TouchControls(playstation: playstation) { model.setTouch($0) }
                     .ignoresSafeArea()
                 Button { menu = true } label: {
@@ -40,7 +40,8 @@ struct PlayView: View {
                 }
                 .frame(maxHeight: .infinity, alignment: .top).padding(.top, 64)
             } else if session.phase == .playing {
-                Color.clear.contentShape(Rectangle()).onTapGesture { menu.toggle() }
+                // A touch after a while without the controller brings the touch controls back, as on Android
+                Color.clear.contentShape(Rectangle()).onTapGesture { if !(touch && pads.touched()) { menu.toggle() } }
             }
 
             overlay
