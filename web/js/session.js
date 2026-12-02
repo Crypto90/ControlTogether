@@ -18,6 +18,14 @@ const ADMISSION_TIMEOUT_MS = 120000;
 const PING_INTERVAL_MS = 500;
 const FAST_PING_INTERVAL_MS = 100;
 const FAST_PINGS = 5;
+/** How often the page tells the host how the picture arrives and plays here (StatsUp). */
+const STATS_INTERVAL_MS = 1000;
+
+/** What a stats report counts from one to the next (Session.report). */
+function newReport() {
+  return { at: 0, bytes: 0, fragments: 0, nacks: 0, frames: 0, timeSum: 0, timeCount: 0, times: [],
+    lastAt: -1, lastCapture: 0, jitterMs: 0, jitterKnown: false };
+}
 /** Which picture this guest wants: sent this often until the host says it has it, then this often. */
 const PICTURE_UP_INTERVAL_MS = 300;
 const PICTURE_UP_REFRESH_MS = 5000;
@@ -145,6 +153,12 @@ export class Session {
     this.timer = 0;
     this.abort = new AbortController();
     this.stats = { packets: 0, bytes: 0, audioFrames: 0, musicFrames: 0 };
+    /**
+     * The report of how the picture arrives and plays here (statsFrame), once a second for the
+     * host's statistics: what arrived since the last one, and what the page tells (setShownStats).
+     */
+    this.report = newReport();
+    this.shownStats = { fps: -1, decodeMs: -1, dropped: -1 };
     this.blobs = new Map(); // what is being fetched: key -> {ref, data, got, asked}
     this.blobsDone = new Map(); // key -> Uint8Array
     this.lastBlobPollMs = 0;
@@ -421,8 +435,68 @@ export class Session {
     if (want === this.want) return;
     const videoOn = (want & P.WANT_VIDEO) && !(this.want & P.WANT_VIDEO);
     this.want = want;
-    if (videoOn) this.assembler.reset();
+    if (videoOn) {
+      this.assembler.reset();
+      this.report = newReport();
+    }
     this.pingNow = true;
+  }
+
+  /**
+   * What only the page knows, for the report to the host: pictures shown a second, a picture's time
+   * in the decoder (ms), pictures that arrived but were not shown. A negative one is not known.
+   */
+  setShownStats(fps, decodeMs, dropped) {
+    this.shownStats = { fps, decodeMs, dropped };
+  }
+
+  /** A whole picture arrived now: its time since the one before, and the jitter (the app's Client::NoteFrameArrived). */
+  noteFrameArrived(frame, now = performance.now()) {
+    const r = this.report;
+    r.frames++;
+    if (r.lastAt >= 0 && now >= r.lastAt) {
+      const gap = now - r.lastAt;
+      r.timeSum += gap;
+      r.timeCount++;
+      if (r.times.length >= P.MAX_REPORT_FRAME_TIMES) r.times.shift();
+      r.times.push(Math.min(255, Math.round(gap * 2)));
+      // RFC 3550's interarrival jitter on the capture times (the host's clock, which wraps)
+      const captured = (frame.captureMs - r.lastCapture) | 0;
+      const d = Math.abs(gap - captured);
+      if (d < 1000) r.jitterMs += (d - r.jitterMs) / 16;
+      r.jitterKnown = true;
+    }
+    r.lastAt = now;
+    r.lastCapture = frame.captureMs >>> 0;
+  }
+
+  /** Once a second while the picture comes: how it arrives and plays here (StatsUp). */
+  sendStats(now) {
+    const r = this.report;
+    const a = this.assembler.stats;
+    if (!r.at) {
+      Object.assign(r, { at: now, bytes: this.stats.bytes, fragments: a.fragments, nacks: a.nackFragments });
+      return;
+    }
+    const elapsed = now - r.at;
+    if (elapsed < STATS_INTERVAL_MS) return;
+    const fragments = a.fragments - r.fragments;
+    const nacks = a.nackFragments - r.nacks;
+    const shown = this.shownStats;
+    this.send(P.statsFrame({
+      fps: (r.frames * 1000) / elapsed,
+      shownFps: shown.fps,
+      kbps: ((this.stats.bytes - r.bytes) * 8) / elapsed,
+      lossPermille: fragments + nacks > 0 ? (nacks * 1000) / (fragments + nacks) : 0,
+      frameTimeMs: r.timeCount ? r.timeSum / r.timeCount : -1,
+      jitterMs: r.jitterKnown ? r.jitterMs : -1,
+      decodeMs: shown.decodeMs,
+      framesLost: a.dropped,
+      framesDropped: shown.dropped,
+      frameTimes: r.times,
+    }));
+    Object.assign(r, { at: now, bytes: this.stats.bytes, fragments: a.fragments, nacks: a.nackFragments,
+      frames: 0, timeSum: 0, timeCount: 0, times: [] });
   }
 
   setController(kind, battery = P.BATTERY_UNKNOWN) {
@@ -713,6 +787,7 @@ export class Session {
             this.assembler.reset();
             break;
           }
+          this.noteFrameArrived(frame);
           if (this.h.onVideoFrame) this.h.onVideoFrame(frame);
         }
         break;
@@ -943,6 +1018,7 @@ export class Session {
       this.pingNow = false;
       this.sendPing();
     }
+    if (this.want & P.WANT_VIDEO) this.sendStats(now);
 
     if (this.inputBurst > 0) {
       if (now - this.lastInputMs >= INPUT_BURST_SPACING_MS) {

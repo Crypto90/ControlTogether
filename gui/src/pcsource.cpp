@@ -847,6 +847,9 @@ QString PcSource::Unsupported()
 
 QString PcSource::Permission()
 {
+	// The test picture captures nothing
+	if(TestSourceWanted())
+		return QString();
 #if defined(__APPLE__) && PSRPT_PC_SCREENCAPTUREKIT
 	return PcMac::Permission();
 #else

@@ -255,6 +255,14 @@ class Client
 		void PassControl(uint8_t slot);
 		/** While it is our turn (TurnPolicy::Turns): end it, the next player's begins. */
 		void EndTurn();
+		/**
+		 * What only the app that shows the picture knows, for the report to the host (StatsUp,
+		 * kAbilityStats): pictures shown a second, a picture's time in the decoder, pictures that
+		 * arrived but were not shown since we joined. A negative one is not known.
+		 */
+		void SetShownStats(double shown_fps, double decode_ms, int64_t frames_dropped);
+		/** The last report sent to the host (for tests and the simulator); false before the first. */
+		bool LastStatsReport(StatsReport &out);
 		ClientStats Stats();
 		BlobRef OwnAvatar() const { return own_avatar; }
 		/** A player's picture, or null if it is not (yet) here. */
@@ -276,6 +284,8 @@ class Client
 		bool Send(PacketType type, const std::vector<uint8_t> &payload);
 		void SendInput(uint64_t now_ms);
 		void SendPing(uint64_t now_ms);
+		/** The report of how the picture arrives and plays here (StatsUp), once a second. */
+		void SendStats(uint64_t now_ms);
 		void SendPicture(uint64_t now_ms);
 		void ResendChats(uint64_t now_ms);
 		void ResendMarks(uint64_t now_ms);
@@ -359,6 +369,29 @@ class Client
 
 		std::mutex stats_mutex;
 		ClientStats stats;
+
+		// The report to the host (StatsUp). What the app tells us: shown fps and decode time in
+		// hundredths, dropped pictures; negative while not known
+		std::atomic<int32_t> shown_fps_x100{-1};
+		std::atomic<int32_t> decode_x100{-1};
+		std::atomic<int64_t> shown_dropped{-1};
+		// Network thread only: the pictures that arrived since the last report, when the last one
+		// did (microseconds) and its capture time (the host's clock), and the jitter so far
+		uint64_t report_ms = 0;
+		uint64_t report_bytes = 0;
+		uint32_t report_frames = 0;
+		uint64_t report_time_sum_us = 0;
+		uint32_t report_time_count = 0;
+		std::vector<uint8_t> report_times;
+		bool have_last_frame = false;
+		uint64_t last_frame_us = 0;
+		uint32_t last_frame_capture_ms = 0;
+		double jitter_ms = 0.0;
+		/** The last report sent, with stats_mutex. */
+		bool have_report = false;
+		StatsReport last_report;
+		/** A whole picture arrived now: what the report says about the pictures. */
+		void NoteFrameArrived(const AssembledFrame &frame, uint64_t now_us);
 
 		std::mutex blob_mutex;
 		BlobStore blobs;

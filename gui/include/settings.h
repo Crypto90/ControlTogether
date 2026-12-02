@@ -655,6 +655,8 @@ class Settings : public QObject
 		{
 			settings.setValue("settings/stream_stats_level", qBound(0, level, 2));
 			settings.setValue("settings/show_stream_stats", level > 0);
+			if(level > 0)
+				settings.setValue("settings/stream_stats_shown_level", qBound(1, level, 2));
 		}
 		/** What the compact line shows (StreamStats::Item bits; StreamStats::kDefaultItems until chosen). */
 		uint32_t GetStreamStatsItems() const      { return settings.value("settings/stream_stats_items", 1u | 4u | 8u | 16u).toUInt() & 0xffu; }
@@ -662,6 +664,21 @@ class Settings : public QObject
 		/** Where they stand on the picture (StreamStats::Corner): top right until chosen. */
 		int GetStreamStatsCorner() const           { return qBound(0, settings.value("settings/stream_stats_corner", 1).toInt(), 3); }
 		void SetStreamStatsCorner(int corner)      { settings.setValue("settings/stream_stats_corner", qBound(0, corner, 3)); }
+		/** While hosting, the statistics show each guest too (from 1.0.1): a line each, or a card each. */
+		bool GetStreamStatsGuests() const          { return settings.value("settings/stream_stats_guests", true).toBool(); }
+		void SetStreamStatsGuests(bool enabled)    { settings.setValue("settings/stream_stats_guests", enabled); }
+		/** What each guest's line shows (StreamStats::GuestItem bits; StreamStats::kDefaultGuestItems until chosen). */
+		uint32_t GetStreamStatsGuestItems() const  { return settings.value("settings/stream_stats_guest_items", 1u | 2u | 8u | 128u).toUInt() & 0x3ffu; }
+		void SetStreamStatsGuestItems(uint32_t items) { settings.setValue("settings/stream_stats_guest_items", items & 0x3ffu); }
+		/**
+		 * The key that shows or hides the statistics (from 1.0.1), as QKeySequence's portable text
+		 * ("Ctrl+Shift+S", Ctrl being ⌘ on a Mac); empty for none.
+		 */
+		QString GetStreamStatsKey() const          { return settings.value("settings/stream_stats_key", QStringLiteral("Ctrl+Shift+S")).toString(); }
+		void SetStreamStatsKey(const QString &key) { settings.setValue("settings/stream_stats_key", key); }
+		/** The level the key brings back (compact or detailed): the last one shown. */
+		int GetStreamStatsShownLevel() const       { return qBound(1, settings.value("settings/stream_stats_shown_level", 1).toInt(), 2); }
+		void SetStreamStatsShownLevel(int level)   { settings.setValue("settings/stream_stats_shown_level", qBound(1, level, 2)); }
 
 		// Asking GitHub at start whether a newer release exists (qmlbackend_update.cpp)
 		bool GetUpdateCheckEnabled() const		{ return settings.value("settings/update_check", true).toBool(); }

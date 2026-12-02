@@ -35,6 +35,8 @@ set(SOURCE_FILES
 	src/gcdecodeprobe.cpp
 	include/streamstats.h
 	src/streamstats.cpp
+	include/globalhotkey.h
+	src/globalhotkey.cpp
 	include/sessionlog.h
 	src/sessionlog.cpp
 	include/settings.h
@@ -468,7 +470,9 @@ if(NOT CHIAKI_ENABLE_FFMPEG_DECODER)
 endif()
 if(APPLE)
 	# Security: the stream key in the keychain (keystore.cpp)
-	target_link_libraries(chiaki "-framework AVFoundation" "-framework IOKit" "-framework Security" "-framework CoreFoundation")
+	# Carbon: the statistics' key while a game on this computer is in front (globalhotkey.cpp)
+	target_link_libraries(chiaki "-framework AVFoundation" "-framework IOKit" "-framework Security" "-framework CoreFoundation"
+		"-framework Carbon")
 elseif(WIN32)
 	# advapi32: the stream key in the Credential Manager (keystore.cpp)
 	target_link_libraries(chiaki advapi32)

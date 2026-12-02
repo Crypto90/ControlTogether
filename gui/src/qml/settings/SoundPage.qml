@@ -298,6 +298,61 @@ C.SettingsPage {
                 }
 
                 C.SettingsRow {
+                    title: qsTr("Key to show or hide them")
+                    subtitle: statsKey.waiting ? (statsKey.hint || qsTr("Press it now. Escape keeps the one you have, Delete leaves none."))
+                              : Chiaki.settings.streamStatsKey
+                                ? qsTr("While playing. Sharing this computer, also with the game in front (Windows and Mac).")
+                                : qsTr("None: the stats button in the stream menu only.")
+                    keywords: qsTr("stats hotkey shortcut key show hide overlay toggle")
+                    textMinimum: 180
+
+                    // Click it, then press the key: Ctrl, Alt or ⌘ with a letter or a digit, or F1 to F12
+                    C.PillButton {
+                        id: statsKey
+                        property bool waiting: false
+                        property string hint: ""
+                        small: true
+                        text: waiting ? qsTr("Press the key…") : (Chiaki.settings.streamStatsKeyText || qsTr("None"))
+                        Accessible.name: qsTr("Key to show or hide the statistics: %1").arg(Chiaki.settings.streamStatsKeyText || qsTr("none"))
+                        Accessible.description: qsTr("Press to choose another key.")
+                        onClicked: {
+                            waiting = !waiting;
+                            hint = "";
+                            if (waiting)
+                                forceActiveFocus();
+                        }
+                        onActiveFocusChanged: if (!activeFocus) waiting = false
+                        Keys.onPressed: (event) => {
+                            if (!waiting) {
+                                C.FocusChain.handle(statsKey, event);
+                                return;
+                            }
+                            event.accepted = true;
+                            if (event.key === Qt.Key_Escape) {
+                                waiting = false;
+                                return;
+                            }
+                            if (event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace) {
+                                Chiaki.settings.streamStatsKey = "";
+                                waiting = false;
+                                return;
+                            }
+                            // A modifier alone: wait for the rest
+                            if (event.key === Qt.Key_Control || event.key === Qt.Key_Shift || event.key === Qt.Key_Alt
+                                    || event.key === Qt.Key_Meta)
+                                return;
+                            const key = Chiaki.settings.statsKeyFor(event.key, event.modifiers);
+                            if (!key) {
+                                hint = qsTr("That one cannot be it: Ctrl, Alt or ⌘ with a letter or a digit, or F1 to F12.");
+                                return;
+                            }
+                            Chiaki.settings.streamStatsKey = key;
+                            waiting = false;
+                        }
+                    }
+                }
+
+                C.SettingsRow {
                     title: qsTr("Where they stand")
                     subtitle: qsTr("The corner of the picture for the line or the card.")
                     keywords: qsTr("stats corner position top bottom left right")
@@ -342,6 +397,66 @@ C.SettingsPage {
                             checked: (Chiaki.settings.streamStatsItems & modelData.bit) !== 0
                             onToggled: Chiaki.settings.streamStatsItems = checked ? (Chiaki.settings.streamStatsItems | modelData.bit)
                                                                                   : (Chiaki.settings.streamStatsItems & ~modelData.bit)
+                        }
+                    }
+                }
+
+                C.SettingsRow {
+                    title: qsTr("Your guests too")
+                    subtitle: qsTr("While you host: a line for each guest, or in Detailed a card with every number and their frame times.")
+                    keywords: qsTr("stats guests friends ping round trip jitter frame time graph relay direct browser host")
+                    textMinimum: 180
+                    sub: true
+                    visible: Chiaki.settings.streamStatsLevel > 0
+                    switchItem: guestsToggle
+
+                    C.Toggle {
+                        id: guestsToggle
+                        Accessible.name: qsTr("Your guests too")
+                        checked: Chiaki.settings.streamStatsGuests
+                        onToggled: Chiaki.settings.streamStatsGuests = checked
+                    }
+                }
+
+                // Each guest's line while hosting (StreamStats::GuestItem bits), after its name
+                C.SettingsRow {
+                    title: qsTr("Each guest's line")
+                    subtitle: qsTr("What it shows after the guest's name. A dot in front says how they do: green, amber or red.")
+                    keywords: qsTr("stats guests line compact")
+                    textMinimum: 180
+                    visible: Chiaki.settings.streamStatsLevel === 1 && Chiaki.settings.streamStatsGuests
+                }
+
+                Repeater {
+                    model: [
+                        { bit: 1, title: qsTr("Route"), text: qsTr("Direct, through the relay, or in a web browser.") },
+                        { bit: 2, title: qsTr("Round trip"), text: qsTr("There and back between you and them.") },
+                        { bit: 4, title: qsTr("Jitter"), text: qsTr("How unevenly the pictures reach them.") },
+                        { bit: 8, title: qsTr("Arriving frame rate"), text: qsTr("Pictures that reach them a second.") },
+                        { bit: 16, title: qsTr("Shown frame rate"), text: qsTr("Pictures their screen shows a second.") },
+                        { bit: 32, title: qsTr("Frame time"), text: qsTr("The time from one picture to the next, and the longest lately.") },
+                        { bit: 64, title: qsTr("Bit rate"), text: qsTr("How much reaches them a second.") },
+                        { bit: 128, title: qsTr("Loss"), text: qsTr("What gets lost on the way to them, before it is repaired.") },
+                        { bit: 256, title: qsTr("Lost and dropped frames"), text: qsTr("Pictures lost on the way, and the ones they dropped.") },
+                        { bit: 512, title: qsTr("Decode time"), text: qsTr("A picture's time in their decoder.") }
+                    ]
+
+                    delegate: C.SettingsRow {
+                        required property var modelData
+                        title: modelData.title
+                        subtitle: modelData.text
+                        keywords: qsTr("stats guests line")
+                        textMinimum: 180
+                        sub: true
+                        visible: Chiaki.settings.streamStatsLevel === 1 && Chiaki.settings.streamStatsGuests
+                        switchItem: guestItemToggle
+
+                        C.Toggle {
+                            id: guestItemToggle
+                            Accessible.name: qsTr("Each guest's line: %1").arg(modelData.title)
+                            checked: (Chiaki.settings.streamStatsGuestItems & modelData.bit) !== 0
+                            onToggled: Chiaki.settings.streamStatsGuestItems = checked ? (Chiaki.settings.streamStatsGuestItems | modelData.bit)
+                                                                                       : (Chiaki.settings.streamStatsGuestItems & ~modelData.bit)
                         }
                     }
                 }

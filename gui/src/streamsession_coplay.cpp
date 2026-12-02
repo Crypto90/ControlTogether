@@ -1418,6 +1418,68 @@ bool StreamSession::IsCoPlayHosting() const
 	return coplay && coplay->host && coplay->hosting;
 }
 
+QList<StreamStats::GuestValues> StreamSession::GetCoPlayGuestStats() const
+{
+	QList<StreamStats::GuestValues> out;
+	if(!IsCoPlayHosting())
+		return out;
+	// A report this old says nothing about now any more (the guest froze, or its way up broke)
+	static constexpr uint64_t kReportStaleMs = 3500;
+	// The longest frame time of about the last two seconds
+	static constexpr size_t kWorstOf = 120;
+	for(const coplay::GuestStatsInfo &g : coplay->host->GuestStats())
+	{
+		StreamStats::GuestValues v;
+		v.slot = g.slot;
+		v.name = QString::fromStdString(g.name);
+		v.route = static_cast<int>(g.route);
+		v.video = g.video;
+		v.reports = g.reports;
+		v.rtt_ms = g.rtt_ms ? static_cast<double>(g.rtt_ms) : -1;
+		v.loss_percent = g.loss_permille != coplay::kStatUnknown16 ? g.loss_permille / 10.0 : -1;
+		v.fell_behind = static_cast<int>(g.fell_behind);
+		const coplay::StatsReport &r = g.report;
+		if(g.have_report && g.report_age_ms < kReportStaleMs)
+		{
+			auto tenths = [](uint16_t x) { return x == coplay::kStatUnknown16 ? -1.0 : x / 10.0; };
+			auto whole = [](uint32_t x) { return x == coplay::kStatUnknown32 ? -1 : static_cast<int>(std::min<uint32_t>(x, INT32_MAX)); };
+			v.arriving_fps = tenths(r.fps_x10);
+			v.shown_fps = tenths(r.shown_fps_x10);
+			v.frame_ms = tenths(r.frame_time_x10);
+			v.jitter_ms = tenths(r.jitter_x10);
+			v.decode_ms = tenths(r.decode_x10);
+			v.mbps = r.kbps == coplay::kStatUnknown32 ? -1 : r.kbps / 1000.0;
+			v.frames_lost = whole(r.frames_lost);
+			v.frames_dropped = whole(r.frames_dropped);
+			v.frame_times_ms.reserve(g.frame_times.size());
+			for(uint8_t t : g.frame_times)
+				v.frame_times_ms.push_back(t * (coplay::kFrameTimeUnitUs / 1000.0f));
+			const size_t from = g.frame_times.size() > kWorstOf ? g.frame_times.size() - kWorstOf : 0;
+			if(from < g.frame_times.size())
+				v.worst_ms = *std::max_element(v.frame_times_ms.begin() + static_cast<std::ptrdiff_t>(from), v.frame_times_ms.end());
+		}
+		else if(g.loss_permille != coplay::kStatUnknown16 && g.have_report)
+		{
+			// The loss came with the stale report: unknown too, unless its Ping says one
+			v.loss_percent = -1;
+		}
+		out.append(v);
+	}
+	return out;
+}
+
+void StreamSession::NoteShownStats(int shown_fps, int dropped_this_second)
+{
+	if(!IsCoPlayGuest())
+		return;
+	std::shared_ptr<coplay::Client> client = CoPlayClient();
+	if(!client)
+		return;
+	if(dropped_this_second > 0)
+		shown_dropped_total += dropped_this_second;
+	client->SetShownStats(shown_fps, GetDecodeMs(), shown_dropped_total);
+}
+
 QString StreamSession::GetCoPlayInvite() const
 {
 	if(!IsCoPlayHosting())

@@ -90,6 +90,8 @@ static void Usage()
 		"                          the host then stops, as a real one would with its console asleep\n"
 		"      --desktop           every guest may control this computer (remote desktop); what they\n"
 		"                          do is printed, nothing is put in\n"
+		"      --guest-stats       prints every two seconds how each guest's picture arrives there\n"
+		"                          (its route, round trip and its report, StatsUp)\n"
 		"      --cam A.jpg,B.jpg   the host has a webcam: these pictures in turn, 8 per second\n"
 		"      --no-streams        the host asks to be left out of the others' live streams\n"
 		"      --talk              no game, as the app's \"Just talk\": no picture, no sound\n"
@@ -202,6 +204,7 @@ struct Options
 	bool chat = false;
 	bool guests_may_sleep = false;
 	bool desktop = false;
+	bool guest_stats = false;
 	bool no_streams = false;
 	bool talk = false;
 	std::string room_title, rooms, lang = "en", game = "Simulator", policy = "open", title_id, cover, preview, face, supporter;
@@ -267,6 +270,7 @@ static bool ParseOptions(int argc, char **argv, Options &o)
 		else if(a == "--chat") o.chat = true;
 		else if(a == "--guests-may-sleep") o.guests_may_sleep = true;
 		else if(a == "--desktop") o.desktop = true;
+		else if(a == "--guest-stats") o.guest_stats = true;
 		else if(a == "--no-streams") o.no_streams = true;
 		else if(a == "--talk") o.talk = true;
 		else if(a == "--public") { if(!value(o.room_title)) return false; }
@@ -1285,6 +1289,41 @@ static int RunHost(const Options &o)
 					host.PushMusic(packet, static_cast<size_t>(len));
 			}
 #endif
+			// --guest-stats: every two seconds, how each guest's picture arrives there
+			if(o.guest_stats && ticks_10ms % 200 == 0)
+			{
+				static const char *const kRoutes[] = { "direct", "relay", "browser", "browser via relay" };
+				auto tenths = [](uint16_t v) {
+					return v == kStatUnknown16 ? std::string("?") : std::to_string(v / 10) + "." + std::to_string(v % 10);
+				};
+				std::lock_guard<std::mutex> lock(print_mutex);
+				for(const GuestStatsInfo &g : host.GuestStats())
+				{
+					std::printf("[host] #%u %s: %s, rtt %u ms, loss %s", g.slot, g.name.c_str(),
+						kRoutes[static_cast<int>(g.route) & 3], g.rtt_ms,
+						g.loss_permille == kStatUnknown16 ? "?" : (tenths(g.loss_permille) + " %").c_str());
+					if(!g.reports)
+						std::printf(", its app sends no report\n");
+					else if(!g.have_report)
+						std::printf(", no report yet\n");
+					else
+					{
+						uint32_t worst = 0;
+						for(uint8_t t : g.frame_times)
+							worst = std::max<uint32_t>(worst, t);
+						const StatsReport &r = g.report;
+						std::printf(", %s fps in, %s shown, frame time %s ms (worst %.1f), jitter %s ms, %.2f Mbit/s, decode %s ms, "
+							"lost %s, dropped %s (report %llu ms old, %zu frame times)\n",
+							tenths(r.fps_x10).c_str(), tenths(r.shown_fps_x10).c_str(), tenths(r.frame_time_x10).c_str(),
+							worst * kFrameTimeUnitUs / 1000.0, tenths(r.jitter_x10).c_str(),
+							r.kbps == kStatUnknown32 ? 0.0 : r.kbps / 1000.0, tenths(r.decode_x10).c_str(),
+							r.frames_lost == kStatUnknown32 ? "?" : std::to_string(r.frames_lost).c_str(),
+							r.frames_dropped == kStatUnknown32 ? "?" : std::to_string(r.frames_dropped).c_str(),
+							static_cast<unsigned long long>(g.report_age_ms), g.frame_times.size());
+					}
+				}
+				std::fflush(stdout);
+			}
 			// Once per second: what arrived from the guests' microphones and webcams
 			if(ticks_10ms % 100 == 0)
 			{

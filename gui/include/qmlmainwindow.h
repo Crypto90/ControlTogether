@@ -3,6 +3,7 @@
 #include "streamsession.h"
 #include "settings.h"
 
+#include <QElapsedTimer>
 #include <QMutex>
 #include <QRectF>
 #include <QAtomicInteger>
@@ -306,6 +307,14 @@ private:
     void refreshPendingFrameAge();
     void snapshotPendingFrame();
     bool handleShortcut(QKeyEvent *event);
+    /** The key that shows or hides the statistics (Settings: streamStatsKey) was pressed. */
+    bool isStatsKey(const QKeyEvent *event) const;
+    /** Shows the statistics at their last level, or hides them: the key, in the window or from the system. */
+    void toggleStreamStats();
+    /** Takes the statistics' key from the system while sharing this computer, lets go of it otherwise. */
+    void updateStatsHotkey();
+    QElapsedTimer stats_toggled;
+    class GlobalHotkey *stats_hotkey = nullptr;
     bool event(QEvent *event) override;
     QObject *focusObject() const override;
     void updateQueueDepthAverage(int depth);

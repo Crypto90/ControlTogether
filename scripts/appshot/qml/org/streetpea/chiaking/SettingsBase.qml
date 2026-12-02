@@ -27,6 +27,10 @@ QtObject {
     property int streamStatsLevel: 0
     property int streamStatsItems: 0
     property int streamStatsCorner: 0
+    property bool streamStatsGuests: false
+    property int streamStatsGuestItems: 0
+    property string streamStatsKey: ""
+    property string streamStatsKeyText: ""
     property bool streamerMode: false
     property string introState: ""
     property bool introSound: false
@@ -293,6 +297,8 @@ QtObject {
     property int placeboToneMappingToneLutSize: 0
     property real placeboToneMappingContrastRecovery: 0
     property real placeboToneMappingContrastSmoothness: 0
+    function toggleStreamStats() { return undefined; }
+    function statsKeyFor() { return ""; }
     function refreshStartWithComputer() { return undefined; }
     function restartApplication() { return false; }
     function newAutomationToken() { return undefined; }

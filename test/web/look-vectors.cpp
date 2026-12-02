@@ -69,7 +69,8 @@ int main()
 	colour.name = "Ann";
 	colour.battery = kBatteryUnknown;
 	colour.player_id = 0x0102030405060708ull;
-	colour.abilities = kAbilitiesOfThisVersion;
+	// What the page says it can: the app's abilities but parity (kAbilitiesOfThisVersion has that too)
+	colour.abilities = kAbilityBigRooms | kAbilityStats;
 	colour.look.kind = LookKind::Colour;
 	colour.look.colour = "PS5 (black)";
 	HelloPayload skin = colour;
