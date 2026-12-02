@@ -375,6 +375,22 @@ static void RoomExtras()
 	CHECK(WaitFor([&] { return ava.Has("chat", "\"Another\"") && ava.Has("chat", "\"site\":\"example.com\"") && !ava.Blob(2300).empty(); }, 5000));
 	CHECK(ava.Blob(2300) == hseen.Blob(2300));
 
+	// A friend who comes later, while nothing of a friend's plays, still hears that friends may play theirs
+	ct_music_stop(hm);
+	ct_music_set_guests(hm, 0, 1);
+	std::this_thread::sleep_for(std::chrono::milliseconds(7000));
+	RoomSeen cleo;
+	ct_callbacks ccb = RoomCallbacks(cleo);
+	ct_session *c = ct_session_new(inv, "Cleo", 93, CT_CONTROLLER_XBOX, &ccb, why, sizeof(why));
+	CHECK(c != nullptr);
+	if(c)
+	{
+		CHECK(ct_session_connect(c, why, sizeof(why)) == 1);
+		ct_session_start(c);
+		CHECK(WaitFor([&] { return cleo.Has("music", "\"guestsPlay\":true"); }, 4000));
+		ct_session_free(c);
+	}
+
 	ct_music_free(am);
 	ct_music_free(hm);
 	hfeed.Stop();
