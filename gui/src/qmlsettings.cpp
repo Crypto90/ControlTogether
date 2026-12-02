@@ -150,6 +150,75 @@ void QmlSettings::setStreamStatsItems(int items)
     emit streamStatsItemsChanged();
 }
 
+bool QmlSettings::streamStatsGuests() const
+{
+    return settings->GetStreamStatsGuests();
+}
+
+void QmlSettings::setStreamStatsGuests(bool enabled)
+{
+    if (enabled == settings->GetStreamStatsGuests())
+        return;
+    settings->SetStreamStatsGuests(enabled);
+    emit streamStatsGuestsChanged();
+}
+
+int QmlSettings::streamStatsGuestItems() const
+{
+    return static_cast<int>(settings->GetStreamStatsGuestItems());
+}
+
+void QmlSettings::setStreamStatsGuestItems(int items)
+{
+    if (static_cast<uint32_t>(items) == settings->GetStreamStatsGuestItems())
+        return;
+    settings->SetStreamStatsGuestItems(static_cast<uint32_t>(items));
+    emit streamStatsGuestsChanged();
+}
+
+QString QmlSettings::streamStatsKey() const
+{
+    return settings->GetStreamStatsKey();
+}
+
+void QmlSettings::setStreamStatsKey(const QString &key)
+{
+    // Only what statsKeyFor() makes of a key, or none
+    const QString clean = key.isEmpty() ? QString() : QKeySequence::fromString(key, QKeySequence::PortableText).toString(QKeySequence::PortableText);
+    if (clean == settings->GetStreamStatsKey())
+        return;
+    settings->SetStreamStatsKey(clean);
+    emit streamStatsKeyChanged();
+}
+
+QString QmlSettings::streamStatsKeyText() const
+{
+    const QString key = settings->GetStreamStatsKey();
+    return key.isEmpty() ? QString() : QKeySequence::fromString(key, QKeySequence::PortableText).toString(QKeySequence::NativeText);
+}
+
+void QmlSettings::toggleStreamStats()
+{
+    const int level = settings->GetStreamStatsLevel();
+    setStreamStatsLevel(level > 0 ? 0 : settings->GetStreamStatsShownLevel());
+}
+
+QString QmlSettings::statsKeyFor(int key, int modifiers) const
+{
+    const bool letter = key >= Qt::Key_A && key <= Qt::Key_Z;
+    const bool digit = key >= Qt::Key_0 && key <= Qt::Key_9;
+    const bool function = key >= Qt::Key_F1 && key <= Qt::Key_F12;
+    // F11 is full screen already
+    if ((!letter && !digit && !function) || key == Qt::Key_F11)
+        return QString();
+    const Qt::KeyboardModifiers mods = Qt::KeyboardModifiers(modifiers)
+        & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
+    // A letter or a digit alone, or with Shift alone, is what one types: it needs Ctrl, Alt or ⌘
+    if (!function && !(mods & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)))
+        return QString();
+    return QKeySequence(QKeyCombination(mods, Qt::Key(key))).toString(QKeySequence::PortableText);
+}
+
 int QmlSettings::streamStatsCorner() const
 {
     return settings->GetStreamStatsCorner();
@@ -2080,6 +2149,8 @@ void QmlSettings::refreshAllKeys()
     emit showStreamStatsChanged();
     emit streamStatsItemsChanged();
     emit streamStatsCornerChanged();
+    emit streamStatsGuestsChanged();
+    emit streamStatsKeyChanged();
     emit streamerModeChanged();
 #ifdef CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
     emit verticalDeckChanged();

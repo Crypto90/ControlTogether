@@ -23,6 +23,13 @@
 #include <thread>
 #include <vector>
 
+#if defined(_WIN32) && PSRPT_PC_CAPTURE_FILTERS
+// Desktop Duplication (a whole screen without Windows' yellow border): before FFmpeg's D3D11
+// header, outside extern "C"
+#include <d3d11.h>
+#include <dxgi1_5.h>
+#endif
+
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavutil/hwcontext.h>
@@ -31,6 +38,9 @@ extern "C" {
 #if PSRPT_PC_CAPTURE_FILTERS
 #include <libavfilter/avfilter.h>
 #include <libavfilter/buffersink.h>
+#if defined(_WIN32)
+#include <libavutil/hwcontext_d3d11va.h>
+#endif
 #endif
 }
 
@@ -444,14 +454,22 @@ static BOOL CALLBACK CollectScreen(HMONITOR monitor, HDC, LPRECT, LPARAM user)
 	return TRUE;
 }
 
-static bool ProcessLoopbackSupported()
+/** Windows' build number (19045: Windows 10 22H2; from 22000 on: Windows 11), 0 if unknown. */
+static DWORD WindowsBuild()
 {
-	// Windows 10 2004 (build 19041) captures a single program's sound
 	using RtlGetVersionFn = LONG (WINAPI *)(PRTL_OSVERSIONINFOW);
 	auto get = reinterpret_cast<RtlGetVersionFn>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion"));
 	RTL_OSVERSIONINFOW v = {};
 	v.dwOSVersionInfoSize = sizeof(v);
-	return get && get(&v) == 0 && (v.dwMajorVersion > 10 || (v.dwMajorVersion == 10 && v.dwBuildNumber >= 19041));
+	if(!get || get(&v) != 0 || v.dwMajorVersion < 10)
+		return 0;
+	return v.dwMajorVersion > 10 ? 0xffffffffu : v.dwBuildNumber;
+}
+
+static bool ProcessLoopbackSupported()
+{
+	// Windows 10 2004 (build 19041) captures a single program's sound
+	return WindowsBuild() >= 19041;
 }
 #endif
 
@@ -459,8 +477,12 @@ static bool ProcessLoopbackSupported()
 // Windows draws a yellow border around what an app captures. FFmpeg's capture asks for none
 // (gfxcapture's display_border=0, IsBorderRequired), but Windows heeds that only from an app that
 // asked for border-free capture first: GraphicsCaptureAccess.RequestAccessAsync(Borderless), as
-// OBS does (issue #3). An app without a package gets it without a question, on Windows 10 21H1
-// (UniversalApiContract 12) and later. mingw-w64 does not know the interface yet: it is declared
+// OBS does (issue #3). An app without a package gets it without a question, from build 20348 on
+// (UniversalApiContract 12: Windows 11, Windows Server 2022). Windows 10 never got it (its last
+// version, 22H2, is build 19045): there the class is missing and Windows keeps its border, as a
+// Windows 10 22H2 log showed (0x80040154). There a whole screen goes through Desktop Duplication
+// instead, which draws no border (FilterSource); a single window can only be had through Windows
+// Graphics Capture, and keeps it. mingw-w64 does not know the interface yet: it is declared
 // here as Windows' metadata has it (Windows.Graphics.Capture.IGraphicsCaptureAccessStatics), and
 // Windows' runtime functions are looked up by name, as FFmpeg's capture does.
 namespace {
@@ -494,6 +516,8 @@ struct AccessOperation : IInspectable
 static std::mutex borderless_mutex;
 static std::string borderless_said;
 static std::atomic<bool> borderless_asked{false};
+/** Whether Windows Graphics Capture goes without the border: 1 yes, 0 no, -1 not known yet. */
+static std::atomic<int> borderless_allowed{-1};
 
 /**
  * Asks Windows once, in the background, for capture without its border. Never waits: Windows
@@ -534,10 +558,13 @@ static void AskForBorderlessCapture()
 				free_string(name);
 			if(FAILED(hr) || !access)
 			{
-				// Windows before 10 21H1: it keeps its border
-				char text[96];
-				snprintf(text, sizeof(text), "border-free capture: not on this Windows (0x%08lx)", static_cast<unsigned long>(hr));
+				// Windows before build 20348 (all of Windows 10): it keeps its border
+				char text[240];
+				snprintf(text, sizeof(text), "border-free capture: not on this Windows (Windows 11 has it): a shared window keeps "
+					"Windows' yellow border, a whole screen goes without it through Desktop Duplication (0x%08lx)",
+					static_cast<unsigned long>(hr));
 				said = text;
+				borderless_allowed = 0;
 			}
 			else
 			{
@@ -556,6 +583,8 @@ static void AskForBorderlessCapture()
 				said = result == 4 ? "border-free capture: allowed"
 					: "border-free capture: " + std::string(status == 0 ? "no answer" : "not allowed")
 						+ " (status " + std::to_string(status) + ", result " + std::to_string(result) + ")";
+				if(status != 0)
+					borderless_allowed = result == 4 ? 1 : 0;
 				if(info)
 					info->Release();
 				if(operation)
@@ -592,6 +621,210 @@ static std::string BorderlessCaptureAnswer()
 	}
 	return "border-free capture: no answer yet (the border may show this time)";
 }
+
+/**
+ * Whether a whole screen goes through Desktop Duplication (FFmpeg's ddagrab) instead of Windows
+ * Graphics Capture: where Windows would draw its yellow border around the capture, which
+ * Desktop Duplication never does (Windows 10, issue #3). A single window can only be had through
+ * Windows Graphics Capture. PSRPT_PC_CAPTURE=ddagrab or gfxcapture decides instead, for tests.
+ */
+static bool DuplicationForScreens()
+{
+	const QByteArray forced = qgetenv("PSRPT_PC_CAPTURE");
+	if(forced == "ddagrab")
+		return true;
+	if(forced == "gfxcapture")
+		return false;
+	const int allowed = borderless_allowed.load();
+	if(allowed >= 0)
+		return allowed == 0;
+	// Not answered yet: border-free capture came with build 20348 (Windows 11)
+	return WindowsBuild() < 20348;
+}
+
+/** Where Desktop Duplication finds a screen: the graphics card that shows it, and the screen's size there. */
+struct DuplicationOutput
+{
+	int adapter = -1;
+	LUID luid = {};
+	int width = 0;
+	int height = 0;
+	DXGI_MODE_ROTATION rotation = DXGI_MODE_ROTATION_UNSPECIFIED;
+};
+
+static bool FindDuplicationOutput(HMONITOR monitor, DuplicationOutput *found)
+{
+	using CreateFactoryFn = HRESULT (WINAPI *)(REFIID, void **);
+	static const HMODULE dxgi = LoadLibraryW(L"dxgi.dll");
+	static const auto create_factory = dxgi ? reinterpret_cast<CreateFactoryFn>(GetProcAddress(dxgi, "CreateDXGIFactory1")) : nullptr;
+	IDXGIFactory1 *factory = nullptr;
+	if(!create_factory || FAILED(create_factory(__uuidof(IDXGIFactory1), reinterpret_cast<void **>(&factory))))
+		return false;
+	bool ok = false;
+	IDXGIAdapter1 *adapter = nullptr;
+	// In the order FFmpeg's D3D11 device counts them (its adapter number)
+	for(UINT a = 0; !ok && SUCCEEDED(factory->EnumAdapters1(a, &adapter)); a++)
+	{
+		DXGI_ADAPTER_DESC1 adapter_desc = {};
+		adapter->GetDesc1(&adapter_desc);
+		IDXGIOutput *output = nullptr;
+		for(UINT o = 0; !ok && SUCCEEDED(adapter->EnumOutputs(o, &output)); o++)
+		{
+			DXGI_OUTPUT_DESC desc = {};
+			if(SUCCEEDED(output->GetDesc(&desc)) && desc.Monitor == monitor)
+			{
+				found->adapter = static_cast<int>(a);
+				found->luid = adapter_desc.AdapterLuid;
+				found->width = desc.DesktopCoordinates.right - desc.DesktopCoordinates.left;
+				found->height = desc.DesktopCoordinates.bottom - desc.DesktopCoordinates.top;
+				found->rotation = desc.Rotation;
+				ok = true;
+			}
+			output->Release();
+		}
+		adapter->Release();
+	}
+	factory->Release();
+	return ok;
+}
+
+/** The graphics card a D3D11 device is on. */
+static bool DeviceLuid(ID3D11Device *device, LUID *luid)
+{
+	IDXGIDevice *dxgi_device = nullptr;
+	IDXGIAdapter *adapter = nullptr;
+	DXGI_ADAPTER_DESC desc = {};
+	bool ok = SUCCEEDED(device->QueryInterface(__uuidof(IDXGIDevice), reinterpret_cast<void **>(&dxgi_device)))
+		&& SUCCEEDED(dxgi_device->GetAdapter(&adapter)) && SUCCEEDED(adapter->GetDesc(&desc));
+	if(ok)
+		*luid = desc.AdapterLuid;
+	if(adapter)
+		adapter->Release();
+	if(dxgi_device)
+		dxgi_device->Release();
+	return ok;
+}
+
+static bool SameLuid(const LUID &a, const LUID &b)
+{
+	return a.LowPart == b.LowPart && a.HighPart == b.HighPart;
+}
+
+/** A screen's output on a D3D11 device's graphics card, as ddagrab counts them (output_idx); -1 if none. */
+static int OutputOnDevice(ID3D11Device *device, HMONITOR monitor)
+{
+	IDXGIDevice *dxgi_device = nullptr;
+	IDXGIAdapter *adapter = nullptr;
+	int found = -1;
+	if(SUCCEEDED(device->QueryInterface(__uuidof(IDXGIDevice), reinterpret_cast<void **>(&dxgi_device)))
+		&& SUCCEEDED(dxgi_device->GetAdapter(&adapter)))
+	{
+		IDXGIOutput *output = nullptr;
+		for(UINT o = 0; found < 0 && SUCCEEDED(adapter->EnumOutputs(o, &output)); o++)
+		{
+			DXGI_OUTPUT_DESC desc = {};
+			if(SUCCEEDED(output->GetDesc(&desc)) && desc.Monitor == monitor)
+				found = static_cast<int>(o);
+			output->Release();
+		}
+	}
+	if(adapter)
+		adapter->Release();
+	if(dxgi_device)
+		dxgi_device->Release();
+	return found;
+}
+
+/**
+ * Whether Desktop Duplication gives this output's picture now, through this device: a first
+ * picture within wait_ms. FFmpeg's ddagrab waits for its first one without end, in a busy loop,
+ * which would hold the share's thread (and the app, when sharing stops) for as long as Windows
+ * gives none. Duplicates as ddagrab does, and lets go again before ddagrab does.
+ */
+static HRESULT DuplicationGivesPicture(ID3D11Device *device, int output_index, int wait_ms)
+{
+	IDXGIDevice *dxgi_device = nullptr;
+	IDXGIAdapter *adapter = nullptr;
+	IDXGIOutput *output = nullptr;
+	IDXGIOutputDuplication *duplication = nullptr;
+	HRESULT hr = device->QueryInterface(__uuidof(IDXGIDevice), reinterpret_cast<void **>(&dxgi_device));
+	if(SUCCEEDED(hr))
+		hr = dxgi_device->GetAdapter(&adapter);
+	if(SUCCEEDED(hr))
+		hr = adapter->EnumOutputs(static_cast<UINT>(output_index), &output);
+	if(SUCCEEDED(hr))
+	{
+		// A per-monitor DPI aware thread duplicates through IDXGIOutput5, in 8-bit BGRA (as ddagrab)
+		using SetDpiFn = void *(WINAPI *)(void *);
+		const auto set_dpi = reinterpret_cast<SetDpiFn>(GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetThreadDpiAwarenessContext"));
+		IDXGIOutput5 *output5 = nullptr;
+		if(set_dpi && SUCCEEDED(output->QueryInterface(__uuidof(IDXGIOutput5), reinterpret_cast<void **>(&output5))))
+		{
+			const DXGI_FORMAT format = DXGI_FORMAT_B8G8R8A8_UNORM;
+			// DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
+			void *before = set_dpi(reinterpret_cast<void *>(static_cast<intptr_t>(-4)));
+			hr = output5->DuplicateOutput1(device, 0, 1, &format, &duplication);
+			if(before)
+				set_dpi(before);
+			output5->Release();
+		}
+		else
+		{
+			IDXGIOutput1 *output1 = nullptr;
+			hr = output->QueryInterface(__uuidof(IDXGIOutput1), reinterpret_cast<void **>(&output1));
+			if(SUCCEEDED(hr))
+			{
+				hr = output1->DuplicateOutput(device, &duplication);
+				output1->Release();
+			}
+		}
+	}
+	const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(wait_ms);
+	bool pictured = false;
+	while(SUCCEEDED(hr) && !pictured)
+	{
+		DXGI_OUTDUPL_FRAME_INFO info = {};
+		IDXGIResource *resource = nullptr;
+		hr = duplication->AcquireNextFrame(50, &info, &resource);
+		if(hr == DXGI_ERROR_WAIT_TIMEOUT)
+			hr = S_OK;
+		else if(SUCCEEDED(hr))
+		{
+			if(resource)
+				resource->Release();
+			duplication->ReleaseFrame();
+			// What ddagrab waits for: a picture, not only the pointer
+			pictured = info.LastPresentTime.QuadPart != 0 && info.AccumulatedFrames != 0;
+		}
+		if(SUCCEEDED(hr) && !pictured && std::chrono::steady_clock::now() >= until)
+			hr = DXGI_ERROR_WAIT_TIMEOUT;
+	}
+	if(duplication)
+		duplication->Release();
+	if(output)
+		output->Release();
+	if(adapter)
+		adapter->Release();
+	if(dxgi_device)
+		dxgi_device->Release();
+	return hr;
+}
+
+/** Why Desktop Duplication cannot take a screen, for the log. */
+static std::string DuplicationError(HRESULT hr)
+{
+	const char *what = hr == E_ACCESSDENIED ? "Windows lets no program see the screen now, as with a UAC prompt or the lock screen"
+		: hr == DXGI_ERROR_ACCESS_LOST ? "Windows changes the screen's mode"
+		: hr == DXGI_ERROR_NOT_CURRENTLY_AVAILABLE ? "too many programs duplicate it already"
+		: hr == DXGI_ERROR_UNSUPPORTED ? "not on this graphics card"
+		: hr == DXGI_ERROR_SESSION_DISCONNECTED ? "the Windows session is not on this screen"
+		: hr == DXGI_ERROR_WAIT_TIMEOUT ? "no picture came, as with a screen asleep"
+		: hr == E_INVALIDARG ? "this app duplicates it already"
+		: "";
+	char code[16];
+	snprintf(code, sizeof(code), "0x%08lx", static_cast<unsigned long>(hr));
+	return *what ? std::string(what) + " (" + code + ")" : std::string(code);
+}
 #endif
 
 QString PcSource::Unsupported()
@@ -614,6 +847,9 @@ QString PcSource::Unsupported()
 
 QString PcSource::Permission()
 {
+	// The test picture captures nothing
+	if(TestSourceWanted())
+		return QString();
 #if defined(__APPLE__) && PSRPT_PC_SCREENCAPTUREKIT
 	return PcMac::Permission();
 #else
@@ -637,6 +873,17 @@ QString PcSource::Note()
 #else
 	return QCoreApplication::translate("PcSource", "Friends get the picture and only the game's sound, never your voice chat. You play on your own controller; theirs become controllers on this computer. A game in exclusive fullscreen, or protected video, can stay black: use borderless or windowed.");
 #endif
+}
+
+QString PcSource::WindowNote()
+{
+#if defined(_WIN32) && PSRPT_PC_CAPTURE_FILTERS
+	// Windows 10 draws its border around a window it captures, and no app can leave it out; a whole
+	// screen goes without it, through Desktop Duplication (issue #3). PSRPT_PC_CAPTURE=ddagrab: as there.
+	if(WindowsBuild() < 20348 || qgetenv("PSRPT_PC_CAPTURE") == "ddagrab")
+		return QCoreApplication::translate("PcSource", "Windows 10 draws its own yellow border around a shared window; only Windows 11 lets apps leave it out. Share the whole screen to play without it.");
+#endif
+	return QString();
 }
 
 QList<PcSource::Target> PcSource::Targets()
@@ -1030,21 +1277,52 @@ class TestSource : public FrameSource
 
 #if PSRPT_PC_CAPTURE_FILTERS
 /**
- * A window or a screen through FFmpeg's capture filters: Windows Graphics Capture
- * (gfxcapture), scaled into the picture size keeping its shape and made NV12 on the
- * graphics card (scale_d3d11), and taken into memory (hwdownload) for an encoder that
- * cannot read the card's frames.
+ * A window or a screen through FFmpeg's capture filters, scaled into the picture size and made
+ * NV12 on the graphics card (scale_d3d11), and taken into memory (hwdownload) for an encoder that
+ * cannot read the card's frames. A window through Windows Graphics Capture (gfxcapture, which
+ * keeps its shape); a whole screen through it too, or where Windows would draw its yellow border
+ * around that (Windows 10: DuplicationForScreens()), through Desktop Duplication (ddagrab).
  */
 class FilterSource : public FrameSource
 {
 	public:
+		explicit FilterSource(std::function<void(const std::string &)> note) : note(std::move(note)) {}
+
 		~FilterSource() override
 		{
 			avfilter_graph_free(&graph);
+#if defined(_WIN32)
+			av_buffer_unref(&frames);
+			av_buffer_unref(&device);
+#endif
 		}
 
 		bool Open(const PcSource::Target &target, int width, int height, int fps, bool on_card, std::string *error)
 		{
+			this->width = width;
+			this->height = height;
+			this->fps = fps;
+			this->on_card = on_card;
+			const std::string name = "\"" + target.title.toStdString() + "\"";
+#if defined(_WIN32)
+			if(target.kind == QLatin1String("screen") && DuplicationForScreens())
+			{
+				std::string why;
+				if(OpenDuplication(target.handle, &why))
+				{
+					note("capturing " + name + " with Desktop Duplication, " + std::to_string(fps)
+						+ " pictures a second (Windows draws no yellow border around it)");
+					return true;
+				}
+				avfilter_graph_free(&graph);
+				sink = nullptr;
+				av_buffer_unref(&frames);
+				av_buffer_unref(&device);
+				duplication = false;
+				note("Desktop Duplication cannot capture " + name + " (" + why
+					+ "): Windows Graphics Capture instead, with Windows' yellow border around it");
+			}
+#endif
 			char desc[512];
 			const char *what = target.kind == QLatin1String("screen") ? "hmonitor" : "hwnd";
 			snprintf(desc, sizeof(desc),
@@ -1052,53 +1330,42 @@ class FilterSource : public FrameSource
 				"scale_d3d11=format=nv12%s",
 				what, static_cast<unsigned long long>(target.handle), width, height, fps,
 				on_card ? "" : ",hwdownload,format=nv12");
-			graph = avfilter_graph_alloc();
-			if(!graph)
-			{
-				*error = "out of memory";
+			if(!Build(desc, error))
 				return false;
-			}
-			int err = avfilter_graph_create_filter(&sink, avfilter_get_by_name("buffersink"), "out", nullptr, nullptr, graph);
-			if(err < 0)
-			{
-				*error = "buffersink: " + AvError(err);
-				return false;
-			}
-			AVFilterInOut *inputs = avfilter_inout_alloc();
-			inputs->name = av_strdup("out");
-			inputs->filter_ctx = sink;
-			inputs->pad_idx = 0;
-			inputs->next = nullptr;
-			err = avfilter_graph_parse_ptr(graph, desc, &inputs, nullptr, nullptr);
-			avfilter_inout_free(&inputs);
-			if(err >= 0)
-				err = avfilter_graph_config(graph, nullptr);
-			if(err < 0)
-			{
-				*error = std::string("capture (") + desc + "): " + AvError(err);
-				return false;
-			}
+#if defined(_WIN32)
+			note("capturing " + name + " with Windows Graphics Capture"
+				+ (borderless_allowed.load() == 0 ? " (Windows draws its yellow border around it)" : ""));
+#endif
 			return true;
 		}
 
 		AVFrame *Next(bool *ended, std::string *error) override
 		{
+#if defined(_WIN32)
+			// The screen lost (a UAC prompt, the lock screen, another mode): taken again first
+			if(duplication && !graph && !Regain(ended, error))
+				return nullptr;
+#endif
 			AVFrame *f = av_frame_alloc();
 			for(int round = 0; round < 2; round++)
 			{
 				int err = av_buffersink_get_frame_flags(sink, f, AV_BUFFERSINK_FLAG_NO_REQUEST);
 				if(err >= 0)
-					return f;
+					return Stable(f);
 				if(err != AVERROR(EAGAIN))
 				{
+					if(Lost(err))
+						break;
 					*ended = true;
 					*error = err == AVERROR_EOF ? "the window was closed" : "capture: " + AvError(err);
 					break;
 				}
 				if(round == 1)
 					break;
-				// Waits up to a second for the window to change
+				// Waits up to a second for the window to change (Desktop Duplication: for its next picture)
 				err = avfilter_graph_request_oldest(graph);
+				if(err < 0 && err != AVERROR(EAGAIN) && Lost(err))
+					break;
 				if(err == AVERROR_EOF)
 				{
 					*ended = true;
@@ -1118,12 +1385,266 @@ class FilterSource : public FrameSource
 
 		AVBufferRef *HwFrames() const override
 		{
+#if defined(_WIN32)
+			// The first graph's frames, also while the screen is taken again (on the capture's thread)
+			if(duplication)
+				return frames;
+#endif
 			return av_buffersink_get_hw_frames_ctx(sink);
 		}
 
 	private:
+		/** A graph of the filters in desc, into the sink "out"; Desktop Duplication on our device. */
+		bool Build(const char *desc, std::string *error)
+		{
+			avfilter_graph_free(&graph);
+			sink = nullptr;
+			graph = avfilter_graph_alloc();
+			if(!graph)
+			{
+				*error = "out of memory";
+				return false;
+			}
+			int err = avfilter_graph_create_filter(&sink, avfilter_get_by_name("buffersink"), "out", nullptr, nullptr, graph);
+			if(err < 0)
+			{
+				*error = "buffersink: " + AvError(err);
+				avfilter_graph_free(&graph);
+				sink = nullptr;
+				return false;
+			}
+			AVFilterInOut *inputs = avfilter_inout_alloc();
+			inputs->name = av_strdup("out");
+			inputs->filter_ctx = sink;
+			inputs->pad_idx = 0;
+			inputs->next = nullptr;
+			err = avfilter_graph_parse_ptr(graph, desc, &inputs, nullptr, nullptr);
+			avfilter_inout_free(&inputs);
+#if defined(_WIN32)
+			// ddagrab takes the device when its output is configured: the graphics card that shows
+			// the screen, and the same one each time the screen is taken again
+			for(unsigned i = 0; err >= 0 && device && i < graph->nb_filters; i++)
+			{
+				AVFilterContext *filter = graph->filters[i];
+				if(strcmp(filter->filter->name, "ddagrab") == 0 && !filter->hw_device_ctx)
+					filter->hw_device_ctx = av_buffer_ref(device);
+			}
+#endif
+			if(err >= 0)
+				err = avfilter_graph_config(graph, nullptr);
+			if(err < 0)
+			{
+				*error = std::string("capture (") + desc + "): " + AvError(err);
+				avfilter_graph_free(&graph);
+				sink = nullptr;
+				return false;
+			}
+			return true;
+		}
+
+#if defined(_WIN32)
+		/** Desktop Duplication of a screen, on the graphics card that shows it. */
+		bool OpenDuplication(quint64 handle, std::string *why)
+		{
+			monitor = reinterpret_cast<HMONITOR>(static_cast<uintptr_t>(handle));
+			DuplicationOutput where;
+			if(!FindDuplicationOutput(monitor, &where))
+			{
+				*why = "no graphics card lists this screen";
+				return false;
+			}
+			// It gives a turned screen as the screen has it, lying on its side
+			if(where.rotation != DXGI_MODE_ROTATION_IDENTITY && where.rotation != DXGI_MODE_ROTATION_UNSPECIFIED)
+			{
+				*why = "the screen is turned";
+				return false;
+			}
+			// Its picture is stretched to the picture's size, which has the screen's shape between 4:3
+			// and 32:9 (PictureSize()): not a 5:4 screen, which Windows Graphics Capture puts in with a bar
+			if(where.width <= 0 || where.height <= 0
+				|| std::abs(static_cast<double>(where.width) * height / (static_cast<double>(where.height) * width) - 1.0) > 0.02)
+			{
+				*why = "the screen's shape is not the picture's";
+				return false;
+			}
+			const std::string adapter = std::to_string(where.adapter);
+			const int err = av_hwdevice_ctx_create(&device, AV_HWDEVICE_TYPE_D3D11VA, adapter.c_str(), nullptr, 0);
+			if(err < 0)
+			{
+				*why = "no Direct3D 11 device on its graphics card (" + AvError(err) + ")";
+				return false;
+			}
+			if(!DeviceLuid(Device(), &luid) || !SameLuid(luid, where.luid))
+			{
+				*why = "the Direct3D 11 device is on another graphics card";
+				return false;
+			}
+			duplication = true;
+			bool for_good = false;
+			return Duplicate(why, &for_good);
+		}
+
+		ID3D11Device *Device() const
+		{
+			auto ctx = reinterpret_cast<AVHWDeviceContext *>(device->data);
+			return static_cast<AVD3D11VADeviceContext *>(ctx->hwctx)->device;
+		}
+
+		/**
+		 * The graph with ddagrab, on the device of before: a picture of the newest screen at the
+		 * frame rate (at most that, issue #4), the pointer drawn in. While the screen stays still it
+		 * gives the same picture again. for_good: it will not come back.
+		 */
+		bool Duplicate(std::string *why, bool *for_good)
+		{
+			const int output = OutputOnDevice(Device(), monitor);
+			if(output < 0)
+			{
+				DuplicationOutput where;
+				if(FindDuplicationOutput(monitor, &where) && !SameLuid(where.luid, luid))
+				{
+					*for_good = true;
+					*why = "the screen is now on another graphics card";
+				}
+				else
+					*why = "no graphics card lists this screen";
+				return false;
+			}
+			const HRESULT hr = DuplicationGivesPicture(Device(), output, 500);
+			if(FAILED(hr))
+			{
+				*why = DuplicationError(hr);
+				return false;
+			}
+			char desc[512];
+			snprintf(desc, sizeof(desc),
+				"ddagrab=output_idx=%d:framerate=%d:draw_mouse=1,"
+				"scale_d3d11=width=%d:height=%d:format=nv12%s",
+				output, fps, width, height, on_card ? "" : ",hwdownload,format=nv12");
+			if(!Build(desc, why))
+				return false;
+			// The frames the encoder is opened with: these first ones, whatever comes later
+			if(on_card && !frames)
+			{
+				AVBufferRef *first = av_buffersink_get_hw_frames_ctx(sink);
+				frames = first ? av_buffer_ref(first) : nullptr;
+			}
+			return true;
+		}
+
+		/**
+		 * Desktop Duplication lost the screen: Windows changed its mode (a game in exclusive
+		 * fullscreen, another resolution), or shows a UAC prompt or the lock screen, which no
+		 * program sees. It is taken again in Next(); meanwhile the encoder shows the last picture.
+		 */
+		bool Lost(int err)
+		{
+			if(!duplication)
+				return false;
+			avfilter_graph_free(&graph);
+			sink = nullptr;
+			lost_at = std::chrono::steady_clock::now();
+			next_try = lost_at;
+			last_why.clear();
+			note("Desktop Duplication lost the screen (" + AvError(err) + "), as when Windows changes its mode or "
+				"shows a UAC prompt or the lock screen: taking it again");
+			return true;
+		}
+
+		/** Takes the screen again, a few times a second; ends only when the screen is gone. */
+		bool Regain(bool *ended, std::string *error)
+		{
+			const auto now = std::chrono::steady_clock::now();
+			if(now < next_try)
+			{
+				std::this_thread::sleep_for(std::min<std::chrono::steady_clock::duration>(next_try - now, std::chrono::milliseconds(100)));
+				return false;
+			}
+			next_try = now + std::chrono::milliseconds(250);
+			MONITORINFO info = {};
+			info.cbSize = sizeof(info);
+			if(!GetMonitorInfoW(monitor, &info))
+			{
+				// Unplugged (a moment's grace: a screen switching its mode may be away briefly)
+				if(now - lost_at > std::chrono::seconds(5))
+				{
+					*ended = true;
+					*error = "the screen is gone";
+				}
+				return false;
+			}
+			std::string why;
+			bool for_good = false;
+			if(!Duplicate(&why, &for_good))
+			{
+				if(for_good)
+				{
+					*ended = true;
+					*error = why;
+				}
+				else if(why != last_why)
+				{
+					note("Desktop Duplication cannot take the screen yet: " + why);
+					last_why = why;
+				}
+				return false;
+			}
+			const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - lost_at).count();
+			note("Desktop Duplication has the screen again, after " + std::to_string(ms) + " ms");
+			return true;
+		}
+
+		/**
+		 * A picture of a graph made after the screen was taken again, copied into the first graph's
+		 * frames on the graphics card: the encoder was opened with those, and NVENC knows the card's
+		 * frames by their address, which another texture could have after the frames it knew were freed.
+		 */
+		AVFrame *Stable(AVFrame *f)
+		{
+			if(!frames || !f->hw_frames_ctx || f->hw_frames_ctx->data == frames->data)
+				return f;
+			AVFrame *copy = av_frame_alloc();
+			if(!copy || av_hwframe_get_buffer(frames, copy, 0) < 0 || av_frame_copy_props(copy, f) < 0)
+			{
+				av_frame_free(&copy);
+				av_frame_free(&f);
+				return nullptr;
+			}
+			auto ctx = reinterpret_cast<AVHWFramesContext *>(frames->data)->device_ctx;
+			auto d3d = static_cast<AVD3D11VADeviceContext *>(ctx->hwctx);
+			d3d->lock(d3d->lock_ctx);
+			d3d->device_context->CopySubresourceRegion(
+				reinterpret_cast<ID3D11Resource *>(copy->data[0]), static_cast<UINT>(reinterpret_cast<intptr_t>(copy->data[1])), 0, 0, 0,
+				reinterpret_cast<ID3D11Resource *>(f->data[0]), static_cast<UINT>(reinterpret_cast<intptr_t>(f->data[1])), nullptr);
+			d3d->unlock(d3d->lock_ctx);
+			av_frame_free(&f);
+			return copy;
+		}
+#else
+		bool Lost(int) { return false; }
+		AVFrame *Stable(AVFrame *f) { return f; }
+#endif
+
+		std::function<void(const std::string &)> note;
 		AVFilterGraph *graph = nullptr;
 		AVFilterContext *sink = nullptr;
+		int width = 0;
+		int height = 0;
+		int fps = 0;
+		bool on_card = false;
+#if defined(_WIN32)
+		/** A whole screen through Desktop Duplication. */
+		bool duplication = false;
+		HMONITOR monitor = nullptr;
+		/** The D3D11 device on the screen's graphics card, and that card. */
+		AVBufferRef *device = nullptr;
+		LUID luid = {};
+		/** On the card: the first graph's frames, which the encoder takes. */
+		AVBufferRef *frames = nullptr;
+		std::chrono::steady_clock::time_point lost_at;
+		std::chrono::steady_clock::time_point next_try;
+		std::string last_why;
+#endif
 };
 #endif
 
@@ -1918,7 +2439,7 @@ struct PcCapture::Private
 		// Without Windows' yellow border around what is shared, where Windows allows it (issue #3)
 		Log(BorderlessCaptureAnswer());
 #endif
-		auto filter = std::make_unique<FilterSource>();
+		auto filter = std::make_unique<FilterSource>([this](const std::string &line) { Log(line); });
 		if(!filter->Open(config.target, config.width, config.height, config.fps, on_card, error))
 			return false;
 		source = std::move(filter);
@@ -2086,12 +2607,19 @@ struct PcCapture::Private
 
 	bool OpenWith(Config::Codec codec, bool hdr, std::string *error)
 	{
-		const char *forced = getenv("PSRPT_PC_ENCODER");
+		// PSRPT_PC_ENCODER=<name> takes only that encoder; <name>/memory only its entry that takes
+		// the pictures in memory (the capture downloads them), for tests
+		const char *forced_env = getenv("PSRPT_PC_ENCODER");
+		std::string forced = forced_env ? forced_env : "";
+		const size_t slash = forced.find('/');
+		const bool forced_memory = slash != std::string::npos && forced.compare(slash + 1, std::string::npos, "memory") == 0;
+		if(slash != std::string::npos)
+			forced.resize(slash);
 		std::string tried;
 		const std::vector<EncoderChoice> list = EncodersFor(codec, hdr);
 		for(const EncoderChoice &c : list)
 		{
-			if(forced && *forced && strcmp(forced, c.name) != 0)
+			if(!forced.empty() && (forced != c.name || (forced_memory && c.on_card)))
 				continue;
 			if(!avcodec_find_encoder_by_name(c.name))
 				continue;

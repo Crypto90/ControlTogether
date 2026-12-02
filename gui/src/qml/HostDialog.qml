@@ -62,6 +62,8 @@ DialogView {
     property string pcPermission: ""
     /** Why friends' mouse and keyboard cannot reach the game (macOS: Accessibility); empty if they can. */
     property string pcKeyMouseProblem: ""
+    /** What to know when a single window is chosen (Windows 10: its own yellow border); empty if nothing. */
+    property string pcWindowNote: ""
     /** The game found in what is chosen, for the room. */
     property string pcGame: ""
 
@@ -82,6 +84,7 @@ DialogView {
         pcPadsProblem = Chiaki.pcPadsProblem();
         pcPermission = Chiaki.pcPermission();
         pcKeyMouseProblem = Chiaki.pcKeyMouseProblem();
+        pcWindowNote = Chiaki.pcWindowNote();
     }
     onPcTargetChanged: pcGame = pcTarget ? Chiaki.pcGameIn(pcTarget) : ""
     onPcChosenChanged: if (pcChosen) refreshPc(); else refreshCard()
@@ -753,8 +756,19 @@ DialogView {
                                         text: qsTr("A capture device brings the picture and sound of what is plugged into it, a console or another computer. Your friends watch and hear it with you; their controllers cannot reach what is plugged into the card.")
                                     }
 
+                                    // Windows 10: its own yellow border around a shared window, which a whole screen goes without
+                                    Label {
+                                        Layout.fillWidth: true
+                                        visible: !!dialog.pcTarget && dialog.pcTarget.kind === "window" && dialog.pcWindowNote !== ""
+                                        wrapMode: Text.WordWrap
+                                        color: C.Theme.textSoft
+                                        font.pixelSize: 13
+                                        text: dialog.pcWindowNote
+                                    }
+
                                     // How sharp: the window's own shape, as high as chosen
                                     ColumnLayout {
+                                        id: pcQuality
                                         Layout.fillWidth: true
                                         visible: !!dialog.pcTarget
                                         spacing: 6
@@ -793,7 +807,8 @@ DialogView {
                                         }
 
                                         // How much of the upload each friend's copy may take: by the picture, or at most
-                                        // a limit (issue #4: a 4K share at 120 fps took 60 Mbit/s, too much for a phone)
+                                        // a limit (issue #4: a 4K share at 120 fps took 60 Mbit/s, too much for a phone;
+                                        // any limit in steps of 1 Mbit/s, as a game computer's under Stream quality)
                                         Label {
                                             Layout.topMargin: 6
                                             text: qsTr("Bit rate")
@@ -802,12 +817,31 @@ DialogView {
                                             font.weight: Font.ExtraBold
                                         }
 
-                                        C.Segmented {
+                                        RowLayout {
                                             Layout.fillWidth: true
-                                            readonly property var values: [0, 5000, 10000, 20000, 40000]
-                                            model: [qsTr("Auto"), qsTr("5 Mbit/s"), qsTr("10 Mbit/s"), qsTr("20 Mbit/s"), qsTr("40 Mbit/s")]
-                                            currentIndex: values.indexOf(Chiaki.settings.coplayPcBitrate)
-                                            onActivated: (index) => Chiaki.settings.coplayPcBitrate = values[index]
+                                            spacing: 12
+
+                                            C.Segmented {
+                                                Accessible.name: qsTr("This computer's bit rate")
+                                                model: [qsTr("Auto"), qsTr("Fixed")]
+                                                currentIndex: Chiaki.settings.coplayPcBitrate > 0 ? 1 : 0
+                                                // Fixed starts where Auto is for this picture
+                                                onActivated: (index) => Chiaki.settings.coplayPcBitrate = index === 0 ? 0
+                                                    : Math.max(1, pcQuality.picture ? pcQuality.picture.mbps : 10) * 1000
+                                            }
+
+                                            C.ValueSlider {
+                                                Layout.fillWidth: true
+                                                visible: Chiaki.settings.coplayPcBitrate > 0
+                                                Accessible.name: qsTr("This computer's bit rate in Mbit/s")
+                                                valueWidth: 84
+                                                from: 1
+                                                to: 100
+                                                stepSize: 1
+                                                value: Chiaki.settings.coplayPcBitrate / 1000
+                                                valueText: qsTr("%1 Mbit/s").arg(Math.round(value))
+                                                onMoved: Chiaki.settings.coplayPcBitrate = Math.round(value) * 1000
+                                            }
                                         }
 
                                         Label {

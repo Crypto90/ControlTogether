@@ -220,6 +220,12 @@ enum class PacketType : uint8_t
 	 * sends it. Older hosts ignore it.
 	 */
 	FriendProof = 0x35,
+	/**
+	 * guest -> host, from 1.0.1: how the picture arrives and plays at this guest (StatsReport), once a
+	 * second while it gets the picture, for the host's statistics of its guests. Only guests whose
+	 * Hello says kAbilityStats send it. Older hosts ignore it, relays pass it on.
+	 */
+	StatsUp = 0x36,
 
 	Bye = 0x40,             // both directions
 	BlobRequest = 0x41,     // both directions
@@ -969,12 +975,64 @@ enum HelloAbilities : uint8_t
 	 * how much of the picture it loses (from 0.8.3; hosts before ignore both).
 	 */
 	kAbilityVideoParity = 1 << 1,
+	/** Says how the picture arrives and plays here (StatsUp), once a second (from 1.0.1; hosts before ignore it). */
+	kAbilityStats = 1 << 2,
 	/** What this version of the app can do, and sends. */
-	kAbilitiesOfThisVersion = kAbilityBigRooms | kAbilityVideoParity
+	kAbilitiesOfThisVersion = kAbilityBigRooms | kAbilityVideoParity | kAbilityStats
 };
 
 void WriteHello(ByteWriter &w, const HelloPayload &h);
 bool ReadHello(ByteReader &r, HelloPayload &h);
+
+/*
+ * A guest's statistics (PacketType::StatsUp), for the host's statistics of its guests: what its app
+ * or page measures and only it can, the host adds what it knows itself (the round trip, the route).
+ * Every number may be unknown (kStatUnknown16, kStatUnknown32): a page that does not count it.
+ *
+ *     u8   version (kStatsReportVersion; a newer one starts with the same fields and adds at the end)
+ *     u16  fps_x10, u16 shown_fps_x10, u32 kbps, u16 loss_permille, u16 frame_time_x10,
+ *     u16  jitter_x10, u16 decode_x10, u32 frames_lost, u32 frames_dropped,
+ *     u8   n, then n frame times (u8 each, kFrameTimeUnitUs; 255: that long or longer)
+ */
+constexpr uint8_t kStatsReportVersion = 1;
+constexpr uint16_t kStatUnknown16 = 0xffff;
+constexpr uint32_t kStatUnknown32 = 0xffffffff;
+/** Frame times in one report at most (a second at 240 frames a second). */
+constexpr size_t kMaxReportFrameTimes = 240;
+/** One step of a reported frame time: half a millisecond, so 255 steps are 127.5 ms. */
+constexpr uint32_t kFrameTimeUnitUs = 500;
+
+struct StatsReport
+{
+	/** Whole pictures that arrived in the last second, in tenths (600: 60 a second). */
+	uint16_t fps_x10 = kStatUnknown16;
+	/** Pictures its screen showed in the last second, in tenths. */
+	uint16_t shown_fps_x10 = kStatUnknown16;
+	/** What arrived from the host in the last second, everything together, in kbit/s. */
+	uint32_t kbps = kStatUnknown32;
+	/** The share of the picture lost on the way, per thousand, before parity or asking again made it up. */
+	uint16_t loss_permille = kStatUnknown16;
+	/** The time from one picture's arrival to the next, on average, in tenths of a millisecond. */
+	uint16_t frame_time_x10 = kStatUnknown16;
+	/**
+	 * How unevenly the pictures arrive against when the host sent them (RFC 3550's interarrival jitter,
+	 * on the frames' capture times), in tenths of a millisecond.
+	 */
+	uint16_t jitter_x10 = kStatUnknown16;
+	/** A picture's time in the decoder, in tenths of a millisecond. */
+	uint16_t decode_x10 = kStatUnknown16;
+	/** Since it joined: pictures that never arrived whole, and pictures that arrived but were not shown. */
+	uint32_t frames_lost = kStatUnknown32;
+	uint32_t frames_dropped = kStatUnknown32;
+	/** Each picture's time since the one before as it arrived, oldest first (kFrameTimeUnitUs), at most kMaxReportFrameTimes. */
+	std::vector<uint8_t> frame_times;
+};
+
+void WriteStatsReport(ByteWriter &w, const StatsReport &s);
+/** false for no report (a version 0, cut short); what a newer version adds at the end is skipped. */
+bool ReadStatsReport(ByteReader &r, StatsReport &s);
+/** A frame time in microseconds as a report carries it. */
+uint8_t FrameTimeStep(uint64_t us);
 
 struct WelcomePayload
 {

@@ -14,7 +14,24 @@ BackendBase {
     readonly property url covers: Qt.resolvedUrl("../../../../data/covers/")
 
     settings: SettingsBase {
+        // settings:quality:gc: a game computer's picture in 4K at 120, Auto, HEVC and HDR, its screen matched
+        gameComputerHeight: chiaki.page === "settings:quality:gc" ? 2160 : 1080
+        gameComputerFps: chiaki.page === "settings:quality:gc" ? 120 : 60
+        gameComputerBitrate: 0
+        // host:pc: This computer at 1080p with a fixed 8 Mbit/s for each friend
+        coplayPcHeight: 1080
+        coplayPcBitrate: chiaki.page === "host:pc" ? 8000 : 0
+        gameComputerCodec: chiaki.page === "settings:quality:gc" ? 2 : 0
+        gameComputerHdr: chiaki.page === "settings:quality:gc"
+        gameComputerMatchScreen: chiaki.page === "settings:quality:gc"
         coplayName: "Alex"
+        // settings:sound: the statistics in Compact with the guests' line, the key that shows or hides them
+        streamStatsLevel: chiaki.page.startsWith("settings:sound") ? 1 : 0
+        streamStatsItems: 1 | 4 | 8 | 16
+        streamStatsGuests: true
+        streamStatsGuestItems: 1 | 2 | 8 | 128
+        streamStatsKey: "Ctrl+Shift+S"
+        streamStatsKeyText: "⇧⌘S"
         // the game's sound at 80 % (128 is full)
         audioVolume: 102
         // the OBS overlay, on at its usual address (http://localhost:9412/)
@@ -53,13 +70,7 @@ BackendBase {
         function stringForStreamMenuShortcut() { return "⌘O"; }
         overlaySkins: ["PS5", "PS5 (30th anniversary)", "PS5 (black)", "PS5 (chroma indigo)", "PS5 (chroma pearl)", "PS5 (chroma teal)",
                        "PS5 (cobalt blue)", "PS5 (cosmic red)", "PS5 (galactic purple)", "PS5 (gray camouflage)", "PS5 (nova pink)",
-                       "PS5 (starlight blue)", "PS5 (sterling silver)", "PS5 (volcanic red)", "PS4", "PS4 (blue)", "PS4 (crystal)",
-                       "PS4 (dracula)", "PS4 (electric purple)", "PS4 (gold)", "PS4 (green camouflage)", "PS4 (midnight blue)", "PS4 (red)",
-                       "PS4 (rose gold)", "PS4 (silver)", "PS4 (steel black)", "PS4 (sunset orange)", "PS4 (titanium blue)", "PS4 (white)",
-                       "Xbox", "Xbox (arctic camo)", "Xbox (astral purple)", "Xbox (blue)", "Xbox (deep pink)", "Xbox (dracula)",
-                       "Xbox (electric volt)", "Xbox (elite core blue)", "Xbox (elite core red)", "Xbox (elite core white)",
-                       "Xbox (elite series 2)", "Xbox (mineral camo)", "Xbox (pulse red)", "Xbox (shock blue)", "Xbox (stellar shift)",
-                       "Xbox (velocity green)", "Xbox (white)"]
+                       "PS5 (starlight blue)", "PS5 (sterling silver)", "PS5 (volcanic red)"]
         // Join → Public rooms: rooms of made-up hosts and games, each with a live picture
         coplayRoomsState: 2
         coplayRooms: [
@@ -86,6 +97,32 @@ BackendBase {
         property int visibility: 2
         function grabInput() {}
         function releaseInput() {}
+    }
+    // host:pc: this computer's main screen to share (QmlBackend::pcTargets), and what it sends for a height
+    // and bit rate (QmlBackend::pcPicture, PcSource::BitrateFor), at the stream's 60 frames a second
+    function pcTargets() {
+        return page === "host:pc" ? [{ kind: "screen", handle: 1, title: "Main screen", name: "Main screen", width: 2560, height: 1440 }] : [];
+    }
+    function pcLastTarget() { return pcTargets()[0] || ({}); }
+    function pcPicture(target, height, kbps) {
+        const h = Math.min(Math.max(height || 1080, 360), 2160);
+        const width = (Math.floor(h * 16 / 9) + 1) & ~1;
+        const share = Math.pow(width * h * 60 / (1920 * 1080 * 60), 0.8);
+        const sent = kbps > 0 ? kbps : Math.min(Math.max(Math.round(15000 * share), 4000), 40000);
+        return { width: width, height: h, fps: 60, auto: kbps <= 0, kbps: sent, mbps: Math.round(sent / 1000) };
+    }
+    // What a game computer sends for a height, frame rate and bit rate (QmlBackend::gameComputerPicture,
+    // PcSource::BitrateFor and AutoMaxBitrateFor)
+    function gameComputerPicture(height, fps, kbps) {
+        const h = Math.min(Math.max(height, 360), 2160);
+        const width = (Math.floor(h * 16 / 9) + 1) & ~1;
+        const rate = Math.min(Math.max(fps, 15), 120);
+        const share = Math.pow(width * h * Math.max(10, rate) / (1920 * 1080 * 60), 0.8);
+        const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
+        return { width: width, height: h, fps: rate, auto: kbps <= 0,
+                 startMbps: Math.round(clamp(Math.round(15000 * share), 4000, 40000) / 1000),
+                 maxMbps: Math.round(clamp(Math.round(30000 * share), 10000, 100000) / 1000),
+                 mbps: kbps > 0 ? Math.round(kbps / 1000) : 0, friendsMbps: 40 };
     }
     // Which picture this is: page=… of render.sh, as the stage gets it
     readonly property string page: {
@@ -143,15 +180,15 @@ BackendBase {
     readonly property var demoSession: SessionBase {
         connected: true
         // The host plays its own music to the room (the music player's pictures: data/covers)
-        coplayMusicShared: true
+        coplayMusicShared: !chiaki.gcEvening
         coplayMusicFiles: true
         coplayMusicTitle: "Nightdrive"
         coplayMusicMayPlay: true
-        coplayMusicNow: ({ kind: 2, playing: true, mine: true, title: "Nightdrive", artist: "Neon Harbor", album: "Late Signals",
+        coplayMusicNow: chiaki.gcEvening ? ({}) : ({ kind: 2, playing: true, mine: true, title: "Nightdrive", artist: "Neon Harbor", album: "Late Signals",
             cover: chiaki.covers + "late-signals.png", positionMs: 84000, at: chiaki.now, durationMs: 243000, index: 3, count: 12 })
         coplayMusicCurrent: 2
         coplayMusicMayChoose: true
-        coplayMusicJam: "https://spotify.link/demo"
+        coplayMusicJam: chiaki.gcEvening ? "" : "https://spotify.link/demo"
         coplayMusicUpNext: coplayMusicTracks.slice(3).map((t, i) => Object.assign({ index: i + 3 }, t))
         coplayMusicRepeat: 1
         coplayMusicTracks: [
@@ -168,7 +205,17 @@ BackendBase {
             { title: "Last Train Home", artist: "Neon Harbor", album: "Late Signals", durationMs: 233000, cover: chiaki.covers + "late-signals.png" },
             { title: "Untitled demo 4", artist: "", album: "", durationMs: 96000, cover: "" }
         ]
-        ps5: true
+        ps5: !chiaki.gcEvening
+        gameComputer: chiaki.gcEvening
+        gameComputerName: chiaki.gcEvening ? "Steam Machine" : ""
+        gameComputerKind: chiaki.gcEvening ? "steammachine" : ""
+        gameComputerMode: chiaki.gcEvening ? 1 : 0
+        gameComputerDesktop: chiaki.gcEvening
+        gameComputerCanLaunch: chiaki.gcEvening
+        gameComputerCanPower: chiaki.gcEvening
+        gameComputerWakes: chiaki.gcEvening
+        coplayDesktopPossible: chiaki.gcEvening
+        coplayFriendsDesktop: chiaki.gcEvening
         coplayActive: true
         coplayHosting: true
         // the stream-turns picture: one at a time, taking turns on a ten-minute clock, Nova's turn
@@ -182,13 +229,13 @@ BackendBase {
         coplayVoiceOn: true
         coplayCameraOn: false
         coplayPublic: true
-        coplayRoomTitle: "Late night boss practice"
+        coplayRoomTitle: chiaki.gcEvening ? "Co-op night" : "Late night boss practice"
         coplayTalking: ({ "1": true })
         coplayCamSerial: 1
         coplayPlayers: chiaki.players
-        nickname: "PS5 Living Room"
-        host: "192.168.1.20"
-        measuredBitrate: 15.2
+        nickname: chiaki.gcEvening ? "Steam Machine" : "PS5 Living Room"
+        host: chiaki.gcEvening ? "192.168.1.34" : "192.168.1.20"
+        measuredBitrate: chiaki.gcEvening ? 38.4 : 15.2
         coplayInvite: chiaki.settings.coplayInvite
         coplayInviteLan: chiaki.settings.coplayInviteLan
         coplayInviteWeb: chiaki.settings.coplayInviteWeb
@@ -237,6 +284,9 @@ BackendBase {
     // stream-twitch picture live on Twitch for two hours, with the Twitch elements on the game
     readonly property bool onAir: page === "stream-twitch"
     readonly property bool turns: page === "stream-turns"
+    // the stream-gc pictures: Alex plays their Steam Machine from afar (in Game Mode) with Nova, Leo and Mia,
+    // with Control the game computer and Friends may control the game computer on
+    readonly property bool gcEvening: page.startsWith("stream-gc")
     live: LiveBase {
         state: chiaki.onAir ? "live" : "off"
         live: chiaki.onAir
@@ -312,13 +362,18 @@ BackendBase {
     // Controller skins (Settings › Controller skins): Cosmic Red on the PS5, white on the Xbox, the
     // PS4 following; Demo plays on the stage
     skins: SkinsBase {
-        colours: ["PS5", "PS5 (30th anniversary)", "PS5 (black)", "PS5 (chroma indigo)", "PS5 (chroma pearl)", "PS5 (chroma teal)",
+        // settings:skins:elite: the Xbox Elite Series 2 on the stage, one of the free colours since 1.0.0
+        readonly property bool elite: chiaki.page === "settings:skins:elite"
+        colours: colourNames
+        readonly property var colourNames: ["PS5", "PS5 (30th anniversary)", "PS5 (black)", "PS5 (chroma indigo)", "PS5 (chroma pearl)", "PS5 (chroma teal)",
             "PS5 (cobalt blue)", "PS5 (cosmic red)", "PS5 (galactic purple)", "PS5 (gray camouflage)", "PS5 (nova pink)",
             "PS5 (starlight blue)", "PS5 (sterling silver)", "PS5 (volcanic red)"]
-        mine: "colour:PS5 (cosmic red)"
+        shape: elite ? "xb" : ""
+        mine: elite ? "colour:Xbox (elite series 2)" : "colour:PS5 (cosmic red)"
         colourDs: "PS5 (cosmic red)"
-        colourXb: "Xbox (white)"
-        shown: ({ kind: "colour", colour: "PS5 (cosmic red)", colourDs4: "", colourXb: "Xbox (white)" })
+        colourXb: elite ? "Xbox (elite series 2)" : "Xbox (white)"
+        shown: elite ? ({ kind: "colour", colour: "PS5 (cosmic red)", colourDs4: "", colourXb: "Xbox (elite series 2)" })
+                     : ({ kind: "colour", colour: "PS5 (cosmic red)", colourDs4: "", colourXb: "Xbox (white)" })
         demo: true
     }
 

@@ -23,6 +23,7 @@ QtObject {
     function presentStartupWarmupFrame() { return undefined; }
     function setLiveOverlay() { return undefined; }
     function setLiveScene() { return undefined; }
+    signal frameRatesChanged()
     signal zoomFactorChanged()
     signal menuRequested()
     signal chatRequested()

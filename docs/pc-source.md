@@ -37,7 +37,7 @@ live preview. The window follows when it moves or changes size.
 
 | System | How | Notes |
 | :--- | :--- | :--- |
-| Windows 10 1903+ / 11 | Windows Graphics Capture (one window or one screen) | Works with windowed and borderless games; exclusive fullscreen and DRM-protected windows can stay black. Desktop Duplication as the fallback for a whole screen. |
+| Windows 10 1903+ / 11 | Windows Graphics Capture (one window or one screen); on Windows 10 a whole screen through Desktop Duplication | Works with windowed and borderless games; exclusive fullscreen and DRM-protected windows can stay black. Windows 10 draws its yellow border around what Windows Graphics Capture takes (Windows 11 lets the app leave it out); Desktop Duplication draws none, so a whole screen goes through it there, taken again by itself after a UAC prompt, the lock screen or a mode change. `PSRPT_PC_CAPTURE=ddagrab` or `gfxcapture` chooses for tests. |
 | Linux | xdg-desktop-portal ScreenCast + PipeWire | Wayland and X11; the system asks once which window or screen to share. |
 | macOS 13+ | ScreenCaptureKit | Needs the Screen Recording permission. |
 
@@ -172,7 +172,7 @@ Built:
 
 - `gui/src/pcsource.cpp`: the windows and screens to share (games first), the game's name (the
   GamerNova client's rules: store folders, WindowsApps engine marks, ignore list; Steam's own
-  name from its manifests), capture through FFmpeg's `gfxcapture` and `scale_d3d11`, the encoder
+  name from its manifests), capture through FFmpeg's `gfxcapture` (`ddagrab` for a whole screen where Windows would draw its border) and `scale_d3d11`, the encoder
   (NVENC or AMF straight from the graphics card, Media Foundation through memory), the program's
   sound through Windows' process loopback, Opus. A test picture with a beep on every system for
   trying it out: `PSRPT_PC_SOURCE_TEST=1`. `PSRPT_PC_DUMP=<file>` writes what goes to the guests.

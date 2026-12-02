@@ -284,6 +284,8 @@ public:
     Q_INVOKABLE void pcAskPermission() const;
     /** What the Host page says about sharing on this system. */
     Q_INVOKABLE QString pcNote() const;
+    /** What the Host page says when a single window is chosen (Windows 10: its yellow border); empty if nothing. */
+    Q_INVOKABLE QString pcWindowNote() const;
     /** Why friends' mouse and keyboard cannot reach a game here (macOS: Accessibility); empty if they can. */
     Q_INVOKABLE QString pcKeyMouseProblem() const;
     Q_INVOKABLE void pcAskKeyMouse() const;

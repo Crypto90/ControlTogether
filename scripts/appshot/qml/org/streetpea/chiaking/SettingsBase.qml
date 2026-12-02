@@ -24,6 +24,13 @@ QtObject {
     property int noiseSuppressLevel: 0
     property int echoSuppressLevel: 0
     property bool showStreamStats: false
+    property int streamStatsLevel: 0
+    property int streamStatsItems: 0
+    property int streamStatsCorner: 0
+    property bool streamStatsGuests: false
+    property int streamStatsGuestItems: 0
+    property string streamStatsKey: ""
+    property string streamStatsKeyText: ""
     property bool streamerMode: false
     property string introState: ""
     property bool introSound: false
@@ -121,7 +128,13 @@ QtObject {
     property bool automationEnabled: false
     property int automationPort: 0
     property string automationToken: ""
+    property int gameComputerCodec: 0
+    property bool gameComputerHdr: false
+    property bool gameComputerMatchScreen: false
     property int coplayPcHeight: 0
+    property int gameComputerHeight: 0
+    property int gameComputerFps: 0
+    property int gameComputerBitrate: 0
     property int coplayPcBitrate: 0
     property bool coplayPcKeyMouse: false
     property bool coplayPcFrame: false
@@ -284,6 +297,8 @@ QtObject {
     property int placeboToneMappingToneLutSize: 0
     property real placeboToneMappingContrastRecovery: 0
     property real placeboToneMappingContrastSmoothness: 0
+    function toggleStreamStats() { return undefined; }
+    function statsKeyFor() { return ""; }
     function refreshStartWithComputer() { return undefined; }
     function restartApplication() { return false; }
     function newAutomationToken() { return undefined; }
@@ -323,6 +338,7 @@ QtObject {
     function profileSummary() { return ({}); }
     function stringForDpadShortcut() { return ""; }
     function stringForStreamMenuShortcut() { return ""; }
+    signal gameComputerQualityChanged()
     signal trayChanged()
     signal audioDevicesChanged()
     signal automationChanged()

@@ -212,6 +212,50 @@ struct GuestInfo
 	bool picture_known = false;
 };
 
+/** How a guest reaches the host (GuestStatsInfo::route). */
+enum class GuestRoute : uint8_t
+{
+	/** Straight to this host (in the same network or over the internet). */
+	Direct = 0,
+	/** Through the relay. */
+	Relay = 1,
+	/** In a web browser, straight to this host (WebRTC). */
+	Browser = 2,
+	/** In a web browser, through the relay. */
+	BrowserRelay = 3,
+};
+
+/**
+ * One guest's connection, for the host's statistics of its guests (Host::GuestStats()): what the
+ * host knows itself, and what the guest's app or page reports (StatsUp).
+ */
+struct GuestStatsInfo
+{
+	uint8_t slot = 0;
+	std::string name;
+	GuestRoute route = GuestRoute::Direct;
+	/** It gets the picture (kWantVideo), and which one. */
+	bool video = false;
+	PictureStep picture = PictureStep::Original;
+	/** There and back, as the guest measures it (its Ping); 0 while not known. */
+	uint32_t rtt_ms = 0;
+	/** Its app or page reports (kAbilityStats); an older one says only its round trip and loss. */
+	bool reports = false;
+	/** Its last report, and how long ago it came; have_report false before the first. */
+	bool have_report = false;
+	uint64_t report_age_ms = 0;
+	StatsReport report;
+	/**
+	 * The share of the picture it loses on the way, per thousand: its last report's, else its Ping's;
+	 * kStatUnknown16 while it never said.
+	 */
+	uint16_t loss_permille = kStatUnknown16;
+	/** Its pictures' frame times of the last few seconds, oldest first (kFrameTimeUnitUs each). */
+	std::vector<uint8_t> frame_times;
+	/** In a web browser: how often its connection could not keep up lately (its picture started over). */
+	uint32_t fell_behind = 0;
+};
+
 /** What a guest's mouse and keyboard did since its last packet (Host::SetGuestKeyMouse). */
 struct KeyMouseUpdate
 {
@@ -545,6 +589,8 @@ class Host
 		/** @param block also refuses this player for the rest of the session */
 		void KickGuest(uint8_t slot, bool block = false);
 		std::vector<GuestInfo> Guests();
+		/** Each guest's connection, for the statistics (by place); cheap enough to ask every second. */
+		std::vector<GuestStatsInfo> GuestStats();
 		/** Whether the host's own controllers currently reach the console (see MixMode). */
 		bool HostInControl();
 		bool AnyGuestWantsVideo();
@@ -707,6 +753,13 @@ class Host
 			bool video_parity = false;
 			/** Parity for every this many pieces of a frame it gets now; 0: none. Follows loss_permille. */
 			uint32_t parity_group = 0;
+			/** Its app reports how the picture arrives there (kAbilityStats), its last report and when it came. */
+			bool stats_ability = false;
+			bool have_report = false;
+			uint64_t report_ms = 0;
+			StatsReport report;
+			/** Its frame times of the last few seconds, oldest first, from its reports. */
+			std::deque<uint8_t> frame_times;
 		};
 
 		/** Things to do once the lock is released. */

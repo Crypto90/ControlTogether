@@ -631,6 +631,55 @@ bool ReadControlRequest(ByteReader &r, ControlRequest &c)
 	return true;
 }
 
+void WriteStatsReport(ByteWriter &w, const StatsReport &s)
+{
+	w.U8(kStatsReportVersion);
+	w.U16(s.fps_x10);
+	w.U16(s.shown_fps_x10);
+	w.U32(s.kbps);
+	w.U16(s.loss_permille);
+	w.U16(s.frame_time_x10);
+	w.U16(s.jitter_x10);
+	w.U16(s.decode_x10);
+	w.U32(s.frames_lost);
+	w.U32(s.frames_dropped);
+	const size_t n = std::min(s.frame_times.size(), kMaxReportFrameTimes);
+	w.U8(static_cast<uint8_t>(n));
+	// The newest ones, where there are more
+	w.Bytes(s.frame_times.data() + (s.frame_times.size() - n), n);
+}
+
+bool ReadStatsReport(ByteReader &r, StatsReport &s)
+{
+	const uint8_t version = r.U8();
+	if(!r.ok() || version == 0)
+		return false;
+	s.fps_x10 = r.U16();
+	s.shown_fps_x10 = r.U16();
+	s.kbps = r.U32();
+	s.loss_permille = r.U16();
+	s.frame_time_x10 = r.U16();
+	s.jitter_x10 = r.U16();
+	s.decode_x10 = r.U16();
+	s.frames_lost = r.U32();
+	s.frames_dropped = r.U32();
+	const size_t n = r.U8();
+	if(!r.ok() || n > kMaxReportFrameTimes || r.remaining() < n)
+		return false;
+	s.frame_times.assign(r.cursor(), r.cursor() + n);
+	r.Skip(n);
+	// A loss beyond everything is no measurement
+	if(s.loss_permille != kStatUnknown16 && s.loss_permille > 1000)
+		s.loss_permille = kStatUnknown16;
+	return r.ok();
+}
+
+uint8_t FrameTimeStep(uint64_t us)
+{
+	const uint64_t step = (us + kFrameTimeUnitUs / 2) / kFrameTimeUnitUs;
+	return static_cast<uint8_t>(step > 255 ? 255 : step);
+}
+
 void WriteHello(ByteWriter &w, const HelloPayload &h)
 {
 	w.Bytes(h.guest_nonce.data(), h.guest_nonce.size());

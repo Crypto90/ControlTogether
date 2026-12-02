@@ -2886,6 +2886,8 @@ function updateStats() {
     loss: fragments + nacks > 0 ? (nacks / (fragments + nacks)) * 100 : 0,
   };
   statsLast = { at: now, bytes: session.stats.bytes, shown, fragments: a.fragments, nacks: a.nackFragments, delivered };
+  // What only the page knows goes into its report to the host (the host's statistics of its guests)
+  session.setShownStats(player ? numbers.fps : -1, player ? player.decodeMs : -1, player ? player.stats.skipped : -1);
   if (menu.open) syncConnection();
   if (ui.stats.hidden) return;
   // The compact line of what the player chose (as in the app), or every row
@@ -2898,6 +2900,7 @@ function updateStats() {
       lossPercent: numbers.loss,
       framesLost: a.dropped,
       framesDropped: player ? player.stats.skipped : -1,
+      decodeMs: player ? player.decodeMs : -1,
     }, gprefs.statsItems) || '…';
     return;
   }

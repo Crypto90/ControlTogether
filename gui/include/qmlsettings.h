@@ -41,6 +41,14 @@ class QmlSettings : public QObject
     Q_PROPERTY(int streamStatsItems READ streamStatsItems WRITE setStreamStatsItems NOTIFY streamStatsItemsChanged)
     /** Where the statistics stand (StreamStats::Corner): 0 top left, 1 top right, 2 bottom left, 3 bottom right. */
     Q_PROPERTY(int streamStatsCorner READ streamStatsCorner WRITE setStreamStatsCorner NOTIFY streamStatsCornerChanged)
+    /** While hosting, a line or a card for each guest too (from 1.0.1). */
+    Q_PROPERTY(bool streamStatsGuests READ streamStatsGuests WRITE setStreamStatsGuests NOTIFY streamStatsGuestsChanged)
+    /** What each guest's line shows (StreamStats::GuestItem bits). */
+    Q_PROPERTY(int streamStatsGuestItems READ streamStatsGuestItems WRITE setStreamStatsGuestItems NOTIFY streamStatsGuestsChanged)
+    /** The key that shows or hides the statistics, as QKeySequence's portable text ("Ctrl+Shift+S"); empty for none. */
+    Q_PROPERTY(QString streamStatsKey READ streamStatsKey WRITE setStreamStatsKey NOTIFY streamStatsKeyChanged)
+    /** That key as this system writes it ("⇧⌘S" on a Mac), for the screen; empty for none. */
+    Q_PROPERTY(QString streamStatsKeyText READ streamStatsKeyText NOTIFY streamStatsKeyChanged)
     Q_PROPERTY(bool streamerMode READ streamerMode WRITE setStreamerMode NOTIFY streamerModeChanged)
     // The intro film: "pending" (plays by itself at the next start), "seen", or "" (never opened here)
     Q_PROPERTY(QString introState READ introState WRITE setIntroState NOTIFY introStateChanged)
@@ -388,6 +396,21 @@ public:
     void setStreamStatsItems(int items);
     int streamStatsCorner() const;
     void setStreamStatsCorner(int corner);
+    bool streamStatsGuests() const;
+    void setStreamStatsGuests(bool enabled);
+    int streamStatsGuestItems() const;
+    void setStreamStatsGuestItems(int items);
+    QString streamStatsKey() const;
+    void setStreamStatsKey(const QString &key);
+    QString streamStatsKeyText() const;
+    /** Shows the statistics at the level last shown, or hides them (the key for it). */
+    Q_INVOKABLE void toggleStreamStats();
+    /**
+     * A key pressed in the settings as the statistics' key: QKeySequence's portable text, or empty
+     * where it cannot be one (a modifier alone; only letters, digits and F1 to F12 can, so that the
+     * system can take it while a game on this computer is in front).
+     */
+    Q_INVOKABLE QString statsKeyFor(int key, int modifiers) const;
 
     bool streamerMode() const;
     QString introState() const;
@@ -1167,6 +1190,8 @@ signals:
     void showStreamStatsChanged();
     void streamStatsItemsChanged();
     void streamStatsCornerChanged();
+    void streamStatsGuestsChanged();
+    void streamStatsKeyChanged();
     void gameComputerQualityChanged();
     void streamerModeChanged();
     void introStateChanged();

@@ -118,7 +118,10 @@ app, piece by piece, from the app's own sources:
   strength, **Controllers…**, **Keyboard & mouse…**), **Full screen** and the
   **Stream statistics while playing** with the app's numbers (off, the compact line, every number;
   what the line shows and its corner under **General**), the panel
-  **Voice & webcam…**; the app's stream menu has the same.
+  **Voice & webcam…**; the app's stream menu has the same. From 1.0.1 the page also tells the
+  host once a second how the picture arrives and plays here (`StatsUp`, as the app: frames
+  arriving and shown, frame times, jitter, bit rate, loss, lost and dropped frames, its decoder's
+  time), for the host's statistics of its guests; its Hello says so (`ABILITY_STATS`).
 - **The connecting screen** (`gui/src/qml/connect/ConnectScene.qml`, on the page
   `js/connectscreen.js`): from being let in to the first picture the app's
   ground, the icon, the host's PS5, PS4 or computer, the line of dots with its

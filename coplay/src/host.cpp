@@ -31,6 +31,8 @@ static const uint16_t kLossyPermille = 30;
 static const uint64_t kResentMemoryMs = 5000;
 
 /** Live inputs go out at most this often, and at least every kInputsRefreshMs. */
+/** A guest's frame times kept for the host's statistics: about four seconds at 120 frames a second. */
+static const size_t kGuestFrameTimesKept = 480;
 static const uint32_t kInputsMinIntervalMs = 16;
 static const uint32_t kInputsRefreshMs = 500;
 static const uint32_t kBlobPollIntervalMs = 50;
@@ -667,6 +669,7 @@ void Host::HandleHello(const uint8_t *data, size_t size, const PacketHeader &hea
 		return;
 	g->big_rooms = (hello.abilities & kAbilityBigRooms) != 0;
 	g->video_parity = (hello.abilities & kAbilityVideoParity) != 0;
+	g->stats_ability = (hello.abilities & kAbilityStats) != 0;
 	do
 	{
 		RandomBytes(reinterpret_cast<uint8_t *>(&g->conn_id), sizeof(g->conn_id));
@@ -1332,6 +1335,21 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 		case PacketType::FriendProof:
 			HandleFriendProof(g, payload, size, now_ms, d);
 			break;
+		case PacketType::StatsUp: {
+			// How the picture arrives and plays there, for the host's statistics of its guests
+			StatsReport report;
+			if(!ReadStatsReport(r, report))
+				break;
+			for(uint8_t t : report.frame_times)
+				g.frame_times.push_back(t);
+			while(g.frame_times.size() > kGuestFrameTimesKept)
+				g.frame_times.pop_front();
+			g.report = std::move(report);
+			g.report.frame_times.clear(); // kept in frame_times
+			g.have_report = true;
+			g.report_ms = now_ms;
+			break;
+		}
 		case PacketType::Bye:
 		{
 			// Only what this host allowed and told the guest it may ask for: the last one out
@@ -3498,6 +3516,42 @@ std::vector<GuestInfo> Host::Guests()
 	return out;
 }
 
+std::vector<GuestStatsInfo> Host::GuestStats()
+{
+	const uint64_t now_ms = NowMs();
+	std::lock_guard<std::mutex> lock(mutex);
+	std::vector<GuestStatsInfo> out;
+	for(auto &entry : guests)
+	{
+		const Guest &g = *entry.second;
+		if(!g.confirmed)
+			continue;
+		GuestStatsInfo info;
+		info.slot = g.slot;
+		info.name = g.name;
+		info.route = g.browser ? (g.relay_peer ? GuestRoute::BrowserRelay : GuestRoute::Browser)
+		           : g.relay_peer ? GuestRoute::Relay : GuestRoute::Direct;
+		info.video = (g.want & kWantVideo) != 0;
+		info.picture = g.step;
+		info.rtt_ms = g.rtt_ms;
+		info.reports = g.stats_ability;
+		info.have_report = g.have_report;
+		if(g.have_report)
+		{
+			info.report = g.report;
+			info.report_age_ms = now_ms >= g.report_ms ? now_ms - g.report_ms : 0;
+		}
+		// The report's loss where it says one (a page has no Ping that does), else the Ping's
+		info.loss_permille = g.have_report && g.report.loss_permille != kStatUnknown16 ? g.report.loss_permille
+		                   : g.loss_permille != 0xffff ? g.loss_permille : kStatUnknown16;
+		info.frame_times.assign(g.frame_times.begin(), g.frame_times.end());
+		info.fell_behind = g.browser ? g.web_starved_count : 0;
+		out.push_back(std::move(info));
+	}
+	std::sort(out.begin(), out.end(), [](const GuestStatsInfo &a, const GuestStatsInfo &b) { return a.slot < b.slot; });
+	return out;
+}
+
 void Host::BuildInputs(uint64_t now_ms, InputsSnapshot &s)
 {
 	s.players.clear();
@@ -3820,6 +3874,7 @@ void Host::HandleGateHello(const Gate &gate, uint8_t version, const uint8_t *pay
 	}
 	g->big_rooms = (hello.abilities & kAbilityBigRooms) != 0;
 	g->video_parity = (hello.abilities & kAbilityVideoParity) != 0;
+	g->stats_ability = (hello.abilities & kAbilityStats) != 0;
 	do
 	{
 		RandomBytes(reinterpret_cast<uint8_t *>(&g->conn_id), sizeof(g->conn_id));

@@ -21,4 +21,5 @@ QtObject {
     function choose() { return undefined; }
     function describe() { return ({}); }
     signal changed()
+    signal proofsChanged()
 }

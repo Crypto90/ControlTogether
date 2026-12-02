@@ -18,8 +18,17 @@ QtObject {
     property int gameComputerSwitching: 0
     property int gameComputerMode: 0
     property bool gameComputerWaking: false
+    property bool gameComputerTakesMic: false
+    property string gameComputerPicture: ""
     property bool coplayGuestsSwitchModes: false
     property bool gameComputerDesktop: false
+    property bool gameComputerCanPower: false
+    property bool gameComputerCanLaunch: false
+    property bool gameComputerWakes: false
+    property var gameComputerGames: []
+    property string gameComputerGamesProblem: ""
+    property bool gameComputerGamesLoading: false
+    property var gameComputerPlayers: []
     property string pcSourceName: ""
     property string pcSourceKind: ""
     property string gameComputerKind: ""
@@ -93,6 +102,9 @@ QtObject {
     property bool coplayChatMentioned: false
     property var coplayPicture: ({})
     function gameComputerSwitchMode() { return undefined; }
+    function gameComputerPower() { return undefined; }
+    function gameComputerListGames() { return undefined; }
+    function gameComputerLaunch() { return undefined; }
     function coplayWake() { return undefined; }
     function setCoPlayPictureChoice() { return undefined; }
     function setCoPlayOfferSmaller() { return undefined; }

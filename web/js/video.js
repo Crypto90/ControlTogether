@@ -484,6 +484,9 @@ export class VideoPlayer {
     this.queueAverage = 0;
     this.frameAgeMs = 0;
     this.decodedAt = new WeakMap();
+    /** A picture's time in the decoder, smoothed (ms); -1 before the first. By timestamp: when each went in. */
+    this.decodeMs = -1;
+    this.decodeStart = new Map();
   }
 
   static supported() {
@@ -560,6 +563,9 @@ export class VideoPlayer {
       return;
     }
     this.timestamp += 1;
+    this.decodeStart.set(this.timestamp * 1000, performance.now());
+    // Pictures the decoder never gave back (a reset) are forgotten
+    if (this.decodeStart.size > 32) this.decodeStart.delete(this.decodeStart.keys().next().value);
     try {
       this.decoder.decode(new EncodedVideoChunk({
         type: frame.key ? 'key' : 'delta',
@@ -574,6 +580,12 @@ export class VideoPlayer {
 
   onFrame(frame) {
     this.stats.decoded++;
+    const started = this.decodeStart.get(frame.timestamp);
+    if (started !== undefined) {
+      this.decodeStart.delete(frame.timestamp);
+      const ms = performance.now() - started;
+      this.decodeMs = this.decodeMs < 0 ? ms : this.decodeMs * 0.9 + ms * 0.1;
+    }
     this.decodedAt.set(frame, performance.now());
     for (const old of this.pacer.offer(frame)) {
       old.close();

@@ -110,7 +110,13 @@ A **game computer** is a computer you play on from another one, as if it were a 
 2. In the app, **Pair** on its card, and type the 8-digit PIN it shows on its screen (on a Steam Deck in Game Mode right over the game; without a screen, `controltogether-host pair` shows it over SSH). Only paired apps can ever connect.
 3. **Play**, or choose it on the **Host…** page: your friends join as they join a console, and with **Each their own controller** they are players 2, 3 and 4 on it.
 
-It shares its whole screen, as a console does (on a Steam Deck in Game Mode the game screen itself), or a window of your choice. Controllers become Xbox controllers there (uinput on Linux and SteamOS, ViGEmBus on Windows); on a Mac everybody watches. Nothing of it passes through gamernova.net. Setup, removal, the network and what has been tried: [docs/game-computer.md](docs/game-computer.md).
+It shares its whole screen, as a console does (on a Steam Deck in Game Mode the game screen itself), or a window of your choice: in **HEVC or AV1** where both computers can (sharper than H.264), up to **4K at 120** frames a second with a quality of its own (**Settings › Stream quality › Game computers**), and in **HDR** from a Mac with Apple silicon. While you play, the stream menu has:
+
+- **Control the game computer:** your own mouse and keyboard there, over its picture, in Game Mode and on the desktop. **Friends may control the game computer** lets everybody on your friends list who joins do the same, for this session only.
+- **Game computer:** **Start Big Picture** or one of Steam's games installed there, and **Sleep**, **Restart** or **Shut down**. A sleeping one shows **Asleep**, and **Wake up & play** wakes it (SteamOS, Linux, Windows and Mac).
+- **Desktop Mode** and **Game Mode** on a Steam Machine or Steam Deck without ending the session, and on SteamOS and Linux **Microphone on** it, which its games, Steam and Discord list as a microphone.
+
+Each player's controller becomes the kind they hold where it can: a **DualSense** on SteamOS and Linux (with gyro, touchpad, and the adaptive triggers and light bar coming back), a **DualShock 4** on Windows (with the ViGEmBus driver the app brings), an Xbox controller otherwise. Every controller at your side is a player of its own. On a Mac game computer controllers cannot be plugged in, but mouse and keyboard work (with the Accessibility permission). [CryptoPad](https://controltogether.com/cryptopad/) plays its controller on a game computer too, without any picture (`controltogether-pad`). Nothing of it passes through gamernova.net. Setup, removal, the network and what has been tried: [docs/game-computer.md](docs/game-computer.md).
 
 ---
 
@@ -384,7 +390,7 @@ Programs on your own computer, a booking system or a stream deck, can do the sam
   <img src="docs/images/screenshots/stream-menu.jpg" alt="The stream menu: the Play Together panel with the room, who gets in, who controls, the players with a webcam, voice and webcam, and the bar at the bottom" width="820">
 </div>
 
-The **chat** (**Ctrl+T**, **⌘T** on a Mac) and your **friends** open beside the game, so the game goes on while you write.
+The **chat** (**Ctrl+T**, **⌘T** on a Mac) and your **friends** open beside the game, so the game goes on while you write. The **statistics** button steps through one compact line (what it shows is yours to choose under Settings › Sound & Wi-Fi), every number, and none; **Ctrl+Shift+S** (**⇧⌘S**, a key of your choice) shows or hides them. While you host, they show **each guest** too: their round trip, jitter, frames arriving and shown, frame times with a graph, bit rate, loss, lost and dropped frames, decoding time, and whether they come direct, through the relay or in a browser.
 
 <table>
   <tr>
@@ -536,6 +542,7 @@ Roughly the stream's bitrate per guest, plus 0.4 to 2.5 Mbit/s per webcam and re
 - **The app is more direct than a browser.** A browser's connection slows down whenever packets get lost, so a high bitrate can reach a friend in a browser late or in bursts. With the app, or with a lower bitrate, it is smooth. In a browser: Chrome or Edge, hardware acceleration switched on, the tab in front.
 - **A friend far away** (another country, another continent): the app, not a browser, and both on 0.8.3 or newer: the host then sends that friend parity with the picture, so that what gets lost on the long way is made again without waiting for it. A VPN does not help against loss on the way; a lower bitrate does, because a smaller frame has fewer pieces to lose, and **Auto** in the friend's picture choice moves to the smaller picture by itself when too much gets lost.
 - **Look at the numbers:** **Stats** in the stream menu's dock shows them on the picture, in the app and in a browser alike: pressed once a compact line (by default the frames shown a second, the round trip, the bit rate and the loss), twice every number, a third time off. What the line shows and the corner it stands in: **Settings → Sound & Wi-Fi → Stream statistics while playing** (in a browser under **General**). Packet loss points to the connection; a long queue, old frames and dropped frames to a computer that cannot decode or draw fast enough.
+- **How each friend is doing, as the host:** with the statistics on, the host sees a line for every guest (a dot in front: green, amber or red; what the line shows is chosen under **Each guest's line**), or in Detailed a card each with every number and a graph of their frame times. Their apps and pages (1.0.1 and newer) send what only they can measure once a second; for an older one the host sees its round trip and loss. The key under **Key to show or hide them** works while you play; sharing this computer, on Windows and a Mac also while the game is in front, so the numbers come up over it without leaving the game.
 - **The picture is cut off at the edges?** Stream menu → **Picture** → **Fit**.
 
 **Do I have to forward a port in my router?**
