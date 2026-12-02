@@ -34,11 +34,24 @@ foreach(_key SUPPORTER SKIN PROOF)
 	set(CTMOBILE_${_key}_PUBKEY "${_ct_key}")
 endforeach()
 
-# The co-play library, guest side only: no tests, no simulator, no web gateway, no relay
+# The project's relay for supporters, as the desktop app knows it (gui/CMakeLists.txt): hosting through it
+foreach(_relay ADDRESS IDENTITY)
+	file(STRINGS "${CTMOBILE_ROOT}/gui/CMakeLists.txt" _ct_relay_line REGEX "set\\(PSRPT_RELAY_${_relay} \"[^\"]*\"")
+	string(REGEX MATCH "\"[^\"]*\"" _ct_relay "${_ct_relay_line}")
+	string(REPLACE "\"" "" _ct_relay "${_ct_relay}")
+	set(CTMOBILE_RELAY_${_relay} "${_ct_relay}")
+endforeach()
+
+# The co-play library: no tests, no simulator, no relay of one's own; the WebRTC side for friends in
+# a web browser while hosting (libdatachannel, fetched and built in, with OpenSSL for its encryption)
+option(CTMOBILE_WEB "Friends in a web browser while hosting (libdatachannel)" ON)
 set(COPLAY_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
 set(COPLAY_ENABLE_SIM OFF CACHE BOOL "" FORCE)
-set(COPLAY_ENABLE_WEB OFF CACHE BOOL "" FORCE)
+set(COPLAY_ENABLE_WEB ${CTMOBILE_WEB} CACHE BOOL "" FORCE)
 set(COPLAY_ENABLE_RELAY OFF CACHE BOOL "" FORCE)
+if(CTMOBILE_WEB)
+	find_package(OpenSSL REQUIRED) # libdatachannel's DTLS
+endif()
 if(NOT TARGET coplay)
 	add_subdirectory("${CTMOBILE_ROOT}/coplay" "${CMAKE_CURRENT_BINARY_DIR}/coplay")
 endif()
@@ -114,7 +127,8 @@ set_target_properties(ctmobile PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(ctmobile PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_definitions(ctmobile PRIVATE CTMOBILE_VERSION="${CTMOBILE_VERSION}"
 	CTMOBILE_SUPPORTER_PUBKEY="${CTMOBILE_SUPPORTER_PUBKEY}" CTMOBILE_SKIN_PUBKEY="${CTMOBILE_SKIN_PUBKEY}"
-	CTMOBILE_PROOF_PUBKEY="${CTMOBILE_PROOF_PUBKEY}")
+	CTMOBILE_PROOF_PUBKEY="${CTMOBILE_PROOF_PUBKEY}"
+	CTMOBILE_RELAY_ADDRESS="${CTMOBILE_RELAY_ADDRESS}" CTMOBILE_RELAY_IDENTITY="${CTMOBILE_RELAY_IDENTITY}")
 target_link_libraries(ctmobile PUBLIC coplay PRIVATE ${CTMOBILE_OPUS})
 
 if(CTMOBILE_TESTS)

@@ -1,28 +1,56 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
-// Sharing one's own console or game computer from the phone or tablet (ctmobile.h, "hosting"):
-// coplay's Host as the desktop app runs it while sharing, fed by ct_console or ct_gc, with the
-// meeting point so that friends get in without a forwarded port.
+// Sharing from the phone or tablet (ctmobile.h, "hosting"): coplay's Host as the desktop app runs
+// it while sharing, fed by one's own console (ct_console), game computer (ct_gc) or this device's
+// own screen (ct_host_share_device), with what the desktop's Host page offers around it: the
+// meeting point, friends in a web browser, a relay, the list of public rooms and the room code
+// (gui/src/coplayrooms.cpp does the same two with Qt), and the host's own voice chat.
 
 #include "ctmobile.h"
 #include "ctinternal.h"
 
+#include <coplay/friends_crypto.h>
 #include <coplay/host.h>
 #include <coplay/invite.h>
 #include <coplay/meet.h>
+#include <coplay/relay.h>
+#include <coplay/roomcode.h>
 #include <coplay/stun.h>
+#include <coplay/supporter.h>
+#include <coplay/web.h>
+
+#include <opus.h>
 
 #include <algorithm>
+#include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
+#include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
+#include <thread>
 #include <vector>
+
+#ifndef CTMOBILE_RELAY_ADDRESS
+#define CTMOBILE_RELAY_ADDRESS ""
+#endif
+#ifndef CTMOBILE_RELAY_IDENTITY
+#define CTMOBILE_RELAY_IDENTITY ""
+#endif
+#ifndef CTMOBILE_SUPPORTER_PUBKEY
+#define CTMOBILE_SUPPORTER_PUBKEY ""
+#endif
 
 using namespace coplay;
 
 namespace {
+
+/** Friends in a room without a relay: eight with the host (16 with a relay: kRoomGuests). */
+constexpr size_t kDirectGuests = 7;
 
 void Out(const std::string &text, char *out, size_t size)
 {
@@ -55,6 +83,133 @@ std::string Js(const std::string &s)
 	return out + "\"";
 }
 
+std::string Hex(const uint8_t *d, size_t n)
+{
+	static const char *digits = "0123456789abcdef";
+	std::string s;
+	s.reserve(n * 2);
+	for(size_t i = 0; i < n; i++)
+	{
+		s += digits[d[i] >> 4];
+		s += digits[d[i] & 15];
+	}
+	return s;
+}
+
+std::string RandomHex(size_t bytes)
+{
+	std::vector<uint8_t> raw(bytes);
+	RandomBytes(raw.data(), raw.size());
+	return Hex(raw.data(), raw.size());
+}
+
+std::string BlobHex(const BlobRef &b) { return b.Valid() ? Hex(b.hash.data(), b.hash.size()) : std::string(); }
+
+/** A value in a form (application/x-www-form-urlencoded): everything but the unreserved characters escaped. */
+std::string FormValue(const std::string &s)
+{
+	std::string out;
+	for(unsigned char c : s)
+	{
+		if((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~')
+			out += static_cast<char>(c);
+		else
+		{
+			char b[4];
+			std::snprintf(b, sizeof(b), "%%%02X", c);
+			out += b;
+		}
+	}
+	return out;
+}
+
+std::string Form(const std::vector<std::pair<std::string, std::string>> &fields)
+{
+	std::string body;
+	for(const auto &f : fields)
+		body += (body.empty() ? "" : "&") + f.first + "=" + FormValue(f.second);
+	return body;
+}
+
+// What the list answers is a small JSON object; these read one field of it at its top level, which is all it needs.
+size_t JsonField(const std::string &body, const std::string &key)
+{
+	const std::string quoted = "\"" + key + "\"";
+	size_t at = 0;
+	while((at = body.find(quoted, at)) != std::string::npos)
+	{
+		size_t p = at + quoted.size();
+		while(p < body.size() && (body[p] == ' ' || body[p] == '\t' || body[p] == '\n' || body[p] == '\r'))
+			p++;
+		if(p < body.size() && body[p] == ':')
+		{
+			p++;
+			while(p < body.size() && (body[p] == ' ' || body[p] == '\t' || body[p] == '\n' || body[p] == '\r'))
+				p++;
+			return p;
+		}
+		at = p;
+	}
+	return std::string::npos;
+}
+
+bool JsonBool(const std::string &body, const std::string &key)
+{
+	const size_t p = JsonField(body, key);
+	return p != std::string::npos && body.compare(p, 4, "true") == 0;
+}
+
+int JsonInt(const std::string &body, const std::string &key, int fallback)
+{
+	const size_t p = JsonField(body, key);
+	if(p == std::string::npos || p >= body.size() || !(body[p] == '-' || (body[p] >= '0' && body[p] <= '9')))
+		return fallback;
+	return std::atoi(body.c_str() + p);
+}
+
+std::string JsonText(const std::string &body, const std::string &key)
+{
+	size_t p = JsonField(body, key);
+	if(p == std::string::npos || p >= body.size() || body[p] != '"')
+		return std::string();
+	std::string out;
+	for(p++; p < body.size() && body[p] != '"'; p++)
+	{
+		if(body[p] == '\\' && p + 1 < body.size())
+		{
+			p++;
+			const char e = body[p];
+			if(e == 'n')
+				out += '\n';
+			else if(e == 't')
+				out += '\t';
+			else if(e == 'u' && p + 4 < body.size())
+			{
+				const unsigned v = static_cast<unsigned>(std::strtoul(body.substr(p + 1, 4).c_str(), nullptr, 16));
+				p += 4;
+				if(v < 0x80)
+					out += static_cast<char>(v);
+				else if(v < 0x800)
+				{
+					out += static_cast<char>(0xc0 | (v >> 6));
+					out += static_cast<char>(0x80 | (v & 0x3f));
+				}
+				else
+				{
+					out += static_cast<char>(0xe0 | (v >> 12));
+					out += static_cast<char>(0x80 | ((v >> 6) & 0x3f));
+					out += static_cast<char>(0x80 | (v & 0x3f));
+				}
+			}
+			else
+				out += e;
+		}
+		else
+			out += body[p];
+	}
+	return out;
+}
+
 const char *ModeOf(MixMode m)
 {
 	switch(m)
@@ -66,6 +221,175 @@ const char *ModeOf(MixMode m)
 	}
 }
 
+/** How the list of public rooms names who controls (gui/src/streamsession_coplay.cpp, ControlName). */
+const char *ControlOf(MixMode m)
+{
+	switch(m)
+	{
+		case MixMode::LastActive: return "turns";
+		case MixMode::HostOnly: return "host";
+		case MixMode::EachOwn: return "each";
+		default: return "all";
+	}
+}
+
+const char *PolicyOf(JoinPolicy p)
+{
+	switch(p)
+	{
+		case JoinPolicy::WatchFirst: return "watch";
+		case JoinPolicy::Ask: return "ask";
+		default: return "open";
+	}
+}
+
+/** The first letter of a name, as the list shows players (only initials, never names); "?" for none. */
+std::string Initial(const std::string &name)
+{
+	size_t i = 0;
+	while(i < name.size() && (name[i] == ' ' || name[i] == '\t'))
+		i++;
+	if(i >= name.size())
+		return "?";
+	const unsigned char c = static_cast<unsigned char>(name[i]);
+	if(c < 0x80)
+	{
+		if((c >= 'a' && c <= 'z'))
+			return std::string(1, static_cast<char>(c - 'a' + 'A'));
+		if((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))
+			return std::string(1, static_cast<char>(c));
+		return "?";
+	}
+	// A letter beyond ASCII: kept as it is, the whole of it
+	size_t n = (c >= 0xf0) ? 4 : (c >= 0xe0) ? 3 : (c >= 0xc0) ? 2 : 1;
+	return name.substr(i, std::min(n, name.size() - i));
+}
+
+bool TitleId(const std::string &id)
+{
+	if(id.size() != 9)
+		return false;
+	for(size_t i = 0; i < 9; i++)
+	{
+		const char c = id[i];
+		if(i < 4 ? !(c >= 'A' && c <= 'Z') : !(c >= '0' && c <= '9'))
+			return false;
+	}
+	return true;
+}
+
+uint64_t SteadyMs()
+{
+	return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+		std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+
+/** The list of public rooms next to a meeting point (psrpt_meet.php → psrpt_rooms.php). */
+std::string RoomsUrlFor(const std::string &meet_url)
+{
+	const std::string meet = "psrpt_meet.php";
+	if(meet_url.size() > meet.size() && meet_url.compare(meet_url.size() - meet.size(), meet.size(), meet) == 0)
+		return meet_url.substr(0, meet_url.size() - meet.size()) + "psrpt_rooms.php";
+	return std::string();
+}
+
+bool ProjectRelay(RelayLink &link)
+{
+	const std::string address = CTMOBILE_RELAY_ADDRESS;
+	const std::string identity = CTMOBILE_RELAY_IDENTITY;
+	if(address.empty() || identity.empty())
+		return false;
+	return DecodeRelayLink("psrpt-relay://" + address + "/" + identity, link, nullptr);
+}
+
+struct RoomText
+{
+	bool listed = false;
+	std::string title;
+	std::string game;
+	std::string lang;
+	std::string console;
+	std::string title_id;
+	bool gc = false;
+};
+
+/** Gathers 16-bit samples of any rate into 48 kHz stereo Opus frames of 10 ms, as a console sends its sound. */
+class GamePacker
+{
+	public:
+		~GamePacker()
+		{
+			if(encoder)
+				opus_encoder_destroy(encoder);
+		}
+
+		template<typename Out>
+		void Push(const int16_t *pcm, size_t frames, int channels, int rate, Out out)
+		{
+			if(!pcm || !frames || channels < 1 || rate < 8000)
+				return;
+			if(!encoder)
+			{
+				int err = 0;
+				encoder = opus_encoder_create(48000, 2, OPUS_APPLICATION_RESTRICTED_LOWDELAY, &err);
+				if(err != OPUS_OK)
+				{
+					encoder = nullptr;
+					return;
+				}
+				opus_encoder_ctl(encoder, OPUS_SET_BITRATE(160000)); // as the desktop's This computer
+				opus_encoder_ctl(encoder, OPUS_SET_COMPLEXITY(3));
+			}
+			// Stereo, continuing from the last frame of the call before (no seam between calls)
+			std::vector<int16_t> work;
+			work.reserve((frames + 1) * 2);
+			if(have_tail)
+				work.insert(work.end(), tail, tail + 2);
+			for(size_t i = 0; i < frames; i++)
+			{
+				const int16_t l = pcm[i * channels];
+				const int16_t r = channels > 1 ? pcm[i * channels + 1] : l;
+				work.push_back(l);
+				work.push_back(r);
+			}
+			const size_t n = work.size() / 2;
+			if(rate == 48000)
+				out_pcm.insert(out_pcm.end(), work.begin() + (have_tail ? 2 : 0), work.end());
+			else if(n >= 2)
+			{
+				const double step = static_cast<double>(rate) / 48000.0;
+				for(; phase < static_cast<double>(n - 1); phase += step)
+				{
+					const size_t i = static_cast<size_t>(phase);
+					const double f = phase - static_cast<double>(i);
+					out_pcm.push_back(static_cast<int16_t>(work[i * 2] * (1 - f) + work[(i + 1) * 2] * f));
+					out_pcm.push_back(static_cast<int16_t>(work[i * 2 + 1] * (1 - f) + work[(i + 1) * 2 + 1] * f));
+				}
+				phase -= static_cast<double>(n - 1);
+			}
+			tail[0] = work[(n - 1) * 2];
+			tail[1] = work[(n - 1) * 2 + 1];
+			have_tail = rate != 48000; // at 48 kHz nothing is interpolated
+			size_t at = 0;
+			uint8_t packet[1500];
+			while(out_pcm.size() - at >= 480 * 2)
+			{
+				const int bytes = opus_encode(encoder, out_pcm.data() + at, 480, packet, sizeof(packet));
+				if(bytes > 0)
+					out(packet, static_cast<size_t>(bytes));
+				at += 480 * 2;
+			}
+			out_pcm.erase(out_pcm.begin(), out_pcm.begin() + static_cast<std::ptrdiff_t>(at));
+		}
+
+	private:
+		OpusEncoder *encoder = nullptr;
+		std::vector<int16_t> out_pcm;
+		int16_t tail[2] = {0, 0};
+		bool have_tail = false;
+		double phase = 0;
+};
+
 } // namespace
 
 struct ct_host
@@ -74,38 +398,116 @@ struct ct_host
 	std::unique_ptr<Host> host;
 	ct_callbacks cb{};
 	std::string name;
-	std::string invite;
 	std::mutex mutex;
 	ct_console *console = nullptr;
 	ct_gc *gc = nullptr;
+	bool device = false;
+
+	// What friends get to join, made at the start (and again when the relay falls back)
+	std::string address;
+	std::string invite;
+	std::string web_link;
+	std::string meet_invite; // Invite::meet: "" for the default meeting point
+	std::string stun_text;
+	bool meet_on = true;
+	bool web_wanted = true;
+	bool relay_project = false;
+	bool fell_back = false;
+
+	// The room, as the list shows it and the room code leads to it
+	std::mutex room_mutex;
+	std::condition_variable room_wake;
+	std::thread room_thread;
+	bool room_stop = false;
+	bool room_changed = true;
+	RoomText room;
+	std::string supporter_key;
+	std::string rooms_url;
+	// The list's side of the room (only the room thread changes these, under room_mutex)
+	std::string room_id = RandomHex(8);
+	std::string room_token = RandomHex(16);
+	bool room_announced = false;
+	std::string list_problem;
+	std::string announced_form;
+	uint64_t next_announce = 0;
+	// The room code
+	std::string code_shown;
+	bool code_kept = false;
+	bool code_refused = false;
+	bool code_sent = false;
+	std::string code_problem;
+	std::string code_alias_id;
+	friends::CodeAlias code_alias;
+	std::string code_token = RandomHex(16);
+	std::string code_invite;
+	/** What the code was last sent to lead to: sent again at once when that changes. */
+	std::string code_for;
+	uint64_t next_code = 0;
+
+	// This device's sound, and the host's own voice
+	std::mutex audio_mutex;
+	GamePacker game;
+	bool mic_open = false;
+	bool mic_muted = false;
+	OpusEncoder *mic_encoder = nullptr;
+	std::vector<int16_t> mic;
+	double mic_phase = 0;
+	std::mutex voice_mutex;
+	std::map<uint8_t, OpusDecoder *> voices;
+
+	~ct_host()
+	{
+		if(mic_encoder)
+			opus_encoder_destroy(mic_encoder);
+		for(auto &v : voices)
+			opus_decoder_destroy(v.second);
+	}
 
 	/** Who is here, as a guest's state has them (the host first, slot 0), for the app's lists. */
 	void SendState()
 	{
 		if(!cb.state || !host)
 			return;
+		const std::vector<GuestInfo> guests = host->Guests();
 		std::string j = "{\"you\":0,\"mode\":\"" + std::string(ModeOf(host->GetMixMode())) + "\"";
 		j += ",\"locked\":" + std::string(host->Locked() ? "true" : "false");
 		j += ",\"players\":[{\"slot\":0,\"name\":" + Js(name) + ",\"host\":true,\"canControl\":true,\"inControl\":"
-			+ (host->HostInControl() ? "true" : "false") + "}";
-		for(const GuestInfo &g : host->Guests())
+			+ (host->HostInControl() ? "true" : "false") + ",\"avatar\":\"" + BlobHex(host->OwnAvatar()) + "\""
+			+ ",\"media\":" + std::to_string(host->LocalMedia()) + "}";
+		for(const GuestInfo &g : guests)
 		{
 			j += ",{\"slot\":" + std::to_string(g.slot) + ",\"name\":" + Js(g.name) + ",\"host\":false";
 			j += ",\"canControl\":" + std::string(g.can_control ? "true" : "false");
 			j += ",\"inControl\":" + std::string(g.in_control ? "true" : "false");
 			j += ",\"controller\":" + std::to_string(static_cast<int>(g.controller));
 			j += ",\"battery\":" + std::to_string(g.battery) + ",\"media\":" + std::to_string(g.media);
-			j += ",\"rtt\":" + std::to_string(g.rtt_ms) + ",\"web\":" + std::string(g.web ? "true" : "false") + "}";
+			j += ",\"rtt\":" + std::to_string(g.rtt_ms) + ",\"web\":" + std::string(g.web ? "true" : "false");
+			j += ",\"supporter\":" + std::string(g.supporter ? "true" : "false");
+			j += ",\"avatar\":\"" + BlobHex(g.avatar) + "\"}";
 		}
 		j += "],\"pending\":[";
 		bool first = true;
 		for(const PendingGuest &p : host->Pending())
 		{
-			j += std::string(first ? "" : ",") + "{\"id\":\"" + std::to_string(p.id) + "\",\"name\":" + Js(p.name) + "}";
+			j += std::string(first ? "" : ",") + "{\"id\":\"" + std::to_string(p.id) + "\",\"name\":" + Js(p.name)
+				+ ",\"web\":" + (p.web ? "true" : "false") + "}";
 			first = false;
 		}
 		const HostReach r = host->Reach();
-		j += "],\"meet\":" + std::to_string(static_cast<int>(r.meet)) + ",\"publicAddress\":" + Js(r.public_address) + "}";
+		j += "],\"meet\":" + std::to_string(static_cast<int>(r.meet)) + ",\"publicAddress\":" + Js(r.public_address);
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			j += ",\"invite\":" + Js(invite) + ",\"web\":" + Js(web_link);
+			j += ",\"source\":\"" + std::string(console ? "console" : gc ? "gc" : device ? "device" : "") + "\"";
+		}
+		{
+			std::lock_guard<std::mutex> lock(room_mutex);
+			j += ",\"code\":" + Js(code_kept ? code_shown : std::string()) + ",\"codeProblem\":" + Js(code_problem);
+			j += ",\"listed\":" + std::string(room_announced && list_problem.empty() ? "true" : "false");
+			j += ",\"listProblem\":" + Js(room.listed ? list_problem : std::string());
+		}
+		j += ",\"relay\":" + std::to_string(static_cast<int>(r.relay)) + ",\"relayError\":" + Js(r.relay_error);
+		j += ",\"relayFallback\":" + std::string(r.relay_fallback ? "true" : "false") + "}";
 		cb.state(cb.user, j.c_str());
 	}
 
@@ -117,11 +519,343 @@ struct ct_host
 		else if(gc)
 			ctinternal::GcMixed(gc, p);
 	}
+
+	/** The invite friends use, and the link for web browsers, as they are now. Under mutex. */
+	void MakeInvites()
+	{
+		Invite inv;
+		inv.port = host->Port();
+		inv.secret = config.secret;
+		if(meet_on)
+			inv.meet = meet_invite;
+		const bool relay = config.relay.Valid() && !fell_back;
+		if(relay)
+		{
+			// Every invite names the relay: this device's own port lets nobody in then
+			inv.host = config.relay.host;
+			inv.port = config.relay.port;
+		}
+		else
+			inv.host = address;
+		invite = (inv.host.empty() && !meet_on) ? std::string() : EncodeInvite(inv);
+		// What the list and the room code give: an invite that names no address (the meeting point finds the host)
+		Invite anywhere = inv;
+		anywhere.host.clear();
+		code_invite = meet_on ? EncodeInvite(anywhere) : invite;
+		web_link.clear();
+		if(host->WebGuestsOn() || (relay && config.web.enabled))
+		{
+			const std::string console_kind = console ? (ctinternal::ConsoleStream(console).ps5 ? "ps5" : "ps4") : gc ? "pc" : "";
+			web_link = WebInviteLink(kDefaultWebUrl, config.secret, meet_invite, WebStunForLink(stun_text), name, console_kind);
+		}
+	}
+
+	void OnReach()
+	{
+		const HostReach r = host->Reach();
+		bool changed = false;
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			if(r.relay_fallback && !fell_back)
+			{
+				// The project's relay turned the key away: friends join this device directly now
+				fell_back = true;
+				MakeInvites();
+				changed = true;
+			}
+		}
+		if(changed)
+			RoomChanged();
+		SendState();
+	}
+
+	void RoomChanged()
+	{
+		{
+			std::lock_guard<std::mutex> lock(room_mutex);
+			room_changed = true;
+		}
+		room_wake.notify_all();
+	}
+
+	// ------------------------------------------------------------------ the list of public rooms and the room code
+
+	/** One request to the list, on the room thread; the answer's body, or nothing when none came. */
+	bool Ask(const std::string &body, std::string &answer)
+	{
+		if(!cb.http_post || rooms_url.empty())
+			return false;
+		HttpResponse response;
+		if(!cb.http_post(cb.user, &response, rooms_url.c_str(), body.c_str(), 10000))
+			return false;
+		answer = response.body;
+		return true;
+	}
+
+	/** The room as the list takes it (gui/src/coplayrooms.cpp, CoPlayRoomAnnouncer::Announce). */
+	std::string AnnounceForm(const RoomText &r, const std::string &code_inv)
+	{
+		const std::vector<GuestInfo> guests = host->Guests();
+		std::string initials = Initial(name);
+		for(const GuestInfo &g : guests)
+			initials += Initial(g.name);
+		std::string key;
+		if(!supporter_key.empty())
+		{
+			// Only while valid, and the list is the project's own (no other list exists for these apps)
+			if(CheckSupporterKey(supporter_key, CTMOBILE_SUPPORTER_PUBKEY, static_cast<int64_t>(std::time(nullptr)), {}) == SupporterCheck::Valid)
+				key = supporter_key;
+		}
+		std::vector<std::pair<std::string, std::string>> f = {
+			{"v", "1"}, {"action", "announce"}, {"id", room_id}, {"token", room_token},
+			{"title", r.title.empty() ? name + "'s room" : r.title}, {"lang", r.lang}, {"game", r.game}, {"host", name},
+			{"players", std::to_string(1 + guests.size())}, {"max", std::to_string(host->MaxGuests() + 1)},
+			{"policy", PolicyOf(host->GetJoinPolicy())}, {"control", ControlOf(host->GetMixMode())},
+			{"web", web_link.empty() ? "0" : "1"}, {"invite", code_inv}, {"proto", std::to_string(kProtocolVersion)},
+			{"title_id", TitleId(r.title_id) ? r.title_id : std::string()}, {"console", r.console}, {"cover", ""},
+			{"initials", initials}, {"twitch", ""}};
+		if(r.gc)
+			f.push_back({"gc", "1"});
+		if(!key.empty())
+			f.push_back({"supporter", key});
+		return Form(f);
+	}
+
+	void RoomLoop()
+	{
+		std::unique_lock<std::mutex> lock(room_mutex);
+		while(!room_stop)
+		{
+			const uint64_t now = SteadyMs();
+			const bool changed = room_changed;
+			room_changed = false;
+			RoomText r = room;
+			// Nothing of the host's or the invites' while holding the room's lock: they call back
+			lock.unlock();
+			std::string code_inv, web;
+			{
+				std::lock_guard<std::mutex> l(mutex);
+				code_inv = code_invite;
+				web = web_link;
+			}
+			const bool locked = host->Locked();
+			lock.lock();
+			const bool can_list = meet_on && !rooms_url.empty() && !code_inv.empty();
+
+			// The list of public rooms
+			if(r.listed && can_list && !locked)
+			{
+				lock.unlock();
+				const std::string form = AnnounceForm(r, code_inv);
+				lock.lock();
+				if(changed || form != announced_form || now >= next_announce)
+				{
+					lock.unlock();
+					std::string answer;
+					const bool got = Ask(form, answer);
+					lock.lock();
+					room_announced = true;
+					announced_form = form;
+					std::string problem;
+					int poll = 15000;
+					if(!got)
+						problem = "The list of public rooms did not answer.";
+					else if(!JsonBool(answer, "ok"))
+					{
+						problem = JsonText(answer, "error");
+						if(problem.empty())
+							problem = "The list of public rooms did not take the room.";
+					}
+					else
+						poll = JsonInt(answer, "poll", 15000);
+					next_announce = SteadyMs() + static_cast<uint64_t>(std::max(5000, std::min(60000, poll)));
+					if(problem != list_problem)
+					{
+						list_problem = problem;
+						lock.unlock();
+						SendState();
+						lock.lock();
+					}
+				}
+			}
+			else if(room_announced)
+			{
+				// Off the list: not public any more, or closed to newcomers
+				room_announced = false;
+				announced_form.clear();
+				list_problem.clear();
+				lock.unlock();
+				std::string answer;
+				Ask(Form({{"v", "1"}, {"action", "remove"}, {"id", room_id}, {"token", room_token}}), answer);
+				SendState();
+				lock.lock();
+			}
+			else if(r.listed)
+			{
+				// Public, but not on the list now: without the meeting point it cannot be; closed, it is not meant to
+				const std::string problem = can_list ? std::string() : "A public room needs the meeting point (Settings › Network).";
+				if(problem != list_problem)
+				{
+					list_problem = problem;
+					lock.unlock();
+					SendState();
+					lock.lock();
+				}
+			}
+
+			// The room code: for every session, listed or not, while the meeting point is on
+			if(can_list && !code_refused && (code_inv + "\n" + web != code_for || now >= next_code))
+			{
+				code_for = code_inv + "\n" + web;
+				if(code_alias_id.empty())
+				{
+					// PBKDF2: a fraction of a second, off every other thread
+					const std::string digits = RoomCode(config.secret);
+					lock.unlock();
+					const friends::CodeAlias alias = RoomCodeAlias(digits);
+					lock.lock();
+					code_alias = alias;
+					code_alias_id = Hex(alias.id.data(), alias.id.size());
+					code_shown = friends::FormatFriendCode(digits);
+				}
+				friends::Bytes sealed;
+				std::string problem;
+				bool kept = code_kept;
+				uint64_t again = 60000;
+				if(!SealRoomCode(code_alias, code_inv, web, sealed))
+				{
+					problem = "This session's invite is too long for a room code.";
+					kept = false;
+					code_refused = true;
+				}
+				else
+				{
+					const std::string form = Form({{"v", "1"}, {"action", "code"}, {"alias", code_alias_id}, {"token", code_token},
+						{"data", Base64UrlEncode(sealed.data(), sealed.size())}});
+					lock.unlock();
+					std::string answer;
+					const bool got = Ask(form, answer);
+					lock.lock();
+					code_sent = true;
+					if(got && JsonBool(answer, "ok"))
+					{
+						kept = true;
+						again = static_cast<uint64_t>(std::max(15000, std::min(300000, JsonInt(answer, "refresh", 60000))));
+					}
+					else
+					{
+						const std::string error = got ? JsonText(answer, "error") : std::string();
+						if(error == "this code belongs to somebody else")
+						{
+							code_refused = true;
+							kept = false;
+							problem = "Another session has the same room code right now.";
+						}
+						else
+						{
+							// The list may be back in a moment; a code it kept stays good for a few minutes meanwhile
+							problem = !got ? "The list of rooms did not answer." : error.empty() ? "The list of rooms did not take the room code." : error;
+							again = 30000;
+						}
+					}
+				}
+				next_code = SteadyMs() + again;
+				if(kept != code_kept || problem != code_problem)
+				{
+					code_kept = kept;
+					code_problem = problem;
+					lock.unlock();
+					SendState();
+					lock.lock();
+				}
+			}
+
+			if(room_stop || room_changed)
+				continue;
+			uint64_t until = SteadyMs() + 60000;
+			if(room_announced || (r.listed && can_list))
+				until = std::min(until, std::max(next_announce, SteadyMs() + 400));
+			if(can_list && !code_refused)
+				until = std::min(until, std::max(next_code, SteadyMs() + 400));
+			const uint64_t wait = until > SteadyMs() ? until - SteadyMs() : 0;
+			room_wake.wait_for(lock, std::chrono::milliseconds(wait), [this] { return room_stop || room_changed; });
+		}
+		// The end: off the list, and the code leads nowhere any more
+		const bool was_listed = room_announced;
+		const bool had_code = code_sent && !code_alias_id.empty();
+		room_announced = false;
+		lock.unlock();
+		std::string answer;
+		if(was_listed)
+			Ask(Form({{"v", "1"}, {"action", "remove"}, {"id", room_id}, {"token", room_token}}), answer);
+		if(had_code)
+			Ask(Form({{"v", "1"}, {"action", "uncode"}, {"alias", code_alias_id}, {"token", code_token}}), answer);
+	}
+
+	// ------------------------------------------------------------------ friends' voices
+
+	void OnVoice(uint8_t slot, const uint8_t *data, size_t size)
+	{
+		if(!cb.audio)
+			return;
+		std::vector<int16_t> out(5760);
+		int frames = 0;
+		{
+			std::lock_guard<std::mutex> lock(voice_mutex);
+			OpusDecoder *&d = voices[slot];
+			if(!d)
+			{
+				int err = 0;
+				d = opus_decoder_create(48000, 1, &err);
+				if(err != OPUS_OK)
+				{
+					d = nullptr;
+					return;
+				}
+			}
+			frames = opus_decode(d, data, static_cast<opus_int32>(size), out.data(), 5760, 0);
+		}
+		if(frames > 0)
+			cb.audio(cb.user, CT_STREAM_VOICE + slot, out.data(), static_cast<size_t>(frames), 1, 48000);
+	}
+
+	std::set<std::string> blobs_sent;
+
+	/** Players' pictures the app has not had yet, by their hash. */
+	void SendBlobs()
+	{
+		if(!cb.blob || !host)
+			return;
+		std::vector<BlobRef> refs;
+		for(const GuestInfo &g : host->Guests())
+			if(g.avatar.Valid())
+				refs.push_back(g.avatar);
+		const BlobRef own = host->OwnAvatar();
+		if(own.Valid())
+			refs.push_back(own);
+		for(const BlobRef &ref : refs)
+		{
+			const std::string hex = BlobHex(ref);
+			{
+				std::lock_guard<std::mutex> lock(mutex);
+				if(blobs_sent.count(hex))
+					continue;
+			}
+			BlobData data = host->Avatar(ref.hash);
+			if(!data || data->empty())
+				continue;
+			{
+				std::lock_guard<std::mutex> lock(mutex);
+				blobs_sent.insert(hex);
+			}
+			cb.blob(cb.user, hex.c_str(), data->data(), data->size());
+		}
+	}
 };
 
 extern "C" {
 
-ct_host *ct_host_new(const char *name, const uint8_t *avatar, size_t avatar_size, int max_guests, int ask,
+ct_host *ct_host_new(const char *name, const uint8_t *avatar, size_t avatar_size, int max_guests, int policy,
 	const ct_callbacks *callbacks, char *error, size_t error_size)
 {
 	auto h = std::make_unique<ct_host>();
@@ -131,12 +865,13 @@ ct_host *ct_host_new(const char *name, const uint8_t *avatar, size_t avatar_size
 	HostConfig &c = h->config;
 	c.port = 0; // any free one
 	c.name = h->name;
-	if(avatar && avatar_size)
+	if(avatar && avatar_size && avatar_size <= kMaxAvatarSize)
 		c.avatar.assign(avatar, avatar + avatar_size);
 	c.secret = GenerateSecret();
-	c.max_guests = static_cast<size_t>(std::max(1, std::min(15, max_guests)));
-	c.join_policy = ask ? JoinPolicy::Ask : JoinPolicy::Open;
+	c.max_guests = static_cast<size_t>(std::max(1, std::min(static_cast<int>(kRoomGuests), max_guests)));
+	c.join_policy = policy == 2 ? JoinPolicy::Ask : policy == 1 ? JoinPolicy::WatchFirst : JoinPolicy::Open;
 	c.controller = ControllerKind::DualSense;
+	c.supporter_public_key = CTMOBILE_SUPPORTER_PUBKEY;
 	// The meeting point: friends elsewhere get in without a forwarded port
 	if(h->cb.http_post)
 	{
@@ -149,10 +884,151 @@ ct_host *ct_host_new(const char *name, const uint8_t *avatar, size_t avatar_size
 			return got != 0;
 		};
 		c.meet.stun_servers = DefaultStunServers();
+		h->rooms_url = RoomsUrlFor(c.meet.url);
 	}
+	else
+		h->meet_on = false;
 	(void)error;
 	(void)error_size;
 	return h.release();
+}
+
+int ct_host_set_network(ct_host *h, int meet, const char *stun)
+{
+	if(!h || h->host)
+		return 0;
+	if(!meet)
+	{
+		h->config.meet = MeetConfig{};
+		h->meet_on = false;
+		h->rooms_url.clear();
+		return 1;
+	}
+	if(!h->config.meet.Enabled())
+		return h->cb.http_post ? 0 : 1; // switched off before: the URL is gone
+	const std::string text = stun ? stun : "";
+	if(text.empty())
+		h->config.meet.stun_servers = DefaultStunServers();
+	else if(text == "off")
+		h->config.meet.stun_servers.clear();
+	else
+	{
+		StunServer server;
+		if(!ParseStunServer(text, server) || server.host.empty())
+			return 0;
+		h->config.meet.stun_servers = { server };
+	}
+	h->stun_text = text;
+	return 1;
+}
+
+int ct_host_set_web(ct_host *h, int on)
+{
+	if(!h || h->host)
+		return 0;
+	h->web_wanted = on != 0;
+	return on ? (WebGuestsSupported() ? 1 : 0) : 1;
+}
+
+int ct_relay_offered(void)
+{
+	RelayLink link;
+	return ProjectRelay(link) ? 1 : 0;
+}
+
+int ct_host_set_relay(ct_host *h, int mode, const char *key, char *error, size_t error_size)
+{
+	if(!h || h->host)
+		return 0;
+	h->config.relay = RelayLink();
+	h->relay_project = false;
+	h->config.relay_fallback = false;
+	if(mode == 0)
+		return 1;
+	const std::string text = key ? key : "";
+	std::string trimmed = text;
+	while(!trimmed.empty() && (trimmed.back() == ' ' || trimmed.back() == '\n' || trimmed.back() == '\r' || trimmed.back() == '\t'))
+		trimmed.pop_back();
+	while(!trimmed.empty() && (trimmed.front() == ' ' || trimmed.front() == '\n' || trimmed.front() == '\t'))
+		trimmed.erase(trimmed.begin());
+	if(mode == 1)
+	{
+		RelayLink link;
+		if(!ProjectRelay(link))
+		{
+			Out("This app does not know the project's relay.", error, error_size);
+			return 0;
+		}
+		// The key, or a whole link with it pasted in its place
+		std::string access = trimmed;
+		RelayLink pasted;
+		if(DecodeRelayLink(access, pasted, nullptr))
+			access = pasted.access;
+		if(access.empty() || !ValidRelayAccessKey(access))
+		{
+			Out(access.empty() ? "The relay needs your supporter key." : "That is not a key for the relay.", error, error_size);
+			return 0;
+		}
+		link.access = access;
+		h->config.relay = link;
+		h->relay_project = true;
+		// The project's relay may turn a key away: the session goes on without it then
+		h->config.relay_fallback = true;
+		return 1;
+	}
+	RelayLink link;
+	std::string why;
+	if(trimmed.empty() || !DecodeRelayLink(trimmed, link, &why))
+	{
+		Out(trimmed.empty() ? "Paste your relay's link." : why.empty() ? "That is not a relay link." : why, error, error_size);
+		return 0;
+	}
+	h->config.relay = link;
+	return 1;
+}
+
+void ct_host_set_room(ct_host *h, const char *json)
+{
+	if(!h || !json)
+		return;
+	const std::string j = json;
+	RoomText r;
+	r.listed = JsonBool(j, "public");
+	r.title = JsonText(j, "title");
+	r.game = JsonText(j, "game");
+	r.lang = JsonText(j, "lang");
+	r.console = JsonText(j, "console");
+	if(r.console != "ps5" && r.console != "ps4" && r.console != "pc" && r.console != "xbox")
+		r.console.clear();
+	r.title_id = JsonText(j, "titleId");
+	r.gc = JsonBool(j, "gc");
+	if(r.title.size() > 80)
+		r.title.resize(80);
+	if(r.game.size() > 80)
+		r.game.resize(80);
+	{
+		std::lock_guard<std::mutex> lock(h->room_mutex);
+		h->room = r;
+		h->room_changed = true;
+	}
+	h->room_wake.notify_all();
+}
+
+void ct_host_set_supporter(ct_host *h, const char *key)
+{
+	if(!h)
+		return;
+	const std::string k = key ? key : "";
+	{
+		std::lock_guard<std::mutex> lock(h->room_mutex);
+		h->supporter_key = k;
+		h->room_changed = true;
+	}
+	if(h->host)
+		h->host->SetOwnSupporterKey(k);
+	else
+		h->config.own_supporter_key = k;
+	h->room_wake.notify_all();
 }
 
 int ct_host_start(ct_host *h, const char *address, char *invite, size_t invite_size, char *error, size_t error_size)
@@ -160,6 +1036,18 @@ int ct_host_start(ct_host *h, const char *address, char *invite, size_t invite_s
 	if(!h || h->host)
 		return 0;
 	ct_host *self = h;
+	HostConfig &c = h->config;
+	// The room's size: eight with the host, sixteen with a relay
+	c.max_guests = std::min(c.max_guests, c.relay.Valid() ? static_cast<size_t>(kRoomGuests) : kDirectGuests);
+	h->meet_on = c.meet.Enabled();
+	h->meet_invite = h->meet_on ? MeetUrlToInvite(c.meet.url) : std::string();
+	// Friends without the app: through the meeting point to this device's WebRTC side, or to the relay's
+	if(h->web_wanted && h->meet_on && (WebGuestsSupported() || c.relay.Valid()))
+	{
+		c.web.enabled = true;
+		c.web.stun_servers = c.meet.stun_servers;
+		c.web.port = 0;
+	}
 	HostCallbacks hcb;
 	hcb.on_input_changed = [self] { self->Mixed(); };
 	hcb.on_keyframe_needed = [self] {
@@ -167,9 +1055,17 @@ int ct_host_start(ct_host *h, const char *address, char *invite, size_t invite_s
 			ctinternal::ConsoleKeyframe(self->console);
 		else if(self->gc)
 			ctinternal::GcKeyframe(self->gc);
+		else if(self->device && self->cb.keyframe)
+			self->cb.keyframe(self->cb.user);
 	};
-	hcb.on_guests_changed = [self] { self->SendState(); };
-	hcb.on_reach_changed = [self] { self->SendState(); };
+	hcb.on_guests_changed = [self] {
+		self->SendBlobs();
+		self->SendState();
+		self->RoomChanged();
+	};
+	hcb.on_pending_changed = [self] { self->SendState(); };
+	hcb.on_reach_changed = [self] { self->OnReach(); };
+	hcb.on_voice = [self](uint8_t slot, const uint8_t *data, size_t size) { self->OnVoice(slot, data, size); };
 	hcb.on_chat = [self](const ChatMessage &m) {
 		if(!self->cb.chat)
 			return;
@@ -177,7 +1073,7 @@ int ct_host_start(ct_host *h, const char *address, char *invite, size_t invite_s
 			+ ",\"text\":" + Js(m.text) + ",\"own\":" + (m.slot == 0 ? "true" : "false") + "}";
 		self->cb.chat(self->cb.user, j.c_str());
 	};
-	h->host = std::make_unique<Host>(h->config, hcb);
+	h->host = std::make_unique<Host>(c, hcb);
 	std::string why;
 	if(!h->host->Start(&why))
 	{
@@ -185,13 +1081,14 @@ int ct_host_start(ct_host *h, const char *address, char *invite, size_t invite_s
 		h->host.reset();
 		return 0;
 	}
-	// The invite: this device's address where one is given, else the meeting point alone finds it
-	Invite inv;
-	inv.host = address ? address : "";
-	inv.port = h->host->Port();
-	inv.secret = h->config.secret;
-	h->invite = EncodeInvite(inv);
-	Out(h->invite, invite, invite_size);
+	{
+		std::lock_guard<std::mutex> lock(h->mutex);
+		h->address = address ? address : "";
+		h->MakeInvites();
+		Out(h->invite, invite, invite_size);
+	}
+	h->room_thread = std::thread([self] { self->RoomLoop(); });
+	h->SendBlobs();
 	h->SendState();
 	return 1;
 }
@@ -200,30 +1097,152 @@ void ct_host_share_console(ct_host *h, ct_console *console)
 {
 	if(!h || !h->host)
 		return;
-	std::lock_guard<std::mutex> lock(h->mutex);
-	h->gc = nullptr;
-	h->console = console;
-	h->host->SetStreamInfo(ctinternal::ConsoleStream(console));
-	ctinternal::ConsoleShare(console, h->host.get());
+	{
+		std::lock_guard<std::mutex> lock(h->mutex);
+		h->gc = nullptr;
+		h->device = false;
+		h->console = console;
+		h->host->SetStreamInfo(ctinternal::ConsoleStream(console));
+		ctinternal::ConsoleShare(console, h->host.get());
+		h->MakeInvites(); // the console's kind for the link
+	}
+	h->SendState();
 }
 
 void ct_host_share_gc(ct_host *h, ct_gc *gc)
 {
 	if(!h || !h->host)
 		return;
-	std::lock_guard<std::mutex> lock(h->mutex);
-	h->console = nullptr;
-	h->gc = gc;
-	h->host->SetStreamInfo(ctinternal::GcStream(gc));
-	ctinternal::GcShare(gc, h->host.get());
+	{
+		std::lock_guard<std::mutex> lock(h->mutex);
+		h->console = nullptr;
+		h->device = false;
+		h->gc = gc;
+		h->host->SetStreamInfo(ctinternal::GcStream(gc));
+		ctinternal::GcShare(gc, h->host.get());
+		h->MakeInvites();
+	}
+	h->SendState();
+}
+
+void ct_host_share_device(ct_host *h, int width, int height, int fps)
+{
+	if(!h || !h->host)
+		return;
+	{
+		std::lock_guard<std::mutex> lock(h->mutex);
+		h->console = nullptr;
+		h->gc = nullptr;
+		h->device = true;
+		// H.264 from the device's encoder, as the desktop's This computer: no DualSense features
+		StreamInfo info;
+		info.codec = VideoCodec::H264;
+		info.width = static_cast<uint16_t>(std::max(16, std::min(3840, width)));
+		info.height = static_cast<uint16_t>(std::max(16, std::min(2160, height)));
+		info.fps = static_cast<uint8_t>(std::max(1, std::min(120, fps)));
+		info.ps5 = true;
+		info.dualsense = false;
+		info.source = GameSource::Computer;
+		h->host->SetStreamInfo(info);
+		AudioHeader audio;
+		audio.valid = true;
+		audio.channels = 2;
+		audio.bits = 16;
+		audio.rate = 48000;
+		audio.frame_size = 480;
+		h->host->SetAudioHeader(audio);
+		h->MakeInvites();
+	}
+	// Nobody can press in another app on a phone: the friends watch (outside the lock: it calls back at once)
+	h->host->SetMixMode(MixMode::HostOnly);
+	h->SendState();
+	h->RoomChanged();
+}
+
+void ct_host_device_video(ct_host *h, const uint8_t *data, size_t size)
+{
+	if(h && h->host && h->device && data && size)
+		h->host->PushVideo(data, size, 0, false);
+}
+
+void ct_host_device_audio(ct_host *h, const int16_t *pcm, size_t frames, int channels, int rate)
+{
+	if(!h || !h->host || !h->device)
+		return;
+	Host *host = h->host.get();
+	std::lock_guard<std::mutex> lock(h->audio_mutex);
+	h->game.Push(pcm, frames, channels, rate, [host](const uint8_t *packet, size_t size) { host->PushAudio(packet, size); });
+}
+
+void ct_host_set_mic(ct_host *h, int open, int muted)
+{
+	if(!h || !h->host)
+		return;
+	{
+		std::lock_guard<std::mutex> lock(h->audio_mutex);
+		h->mic_open = open != 0;
+		h->mic_muted = muted != 0;
+		h->mic.clear();
+	}
+	uint8_t media = h->host->LocalMedia() & ~static_cast<uint8_t>(kMediaVoice | kMediaMuted);
+	if(open)
+		media |= kMediaVoice | (muted ? kMediaMuted : 0);
+	h->host->SetLocalMedia(media);
+	h->SendState();
+}
+
+void ct_host_mic(ct_host *h, const int16_t *pcm, size_t frames, int rate)
+{
+	if(!h || !h->host || !pcm || !frames || rate <= 0)
+		return;
+	std::lock_guard<std::mutex> lock(h->audio_mutex);
+	if(!h->mic_open || h->mic_muted)
+		return;
+	if(!h->mic_encoder)
+	{
+		int err = 0;
+		h->mic_encoder = opus_encoder_create(48000, 1, OPUS_APPLICATION_VOIP, &err);
+		if(err != OPUS_OK)
+		{
+			h->mic_encoder = nullptr;
+			return;
+		}
+		opus_encoder_ctl(h->mic_encoder, OPUS_SET_BITRATE(32000)); // as the desktop app's voice chat
+	}
+	if(rate == 48000)
+		h->mic.insert(h->mic.end(), pcm, pcm + frames);
+	else if(frames >= 2)
+	{
+		const double step = static_cast<double>(rate) / 48000.0;
+		for(; h->mic_phase < static_cast<double>(frames - 1); h->mic_phase += step)
+		{
+			const size_t i = static_cast<size_t>(h->mic_phase);
+			const double f = h->mic_phase - static_cast<double>(i);
+			h->mic.push_back(static_cast<int16_t>(pcm[i] * (1 - f) + pcm[i + 1] * f));
+		}
+		h->mic_phase -= static_cast<double>(frames - 1);
+	}
+	size_t at = 0;
+	uint8_t packet[1500];
+	while(h->mic.size() - at >= 960)
+	{
+		const int n = opus_encode(h->mic_encoder, h->mic.data() + at, 960, packet, sizeof(packet));
+		if(n > 0)
+			h->host->PushVoice(packet, static_cast<size_t>(n));
+		at += 960;
+	}
+	h->mic.erase(h->mic.begin(), h->mic.begin() + static_cast<std::ptrdiff_t>(at));
 }
 
 void ct_host_set_mode(ct_host *h, int mode)
 {
 	if(!h || !h->host)
 		return;
+	if(h->device)
+		mode = 2; // only the host can play on a phone
 	h->host->SetMixMode(mode == 1 ? MixMode::LastActive : mode == 2 ? MixMode::HostOnly : mode == 3 ? MixMode::EachOwn : MixMode::Together);
 	h->SendState();
+	h->RoomChanged();
 }
 
 void ct_host_admit(ct_host *h, const char *pending_id, int allow)
@@ -244,6 +1263,7 @@ void ct_host_lock(ct_host *h, int locked)
 	{
 		h->host->SetLocked(locked != 0);
 		h->SendState();
+		h->RoomChanged(); // a closed room leaves the list
 	}
 }
 
@@ -273,6 +1293,16 @@ void ct_host_free(ct_host *h)
 			ctinternal::GcShare(h->gc, nullptr);
 		h->console = nullptr;
 		h->gc = nullptr;
+		h->device = false;
+	}
+	if(h->room_thread.joinable())
+	{
+		{
+			std::lock_guard<std::mutex> lock(h->room_mutex);
+			h->room_stop = true;
+		}
+		h->room_wake.notify_all();
+		h->room_thread.join();
 	}
 	if(h->host)
 		h->host->Stop();

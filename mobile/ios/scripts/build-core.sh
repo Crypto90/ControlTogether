@@ -61,8 +61,9 @@ core() { # platform
 		-DOPENSSL_USE_STATIC_LIBS=TRUE > /dev/null
 	cmake --build "$b" --config Release -j "$JOBS" -- -sdk "$p" -quiet > "$b.log" 2>&1 || { tail -40 "$b.log"; exit 1; }
 	local libs
-	# The core, co-play, Opus, and one's own console: the console library and what it needs
-	libs="$(find "$b" -name '*.a' -path '*Release*' | grep -E 'libctmobile|libcoplay|libopus|libchiaki|libcurl|libjson-c|libminiupnpc|nanopb|libjerasure|libgf_complete')"
+	# The core, co-play, Opus, the WebRTC side for friends in a web browser (libdatachannel, libjuice,
+	# usrsctp), and one's own console: the console library and what it needs
+	libs="$(find "$b" -name '*.a' -path '*Release*' | grep -E 'libctmobile|libcoplay|libopus|libchiaki|libcurl|libjson-c|libminiupnpc|nanopb|libjerasure|libgf_complete|libdatachannel-static|libjuice-static|libusrsctp')"
 	libtool -static -o "$OUT/libctcore-$p.a" $libs "$ssl/lib/libssl.a" "$ssl/lib/libcrypto.a"
 }
 

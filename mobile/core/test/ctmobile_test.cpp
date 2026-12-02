@@ -710,6 +710,148 @@ int main()
 		}
 	}
 
+	// Sharing this device: its screen and sound to a friend who joins with the invite (and watches),
+	// the voice chat both ways, the room on the list of public rooms and its room code (a list of
+	// our own in this process, which keeps what it is sent), friends in a web browser, the relay's settings
+	{
+		struct ListSeen
+		{
+			std::mutex mutex;
+			std::vector<std::string> bodies;
+			std::string state;
+			std::atomic<int> keyframes{0}, voices{0};
+			bool Sent(const std::string &part)
+			{
+				std::lock_guard<std::mutex> lock(mutex);
+				for(const std::string &b : bodies)
+					if(b.find(part) != std::string::npos)
+						return true;
+				return false;
+			}
+			bool Says(const std::string &part)
+			{
+				std::lock_guard<std::mutex> lock(mutex);
+				return state.find(part) != std::string::npos;
+			}
+		} ls;
+		ct_callbacks hcb{};
+		hcb.user = &ls;
+		hcb.http_post = [](void *u, void *answer, const char *url, const char *body, uint32_t) -> int {
+			auto *l = static_cast<ListSeen *>(u);
+			if(std::string(url).find("psrpt_rooms.php") == std::string::npos)
+				return 0; // the meeting point: none here
+			{
+				std::lock_guard<std::mutex> lock(l->mutex);
+				l->bodies.push_back(body);
+			}
+			const char *ok = "{\"ok\":true,\"poll\":5000,\"refresh\":15000}";
+			ct_http_answer(answer, 200, ok, std::strlen(ok));
+			return 1;
+		};
+		hcb.state = [](void *u, const char *json) {
+			auto *l = static_cast<ListSeen *>(u);
+			std::lock_guard<std::mutex> lock(l->mutex);
+			l->state = json;
+		};
+		hcb.keyframe = [](void *u) { static_cast<ListSeen *>(u)->keyframes++; };
+		hcb.audio = [](void *u, int stream, const int16_t *, size_t, int, int) {
+			if(stream >= CT_STREAM_VOICE)
+				static_cast<ListSeen *>(u)->voices++;
+		};
+		char why[256] = "";
+		ct_host *hs = ct_host_new("Pocket", nullptr, 0, 4, 0, &hcb, why, sizeof(why));
+		CHECK(hs != nullptr);
+		CHECK(ct_relay_offered() == 1);
+		why[0] = '\0';
+		CHECK(ct_host_set_relay(hs, 2, "not a link", why, sizeof(why)) == 0);
+		CHECK(why[0] != '\0');
+		CHECK(ct_host_set_relay(hs, 1, "", why, sizeof(why)) == 0);
+		CHECK(ct_host_set_relay(hs, 1, "aaaaaaaaaaaaaaaaaaaaaa", why, sizeof(why)) == 1); // an access key of the project's
+		CHECK(ct_host_set_relay(hs, 0, nullptr, why, sizeof(why)) == 1);
+		const int web = ct_host_set_web(hs, 1);
+		std::printf("friends in a web browser: %s\n", web ? "this build can" : "not in this build");
+		ct_host_set_room(hs, "{\"public\":true,\"title\":\"Phone & friends\",\"game\":\"Puzzle\",\"lang\":\"en\",\"console\":\"\"}");
+		char inv[1024] = "";
+		CHECK(ct_host_start(hs, "127.0.0.1", inv, sizeof(inv), why, sizeof(why)) == 1);
+		ct_host_share_device(hs, 1280, 576, 30);
+		CHECK(WaitFor([&] { return ls.Sent("action=announce") && ls.Sent("action=code"); }, 8000));
+		CHECK(ls.Sent("title=Phone%20%26%20friends"));
+		CHECK(ls.Sent("policy=open"));
+		CHECK(ls.Sent("control=host"));
+		CHECK(ls.Sent("players=1"));
+		CHECK(ls.Sent("max=5"));
+		CHECK(ls.Sent("invite=controltogether") || ls.Sent("invite=psrpt"));
+		CHECK(WaitFor([&] { return ls.Says("\"listed\":true") && !ls.Says("\"code\":\"\""); }, 5000));
+		CHECK(ls.Says("\"source\":\"device\""));
+		if(web)
+			CHECK(ls.Says("\"web\":\"https://"));
+
+		struct FriendSeen
+		{
+			std::atomic<int> configs{0}, frames{0}, game{0}, voices{0};
+		} fs;
+		ct_callbacks fcb{};
+		fcb.user = &fs;
+		fcb.video_config = [](void *u, int, int, int, const uint8_t *, size_t) { static_cast<FriendSeen *>(u)->configs++; };
+		fcb.video_frame = [](void *u, const uint8_t *, size_t, int, uint32_t) { static_cast<FriendSeen *>(u)->frames++; };
+		fcb.audio = [](void *u, int stream, const int16_t *, size_t, int, int) {
+			auto *f = static_cast<FriendSeen *>(u);
+			if(stream == CT_STREAM_GAME)
+				f->game++;
+			else if(stream >= CT_STREAM_VOICE)
+				f->voices++;
+		};
+		ct_session *fr = ct_session_new(inv, "Viewer", 78, CT_CONTROLLER_DUALSENSE, &fcb, why, sizeof(why));
+		CHECK(fr != nullptr);
+		if(fr)
+		{
+			CHECK(ct_session_connect(fr, why, sizeof(why)) == 1);
+			ct_session_start(fr);
+			CHECK(WaitFor([&] { return ls.Says("\"Viewer\""); }, 3000));
+			CHECK(ls.Says("\"mode\":\"host\"")); // only the host plays on a phone
+			// The screen, as the device's encoder gives it: the parameter sets, then frames
+			std::vector<uint8_t> params = Nal(0x67, 12, 0x42);
+			const std::vector<uint8_t> pps = Nal(0x68, 4, 0x11);
+			params.insert(params.end(), pps.begin(), pps.end());
+			const std::vector<uint8_t> idr = Nal(0x65, 300, 0x23);
+			CHECK(WaitFor([&] {
+				ct_host_device_video(hs, params.data(), params.size());
+				ct_host_device_video(hs, idr.data(), idr.size());
+				return fs.configs > 0 && fs.frames > 0;
+			}, 5000));
+			CHECK(WaitFor([&] { return ls.keyframes > 0; }, 3000));
+			// Its sound at 44.1 kHz, stereo
+			std::vector<int16_t> tone(441 * 2);
+			for(size_t i = 0; i < 441; i++)
+				tone[i * 2] = tone[i * 2 + 1] = static_cast<int16_t>((i % 50) * 400 - 10000);
+			CHECK(WaitFor([&] {
+				ct_host_device_audio(hs, tone.data(), 441, 2, 44100);
+				return fs.game > 3;
+			}, 5000));
+			// Talking both ways
+			ct_session_set_mic(fr, 1, 0);
+			ct_host_set_mic(hs, 1, 0);
+			std::vector<int16_t> voice(960);
+			for(size_t i = 0; i < voice.size(); i++)
+				voice[i] = static_cast<int16_t>((i % 40) * 600 - 12000);
+			CHECK(WaitFor([&] {
+				ct_session_mic(fr, voice.data(), voice.size(), 48000);
+				return ls.voices > 0;
+			}, 5000));
+			CHECK(WaitFor([&] {
+				ct_host_mic(hs, voice.data(), voice.size(), 48000);
+				return fs.voices > 0;
+			}, 5000));
+			// The list hears of the second player
+			CHECK(WaitFor([&] { return ls.Sent("players=2"); }, 5000));
+			ct_session_free(fr);
+		}
+		ct_host_free(hs);
+		// Off the list, and the code leads nowhere
+		CHECK(ls.Sent("action=remove"));
+		CHECK(ls.Sent("action=uncode"));
+	}
+
 	std::printf("ctmobile %s: %s\n", ct_version(), failures ? "FAILED" : "all passed");
 	return failures ? 1 : 0;
 }

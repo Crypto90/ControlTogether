@@ -148,6 +148,11 @@ typedef struct ct_callbacks
 	void (*console)(void *user, const char *json);
 	/* The session ended by itself (not after ct_session_free): a CT_END_*. */
 	void (*ended)(void *user, int reason);
+	/*
+	 * Sharing this device's own screen (ct_host_share_device): a friend needs a key frame, so the
+	 * next frame the app's encoder makes should be one.
+	 */
+	void (*keyframe)(void *user);
 } ct_callbacks;
 
 /* For http_post: the meeting point's answer. */
@@ -438,24 +443,77 @@ void ct_gc_free(ct_gc *gc);
 /* ------------------------------------------------------------------ hosting from this device */
 
 /*
- * Sharing one's own console or game computer with friends, as the desktop app's Host page: a
- * co-play host on this device, with up to `max_guests` friends (1..15), letting each in by hand
- * where `ask`. Callbacks used: http_post (the meeting point: friends elsewhere get in without a
- * forwarded port), state ({"you":0,"mode","locked","players":[{"slot","name","host","canControl",
- * "inControl","controller","battery","media","rtt","web"}],"pending":[{"id","name"}],"meet",
- * "publicAddress"}), chat ({"seq","slot","name","text","own"}).
+ * Sharing one's own console or game computer, or this device's own screen, with friends, as the
+ * desktop app's Host page: a co-play host on this device, with up to `max_guests` friends (7, or 15
+ * with a relay), who get in as `policy` says: 0 Join and play, 1 Join as viewers (they watch until
+ * let play), 2 Ask to join (each let in by hand). Callbacks used:
+ *  - http_post: the meeting point (friends elsewhere get in without a forwarded port), the list of
+ *    public rooms and the room code;
+ *  - state: {"you":0,"mode","locked","players":[{"slot","name","host","canControl","inControl",
+ *    "controller","battery","media","rtt","web","avatar"}],"pending":[{"id","name","web"}],"meet",
+ *    "publicAddress","invite","web" (the link for web browsers, "" without),"code" ("1234 5678 9012"
+ *    while the list keeps it, else ""),"codeProblem","listed","listProblem","relay" (0 off,
+ *    1 connecting, 2 connected, 3 failed),"relayError","relayFallback","source" ("console", "gc",
+ *    "device" or "")};
+ *  - chat ({"seq","slot","name","text","own"}), blob (players' pictures by their "avatar" hash),
+ *    audio (CT_STREAM_VOICE + slot: friends' voices), keyframe (ct_host_share_device).
  */
 typedef struct ct_host ct_host;
-ct_host *ct_host_new(const char *name, const uint8_t *avatar, size_t avatar_size, int max_guests, int ask,
+ct_host *ct_host_new(const char *name, const uint8_t *avatar, size_t avatar_size, int max_guests, int policy,
 	const ct_callbacks *callbacks, char *error, size_t error_size);
+/*
+ * Before ct_host_start. The meeting point and the STUN server as ct_session_set_network() takes
+ * them (meet 0: friends need the address in the invite, and there are no public rooms, room codes
+ * or web browsers). 0 for a STUN server that is none.
+ */
+int ct_host_set_network(ct_host *host, int meet, const char *stun);
+/*
+ * Before ct_host_start: friends without the app join from a web browser too (the project's page,
+ * through the meeting point). 0 when this build cannot.
+ */
+int ct_host_set_web(ct_host *host, int on);
+/*
+ * Before ct_host_start: every friend joins through a relay, which sends what they all get, so
+ * that this device sends it only once (and the room holds 15 friends). mode 1: the project's relay
+ * for supporters, `key` the supporter key or an access key for it (when the relay turns it away,
+ * the session goes on without it); 2: one's own relay, `key` its link
+ * ("controltogether-relay://…"); 0: none. 0 with `error` for what is not a key or a link.
+ */
+int ct_host_set_relay(ct_host *host, int mode, const char *key, char *error, size_t error_size);
+/* Whether this build knows the project's relay (ct_host_set_relay mode 1). */
+int ct_relay_offered(void);
+/*
+ * What friends see of the room, any time: invites and the list of public rooms. JSON:
+ * {"public":bool (on the list, which needs the meeting point),"title","game","lang" (a language
+ * code, "" for none),"console" ("ps5", "ps4", "pc" or ""),"titleId" ("PPSA01234" or ""),"gc":bool}.
+ */
+void ct_host_set_room(ct_host *host, const char *json);
+/* The host's supporter key: the heart for everybody, and in the list of public rooms. "" for none. */
+void ct_host_set_supporter(ct_host *host, const char *key);
 /* Starts sharing: into `invite` the link for friends (with `address`, this device's own, where one is
- * given; else the meeting point alone finds it). */
+ * given; else the meeting point alone finds it; with a relay, the relay's). */
 int ct_host_start(ct_host *host, const char *address, char *invite, size_t invite_size, char *error, size_t error_size);
 /* What is shared: one's own console's or game computer's picture and sound go to the guests too,
  * and everybody's controllers, mixed (ct_host_set_mode), go to it. ct_console_set_pad() and
  * ct_gc_set_pad() are then the host player's own controller. */
 void ct_host_share_console(ct_host *host, ct_console *console);
 void ct_host_share_gc(ct_host *host, ct_gc *gc);
+/*
+ * This device's own screen and sound as what is shared ("This device"): friends watch and talk
+ * (nobody can press in another app on a phone, so only the host plays). The app pushes its
+ * encoder's H.264 as it comes (Annex B: the parameter sets on their own, then each frame) and the
+ * sound as 16-bit samples at any rate, mono or stereo (to 48 kHz stereo Opus here). ct_callbacks
+ * keyframe asks the encoder for a key frame.
+ */
+void ct_host_share_device(ct_host *host, int width, int height, int fps);
+void ct_host_device_video(ct_host *host, const uint8_t *data, size_t size);
+void ct_host_device_audio(ct_host *host, const int16_t *pcm, size_t frames, int channels, int rate);
+/*
+ * The host's voice chat, as ct_session_set_mic() and ct_session_mic(): its microphone open (and
+ * maybe muted); while open and not muted, what it hears goes to everybody.
+ */
+void ct_host_set_mic(ct_host *host, int open, int muted);
+void ct_host_mic(ct_host *host, const int16_t *pcm, size_t frames, int rate);
 /* 0 Together, 1 One at a time, 2 Only me, 3 Each their own controller. */
 void ct_host_set_mode(ct_host *host, int mode);
 void ct_host_admit(ct_host *host, const char *pending_id, int allow);
