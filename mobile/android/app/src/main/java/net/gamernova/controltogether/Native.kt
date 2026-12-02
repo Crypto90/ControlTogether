@@ -46,6 +46,21 @@ object Native {
     /** Registering with the console's PIN and the PSN account id: its registration as JSON, or "!" and why. Blocking. */
     external fun consoleRegister(host: String, ps5: Boolean, target: Int, accountId: String, pin: String): String
     external fun consoleWake(host: String, ps5: Boolean, key: String): Boolean
+    // ---- one's own PS5 or PS4 away from home, through PSN (PsnAway.kt)
+
+    /** The certificates PSN's servers are checked against (a PEM file), once, before the calls below. */
+    external fun psnCaFile(path: String)
+    /** A new id of this device for signing in with PlayStation (Sony's "duid"). */
+    external fun psnClientDuid(): String
+    /** The account's PS5s that allow Remote Play as JSON ([{"duid","name","ps5"}]), or "!" and why. Blocking. */
+    external fun psnConsoles(accessToken: String): ByteArray
+    /** A session with one's own console through PSN ("" duid: the account's main PS4), or 0 and why in error[0]. */
+    external fun consolePsnCreate(accessToken: String, accountId: String, duid: String, ps5: Boolean, height: Int, fps: Int, codec: Int,
+        listener: SessionListener, error: Array<String?>): Long
+    /** Starts a console's session: null, or why not. Through PSN it opens the way first: blocking (consoleCancel gives up). */
+    external fun consoleConnect(handle: Long): String?
+    /** From another thread: a consoleConnect still opening the way gives up soon; free it once that returned. */
+    external fun consoleCancel(handle: Long)
     // ---- one's own game computer (controltogether-host)
 
     /** Game computers on the network and at the addresses (comma-separated): a JSON array. Blocking. */

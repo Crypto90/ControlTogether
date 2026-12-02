@@ -531,6 +531,57 @@ JNIEXPORT jboolean JNICALL FN(consoleWake)(JNIEnv *env, jobject, jstring host, j
 	return ct_console_wake(Str(env, host).c_str(), ps5 ? 1 : 0, Str(env, key).c_str()) ? JNI_TRUE : JNI_FALSE;
 }
 
+// ---- one's own PS5 or PS4 away from home, through PSN (PsnAway.kt)
+
+JNIEXPORT void JNICALL FN(psnCaFile)(JNIEnv *env, jobject, jstring path) { ct_psn_ca_file(Str(env, path).c_str()); }
+
+JNIEXPORT jstring JNICALL FN(psnClientDuid)(JNIEnv *env, jobject)
+{
+	char duid[64] = "";
+	ct_psn_client_duid(duid, sizeof(duid));
+	return env->NewStringUTF(duid);
+}
+
+/** The account's PS5s as JSON, or "!" and why. Blocking: off the main thread. */
+JNIEXPORT jbyteArray JNICALL FN(psnConsoles)(JNIEnv *env, jobject, jstring token)
+{
+	std::vector<char> out(16384);
+	char why[256] = "";
+	if(!ct_psn_consoles(Str(env, token).c_str(), out.data(), out.size(), why, sizeof(why)))
+		return Bytes(env, (std::string("!") + why).c_str());
+	return Bytes(env, out.data()); // the consoles' names may have any letters
+}
+
+/** A session with one's own console through PSN, or 0 with the reason in error[0]. */
+JNIEXPORT jlong JNICALL FN(consolePsnCreate)(JNIEnv *env, jobject, jstring token, jstring account, jstring duid, jboolean ps5,
+	jint height, jint fps, jint codec, jobject listener, jobjectArray error)
+{
+	Session *s = NewSession(env, listener);
+	ct_callbacks cb = CallbacksOf(s);
+	char why[256] = "";
+	s->console = ct_console_new_psn(Str(env, token).c_str(), Str(env, account).c_str(), Str(env, duid).c_str(), ps5 ? 1 : 0,
+		height, fps, codec, &cb, why, sizeof(why));
+	if(!s->console)
+	{
+		if(error && env->GetArrayLength(error) > 0)
+			env->SetObjectArrayElement(error, 0, env->NewStringUTF(why));
+		DropSession(env, s);
+		return 0;
+	}
+	return reinterpret_cast<jlong>(s);
+}
+
+/** Starts a console's session: null, or why not. Through PSN it opens the way first: blocking, consoleCancel gives up. */
+JNIEXPORT jstring JNICALL FN(consoleConnect)(JNIEnv *env, jobject, jlong h)
+{
+	char why[256] = "";
+	if(ct_console_connect(From(h)->console, why, sizeof(why)))
+		return nullptr;
+	return env->NewStringUTF(why[0] ? why : "The session could not start.");
+}
+
+JNIEXPORT void JNICALL FN(consoleCancel)(JNIEnv *, jobject, jlong h) { ct_console_cancel(From(h)->console); }
+
 // ---- one's own game computer
 
 JNIEXPORT jstring JNICALL FN(gcFind)(JNIEnv *env, jobject, jstring addresses, jint timeout_ms)
