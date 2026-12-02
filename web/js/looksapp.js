@@ -480,12 +480,15 @@ window.ctLooks = {
   },
   /** To a group by its title ("Controller skins"), once the list is there: the tests' way to it. */
   show(title) {
+    // Once the skins' pictures are there (they come one by one), so that it stays in place
+    let tries = 0;
     const go = () => {
       const h = [...document.querySelectorAll('.set-label')].find((e) => e.textContent.trim().toLowerCase() === String(title).toLowerCase());
       if (h) h.scrollIntoView({ block: 'start' });
+      const waiting = page.list === null || [...page.read.values()].some((v) => v === null);
+      if ((waiting || !h) && ++tries < 40) setTimeout(go, 1000);
     };
     go();
-    setTimeout(go, 4000);
   },
 };
 document.getElementById('done').addEventListener('click', () => post({ type: 'close' }));

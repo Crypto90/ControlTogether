@@ -272,7 +272,7 @@ jobs:
             adb exec-out screencap -p > dist/android-skins-3.png
             adb shell am force-stop net.gamernova.controltogether
             # The project's skins, further down
-            adb shell am start -n net.gamernova.controltogether/.MainActivity --ez looks true --es looks_at "Controller skins"
+            adb shell "am start -n net.gamernova.controltogether/.MainActivity --ez looks true --es looks_at 'Controller skins'"
             sleep 30
             adb exec-out screencap -p > dist/android-skins-4.png
             adb shell input swipe 160 560 160 60 400
