@@ -11,6 +11,9 @@
 
 #include <coplay/host.h>
 
+#include <string>
+#include <vector>
+
 namespace ctinternal {
 
 /** The source gives everything to `host` too, and takes its controller from it (null: not shared). */
@@ -24,6 +27,17 @@ void GcKeyframe(ct_gc *gc);
 /** What the picture is now, for the host's guests. */
 coplay::StreamInfo ConsoleStream(ct_console *console);
 coplay::StreamInfo GcStream(ct_gc *gc);
+
+// ---- ctfeedback.cpp: the DualSense's effects and haptics, for a guest as for one's own console
+
+/** The haptics' sample rate: a PS5 sends them at 3 kHz. */
+constexpr int kHapticsRate = 3000;
+std::string TriggersJson(uint8_t type_left, uint8_t type_right, const uint8_t left[10], const uint8_t right[10]);
+std::string IntensityJson(bool haptics, int value);
+/** What changed since `applied` (strengths, light bar, player lights, triggers) as console events; `applied` takes `now`. */
+std::vector<std::string> FeedbackEvents(const coplay::Feedback &now, coplay::Feedback &applied);
+/** One frame of haptics as the console sends it (16-bit little-endian stereo) to ct_callbacks.haptics. */
+void HapticsOut(const ct_callbacks &cb, const uint8_t *data, size_t size);
 
 } // namespace ctinternal
 

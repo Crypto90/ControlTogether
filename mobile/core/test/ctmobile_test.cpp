@@ -16,6 +16,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <mutex>
@@ -60,10 +61,70 @@ struct Seen
 	std::atomic<int> cams{0};
 	std::string blob_hash, marks, music, inputs;
 	std::atomic<int> channels{0}, rate{0};
+	// The DualSense's haptics and the console's effects (console events)
+	std::atomic<int> haptics{0}, haptics_frames{0}, haptics_rate{0}, haptics_sample{0};
+	std::string effects;
 };
+
+static std::vector<uint8_t> FromHex(const char *hex)
+{
+	std::vector<uint8_t> out;
+	for(size_t i = 0; hex[i] && hex[i + 1]; i += 2)
+		out.push_back(static_cast<uint8_t>(std::stoi(std::string(hex + i, 2), nullptr, 16)));
+	return out;
+}
+
+/** Parameter sets as video_config hands them: each NAL unit after a start code. */
+static std::vector<uint8_t> AnnexB(std::initializer_list<const char *> units)
+{
+	std::vector<uint8_t> out;
+	for(const char *u : units)
+	{
+		const std::vector<uint8_t> b = FromHex(u);
+		out.insert(out.end(), { 0, 0, 0, 1 });
+		out.insert(out.end(), b.begin(), b.end());
+	}
+	return out;
+}
+
+/** The picture's colours from real encoders' parameter sets (x265, x264, VideoToolbox). */
+static void TestVideoColour()
+{
+	ct_video_color c{};
+	// H.265 Main 10, BT.2020 with PQ (HDR10), as a PS5 sends HDR
+	const std::vector<uint8_t> pq = AnnexB({ "40010c01ffff02200000030090000003000003007b959809",
+		"42010102200000030090000003000003007ba003c08010e4d96566924caf016a12201208000003000800000301e040", "4401c172b46240" });
+	CHECK(ct_video_color_read(CT_CODEC_H265_HDR, pq.data(), pq.size(), &c) == 1);
+	CHECK(c.primaries == 9 && c.transfer == 16 && c.matrix == 9 && c.full_range == 0 && c.bit_depth == 10 && c.hdr == 1);
+	// H.265 Main 10, HLG in full range, with scaling lists on
+	const std::vector<uint8_t> hlg = AnnexB({ "40010c01ffff02200000030090000003000003007b959809",
+		"42010102200000030090000003000003007ba003c08010e4d96566924e5780b709120904000003000400000300f020", "4401c172b46240" });
+	CHECK(ct_video_color_read(CT_CODEC_H265, hlg.data(), hlg.size(), &c) == 1);
+	CHECK(c.primaries == 9 && c.transfer == 18 && c.matrix == 9 && c.full_range == 1 && c.bit_depth == 10 && c.hdr == 1);
+	// H.265 Main without a colour description: SDR, nothing said
+	const std::vector<uint8_t> sdr = AnnexB({ "40010c01ffff016000000300900000030000030078959809",
+		"420101016000000300900000030000030078a00280802d165959a4932bc05a020000030002000003007810", "4401c172b46240" });
+	CHECK(ct_video_color_read(CT_CODEC_H265, sdr.data(), sdr.size(), &c) == 1);
+	CHECK(c.primaries == 2 && c.transfer == 2 && c.matrix == 2 && c.bit_depth == 8 && c.hdr == 0);
+	// H.265 from Apple's encoder: BT.2020 matrix, no transfer said: not HDR
+	const std::vector<uint8_t> vt = AnnexB({ "40010c01ffff016000000300b00000030000030096170240",
+		"420101016000000300b00000030000030096a00280802d16205ee45914bff2e7f13fac05a810104804", "4401c072f05324" });
+	CHECK(ct_video_color_read(CT_CODEC_H265, vt.data(), vt.size(), &c) == 1);
+	CHECK(c.matrix == 9 && c.transfer == 2 && c.bit_depth == 8 && c.hdr == 0);
+	// H.264 High (x264): BT.709 matrix
+	const std::vector<uint8_t> avc = AnnexB({ "67640020acd9405005bb016a04040280000003008000003c078c18cb", "68ebe3cb22c0" });
+	CHECK(ct_video_color_read(CT_CODEC_H264, avc.data(), avc.size(), &c) == 1);
+	CHECK(c.matrix == 1 && c.primaries == 2 && c.bit_depth == 8 && c.hdr == 0);
+	// No SPS, or a cut one
+	const std::vector<uint8_t> pps_only = AnnexB({ "4401c172b46240" });
+	CHECK(ct_video_color_read(CT_CODEC_H265, pps_only.data(), pps_only.size(), &c) == 0);
+	CHECK(ct_video_color_read(CT_CODEC_H265, pq.data(), 40, &c) == 0);
+}
 
 int main()
 {
+	TestVideoColour();
+
 	// A host, as the desktop app runs it while sharing its console
 	HostConfig hc;
 	hc.port = 0;
@@ -183,6 +244,19 @@ int main()
 		auto *s = static_cast<Seen *>(u);
 		std::lock_guard<std::mutex> lock(s->mutex);
 		s->marks = json;
+	};
+	cb.haptics = [](void *u, const int16_t *pcm, size_t frames, int rate) {
+		auto *s = static_cast<Seen *>(u);
+		s->haptics_frames = static_cast<int>(frames);
+		s->haptics_rate = rate;
+		s->haptics_sample = frames >= 4 ? pcm[3] : 0; // the right hand's second sample
+		s->haptics++;
+	};
+	cb.console = [](void *u, const char *json) {
+		auto *s = static_cast<Seen *>(u);
+		std::lock_guard<std::mutex> lock(s->mutex);
+		s->effects += json;
+		s->effects += '\n';
 	};
 
 	char err[256] = "";
@@ -339,6 +413,48 @@ int main()
 	host.SetRumble(200, 50);
 	CHECK(WaitFor([&] { return seen.rumbles > 0; }, 3000));
 	CHECK(seen.rumble_left == 200);
+
+	// The DualSense's haptics from the host's console reach the haptics callback: 10 ms of 16-bit
+	// stereo at 3 kHz a packet, as a PS5 sends them (little-endian on the wire)
+	std::vector<uint8_t> haptic(120);
+	for(size_t i = 0; i < 60; i++)
+	{
+		const int16_t v = static_cast<int16_t>((i % 2 ? -250 : 250) * static_cast<int>(i));
+		haptic[2 * i] = static_cast<uint8_t>(static_cast<uint16_t>(v) & 0xff);
+		haptic[2 * i + 1] = static_cast<uint8_t>(static_cast<uint16_t>(v) >> 8);
+	}
+	for(int i = 0; i < 5; i++)
+	{
+		host.PushHaptics(haptic.data(), haptic.size());
+		std::this_thread::sleep_for(std::chrono::milliseconds(10));
+	}
+	CHECK(WaitFor([&] { return seen.haptics >= 3; }, 3000));
+	CHECK(seen.haptics_frames == 30 && seen.haptics_rate == 3000);
+	CHECK(seen.haptics_sample == -750);
+
+	// The console's adaptive triggers, light bar and strength come as console events
+	const uint8_t left[10] = { 0xff, 0x03, 0x05, 0, 0, 0, 0, 0, 0, 0 }, right[10] = { 2, 9, 7, 0, 0, 0, 0, 0, 40, 0 };
+	host.SetHapticIntensity(2);
+	host.SetTriggerIntensity(3);
+	host.SetTriggerEffects(0x21, 0x26, left, right);
+	const uint8_t rgb[3] = { 0, 0, 255 };
+	host.SetLed(rgb);
+	host.SetPlayerIndex(2);
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(seen.mutex);
+		return seen.effects.find("\"typeLeft\":33,\"typeRight\":38,\"left\":[255,3,5,0,0,0,0,0,0,0],\"right\":[2,9,7,0,0,0,0,0,40,0]")
+				!= std::string::npos
+			&& seen.effects.find("{\"event\":\"intensity\",\"kind\":\"haptics\",\"value\":2}") != std::string::npos
+			&& seen.effects.find("{\"event\":\"intensity\",\"kind\":\"triggers\",\"value\":3}") != std::string::npos
+			&& seen.effects.find("{\"event\":\"led\",\"rgb\":[0,0,255]}") != std::string::npos
+			&& seen.effects.find("{\"event\":\"player\",\"index\":2}") != std::string::npos;
+	}, 3000));
+	{
+		// Each once: the state comes again and again, the events only when something changed
+		std::lock_guard<std::mutex> lock(seen.mutex);
+		const size_t first = seen.effects.find("\"typeLeft\":33");
+		CHECK(first != std::string::npos && seen.effects.find("\"typeLeft\":33", first + 1) == std::string::npos);
+	}
 
 	// The chat, ours coming back from the host, and the host's
 	CHECK(ct_session_chat(s, "Hi from the couch") != 0);
@@ -707,6 +823,122 @@ int main()
 			ct_console_stats_json(console, stats, sizeof(stats));
 			CHECK(stats[0] == '{');
 			ct_console_free(console);
+		}
+	}
+
+	// Away from home through PSN: without a token, an account id or the console's id it says why at
+	// once; a console through PSN is made and freed without connecting (nothing goes on the network)
+	{
+		char out[4096] = "", why[256] = "", duid[64] = "";
+		ct_psn_client_duid(duid, sizeof(duid));
+		CHECK(std::strlen(duid) == 48 && std::strncmp(duid, "0000000700410080", 16) == 0);
+		char duid2[64] = "";
+		ct_psn_client_duid(duid2, sizeof(duid2));
+		CHECK(std::strcmp(duid, duid2) != 0);
+		CHECK(ct_psn_consoles("", out, sizeof(out), why, sizeof(why)) == 0);
+		CHECK(std::strcmp(out, "[]") == 0 && std::strstr(why, "Sign in") != nullptr);
+		CHECK(ct_psn_consoles(nullptr, out, sizeof(out), why, sizeof(why)) == 0);
+		const char *ps5 = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+		const char *account = "AAAAAAAAAAA=";
+		why[0] = '\0';
+		CHECK(ct_console_new_psn("", account, ps5, 1, 720, 60, CT_CODEC_H264, nullptr, why, sizeof(why)) == nullptr);
+		CHECK(std::strstr(why, "Sign in") != nullptr);
+		why[0] = '\0';
+		CHECK(ct_console_new_psn("token", "not an id", ps5, 1, 720, 60, CT_CODEC_H264, nullptr, why, sizeof(why)) == nullptr);
+		CHECK(why[0] != '\0');
+		why[0] = '\0';
+		CHECK(ct_console_new_psn("token", account, "abc", 1, 720, 60, CT_CODEC_H264, nullptr, why, sizeof(why)) == nullptr);
+		CHECK(why[0] != '\0');
+		CHECK(ct_console_new_psn("token", account, "", 1, 720, 60, CT_CODEC_H264, nullptr, why, sizeof(why)) == nullptr);
+		CHECK(ct_console_connect(nullptr, why, sizeof(why)) == 0 && why[0] != '\0');
+		// The account's main PS4 needs no id of its own; a PS5 is made with its id; both freed unstarted
+		ct_console *ps4c = ct_console_new_psn("token", account, "", 0, 720, 60, CT_CODEC_H264, nullptr, why, sizeof(why));
+		CHECK(ps4c != nullptr);
+		ct_console_free(ps4c);
+		ct_console *psn = ct_console_new_psn("token", account, ps5, 1, 1080, 60, CT_CODEC_H265, nullptr, why, sizeof(why));
+		CHECK(psn != nullptr);
+		if(psn)
+		{
+			ct_pad idle{};
+			ct_console_set_pad(psn, &idle); // not started: nothing goes anywhere
+			ct_console_login_pin(psn, "1234");
+			ct_console_request_keyframe(psn);
+			ct_console_sleep(psn);
+			char stats[200];
+			ct_console_stats_json(psn, stats, sizeof(stats));
+			CHECK(stats[0] == '{');
+			ct_console_free(psn);
+		}
+		// Given up before it began (the app left while it was being made): it does not begin, at once,
+		// and says so; not again either
+		ct_console *gone = ct_console_new_psn("token", account, ps5, 1, 720, 60, CT_CODEC_H264, nullptr, why, sizeof(why));
+		CHECK(gone != nullptr);
+		if(gone)
+		{
+			ct_console_cancel(gone);
+			const auto t0 = std::chrono::steady_clock::now();
+			why[0] = '\0';
+			CHECK(ct_console_connect(gone, why, sizeof(why)) == 0);
+			CHECK(std::strcmp(why, "Cancelled.") == 0);
+			CHECK(ct_console_start(gone) == 0);
+			CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::milliseconds(500));
+			ct_console_free(gone);
+		}
+		ct_console_cancel(nullptr);
+	}
+
+	// Through PSN without a network (CTMOBILE_TEST_PSN_OFFLINE=1, in a container with none): connecting
+	// fails by itself and says why, and giving up while it connects ends it soon
+	if(const char *offline = std::getenv("CTMOBILE_TEST_PSN_OFFLINE"); offline && *offline == '1')
+	{
+		const char *ps5 = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+		struct Steps
+		{
+			std::mutex mutex;
+			std::string seen;
+		} steps;
+		ct_callbacks pcb{};
+		pcb.user = &steps;
+		pcb.console = [](void *u, const char *json) {
+			auto *st = static_cast<Steps *>(u);
+			std::lock_guard<std::mutex> lock(st->mutex);
+			st->seen += json;
+		};
+		char why[256] = "";
+		ct_console *a = ct_console_new_psn("not-a-token", "AAAAAAAAAAA=", ps5, 1, 720, 60, CT_CODEC_H264, &pcb, why, sizeof(why));
+		CHECK(a != nullptr);
+		if(a)
+		{
+			const auto t0 = std::chrono::steady_clock::now();
+			CHECK(ct_console_connect(a, why, sizeof(why)) == 0);
+			std::printf("through PSN without a network: %s (%lld ms)\n", why, static_cast<long long>(
+				std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count()));
+			CHECK(std::strstr(why, "PSN") != nullptr);
+			{
+				std::lock_guard<std::mutex> lock(steps.mutex);
+				CHECK(steps.seen.find("\"step\":\"psn\"") != std::string::npos);
+			}
+			CHECK(ct_console_connect(a, why, sizeof(why)) == 0); // once
+			ct_console_free(a);
+		}
+		// Given up while it connects (from another thread, as the apps' Leave): the connect ends soon and
+		// says so, then it is freed
+		ct_console *b = ct_console_new_psn("not-a-token", "AAAAAAAAAAA=", ps5, 1, 720, 60, CT_CODEC_H264, nullptr, why, sizeof(why));
+		CHECK(b != nullptr);
+		if(b)
+		{
+			std::atomic<int> result{-1};
+			char bwhy[256] = "";
+			std::thread t([&] { result = ct_console_connect(b, bwhy, sizeof(bwhy)); });
+			std::this_thread::sleep_for(std::chrono::milliseconds(50));
+			const auto t0 = std::chrono::steady_clock::now();
+			ct_console_cancel(b);
+			t.join();
+			const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+			std::printf("through PSN, given up while connecting: %d, %s (%lld ms)\n", result.load(), bwhy, static_cast<long long>(ms));
+			CHECK(result == 0 && bwhy[0] != '\0');
+			CHECK(ms < 30000);
+			ct_console_free(b);
 		}
 	}
 

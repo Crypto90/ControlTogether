@@ -190,6 +190,7 @@ struct SettingsView: View {
     @State private var voices = 100.0
     @State private var music = 80.0
     @State private var rumble = 3
+    @State private var hdr = Hdr.wanted
     @State private var meet = true
     @State private var stun = ""
     @State private var own = ""
@@ -223,7 +224,15 @@ struct SettingsView: View {
                             }
                         }
                     }
+                    // HDR from one's own PS5, where this screen shows it (Video.swift's Hdr)
+                    option("HDR", Hdr.supported
+                           ? "Your own PS5 sends its picture in HDR: brighter highlights, richer colours. Friends' sessions come as their host sends them."
+                           : "This screen does not show HDR, so your own PS5 sends its picture without it, and HDR from friends is shown in SDR.") {
+                        Toggle("", isOn: Binding(get: { hdr && Hdr.supported }, set: { hdr = $0; Hdr.wanted = $0 }))
+                            .labelsHidden().tint(Ct.buttonFrom).disabled(!Hdr.supported)
+                    }
                     if model.session != nil { note("The picture size changes at the next join.") }
+                    if model.consoleSession != nil { note("HDR changes when you next play your PS5.") }
                 }
 
                 group("Sound") {

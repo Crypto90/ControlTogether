@@ -86,6 +86,11 @@ if(CTMOBILE_CONSOLE)
 		set(${_off} OFF CACHE STRING "" FORCE)
 	endforeach()
 	set(CHIAKI_LIB_NO_LIBEVENT ON CACHE BOOL "" FORCE) # hole punching with select(), as on Android
+	# PSN's servers (away from home) checked against OpenSSL's default certificates, which the app
+	# points at a file of its own (ct_psn_ca_file: SSL_CERT_FILE): a phone has none where curl looks
+	set(CURL_CA_BUNDLE "none" CACHE STRING "" FORCE)
+	set(CURL_CA_PATH "none" CACHE STRING "" FORCE)
+	set(CURL_CA_FALLBACK ON CACHE BOOL "" FORCE)
 	set(CHIAKI_LIB_JSONC_EXTERNAL_PROJECT ON CACHE BOOL "" FORCE)
 	set(CHIAKI_LIB_MINIUPNPC_EXTERNAL_PROJECT ON CACHE BOOL "" FORCE)
 	list(APPEND CMAKE_MODULE_PATH "${CTMOBILE_ROOT}/cmake")
@@ -114,9 +119,11 @@ endif()
 # The keyboard and the mouse as a controller: the desktop app's converter, plain C++
 add_library(ctmobile STATIC include/ctmobile.h src/ctmobile.cpp src/ctgc.cpp src/ctkeypad.cpp src/cthost.cpp src/ctinternal.h
 	"${CTMOBILE_ROOT}/gui/src/keymousepad.cpp")
+# The DualSense's effects and haptics, and the picture's colours (HDR)
+target_sources(ctmobile PRIVATE src/ctfeedback.cpp src/ctvideo.cpp)
 target_include_directories(ctmobile PRIVATE "${CTMOBILE_ROOT}/gui/include")
 if(CTMOBILE_CONSOLE)
-	target_sources(ctmobile PRIVATE src/ctconsole.cpp)
+	target_sources(ctmobile PRIVATE src/ctconsole.cpp src/ctpsn.cpp src/ctconsole_internal.h)
 	target_link_libraries(ctmobile PRIVATE chiaki-lib)
 	target_compile_definitions(ctmobile PRIVATE CTMOBILE_CONSOLE=1)
 else()

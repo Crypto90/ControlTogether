@@ -80,7 +80,24 @@ final class Pads: ObservableObject {
 
     // ---- what the game sets on a DualSense: its light bar, player lights and adaptive triggers
 
+    /// The console's setting for the adaptive triggers is Off: they stay free.
+    private var triggersOff = false
+
     func effect(_ o: [String: Any]) {
+        // The console's strength settings: the haptics' (Haptics.swift), and the triggers on or off
+        if o["event"] as? String == "intensity" {
+            let value = o["value"] as? Int ?? 1
+            if o["kind"] as? String == "haptics" {
+                PadHaptics.shared.setConsoleStrength(value)
+            } else {
+                triggersOff = value == 0
+                if triggersOff, let ds = (GCController.current ?? GCController.controllers().first)?.extendedGamepad as? GCDualSenseGamepad {
+                    ds.leftTrigger.setModeOff()
+                    ds.rightTrigger.setModeOff()
+                }
+            }
+            return
+        }
         guard let c = GCController.current ?? GCController.controllers().first else { return }
         switch o["event"] as? String ?? "" {
         case "led":
@@ -91,7 +108,7 @@ final class Pads: ObservableObject {
             let i = (o["index"] as? Int ?? 0) - 1
             c.playerIndex = GCControllerPlayerIndex(rawValue: i) ?? .indexUnset
         case "triggers":
-            guard let ds = c.extendedGamepad as? GCDualSenseGamepad else { return }
+            guard !triggersOff, let ds = c.extendedGamepad as? GCDualSenseGamepad else { return }
             Self.trigger(ds.leftTrigger, type: o["typeLeft"] as? Int ?? 0, p: o["left"] as? [Int] ?? [])
             Self.trigger(ds.rightTrigger, type: o["typeRight"] as? Int ?? 0, p: o["right"] as? [Int] ?? [])
         default:
@@ -125,8 +142,11 @@ final class Pads: ObservableObject {
         }
     }
 
-    /// Back to the controller's own: no light set, triggers free.
+    /// Back to the controller's own: no light set, triggers free, the haptics still.
     func clearEffects() {
+        triggersOff = false
+        PadHaptics.shared.stop()
+        PadHaptics.shared.setConsoleStrength(1)
         guard let c = GCController.current ?? GCController.controllers().first else { return }
         if let ds = c.extendedGamepad as? GCDualSenseGamepad {
             ds.leftTrigger.setModeOff()

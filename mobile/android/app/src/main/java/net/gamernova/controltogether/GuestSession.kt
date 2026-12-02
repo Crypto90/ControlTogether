@@ -399,7 +399,13 @@ class GuestSession(
         display?.state(text)
     }
 
-    override fun onConsole(json: ByteArray) {}
+    /** The host's console's effects as events (light bar, player lights, adaptive triggers, strengths), as one's own console's. */
+    @Volatile var onEffect: ((JSONObject) -> Unit)? = null
+
+    override fun onConsole(json: ByteArray) {
+        val o = runCatching { JSONObject(String(json, Charsets.UTF_8)) }.getOrNull() ?: return
+        onEffect?.invoke(o)
+    }
 
     override fun onInputs(json: ByteArray) {
         display?.inputs(String(json, Charsets.UTF_8))

@@ -100,25 +100,44 @@ final class ConsoleFinder: ObservableObject {
     deinit { if let h = handle { ct_finder_free(h) } }
 }
 
-/// The PSN account id through Sony's own sign-in page: its redirect's code becomes a token, which tells the id.
+/// Signing in with PlayStation on Sony's own page (as the desktop app does it): its redirect's code
+/// becomes the tokens, which tell the account's id. The tokens open the way to one's console away
+/// from home (PsnAway); the access token lasts about an hour, the refresh token makes a new one.
 enum Psn {
     static let clientId = "ba495a24-818c-472b-b12d-ff231c1b5745"
     static let clientSecret = "mvaiZkRsAsI1IBkY"
     static let scope = "psn:clientapp referenceDataService:countryConfig.read pushNotification:webSocket.desktop.connect sessionManager:remotePlaySession.system.update"
     static let redirect = "https://remoteplay.dl.playstation.net/remoteplay/redirect"
     static let tokenURL = "https://auth.api.sonyentertainmentnetwork.com/2.0/oauth/token"
+    /// Sony's page, with a new id of this device for PSN (as the desktop's): away from home needs it in the tokens.
     static var loginURL: URL {
         let s = scope.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+        var duid = [CChar](repeating: 0, count: 64)
+        ct_psn_client_duid(&duid, duid.count)
         return URL(string: "https://auth.api.sonyentertainmentnetwork.com/2.0/oauth/authorize?service_entity=urn:service-entity:psn"
             + "&response_type=code&client_id=\(clientId)&redirect_uri=\(redirect)&scope=\(s)"
-            + "&request_locale=en_US&ui=pr&service_logo=ps&layout_type=popup&smcid=remoteplay&prompt=always&PlatformPrivacyWs1=minimal&")!
+            + "&request_locale=en_US&ui=pr&service_logo=ps&layout_type=popup&smcid=remoteplay&prompt=always&PlatformPrivacyWs1=minimal&"
+            + "duid=\(String(cString: duid))&")!
     }
 
     struct Failure: LocalizedError {
         let errorDescription: String?
     }
 
-    private static func call(_ url: String, body: String?) async throws -> [String: Any] {
+    /// PSN answered with an error (status): 400 or 401 for a sign-in it no longer takes.
+    struct Refused: LocalizedError {
+        let status: Int
+        var errorDescription: String? { "PlayStation Network said no (\(status))." }
+    }
+
+    /// The tokens: the access token, the refresh token and when the access token ends.
+    struct Tokens {
+        let access: String
+        let refresh: String
+        let expires: Date
+    }
+
+    private static func request(_ url: String, body: String?) -> URLRequest {
         var r = URLRequest(url: URL(string: url)!, timeoutInterval: 15)
         r.setValue("Basic " + Data("\(clientId):\(clientSecret)".utf8).base64EncodedString(), forHTTPHeaderField: "Authorization")
         if let body {
@@ -126,24 +145,62 @@ enum Psn {
             r.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
             r.httpBody = Data(body.utf8)
         }
-        let (data, response) = try await URLSession.shared.data(for: r)
+        return r
+    }
+
+    private static func answer(_ data: Data?, _ response: URLResponse?) throws -> [String: Any] {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard status < 400, let o = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+        if status >= 400 { throw Refused(status: status) }
+        guard let data, let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw Failure(errorDescription: "PlayStation Network said no (\(status)).")
         }
         return o
     }
 
-    /// The account id (base64 of 8 bytes) for the code of the sign-in page's redirect.
-    static func accountId(code: String) async throws -> String {
-        let enc: (String) -> String = { $0.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? $0 }
-        let token = try await call(tokenURL, body: "grant_type=authorization_code&code=\(enc(code))&scope=\(enc(scope))&redirect_uri=\(enc(redirect))&")
-        guard let access = token["access_token"] as? String else { throw Failure(errorDescription: "Signing in did not finish.") }
-        let info = try await call("\(tokenURL)/\(access)", body: nil)
+    private static func call(_ url: String, body: String?) async throws -> [String: Any] {
+        let (data, response) = try await URLSession.shared.data(for: request(url, body: body))
+        return try answer(data, response)
+    }
+
+    /// The same, blocking (off the main thread).
+    private static func callBlocking(_ url: String, body: String?) throws -> [String: Any] {
+        final class Box { var data: Data?; var response: URLResponse?; var error: Error? }
+        let box = Box()
+        let done = DispatchSemaphore(value: 0)
+        URLSession.shared.dataTask(with: request(url, body: body)) { data, response, error in
+            box.data = data
+            box.response = response
+            box.error = error
+            done.signal()
+        }.resume()
+        done.wait()
+        if let e = box.error { throw e }
+        return try answer(box.data, box.response)
+    }
+
+    private static func enc(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? s }
+
+    private static func tokens(_ o: [String: Any], refresh: String = "") throws -> Tokens {
+        guard let access = o["access_token"] as? String else { throw Failure(errorDescription: "Signing in did not finish.") }
+        let r = (o["refresh_token"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? refresh
+        let seconds = (o["expires_in"] as? NSNumber)?.doubleValue ?? 3600
+        return Tokens(access: access, refresh: r, expires: Date().addingTimeInterval(seconds))
+    }
+
+    /// The account id (base64 of 8 bytes) and the tokens for the code of the sign-in page's redirect.
+    static func signIn(code: String) async throws -> (accountId: String, tokens: Tokens) {
+        let t = try tokens(await call(tokenURL, body: "grant_type=authorization_code&code=\(enc(code))&scope=\(enc(scope))&redirect_uri=\(enc(redirect))&"))
+        let info = try await call("\(tokenURL)/\(t.access)", body: nil)
         guard let text = info["user_id"] as? String, let user = UInt64(text) else { throw Failure(errorDescription: "The account id could not be found.") }
         var bytes = [UInt8](repeating: 0, count: 8)
         for i in 0..<8 { bytes[i] = UInt8((user >> (8 * UInt64(i))) & 0xff) } // little-endian, as the console wants it
-        return Data(bytes).base64EncodedString()
+        return (Data(bytes).base64EncodedString(), t)
+    }
+
+    /// A new access token from the refresh token, as the desktop's PSNToken. Blocking; Refused (400, 401) when PSN no longer takes it.
+    static func refresh(_ refreshToken: String) throws -> Tokens {
+        try tokens(callBlocking(tokenURL, body: "grant_type=refresh_token&refresh_token=\(enc(refreshToken))&scope=\(enc(scope))&redirect_uri=\(enc(redirect))&"),
+                   refresh: refreshToken)
     }
 
     static func isAccountId(_ text: String) -> Bool {
@@ -232,6 +289,9 @@ final class ConsoleSession: ObservableObject {
     enum Target {
         case console(MyConsole)
         case gameComputer(MyGameComputer, appId: String, appName: String)
+        /// Away from home, through PSN (PsnAway): `duid` the PS5's on PSN ("" the account's main PS4),
+        /// `token` a fresh access token (blocking).
+        case away(MyConsole, duid: String, accountId: String, token: () throws -> String)
     }
     enum State: Equatable {
         case connecting
@@ -242,19 +302,27 @@ final class ConsoleSession: ObservableObject {
 
     @Published private(set) var state: State = .connecting
     @Published private(set) var stats: Stats?
+    /// Away from home, the step on the way as the desktop's PSN view tells it: "psn", "console", "connecting".
+    @Published private(set) var step = "psn"
+    /// It played (the picture came) at least once.
+    @Published private(set) var played = false
     let target: Target
     /// Its name, and what it is ("PS5", "PS4", "Game computer").
     var name: String {
         switch target {
-        case .console(let c): return c.name.isEmpty ? (c.ps5 ? "PS5" : "PS4") : c.name
+        case .console(let c), .away(let c, _, _, _): return c.name.isEmpty ? (c.ps5 ? "PS5" : "PS4") : c.name
         case .gameComputer(let g, _, _): return g.name.isEmpty ? "Game computer" : g.name
         }
     }
     var label: String {
-        if case .console(let c) = target { return c.ps5 ? "PS5" : "PS4" }
-        return "Game computer"
+        switch target {
+        case .console(let c), .away(let c, _, _, _): return c.ps5 ? "PS5" : "PS4"
+        case .gameComputer: return "Game computer"
+        }
     }
     var isComputer: Bool { if case .gameComputer = target { return true }; return false }
+    /// One's own console away from home, through PSN.
+    var away: Bool { if case .away = target { return true }; return false }
     private var gc: OpaquePointer?
     private var kind = Int32(CT_CONTROLLER_NONE)
     let video = VideoLayer()
@@ -267,6 +335,8 @@ final class ConsoleSession: ObservableObject {
     private let lock = NSLock()
     private var handle: OpaquePointer?
     private var closed = false
+    /// A start runs (blocking, not under the lock): close() asks it to give up, and it is freed after.
+    private var starting = false
 
     init(target: Target, height: Int, fps: Int) {
         self.target = target
@@ -306,6 +376,7 @@ final class ConsoleSession: ObservableObject {
     }
 
     func begin() {
+        let hdr = Hdr.consoleWanted // asked of the screen here, on the main thread
         Thread.detachNewThread { [self] in
             var cb = ct_callbacks()
             cb.user = Unmanaged.passUnretained(self).toOpaque()
@@ -322,14 +393,19 @@ final class ConsoleSession: ObservableObject {
                 ConsoleSession.of(user).audio.play(stream: stream, pcm, frames: Int(frames), channels: Int(channels), rate: Double(rate))
             }
             cb.rumble = { user, left, right in ConsoleSession.of(user).publish { $0.onRumble?(Int(left), Int(right)) } }
+            cb.haptics = { _, pcm, frames, rate in
+                guard let pcm else { return }
+                PadHaptics.shared.play(pcm, frames: Int(frames), rate: Int(rate))
+            }
             cb.console = { user, json in
                 guard let json, let data = String(cString: json).data(using: .utf8),
                       let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
                 let s = ConsoleSession.of(user)
                 switch o["event"] as? String ?? "" {
-                case "connected": s.publish { $0.state = .playing }
+                case "connected": s.publish { $0.played = true; $0.state = .playing }
+                case "psn": s.publish { $0.step = o["step"] as? String ?? "" }
                 case "pin": s.publish { $0.state = .pin(incorrect: o["incorrect"] as? Bool ?? false) }
-                case "led", "triggers", "player": s.publish { $0.onEffect?(o) }
+                case "led", "triggers", "player", "intensity": s.publish { $0.onEffect?(o) }
                 case "quit": s.publish { $0.state = .ended(why: o["reason"] as? String ?? "", error: o["error"] as? Bool ?? true) }
                 default: break
                 }
@@ -343,8 +419,8 @@ final class ConsoleSession: ObservableObject {
             var error = [CChar](repeating: 0, count: 256)
             switch target {
             case .console(let console):
-                // H.265 where the console has it (a PS5): the same picture in less data
-                let codec = Int32(console.ps5 ? CT_CODEC_H265 : CT_CODEC_H264)
+                // H.265 where the console has it (a PS5): the same picture in less data; HDR where this screen shows it
+                let codec = Int32(console.ps5 ? (hdr ? CT_CODEC_H265_HDR : CT_CODEC_H265) : CT_CODEC_H264)
                 guard let h = ct_console_new(console.host, console.ps5 ? 1 : 0, console.registration, height, fps, codec, &cb, &error, error.count) else {
                     let why = String(cString: error)
                     publish { $0.state = .ended(why: why.isEmpty ? "The session could not start." : why, error: true) }
@@ -356,6 +432,32 @@ final class ConsoleSession: ObservableObject {
                 let ok = ct_console_start(h) != 0
                 lock.unlock()
                 if !ok { publish { $0.state = .ended(why: "The session could not start.", error: true) } }
+            case .away(let console, let duid, let accountId, let token):
+                let codec = Int32(console.ps5 ? CT_CODEC_H265 : CT_CODEC_H264)
+                let access: String
+                do { access = try token() } catch {
+                    let why = error.localizedDescription
+                    publish { $0.state = .ended(why: why, error: true) }
+                    return
+                }
+                guard let h = ct_console_new_psn(access, accountId, duid, console.ps5 ? 1 : 0, height, fps, codec, &cb, &error, error.count) else {
+                    let why = String(cString: error)
+                    publish { $0.state = .ended(why: why.isEmpty ? "The session could not start." : why, error: true) }
+                    return
+                }
+                lock.lock()
+                if closed { lock.unlock(); ct_console_free(h); return }
+                handle = h
+                starting = true
+                lock.unlock()
+                // The way through PSN first, some seconds: not under the lock
+                let ok = ct_console_connect(h, &error, error.count) != 0
+                if finishStart() { ct_console_free(h); audio.stop(); return }
+                if !ok {
+                    let why = String(cString: error)
+                    publish { $0.state = .ended(why: why.isEmpty ? "The session could not start." : why, error: true) }
+                    return
+                }
             case .gameComputer(let g, let appId, let appName):
                 guard let h = ct_gc_new(g.address, appId, appName, g.pairing, height, fps, &cb, &error, error.count) else {
                     let why = String(cString: error)
@@ -365,9 +467,12 @@ final class ConsoleSession: ObservableObject {
                 lock.lock()
                 if closed { lock.unlock(); ct_gc_free(h); return }
                 gc = h
+                starting = true
                 lock.unlock()
                 // Until its picture starts: not under the lock
-                if ct_gc_connect(h, &error, error.count) == 0 {
+                let ok = ct_gc_connect(h, &error, error.count) != 0
+                if finishStart() { ct_gc_free(h); audio.stop(); return }
+                if !ok {
                     let why = String(cString: error)
                     publish { $0.state = .ended(why: why.isEmpty ? "The game computer did not let us in." : why, error: true) }
                     return
@@ -386,6 +491,16 @@ final class ConsoleSession: ObservableObject {
                 }
             }
         }
+    }
+
+    /// After a start outside the lock: whether it was left meanwhile (then close() only asked it to give
+    /// up, and the caller frees it).
+    private func finishStart() -> Bool {
+        lock.lock()
+        starting = false
+        let gone = closed
+        lock.unlock()
+        return gone
     }
 
     /// The kind of controller in hand (a game computer plugs in the same).
@@ -447,13 +562,20 @@ final class ConsoleSession: ObservableObject {
         closed = true
         let h = handle
         let g = gc
+        let waiting = starting
         handle = nil
         gc = nil
         lock.unlock()
-        if let g { ct_gc_cancel(g) } // a connect still waiting gives up
+        // A start still waiting gives up, and its thread frees it once it returned
+        if waiting {
+            if let g { ct_gc_cancel(g) }
+            if let h { ct_console_cancel(h) }
+        }
         DispatchQueue.global().async { [audio] in
-            if let h { ct_console_free(h) }
-            if let g { ct_gc_free(g) }
+            if !waiting {
+                if let h { ct_console_free(h) }
+                if let g { ct_gc_free(g) }
+            }
             audio.stop()
         }
     }
@@ -481,9 +603,13 @@ struct ConsolesSection: View {
 
 struct ConsolesCard: View {
     @EnvironmentObject var model: AppModel
+    /// Away from home, the registered ones PSN reaches, as the desktop's "Play via PSN" entries for consoles not on the network.
+    @ObservedObject private var away = PsnAway.shared
     let found: [String: FoundConsole]
     let looking: Bool
     @State private var address = ""
+    @State private var signingIn = false
+    @State private var signInError = ""
 
     var body: some View {
         CtCard {
@@ -492,13 +618,19 @@ struct ConsolesCard: View {
                 .font(Ct.font(14)).foregroundColor(Ct.textSoft).padding(.top, 4).padding(.bottom, 10)
             ForEach(model.myConsoles) { c in
                 let seen = found.values.first { !c.consoleId.isEmpty && $0.consoleId == c.consoleId } ?? found[c.host]
+                // Not on this network and PSN reaches it: away from home (on the network it plays directly)
+                let reachable = seen == nil && away.duid(for: c) != nil
                 row(c.name.isEmpty ? (c.ps5 ? "PS5" : "PS4") : c.name,
                     seen?.state == "ready" ? (seen!.running.isEmpty ? "On" : "On · \(seen!.running)")
-                        : seen?.state == "standby" ? "Resting" : "Not seen on this network · \(c.host)", c.ps5) {
+                        : seen?.state == "standby" ? "Resting"
+                        : reachable && looking ? "Not on this network · away from home through PSN" : "Not seen on this network · \(c.host)", c.ps5) {
                     if seen?.state == "standby" {
                         Button("Wake up") { model.wakeConsole(c) }.buttonStyle(CtButtonStyle(primary: false))
                     }
-                    Button("Play") { model.playConsole(c) }.buttonStyle(CtButtonStyle())
+                    if reachable {
+                        Button("Play away from home") { model.playConsole(c, away: true) }.buttonStyle(CtButtonStyle())
+                    }
+                    Button("Play") { model.playConsole(c) }.buttonStyle(CtButtonStyle(primary: !reachable))
                     Button("Forget") { model.forgetConsole(c) }.buttonStyle(CtButtonStyle(primary: false))
                 }
             }
@@ -525,6 +657,31 @@ struct ConsolesCard: View {
                     .buttonStyle(CtButtonStyle(primary: false)).disabled(address.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             .padding(.top, 12)
+            // Away from home: signed in to PSN or not (the desktop's Settings › Away from home (PSN))
+            if !model.myConsoles.isEmpty || away.signedIn {
+                Text("Away from home").font(Ct.font(15, .semibold)).foregroundColor(Ct.text).padding(.top, 16)
+                Text(away.signedIn ? "Signed in to PSN. A console registered here that is not on this network plays through PSN: Play away from home."
+                        : "Play the consoles registered here from anywhere, through PSN. Sign in once with the PlayStation account that plays on them.")
+                    .font(Ct.font(12)).foregroundColor(Ct.textDim).padding(.top, 2)
+                let problem = signInError.isEmpty ? away.note : signInError
+                if !problem.isEmpty { Text(problem).font(Ct.font(12)).foregroundColor(Ct.bad).padding(.top, 4) }
+                Flow(spacing: 6) {
+                    if away.signedIn {
+                        Button("Sign out of PSN") { signInError = ""; away.signOut() }.buttonStyle(CtButtonStyle(primary: false))
+                    } else {
+                        Button("Sign in with PlayStation") { signInError = ""; signingIn = true }.buttonStyle(CtButtonStyle(primary: false))
+                    }
+                }
+                .padding(.top, 8)
+            }
+        }
+        .onAppear { away.update() }
+        .onChange(of: away.signedIn) { _ in away.update() }
+        .sheet(isPresented: $signingIn) {
+            PsnSignInView { result in
+                signingIn = false
+                if case .failure(let e) = result { signInError = e.localizedDescription }
+            }
         }
     }
 
@@ -632,7 +789,8 @@ struct RegisterView: View {
     }
 }
 
-/// Sony's own sign-in page; its redirect's code becomes the account id.
+/// Sony's own sign-in page; its redirect's code becomes the tokens and the account id, kept for
+/// away from home too (PsnAway).
 struct PsnSignInView: UIViewRepresentable {
     let done: (Result<String, Error>) -> Void
 
@@ -660,8 +818,13 @@ struct PsnSignInView: UIViewRepresentable {
             let code = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "code" }?.value ?? ""
             guard !code.isEmpty else { return done(.failure(Psn.Failure(errorDescription: "Signing in did not finish."))) }
             Task {
-                do { let id = try await Psn.accountId(code: code); await MainActor.run { done(.success(id)) } }
-                catch { await MainActor.run { done(.failure(error)) } }
+                do {
+                    let r = try await Psn.signIn(code: code)
+                    await MainActor.run {
+                        PsnAway.shared.keep(accountId: r.accountId, tokens: r.tokens) // for away from home too
+                        done(.success(r.accountId))
+                    }
+                } catch { await MainActor.run { done(.failure(error)) } }
             }
         }
     }
@@ -710,6 +873,13 @@ struct ConsolePlayView: View {
                     ProgressView().tint(Ct.focus)
                     Text("Connecting to \(session.name)…")
                         .font(Ct.font(17, .semibold)).foregroundColor(Ct.text).padding(.top, 14)
+                    if session.away {
+                        // As the desktop's PSN view: over the internet, its three steps
+                        Text("Over the internet, through PSN. This takes a few seconds.")
+                            .font(Ct.font(14)).foregroundColor(Ct.textSoft).padding(.top, 6)
+                        Text(session.step == "console" ? "Linking the console…" : session.step == "connecting" ? "Connecting to it…" : "Reaching PSN…")
+                            .font(Ct.font(12)).foregroundColor(Ct.textDim).padding(.top, 4)
+                    }
                     Button("Cancel") { model.leaveConsole() }.buttonStyle(CtButtonStyle(primary: false)).padding(.top, 14)
                 }
             case .pin(let incorrect):
@@ -725,7 +895,8 @@ struct ConsolePlayView: View {
                 }
             case .ended(let why, let error):
                 centre {
-                    Text(error ? "The session ended" : "The session is over").font(Ct.font(22, .bold)).foregroundColor(Ct.text)
+                    Text(session.away && !session.played ? "Couldn't connect over the internet" : error ? "The session ended" : "The session is over")
+                        .font(Ct.font(22, .bold)).foregroundColor(Ct.text)
                     Text(why).font(Ct.font(14)).foregroundColor(Ct.textSoft).padding(.top, 6).padding(.bottom, 14)
                     Button("Back") { model.leaveConsole() }.buttonStyle(CtButtonStyle())
                 }

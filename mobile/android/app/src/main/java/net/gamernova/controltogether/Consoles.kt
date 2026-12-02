@@ -175,8 +175,10 @@ class ConsoleFinder(address: String = "") : FinderListener {
 }
 
 /**
- * The PSN account id through Sony's own sign-in page (as the desktop app gets it): the page's
- * redirect carries a code, which becomes a token, which tells the account's id.
+ * Signing in with PlayStation on Sony's own page (as the desktop app does it): the page's redirect
+ * carries a code, which becomes the tokens, which tell the account's id. The tokens open the way
+ * to one's console away from home (PsnAway); the access token lasts about an hour, the refresh
+ * token makes a new one.
  */
 object Psn {
     private const val CLIENT_ID = "ba495a24-818c-472b-b12d-ff231c1b5745"
@@ -184,11 +186,17 @@ object Psn {
     private const val SCOPE = "psn:clientapp referenceDataService:countryConfig.read pushNotification:webSocket.desktop.connect sessionManager:remotePlaySession.system.update"
     const val REDIRECT = "https://remoteplay.dl.playstation.net/remoteplay/redirect"
     private const val TOKEN_URL = "https://auth.api.sonyentertainmentnetwork.com/2.0/oauth/token"
-    val LOGIN_URL = "https://auth.api.sonyentertainmentnetwork.com/2.0/oauth/authorize?service_entity=urn:service-entity:psn" +
+    private val LOGIN_URL = "https://auth.api.sonyentertainmentnetwork.com/2.0/oauth/authorize?service_entity=urn:service-entity:psn" +
         "&response_type=code&client_id=$CLIENT_ID&redirect_uri=$REDIRECT&scope=${URLEncoder.encode(SCOPE, "UTF-8").replace("+", "%20")}" +
         "&request_locale=en_US&ui=pr&service_logo=ps&layout_type=popup&smcid=remoteplay&prompt=always&PlatformPrivacyWs1=minimal&"
 
+    /** Sony's page, with a new id of this device for PSN (as the desktop's): away from home needs it in the tokens. */
+    fun loginUrl(): String = LOGIN_URL + "duid=" + Native.psnClientDuid() + "&"
+
     private val basic = "Basic " + Base64.encodeToString("$CLIENT_ID:$CLIENT_SECRET".toByteArray(), Base64.NO_WRAP)
+
+    /** PSN answered with an error (status): 400 or 401 for a sign-in it no longer takes. */
+    class Refused(val status: Int) : Exception("PlayStation Network said no ($status).")
 
     private fun call(url: String, body: String?): JSONObject {
         val c = URL(url).openConnection() as HttpURLConnection
@@ -204,19 +212,34 @@ object Psn {
         val status = c.responseCode
         val text = (if (status >= 400) c.errorStream else c.inputStream)?.use { String(it.readBytes()) } ?: ""
         c.disconnect()
-        if (status >= 400) throw IllegalStateException("PlayStation Network said no ($status).")
+        if (status >= 400) throw Refused(status)
         return JSONObject(text)
     }
 
-    /** The account id (base64) for the code of the sign-in page's redirect. Blocking. */
-    fun accountId(code: String): String {
-        val token = call(TOKEN_URL, "grant_type=authorization_code&code=${URLEncoder.encode(code, "UTF-8")}" +
-            "&scope=${URLEncoder.encode(SCOPE, "UTF-8")}&redirect_uri=${URLEncoder.encode(REDIRECT, "UTF-8")}&")
-            .getString("access_token")
-        val userId = call("$TOKEN_URL/$token", null).getString("user_id").toLong()
+    /** The tokens: the access token, the refresh token and when the access token ends (ms since 1970). */
+    data class Tokens(val access: String, val refresh: String, val expiresAt: Long)
+
+    /** What signing in gives: the account id (base64 of 8 bytes) and the tokens. */
+    data class SignedIn(val accountId: String, val tokens: Tokens)
+
+    private fun tokens(o: JSONObject, refresh: String = "") = Tokens(
+        o.getString("access_token"), o.optString("refresh_token").ifEmpty { refresh },
+        System.currentTimeMillis() + o.optLong("expires_in", 3600) * 1000,
+    )
+
+    private fun form(grant: String) = "$grant&scope=${URLEncoder.encode(SCOPE, "UTF-8")}&redirect_uri=${URLEncoder.encode(REDIRECT, "UTF-8")}&"
+
+    /** The account id and the tokens for the code of the sign-in page's redirect. Blocking. */
+    fun signIn(code: String): SignedIn {
+        val t = tokens(call(TOKEN_URL, form("grant_type=authorization_code&code=${URLEncoder.encode(code, "UTF-8")}")))
+        val userId = call("$TOKEN_URL/${t.access}", null).getString("user_id").toLong()
         val bytes = ByteArray(8) { i -> (userId ushr (8 * i)).toByte() } // little-endian, as the console wants it
-        return Base64.encodeToString(bytes, Base64.NO_WRAP)
+        return SignedIn(Base64.encodeToString(bytes, Base64.NO_WRAP), t)
     }
+
+    /** A new access token from the refresh token, as the desktop's PSNToken. Blocking; Refused (400, 401) when PSN no longer takes it. */
+    fun refresh(refreshToken: String): Tokens =
+        tokens(call(TOKEN_URL, form("grant_type=refresh_token&refresh_token=${URLEncoder.encode(refreshToken, "UTF-8")}")), refreshToken)
 
     /** Whether a typed account id is one: base64 of 8 bytes. */
     fun isAccountId(text: String): Boolean = runCatching { Base64.decode(text.trim(), Base64.DEFAULT).size == 8 }.getOrDefault(false)
@@ -240,18 +263,44 @@ class ConsoleSession private constructor(
     private val onRumble: (Int, Int) -> Unit,
     /** The DualSense effects and the like, as JSON events (LED, triggers). */
     private val onEffect: (JSONObject) -> Unit,
+    /** A start still waiting gives up (from another thread); it is freed once it returned. */
+    private val cancel: (Long) -> Unit = {},
+    /** One's own console away from home, through PSN (PsnAway). */
+    val away: Boolean = false,
 ) : SessionListener {
     companion object {
         fun console(c: MyConsole, height: Int, fps: Int, onRumble: (Int, Int) -> Unit, onEffect: (JSONObject) -> Unit = {}) =
             ConsoleSession(
                 c.name.ifBlank { if (c.ps5) "PS5" else "PS4" }, if (c.ps5) "PS5" else "PS4", true,
                 create = { l, e ->
-                    // H.265 where the console has it (a PS5): the same picture in less data
-                    Native.consoleCreate(c.host, c.ps5, c.registration, height, fps, if (c.ps5) 1 else 0, l, e)
+                    // H.265 where the console has it (a PS5): the same picture in less data; HDR where this screen shows it
+                    Native.consoleCreate(c.host, c.ps5, c.registration, height, fps, Hdr.consoleCodec(c.ps5), l, e)
                 },
                 start = { h -> if (Native.consoleStart(h)) null else "The session could not start." },
                 toSleep = { h -> Native.consoleSleep(h) },
                 onRumble = onRumble, onEffect = onEffect,
+            )
+
+        /**
+         * One's own console away from home, through PSN (PsnAway): `duid` the PS5's on PSN ("" the
+         * account's main PS4), `token` a fresh access token (blocking, or why not as its message).
+         */
+        fun away(c: MyConsole, duid: String, accountId: String, token: () -> String, height: Int, fps: Int,
+            onRumble: (Int, Int) -> Unit, onEffect: (JSONObject) -> Unit = {}) =
+            ConsoleSession(
+                c.name.ifBlank { if (c.ps5) "PS5" else "PS4" }, if (c.ps5) "PS5" else "PS4", true,
+                create = { l, e ->
+                    val t = runCatching(token)
+                    if (t.isFailure) {
+                        e[0] = t.exceptionOrNull()?.message ?: "PSN could not be reached."
+                        0L
+                    } else Native.consolePsnCreate(t.getOrThrow(), accountId, duid, c.ps5, height, fps, if (c.ps5) 1 else 0, l, e)
+                },
+                start = { h -> Native.consoleConnect(h) },
+                toSleep = { h -> Native.consoleSleep(h) },
+                onRumble = onRumble, onEffect = onEffect,
+                cancel = { h -> Native.consoleCancel(h) },
+                away = true,
             )
 
         fun gameComputer(g: MyGameComputer, appId: String, appName: String, height: Int, fps: Int,
@@ -262,6 +311,7 @@ class ConsoleSession private constructor(
                 start = { h -> Native.gcConnect(h) },
                 toSleep = { h -> Native.gcPower(h, 1) },
                 onRumble = onRumble, onEffect = onEffect,
+                cancel = { h -> Native.gcCancel(h) },
             )
     }
 
@@ -276,10 +326,18 @@ class ConsoleSession private constructor(
     val state: StateFlow<State> = _state
     private val _stats = MutableStateFlow<Stats?>(null)
     val stats: StateFlow<Stats?> = _stats
+    /** Away from home, the step on the way as the desktop's PSN view tells it: "psn", "console", "connecting". */
+    private val _step = MutableStateFlow("psn")
+    val step: StateFlow<String> = _step
+    /** It played (the picture came) at least once. */
+    @Volatile var played = false
+        private set
     private val lock = Any()
     private var handle = 0L
     private var surface: Surface? = null
     private var closed = false
+    /** The start runs (blocking, not under the lock): close() asks it to give up, and it is freed after. */
+    private var starting = false
     private val out = AudioOut()
     @Volatile var volume = 1f
 
@@ -297,12 +355,19 @@ class ConsoleSession private constructor(
                     return@thread
                 }
                 handle = h
+                starting = true
                 Native.setSurface(h, surface)
             }
-            // A game computer's start waits for its picture: not under the lock
+            // A game computer's start waits for its picture, one through PSN for the way: not under the lock
             val why = start(h)
             synchronized(lock) {
-                if (closed) return@thread
+                starting = false
+                if (closed) {
+                    // Left meanwhile: close() only asked it to give up
+                    Native.free(h)
+                    out.release()
+                    return@thread
+                }
                 if (why != null) {
                     _state.value = State.Ended(why, true)
                     return@thread
@@ -371,15 +436,18 @@ class ConsoleSession private constructor(
 
     fun close() {
         val h: Long
+        val waiting: Boolean
         synchronized(lock) {
             if (closed) return
             closed = true
             h = handle
             handle = 0L
+            waiting = starting
         }
-        if (h != 0L && label == "Game computer") Native.gcCancel(h) // a connect still waiting gives up
+        // A start still waiting gives up, and its thread frees it once it returned
+        if (h != 0L && waiting) cancel(h)
         thread(name = "ct-console-end") {
-            if (h != 0L) Native.free(h)
+            if (h != 0L && !waiting) Native.free(h)
             out.release()
         }
     }
@@ -389,7 +457,11 @@ class ConsoleSession private constructor(
     override fun onConsole(json: ByteArray) {
         val o = runCatching { JSONObject(String(json, Charsets.UTF_8)) }.getOrNull() ?: return
         when (o.optString("event")) {
-            "connected" -> _state.value = State.Playing
+            "connected" -> {
+                played = true
+                _state.value = State.Playing
+            }
+            "psn" -> _step.value = o.optString("step")
             "pin" -> _state.value = State.Pin(o.optBoolean("incorrect"))
             "quit" -> _state.value = State.Ended(o.optString("reason"), o.optBoolean("error"))
             "waiting", "status", "reconnecting", "power" -> {}

@@ -143,7 +143,9 @@ typedef struct ct_callbacks
 	 * "connected", "pin" ({"incorrect"}: it wants its login PIN, ct_console_login_pin()),
 	 * "nickname" ({"name"}), "led" ({"rgb":[r,g,b]}), "player" ({"index"}),
 	 * "triggers" ({"typeLeft","typeRight","left":[10],"right":[10]}: the DualSense's
-	 * adaptive triggers), "intensity" ({"haptics","triggers"}), "quit" ({"reason","error"}).
+	 * adaptive triggers), "intensity" ({"kind":"haptics"|"triggers","value"}: the console's
+	 * setting, 0 off, 1 strong, 2 medium, 3 weak), "quit" ({"reason","error"}). A guest hears
+	 * "led", "player", "triggers" and "intensity" of the host's console too.
 	 */
 	void (*console)(void *user, const char *json);
 	/* The session ended by itself (not after ct_session_free): a CT_END_*. */
@@ -159,6 +161,13 @@ typedef struct ct_callbacks
 	 * wheel_y (1/120 notches, up positive) since the last; `gone`: they let go of everything.
 	 */
 	void (*pointer)(void *user, int slot, int buttons, int x, int y, int wheel_y, int gone);
+	/*
+	 * The DualSense's haptics as the console plays them (what drives its two actuators, as the
+	 * desktop app plays them on the controller's channels 3 and 4): 16-bit samples, interleaved
+	 * left hand and right hand, at `rate` (3000), about 10 ms at a time as they come. One's own PS5
+	 * sends them, and a host whose console does (the session asks for them when this is set).
+	 */
+	void (*haptics)(void *user, const int16_t *pcm, size_t frames, int rate);
 } ct_callbacks;
 
 /* For http_post: the meeting point's answer. */
@@ -369,6 +378,42 @@ void ct_console_stats_json(ct_console *console, char *out, size_t out_size);
 /* Ends the session (if it still runs) and frees it. */
 void ct_console_free(ct_console *console);
 
+/*
+ * Away from home, through PSN (as the desktop app's "Play via PSN"): the app signs in on Sony's own
+ * page with "duid=" from ct_psn_client_duid() in its address, keeps the tokens and gives these
+ * calls a fresh access token (it lasts about an hour; the refresh token makes a new one).
+ *
+ * ct_psn_ca_file(): the certificates (one PEM file) that PSN's servers are checked against: the
+ * system's on Android, the app's own copy on iOS. Once, early, before the other calls here.
+ */
+void ct_psn_ca_file(const char *path);
+/* A new id of this device for signing in (Sony's "duid"), 48 hex digits. */
+void ct_psn_client_duid(char *out, size_t out_size);
+/*
+ * The account's PS5s that allow Remote Play, from PSN: 1 and into `out`
+ * [{"duid" (64 hex digits),"name","ps5":true}], or 0 and why. Blocking, a few seconds. PSN lists
+ * PS5s only; a PS4 is reached as the account's main PS4 (`duid` "" below).
+ */
+int ct_psn_consoles(const char *access_token, char *out, size_t out_size, char *error, size_t error_size);
+/*
+ * Playing on one's own console through PSN: `duid` from ct_psn_consoles() ("" for the account's
+ * main PS4), `account_id` the account's id (base64 of 8 bytes), the rest as ct_console_new(); no
+ * registration needed (the console takes the account through PSN). Making it touches no network.
+ * The way to the console is opened in ct_console_start()/ct_console_connect(), once, which block
+ * meanwhile (some seconds, up to about a minute): the console callback hears
+ * {"event":"psn","step":"psn"|"console"|"connecting"} as the desktop app tells it (reaching PSN,
+ * linking the console, connecting to it), then "connected" or "quit" as at home.
+ */
+ct_console *ct_console_new_psn(const char *access_token, const char *account_id, const char *duid, int ps5, int height,
+	int fps, int codec, const ct_callbacks *callbacks, char *error, size_t error_size);
+/* ct_console_start() with why it did not into `error` ("" when it did): through PSN, what blocked the way. */
+int ct_console_connect(ct_console *console, char *error, size_t error_size);
+/*
+ * From another thread: a ct_console_start()/ct_console_connect() still opening the way through PSN
+ * gives up soon (one not begun yet does not begin). Free the console once that call returned.
+ */
+void ct_console_cancel(ct_console *console);
+
 /* ------------------------------------------------------------------ keyboard and mouse */
 
 /*
@@ -541,6 +586,24 @@ void ct_host_lock(ct_host *host, int locked);
 int ct_host_chat(ct_host *host, const char *text);
 /* Stops sharing (the source goes on by itself) and frees it. */
 void ct_host_free(ct_host *host);
+
+/* ------------------------------------------------------------------ the picture's colours */
+
+/*
+ * What the picture's parameter sets (as video_config gives them, Annex B) say about its colours,
+ * from the sequence parameter set: the ITU-T H.273 codes `primaries` (1 BT.709, 9 BT.2020),
+ * `transfer` (1 BT.709, 16 PQ, 18 HLG) and `matrix` (1 BT.709, 9 BT.2020 non-constant), 2 for
+ * "not said"; `full_range`; the luma's bit depth. 1 when the SPS was read. `hdr` is 1 for PQ or
+ * HLG: the picture is HDR and wants a screen that shows it.
+ */
+typedef struct ct_video_color
+{
+	int primaries, transfer, matrix;
+	int full_range;
+	int bit_depth;
+	int hdr;
+} ct_video_color;
+int ct_video_color_read(int codec, const uint8_t *data, size_t size, ct_video_color *out);
 
 /* The version of the co-play protocol and of this library ("1.0.1"). */
 const char *ct_version(void);
