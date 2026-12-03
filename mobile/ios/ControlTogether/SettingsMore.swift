@@ -390,7 +390,8 @@ enum SettingSets {
     private static func restore(_ values: [String: Any]) {
         for (k, v) in values {
             if k == avatarKey {
-                if let a = v as? Data { try? a.write(to: avatarURL) }
+                // A picture as the Android app writes it: base64 text
+                if let a = (v as? Data) ?? (v as? String).flatMap({ Data(base64Encoded: $0) }) { try? a.write(to: avatarURL) }
                 continue
             }
             if mine(k) { d.set(v, forKey: k) }

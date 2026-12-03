@@ -98,6 +98,7 @@ class Sets(private val context: Context) {
         .put("app", "ControlTogether")
         .put("kind", "settings")
         .put("version", 1)
+        .put("platform", "android")
         .put("set", current.ifEmpty { "Default" })
         .put("values", snapshot())
         .toString(1)
@@ -110,7 +111,10 @@ class Sets(private val context: Context) {
         if (o.optInt("version") > 1)
             return "This file comes from a newer version of the app. Update this one first."
         val values = o.optJSONObject("values") ?: return "This settings file is empty."
-        clear()
+        // From an iPhone or iPad: the settings both apps keep the same way, and the picture
+        val same = o.optString("platform", "android") == "android"
+        if (same) clear()
+        else for (k in values.keys().asSequence().toList()) if (k !in COMMON && k != AVATAR) values.remove(k)
         avatar.delete()
         restore(values)
         return null
@@ -188,5 +192,12 @@ class Sets(private val context: Context) {
         private const val AVATAR = "__avatar"
         /** Who this installation is to hosts and the looks server, what it bought, the film seen: not a set's. */
         val INSTALLATION = setOf("player_id", "owner_token", "installation_seed", "proofs", "intro")
+        /** Settings both apps keep under the same names: what a file from the other kind of device brings. */
+        val COMMON = setOf(
+            "name", "vol_game", "vol_voice", "vol_music", "meet", "stun", "rumble_level", "stats_level", "stats_items", "look_kind",
+            "look_colour", "look_colour_ds4", "look_colour_xb", "look_shape", "supporter_key", "meet_server", "rooms_server",
+            "rooms_server_kept", "page_server", "streamer_mode", "notify_words", "weak_wifi", "controller_only", "log_sanitize",
+            "log_verbose", "device_height", "device_fps", "device_mbps", "host_web",
+        )
     }
 }
