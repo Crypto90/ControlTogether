@@ -885,8 +885,21 @@ class MainActivity : ComponentActivity() {
             join(link)
     }
 
+    /** The desktop's command line and automation as intents and the icon's shortcuts (Automation.kt). */
+    private val automationHooks by lazy {
+        Automation.Hooks(
+            host = { hostShare },
+            join = { invite -> if (session != null) leave(); join(invite) },
+            shareDevice = { if (hostShare == null && consoleSession == null) shareAsk = 2 },
+            playConsole = { c -> if (session == null && consoleSession == null) playConsole(c) },
+            playComputer = { g -> if (session == null && consoleSession == null) playComputer(g) },
+            problem = { why -> android.widget.Toast.makeText(this, why, android.widget.Toast.LENGTH_LONG).show() },
+        )
+    }
+
     /** An invite link opened with the app (controltogether://…, or the page's link). */
     private fun readLink(intent: Intent?) {
+        if (Automation.read(this, intent, automationHooks)) return // join, share this device, play one's own
         if (intent?.getBooleanExtra("friends_check", false) == true) FriendsNotify.testCheck(this) // the tests' way in
         // A friends' notification (FriendsNotify): Friends open at its chat, once
         intent?.getStringExtra(FriendsNotify.EXTRA_CHAT)?.let { chat ->

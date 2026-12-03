@@ -24,6 +24,7 @@
 
 #include "ctmobile.h"
 #include "hdr.h"
+#include "picture.h"
 
 #define LOG(...) __android_log_print(ANDROID_LOG_INFO, "ControlTogether", __VA_ARGS__)
 
@@ -97,6 +98,12 @@ class Video
 		void Frame(const uint8_t *data, size_t size, bool key)
 		{
 			std::lock_guard<std::mutex> lock(mutex);
+			if(codec && stage.Changed()) // the colours or the decoder changed (picture.h): anew from a key frame
+			{
+				StopLocked();
+				need_key = true;
+				wants_key = true;
+			}
 			if(!codec)
 			{
 				if(!key || !window || config.empty() || !StartLocked())
@@ -130,6 +137,7 @@ class Video
 			pts_us += 16667;
 			queued_at[(pts_us / 16667) % kQueued] = { pts_us, NowUs() };
 			AMediaCodec_queueInputBuffer(codec, static_cast<size_t>(index), 0, n, pts_us, 0);
+			stage.Queued();
 			frames++;
 		}
 
@@ -156,7 +164,7 @@ class Video
 		bool StartLocked()
 		{
 			const char *mime = codec_type == CT_CODEC_H264 ? "video/avc" : "video/hevc";
-			codec = AMediaCodec_createDecoderByType(mime);
+			codec = stage.NewDecoder(mime);
 			if(!codec)
 			{
 				LOG("no decoder for %s", mime);
@@ -168,7 +176,7 @@ class Video
 			for(int tuned = 1; tuned >= 0; tuned--)
 			{
 				if(!codec)
-					codec = AMediaCodec_createDecoderByType(mime);
+					codec = stage.NewDecoder(mime);
 				if(!codec)
 					break;
 				AMediaFormat *format = AMediaFormat_new();
@@ -185,7 +193,7 @@ class Video
 					AMediaFormat_setInt32(format, "vendor.qti-ext-dec-picture-order.enable", 1);
 					AMediaFormat_setInt32(format, "vendor.rtc-ext-dec-low-latency.enable", 1);
 				}
-				st = AMediaCodec_configure(codec, format, window, nullptr, 0);
+				st = AMediaCodec_configure(codec, format, stage.Output(window), nullptr, 0);
 				AMediaFormat_delete(format);
 				if(st == AMEDIA_OK)
 					st = AMediaCodec_start(codec);
@@ -199,7 +207,7 @@ class Video
 				codec = nullptr;
 			}
 			if(!codec)
-				return false;
+				return stage.Refused() && StartLocked(); // Auto: the processor's decoder then
 			running = true;
 			out = std::thread([this] { Drain(); });
 			return true;
@@ -215,6 +223,7 @@ class Video
 			AMediaCodec_stop(codec);
 			AMediaCodec_delete(codec);
 			codec = nullptr;
+			stage.Stop();
 		}
 
 		/** Shows every decoded frame at once. */
@@ -236,13 +245,17 @@ class Video
 					}
 					AMediaCodec_releaseOutputBuffer(codec, static_cast<size_t>(index), true);
 					shown++;
+					stage.Shown();
 				}
+				else if(index < AMEDIACODEC_INFO_OUTPUT_BUFFERS_CHANGED)
+					stage.Error();
 			}
 		}
 
 		std::mutex mutex;
 		ANativeWindow *window = nullptr;
 		AMediaCodec *codec = nullptr;
+		picture::Stage stage; // the decoder chosen, the colours (picture.h)
 		std::thread out;
 		std::atomic<bool> running{false};
 		int codec_type = -1;

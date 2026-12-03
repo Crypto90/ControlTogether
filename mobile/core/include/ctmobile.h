@@ -678,6 +678,48 @@ typedef struct ct_video_color
 } ct_video_color;
 int ct_video_color_read(int codec, const uint8_t *data, size_t size, ct_video_color *out);
 
+/* ------------------------------------------------------------------ the picture's own colours, a decoder on the processor */
+
+/*
+ * The desktop's Settings › Picture › Custom renderer settings › Colour (libplacebo's colour
+ * adjustment), for the apps' own drawing of the picture (ctpicture.cpp). Ranges and the neutral
+ * value as the desktop's: brightness -1..1 (0), contrast 0..100 (1), saturation 0..100 (1), hue
+ * 0..6.28 radians (0), gamma 0..100 (1), temperature -1.143..5.286 (0 is 6500 K, 1 more is 3500 K
+ * more: 1667 K to 25000 K).
+ */
+typedef struct ct_picture_adjust
+{
+	float brightness, contrast, saturation, hue, gamma, temperature;
+} ct_picture_adjust;
+void ct_picture_neutral(ct_picture_adjust *a);
+/* 1 when it changes nothing (the picture can go to the screen as it is). */
+int ct_picture_is_neutral(const ct_picture_adjust *a);
+/*
+ * What it does to a pixel (R'G'B' 0..1, as decoded, before the screen): rgb = M * rgb + offset,
+ * then pow(max(rgb, 0), exponent). m[0..8] is M row by row, m[9..11] the offset; the exponent is
+ * returned (1 / gamma; a gamma of 0 makes everything black, as on the desktop).
+ */
+float ct_picture_matrix(const ct_picture_adjust *a, float m[12]);
+
+/*
+ * A decoder on the processor (the desktop's Hardware decoder › Off: the processor), for where the
+ * device's own fails: FFmpeg's libavcodec with only its H.264 and H.265 decoders, where the core
+ * was built with it (CTMOBILE_FFMPEG; the iOS app). ct_softdec_available says whether it was.
+ */
+typedef struct ct_softdec ct_softdec;
+int ct_softdec_available(void);
+/* For CT_CODEC_*; NULL without the decoder. */
+ct_softdec *ct_softdec_new(int codec);
+/*
+ * One access unit as video_frame gives it (Annex B; parameter sets in band before a key frame).
+ * 1 when a picture is ready (its size and range in the out values), 0 when none is yet, -1 on an
+ * error (the next key frame starts again).
+ */
+int ct_softdec_decode(ct_softdec *d, const uint8_t *data, size_t size, int *width, int *height, int *full_range);
+/* The ready picture as 8-bit NV12: the luma, then Cb and Cr side by side at half the size (10-bit is shifted down). */
+void ct_softdec_nv12(ct_softdec *d, uint8_t *y, size_t y_stride, uint8_t *uv, size_t uv_stride);
+void ct_softdec_free(ct_softdec *d);
+
 /* The version of the co-play protocol and of this library ("1.0.1"). */
 const char *ct_version(void);
 
