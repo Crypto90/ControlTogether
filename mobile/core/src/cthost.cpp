@@ -9,6 +9,7 @@
 #include "ctmobile.h"
 #include "ctinternal.h"
 #include "ctroom_internal.h"
+#include "ctlive_internal.h"
 
 #include <coplay/friends_crypto.h>
 #include <coplay/host.h>
@@ -412,6 +413,7 @@ struct ct_host
 	ct_console *console = nullptr;
 	ct_gc *gc = nullptr;
 	bool device = false;
+	std::string twitch; // ct_host_set_twitch: ours for the room list, first in it
 
 	// What friends get to join, made at the start (and again when the relay falls back)
 	std::string address;
@@ -614,6 +616,12 @@ struct ct_host
 		return true;
 	}
 
+	std::string OwnTwitch()
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		return twitch;
+	}
+
 	/** The room as the list takes it (gui/src/coplayrooms.cpp, CoPlayRoomAnnouncer::Announce). */
 	std::string AnnounceForm(const RoomText &r, const std::string &code_inv, const std::string &web, const std::string &supporter)
 	{
@@ -635,7 +643,7 @@ struct ct_host
 			{"policy", PolicyOf(host->GetJoinPolicy())}, {"control", ControlOf(host->GetMixMode())},
 			{"web", web.empty() ? "0" : "1"}, {"invite", code_inv}, {"proto", std::to_string(kProtocolVersion)},
 			{"title_id", TitleId(r.title_id) ? r.title_id : std::string()}, {"console", r.console}, {"cover", IsCover(r.cover) ? r.cover : std::string()},
-			{"initials", initials}, {"twitch", ""}};
+			{"initials", initials}, {"twitch", ctlive::RoomTwitch(OwnTwitch(), guests)}};
 		if(r.gc)
 			f.push_back({"gc", "1"});
 		if(!key.empty())
@@ -899,6 +907,8 @@ struct ct_host
 			}
 			frames = opus_decode(d, data, static_cast<opus_int32>(size), out.data(), 5760, 0);
 		}
+		if(frames > 0)
+			ctlive::Sound(CT_LIVE_VOICE, slot, out.data(), static_cast<size_t>(frames), 1, 48000);
 		if(frames > 0)
 			cb.audio(cb.user, CT_STREAM_VOICE + slot, out.data(), static_cast<size_t>(frames), 1, 48000);
 	}
@@ -1280,6 +1290,7 @@ void ct_host_share_device(ct_host *h, int width, int height, int fps)
 		info.ps5 = true;
 		info.dualsense = false;
 		info.source = GameSource::Computer;
+		ctlive::DeviceSize(h, info.width, info.height);
 		h->host->SetStreamInfo(info);
 		AudioHeader audio;
 		audio.valid = true;
@@ -1299,6 +1310,8 @@ void ct_host_share_device(ct_host *h, int width, int height, int fps)
 void ct_host_device_video(ct_host *h, const uint8_t *data, size_t size)
 {
 	if(h && h->host && h->device && data && size)
+		ctlive::DeviceVideo(h, [](void *p) { auto *self = static_cast<ct_host *>(p); if(self->cb.keyframe) self->cb.keyframe(self->cb.user); }, data, size);
+	if(h && h->host && h->device && data && size)
 		h->host->PushVideo(data, size, 0, false);
 }
 
@@ -1306,6 +1319,7 @@ void ct_host_device_audio(ct_host *h, const int16_t *pcm, size_t frames, int cha
 {
 	if(!h || !h->host || !h->device)
 		return;
+	ctlive::Sound(CT_LIVE_GAME, 0, pcm, frames, channels, rate);
 	Host *host = h->host.get();
 	std::lock_guard<std::mutex> lock(h->audio_mutex);
 	h->game.Push(pcm, frames, channels, rate, [host](const uint8_t *packet, size_t size) { host->PushAudio(packet, size); });
@@ -1335,6 +1349,7 @@ void ct_host_mic(ct_host *h, const int16_t *pcm, size_t frames, int rate)
 	std::lock_guard<std::mutex> lock(h->audio_mutex);
 	if(!h->mic_open || h->mic_muted)
 		return;
+	ctlive::Sound(CT_LIVE_MIC, 0, pcm, frames, 1, rate);
 	if(!h->mic_encoder)
 	{
 		int err = 0;
@@ -1447,6 +1462,7 @@ void ct_host_free(ct_host *h)
 {
 	if(!h)
 		return;
+	ctlive::SourceGone(h);
 	{
 		std::lock_guard<std::mutex> lock(h->mutex);
 		if(h->console)
@@ -1468,6 +1484,7 @@ void ct_host_free(ct_host *h)
 	}
 	if(h->host)
 		h->host->Stop();
+	ctlive::SourceFreed(h);
 	delete h;
 }
 
@@ -1481,3 +1498,36 @@ const ct_callbacks &HostAppCallbacks(ct_host *h) { return h->cb; }
 std::string HostName(ct_host *h) { return h ? h->name : std::string(); }
 
 } // namespace ctinternal
+
+// ------------------------------------------------------------------ going live (ctlive.h)
+
+extern "C" {
+
+void ct_host_set_live(ct_host *h, int live, int leave_me_out)
+{
+	if(!h || !h->host)
+		return;
+	uint8_t media = h->host->LocalMedia() & ~static_cast<uint8_t>(kMediaLive | kMediaNoStreams);
+	if(live)
+		media |= kMediaLive;
+	if(leave_me_out)
+		media |= kMediaNoStreams;
+	h->host->SetLocalMedia(media);
+	h->SendState();
+}
+
+void ct_host_set_twitch(ct_host *h, const char *login)
+{
+	if(!h)
+		return;
+	const std::string value = login && ctlive::TwitchLogin(login) ? login : std::string();
+	{
+		std::lock_guard<std::mutex> lock(h->mutex);
+		if(h->twitch == value)
+			return;
+		h->twitch = value;
+	}
+	h->RoomChanged();
+}
+
+} // extern "C"

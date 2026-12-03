@@ -7,6 +7,7 @@
 #include "ctmobile.h"
 #include "ctinternal.h"
 #include "ctconsole_internal.h"
+#include "ctlive_internal.h"
 
 #include <chiaki/base64.h>
 #include <chiaki/controller.h>
@@ -449,10 +450,12 @@ bool VideoSample(uint8_t *buf, size_t size, int32_t frames_lost, bool, void *use
 		h->PushVideo(buf, size, frames_lost, false);
 	if(kind == FrameKind::Config)
 	{
+		ctlive::VideoConfig(c, [](void *p) { ct_console_request_keyframe(static_cast<ct_console *>(p)); }, c->codec, c->width, c->height, buf, size);
 		if(c->cb.video_config)
 			c->cb.video_config(c->cb.user, c->codec, c->width, c->height, buf, size);
 		return true;
 	}
+	ctlive::VideoFrame(c, [](void *p) { ct_console_request_keyframe(static_cast<ct_console *>(p)); }, buf, size, kind == FrameKind::Key);
 	if(c->cb.video_frame)
 		c->cb.video_frame(c->cb.user, buf, size, kind == FrameKind::Key ? 1 : 0, ++c->frame_seq);
 	return true;
@@ -491,6 +494,8 @@ void AudioFrameCb(uint8_t *buf, size_t size, void *user)
 	if(!c->opus || !c->cb.audio)
 		return;
 	const int frames = opus_decode(c->opus, buf, static_cast<opus_int32>(size), c->pcm.data(), 5760, 0);
+	if(frames > 0)
+		ctlive::Sound(CT_LIVE_GAME, 0, c->pcm.data(), static_cast<size_t>(frames), c->channels, c->rate);
 	if(frames > 0)
 		c->cb.audio(c->cb.user, CT_STREAM_GAME, c->pcm.data(), static_cast<size_t>(frames), c->channels, c->rate);
 }
@@ -762,6 +767,7 @@ void ct_console_free(ct_console *c)
 	if(!c)
 		return;
 	c->ended = true; // no more callbacks of ours
+	ctlive::SourceGone(c);
 	{
 		// Still connecting through PSN (on another thread): it gives up, and is waited for
 		std::unique_lock<std::mutex> lock(c->start_mutex);
@@ -776,6 +782,7 @@ void ct_console_free(ct_console *c)
 		chiaki_session_join(&c->session);
 	}
 	chiaki_session_fini(&c->session);
+	ctlive::SourceFreed(c);
 	delete c;
 }
 

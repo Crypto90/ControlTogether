@@ -7,6 +7,7 @@
 
 #include "ctmobile.h"
 #include "ctinternal.h"
+#include "ctlive_internal.h"
 
 #include <coplay/gamecomputer.h>
 #include <coplay/protocol.h>
@@ -315,6 +316,10 @@ int ct_gc_connect(ct_gc *gc, char *error, size_t error_size)
 			h->PushVideo(f.data.data(), f.data.size(), static_cast<int32_t>(f.frames_lost), f.recovered);
 		const FrameKind kind = ClassifyFrame(gc->codec, f.data.data(), f.data.size());
 		if(kind == FrameKind::Config)
+			ctlive::VideoConfig(gc, [](void *p) { ct_gc_request_keyframe(static_cast<ct_gc *>(p)); }, static_cast<int>(gc->codec), gc->width, gc->height, f.data.data(), f.data.size());
+		else
+			ctlive::VideoFrame(gc, [](void *p) { ct_gc_request_keyframe(static_cast<ct_gc *>(p)); }, f.data.data(), f.data.size(), kind == FrameKind::Key);
+		if(kind == FrameKind::Config)
 		{
 			if(gc->cb.video_config)
 				gc->cb.video_config(gc->cb.user, static_cast<int>(gc->codec), gc->width, gc->height, f.data.data(), f.data.size());
@@ -328,6 +333,8 @@ int ct_gc_connect(ct_gc *gc, char *error, size_t error_size)
 		if(!gc->opus || !gc->cb.audio || gc->ended)
 			return;
 		const int frames = opus_decode(gc->opus, d, static_cast<opus_int32>(n), gc->pcm.data(), 5760, 0);
+		if(frames > 0)
+			ctlive::Sound(CT_LIVE_GAME, 0, gc->pcm.data(), static_cast<size_t>(frames), gc->channels, gc->rate);
 		if(frames > 0)
 			gc->cb.audio(gc->cb.user, CT_STREAM_GAME, gc->pcm.data(), static_cast<size_t>(frames), gc->channels, gc->rate);
 	};
@@ -459,8 +466,10 @@ void ct_gc_free(ct_gc *gc)
 	if(!gc)
 		return;
 	gc->ended = true;
+	ctlive::SourceGone(gc);
 	if(gc->client)
 		gc->client->Stop();
+	ctlive::SourceFreed(gc);
 	delete gc;
 }
 

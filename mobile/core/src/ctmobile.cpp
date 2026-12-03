@@ -3,6 +3,7 @@
 #include "ctmobile.h"
 #include "ctinternal.h"
 #include "ctroom_internal.h"
+#include "ctlive_internal.h"
 
 #include <coplay/client.h>
 #include <coplay/invite.h>
@@ -276,6 +277,7 @@ struct ct_session
 				return;
 			out.resize(static_cast<size_t>(frames) * channels);
 		}
+		ctlive::Sound(stream == CT_STREAM_MUSIC ? CT_LIVE_ROOM_MUSIC : CT_LIVE_VOICE, stream - CT_STREAM_VOICE, out.data(), out.size() / channels, channels, 48000);
 		cb.audio(cb.user, stream, out.data(), out.size() / channels, channels, 48000);
 	}
 
@@ -343,6 +345,7 @@ struct ct_session
 				return;
 			pcm.resize(static_cast<size_t>(frames) * channels);
 		}
+		ctlive::Sound(CT_LIVE_GAME, 0, pcm.data(), pcm.size() / channels, channels, rate);
 		cb.audio(cb.user, CT_STREAM_GAME, pcm.data(), pcm.size() / channels, channels, rate);
 	}
 
@@ -358,6 +361,7 @@ struct ct_session
 			width = info.width;
 			height = info.height;
 		}
+		ctlive::VideoConfig(this, [](void *p) { ct_session_request_keyframe(static_cast<ct_session *>(p)); }, codec, width, height, data, size);
 		cb.video_config(cb.user, codec, width, height, data, size);
 	}
 
@@ -608,6 +612,7 @@ void ct_session_start(ct_session *s)
 	cb.on_state = [s](const SessionState &state) { s->OnState(state); };
 	cb.on_video_config = [s](const uint8_t *d, size_t n) { s->OnVideoConfig(d, n); };
 	cb.on_video_frame = [s](const AssembledFrame &f) {
+		ctlive::VideoFrame(s, [](void *p) { ct_session_request_keyframe(static_cast<ct_session *>(p)); }, f.data.data(), f.data.size(), f.key);
 		if(s->cb.video_frame)
 			s->cb.video_frame(s->cb.user, f.data.data(), f.data.size(), f.key ? 1 : 0, f.frame_seq);
 	};
@@ -705,6 +710,7 @@ void ct_session_mic(ct_session *s, const int16_t *pcm, size_t frames, int rate)
 	std::lock_guard<std::mutex> lock(s->mic_mutex);
 	if(!s->mic_open || s->mic_muted || !s->client->IsConnected())
 		return;
+	ctlive::Sound(CT_LIVE_MIC, 0, pcm, frames, 1, rate);
 	if(!s->mic_encoder)
 	{
 		int err = 0;
@@ -953,12 +959,14 @@ void ct_session_free(ct_session *s)
 {
 	if(!s)
 		return;
+	ctlive::SourceGone(s);
 	if(s->client)
 	{
 		s->client->CancelConnect();
 		s->client->Stop();
 		s->client.reset();
 	}
+	ctlive::SourceFreed(s);
 	delete s;
 }
 
@@ -1230,3 +1238,27 @@ int SessionSlot(ct_session *s)
 }
 
 } // namespace ctinternal
+
+// ------------------------------------------------------------------ going live (ctlive.h)
+
+extern "C" {
+
+void ct_session_set_live(ct_session *s, int live, int leave_me_out)
+{
+	if(!s || !s->client)
+		return;
+	uint8_t media = s->client->Media() & ~static_cast<uint8_t>(kMediaLive | kMediaNoStreams);
+	if(live)
+		media |= kMediaLive;
+	if(leave_me_out)
+		media |= kMediaNoStreams;
+	s->client->SetMedia(media);
+}
+
+void ct_session_set_twitch(ct_session *s, const char *login)
+{
+	if(s && s->client)
+		s->client->SetTwitch(login && ctlive::TwitchLogin(login) ? login : "");
+}
+
+} // extern "C"

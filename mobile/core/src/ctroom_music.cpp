@@ -9,6 +9,7 @@
 // its controls and a friend's music played to the room come back here.
 
 #include "ctroom_internal.h"
+#include "ctlive_internal.h"
 
 #include <coplay/blob.h>
 
@@ -742,6 +743,8 @@ struct ct_music
 			}
 			Room(now_ms);
 			lock.unlock();
+			if(out)
+				ctlive::Sound(CT_LIVE_ROOM_MUSIC, 0, pcm.data(), kFrame, 2, 48000);
 			if(out && cb.audio)
 				cb.audio(cb.user, pcm.data(), kFrame);
 			Flush();
@@ -1017,6 +1020,8 @@ void HostRoomHooks(ct_host *h, HostCallbacks &cb)
 			std::lock_guard<std::mutex> lock(m->mutex);
 			got = m->OnDjMusic(data, size, pcm);
 		}
+		if(got)
+			ctlive::Sound(CT_LIVE_ROOM_MUSIC, 0, pcm.data(), pcm.size() / 2, 2, 48000);
 		if(got && m->cb.audio)
 			m->cb.audio(m->cb.user, pcm.data(), pcm.size() / 2);
 	};
