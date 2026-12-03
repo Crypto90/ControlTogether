@@ -2,6 +2,7 @@
 
 #include "sessionautomation.h"
 #include "streamsession.h"
+#include "shownlink.h"
 
 #include <coplay/protocol.h>
 
@@ -27,10 +28,10 @@ QJsonObject SessionAutomation::Invites() const
 		if(!value.isEmpty())
 			o.insert(QLatin1String(key), value);
 	};
-	put("app", session->GetCoPlayInvite());
-	put("lan", session->GetCoPlayInviteLan());
-	put("internet", session->GetCoPlayInvitePublic());
-	put("ipv6", session->GetCoPlayInviteIPv6());
+	put("app", session->GetCoPlayInviteShown());
+	put("lan", session->GetCoPlayInviteLanShown());
+	put("internet", session->GetCoPlayInvitePublicShown());
+	put("ipv6", session->GetCoPlayInviteIPv6Shown());
 	put("web", session->GetCoPlayInviteWeb());
 	return o;
 }

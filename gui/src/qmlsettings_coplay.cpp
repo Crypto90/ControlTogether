@@ -20,6 +20,7 @@
 #include "coplayaddress.h"
 #include "coplaymeet.h"
 #include "coplaycamera.h"
+#include "shownlink.h"
 
 #include <QApplication>
 #include <QBuffer>
@@ -83,7 +84,8 @@ static bool RelayInSettings(Settings *settings, coplay::RelayLink &key, QString 
 
 QString QmlSettings::coplayRelay() const
 {
-    return settings->GetCoPlayRelay();
+    // As people see it ("controltogether-relay://…"); either kind may be pasted
+    return ShownLink(settings->GetCoPlayRelay());
 }
 
 void QmlSettings::setCoplayRelay(const QString &relay)
@@ -144,7 +146,7 @@ QString QmlSettings::coplayRelayProblem() const
             ? tr("Paste your supporter key (here or under Settings › Supporter). Until then, friends join this computer directly.")
             : tr("This is not a supporter key. Copy the whole key you were given. Until then, friends join this computer directly.");
     if (mode == 2 && !settings->GetCoPlayRelay().trimmed().isEmpty())
-        return tr("This is not a relay's link (%1). Copy the whole link the relay printed, starting with psrpt-relay://. Until then, friends join this computer directly.").arg(problem);
+        return tr("This is not a relay's link (%1). Copy the whole link the relay printed, starting with controltogether-relay://. Until then, friends join this computer directly.").arg(problem);
     return QString();
 }
 
@@ -872,7 +874,7 @@ void QmlSettings::setCoplayControl(const QVariantMap &control)
 
 QString QmlSettings::coplayLastInvite() const
 {
-    return settings->GetCoPlayLastInvite();
+    return ShownLink(settings->GetCoPlayLastInvite());
 }
 
 void QmlSettings::setCoplayLastInvite(const QString &invite)
@@ -925,7 +927,8 @@ QString QmlSettings::coplayInviteFor(const QString &host, int port) const
     invite.port = static_cast<uint16_t>(port > 0 && port < 65536 ? port : coplay::kDefaultPort);
     if (meet)
         invite.meet = CoPlayMeet::InviteValue(settings->GetCoPlayMeetServer());
-    return QString::fromStdString(coplay::EncodeInvite(invite));
+    // Only shown and copied (the Host page's invites): "controltogether://…", which apps from 0.9.0 read
+    return ShownLink(QString::fromStdString(coplay::EncodeInvite(invite)));
 }
 
 static QString LocalAddressOrLoopback()
