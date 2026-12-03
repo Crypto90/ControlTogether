@@ -18,6 +18,8 @@ struct HomeView: View {
     @State private var photo: PhotosPickerItem?
     /// Share with friends for This device, over the page.
     @State private var deviceSetup = false
+    /// Sitting in front of the same TV: the controller only, no picture or sound here (kept).
+    @State private var controllerOnly = UserDefaults.standard.bool(forKey: "controller_only")
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -106,6 +108,17 @@ struct HomeView: View {
             if !error.isEmpty {
                 Text(error).font(Ct.font(14)).foregroundColor(Ct.bad).padding(.top, 8)
             }
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("With my controller only").font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
+                    Text("No picture or sound: I sit in front of the same TV")
+                        .font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                Toggle("", isOn: $controllerOnly).labelsHidden().tint(Ct.buttonFrom)
+                    .onChange(of: controllerOnly) { model.settings.controllerOnly = $0 }
+            }
+            .padding(.top, 12)
             HStack(spacing: 10) {
                 Button(busy ? "Looking up…" : "Join") { join(text) }
                     .buttonStyle(CtButtonStyle()).disabled(busy)

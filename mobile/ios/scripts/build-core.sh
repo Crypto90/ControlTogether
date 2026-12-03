@@ -72,10 +72,10 @@ for p in iphoneos iphonesimulator; do
 	core "$p"
 done
 
-# ---- The page's parts in the app: Friends, the display on the game picture, Controller skins (project.yml: build/web)
+# ---- The page's parts in the app: Friends, the display on the game picture, Controller skins, Keyboard & mouse (project.yml: build/web)
 rm -rf "$OUT/web"
 mkdir -p "$OUT/web"
-(cd "$ROOT/web" && cp -R friends.html hud.html looks.html css js fonts img pad "$OUT/web/")
+(cd "$ROOT/web" && cp -R friends.html hud.html looks.html keys.html css js fonts img pad "$OUT/web/")
 
 # ---- The certificates PSN's servers are checked against, away from home (PsnAway.swift, project.yml):
 # the console library's curl with OpenSSL finds none on iOS, so a copy of the building Mac's own list

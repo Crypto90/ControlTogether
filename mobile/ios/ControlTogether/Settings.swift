@@ -263,6 +263,7 @@ struct SettingsView: View {
                         Toggle("", isOn: Binding(get: { hdr && Hdr.supported }, set: { hdr = $0; Hdr.wanted = $0 }))
                             .labelsHidden().tint(Ct.buttonFrom).disabled(!Hdr.supported)
                     }
+                    GuestPictureOptions()
                     if model.session != nil { note("The picture size changes at the next join.") }
                     if model.consoleSession != nil { note("HDR changes when you next play your PS5.") }
                 }
@@ -309,6 +310,9 @@ struct SettingsView: View {
                     }
                 }
 
+                Color.clear.frame(height: 0).id("voice")
+                GuestSettingsGroups()
+
                 Color.clear.frame(height: 0).id("controllers")
                 group("Controllers") {
                     option("Test", watch.name.isEmpty ? "Press a button or move a stick on your controller." : watch.name) { EmptyView() }
@@ -323,7 +327,9 @@ struct SettingsView: View {
                             Button("Try") { model.tryRumble() }.buttonStyle(SmallButton(primary: false)).disabled(rumble == 0)
                         }
                     }
+                    GuestControllerOptions(pads: model.pads)
                 }
+                GuestControllerGroups()
 
                 group("Controller skins") {
                     option("Your controller's look", "How your controller looks to everybody in your sessions: a free colour, or one of the project's skins. Your supporter key and codes from Ko-fi are there too.") {
@@ -419,6 +425,11 @@ struct SettingsView: View {
             // The tests' way to the controllers' part
             if CommandLine.arguments.contains("--settings-controllers") {
                 DispatchQueue.main.async { scroll.scrollTo("controllers", anchor: .top) }
+            }
+            // Opened at a part of it (the stream menu's Voice & webcam…, Controllers…)
+            if let at = model.settingsAt {
+                model.settingsAt = nil
+                DispatchQueue.main.async { scroll.scrollTo(at, anchor: .top) }
             }
         }
         }
@@ -518,7 +529,7 @@ struct SettingsView: View {
 }
 
 /// A smaller button of the app's, for choices within a card.
-private struct SmallButton: ButtonStyle {
+struct SmallButton: ButtonStyle {
     var primary = true
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {

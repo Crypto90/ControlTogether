@@ -1,26 +1,61 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
-// Webcams and the room's music: our camera's small pictures for the others (the front camera,
-// eight a second, 320 points wide, JPEG, as the desktop app's), the others' over the game, and the
-// music as the desktop's player shows it to guests.
+// Webcams, the room's music and the apps' sounds: our camera's small pictures for the others (eight
+// a second, JPEG, as the desktop app's; the camera and the size of Settings › Webcam), the others'
+// over the game (a tap shows one big), the music as the desktop's player shows it to guests, and
+// the sounds of the shared core (a turn's notes, the speaker test).
 
 import AVFoundation
+import CTCore
 import SwiftUI
 import UIKit
 
+/**
+ Our webcam for the others: eight small pictures a second (JPEG), as the desktop app's webcam sends
+ them. `facing` "front" (else the back one when there is none) or "back"; `size` the settings'
+ Picture size, 16:9 as the desktop's: 0 Small 320 × 180, 1 Medium 480 × 270, 2 Large 640 × 360
+ (upright while the device is held upright); -1 as it comes, 320 pixels on its longer side.
+ */
 final class Webcam: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private let capture = AVCaptureSession()
     private let queue = DispatchQueue(label: "ct.webcam")
     private var last = Date.distantPast
     private let context = CIContext()
+    private let facing: String
+    private let size: Int
+    private var turned: NSObjectProtocol?
     var onFrame: ((Data) -> Void)?
+    /// iOS does not let the app use the camera.
+    var onDenied: (() -> Void)?
 
     static var available: Bool { AVCaptureDevice.default(for: .video) != nil }
 
+    init(facing: String = "front", size: Int = -1) {
+        self.facing = facing
+        self.size = size
+        super.init()
+    }
+
+    deinit {
+        if let turned { NotificationCenter.default.removeObserver(turned) }
+    }
+
     func start() {
         AVCaptureDevice.requestAccess(for: .video) { granted in
-            guard granted else { return }
+            guard granted else { self.onDenied?(); return }
             self.queue.async { self.configure(); self.capture.startRunning() }
+        }
+        // Its pictures stand as the device is held
+        DispatchQueue.main.async { [self] in
+            UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+            let now = UIDevice.current.orientation
+            queue.async { self.follow(now) }
+            if turned == nil {
+                turned = NotificationCenter.default.addObserver(forName: UIDevice.orientationDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+                    let o = UIDevice.current.orientation
+                    self?.queue.async { self?.follow(o) }
+                }
+            }
         }
     }
 
@@ -29,14 +64,30 @@ final class Webcam: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private func configure() {
         guard capture.inputs.isEmpty else { return }
         capture.sessionPreset = .vga640x480
-        let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front) ?? AVCaptureDevice.default(for: .video)
+        let front = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front)
+        let back = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
+        let device = (facing == "back" ? back ?? front : front ?? back) ?? AVCaptureDevice.default(for: .video)
         guard let device, let input = try? AVCaptureDeviceInput(device: device), capture.canAddInput(input) else { return }
         capture.addInput(input)
         let output = AVCaptureVideoDataOutput()
         output.alwaysDiscardsLateVideoFrames = true
         output.setSampleBufferDelegate(self, queue: queue)
         if capture.canAddOutput(output) { capture.addOutput(output) }
-        output.connection(with: .video)?.videoOrientation = .portrait
+        output.connection(with: .video)?.videoOrientation = orientation
+    }
+
+    /// How the pictures stand (the queue's): as the device is held, upright while it lies flat.
+    private var orientation = AVCaptureVideoOrientation.portrait
+
+    private func follow(_ device: UIDeviceOrientation) {
+        switch device {
+        case .portrait: orientation = .portrait
+        case .portraitUpsideDown: orientation = .portraitUpsideDown
+        case .landscapeLeft: orientation = .landscapeRight
+        case .landscapeRight: orientation = .landscapeLeft
+        default: return
+        }
+        for output in capture.outputs { output.connection(with: .video)?.videoOrientation = orientation }
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
@@ -44,29 +95,56 @@ final class Webcam: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         guard now.timeIntervalSince(last) >= 0.125, let pixels = CMSampleBufferGetImageBuffer(sample) else { return }
         last = now
         let image = CIImage(cvPixelBuffer: pixels)
-        let scale = 320 / max(image.extent.width, image.extent.height)
-        let small = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-        guard let cg = context.createCGImage(small, from: small.extent),
+        let small: CIImage
+        let wide: CGFloat = size == 2 ? 640 : size == 1 ? 480 : size == 0 ? 320 : 0
+        if wide > 0 {
+            // The middle 16:9 (9:16 when the picture stands upright), `wide` pixels on its longer side
+            let w = image.extent.width, h = image.extent.height
+            let longer = max(w, h), shorter = min(w, h)
+            var cutLong = longer, cutShort = (longer * 9 / 16).rounded()
+            if cutShort > shorter {
+                cutShort = shorter
+                cutLong = (shorter * 16 / 9).rounded()
+            }
+            let cw = w >= h ? cutLong : cutShort
+            let ch = w >= h ? cutShort : cutLong
+            let cut = CGRect(x: image.extent.minX + ((w - cw) / 2).rounded(), y: image.extent.minY + ((h - ch) / 2).rounded(), width: cw, height: ch)
+            let scale = wide / cutLong
+            small = image.cropped(to: cut)
+                .transformed(by: CGAffineTransform(translationX: -cut.minX, y: -cut.minY))
+                .transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        } else {
+            let scale = 320 / max(image.extent.width, image.extent.height)
+            small = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        }
+        guard let cg = context.createCGImage(small, from: small.extent.integral),
               let jpeg = UIImage(cgImage: cg).jpegData(compressionQuality: 0.7) else { return }
         onFrame?(jpeg)
     }
 }
 
-/// The webcams over the game, at the right: every player who has one on, ourselves mirrored.
+/**
+ The webcams over the game, at the right: every player who has one on, ourselves mirrored (the front
+ camera's picture); a tap opens one big (`onOpen` with its slot).
+ */
 struct WebcamTiles: View {
     @ObservedObject var session: Session
+    var mirrorOwn = true
+    var onOpen: ((Int) -> Void)?
 
     var body: some View {
         let you = session.room?.you ?? -1
         // The display on the game picture shows them (Overlays › Webcams, which can be moved and hidden)
         let shown = session.displayOn ? [] : (session.room?.players ?? []).filter { $0.slot != you && $0.media & 4 != 0 && session.cams[$0.slot] != nil }
         VStack(spacing: 6) {
-            ForEach(shown) { p in tile(session.cams[p.slot]!, p.name, mirror: false) }
-            if !session.displayOn, session.camera, let own = session.ownCam { tile(own, "You", mirror: true) }
+            ForEach(shown) { p in
+                CamTile(jpeg: session.cams[p.slot]!, name: p.name, mirror: false, onTap: onOpen.map { open in { open(p.slot) } })
+            }
+            if !session.displayOn, session.camera, let own = session.ownCam {
+                CamTile(jpeg: own, name: "You", mirror: mirrorOwn, onTap: onOpen.map { open in { open(you) } })
+            }
         }
     }
-
-    private func tile(_ jpeg: Data, _ name: String, mirror: Bool) -> some View { CamTile(jpeg: jpeg, name: name, mirror: mirror) }
 }
 
 /// One webcam's picture with the player's name, as the tiles over the game show them; ours mirrored.
@@ -74,6 +152,7 @@ struct CamTile: View {
     let jpeg: Data
     let name: String
     let mirror: Bool
+    var onTap: (() -> Void)?
 
     var body: some View {
         if let image = UIImage(data: jpeg) {
@@ -85,7 +164,105 @@ struct CamTile: View {
             }
             .frame(width: 128, height: 96).cornerRadius(10)
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(Ct.lineStrong, lineWidth: 1))
+            .contentShape(Rectangle())
+            .onTapGesture { onTap?() }
+            .allowsHitTesting(onTap != nil)
         }
+    }
+}
+
+/// A webcam filling the screen over the game; a tap closes it.
+struct BigCam: View {
+    let jpeg: Data?
+    let name: String
+    let mirror: Bool
+    let onClose: () -> Void
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            Color.black.opacity(0.92).ignoresSafeArea()
+            if let jpeg, let image = UIImage(data: jpeg) {
+                Image(uiImage: image).resizable().scaledToFit()
+                    .scaleEffect(x: mirror ? -1 : 1, y: 1)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(16)
+            }
+            Text(name).font(Ct.font(14, .semibold)).foregroundColor(.white)
+                .padding(.horizontal, 10).padding(.vertical, 4)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.5)))
+                .padding(24)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { onClose() }
+    }
+}
+
+/**
+ One of the apps' sounds (ct_sound: a turn's note, the speaker test), played once; stop() ends it
+ early. 16-bit stereo at 48 kHz from the shared core, played as the system plays a short file.
+ */
+final class CtSound: NSObject, AVAudioPlayerDelegate {
+    private var player: AVAudioPlayer?
+    private var done: ((Bool) -> Void)?
+    /// The sounds that play now: kept until they end.
+    private static var playing: [CtSound] = []
+
+    init(_ kind: Int32) {
+        super.init()
+        let frames = ct_sound(kind, nil, 0)
+        guard frames > 0 else { return }
+        var pcm = [Int16](repeating: 0, count: frames * 2)
+        let made = ct_sound(kind, &pcm, frames)
+        player = try? AVAudioPlayer(data: Self.wave(pcm, frames: made))
+        player?.delegate = self
+    }
+
+    /// Plays it; `done` on the main thread at its end (true), or when it could not play (false).
+    func play(done: @escaping (Bool) -> Void = { _ in }) {
+        guard let player else { return done(false) }
+        // Heard with the ringer switched off too, beside what else plays
+        let audio = AVAudioSession.sharedInstance()
+        if audio.category != .playback && audio.category != .playAndRecord {
+            try? audio.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+        }
+        try? audio.setActive(true)
+        self.done = done
+        Self.playing.append(self)
+        if !player.play() { finish(false) }
+    }
+
+    func stop() {
+        player?.stop()
+        finish(false)
+    }
+
+    func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) { finish(flag) }
+    func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) { finish(false) }
+
+    private func finish(_ ok: Bool) {
+        let d = done
+        done = nil
+        Self.playing.removeAll { $0 === self }
+        d?(ok)
+    }
+
+    /// A turn's sound with a light tap of the device (a phone's, not the controller's).
+    static func turn(_ kind: Int32) {
+        CtSound(kind).play()
+        UIImpactFeedbackGenerator(style: .light).impactOccurred(intensity: kind == Int32(CT_SOUND_TURN_NOW) ? 1 : 0.7)
+    }
+
+    /// The samples as a WAV file in memory.
+    private static func wave(_ pcm: [Int16], frames: Int) -> Data {
+        var d = Data()
+        func put32(_ v: UInt32) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
+        func put16(_ v: UInt16) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
+        let bytes = UInt32(frames * 4)
+        d.append(contentsOf: Array("RIFF".utf8)); put32(36 + bytes); d.append(contentsOf: Array("WAVE".utf8))
+        d.append(contentsOf: Array("fmt ".utf8)); put32(16); put16(1); put16(2); put32(48000); put32(48000 * 4); put16(4); put16(16)
+        d.append(contentsOf: Array("data".utf8)); put32(bytes)
+        pcm.withUnsafeBytes { d.append(contentsOf: $0.prefix(Int(bytes))) } // little-endian already, as WAV wants
+        return d
     }
 }
 

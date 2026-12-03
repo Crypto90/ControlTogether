@@ -506,6 +506,20 @@ final class ConsoleSession: ObservableObject {
     /// The kind of controller in hand (a game computer plugs in the same).
     func setController(_ k: Int32) { kind = k }
 
+    /// The fingers on the controller's touchpad (two places; id -1 for none), and its motion (nil: it lies still).
+    func setTouches(_ t: [ct_touch]) {
+        guard t.count >= 2 else { return }
+        t.withUnsafeBufferPointer { b in
+            withHandle { ct_console_set_touches($0, b.baseAddress) }
+            withComputer { ct_gc_set_touches($0, b.baseAddress) }
+        }
+    }
+
+    func setMotion(_ m: ct_motion?) {
+        withHandle { h in if var m { ct_console_set_motion(h, &m) } else { ct_console_set_motion(h, nil) } }
+        withComputer { g in if var m { ct_gc_set_motion(g, &m) } else { ct_gc_set_motion(g, nil) } }
+    }
+
     /// Shares what it plays with a host on this device (HostShare).
     func shareWith(_ host: OpaquePointer) {
         withHandle { ct_host_share_console(host, $0) }
@@ -957,6 +971,8 @@ struct ConsolePlayView: View {
         }
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
+        // The controller's stream menu buttons and ⌘O open and close the menu here too
+        .onReceive(model.playAsks.$menuToggle.dropFirst()) { _ in if session.state == .playing { menu.toggle() } }
     }
 
     private func centre<C: View>(@ViewBuilder _ content: () -> C) -> some View {
