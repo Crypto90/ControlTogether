@@ -78,6 +78,8 @@ class MainActivity : ComponentActivity() {
     private fun newHost(setup: HostSetup): HostShare {
         val h = HostShare(this, keep, name.ifBlank { defaultName() }, avatar, setup)
         h.onCount = { n -> HostingService.update(this, n) }
+        // Friends see the session in our status and join from there, as from the desktop app
+        h.onCard = { card -> runOnUiThread { friends?.setHosting(card) } }
         return h
     }
 
@@ -87,6 +89,7 @@ class MainActivity : ComponentActivity() {
         if (hostShare != null) return
         val h = newHost(setup)
         hostShare = h
+        h.sourceName = s.name
         h.snapshot = { done -> s.snapshot(done) }
         h.start(s)
         // The room stays while the console sleeps, where the host wants it; friends ask to wake it
@@ -234,8 +237,11 @@ class MainActivity : ComponentActivity() {
         HostingService.onProjection = null
         hostWebcam?.stop()
         hostWebcam = null
+        val wasHosting = hostShare != null
+        if (wasHosting) friends?.setHosting(null)
         hostShare?.close()
         hostShare = null
+        if (wasHosting) ownActivityToFriends()
         hostTalkAsked = false
         HostingService.stop(this)
     }
@@ -288,6 +294,7 @@ class MainActivity : ComponentActivity() {
         consoleSession = s
         s.begin()
         enterGame(true)
+        ownActivityToFriends()
     }
 
     /** Looking for consoles while the start page shows (and at an address typed there). */
@@ -327,12 +334,35 @@ class MainActivity : ComponentActivity() {
     /** One's own console that plays now (for what a shared room says it plays). */
     private var playingConsole: MyConsole? = null
 
+    /**
+     * What friends see us do with our own console or game computer while not sharing it, in the
+     * desktop's words (updateFriendsActivity): "Playing Astro Bot on PS5", "Playing on Deck"; "" for nothing.
+     */
+    private fun ownActivity(): String {
+        val s = consoleSession ?: return ""
+        val pc = playingConsole
+        val game = pc?.let { c -> (found.values.firstOrNull { it.id.isNotEmpty() && it.id == c.id } ?: found[c.host])?.running }.orEmpty()
+        val console = if (pc != null) s.label else s.name
+        return if (game.isBlank()) "Playing on $console" else "Playing $game on $console"
+    }
+
+    /** The status while no friend's session or our own sharing says more. */
+    private fun ownActivityToFriends() {
+        if (session == null && hostShare == null) friends?.setActivity(ownActivity())
+    }
+
     /** Plays one's own console: on the network or at its address, or away from home through PSN (PsnAway). */
     private fun playConsole(c: MyConsole, away: Boolean = false) {
         val s = if (away) {
             PsnAway.get(this).session(c, consoleStore.height, consoleStore.fps, onRumble = { l, r -> rumble(l, r) }, onEffect = { effect(it) }) ?: return
         } else {
             ConsoleSession.console(c, consoleStore.height, consoleStore.fps, onRumble = { l, r -> rumble(l, r) }, onEffect = { effect(it) })
+        }
+        // What it plays, from the network, before the finder stops (for friends' status)
+        val activity = run {
+            val game = (found.values.firstOrNull { it.id.isNotEmpty() && it.id == c.id } ?: found[c.host])?.running.orEmpty()
+            val console = if (c.ps5) "PS5" else "PS4"
+            if (game.isBlank()) "Playing on $console" else "Playing $game on $console"
         }
         playingConsole = c
         stopFinder()
@@ -342,6 +372,7 @@ class MainActivity : ComponentActivity() {
         consoleSession = s
         s.begin()
         enterGame(true)
+        if (session == null && hostShare == null) friends?.setActivity(activity)
     }
 
     private fun leaveConsole() {
@@ -355,6 +386,7 @@ class MainActivity : ComponentActivity() {
         clearLights()
         consoleSession?.close()
         consoleSession = null
+        if (session == null) friends?.setActivity("")
         enterGame(false)
         startFinder()
     }
@@ -596,6 +628,8 @@ class MainActivity : ComponentActivity() {
             override fun onReady() {
                 friends?.setProfile(name, avatar)
                 friends?.setPlaying(if (session != null) "" else null)
+                hostShare?.friendsCard()?.let { friends?.setHosting(it) }
+                ownActivityToFriends()
                 showFriendLink()
             }
         })
@@ -912,7 +946,9 @@ class MainActivity : ComponentActivity() {
             return
         }
         val data = intent?.dataString ?: intent?.getStringExtra(Intent.EXTRA_TEXT) ?: return
-        if (Native.readInvite(data) != null)
+        if (RoomLinks.nameIn(data).isNotEmpty()) // a supporter's room link: join() looks up where it leads
+            link = data.trim()
+        else if (Native.readInvite(data) != null)
             link = Rooms.shown(data)
         else if (data.contains("#f=")) { // a friend link: Friends open at it
             friendLink = data
@@ -922,11 +958,25 @@ class MainActivity : ComponentActivity() {
 
     private fun defaultName(): String = Build.MODEL?.takeIf { it.isNotBlank() && it.length <= 24 } ?: "Player"
 
-    private fun join(invite: String) {
+    /**
+     * `remembered`: what Join again keeps (a room link, which leads to whatever its owner hosts then). Recent sessions
+     * keep the invite itself, as the desktop's, so that Open now can look for its host.
+     */
+    private fun join(invite: String, remembered: String = invite) {
         if (invite.isBlank())
             return
+        // A supporter's room link: where it leads right now, joined as that invite (as the desktop's Join)
+        val roomLink = RoomLinks.nameIn(invite)
+        if (roomLink.isNotEmpty() && Native.readInvite(invite) == null) {
+            lifecycleScope.launch {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { RoomLinks.resolve(roomLink) } }
+                    .onSuccess { join(it, remembered = invite.trim()) }
+                    .onFailure { android.widget.Toast.makeText(this@MainActivity, it.message ?: "The room link could not be looked up.", android.widget.Toast.LENGTH_LONG).show() }
+            }
+            return
+        }
         session?.close()
-        lastInvite = invite
+        lastInvite = remembered
         link = ""
         pads.reset()
         touchPad = PadState()
@@ -938,7 +988,7 @@ class MainActivity : ComponentActivity() {
         // In: the session goes into Recent sessions with its host's name
         lifecycleScope.launch {
             val joined = s.room.first { it != null && it.hostName.isNotBlank() }
-            recent = keep.remember(invite, joined!!.hostName)
+            recent = keep.remember(invite.trim(), joined!!.hostName)
         }
         stopFinder()
         session = s

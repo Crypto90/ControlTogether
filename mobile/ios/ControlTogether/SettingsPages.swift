@@ -266,7 +266,10 @@ enum SettingSets {
                                       "stats_items", "look_kind", "look_colour", "look_colour_ds4", "look_colour_xb", "look_shape",
                                       "supporter_key", "meet_server", "rooms_server", "rooms_server_kept", "page_server", "streamer_mode",
                                       "notify_words", "weak_wifi", "controller_only", "log_sanitize", "log_verbose", "device_height",
-                                      "device_fps", "device_kbps", "host_web", "voice_clean"]
+                                      "device_fps", "device_kbps", "host_web", "voice_clean",
+                                      // Hosting: who controls, each guest's statistics, the room link (HostTurns.swift)
+                                      "turn_policy", "turn_may_pass", "turn_minutes", "turn_host_takes", "turn_skip_absent",
+                                      "guests_switch_modes", "stream_stats_guests", "guest_stats_items", "room_link_name", "room_link_spelling"]
     private static var avatarURL: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("avatar.jpg")
     }

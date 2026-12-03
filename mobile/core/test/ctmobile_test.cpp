@@ -971,6 +971,431 @@ static void RoomControls()
 	}
 }
 
+// ------------------------------------------------------------------ hosting: turns, each their own, chat
+
+/** What a player of the turns test sees: the state, the chat and its marks, rumble. */
+struct TurnSeen
+{
+	std::mutex mutex;
+	std::string state, chat, marks;
+	std::atomic<int> rumble_left{0};
+
+	bool Has(const std::string &what, const std::string &part)
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		const std::string &s = what == "state" ? state : what == "marks" ? marks : chat;
+		return s.find(part) != std::string::npos;
+	}
+
+	std::string Get(const std::string &what)
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		return what == "state" ? state : what == "marks" ? marks : chat;
+	}
+};
+
+static ct_callbacks TurnCallbacks(TurnSeen &seen)
+{
+	ct_callbacks cb{};
+	cb.user = &seen;
+	cb.state = [](void *u, const char *json) {
+		auto *s = static_cast<TurnSeen *>(u);
+		std::lock_guard<std::mutex> lock(s->mutex);
+		s->state = json;
+	};
+	cb.chat = [](void *u, const char *json) {
+		auto *s = static_cast<TurnSeen *>(u);
+		std::lock_guard<std::mutex> lock(s->mutex);
+		s->chat += json;
+		s->chat += "\n";
+	};
+	cb.marks = [](void *u, const char *json) {
+		auto *s = static_cast<TurnSeen *>(u);
+		std::lock_guard<std::mutex> lock(s->mutex);
+		s->marks = json;
+	};
+	cb.rumble = [](void *u, int left, int) { static_cast<TurnSeen *>(u)->rumble_left = left; };
+	return cb;
+}
+
+/** The "control" object of a state. */
+static std::string ControlOf(const std::string &state)
+{
+	const size_t at = state.find("\"control\":{");
+	return at == std::string::npos ? std::string() : state.substr(at, state.find('}', at) - at + 1);
+}
+
+/** The number after "seq": in the newest chat line that has `part`. */
+static long SeqOf(const std::string &chat, const std::string &part)
+{
+	long seq = -1;
+	size_t start = 0;
+	while(start < chat.size())
+	{
+		size_t end = chat.find('\n', start);
+		if(end == std::string::npos)
+			end = chat.size();
+		const std::string line = chat.substr(start, end - start);
+		if(line.find(part) != std::string::npos)
+			seq = JsonNumber(line, "seq");
+		start = end + 1;
+	}
+	return seq;
+}
+
+/**
+ * Hosting from this device as the desktop's host: one at a time (You decide, taking turns with its
+ * clock, order, pausing, more time, the host in the rotation), the chat's answers, reactions, read
+ * marks and deleting both ways, the statistics of each guest, the room link's name in a text; and
+ * with a game computer stand-in: each their own controller (players 2 and 3, swapping, each one's
+ * motors), Steam's menus held for the host, and a friend switching its mode where the host lets them.
+ */
+static void HostTurnsEachChat()
+{
+	char out[8192];
+	char why[256] = "";
+
+	// The room link's name, as the page and the desktop read one
+	CHECK(ct_room_link_name("https://play.controltogether.com/r/Nico", out, sizeof(out)) > 0 && std::string(out) == "nico");
+	ct_room_link_name("r/nova-7/", out, sizeof(out));
+	CHECK(std::string(out) == "nova-7");
+	ct_room_link_name("https://play.gamernova.net/#r=Lena", out, sizeof(out));
+	CHECK(std::string(out) == "lena");
+	ct_room_link_name("https://play.controltogether.com/#abc/r/xyz", out, sizeof(out));
+	CHECK(std::string(out).empty()); // a path after "#" is an invite's, not a room link
+	ct_room_link_name("controltogether://203.0.113.7:9410/abc", out, sizeof(out));
+	CHECK(std::string(out).empty());
+	ct_room_link_name("r/a--b", out, sizeof(out));
+	CHECK(std::string(out).empty());
+	CHECK(ct_room_link_valid("nico") == 1 && ct_room_link_valid("-ab") == 0 && ct_room_link_valid("ab") == 0);
+	ct_room_link_url("nico", out, sizeof(out));
+	CHECK(std::string(out).find("/r/nico") != std::string::npos && std::string(out).rfind("https://", 0) == 0);
+	ct_room_links_server(out, sizeof(out));
+	CHECK(std::string(out).find("psrpt_links.php") != std::string::npos);
+	ct_guest_stats_items(out, sizeof(out));
+	CHECK(std::string(out).find("\"Arriving frame rate\"") != std::string::npos && std::string(out).find("\"bit\":512") != std::string::npos);
+
+	// A room with two friends
+	TurnSeen hseen, ava, ben;
+	ct_callbacks hcb = TurnCallbacks(hseen);
+	ct_host *hs = ct_host_new("Pocket", nullptr, 0, 4, 0, &hcb, why, sizeof(why));
+	CHECK(hs != nullptr);
+	char inv[1024] = "";
+	CHECK(hs && ct_host_start(hs, "127.0.0.1", inv, sizeof(inv), why, sizeof(why)) == 1);
+	if(!hs || !inv[0])
+		return;
+	ct_callbacks acb = TurnCallbacks(ava), bcb = TurnCallbacks(ben);
+	ct_session *a = ct_session_new(inv, "Ava", 191, CT_CONTROLLER_DUALSENSE, &acb, why, sizeof(why));
+	ct_session *b = ct_session_new(inv, "Ben", 192, CT_CONTROLLER_XBOX, &bcb, why, sizeof(why));
+	CHECK(a && b);
+	if(!a || !b)
+		return;
+	CHECK(ct_session_connect(a, why, sizeof(why)) == 1);
+	ct_session_start(a);
+	CHECK(ct_session_connect(b, why, sizeof(why)) == 1);
+	ct_session_start(b);
+	CHECK(WaitFor([&] { return hseen.Has("state", "\"Ava\"") && hseen.Has("state", "\"Ben\""); }, 5000));
+	CHECK(WaitFor([&] { return JsonNumber(ava.Get("state"), "you") > 0 && JsonNumber(ben.Get("state"), "you") > 0; }, 3000));
+	const long as = JsonNumber(ava.Get("state"), "you"), bs = JsonNumber(ben.Get("state"), "you");
+	CHECK(hseen.Has("state", "\"control\":{\"policy\":\"pickup\""));
+	CHECK(hseen.Has("state", "\"playable\":[0,"));
+	CHECK(hseen.Has("state", "\"eachOwn\":false")); // nothing that takes several controllers
+
+	// One at a time, You decide: the host gives Ben the controller, everybody sees it
+	ct_host_set_mode(hs, 1);
+	ct_host_set_turn_policy(hs, 1);
+	CHECK(WaitFor([&] { return hseen.Has("state", "\"policy\":\"host\""); }, 3000));
+	ct_host_give_control(hs, static_cast<int>(bs));
+	CHECK(WaitFor([&] { return JsonNumber(ControlOf(hseen.Get("state")), "holder") == bs; }, 3000));
+	CHECK(WaitFor([&] { return JsonNumber(ControlOf(ava.Get("state")), "holder") == bs; }, 3000));
+	ct_host_set_may_pass(hs, 1);
+	CHECK(WaitFor([&] { return ControlOf(ben.Get("state")).find("\"mayPass\":true") != std::string::npos; }, 3000));
+	// Ben hands it to Ava
+	ct_session_pass_control(b, static_cast<int>(as));
+	CHECK(WaitFor([&] { return JsonNumber(ControlOf(hseen.Get("state")), "holder") == as; }, 3000));
+
+	// Taking turns: ten minutes each, the order, the next player, a pause, five more minutes
+	ct_host_set_turn_policy(hs, 2);
+	ct_host_set_turn_minutes(hs, 10);
+	CHECK(WaitFor([&] {
+		const std::string c = ControlOf(hseen.Get("state"));
+		return c.find("\"policy\":\"turns\"") != std::string::npos && JsonNumber(c, "turnMs") == 600000;
+	}, 3000));
+	const long holder = JsonNumber(ControlOf(hseen.Get("state")), "holder");
+	const long next = JsonNumber(ControlOf(hseen.Get("state")), "next");
+	CHECK(next >= 0 && next != holder);
+	ct_host_next_turn(hs);
+	CHECK(WaitFor([&] { return JsonNumber(ControlOf(hseen.Get("state")), "holder") == next; }, 3000));
+	ct_host_pause_turns(hs, 1);
+	CHECK(WaitFor([&] { return ControlOf(hseen.Get("state")).find("\"paused\":true") != std::string::npos; }, 3000));
+	const long left = JsonNumber(ControlOf(hseen.Get("state")), "leftMs");
+	ct_host_extend_turn(hs, 5);
+	CHECK(WaitFor([&] { return JsonNumber(ControlOf(hseen.Get("state")), "leftMs") > left + 200000; }, 3000));
+	ct_host_pause_turns(hs, 0);
+	ct_host_set_skip_absent(hs, 1);
+	CHECK(WaitFor([&] { return ControlOf(hseen.Get("state")).find("\"skipAbsent\":true") != std::string::npos; }, 3000));
+	ct_host_set_host_takes_turns(hs, 0);
+	CHECK(WaitFor([&] { return ControlOf(hseen.Get("state")).find("\"hostTakesTurns\":false") != std::string::npos; }, 3000));
+	// The order: Ben one place earlier
+	const auto order = [&] {
+		const std::string c = ControlOf(hseen.Get("state"));
+		const size_t at = c.find("\"order\":[");
+		return at == std::string::npos ? std::string() : c.substr(at + 9, c.find(']', at) - at - 9);
+	};
+	const std::string before = order();
+	ct_host_move_in_turns(hs, static_cast<int>(bs), -1);
+	ct_host_move_in_turns(hs, static_cast<int>(bs), -1);
+	CHECK(WaitFor([&] { return order() != before && order().rfind(std::to_string(bs), 0) == 0; }, 3000));
+	// The host gives it to whoever it likes ("Now")
+	ct_host_give_control(hs, static_cast<int>(as));
+	CHECK(WaitFor([&] { return JsonNumber(ControlOf(ben.Get("state")), "holder") == as; }, 3000));
+	ct_host_set_mode(hs, 0);
+
+	// The chat both ways: an answer, reactions, read marks, deleting one's own
+	CHECK(ct_session_chat(a, "Ready?") != 0);
+	CHECK(WaitFor([&] { return hseen.Has("chat", "\"Ready?\""); }, 3000));
+	const long ask = SeqOf(hseen.Get("chat"), "\"Ready?\"");
+	CHECK(ask > 0);
+	CHECK(ct_host_chat_embed(hs, "Go!", static_cast<uint32_t>(ask), "", "", "", "", nullptr, 0) != 0);
+	CHECK(WaitFor([&] { return ava.Has("chat", "\"reply\":" + std::to_string(ask)) && ava.Has("chat", "\"Go!\""); }, 3000));
+	const long go = SeqOf(hseen.Get("chat"), "\"Go!\"");
+	ct_host_react(hs, static_cast<uint32_t>(ask), "\xF0\x9F\x91\x8D", 1);
+	CHECK(WaitFor([&] { return ava.Has("marks", "\"" + std::to_string(ask) + "\":{\"\xF0\x9F\x91\x8D\":[0]"); }, 3000));
+	CHECK(WaitFor([&] { return hseen.Has("marks", "\xF0\x9F\x91\x8D"); }, 3000)); // the host's own, as everybody's
+	ct_session_react(b, static_cast<uint32_t>(go), "\xF0\x9F\x8E\x89", 1);
+	CHECK(WaitFor([&] { return hseen.Has("marks", "\"" + std::to_string(go) + "\":{\"\xF0\x9F\x8E\x89\":[" + std::to_string(bs) + "]"); }, 3000));
+	ct_host_chat_read(hs, static_cast<uint32_t>(go));
+	CHECK(WaitFor([&] { return ben.Has("marks", "\"0\":" + std::to_string(go)); }, 3000));
+	ct_session_chat_read(a, static_cast<uint32_t>(go));
+	CHECK(WaitFor([&] { return hseen.Has("marks", "\"" + std::to_string(as) + "\":" + std::to_string(go)); }, 3000));
+	ct_session_chat_delete(a, static_cast<uint32_t>(ask));
+	CHECK(WaitFor([&] { return hseen.Has("marks", "\"deleted\":[" + std::to_string(ask)); }, 3000));
+	ct_host_chat_delete(hs, static_cast<uint32_t>(go));
+	const std::string both = "\"deleted\":[" + std::to_string(ask) + "," + std::to_string(go) + "]";
+	CHECK(WaitFor([&] { return ben.Has("marks", both) && hseen.Has("marks", both); }, 3000));
+	// A message of somebody else's is not the host's to delete
+	CHECK(ct_session_chat(b, "Mine") != 0);
+	CHECK(WaitFor([&] { return hseen.Has("chat", "\"Mine\""); }, 3000));
+	const long mine = SeqOf(hseen.Get("chat"), "\"Mine\"");
+	ct_host_chat_delete(hs, static_cast<uint32_t>(mine));
+	std::this_thread::sleep_for(std::chrono::milliseconds(300));
+	CHECK(hseen.Has("marks", both));
+
+	// Each guest's statistics: both there, how they come, their round trip once they have pinged
+	CHECK(WaitFor([&] {
+		ct_host_guest_stats_json(hs, CT_GUEST_DEFAULT, out, sizeof(out));
+		const std::string s = out;
+		return s.find("\"name\":\"Ava\"") != std::string::npos && s.find("\"name\":\"Ben\"") != std::string::npos
+			&& s.find("\"routeWord\":\"direct\"") != std::string::npos && s.find("\"line\":\"direct \xC2\xB7 ") != std::string::npos;
+	}, 8000));
+	const size_t need = ct_host_guest_stats_json(hs, CT_GUEST_DEFAULT, nullptr, 0);
+	CHECK(need > 20);
+	ct_host_guest_stats_json(hs, CT_GUEST_DEFAULT, out, sizeof(out));
+	CHECK(std::strlen(out) + 1 == need);
+	CHECK(std::string(out).find("\"health\":") != std::string::npos && std::string(out).find("\"frameTimes\":[") != std::string::npos);
+
+	ct_session_free(a);
+	ct_session_free(b);
+	ct_host_free(hs);
+
+	// A game computer stand-in that takes four controllers and switches modes
+	std::mutex gm;
+	std::string gpin;
+	std::map<GameComputerId, GcPairedApp> apps;
+	std::vector<PadState> last_pads;
+	std::atomic<int> pads_seen{0};
+	std::atomic<int> mode_asked{0};
+	GameComputerServer *srv = nullptr;
+	GameComputerServerConfig gcfg;
+	gcfg.port = 0;
+	gcfg.info.id = RandomGameComputerId();
+	gcfg.info.name = "steamdeck";
+	gcfg.info.kind = "steamdeck";
+	gcfg.info.system = "linux";
+	gcfg.find_app = [&](const GameComputerId &id, GcPairedApp &o) {
+		std::lock_guard<std::mutex> lock(gm);
+		auto it = apps.find(id);
+		if(it == apps.end())
+			return false;
+		o = it->second;
+		return true;
+	};
+	gcfg.open_pin = [&](const std::string &, bool &shown, uint32_t &left_s) {
+		std::lock_guard<std::mutex> lock(gm);
+		gpin = RandomGameComputerPin();
+		shown = true;
+		left_s = 300;
+	};
+	gcfg.take_pin_try = [&](std::string &o, bool &) {
+		std::lock_guard<std::mutex> lock(gm);
+		if(gpin.empty())
+			return false;
+		o = gpin;
+		return true;
+	};
+	gcfg.on_paired = [&](const GcPairedApp &app) {
+		std::lock_guard<std::mutex> lock(gm);
+		apps[app.id] = app;
+		gpin.clear();
+	};
+	GcStatus status;
+	status.width = 1280;
+	status.height = 800;
+	status.fps = 60;
+	status.title = "Whole screen";
+	status.game = "Steam";
+	status.pads = 4;
+	status.mode = kGcModeGame;
+	gcfg.on_session_request = [&](const GcPairedApp &, const GcHello &) {
+		std::thread([&] {
+			AudioHeader au;
+			au.valid = true;
+			au.channels = 2;
+			au.bits = 16;
+			au.rate = 48000;
+			au.frame_size = 480;
+			srv->AcceptSession(status, au, VideoCodec::H264);
+		}).detach();
+	};
+	gcfg.on_pads = [&](const std::vector<PadState> &p) {
+		std::lock_guard<std::mutex> lock(gm);
+		last_pads = p;
+		pads_seen++;
+	};
+	gcfg.on_mode_switch = [&](uint8_t mode) { mode_asked = mode; };
+	GameComputerServer server(gcfg);
+	srv = &server;
+	std::string gerr;
+	CHECK(server.Start(&gerr));
+	const std::string where = "127.0.0.1:" + std::to_string(server.Port());
+	char app_id[64] = "";
+	ct_gc_new_app_id(app_id, sizeof(app_id));
+	CHECK(ct_gc_ask_pin(where.c_str(), app_id, "Phone") == 1);
+	std::string shown;
+	{
+		std::lock_guard<std::mutex> lock(gm);
+		shown = gpin;
+	}
+	char pairing[512] = "";
+	CHECK(ct_gc_pair(where.c_str(), app_id, "Phone", GameComputerIdToString(gcfg.info.id).c_str(), shown.c_str(), pairing, sizeof(pairing),
+		why, sizeof(why)) == 1);
+	ct_callbacks gcb{};
+	ct_gc *gc = ct_gc_new(where.c_str(), app_id, "Phone", pairing, 720, 60, &gcb, why, sizeof(why));
+	CHECK(gc != nullptr);
+	if(!gc)
+	{
+		server.Stop();
+		return;
+	}
+	CHECK(ct_gc_connect(gc, why, sizeof(why)) == 1);
+	// The pads the game computer has now, and whether player `i` presses Cross
+	const auto pads_now = [&] {
+		std::lock_guard<std::mutex> lock(gm);
+		return last_pads;
+	};
+	const auto cross = [&](size_t i) {
+		const std::vector<PadState> p = pads_now();
+		return i < p.size() && (p[i].buttons & CT_BUTTON_CROSS) != 0;
+	};
+
+	TurnSeen gh, cleo, dan;
+	ct_callbacks ghcb = TurnCallbacks(gh);
+	ct_host *ghs = ct_host_new("Phone", nullptr, 0, 4, 0, &ghcb, why, sizeof(why));
+	CHECK(ghs != nullptr);
+	char ginv[1024] = "";
+	CHECK(ghs && ct_host_start(ghs, "127.0.0.1", ginv, sizeof(ginv), why, sizeof(why)) == 1);
+	if(ghs && ginv[0])
+	{
+		ct_host_share_gc(ghs, gc);
+		CHECK(WaitFor([&] { return gh.Has("state", "\"eachOwn\":true") && gh.Has("state", "\"gc\":{\"mode\":1,"); }, 3000));
+		ct_callbacks ccb = TurnCallbacks(cleo), dcb = TurnCallbacks(dan);
+		ct_session *c = ct_session_new(ginv, "Cleo", 193, CT_CONTROLLER_DUALSENSE, &ccb, why, sizeof(why));
+		ct_session *d = ct_session_new(ginv, "Dan", 194, CT_CONTROLLER_XBOX, &dcb, why, sizeof(why));
+		CHECK(c && d);
+		if(c && d)
+		{
+			CHECK(ct_session_connect(c, why, sizeof(why)) == 1);
+			ct_session_start(c);
+			CHECK(WaitFor([&] { return gh.Has("state", "\"Cleo\""); }, 3000));
+			CHECK(ct_session_connect(d, why, sizeof(why)) == 1);
+			ct_session_start(d);
+			CHECK(WaitFor([&] { return gh.Has("state", "\"Dan\""); }, 3000));
+			CHECK(WaitFor([&] { return JsonNumber(cleo.Get("state"), "you") > 0 && JsonNumber(dan.Get("state"), "you") > 0; }, 3000));
+			const long cs = JsonNumber(cleo.Get("state"), "you"), ds = JsonNumber(dan.Get("state"), "you");
+
+			// Each their own controller: Cleo is player 2, Dan player 3; the game computer gets three controllers
+			ct_host_set_mode(ghs, 3);
+			CHECK(WaitFor([&] {
+				return gh.Has("state", "\"playerNumbers\":{\"" + std::to_string(cs) + "\":2,\"" + std::to_string(ds) + "\":3}");
+			}, 3000));
+			ct_pad press{};
+			press.buttons = CT_BUTTON_CROSS;
+			CHECK(WaitFor([&] {
+				ct_session_set_pad(d, &press);
+				return cross(2) && !cross(0) && !cross(1);
+			}, 4000));
+			CHECK(pads_now().size() == 3);
+			// Dan becomes player 2, Cleo player 3
+			ct_host_set_player_number(ghs, static_cast<int>(ds), 2);
+			CHECK(WaitFor([&] { return gh.Has("state", "\"" + std::to_string(ds) + "\":2"); }, 3000));
+			CHECK(WaitFor([&] {
+				ct_session_set_pad(d, &press);
+				return cross(1) && !cross(2);
+			}, 4000));
+			ct_pad none{};
+			ct_session_set_pad(d, &none);
+			// Player 2's motors are Dan's alone
+			server.SetRumble(1, 200, 100);
+			CHECK(WaitFor([&] { return dan.rumble_left == 200; }, 4000));
+			CHECK(cleo.rumble_left == 0);
+			server.SetRumble(1, 0, 0);
+
+			// Together again, and Steam's own menus have the input: only the host's controller reaches it
+			ct_host_set_mode(ghs, 0);
+			status.steam_menu = 1;
+			server.SetStatus(status);
+			CHECK(WaitFor([&] { return gh.Has("state", "\"steamMenu\":true"); }, 3000));
+			std::this_thread::sleep_for(std::chrono::milliseconds(200));
+			for(int i = 0; i < 20; i++)
+			{
+				ct_session_set_pad(c, &press);
+				std::this_thread::sleep_for(std::chrono::milliseconds(20));
+			}
+			CHECK(!cross(0));
+			// The host's own does
+			CHECK(WaitFor([&] {
+				ct_gc_set_pad(gc, &press, CT_CONTROLLER_DUALSENSE);
+				return cross(0);
+			}, 3000));
+			ct_gc_set_pad(gc, &none, CT_CONTROLLER_DUALSENSE);
+			CHECK(WaitFor([&] { return !cross(0); }, 3000));
+
+			// Mode switch for guests: the friends' controllers reach Steam's menus too, and Cleo switches it to Desktop Mode
+			CHECK(cleo.Has("state", "\"gcModeForGuests\":0"));
+			ct_host_set_guests_switch_modes(ghs, 1);
+			CHECK(WaitFor([&] { return gh.Has("state", "\"guestsSwitchModes\":true") && cleo.Has("state", "\"gcModeForGuests\":1"); }, 3000));
+			CHECK(WaitFor([&] {
+				ct_session_set_pad(c, &press);
+				return cross(0);
+			}, 3000));
+			ct_session_set_pad(c, &none);
+			ct_session_switch_mode(c, 2);
+			CHECK(WaitFor([&] { return mode_asked == 2; }, 4000));
+			CHECK(WaitFor([&] { return gh.Has("state", "Cleo switches the game computer to Desktop Mode."); }, 3000));
+			// It switches: the friends see it
+			status.steam_menu = 0;
+			status.switching = kGcSwitchingToDesktop;
+			server.SetStatus(status);
+			CHECK(WaitFor([&] { return cleo.Has("state", "\"gcSwitching\":1"); }, 3000));
+			ct_session_free(c);
+			ct_session_free(d);
+		}
+		ct_host_free(ghs);
+	}
+	ct_gc_free(gc);
+	server.Stop();
+}
+
 int main()
 {
 	TestVideoColour();
@@ -2099,6 +2524,7 @@ int main()
 
 	RoomExtras();
 	RoomControls();
+	HostTurnsEachChat();
 
 	std::printf("ctmobile %s: %s\n", ct_version(), failures ? "FAILED" : "all passed");
 	return failures ? 1 : 0;
