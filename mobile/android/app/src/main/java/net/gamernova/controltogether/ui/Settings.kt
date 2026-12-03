@@ -123,6 +123,9 @@ fun SettingsScreen(
             }
         }
 
+        // The desktop's Picture › Window (the pointer) and Decoding, before the picture's size (SettingsMore.kt)
+        item { PictureDecodingGroups() }
+
         item {
             Group("Picture") {
                 Option("Picture size", "Auto takes the smaller picture when the connection is too slow for the original.") {
@@ -150,6 +153,10 @@ fun SettingsScreen(
                 if (inGame) Note("The picture size changes at the next join.")
             }
         }
+
+        // Picture › Rendering's Colour, and Sound & Wi-Fi › Devices before the volumes (SettingsMore.kt)
+        item { ColourGroup() }
+        item { DevicesGroup() }
 
         item {
             Group("Sound") {
@@ -217,6 +224,9 @@ fun SettingsScreen(
 
         item { NetworkGroup(keep, inGame) }
 
+        // Network & invites › Automation, as the desktop's (SettingsMore.kt)
+        item { AutomationGroup() }
+
         item {
             Group("Hosting") {
                 var web by remember { mutableStateOf(keep.hostWeb) }
@@ -259,7 +269,7 @@ fun SettingsScreen(
 
         item { NotificationsGroup() }
 
-        // General, weak connection, cleaner voice, This device, setting sets (SettingsMore.kt)
+        // General, weak connection, cleaner voice, This device, setting sets (SettingsPages.kt)
         moreSettings(sharingDevice)
 
         item { UpdatesGroup() }
@@ -277,7 +287,7 @@ fun SettingsScreen(
                     CtButton("Source code", primary = false, onClick = { runCatching { uri.openUri("https://github.com/Crypto90/ControlTogether") } },
                         padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
                 }
-                // About, credits and licenses (SettingsMore.kt)
+                // About, credits and licenses (SettingsPages.kt)
                 CreditsRows()
             }
         }

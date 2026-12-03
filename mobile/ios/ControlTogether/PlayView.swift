@@ -32,6 +32,8 @@ struct PlayView: View {
         ZStack {
             Color.black.ignoresSafeArea()
             VideoView(video: session.video).ignoresSafeArea()
+            // The pointer hidden over the game while nothing is open over it (Settings › Mouse pointer, Picture.swift)
+            PointerHider(active: session.phase == .playing && !menu && !chatOpen).frame(width: 0, height: 0)
 
             if desktop && session.phase == .playing && session.room?.desktop == true {
                 let r = session.room.map { $0.width > 0 && $0.height > 0 ? CGFloat($0.width) / CGFloat($0.height) : 16 / 9 } ?? 16 / 9

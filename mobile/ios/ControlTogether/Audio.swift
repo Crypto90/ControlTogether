@@ -152,6 +152,7 @@ final class AudioOut {
         }
         try? session.setPreferredIOBufferDuration(0.005)
         try? session.setActive(true)
+        SoundDevices.apply(session) // Settings › Devices: the chosen microphone and speakers
         micGate.lock()
         micSends = micOn
         micGate.unlock()

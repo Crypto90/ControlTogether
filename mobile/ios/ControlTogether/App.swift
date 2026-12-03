@@ -20,6 +20,8 @@ struct ControlTogetherApp: App {
                 .environmentObject(model)
                 .preferredColorScheme(.dark)
                 .onOpenURL { url in model.open(url.absoluteString) }
+                // Shortcuts, Siri and the icon's quick actions: the desktop's command line and automation (Automation.swift)
+                .modifier(AutomationHook(model: model))
                 .onReceive(FriendsNotify.shared.$opened.compactMap { $0 }) { chat in
                     FriendsNotify.shared.opened = nil
                     model.friendsOpen = true
@@ -289,7 +291,7 @@ final class AppModel: ObservableObject {
             "webPort": settings.hostWebPort,
             "address": settings.hostAddress,
             "upnp": settings.hostUpnp,
-            // One's own servers, and Settings › This device's picture (SettingsMore.swift)
+            // One's own servers, and Settings › This device's picture (SettingsPages.swift)
             "meetServer": AppOptions.meetServer,
             "roomsServer": AppOptions.roomsServer,
             "pageServer": AppOptions.pageServer,
@@ -495,7 +497,7 @@ final class AppModel: ObservableObject {
     }()
 
     init() {
-        // The log and the newer settings (SettingsMore.swift)
+        // The log and the newer settings (SettingsPages.swift)
         AppOptions.registerDefaults()
         AppLog.start()
         // The intro film by itself once, at the first start of a new installation (one from before the film has seen it)
