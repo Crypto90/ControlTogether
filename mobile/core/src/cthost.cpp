@@ -30,6 +30,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstdio>
 #include <cstring>
@@ -408,6 +409,16 @@ class GamePacker
 
 } // namespace
 
+// Turns, each their own controller, a game computer's modes, the chat's marks, the room link: the
+// section "turns, each their own, chat" at the end
+struct HostExtras;
+std::shared_ptr<HostExtras> NewHostExtras();
+std::string ExtrasState(ct_host *h);
+bool ExtrasPads(ct_host *h);
+void ExtrasHook(ct_host *h, coplay::HostCallbacks &hcb);
+void ExtrasGc(ct_host *h);
+void ExtrasStop(ct_host *h);
+
 struct ct_host
 {
 	HostConfig config;
@@ -418,6 +429,7 @@ struct ct_host
 	ct_console *console = nullptr;
 	ct_gc *gc = nullptr;
 	bool device = false;
+	std::shared_ptr<HostExtras> extras = NewHostExtras();
 
 	// What friends get to join, made at the start (and again when the relay falls back)
 	std::string address;
@@ -538,12 +550,14 @@ struct ct_host
 		}
 		j += RoomJson(r);
 		j += ",\"relay\":" + std::to_string(static_cast<int>(r.relay)) + ",\"relayError\":" + Js(r.relay_error);
-		j += ",\"relayFallback\":" + std::string(r.relay_fallback ? "true" : "false") + "}";
+		j += ",\"relayFallback\":" + std::string(r.relay_fallback ? "true" : "false") + ExtrasState(this) + "}";
 		cb.state(cb.user, j.c_str());
 	}
 
 	void Mixed()
 	{
+		if(ExtrasPads(this))
+			return; // a game computer: every player's controller
 		const PadState p = host->MixedInput();
 		if(console)
 			ctinternal::ConsoleMixed(console, p);
@@ -1296,6 +1310,7 @@ int ct_host_start(ct_host *h, const char *address, char *invite, size_t invite_s
 	// The room's extras: friends' presses of our music, a friend's music, the chat with its previews
 	ctinternal::HostRoomHooks(self, hcb);
 	h->RoomHooks(hcb, c);
+	ExtrasHook(self, hcb);
 	h->host = std::make_unique<Host>(c, hcb);
 	std::string why;
 	if(!h->host->Start(&why))
@@ -1348,6 +1363,7 @@ void ct_host_share_gc(ct_host *h, ct_gc *gc)
 		ctinternal::GcShare(gc, h->host.get());
 		h->MakeInvites();
 	}
+	ExtrasGc(h);
 	h->SendState();
 }
 
@@ -1491,6 +1507,8 @@ void ct_host_set_mode(ct_host *h, int mode)
 		return;
 	if(h->device)
 		mode = 2; // only the host can play on a phone
+	else if(mode == 3 && !h->gc)
+		mode = 0; // each their own controller: a console takes one
 	h->host->SetMixMode(mode == 1 ? MixMode::LastActive : mode == 2 ? MixMode::HostOnly : mode == 3 ? MixMode::EachOwn : MixMode::Together);
 	h->SendState();
 	h->RoomChanged();
@@ -1536,6 +1554,7 @@ void ct_host_free(ct_host *h)
 {
 	if(!h)
 		return;
+	ExtrasStop(h);
 	{
 		std::lock_guard<std::mutex> lock(h->mutex);
 		if(h->console)
@@ -2070,6 +2089,1019 @@ void ct_host_set_upnp(ct_host *h, int on)
 {
 	if(h && !h->host)
 		h->upnp_wanted = on != 0;
+}
+
+// ---- turns, each their own, chat
+//
+// What the desktop's Who plays and its host's panel offer besides (gui/src/qml/WhoPlays.qml,
+// gui/src/streamsession_coplay.cpp, gui/src/streamsession_gc.cpp): one at a time with the host
+// deciding or taking turns on a clock, each their own controller on a game computer (players 2 to
+// 4 as friends come, each one's motors), a game computer's modes and Steam's own menus with
+// friends, the chat's reactions, read marks and deleting, the statistics of each guest, and a
+// supporter's room link kept pointing at this session (gui/src/supporterlinks.cpp).
+
+} // extern "C" (opened again below)
+
+struct HostExtras
+{
+	std::mutex mutex;
+	/** Taking turns: the host takes turns too (Host keeps it, but does not say it). */
+	bool host_takes_turns = true;
+	/** Each their own controller: each friend's player on the game computer (0..2 for players 2 to 4; -1 none: watches). */
+	std::map<uint8_t, int> pad_of;
+	/** What each friend holds (a GcPadKind), as the room last said. */
+	std::map<uint8_t, uint8_t> kind_of;
+	/** The game computer whose statuses we hear, its modes (GcMode, GcSwitching) and Steam's menus. */
+	ct_gc *hooked_gc = nullptr;
+	uint8_t gc_mode = 0, gc_switching = 0;
+	bool steam_menu = false;
+	/** Mode switch for guests: friends switch its modes and use Steam's menus too. */
+	bool guests_switch_modes = false;
+	/** A friend asked it to switch (when; 0 none), and whether it began switching since. */
+	uint64_t switch_asked_ms = 0;
+	bool switch_seen = false;
+	/** Its controllers' motors as last heard (left << 8 | right). */
+	std::array<uint16_t, kGameComputerMaxPads> rumble{};
+	/** What the host's app is told once (a friend switching modes), counted. */
+	std::string notice;
+	int notice_seq = 0;
+	// The room link: its name and spelling, whether it leads here, why not; the thread keeping it
+	std::string link_name, link_spelling;
+	bool link_live = false;
+	std::string link_problem;
+	std::string link_for;
+	bool link_stop = false;
+	bool link_poke = false;
+	std::condition_variable link_wake;
+	std::thread link_thread;
+};
+
+std::shared_ptr<HostExtras> NewHostExtras()
+{
+	return std::make_shared<HostExtras>();
+}
+
+namespace {
+
+ct_gc *GcOf(ct_host *h)
+{
+	std::lock_guard<std::mutex> lock(h->mutex);
+	return h->gc;
+}
+
+uint8_t GcKindOf(ControllerKind k)
+{
+	return k == ControllerKind::DualSense ? kGcPadDualSense : k == ControllerKind::DualShock4 ? kGcPadDualShock4 : kGcPadXbox360;
+}
+
+const char *TurnPolicyName(TurnPolicy p)
+{
+	switch(p)
+	{
+		case TurnPolicy::HostPicks: return "host";
+		case TurnPolicy::Turns: return "turns";
+		default: return "pickup";
+	}
+}
+
+std::string Bool(bool b) { return b ? "true" : "false"; }
+
+/** A number for the statistics: -1 for one not known; whole, or with a decimal. */
+std::string Number(double v, int decimals = 1)
+{
+	if(v < 0)
+		return "-1";
+	char b[32];
+	std::snprintf(b, sizeof(b), "%.*f", decimals, v);
+	return b;
+}
+
+/** A number of milliseconds as the statistics write it: whole ones, a tenth under ten. */
+std::string Milliseconds(double ms)
+{
+	char b[32];
+	if(ms < 9.95)
+		std::snprintf(b, sizeof(b), "%.1f", ms);
+	else
+		std::snprintf(b, sizeof(b), "%ld", std::lround(ms));
+	return b;
+}
+
+size_t SizedOut(const std::string &text, char *out, size_t size)
+{
+	Out(text, out, size);
+	return text.size() + 1;
+}
+
+/** Who read how far, the reactions and the deleted messages, as a guest's marks callback gets them. */
+std::string MarksJson(const ChatMarks &m)
+{
+	std::string j = "{\"read\":{";
+	bool first = true;
+	for(const auto &r : m.read)
+	{
+		j += std::string(first ? "" : ",") + "\"" + std::to_string(r.first) + "\":" + std::to_string(r.second);
+		first = false;
+	}
+	j += "},\"reactions\":{";
+	first = true;
+	for(const auto &msg : m.reactions)
+	{
+		j += std::string(first ? "" : ",") + "\"" + std::to_string(msg.first) + "\":{";
+		first = false;
+		bool inner = true;
+		for(const auto &e : msg.second)
+		{
+			j += std::string(inner ? "" : ",") + Js(e.first) + ":[";
+			inner = false;
+			for(size_t i = 0; i < e.second.size(); i++)
+				j += (i ? "," : "") + std::to_string(e.second[i]);
+			j += "]";
+		}
+		j += "}";
+	}
+	j += "},\"deleted\":[";
+	first = true;
+	for(uint32_t seq : m.deleted)
+	{
+		j += (first ? "" : ",") + std::to_string(seq);
+		first = false;
+	}
+	return j + "]}";
+}
+
+/** Each their own controller: friends get the lowest free player of 2 to 4 as they come; gone ones' are free again. */
+void AssignPlayers(ct_host *h)
+{
+	Host *host = h->host.get();
+	if(!host)
+		return;
+	const std::vector<GuestInfo> guests = host->Guests();
+	const bool each = host->GetMixMode() == MixMode::EachOwn && GcOf(h);
+	HostExtras &x = *h->extras;
+	std::map<uint8_t, int> players;
+	{
+		std::lock_guard<std::mutex> lock(x.mutex);
+		x.kind_of.clear();
+		for(const GuestInfo &g : guests)
+			x.kind_of[g.slot] = GcKindOf(g.controller);
+		for(auto it = x.pad_of.begin(); it != x.pad_of.end();)
+		{
+			const bool here = std::any_of(guests.begin(), guests.end(), [&](const GuestInfo &g) { return g.slot == it->first; });
+			it = here ? std::next(it) : x.pad_of.erase(it);
+		}
+		if(!each)
+			return;
+		const int pads = static_cast<int>(kGameComputerMaxPads) - 1;
+		for(const GuestInfo &g : guests)
+		{
+			if(x.pad_of.count(g.slot))
+				continue;
+			int free_pad = -1;
+			for(int pad = 0; pad < pads && free_pad < 0; pad++)
+			{
+				const bool taken = std::any_of(x.pad_of.begin(), x.pad_of.end(), [pad](const std::pair<const uint8_t, int> &e) { return e.second == pad; });
+				if(!taken)
+					free_pad = pad;
+			}
+			x.pad_of[g.slot] = free_pad;
+		}
+		players = x.pad_of;
+	}
+	// Their controller's lights and everybody's list say which player they are (0 is player 1, the host)
+	for(const auto &e : players)
+		host->SetGuestPlayerIndex(e.first, e.second >= 0 ? static_cast<uint8_t>(e.second + 1) : Host::kNoPlayer);
+}
+
+/** A game computer's picture with its modes, as the guests are told (GcSyncRoomModes). */
+void SyncStream(ct_host *h)
+{
+	ct_gc *gc = GcOf(h);
+	if(!gc || !h->host)
+		return;
+	StreamInfo info = ctinternal::GcStream(gc);
+	{
+		std::lock_guard<std::mutex> lock(h->extras->mutex);
+		info.gc_switching = h->extras->gc_switching;
+		info.gc_mode_for_guests = h->extras->guests_switch_modes ? h->extras->gc_mode : 0;
+	}
+	h->host->SetStreamInfo(info);
+}
+
+/** What the game computer says of itself, on its network thread: every player's motors, its modes, Steam's menus. */
+void OnGcStatus(ct_host *h, ct_gc *gc, const GcStatus &s)
+{
+	Host *host = h->host.get();
+	if(!host || GcOf(h) != gc)
+		return;
+	HostExtras &x = *h->extras;
+	const bool each = host->GetMixMode() == MixMode::EachOwn;
+	bool first_rumble = false;
+	std::vector<std::tuple<uint8_t, uint8_t, uint8_t>> guest_rumble;
+	bool pads_again = false, stream_again = false, told = false;
+	{
+		std::lock_guard<std::mutex> lock(x.mutex);
+		for(size_t i = 0; i < kGameComputerMaxPads; i++)
+		{
+			const uint16_t now = static_cast<uint16_t>(s.rumble_left[i] << 8 | s.rumble_right[i]);
+			if(now == x.rumble[i])
+				continue;
+			x.rumble[i] = now;
+			// Player 1's are the host's own, and the friends' who share its controller; the others a friend's own
+			if(i == 0)
+				first_rumble = !each;
+			else if(each)
+			{
+				for(const auto &e : x.pad_of)
+				{
+					if(e.second == static_cast<int>(i) - 1)
+						guest_rumble.emplace_back(e.first, s.rumble_left[i], s.rumble_right[i]);
+				}
+			}
+		}
+		if(x.switch_asked_ms && (s.switching == kGcSwitchingToDesktop || s.switching == kGcSwitchingToGameMode))
+			x.switch_seen = true;
+		if(x.switch_asked_ms && SteadyMs() - x.switch_asked_ms > 8000)
+		{
+			if(!x.switch_seen)
+			{
+				x.notice = "The game computer did not switch modes. Its log there says why (journalctl --user -u psrpt-host).";
+				x.notice_seq++;
+				told = true;
+			}
+			x.switch_asked_ms = 0;
+		}
+		// Steam's own menus have the input (or no longer): only the host's controller reaches them, unless friends may too
+		if((s.steam_menu != 0) != x.steam_menu)
+		{
+			x.steam_menu = s.steam_menu != 0;
+			pads_again = true;
+		}
+		if(s.mode != x.gc_mode || s.switching != x.gc_switching)
+		{
+			x.gc_mode = s.mode;
+			x.gc_switching = s.switching;
+			stream_again = true;
+		}
+	}
+	if(first_rumble)
+		host->SetRumble(s.rumble_left[0], s.rumble_right[0]);
+	for(const auto &r : guest_rumble)
+		host->SetGuestRumble(std::get<0>(r), std::get<1>(r), std::get<2>(r));
+	if(stream_again)
+		SyncStream(h);
+	if(pads_again)
+		ExtrasPads(h);
+	if(stream_again || pads_again || told)
+		h->SendState();
+}
+
+/** A friend asks to switch the game computer's mode (GcGuestSwitchesMode): only where the host lets friends. */
+void GuestSwitchesMode(ct_host *h, const std::string &who, uint8_t mode)
+{
+	ct_gc *gc = GcOf(h);
+	if(!gc || (mode != kGcModeGame && mode != kGcModeDesktop))
+		return;
+	HostExtras &x = *h->extras;
+	{
+		std::lock_guard<std::mutex> lock(x.mutex);
+		if(!x.guests_switch_modes || x.gc_mode == kGcModeNone || (x.switch_asked_ms && SteadyMs() - x.switch_asked_ms < 10000))
+			return;
+		// Not while it goes from one mode to the other; from the desktop's question on its screen, back to Game Mode
+		const bool waits = x.gc_switching == kGcSwitchingWaitsForChoice;
+		if((x.gc_switching && !waits) || (!waits && mode == x.gc_mode) || (waits && mode != kGcModeGame))
+			return;
+		const std::string name = who.empty() ? "A friend" : who;
+		x.notice = name + (mode == kGcModeDesktop ? " switches the game computer to Desktop Mode." : " switches the game computer to Game Mode.");
+		x.notice_seq++;
+		x.switch_asked_ms = SteadyMs();
+		x.switch_seen = false;
+	}
+	ct_gc_switch_mode(gc, mode);
+	h->SendState();
+}
+
+/** Where the room links are asked: next to the meeting point (psrpt_meet.php → psrpt_links.php). */
+std::string LinksUrl()
+{
+	const std::string meet = kDefaultMeetUrl;
+	const std::string file = "psrpt_meet.php";
+	if(meet.size() > file.size() && meet.compare(meet.size() - file.size(), file.size(), file) == 0)
+		return meet.substr(0, meet.size() - file.size()) + "psrpt_links.php";
+	return std::string();
+}
+
+bool ValidLinkName(const std::string &name)
+{
+	if(name.size() < 3 || name.size() > 24 || name.find("--") != std::string::npos)
+		return false;
+	for(size_t i = 0; i < name.size(); i++)
+	{
+		const char c = name[i];
+		const bool alnum = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+		if(!alnum && !(c == '-' && i > 0 && i + 1 < name.size()))
+			return false;
+	}
+	return true;
+}
+
+std::string LinkUrl(const std::string &name)
+{
+	std::string page = kDefaultWebUrl;
+	if(page.empty() || page.back() != '/')
+		page += '/';
+	return page + "r/" + name;
+}
+
+/** One request to the room links, on the link's thread. */
+bool AskLinks(ct_host *h, const std::string &body, std::string &answer)
+{
+	const std::string url = LinksUrl();
+	if(!h->cb.http_post || url.empty())
+		return false;
+	HttpResponse response;
+	if(!h->cb.http_post(h->cb.user, &response, url.c_str(), body.c_str(), 15000))
+		return false;
+	answer = response.body;
+	return true;
+}
+
+/** Keeps the room link pointing at this session while it is shared (CoPlayUpdateRoomLink), and frees it at the end. */
+void LinkLoop(ct_host *h)
+{
+	HostExtras &x = *h->extras;
+	std::unique_lock<std::mutex> lock(x.mutex);
+	std::string live_name, live_key;
+	uint64_t next = 0;
+	auto told = [&] {
+		lock.unlock();
+		h->SendState();
+		lock.lock();
+	};
+	while(!x.link_stop)
+	{
+		x.link_poke = false;
+		const std::string name = x.link_name, spelling = x.link_spelling;
+		lock.unlock();
+		std::string invite, web, key;
+		{
+			std::lock_guard<std::mutex> l(h->mutex);
+			invite = h->code_invite; // through the meeting point when it is on, else with the address
+			web = h->web_link;
+		}
+		{
+			std::lock_guard<std::mutex> l(h->room_mutex);
+			key = h->supporter_key;
+		}
+		lock.lock();
+		// Another name now, or none: the one it led here under leads nowhere any more
+		if(!live_name.empty() && live_name != name)
+		{
+			const std::string form = Form({{"v", "1"}, {"action", "clear"}, {"name", live_name}, {"key", live_key}});
+			live_name.clear();
+			x.link_live = false;
+			x.link_for.clear();
+			lock.unlock();
+			std::string answer;
+			AskLinks(h, form, answer);
+			lock.lock();
+			told();
+		}
+		const bool want = !name.empty() && !invite.empty() && !key.empty();
+		if(want && (invite + "\n" + web != x.link_for || SteadyMs() >= next))
+		{
+			x.link_for = invite + "\n" + web;
+			const std::string form = Form({{"v", "1"}, {"action", "set"}, {"name", name}, {"key", key}, {"invite", invite},
+				{"web", web}, {"spelling", spelling.empty() ? name : spelling}});
+			lock.unlock();
+			std::string answer;
+			const bool got = AskLinks(h, form, answer);
+			lock.lock();
+			const bool was = x.link_live;
+			const std::string problem_was = x.link_problem;
+			if(got && JsonBool(answer, "ok"))
+			{
+				live_name = name;
+				live_key = key;
+				x.link_live = true;
+				x.link_problem.clear();
+				next = SteadyMs() + static_cast<uint64_t>(std::max(60000, JsonInt(answer, "refresh", 300000)));
+			}
+			else
+			{
+				// Sent again in a minute: the server may be back
+				x.link_live = false;
+				const std::string error = got ? JsonText(answer, "error") : std::string();
+				x.link_problem = !got ? "The room links did not answer." : error.empty() ? "The room links did not take it." : error;
+				next = SteadyMs() + 60000;
+			}
+			if(was != x.link_live || problem_was != x.link_problem)
+				told();
+			continue;
+		}
+		if(x.link_stop || x.link_poke)
+			continue;
+		const uint64_t now = SteadyMs();
+		const uint64_t wait = want ? (next > now ? next - now : 0) : 60000;
+		x.link_wake.wait_for(lock, std::chrono::milliseconds(wait), [&x] { return x.link_stop || x.link_poke; });
+	}
+	// The end: nobody hosts on it any more
+	if(!live_name.empty())
+	{
+		x.link_live = false;
+		const std::string form = Form({{"v", "1"}, {"action", "clear"}, {"name", live_name}, {"key", live_key}});
+		lock.unlock();
+		std::string answer;
+		AskLinks(h, form, answer);
+	}
+}
+
+/** Health of a guest's connection (StreamStats::GuestHealth): the worst of its numbers; 0 while none is known. */
+struct GuestNumbers
+{
+	double rtt = -1, jitter = -1, fps = -1, shown = -1, frame = -1, worst = -1, mbps = -1, loss = -1, decode = -1;
+	long lost = -1, dropped = -1;
+	std::vector<double> times;
+};
+
+int Health(const GuestStatsInfo &g, const GuestNumbers &v)
+{
+	int health = 0;
+	auto rate = [&health](double value, double wait, double bad) {
+		if(value < 0)
+			return;
+		health = std::max(health, value >= bad ? 3 : value >= wait ? 2 : 1);
+	};
+	// Over the internet a few dozen milliseconds are normal; past these a player feels the delay
+	rate(v.rtt, 80.0, 150.0);
+	rate(v.loss, 1.0, 3.0);
+	if(g.video)
+	{
+		rate(v.jitter, 5.0, 12.0);
+		// The longest frame of the last seconds against the usual one: a hitch one sees
+		if(v.frame > 0 && v.worst >= 0)
+			rate(v.worst / v.frame, 4.0, 8.0);
+	}
+	if(g.fell_behind > 0)
+		health = std::max(health, 2);
+	return health;
+}
+
+const char *RouteWord(GuestRoute r)
+{
+	switch(r)
+	{
+		case GuestRoute::Relay: return "relay";
+		case GuestRoute::Browser: return "browser";
+		case GuestRoute::BrowserRelay: return "browser via relay";
+		default: return "direct";
+	}
+}
+
+/** A guest's line after its name (StreamStats::GuestLine): the chosen items that are known, joined by " · ". */
+std::string GuestLine(const GuestStatsInfo &g, const GuestNumbers &v, uint32_t items)
+{
+	std::vector<std::string> parts;
+	if(items & CT_GUEST_ROUTE)
+		parts.push_back(RouteWord(g.route));
+	if((items & CT_GUEST_ROUND_TRIP) && v.rtt >= 0)
+		parts.push_back(Milliseconds(v.rtt) + " ms");
+	if(!g.video)
+		parts.push_back("controller only"); // no picture, so none of its numbers
+	else
+	{
+		if((items & CT_GUEST_JITTER) && v.jitter >= 0)
+			parts.push_back(Milliseconds(v.jitter) + " ms jitter");
+		if((items & CT_GUEST_ARRIVING_FPS) && v.fps >= 0)
+			parts.push_back(std::to_string(std::lround(v.fps)) + " fps in");
+		if((items & CT_GUEST_SHOWN_FPS) && v.shown >= 0)
+			parts.push_back(std::to_string(std::lround(v.shown)) + " fps");
+		if((items & CT_GUEST_FRAME_TIME) && v.frame >= 0)
+		{
+			// The longest of the last seconds where it stands out: that is the stutter one feels
+			if(v.worst >= 0 && v.worst >= v.frame * 1.5)
+				parts.push_back(Milliseconds(v.frame) + " ms frames (" + Milliseconds(v.worst) + " worst)");
+			else
+				parts.push_back(Milliseconds(v.frame) + " ms frames");
+		}
+		if((items & CT_GUEST_BITRATE) && v.mbps >= 0)
+			parts.push_back((v.mbps < 9.95 ? Number(v.mbps, 1) : std::to_string(std::lround(v.mbps))) + " Mbps");
+		if((items & CT_GUEST_LOSS) && v.loss >= 0)
+			parts.push_back(Number(v.loss, 1) + " % loss");
+		if(items & CT_GUEST_FRAMES)
+		{
+			if(v.lost >= 0)
+				parts.push_back(std::to_string(v.lost) + " lost");
+			if(v.dropped > 0)
+				parts.push_back(std::to_string(v.dropped) + " dropped");
+		}
+		if((items & CT_GUEST_DECODE) && v.decode >= 0)
+			parts.push_back(Milliseconds(v.decode) + " ms decode");
+	}
+	std::string line;
+	for(size_t i = 0; i < parts.size(); i++)
+		line += (i ? " \xC2\xB7 " : "") + parts[i];
+	return line;
+}
+
+} // namespace
+
+std::string ExtrasState(ct_host *h)
+{
+	Host *host = h->host.get();
+	if(!host)
+		return std::string();
+	const ControlState c = host->Control();
+	const std::vector<GuestInfo> guests = host->Guests();
+	ct_gc *gc = GcOf(h);
+	HostExtras &x = *h->extras;
+	auto slot = [](uint8_t s) { return std::to_string(s == kNoSlot ? -1 : static_cast<int>(s)); };
+	std::string j = ",\"control\":{\"policy\":\"" + std::string(TurnPolicyName(c.policy)) + "\"";
+	j += ",\"holder\":" + slot(c.holder) + ",\"next\":" + slot(c.next);
+	j += ",\"turnMs\":" + std::to_string(c.turn_ms) + ",\"leftMs\":" + std::to_string(c.left_ms);
+	j += ",\"paused\":" + Bool(c.flags & kControlPaused) + ",\"mayPass\":" + Bool(c.flags & kControlMayPass);
+	j += ",\"skipAbsent\":" + Bool(c.flags & kControlSkipAbsent) + ",\"noSystemButtons\":" + Bool(c.flags & kControlNoSystemButtons);
+	std::string invite_now;
+	{
+		std::lock_guard<std::mutex> lock(h->mutex);
+		if(!h->code_invite.empty())
+			invite_now = h->code_invite + "\n" + h->web_link;
+	}
+	std::lock_guard<std::mutex> lock(x.mutex);
+	j += ",\"hostTakesTurns\":" + Bool(x.host_takes_turns) + ",\"order\":[";
+	for(size_t i = 0; i < c.order.size(); i++)
+		j += (i ? "," : "") + std::to_string(c.order[i]);
+	// Who may get control: the host, and every friend who may play
+	j += "]},\"playable\":[0";
+	for(const GuestInfo &g : guests)
+	{
+		if(g.can_control)
+			j += "," + std::to_string(g.slot);
+	}
+	j += "],\"eachOwn\":" + Bool(gc != nullptr);
+	if(gc && host->GetMixMode() == MixMode::EachOwn)
+	{
+		j += ",\"playerNumbers\":{";
+		bool first = true;
+		for(const auto &e : x.pad_of)
+		{
+			if(e.second < 0)
+				continue;
+			j += std::string(first ? "" : ",") + "\"" + std::to_string(e.first) + "\":" + std::to_string(e.second + 2);
+			first = false;
+		}
+		j += "}";
+	}
+	if(gc)
+		j += ",\"gc\":{\"mode\":" + std::to_string(x.gc_mode) + ",\"switching\":" + std::to_string(x.gc_switching)
+			+ ",\"steamMenu\":" + Bool(x.steam_menu) + ",\"guestsSwitchModes\":" + Bool(x.guests_switch_modes) + "}";
+	j += ",\"notice\":" + Js(x.notice) + ",\"noticeSeq\":" + std::to_string(x.notice_seq);
+	j += ",\"roomLink\":" + Js(x.link_live && !x.link_name.empty() ? LinkUrl(x.link_name) : std::string());
+	j += ",\"roomLinkProblem\":" + Js(x.link_name.empty() ? std::string() : x.link_problem);
+	// A new invite (the relay fell back, the link for browsers came): the room link leads to it at once
+	if(!x.link_name.empty() && !invite_now.empty() && invite_now != x.link_for && x.link_thread.joinable())
+	{
+		x.link_poke = true;
+		x.link_wake.notify_all();
+	}
+	return j;
+}
+
+bool ExtrasPads(ct_host *h)
+{
+	ct_gc *gc = GcOf(h);
+	Host *host = h->host.get();
+	if(!gc || !host)
+		return false;
+	HostExtras &x = *h->extras;
+	const bool each = host->GetMixMode() == MixMode::EachOwn;
+	bool held = false;
+	std::map<uint8_t, int> players;
+	std::map<uint8_t, uint8_t> kinds_of;
+	{
+		std::lock_guard<std::mutex> lock(x.mutex);
+		// Steam's own menus have the input (where the modes switch): only the host's controller reaches them
+		held = x.steam_menu && !x.guests_switch_modes;
+		if(each)
+		{
+			players = x.pad_of;
+			kinds_of = x.kind_of;
+		}
+	}
+	uint8_t own_kind = kGcPadXbox360;
+	const PadState own = ctinternal::GcOwnPad(gc, &own_kind);
+	// Player 1: the host's own controller, with the friends' mixed in where they share it
+	std::vector<PadState> pads(1, !each && !held ? host->MixedInput() : own);
+	std::vector<uint8_t> kinds(1, own_kind);
+	if(each)
+	{
+		// Players 2 to 4: the friends who have them; as many controllers as the last of them needs
+		size_t count = 1;
+		for(const auto &e : players)
+		{
+			if(e.second >= 0 && e.second < static_cast<int>(kGameComputerMaxPads) - 1)
+				count = std::max(count, static_cast<size_t>(e.second) + 2);
+		}
+		pads.resize(count);
+		kinds.resize(count, kGcPadXbox360);
+		for(const auto &e : players)
+		{
+			if(e.second < 0 || e.second >= static_cast<int>(kGameComputerMaxPads) - 1)
+				continue;
+			const size_t i = static_cast<size_t>(e.second) + 1;
+			if(!held)
+				pads[i] = host->GuestInput(e.first);
+			const auto k = kinds_of.find(e.first);
+			if(k != kinds_of.end())
+				kinds[i] = k->second;
+		}
+	}
+	ctinternal::GcPads(gc, pads, kinds);
+	return true;
+}
+
+void ExtrasHook(ct_host *h, HostCallbacks &hcb)
+{
+	// Who is here changed (or who plays): each their own players, and the game computer's controllers with them
+	auto guests_changed = hcb.on_guests_changed;
+	hcb.on_guests_changed = [h, guests_changed] {
+		AssignPlayers(h);
+		ExtrasPads(h);
+		if(guests_changed)
+			guests_changed();
+	};
+	hcb.on_mode_switch_requested = [h](uint8_t, const std::string &name, uint8_t mode) { GuestSwitchesMode(h, name, mode); };
+	// Who read how far, reactions, deleted messages: the host's own too
+	hcb.on_chat_marks = [h] {
+		if(h->cb.marks && h->host)
+			h->cb.marks(h->cb.user, MarksJson(h->host->GetChatMarks()).c_str());
+	};
+}
+
+void ExtrasGc(ct_host *h)
+{
+	ct_gc *gc = GcOf(h);
+	if(!gc)
+		return;
+	HostExtras &x = *h->extras;
+	const GcStatus s = ctinternal::GcLastStatus(gc);
+	ct_gc *before = nullptr;
+	{
+		std::lock_guard<std::mutex> lock(x.mutex);
+		before = x.hooked_gc != gc ? x.hooked_gc : nullptr;
+		x.hooked_gc = gc;
+		x.gc_mode = s.mode;
+		x.gc_switching = s.switching;
+		x.steam_menu = s.steam_menu != 0;
+		for(size_t i = 0; i < kGameComputerMaxPads; i++)
+			x.rumble[i] = static_cast<uint16_t>(s.rumble_left[i] << 8 | s.rumble_right[i]);
+	}
+	if(before)
+		ctinternal::GcOnStatus(before, nullptr);
+	ctinternal::GcOnStatus(gc, [h, gc](const GcStatus &st) { OnGcStatus(h, gc, st); }, [h, gc] {
+		// While Steam's menus hold the friends' controllers, the host's own goes as it is (the mix may not change with it)
+		bool held = false;
+		{
+			std::lock_guard<std::mutex> lock(h->extras->mutex);
+			held = h->extras->steam_menu && !h->extras->guests_switch_modes;
+		}
+		if(held && GcOf(h) == gc)
+			ExtrasPads(h);
+	});
+	SyncStream(h);
+	AssignPlayers(h);
+	ExtrasPads(h);
+}
+
+void ExtrasStop(ct_host *h)
+{
+	HostExtras &x = *h->extras;
+	ct_gc *hooked = nullptr;
+	{
+		std::lock_guard<std::mutex> lock(x.mutex);
+		hooked = x.hooked_gc;
+		x.hooked_gc = nullptr;
+		x.link_stop = true;
+	}
+	x.link_wake.notify_all();
+	// Once this returns, its statuses no longer come here
+	if(hooked)
+		ctinternal::GcOnStatus(hooked, nullptr);
+	if(x.link_thread.joinable())
+		x.link_thread.join();
+}
+
+extern "C" {
+
+void ct_host_set_turn_policy(ct_host *h, int policy)
+{
+	if(h && h->host && policy >= 0 && policy <= static_cast<int>(TurnPolicy::Turns))
+		h->host->SetTurnPolicy(static_cast<TurnPolicy>(policy));
+}
+
+void ct_host_give_control(ct_host *h, int slot)
+{
+	if(h && h->host && slot >= 0 && slot <= static_cast<int>(kMaxGuests))
+		h->host->GiveControl(static_cast<uint8_t>(slot));
+}
+
+void ct_host_set_may_pass(ct_host *h, int allowed)
+{
+	if(h && h->host)
+		h->host->SetMayPass(allowed != 0);
+}
+
+void ct_host_set_turn_minutes(ct_host *h, int minutes)
+{
+	if(h && h->host)
+		h->host->SetTurnLength(static_cast<uint32_t>(std::max(0, std::min(240, minutes))) * 60000u);
+}
+
+void ct_host_set_host_takes_turns(ct_host *h, int takes)
+{
+	if(!h || !h->host)
+		return;
+	{
+		std::lock_guard<std::mutex> lock(h->extras->mutex);
+		h->extras->host_takes_turns = takes != 0;
+	}
+	h->host->SetHostTakesTurns(takes != 0);
+	h->SendState(); // the switch shows it even where the turns do not change
+}
+
+void ct_host_set_skip_absent(ct_host *h, int skip)
+{
+	if(h && h->host)
+		h->host->SetSkipAbsent(skip != 0);
+}
+
+void ct_host_pause_turns(ct_host *h, int paused)
+{
+	if(h && h->host)
+		h->host->PauseTurns(paused != 0);
+}
+
+void ct_host_next_turn(ct_host *h)
+{
+	if(h && h->host)
+		h->host->NextTurn();
+}
+
+void ct_host_extend_turn(ct_host *h, int minutes)
+{
+	if(h && h->host && minutes > 0 && minutes <= 240)
+		h->host->ExtendTurn(static_cast<uint32_t>(minutes) * 60000u);
+}
+
+void ct_host_move_in_turns(ct_host *h, int slot, int delta)
+{
+	if(!h || !h->host || (delta != -1 && delta != 1))
+		return;
+	std::vector<uint8_t> order = h->host->Control().order;
+	const auto it = std::find(order.begin(), order.end(), static_cast<uint8_t>(slot));
+	if(it == order.end())
+		return;
+	const long index = it - order.begin();
+	const long to = index + delta;
+	if(to < 0 || to >= static_cast<long>(order.size()))
+		return;
+	std::swap(order[static_cast<size_t>(index)], order[static_cast<size_t>(to)]);
+	h->host->SetTurnOrder(order);
+}
+
+void ct_host_set_player_number(ct_host *h, int slot, int number)
+{
+	const int pads = static_cast<int>(kGameComputerMaxPads) - 1;
+	if(!h || !h->host || slot < 1 || slot > 255 || number < 2 || number > pads + 1)
+		return;
+	const int pad = number - 2;
+	{
+		std::lock_guard<std::mutex> lock(h->extras->mutex);
+		auto mine = h->extras->pad_of.find(static_cast<uint8_t>(slot));
+		if(mine == h->extras->pad_of.end())
+			return;
+		// Whoever has that player gets this one's
+		const int old = mine->second;
+		for(auto &e : h->extras->pad_of)
+		{
+			if(e.first != slot && e.second == pad)
+				e.second = old;
+		}
+		mine->second = pad;
+	}
+	AssignPlayers(h);
+	ExtrasPads(h);
+	h->SendState();
+}
+
+void ct_host_set_guests_switch_modes(ct_host *h, int on)
+{
+	if(!h)
+		return;
+	{
+		std::lock_guard<std::mutex> lock(h->extras->mutex);
+		if(h->extras->guests_switch_modes == (on != 0))
+			return;
+		h->extras->guests_switch_modes = on != 0;
+	}
+	if(!h->host)
+		return;
+	SyncStream(h);
+	// Steam's menus may be open right now: the friends' controllers reach them, or no longer
+	ExtrasPads(h);
+	h->SendState();
+}
+
+void ct_host_react(ct_host *h, uint32_t seq, const char *emoji, int on)
+{
+	if(h && h->host && seq && emoji && *emoji)
+		h->host->React(seq, emoji, on != 0);
+}
+
+void ct_host_chat_delete(ct_host *h, uint32_t seq)
+{
+	if(h && h->host && seq)
+		h->host->DeleteChat(seq);
+}
+
+void ct_host_chat_read(ct_host *h, uint32_t seq)
+{
+	if(h && h->host && seq)
+		h->host->SetChatRead(seq);
+}
+
+size_t ct_host_guest_stats_json(ct_host *h, uint32_t items, char *out, size_t size)
+{
+	if(!h || !h->host)
+		return SizedOut("[]", out, size);
+	// A report this old says nothing about now any more (the guest froze, or its way up broke)
+	constexpr uint64_t kReportStaleMs = 3500;
+	// The longest frame time of about the last two seconds
+	constexpr size_t kWorstOf = 120;
+	std::string j = "[";
+	bool first = true;
+	for(const GuestStatsInfo &g : h->host->GuestStats())
+	{
+		GuestNumbers v;
+		v.rtt = g.rtt_ms ? static_cast<double>(g.rtt_ms) : -1;
+		v.loss = g.loss_permille != kStatUnknown16 ? g.loss_permille / 10.0 : -1;
+		const StatsReport &r = g.report;
+		if(g.have_report && g.report_age_ms < kReportStaleMs)
+		{
+			auto tenths = [](uint16_t n) { return n == kStatUnknown16 ? -1.0 : n / 10.0; };
+			auto whole = [](uint32_t n) { return n == kStatUnknown32 ? -1L : static_cast<long>(std::min<uint32_t>(n, 2147483647u)); };
+			v.fps = tenths(r.fps_x10);
+			v.shown = tenths(r.shown_fps_x10);
+			v.frame = tenths(r.frame_time_x10);
+			v.jitter = tenths(r.jitter_x10);
+			v.decode = tenths(r.decode_x10);
+			v.mbps = r.kbps == kStatUnknown32 ? -1 : r.kbps / 1000.0;
+			v.lost = whole(r.frames_lost);
+			v.dropped = whole(r.frames_dropped);
+			for(uint8_t t : g.frame_times)
+				v.times.push_back(t * (kFrameTimeUnitUs / 1000.0));
+			const size_t from = v.times.size() > kWorstOf ? v.times.size() - kWorstOf : 0;
+			if(from < v.times.size())
+				v.worst = *std::max_element(v.times.begin() + static_cast<std::ptrdiff_t>(from), v.times.end());
+		}
+		else if(g.loss_permille != kStatUnknown16 && g.have_report)
+			v.loss = -1; // the loss came with the stale report: unknown too
+		const std::string note = !g.video ? "Controller only: no picture goes there."
+			: !g.reports ? "An older app or page: it says its round trip and loss, nothing more."
+			: v.fps < 0 ? "Waiting for its numbers\xE2\x80\xA6" : "";
+		j += std::string(first ? "" : ",") + "{\"slot\":" + std::to_string(g.slot) + ",\"name\":" + Js(g.name.empty() ? "Guest " + std::to_string(g.slot) : g.name);
+		first = false;
+		j += ",\"route\":" + std::to_string(static_cast<int>(g.route)) + ",\"routeWord\":" + Js(RouteWord(g.route));
+		j += ",\"video\":" + Bool(g.video) + ",\"reports\":" + Bool(g.reports);
+		j += ",\"rtt\":" + Number(v.rtt) + ",\"jitter\":" + Number(v.jitter) + ",\"fps\":" + Number(v.fps) + ",\"shown\":" + Number(v.shown);
+		j += ",\"frameMs\":" + Number(v.frame) + ",\"worstMs\":" + Number(v.worst) + ",\"mbps\":" + Number(v.mbps, 2);
+		j += ",\"loss\":" + Number(v.loss) + ",\"lost\":" + std::to_string(v.lost) + ",\"dropped\":" + std::to_string(v.dropped);
+		j += ",\"decode\":" + Number(v.decode) + ",\"fellBehind\":" + std::to_string(g.fell_behind);
+		j += ",\"health\":" + std::to_string(Health(g, v)) + ",\"line\":" + Js(GuestLine(g, v, items ? items : CT_GUEST_DEFAULT));
+		j += ",\"note\":" + Js(note) + ",\"frameTimes\":[";
+		for(size_t i = 0; i < v.times.size(); i++)
+			j += (i ? "," : "") + Number(v.times[i]);
+		j += "]}";
+	}
+	return SizedOut(j + "]", out, size);
+}
+
+size_t ct_guest_stats_items(char *out, size_t size)
+{
+	// The desktop's words (Settings › Sound & Wi-Fi › Stream statistics, Each guest's line)
+	static const struct { uint32_t bit; const char *title; const char *text; } items[] = {
+		{ CT_GUEST_ROUTE, "Route", "Direct, through the relay, or in a web browser." },
+		{ CT_GUEST_ROUND_TRIP, "Round trip", "There and back between you and them." },
+		{ CT_GUEST_JITTER, "Jitter", "How unevenly the pictures reach them." },
+		{ CT_GUEST_ARRIVING_FPS, "Arriving frame rate", "Pictures that reach them a second." },
+		{ CT_GUEST_SHOWN_FPS, "Shown frame rate", "Pictures their screen shows a second." },
+		{ CT_GUEST_FRAME_TIME, "Frame time", "The time from one picture to the next, and the longest lately." },
+		{ CT_GUEST_BITRATE, "Bit rate", "How much reaches them a second." },
+		{ CT_GUEST_LOSS, "Loss", "What gets lost on the way to them, before it is repaired." },
+		{ CT_GUEST_FRAMES, "Lost and dropped frames", "Pictures lost on the way, and the ones they dropped." },
+		{ CT_GUEST_DECODE, "Decode time", "A picture's time in their decoder." },
+	};
+	std::string j = "[";
+	for(size_t i = 0; i < sizeof(items) / sizeof(items[0]); i++)
+		j += std::string(i ? "," : "") + "{\"bit\":" + std::to_string(items[i].bit) + ",\"title\":" + Js(items[i].title)
+			+ ",\"text\":" + Js(items[i].text) + "}";
+	return SizedOut(j + "]", out, size);
+}
+
+void ct_host_set_room_link(ct_host *h, const char *name, const char *spelling)
+{
+	if(!h)
+		return;
+	std::string n = name ? name : "";
+	for(char &c : n)
+		c = static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+	if(!ValidLinkName(n))
+		n.clear();
+	std::string sp = spelling ? spelling : "";
+	std::string lower = sp;
+	for(char &c : lower)
+		c = static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+	if(lower != n)
+		sp.clear(); // only the name itself, with capitals where its owner likes them
+	HostExtras &x = *h->extras;
+	{
+		std::lock_guard<std::mutex> lock(x.mutex);
+		if(x.link_stop || (n == x.link_name && sp == x.link_spelling))
+			return;
+		x.link_name = n;
+		x.link_spelling = sp;
+		x.link_problem.clear();
+		x.link_for.clear();
+		x.link_poke = true;
+		if(!x.link_thread.joinable() && !n.empty())
+			x.link_thread = std::thread([h] { LinkLoop(h); });
+	}
+	x.link_wake.notify_all();
+	if(h->host)
+		h->SendState();
+}
+
+size_t ct_room_link_name(const char *text, char *out, size_t size)
+{
+	// As the page reads one (web/js/roomlinks.js) and the desktop (supporter::NameInLink): "…/r/nico",
+	// "/r/nico" or "r/nico" in the address's path only; as links of 0.8.0 and before say it, "…#r=nico"
+	std::string t = text ? text : "";
+	while(!t.empty() && (t.back() == ' ' || t.back() == '\n' || t.back() == '\r' || t.back() == '\t'))
+		t.pop_back();
+	size_t start = 0;
+	while(start < t.size() && (t[start] == ' ' || t[start] == '\n' || t[start] == '\t'))
+		start++;
+	t = t.substr(start);
+	auto name_char = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-'; };
+	std::string found;
+	// In the path: up to the first "?" or "#"
+	std::string path = t.substr(0, std::min(t.find('?'), t.find('#')));
+	if(!path.empty() && path.back() == '/')
+		path.pop_back();
+	const size_t r = path.rfind("r/");
+	if(r != std::string::npos && (r == 0 || path[r - 1] == '/'))
+	{
+		const std::string candidate = path.substr(r + 2);
+		if(candidate.size() >= 3 && candidate.size() <= 24 && std::all_of(candidate.begin(), candidate.end(), name_char))
+			found = candidate;
+	}
+	if(found.empty())
+	{
+		// "#r=name", "r=name": at the start or after a "#", ending at "&", "?" or the end
+		for(size_t at = t.find("r="); at != std::string::npos && found.empty(); at = t.find("r=", at + 1))
+		{
+			if(at != 0 && t[at - 1] != '#')
+				continue;
+			size_t end = at + 2;
+			while(end < t.size() && name_char(t[end]))
+				end++;
+			if(end < t.size() && t[end] != '&' && t[end] != '?')
+				continue;
+			const std::string candidate = t.substr(at + 2, end - at - 2);
+			if(candidate.size() >= 3 && candidate.size() <= 24)
+				found = candidate;
+		}
+	}
+	// Typed with capitals, the same link
+	for(char &c : found)
+		c = static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+	return SizedOut(ValidLinkName(found) ? found : std::string(), out, size);
+}
+
+int ct_room_link_valid(const char *name)
+{
+	return name && ValidLinkName(name) ? 1 : 0;
+}
+
+size_t ct_room_link_url(const char *name, char *out, size_t size)
+{
+	const std::string n = name ? name : "";
+	return SizedOut(ValidLinkName(n) ? LinkUrl(n) : std::string(), out, size);
+}
+
+size_t ct_room_links_server(char *out, size_t size)
+{
+	return SizedOut(LinksUrl(), out, size);
 }
 
 } // extern "C"

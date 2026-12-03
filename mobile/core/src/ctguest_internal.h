@@ -70,6 +70,8 @@ class Motion
  * address. Remember() at each ct_*_set_pad(), Extras() into what is sent, Forget() when it is freed.
  */
 void Remember(const void *owner, const ct_pad &pad, int kind = -1);
+/** Several controllers at once (ct_gc_set_pads): the first gets the extras, and all go again with them. */
+void RememberAll(const void *owner, const ct_pad *pads, const int *kinds, size_t count);
 /** Its touches, and its motion where it has any; false without motion. */
 bool Extras(const void *owner, coplay::PadState &pad);
 /** The same into the console library's state (ctguest_console.cpp, with the console library only). */

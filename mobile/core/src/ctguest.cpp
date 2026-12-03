@@ -203,6 +203,9 @@ struct Own
 {
 	ct_pad pad{};
 	int kind = 0;
+	/** Several controllers (ct_gc_set_pads), the first as `pad`; empty with one. */
+	std::vector<ct_pad> pads;
+	std::vector<int> kinds;
 	Touches touches;
 	Motion motion;
 };
@@ -219,6 +222,22 @@ void Remember(const void *owner, const ct_pad &pad, int kind)
 	o.pad = pad;
 	if(kind >= 0)
 		o.kind = kind;
+	o.pads.clear();
+	o.kinds.clear();
+}
+
+void RememberAll(const void *owner, const ct_pad *pads, const int *kinds, size_t count)
+{
+	if(!pads || !count)
+		return;
+	std::lock_guard<std::mutex> lock(own_mutex);
+	Own &o = own[owner];
+	o.pad = pads[0];
+	o.kind = kinds ? kinds[0] : CT_CONTROLLER_XBOX;
+	o.pads.assign(pads, pads + count);
+	o.kinds.clear();
+	for(size_t i = 0; i < count; i++)
+		o.kinds.push_back(kinds ? kinds[i] : CT_CONTROLLER_XBOX);
 }
 
 bool Extras(const void *owner, PadState &pad)
@@ -238,8 +257,9 @@ void Forget(const void *owner)
 	own.erase(owner);
 }
 
-/** The pad last set, after its touches or motion changed: it goes again with them. */
-static int LastPad(const void *owner, const ct_touch *touches, bool set_touches, const ct_motion *motion, bool set_motion, ct_pad &out)
+/** The pad last set, after its touches or motion changed: it goes again with them (`all`: the controllers of ct_gc_set_pads). */
+static int LastPad(const void *owner, const ct_touch *touches, bool set_touches, const ct_motion *motion, bool set_motion, ct_pad &out,
+	std::vector<ct_pad> *all = nullptr, std::vector<int> *all_kinds = nullptr)
 {
 	std::lock_guard<std::mutex> lock(own_mutex);
 	Own &o = own[owner];
@@ -248,6 +268,11 @@ static int LastPad(const void *owner, const ct_touch *touches, bool set_touches,
 	if(set_motion)
 		o.motion.Set(motion);
 	out = o.pad;
+	if(all && all_kinds)
+	{
+		*all = o.pads;
+		*all_kinds = o.kinds;
+	}
 	return o.kind;
 }
 
@@ -401,13 +426,24 @@ void ct_console_set_motion(ct_console *c, const ct_motion *motion)
 	ct_console_set_pad(c, &p);
 }
 
+/** The game computer's controllers again, after the first's touches or motion changed: one, or all of ct_gc_set_pads(). */
+static void GcAgain(ct_gc *gc, const ct_pad &p, int kind, const std::vector<ct_pad> &all, const std::vector<int> &kinds)
+{
+	if(all.size() > 1)
+		ct_gc_set_pads(gc, all.data(), kinds.data(), all.size());
+	else
+		ct_gc_set_pad(gc, &p, kind);
+}
+
 void ct_gc_set_touches(ct_gc *gc, const ct_touch touches[2])
 {
 	if(!gc)
 		return;
 	ct_pad p{};
-	const int kind = ctguest::LastPad(gc, touches, true, nullptr, false, p);
-	ct_gc_set_pad(gc, &p, kind);
+	std::vector<ct_pad> all;
+	std::vector<int> kinds;
+	const int kind = ctguest::LastPad(gc, touches, true, nullptr, false, p, &all, &kinds);
+	GcAgain(gc, p, kind, all, kinds);
 }
 
 void ct_gc_set_motion(ct_gc *gc, const ct_motion *motion)
@@ -415,8 +451,10 @@ void ct_gc_set_motion(ct_gc *gc, const ct_motion *motion)
 	if(!gc)
 		return;
 	ct_pad p{};
-	const int kind = ctguest::LastPad(gc, nullptr, false, motion, true, p);
-	ct_gc_set_pad(gc, &p, kind);
+	std::vector<ct_pad> all;
+	std::vector<int> kinds;
+	const int kind = ctguest::LastPad(gc, nullptr, false, motion, true, p, &all, &kinds);
+	GcAgain(gc, p, kind, all, kinds);
 }
 
 // ------------------------------------------------------------------ the controller's extras

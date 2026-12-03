@@ -297,6 +297,8 @@ interface HostListener {
     /** A friend the host lets touch this device points at the picture (0..65535), buttons held, the wheel; gone: let go. */
     fun onPointer(slot: Int, buttons: Int, x: Int, y: Int, wheel: Int, gone: Boolean)
     fun httpPost(url: String, body: String, timeoutMs: Int): ByteArray?
+    /** The chat's read marks, reactions and deleted messages (JSON, as a guest's onMarks). */
+    fun onMarks(json: ByteArray) {}
     /** Somebody knocks, a friend asks to wake the console, the last one out put it to rest (JSON with "event"). */
     fun onEvent(json: ByteArray)
 }

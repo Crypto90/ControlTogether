@@ -91,9 +91,10 @@ class ConsoleStore(context: Context) {
 /** A game computer this app is paired with: what ct_gc_pair gave, kept. */
 data class MyGameComputer(val id: String, val address: String, val name: String, val kind: String, val pairing: String)
 
-/** A game computer the network shows (ct_gc_find). */
+/** A game computer the network shows (ct_gc_find): with what wakes it (comma-separated), whether it updates itself, its version. */
 data class FoundGameComputer(val id: String, val address: String, val name: String, val kind: String, val system: String,
-    val game: String, val busy: Boolean, val openApp: Boolean)
+    val game: String, val busy: Boolean, val openApp: Boolean, val wake: String = "", val updates: Boolean = false, val version: String = "",
+    val busyWith: String = "")
 
 /** Paired game computers and this app's id with them, kept. */
 class GameComputerStore(context: Context) {
@@ -138,8 +139,10 @@ class GameComputerFinder(private val address: String = "") {
                 if (a != null) {
                     val map = (0 until a.length()).map { a.getJSONObject(it) }.filter { !it.optBoolean("openApp") }.associate {
                         val addr = it.optString("address").let { h -> if (it.optInt("port") != 9413) "$h:${it.optInt("port")}" else h }
+                        val wake = it.optJSONArray("wake")?.let { w -> (0 until w.length()).joinToString(",") { i -> w.optString(i) } }.orEmpty()
                         it.optString("id") to FoundGameComputer(it.optString("id"), addr, it.optString("name"), it.optString("kind"),
-                            it.optString("system"), it.optString("game"), it.optBoolean("busy"), false)
+                            it.optString("system"), it.optString("game"), it.optBoolean("busy"), false, wake, it.optBoolean("updates"),
+                            it.optString("version"), it.optString("busyWith"))
                     }
                     _found.value = map
                 }
@@ -267,53 +270,95 @@ class ConsoleSession private constructor(
     private val cancel: (Long) -> Unit = {},
     /** One's own console away from home, through PSN (PsnAway). */
     val away: Boolean = false,
+    /** After it is made, before it starts: its quality, waking it first, what a game computer shares (OwnNative). */
+    private val prepare: (Long) -> Unit = {},
+    /** Its microphone (the console's, or a game computer's "ControlTogether microphone") on from the start. */
+    private val micAtStart: Boolean = false,
+    /** The console's login PIN, entered for it when it asks (Your consoles › PIN); "" none. */
+    private val savedPin: String = "",
+    /** "Warn about weak Wi-Fi": from this share of lost packets on (per cent). */
+    private val weakAt: Int = 3,
 ) : SessionListener {
     companion object {
-        fun console(c: MyConsole, height: Int, fps: Int, onRumble: (Int, Int) -> Unit, onEffect: (JSONObject) -> Unit = {}) =
-            ConsoleSession(
+        /** At home, as Settings says (Stream quality, Weak connection, the microphone, its login PIN); `wake` Wake up & play: it rests, woken first. */
+        fun console(c: MyConsole, own: OwnSettings, wake: Boolean, onRumble: (Int, Int) -> Unit, onEffect: (JSONObject) -> Unit = {}): ConsoleSession {
+            val q = own.quality(c.ps5, home = true)
+            val loss = own.lossReported
+            val fresh = own.freshPicture
+            return ConsoleSession(
                 c.name.ifBlank { if (c.ps5) "PS5" else "PS4" }, if (c.ps5) "PS5" else "PS4", true,
-                create = { l, e ->
-                    // H.265 where the console has it (a PS5): the same picture in less data; HDR where this screen shows it
-                    Native.consoleCreate(c.host, c.ps5, c.registration, height, fps, Hdr.consoleCodec(c.ps5), l, e)
-                },
-                start = { h -> if (Native.consoleStart(h)) null else "The session could not start." },
+                create = { l, e -> Native.consoleCreate(c.host, c.ps5, c.registration, q.height, q.fps, q.codec, l, e) },
+                start = { h -> Native.consoleConnect(h) },
                 toSleep = { h -> Native.consoleSleep(h) },
                 onRumble = onRumble, onEffect = onEffect,
+                cancel = { h -> Native.consoleCancel(h) },
+                prepare = { h ->
+                    OwnNative.consoleBitrate(h, q.kbps)
+                    OwnNative.consoleLink(h, loss, fresh)
+                    if (wake) OwnNative.consoleWakeFirst(h)
+                },
+                micAtStart = own.micAtStart, savedPin = own.consolePin(c.id.ifEmpty { c.host }), weakAt = own.wifiWarn,
             )
+        }
 
         /**
          * One's own console away from home, through PSN (PsnAway): `duid` the PS5's on PSN ("" the
-         * account's main PS4), `token` a fresh access token (blocking, or why not as its message).
+         * account's main PS4), `token` a fresh access token (blocking, or why not as its message); the
+         * quality for away.
          */
-        fun away(c: MyConsole, duid: String, accountId: String, token: () -> String, height: Int, fps: Int,
-            onRumble: (Int, Int) -> Unit, onEffect: (JSONObject) -> Unit = {}) =
-            ConsoleSession(
+        fun away(c: MyConsole, duid: String, accountId: String, token: () -> String, own: OwnSettings,
+            onRumble: (Int, Int) -> Unit, onEffect: (JSONObject) -> Unit = {}): ConsoleSession {
+            val q = own.quality(c.ps5, home = false)
+            val loss = own.lossReported
+            val fresh = own.freshPicture
+            return ConsoleSession(
                 c.name.ifBlank { if (c.ps5) "PS5" else "PS4" }, if (c.ps5) "PS5" else "PS4", true,
                 create = { l, e ->
                     val t = runCatching(token)
                     if (t.isFailure) {
                         e[0] = t.exceptionOrNull()?.message ?: "PSN could not be reached."
                         0L
-                    } else Native.consolePsnCreate(t.getOrThrow(), accountId, duid, c.ps5, height, fps, if (c.ps5) 1 else 0, l, e)
+                    } else Native.consolePsnCreate(t.getOrThrow(), accountId, duid, c.ps5, q.height, q.fps, q.codec, l, e)
                 },
                 start = { h -> Native.consoleConnect(h) },
                 toSleep = { h -> Native.consoleSleep(h) },
                 onRumble = onRumble, onEffect = onEffect,
                 cancel = { h -> Native.consoleCancel(h) },
                 away = true,
+                prepare = { h ->
+                    OwnNative.consoleBitrate(h, q.kbps)
+                    OwnNative.consoleLink(h, loss, fresh)
+                },
+                micAtStart = own.micAtStart, savedPin = own.consolePin(c.id.ifEmpty { c.host }), weakAt = own.wifiWarn,
             )
+        }
 
-        fun gameComputer(g: MyGameComputer, appId: String, appName: String, height: Int, fps: Int,
+        /**
+         * One's own game computer, as Settings › Stream quality › Game computers says, sharing what was
+         * chosen for it, woken first where it sleeps (`wake`: its adapters), with `players` controllers.
+         */
+        fun gameComputer(g: MyGameComputer, appId: String, appName: String, own: OwnSettings, wake: String, players: Int,
             onRumble: (Int, Int) -> Unit, onEffect: (JSONObject) -> Unit = {}) =
             ConsoleSession(
                 g.name.ifBlank { "Game computer" }, "Game computer", false,
-                create = { l, e -> Native.gcCreate(g.address, appId, appName, g.pairing, height, fps, l, e) },
+                create = { l, e -> Native.gcCreate(g.address, appId, appName, g.pairing, own.gcHeight, own.gcFps, l, e) },
                 start = { h -> Native.gcConnect(h) },
                 toSleep = { h -> Native.gcPower(h, 1) },
                 onRumble = onRumble, onEffect = onEffect,
                 cancel = { h -> Native.gcCancel(h) },
+                prepare = { h ->
+                    val codecs = own.gcCodecs()
+                    OwnNative.gcQuality(h, own.gcBitrate, codecs, own.gcHdrAsked(codecs), own.gcMatchScreen)
+                    OwnNative.gcTarget(h, own.gcTarget(g.id).toByteArray(Charsets.UTF_8))
+                    if (wake.isNotEmpty()) OwnNative.gcWake(h, wake)
+                    OwnNative.gcPlayers(h, players.coerceIn(1, 4))
+                },
+                micAtStart = own.micAtStart, weakAt = own.wifiWarn,
             )
     }
+
+    /** A game computer (else a PS5 or PS4). */
+    val computer: Boolean get() = label == "Game computer"
 
     sealed class State {
         data object Connecting : State()
@@ -329,6 +374,39 @@ class ConsoleSession private constructor(
     /** Away from home, the step on the way as the desktop's PSN view tells it: "psn", "console", "connecting". */
     private val _step = MutableStateFlow("psn")
     val step: StateFlow<String> = _step
+    /** Wake up & play: it is woken now, played once it is up (a console resting, a game computer asleep). */
+    private val _waking = MutableStateFlow(false)
+    val waking: StateFlow<Boolean> = _waking
+    /** It was woken for this session (the words when it does not come). */
+    @Volatile var woken = false
+        private set
+    /** A game computer's mode (1 Game Mode, 2 Desktop Mode, 0 none), a switch under way (a GcSwitching), what it can do (OwnNative.GC_*). */
+    private val _gcMode = MutableStateFlow(0)
+    val gcMode: StateFlow<Int> = _gcMode
+    private val _gcSwitching = MutableStateFlow(0)
+    val gcSwitching: StateFlow<Int> = _gcSwitching
+    private val _gcFeatures = MutableStateFlow(0)
+    val gcFeatures: StateFlow<Int> = _gcFeatures
+    /** The microphone the console or game computer hears is open and on (not muted). */
+    private val _mic = MutableStateFlow(false)
+    val mic: StateFlow<Boolean> = _mic
+    /** A game computer takes this device's microphone (both said so). */
+    private val _takesMic = MutableStateFlow(false)
+    val takesMic: StateFlow<Boolean> = _takesMic
+    /** Steam's games there (Start a game…): null while asked, with why there are none. */
+    private val _games = MutableStateFlow<List<Pair<Int, String>>?>(emptyList())
+    val games: StateFlow<List<Pair<Int, String>>?> = _games
+    private val _gamesProblem = MutableStateFlow("")
+    val gamesProblem: StateFlow<String> = _gamesProblem
+    /** A short notice from it (it cannot restart now, a game did not start), shown for a moment. */
+    private val _notice = MutableStateFlow("")
+    val notice: StateFlow<String> = _notice
+    /** The connection loses more than Settings' share now: the desktop's "Weak connection" note. */
+    private val _weak = MutableStateFlow(false)
+    val weak: StateFlow<Boolean> = _weak
+    private val micIn = MicIn { pcm, n, rate -> micSamples(pcm, n, rate) }
+    /** The microphone's permission, asked by the activity: null when it is there. */
+    var askMic: (() -> Unit)? = null
     /** It played (the picture came) at least once. */
     @Volatile var played = false
         private set
@@ -357,6 +435,7 @@ class ConsoleSession private constructor(
                 handle = h
                 starting = true
                 Native.setSurface(h, surface)
+                prepare(h)
             }
             // A game computer's start waits for its picture, one through PSN for the way: not under the lock
             val why = start(h)
@@ -374,6 +453,7 @@ class ConsoleSession private constructor(
                 }
             }
             var shownBefore = -1L
+            val losses = ArrayDeque<Double>()
             while (true) {
                 Thread.sleep(1000)
                 synchronized(lock) {
@@ -384,8 +464,15 @@ class ConsoleSession private constructor(
                     val v = RoomNative.videoNumbers(handle)
                     val shown = if (shownBefore >= 0) (v[0] - shownBefore).toDouble() else -1.0
                     shownBefore = v[0]
+                    val loss = o.optDouble("loss", -1.0)
                     _stats.value = Stats(o.optInt("rtt"), o.optDouble("fps"), o.optDouble("kbps"), o.optLong("lost"), o.optLong("recovered"),
-                        shownFps = shown, decodeMs = if (v[2] >= 0) v[2] / 1000.0 else -1.0)
+                        loss = loss, shownFps = shown, decodeMs = if (v[2] >= 0) v[2] / 1000.0 else -1.0)
+                    // "Weak connection", as the desktop's: the loss of the last ten seconds over Settings' share
+                    if (loss >= 0) {
+                        losses.addLast(loss)
+                        if (losses.size > 10) losses.removeFirst()
+                        _weak.value = losses.average() > weakAt
+                    }
                 }
             }
         }
@@ -426,13 +513,23 @@ class ConsoleSession private constructor(
         }
     }
 
-    fun setPad(p: PadState) = synchronized(lock) {
+    fun setPad(state: PadState) = synchronized(lock) {
+        // "Disconnect controller": the game gets nothing from it until it is connected again
+        val p = if (_controllerOff.value) PadState() else state
         if (handle != 0L && !closed) Native.setPad(handle, p.buttons, p.l2, p.r2, p.lx, p.ly, p.rx, p.ry)
     }
 
     /** The touchpad's fingers and the motion of the controller in hand (GuestNative's form). */
     fun setTouches(t: IntArray) = synchronized(lock) { if (handle != 0L && !closed) GuestNative.ownTouches(handle, t) }
     fun setMotion(m: FloatArray?, timeUs: Long) = synchronized(lock) { if (handle != 0L && !closed) GuestNative.ownMotion(handle, m, timeUs) }
+    /** The desktop's "Disconnect controller": your controllers stop playing until you connect them again. */
+    private val _controllerOff = MutableStateFlow(false)
+    val controllerOff: StateFlow<Boolean> = _controllerOff
+
+    fun setControllerOff(off: Boolean) {
+        _controllerOff.value = off
+        if (off) setPad(PadState())
+    }
 
     fun loginPin(pin: String) = synchronized(lock) {
         if (handle != 0L && !closed) {
@@ -444,9 +541,91 @@ class ConsoleSession private constructor(
     /** Puts it to rest (a console) or to sleep (a game computer); the session ends with it. */
     fun sleep() = synchronized(lock) { if (handle != 0L && !closed) toSleep(handle) }
 
+    // ---- the rest of what the desktop's stream menu does with it
+
+    /**
+     * The microphone the console hears (or a game computer's "ControlTogether microphone"), on or off:
+     * the desktop's microphone button. The activity asks for the permission first (askMic).
+     */
+    fun setMic(on: Boolean) {
+        synchronized(lock) {
+            if (handle == 0L || closed) return
+            if (computer) OwnNative.gcSetMic(handle, on, false) else OwnNative.consoleSetMic(handle, on, !on)
+        }
+        _mic.value = on
+        if (on) micIn.start() else micIn.stop()
+    }
+
+    private fun micSamples(pcm: ShortArray, n: Int, rate: Int) = synchronized(lock) {
+        if (handle == 0L || closed) return@synchronized
+        if (computer) OwnNative.gcMic(handle, pcm, n, rate) else OwnNative.consoleMic(handle, pcm, n, rate)
+    }
+
+    /** A game computer: sleep (1), restart (2) or shut down (3); it answers with a "power" event, or the desktop's notice after 10 s. */
+    fun power(action: Int) {
+        val asked = synchronized(lock) { handle != 0L && !closed && computer && Native.gcPower(handle, action) }
+        if (!asked) return
+        powerAsked = action
+        // No answer at all: it never heard (the session goes on)
+        main.postDelayed({
+            if (powerAsked == action && !closed) {
+                powerAsked = 0
+                _notice.value = "$name did not answer. Its log there says why (journalctl --user -u psrpt-host)."
+            }
+        }, 10000)
+    }
+
+    /** A SteamOS game computer: to Game Mode (1) or Desktop Mode (2); the desktop's notice when it does not start switching. */
+    fun switchMode(mode: Int) {
+        synchronized(lock) { if (handle != 0L && !closed && computer) Native.gcSwitchMode(handle, mode) else return }
+        switchAsked = true
+        switchSeen = false
+        main.postDelayed({
+            if (!switchAsked) return@postDelayed
+            switchAsked = false
+            if (!switchSeen && !closed) _notice.value = "$name did not switch modes. Its log there says why (journalctl --user -u psrpt-host)."
+        }, 8000)
+    }
+
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    @Volatile private var powerAsked = 0
+    @Volatile private var switchAsked = false
+    @Volatile private var switchSeen = false
+    /** What the controllers' notices said last (the desktop's: told once, and when it changes). */
+    private var padsNote = ""
+    private var kindsSaid = false
+
+    /** Steam's games there, for Start a game… (the answer: games). */
+    fun listGames() {
+        val asked = synchronized(lock) { handle != 0L && !closed && computer && OwnNative.gcListGames(handle) }
+        if (asked) {
+            _games.value = null
+            _gamesProblem.value = ""
+        }
+    }
+
+    /** Big Picture (0) or a Steam game there. */
+    fun launch(appid: Int) = synchronized(lock) { if (handle != 0L && !closed && computer) OwnNative.gcLaunch(handle, appid) }
+
+    /** Several controllers in hand, each its own player on a game computer (player 1 first). */
+    fun setPads(players: List<Pair<PadState, Int>>) = synchronized(lock) {
+        if (handle == 0L || closed || !computer || players.isEmpty()) return@synchronized
+        val states = IntArray(players.size * 7)
+        players.forEachIndexed { i, (state, _) ->
+            val p = if (_controllerOff.value) PadState() else state
+            intArrayOf(p.buttons, p.l2, p.r2, p.lx, p.ly, p.rx, p.ry).copyInto(states, i * 7)
+        }
+        OwnNative.gcPads(handle, states, IntArray(players.size) { players[it].second })
+    }
+
+    fun clearNotice() {
+        _notice.value = ""
+    }
+
     fun close() {
         val h: Long
         val waiting: Boolean
+        micIn.stop()
         synchronized(lock) {
             if (closed) return
             closed = true
@@ -469,14 +648,72 @@ class ConsoleSession private constructor(
         when (o.optString("event")) {
             "connected" -> {
                 played = true
+                _waking.value = false
                 _state.value = State.Playing
+                // "Console microphone on at the start", where the permission is there (else the activity asks)
+                if (micAtStart && (!computer || _takesMic.value)) startMic()
             }
             "psn" -> _step.value = o.optString("step")
-            "pin" -> _state.value = State.Pin(o.optBoolean("incorrect"))
+            // Its login PIN saved (Your consoles › PIN): entered for it, unless it was wrong (as the desktop's)
+            "pin" -> if (savedPin.length == 4 && !o.optBoolean("incorrect")) loginPin(savedPin) else _state.value = State.Pin(o.optBoolean("incorrect"))
             "quit" -> _state.value = State.Ended(o.optString("reason"), o.optBoolean("error"))
-            "waiting", "status", "reconnecting", "power" -> {}
+            "waking" -> {
+                woken = true
+                _waking.value = true
+            }
+            "awake" -> _waking.value = false
+            "modes" -> {
+                _gcMode.value = o.optInt("mode")
+                val switching = o.optInt("switching")
+                if (switching != 0) switchSeen = true
+                _gcSwitching.value = switching
+                _gcFeatures.value = o.optInt("features")
+                val takes = o.optBoolean("takesMic")
+                if (takes && !_takesMic.value && micAtStart && played && !_mic.value) startMic()
+                _takesMic.value = takes
+                // The controllers there, in the desktop's notices: a PlayStation controller plugged in as an Xbox one
+                // (once), or none for the players (when it changes)
+                val pads = o.optInt("pads")
+                val problem = o.optString("padsProblem")
+                if (pads > 0 && problem.isNotEmpty() && !kindsSaid) {
+                    kindsSaid = true
+                    _notice.value = "$name plays your PlayStation controller as an Xbox controller. \"Set up controllers\" there once changes that."
+                }
+                val none = if (pads == 0) problem else ""
+                if (none != padsNote) {
+                    padsNote = none
+                    if (none.isNotEmpty()) _notice.value = "$name has no controllers for the players: you and your friends watch there. $none"
+                }
+            }
+            "games" -> {
+                val a = o.optJSONArray("games")
+                _games.value = if (a == null) emptyList() else (0 until a.length()).map { a.getJSONObject(it) }.map { it.optInt("appid") to it.optString("name") }
+                _gamesProblem.value = o.optString("problem")
+            }
+            "launch" -> _notice.value = when {
+                !o.optBoolean("ok") -> "Steam did not start it on $name: ${o.optString("text")}"
+                o.optInt("op") == 2 -> "Big Picture opens on $name."
+                else -> "Steam starts the game on $name."
+            }
+            // Sleep, restart or shut down: done, the session ends with it; or why not, in the desktop's words
+            "power" -> if (o.optBoolean("doing")) powerAsked = 0 else {
+                powerAsked = 0
+                val why = o.optString("text")
+                _notice.value = when (o.optInt("action")) {
+                    1 -> "$name cannot go to sleep from here: $why"
+                    2 -> "$name cannot restart from here: $why"
+                    else -> "$name cannot shut down from here: $why"
+                }
+            }
+            "waiting", "status", "reconnecting" -> {}
             else -> onEffect(o)
         }
+    }
+
+    /** The microphone on, once the session is up: with the permission, else the activity asks first. */
+    private fun startMic() {
+        val ask = askMic
+        if (ask != null) ask() else setMic(true)
     }
 
     override fun onAudio(stream: Int, pcm: ShortArray, count: Int, channels: Int, rate: Int) {

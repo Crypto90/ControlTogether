@@ -204,6 +204,115 @@ size_t ct_stats_line(const ct_stats_values *values, uint32_t items, char *out, s
  */
 size_t ct_stats_items(uint32_t skip, char *out, size_t size);
 
+/* ------------------------------------------------------------------ hosting: turns, each their own, chat */
+
+/*
+ * One at a time (ct_host_set_mode 1), as the desktop's Who plays. The host's state then has
+ * "control": {"policy" ("pickup" Whoever picks up, "host" You decide, "turns" Taking turns),
+ * "holder" (who plays, 0 the host, -1 none),"next" (-1 nobody else can),"turnMs" (0 no clock),
+ * "leftMs" (of the turn, as the state was made),"paused","mayPass","skipAbsent","hostTakesTurns",
+ * "noSystemButtons","order":[slots]}, and "playable":[slots] (who may get control).
+ * policy: 0 Whoever picks up, 1 You decide, 2 Taking turns.
+ */
+void ct_host_set_turn_policy(ct_host *host, int policy);
+/* You decide: this player plays now (0: the host). Taking turns: it is their turn now. */
+void ct_host_give_control(ct_host *host, int slot);
+/* You decide: the player in control may hand it to somebody else, or back to the host. */
+void ct_host_set_may_pass(ct_host *host, int allowed);
+/* Taking turns: a turn's length in minutes (0: no clock, until it is passed on); the turn starts over. */
+void ct_host_set_turn_minutes(ct_host *host, int minutes);
+/* Taking turns: whether the host takes turns too, or only the friends. */
+void ct_host_set_host_takes_turns(ct_host *host, int takes);
+/* Taking turns: a turn passes on if its player presses nothing for a minute. */
+void ct_host_set_skip_absent(ct_host *host, int skip);
+/* Taking turns: the clock stands still, or goes on. */
+void ct_host_pause_turns(ct_host *host, int paused);
+/* Taking turns: the next player's turn begins now ("Next player"). */
+void ct_host_next_turn(ct_host *host);
+/* Taking turns: more time for this turn ("5 minutes"). */
+void ct_host_extend_turn(ct_host *host, int minutes);
+/* Taking turns: a player one place earlier (delta -1) or later (1) in the order. */
+void ct_host_move_in_turns(ct_host *host, int slot, int delta);
+
+/*
+ * Each their own controller (ct_host_set_mode 3): only where the source takes several controllers,
+ * a game computer (the state's "eachOwn" says whether it is offered); a PS5 or PS4 takes one. The
+ * host is player 1; friends get players 2 to 4 as they come, the state's "playerNumbers":
+ * {"<slot>":number} (a friend not in it watches). This gives a friend another player's number (the
+ * two swap); 2 to 4.
+ */
+void ct_host_set_player_number(ct_host *host, int slot, int number);
+
+/*
+ * A game computer with SteamOS: friends switch it between Game Mode and Desktop Mode too, and use
+ * Steam's own menus there ("Mode switch for guests"); off, only the host does, and while Steam's
+ * menus have the input, only the host's controller reaches it. The state's "gc": {"mode" (0 none,
+ * 1 Game Mode, 2 Desktop Mode),"switching","steamMenu","guestsSwitchModes"}. What friends do with it
+ * comes as the state's "notice" (with "noticeSeq", which counts up with each).
+ */
+void ct_host_set_guests_switch_modes(ct_host *host, int on);
+
+/*
+ * The host's chat as the guests have it: answers (ct_host_chat_embed's reply_seq), reactions, read
+ * marks and deleting one's own message for everybody. ct_callbacks marks then gets what changes,
+ * in the form a guest's does.
+ */
+void ct_host_react(ct_host *host, uint32_t seq, const char *emoji, int on);
+void ct_host_chat_delete(ct_host *host, uint32_t seq);
+void ct_host_chat_read(ct_host *host, uint32_t seq);
+
+/* What each guest's line shows (the desktop's Settings › Stream statistics, "Each guest's line"). */
+enum
+{
+	CT_GUEST_ROUTE = 1u << 0,
+	CT_GUEST_ROUND_TRIP = 1u << 1,
+	CT_GUEST_JITTER = 1u << 2,
+	CT_GUEST_ARRIVING_FPS = 1u << 3,
+	CT_GUEST_SHOWN_FPS = 1u << 4,
+	CT_GUEST_FRAME_TIME = 1u << 5,
+	CT_GUEST_BITRATE = 1u << 6,
+	CT_GUEST_LOSS = 1u << 7,
+	CT_GUEST_FRAMES = 1u << 8,
+	CT_GUEST_DECODE = 1u << 9,
+	/* Until the host chooses: route, round trip, arriving frame rate, loss. */
+	CT_GUEST_DEFAULT = (1u << 0) | (1u << 1) | (1u << 3) | (1u << 7)
+};
+
+/*
+ * Each guest's connection, as the desktop's statistics of its guests (cheap to ask every second):
+ * JSON [{"slot","name","route" (0 direct, 1 relay, 2 browser, 3 browser via relay),"routeWord",
+ * "video" (gets the picture),"reports" (its app says how the picture arrives),"rtt","jitter","fps"
+ * (arriving),"shown","frameMs","worstMs","mbps","loss" (%),"lost","dropped","decode","fellBehind",
+ * "health" (0 unknown, 1 good, 2 so-so, 3 bad: the dot by its name),"line" (the chosen `items`
+ * after its name, as the desktop's line),"note" (what is missing and why, or ""),
+ * "frameTimes":[ms]}]; -1 for a number not known. The length it needs.
+ */
+size_t ct_host_guest_stats_json(ct_host *host, uint32_t items, char *out, size_t size);
+/* The items of a guest's line to choose from, with the desktop's words: [{"bit","title","text"}]. */
+size_t ct_guest_stats_items(char *out, size_t size);
+
+/* ------------------------------------------------------------------ the supporter's room link */
+
+/*
+ * A supporter's room link (docs/supporters.md): https://play.controltogether.com/r/<name>, one
+ * address that always leads to the session its owner hosts. While hosting with a supporter key
+ * (ct_host_set_supporter), this keeps the name pointing at this session (claiming it the first
+ * time) and frees it at the end; `spelling` is the name with capitals as its owner likes them in
+ * previews ("" for none). The state's "roomLink" is the link while it leads here, "roomLinkProblem"
+ * why it does not. "" for no room link.
+ */
+void ct_host_set_room_link(ct_host *host, const char *name, const char *spelling);
+/*
+ * The room link's name in a text, as the desktop and the page read one ("…/r/name", "r/name",
+ * "…#r=name"; any case), into `out` in small letters; "" when it is none. The length it needs.
+ */
+size_t ct_room_link_name(const char *text, char *out, size_t size);
+/* Whether `name` is one a room link can have (3 to 24 of a-z, 0-9 and -). */
+int ct_room_link_valid(const char *name);
+/* The room link for a name ("https://play.controltogether.com/r/name"). The length it needs. */
+size_t ct_room_link_url(const char *name, char *out, size_t size);
+/* Where the room links are asked ("https://gamernova.net/api/psrpt_links.php"). The length it needs. */
+size_t ct_room_links_server(char *out, size_t size);
 /* ------------------------------------------------------------------ the settings' servers, recent sessions, the TV, the Jam */
 
 /* The servers the settings name, as the desktop's Network & invites › Servers. */

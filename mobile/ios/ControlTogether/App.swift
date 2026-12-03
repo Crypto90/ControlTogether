@@ -398,13 +398,25 @@ final class AppModel: ObservableObject {
     lazy var deviceShare: DeviceShare = {
         let d = DeviceShare()
         d.voiceVolume = { [weak self] in Float(self?.settings.voiceVolume ?? 100) / 100 }
+        d.onNotice = { [weak self] line in self?.hostNotice(line) }
+        d.onCard = { [weak self] card in self?.friends.setHosting(card) }
         return d
     }()
+
+    /// What the host is told while sharing (a friend switching its game computer's modes, its own turn).
+    func hostNotice(_ line: String) {
+        notice = line
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in if self?.notice == line { self?.notice = nil } }
+    }
 
     func startSharing(_ choice: ShareChoice) {
         guard let s = consoleSession, hostShare == nil else { return }
         let h = HostShare(name: name.isEmpty ? "Player" : name, avatar: avatar, choice: choice, settings: settings, audio: s.audio)
         hostShare = h
+        h.sourceName = s.name
+        h.onNotice = { [weak self] line in self?.hostNotice(line) }
+        // Friends see the session in our status and join from there, as from the desktop app
+        h.onCard = { [weak self] card in self?.friends.setHosting(card) }
         // The music: one's own and a friend's played to the room (OwnMusic), at the Music volume
         s.audio.setVolumes(game: Float(settings.gameVolume) / 100, voices: Float(settings.voiceVolume) / 100,
                            music: Float(settings.musicVolume) / 100)
@@ -498,7 +510,11 @@ final class AppModel: ObservableObject {
         stopWakeWatch()
         guard roomAsleep, hostShare != nil else { return }
         let old = consoleSession
-        let s = ConsoleSession(target: .console(c), height: consoleStore.height, fps: consoleStore.fps, audio: old?.audio)
+        // Already awake: its quality, microphone and link as one's own console's (Own.swift), no second wake
+        let q = own.quality(ps5: c.ps5, home: true)
+        let s = ConsoleSession(target: .console(c), height: q.height, fps: q.fps, audio: old?.audio, quality: q,
+                               micAtStart: own.micAtStart, savedPin: own.consolePin(c), weakAt: own.wifiWarn,
+                               lossReported: own.lossReported, freshPicture: own.freshPicture)
         s.volume = Float(settings.gameVolume) / 100
         s.audio.setVolumes(game: Float(settings.gameVolume) / 100, voices: Float(settings.voiceVolume) / 100,
                            music: Float(settings.musicVolume) / 100)
@@ -524,6 +540,9 @@ final class AppModel: ObservableObject {
             "supporter": settings.validSupporterKey,
             "meet": settings.meet,
             "stun": settings.stun,
+            "roomLink": settings.roomLinkName,
+            "roomLinkSpelling": settings.roomLinkSpelling,
+            "guestItems": settings.guestItems,
             // The room controls' and the Network page's (HostShare.roomSetup, in the extension)
             "preview": choice.preview,
             "port": settings.hostPort,
@@ -543,8 +562,11 @@ final class AppModel: ObservableObject {
     }
 
     func stopSharing() {
+        let was = hostShare != nil
+        if was { friends.setHosting(nil) }
         hostShare?.close()
         hostShare = nil
+        if was { ownActivityToFriends() }
     }
 
     // Your game computer
@@ -556,17 +578,91 @@ final class AppModel: ObservableObject {
     var appName: String { "ControlTogether on \(UIDevice.current.name)" }
 
     func playComputer(_ g: MyGameComputer) {
+        // Not found, and it said which adapters wake it: asleep, woken first (Wake up & play)
+        let wake = gcFinder?.found[g.id] == nil ? own.gcWake(g.id) : ""
         stopFinder()
         touch = PadState()
         sentKind = -1
-        let s = ConsoleSession(target: .gameComputer(g, appId: gcStore.appId, appName: appName), height: consoleStore.height, fps: consoleStore.fps)
+        padPlayers.reset()
+        let s = ConsoleSession(target: .gameComputer(g, appId: gcStore.appId, appName: appName), height: own.gcHeight, fps: own.gcFps,
+                               own: own, gcWake: wake, players: max(1, PadPlayers.connected), micAtStart: own.micAtStart, weakAt: own.wifiWarn)
         s.volume = Float(settings.gameVolume) / 100
         s.onEffect = { [weak self] o in self?.pads.effect(o) }
         s.onRumble = { [weak self] l, r in self?.rumble(l, r) }
+        playingComputer = g
         consoleSession = s
         extrasFor(playing: true)
         s.begin()
         UIApplication.shared.isIdleTimerDisabled = true
+        ownActivityToFriends()
+    }
+
+    // One's own console and game computer: their settings (Own.swift), the controllers in hand each their own player there
+    let own = OwnSettings()
+    let padPlayers = PadPlayers()
+    /// Consoles hidden from the start page (Settings › Your consoles).
+    @Published var hidden: [OwnSettings.Hidden] = []
+    /// What a game computer shares, being chosen (its card's What it shares…).
+    @Published var sharesFor: MyGameComputer?
+    /// The game computer that plays now.
+    private(set) var playingComputer: MyGameComputer?
+
+    func hideConsole(_ c: FoundConsole) { hidden = own.hide(c) }
+    func showConsole(_ id: String) { hidden = own.unhide(id) }
+
+    /// A notice that stays until OK, as the desktop's info box (a game computer's answer to Update): kicker, title, text.
+    @Published var ownInfo: (kicker: String, title: String, text: String)?
+
+    /// A paired game computer asked to update (its card's Update), and what it answered, in the desktop's words and box.
+    func updateComputer(_ g: MyGameComputer) {
+        let appId = gcStore.appId
+        let seen = gcFinder?.found[g.id]
+        DispatchQueue.global().async {
+            var text = [CChar](repeating: 0, count: 512)
+            let answer = ct_gc_update(g.address, appId, g.pairing, &text, text.count)
+            let words = String(cString: text)
+            let name = !g.name.isEmpty ? g.name : seen?.name ?? "The game computer"
+            let system = seen?.system ?? ""
+            let version = seen?.version ?? ""
+            let title: String
+            let line: String
+            switch answer {
+            case 1:
+                title = "Updating \(name)"
+                line = system == "linux" || system.isEmpty
+                    ? "\(name) looks for the newest version now and puts it in place once nobody plays on it. Then it starts anew, which takes a moment: its card shows the new version."
+                    : "\(name) looks for the newest version of the app now and puts it in place once nobody plays on it, as the app's own Update does there. Then it starts anew, which takes a moment: its card shows the new version."
+            case 2:
+                title = "Update \(name)"
+                line = "It has \(version.isEmpty ? "?" : version) · This app is \(String(cString: ct_version()))\n\n" + (system == "linux"
+                    ? "Its game computer came with the app there. Open ControlTogether on \(name) (on a Steam Deck or Steam Machine: in Desktop Mode) and update it under Settings › Updates & logs. From 0.9.8 on, Update here does that from afar."
+                    : "Its game computer came with the app there. Open ControlTogether on \(name) and update it under Settings › Updates & logs. From 0.9.8 on, Update here does that from afar.")
+            case -1:
+                title = "Update \(name)"
+                line = "\(name) does not know this app any more: pair again, then Update."
+            case 0:
+                title = "Update \(name)"
+                line = "\(name) does not answer. Is controltogether-host running there?"
+            default:
+                title = "Update \(name)"
+                line = words.isEmpty ? "\(name) cannot update itself right now." : words
+            }
+            DispatchQueue.main.async { self.ownInfo = ("Game computer", title, line) }
+        }
+    }
+
+    /// "Start right away" (Settings › Your consoles): tried once, while the app opens.
+    private var startedRightAway = false
+    private let openedAt = Date()
+
+    /// Plays the console chosen to start right away as soon as it shows up on the network, once after the app opened (as the desktop's).
+    private func startRightAway(_ map: [String: FoundConsole]) {
+        guard !startedRightAway, session == nil, consoleSession == nil, Date().timeIntervalSince(openedAt) < 60 else { return }
+        let key = own.startRightAway
+        guard !key.isEmpty, let c = myConsoles.first(where: { OwnSettings.consoleKey($0) == key }),
+              map.values.contains(where: { (!$0.consoleId.isEmpty && $0.consoleId == c.consoleId) || $0.host == c.host }) else { return }
+        startedRightAway = true
+        DispatchQueue.main.async { self.playConsole(c) }
     }
 
     func forgetComputer(_ g: MyGameComputer) { myComputers = gcStore.forget(g) }
@@ -582,7 +678,10 @@ final class AppModel: ObservableObject {
         let gf = GameComputerFinder(address: address)
         gcFinder = gf
         gcFinderWatch = gf.$found.sink { [weak self] map in
-            for g in map.values { self?.gcStore.moved(id: g.id, address: g.address) }
+            for g in map.values {
+                self?.gcStore.moved(id: g.id, address: g.address)
+                self?.own.setGcWake(g.id, g.wake) // kept: Wake up & play once it sleeps
+            }
         }
         let f = ConsoleFinder(address: address)
         guard f.works else { return }
@@ -592,6 +691,7 @@ final class AppModel: ObservableObject {
             for c in map.values where !c.consoleId.isEmpty { self.consoleStore.moved(id: c.consoleId, host: c.host) }
             let list = self.consoleStore.list
             if list != self.myConsoles { self.myConsoles = list }
+            self.startRightAway(map)
         }
     }
 
@@ -607,6 +707,26 @@ final class AppModel: ObservableObject {
     /// What one's own console said it plays when it was last seen on the network (for a shared room).
     var playingSeen: FoundConsole?
 
+    /**
+     * What friends see us do with our own console or game computer while not sharing it, in the
+     * desktop's words (updateFriendsActivity): "Playing Astro Bot on PS5", "Playing on Deck"; "" for nothing.
+     */
+    func ownActivity() -> String {
+        guard let s = consoleSession else { return "" }
+        let game = s.isComputer ? "" : (playingSeen?.running ?? "")
+        let console: String
+        switch s.target {
+        case .console(let c), .away(let c, _, _, _): console = c.ps5 ? "PS5" : "PS4"
+        case .gameComputer: console = s.name
+        }
+        return game.isEmpty ? "Playing on \(console)" : "Playing \(game) on \(console)"
+    }
+
+    /// The status while no friend's session or our own sharing says more.
+    func ownActivityToFriends() {
+        if session == nil && hostShare == nil && deviceShare.host == nil { friends.setActivity(ownActivity()) }
+    }
+
     /// Plays one's own console: on the network or at its address, or away from home through PSN (PsnAway).
     func playConsole(_ c: MyConsole, away: Bool = false) {
         guard let target = away ? PsnAway.shared.target(for: c) : ConsoleSession.Target.console(c) else { return }
@@ -614,7 +734,11 @@ final class AppModel: ObservableObject {
         stopFinder()
         touch = PadState()
         sentKind = -1
-        let s = ConsoleSession(target: target, height: consoleStore.height, fps: consoleStore.fps)
+        // Settings › Stream quality for at home or away; resting on this network: Wake up & play
+        let q = own.quality(ps5: c.ps5, home: !away)
+        let s = ConsoleSession(target: target, height: q.height, fps: q.fps, quality: q,
+                               wakeFirst: !away && playingSeen?.state == "standby", micAtStart: own.micAtStart,
+                               savedPin: own.consolePin(c), weakAt: own.wifiWarn, lossReported: own.lossReported, freshPicture: own.freshPicture)
         s.volume = Float(settings.gameVolume) / 100
         s.onEffect = { [weak self] o in self?.pads.effect(o) }
         s.onRumble = { [weak self] l, r in self?.rumble(l, r) }
@@ -622,6 +746,7 @@ final class AppModel: ObservableObject {
         extrasFor(playing: true)
         s.begin()
         UIApplication.shared.isIdleTimerDisabled = true
+        ownActivityToFriends()
     }
 
     func leaveConsole() {
@@ -630,11 +755,14 @@ final class AppModel: ObservableObject {
         roomAsleep = false
         roomWaking = false
         stopSharing()
+        playingComputer = nil
+        padPlayers.reset()
         letGoKeyMouse()
         extrasFor(playing: false)
         pads.clearEffects()
         consoleSession?.close()
         consoleSession = nil
+        if session == nil { friends.setActivity("") }
         UIApplication.shared.isIdleTimerDisabled = false
     }
 
@@ -763,9 +891,12 @@ final class AppModel: ObservableObject {
         pads.onWheel = { [weak self] in self?.onWheel($0) }
         // The controllers' touchpad and motion, and the controller's extras of the settings
         pads.onExtras = { [weak self] in self?.sendExtras() }
-        // A taught "Mic button" is the console's microphone on the desktop (one's own console or game
-        // computer); a guest's voice chat it leaves alone, so here (no console microphone yet) it does nothing
-        pads.onMicButton = nil
+        // A taught "Mic button", as the desktop's: the microphone one's own console or game computer hears,
+        // on or off; a guest's voice chat it leaves alone
+        pads.onMicButton = { [weak self] in
+            guard let c = self?.consoleSession else { return }
+            c.setMic(!c.mic)
+        }
         applyPadFx()
         // The keys and the mouse as Settings › Keyboard & mouse set them
         applyKeys(settings.keysJson)
@@ -774,6 +905,24 @@ final class AppModel: ObservableObject {
             self.sendPad()
             self.looks?.pad(state, kind: self.pads.kind)
         }
+        // A game computer: each controller in hand its own player (Own.swift)
+        pads.onEach = { [weak self] controller, state in
+            guard let self, self.consoleSession?.isComputer == true else { return }
+            self.padPlayers.update(controller, state)
+        }
+        padPlayers.onSeated = { [weak self] name, player in
+            guard let self else { return }
+            let line = "\(name) plays as player \(player) on \(self.consoleSession?.name ?? "the game computer")."
+            self.notice = line
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { if self.notice == line { self.notice = nil } }
+        }
+        padPlayers.onFull = { [weak self] name in
+            guard let self else { return }
+            let line = "All four players on \(self.consoleSession?.name ?? "the game computer") are taken: \(name) plays along as player 1."
+            self.notice = line
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { if self.notice == line { self.notice = nil } }
+        }
+        hidden = own.hidden
         friends.onJoin = { [weak self] invite in
             guard let self else { return }
             self.friendsOpen = false
@@ -791,6 +940,8 @@ final class AppModel: ObservableObject {
             guard let self else { return }
             self.friends.setProfile(name: self.name, avatar: self.avatar)
             self.friends.setPlaying(self.session != nil ? "" : nil)
+            if let card = self.hostShare?.friendsCard() ?? self.deviceShare.host?.friendsCard() { self.friends.setHosting(card) }
+            self.ownActivityToFriends()
             if !self.friendLink.isEmpty { self.friendsOpen = true; self.friends.showLink(self.friendLink); self.friendLink = "" }
         }
         // Friends start with the app, so that their news and messages come while it is open
@@ -876,14 +1027,34 @@ final class AppModel: ObservableObject {
             if friends.ready { friendsOpen = true; friends.showLink(text) } else { friendLink = text }
             return
         }
+        // A supporter's room link: join() looks up where it leads
+        if !RoomLinks.nameIn(text).isEmpty {
+            if session == nil { join(text) } else { link = text }
+            return
+        }
         guard Rooms.isInvite(text) else { return }
         if session == nil { join(text) } else { link = Rooms.shown(text) }
     }
 
-    func join(_ invite: String) {
+    /// `remembered`: what Join again keeps (a room link, which leads to whatever its owner hosts then). Recent sessions
+    /// keep the invite itself, as the desktop's, so that Open now can look for its host.
+    func join(_ invite: String, remembered: String? = nil) {
+        // A supporter's room link: where it leads right now, joined as that invite (as the desktop's Join)
+        let roomLink = RoomLinks.nameIn(invite)
+        if !roomLink.isEmpty && !Rooms.isInvite(invite) {
+            Task { @MainActor in
+                do {
+                    let resolved = try await RoomLinks.resolve(name: roomLink)
+                    join(resolved, remembered: invite.trimmingCharacters(in: .whitespacesAndNewlines))
+                } catch {
+                    hostNotice(error.localizedDescription)
+                }
+            }
+            return
+        }
         stopFinder()
         session?.close()
-        lastInvite = invite
+        lastInvite = remembered ?? invite
         link = ""
         touch = PadState()
         sentKind = -1
@@ -995,7 +1166,9 @@ final class AppModel: ObservableObject {
         padAgain?.invalidate()
         padAgain = nil
         guard session != nil || consoleSession != nil, !settingsOpen, looks == nil else { return }
-        var held = pads.state.merged(touch).merged(keyPad)
+        // A game computer with several controllers in hand (each its own player): the extras go with player 1's
+        let several = consoleSession?.isComputer == true && padPlayers.count > 1
+        var held = (several ? padPlayers.states.first?.0 ?? PadState() : pads.state).merged(touch).merged(keyPad)
         if mouseTouchPress { held.buttons |= UInt32(CT_BUTTON_TOUCHPAD) }
         let out = padExtras(held)
         let kind = shownKind()
@@ -1003,6 +1176,12 @@ final class AppModel: ObservableObject {
             if kind != sentKind {
                 sentKind = kind
                 c.setController(kind)
+            }
+            // A game computer with several controllers in hand: each its own player, player 1 with the touch
+            // controls, the keyboard and the settings' extras
+            if c.isComputer && padPlayers.count > 1 {
+                c.setPads(padPlayers.states.enumerated().map { i, p in (i == 0 ? out : p.0, p.1) })
+                return
             }
             c.setPad(out)
             return
@@ -1061,6 +1240,16 @@ struct RootView: View {
             if let p = model.pairingComputer {
                 PairView(computer: p)
             }
+            if let g = model.sharesFor {
+                GcShareView(computer: g) // What it shares… (Own views)
+            }
+            // A game computer's answer to Update, in the desktop's box
+            Color.clear.frame(width: 0, height: 0)
+                .alert(model.ownInfo?.title ?? "", isPresented: Binding(get: { model.ownInfo != nil }, set: { if !$0 { model.ownInfo = nil } })) {
+                    Button("OK") { model.ownInfo = nil }
+                } message: {
+                    Text(model.ownInfo?.text ?? "")
+                }
             if let hud = model.hud {
                 HudLayer(web: hud)
             }

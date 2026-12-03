@@ -155,8 +155,13 @@ fun SettingsScreen(
             }
         }
 
-        // Picture › Rendering's Colour, and Sound & Wi-Fi › Devices before the volumes (SettingsMore.kt)
+        // Picture › Rendering's Colour (SettingsMore.kt)
         item { ColourGroup() }
+
+        // Stream quality, as the desktop's page after Picture: consoles' and game computers' (OwnSettings.kt)
+        ownSettings()
+
+        // Sound & Wi-Fi › Devices before the volumes (SettingsMore.kt)
         item { DevicesGroup() }
 
         item {
@@ -165,6 +170,7 @@ fun SettingsScreen(
                 var voices by remember { mutableIntStateOf(keep.voiceVolume) }
                 var music by remember { mutableIntStateOf(keep.musicVolume) }
                 Volume("Game sound", "What the console or computer plays.", game) { game = it; keep.gameVolume = it; onVolumes() }
+                ConsoleMicOptions() // the console microphone at the start (OwnSettings.kt)
                 Volume("Voices", "Everyone in the voice chat.", voices) { voices = it; keep.voiceVolume = it; onVolumes() }
                 Volume("Room music", "The music the host plays to the room.", music) { music = it; keep.musicVolume = it; onVolumes() }
             }
@@ -233,6 +239,8 @@ fun SettingsScreen(
         // Network & invites › Automation, as the desktop's (SettingsMore.kt)
         item { AutomationGroup() }
 
+        item { YourConsolesGroup() } // the consoles hidden from the start page (OwnSettings.kt)
+
         item {
             Group("Hosting") {
                 var web by remember { mutableStateOf(keep.hostWeb) }
@@ -272,6 +280,8 @@ fun SettingsScreen(
                 if (inGame) Note("Hosting settings count from the next time you share.")
             }
         }
+
+        item { RoomLinkSettings(keep) }
 
         item { NotificationsGroup() }
 
@@ -346,6 +356,8 @@ private fun StatsGroup(keep: Keep) {
                 }
             }
         }
+        // While hosting: the guests' statistics too (HostTurns.kt), as the desktop's
+        GuestStatsOptions(level)
     }
 }
 
