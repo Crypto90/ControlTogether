@@ -215,3 +215,13 @@ test('who wants the list without the page, and what is remembered', () => {
   assert.equal(L.versionNumber('1.3'), 1);
   assert.equal(L.versionNumber(' 4 '), 4);
 });
+
+test('Install new looks by themselves: the weekday of the looks server\'s days, the desktop\'s words', async () => {
+  const C = await import(path.join(here, '..', '..', 'web', 'js', 'live', 'lookcards.js'));
+  const line = (d) => `Each ${d}'s look comes into this list on its own while you're a supporter. You choose when to use it.`;
+  // The desktop's own line while nothing is known yet (ScenesPage.qml)
+  assert.equal(C.byThemselvesLine(null, []), line('Friday'));
+  // Next week's look decides; else the newest look on the list
+  assert.equal(C.byThemselvesLine({ weekday: 'Saturday' }, [{ from: '2026-12-04' }]), line('Saturday'));
+  assert.equal(C.byThemselvesLine(null, [{ from: '2026-11-30' }, { from: '2026-12-08' }, { from: 'soon' }]), line('Tuesday'));
+});

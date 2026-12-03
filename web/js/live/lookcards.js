@@ -5,21 +5,24 @@
 // tried yet, In use, locked with why), the project's looks newest first (Install, Update, 3 € on
 // Ko-fi, With its skin 5 €), next week's look first by its tease, hint and day alone (TeaserCard,
 // leading nowhere), More looks, Install new looks by themselves, the countdown with Tell me on
-// Monday, and Redeem a code. The skins page's teaser of next week's skin (SkinsPage.qml SkinTeaser)
+// <weekday>, and Redeem a code. The skins page's teaser of next week's skin (SkinsPage.qml SkinTeaser)
 // is drawn here too. Styles: css/lookweek.css (linked from here: the pages allow no inline styles).
 
 import { button, el } from '../dom.js';
 import { icon } from '../menu.js';
 import { group, pill, row, toggle } from '../setparts.js';
-import { KOFI_POSTS, KOFI_SHOP, autoInstall } from './lookpacks.js';
+import { KOFI_POSTS, KOFI_SHOP, autoInstall, day, weekday } from './lookpacks.js';
 
 /**
- * The line under Install new looks by themselves (ScenesPage.qml): the weekday is the one the next
- * look's day falls on, so that only the server's dates decide which day it is.
+ * The line under Install new looks by themselves (ScenesPage.qml: "Each Friday's look comes into this
+ * list on its own while you're a supporter. You choose when to use it."): the weekday is the one the
+ * next look's day falls on, else the newest look's on the list, so that only the server's dates decide
+ * it; the desktop's own word while the list is not here.
  */
-function byThemselvesLine(next) {
-  const day = next && next.weekday ? `Each ${next.weekday}'s look` : "Each week's look";
-  return `${day} comes into this list on its own while you're a supporter. You choose when to use it.`;
+export function byThemselvesLine(next, storeList = []) {
+  const newest = (storeList || []).map((l) => String(l.from || '')).filter((f) => day(f)).sort().pop();
+  const name = (next && next.weekday) || (newest ? weekday(newest) : '') || 'Friday';
+  return `Each ${name}'s look comes into this list on its own while you're a supporter. You choose when to use it.`;
 }
 
 /** The yellow of what is still to come. */
@@ -168,7 +171,7 @@ export function lookGroup(h) {
 
   const byThemselves = toggle('Install new looks by themselves', autoInstall(values), (on) => h.set('looks/auto_install', on));
   const byThemselvesRow = row({ title: 'Install new looks by themselves', textMin: 200, switch: byThemselves,
-    subtitle: byThemselvesLine(null) });
+    subtitle: byThemselvesLine(null, []) });
 
   const countdown = el('div', 'lw-countdown');
   const redeemRow = row({ title: 'Redeem a code', textMin: 200,
@@ -355,7 +358,7 @@ export function lookGroup(h) {
     storeFlow.hidden = storeCards.length === 0 || missing.length === 0;
 
     byThemselvesRow.hidden = !supporter;
-    byThemselvesRow.subtitle.textContent = byThemselvesLine(next);
+    byThemselvesRow.subtitle.textContent = byThemselvesLine(next, storeList);
     byThemselves.checked = autoInstall(values);
     countdown.hidden = !next;
     if (next) countdownBox(next);

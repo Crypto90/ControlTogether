@@ -298,7 +298,7 @@ export class LookStore {
     if (this.nextRaw && this.nextRaw.from <= utc) this.refreshDue();
   }
 
-  /** Tell me on Monday or Install new looks by themselves changed (LiveScenes::WeeklySettingsChanged). */
+  /** Tell me on <weekday> or Install new looks by themselves changed (LiveScenes::WeeklySettingsChanged). */
   weeklySettingsChanged() {
     this.onChange();
     if (!this.list) this.refreshDue();

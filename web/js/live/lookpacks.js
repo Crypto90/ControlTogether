@@ -252,7 +252,7 @@ export function shortDay(text, r = region()) {
   return dayFirst ? `${d} ${m}` : `${m} ${d}`;
 }
 
-/** "Monday, 14 December" or "Monday, December 14" (weeklylook::LongDay). */
+/** "Friday, 11 December" or "Friday, December 11" (weeklylook::LongDay). */
 export function longDay(text, r = region()) {
   const parts = format(text, r, { day: 'numeric', month: 'long' });
   if (!parts) return '';
@@ -262,7 +262,7 @@ export function longDay(text, r = region()) {
   return `${weekday(text)}, ${dayFirst ? `${d} ${m}` : `${m} ${d}`}`;
 }
 
-/** "Monday" (QLocale::dayName). */
+/** "Friday" (QLocale::dayName). */
 export function weekday(text) {
   const parts = format(text, 'US', { weekday: 'long' });
   return parts ? part(parts, 'weekday') : '';
