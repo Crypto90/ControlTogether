@@ -113,10 +113,10 @@ private class RoomFilters {
             words.all { text.contains(it) }
         }
         val by: Comparator<PublicRoom> = when (sort) {
-            1 -> compareByDescending { it.max - it.players }
-            2 -> compareByDescending { it.since }
-            3 -> compareBy { it.since }
-            else -> compareByDescending { it.players }
+            1 -> compareByDescending<PublicRoom> { it.max - it.players }
+            2 -> compareByDescending<PublicRoom> { it.since }
+            3 -> compareBy<PublicRoom> { it.since }
+            else -> compareByDescending<PublicRoom> { it.players }
         }
         // Full rooms last, whatever the order; before them, and among them, supporters' rooms first
         return list.sortedWith(compareBy<PublicRoom> { it.full }.thenByDescending { it.supporter }.then(by))

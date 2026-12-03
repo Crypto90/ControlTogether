@@ -34,6 +34,14 @@
     <!-- A DualSense on a USB cable: its haptics and adaptive triggers (DualSense.kt) -->
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
 
+    <!-- Another app's sound as the room's music (AppSound.kt): the apps one opens, to choose from -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="false"
         android:appCategory="game"

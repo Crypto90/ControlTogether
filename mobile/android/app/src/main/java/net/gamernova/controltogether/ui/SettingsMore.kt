@@ -77,6 +77,11 @@ import net.gamernova.controltogether.Streamer
 private val small = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
 
 @Composable
+private fun MoreNote(text: String) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = Ct.headingSoft, modifier = Modifier.padding(top = 8.dp))
+}
+
+@Composable
 private fun CtSwitch(checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     Switch(
         checked = checked,
@@ -149,7 +154,7 @@ fun NetworkGroup(keep: Keep, inGame: Boolean) {
         ) { options.pageServer = it }
 
         StunOption(keep)
-        if (inGame) Note("Network settings count from the next join, and from the next time you share.")
+        if (inGame) MoreNote("Network settings count from the next join, and from the next time you share.")
     }
 }
 
@@ -322,7 +327,7 @@ private fun CleanerVoiceGroup() {
             if (echoThere) "So friends do not hear themselves from your speaker. Best left on without headphones."
             else "This device has no echo cancelling of its own: with headphones nobody hears an echo.",
         ) { CtSwitch(echo && echoThere, enabled = echoThere) { echo = it; options.voiceEcho = it } }
-        Note("From the next time you switch your microphone on. With both off your voice goes as the microphone hears it.")
+        MoreNote("From the next time you switch your microphone on. With both off your voice goes as the microphone hears it.")
     }
 }
 
@@ -353,7 +358,7 @@ private fun ThisDeviceGroup(sharing: Boolean) {
             mbps = it
             options.deviceMbps = it
         }
-        if (sharing) Note("Counts from the next time you share this device.")
+        if (sharing) MoreNote("Counts from the next time you share this device.")
     }
 }
 
@@ -522,7 +527,7 @@ private fun SetsGroup() {
                 }, padding = small)
             }
         }
-        if (fileNote.isNotEmpty()) Note(fileNote)
+        if (fileNote.isNotEmpty()) MoreNote(fileNote)
     }
     asking?.let { a -> Confirm(a, onClose = { asking = null }) }
 }

@@ -3,6 +3,8 @@ package net.gamernova.controltogether.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -80,6 +82,114 @@ fun HostJam(host: HostShare) {
         JamRow(jam, mine = true, onChange = { open = true }, modifier = Modifier.padding(top = 10.dp))
     }
     if (open) JamDialog(jam, onSave = { host.jam(it) }, onClose = { open = false })
+}
+
+/** The other app whose sound plays to the room now, while sharing (one at a time). */
+private object AppSoundNow {
+    @Volatile var capture: net.gamernova.controltogether.AppSound? = null
+    fun stop() {
+        capture?.stop()
+        capture = null
+    }
+}
+
+/**
+ * Hosting one's console or game computer: another app's sound as the room's music, as the desktop
+ * shares a program's sound (Android 10 and newer). The app is chosen here; Android asks once to let
+ * this app record (only that app's sound is taken), and the microphone's permission, which Android
+ * wants for any recording.
+ */
+@Composable
+fun HostAppSound(host: HostShare) {
+    if (!net.gamernova.controltogether.AppSound.possible || host.device) return
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val state by host.music.state.collectAsState()
+    var picking by remember { mutableStateOf(false) }
+    var chosen by remember { mutableStateOf<net.gamernova.controltogether.SoundApp?>(null) }
+    var problem by remember { mutableStateOf("") }
+    // Ours stopped (Stop the music, a song of the list, the end of sharing): the capture stops too
+    androidx.compose.runtime.LaunchedEffect(state.program) {
+        if (state.program.isEmpty()) {
+            kotlinx.coroutines.delay(4000)
+            if (host.music.state.value.program.isEmpty()) AppSoundNow.stop()
+        }
+    }
+    val screen = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
+        val app = chosen ?: return@rememberLauncherForActivityResult
+        val data = r.data
+        if (r.resultCode != android.app.Activity.RESULT_OK || data == null) { problem = "Android did not let the app take the sound."; return@rememberLauncherForActivityResult }
+        net.gamernova.controltogether.HostingService.onProjection = { projection ->
+            net.gamernova.controltogether.HostingService.onProjection = null
+            when {
+                projection == null -> { problem = "Android did not let the app take the sound." }
+                android.os.Build.VERSION.SDK_INT >= 29 -> {
+                    AppSoundNow.stop()
+                    val capture = net.gamernova.controltogether.AppSound(projection, app.uid) { pcm, frames -> host.music.programFeed(pcm, frames) }
+                    if (capture.start()) {
+                        AppSoundNow.capture = capture
+                        host.music.program(app.name)
+                        net.gamernova.controltogether.AppLog.i("Room music: another app's sound")
+                    } else {
+                        projection.stop()
+                        problem = "${app.name} does not let its sound be taken."
+                    }
+                }
+                else -> projection.stop()
+            }
+            Unit
+        }
+        net.gamernova.controltogether.HostingService.startAppSound(context, r.resultCode, data)
+    }
+    fun askScreen() {
+        val mpm = context.getSystemService(android.media.projection.MediaProjectionManager::class.java)
+        if (mpm == null || runCatching { screen.launch(mpm.createScreenCaptureIntent()) }.isFailure) problem = "This device cannot take another app's sound."
+    }
+    val mic = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) askScreen() else problem = "Android wants the microphone's permission for taking any sound."
+    }
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        if (state.program.isNotEmpty()) {
+            Text("Now playing: the sound of ${state.program}", style = MaterialTheme.typography.bodySmall)
+        }
+        ButtonRow(Modifier.padding(top = 4.dp)) {
+            CtButton(if (state.program.isNotEmpty()) "Another app…" else "Another app's sound…", primary = false,
+                onClick = { problem = ""; picking = true }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
+        }
+        if (problem.isNotEmpty()) Text(problem, color = Ct.bad, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+    }
+    if (picking) {
+        val apps = remember { net.gamernova.controltogether.AppSound.apps(context) }
+        Dialog(onDismissRequest = { picking = false }) {
+            Column(Modifier.widthIn(max = 460.dp).clip(RoundedCornerShape(20.dp)).background(Ct.popup).border(1.dp, Ct.lineStrong, RoundedCornerShape(20.dp)).padding(20.dp)) {
+                Text("Another app's sound", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Its sound plays to the room instead of your list. Android asks to let ControlTogether record the screen: only that app's sound is taken. Some apps do not let theirs be taken.",
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp),
+                )
+                androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 380.dp)) {
+                    items(apps.size) { i ->
+                        val a = apps[i]
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
+                                picking = false
+                                chosen = a
+                                if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) ==
+                                    android.content.pm.PackageManager.PERMISSION_GRANTED) askScreen()
+                                else mic.launch(android.Manifest.permission.RECORD_AUDIO)
+                            }.padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(a.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            if (a.music) Text("Music", style = MaterialTheme.typography.labelSmall, color = Ct.headingSoft)
+                        }
+                    }
+                }
+                ButtonRow(Modifier.padding(top = 12.dp)) {
+                    CtButton("Cancel", primary = false, onClick = { picking = false }, padding = PaddingValues(horizontal = 16.dp, vertical = 10.dp))
+                }
+            }
+        }
+    }
 }
 
 @Composable

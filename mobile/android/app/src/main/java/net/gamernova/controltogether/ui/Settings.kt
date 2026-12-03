@@ -368,7 +368,7 @@ private fun SettingField(value: String, onChange: (String) -> Unit, placeholder:
 }
 
 @Composable
-internal fun Note(text: String) {
+private fun Note(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = Ct.headingSoft, modifier = Modifier.padding(top = 8.dp))
 }
 

@@ -372,11 +372,12 @@ fun HostMusicSection(host: HostShare, onOpen: () -> Unit) {
         CtButton("Your own music…", primary = !s.on, onClick = onOpen, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
         if (s.on) CtButton("Stop the music", primary = false, onClick = { host.music.stop() }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
     }
-    if (s.on) s.shown?.let { t ->
+    if (s.on && s.program.isEmpty()) s.shown?.let { t ->
         Text("Now playing: " + listOf(t.title, t.artist).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
     }
-    // Share your Spotify Jam… (RoomMusicMore.kt)
+    // Another app's sound, Share your Spotify Jam… (RoomMusicMore.kt)
+    HostAppSound(host)
     HostJam(host)
     MusicOption("Guests play music to the room",
         if (s.guestsPlay) "On: friends play their own music to everybody, the last who starts" else "Off: only you play music to the room",
