@@ -47,6 +47,9 @@ final class SampleHandler: RPBroadcastSampleHandler {
     private var previewMs = 0
     private var nextPicture = 0.0
     private let faces = RoomFaces()
+    /// The chat's read marks, reactions and deleted messages (the core's JSON), and what each guest's line shows.
+    private var marks = ""
+    private var guestItems = UInt32(CT_GUEST_DEFAULT)
     // With `encoderLock`
     private let encoderLock = NSLock()
     private var encoder: ScreenEncoder?
@@ -90,8 +93,10 @@ final class SampleHandler: RPBroadcastSampleHandler {
 
         let room = setup["room"] as? String ?? "{}"
         let listed = (try? JSONSerialization.jsonObject(with: Data(room.utf8)) as? [String: Any])?["public"] as? Bool ?? false
+        let items = UInt32(setup["guestItems"] as? Int ?? Int(CT_GUEST_DEFAULT))
         files.async { [self] in
             isPublic = listed
+            guestItems = items
             ShareChannel.remove(ShareChannel.chatFile)
             // Commands already there are an earlier sharing's
             lastCommand = newestCommand()
@@ -135,6 +140,15 @@ final class SampleHandler: RPBroadcastSampleHandler {
             SampleHandler.of(user)?.chatCame(o)
         }
         cb.keyframe = { user in SampleHandler.of(user)?.currentEncoder()?.forceKeyFrame() }
+        // Who read how far, reactions, deleted messages: for the app's chat
+        cb.marks = { user, json in
+            guard let json, let s = SampleHandler.of(user) else { return }
+            let text = String(cString: json)
+            s.files.async {
+                s.marks = text
+                s.writeState(tell: true)
+            }
+        }
         // Friends' webcams to the app, which shows them
         cb.cam = { user, slot, jpeg, size in
             guard let jpeg, size > 0, let s = SampleHandler.of(user) else { return }
@@ -178,7 +192,11 @@ final class SampleHandler: RPBroadcastSampleHandler {
             }
         }
         ct_host_set_room(h, room)
-        if let key = setup["supporter"] as? String, !key.isEmpty { ct_host_set_supporter(h, key) }
+        if let key = setup["supporter"] as? String, !key.isEmpty {
+            ct_host_set_supporter(h, key)
+            // The supporter's room link, kept pointing at this sharing
+            if let link = setup["roomLink"] as? String, !link.isEmpty { ct_host_set_room_link(h, link, setup["roomLinkSpelling"] as? String ?? "") }
+        }
         var invite = [CChar](repeating: 0, count: 2048)
         var why = [CChar](repeating: 0, count: 256)
         guard ct_host_start(h, HostNet.localAddress(), &invite, invite.count, &why, why.count) != 0 else {
@@ -300,6 +318,15 @@ final class SampleHandler: RPBroadcastSampleHandler {
         var o: [String: Any] = ["host": state, "running": running, "time": Date().timeIntervalSince1970, "problem": problem,
                                 "relayProblem": relayProblem, "public": isPublic]
         o.merge(mic) { a, _ in a }
+        // The chat's marks, and each guest's statistics (the heartbeat writes them every second)
+        o["marks"] = marks
+        let items = guestItems
+        withHost { h in
+            let need = ct_host_guest_stats_json(h, items, nil, 0)
+            var out = [CChar](repeating: 0, count: max(need, 2))
+            _ = ct_host_guest_stats_json(h, items, &out, out.count)
+            o["stats"] = String(cString: out)
+        }
         ShareChannel.write(o, to: ShareChannel.stateFile)
         if tell { ShareChannel.post(ShareChannel.stateNote) }
     }
@@ -334,15 +361,27 @@ final class SampleHandler: RPBroadcastSampleHandler {
                 // With its link's preview where the app made one; the :shortcodes: become emoji in the core
                 let text = c["text"] as? String ?? ""
                 let jpeg = (c["jpeg"] as? String).flatMap { Data(base64Encoded: $0) } ?? Data()
+                let reply = UInt32(max(0, c["reply"] as? Int ?? 0))
                 if !text.isEmpty {
                     withHost { h in
                         jpeg.withUnsafeBytes { raw in
-                            _ = ct_host_chat_embed(h, text, 0, c["url"] as? String ?? "", c["site"] as? String ?? "",
+                            _ = ct_host_chat_embed(h, text, reply, c["url"] as? String ?? "", c["site"] as? String ?? "",
                                                    c["title"] as? String ?? "", c["description"] as? String ?? "",
                                                    jpeg.isEmpty ? nil : raw.bindMemory(to: UInt8.self).baseAddress, jpeg.count)
                         }
                     }
                 }
+            case "react":
+                let seq = UInt32(max(0, c["seq"] as? Int ?? 0))
+                let emoji = c["emoji"] as? String ?? ""
+                let on: Int32 = (c["on"] as? Bool ?? false) ? 1 : 0
+                if seq > 0 && !emoji.isEmpty { withHost { ct_host_react($0, seq, emoji, on) } }
+            case "delete":
+                let seq = UInt32(max(0, c["seq"] as? Int ?? 0))
+                if seq > 0 { withHost { ct_host_chat_delete($0, seq) } }
+            case "read":
+                let seq = UInt32(max(0, c["seq"] as? Int ?? 0))
+                if seq > 0 { withHost { ct_host_chat_read($0, seq) } }
             case "camera":
                 let on = c["on"] as? Bool ?? false
                 lock.lock()

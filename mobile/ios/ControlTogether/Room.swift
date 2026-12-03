@@ -131,15 +131,16 @@ struct RoomActions: View {
     }
 }
 
-struct ChatView: View {
-    @ObservedObject var session: Session
+/// The room's chat: a session we joined, or one we host (ChatSource).
+struct ChatView<Source: ChatSource>: View {
+    @ObservedObject var session: Source
     @State private var text = ""
     @State private var replyTo: ChatLine?
     /// Settings › Chat: Preview links I post.
     @AppStorage("chat_previews") private var previews = true
 
-    private var you: Int { session.room?.you ?? -1 }
-    private var shown: [ChatLine] { session.chat.filter { !session.marks.deleted.contains($0.seq) } }
+    private var you: Int { session.chatYou }
+    private var shown: [ChatLine] { session.chatLines.filter { !session.chatMarks.deleted.contains($0.seq) } }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -149,7 +150,7 @@ struct ChatView: View {
                     LazyVStack(spacing: 10) {
                         ForEach(shown) { m in message(m).id(m.id) }
                         // Ours on their way: their preview being made, or the host not there yet
-                        ForEach(session.pending) { p in
+                        ForEach(session.chatPending) { p in
                             VStack(alignment: .trailing, spacing: 2) {
                                 Text(p.text).font(Ct.font(16)).foregroundColor(Ct.text)
                                     .padding(.horizontal, 12).padding(.vertical, 7)
@@ -163,8 +164,8 @@ struct ChatView: View {
                     }
                     .padding(.horizontal, 16)
                 }
-                .onChange(of: shown.count + session.pending.count) { _ in
-                    if let p = session.pending.last { withAnimation { reader.scrollTo("pending-\(p.id)", anchor: .bottom) } }
+                .onChange(of: shown.count + session.chatPending.count) { _ in
+                    if let p = session.chatPending.last { withAnimation { reader.scrollTo("pending-\(p.id)", anchor: .bottom) } }
                     else if let last = shown.last { withAnimation { reader.scrollTo(last.id, anchor: .bottom) } }
                 }
             }
@@ -186,38 +187,38 @@ struct ChatView: View {
         VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
             if !mine { Text(m.name).font(Ct.font(12, .semibold)).foregroundColor(Ct.headingSoft) }
             VStack(alignment: .leading, spacing: 4) {
-                if m.reply != 0, let q = session.chat.first(where: { $0.seq == m.reply }) {
+                if m.reply != 0, let q = session.chatLines.first(where: { $0.seq == m.reply }) {
                     Text("↪ \(q.name): \(q.text)").font(Ct.font(12)).foregroundColor(Ct.textDim).lineLimit(1)
                 }
                 Text(m.text).font(Ct.font(16)).foregroundColor(Ct.text)
-                if let e = m.embed { EmbedCard(embed: e, pictures: session.blobs) }
+                if let e = m.embed { EmbedCard(embed: e, pictures: session.chatPictures) }
             }
             .padding(.horizontal, 12).padding(.vertical, 7)
             .background(RoundedRectangle(cornerRadius: 14).fill(mine ? Ct.buttonFrom.opacity(0.55) : Ct.raised))
             .contextMenu {
                 if m.seq != 0 {
                     ForEach(quickReactions, id: \.self) { emoji in
-                        let given = session.marks.reactions[m.seq]?[emoji]?.contains(you) ?? false
-                        Button((given ? "✓ " : "") + emoji) { session.react(m.seq, emoji, !given) }
+                        let given = session.chatMarks.reactions[m.seq]?[emoji]?.contains(you) ?? false
+                        Button((given ? "✓ " : "") + emoji) { session.chatReact(m.seq, emoji, !given) }
                     }
                     Button("Reply") { replyTo = m }
-                    if mine { Button("Delete for everybody", role: .destructive) { session.deleteMessage(m.seq) } }
+                    if mine { Button("Delete for everybody", role: .destructive) { session.chatDelete(m.seq) } }
                 }
             }
-            if let r = session.marks.reactions[m.seq], !r.isEmpty {
+            if let r = session.chatMarks.reactions[m.seq], !r.isEmpty {
                 HStack(spacing: 4) {
                     ForEach(r.keys.sorted(), id: \.self) { emoji in
                         let slots = r[emoji] ?? []
                         Text("\(emoji) \(slots.count)").font(Ct.font(12)).foregroundColor(Ct.text)
                             .padding(.horizontal, 8).padding(.vertical, 2)
                             .background(Capsule().fill(slots.contains(you) ? Ct.focus.opacity(0.25) : Ct.raised))
-                            .onTapGesture { session.react(m.seq, emoji, !slots.contains(you)) }
+                            .onTapGesture { session.chatReact(m.seq, emoji, !slots.contains(you)) }
                     }
                 }
             }
             if mine, m.id == shown.last(where: { $0.own || $0.slot == you })?.id {
-                let readers = session.marks.read.filter { $0.key != you && $0.value >= m.seq }.keys
-                    .compactMap { slot in session.room?.players.first { $0.slot == slot }?.name }
+                let readers = session.chatMarks.read.filter { $0.key != you && $0.value >= m.seq }.keys
+                    .compactMap { slot in session.chatPlayers.first { $0.slot == slot }?.name }
                 if !readers.isEmpty { Text("Read by " + readers.joined(separator: ", ")).font(Ct.font(12)).foregroundColor(Ct.textDim) }
             }
         }
@@ -226,7 +227,7 @@ struct ChatView: View {
 
     private func send() {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        session.say(text, reply: replyTo?.seq ?? 0, previews: previews)
+        session.chatSay(text, reply: replyTo?.seq ?? 0, previews: previews)
         text = ""
         replyTo = nil
     }

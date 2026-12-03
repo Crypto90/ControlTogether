@@ -102,12 +102,42 @@ final class HostShare: ObservableObject {
     /// What the game shows now (the console's next key frame), for the list's picture of the room.
     private var snapshot: ((@escaping (CGImage?) -> Void) -> Void)?
 
+    // ---- turns, each their own, chat (the extension at the end of this file, HostTurns.swift)
+    /// Who read how far, the reactions, the deleted messages: the host's own as everybody's.
+    @Published var marks = Marks()
+    /// One at a time: who plays, the turns, the clock; who may get control (0 the host).
+    @Published var control = HostControl()
+    @Published var playable: [Int] = [0]
+    /// Each their own controller can be offered (a game computer takes several), and each friend's player number.
+    @Published var eachOwn = false
+    @Published var playerNumbers: [Int: Int] = [:]
+    /// A game computer's modes and Steam's menus; nil for another source.
+    @Published var gc: HostGc?
+    /// The supporter's room link while it leads here, or why it does not.
+    @Published var roomLink = ""
+    @Published var roomLinkProblem = ""
+    /// This device: each guest's statistics as the extension wrote them last.
+    @Published var remoteStats: [GuestStat] = []
+    /// What the host is told (a friend switching modes, its own turn), and the session's card for friends.
+    var onNotice: ((String) -> Void)?
+    var onCard: (([String: Any]?) -> Void)?
+    private var noticeSeen = 0
+    private var cardSent = ""
+    private var turnTimer: Timer?
+    private var noticedAfter = -2
+    /// For the card: the host's name, what Share with friends chose, the game's picture once found.
+    private var hostName = ""
+    private var shareChoice: ShareChoice?
+    private var coverUrl = ""
+
     /// Sharing one's own console or game computer: the host here, set up as the settings say.
     init(name: String, avatar: Data?, choice: ShareChoice, settings: AppSettings, audio: AudioOut) {
         device = false
         isPublic = choice.isPublic
         self.audio = audio
         self.settings = settings
+        hostName = name
+        shareChoice = choice
         guestsPlayMusic = settings.guestsPlayMusic
         guestsControlMusic = settings.guestsControlMusic
         var cb = ct_callbacks()
@@ -129,6 +159,12 @@ final class HostShare: ObservableObject {
         cb.audio = { user, stream, pcm, frames, channels, rate in
             guard let user, let pcm, stream >= Int32(CT_STREAM_VOICE) else { return }
             Unmanaged<HostShare>.fromOpaque(user).takeUnretainedValue().voice(stream, pcm, Int(frames), Int(channels), Double(rate))
+        }
+        // Who read how far, reactions, deleted messages
+        cb.marks = { user, json in
+            guard let user, let json, let m = Session.parseMarks(String(cString: json)) else { return }
+            let h = Unmanaged<HostShare>.fromOpaque(user).takeUnretainedValue()
+            DispatchQueue.main.async { h.marks = m }
         }
         // Friends' webcams
         cb.cam = { user, slot, jpeg, size in
@@ -171,12 +207,16 @@ final class HostShare: ObservableObject {
         ct_host_set_room(h, choice.room)
         let key = settings.validSupporterKey
         if !key.isEmpty { ct_host_set_supporter(h, key) }
+        // A game computer's modes for friends, and the supporter's room link kept pointing here
+        ct_host_set_guests_switch_modes(h, settings.guestsSwitchModes ? 1 : 0)
+        if !key.isEmpty && !settings.roomLinkName.isEmpty { ct_host_set_room_link(h, settings.roomLinkName, settings.roomLinkSpelling) }
         // A public room shows the game's picture from Sony's catalog, and one of the game now and then
         let (pub, titleId) = RoomPictures.publicTitle(choice.room)
         if pub && !titleId.isEmpty {
             let room = choice.room
             RoomPictures.cover(titleId: titleId) { [weak self] cover in
                 guard !cover.isEmpty else { return }
+                DispatchQueue.main.async { self?.coverUrl = cover }
                 self?.withAnyHandle { ct_host_set_room($0, RoomPictures.room(room, cover: cover)) }
             }
         }
@@ -248,6 +288,7 @@ final class HostShare: ObservableObject {
                         }
                     }
                     ownMusic?.setGuests(control: guestsControlMusic, play: guestsPlayMusic)
+                    applyTurnChoices()
                     self.snapshot = { [weak session] done in
                         if let session { session.still(done) } else { done(nil) }
                     }
@@ -297,6 +338,7 @@ final class HostShare: ObservableObject {
         if isPublic && !device, let f = faces.players(players.map { $0.avatar }) {
             withAnyHandle { RoomPictures.sendFaces($0, f) }
         }
+        applyExtras(o)
     }
 
     /// This device: what the extension wrote (its state with the room's, and the chat).
@@ -310,6 +352,7 @@ final class HostShare: ObservableObject {
         muted = o["muted"] as? Bool ?? false
         let list = lines.map(HostShare.chatLine)
         if list != chat { chat = list }
+        applyRemoteExtras(o)
     }
 
     /// The core's words with the links' names people know (it still writes the old "psrpt…" in places).
@@ -347,7 +390,7 @@ final class HostShare: ObservableObject {
 
     /// Writes in the chat as the desktop's host: with the preview of the first link (made here, where the
     /// settings let it), the :shortcodes: as emoji.
-    func say(_ text: String, previews: Bool) {
+    func say(_ text: String, reply: Int = 0, previews: Bool) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
         pendingId += 1
@@ -357,7 +400,7 @@ final class HostShare: ObservableObject {
             guard let self else { return }
             self.pendingChat.removeAll { $0.id == id }
             if self.device {
-                var c: [String: Any] = ["do": "chat", "text": t]
+                var c: [String: Any] = ["do": "chat", "text": t, "reply": reply]
                 if let p {
                     c["url"] = p.url
                     c["site"] = p.site
@@ -371,7 +414,7 @@ final class HostShare: ObservableObject {
             let jpeg = p?.jpeg ?? Data()
             self.withHandle { h in
                 jpeg.withUnsafeBytes { raw in
-                    _ = ct_host_chat_embed(h, t, 0, p?.url ?? "", p?.site ?? "", p?.title ?? "", p?.description ?? "",
+                    _ = ct_host_chat_embed(h, t, UInt32(max(0, reply)), p?.url ?? "", p?.site ?? "", p?.title ?? "", p?.description ?? "",
                                            jpeg.isEmpty ? nil : raw.bindMemory(to: UInt8.self).baseAddress, jpeg.count)
                 }
             }
@@ -447,6 +490,7 @@ final class HostShare: ObservableObject {
     func close() {
         webcam?.stop()
         webcam = nil
+        closeExtras()
         guard !device else { return }
         pictureTimer?.invalidate()
         pictureTimer = nil
@@ -488,8 +532,32 @@ struct HostPanel: View {
     @State private var text = ""
     /// Settings › Chat: Preview links I post.
     @AppStorage("chat_previews") private var previews = true
+    /// Each guest's statistics, every second while the panel shows; whose every number is open.
+    @State private var stats: [Int: GuestStat] = [:]
+    @State private var statsSlot: Int?
+    /// The whole chat, as a guest's.
+    @State private var chatOpen = false
+    private let statsTick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
+        panel
+            .onReceive(statsTick) { _ in
+                var next: [Int: GuestStat] = [:]
+                for s in host.guestStats() { next[s.slot] = s }
+                if next != stats { stats = next }
+            }
+            .sheet(isPresented: Binding(get: { statsSlot != nil }, set: { if !$0 { statsSlot = nil } })) {
+                if let slot = statsSlot, let s = stats[slot] { GuestStatsCard(stat: s) { statsSlot = nil } }
+            }
+            .sheet(isPresented: $chatOpen) {
+                ChatView(session: host)
+                    .onAppear { if let last = host.chat.last { host.read(last.seq) } }
+                    .onChange(of: host.chat.count) { _ in if let last = host.chat.last { host.read(last.seq) } }
+                    .presentationDetents([.medium, .large])
+            }
+    }
+
+    @ViewBuilder private var panel: some View {
         if embedded {
             content
                 .padding(18)
@@ -532,6 +600,7 @@ struct HostPanel: View {
                 linkBox(host.web)
                 shareButtons(host.web)
             }
+            RoomLinkInPanel(host: host)
             if host.isPublic {
                 if host.listed {
                     Text("In Public rooms").font(Ct.font(13, .semibold)).foregroundColor(Ct.good)
@@ -552,17 +621,7 @@ struct HostPanel: View {
                 talkButtons
             }
 
-            heading("How everybody plays")
-            if host.device {
-                Text("Your friends watch: on a phone, nobody can press in another app.")
-                    .font(Ct.font(14)).foregroundColor(Ct.textSoft).fixedSize(horizontal: false, vertical: true)
-            } else {
-                Flow(spacing: 6) {
-                    ForEach([(Int32(0), "together", "Together"), (1, "turns", "One at a time"), (2, "host", "Only me")], id: \.1) { m in
-                        Button(m.2) { host.setMode(m.0) }.buttonStyle(CtButtonStyle(primary: host.mode == m.1))
-                    }
-                }
-            }
+            HowEverybodyPlays(host: host)
 
             heading("Who is here")
             ForEach(host.players) { p in
@@ -572,8 +631,10 @@ struct HostPanel: View {
                             Text(p.name + (p.host ? " (you)" : "")).font(Ct.font(15, .semibold)).foregroundColor(Ct.text).lineLimit(1)
                             if p.supporter { Text("♥").foregroundColor(Ct.brandTo) }
                         }
-                        Text((p.inControl ? "Plays now" : p.canControl ? "Plays" : "Watches") + (p.web ? " · in a web browser" : ""))
+                        Text((p.inControl ? "Plays now" : p.canControl ? "Plays" : "Watches")
+                             + (host.playerNumbers[p.slot].map { " · Player \($0)" } ?? "") + (p.web ? " · in a web browser" : ""))
                             .font(Ct.font(12)).foregroundColor(Ct.textDim)
+                        if !p.host { GuestStatsLine(stat: stats[p.slot]) { statsSlot = p.slot } }
                     }
                     Spacer()
                     if !p.host { Button("Remove") { host.kick(p.slot) }.buttonStyle(CtButtonStyle(primary: false)) }
@@ -594,10 +655,19 @@ struct HostPanel: View {
             }
 
             heading("Chat")
-            ForEach(host.chat.suffix(6)) { m in
+                // The panel shows it: read, as everybody sees
+                .onAppear { if let last = host.chat.last { host.read(last.seq) } }
+                .onChange(of: host.chat.count) { _ in if let last = host.chat.last { host.read(last.seq) } }
+            ForEach(host.chat.filter { !host.marks.deleted.contains($0.seq) }.suffix(6)) { m in
                 VStack(alignment: .leading, spacing: 4) {
+                    if m.reply != 0, let q = host.chat.first(where: { $0.seq == m.reply }) {
+                        Text("↪ \(q.name): \(q.text)").font(Ct.font(12)).foregroundColor(Ct.textDim).lineLimit(1)
+                    }
                     Text("\(m.name): \(m.text)").font(Ct.font(13)).foregroundColor(Ct.textSoft)
                     if let e = m.embed { EmbedCard(embed: e, pictures: host.pictures, compact: true) }
+                    if let r = host.marks.reactions[m.seq], !r.isEmpty {
+                        Text(r.keys.sorted().map { "\($0) \(r[$0]?.count ?? 0)" }.joined(separator: "   ")).font(Ct.font(12)).foregroundColor(Ct.text)
+                    }
                 }
             }
             ForEach(host.pendingChat) { p in
@@ -607,6 +677,9 @@ struct HostPanel: View {
                 host.say(text, previews: previews)
                 text = ""
             }
+            Button("The whole chat") { chatOpen = true }.buttonStyle(CtButtonStyle(primary: false))
+            Text("Answer, react with a long press, delete your own, see who has read it.")
+                .font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
             Flow(spacing: 8) {
                 Button(host.locked ? "Open again" : "Close the room") { host.lock(!host.locked) }.buttonStyle(CtButtonStyle(primary: false))
                 Button("Stop sharing") { stop() }.buttonStyle(CtButtonStyle(primary: false))
@@ -890,6 +963,199 @@ struct HostCams: View {
         VStack(spacing: 6) {
             ForEach(shown) { p in CamTile(jpeg: host.cams[p.slot]!, name: p.name, mirror: false) }
             if host.camera, let own = host.ownCam { CamTile(jpeg: own, name: "You", mirror: true) }
+        }
+    }
+}
+
+// MARK: - turns, each their own, chat
+//
+// As the desktop's Who plays and its host (HostTurns.swift shows them): one at a time, each their
+// own controller, a game computer's modes for friends, the chat's marks, each guest's statistics,
+// the session's card for friends, the host's own notices.
+
+extension HostShare {
+    /// Once sharing runs: who plays when one plays at a time, as the host chose it last time.
+    fileprivate func applyTurnChoices() {
+        guard let s = settings else { return }
+        withHandle { h in
+            ct_host_set_may_pass(h, s.turnMayPass ? 1 : 0)
+            ct_host_set_turn_minutes(h, Int32(s.turnMinutes))
+            ct_host_set_host_takes_turns(h, s.turnHostTakes ? 1 : 0)
+            ct_host_set_skip_absent(h, s.turnSkipAbsent ? 1 : 0)
+            ct_host_set_turn_policy(h, Int32(s.turnPolicy))
+        }
+    }
+
+    func setTurnPolicy(_ policy: Int) {
+        settings?.turnPolicy = policy
+        withHandle { ct_host_set_turn_policy($0, Int32(policy)) }
+    }
+
+    func giveControl(_ slot: Int) { withHandle { ct_host_give_control($0, Int32(slot)) } }
+
+    func setMayPass(_ on: Bool) {
+        settings?.turnMayPass = on
+        withHandle { ct_host_set_may_pass($0, on ? 1 : 0) }
+    }
+
+    func setTurnMinutes(_ minutes: Int) {
+        settings?.turnMinutes = minutes
+        withHandle { ct_host_set_turn_minutes($0, Int32(minutes)) }
+    }
+
+    func setHostTakesTurns(_ on: Bool) {
+        settings?.turnHostTakes = on
+        withHandle { ct_host_set_host_takes_turns($0, on ? 1 : 0) }
+    }
+
+    func setSkipAbsent(_ on: Bool) {
+        settings?.turnSkipAbsent = on
+        withHandle { ct_host_set_skip_absent($0, on ? 1 : 0) }
+    }
+
+    func pauseTurns(_ on: Bool) { withHandle { ct_host_pause_turns($0, on ? 1 : 0) } }
+    func nextTurn() { withHandle { ct_host_next_turn($0) } }
+    func extendTurn(_ minutes: Int) { withHandle { ct_host_extend_turn($0, Int32(minutes)) } }
+    func moveInTurns(_ slot: Int, _ delta: Int) { withHandle { ct_host_move_in_turns($0, Int32(slot), Int32(delta)) } }
+    /// Each their own controller: a friend becomes player `number` (2 to 4); whoever was it gets theirs.
+    func setPlayerNumber(_ slot: Int, _ number: Int) { withHandle { ct_host_set_player_number($0, Int32(slot), Int32(number)) } }
+
+    /// Mode switch for guests (a SteamOS game computer), kept for the next sharing.
+    func setGuestsSwitchModes(_ on: Bool) {
+        settings?.guestsSwitchModes = on
+        withAnyHandle { ct_host_set_guests_switch_modes($0, on ? 1 : 0) }
+    }
+
+    // The chat as the guests have it
+    func react(_ seq: Int, _ emoji: String, _ on: Bool) {
+        if device {
+            remote?.send(["do": "react", "seq": seq, "emoji": emoji, "on": on])
+        } else {
+            withHandle { ct_host_react($0, UInt32(seq), emoji, on ? 1 : 0) }
+        }
+    }
+
+    func deleteMessage(_ seq: Int) {
+        if device { remote?.send(["do": "delete", "seq": seq]) } else { withHandle { ct_host_chat_delete($0, UInt32(seq)) } }
+    }
+
+    func read(_ seq: Int) {
+        guard seq > 0, seq > (marks.read[0] ?? 0) else { return }
+        if device { remote?.send(["do": "read", "seq": seq]) } else { withHandle { ct_host_chat_read($0, UInt32(seq)) } }
+    }
+
+    /// Each guest's connection now (cheap enough every second), their line as Settings chooses it.
+    func guestStats() -> [GuestStat] {
+        if device { return remoteStats }
+        var text = ""
+        let items = UInt32(settings?.guestItems ?? Int(CT_GUEST_DEFAULT))
+        withHandle { h in
+            let need = ct_host_guest_stats_json(h, items, nil, 0)
+            var out = [CChar](repeating: 0, count: max(need, 2))
+            _ = ct_host_guest_stats_json(h, items, &out, out.count)
+            text = String(cString: out)
+        }
+        return GuestStat.parseAll(text)
+    }
+
+    /// What the state says of the turns, each their own, a game computer's modes, the room link, and what to tell.
+    fileprivate func applyExtras(_ o: [String: Any]) {
+        let before = control
+        control = HostControl(o["control"] as? [String: Any])
+        let can = o["playable"] as? [Int] ?? []
+        playable = can.isEmpty ? [0] : can
+        eachOwn = o["eachOwn"] as? Bool ?? false
+        var numbers: [Int: Int] = [:]
+        for (k, v) in o["playerNumbers"] as? [String: Any] ?? [:] {
+            if let slot = Int(k), let n = v as? Int { numbers[slot] = n }
+        }
+        playerNumbers = numbers
+        if let g = o["gc"] as? [String: Any] {
+            gc = HostGc(mode: g["mode"] as? Int ?? 0, switching: g["switching"] as? Int ?? 0, steamMenu: g["steamMenu"] as? Bool ?? false,
+                        guestsSwitchModes: g["guestsSwitchModes"] as? Bool ?? false)
+        } else {
+            gc = nil
+        }
+        roomLink = o["roomLink"] as? String ?? ""
+        roomLinkProblem = HostShare.plain(o["roomLinkProblem"] as? String ?? "")
+        // A friend switching the game computer's modes, and the like
+        let seq = o["noticeSeq"] as? Int ?? 0
+        if seq != noticeSeen {
+            noticeSeen = seq
+            if let text = o["notice"] as? String, !text.isEmpty { onNotice?(text) }
+        }
+        // The controller came back to the host (desktop: a guest's "Your turn")
+        if mode == "turns" && control.policy != "pickup" && control.holder == 0 && before.holder > 0 {
+            onNotice?(control.policy == "turns" ? "Your turn: the controller is yours now." : "You have the controller now.")
+        }
+        armTurnNotice()
+        if let card = friendsCard() {
+            let text = (try? JSONSerialization.data(withJSONObject: card, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? ""
+            if text != cardSent {
+                cardSent = text
+                onCard?(card)
+            }
+        } else if !cardSent.isEmpty {
+            cardSent = ""
+            onCard?(nil)
+        }
+    }
+
+    /// This device: the marks and each guest's statistics the extension wrote.
+    fileprivate func applyRemoteExtras(_ o: [String: Any]) {
+        if let m = o["marks"] as? String, let parsed = Session.parseMarks(m), parsed != marks { marks = parsed }
+        if let s = o["stats"] as? String { remoteStats = GuestStat.parseAll(s) }
+    }
+
+    /// "Your turn in half a minute": once per turn of somebody else, while the host is next on a clock.
+    private func armTurnNotice() {
+        turnTimer?.invalidate()
+        turnTimer = nil
+        let c = control
+        let next = mode == "turns" && c.policy == "turns" && c.next == 0 && c.holder != 0 && c.turnMs > 0 && !c.paused
+        guard next, noticedAfter != c.holder else { return }
+        let left = c.leftNow()
+        guard left > 0 else { return }
+        let holder = c.holder
+        turnTimer = Timer.scheduledTimer(withTimeInterval: Double(max(0, left - 30000)) / 1000, repeats: false) { [weak self] _ in
+            self?.noticedAfter = holder
+            self?.onNotice?("Your turn in half a minute: get ready.")
+        }
+    }
+
+    /**
+     * The session's card as friends see it (the desktop's GetCoPlayInviteCard): in their list with Join
+     * while there is room and it is not closed, and in a chat with Invite. Nil before the invite.
+     */
+    func friendsCard() -> [String: Any]? {
+        guard !invite.isEmpty else { return nil }
+        var room: [String: Any] = [:]
+        if let c = shareChoice, let data = c.room.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            room = o
+        }
+        let title = (room["title"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+        let name = device ? (players.first { $0.host }?.name ?? "") : hostName
+        let policy = shareChoice?.policy ?? 2
+        let who = name.isEmpty ? "A friend" : name
+        return [
+            "invite": invite, "web": web,
+            "title": title.isEmpty ? who + "'s session" : title,
+            "host": name, "game": room["game"] as? String ?? "", "cover": coverUrl, "console": room["console"] as? String ?? "",
+            "policy": policy == 2 ? "ask" : policy == 1 ? "watch" : "open",
+            "control": mode == "turns" ? "turns" : mode == "host" ? "host" : mode == "each" ? "each" : "all",
+            "players": max(1, players.count), "max": relay == 2 ? 16 : 8, "locked": locked,
+        ]
+    }
+
+    /// This device: what Share with friends chose (for the card).
+    func remember(choice: ShareChoice) { shareChoice = choice }
+
+    fileprivate func closeExtras() {
+        turnTimer?.invalidate()
+        turnTimer = nil
+        if !cardSent.isEmpty {
+            cardSent = ""
+            onCard?(nil)
         }
     }
 }

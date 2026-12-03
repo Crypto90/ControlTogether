@@ -157,13 +157,24 @@ final class AppModel: ObservableObject {
     lazy var deviceShare: DeviceShare = {
         let d = DeviceShare()
         d.voiceVolume = { [weak self] in Float(self?.settings.voiceVolume ?? 100) / 100 }
+        d.onNotice = { [weak self] line in self?.hostNotice(line) }
+        d.onCard = { [weak self] card in self?.friends.setHosting(card) }
         return d
     }()
+
+    /// What the host is told while sharing (a friend switching its game computer's modes, its own turn).
+    func hostNotice(_ line: String) {
+        notice = line
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in if self?.notice == line { self?.notice = nil } }
+    }
 
     func startSharing(_ choice: ShareChoice) {
         guard let s = consoleSession, hostShare == nil else { return }
         let h = HostShare(name: name.isEmpty ? "Player" : name, avatar: avatar, choice: choice, settings: settings, audio: s.audio)
         hostShare = h
+        h.onNotice = { [weak self] line in self?.hostNotice(line) }
+        // Friends see the session in our status and join from there, as from the desktop app
+        h.onCard = { [weak self] card in self?.friends.setHosting(card) }
         // The music: one's own and a friend's played to the room (OwnMusic), at the Music volume
         s.audio.setVolumes(game: Float(settings.gameVolume) / 100, voices: Float(settings.voiceVolume) / 100,
                            music: Float(settings.musicVolume) / 100)
@@ -186,10 +197,14 @@ final class AppModel: ObservableObject {
             "supporter": settings.validSupporterKey,
             "meet": settings.meet,
             "stun": settings.stun,
+            "roomLink": settings.roomLinkName,
+            "roomLinkSpelling": settings.roomLinkSpelling,
+            "guestItems": settings.guestItems,
         ])
     }
 
     func stopSharing() {
+        if hostShare != nil { friends.setHosting(nil) }
         hostShare?.close()
         hostShare = nil
     }
@@ -416,6 +431,7 @@ final class AppModel: ObservableObject {
             guard let self else { return }
             self.friends.setProfile(name: self.name, avatar: self.avatar)
             self.friends.setPlaying(self.session != nil ? "" : nil)
+            if let card = self.hostShare?.friendsCard() ?? self.deviceShare.host?.friendsCard() { self.friends.setHosting(card) }
             if !self.friendLink.isEmpty { self.friendsOpen = true; self.friends.showLink(self.friendLink); self.friendLink = "" }
         }
         // Friends start with the app, so that their news and messages come while it is open
@@ -456,6 +472,19 @@ final class AppModel: ObservableObject {
     func open(_ text: String) {
         if text.contains("#f=") { // a friend link: Friends open at it
             if friends.ready { friendsOpen = true; friends.showLink(text) } else { friendLink = text }
+            return
+        }
+        // A supporter's room link: into the session it leads to now
+        let roomLink = RoomLinks.nameIn(text)
+        if !roomLink.isEmpty {
+            Task { @MainActor in
+                do {
+                    let invite = try await RoomLinks.resolve(name: roomLink)
+                    if session == nil { join(invite) } else { link = Rooms.shown(invite) }
+                } catch {
+                    hostNotice(error.localizedDescription)
+                }
+            }
             return
         }
         guard Rooms.isInvite(text) else { return }

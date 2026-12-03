@@ -296,6 +296,8 @@ struct SettingsView: View {
                     }
                 }
 
+                GuestLineSettings(settings: model.settings)
+
                 group("Sound") {
                     volume("Game sound", "What the console or computer plays.", $game) { model.settings.gameVolume = $0 }
                     volume("Voices", "Everyone in the voice chat.", $voices) { model.settings.voiceVolume = $0 }
@@ -392,6 +394,8 @@ struct SettingsView: View {
                     }
                     if model.hostShare != nil || model.deviceShare.host != nil { note("Hosting settings count from the next sharing.") }
                 }
+
+                RoomLinkSettings(settings: model.settings)
 
                 group("Notifications") { NotificationsOption() }
 

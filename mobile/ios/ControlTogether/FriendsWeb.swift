@@ -60,6 +60,11 @@ final class FriendsWeb: NSObject, WKScriptMessageHandler, WKURLSchemeHandler, WK
     }
     /// In a friend's session (the game's name, or empty), or in none (nil).
     func setPlaying(_ game: String?) { js("ctFriends.setPlaying(\(game.map { quote($0) } ?? "null"))") }
+    /// Hosting: the session's card as friends see it (HostShare.friendsCard), or nil when it ends.
+    func setHosting(_ card: [String: Any]?) {
+        let json = card.flatMap { try? JSONSerialization.data(withJSONObject: $0) }.map { String(decoding: $0, as: UTF8.self) } ?? "null"
+        js("ctFriends.setHosting(\(json))")
+    }
 
     /// What the app says before the page is up waits for it (opening Friends at the start, the profile).
     private var waiting: [String] = []

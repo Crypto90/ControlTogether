@@ -35,6 +35,9 @@ final class DeviceShare: ObservableObject {
     private var voices: AudioOut?
     /// The Voices volume of Settings, 0...1.
     var voiceVolume: () -> Float = { 1 }
+    /// What the host is told (a friend's doing, its own turn), and the session's card for friends (nil: it ended).
+    var onNotice: ((String) -> Void)?
+    var onCard: (([String: Any]?) -> Void)?
 
     /// Whether this copy can share its screen: it is signed with its app group.
     var possible: Bool { ShareChannel.folder != nil }
@@ -111,6 +114,7 @@ final class DeviceShare: ObservableObject {
             if host != nil {
                 host = nil
                 stopVoices()
+                onCard?(nil)
             }
             return
         }
@@ -118,6 +122,14 @@ final class DeviceShare: ObservableObject {
         let time = o["time"] as? Double ?? 0
         if running && Date().timeIntervalSince1970 - time < 6 {
             let h = host ?? HostShare(remote: self)
+            if host == nil {
+                // What Share with friends chose, for the card friends see
+                if let setup = ShareChannel.read(ShareChannel.setupFile) as? [String: Any] {
+                    h.remember(choice: ShareChoice(policy: setup["policy"] as? Int ?? 2, isPublic: false, room: setup["room"] as? String ?? "{}"))
+                }
+                h.onNotice = { [weak self] line in self?.onNotice?(line) }
+                h.onCard = { [weak self] card in self?.onCard?(card) }
+            }
             h.applyRemote(o, chat: ShareChannel.read(ShareChannel.chatFile) as? [[String: Any]] ?? [])
             if host == nil {
                 host = h
@@ -129,6 +141,7 @@ final class DeviceShare: ObservableObject {
             if host != nil {
                 host = nil
                 stopVoices()
+                onCard?(nil)
             }
             // A problem of this start (not of an earlier one) is shown on the start page
             let why = HostShare.plain(o["problem"] as? String ?? "")
@@ -139,7 +152,7 @@ final class DeviceShare: ObservableObject {
         }
     }
 
-    /// One command for the extension: admit, kick, lock, chat, mic, stop.
+    /// One command for the extension: admit, kick, lock, chat, react, delete, read, mic, stop.
     func send(_ command: [String: Any]) {
         seq += 1
         var c = command
