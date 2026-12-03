@@ -47,7 +47,7 @@ Status: ✅ in the apps · 🟡 in part · ⬜ to come · ✖ not possible there
 | Identity, friend code and link, devices sharing one identity | ✅ | ✅ | ✅ | |
 | Who is online, what they play, when they are free, Join | ✅ | ✅ | ✅ | Join goes straight into the session in the app |
 | Chats with each friend and in groups, plans | ✅ | ✅ | ✅ | |
-| Notifications | ✅ (tray) | 🟡 | 🟡 | a notice while the app is open; in the background needs push (later) |
+| Notifications | ✅ (tray) | ✅ | 🟡 | a notice while the app is open; while it is closed or in the background, friends' messages, requests and friends who start hosting as the system's notifications: the page itself looks once without a window (friends.html?check). Android every 15 minutes at most (WorkManager; longer in Doze), iOS when iOS lets it (background app refresh: hours, or never after the app was swiped away). Instant news would need a push service: none without Google's or Apple's, or a UnifiedPush distributor (server change, not made) |
 
 Friends are the page's own (`web/friends.html` with `js/friendsapp.js`): its friends panel, which
 the page keeps the same as the desktop app's, in a web view that lives as long as the app, with the
@@ -102,8 +102,8 @@ has to be Chrome 90 or newer (else Friends say how to update it); iOS 16's is.
    sharing in the background; friends' taps on an Android phone; the intro film.
 5. **Phase 5 (2026-12-03, real devices untested):** Remote Play away from home over PSN, DualSense
    haptics and Android's adaptive triggers (on a cable), HDR, playing music of one's own to the
-   room, the chat's shortcodes and one's own link previews, choosing the statistics line. Friends'
-   news while the app is closed: under way.
+   room, the chat's shortcodes and one's own link previews, choosing the statistics line, friends'
+   news while the app is closed.
 
 Every phase is tested as the first one: the core against a real co-play host, the Android app in the
 emulator against `coplay-sim`, the iOS app in the simulator; and on the owner's devices (Fire TV

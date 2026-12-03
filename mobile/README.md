@@ -42,8 +42,10 @@ screen, as the desktop app's Host page does.
   emoji shortcodes and **previews of one's own links** in the chat, **the statistics line** of one's
   choice.
 
-Not yet: friends' news while the app is closed (under way). On iOS, friends' voices are not heard
-while This device is shared (iOS would send them back to them).
+- **Friends' news while the app is closed:** messages, requests and friends who start hosting as the
+  system's notifications; Android looks every 15 minutes at most, iOS when iOS lets it.
+
+On iOS, friends' voices are not heard while This device is shared (iOS would send them back to them).
 
 ## Installing them
 
