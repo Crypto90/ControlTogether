@@ -111,7 +111,7 @@ membership runs (see [supporters](supporters.md)). **Install a look…** takes s
 click on a look uses it, the bin removes it. **From the project**, below the installed ones,
 lists the project's looks that are not here yet (or newer than the one here), newest first: a
 supporter, or a buyer whose code covers it, installs one with a click; everybody else finds it
-on Ko-fi (`server/looks/psrpt_looks.php`). A new one comes every Monday (see "The look of the
+on Ko-fi (`server/looks/psrpt_looks.php`). A new one comes every Friday (see "The look of the
 week" below).
 
 - A look sets any of 20 colour roles (`gui/include/scenepacks.h`, `Roles()`): the ground,
@@ -168,8 +168,9 @@ week" below).
 
 ### The look of the week
 
-A new look of the project comes out every Monday: its day (`from` in the server's `looks.json`,
-UTC) is when the server starts listing and handing it out. The app (`LiveScenes`, the logic in
+A new look of the project comes out every Friday (since 4 December 2026; before, on Mondays): its day
+(`from` in the server's `looks.json`, UTC) is when the server starts listing and handing it out,
+and every weekday the app shows is taken from it. The app (`LiveScenes`, the logic in
 `gui/src/weeklylook.cpp`, tested in `build/gui/scenepacks-test`) shows it like this:
 
 - **Every card of From the project has its day**, "7 Dec · 3 € on Ko-fi", and the list is
@@ -183,17 +184,17 @@ UTC) is when the server starts listing and handing it out. The app (`LiveScenes`
   one while it is new and was never chosen here, whose line then says "Not tried yet". Such a
   look comes right after the app's own among the installed ones. The looks chosen at least once
   are kept in `looks/tried`.
-- **Next week's look, "Coming Monday"**: the weekday is the one its day falls on. The card comes
+- **Next week's look, "Coming Friday"**: the weekday is the one its day falls on. The card comes
   first under From the project (among the installed ones, after the new ones, when From the
   project has nothing to offer, as for a supporter who has every look): the look's tease (a
   picture of 12 × 7 pixels) blurred, a soft veil, a "?" and the hint in italics; below, "Next
   week's look" with its day and "in 5 days", "tomorrow" or "today", or "comes by itself" for a
   supporter whose looks install by themselves. The days are counted to 00:00 UTC of its day, in
-  calendar days where the user is: Monday 00:00 UTC is Sunday evening in New York, where it says
-  "today" on Sunday. Without a tease the card is a gradient in the app's colours. It leads
+  calendar days where the user is: Friday 00:00 UTC is Thursday evening in New York, where it says
+  "today" on Thursday. Without a tease the card is a gradient in the app's colours. It leads
   nowhere: there is nothing of the look to show yet.
-- **The countdown** under the list: the days left in large, when it comes ("Monday, 30
-  November"), and **Tell me on Monday** (`looks/tell_me`), which brings the notice below also to
+- **The countdown** under the list: the days left in large, when it comes ("Friday, 11
+  December"), and **Tell me on Friday** (`looks/tell_me`), which brings the notice below also to
   somebody who does not use stream scenes. For a supporter whose looks install by themselves it
   says that it installs itself instead, without the button.
 - **Install new looks by themselves** (only shown to a valid supporter, `looks/auto_install`, on
@@ -207,16 +208,16 @@ UTC) is when the server starts listing and handing it out. The app (`LiveScenes`
   no notice yet (`looks/noticed`) and was never chosen here, the main window shows a card on the
   start page with its picture, "New look this week", its name and a line ("Scenes, alerts and music
   of its own for your stream.", for a supporter "Included for you as a supporter."), ending with
-  "Next Monday: “<hint>”" when the next look's hint is known. **See it** opens Settings › Stream
+  "Next Friday: “<hint>”" when the next look's hint is known. **See it** opens Settings › Stream
   scenes at the looks; a supporter has **Install** instead (the look installs without being used),
   or **Ready to use** once it is here (which opens the looks too); **Not now** closes it. Never
   during a session, over another question, the intro or another page: it waits until the start
   page is free. Only for those who use stream scenes, as far as the settings tell: a look chosen now
   or before (`scenes/look`, `looks/tried`), a look installed, the overlay for OBS on, a stream key
-  saved for going live, or Twitch signed in; or who chose Tell me on Monday.
+  saved for going live, or Twitch signed in; or who chose Tell me on Friday.
 - **When the app asks for the list**: when the page opens, as before; and, without the page, 20
   seconds after the start and every 6 hours while the app runs, but only when a notice or an
-  install could follow (stream scenes used, Tell me on Monday, or a supporter whose looks install
+  install could follow (stream scenes used, Tell me on Friday, or a supporter whose looks install
   by themselves), and never during a session (then once it is over). Every hour the app also looks
   at the date: a new day changes what is new and the days left, and once next week's day has come
   the list is asked for again.

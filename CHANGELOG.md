@@ -4,6 +4,10 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
+## Unreleased
+
+- **A new look every Friday.** The look of the week and its controller skin now come out on Fridays instead of Mondays, since 4 December, in time for the weekend's streams. **Tell me on Friday** and the **Coming Friday** card follow by themselves, also in older versions of the app, which take the day from the looks server.
+
 ## 1.0.1
 
 - **New: how each of your guests is doing, while you host.** With the stream statistics on, the host now sees every guest too: in **Compact** a line each under your own, by default "● Nova · direct · 24 ms · 60 fps in · 0.3 % loss", the dot green, amber or red for how they do; in **Detailed** a card each with their round trip, jitter, frames arriving and shown, frame time and the longest lately, bit rate, loss, lost and dropped frames, decoding time, how they reach you (direct, through the relay, or in a browser) and a graph of their frame times of the last seconds. **Settings › Sound & Wi-Fi › Stream statistics while playing** chooses what each guest's line shows (**Each guest's line**), and **Your guests too** switches them off. The guests' apps and pages send what only they can measure once a second; a guest on an older app or page shows its round trip and loss. Asked for in [issue #12](https://github.com/Crypto90/ControlTogether/issues/12).

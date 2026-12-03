@@ -654,7 +654,7 @@ C.SettingsPage {
             }
         }
 
-        // "Coming Monday": the weekday it comes out, in the user's language
+        // "Coming Friday": the weekday it comes out, in the user's language
         Rectangle {
             x: 10
             y: 10
@@ -1033,8 +1033,8 @@ C.SettingsPage {
             id: byThemselvesRow
             visible: page.supporter
             title: qsTr("Install new looks by themselves")
-            subtitle: qsTr("Each Monday's look comes into this list on its own while you're a supporter. You choose when to use it.")
-            keywords: qsTr("automatic install new look weekly monday supporter download")
+            subtitle: qsTr("Each Friday's look comes into this list on its own while you're a supporter. You choose when to use it.")
+            keywords: qsTr("automatic install new look weekly friday supporter download")
             textMinimum: 200
             switchItem: byThemselvesToggle
 
@@ -1046,7 +1046,7 @@ C.SettingsPage {
             }
         }
 
-        // When next week's look comes: the days left, and Tell me on Monday (a notice in the main
+        // When next week's look comes: the days left, and Tell me on Friday (a notice in the main
         // window that day, also without stream scenes); for a supporter whose looks install by
         // themselves, that it does
         Rectangle {
