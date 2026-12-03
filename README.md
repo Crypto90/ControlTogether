@@ -216,7 +216,7 @@ Guests need **no console and no account**. The invite contains the host's addres
   <tr>
     <td width="50%">
       <h3>🎨 Looks and controller skins</h3>
-      A <b>look</b> gives your stream scenes their own colours, background, music, alerts and typeface, with a new one every week. Your <b>controller skin</b> shows on everybody's game picture and in their streams: a free colour, or one of the project's skins.
+      A <b>look</b> gives your stream scenes their own colours, background, music, alerts and typeface, with a new one every Friday. Your <b>controller skin</b> shows on everybody's game picture and in their streams: a free colour, or one of the project's skins, a new one every Friday with its look.
     </td>
     <td width="50%">
       <h3>📺 Controller only</h3>
@@ -475,7 +475,7 @@ Controller looks: DualSense in white, Midnight Black, Cosmic Red, Nova Pink, Sta
 
 </details>
 
-> **Just your own controller in OBS, without a session?** [CryptoPad](https://github.com/Crypto90/CryptoPad) is the project's small free app for that: the controller in your hands live in an OBS browser source, every button, both triggers and the sticks, in the real colours of your PS5, PS4 or Xbox controller, or in one of the [controller skins](docs/controller-skins.md). Your skins and your supporter key work there too, with the same code. Windows, macOS and Linux, open source.
+> **Just your own controller in OBS, without a session?** [CryptoPad](https://github.com/Crypto90/CryptoPad) is the project's small free app for that: the controller in your hands live in an OBS browser source, every button, both triggers and the sticks, in the real colours of your PS5, PS4 or Xbox controller, or in one of the [controller skins](docs/controller-skins.md). Your skins and your supporter key work there too, with the same code. It also plays that controller on your PS5 or PS4 over Remote Play, or on a ControlTogether [game computer](#-a-game-computer-your-steam-deck-or-pc-as-the-console), controller only, while it keeps drawing it. Windows, macOS and Linux, open source.
 
 ---
 
@@ -492,7 +492,7 @@ Choose **Arrange** in the stream menu to drag the pieces into place; the mouse w
   </tr>
 </table>
 
-**Controller skins** (since 0.8.1): everybody's controller in the look they chose for it, a free colour or one of the project's skins, on the shape of the controller they hold (PS5, PS4 or Xbox, or the one they chose under **Controller shape**), also in the OBS overlay; or one colour for all on your screen. Choose yours under **Settings → Controller skins**: skins in the app only, a free colour and the shape in a browser too ([docs/controller-skins.md](docs/controller-skins.md)). Every skin is included for supporters, or on [Ko-fi](https://ko-fi.com/crypto90/shop): 3 € each, 5 € a look with its skin, any 4 of your choice 9 €. The same skins, with the same code, put your own controller into OBS with [CryptoPad](https://github.com/Crypto90/CryptoPad).
+**Controller skins** (since 0.8.1): everybody's controller in the look they chose for it, a free colour or one of the project's skins, on the shape of the controller they hold (PS5, PS4 or Xbox, or the one they chose under **Controller shape**), also in the OBS overlay; or one colour for all on your screen. Choose yours under **Settings → Controller skins**: skins in the app only, a free colour and the shape in a browser too ([docs/controller-skins.md](docs/controller-skins.md)). Every skin is included for supporters, or on [Ko-fi](https://ko-fi.com/crypto90/shop): 3 € each, 5 € a look with its skin, any 4 of your choice 9 €. A new skin comes every Friday, with its look. The same skins, with the same code, put your own controller into OBS with [CryptoPad](https://github.com/Crypto90/CryptoPad).
 
 Three looks: transparent without boxes (the default), glass boxes, dark boxes. A set of choices is a **preset**: make as many as you like, for example one for playing and one for watching, and switch between them at any time.
 
@@ -644,8 +644,8 @@ Everything in the app stays free, and so does running your own servers. A suppor
 - ♥ **next to your name** in every session, and **your public rooms first** in the room list, with a ♥;
 - **the project's relay**, for when your upload is too small for all your friends;
 - **a room link of your own**, `play.controltogether.com/r/yourname`, that always leads to the session you are hosting, whatever invite it has, with a preview of its own in chat apps, **also in your stream**: Play with us and the other scenes show it with its QR code, so viewers scan it and land in your session;
-- **every look for your stream scenes** while you're a supporter: colours, a background, music, alerts and a typeface of their own, and **a new one every week**, first for supporters (each one can also be bought on its own, and then stays yours for good);
-- **every controller skin**, also the new ones: everybody in your sessions sees yours, and [CryptoPad](https://github.com/Crypto90/CryptoPad) puts it on your own controller in OBS (each one can also be bought on its own, with its look, or four of your choice, and then stays yours for good);
+- **every look for your stream scenes** while you're a supporter: colours, a background, music, alerts and a typeface of their own, and **a new one every Friday**, first for supporters (each one can also be bought on its own, and then stays yours for good);
+- **every controller skin**, also the new one every Friday: everybody in your sessions sees yours, and [CryptoPad](https://github.com/Crypto90/CryptoPad) puts it on your own controller in OBS (each one can also be bought on its own, with its look, or four of your choice, and then stays yours for good);
 - **the app's name off your scenes**, if you like;
 - your name in the credits if you like, and a say in what comes next.
 
