@@ -605,3 +605,19 @@ private final class LiveFan: DisplayFeed {
     func blob(_ hash: String, _ data: Data, skin: Bool) { hud?.blob(hash, data, skin: skin); stage?.feedBlob(hash, data, skin: skin) }
     func cam(_ slot: Int, _ jpeg: Data) { hud?.cam(slot, jpeg); stage?.feedCam(slot, jpeg) }
 }
+
+extension ct_pad {
+    /// A viewer action of the live stream held on top of what goes to the game (AppModel.sendPad): both count.
+    func merged(_ o: PadState) -> ct_pad {
+        func bigger(_ a: Int16, _ b: Int16) -> Int16 { abs(Int(a)) >= abs(Int(b)) ? a : b }
+        var p = self
+        p.buttons |= o.buttons
+        p.l2 = max(p.l2, o.l2)
+        p.r2 = max(p.r2, o.r2)
+        p.left_x = bigger(p.left_x, o.lx)
+        p.left_y = bigger(p.left_y, o.ly)
+        p.right_x = bigger(p.right_x, o.rx)
+        p.right_y = bigger(p.right_y, o.ry)
+        return p
+    }
+}

@@ -25,6 +25,8 @@ struct Player: Identifiable, Equatable {
     let avatar: String
     /// The host lets them play a game on its computer with mouse and keyboard.
     var keyMouse = false
+    /// Leaving, they may put the host's console to rest (the last friend in, where the host lets them).
+    var maySleep = false
 }
 
 /// One at a time: who plays, who is next, how long is left.
@@ -95,7 +97,8 @@ struct RoomState: Equatable {
                     canControl: p["canControl"] as? Bool ?? false, controller: p["controller"] as? Int ?? 0,
                     web: p["web"] as? Bool ?? false, supporter: p["supporter"] as? Bool ?? false,
                     mayWake: p["mayWake"] as? Bool ?? false, battery: p["battery"] as? Int ?? 255,
-                    media: p["media"] as? Int ?? 0, avatar: p["avatar"] as? String ?? "", keyMouse: p["keyMouse"] as? Bool ?? false)
+                    media: p["media"] as? Int ?? 0, avatar: p["avatar"] as? String ?? "", keyMouse: p["keyMouse"] as? Bool ?? false,
+                    maySleep: p["maySleep"] as? Bool ?? false)
             })
     }
 }
@@ -609,8 +612,21 @@ final class Session: ObservableObject {
     func withLiveHandle(_ body: (OpaquePointer) -> Void) { withHandle(body) }
 
     func setPad(_ p: PadState) {
+        var pad = ct_pad()
+        pad.buttons = p.buttons
+        pad.l2 = p.l2
+        pad.r2 = p.r2
+        pad.left_x = p.lx
+        pad.left_y = p.ly
+        pad.right_x = p.rx
+        pad.right_y = p.ry
+        setPadFull(pad)
+    }
+
+    /// The controller with its touchpad's fingers (Touchpad from the D-pad, SessionSettings.swift).
+    func setPadFull(_ p: ct_pad) {
         withHandle { h in
-            var pad = ct_pad(buttons: p.buttons, l2: p.l2, r2: p.r2, left_x: p.lx, left_y: p.ly, right_x: p.rx, right_y: p.ry)
+            var pad = p
             ct_session_set_pad(h, &pad)
         }
     }
@@ -693,8 +709,9 @@ final class Session: ObservableObject {
     func wake() { withHandle { ct_session_wake($0) } }
     func requestKeyframe() { withHandle { ct_session_request_keyframe($0) } }
 
-    /// Leaves: says goodbye to the host off the main thread.
-    func close() {
+    /// Leaves: says goodbye to the host off the main thread. `resting`: and asks it to put its console
+    /// to rest, where the host lets us (General › Closing the stream, ct_session_free_resting).
+    func close(resting: Bool = false) {
         lock.lock()
         if closed { lock.unlock(); return }
         closed = true
@@ -708,7 +725,7 @@ final class Session: ObservableObject {
         if joining { return } // the joining thread frees it once connect has returned
         DispatchQueue.global().async { [audio] in
             own?.close() // before the session it plays to
-            if let h { ct_session_free(h) }
+            if let h { if resting { _ = ct_session_free_resting(h) } else { ct_session_free(h) } }
             audio.stop()
         }
     }

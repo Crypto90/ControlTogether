@@ -692,6 +692,20 @@ object LiveStream {
         main.postDelayed({ if (viewerGen == gen) clearViewer() }, min(ms, 10000).toLong())
     }
 
+    /** The viewer action held now, onto what goes to the game (PlayInput's 13 ints: buttons, l2, r2, lx, ly, rx, ry, touch). */
+    fun viewerOnto(pad: IntArray) {
+        val v = viewer
+        if (v == PadState() || pad.size < 7) return
+        fun bigger(a: Int, b: Int) = if (kotlin.math.abs(a) >= kotlin.math.abs(b)) a else b
+        pad[0] = pad[0] or v.buttons
+        pad[1] = maxOf(pad[1], v.l2)
+        pad[2] = maxOf(pad[2], v.r2)
+        pad[3] = bigger(pad[3], v.lx)
+        pad[4] = bigger(pad[4], v.ly)
+        pad[5] = bigger(pad[5], v.rx)
+        pad[6] = bigger(pad[6], v.ry)
+    }
+
     private fun clearViewer() {
         viewerGen++
         if (viewer == PadState()) return

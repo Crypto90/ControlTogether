@@ -21,9 +21,10 @@ add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../../../../core" ctmobile)
 
 # picture.cpp: the decoder chosen and the picture's own colours (OpenGL ES, the system's EGL and GLESv2);
 # jni_settings.cpp: the settings' servers, Recent sessions' look, the Jam, an app's sound as music;
+# jni_play.cpp: the session settings (Touchpad from the D-pad, the voice tests, leaving with Rest mode)
 # jni_host.cpp: hosting's turns, each their own, chat marks, guests' statistics, the room link
 # jni_own.cpp: one's own console and game computer's quality, microphone, waking and Steam
 # going live and the stream scenes' looks: live_*.cpp, looks_*.cpp
 file(GLOB _ct_live_jni CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/live_*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/looks_*.cpp")
-add_library(controltogether SHARED jni.cpp jni_room.cpp jni_settings.cpp jni_host.cpp jni_own.cpp hdr.cpp picture.cpp ${_ct_live_jni})
+add_library(controltogether SHARED jni.cpp jni_room.cpp jni_settings.cpp jni_play.cpp jni_host.cpp jni_own.cpp hdr.cpp picture.cpp ${_ct_live_jni})
 target_link_libraries(controltogether PRIVATE ctmobile android log mediandk dl EGL GLESv2)

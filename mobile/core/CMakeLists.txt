@@ -121,6 +121,9 @@ add_library(ctmobile STATIC include/ctmobile.h src/ctmobile.cpp src/ctgc.cpp src
 	"${CTMOBILE_ROOT}/gui/src/keymousepad.cpp")
 # The DualSense's effects and haptics, and the picture's colours (HDR)
 target_sources(ctmobile PRIVATE src/ctfeedback.cpp src/ctvideo.cpp)
+# What the desktop's settings do to a session (include/ctplay.h): the D-pad as a touchpad, the
+# voice chat's mark, the speaker test's chime
+target_sources(ctmobile PRIVATE include/ctplay.h src/ctplay.cpp src/ctplay_internal.h)
 target_include_directories(ctmobile PRIVATE "${CTMOBILE_ROOT}/gui/include")
 
 # The room's extras (include/ctroom.h): one's own music to the room, the chat's emoji and link

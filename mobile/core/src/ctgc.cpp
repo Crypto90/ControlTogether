@@ -8,6 +8,7 @@
 #include "ctmobile.h"
 #include "ctinternal.h"
 #include "ctlive_internal.h"
+#include "ctplay_internal.h"
 #include "ctgc_own.h"
 
 #include <coplay/gamecomputer.h>
@@ -418,14 +419,7 @@ void ct_gc_set_pad(ct_gc *gc, const ct_pad *p, int kind)
 {
 	if(!gc || !p || !gc->started)
 		return;
-	PadState s;
-	s.buttons = p->buttons;
-	s.l2 = p->l2;
-	s.r2 = p->r2;
-	s.left_x = p->left_x;
-	s.left_y = p->left_y;
-	s.right_x = p->right_x;
-	s.right_y = p->right_y;
+	const PadState s = ctplay::Pad(*p); // the touchpad's fingers too
 	const uint8_t k = kind == CT_CONTROLLER_DUALSENSE ? kGcPadDualSense : kind == CT_CONTROLLER_DUALSHOCK4 ? kGcPadDualShock4 : kGcPadXbox360;
 	// The host's own alone, also before sharing (what it holds counts from the start of a sharing on)
 	bool changed = false;

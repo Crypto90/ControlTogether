@@ -199,22 +199,76 @@ final class Pads: ObservableObject {
     }
 
     private func attach(_ controller: GCController?) {
-        guard let pad = controller?.extendedGamepad else { return }
+        guard let controller, let pad = controller.extendedGamepad else { return }
         connected = true
         // The home button goes to the game, not to the system's own screen
         pad.buttonHome?.preferredSystemGestureState = .disabled
         pad.buttonOptions?.preferredSystemGestureState = .disabled
-        let name = controller?.vendorName ?? ""
+        let name = controller.vendorName ?? ""
+        let nintendo = Self.isNintendo(controller)
         pad.valueChangedHandler = { [weak self, weak controller] gamepad, _ in
-            guard let self else { return }
+            guard let self, let controller else { return }
+            // Teach a controller its buttons (SessionSettings.swift): the dialog has the controller first
+            if let listen = PadCapture.listener, listen(controller, controller.physicalInputProfile) { return }
             self.kind = Self.kind(of: gamepad)
             self.name = name
-            self.state = Self.state(of: gamepad)
-            self.onEach?(controller, Self.state(of: gamepad)) // each its own player on a game computer (PadPlayers), before the send
+            self.state = self.mapped(controller, gamepad, nintendo: nintendo)
+            self.onEach?(controller, self.state) // each its own player on a game computer (PadPlayers), before the send
             self.noteUse(self.state)
             self.onChange?(self.state)
             self.onTest?(self.state)
         }
+    }
+
+    // ---- Controllers › Teach a controller its buttons, Buttons by position (SessionSettings.swift)
+
+    private var maps: [String: PadMap?] = [:]
+    private var mapsSeen = -1
+    private var micHeld = false
+
+    /// The controller as taught, else by its labels; by position where Buttons by position says so.
+    private func mapped(_ c: GCController, _ g: GCExtendedGamepad, nintendo: Bool) -> PadState {
+        var plain = Self.state(of: g)
+        let v = PlaySettings.shared.version
+        if v != mapsSeen {
+            mapsSeen = v
+            maps = [:]
+        }
+        let id = PadMap.id(of: c)
+        let map: PadMap?
+        if let cached = maps[id] {
+            map = cached
+        } else {
+            map = PadMap.read(PlaySettings.mapping(id))
+            maps[id] = .some(map)
+        }
+        if let map {
+            // A taught Mic button: the session's microphone on or off (App.swift)
+            let held = map.micHeld(c.physicalInputProfile)
+            if held && !micHeld { StreamMenu.shared.micButton() }
+            micHeld = held
+            return map.state(c.physicalInputProfile, plain: plain)
+        }
+        // iOS gives a Nintendo-style controller's buttons by their labels (its A, on the right, is Cross), as the
+        // desktop's default: by position, the bottom one is Cross, A and B swap, and X and Y
+        if nintendo && PlaySettings.byPosition { plain.buttons = Self.swapFaces(plain.buttons) }
+        return plain
+    }
+
+    private static func isNintendo(_ c: GCController) -> Bool {
+        let s = (c.productCategory + " " + (c.vendorName ?? "")).lowercased()
+        return s.contains("switch") || s.contains("joy-con") || s.contains("nintendo")
+    }
+
+    private static func swapFaces(_ b: UInt32) -> UInt32 {
+        let cross = UInt32(CT_BUTTON_CROSS), circle = UInt32(CT_BUTTON_CIRCLE)
+        let square = UInt32(CT_BUTTON_SQUARE), triangle = UInt32(CT_BUTTON_TRIANGLE)
+        var out = b & ~(cross | circle | square | triangle)
+        if b & cross != 0 { out |= circle }
+        if b & circle != 0 { out |= cross }
+        if b & square != 0 { out |= triangle }
+        if b & triangle != 0 { out |= square }
+        return out
     }
 
     /// Each controller's own state as it changes (several in hand, each its own player: Own.swift's PadPlayers).

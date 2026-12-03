@@ -132,9 +132,9 @@ H="$OUT/headers"
 rm -rf "$H" "$OUT/CTCore.xcframework"
 mkdir -p "$H"
 # ctmobile.h and the room's extras it includes (ctroom.h: one's own music, the chat's emoji and previews, the stats' line;
-# ctown.h: one's own console and game computer's quality, microphone, waking and Steam);
+# ctown.h: one's own console and game computer's quality, microphone, waking and Steam; ctplay.h: the session settings);
 # going live (ctlive.h) and the stream scenes' looks (ctlooks.h, where there is one)
-cp "$ROOT/mobile/core/include/ctmobile.h" "$ROOT/mobile/core/include/ctroom.h" "$ROOT/mobile/core/include/ctown.h" \
+cp "$ROOT/mobile/core/include/ctmobile.h" "$ROOT/mobile/core/include/ctroom.h" "$ROOT/mobile/core/include/ctown.h" "$ROOT/mobile/core/include/ctplay.h" \
 	"$ROOT/mobile/core/include/ctlive.h" "$H/"
 LOOKS_HEADER=""
 if [ -f "$ROOT/mobile/core/include/ctlooks.h" ]; then
@@ -145,6 +145,7 @@ cat > "$H/module.modulemap" <<MAP
 module CTCore {
     header "ctmobile.h"
     header "ctroom.h"
+    header "ctplay.h"
     header "ctown.h"
     header "ctlive.h"
 $LOOKS_HEADER

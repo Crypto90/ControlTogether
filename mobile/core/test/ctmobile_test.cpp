@@ -13,6 +13,7 @@
 
 #include <opus.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -971,6 +972,179 @@ static void RoomControls()
 	}
 }
 
+/**
+ * What the desktop's settings do to a session (ctplay.h): Touchpad from the D-pad (the switch, a
+ * finger at the edge that moves every 10 ms and lifts half a second after), the microphone's level
+ * and the voice chat's mark, the speaker test's chime (left, right, both).
+ */
+static void SessionSettings()
+{
+	// ---- Touchpad from the D-pad, with the desktop's defaults: step 30, L1 + R1 + D-pad up
+	ct_dpad_touch *t = ct_dpad_touch_new();
+	const uint32_t combo = CT_BUTTON_L1 | CT_BUTTON_R1 | CT_BUTTON_DPAD_UP;
+	ct_dpad_touch_setup(t, 1, 30, combo);
+	ct_pad p{};
+	p.buttons = CT_BUTTON_DPAD_LEFT;
+	CHECK(ct_dpad_touch_apply(t, &p, 1000) == 0); // not swiping: the D-pad is the D-pad
+	CHECK(p.buttons == CT_BUTTON_DPAD_LEFT && p.touch_id[0] == 0);
+	// The switch: swiping on, once per holding
+	p = ct_pad{};
+	p.buttons = combo;
+	ct_dpad_touch_apply(t, &p, 1010);
+	CHECK(ct_dpad_touch_swiping(t) == 1);
+	CHECK((p.buttons & combo) == (CT_BUTTON_L1 | CT_BUTTON_R1)); // the D-pad's own button is the finger's now
+	p = ct_pad{};
+	p.buttons = combo;
+	ct_dpad_touch_apply(t, &p, 1020);
+	CHECK(ct_dpad_touch_swiping(t) == 1);
+	// Let go of everything: the finger the switch put down at the top lifts after half a second
+	p = ct_pad{};
+	CHECK(ct_dpad_touch_apply(t, &p, 1030) == 1);
+	p = ct_pad{};
+	CHECK(ct_dpad_touch_apply(t, &p, 1600) == 0);
+	CHECK(p.touch_id[0] == 0);
+	// Right: a finger at the right edge, half way down; no D-pad for the console
+	p = ct_pad{};
+	p.buttons = CT_BUTTON_DPAD_RIGHT | CT_BUTTON_CROSS;
+	CHECK(ct_dpad_touch_apply(t, &p, 2000) == 1);
+	CHECK(p.buttons == CT_BUTTON_CROSS);
+	CHECK(p.touch_id[0] != 0 && p.touch_x[0] == 1920 && p.touch_y[0] == 539);
+	const uint8_t first = p.touch_id[0];
+	// Left, held 100 ms: ten steps of 30 to the left
+	p = ct_pad{};
+	p.buttons = CT_BUTTON_DPAD_LEFT;
+	ct_dpad_touch_apply(t, &p, 2000);
+	p = ct_pad{};
+	p.buttons = CT_BUTTON_DPAD_LEFT;
+	CHECK(ct_dpad_touch_apply(t, &p, 2100) == 1);
+	CHECK(p.touch_id[0] == first && p.touch_x[0] == 1920 - 300 && p.touch_y[0] == 539);
+	// Let go, and again within half a second: the same finger goes on from there
+	p = ct_pad{};
+	CHECK(ct_dpad_touch_apply(t, &p, 2110) == 1);
+	CHECK(p.touch_id[0] == first);
+	p = ct_pad{};
+	p.buttons = CT_BUTTON_DPAD_DOWN;
+	ct_dpad_touch_apply(t, &p, 2400);
+	p = ct_pad{};
+	p.buttons = CT_BUTTON_DPAD_DOWN;
+	ct_dpad_touch_apply(t, &p, 2450);
+	CHECK(p.touch_id[0] == first && p.touch_x[0] == 1620 && p.touch_y[0] == 539 + 150);
+	// Far down: it stops at the edge
+	p = ct_pad{};
+	p.buttons = CT_BUTTON_DPAD_DOWN;
+	ct_dpad_touch_apply(t, &p, 9000);
+	CHECK(p.touch_y[0] == 1079);
+	// Let go for longer: it lifts; the next is a new finger at its edge
+	p = ct_pad{};
+	ct_dpad_touch_apply(t, &p, 9010);
+	p = ct_pad{};
+	CHECK(ct_dpad_touch_apply(t, &p, 9600) == 0 && p.touch_id[0] == 0);
+	p = ct_pad{};
+	p.buttons = CT_BUTTON_DPAD_UP;
+	ct_dpad_touch_apply(t, &p, 9700);
+	CHECK(p.touch_id[0] != 0 && p.touch_id[0] != first && p.touch_x[0] == 960 && p.touch_y[0] == 0);
+	// A finger of the controller's own stays first; the D-pad's takes the second
+	p = ct_pad{};
+	p.buttons = CT_BUTTON_DPAD_UP;
+	p.touch_id[0] = 9;
+	p.touch_x[0] = 100;
+	ct_dpad_touch_apply(t, &p, 9710);
+	CHECK(p.touch_id[0] == 9 && p.touch_x[0] == 100 && p.touch_id[1] != 0 && p.touch_y[1] == 0);
+	// The switch again: the D-pad is the D-pad
+	p = ct_pad{};
+	p.buttons = combo;
+	ct_dpad_touch_apply(t, &p, 9800);
+	CHECK(ct_dpad_touch_swiping(t) == 0 && p.touch_id[0] == 0);
+	CHECK(p.buttons == combo);
+	// Off in the settings: nothing changes, whatever is held
+	ct_dpad_touch_setup(t, 0, 30, combo);
+	p = ct_pad{};
+	p.buttons = combo;
+	CHECK(ct_dpad_touch_apply(t, &p, 9900) == 0 && ct_dpad_touch_swiping(t) == 0 && p.buttons == combo);
+	ct_dpad_touch_free(t);
+
+	// ---- The microphone's level, and the voice chat's mark (RMS 160, about -46 dBFS)
+	std::vector<int16_t> quiet(960, 0), loud(960);
+	for(size_t i = 0; i < loud.size(); i++)
+		loud[i] = static_cast<int16_t>(std::sin(i * 0.1) * 16000);
+	CHECK(ct_mic_level(quiet.data(), quiet.size()) == 0);
+	const int gate = ct_mic_gate();
+	CHECK(gate == static_cast<int>((20.0 * std::log10(160.0 / 32768.0) + 60.0) / 60.0 * 100.0));
+	CHECK(gate > 20 && gate < 30);
+	const int level = ct_mic_level(loud.data(), loud.size()); // RMS 11314: -9.2 dBFS
+	CHECK(level == 84);
+	std::vector<int16_t> mark(960, 160);
+	CHECK(ct_mic_level(mark.data(), mark.size()) == gate);
+
+	// ---- The speaker test's chime: 3.2 s of stereo; the left alone first, the right next, then both
+	const size_t frames = ct_test_chime(nullptr, 0);
+	CHECK(frames == 153600);
+	std::vector<int16_t> chime(frames * 2);
+	CHECK(ct_test_chime(chime.data(), frames) == frames);
+	auto peak = [&](size_t from_ms, size_t to_ms, int side) {
+		int m = 0;
+		for(size_t i = from_ms * 48; i < to_ms * 48; i++)
+			m = std::max(m, std::abs(static_cast<int>(chime[2 * i + side])));
+		return m;
+	};
+	CHECK(peak(0, 840, 0) > 4000 && peak(0, 840, 1) < 50);
+	CHECK(peak(860, 1690, 1) > 4000);
+	CHECK(peak(1710, 2500, 0) > 2000 && peak(1710, 2500, 1) > 2000);
+	CHECK(std::max(peak(0, 3200, 0), peak(0, 3200, 1)) <= 11500); // about -9 dBFS at its loudest
+	CHECK(peak(3195, 3200, 0) < 600); // it fades out
+}
+
+/**
+ * Closing the stream as a guest: the host's Last one out may rest it lets the last friend in ask
+ * for rest ("maySleep" on their player); leaving that way, the host's app hears "sleep". Without
+ * it, nothing is asked.
+ */
+static void GuestRests()
+{
+	char why[256] = "";
+	ControlSeen hs;
+	ct_callbacks hcb = ControlCallbacks(hs);
+	ct_host *h = ct_host_new("Rest", nullptr, 0, 7, 0, &hcb, why, sizeof(why));
+	CHECK(h != nullptr);
+	if(!h)
+		return;
+	ct_host_set_network(h, 0, "off");
+	char inv[1024] = "";
+	CHECK(ct_host_start(h, "127.0.0.1", inv, sizeof(inv), why, sizeof(why)) == 1);
+	GuestSeen ava, ben;
+	ct_callbacks acb = GuestCallbacks(ava), bcb = GuestCallbacks(ben);
+	// Not allowed: an ordinary goodbye
+	ct_session *b = ct_session_new(inv, "Ben", 502, CT_CONTROLLER_XBOX, &bcb, why, sizeof(why));
+	CHECK(b != nullptr);
+	if(b)
+	{
+		CHECK(ct_session_connect(b, why, sizeof(why)) == 1);
+		ct_session_start(b);
+		CHECK(WaitFor([&] { return ben.Says("\"maySleep\":false"); }, 3000));
+		CHECK(ct_session_free_resting(b) == 0);
+		CHECK(WaitFor([&] { return !hs.Says("\"Ben\""); }, 3000));
+		CHECK(!hs.Heard("\"event\":\"sleep\""));
+	}
+	// Allowed, and the last one in
+	ct_host_set_guests_may_sleep(h, 1);
+	ct_session *a = ct_session_new(inv, "Ava", 501, CT_CONTROLLER_DUALSENSE, &acb, why, sizeof(why));
+	CHECK(a != nullptr);
+	if(a)
+	{
+		CHECK(ct_session_connect(a, why, sizeof(why)) == 1);
+		ct_session_start(a);
+		// Her own player's maySleep (the host's own entry has one too)
+		CHECK(WaitFor([&] {
+			std::lock_guard<std::mutex> lock(ava.mutex);
+			const size_t at = ava.state.find("\"name\":\"Ava\"");
+			return at != std::string::npos && ava.state.find("\"maySleep\":true", at) == ava.state.find("\"maySleep\":", at);
+		}, 3000));
+		CHECK(ct_session_free_resting(a) == 1);
+		CHECK(WaitFor([&] { return hs.Heard("\"event\":\"sleep\"") && hs.Heard("\"name\":\"Ava\""); }, 3000));
+	}
+	ct_host_free(h);
+}
+
 // ------------------------------------------------------------------ hosting: turns, each their own, chat
 
 /** What a player of the turns test sees: the state, the chat and its marks, rumble. */
@@ -1399,6 +1573,7 @@ static void HostTurnsEachChat()
 int main()
 {
 	TestVideoColour();
+	SessionSettings();
 
 	// A host, as the desktop app runs it while sharing its console
 	HostConfig hc;
@@ -1778,6 +1953,24 @@ int main()
 	std::vector<int16_t> speech(441 * 4, 2000); // 40 ms at 44.1 kHz: resampled to two 20 ms frames
 	ct_session_mic(s, speech.data(), speech.size(), 44100);
 	CHECK(WaitFor([&] { return host_voice > 0; }, 3000));
+	{
+		// Half a second after the last loud moment (450 ms), quiet frames are left out
+		std::vector<int16_t> hush(960 * 30, 0);
+		ct_session_mic(s, hush.data(), hush.size(), 48000);
+		std::this_thread::sleep_for(std::chrono::milliseconds(300));
+		const int before = host_voice;
+		ct_session_mic(s, hush.data(), hush.size(), 48000);
+		std::this_thread::sleep_for(std::chrono::milliseconds(300));
+		CHECK(host_voice == before);
+		// A murmur under the mark too
+		std::vector<int16_t> murmur(960 * 10, 100);
+		ct_session_mic(s, murmur.data(), murmur.size(), 48000);
+		std::this_thread::sleep_for(std::chrono::milliseconds(300));
+		CHECK(host_voice == before);
+		// Loud again: heard
+		ct_session_mic(s, speech.data(), speech.size(), 44100);
+		CHECK(WaitFor([&] { return host_voice > before; }, 3000));
+	}
 	(void)heard;
 
 	// The controller: what we press reaches the host
@@ -1786,6 +1979,20 @@ int main()
 	pad.left_x = 20000;
 	ct_session_set_pad(s, &pad);
 	CHECK(WaitFor([&] { return input_changes > 0; }, 3000));
+	// The touchpad's fingers too (Touchpad from the D-pad): ids from 1 in ct_pad, from 0 for the console
+	pad.touch_id[0] = 5;
+	pad.touch_x[0] = 1900;
+	pad.touch_y[0] = 540;
+	CHECK(WaitFor([&] {
+		ct_session_set_pad(s, &pad);
+		const PadState m = host.MixedInput();
+		return m.touches[0].id == 4 && m.touches[0].x == 1900 && m.touches[0].y == 540 && m.touches[1].id == -1;
+	}, 3000));
+	pad.touch_id[0] = 0;
+	CHECK(WaitFor([&] {
+		ct_session_set_pad(s, &pad);
+		return host.MixedInput().touches[0].id == -1;
+	}, 3000));
 
 	// Everybody's inputs, for the display on the game picture: ours among them; and our look
 	ct_session_want_inputs(s, 1);
@@ -2756,6 +2963,7 @@ int main()
 
 	RoomExtras();
 	RoomControls();
+	GuestRests();
 	HostTurnsEachChat();
 
 	std::printf("ctmobile %s: %s\n", ct_version(), failures ? "FAILED" : "all passed");

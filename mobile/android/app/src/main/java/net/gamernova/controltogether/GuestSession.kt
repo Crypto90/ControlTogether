@@ -32,6 +32,8 @@ data class Player(
     val avatar: String,
     /** The host lets them play a game on its computer with mouse and keyboard. */
     val keyMouse: Boolean = false,
+    /** The host lets them put its console to rest when they leave (General › Closing the stream). */
+    val maySleep: Boolean = false,
 )
 
 /** One at a time: who plays, who is next, how long is left. */
@@ -84,6 +86,7 @@ data class RoomState(
                     media = p.optInt("media"),
                     avatar = p.optString("avatar"),
                     keyMouse = p.optBoolean("keyMouse"),
+                    maySleep = p.optBoolean("maySleep"),
                 )
             }
             val c = o.optJSONObject("control")
@@ -405,6 +408,12 @@ class GuestSession(
             Native.setPad(handle, p.buttons, p.l2, p.r2, p.lx, p.ly, p.rx, p.ry)
     }
 
+    /** The controller with the touchpad's fingers (PlayInput: Touchpad from the D-pad). */
+    fun setPadFull(pad: IntArray) = synchronized(lock) { if (started && !closed) PlayNative.setPad(handle, pad) }
+
+    /** Closing the stream with Rest mode: leaving asks the host to put its console to rest (where it lets us). */
+    fun restOnLeave() = synchronized(lock) { if (started && !closed) PlayNative.restOnLeave(handle) }
+
     fun setController(kind: Int) = synchronized(lock) {
         controllerKind = kind
         if (started && !closed)
@@ -531,7 +540,7 @@ class GuestSession(
             if (slot in _mutedForMe.value) return
             noteVoice(slot, pcm, count)
         }
-        val out = synchronized(audio) { audio.getOrPut(stream) { AudioOut(voice = stream >= 16) } }
+        val out = synchronized(audio) { audio.getOrPut(stream) { AudioOut(voice = stream >= 16, game = stream == 0) } }
         out.volume = when { stream >= 16 -> voiceVolume; stream == 1 -> musicVolume; else -> gameVolume }
         out.write(pcm, count, channels, rate)
     }
@@ -683,9 +692,17 @@ class GuestSession(
     }.getOrNull()
 }
 
-/** One sound: as little buffered as the device allows, newest first when it falls behind. */
-class AudioOut(private val voice: Boolean = false) {
+/**
+ * One sound: as little buffered as the device allows, newest first when it falls behind. The game's
+ * (game = true) waits for Settings › Sound › Sound buffer first, and again after it ran dry.
+ */
+class AudioOut(private val voice: Boolean = false, private val game: Boolean = false) {
     private var track: AudioTrack? = null
+    private var bufferMs = 0
+    /** Samples written since it waits to start; it plays once the buffer holds them. */
+    private var primed = 0
+    private var playing = false
+    private var underruns = 0
     /** 0..1, applied as it changes. */
     var volume = 1f
         set(v) {
@@ -696,7 +713,8 @@ class AudioOut(private val voice: Boolean = false) {
 
     @Synchronized
     fun write(pcm: ShortArray, count: Int, ch: Int, r: Int) {
-        if (track == null || ch != channels || r != rate) {
+        val want = if (game) PlaySettings.soundBufferMs else 0
+        if (track == null || ch != channels || r != rate || want != bufferMs) {
             releaseLocked()
             val mask = if (ch == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO
             val min = AudioTrack.getMinBufferSize(r, mask, AudioFormat.ENCODING_PCM_16BIT)
@@ -714,16 +732,40 @@ class AudioOut(private val voice: Boolean = false) {
                         .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                         .build()
                 )
-                .setBufferSizeInBytes(maxOf(min, r / 10 * ch * 2)) // at most about 100 ms waiting
+                // At most about 100 ms waiting; the game's twice its Sound buffer, so that it can hold it
+                .setBufferSizeInBytes(if (game) maxOf(min, r * want / 1000 * ch * 2 * 2) else maxOf(min, r / 10 * ch * 2))
                 .setTransferMode(AudioTrack.MODE_STREAM)
             if (Build.VERSION.SDK_INT >= 26)
                 builder.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
-            track = runCatching { builder.build().also { it.setVolume(volume); it.play() } }.getOrNull()
+            track = runCatching { builder.build().also { it.setVolume(volume); if (!game) it.play() } }.getOrNull()
             channels = ch
             rate = r
+            bufferMs = want
+            playing = !game
+            primed = 0
+            underruns = 0
         }
-        track?.let { SoundDevices.route(it) } // Settings › Sound › Devices: the chosen speakers
-        track?.write(pcm, 0, count, AudioTrack.WRITE_NON_BLOCKING)
+        val t = track ?: return
+        SoundDevices.route(t) // Settings › Sound › Devices: the chosen speakers
+        t.write(pcm, 0, count, AudioTrack.WRITE_NON_BLOCKING)
+        if (!game) return
+        if (!playing) {
+            // The Sound buffer first: larger is smoother on a weak line, smaller has less delay
+            primed += count
+            if (primed >= r * bufferMs / 1000 * ch) {
+                runCatching { t.play() }
+                playing = true
+            }
+        } else if (Build.VERSION.SDK_INT >= 24) {
+            // It ran dry (the line hiccuped): fill the buffer again before it goes on
+            val u = runCatching { t.underrunCount }.getOrDefault(underruns)
+            if (u > underruns) {
+                underruns = u
+                runCatching { t.pause() }
+                playing = false
+                primed = count
+            }
+        }
     }
 
     @Synchronized

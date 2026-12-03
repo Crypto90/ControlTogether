@@ -100,7 +100,17 @@ struct PlayView: View {
             if phase == .active { session.video.restart() }
         }
         .onAppear { stats = model.settings.statsLevel }
-        .onChange(of: menu) { on in model.front = on || chatOpen }
+        .onChange(of: menu) { on in
+            model.front = on || chatOpen
+            model.menuFront = on
+        }
+        .onDisappear { model.menuFront = false }
+        // General › Stream menu on the controller: its buttons held together open and close the menu
+        .onReceive(StreamMenu.shared.$asked.dropFirst()) { _ in
+            guard session.phase == .playing, !chatOpen, model.stopAsk == nil else { return }
+            menu.toggle()
+            if menu { DispatchQueue.main.async { PadFocus.shared.focusFirst() } }
+        }
         .onChange(of: chatOpen) { on in model.front = on || menu }
     }
 
@@ -184,39 +194,41 @@ struct PlayView: View {
                 }
                 if let room = session.room { RoomActions(room: room, session: session) }
                 MusicCard(session: session)
+                // The controller moves around these too (PadFocus, SessionViews.swift)
                 Flow(spacing: 8) {
-                    Button("Chat") { chatOpen = true; menu = false }.buttonStyle(CtButtonStyle())
-                    Button("Friends") { menu = false; model.openFriends() }.buttonStyle(CtButtonStyle(primary: false))
+                    PadButton("Chat", id: "play.chat") { chatOpen = true; menu = false }
+                    PadButton("Friends", primary: false, id: "play.friends") { menu = false; model.openFriends() }
                     if model.hud != nil {
-                        Button("Overlays") { menu = false; model.hud?.options() }.buttonStyle(CtButtonStyle(primary: false))
+                        PadButton("Overlays", primary: false, id: "play.overlays") { menu = false; model.hud?.options() }
                     }
                     if session.room?.desktop == true {
-                        Button("Remote desktop") { menu = false; desktop = true }.buttonStyle(CtButtonStyle(primary: false))
+                        PadButton("Remote desktop", primary: false, id: "play.desktop") { menu = false; desktop = true }
                     }
-                    Button(touch ? "Hide touch" : "Touch controls") { touch.toggle() }.buttonStyle(CtButtonStyle(primary: false))
-                    Button(stats == 0 ? "Stats" : stats == 1 ? "Every number" : "Hide stats") {
+                    PadButton(touch ? "Hide touch" : "Touch controls", primary: false, id: "play.touch") { touch.toggle() }
+                    PadButton(stats == 0 ? "Stats" : stats == 1 ? "Every number" : "Hide stats", primary: false, id: "play.stats") {
                         stats = (stats + 1) % 3
                         model.settings.statsLevel = stats
                     }
-                    .buttonStyle(CtButtonStyle(primary: false))
                 }.padding(.top, 14)
                 Flow(spacing: 8) {
-                    Button(session.talking ? "Stop talking" : "Talk") { session.talk(!session.talking) }
-                        .buttonStyle(CtButtonStyle(primary: !session.talking))
+                    PadButton(session.talking ? "Stop talking" : "Talk", primary: !session.talking, id: "play.talk") { session.talk(!session.talking) }
                     if session.talking {
-                        Button(session.muted ? "Unmute" : "Mute") { session.mute(!session.muted) }.buttonStyle(CtButtonStyle(primary: false))
+                        PadButton(session.muted ? "Unmute" : "Mute", primary: false, id: "play.mute") { session.mute(!session.muted) }
                     }
                     if Webcam.available {
-                        Button(session.camera ? "Camera off" : "Camera") { model.camera(!session.camera) }.buttonStyle(CtButtonStyle(primary: false))
+                        PadButton(session.camera ? "Camera off" : "Camera", primary: false, id: "play.camera") { model.camera(!session.camera) }
                     }
                 }.padding(.top, 10)
                 LiveMenuSection(close: { menu = false })
                 Flow(spacing: 8) {
-                    Button("Back to the game") { menu = false }.buttonStyle(CtButtonStyle(primary: false))
-                    Button("Settings") { menu = false; model.settingsOpen = true }.buttonStyle(CtButtonStyle(primary: false))
-                    Button("Leave") { model.leave() }.buttonStyle(CtButtonStyle(primary: false))
+                    PadButton("Back to the game", primary: false, id: "play.back") { menu = false }
+                    PadButton("Settings", primary: false, id: "play.settings") { menu = false; model.settingsOpen = true }
+                    // General › Closing the stream: the host's console to rest, where the host lets us (App.swift)
+                    PadButton("Leave", primary: false, id: "play.leave") { model.askLeave() }
                 }.padding(.top, 10)
             }
+            .onAppear { PadFocus.shared.setBack(0) { menu = false } }
+            .onDisappear { PadFocus.shared.setBack(0, nil) }
             .padding(20)
             .frame(maxWidth: 440)
             .background(RoundedRectangle(cornerRadius: 22).fill(Ct.card))
