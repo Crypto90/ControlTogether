@@ -393,6 +393,8 @@ struct SettingsView: View {
                     if model.hostShare != nil || model.deviceShare.host != nil { note("Hosting settings count from the next sharing.") }
                 }
 
+                group("Notifications") { NotificationsOption() }
+
                 group("About") {
                     let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
                     Text("ControlTogether \(version)").font(Ct.font(15, .semibold)).foregroundColor(Ct.text)

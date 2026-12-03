@@ -37,6 +37,7 @@ class FriendsWeb(context: Context, private val events: Events) {
     }
 
     private val main = Handler(Looper.getMainLooper())
+    private val appContext: Context = context.applicationContext
 
     /**
      * Whether the system's web view reads the page's JavaScript (Chrome 90 and newer): an older one
@@ -87,6 +88,9 @@ class FriendsWeb(context: Context, private val events: Events) {
         loadUrl("https://appassets.androidplatform.net/assets/web/friends.html")
     }
 
+    // While the app is in the background, Android's periodic look goes through this page (FriendsNotify)
+    init { FriendsNotify.attach(this) }
+
     /** Detached from where it was shown, to be shown somewhere else. */
     fun detached(): WebView = view.also { (it.parent as? ViewGroup)?.removeView(it) }
 
@@ -100,6 +104,9 @@ class FriendsWeb(context: Context, private val events: Events) {
 
     /** In a friend's session (the game's name, or empty), or in none (null). */
     fun setPlaying(game: String?) = js("ctFriends.setPlaying(${if (game == null) "null" else JSONObject.quote(game)})")
+
+    /** A look at the inboxes now (FriendsNotify, in the background): what came comes as events, then {type: 'checked'}. */
+    fun check() = js("ctFriends.check()")
 
     /** What the app says before the page is up waits for it (opening Friends at the start, the profile). */
     private val waiting = ArrayList<String>()
@@ -130,8 +137,14 @@ class FriendsWeb(context: Context, private val events: Events) {
                 events.onReady()
             }
             "join" -> events.onJoin(m.optString("invite").ifEmpty { m.optString("web") }, m.optString("title"))
-            "count" -> events.onCount(m.optInt("news"), m.optInt("online"))
-            "event" -> events.onEvent(m.optString("kind"), m.optString("name"), m.optString("text"), m.optString("title"))
+            "count" -> {
+                if (m.has("on")) FriendsNotify.friendsOn(appContext, m.optBoolean("on"))
+                events.onCount(m.optInt("news"), m.optInt("online"))
+            }
+            // Not in front: Android's notification instead of the notice on the screen
+            "event" -> if (!FriendsNotify.fromPage(appContext, m))
+                events.onEvent(m.optString("kind"), m.optString("name"), m.optString("text"), m.optString("title"))
+            "checked" -> FriendsNotify.liveChecked()
             "close" -> events.onClose()
         }
     }

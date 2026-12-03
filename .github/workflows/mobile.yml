@@ -191,6 +191,22 @@ jobs:
           xcrun simctl io "$device" screenshot ../../dist/ios-friends.png
           xcrun simctl spawn "$device" log show --last 2m --predicate 'eventMessage CONTAINS "ControlTogether friends"' --style compact | tail -5 || true
           xcrun simctl terminate "$device" net.gamernova.controltogether || true
+          # Friends' news in the background (FriendsNotify): the page answers without a window while the
+          # app is in the background (friends are off here, so it has nothing to tell)
+          xcrun simctl launch "$device" net.gamernova.controltogether --friends-check
+          sleep 4
+          xcrun simctl launch "$device" com.apple.Preferences
+          # (only the app's lines: the log tool's own line names what it looks for)
+          for i in $(seq 1 40); do
+            xcrun simctl spawn "$device" log show --last 2m --style compact \
+              --predicate 'process == "ControlTogether" AND eventMessage CONTAINS "a look in the background"' | grep -qE "a look in the background(:| gave)" && break
+            sleep 2
+          done
+          xcrun simctl spawn "$device" log show --last 4m --style compact \
+            --predicate 'process == "ControlTogether" AND eventMessage CONTAINS "ControlTogether friends"' | tee ../../dist/ios-friends-check.txt
+          grep -q "a look in the background: off" ../../dist/ios-friends-check.txt
+          xcrun simctl terminate "$device" com.apple.Preferences || true
+          xcrun simctl terminate "$device" net.gamernova.controltogether || true
           xcrun simctl launch "$device" net.gamernova.controltogether --settings
           sleep 6
           xcrun simctl io "$device" screenshot ../../dist/ios-settings.png
@@ -207,12 +223,19 @@ jobs:
           xcrun simctl launch "$device" net.gamernova.controltogether --looks --looks-skins
           sleep 30
           xcrun simctl io "$device" screenshot ../../dist/ios-skins-2.png
+      - name: Why the app stopped
+        if: failure()
+        run: |
+          for f in $(ls -t ~/Library/Logs/DiagnosticReports/ControlTogether* 2>/dev/null | head -2); do echo "== $f"; head -c 12000 "$f"; echo; done
+          xcrun simctl spawn booted log show --last 15m --style compact \
+            --predicate 'process == "ControlTogether" AND (messageType == fault OR messageType == error OR eventMessage CONTAINS[c] "exception" OR eventMessage CONTAINS[c] "assert")' | tail -60 || true
       - uses: actions/upload-artifact@v4
         with:
           name: ios
           path: |
             dist/*.ipa
             dist/*.png
+            dist/*.txt
 
   android-test:
     name: Android, joining a session in the emulator
@@ -279,6 +302,15 @@ jobs:
             adb shell input swipe 160 560 160 60 400
             sleep 1
             adb exec-out screencap -p > dist/android-settings-4.png
+            adb shell am force-stop net.gamernova.controltogether
+            # Friends' news in the background (FriendsCheck): the page answers without a window, the app
+            # in the background (friends are off here, so it has nothing to tell)
+            adb shell am start -n net.gamernova.controltogether/.MainActivity --ez friends_check true
+            sleep 2
+            adb shell input keyevent KEYCODE_HOME
+            for i in $(seq 1 45); do adb logcat -d -s ControlTogether:* | grep -q "a look in the background" && break; sleep 1; done
+            adb logcat -d -s ControlTogether:* | grep "friends" | tee dist/android-friends-check.txt
+            grep -q "a look in the background: off" dist/android-friends-check.txt
             adb shell am force-stop net.gamernova.controltogether
             # Controller skins: the page's page with the project's skins (from the live looks server)
             adb shell am start -n net.gamernova.controltogether/.MainActivity --ez looks true

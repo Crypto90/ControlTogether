@@ -315,6 +315,8 @@ fun SettingsScreen(
             }
         }
 
+        item { NotificationsGroup() }
+
         item { UpdatesGroup() }
 
         item {
