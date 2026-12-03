@@ -1688,6 +1688,22 @@ void ct_host::RoomHooks(HostCallbacks &hcb, HostConfig &c)
 			ct_gc_desktop(gc, 0, pointer_x, pointer_y, 0, 0, nullptr, 0, 1);
 	};
 	pointer.SetOut(out);
+#if CTMOBILE_CONSOLE
+	// The router forwards the ports while sharing, where it lets the app ask (not with a relay: nobody comes
+	// here). Made before the Host runs, so that the state never reads it while it is being made
+	if(upnp_wanted && !c.relay.Valid())
+	{
+		ports = std::make_unique<CoPlayPortMapping>([this] {
+			// On the router's thread, which waits meanwhile: only news for the room thread
+			upnp_changed = true;
+			{
+				std::lock_guard<std::mutex> lock(room_mutex);
+				room_poke = true;
+			}
+			room_wake.notify_all();
+		});
+	}
+#endif
 }
 
 void ct_host::RoomStarted()
@@ -1699,18 +1715,8 @@ void ct_host::RoomStarted()
 	host->SetGuestSystemButtons(system_buttons);
 	host->SetKeyMouseForNewcomers(key_mouse_newcomers);
 #if CTMOBILE_CONSOLE
-	// The router forwards the ports while sharing, where it lets the app ask (not with a relay: nobody comes here)
-	if(upnp_wanted && !config.relay.Valid())
+	if(ports)
 	{
-		ports = std::make_unique<CoPlayPortMapping>([this] {
-			// On the router's thread, which waits meanwhile: only news for the room thread
-			upnp_changed = true;
-			{
-				std::lock_guard<std::mutex> lock(room_mutex);
-				room_poke = true;
-			}
-			room_wake.notify_all();
-		});
 		std::vector<uint16_t> open = { host->Port() };
 		if(config.web.enabled && config.web.port > 0 && WebGuestsSupported())
 			open.push_back(config.web.port);
