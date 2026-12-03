@@ -851,9 +851,9 @@ void LiveScenes::Refresh()
 	QVariantList steps;
 	const QString room = d["roomTitle"].toString();
 	const QString host_for_steps = host_name.isEmpty() ? tr("the host") : host_name;
-	const QString last_step = policy == 2 ? tr("Plug in a controller and join – you play right away.")
-		: policy == 1 ? tr("Plug in a controller and join – %1 lets you play.").arg(host_for_steps)
-		: tr("Plug in a controller and knock – %1 lets you in.").arg(host_for_steps);
+	const QString last_step = policy == 2 ? tr("Connect a controller and join – you play right away.")
+		: policy == 1 ? tr("Connect a controller and join – %1 lets you play.").arg(host_for_steps)
+		: tr("Connect a controller and knock – %1 lets you in.").arg(host_for_steps);
 	// A supporter's own room link, while it leads to this session: shown and in the QR code in
 	// place of the room list, public room or not (docs/supporters.md)
 	const QString room_link = hosting ? session->GetCoPlayRoomLink() : QString();
