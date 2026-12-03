@@ -41,6 +41,8 @@ final class SampleHandler: RPBroadcastSampleHandler {
     private var problem = ""
     private var relayProblem = ""
     private var isPublic = false
+    /// Pictures a second, as the app's Settings › This device says.
+    private var fps = 30
     private var lastCommand: Int64 = 0
     private var heartbeat: DispatchSourceTimer?
     /// A public room's pictures in the list (RoomPictures): how often it takes one of the screen, and the players'.
@@ -81,8 +83,12 @@ final class SampleHandler: RPBroadcastSampleHandler {
         link = voices
         linkLock.unlock()
         let screen = UIScreen.main.nativeBounds.size
-        let size = ScreenEncoder.size(screen: screen)
-        let encoder = ScreenEncoder(width: size.0, height: size.1, fps: 30)
+        // The app's Settings › This device: the picture's width, frame rate and bit rate
+        let wide = [960, 1280, 1920].contains(setup["wide"] as? Int ?? 0) ? setup["wide"] as! Int : 1280
+        fps = (setup["fps"] as? Int ?? 30) >= 60 ? 60 : 30
+        let mbps = max(1, min(30, setup["mbps"] as? Int ?? 5))
+        let size = ScreenEncoder.size(screen: screen, wide: wide)
+        let encoder = ScreenEncoder(width: size.0, height: size.1, fps: fps, bitRate: mbps * 1_000_000)
         encoder.onOutput = { [weak self] data, count in self?.withHost { ct_host_device_video($0, data, count) } }
         encoderLock.lock()
         self.encoder = encoder
@@ -167,6 +173,8 @@ final class SampleHandler: RPBroadcastSampleHandler {
             return
         }
         _ = ct_host_set_network(h, (setup["meet"] as? Bool ?? true) ? 1 : 0, setup["stun"] as? String ?? "")
+        // One's own meeting point, list of rooms and page (the app's Settings › Network & invites)
+        _ = ct_host_set_servers(h, setup["meetServer"] as? String ?? "", setup["roomsServer"] as? String ?? "", setup["pageServer"] as? String ?? "")
         _ = ct_host_set_web(h, (setup["web"] as? Bool ?? true) ? 1 : 0)
         var relayWhy = ""
         if relay != 0 {
@@ -195,7 +203,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
         }
         host = h
         lock.unlock()
-        ct_host_share_device(h, Int32(size.0), Int32(size.1), 30)
+        ct_host_share_device(h, Int32(size.0), Int32(size.1), Int32(fps))
         currentEncoder()?.forceKeyFrame()
         files.async { [self] in
             relayProblem = relayWhy

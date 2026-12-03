@@ -56,6 +56,8 @@ struct PlayView: View {
                 TurnBanner(room: room).frame(maxHeight: .infinity, alignment: .top).padding(.top, 14)
                 WebcamTiles(session: session).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .padding(.top, 12).padding(.trailing, 12)
+                // Weak connection, controller only (PlayNotes.swift)
+                PlayNotes(session: session)
             }
 
             if stats > 0, let s = session.stats, !(stats == 1 && compactLine(s).isEmpty) {

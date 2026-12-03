@@ -186,6 +186,13 @@ final class AppModel: ObservableObject {
             "supporter": settings.validSupporterKey,
             "meet": settings.meet,
             "stun": settings.stun,
+            // One's own servers, and Settings › This device's picture (SettingsMore.swift)
+            "meetServer": AppOptions.meetServer,
+            "roomsServer": AppOptions.roomsServer,
+            "pageServer": AppOptions.pageServer,
+            "wide": AppOptions.deviceWide,
+            "fps": AppOptions.deviceFps,
+            "mbps": AppOptions.deviceMbps,
         ])
     }
 
@@ -379,6 +386,9 @@ final class AppModel: ObservableObject {
     }()
 
     init() {
+        // The log and the newer settings (SettingsMore.swift)
+        AppOptions.registerDefaults()
+        AppLog.start()
         // The intro film by itself once, at the first start of a new installation (one from before the film has seen it)
         let firstStart = UserDefaults.standard.string(forKey: "name") == nil && UserDefaults.standard.data(forKey: "recent") == nil
         if UserDefaults.standard.string(forKey: "intro") == nil {
@@ -421,6 +431,11 @@ final class AppModel: ObservableObject {
         // Friends start with the app, so that their news and messages come while it is open
         DispatchQueue.main.async { [weak self] in
             self?.friends.start()
+            // Once a day: whether a newer version is out (Settings › Updates says where)
+            ReleaseCheck.shared.checkDaily { [weak self] line in
+                self?.notice = line
+                DispatchQueue.main.asyncAfter(deadline: .now() + 8) { if self?.notice == line { self?.notice = nil } }
+            }
             if CommandLine.arguments.contains("--friends") { self?.openFriends() }
             if CommandLine.arguments.contains("--settings") { self?.settingsOpen = true } // the tests' way in
             if CommandLine.arguments.contains("--looks") {
@@ -471,6 +486,7 @@ final class AppModel: ObservableObject {
         sentKind = -1
         let s = Session(invite: invite, name: name.isEmpty ? "Player" : name, playerId: playerId, controller: shownKind(),
                         avatar: avatar, picture: Int32(picture), meet: settings.meet, stun: settings.stun, look: settings.ownLook())
+        s.controllerOnly = AppOptions.controllerOnly
         session = s
         applyVolumes()
         startHud(s)

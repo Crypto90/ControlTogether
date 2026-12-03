@@ -21,7 +21,7 @@ final class ScreenEncoder {
     var onOutput: ((UnsafePointer<UInt8>, Int) -> Void)?
 
     private let queue = DispatchQueue(label: "ct.share.encoder")
-    private let bitRate = 5_000_000
+    private let bitRate: Int
     // On `queue`:
     private var session: VTCompressionSession?
     private var rotator: VTPixelRotationSession?
@@ -43,10 +43,11 @@ final class ScreenEncoder {
     private var raw = [UInt8]()
     private var out = [UInt8]()
 
-    init(width: Int, height: Int, fps: Int) {
+    init(width: Int, height: Int, fps: Int, bitRate: Int = 5_000_000) {
         self.width = width
         self.height = height
         self.fps = fps
+        self.bitRate = bitRate
         queue.async { [self] in
             makeSession()
             var r: VTPixelRotationSession?
@@ -73,8 +74,10 @@ final class ScreenEncoder {
         let long = max(screen.width, screen.height)
         let short = min(screen.width, screen.height)
         guard long > 0, short > 0 else { return (wide, 720) }
-        let high = Int((Double(wide) * Double(short / long) / 16).rounded()) * 16
-        return (wide, max(16, min(wide, high)))
+        // Never wider than the screen itself
+        let w = max(640, min(wide, Int(long) / 16 * 16))
+        let high = Int((Double(w) * Double(short / long) / 16).rounded()) * 16
+        return (w, max(16, min(w, high)))
     }
 
     /// A picture from ReplayKit and how it is turned (RPVideoSampleOrientationKey).

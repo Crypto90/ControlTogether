@@ -623,7 +623,7 @@ struct ConsolesCard: View {
                 row(c.name.isEmpty ? (c.ps5 ? "PS5" : "PS4") : c.name,
                     seen?.state == "ready" ? (seen!.running.isEmpty ? "On" : "On · \(seen!.running)")
                         : seen?.state == "standby" ? "Resting"
-                        : reachable && looking ? "Not on this network · away from home through PSN" : "Not seen on this network · \(c.host)", c.ps5) {
+                        : reachable && looking ? "Not on this network · away from home through PSN" : "Not seen on this network · \(Streamer.shared.on ? "address hidden" : c.host)", c.ps5) {
                     if seen?.state == "standby" {
                         Button("Wake up") { model.wakeConsole(c) }.buttonStyle(CtButtonStyle(primary: false))
                     }
@@ -997,7 +997,7 @@ struct GameComputersCard: View {
                 ForEach(model.myComputers) { g in
                     let seen = found[g.id]
                     row(g.name.isEmpty ? "Game computer" : g.name,
-                        seen == nil ? "Not seen on this network · \(g.address)" : seen!.busy ? "Someone plays on it"
+                        seen == nil ? "Not seen on this network · \(Streamer.shared.on ? "address hidden" : g.address)" : seen!.busy ? "Someone plays on it"
                             : seen!.game.isEmpty ? "On" : "On · \(seen!.game)") {
                         Button("Play") { model.playComputer(g) }.buttonStyle(CtButtonStyle())
                         Button("Forget") { model.forgetComputer(g) }.buttonStyle(CtButtonStyle(primary: false))
