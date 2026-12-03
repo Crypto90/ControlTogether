@@ -306,6 +306,14 @@ final class ConsoleSession: ObservableObject {
     @Published private(set) var step = "psn"
     /// It played (the picture came) at least once.
     @Published private(set) var played = false
+    /// It ended by a lost connection (not stopped, not put to rest): Reconnect by itself may get it back.
+    @Published private(set) var lost = false
+    /// We asked it to rest or sleep: its end is no loss.
+    private var sleepAsked = false
+    /// General › While streaming › On this device: the picture is off here (the session's thread), and
+    /// once it is on again, it waits for a key frame.
+    private var pictureOff = false
+    private var keyAsked = false
     let target: Target
     /// Its name, and what it is ("PS5", "PS4", "Game computer").
     var name: String {
@@ -321,6 +329,8 @@ final class ConsoleSession: ObservableObject {
         }
     }
     var isComputer: Bool { if case .gameComputer = target { return true }; return false }
+    /// A console, not a game computer (General › Closing the stream, Reconnect by itself).
+    var console: Bool { !isComputer }
     /// One's own console away from home, through PSN.
     var away: Bool { if case .away = target { return true }; return false }
     private var gc: OpaquePointer?
@@ -388,10 +398,29 @@ final class ConsoleSession: ObservableObject {
             }
             cb.video_frame = { user, data, size, key, _ in
                 guard let data else { return }
-                ConsoleSession.of(user).video.frame(Data(bytes: data, count: size), key: key != 0)
+                let s = ConsoleSession.of(user)
+                // General › While streaming › On this device: no picture here (friends still get it); back on, from a key frame
+                if PlaySettings.noPicture {
+                    s.pictureOff = true
+                    return
+                }
+                if s.pictureOff {
+                    if key == 0 {
+                        if !s.keyAsked {
+                            s.keyAsked = true
+                            DispatchQueue.global().async { s.video.onNeedKeyframe?() }
+                        }
+                        return
+                    }
+                    s.pictureOff = false
+                    s.keyAsked = false
+                }
+                s.video.frame(Data(bytes: data, count: size), key: key != 0)
             }
             cb.audio = { user, stream, pcm, frames, channels, rate in
                 guard let pcm else { return }
+                // On this device: no sound here (friends' voices still play)
+                if stream == Int32(CT_STREAM_GAME) && PlaySettings.noSound { return }
                 ConsoleSession.of(user).audio.play(stream: stream, pcm, frames: Int(frames), channels: Int(channels), rate: Double(rate))
             }
             cb.rumble = { user, left, right in ConsoleSession.of(user).publish { $0.onRumble?(Int(left), Int(right)) } }
@@ -408,7 +437,12 @@ final class ConsoleSession: ObservableObject {
                 case "psn": s.publish { $0.step = o["step"] as? String ?? "" }
                 case "pin": s.publish { $0.state = .pin(incorrect: o["incorrect"] as? Bool ?? false) }
                 case "led", "triggers", "player", "intensity": s.publish { $0.onEffect?(o) }
-                case "quit": s.publish { $0.state = .ended(why: o["reason"] as? String ?? "", error: o["error"] as? Bool ?? true) }
+                case "quit":
+                    s.publish {
+                        let error = o["error"] as? Bool ?? true
+                        $0.lost = error && $0.played && !$0.sleepAsked
+                        $0.state = .ended(why: o["reason"] as? String ?? "", error: error)
+                    }
                 default: break
                 }
             }
@@ -524,6 +558,17 @@ final class ConsoleSession: ObservableObject {
     /// The DualSense's light bar and adaptive triggers, as the game sets them (JSON events).
     var onEffect: (([String: Any]) -> Void)?
 
+    /// The controller with its touchpad's fingers (Touchpad from the D-pad, SessionSettings.swift).
+    func setPadFull(_ p: ct_pad) {
+        var gpad = p
+        let k = kind
+        withComputer { ct_gc_set_pad($0, &gpad, k) }
+        withHandle { h in
+            var pad = p
+            ct_console_set_pad(h, &pad)
+        }
+    }
+
     func setPad(_ p: PadState) {
         var gpad = ct_pad()
         gpad.buttons = p.buttons
@@ -554,6 +599,7 @@ final class ConsoleSession: ObservableObject {
     }
 
     func sleep() {
+        sleepAsked = true
         withHandle { ct_console_sleep($0) }
         withComputer { _ = ct_gc_power($0, 1) }
     }
@@ -850,6 +896,8 @@ struct ConsolePlayView: View {
         ZStack {
             Color.black.ignoresSafeArea()
             VideoView(video: session.video).ignoresSafeArea()
+            // General › While streaming › On this device (SessionViews.swift)
+            if session.state == .playing { PictureOffNote(shared: model.hostShare != nil) }
             // The pointer hidden over the game while nothing is open over it (Settings › Mouse pointer, Picture.swift)
             PointerHider(active: session.state == .playing && !menu && !hostOpen && !setupOpen).frame(width: 0, height: 0)
             if desktop && session.state == .playing {
@@ -927,31 +975,43 @@ struct ConsolePlayView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(session.name).font(Ct.font(22, .bold)).foregroundColor(Ct.text)
                     Text("Your own \(session.isComputer ? "game computer" : session.label)").font(Ct.font(14)).foregroundColor(Ct.textSoft)
+                    // The controller moves around it too (PadFocus, SessionViews.swift)
                     Flow(spacing: 8) {
-                        Button(touch ? "Hide touch" : "Touch controls") { touch.toggle() }.buttonStyle(CtButtonStyle(primary: false))
-                        Button(showStats ? "Hide stats" : "Stats") { showStats.toggle() }.buttonStyle(CtButtonStyle(primary: false))
+                        PadButton(touch ? "Hide touch" : "Touch controls", primary: false, id: "own.touch") { touch.toggle() }
+                        PadButton(showStats ? "Hide stats" : "Stats", primary: false, id: "own.stats") { showStats.toggle() }
                         if session.isComputer {
-                            Button("Its desktop") { menu = false; desktop = true }.buttonStyle(CtButtonStyle(primary: false))
+                            PadButton("Its desktop", primary: false, id: "own.desktop") { menu = false; desktop = true }
                         }
                     }
                     Flow(spacing: 8) {
-                        Button(model.hostShare == nil ? "Share with friends" : "Friends here") {
+                        PadButton(model.hostShare == nil ? "Share with friends" : "Friends here", id: "own.share") {
                             menu = false
                             if model.hostShare == nil { setupOpen = true } else { hostOpen = true }
-                        }.buttonStyle(CtButtonStyle())
+                        }
                     }
                     Flow(spacing: 8) {
-                        Button("Back to the game") { menu = false }.buttonStyle(CtButtonStyle(primary: false))
-                        Button(session.isComputer ? "Sleep" : "Put it to rest") { menu = false; session.sleep() }.buttonStyle(CtButtonStyle(primary: false))
-                        Button("Leave") { model.leaveConsole() }.buttonStyle(CtButtonStyle(primary: false))
+                        PadButton("Back to the game", primary: false, id: "own.back") { menu = false }
+                        PadButton(session.isComputer ? "Sleep" : "Put it to rest", primary: false, id: "own.sleep") { menu = false; session.sleep() }
+                        // General › Closing the stream: asks first, or puts it to rest, as set (App.swift)
+                        PadButton("Leave", primary: false, id: "own.leave") { model.askLeaveConsole() }
                     }
                 }
                 .padding(20)
                 .frame(maxWidth: 440)
                 .background(RoundedRectangle(cornerRadius: 22).fill(Ct.card))
                 .padding(20)
+                .onAppear { PadFocus.shared.setBack(0) { menu = false } }
+                .onDisappear { PadFocus.shared.setBack(0, nil) }
             }
         }
+        // General › Stream menu on the controller: its buttons held together open and close the menu
+        .onReceive(StreamMenu.shared.$asked.dropFirst()) { _ in
+            guard session.state == .playing, !hostOpen, !setupOpen, model.stopAsk == nil else { return }
+            menu.toggle()
+            if menu { DispatchQueue.main.async { PadFocus.shared.focusFirst() } }
+        }
+        .onChange(of: menu) { model.menuFront = $0 }
+        .onDisappear { model.menuFront = false }
         .overlay {
             if setupOpen {
                 ZStack {

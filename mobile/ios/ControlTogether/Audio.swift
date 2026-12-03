@@ -7,6 +7,7 @@
 // stops the engine (a call, another app's sound, a new route), the next sound starts it again.
 
 import AVFoundation
+import CTCore
 
 final class AudioOut {
     private let engine = AVAudioEngine()
@@ -33,6 +34,10 @@ final class AudioOut {
     private var gameVolume: Float = 1
     private var voiceVolume: Float = 1
     private var musicVolume: Float = 0.8
+    /// Sound › Sound buffer (SessionSettings.swift): the game's sound plays once this much waits, and again
+    /// so after it ran dry; at most twice that waits.
+    private var gameFrames = 0
+    private var gamePrimed = false
 
     init() {
         // Later, not on the posting thread: it may post while this holds the lock (starting the engine)
@@ -91,6 +96,7 @@ final class AudioOut {
             startLocked()
         }
         guard running else { return }
+        let game = stream == Int32(CT_STREAM_GAME)
         var entry = players[stream]
         if entry == nil || entry!.format.sampleRate != rate || Int(entry!.format.channelCount) != channels {
             if let old = entry { old.node.stop(); engine.detach(old.node) }
@@ -100,10 +106,21 @@ final class AudioOut {
             engine.attach(node)
             engine.connect(node, to: engine.mainMixerNode, format: f)
             node.volume = volume(stream)
-            node.play()
+            if game {
+                gameFrames = 0
+                gamePrimed = false
+            } else {
+                node.play()
+            }
             entry = (node, f, 0)
         }
-        guard var e = entry, e.queued < 8,
+        let target = Int(rate) * PlaySettings.soundBufferMs / 1000
+        if game, let e = entry, gamePrimed, gameFrames <= 0 {
+            // Ran dry: it waits for the buffer again
+            e.node.pause()
+            gamePrimed = false
+        }
+        guard var e = entry, game ? gameFrames + frames <= max(2 * target, 2 * frames) : e.queued < 8,
               let buffer = AVAudioPCMBuffer(pcmFormat: e.format, frameCapacity: AVAudioFrameCount(frames)) else {
             players[stream] = entry
             return
@@ -116,11 +133,20 @@ final class AudioOut {
         }
         e.queued += 1
         players[stream] = e
+        let node = e.node
         e.node.scheduleBuffer(buffer) { [weak self] in
             guard let self else { return }
             self.lock.lock()
             if var x = self.players[stream] { x.queued -= 1; self.players[stream] = x }
+            if game && self.players[stream]?.node === node { self.gameFrames -= frames }
             self.lock.unlock()
+        }
+        if game {
+            gameFrames += frames
+            if !gamePrimed && gameFrames >= target {
+                gamePrimed = true
+                e.node.play()
+            }
         }
     }
 
@@ -208,6 +234,8 @@ final class AudioOut {
             engine.stop()
         }
         players.removeAll()
+        gameFrames = 0
+        gamePrimed = false
         running = false
     }
 }

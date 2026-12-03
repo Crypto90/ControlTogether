@@ -333,7 +333,11 @@ struct SettingsView: View {
                     volume("Game sound", "What the console or computer plays.", $game) { model.settings.gameVolume = $0 }
                     volume("Voices", "Everyone in the voice chat.", $voices) { model.settings.voiceVolume = $0 }
                     volume("Room music", "The music the host plays to the room.", $music) { model.settings.musicVolume = $0 }
+                    SoundBufferOption() // SettingsSession.swift
                 }
+
+                // Voice chat's tests (SettingsSession.swift)
+                VoiceTestsSection(inGame: model.session != nil || model.consoleSession != nil)
 
                 group("Chat") {
                     option("Preview links I post", "In sessions. Your app opens the link once to make the preview; the others never open it.") {
@@ -356,7 +360,10 @@ struct SettingsView: View {
                             Button("Try") { model.tryRumble() }.buttonStyle(SmallButton(primary: false)).disabled(rumble == 0)
                         }
                     }
+                    TeachOption(inGame: model.session != nil || model.consoleSession != nil) // SettingsSession.swift
                 }
+                ButtonsSection()
+                DpadTouchSection()
 
                 group("Controller skins") {
                     option("Your controller's look", "How your controller looks to everybody in your sessions: a free colour, or one of the project's skins. Your supporter key and codes from Ko-fi are there too.") {
@@ -423,6 +430,9 @@ struct SettingsView: View {
 
                 // General, weak connection, cleaner voice, This device, setting sets, updates and logs (SettingsPages.swift)
                 GeneralSection()
+                // When a session ends, While streaming (SettingsSession.swift)
+                WhenSessionEndsSection()
+                WhileStreamingSection()
                 WeakConnectionSection()
                 CleanerVoiceSection()
                 ThisDeviceSection(sharing: model.deviceShare.host != nil)

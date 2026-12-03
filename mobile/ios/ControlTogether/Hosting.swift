@@ -1167,6 +1167,8 @@ struct ShareSetupView: View {
     @State private var keyMouse = false
     @State private var maySleep = false
     @State private var keepAsleep = false
+    /// I play on the TV: Settings › While streaming › On this device, both off (SessionSettings.swift).
+    @State private var onTv = PlaySettings.noPicture
 
     /// The languages a room can say it speaks (web/js/rooms.js, gui/src/coplayrooms.cpp): code, its own name.
     static let languages: [(String, String)] = [
@@ -1230,6 +1232,7 @@ struct ShareSetupView: View {
                     option("Last one out may rest it", "For lending it while you're out", $maySleep)
                     // Only one's own console sleeps and wakes from here
                     if kind != .gameComputer { option("Room stays while it sleeps", "Friends can wake the console", $keepAsleep) }
+                    option("I play on the TV", "No picture or sound here", $onTv)
                 }
 
                 Flow(spacing: 8) {
@@ -1282,6 +1285,10 @@ struct ShareSetupView: View {
         s.hostKeyMouse = keyMouse
         s.hostMaySleep = maySleep
         s.hostKeepRoomAsleep = keepAsleep
+        if kind != .device {
+            PlaySettings.noPicture = onTv
+            PlaySettings.noSound = onTv
+        }
         let id = game.trimmingCharacters(in: .whitespaces) == playing.trimmingCharacters(in: .whitespaces) ? titleId : ""
         start(ShareChoice(policy: policy, isPublic: listed, room: Self.room(kind: kind, listed: listed, title: title, game: game, lang: lang, titleId: id),
                           preview: preview, gameComputer: kind == .gameComputer))

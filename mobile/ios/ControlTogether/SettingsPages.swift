@@ -266,7 +266,11 @@ enum SettingSets {
                                       "stats_items", "look_kind", "look_colour", "look_colour_ds4", "look_colour_xb", "look_shape",
                                       "supporter_key", "meet_server", "rooms_server", "rooms_server_kept", "page_server", "streamer_mode",
                                       "notify_words", "weak_wifi", "controller_only", "log_sanitize", "log_verbose", "device_height",
-                                      "device_fps", "device_kbps", "host_web", "voice_clean"]
+                                      "device_fps", "device_kbps", "host_web", "voice_clean",
+                                      // The session settings (SessionSettings.swift)
+                                      "play_closing", "play_when_locked", "play_reconnect", "play_no_picture", "play_no_sound",
+                                      "play_menu_combo", "play_menu_buttons", "play_sound_buffer", "play_by_position", "play_background",
+                                      "play_dpad_touch", "play_dpad_step", "play_dpad_buttons"]
     private static var avatarURL: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("avatar.jpg")
     }
