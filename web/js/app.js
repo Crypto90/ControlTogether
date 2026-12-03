@@ -58,7 +58,7 @@ import { SkinsDialog } from './skinsdialog.js';
 import { VideoPlayer } from './video.js';
 import { Upscaler } from './upscale.js';
 import { OwnMusic } from './ownmusic.js';
-import { APPS_PAGE, appDownload, appLink, onPhoneOrTablet } from './applink.js';
+import { appDownload, appLink, onPhoneOrTablet } from './applink.js';
 
 const $ = (id) => document.getElementById(id);
 const LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
@@ -4354,7 +4354,6 @@ function start() {
     $('get-app').href = appDownload();
     $('get-app').title = "The apps for Android, iPhone and iPad, on the project's website (opens in a new tab)";
   }
-  $('join-app-get').href = APPS_PAGE;
 
   recent = readRecent(recall(RECENT_KEY), LOCAL);
   fillYou();

@@ -138,6 +138,6 @@ test('the page has Open in the app under Join, hidden until a phone shows an inv
   assert.ok(you > 0 && dock > you && row > dock, 'Open in the app comes after Join, inside "You join as"');
   assert.match(page, /<div id="join-app" class="join-app" hidden>/);
   assert.match(page, /<a id="join-app-open" class="join-app-open">[\s\S]*?Open in the app/);
-  assert.match(page, new RegExp(`<a id="join-app-get" href="${APPS_PAGE}"`));
+  assert.ok(!page.includes('id="join-app-get"'), 'one Get the app on the page: the footer\'s');
   assert.match(page, /<a id="get-app" class="pill-link" href="https:\/\/controltogether\.com\/#download"[^>]*>Get the app<\/a>/);
 });
