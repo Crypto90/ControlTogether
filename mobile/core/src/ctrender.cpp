@@ -192,6 +192,31 @@ extern "C" double ct_render_added_delay_ms(const char *settings, double stream_f
 
 extern "C" void ct_render_set_logger(void (*l)(const char *line)) { logger = l; }
 
+extern "C" void ct_render_box(int fit, double zoom, double view_w, double view_h, double pic_w, double pic_h, double box[4])
+{
+	if(!box)
+		return;
+	box[0] = 0.0;
+	box[1] = 0.0;
+	box[2] = view_w;
+	box[3] = view_h;
+	if(fit == CT_RENDER_STRETCH || !(pic_w > 0.0) || !(pic_h > 0.0) || !(view_w > 0.0) || !(view_h > 0.0))
+		return;
+	const double sx = view_w / pic_w, sy = view_h / pic_h;
+	double s = std::min(sx, sy);
+	if(fit == CT_RENDER_ZOOM)
+	{
+		// The page's zoomScale (web/js/app.js)
+		const double z = std::max(-1.0, std::min(4.0, std::isfinite(zoom) ? zoom : 0.0));
+		s *= z >= 0.0 ? 1.0 + z : 1.0 + (std::max(sx, sy) / std::min(sx, sy) - 1.0) * -z;
+	}
+	const double w = pic_w * s, h = pic_h * s;
+	box[0] = (view_w - w) / 2.0;
+	box[1] = (view_h - h) / 2.0;
+	box[2] = w;
+	box[3] = h;
+}
+
 #ifdef CTMOBILE_PLACEBO
 
 #if defined(CTMOBILE_PLACEBO_VULKAN)
@@ -351,6 +376,8 @@ struct ct_render
 	double hz = 60.0;
 	bool hdr = false;
 	float screen_peak = 0.0f;
+	int fit = CT_RENDER_FIT; // where the picture goes (ct_render_place)
+	double zoom = 0.0;
 	ct_video_color colour = {};
 	bool have_colour = false;
 
@@ -1091,6 +1118,21 @@ extern "C" void ct_render_screen(ct_render *r, int width, int height, double ref
 	}
 }
 
+extern "C" void ct_render_place(ct_render *r, int fit, double zoom)
+{
+	if(!r)
+		return;
+	const int f = fit == CT_RENDER_ZOOM || fit == CT_RENDER_STRETCH ? fit : CT_RENDER_FIT;
+	const double z = std::isfinite(zoom) ? std::max(-1.0, std::min(4.0, zoom)) : 0.0;
+	if(f == r->fit && z == r->zoom)
+		return;
+	r->fit = f;
+	r->zoom = z;
+	// Drawn again in its new place, also while no new picture comes
+	r->current_new = r->current != nullptr;
+	r->shown_id = 0;
+}
+
 extern "C" void ct_render_colour(ct_render *r, const ct_video_color *c)
 {
 	if(!r)
@@ -1392,8 +1434,15 @@ extern "C" int ct_render_draw(ct_render *r, double time_s)
 		ScreenOverrides(r, &c, base_min);
 		target.color.hdr.min_luma = c.hdr.min_luma;
 	}
-	// The picture keeps its shape: black around it where the screen's is another
-	pl_rect2df_aspect_copy(&target.crop, &first->crop, 0.0f);
+	// Where the picture goes (ct_render_place): Fit keeps its shape, black around it where the
+	// screen's is another; Zoom may reach beyond the screen, which libplacebo cuts (its source with it)
+	{
+		const float tw = std::fabs(pl_rect_w(target.crop)), th = std::fabs(pl_rect_h(target.crop));
+		double box[4];
+		ct_render_box(r->fit, r->zoom, tw, th, std::fabs(pl_rect_w(first->crop)), std::fabs(pl_rect_h(first->crop)), box);
+		target.crop = { target.crop.x0 + static_cast<float>(box[0]), target.crop.y0 + static_cast<float>(box[1]),
+			target.crop.x0 + static_cast<float>(box[0] + box[2]), target.crop.y0 + static_cast<float>(box[1] + box[3]) };
+	}
 
 	struct pl_render_params params = r->params;
 	const float sw = std::fabs(pl_rect_w(first->crop)), sh = std::fabs(pl_rect_h(first->crop));
@@ -1438,6 +1487,7 @@ extern "C" ct_render *ct_render_new_metal(void *) { return nullptr; }
 extern "C" void ct_render_free(ct_render *) {}
 extern "C" void ct_render_set(ct_render *, const char *) {}
 extern "C" void ct_render_screen(ct_render *, int, int, double, int, float) {}
+extern "C" void ct_render_place(ct_render *, int, double) {}
 extern "C" void ct_render_colour(ct_render *, const ct_video_color *) {}
 extern "C" int ct_render_push_oes(ct_render *, unsigned int, const float *, int, int, double) { return -1; }
 extern "C" int ct_render_push_nv12(ct_render *, const void *, size_t, const void *, size_t, int, int, int, int, double) { return -1; }

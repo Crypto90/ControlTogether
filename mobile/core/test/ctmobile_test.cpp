@@ -755,6 +755,32 @@ static void TestRender()
 	CHECK(std::fabs(ct_render_added_delay_ms("smooth_motion=1\n", 30, 120) - 1000.0 / 120) < 0.01);
 	CHECK(std::fabs(ct_render_added_delay_ms("smooth_motion=2\n", 30, 60) - (1000.0 / 60 + 1000.0 / 30)) < 0.01);
 	CHECK(std::fabs(ct_render_added_delay_ms("vsync=yes\n", 60, 60) - 1000.0 / 120) < 0.01);
+	// Where the picture goes: Fit, Stretch and Zoom (the page's zoomScale), a 16:9 picture in a square view
+	{
+		double b[4];
+		auto is = [&](double x, double y, double w, double h) {
+			const bool same = std::fabs(b[0] - x) < 0.01 && std::fabs(b[1] - y) < 0.01 && std::fabs(b[2] - w) < 0.01 && std::fabs(b[3] - h) < 0.01;
+			if(!same)
+				std::printf("  box %.2f %.2f %.2f %.2f where %.2f %.2f %.2f %.2f was due\n", b[0], b[1], b[2], b[3], x, y, w, h);
+			return same;
+		};
+		ct_render_box(CT_RENDER_FIT, 0.0, 1000, 1000, 1600, 900, b);
+		CHECK(is(0, 218.75, 1000, 562.5));
+		ct_render_box(CT_RENDER_STRETCH, 2.0, 1000, 1000, 1600, 900, b);
+		CHECK(is(0, 0, 1000, 1000));
+		ct_render_box(CT_RENDER_ZOOM, 0.0, 1000, 1000, 1600, 900, b);
+		CHECK(is(0, 218.75, 1000, 562.5)); // Zoom 0 is Fit
+		ct_render_box(CT_RENDER_ZOOM, 1.0, 1000, 1000, 1600, 900, b);
+		CHECK(is(-500, -62.5, 2000, 1125)); // twice as large, cut
+		ct_render_box(CT_RENDER_ZOOM, -1.0, 1000, 1000, 1600, 900, b);
+		CHECK(is(-1000.0 * 7 / 18, 0, 1000.0 * 16 / 9, 1000)); // covers the view: no black bars
+		ct_render_box(CT_RENDER_ZOOM, -0.5, 1000, 1000, 1600, 900, b);
+		CHECK(std::fabs(b[3] - (562.5 + 1000) / 2) < 0.01); // halfway
+		ct_render_box(CT_RENDER_ZOOM, 9.0, 1000, 1000, 1600, 900, b);
+		CHECK(is(-2000, -906.25, 5000, 2812.5)); // at most 5 times
+		ct_render_box(CT_RENDER_FIT, 0.0, 1000, 1000, 0, 0, b);
+		CHECK(is(0, 0, 1000, 1000)); // no picture yet: the whole view
+	}
 	// The custom renderer settings' pages for the apps: the desktop's, OpenGL ES's own note where it draws
 	const std::string pages_gles = ct_render_options(1), pages_vulkan = ct_render_options(0);
 	CHECK(pages_gles.find("\"key\":\"deband_threshold\"") != std::string::npos);
@@ -1028,6 +1054,48 @@ static void TestRender()
 	CHECK(render_log.find("the first picture in between drawn") != std::string::npos);
 	CHECK(Says(r, "smoother motion generate pictures"));
 	CHECK(generated >= 60);
+
+	// Where the picture goes (ct_render_place): a 4:3 picture, a bright frame around a darker middle, on the 16:9 screen
+	{
+		const int PW = 240, PH = 180;
+		std::vector<uint8_t> framed(PW * PH), neutral(PW * PH / 2, 128);
+		for(int row = 0; row < PH; row++)
+			for(int x = 0; x < PW; x++)
+				framed[row * PW + x] = static_cast<uint8_t>(x < 20 || x >= PW - 20 || row < 20 || row >= PH - 20 ? 200 : 100);
+		at = 50.0;
+		auto placed = [&](int fit, double zoom) {
+			ct_render_place(r, fit, zoom);
+			ct_render_set(r, "preset=fast\n");
+			at += 0.05;
+			CHECK(ct_render_push_nv12(r, framed.data(), PW, neutral.data(), PW, PW, PH, 8, 0, at) == 1);
+			CHECK(ct_render_draw(r, at + 0.001) == 1);
+			return ScreenRead(screen);
+		};
+		auto dark = [](const std::array<int, 3> &c) { return c[0] < 30 && c[1] < 30 && c[2] < 30; };
+		auto bright = [](const std::array<int, 3> &c) { return c[0] > 170 && c[1] > 170 && c[2] > 170; };
+		auto middle = [](const std::array<int, 3> &c) { return c[0] > 50 && c[0] < 150 && c[1] > 50 && c[1] < 150 && c[2] > 50 && c[2] < 150; };
+		const auto fit = placed(CT_RENDER_FIT, 0.0);
+		CHECK(Says(r, "240x180 to 360x270"));
+		CHECK(dark(ScreenAt(screen, fit, 0.05, 0.5)) && bright(ScreenAt(screen, fit, 0.15, 0.5)) && middle(ScreenAt(screen, fit, 0.5, 0.5)));
+		const auto stretch = placed(CT_RENDER_STRETCH, 0.0);
+		CHECK(Says(r, "240x180 to 480x270"));
+		CHECK(bright(ScreenAt(screen, stretch, 0.05, 0.5)) && bright(ScreenAt(screen, stretch, 0.5, 0.02)));
+		CHECK(Changes("Fit to Stretch", Apart(fit, stretch), 5.0));
+		// Zoom at -1 covers the screen (the top and bottom cut), at 1 twice as large (the frame cut away)
+		const auto cover = placed(CT_RENDER_ZOOM, -1.0);
+		CHECK(Says(r, "240x180 to 480x360"));
+		CHECK(bright(ScreenAt(screen, cover, 0.05, 0.5)) && middle(ScreenAt(screen, cover, 0.5, 0.02)));
+		const auto twice = placed(CT_RENDER_ZOOM, 1.0);
+		CHECK(Says(r, "240x180 to 720x540"));
+		CHECK(middle(ScreenAt(screen, twice, 0.02, 0.5)) && middle(ScreenAt(screen, twice, 0.5, 0.02)));
+		CHECK(Changes("Zoom: -1 to 1", Apart(cover, twice), 5.0));
+		CHECK(Apart(fit, placed(CT_RENDER_ZOOM, 0.0)) < 0.5); // Zoom 0 is Fit
+		// A new place is drawn at once, without waiting for the next picture
+		ct_render_place(r, CT_RENDER_STRETCH, 0.0);
+		CHECK(ct_render_draw(r, at + 0.002) == 1);
+		CHECK(bright(ScreenAt(screen, ScreenRead(screen), 0.05, 0.5)));
+		ct_render_place(r, CT_RENDER_FIT, 0.0);
+	}
 
 	// Nothing to take
 	CHECK(ct_render_push_nv12(r, nullptr, 0, nullptr, 0, 0, 0, 8, 0, 99.0) == -1);

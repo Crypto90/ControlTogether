@@ -89,6 +89,26 @@ void ct_render_set(ct_render *r, const char *settings);
  */
 void ct_render_screen(ct_render *r, int width, int height, double refresh_hz, int hdr, float peak_nits);
 
+/*
+ * Where the picture goes on the screen: the apps' Fit, Zoom and Stretch (the page's).
+ *   CT_RENDER_FIT      its shape kept, black around it (the default)
+ *   CT_RENDER_ZOOM     from `zoom` 0 up (to 4) the fitted picture 1 + zoom times as large; towards
+ *                      -1 the black bars go, at -1 it covers the screen; what reaches beyond is cut
+ *   CT_RENDER_STRETCH  the whole screen, its shape not kept
+ * From the next drawing on; a picture drawn with the screen's own size again where it changes.
+ */
+#define CT_RENDER_FIT 0
+#define CT_RENDER_ZOOM 1
+#define CT_RENDER_STRETCH 2
+void ct_render_place(ct_render *r, int fit, double zoom);
+
+/*
+ * The same rule for a view of view_w x view_h and a picture of pic_w x pic_h (any units): the box
+ * the picture takes, as x, y, width and height from the view's top left (it may reach beyond the
+ * view with Zoom). For the apps' views where the system draws the picture.
+ */
+void ct_render_box(int fit, double zoom, double view_w, double view_h, double pic_w, double pic_h, double box[4]);
+
 /* The stream's colours (ct_video_color_read); without them BT.709 SDR, or HDR10 for `hdr`. */
 void ct_render_colour(ct_render *r, const struct ct_video_color *c);
 
