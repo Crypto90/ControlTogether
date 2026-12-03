@@ -11,9 +11,8 @@ import { FREE_COLOURS, SHAPES } from './skins.js';
 import { freePadView } from './hud.js';
 import { colourName, demoPad, padFolder, shapeColours, shapeOfKind } from './padshapes.js';
 import { group, pill, row, segmented, toggle } from './setparts.js';
-
-/** Where the app is downloaded: the project's website, which picks the download for the system. */
-const APP_DOWNLOAD = 'https://controltogether.com/#download';
+// Get the app: the project's website, the download for the system, or the apps' page on a phone
+import { appDownload } from './applink.js';
 
 /** "PS5 controller", as the app's SkinsPage.qml controllerTitle() says it. */
 const controllerTitle = (shape) => (shape === 'ds4' ? 'PS4 controller' : shape === 'xb' ? 'Xbox controller' : 'PS5 controller');
@@ -128,7 +127,7 @@ export class SkinsDialog {
       title: 'Skins',
       textMin: 150,
       subtitle: 'The project\'s skins are chosen in the app, under Settings → Controller skins. Here you see them on the others in a session.',
-      controls: [pill('ghost', 'Get the app', 'download', () => window.open(APP_DOWNLOAD, '_blank', 'noopener'))],
+      controls: [pill('ghost', 'Get the app', 'download', () => window.open(appDownload(), '_blank', 'noopener'))],
     });
     const demoRow = row({
       title: 'Demo',
