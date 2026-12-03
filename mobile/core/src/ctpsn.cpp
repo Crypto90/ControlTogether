@@ -16,10 +16,13 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <mutex>
 #include <string>
 
 namespace {
@@ -249,8 +252,16 @@ int ct_psn_consoles(const char *access_token, char *out, size_t out_size, char *
 	return 1;
 }
 
-ct_console *ct_console_new_psn(const char *access_token, const char *account_id, const char *duid, int ps5, int height,
-	int fps, int codec, const ct_callbacks *callbacks, char *error, size_t error_size)
+} // extern "C"
+
+namespace {
+
+/**
+ * A session with one's own console through PSN (ct_console_new_psn); `auto_regist`: it registers the
+ * console through PSN and ends (ct_console_register_psn), as the desktop's "Register by itself".
+ */
+ct_console *MakePsn(const char *access_token, const char *account_id, const char *duid, int ps5, int height, int fps,
+	int codec, const ct_callbacks *callbacks, char *error, size_t error_size, bool auto_regist)
 {
 	if(!access_token || !*access_token)
 	{
@@ -282,6 +293,7 @@ ct_console *ct_console_new_psn(const char *access_token, const char *account_id,
 	}
 	info.ps5 = ps5 != 0;
 	info.holepunch_session = hp;
+	info.auto_regist = auto_regist;
 	// From here the session owns the hole punching (and ends it when it ends)
 	ct_console *c = ctconsole::Make(info, "", height, fps, codec, callbacks, error, error_size);
 	if(!c)
@@ -295,6 +307,114 @@ ct_console *ct_console_new_psn(const char *access_token, const char *account_id,
 			chiaki_holepunch_main_thread_cancel(hp, false);
 		});
 	return c;
+}
+
+/** A string member of a small flat JSON object; empty if there is none. */
+std::string JsonText(const std::string &json, const std::string &key)
+{
+	const std::string k = "\"" + key + "\"";
+	size_t at = json.find(k);
+	if(at == std::string::npos)
+		return "";
+	at = json.find(':', at + k.size());
+	at = at == std::string::npos ? at : json.find('"', at);
+	if(at == std::string::npos)
+		return "";
+	std::string out;
+	for(size_t i = at + 1; i < json.size(); i++)
+	{
+		if(json[i] == '\\' && i + 1 < json.size())
+			out += json[++i];
+		else if(json[i] == '"')
+			break;
+		else
+			out += json[i];
+	}
+	return out;
+}
+
+} // namespace
+
+extern "C" {
+
+ct_console *ct_console_new_psn(const char *access_token, const char *account_id, const char *duid, int ps5, int height,
+	int fps, int codec, const ct_callbacks *callbacks, char *error, size_t error_size)
+{
+	return MakePsn(access_token, account_id, duid, ps5, height, fps, codec, callbacks, error, error_size, false);
+}
+
+int ct_console_register_psn(const char *access_token, const char *account_id, const char *duid, int ps5, const char *name,
+	char *out, size_t out_size, char *error, size_t error_size)
+{
+	CopyText("", out, out_size);
+	CopyText("", error, error_size);
+	// What the session tells: the registration, or that it ended (its words, when it says why)
+	struct Wait
+	{
+		std::mutex mutex;
+		std::condition_variable cv;
+		bool done = false, ok = false;
+		ChiakiRegisteredHost host = {};
+		std::string why;
+	} wait;
+	ct_callbacks cb{};
+	cb.user = &wait;
+	cb.console = [](void *user, const char *json) {
+		auto *w = static_cast<Wait *>(user);
+		const std::string j = json ? json : "";
+		if(JsonText(j, "event") != "quit")
+			return;
+		std::lock_guard<std::mutex> lock(w->mutex);
+		w->why = JsonText(j, "reason");
+		w->done = true;
+		w->cv.notify_all();
+	};
+	cb.ended = [](void *user, int) {
+		auto *w = static_cast<Wait *>(user);
+		std::lock_guard<std::mutex> lock(w->mutex);
+		w->done = true;
+		w->cv.notify_all();
+	};
+	// The smallest picture: none is asked for, the session ends once the console registered it
+	ct_console *c = MakePsn(access_token, account_id, duid, ps5, 360, 30, CT_CODEC_H264, &cb, error, error_size, true);
+	if(!c)
+		return 0;
+	ctconsole::SetRegist(c, [&wait](const ChiakiRegisteredHost &host) {
+		std::lock_guard<std::mutex> lock(wait.mutex);
+		wait.host = host;
+		wait.ok = true;
+		wait.done = true;
+		wait.cv.notify_all();
+	});
+	char why[256] = "";
+	if(!ct_console_connect(c, why, sizeof(why)))
+	{
+		ct_console_free(c);
+		CopyText(why[0] ? why : "Registering through PSN could not start.", error, error_size);
+		return 0;
+	}
+	{
+		std::unique_lock<std::mutex> lock(wait.mutex);
+		wait.cv.wait_for(lock, std::chrono::seconds(40), [&wait] { return wait.done; });
+	}
+	// Joins the session's threads: nothing of it touches `wait` after this
+	ct_console_free(c);
+	if(!wait.ok)
+	{
+		CopyText(!wait.why.empty() && wait.why != "Unknown" ? wait.why
+			: "Your console did not take this PSN account. Sign in with the account that plays on it, then try again.", error, error_size);
+		return 0;
+	}
+	// PSN reaches a PS4 as the account's main PS4: the one registered has to be this one (the desktop's check)
+	const std::string nickname(wait.host.server_nickname, strnlen(wait.host.server_nickname, sizeof(wait.host.server_nickname)));
+	if(!ps5 && name && *name && nickname != name)
+	{
+		CopyText(std::string(name) + " isn’t your main PS4. Registering by itself works only with the main PS4 of your PSN account. "
+			"Register it by hand, with the number the console shows.", error, error_size);
+		return 0;
+	}
+	CopyText(ctconsole::RegistrationJson(wait.host, ps5 != 0), out, out_size);
+	return 1;
 }
 
 } // extern "C"

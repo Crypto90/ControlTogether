@@ -736,7 +736,9 @@ const char *ct_version(void);
 
 /* The room's extras: one's own music to the room, the chat's emoji and link previews, the statistics' line */
 #include "ctroom.h"
-/* What the desktop's settings do to a session: the D-pad as a touchpad, the tests, the console's options */
+/* What the desktop's settings do to a session: the D-pad as a touchpad, the voice tests, leaving with Rest mode */
 #include "ctplay.h"
+/* One's own console and game computer: quality, microphone, waking, Steam, several controllers */
+#include "ctown.h"
 
 #endif /* CTMOBILE_H */

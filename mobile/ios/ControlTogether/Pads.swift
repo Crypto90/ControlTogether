@@ -213,6 +213,7 @@ final class Pads: ObservableObject {
             self.kind = Self.kind(of: gamepad)
             self.name = name
             self.state = self.mapped(controller, gamepad, nintendo: nintendo)
+            self.onEach?(controller, self.state) // each its own player on a game computer (PadPlayers), before the send
             self.noteUse(self.state)
             self.onChange?(self.state)
             self.onTest?(self.state)
@@ -270,14 +271,17 @@ final class Pads: ObservableObject {
         return out
     }
 
-    private static func kind(of pad: GCExtendedGamepad) -> Int32 {
+    /// Each controller's own state as it changes (several in hand, each its own player: Own.swift's PadPlayers).
+    var onEach: ((GCController?, PadState) -> Void)?
+
+    static func kind(of pad: GCExtendedGamepad) -> Int32 {
         if pad is GCDualSenseGamepad { return Int32(CT_CONTROLLER_DUALSENSE) }
         if pad is GCDualShockGamepad { return Int32(CT_CONTROLLER_DUALSHOCK4) }
         if pad is GCXboxGamepad { return Int32(CT_CONTROLLER_XBOX) }
         return Int32(CT_CONTROLLER_OTHER)
     }
 
-    private static func state(of p: GCExtendedGamepad) -> PadState {
+    static func state(of p: GCExtendedGamepad) -> PadState {
         var b: UInt32 = 0
         func on(_ button: GCControllerButtonInput?, _ bit: Int) {
             if button?.isPressed == true { b |= UInt32(bit) }

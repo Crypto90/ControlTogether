@@ -358,6 +358,8 @@ export class FriendsPanel {
    * @param {() => void} [o.onNotifications] where notifications stand changed (General shows it)
    * @param {Function} [o.fetch] how requests reach the friends server: the phone and TV apps send them
    *   through themselves (mobile/), as the desktop app does, without a page's Origin
+   * @param {boolean} [o.hosts] the app around the panel hosts sessions (the phone and tablet apps):
+   *   "Friends can join my sessions" is offered, and a hosted session's card goes into chats (setHosted)
    */
   constructor(o) {
     this.o = o;
@@ -381,6 +383,9 @@ export class FriendsPanel {
     this.pendingLink = '';
     this.profile = { name: '', avatarUrl: '', small: null, ready: Promise.resolve() };
     this.activity = '';
+    /** The hosted session friends may join from the status (setActivity), and the one to invite to (setHosted). */
+    this.room = null;
+    this.hosted = null;
     this.drawn = {};
     /** The browser has a push subscription (notifications while the page is closed). */
     this.pushOn = false;
@@ -420,7 +425,7 @@ export class FriendsPanel {
       if (this.o.server) await this.fr.setServer(this.o.server);
       await this.profile.ready;
       await this.fr.setProfile(this.profile.name, this.profile.small);
-      if (this.activity) await this.fr.setActivity(this.activity);
+      if (this.activity || this.room) await this.fr.setActivity(this.activity, this.room);
       this.pushOn = this.fr.enabled && (await push.isOn());
       // Switched on before notifications moved to General: wanted
       if (this.pushOn && !this.notifyWanted) {
@@ -453,7 +458,7 @@ export class FriendsPanel {
     await this.fr.setProfile(this.profile.name, this.profile.small);
     const ok = await this.fr.carryIn(bundleJson);
     if (!ok) return /another tab/.test(this.fr.problem) ? 'elsewhere' : 'bad';
-    if (this.activity) this.fr.setActivity(this.activity);
+    if (this.activity || this.room) this.fr.setActivity(this.activity, this.room);
     this.face = 'main';
     this.changed();
     return 'ok';
@@ -572,9 +577,24 @@ export class FriendsPanel {
     return this.fr.answerFriendAsk(ask, helloNonce);
   }
 
-  setActivity(text) {
+  /** What friends see us do; `room`: a session we host that they may join from the status (or null). */
+  setActivity(text, room = null) {
     this.activity = text || '';
-    if (this.started) this.fr.setActivity(this.activity);
+    this.room = room && room.invite ? room : null;
+    if (this.started) this.fr.setActivity(this.activity, this.room);
+  }
+
+  /** The session we host (its card: invite, title, game, …), for the chat's Invite button; null for none. */
+  setHosted(card) {
+    this.hosted = card && card.invite ? card : null;
+    if (this.isOpen) this.render();
+  }
+
+  /** The hosted session's card into the open chat (the desktop's inviteToRoom). */
+  inviteToRoom() {
+    if (!this.hosted || !this.chat) return;
+    this.fr.sendJoin(this.chat, this.hosted);
+    this.stickToEnd = true;
   }
 
   get news() {
@@ -1005,6 +1025,11 @@ export class FriendsPanel {
     });
     // The row with what goes above it (the message answered, the names after "@")
     this.chatForm = this.chatInput.el;
+    // While the app hosts: the session's own card into this chat (title, game and its picture, places)
+    this.chatInvite = pillButton('success', 'Invite to my session', 'enter', () => this.inviteToRoom());
+    this.chatInviteRow = el('div', 'fr-chat-invite');
+    this.chatInviteRow.append(this.chatInvite);
+    this.chatInviteRow.hidden = true;
     this.messageInput = this.chatInput.input;
     // All emoji, to react to a message with
     this.reactPicker = emojiPicker({
@@ -1014,7 +1039,8 @@ export class FriendsPanel {
         if (this.chat && this.reactingTo) this.fr.react(this.chat, this.reactingTo, emoji);
       },
     });
-    f.append(head, el('div', 'fr-rule'), this.messagesBox, el('div', 'fr-rule'), this.chatForm, this.chatInput.picker, this.reactPicker);
+    f.append(head, el('div', 'fr-rule'), this.messagesBox, el('div', 'fr-rule'), this.chatInviteRow, this.chatForm, this.chatInput.picker,
+      this.reactPicker);
     return f;
   }
 
@@ -1227,7 +1253,7 @@ export class FriendsPanel {
       controls: [this.joinInput, this.joinButton] });
     const friendsGroup = group('Friends', [this.onRow, this.restoreRow, this.joinRow]);
 
-    // ---- What friends see (a browser hosts no sessions: "Friends can join my sessions" is the app's)
+    // ---- What friends see (a browser hosts no sessions: "Friends can join my sessions" is for the apps that do, o.hosts)
     this.statusSwitch = toggle('Show my status', true, (on) => {
       this.fr.showStatus = on ? 'all' : 'nobody';
     });
@@ -1237,10 +1263,16 @@ export class FriendsPanel {
     this.readSwitch = toggle('Read receipts', true, (on) => {
       this.fr.readReceipts = on;
     });
+    this.joinSwitch = toggle('Friends can join my sessions', true, (on) => {
+      this.fr.friendsJoin = on ? 'always' : 'never';
+    });
     this.seeGroup = group('What friends see', [
       row({ title: 'Show my status', subtitle: 'Online, away or busy, and when you are free. Off: you look offline to everybody and still see your friends.', switch: this.statusSwitch }),
       row({ title: 'Show what I play', subtitle: 'The game and the console, e.g. “Playing Astro Bot on PS5”.', switch: this.gameSwitch }),
       row({ title: 'Read receipts', subtitle: 'Friends see when you have read their messages, and you see when they have read yours. Off: neither.', switch: this.readSwitch }),
+      ...(this.o.hosts ? [row({ title: 'Friends can join my sessions',
+        subtitle: 'While you host, friends see your session with Join. They come in as the session\'s Who gets in says: Ask to join, Join as viewers or Join and play.',
+        switch: this.joinSwitch })] : []),
     ]);
 
     // (Notifications are under General, as the app has them: js/generaldialog.js)
@@ -1383,7 +1415,7 @@ export class FriendsPanel {
       this.render();
       return;
     }
-    if (this.activity) this.fr.setActivity(this.activity);
+    if (this.activity || this.room) this.fr.setActivity(this.activity, this.room);
     this.face = 'main';
     this.render();
     // The first time in this browser: where the keys are, and the backup at once
@@ -1560,7 +1592,7 @@ export class FriendsPanel {
         return;
       }
       await this.fr.setProfile(this.profile.name, this.profile.small);
-      if (this.activity) this.fr.setActivity(this.activity);
+      if (this.activity || this.room) this.fr.setActivity(this.activity, this.room);
       this.face = 'main';
       this.render();
       await info('Friends restored', 'This browser is now one of your devices. Your friends get to know it the next time they write.');
@@ -1780,6 +1812,8 @@ export class FriendsPanel {
     const open = !!f || (!!g && !g.left);
     this.chatMore.parentElement.hidden = !open;
     this.chatForm.hidden = !open;
+    this.chatInviteRow.hidden = !open || !this.hosted;
+    if (this.hosted) this.chatInvite.set(V.inviteButtonText(this.hosted));
     this.messageInput.setAttribute('aria-label', `Message to ${g ? g.name : f ? f.name : ''}`);
     // Read now that it shows, if somebody looks at it
     if (document.visibilityState === 'visible') fr.markRead(this.chat);
@@ -1787,7 +1821,7 @@ export class FriendsPanel {
     const messages = fr.messages(this.chat);
     const now = Date.now();
     const person = f ? f.name : 'A friend';
-    const lives = messages.map((m) => (m.join ? V.liveFor(m, f, '', now) : ''));
+    const lives = messages.map((m) => (m.join ? V.liveFor(m, f, this.hosted ? this.hosted.invite : '', now) : ''));
     this.chatEmptyText.textContent = g ? `Messages in ${g.name} are end-to-end encrypted. They are kept on your devices, not on the server.`
       : `Messages with ${f ? f.name : 'this friend'} are end-to-end encrypted. They are kept on your devices, not on the server.`;
     this.chatEmpty.hidden = messages.length > 0;
@@ -2012,6 +2046,7 @@ export class FriendsPanel {
     this.statusSwitch.checked = fr.showStatus !== 'nobody';
     this.gameSwitch.checked = fr.showGame;
     this.readSwitch.checked = fr.readReceipts;
+    this.joinSwitch.checked = fr.friendsJoin !== 'never';
 
     // The own devices
     this.devicesGroup.hidden = !on;

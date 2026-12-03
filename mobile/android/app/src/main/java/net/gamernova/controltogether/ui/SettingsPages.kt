@@ -293,6 +293,17 @@ private fun WeakConnectionGroup() {
             percent = it
             options.weakWifi = it
         }
+        // Beside it, as the desktop's: one's own console's link (Own.kt), handed to it before each session starts
+        val own = remember { net.gamernova.controltogether.OwnSettings(context) }
+        var loss by remember { mutableIntStateOf(own.lossReported) }
+        ValueSlider("Loss told to the console", "At most this, so the console keeps the quality up.", loss, 0, 100, 1, "$loss %") {
+            loss = it
+            own.lossReported = it
+        }
+        var fresh by remember { mutableStateOf(own.freshPicture) }
+        Option("Fresh picture after a failed repair", "When error correction cannot fix the picture, asks the console for a key frame.") {
+            CtSwitch(fresh) { fresh = it; own.freshPicture = it }
+        }
     }
 }
 

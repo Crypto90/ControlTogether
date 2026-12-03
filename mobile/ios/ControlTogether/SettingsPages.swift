@@ -270,7 +270,10 @@ enum SettingSets {
                                       // The session settings (SessionSettings.swift)
                                       "play_closing", "play_when_locked", "play_reconnect", "play_no_picture", "play_no_sound",
                                       "play_menu_combo", "play_menu_buttons", "play_sound_buffer", "play_by_position", "play_background",
-                                      "play_dpad_touch", "play_dpad_step", "play_dpad_buttons"]
+                                      "play_dpad_touch", "play_dpad_step", "play_dpad_buttons",
+                                      // Hosting: who controls, each guest's statistics, the room link (HostTurns.swift)
+                                      "turn_policy", "turn_may_pass", "turn_minutes", "turn_host_takes", "turn_skip_absent",
+                                      "guests_switch_modes", "stream_stats_guests", "guest_stats_items", "room_link_name", "room_link_spelling"]
     private static var avatarURL: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("avatar.jpg")
     }
@@ -742,10 +745,19 @@ struct NotifyWordsOption: View {
 
 struct WeakConnectionSection: View {
     @State private var percent = Double(AppOptions.weakWifi)
+    // Beside it, as the desktop's: one's own console's link (Own.swift), handed to it before each session starts
+    private let own = OwnSettings()
+    @State private var loss = Double(OwnSettings().lossReported)
+    @State private var fresh = OwnSettings().freshPicture
     var body: some View {
         SettingsGroupView(title: "Weak connection") {
             ValueSlider(title: "Warn about weak Wi-Fi", text: "From this share of lost packets on.", value: $percent, range: 0...100,
                         shown: "\(Int(percent.rounded())) %") { AppOptions.weakWifi = Int($0.rounded()) }
+            ValueSlider(title: "Loss told to the console", text: "At most this, so the console keeps the quality up.", value: $loss, range: 0...100,
+                        shown: "\(Int(loss.rounded())) %") { own.lossReported = Int($0.rounded()) }
+            MoreSwitch(title: "Fresh picture after a failed repair",
+                       text: "When error correction cannot fix the picture, asks the console for a key frame.",
+                       on: Binding(get: { fresh }, set: { fresh = $0; own.freshPicture = $0 }))
         }
     }
 }

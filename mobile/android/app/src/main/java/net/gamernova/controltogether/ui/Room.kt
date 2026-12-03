@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import net.gamernova.controltogether.ChatLine
+import net.gamernova.controltogether.ChatRoom
 import net.gamernova.controltogether.GuestSession
 import net.gamernova.controltogether.Native
 import net.gamernova.controltogether.Player
@@ -144,19 +145,30 @@ internal fun TurnBanner(room: RoomState, modifier: Modifier = Modifier) {
 }
 
 /** The room's chat: answers, reactions (a long press), who has read it, links with their preview. */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ChatPanel(
     session: GuestSession,
     onClose: (() -> Unit)?,
     modifier: Modifier = Modifier.fillMaxHeight().width(380.dp),
 ) {
-    val chat by session.chat.collectAsState()
     val room by session.room.collectAsState()
-    val marks by session.marks.collectAsState()
-    val blobs by session.blobs.collectAsState()
-    val pending by session.pending.collectAsState()
-    val you = room?.you ?: -1
+    ChatPanel(session, room?.you ?: -1, room?.players ?: emptyList(), onClose, modifier)
+}
+
+/** The chat of a room we joined or host (`you`: our slot, 0 for the host; `players`: for the names of who read it). */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun ChatPanel(
+    chatRoom: ChatRoom,
+    you: Int,
+    players: List<Player>,
+    onClose: (() -> Unit)?,
+    modifier: Modifier = Modifier.fillMaxHeight().width(380.dp),
+) {
+    val chat by chatRoom.chatLines.collectAsState()
+    val marks by chatRoom.chatMarks.collectAsState()
+    val blobs by chatRoom.chatPictures.collectAsState()
+    val pending by chatRoom.chatPending.collectAsState()
     var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue("")) }
     var replyTo by remember { mutableStateOf<ChatLine?>(null) }
     var menuFor by remember { mutableStateOf<Int?>(null) }
@@ -166,7 +178,7 @@ internal fun ChatPanel(
     LaunchedEffect(shown.size, pending.size) { if (shown.size + pending.size > 0) list.animateScrollToItem(shown.size + pending.size - 1) }
 
     fun send() {
-        session.say(field.text, replyTo?.seq ?: 0)
+        chatRoom.chatSay(field.text, replyTo?.seq ?: 0)
         field = androidx.compose.ui.text.input.TextFieldValue("")
         replyTo = null
     }
@@ -203,11 +215,11 @@ internal fun ChatPanel(
                                     val mineToo = you in (marks.reactions[m.seq]?.get(emoji) ?: emptyList())
                                     Text(emoji, fontSize = 22.sp, modifier = Modifier.clip(CircleShape)
                                         .background(if (mineToo) Ct.focus.copy(alpha = 0.25f) else Color.Transparent)
-                                        .clickable { session.react(m.seq, emoji, !mineToo); menuFor = null }.padding(6.dp))
+                                        .clickable { chatRoom.chatReact(m.seq, emoji, !mineToo); menuFor = null }.padding(6.dp))
                                 }
                             }
                             DropdownMenuItem(text = { Text("Reply") }, onClick = { replyTo = m; menuFor = null })
-                            if (mine) DropdownMenuItem(text = { Text("Delete for everybody") }, onClick = { session.deleteMessage(m.seq); menuFor = null })
+                            if (mine) DropdownMenuItem(text = { Text("Delete for everybody") }, onClick = { chatRoom.chatDelete(m.seq); menuFor = null })
                         }
                     }
                     marks.reactions[m.seq]?.takeIf { it.isNotEmpty() }?.let { r ->
@@ -217,14 +229,14 @@ internal fun ChatPanel(
                                 Text("$emoji ${slots.size}", style = MaterialTheme.typography.bodySmall.copy(color = Ct.text),
                                     modifier = Modifier.clip(RoundedCornerShape(999.dp))
                                         .background(if (mineToo) Ct.focus.copy(alpha = 0.25f) else Ct.raised)
-                                        .clickable { session.react(m.seq, emoji, !mineToo) }.padding(horizontal = 8.dp, vertical = 2.dp))
+                                        .clickable { chatRoom.chatReact(m.seq, emoji, !mineToo) }.padding(horizontal = 8.dp, vertical = 2.dp))
                             }
                         }
                     }
                     // Who has read our newest message
                     if (mine && m == shown.lastOrNull { it.own || it.slot == you }) {
                         val readers = marks.read.filter { (slot, seq) -> slot != you && seq >= m.seq }.keys
-                            .mapNotNull { slot -> room?.players?.firstOrNull { it.slot == slot }?.name }
+                            .mapNotNull { slot -> players.firstOrNull { it.slot == slot }?.name }
                         if (readers.isNotEmpty())
                             Text("Read by " + readers.joinToString(", "), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp))
                     }

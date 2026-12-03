@@ -9,8 +9,10 @@
 
 #include "ctmobile.h"
 
+#include <coplay/gamecomputer.h>
 #include <coplay/host.h>
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -27,6 +29,20 @@ void GcKeyframe(ct_gc *gc);
 /** What the picture is now, for the host's guests. */
 coplay::StreamInfo ConsoleStream(ct_console *console);
 coplay::StreamInfo GcStream(ct_gc *gc);
+
+// ---- a game computer shared with several players (cthost.cpp: each their own, Steam's menus, its modes)
+
+/** Every player's controller for the game computer, the host's first, with what each holds (a GcPadKind). */
+void GcPads(ct_gc *gc, const std::vector<coplay::PadState> &pads, const std::vector<uint8_t> &kinds);
+/** The host's own controller alone (ct_gc_set_pad), and its GcPadKind. */
+coplay::PadState GcOwnPad(ct_gc *gc, uint8_t *kind);
+/** What the game computer said last of itself: its mode, whether it switches, Steam's menus, its motors. */
+coplay::GcStatus GcLastStatus(ct_gc *gc);
+/**
+ * Hears every status it sends from now on, on its network thread (null: no longer), and `own_pad`
+ * whenever the host's own controller changes (ct_gc_set_pad); rumble for the guests is the hook's then.
+ */
+void GcOnStatus(ct_gc *gc, std::function<void(const coplay::GcStatus &)> hook, std::function<void()> own_pad = {});
 
 // ---- ctfeedback.cpp: the DualSense's effects and haptics, for a guest as for one's own console
 

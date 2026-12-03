@@ -8,6 +8,7 @@
 #include "ctmobile.h"
 #include "ctinternal.h"
 #include "ctplay_internal.h"
+#include "ctgc_own.h"
 
 #include <coplay/gamecomputer.h>
 #include <coplay/protocol.h>
@@ -20,6 +21,7 @@
 #include <atomic>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -127,7 +129,12 @@ std::string InfoJson(const GameComputerInfo &i)
 	j += ",\"address\":" + Q(i.address) + ",\"port\":" + std::to_string(i.port);
 	j += ",\"game\":" + Q(i.game) + ",\"busy\":" + std::string(i.busy ? "true" : "false");
 	j += ",\"busyWith\":" + Q(i.busy_with) + ",\"version\":" + Q(i.version);
-	j += ",\"openApp\":" + std::string(i.open_app ? "true" : "false") + "}";
+	j += ",\"openApp\":" + std::string(i.open_app ? "true" : "false");
+	// What wakes it from sleep, and whether it updates itself (one's own: ctown.h)
+	j += ",\"updates\":" + std::string(i.updates ? "true" : "false") + ",\"wake\":[";
+	for(size_t w = 0; w < i.wake.size(); w++)
+		j += (w ? "," : "") + Q(i.wake[w]);
+	j += "]}";
 	return j;
 }
 
@@ -150,6 +157,17 @@ struct ct_gc
 	std::atomic<coplay::Host *> share{nullptr};
 	AudioHeader audio;
 	int fps = 60;
+	// While shared (with `mutex`): the host's own controller alone, what it said of itself last, and
+	// who hears its statuses (each their own controller, Steam's menus, its modes: cthost.cpp)
+	PadState own_pad;
+	uint8_t own_kind = kGcPadXbox360;
+	GcStatus last_status;
+	// With `hook_mutex`, held while it is called: once GcOnStatus() let it go, it is not called any more
+	std::mutex hook_mutex;
+	std::function<void(const GcStatus &)> status_hook;
+	std::function<void()> own_hook;
+	// One's own: the rest of its controls (the section at the end, ctown.h)
+	GcOwn own;
 
 	~ct_gc()
 	{
@@ -285,9 +303,9 @@ int ct_gc_connect(ct_gc *gc, char *error, size_t error_size)
 {
 	if(!gc || gc->started)
 		return 0;
-	gc->client = std::make_unique<GameComputerClient>(gc->config);
 	std::string why;
-	if(!gc->client->Connect(&why, nullptr, [gc](uint8_t waiting) {
+	// Woken first where it sleeps (one's own: the section at the end)
+	if(!GcOwnConnect(gc, why, [gc](uint8_t waiting) {
 			gc->Event("{\"event\":\"waiting\",\"for\":" + std::to_string(waiting) + "}");
 		}))
 	{
@@ -307,6 +325,10 @@ int ct_gc_connect(ct_gc *gc, char *error, size_t error_size)
 	gc->pcm.assign(static_cast<size_t>(5760 * gc->channels), 0);
 	gc->audio = w.audio;
 	gc->fps = w.status.fps ? w.status.fps : 60;
+	{
+		std::lock_guard<std::mutex> lock(gc->mutex);
+		gc->last_status = w.status;
+	}
 
 	GameComputerClientCallbacks cb;
 	cb.on_video = [gc](const AssembledFrame &f) {
@@ -337,9 +359,16 @@ int ct_gc_connect(ct_gc *gc, char *error, size_t error_size)
 			std::lock_guard<std::mutex> lock(gc->mutex);
 			gc->width = s.width;
 			gc->height = s.height;
+			gc->last_status = s;
 		}
-		if(coplay::Host *h = gc->share.load())
-			h->SetRumble(s.rumble_left[0], s.rumble_right[0]);
+		{
+			// Shared: every player's motors go to whom they belong (the hook), else player 1's to everybody
+			std::lock_guard<std::mutex> lock(gc->hook_mutex);
+			if(gc->status_hook)
+				gc->status_hook(s);
+			else if(coplay::Host *h = gc->share.load())
+				h->SetRumble(s.rumble_left[0], s.rumble_right[0]);
+		}
 		if(gc->cb.rumble && !gc->ended)
 			gc->cb.rumble(gc->cb.user, s.rumble_left[0], s.rumble_right[0]);
 		gc->Event("{\"event\":\"status\",\"width\":" + std::to_string(s.width) + ",\"height\":" + std::to_string(s.height)
@@ -372,6 +401,7 @@ int ct_gc_connect(ct_gc *gc, char *error, size_t error_size)
 		if(!gc->ended.exchange(true) && gc->cb.ended)
 			gc->cb.ended(gc->cb.user, bye == GcByeReason::TakenOver ? CT_END_REMOVED : CT_END_HOST_ENDED);
 	};
+	GcOwnCallbacks(gc, cb); // Steam's games and starting them, modes and features (the section at the end)
 	gc->client->Start(cb);
 	gc->started = true;
 	gc->Event("{\"event\":\"connected\"}");
@@ -383,12 +413,27 @@ void ct_gc_set_pad(ct_gc *gc, const ct_pad *p, int kind)
 	if(!gc || !p || !gc->started)
 		return;
 	const PadState s = ctplay::Pad(*p); // the touchpad's fingers too
+	const uint8_t k = kind == CT_CONTROLLER_DUALSENSE ? kGcPadDualSense : kind == CT_CONTROLLER_DUALSHOCK4 ? kGcPadDualShock4 : kGcPadXbox360;
+	// The host's own alone, also before sharing (what it holds counts from the start of a sharing on)
+	bool changed = false;
+	{
+		std::lock_guard<std::mutex> lock(gc->mutex);
+		changed = !(gc->own_pad == s) || gc->own_kind != k;
+		gc->own_pad = s;
+		gc->own_kind = k;
+	}
 	if(coplay::Host *h = gc->share.load())
 	{
-		h->SetLocalInput(s); // mixed with the guests' (ctinternal::GcMixed)
+		h->SetLocalInput(s); // mixed with the guests' (ctinternal::GcMixed, GcPads)
+		// Where the mix does not say it (Steam's menus hold the guests'), the host's own alone
+		if(changed)
+		{
+			std::lock_guard<std::mutex> lock(gc->hook_mutex);
+			if(gc->own_hook)
+				gc->own_hook();
+		}
 		return;
 	}
-	const uint8_t k = kind == CT_CONTROLLER_DUALSENSE ? kGcPadDualSense : kind == CT_CONTROLLER_DUALSHOCK4 ? kGcPadDualShock4 : kGcPadXbox360;
 	gc->client->SetPads({ s }, { k });
 }
 
@@ -436,16 +481,17 @@ void ct_gc_stats_json(ct_gc *gc, char *out, size_t out_size)
 		return;
 	}
 	const GcLinkStats s = gc->client->LinkStats();
-	char text[200];
-	std::snprintf(text, sizeof(text), "{\"rtt\":%u,\"fps\":%u,\"kbps\":%u,\"lost\":%llu,\"recovered\":%llu}", s.rtt_ms, s.fps,
-		s.received_kbps, static_cast<unsigned long long>(s.frames_dropped), static_cast<unsigned long long>(s.parity_recovered));
+	char text[240];
+	// "loss": lost on the way before repairs (per cent), for the warning about weak Wi-Fi (ctown.h)
+	std::snprintf(text, sizeof(text), "{\"rtt\":%u,\"fps\":%u,\"kbps\":%u,\"lost\":%llu,\"recovered\":%llu,\"loss\":%.1f}", s.rtt_ms, s.fps,
+		s.received_kbps, static_cast<unsigned long long>(s.frames_dropped), static_cast<unsigned long long>(s.parity_recovered),
+		s.loss_permille / 10.0);
 	Put(text, out, out_size);
 }
 
 void ct_gc_cancel(ct_gc *gc)
 {
-	if(gc && gc->client && !gc->started)
-		gc->client->CancelConnect();
+	GcOwnCancel(gc); // also while it is woken (the section at the end)
 }
 
 void ct_gc_free(ct_gc *gc)
@@ -485,6 +531,39 @@ void GcKeyframe(ct_gc *gc)
 		gc->client->RequestKeyframe();
 }
 
+void GcPads(ct_gc *gc, const std::vector<coplay::PadState> &pads, const std::vector<uint8_t> &kinds)
+{
+	if(gc && gc->started && !pads.empty())
+		gc->client->SetPads(pads, kinds);
+}
+
+coplay::PadState GcOwnPad(ct_gc *gc, uint8_t *kind)
+{
+	if(!gc)
+		return coplay::PadState();
+	std::lock_guard<std::mutex> lock(gc->mutex);
+	if(kind)
+		*kind = gc->own_kind;
+	return gc->own_pad;
+}
+
+coplay::GcStatus GcLastStatus(ct_gc *gc)
+{
+	if(!gc)
+		return coplay::GcStatus();
+	std::lock_guard<std::mutex> lock(gc->mutex);
+	return gc->last_status;
+}
+
+void GcOnStatus(ct_gc *gc, std::function<void(const coplay::GcStatus &)> hook, std::function<void()> own_pad)
+{
+	if(!gc)
+		return;
+	std::lock_guard<std::mutex> lock(gc->hook_mutex);
+	gc->status_hook = std::move(hook);
+	gc->own_hook = std::move(own_pad);
+}
+
 coplay::StreamInfo GcStream(ct_gc *gc)
 {
 	coplay::StreamInfo info;
@@ -501,3 +580,487 @@ coplay::StreamInfo GcStream(ct_gc *gc)
 }
 
 } // namespace ctinternal
+
+// ------------------------------------------------------------------ one's own: the rest of its controls (ctown.h)
+//
+// As the desktop's game computer (gui/src/streamsession_gc.cpp, qmlbackend_gc.cpp): its quality,
+// what it shares, waking it over the network, its microphone, Steam's Big Picture and games, its
+// update, several controllers in hand. Kept here, apart from the rest of the file.
+
+#include <ifaddrs.h>
+#include <net/if.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+
+#include <chrono>
+#include <cmath>
+#include <thread>
+
+namespace {
+
+/** A string member of a small flat JSON object (escapes read); empty if there is none. */
+std::string OwnText(const std::string &json, const std::string &key)
+{
+	const std::string k = "\"" + key + "\"";
+	size_t at = json.find(k);
+	if(at == std::string::npos)
+		return "";
+	at = json.find(':', at + k.size());
+	if(at == std::string::npos)
+		return "";
+	at = json.find_first_not_of(" \t\r\n", at + 1);
+	if(at == std::string::npos || json[at] != '"')
+		return "";
+	std::string out;
+	for(size_t i = at + 1; i < json.size(); i++)
+	{
+		if(json[i] == '\\' && i + 1 < json.size())
+		{
+			const char e = json[++i];
+			if(e == 'n')
+				out += '\n';
+			else if(e == 't')
+				out += '\t';
+			else if(e == 'u' && i + 4 < json.size())
+			{
+				// \u00XX as the core writes them; others as UTF-8
+				const unsigned v = static_cast<unsigned>(std::strtoul(json.substr(i + 1, 4).c_str(), nullptr, 16));
+				i += 4;
+				if(v < 0x80)
+					out += static_cast<char>(v);
+				else if(v < 0x800)
+				{
+					out += static_cast<char>(0xC0 | (v >> 6));
+					out += static_cast<char>(0x80 | (v & 0x3F));
+				}
+				else
+				{
+					out += static_cast<char>(0xE0 | (v >> 12));
+					out += static_cast<char>(0x80 | ((v >> 6) & 0x3F));
+					out += static_cast<char>(0x80 | (v & 0x3F));
+				}
+			}
+			else
+				out += e;
+		}
+		else if(json[i] == '"')
+			break;
+		else
+			out += json[i];
+	}
+	return out;
+}
+
+long long OwnNumber(const std::string &json, const std::string &key, long long fallback)
+{
+	const std::string k = "\"" + key + "\"";
+	size_t at = json.find(k);
+	if(at == std::string::npos)
+		return fallback;
+	at = json.find(':', at + k.size());
+	if(at == std::string::npos)
+		return fallback;
+	return std::atoll(json.c_str() + at + 1);
+}
+
+/** The desktop's bit rates for a game computer's picture (PcSource::BitrateFor, AutoMaxBitrateFor), kbit/s. */
+int OwnBitrateFor(int width, int height, int fps)
+{
+	const double pixels = static_cast<double>(width) * height * std::max(10, fps);
+	const double base = 1920.0 * 1080.0 * 60.0;
+	return std::clamp(static_cast<int>(std::lround(15000.0 * std::pow(pixels / base, 0.8))), 4000, 40000);
+}
+
+int OwnAutoMaxFor(int width, int height, int fps)
+{
+	const double pixels = static_cast<double>(width) * height * std::max(10, fps);
+	const double base = 1920.0 * 1080.0 * 60.0;
+	return std::clamp(static_cast<int>(std::lround(30000.0 * std::pow(pixels / base, 0.8))), 10000, 100000);
+}
+
+uint8_t OwnKind(int kind)
+{
+	return kind == CT_CONTROLLER_DUALSENSE ? kGcPadDualSense : kind == CT_CONTROLLER_DUALSHOCK4 ? kGcPadDualShock4 : kGcPadXbox360;
+}
+
+/** Where a magic packet goes: every network's broadcast here, everybody, and where it was (port 9). */
+std::vector<Address> OwnWakeTargets(const Address &where)
+{
+	std::vector<Address> to;
+	auto add = [&to](const std::string &ip) {
+		Address a;
+		if(ParseAddress(ip, 9, a))
+			to.push_back(a);
+	};
+	add("255.255.255.255");
+	struct ifaddrs *list = nullptr;
+	if(getifaddrs(&list) == 0)
+	{
+		for(struct ifaddrs *i = list; i; i = i->ifa_next)
+		{
+			if(!i->ifa_addr || i->ifa_addr->sa_family != AF_INET || !(i->ifa_flags & IFF_UP) || (i->ifa_flags & IFF_LOOPBACK)
+				|| !(i->ifa_flags & IFF_BROADCAST) || !i->ifa_broadaddr)
+				continue;
+			char text[INET_ADDRSTRLEN] = "";
+			const auto *b = reinterpret_cast<const struct sockaddr_in *>(i->ifa_broadaddr);
+			if(inet_ntop(AF_INET, &b->sin_addr, text, sizeof(text)))
+				add(text);
+		}
+		freeifaddrs(list);
+	}
+	uint8_t bytes[16];
+	const size_t n = where.Bytes(bytes);
+	if(n)
+		to.push_back(Address::FromBytes(bytes, n, 9));
+	return to;
+}
+
+std::string OwnTargetJson(const GameComputerTarget &t)
+{
+	std::string j = "{\"kind\":" + Q(t.kind) + ",\"handle\":\"" + std::to_string(t.handle) + "\"";
+	j += ",\"title\":" + Q(t.title) + ",\"app\":" + Q(t.app) + ",\"pid\":" + std::to_string(t.pid);
+	j += ",\"width\":" + std::to_string(t.width) + ",\"height\":" + std::to_string(t.height);
+	j += ",\"game\":" + std::string(t.game ? "true" : "false") + ",\"xbox\":" + std::string(t.xbox ? "true" : "false");
+	j += ",\"token\":" + Q(t.token) + "}";
+	return j;
+}
+
+/** A paired game computer's address, this app's id and the pair key, from what the app keeps. */
+bool OwnPaired(const char *address, const char *app_id, const char *pairing, Address &to, GameComputerId &id, Key &key)
+{
+	return address && AddressOf(address, to) && app_id && GameComputerIdFromString(app_id, id) && pairing
+		&& HexTo(Field(pairing, "key"), key.data(), key.size());
+}
+
+const char *kNoAnswer = "The game computer does not answer";
+/** The most a game computer sends while friends are there, as the desktop's (kGcGuestMaxKbps). */
+constexpr uint32_t kOwnGuestMaxKbps = 40000;
+const char *kDidNotWake = "It did not wake. It wakes over the network from sleep, not when it is switched off, and only where it was set up for it (controltogether-host wake).";
+
+} // namespace
+
+bool GcOwnConnect(ct_gc *gc, std::string &why, const std::function<void(uint8_t)> &on_waiting)
+{
+	auto attempt = [gc, &why, &on_waiting]() {
+		std::unique_ptr<GameComputerClient> client = std::make_unique<GameComputerClient>(gc->config);
+		{
+			std::lock_guard<std::mutex> lock(gc->own.connect_mutex);
+			if(gc->own.cancelled)
+				client->CancelConnect();
+			gc->client = std::move(client);
+		}
+		why.clear();
+		return gc->client->Connect(&why, nullptr, on_waiting);
+	};
+	if(gc->own.wake.empty())
+		return attempt();
+	// Asleep: the magic packet first, and again each second while it wakes (a minute and a half: a
+	// computer that sleeps deeply takes its time, and its network comes last), as the desktop's
+	gc->Event("{\"event\":\"waking\"}");
+	const std::vector<Address> to = OwnWakeTargets(gc->config.address);
+	const auto start = std::chrono::steady_clock::now();
+	SendWakeOnLan(gc->own.wake, to);
+	bool ok = false, no_answer = false;
+	for(;;)
+	{
+		ok = attempt();
+		no_answer = !ok && why.rfind(kNoAnswer, 0) == 0;
+		if(ok || !no_answer || gc->own.cancelled || std::chrono::steady_clock::now() - start >= std::chrono::seconds(90))
+			break;
+		SendWakeOnLan(gc->own.wake, to);
+		for(int i = 0; i < 10 && !gc->own.cancelled; i++)
+			std::this_thread::sleep_for(std::chrono::milliseconds(100));
+	}
+	if(ok)
+		gc->Event("{\"event\":\"awake\"}");
+	else if(no_answer && !gc->own.cancelled)
+		why = kDidNotWake;
+	return ok;
+}
+
+void GcOwnCallbacks(ct_gc *gc, GameComputerClientCallbacks &cb)
+{
+	// Its mode, a switch under way, and what it can do: told when they change
+	auto status = cb.on_status;
+	cb.on_status = [gc, status](const GcStatus &s) {
+		if(status)
+			status(s);
+		// Friends there (shared from this device): at most 40 Mbit/s, as each gets a copy (the desktop's GcGuestLimit)
+		coplay::Host *host = gc->share.load();
+		const uint32_t limit = host && !host->Guests().empty() ? kOwnGuestMaxKbps : 0;
+		if(limit != gc->own.guest_limit && gc->client)
+		{
+			gc->own.guest_limit = limit;
+			gc->client->SetMaxKbps(limit);
+		}
+		const uint32_t features = s.features;
+		if(s.switching == gc->own.switching && s.mode == gc->own.mode && features == gc->own.features && s.pads == gc->own.pads
+			&& s.pads_problem == gc->own.pads_problem)
+			return;
+		gc->own.switching = s.switching;
+		gc->own.mode = s.mode;
+		gc->own.features = features;
+		gc->own.pads = s.pads;
+		gc->own.pads_problem = s.pads_problem;
+		// With the controllers it plugged in, and why there are none or why one is not what it is (the desktop's notices)
+		gc->Event("{\"event\":\"modes\",\"mode\":" + std::to_string(s.mode) + ",\"switching\":" + std::to_string(s.switching)
+			+ ",\"features\":" + std::to_string(features) + ",\"takesMic\":" + (gc->client && gc->client->TakesMic() ? "true" : "false")
+			+ ",\"pads\":" + std::to_string(s.pads) + ",\"padsProblem\":" + Q(s.pads_problem) + "}");
+	};
+	cb.on_launch = [gc](uint8_t op, bool ok, const std::string &text) {
+		gc->Event("{\"event\":\"launch\",\"op\":" + std::to_string(op) + ",\"ok\":" + (ok ? "true" : "false") + ",\"text\":" + Q(text)
+			+ "}");
+	};
+	cb.on_games = [gc](const std::vector<GcGame> &games, const std::string &problem) {
+		std::string j = "{\"event\":\"games\",\"games\":[";
+		for(size_t i = 0; i < games.size(); i++)
+			j += std::string(i ? "," : "") + "{\"appid\":" + std::to_string(games[i].appid) + ",\"name\":" + Q(games[i].name) + "}";
+		gc->Event(j + "],\"problem\":" + Q(problem) + "}");
+	};
+}
+
+void GcOwnCancel(ct_gc *gc)
+{
+	if(!gc)
+		return;
+	gc->own.cancelled = true;
+	std::lock_guard<std::mutex> lock(gc->own.connect_mutex);
+	if(gc->client && !gc->started)
+		gc->client->CancelConnect();
+}
+
+extern "C" {
+
+void ct_gc_set_quality(ct_gc *gc, int kbps, uint32_t codecs, int hdr, int match_screen)
+{
+	if(!gc || gc->started)
+		return;
+	GcHello &hello = gc->config.hello;
+	hello.features &= ~static_cast<uint32_t>(kGcFeatureHevc | kGcFeatureAv1 | kGcFeatureHdr | kGcFeatureDisplayMatch);
+	const uint32_t asked = codecs & static_cast<uint32_t>(kGcFeatureHevc | kGcFeatureAv1);
+	hello.features |= asked | kGcFeatureMic; // the microphone, where it has one, as the desktop asks
+	if(hdr && asked)
+		hello.features |= kGcFeatureHdr;
+	if(match_screen)
+		hello.features |= kGcFeatureDisplayMatch;
+	// The bit rate as the desktop's: Auto adapts between a floor and a ceiling for this picture,
+	// starting where This computer's Auto would; a chosen one stays as it is
+	const int h = hello.height;
+	const int w = (h * 16 / 9 + 1) & ~1;
+	const int fps = hello.fps;
+	const int base = OwnBitrateFor(w, h, fps);
+	const bool adaptive = kbps <= 0;
+	gc->config.rate.adaptive = adaptive;
+	gc->config.rate.max_kbps = static_cast<uint32_t>(adaptive ? OwnAutoMaxFor(w, h, fps) : std::clamp(kbps, 2000, 100000));
+	gc->config.rate.start_kbps = adaptive ? static_cast<uint32_t>(base) : 0;
+	gc->config.rate.min_kbps = static_cast<uint32_t>(std::clamp(base / 4, 2000, 6000));
+	hello.kbps = adaptive ? static_cast<uint32_t>(base) : gc->config.rate.max_kbps;
+}
+
+void ct_gc_set_target(ct_gc *gc, const char *target_json)
+{
+	if(!gc || gc->started)
+		return;
+	GameComputerTarget t;
+	const std::string j = target_json ? target_json : "";
+	t.kind = OwnText(j, "kind");
+	if(!t.kind.empty())
+	{
+		const std::string handle = OwnText(j, "handle");
+		t.handle = handle.empty() ? static_cast<uint64_t>(OwnNumber(j, "handle", 0)) : std::strtoull(handle.c_str(), nullptr, 10);
+		t.title = OwnText(j, "title");
+		t.app = OwnText(j, "app");
+		t.pid = static_cast<uint32_t>(OwnNumber(j, "pid", 0));
+		t.token = OwnText(j, "token");
+	}
+	gc->config.hello.target = t; // an empty kind: its whole screen
+}
+
+void ct_gc_set_wake(ct_gc *gc, const char *macs)
+{
+	if(!gc || gc->started)
+		return;
+	gc->own.wake.clear();
+	const std::string list = macs ? macs : "";
+	size_t at = 0;
+	while(at < list.size() && gc->own.wake.size() < kGameComputerMaxWake)
+	{
+		size_t end = list.find(',', at);
+		if(end == std::string::npos)
+			end = list.size();
+		const std::string one = list.substr(at, end - at);
+		std::array<uint8_t, 6> mac{};
+		if(ParseMacAddress(one, mac))
+			gc->own.wake.push_back(one);
+		at = end + 1;
+	}
+}
+
+void ct_gc_set_players(ct_gc *gc, int pads)
+{
+	if(gc && !gc->started)
+		gc->config.hello.pads = static_cast<uint8_t>(std::clamp(pads, 1, static_cast<int>(kGameComputerMaxPads)));
+}
+
+void ct_gc_set_pads(ct_gc *gc, const ct_pad *pads, const int *kinds, size_t count)
+{
+	if(!gc || !pads || !count || !gc->started)
+		return;
+	// Shared with friends: the first is the host's own, mixed with the guests' (as ct_gc_set_pad)
+	if(gc->share.load())
+	{
+		ct_gc_set_pad(gc, &pads[0], kinds ? kinds[0] : CT_CONTROLLER_XBOX);
+		return;
+	}
+	std::vector<PadState> list;
+	std::vector<uint8_t> kind_list;
+	for(size_t i = 0; i < count && i < kGameComputerMaxPads; i++)
+	{
+		PadState s;
+		s.buttons = pads[i].buttons;
+		s.l2 = pads[i].l2;
+		s.r2 = pads[i].r2;
+		s.left_x = pads[i].left_x;
+		s.left_y = pads[i].left_y;
+		s.right_x = pads[i].right_x;
+		s.right_y = pads[i].right_y;
+		list.push_back(s);
+		kind_list.push_back(OwnKind(kinds ? kinds[i] : CT_CONTROLLER_XBOX));
+	}
+	gc->client->SetPads(list, kind_list);
+}
+
+uint32_t ct_gc_features(ct_gc *gc)
+{
+	return gc && gc->started ? gc->client->Features() : 0;
+}
+
+int ct_gc_takes_mic(ct_gc *gc)
+{
+	return gc && gc->started && gc->client->TakesMic() ? 1 : 0;
+}
+
+void ct_gc_set_mic(ct_gc *gc, int open, int muted)
+{
+	if(!gc)
+		return;
+	std::lock_guard<std::mutex> lock(gc->own.mic_mutex);
+	gc->own.mic_open = open != 0;
+	gc->own.mic_muted = muted != 0;
+	if(!gc->own.mic_open || gc->own.mic_muted)
+	{
+		gc->own.mic_buf.clear();
+		gc->own.mic_phase = 0;
+	}
+}
+
+void ct_gc_mic(ct_gc *gc, const int16_t *pcm, size_t frames, int rate)
+{
+	if(!gc || !pcm || !frames || rate <= 0 || !gc->started || gc->ended)
+		return;
+	std::lock_guard<std::mutex> lock(gc->own.mic_mutex);
+	GcOwn &o = gc->own;
+	if(!o.mic_open || o.mic_muted || !gc->client->TakesMic())
+		return;
+	if(!o.mic_encoder)
+	{
+		// As the voice chat makes them (the desktop's microphone to a game computer): 48 kHz, one channel, 20 ms
+		int err = 0;
+		o.mic_encoder = opus_encoder_create(48000, 1, OPUS_APPLICATION_VOIP, &err);
+		if(err != OPUS_OK)
+		{
+			o.mic_encoder = nullptr;
+			return;
+		}
+		opus_encoder_ctl(o.mic_encoder, OPUS_SET_BITRATE(32000));
+	}
+	if(rate == 48000)
+		o.mic_buf.insert(o.mic_buf.end(), pcm, pcm + frames);
+	else
+	{
+		const double step = static_cast<double>(rate) / 48000.0;
+		for(; o.mic_phase < static_cast<double>(frames - 1); o.mic_phase += step)
+		{
+			const size_t i = static_cast<size_t>(o.mic_phase);
+			const double f = o.mic_phase - static_cast<double>(i);
+			o.mic_buf.push_back(static_cast<int16_t>(pcm[i] * (1 - f) + pcm[i + 1] * f));
+		}
+		o.mic_phase -= static_cast<double>(frames - 1);
+	}
+	size_t at = 0;
+	uint8_t packet[1500];
+	while(o.mic_buf.size() - at >= 960)
+	{
+		const int n = opus_encode(o.mic_encoder, o.mic_buf.data() + at, 960, packet, sizeof(packet));
+		if(n > 0)
+			gc->client->SendMic(packet, static_cast<size_t>(n));
+		at += 960;
+	}
+	o.mic_buf.erase(o.mic_buf.begin(), o.mic_buf.begin() + static_cast<std::ptrdiff_t>(at));
+	if(o.mic_buf.size() > 48000)
+		o.mic_buf.clear();
+}
+
+int ct_gc_list_games(ct_gc *gc)
+{
+	return gc && gc->started && gc->client->ListGames() ? 1 : 0;
+}
+
+int ct_gc_launch(ct_gc *gc, uint32_t appid)
+{
+	if(!gc || !gc->started)
+		return 0;
+	return gc->client->Launch(appid ? kGcLaunchGame : kGcLaunchBigPicture, appid) ? 1 : 0;
+}
+
+int ct_gc_targets(const char *address, const char *app_id, const char *pairing, uint32_t timeout_ms, char *out, size_t out_size,
+	char *error, size_t error_size)
+{
+	Put("[]", out, out_size);
+	Address to;
+	GameComputerId id{};
+	Key key{};
+	if(!OwnPaired(address, app_id, pairing, to, id, key))
+	{
+		Put("This game computer is not paired here yet.", error, error_size);
+		return 0;
+	}
+	std::vector<GameComputerTarget> targets;
+	std::string why;
+	if(!ListGameComputerTargets(to, id, key, targets, timeout_ms ? timeout_ms : 3000, &why))
+	{
+		Put(why == "not paired" ? "It does not know this app any more: pair it again." : "The game computer does not answer.", error,
+			error_size);
+		return 0;
+	}
+	std::string j = "[";
+	for(size_t i = 0; i < targets.size(); i++)
+		j += (i ? "," : "") + OwnTargetJson(targets[i]);
+	j += "]";
+	if(j.size() + 1 > out_size)
+	{
+		Put("The list is too long.", error, error_size);
+		return 0;
+	}
+	Put(j, out, out_size);
+	Put("", error, error_size);
+	return 1;
+}
+
+int ct_gc_update(const char *address, const char *app_id, const char *pairing, char *text, size_t text_size)
+{
+	Put("", text, text_size);
+	Address to;
+	GameComputerId id{};
+	Key key{};
+	if(!OwnPaired(address, app_id, pairing, to, id, key))
+		return -1;
+	GcUpdateAnswer answer = GcUpdateAnswer::Cannot;
+	std::string words, why;
+	if(!AskGameComputerToUpdate(to, id, key, answer, words, 3000, &why))
+		return why == "not paired" ? -1 : 0;
+	Put(words, text, text_size);
+	return static_cast<int>(answer);
+}
+
+} // extern "C"

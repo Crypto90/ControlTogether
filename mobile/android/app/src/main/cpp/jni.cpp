@@ -803,6 +803,7 @@ struct HostJni
 	jobject listener = nullptr;
 	jmethodID on_state = nullptr, on_chat = nullptr, on_audio = nullptr, on_blob = nullptr, on_keyframe = nullptr, on_pointer = nullptr,
 		on_cam = nullptr, http_post = nullptr, on_event = nullptr;
+	jmethodID on_marks = nullptr; // the chat's read marks, reactions, deleted messages
 	jshortArray pcm = nullptr; // friends' voices, handed over in one array
 	std::mutex pcm_mutex;
 };
@@ -931,6 +932,7 @@ JNIEXPORT jlong JNICALL FN(hostNew)(JNIEnv *env, jobject, jstring name, jbyteArr
 	h->on_pointer = env->GetMethodID(c, "onPointer", "(IIIIIZ)V");
 	h->on_cam = env->GetMethodID(c, "onCam", "(I[B)V");
 	h->http_post = env->GetMethodID(c, "httpPost", "(Ljava/lang/String;Ljava/lang/String;I)[B");
+	h->on_marks = env->GetMethodID(c, "onMarks", "([B)V");
 	h->on_event = env->GetMethodID(c, "onEvent", "([B)V");
 	h->pcm = static_cast<jshortArray>(env->NewGlobalRef(env->NewShortArray(5760 * 2)));
 	ct_callbacks cb{};
@@ -943,6 +945,7 @@ JNIEXPORT jlong JNICALL FN(hostNew)(JNIEnv *env, jobject, jstring name, jbyteArr
 	cb.keyframe = HostKeyframe;
 	cb.pointer = HostPointer;
 	cb.cam = HostCam;
+	cb.marks = [](void *u, const char *json) { HostCall(static_cast<HostJni *>(u), static_cast<HostJni *>(u)->on_marks, json); };
 	// Somebody knocks, a friend asks to wake the console, the last one out put it to rest
 	cb.host_event = [](void *u, const char *json) { HostCall(static_cast<HostJni *>(u), static_cast<HostJni *>(u)->on_event, json); };
 	const std::vector<uint8_t> a = Vec(env, avatar);
@@ -1452,7 +1455,7 @@ namespace ctjni {
 JNIEnv *ThreadEnv() { return Env(); }
 ct_session *SessionOf(jlong h) { return h ? From(h)->session : nullptr; }
 ct_host *HostOfHandle(jlong h) { return HostOf(h); }
-// For the session's settings (jni_play.cpp): one's own console or game computer of a handle
+// One's own console or game computer of a handle: the session's settings (jni_play.cpp), and its own (jni_own.cpp)
 ct_console *ConsoleOf(jlong h) { return h ? From(h)->console : nullptr; }
 ct_gc *GcOf(jlong h) { return h ? From(h)->gc : nullptr; }
 int GcKindOf(jlong h) { return h ? From(h)->gc_kind : 0; }
