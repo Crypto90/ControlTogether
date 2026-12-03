@@ -103,6 +103,44 @@ class Keep(private val context: Context) {
     var roomLang: String
         get() = prefs.getString("room_lang", "") ?: ""
         set(v) = prefs.edit().putString("room_lang", v).apply()
+    /** Live picture in the list (a public room's picture of the game now and then). */
+    var roomPreview: Boolean
+        get() = prefs.getBoolean("room_preview", true)
+        set(v) = prefs.edit().putBoolean("room_preview", v).apply()
+
+    // ---- Hosting: the room's choices that hold for the next sharing too, and the Network page's
+
+    /** PS and Share for guests. */
+    var hostSystemButtons: Boolean
+        get() = prefs.getBoolean("host_system_buttons", true)
+        set(v) = prefs.edit().putBoolean("host_system_buttons", v).apply()
+    /** Last one out may rest it. */
+    var hostMaySleep: Boolean
+        get() = prefs.getBoolean("host_may_sleep", false)
+        set(v) = prefs.edit().putBoolean("host_may_sleep", v).apply()
+    /** Room stays while it sleeps: friends can wake the console. */
+    var hostKeepRoomAsleep: Boolean
+        get() = prefs.getBoolean("host_keep_room_asleep", false)
+        set(v) = prefs.edit().putBoolean("host_keep_room_asleep", v).apply()
+    /** Mouse and keyboard (a game computer): friends you allow use theirs in the game. */
+    var hostKeyMouse: Boolean
+        get() = prefs.getBoolean("host_key_mouse", false)
+        set(v) = prefs.edit().putBoolean("host_key_mouse", v).apply()
+    /** Open the ports on the router by itself (UPnP), as the desktop has it: on at first. */
+    var hostUpnp: Boolean
+        get() = prefs.getBoolean("host_upnp", true)
+        set(v) = prefs.edit().putBoolean("host_upnp", v).apply()
+    /** Own internet address ("" found by itself). */
+    var hostAddress: String
+        get() = prefs.getString("host_address", "") ?: ""
+        set(v) = prefs.edit().putString("host_address", v).apply()
+    /** The UDP port (the desktop's 9410 at first; 0 any free one) and the one for browsers (0 the next one). */
+    var hostPort: Int
+        get() = prefs.getInt("host_port", 9410)
+        set(v) = prefs.edit().putInt("host_port", v).apply()
+    var hostWebPort: Int
+        get() = prefs.getInt("host_web_port", 0)
+        set(v) = prefs.edit().putInt("host_web_port", v).apply()
 
     // ---- The room: statistics, the chat, one's own music (as the desktop's settings)
 
