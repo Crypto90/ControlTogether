@@ -15,6 +15,9 @@
 //                 {type: 'checked', state}        ctFriends.check() is done (its news came as events)
 //                 {type: 'close'}                 the panel was closed
 //   app -> panel  ctFriends.show(chat), .showLink(link), .setProfile(name, jpegBase64), .setPlaying(game | null),
+//                 .setHosting(card | null) (the session the app hosts: {invite, web, title, host, game, cover,
+//                 console, policy, control, players, max, talk, locked}; friends see it in the status and
+//                 join from there while there is room, and it goes into chats with Invite),
 //                 .check() (a look at the inboxes now: the app was woken in the background)
 //
 // friends.html?check: no panel, one look at the inboxes for an app that is closed or in the
@@ -29,7 +32,7 @@ import { FriendsPanel } from './friends/panel.js';
 import { FriendsClient } from './friends/client.js';
 import { checkOnce, keepHosting, noteFor, readHosting, sawHosting } from './friends/check.js';
 import { IndexedDbStore } from './friends/store.js';
-import { guestActivity } from './friends/view.js';
+import { guestActivity, hostActivity, hostedRoom } from './friends/view.js';
 
 function post(message) {
   if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.ct) {
@@ -109,6 +112,8 @@ function startPanel() {
     }),
     onClose: () => post({ type: 'close' }),
     notifyWords: () => true,
+    // The phone and tablet apps host sessions (the TV's too): friends may join them from the status
+    hosts: true,
   });
   // A friend who starts hosting while the app looks: the checks in the background do not tell it again
   panel.fr.addEventListener('hosting', (e) => sawHosting(storage(), e.detail && e.detail.fp));
@@ -119,7 +124,16 @@ function startPanel() {
     setProfile: (name, jpegBase64) => panel.setProfile(name, bytes(jpegBase64)),
     setActivity: (text) => panel.setActivity(text || ''),
     /** In a friend's session (the game's name, or empty), as the page and the desktop app say it; null: in none. */
-    setPlaying: (game) => panel.setActivity(game === null ? '' : guestActivity(game || '')),
+    setPlaying: (game) => {
+      panel.setHosted(null);
+      panel.setActivity(game === null ? '' : guestActivity(game || ''));
+    },
+    /** Hosting (the session's card, as the desktop app's), or null: no longer. */
+    setHosting: (card) => {
+      const c = card && typeof card === 'object' && card.invite ? card : null;
+      panel.setHosted(c ? hostedRoom({ ...c, locked: false }) : null);
+      panel.setActivity(c ? hostActivity(c) : '', c ? hostedRoom(c) : null);
+    },
     /** A look at the inboxes now (the app was woken in the background): what came goes out as events. */
     check: async () => {
       let state = 'off';
