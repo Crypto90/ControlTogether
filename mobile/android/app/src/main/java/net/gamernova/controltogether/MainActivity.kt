@@ -89,8 +89,92 @@ class MainActivity : ComponentActivity() {
         hostShare = h
         h.snapshot = { done -> s.snapshot(done) }
         h.start(s)
+        // The room stays while the console sleeps, where the host wants it; friends ask to wake it
+        h.onWake = { _ -> runOnUiThread { wakeRoomConsole() } }
+        h.wakeOwn = { wakeRoomConsole() }
+        h.onSlept = { who ->
+            runOnUiThread { android.widget.Toast.makeText(this, "$who left and put the console to sleep.", android.widget.Toast.LENGTH_LONG).show() }
+        }
+        watchConsole(s)
         askNotifications()
         HostingService.startConsole(this)
+    }
+
+    /** The console sleeps and the room stays (Room stays while it sleeps), and while it is being woken. */
+    private var roomAsleep by mutableStateOf(false)
+    private var roomWakingNow by mutableStateOf(false)
+    private var roomWaking: Boolean
+        get() = roomWakingNow
+        set(v) {
+            roomWakingNow = v
+            hostShare?.waking?.value = v // the panel's line says it too
+        }
+    private var consoleWatch: kotlinx.coroutines.Job? = null
+
+    /**
+     * While shared: one's own console's session ends (put to rest, lost) and the room stays, where the
+     * host wants it; once a woken console plays again, it is shared in that room.
+     */
+    private fun watchConsole(s: ConsoleSession) {
+        consoleWatch?.cancel()
+        consoleWatch = lifecycleScope.launch {
+            s.state.collect { st ->
+                val h = hostShare ?: return@collect
+                when (st) {
+                    is ConsoleSession.State.Playing -> if (roomAsleep) {
+                        h.shareAgain(s)
+                        roomAsleep = false
+                        roomWaking = false
+                    }
+                    is ConsoleSession.State.Ended -> when {
+                        roomAsleep -> roomWaking = false // it did not wake: the room stays as it was
+                        keep.hostKeepRoomAsleep && !s.away && !h.setup.gameComputer && playingConsole != null -> {
+                            h.asleep(true)
+                            roomAsleep = true
+                        }
+                    }
+                    else -> {}
+                }
+            }
+        }
+    }
+
+    /** Wakes the console of the room that stayed (the host, or a friend who asks), then plays it again once it answers. */
+    private fun wakeRoomConsole() {
+        val c = playingConsole ?: return
+        if (!roomAsleep || roomWaking || hostShare == null) return
+        roomWaking = true
+        thread(name = "ct-wake") {
+            if (!Native.consoleWake(c.host, c.ps5, c.key)) runOnUiThread {
+                android.widget.Toast.makeText(this, "The console could not be woken from this device.", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+        val f = ConsoleFinder(c.host)
+        lifecycleScope.launch {
+            val ready = kotlinx.coroutines.withTimeoutOrNull(60000) {
+                f.found.first { m -> m.values.any { (it.id.isNotEmpty() && it.id == c.id || it.host == c.host) && it.state == "ready" } }
+            }
+            f.close()
+            if (!roomAsleep || hostShare == null) return@launch
+            if (ready == null) {
+                roomWaking = false
+                android.widget.Toast.makeText(this@MainActivity, "The console did not wake up. You and your friends can try again.",
+                    android.widget.Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            // A session of its own again; shared once it plays (watchConsole)
+            val old = consoleSession
+            // Already awake: its quality, microphone and link as one's own console's (Own.kt), no second wake
+            val s = ConsoleSession.console(c, own, wake = false, onRumble = { l, r -> rumble(l, r) }, onEffect = { effect(it) })
+            s.volume = keep.gameVolume / 100f
+            if (ContextCompat.checkSelfPermission(this@MainActivity, android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+                s.askMic = { runOnUiThread { consoleMic(true) } }
+            consoleSession = s
+            hostShare?.snapshot = { done -> s.snapshot(done) }
+            s.begin()
+            watchConsole(s)
+            old?.close()
+        }
     }
 
     /** Sharing this device's own screen: Android asks for the sound (the microphone's permission) and the notification, then for the screen. */
@@ -346,6 +430,10 @@ class MainActivity : ComponentActivity() {
         playingConsole = null
         playingComputer = null
         padPlayers.reset()
+        consoleWatch?.cancel()
+        consoleWatch = null
+        roomAsleep = false
+        roomWaking = false
         stopSharing()
         letGoKeyMouse()
         clearLights()
@@ -730,16 +818,20 @@ class MainActivity : ComponentActivity() {
                 val s = session
                 val cs = consoleSession
                 if (cs != null) {
-                    net.gamernova.controltogether.ui.ConsolePlayScreen(
-                        session = cs, tv = tv, padInUse = padInUse,
-                        onTouchPad = { touchPad = it; sendPad() }, onLeave = { leaveConsole() },
-                        host = hostShare, onShare = { shareAsk = 1 }, onStopSharing = { stopSharing() },
-                        onHostTalk = { hostTalk(it) },
-                        onHostCamera = if (hasCamera) { on -> hostCamera(on) } else null,
-                        onMic = { consoleMic(it) },
-                        wakes = playingComputer?.let { own.gcWake(it.id).isNotEmpty() } ?: false,
-                        several = { padPlayers.count > 1 },
-                    )
+                    // A console woken in the room that stayed is a session of its own: its picture anew
+                    androidx.compose.runtime.key(cs) {
+                        net.gamernova.controltogether.ui.ConsolePlayScreen(
+                            session = cs, tv = tv, padInUse = padInUse,
+                            onTouchPad = { touchPad = it; sendPad() }, onLeave = { leaveConsole() },
+                            host = hostShare, onShare = { shareAsk = 1 }, onStopSharing = { stopSharing() },
+                            onHostTalk = { hostTalk(it) },
+                            onHostCamera = if (hasCamera) { on -> hostCamera(on) } else null,
+                            onMic = { consoleMic(it) },
+                            wakes = playingComputer?.let { own.gcWake(it.id).isNotEmpty() } ?: false,
+                            several = { padPlayers.count > 1 },
+                            asleepRoom = roomAsleep, waking = roomWaking, onWakeRoom = { wakeRoomConsole() },
+                        )
+                    }
                 } else if (s == null && hostShare?.device == true) {
                     // Sharing this device: the panel is the app's page while it runs
                     val h = hostShare!!
@@ -900,8 +992,21 @@ class MainActivity : ComponentActivity() {
             join(link)
     }
 
+    /** The desktop's command line and automation as intents and the icon's shortcuts (Automation.kt). */
+    private val automationHooks by lazy {
+        Automation.Hooks(
+            host = { hostShare },
+            join = { invite -> if (session != null) leave(); join(invite) },
+            shareDevice = { if (hostShare == null && consoleSession == null) shareAsk = 2 },
+            playConsole = { c -> if (session == null && consoleSession == null) playConsole(c) },
+            playComputer = { g -> if (session == null && consoleSession == null) playComputer(g) },
+            problem = { why -> android.widget.Toast.makeText(this, why, android.widget.Toast.LENGTH_LONG).show() },
+        )
+    }
+
     /** An invite link opened with the app (controltogether://…, or the page's link). */
     private fun readLink(intent: Intent?) {
+        if (Automation.read(this, intent, automationHooks)) return // join, share this device, play one's own
         if (intent?.getBooleanExtra("friends_check", false) == true) FriendsNotify.testCheck(this) // the tests' way in
         // A friends' notification (FriendsNotify): Friends open at its chat, once
         intent?.getStringExtra(FriendsNotify.EXTRA_CHAT)?.let { chat ->

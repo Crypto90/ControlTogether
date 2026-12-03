@@ -10,6 +10,7 @@ import CTCore
 import ReplayKit
 import SwiftUI
 import UIKit
+import UserNotifications
 
 final class DeviceShare: ObservableObject {
     /// The room, while this device is shared.
@@ -58,10 +59,15 @@ final class DeviceShare: ObservableObject {
         problem = ""
         asking = true
         askedAt = Date().timeIntervalSince1970
-        // The microphone first (the voice chat as a call, with its echo taken out), then iOS's window
-        // that starts the broadcast, after the setup's card has gone
+        // The microphone first (the voice chat as a call, with its echo taken out), notifications once
+        // (somebody knocks while the app is behind the game), then iOS's window that starts the
+        // broadcast, after the setup's card has gone
         AVAudioSession.sharedInstance().requestRecordPermission { _ in
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.pickerTap += 1 }
+            UNUserNotificationCenter.current().getNotificationSettings { s in
+                let go = { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.pickerTap += 1 } }
+                guard s.authorizationStatus == .notDetermined else { return go() }
+                UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in go() }
+            }
         }
     }
 
@@ -79,8 +85,9 @@ final class DeviceShare: ObservableObject {
             guard kind == VoiceLink.kindCam else { return }
             DispatchQueue.main.async { self?.host?.camCame(Int(slot), jpeg) }
         }
-        l.onPacket = { [weak out] kind, slot, channels, rate, samples in
+        l.onPacket = { [weak out, weak self] kind, slot, channels, rate, samples in
             guard kind == VoiceLink.kindVoice, channels > 0, let base = samples.baseAddress else { return }
+            if self?.isMutedHere(Int(slot)) == true { return } // Mute %1 for me
             out?.play(stream: Int32(CT_STREAM_VOICE) + Int32(slot), base, frames: samples.count / channels, channels: channels, rate: Double(rate))
         }
         out.keepRunning()
@@ -93,6 +100,16 @@ final class DeviceShare: ObservableObject {
         link = nil
         voices?.stop()
         voices = nil
+    }
+
+    /// Any thread: whether the room's panel says not to play this friend's voice here (Mute %1 for me).
+    private let hostLock = NSLock()
+    private weak var hostForVoices: HostShare?
+    private func isMutedHere(_ slot: Int) -> Bool {
+        hostLock.lock()
+        let h = hostForVoices
+        hostLock.unlock()
+        return h?.isMutedHere(slot) ?? false
     }
 
     /// Our webcam's picture, to the extension (which sends it to the friends while the camera is on).
@@ -121,6 +138,9 @@ final class DeviceShare: ObservableObject {
             h.applyRemote(o, chat: ShareChannel.read(ShareChannel.chatFile) as? [[String: Any]] ?? [])
             if host == nil {
                 host = h
+                hostLock.lock()
+                hostForVoices = h
+                hostLock.unlock()
                 asking = false
                 problem = ""
                 startVoices()

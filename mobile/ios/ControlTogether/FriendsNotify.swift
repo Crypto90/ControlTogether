@@ -255,6 +255,8 @@ final class FriendsNotify: NSObject, ObservableObject, UNUserNotificationCenterD
         }
         NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in start() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 15) { start() }
+        // The tests send the app to the background only after this line: before it, the going would be missed
+        NSLog("ControlTogether friends: the tests' look waits for the background")
     }
 
     // ---------------------------------------------------------------- the app's own Friends

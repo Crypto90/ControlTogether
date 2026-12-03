@@ -172,6 +172,7 @@ final class AudioOut {
         }
         try? session.setPreferredIOBufferDuration(0.005)
         try? session.setActive(true)
+        SoundDevices.apply(session) // Settings › Devices: the chosen microphone and speakers
         micGate.lock()
         micSends = micOn
         consoleMicSends = consoleMicOn
@@ -214,8 +215,10 @@ final class AudioOut {
     func stop() {
         lock.lock()
         micOn = false
+        consoleMicOn = false
         micGate.lock()
         micSends = false
+        consoleMicSends = false
         micGate.unlock()
         stopLocked()
         lock.unlock()

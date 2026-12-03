@@ -14,8 +14,29 @@ final class AppSettings {
     init() {
         d.register(defaults: ["vol_game": 100, "vol_voice": 100, "vol_music": 80, "meet": true, "stun": "", "rumble_level": 3,
                               "host_web": true, "share_policy": 2, "share_device_policy": 2,
-                              "chat_previews": true, "stats_level": 0, "stats_items": Int(CT_STATS_DEFAULT)])
+                              "chat_previews": true, "stats_level": 0, "stats_items": Int(CT_STATS_DEFAULT),
+                              "share_preview": true, "host_system_buttons": true, "host_upnp": true, "host_port": 9410])
     }
+
+    // ---- Hosting: the room's choices kept for the next sharing, and the desktop's Network page's
+
+    /// Live picture in the list (a public room's picture of the game now and then).
+    var sharePreview: Bool { get { d.bool(forKey: "share_preview") } set { d.set(newValue, forKey: "share_preview") } }
+    /// PS and Share for guests.
+    var hostSystemButtons: Bool { get { d.bool(forKey: "host_system_buttons") } set { d.set(newValue, forKey: "host_system_buttons") } }
+    /// Last one out may rest it.
+    var hostMaySleep: Bool { get { d.bool(forKey: "host_may_sleep") } set { d.set(newValue, forKey: "host_may_sleep") } }
+    /// Room stays while it sleeps: friends can wake the console.
+    var hostKeepRoomAsleep: Bool { get { d.bool(forKey: "host_keep_room_asleep") } set { d.set(newValue, forKey: "host_keep_room_asleep") } }
+    /// Mouse and keyboard (a game computer): friends you allow use theirs in the game.
+    var hostKeyMouse: Bool { get { d.bool(forKey: "host_key_mouse") } set { d.set(newValue, forKey: "host_key_mouse") } }
+    /// Open the ports on the router by itself (UPnP), on at first as on the desktop.
+    var hostUpnp: Bool { get { d.bool(forKey: "host_upnp") } set { d.set(newValue, forKey: "host_upnp") } }
+    /// Own internet address ("" found by itself).
+    var hostAddress: String { get { d.string(forKey: "host_address") ?? "" } set { d.set(newValue, forKey: "host_address") } }
+    /// The UDP port (the desktop's 9410 at first; 0 any free one) and the one for browsers (0 the next one).
+    var hostPort: Int { get { d.integer(forKey: "host_port") } set { d.set(newValue, forKey: "host_port") } }
+    var hostWebPort: Int { get { d.integer(forKey: "host_web_port") } set { d.set(newValue, forKey: "host_web_port") } }
 
     // ---- The chat and the stream statistics (the desktop's Voice & webcam › Chat, Sound & Wi-Fi › Stream statistics)
 
@@ -232,6 +253,11 @@ struct SettingsView: View {
     @State private var previews = true
     @State private var statsLevel = 0
     @State private var statsItems = Int(CT_STATS_DEFAULT)
+    @State private var upnp = true
+    @State private var hostAddress = ""
+    @State private var hostPort = ""
+    @State private var hostWebPort = ""
+    @State private var portError = ""
     private let relayOffered = ct_relay_offered() != 0
 
     var body: some View {
@@ -247,6 +273,9 @@ struct SettingsView: View {
                     Button("Done") { model.settingsOpen = false }.buttonStyle(CtButtonStyle())
                 }
                 .padding(.top, 18)
+
+                // The desktop's Picture › Window (the pointer) and Decoding, before the picture's size (SettingsMore.swift)
+                PictureDecodingSections()
 
                 group("Picture") {
                     option("Picture size", "Auto takes the smaller picture when the connection is too slow for the original.") {
@@ -299,7 +328,13 @@ struct SettingsView: View {
                     }
                 }
 
+                // Picture › Rendering's Colour (SettingsMore.swift)
+                ColourSection()
+
                 WeakConnectionGroup() // the desktop's Sound & Wi-Fi › Weak connection (OwnViews.swift)
+
+                // Sound & Wi-Fi › Devices before the volumes (SettingsMore.swift)
+                DevicesSection()
 
                 group("Sound") {
                     volume("Game sound", "What the console or computer plays.", $game) { model.settings.gameVolume = $0 }
@@ -374,6 +409,9 @@ struct SettingsView: View {
                     if model.session != nil { note("Network settings count from the next join.") }
                 }
 
+                // Network & invites › Automation, as the desktop's (SettingsMore.swift)
+                AutomationSection()
+
                 YourConsolesGroup() // the registered and the hidden consoles (OwnViews.swift)
 
                 group("Hosting") {
@@ -397,6 +435,27 @@ struct SettingsView: View {
                     } else if relay == 2 {
                         settingField("controltogether-relay://…", text: $relayLink) { model.settings.hostRelayLink = $0 }
                             .padding(.top, 4)
+                    }
+                    // The desktop's Network page, for hosting ("Your connection"): one's own address, the ports, the router
+                    option("Own internet address", "Only for a name of your own, such as myhome.dyndns.org, that stays valid when your address changes.") {
+                        settingField("Found by itself", text: $hostAddress) { model.settings.hostAddress = $0 }
+                    }
+                    option("UDP port", "Forward it in your router only if a friend cannot connect.") {
+                        settingField("Any", text: $hostPort) { savePort($0, web: false) }.keyboardType(.numberPad)
+                    }
+                    if hostWeb {
+                        option("UDP port for browsers", "Friends in a web browser come in on a port of their own. Forward it as well if one cannot connect.") {
+                            settingField(Int(hostPort).map { $0 > 0 && $0 < 65535 ? String($0 + 1) : "Any" } ?? "Any", text: $hostWebPort) {
+                                savePort($0, web: true)
+                            }.keyboardType(.numberPad)
+                        }
+                    }
+                    if !portError.isEmpty { Text(portError).font(Ct.font(12)).foregroundColor(Ct.bad).padding(.top, 4) }
+                    option("Open the ports on the router by itself", hostWeb
+                           ? "While you share, the app asks your router (UPnP) to forward these two ports, and closes them when you stop. Some routers have this turned off."
+                           : "While you share, the app asks your router (UPnP) to forward this port, and closes it when you stop. Some routers have this turned off.") {
+                        Toggle("", isOn: $upnp).labelsHidden().tint(Ct.buttonFrom)
+                            .onChange(of: upnp) { model.settings.hostUpnp = $0 }
                     }
                     if model.hostShare != nil || model.deviceShare.host != nil { note("Hosting settings count from the next sharing.") }
                 }
@@ -443,6 +502,10 @@ struct SettingsView: View {
             relay = s.hostRelay == 1 && !relayOffered ? 0 : s.hostRelay
             relayLink = Rooms.shown(s.hostRelayLink)
             accessKey = s.hostAccessKey
+            upnp = s.hostUpnp
+            hostAddress = s.hostAddress
+            hostPort = s.hostPort > 0 ? String(s.hostPort) : ""
+            hostWebPort = s.hostWebPort > 0 ? String(s.hostWebPort) : ""
             watch.start(model.pads)
         }
         .onDisappear { watch.stop() }
@@ -454,6 +517,17 @@ struct SettingsView: View {
         case 2: return "Paste your relay's link (controltogether-relay://…)."
         default: return "Friends join this device directly, and its upload carries them all. A relay helps when it cannot."
         }
+    }
+
+    /// A UDP port as typed: 1 to 65535, or empty for any.
+    private func savePort(_ text: String, web: Bool) {
+        let digits = text.filter(\.isNumber)
+        guard digits.isEmpty || (Int(digits).map { $0 >= 1 && $0 <= 65535 } ?? false) else {
+            portError = "That is no port: 1 to 65535, or empty for any."
+            return
+        }
+        portError = ""
+        if web { model.settings.hostWebPort = Int(digits) ?? 0 } else { model.settings.hostPort = Int(digits) ?? 0 }
     }
 
     private func setRelay(_ value: Int) {
