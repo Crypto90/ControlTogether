@@ -131,7 +131,9 @@ function startPanel() {
     /** Hosting (the session's card, as the desktop app's), or null: no longer. */
     setHosting: (card) => {
       const c = card && typeof card === 'object' && card.invite ? card : null;
-      panel.setHosted(c ? hostedRoom({ ...c, locked: false }) : null);
+      // Invite works whenever the app hosts (as the desktop's); the status lets friends join while there is room and it is open
+      const { locked, ...invite } = c || {};
+      panel.setHosted(c ? invite : null);
       panel.setActivity(c ? hostActivity(c) : '', c ? hostedRoom(c) : null);
     },
     /** A look at the inboxes now (the app was woken in the background): what came goes out as events. */
