@@ -69,6 +69,19 @@ int ct_console_connect(ct_console *, char *error, size_t error_size)
 
 void ct_console_cancel(ct_console *) {}
 
+void ct_console_set_bitrate(ct_console *, int) {}
+void ct_console_wake_first(ct_console *) {}
+void ct_console_set_mic(ct_console *, int, int) {}
+void ct_console_mic(ct_console *, const int16_t *, size_t, int) {}
+
+int ct_console_register_psn(const char *, const char *, const char *, int, const char *, char *out, size_t out_size, char *error,
+	size_t error_size)
+{
+	Say("", out, out_size);
+	Say("This build plays no console of its own.", error, error_size);
+	return 0;
+}
+
 } // extern "C"
 
 namespace ctinternal {

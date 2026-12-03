@@ -8,6 +8,7 @@
 #include "ctinternal.h"
 #include "ctconsole_internal.h"
 
+#include <chiaki/audiosender.h>
 #include <chiaki/base64.h>
 #include <chiaki/controller.h>
 #include <chiaki/discovery.h>
@@ -25,6 +26,7 @@
 #include <netinet/in.h>
 #include <sys/socket.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -35,6 +37,7 @@
 #include <map>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace coplay;
@@ -277,6 +280,19 @@ struct RegistWait
 	ChiakiRegisteredHost host = {};
 };
 
+/** What a registration gave, as the apps keep it ({"key","morning","nickname","mac","target","ps5"}). */
+std::string RegistrationJson(const ChiakiRegisteredHost &h, bool ps5)
+{
+	std::string nickname(h.server_nickname, strnlen(h.server_nickname, sizeof(h.server_nickname)));
+	std::string j = "{\"key\":\"" + Hex(reinterpret_cast<const uint8_t *>(h.rp_regist_key), sizeof(h.rp_regist_key)) + "\"";
+	j += ",\"morning\":\"" + Hex(h.rp_key, sizeof(h.rp_key)) + "\"";
+	j += ",\"nickname\":" + Quote(nickname);
+	j += ",\"mac\":\"" + Hex(h.server_mac, sizeof(h.server_mac)) + "\"";
+	j += ",\"target\":" + std::to_string(static_cast<int>(h.target));
+	j += ",\"ps5\":" + std::string(ps5 ? "true" : "false") + "}";
+	return j;
+}
+
 void RegistCb(ChiakiRegistEvent *event, void *user)
 {
 	auto *w = static_cast<RegistWait *>(user);
@@ -344,15 +360,7 @@ int ct_console_register(const char *host, int ps5, int target, const char *accou
 		CopyText("The console did not take it. Check the PIN (it changes) and that this is the account that plays.", error, error_size);
 		return 0;
 	}
-	const ChiakiRegisteredHost &h = wait.host;
-	std::string nickname(h.server_nickname, strnlen(h.server_nickname, sizeof(h.server_nickname)));
-	std::string j = "{\"key\":\"" + Hex(reinterpret_cast<const uint8_t *>(h.rp_regist_key), sizeof(h.rp_regist_key)) + "\"";
-	j += ",\"morning\":\"" + Hex(h.rp_key, sizeof(h.rp_key)) + "\"";
-	j += ",\"nickname\":" + Quote(nickname);
-	j += ",\"mac\":\"" + Hex(h.server_mac, sizeof(h.server_mac)) + "\"";
-	j += ",\"target\":" + std::to_string(static_cast<int>(h.target));
-	j += ",\"ps5\":" + std::string(ps5 ? "true" : "false") + "}";
-	CopyText(j, out, out_size);
+	CopyText(RegistrationJson(wait.host, ps5 != 0), out, out_size);
 	return 1;
 }
 
@@ -416,11 +424,28 @@ struct ct_console
 	std::mutex stats_mutex;
 	uint64_t frames = 0, bytes = 0, lost = 0;
 	uint64_t stats_at = 0, frames_at = 0, bytes_at = 0;
+	// Wake up & play (ct_console_wake_first): its registration's key wakes it before connecting
+	bool wake_first = false;
+	std::string wake_key;
+	// The console's microphone (ct_console_set_mic): as the app wants it, done once the session is up
+	std::mutex mic_mutex;
+	bool mic_open = false, mic_muted = true;
+	bool mic_said = false; // the console was told that a microphone is there
+	bool mic_unmuted = false; // what it was told last: on (unmuted) or muted
+	OpusEncoder *mic_encoder = nullptr;
+	ChiakiAudioSender *mic_sender = nullptr;
+	std::vector<int16_t> mic_buf; // stereo, 48 kHz, waiting for a whole frame
+	double mic_phase = 0;
+	// Registering through PSN (ct_console_register_psn): the registration the console gave
+	std::function<void(const ChiakiRegisteredHost &)> on_regist;
 
 	~ct_console()
 	{
 		if(opus)
 			opus_decoder_destroy(opus);
+		if(mic_encoder)
+			opus_encoder_destroy(mic_encoder);
+		chiaki_audio_sender_free(mic_sender);
 	}
 
 	void Event(const std::string &json)
@@ -532,6 +557,11 @@ void EventCb(ChiakiEvent *e, void *user)
 			if(!e->data_holepunch.finished)
 				c->Event("{\"event\":\"psn\",\"step\":\"connecting\"}");
 			break;
+		case CHIAKI_EVENT_REGIST:
+			// Registered through PSN (ct_console_register_psn): the session ends by itself after it
+			if(c->on_regist)
+				c->on_regist(e->host);
+			break;
 		case CHIAKI_EVENT_LOGIN_PIN_REQUEST:
 			c->Event(std::string("{\"event\":\"pin\",\"incorrect\":") + (e->login_pin_request.pin_incorrect ? "true" : "false") + "}");
 			break;
@@ -610,7 +640,10 @@ ct_console *ct_console_new(const char *host, int ps5, const char *registration, 
 		return nullptr;
 	}
 	info.ps5 = ps5 != 0;
-	return ctconsole::Make(info, host, height, fps, codec, callbacks, error, error_size);
+	ct_console *c = ctconsole::Make(info, host, height, fps, codec, callbacks, error, error_size);
+	if(c)
+		c->wake_key = JsonText(reg, "key"); // Wake up & play (ct_console_wake_first)
+	return c;
 }
 
 int ct_console_start(ct_console *c)
@@ -646,8 +679,11 @@ int ct_console_connect(ct_console *c, char *error, size_t error_size)
 		c->starting = true;
 		c->tried = true;
 	}
+	// Wake up & play: woken first, and connected once the network shows it up (ctown.h)
+	std::string why = c->wake_first && !c->psn ? ctconsole::WakeAndWait(c) : std::string();
 	// Through PSN the way to the console first: blocking, given up by ct_console_cancel()
-	std::string why = c->connect ? c->connect() : std::string();
+	if(why.empty() && c->connect)
+		why = c->connect();
 	bool ok = why.empty();
 	std::lock_guard<std::mutex> lock(c->start_mutex);
 	if(ok && c->cancelled)
@@ -762,6 +798,11 @@ void ct_console_free(ct_console *c)
 	if(!c)
 		return;
 	c->ended = true; // no more callbacks of ours
+	{
+		// Nothing more for the console's microphone (a call that sends now is waited for)
+		std::lock_guard<std::mutex> lock(c->mic_mutex);
+		c->mic_open = false;
+	}
 	{
 		// Still connecting through PSN (on another thread): it gives up, and is waited for
 		std::unique_lock<std::mutex> lock(c->start_mutex);
@@ -898,3 +939,223 @@ coplay::StreamInfo ConsoleStream(ct_console *c)
 }
 
 } // namespace ctinternal
+
+// ------------------------------------------------------------------ the rest of what the desktop does with it (ctown.h)
+
+namespace {
+
+/** The desktop's words when a console does not wake up (AutoConnectView.qml). */
+const char *kDidNotWake = "It did not answer in time. Check that it is in rest mode with Remote Play allowed, and that it is on this network.";
+
+/** What the app wants of the console's microphone, told to it once the session is up (mic_mutex held). */
+void MicApply(ct_console *c)
+{
+	if(!c->connected || c->ended)
+		return;
+	const bool on = c->mic_open && !c->mic_muted;
+	if(c->mic_open && !c->mic_said)
+	{
+		// Once: a microphone is there (as the desktop's first press of its microphone button)
+		if(chiaki_session_connect_microphone(&c->session) != CHIAKI_ERR_SUCCESS)
+			return;
+		c->mic_said = true;
+	}
+	if(!c->mic_said || on == c->mic_unmuted)
+		return;
+	// The library's flag says which way it switches: true unmutes, false mutes
+	if(chiaki_session_toggle_microphone(&c->session, on) == CHIAKI_ERR_SUCCESS)
+		c->mic_unmuted = on;
+}
+
+} // namespace
+
+extern "C" {
+
+void ct_console_set_bitrate(ct_console *c, int kbps)
+{
+	if(!c || kbps < 0)
+		return;
+	std::lock_guard<std::mutex> lock(c->start_mutex);
+	if(c->started || c->starting)
+		return;
+	// 0: what the resolution uses by itself (as chiaki_connect_video_profile_preset() has it)
+	if(kbps == 0)
+	{
+		const unsigned h = c->session.connect_info.video_profile.height;
+		c->session.connect_info.video_profile.bitrate = h >= 1080 ? 15000 : h >= 720 ? 10000 : h >= 540 ? 6000 : 2000;
+		return;
+	}
+	c->session.connect_info.video_profile.bitrate = static_cast<unsigned>(std::clamp(kbps, 2000, 100000));
+}
+
+void ct_console_wake_first(ct_console *c)
+{
+	if(!c || c->psn)
+		return;
+	std::lock_guard<std::mutex> lock(c->start_mutex);
+	if(!c->started && !c->starting)
+		c->wake_first = !c->wake_key.empty();
+}
+
+void ct_console_set_mic(ct_console *c, int open, int muted)
+{
+	if(!c)
+		return;
+	std::lock_guard<std::mutex> lock(c->mic_mutex);
+	if(c->ended)
+		return;
+	c->mic_open = open != 0;
+	c->mic_muted = muted != 0;
+	if(!c->mic_open || c->mic_muted)
+	{
+		c->mic_buf.clear();
+		c->mic_phase = 0;
+	}
+	MicApply(c);
+}
+
+void ct_console_mic(ct_console *c, const int16_t *pcm, size_t frames, int rate)
+{
+	if(!c || !pcm || !frames || rate <= 0)
+		return;
+	std::lock_guard<std::mutex> lock(c->mic_mutex);
+	if(c->ended || !c->mic_open || c->mic_muted || !c->connected)
+		return;
+	MicApply(c);
+	if(!c->mic_unmuted)
+		return;
+	if(!c->mic_encoder)
+	{
+		// As the desktop's (chiaki's encoder for the microphone): 48 kHz stereo, 10 ms frames at the
+		// constant bit rate that fills the console's 40-byte frames exactly
+		int err = 0;
+		c->mic_encoder = opus_encoder_create(48000, 2, OPUS_APPLICATION_RESTRICTED_LOWDELAY, &err);
+		if(err != OPUS_OK)
+		{
+			c->mic_encoder = nullptr;
+			return;
+		}
+		opus_encoder_ctl(c->mic_encoder, OPUS_SET_BITRATE(40 * 8 * 48000 / 480));
+		opus_encoder_ctl(c->mic_encoder, OPUS_SET_VBR(0));
+		opus_encoder_ctl(c->mic_encoder, OPUS_SET_SIGNAL(OPUS_SIGNAL_MUSIC));
+		opus_encoder_ctl(c->mic_encoder, OPUS_SET_PHASE_INVERSION_DISABLED(1));
+	}
+	if(!c->mic_sender)
+	{
+		c->mic_sender = chiaki_audio_sender_new(Log(), &c->session);
+		if(!c->mic_sender)
+			return;
+	}
+	// To 48 kHz (linear: a voice), the same on both channels
+	if(rate == 48000)
+	{
+		for(size_t i = 0; i < frames; i++)
+		{
+			c->mic_buf.push_back(pcm[i]);
+			c->mic_buf.push_back(pcm[i]);
+		}
+	}
+	else
+	{
+		const double step = static_cast<double>(rate) / 48000.0;
+		for(; c->mic_phase < static_cast<double>(frames - 1); c->mic_phase += step)
+		{
+			const size_t i = static_cast<size_t>(c->mic_phase);
+			const double f = c->mic_phase - static_cast<double>(i);
+			const int16_t v = static_cast<int16_t>(pcm[i] * (1 - f) + pcm[i + 1] * f);
+			c->mic_buf.push_back(v);
+			c->mic_buf.push_back(v);
+		}
+		c->mic_phase -= static_cast<double>(frames - 1);
+	}
+	// Whole 10 ms frames go out; one that does not come out at 40 bytes is left out (the console takes no other)
+	constexpr size_t kFrame = 480;
+	size_t at = 0;
+	uint8_t packet[64];
+	while(c->mic_buf.size() - at >= kFrame * 2)
+	{
+		const int n = opus_encode(c->mic_encoder, c->mic_buf.data() + at, static_cast<int>(kFrame), packet, 40);
+		if(n == 40)
+			chiaki_audio_sender_opus_data(c->mic_sender, packet, 40);
+		at += kFrame * 2;
+	}
+	c->mic_buf.erase(c->mic_buf.begin(), c->mic_buf.begin() + static_cast<std::ptrdiff_t>(at));
+	// Never more than a second waiting (the app's thread fell behind)
+	if(c->mic_buf.size() > 48000 * 2)
+		c->mic_buf.clear();
+}
+
+} // extern "C"
+
+namespace ctconsole {
+
+std::string RegistrationJson(const ChiakiRegisteredHost &host, bool ps5)
+{
+	return ::RegistrationJson(host, ps5);
+}
+
+void SetRegist(ct_console *c, std::function<void(const ChiakiRegisteredHost &)> on_regist)
+{
+	c->on_regist = std::move(on_regist);
+}
+
+std::string WakeAndWait(ct_console *c)
+{
+	c->Event("{\"event\":\"waking\"}");
+	// Up once the network shows it ready (as the desktop's start page sees it)
+	struct Seen
+	{
+		std::mutex mutex;
+		std::string host;
+		bool ready = false;
+	} seen;
+	seen.host = c->host;
+	ct_finder *finder = ct_finder_new(c->host.c_str(), [](void *user, const char *json) {
+		auto *s = static_cast<Seen *>(user);
+		const std::string j = json ? json : "";
+		std::lock_guard<std::mutex> lock(s->mutex);
+		if(JsonText(j, "host") == s->host && JsonText(j, "state") == "ready")
+			s->ready = true;
+	}, &seen);
+	const uint64_t start = SteadyMsNow();
+	uint64_t sent = 0;
+	std::string why;
+	for(;;)
+	{
+		{
+			std::lock_guard<std::mutex> lock(c->start_mutex);
+			if(c->cancelled)
+			{
+				why = "Cancelled.";
+				break;
+			}
+		}
+		{
+			std::lock_guard<std::mutex> lock(seen.mutex);
+			if(seen.ready)
+				break;
+		}
+		const uint64_t now = SteadyMsNow();
+		// Without a finder (no network to look on): a while after the first wake, it is tried
+		if(!finder && sent && now - start >= 12000)
+			break;
+		if(now - start >= 25000)
+		{
+			why = kDidNotWake;
+			break;
+		}
+		// Again each second while it still rests, as the desktop's
+		if(!sent || now - sent >= 1000)
+		{
+			ct_console_wake(c->host.c_str(), c->ps5 ? 1 : 0, c->wake_key.c_str());
+			sent = now;
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(100));
+	}
+	ct_finder_free(finder);
+	if(why.empty())
+		c->Event("{\"event\":\"awake\"}");
+	return why;
+}
+
+} // namespace ctconsole
