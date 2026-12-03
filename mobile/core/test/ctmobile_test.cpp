@@ -1143,7 +1143,7 @@ int main()
 			}, 3000));
 			char gstats[256];
 			ct_gc_stats_json(gc, gstats, sizeof(gstats));
-			CHECK(gstats[0] == '{');
+			CHECK(gstats[0] == '{' && std::strstr(gstats, "\"loss\":") != nullptr);
 
 			// Two controllers in hand, each its own player, each plugged in as what it is
 			{
@@ -1348,6 +1348,7 @@ int main()
 		{
 			// Its quality and microphone before it is up (ctown.h): kept, nothing sent yet
 			ct_console_set_bitrate(console, 25000);
+			ct_console_set_link(console, 5, 1);
 			ct_console_set_mic(console, 1, 0);
 			const int16_t hush[480] = {};
 			ct_console_mic(console, hush, 480, 48000);
@@ -1355,7 +1356,7 @@ int main()
 			CHECK(WaitFor([&] { return ended.reason >= 0; }, 15000));
 			char stats[200];
 			ct_console_stats_json(console, stats, sizeof(stats));
-			CHECK(stats[0] == '{');
+			CHECK(stats[0] == '{' && std::strstr(stats, "\"loss\":") != nullptr);
 			ct_console_set_bitrate(console, 5000); // started: no longer taken
 			ct_console_free(console);
 		}

@@ -210,7 +210,7 @@ final class AppModel: ObservableObject {
         sentKind = -1
         padPlayers.reset()
         let s = ConsoleSession(target: .gameComputer(g, appId: gcStore.appId, appName: appName), height: own.gcHeight, fps: own.gcFps,
-                               own: own, gcWake: wake, players: max(1, PadPlayers.connected), micAtStart: own.micAtStart)
+                               own: own, gcWake: wake, players: max(1, PadPlayers.connected), micAtStart: own.micAtStart, weakAt: own.wifiWarn)
         s.volume = Float(settings.gameVolume) / 100
         s.onEffect = { [weak self] o in self?.pads.effect(o) }
         s.onRumble = { [weak self] l, r in self?.rumble(l, r) }
@@ -233,27 +233,59 @@ final class AppModel: ObservableObject {
     func hideConsole(_ c: FoundConsole) { hidden = own.hide(c) }
     func showConsole(_ id: String) { hidden = own.unhide(id) }
 
-    /// A paired game computer asked to update (its card's Update), and what it answered, in the desktop's words.
+    /// A notice that stays until OK, as the desktop's info box (a game computer's answer to Update): kicker, title, text.
+    @Published var ownInfo: (kicker: String, title: String, text: String)?
+
+    /// A paired game computer asked to update (its card's Update), and what it answered, in the desktop's words and box.
     func updateComputer(_ g: MyGameComputer) {
         let appId = gcStore.appId
+        let seen = gcFinder?.found[g.id]
         DispatchQueue.global().async {
             var text = [CChar](repeating: 0, count: 512)
             let answer = ct_gc_update(g.address, appId, g.pairing, &text, text.count)
             let words = String(cString: text)
-            let name = g.name.isEmpty ? "The game computer" : g.name
+            let name = !g.name.isEmpty ? g.name : seen?.name ?? "The game computer"
+            let system = seen?.system ?? ""
+            let version = seen?.version ?? ""
+            let title: String
             let line: String
             switch answer {
-            case 1: line = "\(name) looks for the newest version now and puts it in place once nobody plays on it. Then it starts anew, which takes a moment."
-            case 2: line = "\(name) came with the app there: updating the app there updates it."
-            case -1: line = "\(name) does not know this app any more: pair again, then Update."
-            case 0: line = "\(name) does not answer. Is controltogether-host running there?"
-            default: line = words.isEmpty ? "\(name) cannot update itself right now." : words
+            case 1:
+                title = "Updating \(name)"
+                line = system == "linux" || system.isEmpty
+                    ? "\(name) looks for the newest version now and puts it in place once nobody plays on it. Then it starts anew, which takes a moment: its card shows the new version."
+                    : "\(name) looks for the newest version of the app now and puts it in place once nobody plays on it, as the app's own Update does there. Then it starts anew, which takes a moment: its card shows the new version."
+            case 2:
+                title = "Update \(name)"
+                line = "It has \(version.isEmpty ? "?" : version) · This app is \(String(cString: ct_version()))\n\n" + (system == "linux"
+                    ? "Its game computer came with the app there. Open ControlTogether on \(name) (on a Steam Deck or Steam Machine: in Desktop Mode) and update it under Settings › Updates & logs. From 0.9.8 on, Update here does that from afar."
+                    : "Its game computer came with the app there. Open ControlTogether on \(name) and update it under Settings › Updates & logs. From 0.9.8 on, Update here does that from afar.")
+            case -1:
+                title = "Update \(name)"
+                line = "\(name) does not know this app any more: pair again, then Update."
+            case 0:
+                title = "Update \(name)"
+                line = "\(name) does not answer. Is controltogether-host running there?"
+            default:
+                title = "Update \(name)"
+                line = words.isEmpty ? "\(name) cannot update itself right now." : words
             }
-            DispatchQueue.main.async {
-                self.notice = line
-                DispatchQueue.main.asyncAfter(deadline: .now() + 6) { if self.notice == line { self.notice = nil } }
-            }
+            DispatchQueue.main.async { self.ownInfo = ("Game computer", title, line) }
         }
+    }
+
+    /// "Start right away" (Settings › Your consoles): tried once, while the app opens.
+    private var startedRightAway = false
+    private let openedAt = Date()
+
+    /// Plays the console chosen to start right away as soon as it shows up on the network, once after the app opened (as the desktop's).
+    private func startRightAway(_ map: [String: FoundConsole]) {
+        guard !startedRightAway, session == nil, consoleSession == nil, Date().timeIntervalSince(openedAt) < 60 else { return }
+        let key = own.startRightAway
+        guard !key.isEmpty, let c = myConsoles.first(where: { OwnSettings.consoleKey($0) == key }),
+              map.values.contains(where: { (!$0.consoleId.isEmpty && $0.consoleId == c.consoleId) || $0.host == c.host }) else { return }
+        startedRightAway = true
+        DispatchQueue.main.async { self.playConsole(c) }
     }
 
     func forgetComputer(_ g: MyGameComputer) { myComputers = gcStore.forget(g) }
@@ -282,6 +314,7 @@ final class AppModel: ObservableObject {
             for c in map.values where !c.consoleId.isEmpty { self.consoleStore.moved(id: c.consoleId, host: c.host) }
             let list = self.consoleStore.list
             if list != self.myConsoles { self.myConsoles = list }
+            self.startRightAway(map)
         }
     }
 
@@ -307,7 +340,8 @@ final class AppModel: ObservableObject {
         // Settings › Stream quality for at home or away; resting on this network: Wake up & play
         let q = own.quality(ps5: c.ps5, home: !away)
         let s = ConsoleSession(target: target, height: q.height, fps: q.fps, quality: q,
-                               wakeFirst: !away && playingSeen?.state == "standby", micAtStart: own.micAtStart)
+                               wakeFirst: !away && playingSeen?.state == "standby", micAtStart: own.micAtStart,
+                               savedPin: own.consolePin(c), weakAt: own.wifiWarn, lossReported: own.lossReported, freshPicture: own.freshPicture)
         s.volume = Float(settings.gameVolume) / 100
         s.onEffect = { [weak self] o in self?.pads.effect(o) }
         s.onRumble = { [weak self] l, r in self?.rumble(l, r) }
@@ -456,6 +490,12 @@ final class AppModel: ObservableObject {
         padPlayers.onSeated = { [weak self] name, player in
             guard let self else { return }
             let line = "\(name) plays as player \(player) on \(self.consoleSession?.name ?? "the game computer")."
+            self.notice = line
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { if self.notice == line { self.notice = nil } }
+        }
+        padPlayers.onFull = { [weak self] name in
+            guard let self else { return }
+            let line = "All four players on \(self.consoleSession?.name ?? "the game computer") are taken: \(name) plays along as player 1."
             self.notice = line
             DispatchQueue.main.asyncAfter(deadline: .now() + 5) { if self.notice == line { self.notice = nil } }
         }
@@ -662,6 +702,13 @@ struct RootView: View {
             if let g = model.sharesFor {
                 GcShareView(computer: g) // What it shares… (Own views)
             }
+            // A game computer's answer to Update, in the desktop's box
+            Color.clear.frame(width: 0, height: 0)
+                .alert(model.ownInfo?.title ?? "", isPresented: Binding(get: { model.ownInfo != nil }, set: { if !$0 { model.ownInfo = nil } })) {
+                    Button("OK") { model.ownInfo = nil }
+                } message: {
+                    Text(model.ownInfo?.text ?? "")
+                }
             if let hud = model.hud {
                 HudLayer(web: hud)
             }

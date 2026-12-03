@@ -223,10 +223,12 @@ struct FoundGameComputer: Identifiable, Equatable {
     let name: String
     let game: String
     let busy: Bool
-    /// What wakes it from sleep (comma-separated), whether it updates itself, its version.
+    /// What wakes it from sleep (comma-separated), whether it updates itself, its version, who plays on it, its system.
     var wake = ""
     var updates = false
     var version = ""
+    var busyWith = ""
+    var system = ""
 }
 
 /// Paired game computers and this app's id with them, kept in UserDefaults.
@@ -277,7 +279,8 @@ final class GameComputerFinder: ObservableObject {
                         let g = FoundGameComputer(id: o["id"] as? String ?? "", address: port == 9413 ? host : "\(host):\(port)",
                                                   name: o["name"] as? String ?? "", game: o["game"] as? String ?? "", busy: o["busy"] as? Bool ?? false,
                                                   wake: (o["wake"] as? [String] ?? []).joined(separator: ","), updates: o["updates"] as? Bool ?? false,
-                                                  version: o["version"] as? String ?? "")
+                                                  version: o["version"] as? String ?? "", busyWith: o["busyWith"] as? String ?? "",
+                                                  system: o["system"] as? String ?? "")
                         map[g.id] = g
                     }
                     DispatchQueue.main.async { self.found = map }
@@ -370,9 +373,25 @@ final class ConsoleSession: ObservableObject {
     @Published private(set) var gamesProblem = ""
     /// A short notice from it (it cannot restart now, a game did not start), shown for a moment.
     @Published var notice = ""
+    /// The connection loses more than Settings' share now: the desktop's "Weak connection" note.
+    @Published private(set) var weak = false
+    /// The console's login PIN, entered for it when it asks (Your consoles › PIN); "" none.
+    private let savedPin: String
+    /// Weak connection (Settings): the warning's share, the loss told to the console, a fresh picture after a failed repair.
+    private let weakAt: Int
+    private let lossReported: Int
+    private let freshPicture: Bool
+    private var losses: [Double] = []
+    // The desktop's notices when it does not answer or does not switch
+    private var powerAsked: Int32 = 0
+    private var switchAsked = false
+    private var switchSeen = false
+    private var padsNote = ""
+    private var kindsSaid = false
 
     init(target: Target, height: Int, fps: Int, quality: OwnSettings.Quality? = nil, wakeFirst: Bool = false, own: OwnSettings? = nil,
-         gcWake: String = "", players: Int = 1, micAtStart: Bool = false) {
+         gcWake: String = "", players: Int = 1, micAtStart: Bool = false, savedPin: String = "", weakAt: Int = 3, lossReported: Int = 5,
+         freshPicture: Bool = false) {
         self.target = target
         self.height = Int32(height)
         self.fps = Int32(fps)
@@ -382,6 +401,10 @@ final class ConsoleSession: ObservableObject {
         self.gcWake = gcWake
         self.players = players
         self.micAtStart = micAtStart
+        self.savedPin = savedPin
+        self.weakAt = weakAt
+        self.lossReported = lossReported
+        self.freshPicture = freshPicture
         video.onNeedKeyframe = { [weak self] in
             self?.withHandle { ct_console_request_keyframe($0) }
             self?.withComputer { ct_gc_request_keyframe($0) }
@@ -451,34 +474,62 @@ final class ConsoleSession: ObservableObject {
                         if $0.micAtStart && (!$0.isComputer || $0.takesMic) { $0.setMic(true) }
                     }
                 case "psn": s.publish { $0.step = o["step"] as? String ?? "" }
-                case "pin": s.publish { $0.state = .pin(incorrect: o["incorrect"] as? Bool ?? false) }
+                case "pin":
+                    // Its login PIN saved (Your consoles › PIN): entered for it, unless it was wrong (as the desktop's)
+                    let incorrect = o["incorrect"] as? Bool ?? false
+                    s.publish {
+                        if $0.savedPin.count == 4 && !incorrect { $0.loginPin($0.savedPin) } else { $0.state = .pin(incorrect: incorrect) }
+                    }
                 case "led", "triggers", "player", "intensity": s.publish { $0.onEffect?(o) }
                 case "quit": s.publish { $0.state = .ended(why: o["reason"] as? String ?? "", error: o["error"] as? Bool ?? true) }
                 case "waking": s.publish { $0.woken = true; $0.waking = true }
                 case "awake": s.publish { $0.waking = false }
                 case "modes":
+                    let pads = o["pads"] as? Int ?? 0
+                    let problem = o["padsProblem"] as? String ?? ""
                     s.publish {
                         $0.gcMode = o["mode"] as? Int ?? 0
-                        $0.gcSwitching = o["switching"] as? Int ?? 0
+                        let switching = o["switching"] as? Int ?? 0
+                        if switching != 0 { $0.switchSeen = true }
+                        $0.gcSwitching = switching
                         $0.gcFeatures = UInt32(o["features"] as? Int ?? 0)
                         let takes = o["takesMic"] as? Bool ?? false
                         if takes && !$0.takesMic && $0.micAtStart && $0.played && !$0.mic { $0.takesMic = true; $0.setMic(true) }
                         $0.takesMic = takes
+                        // The controllers there, in the desktop's notices: a PlayStation controller plugged in as an Xbox one (once),
+                        // or none for the players (when it changes)
+                        if pads > 0 && !problem.isEmpty && !$0.kindsSaid {
+                            $0.kindsSaid = true
+                            $0.notice = "\($0.name) plays your PlayStation controller as an Xbox controller. \"Set up controllers\" there once changes that."
+                        }
+                        let none = pads == 0 ? problem : ""
+                        if none != $0.padsNote {
+                            $0.padsNote = none
+                            if !none.isEmpty { $0.notice = "\($0.name) has no controllers for the players: you and your friends watch there. \(none)" }
+                        }
                     }
                 case "games":
                     let list = (o["games"] as? [[String: Any]] ?? []).map { (appid: UInt32($0["appid"] as? Int ?? 0), name: $0["name"] as? String ?? "") }
                     let problem = o["problem"] as? String ?? ""
                     s.publish { $0.games = list; $0.gamesProblem = problem }
                 case "launch":
-                    if !(o["ok"] as? Bool ?? false) {
-                        let text = o["text"] as? String ?? ""
-                        s.publish { $0.notice = text.isEmpty ? "Steam did not start it." : text }
+                    let ok = o["ok"] as? Bool ?? false
+                    let op = o["op"] as? Int ?? 0
+                    let text = o["text"] as? String ?? ""
+                    s.publish {
+                        $0.notice = !ok ? "Steam did not start it on \($0.name): \(text)"
+                            : op == 2 ? "Big Picture opens on \($0.name)." : "Steam starts the game on \($0.name)."
                     }
                 case "power":
-                    // Sleep, restart or shut down: done, the session ends (it says so); or why not
-                    if !(o["doing"] as? Bool ?? false) {
-                        let text = o["text"] as? String ?? ""
-                        s.publish { $0.notice = text.isEmpty ? "\($0.name) cannot do that now." : text }
+                    // Sleep, restart or shut down: done, the session ends with it; or why not, in the desktop's words
+                    let doing = o["doing"] as? Bool ?? false
+                    let action = o["action"] as? Int ?? 0
+                    let why = o["text"] as? String ?? ""
+                    s.publish {
+                        $0.powerAsked = 0
+                        guard !doing else { return }
+                        $0.notice = action == 1 ? "\($0.name) cannot go to sleep from here: \(why)"
+                            : action == 2 ? "\($0.name) cannot restart from here: \(why)" : "\($0.name) cannot shut down from here: \(why)"
                     }
                 default: break
                 }
@@ -500,6 +551,7 @@ final class ConsoleSession: ObservableObject {
                     return
                 }
                 ct_console_set_bitrate(h, Int32(quality?.kbps ?? 0))
+                ct_console_set_link(h, Int32(lossReported), freshPicture ? 1 : 0)
                 if wakeFirst { ct_console_wake_first(h) } // Wake up & play: woken first, played once it is up
                 lock.lock()
                 if closed { lock.unlock(); ct_console_free(h); return }
@@ -528,6 +580,7 @@ final class ConsoleSession: ObservableObject {
                     return
                 }
                 ct_console_set_bitrate(h, Int32(quality?.kbps ?? 0))
+                ct_console_set_link(h, Int32(lossReported), freshPicture ? 1 : 0)
                 lock.lock()
                 if closed { lock.unlock(); ct_console_free(h); return }
                 handle = h
@@ -577,9 +630,17 @@ final class ConsoleSession: ObservableObject {
                 if let h = handle { ct_console_stats_json(h, &buf, buf.count) } else if let g = gc { ct_gc_stats_json(g, &buf, buf.count) }
                 lock.unlock()
                 if let data = String(cString: buf).data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                    let loss = (o["loss"] as? NSNumber)?.doubleValue ?? -1
                     let st = Stats(rtt: o["rtt"] as? Int ?? 0, fps: (o["fps"] as? NSNumber)?.doubleValue ?? 0, kbps: (o["kbps"] as? NSNumber)?.doubleValue ?? 0,
-                                   lost: o["lost"] as? Int ?? 0, recovered: o["recovered"] as? Int ?? 0)
-                    publish { $0.stats = st }
+                                   lost: o["lost"] as? Int ?? 0, recovered: o["recovered"] as? Int ?? 0, loss: loss)
+                    publish {
+                        $0.stats = st
+                        // "Weak connection", as the desktop's: the loss of the last ten seconds over Settings' share
+                        guard loss >= 0 else { return }
+                        $0.losses.append(loss)
+                        if $0.losses.count > 10 { $0.losses.removeFirst() }
+                        $0.weak = $0.losses.reduce(0, +) / Double($0.losses.count) > Double($0.weakAt)
+                    }
                 }
             }
         }
@@ -665,11 +726,35 @@ final class ConsoleSession: ObservableObject {
         if !on { audio.onConsoleMic = nil }
     }
 
-    /// A game computer: restart (2) or shut down (3); it answers with a "power" event (sleep: sleep()).
-    func power(_ action: Int32) { withComputer { _ = ct_gc_power($0, action) } }
+    /// A game computer: sleep (1), restart (2) or shut down (3); it answers with a "power" event, or the desktop's notice after 10 s.
+    func power(_ action: Int32) {
+        var asked = false
+        withComputer { asked = ct_gc_power($0, action) != 0 }
+        guard asked else { return }
+        powerAsked = action
+        // No answer at all: it never heard (the session goes on)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
+            guard let self, self.powerAsked == action, self.state == .playing else { return }
+            self.powerAsked = 0
+            self.notice = "\(self.name) did not answer. Its log there says why (journalctl --user -u psrpt-host)."
+        }
+    }
 
-    /// A SteamOS game computer: to Game Mode (1) or Desktop Mode (2).
-    func switchMode(_ mode: Int32) { withComputer { ct_gc_switch_mode($0, mode) } }
+    /// A SteamOS game computer: to Game Mode (1) or Desktop Mode (2); the desktop's notice when it does not start switching.
+    func switchMode(_ mode: Int32) {
+        var asked = false
+        withComputer { ct_gc_switch_mode($0, mode); asked = true }
+        guard asked else { return }
+        switchAsked = true
+        switchSeen = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+            guard let self, self.switchAsked else { return }
+            self.switchAsked = false
+            if !self.switchSeen && self.state == .playing {
+                self.notice = "\(self.name) did not switch modes. Its log there says why (journalctl --user -u psrpt-host)."
+            }
+        }
+    }
 
     /// Steam's games there, for Start a game… (the answer: games).
     func listGames() {
@@ -763,6 +848,8 @@ struct ConsolesCard: View {
     @State private var signInError = ""
     /// A console on this network that is not one's own, asked whether to hide it.
     @State private var hiding: FoundConsole?
+    /// A console's login PIN, being saved (the card's PIN).
+    @State private var pinFor: MyConsole?
 
     var body: some View {
         CtCard {
@@ -777,9 +864,9 @@ struct ConsolesCard: View {
                 row(c.name.isEmpty ? (c.ps5 ? "PS5" : "PS4") : c.name,
                     seen?.state == "ready" ? (seen!.running.isEmpty ? "On" : "On · \(seen!.running)")
                         : resting ? "Rest mode"
-                        : reachable && looking ? "Not on this network · away from home through PSN" : "Not seen on this network · \(c.host)", c.ps5) {
+                        : reachable && looking ? "Through PSN" : "Not seen on this network · \(c.host)", c.ps5) {
                     if reachable {
-                        Button("Play away from home") { model.playConsole(c, away: true) }.buttonStyle(CtButtonStyle())
+                        Button("Play via PSN") { model.playConsole(c, away: true) }.buttonStyle(CtButtonStyle())
                     }
                     // Resting: woken first, played once it is up (the desktop's Wake up & play)
                     Button(resting ? "Wake up & play" : "Play") { model.playConsole(c) }.buttonStyle(CtButtonStyle(primary: !reachable))
@@ -787,7 +874,7 @@ struct ConsolesCard: View {
                     if seen == nil {
                         Button("Wake") { model.wakeConsole(c) }.buttonStyle(CtButtonStyle(primary: false))
                     }
-                    Button("Forget") { model.forgetConsole(c) }.buttonStyle(CtButtonStyle(primary: false))
+                    Button("PIN") { pinFor = c }.buttonStyle(CtButtonStyle(primary: false)) // its login PIN, as the desktop's card (Delete: Settings › Your consoles)
                 }
             }
             ForEach(found.values.filter { f in !model.myConsoles.contains { ($0.consoleId == f.consoleId && !f.consoleId.isEmpty) || $0.host == f.host } }
@@ -795,7 +882,7 @@ struct ConsolesCard: View {
                 .sorted { $0.host < $1.host }) { f in
                 // Signed in to PSN and PSN knows it: it registers by itself
                 row(f.name.isEmpty ? (f.ps5 ? "PS5" : "PS4") : f.name,
-                    away.registerDuid(for: f) != nil ? "Found on this network · automatic registration available" : "Found on this network · not registered here yet", f.ps5) {
+                    away.registerDuid(for: f) != nil ? "Automatic registration available · on this network" : "Not registered yet · on this network", f.ps5) {
                     Button("Register") { model.registering = f }.buttonStyle(CtButtonStyle())
                     Button("Hide") { hiding = f }.buttonStyle(CtButtonStyle(primary: false))
                 }
@@ -820,7 +907,7 @@ struct ConsolesCard: View {
             // Away from home: signed in to PSN or not (the desktop's Settings › Away from home (PSN))
             if !model.myConsoles.isEmpty || away.signedIn {
                 Text("Away from home").font(Ct.font(15, .semibold)).foregroundColor(Ct.text).padding(.top, 16)
-                Text(away.signedIn ? "Signed in to PSN. A console registered here that is not on this network plays through PSN: Play away from home."
+                Text(away.signedIn ? "Signed in to PSN. A console registered here that is not on this network plays through PSN: Play via PSN."
                         : "Play the consoles registered here from anywhere, through PSN. Sign in once with the PlayStation account that plays on them.")
                     .font(Ct.font(12)).foregroundColor(Ct.textDim).padding(.top, 2)
                 let problem = signInError.isEmpty ? away.note : signInError
@@ -843,6 +930,7 @@ struct ConsolesCard: View {
         } message: {
             Text("You can show it again under Settings › Your consoles › Hidden from the start page.")
         }
+        .sheet(item: $pinFor) { c in ConsolePinView(console: c) { pinFor = nil } }
         .sheet(isPresented: $signingIn) {
             PsnSignInView { result in
                 signingIn = false
@@ -878,6 +966,8 @@ struct RegisterView: View {
     @State private var error = ""
     /// Registering through PSN, without the PIN (the desktop's "Register by itself").
     @State private var autoBusy = false
+    /// The desktop's question answered with "Register by hand": the PIN's form.
+    @State private var byHand = false
     @ObservedObject private var away = PsnAway.shared
 
     var body: some View {
@@ -885,22 +975,22 @@ struct RegisterView: View {
             Ct.ground.ignoresSafeArea()
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Register \(console.name.isEmpty ? "the console" : console.name)").font(Ct.font(24, .heavy)).foregroundColor(Ct.text)
-                    // Signed in to PSN and PSN knows it: it registers by itself, without the PIN
-                    if away.registerDuid(for: console) != nil {
-                        CtCard {
-                            Text("Register it by itself").font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
-                            Text(console.ps5 ? "With your PSN account the app registers the console by itself. Or register it by hand, with the number the console shows."
-                                 : "With your PSN account the app registers the console by itself, if it is the main PS4 of that account. Or register it by hand, with the number the console shows.")
-                                .font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true).padding(.top, 2)
-                            Button(autoBusy ? "Registering…" : "Register by itself") { registerByItself() }
-                                .buttonStyle(CtButtonStyle()).disabled(autoBusy || busy).padding(.top, 10)
-                            if autoBusy {
-                                Text("Through PSN: this takes a few seconds, up to a minute.").font(Ct.font(12)).foregroundColor(Ct.textDim).padding(.top, 6)
-                            }
+                    // Signed in to PSN and PSN knows it: it registers by itself, without the PIN; as the desktop asks it first
+                    if away.registerDuid(for: console) != nil && !byHand {
+                        Text("Your consoles").font(Ct.font(12, .bold)).foregroundColor(Ct.headingSoft)
+                        Text("Register it by itself?").font(Ct.font(24, .heavy)).foregroundColor(Ct.text)
+                        Text(console.ps5 ? "With your PSN account the app registers the console by itself. Or register it by hand, with the number the console shows."
+                             : "With your PSN account the app registers the console by itself, if it is the main PS4 of that account. Or register it by hand, with the number the console shows.")
+                            .font(Ct.font(14)).foregroundColor(Ct.textSoft).fixedSize(horizontal: false, vertical: true)
+                        Flow(spacing: 8) {
+                            Button(autoBusy ? "Registering…" : "Register by itself") { registerByItself() }.buttonStyle(CtButtonStyle()).disabled(autoBusy)
+                            Button("Register by hand") { byHand = true; error = "" }.buttonStyle(CtButtonStyle(primary: false)).disabled(autoBusy)
+                            Button("Cancel") { model.registering = nil }.buttonStyle(CtButtonStyle(primary: false))
                         }
-                        Text("Or by hand").font(Ct.font(15, .semibold)).foregroundColor(Ct.text).padding(.top, 4)
-                    }
+                        if !error.isEmpty { Text(error).font(Ct.font(14)).foregroundColor(Ct.bad) }
+                        if autoBusy { ProgressView().tint(Ct.focus) }
+                    } else {
+                    Text("Register \(console.name.isEmpty ? "the console" : console.name)").font(Ct.font(24, .heavy)).foregroundColor(Ct.text)
                     Text("Once for this device. On the console: Settings › System › Remote Play › Pair device, then type the number it shows.")
                         .font(Ct.font(14)).foregroundColor(Ct.textSoft)
                     field("The console's number (8 digits)", text: $pin, keyboard: .numberPad)
@@ -917,6 +1007,7 @@ struct RegisterView: View {
                         Button("Cancel") { model.registering = nil }.buttonStyle(CtButtonStyle(primary: false))
                     }
                     if busy { ProgressView().tint(Ct.focus) }
+                    }
                 }
                 .padding(20)
                 .frame(maxWidth: 720)
@@ -1085,13 +1176,15 @@ struct ConsolePlayView: View {
             case .connecting:
                 centre {
                     ProgressView().tint(Ct.focus)
-                    Text(session.waking ? "Waking \(session.name)…" : "Connecting to \(session.name)…")
+                    Text(!session.waking ? "Connecting to \(session.name)…" : session.isComputer ? "Waking \(session.name)" : "Waking \(session.name)…")
                         .font(Ct.font(17, .semibold)).foregroundColor(Ct.text).padding(.top, 14)
-                    // Wake up & play, in the desktop's words
+                    // Wake up & play, in the desktop's words, with its steps
                     if session.waking {
                         Text(session.isComputer ? "It was asleep: the app woke it over the network. It connects by itself as soon as it is up."
                              : "A console in rest mode takes a few seconds to wake.")
                             .font(Ct.font(14)).foregroundColor(Ct.textSoft).multilineTextAlignment(.center).padding(.top, 6)
+                        Text(session.isComputer ? "Waking it  ›  Reaching it  ›  Starting the picture" : "Waking it  ›  Reaching the console  ›  Starting the picture")
+                            .font(Ct.font(12)).foregroundColor(Ct.textDim).padding(.top, 4)
                     }
                     if session.away {
                         // As the desktop's PSN view: over the internet, its three steps
@@ -1120,7 +1213,8 @@ struct ConsolePlayView: View {
                          : error ? "The session ended" : "The session is over")
                         .font(Ct.font(22, .bold)).foregroundColor(Ct.text)
                     Text(why).font(Ct.font(14)).foregroundColor(Ct.textSoft).padding(.top, 6).padding(.bottom, 14)
-                    Button("Back") { model.leaveConsole() }.buttonStyle(CtButtonStyle())
+                    Button(session.woken && !session.played && !session.isComputer ? "Back to your consoles" : "Back") { model.leaveConsole() }
+                        .buttonStyle(CtButtonStyle())
                 }
             case .playing:
                 EmptyView()
@@ -1143,7 +1237,8 @@ struct ConsolePlayView: View {
                     }
                     // Its microphone, a game computer's modes, Steam and power (the desktop's stream menu)
                     OwnMenuExtras(session: session, close: { menu = false }, games: { menu = false; gamesOpen = true },
-                                  ask: { menu = false; asking = $0 })
+                                  ask: { menu = false; asking = $0 },
+                                  wakes: model.playingComputer.map { !model.own.gcWake($0.id).isEmpty } ?? false)
                     Flow(spacing: 8) {
                         Button(model.hostShare == nil ? "Share with friends" : "Friends here") {
                             menu = false
@@ -1167,6 +1262,9 @@ struct ConsolePlayView: View {
                 }
             }
             OwnNotice(session: session)
+            WeakConnectionNote(session: session)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .padding(.leading, 24).padding(.top, stats > 0 ? 120 : 24).allowsHitTesting(false)
         }
         .onAppear { stats = model.settings.statsLevel }
         .ownAsk($asking, session: session,
@@ -1253,8 +1351,9 @@ struct GameComputersCard: View {
                     let asleep = seen == nil && !model.own.gcWake(g.id).isEmpty
                     let outdated = seen.map { olderThanApp($0.version) } ?? false
                     row(g.name.isEmpty ? "Game computer" : g.name,
-                        (asleep ? "Asleep · \(g.address)" : seen == nil ? "Not found · \(g.address)" : seen!.busy ? "Someone plays on it"
-                            : seen!.game.isEmpty ? "Ready" : "Ready · \(seen!.game)") + (outdated ? " · Update available" : "")) {
+                        // The desktop's badges: Ready, "%1 plays" or In use, Asleep, Not found; the game it runs; Update available
+                        (asleep ? "Asleep" : seen == nil ? "Not found" : seen!.busy ? (seen!.busyWith.isEmpty ? "In use" : "\(seen!.busyWith) plays")
+                            : seen!.game.isEmpty ? "Ready" : "Ready · \(seen!.game)") + (outdated ? " · Update available" : "") + " · \(g.address)") {
                         Button(asleep ? "Wake up & play" : "Play") { model.playComputer(g) }.buttonStyle(CtButtonStyle())
                         if outdated {
                             Button("Update") { model.updateComputer(g) }.buttonStyle(CtButtonStyle(primary: false))
@@ -1271,7 +1370,7 @@ struct GameComputersCard: View {
                     Text("To play on it again, pair it again with the PIN it shows.")
                 }
                 ForEach(found.values.filter { f in !model.myComputers.contains { $0.id == f.id } }.sorted { $0.name < $1.name }) { f in
-                    row(f.name.isEmpty ? "Game computer" : f.name, "Found on this network · not paired here yet") {
+                    row(f.name.isEmpty ? "Game computer" : f.name, "Not paired yet · \(f.address)") {
                         Button("Pair") { model.pairingComputer = f }.buttonStyle(CtButtonStyle())
                     }
                 }

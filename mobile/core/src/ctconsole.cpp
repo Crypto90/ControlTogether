@@ -787,9 +787,11 @@ void ct_console_stats_json(ct_console *c, char *out, size_t out_size)
 		lost = c->lost;
 	}
 	const unsigned rtt = static_cast<unsigned>(c->session.rtt_us / 1000);
-	char text[160];
-	std::snprintf(text, sizeof(text), "{\"rtt\":%u,\"fps\":%.1f,\"kbps\":%.0f,\"lost\":%llu,\"recovered\":0}", rtt, fps, kbps,
-		static_cast<unsigned long long>(lost));
+	// What the congestion control sees lost now (per cent), for the warning about weak Wi-Fi (ctown.h)
+	const double loss = c->started ? c->session.stream_connection.congestion_control.packet_loss * 100.0 : 0.0;
+	char text[200];
+	std::snprintf(text, sizeof(text), "{\"rtt\":%u,\"fps\":%.1f,\"kbps\":%.0f,\"lost\":%llu,\"recovered\":0,\"loss\":%.1f}", rtt, fps, kbps,
+		static_cast<unsigned long long>(lost), loss);
 	CopyText(text, out, out_size);
 }
 
@@ -986,6 +988,18 @@ void ct_console_set_bitrate(ct_console *c, int kbps)
 		return;
 	}
 	c->session.connect_info.video_profile.bitrate = static_cast<unsigned>(std::clamp(kbps, 2000, 100000));
+}
+
+void ct_console_set_link(ct_console *c, int loss_percent, int fresh_picture)
+{
+	if(!c)
+		return;
+	std::lock_guard<std::mutex> lock(c->start_mutex);
+	if(c->started || c->starting)
+		return;
+	// The congestion control takes it when the stream starts
+	c->session.stream_connection.packet_loss_max = std::clamp(loss_percent, 0, 100) / 100.0;
+	c->session.connect_info.enable_idr_on_fec_failure = fresh_picture != 0;
 }
 
 void ct_console_wake_first(ct_console *c)

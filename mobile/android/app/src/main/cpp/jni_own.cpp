@@ -62,6 +62,10 @@ extern "C" {
 
 JNIEXPORT void JNICALL FN(consoleBitrate)(JNIEnv *, jobject, jlong h, jint kbps) { ct_console_set_bitrate(ctjni::ConsoleOf(h), kbps); }
 JNIEXPORT void JNICALL FN(consoleWakeFirst)(JNIEnv *, jobject, jlong h) { ct_console_wake_first(ctjni::ConsoleOf(h)); }
+JNIEXPORT void JNICALL FN(consoleLink)(JNIEnv *, jobject, jlong h, jint loss_percent, jboolean fresh)
+{
+	ct_console_set_link(ctjni::ConsoleOf(h), loss_percent, fresh ? 1 : 0);
+}
 
 JNIEXPORT void JNICALL FN(consoleSetMic)(JNIEnv *, jobject, jlong h, jboolean open, jboolean muted)
 {

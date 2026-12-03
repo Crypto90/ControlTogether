@@ -451,9 +451,11 @@ void ct_gc_stats_json(ct_gc *gc, char *out, size_t out_size)
 		return;
 	}
 	const GcLinkStats s = gc->client->LinkStats();
-	char text[200];
-	std::snprintf(text, sizeof(text), "{\"rtt\":%u,\"fps\":%u,\"kbps\":%u,\"lost\":%llu,\"recovered\":%llu}", s.rtt_ms, s.fps,
-		s.received_kbps, static_cast<unsigned long long>(s.frames_dropped), static_cast<unsigned long long>(s.parity_recovered));
+	char text[240];
+	// "loss": lost on the way before repairs (per cent), for the warning about weak Wi-Fi (ctown.h)
+	std::snprintf(text, sizeof(text), "{\"rtt\":%u,\"fps\":%u,\"kbps\":%u,\"lost\":%llu,\"recovered\":%llu,\"loss\":%.1f}", s.rtt_ms, s.fps,
+		s.received_kbps, static_cast<unsigned long long>(s.frames_dropped), static_cast<unsigned long long>(s.parity_recovered),
+		s.loss_permille / 10.0);
 	Put(text, out, out_size);
 }
 
@@ -729,14 +731,18 @@ void GcOwnCallbacks(ct_gc *gc, GameComputerClientCallbacks &cb)
 			gc->client->SetMaxKbps(limit);
 		}
 		const uint32_t features = s.features;
-		if(s.switching == gc->own.switching && s.mode == gc->own.mode && features == gc->own.features)
+		if(s.switching == gc->own.switching && s.mode == gc->own.mode && features == gc->own.features && s.pads == gc->own.pads
+			&& s.pads_problem == gc->own.pads_problem)
 			return;
 		gc->own.switching = s.switching;
 		gc->own.mode = s.mode;
 		gc->own.features = features;
+		gc->own.pads = s.pads;
+		gc->own.pads_problem = s.pads_problem;
+		// With the controllers it plugged in, and why there are none or why one is not what it is (the desktop's notices)
 		gc->Event("{\"event\":\"modes\",\"mode\":" + std::to_string(s.mode) + ",\"switching\":" + std::to_string(s.switching)
 			+ ",\"features\":" + std::to_string(features) + ",\"takesMic\":" + (gc->client && gc->client->TakesMic() ? "true" : "false")
-			+ "}");
+			+ ",\"pads\":" + std::to_string(s.pads) + ",\"padsProblem\":" + Q(s.pads_problem) + "}");
 	};
 	cb.on_launch = [gc](uint8_t op, bool ok, const std::string &text) {
 		gc->Event("{\"event\":\"launch\",\"op\":" + std::to_string(op) + ",\"ok\":" + (ok ? "true" : "false") + ",\"text\":" + Q(text)

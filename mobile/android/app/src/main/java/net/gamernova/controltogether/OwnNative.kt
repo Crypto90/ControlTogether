@@ -17,6 +17,8 @@ object OwnNative {
     external fun consoleBitrate(handle: Long, kbps: Int)
     /** Wake up & play: woken first, played once it is up. Before it starts. */
     external fun consoleWakeFirst(handle: Long)
+    /** Weak connection: the most loss told to the console (per cent), a fresh picture after a failed repair. Before it starts. */
+    external fun consoleLink(handle: Long, lossPercent: Int, freshPicture: Boolean)
     /** The console's microphone (not the voice chat): open, and muted or not. */
     external fun consoleSetMic(handle: Long, open: Boolean, muted: Boolean)
     /** What this device's microphone hears: mono 16-bit samples at any rate. */

@@ -70,6 +70,7 @@ int ct_console_connect(ct_console *, char *error, size_t error_size)
 void ct_console_cancel(ct_console *) {}
 
 void ct_console_set_bitrate(ct_console *, int) {}
+void ct_console_set_link(ct_console *, int, int) {}
 void ct_console_wake_first(ct_console *) {}
 void ct_console_set_mic(ct_console *, int, int) {}
 void ct_console_mic(ct_console *, const int16_t *, size_t, int) {}

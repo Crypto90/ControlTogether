@@ -146,7 +146,7 @@ fun SettingsScreen(
             }
         }
 
-        // One's own console and game computer: stream quality, the console microphone, hidden consoles (OwnSettings.kt)
+        // Stream quality, as the desktop's page after Picture: consoles' and game computers' (OwnSettings.kt)
         ownSettings()
 
         item {
@@ -155,6 +155,7 @@ fun SettingsScreen(
                 var voices by remember { mutableIntStateOf(keep.voiceVolume) }
                 var music by remember { mutableIntStateOf(keep.musicVolume) }
                 Volume("Game sound", "What the console or computer plays.", game) { game = it; keep.gameVolume = it; onVolumes() }
+                ConsoleMicOptions() // the console microphone at the start (OwnSettings.kt)
                 Volume("Voices", "Everyone in the voice chat.", voices) { voices = it; keep.voiceVolume = it; onVolumes() }
                 Volume("Room music", "The music the host plays to the room.", music) { music = it; keep.musicVolume = it; onVolumes() }
             }
@@ -173,6 +174,7 @@ fun SettingsScreen(
         }
 
         item { StatsGroup(keep) }
+        item { WeakConnectionGroup() } // the desktop's Sound & Wi-Fi › Weak connection (OwnSettings.kt)
 
         item {
             Group("Controllers") {
@@ -278,6 +280,8 @@ fun SettingsScreen(
                 if (inGame) Note("Network settings count from the next join.")
             }
         }
+
+        item { YourConsolesGroup() } // the consoles hidden from the start page (OwnSettings.kt)
 
         item {
             Group("Hosting") {

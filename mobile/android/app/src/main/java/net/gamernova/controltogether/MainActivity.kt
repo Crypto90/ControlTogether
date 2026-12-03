@@ -220,11 +220,31 @@ class MainActivity : ComponentActivity() {
             val there = consoleSession?.name ?: "the game computer"
             runOnUiThread { android.widget.Toast.makeText(this, "$name plays as player $player on $there.", android.widget.Toast.LENGTH_LONG).show() }
         }
+        p.onFull = { name ->
+            val there = consoleSession?.name ?: "the game computer"
+            runOnUiThread { android.widget.Toast.makeText(this, "All four players on $there are taken: $name plays along as player 1.", android.widget.Toast.LENGTH_LONG).show() }
+        }
     }
     /** Consoles hidden from the start page (Settings › Your consoles). */
     private var hiddenConsoles by mutableStateOf<List<OwnSettings.Hidden>>(emptyList())
     /** What a game computer shares, being chosen (its card's What it shares…). */
     private var sharesFor by mutableStateOf<MyGameComputer?>(null)
+    /** A console's login PIN, being saved (its card's PIN). */
+    private var pinFor by mutableStateOf<MyConsole?>(null)
+    /** "Start right away" (Settings › Your consoles): tried once, while the app opens. */
+    private var startedRightAway = false
+    private val openedAt = SystemClock.uptimeMillis()
+
+    /** Plays the console chosen to start right away as soon as it shows up on the network, once after the app opened (as the desktop's). */
+    private fun startRightAway(map: Map<String, FoundConsole>) {
+        if (startedRightAway || session != null || consoleSession != null || SystemClock.uptimeMillis() - openedAt > 60_000) return
+        val id = own.startRightAway
+        if (id.isEmpty()) return
+        val c = myConsoles.firstOrNull { it.id.ifEmpty { it.host } == id } ?: return
+        if (map.values.none { (it.id.isNotEmpty() && it.id == c.id) || it.host == c.host }) return
+        startedRightAway = true
+        playConsole(c)
+    }
     /** The game computer that plays now. */
     private var playingComputer: MyGameComputer? = null
     /** The console microphone waits for the microphone's permission. */
@@ -252,23 +272,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** A paired game computer asked to update (its card's Update), and what it answered, in the desktop's words. */
+    /** A paired game computer asked to update (its card's Update), and what it answered, in the desktop's words and box. */
     private fun updateComputer(g: MyGameComputer) {
+        val seen = foundComputers[g.id]
         thread(name = "ct-gc-update") {
             val text = String(OwnNative.gcUpdate(g.address, gcStore.appId, g.pairing), Charsets.UTF_8)
             val answer = text.substringBefore('\n').toIntOrNull() ?: 0
             val words = text.substringAfter('\n', "")
-            val name = g.name.ifBlank { "The game computer" }
-            val line = when (answer) {
-                1 -> "$name looks for the newest version now and puts it in place once nobody plays on it. Then it starts anew, which takes a moment."
-                2 -> "$name came with the app there: updating the app there updates it."
-                -1 -> "$name does not know this app any more: pair again, then Update."
-                0 -> "$name does not answer. Is controltogether-host running there?"
-                else -> words.ifBlank { "$name cannot update itself right now." }
-            }
-            runOnUiThread { android.widget.Toast.makeText(this, line, android.widget.Toast.LENGTH_LONG).show() }
+            val said = net.gamernova.controltogether.ui.gcUpdateWords(g.name.ifBlank { seen?.name ?: "The game computer" },
+                seen?.system.orEmpty(), seen?.version.orEmpty(), answer, words)
+            runOnUiThread { ownInfo = said }
         }
     }
+
+    /** A notice that stays until OK (a game computer's answer to Update): kicker, title, text. */
+    private var ownInfo by mutableStateOf<Triple<String, String, String>?>(null)
 
     /** Looking for consoles while the start page shows (and at an address typed there). */
     private fun startFinder(address: String = "") {
@@ -282,6 +300,7 @@ class MainActivity : ComponentActivity() {
                 found = map
                 map.values.forEach { c -> if (c.id.isNotEmpty()) consoleStore.moved(c.id, c.host) }
                 if (map.values.any { c -> myConsoles.any { it.id == c.id && it.host != c.host } }) myConsoles = consoleStore.list()
+                startRightAway(map)
             }
         }
     }
@@ -312,11 +331,9 @@ class MainActivity : ComponentActivity() {
         // Resting on this network: Wake up & play (woken first, played once it is up)
         val seen = found.values.firstOrNull { it.id.isNotEmpty() && it.id == c.id } ?: found[c.host]
         val s = if (away) {
-            PsnAway.get(this).session(c, own.quality(c.ps5, home = false), own.micAtStart, onRumble = { l, r -> rumble(l, r) },
-                onEffect = { effect(it) }) ?: return
+            PsnAway.get(this).session(c, own, onRumble = { l, r -> rumble(l, r) }, onEffect = { effect(it) }) ?: return
         } else {
-            ConsoleSession.console(c, own.quality(c.ps5, home = true), wake = seen?.state == "standby", micAtStart = own.micAtStart,
-                onRumble = { l, r -> rumble(l, r) }, onEffect = { effect(it) })
+            ConsoleSession.console(c, own, wake = seen?.state == "standby", onRumble = { l, r -> rumble(l, r) }, onEffect = { effect(it) })
         }
         playingConsole = c
         stopFinder()
@@ -456,6 +473,7 @@ class MainActivity : ComponentActivity() {
     private fun closeSettings() {
         settingsOpen = false
         hiddenConsoles = own.hidden() // shown again there
+        myConsoles = consoleStore.list() // deleted there
         pads.reset()
         sendPad()
         syncAway()
@@ -764,6 +782,7 @@ class MainActivity : ComponentActivity() {
                                 onForget = { myConsoles = consoleStore.forget(it) },
                                 onAddress = { startFinder(it) },
                                 hidden = hiddenConsoles, onHide = { hiddenConsoles = own.hide(it) },
+                                onPin = { pinFor = it },
                             )
                             net.gamernova.controltogether.ui.GameComputersCard(
                                 mine = myComputers, found = foundComputers,
@@ -839,6 +858,14 @@ class MainActivity : ComponentActivity() {
                 }
                 sharesFor?.let { g ->
                     net.gamernova.controltogether.ui.GcShareScreen(g, gcStore.appId, own, onClose = { sharesFor = null })
+                }
+                ownInfo?.let { (kicker, title, text) ->
+                    net.gamernova.controltogether.ui.OwnInfo(kicker, title, text, onClose = { ownInfo = null })
+                }
+                pinFor?.let { c ->
+                    val id = c.id.ifEmpty { c.host }
+                    net.gamernova.controltogether.ui.ConsolePinScreen(c.name.ifBlank { if (c.ps5) "PS5" else "PS4" }, own.consolePin(id),
+                        onSave = { own.setConsolePin(id, it); pinFor = null }, onClose = { pinFor = null })
                 }
                 androidx.compose.runtime.LaunchedEffect(friendsOpen, settingsOpen, looks, secondOn, gameOnSecond) { syncAway() }
                 val f = friends

@@ -134,9 +134,9 @@ class PsnAway private constructor(context: Context) {
     }
 
     /** Playing a console registered here away from home: the session (ConsoleSession.away), or null when PSN does not reach it. */
-    fun session(c: MyConsole, q: OwnSettings.Quality, micAtStart: Boolean, onRumble: (Int, Int) -> Unit, onEffect: (JSONObject) -> Unit): ConsoleSession? {
+    fun session(c: MyConsole, own: OwnSettings, onRumble: (Int, Int) -> Unit, onEffect: (JSONObject) -> Unit): ConsoleSession? {
         val duid = duidFor(c) ?: return null
-        return ConsoleSession.away(c, duid, accountId, token = { certificates(); freshToken() }, q, micAtStart, onRumble, onEffect)
+        return ConsoleSession.away(c, duid, accountId, token = { certificates(); freshToken() }, own, onRumble, onEffect)
     }
 
     /**

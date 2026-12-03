@@ -64,6 +64,24 @@ final class OwnSettings {
     /// "Console microphone on at the start": the microphone the console or a game computer hears, not the voice chat.
     var micAtStart: Bool { get { d.bool(forKey: "console_mic_start") } set { d.set(newValue, forKey: "console_mic_start") } }
 
+    // ---- Weak connection (the desktop's Sound & Wi-Fi), as its defaults
+
+    /// "Warn about weak Wi-Fi": from this share of lost packets on (per cent).
+    var wifiWarn: Int { get { max(0, min(100, int("wifi_warn_percent", 3))) } set { d.set(newValue, forKey: "wifi_warn_percent") } }
+    /// "Loss told to the console": at most this (per cent), so the console keeps the quality up.
+    var lossReported: Int { get { max(0, min(100, int("loss_reported_percent", 5))) } set { d.set(newValue, forKey: "loss_reported_percent") } }
+    /// "Fresh picture after a failed repair".
+    var freshPicture: Bool { get { d.bool(forKey: "idr_on_fec_failure") } set { d.set(newValue, forKey: "idr_on_fec_failure") } }
+
+    // ---- Your consoles: each one's login PIN, and the one that starts right away
+
+    static func consoleKey(_ c: MyConsole) -> String { c.consoleId.isEmpty ? c.host : c.consoleId }
+    /// The passcode of the user on a console (4 digits), which the app enters for it; "" none.
+    func consolePin(_ c: MyConsole) -> String { d.string(forKey: "console_pin_\(Self.consoleKey(c))") ?? "" }
+    func setConsolePin(_ c: MyConsole, _ pin: String) { d.set(pin, forKey: "console_pin_\(Self.consoleKey(c))") }
+    /// "Start right away": plays that console as soon as the app opens (its key, "" none).
+    var startRightAway: String { get { d.string(forKey: "console_start_right_away") ?? "" } set { d.set(newValue, forKey: "console_start_right_away") } }
+
     // ---- consoles hidden from the start page (found on this network, not one's own)
 
     struct Hidden: Codable, Equatable, Identifiable {
@@ -103,8 +121,8 @@ final class OwnSettings {
     }
     /// kbit/s, fixed (up to 100 Mbit/s); 0 Auto, adapting to the network.
     var gcBitrate: Int { get { int("gc_kbps", 0) } set { d.set(newValue, forKey: "gc_kbps") } }
-    /// 0 Automatic (HEVC where both can, else H.264), 1 H.264, 2 HEVC.
-    var gcCodec: Int { get { max(0, min(2, int("gc_codec", 0))) } set { d.set(newValue, forKey: "gc_codec") } }
+    /// 0 Automatic (HEVC or AV1 where both can, else H.264), 1 H.264, 2 HEVC, 3 AV1 (where this device does not decode it: HEVC instead, as the desktop's).
+    var gcCodec: Int { get { max(0, min(3, int("gc_codec", 0))) } set { d.set(newValue, forKey: "gc_codec") } }
     var gcHdr: Bool { get { d.object(forKey: "gc_hdr") == nil ? true : d.bool(forKey: "gc_hdr") } set { d.set(newValue, forKey: "gc_hdr") } }
     var gcMatchScreen: Bool { get { d.bool(forKey: "gc_match_screen") } set { d.set(newValue, forKey: "gc_match_screen") } }
 
@@ -112,7 +130,8 @@ final class OwnSettings {
     func gcCodecs() -> UInt32 {
         switch gcCodec {
         case 1: return 0
-        case 2: return Decoders.hevc ? UInt32(CT_GC_FEATURE_HEVC) : 0
+        // AV1 chosen: this device's decoder takes H.264 and HEVC, so HEVC instead (as the desktop does where it does not decode AV1)
+        case 2, 3: return Decoders.hevc ? UInt32(CT_GC_FEATURE_HEVC) : 0
         default: return Decoders.hevcHardware ? UInt32(CT_GC_FEATURE_HEVC) : 0
         }
     }
@@ -169,8 +188,12 @@ func olderThanApp(_ version: String) -> Bool {
  */
 final class PadPlayers {
     private var seats: [(controller: ObjectIdentifier, state: PadState, kind: Int32)] = []
+    /// Used once all four players were taken: they play along as player 1, as the desktop's.
+    private var along: [ObjectIdentifier: PadState] = [:]
     /// Something new took a seat: its name and its player (2 to 4), for a notice.
     var onSeated: ((String, Int) -> Void)?
+    /// All four players are taken: its name, for the desktop's notice.
+    var onFull: ((String) -> Void)?
 
     var count: Int { seats.count }
 
@@ -185,15 +208,29 @@ final class PadPlayers {
             seats[i].state = state
             return
         }
+        if along[id] != nil {
+            along[id] = state
+            return
+        }
         let used = state.buttons != 0 || state.l2 > 64 || state.r2 > 64
             || max(abs(Int(state.lx)), abs(Int(state.ly)), abs(Int(state.rx)), abs(Int(state.ry))) > 12000
-        guard used, seats.count < 4 else { return }
+        guard used else { return }
+        if seats.count >= 4 {
+            along[id] = state
+            onFull?(controller.vendorName ?? "A controller")
+            return
+        }
         seats.append((id, state, Pads.kind(of: pad)))
         if seats.count > 1 { onSeated?(controller.vendorName ?? "A controller", seats.count) }
     }
 
-    /// Each player's controller and kind, player 1 first.
-    var states: [(PadState, Int32)] { seats.map { ($0.state, $0.kind) } }
+    /// Each player's controller and kind, player 1 first (with those playing along).
+    var states: [(PadState, Int32)] {
+        seats.enumerated().map { i, s in (i == 0 ? along.values.reduce(s.state) { $0.merged($1) } : s.state, s.kind) }
+    }
 
-    func reset() { seats.removeAll() }
+    func reset() {
+        seats.removeAll()
+        along.removeAll()
+    }
 }

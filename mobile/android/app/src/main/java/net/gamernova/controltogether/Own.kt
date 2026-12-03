@@ -75,6 +75,31 @@ class OwnSettings(context: Context) {
         get() = prefs.getBoolean("console_mic_start", false)
         set(v) = prefs.edit().putBoolean("console_mic_start", v).apply()
 
+    // ---- Weak connection (the desktop's Sound & Wi-Fi), as its defaults
+
+    /** "Warn about weak Wi-Fi": from this share of lost packets on (per cent). */
+    var wifiWarn: Int
+        get() = prefs.getInt("wifi_warn_percent", 3).coerceIn(0, 100)
+        set(v) = prefs.edit().putInt("wifi_warn_percent", v).apply()
+    /** "Loss told to the console": at most this (per cent), so the console keeps the quality up. */
+    var lossReported: Int
+        get() = prefs.getInt("loss_reported_percent", 5).coerceIn(0, 100)
+        set(v) = prefs.edit().putInt("loss_reported_percent", v).apply()
+    /** "Fresh picture after a failed repair". */
+    var freshPicture: Boolean
+        get() = prefs.getBoolean("idr_on_fec_failure", false)
+        set(v) = prefs.edit().putBoolean("idr_on_fec_failure", v).apply()
+
+    // ---- Your consoles: each one's login PIN, and the one that starts right away
+
+    /** The passcode of the user on a console (4 digits), which the app enters for it; "" none. */
+    fun consolePin(id: String): String = prefs.getString("console_pin_$id", "") ?: ""
+    fun setConsolePin(id: String, pin: String) = prefs.edit().putString("console_pin_$id", pin).apply()
+    /** "Start right away": plays that console as soon as the app opens (its id, "" none). */
+    var startRightAway: String
+        get() = prefs.getString("console_start_right_away", "") ?: ""
+        set(v) = prefs.edit().putString("console_start_right_away", v).apply()
+
     // ---- consoles hidden from the start page (found on this network, not one's own)
 
     data class Hidden(val id: String, val name: String, val host: String, val ps5: Boolean)
@@ -190,11 +215,22 @@ class PadPlayers {
     fun connected(isPad: (InputDevice) -> Boolean): Int =
         InputDevice.getDeviceIds().toList().mapNotNull { InputDevice.getDevice(it) }.count { isPad(it) && !it.isVirtual }
 
+    /** Used once all four players were taken: they play along as player 1, as the desktop's. */
+    private val along = LinkedHashMap<Int, Pads>()
+    /** All four players are taken: its name, for the desktop's notice. */
+    var onFull: ((String) -> Unit)? = null
+
     private fun seat(device: InputDevice?, used: Boolean): Pads? {
         device ?: return null
         seats[device.id]?.let { return it }
-        if (!used || seats.size >= 4) return null
+        along[device.id]?.let { return it }
+        if (!used) return null
         val p = Pads()
+        if (seats.size >= 4) {
+            along[device.id] = p
+            onFull?.invoke(device.name ?: "A controller")
+            return p
+        }
         seats[device.id] = p
         if (seats.size > 1) onSeated?.invoke(device.name ?: "A controller", seats.size)
         return p
@@ -209,13 +245,19 @@ class PadPlayers {
     private fun used(s: PadState) = s.buttons != 0 || s.l2 > 64 || s.r2 > 64 ||
         maxOf(kotlin.math.abs(s.lx), kotlin.math.abs(s.ly), kotlin.math.abs(s.rx), kotlin.math.abs(s.ry)) > 12000
 
-    /** Each player's controller and kind, player 1 first. */
-    fun states(): List<Pair<PadState, Int>> = seats.values.map { it.state to it.kind }
+    /** Each player's controller and kind, player 1 first (with those playing along). */
+    fun states(): List<Pair<PadState, Int>> = seats.values.mapIndexed { i, p ->
+        (if (i == 0) along.values.fold(p.state) { s, a -> s or a.state } else p.state) to p.kind
+    }
 
     /** A controller went away: its seat is free again (the next one used takes it). */
     fun forget(deviceId: Int) {
         seats.remove(deviceId)
+        along.remove(deviceId)
     }
 
-    fun reset() = seats.clear()
+    fun reset() {
+        seats.clear()
+        along.clear()
+    }
 }

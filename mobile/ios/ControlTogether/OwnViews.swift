@@ -26,7 +26,63 @@ struct OwnSmallButton: ButtonStyle {
 
 // ------------------------------------------------------------------ Settings
 
-/// Stream quality, game computers, the console microphone and the hidden consoles, as groups of the settings page.
+/// A settings group as the settings page's own: its title, maybe a note, its card.
+private func ownGroup<Content: View>(_ title: String, note: String = "", @ViewBuilder _ content: () -> Content) -> some View {
+    VStack(alignment: .leading, spacing: 0) {
+        Text(title.uppercased()).font(Ct.font(12, .bold)).foregroundColor(Ct.heading).padding(.top, 8).padding(.bottom, note.isEmpty ? 10 : 4)
+        if !note.isEmpty {
+            Text(note).font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true).padding(.bottom, 10)
+        }
+        CtCard { content() }
+    }
+}
+
+/// One option: a clear title, a line that explains it, and its control.
+private func ownOption<Control: View>(_ title: String, _ text: String, @ViewBuilder _ control: () -> Control) -> some View {
+    VStack(alignment: .leading, spacing: 2) {
+        Text(title).font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
+        if !text.isEmpty { Text(text).font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true) }
+        control().padding(.top, 8)
+    }
+    .padding(.vertical, 6)
+}
+
+/// An option with a switch beside its words.
+private func ownSwitchRow(_ title: String, _ text: String, _ on: Binding<Bool>, enabled: Bool = true) -> some View {
+    HStack(alignment: .top, spacing: 12) {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
+            Text(text).font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
+        }
+        Spacer(minLength: 8)
+        Toggle("", isOn: on).labelsHidden().tint(Ct.buttonFrom).disabled(!enabled)
+    }
+    .padding(.vertical, 6)
+}
+
+private func ownChoices(_ labels: [String], _ chosen: Int, _ choose: @escaping (Int) -> Void) -> some View {
+    Flow(spacing: 6) {
+        ForEach(Array(labels.enumerated()), id: \.offset) { i, label in
+            Button(label) { choose(i) }.buttonStyle(OwnSmallButton(primary: chosen == i))
+        }
+    }
+}
+
+/// The tile of a column, as the desktop's: a house on cyan for at home, the globe on violet for away.
+private struct ColumnTile: View {
+    let home: Bool
+    var size: CGFloat = 24
+    var body: some View {
+        Image(systemName: home ? "house.fill" : "globe")
+            .font(.system(size: size * 0.53, weight: .semibold))
+            .foregroundColor(home ? Color(hex: 0x9EF7FF) : Color(hex: 0xCDB6FF))
+            .frame(width: size, height: size)
+            .background(RoundedRectangle(cornerRadius: size * 0.31)
+                .fill(home ? Color(red: 0, green: 242 / 255, blue: 1).opacity(0.12) : Color(red: 140 / 255, green: 82 / 255, blue: 1).opacity(0.18)))
+    }
+}
+
+/// Stream quality, as the desktop's page (after Picture): a PS5's or PS4's values for at home and away, then game computers'.
 struct OwnSettingsGroups: View {
     @EnvironmentObject var model: AppModel
     @State private var ps5 = true
@@ -39,54 +95,61 @@ struct OwnSettingsGroups: View {
     @State private var gcCodec = 0
     @State private var gcHdr = true
     @State private var gcMatch = false
-    @State private var micAtStart = false
 
     private var own: OwnSettings { model.own }
     private var kind: String { ps5 ? "PS5" : "PS4" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            group("Stream quality") {
-                Text("What your consoles and game computers send you. Each kind of console keeps its own values, for at home and away; game computers have theirs below.")
-                    .font(Ct.font(12)).foregroundColor(Ct.textSoft).fixedSize(horizontal: false, vertical: true)
-                option("Values for", "The kind of console the values below are for.") {
-                    choices(["PS5", "PS4"], ps5 ? 0 : 1) { ps5 = $0 == 0 }
+            ownGroup("Stream quality", note: "What your consoles and game computers send you. Each kind of console keeps its own values, for at home and away; game computers have theirs at the end.") {
+                ownOption("Values for", "The kind of console the values below are for.") {
+                    ownChoices(["PS5", "PS4"], ps5 ? 0 : 1) { ps5 = $0 == 0 }
                 }
+                // The heads of the two columns: its tile, its name, and where it applies
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach([true, false], id: \.self) { home in
+                        HStack(spacing: 10) {
+                            ColumnTile(home: home, size: 32)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(home ? "At home" : "Away").font(Ct.font(15, .heavy)).foregroundColor(Ct.text)
+                                Text(home ? "Same network as the console" : "Over the internet, also through PSN").font(Ct.font(12)).foregroundColor(Ct.textDim)
+                            }
+                        }
+                    }
+                }
+                .padding(.vertical, 6)
                 VStack(alignment: .leading, spacing: 0) {
-                    option("Resolution", ps5 ? "1080p: PS5 and PS4 Pro" : "1080p only on a PS4 Pro") {
+                    ownOption("Resolution", ps5 ? "1080p: PS5 and PS4 Pro" : "1080p only on a PS4 Pro") {
                         homeAway { home in
-                            choices(OwnSettings.names, own.resolution(kind, home: home) - 1) { own.setResolution(kind, home: home, $0 + 1); version += 1 }
+                            ownChoices(OwnSettings.names, own.resolution(kind, home: home) - 1) { own.setResolution(kind, home: home, $0 + 1); version += 1 }
                         }
                     }
-                    option("Frame rate", "Pictures per second") {
+                    ownOption("Frame rate", "Pictures per second") {
                         homeAway { home in
-                            choices(["30 fps", "60 fps"], own.fps(kind, home: home) >= 60 ? 1 : 0) { own.setFps(kind, home: home, ($0 + 1) * 30); version += 1 }
+                            ownChoices(["30 fps", "60 fps"], own.fps(kind, home: home) >= 60 ? 1 : 0) { own.setFps(kind, home: home, ($0 + 1) * 30); version += 1 }
                         }
                     }
-                    option("Bitrate", "More is sharper, needs a steadier line") {
+                    ownOption("Bitrate", "More is sharper, needs a steadier line") {
                         homeAway { home in
                             let res = own.resolution(kind, home: home)
                             let standard = OwnSettings.standardMbps[res - 1]
                             let now = own.bitrate(kind, home: home)
-                            mbps(now > 0 ? now / 1000 : standard, note: "\(OwnSettings.names[res - 1]) alone: \(standard)") {
+                            MbpsSlider(start: now > 0 ? now / 1000 : standard, note: "\(OwnSettings.names[res - 1]) alone: \(standard)") {
                                 own.setBitrate(kind, home: home, $0 * 1000)
                                 version += 1
                             }
                         }
                     }
-                    // The PS4 always sends H.264
+                    // The PS4 always sends H264. HDR is Settings › Picture › HDR here: a phone has no renderer to choose
                     if ps5 {
-                        option("Video codec", Hdr.supported ? "HDR is Settings › Picture › HDR, with H.265." : "H.265 gives the same picture in less data.") {
+                        ownOption("Video codec", "HDR needs Picture › HDR, and H265") {
                             homeAway { home in
-                                choices(["H.264", "H.265"], own.codec(home: home)) { own.setCodec(home: home, $0); version += 1 }
+                                ownChoices(["H264", "H265"], own.codec(home: home)) { own.setCodec(home: home, $0); version += 1 }
                             }
                         }
                     }
                 }
                 .id(version * 2 + (ps5 ? 1 : 0))
-                Text("Friends who join get what the console sends you. A shaky picture for everybody? Lower the bitrate for Away first. A browser's connection slows down when packets get lost: if the picture stutters for a friend in a web browser, try 720p and 6 to 8 Mbit/s.")
-                    .font(Ct.font(12)).foregroundColor(Ct.textSoft).fixedSize(horizontal: false, vertical: true).padding(.top, 8)
-                Button("Back to the defaults") { resetting = true }.buttonStyle(OwnSmallButton(primary: false)).padding(.top, 10)
             }
             .alert("Back to the defaults?", isPresented: $resetting) {
                 Button("Back to the defaults", role: .destructive) { own.resetDefaults(kind); version += 1 }
@@ -94,74 +157,53 @@ struct OwnSettingsGroups: View {
             } message: {
                 Text(ps5 ? "The PS5 values for at home and away go back to the defaults." : "The PS4 values for at home and away go back to the defaults.")
             }
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Friends who join get what the console sends you. A shaky picture for everybody? Lower the bitrate for Away first. A browser's connection slows down when packets get lost: if the picture stutters for a friend in a web browser, try 720p and 6 to 8 Mbit/s.")
+                    .font(Ct.font(12)).foregroundColor(Ct.textSoft).fixedSize(horizontal: false, vertical: true)
+                Button("Back to the defaults") { resetting = true }.buttonStyle(OwnSmallButton(primary: false))
+            }
 
-            group("Game computers") {
-                option("Picture", "Its height; the width follows the shape of what the game computer shares.") {
-                    choices(["720p", "1080p", "1440p", "4K"], OwnSettings.gcHeights.firstIndex(of: gcHeight) ?? 1) {
+            ownGroup("Game computers") {
+                ownOption("Picture", "Its height; the width follows the shape of what the game computer shares.") {
+                    ownChoices(["720p", "1080p", "1440p", "4K"], OwnSettings.gcHeights.firstIndex(of: gcHeight) ?? 1) {
                         gcHeight = OwnSettings.gcHeights[$0]
                         own.gcHeight = gcHeight
                     }
                 }
-                option("Frame rate", "Pictures per second. 120 wants a game, a graphics card and a network there that keep up.") {
-                    choices(["30 fps", "60 fps", "120 fps"], OwnSettings.gcRates.firstIndex(of: gcFps) ?? 1) {
+                ownOption("Frame rate", "Pictures per second. 120 wants a game, a graphics card and a network there that keep up.") {
+                    ownChoices(["30 fps", "60 fps", "120 fps"], OwnSettings.gcRates.firstIndex(of: gcFps) ?? 1) {
                         gcFps = OwnSettings.gcRates[$0]
                         own.gcFps = gcFps
                     }
                 }
                 let auto = own.gcAuto()
-                option("Bit rate", gcKbps <= 0
-                       ? "Adapts to the network as you play: about \(auto.start) Mbit/s at first, up to \(auto.max) for this picture, at most \(min(auto.max, 40)) while friends are there."
-                       : "Stays at what you choose, up to 100 Mbit/s; at most 40 while friends are there, as each gets a copy.") {
+                ownOption("Bit rate", gcKbps <= 0
+                          ? "Adapts to the network as you play: about \(auto.start) Mbit/s at first, up to \(auto.max) for this picture, at most \(min(auto.max, 40)) while friends are there."
+                          : "Stays at what you choose, up to 100 Mbit/s; at most 40 while friends are there, as each gets a copy.") {
                     VStack(alignment: .leading, spacing: 8) {
                         // Fixed starts where Auto would start
-                        choices(["Auto", "Fixed"], gcKbps > 0 ? 1 : 0) {
+                        ownChoices(["Auto", "Fixed"], gcKbps > 0 ? 1 : 0) {
                             gcKbps = $0 == 0 ? 0 : auto.start * 1000
                             own.gcBitrate = gcKbps
                         }
                         if gcKbps > 0 {
-                            mbps(gcKbps / 1000) { gcKbps = $0 * 1000; own.gcBitrate = gcKbps }
+                            MbpsSlider(start: gcKbps / 1000, note: "") { gcKbps = $0 * 1000; own.gcBitrate = gcKbps }
                         }
                     }
                 }
-                option("Video codec", gcCodec == 2 ? "HEVC where its graphics card encodes it: sharper than H.264 at the same bit rate."
-                       : gcCodec == 1 ? "H.264 always, as before: every computer and phone decodes it."
-                       : "HEVC where both can, else H.264.") {
-                    choices(["Automatic", "H.264", "HEVC"], gcCodec) { gcCodec = $0; own.gcCodec = $0 }
+                ownOption("Video codec", gcCodec == 3 ? "AV1 where its graphics card encodes it and this device decodes it. With friends in your room HEVC instead: their apps and browsers decode H.264 and HEVC."
+                          : gcCodec == 2 ? "HEVC where its graphics card encodes it: sharper than H.264 at the same bit rate."
+                          : gcCodec == 1 ? "H.264 always, as before: every computer and phone decodes it."
+                          : "HEVC or AV1 where both can, else H.264. AV1 only while you play alone.") {
+                    // 0 Automatic, 1 H.264, 2 HEVC, 3 AV1 (where this device does not decode it: HEVC instead, as the desktop's)
+                    ownChoices(["Automatic", "H.264", "HEVC", "AV1"], gcCodec) { gcCodec = $0; own.gcCodec = $0 }
                 }
-                option("HDR", !Hdr.supported ? "This screen does not show HDR, so game computers send their picture without it."
-                       : gcCodec == 1 ? "Needs HEVC or AV1."
-                       : "HDR10 where its screen shows HDR and it captures it: a Mac with Apple silicon so far. Elsewhere the picture stays SDR.") {
-                    Toggle("", isOn: Binding(get: { gcHdr && Hdr.supported }, set: { gcHdr = $0; own.gcHdr = $0 }))
-                        .labelsHidden().tint(Ct.buttonFrom).disabled(!Hdr.supported || gcCodec == 1)
-                }
-                option("Match its screen to this one", "Its screen gets your picture's height and frame rate while you play, and goes back after. Not in Steam's Game Mode, where Steam sets the screen.") {
-                    Toggle("", isOn: Binding(get: { gcMatch }, set: { gcMatch = $0; own.gcMatchScreen = $0 })).labelsHidden().tint(Ct.buttonFrom)
-                }
-            }
-
-            group("Your consoles") {
-                option("Console microphone on at the start", "The microphone the console or a game computer hears, not the voice chat.") {
-                    Toggle("", isOn: Binding(get: { micAtStart }, set: { micAtStart = $0; own.micAtStart = $0 })).labelsHidden().tint(Ct.buttonFrom)
-                }
-                Text("On a game computer: the microphone button of the session's menu sends it there, as “ControlTogether microphone” for its games, Steam and Discord. On Linux and SteamOS; Windows and macOS have no such microphone without a driver for it.")
-                    .font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true).padding(.bottom, 6)
-                option("Hidden from the start page", "Consoles on this network that are not yours.") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        if model.hidden.isEmpty {
-                            Text("None hidden. A console you hide on the start page shows up here, to show it again.").font(Ct.font(12)).foregroundColor(Ct.textSoft)
-                        }
-                        ForEach(model.hidden) { h in
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(h.name.isEmpty ? "Console" : h.name).font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
-                                    Text("\(h.ps5 ? "PS5" : "PS4") · not registered").font(Ct.font(12)).foregroundColor(Ct.textDim)
-                                }
-                                Spacer()
-                                Button("Show again") { model.showConsole(h.id) }.buttonStyle(OwnSmallButton(primary: false))
-                            }
-                        }
-                    }
-                }
+                ownSwitchRow("HDR", !Hdr.supported ? "Needs a screen that shows HDR (Settings, Picture)."
+                             : gcCodec == 1 ? "Needs HEVC or AV1."
+                             : "HDR10 where its screen shows HDR and it captures it: a Mac with Apple silicon so far. Elsewhere the picture stays SDR.",
+                             Binding(get: { gcHdr && Hdr.supported }, set: { gcHdr = $0; own.gcHdr = $0 }), enabled: Hdr.supported && gcCodec != 1)
+                ownSwitchRow("Match its screen to this one", "Its screen gets your picture's height and frame rate while you play, and goes back after. Not in Steam's Game Mode, where Steam sets the screen.",
+                             Binding(get: { gcMatch }, set: { gcMatch = $0; own.gcMatchScreen = $0 }))
             }
         }
         .onAppear {
@@ -173,49 +215,197 @@ struct OwnSettingsGroups: View {
             gcCodec = own.gcCodec
             gcHdr = own.gcHdr
             gcMatch = own.gcMatchScreen
-            micAtStart = own.micAtStart
         }
     }
 
-    private func group<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(title.uppercased()).font(Ct.font(12, .bold)).foregroundColor(Ct.heading).padding(.top, 8).padding(.bottom, 10)
-            CtCard { content() }
-        }
-    }
-
-    /// One option: a clear title, a line that explains it, and its control.
-    private func option<Control: View>(_ title: String, _ text: String, @ViewBuilder _ control: () -> Control) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
-            Text(text).font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
-            control().padding(.top, 8)
-        }
-        .padding(.vertical, 6)
-    }
-
-    private func choices(_ labels: [String], _ chosen: Int, _ choose: @escaping (Int) -> Void) -> some View {
-        Flow(spacing: 6) {
-            ForEach(Array(labels.enumerated()), id: \.offset) { i, label in
-                Button(label) { choose(i) }.buttonStyle(OwnSmallButton(primary: chosen == i))
-            }
-        }
-    }
-
-    /// At home and Away, one under the other, as the desktop's table when it is narrow.
+    /// At home and Away, one under the other, each with its caption, as the desktop's table when it is narrow.
     private func homeAway<Content: View>(@ViewBuilder _ content: @escaping (Bool) -> Content) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach([true, false], id: \.self) { home in
-                Text(home ? "At home · same network as the console" : "Away · over the internet, also through PSN")
-                    .font(Ct.font(12, .semibold)).foregroundColor(home ? Color(hex: 0x9EF7FF) : Color(hex: 0xCDB6FF))
+                HStack(spacing: 8) {
+                    ColumnTile(home: home)
+                    Text(home ? "At home" : "Away").font(Ct.font(13, .bold)).foregroundColor(Ct.textSoft)
+                }
                 content(home)
             }
         }
     }
+}
 
-    /// In Mbit/s, 2 to 100, as the desktop's slider.
-    private func mbps(_ value: Int, note: String = "", _ save: @escaping (Int) -> Void) -> some View {
-        MbpsSlider(start: value, note: note, save: save)
+/// In Sound, after Game sound's volume (the desktop's Sound & Wi-Fi › Game sound): the console microphone at the start, and where it goes on a game computer.
+struct ConsoleMicRows: View {
+    @EnvironmentObject var model: AppModel
+    @State private var on = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ownSwitchRow("Console microphone on at the start", "The microphone the console or a game computer hears, not the voice chat.",
+                         Binding(get: { on }, set: { on = $0; model.own.micAtStart = $0 }))
+            VStack(alignment: .leading, spacing: 2) {
+                Text("On a game computer").font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
+                Text("The microphone button of the stream sends it there, as “ControlTogether microphone” for its games, Steam and Discord. On Linux and SteamOS; Windows and macOS have no such microphone without a driver for it.")
+                    .font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.leading, 16).padding(.vertical, 6)
+        }
+        .onAppear { on = model.own.micAtStart }
+    }
+}
+
+/// Weak connection, as the desktop's (Sound & Wi-Fi): the note when the connection loses packets, the loss told to the console, a fresh picture after a failed repair.
+struct WeakConnectionGroup: View {
+    @EnvironmentObject var model: AppModel
+    @State private var warn = 3.0
+    @State private var loss = 5.0
+    @State private var fresh = false
+
+    var body: some View {
+        ownGroup("Weak connection") {
+            ownOption("Warn about weak Wi-Fi", "From this share of lost packets on.") {
+                percent($warn) { model.own.wifiWarn = $0 }
+            }
+            ownOption("Loss told to the console", "At most this, so the console keeps the quality up.") {
+                percent($loss) { model.own.lossReported = $0 }
+            }
+            ownSwitchRow("Fresh picture after a failed repair", "When error correction cannot fix the picture, asks the console for a key frame.",
+                         Binding(get: { fresh }, set: { fresh = $0; model.own.freshPicture = $0 }))
+        }
+        .onAppear {
+            warn = Double(model.own.wifiWarn)
+            loss = Double(model.own.lossReported)
+            fresh = model.own.freshPicture
+        }
+    }
+
+    private func percent(_ value: Binding<Double>, _ save: @escaping (Int) -> Void) -> some View {
+        HStack(spacing: 12) {
+            Slider(value: value, in: 0...100, step: 1).tint(Ct.buttonFrom)
+                .onChange(of: value.wrappedValue) { save(Int($0.rounded())) }
+            Text("\(Int(value.wrappedValue.rounded())) %").font(Ct.font(14, .bold)).foregroundColor(Ct.headingSoft).frame(width: 52, alignment: .leading)
+        }
+    }
+}
+
+/// Your consoles (the desktop's settings page): the registered ones (Start right away, their login PIN, Delete) and the ones hidden from the start page.
+struct YourConsolesGroup: View {
+    @EnvironmentObject var model: AppModel
+    @State private var rightAway = ""
+    @State private var pinFor: MyConsole?
+    @State private var deleting: MyConsole?
+
+    var body: some View {
+        ownGroup("Your consoles", note: "The consoles this app can play, and the ones you hid from the start page.") {
+            Text("Registered").font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
+            Text("Start right away: plays that console as soon as the app opens").font(Ct.font(12)).foregroundColor(Ct.textDim).padding(.bottom, 6)
+            if model.myConsoles.isEmpty {
+                ownOption("No console registered yet", "Register one on the start page. Logged in to PSN, yours register by themselves.") { EmptyView() }
+            }
+            ForEach(model.myConsoles) { c in
+                let key = OwnSettings.consoleKey(c)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(c.name.isEmpty ? "Console" : c.name).font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
+                    Text((c.ps5 ? "PS5" : "PS4") + (rightAway == key ? " · starts right away" : "")).font(Ct.font(12)).foregroundColor(Ct.textDim)
+                    HStack(spacing: 8) {
+                        Text("Start right away").font(Ct.font(13, .semibold)).foregroundColor(Ct.textSoft)
+                        Toggle("", isOn: Binding(get: { rightAway == key }, set: { on in
+                            rightAway = on ? key : ""
+                            model.own.startRightAway = rightAway
+                        })).labelsHidden().tint(Ct.buttonFrom)
+                    }
+                    Flow(spacing: 6) {
+                        Button("PIN") { pinFor = c }.buttonStyle(OwnSmallButton(primary: false))
+                        Button("Delete") { deleting = c }.buttonStyle(OwnSmallButton(primary: false))
+                    }
+                }
+                .padding(.vertical, 6)
+            }
+            Text("Hidden from the start page").font(Ct.font(15, .semibold)).foregroundColor(Ct.text).padding(.top, 12)
+            Text("consoles on this network that are not yours").font(Ct.font(12)).foregroundColor(Ct.textDim).padding(.bottom, 6)
+            if model.hidden.isEmpty {
+                ownOption("None hidden", "A console you hide on the start page shows up here, to show it again.") { EmptyView() }
+            }
+            ForEach(model.hidden) { h in
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(h.name.isEmpty ? "Console" : h.name).font(Ct.font(15, .semibold)).foregroundColor(Ct.textSoft)
+                        Text("Not registered").font(Ct.font(12)).foregroundColor(Ct.textDim)
+                    }
+                    Spacer()
+                    Button("Show again") { model.showConsole(h.id) }.buttonStyle(OwnSmallButton(primary: false))
+                }
+            }
+        }
+        .onAppear { rightAway = model.own.startRightAway }
+        .alert(deleting.map { "Delete \($0.name.isEmpty ? "Console" : $0.name)?" } ?? "",
+               isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
+            Button("Delete", role: .destructive) {
+                if let c = deleting {
+                    if model.own.startRightAway == OwnSettings.consoleKey(c) { model.own.startRightAway = ""; rightAway = "" }
+                    model.forgetConsole(c)
+                }
+                deleting = nil
+            }
+            Button("Cancel", role: .cancel) { deleting = nil }
+        } message: {
+            Text("To play it again, you register it again.")
+        }
+        .sheet(item: $pinFor) { c in ConsolePinView(console: c) { pinFor = nil } }
+    }
+}
+
+/// The passcode of the user on a console, saved so that the app enters it on connecting, as the desktop's (ConsolePinDialog).
+struct ConsolePinView: View {
+    @EnvironmentObject var model: AppModel
+    let console: MyConsole
+    let done: () -> Void
+    @State private var pin = ""
+
+    var body: some View {
+        ZStack {
+            Ct.ground.ignoresSafeArea()
+            VStack(alignment: .leading, spacing: 10) {
+                Text(console.name.isEmpty ? (console.ps5 ? "PS5" : "PS4") : console.name).font(Ct.font(12, .bold)).foregroundColor(Ct.headingSoft)
+                Text("Console login PIN").font(Ct.font(24, .heavy)).foregroundColor(Ct.text)
+                CtCard {
+                    Text("Log in without typing").font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
+                    Text("If your user on the console is protected with a 4-digit passcode, the console asks for it every time you connect. Save it here and the app enters it for you.")
+                        .font(Ct.font(14)).foregroundColor(Ct.textSoft).fixedSize(horizontal: false, vertical: true).padding(.top, 4).padding(.bottom, 10)
+                    Text("Login PIN").font(Ct.font(13, .bold)).foregroundColor(Ct.textSoft)
+                    TextField("", text: $pin, prompt: Text("4 digits").foregroundColor(Ct.textDim))
+                        .font(Ct.font(18)).foregroundColor(Ct.text).keyboardType(.numberPad)
+                        .padding(12).background(RoundedRectangle(cornerRadius: 10).fill(Ct.field))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Ct.lineStrong, lineWidth: 1))
+                        .onChange(of: pin) { pin = String($0.filter(\.isNumber).prefix(4)) }
+                    Text("This is the passcode of your PlayStation user, not the 8-digit number used to register the console.")
+                        .font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true).padding(.top, 8)
+                }
+                Flow(spacing: 8) {
+                    Button("Save") { model.own.setConsolePin(console, pin); done() }.buttonStyle(CtButtonStyle()).disabled(pin.count != 4)
+                    Button("Cancel") { done() }.buttonStyle(CtButtonStyle(primary: false))
+                }
+                Spacer()
+            }
+            .padding(20)
+            .frame(maxWidth: 720)
+        }
+        .onAppear { pin = model.own.consolePin(console) }
+    }
+}
+
+/// The connection loses packets now (over Settings' share): the desktop's note in the corner.
+struct WeakConnectionNote: View {
+    @ObservedObject var session: ConsoleSession
+
+    var body: some View {
+        if session.weak && session.state == .playing {
+            HStack(spacing: 8) {
+                Image(systemName: "wifi").font(.system(size: 14, weight: .semibold)).foregroundColor(Ct.wait)
+                Text("Weak connection").font(Ct.font(14, .bold)).foregroundColor(Color(hex: 0xFDE4A8))
+            }
+            .padding(.horizontal, 16).frame(height: 40)
+            .background(Capsule().fill(Color(red: 14 / 255, green: 11 / 255, blue: 30 / 255).opacity(0.88)))
+            .overlay(Capsule().stroke(Color(red: 245 / 255, green: 185 / 255, blue: 66 / 255).opacity(0.55), lineWidth: 1))
+        }
     }
 }
 
@@ -262,6 +452,8 @@ struct OwnMenuExtras: View {
     let close: () -> Void
     let games: () -> Void
     let ask: (OwnAsk) -> Void
+    /// It wakes over the network: sleeping is no goodbye.
+    var wakes = false
 
     var body: some View {
         let there = session.name
@@ -280,19 +472,32 @@ struct OwnMenuExtras: View {
                     .buttonStyle(CtButtonStyle(primary: false)).disabled(!(session.gcSwitching == 0 || session.gcSwitching == 3))
             }
         }
+        // The desktop's "Game computer" menu: each entry with its line
         if canLaunch || canPower {
             Text("Game computer").font(Ct.font(15, .semibold)).foregroundColor(Ct.text).padding(.top, 4)
-            Flow(spacing: 8) {
+            VStack(spacing: 6) {
                 if canLaunch {
-                    Button("Start Big Picture") { session.launch(0); close() }.buttonStyle(CtButtonStyle(primary: false))
-                    Button("Start a game…") { games() }.buttonStyle(CtButtonStyle(primary: false))
+                    entry("Start Big Picture", "Steam's big screen on \(there)") { session.launch(0); close() }
+                    entry("Start a game…", "One of Steam's games installed there") { games() }
                 }
                 if canPower {
-                    Button("Sleep") { ask(.power(1)) }.buttonStyle(CtButtonStyle(primary: false))
-                    Button("Restart") { ask(.power(2)) }.buttonStyle(CtButtonStyle(primary: false))
-                    Button("Shut down") { ask(.power(3)) }.buttonStyle(CtButtonStyle(primary: false))
+                    entry("Sleep", wakes ? "Ends the session; the app wakes it next time" : "Ends the session; wake it there to play again") { ask(.power(1)) }
+                    entry("Restart", "Ends the session; back in a minute or two") { ask(.power(2)) }
+                    entry("Shut down", "Ends the session; switch it on there to play again", danger: true) { ask(.power(3)) }
                 }
             }
+        }
+    }
+
+    private func entry(_ text: String, _ detail: String, danger: Bool = false, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(text).font(Ct.font(15, .semibold)).foregroundColor(danger ? Ct.bad : Ct.text)
+                Text(detail).font(Ct.font(12)).foregroundColor(Ct.textDim)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Ct.cardHigh))
         }
     }
 }
@@ -330,7 +535,7 @@ extension View {
             Button(yes, role: { if case .power(3) = a { return ButtonRole.destructive }; return nil }()) {
                 switch a {
                 case .mode(let toDesktop): session.switchMode(toDesktop ? 2 : 1)
-                case .power(let action): if action == 1 { session.sleep() } else { session.power(action) }
+                case .power(let action): session.power(action)
                 case nil: break
                 }
                 ask.wrappedValue = nil
@@ -355,16 +560,20 @@ struct OwnSwitchingOverlay: View {
                 case 1: return ("Switching to Desktop Mode", "\(there) changes modes. You stay connected: the picture comes back in a moment.")
                 case 2: return ("Switching to Game Mode", "\(there) changes modes. You stay connected: the picture comes back in a moment.")
                 case 3: return ("Choose what to share", "\(there) is in Desktop Mode and asks on its own screen what to share. Somebody there chooses once; it remembers it.")
-                case 5: return ("Reconnecting to \(there)", "The connection to \(there) dropped. The picture comes back as soon as it answers, within a minute.")
+                case 5: return ("Reconnecting to \(there)", "The connection to \(there) dropped. You and your friends stay in the room: the picture comes back as soon as it answers, within a minute.")
                 default: return ("Switching modes", "\(there) changes modes. You stay connected: the picture comes back in a moment.")
                 }
             }()
+            // The desktop's steps of it, the first one under way
+            let steps = session.gcSwitching == 5 ? ["Reaching it again", "The picture comes"]
+                : session.gcSwitching == 3 ? ["Somebody chooses there", "The picture comes"] : ["Switching modes", "The picture comes"]
             ZStack {
                 Ct.ground.opacity(0.92).ignoresSafeArea()
                 VStack(spacing: 0) {
                     ProgressView().tint(Ct.focus)
                     Text(title).font(Ct.font(17, .semibold)).foregroundColor(Ct.text).padding(.top, 14)
                     Text(text).font(Ct.font(14)).foregroundColor(Ct.textSoft).multilineTextAlignment(.center).padding(.top, 6)
+                    Text(steps.joined(separator: "  ›  ")).font(Ct.font(12)).foregroundColor(Ct.textDim).padding(.top, 6)
                     Button("Menu") { menu() }.buttonStyle(CtButtonStyle(primary: false)).padding(.top, 14)
                 }
                 .padding(24).frame(maxWidth: 480)
@@ -454,6 +663,7 @@ struct GcShareView: View {
             Ct.ground.ignoresSafeArea()
             VStack(alignment: .leading, spacing: 10) {
                 Text("What \(name) shares").font(Ct.font(24, .heavy)).foregroundColor(Ct.text)
+                Text("Its picture").font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
                 Text("A game computer shares its whole screen, as a console does: whatever runs there, Steam Big Picture or a game in full screen. Or one window or screen of it.")
                     .font(Ct.font(14)).foregroundColor(Ct.textSoft).fixedSize(horizontal: false, vertical: true)
                 ScrollView {

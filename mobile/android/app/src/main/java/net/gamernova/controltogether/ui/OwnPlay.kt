@@ -80,6 +80,44 @@ fun OwnQuestion(title: String, text: String, yes: String, onYes: () -> Unit, onN
     }
 }
 
+/** A notice that stays until OK, as the desktop's info box: a small heading, a title, what it says. */
+@Composable
+fun OwnInfo(kicker: String, title: String, text: String, onClose: () -> Unit) {
+    Dialog(onDismissRequest = onClose) {
+        Column(
+            Modifier.widthIn(max = 460.dp).clip(RoundedCornerShape(22.dp)).background(Ct.card)
+                .border(1.dp, Ct.lineStrong, RoundedCornerShape(22.dp)).padding(22.dp),
+        ) {
+            if (kicker.isNotEmpty()) Text(kicker, style = MaterialTheme.typography.labelMedium, color = Ct.headingSoft)
+            Text(title, style = MaterialTheme.typography.titleLarge)
+            Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp, bottom = 16.dp))
+            CtButton("OK", onClick = onClose)
+        }
+    }
+}
+
+/**
+ * A game computer's answer to Update on its card, in the desktop's words (Main.qml's
+ * onGameComputerUpdateAnswer and showGameComputerUpdateHelp): a kicker, a title and the text.
+ */
+fun gcUpdateWords(name: String, system: String, version: String, answer: Int, text: String): Triple<String, String, String> {
+    val kicker = "Game computer"
+    return when (answer) {
+        1 -> Triple(kicker, "Updating $name",
+            if (system == "linux" || system.isEmpty())
+                "$name looks for the newest version now and puts it in place once nobody plays on it. Then it starts anew, which takes a moment: its card shows the new version."
+            else "$name looks for the newest version of the app now and puts it in place once nobody plays on it, as the app's own Update does there. Then it starts anew, which takes a moment: its card shows the new version.")
+        2 -> Triple(kicker, "Update $name",
+            "It has ${version.ifEmpty { "?" }} · This app is ${net.gamernova.controltogether.Native.version()}\n\n" +
+                if (system == "linux")
+                    "Its game computer came with the app there. Open ControlTogether on $name (on a Steam Deck or Steam Machine: in Desktop Mode) and update it under Settings › Updates & logs. From 0.9.8 on, Update here does that from afar."
+                else "Its game computer came with the app there. Open ControlTogether on $name and update it under Settings › Updates & logs. From 0.9.8 on, Update here does that from afar.")
+        -1 -> Triple(kicker, "Update $name", "$name does not know this app any more: pair again, then Update.")
+        0 -> Triple(kicker, "Update $name", "$name does not answer. Is controltogether-host running there?")
+        else -> Triple(kicker, "Update $name", text.ifBlank { "$name cannot update itself right now." })
+    }
+}
+
 /**
  * The rest of the session's menu for one's own console or game computer, as the desktop's stream
  * menu has it: its microphone; a SteamOS game computer's Game Mode and Desktop Mode; Big Picture,
@@ -87,7 +125,7 @@ fun OwnQuestion(title: String, text: String, yes: String, onYes: () -> Unit, onN
  */
 @Composable
 fun OwnMenuExtras(session: ConsoleSession, onMic: (Boolean) -> Unit, onClose: () -> Unit, onGames: () -> Unit,
-    onAsk: (OwnAsk) -> Unit) {
+    onAsk: (OwnAsk) -> Unit, wakes: Boolean = false) {
     val mic by session.mic.collectAsState()
     val takesMic by session.takesMic.collectAsState()
     val mode by session.gcMode.collectAsState()
@@ -111,19 +149,31 @@ fun OwnMenuExtras(session: ConsoleSession, onMic: (Boolean) -> Unit, onClose: ()
             CtButton(if (mode == 1) "Desktop Mode" else "Game Mode", primary = false, enabled = switching == 0 || switching == 3,
                 onClick = { onAsk(OwnAsk.Mode(toDesktop = mode == 1)) })
     }
+    // The desktop's "Game computer" menu: each entry with its line
     if (canLaunch || canPower) {
         Text("Game computer", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
-        ButtonRow(Modifier.padding(top = 6.dp)) {
+        Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (canLaunch) {
-                CtButton("Start Big Picture", primary = false, onClick = { session.launch(0); onClose() })
-                CtButton("Start a game…", primary = false, onClick = onGames)
+                MenuEntry("Start Big Picture", "Steam's big screen on $there") { session.launch(0); onClose() }
+                MenuEntry("Start a game…", "One of Steam's games installed there", onClick = onGames)
             }
             if (canPower) {
-                CtButton("Sleep", primary = false, onClick = { onAsk(OwnAsk.Power(1)) })
-                CtButton("Restart", primary = false, onClick = { onAsk(OwnAsk.Power(2)) })
-                CtButton("Shut down", primary = false, onClick = { onAsk(OwnAsk.Power(3)) })
+                MenuEntry("Sleep", if (wakes) "Ends the session; the app wakes it next time" else "Ends the session; wake it there to play again") {
+                    onAsk(OwnAsk.Power(1))
+                }
+                MenuEntry("Restart", "Ends the session; back in a minute or two") { onAsk(OwnAsk.Power(2)) }
+                MenuEntry("Shut down", "Ends the session; switch it on there to play again", danger = true) { onAsk(OwnAsk.Power(3)) }
             }
         }
+    }
+}
+
+@Composable
+private fun MenuEntry(text: String, detail: String, danger: Boolean = false, onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Ct.cardHigh).clickable(onClick = onClick)
+        .padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Text(text, style = MaterialTheme.typography.titleSmall, color = if (danger) Ct.bad else Ct.text)
+        Text(detail, style = MaterialTheme.typography.bodySmall, color = Ct.textDim)
     }
 }
 
@@ -156,7 +206,7 @@ fun OwnAskDialog(ask: OwnAsk, session: ConsoleSession, wakes: Boolean, friends: 
                 else -> "The session ends, and $there shuts down. Programs open there are closed, so what is not saved there is lost. Somebody there switches it on again."
             } + friendsLine,
             when (ask.action) { 1 -> "Sleep"; 2 -> "Restart"; else -> "Shut down" },
-            onYes = { if (ask.action == 1) session.sleep() else session.power(ask.action); onDone() }, onNo = onDone,
+            onYes = { session.power(ask.action); onDone() }, onNo = onDone,
             danger = ask.action == 3,
         )
     }
@@ -175,15 +225,80 @@ fun OwnSwitchingLayer(session: ConsoleSession, onMenu: () -> Unit) {
         1 -> "Switching to Desktop Mode" to "$there changes modes. You stay connected: the picture comes back in a moment."
         2 -> "Switching to Game Mode" to "$there changes modes. You stay connected: the picture comes back in a moment."
         3 -> "Choose what to share" to "$there is in Desktop Mode and asks on its own screen what to share. Somebody there chooses once; it remembers it."
-        5 -> "Reconnecting to $there" to "The connection to $there dropped. The picture comes back as soon as it answers, within a minute."
+        5 -> "Reconnecting to $there" to "The connection to $there dropped. You and your friends stay in the room: the picture comes back as soon as it answers, within a minute."
         else -> "Switching modes" to "$there changes modes. You stay connected: the picture comes back in a moment."
+    }
+    // The desktop's steps of it, the first one under way
+    val steps = when (switching) {
+        5 -> listOf("Reaching it again", "The picture comes")
+        3 -> listOf("Somebody chooses there", "The picture comes")
+        else -> listOf("Switching modes", "The picture comes")
     }
     Box(Modifier.fillMaxSize().background(Ct.ground.copy(alpha = 0.92f)), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 480.dp).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             CircularProgressIndicator(color = Ct.focus)
             Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 14.dp))
             Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
+            Text(steps.joinToString("  ›  "), style = MaterialTheme.typography.bodySmall, color = Ct.textDim, modifier = Modifier.padding(top = 6.dp))
             CtButton("Menu", primary = false, onClick = onMenu, modifier = Modifier.padding(top = 14.dp))
+        }
+    }
+}
+
+/** The connection loses packets now (over Settings' share): the desktop's note in the corner. */
+@Composable
+fun WeakConnectionNote(session: ConsoleSession, modifier: Modifier = Modifier) {
+    val weak by session.weak.collectAsState()
+    if (!weak) return
+    Row(
+        modifier.clip(RoundedCornerShape(20.dp)).background(Color(14 / 255f, 11 / 255f, 30 / 255f, 0.88f))
+            .border(1.dp, Color(245 / 255f, 185 / 255f, 66 / 255f, 0.55f), RoundedCornerShape(20.dp))
+            .padding(horizontal = 16.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(10.dp).clip(RoundedCornerShape(5.dp)).background(Ct.wait))
+        Spacer(Modifier.size(8.dp))
+        Text("Weak connection", color = Color(0xFFFDE4A8), style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+/**
+ * The passcode of the user on a console, saved so that the app enters it on connecting, as the
+ * desktop's (ConsolePinDialog).
+ */
+@Composable
+fun ConsolePinScreen(name: String, pin: String, onSave: (String) -> Unit, onClose: () -> Unit) {
+    BackHandler { onClose() }
+    var text by remember { mutableStateOf(pin) }
+    Column(
+        Modifier.fillMaxSize().background(Ct.ground).systemBarsPadding().padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(name, style = MaterialTheme.typography.labelMedium, color = Ct.headingSoft)
+        Text("Console login PIN", style = MaterialTheme.typography.headlineSmall)
+        CtCard {
+            Text("Log in without typing", style = MaterialTheme.typography.titleSmall)
+            Text("If your user on the console is protected with a 4-digit passcode, the console asks for it every time you connect. Save it here and the app enters it for you.",
+                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp))
+            Text("Login PIN", style = MaterialTheme.typography.labelLarge, color = Ct.textSoft)
+            OutlinedTextField(
+                value = text, onValueChange = { text = it.filter(Char::isDigit).take(4) }, singleLine = true,
+                placeholder = { Text("4 digits", color = Ct.textDim) },
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Ct.focus, unfocusedBorderColor = Ct.lineStrong,
+                    focusedContainerColor = Ct.field, unfocusedContainerColor = Ct.field,
+                    cursorColor = Ct.focus, focusedTextColor = Ct.text, unfocusedTextColor = Ct.text,
+                ),
+                textStyle = TextStyle(fontFamily = Jakarta, fontSize = 18.sp, color = Ct.text),
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            )
+            Text("This is the passcode of your PlayStation user, not the 8-digit number used to register the console.",
+                style = MaterialTheme.typography.bodySmall, color = Ct.textDim, modifier = Modifier.padding(top = 8.dp))
+        }
+        ButtonRow {
+            CtButton("Save", enabled = text.length == 4, onClick = { onSave(text) })
+            CtButton("Cancel", primary = false, onClick = onClose)
         }
     }
 }
@@ -302,6 +417,7 @@ fun GcShareScreen(computer: MyGameComputer, appId: String, own: OwnSettings, onC
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text("What $name shares", style = MaterialTheme.typography.headlineSmall)
+        Text("Its picture", style = MaterialTheme.typography.titleSmall)
         Text("A game computer shares its whole screen, as a console does: whatever runs there, Steam Big Picture or a game in full screen. Or one window or screen of it.",
             style = MaterialTheme.typography.bodyMedium)
         LazyColumn(Modifier.weight(1f)) {

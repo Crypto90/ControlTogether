@@ -28,6 +28,15 @@ extern "C" {
 void ct_console_set_bitrate(ct_console *console, int kbps);
 
 /*
+ * The desktop's Sound & Wi-Fi › Weak connection, before ct_console_start()/ct_console_connect(): the
+ * most loss told to the console (per cent, 0 to 100; the desktop's default 5), so that it keeps the
+ * quality up, and whether a picture error correction cannot repair asks it for a key frame (the
+ * desktop's "Fresh picture after a failed repair", off by default). ct_console_stats_json() says
+ * the loss now as "loss" (per cent), for the warning about weak Wi-Fi.
+ */
+void ct_console_set_link(ct_console *console, int loss_percent, int fresh_picture);
+
+/*
  * Wake up & play: the console rests. ct_console_start()/ct_console_connect() wakes it first with
  * its registration's key, sends that again each second while it still rests, and connects once the
  * network shows it up (the console callback hears {"event":"waking"} meanwhile); after 25 seconds
@@ -58,6 +67,13 @@ int ct_console_register_psn(const char *access_token, const char *account_id, co
 	char *out, size_t out_size, char *error, size_t error_size);
 
 /* ------------------------------------------------------------------ one's own game computer */
+
+/*
+ * A game computer's console callback hears, besides what ct_gc_new() says: {"event":"modes","mode","switching",
+ * "features","takesMic","pads","padsProblem"} when one of them changes (its mode, a switch under way, what it can
+ * do, the controllers it plugged in and why there are none or one is not what it is), {"event":"waking"} and
+ * {"event":"awake"} (ct_gc_set_wake), "games" and "launch" (ct_gc_list_games, ct_gc_launch).
+ */
 
 /* What a game computer can do (ct_gc_features(); its status' GcFeature bits, docs/game-computer.md). */
 enum
