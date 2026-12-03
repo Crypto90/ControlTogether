@@ -55,8 +55,14 @@ double render_hz = 60.0;
 bool render_hdr_screen = false;
 float render_peak = 0.0f;
 std::atomic<int> render_version{0};
+/** Where the picture goes on the renderer's way (ct_render_place): Fit, Zoom or Stretch, Zoom's amount. */
+int render_fit = CT_RENDER_FIT;
+double render_zoom = 0.0;
 /** The renderer failed on this device: the picture goes on as before, for as long as the app runs. */
 std::atomic<bool> render_broken{false};
+/** Rendering.failed(), told when it does (the game view then shows the picture the plain way). */
+jclass rendering_class = nullptr;
+jmethodID rendering_failed = nullptr;
 
 bool ColoursWanted()
 {
@@ -93,12 +99,26 @@ struct RenderSettings
 	double hz;
 	float peak;
 	int version;
+	int fit;
+	double zoom;
 };
 
 RenderSettings RenderNow()
 {
 	std::lock_guard<std::mutex> lock(settings_mutex);
-	return { render_text, render_hz, render_peak, render_version.load() };
+	return { render_text, render_hz, render_peak, render_version.load(), render_fit, render_zoom };
+}
+
+/** The renderer cannot go on here: for the rest of the app's run, and Rendering.kt is told (on the GL thread). */
+void Broken(JNIEnv *env)
+{
+	render_broken = true;
+	if(env && rendering_class && rendering_failed)
+	{
+		env->CallStaticVoidMethod(rendering_class, rendering_failed);
+		if(env->ExceptionCheck())
+			env->ExceptionClear();
+	}
 }
 
 double Now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
@@ -372,7 +392,7 @@ class Gl
 					if(context == EGL_NO_CONTEXT)
 					{
 						LOG("renderer: no OpenGL ES 3 here (%x): the picture goes on as before", eglGetError());
-						render_broken = true;
+						Broken(env);
 						render = false;
 						hdr = false;
 						chosen = false;
@@ -404,7 +424,7 @@ class Gl
 					if(!r)
 					{
 						LOG("renderer: libplacebo cannot draw here: the picture goes on as before");
-						render_broken = true;
+						Broken(env);
 						render = false;
 					}
 				}
@@ -592,6 +612,7 @@ class Gl
 					hz = s.hz > 1.0 ? s.hz : 60.0;
 					peak = s.peak;
 					ct_render_set(r, s.text.c_str());
+					ct_render_place(r, s.fit, s.zoom);
 					// Vertical sync: each picture waits for the screen's refresh
 					eglSwapInterval(display, ct_render_vsync(r) ? 1 : 0);
 					paced = ct_render_paced(r) != 0;
@@ -644,7 +665,7 @@ class Gl
 					failures = 0;
 			}
 			LOG("renderer: it failed here: the picture goes on as before");
-			render_broken = true;
+			Broken(env);
 			// Until the decoder starts anew (Stage::Changed), the frames are taken and dropped
 			for(;;)
 			{
@@ -861,6 +882,22 @@ JNIEXPORT void JNICALL Java_net_gamernova_controltogether_Rendering_nativeSet(JN
 	using namespace picture;
 	static std::once_flag logger;
 	std::call_once(logger, [] { ct_render_set_logger(RenderLog); });
+	if(!rendering_class)
+	{
+		jclass c = env->FindClass("net/gamernova/controltogether/Rendering");
+		if(c)
+		{
+			rendering_failed = env->GetStaticMethodID(c, "failed", "()V");
+			rendering_class = rendering_failed ? static_cast<jclass>(env->NewGlobalRef(c)) : nullptr;
+			env->DeleteLocalRef(c);
+		}
+		if(env->ExceptionCheck())
+		{
+			env->ExceptionClear();
+			rendering_class = nullptr;
+			rendering_failed = nullptr;
+		}
+	}
 	const char *chars = text ? env->GetStringUTFChars(text, nullptr) : nullptr;
 	std::string t = chars ? chars : "";
 	if(chars)
@@ -879,6 +916,40 @@ JNIEXPORT void JNICALL Java_net_gamernova_controltogether_Rendering_nativeSet(JN
 	std::lock_guard<std::mutex> lock(live_mutex);
 	for(Gl *g : live)
 		Access::Wake(g);
+}
+
+/** Where the picture goes on the renderer's way: 0 Fit, 1 Zoom, 2 Stretch (ctrender.h), Zoom's amount -1 to 4. */
+JNIEXPORT void JNICALL Java_net_gamernova_controltogether_Rendering_nativePlace(JNIEnv *, jclass, jint fit, jfloat zoom)
+{
+	using namespace picture;
+	{
+		std::lock_guard<std::mutex> lock(settings_mutex);
+		const int f = fit == CT_RENDER_ZOOM || fit == CT_RENDER_STRETCH ? fit : CT_RENDER_FIT;
+		if(f == render_fit && zoom == render_zoom)
+			return;
+		render_fit = f;
+		render_zoom = zoom;
+		render_version++;
+	}
+	std::lock_guard<std::mutex> lock(live_mutex);
+	for(Gl *g : live)
+		Access::Wake(g);
+}
+
+/** Whether the renderer can draw here: this build has it and it has not failed on this device. */
+JNIEXPORT jboolean JNICALL Java_net_gamernova_controltogether_Rendering_nativeWorks(JNIEnv *, jclass)
+{
+	return ct_render_available() && !picture::render_broken ? JNI_TRUE : JNI_FALSE;
+}
+
+/** Whether these settings ask for the renderer (ctrender.h's ct_render_direct says not). */
+JNIEXPORT jboolean JNICALL Java_net_gamernova_controltogether_Rendering_nativeWanted(JNIEnv *env, jclass, jstring text)
+{
+	const char *chars = text ? env->GetStringUTFChars(text, nullptr) : nullptr;
+	const bool wanted = ct_render_direct(chars ? chars : "") == 0;
+	if(chars)
+		env->ReleaseStringUTFChars(text, chars);
+	return wanted ? JNI_TRUE : JNI_FALSE;
 }
 
 /** Whether this build has the renderer (libplacebo). */

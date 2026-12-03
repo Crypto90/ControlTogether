@@ -3,8 +3,11 @@ package net.gamernova.controltogether
 
 import android.content.Context
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.view.Display
 import android.view.View
+import androidx.compose.runtime.mutableStateOf
 import org.json.JSONObject
 
 /**
@@ -170,7 +173,31 @@ object Rendering {
     /** To the native side: the renderer takes them at once. */
     fun push() {
         if (!loaded || app == null) return
-        runCatching { nativeSet(text(), hz, hdrScreen, peakNits) }
+        val t = text()
+        runCatching { nativeSet(t, hz, hdrScreen, peakNits) }
+        drawing.value = available && runCatching { nativeWorks() && nativeWanted(t) }.getOrDefault(false)
+    }
+
+    // ---- Where the picture goes on the renderer's way, and whether it draws
+
+    /**
+     * Whether the renderer draws the game picture (the settings ask for it and it works here): the
+     * game view then covers its whole box and the renderer places the picture in it (place). Compose
+     * state, false again for good once the renderer failed on this device.
+     */
+    val drawing = mutableStateOf(false)
+
+    /** Fit, Zoom or Stretch ("fit", "zoom", "stretch") and Zoom's amount (-1 to 4), as the game view's. */
+    fun place(fit: String, zoom: Float) {
+        if (!loaded) return
+        val f = when (fit) { "zoom" -> 1; "stretch" -> 2; else -> 0 }
+        runCatching { nativePlace(f, zoom.coerceIn(-1f, 4f)) }
+    }
+
+    /** The native side: the renderer failed here (on its GL thread). */
+    @JvmStatic
+    fun failed() {
+        Handler(Looper.getMainLooper()).post { drawing.value = false }
     }
 
     /**
@@ -246,6 +273,9 @@ object Rendering {
 
     @JvmStatic private external fun nativeSet(text: String, refreshHz: Float, hdrScreen: Boolean, peakNits: Float)
     @JvmStatic private external fun nativeAvailable(): Boolean
+    @JvmStatic private external fun nativePlace(fit: Int, zoom: Float)
+    @JvmStatic private external fun nativeWorks(): Boolean
+    @JvmStatic private external fun nativeWanted(text: String): Boolean
     @JvmStatic private external fun nativeOptions(): String
     @JvmStatic private external fun nativeDelay(text: String, fps: Double, hz: Double): Double
 }

@@ -217,6 +217,7 @@ final class PictureRenderer {
     private let lock = NSLock()
     private var pixels = (width: 0, height: 0)
     private var hz = 60.0
+    private var placed = (fit: Int32(CT_RENDER_FIT), zoom: 0.0)
     private var link: CADisplayLink?
     private var ticking = false
 
@@ -278,6 +279,23 @@ final class PictureRenderer {
         CATransaction.commit()
     }
 
+    /// Fit, Zoom or Stretch ("fit", "zoom", "stretch") and Zoom's amount (-1...4), as the game view's: the
+    /// renderer places the picture in the whole layer, drawn again at once.
+    func place(fit: String, zoom: Double) {
+        let f = fit == "zoom" ? Int32(CT_RENDER_ZOOM) : fit == "stretch" ? Int32(CT_RENDER_STRETCH) : Int32(CT_RENDER_FIT)
+        let z = zoom.isFinite ? max(-1, min(4, zoom)) : 0
+        lock.lock()
+        let same = placed.fit == f && placed.zoom == z
+        placed = (f, z)
+        lock.unlock()
+        if same { return }
+        queue.async { [self] in
+            guard let r else { return }
+            apply(r)
+            if !paced { draw(r) }
+        }
+    }
+
     /// A decoded picture: copied into the renderer, drawn at once unless it waits for the refresh.
     func push(_ buffer: CVPixelBuffer) {
         queue.async { [self] in
@@ -311,8 +329,9 @@ final class PictureRenderer {
             }
         }
         lock.lock()
-        let p = pixels, rate = hz
+        let p = pixels, rate = hz, where_ = placed
         lock.unlock()
+        ct_render_place(r, where_.fit, where_.zoom)
         // HDR: the core asks the swapchain for the stream's colours; the screen's headroom times SDR's white as its peak
         let headroom = Double(UIScreen.main.potentialEDRHeadroom)
         ct_render_screen(r, Int32(p.width), Int32(p.height), rate, headroom > 1 ? 1 : 0, headroom > 1 ? Float(headroom * 100) : 0)
