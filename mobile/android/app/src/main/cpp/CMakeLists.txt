@@ -19,5 +19,7 @@ set(OPENSSL_USE_STATIC_LIBS TRUE)
 
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../../../../core" ctmobile)
 
-add_library(controltogether SHARED jni.cpp jni_room.cpp hdr.cpp)
+# Going live and the stream scenes' looks: live_*.cpp, looks_*.cpp
+file(GLOB _ct_live_jni CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/live_*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/looks_*.cpp")
+add_library(controltogether SHARED jni.cpp jni_room.cpp hdr.cpp ${_ct_live_jni})
 target_link_libraries(controltogether PRIVATE ctmobile android log mediandk dl)

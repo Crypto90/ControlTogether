@@ -331,6 +331,8 @@ struct SettingsView: View {
                     }
                 }
 
+                LiveSettingsGroups()
+
                 group("Network & invites") {
                     option("Meeting point", meet
                            ? "Lets you in without a forwarded port on your friend's side. Each side leaves a short sealed note with its address there; nothing else passes through it."

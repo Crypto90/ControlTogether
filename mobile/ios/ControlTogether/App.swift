@@ -553,7 +553,10 @@ final class AppModel: ObservableObject {
         sendPad()
     }
 
-    private func sendPad() {
+    /// The controller to the session: the one in hand, the touch controls, the keyboard, and a
+    /// viewer action of the live stream held on top (LiveStream.viewer).
+    func sendPad() {
+        let viewer = LiveStream.shared.viewer
         if let c = consoleSession {
             if !settingsOpen && looks == nil {
                 let kind = shownKind()
@@ -561,7 +564,7 @@ final class AppModel: ObservableObject {
                     sentKind = kind
                     c.setController(kind)
                 }
-                c.setPad(pads.state.merged(touch).merged(keyPad))
+                c.setPad(pads.state.merged(touch).merged(keyPad).merged(viewer))
             }
             return
         }
@@ -571,7 +574,7 @@ final class AppModel: ObservableObject {
             sentKind = kind
             s.setController(kind)
         }
-        s.setPad(pads.state.merged(touch).merged(keyPad))
+        s.setPad(pads.state.merged(touch).merged(keyPad).merged(viewer))
     }
 }
 
@@ -580,6 +583,8 @@ struct RootView: View {
 
     var body: some View {
         ZStack {
+            // Going live: the stream's page, behind the game (LiveUI.swift)
+            LiveLayer()
             if let console = model.consoleSession {
                 ConsolePlayView(session: console, pads: model.pads)
             } else if let session = model.session {
@@ -616,6 +621,8 @@ struct RootView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                 }
             }
+            // Going live: "Viewers see: …" and the live settings over everything
+            LiveTopLayer()
             if model.introOpen {
                 IntroView()
             }

@@ -594,6 +594,9 @@ final class Session: ObservableObject {
         if started, !closed, let h = handle { body(h) }
     }
 
+    /// Going live (LiveStream): the session for its flags (LIVE, left out of streams) and its Twitch login.
+    func withLiveHandle(_ body: (OpaquePointer) -> Void) { withHandle(body) }
+
     func setPad(_ p: PadState) {
         withHandle { h in
             var pad = ct_pad(buttons: p.buttons, l2: p.l2, r2: p.r2, left_x: p.lx, left_y: p.ly, right_x: p.rx, right_y: p.ry)

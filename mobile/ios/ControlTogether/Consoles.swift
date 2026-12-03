@@ -921,6 +921,7 @@ struct ConsolePlayView: View {
                             if model.hostShare == nil { setupOpen = true } else { hostOpen = true }
                         }.buttonStyle(CtButtonStyle())
                     }
+                    LiveMenuSection(close: { menu = false })
                     Flow(spacing: 8) {
                         Button("Back to the game") { menu = false }.buttonStyle(CtButtonStyle(primary: false))
                         Button(session.isComputer ? "Sleep" : "Put it to rest") { menu = false; session.sleep() }.buttonStyle(CtButtonStyle(primary: false))

@@ -92,6 +92,8 @@ final class HudWeb: NSObject, WKScriptMessageHandler, DisplayFeed, ObservableObj
     func away(_ on: Bool) { js("ctHud.away(\(on))") }
     func options() { js("ctHud.options()") }
     func clear() { js("ctHud.clear()") }
+    /// This player is live: players who asked to be left out of streams show NOT IN STREAM.
+    func live(_ on: Bool) { js("ctHud.live(\(on))") }
 
     /// Gone with its session: the page lets go of this object.
     func close() {

@@ -270,8 +270,12 @@ final class HostShare: ObservableObject {
         if voicesOn { audio?.play(stream: stream, pcm, frames: frames, channels: channels, rate: rate) }
     }
 
+    /// Going live (LiveStream): the host for its flags (LIVE, left out of streams) and its Twitch login.
+    func withLiveHandle(_ body: (OpaquePointer) -> Void) { if !device { withHandle(body) } }
+
     /// The room's state as the core has it (ct_host_new's state JSON), on the main thread.
     func apply(_ o: [String: Any]) {
+        LiveStream.shared.hostState(self, o)
         players = (o["players"] as? [[String: Any]] ?? []).map { p in
             Player(slot: p["slot"] as? Int ?? 0, name: p["name"] as? String ?? "", host: p["host"] as? Bool ?? false,
                    inControl: p["inControl"] as? Bool ?? false, canControl: p["canControl"] as? Bool ?? false,
