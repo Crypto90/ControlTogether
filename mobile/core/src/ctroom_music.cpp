@@ -769,8 +769,10 @@ struct ct_music
 					Ended();
 			}
 			Room(now_ms);
+			// Another app's sound is heard here from that app already
+			const bool hear = out && !program;
 			lock.unlock();
-			if(out && cb.audio)
+			if(hear && cb.audio)
 				cb.audio(cb.user, pcm.data(), kFrame);
 			Flush();
 			lock.lock();

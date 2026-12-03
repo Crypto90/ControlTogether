@@ -248,6 +248,7 @@ int ct_host_set_jam(ct_host *host, const char *link);
  * the list: `title` (the app) and `artist` (what it plays, or "") for the room, its sound pushed as
  * it plays (any rate, interleaved, in real time; what comes faster than real time is dropped).
  * ct_music_play() or ct_music_stop() ends it; "program" in the player's state names it meanwhile.
+ * Its sound is not handed back to the audio callback: that app plays it here already.
  */
 void ct_music_program(ct_music *music, const char *title, const char *artist);
 void ct_music_program_feed(ct_music *music, const int16_t *pcm, size_t frames, int channels, int rate);
