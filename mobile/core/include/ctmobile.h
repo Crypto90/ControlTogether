@@ -734,5 +734,7 @@ const char *ct_version(void);
 #include "ctroom.h"
 /* The desktop's renderer for the picture (Settings › Picture › Rendering, Your screen) */
 #include "ctrender.h"
+/* One's own console and game computer: quality, microphone, waking, Steam, several controllers */
+#include "ctown.h"
 
 #endif /* CTMOBILE_H */

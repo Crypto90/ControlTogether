@@ -2548,7 +2548,56 @@ int main()
 			apps[app.id] = app;
 			gpin.clear();
 		};
-		gcfg.on_session_request = [&](const GcPairedApp &, const GcHello &) {
+		// One's own (ctown.h): what the app asks in its Hello, and the rest of the controls
+		std::mutex om;
+		GcHello ohello;
+		int ohellos = 0;
+		std::vector<std::vector<PadState>> opads;
+		std::vector<uint8_t> okinds;
+		std::atomic<int> opower{0}, omode{0}, olaunch_op{0}, omic{0}, oupdates{0};
+		gcfg.info.updates = true;
+		gcfg.info.wake = { "02:00:00:00:00:01" };
+		gcfg.on_pad_kinds = [&](const std::vector<uint8_t> &kinds) {
+			std::lock_guard<std::mutex> lock(om);
+			okinds = kinds;
+		};
+		gcfg.on_power = [&](uint32_t request, uint8_t action) {
+			opower = action;
+			std::thread([&, request, action] { srv->AnswerPower(request, action, false, "Not while a game saves."); }).detach();
+		};
+		gcfg.on_launch = [&](uint32_t request, uint8_t op, uint32_t) {
+			olaunch_op = op;
+			std::thread([&, request, op] {
+				if(op == kGcLaunchList)
+					srv->SendGames(request, { { 570, "Dota 2" }, { 1145360, "Hades \"II\"" } }, "");
+				else
+					srv->AnswerLaunch(request, op, true, "");
+			}).detach();
+		};
+		gcfg.on_mode_switch = [&](uint8_t mode) { omode = mode; };
+		gcfg.on_mic = [&](const uint8_t *, size_t) { omic++; };
+		gcfg.list_targets = [] {
+			GameComputerTarget t;
+			t.kind = "window";
+			t.handle = 7;
+			t.title = "Steam \"Big\" Picture";
+			t.app = "steam";
+			t.width = 1920;
+			t.height = 1080;
+			t.game = true;
+			return std::vector<GameComputerTarget>{ t };
+		};
+		gcfg.on_update_request = [&](const GcPairedApp &, std::string &text) {
+			oupdates++;
+			text = "Once nobody plays.";
+			return GcUpdateAnswer::WillUpdate;
+		};
+		gcfg.on_session_request = [&](const GcPairedApp &, const GcHello &hello) {
+			{
+				std::lock_guard<std::mutex> lock(om);
+				ohello = hello;
+				ohellos++;
+			}
 			std::thread([&] {
 				GcStatus st;
 				st.width = 1280;
@@ -2557,6 +2606,8 @@ int main()
 				st.title = "Whole screen";
 				st.game = "Celeste";
 				st.pads = 4;
+				st.mode = kGcModeGame;
+				st.features = kGcFeaturePower | kGcFeatureLaunch | kGcFeatureMic | kGcFeatureDisplayMatch | kGcFeatureHevc | kGcFeaturePadPlayStation;
 				AudioHeader a;
 				a.valid = true;
 				a.channels = 2;
@@ -2569,6 +2620,8 @@ int main()
 		gcfg.on_pads = [&](const std::vector<PadState> &p) {
 			if(!p.empty() && (p[0].buttons & CT_BUTTON_CROSS))
 				gpads++;
+			std::lock_guard<std::mutex> lock(om);
+			opads.push_back(p);
 		};
 		GameComputerServer server(gcfg);
 		srv = &server;
@@ -2578,6 +2631,9 @@ int main()
 		char list[2048] = "";
 		CHECK(ct_gc_find(where.c_str(), 600, list, sizeof(list)) >= 1);
 		CHECK(std::string(list).find("\"steammachine\"") != std::string::npos);
+		// What wakes it and whether it updates itself, for its card (ctown.h)
+		CHECK(std::string(list).find("\"wake\":[\"02:00:00:00:00:01\"]") != std::string::npos);
+		CHECK(std::string(list).find("\"updates\":true") != std::string::npos);
 		// Its id, as finding it told: pairing proves it is that one
 		std::string host_id;
 		{
@@ -2608,21 +2664,61 @@ int main()
 		struct GcSeen
 		{
 			std::atomic<int> configs{0}, frames{0}, connected{0};
+			std::mutex mutex;
+			std::string events;
+			bool Has(const char *text)
+			{
+				std::lock_guard<std::mutex> lock(mutex);
+				return events.find(text) != std::string::npos;
+			}
 		} gseen;
 		ct_callbacks gcb{};
 		gcb.user = &gseen;
 		gcb.video_config = [](void *u, int, int, int, const uint8_t *, size_t) { static_cast<GcSeen *>(u)->configs++; };
 		gcb.video_frame = [](void *u, const uint8_t *, size_t, int, uint32_t) { static_cast<GcSeen *>(u)->frames++; };
 		gcb.console = [](void *u, const char *json) {
+			auto *g = static_cast<GcSeen *>(u);
 			if(std::strstr(json, "\"connected\""))
-				static_cast<GcSeen *>(u)->connected++;
+				g->connected++;
+			std::lock_guard<std::mutex> lock(g->mutex);
+			g->events += json;
+			g->events += "\n";
 		};
+		// What it shares, as it lists it (ctown.h)
+		char targets[2048] = "";
+		CHECK(ct_gc_targets(where.c_str(), app_id, pairing, 2000, targets, sizeof(targets), why, sizeof(why)) == 1);
+		CHECK(std::string(targets).find("\"kind\":\"window\",\"handle\":\"7\"") != std::string::npos);
+		CHECK(std::string(targets).find("Steam \\\"Big\\\" Picture") != std::string::npos);
+		// Its update, asked from its card
+		char words[256] = "";
+		CHECK(ct_gc_update(where.c_str(), app_id, pairing, words, sizeof(words)) == 1);
+		CHECK(std::string(words) == "Once nobody plays.");
+		CHECK(oupdates == 1);
 		ct_gc *gc = ct_gc_new(where.c_str(), app_id, "Phone", pairing, 720, 60, &gcb, why, sizeof(why));
 		CHECK(gc != nullptr);
 		if(gc)
 		{
+			// Its quality, what it shares and two players, as the Hello says them
+			ct_gc_set_quality(gc, 0, CT_GC_FEATURE_HEVC, 1, 1);
+			ct_gc_set_target(gc, "{\"kind\":\"window\",\"handle\":\"12345678901\",\"title\":\"Celeste \\\"Deluxe\\\"\",\"app\":\"celeste\",\"pid\":42}");
+			ct_gc_set_players(gc, 2);
 			CHECK(ct_gc_connect(gc, why, sizeof(why)) == 1);
 			CHECK(gseen.connected == 1);
+			{
+				std::lock_guard<std::mutex> lock(om);
+				CHECK(ohellos == 1);
+				CHECK((ohello.features & kGcFeatureHevc) && (ohello.features & kGcFeatureHdr) && (ohello.features & kGcFeatureDisplayMatch));
+				CHECK((ohello.features & kGcFeatureMic) && (ohello.features & kGcFeaturePower) && (ohello.features & kGcFeatureLaunch));
+				CHECK(!(ohello.features & kGcFeatureAv1));
+				// Auto at 720p60: where the desktop's Auto starts (about 7.8 Mbit/s)
+				CHECK(ohello.kbps > 7000 && ohello.kbps < 9000);
+				CHECK(ohello.pads == 2);
+				CHECK(ohello.target.kind == "window" && ohello.target.handle == 12345678901ull && ohello.target.pid == 42);
+				CHECK(ohello.target.title == "Celeste \"Deluxe\"" && ohello.target.app == "celeste");
+			}
+			const uint32_t features = ct_gc_features(gc);
+			CHECK((features & CT_GC_FEATURE_POWER) && (features & CT_GC_FEATURE_LAUNCH) && (features & CT_GC_FEATURE_MIC));
+			CHECK(ct_gc_takes_mic(gc) == 1);
 			std::vector<uint8_t> sps = Nal(0x67, 20, 1), pps = Nal(0x68, 6, 2);
 			std::vector<uint8_t> params = sps;
 			params.insert(params.end(), pps.begin(), pps.end());
@@ -2640,7 +2736,72 @@ int main()
 			}, 3000));
 			char gstats[256];
 			ct_gc_stats_json(gc, gstats, sizeof(gstats));
-			CHECK(gstats[0] == '{');
+			CHECK(gstats[0] == '{' && std::strstr(gstats, "\"loss\":") != nullptr);
+
+			// Two controllers in hand, each its own player, each plugged in as what it is
+			{
+				ct_pad two[2] = {};
+				two[0].buttons = CT_BUTTON_CROSS;
+				two[1].buttons = CT_BUTTON_CIRCLE;
+				const int kinds[2] = { CT_CONTROLLER_DUALSENSE, CT_CONTROLLER_XBOX };
+				CHECK(WaitFor([&] {
+					ct_gc_set_pads(gc, two, kinds, 2);
+					std::lock_guard<std::mutex> lock(om);
+					return !opads.empty() && opads.back().size() == 2 && (opads.back()[1].buttons & CT_BUTTON_CIRCLE)
+						&& okinds.size() == 2 && okinds[0] == kGcPadDualSense && okinds[1] == kGcPadXbox360;
+				}, 3000));
+			}
+			// Its mode: Desktop Mode asked for, and the status that says it is there
+			ct_gc_switch_mode(gc, 2);
+			CHECK(WaitFor([&] { return omode == 2; }, 3000));
+			{
+				GcStatus st;
+				st.width = 1280;
+				st.height = 720;
+				st.fps = 60;
+				st.mode = kGcModeDesktop;
+				st.switching = kGcSwitchingToDesktop;
+				st.features = kGcFeaturePower | kGcFeatureLaunch | kGcFeatureMic | kGcFeaturePadPlayStation;
+				server.SetStatus(st);
+			}
+			CHECK(WaitFor([&] { return gseen.Has("\"event\":\"modes\",\"mode\":2,\"switching\":1"); }, 3000));
+			{
+				GcStatus st;
+				st.width = 1280;
+				st.height = 720;
+				st.fps = 60;
+				st.mode = kGcModeDesktop;
+				st.features = kGcFeaturePower | kGcFeatureLaunch | kGcFeatureMic | kGcFeaturePadPlayStation;
+				server.SetStatus(st); // switched
+			}
+			CHECK(WaitFor([&] { return gseen.Has("\"event\":\"modes\",\"mode\":2,\"switching\":0"); }, 3000));
+			// Restart: asked, and its answer that it cannot now
+			CHECK(ct_gc_power(gc, 2) == 1);
+			CHECK(WaitFor([&] { return opower == 2; }, 3000));
+			CHECK(WaitFor([&] { return gseen.Has("\"event\":\"power\",\"action\":2,\"doing\":false,\"text\":\"Not while a game saves.\""); }, 3000));
+			// Steam's games, and Big Picture started
+			CHECK(ct_gc_list_games(gc) == 1);
+			CHECK(WaitFor([&] { return gseen.Has("{\"appid\":1145360,\"name\":\"Hades \\\"II\\\"\"}"); }, 3000));
+			CHECK(ct_gc_launch(gc, 0) == 1);
+			CHECK(WaitFor([&] { return olaunch_op == kGcLaunchBigPicture && gseen.Has("\"event\":\"launch\",\"op\":2,\"ok\":true"); }, 3000));
+			// Its microphone: a tenth of a second at 44.1 kHz comes out as 20 ms Opus frames there
+			ct_gc_set_mic(gc, 1, 0);
+			{
+				std::vector<int16_t> tone(4410);
+				for(size_t i = 0; i < tone.size(); i++)
+					tone[i] = static_cast<int16_t>(8000 * std::sin(static_cast<double>(i) * 0.06));
+				CHECK(WaitFor([&] {
+					ct_gc_mic(gc, tone.data(), tone.size(), 44100);
+					return omic >= 4;
+				}, 3000));
+				ct_gc_set_mic(gc, 1, 1); // muted: nothing more (once what was on its way came)
+				std::this_thread::sleep_for(std::chrono::milliseconds(300));
+				const int before = omic;
+				for(int i = 0; i < 5; i++)
+					ct_gc_mic(gc, tone.data(), tone.size(), 44100);
+				std::this_thread::sleep_for(std::chrono::milliseconds(200));
+				CHECK(omic == before);
+			}
 
 			// Hosting from this device: the game computer shared with a friend who joins with the
 			// invite, sees its picture, and plays on it
@@ -2698,6 +2859,36 @@ int main()
 			ct_host_free(hs);
 			ct_gc_free(gc);
 		}
+		// Asleep (ctown.h): woken over the network first, told to the app; Cancel ends the waking at once
+		{
+			struct Asleep
+			{
+				std::atomic<int> waking{0};
+			} aseen;
+			ct_callbacks acb{};
+			acb.user = &aseen;
+			acb.console = [](void *u, const char *json) {
+				if(std::strstr(json, "\"waking\""))
+					static_cast<Asleep *>(u)->waking++;
+			};
+			ct_gc *asleep = ct_gc_new("127.0.0.1:9", app_id, "Phone", pairing, 720, 60, &acb, why, sizeof(why));
+			CHECK(asleep != nullptr);
+			if(asleep)
+			{
+				ct_gc_set_wake(asleep, "02:00:00:00:00:01,not-a-mac");
+				std::thread canceller([&] {
+					std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+					ct_gc_cancel(asleep);
+				});
+				const auto t0 = std::chrono::steady_clock::now();
+				CHECK(ct_gc_connect(asleep, why, sizeof(why)) == 0);
+				const auto took = std::chrono::steady_clock::now() - t0;
+				canceller.join();
+				CHECK(aseen.waking == 1);
+				CHECK(took < std::chrono::seconds(8));
+				ct_gc_free(asleep);
+			}
+		}
 		server.Stop();
 	}
 
@@ -2748,13 +2939,54 @@ int main()
 		CHECK(console != nullptr);
 		if(console)
 		{
+			// Its quality and microphone before it is up (ctown.h): kept, nothing sent yet
+			ct_console_set_bitrate(console, 25000);
+			ct_console_set_link(console, 5, 1);
+			ct_console_set_mic(console, 1, 0);
+			const int16_t hush[480] = {};
+			ct_console_mic(console, hush, 480, 48000);
 			CHECK(ct_console_start(console) == 1);
 			CHECK(WaitFor([&] { return ended.reason >= 0; }, 15000));
 			char stats[200];
 			ct_console_stats_json(console, stats, sizeof(stats));
-			CHECK(stats[0] == '{');
+			CHECK(stats[0] == '{' && std::strstr(stats, "\"loss\":") != nullptr);
+			ct_console_set_bitrate(console, 5000); // started: no longer taken
 			ct_console_free(console);
 		}
+		// Wake up & play where nothing wakes: it waits for the console, says so, and Cancel ends the waiting at once
+		{
+			struct Waking
+			{
+				std::atomic<int> waking{0};
+			} wseen;
+			ct_callbacks wcb{};
+			wcb.user = &wseen;
+			wcb.console = [](void *u, const char *json) {
+				if(std::strstr(json, "\"waking\""))
+					static_cast<Waking *>(u)->waking++;
+			};
+			ct_console *resting = ct_console_new("127.0.0.1", 1, reg, 720, 60, CT_CODEC_H264, &wcb, why, sizeof(why));
+			CHECK(resting != nullptr);
+			if(resting)
+			{
+				ct_console_wake_first(resting);
+				std::thread canceller([&] {
+					std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+					ct_console_cancel(resting);
+				});
+				const auto t0 = std::chrono::steady_clock::now();
+				CHECK(ct_console_connect(resting, why, sizeof(why)) == 0);
+				CHECK(std::strcmp(why, "Cancelled.") == 0);
+				CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(5));
+				canceller.join();
+				CHECK(wseen.waking == 1);
+				ct_console_free(resting);
+			}
+		}
+		// Registering through PSN, without the PIN: not signed in, it says why at once
+		why[0] = '\0';
+		CHECK(ct_console_register_psn("", "AAAAAAAAAAA=", "", 0, "PS4-123", out, sizeof(out), why, sizeof(why)) == 0);
+		CHECK(std::strstr(why, "Sign in") != nullptr);
 	}
 
 	// Away from home through PSN: without a token, an account id or the console's id it says why at

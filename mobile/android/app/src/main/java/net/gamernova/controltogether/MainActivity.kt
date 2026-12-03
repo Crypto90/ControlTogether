@@ -167,8 +167,11 @@ class MainActivity : ComponentActivity() {
             }
             // A session of its own again; shared once it plays (watchConsole)
             val old = consoleSession
-            val s = ConsoleSession.console(c, consoleStore.height, consoleStore.fps, onRumble = { l, r -> rumble(l, r) }, onEffect = { effect(it) })
+            // Already awake: its quality, microphone and link as one's own console's (Own.kt), no second wake
+            val s = ConsoleSession.console(c, own, wake = false, onRumble = { l, r -> rumble(l, r) }, onEffect = { effect(it) })
             s.volume = keep.gameVolume / 100f
+            if (ContextCompat.checkSelfPermission(this@MainActivity, android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+                s.askMic = { runOnUiThread { consoleMic(true) } }
             consoleSession = s
             hostShare?.snapshot = { done -> s.snapshot(done) }
             s.begin()
@@ -270,7 +273,10 @@ class MainActivity : ComponentActivity() {
         gcFinderJob = lifecycleScope.launch {
             f.found.collect { map ->
                 foundComputers = map
-                map.values.forEach { gcStore.moved(it.id, it.address) }
+                map.values.forEach {
+                    gcStore.moved(it.id, it.address)
+                    own.setGcWake(it.id, it.wake) // kept: Wake up & play once it sleeps
+                }
             }
         }
     }
@@ -283,19 +289,95 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun playComputer(g: MyGameComputer) {
+        // Not found, and it said which adapters wake it: asleep, woken first (Wake up & play)
+        val wake = if (foundComputers.containsKey(g.id)) "" else own.gcWake(g.id)
         stopFinder()
         stopGcFinder()
         pads.reset()
+        padPlayers.reset()
         touchPad = PadState()
         sentKind = -1
-        val s = ConsoleSession.gameComputer(g, gcStore.appId, "ControlTogether on ${defaultName()}", consoleStore.height, consoleStore.fps,
-            onRumble = { l, r -> rumble(l, r) }, onEffect = { effect(it) })
+        val s = ConsoleSession.gameComputer(g, gcStore.appId, "ControlTogether on ${defaultName()}", own, wake,
+            padPlayers.connected { pads.isPad(it) }, onRumble = { l, r -> rumble(l, r) }, onEffect = { effect(it) })
+        playingComputer = g
+        startOwn(s)
+    }
+
+    // One's own console and game computer: their settings, the controllers in hand each their own player there
+    private val own by lazy { OwnSettings(this) }
+    private val padPlayers = PadPlayers().also { p ->
+        p.onSeated = { name, player ->
+            val there = consoleSession?.name ?: "the game computer"
+            runOnUiThread { android.widget.Toast.makeText(this, "$name plays as player $player on $there.", android.widget.Toast.LENGTH_LONG).show() }
+        }
+        p.onFull = { name ->
+            val there = consoleSession?.name ?: "the game computer"
+            runOnUiThread { android.widget.Toast.makeText(this, "All four players on $there are taken: $name plays along as player 1.", android.widget.Toast.LENGTH_LONG).show() }
+        }
+    }
+    /** Consoles hidden from the start page (Settings › Your consoles). */
+    private var hiddenConsoles by mutableStateOf<List<OwnSettings.Hidden>>(emptyList())
+    /** What a game computer shares, being chosen (its card's What it shares…). */
+    private var sharesFor by mutableStateOf<MyGameComputer?>(null)
+    /** A console's login PIN, being saved (its card's PIN). */
+    private var pinFor by mutableStateOf<MyConsole?>(null)
+    /** "Start right away" (Settings › Your consoles): tried once, while the app opens. */
+    private var startedRightAway = false
+    private val openedAt = SystemClock.uptimeMillis()
+
+    /** Plays the console chosen to start right away as soon as it shows up on the network, once after the app opened (as the desktop's). */
+    private fun startRightAway(map: Map<String, FoundConsole>) {
+        if (startedRightAway || session != null || consoleSession != null || SystemClock.uptimeMillis() - openedAt > 60_000) return
+        val id = own.startRightAway
+        if (id.isEmpty()) return
+        val c = myConsoles.firstOrNull { it.id.ifEmpty { it.host } == id } ?: return
+        if (map.values.none { (it.id.isNotEmpty() && it.id == c.id) || it.host == c.host }) return
+        startedRightAway = true
+        playConsole(c)
+    }
+    /** The game computer that plays now. */
+    private var playingComputer: MyGameComputer? = null
+    /** The console microphone waits for the microphone's permission. */
+    private var consoleMicAsked = false
+
+    /** A session with one's own console or game computer begins: its sound, its microphone, the game in front. */
+    private fun startOwn(s: ConsoleSession) {
         s.volume = keep.gameVolume / 100f
+        if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+            s.askMic = { runOnUiThread { consoleMic(true) } }
         consoleSession = s
         s.begin()
         enterGame(true)
         ownActivityToFriends()
     }
+
+    /** The microphone the console or game computer hears: the permission first, as for the voice chat. */
+    private fun consoleMic(on: Boolean) {
+        val s = consoleSession ?: return
+        if (on && ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            consoleMicAsked = true
+            askMic.launch(android.Manifest.permission.RECORD_AUDIO)
+        } else {
+            s.askMic = null
+            s.setMic(on)
+        }
+    }
+
+    /** A paired game computer asked to update (its card's Update), and what it answered, in the desktop's words and box. */
+    private fun updateComputer(g: MyGameComputer) {
+        val seen = foundComputers[g.id]
+        thread(name = "ct-gc-update") {
+            val text = String(OwnNative.gcUpdate(g.address, gcStore.appId, g.pairing), Charsets.UTF_8)
+            val answer = text.substringBefore('\n').toIntOrNull() ?: 0
+            val words = text.substringAfter('\n', "")
+            val said = net.gamernova.controltogether.ui.gcUpdateWords(g.name.ifBlank { seen?.name ?: "The game computer" },
+                seen?.system.orEmpty(), seen?.version.orEmpty(), answer, words)
+            runOnUiThread { ownInfo = said }
+        }
+    }
+
+    /** A notice that stays until OK (a game computer's answer to Update): kicker, title, text. */
+    private var ownInfo by mutableStateOf<Triple<String, String, String>?>(null)
 
     /** Looking for consoles while the start page shows (and at an address typed there). */
     private fun startFinder(address: String = "") {
@@ -309,6 +391,7 @@ class MainActivity : ComponentActivity() {
                 found = map
                 map.values.forEach { c -> if (c.id.isNotEmpty()) consoleStore.moved(c.id, c.host) }
                 if (map.values.any { c -> myConsoles.any { it.id == c.id && it.host != c.host } }) myConsoles = consoleStore.list()
+                startRightAway(map)
             }
         }
     }
@@ -353,30 +436,24 @@ class MainActivity : ComponentActivity() {
 
     /** Plays one's own console: on the network or at its address, or away from home through PSN (PsnAway). */
     private fun playConsole(c: MyConsole, away: Boolean = false) {
+        // Resting on this network: Wake up & play (woken first, played once it is up)
+        val seen = found.values.firstOrNull { it.id.isNotEmpty() && it.id == c.id } ?: found[c.host]
         val s = if (away) {
-            PsnAway.get(this).session(c, consoleStore.height, consoleStore.fps, onRumble = { l, r -> rumble(l, r) }, onEffect = { effect(it) }) ?: return
+            PsnAway.get(this).session(c, own, onRumble = { l, r -> rumble(l, r) }, onEffect = { effect(it) }) ?: return
         } else {
-            ConsoleSession.console(c, consoleStore.height, consoleStore.fps, onRumble = { l, r -> rumble(l, r) }, onEffect = { effect(it) })
-        }
-        // What it plays, from the network, before the finder stops (for friends' status)
-        val activity = run {
-            val game = (found.values.firstOrNull { it.id.isNotEmpty() && it.id == c.id } ?: found[c.host])?.running.orEmpty()
-            val console = if (c.ps5) "PS5" else "PS4"
-            if (game.isBlank()) "Playing on $console" else "Playing $game on $console"
+            ConsoleSession.console(c, own, wake = seen?.state == "standby", onRumble = { l, r -> rumble(l, r) }, onEffect = { effect(it) })
         }
         playingConsole = c
         stopFinder()
         pads.reset()
         touchPad = PadState()
-        s.volume = keep.gameVolume / 100f
-        consoleSession = s
-        s.begin()
-        enterGame(true)
-        if (session == null && hostShare == null) friends?.setActivity(activity)
+        startOwn(s)
     }
 
     private fun leaveConsole() {
         playingConsole = null
+        playingComputer = null
+        padPlayers.reset()
         consoleWatch?.cancel()
         consoleWatch = null
         roomAsleep = false
@@ -508,6 +585,8 @@ class MainActivity : ComponentActivity() {
 
     private fun closeSettings() {
         settingsOpen = false
+        hiddenConsoles = own.hidden() // shown again there
+        myConsoles = consoleStore.list() // deleted there
         pads.reset()
         sendPad()
         syncAway()
@@ -661,9 +740,11 @@ class MainActivity : ComponentActivity() {
     /** The voice chat asks for the microphone the first time it is switched on. */
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
-            if (hostTalkAsked) hostShare?.talk(true) else session?.talk(true)
+            if (consoleMicAsked) consoleSession?.let { it.askMic = null; it.setMic(true) }
+            else if (hostTalkAsked) hostShare?.talk(true) else session?.talk(true)
         }
         hostTalkAsked = false
+        consoleMicAsked = false
     }
 
     /** The webcam asks for the camera the first time it is switched on. */
@@ -774,6 +855,9 @@ class MainActivity : ComponentActivity() {
                             host = hostShare, onShare = { shareAsk = 1 }, onStopSharing = { stopSharing() },
                             onHostTalk = { hostTalk(it) },
                             onHostCamera = if (hasCamera) { on -> hostCamera(on) } else null,
+                            onMic = { consoleMic(it) },
+                            wakes = playingComputer?.let { own.gcWake(it.id).isNotEmpty() } ?: false,
+                            several = { padPlayers.count > 1 },
                             asleepRoom = roomAsleep, waking = roomWaking, onWakeRoom = { wakeRoomConsole() },
                         )
                     }
@@ -820,11 +904,16 @@ class MainActivity : ComponentActivity() {
                                 onRegister = { registering = it },
                                 onForget = { myConsoles = consoleStore.forget(it) },
                                 onAddress = { startFinder(it) },
+                                hidden = hiddenConsoles, onHide = { hiddenConsoles = own.hide(it) },
+                                onPin = { pinFor = it },
                             )
                             net.gamernova.controltogether.ui.GameComputersCard(
                                 mine = myComputers, found = foundComputers,
                                 onPlay = { playComputer(it) }, onPair = { pairing = it },
                                 onForget = { myComputers = gcStore.forget(it) },
+                                wakes = { own.gcWake(it.id).isNotEmpty() },
+                                onUpdate = { updateComputer(it) },
+                                onShares = { sharesFor = it },
                             )
                             net.gamernova.controltogether.ui.ThisDeviceCard(onShare = { shareAsk = 2 })
                         },
@@ -890,6 +979,17 @@ class MainActivity : ComponentActivity() {
                     net.gamernova.controltogether.ui.RegisterScreen(r, consoleStore,
                         onDone = { c -> myConsoles = consoleStore.keep(c); registering = null },
                         onClose = { registering = null })
+                }
+                sharesFor?.let { g ->
+                    net.gamernova.controltogether.ui.GcShareScreen(g, gcStore.appId, own, onClose = { sharesFor = null })
+                }
+                ownInfo?.let { (kicker, title, text) ->
+                    net.gamernova.controltogether.ui.OwnInfo(kicker, title, text, onClose = { ownInfo = null })
+                }
+                pinFor?.let { c ->
+                    val id = c.id.ifEmpty { c.host }
+                    net.gamernova.controltogether.ui.ConsolePinScreen(c.name.ifBlank { if (c.ps5) "PS5" else "PS4" }, own.consolePin(id),
+                        onSave = { own.setConsolePin(id, it); pinFor = null }, onClose = { pinFor = null })
                 }
                 androidx.compose.runtime.LaunchedEffect(friendsOpen, settingsOpen, looks, secondOn, gameOnSecond) { syncAway() }
                 val f = friends
@@ -1015,6 +1115,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         myConsoles = consoleStore.list()
         myComputers = gcStore.list()
+        hiddenConsoles = own.hidden()
         if (session == null && consoleSession == null && finder == null) startFinder()
     }
 
@@ -1115,6 +1216,12 @@ class MainActivity : ComponentActivity() {
                 sentKind = kind
                 it.setController(kind)
             }
+            // A game computer with several controllers in hand: each its own player, player 1 with the touch
+            // controls and the keyboard (a DualSense on the app's cable plays as player 1 alone)
+            if (it.computer && padPlayers.count > 1 && !DualSense.onCable) {
+                it.setPads(padPlayers.states().mapIndexed { i, (p, k) -> (if (i == 0) p or touchPad or keyPad else p) to k })
+                return
+            }
             it.setPad(pads.state or touchPad or keyPad)
             return
         }
@@ -1160,6 +1267,7 @@ class MainActivity : ComponentActivity() {
         if ((s != null || consoleSession != null) && pads.isPad(event.device)) {
             // A controller's B on the menu screens goes back as usual; in the game every button is the game's
             val gameKey = event.keyCode != KeyEvent.KEYCODE_BACK
+            if (gameKey && consoleSession?.computer == true) padPlayers.onKey(event) // each its own player there
             if (gameKey && pads.onKey(event)) {
                 notePadUse()
                 sendPad()
@@ -1177,6 +1285,7 @@ class MainActivity : ComponentActivity() {
             }
             return super.dispatchGenericMotionEvent(event) // a hat d-pad still moves around the page
         }
+        if (consoleSession?.computer == true) padPlayers.onMotion(event) // each its own player there
         if ((session != null || consoleSession != null) && pads.onMotion(event)) {
             notePadUse()
             sendPad()

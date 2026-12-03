@@ -38,6 +38,18 @@ void SetConnect(ct_console *console, std::function<std::string()> connect, std::
 /** Tells the app something through the console callback (JSON). */
 void Event(ct_console *console, const std::string &json);
 
+/** What a registration gave, as ct_console_register() writes it ({"key","morning",...}). */
+std::string RegistrationJson(const ChiakiRegisteredHost &host, bool ps5);
+
+/** Registering through PSN (auto_regist): what the console gave, from the session's thread. */
+void SetRegist(ct_console *console, std::function<void(const ChiakiRegisteredHost &)> on_regist);
+
+/**
+ * Wake up & play (ct_console_wake_first): wakes it and waits until the network shows it up, again
+ * each second, at most 25 seconds; "" once it is, else why not. Gives up when cancelled.
+ */
+std::string WakeAndWait(ct_console *console);
+
 } // namespace ctconsole
 
 namespace ctpsn {

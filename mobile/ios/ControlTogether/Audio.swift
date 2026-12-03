@@ -29,6 +29,10 @@ final class AudioOut {
     var voiceCall = false
     private let micGate = NSLock()
     private var micSends = false
+    /// The microphone one's own console or game computer hears (not the voice chat's): mono 16-bit, while on.
+    var onConsoleMic: ((UnsafePointer<Int16>, Int, Int) -> Void)?
+    private var consoleMicOn = false
+    private var consoleMicSends = false
     /// Each sound's volume, 0...1: the game, the voices, the room's music.
     private var gameVolume: Float = 1
     private var voiceVolume: Float = 1
@@ -135,7 +139,23 @@ final class AudioOut {
         micGate.unlock()
         // A voice call has the microphone and its processing already: only whether it is sent changes
         if voiceCall && running && engine.isRunning { return }
+        if consoleMicOn && running && engine.isRunning { return } // the console's microphone has it already
         stopLocked() // the session's category and the voice processing change: start again
+        startLocked()
+    }
+
+    /// The microphone one's own console or game computer hears on or off (the system asks for permission the first time).
+    func consoleMicrophone(_ on: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard on != consoleMicOn else { return }
+        consoleMicOn = on
+        micGate.lock()
+        consoleMicSends = on
+        micGate.unlock()
+        // Recording already (the voice chat, a voice call): only whether it is sent changes
+        if (micOn || voiceCall) && running && engine.isRunning && tapped { return }
+        stopLocked()
         startLocked()
     }
 
@@ -143,7 +163,7 @@ final class AudioOut {
         _ = engine.mainMixerNode // the mixer to the speaker: an engine without it does not start
         let session = AVAudioSession.sharedInstance()
         // A voice call only with the microphone's permission (without it, plain sound)
-        let record = micOn || (voiceCall && session.recordPermission == .granted)
+        let record = micOn || consoleMicOn || (voiceCall && session.recordPermission == .granted)
         if record {
             try? session.setCategory(.playAndRecord, mode: voiceCall ? .voiceChat : .default,
                                      options: [.defaultToSpeaker, .allowBluetooth, .allowBluetoothA2DP, .mixWithOthers])
@@ -155,6 +175,7 @@ final class AudioOut {
         SoundDevices.apply(session) // Settings › Devices: the chosen microphone and speakers
         micGate.lock()
         micSends = micOn
+        consoleMicSends = consoleMicOn
         micGate.unlock()
         if record {
             let input = engine.inputNode
@@ -170,12 +191,16 @@ final class AudioOut {
                 guard let self, let data = buffer.floatChannelData else { return }
                 self.micGate.lock()
                 let sends = self.micSends
+                let toConsole = self.consoleMicSends
                 self.micGate.unlock()
-                guard sends else { return }
+                guard sends || toConsole else { return }
                 let n = Int(buffer.frameLength)
                 var mono = [Int16](repeating: 0, count: n)
                 for i in 0..<n { mono[i] = Int16(max(-32768, min(32767, data[0][i] * 32767))) }
-                mono.withUnsafeBufferPointer { self.onMic?($0.baseAddress!, n, Int(format.sampleRate)) }
+                mono.withUnsafeBufferPointer {
+                    if sends { self.onMic?($0.baseAddress!, n, Int(format.sampleRate)) }
+                    if toConsole { self.onConsoleMic?($0.baseAddress!, n, Int(format.sampleRate)) }
+                }
             }
             tapped = true
         }
@@ -191,8 +216,10 @@ final class AudioOut {
     func stop() {
         lock.lock()
         micOn = false
+        consoleMicOn = false
         micGate.lock()
         micSends = false
+        consoleMicSends = false
         micGate.unlock()
         stopLocked()
         lock.unlock()
