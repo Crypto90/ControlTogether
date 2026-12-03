@@ -17,9 +17,18 @@ set(OPENSSL_CRYPTO_LIBRARY "${_ssl}/lib/libcrypto.a" CACHE FILEPATH "" FORCE)
 set(OPENSSL_SSL_LIBRARY "${_ssl}/lib/libssl.a" CACHE FILEPATH "" FORCE)
 set(OPENSSL_USE_STATIC_LIBS TRUE)
 
+# libplacebo for this ABI, from scripts/build-placebo.sh: the desktop's renderer for Settings › Picture
+# (Rendering and Your screen, ctrender.h) on OpenGL ES; without it the picture goes as the system shows it
+if(CT_PLACEBO_ANDROID AND EXISTS "${CT_PLACEBO_ANDROID}/${ANDROID_ABI}/lib/libplacebo.a")
+	set(CTMOBILE_PLACEBO "${CT_PLACEBO_ANDROID}/${ANDROID_ABI}" CACHE PATH "" FORCE)
+	set(CTMOBILE_PLACEBO_BACKEND opengl CACHE STRING "" FORCE)
+else()
+	message(WARNING "No libplacebo for ${ANDROID_ABI} (scripts/build-placebo.sh): Settings › Picture's renderer is left out")
+endif()
+
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../../../../core" ctmobile)
 
-# picture.cpp: the decoder chosen and the picture's own colours (OpenGL ES, the system's EGL and GLESv2);
+# picture.cpp: the decoder chosen, the renderer and the picture's own colours (OpenGL ES, the system's EGL and GLESv3);
 # jni_settings.cpp: the settings' servers, Recent sessions' look, the Jam, an app's sound as music
 add_library(controltogether SHARED jni.cpp jni_room.cpp jni_settings.cpp hdr.cpp picture.cpp)
-target_link_libraries(controltogether PRIVATE ctmobile android log mediandk dl EGL GLESv2)
+target_link_libraries(controltogether PRIVATE ctmobile android log mediandk dl EGL GLESv3)

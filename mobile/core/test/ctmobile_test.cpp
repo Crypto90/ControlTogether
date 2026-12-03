@@ -755,6 +755,18 @@ static void TestRender()
 	CHECK(std::fabs(ct_render_added_delay_ms("smooth_motion=1\n", 30, 120) - 1000.0 / 120) < 0.01);
 	CHECK(std::fabs(ct_render_added_delay_ms("smooth_motion=2\n", 30, 60) - (1000.0 / 60 + 1000.0 / 30)) < 0.01);
 	CHECK(std::fabs(ct_render_added_delay_ms("vsync=yes\n", 60, 60) - 1000.0 / 120) < 0.01);
+	// The custom renderer settings' pages for the apps: the desktop's, OpenGL ES's own note where it draws
+	const std::string pages_gles = ct_render_options(1), pages_vulkan = ct_render_options(0);
+	CHECK(pages_gles.find("\"key\":\"deband_threshold\"") != std::string::npos);
+	CHECK(pages_gles.find("\"id\":\"colour_mapping\"") != std::string::npos && pages_gles.find("{\"seed\":{\"upscaler\":\"ewa_lanczos\"") == 0);
+	CHECK(pages_gles.find("compute shaders") != std::string::npos && pages_vulkan.find("compute shaders") == std::string::npos);
+	if(ct_render_available())
+	{
+		// Every value on them, as libplacebo takes it
+		char why[600] = {};
+		CHECK(ct_render_options_verify(why, sizeof(why)) > 100);
+		std::printf("The renderer's pages: %s\n", why);
+	}
 	if(!ct_render_available())
 	{
 		std::printf("The renderer is not in this build (CTMOBILE_PLACEBO): its drawing is not tested\n");

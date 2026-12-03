@@ -179,12 +179,12 @@ endif()
 # libplacebo, where CTMOBILE_PLACEBO is a directory with include/ and lib/libplacebo.a of a static
 # build (mobile/android/scripts/build-placebo.sh, mobile/ios/scripts/build-core.sh), with the
 # desktop's own pictures in between (gui/src/framegen.cpp) and its FSR and FSRCNNX shaders
-# (gui/res/shaders) built in. CTMOBILE_PLACEBO_BACKEND: opengl (Android), vulkan (iOS: MoltenVK,
-# linked by the app), none (the test's dummy graphics chip only). Without it the apps show the
+# (gui/res/shaders) built in. CTMOBILE_PLACEBO_BACKEND: opengl (Android, and the core's test on
+# Linux with Mesa), vulkan (iOS: MoltenVK, merged in by build-core.sh). Without it the apps show the
 # picture as the system does, whatever the settings say.
-target_sources(ctmobile PRIVATE include/ctrender.h src/ctrender.cpp)
+target_sources(ctmobile PRIVATE include/ctrender.h src/ctrender.cpp src/ctrender_options.cpp)
 set(CTMOBILE_PLACEBO "" CACHE PATH "libplacebo (include/, lib/libplacebo.a) for the renderer")
-set(CTMOBILE_PLACEBO_BACKEND "opengl" CACHE STRING "opengl, vulkan or none")
+set(CTMOBILE_PLACEBO_BACKEND "opengl" CACHE STRING "opengl or vulkan")
 if(CTMOBILE_PLACEBO)
 	target_sources(ctmobile PRIVATE "${CTMOBILE_ROOT}/gui/src/framegen.cpp")
 	target_compile_definitions(ctmobile PRIVATE CTMOBILE_PLACEBO=1)

@@ -43,10 +43,36 @@ jobs:
       - name: Submodules for the console library
         run: git submodule update --init --depth 1 third-party/curl third-party/nanopb third-party/jerasure third-party/gf-complete
       - name: Libraries
-        run: sudo apt-get update && sudo apt-get install -y libssl-dev libopus-dev protobuf-compiler python3-protobuf
-      - name: Build and test
+        # Mesa's EGL and OpenGL ES on the processor (llvmpipe): the renderer's test draws with them
         run: |
-          cmake -S mobile/core -B build/core -DCTMOBILE_TESTS=ON -DCTMOBILE_SYSTEM_OPUS=ON -DCMAKE_BUILD_TYPE=Debug
+          sudo apt-get update && sudo apt-get install -y libssl-dev libopus-dev protobuf-compiler python3-protobuf \
+            meson ninja-build libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri
+      - name: libplacebo, the desktop's renderer (cached)
+        id: placebo
+        uses: actions/cache@v4
+        with:
+          path: build/placebo-linux
+          key: placebo-linux-v7.387.0-${{ hashFiles('mobile/android/scripts/build-placebo.sh') }}
+      - name: libplacebo
+        if: steps.placebo.outputs.cache-hit != 'true'
+        # As the Android app's (scripts/build-placebo.sh), for this machine: OpenGL ES only, static
+        run: |
+          git clone --quiet --depth 1 --branch v7.387.0 --recurse-submodules --shallow-submodules \
+            https://github.com/haasn/libplacebo.git build/placebo-src
+          meson setup build/placebo-build build/placebo-src --prefix "$PWD/build/placebo-linux" --libdir lib \
+            --buildtype release -Db_staticpic=true -Ddefault_library=static \
+            -Dvulkan=disabled -Dopengl=enabled -Dgl-proc-addr=disabled -Dd3d11=disabled \
+            -Dglslang=disabled -Dshaderc=disabled -Dlcms=disabled -Ddovi=disabled -Dlibdovi=disabled \
+            -Ddemos=false -Dtests=false -Dbench=false -Dfuzz=false -Dunwind=disabled -Dxxhash=disabled > /dev/null
+          ninja -C build/placebo-build install > /dev/null
+          rm -rf build/placebo-src build/placebo-build
+      - name: Build and test
+        env:
+          # The renderer's test must draw here (Settings › Picture: each setting changes the pixels)
+          CTMOBILE_TEST_GL: '1'
+        run: |
+          cmake -S mobile/core -B build/core -DCTMOBILE_TESTS=ON -DCTMOBILE_SYSTEM_OPUS=ON -DCMAKE_BUILD_TYPE=Debug \
+            -DCTMOBILE_PLACEBO="$PWD/build/placebo-linux" -DCTMOBILE_PLACEBO_BACKEND=opengl
           cmake --build build/core -j"$(nproc)"
           build/core/ctmobile-test
           # The picture's own colours (and the decoder on the processor where FFmpeg is built in: the iOS app's)
@@ -81,6 +107,17 @@ jobs:
       - name: OpenSSL
         if: steps.openssl.outputs.cache-hit != 'true'
         run: mobile/android/scripts/build-openssl.sh
+      - name: libplacebo (cached)
+        id: placebo
+        uses: actions/cache@v4
+        with:
+          path: mobile/android/build/placebo-android
+          key: placebo-android-${{ env.NDK_VERSION }}-${{ hashFiles('mobile/android/scripts/build-placebo.sh') }}
+      - name: libplacebo, the desktop's renderer for Settings › Picture
+        if: steps.placebo.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get install -y meson ninja-build
+          mobile/android/scripts/build-placebo.sh
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
@@ -138,9 +175,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Submodules for the console library
         run: git submodule update --init --depth 1 third-party/curl third-party/nanopb third-party/jerasure third-party/gf-complete
-      - name: XcodeGen and the console library's generator tools
+      - name: XcodeGen, the console library's generator tools and libplacebo's build tools
         run: |
-          brew install xcodegen protobuf
+          brew install xcodegen protobuf meson ninja
           python3 -m pip install --break-system-packages protobuf
       - name: OpenSSL (cached)
         uses: actions/cache@v4
@@ -151,6 +188,16 @@ jobs:
             mobile/ios/build/ffmpeg-iphoneos
             mobile/ios/build/ffmpeg-iphonesimulator
           key: openssl-ios-${{ hashFiles('mobile/ios/scripts/build-core.sh') }}
+      - name: libplacebo, glslang and MoltenVK for Settings › Picture (cached)
+        uses: actions/cache@v4
+        with:
+          path: |
+            mobile/ios/build/placebo-iphoneos
+            mobile/ios/build/placebo-iphonesimulator
+            mobile/ios/build/glslang-iphoneos
+            mobile/ios/build/glslang-iphonesimulator
+            mobile/ios/build/moltenvk
+          key: placebo-ios-${{ hashFiles('mobile/ios/scripts/build-core.sh') }}
       - name: Core
         run: mobile/ios/scripts/build-core.sh
       - name: Project

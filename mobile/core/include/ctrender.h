@@ -130,6 +130,23 @@ int ct_render_vsync(const ct_render *r);
 /* A line for the log: what the renderer does now (preset, scaling, delivery, motion). */
 const char *ct_render_describe(const ct_render *r);
 
+/*
+ * The custom renderer settings' pages, as the desktop's dialogs have them, for the apps to draw:
+ * JSON, {"seed":{key:value...}, "pages":[{"id","title","sections":[{"title","groups":[{"title",
+ * "text","rows":[...]}]}]}]}. A row has "kind" (choice, toggle, amount, count, note, link, open),
+ * "key" (the option; the page's id for open, the address for link), "title", "text", "default" (the
+ * value shown while none was written), "when" ("key=a|b;key2!=c": shown while each holds, by the
+ * values shown), "choices" ([[label, value]...], a value "" removes the key: the desktop's Custom
+ * preset) and for amounts "from", "to", "step", "decimals" (the value written with as many). The
+ * seed is what the desktop writes at its first start: the apps write it once too. Each value goes
+ * into the settings as "placebo.<key>=<value>" once it was written (ct_render_set). `gles`: 1 where
+ * the renderer draws with OpenGL ES (Android), which leaves out what it cannot do.
+ */
+const char *ct_render_options(int gles);
+
+/* For the core's test: every value of the pages and the seed given to libplacebo; how many it took, 0 when one was refused (`why`). */
+int ct_render_options_verify(char *why, size_t size);
+
 #ifdef __cplusplus
 }
 #endif

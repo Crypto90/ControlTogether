@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 #
 # The shared core (mobile/core: the co-play guest, Opus, one's own console with the console library,
-# OpenSSL) for iOS and iPadOS,
+# OpenSSL, the desktop's renderer for Settings › Picture: libplacebo on Vulkan through MoltenVK) for
+# iOS and iPadOS,
 # as CTCore.xcframework: one static library for devices (arm64) and one for the simulator (arm64),
 # with ctmobile.h and a module map, so that Swift says `import CTCore`. macOS with Xcode.
 #
@@ -15,6 +16,12 @@ OPENSSL_SHA256=809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
 # FFmpeg's libavcodec with only its H.264 and H.265 decoders: the decoder on the processor (ctpicture.cpp)
 FFMPEG_VERSION=7.1.1
 FFMPEG_SHA256=733984395e0dbbe5c046abda2dc49a5544e7e0e1e2366bba849222ae9e3a03b1
+# Settings › Picture's renderer (mobile/core/src/ctrender.cpp): libplacebo, the desktop's version
+# (scripts/build-libplacebo.sh), on Vulkan; glslang makes its shaders, MoltenVK runs Vulkan on Metal
+PLACEBO_TAG=v7.387.0
+GLSLANG_TAG=16.7.0
+MOLTENVK_VERSION=v1.4.2
+MOLTENVK_SHA256=b5d947b1660e6e9fed40b9cd2387e160aaab9e80b775c0cef7e14059405178c1
 MIN_IOS=16.0
 
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
@@ -81,6 +88,86 @@ ffmpeg() { # platform (iphoneos|iphonesimulator)
 	ls -la "$dest/lib"
 }
 
+# ---- glslang, for libplacebo's Vulkan shaders, for each platform
+glslang() { # platform
+	local p="$1" dest="$OUT/glslang-$1"
+	[ -f "$dest/lib/libglslang.a" ] && return
+	local work
+	work="$(mktemp -d)"
+	git clone --quiet --depth 1 --branch "$GLSLANG_TAG" https://github.com/KhronosGroup/glslang.git "$work/src" 2> /dev/null
+	cmake -S "$work/src" -B "$work/build" -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT="$p" -DCMAKE_OSX_ARCHITECTURES=arm64 \
+		-DCMAKE_OSX_DEPLOYMENT_TARGET=$MIN_IOS -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$dest" \
+		-DBUILD_SHARED_LIBS=OFF -DENABLE_OPT=OFF -DENABLE_HLSL=OFF -DENABLE_GLSLANG_BINARIES=OFF -DENABLE_SPVREMAPPER=OFF \
+		-DGLSLANG_TESTS=OFF -DENABLE_CTEST=OFF -DGLSLANG_ENABLE_INSTALL=ON > "$work/cmake.log" 2>&1 || { tail -40 "$work/cmake.log"; exit 1; }
+	cmake --build "$work/build" --config Release -j "$JOBS" > "$work/build.log" 2>&1 || { tail -40 "$work/build.log"; exit 1; }
+	cmake --install "$work/build" --config Release > /dev/null
+	rm -rf "$work"
+}
+
+# ---- libplacebo on Vulkan, for each platform (meson and ninja: brew install meson)
+placebo() { # platform
+	local p="$1" dest="$OUT/placebo-$1" gl="$OUT/glslang-$1"
+	[ -f "$dest/lib/libplacebo.a" ] && return
+	[ -d "$OUT/placebo-src" ] || git clone --quiet --depth 1 --branch "$PLACEBO_TAG" --recurse-submodules --shallow-submodules \
+		https://github.com/haasn/libplacebo.git "$OUT/placebo-src" 2> /dev/null
+	local sdk min work
+	sdk="$(xcrun -sdk "$p" --show-sdk-path)"
+	min="-mios-version-min=$MIN_IOS"
+	[ "$p" = iphonesimulator ] && min="-mios-simulator-version-min=$MIN_IOS"
+	work="$(mktemp -d)"
+	cat > "$work/cross.ini" <<EOF
+[binaries]
+c = ['xcrun', '-sdk', '$p', 'clang']
+cpp = ['xcrun', '-sdk', '$p', 'clang++']
+objc = ['xcrun', '-sdk', '$p', 'clang']
+ar = ['xcrun', '-sdk', '$p', 'ar']
+strip = ['xcrun', '-sdk', '$p', 'strip']
+
+[built-in options]
+c_args = ['-arch', 'arm64', '$min', '-isysroot', '$sdk', '-I$gl/include']
+cpp_args = ['-arch', 'arm64', '$min', '-isysroot', '$sdk', '-I$gl/include']
+c_link_args = ['-arch', 'arm64', '$min', '-isysroot', '$sdk']
+cpp_link_args = ['-arch', 'arm64', '$min', '-isysroot', '$sdk']
+
+[host_machine]
+system = 'darwin'
+cpu_family = 'aarch64'
+cpu = 'arm64'
+endian = 'little'
+EOF
+	# Vulkan's functions come from MoltenVK, linked into the app: none loaded here
+	meson setup "$work/build" "$OUT/placebo-src" --cross-file "$work/cross.ini" --prefix "$dest" --libdir lib \
+		--buildtype release -Ddefault_library=static -Dprefer_static=true \
+		-Dvulkan=enabled -Dvk-proc-addr=disabled -Dvulkan-sdk="$gl" -Dglslang=enabled -Dshaderc=disabled \
+		-Dopengl=disabled -Dd3d11=disabled -Dlcms=disabled -Ddovi=disabled -Dlibdovi=disabled \
+		-Ddemos=false -Dtests=false -Dbench=false -Dfuzz=false -Dunwind=disabled -Dxxhash=disabled \
+		> "$work/setup.log" 2>&1 || { tail -60 "$work/setup.log"; exit 1; }
+	grep -E "glslang|vulkan" "$work/setup.log" | grep -iE "YES|NO|found" | head -8 || true
+	ninja -C "$work/build" install > "$work/ninja.log" 2>&1 || { tail -60 "$work/ninja.log"; exit 1; }
+	# Vulkan's headers beside libplacebo's, which includes them: the same as it was built with
+	cp -R "$OUT/placebo-src/3rdparty/Vulkan-Headers/include/." "$dest/include/"
+	rm -rf "$work"
+}
+
+# ---- MoltenVK (Vulkan on Metal), its static library for devices and for the simulator (arm64)
+moltenvk() {
+	[ -f "$OUT/moltenvk/libMoltenVK-iphonesimulator.a" ] && return
+	local work x sim
+	work="$(mktemp -d)"
+	curl -fsSL -o "$work/m.tar" "https://github.com/KhronosGroup/MoltenVK/releases/download/$MOLTENVK_VERSION/MoltenVK-ios.tar"
+	echo "$MOLTENVK_SHA256  $work/m.tar" | shasum -a 256 -c - > /dev/null
+	tar xf "$work/m.tar" -C "$work"
+	x="$(find "$work" -type d -path '*static/MoltenVK.xcframework' | head -1)"
+	[ -n "$x" ] || { echo "No static MoltenVK.xcframework in MoltenVK-ios.tar"; find "$work" -maxdepth 4 -type d | head -20; exit 1; }
+	mkdir -p "$OUT/moltenvk"
+	cp "$x/ios-arm64/libMoltenVK.a" "$OUT/moltenvk/libMoltenVK-iphoneos.a"
+	sim="$(find "$x" -maxdepth 1 -type d -name 'ios-*simulator' | head -1)"
+	lipo "$sim/libMoltenVK.a" -thin arm64 -output "$OUT/moltenvk/libMoltenVK-iphonesimulator.a" 2> /dev/null \
+		|| cp "$sim/libMoltenVK.a" "$OUT/moltenvk/libMoltenVK-iphonesimulator.a"
+	rm -rf "$work"
+	ls -la "$OUT/moltenvk"
+}
+
 # ---- ctmobile with coplay and Opus, for each platform, in one static library
 core() { # platform
 	local p="$1" b="$OUT/core-$1" ssl="$OUT/openssl-$1"
@@ -89,19 +176,25 @@ core() { # platform
 		-DCMAKE_OSX_DEPLOYMENT_TARGET=$MIN_IOS -DCMAKE_XCODE_ATTRIBUTE_ONLY_ACTIVE_ARCH=NO \
 		-DOPENSSL_ROOT_DIR="$ssl" -DOPENSSL_INCLUDE_DIR="$ssl/include" \
 		-DOPENSSL_CRYPTO_LIBRARY="$ssl/lib/libcrypto.a" -DOPENSSL_SSL_LIBRARY="$ssl/lib/libssl.a" \
-		-DOPENSSL_USE_STATIC_LIBS=TRUE -DCTMOBILE_FFMPEG="$OUT/ffmpeg-$p" > /dev/null
+		-DOPENSSL_USE_STATIC_LIBS=TRUE -DCTMOBILE_FFMPEG="$OUT/ffmpeg-$p" \
+		-DCTMOBILE_PLACEBO="$OUT/placebo-$p" -DCTMOBILE_PLACEBO_BACKEND=vulkan > /dev/null
 	cmake --build "$b" --config Release -j "$JOBS" -- -sdk "$p" -quiet > "$b.log" 2>&1 || { tail -40 "$b.log"; exit 1; }
 	local libs
 	# The core, co-play, Opus, the WebRTC side for friends in a web browser (libdatachannel, libjuice,
 	# usrsctp), and one's own console: the console library and what it needs
 	libs="$(find "$b" -name '*.a' -path '*Release*' | grep -E 'libctmobile|libcoplay|libopus|libchiaki|libcurl|libjson-c|libminiupnpc|nanopb|libjerasure|libgf_complete|libdatachannel-static|libjuice-static|libusrsctp')"
+	# The renderer: libplacebo, glslang and MoltenVK
 	libtool -static -o "$OUT/libctcore-$p.a" $libs "$ssl/lib/libssl.a" "$ssl/lib/libcrypto.a" \
-		"$OUT/ffmpeg-$p/lib/libavcodec.a" "$OUT/ffmpeg-$p/lib/libavutil.a"
+		"$OUT/ffmpeg-$p/lib/libavcodec.a" "$OUT/ffmpeg-$p/lib/libavutil.a" \
+		"$OUT/placebo-$p/lib/libplacebo.a" $(find "$OUT/glslang-$p/lib" -name '*.a') "$OUT/moltenvk/libMoltenVK-$p.a"
 }
 
+moltenvk
 for p in iphoneos iphonesimulator; do
 	openssl "$p"
 	ffmpeg "$p"
+	glslang "$p"
+	placebo "$p"
 	core "$p"
 done
 
@@ -119,12 +212,14 @@ cp /etc/ssl/cert.pem "$OUT/certs/psn-certificates.pem"
 H="$OUT/headers"
 rm -rf "$H" "$OUT/CTCore.xcframework"
 mkdir -p "$H"
-# ctmobile.h and the room's extras it includes (ctroom.h: one's own music, the chat's emoji and previews, the stats' line)
-cp "$ROOT/mobile/core/include/ctmobile.h" "$ROOT/mobile/core/include/ctroom.h" "$H/"
+# ctmobile.h and the room's extras it includes (ctroom.h: one's own music, the chat's emoji and
+# previews, the stats' line), and the renderer (ctrender.h: Settings › Picture)
+cp "$ROOT/mobile/core/include/ctmobile.h" "$ROOT/mobile/core/include/ctroom.h" "$ROOT/mobile/core/include/ctrender.h" "$H/"
 cat > "$H/module.modulemap" <<'MAP'
 module CTCore {
     header "ctmobile.h"
     header "ctroom.h"
+    header "ctrender.h"
     export *
 }
 MAP
