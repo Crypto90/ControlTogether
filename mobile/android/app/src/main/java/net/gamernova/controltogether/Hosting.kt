@@ -37,6 +37,19 @@ data class HostRoom(
     val previewMs: Int = 0,
     /** The friends who may touch this device's screen. */
     val touching: Set<Int> = emptySet(),
+    // ---- turns, each their own, chat (HostTurns.kt)
+    /** One at a time: who plays, the turns, the clock. */
+    val control: HostControl = HostControl(),
+    /** Who may get control (the host 0, and every friend who may play). */
+    val playable: List<Int> = listOf(0),
+    /** Each their own controller can be offered (a game computer takes several), and each friend's player number (2 to 4). */
+    val eachOwn: Boolean = false,
+    val playerNumbers: Map<Int, Int> = emptyMap(),
+    /** A game computer's modes and Steam's menus; null for another source. */
+    val gc: HostGc? = null,
+    /** The supporter's room link while it leads here, or why it does not. */
+    val roomLink: String = "",
+    val roomLinkProblem: String = "",
     /** Room controls (ct_host_* "room controls"): who is muted for everybody, who may use mouse and keyboard. */
     val silenced: Set<Int> = emptySet(),
     val keyMouse: Set<Int> = emptySet(),
@@ -92,7 +105,8 @@ data class HostSetup(
  * mixed back to it), or this device's own screen and sound (DeviceCapture), which friends watch.
  * The invite, the link for web browsers, the room code, the public room, the relay, the voice chat.
  */
-class HostShare(private val context: Context, private val keep: Keep, name: String, avatar: ByteArray?, val setup: HostSetup) : HostListener {
+class HostShare(private val context: Context, private val keep: Keep, private val name: String, avatar: ByteArray?, val setup: HostSetup) :
+    HostListener, ChatRoom {
     private val lock = Any()
     private var handle = 0L
     private val _room = MutableStateFlow(HostRoom())
@@ -125,6 +139,8 @@ class HostShare(private val context: Context, private val keep: Keep, name: Stri
     /** What the game shows now (one's console's picture, or this device's screen), for the list's picture of the room. */
     var snapshot: (((android.graphics.Bitmap?) -> Unit) -> Unit)? = null
     @Volatile private var closed = false
+    /** The game's picture on Sony's image server, once found (a public room's): for friends' cards too. */
+    @Volatile private var coverUrl = ""
     private var facesSent: List<String>? = null
     private val voices = HashMap<Int, AudioOut>()
     /** Our own music to the room ("Your music"), and a friend's while it plays: from when sharing starts. */
@@ -157,6 +173,7 @@ class HostShare(private val context: Context, private val keep: Keep, name: Stri
             if (setup.listed && setup.titleId.isNotEmpty()) thread(name = "ct-cover") {
                 val cover = Covers.find(setup.titleId)
                 if (cover.isNotEmpty()) call { Native.hostRoom(it, setup.roomJson(cover)) }
+                coverUrl = cover
             }
         }
     }
@@ -259,6 +276,7 @@ class HostShare(private val context: Context, private val keep: Keep, name: Stri
         }
         _room.value = _room.value.copy(invite = Rooms.shown(answer))
         music.attachHost(h, keep.musicGuestsControl, keep.musicGuestsPlay)
+        startedExtras(h)
         _started.value = true
         if (setup.listed) pictures()
         return true
@@ -438,6 +456,7 @@ class HostShare(private val context: Context, private val keep: Keep, name: Stri
 
     fun close() {
         closed = true
+        stopExtras()
         mic.stop()
         val (h, c) = synchronized(lock) {
             val pair = handle to capture
@@ -479,6 +498,7 @@ class HostShare(private val context: Context, private val keep: Keep, name: Stri
         val pending = (0 until (pe?.length() ?: 0)).map { pe!!.getJSONObject(it) }.map { Knock(it.optString("id"), it.optString("name"), it.optBoolean("web")) }
         val before = _room.value
         val invite = o.optString("invite").takeIf { it.isNotEmpty() }?.let { Rooms.shown(it) } ?: before.invite
+        val extras = extrasOf(o)
         _room.value = HostRoom(
             mode = o.optString("mode"), locked = o.optBoolean("locked"), players = players, pending = pending,
             invite = invite, web = o.optString("web"), code = o.optString("code"), codeProblem = o.optString("codeProblem"),
@@ -499,7 +519,7 @@ class HostShare(private val context: Context, private val keep: Keep, name: Stri
                 (0 until a.length()).map { a.getJSONObject(it) }.map { it.optInt("port") to it.optInt("outcome") }
             } ?: emptyList(),
             port = o.optInt("port"), policy = o.optInt("policy", setup.policy),
-        )
+        ).let(extras)
         // After a new invite, the new one to send, as the desktop copies it
         if (copyNext && invite != before.invite) {
             copyNext = false
@@ -513,6 +533,7 @@ class HostShare(private val context: Context, private val keep: Keep, name: Stri
         if (players.size != before.players.size) onCount?.invoke(players.size)
         if (setup.device && pending.isEmpty() && before.pending.isNotEmpty()) HostingService.knocksAnswered(context)
         faces()
+        afterState(o, before)
     }
 
     private fun shownOrEmpty(text: String) = if (text.isEmpty()) "" else Rooms.shown(text)
@@ -571,4 +592,182 @@ class HostShare(private val context: Context, private val keep: Keep, name: Stri
         c.disconnect()
         "$status\n".toByteArray() + text
     }.getOrNull()
+
+    // ---- turns, each their own, chat: as the desktop's Who plays and its host (HostTurns.kt shows them)
+
+    private val hostKeep = HostKeep(context)
+    private val _marks = MutableStateFlow(Marks())
+    /** Who read how far, the reactions, the deleted messages: the host's own as everybody's. */
+    val marks: StateFlow<Marks> = _marks
+    /** The game computer's or console's name, for what the host is told ("Ava switches Deck to Desktop Mode."). */
+    @Volatile var sourceName = ""
+    /** The session's card for friends (FriendsWeb.setHosting) when it changes; null once sharing ends. */
+    var onCard: ((JSONObject?) -> Unit)? = null
+    private var cardSent: String? = null
+    private var noticeSeen = 0
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private var turnNotice: Runnable? = null
+    /** The turn after which "your turn in half a minute" was said, so that it is said once per turn. */
+    private var noticedAfter = -2
+
+    /**
+     * Once sharing runs (before what is shared is given to it): friends switching a game computer's
+     * modes, the supporter's room link, who plays when one plays at a time as the host chose it last time.
+     */
+    private fun startedExtras(h: Long) {
+        HostNative.guestsSwitchModes(h, hostKeep.guestsSwitchModes)
+        val key = keep.supporterKey
+        val link = hostKeep.roomLinkName
+        if (link.isNotEmpty() && key.isNotBlank() && runCatching { JSONObject(Native.supporterCheck(key)).optBoolean("valid") }.getOrDefault(false))
+            HostNative.roomLink(h, HostNative.utf8(link), HostNative.utf8(hostKeep.roomLinkSpelling))
+        HostNative.mayPass(h, hostKeep.mayPass)
+        HostNative.turnMinutes(h, hostKeep.turnMinutes)
+        HostNative.hostTakesTurns(h, hostKeep.hostTakesTurns)
+        HostNative.skipAbsent(h, hostKeep.skipAbsent)
+        HostNative.turnPolicy(h, hostKeep.turnPolicy)
+    }
+
+    fun turnPolicy(policy: Int) {
+        hostKeep.turnPolicy = policy
+        call { HostNative.turnPolicy(it, policy) }
+    }
+
+    fun giveControl(slot: Int) = call { HostNative.giveControl(it, slot) }
+
+    fun mayPass(on: Boolean) {
+        hostKeep.mayPass = on
+        call { HostNative.mayPass(it, on) }
+    }
+
+    fun turnMinutes(minutes: Int) {
+        hostKeep.turnMinutes = minutes
+        call { HostNative.turnMinutes(it, minutes) }
+    }
+
+    fun hostTakesTurns(on: Boolean) {
+        hostKeep.hostTakesTurns = on
+        call { HostNative.hostTakesTurns(it, on) }
+    }
+
+    fun skipAbsent(on: Boolean) {
+        hostKeep.skipAbsent = on
+        call { HostNative.skipAbsent(it, on) }
+    }
+
+    fun pauseTurns(on: Boolean) = call { HostNative.pauseTurns(it, on) }
+    fun nextTurn() = call { HostNative.nextTurn(it) }
+    fun extendTurn(minutes: Int) = call { HostNative.extendTurn(it, minutes) }
+    fun moveInTurns(slot: Int, delta: Int) = call { HostNative.moveInTurns(it, slot, delta) }
+    /** Each their own controller: a friend becomes player `number` (2 to 4). */
+    fun playerNumber(slot: Int, number: Int) = call { HostNative.playerNumber(it, slot, number) }
+
+    fun guestsSwitchModes(on: Boolean) {
+        hostKeep.guestsSwitchModes = on
+        call { HostNative.guestsSwitchModes(it, on) }
+    }
+
+    /** Each guest's connection now (cheap enough every second), their line as Settings chooses it. */
+    fun guestStats(): List<GuestStat> = synchronized(lock) {
+        if (handle == 0L) emptyList() else GuestStat.parseAll(HostNative.text(HostNative.guestStats(handle, hostKeep.guestItems)))
+    }
+
+    // The chat as the guests have it (ChatPanel)
+    override val chatLines: StateFlow<List<ChatLine>> get() = chat
+    override val chatMarks: StateFlow<Marks> get() = marks
+    override val chatPictures: StateFlow<Map<String, ByteArray>> get() = pictures
+    override val chatPending: StateFlow<List<PendingLine>> get() = pending
+    override fun chatSay(text: String, reply: Int) = say(text, reply)
+    override fun chatReact(seq: Int, emoji: String, on: Boolean) = call { HostNative.react(it, seq, HostNative.utf8(emoji), on) }
+    override fun chatDelete(seq: Int) = call { HostNative.chatDelete(it, seq) }
+    override fun chatRead(seq: Int) = call { HostNative.chatRead(it, seq) }
+
+    override fun onMarks(json: ByteArray) {
+        parseMarks(json)?.let { _marks.value = it }
+    }
+
+    /** What the state says of the turns, each their own, a game computer's modes and the room link. */
+    private fun extrasOf(o: JSONObject): (HostRoom) -> HostRoom {
+        val control = HostControl.parse(o.optJSONObject("control"))
+        val pa = o.optJSONArray("playable")
+        val playable = (0 until (pa?.length() ?: 0)).map { pa!!.getInt(it) }
+        val pn = o.optJSONObject("playerNumbers")
+        val numbers = pn?.keys()?.asSequence()?.associate { it.toInt() to pn.optInt(it) }.orEmpty()
+        val gc = o.optJSONObject("gc")?.let { HostGc(it.optInt("mode"), it.optInt("switching"), it.optBoolean("steamMenu"), it.optBoolean("guestsSwitchModes")) }
+        return { r ->
+            r.copy(control = control, playable = playable.ifEmpty { listOf(0) }, eachOwn = o.optBoolean("eachOwn"), playerNumbers = numbers, gc = gc,
+                roomLink = o.optString("roomLink"), roomLinkProblem = o.optString("roomLinkProblem"))
+        }
+    }
+
+    /** After each state: what the host is told (a friend switching modes, its own turn), and the card for friends. */
+    private fun afterState(o: JSONObject, before: HostRoom) {
+        val seq = o.optInt("noticeSeq")
+        if (seq != noticeSeen) {
+            noticeSeen = seq
+            o.optString("notice").takeIf { it.isNotEmpty() }?.let { notice(named(it)) }
+        }
+        val now = _room.value
+        // The room link does not lead here: said once, as the desktop's notice
+        if (now.roomLinkProblem.isNotEmpty() && now.roomLinkProblem != before.roomLinkProblem)
+            notice("Your room link does not lead here: ${now.roomLinkProblem}")
+        main.post { armTurnNotice(now) } // its timer lives on the main thread
+        val card = friendsCard()
+        val text = card?.toString()
+        if (text != cardSent) {
+            cardSent = text
+            onCard?.invoke(card)
+        }
+    }
+
+    /** "Your turn in half a minute": once per turn of somebody else, while the host is next on a clock (CoPlayArmTurnNotice). */
+    private fun armTurnNotice(r: HostRoom) {
+        val c = r.control
+        turnNotice?.let { main.removeCallbacks(it) }
+        turnNotice = null
+        val next = r.mode == "turns" && c.policy == "turns" && c.next == 0 && c.holder != 0 && c.turnMs > 0 && !c.paused
+        if (!next || noticedAfter == c.holder || closed) return
+        val left = c.leftNow()
+        if (left <= 0) return
+        val holder = c.holder
+        val run = Runnable {
+            noticedAfter = holder
+            notice("Your turn in half a minute: get ready.")
+        }
+        turnNotice = run
+        main.postDelayed(run, maxOf(0L, left - 30000L))
+    }
+
+    /** The core says "the game computer": the desktop says its name. */
+    private fun named(text: String): String {
+        val n = sourceName
+        if (n.isBlank()) return text
+        return text.replace("switches the game computer to", "switches $n to").replace("The game computer did not switch modes.", "$n did not switch modes.")
+    }
+
+    private fun notice(text: String) {
+        if (closed) return
+        main.post { android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_LONG).show() }
+    }
+
+    /**
+     * The session's card as friends see it (the desktop's GetCoPlayInviteCard): in their list with Join
+     * while there is room and it is not closed, and in a chat with Invite. Null before the invite.
+     */
+    fun friendsCard(): JSONObject? {
+        val r = _room.value
+        if (r.invite.isEmpty() || closed) return null
+        return JSONObject()
+            .put("invite", r.invite).put("web", r.web)
+            .put("title", setup.title.trim().ifEmpty { "$name's session" }).put("host", name)
+            .put("game", setup.game.trim()).put("cover", coverUrl).put("console", setup.console)
+            .put("policy", when (r.policy) { 2 -> "ask"; 1 -> "watch"; else -> "open" })
+            .put("control", when (r.mode) { "turns" -> "turns"; "host" -> "host"; "each" -> "each"; else -> "all" })
+            .put("players", r.players.size.coerceAtLeast(1)).put("max", r.maxGuests + 1)
+            .put("locked", r.locked)
+    }
+
+    private fun stopExtras() {
+        turnNotice?.let { main.removeCallbacks(it) }
+        turnNotice = null
+    }
 }

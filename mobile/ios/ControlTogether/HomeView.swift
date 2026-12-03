@@ -193,6 +193,21 @@ struct HomeView: View {
                     self.error = error.localizedDescription
                 }
             }
+        } else if !RoomLinks.nameIn(t).isEmpty {
+            // A supporter's room link: where it leads right now (as the desktop's Join, before an invite)
+            busy = true
+            let name = RoomLinks.nameIn(t)
+            Task {
+                do {
+                    let invite = try await RoomLinks.resolve(name: name)
+                    busy = false
+                    // Joined by the link, so that Recent sessions keep it (it leads to whatever its owner hosts then)
+                    model.join(invite, remembered: t)
+                } catch {
+                    busy = false
+                    self.error = error.localizedDescription
+                }
+            }
         } else if Rooms.isInvite(t) {
             model.join(t)
         } else {
