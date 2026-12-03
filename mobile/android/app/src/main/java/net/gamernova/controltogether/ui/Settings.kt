@@ -170,6 +170,7 @@ fun SettingsScreen(
         }
 
         item { StatsGroup(keep) }
+        item { GuestLineSettings() }
 
         item {
             Group("Controllers") {
@@ -314,6 +315,8 @@ fun SettingsScreen(
                 if (inGame) Note("Hosting settings count from the next time you share.")
             }
         }
+
+        item { RoomLinkSettings(keep) }
 
         item { NotificationsGroup() }
 

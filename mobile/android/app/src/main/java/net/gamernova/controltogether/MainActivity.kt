@@ -78,6 +78,8 @@ class MainActivity : ComponentActivity() {
     private fun newHost(setup: HostSetup): HostShare {
         val h = HostShare(this, keep, name.ifBlank { defaultName() }, avatar, setup)
         h.onCount = { n -> HostingService.update(this, n) }
+        // Friends see the session in our status and join from there, as from the desktop app
+        h.onCard = { card -> runOnUiThread { friends?.setHosting(card) } }
         return h
     }
 
@@ -153,6 +155,7 @@ class MainActivity : ComponentActivity() {
         HostingService.onProjection = null
         hostWebcam?.stop()
         hostWebcam = null
+        if (hostShare != null) friends?.setHosting(null)
         hostShare?.close()
         hostShare = null
         hostTalkAsked = false
@@ -511,6 +514,7 @@ class MainActivity : ComponentActivity() {
             override fun onReady() {
                 friends?.setProfile(name, avatar)
                 friends?.setPlaying(if (session != null) "" else null)
+                hostShare?.friendsCard()?.let { friends?.setHosting(it) }
                 showFriendLink()
             }
         })
@@ -806,7 +810,14 @@ class MainActivity : ComponentActivity() {
             return
         }
         val data = intent?.dataString ?: intent?.getStringExtra(Intent.EXTRA_TEXT) ?: return
-        if (Native.readInvite(data) != null)
+        val roomLink = RoomLinks.nameIn(data)
+        if (roomLink.isNotEmpty()) // a supporter's room link: into the session it leads to now
+            lifecycleScope.launch {
+                val invite = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { RoomLinks.resolve(roomLink) } }
+                invite.onSuccess { if (session == null) join(it) }
+                    .onFailure { android.widget.Toast.makeText(this@MainActivity, it.message ?: "The room link could not be looked up.", android.widget.Toast.LENGTH_LONG).show() }
+            }
+        else if (Native.readInvite(data) != null)
             link = Rooms.shown(data)
         else if (data.contains("#f=")) { // a friend link: Friends open at it
             friendLink = data

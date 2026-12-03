@@ -788,6 +788,7 @@ struct HostJni
 	jobject listener = nullptr;
 	jmethodID on_state = nullptr, on_chat = nullptr, on_audio = nullptr, on_blob = nullptr, on_keyframe = nullptr, on_pointer = nullptr,
 		on_cam = nullptr, http_post = nullptr;
+	jmethodID on_marks = nullptr; // the chat's read marks, reactions, deleted messages
 	jshortArray pcm = nullptr; // friends' voices, handed over in one array
 	std::mutex pcm_mutex;
 };
@@ -916,6 +917,7 @@ JNIEXPORT jlong JNICALL FN(hostNew)(JNIEnv *env, jobject, jstring name, jbyteArr
 	h->on_pointer = env->GetMethodID(c, "onPointer", "(IIIIIZ)V");
 	h->on_cam = env->GetMethodID(c, "onCam", "(I[B)V");
 	h->http_post = env->GetMethodID(c, "httpPost", "(Ljava/lang/String;Ljava/lang/String;I)[B");
+	h->on_marks = env->GetMethodID(c, "onMarks", "([B)V");
 	h->pcm = static_cast<jshortArray>(env->NewGlobalRef(env->NewShortArray(5760 * 2)));
 	ct_callbacks cb{};
 	cb.user = h;
@@ -927,6 +929,7 @@ JNIEXPORT jlong JNICALL FN(hostNew)(JNIEnv *env, jobject, jstring name, jbyteArr
 	cb.keyframe = HostKeyframe;
 	cb.pointer = HostPointer;
 	cb.cam = HostCam;
+	cb.marks = [](void *u, const char *json) { HostCall(static_cast<HostJni *>(u), static_cast<HostJni *>(u)->on_marks, json); };
 	const std::vector<uint8_t> a = Vec(env, avatar);
 	char why[256] = "";
 	h->host = ct_host_new(Str(env, name).c_str(), a.empty() ? nullptr : a.data(), a.size(), max_guests, policy, &cb, why, sizeof(why));

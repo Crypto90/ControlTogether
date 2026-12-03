@@ -105,6 +105,9 @@ class FriendsWeb(context: Context, private val events: Events) {
     /** In a friend's session (the game's name, or empty), or in none (null). */
     fun setPlaying(game: String?) = js("ctFriends.setPlaying(${if (game == null) "null" else JSONObject.quote(game)})")
 
+    /** Hosting: the session's card as friends see it (HostShare.friendsCard), or null when it ends. */
+    fun setHosting(card: JSONObject?) = js("ctFriends.setHosting(${card?.toString() ?: "null"})")
+
     /** A look at the inboxes now (FriendsNotify, in the background): what came comes as events, then {type: 'checked'}. */
     fun check() = js("ctFriends.check()")
 

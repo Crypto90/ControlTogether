@@ -231,6 +231,19 @@ fun HostPanel(
             Modifier.widthIn(max = 880.dp).fillMaxWidth().padding(16.dp).heightIn(max = 720.dp).fillMaxHeight())
         return
     }
+    // The whole chat, as a guest's (answers, reactions, who has read it), in the panel's place while open
+    var chatOpen by remember { mutableStateOf(false) }
+    if (chatOpen) {
+        val chat by host.chat.collectAsState()
+        androidx.compose.runtime.LaunchedEffect(chat.size) { chat.lastOrNull()?.let { host.chatRead(it.seq) } }
+        ChatPanel(host, 0, room.players, onClose = { chatOpen = false },
+            Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(16.dp).heightIn(max = 680.dp).fillMaxHeight().clip(RoundedCornerShape(22.dp)))
+        return
+    }
+    // Each guest's statistics, every second while the panel shows; every number of one at a tap
+    val stats = rememberGuestStats(host)
+    var statsFor by remember { mutableStateOf<Int?>(null) }
+    statsFor?.let { slot -> stats[slot]?.let { GuestStatsCard(it) { statsFor = null } } }
     Column(
         Modifier.widthIn(max = 560.dp).padding(16.dp).clip(RoundedCornerShape(22.dp)).background(Ct.card)
             .heightIn(max = 680.dp).verticalScroll(rememberScrollState()).padding(20.dp),
@@ -261,6 +274,7 @@ fun HostPanel(
             Text("They open this link in their web browser.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 8.dp))
             Handout(room.web, "Link", "Link for a web browser")
         }
+        RoomLinkInPanel(room)
         if (host.setup.listed)
             Note(if (room.listed) "In Public rooms: anyone can find it." else room.listProblem.ifEmpty { "Putting it on the list of public rooms…" })
         when (room.relay) {
@@ -284,16 +298,7 @@ fun HostPanel(
             Text("Your webcam goes to your friends while ControlTogether is in front.", style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(top = 6.dp))
 
-        SectionTitle("How everybody plays", Modifier.padding(top = 14.dp))
-        if (host.device)
-            Text("Your friends watch: a phone takes no controller from outside. A friend you let tap can touch your screen from theirs.",
-                style = MaterialTheme.typography.bodySmall)
-        else ButtonRow(spacing = 6.dp) {
-            listOf(0 to "together" to "Together", 1 to "turns" to "One at a time", 2 to "host" to "Only me").forEach { (mm, label) ->
-                CtButton(label, primary = room.mode == mm.second, onClick = { host.mode(mm.first) },
-                    padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-            }
-        }
+        HowEverybodyPlays(host, room)
 
         SectionTitle("Who is here", Modifier.padding(top = 14.dp))
         room.players.forEach { p ->
@@ -305,10 +310,12 @@ fun HostPanel(
                     Text(
                         listOfNotNull(
                             if (p.inControl) "Plays now" else if (p.canControl && !host.device) "Plays" else "Watches",
+                            playerTag(room, p.slot),
                             if (p.web) "in a web browser" else null,
                         ).joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall,
                     )
+                    if (!p.host) GuestStatsLine(stats[p.slot]) { statsFor = p.slot }
                 }
                 if (!p.host && host.device) {
                     val on = p.slot in room.touching
@@ -346,7 +353,7 @@ fun HostPanel(
         }
         HostMusicSection(host, onOpen = { musicOpen = true })
         SectionTitle("Chat", Modifier.padding(top = 14.dp))
-        HostChat(host, pictures)
+        HostChat(host, pictures, onOpen = { chatOpen = true })
         ButtonRow(Modifier.padding(top = 14.dp)) {
             CtButton(if (room.locked) "Open again" else "Close the room", primary = false, onClick = { host.lock(!room.locked) },
                 padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))

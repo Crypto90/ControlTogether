@@ -202,7 +202,17 @@ class GuestSession(
     private val look: OwnLook = OwnLook(),
     /** Our own music to the room, where the host lets guests (made for this session, freed with it). */
     val ownMusic: OwnMusic? = null,
-) : SessionListener {
+) : SessionListener, ChatRoom {
+    // The chat as its panel shows it (ui/Room.kt ChatPanel), the same for a room we host (HostShare)
+    override val chatLines get() = chat
+    override val chatMarks get() = marks
+    override val chatPictures get() = blobs
+    override val chatPending get() = pending
+    override fun chatSay(text: String, reply: Int) = say(text, reply)
+    override fun chatReact(seq: Int, emoji: String, on: Boolean) = react(seq, emoji, on)
+    override fun chatDelete(seq: Int) = deleteMessage(seq)
+    override fun chatRead(seq: Int) = read(seq)
+
     /** The display on the game picture, while there is one. */
     @Volatile var display: DisplayFeed? = null
     @Volatile private var wantInputs = false

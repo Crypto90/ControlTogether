@@ -114,6 +114,16 @@ fun HomeScreen(
                     result.onSuccess { onJoin(it) }.onFailure { error = it.message ?: "The room code could not be looked up." }
                 }
             }
+            // A supporter's room link: where it leads right now (as the desktop's Join, before an invite)
+            net.gamernova.controltogether.RoomLinks.nameIn(t).isNotEmpty() -> {
+                busy = true
+                scope.launch {
+                    val name = net.gamernova.controltogether.RoomLinks.nameIn(t)
+                    val result = withContext(Dispatchers.IO) { runCatching { net.gamernova.controltogether.RoomLinks.resolve(name) } }
+                    busy = false
+                    result.onSuccess { onJoin(it) }.onFailure { error = it.message ?: "The room link could not be looked up." }
+                }
+            }
             Native.readInvite(t) != null -> onJoin(t)
             else -> error = "That is neither an invite link nor a room code (twelve digits)."
         }
