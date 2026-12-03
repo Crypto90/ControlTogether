@@ -447,7 +447,9 @@ test('viewer actions: the action that fits, cooldowns, the limit per minute, the
   actions.onTwitchEvent('channel.channel_points_custom_reward_redemption.add', { id: 'RED', user_name: 'y', reward: { id: 'R1' } });
   assert.equal(presses[presses.length - 1][0].buttons, BUTTONS.triangle);
   await new Promise((r) => setTimeout(r, 250));
-  assert.deepEqual(helix[helix.length - 1], ['PATCH', '/channel_points/custom_rewards/redemptions?broadcaster_id=42&reward_id=R1&id=RED', { status: 'FULFILLED' }]);
+  // The rewards' own sync may come in between on a busy machine: look for the redemption's answer
+  const fulfilled = ['PATCH', '/channel_points/custom_rewards/redemptions?broadcaster_id=42&reward_id=R1&id=RED', { status: 'FULFILLED' }];
+  assert.ok(helix.some((h) => JSON.stringify(h) === JSON.stringify(fulfilled)), JSON.stringify(helix));
   v.set('twitch_actions/per_minute', 1);
   now += 61000;
   actions.onTwitchEvent('channel.cheer', { user_name: 'x', bits: 150 });

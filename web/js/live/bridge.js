@@ -122,6 +122,42 @@
 //   giftsubs, bits, raid, channelpoints, hypetrain, poll, prediction, goal, charity, shoutout, adbreak,
 //   chat) and the scenes' music (music-starting, music-brb, music-ending)
 //
+// ---- the stream scenes' looks (js/live/lookpacks.js, lookstore.js, lookcards.js; mobile/core ctlooks.h),
+//   added by the looks' side, for live.html, livesettings.html and looknotice.html alike:
+//   page -> app
+//   {type:'look-call', id, name, args}  answered with ctLive.lookDone(id, result | null):
+//     refresh {}                 lists the installed looks into scenes/installed_looks ({id: meta} as
+//                                ct_looks_installed() gives it; js/live/lookpacks.js installedLook()
+//                                makes what the scenes and alerts use of it) and this installation's
+//                                proofs into looks/proven ([ids]) and looks/proofs_needed (bool), each
+//                                only when it changed -> {inSession}
+//     state {}                   -> {inSession}: a session runs (nothing installs by itself then)
+//     list {}                    GET the looks server's list (?v=1) -> {status, text} or {status: 0, error}
+//     install {id, owned}        one of the project's looks: POST action=get with the owner token
+//                                (owned: a code redeemed here covers it) or the valid supporter key, at
+//                                most 40 MB, checked and installed by the core (expect_id = id)
+//                                -> {ok: true} or {ok: false, needsKey | status, text | error}
+//     installFile {ref}          "own:<name>" picked with {type:'pick', kind:'look'}: checked, installed,
+//                                and the picked copy deleted -> {ok, id} or {ok: false, error}
+//     remove {id}                -> {ok}
+//     preview {id, version}      the server's picture of a look (?v=1&preview=<id>), kept by the app
+//                                and then served as /look/-preview/<id> -> {ok}
+//     skinFile {id, version}     a controller skin's file, as looks.html's skinFile -> {ok, data}
+//     shape {}                   -> {shape: the Controller shape chosen ("" Automatic), held: [kinds]}
+//   {type:'look-open-skins'}     Settings › Controller skins at Bought on Ko-fi (Redeem a code)
+//   {type:'look-install'} and {type:'look-remove'} above are not used by the pages: installs go
+//   through look-call, so that a pack's bytes never pass through a page.
+//   looknotice.html only (the app keeps it loaded, hidden, and lays it over the start screen):
+//   {type:'ready', page:'notice'}, {type:'set', key, value} as above; {type:'look-notice-want', id}
+//   a notice waits ("" none): the app answers ctLive.lookNoticeOpen() once it may show (start screen,
+//   no session, no other question, intro or page), checking every 2 seconds; {type:'look-notice-close'};
+//   {type:'look-see'} opens livesettings.html#looks (Stream scenes at Look).
+//   app -> page: settings(all) as above (looknotice.html too), lookDone(id, result), lookNoticeOpen()
+//   served: /look/-preview/<id> (a look id never starts with "-"); /look/<id>/<file> never pack.json
+//   settings the pages keep (the desktop's keys): looks/redeemed, looks/tried, looks/noticed,
+//   looks/arrived, looks/by_themselves ([ids], the last 200), looks/tell_me (false), looks/auto_install
+//   (true); looks/proven, looks/proofs_needed and scenes/installed_looks are the app's.
+//
 // ---- frames: live.html and livesettings.html hold livescene.html, livealerts.html and livetwitch.html,
 //   the desktop's OBS pages copied at build time into web/live/obs/: gui/res/overlay/{scene,alerts,
 //   twitch}.{js,css}, gui/src/qml/scenes/AlertMotion.js as alertmotion.js, gui/res/twitch/*.svg into

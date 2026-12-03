@@ -623,6 +623,14 @@ struct RootView: View {
             }
             // Going live: "Viewers see: …" and the live settings over everything
             LiveTopLayer()
+            // ---- the stream scenes' looks: this week's look notice (LooksNotice.swift)
+            LooksNoticeLayer(allowed: { [model] in
+                model.session == nil && model.consoleSession == nil && model.hostShare == nil && !model.settingsOpen
+                    && model.looks == nil && !model.introOpen && !model.friendsOpen && model.registering == nil
+                    && model.pairingComputer == nil && LiveStream.shared.settingsPage == nil
+            })
+            .onAppear { LooksNotice.connect(model) }
+            // ---- end of the stream scenes' looks
             if model.introOpen {
                 IntroView()
             }

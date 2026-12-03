@@ -15,6 +15,9 @@ import { KIND_NAMES, LiveAlerts } from './alerts.js';
 import { ELEMENTS, TwitchElements } from './elements.js';
 import { EVENT_NAMES, TwitchClient } from './twitch.js';
 import { INPUTS, TRIGGERS, ViewerActions } from './actions.js';
+import { chosenLook } from './lookpacks.js';
+import { LookStore, localRedeemed } from './lookstore.js';
+import { lookGroup as makeLookGroup } from './lookcards.js';
 import { el, button } from '../dom.js';
 import { group, pill, row, segmented, slider, toggle } from '../setparts.js';
 import { moveIn } from '../padnav.js';
@@ -146,6 +149,24 @@ const alerts = new LiveAlerts({
   onSound: (s) => post({ type: 'sound', src: s.src, volume: s.volume, here: true, stream: false }),
 });
 const elements = new TwitchElements({ values, set, look: () => hudStyle() });
+
+// ------------------------------------------------------------------ the looks (js/live/lookstore.js)
+
+const looks = new LookStore({ values, set, onChange: () => { if (ready) refresh(); } });
+
+/** The look in use for the alerts' previews: its style, sounds and font; the app's own while it is locked. */
+function lookForAlerts() {
+  const l = chosenLook(values, localRedeemed()).look;
+  return l ? { id: l.id, name: l.name, style: l.alertStyle, sounds: l.alertSounds || {}, font: l.font || '' } : null;
+}
+let alertsLookKey = '';
+function alertsLook() {
+  const l = lookForAlerts();
+  const key = l ? `${l.id}:${l.version}:${JSON.stringify((values('scenes/installed_looks') || {})[l.id] || {}).length}` : '';
+  if (key === alertsLookKey) return;
+  alertsLookKey = key;
+  alerts.setLook(l);
+}
 
 function hudStyle() {
   try {
@@ -370,19 +391,13 @@ function scenesPage() {
       controls: [sliderOf('scenes/break_minutes', 'Break', { min: 1, max: 30, step: 1, format: (v) => `${v} min` })] }),
   ]);
 
-  const looks = el('div', 'live-looks');
-  bind(() => {
-    const installed = values('scenes/installed_looks') || {};
-    const chosen = values('scenes/look') || '';
-    const card = (id, name, line) => {
-      const b = button(`live-look${chosen === id ? ' chosen' : ''}`, '', () => set('scenes/look', id));
-      b.append(el('b', '', name), el('small', '', chosen === id ? 'In use' : line));
-      return b;
-    };
-    looks.replaceChildren(card('', 'The app\'s own', 'ControlTogether'),
-      ...Object.values(installed).filter((l) => l && l.id).map((l) => card(l.id, l.name || l.id, `${l.version || ''}`)));
+  // The look: the app's own, the installed packs, the project's looks and the look of the week
+  const lookGroup = makeLookGroup({
+    values, set, store: looks, bind,
+    open: (url) => post({ type: 'open', url }),
+    openSkins: () => post({ type: 'look-open-skins' }),
   });
-  const lookGroup = group('Look', [row({ title: 'Looks', subtitle: 'Colours, a background and music of their own, in your stream and in OBS alike.' }), looks]);
+  looks.refresh().then(() => looks.refreshStore());
 
   const brand = toggle('The app\'s name in the scenes', !!values('scenes/show_brand'), (on) => set('scenes/show_brand', on));
   const brandRow = row({ title: 'The app\'s name in the scenes', switch: brand });
@@ -688,7 +703,9 @@ const intro = document.getElementById('intro');
 let current = '';
 
 function openPage(id) {
-  const page = PAGES.find((p) => p[0] === id) || PAGES[0];
+  // #looks: Stream scenes at its Look (this week's look's notice, See it)
+  const toLooks = id === 'looks';
+  const page = PAGES.find((p) => p[0] === (toLooks ? 'scenes' : id)) || PAGES[0];
   current = page[0];
   refreshers = [];
   previews.alerts = null;
@@ -705,6 +722,10 @@ function openPage(id) {
   body.scrollTop = 0;
   window.scrollTo(0, 0);
   if (location.hash !== `#${current}`) history.replaceState(null, '', `#${current}`);
+  if (toLooks) {
+    const g = document.getElementById('live-look-group');
+    if (g) requestAnimationFrame(() => g.scrollIntoView({ block: 'start' }));
+  }
 }
 
 for (const [id, name] of PAGES) {
@@ -731,6 +752,7 @@ window.addEventListener('keydown', (e) => {
 
 on('settings', (all) => {
   settings.load(all);
+  alertsLook();
   if (!ready) {
     ready = true;
     twitch.login = String(values('twitch/login') || '');
@@ -752,7 +774,9 @@ on('status', (s) => {
 });
 window.addEventListener('hashchange', () => {
   const id = location.hash.slice(1);
-  if (id && id !== current) openPage(id);
+  if (id && (id !== current || id === 'looks')) openPage(id);
 });
+// The supporter key may run out while the page is open: the looks are checked again every hour
+setInterval(() => { looks.refresh(); }, 60 * 60 * 1000);
 
 post({ type: 'ready', page: 'settings' });

@@ -78,7 +78,7 @@ mkdir -p "$OUT/web"
 (cd "$ROOT/web" && cp -R friends.html hud.html looks.html css js fonts img pad "$OUT/web/")
 # Going live (web/js/live/bridge.js): its pages, the desktop's own OBS pages for the scenes, the alerts
 # and the Twitch elements with their icons, and the alerts' sounds and the scenes' music
-(cd "$ROOT/web" && cp live.html livesettings.html livescene.html livealerts.html livetwitch.html "$OUT/web/")
+(cd "$ROOT/web" && cp live.html livesettings.html livescene.html livealerts.html livetwitch.html looknotice.html "$OUT/web/")
 mkdir -p "$OUT/web/live/obs/twitch" "$OUT/web/live/sounds"
 for f in scene alerts twitch; do
 	cp "$ROOT/gui/res/overlay/$f.js" "$ROOT/gui/res/overlay/$f.css" "$OUT/web/live/obs/"

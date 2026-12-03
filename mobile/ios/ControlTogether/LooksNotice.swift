@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+//
+// This week's look (web/looknotice.html, the desktop's WeeklyLookNotice.qml and LiveScenes' look of
+// the week), as on Android (LooksNotice.kt): the page stays loaded while the app runs, a dot in the
+// window while hidden (a page out of every window may have its timers stopped); it fetches the
+// project's list 20 seconds after the start and every 6 hours, installs a supporter's new looks by
+// themselves and says when a notice waits. The app lays it over the start screen once the notice
+// may show: no session, no other question, the intro or another page; checked every 2 seconds.
+
+import CTCore
+import Combine
+import SwiftUI
+import UIKit
+import WebKit
+
+final class LooksNotice: NSObject, ObservableObject, WKScriptMessageHandler {
+    static let shared = LooksNotice()
+
+    /// A notice waits for the start screen.
+    @Published private(set) var wanted = false
+    /// The notice is up, over the start screen.
+    @Published private(set) var showing = false
+    /// See it: Settings › Stream scenes at Look.
+    var onSeeIt: (() -> Void)?
+    private let files = LivePageFiles()
+    private var ready = false
+    private var observer: NSObjectProtocol?
+
+    lazy var view: WKWebView = {
+        let config = WKWebViewConfiguration()
+        config.setURLSchemeHandler(files, forURLScheme: "ctapp")
+        config.userContentController.add(self, name: "ct")
+        config.websiteDataStore = .default()
+        let v = WKWebView(frame: CGRect(x: 0, y: 0, width: 1, height: 1), configuration: config)
+        v.isOpaque = false
+        v.backgroundColor = .clear
+        v.scrollView.backgroundColor = .clear
+        v.scrollView.isScrollEnabled = false
+        v.scrollView.contentInsetAdjustmentBehavior = .never
+        v.load(URLRequest(url: URL(string: "ctapp://app/looknotice.html")!))
+        return v
+    }()
+
+    override init() {
+        super.init()
+        // Every change of the live settings, wherever it was made
+        observer = NotificationCenter.default.addObserver(forName: LiveSettings.didChange, object: nil, queue: .main) { [weak self] _ in
+            self?.pushSettings()
+        }
+    }
+
+    private func pushSettings() {
+        if ready { view.evaluateJavaScript("ctLive.settings(\(liveJson(LiveSettings.all())))") }
+    }
+
+    /// The start screen is free: the notice shows.
+    func open() {
+        showing = true
+        view.evaluateJavaScript("ctLive.lookNoticeOpen()")
+    }
+
+    /// The app's own wishes for the looks, and where See it and Redeem a code lead (RootView).
+    static func connect(_ model: AppModel) {
+        LiveLooks.inSession = { [weak model] in
+            guard let model else { return false }
+            return model.session != nil || model.consoleSession != nil || model.hostShare != nil
+        }
+        LiveLooks.heldKinds = { [weak model] in
+            guard let model, model.pads.kind != Int32(CT_CONTROLLER_NONE) else { return [] }
+            return [Int(model.pads.kind)]
+        }
+        LiveLooks.openSkins = { [weak model] in
+            LiveStream.shared.closeSettings()
+            model?.openLooks()
+            model?.looks?.showAtReady = "Bought on Ko-fi"
+        }
+        shared.onSeeIt = {
+            LiveStream.shared.openSettings()
+            LiveStream.shared.settingsPage?.js("location.hash='#looks'")
+        }
+    }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let m = message.body as? [String: Any], let type = m["type"] as? String else { return }
+        switch type {
+        case "ready":
+            ready = true
+            pushSettings()
+        case "set":
+            guard let key = m["key"] as? String, !key.isEmpty else { return }
+            LiveSettings.set(key, m["value"])
+        case "look-notice-want":
+            wanted = !(m["id"] as? String ?? "").isEmpty
+        case "look-notice-close":
+            showing = false
+        case "look-see":
+            showing = false
+            onSeeIt?()
+        default:
+            if type.hasPrefix("look") {
+                _ = LiveLooks.handle(m) { [weak self] code in self?.view.evaluateJavaScript(code) }
+            }
+        }
+    }
+}
+
+private struct LooksNoticeWeb: UIViewRepresentable {
+    let view: WKWebView
+    func makeUIView(context: Context) -> WKWebView {
+        view.removeFromSuperview()
+        return view
+    }
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+}
+
+/// This week's look's page: a dot while hidden, over everything while its notice shows.
+struct LooksNoticeLayer: View {
+    @ObservedObject private var notice = LooksNotice.shared
+    /// The start screen with nothing over it, read at each check.
+    let allowed: () -> Bool
+    private let tick = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        GeometryReader { geo in
+            LooksNoticeWeb(view: notice.view)
+                .frame(width: notice.showing ? geo.size.width : 1, height: notice.showing ? geo.size.height : 1)
+                .opacity(notice.showing ? 1 : 0.01)
+        }
+        .allowsHitTesting(notice.showing)
+        .ignoresSafeArea()
+        // As the desktop's Main.qml: every 2 seconds, while a notice waits, whether it may show now
+        .onReceive(tick) { _ in
+            if notice.wanted && !notice.showing && allowed() { notice.open() }
+        }
+    }
+}

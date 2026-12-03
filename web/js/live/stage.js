@@ -16,6 +16,8 @@ import { TwitchElements } from './elements.js';
 import { TwitchClient } from './twitch.js';
 import { ViewerActions } from './actions.js';
 import { roomLogin } from './text.js';
+import { chosenLook } from './lookpacks.js';
+import { localRedeemed, lookCall } from './lookstore.js';
 import { Hud } from '../hud.js';
 import { HUD_KEYS, HUD_PRESETS, PresetSettings } from '../presets.js';
 import { readSkinBody } from '../skinrender.js';
@@ -64,12 +66,23 @@ const skins = new Map(); // hash -> the skin, read
 let talking = new Set();
 let gamePicture = '';
 
-/** The look in use: not before a look pack is installed here (Settings › Stream scenes › Look). */
+/**
+ * The look in use (Settings › Stream scenes › Look, js/live/lookpacks.js): the chosen pack while it
+ * is installed and may be used; the app's own while a membership's look waits for a valid key.
+ */
+let lookKey = null;
+let lookNow = null;
 function look() {
   const id = String(values('scenes/look') || '');
   const all = values('scenes/installed_looks');
-  const l = id && all && typeof all === 'object' ? all[id] : null;
-  return l && l.id === id ? l : null;
+  const redeemed = localRedeemed();
+  const key = id ? JSON.stringify([id, all && all[id], values('live/supporter'), values('looks/proven'), values('looks/proofs_needed'),
+    values('looks/redeemed'), redeemed]) : '';
+  if (key !== lookKey) {
+    lookKey = key;
+    lookNow = id ? chosenLook(values, redeemed).look : null;
+  }
+  return lookNow;
 }
 
 const CAM_PLACEHOLDER = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
@@ -306,6 +319,8 @@ on('settings', (all) => {
   if (started) return;
   // The login the app keeps, then Twitch's events
   started = true;
+  // The looks installed here and this installation's proofs, as they are now (the app keeps them in the settings)
+  lookCall('refresh', {}, 30000);
   twitch.login = String(values('twitch/login') || '');
   twitch.userId = String(values('twitch/user_id') || '');
   twitch.start();
@@ -314,7 +329,9 @@ on('settings', (all) => {
 settings.onChange((keys) => {
   for (const key of keys) {
     if (key.startsWith('twitch_elements/')) elements.settingChanged(key);
-    if (key === 'scenes/look' || key === 'scenes/installed_looks') alerts.setLook(lookForAlerts());
+    if (['scenes/look', 'scenes/installed_looks', 'live/supporter', 'looks/proven', 'looks/proofs_needed', 'looks/redeemed'].includes(key)) {
+      alerts.setLook(lookForAlerts());
+    }
   }
   layers();
   scenes.refresh();
