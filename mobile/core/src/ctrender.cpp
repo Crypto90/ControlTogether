@@ -645,7 +645,7 @@ const struct pl_hook *SpatialHook(ct_render *r, float factor)
 	}
 }
 
-/** Your screen, as the desktop puts it on the target (and its hint to the swapchain). */
+/** Your screen, as the desktop puts it on the target (and, for an HDR curve, its hint to the swapchain). */
 void ScreenOverrides(const ct_render *r, struct pl_color_space *c, float base_min_luma)
 {
 	const Settings &s = r->settings;
@@ -1336,13 +1336,22 @@ extern "C" int ct_render_draw(ct_render *r, double time_s)
 	const struct pl_frame *first = mix.frames[0];
 	{
 #if defined(CTMOBILE_PLACEBO_VULKAN)
-		// Vulkan asks the screen for the stream's colours (HDR where it shows them), as the desktop's hint
+		// Vulkan asks the screen for the stream's colours (HDR where it shows them), as the desktop's
+		// hint. Your screen goes into it for an HDR curve (an HDR surface, as on the desktop); an SDR
+		// curve or colour space asks for the plain SDR surface and is the renderer's to apply. iOS has
+		// surfaces of its own for some (BT.709 linear, Display P3) and would convert them back to the
+		// screen itself, so the picture would not change; on Windows, Linux and Android it does.
 		if(r->vk)
 		{
 			struct pl_color_space hint = first->color;
 			if(hint.primaries == PL_COLOR_PRIM_UNKNOWN && hint.transfer == PL_COLOR_TRC_UNKNOWN)
 				pl_color_space_infer(&hint);
-			ScreenOverrides(r, &hint, 0.0f);
+			struct pl_color_space screen = hint;
+			ScreenOverrides(r, &screen, 0.0f);
+			if(pl_color_transfer_is_hdr(screen.transfer))
+				hint = screen;
+			else if(r->settings.prim || r->settings.trc)
+				hint = pl_color_space_monitor;
 			pl_swapchain_colorspace_hint(r->sw, &hint);
 		}
 #endif

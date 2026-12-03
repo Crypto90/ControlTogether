@@ -305,6 +305,8 @@ jobs:
           xcrun simctl spawn "$device" log show --last 3m --style compact \
             --predicate 'process == "ControlTogether" AND eventMessage CONTAINS "renderer"' | tee ../../dist/ios-render-log.txt | tail -40
           if grep -q "renderer test: the renderer draws here" ../../dist/ios-render-log.txt; then
+            # Its answer counts (a pipe into tee would hide it)
+            set -o pipefail
             swift scripts/render-check.swift ../../dist/ios-render-fast.png ../../dist/ios-render-hq.png ../../dist/ios-render-linear.png \
               | tee ../../dist/ios-render-check.txt
           else
@@ -477,7 +479,7 @@ jobs:
             grep -q "renderer: High quality" dist/android-log-render-hq.txt
             grep -q "renderer: drawing the picture" dist/android-log-render-linear.txt
             ! grep -q "renderer: it failed" dist/android-log-render-hq.txt dist/android-log-render-linear.txt
-            bash mobile/android/scripts/render-check.sh dist/android-render-fast.png dist/android-render-hq.png dist/android-render-linear.png | tee dist/android-render-check.txt
+            bash mobile/android/scripts/render-check.sh dist/android-render-fast.png dist/android-render-hq.png dist/android-render-linear.png > dist/android-render-check.txt 2>&1; s=$?; cat dist/android-render-check.txt; exit $s
       - name: What the host saw
         if: always()
         run: |
