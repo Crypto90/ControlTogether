@@ -787,7 +787,7 @@ struct HostJni
 	ct_host *host = nullptr;
 	jobject listener = nullptr;
 	jmethodID on_state = nullptr, on_chat = nullptr, on_audio = nullptr, on_blob = nullptr, on_keyframe = nullptr, on_pointer = nullptr,
-		on_cam = nullptr, http_post = nullptr;
+		on_cam = nullptr, http_post = nullptr, on_event = nullptr;
 	jshortArray pcm = nullptr; // friends' voices, handed over in one array
 	std::mutex pcm_mutex;
 };
@@ -916,6 +916,7 @@ JNIEXPORT jlong JNICALL FN(hostNew)(JNIEnv *env, jobject, jstring name, jbyteArr
 	h->on_pointer = env->GetMethodID(c, "onPointer", "(IIIIIZ)V");
 	h->on_cam = env->GetMethodID(c, "onCam", "(I[B)V");
 	h->http_post = env->GetMethodID(c, "httpPost", "(Ljava/lang/String;Ljava/lang/String;I)[B");
+	h->on_event = env->GetMethodID(c, "onEvent", "([B)V");
 	h->pcm = static_cast<jshortArray>(env->NewGlobalRef(env->NewShortArray(5760 * 2)));
 	ct_callbacks cb{};
 	cb.user = h;
@@ -927,6 +928,8 @@ JNIEXPORT jlong JNICALL FN(hostNew)(JNIEnv *env, jobject, jstring name, jbyteArr
 	cb.keyframe = HostKeyframe;
 	cb.pointer = HostPointer;
 	cb.cam = HostCam;
+	// Somebody knocks, a friend asks to wake the console, the last one out put it to rest
+	cb.host_event = [](void *u, const char *json) { HostCall(static_cast<HostJni *>(u), static_cast<HostJni *>(u)->on_event, json); };
 	const std::vector<uint8_t> a = Vec(env, avatar);
 	char why[256] = "";
 	h->host = ct_host_new(Str(env, name).c_str(), a.empty() ? nullptr : a.data(), a.size(), max_guests, policy, &cb, why, sizeof(why));
@@ -1085,6 +1088,31 @@ JNIEXPORT void JNICALL FN(hostFree)(JNIEnv *env, jobject, jlong h)
 	env->DeleteGlobalRef(host->listener);
 	delete host;
 }
+
+// ---- hosting: room controls (the desktop's player menu, room panel and Network page)
+
+JNIEXPORT void JNICALL FN(hostCanControl)(JNIEnv *, jobject, jlong h, jint slot, jboolean on) { ct_host_set_can_control(HostOf(h), slot, on ? 1 : 0); }
+JNIEXPORT void JNICALL FN(hostSilence)(JNIEnv *, jobject, jlong h, jint slot, jboolean on) { ct_host_set_silenced(HostOf(h), slot, on ? 1 : 0); }
+JNIEXPORT void JNICALL FN(hostBlock)(JNIEnv *, jobject, jlong h, jint slot) { ct_host_block(HostOf(h), slot); }
+JNIEXPORT jint JNICALL FN(hostMaxGuests)(JNIEnv *, jobject, jlong h, jint n) { return ct_host_set_max_guests(HostOf(h), n); }
+JNIEXPORT void JNICALL FN(hostNewInvite)(JNIEnv *, jobject, jlong h) { ct_host_new_invite(HostOf(h)); }
+JNIEXPORT void JNICALL FN(hostStartOver)(JNIEnv *, jobject, jlong h) { ct_host_start_over(HostOf(h)); }
+JNIEXPORT void JNICALL FN(hostSystemButtons)(JNIEnv *, jobject, jlong h, jboolean on) { ct_host_set_system_buttons(HostOf(h), on ? 1 : 0); }
+JNIEXPORT void JNICALL FN(hostMaySleep)(JNIEnv *, jobject, jlong h, jboolean on) { ct_host_set_guests_may_sleep(HostOf(h), on ? 1 : 0); }
+JNIEXPORT void JNICALL FN(hostMayWake)(JNIEnv *, jobject, jlong h, jboolean on) { ct_host_set_guests_may_wake(HostOf(h), on ? 1 : 0); }
+JNIEXPORT void JNICALL FN(hostAsleep)(JNIEnv *, jobject, jlong h, jboolean on) { ct_host_set_console_asleep(HostOf(h), on ? 1 : 0); }
+JNIEXPORT void JNICALL FN(hostKeyMouse)(JNIEnv *, jobject, jlong h, jint slot, jboolean on) { ct_host_set_key_mouse(HostOf(h), slot, on ? 1 : 0); }
+JNIEXPORT void JNICALL FN(hostKeyMouseNewcomers)(JNIEnv *, jobject, jlong h, jboolean on) { ct_host_set_key_mouse_newcomers(HostOf(h), on ? 1 : 0); }
+JNIEXPORT void JNICALL FN(hostPreview)(JNIEnv *, jobject, jlong h, jboolean on) { ct_host_set_room_preview(HostOf(h), on ? 1 : 0); }
+JNIEXPORT jboolean JNICALL FN(hostPorts)(JNIEnv *, jobject, jlong h, jint port, jint web_port)
+{
+	return ct_host_set_ports(HostOf(h), port, web_port) ? JNI_TRUE : JNI_FALSE;
+}
+JNIEXPORT void JNICALL FN(hostPublicAddress)(JNIEnv *env, jobject, jlong h, jstring address)
+{
+	ct_host_set_public_address(HostOf(h), Str(env, address).c_str());
+}
+JNIEXPORT void JNICALL FN(hostUpnp)(JNIEnv *, jobject, jlong h, jboolean on) { ct_host_set_upnp(HostOf(h), on ? 1 : 0); }
 
 /** Looking for consoles: the listener's onFound([B) gets each as JSON. */
 struct Finder

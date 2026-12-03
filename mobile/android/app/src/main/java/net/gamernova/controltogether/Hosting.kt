@@ -37,7 +37,29 @@ data class HostRoom(
     val previewMs: Int = 0,
     /** The friends who may touch this device's screen. */
     val touching: Set<Int> = emptySet(),
+    /** Room controls (ct_host_* "room controls"): who is muted for everybody, who may use mouse and keyboard. */
+    val silenced: Set<Int> = emptySet(),
+    val keyMouse: Set<Int> = emptySet(),
+    /** Room size: friends besides the host, and the most it can be (7, or 15 with a relay). */
+    val maxGuests: Int = 7,
+    val maxGuestsLimit: Int = 7,
+    val systemButtons: Boolean = true,
+    val mayWake: Boolean = false,
+    val maySleep: Boolean = false,
+    /** The console sleeps and the room stays. */
+    val asleep: Boolean = false,
+    val keyMouseNewcomers: Boolean = false,
+    /** The invites one by one, as the desktop's invite card has them ("" where there is none). */
+    val invites: Invites = Invites(),
+    /** The router's answer to UPnP: 0 off, 1 asking, 2 answered; its problem; the ports and what became of them. */
+    val upnpState: Int = 0,
+    val upnpProblem: Int = 0,
+    val upnpPorts: List<Pair<Int, Int>> = emptyList(),
+    val port: Int = 0,
 )
+
+/** For a friend over the internet, in the same network, over IPv6, without the app (a link for the web browser). */
+data class Invites(val internet: String = "", val lan: String = "", val ipv6: String = "", val web: String = "")
 
 /** How sharing starts: what the share sheet chose and what Settings › Hosting says. */
 data class HostSetup(
@@ -53,6 +75,8 @@ data class HostSetup(
     val device: Boolean,
     /** The running game's title id (a PS5's or PS4's, PPSA01234), for its picture in the list; "" when unknown. */
     val titleId: String = "",
+    /** Live picture in the list. */
+    val preview: Boolean = true,
 ) {
     fun roomJson(cover: String = ""): String = JSONObject()
         .put("public", listed).put("title", title.trim()).put("game", game.trim()).put("lang", lang)
@@ -124,6 +148,7 @@ class HostShare(private val context: Context, private val keep: Keep, name: Stri
             }
             Native.hostRoom(h, setup.roomJson())
             if (keep.supporterKey.isNotBlank()) Native.hostSupporter(h, keep.supporterKey)
+            roomSetup(h)
             // A public room shows the game's picture from Sony's catalog
             if (setup.listed && setup.titleId.isNotEmpty()) thread(name = "ct-cover") {
                 val cover = Covers.find(setup.titleId)
@@ -230,6 +255,85 @@ class HostShare(private val context: Context, private val keep: Keep, name: Stri
         _started.value = true
         if (setup.listed) pictures()
         return true
+    }
+
+    // ---- room controls: the desktop's player menu, room panel and Network page
+
+    /** Before sharing starts: the Network page's ports, address and UPnP, and the room's choices kept from the last time. */
+    private fun roomSetup(h: Long) {
+        if (!Native.hostPorts(h, keep.hostPort, keep.hostWebPort)) Native.hostPorts(h, 0, 0)
+        Native.hostPublicAddress(h, keep.hostAddress)
+        Native.hostUpnp(h, keep.hostUpnp)
+        Native.hostPreview(h, setup.preview)
+        if (!setup.device) {
+            Native.hostSystemButtons(h, keep.hostSystemButtons)
+            Native.hostMaySleep(h, keep.hostMaySleep)
+            // Only one's own console sleeps and wakes from here (not a game computer)
+            Native.hostMayWake(h, keep.hostKeepRoomAsleep && !setup.gameComputer)
+            if (setup.gameComputer) Native.hostKeyMouseNewcomers(h, keep.hostKeyMouse)
+        }
+    }
+
+    /** Let them play, or Only let them watch. */
+    fun letPlay(slot: Int, on: Boolean) = call { Native.hostCanControl(it, slot, on) }
+    /** Mute for everybody, or Let everybody hear them again. */
+    fun silence(slot: Int, on: Boolean) = call { Native.hostSilence(it, slot, on) }
+    /** Remove and block. */
+    fun block(slot: Int) = call { Native.hostBlock(it, slot) }
+    /** Room size: friends besides the host. */
+    fun roomSize(n: Int) = call { Native.hostMaxGuests(it, n) }
+    /** Make a new invite: the ones handed out stop working, who is in stays. */
+    fun newInvite() = call { Native.hostNewInvite(it) }
+    /** End for everyone, new invite: everybody leaves, the chat starts empty, the game goes on. */
+    fun startOver() {
+        call { Native.hostStartOver(it) }
+        _chat.value = emptyList()
+    }
+    fun systemButtons(on: Boolean) {
+        keep.hostSystemButtons = on
+        call { Native.hostSystemButtons(it, on) }
+    }
+    fun maySleep(on: Boolean) {
+        keep.hostMaySleep = on
+        call { Native.hostMaySleep(it, on) }
+    }
+    /** Room stays while it sleeps: friends can wake the console. */
+    fun keepRoomAsleep(on: Boolean) {
+        keep.hostKeepRoomAsleep = on
+        call { Native.hostMayWake(it, on) }
+    }
+    /** Mouse and keyboard for a friend, and for everybody who comes (a game computer). */
+    fun keyMouse(slot: Int, on: Boolean) = call { Native.hostKeyMouse(it, slot, on) }
+    fun keyMouseNewcomers(on: Boolean) {
+        keep.hostKeyMouse = on
+        call { Native.hostKeyMouseNewcomers(it, on) }
+    }
+    /** The console sleeps and the room stays (the session with it may end), or not any more. */
+    fun asleep(on: Boolean) = call { Native.hostAsleep(it, on) }
+    /** One's own console awake again: shared from now on, in the room that stayed. */
+    fun shareAgain(session: ConsoleSession) = call { session.shareWith(it) }
+
+    private val _knocked = MutableStateFlow<Knock?>(null)
+    /** Who knocked last (the note over the game picture), until the app has shown it. */
+    val knocked: StateFlow<Knock?> = _knocked
+    fun knockShown() { _knocked.value = null }
+    /** A friend asks to wake the sleeping console; the last one out put it to rest (their name). */
+    var onWake: ((String) -> Unit)? = null
+    var onSlept: ((String) -> Unit)? = null
+
+    override fun onEvent(json: ByteArray) {
+        val o = runCatching { JSONObject(String(json, Charsets.UTF_8)) }.getOrNull() ?: return
+        val name = o.optString("name")
+        when (o.optString("event")) {
+            "knock" -> {
+                val k = Knock(o.optString("id"), name, o.optBoolean("web"))
+                _knocked.value = k
+                // This device: the app is not in front, a notification says it
+                if (setup.device) HostingService.knock(context, k)
+            }
+            "wake" -> onWake?.invoke(name)
+            "sleep" -> onSlept?.invoke(name)
+        }
     }
 
     fun mode(m: Int) = call { Native.hostMode(it, m) }
@@ -342,10 +446,26 @@ class HostShare(private val context: Context, private val keep: Keep, name: Stri
             relay = o.optInt("relay"), relayError = o.optString("relayError"), relayFallback = o.optBoolean("relayFallback"),
             previewMs = o.optInt("previewMs"),
             touching = (0 until (pl?.length() ?: 0)).map { pl!!.getJSONObject(it) }.filter { it.optBoolean("desktop") }.map { it.optInt("slot") }.toSet(),
+            silenced = (0 until (pl?.length() ?: 0)).map { pl!!.getJSONObject(it) }.filter { it.optBoolean("silenced") }.map { it.optInt("slot") }.toSet(),
+            keyMouse = (0 until (pl?.length() ?: 0)).map { pl!!.getJSONObject(it) }.filter { it.optBoolean("keyMouse") }.map { it.optInt("slot") }.toSet(),
+            maxGuests = o.optInt("maxGuests", 7), maxGuestsLimit = o.optInt("maxGuestsLimit", 7),
+            systemButtons = o.optBoolean("systemButtons", true), mayWake = o.optBoolean("guestsMayWake"), maySleep = o.optBoolean("guestsMaySleep"),
+            asleep = o.optBoolean("asleep"), keyMouseNewcomers = o.optBoolean("keyMouseNewcomers"),
+            invites = o.optJSONObject("invites")?.let {
+                Invites(shownOrEmpty(it.optString("internet")), shownOrEmpty(it.optString("lan")), shownOrEmpty(it.optString("ipv6")), it.optString("web"))
+            } ?: Invites(),
+            upnpState = o.optJSONObject("upnp")?.optInt("state") ?: 0, upnpProblem = o.optJSONObject("upnp")?.optInt("problem") ?: 0,
+            upnpPorts = o.optJSONObject("upnp")?.optJSONArray("ports")?.let { a ->
+                (0 until a.length()).map { a.getJSONObject(it) }.map { it.optInt("port") to it.optInt("outcome") }
+            } ?: emptyList(),
+            port = o.optInt("port"),
         )
         if (players.size != before.players.size) onCount?.invoke(players.size)
+        if (setup.device && pending.isEmpty() && before.pending.isNotEmpty()) HostingService.knocksAnswered(context)
         faces()
     }
+
+    private fun shownOrEmpty(text: String) = if (text.isEmpty()) "" else Rooms.shown(text)
 
     override fun onChat(json: ByteArray) {
         val o = runCatching { JSONObject(String(json, Charsets.UTF_8)) }.getOrNull() ?: return

@@ -322,6 +322,10 @@ fun ConsolePlayScreen(
     onHostTalk: (Boolean) -> Unit = {},
     /** The host's webcam (the app asks for the camera first); null without one. */
     onHostCamera: ((Boolean) -> Unit)? = null,
+    /** The console sleeps and the room stays (Room stays while it sleeps); being woken; wake it. */
+    asleepRoom: Boolean = false,
+    waking: Boolean = false,
+    onWakeRoom: () -> Unit = {},
 ) {
     var hostOpen by remember { mutableStateOf(false) }
     BackHandler { onLeave() }
@@ -400,7 +404,19 @@ fun ConsolePlayScreen(
                     CtButton("Leave", primary = false, onClick = onLeave)
                 }
             }
-            is ConsoleSession.State.Ended -> Centre {
+            is ConsoleSession.State.Ended -> if (asleepRoom) Centre {
+                // The room stays while the console sleeps: friends wait in it, and wake it where the host lets them
+                Text("The console is asleep", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    if (waking) "Waking the console…" else "The room stays: your friends wait in it. Wake the console to play on.",
+                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp, bottom = 14.dp),
+                )
+                ButtonRow {
+                    if (!waking) CtButton("Wake the console", onClick = onWakeRoom)
+                    if (host != null) CtButton("Friends here", primary = false, onClick = { hostOpen = true })
+                    CtButton("Leave", primary = false, onClick = onLeave)
+                }
+            } else Centre {
                 Text(
                     if (session.away && !session.played) "Couldn't connect over the internet" else if (s.error) "The session ended" else "The session is over",
                     style = MaterialTheme.typography.headlineSmall,
@@ -440,6 +456,24 @@ fun ConsolePlayScreen(
         // Friends' webcams over the game while it is shared, as in a session
         if (host != null && state is ConsoleSession.State.Playing && !hostOpen)
             HostCams(host, Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 12.dp))
+        // Somebody knocks: a note on the game picture, as the desktop's; the answer is in the panel
+        if (host != null && !hostOpen) {
+            val knock by host.knocked.collectAsState()
+            knock?.let { k ->
+                LaunchedEffect(k) {
+                    kotlinx.coroutines.delay(8000)
+                    host.knockShown()
+                }
+                Box(Modifier.fillMaxSize().padding(top = 14.dp), contentAlignment = Alignment.TopCenter) {
+                    Text(
+                        "${k.name.ifBlank { "Somebody" }} wants to join · tap to answer",
+                        color = Color.White, style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(Ct.card.copy(alpha = 0.94f))
+                            .clickable { host.knockShown(); hostOpen = true }.padding(horizontal = 16.dp, vertical = 9.dp),
+                    )
+                }
+            }
+        }
         if (hostOpen && host != null) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)), contentAlignment = Alignment.Center) {
                 HostPanel(host, onStop = { hostOpen = false; onStopSharing() }, onClose = { hostOpen = false }, onTalk = onHostTalk,

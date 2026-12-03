@@ -55,6 +55,39 @@ class HostingService : Service() {
             runCatching { context.stopService(Intent(context, HostingService::class.java)) }
         }
 
+        private const val KNOCKS = "knocks"
+        private const val KNOCK_ID = 8
+
+        /**
+         * Sharing this device: somebody knocks while the app is behind the game, as the desktop's note
+         * on the game picture says it. The panel lets them in (opening the app).
+         */
+        fun knock(context: Context, k: Knock) {
+            val nm = context.getSystemService(NotificationManager::class.java) ?: return
+            if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(KNOCKS) == null)
+                nm.createNotificationChannel(NotificationChannel(KNOCKS, "Somebody wants to join", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "While you share and friends ask to join (Ask to join)."
+                })
+            val open = PendingIntent.getActivity(context, 2,
+                Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val n = NotificationCompat.Builder(context, KNOCKS)
+                .setSmallIcon(R.drawable.ic_stat_sharing)
+                .setContentTitle("${k.name.ifBlank { "Somebody" }} wants to join")
+                .setContentText((if (k.web) "From a web browser. " else "") + "Open ControlTogether to let them in.")
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .build()
+            runCatching { nm.notify(KNOCK_ID, n) }
+        }
+
+        /** Nobody waits any more: the knock's notification goes. */
+        fun knocksAnswered(context: Context) {
+            runCatching { context.getSystemService(NotificationManager::class.java)?.cancel(KNOCK_ID) }
+        }
+
         /** What the notification says now: who is here. */
         fun update(context: Context, people: Int) {
             val nm = context.getSystemService(NotificationManager::class.java) ?: return

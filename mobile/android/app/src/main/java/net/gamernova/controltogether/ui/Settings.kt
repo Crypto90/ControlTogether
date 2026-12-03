@@ -311,6 +311,7 @@ fun SettingsScreen(
                         else "Empty: your supporter key.")
                 }
                 if (relay == 2) SettingField(link, { link = it; keep.relayLink = it.trim() }, "controltogether-relay://…")
+                HostingNetwork(keep, web)
                 if (inGame) Note("Hosting settings count from the next time you share.")
             }
         }
@@ -382,6 +383,46 @@ private fun StatsGroup(keep: Keep) {
             }
         }
     }
+}
+
+/**
+ * Hosting's part of the desktop's Network page: the router opens the ports by itself (UPnP), one's own
+ * address on the internet, and the UDP ports, for friends who cannot get in through the meeting point.
+ */
+@Composable
+private fun HostingNetwork(keep: Keep, web: Boolean) {
+    var upnp by remember { mutableStateOf(keep.hostUpnp) }
+    Option(
+        "Open the ports on the router by itself",
+        if (web) "While you share, the app asks your router (UPnP) to forward these two ports, and closes them when you stop. Some routers have this turned off."
+        else "While you share, the app asks your router (UPnP) to forward this port, and closes it when you stop. Some routers have this turned off.",
+    ) {
+        Switch(
+            checked = upnp,
+            onCheckedChange = { upnp = it; keep.hostUpnp = it },
+            colors = SwitchDefaults.colors(checkedTrackColor = Ct.brandFrom, checkedThumbColor = Color.White, uncheckedTrackColor = Ct.raised),
+        )
+    }
+    var address by remember { mutableStateOf(keep.hostAddress) }
+    Option("Own internet address", "Only for a name of your own, such as myhome.dyndns.org, that stays valid when your address changes.") {
+        SettingField(address, { address = it; keep.hostAddress = it.trim() }, "Found by itself")
+    }
+    var port by remember { mutableStateOf(keep.hostPort.takeIf { it > 0 }?.toString() ?: "") }
+    var webPort by remember { mutableStateOf(keep.hostWebPort.takeIf { it > 0 }?.toString() ?: "") }
+    fun valid(text: String) = text.isEmpty() || text.toIntOrNull()?.let { it in 1..65535 } == true
+    Option("UDP port", "Forward it in your router only if a friend cannot connect.") {
+        SettingField(port, { t ->
+            port = t.filter(Char::isDigit).take(5)
+            if (valid(port)) keep.hostPort = port.toIntOrNull() ?: 0
+        }, "Any")
+    }
+    if (web) Option("UDP port for browsers", "Friends in a web browser come in on a port of their own. Forward it as well if one cannot connect.") {
+        SettingField(webPort, { t ->
+            webPort = t.filter(Char::isDigit).take(5)
+            if (valid(webPort)) keep.hostWebPort = webPort.toIntOrNull() ?: 0
+        }, port.toIntOrNull()?.takeIf { it in 1..65534 }?.let { (it + 1).toString() } ?: "Any")
+    }
+    if (!valid(port) || !valid(webPort)) Text("That is no port: 1 to 65535, or empty for any.", color = Ct.bad, style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
