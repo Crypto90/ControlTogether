@@ -128,7 +128,7 @@ fun SettingsScreen(
 
         item {
             Group("Picture") {
-                Option("Picture size", "Auto takes the smaller picture when the connection is too slow for the original.") {
+                Option("Picture at a friend's", "Auto takes the console's own picture while your connection carries it, else a smaller one the host makes. Also in the stream menu.") {
                     ButtonRow(spacing = 6.dp) {
                         listOf(0 to "Auto", 1 to "Original", 2 to "Smaller").forEach { (c, label) ->
                             CtButton(label, primary = picture == c, onClick = { onPicture(c) }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
@@ -175,6 +175,7 @@ fun SettingsScreen(
                 ConsoleMicOptions() // the console microphone at the start (OwnSettings.kt)
                 Volume("Voices", "Everyone in the voice chat.", voices) { voices = it; keep.voiceVolume = it; onVolumes() }
                 Volume("Room music", "The music the host plays to the room.", music) { music = it; keep.musicVolume = it; onVolumes() }
+                SoundBufferRow() // GuestSettings.kt
             }
         }
 
@@ -189,6 +190,8 @@ fun SettingsScreen(
                 }
             }
         }
+
+        item { GuestSettingsGroups(keep, inGame) }
 
         item { StatsGroup(keep) }
 
@@ -216,8 +219,12 @@ fun SettingsScreen(
                         colors = SwitchDefaults.colors(checkedTrackColor = Ct.brandFrom, checkedThumbColor = Color.White, uncheckedTrackColor = Ct.raised),
                     )
                 }
+                GuestControllerOptions(inGame, otherPad = padKind == Native.CONTROLLER_OTHER)
             }
         }
+
+        // Controllers › Buttons, Touchpad from the D-pad, Keyboard & mouse (GuestSettings.kt)
+        item { GuestControllerGroups() }
 
         item {
             Group("Controller skins") {

@@ -734,6 +734,8 @@ const char *ct_version(void);
 #include "ctroom.h"
 /* The desktop's renderer for the picture (Settings › Picture › Rendering, Your screen) */
 #include "ctrender.h"
+/* A guest's choices and extras: picture and sound, voice, joining again, the touchpad and motion, sounds */
+#include "ctguest.h"
 /* One's own console and game computer: quality, microphone, waking, Steam, several controllers */
 #include "ctown.h"
 

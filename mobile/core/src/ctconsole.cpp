@@ -7,6 +7,7 @@
 #include "ctmobile.h"
 #include "ctinternal.h"
 #include "ctconsole_internal.h"
+#include "ctguest_internal.h"
 
 #include <chiaki/audiosender.h>
 #include <chiaki/base64.h>
@@ -716,6 +717,8 @@ void ct_console_cancel(ct_console *c)
 
 void ct_console_set_pad(ct_console *c, const ct_pad *p)
 {
+	if(c && p)
+		ctguest::Remember(c, *p); // with the touchpad and motion of ct_console_set_touches() and the rest
 	if(!c || !p || !c->started)
 		return;
 	// Shared: the host mixes ours with the guests' and gives the console that (ctinternal::ConsoleMixed)
@@ -729,6 +732,7 @@ void ct_console_set_pad(ct_console *c, const ct_pad *p)
 		s.left_y = p->left_y;
 		s.right_x = p->right_x;
 		s.right_y = p->right_y;
+		ctguest::Extras(c, s);
 		h->SetLocalInput(s);
 		return;
 	}
@@ -741,6 +745,7 @@ void ct_console_set_pad(ct_console *c, const ct_pad *p)
 	c->pad.left_y = p->left_y;
 	c->pad.right_x = p->right_x;
 	c->pad.right_y = p->right_y;
+	ctguest::ExtrasInto(c, c->pad);
 	chiaki_session_set_controller_state(&c->session, &c->pad);
 }
 
@@ -819,6 +824,7 @@ void ct_console_free(ct_console *c)
 		chiaki_session_join(&c->session);
 	}
 	chiaki_session_fini(&c->session);
+	ctguest::Forget(c);
 	delete c;
 }
 
@@ -910,6 +916,7 @@ void ConsoleMixed(ct_console *c, const coplay::PadState &p)
 	if(!c || !c->started)
 		return;
 	std::lock_guard<std::mutex> lock(c->pad_mutex);
+	// The same buttons as the console library's (coplay::PadButton follows them)
 	c->pad.buttons = p.buttons;
 	c->pad.l2_state = p.l2;
 	c->pad.r2_state = p.r2;
@@ -917,6 +924,7 @@ void ConsoleMixed(ct_console *c, const coplay::PadState &p)
 	c->pad.left_y = p.left_y;
 	c->pad.right_x = p.right_x;
 	c->pad.right_y = p.right_y;
+	ctguest::TouchAndMotionInto(p, p.HasMotion(), c->pad); // the players' touchpads and motion too
 	chiaki_session_set_controller_state(&c->session, &c->pad);
 }
 

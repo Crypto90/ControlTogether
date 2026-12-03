@@ -63,6 +63,8 @@ class Stage
 		std::atomic<int> waiting{0};
 		std::atomic<int> errors{0};
 		void FallBack(const char *why);
+		/** Whether the renderer draws this picture (the settings ask for it; HDR kept where it has no HDR surface). */
+		bool Renders() const;
 };
 
 } // namespace picture

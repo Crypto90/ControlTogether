@@ -114,7 +114,7 @@ class Sets(private val context: Context) {
         // From an iPhone or iPad: the settings both apps keep the same way, and the picture
         val same = o.optString("platform", "android") == "android"
         if (same) clear()
-        else for (k in values.keys().asSequence().toList()) if (k !in COMMON && k != AVATAR) values.remove(k)
+        else for (k in values.keys().asSequence().toList()) if (!common(k) && k != AVATAR) values.remove(k)
         avatar.delete()
         restore(values)
         return null
@@ -198,9 +198,22 @@ class Sets(private val context: Context) {
             "look_colour", "look_colour_ds4", "look_colour_xb", "look_shape", "supporter_key", "meet_server", "rooms_server",
             "rooms_server_kept", "page_server", "streamer_mode", "notify_words", "weak_wifi", "controller_only", "log_sanitize",
             "log_verbose", "device_height", "device_fps", "device_kbps", "host_web", "voice_clean",
+            // The session settings (PlaySettings.kt)
+            "play_closing", "play_when_locked", "play_reconnect", "play_no_picture", "play_no_sound", "play_menu_combo",
+            "play_menu_buttons", "play_sound_buffer", "play_by_position", "play_background", "play_dpad_touch", "play_dpad_step",
+            "play_dpad_buttons",
+            // A guest's choices and the picture (Keep; picture_zoom not: a Float here, a Double there)
+            "voice_on", "voice_start_muted", "music_duck", "music_muted", "cam_facing", "cam_size", "cam_on_start", "show_cams",
+            "no_streams", "picture_fit", "keys_json", "lobby",
             // Hosting: who controls, each guest's statistics, the room link (HostKeep)
             "turn_policy", "turn_may_pass", "turn_minutes", "turn_host_takes", "turn_skip_absent", "guests_switch_modes",
             "stream_stats_guests", "guest_stats_items", "room_link_name", "room_link_spelling",
+            // Settings › Picture › Rendering and Your screen (Rendering.kt); the custom renderer settings: common()
+            "render_preset", "render_vsync", "render_frame_queue", "render_smooth", "render_mixer", "render_target_prim",
+            "render_target_trc", "render_target_peak", "render_target_contrast",
         )
+
+        /** One of COMMON, or a custom renderer setting ("placebo.<option>", text on both). */
+        fun common(key: String) = key in COMMON || key.startsWith("placebo.")
     }
 }

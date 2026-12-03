@@ -37,7 +37,26 @@ object Rendering {
     fun attach(context: Context) {
         if (app != null) return
         app = context.applicationContext
+        migrate()
         seed()
+    }
+
+    /**
+     * Once: the guest view's own Quality preset, Smoother motion and Blend with of earlier builds
+     * (video_quality, smooth_motion, blend_with) into these, by their names, then gone.
+     */
+    private fun migrate() {
+        val p = prefs() ?: return
+        if (!p.contains("video_quality") && !p.contains("smooth_motion") && !p.contains("blend_with")) return
+        val e = p.edit()
+        // Its Default, High quality and HQ + spatial are the desktop's presets of those names
+        if (p.contains("video_quality") && !p.contains("render_preset"))
+            e.putInt("render_preset", when (runCatching { p.getInt("video_quality", 0) }.getOrDefault(0)) { 1 -> HIGH_QUALITY; 2 -> 3; else -> 1 })
+        if (p.contains("smooth_motion") && !p.contains("render_smooth"))
+            e.putInt("render_smooth", runCatching { p.getInt("smooth_motion", 0) }.getOrDefault(0).coerceIn(0, 1))
+        if (p.contains("blend_with") && !p.contains("render_mixer"))
+            e.putInt("render_mixer", runCatching { p.getInt("blend_with", 0) }.getOrDefault(0).coerceIn(0, 3))
+        e.remove("video_quality").remove("smooth_motion").remove("blend_with").apply()
     }
 
     private fun prefs() = app?.getSharedPreferences("controltogether", Context.MODE_PRIVATE)
@@ -173,17 +192,15 @@ object Rendering {
     /** To the native side: the renderer takes them at once. */
     fun push() {
         if (!loaded || app == null) return
-        val t = text()
-        runCatching { nativeSet(t, hz, hdrScreen, peakNits) }
-        drawing.value = available && runCatching { nativeWorks() && nativeWanted(t) }.getOrDefault(false)
+        runCatching { nativeSet(text(), hz, hdrScreen, peakNits) }
     }
 
     // ---- Where the picture goes on the renderer's way, and whether it draws
 
     /**
-     * Whether the renderer draws the game picture (the settings ask for it and it works here): the
-     * game view then covers its whole box and the renderer places the picture in it (place). Compose
-     * state, false again for good once the renderer failed on this device.
+     * Whether the renderer draws the game picture now, as the native side says each time a decoder
+     * starts (the settings ask for it, it works here, HDR is kept): the game view then covers its
+     * whole box and the renderer places the picture in it (place). Compose state.
      */
     val drawing = mutableStateOf(false)
 
@@ -194,10 +211,10 @@ object Rendering {
         runCatching { nativePlace(f, zoom.coerceIn(-1f, 4f)) }
     }
 
-    /** The native side: the renderer failed here (on its GL thread). */
+    /** The native side (picture.cpp, any thread): whether the renderer draws the picture from now on. */
     @JvmStatic
-    fun failed() {
-        Handler(Looper.getMainLooper()).post { drawing.value = false }
+    fun shown(renderer: Boolean) {
+        Handler(Looper.getMainLooper()).post { drawing.value = renderer }
     }
 
     /**
@@ -274,8 +291,6 @@ object Rendering {
     @JvmStatic private external fun nativeSet(text: String, refreshHz: Float, hdrScreen: Boolean, peakNits: Float)
     @JvmStatic private external fun nativeAvailable(): Boolean
     @JvmStatic private external fun nativePlace(fit: Int, zoom: Float)
-    @JvmStatic private external fun nativeWorks(): Boolean
-    @JvmStatic private external fun nativeWanted(text: String): Boolean
     @JvmStatic private external fun nativeOptions(): String
     @JvmStatic private external fun nativeDelay(text: String, fps: Double, hz: Double): Double
 }

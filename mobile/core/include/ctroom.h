@@ -344,8 +344,9 @@ int ct_host_set_servers(ct_host *host, const char *meet, const char *rooms, cons
  */
 int ct_recent_look(const char *invite, const ct_callbacks *callbacks);
 /*
- * Before ct_session_connect(): "With my controller only" (I play on the TV, in front of the host's
- * screen): no picture, sound, voices, music or webcams come; the controller plays as ever.
+ * "With my controller only" (I play on the TV, in front of the host's screen): no picture, sound or
+ * music come; the controller plays as ever, the voices and webcams as chosen (as the desktop's).
+ * The same as ct_session_set_picture_and_sound(session, !on) (ctguest.h), also while joined.
  */
 void ct_session_set_controller_only(ct_session *session, int on);
 /* The co-play protocol's version: a public room's "proto" in the list has to be the same to be joined. */

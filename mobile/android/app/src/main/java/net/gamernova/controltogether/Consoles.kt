@@ -364,7 +364,8 @@ class ConsoleSession private constructor(
         data object Connecting : State()
         data object Playing : State()
         data class Pin(val incorrect: Boolean) : State()
-        data class Ended(val why: String, val error: Boolean) : State()
+        /** lost: the connection broke (not stopped, not put to rest): Reconnect by itself may get it back. */
+        data class Ended(val why: String, val error: Boolean, val lost: Boolean = false) : State()
     }
 
     private val _state = MutableStateFlow<State>(State.Connecting)
@@ -416,8 +417,24 @@ class ConsoleSession private constructor(
     private var closed = false
     /** The start runs (blocking, not under the lock): close() asks it to give up, and it is freed after. */
     private var starting = false
-    private val out = AudioOut()
+    private val out = AudioOut(game = true)
     @Volatile var volume = 1f
+    /** A console, not a game computer (General › Closing the stream, Reconnect by itself). */
+    val console: Boolean get() = label != "Game computer"
+    /** We asked it to rest or sleep: its end is no loss. */
+    @Volatile private var sleepAsked = false
+
+    /** General › While streaming › On this device: the picture off here (friends still get it). */
+    private fun shownSurface(): Surface? = if (PlaySettings.noPicture) null else surface
+
+    /** On this device switched while it plays (the share sheet's I play on the TV): the picture goes or comes. */
+    fun pictureChanged() = synchronized(lock) {
+        val off = PlaySettings.noPicture
+        if (off == pictureOff) return@synchronized
+        pictureOff = off
+        if (handle != 0L && !closed) Native.setSurface(handle, shownSurface())
+    }
+    private var pictureOff = PlaySettings.noPicture
 
     fun begin() {
         thread(name = "ct-own") {
@@ -434,7 +451,7 @@ class ConsoleSession private constructor(
                 }
                 handle = h
                 starting = true
-                Native.setSurface(h, surface)
+                Native.setSurface(h, shownSurface())
                 prepare(h)
             }
             // A game computer's start waits for its picture, one through PSN for the way: not under the lock
@@ -503,7 +520,7 @@ class ConsoleSession private constructor(
 
     fun setSurface(s: Surface?) = synchronized(lock) {
         surface = s
-        if (handle != 0L && !closed) Native.setSurface(handle, s)
+        if (handle != 0L && !closed) Native.setSurface(handle, shownSurface())
     }
 
     fun surfaceGone(s: Surface) = synchronized(lock) {
@@ -519,6 +536,9 @@ class ConsoleSession private constructor(
         if (handle != 0L && !closed) Native.setPad(handle, p.buttons, p.l2, p.r2, p.lx, p.ly, p.rx, p.ry)
     }
 
+    /** The touchpad's fingers and the motion of the controller in hand (GuestNative's form). */
+    fun setTouches(t: IntArray) = synchronized(lock) { if (handle != 0L && !closed) GuestNative.ownTouches(handle, t) }
+    fun setMotion(m: FloatArray?, timeUs: Long) = synchronized(lock) { if (handle != 0L && !closed) GuestNative.ownMotion(handle, m, timeUs) }
     /** The desktop's "Disconnect controller": your controllers stop playing until you connect them again. */
     private val _controllerOff = MutableStateFlow(false)
     val controllerOff: StateFlow<Boolean> = _controllerOff
@@ -536,7 +556,12 @@ class ConsoleSession private constructor(
     }
 
     /** Puts it to rest (a console) or to sleep (a game computer); the session ends with it. */
-    fun sleep() = synchronized(lock) { if (handle != 0L && !closed) toSleep(handle) }
+    fun sleep() = synchronized(lock) {
+        if (handle != 0L && !closed) {
+            sleepAsked = true
+            toSleep(handle)
+        }
+    }
 
     // ---- the rest of what the desktop's stream menu does with it
 
@@ -653,7 +678,10 @@ class ConsoleSession private constructor(
             "psn" -> _step.value = o.optString("step")
             // Its login PIN saved (Your consoles › PIN): entered for it, unless it was wrong (as the desktop's)
             "pin" -> if (savedPin.length == 4 && !o.optBoolean("incorrect")) loginPin(savedPin) else _state.value = State.Pin(o.optBoolean("incorrect"))
-            "quit" -> _state.value = State.Ended(o.optString("reason"), o.optBoolean("error"))
+            "quit" -> o.optBoolean("error").let { error ->
+                // lost: Reconnect by itself may get it back (not stopped, not put to rest)
+                _state.value = State.Ended(o.optString("reason"), error, lost = error && played && !sleepAsked)
+            }
             "waking" -> {
                 woken = true
                 _waking.value = true
@@ -714,6 +742,7 @@ class ConsoleSession private constructor(
     }
 
     override fun onAudio(stream: Int, pcm: ShortArray, count: Int, channels: Int, rate: Int) {
+        if (PlaySettings.noSound) return // General › While streaming › On this device: no sound here
         out.volume = volume
         out.write(pcm, count, channels, rate)
     }

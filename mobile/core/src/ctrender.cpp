@@ -394,6 +394,7 @@ struct ct_render
 
 	std::string description;
 	int failures = 0;
+	bool out_hdr = false; // the last picture went out as HDR (ct_render_output_hdr)
 };
 
 namespace {
@@ -1434,6 +1435,7 @@ extern "C" int ct_render_draw(ct_render *r, double time_s)
 		ScreenOverrides(r, &c, base_min);
 		target.color.hdr.min_luma = c.hdr.min_luma;
 	}
+	r->out_hdr = pl_color_transfer_is_hdr(target.color.transfer);
 	// Where the picture goes (ct_render_place): Fit keeps its shape, black around it where the
 	// screen's is another; Zoom may reach beyond the screen, which libplacebo cuts (its source with it)
 	{
@@ -1477,6 +1479,8 @@ extern "C" int ct_render_paced(const ct_render *r) { return r && r->queued ? 1 :
 
 extern "C" int ct_render_vsync(const ct_render *r) { return r && r->settings.vsync ? 1 : 0; }
 
+extern "C" int ct_render_output_hdr(const ct_render *r) { return r && r->out_hdr ? 1 : 0; }
+
 extern "C" const char *ct_render_describe(const ct_render *r) { return r ? r->description.c_str() : ""; }
 
 #else // without libplacebo
@@ -1494,6 +1498,7 @@ extern "C" int ct_render_push_nv12(ct_render *, const void *, size_t, const void
 extern "C" int ct_render_draw(ct_render *, double) { return -1; }
 extern "C" int ct_render_paced(const ct_render *) { return 0; }
 extern "C" int ct_render_vsync(const ct_render *) { return 0; }
+extern "C" int ct_render_output_hdr(const ct_render *) { return 0; }
 extern "C" const char *ct_render_describe(const ct_render *) { return ""; }
 
 #endif

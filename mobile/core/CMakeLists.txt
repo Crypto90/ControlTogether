@@ -121,6 +121,8 @@ add_library(ctmobile STATIC include/ctmobile.h src/ctmobile.cpp src/ctgc.cpp src
 	"${CTMOBILE_ROOT}/gui/src/keymousepad.cpp")
 # The DualSense's effects and haptics, and the picture's colours (HDR)
 target_sources(ctmobile PRIVATE src/ctfeedback.cpp src/ctvideo.cpp)
+# A guest's choices and extras (include/ctguest.h): the touchpad and motion, the controller's extras, sounds
+target_sources(ctmobile PRIVATE include/ctguest.h src/ctguest_internal.h src/ctguest.cpp)
 target_include_directories(ctmobile PRIVATE "${CTMOBILE_ROOT}/gui/include")
 
 # The room's extras (include/ctroom.h): one's own music to the room, the chat's emoji and link
@@ -146,7 +148,7 @@ target_sources(ctmobile PRIVATE include/ctroom.h src/ctroom_internal.h src/ctroo
 target_sources(ctmobile PRIVATE src/ctsettings.cpp)
 target_include_directories(ctmobile PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 if(CTMOBILE_CONSOLE)
-	target_sources(ctmobile PRIVATE src/ctconsole.cpp src/ctpsn.cpp src/ctconsole_internal.h)
+	target_sources(ctmobile PRIVATE src/ctconsole.cpp src/ctpsn.cpp src/ctconsole_internal.h src/ctguest_console.cpp)
 	target_link_libraries(ctmobile PRIVATE chiaki-lib)
 	# Sharing: the router forwards the ports while it runs (UPnP), as the desktop's Network page has it,
 	# with the miniupnpc built for the console library

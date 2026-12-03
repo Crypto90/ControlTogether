@@ -23,6 +23,7 @@
 #include <cstring>
 #include <functional>
 #include <mutex>
+#include <memory>
 #include <string>
 #include <map>
 #include <set>
@@ -982,6 +983,15 @@ static void TestRender()
 	};
 	const auto hdr_hq = shot10("preset=high_quality\n", 1);
 	CHECK(Brightness(hdr_hq) > 30.0);
+	CHECK(ct_render_output_hdr(r) == 0); // an SDR surface: fitted to SDR
+	// A surface that takes HDR (PQ in BT.2020, as the app makes it): the picture goes out as HDR
+	ct_render_screen(r, W, H, 60.0, 1, 1000.0f);
+	const auto hdr_out = shot10("preset=high_quality\n", 1);
+	CHECK(ct_render_output_hdr(r) == 1);
+	CHECK(Changes("An HDR surface: PQ instead of SDR", Apart(hdr_hq, hdr_out), 2.0));
+	ct_render_screen(r, W, H, 60.0, 0, 0.0f);
+	shot10("preset=high_quality\n", 1);
+	CHECK(ct_render_output_hdr(r) == 0);
 	CHECK(Changes("Peak brightness: 1000 nits", Apart(hdr_hq, shot10("preset=high_quality\ntarget_peak=1000\n", 1)), 0.5));
 	const auto clip = shot10("preset=custom\nplacebo.tone_mapping=clip\nplacebo.peak_detect=no\n", 1);
 	CHECK(Changes("Colour mapping: tone mapping clip to bt2390",
@@ -1109,6 +1119,382 @@ static void TestRender()
 #else
 	std::printf("The renderer's drawing is tested on Linux (Mesa's EGL)\n");
 #endif
+}
+
+/** What a guest's own choices and extras do (ctguest.h), at the host. */
+struct ExtrasSeen
+{
+	std::mutex mutex;
+	std::string state, events;
+	std::atomic<int> ended{-1};
+	std::atomic<int> voice{0}, music{0};
+	std::atomic<int> music_peak{0};
+};
+
+static ct_callbacks ExtrasCallbacks(ExtrasSeen &seen)
+{
+	ct_callbacks cb{};
+	cb.user = &seen;
+	cb.state = [](void *u, const char *json) {
+		auto *s = static_cast<ExtrasSeen *>(u);
+		std::lock_guard<std::mutex> lock(s->mutex);
+		s->state = json;
+	};
+	cb.console = [](void *u, const char *json) {
+		auto *s = static_cast<ExtrasSeen *>(u);
+		std::lock_guard<std::mutex> lock(s->mutex);
+		s->events += json;
+		s->events += '\n';
+	};
+	cb.ended = [](void *u, int reason) { static_cast<ExtrasSeen *>(u)->ended = reason; };
+	cb.audio = [](void *u, int stream, const int16_t *pcm, size_t frames, int channels, int) {
+		auto *s = static_cast<ExtrasSeen *>(u);
+		if(stream >= CT_STREAM_VOICE)
+			s->voice++;
+		else if(stream == CT_STREAM_MUSIC)
+		{
+			int peak = 0;
+			for(size_t i = 0; i < frames * static_cast<size_t>(channels); i++)
+				peak = std::max(peak, std::abs(static_cast<int>(pcm[i])));
+			s->music_peak = peak;
+			s->music++;
+		}
+	};
+	return cb;
+}
+
+static void PadExtras()
+{
+	// The stream menu's buttons, held together: once, and the D-pad as the touchpad
+	ct_padfx *fx = ct_padfx_new();
+	const uint32_t menu = ct_button_from_index(9) | ct_button_from_index(10) | ct_button_from_index(11) | ct_button_from_index(12);
+	CHECK(menu == (CT_BUTTON_L1 | CT_BUTTON_R1 | CT_BUTTON_L3 | CT_BUTTON_R3));
+	CHECK(ct_button_from_index(0) == 0 && ct_button_from_index(17) == 0);
+	ct_padfx_set_menu_buttons(fx, menu);
+	ct_pad in{}, out{};
+	ct_touch t{};
+	in.buttons = CT_BUTTON_L1 | CT_BUTTON_R1 | CT_BUTTON_L3;
+	CHECK(ct_padfx_apply(fx, &in, 0, &out, &t) == 0);
+	in.buttons |= CT_BUTTON_R3;
+	CHECK((ct_padfx_apply(fx, &in, 10, &out, &t) & CT_PADFX_MENU) != 0);
+	CHECK((ct_padfx_apply(fx, &in, 20, &out, &t) & CT_PADFX_MENU) == 0); // held on: not again
+	in.buttons = 0;
+	ct_padfx_apply(fx, &in, 30, &out, &t);
+	// Swipe with the D-pad: L1 + R1 + D-pad up switches, then left touches the left edge and right swipes across
+	ct_padfx_set_dpad_touch(fx, 30, CT_BUTTON_L1 | CT_BUTTON_R1 | CT_BUTTON_DPAD_UP);
+	in.buttons = CT_BUTTON_DPAD_LEFT;
+	ct_padfx_apply(fx, &in, 40, &out, &t);
+	CHECK(out.buttons == CT_BUTTON_DPAD_LEFT && t.id < 0); // the D-pad as it is, at first
+	in.buttons = CT_BUTTON_L1 | CT_BUTTON_R1 | CT_BUTTON_DPAD_UP;
+	ct_padfx_apply(fx, &in, 50, &out, &t);
+	in.buttons = 0;
+	ct_padfx_apply(fx, &in, 60, &out, &t);
+	ct_padfx_apply(fx, &in, 700, &out, &t); // the switch's own D-pad up touched; lifted after half a second
+	CHECK(t.id < 0);
+	in.buttons = CT_BUTTON_DPAD_LEFT;
+	CHECK((ct_padfx_apply(fx, &in, 1000, &out, &t) & CT_PADFX_AGAIN) != 0);
+	CHECK(out.buttons == 0 && t.id >= 0 && t.x == 0 && t.y == 539);
+	const int finger = t.id;
+	in.buttons = CT_BUTTON_DPAD_RIGHT;
+	ct_padfx_apply(fx, &in, 1100, &out, &t); // ten steps of 30
+	CHECK(t.id == finger && t.x == 300);
+	in.buttons = 0;
+	CHECK((ct_padfx_apply(fx, &in, 1200, &out, &t) & CT_PADFX_AGAIN) != 0 && t.id == finger); // stays a moment
+	// Pressed again within half a second: the same finger goes on from where it is
+	in.buttons = CT_BUTTON_DPAD_DOWN | CT_BUTTON_CROSS;
+	ct_padfx_apply(fx, &in, 1400, &out, &t);
+	ct_padfx_apply(fx, &in, 1450, &out, &t);
+	CHECK(t.id == finger && t.x == 300 && t.y == 539 + 150);
+	CHECK(out.buttons == CT_BUTTON_CROSS); // no D-pad for the game meanwhile, the rest as it is
+	// Far down: it stops at the edge
+	ct_padfx_apply(fx, &in, 9000, &out, &t);
+	CHECK(t.id == finger && t.y == 1079);
+	in.buttons = 0;
+	ct_padfx_apply(fx, &in, 9010, &out, &t);
+	ct_padfx_apply(fx, &in, 9600, &out, &t);
+	CHECK(t.id < 0);
+	// After the lift a new finger, at the edge of the direction pressed
+	in.buttons = CT_BUTTON_DPAD_UP;
+	ct_padfx_apply(fx, &in, 9700, &out, &t);
+	CHECK(t.id >= 0 && t.id != finger && t.x == 959 && t.y == 0);
+	// The switch again: the D-pad is the D-pad, the switch's buttons reach the game
+	in.buttons = CT_BUTTON_L1 | CT_BUTTON_R1 | CT_BUTTON_DPAD_UP;
+	ct_padfx_apply(fx, &in, 9800, &out, &t);
+	in.buttons = CT_BUTTON_DPAD_LEFT;
+	ct_padfx_apply(fx, &in, 10500, &out, &t);
+	CHECK(out.buttons == CT_BUTTON_DPAD_LEFT && t.id < 0);
+	// Off in the settings: nothing changes, whatever is held
+	ct_padfx_set_dpad_touch(fx, 0, CT_BUTTON_L1 | CT_BUTTON_R1 | CT_BUTTON_DPAD_UP);
+	in.buttons = CT_BUTTON_L1 | CT_BUTTON_R1 | CT_BUTTON_DPAD_UP;
+	ct_padfx_apply(fx, &in, 10600, &out, &t);
+	in.buttons = CT_BUTTON_DPAD_LEFT;
+	ct_padfx_apply(fx, &in, 10700, &out, &t);
+	CHECK(out.buttons == CT_BUTTON_DPAD_LEFT && t.id < 0);
+	ct_padfx_free(fx);
+
+	// The sounds: the desktop's speaker test, and the two turn sounds, distinct
+	CHECK(ct_sound(CT_SOUND_SPEAKER_TEST, nullptr, 0) == 3200 * 48);
+	int steps[4];
+	ct_sound_speaker_steps(steps);
+	CHECK(steps[1] == 850 && steps[3] == 3200);
+	{
+		// The left alone first, the right next, then both; about -9 dBFS at its loudest, fading out
+		std::vector<int16_t> chime(3200 * 48 * 2);
+		CHECK(ct_sound(CT_SOUND_SPEAKER_TEST, chime.data(), 3200 * 48) == 3200 * 48);
+		auto peak = [&](size_t from_ms, size_t to_ms, int side) {
+			int m = 0;
+			for(size_t i = from_ms * 48; i < to_ms * 48; i++)
+				m = std::max(m, std::abs(static_cast<int>(chime[2 * i + side])));
+			return m;
+		};
+		CHECK(peak(0, 840, 0) > 4000 && peak(0, 840, 1) < 50);
+		CHECK(peak(860, 1690, 1) > 4000);
+		CHECK(peak(1710, 2500, 0) > 2000 && peak(1710, 2500, 1) > 2000);
+		CHECK(std::max(peak(0, 3200, 0), peak(0, 3200, 1)) <= 11500);
+		CHECK(peak(3195, 3200, 0) < 600);
+	}
+	const size_t soon = ct_sound(CT_SOUND_TURN_SOON, nullptr, 0), now = ct_sound(CT_SOUND_TURN_NOW, nullptr, 0);
+	CHECK(soon > 48000 && now > 48000);
+	std::vector<int16_t> a(soon * 2), b(now * 2);
+	CHECK(ct_sound(CT_SOUND_TURN_SOON, a.data(), soon) == soon);
+	ct_sound(CT_SOUND_TURN_NOW, b.data(), now);
+	int peak = 0;
+	for(int16_t v : a)
+		peak = std::max(peak, std::abs(static_cast<int>(v)));
+	CHECK(peak > 10000 && peak < 12000); // about -9 dBFS
+	CHECK(a.back() == 0 && b.back() == 0); // faded out
+	CHECK(!std::equal(a.begin(), a.begin() + 48000, b.begin()));
+	CHECK(ct_sound(99, nullptr, 0) == 0);
+
+	// The microphone's level, on the desktop's scale, and its mark
+	CHECK(ct_voice_gate() == 23);
+	std::vector<int16_t> quiet(960, 0), loud(960, 8000);
+	CHECK(ct_voice_level(quiet.data(), quiet.size()) == 0);
+	CHECK(ct_voice_level(loud.data(), loud.size()) == 79); // -12 dBFS
+
+	// Keyboard and mouse as set in the settings: Cross on A instead of Space, the aim's options
+	ct_keypad *k = ct_keypad_new();
+	ct_keypad_unbind_all(k);
+	ct_keypad_bind(k, 0, 0x04);
+	CHECK(ct_keypad_press(k, 0x2C, 1) == CT_KEYPAD_NOTHING);
+	CHECK(ct_keypad_press(k, 0x04, 1) == CT_KEYPAD_BOUND);
+	ct_pad kp{};
+	ct_keypad_state(k, 0, &kp);
+	CHECK(kp.buttons == CT_BUTTON_CROSS);
+	const double curve[4] = { 0.1, 0.2, 0.5, 0.9 };
+	ct_keypad_options(k, 1, 2.0, 2.0, curve, 0.1, 30, 0.5, 0, 1, 0.4);
+	ct_keypad_bind(k, 27, 0x41);
+	CHECK(ct_keypad_press(k, 0x41, 1) == CT_KEYPAD_CATCH);
+	ct_keypad_free(k);
+}
+
+static void GuestExtras()
+{
+	HostConfig hc;
+	hc.port = 0;
+	hc.secret = GenerateSecret();
+	hc.name = "Juno";
+	std::atomic<int> sleep_asked{0};
+	HostCallbacks hcb;
+	hcb.on_sleep_requested = [&](uint8_t, const std::string &) { sleep_asked++; };
+	auto host = std::make_unique<Host>(hc, hcb);
+	std::string error;
+	CHECK(host->Start(&error));
+	StreamInfo info;
+	info.codec = VideoCodec::H264;
+	info.width = 1280;
+	info.height = 720;
+	info.fps = 60;
+	host->SetStreamInfo(info);
+	const uint16_t port = host->Port();
+	Invite invite;
+	invite.host = "127.0.0.1";
+	invite.port = port;
+	invite.secret = hc.secret;
+	const std::string link = EncodeInvite(invite);
+
+	ExtrasSeen seen;
+	ct_callbacks cb = ExtrasCallbacks(seen);
+	char err[256] = "";
+	ct_session *s = ct_session_new(link.c_str(), "Vale", 0x77, CT_CONTROLLER_DUALSENSE, &cb, err, sizeof(err));
+	CHECK(s != nullptr);
+	if(!s)
+		return;
+	CHECK(ct_session_set_network(s, 0, "") == 1);
+	// Before joining: with the controller only, left out of streams
+	ct_session_set_picture_and_sound(s, 0);
+	ct_session_set_no_streams(s, 1);
+	CHECK(ct_session_connect(s, err, sizeof(err)) == 1);
+	ct_session_start(s);
+	auto guest = [&](GuestInfo &out) {
+		for(const GuestInfo &g : host->Guests())
+			if(g.name == "Vale")
+			{
+				out = g;
+				return true;
+			}
+		return false;
+	};
+	GuestInfo g;
+	CHECK(WaitFor([&] { return guest(g) && (g.media & kMediaNoStreams); }, 3000));
+	CHECK(!(g.want & kWantVideo) && !(g.want & kWantAudio) && !(g.want & kWantMusic));
+	CHECK((g.want & kWantVoice) && (g.want & kWantCams));
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(seen.mutex);
+		return seen.state.find("\"noStreams\":true") != std::string::npos;
+	}, 3000));
+	// Picture and sound again; the voice chat left, the webcams of the others off
+	ct_session_set_picture_and_sound(s, 1);
+	ct_session_set_voice(s, 0);
+	ct_session_set_cams(s, 0);
+	CHECK(WaitFor([&] { return guest(g) && (g.want & kWantVideo) && (g.want & kWantMusic) && !(g.want & kWantVoice) && !(g.want & kWantCams); }, 3000));
+	ct_session_set_voice(s, 1);
+	ct_session_set_music_on(s, 0);
+	CHECK(WaitFor([&] { return guest(g) && (g.want & kWantVoice) && !(g.want & kWantMusic); }, 3000));
+	ct_session_set_music_on(s, 1);
+
+	// The picture's numbers as the app sees them reach the host's statistics of its guests
+	CHECK(WaitFor([&] {
+		ct_session_set_shown_stats(s, 30.0, 4.5, 2);
+		for(const GuestStatsInfo &st : host->GuestStats())
+			if(st.name == "Vale" && st.have_report)
+				return st.report.shown_fps_x10 == 300 && st.report.decode_x10 == 45 && st.report.frames_dropped == 2;
+		return false;
+	}, 5000));
+
+	// The touchpad and the motion reach the host
+	ct_pad pad{};
+	pad.buttons = CT_BUTTON_TOUCHPAD;
+	ct_session_set_pad(s, &pad);
+	ct_touch fingers[2] = { { 5, 960, 540 }, { -1, 0, 0 } };
+	ct_session_set_touches(s, fingers);
+	CHECK(WaitFor([&] {
+		const PadState m = host->MixedInput();
+		return (m.buttons & CT_BUTTON_TOUCHPAD) && m.touches[0].id >= 0 && m.touches[0].x == 960 && m.touches[0].y == 540;
+	}, 3000));
+	const int8_t first_touch = host->MixedInput().touches[0].id;
+	fingers[0] = { 6, 100, 100 }; // another finger: another touch
+	ct_session_set_touches(s, fingers);
+	CHECK(WaitFor([&] { const PadState m = host->MixedInput(); return m.touches[0].x == 100 && m.touches[0].id != first_touch; }, 3000));
+	for(int i = 0; i < 40; i++)
+	{
+		ct_motion m{ 0.5f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, static_cast<uint64_t>(i) * 5000 };
+		ct_session_set_motion(s, &m);
+	}
+	CHECK(WaitFor([&] {
+		const PadState m = host->MixedInput();
+		return std::fabs(m.gyro[0] - 0.5f) < 0.001f && std::fabs(m.accel[1] - 1.0f) < 0.001f && std::fabs(m.orient[3] - 1.0f) > 0.01f;
+	}, 3000));
+	ct_session_set_motion(s, nullptr);
+	CHECK(WaitFor([&] { return !host->MixedInput().HasMotion(); }, 3000));
+
+	// Disconnect controller: nothing reaches the game, nobody sees a controller of ours
+	pad.buttons = CT_BUTTON_CROSS;
+	ct_session_set_pad(s, &pad);
+	CHECK(WaitFor([&] { return (host->MixedInput().buttons & CT_BUTTON_CROSS) != 0; }, 3000));
+	ct_session_set_controller_off(s, 1);
+	CHECK(WaitFor([&] { return host->MixedInput().buttons == 0 && guest(g) && g.controller == ControllerKind::None; }, 3000));
+	ct_session_set_pad(s, &pad);
+	std::this_thread::sleep_for(std::chrono::milliseconds(200));
+	CHECK(host->MixedInput().buttons == 0);
+	ct_session_set_controller_off(s, 0);
+	CHECK(WaitFor([&] { return (host->MixedInput().buttons & CT_BUTTON_CROSS) && guest(g) && g.controller == ControllerKind::DualSense; }, 3000));
+
+	// The room's music goes down while someone talks, and voices muted for us are not handed on
+	int oerr = 0;
+	OpusEncoder *menc = opus_encoder_create(48000, 2, OPUS_APPLICATION_AUDIO, &oerr);
+	OpusEncoder *venc = opus_encoder_create(48000, 1, OPUS_APPLICATION_VOIP, &oerr);
+	std::vector<int16_t> tone(960 * 2), speech(960);
+	for(size_t i = 0; i < 960; i++)
+	{
+		tone[2 * i] = tone[2 * i + 1] = static_cast<int16_t>(12000.0 * std::sin(i * 2 * 3.14159265 * 400 / 48000));
+		speech[i] = static_cast<int16_t>(9000.0 * std::sin(i * 2 * 3.14159265 * 220 / 48000));
+	}
+	host->SetLocalMedia(kMediaVoice | kMediaMusic);
+	auto push = [&](int frames, bool talk) {
+		for(int i = 0; i < frames; i++)
+		{
+			uint8_t packet[1500];
+			int n = opus_encode(menc, tone.data(), 960, packet, sizeof(packet));
+			host->PushMusic(packet, static_cast<size_t>(n));
+			if(talk)
+			{
+				n = opus_encode(venc, speech.data(), 960, packet, sizeof(packet));
+				host->PushVoice(packet, static_cast<size_t>(n));
+			}
+			std::this_thread::sleep_for(std::chrono::milliseconds(20));
+		}
+	};
+	push(25, false);
+	CHECK(WaitFor([&] { return seen.music > 10; }, 3000));
+	const int loud_music = seen.music_peak;
+	CHECK(loud_music > 6000);
+	push(40, true);
+	CHECK(seen.voice > 10);
+	CHECK(seen.music_peak < loud_music / 2);
+	ct_session_mute_player(s, 0, 1);
+	push(10, true);
+	const int voices = seen.voice;
+	push(30, true);
+	CHECK(seen.voice == voices); // muted for us
+	CHECK(seen.music_peak > loud_music * 3 / 4); // and no longer lowering the music
+	ct_session_mute_player(s, 0, 0);
+	opus_encoder_destroy(menc);
+	opus_encoder_destroy(venc);
+
+	// The host gets its console back: joined again by itself, the same player, the choices kept
+	ct_session_set_no_streams(s, 1);
+	host->StopForReconnect();
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(seen.mutex);
+		return seen.events.find("{\"event\":\"rejoin\",\"state\":\"host\"}") != std::string::npos;
+	}, 8000));
+	CHECK(ct_session_rejoining(s) == 1);
+	host.reset();
+	hc.port = port;
+	host = std::make_unique<Host>(hc, hcb);
+	CHECK(host->Start(&error));
+	host->SetStreamInfo(info);
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(seen.mutex);
+		return seen.events.find("{\"event\":\"rejoin\",\"state\":\"back\"}") != std::string::npos;
+	}, 15000));
+	CHECK(seen.ended == -1);
+	CHECK(ct_session_rejoining(s) == 0);
+	CHECK(WaitFor([&] { return guest(g) && (g.media & kMediaNoStreams) && g.controller == ControllerKind::DualSense; }, 3000));
+	// What was held goes to the new connection too
+	CHECK(WaitFor([&] { return (host->MixedInput().buttons & CT_BUTTON_CROSS) != 0; }, 3000));
+	char buf[512];
+	CHECK(ct_session_stats_json(s, buf, sizeof(buf)) < sizeof(buf));
+
+	// The last one out may put the console to rest; leaving with it asks the host
+	host->SetGuestsMaySleep(true);
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(seen.mutex);
+		const size_t at = seen.state.find("\"Vale\"");
+		return at != std::string::npos && seen.state.find("\"maySleep\":true", at) != std::string::npos;
+	}, 3000));
+	ct_session_set_leave_rest(s, 1);
+	ct_session_free(s);
+	CHECK(WaitFor([&] { return sleep_asked > 0; }, 3000));
+	host->Stop();
+
+	// Joining again can be switched off: a host getting its console back ends the session
+	auto host2 = std::make_unique<Host>(hc, hcb);
+	CHECK(host2->Start(&error));
+	host2->SetStreamInfo(info);
+	ExtrasSeen seen2;
+	ct_callbacks cb2 = ExtrasCallbacks(seen2);
+	ct_session *s2 = ct_session_new(link.c_str(), "Vale", 0x78, CT_CONTROLLER_NONE, &cb2, err, sizeof(err));
+	CHECK(s2 && ct_session_set_network(s2, 0, "") == 1);
+	ct_session_set_rejoin(s2, 0);
+	CHECK(ct_session_connect(s2, err, sizeof(err)) == 1);
+	ct_session_start(s2);
+	CHECK(WaitFor([&] { return !host2->Guests().empty(); }, 3000));
+	host2->StopForReconnect();
+	CHECK(WaitFor([&] { return seen2.ended == CT_END_HOST_RECONNECTING; }, 8000));
+	ct_session_free(s2);
+	host2->Stop();
 }
 
 // ------------------------------------------------------------------ room controls (ctmobile.h "room controls")
@@ -1580,6 +1966,59 @@ static void RoomControls()
 	}
 }
 
+/**
+ * Closing the stream as a guest: the host's Last one out may rest it lets the last friend in ask
+ * for rest ("maySleep" on their player); leaving that way, the host's app hears "sleep". Without
+ * it, nothing is asked.
+ */
+static void GuestRests()
+{
+	char why[256] = "";
+	ControlSeen hs;
+	ct_callbacks hcb = ControlCallbacks(hs);
+	ct_host *h = ct_host_new("Rest", nullptr, 0, 7, 0, &hcb, why, sizeof(why));
+	CHECK(h != nullptr);
+	if(!h)
+		return;
+	ct_host_set_network(h, 0, "off");
+	char inv[1024] = "";
+	CHECK(ct_host_start(h, "127.0.0.1", inv, sizeof(inv), why, sizeof(why)) == 1);
+	GuestSeen ava, ben;
+	ct_callbacks acb = GuestCallbacks(ava), bcb = GuestCallbacks(ben);
+	// Not allowed: an ordinary goodbye
+	ct_session *b = ct_session_new(inv, "Ben", 502, CT_CONTROLLER_XBOX, &bcb, why, sizeof(why));
+	CHECK(b != nullptr);
+	if(b)
+	{
+		CHECK(ct_session_connect(b, why, sizeof(why)) == 1);
+		ct_session_start(b);
+		CHECK(WaitFor([&] { return ben.Says("\"maySleep\":false"); }, 3000));
+		ct_session_set_leave_rest(b, 1);
+		ct_session_free(b);
+		CHECK(WaitFor([&] { return !hs.Says("\"Ben\""); }, 3000));
+		CHECK(!hs.Heard("\"event\":\"sleep\""));
+	}
+	// Allowed, and the last one in
+	ct_host_set_guests_may_sleep(h, 1);
+	ct_session *a = ct_session_new(inv, "Ava", 501, CT_CONTROLLER_DUALSENSE, &acb, why, sizeof(why));
+	CHECK(a != nullptr);
+	if(a)
+	{
+		CHECK(ct_session_connect(a, why, sizeof(why)) == 1);
+		ct_session_start(a);
+		// Her own player's maySleep (the host's own entry has one too)
+		CHECK(WaitFor([&] {
+			std::lock_guard<std::mutex> lock(ava.mutex);
+			const size_t at = ava.state.find("\"name\":\"Ava\"");
+			return at != std::string::npos && ava.state.find("\"maySleep\":true", at) == ava.state.find("\"maySleep\":", at);
+		}, 3000));
+		ct_session_set_leave_rest(a, 1);
+		ct_session_free(a);
+		CHECK(WaitFor([&] { return hs.Heard("\"event\":\"sleep\"") && hs.Heard("\"name\":\"Ava\""); }, 3000));
+	}
+	ct_host_free(h);
+}
+
 // ------------------------------------------------------------------ hosting: turns, each their own, chat
 
 /** What a player of the turns test sees: the state, the chat and its marks, rumble. */
@@ -2009,6 +2448,8 @@ int main()
 {
 	TestVideoColour();
 	TestRender();
+	PadExtras();
+	GuestExtras();
 
 	// A host, as the desktop app runs it while sharing its console
 	HostConfig hc;
@@ -2388,6 +2829,24 @@ int main()
 	std::vector<int16_t> speech(441 * 4, 2000); // 40 ms at 44.1 kHz: resampled to two 20 ms frames
 	ct_session_mic(s, speech.data(), speech.size(), 44100);
 	CHECK(WaitFor([&] { return host_voice > 0; }, 3000));
+	{
+		// Half a second after the last loud moment (450 ms), quiet frames are left out
+		std::vector<int16_t> hush(960 * 30, 0);
+		ct_session_mic(s, hush.data(), hush.size(), 48000);
+		std::this_thread::sleep_for(std::chrono::milliseconds(300));
+		const int before = host_voice;
+		ct_session_mic(s, hush.data(), hush.size(), 48000);
+		std::this_thread::sleep_for(std::chrono::milliseconds(300));
+		CHECK(host_voice == before);
+		// A murmur under the mark too
+		std::vector<int16_t> murmur(960 * 10, 100);
+		ct_session_mic(s, murmur.data(), murmur.size(), 48000);
+		std::this_thread::sleep_for(std::chrono::milliseconds(300));
+		CHECK(host_voice == before);
+		// Loud again: heard
+		ct_session_mic(s, speech.data(), speech.size(), 44100);
+		CHECK(WaitFor([&] { return host_voice > before; }, 3000));
+	}
 	(void)heard;
 
 	// The controller: what we press reaches the host
@@ -2396,6 +2855,16 @@ int main()
 	pad.left_x = 20000;
 	ct_session_set_pad(s, &pad);
 	CHECK(WaitFor([&] { return input_changes > 0; }, 3000));
+	// The touchpad's fingers too (ct_session_set_touches: Touchpad from the D-pad, the controller's own)
+	ct_touch fingers[2] = { { 5, 1900, 540 }, { -1, 0, 0 } };
+	ct_session_set_touches(s, fingers);
+	CHECK(WaitFor([&] {
+		const PadState m = host.MixedInput();
+		return m.touches[0].id >= 0 && m.touches[0].x == 1900 && m.touches[0].y == 540 && m.touches[1].id == -1;
+	}, 3000));
+	fingers[0].id = -1;
+	ct_session_set_touches(s, fingers);
+	CHECK(WaitFor([&] { return host.MixedInput().touches[0].id == -1; }, 3000));
 
 	// Everybody's inputs, for the display on the game picture: ours among them; and our look
 	ct_session_want_inputs(s, 1);
@@ -3366,6 +3835,7 @@ int main()
 
 	RoomExtras();
 	RoomControls();
+	GuestRests();
 	HostTurnsEachChat();
 
 	std::printf("ctmobile %s: %s\n", ct_version(), failures ? "FAILED" : "all passed");

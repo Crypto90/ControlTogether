@@ -379,6 +379,8 @@ fun ConsolePlayScreen(
     onHostTalk: (Boolean) -> Unit = {},
     /** The host's webcam (the app asks for the camera first); null without one. */
     onHostCamera: ((Boolean) -> Unit)? = null,
+    /** The controller's menu buttons or Ctrl+O (a count: each new one opens or closes the menu). */
+    menuAsk: Int = 0,
     /** The microphone the console or game computer hears (the app asks for the microphone first). */
     onMic: (Boolean) -> Unit = {},
     /** A game computer wakes over the network (sleeping is no goodbye). */
@@ -389,6 +391,8 @@ fun ConsolePlayScreen(
     asleepRoom: Boolean = false,
     waking: Boolean = false,
     onWakeRoom: () -> Unit = {},
+    /** The menu or the friends' panel is in front of the game, or not (the controller moves around it meanwhile). */
+    onFront: (Boolean) -> Unit = {},
 ) {
     var hostOpen by remember { mutableStateOf(false) }
     var gamesOpen by remember { mutableStateOf(false) }
@@ -399,6 +403,12 @@ fun ConsolePlayScreen(
     val state by session.state.collectAsState()
     val stats by session.stats.collectAsState()
     var menu by remember { mutableStateOf(false) }
+    // The controller's menu buttons or Ctrl+O open and close the menu (General › Stream menu on the controller)
+    val menuSeen = remember { intArrayOf(menuAsk) }
+    LaunchedEffect(menuAsk) { if (menuAsk != menuSeen[0]) { menuSeen[0] = menuAsk; if (state is ConsoleSession.State.Playing && !hostOpen) menu = !menu } }
+    LaunchedEffect(menu, hostOpen) { onFront(menu || hostOpen) }
+    // General › While streaming › On this device (PlaySettings): read again when it changes
+    val playSettings by net.gamernova.controltogether.PlaySettings.version.collectAsState()
     var touch by remember { mutableStateOf(true) }
     /** The statistics as for a friend's session: 0 off, 1 the compact line, 2 every number (kept). */
     val keepContext = androidx.compose.ui.platform.LocalContext.current
@@ -407,6 +417,8 @@ fun ConsolePlayScreen(
     var pin by remember { mutableStateOf("") }
     var desktop by remember { mutableStateOf(false) }
     var placebo by remember { mutableStateOf(false) }
+    // The renderer fits the picture into the 16:9 view (a friend's session may have left Zoom or Stretch)
+    androidx.compose.runtime.SideEffect { net.gamernova.controltogether.Rendering.place("fit", 0f) }
     // The pointer hidden over the game while nothing is open over it (Settings › Mouse pointer, SettingsMore.kt)
     Box(Modifier.fillMaxSize().background(Color.Black).gamePointer(state is ConsoleSession.State.Playing && !menu && !hostOpen)) {
         AndroidView(
@@ -423,6 +435,9 @@ fun ConsolePlayScreen(
             modifier = Modifier.fillMaxSize().wrapContentSize(Alignment.Center).aspectRatio(16f / 9f),
         )
         val playing = state is ConsoleSession.State.Playing
+        if (playing) androidx.compose.runtime.key(playSettings) {
+            PictureOffNote(net.gamernova.controltogether.PlaySettings.noPicture, net.gamernova.controltogether.PlaySettings.noSound, host != null)
+        }
         if (desktop && playing)
             DesktopLayer(16f / 9f, send = { b, x, y, w, keys -> session.desktop(b, x, y, w, keys) }, onDone = { desktop = false })
         if (!tv && playing && !(touch && !padInUse) && !desktop)

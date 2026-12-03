@@ -37,6 +37,11 @@
 
 #define LOG(...) __android_log_print(ANDROID_LOG_INFO, "ControlTogether", __VA_ARGS__)
 
+namespace ctjni {
+/** The calling thread's JNIEnv, attached (and detached at its end) where it was not (jni.cpp). */
+JNIEnv *ThreadEnv();
+}
+
 namespace picture {
 
 namespace {
@@ -60,9 +65,14 @@ int render_fit = CT_RENDER_FIT;
 double render_zoom = 0.0;
 /** The renderer failed on this device: the picture goes on as before, for as long as the app runs. */
 std::atomic<bool> render_broken{false};
-/** Rendering.failed(), told when it does (the game view then shows the picture the plain way). */
+/**
+ * The renderer's EGL here gives an HDR picture on an HDR screen no HDR surface: such a picture goes
+ * to the screen as the system shows it (HDR kept), as before the renderer.
+ */
+std::atomic<bool> render_no_hdr{false};
+/** Rendering.shown(renderer): whether the renderer draws the game picture now (the game view's size follows). */
 jclass rendering_class = nullptr;
-jmethodID rendering_failed = nullptr;
+jmethodID rendering_shown = nullptr;
 
 bool ColoursWanted()
 {
@@ -109,16 +119,31 @@ RenderSettings RenderNow()
 	return { render_text, render_hz, render_peak, render_version.load(), render_fit, render_zoom };
 }
 
+/** Rendering.kt is told whether the renderer draws the game picture now (any thread the JVM knows or may know). */
+void Shown(JNIEnv *env, bool renderer)
+{
+	if(!env)
+		env = ctjni::ThreadEnv();
+	if(env && rendering_class && rendering_shown)
+	{
+		env->CallStaticVoidMethod(rendering_class, rendering_shown, renderer ? JNI_TRUE : JNI_FALSE);
+		if(env->ExceptionCheck())
+			env->ExceptionClear();
+	}
+}
+
 /** The renderer cannot go on here: for the rest of the app's run, and Rendering.kt is told (on the GL thread). */
 void Broken(JNIEnv *env)
 {
 	render_broken = true;
-	if(env && rendering_class && rendering_failed)
-	{
-		env->CallStaticVoidMethod(rendering_class, rendering_failed);
-		if(env->ExceptionCheck())
-			env->ExceptionClear();
-	}
+	Shown(env, false);
+}
+
+/** An HDR picture on an HDR screen and no HDR surface for the renderer: the system shows such pictures from now on. */
+void NoHdr()
+{
+	if(!render_no_hdr.exchange(true))
+		LOG("renderer: no HDR surface here: HDR pictures go to the screen as the system shows them (HDR kept)");
 }
 
 double Now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
@@ -375,13 +400,18 @@ class Gl
 					std::lock_guard<std::mutex> lock(settings_mutex);
 					hdr_wanted = render && have_colour && colour.hdr && render_hdr_screen;
 				}
-				hdr_wanted = hdr_wanted && HasExtension(display, "EGL_EXT_gl_colorspace_bt2020_pq")
-					&& HasExtension(display, "EGL_KHR_gl_colorspace");
+				if(hdr_wanted && !(HasExtension(display, "EGL_EXT_gl_colorspace_bt2020_pq") && HasExtension(display, "EGL_KHR_gl_colorspace")))
+				{
+					NoHdr();
+					hdr_wanted = false;
+				}
 				bool chosen = false;
 				if(render)
 				{
 					if(hdr_wanted && Choose(display, kEs3Bit, 10, &config))
 						chosen = hdr = true;
+					else if(hdr_wanted)
+						NoHdr();
 					else if(Choose(display, kEs3Bit, 8, &config))
 						chosen = true;
 					if(chosen)
@@ -411,7 +441,8 @@ class Gl
 				surface = eglCreateWindowSurface(display, config, screen, hdr ? pq : nullptr);
 				if(surface == EGL_NO_SURFACE && hdr)
 				{
-					LOG("renderer: the screen's surface takes no HDR here: the picture is fitted to SDR");
+					LOG("renderer: the screen's surface takes no HDR here");
+					NoHdr();
 					hdr = false;
 					surface = eglCreateWindowSurface(display, config, screen, nullptr);
 				}
@@ -727,7 +758,7 @@ AMediaCodec *Processor(const char *mime)
 	return nullptr;
 }
 
-int Generation() { return (ColoursWanted() ? 1 : 0) | (DecoderChoice() << 1) | (RendererWanted() ? 8 : 0); }
+int Generation(bool render) { return (ColoursWanted() ? 1 : 0) | (DecoderChoice() << 1) | (render ? 8 : 0); }
 
 } // namespace
 
@@ -780,10 +811,24 @@ void Stage::Stream(int codec, const uint8_t *config, size_t size, int w, int h)
 	height = h;
 }
 
+bool Stage::Renders() const
+{
+	if(!RendererWanted())
+		return false;
+	// HDR kept: an HDR picture on an HDR screen where the renderer has no HDR surface goes the system's way
+	bool hdr_screen = false;
+	{
+		std::lock_guard<std::mutex> lock(settings_mutex);
+		hdr_screen = render_hdr_screen;
+	}
+	return !(render_no_hdr && have_colour && colour.hdr && hdr_screen);
+}
+
 ANativeWindow *Stage::Output(ANativeWindow *screen)
 {
-	generation = Generation();
-	const bool render = RendererWanted();
+	const bool render = Renders();
+	generation = Generation(render);
+	Shown(nullptr, render && screen);
 	if(!(render || ColoursWanted()) || !screen)
 	{
 		Stop();
@@ -813,7 +858,7 @@ bool Stage::Changed()
 {
 	if(failing)
 		return true;
-	return generation >= 0 && Generation() != generation;
+	return generation >= 0 && Generation(Renders()) != generation;
 }
 
 void Stage::Queued()
@@ -887,15 +932,15 @@ JNIEXPORT void JNICALL Java_net_gamernova_controltogether_Rendering_nativeSet(JN
 		jclass c = env->FindClass("net/gamernova/controltogether/Rendering");
 		if(c)
 		{
-			rendering_failed = env->GetStaticMethodID(c, "failed", "()V");
-			rendering_class = rendering_failed ? static_cast<jclass>(env->NewGlobalRef(c)) : nullptr;
+			rendering_shown = env->GetStaticMethodID(c, "shown", "(Z)V");
+			rendering_class = rendering_shown ? static_cast<jclass>(env->NewGlobalRef(c)) : nullptr;
 			env->DeleteLocalRef(c);
 		}
 		if(env->ExceptionCheck())
 		{
 			env->ExceptionClear();
 			rendering_class = nullptr;
-			rendering_failed = nullptr;
+			rendering_shown = nullptr;
 		}
 	}
 	const char *chars = text ? env->GetStringUTFChars(text, nullptr) : nullptr;
@@ -934,22 +979,6 @@ JNIEXPORT void JNICALL Java_net_gamernova_controltogether_Rendering_nativePlace(
 	std::lock_guard<std::mutex> lock(live_mutex);
 	for(Gl *g : live)
 		Access::Wake(g);
-}
-
-/** Whether the renderer can draw here: this build has it and it has not failed on this device. */
-JNIEXPORT jboolean JNICALL Java_net_gamernova_controltogether_Rendering_nativeWorks(JNIEnv *, jclass)
-{
-	return ct_render_available() && !picture::render_broken ? JNI_TRUE : JNI_FALSE;
-}
-
-/** Whether these settings ask for the renderer (ctrender.h's ct_render_direct says not). */
-JNIEXPORT jboolean JNICALL Java_net_gamernova_controltogether_Rendering_nativeWanted(JNIEnv *env, jclass, jstring text)
-{
-	const char *chars = text ? env->GetStringUTFChars(text, nullptr) : nullptr;
-	const bool wanted = ct_render_direct(chars ? chars : "") == 0;
-	if(chars)
-		env->ReleaseStringUTFChars(text, chars);
-	return wanted ? JNI_TRUE : JNI_FALSE;
 }
 
 /** Whether this build has the renderer (libplacebo). */

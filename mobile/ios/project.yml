@@ -63,6 +63,8 @@ targets:
           UIColorName: ""
         UIApplicationSupportsIndirectInputEvents: true
         UIRequiresFullScreen: false
+        # The renderer draws at the screen's own rate (Frame queue, Smoother motion): 120 Hz iPhones allow above 60 only with this
+        CADisableMinimumFrameDurationOnPhone: true
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft

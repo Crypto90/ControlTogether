@@ -147,6 +147,13 @@ int ct_render_paced(const ct_render *r);
  */
 int ct_render_vsync(const ct_render *r);
 
+/*
+ * 1 when the last picture drawn went to the screen as HDR (PQ or HLG: the surface takes HDR, or Your
+ * screen says so), 0 when in SDR. An app whose screen shows HDR keeps an HDR picture with the system
+ * where its renderer gets no HDR surface (iOS: the swapchain the system gave).
+ */
+int ct_render_output_hdr(const ct_render *r);
+
 /* A line for the log: what the renderer does now (preset, scaling, delivery, motion). */
 const char *ct_render_describe(const ct_render *r);
 

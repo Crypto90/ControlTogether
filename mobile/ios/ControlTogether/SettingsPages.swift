@@ -267,9 +267,23 @@ enum SettingSets {
                                       "supporter_key", "meet_server", "rooms_server", "rooms_server_kept", "page_server", "streamer_mode",
                                       "notify_words", "weak_wifi", "controller_only", "log_sanitize", "log_verbose", "device_height",
                                       "device_fps", "device_kbps", "host_web", "voice_clean",
+                                      // The session settings (SessionSettings.swift)
+                                      "play_closing", "play_when_locked", "play_reconnect", "play_no_picture", "play_no_sound",
+                                      "play_menu_combo", "play_menu_buttons", "play_sound_buffer", "play_by_position", "play_background",
+                                      "play_dpad_touch", "play_dpad_step", "play_dpad_buttons",
+                                      // A guest's choices, the picture, Keyboard & mouse, Just talk's lobby (GuestSettings.swift); not
+                                      // picture_zoom, a Float on Android (a whole Double here would go as a whole number)
+                                      "voice_on", "voice_start_muted", "music_duck", "music_muted", "cam_facing", "cam_size", "cam_on_start",
+                                      "show_cams", "no_streams", "picture_fit", "keys_json", "lobby",
                                       // Hosting: who controls, each guest's statistics, the room link (HostTurns.swift)
                                       "turn_policy", "turn_may_pass", "turn_minutes", "turn_host_takes", "turn_skip_absent",
-                                      "guests_switch_modes", "stream_stats_guests", "guest_stats_items", "room_link_name", "room_link_spelling"]
+                                      "guests_switch_modes", "stream_stats_guests", "guest_stats_items", "room_link_name", "room_link_spelling",
+                                      // Settings › Picture › Rendering and Your screen (Rendering.swift); the custom renderer
+                                      // settings: isCommon
+                                      "render_preset", "render_vsync", "render_frame_queue", "render_smooth", "render_mixer",
+                                      "render_target_prim", "render_target_trc", "render_target_peak", "render_target_contrast"]
+    /// One of `common`, or a custom renderer setting ("placebo.<option>", text on both).
+    static func isCommon(_ key: String) -> Bool { common.contains(key) || key.hasPrefix("placebo.") }
     private static var avatarURL: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("avatar.jpg")
     }
@@ -376,7 +390,7 @@ enum SettingSets {
         for (k, item) in values {
             guard let item = item as? [String: Any], let t = item["t"] as? String else { continue }
             // From an Android device: the settings both keep the same way, and the picture
-            if !same && !common.contains(k) && k != avatarKey { continue }
+            if !same && !isCommon(k) && k != avatarKey { continue }
             switch t {
             case "b": plain[k] = item["v"] as? Bool ?? false
             case "i", "l": plain[k] = (item["v"] as? NSNumber)?.intValue ?? 0

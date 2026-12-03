@@ -65,6 +65,24 @@ enum RenderSettings {
         changed()
     }
 
+    /// Once: the guest view's own Quality preset, Smoother motion and Blend with of earlier builds
+    /// (video_quality, smooth_motion, blend_with) into these, by their names, then gone.
+    static func migrate() {
+        let old = ["video_quality", "smooth_motion", "blend_with"]
+        guard old.contains(where: { d.object(forKey: $0) != nil }) else { return }
+        // Its Default, High quality and HQ + spatial are the desktop's presets of those names
+        if let q = d.object(forKey: "video_quality") as? Int, d.object(forKey: "render_preset") == nil {
+            d.set(q == 1 ? highQuality : q == 2 ? 3 : 1, forKey: "render_preset")
+        }
+        if let s = d.object(forKey: "smooth_motion") as? Int, d.object(forKey: "render_smooth") == nil {
+            d.set(min(max(s, 0), 1), forKey: "render_smooth")
+        }
+        if let b = d.object(forKey: "blend_with") as? Int, d.object(forKey: "render_mixer") == nil {
+            d.set(min(max(b, 0), 3), forKey: "render_mixer")
+        }
+        old.forEach { d.removeObject(forKey: $0) }
+    }
+
     /// The desktop's first start writes these; so does this app's, once.
     static func seed() {
         guard !d.bool(forKey: "render_seeded") else { return }
@@ -110,6 +128,9 @@ enum RenderSettings {
         let c = current
         lock.unlock()
         if c.version != 0 { return c }
+        // The first use: earlier builds' keys moved over, the desktop's first-start values written
+        migrate()
+        seed()
         changed()
         lock.lock()
         defer { lock.unlock() }
@@ -129,6 +150,24 @@ enum RenderSettings {
         lock.lock()
         failed = true
         lock.unlock()
+    }
+
+    /**
+     The system gave the renderer no HDR surface here: an HDR picture on a screen that shows HDR goes
+     to the display layer (HDR kept) for as long as the app runs.
+     */
+    static var noHdr: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return hdrless
+    }
+    private static var hdrless = false
+    static func setNoHdr() {
+        lock.lock()
+        let was = hdrless
+        hdrless = true
+        lock.unlock()
+        if !was { NSLog("ControlTogether renderer: no HDR surface here: HDR pictures go to the screen as the system shows them (HDR kept)") }
     }
 
     /// What the settings add to each picture's delay, in milliseconds, for a stream at `fps` (a guide).
@@ -218,6 +257,8 @@ final class PictureRenderer {
     private var pixels = (width: 0, height: 0)
     private var hz = 60.0
     private var placed = (fit: Int32(CT_RENDER_FIT), zoom: 0.0)
+    /// The screen shows HDR (EDR headroom above 1), as last asked (on the queue).
+    private var edr = false
     private var link: CADisplayLink?
     private var ticking = false
 
@@ -334,12 +375,17 @@ final class PictureRenderer {
         ct_render_place(r, where_.fit, where_.zoom)
         // HDR: the core asks the swapchain for the stream's colours; the screen's headroom times SDR's white as its peak
         let headroom = Double(UIScreen.main.potentialEDRHeadroom)
+        edr = headroom > 1
         ct_render_screen(r, Int32(p.width), Int32(p.height), rate, headroom > 1 ? 1 : 0, headroom > 1 ? Float(headroom * 100) : 0)
     }
 
     private func draw(_ r: OpaquePointer) {
         let drawn = ct_render_draw(r, CACurrentMediaTime())
-        if drawn < 0 { failed() } else if drawn > 0 { failures = 0 }
+        if drawn < 0 { failed() } else if drawn > 0 {
+            failures = 0
+            // An HDR picture on a screen that shows HDR, gone out in SDR: the display layer keeps HDR (Picture.swift)
+            if edr, (colour?.hdr ?? 0) != 0, ct_render_output_hdr(r) == 0 { RenderSettings.setNoHdr() }
+        }
     }
 
     private func failed() {
@@ -385,6 +431,8 @@ final class PictureRenderer {
             lock.unlock()
         }
         guard !ticking else { return } // the last refresh's drawing is still under way
+        // iOS gives the graphics chip no work in the background: a drawing there would count as failed
+        guard UIApplication.shared.applicationState != .background else { return }
         ticking = true
         queue.async { [self] in
             if let r, paced {

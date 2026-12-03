@@ -1452,7 +1452,7 @@ namespace ctjni {
 JNIEnv *ThreadEnv() { return Env(); }
 ct_session *SessionOf(jlong h) { return h ? From(h)->session : nullptr; }
 ct_host *HostOfHandle(jlong h) { return HostOf(h); }
-// One's own console and game computer (jni_own.cpp)
+// One's own console and game computer (jni_own.cpp; jni_guest.cpp: their touchpad and motion)
 ct_console *ConsoleOf(jlong h) { return h ? From(h)->console : nullptr; }
 ct_gc *GcOf(jlong h) { return h ? From(h)->gc : nullptr; }
 

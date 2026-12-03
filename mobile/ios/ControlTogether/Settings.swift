@@ -278,7 +278,7 @@ struct SettingsView: View {
                 PictureDecodingSections()
 
                 group("Picture") {
-                    option("Picture size", "Auto takes the smaller picture when the connection is too slow for the original.") {
+                    option("Picture at a friend's", "Auto takes the console's own picture while your connection carries it, else a smaller one the host makes. Also in the stream menu.") {
                         Flow(spacing: 6) {
                             ForEach([(0, "Auto"), (1, "Original"), (2, "Smaller")], id: \.0) { choice, label in
                                 Button(label) { model.picture = choice }.buttonStyle(SmallButton(primary: model.picture == choice))
@@ -342,6 +342,7 @@ struct SettingsView: View {
                     ConsoleMicRows() // the console microphone at the start (OwnViews.swift)
                     volume("Voices", "Everyone in the voice chat.", $voices) { model.settings.voiceVolume = $0 }
                     volume("Room music", "The music the host plays to the room.", $music) { model.settings.musicVolume = $0 }
+                    SoundBufferOption() // SettingsSession.swift
                 }
 
                 group("Chat") {
@@ -350,6 +351,9 @@ struct SettingsView: View {
                             .onChange(of: previews) { model.settings.chatPreviews = $0 }
                     }
                 }
+
+                Color.clear.frame(height: 0).id("voice")
+                GuestSettingsGroups()
 
                 Color.clear.frame(height: 0).id("controllers")
                 group("Controllers") {
@@ -365,7 +369,11 @@ struct SettingsView: View {
                             Button("Try") { model.tryRumble() }.buttonStyle(SmallButton(primary: false)).disabled(rumble == 0)
                         }
                     }
+                    GuestControllerOptions(pads: model.pads) // Teach a controller its buttons (GuestSettings.swift)
                 }
+                // Buttons (SettingsSession.swift), Touchpad from the D-pad and Keyboard & mouse (GuestSettings.swift)
+                ButtonsSection()
+                GuestControllerGroups()
 
                 group("Controller skins") {
                     option("Your controller's look", "How your controller looks to everybody in your sessions: a free colour, or one of the project's skins. Your supporter key and codes from Ko-fi are there too.") {
@@ -436,6 +444,9 @@ struct SettingsView: View {
 
                 // General, weak connection, cleaner voice, This device, setting sets, updates and logs (SettingsPages.swift)
                 GeneralSection()
+                // When a session ends, While streaming (SettingsSession.swift)
+                WhenSessionEndsSection()
+                WhileStreamingSection()
                 WeakConnectionSection()
                 CleanerVoiceSection()
                 ThisDeviceSection(sharing: model.deviceShare.host != nil)
@@ -469,6 +480,11 @@ struct SettingsView: View {
             // The tests' way to the controllers' part
             if CommandLine.arguments.contains("--settings-controllers") {
                 DispatchQueue.main.async { scroll.scrollTo("controllers", anchor: .top) }
+            }
+            // Opened at a part of it (the stream menu's Voice & webcam…, Controllers…)
+            if let at = model.settingsAt {
+                model.settingsAt = nil
+                DispatchQueue.main.async { scroll.scrollTo(at, anchor: .top) }
             }
         }
         }

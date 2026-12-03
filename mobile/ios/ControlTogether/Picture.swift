@@ -92,6 +92,8 @@ final class PictureStage {
     /// renderer after VideoToolbox (3) or the processor (4).
     private var mode = 0
     private var waitKey = false
+    /// The frames are decoded here (not by the layer): for the statistics' decoding time.
+    var decodesHere: Bool { mode != 0 }
     private let context = CIContext(options: [.workingColorSpace: NSNull(), .outputColorSpace: NSNull(), .cacheIntermediates: false])
     private var pool: CVPixelBufferPool?
     private var poolSize = CGSize.zero
@@ -123,12 +125,18 @@ final class PictureStage {
         }
     }
 
+    /// The processor's decoder is the one now: Off: the processor, or Auto after the graphics chip's failed (where the build has it).
+    var processorWanted: Bool {
+        PictureSettings.processorDecoder && (PictureSettings.decoder == 2 || (PictureSettings.decoder == 0 && fellBack))
+    }
+
     /// A frame: decoded and coloured here when the settings want it, and shown on `layer`.
     func take(_ sample: CMSampleBuffer, annexB: Data, key: Bool, codec: Int32, format: CMVideoFormatDescription,
               layer: AVSampleBufferDisplayLayer) -> Bool {
         let adjust = PictureSettings.adjust
-        let wantProcessor = PictureSettings.processorDecoder && (PictureSettings.decoder == 2 || (PictureSettings.decoder == 0 && fellBack))
-        let render = renderer != nil && RenderSettings.wanted
+        let wantProcessor = processorWanted
+        // The renderer, unless it would take HDR from an HDR picture (no HDR surface here: Rendering.swift)
+        let render = renderer != nil && RenderSettings.wanted && !(RenderSettings.noHdr && (colour?.hdr ?? 0) != 0)
         var now = render ? (wantProcessor ? 4 : 3) : wantProcessor ? 2 : adjust != nil ? 1 : 0
         if now != mode {
             // The renderer from here on, or not any more
@@ -159,8 +167,10 @@ final class PictureStage {
         guard now != 0 else { return false }
         // Ten bits for an HDR picture the renderer draws; else NV12 as before
         let tenBit = now == 3 && (colour?.bit_depth ?? 8) > 8
-        let image = now == 2 || now == 4 ? decodeOnProcessor(key ? config + annexB : annexB, codec: codec)
+        var lost = false
+        let image = now == 2 || now == 4 ? decodeOnProcessor(key ? config + annexB : annexB, codec: codec, lost: &lost)
             : decodeOnChip(sample, format: format, tenBit: tenBit)
+        if lost { startAtKey() }
         guard let image else { return true }
         if now >= 3 {
             renderer?.push(image)
@@ -211,7 +221,12 @@ final class PictureStage {
         return out
     }
 
-    private func decodeOnProcessor(_ data: Data, codec: Int32) -> CVPixelBuffer? {
+    /**
+     A frame through the processor's decoder (the parameter sets before a key frame): its picture
+     (8-bit NV12 the graphics chip can read), or nil while none is ready. `lost` when it lost its
+     place: frames again from the next key frame. For the colours and for the renderer (take).
+     */
+    func decodeOnProcessor(_ data: Data, codec: Int32, lost: inout Bool) -> CVPixelBuffer? {
         if processor == nil || processorCodec != codec {
             if let p = processor { ct_softdec_free(p) }
             processor = ct_softdec_new(codec)
@@ -223,7 +238,7 @@ final class PictureStage {
             ct_softdec_decode(p, raw.bindMemory(to: UInt8.self).baseAddress, data.count, &w, &h, &full)
         }
         if r < 0 {
-            startAtKey()
+            lost = true
             return nil
         }
         guard r == 1, w > 0, h > 0 else { return nil }
