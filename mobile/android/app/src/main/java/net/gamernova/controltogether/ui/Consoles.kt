@@ -326,12 +326,26 @@ fun ConsolePlayScreen(
     asleepRoom: Boolean = false,
     waking: Boolean = false,
     onWakeRoom: () -> Unit = {},
+    /** The menu or the friends' panel is in front of the game, or not (the controller moves around it meanwhile). */
+    onFront: (Boolean) -> Unit = {},
 ) {
     var hostOpen by remember { mutableStateOf(false) }
     BackHandler { onLeave() }
     val state by session.state.collectAsState()
     val stats by session.stats.collectAsState()
     var menu by remember { mutableStateOf(false) }
+    LaunchedEffect(menu, hostOpen) { onFront(menu || hostOpen) }
+    // General › Stream menu on the controller: its buttons held together open and close the menu
+    val menuAsked by net.gamernova.controltogether.StreamMenu.asked.collectAsState()
+    var menuSeen by remember { mutableStateOf(menuAsked) }
+    LaunchedEffect(menuAsked) {
+        if (menuAsked != menuSeen) {
+            menuSeen = menuAsked
+            if (state is ConsoleSession.State.Playing && !hostOpen) menu = !menu
+        }
+    }
+    // General › While streaming › On this device (PlaySettings): read again when it changes
+    val playSettings by net.gamernova.controltogether.PlaySettings.version.collectAsState()
     var touch by remember { mutableStateOf(true) }
     /** The statistics as for a friend's session: 0 off, 1 the compact line, 2 every number (kept). */
     val keepContext = androidx.compose.ui.platform.LocalContext.current
@@ -355,6 +369,9 @@ fun ConsolePlayScreen(
             modifier = Modifier.fillMaxSize().wrapContentSize(Alignment.Center).aspectRatio(16f / 9f),
         )
         val playing = state is ConsoleSession.State.Playing
+        if (playing) androidx.compose.runtime.key(playSettings) {
+            PictureOffNote(net.gamernova.controltogether.PlaySettings.noPicture, net.gamernova.controltogether.PlaySettings.noSound, host != null)
+        }
         if (desktop && playing)
             DesktopLayer(16f / 9f, send = { b, x, y, w, keys -> session.desktop(b, x, y, w, keys) }, onDone = { desktop = false })
         if (!tv && playing && !(touch && !padInUse) && !desktop)

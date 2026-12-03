@@ -349,6 +349,15 @@ class ConsoleSession private constructor(
     /** General › While streaming › On this device: the picture off here (friends still get it). */
     private fun shownSurface(): Surface? = if (PlaySettings.noPicture) null else surface
 
+    /** On this device switched while it plays (the share sheet's I play on the TV): the picture goes or comes. */
+    fun pictureChanged() = synchronized(lock) {
+        val off = PlaySettings.noPicture
+        if (off == pictureOff) return@synchronized
+        pictureOff = off
+        if (handle != 0L && !closed) Native.setSurface(handle, shownSurface())
+    }
+    private var pictureOff = PlaySettings.noPicture
+
     fun begin() {
         thread(name = "ct-own") {
             val error = arrayOfNulls<String>(1)
