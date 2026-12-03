@@ -56,10 +56,33 @@ row "Windows 10 / 11 (64-bit), without installing" "ControlTogether-$VERSION-win
 row "macOS 15 or newer (Apple silicon)" "ControlTogether-$VERSION-macos-arm64.dmg" "Open, drag the app to Applications" "$@"
 row "Linux x86_64" "ControlTogether-$VERSION-linux-x86_64.AppImage" "\`chmod +x\`, then run it" "$@"
 row "Linux arm64" "ControlTogether-$VERSION-linux-aarch64.AppImage" "\`chmod +x\`, then run it" "$@"
-row "Android 7 or newer: phones, tablets, Android TV, Fire TV (to join a session)" "ControlTogether-$VERSION-android.apk" "Open it on the device and allow the install ([how, also on a TV]($SERVER/$REPO/blob/v$VERSION/mobile/README.md#installing-them)); from then on it updates itself" "$@"
 if ls "$@" 2>/dev/null | grep -q '/PSRemotePlayTogether-'; then
 	echo
 	echo "The files named \`PSRemotePlayTogether-$VERSION-…\` are the same ones under the project's name before 0.9.0: apps from then find their update by it."
+fi
+
+# The apps for phones, tablets and TVs: only when this release has them (the APK only when the
+# repository has the Android signing key, mobile/README.md "Updates and signing")
+APK="ControlTogether-$VERSION-android.apk"
+IPA="ControlTogether-$VERSION-ios-unsigned.ipa"
+if have "$APK" "$@" || have "$IPA" "$@"; then
+	echo
+	echo "### Phones, tablets and TVs"
+	echo
+	echo "ControlTogether as an app of its own on Android and on iPhone and iPad: join a friend's session, play your own PS5, PS4 or game computer, and host from the phone, with friends, chat, voice and webcams. Not in a store yet. The apps keep in step with the one for computers: everybody in a session needs the same version, on a phone too."
+	echo
+	echo "| System | File | How to install |"
+	echo "| --- | --- | --- |"
+	if have "$APK" "$@"; then
+		echo "| Android 7 or newer: phones and tablets | [\`$APK\`]($BASE/$APK) | Download it on the device and open it. Android asks once to let your browser or files app install apps: allow it. Later updates come in the app, under **Settings › Updates** |"
+		echo "| Fire TV and Android TV | the same APK | Install the **Downloader** app (Amazon Appstore, Google Play), allow it to install apps, and enter the address \`controltogether.com/tv\` |"
+		echo "| AYN Thor | the same APK | As on a phone, with its second screen: the game on one, the chat on the other |"
+	fi
+	if have "$IPA" "$@"; then
+		echo "| iPhone and iPad, iOS 16 or newer | [\`$IPA\`]($BASE/$IPA) | The IPA is unsigned: install it with **AltStore** or **Sideloadly** and a free Apple ID. It has to be signed again every 7 days; the App Store comes later |"
+	fi
+	echo
+	echo "Step by step, for each kind of device: [mobile/README.md]($SERVER/$REPO/blob/v$VERSION/mobile/README.md#installing-them)."
 fi
 
 # The game computer alone, for a Steam Deck or another Linux computer: only when this release has it
