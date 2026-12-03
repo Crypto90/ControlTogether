@@ -1537,6 +1537,10 @@ struct RootView: View {
             if model.introOpen {
                 IntroView()
             }
+            // The tests' picture (mobile.yml's --render-test): the renderer on colour bars, without a session
+            if RenderTestView.which != nil {
+                RenderTestView().ignoresSafeArea()
+            }
             if let notice = model.notice {
                 Text(notice).font(Ct.font(14)).foregroundColor(Ct.text).lineLimit(2)
                     .padding(.horizontal, 14).padding(.vertical, 8)

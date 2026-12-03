@@ -49,10 +49,36 @@ jobs:
       - name: Submodules for the console library
         run: git submodule update --init --depth 1 third-party/curl third-party/nanopb third-party/jerasure third-party/gf-complete
       - name: Libraries
-        run: sudo apt-get update && sudo apt-get install -y libssl-dev libopus-dev protobuf-compiler python3-protobuf ffmpeg
-      - name: Build and test
+        # Mesa's EGL and OpenGL ES on the processor (llvmpipe): the renderer's test draws with them; FFmpeg: going live
         run: |
-          cmake -S mobile/core -B build/core -DCTMOBILE_TESTS=ON -DCTMOBILE_SYSTEM_OPUS=ON -DCMAKE_BUILD_TYPE=Debug
+          sudo apt-get update && sudo apt-get install -y libssl-dev libopus-dev protobuf-compiler python3-protobuf ffmpeg \
+            meson ninja-build libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri
+      - name: libplacebo, the desktop's renderer (cached)
+        id: placebo
+        uses: actions/cache@v4
+        with:
+          path: build/placebo-linux
+          key: placebo-linux-v7.387.0-${{ hashFiles('mobile/android/scripts/build-placebo.sh') }}
+      - name: libplacebo
+        if: steps.placebo.outputs.cache-hit != 'true'
+        # As the Android app's (scripts/build-placebo.sh), for this machine: OpenGL ES only, static
+        run: |
+          git clone --quiet --depth 1 --branch v7.387.0 --recurse-submodules --shallow-submodules \
+            https://github.com/haasn/libplacebo.git build/placebo-src
+          meson setup build/placebo-build build/placebo-src --prefix "$PWD/build/placebo-linux" --libdir lib \
+            --buildtype release -Db_staticpic=true -Ddefault_library=static \
+            -Dvulkan=disabled -Dopengl=enabled -Dgl-proc-addr=disabled -Dd3d11=disabled \
+            -Dglslang=disabled -Dshaderc=disabled -Dlcms=disabled -Ddovi=disabled -Dlibdovi=disabled \
+            -Ddemos=false -Dtests=false -Dbench=false -Dfuzz=false -Dunwind=disabled -Dxxhash=disabled > /dev/null
+          ninja -C build/placebo-build install > /dev/null
+          rm -rf build/placebo-src build/placebo-build
+      - name: Build and test
+        env:
+          # The renderer's test must draw here (Settings › Picture: each setting changes the pixels)
+          CTMOBILE_TEST_GL: '1'
+        run: |
+          cmake -S mobile/core -B build/core -DCTMOBILE_TESTS=ON -DCTMOBILE_SYSTEM_OPUS=ON -DCMAKE_BUILD_TYPE=Debug \
+            -DCTMOBILE_PLACEBO="$PWD/build/placebo-linux" -DCTMOBILE_PLACEBO_BACKEND=opengl
           cmake --build build/core -j"$(nproc)"
           build/core/ctmobile-test
           # Going live (an RTMP and RTMPS server of the test's own) and the stream scenes' looks
@@ -113,6 +139,17 @@ jobs:
       - name: OpenSSL
         if: steps.openssl.outputs.cache-hit != 'true'
         run: mobile/android/scripts/build-openssl.sh
+      - name: libplacebo (cached)
+        id: placebo
+        uses: actions/cache@v4
+        with:
+          path: mobile/android/build/placebo-android
+          key: placebo-android-${{ env.NDK_VERSION }}-${{ hashFiles('mobile/android/scripts/build-placebo.sh') }}
+      - name: libplacebo, the desktop's renderer for Settings › Picture
+        if: steps.placebo.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get install -y meson ninja-build
+          mobile/android/scripts/build-placebo.sh
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
@@ -169,9 +206,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Submodules for the console library
         run: git submodule update --init --depth 1 third-party/curl third-party/nanopb third-party/jerasure third-party/gf-complete
-      - name: XcodeGen and the console library's generator tools
+      - name: XcodeGen, the console library's generator tools and libplacebo's build tools
         run: |
-          brew install xcodegen protobuf
+          brew install xcodegen protobuf meson ninja
           python3 -m pip install --break-system-packages protobuf
       - name: OpenSSL (cached)
         uses: actions/cache@v4
@@ -182,6 +219,16 @@ jobs:
             mobile/ios/build/ffmpeg-iphoneos
             mobile/ios/build/ffmpeg-iphonesimulator
           key: openssl-ios-${{ hashFiles('mobile/ios/scripts/build-core.sh') }}
+      - name: libplacebo, glslang and MoltenVK for Settings › Picture (cached)
+        uses: actions/cache@v4
+        with:
+          path: |
+            mobile/ios/build/placebo-iphoneos
+            mobile/ios/build/placebo-iphonesimulator
+            mobile/ios/build/glslang-iphoneos
+            mobile/ios/build/glslang-iphonesimulator
+            mobile/ios/build/moltenvk
+          key: placebo-ios-${{ hashFiles('mobile/ios/scripts/build-core.sh') }}
       - name: Core
         run: mobile/ios/scripts/build-core.sh
       - name: Project
@@ -279,6 +326,29 @@ jobs:
           xcrun simctl launch "$device" net.gamernova.controltogether --looks --looks-skins
           sleep 30
           xcrun simctl io "$device" screenshot ../../dist/ios-skins-2.png
+      - name: Settings › Picture's renderer in the simulator (colour bars with three settings)
+        working-directory: mobile/ios
+        run: |
+          device=$(xcrun simctl list devices booted | grep -m1 -oE '[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}')
+          # The renderer (Rendering.swift: libplacebo on MoltenVK) on the app's colour bars: Fast, High quality,
+          # and Fast for a screen said to be linear (darker, as on the desktop)
+          for which in fast hq linear; do
+            xcrun simctl terminate "$device" net.gamernova.controltogether || true
+            xcrun simctl launch "$device" net.gamernova.controltogether --render-test "$which"
+            sleep 10
+            xcrun simctl io "$device" screenshot "../../dist/ios-render-$which.png"
+          done
+          xcrun simctl terminate "$device" net.gamernova.controltogether || true
+          xcrun simctl spawn "$device" log show --last 3m --style compact \
+            --predicate 'process == "ControlTogether" AND eventMessage CONTAINS "renderer"' | tee ../../dist/ios-render-log.txt | tail -40
+          if grep -q "renderer test: the renderer draws here" ../../dist/ios-render-log.txt; then
+            # Its answer counts (a pipe into tee would hide it)
+            set -o pipefail
+            swift scripts/render-check.swift ../../dist/ios-render-fast.png ../../dist/ios-render-hq.png ../../dist/ios-render-linear.png \
+              | tee ../../dist/ios-render-check.txt
+          else
+            echo "::warning::The simulator gave the renderer no Vulkan (MoltenVK on its Metal) here: its pixels were not checked"
+          fi
       - name: Why the app stopped
         if: failure()
         run: |
@@ -329,6 +399,14 @@ jobs:
           # As people get it: with the project's name (coplay-sim prints the old one, which every version reads)
           grep -oE '(psrpt|controltogether)://[^ ]+' build/host.log | head -1 | sed 's#^psrpt://#controltogether://#' > build/invite.txt
           cat build/invite.txt
+          # A second host with a still picture (SMPTE bars), for Settings › Picture's renderer (render-check.sh)
+          ffmpeg -loglevel error -f lavfi -i smptehdbars=size=1280x720:rate=60 -t 20 -c:v libx264 -preset ultrafast \
+            -tune zerolatency -g 60 -bf 0 -pix_fmt yuv420p -bsf:v h264_mp4toannexb build/bars.h264
+          nohup build/coplay/coplay-sim host build/bars.h264 --address 10.0.2.2 --port 9297 --name Bars --seconds 900 \
+            > build/host-bars.log 2>&1 &
+          for i in $(seq 1 30); do grep -q "Invite:" build/host-bars.log && break; sleep 1; done
+          grep -oE '(psrpt|controltogether)://[^ ]+' build/host-bars.log | head -1 | sed 's#^psrpt://#controltogether://#' > build/invite-bars.txt
+          cat build/invite-bars.txt
       - name: KVM for the emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -432,6 +510,34 @@ jobs:
             grep -q "decoder: the processor's" dist/android-log-colours.txt
             grep -q "colours: adjusted" dist/android-log-colours.txt
             grep -q "Local automation is off" dist/android-automation.txt
+            # Settings › Picture's renderer (Rendering.kt, picture.cpp, the core's ctrender.h) on the still picture:
+            # Fast leaves it to the system, High quality draws it with libplacebo, a linear screen darkens it
+            adb shell am force-stop net.gamernova.controltogether
+            adb logcat -c
+            adb shell am start -n net.gamernova.controltogether/.MainActivity -a net.gamernova.controltogether.action.JOIN --es invite "$(cat build/invite-bars.txt)" --es render_test fast
+            sleep 20
+            adb exec-out screencap -p > dist/android-render-fast.png
+            adb logcat -d -s ControlTogether:* > dist/android-log-render-fast.txt || true
+            adb shell am force-stop net.gamernova.controltogether
+            adb logcat -c
+            adb shell am start -n net.gamernova.controltogether/.MainActivity -a net.gamernova.controltogether.action.JOIN --es invite "$(cat build/invite-bars.txt)" --es render_test hq
+            sleep 20
+            adb exec-out screencap -p > dist/android-render-hq.png
+            adb logcat -d -s ControlTogether:* > dist/android-log-render-hq.txt || true
+            adb shell am force-stop net.gamernova.controltogether
+            adb logcat -c
+            adb shell am start -n net.gamernova.controltogether/.MainActivity -a net.gamernova.controltogether.action.JOIN --es invite "$(cat build/invite-bars.txt)" --es render_test linear
+            sleep 20
+            adb exec-out screencap -p > dist/android-render-linear.png
+            adb logcat -d -s ControlTogether:* > dist/android-log-render-linear.txt || true
+            grep -h -E "renderer|colours|decoder started" dist/android-log-render-*.txt || true
+            grep -q "decoder started" dist/android-log-render-fast.txt
+            ! grep -q "renderer: drawing" dist/android-log-render-fast.txt
+            grep -q "renderer: drawing the picture" dist/android-log-render-hq.txt
+            grep -q "renderer: High quality" dist/android-log-render-hq.txt
+            grep -q "renderer: drawing the picture" dist/android-log-render-linear.txt
+            ! grep -q "renderer: it failed" dist/android-log-render-hq.txt dist/android-log-render-linear.txt
+            bash mobile/android/scripts/render-check.sh dist/android-render-fast.png dist/android-render-hq.png dist/android-render-linear.png > dist/android-render-check.txt 2>&1; s=$?; cat dist/android-render-check.txt; exit $s
       - name: The stream the emulator sent, decoded back
         run: |
           for i in $(seq 1 30); do pgrep -f "listen 1 -i rtmp://0.0.0.0:19350" > /dev/null || break; sleep 1; done
@@ -454,7 +560,9 @@ jobs:
           ffmpeg -v error -ss 6 -i dist/android-live.flv -frames:v 1 dist/android-live-frame.png || true
       - name: What the host saw
         if: always()
-        run: tail -40 build/host.log
+        run: |
+          tail -40 build/host.log
+          tail -20 build/host-bars.log || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:

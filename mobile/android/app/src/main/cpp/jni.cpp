@@ -173,6 +173,7 @@ class Video
 			// First with the hints for showing each frame at once (Android 11's and vendors' own keys);
 			// a decoder that refuses them gets the plain format
 			media_status_t st = AMEDIA_ERROR_UNKNOWN;
+			stage.Stream(codec_type, config.data(), config.size(), width, height); // its colours and size, for the renderer
 			for(int tuned = 1; tuned >= 0; tuned--)
 			{
 				if(!codec)

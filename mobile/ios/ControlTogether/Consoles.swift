@@ -1312,6 +1312,8 @@ struct ConsolePlayView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(session.name).font(Ct.font(22, .bold)).foregroundColor(Ct.text)
                     Text("Your own \(session.isComputer ? "game computer" : session.label)").font(Ct.font(14)).foregroundColor(Ct.textSoft)
+                    // Quality and smoother motion, as the desktop's stream menu (SettingsRendering.swift)
+                    StreamPictureMenu()
                     // The controller moves around it too (PadFocus, SessionViews.swift)
                     Flow(spacing: 8) {
                         PadButton(touch ? "Hide touch" : "Touch controls", primary: false, id: "own.touch") { touch.toggle() }

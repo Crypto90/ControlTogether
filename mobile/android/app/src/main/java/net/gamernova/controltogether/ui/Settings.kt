@@ -150,10 +150,12 @@ fun SettingsScreen(
                         colors = SwitchDefaults.colors(checkedTrackColor = Ct.brandFrom, checkedThumbColor = Color.White, uncheckedTrackColor = Ct.raised),
                     )
                 }
-                GuestPictureOptions(keep)
                 if (inGame) Note("The picture size changes at the next join.")
             }
         }
+
+        // Picture › Rendering and Your screen, and the custom renderer settings (SettingsRendering.kt)
+        item { RenderingGroups() }
 
         // Picture › Rendering's Colour (SettingsMore.kt)
         item { ColourGroup() }

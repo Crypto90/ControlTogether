@@ -6,8 +6,10 @@
 //
 // With the colours as they are and the hardware decoding, the display layer decodes and shows the
 // stream itself, as before (Video.swift). Otherwise this stage decodes each frame (VideoToolbox, or
-// the core's decoder on the processor: FFmpeg's H.264 and H.265 decoders), puts the core's colour
-// matrix on it with Core Image, and hands the finished picture to the same layer.
+// the core's decoder on the processor: FFmpeg's H.264 and H.265 decoders) and either hands it to the
+// desktop's renderer (Settings › Picture › Rendering and Your screen, Rendering.swift), which draws
+// the colours too, or puts the core's colour matrix on it with Core Image and hands the finished
+// picture to the same layer.
 
 import AVFoundation
 import CoreImage
@@ -31,20 +33,21 @@ enum PictureSettings {
     /// Adjust the colours: on, as the desktop's (it changes nothing while the values are neutral).
     static var colours: Bool {
         get { d.object(forKey: "picture_colours") as? Bool ?? true }
-        set { d.set(newValue, forKey: "picture_colours") }
+        set { d.set(newValue, forKey: "picture_colours"); RenderSettings.changed() }
     }
     /// Preset: 0 Custom, 1 Neutral.
     static var preset: Int {
         get { d.integer(forKey: "picture_colour_preset") }
-        set { d.set(newValue, forKey: "picture_colour_preset") }
+        set { d.set(newValue, forKey: "picture_colour_preset"); RenderSettings.changed() }
     }
     private static func float(_ key: String, _ neutral: Float) -> Float { d.object(forKey: key) as? Float ?? neutral }
-    static var brightness: Float { get { float("picture_brightness", 0) } set { d.set(newValue, forKey: "picture_brightness") } }
-    static var contrast: Float { get { float("picture_contrast", 1) } set { d.set(newValue, forKey: "picture_contrast") } }
-    static var saturation: Float { get { float("picture_saturation", 1) } set { d.set(newValue, forKey: "picture_saturation") } }
-    static var hue: Float { get { float("picture_hue", 0) } set { d.set(newValue, forKey: "picture_hue") } }
-    static var gamma: Float { get { float("picture_gamma", 1) } set { d.set(newValue, forKey: "picture_gamma") } }
-    static var temperature: Float { get { float("picture_temperature", 0) } set { d.set(newValue, forKey: "picture_temperature") } }
+    // Each change goes to the renderer too, which draws the colours where it draws (Rendering.swift)
+    static var brightness: Float { get { float("picture_brightness", 0) } set { d.set(newValue, forKey: "picture_brightness"); RenderSettings.changed() } }
+    static var contrast: Float { get { float("picture_contrast", 1) } set { d.set(newValue, forKey: "picture_contrast"); RenderSettings.changed() } }
+    static var saturation: Float { get { float("picture_saturation", 1) } set { d.set(newValue, forKey: "picture_saturation"); RenderSettings.changed() } }
+    static var hue: Float { get { float("picture_hue", 0) } set { d.set(newValue, forKey: "picture_hue"); RenderSettings.changed() } }
+    static var gamma: Float { get { float("picture_gamma", 1) } set { d.set(newValue, forKey: "picture_gamma"); RenderSettings.changed() } }
+    static var temperature: Float { get { float("picture_temperature", 0) } set { d.set(newValue, forKey: "picture_temperature"); RenderSettings.changed() } }
 
     /// Hide the mouse pointer while streaming: on, as the desktop's.
     static var hidePointer: Bool {
@@ -70,18 +73,27 @@ final class PictureStage {
     var onNeedKeyframe: (() -> Void)?
     /// The stream's parameter sets (video_config), put before each key frame for the processor's decoder.
     var config = Data()
+    /// The stream's colours, as its parameter sets say (for the renderer: HDR, ten bits).
+    var colour: ct_video_color?
+    /// The desktop's renderer (Rendering.swift), and showing its layer over the display layer.
+    var renderer: PictureRenderer?
+    var showRenderer: ((Bool) -> Void)?
 
     private var hardware: VTDecompressionSession?
     private var hardwareFormat: CMVideoFormatDescription?
+    private var hardwareTenBit = false
     private var processor: OpaquePointer?
     private var processorCodec: Int32 = -1
     /// Auto after the graphics chip failed: the processor's for the rest of this picture.
     private var fellBack = false
     private var failures = 0
     private var lastFailure = 0.0
-    /// What the last frame went through: 0 the layer itself, 1 VideoToolbox here, 2 the processor here.
+    /// What the last frame went through: 0 the layer itself, 1 VideoToolbox here, 2 the processor here; the
+    /// renderer after VideoToolbox (3) or the processor (4).
     private var mode = 0
     private var waitKey = false
+    /// The frames are decoded here (not by the layer): for the statistics' decoding time.
+    var decodesHere: Bool { mode != 0 }
     private let context = CIContext(options: [.workingColorSpace: NSNull(), .outputColorSpace: NSNull(), .cacheIntermediates: false])
     private var pool: CVPixelBufferPool?
     private var poolSize = CGSize.zero
@@ -123,7 +135,24 @@ final class PictureStage {
               layer: AVSampleBufferDisplayLayer) -> Bool {
         let adjust = PictureSettings.adjust
         let wantProcessor = processorWanted
-        let now = wantProcessor ? 2 : adjust != nil ? 1 : 0
+        // The renderer, unless it would take HDR from an HDR picture (no HDR surface here: Rendering.swift)
+        let render = renderer != nil && RenderSettings.wanted && !(RenderSettings.noHdr && (colour?.hdr ?? 0) != 0)
+        var now = render ? (wantProcessor ? 4 : 3) : wantProcessor ? 2 : adjust != nil ? 1 : 0
+        if now != mode {
+            // The renderer from here on, or not any more
+            if now >= 3 && mode < 3 {
+                if renderer?.start(colour: colour) == true {
+                    showRenderer?(true)
+                } else {
+                    RenderSettings.fail()
+                    NSLog("ControlTogether renderer: libplacebo cannot draw here: the picture goes on as before")
+                    now = wantProcessor ? 2 : adjust != nil ? 1 : 0
+                }
+            } else if now < 3 && mode >= 3 {
+                showRenderer?(false)
+                renderer?.stop()
+            }
+        }
         if now != mode {
             // Another decoder from here on: the layer is emptied for it, and it starts at a key frame
             mode = now
@@ -136,10 +165,17 @@ final class PictureStage {
             waitKey = false
         }
         guard now != 0 else { return false }
+        // Ten bits for an HDR picture the renderer draws; else NV12 as before
+        let tenBit = now == 3 && (colour?.bit_depth ?? 8) > 8
         var lost = false
-        let image = now == 2 ? decodeOnProcessor(key ? config + annexB : annexB, codec: codec, lost: &lost) : decodeOnChip(sample, format: format)
+        let image = now == 2 || now == 4 ? decodeOnProcessor(key ? config + annexB : annexB, codec: codec, lost: &lost)
+            : decodeOnChip(sample, format: format, tenBit: tenBit)
         if lost { startAtKey() }
         guard let image else { return true }
+        if now >= 3 {
+            renderer?.push(image)
+            return true
+        }
         guard let shown = colour(image, adjust) ?? (adjust == nil ? image : nil), let out = sampleBuffer(shown) else { return true }
         layer.enqueue(out)
         return true
@@ -153,12 +189,13 @@ final class PictureStage {
 
     // ---- Decoding
 
-    private func decodeOnChip(_ sample: CMSampleBuffer, format: CMVideoFormatDescription) -> CVPixelBuffer? {
-        if hardware == nil || hardwareFormat.map({ !CMFormatDescriptionEqual($0, otherFormatDescription: format) }) ?? true {
+    private func decodeOnChip(_ sample: CMSampleBuffer, format: CMVideoFormatDescription, tenBit: Bool = false) -> CVPixelBuffer? {
+        if hardware == nil || hardwareTenBit != tenBit || hardwareFormat.map({ !CMFormatDescriptionEqual($0, otherFormatDescription: format) }) ?? true {
             if let s = hardware { VTDecompressionSessionInvalidate(s) }
             hardware = nil
+            hardwareTenBit = tenBit
             let attributes: [CFString: Any] = [
-                kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                kCVPixelBufferPixelFormatTypeKey: tenBit ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
                 kCVPixelBufferIOSurfacePropertiesKey: [:] as [String: Any],
             ]
             var made: VTDecompressionSession?
@@ -187,7 +224,7 @@ final class PictureStage {
     /**
      A frame through the processor's decoder (the parameter sets before a key frame): its picture
      (8-bit NV12 the graphics chip can read), or nil while none is ready. `lost` when it lost its
-     place: frames again from the next key frame. Also for the graphics chip's way (Video.swift).
+     place: frames again from the next key frame. For the colours and for the renderer (take).
      */
     func decodeOnProcessor(_ data: Data, codec: Int32, lost: inout Bool) -> CVPixelBuffer? {
         if processor == nil || processorCodec != codec {

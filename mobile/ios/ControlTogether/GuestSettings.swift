@@ -45,11 +45,6 @@ extension AppSettings {
         get { min(4, max(-1, UserDefaults.standard.object(forKey: "picture_zoom") as? Double ?? 0)) }
         set { put(min(4, max(-1, newValue)), "picture_zoom") }
     }
-    /// Quality preset: 0 Default, 1 High quality, 2 HQ + spatial; Smoother motion: 0 Off, 1 Blend pictures.
-    var videoQuality: Int { get { min(2, max(0, number("video_quality", 0))) } set { put(min(2, max(0, newValue)), "video_quality") } }
-    var smoothMotion: Int { get { min(1, max(0, number("smooth_motion", 0))) } set { put(min(1, max(0, newValue)), "smooth_motion") } }
-    /// Blend with (under Blend pictures): 0 Oversample, 1 Hermite, 2 Linear, 3 Cubic, as the desktop's frame mixers.
-    var blendWith: Int { get { min(3, max(0, number("blend_with", 0))) } set { put(min(3, max(0, newValue)), "blend_with") } }
     /// Keyboard & mouse: the keys page's last {type:'keys'} message, as it came ("" nothing set yet).
     var keysJson: String { get { text("keys_json", "") } set { put(newValue, "keys_json") } }
     /// Just talk: the lobby (true) or the plain view.
@@ -71,51 +66,6 @@ enum PadButtons {
     static func list(_ text: String) -> [Int] {
         let numbers = text.split(separator: ",").map { min(16, max(0, Int($0.trimmingCharacters(in: .whitespaces)) ?? 0)) }
         return Array((numbers + [0, 0, 0, 0]).prefix(4))
-    }
-}
-
-// MARK: - Picture (in Settings' Picture group)
-
-/// Quality preset and Smoother motion (with Blend with under it), as the desktop's Picture settings (the stream menu has the first two too).
-struct GuestPictureOptions: View {
-    @EnvironmentObject var model: AppModel
-    @State private var quality = 0
-    @State private var smooth = 0
-    @State private var blend = 0
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            GOption("Quality preset", "Upscaling and filters. Also in the stream menu.") {
-                Flow(spacing: 6) {
-                    ForEach([(0, "Default"), (1, "High quality"), (2, "HQ + spatial")], id: \.0) { q, label in
-                        Button(label) { quality = q; model.settings.videoQuality = q }.buttonStyle(SmallButton(primary: quality == q))
-                    }
-                }
-            }
-            GOption("Smoother motion", smooth == 1 ? "Blends neighbouring pictures: softer motion, almost no delay." : "Every picture as it comes.") {
-                Flow(spacing: 6) {
-                    ForEach([(0, "Off"), (1, "Blend pictures")], id: \.0) { s, label in
-                        Button(label) { smooth = s; model.settings.smoothMotion = s }.buttonStyle(SmallButton(primary: smooth == s))
-                    }
-                }
-            }
-            if smooth == 1 {
-                // A row under Smoother motion, as the desktop's (no explaining line there either)
-                GOption("Blend with", "") {
-                    Flow(spacing: 6) {
-                        ForEach([(0, "Oversample"), (1, "Hermite"), (2, "Linear"), (3, "Cubic")], id: \.0) { b, label in
-                            Button(label) { blend = b; model.settings.blendWith = b }.buttonStyle(SmallButton(primary: blend == b))
-                        }
-                    }
-                }
-                .padding(.leading, 16)
-            }
-        }
-        .onAppear {
-            quality = model.settings.videoQuality
-            smooth = model.settings.smoothMotion
-            blend = model.settings.blendWith
-        }
     }
 }
 

@@ -43,11 +43,9 @@ struct PlayView: View {
     @State private var touch = true
     @State private var toast: String?
     @State private var lastSeen = 0
-    /// The picture on this screen (kept): how it fills it, the zoom, the quality, smoother motion.
+    /// The picture on this screen (kept): how it fills it and the zoom (its quality and smoother motion: Rendering.swift).
     @State private var fit = "fit"
     @State private var zoom = 0.0
-    @State private var quality = 0
-    @State private var smooth = 0
     /// Just talk: the lobby, or the plain view.
     @State private var lobbyOn = true
     /// A webcam big, over the game (its slot), until tapped.
@@ -72,8 +70,9 @@ struct PlayView: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            // The picture: fitted, zoomed or stretched, at the quality chosen (GameVideoView decides how it is drawn)
-            GameVideoView(session: session, fit: fit, zoom: zoom, quality: quality, smooth: smooth).ignoresSafeArea()
+            // The picture: fitted, zoomed or stretched (GameVideoView; the renderer or the system draws it as
+            // Settings › Picture says, Rendering.swift)
+            GameVideoView(session: session, fit: fit, zoom: zoom).ignoresSafeArea()
             // The pointer hidden over the game while nothing is open over it (Settings › Mouse pointer, Picture.swift)
             PointerHider(active: session.phase == .playing && !menu && !chatOpen).frame(width: 0, height: 0)
             controllerOnly
@@ -111,8 +110,6 @@ struct PlayView: View {
             stats = s.statsLevel
             fit = s.pictureFit
             zoom = s.pictureZoom
-            quality = s.videoQuality
-            smooth = s.smoothMotion
             lobbyOn = s.lobby
         }
         .onChange(of: inFront) { model.front = $0 }
@@ -133,10 +130,6 @@ struct PlayView: View {
         .onChange(of: asks.menuOpen) { _ in if playing { menu = true } }
         .onChange(of: asks.chat) { _ in if playing { menu = false; chatOpen = true } }
         .onChange(of: asks.stats) { _ in stepStats() }
-        .onChange(of: asks.settings) { _ in
-            quality = model.settings.videoQuality
-            smooth = model.settings.smoothMotion
-        }
         // One at a time: our turn in half a minute, and when it comes, with a sound and a light tap
         .task(id: TurnWatch(room: session.room, playing: playing)) { await watchTurns() }
         .task(id: turnNote) {
@@ -405,8 +398,8 @@ struct PlayView: View {
     /**
      A guest decides here, any time, whether picture and sound come to this device; and the picture
      as the desktop's stream menu has it: which one comes (the host's original or smaller one), how
-     it fills the screen (Fit keeps its shape, Zoom past the edges, Stretch fills), its quality and
-     smoother motion.
+     it fills the screen (Fit keeps its shape, Zoom past the edges, Stretch fills), then its quality
+     and smoother motion (StreamPictureMenu, SettingsRendering.swift).
      */
     @ViewBuilder private var pictureMenu: some View {
         HStack(spacing: 12) {
@@ -451,20 +444,8 @@ struct PlayView: View {
                 Text(zoom <= -0.999 ? "No black bars" : String(format: "%.2f ×", zoom >= 0 ? zoom + 1 : zoom))
                     .font(Ct.font(14, .bold)).foregroundColor(Ct.headingSoft).padding(.top, 2)
             }
-            Text("Quality").font(Ct.font(15, .semibold)).foregroundColor(Ct.text).padding(.top, 12).padding(.bottom, 6)
-            Flow(spacing: 6) {
-                ForEach([(0, "Default"), (1, "High quality"), (2, "HQ + spatial")], id: \.0) { q, label in
-                    PadButton(label, primary: quality == q, small: true, id: "play.quality.\(q)") { quality = q; model.settings.videoQuality = q }
-                }
-            }
-            Text("Smoother motion").font(Ct.font(15, .semibold)).foregroundColor(Ct.text).padding(.top, 12).padding(.bottom, 6)
-            Flow(spacing: 6) {
-                ForEach([(0, "Off"), (1, "Blend pictures")], id: \.0) { s, label in
-                    PadButton(label, primary: smooth == s, small: true, id: "play.smooth.\(s)") { smooth = s; model.settings.smoothMotion = s }
-                }
-            }
-            Text(smooth == 1 ? "Softer motion, almost no delay" : "Every picture as it comes, no delay")
-                .font(Ct.font(12)).foregroundColor(Ct.textDim).padding(.top, 6)
+            // Quality and smoother motion, as the desktop's stream menu
+            StreamPictureMenu()
         }
     }
 

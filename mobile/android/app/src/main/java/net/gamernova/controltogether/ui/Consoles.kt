@@ -417,6 +417,9 @@ fun ConsolePlayScreen(
     var showStats by remember { mutableStateOf(keep.statsLevel) }
     var pin by remember { mutableStateOf("") }
     var desktop by remember { mutableStateOf(false) }
+    var placebo by remember { mutableStateOf(false) }
+    // The renderer fits the picture into the 16:9 view (a friend's session may have left Zoom or Stretch)
+    androidx.compose.runtime.SideEffect { net.gamernova.controltogether.Rendering.place("fit", 0f) }
     // The pointer hidden over the game while nothing is open over it (Settings › Mouse pointer, SettingsMore.kt)
     Box(Modifier.fillMaxSize().background(Color.Black).gamePointer(state is ConsoleSession.State.Playing && !menu && !hostOpen)) {
         AndroidView(
@@ -544,6 +547,9 @@ fun ConsolePlayScreen(
                     .verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(20.dp)) {
                     Text(session.name, style = MaterialTheme.typography.headlineSmall)
                     Text("Your own ${if (session.label == "Game computer") "game computer" else session.label}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 12.dp))
+                    // Quality and smoother motion, as the desktop's stream menu (SettingsRendering.kt)
+                    StreamPictureMenu(onPlacebo = { menu = false; placebo = true })
+                    Spacer(Modifier.size(10.dp))
                     ButtonRow {
                         if (!tv) CtButton(if (touch) "Hide touch" else "Touch controls", primary = false, onClick = { touch = !touch })
                         CtButton(when (showStats) { 0 -> "Stats"; 1 -> "Every number"; else -> "Hide stats" }, primary = false,
@@ -579,6 +585,8 @@ fun ConsolePlayScreen(
             OwnAskDialog(a, session, wakes = wakes, friends = (host?.room?.value?.players?.count { !it.host } ?: 0) > 0,
                 onDone = { asking = null })
         }
+        // The custom renderer settings from the menu's Placebo… (SettingsRendering.kt)
+        if (placebo) RendererDialog(onClose = { placebo = false })
         // Friends' webcams over the game while it is shared, as in a session
         if (host != null && state is ConsoleSession.State.Playing && !hostOpen)
             HostCams(host, Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 12.dp))

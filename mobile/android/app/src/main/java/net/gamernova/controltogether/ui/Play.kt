@@ -147,15 +147,14 @@ fun PlayScreen(
     var showStats by remember { mutableStateOf(keep.statsLevel) }
     /** One's own music to the room: its player over the game. */
     var musicOpen by remember { mutableStateOf(false) }
+    /** The custom renderer settings, opened from the menu's Placebo…. */
+    var placebo by remember { mutableStateOf(false) }
     var touch by remember { mutableStateOf(!tv) }
     var lastSeen by remember { mutableStateOf(0) }
     var toast by remember { mutableStateOf<String?>(null) }
-    /** The picture on this screen (kept): how it fills it, the zoom, the quality, smoother motion. */
+    /** The picture on this screen (kept): how it fills it and the zoom (its quality and smoother motion: Rendering.kt). */
     var fit by remember { mutableStateOf(keep.pictureFit) }
     var zoom by remember { mutableFloatStateOf(keep.pictureZoom) }
-    var quality by remember { mutableIntStateOf(keep.videoQuality) }
-    var smooth by remember { mutableIntStateOf(keep.smoothMotion) }
-    var blendWith by remember { mutableIntStateOf(keep.blendWith) }
     var lobbyOn by remember { mutableStateOf(keep.lobby) }
     /** A webcam big, over the game (its slot), until tapped. */
     var bigCam by remember { mutableStateOf<Int?>(null) }
@@ -189,11 +188,6 @@ fun PlayScreen(
         }
         LaunchedEffect(rq.stats) {
             if (rq.stats != seen[3]) { seen[3] = rq.stats; showStats = (showStats + 1) % 3; keep.statsLevel = showStats }
-        }
-        LaunchedEffect(rq.settings) {
-            quality = keep.videoQuality
-            smooth = keep.smoothMotion
-            blendWith = keep.blendWith
         }
     }
 
@@ -239,9 +233,9 @@ fun PlayScreen(
 
     // The pointer hidden over the game while nothing is open over it (Settings › Mouse pointer, SettingsMore.kt)
     Box(Modifier.fillMaxSize().background(Color.Black).gamePointer(phase is Phase.Playing && !menu && !chatOpen && !musicOpen)) {
-        // The picture: fitted, zoomed or stretched, at the quality chosen (GameVideo decides how it is
-        // drawn; its views take the decoder and colours chosen, GamePicture.kt)
-        GameVideo(session, fit, zoom, quality, smooth, Modifier.fillMaxSize(), blend = blendWith)
+        // The picture: fitted, zoomed or stretched (GameVideo; the renderer or the system draws it as
+        // Settings › Picture says, Rendering.kt, with the decoder and colours chosen, GamePicture.kt)
+        GameVideo(session, fit, zoom, Modifier.fillMaxSize())
 
         if (desktop && room?.desktop == true) {
             DesktopLayer(ratio, send = { b, x, y, w, keys -> session.keyMouse(b, 0, 0, w, keys, true, x, y) }, onDone = { desktop = false })
@@ -443,11 +437,11 @@ fun PlayScreen(
                             )
                         }
                         if (pictureOn) room?.let { r ->
-                            PictureMenu(r, session, fit, zoom, quality, smooth,
+                            PictureMenu(r, session, fit, zoom,
                                 onFit = { fit = it; keep.pictureFit = it },
-                                onZoom = { zoom = it; keep.pictureZoom = it },
-                                onQuality = { quality = it; keep.videoQuality = it },
-                                onSmooth = { smooth = it; keep.smoothMotion = it })
+                                onZoom = { zoom = it; keep.pictureZoom = it })
+                            // Quality and smoother motion, as the desktop's stream menu (SettingsRendering.kt)
+                            StreamPictureMenu(onPlacebo = { menu = false; placebo = true })
                         }
                     }
                     room?.let { r -> RoomActions(r, session) }
@@ -495,6 +489,8 @@ fun PlayScreen(
         // One's own music to the room
         if (musicOpen) session.ownMusic?.let { m -> MusicOverlay(m, onClose = { musicOpen = false }) }
 
+        // The custom renderer settings from the menu's Placebo… (SettingsRendering.kt)
+        if (placebo) RendererDialog(onClose = { placebo = false })
         // A webcam big, over the game
         bigCam?.let { slot ->
             val mine = slot == room?.you
@@ -527,13 +523,13 @@ private fun MenuLabel(text: String) {
 
 /**
  * The picture in the menu, as the desktop's stream menu: which one comes (the host's original or
- * smaller one), how it fills the screen (Fit keeps its shape, Zoom past the edges, Stretch fills),
- * its quality and smoother motion.
+ * smaller one) and how it fills the screen (Fit keeps its shape, Zoom past the edges, Stretch
+ * fills); its quality and smoother motion follow (StreamPictureMenu).
  */
 @Composable
 private fun PictureMenu(
-    room: RoomState, session: GuestSession, fit: String, zoom: Float, quality: Int, smooth: Int,
-    onFit: (String) -> Unit, onZoom: (Float) -> Unit, onQuality: (Int) -> Unit, onSmooth: (Int) -> Unit,
+    room: RoomState, session: GuestSession, fit: String, zoom: Float,
+    onFit: (String) -> Unit, onZoom: (Float) -> Unit,
 ) {
     val pad = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
     MenuLabel("Picture")
@@ -565,20 +561,6 @@ private fun PictureMenu(
             style = MaterialTheme.typography.labelLarge, color = Ct.headingSoft, modifier = Modifier.padding(top = 2.dp),
         )
     }
-    Text("Quality", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
-    ButtonRow(spacing = 6.dp) {
-        listOf(0 to "Default", 1 to "High quality", 2 to "HQ + spatial").forEach { (q, label) ->
-            CtButton(label, primary = quality == q, onClick = { onQuality(q) }, padding = pad)
-        }
-    }
-    Text("Smoother motion", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
-    ButtonRow(spacing = 6.dp) {
-        listOf(0 to "Off", 1 to "Blend pictures").forEach { (s, label) ->
-            CtButton(label, primary = smooth == s, onClick = { onSmooth(s) }, padding = pad)
-        }
-    }
-    Text(if (smooth == 1) "Softer motion, almost no delay" else "Every picture as it comes, no delay",
-        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
 }
 
 /** The zoom in steps of 0.01, from -1 ("No black bars") to 4. */

@@ -184,6 +184,49 @@ if(CTMOBILE_TESTS)
 	target_link_libraries(ctpicture-test PRIVATE ctmobile)
 endif()
 
+# Settings › Picture › Rendering and Your screen (include/ctrender.h): the desktop's renderer,
+# libplacebo, where CTMOBILE_PLACEBO is a directory with include/ and lib/libplacebo.a of a static
+# build (mobile/android/scripts/build-placebo.sh, mobile/ios/scripts/build-core.sh), with the
+# desktop's own pictures in between (gui/src/framegen.cpp) and its FSR and FSRCNNX shaders
+# (gui/res/shaders) built in. CTMOBILE_PLACEBO_BACKEND: opengl (Android, and the core's test on
+# Linux with Mesa), vulkan (iOS: MoltenVK, merged in by build-core.sh). Without it the apps show the
+# picture as the system does, whatever the settings say.
+target_sources(ctmobile PRIVATE include/ctrender.h src/ctrender.cpp src/ctrender_options.cpp)
+set(CTMOBILE_PLACEBO "" CACHE PATH "libplacebo (include/, lib/libplacebo.a) for the renderer")
+set(CTMOBILE_PLACEBO_BACKEND "opengl" CACHE STRING "opengl or vulkan")
+if(CTMOBILE_PLACEBO)
+	target_sources(ctmobile PRIVATE "${CTMOBILE_ROOT}/gui/src/framegen.cpp")
+	target_compile_definitions(ctmobile PRIVATE CTMOBILE_PLACEBO=1)
+	if(CTMOBILE_PLACEBO_BACKEND STREQUAL "opengl")
+		target_compile_definitions(ctmobile PRIVATE CTMOBILE_PLACEBO_GL=1)
+	elseif(CTMOBILE_PLACEBO_BACKEND STREQUAL "vulkan")
+		target_compile_definitions(ctmobile PRIVATE CTMOBILE_PLACEBO_VULKAN=1)
+	endif()
+	target_include_directories(ctmobile PRIVATE "${CTMOBILE_PLACEBO}/include")
+	target_link_libraries(ctmobile PRIVATE "${CTMOBILE_PLACEBO}/lib/libplacebo.a")
+	if(NOT APPLE)
+		target_link_libraries(ctmobile PRIVATE m ${CMAKE_DL_LIBS})
+		if(NOT ANDROID)
+			find_package(Threads REQUIRED)
+			target_link_libraries(ctmobile PRIVATE Threads::Threads)
+		endif()
+	endif()
+	# The desktop's spatial shaders as strings: kShaderFsr, kShaderFsrcnnx8, kShaderFsrcnnx16
+	set(_ct_shaders_inc "${CMAKE_CURRENT_BINARY_DIR}/generated/ct_render_shaders.inc")
+	file(WRITE "${_ct_shaders_inc}" "// Made from gui/res/shaders when the core is built (mobile/core/CMakeLists.txt)\n")
+	foreach(_pair "kShaderFsr:FSR.glsl" "kShaderFsrcnnx8:FSRCNNX_x2_8-0-4-1.glsl" "kShaderFsrcnnx16:FSRCNNX_x2_16-0-4-1.glsl")
+		string(REPLACE ":" ";" _pair "${_pair}")
+		list(GET _pair 0 _name)
+		list(GET _pair 1 _file)
+		set(_path "${CTMOBILE_ROOT}/gui/res/shaders/${_file}")
+		set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_path}")
+		file(READ "${_path}" _text)
+		file(APPEND "${_ct_shaders_inc}" "static const char ${_name}[] = R\"ctshader(")
+		file(APPEND "${_ct_shaders_inc}" "${_text}")
+		file(APPEND "${_ct_shaders_inc}" ")ctshader\";\n")
+	endforeach()
+endif()
+
 target_compile_features(ctmobile PUBLIC cxx_std_17)
 set_target_properties(ctmobile PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(ctmobile PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
@@ -195,7 +238,7 @@ target_link_libraries(ctmobile PUBLIC coplay PRIVATE ${CTMOBILE_OPUS})
 
 if(CTMOBILE_TESTS)
 	add_executable(ctmobile-test test/ctmobile_test.cpp)
-	target_link_libraries(ctmobile-test PRIVATE ctmobile coplay ${CTMOBILE_OPUS})
+	target_link_libraries(ctmobile-test PRIVATE ctmobile coplay ${CTMOBILE_OPUS} ${CMAKE_DL_LIBS}) # dl: Mesa's EGL for the renderer's test
 	# Going live (an RTMP and RTMPS server in the test) and the stream scenes' looks: ctlive-test, ctlooks-test
 	foreach(_t live looks)
 		if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test/ct${_t}_test.cpp")

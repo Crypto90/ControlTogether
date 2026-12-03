@@ -277,7 +277,13 @@ enum SettingSets {
                                       "show_cams", "no_streams", "picture_fit", "keys_json", "lobby",
                                       // Hosting: who controls, each guest's statistics, the room link (HostTurns.swift)
                                       "turn_policy", "turn_may_pass", "turn_minutes", "turn_host_takes", "turn_skip_absent",
-                                      "guests_switch_modes", "stream_stats_guests", "guest_stats_items", "room_link_name", "room_link_spelling"]
+                                      "guests_switch_modes", "stream_stats_guests", "guest_stats_items", "room_link_name", "room_link_spelling",
+                                      // Settings › Picture › Rendering and Your screen (Rendering.swift); the custom renderer
+                                      // settings: isCommon
+                                      "render_preset", "render_vsync", "render_frame_queue", "render_smooth", "render_mixer",
+                                      "render_target_prim", "render_target_trc", "render_target_peak", "render_target_contrast"]
+    /// One of `common`, or a custom renderer setting ("placebo.<option>", text on both).
+    static func isCommon(_ key: String) -> Bool { common.contains(key) || key.hasPrefix("placebo.") }
     private static var avatarURL: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("avatar.jpg")
     }
@@ -384,7 +390,7 @@ enum SettingSets {
         for (k, item) in values {
             guard let item = item as? [String: Any], let t = item["t"] as? String else { continue }
             // From an Android device: the settings both keep the same way, and the picture
-            if !same && !common.contains(k) && k != avatarKey { continue }
+            if !same && !isCommon(k) && k != avatarKey { continue }
             switch t {
             case "b": plain[k] = item["v"] as? Bool ?? false
             case "i", "l": plain[k] = (item["v"] as? NSNumber)?.intValue ?? 0

@@ -213,17 +213,6 @@ class Keep(private val context: Context) {
     var pictureZoom: Float
         get() = prefs.getFloat("picture_zoom", 0f)
         set(v) = prefs.edit().putFloat("picture_zoom", v.coerceIn(-1f, 4f)).apply()
-    /** Quality preset: 0 Default, 1 High quality, 2 HQ + spatial; Smoother motion: 0 Off, 1 Blend pictures. */
-    var videoQuality: Int
-        get() = prefs.getInt("video_quality", 0)
-        set(v) = prefs.edit().putInt("video_quality", v.coerceIn(0, 2)).apply()
-    var smoothMotion: Int
-        get() = prefs.getInt("smooth_motion", 0)
-        set(v) = prefs.edit().putInt("smooth_motion", v.coerceIn(0, 1)).apply()
-    /** Blend with (Blend pictures): 0 Oversample, 1 Hermite, 2 Linear, 3 Cubic, as the desktop's frame mixers. */
-    var blendWith: Int
-        get() = prefs.getInt("blend_with", 0).coerceIn(0, 3)
-        set(v) = prefs.edit().putInt("blend_with", v.coerceIn(0, 3)).apply()
     /** Keyboard & mouse: the keys page's last {type:'keys'} message, as it came ("" nothing set yet). */
     var keysJson: String
         get() = prefs.getString("keys_json", "") ?: ""

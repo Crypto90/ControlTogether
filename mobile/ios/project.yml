@@ -46,8 +46,9 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: net.gamernova.controltogether
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        # curl (the console library's) wants zlib and the system's network settings
-        OTHER_LDFLAGS: "-lc++ -lz -framework SystemConfiguration -framework Security -framework CoreFoundation"
+        # curl (the console library's) wants zlib and the system's network settings; Settings › Picture's
+        # renderer (libplacebo on MoltenVK) wants Metal and its layers
+        OTHER_LDFLAGS: "-lc++ -lz -framework SystemConfiguration -framework Security -framework CoreFoundation -framework Metal -framework QuartzCore -framework IOSurface"
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_ENTITLEMENTS: Entitlements/ControlTogether.entitlements
     info:
@@ -62,7 +63,7 @@ targets:
           UIColorName: ""
         UIApplicationSupportsIndirectInputEvents: true
         UIRequiresFullScreen: false
-        # Blend pictures draws at the screen's own rate: 120 Hz iPhones allow above 60 only with this
+        # The renderer draws at the screen's own rate (Frame queue, Smoother motion): 120 Hz iPhones allow above 60 only with this
         CADisableMinimumFrameDurationOnPhone: true
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait

@@ -24,6 +24,7 @@ object GamePicture {
         if (app != null) return
         app = context.applicationContext
         SoundDevices.attach(context)
+        Rendering.attach(context)
         push()
     }
 
@@ -75,12 +76,14 @@ object GamePicture {
         if (!loaded || app == null) return
         val on = colours && preset == 0
         runCatching { nativeSet(on, brightness, contrast, saturation, hue, gamma, temperature, decoder) }
+        Rendering.push() // the renderer draws the colours too (Rendering.kt)
     }
 
     /** The game picture's view (a SurfaceView): the settings handed over, the pointer hidden over it where wanted. */
     fun prepare(view: View) {
         attach(view.context)
         push()
+        Rendering.prepare(view) // Rendering and Your screen, for the screen the picture is on
         view.pointerIcon = if (hidePointer) PointerIcon.getSystemIcon(view.context, PointerIcon.TYPE_NULL) else null
     }
 

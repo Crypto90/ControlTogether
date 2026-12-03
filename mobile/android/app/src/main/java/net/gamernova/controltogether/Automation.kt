@@ -73,6 +73,9 @@ object Automation {
         hooks = h
         GamePicture.attach(activity)
         GamePicture.testSetup(intent?.getBooleanExtra("picture_test", false) == true) // the tests' way in (mobile.yml)
+        Rendering.testSetup(intent?.getStringExtra("render_test"))
+        // The renderer's pixel check (mobile.yml): no voice chat at the start, so no microphone question over the picture
+        if (!intent?.getStringExtra("render_test").isNullOrEmpty()) Keep(activity).voiceOn = false
         shortcuts(activity)
         val action = intent?.action ?: return false
         when (action) {

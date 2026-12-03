@@ -89,42 +89,6 @@ class GuestActions(
 /** Provided by the activity around Settings. */
 val LocalGuestActions = staticCompositionLocalOf<GuestActions?> { null }
 
-// ---------------------------------------------------------------- Picture (in Settings' Picture group)
-
-/** Quality preset and Smoother motion, as the desktop's Picture settings (the stream menu has them too). */
-@Composable
-fun GuestPictureOptions(keep: Keep) {
-    var quality by remember { mutableIntStateOf(keep.videoQuality) }
-    var smooth by remember { mutableIntStateOf(keep.smoothMotion) }
-    GOption("Quality preset", "Upscaling and filters. Also in the stream menu.") {
-        ButtonRow(spacing = 6.dp) {
-            listOf(0 to "Default", 1 to "High quality", 2 to "HQ + spatial").forEach { (q, label) ->
-                CtButton(label, primary = quality == q, onClick = { quality = q; keep.videoQuality = q }, padding = Pad)
-            }
-        }
-    }
-    GOption("Smoother motion", if (smooth == 1) "Blends neighbouring pictures: softer motion, almost no delay." else "Every picture as it comes.") {
-        ButtonRow(spacing = 6.dp) {
-            listOf(0 to "Off", 1 to "Blend pictures").forEach { (s, label) ->
-                CtButton(label, primary = smooth == s, onClick = { smooth = s; keep.smoothMotion = s }, padding = Pad)
-            }
-        }
-    }
-    // The desktop's sub row under Blend pictures: how neighbouring pictures are mixed
-    if (smooth == 1) {
-        var blend by remember { mutableIntStateOf(keep.blendWith) }
-        Box(Modifier.padding(start = 16.dp)) {
-            GOption("Blend with", "") {
-                ButtonRow(spacing = 6.dp) {
-                    listOf(0 to "Oversample", 1 to "Hermite", 2 to "Linear", 3 to "Cubic").forEach { (b, label) ->
-                        CtButton(label, primary = blend == b, onClick = { blend = b; keep.blendWith = b }, padding = Pad)
-                    }
-                }
-            }
-        }
-    }
-}
-
 // ---------------------------------------------------------------- Controllers (in Settings' Controllers group)
 
 /** Teaching a controller its buttons (lit for a controller the app does not know: `otherPad`). */

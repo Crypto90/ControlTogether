@@ -292,10 +292,12 @@ struct SettingsView: View {
                         Toggle("", isOn: Binding(get: { hdr && Hdr.supported }, set: { hdr = $0; Hdr.wanted = $0 }))
                             .labelsHidden().tint(Ct.buttonFrom).disabled(!Hdr.supported)
                     }
-                    GuestPictureOptions()
                     if model.session != nil { note("The picture size changes at the next join.") }
                     if model.consoleSession != nil { note("HDR changes when you next play your PS5.") }
                 }
+
+                // Picture › Rendering and Your screen, and the custom renderer settings (SettingsRendering.swift)
+                RenderingSections()
 
                 // Stream quality, as the desktop's page after Picture: consoles' and game computers' (OwnViews.swift)
                 OwnSettingsGroups()

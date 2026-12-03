@@ -6,13 +6,11 @@
 // shared console's sound goes on there) the layer gets nothing, as iOS lets no decoder work there;
 // back in front, it starts anew with a key frame. An HDR picture (a PS5's H.265 HDR10) carries its
 // colours in the format description: the layer shows it in HDR (EDR) where the screen can, and maps
-// it to SDR elsewhere.
-//
-// The graphics chip's way (GameVideo.swift, for the Quality presets and Smoother motion): the same
-// frames go to a decoder of our own instead (VideoToolbox, into pictures Metal can read without a
-// copy; or the processor's, Picture.swift's, where Settings › Picture's Hardware decoder says so),
-// and each decoded picture to the renderer. HDR stays on the layer's way; so does the rest of the
-// session once this way failed.
+// it to SDR elsewhere. While Settings › Picture's Rendering or Your screen ask for the renderer
+// (Rendering.swift), each frame is decoded here (Picture.swift's stage: VideoToolbox, 10 bits for
+// HDR, or the processor's decoder where Settings › Picture's Hardware decoder says so) and drawn by
+// it onto a Metal layer over this one, Settings › Picture's colours with it; HDR too. Once the
+// renderer failed on this device, the layer shows the picture again for the rest of the app's run.
 
 import AVFoundation
 import CTCore
@@ -23,6 +21,9 @@ import VideoToolbox
 
 final class VideoLayer {
     let layer = AVSampleBufferDisplayLayer()
+    /// The renderer's layer, over the display layer; shown while the renderer draws (Rendering.swift).
+    let metal = CAMetalLayer()
+    let renderer: PictureRenderer
     /// The layer failed or a frame was refused: the host should send a key frame.
     var onNeedKeyframe: (() -> Void)?
 
@@ -38,16 +39,7 @@ final class VideoLayer {
     /// A still of the next key frame is wanted (a public room's picture in the list): decoded apart, then nil again.
     private var wantStill: ((CGImage?) -> Void)?
 
-    // The graphics chip's way (on `queue`): where decoded pictures go, our decoder, and its troubles
-    private var sink: ((CVPixelBuffer) -> Void)?
-    private var failedSink: (() -> Void)?
-    private var decoder: VTDecompressionSession?
-    /// Key frames in a row the decoder could not decode: after a few this way gives up.
-    private var keyFailures = 0
-    /// The processor's decoder (the stage's) decodes on this way now, instead of VideoToolbox.
-    private var onProcessor = false
-
-    // Read from any thread (`lock`): the statistics, the picture's kind and size, whether this way failed
+    // Read from any thread (`lock`): the statistics, the picture's kind and size
     private let lock = NSLock()
     /// Frames handed on to be shown, and frames left out here (waiting for a key frame, or not decoded), since asked.
     private var shownCount = 0
@@ -55,14 +47,26 @@ final class VideoLayer {
     private var decodeTime = 0.0
     private var decoded = 0
     private var hdrNow = false
-    private var gpuGaveUp = false
     private var size = CGSize.zero
 
     init() {
         layer.videoGravity = .resizeAspect
         layer.backgroundColor = UIColor.black.cgColor
         if #available(iOS 17.0, *) { layer.wantsExtendedDynamicRangeContent = true }
+        metal.isHidden = true
+        renderer = PictureRenderer(layer: metal)
         stage.onNeedKeyframe = { [weak self] in self?.onNeedKeyframe?() }
+        stage.renderer = renderer
+        stage.showRenderer = { [weak self] on in
+            DispatchQueue.main.async {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                self?.metal.isHidden = !on
+                CATransaction.commit()
+            }
+        }
+        // The renderer failed here: the display layer shows the picture again, from a key frame
+        renderer.onFailed = { [weak self] in self?.restart() }
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil) { [weak self] _ in
             self?.queue.async { self?.away = true }
@@ -74,7 +78,6 @@ final class VideoLayer {
 
     deinit {
         observers.forEach { NotificationCenter.default.removeObserver($0) }
-        if let decoder { VTDecompressionSessionInvalidate(decoder) }
     }
 
     func configure(codec: Int32, data: Data) {
@@ -82,6 +85,7 @@ final class VideoLayer {
             hevc = codec != Int32(CT_CODEC_H264)
             self.codec = codec
             stage.config = data
+            stage.colour = streamColour(data)
             makeFormat(from: data)
             needKey = true
         }
@@ -95,28 +99,6 @@ final class VideoLayer {
             }
             guard let format else { return }
             if needKey && !key { count(dropped: 1); return }
-            if sink != nil {
-                // Settings › Picture's Hardware decoder: the processor's (Off, or Auto after the chip's failed) or the chip's
-                let processor = stage.processorWanted
-                if processor != onProcessor {
-                    // Another decoder from here on: it starts at a key frame
-                    onProcessor = processor
-                    dropDecoder()
-                    stage.reset()
-                    if !key {
-                        needKey = true
-                        count(dropped: 1)
-                        onNeedKeyframe?()
-                        return
-                    }
-                }
-                if processor {
-                    decodeOnProcessor(data, key: key, format: format)
-                } else {
-                    decode(data, key: key, format: format)
-                }
-                return
-            }
             if layer.status == .failed {
                 stage.layerFailed() // Auto: the processor's decoder after the chip's failed again and again
                 layer.flush()
@@ -128,7 +110,16 @@ final class VideoLayer {
             needKey = false
             guard let sample = sampleBuffer(lengthPrefixed(data), format: format) else { return }
             // The colours or the processor's decoder (Picture.swift) take it where chosen; else the layer decodes it
+            let started = CACurrentMediaTime()
             if !stage.take(sample, annexB: data, key: key, codec: codec, format: format, layer: layer) { layer.enqueue(sample) }
+            if stage.decodesHere {
+                // Decoded here (the colours, the processor's decoder, the renderer): its time for the statistics
+                let took = CACurrentMediaTime() - started
+                lock.lock()
+                decodeTime += took
+                decoded += 1
+                lock.unlock()
+            }
             count(shown: 1)
             if key { still(from: sample, format: format) }
         }
@@ -144,7 +135,7 @@ final class VideoLayer {
         return c
     }
 
-    /// For the statistics: a picture's time in the decoder (ms) since the last call; -1 when not known (the layer's way).
+    /// For the statistics: a picture's time in the decoder (ms) since the last call; -1 when not known (the layer decodes).
     func takeDecodeMs() -> Double {
         lock.lock()
         defer { lock.unlock() }
@@ -161,25 +152,11 @@ final class VideoLayer {
         lock.unlock()
     }
 
-    /// The picture is HDR (by its codec or its colours): it is shown the layer's way. Any thread.
+    /// The picture is HDR (by its codec or its colours). Any thread.
     var isHdr: Bool {
         lock.lock()
         defer { lock.unlock() }
         return hdrNow
-    }
-
-    /// The graphics chip's way failed in this session: the layer's way from now on. Any thread.
-    var gpuFailed: Bool {
-        get {
-            lock.lock()
-            defer { lock.unlock() }
-            return gpuGaveUp
-        }
-        set {
-            lock.lock()
-            gpuGaveUp = newValue
-            lock.unlock()
-        }
     }
 
     /// The picture's size as its parameter sets say (zero before the first). Any thread.
@@ -224,167 +201,8 @@ final class VideoLayer {
             away = false
             stage.reset()
             layer.flush()
-            // iOS may have taken the decoder away while in the background: a new one with the key frame
-            dropDecoder()
             needKey = true
             onNeedKeyframe?()
-        }
-    }
-
-    // ---- the graphics chip's way
-
-    /**
-     Decoded pictures to `sink` (on the decoder's thread) instead of the layer; nil: the layer's way
-     again. Either way it starts with the next key frame, asked for now. `failed` is called once (on
-     the main thread) when this way cannot go on: an HDR picture, or the decoder failing; the layer
-     shows the picture from then on.
-     */
-    func decode(to sink: ((CVPixelBuffer) -> Void)?, failed: (() -> Void)? = nil) {
-        queue.async { [self] in
-            let was = self.sink != nil
-            self.sink = sink
-            failedSink = sink == nil ? nil : failed
-            keyFailures = 0
-            onProcessor = false
-            if sink == nil { dropDecoder() }
-            guard was != (sink != nil) else { return }
-            layer.flush()
-            needKey = true
-            onNeedKeyframe?()
-        }
-    }
-
-    /// This way gives up for the rest of the session (on `queue`): the layer takes over at the next key frame.
-    private func giveUp(_ why: String) {
-        guard sink != nil else { return }
-        NSLog("ControlTogether picture: shown the plain way from now on (%@)", why)
-        gpuFailed = true
-        let failed = failedSink
-        sink = nil
-        failedSink = nil
-        dropDecoder()
-        layer.flush()
-        needKey = true
-        onNeedKeyframe?()
-        if let failed { DispatchQueue.main.async { failed() } }
-    }
-
-    private func dropDecoder() {
-        if let decoder {
-            VTDecompressionSessionWaitForAsynchronousFrames(decoder)
-            VTDecompressionSessionInvalidate(decoder)
-        }
-        decoder = nil
-    }
-
-    /// Our decoder for the picture as it is now: a new one when the format changed beyond what it takes.
-    private func decoder(for format: CMVideoFormatDescription) -> VTDecompressionSession? {
-        if let decoder, VTDecompressionSessionCanAcceptFormatDescription(decoder, formatDescription: format) { return decoder }
-        dropDecoder()
-        var full = false
-        if let range = CMFormatDescriptionGetExtension(format, extensionKey: kCMFormatDescriptionExtension_FullRangeVideo) as? Bool {
-            full = range
-        }
-        // Two planes (Y, then Cb and Cr), 8 bits, in memory the graphics chip reads as it is
-        let attributes: [CFString: Any] = [
-            kCVPixelBufferPixelFormatTypeKey: full ? kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
-                : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
-            kCVPixelBufferMetalCompatibilityKey: true,
-            kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary,
-        ]
-        var made: VTDecompressionSession?
-        let status = VTDecompressionSessionCreate(allocator: nil, formatDescription: format, decoderSpecification: nil,
-                                                  imageBufferAttributes: attributes as CFDictionary, outputCallback: nil,
-                                                  decompressionSessionOut: &made)
-        guard status == noErr, let made else {
-            giveUp("no decoder (\(status))")
-            return nil
-        }
-        VTSessionSetProperty(made, key: kVTDecompressionPropertyKey_RealTime, value: kCFBooleanTrue)
-        decoder = made
-        return made
-    }
-
-    /// A frame through our decoder, its picture to the sink (on `queue`).
-    private func decode(_ data: Data, key: Bool, format: CMVideoFormatDescription) {
-        if isHdr {
-            giveUp("an HDR picture")
-            return
-        }
-        guard let d = decoder(for: format) else { return }
-        needKey = false
-        guard let sample = sampleBuffer(lengthPrefixed(data), format: format) else { return }
-        let started = CACurrentMediaTime()
-        var result = OSStatus(kVTVideoDecoderBadDataErr)
-        var delivered = false
-        // Neither asynchronous nor in display order: the picture comes before this returns, on this queue
-        let status = VTDecompressionSessionDecodeFrame(d, sampleBuffer: sample, flags: [], infoFlagsOut: nil) { [weak self] status, _, image, _, _ in
-            result = status
-            guard let self, status == noErr, let image else { return }
-            delivered = true
-            let took = CACurrentMediaTime() - started
-            self.lock.lock()
-            self.shownCount += 1
-            self.decodeTime += took
-            self.decoded += 1
-            self.lock.unlock()
-            self.sink?(image)
-        }
-        if status == noErr && result == noErr {
-            if !delivered { count(dropped: 1) } // the decoder let it go without a picture
-            if key {
-                keyFailures = 0
-                still(from: sample, format: format)
-            }
-            return
-        }
-        // Not decoded (a frame that lost a piece, or the decoder gone): again from the next key frame
-        count(dropped: 1)
-        if status == OSStatus(kVTInvalidSessionErr) || result == OSStatus(kVTInvalidSessionErr) { dropDecoder() }
-        // Counted as the layer's failures are: Auto goes on with the processor's decoder after a few
-        stage.layerFailed()
-        if stage.processorWanted {
-            keyFailures = 0
-        } else if key {
-            keyFailures += 1
-            if keyFailures >= 3 {
-                giveUp("key frames not decoded (\(status))")
-                return
-            }
-        }
-        needKey = true
-        onNeedKeyframe?()
-    }
-
-    /// A frame through the processor's decoder (Picture.swift's), its picture to the sink (on `queue`).
-    private func decodeOnProcessor(_ data: Data, key: Bool, format: CMVideoFormatDescription) {
-        if isHdr {
-            giveUp("an HDR picture")
-            return
-        }
-        needKey = false
-        let started = CACurrentMediaTime()
-        var lost = false
-        let image = stage.decodeOnProcessor(key ? stage.config + data : data, codec: codec, lost: &lost)
-        if let image {
-            let took = CACurrentMediaTime() - started
-            lock.lock()
-            shownCount += 1
-            decodeTime += took
-            decoded += 1
-            lock.unlock()
-            sink?(image)
-        } else {
-            count(dropped: 1)
-        }
-        if lost {
-            // It lost its place: again from the next key frame
-            needKey = true
-            onNeedKeyframe?()
-            return
-        }
-        if key, wantStill != nil, let sample = sampleBuffer(lengthPrefixed(data), format: format) {
-            still(from: sample, format: format)
         }
     }
 
@@ -448,6 +266,18 @@ final class VideoLayer {
             size = d
             lock.unlock()
         }
+    }
+
+    /// The picture's colours as its parameter sets say (HDR10 when only the codec says HDR), for the renderer.
+    private func streamColour(_ data: Data) -> ct_video_color? {
+        var c = ct_video_color()
+        let read = data.withUnsafeBytes { raw in
+            ct_video_color_read(codec, raw.bindMemory(to: UInt8.self).baseAddress, data.count, &c)
+        }
+        if read != 0 { return c }
+        guard codec == Int32(CT_CODEC_H265_HDR) else { return nil }
+        c.primaries = 9; c.transfer = 16; c.matrix = 9; c.full_range = 0; c.bit_depth = 10; c.hdr = 1
+        return c
     }
 
     /**
@@ -536,7 +366,14 @@ struct VideoView: UIViewRepresentable {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             video?.layer.frame = bounds
+            // The renderer's layer over it, as many pixels as the screen has there
+            let scale = window?.screen.scale ?? UIScreen.main.scale
+            video?.metal.frame = bounds
+            video?.metal.contentsScale = scale
             CATransaction.commit()
+            if bounds.width > 0 && bounds.height > 0 {
+                video?.renderer.resize(width: Int(bounds.width * scale), height: Int(bounds.height * scale))
+            }
         }
     }
 
@@ -545,6 +382,7 @@ struct VideoView: UIViewRepresentable {
         v.backgroundColor = .black
         v.video = video
         v.layer.addSublayer(video.layer)
+        v.layer.addSublayer(video.metal)
         return v
     }
 

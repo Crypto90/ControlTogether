@@ -14,6 +14,7 @@
 #include <opus.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -28,6 +29,10 @@
 #include <set>
 #include <thread>
 #include <vector>
+
+#if defined(__linux__) && !defined(__ANDROID__)
+#include <dlfcn.h>
+#endif
 
 using namespace coplay;
 
@@ -502,6 +507,618 @@ static void TestVideoColour()
 	const std::vector<uint8_t> pps_only = AnnexB({ "4401c172b46240" });
 	CHECK(ct_video_color_read(CT_CODEC_H265, pps_only.data(), pps_only.size(), &c) == 0);
 	CHECK(ct_video_color_read(CT_CODEC_H265, pq.data(), 40, &c) == 0);
+	// None of those are fields
+	CHECK(ct_video_color_read(CT_CODEC_H265, pq.data(), pq.size(), &c) == 1 && c.interlaced == 0);
+	CHECK(ct_video_color_read(CT_CODEC_H264, avc.data(), avc.size(), &c) == 1 && c.interlaced == 0);
+	// H.264 Baseline 640x368 coded as fields (frame_mbs_only_flag 0): the renderer's deinterlacing is for these
+	std::vector<uint8_t> bits;
+	auto put = [&](uint32_t v, int n) { for(int i = n - 1; i >= 0; i--) bits.push_back(static_cast<uint8_t>((v >> i) & 1)); };
+	auto ue = [&](uint32_t v) { const uint32_t x = v + 1; int n = 0; while((x >> n) > 1) n++; put(0, n); put(x, n + 1); };
+	put(66, 8); put(0, 8); put(30, 8); // profile, constraints, level
+	ue(0); ue(0); ue(2); ue(1); put(0, 1); // sps id, log2_max_frame_num - 4, poc type 2, refs, gaps
+	ue(39); ue(22); put(0, 1); put(0, 1); put(1, 1); put(0, 1); put(0, 1); // size, frame_mbs_only 0, mbaff, 8x8, crop, vui
+	put(1, 1);
+	while(bits.size() % 8)
+		bits.push_back(0);
+	std::vector<uint8_t> fields = { 0, 0, 0, 1, 0x67 };
+	for(size_t i = 0; i < bits.size(); i += 8)
+	{
+		uint8_t b = 0;
+		for(int j = 0; j < 8; j++)
+			b = static_cast<uint8_t>((b << 1) | bits[i + j]);
+		fields.push_back(b);
+	}
+	CHECK(ct_video_color_read(CT_CODEC_H264, fields.data(), fields.size(), &c) == 1 && c.interlaced == 1 && c.bit_depth == 8);
+}
+
+// ------------------------------------------------------------------ the renderer (ctrender.h)
+
+static std::string render_log;
+static void RenderLog(const char *line)
+{
+	render_log += line;
+	render_log += '\n';
+	if(std::strstr(line, "(libplacebo")) // its warnings, as they come
+		std::printf("  %s\n", line);
+}
+
+static bool Says(const ct_render *r, const char *part) { return std::string(ct_render_describe(r)).find(part) != std::string::npos; }
+
+#if defined(__linux__) && !defined(__ANDROID__)
+/**
+ * A screen without a screen for the renderer's test: Mesa's EGL on no window system (surfaceless), a
+ * pbuffer as the window and OpenGL ES 3 drawn by the processor (llvmpipe), as Android's GLES would.
+ */
+struct TestScreen
+{
+	void *lib = nullptr;
+	void *display = nullptr, *surface = nullptr, *context = nullptr;
+	int width = 0, height = 0;
+	void *(*get_proc)(const char *) = nullptr;
+	unsigned (*swap)(void *, void *) = nullptr;
+	unsigned (*make_current)(void *, void *, void *, void *) = nullptr;
+	unsigned (*terminate)(void *) = nullptr;
+};
+
+template<typename F> static bool Sym(void *lib, const char *name, F &f)
+{
+	f = reinterpret_cast<F>(dlsym(lib, name));
+	return f != nullptr;
+}
+
+static bool OpenScreen(TestScreen &s, int width, int height)
+{
+	setenv("LIBGL_ALWAYS_SOFTWARE", "1", 0); // the processor draws: the same pixels on every machine
+	s.lib = dlopen("libEGL.so.1", RTLD_NOW | RTLD_LOCAL);
+	if(!s.lib)
+		return false;
+	void *(*get_display)(unsigned, void *, const intptr_t *) = nullptr;
+	unsigned (*initialize)(void *, int32_t *, int32_t *) = nullptr;
+	unsigned (*bind_api)(unsigned) = nullptr;
+	unsigned (*choose)(void *, const int32_t *, void **, int32_t, int32_t *) = nullptr;
+	void *(*pbuffer)(void *, void *, const int32_t *) = nullptr;
+	void *(*create_context)(void *, void *, void *, const int32_t *) = nullptr;
+	if(!Sym(s.lib, "eglGetProcAddress", s.get_proc) || !Sym(s.lib, "eglGetPlatformDisplay", get_display)
+		|| !Sym(s.lib, "eglInitialize", initialize) || !Sym(s.lib, "eglBindAPI", bind_api) || !Sym(s.lib, "eglChooseConfig", choose)
+		|| !Sym(s.lib, "eglCreatePbufferSurface", pbuffer) || !Sym(s.lib, "eglCreateContext", create_context)
+		|| !Sym(s.lib, "eglMakeCurrent", s.make_current) || !Sym(s.lib, "eglSwapBuffers", s.swap) || !Sym(s.lib, "eglTerminate", s.terminate))
+		return false;
+	s.display = get_display(0x31DD /* EGL_PLATFORM_SURFACELESS_MESA */, nullptr, nullptr);
+	int32_t major = 0, minor = 0;
+	if(!s.display || !initialize(s.display, &major, &minor) || !bind_api(0x30A0 /* EGL_OPENGL_ES_API */))
+		return false;
+	// EGL_SURFACE_TYPE pbuffer, EGL_RENDERABLE_TYPE ES 3, 8 bits for red, green, blue and alpha
+	const int32_t config_attribs[] = { 0x3033, 0x0001, 0x3040, 0x0040, 0x3024, 8, 0x3023, 8, 0x3022, 8, 0x3021, 8, 0x3038 };
+	void *config = nullptr;
+	int32_t configs = 0;
+	if(!choose(s.display, config_attribs, &config, 1, &configs) || configs < 1)
+		return false;
+	const int32_t surface_attribs[] = { 0x3057 /* EGL_WIDTH */, width, 0x3056 /* EGL_HEIGHT */, height, 0x3038 };
+	s.surface = pbuffer(s.display, config, surface_attribs);
+	const int32_t context_attribs[] = { 0x3098 /* EGL_CONTEXT_MAJOR_VERSION */, 3, 0x3038 };
+	s.context = create_context(s.display, config, nullptr, context_attribs);
+	if(!s.surface || !s.context || !s.make_current(s.display, s.surface, s.surface, s.context))
+		return false;
+	s.width = width;
+	s.height = height;
+	return true;
+}
+
+static void CloseScreen(TestScreen &s)
+{
+	if(s.display)
+	{
+		s.make_current(s.display, nullptr, nullptr, nullptr);
+		s.terminate(s.display);
+	}
+	if(s.lib)
+		dlclose(s.lib);
+	s = TestScreen();
+}
+
+static void ScreenSwap(void *opaque)
+{
+	auto *s = static_cast<TestScreen *>(opaque);
+	s->swap(s->display, s->surface);
+}
+
+/** What the screen shows: RGBA, bottom row first. */
+static std::vector<uint8_t> ScreenRead(TestScreen &s)
+{
+	auto bind_fb = reinterpret_cast<void (*)(unsigned, unsigned)>(s.get_proc("glBindFramebuffer"));
+	auto bind_buffer = reinterpret_cast<void (*)(unsigned, unsigned)>(s.get_proc("glBindBuffer"));
+	auto store = reinterpret_cast<void (*)(unsigned, int)>(s.get_proc("glPixelStorei"));
+	auto read = reinterpret_cast<void (*)(int, int, int, int, unsigned, unsigned, void *)>(s.get_proc("glReadPixels"));
+	std::vector<uint8_t> px(static_cast<size_t>(s.width) * s.height * 4, 0);
+	if(!bind_fb || !bind_buffer || !store || !read)
+		return px;
+	bind_fb(0x8D40 /* GL_FRAMEBUFFER */, 0);
+	bind_buffer(0x88EB /* GL_PIXEL_PACK_BUFFER */, 0);
+	store(0x0D02 /* GL_PACK_ROW_LENGTH */, 0);
+	store(0x0D05 /* GL_PACK_ALIGNMENT */, 4);
+	read(0, 0, s.width, s.height, 0x1908 /* GL_RGBA */, 0x1401 /* GL_UNSIGNED_BYTE */, px.data());
+	return px;
+}
+
+/**
+ * Android's way in: an RGBA picture (top row first) as a GL_TEXTURE_EXTERNAL_OES texture, the kind a
+ * SurfaceTexture latches, made through an EGLImage of an ordinary texture. 0 where Mesa has no way.
+ */
+static unsigned MakeExternal(TestScreen &s, const std::vector<uint8_t> &rgba, int width, int height)
+{
+	auto gen = reinterpret_cast<void (*)(int, unsigned *)>(s.get_proc("glGenTextures"));
+	auto bind = reinterpret_cast<void (*)(unsigned, unsigned)>(s.get_proc("glBindTexture"));
+	auto param = reinterpret_cast<void (*)(unsigned, unsigned, int)>(s.get_proc("glTexParameteri"));
+	auto image = reinterpret_cast<void (*)(unsigned, int, int, int, int, int, unsigned, unsigned, const void *)>(s.get_proc("glTexImage2D"));
+	auto store = reinterpret_cast<void (*)(unsigned, int)>(s.get_proc("glPixelStorei"));
+	auto create = reinterpret_cast<void *(*)(void *, void *, unsigned, void *, const int32_t *)>(s.get_proc("eglCreateImageKHR"));
+	auto target = reinterpret_cast<void (*)(unsigned, void *)>(s.get_proc("glEGLImageTargetTexture2DOES"));
+	if(!gen || !bind || !param || !image || !store || !create || !target)
+		return 0;
+	unsigned plain = 0, external = 0;
+	gen(1, &plain);
+	bind(0x0DE1 /* GL_TEXTURE_2D */, plain);
+	param(0x0DE1, 0x2801 /* GL_TEXTURE_MIN_FILTER */, 0x2601 /* GL_LINEAR */);
+	store(0x0CF5 /* GL_UNPACK_ALIGNMENT */, 4);
+	store(0x0CF2 /* GL_UNPACK_ROW_LENGTH */, 0);
+	image(0x0DE1, 0, 0x8058 /* GL_RGBA8 */, width, height, 0, 0x1908 /* GL_RGBA */, 0x1401 /* GL_UNSIGNED_BYTE */, rgba.data());
+	const int32_t attribs[] = { 0x3038 };
+	void *egl_image = create(s.display, s.context, 0x30B1 /* EGL_GL_TEXTURE_2D_KHR */, reinterpret_cast<void *>(static_cast<uintptr_t>(plain)), attribs);
+	if(!egl_image)
+		return 0;
+	gen(1, &external);
+	bind(0x8D65 /* GL_TEXTURE_EXTERNAL_OES */, external);
+	target(0x8D65, egl_image);
+	bind(0x8D65, 0);
+	return external;
+}
+
+/** The colour at a spot of the screen, from the top left (x and y 0 to 1). */
+static std::array<int, 3> ScreenAt(const TestScreen &s, const std::vector<uint8_t> &px, double x, double y)
+{
+	const int col = std::min(s.width - 1, static_cast<int>(x * s.width));
+	const int row = std::min(s.height - 1, static_cast<int>((1.0 - y) * s.height)); // read bottom row first
+	const uint8_t *p = &px[(static_cast<size_t>(row) * s.width + col) * 4];
+	return { p[0], p[1], p[2] };
+}
+
+static bool Near(const std::array<int, 3> &a, int r, int g, int b, int within = 40)
+{
+	const bool near = std::abs(a[0] - r) <= within && std::abs(a[1] - g) <= within && std::abs(a[2] - b) <= within;
+	if(!near)
+		std::printf("  %d %d %d where %d %d %d was due\n", a[0], a[1], a[2], r, g, b);
+	return near;
+}
+
+/** Brightness (the mean of red, green and blue, 0 to 255). */
+static double Brightness(const std::vector<uint8_t> &px)
+{
+	double sum = 0.0;
+	for(size_t i = 0; i + 3 < px.size(); i += 4)
+		sum += px[i] + px[i + 1] + px[i + 2];
+	return px.empty() ? 0.0 : sum / (px.size() / 4 * 3);
+}
+
+/** How colourful (the mean of each pixel's largest minus smallest channel). */
+static double Colourful(const std::vector<uint8_t> &px)
+{
+	double sum = 0.0;
+	for(size_t i = 0; i + 3 < px.size(); i += 4)
+		sum += std::max({ px[i], px[i + 1], px[i + 2] }) - std::min({ px[i], px[i + 1], px[i + 2] });
+	return px.empty() ? 0.0 : sum / (px.size() / 4);
+}
+
+/** How far two pictures are apart (the mean difference of each channel, 0 to 255). */
+static double Apart(const std::vector<uint8_t> &a, const std::vector<uint8_t> &b)
+{
+	if(a.size() != b.size() || a.empty())
+		return 0.0;
+	double sum = 0.0;
+	for(size_t i = 0; i + 3 < a.size(); i += 4)
+		for(int c = 0; c < 3; c++)
+			sum += std::abs(a[i + c] - b[i + c]);
+	return sum / (a.size() / 4 * 3);
+}
+
+/** A changed setting really changes the picture: `apart` over `least`, said either way for the log. */
+static bool Changes(const char *what, double apart, double least)
+{
+	std::printf("  %-44s %7.2f (at least %.2f)\n", what, apart, least);
+	return apart >= least;
+}
+#endif
+
+/**
+ * Settings › Picture › Rendering and Your screen: when the picture goes to the screen directly, what
+ * the settings add in delay, and the desktop's renderer drawing on OpenGL ES (Mesa's, on the
+ * processor): each preset, the spatial shaders, the custom renderer settings, Your screen, the
+ * colours, an HDR picture with its colour mapping, deinterlacing, the queue's blending and the
+ * pictures in between, each shown to change the pixels as it should.
+ */
+static void TestRender()
+{
+	// Direct only while nothing asks for the renderer; the desktop's default (High quality) does
+	CHECK(ct_render_direct("preset=fast\n") == 1);
+	CHECK(ct_render_direct("") == 0);
+	CHECK(ct_render_direct("preset=default\n") == 0);
+	CHECK(ct_render_direct("preset=fast\nvsync=yes\n") == 0);
+	CHECK(ct_render_direct("preset=fast\nframe_queue=yes\n") == 0);
+	CHECK(ct_render_direct("preset=fast\nsmooth_motion=1\n") == 0);
+	CHECK(ct_render_direct("preset=fast\ntarget_trc=3\n") == 0);
+	CHECK(ct_render_direct("preset=fast\ntarget_contrast=-1\n") == 0);
+	CHECK(ct_render_direct("preset=fast\ncolours=yes\nsaturation=1.6\n") == 0);
+	CHECK(ct_render_direct("preset=fast\ncolours=yes\nsaturation=1\n") == 1);
+	CHECK(ct_render_direct("preset=fast\ncolours=no\nsaturation=1.6\n") == 1);
+	CHECK(ct_render_direct("preset=fast\nplacebo.deband=yes\nsomething_new=1\n") == 1); // Custom's own only count with Custom
+	// The delay: the queue a refresh, pictures in between one more picture, vertical sync half a refresh
+	CHECK(ct_render_added_delay_ms("preset=fast\n", 60, 60) == 0.0);
+	CHECK(std::fabs(ct_render_added_delay_ms("frame_queue=yes\n", 60, 60) - 1000.0 / 60) < 0.01);
+	CHECK(std::fabs(ct_render_added_delay_ms("smooth_motion=1\n", 30, 120) - 1000.0 / 120) < 0.01);
+	CHECK(std::fabs(ct_render_added_delay_ms("smooth_motion=2\n", 30, 60) - (1000.0 / 60 + 1000.0 / 30)) < 0.01);
+	CHECK(std::fabs(ct_render_added_delay_ms("vsync=yes\n", 60, 60) - 1000.0 / 120) < 0.01);
+	// Where the picture goes: Fit, Stretch and Zoom (the page's zoomScale), a 16:9 picture in a square view
+	{
+		double b[4];
+		auto is = [&](double x, double y, double w, double h) {
+			const bool same = std::fabs(b[0] - x) < 0.01 && std::fabs(b[1] - y) < 0.01 && std::fabs(b[2] - w) < 0.01 && std::fabs(b[3] - h) < 0.01;
+			if(!same)
+				std::printf("  box %.2f %.2f %.2f %.2f where %.2f %.2f %.2f %.2f was due\n", b[0], b[1], b[2], b[3], x, y, w, h);
+			return same;
+		};
+		ct_render_box(CT_RENDER_FIT, 0.0, 1000, 1000, 1600, 900, b);
+		CHECK(is(0, 218.75, 1000, 562.5));
+		ct_render_box(CT_RENDER_STRETCH, 2.0, 1000, 1000, 1600, 900, b);
+		CHECK(is(0, 0, 1000, 1000));
+		ct_render_box(CT_RENDER_ZOOM, 0.0, 1000, 1000, 1600, 900, b);
+		CHECK(is(0, 218.75, 1000, 562.5)); // Zoom 0 is Fit
+		ct_render_box(CT_RENDER_ZOOM, 1.0, 1000, 1000, 1600, 900, b);
+		CHECK(is(-500, -62.5, 2000, 1125)); // twice as large, cut
+		ct_render_box(CT_RENDER_ZOOM, -1.0, 1000, 1000, 1600, 900, b);
+		CHECK(is(-1000.0 * 7 / 18, 0, 1000.0 * 16 / 9, 1000)); // covers the view: no black bars
+		ct_render_box(CT_RENDER_ZOOM, -0.5, 1000, 1000, 1600, 900, b);
+		CHECK(std::fabs(b[3] - (562.5 + 1000) / 2) < 0.01); // halfway
+		ct_render_box(CT_RENDER_ZOOM, 9.0, 1000, 1000, 1600, 900, b);
+		CHECK(is(-2000, -906.25, 5000, 2812.5)); // at most 5 times
+		ct_render_box(CT_RENDER_FIT, 0.0, 1000, 1000, 0, 0, b);
+		CHECK(is(0, 0, 1000, 1000)); // no picture yet: the whole view
+	}
+	// The custom renderer settings' pages for the apps: the desktop's, OpenGL ES's own note where it draws
+	const std::string pages_gles = ct_render_options(1), pages_vulkan = ct_render_options(0);
+	CHECK(pages_gles.find("\"key\":\"deband_threshold\"") != std::string::npos);
+	CHECK(pages_gles.find("\"id\":\"colour_mapping\"") != std::string::npos && pages_gles.find("{\"seed\":{\"upscaler\":\"ewa_lanczos\"") == 0);
+	CHECK(pages_gles.find("compute shaders") != std::string::npos && pages_vulkan.find("compute shaders") == std::string::npos);
+	if(ct_render_available())
+	{
+		// Every value on them, as libplacebo takes it
+		char why[600] = {};
+		CHECK(ct_render_options_verify(why, sizeof(why)) > 100);
+		std::printf("The renderer's pages: %s\n", why);
+	}
+	if(!ct_render_available())
+	{
+		std::printf("The renderer is not in this build (CTMOBILE_PLACEBO): its drawing is not tested\n");
+		return;
+	}
+#if defined(__linux__) && !defined(__ANDROID__)
+	const int W = 480, H = 270, SW = 320, SH = 180;
+	TestScreen screen;
+	if(!OpenScreen(screen, W, H))
+	{
+		CloseScreen(screen);
+		std::printf("The renderer: no OpenGL ES here (Mesa's EGL), its drawing is not tested\n");
+		CHECK(std::getenv("CTMOBILE_TEST_GL") == nullptr); // where the test is asked to draw, it must
+		return;
+	}
+	ct_render_set_logger(RenderLog);
+	ct_render *r = ct_render_new_gl(screen.get_proc, ScreenSwap, &screen);
+	CHECK(r != nullptr);
+	if(!r)
+	{
+		std::printf("The renderer: log\n%s\n", render_log.c_str());
+		ct_render_set_logger(nullptr);
+		CloseScreen(screen);
+		return;
+	}
+	ct_render_screen(r, W, H, 60.0, 0, 0.0f);
+
+	// A test picture: a smooth ramp on the left, fine lines on the right, colours all over
+	std::vector<uint8_t> y(SW * SH), uv(SW * SH / 2);
+	for(int row = 0; row < SH; row++)
+		for(int x = 0; x < SW; x++)
+			y[row * SW + x] = static_cast<uint8_t>(x < SW / 2 ? 16 + x * 219 / (SW / 2) : (x + row) % 4 < 2 ? 40 : 200);
+	for(int row = 0; row < SH / 2; row++)
+		for(int x = 0; x < SW / 2; x++)
+		{
+			uv[row * SW + x * 2] = static_cast<uint8_t>(68 + (x * 120) / (SW / 2));
+			uv[row * SW + x * 2 + 1] = static_cast<uint8_t>(row < SH / 4 ? 188 : 72);
+		}
+	double at = 0.0;
+	auto push = [&](double when) { return ct_render_push_nv12(r, y.data(), SW, uv.data(), SW, SW, SH, 8, 0, when); };
+	auto shot = [&](const char *settings) {
+		ct_render_set(r, settings);
+		at += 0.05;
+		CHECK(push(at) == 1);
+		CHECK(ct_render_draw(r, at + 0.001) == 1);
+		return ScreenRead(screen);
+	};
+	std::printf("The renderer: how far each setting moves the pixels (0 to 255)\n");
+
+	// The presets: High quality (the desktop's default) 320x180 to 480x270 with ewa_lanczossharp, each picture as it comes
+	const auto hq = shot("preset=high_quality\n");
+	CHECK(ct_render_paced(r) == 0 && ct_render_vsync(r) == 0);
+	CHECK(Says(r, "High quality, 320x180 to 480x270 (ewa_lanczossharp), direct, smoother motion off, vertical sync off"));
+	CHECK(Brightness(hq) > 40.0 && Colourful(hq) > 20.0);
+	CHECK(ScreenAt(screen, hq, 0.25, 0.2)[0] > ScreenAt(screen, hq, 0.25, 0.8)[0] + 40); // the right way up: the red top
+	CHECK(ct_render_draw(r, at + 0.002) == 0); // nothing new
+	CHECK(Apart(hq, shot("preset=high_quality\n")) < 0.5); // the same settings, the same picture
+	const auto fast = shot("preset=fast\n");
+	CHECK(Says(r, "Fast") && Says(r, "(bilinear)"));
+	CHECK(Changes("Quality preset: Fast to High quality", Apart(fast, hq), 0.5));
+	const auto standard = shot("preset=default\n");
+	CHECK(Says(r, "Default") || Says(r, "(lanczos)"));
+	CHECK(Changes("Quality preset: Default to High quality", Apart(standard, hq), 0.2));
+	// The spatial presets: FSRCNNX from 1.2 times larger, FSR below
+	const auto spatial = shot("preset=high_quality_spatial\n");
+	CHECK(Says(r, "HQ + spatial") && Says(r, "(FSRCNNX x2 8-0-4-1)"));
+	CHECK(Changes("Quality preset: HQ + spatial (FSRCNNX 8)", Apart(spatial, hq), 0.2));
+	const auto advanced = shot("preset=high_quality_advanced_spatial\n");
+	CHECK(Says(r, "(FSRCNNX x2 16-0-4-1)"));
+	CHECK(Changes("Quality preset: advanced spatial (FSRCNNX 16)", Apart(advanced, spatial), 0.05));
+	ct_render_screen(r, 352, 198, 60.0, 0, 0.0f);
+	shot("preset=high_quality_spatial\n");
+	CHECK(Says(r, "(FSR)"));
+	ct_render_screen(r, W, H, 60.0, 0, 0.0f);
+
+	// Custom: the desktop's names over the default preset, the shaders by name, what libplacebo refuses said
+	const auto nearest = shot("preset=custom\nplacebo.upscaler=nearest\nplacebo.deband=no\nplacebo.sigmoid=no\n");
+	CHECK(Says(r, "Custom") && Says(r, "(nearest)"));
+	const auto lanczos = shot("preset=custom\nplacebo.upscaler=lanczos\nplacebo.deband=no\nplacebo.sigmoid=no\n");
+	CHECK(Changes("Scaling: nearest to lanczos", Apart(nearest, lanczos), 0.5));
+	CHECK(Changes("Sigmoidization on",
+		Apart(lanczos, shot("preset=custom\nplacebo.upscaler=lanczos\nplacebo.deband=no\nplacebo.sigmoid=yes\n")), 0.02));
+	CHECK(Changes("Debanding on",
+		Apart(lanczos, shot("preset=custom\nplacebo.upscaler=lanczos\nplacebo.deband=yes\nplacebo.sigmoid=no\n")), 0.02));
+	shot("preset=custom\nplacebo.upscaler=fsrcnnx_x2_16_0_4_1\nplacebo.plane_upscaler=fsr\n");
+	CHECK(Says(r, "(FSRCNNX x2 16-0-4-1)"));
+	render_log.clear();
+	ct_render_set(r, "preset=custom\nplacebo.upscaler=sharpest_ever\n");
+	CHECK(render_log.find("upscaler=sharpest_ever was not taken") != std::string::npos);
+	ct_render_set(r, "preset=custom\nplacebo.tone_mapping=bt2390\nplacebo.gamut_mapping=softclip\nplacebo.deband_preset=default"
+		"\nplacebo.peak_detect_preset=high_quality\nplacebo.color_map_preset=high_quality\nplacebo.deinterlace=yes\nplacebo.antiringing_strength=0.5\n");
+	CHECK(render_log.find("custom settings taken (7)") != std::string::npos);
+	shot("preset=custom\nplacebo.antiringing_strength=0.5\n");
+	CHECK(Says(r, "(lanczos)")); // the default preset's upscaler
+
+	// Your screen, by hand
+	const auto linear = shot("preset=fast\ntarget_trc=3\n");
+	CHECK(Says(r, "your screen set by hand"));
+	CHECK(Changes("Brightness curve: linear (darker)", Brightness(fast) - Brightness(linear), 10.0));
+	CHECK(Changes("Colour space: BT.2020 (less colourful)", Colourful(fast) - Colourful(shot("preset=fast\ntarget_prim=6\n")), 3.0));
+	CHECK(Changes("Contrast: 100:1", Apart(fast, shot("preset=fast\ntarget_contrast=100\n")), 0.2));
+	CHECK(Changes("Contrast: infinite", Apart(fast, shot("preset=fast\ntarget_contrast=-1\n")), 0.05));
+	// The colours (Settings › Picture › Colours) on top
+	const auto colours = shot("preset=fast\ncolours=yes\nsaturation=1.6\ntemperature=-0.4\n");
+	CHECK(Says(r, "colours adjusted"));
+	CHECK(Changes("Colours: saturation 1.6 (more colourful)", Colourful(colours) - Colourful(fast), 3.0));
+
+	// Android's way in: the SurfaceTexture's picture (RGB, sampled from the decoder's YCbCr by the
+	// graphics chip), made luma and chroma again so the renderer works on them as on the desktop's.
+	// Red, green, blue and white quarters must come out where they were, the right way up.
+	{
+		std::vector<uint8_t> quarters(SW * SH * 4);
+		for(int row = 0; row < SH; row++)
+			for(int x = 0; x < SW; x++)
+			{
+				const bool top = row < SH / 2, left = x < SW / 2;
+				uint8_t *p = &quarters[(static_cast<size_t>(row) * SW + x) * 4];
+				p[0] = top ? (left ? 255 : 0) : (left ? 0 : 255);
+				p[1] = top ? (left ? 0 : 255) : (left ? 0 : 255);
+				p[2] = top ? 0 : 255;
+				p[3] = 255;
+			}
+		const unsigned oes = MakeExternal(screen, quarters, SW, SH);
+		CHECK(oes != 0);
+		// A decoder's SurfaceTexture: its rows top first, so the matrix turns them over
+		const float flip[16] = { 1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1 };
+		ct_render_set(r, "preset=fast\n");
+		at += 0.05;
+		CHECK(ct_render_push_oes(r, oes, flip, SW, SH, at) == 1);
+		CHECK(ct_render_draw(r, at + 0.001) == 1);
+		const auto px = ScreenRead(screen);
+		CHECK(Near(ScreenAt(screen, px, 0.25, 0.25), 255, 0, 0));
+		CHECK(Near(ScreenAt(screen, px, 0.75, 0.25), 0, 255, 0));
+		CHECK(Near(ScreenAt(screen, px, 0.25, 0.75), 0, 0, 255));
+		CHECK(Near(ScreenAt(screen, px, 0.75, 0.75), 255, 255, 255));
+		// The same through High quality, its scaler working on the luma and the chroma apart
+		ct_render_set(r, "preset=high_quality\n");
+		at += 0.05;
+		CHECK(ct_render_push_oes(r, oes, flip, SW, SH, at) == 1);
+		CHECK(ct_render_draw(r, at + 0.001) == 1);
+		const auto hq_px = ScreenRead(screen);
+		CHECK(Near(ScreenAt(screen, hq_px, 0.25, 0.25), 255, 0, 0) && Near(ScreenAt(screen, hq_px, 0.75, 0.75), 255, 255, 255));
+		std::printf("  %-44s %d %d %d / %d %d %d\n", "SurfaceTexture: red, white quarters", ScreenAt(screen, px, 0.25, 0.25)[0],
+			ScreenAt(screen, px, 0.25, 0.25)[1], ScreenAt(screen, px, 0.25, 0.25)[2], ScreenAt(screen, px, 0.75, 0.75)[0],
+			ScreenAt(screen, px, 0.75, 0.75)[1], ScreenAt(screen, px, 0.75, 0.75)[2]);
+	}
+
+	// Deinterlacing: a picture of two fields, dark lines and bright ones; woven they stay, from one field they go
+	std::vector<uint8_t> fields(SW * SH);
+	for(int row = 0; row < SH; row++)
+		std::memset(&fields[row * SW], row % 2 ? 200 : 40, SW);
+	ct_video_color interlaced{};
+	interlaced.primaries = 1;
+	interlaced.transfer = 1;
+	interlaced.matrix = 1;
+	interlaced.bit_depth = 8;
+	interlaced.interlaced = 1;
+	ct_render_colour(r, &interlaced);
+	y.swap(fields);
+	const auto woven = shot("preset=custom\nplacebo.upscaler=nearest\nplacebo.deinterlace=no\n");
+	CHECK(Changes("Deinterlacing on (a field's lines filled in)",
+		Apart(woven, shot("preset=custom\nplacebo.upscaler=nearest\nplacebo.deinterlace=yes\n")), 5.0));
+	y.swap(fields);
+
+	// An HDR picture (PS5 HDR10, P010) on this SDR screen: tone mapped, peak detection and all
+	ct_video_color hdr{};
+	hdr.primaries = 9;
+	hdr.transfer = 16;
+	hdr.matrix = 9;
+	hdr.bit_depth = 10;
+	hdr.hdr = 1;
+	ct_render_colour(r, &hdr);
+	std::vector<uint16_t> y10(SW * SH), uv10(SW * SH / 2);
+	for(size_t i = 0; i < y10.size(); i++) // up to about 1000 nits
+		y10[i] = static_cast<uint16_t>((64 + (y[i] - 16) * 640 / 219) << 6);
+	for(size_t i = 0; i < uv10.size(); i++)
+		uv10[i] = static_cast<uint16_t>((512 + (uv[i] - 128) * 3) << 6);
+	auto shot10 = [&](const char *settings, int times) {
+		ct_render_set(r, settings);
+		for(int i = 0; i < times; i++)
+		{
+			at += 0.05;
+			CHECK(ct_render_push_nv12(r, y10.data(), SW * 2, uv10.data(), SW * 2, SW, SH, 10, 0, at) == 1);
+			CHECK(ct_render_draw(r, at + 0.001) == 1);
+		}
+		return ScreenRead(screen);
+	};
+	const auto hdr_hq = shot10("preset=high_quality\n", 1);
+	CHECK(Brightness(hdr_hq) > 30.0);
+	CHECK(ct_render_output_hdr(r) == 0); // an SDR surface: fitted to SDR
+	// A surface that takes HDR (PQ in BT.2020, as the app makes it): the picture goes out as HDR
+	ct_render_screen(r, W, H, 60.0, 1, 1000.0f);
+	const auto hdr_out = shot10("preset=high_quality\n", 1);
+	CHECK(ct_render_output_hdr(r) == 1);
+	CHECK(Changes("An HDR surface: PQ instead of SDR", Apart(hdr_hq, hdr_out), 2.0));
+	ct_render_screen(r, W, H, 60.0, 0, 0.0f);
+	shot10("preset=high_quality\n", 1);
+	CHECK(ct_render_output_hdr(r) == 0);
+	CHECK(Changes("Peak brightness: 1000 nits", Apart(hdr_hq, shot10("preset=high_quality\ntarget_peak=1000\n", 1)), 0.5));
+	const auto clip = shot10("preset=custom\nplacebo.tone_mapping=clip\nplacebo.peak_detect=no\n", 1);
+	CHECK(Changes("Colour mapping: tone mapping clip to bt2390",
+		Apart(clip, shot10("preset=custom\nplacebo.tone_mapping=bt2390\nplacebo.peak_detect=no\n", 1)), 0.5));
+	CHECK(Changes("Colour mapping: gamut clip to perceptual",
+		Apart(shot10("preset=custom\nplacebo.gamut_mapping=clip\nplacebo.peak_detect=no\n", 1),
+			shot10("preset=custom\nplacebo.gamut_mapping=perceptual\nplacebo.peak_detect=no\n", 1)), 0.05));
+	// Peak detection measures with compute shaders, which libplacebo uses on desktop OpenGL and Vulkan
+	// (iOS) but not on OpenGL ES (Android): there it is left out, the picture drawn all the same
+	const auto measured = shot10("preset=custom\nplacebo.peak_detect=yes\n", 6);
+	std::printf("  %-44s %7.2f (OpenGL ES: none, no compute shaders)\n", "Peak detection on",
+		Apart(measured, shot10("preset=custom\nplacebo.peak_detect=no\n", 1)));
+	ct_render_colour(r, nullptr);
+
+	// Smoother motion › Blend pictures: black and white pictures 60 a second, 120 refreshes: some in between.
+	// The frame queue alone shows each as it is.
+	std::vector<uint8_t> black(SW * SH, 16), white(SW * SH, 235), grey(SW * SH / 2, 128);
+	auto motion = [&](const char *settings, double from, int &drawn) {
+		ct_render_screen(r, W, H, 120.0, 0, 0.0f);
+		ct_render_set(r, settings);
+		CHECK(ct_render_paced(r) == 1);
+		int between = 0;
+		drawn = 0;
+		for(int i = 0; i < 24; i++)
+		{
+			const std::vector<uint8_t> &picture = i % 2 ? white : black;
+			CHECK(ct_render_push_nv12(r, picture.data(), SW, grey.data(), SW, SW, SH, 8, 0, from + i / 60.0) == 1);
+			for(int k = 0; k < 2; k++)
+			{
+				if(ct_render_draw(r, from + i / 60.0 + k / 120.0 + 1.0 / 240.0) != 1)
+					continue;
+				drawn++;
+				const double b = Brightness(ScreenRead(screen));
+				between += i > 4 && b > 50.0 && b < 200.0;
+			}
+		}
+		return between;
+	};
+	int drawn = 0;
+	const int blended = motion("preset=fast\nsmooth_motion=1\nframe_mixer=linear\n", 20.0, drawn);
+	CHECK(Says(r, "frame queue, smoother motion blend pictures with linear"));
+	std::printf("  %-44s %4d of %d drawn\n", "Blend pictures (linear): in between", blended, drawn);
+	CHECK(blended >= 8 && drawn >= 36);
+	const int queued = motion("preset=fast\nframe_queue=yes\n", 30.0, drawn);
+	CHECK(Says(r, "frame queue, smoother motion off"));
+	std::printf("  %-44s %4d of %d drawn\n", "Frame queue: in between", queued, drawn);
+	CHECK(queued == 0 && drawn >= 18 && drawn <= 26);
+	ct_render_set(r, "preset=fast\nvsync=yes\n");
+	CHECK(ct_render_vsync(r) == 1 && ct_render_paced(r) == 0);
+
+	// Smoother motion › Generate pictures: 30 pictures a second on 120 refreshes, the desktop's FrameGen in between
+	render_log.clear();
+	ct_render_set(r, "preset=high_quality\nsmooth_motion=2\n");
+	CHECK(ct_render_paced(r) == 1);
+	at = 40.0;
+	int generated = 0;
+	for(int i = 0; i < 30; i++)
+	{
+		// A ramp moving right, 4 pixels a picture
+		std::vector<uint8_t> moving(SW * SH);
+		for(int row = 0; row < SH; row++)
+			for(int x = 0; x < SW; x++)
+				moving[row * SW + x] = static_cast<uint8_t>(16 + ((x + SW * 4 - i * 4) % 64) * 3);
+		CHECK(ct_render_push_nv12(r, moving.data(), SW, grey.data(), SW, SW, SH, 8, 0, at + i / 30.0) == 1);
+		for(int k = 0; k < 4; k++)
+			generated += ct_render_draw(r, at + i / 30.0 + k / 120.0) == 1;
+	}
+	std::printf("  %-44s %4d drawn for 30 pictures\n", "Generate pictures", generated);
+	CHECK(render_log.find("making pictures in between") != std::string::npos);
+	CHECK(render_log.find("the first picture in between drawn") != std::string::npos);
+	CHECK(Says(r, "smoother motion generate pictures"));
+	CHECK(generated >= 60);
+
+	// Where the picture goes (ct_render_place): a 4:3 picture, a bright frame around a darker middle, on the 16:9 screen
+	{
+		const int PW = 240, PH = 180;
+		std::vector<uint8_t> framed(PW * PH), neutral(PW * PH / 2, 128);
+		for(int row = 0; row < PH; row++)
+			for(int x = 0; x < PW; x++)
+				framed[row * PW + x] = static_cast<uint8_t>(x < 20 || x >= PW - 20 || row < 20 || row >= PH - 20 ? 200 : 100);
+		at = 50.0;
+		auto placed = [&](int fit, double zoom) {
+			ct_render_place(r, fit, zoom);
+			ct_render_set(r, "preset=fast\n");
+			at += 0.05;
+			CHECK(ct_render_push_nv12(r, framed.data(), PW, neutral.data(), PW, PW, PH, 8, 0, at) == 1);
+			CHECK(ct_render_draw(r, at + 0.001) == 1);
+			return ScreenRead(screen);
+		};
+		auto dark = [](const std::array<int, 3> &c) { return c[0] < 30 && c[1] < 30 && c[2] < 30; };
+		auto bright = [](const std::array<int, 3> &c) { return c[0] > 170 && c[1] > 170 && c[2] > 170; };
+		auto middle = [](const std::array<int, 3> &c) { return c[0] > 50 && c[0] < 150 && c[1] > 50 && c[1] < 150 && c[2] > 50 && c[2] < 150; };
+		const auto fit = placed(CT_RENDER_FIT, 0.0);
+		CHECK(Says(r, "240x180 to 360x270"));
+		CHECK(dark(ScreenAt(screen, fit, 0.05, 0.5)) && bright(ScreenAt(screen, fit, 0.15, 0.5)) && middle(ScreenAt(screen, fit, 0.5, 0.5)));
+		const auto stretch = placed(CT_RENDER_STRETCH, 0.0);
+		CHECK(Says(r, "240x180 to 480x270"));
+		CHECK(bright(ScreenAt(screen, stretch, 0.05, 0.5)) && bright(ScreenAt(screen, stretch, 0.5, 0.02)));
+		CHECK(Changes("Fit to Stretch", Apart(fit, stretch), 5.0));
+		// Zoom at -1 covers the screen (the top and bottom cut), at 1 twice as large (the frame cut away)
+		const auto cover = placed(CT_RENDER_ZOOM, -1.0);
+		CHECK(Says(r, "240x180 to 480x360"));
+		CHECK(bright(ScreenAt(screen, cover, 0.05, 0.5)) && middle(ScreenAt(screen, cover, 0.5, 0.02)));
+		const auto twice = placed(CT_RENDER_ZOOM, 1.0);
+		CHECK(Says(r, "240x180 to 720x540"));
+		CHECK(middle(ScreenAt(screen, twice, 0.02, 0.5)) && middle(ScreenAt(screen, twice, 0.5, 0.02)));
+		CHECK(Changes("Zoom: -1 to 1", Apart(cover, twice), 5.0));
+		CHECK(Apart(fit, placed(CT_RENDER_ZOOM, 0.0)) < 0.5); // Zoom 0 is Fit
+		// A new place is drawn at once, without waiting for the next picture
+		ct_render_place(r, CT_RENDER_STRETCH, 0.0);
+		CHECK(ct_render_draw(r, at + 0.002) == 1);
+		CHECK(bright(ScreenAt(screen, ScreenRead(screen), 0.05, 0.5)));
+		ct_render_place(r, CT_RENDER_FIT, 0.0);
+	}
+
+	// Nothing to take
+	CHECK(ct_render_push_nv12(r, nullptr, 0, nullptr, 0, 0, 0, 8, 0, 99.0) == -1);
+	ct_render_free(r);
+	ct_render_set_logger(nullptr);
+	CloseScreen(screen);
+	if(failures == 0)
+		std::printf("The renderer: as the desktop's\n");
+	else
+		std::printf("The renderer: log\n%s\n", render_log.c_str());
+#else
+	std::printf("The renderer's drawing is tested on Linux (Mesa's EGL)\n");
+#endif
 }
 
 /** What a guest's own choices and extras do (ctguest.h), at the host. */
@@ -1830,6 +2447,7 @@ static void HostTurnsEachChat()
 int main()
 {
 	TestVideoColour();
+	TestRender();
 	PadExtras();
 	GuestExtras();
 
