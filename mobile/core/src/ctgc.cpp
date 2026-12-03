@@ -7,6 +7,7 @@
 
 #include "ctmobile.h"
 #include "ctinternal.h"
+#include "ctguest_internal.h"
 
 #include <coplay/gamecomputer.h>
 #include <coplay/protocol.h>
@@ -379,6 +380,8 @@ int ct_gc_connect(ct_gc *gc, char *error, size_t error_size)
 
 void ct_gc_set_pad(ct_gc *gc, const ct_pad *p, int kind)
 {
+	if(gc && p)
+		ctguest::Remember(gc, *p, kind); // with the touchpad and motion of ct_gc_set_touches() and the rest
 	if(!gc || !p || !gc->started)
 		return;
 	PadState s;
@@ -389,6 +392,7 @@ void ct_gc_set_pad(ct_gc *gc, const ct_pad *p, int kind)
 	s.left_y = p->left_y;
 	s.right_x = p->right_x;
 	s.right_y = p->right_y;
+	ctguest::Extras(gc, s);
 	if(coplay::Host *h = gc->share.load())
 	{
 		h->SetLocalInput(s); // mixed with the guests' (ctinternal::GcMixed)
@@ -461,6 +465,7 @@ void ct_gc_free(ct_gc *gc)
 	gc->ended = true;
 	if(gc->client)
 		gc->client->Stop();
+	ctguest::Forget(gc);
 	delete gc;
 }
 
