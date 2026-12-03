@@ -1,0 +1,203 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+//
+// Going live in the phone, tablet and TV apps (mobile/): what the two live pages and the app say to
+// each other. The desktop app's Live streaming, Twitch, Stream scenes, Alerts, Twitch elements and
+// Viewer actions (docs/live-streaming.md, docs/stream-scenes.md, docs/twitch.md), with the desktop's
+// own words, settings and drawings:
+//
+//   live.html          the stream's picture over the game (1920 x 1080 CSS px, clear ground): the
+//                      display (js/hud.js as broadcast), the Twitch elements, the scene that is up
+//                      and the alerts, drawn by the desktop's own OBS pages (gui/res/overlay, copied
+//                      into the app as web/live/obs/ when it is built). The app lays it over the game
+//                      picture and encodes both into the stream. It exists while the player is live.
+//   livesettings.html  the settings of all six desktop pages, opened from the app's Settings and from
+//                      the session's menu.
+//
+// Both pages post to the app with post() below (iOS: webkit.messageHandlers.ct, Android: CtNative.post)
+// and the app calls the functions of window.ctLive. Nothing secret is ever logged by either side.
+//
+// ---- app -> page (window.ctLive.<name>(...)), both pages
+//   settings(object)        every setting of going live, {key: value} with the desktop's keys
+//                           ("live/quality", "scenes/channel", "alerts/follow_on", ...), at start and
+//                           after every change, wherever it was made
+//   status(object)          the stream: {state: "off"|"connecting"|"live"|"reconnecting"|"failed", kbps,
+//                           frames, dropped, seconds, reconnects, encoder, error, server, inSession: bool,
+//                           keyStore: "the Android Keystore"|"the iOS keychain"|""}, every half second
+//                           while it runs and at each change
+//   twitchToken(object|null) the Twitch login the app keeps for the page that asked ({type:'secret-get'}):
+//                           {access, refresh, expiresAt (ms), login, userId, displayName, scopes: []}
+//   http(id, status, body)  the answer to {type:'http'}: status 0 when no answer came; body as text
+//   qr(id, svg)             the answer to {type:'qr'}: the QR code as SVG text (the desktop's drawing)
+//   picked(id, file|null)   the answer to {type:'pick'}: {ref: "own:<name>", name: "shown name"}
+// ---- app -> page, live.html only
+//   state(json)             the session's state (mobile/core ct_session_state_json() form; a host's
+//                           has the same players)
+//   inputs(json), blob(hash, base64, checked), cam(slot, base64 | ''), talking([slots])
+//                           as for hud.html (js/hudapp.js), for the display in the stream
+//   chat(object)            a message in the room's chat {slot, name, text, own}: the chat sound
+//   session(object)         what the session is, for the scenes: {kind: "guest"|"console"|"gc"|"host",
+//                           game, justTalk, startedAt (ms since 1970), reconnecting, hostName, ownName,
+//                           room: {title, public, browsers, mixText, policyText, freePlaces, maxPlayers,
+//                           link (a supporter's own room link, or ""), webPage (the page for browsers)}}
+//   scene(id)               the player chose a scene in the app's menu ("game": none)
+//   gamePicture(base64)     a still of the game (JPEG, 640 x 360), every few seconds while wanted
+// ---- page -> app (post({type, ...}))
+//   {type:'ready', page: 'stage'|'settings'}
+//   {type:'set', key, value}            keep a setting (the app passes it to every live page)
+//   {type:'secret', name, value}        keep a secret in the system's store: name "stream-key-twitch",
+//                                       "stream-key-custom" or "twitch" (the login as JSON); value ""
+//                                       removes it. The app notes "live/<name>_saved" in the settings.
+//                                       Stream keys never come back to a page.
+//   {type:'secret-get', name:'twitch'}  -> ctLive.twitchToken(...)
+//   {type:'http', id, method, url, headers: {}, body}  a request the app makes for the page (no
+//                                       Origin, so Twitch's servers answer): only https://id.twitch.tv/
+//                                       and https://api.twitch.tv/ -> ctLive.http(id, ...)
+//   {type:'open', url}                  opens https://www.twitch.tv/... or https://dashboard.twitch.tv/...
+//                                       in the browser (twitch.tv/activate for logging in)
+//   {type:'golive'} / {type:'stoplive'} from the settings page; the app answers with status()
+//   {type:'qr', id, text}               -> ctLive.qr(id, svg)
+//   {type:'pick', id, kind: 'sound'|'music'|'look'}  the system's file picker; the app copies the
+//                                       file into its own storage -> ctLive.picked(id, ...); for 'look'
+//                                       the page gets {ref, name} and reads it as /own/<name>
+//   {type:'look-install', id, files: {name: base64}}  keeps a checked look pack's files
+//                                       (names [a-z0-9._-]); {type:'look-remove', id}
+// ---- page -> app, live.html only
+//   {type:'scene', id, covers: bool, wantsGamePicture: bool}  the scene up now: covers -> the app
+//                                       leaves the game picture out of the stream (the scene is opaque)
+//   {type:'sound', src, volume, here: bool}  a sound into the stream now, played out whole after any
+//                                       still playing (an alert): src "builtin:<kind>" (web/live/sounds),
+//                                       "look:<id>/<file>" or "own:<name>"; volume 0..100 (the desktop's
+//                                       curve: (v/100)^2); here: also on this device's speaker
+//   {type:'music', src: [..], shuffle, volume}  a scene's music in the stream (src as for sounds, []
+//                                       fades out over 1.5 s); a single track loops
+//   {type:'viewer', buttons, ms}        a viewer action: these buttons (ct_pad bits) held for ms
+//   {type:'twitch-live', login}         live on Twitch and shown in the public room list ("" : not)
+//
+// ---- what the app serves under the pages' own address, besides the bundled web/ files
+//   /fonts/<file>                       web/fonts/<file>
+//   /twitch/<name>.svg                  web/live/obs/twitch/<name>.svg (gui/res/twitch)
+//   /scene/logo.svg                     web/img/logo.svg (the app's real icon)
+//   /sounds/<kind>.flac                 web/live/sounds/<kind>.flac (gui/res/sounds)
+//   /look/<id>/<file>                   a look pack's file, kept by {type:'look-install'}
+//   /scene/look/background/<id>/<file>  the same (scene.js knows a look's picture by this start)
+//   /own/<name>                         a file of the player's own ({type:'pick'})
+//   (ids and names: [A-Za-z0-9._-], 1 to 80 characters, never "..")
+//
+// ---- settings the app reads itself (with these defaults, the desktop's)
+//   live/service "twitch" | "custom"; live/server ""; live/quality "720p30" ("720p60", "1080p30",
+//   "1080p60"); live/video_kbps 0 (0: what the quality calls for: 3000, 4500, 4500, 6000);
+//   live/overlays true; live/voices true; live/own_mic true; live/game_level 100;
+//   live/voices_level 100; live/mic_level 100; live/leave_me_out false; scenes/look "".
+//
+// ---- added by the pages' side (compatible: an app that does not know them loses nothing else)
+//   page -> app
+//   {type:'sound', ..., stream: bool}   stream false: only here (the chat sound when "Also on stream" is
+//                                       off, a Test or a slider in the settings); default true
+//   {type:'music', src, fallback, shuffle, volume}  fallback: the scene's own track (builtin:music-<scene>
+//                                       or the look's) when none of the player's files can be played
+//   {type:'viewer', buttons, l2, r2, lx, ly, rx, ry, ms}  the whole controller state of the action (the
+//                                       sticks and triggers as ct_pad has them) held for ms over the
+//                                       player's own; ms 0 with nothing pressed lets go at once
+//   {type:'want', inputs}               live.html, as hud.html: everybody's inputs are wanted for the
+//                                       display in the stream (the app asks while either page wants them)
+//   {type:'scene', ..., chosen}         the scene chosen in the menu (shown may be "difficulties" by itself)
+//   {type:'alerts', current: {kind, label, name} | null, waiting, paused, next: [..],
+//    actions: {enabled, last, status}}  live.html: what the session's menu shows under Alerts
+//   {type:'alert-test', kind}           a Test in the settings page: the app passes it on to live.html
+//                                       (ctLive.alertTest) so it shows in the stream too
+//   {type:'close'}                      the settings page's Done
+//   app -> live.html
+//   view({width, height})               the size of the display on the device's screen (CSS px): the
+//                                       stream lays it out as tall (the desktop's liveCanvas); 720 if never told
+//   alerts(command)                     the session's menu: "pause", "resume", "skip", "clear", "stopActions"
+//   alertTest(kind)                     a Test from the settings page
+//   restartCountdown()                  Starting soon's countdown from the start (the menu's Restart countdown)
+//   lobby(layout, slot)                 the lobby's layout: "grid", "talker" or "one" (slot: who is big, -1: who talks)
+//   settings the pages use that the desktop has elsewhere
+//   live/supporter                      the app sets it true while a valid supporter key is set: the
+//                                       scenes' app name may be hidden (scenes/show_brand)
+//   scenes/installed_looks              {id: look} of the look packs installed (see js/live/stage.js look())
+//   twitch/login, twitch/user_id        set by the pages once Twitch took the login (as the desktop's)
+//   sounds: "builtin:<name>" is web/live/sounds/<name>.flac: the alerts' kinds (follow, subscribe, resub,
+//   giftsubs, bits, raid, channelpoints, hypetrain, poll, prediction, goal, charity, shoutout, adbreak,
+//   chat) and the scenes' music (music-starting, music-brb, music-ending)
+//
+// ---- frames: live.html and livesettings.html hold livescene.html, livealerts.html and livetwitch.html,
+//   the desktop's OBS pages copied at build time into web/live/obs/: gui/res/overlay/{scene,alerts,
+//   twitch}.{js,css}, gui/src/qml/scenes/AlertMotion.js as alertmotion.js, gui/res/twitch/*.svg into
+//   web/live/obs/twitch/; and gui/res/sounds/*.flac (not intro.flac) into web/live/sounds/.
+
+/** Sends a message to the app. */
+export function post(message) {
+  if (typeof window === 'undefined') return;
+  if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.ct) {
+    window.webkit.messageHandlers.ct.postMessage(message);
+  } else if (window.CtNative) {
+    window.CtNative.post(JSON.stringify(message));
+  }
+}
+
+const handlers = new Map(); // name -> [fn]
+const pending = new Map(); // id -> resolve
+let nextId = 1;
+
+/** What the app calls: window.ctLive.<name>(...) reaches every function registered with on(name). */
+const root = typeof window !== 'undefined' ? window : globalThis;
+root.ctLive = new Proxy({}, {
+  get(_, name) {
+    return (...args) => {
+      for (const fn of handlers.get(name) || []) {
+        try { fn(...args); } catch (e) { console.error(`ctLive.${String(name)}:`, e && e.message); }
+      }
+    };
+  },
+});
+
+export function on(name, fn) {
+  if (!handlers.has(name)) handlers.set(name, []);
+  handlers.get(name).push(fn);
+}
+
+function answered(kind) {
+  on(kind, (id, ...rest) => {
+    const resolve = pending.get(`${kind}:${id}`);
+    if (!resolve) return;
+    pending.delete(`${kind}:${id}`);
+    resolve(rest);
+  });
+}
+answered('http');
+answered('qr');
+answered('picked');
+
+function ask(kind, message, timeoutMs) {
+  const id = nextId++;
+  return new Promise((resolve) => {
+    pending.set(`${kind}:${id}`, resolve);
+    post(Object.assign({ type: kind, id }, message));
+    if (timeoutMs) {
+      setTimeout(() => {
+        if (pending.delete(`${kind}:${id}`)) resolve(null);
+      }, timeoutMs);
+    }
+  });
+}
+
+/** A request through the app (Twitch's servers): resolves {status, body}; status 0 when none came. */
+export async function http(method, url, headers = {}, body = '') {
+  const r = await ask('http', { method, url, headers, body }, 30000);
+  if (!r) return { status: 0, body: '' };
+  return { status: r[0] | 0, body: r[1] || '' };
+}
+
+/** The QR code of `text` as SVG text, or '' . */
+export async function qr(text) {
+  const r = await ask('qr', { text }, 5000);
+  return (r && r[0]) || '';
+}
+
+/** The system's file picker: resolves {ref, name} or null. */
+export async function pick(kind) {
+  const r = await ask('pick', { kind }, 0);
+  return (r && r[0]) || null;
+}
