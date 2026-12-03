@@ -273,6 +273,8 @@ fun SettingsScreen(
                     CtButton("Source code", primary = false, onClick = { runCatching { uri.openUri("https://github.com/Crypto90/ControlTogether") } },
                         padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
                 }
+                // About, credits and licenses (SettingsMore.kt)
+                CreditsRows()
             }
         }
         item { Spacer(Modifier.height(24.dp)) }

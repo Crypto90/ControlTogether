@@ -384,6 +384,8 @@ struct SettingsView: View {
                             .buttonStyle(SmallButton(primary: false))
                     }
                     .padding(.top, 12)
+                    // About, credits and licenses (SettingsMore.swift)
+                    CreditsView()
                 }
             }
             .frame(maxWidth: 720)

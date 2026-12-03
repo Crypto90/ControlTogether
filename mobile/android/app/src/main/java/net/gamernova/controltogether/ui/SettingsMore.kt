@@ -656,6 +656,22 @@ fun HelpRows() {
     }
 }
 
+/** About, credits and licenses, as the desktop's. */
+@Composable
+fun CreditsRows() {
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        listOf(
+            "Built on chiaki-ng" to "by Street Pea",
+            "Fork of Chiaki" to "by Florian Markl, at version 2.1.1",
+            "License" to "This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public License version 3 as published by the Free Software Foundation.\n\n" +
+                "This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.",
+        ).forEach { (title, text) ->
+            Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+            Text(text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp))
+        }
+    }
+}
+
 /** Ko-fi's button as the desktop's: a heart and the name, in Ko-fi's coral; the remote's focus shows as the app's. */
 @Composable
 private fun KofiButton(onClick: () -> Unit) {

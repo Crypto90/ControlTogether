@@ -1149,3 +1149,22 @@ private struct LogView: View {
                       defaultFilename: "ControlTogether-log.txt") { _ in }
     }
 }
+
+/// About, credits and licenses, as the desktop's.
+struct CreditsView: View {
+    private let credits: [(String, String)] = [
+        ("Built on chiaki-ng", "by Street Pea"),
+        ("Fork of Chiaki", "by Florian Markl, at version 2.1.1"),
+        ("License", "This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public License version 3 as published by the Free Software Foundation.\n\n"
+            + "This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details."),
+    ]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(credits, id: \.0) { title, text in
+                Text(title).font(Ct.font(14, .semibold)).foregroundColor(Ct.text).padding(.top, 8)
+                Text(text).font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.top, 12)
+    }
+}
