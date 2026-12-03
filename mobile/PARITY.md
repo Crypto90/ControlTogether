@@ -12,7 +12,7 @@ Status: ✅ in the apps · 🟡 in part · ⬜ to come · ✖ not possible there
 
 | | Desktop | Android, TV | iPhone, iPad | Notes |
 | :--- | :---: | :---: | :---: | :--- |
-| Invite link, room code, public rooms | ✅ | ✅ | ✅ | links open the app |
+| Invite link, room code, public rooms | ✅ | 🟡 | 🟡 | controltogether:// links open the app; https links open the Android app, not the iOS one yet (needs a file on play.controltogether.com); supporter room links and the public list's pictures, filters and sorting: being built (2026-12-03) |
 | Picture (H.264, H.265), sound | ✅ | ✅ | ✅ | the device's hardware decoder |
 | HDR picture | ✅ | ✅ | ✅ | the stream's colours read from its parameter sets (PQ, HLG); Android tells MediaCodec, iOS the format description (EDR); Picture › HDR asks one's own PS5 for HDR where the screen shows it. Untested with a real HDR stream |
 | Picture choice (Original / Smaller / Auto) | ✅ | ✅ | ✅ | in the menu, and the one to start with on the start screen |
@@ -20,8 +20,8 @@ Status: ✅ in the apps · 🟡 in part · ⬜ to come · ✖ not possible there
 | Controllers by place, rumble | ✅ | ✅ | ✅ | iOS through the controller's haptics |
 | DualSense haptics and trigger effects | ✅ | 🟡 | ✅ | the console's haptics (3 kHz, both hands), light bar, player lights, adaptive triggers, for one's own console and as a guest. Android: on a USB cable (Controllers › DualSense on a cable) the app drives it itself (output reports, haptics on its sound channels 3–4); over Bluetooth haptics become rumble and the triggers stay plain (Android has no way there). iOS: Core Haptics on the controller, Apple's trigger modes. Untested with a real DualSense |
 | Touch controls | (web) | ✅ | ✅ | |
-| Keyboard and mouse as a controller | ✅ | ⬜ | ⬜ | phase 3 (tablets with a keyboard) |
-| Remote desktop for trusted guests | ✅ | ⬜ | ⬜ | phase 3 (touch as the pointer) |
+| Keyboard and mouse as a controller | ✅ | 🟡 | 🟡 | the desktop's converter with its shooter layout; remapping, aim settings and the desktop's shortcuts: being built (2026-12-03) |
+| Remote desktop for trusted guests | ✅ | ✅ | ✅ | the finger is the pointer (tap, long press, two-finger scroll), a field types on the host's computer |
 | Turns: pass on, end my turn, time left | ✅ | ✅ | ✅ | |
 | Wake a sleeping console | ✅ | ✅ | ✅ | |
 | Game computer: switch Game Mode / Desktop | ✅ | ✅ | ✅ | where the host lets guests |
@@ -38,7 +38,7 @@ Status: ✅ in the apps · 🟡 in part · ⬜ to come · ✖ not possible there
 | Controller skins (drawn for everybody) | ✅ | ✅ | ✅ | the page's own drawing (web/hud.html) over the picture; others' skin files checked by the app (`ct_skin_check`). A stream look (theme) never travels to guests |
 | Everybody on the game picture (overlays) | ✅ | ✅ | ✅ | the page's display and its Overlays options (players, webcams, everybody's controller, what the console gets, notes, arrange mode), in the session menu as Overlays |
 | Second screen (AYN Thor) | – | ✅ | – | |
-| Recent sessions | ✅ | ✅ | ✅ | |
+| Recent sessions | ✅ | 🟡 | 🟡 | Open now and Remove from this list: being built (2026-12-03) |
 
 ## Friends
 
@@ -60,9 +60,9 @@ has to be Chrome 90 or newer (else Friends say how to update it); iOS 16's is.
 | | Desktop | Android, TV | iPhone, iPad | Notes |
 | :--- | :---: | :---: | :---: | :--- |
 | A PS5 or PS4 over Remote Play | ✅ | ✅ | ✅ | the console library (lib/) in the core: found on the network or by address, registered with its PIN and the PSN account (Sony's sign-in page), login PIN, Put it to rest. Away from home over PSN (Play away from home, as the desktop's Play via PSN: the PSN sign-in kept and refreshed, the account's consoles from PSN, hole punching). Untested with a real console |
-| A game computer (controltogether-host) | ✅ | ✅ | ✅ | found, paired with the PIN it shows, played (the controller in hand plugged in there), Sleep, Its desktop. Untested with a real one |
-| Wake up & play | ✅ | ✅ | ✅ | a resting console woken from the start page |
-| DualSense effects | ✅ | 🟡 | ✅ | light bar (Android 12+); iOS also player lights and adaptive triggers (Apple's modes). Android has no adaptive triggers |
+| A game computer (controltogether-host) | ✅ | 🟡 | 🟡 | found, paired with the PIN it shows, played (the controller in hand plugged in there), Sleep, Its desktop. Restart, Shut down, the mode switch, Big Picture and Start a game, waking, its update, what it shares, its microphone and quality: being built (2026-12-03). Untested with a real one |
+| Wake up & play | ✅ | 🟡 | 🟡 | a resting console woken from the start page; connecting once it is up, and waking a game computer: being built (2026-12-03) |
+| DualSense effects | ✅ | 🟡 | ✅ | as in a session (above): Android all of them on a USB cable, the light bar (Android 12+) over Bluetooth; iOS player lights, adaptive triggers (Apple's modes) and haptics |
 | Keyboard and mouse | ✅ | ✅ | ✅ | as a controller with the desktop's converter (shooter layout), or to the host's computer where it lets |
 | Remote desktop | ✅ | ✅ | ✅ | the finger is the pointer: where the host lets, and one's own game computer |
 
@@ -72,7 +72,7 @@ has to be Chrome 90 or newer (else Friends say how to update it); iOS 16's is.
 | :--- | :---: | :---: | :---: | :--- |
 | Share a PS5 or PS4 (or a game computer) with friends | ✅ | ✅ | ✅ | the console's picture passed on as it is; the meeting point and an address at home. Goes on in the background: Android with a notification and Stop sharing (a foreground service, the processor and Wi-Fi kept awake), iOS while its sound plays. Untested on real devices |
 | Share this device's screen (This device) | ✅ | ✅ | ✅ | friends watch and talk: a phone takes no controller from outside. Android: MediaProjection onto the H.264 encoder, other apps' sound from Android 10 on; a friend the host lets tap can touch the screen (an accessibility service the user turns on once). iOS: a screen broadcast (ReplayKit extension, started from iOS's sheet); the voice chat runs in the app as a call, as voice apps that share a screen do it (friends' voices from the extension over a local socket, the microphone back with the system's echo cancellation). Untested on a real iPhone: whether friends hear themselves (iOS leaving the call's sound out of the broadcast) |
-| Who gets in, public rooms, room code, relay, web browsers | ✅ | ✅ | ✅ | Ask to join, Join as viewers, Join and play; how everybody plays, letting in, removing, closing the room, chat, the host's voice chat; friends in a web browser (libdatachannel in the core), the public room with its cover, pictures of the game and the players' pictures, the room code, the relay (the project's with a supporter key, or one's own): Settings › Hosting and the share sheet |
+| Who gets in, public rooms, room code, relay, web browsers | ✅ | 🟡 | 🟡 | Ask to join, Join as viewers, Join and play; how everybody plays, letting in, removing, closing the room, chat, the host's voice chat; friends in a web browser (libdatachannel in the core), the public room with its cover, pictures of the game and the players' pictures, the room code, the relay (the project's with a supporter key, or one's own): Settings › Hosting and the share sheet. Being built (2026-12-03): letting a guest play or only watch (Join as viewers lets nobody play yet), mute for everybody, remove and block, room size, new invite, all of One at a time, Each their own, PS and Share, waking and resting, mouse and keyboard, separate invites, UPnP, knock notices, guests' statistics, the host's chat replies and reactions, friends seeing that you host, the supporter room link |
 | Going live on Twitch, OBS overlays, stream scenes | ✅ | ✖ | ✖ | a desktop thing: the phone's own streaming apps do it |
 
 ## Settings and the rest
