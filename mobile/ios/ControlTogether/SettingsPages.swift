@@ -267,6 +267,10 @@ enum SettingSets {
                                       "supporter_key", "meet_server", "rooms_server", "rooms_server_kept", "page_server", "streamer_mode",
                                       "notify_words", "weak_wifi", "controller_only", "log_sanitize", "log_verbose", "device_height",
                                       "device_fps", "device_kbps", "host_web", "voice_clean",
+                                      // The session settings (SessionSettings.swift)
+                                      "play_closing", "play_when_locked", "play_reconnect", "play_no_picture", "play_no_sound",
+                                      "play_menu_combo", "play_menu_buttons", "play_sound_buffer", "play_by_position", "play_background",
+                                      "play_dpad_touch", "play_dpad_step", "play_dpad_buttons",
                                       // Hosting: who controls, each guest's statistics, the room link (HostTurns.swift)
                                       "turn_policy", "turn_may_pass", "turn_minutes", "turn_host_takes", "turn_skip_absent",
                                       "guests_switch_modes", "stream_stats_guests", "guest_stats_items", "room_link_name", "room_link_spelling"]

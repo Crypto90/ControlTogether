@@ -8,6 +8,7 @@
 
 #include "ctmobile.h"
 #include "ctinternal.h"
+#include "ctplay_internal.h"
 #include "ctroom_internal.h"
 
 #include <coplay/desktop.h>
@@ -489,6 +490,7 @@ struct ct_host
 	GamePacker game;
 	bool mic_open = false;
 	bool mic_muted = false;
+	ctplay::VoiceGate mic_gate; // quiet stretches left out, as the desktop's voice chat
 	OpusEncoder *mic_encoder = nullptr;
 	std::vector<int16_t> mic;
 	double mic_phase = 0;
@@ -1468,9 +1470,12 @@ void ct_host_mic(ct_host *h, const int16_t *pcm, size_t frames, int rate)
 	uint8_t packet[1500];
 	while(h->mic.size() - at >= 960)
 	{
-		const int n = opus_encode(h->mic_encoder, h->mic.data() + at, 960, packet, sizeof(packet));
-		if(n > 0)
-			h->host->PushVoice(packet, static_cast<size_t>(n));
+		if(h->mic_gate.Pass(h->mic.data() + at, 960))
+		{
+			const int n = opus_encode(h->mic_encoder, h->mic.data() + at, 960, packet, sizeof(packet));
+			if(n > 2) // more than Opus' own way of saying "silence"
+				h->host->PushVoice(packet, static_cast<size_t>(n));
+		}
 		at += 960;
 	}
 	h->mic.erase(h->mic.begin(), h->mic.begin() + static_cast<std::ptrdiff_t>(at));

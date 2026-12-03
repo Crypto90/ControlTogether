@@ -297,6 +297,7 @@ class MainActivity : ComponentActivity() {
         padPlayers.reset()
         touchPad = PadState()
         sentKind = -1
+        playInput.reset()
         val s = ConsoleSession.gameComputer(g, gcStore.appId, "ControlTogether on ${defaultName()}", own, wake,
             padPlayers.connected { pads.isPad(it) }, onRumble = { l, r -> rumble(l, r) }, onEffect = { effect(it) })
         playingComputer = g
@@ -347,6 +348,7 @@ class MainActivity : ComponentActivity() {
             s.askMic = { runOnUiThread { consoleMic(true) } }
         consoleSession = s
         s.begin()
+        watchOwn(s) // Reconnect by itself
         enterGame(true)
         ownActivityToFriends()
     }
@@ -447,10 +449,12 @@ class MainActivity : ComponentActivity() {
         stopFinder()
         pads.reset()
         touchPad = PadState()
+        playInput.reset()
         startOwn(s)
     }
 
     private fun leaveConsole() {
+        stopReconnect()
         playingConsole = null
         playingComputer = null
         padPlayers.reset()
@@ -829,7 +833,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         // The log (Settings › Logs), streamer mode and the microphone's cleaning, read from the start
         AppLog.start(this); Options.start(this)
-        DualSense.attach(this); Hdr.attach(this)
+        DualSense.attach(this); Hdr.attach(this); PlaySettings.attach(this)
+        startSessionSettings() // the desktop's session settings (the end of this file)
         name = prefs.getString("name", null) ?: defaultName()
         avatar = keep.avatar()
         recent = keep.recent()
@@ -851,7 +856,7 @@ class MainActivity : ComponentActivity() {
                     androidx.compose.runtime.key(cs) {
                         net.gamernova.controltogether.ui.ConsolePlayScreen(
                             session = cs, tv = tv, padInUse = padInUse,
-                            onTouchPad = { touchPad = it; sendPad() }, onLeave = { leaveConsole() },
+                            onTouchPad = { touchPad = it; sendPad() }, onLeave = { askLeaveConsole() },
                             host = hostShare, onShare = { shareAsk = 1 }, onStopSharing = { stopSharing() },
                             onHostTalk = { hostTalk(it) },
                             onHostCamera = if (hasCamera) { on -> hostCamera(on) } else null,
@@ -859,6 +864,7 @@ class MainActivity : ComponentActivity() {
                             wakes = playingComputer?.let { own.gcWake(it.id).isNotEmpty() } ?: false,
                             several = { padPlayers.count > 1 },
                             asleepRoom = roomAsleep, waking = roomWaking, onWakeRoom = { wakeRoomConsole() },
+                            onFront = { menuFront = it },
                         )
                     }
                 } else if (s == null && hostShare?.device == true) {
@@ -878,7 +884,7 @@ class MainActivity : ComponentActivity() {
                             androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(top = 12.dp, end = 12.dp))
                     }
                 } else if (s != null && secondOn && gameOnSecond) {
-                    CompanionScreen(s, onSwap = { swapScreens() }, onLeave = { leave() })
+                    CompanionScreen(s, onSwap = { swapScreens() }, onLeave = { askLeave() })
                 } else if (s == null) {
                     HomeScreen(
                         name = name,
@@ -924,14 +930,14 @@ class MainActivity : ComponentActivity() {
                         tv = tv,
                         padInUse = padInUse,
                         onTouchPad = { touchPad = it; sendPad() },
-                        onLeave = { leave() },
+                        onLeave = { askLeave() },
                         onAgain = { leave(); join(lastInvite) },
                         onTalk = { talk(it) },
                         onFriends = { openFriends() },
                         onSettings = { settingsOpen = true; syncAway() },
                         onCamera = if (hasCamera) { on -> camera(on) } else null,
                         onDisplay = { hud?.options() },
-                        onFront = { front = it; syncAway() },
+                        onFront = { front = it; menuFront = it; syncAway() },
                         chatNotes = false,
                     )
                 }
@@ -968,6 +974,7 @@ class MainActivity : ComponentActivity() {
                             playing = seen?.running.orEmpty(), titleId = seen?.titleId.orEmpty())
                     }
                 }
+                SessionSettingsOverlays()
                 looks?.let { l -> net.gamernova.controltogether.ui.LooksScreen(l, onClose = { closeLooks() }) }
                 if (introOpen) net.gamernova.controltogether.ui.IntroScreen(onDone = { introDone(it) })
                 pairing?.let { p ->
@@ -1081,6 +1088,7 @@ class MainActivity : ComponentActivity() {
         pads.reset()
         touchPad = PadState()
         sentKind = -1
+        playInput.reset()
         val s = GuestSession(invite, name.ifBlank { defaultName() }, playerId, shownKind(), onRumble = { l, r -> rumble(l, r) },
             avatar = avatar, pictureChoice = picture, meet = keep.meet, stun = keep.stun, look = keep.ownLook(),
             ownMusic = OwnMusic(this, hosting = false), controllerOnly = Options(this).controllerOnly)
@@ -1098,9 +1106,11 @@ class MainActivity : ComponentActivity() {
         enterGame(true)
         friends?.setPlaying("")
         updateSecondScreen()
+        watchGuest(s)
     }
 
     private fun leave() {
+        stopReconnect()
         letGoKeyMouse()
         webcam?.stop()
         stopHud()
@@ -1126,6 +1136,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        runCatching { unregisterReceiver(screenOff) }
         HostingService.onStop = null
         DualSense.end()
         stopSharing()
@@ -1172,11 +1183,11 @@ class MainActivity : ComponentActivity() {
             if (now != null && gameOnSecond)
                 PlayScreen(
                     session = now, tv = false, padInUse = padInUse,
-                    onTouchPad = { touchPad = it; sendPad() }, onLeave = { leave() }, onAgain = { leave(); join(lastInvite) },
+                    onTouchPad = { touchPad = it; sendPad() }, onLeave = { askLeave() }, onAgain = { leave(); join(lastInvite) },
                     onTalk = { talk(it) },
                 )
             else if (now != null)
-                CompanionScreen(now, onSwap = { swapScreens() }, onLeave = { leave() })
+                CompanionScreen(now, onSwap = { swapScreens() }, onLeave = { askLeave() })
         }
         screen.setOnDismissListener { if (second === screen) { second = null; secondOn = false } }
         runCatching { screen.show() }.onSuccess {
@@ -1210,28 +1221,31 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun sendPad() {
-        consoleSession?.let {
-            val kind = shownKind()
-            if (kind != sentKind) {
-                sentKind = kind
-                it.setController(kind)
-            }
-            // A game computer with several controllers in hand: each its own player, player 1 with the touch
-            // controls and the keyboard (a DualSense on the app's cable plays as player 1 alone)
-            if (it.computer && padPlayers.count > 1 && !DualSense.onCable) {
-                it.setPads(padPlayers.states().mapIndexed { i, (p, k) -> (if (i == 0) p or touchPad or keyPad else p) to k })
-                return
-            }
-            it.setPad(pads.state or touchPad or keyPad)
-            return
-        }
-        val s = session ?: return
+        val cs = consoleSession
+        val s = session
+        if (cs == null && s == null) return
         val kind = shownKind()
         if (kind != sentKind) {
             sentKind = kind
-            s.setController(kind)
+            if (cs != null) cs.setController(kind) else s?.setController(kind)
         }
-        s.setPad(pads.state or touchPad or keyPad)
+        // A game computer with several controllers in hand: each its own player, player 1 with the touch
+        // controls and the keyboard (a DualSense on the app's cable plays as player 1 alone). The stream menu's
+        // buttons count from player 1; the menu open, or another window in front, nobody presses
+        if (cs != null && cs.computer && padPlayers.count > 1 && !DualSense.onCable) {
+            val players = padPlayers.states()
+            playInput.process((players.firstOrNull()?.first ?: PadState()) or touchPad or keyPad, SystemClock.uptimeMillis(), inFront, toGame = false)
+            val quiet = menuFront || (!inFront && !PlaySettings.background)
+            cs.setPads(players.mapIndexed { i, (p, k) -> (if (quiet) PadState() else if (i == 0) p or touchPad or keyPad else p) to k })
+            return
+        }
+        // The stream menu's buttons, the D-pad as a finger on the touchpad, nothing while another window is in front
+        val pad = playInput.process(pads.state or touchPad or keyPad, SystemClock.uptimeMillis(), inFront, toGame = !menuFront)
+        if (cs != null) cs.setPadFull(pad) else s?.setPadFull(pad)
+        if (playInput.busy && !padTickPosted) {
+            padTickPosted = true
+            window.decorView.postDelayed(padTick, 10)
+        }
     }
 
     private fun notePadUse() {
@@ -1241,6 +1255,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Teach a controller its buttons: the dialog has the controller first (ui/TeachPad.kt)
+        if (PadCapture.offer(event)) return true
         // Settings open: the controller's test sees every button, and the buttons still find their way around the page
         if (settingsOpen || looks != null) {
             if (pads.isPad(event.device) && pads.onKey(event)) {
@@ -1271,6 +1287,8 @@ class MainActivity : ComponentActivity() {
             if (gameKey && pads.onKey(event)) {
                 notePadUse()
                 sendPad()
+                // The stream menu open: the controller moves around it (A presses, B goes back), the game gets nothing
+                if (menuFront) return super.dispatchKeyEvent(event)
                 return true
             }
         }
@@ -1278,6 +1296,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (PadCapture.offer(event)) return true
         if (settingsOpen || looks != null) {
             if (pads.onMotion(event)) {
                 padTest = pads.state
@@ -1289,6 +1308,7 @@ class MainActivity : ComponentActivity() {
         if ((session != null || consoleSession != null) && pads.onMotion(event)) {
             notePadUse()
             sendPad()
+            if (menuFront) return super.dispatchGenericMotionEvent(event) // a hat D-pad moves around the menu
             return true
         }
         return super.dispatchGenericMotionEvent(event)
@@ -1326,6 +1346,208 @@ class MainActivity : ComponentActivity() {
                 vibrator.vibrate(VibrationEffect.createOneShot(5000, strength.coerceIn(1, 255)))
             else
                 @Suppress("DEPRECATION") vibrator.vibrate(5000)
+        }
+    }
+
+    // ---- The desktop's session settings (PlaySettings.kt, ui/SettingsSession.kt, ui/SessionDialogs.kt): the
+    // controller on its way, the stream menu's buttons, Closing the stream, Reconnect by itself, When
+    // this device sleeps, On this device
+
+    private val playInput by lazy { PlayInput() }
+    /** The app's window has the focus (Controllers › Also when another window is in front). */
+    private var inFront = true
+    /** The stream menu (or a panel) is open over the game: the controller moves around it. */
+    private var menuFront = false
+    private var padTickPosted = false
+    /** Touchpad from the D-pad: the finger moves by itself every 10 ms while it swipes. */
+    private val padTick = Runnable {
+        padTickPosted = false
+        if (playInput.busy) sendPad()
+    }
+    /** Closing the stream: the question while it is asked. */
+    private var stopAsk by mutableStateOf<net.gamernova.controltogether.ui.StopAsk?>(null)
+    /** Reconnect by itself: what it waits for (null: nothing), and whether as a guest. */
+    private var reconnectNote by mutableStateOf<String?>(null)
+    private var reconnectGuest = false
+    private var reconnectJob: kotlinx.coroutines.Job? = null
+
+    private fun startSessionSettings() {
+        // When this device sleeps: the screen goes off while one's own console plays
+        ContextCompat.registerReceiver(this, screenOff, android.content.IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
+        lifecycleScope.launch {
+            // On this device, switched while one's console plays (the share sheet's I play on the TV)
+            PlaySettings.version.collect { consoleSession?.pictureChanged() }
+        }
+        lifecycleScope.launch {
+            // A taught Mic button: as a guest, the voice chat's mute while talking; with one's own console or
+            // game computer, the microphone it hears (the stream menu's microphone button)
+            var seen = StreamMenu.mic.value
+            StreamMenu.mic.collect { v ->
+                if (v == seen) return@collect
+                seen = v
+                session?.let { g -> if (g.talking.value) g.mute(!g.muted.value) }
+                consoleSession?.let { c -> consoleMic(!c.mic.value) }
+            }
+        }
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun SessionSettingsOverlays() {
+        reconnectNote?.let { note ->
+            net.gamernova.controltogether.ui.ReconnectNote(note, if (reconnectGuest) "Leave" else "Cancel") {
+                if (reconnectGuest) leave() else leaveConsole()
+            }
+        }
+        stopAsk?.let { a ->
+            net.gamernova.controltogether.ui.StopDialog(a,
+                onRest = {
+                    stopAsk = null
+                    if (a.guest) {
+                        session?.restOnLeave()
+                        leave()
+                    } else consoleSession?.let { restThenLeave(it) }
+                },
+                onLeave = {
+                    stopAsk = null
+                    if (a.guest) leave() else leaveConsole()
+                },
+                onKeepPlaying = { stopAsk = null },
+            )
+        }
+        net.gamernova.controltogether.ui.TeachPadOverlay()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (inFront == hasFocus) return
+        inFront = hasFocus
+        if (session == null && consoleSession == null) return
+        // Android gives a controller's buttons only to the window in front: let go of what it held (a cable DualSense goes on)
+        if (!hasFocus) {
+            pads.reset()
+            touchPad = PadState()
+        }
+        sendPad()
+    }
+
+    /** Leaving a friend's session: Closing the stream asks first, where the host lets us put its console to rest. */
+    private fun askLeave() {
+        val s = session ?: return leave()
+        val r = s.room.value ?: return leave()
+        // As the desktop: a guest is asked (Ask me or Rest mode), never sent to rest without it
+        if (reconnectNote != null || s.phase.value !is Phase.Playing || r.me?.maySleep != true || PlaySettings.closing == PlaySettings.CLOSE_LEAVE_ON)
+            return leave()
+        stopAsk = net.gamernova.controltogether.ui.StopAsk(guest = true, alone = r.players.count { !it.host } <= 1, hostName = r.hostName, consoleName = "")
+    }
+
+    /** Leaving one's own console: Closing the stream (Ask me, Rest mode, Leave it on); a game computer just ends. */
+    private fun askLeaveConsole() {
+        val cs = consoleSession ?: return leaveConsole()
+        if (reconnectNote != null || !cs.console || roomAsleep || cs.state.value !is ConsoleSession.State.Playing) return leaveConsole()
+        when (PlaySettings.closing) {
+            PlaySettings.CLOSE_ASK -> stopAsk = net.gamernova.controltogether.ui.StopAsk(guest = false, alone = true, hostName = "",
+                consoleName = playingConsole?.name?.takeIf { it.isNotBlank() } ?: if (cs.label == "PS5") "your PS5" else "your PS4")
+            PlaySettings.CLOSE_REST -> restThenLeave(cs)
+            else -> leaveConsole()
+        }
+    }
+
+    /** Rest mode, then the session ends: once the console said so, or after three seconds. */
+    private fun restThenLeave(cs: ConsoleSession) {
+        cs.sleep()
+        lifecycleScope.launch {
+            kotlinx.coroutines.withTimeoutOrNull(3000) { cs.state.first { it is ConsoleSession.State.Ended } }
+            if (consoleSession === cs) leaveConsole()
+        }
+    }
+
+    /** When this device sleeps: Rest mode puts one's own console to rest and ends the session (not while friends play on it). */
+    private val screenOff = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context, intent: Intent) {
+            if (PlaySettings.whenLocked != PlaySettings.CLOSE_REST) return
+            val cs = consoleSession ?: return
+            if (!cs.console || hostShare != null || cs.state.value !is ConsoleSession.State.Playing) return
+            AppLog.i("The screen went off: the console to rest (When this device sleeps)")
+            restThenLeave(cs)
+        }
+    }
+
+    private fun stopReconnect() {
+        reconnectJob?.cancel()
+        reconnectJob = null
+        reconnectNote = null
+    }
+
+    /** As a guest: the connection lost (or the host getting its console back), and Reconnect by itself joins again. */
+    private fun watchGuest(s: GuestSession) {
+        lifecycleScope.launch {
+            val end = s.phase.first { it is Phase.Ended || it is Phase.Failed }
+            if (end !is Phase.Ended || session !== s || !PlaySettings.reconnect || reconnectJob?.isActive == true) return@launch
+            if (end.reason != Native.END_LOST && end.reason != Native.END_HOST_RECONNECTING) return@launch
+            rejoin(end.reason == Native.END_HOST_RECONNECTING)
+        }
+    }
+
+    /** As the desktop: every two seconds for a minute and a half (first a moment's wait while the host gets its console back). */
+    private fun rejoin(hostReconnecting: Boolean) {
+        val invite = lastInvite
+        reconnectGuest = true
+        reconnectNote = if (hostReconnecting) "The host lost its console — waiting for it to come back…" else "Connection to the host lost — reconnecting…"
+        AppLog.i("Joining again by itself" + if (hostReconnecting) " (the host gets its console back)" else "")
+        reconnectJob = lifecycleScope.launch {
+            val until = SystemClock.uptimeMillis() + 90_000
+            if (hostReconnecting) kotlinx.coroutines.delay(1500)
+            while (SystemClock.uptimeMillis() < until) {
+                join(invite)
+                val s = session ?: break
+                val p = s.phase.first { it !is Phase.Connecting }
+                if (p is Phase.Playing || p is Phase.Waiting) {
+                    reconnectNote = null
+                    return@launch
+                }
+                if (p is Phase.Ended && (p.reason == Native.END_HOST_ENDED || p.reason == Native.END_REMOVED)) break
+                kotlinx.coroutines.delay(2000)
+            }
+            reconnectNote = null // given up: the last try's screen says why
+        }
+    }
+
+    /** One's own console: Reconnect by itself after a loss (on the network, not through PSN, not while shared). */
+    private fun watchOwn(s: ConsoleSession) {
+        lifecycleScope.launch {
+            val end = s.state.first { it is ConsoleSession.State.Ended } as ConsoleSession.State.Ended
+            val c = playingConsole
+            if (consoleSession !== s || !end.lost || !PlaySettings.reconnect || reconnectJob?.isActive == true) return@launch
+            // As the desktop: a session through PSN is set up anew, not got back; a shared one has its room's own waiting
+            if (c == null || !s.console || s.away || hostShare != null) return@launch
+            reconnectConsole(c)
+        }
+    }
+
+    /** As the desktop: tries after 1.5, 2.5, 4, 6, then every 8 seconds, for a minute. */
+    private fun reconnectConsole(c: MyConsole) {
+        reconnectGuest = false
+        reconnectNote = "Connection lost — reconnecting…"
+        AppLog.i("Connecting to the console again by itself")
+        reconnectJob = lifecycleScope.launch {
+            val until = SystemClock.uptimeMillis() + 60_000
+            val waits = longArrayOf(1500, 2500, 4000, 6000, 8000)
+            var i = 0
+            while (true) {
+                kotlinx.coroutines.delay(waits[minOf(i++, waits.size - 1)])
+                if (SystemClock.uptimeMillis() > until || playingConsole == null) break
+                val old = consoleSession
+                val s = ConsoleSession.console(c, own, wake = false, onRumble = { l, r -> rumble(l, r) }, onEffect = { effect(it) })
+                playInput.reset()
+                old?.close()
+                startOwn(s) // its sound, its microphone, and watched again (watchOwn)
+                val r = s.state.first { it !is ConsoleSession.State.Connecting }
+                if (r !is ConsoleSession.State.Ended) {
+                    reconnectNote = null
+                    return@launch
+                }
+            }
+            reconnectNote = null // given up: the last try's screen says why
         }
     }
 }

@@ -123,6 +123,15 @@ fun PlayScreen(
     }
 
     LaunchedEffect(menu, chatOpen, musicOpen) { onFront(menu || chatOpen || musicOpen) }
+    // General › Stream menu on the controller: its buttons held together open and close the menu
+    val menuAsked by net.gamernova.controltogether.StreamMenu.asked.collectAsState()
+    var menuSeen by remember { mutableStateOf(menuAsked) }
+    LaunchedEffect(menuAsked) {
+        if (menuAsked != menuSeen) {
+            menuSeen = menuAsked
+            if (phase is Phase.Playing && !chatOpen && !musicOpen) menu = !menu
+        }
+    }
     // A new message from somebody else shows for a few seconds while the chat is closed
     LaunchedEffect(chat.size) {
         val newest = chat.lastOrNull() ?: return@LaunchedEffect

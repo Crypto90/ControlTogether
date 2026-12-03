@@ -90,6 +90,8 @@ fun ShareSetup(
     var keyMouse by remember { mutableStateOf(keep.hostKeyMouse) }
     var maySleep by remember { mutableStateOf(keep.hostMaySleep) }
     var keepAsleep by remember { mutableStateOf(keep.hostKeepRoomAsleep) }
+    // The desktop's Host page: I play on the TV (Settings › While streaming › On this device, both off)
+    var onTv by remember { mutableStateOf(net.gamernova.controltogether.PlaySettings.noPicture) }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Column(
             Modifier.widthIn(max = 560.dp).padding(16.dp).clip(RoundedCornerShape(22.dp)).background(Ct.card)
@@ -142,6 +144,7 @@ fun ShareSetup(
                 Toggle("Last one out may rest it", "For lending it while you're out", maySleep, Modifier.padding(top = 10.dp)) { maySleep = it }
                 // Only one's own console sleeps and wakes from here
                 if (console != "pc") Toggle("Room stays while it sleeps", "Friends can wake the console", keepAsleep) { keepAsleep = it }
+                Toggle("I play on the TV", "No picture or sound here", onTv, Modifier.padding(top = 10.dp)) { onTv = it }
             }
             Text(
                 "Friends in a web browser and the relay: Settings › Hosting.",
@@ -158,6 +161,10 @@ fun ShareSetup(
                     keep.hostKeyMouse = keyMouse
                     keep.hostMaySleep = maySleep
                     keep.hostKeepRoomAsleep = keepAsleep
+                    if (!device) {
+                        net.gamernova.controltogether.PlaySettings.noPicture = onTv
+                        net.gamernova.controltogether.PlaySettings.noSound = onTv
+                    }
                     onStart(HostSetup(policy, listed, title, game, lang, console, console == "pc", device,
                         titleId = if (game.trim() == playing.trim()) titleId else "", preview = preview))
                 }, padding = PaddingValues(horizontal = 18.dp, vertical = 10.dp))

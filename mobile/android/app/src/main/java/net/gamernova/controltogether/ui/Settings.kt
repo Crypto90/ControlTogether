@@ -172,8 +172,12 @@ fun SettingsScreen(
                 ConsoleMicOptions() // the console microphone at the start (OwnSettings.kt)
                 Volume("Voices", "Everyone in the voice chat.", voices) { voices = it; keep.voiceVolume = it; onVolumes() }
                 Volume("Room music", "The music the host plays to the room.", music) { music = it; keep.musicVolume = it; onVolumes() }
+                SoundBufferRow() // SettingsSession.kt
             }
         }
+
+        // Voice chat › Microphone test and Speaker test (SettingsSession.kt)
+        item { VoiceTestsGroup(inGame) }
 
         item {
             Group("Chat") {
@@ -213,8 +217,13 @@ fun SettingsScreen(
                         colors = SwitchDefaults.colors(checkedTrackColor = Ct.brandFrom, checkedThumbColor = Color.White, uncheckedTrackColor = Ct.raised),
                     )
                 }
+                TeachRow(inGame, otherPad = padKind == Native.CONTROLLER_OTHER) // SettingsSession.kt, TeachPad.kt
             }
         }
+
+        // Controllers › Buttons and Touchpad from the D-pad (SettingsSession.kt)
+        item { ButtonsGroup() }
+        item { DpadTouchGroup() }
 
         item {
             Group("Controller skins") {

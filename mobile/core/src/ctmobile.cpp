@@ -2,6 +2,7 @@
 
 #include "ctmobile.h"
 #include "ctinternal.h"
+#include "ctplay_internal.h"
 #include "ctroom_internal.h"
 
 #include <coplay/client.h>
@@ -171,6 +172,7 @@ std::string StateJson(const SessionState &s, const PictureState *picture)
 		j += ",\"canControl\":" + std::string(Bool(p.flags & kParticipantCanControl));
 		j += ",\"inControl\":" + std::string(Bool(p.flags & kParticipantInControl));
 		j += ",\"mayWake\":" + std::string(Bool(p.flags & kParticipantMayWake));
+		j += ",\"maySleep\":" + std::string(Bool(p.flags & kParticipantMaySleep));
 		j += ",\"web\":" + std::string(Bool(p.flags & kParticipantWeb));
 		j += ",\"supporter\":" + std::string(Bool(p.flags & kParticipantSupporter));
 		j += ",\"keyMouse\":" + std::string(Bool(p.flags & kParticipantKeyMouse));
@@ -230,6 +232,7 @@ struct ct_session
 	double mic_phase = 0;
 	bool mic_open = false;
 	bool mic_muted = false;
+	ctplay::VoiceGate mic_gate; // quiet stretches left out, as the desktop's voice chat
 
 	// Statistics between two calls of ct_session_stats_json
 	uint64_t stats_at = 0;
@@ -671,15 +674,7 @@ void ct_session_set_pad(ct_session *s, const ct_pad *pad)
 {
 	if(!s || !pad || !s->client)
 		return;
-	PadState state;
-	state.buttons = pad->buttons;
-	state.l2 = pad->l2;
-	state.r2 = pad->r2;
-	state.left_x = pad->left_x;
-	state.left_y = pad->left_y;
-	state.right_x = pad->right_x;
-	state.right_y = pad->right_y;
-	s->client->SetInput(state);
+	s->client->SetInput(ctplay::Pad(*pad)); // the touchpad's fingers too (Touchpad from the D-pad)
 }
 
 void ct_session_set_mic(ct_session *s, int open, int muted)
@@ -735,9 +730,12 @@ void ct_session_mic(ct_session *s, const int16_t *pcm, size_t frames, int rate)
 	uint8_t packet[1500];
 	while(s->mic.size() - at >= 960)
 	{
-		const int n = opus_encode(s->mic_encoder, s->mic.data() + at, 960, packet, sizeof(packet));
-		if(n > 0)
-			s->client->SendVoice(packet, static_cast<size_t>(n));
+		if(s->mic_gate.Pass(s->mic.data() + at, 960))
+		{
+			const int n = opus_encode(s->mic_encoder, s->mic.data() + at, 960, packet, sizeof(packet));
+			if(n > 2) // more than Opus' own way of saying "silence"
+				s->client->SendVoice(packet, static_cast<size_t>(n));
+		}
 		at += 960;
 	}
 	s->mic.erase(s->mic.begin(), s->mic.begin() + static_cast<std::ptrdiff_t>(at));
@@ -956,6 +954,29 @@ size_t ct_session_stats_json(ct_session *s, char *out, size_t size)
 		st.rtt_ms, fps, kbps, static_cast<unsigned long long>(lost),
 		static_cast<unsigned long long>(st.video.parity_recovered), loss);
 	return CopyOut(buf, out, size);
+}
+
+int ct_session_free_resting(ct_session *s)
+{
+	if(!s)
+		return 0;
+	// Only where the host lets this guest: our own player's maySleep in the state
+	bool may = false;
+	if(s->client && s->client->IsConnected())
+	{
+		std::lock_guard<std::mutex> lock(s->mutex);
+		if(s->has_state)
+			for(const Participant &p : s->state.participants)
+				if(p.slot == s->state.your_slot)
+					may = (p.flags & kParticipantMaySleep) != 0;
+	}
+	if(may)
+	{
+		s->client->CancelConnect();
+		s->client->Stop(true); // the goodbye asks for rest; ct_session_free's own then sends nothing
+	}
+	ct_session_free(s);
+	return may ? 1 : 0;
 }
 
 void ct_session_free(ct_session *s)

@@ -55,7 +55,56 @@ class Pads {
             l2 = if (digitalL2) 255 else (l2 * 255).roundToInt(),
             r2 = if (digitalR2) 255 else (r2 * 255).roundToInt(),
             lx = axis(lx), ly = axis(ly), rx = axis(rx), ry = axis(ry),
-        ).let { if (DualSense.onCable) it or DualSense.pad else it }
+        ).let { plain ->
+            // A taught controller (Teach a controller its buttons): its own keys and axes, as it was shown
+            val m = map
+            if (m != null) m.state(rawKeys, rawAxes, plain)
+            // Buttons by position off: a Nintendo-style controller by its labels (its A is Cross), as the desktop's default
+            else if (nintendo && !PlaySettings.byPosition) plain.copy(buttons = byLabel(plain.buttons))
+            else plain
+        }.let { if (DualSense.onCable) it or DualSense.pad else it }
+
+    // Teach a controller its buttons (PadMaps.kt): the controller in hand's keys held and axes, while it has some
+    private var map: PadMap? = null
+    private var mapId = ""
+    private var mapSeen = -1
+    private val rawKeys = HashSet<Int>()
+    private val rawAxes = HashMap<Int, Float>()
+    private var micHeld = false
+    /** The controller in hand has Nintendo's layout (A on the right, B at the bottom). */
+    private var nintendo = false
+
+    /** Android reads buttons by where they sit: by their labels, A (right) and B (bottom) swap, and X (top) and Y (left). */
+    private fun byLabel(b: Int): Int {
+        var out = b and (Native.CROSS or Native.CIRCLE or Native.SQUARE or Native.TRIANGLE).inv()
+        if (b and Native.CROSS != 0) out = out or Native.CIRCLE
+        if (b and Native.CIRCLE != 0) out = out or Native.CROSS
+        if (b and Native.SQUARE != 0) out = out or Native.TRIANGLE
+        if (b and Native.TRIANGLE != 0) out = out or Native.SQUARE
+        return out
+    }
+
+    /** The taught buttons of the controller in hand, read again when it or the settings change. */
+    private fun noteMap(device: InputDevice) {
+        val id = PadMap.idOf(device)
+        val v = PlaySettings.version.value
+        if (id == mapId && v == mapSeen) return
+        mapId = id
+        mapSeen = v
+        map = PadMap.read(PlaySettings.mapping(id))
+        rawKeys.clear()
+        rawAxes.clear()
+        val n = (device.name ?: "").lowercase()
+        nintendo = device.vendorId == 0x057E || "nintendo" in n || "joy-con" in n || "pro controller" in n
+    }
+
+    /** A taught Mic button pressed: the stream's microphone (StreamMenu.mic). */
+    private fun noteMic() {
+        val m = map ?: return
+        val held = m.micHeld(rawKeys, rawAxes)
+        if (held && !micHeld) StreamMenu.micButton()
+        micHeld = held
+    }
 
     private fun axis(v: Float) = (v * 32767).roundToInt().coerceIn(-32768, 32767)
 
@@ -72,6 +121,7 @@ class Pads {
 
     private fun noteDevice(device: InputDevice?) {
         device ?: return
+        noteMap(device)
         name = device.name ?: ""
         kind = when (device.vendorId) {
             0x054C -> when (device.productId) {
@@ -95,6 +145,13 @@ class Pads {
     fun onKey(event: KeyEvent): Boolean {
         if (!isPad(event.device))
             return false
+        event.device?.let { noteMap(it) }
+        if (map != null && event.keyCode != KeyEvent.KEYCODE_BACK) {
+            noteDevice(event.device)
+            if (event.action == KeyEvent.ACTION_DOWN) rawKeys.add(event.keyCode) else if (event.action == KeyEvent.ACTION_UP) rawKeys.remove(event.keyCode)
+            noteMic()
+            return true
+        }
         val bit = when (event.keyCode) {
             KeyEvent.KEYCODE_BUTTON_A -> Native.CROSS
             KeyEvent.KEYCODE_BUTTON_B -> Native.CIRCLE
@@ -160,6 +217,10 @@ class Pads {
             r2 = rt.coerceIn(0f, 1f)
             digitalR2 = false
         }
+        if (map != null) {
+            device?.motionRanges?.forEach { r -> if (r.source and InputDevice.SOURCE_JOYSTICK != 0) rawAxes[r.axis] = event.getAxisValue(r.axis) }
+            noteMic()
+        }
         val hx = event.getAxisValue(MotionEvent.AXIS_HAT_X)
         val hy = event.getAxisValue(MotionEvent.AXIS_HAT_Y)
         hat = (if (hx < -0.5f) Native.LEFT else 0) or (if (hx > 0.5f) Native.RIGHT else 0) or
@@ -170,5 +231,6 @@ class Pads {
     fun reset() {
         buttons = 0; hat = 0; l2 = 0f; r2 = 0f; lx = 0f; ly = 0f; rx = 0f; ry = 0f
         digitalL2 = false; digitalR2 = false
+        rawKeys.clear(); rawAxes.clear(); micHeld = false
     }
 }
