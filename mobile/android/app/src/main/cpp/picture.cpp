@@ -70,7 +70,7 @@ std::atomic<bool> render_broken{false};
  * to the screen as the system shows it (HDR kept), as before the renderer.
  */
 std::atomic<bool> render_no_hdr{false};
-/** Rendering.shown(renderer): whether the renderer draws the game picture now (the game view's size follows). */
+/** Rendering.showing(renderer): whether the renderer draws the game picture now (the game view's size follows). */
 jclass rendering_class = nullptr;
 jmethodID rendering_shown = nullptr;
 
@@ -120,7 +120,7 @@ RenderSettings RenderNow()
 }
 
 /** Rendering.kt is told whether the renderer draws the game picture now (any thread the JVM knows or may know). */
-void Shown(JNIEnv *env, bool renderer)
+void TellShowing(JNIEnv *env, bool renderer)
 {
 	if(!env)
 		env = ctjni::ThreadEnv();
@@ -136,7 +136,7 @@ void Shown(JNIEnv *env, bool renderer)
 void Broken(JNIEnv *env)
 {
 	render_broken = true;
-	Shown(env, false);
+	TellShowing(env, false);
 }
 
 /** An HDR picture on an HDR screen and no HDR surface for the renderer: the system shows such pictures from now on. */
@@ -828,7 +828,7 @@ ANativeWindow *Stage::Output(ANativeWindow *screen)
 {
 	const bool render = Renders();
 	generation = Generation(render);
-	Shown(nullptr, render && screen);
+	TellShowing(nullptr, render && screen);
 	if(!(render || ColoursWanted()) || !screen)
 	{
 		Stop();
@@ -932,7 +932,7 @@ JNIEXPORT void JNICALL Java_net_gamernova_controltogether_Rendering_nativeSet(JN
 		jclass c = env->FindClass("net/gamernova/controltogether/Rendering");
 		if(c)
 		{
-			rendering_shown = env->GetStaticMethodID(c, "shown", "(Z)V");
+			rendering_shown = env->GetStaticMethodID(c, "showing", "(Z)V");
 			rendering_class = rendering_shown ? static_cast<jclass>(env->NewGlobalRef(c)) : nullptr;
 			env->DeleteLocalRef(c);
 		}

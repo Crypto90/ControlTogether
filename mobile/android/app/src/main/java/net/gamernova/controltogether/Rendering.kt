@@ -213,7 +213,7 @@ object Rendering {
 
     /** The native side (picture.cpp, any thread): whether the renderer draws the picture from now on. */
     @JvmStatic
-    fun shown(renderer: Boolean) {
+    fun showing(renderer: Boolean) {
         Handler(Looper.getMainLooper()).post { drawing.value = renderer }
     }
 
