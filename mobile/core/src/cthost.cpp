@@ -10,6 +10,7 @@
 #include "ctinternal.h"
 #include "ctroom_internal.h"
 
+#include <coplay/desktop.h>
 #include <coplay/friends_crypto.h>
 #include <coplay/host.h>
 #include <coplay/invite.h>
@@ -22,7 +23,12 @@
 
 #include <opus.h>
 
+#if CTMOBILE_CONSOLE
+#include "coplayupnp.h" // the desktop's port forwarding through the router (miniupnpc, built for the console library)
+#endif
+
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
@@ -503,7 +509,7 @@ struct ct_host
 			j += ",\"battery\":" + std::to_string(g.battery) + ",\"media\":" + std::to_string(g.media);
 			j += ",\"rtt\":" + std::to_string(g.rtt_ms) + ",\"web\":" + std::string(g.web ? "true" : "false");
 			j += ",\"supporter\":" + std::string(g.supporter ? "true" : "false");
-			j += ",\"desktop\":" + std::string(g.desktop ? "true" : "false");
+			j += ",\"desktop\":" + std::string(g.desktop ? "true" : "false") + PlayerJson(g);
 			j += ",\"avatar\":\"" + BlobHex(g.avatar) + "\"}";
 		}
 		j += "],\"pending\":[";
@@ -519,15 +525,16 @@ struct ct_host
 		{
 			std::lock_guard<std::mutex> lock(mutex);
 			j += ",\"invite\":" + Js(invite) + ",\"web\":" + Js(web_link);
-			j += ",\"source\":\"" + std::string(console ? "console" : gc ? "gc" : device ? "device" : "") + "\"";
+			j += ",\"source\":\"" + std::string(console || asleep ? "console" : gc ? "gc" : device ? "device" : "") + "\"";
 		}
 		{
 			std::lock_guard<std::mutex> lock(room_mutex);
 			j += ",\"code\":" + Js(code_kept ? code_shown : std::string()) + ",\"codeProblem\":" + Js(code_problem);
 			j += ",\"listed\":" + std::string(room_announced && list_problem.empty() ? "true" : "false");
 			j += ",\"listProblem\":" + Js(room.listed ? list_problem : std::string());
-			j += ",\"previewMs\":" + std::to_string(room.listed && room_announced ? picture_ms : 0);
+			j += ",\"previewMs\":" + std::to_string(room.listed && room_announced && preview_on ? picture_ms : 0);
 		}
+		j += RoomJson(r);
 		j += ",\"relay\":" + std::to_string(static_cast<int>(r.relay)) + ",\"relayError\":" + Js(r.relay_error);
 		j += ",\"relayFallback\":" + std::string(r.relay_fallback ? "true" : "false") + "}";
 		cb.state(cb.user, j.c_str());
@@ -558,7 +565,7 @@ struct ct_host
 			inv.port = config.relay.port;
 		}
 		else
-			inv.host = address;
+			inv.host = own_address.empty() ? address : own_address; // the address written down leads here from anywhere
 		invite = (inv.host.empty() && !meet_on) ? std::string() : EncodeInvite(inv);
 		// What the list and the room code give: an invite that names no address (the meeting point finds the host)
 		Invite anywhere = inv;
@@ -587,7 +594,12 @@ struct ct_host
 			}
 		}
 		if(changed)
+		{
+			// This device's upload carries no larger room; who is in stays
+			if(host->MaxGuests() > kDirectGuests)
+				host->SetMaxGuests(kDirectGuests);
 			RoomChanged();
+		}
 		SendState();
 	}
 
@@ -675,6 +687,7 @@ struct ct_host
 		std::unique_lock<std::mutex> lock(room_mutex);
 		while(!room_stop)
 		{
+			RoomLoopExtras(lock);
 			const uint64_t now = SteadyMs();
 			const bool changed = room_changed;
 			room_changed = false;
@@ -744,7 +757,7 @@ struct ct_host
 					}
 				}
 				// A picture of the game, as often as the list takes one
-				if(room_announced && picture_ms > 0 && picture_new && SteadyMs() >= next_picture)
+				if(room_announced && picture_ms > 0 && picture_new && preview_on && SteadyMs() >= next_picture)
 				{
 					const std::string form = Form({{"v", "1"}, {"action", "preview"}, {"id", room_id}, {"token", room_token},
 						{"image", Base64UrlEncode(picture.data(), picture.size())}});
@@ -935,6 +948,52 @@ struct ct_host
 			cb.blob(cb.user, hex.c_str(), data->data(), data->size());
 		}
 	}
+
+	// ------------------------------------------------------------------ room controls (defined at the end)
+
+	/** The room's part of the state, and a player's (", ..." to add); no lock held. */
+	std::string RoomJson(const HostReach &reach);
+	static std::string PlayerJson(const GuestInfo &g);
+	/** The address of "203.0.113.7:9410" or "[2001:db8::1]:9410", as a STUN server saw this device. */
+	static std::string AddressPart(const std::string &seen);
+	static const char *Bool(bool b);
+	/** What is set up before the Host is made, and what is applied once it runs. */
+	void RoomHooks(HostCallbacks &hcb, HostConfig &c);
+	void RoomStarted();
+	/** On the room thread, with its lock held (let go meanwhile): old room codes to forget, the router's news. */
+	void RoomLoopExtras(std::unique_lock<std::mutex> &lock);
+	void Event(const std::string &json);
+	void Knocks();
+	void KeyMouse(const KeyMouseUpdate &u);
+	void NewKey(bool start_over);
+	size_t GuestLimit();
+
+	// Under mutex
+	bool asleep = false;
+	StreamInfo last_console;
+	std::string own_address;
+	std::string ipv6_address;
+	std::set<uint64_t> knocks_seen;
+	// Before the Host runs, and as they stand (each applied to it once it runs)
+	bool may_wake = false;
+	bool may_sleep = false;
+	bool system_buttons = true;
+	bool key_mouse_newcomers = false;
+	int web_port_wanted = 0;
+	bool upnp_wanted = false;
+	std::atomic<bool> preview_on{true};
+	// Under room_mutex: room codes of an earlier invite, to be taken off the list (alias id, token)
+	std::vector<std::pair<std::string, std::string>> codes_dropped;
+	// A shared game computer's one pointer (mouse and keyboard, remote desktop), under pointer_mutex
+	std::mutex pointer_mutex;
+	DesktopPointer pointer;
+	int pointer_x = 32768;
+	int pointer_y = 32768;
+	std::atomic<bool> upnp_changed{false};
+#if CTMOBILE_CONSOLE
+	/** Last: gone first (no news from the router after it). */
+	std::unique_ptr<CoPlayPortMapping> ports;
+#endif
 };
 
 extern "C" {
@@ -1184,7 +1243,10 @@ int ct_host_start(ct_host *h, const char *address, char *invite, size_t invite_s
 		self->SendState();
 		self->RoomChanged();
 	};
-	hcb.on_pending_changed = [self] { self->SendState(); };
+	hcb.on_pending_changed = [self] {
+		self->SendState();
+		self->Knocks();
+	};
 	hcb.on_reach_changed = [self] { self->OnReach(); };
 	hcb.on_voice = [self](uint8_t slot, const uint8_t *data, size_t size) { self->OnVoice(slot, data, size); };
 	// Friends' webcams, each picture whole
@@ -1192,15 +1254,8 @@ int ct_host_start(ct_host *h, const char *address, char *invite, size_t invite_s
 		if(self->cb.cam && !jpeg.empty())
 			self->cb.cam(self->cb.user, slot, jpeg.data(), jpeg.size());
 	};
-	// A friend's pointer over this device's screen, where the host lets them (only the pointer: a phone takes no keys from outside)
-	hcb.on_key_mouse = [self](const KeyMouseUpdate &u) {
-		if(!self->cb.pointer || !self->device)
-			return;
-		if(u.gone)
-			self->cb.pointer(self->cb.user, u.slot, 0, 0, 0, 0, 1);
-		else if(u.desktop && u.state.absolute)
-			self->cb.pointer(self->cb.user, u.slot, u.state.buttons, u.state.x, u.state.y, u.wheel_y, 0);
-	};
+	// A friend's pointer over this device's screen, where the host lets them; a friend's mouse and keyboard on a game computer
+	hcb.on_key_mouse = [self](const KeyMouseUpdate &u) { self->KeyMouse(u); };
 	hcb.on_chat = [self](const ChatMessage &m) {
 		if(!self->cb.chat)
 			return;
@@ -1210,6 +1265,7 @@ int ct_host_start(ct_host *h, const char *address, char *invite, size_t invite_s
 	};
 	// The room's extras: friends' presses of our music, a friend's music, the chat with its previews
 	ctinternal::HostRoomHooks(self, hcb);
+	h->RoomHooks(hcb, c);
 	h->host = std::make_unique<Host>(c, hcb);
 	std::string why;
 	if(!h->host->Start(&why))
@@ -1224,6 +1280,7 @@ int ct_host_start(ct_host *h, const char *address, char *invite, size_t invite_s
 		h->MakeInvites();
 		Out(h->invite, invite, invite_size);
 	}
+	h->RoomStarted();
 	h->room_thread = std::thread([self] { self->RoomLoop(); });
 	h->SendBlobs();
 	h->SendState();
@@ -1239,6 +1296,8 @@ void ct_host_share_console(ct_host *h, ct_console *console)
 		h->gc = nullptr;
 		h->device = false;
 		h->console = console;
+		h->asleep = false; // awake again (ct_host_set_console_asleep)
+		h->last_console = ctinternal::ConsoleStream(console);
 		h->host->SetStreamInfo(ctinternal::ConsoleStream(console));
 		ctinternal::ConsoleShare(console, h->host.get());
 		h->MakeInvites(); // the console's kind for the link
@@ -1469,6 +1528,495 @@ void ct_host_free(ct_host *h)
 	if(h->host)
 		h->host->Stop();
 	delete h;
+}
+
+// ---- room controls: the desktop's player menu (Let them play, Mute for everybody, Remove and block,
+// mouse and keyboard, the game computer for a friend), its room panel (Room size, New invite, End for
+// everyone, PS and Share, the console asleep), its invites and the Network page's ports, address and UPnP
+
+std::string ct_host::AddressPart(const std::string &seen)
+{
+	if(seen.empty())
+		return std::string();
+	if(seen.front() == '[')
+	{
+		const size_t close = seen.find(']');
+		return close == std::string::npos ? std::string() : seen.substr(1, close - 1);
+	}
+	const size_t colon = seen.rfind(':');
+	return colon == std::string::npos ? seen : seen.substr(0, colon);
+}
+
+const char *ct_host::Bool(bool b) { return b ? "true" : "false"; }
+
+std::string ct_host::PlayerJson(const GuestInfo &g)
+{
+	return std::string(",\"silenced\":") + Bool((g.media & kMediaSilenced) != 0) + ",\"keyMouse\":" + Bool(g.key_mouse);
+}
+
+size_t ct_host::GuestLimit()
+{
+	return config.relay.Valid() && !fell_back ? static_cast<size_t>(kRoomGuests) : kDirectGuests;
+}
+
+std::string ct_host::RoomJson(const HostReach &reach)
+{
+	if(!host)
+		return std::string();
+	std::string external;
+	std::string upnp = "{\"state\":0}";
+#if CTMOBILE_CONSOLE
+	if(ports)
+	{
+		const CoPlayPortMapping::Status st = ports->GetStatus();
+		upnp = "{\"state\":" + std::to_string(static_cast<int>(st.state)) + ",\"problem\":" + std::to_string(static_cast<int>(st.problem))
+			+ ",\"external\":" + Js(st.external_address) + ",\"ports\":[";
+		for(size_t i = 0; i < st.ports.size(); i++)
+			upnp += std::string(i ? "," : "") + "{\"port\":" + std::to_string(st.ports[i].port) + ",\"outcome\":"
+				+ std::to_string(static_cast<int>(st.ports[i].outcome)) + "}";
+		upnp += "]}";
+		// While it forwards the port, the router's own address leads here
+		if(!st.external_address.empty() && !CoPlayPortMapping::IsPrivateAddress(st.external_address))
+			external = st.external_address;
+	}
+#endif
+	std::string lan, internet, ipv6, web;
+	std::string j;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		Invite base;
+		base.port = host->Port();
+		base.secret = config.secret;
+		if(meet_on)
+			base.meet = meet_invite;
+		if(config.relay.Valid() && !fell_back)
+		{
+			// Every invite leads to the relay, at home or elsewhere
+			base.host = config.relay.host;
+			base.port = config.relay.port;
+			lan = internet = EncodeInvite(base);
+		}
+		else
+		{
+			Invite i = base;
+			if(!address.empty())
+			{
+				i.host = address;
+				lan = EncodeInvite(i);
+			}
+			// The address written down, else the one a STUN server saw, else the router's; none: the meeting point alone
+			i.host = !own_address.empty() ? own_address : !AddressPart(reach.public_address).empty() ? AddressPart(reach.public_address) : external;
+			if(!i.host.empty() || meet_on)
+				internet = EncodeInvite(i);
+			if(!ipv6_address.empty())
+			{
+				i.host = ipv6_address;
+				ipv6 = EncodeInvite(i);
+			}
+		}
+		web = web_link;
+		j += ",\"asleep\":" + std::string(Bool(asleep)) + ",\"guestsMayWake\":" + Bool(may_wake) + ",\"guestsMaySleep\":" + Bool(may_sleep);
+		j += ",\"systemButtons\":" + std::string(Bool(system_buttons)) + ",\"keyMouseNewcomers\":" + Bool(key_mouse_newcomers);
+		j += ",\"maxGuestsLimit\":" + std::to_string(GuestLimit());
+		j += ",\"webPort\":" + std::to_string(config.web.enabled ? config.web.port : 0);
+	}
+	j += ",\"maxGuests\":" + std::to_string(host->MaxGuests()) + ",\"port\":" + std::to_string(host->Port());
+	j += ",\"preview\":" + std::string(Bool(preview_on));
+	j += ",\"invites\":{\"lan\":" + Js(lan) + ",\"internet\":" + Js(internet) + ",\"ipv6\":" + Js(ipv6) + ",\"web\":" + Js(web) + "}";
+	j += ",\"upnp\":" + upnp;
+	return j;
+}
+
+void ct_host::Event(const std::string &json)
+{
+	if(cb.host_event)
+		cb.host_event(cb.user, json.c_str());
+}
+
+void ct_host::Knocks()
+{
+	if(!host)
+		return;
+	std::vector<std::string> events;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		std::set<uint64_t> now;
+		for(const PendingGuest &p : host->Pending())
+		{
+			now.insert(p.id);
+			if(!knocks_seen.count(p.id))
+				events.push_back("{\"event\":\"knock\",\"id\":\"" + std::to_string(p.id) + "\",\"name\":" + Js(p.name) + ",\"web\":" + Bool(p.web) + "}");
+		}
+		knocks_seen = now;
+	}
+	for(const std::string &e : events)
+		Event(e);
+}
+
+void ct_host::RoomHooks(HostCallbacks &hcb, HostConfig &c)
+{
+	c.guests_may_wake = may_wake;
+	c.guests_may_sleep = may_sleep;
+	// The port for friends in a web browser: the one asked for, else the next after a fixed one
+	if(c.web.enabled)
+		c.web.port = static_cast<uint16_t>(web_port_wanted > 0 ? web_port_wanted : c.port > 0 && c.port < 65535 ? c.port + 1 : 0);
+	// A friend asks to wake the sleeping console: the app wakes it and shares it again
+	hcb.on_wake_requested = [this](uint8_t slot, const std::string &name) {
+		Event("{\"event\":\"wake\",\"slot\":" + std::to_string(slot) + ",\"name\":" + Js(name) + "}");
+	};
+	// The last friend out puts it to rest, where the host lets them
+	hcb.on_sleep_requested = [this](uint8_t slot, const std::string &name) {
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			if(console)
+				ct_console_sleep(console);
+			else if(gc)
+				ct_gc_power(gc, 1);
+		}
+		Event("{\"event\":\"sleep\",\"slot\":" + std::to_string(slot) + ",\"name\":" + Js(name) + "}");
+	};
+	// A game computer's one pointer: whoever uses it keeps it (coplay/desktop.h)
+	DesktopPointer::Out out;
+	out.apply = [this](const KeyMouseState &s, int wheel_y, int wheel_x) {
+		std::lock_guard<std::mutex> lock(mutex);
+		if(gc)
+			ct_gc_desktop(gc, s.buttons, s.x, s.y, wheel_y, wheel_x, s.keys.data(), s.keys.size(), 0);
+	};
+	out.let_go = [this]() {
+		std::lock_guard<std::mutex> lock(mutex);
+		if(gc)
+			ct_gc_desktop(gc, 0, pointer_x, pointer_y, 0, 0, nullptr, 0, 1);
+	};
+	pointer.SetOut(out);
+}
+
+void ct_host::RoomStarted()
+{
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		ipv6_address = GuessGlobalIPv6Address();
+	}
+	host->SetGuestSystemButtons(system_buttons);
+	host->SetKeyMouseForNewcomers(key_mouse_newcomers);
+#if CTMOBILE_CONSOLE
+	// The router forwards the ports while sharing, where it lets the app ask (not with a relay: nobody comes here)
+	if(upnp_wanted && !config.relay.Valid())
+	{
+		ports = std::make_unique<CoPlayPortMapping>([this] {
+			// On the router's thread, which waits meanwhile: only news for the room thread
+			upnp_changed = true;
+			{
+				std::lock_guard<std::mutex> lock(room_mutex);
+				room_poke = true;
+			}
+			room_wake.notify_all();
+		});
+		std::vector<uint16_t> open = { host->Port() };
+		if(config.web.enabled && config.web.port > 0 && WebGuestsSupported())
+			open.push_back(config.web.port);
+		ports->Open(open);
+	}
+#endif
+}
+
+void ct_host::RoomLoopExtras(std::unique_lock<std::mutex> &lock)
+{
+	if(!codes_dropped.empty())
+	{
+		// An earlier invite's room code leads nowhere any more
+		std::vector<std::pair<std::string, std::string>> drop;
+		drop.swap(codes_dropped);
+		lock.unlock();
+		for(const auto &d : drop)
+		{
+			std::string answer;
+			Ask(Form({{"v", "1"}, {"action", "uncode"}, {"alias", d.first}, {"token", d.second}}), answer);
+		}
+		lock.lock();
+	}
+	if(upnp_changed.exchange(false))
+	{
+		lock.unlock();
+		SendState();
+		lock.lock();
+	}
+}
+
+void ct_host::KeyMouse(const KeyMouseUpdate &u)
+{
+	if(device)
+	{
+		// This device's screen: only the pointer, where the host lets them (a phone takes no keys from outside)
+		if(!cb.pointer)
+			return;
+		if(u.gone)
+			cb.pointer(cb.user, u.slot, 0, 0, 0, 0, 1);
+		else if(u.desktop && u.state.absolute)
+			cb.pointer(cb.user, u.slot, u.state.buttons, u.state.x, u.state.y, u.wheel_y, 0);
+		return;
+	}
+	int width = 1280, height = 720;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		if(!gc)
+			return;
+		const StreamInfo s = ctinternal::GcStream(gc);
+		if(s.width)
+			width = s.width;
+		if(s.height)
+			height = s.height;
+	}
+	std::lock_guard<std::mutex> lock(pointer_mutex);
+	if(u.gone)
+	{
+		pointer.Leave(u.slot);
+		return;
+	}
+	KeyMouseState s = u.state;
+	if(u.desktop && s.absolute)
+	{
+		pointer_x = s.x;
+		pointer_y = s.y;
+	}
+	else
+	{
+		// Mouse and keyboard for the game: the mouse moves the one pointer, a picture's pixel a step
+		pointer_x = std::max(0, std::min(65535, pointer_x + static_cast<int>(static_cast<int64_t>(u.dx) * 65535 / width)));
+		pointer_y = std::max(0, std::min(65535, pointer_y + static_cast<int>(static_cast<int64_t>(u.dy) * 65535 / height)));
+		s.absolute = true;
+		s.x = static_cast<uint16_t>(pointer_x);
+		s.y = static_cast<uint16_t>(pointer_y);
+	}
+	pointer.Update(u.slot, s, u.wheel_y, u.wheel_x, SteadyMs());
+}
+
+void ct_host::NewKey(bool start_over)
+{
+	if(!host)
+		return;
+	const Secret secret = GenerateSecret();
+	if(start_over)
+		host->StartOver(secret);
+	else
+		host->SetSecret(secret);
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		std::lock_guard<std::mutex> room_lock(room_mutex);
+		config.secret = secret;
+		MakeInvites();
+		// A new room code with it; the old one is taken off the list
+		if(code_sent && !code_alias_id.empty())
+			codes_dropped.emplace_back(code_alias_id, code_token);
+		code_alias_id.clear();
+		code_alias = friends::CodeAlias();
+		code_shown.clear();
+		code_kept = code_refused = code_sent = false;
+		code_problem.clear();
+		code_for.clear();
+		next_code = 0;
+		code_token = RandomHex(16);
+		room_changed = true;
+	}
+	room_wake.notify_all();
+	SendState();
+}
+
+void ct_host_set_can_control(ct_host *h, int slot, int allowed)
+{
+	if(!h || !h->host || slot <= 0 || slot > 255)
+		return;
+	h->host->SetGuestCanControl(static_cast<uint8_t>(slot), allowed != 0);
+	h->SendState();
+}
+
+void ct_host_set_silenced(ct_host *h, int slot, int silenced)
+{
+	if(!h || !h->host || slot <= 0 || slot > 255)
+		return;
+	h->host->SetGuestSilenced(static_cast<uint8_t>(slot), silenced != 0);
+	h->SendState();
+}
+
+void ct_host_block(ct_host *h, int slot)
+{
+	if(h && h->host && slot > 0 && slot <= 255)
+		h->host->KickGuest(static_cast<uint8_t>(slot), true);
+}
+
+int ct_host_set_max_guests(ct_host *h, int max_guests)
+{
+	if(!h)
+		return 0;
+	size_t limit;
+	{
+		std::lock_guard<std::mutex> lock(h->mutex);
+		limit = h->GuestLimit();
+	}
+	const size_t n = static_cast<size_t>(std::max(1, std::min(static_cast<int>(limit), max_guests)));
+	if(!h->host)
+	{
+		h->config.max_guests = n;
+		return static_cast<int>(n);
+	}
+	h->host->SetMaxGuests(n);
+	h->SendState();
+	h->RoomChanged(); // the list says how many fit
+	return static_cast<int>(h->host->MaxGuests());
+}
+
+void ct_host_new_invite(ct_host *h)
+{
+	if(h)
+		h->NewKey(false);
+}
+
+void ct_host_start_over(ct_host *h)
+{
+	if(h)
+		h->NewKey(true);
+}
+
+void ct_host_set_system_buttons(ct_host *h, int allowed)
+{
+	if(!h)
+		return;
+	{
+		std::lock_guard<std::mutex> lock(h->mutex);
+		h->system_buttons = allowed != 0;
+	}
+	if(h->host)
+	{
+		h->host->SetGuestSystemButtons(allowed != 0);
+		h->SendState();
+	}
+}
+
+void ct_host_set_guests_may_sleep(ct_host *h, int allowed)
+{
+	if(!h)
+		return;
+	{
+		std::lock_guard<std::mutex> lock(h->mutex);
+		h->may_sleep = allowed != 0;
+	}
+	if(h->host)
+	{
+		h->host->SetGuestsMaySleep(allowed != 0);
+		h->SendState();
+	}
+}
+
+void ct_host_set_guests_may_wake(ct_host *h, int allowed)
+{
+	if(!h)
+		return;
+	{
+		std::lock_guard<std::mutex> lock(h->mutex);
+		h->may_wake = allowed != 0;
+	}
+	if(h->host)
+	{
+		h->host->SetGuestsMayWake(allowed != 0);
+		h->SendState();
+	}
+}
+
+void ct_host_set_console_asleep(ct_host *h, int asleep)
+{
+	if(!h || !h->host || h->device)
+		return;
+	StreamInfo info;
+	{
+		std::lock_guard<std::mutex> lock(h->mutex);
+		if(h->gc)
+			return;
+		if(asleep && h->console)
+		{
+			// The console's session ends: the room keeps its picture's kind, the app may free it
+			h->last_console = ctinternal::ConsoleStream(h->console);
+			ctinternal::ConsoleShare(h->console, nullptr);
+			h->console = nullptr;
+		}
+		h->asleep = asleep != 0;
+		info = h->console ? ctinternal::ConsoleStream(h->console) : h->last_console;
+		info.console_asleep = h->asleep;
+	}
+	h->host->SetStreamInfo(info);
+	h->SendState();
+	h->RoomChanged();
+}
+
+void ct_host_set_key_mouse(ct_host *h, int slot, int allowed)
+{
+	if(!h || !h->host || slot <= 0 || slot > 255)
+		return;
+	h->host->SetGuestKeyMouse(static_cast<uint8_t>(slot), allowed != 0);
+	h->SendState();
+}
+
+void ct_host_set_key_mouse_newcomers(ct_host *h, int allowed)
+{
+	if(!h)
+		return;
+	{
+		std::lock_guard<std::mutex> lock(h->mutex);
+		h->key_mouse_newcomers = allowed != 0;
+	}
+	if(h->host)
+	{
+		h->host->SetKeyMouseForNewcomers(allowed != 0);
+		h->SendState();
+	}
+}
+
+void ct_host_set_room_preview(ct_host *h, int on)
+{
+	if(!h)
+		return;
+	h->preview_on = on != 0;
+	{
+		std::lock_guard<std::mutex> lock(h->room_mutex);
+		h->room_poke = true;
+	}
+	h->room_wake.notify_all();
+	if(h->host)
+		h->SendState();
+}
+
+int ct_host_set_ports(ct_host *h, int port, int web_port)
+{
+	if(!h || h->host || port < 0 || port > 65535 || web_port < 0 || web_port > 65535)
+		return 0;
+	h->config.port = static_cast<uint16_t>(port);
+	h->web_port_wanted = web_port;
+	return 1;
+}
+
+void ct_host_set_public_address(ct_host *h, const char *address)
+{
+	if(!h)
+		return;
+	std::string a = address ? address : "";
+	while(!a.empty() && (a.back() == ' ' || a.back() == '\t' || a.back() == '\n' || a.back() == '\r'))
+		a.pop_back();
+	while(!a.empty() && (a.front() == ' ' || a.front() == '\t'))
+		a.erase(a.begin());
+	if(a.size() > 253 || a.find_first_of(" /?#@\"'<>\\") != std::string::npos)
+		a.clear();
+	{
+		std::lock_guard<std::mutex> lock(h->mutex);
+		h->own_address = a;
+		if(h->host)
+			h->MakeInvites();
+	}
+	if(h->host)
+		h->SendState();
+}
+
+void ct_host_set_upnp(ct_host *h, int on)
+{
+	if(h && !h->host)
+		h->upnp_wanted = on != 0;
 }
 
 } // extern "C"

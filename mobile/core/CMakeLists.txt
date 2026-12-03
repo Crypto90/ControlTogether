@@ -146,6 +146,11 @@ target_include_directories(ctmobile PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generat
 if(CTMOBILE_CONSOLE)
 	target_sources(ctmobile PRIVATE src/ctconsole.cpp src/ctpsn.cpp src/ctconsole_internal.h)
 	target_link_libraries(ctmobile PRIVATE chiaki-lib)
+	# Sharing: the router forwards the ports while it runs (UPnP), as the desktop's Network page has it,
+	# with the miniupnpc built for the console library
+	target_sources(ctmobile PRIVATE "${CTMOBILE_ROOT}/gui/src/coplayupnp.cpp")
+	target_include_directories(ctmobile PRIVATE "${MINIUPNPC_PREFIX_INCLUDE_DIR}")
+	target_link_libraries(ctmobile PRIVATE libminiupnpc-static)
 	target_compile_definitions(ctmobile PRIVATE CTMOBILE_CONSOLE=1)
 else()
 	target_sources(ctmobile PRIVATE src/ctconsole_none.cpp)
