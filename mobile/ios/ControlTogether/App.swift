@@ -172,6 +172,7 @@ final class AppModel: ObservableObject {
         guard let s = consoleSession, hostShare == nil else { return }
         let h = HostShare(name: name.isEmpty ? "Player" : name, avatar: avatar, choice: choice, settings: settings, audio: s.audio)
         hostShare = h
+        h.sourceName = s.name
         h.onNotice = { [weak self] line in self?.hostNotice(line) }
         // Friends see the session in our status and join from there, as from the desktop app
         h.onCard = { [weak self] card in self?.friends.setHosting(card) }
@@ -474,27 +475,33 @@ final class AppModel: ObservableObject {
             if friends.ready { friendsOpen = true; friends.showLink(text) } else { friendLink = text }
             return
         }
-        // A supporter's room link: into the session it leads to now
-        let roomLink = RoomLinks.nameIn(text)
-        if !roomLink.isEmpty {
-            Task { @MainActor in
-                do {
-                    let invite = try await RoomLinks.resolve(name: roomLink)
-                    if session == nil { join(invite) } else { link = Rooms.shown(invite) }
-                } catch {
-                    hostNotice(error.localizedDescription)
-                }
-            }
+        // A supporter's room link: join() looks up where it leads
+        if !RoomLinks.nameIn(text).isEmpty {
+            if session == nil { join(text) } else { link = text }
             return
         }
         guard Rooms.isInvite(text) else { return }
         if session == nil { join(text) } else { link = Rooms.shown(text) }
     }
 
-    func join(_ invite: String) {
+    /// `remembered`: what Recent sessions and Again keep (a room link, which leads to whatever its owner hosts then).
+    func join(_ invite: String, remembered: String? = nil) {
+        // A supporter's room link: where it leads right now, joined as that invite (as the desktop's Join)
+        let roomLink = RoomLinks.nameIn(invite)
+        if !roomLink.isEmpty && !Rooms.isInvite(invite) {
+            Task { @MainActor in
+                do {
+                    let resolved = try await RoomLinks.resolve(name: roomLink)
+                    join(resolved, remembered: invite.trimmingCharacters(in: .whitespacesAndNewlines))
+                } catch {
+                    hostNotice(error.localizedDescription)
+                }
+            }
+            return
+        }
         stopFinder()
         session?.close()
-        lastInvite = invite
+        lastInvite = remembered ?? invite
         link = ""
         touch = PadState()
         sentKind = -1
@@ -509,7 +516,7 @@ final class AppModel: ObservableObject {
         friends.setPlaying("")
         // In: the session goes into Recent sessions with its host's name
         watch = s.$room.compactMap { $0?.hostName }.filter { !$0.isEmpty }.first().sink { [weak self] host in
-            self?.recent = Recent.remember(invite: invite, host: host)
+            self?.recent = Recent.remember(invite: remembered ?? invite, host: host)
         }
         UIApplication.shared.isIdleTimerDisabled = true
     }

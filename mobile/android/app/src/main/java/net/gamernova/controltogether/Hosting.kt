@@ -428,6 +428,8 @@ class HostShare(private val context: Context, private val keep: Keep, private va
     private val _marks = MutableStateFlow(Marks())
     /** Who read how far, the reactions, the deleted messages: the host's own as everybody's. */
     val marks: StateFlow<Marks> = _marks
+    /** The game computer's or console's name, for what the host is told ("Ava switches Deck to Desktop Mode."). */
+    @Volatile var sourceName = ""
     /** The session's card for friends (FriendsWeb.setHosting) when it changes; null once sharing ends. */
     var onCard: ((JSONObject?) -> Unit)? = null
     private var cardSent: String? = null
@@ -531,13 +533,12 @@ class HostShare(private val context: Context, private val keep: Keep, private va
         val seq = o.optInt("noticeSeq")
         if (seq != noticeSeen) {
             noticeSeen = seq
-            o.optString("notice").takeIf { it.isNotEmpty() }?.let { notice(it) }
+            o.optString("notice").takeIf { it.isNotEmpty() }?.let { notice(named(it)) }
         }
         val now = _room.value
-        val c = now.control
-        // The controller came back to the host (desktop: a guest's "Your turn")
-        if (now.mode == "turns" && c.policy != "pickup" && c.holder == 0 && before.control.holder > 0)
-            notice(if (c.policy == "turns") "Your turn: the controller is yours now." else "You have the controller now.")
+        // The room link does not lead here: said once, as the desktop's notice
+        if (now.roomLinkProblem.isNotEmpty() && now.roomLinkProblem != before.roomLinkProblem)
+            notice("Your room link does not lead here: ${now.roomLinkProblem}")
         main.post { armTurnNotice(now) } // its timer lives on the main thread
         val card = friendsCard()
         val text = card?.toString()
@@ -563,6 +564,13 @@ class HostShare(private val context: Context, private val keep: Keep, private va
         }
         turnNotice = run
         main.postDelayed(run, maxOf(0L, left - 30000L))
+    }
+
+    /** The core says "the game computer": the desktop says its name. */
+    private fun named(text: String): String {
+        val n = sourceName
+        if (n.isBlank()) return text
+        return text.replace("switches the game computer to", "switches $n to").replace("The game computer did not switch modes.", "$n did not switch modes.")
     }
 
     private fun notice(text: String) {

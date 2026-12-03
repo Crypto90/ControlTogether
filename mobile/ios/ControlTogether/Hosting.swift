@@ -121,6 +121,8 @@ final class HostShare: ObservableObject {
     /// What the host is told (a friend switching modes, its own turn), and the session's card for friends.
     var onNotice: ((String) -> Void)?
     var onCard: (([String: Any]?) -> Void)?
+    /// The game computer's or console's name, for what the host is told ("Ava switches Deck to Desktop Mode.").
+    var sourceName = ""
     private var noticeSeen = 0
     private var cardSent = ""
     private var turnTimer: Timer?
@@ -542,6 +544,11 @@ struct HostPanel: View {
     var body: some View {
         panel
             .onReceive(statsTick) { _ in
+                // Settings › Stream statistics › Your guests too, as the desktop's
+                guard host.settingsGuestStats else {
+                    if !stats.isEmpty { stats = [:] }
+                    return
+                }
                 var next: [Int: GuestStat] = [:]
                 for s in host.guestStats() { next[s.slot] = s }
                 if next != stats { stats = next }
@@ -594,13 +601,14 @@ struct HostPanel: View {
                 Text("Friends type it under Join, in the app or on play.controltogether.com.")
                     .font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
             }
+            // Supporters: the room link, under the room code as on the desktop
+            RoomLinkInPanel(host: host)
             if !host.web.isEmpty {
                 heading("For friends without the app")
                 Text("They open this link in their web browser.").font(Ct.font(14)).foregroundColor(Ct.textSoft)
                 linkBox(host.web)
                 shareButtons(host.web)
             }
-            RoomLinkInPanel(host: host)
             if host.isPublic {
                 if host.listed {
                     Text("In Public rooms").font(Ct.font(13, .semibold)).foregroundColor(Ct.good)
@@ -654,7 +662,14 @@ struct HostPanel: View {
                 HostMusicSection(host: host, music: music)
             }
 
-            heading("Chat")
+            // As the desktop's panel: Chat, with Open big for the whole chat
+            HStack {
+                heading("Chat")
+                Spacer()
+                Button { chatOpen = true } label: { Label("Open big", systemImage: "bubble.left.and.bubble.right") }
+                    .buttonStyle(CtButtonStyle(primary: false))
+                    .accessibilityLabel("Open the chat")
+            }
                 // The panel shows it: read, as everybody sees
                 .onAppear { if let last = host.chat.last { host.read(last.seq) } }
                 .onChange(of: host.chat.count) { _ in if let last = host.chat.last { host.read(last.seq) } }
@@ -677,9 +692,6 @@ struct HostPanel: View {
                 host.say(text, previews: previews)
                 text = ""
             }
-            Button("The whole chat") { chatOpen = true }.buttonStyle(CtButtonStyle(primary: false))
-            Text("Answer, react with a long press, delete your own, see who has read it.")
-                .font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
             Flow(spacing: 8) {
                 Button(host.locked ? "Open again" : "Close the room") { host.lock(!host.locked) }.buttonStyle(CtButtonStyle(primary: false))
                 Button("Stop sharing") { stop() }.buttonStyle(CtButtonStyle(primary: false))
@@ -1060,7 +1072,6 @@ extension HostShare {
 
     /// What the state says of the turns, each their own, a game computer's modes, the room link, and what to tell.
     fileprivate func applyExtras(_ o: [String: Any]) {
-        let before = control
         control = HostControl(o["control"] as? [String: Any])
         let can = o["playable"] as? [Int] ?? []
         playable = can.isEmpty ? [0] : can
@@ -1077,16 +1088,21 @@ extension HostShare {
             gc = nil
         }
         roomLink = o["roomLink"] as? String ?? ""
-        roomLinkProblem = HostShare.plain(o["roomLinkProblem"] as? String ?? "")
-        // A friend switching the game computer's modes, and the like
+        let problem = HostShare.plain(o["roomLinkProblem"] as? String ?? "")
+        // The room link does not lead here: said once, as the desktop's notice
+        if !problem.isEmpty && problem != roomLinkProblem { onNotice?("Your room link does not lead here: " + problem) }
+        roomLinkProblem = problem
+        // A friend switching the game computer's modes, and the like (the desktop says the game computer's name)
         let seq = o["noticeSeq"] as? Int ?? 0
         if seq != noticeSeen {
             noticeSeen = seq
-            if let text = o["notice"] as? String, !text.isEmpty { onNotice?(text) }
-        }
-        // The controller came back to the host (desktop: a guest's "Your turn")
-        if mode == "turns" && control.policy != "pickup" && control.holder == 0 && before.holder > 0 {
-            onNotice?(control.policy == "turns" ? "Your turn: the controller is yours now." : "You have the controller now.")
+            if var text = o["notice"] as? String, !text.isEmpty {
+                if !sourceName.isEmpty {
+                    text = text.replacingOccurrences(of: "switches the game computer to", with: "switches \(sourceName) to")
+                        .replacingOccurrences(of: "The game computer did not switch modes.", with: "\(sourceName) did not switch modes.")
+                }
+                onNotice?(text)
+            }
         }
         armTurnNotice()
         if let card = friendsCard() {
@@ -1149,6 +1165,9 @@ extension HostShare {
 
     /// This device: what Share with friends chose (for the card).
     func remember(choice: ShareChoice) { shareChoice = choice }
+
+    /// Settings › Stream statistics › Your guests too.
+    var settingsGuestStats: Bool { (settings ?? AppSettings()).guestStatsOn }
 
     fileprivate func closeExtras() {
         turnTimer?.invalidate()

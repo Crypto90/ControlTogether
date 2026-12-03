@@ -139,12 +139,16 @@ class HostKeep(context: Context) {
         get() = prefs.getBoolean("turn_host_takes", true)
         set(v) = prefs.edit().putBoolean("turn_host_takes", v).apply()
     var skipAbsent: Boolean
-        get() = prefs.getBoolean("turn_skip_absent", false)
+        get() = prefs.getBoolean("turn_skip_absent", true)
         set(v) = prefs.edit().putBoolean("turn_skip_absent", v).apply()
     /** Mode switch for guests (a SteamOS game computer). */
     var guestsSwitchModes: Boolean
         get() = prefs.getBoolean("guests_switch_modes", false)
         set(v) = prefs.edit().putBoolean("guests_switch_modes", v).apply()
+    /** Stream statistics: your guests too (a line for each, or a card each in Detailed), as the desktop's; on at first. */
+    var guestStats: Boolean
+        get() = prefs.getBoolean("stream_stats_guests", true)
+        set(v) = prefs.edit().putBoolean("stream_stats_guests", v).apply()
     /** What each guest's line shows (CT_GUEST_* bits). */
     var guestItems: Int
         get() = prefs.getInt("guest_stats_items", HostNative.GUEST_DEFAULT)

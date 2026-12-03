@@ -111,7 +111,15 @@ extension AppSettings {
         get { store.object(forKey: "turn_host_takes") == nil ? true : store.bool(forKey: "turn_host_takes") }
         set { store.set(newValue, forKey: "turn_host_takes") }
     }
-    var turnSkipAbsent: Bool { get { store.bool(forKey: "turn_skip_absent") } set { store.set(newValue, forKey: "turn_skip_absent") } }
+    var turnSkipAbsent: Bool {
+        get { store.object(forKey: "turn_skip_absent") == nil ? true : store.bool(forKey: "turn_skip_absent") }
+        set { store.set(newValue, forKey: "turn_skip_absent") }
+    }
+    /// Stream statistics: your guests too (a line for each, or a card each in Detailed), as the desktop's; on at first.
+    var guestStatsOn: Bool {
+        get { store.object(forKey: "stream_stats_guests") == nil ? true : store.bool(forKey: "stream_stats_guests") }
+        set { store.set(newValue, forKey: "stream_stats_guests") }
+    }
     /// Mode switch for guests (a SteamOS game computer).
     var guestsSwitchModes: Bool { get { store.bool(forKey: "guests_switch_modes") } set { store.set(newValue, forKey: "guests_switch_modes") } }
     /// What each guest's line shows (CT_GUEST_* bits).
@@ -259,14 +267,18 @@ private struct Choice: ButtonStyle {
     }
 }
 
-/// An option: a clear title, the line that explains it, its switch.
+/// An option: its icon, a clear title, the line that explains it, its switch (the desktop's C.ToggleRow).
 private struct ToggleRow: View {
+    var icon = ""
     let title: String
     let text: String
     let on: Bool
     let set: (Bool) -> Void
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
+            if !icon.isEmpty {
+                Image(systemName: icon).font(.system(size: 15, weight: .semibold)).foregroundColor(Ct.headingSoft).frame(width: 22).padding(.top, 2)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
                 Text(text).font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
@@ -294,17 +306,17 @@ private func clock(_ ms: Int) -> String {
 }
 
 /**
- * How everybody plays (the desktop's Who controls, and its Who plays when one plays at a time):
- * Together, One at a time, Only me, and Each their own where the source takes several controllers
- * (a game computer); whoever picks up, the host deciding or taking turns; each friend's player; a
- * game computer's modes for friends.
+ * Who controls, as the desktop's Play Together panel (PlayTogetherBar.qml) with its Who plays when one
+ * plays at a time (WhoPlays.qml): Together, One at a time, Only me, and Each their own where the
+ * source takes several controllers (a game computer); whoever picks up, the host deciding or taking
+ * turns; each friend's player; a game computer's modes for friends.
  */
 struct HowEverybodyPlays: View {
     @ObservedObject var host: HostShare
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("HOW EVERYBODY PLAYS").font(Ct.font(12, .bold)).foregroundColor(Ct.heading).padding(.top, 8)
+            Text("WHO CONTROLS").font(Ct.font(12, .bold)).foregroundColor(Ct.heading).padding(.top, 8)
             if host.device {
                 Text("Your friends watch: on a phone, nobody can press in another app.")
                     .font(Ct.font(14)).foregroundColor(Ct.textSoft).fixedSize(horizontal: false, vertical: true)
@@ -321,12 +333,9 @@ struct HowEverybodyPlays: View {
                 if host.mode == "turns" { WhoPlaysView(host: host) }
                 if host.mode == "each" { eachTheirOwn }
                 if let gc = host.gc, gc.mode > 0 {
-                    ToggleRow(title: "Mode switch for guests",
-                              text: "Off: only you switch the game computer between Game Mode and Desktop Mode, and only you use Steam's own menus there",
+                    ToggleRow(icon: "display", title: "Mode switch for guests",
+                              text: "Off: only you switch \(host.sourceName.isEmpty ? "the game computer" : host.sourceName) between Game Mode and Desktop Mode, and only you use Steam's own menus there",
                               on: gc.guestsSwitchModes) { host.setGuestsSwitchModes($0) }
-                    if gc.steamMenu && !gc.guestsSwitchModes {
-                        hint("Steam's own menus have the input now: only your controller reaches them.")
-                    }
                 }
             }
         }
@@ -338,24 +347,23 @@ struct HowEverybodyPlays: View {
         return list
     }
 
-    /// Each their own controller: you are player 1, every friend a player of their own (2 to 4).
+    /**
+     * Each their own controller: you are player 1, every friend a player of their own (2 to 4), as the
+     * desktop's player menu gives them (Player 2, Player 3, Player 4: whoever was it gets their old number).
+     */
     @ViewBuilder private var eachTheirOwn: some View {
-        let friends = host.players.filter { !$0.host }
-        if !friends.isEmpty {
-            label("Players")
-            ForEach(friends) { p in
-                let number = host.playerNumbers[p.slot] ?? 0
-                HStack(spacing: 6) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(p.name).font(Ct.font(14, .semibold)).foregroundColor(Ct.text).lineLimit(1)
-                        Text(number > 0 ? "Player \(number)" : "Watches: every controller has a player").font(Ct.font(12)).foregroundColor(Ct.textDim)
-                    }
-                    Spacer(minLength: 4)
+        ForEach(host.players.filter { !$0.host }) { p in
+            let number = host.playerNumbers[p.slot] ?? 0
+            VStack(alignment: .leading, spacing: 4) {
+                Text(p.name + (number > 0 ? " · P\(number)" : "")).font(Ct.font(14, .semibold)).foregroundColor(Ct.text).lineLimit(1)
+                Flow(spacing: 6) {
                     ForEach([2, 3, 4], id: \.self) { n in
-                        Button("P\(n)") { host.setPlayerNumber(p.slot, n) }.buttonStyle(Choice(primary: number == n))
+                        Button { host.setPlayerNumber(p.slot, n) } label: { Label("Player \(n)", systemImage: "gamecontroller") }
+                            .buttonStyle(Choice(primary: number == n))
                     }
                 }
             }
+            .padding(.top, 6)
         }
     }
 }
@@ -389,10 +397,16 @@ private struct WhoPlaysView: View {
                 // Everybody who may play, the one who plays lit
                 Flow(spacing: 6) {
                     ForEach(host.playable, id: \.self) { slot in
-                        Button(nameOf(slot) + (c.holder == slot ? "  🎮" : "")) { host.giveControl(slot) }.buttonStyle(Choice(primary: c.holder == slot))
+                        Button { host.giveControl(slot) } label: {
+                            HStack(spacing: 6) {
+                                Text(nameOf(slot))
+                                if c.holder == slot { Image(systemName: "gamecontroller.fill").foregroundColor(Ct.focus) }
+                            }
+                        }
+                        .buttonStyle(Choice(primary: c.holder == slot))
                     }
                 }
-                ToggleRow(title: "They may pass it on", text: "The player can hand the controller to somebody else, or back to you",
+                ToggleRow(icon: "hand.raised", title: "They may pass it on", text: "The player can hand the controller to somebody else, or back to you",
                           on: c.mayPass) { host.setMayPass($0) }
             }
             if c.policyIndex == 2 { turns(c) }
@@ -412,9 +426,12 @@ private struct WhoPlaysView: View {
             Text(c.paused ? "Paused: the clock stands still." : c.next >= 0 ? "Next: \(nameOf(c.next))" : "Nobody else can play right now.")
                 .font(Ct.font(12)).foregroundColor(Ct.textSoft)
             Flow(spacing: 6) {
-                if c.turnMs > 0 { Button(c.paused ? "Go on" : "Pause") { host.pauseTurns(!c.paused) }.buttonStyle(Choice(primary: false)) }
-                Button("Next player") { host.nextTurn() }.buttonStyle(Choice(primary: false)).disabled(c.next < 0)
-                if c.turnMs > 0 { Button("5 minutes") { host.extendTurn(5) }.buttonStyle(Choice(primary: false)) }
+                if c.turnMs > 0 {
+                    Button { host.pauseTurns(!c.paused) } label: { Label(c.paused ? "Go on" : "Pause", systemImage: c.paused ? "play.fill" : "pause.fill") }
+                        .buttonStyle(Choice(primary: false))
+                }
+                Button { host.nextTurn() } label: { Label("Next player", systemImage: "forward.end.fill") }.buttonStyle(Choice(primary: false)).disabled(c.next < 0)
+                if c.turnMs > 0 { Button { host.extendTurn(5) } label: { Label("5 minutes", systemImage: "plus") }.buttonStyle(Choice(primary: false)) }
             }
         }
         .padding(12)
@@ -435,14 +452,20 @@ private struct WhoPlaysView: View {
                 Text("\(i + 1).").font(Ct.font(13, .heavy)).foregroundColor(Ct.textDim).frame(width: 22, alignment: .trailing)
                 Text(nameOf(slot)).font(Ct.font(14, c.holder == slot ? .heavy : .bold)).foregroundColor(c.holder == slot ? Ct.focus : Ct.text).lineLimit(1)
                 Spacer(minLength: 4)
-                Button("↑") { host.moveInTurns(slot, -1) }.buttonStyle(Choice(primary: false)).disabled(i == 0).accessibilityLabel("Earlier")
-                Button("↓") { host.moveInTurns(slot, 1) }.buttonStyle(Choice(primary: false)).disabled(i == c.order.count - 1).accessibilityLabel("Later")
+                Button { host.moveInTurns(slot, -1) } label: { Image(systemName: "chevron.up") }.buttonStyle(Choice(primary: false))
+                    .disabled(i == 0).accessibilityLabel("Earlier")
+                Button { host.moveInTurns(slot, 1) } label: { Image(systemName: "chevron.down") }.buttonStyle(Choice(primary: false))
+                    .disabled(i == c.order.count - 1).accessibilityLabel("Later")
                 Button("Now") { host.giveControl(slot) }.buttonStyle(Choice(primary: false)).disabled(c.holder == slot)
                     .accessibilityLabel("\(possessive(slot)) now")
             }
         }
-        ToggleRow(title: "You take turns too", text: "Off: only your friends take turns, you watch", on: c.hostTakesTurns) { host.setHostTakesTurns($0) }
-        ToggleRow(title: "Skip who is away", text: "A turn passes on if its player presses nothing for a minute", on: c.skipAbsent) { host.setSkipAbsent($0) }
+        ToggleRow(icon: "gamecontroller", title: "You take turns too", text: "Off: only your friends take turns, you watch", on: c.hostTakesTurns) {
+            host.setHostTakesTurns($0)
+        }
+        ToggleRow(icon: "clock", title: "Skip who is away", text: "A turn passes on if its player presses nothing for a minute", on: c.skipAbsent) {
+            host.setSkipAbsent($0)
+        }
     }
 }
 
@@ -543,23 +566,30 @@ struct GuestStatsCard: View {
 
 // MARK: - the room link in the panel
 
-/// The room link while sharing: where it leads now, to send on; or why it does not lead here.
+/**
+ * Supporters: one's room link, which leads to this session while it runs, as the desktop's panel has
+ * it under the room code: a heart, the link, Room link to copy it (why it does not lead here comes as
+ * a notice, as on the desktop).
+ */
 struct RoomLinkInPanel: View {
     @ObservedObject var host: HostShare
+    @State private var copied = false
     var body: some View {
         if !host.roomLink.isEmpty {
-            Text("YOUR ROOM LINK").font(Ct.font(12, .bold)).foregroundColor(Ct.heading).padding(.top, 8)
-            Text("Leads to this session: friends open it in a browser or paste it under Join.").font(Ct.font(14)).foregroundColor(Ct.textSoft)
-                .fixedSize(horizontal: false, vertical: true)
-            Text(host.roomLink).font(Ct.font(12)).foregroundColor(Ct.text).lineLimit(1)
-                .padding(10).frame(maxWidth: .infinity, alignment: .leading).background(RoundedRectangle(cornerRadius: 10).fill(Ct.field))
-            Flow(spacing: 8) {
-                ShareLink(item: host.roomLink) { Text("Share") }.buttonStyle(CtButtonStyle())
-                Button("Copy") { UIPasteboard.general.string = host.roomLink }.buttonStyle(CtButtonStyle(primary: false))
+            HStack(spacing: 8) {
+                Text("♥").font(.system(size: 13)).foregroundColor(Color(hex: 0xFF8A87))
+                Text(host.roomLink.replacingOccurrences(of: "https://", with: "")).font(Ct.font(12)).foregroundColor(Ct.textSoft)
+                    .lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 8)
+                Button {
+                    UIPasteboard.general.string = host.roomLink
+                    copied = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
+                } label: { Label(copied ? "Copied" : "Room link", systemImage: copied ? "checkmark" : "link") }
+                    .buttonStyle(Choice(primary: false))
+                    .accessibilityLabel("Copy your room link")
             }
-        } else if !host.roomLinkProblem.isEmpty {
-            Text("Your room link does not lead here: " + host.roomLinkProblem).font(Ct.font(13)).foregroundColor(Ct.wait)
-                .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 4)
         }
     }
 }
@@ -569,33 +599,87 @@ struct RoomLinkInPanel: View {
 /// A group of Settings, as SettingsView draws them.
 private struct SettingsGroup<Content: View>: View {
     let title: String
+    /// The desktop's group note, beside the title ("With a supporter key").
+    var note = ""
     @ViewBuilder var content: Content
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(title.uppercased()).font(Ct.font(12, .bold)).foregroundColor(Ct.heading).padding(.top, 8).padding(.bottom, 10)
+            HStack {
+                Text(title.uppercased()).font(Ct.font(12, .bold)).foregroundColor(Ct.heading)
+                Spacer()
+                if !note.isEmpty { Text(note).font(Ct.font(12)).foregroundColor(Ct.textDim) }
+            }
+            .padding(.top, 8).padding(.bottom, 10)
             CtCard { content }
         }
     }
 }
 
-/// Settings › Your guests' statistics: what each guest's line in the sharing panel shows (the desktop's Each guest's line).
-struct GuestLineSettings: View {
+/**
+ * Settings › Stream statistics, for the host, as the desktop's: Your guests too (while statistics show),
+ * and in Compact what each guest's line shows.
+ */
+struct GuestStatsOptions: View {
     let settings: AppSettings
+    let level: Int
+    @State private var guests = true
     @State private var items = Int(CT_GUEST_DEFAULT)
 
     var body: some View {
-        SettingsGroup(title: "Your guests' statistics") {
-            Text("Each guest's line").font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
-            Text("While you host: what it shows after the guest's name. A dot in front says how they do: green, amber or red. A tap on it shows every number.")
-                .font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true).padding(.bottom, 4)
-            ForEach(AppSettings.guestChoices, id: \.bit) { item in
-                ToggleRow(title: item.title, text: item.text, on: items & item.bit != 0) { on in
-                    items = on ? (items | item.bit) : (items & ~item.bit)
-                    settings.guestItems = items
+        VStack(alignment: .leading, spacing: 0) {
+            if level > 0 {
+                ToggleRow(title: "Your guests too", text: "While you host: a line for each guest, or in Detailed a card with every number and their frame times.",
+                          on: guests) { on in
+                    guests = on
+                    settings.guestStatsOn = on
+                }
+                .padding(.vertical, 2)
+            }
+            if level == 1 && guests {
+                Text("Each guest's line").font(Ct.font(15, .semibold)).foregroundColor(Ct.text).padding(.top, 6)
+                Text("What it shows after the guest's name. A dot in front says how they do: green, amber or red.")
+                    .font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true).padding(.bottom, 4)
+                ForEach(AppSettings.guestChoices, id: \.bit) { item in
+                    ToggleRow(title: item.title, text: item.text, on: items & item.bit != 0) { on in
+                        items = on ? (items | item.bit) : (items & ~item.bit)
+                        settings.guestItems = items
+                    }
+                    .padding(.leading, 12)
                 }
             }
         }
-        .onAppear { items = settings.guestItems }
+        .onAppear {
+            guests = settings.guestStatsOn
+            items = settings.guestItems
+        }
+    }
+}
+
+/**
+ * Each guest over the game, under one's own statistics, as the desktop's Compact: a line each (a dot,
+ * the name, what Settings chooses).
+ */
+struct GuestStatsOverlay: View {
+    @ObservedObject var host: HostShare
+    let settings: AppSettings
+    @State private var stats: [GuestStat] = []
+    private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if settings.guestStatsOn {
+                ForEach(stats) { s in
+                    HStack(spacing: 6) {
+                        Circle().fill(healthColour(s.health)).frame(width: 8, height: 8)
+                        Text(s.name + " · " + s.line).font(.system(size: 12, weight: .medium)).foregroundColor(.white).lineLimit(1)
+                    }
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.55)))
+                }
+            }
+        }
+        .onAppear { stats = host.guestStats() }
+        .onReceive(tick) { _ in stats = host.guestStats() }
     }
 }
 
@@ -609,18 +693,20 @@ struct RoomLinkSettings: View {
     @State private var saved = ""
     /// "", "free", "yours", "taken", "busy", or what went wrong.
     @State private var state = ""
+    @State private var copied = false
 
     private var valid: Bool { !settings.validSupporterKey.isEmpty }
 
     var body: some View {
-        SettingsGroup(title: "Your room link") {
-            Text("Name").font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
-            Text(explanation).font(Ct.font(12))
-                .foregroundColor(state == "taken" || !["", "free", "yours", "busy"].contains(state) ? Ct.wait : Ct.textDim)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 8) {
+        SettingsGroup(title: "Your room link", note: valid ? "" : "With a supporter key") {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Name").font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
+                Text(explanation).font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
+                // As the desktop's field: checked when its editing finishes (taken back when empty)
                 TextField("", text: $typed, prompt: Text("YourName").foregroundColor(Ct.textDim))
                     .font(Ct.font(15)).foregroundColor(Ct.text).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .submitLabel(.done)
+                    .onSubmit { if state != "busy" { use() } }
                     .padding(.horizontal, 12).padding(.vertical, 10)
                     .background(RoundedRectangle(cornerRadius: 10).fill(Ct.field))
                     .overlay(RoundedRectangle(cornerRadius: 10).stroke(Ct.lineStrong, lineWidth: 1))
@@ -630,9 +716,9 @@ struct RoomLinkSettings: View {
                         state = ""
                     }
                     .disabled(!valid)
-                Button("Use") { use() }.buttonStyle(Choice()).disabled(!valid || state == "busy")
+                    .padding(.top, 8)
             }
-            .padding(.top, 8)
+            .opacity(valid ? 1 : 0.6)
             if !saved.isEmpty {
                 let link = RoomLinks.url(saved)
                 HStack(alignment: .top, spacing: 12) {
@@ -642,7 +728,12 @@ struct RoomLinkSettings: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 8)
-                    Button("Copy") { UIPasteboard.general.string = link }.buttonStyle(Choice(primary: false))
+                    Button {
+                        UIPasteboard.general.string = link
+                        copied = true
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
+                    } label: { Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc") }
+                        .buttonStyle(Choice(primary: false))
                 }
                 .padding(.top, 12)
             }
@@ -658,10 +749,8 @@ struct RoomLinkSettings: View {
         case "free": return "Yours now. Your app keeps it pointing at the session you host."
         case "yours": return "Already yours."
         case "taken": return "Somebody else has this name. Try another one."
-        case "busy": return "Asking the room links…"
-        case "":
-            return valid ? "3 to 24 of a–z, 0–9 and -, with capitals as you like them in your room's previews; the link itself is in small letters. Whoever has the link can join like with an invite; with Ask to join you let each one in."
-                : "With a supporter key (Settings › Controller skins): one address that always leads to the session you host."
+        case "", "busy":
+            return "3 to 24 of a–z, 0–9 and -, with capitals as you like them in your room's previews; the link itself is in small letters. Whoever has the link can join like with an invite; with Ask to join you let each one in."
         default: return state
         }
     }

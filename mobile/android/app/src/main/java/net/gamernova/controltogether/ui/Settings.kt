@@ -170,7 +170,6 @@ fun SettingsScreen(
         }
 
         item { StatsGroup(keep) }
-        item { GuestLineSettings() }
 
         item {
             Group("Controllers") {
@@ -384,6 +383,8 @@ private fun StatsGroup(keep: Keep) {
                 }
             }
         }
+        // While hosting: the guests' statistics too (HostTurns.kt), as the desktop's
+        GuestStatsOptions(level)
     }
 }
 

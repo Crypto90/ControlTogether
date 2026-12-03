@@ -240,8 +240,9 @@ fun HostPanel(
             Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(16.dp).heightIn(max = 680.dp).fillMaxHeight().clip(RoundedCornerShape(22.dp)))
         return
     }
-    // Each guest's statistics, every second while the panel shows; every number of one at a tap
-    val stats = rememberGuestStats(host)
+    // Each guest's statistics (Settings: Your guests too), every second while the panel shows; every number of one at a tap
+    val guestStatsOn = remember { net.gamernova.controltogether.HostKeep(context).guestStats }
+    val stats = if (guestStatsOn) rememberGuestStats(host) else emptyMap()
     var statsFor by remember { mutableStateOf<Int?>(null) }
     statsFor?.let { slot -> stats[slot]?.let { GuestStatsCard(it) { statsFor = null } } }
     Column(
@@ -269,12 +270,13 @@ fun HostPanel(
             }
             Text("Friends type it under Join, in the app or on play.controltogether.com.", style = MaterialTheme.typography.bodySmall)
         }
+        // Supporters: the room link, under the room code as on the desktop
+        RoomLinkInPanel(room)
         if (room.web.isNotEmpty()) {
             SectionTitle("For friends without the app", Modifier.padding(top = 14.dp))
             Text("They open this link in their web browser.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 8.dp))
             Handout(room.web, "Link", "Link for a web browser")
         }
-        RoomLinkInPanel(room)
         if (host.setup.listed)
             Note(if (room.listed) "In Public rooms: anyone can find it." else room.listProblem.ifEmpty { "Putting it on the list of public rooms…" })
         when (room.relay) {
@@ -352,8 +354,11 @@ fun HostPanel(
             }
         }
         HostMusicSection(host, onOpen = { musicOpen = true })
-        SectionTitle("Chat", Modifier.padding(top = 14.dp))
-        HostChat(host, pictures, onOpen = { chatOpen = true })
+        // As the desktop's panel: Chat, with Open big for the whole chat
+        SectionTitle("Chat", Modifier.padding(top = 14.dp)) {
+            CtButton("Open big", primary = false, onClick = { chatOpen = true }, padding = PaddingValues(horizontal = 12.dp, vertical = 6.dp))
+        }
+        HostChat(host, pictures)
         ButtonRow(Modifier.padding(top = 14.dp)) {
             CtButton(if (room.locked) "Open again" else "Close the room", primary = false, onClick = { host.lock(!room.locked) },
                 padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))

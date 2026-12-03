@@ -121,7 +121,8 @@ fun HomeScreen(
                     val name = net.gamernova.controltogether.RoomLinks.nameIn(t)
                     val result = withContext(Dispatchers.IO) { runCatching { net.gamernova.controltogether.RoomLinks.resolve(name) } }
                     busy = false
-                    result.onSuccess { onJoin(it) }.onFailure { error = it.message ?: "The room link could not be looked up." }
+                    // Joined by the link, so that Recent sessions keep it (it leads to whatever its owner hosts then)
+                    result.onSuccess { onJoin(t) }.onFailure { error = it.message ?: "The room link could not be looked up." }
                 }
             }
             Native.readInvite(t) != null -> onJoin(t)

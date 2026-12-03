@@ -142,10 +142,10 @@ fun PendingBubble(text: String) {
 
 /**
  * The host's chat in its panel: the last messages with their previews and reactions, ours on their
- * way, and the field; the whole chat (answers, reactions, deleting, who has read it) at a tap.
+ * way, and the field; the whole chat (answers, reactions, deleting, who has read it) with Open big.
  */
 @Composable
-fun HostChat(host: HostShare, pictures: Map<String, ByteArray>, onOpen: () -> Unit = {}) {
+fun HostChat(host: HostShare, pictures: Map<String, ByteArray>) {
     val chat by host.chat.collectAsState()
     val marks by host.marks.collectAsState()
     val pending by host.pending.collectAsState()
@@ -172,8 +172,4 @@ fun HostChat(host: HostShare, pictures: Map<String, ByteArray>, onOpen: () -> Un
         CtButton("Send", onClick = { host.say(field.text); field = TextFieldValue("") }, enabled = field.text.isNotBlank(),
             padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp))
     }
-    CtButton("The whole chat", primary = false, onClick = onOpen, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-        modifier = Modifier.padding(top = 8.dp))
-    Text("Answer, react with a long press, delete your own, see who has read it.", style = MaterialTheme.typography.bodySmall,
-        modifier = Modifier.padding(top = 4.dp))
 }

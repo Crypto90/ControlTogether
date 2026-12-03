@@ -4,7 +4,6 @@ package net.gamernova.controltogether.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
 import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -26,6 +25,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -46,6 +46,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -114,14 +115,14 @@ private fun clock(ms: Long): String {
 }
 
 /**
- * How everybody plays (the desktop's Who controls, and its Who plays when one plays at a time):
- * Together, One at a time, Only me, and Each their own controller where the source takes several
- * (a game computer); whoever picks up, the host deciding or taking turns; each friend's player; a
- * game computer's modes for friends.
+ * Who controls, as the desktop's Play Together panel (PlayTogetherBar.qml) with its Who plays when one
+ * plays at a time (WhoPlays.qml): Together, One at a time, Only me, and Each their own where the
+ * source takes several controllers (a game computer); whoever picks up, the host deciding or taking
+ * turns; each friend's player; a game computer's modes for friends.
  */
 @Composable
 fun HowEverybodyPlays(host: HostShare, room: HostRoom) {
-    SectionTitle("How everybody plays", Modifier.padding(top = 14.dp))
+    SectionTitle("Who controls", Modifier.padding(top = 14.dp))
     if (host.device) {
         Text("Your friends watch: a phone takes no controller from outside. A friend you let tap can touch your screen from theirs.",
             style = MaterialTheme.typography.bodySmall)
@@ -149,10 +150,8 @@ fun HowEverybodyPlays(host: HostShare, room: HostRoom) {
     // A SteamOS game computer: friends switch its modes and use Steam's own menus too
     room.gc?.takeIf { it.mode > 0 }?.let { gc ->
         Toggle("Mode switch for guests",
-            "Off: only you switch the game computer between Game Mode and Desktop Mode, and only you use Steam's own menus there",
+            "Off: only you switch ${host.sourceName.ifBlank { "the game computer" }} between Game Mode and Desktop Mode, and only you use Steam's own menus there",
             gc.guestsSwitchModes) { host.guestsSwitchModes(it) }
-        if (gc.steamMenu && !gc.guestsSwitchModes)
-            Hint("Steam's own menus have the input now: only your controller reaches them.")
     }
 }
 
@@ -245,22 +244,20 @@ private fun WhoPlays(host: HostShare, room: HostRoom) {
     }
 }
 
-/** Each their own controller: you are player 1, every friend a player of their own (2 to 4); a friend without one watches. */
+/**
+ * Each their own controller: you are player 1, every friend a player of their own (2 to 4), as the
+ * desktop's player menu gives them (Player 2, Player 3, Player 4: whoever was it gets their old number).
+ */
 @Composable
 private fun EachTheirOwn(host: HostShare, room: HostRoom) {
-    val friends = room.players.filter { !it.host }
-    if (friends.isEmpty()) return
-    Label("Players")
-    friends.forEach { p ->
+    room.players.filter { !it.host }.forEach { p ->
         val number = room.playerNumbers[p.slot] ?: 0
-        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(p.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(if (number > 0) "Player $number" else "Watches: every controller has a player", style = MaterialTheme.typography.bodySmall)
-            }
-            listOf(2, 3, 4).forEach { n ->
-                Spacer(Modifier.width(4.dp))
-                CtButton("P$n", primary = number == n, onClick = { host.playerNumber(p.slot, n) }, padding = PaddingValues(horizontal = 10.dp, vertical = 6.dp))
+        Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            Text(p.name + if (number > 0) " · P$number" else "", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            ButtonRow(Modifier.padding(top = 4.dp), spacing = 6.dp) {
+                listOf(2, 3, 4).forEach { n ->
+                    CtButton("Player $n", primary = number == n, onClick = { host.playerNumber(p.slot, n) }, padding = small)
+                }
             }
         }
     }
@@ -300,101 +297,104 @@ fun GuestStatsLine(stat: GuestStat?, onDetails: () -> Unit) {
     }
 }
 
-/** Every number of a guest, with its frame times, as the desktop's card of a guest (Detailed). */
+/** Every number of a guest, with its frame times, as the desktop's card of a guest (Detailed), at a tap on its line. */
 @Composable
 fun GuestStatsCard(stat: GuestStat, onClose: () -> Unit) {
     Dialog(onDismissRequest = onClose) {
-        Column(Modifier.widthIn(max = 420.dp).clip(RoundedCornerShape(18.dp)).background(Ct.card).border(1.dp, Ct.line, RoundedCornerShape(18.dp))
-            .heightIn(max = 620.dp).verticalScroll(rememberScrollState()).padding(18.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(10.dp).clip(CircleShape).background(healthColour(stat.health)))
-                Spacer(Modifier.width(8.dp))
-                Text(stat.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                Text(stat.routeWord, style = MaterialTheme.typography.bodySmall, color = Ct.textDim)
-            }
-            val ms = { v: Double -> if (v < 0) "–" else (if (v < 9.95) "%.1f".format(v) else "%d".format(Math.round(v))) + " ms" }
-            val fps = { v: Double -> if (v < 0) "–" else "${Math.round(v)} fps" }
-            val count = { v: Long -> if (v < 0) "–" else v.toString() }
-            val tone = { v: Double, wait: Double, bad: Double -> if (v < 0) Ct.text else if (v < wait) Ct.good else if (v < bad) Ct.wait else Ct.bad }
-            val ratio = if (stat.frameMs > 0 && stat.worstMs >= 0) stat.worstMs / stat.frameMs else -1.0
-            val browser = stat.route == 2 || stat.route == 3
-            val cells = listOf(
-                Triple("Round trip", ms(stat.rtt), tone(stat.rtt, 80.0, 150.0)),
-                Triple("Jitter", ms(stat.jitter), tone(stat.jitter, 5.0, 12.0)),
-                Triple("Frames in", fps(stat.fps), Ct.text),
-                Triple("Shown", fps(stat.shown), Ct.text),
-                Triple("Frame time", ms(stat.frameMs), Ct.text),
-                Triple("Worst", ms(stat.worstMs), tone(ratio, 4.0, 8.0)),
-                Triple("Bit rate", if (stat.mbps < 0) "–" else "%.1f Mbps".format(stat.mbps), Ct.text),
-                Triple("Loss", if (stat.loss < 0) "–" else "%.1f%%".format(stat.loss), tone(stat.loss, 1.0, 3.0)),
-                Triple("Lost", count(stat.lost), if (stat.lost > 0) Ct.wait else Ct.text),
-                Triple("Dropped", count(stat.dropped), if (stat.dropped > 0) Ct.wait else Ct.text),
-                Triple("Decode", ms(stat.decode), Ct.text),
-                Triple("Fell behind", if (browser) stat.fellBehind.toString() else "–", if (stat.fellBehind > 0) Ct.wait else Ct.text),
-            )
-            cells.chunked(2).forEach { pair ->
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    pair.forEach { (title, value, colour) ->
-                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                            Text(title, style = MaterialTheme.typography.bodySmall, color = Ct.textDim, modifier = Modifier.weight(1f))
-                            Text(value, style = MaterialTheme.typography.titleSmall, color = colour)
-                        }
+        Column(Modifier.widthIn(max = 420.dp).heightIn(max = 620.dp).verticalScroll(rememberScrollState())) {
+            GuestNumbers(stat)
+            ButtonRow(Modifier.padding(top = 10.dp)) { CtButton("Close", onClick = onClose, padding = PaddingValues(horizontal = 16.dp, vertical = 9.dp)) }
+        }
+    }
+}
+
+/** The desktop's card of a guest: its name with a dot and its route, every number, what is missing, its frame times. */
+@Composable
+fun GuestNumbers(stat: GuestStat) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xE015122B)).border(1.dp, Ct.line, RoundedCornerShape(14.dp))
+        .padding(horizontal = 14.dp, vertical = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(10.dp).clip(CircleShape).background(healthColour(stat.health)))
+            Spacer(Modifier.width(8.dp))
+            Text(stat.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(stat.routeWord, style = MaterialTheme.typography.bodySmall, color = Ct.textDim)
+        }
+        val ms = { v: Double -> if (v < 0) "–" else (if (v < 9.95) "%.1f".format(v) else "%d".format(Math.round(v))) + " ms" }
+        val fps = { v: Double -> if (v < 0) "–" else "${Math.round(v)} fps" }
+        val count = { v: Long -> if (v < 0) "–" else v.toString() }
+        val tone = { v: Double, wait: Double, bad: Double -> if (v < 0) Ct.text else if (v < wait) Ct.good else if (v < bad) Ct.wait else Ct.bad }
+        val ratio = if (stat.frameMs > 0 && stat.worstMs >= 0) stat.worstMs / stat.frameMs else -1.0
+        val browser = stat.route == 2 || stat.route == 3
+        val cells = listOf(
+            Triple("Round trip", ms(stat.rtt), tone(stat.rtt, 80.0, 150.0)),
+            Triple("Jitter", ms(stat.jitter), tone(stat.jitter, 5.0, 12.0)),
+            Triple("Frames in", fps(stat.fps), Ct.text),
+            Triple("Shown", fps(stat.shown), Ct.text),
+            Triple("Frame time", ms(stat.frameMs), Ct.text),
+            Triple("Worst", ms(stat.worstMs), tone(ratio, 4.0, 8.0)),
+            Triple("Bit rate", if (stat.mbps < 0) "–" else "%.1f Mbps".format(stat.mbps), Ct.text),
+            Triple("Loss", if (stat.loss < 0) "–" else "%.1f%%".format(stat.loss), tone(stat.loss, 1.0, 3.0)),
+            Triple("Lost", count(stat.lost), if (stat.lost > 0) Ct.wait else Ct.text),
+            Triple("Dropped", count(stat.dropped), if (stat.dropped > 0) Ct.wait else Ct.text),
+            Triple("Decode", ms(stat.decode), Ct.text),
+            Triple("Fell behind", if (browser) stat.fellBehind.toString() else "–", if (stat.fellBehind > 0) Ct.wait else Ct.text),
+        )
+        cells.chunked(2).forEach { pair ->
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                pair.forEach { (title, value, colour) ->
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                        Text(title, style = MaterialTheme.typography.bodySmall, color = Ct.textDim, modifier = Modifier.weight(1f))
+                        Text(value, style = MaterialTheme.typography.titleSmall, color = colour)
                     }
                 }
             }
-            if (stat.note.isNotEmpty()) Hint(stat.note)
-            // Its frame times of the last seconds: a bar each, the usual one's height a quarter of the box
-            if (stat.video && stat.reports && stat.frameTimes.isNotEmpty()) {
-                val times = stat.frameTimes
-                Canvas(Modifier.fillMaxWidth().padding(top = 12.dp).height(64.dp).clip(RoundedCornerShape(8.dp)).background(Ct.field)) {
-                    val usual = if (stat.frameMs > 0) stat.frameMs.toFloat() else (times.average().toFloat().coerceAtLeast(1f))
-                    val top = maxOf(usual * 4f, times.maxOrNull() ?: 0f)
-                    val w = size.width / times.size
-                    times.forEachIndexed { i, t ->
-                        val h = (t / top).coerceIn(0f, 1f) * size.height
-                        val colour = if (t >= usual * 4f) Ct.bad else if (t >= usual * 1.5f) Ct.wait else Ct.focus
-                        drawLine(colour, Offset(i * w + w / 2, size.height), Offset(i * w + w / 2, size.height - h), strokeWidth = maxOf(1f, w * 0.7f))
-                    }
+        }
+        if (stat.note.isNotEmpty()) Hint(stat.note)
+        // Its frame times of the last seconds: a bar each, the usual one's height a quarter of the box
+        if (stat.video && stat.reports && stat.frameTimes.isNotEmpty()) {
+            val times = stat.frameTimes
+            Canvas(Modifier.fillMaxWidth().padding(top = 12.dp).height(64.dp).clip(RoundedCornerShape(8.dp)).background(Ct.field)) {
+                val usual = if (stat.frameMs > 0) stat.frameMs.toFloat() else (times.average().toFloat().coerceAtLeast(1f))
+                val top = maxOf(usual * 4f, times.maxOrNull() ?: 0f)
+                val w = size.width / times.size
+                times.forEachIndexed { i, t ->
+                    val h = (t / top).coerceIn(0f, 1f) * size.height
+                    val colour = if (t >= usual * 4f) Ct.bad else if (t >= usual * 1.5f) Ct.wait else Ct.focus
+                    drawLine(colour, Offset(i * w + w / 2, size.height), Offset(i * w + w / 2, size.height - h), strokeWidth = maxOf(1f, w * 0.7f))
                 }
             }
-            ButtonRow(Modifier.padding(top = 14.dp)) { CtButton("Close", onClick = onClose, padding = PaddingValues(horizontal = 16.dp, vertical = 9.dp)) }
         }
     }
 }
 
 // ------------------------------------------------------------------ the supporter's room link
 
-/** The room link while sharing: where it leads now, to send on; or why it does not lead here. */
+/**
+ * Supporters: one's room link, which leads to this session while it runs, as the desktop's panel has
+ * it under the room code: a heart, the link, Room link to copy it (why it does not lead here comes as
+ * a notice, as on the desktop).
+ */
 @Composable
 fun RoomLinkInPanel(room: HostRoom) {
     val context = LocalContext.current
-    if (room.roomLink.isNotEmpty()) {
-        SectionTitle("Your room link", Modifier.padding(top = 14.dp))
-        Text("Leads to this session: friends open it in a browser or paste it under Join.", style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(bottom = 8.dp))
-        Text(room.roomLink, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Ct.field).padding(10.dp))
-        ButtonRow(Modifier.padding(top = 8.dp)) {
-            CtButton("Share", onClick = {
-                val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, room.roomLink)
-                context.startActivity(Intent.createChooser(i, "Room link"))
-            }, padding = PaddingValues(horizontal = 16.dp, vertical = 9.dp))
-            CtButton("Copy", primary = false, onClick = {
-                (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Room link", room.roomLink))
-            }, padding = PaddingValues(horizontal = 14.dp, vertical = 9.dp))
+    if (room.roomLink.isEmpty()) return
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1500)
+            copied = false
         }
-    } else if (room.roomLinkProblem.isNotEmpty()) {
-        Text("Your room link does not lead here: ${room.roomLinkProblem}", style = MaterialTheme.typography.bodySmall, color = Ct.wait,
-            modifier = Modifier.padding(top = 10.dp))
     }
-}
-
-/** A group of Settings, as Settings.kt draws them. */
-@Composable
-private fun Group(title: String, content: @Composable () -> Unit) {
-    Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 20.dp)) {
-        SectionTitle(title)
-        CtCard { content() }
+    Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("♥", color = Color(0xFFFF8A87), fontSize = 13.sp)
+        Spacer(Modifier.width(8.dp))
+        Text(room.roomLink.removePrefix("https://"), style = MaterialTheme.typography.bodySmall, color = Ct.textSoft, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(8.dp))
+        CtButton(if (copied) "Copied" else "Room link", primary = false, onClick = {
+            (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Room link", room.roomLink))
+            copied = true
+        }, padding = small)
     }
 }
 
@@ -414,6 +414,14 @@ fun RoomLinkSettings(keep: Keep) {
     var saved by remember { mutableStateOf(hostKeep.roomLinkName) }
     /** "", "free", "yours", "taken", "busy", or what went wrong. */
     var state by remember { mutableStateOf("") }
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1500)
+            copied = false
+        }
+    }
+    // As the desktop's field when its editing finishes: the name checked (or taken back when empty)
     fun use() {
         val t = typed.trim()
         val name = t.lowercase()
@@ -439,56 +447,62 @@ fun RoomLinkSettings(keep: Keep) {
             }
         }
     }
-    Group("Your room link") {
-        Text("Name", style = MaterialTheme.typography.titleSmall)
-        Text(
-            when (state) {
-                "free" -> "Yours now. Your app keeps it pointing at the session you host."
-                "yours" -> "Already yours."
-                "taken" -> "Somebody else has this name. Try another one."
-                "busy" -> "Asking the room links…"
-                "" -> if (valid) "3 to 24 of a–z, 0–9 and -, with capitals as you like them in your room's previews; the link itself is in small letters. Whoever has the link can join like with an invite; with Ask to join you let each one in."
-                    else "With a supporter key (Settings › Controller skins): one address that always leads to the session you host."
-                else -> state
-            },
-            style = MaterialTheme.typography.bodySmall, color = if (state == "taken" || (state.length > 8 && state !in listOf("free", "yours", "busy"))) Ct.wait else Ct.textSoft,
-            modifier = Modifier.padding(top = 2.dp),
-        )
-        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = typed, onValueChange = { v -> if (v.length <= 24) { typed = v.filter { it.isLetterOrDigit() || it == '-' }; state = "" } },
-                enabled = valid, singleLine = true, placeholder = { Text("YourName", color = Ct.textDim) },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = Ct.focus, unfocusedBorderColor = Ct.lineStrong, focusedContainerColor = Ct.field, unfocusedContainerColor = Ct.field,
-                    cursorColor = Ct.focus, focusedTextColor = Ct.text, unfocusedTextColor = Ct.text,
-                ),
-                textStyle = TextStyle(fontFamily = Jakarta, fontSize = 15.sp, color = Ct.text),
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(8.dp))
-            CtButton("Use", enabled = valid && state != "busy", onClick = { use() }, padding = PaddingValues(horizontal = 16.dp, vertical = 10.dp))
-        }
-        if (saved.isNotEmpty()) {
-            val link = remember(saved) { RoomLinks.url(saved) }
-            Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(link, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("Leads to the session you host right now; while you host none, it says so.", style = MaterialTheme.typography.bodySmall)
+    Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 20.dp)) {
+        // The desktop's group note: "With a supporter key" while there is none
+        if (valid) SectionTitle("Your room link")
+        else SectionTitle("Your room link") { Text("With a supporter key", style = MaterialTheme.typography.bodySmall, color = Ct.textDim) }
+        CtCard {
+            Column(Modifier.alpha(if (valid) 1f else 0.6f)) {
+                Text("Name", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    when (state) {
+                        "free" -> "Yours now. Your app keeps it pointing at the session you host."
+                        "yours" -> "Already yours."
+                        "taken" -> "Somebody else has this name. Try another one."
+                        "", "busy" -> "3 to 24 of a–z, 0–9 and -, with capitals as you like them in your room's previews; the link itself is in small letters. Whoever has the link can join like with an invite; with Ask to join you let each one in."
+                        else -> state
+                    },
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp),
+                )
+                OutlinedTextField(
+                    value = typed, onValueChange = { v -> if (v.length <= 24) { typed = v.filter { it.isLetterOrDigit() || it == '-' }; state = "" } },
+                    enabled = valid, singleLine = true, placeholder = { Text("YourName", color = Ct.textDim) },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { if (state != "busy") use() }),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Ct.focus, unfocusedBorderColor = Ct.lineStrong, focusedContainerColor = Ct.field, unfocusedContainerColor = Ct.field,
+                        cursorColor = Ct.focus, focusedTextColor = Ct.text, unfocusedTextColor = Ct.text,
+                    ),
+                    textStyle = TextStyle(fontFamily = Jakarta, fontSize = 15.sp, color = Ct.text),
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                )
+            }
+            if (saved.isNotEmpty()) {
+                val link = remember(saved) { RoomLinks.url(saved) }
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(link, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("Leads to the session you host right now; while you host none, it says so.", style = MaterialTheme.typography.bodySmall)
+                    }
+                    CtButton(if (copied) "Copied" else "Copy", primary = false, onClick = {
+                        (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Room link", link))
+                        copied = true
+                    }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
                 }
-                CtButton("Copy", primary = false, onClick = {
-                    (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Room link", link))
-                }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
             }
         }
     }
 }
 
-/** Settings › Stream statistics, for the host: what each guest's line in the sharing panel shows. */
+/**
+ * Settings › Stream statistics, for the host, as the desktop's: Your guests too (while statistics show),
+ * and in Compact what each guest's line shows.
+ */
 @Composable
-fun GuestLineSettings() {
+fun GuestStatsOptions(level: Int) {
     val context = LocalContext.current
     val hostKeep = remember { HostKeep(context) }
+    var guests by remember { mutableStateOf(hostKeep.guestStats) }
     var items by remember { mutableIntStateOf(hostKeep.guestItems) }
     val choices = remember {
         runCatching {
@@ -496,14 +510,48 @@ fun GuestLineSettings() {
             (0 until a.length()).map { a.getJSONObject(it) }.map { Triple(it.optInt("bit"), it.optString("title"), it.optString("text")) }
         }.getOrDefault(emptyList())
     }
-    Group("Your guests' statistics") {
+    if (level <= 0) return
+    Toggle("Your guests too", "While you host: a line for each guest, or in Detailed a card with every number and their frame times.", guests) {
+        guests = it
+        hostKeep.guestStats = it
+    }
+    if (level != 1 || !guests) return
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Text("Each guest's line", style = MaterialTheme.typography.titleSmall)
-        Text("While you host: what it shows after the guest's name. A dot in front says how they do: green, amber or red. A tap on it shows every number.",
-            style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp, bottom = 4.dp))
-        choices.forEach { (bit, title, text) ->
+        Text("What it shows after the guest's name. A dot in front says how they do: green, amber or red.",
+            style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp))
+    }
+    choices.forEach { (bit, title, text) ->
+        Row(Modifier.padding(start = 12.dp)) {
             Toggle(title, text, items and bit != 0) { on ->
                 items = if (on) items or bit else items and bit.inv()
                 hostKeep.guestItems = items
+            }
+        }
+    }
+}
+
+/**
+ * Each guest over the game, under one's own statistics, as the desktop's: in Compact a line each (a
+ * dot, the name, what Settings chooses), in Detailed a card each with every number and the frame times.
+ */
+@Composable
+fun GuestStatsOverlay(host: HostShare, level: Int) {
+    val context = LocalContext.current
+    val on = remember { HostKeep(context).guestStats }
+    if (level <= 0 || !on) return
+    val stats = rememberGuestStats(host)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        stats.values.sortedBy { it.slot }.forEach { s ->
+            if (level == 1) {
+                Row(Modifier.clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(healthColour(s.health)))
+                    Spacer(Modifier.width(6.dp))
+                    Text("${s.name} · ${s.line}", color = Color.White, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                }
+            } else {
+                Box(Modifier.widthIn(max = 312.dp)) { GuestNumbers(s) }
             }
         }
     }

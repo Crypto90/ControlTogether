@@ -89,6 +89,7 @@ class MainActivity : ComponentActivity() {
         if (hostShare != null) return
         val h = newHost(setup)
         hostShare = h
+        h.sourceName = s.name
         h.snapshot = { done -> s.snapshot(done) }
         h.start(s)
         askNotifications()
@@ -810,13 +811,8 @@ class MainActivity : ComponentActivity() {
             return
         }
         val data = intent?.dataString ?: intent?.getStringExtra(Intent.EXTRA_TEXT) ?: return
-        val roomLink = RoomLinks.nameIn(data)
-        if (roomLink.isNotEmpty()) // a supporter's room link: into the session it leads to now
-            lifecycleScope.launch {
-                val invite = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { RoomLinks.resolve(roomLink) } }
-                invite.onSuccess { if (session == null) join(it) }
-                    .onFailure { android.widget.Toast.makeText(this@MainActivity, it.message ?: "The room link could not be looked up.", android.widget.Toast.LENGTH_LONG).show() }
-            }
+        if (RoomLinks.nameIn(data).isNotEmpty()) // a supporter's room link: join() looks up where it leads
+            link = data.trim()
         else if (Native.readInvite(data) != null)
             link = Rooms.shown(data)
         else if (data.contains("#f=")) { // a friend link: Friends open at it
@@ -827,11 +823,22 @@ class MainActivity : ComponentActivity() {
 
     private fun defaultName(): String = Build.MODEL?.takeIf { it.isNotBlank() && it.length <= 24 } ?: "Player"
 
-    private fun join(invite: String) {
+    /** `remembered`: what Recent sessions and Again keep (a room link, which leads to whatever its owner hosts then). */
+    private fun join(invite: String, remembered: String = invite) {
         if (invite.isBlank())
             return
+        // A supporter's room link: where it leads right now, joined as that invite (as the desktop's Join)
+        val roomLink = RoomLinks.nameIn(invite)
+        if (roomLink.isNotEmpty() && Native.readInvite(invite) == null) {
+            lifecycleScope.launch {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { RoomLinks.resolve(roomLink) } }
+                    .onSuccess { join(it, remembered = invite.trim()) }
+                    .onFailure { android.widget.Toast.makeText(this@MainActivity, it.message ?: "The room link could not be looked up.", android.widget.Toast.LENGTH_LONG).show() }
+            }
+            return
+        }
         session?.close()
-        lastInvite = invite
+        lastInvite = remembered
         link = ""
         pads.reset()
         touchPad = PadState()
@@ -843,7 +850,7 @@ class MainActivity : ComponentActivity() {
         // In: the session goes into Recent sessions with its host's name
         lifecycleScope.launch {
             val joined = s.room.first { it != null && it.hostName.isNotBlank() }
-            recent = keep.remember(invite, joined!!.hostName)
+            recent = keep.remember(remembered, joined!!.hostName)
         }
         stopFinder()
         session = s

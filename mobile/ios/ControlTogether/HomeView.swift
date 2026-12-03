@@ -235,7 +235,8 @@ struct HomeView: View {
                 do {
                     let invite = try await RoomLinks.resolve(name: name)
                     busy = false
-                    model.join(invite)
+                    // Joined by the link, so that Recent sessions keep it (it leads to whatever its owner hosts then)
+                    model.join(invite, remembered: t)
                 } catch {
                     busy = false
                     self.error = error.localizedDescription

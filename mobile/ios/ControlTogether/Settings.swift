@@ -294,9 +294,9 @@ struct SettingsView: View {
                             .padding(.leading, 12)
                         }
                     }
+                    // While hosting: the guests' statistics too (HostTurns.swift), as the desktop's
+                    GuestStatsOptions(settings: model.settings, level: statsLevel)
                 }
-
-                GuestLineSettings(settings: model.settings)
 
                 group("Sound") {
                     volume("Game sound", "What the console or computer plays.", $game) { model.settings.gameVolume = $0 }

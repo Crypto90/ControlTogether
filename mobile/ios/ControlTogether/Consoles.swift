@@ -861,11 +861,15 @@ struct ConsolePlayView: View {
                 Color.clear.contentShape(Rectangle()).onTapGesture { if !(touch && pads.touched()) { menu.toggle() } }
             }
             if showStats, let s = session.stats {
-                Text(String(format: "%.0f fps · %d ms · %.1f Mbps", s.fps, s.rtt, s.kbps / 1000) + (s.lost > 0 ? " · \(s.lost) lost" : ""))
-                    .font(.system(size: 12, weight: .medium)).foregroundColor(.white)
-                    .padding(.horizontal, 8).padding(.vertical, 4)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.55)))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(12)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(String(format: "%.0f fps · %d ms · %.1f Mbps", s.fps, s.rtt, s.kbps / 1000) + (s.lost > 0 ? " · \(s.lost) lost" : ""))
+                        .font(.system(size: 12, weight: .medium)).foregroundColor(.white)
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.55)))
+                    // While shared: the guests too, as the desktop's statistics (HostTurns.swift)
+                    if let h = model.hostShare { GuestStatsOverlay(host: h, settings: model.settings) }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(12)
             }
             switch session.state {
             case .connecting:
