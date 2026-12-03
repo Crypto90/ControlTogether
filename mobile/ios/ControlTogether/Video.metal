@@ -41,13 +41,15 @@ constexpr sampler ctLinear(coord::normalized, address::clamp_to_edge, filter::li
 
 // ---------------------------------------------------------------- the decoder's picture
 
-// YCbCr to RGB: the rows of the matrix (times Y, Cb, Cr, 1) the picture's colours ask for, and the
-// size of the picture drawn into
+// YCbCr to RGB: the rows of the matrix (times Y, Cb, Cr, 1) the picture's colours ask for, with
+// Settings › Picture's colour matrix already in them; the size of the picture drawn into; then
+// `curve`: x the colours' exponent, used where y is 1 (pow(max(rgb, 0), x), as the desktop does)
 struct CtVideoYuv {
     float4 r;
     float4 g;
     float4 b;
     float4 size;
+    float4 curve;
 };
 
 fragment float4 ct_video_copy(CtVideoVertex in [[stage_in]],
@@ -56,7 +58,11 @@ fragment float4 ct_video_copy(CtVideoVertex in [[stage_in]],
                               constant CtVideoYuv &m [[buffer(0)]]) {
     float2 uv = in.position.xy / m.size.xy;
     float4 v = float4(luma.sample(ctLinear, uv).r, chroma.sample(ctLinear, uv).rg, 1.0);
-    return float4(saturate(float3(dot(m.r, v), dot(m.g, v), dot(m.b, v))), 1.0);
+    float3 rgb = float3(dot(m.r, v), dot(m.g, v), dot(m.b, v));
+    if (m.curve.y > 0.5) {
+        rgb = pow(max(rgb, 0.0), float3(m.curve.x));
+    }
+    return float4(saturate(rgb), 1.0);
 }
 
 // ---------------------------------------------------------------- Blend pictures

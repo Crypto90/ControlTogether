@@ -6,8 +6,10 @@
 // Default quality without Smoother motion: the layer decodes and shows each frame itself (nothing
 // copied; HDR shows as HDR), fitted or stretched by the layer and zoomed by scaling it. "High
 // quality", "HQ + spatial" and "Blend pictures" draw it with the graphics chip (VideoRenderer.swift,
-// Video.metal): VideoLayer decodes into pictures Metal reads as they are. An HDR picture always goes
-// the layer's way, and so does the rest of the session once the graphics chip's way failed (logged).
+// Video.metal): VideoLayer decodes into pictures Metal reads as they are (VideoToolbox, or the
+// processor's decoder where Settings › Picture's Hardware decoder says so), and Settings › Picture's
+// colours go on them as they are turned into RGB. An HDR picture always goes the layer's way, and so
+// does the rest of the session once the graphics chip's way failed (logged).
 
 import CTCore
 import Metal
@@ -362,7 +364,7 @@ final class MetalVideoView: UIView {
         guard let p, !away, !failedOnce else { return }
         guard let cb = renderer.commands.makeCommandBuffer() else { return fail("no command buffer") }
         do {
-            try renderer.take(p.0, at: p.1, cb: cb)
+            try renderer.take(p.0, at: p.1, colours: Self.colours(), cb: cb)
         } catch {
             return fail("\(error)")
         }
@@ -374,6 +376,14 @@ final class MetalVideoView: UIView {
         } else {
             drawNow(cb)
         }
+    }
+
+    /// Settings › Picture's colours as they are now (read with each picture, so a change shows at once); nil when they change nothing.
+    private static func colours() -> VideoColours? {
+        guard var a = PictureSettings.adjust else { return nil }
+        var m = [Float](repeating: 0, count: 12)
+        let exponent = ct_picture_matrix(&a, &m)
+        return VideoColours(matrix: m, exponent: exponent)
     }
 
     private func redraw() {

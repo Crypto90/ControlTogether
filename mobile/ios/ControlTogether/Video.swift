@@ -10,8 +10,9 @@
 //
 // The graphics chip's way (GameVideo.swift, for the Quality presets and Smoother motion): the same
 // frames go to a decoder of our own instead (VideoToolbox, into pictures Metal can read without a
-// copy), and each decoded picture to the renderer. HDR stays on the layer's way; so does the rest of
-// the session once this way failed.
+// copy; or the processor's, Picture.swift's, where Settings › Picture's Hardware decoder says so),
+// and each decoded picture to the renderer. HDR stays on the layer's way; so does the rest of the
+// session once this way failed.
 
 import AVFoundation
 import CTCore
@@ -43,6 +44,8 @@ final class VideoLayer {
     private var decoder: VTDecompressionSession?
     /// Key frames in a row the decoder could not decode: after a few this way gives up.
     private var keyFailures = 0
+    /// The processor's decoder (the stage's) decodes on this way now, instead of VideoToolbox.
+    private var onProcessor = false
 
     // Read from any thread (`lock`): the statistics, the picture's kind and size, whether this way failed
     private let lock = NSLock()
@@ -93,7 +96,25 @@ final class VideoLayer {
             guard let format else { return }
             if needKey && !key { count(dropped: 1); return }
             if sink != nil {
-                decode(data, key: key, format: format)
+                // Settings › Picture's Hardware decoder: the processor's (Off, or Auto after the chip's failed) or the chip's
+                let processor = stage.processorWanted
+                if processor != onProcessor {
+                    // Another decoder from here on: it starts at a key frame
+                    onProcessor = processor
+                    dropDecoder()
+                    stage.reset()
+                    if !key {
+                        needKey = true
+                        count(dropped: 1)
+                        onNeedKeyframe?()
+                        return
+                    }
+                }
+                if processor {
+                    decodeOnProcessor(data, key: key, format: format)
+                } else {
+                    decode(data, key: key, format: format)
+                }
                 return
             }
             if layer.status == .failed {
@@ -224,6 +245,7 @@ final class VideoLayer {
             self.sink = sink
             failedSink = sink == nil ? nil : failed
             keyFailures = 0
+            onProcessor = false
             if sink == nil { dropDecoder() }
             guard was != (sink != nil) else { return }
             layer.flush()
@@ -319,7 +341,11 @@ final class VideoLayer {
         // Not decoded (a frame that lost a piece, or the decoder gone): again from the next key frame
         count(dropped: 1)
         if status == OSStatus(kVTInvalidSessionErr) || result == OSStatus(kVTInvalidSessionErr) { dropDecoder() }
-        if key {
+        // Counted as the layer's failures are: Auto goes on with the processor's decoder after a few
+        stage.layerFailed()
+        if stage.processorWanted {
+            keyFailures = 0
+        } else if key {
             keyFailures += 1
             if keyFailures >= 3 {
                 giveUp("key frames not decoded (\(status))")
@@ -328,6 +354,38 @@ final class VideoLayer {
         }
         needKey = true
         onNeedKeyframe?()
+    }
+
+    /// A frame through the processor's decoder (Picture.swift's), its picture to the sink (on `queue`).
+    private func decodeOnProcessor(_ data: Data, key: Bool, format: CMVideoFormatDescription) {
+        if isHdr {
+            giveUp("an HDR picture")
+            return
+        }
+        needKey = false
+        let started = CACurrentMediaTime()
+        var lost = false
+        let image = stage.decodeOnProcessor(key ? stage.config + data : data, codec: codec, lost: &lost)
+        if let image {
+            let took = CACurrentMediaTime() - started
+            lock.lock()
+            shownCount += 1
+            decodeTime += took
+            decoded += 1
+            lock.unlock()
+            sink?(image)
+        } else {
+            count(dropped: 1)
+        }
+        if lost {
+            // It lost its place: again from the next key frame
+            needKey = true
+            onNeedKeyframe?()
+            return
+        }
+        if key, wantStill != nil, let sample = sampleBuffer(lengthPrefixed(data), format: format) {
+            still(from: sample, format: format)
+        }
     }
 
     // ---- Annex B

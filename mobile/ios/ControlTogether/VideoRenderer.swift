@@ -3,8 +3,9 @@
 // The game picture through the graphics chip, with Metal (the shaders in Video.metal), for the
 // Quality presets "High quality" and "HQ + spatial" and for Smoother motion's "Blend pictures", as
 // the Android app's GlVideo.kt. The decoder's picture (YCbCr, as VideoLayer decodes it on this way)
-// is turned into RGB as it comes, into the newest of three pictures of its own size; each draw puts it
-// where GameVideoView's fit, zoom or stretch place it:
+// is turned into RGB as it comes (with Settings › Picture's colours, where they change something),
+// into the newest of three pictures of its own size; each draw puts it where GameVideoView's fit,
+// zoom or stretch place it:
 //  - Default: as the screen's own scaling would (bilinear), for Blend pictures alone
 //  - High quality: a sharp bicubic scaler (Catmull-Rom)
 //  - HQ + spatial: FSR 1's EASU into a picture of the part on the screen, then RCAS onto the
@@ -33,6 +34,16 @@ struct VideoLook: Equatable {
     var smooth = 0
     /// Blend with: 0 Oversample, 1 Hermite, 2 Linear, 3 Cubic.
     var blend = 0
+}
+
+/**
+ Settings › Picture's colours (the core's ct_picture_matrix) on the picture's R'G'B' as it is
+ decoded: rgb = matrix * rgb + offset, then pow(max(rgb, 0), exponent).
+ */
+struct VideoColours: Equatable {
+    /// The 3 x 3 matrix row by row, then the offset: 12 values.
+    var matrix: [Float]
+    var exponent: Float
 }
 
 /**
@@ -191,9 +202,9 @@ final class VideoRenderer {
     /**
      The decoder's picture (two planes: Y, and Cb and Cr together; 8 or 10 bits) turned into RGB as
      the newest of our three pictures, as part of `cb`. The colours as the picture says (BT.709, BT.601
-     or BT.2020; video or full range).
+     or BT.2020; video or full range), then `colours` (nil: none) on them.
      */
-    func take(_ pb: CVPixelBuffer, at time: CFTimeInterval, cb: MTLCommandBuffer) throws {
+    func take(_ pb: CVPixelBuffer, at time: CFTimeInterval, colours: VideoColours? = nil, cb: MTLCommandBuffer) throws {
         let type = CVPixelBufferGetPixelFormatType(pb)
         let full: Bool
         let lumaFormat: MTLPixelFormat
@@ -234,6 +245,7 @@ final class VideoRenderer {
         }
         let next = frames == 0 ? 0 : (cur + 1) % 3
         var m = Self.yuvMatrix(Self.matrixKind(pb, height: h), full: full)
+        if let colours { m = Self.adjusted(m, colours) }
         m.size = SIMD4<Float>(Float(rw), Float(rh), 0, 0)
         try pass(cb, into: ring[next], clear: false) { enc in
             enc.setRenderPipelineState(copy)
@@ -279,12 +291,31 @@ final class VideoRenderer {
 
     // ---------------------------------------------------------------- the colours
 
-    /// The rows of the YCbCr to RGB matrix, and the picture's size (Video.metal's CtVideoYuv).
+    /// The rows of the YCbCr to RGB matrix, the picture's size, and the colours' exponent (Video.metal's CtVideoYuv).
     struct Yuv {
         var r = SIMD4<Float>(repeating: 0)
         var g = SIMD4<Float>(repeating: 0)
         var b = SIMD4<Float>(repeating: 0)
         var size = SIMD4<Float>(repeating: 0)
+        /// x the exponent, y 1 where it is used.
+        var curve = SIMD4<Float>(1, 0, 0, 0)
+    }
+
+    /// `colours`' matrix and offset folded into the YCbCr to RGB rows (one matrix, as the desktop's), its exponent after them.
+    static func adjusted(_ yuv: Yuv, _ colours: VideoColours) -> Yuv {
+        guard colours.matrix.count == 12 else { return yuv }
+        let c = colours.matrix
+        var out = yuv
+        func row(_ i: Int) -> SIMD4<Float> {
+            var v = yuv.r * c[i * 3] + yuv.g * c[i * 3 + 1] + yuv.b * c[i * 3 + 2]
+            v.w += c[9 + i]
+            return v
+        }
+        out.r = row(0)
+        out.g = row(1)
+        out.b = row(2)
+        out.curve = SIMD4(colours.exponent, abs(colours.exponent - 1) > 0.0005 ? 1 : 0, 0, 0)
+        return out
     }
 
     enum Matrix { case bt709, bt601, bt2020 }
