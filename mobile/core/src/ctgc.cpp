@@ -19,6 +19,7 @@
 #include <atomic>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -149,6 +150,15 @@ struct ct_gc
 	std::atomic<coplay::Host *> share{nullptr};
 	AudioHeader audio;
 	int fps = 60;
+	// While shared (with `mutex`): the host's own controller alone, what it said of itself last, and
+	// who hears its statuses (each their own controller, Steam's menus, its modes: cthost.cpp)
+	PadState own_pad;
+	uint8_t own_kind = kGcPadXbox360;
+	GcStatus last_status;
+	// With `hook_mutex`, held while it is called: once GcOnStatus() let it go, it is not called any more
+	std::mutex hook_mutex;
+	std::function<void(const GcStatus &)> status_hook;
+	std::function<void()> own_hook;
 
 	~ct_gc()
 	{
@@ -306,6 +316,10 @@ int ct_gc_connect(ct_gc *gc, char *error, size_t error_size)
 	gc->pcm.assign(static_cast<size_t>(5760 * gc->channels), 0);
 	gc->audio = w.audio;
 	gc->fps = w.status.fps ? w.status.fps : 60;
+	{
+		std::lock_guard<std::mutex> lock(gc->mutex);
+		gc->last_status = w.status;
+	}
 
 	GameComputerClientCallbacks cb;
 	cb.on_video = [gc](const AssembledFrame &f) {
@@ -336,9 +350,16 @@ int ct_gc_connect(ct_gc *gc, char *error, size_t error_size)
 			std::lock_guard<std::mutex> lock(gc->mutex);
 			gc->width = s.width;
 			gc->height = s.height;
+			gc->last_status = s;
 		}
-		if(coplay::Host *h = gc->share.load())
-			h->SetRumble(s.rumble_left[0], s.rumble_right[0]);
+		{
+			// Shared: every player's motors go to whom they belong (the hook), else player 1's to everybody
+			std::lock_guard<std::mutex> lock(gc->hook_mutex);
+			if(gc->status_hook)
+				gc->status_hook(s);
+			else if(coplay::Host *h = gc->share.load())
+				h->SetRumble(s.rumble_left[0], s.rumble_right[0]);
+		}
 		if(gc->cb.rumble && !gc->ended)
 			gc->cb.rumble(gc->cb.user, s.rumble_left[0], s.rumble_right[0]);
 		gc->Event("{\"event\":\"status\",\"width\":" + std::to_string(s.width) + ",\"height\":" + std::to_string(s.height)
@@ -389,12 +410,26 @@ void ct_gc_set_pad(ct_gc *gc, const ct_pad *p, int kind)
 	s.left_y = p->left_y;
 	s.right_x = p->right_x;
 	s.right_y = p->right_y;
+	const uint8_t k = kind == CT_CONTROLLER_DUALSENSE ? kGcPadDualSense : kind == CT_CONTROLLER_DUALSHOCK4 ? kGcPadDualShock4 : kGcPadXbox360;
 	if(coplay::Host *h = gc->share.load())
 	{
-		h->SetLocalInput(s); // mixed with the guests' (ctinternal::GcMixed)
+		bool changed = false;
+		{
+			std::lock_guard<std::mutex> lock(gc->mutex);
+			changed = !(gc->own_pad == s) || gc->own_kind != k;
+			gc->own_pad = s;
+			gc->own_kind = k;
+		}
+		h->SetLocalInput(s); // mixed with the guests' (ctinternal::GcMixed, GcPads)
+		// Where the mix does not say it (Steam's menus hold the guests'), the host's own alone
+		if(changed)
+		{
+			std::lock_guard<std::mutex> lock(gc->hook_mutex);
+			if(gc->own_hook)
+				gc->own_hook();
+		}
 		return;
 	}
-	const uint8_t k = kind == CT_CONTROLLER_DUALSENSE ? kGcPadDualSense : kind == CT_CONTROLLER_DUALSHOCK4 ? kGcPadDualShock4 : kGcPadXbox360;
 	gc->client->SetPads({ s }, { k });
 }
 
@@ -489,6 +524,39 @@ void GcKeyframe(ct_gc *gc)
 {
 	if(gc && gc->started)
 		gc->client->RequestKeyframe();
+}
+
+void GcPads(ct_gc *gc, const std::vector<coplay::PadState> &pads, const std::vector<uint8_t> &kinds)
+{
+	if(gc && gc->started && !pads.empty())
+		gc->client->SetPads(pads, kinds);
+}
+
+coplay::PadState GcOwnPad(ct_gc *gc, uint8_t *kind)
+{
+	if(!gc)
+		return coplay::PadState();
+	std::lock_guard<std::mutex> lock(gc->mutex);
+	if(kind)
+		*kind = gc->own_kind;
+	return gc->own_pad;
+}
+
+coplay::GcStatus GcLastStatus(ct_gc *gc)
+{
+	if(!gc)
+		return coplay::GcStatus();
+	std::lock_guard<std::mutex> lock(gc->mutex);
+	return gc->last_status;
+}
+
+void GcOnStatus(ct_gc *gc, std::function<void(const coplay::GcStatus &)> hook, std::function<void()> own_pad)
+{
+	if(!gc)
+		return;
+	std::lock_guard<std::mutex> lock(gc->hook_mutex);
+	gc->status_hook = std::move(hook);
+	gc->own_hook = std::move(own_pad);
 }
 
 coplay::StreamInfo GcStream(ct_gc *gc)
