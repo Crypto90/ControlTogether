@@ -103,7 +103,7 @@ looks released so far tell the next one's day and hint from then on.
 The list (`GET ?v=1`) also says what comes next, ahead of its day, as `"next"`:
 
 ```json
-{"v":1,"ok":true,"looks":[...],"next":{"from":"2026-12-14","hint":"Paper, string and a windy hill.","tease":"iVBORw0KGgo..."}}
+{"v":1,"ok":true,"looks":[...],"next":{"from":"2026-12-11","hint":"Paper, string and a windy hill.","tease":"iVBORw0KGgo..."}}
 ```
 
 - It is the **soonest look after today** (UTC) whose pack is in the folder and that has a hint;
@@ -114,7 +114,7 @@ The list (`GET ?v=1`) also says what comes next, ahead of its day, as `"next"`:
   not exist. The tease goes out with only the chunks of its picture (`IHDR`, `PLTE`, `tRNS`,
   `IDAT`, `IEND`): a name, a date or a program written into the file does not go along.
 - `"tease"` is left out when the file is missing, over 2 KB, larger than 12 × 7 or not a PNG.
-- The app shows it as a blurred card, "Coming Monday", with the hint and the days left
+- The app shows it as a blurred card, "Coming Friday", with the hint and the days left
   ([docs/stream-scenes.md](../../docs/stream-scenes.md#the-look-of-the-week)). Apps before 0.8.0
   do not know `"next"` and pass it by.
 - **Its skin, teased with it:** when a controller skin of `skins.json` is made for that look
@@ -128,7 +128,7 @@ The list (`GET ?v=1`) also says what comes next, ahead of its day, as `"next"`:
   `promo/skins/make-skins.cjs` writes the teases next to the skins' files.
 
 ```json
-"next":{"from":"2026-12-14","hint":"Paper, string and a windy hill.","tease":"iVBORw0KGgo...","skin":{"tease":"iVBORw0KGgo..."}}
+"next":{"from":"2026-12-11","hint":"Paper, string and a windy hill.","tease":"iVBORw0KGgo...","skin":{"tease":"iVBORw0KGgo..."}}
 ```
 
 ### Controller skins
