@@ -7,7 +7,8 @@
 //
 //   display -> app  {type: 'ready'}
 //                   {type: 'want', inputs}      whether everybody's inputs are needed (ct_session_want_inputs)
-//                   {type: 'touch', on}         the display takes touches now (arranging, its options)
+//                   {type: 'touch', on}         the display takes touches now (arranging, its options, the lobby)
+//                   {type: 'menu'}              a tap on the lobby's empty room: the app's menu, please
 //   app -> display  ctHud.state(json)           the session's state (mobile/core ct_callbacks.state)
 //                   ctHud.inputs(json)          everybody's inputs (ct_callbacks.inputs)
 //                   ctHud.blob(hash, base64, checked)  a player's picture, or a skin's file the app has
@@ -15,8 +16,12 @@
 //                   ctHud.talking([slots]), ctHud.cam(slot, jpegBase64 | ''), ctHud.chat({slot, name, text})
 //                   ctHud.chatOpen(bool), ctHud.away(bool)  the app's chat or menu is in front
 //                   ctHud.options(), ctHud.arrange(), ctHud.clear()
+//                   ctHud.lobby(on, note)       "Just talk" (nobody shares a game): the lobby, as the app's and
+//                                               the page's (lobby.js), while the state says talkOnly; off: the
+//                                               plain view. `note` says how the menu opens (for a moment)
 
 import { Hud } from './hud.js';
+import { Lobby } from './lobby.js';
 import { OverlayOptions } from './options.js';
 import { HUD_KEYS, HUD_PRESETS, PresetSettings } from './presets.js';
 import { readSkinBody } from './skinrender.js';
@@ -47,9 +52,13 @@ const camUrls = new Map(); // slot -> object URL of the newest webcam picture
 let last = null; // the newest state
 let lastKey = '';
 let touching = false;
+/** Just talk: the lobby fills the screen and takes touches (a tile big, the layout, the menu). */
+const lobby = new Lobby(document.getElementById('lobby'));
+let lobbyOn = true;
+let lobbyNote = 'No game is shared · tap the room for the menu';
 
 function syncTouch() {
-  const on = hud.editing || options.isOpen;
+  const on = hud.editing || options.isOpen || lobby.shown;
   if (on === touching) return;
   touching = on;
   post({ type: 'touch', on });
@@ -98,6 +107,7 @@ function playerOf(p, s) {
     camera: (p.media & P.MEDIA_CAMERA) !== 0,
     battery: p.battery,
     controller: p.controller,
+    live: (p.media & P.MEDIA_LIVE) !== 0,
     avatarUrl: p.avatar ? blobUrls.get(p.avatar) || '' : '',
     ...lookPart,
   };
@@ -134,9 +144,27 @@ function show() {
   if (key !== lastKey) {
     lastKey = key;
     hud.setPlayers(players, exclusive, consoleShape);
+    const host = players.find((p) => p.host);
+    lobby.setHost(host ? host.name : '');
+    lobby.setPlayers(players, s.you);
   }
   hud.setTurns(turnsOf(s));
+  showLobby();
 }
+
+/** The lobby while nobody shares a game, and the display's players and webcams under it (they are in the lobby). */
+function showLobby() {
+  const on = !!(last && last.talkOnly) && lobbyOn;
+  lobby.show(on, lobbyNote);
+  hud.root.classList.toggle('under-lobby', on);
+  syncTouch();
+}
+
+// A tap on the room itself, not on somebody or the layout's switch: the app's menu
+document.getElementById('lobby').addEventListener('click', (e) => {
+  if (e.target.closest('.plobby-tile, .plobby-switch, button')) return;
+  post({ type: 'menu' });
+});
 
 // The turn's clock runs between states
 setInterval(() => {
@@ -188,16 +216,19 @@ window.ctHud = {
   },
   talking(slots) {
     hud.setTalking(new Set(slots || []));
+    lobby.setTalking(new Set(slots || []));
   },
   cam(slot, base64) {
     const old = camUrls.get(slot);
     if (!base64) {
       camUrls.delete(slot);
       hud.setCamFrame(slot, '');
+      lobby.setCamFrame(slot, '');
     } else {
       const url = URL.createObjectURL(new Blob([bytes(base64)], { type: 'image/jpeg' }));
       camUrls.set(slot, url);
       hud.setCamFrame(slot, url);
+      lobby.setCamFrame(slot, url);
     }
     // The picture before is shown no more once the new one is drawn
     if (old) setTimeout(() => URL.revokeObjectURL(old), 1000);
@@ -221,8 +252,14 @@ window.ctHud = {
     options.close();
     hud.setEditing(true);
   },
+  lobby(on, note) {
+    lobbyOn = !!on;
+    if (note) lobbyNote = note;
+    showLobby();
+  },
   clear() {
     last = null;
+    showLobby();
     lastKey = '';
     for (const url of blobUrls.values()) URL.revokeObjectURL(url);
     for (const url of camUrls.values()) URL.revokeObjectURL(url);
