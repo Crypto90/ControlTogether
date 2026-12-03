@@ -286,6 +286,10 @@ struct ct_music
 	uint32_t open_ms = 0;
 	uint32_t open_gen = 0;
 	std::vector<std::pair<std::string, std::vector<uint8_t>>> blobs_out;
+	// Another app's sound as the room's music (ct_music_program), instead of the list
+	bool program = false;
+	std::string program_title;
+	std::string program_artist;
 
 	~ct_music()
 	{
@@ -296,6 +300,9 @@ struct ct_music
 	}
 
 	bool Hosting() const { return host != nullptr; }
+
+	/** Something plays to the room from here: a song of the list, or another app's sound. */
+	bool Sounding() const { return on && playing && (current >= 0 || program); }
 
 	uint32_t PositionMs() const { return static_cast<uint32_t>(frames / (kRate / 1000)); }
 
@@ -367,6 +374,7 @@ struct ct_music
 		if(index < 0 || index >= static_cast<int>(tracks.size()) || !May())
 			return;
 		TakeOver();
+		program = false;
 		playing = true;
 		Open(index);
 	}
@@ -393,6 +401,12 @@ struct ct_music
 	{
 		if(want && !May())
 			return;
+		if(program)
+		{
+			if(!want)
+				Stop();
+			return;
+		}
 		if(current < 0)
 		{
 			if(want && !tracks.empty())
@@ -573,6 +587,11 @@ struct ct_music
 	{
 		if(!on && !playing)
 			return;
+		if(program)
+		{
+			program = false;
+			Close();
+		}
 		on = false;
 		playing = false;
 		confirmed = false;
@@ -584,6 +603,15 @@ struct ct_music
 	MusicNow Now(std::vector<uint8_t> &cover)
 	{
 		MusicNow now;
+		if(on && program)
+		{
+			now.kind = kMusicProgram;
+			now.playing = playing;
+			now.track = track_number;
+			now.title = program_title;
+			now.artist = program_artist;
+			return now;
+		}
 		if(!on || current < 0 || current >= static_cast<int>(tracks.size()))
 			return now;
 		const Track &t = tracks[static_cast<size_t>(current)];
@@ -709,7 +737,7 @@ struct ct_music
 				now_dirty = true;
 			}
 			bool out = false;
-			const bool active = on && playing && current >= 0;
+			const bool active = Sounding();
 			if(active)
 			{
 				const size_t waiting = buffer.size() / 2;
@@ -737,18 +765,20 @@ struct ct_music
 							c->SendMusicUp(packet.data(), static_cast<size_t>(n));
 					}
 				}
-				else if(fed_end && waiting == 0)
+				else if(fed_end && waiting == 0 && !program)
 					Ended();
 			}
 			Room(now_ms);
+			// Another app's sound is heard here from that app already
+			const bool hear = out && !program;
 			lock.unlock();
-			if(out && cb.audio)
+			if(hear && cb.audio)
 				cb.audio(cb.user, pcm.data(), kFrame);
 			Flush();
 			lock.lock();
 			if(quit)
 				break;
-			if(on && playing && current >= 0)
+			if(Sounding())
 			{
 				// Every 20 ms; far behind (the device slept): from now on, instead of catching up in a rush
 				next += std::chrono::milliseconds(20);
@@ -761,7 +791,7 @@ struct ct_music
 			{
 				// Quiet: the room's news now and then (the list when it is due), or at once when something happens
 				wake.wait_for(lock, std::chrono::milliseconds(soon ? 60 : 250), [this] {
-					return quit || (on && playing && current >= 0) || state_dirty || now_dirty || open_wanted;
+					return quit || Sounding() || state_dirty || now_dirty || open_wanted;
 				});
 				next = clock::now();
 			}
@@ -825,6 +855,7 @@ struct ct_music
 		j += ",\"cover\":\"" + (dj_now.cover.Valid() ? Hex(dj_now.cover.hash.data(), dj_now.cover.hash.size()) : std::string()) + "\"";
 		j += ",\"playing\":" + std::string(Bool(dj_now.playing)) + ",\"positionMs\":" + std::to_string(dj_now.position_ms);
 		j += ",\"durationMs\":" + std::to_string(dj_now.duration_ms) + "}";
+		j += ",\"program\":" + Quote(on && program ? program_title : std::string());
 		j += ",\"notice\":" + Quote(notice) + ",\"noticeSeq\":" + std::to_string(notice_seq) + "}";
 		return j;
 	}
@@ -1230,6 +1261,40 @@ void ct_music_feed_end(ct_music *m, uint32_t gen)
 	if(gen != m->gen)
 		return;
 	m->fed_end = true;
+	m->wake.notify_all();
+}
+
+void ct_music_program(ct_music *m, const char *title, const char *artist)
+{
+	With(m, [&](ct_music &p) {
+		if(!p.May())
+			return;
+		p.TakeOver();
+		p.Close(); // a song's decoder stops: what it still sends is stale
+		p.program = true;
+		p.program_title = Text(title);
+		p.program_artist = Text(artist);
+		p.playing = true;
+		p.resampler.Reset();
+		p.frames = 0;
+		p.any_out = false;
+		p.track_number++;
+		p.Changed();
+	});
+}
+
+void ct_music_program_feed(ct_music *m, const int16_t *pcm, size_t frames, int channels, int rate)
+{
+	if(!m || !pcm || !frames)
+		return;
+	std::lock_guard<std::mutex> lock(m->mutex);
+	if(m->quit || !m->program || !m->on)
+		return;
+	m->resampler.Push(pcm, frames, channels, rate, m->buffer);
+	// It comes in real time: whatever piles up beyond a moment is dropped, so the room hears it now
+	const size_t waiting = m->buffer.size() / 2;
+	if(waiting > kAhead)
+		m->buffer.erase(m->buffer.begin(), m->buffer.begin() + static_cast<std::ptrdiff_t>((waiting - kPrime) * 2));
 	m->wake.notify_all();
 }
 

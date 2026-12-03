@@ -798,6 +798,15 @@ int ct_session_set_network(ct_session *s, int meet, const char *stun)
 	return 1;
 }
 
+void ct_session_set_controller_only(ct_session *s, int on)
+{
+	if(!s || s->client)
+		return;
+	// As the desktop's "With my controller only": the haptics stay, where the app plays them
+	const uint8_t haptics = s->cb.haptics ? kWantHaptics : 0;
+	s->config.want = on ? haptics : static_cast<uint8_t>(kWantVideo | kWantAudio | kWantVoice | kWantMusic | kWantCams | haptics);
+}
+
 void ct_session_set_avatar(ct_session *s, const uint8_t *data, size_t size)
 {
 	if(!s || s->client)

@@ -19,6 +19,8 @@ set(OPENSSL_USE_STATIC_LIBS TRUE)
 
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../../../../core" ctmobile)
 
-# picture.cpp: the decoder chosen and the picture's own colours (OpenGL ES, the system's EGL and GLESv2)
-add_library(controltogether SHARED jni.cpp jni_room.cpp jni_host.cpp hdr.cpp picture.cpp)
+# picture.cpp: the decoder chosen and the picture's own colours (OpenGL ES, the system's EGL and GLESv2);
+# jni_settings.cpp: the settings' servers, Recent sessions' look, the Jam, an app's sound as music;
+# jni_host.cpp: hosting's turns, each their own, chat marks, guests' statistics, the room link
+add_library(controltogether SHARED jni.cpp jni_room.cpp jni_settings.cpp jni_host.cpp hdr.cpp picture.cpp)
 target_link_libraries(controltogether PRIVATE ctmobile android log mediandk dl EGL GLESv2)

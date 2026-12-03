@@ -159,6 +159,8 @@ class HostShare(private val context: Context, private val keep: Keep, private va
         if (h == 0L) _problem.value = "Sharing could not start here."
         else {
             Native.hostNetwork(h, keep.meet, keep.stun)
+            // One's own meeting point, list of rooms and page (Settings › Network & invites)
+            Options(context).let { o -> SettingsNative.hostSetServers(h, o.meetServer, o.roomsServer, o.pageServer) }
             Native.hostWeb(h, keep.hostWeb)
             if (relay != 0) {
                 val key = if (relay == 1) keep.relayKey.ifBlank { keep.supporterKey } else keep.relayLink
@@ -183,7 +185,8 @@ class HostShare(private val context: Context, private val keep: Keep, private va
             Thread.sleep(1000)
             val every = _room.value.previewMs
             val take = snapshot
-            if (every <= 0 || take == null || System.currentTimeMillis() < next) continue
+            // No picture of the screen for the list while streamer mode is on, as the desktop's
+            if (every <= 0 || take == null || Streamer.on || System.currentTimeMillis() < next) continue
             next = System.currentTimeMillis() + maxOf(every, 15000)
             take { bitmap ->
                 if (bitmap != null) thread(name = "ct-room-jpeg") {
@@ -405,6 +408,16 @@ class HostShare(private val context: Context, private val keep: Keep, private va
         keep.musicGuestsControl = control
         keep.musicGuestsPlay = play
         music.guests(control, play)
+    }
+
+    /** Our Spotify Jam for the room ("" none): friends get Join the Jam. False when it is no Jam's link. */
+    private val _jam = MutableStateFlow("")
+    val jam: StateFlow<String> = _jam
+    fun jam(link: String): Boolean {
+        var ok = false
+        call { ok = SettingsNative.hostSetJam(it, link.trim()) }
+        if (ok) _jam.value = link.trim()
+        return ok
     }
 
     /** The voice chat: the microphone open or not (the app asked for it first), muted or not. */

@@ -746,6 +746,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // The log (Settings › Logs), streamer mode and the microphone's cleaning, read from the start
+        AppLog.start(this); Options.start(this)
         DualSense.attach(this); Hdr.attach(this)
         name = prefs.getString("name", null) ?: defaultName()
         avatar = keep.avatar()
@@ -810,6 +812,7 @@ class MainActivity : ComponentActivity() {
                         onFriends = { openFriends() },
                         onSettings = { settingsOpen = true },
                         onIntro = { introOpen = true },
+                        onForgetRecent = { recent = keep.forget(it) },
                         consoles = {
                             net.gamernova.controltogether.ui.ConsolesCard(
                                 mine = myConsoles, found = found,
@@ -855,6 +858,7 @@ class MainActivity : ComponentActivity() {
                         onVolumes = { applyVolumes() },
                         onTryRumble = { tryRumble() },
                         onLooks = { openLooks() },
+                        sharingDevice = hostShare?.device == true,
                         onClose = { closeSettings() },
                     )
                 }
@@ -954,7 +958,10 @@ class MainActivity : ComponentActivity() {
 
     private fun defaultName(): String = Build.MODEL?.takeIf { it.isNotBlank() && it.length <= 24 } ?: "Player"
 
-    /** `remembered`: what Recent sessions and Again keep (a room link, which leads to whatever its owner hosts then). */
+    /**
+     * `remembered`: what Join again keeps (a room link, which leads to whatever its owner hosts then). Recent sessions
+     * keep the invite itself, as the desktop's, so that Open now can look for its host.
+     */
     private fun join(invite: String, remembered: String = invite) {
         if (invite.isBlank())
             return
@@ -976,12 +983,12 @@ class MainActivity : ComponentActivity() {
         sentKind = -1
         val s = GuestSession(invite, name.ifBlank { defaultName() }, playerId, shownKind(), onRumble = { l, r -> rumble(l, r) },
             avatar = avatar, pictureChoice = picture, meet = keep.meet, stun = keep.stun, look = keep.ownLook(),
-            ownMusic = OwnMusic(this, hosting = false))
+            ownMusic = OwnMusic(this, hosting = false), controllerOnly = Options(this).controllerOnly)
         s.onEffect = { effect(it) } // the host's console's light bar, triggers and strengths
         // In: the session goes into Recent sessions with its host's name
         lifecycleScope.launch {
             val joined = s.room.first { it != null && it.hostName.isNotBlank() }
-            recent = keep.remember(remembered, joined!!.hostName)
+            recent = keep.remember(invite.trim(), joined!!.hostName)
         }
         stopFinder()
         session = s

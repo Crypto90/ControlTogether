@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -56,6 +57,8 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import net.gamernova.controltogether.BuildConfig
@@ -93,6 +96,8 @@ fun SettingsScreen(
     onVolumes: () -> Unit,
     onTryRumble: () -> Unit,
     onLooks: () -> Unit = {},
+    /** This device is shared now: its picture's settings count from the next time. */
+    sharingDevice: Boolean = false,
     onClose: () -> Unit,
 ) {
     BackHandler { onClose() }
@@ -217,71 +222,7 @@ fun SettingsScreen(
             }
         }
 
-        item {
-            Group("Network & invites") {
-                var meet by remember { mutableStateOf(keep.meet) }
-                var stun by remember { mutableStateOf(keep.stun) }
-                var own by remember { mutableStateOf(keep.stun.takeIf { it != "off" }.orEmpty()) }
-                var ownOpen by remember { mutableStateOf(keep.stun.isNotEmpty() && keep.stun != "off") }
-                var ownError by remember { mutableStateOf("") }
-                Option(
-                    "Meeting point",
-                    if (meet) "Lets you in without a forwarded port on your friend's side. Each side leaves a short sealed note with its address there; nothing else passes through it."
-                    else "Off: you join only through the address in the invite, so your friend needs a forwarded port.",
-                ) {
-                    Switch(
-                        checked = meet,
-                        onCheckedChange = { meet = it; keep.meet = it },
-                        colors = SwitchDefaults.colors(checkedTrackColor = Ct.brandFrom, checkedThumbColor = Color.White, uncheckedTrackColor = Ct.raised),
-                    )
-                }
-                Option(
-                    "Address lookup (STUN)",
-                    when {
-                        stun == "off" -> "Never asked: your internet address is not looked up, so only the invite's address is tried."
-                        stun.isNotEmpty() -> "Your own server: $stun"
-                        else -> "Asked only for your internet address, so the meeting point can connect you. Google's, then Cloudflare's."
-                    },
-                ) {
-                    ButtonRow(spacing = 6.dp) {
-                        CtButton("Default", primary = stun.isEmpty() && !ownOpen, onClick = { stun = ""; keep.stun = ""; ownOpen = false; ownError = "" },
-                            padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-                        CtButton("Never", primary = stun == "off", onClick = { stun = "off"; keep.stun = "off"; ownOpen = false; ownError = "" },
-                            padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-                        CtButton("Use my own…", primary = ownOpen, onClick = { ownOpen = true },
-                            padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-                    }
-                }
-                if (ownOpen) {
-                    fun save() {
-                        val t = own.trim()
-                        if (Native.checkStun(t)) { stun = t; keep.stun = t; ownError = "" }
-                        else ownError = "That is no server address. Write it as host:port, such as stun.example.org:3478."
-                    }
-                    Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = own,
-                            onValueChange = { own = it; ownError = "" },
-                            singleLine = true,
-                            placeholder = { Text("host:port", color = Ct.textDim) },
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(onDone = { save() }),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = Ct.focus, unfocusedBorderColor = Ct.lineStrong,
-                                focusedContainerColor = Ct.field, unfocusedContainerColor = Ct.field,
-                                cursorColor = Ct.focus, focusedTextColor = Ct.text, unfocusedTextColor = Ct.text,
-                            ),
-                            textStyle = TextStyle(fontFamily = Jakarta, fontSize = 15.sp, color = Ct.text),
-                            modifier = Modifier.weight(1f),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        CtButton("Use", onClick = { save() }, padding = PaddingValues(horizontal = 16.dp, vertical = 10.dp))
-                    }
-                    if (ownError.isNotEmpty()) Text(ownError, color = Ct.bad, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
-                }
-                if (inGame) Note("Network settings count from the next join.")
-            }
-        }
+        item { NetworkGroup(keep, inGame) }
 
         // Network & invites › Automation, as the desktop's (SettingsMore.kt)
         item { AutomationGroup() }
@@ -330,7 +271,12 @@ fun SettingsScreen(
 
         item { NotificationsGroup() }
 
+        // General, weak connection, cleaner voice, This device, setting sets (SettingsPages.kt)
+        moreSettings(sharingDevice)
+
         item { UpdatesGroup() }
+
+        item { LogsGroup() }
 
         item {
             Group("About") {
@@ -343,6 +289,8 @@ fun SettingsScreen(
                     CtButton("Source code", primary = false, onClick = { runCatching { uri.openUri("https://github.com/Crypto90/ControlTogether") } },
                         padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
                 }
+                // About, credits and licenses (SettingsPages.kt)
+                CreditsRows()
             }
         }
         item { Spacer(Modifier.height(24.dp)) }
@@ -409,7 +357,8 @@ private fun HostingNetwork(keep: Keep, web: Boolean) {
     var upnp by remember { mutableStateOf(keep.hostUpnp) }
     var address by remember { mutableStateOf(keep.hostAddress) }
     Option("Own internet address", "Only for a name of your own, such as myhome.dyndns.org, that stays valid when your address changes.") {
-        SettingField(address, { address = it; keep.hostAddress = it.trim() }, "Found by itself")
+        // Streamer mode (Settings › General): hidden unless it is being typed, as the desktop's
+        SettingField(address, { address = it; keep.hostAddress = it.trim() }, "Found by itself", hidden = net.gamernova.controltogether.Streamer.on)
     }
     var port by remember { mutableStateOf(keep.hostPort.takeIf { it > 0 }?.toString() ?: "") }
     var webPort by remember { mutableStateOf(keep.hostWebPort.takeIf { it > 0 }?.toString() ?: "") }
@@ -441,7 +390,7 @@ private fun HostingNetwork(keep: Keep, web: Boolean) {
 }
 
 @Composable
-private fun Group(title: String, content: @Composable () -> Unit) {
+internal fun Group(title: String, content: @Composable () -> Unit) {
     Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 20.dp)) {
         SectionTitle(title)
         CtCard { content() }
@@ -450,7 +399,7 @@ private fun Group(title: String, content: @Composable () -> Unit) {
 
 /** One option: a clear title, a line that explains it, and its control. */
 @Composable
-private fun Option(title: String, text: String, control: @Composable () -> Unit) {
+internal fun Option(title: String, text: String, control: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
@@ -463,11 +412,13 @@ private fun Option(title: String, text: String, control: @Composable () -> Unit)
 }
 
 @Composable
-private fun SettingField(value: String, onChange: (String) -> Unit, placeholder: String) {
+private fun SettingField(value: String, onChange: (String) -> Unit, placeholder: String, hidden: Boolean = false) {
+    var typing by remember { mutableStateOf(false) }
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
         singleLine = true,
+        visualTransformation = if (hidden && !typing) PasswordVisualTransformation() else VisualTransformation.None,
         placeholder = { Text(placeholder, color = Ct.textDim) },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
         colors = OutlinedTextFieldDefaults.colors(
@@ -476,7 +427,7 @@ private fun SettingField(value: String, onChange: (String) -> Unit, placeholder:
             cursorColor = Ct.focus, focusedTextColor = Ct.text, unfocusedTextColor = Ct.text,
         ),
         textStyle = TextStyle(fontFamily = Jakarta, fontSize = 15.sp, color = Ct.text),
-        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp).onFocusChanged { typing = it.isFocused },
     )
 }
 
