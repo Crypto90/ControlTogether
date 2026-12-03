@@ -296,6 +296,9 @@ struct SettingsView: View {
                     if model.consoleSession != nil { note("HDR changes when you next play your PS5.") }
                 }
 
+                // Stream quality, as the desktop's page after Picture: consoles' and game computers' (OwnViews.swift)
+                OwnSettingsGroups()
+
                 group("Stream statistics") {
                     option("Stream statistics while playing", statsLevel == 1 ? "One small line of what you choose below."
                            : statsLevel == 2 ? "Every number on a card." : "The stats button in the stream menu steps through these too.") {
@@ -333,6 +336,7 @@ struct SettingsView: View {
 
                 group("Sound") {
                     volume("Game sound", "What the console or computer plays.", $game) { model.settings.gameVolume = $0 }
+                    ConsoleMicRows() // the console microphone at the start (OwnViews.swift)
                     volume("Voices", "Everyone in the voice chat.", $voices) { model.settings.voiceVolume = $0 }
                     volume("Room music", "The music the host plays to the room.", $music) { model.settings.musicVolume = $0 }
                 }
@@ -370,6 +374,8 @@ struct SettingsView: View {
 
                 // Network & invites › Automation, as the desktop's (SettingsMore.swift)
                 AutomationSection()
+
+                YourConsolesGroup() // the registered and the hidden consoles (OwnViews.swift)
 
                 group("Hosting") {
                     option("Friends in a web browser", "Friends without the app join in their web browser with a link.") {

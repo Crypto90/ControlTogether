@@ -134,9 +134,29 @@ class PsnAway private constructor(context: Context) {
     }
 
     /** Playing a console registered here away from home: the session (ConsoleSession.away), or null when PSN does not reach it. */
-    fun session(c: MyConsole, height: Int, fps: Int, onRumble: (Int, Int) -> Unit, onEffect: (JSONObject) -> Unit): ConsoleSession? {
+    fun session(c: MyConsole, own: OwnSettings, onRumble: (Int, Int) -> Unit, onEffect: (JSONObject) -> Unit): ConsoleSession? {
         val duid = duidFor(c) ?: return null
-        return ConsoleSession.away(c, duid, accountId, token = { certificates(); freshToken() }, height, fps, onRumble, onEffect)
+        return ConsoleSession.away(c, duid, accountId, token = { certificates(); freshToken() }, own, onRumble, onEffect)
+    }
+
+    /**
+     * How PSN registers a console found on this network by itself (the desktop's "Register by itself"):
+     * the id of the PS5 of that name, "" for a PS4 (the account's main PS4), or null.
+     */
+    fun registerDuid(f: FoundConsole): String? {
+        if (!signedIn) return null
+        if (!f.ps5) return ""
+        val name = f.name.trim()
+        return consoles.firstOrNull { it.ps5 && name.isNotEmpty() && it.name.trim().equals(name, ignoreCase = true) }?.duid
+    }
+
+    /** Registers a console through PSN, without the PIN: its registration as JSON. Blocking; throws with the words to show. */
+    fun register(f: FoundConsole): String {
+        val duid = registerDuid(f) ?: throw IllegalStateException("PSN does not know this console. Check that Remote Play is allowed on it.")
+        certificates()
+        val answer = OwnNative.consoleRegisterPsn(freshToken(), accountId, duid, f.ps5, f.name)
+        if (answer.startsWith("!")) throw IllegalStateException(answer.substring(1))
+        return answer
     }
 
     private fun loadConsoles(): List<PsnConsole> = parse(prefs.getString("psn_consoles", "[]") ?: "[]")
