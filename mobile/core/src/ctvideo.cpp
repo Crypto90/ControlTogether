@@ -83,8 +83,11 @@ class Bits
 		bool over = false;
 };
 
-/** The colour description at the start of the VUI (the same in both codecs). */
-void Vui(Bits &b, ct_video_color &c)
+/**
+ * The colour description at the start of the VUI (the same in both codecs), and for H.265 whether
+ * its pictures are fields (field_seq_flag, after the chroma location both codecs have there).
+ */
+void Vui(Bits &b, ct_video_color &c, bool hevc)
 {
 	if(b.U(1)) // aspect_ratio_info_present_flag
 	{
@@ -104,6 +107,16 @@ void Vui(Bits &b, ct_video_color &c)
 			c.matrix = static_cast<int>(b.U(8));
 		}
 	}
+	if(!hevc)
+		return;
+	if(b.U(1)) // chroma_loc_info_present_flag
+	{
+		b.Ue();
+		b.Ue();
+	}
+	b.Skip(1); // neutral_chroma_indication_flag
+	if(b.U(1) && !b.Over()) // field_seq_flag
+		c.interlaced = 1;
 }
 
 bool H264(Bits &b, ct_video_color &c)
@@ -155,8 +168,11 @@ bool H264(Bits &b, ct_video_color &c)
 	b.Skip(1); // gaps_in_frame_num_value_allowed_flag
 	b.Ue(); // pic_width_in_mbs_minus1
 	b.Ue(); // pic_height_in_map_units_minus1
-	if(!b.U(1)) // frame_mbs_only_flag
+	if(!b.U(1)) // frame_mbs_only_flag: fields, or frames of field pairs (mb_adaptive_frame_field_flag)
+	{
+		c.interlaced = 1;
 		b.Skip(1);
+	}
 	b.Skip(1); // direct_8x8_inference_flag
 	if(b.U(1)) // frame_cropping_flag
 	{
@@ -164,7 +180,7 @@ bool H264(Bits &b, ct_video_color &c)
 			b.Ue();
 	}
 	if(b.U(1)) // vui_parameters_present_flag
-		Vui(b, c);
+		Vui(b, c, false);
 	return !b.Over();
 }
 
@@ -287,7 +303,7 @@ bool H265(Bits &b, ct_video_color &c)
 	}
 	b.Skip(2); // sps_temporal_mvp_enabled_flag, strong_intra_smoothing_enabled_flag
 	if(b.U(1)) // vui_parameters_present_flag
-		Vui(b, c);
+		Vui(b, c, true);
 	return !b.Over();
 }
 

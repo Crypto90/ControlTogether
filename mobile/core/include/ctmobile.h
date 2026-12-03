@@ -667,7 +667,9 @@ void ct_host_set_upnp(ct_host *host, int on);
  * from the sequence parameter set: the ITU-T H.273 codes `primaries` (1 BT.709, 9 BT.2020),
  * `transfer` (1 BT.709, 16 PQ, 18 HLG) and `matrix` (1 BT.709, 9 BT.2020 non-constant), 2 for
  * "not said"; `full_range`; the luma's bit depth. 1 when the SPS was read. `hdr` is 1 for PQ or
- * HLG: the picture is HDR and wants a screen that shows it.
+ * HLG: the picture is HDR and wants a screen that shows it. `interlaced` is 1 when its pictures may
+ * be fields (H.264 without frame_mbs_only_flag, H.265 with field_seq_flag): the renderer's
+ * deinterlacing (ctrender.h) is for those only, as on the desktop.
  */
 typedef struct ct_video_color
 {
@@ -675,6 +677,7 @@ typedef struct ct_video_color
 	int full_range;
 	int bit_depth;
 	int hdr;
+	int interlaced;
 } ct_video_color;
 int ct_video_color_read(int codec, const uint8_t *data, size_t size, ct_video_color *out);
 
@@ -729,5 +732,7 @@ const char *ct_version(void);
 
 /* The room's extras: one's own music to the room, the chat's emoji and link previews, the statistics' line */
 #include "ctroom.h"
+/* The desktop's renderer for the picture (Settings › Picture › Rendering, Your screen) */
+#include "ctrender.h"
 
 #endif /* CTMOBILE_H */
