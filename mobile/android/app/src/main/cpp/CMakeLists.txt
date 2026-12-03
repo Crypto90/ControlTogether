@@ -19,5 +19,5 @@ set(OPENSSL_USE_STATIC_LIBS TRUE)
 
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../../../../core" ctmobile)
 
-add_library(controltogether SHARED jni.cpp jni_room.cpp hdr.cpp)
+add_library(controltogether SHARED jni.cpp jni_room.cpp jni_settings.cpp hdr.cpp)
 target_link_libraries(controltogether PRIVATE ctmobile android log mediandk dl)

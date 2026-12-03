@@ -204,6 +204,54 @@ size_t ct_stats_line(const ct_stats_values *values, uint32_t items, char *out, s
  */
 size_t ct_stats_items(uint32_t skip, char *out, size_t size);
 
+/* ------------------------------------------------------------------ the settings' servers, recent sessions, the TV, the Jam */
+
+/* The servers the settings name, as the desktop's Network & invites › Servers. */
+enum
+{
+	CT_SERVER_MEET = 0,  /* the meeting point */
+	CT_SERVER_ROOMS = 1, /* the list of public rooms, and room codes */
+	CT_SERVER_PAGE = 2   /* the page friends without the app open */
+};
+/*
+ * The address a setting stands for: "" the project's own (its address into `out`), "off" none (an
+ * empty `out`; not for CT_SERVER_PAGE), or one's own as typed ("example.org/meet.php" gets https://
+ * in front). 0 when the setting is no address of that kind: the list of rooms has to be https://,
+ * except on this device (http://localhost or 127.0.0.1), as the desktop's.
+ */
+int ct_server_url(int kind, const char *setting, char *out, size_t out_size);
+/*
+ * Before ct_host_start, after ct_host_set_network: one's own servers instead of the project's, as
+ * the settings keep them (ct_server_url: "" the project's; "off" for `rooms`: no list of public
+ * rooms and no room code). The invites carry one's own meeting point, so friends' apps find it there.
+ * 0 when one of them is no address (the others are taken).
+ */
+int ct_host_set_servers(ct_host *host, const char *meet, const char *rooms, const char *page);
+/*
+ * Whether the host of a session joined before is sharing it now (Recent sessions' "Open now"): one
+ * quiet look at the meeting point its invite names, as a guest that leaves no note (the host learns
+ * nothing of it). Through callbacks->http_post; blocks as long as that does, so not on the main
+ * thread. 1 open now, 2 not open right now, 0 unknown (no answer, or not an invite).
+ */
+int ct_recent_look(const char *invite, const ct_callbacks *callbacks);
+/*
+ * Before ct_session_connect(): "With my controller only" (I play on the TV, in front of the host's
+ * screen): no picture, sound, voices, music or webcams come; the controller plays as ever.
+ */
+void ct_session_set_controller_only(ct_session *session, int on);
+/* Whether `link` is a Spotify Jam's link that a room carries (https://open.spotify.com/… or https://spotify.link/…). */
+int ct_jam_check(const char *link);
+/* Hosting, after ct_host_start: one's Spotify Jam for the room ("" none): friends get Join the Jam. 0 when it is no Jam's link. */
+int ct_host_set_jam(ct_host *host, const char *link);
+/*
+ * Hosting: another app's sound as the room's music (the desktop's "a program's sound"), instead of
+ * the list: `title` (the app) and `artist` (what it plays, or "") for the room, its sound pushed as
+ * it plays (any rate, interleaved, in real time; what comes faster than real time is dropped).
+ * ct_music_play() or ct_music_stop() ends it; "program" in the player's state names it meanwhile.
+ */
+void ct_music_program(ct_music *music, const char *title, const char *artist);
+void ct_music_program_feed(ct_music *music, const int16_t *pcm, size_t frames, int channels, int rate);
+
 #ifdef __cplusplus
 }
 #endif
