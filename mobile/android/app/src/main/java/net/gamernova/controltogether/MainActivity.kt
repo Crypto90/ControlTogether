@@ -738,6 +738,7 @@ class MainActivity : ComponentActivity() {
                         onHostCamera = if (hasCamera) { on -> hostCamera(on) } else null,
                         onMic = { consoleMic(it) },
                         wakes = playingComputer?.let { own.gcWake(it.id).isNotEmpty() } ?: false,
+                        several = { padPlayers.count > 1 },
                     )
                 } else if (s == null && hostShare?.device == true) {
                     // Sharing this device: the panel is the app's page while it runs

@@ -125,7 +125,7 @@ fun gcUpdateWords(name: String, system: String, version: String, answer: Int, te
  */
 @Composable
 fun OwnMenuExtras(session: ConsoleSession, onMic: (Boolean) -> Unit, onClose: () -> Unit, onGames: () -> Unit,
-    onAsk: (OwnAsk) -> Unit, wakes: Boolean = false) {
+    onAsk: (OwnAsk) -> Unit, wakes: Boolean = false, several: Boolean = false) {
     val mic by session.mic.collectAsState()
     val takesMic by session.takesMic.collectAsState()
     val mode by session.gcMode.collectAsState()
@@ -134,7 +134,18 @@ fun OwnMenuExtras(session: ConsoleSession, onMic: (Boolean) -> Unit, onClose: ()
     val there = session.name
     val canLaunch = session.computer && (features and OwnNative.GC_LAUNCH) != 0
     val canPower = session.computer && (features and OwnNative.GC_POWER) != 0
+    val off by session.controllerOff.collectAsState()
     ButtonRow(Modifier.padding(top = 10.dp)) {
+        // The desktop's: the controller(s) here out of the game until connected again
+        CtButton(
+            when {
+                off && several -> "Connect controllers"
+                off -> "Connect controller"
+                several -> "Disconnect controllers"
+                else -> "Disconnect controller"
+            },
+            primary = false, onClick = { session.setControllerOff(!off) },
+        )
         // The console's own microphone; a game computer's "ControlTogether microphone" where it has one (the voice chat has its own switch)
         if (!session.computer || takesMic)
             CtButton(

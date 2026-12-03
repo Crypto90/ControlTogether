@@ -675,7 +675,16 @@ final class ConsoleSession: ObservableObject {
     /// The DualSense's light bar and adaptive triggers, as the game sets them (JSON events).
     var onEffect: (([String: Any]) -> Void)?
 
-    func setPad(_ p: PadState) {
+    /// The desktop's "Disconnect controller": your controllers stop playing until you connect them again.
+    @Published private(set) var controllerOff = false
+
+    func setControllerOff(_ off: Bool) {
+        controllerOff = off
+        if off { setPad(PadState()) }
+    }
+
+    func setPad(_ state: PadState) {
+        let p = controllerOff ? PadState() : state
         var gpad = ct_pad()
         gpad.buttons = p.buttons
         gpad.l2 = p.l2
@@ -772,7 +781,9 @@ final class ConsoleSession: ObservableObject {
     /// Several controllers in hand, each its own player on a game computer (player 1 first).
     func setPads(_ players: [(PadState, Int32)]) {
         guard !players.isEmpty else { return }
-        var pads = players.map { p -> ct_pad in
+        let off = controllerOff
+        var pads = players.map { player -> ct_pad in
+            let p = off ? (PadState(), player.1) : player
             var c = ct_pad()
             c.buttons = p.0.buttons
             c.l2 = p.0.l2
@@ -1238,7 +1249,8 @@ struct ConsolePlayView: View {
                     // Its microphone, a game computer's modes, Steam and power (the desktop's stream menu)
                     OwnMenuExtras(session: session, close: { menu = false }, games: { menu = false; gamesOpen = true },
                                   ask: { menu = false; asking = $0 },
-                                  wakes: model.playingComputer.map { !model.own.gcWake($0.id).isEmpty } ?? false)
+                                  wakes: model.playingComputer.map { !model.own.gcWake($0.id).isEmpty } ?? false,
+                                  several: session.isComputer && model.padPlayers.count > 1)
                     Flow(spacing: 8) {
                         Button(model.hostShare == nil ? "Share with friends" : "Friends here") {
                             menu = false

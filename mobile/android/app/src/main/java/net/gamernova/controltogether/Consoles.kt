@@ -513,8 +513,19 @@ class ConsoleSession private constructor(
         }
     }
 
-    fun setPad(p: PadState) = synchronized(lock) {
+    fun setPad(state: PadState) = synchronized(lock) {
+        // "Disconnect controller": the game gets nothing from it until it is connected again
+        val p = if (_controllerOff.value) PadState() else state
         if (handle != 0L && !closed) Native.setPad(handle, p.buttons, p.l2, p.r2, p.lx, p.ly, p.rx, p.ry)
+    }
+
+    /** The desktop's "Disconnect controller": your controllers stop playing until you connect them again. */
+    private val _controllerOff = MutableStateFlow(false)
+    val controllerOff: StateFlow<Boolean> = _controllerOff
+
+    fun setControllerOff(off: Boolean) {
+        _controllerOff.value = off
+        if (off) setPad(PadState())
     }
 
     fun loginPin(pin: String) = synchronized(lock) {
@@ -597,7 +608,8 @@ class ConsoleSession private constructor(
     fun setPads(players: List<Pair<PadState, Int>>) = synchronized(lock) {
         if (handle == 0L || closed || !computer || players.isEmpty()) return@synchronized
         val states = IntArray(players.size * 7)
-        players.forEachIndexed { i, (p, _) ->
+        players.forEachIndexed { i, (state, _) ->
+            val p = if (_controllerOff.value) PadState() else state
             intArrayOf(p.buttons, p.l2, p.r2, p.lx, p.ly, p.rx, p.ry).copyInto(states, i * 7)
         }
         OwnNative.gcPads(handle, states, IntArray(players.size) { players[it].second })

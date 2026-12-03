@@ -383,6 +383,8 @@ fun ConsolePlayScreen(
     onMic: (Boolean) -> Unit = {},
     /** A game computer wakes over the network (sleeping is no goodbye). */
     wakes: Boolean = false,
+    /** Several controllers here, each its own player (the desktop's "Disconnect controllers"). */
+    several: () -> Boolean = { false },
 ) {
     var hostOpen by remember { mutableStateOf(false) }
     var gamesOpen by remember { mutableStateOf(false) }
@@ -512,7 +514,7 @@ fun ConsolePlayScreen(
                     }
                     // Its microphone, a game computer's modes, Steam and power (the desktop's stream menu)
                     OwnMenuExtras(session, onMic = onMic, onClose = { menu = false }, onGames = { menu = false; gamesOpen = true },
-                        onAsk = { menu = false; asking = it }, wakes = wakes)
+                        onAsk = { menu = false; asking = it }, wakes = wakes, several = session.computer && several())
                     Spacer(Modifier.size(10.dp))
                     ButtonRow(Modifier.padding(bottom = 10.dp)) {
                         CtButton(if (host == null) "Share with friends" else "Friends here", onClick = {

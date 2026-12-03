@@ -454,12 +454,18 @@ struct OwnMenuExtras: View {
     let ask: (OwnAsk) -> Void
     /// It wakes over the network: sleeping is no goodbye.
     var wakes = false
+    /// Several controllers here, each its own player (the desktop's "Disconnect controllers").
+    var several = false
 
     var body: some View {
         let there = session.name
         let canLaunch = session.isComputer && session.gcFeatures & UInt32(CT_GC_FEATURE_LAUNCH) != 0
         let canPower = session.isComputer && session.gcFeatures & UInt32(CT_GC_FEATURE_POWER) != 0
         Flow(spacing: 8) {
+            // The desktop's: the controller(s) here out of the game until connected again
+            Button(session.controllerOff ? (several ? "Connect controllers" : "Connect controller")
+                   : (several ? "Disconnect controllers" : "Disconnect controller")) { session.setControllerOff(!session.controllerOff) }
+                .buttonStyle(CtButtonStyle(primary: false))
             // The console's own microphone; a game computer's "ControlTogether microphone" where it has one
             if !session.isComputer || session.takesMic {
                 Button(session.isComputer ? (session.mic ? "Microphone on \(there): on" : "Microphone on \(there): off")
