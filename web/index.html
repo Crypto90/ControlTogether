@@ -25,7 +25,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="ControlTogether">
 <meta property="og:title" content="Play together from your browser">
-<meta property="og:description" content="Your friend shares their game: open the link, plug in a controller and play along. Same picture, same sound, nothing to install.">
+<meta property="og:description" content="Your friend shares their game: open the link, connect a controller and play along. Same picture, same sound, nothing to install.">
 <meta property="og:url" content="https://play.controltogether.com/">
 <meta property="og:image" content="https://play.controltogether.com/img/og.png">
 <meta property="og:image:type" content="image/png">
@@ -34,7 +34,7 @@
 <meta property="og:image:alt" content="ControlTogether: play together from your browser. Same picture, same sound, your own controller.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Play together from your browser">
-<meta name="twitter:description" content="Your friend shares their game: open the link, plug in a controller and play along. Same picture, same sound, nothing to install.">
+<meta name="twitter:description" content="Your friend shares their game: open the link, connect a controller and play along. Same picture, same sound, nothing to install.">
 <meta name="twitter:image" content="https://play.controltogether.com/img/og.png">
 <link rel="icon" href="img/logo.svg" type="image/svg+xml">
 <!--
@@ -117,7 +117,7 @@
         </div>
         <h2 id="landing-title">Got a link from a friend?</h2>
       </div>
-      <p class="door-text">Paste it here. A link looks like <code>https://…/#AbCd…</code>; an invite from the app (<code>psrpt://…</code>) and a supporter's room link (<code>…/r/name</code>) work too, and so does the twelve-digit room code a host can tell you (<code>1234 5678 9012</code>).</p>
+      <p class="door-text">Paste it here. A link looks like <code>https://…/#AbCd…</code>; an invite from the app (<code>controltogether://…</code>) and a supporter's room link (<code>…/r/name</code>) work too, and so does the twelve-digit room code a host can tell you (<code>1234 5678 9012</code>).</p>
       <form id="landing-form" class="address">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>
         <input id="landing-invite" type="text" autocomplete="off" spellcheck="false" placeholder="Paste a link or invite, or type a room code" aria-label="Link, invite or room code">
@@ -126,7 +126,7 @@
       <p id="landing-error" class="problem" role="alert" hidden></p>
       <ol class="steps">
         <li><b aria-hidden="true">1</b><span>Your friend shares a game with the ControlTogether app, on their PlayStation, PC or Xbox, and sends you a link.</span></li>
-        <li><b aria-hidden="true">2</b><span>You open it here, plug in a controller and join. Nothing to install, no account.</span></li>
+        <li><b aria-hidden="true">2</b><span>You open it here, connect a controller and join. Nothing to install, no account.</span></li>
         <li><b aria-hidden="true">3</b><span>You get the same picture and sound, and your controller plays along.</span></li>
       </ol>
     </section>
@@ -232,6 +232,15 @@
               <button id="join-voice-check" class="ghost small" type="button">Voice &amp; webcam…</button>
               <button id="join-skins" class="ghost small" type="button">Controller skins…</button>
             </div>
+          </div>
+          <!-- On a phone or tablet, under Join and its options: the same invite in the app, for whoever has it
+               there (js/applink.js). The address is filled in for each invite; hidden on a computer -->
+          <div id="join-app" class="join-app" hidden>
+            <a id="join-app-open" class="join-app-open">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg>
+              <span>Open in the app</span>
+            </a>
+            <p class="join-app-sub">Opens this invite in the ControlTogether app, if it is on this device. No app yet? <a id="join-app-get" href="https://controltogether.com/app" target="_blank" rel="noopener" title="The apps for Android, iPhone and iPad, on the project's website (opens in a new tab)">Get the app</a></p>
           </div>
         </div>
       </div>
@@ -344,7 +353,8 @@
     <span class="foot-pills">
       <!-- A coffee for the developer: the same Ko-fi page as the app's "Support the project" -->
       <a class="pill-link kofi" href="https://ko-fi.com/crypto90" target="_blank" rel="noopener" title="Buy me a coffee on Ko-fi (opens in a new tab)"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M12 20.5s-7.6-4.6-9.3-9.4A4.9 4.9 0 0 1 12 6.7a4.9 4.9 0 0 1 9.3 4.4c-1.7 4.8-9.3 9.4-9.3 9.4z"/></svg>Support the project</a>
-      <a class="pill-link" href="https://controltogether.com/#download" target="_blank" rel="noopener" title="The download for your system, on the project's website (opens in a new tab)">Get the app</a>
+      <!-- On a phone or tablet the apps' page instead (js/applink.js appDownload) -->
+      <a id="get-app" class="pill-link" href="https://controltogether.com/#download" target="_blank" rel="noopener" title="The download for your system, on the project's website (opens in a new tab)">Get the app</a>
       <button id="install" class="pill-link" type="button" hidden title="Puts this page on your home screen or desktop. It then opens full screen, without the browser's bars.">Install this page</button>
     </span>
     <span>Free and open source. Not affiliated with Sony Interactive Entertainment.</span>

@@ -36,6 +36,7 @@
 #include "coplayupnp.h"
 #include "keymap.h"
 #include "pcsource.h"
+#include "shownlink.h"
 #include "supporterlinks.h"
 #include "skins.h"
 
@@ -1518,6 +1519,11 @@ QString StreamSession::GetCoPlayInviteIPv6() const
 	return address.isEmpty() ? QString() : CoPlayInviteFor(address);
 }
 
+QString StreamSession::GetCoPlayInviteShown() const { return ShownLink(GetCoPlayInvite()); }
+QString StreamSession::GetCoPlayInviteLanShown() const { return ShownLink(GetCoPlayInviteLan()); }
+QString StreamSession::GetCoPlayInvitePublicShown() const { return ShownLink(GetCoPlayInvitePublic()); }
+QString StreamSession::GetCoPlayInviteIPv6Shown() const { return ShownLink(GetCoPlayInviteIPv6()); }
+
 QString StreamSession::GetCoPlayInviteWeb() const
 {
 	if(!IsCoPlayHosting() || coplay->web_page.empty() || !coplay->host->WebGuestsOn())
@@ -2537,28 +2543,28 @@ void StreamSession::coplaySetCanControl(int slot, bool allowed)
 
 void StreamSession::coplayCopyInvite()
 {
-	QString invite = GetCoPlayInvite();
+	QString invite = GetCoPlayInviteShown();
 	if(!invite.isEmpty())
 		QGuiApplication::clipboard()->setText(invite);
 }
 
 void StreamSession::coplayCopyInviteLan()
 {
-	QString invite = GetCoPlayInviteLan();
+	QString invite = GetCoPlayInviteLanShown();
 	if(!invite.isEmpty())
 		QGuiApplication::clipboard()->setText(invite);
 }
 
 void StreamSession::coplayCopyInvitePublic()
 {
-	QString invite = GetCoPlayInvitePublic();
+	QString invite = GetCoPlayInvitePublicShown();
 	if(!invite.isEmpty())
 		QGuiApplication::clipboard()->setText(invite);
 }
 
 void StreamSession::coplayCopyInviteIPv6()
 {
-	QString invite = GetCoPlayInviteIPv6();
+	QString invite = GetCoPlayInviteIPv6Shown();
 	if(!invite.isEmpty())
 		QGuiApplication::clipboard()->setText(invite);
 }

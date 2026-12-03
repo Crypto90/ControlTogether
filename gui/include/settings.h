@@ -494,7 +494,7 @@ class Settings : public QObject
 		void SetLooksRedeemed(const QStringList &ids)	{ settings.setValue("looks/redeemed", ids); }
 		/**
 		 * The look of the week (docs/stream-scenes.md): a notice when a new look comes also without using
-		 * stream scenes ("Tell me on Monday"), a supporter's new looks installed by themselves (on unless
+		 * stream scenes ("Tell me on Friday"), a supporter's new looks installed by themselves (on unless
 		 * switched off), and the ids of the looks chosen here at least once, of those whose notice was
 		 * shown, of those installed here at least once (one removed is not installed by itself again),
 		 * and of those that came by themselves.

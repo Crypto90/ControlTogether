@@ -445,6 +445,20 @@ kept there could be older than the host's app expects (see "The page for web bro
 [releasing.md](releasing.md)), and the page is of no use without a connection anyway.
 `test/web/manifest.test.mjs` checks the manifest, the pictures and that it stays that way.
 
+## Open in the app
+
+On a phone or tablet (Android, iPhone, iPad; never on a computer, touch screen or not) an invite
+or a room link that the page shows with Join also gets **Open in the app**, after Join and its
+options: the same invite as the apps for phones open it (`mobile/`), `controltogether://-/KEY`
+for the page's link (with `?meet=` for a meeting point other than the default; the host is found
+there, as for a public room), an invite of the app as it is under the new scheme, and
+`controltogether://r/<name>` for a supporter's room link, which the app looks up itself. Joining
+in the browser stays first and as it was. Without the app on the device the browser does nothing
+or says it cannot open the address, so a line under it leads to **Get the app**, as the page's
+foot does there: `https://controltogether.com/app`, the apps' page, instead of the download for
+computers. `web/js/applink.js`; `test/web/applink.test.mjs` checks which devices count and that
+the page reads each link back as the same invite.
+
 ## Link previews
 
 A chat app that shows a preview of a shared link reads the page's Open Graph

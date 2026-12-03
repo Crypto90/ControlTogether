@@ -67,7 +67,7 @@ Countdown Until(const QDate &from, const QDateTime &now);
 QLocale Locale();
 /** A day short, day and month only, in the locale's order: "7 Dec", "Dec 7", "7. Dez.". */
 QString ShortDay(const QDate &day, const QLocale &locale);
-/** A day long, with its weekday (always) and without the year: "Monday, 14 December". */
+/** A day long, with its weekday (always) and without the year: "Friday, 11 December". */
 QString LongDay(const QDate &day, const QLocale &locale);
 
 /** A hint as the app shows it: one line, spaces made single, at most kMaxHint characters (cut with "…"); "" for none. */

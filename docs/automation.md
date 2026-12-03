@@ -61,7 +61,7 @@ curl -s -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
     "hosting": true, "guest": false,
     "title": "Friday night", "game": "A racing game", "public": false,
     "locked": false, "joinPolicy": "ask", "maxGuests": 4, "consoleAsleep": false,
-    "invites": { "app": "psrpt://…", "lan": "psrpt://…", "internet": "psrpt://…", "web": "https://…" },
+    "invites": { "app": "controltogether://…", "lan": "controltogether://…", "internet": "controltogether://…", "web": "https://…" },
     "mode": "one-at-a-time",
     "control": {
       "policy": "turns", "holder": 1, "next": 2, "turnSeconds": 600, "leftSeconds": 412,

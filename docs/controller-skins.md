@@ -84,7 +84,7 @@ in a session).
   codes, choosing) until the look's day in its `looks.json`.
 - **Teased with its look.** Ahead of that day, as the next look is teased on the Look page, the app's
   **Controller skins** shows a card for its skin first in **From our looks** (since 0.8.2; at the end before): its
-  tease blurred where a skin's controller stands, "Coming Monday", a "?" with the look's hint, and
+  tease blurred where a skin's controller stands, "Coming Friday", a "?" with the look's hint, and
   **With next week's look** with its day and the days left ("yours" for a supporter). Nothing to
   click, and nothing that names it: the server sends only the tease, a picture of 9 × 7 pixels made
   from the skin on the PS5 controller (`"next"."skin"`, [server/looks/README.md](../server/looks/README.md#the-next-look)),
