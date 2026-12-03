@@ -138,6 +138,28 @@ final class PsnAway: ObservableObject {
         return consoles.first { $0.ps5 && $0.name.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare(name) == .orderedSame }?.duid
     }
 
+    /// How PSN registers a console found on this network by itself (the desktop's "Register by itself"):
+    /// the id of the PS5 of that name, "" for a PS4 (the account's main PS4), or nil.
+    func registerDuid(for f: FoundConsole) -> String? {
+        guard signedIn else { return nil }
+        if !f.ps5 { return "" }
+        let name = f.name.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { return nil }
+        return consoles.first { $0.ps5 && $0.name.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare(name) == .orderedSame }?.duid
+    }
+
+    /// Registers a console through PSN, without the PIN: its registration as JSON. Blocking (up to a minute); throws with the words to show.
+    func register(_ f: FoundConsole) throws -> String {
+        guard let duid = registerDuid(for: f) else { throw Failure(errorDescription: "PSN does not know this console. Check that Remote Play is allowed on it.") }
+        let token = try freshToken()
+        var out = [CChar](repeating: 0, count: 1024)
+        var why = [CChar](repeating: 0, count: 512)
+        guard ct_console_register_psn(token, accountId, duid, f.ps5 ? 1 : 0, f.name, &out, out.count, &why, why.count) != 0 else {
+            throw Failure(errorDescription: String(cString: why))
+        }
+        return String(cString: out)
+    }
+
     /// Playing a console registered here away from home (ConsoleSession), or nil when PSN does not reach it.
     func target(for c: MyConsole) -> ConsoleSession.Target? {
         guard let duid = duid(for: c) else { return nil }

@@ -203,16 +203,57 @@ final class AppModel: ObservableObject {
     var appName: String { "ControlTogether on \(UIDevice.current.name)" }
 
     func playComputer(_ g: MyGameComputer) {
+        // Not found, and it said which adapters wake it: asleep, woken first (Wake up & play)
+        let wake = gcFinder?.found[g.id] == nil ? own.gcWake(g.id) : ""
         stopFinder()
         touch = PadState()
         sentKind = -1
-        let s = ConsoleSession(target: .gameComputer(g, appId: gcStore.appId, appName: appName), height: consoleStore.height, fps: consoleStore.fps)
+        padPlayers.reset()
+        let s = ConsoleSession(target: .gameComputer(g, appId: gcStore.appId, appName: appName), height: own.gcHeight, fps: own.gcFps,
+                               own: own, gcWake: wake, players: max(1, PadPlayers.connected), micAtStart: own.micAtStart)
         s.volume = Float(settings.gameVolume) / 100
         s.onEffect = { [weak self] o in self?.pads.effect(o) }
         s.onRumble = { [weak self] l, r in self?.rumble(l, r) }
+        playingComputer = g
         consoleSession = s
         s.begin()
         UIApplication.shared.isIdleTimerDisabled = true
+    }
+
+    // One's own console and game computer: their settings (Own.swift), the controllers in hand each their own player there
+    let own = OwnSettings()
+    let padPlayers = PadPlayers()
+    /// Consoles hidden from the start page (Settings › Your consoles).
+    @Published var hidden: [OwnSettings.Hidden] = []
+    /// What a game computer shares, being chosen (its card's What it shares…).
+    @Published var sharesFor: MyGameComputer?
+    /// The game computer that plays now.
+    private(set) var playingComputer: MyGameComputer?
+
+    func hideConsole(_ c: FoundConsole) { hidden = own.hide(c) }
+    func showConsole(_ id: String) { hidden = own.unhide(id) }
+
+    /// A paired game computer asked to update (its card's Update), and what it answered, in the desktop's words.
+    func updateComputer(_ g: MyGameComputer) {
+        let appId = gcStore.appId
+        DispatchQueue.global().async {
+            var text = [CChar](repeating: 0, count: 512)
+            let answer = ct_gc_update(g.address, appId, g.pairing, &text, text.count)
+            let words = String(cString: text)
+            let name = g.name.isEmpty ? "The game computer" : g.name
+            let line: String
+            switch answer {
+            case 1: line = "\(name) looks for the newest version now and puts it in place once nobody plays on it. Then it starts anew, which takes a moment."
+            case 2: line = "\(name) came with the app there: updating the app there updates it."
+            case -1: line = "\(name) does not know this app any more: pair again, then Update."
+            case 0: line = "\(name) does not answer. Is controltogether-host running there?"
+            default: line = words.isEmpty ? "\(name) cannot update itself right now." : words
+            }
+            DispatchQueue.main.async {
+                self.notice = line
+                DispatchQueue.main.asyncAfter(deadline: .now() + 6) { if self.notice == line { self.notice = nil } }
+            }
+        }
     }
 
     func forgetComputer(_ g: MyGameComputer) { myComputers = gcStore.forget(g) }
@@ -228,7 +269,10 @@ final class AppModel: ObservableObject {
         let gf = GameComputerFinder(address: address)
         gcFinder = gf
         gcFinderWatch = gf.$found.sink { [weak self] map in
-            for g in map.values { self?.gcStore.moved(id: g.id, address: g.address) }
+            for g in map.values {
+                self?.gcStore.moved(id: g.id, address: g.address)
+                self?.own.setGcWake(g.id, g.wake) // kept: Wake up & play once it sleeps
+            }
         }
         let f = ConsoleFinder(address: address)
         guard f.works else { return }
@@ -260,7 +304,10 @@ final class AppModel: ObservableObject {
         stopFinder()
         touch = PadState()
         sentKind = -1
-        let s = ConsoleSession(target: target, height: consoleStore.height, fps: consoleStore.fps)
+        // Settings › Stream quality for at home or away; resting on this network: Wake up & play
+        let q = own.quality(ps5: c.ps5, home: !away)
+        let s = ConsoleSession(target: target, height: q.height, fps: q.fps, quality: q,
+                               wakeFirst: !away && playingSeen?.state == "standby", micAtStart: own.micAtStart)
         s.volume = Float(settings.gameVolume) / 100
         s.onEffect = { [weak self] o in self?.pads.effect(o) }
         s.onRumble = { [weak self] l, r in self?.rumble(l, r) }
@@ -271,6 +318,8 @@ final class AppModel: ObservableObject {
 
     func leaveConsole() {
         stopSharing()
+        playingComputer = nil
+        padPlayers.reset()
         letGoKeyMouse()
         pads.clearEffects()
         consoleSession?.close()
@@ -399,6 +448,18 @@ final class AppModel: ObservableObject {
             self.sendPad()
             self.looks?.pad(state, kind: self.pads.kind)
         }
+        // A game computer: each controller in hand its own player (Own.swift)
+        pads.onEach = { [weak self] controller, state in
+            guard let self, self.consoleSession?.isComputer == true else { return }
+            self.padPlayers.update(controller, state)
+        }
+        padPlayers.onSeated = { [weak self] name, player in
+            guard let self else { return }
+            let line = "\(name) plays as player \(player) on \(self.consoleSession?.name ?? "the game computer")."
+            self.notice = line
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { if self.notice == line { self.notice = nil } }
+        }
+        hidden = own.hidden
         friends.onJoin = { [weak self] invite in
             guard let self else { return }
             self.friendsOpen = false
@@ -561,6 +622,11 @@ final class AppModel: ObservableObject {
                     sentKind = kind
                     c.setController(kind)
                 }
+                // A game computer with several controllers in hand: each its own player, player 1 with the touch controls and the keyboard
+                if c.isComputer && padPlayers.count > 1 {
+                    c.setPads(padPlayers.states.enumerated().map { i, p in (i == 0 ? p.0.merged(touch).merged(keyPad) : p.0, p.1) })
+                    return
+                }
                 c.setPad(pads.state.merged(touch).merged(keyPad))
             }
             return
@@ -592,6 +658,9 @@ struct RootView: View {
             }
             if let p = model.pairingComputer {
                 PairView(computer: p)
+            }
+            if let g = model.sharesFor {
+                GcShareView(computer: g) // What it shares… (Own views)
             }
             if let hud = model.hud {
                 HudLayer(web: hud)

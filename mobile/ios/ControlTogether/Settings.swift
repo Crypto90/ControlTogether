@@ -267,6 +267,9 @@ struct SettingsView: View {
                     if model.consoleSession != nil { note("HDR changes when you next play your PS5.") }
                 }
 
+                // One's own console and game computer: stream quality, the console microphone, hidden consoles (OwnViews.swift)
+                OwnSettingsGroups()
+
                 group("Stream statistics") {
                     option("Stream statistics while playing", statsLevel == 1 ? "One small line of what you choose below."
                            : statsLevel == 2 ? "Every number on a card." : "The stats button in the stream menu steps through these too.") {
