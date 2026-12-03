@@ -61,17 +61,23 @@ fragment float4 ct_video_copy(CtVideoVertex in [[stage_in]],
 
 // ---------------------------------------------------------------- Blend pictures
 
-// The two newest pictures mixed, the newer by `amount.x`
+// The three newest pictures mixed (Blend with): `weights` x the newest, y the one before it, z the
+// one before that (0: not read, it may not be there yet). The weights add up to 1.
 struct CtVideoBlend {
-    float4 amount;
+    float4 weights;
 };
 
 fragment float4 ct_video_blend(CtVideoVertex in [[stage_in]],
-                               texture2d<float> older [[texture(0)]],
-                               texture2d<float> newer [[texture(1)]],
+                               texture2d<float> newest [[texture(0)]],
+                               texture2d<float> previous [[texture(1)]],
+                               texture2d<float> before [[texture(2)]],
                                constant CtVideoBlend &b [[buffer(0)]]) {
     uint2 p = uint2(in.position.xy);
-    return float4(mix(older.read(p).rgb, newer.read(p).rgb, b.amount.x), 1.0);
+    float3 c = newest.read(p).rgb * b.weights.x + previous.read(p).rgb * b.weights.y;
+    if (b.weights.z > 0.0) {
+        c += before.read(p).rgb * b.weights.z;
+    }
+    return float4(c, 1.0);
 }
 
 // ---------------------------------------------------------------- onto the screen

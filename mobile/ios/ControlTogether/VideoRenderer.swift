@@ -3,14 +3,15 @@
 // The game picture through the graphics chip, with Metal (the shaders in Video.metal), for the
 // Quality presets "High quality" and "HQ + spatial" and for Smoother motion's "Blend pictures", as
 // the Android app's GlVideo.kt. The decoder's picture (YCbCr, as VideoLayer decodes it on this way)
-// is turned into RGB as it comes, into the newer of two pictures of its own size; each draw puts it
+// is turned into RGB as it comes, into the newest of three pictures of its own size; each draw puts it
 // where GameVideoView's fit, zoom or stretch place it:
 //  - Default: as the screen's own scaling would (bilinear), for Blend pictures alone
 //  - High quality: a sharp bicubic scaler (Catmull-Rom)
 //  - HQ + spatial: FSR 1's EASU into a picture of the part on the screen, then RCAS onto the
 //    screen, when the picture is shown larger than it comes; else as High quality
-//  - Blend pictures: the newest two pictures, and at each of the screen's refreshes they are mixed
-//    by how long the newest has been there (nothing waits for a later picture: almost no delay)
+//  - Blend pictures: the newest pictures, mixed at each of the screen's refreshes by how long the
+//    newest has been there, the way "Blend with" says (the desktop's frame mixers); nothing waits
+//    for a later picture: almost no delay
 // Nothing here knows of views: GameVideo.swift draws into a CAMetalLayer with it. Not thread safe:
 // one serial queue calls it.
 
@@ -30,6 +31,51 @@ struct VideoLook: Equatable {
     var quality = 0
     /// 0 Off, 1 Blend pictures.
     var smooth = 0
+    /// Blend with: 0 Oversample, 1 Hermite, 2 Linear, 3 Cubic.
+    var blend = 0
+}
+
+/**
+ Blend with: how much of each of the newest three pictures is shown, `since` seconds after the
+ newest came (the desktop's frame mixers, libplacebo's, without waiting for a later picture).
+ `refresh` is the screen's refresh period, `period` the pictures' (their usual distance), `pictures`
+ how many there are (2 or 3). The weights (newest, the one before, the one before that) add up to
+ 1; `moving` while they still change from refresh to refresh.
+ */
+enum VideoMix {
+    static func weights(blend: Int, since: Double, refresh: Double, period: Double, pictures: Int) -> (weights: SIMD3<Float>, moving: Bool) {
+        if blend == 0 {
+            // Oversample: the newest takes over within one refresh
+            let a = max(0, min(1, since / max(0.001, refresh)))
+            return (SIMD3(Float(a), Float(1 - a), 0), a < 1)
+        }
+        let t = max(0, min(1, since / max(0.001, period)))
+        switch blend {
+        case 1:
+            // Hermite: smooth in and out
+            let a = t * t * (3 - 2 * t)
+            return (SIMD3(Float(a), Float(1 - a), 0), t < 1)
+        case 2:
+            // Linear
+            return (SIMD3(Float(t), Float(1 - t), 0), t < 1)
+        default:
+            // Cubic (a B-spline over two pictures each side): the later picture is not there yet, so
+            // the rest share its part
+            let n = cubic(1 - t)
+            let p = cubic(t)
+            let b = pictures >= 3 ? cubic(1 + t) : 0
+            let sum = n + p + b
+            return (SIMD3(Float(n / sum), Float(p / sum), Float(b / sum)), t < 1)
+        }
+    }
+
+    /// libplacebo's "cubic" frame mixer: the B-spline (B 1, C 0), two pictures wide each side.
+    static func cubic(_ x: Double) -> Double {
+        let x = abs(x)
+        if x < 1 { return (3 * x * x * x - 6 * x * x + 4) / 6 }
+        if x < 2 { return (2 - x) * (2 - x) * (2 - x) / 6 }
+        return 0
+    }
 }
 
 enum VideoPlace {
@@ -92,12 +138,14 @@ final class VideoRenderer {
     private let rcas: MTLRenderPipelineState
     private let maxSide = 8192
 
-    // The two newest pictures as they came (ring[cur] the newest) and when each came
+    // The three newest pictures as they came (ring[cur] the newest), when each came, and the usual
+    // distance between them (0 before there are two)
     private var ring: [MTLTexture] = []
     private var cur = 0
     private var frames = 0
-    private var arrived: [CFTimeInterval] = [0, 0]
-    // Blend pictures' mix of the two, and EASU's picture of the part on the screen
+    private var arrived: [CFTimeInterval] = [0, 0, 0]
+    private var period = 0.0
+    // Blend pictures' mix of them, and EASU's picture of the part on the screen
     private var mixed: MTLTexture?
     private var mid: MTLTexture?
 
@@ -141,8 +189,8 @@ final class VideoRenderer {
     // ---------------------------------------------------------------- a picture from the decoder
 
     /**
-     The decoder's picture (two planes: Y, and Cb and Cr together; 8 or 10 bits) turned into RGB in
-     the newer of our two pictures, as part of `cb`. The colours as the picture says (BT.709, BT.601
+     The decoder's picture (two planes: Y, and Cb and Cr together; 8 or 10 bits) turned into RGB as
+     the newest of our three pictures, as part of `cb`. The colours as the picture says (BT.709, BT.601
      or BT.2020; video or full range).
      */
     func take(_ pb: CVPixelBuffer, at time: CFTimeInterval, cb: MTLCommandBuffer) throws {
@@ -177,13 +225,14 @@ final class VideoRenderer {
             rw = max(1, Int(Double(rw) * s))
             rh = max(1, Int(Double(rh) * s))
         }
-        if ring.count != 2 || ring[0].width != rw || ring[0].height != rh {
-            ring = [try target(rw, rh), try target(rw, rh)]
+        if ring.count != 3 || ring[0].width != rw || ring[0].height != rh {
+            ring = [try target(rw, rh), try target(rw, rh), try target(rw, rh)]
             mixed = nil
             frames = 0
             cur = 0
+            period = 0
         }
-        let next = frames == 0 ? 0 : 1 - cur
+        let next = frames == 0 ? 0 : (cur + 1) % 3
         var m = Self.yuvMatrix(Self.matrixKind(pb, height: h), full: full)
         m.size = SIMD4<Float>(Float(rw), Float(rh), 0, 0)
         try pass(cb, into: ring[next], clear: false) { enc in
@@ -197,9 +246,14 @@ final class VideoRenderer {
         cb.addCompletedHandler { _ in
             withExtendedLifetime((luma, chroma, pb)) {}
         }
+        if frames > 0 {
+            // The pictures' usual distance: a pause or a burst moves it only a little
+            let gap = max(0.004, min(0.1, time - arrived[cur]))
+            period = period == 0 ? gap : period * 0.9 + gap * 0.1
+        }
         cur = next
         arrived[cur] = time
-        if frames < 2 { frames += 1 }
+        if frames < 3 { frames += 1 }
         CVMetalTextureCacheFlush(cache, 0)
     }
 
@@ -277,29 +331,31 @@ final class VideoRenderer {
 
     /**
      The picture onto `out` as `look` places it, as part of `cb`: black around it. True while the
-     newest picture is still being mixed in (Blend pictures): draw again at the next refresh.
+     mix still changes (Blend pictures): draw again at the next refresh.
      */
     @discardableResult
     func draw(into out: MTLTexture, look: VideoLook, refreshHz: Double, now: CFTimeInterval, cb: MTLCommandBuffer) throws -> Bool {
         var src: MTLTexture? = frames > 0 ? ring[cur] : nil
         var blending = false
         if look.smooth == 1 && frames >= 2 {
-            let period = 1 / max(20, min(500, refreshHz))
-            let amount = Float(max(0, min(1, (now - arrived[cur]) / period)))
-            if amount < 1 {
+            let refresh = 1 / max(20, min(500, refreshHz))
+            let mix = VideoMix.weights(blend: look.blend, since: now - arrived[cur], refresh: refresh,
+                                       period: period > 0 ? period : refresh, pictures: frames)
+            blending = mix.moving
+            if mix.weights.x < 1 {
                 if mixed == nil { mixed = try target(ring[0].width, ring[0].height) }
-                let older = ring[1 - cur]
-                let newer = ring[cur]
-                var u = SIMD4<Float>(amount, 0, 0, 0)
+                let previous = ring[(cur + 2) % 3]
+                let before = frames >= 3 ? ring[(cur + 1) % 3] : previous
+                var u = SIMD4<Float>(mix.weights.x, mix.weights.y, frames >= 3 ? mix.weights.z : 0, 0)
                 try pass(cb, into: mixed!, clear: false) { enc in
                     enc.setRenderPipelineState(blendPass)
-                    enc.setFragmentTexture(older, index: 0)
-                    enc.setFragmentTexture(newer, index: 1)
+                    enc.setFragmentTexture(ring[cur], index: 0)
+                    enc.setFragmentTexture(previous, index: 1)
+                    enc.setFragmentTexture(before, index: 2)
                     enc.setFragmentBytes(&u, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
                     enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
                 }
                 src = mixed
-                blending = true
             }
         }
         guard let src else {

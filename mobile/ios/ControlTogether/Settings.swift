@@ -249,7 +249,7 @@ struct SettingsView: View {
                 .padding(.top, 18)
 
                 group("Picture") {
-                    option("Picture size", "Auto takes the smaller picture when the connection is too slow for the original.") {
+                    option("Picture at a friend's", "Auto takes the console's own picture while your connection carries it, else a smaller one the host makes. Also in the stream menu.") {
                         Flow(spacing: 6) {
                             ForEach([(0, "Auto"), (1, "Original"), (2, "Smaller")], id: \.0) { choice, label in
                                 Button(label) { model.picture = choice }.buttonStyle(SmallButton(primary: model.picture == choice))

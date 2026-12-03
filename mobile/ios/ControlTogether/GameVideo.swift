@@ -18,6 +18,9 @@ import UIKit
 struct GameVideoView: View {
     @ObservedObject private var session: Session
     private let look: VideoLook
+    /// Blend with (Settings' Picture, under Smoother motion): 0 Oversample, 1 Hermite, 2 Linear, 3 Cubic.
+    /// Followed as it changes.
+    @AppStorage("blend_with") private var blendWith = 0
 
     /// `fit` "fit", "zoom" or "stretch"; `zoom` -1...4; `quality` 0 Default, 1 High quality, 2 HQ + spatial; `smooth` 0 Off, 1 Blend pictures.
     init(session: Session, fit: String, zoom: Double, quality: Int, smooth: Int) {
@@ -27,9 +30,11 @@ struct GameVideoView: View {
 
     var body: some View {
         let r = session.room
-        GameVideoSurface(video: session.video, look: look,
-                         ratio: r.flatMap { $0.width > 0 && $0.height > 0 ? Double($0.width) / Double($0.height) : nil },
-                         hdrCodec: r?.codec == Int(CT_CODEC_H265_HDR))
+        var look = self.look
+        look.blend = max(0, min(3, blendWith))
+        return GameVideoSurface(video: session.video, look: look,
+                                ratio: r.flatMap { $0.width > 0 && $0.height > 0 ? Double($0.width) / Double($0.height) : nil },
+                                hdrCodec: r?.codec == Int(CT_CODEC_H265_HDR))
     }
 }
 
