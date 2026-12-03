@@ -832,6 +832,7 @@ class MainActivity : ComponentActivity() {
     /** An invite link opened with the app (controltogether://…, or the page's link). */
     private fun readLink(intent: Intent?) {
         if (intent?.getBooleanExtra("friends_check", false) == true) FriendsNotify.testCheck(this) // the tests' way in
+        intent?.getStringExtra("live_test")?.let { LiveStream.test(it, intent.getIntExtra("live_seconds", 12)) } // the tests' way in
         // A friends' notification (FriendsNotify): Friends open at its chat, once
         intent?.getStringExtra(FriendsNotify.EXTRA_CHAT)?.let { chat ->
             intent.removeExtra(FriendsNotify.EXTRA_CHAT)

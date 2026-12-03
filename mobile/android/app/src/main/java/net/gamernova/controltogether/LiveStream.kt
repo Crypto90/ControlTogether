@@ -300,14 +300,44 @@ object LiveStream {
         return why
     }
 
+    // ---- The tests' way in, as the desktop's PSRPT_LIVE_START: live to `url` (rtmp:// with the key in
+    // it) four seconds into the session, for `seconds`. The address is never kept or shown.
+    @Volatile private var testUrl: String? = null
+
+    fun test(url: String, seconds: Int) {
+        if (!url.startsWith("rtmp://") && !url.startsWith("rtmps://")) return
+        testUrl = url
+        android.util.Log.i("ControlTogether", "live: the test goes live four seconds into the session")
+        val waitForSession = object : Runnable {
+            var waited = 0
+            override fun run() {
+                if (!hasSource) {
+                    if (waited++ < 180) main.postDelayed(this, 1000)
+                    return
+                }
+                main.postDelayed({
+                    val why = start()
+                    android.util.Log.i("ControlTogether", if (why.isEmpty()) "live: the test started" else "live: the test did not start: $why")
+                    if (why.isEmpty() && seconds > 0) main.postDelayed({
+                        android.util.Log.i("ControlTogether", "live: the test ends: ${String(LiveNative.stats())}")
+                        stop()
+                    }, seconds * 1000L)
+                }, 4000)
+            }
+        }
+        main.post(waitForSession)
+    }
+
     private fun begin(): String {
         if (!hasSource) return "Going live works while you play."
-        val custom = LiveSettings.string(app, "live/service") == "custom"
-        var base = if (custom) LiveSettings.string(app, "live/server").trim() else TWITCH_SERVER
+        // The tests' way in (test()): its address as it is, never kept
+        val test = testUrl
+        val custom = test != null || LiveSettings.string(app, "live/service") == "custom"
+        var base = test ?: if (custom) LiveSettings.string(app, "live/server").trim() else TWITCH_SERVER
         base = base.trimEnd('/')
         if (custom && !base.startsWith("rtmp://") && !base.startsWith("rtmps://"))
             return "Add the address of your streaming service (rtmp:// or rtmps://) under Settings → Live streaming."
-        val key = LiveSettings.secret(app, if (custom) "stream-key-custom" else "stream-key-twitch")
+        val key = if (test != null) "" else LiveSettings.secret(app, if (custom) "stream-key-custom" else "stream-key-twitch")
         if (!custom && key.isEmpty()) return "Add your Twitch stream key under Settings → Live streaming."
         val q = qualities[LiveSettings.string(app, "live/quality")] ?: qualities.getValue("720p30")
         val chosen = LiveSettings.int(app, "live/video_kbps")
