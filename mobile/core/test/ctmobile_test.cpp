@@ -1346,13 +1346,53 @@ int main()
 		CHECK(console != nullptr);
 		if(console)
 		{
+			// Its quality and microphone before it is up (ctown.h): kept, nothing sent yet
+			ct_console_set_bitrate(console, 25000);
+			ct_console_set_mic(console, 1, 0);
+			const int16_t hush[480] = {};
+			ct_console_mic(console, hush, 480, 48000);
 			CHECK(ct_console_start(console) == 1);
 			CHECK(WaitFor([&] { return ended.reason >= 0; }, 15000));
 			char stats[200];
 			ct_console_stats_json(console, stats, sizeof(stats));
 			CHECK(stats[0] == '{');
+			ct_console_set_bitrate(console, 5000); // started: no longer taken
 			ct_console_free(console);
 		}
+		// Wake up & play where nothing wakes: it waits for the console, says so, and Cancel ends the waiting at once
+		{
+			struct Waking
+			{
+				std::atomic<int> waking{0};
+			} wseen;
+			ct_callbacks wcb{};
+			wcb.user = &wseen;
+			wcb.console = [](void *u, const char *json) {
+				if(std::strstr(json, "\"waking\""))
+					static_cast<Waking *>(u)->waking++;
+			};
+			ct_console *resting = ct_console_new("127.0.0.1", 1, reg, 720, 60, CT_CODEC_H264, &wcb, why, sizeof(why));
+			CHECK(resting != nullptr);
+			if(resting)
+			{
+				ct_console_wake_first(resting);
+				std::thread canceller([&] {
+					std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+					ct_console_cancel(resting);
+				});
+				const auto t0 = std::chrono::steady_clock::now();
+				CHECK(ct_console_connect(resting, why, sizeof(why)) == 0);
+				CHECK(std::strcmp(why, "Cancelled.") == 0);
+				CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(5));
+				canceller.join();
+				CHECK(wseen.waking == 1);
+				ct_console_free(resting);
+			}
+		}
+		// Registering through PSN, without the PIN: not signed in, it says why at once
+		why[0] = '\0';
+		CHECK(ct_console_register_psn("", "AAAAAAAAAAA=", "", 0, "PS4-123", out, sizeof(out), why, sizeof(why)) == 0);
+		CHECK(std::strstr(why, "Sign in") != nullptr);
 	}
 
 	// Away from home through PSN: without a token, an account id or the console's id it says why at

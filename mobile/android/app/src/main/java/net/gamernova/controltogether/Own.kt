@@ -188,7 +188,7 @@ class PadPlayers {
 
     /** Controllers connected now (for a game computer that plugs them in at the start). */
     fun connected(isPad: (InputDevice) -> Boolean): Int =
-        InputDevice.getDeviceIds().mapNotNull { InputDevice.getDevice(it) }.count { isPad(it) && !it.isVirtual }
+        InputDevice.getDeviceIds().toList().mapNotNull { InputDevice.getDevice(it) }.count { isPad(it) && !it.isVirtual }
 
     private fun seat(device: InputDevice?, used: Boolean): Pads? {
         device ?: return null
