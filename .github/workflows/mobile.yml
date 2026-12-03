@@ -43,12 +43,38 @@ jobs:
       - name: Submodules for the console library
         run: git submodule update --init --depth 1 third-party/curl third-party/nanopb third-party/jerasure third-party/gf-complete
       - name: Libraries
-        run: sudo apt-get update && sudo apt-get install -y libssl-dev libopus-dev protobuf-compiler python3-protobuf
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev libopus-dev protobuf-compiler python3-protobuf ffmpeg
       - name: Build and test
         run: |
           cmake -S mobile/core -B build/core -DCTMOBILE_TESTS=ON -DCTMOBILE_SYSTEM_OPUS=ON -DCMAKE_BUILD_TYPE=Debug
           cmake --build build/core -j"$(nproc)"
           build/core/ctmobile-test
+          # Going live (an RTMP and RTMPS server of the test's own) and the stream scenes' looks
+          build/core/ctlive-test
+          build/core/ctlooks-test
+      # Going live to FFmpeg's own RTMP server with a real H.264 picture and real AAC, as the apps hand
+      # them over, and the stream decoded back without a single error
+      - name: Going live to FFmpeg, decoded back
+        run: |
+          d="$(mktemp -d)"
+          ffmpeg -v error -f lavfi -i testsrc2=size=1280x720:rate=30 -t 6 -c:v libx264 -profile:v high -bf 0 -g 60 \
+            -keyint_min 60 -sc_threshold 0 -pix_fmt yuv420p -x264-params aud=1 -f h264 "$d/v.h264"
+          ffmpeg -v error -f lavfi -i sine=frequency=440:sample_rate=48000 -t 6 -ac 2 -c:a aac -b:a 160k -f adts "$d/a.aac"
+          timeout 60 ffmpeg -v error -y -listen 1 -i rtmp://127.0.0.1:19350/app/ctkey -c copy "$d/out.flv" &
+          listener=$!
+          sleep 2
+          build/core/ctlive-test --to rtmp://127.0.0.1:19350/app/ctkey "$d/v.h264" "$d/a.aac"
+          wait "$listener"
+          ffprobe -v error -show_entries stream=codec_name,profile,width,height,sample_rate,channels \
+            -show_entries format=duration -of default=nw=1 "$d/out.flv" | tee "$d/probe.txt"
+          grep -q '^codec_name=h264' "$d/probe.txt"
+          grep -q '^codec_name=aac' "$d/probe.txt"
+          grep -q '^width=1280' "$d/probe.txt"
+          grep -q '^sample_rate=48000' "$d/probe.txt"
+          awk -F= '/^duration=/ { if ($2 + 0 < 5.0) { print "too short: " $2; exit 1 } }' "$d/probe.txt"
+          ffmpeg -v error -i "$d/out.flv" -f null - 2> "$d/decode.txt" || true
+          cat "$d/decode.txt"
+          test ! -s "$d/decode.txt"
 
   android:
     name: Android

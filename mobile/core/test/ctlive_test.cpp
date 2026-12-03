@@ -1643,9 +1643,140 @@ static void TestNobodyThere()
 	std::printf("nobody there: failed after three tries in %lld ms: done\n", static_cast<long long>(took));
 }
 
-int main()
+// ---- To a real server: ctlive-test --to <rtmp url> <file.h264> <file.aac>
+// Streams a real H.264 elementary stream (Annex B, an access unit delimiter before each picture, no
+// B-frames) and real AAC-LC (ADTS, 48 kHz stereo) in real time to `url`, as an app would: CI makes both
+// with ffmpeg, lets ffmpeg listen and decodes what it received.
+
+static std::vector<uint8_t> ReadFile(const char *path)
+{
+	std::vector<uint8_t> data;
+	if(FILE *f = std::fopen(path, "rb"))
+	{
+		uint8_t buf[65536];
+		size_t n;
+		while((n = std::fread(buf, 1, sizeof(buf), f)) > 0)
+			data.insert(data.end(), buf, buf + n);
+		std::fclose(f);
+	}
+	return data;
+}
+
+/** Access units of an Annex B stream, each starting at its delimiter (NAL type 9). */
+static std::vector<std::vector<uint8_t>> AccessUnits(const std::vector<uint8_t> &es)
+{
+	std::vector<size_t> starts; // where each start code begins
+	for(size_t i = 0; i + 3 < es.size(); i++)
+	{
+		if(es[i] == 0 && es[i + 1] == 0 && es[i + 2] == 1)
+		{
+			const size_t at = i > 0 && es[i - 1] == 0 ? i - 1 : i;
+			if((es[i + 3] & 0x1f) == 9)
+				starts.push_back(at);
+			i += 2;
+		}
+	}
+	std::vector<std::vector<uint8_t>> units;
+	for(size_t k = 0; k < starts.size(); k++)
+	{
+		const size_t end = k + 1 < starts.size() ? starts[k + 1] : es.size();
+		units.emplace_back(es.begin() + starts[k], es.begin() + end);
+	}
+	return units;
+}
+
+static bool HasIdr(const std::vector<uint8_t> &au)
+{
+	for(size_t i = 0; i + 3 < au.size(); i++)
+	{
+		if(au[i] == 0 && au[i + 1] == 0 && au[i + 2] == 1 && (au[i + 3] & 0x1f) == 5)
+			return true;
+	}
+	return false;
+}
+
+/** Raw AAC frames of an ADTS stream. */
+static std::vector<std::vector<uint8_t>> AdtsFrames(const std::vector<uint8_t> &adts)
+{
+	std::vector<std::vector<uint8_t>> frames;
+	size_t i = 0;
+	while(i + 7 <= adts.size() && adts[i] == 0xff && (adts[i + 1] & 0xf0) == 0xf0)
+	{
+		const size_t header = (adts[i + 1] & 1) ? 7 : 9;
+		const size_t length = ((adts[i + 3] & 3) << 11) | (adts[i + 4] << 3) | (adts[i + 5] >> 5);
+		if(length < header || i + length > adts.size())
+			break;
+		frames.emplace_back(adts.begin() + i + header, adts.begin() + i + length);
+		i += length;
+	}
+	return frames;
+}
+
+static int StreamTo(const char *url, const char *h264_path, const char *aac_path)
+{
+	const auto units = AccessUnits(ReadFile(h264_path));
+	const auto sounds = AdtsFrames(ReadFile(aac_path));
+	std::printf("to a real server: %zu pictures, %zu AAC frames\n", units.size(), sounds.size());
+	if(units.empty() || sounds.empty() || !HasIdr(units[0]))
+	{
+		std::printf("FAILED: the files are not what the test needs\n");
+		return 1;
+	}
+	char error[256] = {};
+	if(!ct_live_start(url, nullptr, 1280, 720, 30, 3000, 160, error, sizeof(error)))
+	{
+		std::printf("FAILED to start: %s\n", error);
+		return 1;
+	}
+	if(!WaitFor([] { return ct_live_state() == CT_LIVE_LIVE; }, 10000))
+	{
+		char stats[512];
+		ct_live_stats_json(stats, sizeof(stats));
+		std::printf("FAILED: not on air: %s\n", stats);
+		ct_live_shutdown();
+		return 1;
+	}
+	// In real time on the stream's clock, as an app hands them over
+	const int64_t t0 = ct_live_clock_ms();
+	size_t v = 0, a = 0;
+	while(v < units.size() || a < sounds.size())
+	{
+		const int64_t video_at = static_cast<int64_t>(v) * 1000 / 30;
+		const int64_t audio_at = static_cast<int64_t>(a) * 1024 * 1000 / 48000;
+		const bool video_next = v < units.size() && (a >= sounds.size() || video_at <= audio_at);
+		const int64_t due = video_next ? video_at : audio_at;
+		while(ct_live_clock_ms() - t0 < due)
+			std::this_thread::sleep_for(std::chrono::milliseconds(2));
+		if(video_next)
+		{
+			ct_live_video(units[v].data(), units[v].size(), t0 + video_at, HasIdr(units[v]) ? 1 : 0);
+			v++;
+		}
+		else
+		{
+			ct_live_audio(sounds[a].data(), sounds[a].size(), t0 + audio_at);
+			a++;
+		}
+	}
+	char stats[512];
+	ct_live_stats_json(stats, sizeof(stats));
+	std::printf("sent: %s\n", stats);
+	const bool none_dropped = std::strstr(stats, "\"dropped\":0") != nullptr;
+	ct_live_shutdown();
+	if(!none_dropped)
+	{
+		std::printf("FAILED: pictures were left out\n");
+		return 1;
+	}
+	std::printf("ctlive-test --to: done\n");
+	return 0;
+}
+
+int main(int argc, char **argv)
 {
 	signal(SIGPIPE, SIG_IGN);
+	if(argc == 5 && std::strcmp(argv[1], "--to") == 0)
+		return StreamTo(argv[2], argv[3], argv[4]);
 	ct_live_callbacks cb{};
 	cb.audio = OnAudio;
 	cb.keyframe = OnKeyframe;
