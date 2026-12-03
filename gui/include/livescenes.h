@@ -73,7 +73,7 @@ class LiveScenes : public QObject
 	Q_PROPERTY(QString storeProblem READ storeProblem NOTIFY storeChanged)
 	/**
 	 * The next look as the project's list tells it ahead of its day: empty with none; else from
-	 * ("YYYY-MM-DD"), day ("14 Dec"), date ("Monday, 14 December"), weekday ("Monday"), all in the
+	 * ("YYYY-MM-DD"), day ("11 Dec"), date ("Friday, 11 December"), weekday ("Friday"), all in the
 	 * user's locale, hint, tease (its picture, a data: URL, or ""), days (left, in calendar days
 	 * where the user is) and when ("in 6 days", "tomorrow", "today"). Nothing that names the look:
 	 * the server keeps that until its day.
@@ -176,7 +176,7 @@ class LiveScenes : public QObject
 		QVariantMap weeklyNotice() const { return weekly_notice; }
 		/** The notice of this look is on the screen: never again for it. */
 		Q_INVOKABLE void weeklyNoticeShown(const QString &id);
-		/** Tell me on Monday or installing by themselves was switched (QmlSettings::looksWeeklyChanged). */
+		/** Tell me on Friday or installing by themselves was switched (QmlSettings::looksWeeklyChanged). */
 		void WeeklySettingsChanged();
 		/** The look's background for the OBS pages; empty with none. */
 		QByteArray LookBackground(QByteArray *type) const;
@@ -215,6 +215,8 @@ class LiveScenes : public QObject
 		QByteArray QrSvg() const { return qr_svg; }
 		/** The QR code to the public page, for the scene pages' demo (?demo=1). */
 		static QByteArray DemoQrSvg();
+		/** The QR code of any address as rows of modules ("0101..."), as the scenes draw it in QML (qrRows). */
+		static QVariantList QrRows(const QString &url);
 
 	signals:
 		void sceneChanged();

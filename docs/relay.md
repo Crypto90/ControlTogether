@@ -59,7 +59,7 @@ needs no installation and no account. Before 0.9.0 it was called `psrpt-relay`
    A new relay. Paste its link into the app (Host a session, Your own relay).
    Only hosts with its access key get in:
 
-       psrpt-relay://203.0.113.7:9410/lkVMSPmW…?key=Ge06…
+       controltogether-relay://203.0.113.7:9410/lkVMSPmW…?key=Ge06…
 
    Open UDP ports 9410 (the host and guests in the app) and 9411 (guests in a web
    browser) to this machine, in its firewall and in the router or cloud in front of it.
@@ -145,8 +145,8 @@ identity, keys and links; only the new file or image is named anew:
 - **With Docker:** start a new container from `ghcr.io/crypto90/controltogether-relay` with the
   volume you have (`-v psrpt-relay:/data`); in it, the program is `/controltogether-relay`
   instead of `/psrpt-relay`.
-- The link it prints still starts with `psrpt-relay://`, which every app reads; apps from 0.9.0
-  on also read `controltogether-relay://`.
+- The link it prints starts with `controltogether-relay://`, which apps from 0.9.0 on read. Older
+  relays printed `psrpt-relay://`, which every app reads; a link of either kind keeps working.
 
 ## Who may use it: access keys
 

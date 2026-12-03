@@ -43,7 +43,8 @@ Version of this protocol: 1.
 - **Fingerprint** `FP = H("psrpt id" || IKs.pub || IKd.pub)[0..16]`: 16 bytes, 22 characters in
   base64url. It names the identity everywhere.
 - **Link key** `LK = Rand(16)`. **Friend link**: `FP` and `LK` in base64url, joined by a dot:
-  `https://<page>/#f=<FP>.<LK>` and `psrpt://friend/<FP>.<LK>`; `?at=<server>` follows for a server
+  `https://<page>/#f=<FP>.<LK>` and `controltogether://friend/<FP>.<LK>` (`psrpt://friend/…` read too);
+  `?at=<server>` follows for a server
   other than the default, as with invites.
 - **Request box** `RB = H("psrpt requests" || LK)[0..16]`. A new link key is a new request box.
 - **Friend code**: twelve digits that stand for the friend link (below, "Friend codes"). A new link
@@ -336,7 +337,7 @@ number per time (0 no, 1 maybe, 2 yes); a newer vote of the same player replaces
 ## Linking a device
 
 1. The device that has the identity (side 1) makes `L = Rand(16)` and the link box name
-   `LB = H("psrpt link" || L)[0..16]`, and shows `psrpt://link/<L in base64url>` (with `?at=<server>`
+   `LB = H("psrpt link" || L)[0..16]`, and shows `controltogether://link/<L in base64url>` (`psrpt://link/…` read too; with `?at=<server>`
    for a server other than the default) to copy or type on the new device.
 2. Side 1 puts `H(E1)` (the hash of an ephemeral ECDH public key) as its part 0. Side 2 waits for it,
    then puts its own key `E2` as its part 0. Side 1, having read `E2`, puts `E1` as its part 1; side 2

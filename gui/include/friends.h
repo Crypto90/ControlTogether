@@ -5,6 +5,8 @@
 
 #include <coplay/friends_crypto.h>
 
+#include "shownlink.h"
+
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -44,7 +46,7 @@ class FriendsClient : public QObject
 	Q_PROPERTY(QString server READ ServerAddress WRITE SetServer NOTIFY changed)
 	Q_PROPERTY(QString defaultServer READ DefaultServer CONSTANT)
 	/** The own friend link, for the app (psrpt://friend/...) and for a browser. */
-	Q_PROPERTY(QString link READ Link NOTIFY changed)
+	Q_PROPERTY(QString link READ LinkShown NOTIFY changed)
 	Q_PROPERTY(QString webLink READ WebLink NOTIFY changed)
 	/** The own friend code, twelve digits for the link, as shown ("1234 5678 9012"); empty until the server has it. */
 	Q_PROPERTY(QString friendCode READ FriendCodeText NOTIFY changed)
@@ -113,6 +115,8 @@ class FriendsClient : public QObject
 		bool Online() const { return online; }
 		QString Problem() const { return problem; }
 		QString Link() const;
+		/** The friend link as people see and copy it ("controltogether://friend/…"). */
+		QString LinkShown() const { return ShownLink(Link()); }
 		QString WebLink() const;
 		QString FriendCodeText() const;
 		QVariantList Friends() const;
@@ -226,7 +230,7 @@ class FriendsClient : public QObject
 		// ---- linking another device (docs/friends-protocol.md, "Linking a device")
 		QString LinkState() const { return link_state; }
 		QString LinkCodeText() const { return link_code; }
-		QString LinkText() const { return link_text; }
+		QString LinkText() const { return ShownLink(link_text); }
 		/** On the device that has the friends: a link for the new one, then waits for it. */
 		Q_INVOKABLE void startLinking();
 		/** The codes are the same on both: the keys and friends go to the new device. */

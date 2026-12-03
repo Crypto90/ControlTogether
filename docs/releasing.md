@@ -17,7 +17,8 @@ machine.
 | The relay ([relay.md](relay.md)), Linux | "Relay for Linux (x86_64)" and "(arm64)", in Alpine on a runner of that type | `controltogether-relay-<version>-linux-x86_64`, `controltogether-relay-<version>-linux-arm64`: static, for any distribution |
 | The relay, Windows and macOS | a step of the Windows and of the macOS job | `controltogether-relay-<version>-windows-x64.exe`, `controltogether-relay-<version>-macos-arm64`: OpenSSL and the C++ runtime linked in |
 | The relay's container image | "Publish the relay's container image", for a tag only, after the release | `ghcr.io/crypto90/controltogether-relay:<version>` and `:latest`, for amd64 and arm64, made of the two Linux files |
-| Android: phones, tablets, Android TV, Fire TV ([mobile/README.md](../mobile/README.md)) | "Android APK", for a tag only: `.github/workflows/mobile.yml`'s Android job, called with `release: true` (every push builds it in the Mobile workflow) | `ControlTogether-<version>-android.apk`, signed with the project's key from the repository's secrets |
+| Android: phones, tablets, Android TV, Fire TV, the AYN Thor ([mobile/README.md](../mobile/README.md)) | "Android APK and iOS IPA", for a tag only: `.github/workflows/mobile.yml`'s Android job, called with `release: true` (every push to `mobile` and `main` builds it in the Mobile workflow) | `ControlTogether-<version>-android.apk`, signed with the project's key from the repository's secrets |
+| iPhone and iPad | the same job: `mobile.yml`'s iOS job, on a macOS 15 runner | `ControlTogether-<version>-ios-unsigned.ipa`, unsigned (AltStore or Sideloadly sign it with the user's Apple ID) |
 
 Every file comes with a `.sha256` next to it. The install command's script has a fixed name, so
 that `releases/latest/download/install-controltogether-host.sh` is always the latest release's; it only
@@ -67,14 +68,17 @@ app's protocol: a relay of an older version turns a newer app away with a messag
 6. Wait for the "Build" run of the tag. Its last job, "Publish the release",
    creates the release with the notes and every file. The Android APK is among them only
    when the repository has the app's signing key in its secrets (`scripts/android-signing-key.sh`,
-   once; see "The Android app in a release" below): without it the release goes out without the
-   APK, and the "Android APK" job says so in a warning.
+   once; see "The apps in a release" below): without it the release goes out without the
+   APK, and the "Android APK and iOS IPA" job says so in a warning. The IPA needs no key.
 7. Give the apps from before 0.9.0 their update: `scripts/bridge-release.sh <version>`
    publishes copies of the release's files under the old names in the repository under the
    old name ("The repository under the old name" below). It needs `gh` signed in to the
    project's account and about 2.6 GB free while it runs.
 8. Post it on [r/ControlTogether](https://www.reddit.com/r/ControlTogether/),
    with the flair **Release**: every release is announced there.
+
+The first release with the apps for phones has more steps on its day: "The apps in a release"
+below, and the checklist [mobile/RELEASE-DAY.md](../mobile/RELEASE-DAY.md).
 
 A tag with a hyphen, such as `v1.0.0-rc1`, is published as a pre-release. The
 app's update check only offers plain versions, so a pre-release is not
@@ -112,9 +116,10 @@ It compiles and does not run: what a page reads from the app at run time is not 
 ### The release notes
 
 `scripts/ci/release-notes.sh <version>` prints them: the version's section of
-`CHANGELOG.md`, a table saying which file is for which system, the first-start
-hints, the port a host has to forward, the Ko-fi link and "Powered by
-GamerNova.net". Run it locally to see what a release will say.
+`CHANGELOG.md`, a table saying which file is for which system, the part "Phones, tablets and
+TVs" when the release has the APK or the IPA, the first-start hints, the port a host has to
+forward, the Ko-fi link and "Powered by GamerNova.net". Run it locally to see what a release
+will say (`scripts/ci/release-notes.sh <version> <files…>` lists only those files).
 
 ### What users of older versions see
 
@@ -176,6 +181,12 @@ without the APK leaves the Android apps on their version (they say a newer versi
 computers). Android installs it only over a copy signed with the same key, so the release's APK
 has to be signed with the project's key (below and `mobile/README.md`, "Updates and signing").
 
+**The iPhone and iPad app** cannot replace itself: iOS installs only what the App Store or a
+signing tool puts there. At its start it asks GitHub for the latest release, and when that has a
+newer `ControlTogether-<version>-ios-unsigned.ipa` it says so with a link to the release
+(`mobile/ios/ControlTogether/SettingsPages.swift`); the user installs it with AltStore or
+Sideloadly as the first time.
+
 **Trying it without a release.** `PSRPT_UPDATE_CHECK_URL` makes the app (and controltogether-host)
 ask another address than GitHub's for the latest release. If that address is on
 this computer (`127.0.0.1`, `localhost` or `::1`), files it names there are followed
@@ -186,23 +197,61 @@ because the update replaces the app it runs from. `PSRPT_UPDATE_CHECK_EVERY` (se
 at least 10) asks again that often instead of every six hours, to see what a release
 found during a session does (the note over the stream, the question after it).
 
-### The Android app in a release
+### The apps in a release
 
-For a tag, `build.yml`'s "Android APK" job calls `.github/workflows/mobile.yml` with
-`release: true`: of that workflow only the Android job runs (not the core's test, iOS or the
-emulator), and its `android-apk` artifact, `ControlTogether-<version>-android.apk` and its
-`.sha256`, is collected by "Publish the release" with all the others; `scripts/ci/release-notes.sh`
-lists it under Downloads. The release waits for that job like for every platform.
+What a release carries for phones, tablets and TVs:
 
-The job signs with the key in the repository's secrets `CT_ANDROID_KEYSTORE_BASE64`,
+| File | For | Made by |
+| --- | --- | --- |
+| `ControlTogether-<version>-android.apk` and its `.sha256` | Android 7 or newer: phones, tablets, Android TV, Fire TV, the AYN Thor | `mobile.yml`'s Android job, signed with the project's key |
+| `ControlTogether-<version>-ios-unsigned.ipa` and its `.sha256` | iPhone and iPad, iOS 16 or newer | `mobile.yml`'s iOS job, unsigned |
+
+For a tag, `build.yml`'s "Android APK and iOS IPA" job calls `.github/workflows/mobile.yml` with
+`release: true`: of that workflow only the Android and the iOS jobs run (not the core's test, the
+simulator's pictures or the emulator). Their artifacts, `android-apk` and `ios-ipa`, hold nothing
+but the files above, since "Publish the release" attaches every artifact of the run;
+`scripts/ci/release-notes.sh` lists them in the part "Phones, tablets and TVs". The release waits
+for that job like for every platform. To try the release's part without a tag, run the Mobile
+workflow by hand with **release** ticked (`gh workflow run Mobile --ref <branch> -f release=true`).
+Both builds take the version from the top `CMakeLists.txt`, the IPA its build number too
+(`major × 10000 + minor × 100 + patch`, the APK's `versionCode`).
+
+The Android job signs with the key in the repository's secrets `CT_ANDROID_KEYSTORE_BASE64`,
 `CT_ANDROID_KEYSTORE_PASSWORD`, `CT_ANDROID_KEY_ALIAS` and `CT_ANDROID_KEY_PASSWORD`, which
 `scripts/android-signing-key.sh` makes and uploads once (run it yourself; it never prints the
 password or the key). Without them it still builds, but leaves the APK out of the release (a
 warning in the run), since an APK signed with a build machine's key could never be updated by
-the next one. Keep the keystore and its password backed up outside GitHub: a new key would mean
-every user uninstalls the app once. The log of "Name the APK" shows the certificate's SHA-256,
-which is the same for every release. `scripts/bridge-release.sh` leaves the APK out of the
-repository under the old name.
+the next one; the IPA and everything else go out all the same. Keep the keystore and its password
+backed up outside GitHub: a new key would mean every user uninstalls the app once. The log of
+"Name the APK" shows the certificate's SHA-256, which is the same for every release.
+`scripts/bridge-release.sh` leaves the APK and the IPA out of the repository under the old name:
+nothing from before the rename looks for them.
+
+**Short addresses.** The website gives the apps addresses of their own, which the README, the
+release notes and the app's Settings › Updates & logs use: `https://controltogether.com/app`, the
+apps' page; `/android` and `/tv` lead to the latest release's APK, `/ios` to its IPA. A TV types
+`controltogether.com/tv` into the Downloader app. They are the website's (`website/` and
+`scripts/website/`, kept next to the repository, not in it) and go live with its upload.
+
+**The page for web browsers** offers the apps only on a phone or tablet (`web/js/applink.js`): an
+invite or room link opened there gets **Open in the app**, with the same invite as
+`controltogether://…`, under Join, and the foot's **Get the app** leads to
+`https://controltogether.com/app` instead of the download for computers. The Pages workflow
+publishes the page as soon as `web/` changes on `main`, so merging the apps into `main` shows
+both at once: merge on the release's day, with the website's apps part, not before.
+
+**On the release's day,** in this order (the checklist to tick off: [mobile/RELEASE-DAY.md](../mobile/RELEASE-DAY.md)):
+
+1. Merge `mobile` into `main` and tag, as in "Publishing a release" above.
+2. Check the release: `ControlTogether-<version>-android.apk` and
+   `ControlTogether-<version>-ios-unsigned.ipa` with their `.sha256`, and the notes' part
+   "Phones, tablets and TVs". No APK means the signing key is missing from the secrets.
+3. Upload the website with its apps part switched on: the switch in `website/js/release.js`, then
+   `scripts/website/pack.py` and `scripts/website/upload.py`, as for every release.
+4. Open `https://controltogether.com/app`, `/tv`, `/android` and `/ios`: each leads to the
+   apps' page or to the release's file.
+5. Merge CryptoPad's branch `apps-release` (its README's "Play together" names the apps).
+6. The Reddit post and the Ko-fi texts.
 
 ### The rename to ControlTogether (0.9.0)
 
@@ -215,7 +264,8 @@ name (the whole list: `promo/naming/RENAME-INVENTORY.md`, kept outside the repos
   apps before 0.9.0 check for when they update themselves; the settings and
   keychain names (`QCoreApplication::applicationName`, `gui/src/keystore.cpp`);
   the bundle id `net.gamernova.psremoteplaytogether`; the Windows registry entries
-  (the uninstall key and the starts with the login); `psrpt://` invites,
+  (the uninstall key and the starts with the login); `psrpt://` invites where they go to
+  servers and other apps (people see and copy `controltogether://`, `gui/include/shownlink.h`),
   `.psrptpack`, `.psrptskin`, the `psrpt_*.php` servers and every `PSRPT_*`
   variable.
 - **The game computer and the relay** are called `controltogether-host` and
@@ -227,7 +277,8 @@ name (the whole list: `promo/naming/RENAME-INVENTORY.md`, kept outside the repos
   systemd unit `psrpt-host.service`, LaunchAgent `net.gamernova.psrpt-host`, log, folders
   (`~/.config/psrpt-host`, `~/.local/share/psrpt-host/psrpt-host.AppImage`) and Windows Run
   entry, the word `psrpt-host` in front of its commands (`….AppImage psrpt-host install`,
-  which units and update steps of 0.8.x say), the relay's link scheme `psrpt-relay://`, and
+  which units and update steps of 0.8.x say), the relay's link scheme `psrpt-relay://` where apps hand links on (the relay prints
+  `controltogether-relay://`), and
   the relay's folder `psrpt-relay` where one is there already (`coplay/tools/relay.cpp`).
 - **The repository under the old name:** apps before 0.9.0 look for
   `PSRemotePlayTogether-<version>-…` under

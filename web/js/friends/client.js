@@ -744,9 +744,9 @@ export class FriendsClient extends EventTarget {
     return s;
   }
 
-  /** The own friend link for the app. */
+  /** The own friend link for the app, as people see and copy it (apps from 0.9.0 read it; parseFriendLink both). */
   get link() {
-    return this.#enabled ? `psrpt://friend/${this.#linkPart()}` : '';
+    return this.#enabled ? `controltogether://friend/${this.#linkPart()}` : '';
   }
 
   /** The own friend link for a web browser. */
@@ -1186,7 +1186,7 @@ export class FriendsClient extends EventTarget {
     const opened = data ? await fc.openCodeLink(alias, data) : null;
     if (opened) {
       // The link it stands for, on this server: codes are looked up where they were put
-      let link = `psrpt://friend/${b64(opened.fp)}.${b64(opened.lk)}`;
+      let link = `controltogether://friend/${b64(opened.fp)}.${b64(opened.lk)}`;
       if (this.#server !== DEFAULT_SERVER) link += `?at=${percentEncode(this.#server)}`;
       this.#codeLinks.set(digits, link);
       return { link };
@@ -2571,7 +2571,8 @@ export class FriendsClient extends EventTarget {
       link.ek = await fc.generateKeyPair({ usage: 'ecdh' });
       link.box = b64(await fc.linkBox(link.secret));
       if (this.#link !== link) return;
-      link.text = `psrpt://link/${b64(link.secret)}`;
+      // As people see and copy it; joinLink reads this and the "psrpt://link/" of apps before it
+      link.text = `controltogether://link/${b64(link.secret)}`;
       if (this.#server !== DEFAULT_SERVER) link.text += `?at=${percentEncode(this.#server)}`;
       this.#changed();
       // Part 0: only the hash of this side's key. The key itself comes once the other side has put

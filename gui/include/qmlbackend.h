@@ -278,6 +278,8 @@ public:
     Q_INVOKABLE void pcSetUpControllers();
     /** Linux: the command that lets the app add controllers; empty elsewhere. */
     Q_INVOKABLE QString pcFixCommand() const;
+    /** The QR code of an address as rows of modules ("0101..."), drawn by a Canvas as the stream scenes draw theirs (LiveScenes::QrRows). */
+    Q_INVOKABLE QVariantList qrRows(const QString &url) const;
     Q_INVOKABLE void pcCopyFixCommand() const;
     /** A permission the system wants first (macOS: Screen Recording); empty if none. */
     Q_INVOKABLE QString pcPermission() const;

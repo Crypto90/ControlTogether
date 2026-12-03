@@ -172,7 +172,7 @@ class QmlSettings : public QObject
     Q_PROPERTY(bool hasPurchases READ hasPurchases NOTIFY codeChanged)
     /**
      * The look of the week (docs/stream-scenes.md): a notice when a new look comes, also without
-     * using stream scenes ("Tell me on Monday"), and a supporter's new looks installed by themselves.
+     * using stream scenes ("Tell me on Friday"), and a supporter's new looks installed by themselves.
      */
     Q_PROPERTY(bool looksTellMe READ looksTellMe WRITE setLooksTellMe NOTIFY looksWeeklyChanged)
     Q_PROPERTY(bool looksAutoInstall READ looksAutoInstall WRITE setLooksAutoInstall NOTIFY looksWeeklyChanged)

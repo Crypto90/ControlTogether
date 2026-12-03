@@ -641,7 +641,7 @@ function demoData(real) {
     joinMode: 'web', joinShown: 'play.controltogether.com', qr: '/scene/qr.svg?demo=1',
     steps: ['Open the link below in Chrome, Edge, Firefox or Safari.',
       'Pick “Late night boss practice” under Public rooms.',
-      'Plug in a controller and knock – Nova lets you in.'],
+      'Connect a controller and knock – Nova lets you in.'],
     countdown: `${pad(Math.floor(left / 60))}:${pad(left % 60)}`, progress: 1 - left / 300,
     breakMinutes: 5, togetherText: '2 h 14 min', seenNames: ['Nova', 'Leo', 'Mia', 'Alex'], seenCount: 4,
     connection: [{ what: 'Console', state: 'Reconnecting…', tone: 'wait' }, { what: 'Voice chat', state: 'Connected', tone: 'good' },

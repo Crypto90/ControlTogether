@@ -12,15 +12,11 @@ namespace coplay {
 
 static const char kScheme[] = "psrpt://";
 
-std::string WithOldScheme(const std::string &text)
+/** Each `from` where a link starts replaced by its `to`; longest first in `schemes`. */
+static std::string SwapSchemes(const std::string &text, const std::pair<const char *, const char *> (&schemes)[2])
 {
-	// Longest first: "controltogether-relay://" is not "controltogether://" with something before it
-	static const std::pair<const char *, const char *> kSchemes[] = {
-		{ "controltogether-relay://", "psrpt-relay://" },
-		{ "controltogether://", "psrpt://" },
-	};
 	std::string out = text;
-	for(const auto &scheme : kSchemes)
+	for(const auto &scheme : schemes)
 	{
 		const std::string from = scheme.first, to = scheme.second;
 		for(size_t at = out.find(from); at != std::string::npos; at = out.find(from, at + 1))
@@ -34,6 +30,25 @@ std::string WithOldScheme(const std::string &text)
 		}
 	}
 	return out;
+}
+
+std::string WithOldScheme(const std::string &text)
+{
+	// Longest first: "controltogether-relay://" is not "controltogether://" with something before it
+	static const std::pair<const char *, const char *> kSchemes[] = {
+		{ "controltogether-relay://", "psrpt-relay://" },
+		{ "controltogether://", "psrpt://" },
+	};
+	return SwapSchemes(text, kSchemes);
+}
+
+std::string WithNewScheme(const std::string &text)
+{
+	static const std::pair<const char *, const char *> kSchemes[] = {
+		{ "psrpt-relay://", "controltogether-relay://" },
+		{ "psrpt://", "controltogether://" },
+	};
+	return SwapSchemes(text, kSchemes);
 }
 
 Secret GenerateSecret()

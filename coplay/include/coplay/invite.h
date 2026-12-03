@@ -43,12 +43,16 @@ constexpr size_t kInviteNameMax = 32;
 
 /**
  * The project's links under the name it has since 0.9.0: "controltogether://…" for "psrpt://…" and
- * "controltogether-relay://…" for "psrpt-relay://…". Versions from 0.9.0 on read both; they write the old
- * schemes until apps before 0.9.0 are gone, which read only those. Returns `text` with a new
- * scheme where a link starts (at its beginning, or after a space, a quote or a "#") replaced by
- * the old one, everything else as it was.
+ * "controltogether-relay://…" for "psrpt-relay://…". Versions from 0.9.0 on read both. What goes to
+ * servers and to other apps keeps the old schemes until apps before 0.9.0 are gone, which read only
+ * those; what a person sees or copies has the new ones (WithNewScheme). Returns `text` with a new
+ * scheme where a link starts (at its beginning, or after a space, a quote, a "#", "<" or "(")
+ * replaced by the old one, everything else as it was.
  */
 std::string WithOldScheme(const std::string &text);
+
+/** The other way: the old schemes where a link starts replaced by the new ones, for people to see. */
+std::string WithNewScheme(const std::string &text);
 
 std::string EncodeInvite(const Invite &invite);
 /**

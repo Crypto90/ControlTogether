@@ -12,12 +12,12 @@
 
 **Play your games together, from anywhere: on a PS5 or PS4, on your PC or Mac, or on an Xbox.**
 
-PS5, PS4, PC, Mac, Xbox and Steam Deck · everybody on one player, or each their own on a PC · voice chat, webcams, friends and going live on Twitch
+PS5, PS4, PC, Mac, Xbox and Steam Deck · everybody on one player, or each their own on a PC · voice chat, webcams, friends and going live on Twitch · on your computer, phone, tablet or TV
 
 [![Website](https://img.shields.io/badge/Website-controltogether.com-a77bff?style=for-the-badge)](https://controltogether.com/)
 [![GitHub Release](https://img.shields.io/github/v/release/Crypto90/ControlTogether?style=for-the-badge&color=00d2ff&logo=github)](https://github.com/Crypto90/ControlTogether/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Crypto90/ControlTogether/total?style=for-the-badge&color=8c52ff&logo=github)](https://github.com/Crypto90/ControlTogether/releases)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-0078d4?style=for-the-badge)](#-download)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android%20%7C%20iOS-0078d4?style=for-the-badge)](#-download)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-10b981?style=for-the-badge)](./COPYING)
 [![Build Status](https://img.shields.io/github/actions/workflow/status/Crypto90/ControlTogether/build.yml?branch=main&style=for-the-badge&logo=githubactions)](https://github.com/Crypto90/ControlTogether/actions)
 [![Reddit](https://img.shields.io/badge/Community-r%2FControlTogether-ff4500?logo=reddit&logoColor=white&style=for-the-badge)](https://www.reddit.com/r/ControlTogether/)
@@ -26,6 +26,7 @@ PS5, PS4, PC, Mac, Xbox and Steam Deck · everybody on one player, or each their
 
 <p align="center">
   <a href="#-download"><b>Download</b></a> •
+  <a href="#-phones-tablets-and-tvs"><b>Phones &amp; TVs</b></a> •
   <a href="#-what-you-can-do-with-it"><b>What it's for</b></a> •
   <a href="#-who-controls-the-game"><b>Who controls</b></a> •
   <a href="#-key-features"><b>Features</b></a> •
@@ -43,7 +44,7 @@ PS5, PS4, PC, Mac, Xbox and Steam Deck · everybody on one player, or each their
 
 Remember handing the controller to a friend on the couch? **ControlTogether does that over the internet**, and without anybody waiting for their turn.
 
-One of you shares a game: a **PS5 or PS4** through Remote Play, a game on your **Windows, Linux or Mac** computer, your **Xbox** through the Xbox app, or a **Steam Deck** or gaming PC as a [game computer](#-a-game-computer-your-steam-deck-or-pc-as-the-console). Friends join with an invite link, in the app or straight in a web browser, see the same picture, hear the same sound and plug in their own controller. A console sees all of you as one controller, so **any single-player game becomes something you play together**: GTA 6, souls-likes such as Elden Ring, story games, open worlds. On a computer your friends can also be **players 2, 3 and 4**, so a couch co-op game plays over the internet.
+One of you shares a game: a **PS5 or PS4** through Remote Play, a game on your **Windows, Linux or Mac** computer, your **Xbox** through the Xbox app, or a **Steam Deck** or gaming PC as a [game computer](#-a-game-computer-your-steam-deck-or-pc-as-the-console). Friends join with an invite link, in the app (on a computer, a phone, a tablet or a TV) or straight in a web browser, see the same picture, hear the same sound and connect their own controller. A console sees all of you as one controller, so **any single-player game becomes something you play together**: GTA 6, souls-likes such as Elden Ring, story games, open worlds. On a computer your friends can also be **players 2, 3 and 4**, so a couch co-op game plays over the internet.
 
 Voice chat, webcams, a text chat, [friends](#friends) and [public rooms](#public-rooms) are built in. And it makes a great stream: [go live on Twitch](#-going-live-from-the-app) straight from the app, or add the [overlay to OBS](#-streaming-with-obs), with every player, webcam and controller live and no capture card.
 
@@ -55,7 +56,7 @@ Voice chat, webcams, a text chat, [friends](#friends) and [public rooms](#public
 
 ## 🚀 Download
 
-Free, for Windows, macOS and Linux. Everybody who uses the app in a session needs the same version. A friend who only wants to join needs no download at all: the host can send a link that opens in a [web browser](#join-from-a-web-browser-without-the-app).
+Free, for Windows, macOS and Linux, and as an app for [Android, iPhone and iPad](#-phones-tablets-and-tvs). Everybody who uses the app in a session needs the same version. A friend who only wants to join needs no download at all: the host can send a link that opens in a [web browser](#join-from-a-web-browser-without-the-app).
 
 > ✨ The project's website, **[controltogether.com](https://controltogether.com/#download)**, shows what it does and picks the download for your system.
 
@@ -70,6 +71,31 @@ Free, for Windows, macOS and Linux. Everybody who uses the app in a session need
 > 📁 All versions and what changed in each: [GitHub Releases](https://github.com/Crypto90/ControlTogether/releases) · [CHANGELOG.md](CHANGELOG.md)
 
 The builds are not signed with a paid developer certificate. On macOS the first start is blocked: open **System Settings → Privacy & Security** and choose **Open Anyway**. On Windows, choose **More info → Run anyway** if SmartScreen asks. The app tells you when a newer version is out.
+
+### 📱 Phones, tablets and TVs
+
+ControlTogether is also an app of its own for **Android** (phones, tablets, Android TV, Fire TV and handhelds such as the AYN Thor) and for **iPhone and iPad**. It does nearly everything the app for computers does: join a friend's session with a link, a room code or from the public rooms, with your controller or the controls on the screen; play your own **PS5, PS4 or game computer**, at home or away; **host** from the phone, its own screen too (**This device**); friends and chats, voice chat and webcams, room music, controller skins and going live on Twitch. It keeps in step with the app for computers, version for version. Not in a store yet: everything about it is at **[controltogether.com/app](https://controltogether.com/app)**.
+
+| Device | Download | How to install |
+| :--- | :---: | :--- |
+| **Android 7 or newer**, phones and tablets | [**⬇️ APK**](https://controltogether.com/android) | Open [controltogether.com/android](https://controltogether.com/android) on the device, then the downloaded `.apk`. Android asks once to let your browser or files app install apps: allow it. From then on the app updates itself, under **Settings › Updates** |
+| **Fire TV, Android TV** | [**⬇️ APK**](https://controltogether.com/tv) | Install the **Downloader** app (Amazon Appstore, Google Play), allow it to install apps, and enter the address `controltogether.com/tv`. Everything works with the remote |
+| **AYN Thor** | [**⬇️ APK**](https://controltogether.com/android) | The same APK, with its second screen: the game on one, the chat on the other |
+| **iPhone and iPad**, iOS 16 or newer | [**⬇️ IPA**](https://controltogether.com/ios) | The `.ipa` from [controltogether.com/ios](https://controltogether.com/ios) is unsigned: install it with **AltStore** or **Sideloadly** and a free Apple ID. It has to be signed again every 7 days; the App Store comes later |
+
+Every release on [GitHub Releases](https://github.com/Crypto90/ControlTogether/releases) carries them as `ControlTogether-<version>-android.apk` and `ControlTogether-<version>-ios-unsigned.ipa`. On a Fire TV stick, Developer Options have to be on first; step by step for every device, and how to build them yourself: [mobile/README.md](mobile/README.md).
+
+<div align="center">
+  <img src="docs/images/screenshots/phones/ios-start.jpg" alt="The app on an iPhone: Join a friend with a link or room code, Your PS5 or PS4, and This device to share the phone's own screen" width="200">
+  <img src="docs/images/screenshots/phones/ios-friends.jpg" alt="Friends in the iPhone app: see who plays, chat and agree on a time, private by design" width="200">
+  <img src="docs/images/screenshots/phones/ios-settings.jpg" alt="The iPhone app's settings: the mouse pointer, the hardware decoder, the picture at a friend's, HDR and the quality preset" width="200">
+  <img src="docs/images/screenshots/phones/ios-skins.jpg" alt="Controller skins in the iPhone app: how your controller looks to everybody, its shape and the free colours" width="200">
+  <br>
+  <img src="docs/images/screenshots/phones/android-start.jpg" alt="The Android app's start: Join a friend, and you as the others see you" width="200">
+  <img src="docs/images/screenshots/phones/android-playing.jpg" alt="The Android app in a friend's session: the game, the players, and the controls on the screen" width="560">
+</div>
+
+<sub>Pictures from the apps' automatic tests: the iOS simulator and the Android emulator, with a test picture as the game.</sub>
 
 ---
 
@@ -216,7 +242,7 @@ Guests need **no console and no account**. The invite contains the host's addres
   <tr>
     <td width="50%">
       <h3>🎨 Looks and controller skins</h3>
-      A <b>look</b> gives your stream scenes their own colours, background, music, alerts and typeface, with a new one every week. Your <b>controller skin</b> shows on everybody's game picture and in their streams: a free colour, or one of the project's skins.
+      A <b>look</b> gives your stream scenes their own colours, background, music, alerts and typeface, with a new one every Friday. Your <b>controller skin</b> shows on everybody's game picture and in their streams: a free colour, or one of the project's skins, a new one every Friday with its look.
     </td>
     <td width="50%">
       <h3>📺 Controller only</h3>
@@ -305,7 +331,7 @@ With a relay a room holds up to **16 players**, you included, instead of 8. Ever
 Press **Join…** on the start page, paste the invite (or type the twelve digits of the host's **room code**) and press **Join**. Tick **With my controller only** if you sit in front of the same TV and need no picture or sound. If the host lets each player in, you see "Waiting for the host to let you in…" until they do. Or from the command line:
 
 ```bash
-PSRemotePlayTogether --name Alex join "psrpt://host.example.org:9410/…"
+PSRemotePlayTogether --name Alex join "controltogether://host.example.org:9410/…"
 ```
 
 `PSRemotePlayTogether` is the program in the download, which keeps the project's name from before 0.9.0 (apps from then look for it when they update themselves): `PSRemotePlayTogether.exe` in the Windows zip, the `.AppImage` file itself on Linux, and `ControlTogether.app/Contents/MacOS/PSRemotePlayTogether` on macOS. Add `--controller-only` to join without picture and sound.
@@ -475,7 +501,7 @@ Controller looks: DualSense in white, Midnight Black, Cosmic Red, Nova Pink, Sta
 
 </details>
 
-> **Just your own controller in OBS, without a session?** [CryptoPad](https://github.com/Crypto90/CryptoPad) is the project's small free app for that: the controller in your hands live in an OBS browser source, every button, both triggers and the sticks, in the real colours of your PS5, PS4 or Xbox controller, or in one of the [controller skins](docs/controller-skins.md). Your skins and your supporter key work there too, with the same code. Windows, macOS and Linux, open source.
+> **Just your own controller in OBS, without a session?** [CryptoPad](https://github.com/Crypto90/CryptoPad) is the project's small free app for that: the controller in your hands live in an OBS browser source, every button, both triggers and the sticks, in the real colours of your PS5, PS4 or Xbox controller, or in one of the [controller skins](docs/controller-skins.md). Your skins and your supporter key work there too, with the same code. It also plays that controller on your PS5 or PS4 over Remote Play, or on a ControlTogether [game computer](#-a-game-computer-your-steam-deck-or-pc-as-the-console), controller only, while it keeps drawing it. Windows, macOS and Linux, open source.
 
 ---
 
@@ -492,7 +518,7 @@ Choose **Arrange** in the stream menu to drag the pieces into place; the mouse w
   </tr>
 </table>
 
-**Controller skins** (since 0.8.1): everybody's controller in the look they chose for it, a free colour or one of the project's skins, on the shape of the controller they hold (PS5, PS4 or Xbox, or the one they chose under **Controller shape**), also in the OBS overlay; or one colour for all on your screen. Choose yours under **Settings → Controller skins**: skins in the app only, a free colour and the shape in a browser too ([docs/controller-skins.md](docs/controller-skins.md)). Every skin is included for supporters, or on [Ko-fi](https://ko-fi.com/crypto90/shop): 3 € each, 5 € a look with its skin, any 4 of your choice 9 €. The same skins, with the same code, put your own controller into OBS with [CryptoPad](https://github.com/Crypto90/CryptoPad).
+**Controller skins** (since 0.8.1): everybody's controller in the look they chose for it, a free colour or one of the project's skins, on the shape of the controller they hold (PS5, PS4 or Xbox, or the one they chose under **Controller shape**), also in the OBS overlay; or one colour for all on your screen. Choose yours under **Settings → Controller skins**: skins in the app only, a free colour and the shape in a browser too ([docs/controller-skins.md](docs/controller-skins.md)). Every skin is included for supporters, or on [Ko-fi](https://ko-fi.com/crypto90/shop): 3 € each, 5 € a look with its skin, any 4 of your choice 9 €. A new skin comes every Friday, with its look. The same skins, with the same code, put your own controller into OBS with [CryptoPad](https://github.com/Crypto90/CryptoPad).
 
 Three looks: transparent without boxes (the default), glass boxes, dark boxes. A set of choices is a **preset**: make as many as you like, for example one for playing and one for watching, and switch between them at any time.
 
@@ -520,13 +546,16 @@ On a console, no: the console sees one controller, and all of you are that one p
 No. Only the host needs the game: the console and its PSN account, or the game on their computer. Guests need the invite and a controller (or keyboard and mouse), and either the app or just a web browser. Friends and chats need no account either.
 
 **Can a friend join without installing anything?**
-Yes: send them the **Web browser** invite, a link that opens in Chrome, Edge, Firefox or Safari. See [Join from a web browser](#join-from-a-web-browser-without-the-app).
+Yes: send them the **Web browser** invite, a link that opens in Chrome, Edge, Firefox or Safari. See [Join from a web browser](#join-from-a-web-browser-without-the-app). On a phone or tablet the page also offers **Open in the app**, for a friend who has [the app](#-phones-tablets-and-tvs) there.
+
+**Is there an app for my phone, tablet or TV?**
+Yes, for Android (also Fire TV, Android TV and the AYN Thor) and for iPhone and iPad: [Phones, tablets and TVs](#-phones-tablets-and-tvs). It joins, plays your own console, hosts and goes live like the app for computers.
 
 **Which games work?**
 On a PS5 or PS4, every game that works with Remote Play; a few games block single scenes for Remote Play, and the app says so when that happens. On a computer, anything that runs in a window: PC games, Steam, Epic and the other stores, emulators, cloud gaming, and an Xbox through the Xbox app. A game in exclusive fullscreen can stay black there (use borderless or windowed), and some anti-cheat systems refuse the virtual controllers friends play with.
 
 **Is my controller connected to the console or to the computer?**
-To the computer, by Bluetooth or cable. That holds for the host and for every guest.
+To the computer, by Bluetooth or cable, or to the phone, tablet or TV with the app. That holds for the host and for every guest.
 
 **Do I need a capture card to stream?**
 No. The game picture is in the app's window, which OBS can capture. Only if you play on the TV with **Controller only** does the picture come from somewhere else.
@@ -644,8 +673,8 @@ Everything in the app stays free, and so does running your own servers. A suppor
 - ♥ **next to your name** in every session, and **your public rooms first** in the room list, with a ♥;
 - **the project's relay**, for when your upload is too small for all your friends;
 - **a room link of your own**, `play.controltogether.com/r/yourname`, that always leads to the session you are hosting, whatever invite it has, with a preview of its own in chat apps, **also in your stream**: Play with us and the other scenes show it with its QR code, so viewers scan it and land in your session;
-- **every look for your stream scenes** while you're a supporter: colours, a background, music, alerts and a typeface of their own, and **a new one every week**, first for supporters (each one can also be bought on its own, and then stays yours for good);
-- **every controller skin**, also the new ones: everybody in your sessions sees yours, and [CryptoPad](https://github.com/Crypto90/CryptoPad) puts it on your own controller in OBS (each one can also be bought on its own, with its look, or four of your choice, and then stays yours for good);
+- **every look for your stream scenes** while you're a supporter: colours, a background, music, alerts and a typeface of their own, and **a new one every Friday**, first for supporters (each one can also be bought on its own, and then stays yours for good);
+- **every controller skin**, also the new one every Friday: everybody in your sessions sees yours, and [CryptoPad](https://github.com/Crypto90/CryptoPad) puts it on your own controller in OBS (each one can also be bought on its own, with its look, or four of your choice, and then stays yours for good);
 - **the app's name off your scenes**, if you like;
 - your name in the credits if you like, and a say in what comes next.
 

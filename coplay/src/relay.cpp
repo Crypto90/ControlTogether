@@ -156,7 +156,7 @@ bool DecodeRelayLink(const std::string &text, RelayLink &link, std::string *erro
 	std::string s = WithOldScheme(text.substr(a, b - a));
 	const size_t scheme_len = std::strlen(kRelayScheme);
 	if(s.size() < scheme_len || s.compare(0, scheme_len, kRelayScheme) != 0)
-		return fail("A relay's link starts with psrpt-relay://");
+		return fail("A relay's link starts with controltogether-relay://");
 	s = s.substr(scheme_len);
 	// What follows a "?": "name=value" joined by "&"; names this version does not know are skipped
 	std::string access;

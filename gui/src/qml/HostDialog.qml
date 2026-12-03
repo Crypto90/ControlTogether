@@ -1688,7 +1688,7 @@ DialogView {
                                         Layout.fillWidth: true
                                         visible: relayCard.mode === 2
                                         Accessible.name: qsTr("Relay link")
-                                        hint: qsTr("Paste the link your relay printed: psrpt-relay://…")
+                                        hint: qsTr("Paste the link your relay printed: controltogether-relay://…")
                                         echoMode: Chiaki.settings.streamerMode && readOnly ? TextInput.Password : TextInput.Normal
                                         text: Chiaki.settings.coplayRelay || ""
                                         onEditingFinished: Chiaki.settings.coplayRelay = text
@@ -2067,7 +2067,7 @@ DialogView {
                                         invite: Chiaki.settings.coplayInviteWeb || ""
                                         note: !Chiaki.settings.coplayMeetOn
                                               ? qsTr("Friends without the app could join from a web browser, but the meeting point that leads a browser to you is switched off in the Play Together settings.")
-                                              : qsTr("For friends without the app: they open this link in Chrome, Edge, Firefox or Safari, plug in a controller and play along.")
+                                              : qsTr("For friends without the app: they open this link in Chrome, Edge, Firefox or Safari, connect a controller and play along.")
                                     }
                                 }
 
