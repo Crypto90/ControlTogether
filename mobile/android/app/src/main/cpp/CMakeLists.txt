@@ -19,7 +19,9 @@ set(OPENSSL_USE_STATIC_LIBS TRUE)
 
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../../../../core" ctmobile)
 
-# Going live and the stream scenes' looks: live_*.cpp, looks_*.cpp
+# picture.cpp: the decoder chosen and the picture's own colours (OpenGL ES, the system's EGL and GLESv2);
+# jni_settings.cpp: the settings' servers, Recent sessions' look, the Jam, an app's sound as music;
+# going live and the stream scenes' looks: live_*.cpp, looks_*.cpp
 file(GLOB _ct_live_jni CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/live_*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/looks_*.cpp")
-add_library(controltogether SHARED jni.cpp jni_room.cpp hdr.cpp ${_ct_live_jni})
-target_link_libraries(controltogether PRIVATE ctmobile android log mediandk dl)
+add_library(controltogether SHARED jni.cpp jni_room.cpp jni_settings.cpp hdr.cpp picture.cpp ${_ct_live_jni})
+target_link_libraries(controltogether PRIVATE ctmobile android log mediandk dl EGL GLESv2)

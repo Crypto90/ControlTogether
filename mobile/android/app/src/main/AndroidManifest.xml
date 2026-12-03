@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- The voice chat, only once you switch it on -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- A Bluetooth headset's microphone chosen under Settings › Devices: its call mode (SoundDevices.kt) -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <!-- The webcam, only once you switch it on -->
     <uses-permission android:name="android.permission.CAMERA" />
@@ -33,6 +35,14 @@
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
     <!-- A DualSense on a USB cable: its haptics and adaptive triggers (DualSense.kt) -->
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+
+    <!-- Another app's sound as the room's music (AppSound.kt): the apps one opens, to choose from -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
 
     <application
         android:allowBackup="false"
@@ -76,7 +86,23 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
+            <!-- The desktop's command line for other apps and the icon's shortcuts (Automation.kt):
+                 join an invite or room code, share this device, play one's own console -->
+            <intent-filter>
+                <action android:name="net.gamernova.controltogether.action.JOIN" />
+                <action android:name="net.gamernova.controltogether.action.SHARE" />
+                <action android:name="net.gamernova.controltogether.action.PLAY" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
+
+        <!-- The local automation (Automation.kt): only with its key, while it is switched on -->
+        <receiver
+            android:name=".AutomationReceiver"
+            android:exported="true" />
 
         <!-- Sharing with friends while the app is in the background (HostingService.kt) -->
         <service

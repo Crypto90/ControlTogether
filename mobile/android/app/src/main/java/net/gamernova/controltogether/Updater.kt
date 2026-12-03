@@ -122,8 +122,9 @@ class Updater private constructor(context: Context) {
      */
     fun checkDaily(onNewVersion: (String) -> Unit = {}) {
         if (!automatic) return
+        // At every start, as the desktop's (not twice within a minute: the activity made again)
         val since = System.currentTimeMillis() - prefs.getLong("checked", 0L)
-        if (since in 0 until DAY) return
+        if (since in 0 until 60_000L) return
         check { found ->
             if (prefs.getString("told", "") != found) {
                 prefs.edit().putString("told", found).apply()

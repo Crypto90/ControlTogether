@@ -20,6 +20,8 @@ struct ControlTogetherApp: App {
                 .environmentObject(model)
                 .preferredColorScheme(.dark)
                 .onOpenURL { url in model.open(url.absoluteString) }
+                // Shortcuts, Siri and the icon's quick actions: the desktop's command line and automation (Automation.swift)
+                .modifier(AutomationHook(model: model))
                 .onReceive(FriendsNotify.shared.$opened.compactMap { $0 }) { chat in
                     FriendsNotify.shared.opened = nil
                     model.friendsOpen = true
@@ -170,6 +172,103 @@ final class AppModel: ObservableObject {
         // The sound runs from now on, so iOS keeps the app, and the sharing, going in the background
         s.audio.keepRunning()
         h.start(s)
+        // The room stays while the console sleeps, where the host wants it; friends ask to wake it
+        h.onWake = { [weak self] _ in self?.wakeRoomConsole() }
+        h.wakeOwn = { [weak self] in self?.wakeRoomConsole() }
+        h.onSlept = { [weak self] who in self?.say("\(who) left and put the console to sleep.") }
+        watchConsole(s)
+    }
+
+    /// The console sleeps and the room stays (Room stays while it sleeps), and while it is being woken.
+    @Published var roomAsleep = false
+    @Published var roomWaking = false {
+        didSet { hostShare?.waking = roomWaking } // the panel's line says it too
+    }
+    private var consoleWatch: AnyCancellable?
+    private var wakeWatch: AnyCancellable?
+    private var wakeFinder: ConsoleFinder?
+
+    /// A short notice on the start page or over the game, gone after a few seconds.
+    private func say(_ text: String) {
+        notice = text
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in if self?.notice == text { self?.notice = nil } }
+    }
+
+    /**
+     * While shared: one's own console's session ends (put to rest, lost) and the room stays, where the
+     * host wants it; once a woken console plays again, it is shared in that room.
+     */
+    private func watchConsole(_ s: ConsoleSession) {
+        consoleWatch = s.$state.sink { [weak self, weak s] st in
+            guard let self, let s, let h = self.hostShare else { return }
+            switch st {
+            case .playing:
+                guard self.roomAsleep else { return }
+                // $state says it before the session has it: shared a moment later
+                DispatchQueue.main.async {
+                    h.shareAgain(s)
+                    self.roomAsleep = false
+                    self.roomWaking = false
+                }
+            case .ended:
+                if self.roomAsleep {
+                    self.roomWaking = false // it did not wake: the room stays as it was
+                } else if self.settings.hostKeepRoomAsleep && !s.away && !s.isComputer {
+                    h.setAsleep(true)
+                    self.roomAsleep = true
+                }
+            default:
+                break
+            }
+        }
+    }
+
+    /// Wakes the console of the room that stayed (the host, or a friend who asks), then plays it again once it answers.
+    func wakeRoomConsole() {
+        guard roomAsleep, !roomWaking, hostShare != nil, let old = consoleSession, case .console(let c) = old.target else { return }
+        roomWaking = true
+        DispatchQueue.global().async { [weak self] in
+            if ct_console_wake(c.host, c.ps5 ? 1 : 0, c.key) == 0 {
+                DispatchQueue.main.async { self?.say("The console could not be woken from this device.") }
+            }
+        }
+        let f = ConsoleFinder(address: c.host)
+        wakeFinder = f
+        wakeWatch = f.$found.sink { [weak self] map in
+            let ready = map.values.contains { (!c.consoleId.isEmpty && $0.consoleId == c.consoleId || $0.host == c.host) && $0.state == "ready" }
+            guard ready else { return }
+            DispatchQueue.main.async { self?.resumeRoomConsole(c) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self, weak f] in
+            guard let self, let f, self.wakeFinder === f else { return }
+            self.stopWakeWatch()
+            self.roomWaking = false
+            self.say("The console did not wake up. You and your friends can try again.")
+        }
+    }
+
+    private func stopWakeWatch() {
+        wakeWatch = nil
+        wakeFinder?.close()
+        wakeFinder = nil
+    }
+
+    /// The woken console: a session of its own again, with the same sound (friends' voices and the music go on).
+    private func resumeRoomConsole(_ c: MyConsole) {
+        guard wakeFinder != nil else { return }
+        stopWakeWatch()
+        guard roomAsleep, hostShare != nil else { return }
+        let old = consoleSession
+        let s = ConsoleSession(target: .console(c), height: consoleStore.height, fps: consoleStore.fps, audio: old?.audio)
+        s.volume = Float(settings.gameVolume) / 100
+        s.audio.setVolumes(game: Float(settings.gameVolume) / 100, voices: Float(settings.voiceVolume) / 100,
+                           music: Float(settings.musicVolume) / 100)
+        s.onEffect = { [weak self] o in self?.pads.effect(o) }
+        s.onRumble = { [weak self] l, r in self?.rumble(l, r) }
+        consoleSession = s
+        s.begin()
+        watchConsole(s)
+        old?.close(keepSound: true)
     }
 
     /// This device's screen for friends: what the broadcast extension is to do, then iOS's window that starts it.
@@ -186,6 +285,21 @@ final class AppModel: ObservableObject {
             "supporter": settings.validSupporterKey,
             "meet": settings.meet,
             "stun": settings.stun,
+            // The room controls' and the Network page's (HostShare.roomSetup, in the extension)
+            "preview": choice.preview,
+            "port": settings.hostPort,
+            "webPort": settings.hostWebPort,
+            "address": settings.hostAddress,
+            "upnp": settings.hostUpnp,
+            // One's own servers, and Settings › This device's picture (SettingsPages.swift)
+            "meetServer": AppOptions.meetServer,
+            "roomsServer": AppOptions.roomsServer,
+            "pageServer": AppOptions.pageServer,
+            "height": DevicePicture.of(height: AppOptions.deviceHeight, fps: AppOptions.deviceFps, kbps: AppOptions.deviceKbps).height,
+            "fps": AppOptions.deviceFps,
+            "kbps": DevicePicture.of(height: AppOptions.deviceHeight, fps: AppOptions.deviceFps, kbps: AppOptions.deviceKbps).kbps,
+            // Streamer mode: no picture of the screen for the list of public rooms
+            "streamer": Streamer.shared.on,
         ])
     }
 
@@ -270,6 +384,10 @@ final class AppModel: ObservableObject {
     }
 
     func leaveConsole() {
+        consoleWatch = nil
+        stopWakeWatch()
+        roomAsleep = false
+        roomWaking = false
         stopSharing()
         letGoKeyMouse()
         pads.clearEffects()
@@ -379,6 +497,9 @@ final class AppModel: ObservableObject {
     }()
 
     init() {
+        // The log and the newer settings (SettingsPages.swift)
+        AppOptions.registerDefaults()
+        AppLog.start()
         // The intro film by itself once, at the first start of a new installation (one from before the film has seen it)
         let firstStart = UserDefaults.standard.string(forKey: "name") == nil && UserDefaults.standard.data(forKey: "recent") == nil
         if UserDefaults.standard.string(forKey: "intro") == nil {
@@ -421,6 +542,11 @@ final class AppModel: ObservableObject {
         // Friends start with the app, so that their news and messages come while it is open
         DispatchQueue.main.async { [weak self] in
             self?.friends.start()
+            // Once a day: whether a newer version is out (Settings › Updates says where)
+            ReleaseCheck.shared.checkDaily { [weak self] line in
+                self?.notice = line
+                DispatchQueue.main.asyncAfter(deadline: .now() + 8) { if self?.notice == line { self?.notice = nil } }
+            }
             if CommandLine.arguments.contains("--friends") { self?.openFriends() }
             if CommandLine.arguments.contains("--settings") { self?.settingsOpen = true } // the tests' way in
             if CommandLine.arguments.contains("--looks") {
@@ -471,6 +597,7 @@ final class AppModel: ObservableObject {
         sentKind = -1
         let s = Session(invite: invite, name: name.isEmpty ? "Player" : name, playerId: playerId, controller: shownKind(),
                         avatar: avatar, picture: Int32(picture), meet: settings.meet, stun: settings.stun, look: settings.ownLook())
+        s.controllerOnly = AppOptions.controllerOnly
         session = s
         applyVolumes()
         startHud(s)
@@ -586,7 +713,8 @@ struct RootView: View {
             // Going live: the stream's page, behind the game (LiveUI.swift)
             LiveLayer()
             if let console = model.consoleSession {
-                ConsolePlayView(session: console, pads: model.pads)
+                // A console woken in the room that stayed is a session of its own: its picture anew
+                ConsolePlayView(session: console, pads: model.pads).id(ObjectIdentifier(console))
             } else if let session = model.session {
                 PlayView(session: session, pads: model.pads)
             } else {

@@ -23,6 +23,7 @@
 #include <mutex>
 #include <string>
 #include <map>
+#include <set>
 #include <thread>
 #include <vector>
 
@@ -395,6 +396,48 @@ static void RoomExtras()
 		ct_session_free(c);
 	}
 
+	// Another app's sound as the room's music: Ben hears it and its name, the list's song stops
+	ct_music_play(hm, 0);
+	CHECK(WaitFor([&] { return ben.Has("music", "\"Morning Run\""); }, 4000));
+	ct_music_program(hm, "Radio App", "Morning Show");
+	CHECK(WaitFor([&] { return hm_seen.Says("\"program\":\"Radio App\""); }, 2000));
+	std::atomic<bool> radio_on{true};
+	std::thread radio([&] {
+		std::vector<int16_t> pcm(441 * 2, 1200);
+		while(radio_on)
+		{
+			ct_music_program_feed(hm, pcm.data(), 441, 2, 44100);
+			std::this_thread::sleep_for(std::chrono::milliseconds(10));
+		}
+	});
+	CHECK(WaitFor([&] { return ben.Has("music", "\"kind\":1") && ben.Has("music", "\"Radio App\""); }, 4000));
+	const int radio_before = ben.music_frames;
+	CHECK(WaitFor([&] { return ben.music_frames > radio_before + 10; }, 4000));
+	// The Jam: Ben gets the link; what is no Jam's link is refused
+	CHECK(ct_host_set_jam(hs, "https://example.org/jam") == 0);
+	CHECK(ct_host_set_jam(hs, "https://open.spotify.com/socialsession/abc123") == 1);
+	CHECK(WaitFor([&] { return ben.Has("music", "\"jam\":\"https://open.spotify.com/socialsession/abc123\""); }, 4000));
+	// With the controller only, Dan gets no music, while Ben does
+	RoomSeen dan;
+	ct_callbacks dcb = RoomCallbacks(dan);
+	ct_session *d = ct_session_new(inv, "Dan", 94, CT_CONTROLLER_DUALSENSE, &dcb, why, sizeof(why));
+	CHECK(d != nullptr);
+	if(d)
+	{
+		ct_session_set_controller_only(d, 1);
+		CHECK(ct_session_connect(d, why, sizeof(why)) == 1);
+		ct_session_start(d);
+		CHECK(WaitFor([&] { return hseen.Has("state", "\"Dan\""); }, 4000));
+		const int ben_now = ben.music_frames;
+		CHECK(WaitFor([&] { return ben.music_frames > ben_now + 25; }, 4000));
+		CHECK(dan.music_frames == 0);
+		ct_session_free(d);
+	}
+	ct_music_stop(hm);
+	CHECK(WaitFor([&] { return hm_seen.Says("\"program\":\"\"") && hm_seen.Says("\"on\":false"); }, 2000));
+	radio_on = false;
+	radio.join();
+
 	ct_music_free(am);
 	ct_music_free(hm);
 	hfeed.Stop();
@@ -457,6 +500,475 @@ static void TestVideoColour()
 	const std::vector<uint8_t> pps_only = AnnexB({ "4401c172b46240" });
 	CHECK(ct_video_color_read(CT_CODEC_H265, pps_only.data(), pps_only.size(), &c) == 0);
 	CHECK(ct_video_color_read(CT_CODEC_H265, pq.data(), 40, &c) == 0);
+}
+
+// ------------------------------------------------------------------ room controls (ctmobile.h "room controls")
+
+/** What a host of the room controls' test hears: its state, its events, what it sent the list. */
+struct ControlSeen
+{
+	std::mutex mutex;
+	std::string state, events;
+	std::vector<std::string> bodies;
+
+	bool Says(const std::string &part)
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		return state.find(part) != std::string::npos;
+	}
+	bool Heard(const std::string &part)
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		return events.find(part) != std::string::npos;
+	}
+	bool Sent(const std::string &part)
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		for(const std::string &b : bodies)
+			if(b.find(part) != std::string::npos)
+				return true;
+		return false;
+	}
+	/** The text of "key":"…" in the state, "" without. */
+	std::string Text(const std::string &key)
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		const size_t at = state.find("\"" + key + "\":\"");
+		if(at == std::string::npos)
+			return std::string();
+		const size_t from = at + key.size() + 4;
+		return state.substr(from, state.find('"', from) - from);
+	}
+	/** How many room codes (aliases) were sent to the list. */
+	size_t Codes()
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		std::set<std::string> aliases;
+		for(const std::string &b : bodies)
+		{
+			if(b.find("action=code") == std::string::npos)
+				continue;
+			const size_t at = b.find("alias=");
+			if(at != std::string::npos)
+				aliases.insert(b.substr(at + 6, 64));
+		}
+		return aliases.size();
+	}
+};
+
+static ct_callbacks ControlCallbacks(ControlSeen &seen)
+{
+	ct_callbacks cb{};
+	cb.user = &seen;
+	cb.state = [](void *u, const char *json) {
+		auto *s = static_cast<ControlSeen *>(u);
+		std::lock_guard<std::mutex> lock(s->mutex);
+		s->state = json;
+	};
+	cb.host_event = [](void *u, const char *json) {
+		auto *s = static_cast<ControlSeen *>(u);
+		std::lock_guard<std::mutex> lock(s->mutex);
+		s->events += json;
+		s->events += "\n";
+	};
+	// A list of public rooms of our own (no meeting point here)
+	cb.http_post = [](void *u, void *answer, const char *url, const char *body, uint32_t) -> int {
+		auto *s = static_cast<ControlSeen *>(u);
+		if(std::string(url).find("psrpt_rooms.php") == std::string::npos)
+			return 0;
+		{
+			std::lock_guard<std::mutex> lock(s->mutex);
+			s->bodies.push_back(body);
+		}
+		const char *ok = "{\"ok\":true,\"poll\":5000,\"refresh\":15000,\"preview\":20000}";
+		ct_http_answer(answer, 200, ok, std::strlen(ok));
+		return 1;
+	};
+	return cb;
+}
+
+/** A guest of the room controls' test: its state, the inputs, how it ended. */
+struct GuestSeen
+{
+	std::mutex mutex;
+	std::string state, inputs;
+	std::atomic<int> ended{-1};
+
+	bool Says(const std::string &part)
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		return state.find(part) != std::string::npos;
+	}
+	/** The buttons everybody's controllers make together, as the console gets them; -1 not yet. */
+	long Combined()
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		return JsonNumber(inputs, "buttons");
+	}
+};
+
+static ct_callbacks GuestCallbacks(GuestSeen &seen)
+{
+	ct_callbacks cb{};
+	cb.user = &seen;
+	cb.state = [](void *u, const char *json) {
+		auto *s = static_cast<GuestSeen *>(u);
+		std::lock_guard<std::mutex> lock(s->mutex);
+		s->state = json;
+	};
+	cb.inputs = [](void *u, const char *json) {
+		auto *s = static_cast<GuestSeen *>(u);
+		std::lock_guard<std::mutex> lock(s->mutex);
+		s->inputs = json;
+	};
+	cb.ended = [](void *u, int reason) { static_cast<GuestSeen *>(u)->ended = reason; };
+	return cb;
+}
+
+/**
+ * The desktop's player menu and room panel, from this device: let play and only watch, PS and Share,
+ * Mute for everybody, Room size, Remove and block, New invite and End for everyone (the room code
+ * follows), the console asleep and a friend asking to wake it, a knock, the live picture in the list,
+ * the separate invites; and a friend's mouse and keyboard (and the desktop) reaching a game computer.
+ */
+static void RoomControls()
+{
+	char why[256] = "";
+	ControlSeen hs;
+	ct_callbacks hcb = ControlCallbacks(hs);
+	ct_host *h = ct_host_new("Pocket", nullptr, 0, 7, 0, &hcb, why, sizeof(why));
+	CHECK(h != nullptr);
+	if(!h)
+		return;
+	// The Network page's settings, before sharing
+	CHECK(ct_host_set_ports(h, 70000, 0) == 0);
+	CHECK(ct_host_set_ports(h, 0, 0) == 1);
+	ct_host_set_public_address(h, " myhome.example.org ");
+	ct_host_set_upnp(h, 0);
+	CHECK(ct_host_set_max_guests(h, 20) == 7); // eight with the host, without a relay
+	ct_host_set_guests_may_wake(h, 1);
+	ct_host_set_room(h, "{\"public\":true,\"title\":\"Controls\",\"game\":\"Puzzle\",\"lang\":\"en\",\"console\":\"ps5\"}");
+	char inv[1024] = "";
+	CHECK(ct_host_start(h, "127.0.0.1", inv, sizeof(inv), why, sizeof(why)) == 1);
+	if(!inv[0])
+	{
+		ct_host_free(h);
+		return;
+	}
+	CHECK(WaitFor([&] { return hs.Says("\"maxGuests\":7") && hs.Says("\"maxGuestsLimit\":7"); }, 3000));
+	// The invites one by one: the address written down for friends elsewhere, this device's for the same network
+	CHECK(WaitFor([&] { return hs.Text("lan").find("://127.0.0.1:") != std::string::npos; }, 3000));
+	CHECK(hs.Text("internet").find("://myhome.example.org:") != std::string::npos);
+	CHECK(hs.Text("ipv6").empty() || hs.Text("ipv6").find("://[") != std::string::npos);
+	CHECK(std::string(inv).find("myhome.example.org") != std::string::npos); // the main invite leads there too
+	// Friends here join with the one for the same network (the name written down leads nowhere in this test)
+	std::snprintf(inv, sizeof(inv), "%s", hs.Text("lan").c_str());
+	CHECK(hs.Says("\"guestsMayWake\":true") && hs.Says("\"systemButtons\":true") && hs.Says("\"upnp\":{\"state\":0}"));
+	CHECK(WaitFor([&] { return hs.Sent("action=announce") && hs.Codes() == 1; }, 8000));
+	CHECK(hs.Sent("max=8"));
+	// The live picture in the list: off, the app is asked for none
+	CHECK(WaitFor([&] { return hs.Says("\"previewMs\":20000"); }, 5000));
+	ct_host_set_room_preview(h, 0);
+	CHECK(WaitFor([&] { return hs.Says("\"previewMs\":0") && hs.Says("\"preview\":false"); }, 3000));
+	ct_host_set_room_preview(h, 1);
+	CHECK(WaitFor([&] { return hs.Says("\"previewMs\":20000"); }, 3000));
+
+	// Ava plays along; what everybody presses together reaches the console with PS, until PS and Share are the host's
+	GuestSeen ava, ben;
+	ct_callbacks acb = GuestCallbacks(ava), bcb = GuestCallbacks(ben);
+	ct_session *a = ct_session_new(inv, "Ava", 401, CT_CONTROLLER_DUALSENSE, &acb, why, sizeof(why));
+	CHECK(a != nullptr);
+	if(!a)
+	{
+		ct_host_free(h);
+		return;
+	}
+	CHECK(ct_session_connect(a, why, sizeof(why)) == 1);
+	ct_session_start(a);
+	ct_session_want_inputs(a, 1);
+	CHECK(WaitFor([&] { return hs.Says("\"Ava\""); }, 3000));
+	ct_pad pad{};
+	pad.buttons = CT_BUTTON_CROSS | CT_BUTTON_PS;
+	CHECK(WaitFor([&] {
+		ct_session_set_pad(a, &pad);
+		const long b = ava.Combined();
+		return b >= 0 && (b & CT_BUTTON_CROSS) && (b & CT_BUTTON_PS);
+	}, 4000));
+	ct_host_set_system_buttons(h, 0);
+	CHECK(WaitFor([&] { return hs.Says("\"systemButtons\":false"); }, 2000));
+	CHECK(WaitFor([&] {
+		ct_session_set_pad(a, &pad);
+		const long b = ava.Combined();
+		return b >= 0 && (b & CT_BUTTON_CROSS) && !(b & CT_BUTTON_PS);
+	}, 4000));
+	// Only let them watch: nothing of Ava's reaches the console; Let them play: again
+	ct_host_set_can_control(h, 1, 0);
+	CHECK(WaitFor([&] { return ava.Says("\"canControl\":false"); }, 3000));
+	CHECK(WaitFor([&] {
+		ct_session_set_pad(a, &pad);
+		const long b = ava.Combined();
+		return b == 0;
+	}, 4000));
+	ct_host_set_can_control(h, 1, 1);
+	CHECK(WaitFor([&] {
+		ct_session_set_pad(a, &pad);
+		const long b = ava.Combined();
+		return b > 0 && (b & CT_BUTTON_CROSS);
+	}, 4000));
+	// Mute for everybody, and mouse and keyboard: the lists say so
+	ct_host_set_silenced(h, 1, 1);
+	CHECK(WaitFor([&] { return hs.Says("\"silenced\":true"); }, 3000));
+	ct_host_set_silenced(h, 1, 0);
+	CHECK(WaitFor([&] { return hs.Says("\"silenced\":false"); }, 3000));
+	ct_host_set_key_mouse(h, 1, 1);
+	CHECK(WaitFor([&] { return hs.Says("\"keyMouse\":true") && ava.Says("\"keyMouse\":true"); }, 3000));
+	ct_host_set_key_mouse(h, 1, 0);
+
+	// The console sleeps, the room stays; Ava may wake it, and asks
+	ct_host_set_console_asleep(h, 1);
+	CHECK(WaitFor([&] { return ava.Says("\"asleep\":true") && hs.Says("\"asleep\":true"); }, 3000));
+	CHECK(WaitFor([&] { return ava.Says("\"mayWake\":true"); }, 3000));
+	ct_session_wake(a);
+	CHECK(WaitFor([&] { return hs.Heard("\"event\":\"wake\"") && hs.Heard("\"name\":\"Ava\""); }, 3000));
+	ct_host_set_console_asleep(h, 0);
+	CHECK(WaitFor([&] { return ava.Says("\"asleep\":false"); }, 3000));
+
+	// Room size: the host and one friend; Ben is turned away until there is room
+	CHECK(ct_host_set_max_guests(h, 1) == 1);
+	CHECK(WaitFor([&] { return hs.Says("\"maxGuests\":1"); }, 2000));
+	CHECK(WaitFor([&] { return hs.Sent("max=2"); }, 6000));
+	ct_session *b = ct_session_new(inv, "Ben", 402, CT_CONTROLLER_XBOX, &bcb, why, sizeof(why));
+	CHECK(b != nullptr);
+	if(b)
+	{
+		CHECK(ct_session_connect(b, why, sizeof(why)) == 0);
+		ct_session_free(b);
+	}
+	CHECK(ct_host_set_max_guests(h, 3) == 3);
+	b = ct_session_new(inv, "Ben", 402, CT_CONTROLLER_XBOX, &bcb, why, sizeof(why));
+	CHECK(b && ct_session_connect(b, why, sizeof(why)) == 1);
+	if(b)
+		ct_session_start(b);
+	CHECK(WaitFor([&] { return hs.Says("\"Ben\""); }, 3000));
+	// Remove and block: Ben is out, and stays out
+	ct_host_block(h, 2);
+	CHECK(WaitFor([&] { return ben.ended == CT_END_REMOVED; }, 4000));
+	if(b)
+		ct_session_free(b);
+	CHECK(WaitFor([&] { return !hs.Says("\"Ben\""); }, 3000));
+	GuestSeen ben2;
+	ct_callbacks b2cb = GuestCallbacks(ben2);
+	ct_session *b2 = ct_session_new(inv, "Ben", 402, CT_CONTROLLER_XBOX, &b2cb, why, sizeof(why));
+	CHECK(b2 && ct_session_connect(b2, why, sizeof(why)) == 0);
+	if(b2)
+		ct_session_free(b2);
+
+	// New invite: Ava stays, the old invite leads nowhere, the new one works, a new room code replaces the old
+	const std::string old_invite = inv;
+	ct_host_new_invite(h);
+	CHECK(WaitFor([&] { return !hs.Text("lan").empty() && hs.Text("lan") != old_invite; }, 3000));
+	const std::string fresh = hs.Text("lan");
+	CHECK(hs.Text("invite").find("myhome.example.org") != std::string::npos);
+	CHECK(WaitFor([&] { return hs.Sent("action=uncode") && hs.Codes() == 2; }, 8000));
+	CHECK(ava.ended < 0 && hs.Says("\"Ava\""));
+	GuestSeen cleo;
+	ct_callbacks ccb = GuestCallbacks(cleo);
+	ct_session *c = ct_session_new(old_invite.c_str(), "Cleo", 403, CT_CONTROLLER_XBOX, &ccb, why, sizeof(why));
+	CHECK(c && ct_session_connect(c, why, sizeof(why)) == 0);
+	if(c)
+		ct_session_free(c);
+	c = ct_session_new(fresh.c_str(), "Cleo", 403, CT_CONTROLLER_XBOX, &ccb, why, sizeof(why));
+	CHECK(c && ct_session_connect(c, why, sizeof(why)) == 1);
+	if(c)
+		ct_session_start(c);
+	CHECK(WaitFor([&] { return hs.Says("\"Cleo\""); }, 3000));
+
+	// End for everyone, new invite: both leave, the next group comes with the newest one
+	ct_host_start_over(h);
+	CHECK(WaitFor([&] { return ava.ended == CT_END_HOST_ENDED && cleo.ended == CT_END_HOST_ENDED; }, 5000));
+	CHECK(WaitFor([&] { return !hs.Says("\"Ava\"") && !hs.Says("\"Cleo\""); }, 3000));
+	CHECK(WaitFor([&] { return hs.Text("lan") != fresh; }, 3000));
+	ct_session_free(a);
+	if(c)
+		ct_session_free(c);
+	ct_host_free(h);
+	CHECK(hs.Sent("action=remove"));
+
+	// Ask to join: somebody knocks, the app hears it, and lets them in
+	{
+		ControlSeen ks;
+		ct_callbacks kcb = ControlCallbacks(ks);
+		kcb.http_post = nullptr;
+		ct_host *k = ct_host_new("Door", nullptr, 0, 4, 2, &kcb, why, sizeof(why));
+		char kinv[1024] = "";
+		CHECK(k && ct_host_start(k, "127.0.0.1", kinv, sizeof(kinv), why, sizeof(why)) == 1);
+		if(k && kinv[0])
+		{
+			GuestSeen dee;
+			ct_callbacks dcb = GuestCallbacks(dee);
+			ct_session *d = ct_session_new(kinv, "Dee", 404, CT_CONTROLLER_DUALSENSE, &dcb, why, sizeof(why));
+			CHECK(d != nullptr);
+			std::atomic<int> in{-1};
+			std::thread t([&] {
+				char w[256] = "";
+				in = d ? ct_session_connect(d, w, sizeof(w)) : 0;
+			});
+			CHECK(WaitFor([&] { return ks.Heard("\"event\":\"knock\"") && ks.Heard("\"name\":\"Dee\""); }, 5000));
+			std::string id;
+			{
+				std::lock_guard<std::mutex> lock(ks.mutex);
+				const size_t at = ks.events.find("\"id\":\"");
+				if(at != std::string::npos)
+					id = ks.events.substr(at + 6, ks.events.find('"', at + 6) - at - 6);
+			}
+			ct_host_admit(k, id.c_str(), 1);
+			t.join();
+			CHECK(in == 1);
+			if(d)
+				ct_session_free(d);
+			// Who gets in, changed while sharing: Join and play, nobody knocks any more
+			CHECK(ks.Says("\"policy\":2"));
+			ct_host_set_join_policy(k, 0);
+			CHECK(WaitFor([&] { return ks.Says("\"policy\":0"); }, 2000));
+			GuestSeen fay;
+			ct_callbacks fcb2 = GuestCallbacks(fay);
+			ct_session *f = ct_session_new(kinv, "Fay", 406, CT_CONTROLLER_DUALSENSE, &fcb2, why, sizeof(why));
+			CHECK(f && ct_session_connect(f, why, sizeof(why)) == 1);
+			if(f)
+				ct_session_free(f);
+		}
+		ct_host_free(k);
+	}
+
+	// A game computer shared from here: a friend's mouse and keyboard, and the desktop, reach it
+	{
+		std::mutex gm;
+		std::string gpin;
+		std::map<GameComputerId, GcPairedApp> apps;
+		std::vector<KeyMouseState> desk;
+		GameComputerServer *srv = nullptr;
+		GameComputerServerConfig gcfg;
+		gcfg.port = 0;
+		gcfg.info.id = RandomGameComputerId();
+		gcfg.info.name = "den";
+		gcfg.info.kind = "steammachine";
+		gcfg.info.system = "linux";
+		gcfg.find_app = [&](const GameComputerId &id, GcPairedApp &out) {
+			std::lock_guard<std::mutex> lock(gm);
+			auto it = apps.find(id);
+			if(it == apps.end())
+				return false;
+			out = it->second;
+			return true;
+		};
+		gcfg.open_pin = [&](const std::string &, bool &shown, uint32_t &left) {
+			std::lock_guard<std::mutex> lock(gm);
+			gpin = RandomGameComputerPin();
+			shown = true;
+			left = 300;
+		};
+		gcfg.take_pin_try = [&](std::string &out, bool &) {
+			std::lock_guard<std::mutex> lock(gm);
+			if(gpin.empty())
+				return false;
+			out = gpin;
+			return true;
+		};
+		gcfg.on_paired = [&](const GcPairedApp &app) {
+			std::lock_guard<std::mutex> lock(gm);
+			apps[app.id] = app;
+			gpin.clear();
+		};
+		gcfg.on_session_request = [&](const GcPairedApp &, const GcHello &) {
+			std::thread([&] {
+				GcStatus st;
+				st.width = 1280;
+				st.height = 720;
+				st.fps = 60;
+				st.pads = 4;
+				AudioHeader au;
+				au.valid = true;
+				au.channels = 2;
+				au.bits = 16;
+				au.rate = 48000;
+				au.frame_size = 480;
+				srv->AcceptSession(st, au, VideoCodec::H264);
+			}).detach();
+		};
+		gcfg.on_desktop = [&](const KeyMouseState &state, int, int, bool gone) {
+			std::lock_guard<std::mutex> lock(gm);
+			if(!gone)
+				desk.push_back(state);
+		};
+		GameComputerServer server(gcfg);
+		srv = &server;
+		std::string gerr;
+		CHECK(server.Start(&gerr));
+		const std::string where = "127.0.0.1:" + std::to_string(server.Port());
+		char app_id[64] = "", pairing[512] = "";
+		ct_gc_new_app_id(app_id, sizeof(app_id));
+		CHECK(ct_gc_ask_pin(where.c_str(), app_id, "Phone") == 1);
+		std::string shown;
+		{
+			std::lock_guard<std::mutex> lock(gm);
+			shown = gpin;
+		}
+		CHECK(ct_gc_pair(where.c_str(), app_id, "Phone", GameComputerIdToString(gcfg.info.id).c_str(), shown.c_str(), pairing,
+			sizeof(pairing), why, sizeof(why)) == 1);
+		ct_gc *gc = ct_gc_new(where.c_str(), app_id, "Phone", pairing, 720, 60, nullptr, why, sizeof(why));
+		CHECK(gc && ct_gc_connect(gc, why, sizeof(why)) == 1);
+		ControlSeen gs;
+		ct_callbacks gscb = ControlCallbacks(gs);
+		gscb.http_post = nullptr;
+		ct_host *g = ct_host_new("Den", nullptr, 0, 4, 0, &gscb, why, sizeof(why));
+		char ginv[1024] = "";
+		CHECK(g && ct_host_start(g, "127.0.0.1", ginv, sizeof(ginv), why, sizeof(why)) == 1);
+		if(g && gc && ginv[0])
+		{
+			ct_host_share_gc(g, gc);
+			ct_host_set_key_mouse_newcomers(g, 1);
+			CHECK(WaitFor([&] { return gs.Says("\"keyMouseNewcomers\":true"); }, 2000));
+			GuestSeen eve;
+			ct_callbacks ecb = GuestCallbacks(eve);
+			ct_session *e = ct_session_new(ginv, "Eve", 405, CT_CONTROLLER_XBOX, &ecb, why, sizeof(why));
+			CHECK(e && ct_session_connect(e, why, sizeof(why)) == 1);
+			if(e)
+			{
+				ct_session_start(e);
+				CHECK(WaitFor([&] { return eve.Says("\"keyMouse\":true"); }, 3000)); // a newcomer gets it
+				// W held, the left button, the mouse moved: the game computer gets the keys and the pointer
+				const uint8_t w = 0x1A;
+				int moved = 0; // the movement's running total: the first only says where it starts
+				CHECK(WaitFor([&] {
+					moved += 100;
+					ct_session_key_mouse(e, 1, moved, 0, 0, 0, &w, 1, 0, 0, 0);
+					std::lock_guard<std::mutex> lock(gm);
+					for(const KeyMouseState &s : desk)
+						if(!s.keys.empty() && s.keys[0] == w && (s.buttons & 1) && s.x > 32768)
+							return true;
+					return false;
+				}, 5000));
+				ct_session_key_mouse(e, 0, moved, 0, 0, 0, nullptr, 0, 0, 0, 0);
+				// Let them control the game computer: the pointer where it points over the picture
+				ct_host_set_key_mouse(g, 1, 0);
+				ct_host_set_desktop(g, 1, 1);
+				CHECK(WaitFor([&] { return eve.Says("\"desktop\":true"); }, 3000));
+				std::this_thread::sleep_for(std::chrono::milliseconds(600)); // the pointer rested: anybody's
+				CHECK(WaitFor([&] {
+					ct_session_key_mouse(e, 0, 0, 0, 0, 0, nullptr, 0, 1, 12345, 54321);
+					std::lock_guard<std::mutex> lock(gm);
+					for(const KeyMouseState &s : desk)
+						if(s.x == 12345 && s.y == 54321)
+							return true;
+					return false;
+				}, 5000));
+				ct_session_free(e);
+			}
+		}
+		ct_host_free(g);
+		ct_gc_free(gc);
+		server.Stop();
+	}
 }
 
 int main()
@@ -609,6 +1121,120 @@ int main()
 	ct_session_set_avatar(s, mine.data(), mine.size()); // our picture, in the Hello
 
 	// Network & invites: what a settings page may type, and no meeting point (the invite's address only)
+	// The servers the settings name, as the desktop reads them
+	{
+		char url[512];
+		CHECK(ct_server_url(CT_SERVER_MEET, "", url, sizeof(url)) == 1 && std::string(url).find("psrpt_meet.php") != std::string::npos);
+		CHECK(ct_server_url(CT_SERVER_MEET, "off", url, sizeof(url)) == 1 && url[0] == 0);
+		CHECK(ct_server_url(CT_SERVER_MEET, "meet.example.org/m.php", url, sizeof(url)) == 1
+			&& std::string(url) == "https://meet.example.org/m.php");
+		CHECK(ct_server_url(CT_SERVER_MEET, "ftp://x", url, sizeof(url)) == 0);
+		CHECK(ct_server_url(CT_SERVER_ROOMS, "", url, sizeof(url)) == 1 && std::string(url).find("psrpt_rooms.php") != std::string::npos);
+		CHECK(ct_server_url(CT_SERVER_ROOMS, " OFF ", url, sizeof(url)) == 1 && url[0] == 0);
+		CHECK(ct_server_url(CT_SERVER_ROOMS, "rooms.example.org/list.php", url, sizeof(url)) == 1
+			&& std::string(url) == "https://rooms.example.org/list.php");
+		CHECK(ct_server_url(CT_SERVER_ROOMS, "http://rooms.example.org/list.php", url, sizeof(url)) == 0);
+		CHECK(ct_server_url(CT_SERVER_ROOMS, "http://127.0.0.1:8080/list.php", url, sizeof(url)) == 1);
+		CHECK(ct_server_url(CT_SERVER_ROOMS, "https:///x", url, sizeof(url)) == 0);
+		CHECK(ct_server_url(CT_SERVER_PAGE, "", url, sizeof(url)) == 1 && std::string(url).rfind("https://", 0) == 0);
+		CHECK(ct_server_url(CT_SERVER_PAGE, "example.org/play/", url, sizeof(url)) == 1 && std::string(url) == "https://example.org/play/");
+		CHECK(ct_server_url(CT_SERVER_PAGE, "example.org/#x", url, sizeof(url)) == 0);
+		CHECK(ct_protocol_version() > 0);
+		CHECK(ct_jam_check("https://open.spotify.com/socialsession/abc") == 1);
+		CHECK(ct_jam_check(" https://spotify.link/abc ") == 1);
+		CHECK(ct_jam_check("https://open.spotify.com/") == 0);
+		CHECK(ct_jam_check("https://evil.example/open.spotify.com/x") == 0);
+		CHECK(ct_jam_check("http://open.spotify.com/x") == 0);
+		// Recent sessions: no meeting point to ask, or no invite: unknown
+		ct_callbacks none{};
+		CHECK(ct_recent_look("controltogether://nothing", &none) == 0);
+		CHECK(ct_recent_look("not an invite", &none) == 0);
+	}
+
+	// Hosting with one's own servers: the meeting point and the list asked are one's own, the invite
+	// names the meeting point; Recent sessions' quiet look finds the host there (a meeting point in
+	// this process keeps the notes), and no longer once it has gone
+	{
+		struct OwnMeet
+		{
+			std::mutex mutex;
+			std::vector<std::string> urls;
+			std::map<std::string, std::string> host_notes; // room -> the host's note
+			bool Asked(const std::string &part)
+			{
+				std::lock_guard<std::mutex> lock(mutex);
+				for(const std::string &u : urls)
+					if(u.find(part) != std::string::npos)
+						return true;
+				return false;
+			}
+		} om;
+		auto field = [](const std::string &body, const std::string &key) {
+			const size_t at = body.find(key + "=");
+			if(at == std::string::npos)
+				return std::string();
+			const size_t from = at + key.size() + 1;
+			return body.substr(from, body.find('&', from) - from);
+		};
+		static std::function<std::string(const std::string &, const std::string &)> take;
+		take = field;
+		ct_callbacks mcb{};
+		mcb.user = &om;
+		mcb.http_post = [](void *u, void *answer, const char *url, const char *body, uint32_t) -> int {
+			auto *m = static_cast<OwnMeet *>(u);
+			std::lock_guard<std::mutex> lock(m->mutex);
+			m->urls.push_back(url);
+			std::string reply;
+			if(std::string(url).find("own-meet") != std::string::npos)
+			{
+				const std::string room = take(body, "room"), role = take(body, "role"), note = take(body, "note");
+				if(role == "h")
+				{
+					if(note.empty())
+						m->host_notes.erase(room);
+					else
+						m->host_notes[room] = note;
+					reply = "psrpt-meet 1\npoll 1000\n";
+				}
+				else
+				{
+					reply = "psrpt-meet 1\n";
+					auto it = m->host_notes.find(room);
+					if(it != m->host_notes.end())
+						reply += "note " + it->second + "\n";
+				}
+			}
+			else
+				reply = "{\"ok\":true,\"poll\":5000}";
+			ct_http_answer(answer, 200, reply.data(), reply.size());
+			return 1;
+		};
+		char why[256] = "";
+		ct_host *hs = ct_host_new("Own", nullptr, 0, 4, 0, &mcb, why, sizeof(why));
+		CHECK(hs != nullptr);
+		if(hs)
+		{
+			CHECK(ct_host_set_network(hs, 1, "off") == 1);
+			CHECK(ct_host_set_servers(hs, "own-meet.example.org/meet.php", "https://own-rooms.example.org/rooms.php", "") == 1);
+			CHECK(ct_host_set_servers(hs, "own-meet.example.org/meet.php", "http://own-rooms.example.org/rooms.php", "") == 0);
+			CHECK(ct_host_set_servers(hs, "own-meet.example.org/meet.php", "https://own-rooms.example.org/rooms.php", "") == 1);
+			ct_host_set_room(hs, "{\"public\":true,\"title\":\"Own\",\"game\":\"\",\"lang\":\"\",\"console\":\"\",\"cover\":\"\"}");
+			char inv[1024] = "";
+			CHECK(ct_host_start(hs, nullptr, inv, sizeof(inv), why, sizeof(why)) == 1);
+			CHECK(std::string(inv).find("own-meet.example.org") != std::string::npos);
+			CHECK(WaitFor([&] { return om.Asked("https://own-meet.example.org/meet.php") && om.Asked("https://own-rooms.example.org/rooms.php"); }, 8000));
+			CHECK(!om.Asked("psrpt_rooms.php"));
+			CHECK(WaitFor([&] { std::lock_guard<std::mutex> lock(om.mutex); return !om.host_notes.empty(); }, 8000));
+			CHECK(ct_recent_look(inv, &mcb) == 1);
+			ct_host_free(hs);
+			{
+				std::lock_guard<std::mutex> lock(om.mutex);
+				om.host_notes.clear(); // the meeting point forgets a host that has gone
+			}
+			CHECK(ct_recent_look(inv, &mcb) == 2);
+		}
+	}
+
 	CHECK(ct_stun_check("") == 1);
 	CHECK(ct_stun_check("off") == 1);
 	CHECK(ct_stun_check("stun.example.org:3478") == 1);
@@ -1472,6 +2098,7 @@ int main()
 	}
 
 	RoomExtras();
+	RoomControls();
 
 	std::printf("ctmobile %s: %s\n", ct_version(), failures ? "FAILED" : "all passed");
 	return failures ? 1 : 0;

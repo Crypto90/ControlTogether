@@ -168,6 +168,14 @@ typedef struct ct_callbacks
 	 * sends them, and a host whose console does (the session asks for them when this is set).
 	 */
 	void (*haptics)(void *user, const int16_t *pcm, size_t frames, int rate);
+	/*
+	 * Sharing (ct_host_*): something in the room the app tells about or acts on, as JSON with "event":
+	 * "knock" ({"id","name","web"}: somebody waits to be let in, ct_host_admit), "wake" ({"slot","name"}:
+	 * a friend asks to wake the sleeping console, ct_host_set_guests_may_wake), "sleep" ({"slot","name"}:
+	 * the last friend out put the console or game computer to rest, ct_host_set_guests_may_sleep; done
+	 * already: the console's session ends by itself).
+	 */
+	void (*host_event)(void *user, const char *json);
 } ct_callbacks;
 
 /* For http_post: the meeting point's answer. */
@@ -594,6 +602,64 @@ int ct_host_chat(ct_host *host, const char *text);
 /* Stops sharing (the source goes on by itself) and frees it. */
 void ct_host_free(ct_host *host);
 
+/*
+ * ---- room controls: what the desktop's player menu and room panel do, while sharing runs (most
+ * may also be set before ct_host_start, and hold from then on). The state says how they stand:
+ * each player's "silenced" and "keyMouse"; the room's "maxGuests", "maxGuestsLimit" (7, or 15 with a
+ * relay), "systemButtons", "guestsMayWake", "guestsMaySleep", "asleep", "keyMouseNewcomers",
+ * "preview", "port", "webPort", "invites" {"lan","internet","ipv6","web"} (each "" when there is
+ * none; with a relay "lan" and "internet" are the same), and "upnp" {"state" (0 off, 1 asking the
+ * router, 2 answered),"problem" (0 none, 1 no router answered, 2 the router has no address of the
+ * internet),"external","ports":[{"port","outcome" (0 waiting, 1 opened, 2 forwarded by hand,
+ * 3 taken by another device, 4 refused)}]}.
+ */
+/* Let them play (1) or Only let them watch (0); the choice holds when they come back. */
+void ct_host_set_can_control(ct_host *host, int slot, int allowed);
+/* Mute for everybody: a friend's microphone is no longer passed on to the others (1), or again (0). */
+void ct_host_set_silenced(ct_host *host, int slot, int silenced);
+/* Remove and block: out, and turned away for the rest of the session. */
+void ct_host_block(ct_host *host, int slot);
+/* Who gets in from now on, as ct_host_new's policy (0 Join and play, 1 Join as viewers, 2 Ask to join); "policy" in the state. */
+void ct_host_set_join_policy(ct_host *host, int policy);
+/* Room size: friends besides the host, 1 to 7 (15 with a relay); fewer than are in removes nobody. What holds now. */
+int ct_host_set_max_guests(ct_host *host, int max_guests);
+/*
+ * New invite: from now on only the new key gets in; the invites, the link for web browsers and the
+ * room code follow (the state). Who is in stays; whose connection breaks needs the new one.
+ */
+void ct_host_new_invite(ct_host *host);
+/* End for everyone, new invite: every friend leaves, the chat starts empty, the game goes on. */
+void ct_host_start_over(ct_host *host);
+/* PS and Share for guests: whether friends' PS and Share (Create) buttons reach the console. */
+void ct_host_set_system_buttons(ct_host *host, int allowed);
+/* Last one out may rest it: the last friend who leaves may put the console or game computer to rest. */
+void ct_host_set_guests_may_sleep(ct_host *host, int allowed);
+/* Room stays while it sleeps: friends may wake the sleeping console (host_event "wake"). */
+void ct_host_set_guests_may_wake(ct_host *host, int allowed);
+/*
+ * The console sleeps and the room stays (1): it is shared no more (the app may free it), friends
+ * see that it sleeps; 0, or ct_host_share_console() with the console awake again, ends that.
+ */
+void ct_host_set_console_asleep(ct_host *host, int asleep);
+/*
+ * Mouse and keyboard, for a shared game computer: a friend's go to it (keys together, the pointer
+ * one at a time), or not; newcomers get what ct_host_set_key_mouse_newcomers() says. A friend let
+ * control the game computer (ct_host_set_desktop) points over its picture.
+ */
+void ct_host_set_key_mouse(ct_host *host, int slot, int allowed);
+void ct_host_set_key_mouse_newcomers(ct_host *host, int allowed);
+/* Live picture in the list: a public room's pictures of the game for the list ("previewMs" is 0 while off). On at first. */
+void ct_host_set_room_preview(ct_host *host, int on);
+/*
+ * Before ct_host_start, as the desktop's Network page: the UDP port (0 any free one) and the one for
+ * friends in a web browser (0: the next one, or any where the first is any); this device's own
+ * address on the internet ("" none: found by itself), a name such as myhome.dyndns.org too; whether
+ * the router is asked to forward the ports while sharing (UPnP). 0 for a port that is none.
+ */
+int ct_host_set_ports(ct_host *host, int port, int web_port);
+void ct_host_set_public_address(ct_host *host, const char *address);
+void ct_host_set_upnp(ct_host *host, int on);
+
 /* ------------------------------------------------------------------ the picture's colours */
 
 /*
@@ -611,6 +677,48 @@ typedef struct ct_video_color
 	int hdr;
 } ct_video_color;
 int ct_video_color_read(int codec, const uint8_t *data, size_t size, ct_video_color *out);
+
+/* ------------------------------------------------------------------ the picture's own colours, a decoder on the processor */
+
+/*
+ * The desktop's Settings › Picture › Custom renderer settings › Colour (libplacebo's colour
+ * adjustment), for the apps' own drawing of the picture (ctpicture.cpp). Ranges and the neutral
+ * value as the desktop's: brightness -1..1 (0), contrast 0..100 (1), saturation 0..100 (1), hue
+ * 0..6.28 radians (0), gamma 0..100 (1), temperature -1.143..5.286 (0 is 6500 K, 1 more is 3500 K
+ * more: 1667 K to 25000 K).
+ */
+typedef struct ct_picture_adjust
+{
+	float brightness, contrast, saturation, hue, gamma, temperature;
+} ct_picture_adjust;
+void ct_picture_neutral(ct_picture_adjust *a);
+/* 1 when it changes nothing (the picture can go to the screen as it is). */
+int ct_picture_is_neutral(const ct_picture_adjust *a);
+/*
+ * What it does to a pixel (R'G'B' 0..1, as decoded, before the screen): rgb = M * rgb + offset,
+ * then pow(max(rgb, 0), exponent). m[0..8] is M row by row, m[9..11] the offset; the exponent is
+ * returned (1 / gamma; a gamma of 0 makes everything black, as on the desktop).
+ */
+float ct_picture_matrix(const ct_picture_adjust *a, float m[12]);
+
+/*
+ * A decoder on the processor (the desktop's Hardware decoder › Off: the processor), for where the
+ * device's own fails: FFmpeg's libavcodec with only its H.264 and H.265 decoders, where the core
+ * was built with it (CTMOBILE_FFMPEG; the iOS app). ct_softdec_available says whether it was.
+ */
+typedef struct ct_softdec ct_softdec;
+int ct_softdec_available(void);
+/* For CT_CODEC_*; NULL without the decoder. */
+ct_softdec *ct_softdec_new(int codec);
+/*
+ * One access unit as video_frame gives it (Annex B; parameter sets in band before a key frame).
+ * 1 when a picture is ready (its size and range in the out values), 0 when none is yet, -1 on an
+ * error (the next key frame starts again).
+ */
+int ct_softdec_decode(ct_softdec *d, const uint8_t *data, size_t size, int *width, int *height, int *full_range);
+/* The ready picture as 8-bit NV12: the luma, then Cb and Cr side by side at half the size (10-bit is shifted down). */
+void ct_softdec_nv12(ct_softdec *d, uint8_t *y, size_t y_stride, uint8_t *uv, size_t uv_stride);
+void ct_softdec_free(ct_softdec *d);
 
 /* The version of the co-play protocol and of this library ("1.0.1"). */
 const char *ct_version(void);

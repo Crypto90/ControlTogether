@@ -180,13 +180,17 @@ object FriendsNotify {
         val tag = item.optString("tag").ifEmpty { "psrpt-friends" }
         val chat = item.optString("chat")
         val title = item.optString("title")
-        val body = item.optString("body")
-        val fresh = item.optJSONArray("lines")?.let { a -> (0 until a.length()).map { a.optString(it) } }?.takeIf { it.isNotEmpty() } ?: listOf(body)
+        // Show the words in notifications (Settings › Notifications): off, who wrote and not what
+        val words = Options(c).notifyWords || kind != "message"
+        val said = item.optString("body")
+        val fresh = if (!words) emptyList()
+            else item.optJSONArray("lines")?.let { a -> (0 until a.length()).map { a.optString(it) } }?.takeIf { it.isNotEmpty() } ?: listOf(said)
         // Still shown from before (by this process or an earlier one): its lines stay above the new ones
         val before = if (kind != "message") null
             else runCatching { nm.activeNotifications.firstOrNull { it.tag == tag && it.id == ID }?.notification?.extras }.getOrNull()
-        val lines = ((before?.getStringArray(EXTRA_LINES)?.toList() ?: emptyList()) + fresh).takeLast(MAX_LINES)
+        val lines = if (!words) emptyList() else ((before?.getStringArray(EXTRA_LINES)?.toList() ?: emptyList()) + fresh).takeLast(MAX_LINES)
         val count = (before?.getInt(EXTRA_COUNT) ?: 0) + item.optInt("count", 1).coerceAtLeast(1)
+        val body = if (words) said else if (count > 1) "$count new messages" else "New message"
 
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val open = PendingIntent.getActivity(

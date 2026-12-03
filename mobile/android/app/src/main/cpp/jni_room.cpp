@@ -344,3 +344,8 @@ JNIEXPORT jlongArray JNICALL FN(videoNumbers)(JNIEnv *env, jobject, jlong sessio
 }
 
 } // extern "C"
+
+// For the settings' part (jni_settings.cpp): the core's player of a handle
+namespace ctjni {
+ct_music *MusicOf(jlong h) { return h ? M(h)->music : nullptr; }
+}

@@ -12,9 +12,8 @@ struct HomeView: View {
     @State private var text = ""
     @State private var error = ""
     @State private var busy = false
-    @State private var rooms: [PublicRoom]?
-    @State private var roomsError = ""
-    @State private var loading = false
+    @ObservedObject private var streamer = Streamer.shared
+    @State private var controllerOnly = AppOptions.controllerOnly
     @State private var photo: PhotosPickerItem?
     /// Share with friends for This device, over the page.
     @State private var deviceSetup = false
@@ -29,8 +28,9 @@ struct HomeView: View {
                 GameComputersSection()
                 DeviceShareSection(share: model.deviceShare) { deviceSetup = true }
                 nameCard
-                if !model.recent.isEmpty { recentSection }
-                roomsSection
+                // Recent sessions and public rooms as the desktop's (PublicRooms.swift)
+                if !model.recent.isEmpty { RecentSessionsSection() }
+                PublicRoomsSection { model.join($0.invite) }
                 Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") · controltogether.com")
                     .font(Ct.font(12)).foregroundColor(Ct.textDim)
                     .padding(.top, 10).padding(.bottom, 28)
@@ -40,7 +40,6 @@ struct HomeView: View {
             .frame(maxWidth: .infinity)
         }
         .background(LinearGradient(colors: [Ct.ground, Ct.field], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
-        .task { await refresh() }
         .onAppear { if !model.link.isEmpty { text = model.link } }
         .onChange(of: model.link) { link in if !link.isEmpty { text = link } }
         .onChange(of: scenePhase) { phase in if phase == .active { model.deviceShare.refresh() } }
@@ -96,7 +95,14 @@ struct HomeView: View {
             Text("Join a friend").font(Ct.font(17, .bold)).foregroundColor(Ct.text)
             Text("Paste the invite link they sent you, or type the room code from their screen.")
                 .font(Ct.font(14)).foregroundColor(Ct.textSoft).padding(.top, 4).padding(.bottom, 12)
-            TextField("", text: $text, prompt: Text("controltogether://…  or  1234 5678 9012").foregroundColor(Ct.textDim))
+            // Streamer mode: an invite on the screen is no invite on the stream
+            Group {
+                if streamer.on {
+                    SecureField("", text: $text, prompt: Text("controltogether://…  or  1234 5678 9012").foregroundColor(Ct.textDim))
+                } else {
+                    TextField("", text: $text, prompt: Text("controltogether://…  or  1234 5678 9012").foregroundColor(Ct.textDim))
+                }
+            }
                 .font(Ct.font(15)).foregroundColor(Ct.text)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .submitLabel(.go).onSubmit { join(text) }
@@ -156,58 +162,18 @@ struct HomeView: View {
             .onChange(of: photo) { item in
                 Task { if let data = try? await item?.loadTransferable(type: Data.self) { model.setAvatar(data) } }
             }
-        }
-    }
-
-    private var recentSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("RECENT SESSIONS").font(Ct.font(12, .semibold)).foregroundColor(Ct.heading).kerning(0.6).padding(.top, 8)
-            ForEach(model.recent) { r in
-                CtCard {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text((r.host.isEmpty ? "A friend" : r.host) + "'s session").font(Ct.font(14, .semibold)).foregroundColor(Ct.text)
-                            Text(r.time, style: .relative).font(Ct.font(12)).foregroundColor(Ct.textDim)
-                        }
-                        Spacer()
-                        Button("Join") { model.join(r.invite) }.buttonStyle(CtButtonStyle())
-                    }
+            // As the desktop's Join page: playing in front of the host's own screen
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("With my controller only").font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
+                    Text("No picture or sound: I sit in front of the same TV").font(Ct.font(12)).foregroundColor(Ct.textDim)
                 }
+                Spacer(minLength: 8)
+                Toggle("", isOn: Binding(get: { controllerOnly }, set: { controllerOnly = $0; AppOptions.controllerOnly = $0 }))
+                    .labelsHidden().tint(Ct.buttonFrom)
             }
+            .padding(.top, 14)
         }
-    }
-
-    private var roomsSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("PUBLIC ROOMS").font(Ct.font(12, .semibold)).foregroundColor(Ct.heading).kerning(0.6)
-                Spacer()
-                Button(loading ? "Looking…" : "Refresh") { Task { await refresh() } }
-                    .buttonStyle(CtButtonStyle(primary: false)).disabled(loading)
-            }
-            .padding(.top, 8)
-            if rooms == nil && loading {
-                ProgressView().tint(Ct.focus).frame(maxWidth: .infinity).padding(24)
-            } else if !roomsError.isEmpty {
-                Text(roomsError).font(Ct.font(14)).foregroundColor(Ct.textSoft)
-            } else if rooms?.isEmpty ?? true {
-                Text("No public rooms right now. Ask a friend for their link.").font(Ct.font(14)).foregroundColor(Ct.textSoft)
-            }
-            ForEach(rooms ?? []) { room in
-                RoomRow(room: room) { model.join(room.invite) }
-            }
-        }
-    }
-
-    private func refresh() async {
-        loading = true
-        do {
-            rooms = try await Rooms.list()
-            roomsError = ""
-        } catch {
-            roomsError = "The list of public rooms could not be reached."
-        }
-        loading = false
     }
 
     private func join(_ input: String) {
@@ -219,7 +185,7 @@ struct HomeView: View {
             busy = true
             Task {
                 do {
-                    let invite = try await Rooms.resolve(code: t)
+                    let invite = try await Rooms.resolve(code: t, base: AppOptions.roomsUrl ?? "")
                     busy = false
                     model.join(invite)
                 } catch {
@@ -231,38 +197,6 @@ struct HomeView: View {
             model.join(t)
         } else {
             error = "That is neither an invite link nor a room code (twelve digits)."
-        }
-    }
-}
-
-private struct RoomRow: View {
-    let room: PublicRoom
-    let join: () -> Void
-
-    var body: some View {
-        CtCard {
-            HStack(spacing: 12) {
-                Text(room.console == "ps4" ? "PS4" : room.console == "pc" ? "PC" : room.console == "xbox" ? "XB" : "PS5")
-                    .font(Ct.font(12, .heavy)).foregroundColor(Ct.headingSoft)
-                    .frame(width: 46, height: 46)
-                    .background(RoundedRectangle(cornerRadius: 12).fill(Ct.raised))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Ct.line, lineWidth: 1))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(room.title.isEmpty ? "\(room.host)'s room" : room.title)
-                        .font(Ct.font(14, .semibold)).foregroundColor(Ct.text).lineLimit(1)
-                    Text([room.host, room.game].filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(Ct.font(14)).foregroundColor(Ct.textSoft).lineLimit(1)
-                    HStack(spacing: 6) {
-                        Pill(text: "\(room.players)/\(room.max)", color: Ct.focus)
-                        Pill(text: room.policy == "ask" ? "Ask to join" : room.policy == "watch" ? "Join as viewer" : "Join and play",
-                             color: room.policy == "open" ? Ct.good : Ct.headingSoft)
-                        if room.supporter { Pill(text: "♥", color: Ct.brandTo) }
-                    }
-                    .padding(.top, 4)
-                }
-                Spacer(minLength: 0)
-                Button("Join", action: join).buttonStyle(CtButtonStyle())
-            }
         }
     }
 }

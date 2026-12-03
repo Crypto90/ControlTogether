@@ -141,11 +141,13 @@ fun PlayScreen(
     val ratio = room?.let { if (it.width > 0 && it.height > 0) it.width.toFloat() / it.height else null } ?: (16f / 9f)
     val playstation = room?.let { it.source == 0 } ?: true // a console; a computer's game has Xbox buttons
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    // The pointer hidden over the game while nothing is open over it (Settings › Mouse pointer, SettingsMore.kt)
+    Box(Modifier.fillMaxSize().background(Color.Black).gamePointer(phase is Phase.Playing && !menu && !chatOpen && !musicOpen)) {
         // The picture, as large as it fits, never stretched
         AndroidView(
             factory = { context ->
                 SurfaceView(context).apply {
+                    net.gamernova.controltogether.GamePicture.prepare(this) // the decoder and colours chosen (GamePicture.kt)
                     holder.addCallback(object : SurfaceHolder.Callback {
                         override fun surfaceCreated(h: SurfaceHolder) = session.setSurface(h.surface)
                         override fun surfaceChanged(h: SurfaceHolder, format: Int, width: Int, height: Int) {}
@@ -241,6 +243,8 @@ fun PlayScreen(
         if (phase is Phase.Playing) {
             WebcamTiles(session, Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 12.dp))
             NowPlaying(session, Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp))
+            // Weak connection, controller only (PlayNotes.kt)
+            PlayNotes(session)
         }
 
         if (showStats > 0) stats?.let { s ->
