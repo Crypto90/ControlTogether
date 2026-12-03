@@ -57,7 +57,8 @@ in the tray, and moderation: blocking people, and removing and banning them from
   identity key. The server keeps it under the fingerprint. Friends fetch it again when its version
   changes, and so learn of a new or removed device.
 - **The friend link.** `https://<page>/#f=<fingerprint>.<link key>` (the browser page) and
-  `psrpt://friend/<fingerprint>.<link key>` (the app), plus `?at=<server>` for a friends server
+  `controltogether://friend/<fingerprint>.<link key>` (the app; the `psrpt://friend/…` that
+  older apps show works too), plus `?at=<server>` for a friends server
   other than the default; about 50 characters. The **link key** opens the name and picture the
   player put on their card for whoever has the link: the server keeps them sealed and cannot read
   them. Copied, shown as a QR code, or sent along with an invite.

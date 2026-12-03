@@ -370,8 +370,10 @@ Popup {
         const card = message.join;
         if (!card)
             return "";
-        const open = message.mine ? (!!hosted && hosted.coplayInvite === card.invite)
-                                  : (!!chatFriend && !!chatFriend.room && chatFriend.room.invite === card.invite);
+        // The session shows "controltogether://…", a card carries "psrpt://…" (older apps read only that)
+        const same = (a, b) => (a || "").replace(/^controltogether:\/\//, "psrpt://") === (b || "").replace(/^controltogether:\/\//, "psrpt://");
+        const open = message.mine ? (!!hosted && same(hosted.coplayInvite, card.invite))
+                                  : (!!chatFriend && !!chatFriend.room && same(chatFriend.room.invite, card.invite));
         if (open)
             return "open";
         // Sessions rarely last longer; their status may just not show it (hidden, offline for us)

@@ -215,7 +215,8 @@ name (the whole list: `promo/naming/RENAME-INVENTORY.md`, kept outside the repos
   apps before 0.9.0 check for when they update themselves; the settings and
   keychain names (`QCoreApplication::applicationName`, `gui/src/keystore.cpp`);
   the bundle id `net.gamernova.psremoteplaytogether`; the Windows registry entries
-  (the uninstall key and the starts with the login); `psrpt://` invites,
+  (the uninstall key and the starts with the login); `psrpt://` invites where they go to
+  servers and other apps (people see and copy `controltogether://`, `gui/include/shownlink.h`),
   `.psrptpack`, `.psrptskin`, the `psrpt_*.php` servers and every `PSRPT_*`
   variable.
 - **The game computer and the relay** are called `controltogether-host` and
@@ -227,7 +228,8 @@ name (the whole list: `promo/naming/RENAME-INVENTORY.md`, kept outside the repos
   systemd unit `psrpt-host.service`, LaunchAgent `net.gamernova.psrpt-host`, log, folders
   (`~/.config/psrpt-host`, `~/.local/share/psrpt-host/psrpt-host.AppImage`) and Windows Run
   entry, the word `psrpt-host` in front of its commands (`….AppImage psrpt-host install`,
-  which units and update steps of 0.8.x say), the relay's link scheme `psrpt-relay://`, and
+  which units and update steps of 0.8.x say), the relay's link scheme `psrpt-relay://` where apps hand links on (the relay prints
+  `controltogether-relay://`), and
   the relay's folder `psrpt-relay` where one is there already (`coplay/tools/relay.cpp`).
 - **The repository under the old name:** apps before 0.9.0 look for
   `PSRemotePlayTogether-<version>-…` under

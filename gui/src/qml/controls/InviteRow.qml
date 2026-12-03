@@ -15,7 +15,7 @@ Rectangle {
     /** Hide the invite itself (streamer mode): it can still be copied. */
     property bool secret: false
     /** What stands there instead while it is hidden. */
-    property string secretText: "psrpt://••••••••••••••••"
+    property string secretText: "controltogether://••••••••"
     /** A second button, for example "Try again"; hidden while empty. */
     property string actionText
     property color dot: "#8c52ff"

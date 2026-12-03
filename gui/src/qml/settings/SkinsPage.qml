@@ -448,7 +448,7 @@ C.SettingsPage {
             }
         }
 
-        // "Coming Monday": the weekday it comes out, in the user's language
+        // "Coming Friday": the weekday it comes out, in the user's language
         Rectangle {
             x: 10
             y: 10
@@ -1321,7 +1321,7 @@ C.SettingsPage {
                     Layout.fillWidth: true
                     spacing: 12
 
-                    // Next Monday's first, as next week's look leads the Look page's From the project
+                    // Next Friday's first, as next week's look leads the Look page's From the project
                     SkinTeaser {
                         visible: familyBox.teased
                     }

@@ -520,7 +520,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     // New ownership proofs: the looks bought count by them too
     connect(live_skins, &LiveSkins::proofsChanged, live_scenes, &LiveScenes::CheckSupporter);
     connect(settings_qml, &QmlSettings::codeRedeemed, live_skins, &LiveSkins::CheckSupporter);
-    // The look of the week: Tell me on Monday, a supporter's looks by themselves
+    // The look of the week: Tell me on Friday, a supporter's looks by themselves
     connect(settings_qml, &QmlSettings::looksWeeklyChanged, live_scenes, &LiveScenes::WeeklySettingsChanged);
     twitch = new TwitchClient(settings, this);
     live_alerts = new LiveAlerts(settings, live_scenes, this);
