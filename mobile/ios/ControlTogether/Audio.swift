@@ -152,12 +152,14 @@ final class AudioOut {
         }
         try? session.setPreferredIOBufferDuration(0.005)
         try? session.setActive(true)
+        SoundDevices.apply(session) // Settings › Devices: the chosen microphone and speakers
         micGate.lock()
         micSends = micOn
         micGate.unlock()
         if record {
             let input = engine.inputNode
-            try? input.setVoiceProcessingEnabled(true)
+            // Settings › Cleaner voice: iOS's voice processing (echo and noise removed), always in a call of This device
+            try? input.setVoiceProcessingEnabled(voiceCall || AppOptions.voiceClean)
             // The game's sound (another app) stays as loud as it is while the voice processing runs
             if #available(iOS 17.0, *) {
                 input.voiceProcessingOtherAudioDuckingConfiguration =

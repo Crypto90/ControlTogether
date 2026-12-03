@@ -1218,6 +1218,13 @@ int ct_session_set_network(ct_session *s, int meet, const char *stun)
 	return 1;
 }
 
+void ct_session_set_controller_only(ct_session *s, int on)
+{
+	// As the desktop's "With my controller only" (qmlbackend_coplay.cpp): no picture, sound or music;
+	// the haptics stay where the app plays them, the voices and webcams as chosen (ctguest.h)
+	ct_session_set_picture_and_sound(s, on ? 0 : 1);
+}
+
 void ct_session_set_avatar(ct_session *s, const uint8_t *data, size_t size)
 {
 	if(!s || s->C())

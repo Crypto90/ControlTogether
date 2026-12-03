@@ -26,6 +26,8 @@ final class VideoLayer {
     var onNeedKeyframe: (() -> Void)?
 
     private let queue = DispatchQueue(label: "ct.video")
+    /// Settings › Picture's own colours and decoder (Picture.swift), where they are chosen.
+    private let stage = PictureStage()
     private var format: CMVideoFormatDescription?
     private var hevc = false
     private var codec = Int32(CT_CODEC_H264)
@@ -57,6 +59,7 @@ final class VideoLayer {
         layer.videoGravity = .resizeAspect
         layer.backgroundColor = UIColor.black.cgColor
         if #available(iOS 17.0, *) { layer.wantsExtendedDynamicRangeContent = true }
+        stage.onNeedKeyframe = { [weak self] in self?.onNeedKeyframe?() }
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil) { [weak self] _ in
             self?.queue.async { self?.away = true }
@@ -75,6 +78,7 @@ final class VideoLayer {
         queue.async { [self] in
             hevc = codec != Int32(CT_CODEC_H264)
             self.codec = codec
+            stage.config = data
             makeFormat(from: data)
             needKey = true
         }
@@ -93,6 +97,7 @@ final class VideoLayer {
                 return
             }
             if layer.status == .failed {
+                stage.layerFailed() // Auto: the processor's decoder after the chip's failed again and again
                 layer.flush()
                 needKey = true
                 count(dropped: 1)
@@ -101,7 +106,8 @@ final class VideoLayer {
             }
             needKey = false
             guard let sample = sampleBuffer(lengthPrefixed(data), format: format) else { return }
-            layer.enqueue(sample)
+            // The colours or the processor's decoder (Picture.swift) take it where chosen; else the layer decodes it
+            if !stage.take(sample, annexB: data, key: key, codec: codec, format: format, layer: layer) { layer.enqueue(sample) }
             count(shown: 1)
             if key { still(from: sample, format: format) }
         }
@@ -195,6 +201,7 @@ final class VideoLayer {
     func restart() {
         queue.async { [self] in
             away = false
+            stage.reset()
             layer.flush()
             // iOS may have taken the decoder away while in the background: a new one with the key frame
             dropDecoder()

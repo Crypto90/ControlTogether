@@ -147,3 +147,41 @@ next sessions are the ones made in the app.
   the app does that, by hand.
 - Anything from another computer. A program elsewhere needs a program on the
   host's computer that it talks to.
+
+## On phones and tablets
+
+The Android and iOS apps have the same, in their systems' ways.
+
+**The command line** (`join`, `share`, `stream`, `list`) is there for other apps,
+shortcuts and the app's icon (a long press: Join, This device, your consoles,
+the last session):
+
+| | Android (intents to the app) | iPhone, iPad (Shortcuts and Siri) |
+|---|---|---|
+| `join <invite>` | `am start -a net.gamernova.controltogether.action.JOIN --es invite "<invite or room code>"` | **Join a session** |
+| `share` | `am start -a net.gamernova.controltogether.action.SHARE` (this device's screen; Android asks first) | **Share this device** (iOS's window starts it) |
+| `stream <console>` | `am start -a net.gamernova.controltogether.action.PLAY --es console "<its name or address>"` | **Play my console** |
+| `list` | `LIST` below | the consoles **Play my console** offers |
+
+**The local automation** is off until it is switched on: **Settings → Automation →
+Local automation**.
+
+- Android: broadcasts to `net.gamernova.controltogether/.AutomationReceiver` with
+  the key (Settings → Automation → **Copy key**) in the extra `key`. The answer is
+  the JSON above in the broadcast's result data, its status the result code:
+
+  ```bash
+  adb shell am broadcast -n net.gamernova.controltogether/.AutomationReceiver \
+    -a net.gamernova.controltogether.action.LOCK --es key "$KEY" --ez locked true
+  ```
+
+  `STATUS`, `LIST`, `LOCK` (`locked`), `MODE` (`mode`: `together`,
+  `one-at-a-time`, `only-me`), `KICK` (`slot`), `ADMIT` (`id`, `allow`), `SAY`
+  (`text`). Other apps such as Tasker send them the same way.
+- iPhone and iPad: the Shortcuts actions **Session status** (the JSON above),
+  **Lock the session**, **How everybody plays**, **Remove a guest**, **Let in**
+  and **Write in the chat**. iOS runs them only for the device's own user, so
+  they take no key.
+
+The rest of the desktop's actions (`join-policy`, `max-guests`, `new-invite`,
+`start-over`, the turns) come to the apps with the hosting they need.

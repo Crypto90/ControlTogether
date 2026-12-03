@@ -112,7 +112,7 @@ fun ConsolesCard(
                 line = when (seen?.state) {
                     "ready" -> if (seen.running.isNotBlank()) "On · ${seen.running}" else "On"
                     "standby" -> "Resting"
-                    else -> if (reachable) "Not on this network · away from home through PSN" else "Not seen on this network · ${c.host}"
+                    else -> if (reachable) "Not on this network · away from home through PSN" else "Not seen on this network · ${if (net.gamernova.controltogether.Streamer.on) "address hidden" else c.host}"
                 },
                 ps5 = c.ps5,
             ) {
@@ -324,6 +324,10 @@ fun ConsolePlayScreen(
     onHostCamera: ((Boolean) -> Unit)? = null,
     /** The controller's menu buttons or Ctrl+O (a count: each new one opens or closes the menu). */
     menuAsk: Int = 0,
+    /** The console sleeps and the room stays (Room stays while it sleeps); being woken; wake it. */
+    asleepRoom: Boolean = false,
+    waking: Boolean = false,
+    onWakeRoom: () -> Unit = {},
 ) {
     var hostOpen by remember { mutableStateOf(false) }
     BackHandler { onLeave() }
@@ -339,10 +343,12 @@ fun ConsolePlayScreen(
     var showStats by remember { mutableStateOf(keep.statsLevel) }
     var pin by remember { mutableStateOf("") }
     var desktop by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    // The pointer hidden over the game while nothing is open over it (Settings › Mouse pointer, SettingsMore.kt)
+    Box(Modifier.fillMaxSize().background(Color.Black).gamePointer(state is ConsoleSession.State.Playing && !menu && !hostOpen)) {
         AndroidView(
             factory = { context ->
                 SurfaceView(context).apply {
+                    net.gamernova.controltogether.GamePicture.prepare(this) // the decoder and colours chosen (GamePicture.kt)
                     holder.addCallback(object : SurfaceHolder.Callback {
                         override fun surfaceCreated(h: SurfaceHolder) = session.setSurface(h.surface)
                         override fun surfaceChanged(h: SurfaceHolder, format: Int, width: Int, height: Int) {}
@@ -404,7 +410,20 @@ fun ConsolePlayScreen(
                     CtButton("Leave", primary = false, onClick = onLeave)
                 }
             }
-            is ConsoleSession.State.Ended -> Centre {
+            is ConsoleSession.State.Ended -> if (asleepRoom) Centre {
+                // The room stays while the console sleeps: friends wait in it, and wake it where the host lets them
+                // The desktop's words (its stream view), with the button where it names the stream menu's keys
+                Text(if (waking) "Waking the console…" else "The console is asleep", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    if (waking) "The room stays while it wakes." else "The room stays. To play on, wake the console.",
+                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp, bottom = 14.dp),
+                )
+                ButtonRow {
+                    if (!waking) CtButton("Wake the console", onClick = onWakeRoom)
+                    if (host != null) CtButton("Friends here", primary = false, onClick = { hostOpen = true })
+                    CtButton("Leave", primary = false, onClick = onLeave)
+                }
+            } else Centre {
                 Text(
                     if (session.away && !session.played) "Couldn't connect over the internet" else if (s.error) "The session ended" else "The session is over",
                     style = MaterialTheme.typography.headlineSmall,
@@ -444,6 +463,24 @@ fun ConsolePlayScreen(
         // Friends' webcams over the game while it is shared, as in a session
         if (host != null && state is ConsoleSession.State.Playing && !hostOpen)
             HostCams(host, Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 12.dp))
+        // Somebody knocks: a note on the game picture, as the desktop's; the answer is in the panel
+        if (host != null && !hostOpen) {
+            val knock by host.knocked.collectAsState()
+            knock?.let { k ->
+                LaunchedEffect(k) {
+                    kotlinx.coroutines.delay(8000)
+                    host.knockShown()
+                }
+                Box(Modifier.fillMaxSize().padding(top = 14.dp), contentAlignment = Alignment.TopCenter) {
+                    Text(
+                        "${k.name.ifBlank { "?" }} wants to join · open the menu to answer",
+                        color = Color.White, style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(Ct.card.copy(alpha = 0.94f))
+                            .clickable { host.knockShown(); menu = true }.padding(horizontal = 16.dp, vertical = 9.dp),
+                    )
+                }
+            }
+        }
         if (hostOpen && host != null) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)), contentAlignment = Alignment.Center) {
                 HostPanel(host, onStop = { hostOpen = false; onStopSharing() }, onClose = { hostOpen = false }, onTalk = onHostTalk,
@@ -483,7 +520,7 @@ fun GameComputersCard(
             val seen = found[g.id]
             ConsoleRow(g.name.ifBlank { "Game computer" },
                 when {
-                    seen == null -> "Not seen on this network · ${g.address}"
+                    seen == null -> "Not seen on this network · ${if (net.gamernova.controltogether.Streamer.on) "address hidden" else g.address}"
                     seen.busy -> "Someone plays on it"
                     seen.game.isNotBlank() -> "On · ${seen.game}"
                     else -> "On"

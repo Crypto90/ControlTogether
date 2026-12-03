@@ -12,6 +12,9 @@ set -euo pipefail
 
 OPENSSL_VERSION=3.5.10
 OPENSSL_SHA256=809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
+# FFmpeg's libavcodec with only its H.264 and H.265 decoders: the decoder on the processor (ctpicture.cpp)
+FFMPEG_VERSION=7.1.1
+FFMPEG_SHA256=733984395e0dbbe5c046abda2dc49a5544e7e0e1e2366bba849222ae9e3a03b1
 MIN_IOS=16.0
 
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
@@ -50,6 +53,34 @@ openssl() { # platform (iphoneos|iphonesimulator)
 	rm -rf "$work"
 }
 
+# ---- The decoder on the processor (Settings › Picture › Hardware decoder › Off: the processor), for
+# each platform: libavcodec and libavutil with the H.264 and H.265 decoders and parsers only
+ffmpeg() { # platform (iphoneos|iphonesimulator)
+	local p="$1" dest="$OUT/ffmpeg-$1"
+	[ -f "$dest/lib/libavcodec.a" ] && return
+	local work
+	work="$(mktemp -d)"
+	curl -fsSL -o "$work/f.tar.xz" "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz"
+	echo "$FFMPEG_SHA256  $work/f.tar.xz" | shasum -a 256 -c - > /dev/null
+	tar xJf "$work/f.tar.xz" -C "$work" --strip-components=1
+	(
+		cd "$work"
+		local min="-mios-version-min=$MIN_IOS"
+		[ "$p" = iphonesimulator ] && min="-mios-simulator-version-min=$MIN_IOS"
+		./configure --prefix="$dest" --enable-cross-compile --target-os=darwin --arch=aarch64 \
+			--cc="xcrun -sdk $p clang" --sysroot="$(xcrun -sdk "$p" --show-sdk-path)" \
+			--extra-cflags="-arch arm64 $min" --extra-ldflags="-arch arm64 $min" \
+			--disable-everything --disable-programs --disable-doc --disable-avdevice --disable-avformat \
+			--disable-swscale --disable-swresample --disable-avfilter --disable-network --disable-autodetect \
+			--disable-debug --enable-decoder=h264,hevc --enable-parser=h264,hevc \
+			--enable-static --disable-shared --enable-pic > configure.log 2>&1 || { tail -40 configure.log; exit 1; }
+		make -j"$JOBS" > make.log 2>&1 || { tail -40 make.log; exit 1; }
+		make install > /dev/null
+	)
+	rm -rf "$work"
+	ls -la "$dest/lib"
+}
+
 # ---- ctmobile with coplay and Opus, for each platform, in one static library
 core() { # platform
 	local p="$1" b="$OUT/core-$1" ssl="$OUT/openssl-$1"
@@ -58,17 +89,19 @@ core() { # platform
 		-DCMAKE_OSX_DEPLOYMENT_TARGET=$MIN_IOS -DCMAKE_XCODE_ATTRIBUTE_ONLY_ACTIVE_ARCH=NO \
 		-DOPENSSL_ROOT_DIR="$ssl" -DOPENSSL_INCLUDE_DIR="$ssl/include" \
 		-DOPENSSL_CRYPTO_LIBRARY="$ssl/lib/libcrypto.a" -DOPENSSL_SSL_LIBRARY="$ssl/lib/libssl.a" \
-		-DOPENSSL_USE_STATIC_LIBS=TRUE > /dev/null
+		-DOPENSSL_USE_STATIC_LIBS=TRUE -DCTMOBILE_FFMPEG="$OUT/ffmpeg-$p" > /dev/null
 	cmake --build "$b" --config Release -j "$JOBS" -- -sdk "$p" -quiet > "$b.log" 2>&1 || { tail -40 "$b.log"; exit 1; }
 	local libs
 	# The core, co-play, Opus, the WebRTC side for friends in a web browser (libdatachannel, libjuice,
 	# usrsctp), and one's own console: the console library and what it needs
 	libs="$(find "$b" -name '*.a' -path '*Release*' | grep -E 'libctmobile|libcoplay|libopus|libchiaki|libcurl|libjson-c|libminiupnpc|nanopb|libjerasure|libgf_complete|libdatachannel-static|libjuice-static|libusrsctp')"
-	libtool -static -o "$OUT/libctcore-$p.a" $libs "$ssl/lib/libssl.a" "$ssl/lib/libcrypto.a"
+	libtool -static -o "$OUT/libctcore-$p.a" $libs "$ssl/lib/libssl.a" "$ssl/lib/libcrypto.a" \
+		"$OUT/ffmpeg-$p/lib/libavcodec.a" "$OUT/ffmpeg-$p/lib/libavutil.a"
 }
 
 for p in iphoneos iphonesimulator; do
 	openssl "$p"
+	ffmpeg "$p"
 	core "$p"
 done
 

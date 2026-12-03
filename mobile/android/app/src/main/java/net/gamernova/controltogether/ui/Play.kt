@@ -250,8 +250,10 @@ fun PlayScreen(
     val playstation = room?.let { it.source == 0 } ?: true // a console; a computer's game has Xbox buttons
     val touchShown = phase is Phase.Playing && touch && !padInUse && !tv && !desktop && !talkOnly
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        // The picture: fitted, zoomed or stretched, at the quality chosen (GameVideo decides how it is drawn)
+    // The pointer hidden over the game while nothing is open over it (Settings › Mouse pointer, SettingsMore.kt)
+    Box(Modifier.fillMaxSize().background(Color.Black).gamePointer(phase is Phase.Playing && !menu && !chatOpen && !musicOpen)) {
+        // The picture: fitted, zoomed or stretched, at the quality chosen (GameVideo decides how it is
+        // drawn; its views take the decoder and colours chosen, GamePicture.kt)
         GameVideo(session, fit, zoom, quality, smooth, Modifier.fillMaxSize(), blend = blendWith)
 
         if (desktop && room?.desktop == true) {
@@ -363,6 +365,8 @@ fun PlayScreen(
         if (phase is Phase.Playing) {
             WebcamTiles(session, Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 12.dp), onOpen = { bigCam = it })
             NowPlaying(session, Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp))
+            // Weak connection, controller only (PlayNotes.kt)
+            PlayNotes(session)
         }
 
         if (showStats > 0) stats?.let { s ->

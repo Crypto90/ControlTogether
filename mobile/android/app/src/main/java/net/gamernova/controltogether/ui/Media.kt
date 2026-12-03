@@ -102,6 +102,8 @@ fun MusicCard(session: GuestSession, onOwnMusic: (() -> Unit)? = null) {
     val m = music
     if (m == null || m.kind == 0) {
         if (mayOwn) OwnMusicEntry(session, ownOn, onOwnMusic!!, Modifier.padding(top = 14.dp))
+        // The host's Spotify Jam, also while nothing plays to the room (RoomMusicMore.kt)
+        m?.let { JamRow(it.jam, modifier = Modifier.padding(top = 14.dp)) }
         return
     }
     var position by remember(m.track, m.positionMs) { mutableLongStateOf(m.positionMs) }
@@ -136,6 +138,7 @@ fun MusicCard(session: GuestSession, onOwnMusic: (() -> Unit)? = null) {
             }
         }
         if (mayOwn) OwnMusicButtons(session, ownOn, onOwnMusic!!, Modifier.padding(top = 10.dp))
+        JamRow(m.jam, modifier = Modifier.padding(top = 10.dp))
         if (m.guestsControl) {
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 CtButton("⏮", primary = false, onClick = { session.music(4, m.track) }, padding = pad)

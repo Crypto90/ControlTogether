@@ -32,6 +32,8 @@ class HostingService : Service() {
         private const val EXTRA_DEVICE = "device"
         private const val EXTRA_CODE = "code"
         private const val EXTRA_DATA = "data"
+        /** The screen's projection while one's console is shared (another app's sound as the room's music): both kinds. */
+        private const val EXTRA_KEEP = "keep_connected"
 
         /** Stop sharing, from the notification's button (MainActivity sets it). */
         @Volatile var onStop: (() -> Unit)? = null
@@ -45,6 +47,11 @@ class HostingService : Service() {
         fun startDevice(context: Context, code: Int, data: Intent) =
             start(context, Intent(context, HostingService::class.java).putExtra(EXTRA_DEVICE, true).putExtra(EXTRA_CODE, code).putExtra(EXTRA_DATA, data))
 
+        /** Another app's sound for the room's music while one's console or game computer is shared (AppSound.kt). */
+        fun startAppSound(context: Context, code: Int, data: Intent) =
+            start(context, Intent(context, HostingService::class.java).putExtra(EXTRA_DEVICE, true).putExtra(EXTRA_KEEP, true)
+                .putExtra(EXTRA_CODE, code).putExtra(EXTRA_DATA, data))
+
         private fun start(context: Context, intent: Intent) {
             runCatching {
                 if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent) else context.startService(intent)
@@ -53,6 +60,39 @@ class HostingService : Service() {
 
         fun stop(context: Context) {
             runCatching { context.stopService(Intent(context, HostingService::class.java)) }
+        }
+
+        private const val KNOCKS = "knocks"
+        private const val KNOCK_ID = 8
+
+        /**
+         * Sharing this device: somebody knocks while the app is behind the game, as the desktop's note
+         * on the game picture says it. The panel lets them in (opening the app).
+         */
+        fun knock(context: Context, k: Knock) {
+            val nm = context.getSystemService(NotificationManager::class.java) ?: return
+            if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(KNOCKS) == null)
+                nm.createNotificationChannel(NotificationChannel(KNOCKS, "Somebody wants to join", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "While you share and friends ask to join (Ask to join)."
+                })
+            val open = PendingIntent.getActivity(context, 2,
+                Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val n = NotificationCompat.Builder(context, KNOCKS)
+                .setSmallIcon(R.drawable.ic_stat_sharing)
+                .setContentTitle("${k.name.ifBlank { "Somebody" }} wants to join")
+                .setContentText((if (k.web) "From a web browser. " else "") + "Open ControlTogether to let them in.")
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .build()
+            runCatching { nm.notify(KNOCK_ID, n) }
+        }
+
+        /** Nobody waits any more: the knock's notification goes. */
+        fun knocksAnswered(context: Context) {
+            runCatching { context.getSystemService(NotificationManager::class.java)?.cancel(KNOCK_ID) }
         }
 
         /** What the notification says now: who is here. */
@@ -103,15 +143,18 @@ class HostingService : Service() {
             return START_NOT_STICKY
         }
         val device = intent?.getBooleanExtra(EXTRA_DEVICE, false) == true
+        val keep = intent?.getBooleanExtra(EXTRA_KEEP, false) == true
         val type = when {
             Build.VERSION.SDK_INT < 29 -> 0
+            device && keep -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
             device -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
             else -> ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
         }
         val started = runCatching { ServiceCompat.startForeground(this, ID, notification(this, 1), type) }.isSuccess
         if (!started) {
             if (device) onProjection?.invoke(null)
-            stopSelf()
+            // The console's sharing goes on without the other app's sound
+            if (!keep) stopSelf()
             return START_NOT_STICKY
         }
         if (device) {

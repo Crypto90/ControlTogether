@@ -95,6 +95,25 @@ fun NotificationsGroup() {
                     CtButton("Allow notifications", onClick = { allow() }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
                 }
             }
+            // As the desktop's General › Show the words in notifications
+            val options = remember { net.gamernova.controltogether.Options(context) }
+            var words by remember { mutableStateOf(options.notifyWords) }
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp, start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text("Show the words in notifications", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Off, a notification says who wrote, not what. On, anyone who sees your screen can read it.",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+                Switch(
+                    checked = words,
+                    enabled = on,
+                    onCheckedChange = { words = it; options.notifyWords = it },
+                    colors = SwitchDefaults.colors(checkedTrackColor = Ct.brandFrom, checkedThumbColor = Color.White, uncheckedTrackColor = Ct.raised),
+                )
+            }
         }
     }
 }

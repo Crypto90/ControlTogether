@@ -123,6 +123,7 @@ private fun PlainPath(session: GuestSession, fit: String, zoom: Float, ratio: Fl
     AndroidView(
         factory = { context ->
             SurfaceView(context).apply {
+                net.gamernova.controltogether.GamePicture.prepare(this) // the decoder and colours chosen (GamePicture.kt)
                 holder.addCallback(object : SurfaceHolder.Callback {
                     override fun surfaceCreated(h: SurfaceHolder) = session.setSurface(h.surface)
                     override fun surfaceChanged(h: SurfaceHolder, format: Int, width: Int, height: Int) {}
@@ -158,7 +159,7 @@ private fun GlPath(session: GuestSession, look: VideoLook, onPlain: () -> Unit) 
         onDispose { host.release() }
     }
     AndroidView(
-        factory = { context -> SurfaceView(context).also { host.attach(it) } },
+        factory = { context -> SurfaceView(context).also { net.gamernova.controltogether.GamePicture.prepare(it); host.attach(it) } },
         modifier = Modifier.fillMaxSize(),
     )
 }

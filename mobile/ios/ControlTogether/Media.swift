@@ -303,10 +303,17 @@ struct MusicCard: View {
                 Text("The host lets friends play their own music to the room: the last who starts plays.")
                     .font(Ct.font(13)).foregroundColor(Ct.textSoft).fixedSize(horizontal: false, vertical: true)
                 OwnMusicButton(music: own, allowed: true)
+                JamRowView(jam: session.music?.jam ?? "")
             }
             .padding(12)
             .background(RoundedRectangle(cornerRadius: 14).fill(Ct.raised))
             .padding(.top, 14)
+        } else if let jam = session.music?.jam, !jam.isEmpty {
+            // The host's Spotify Jam, also while nothing plays to the room (RoomMusicMore.swift)
+            JamRowView(jam: jam)
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 14).fill(Ct.raised))
+                .padding(.top, 14)
         }
     }
 
@@ -358,6 +365,7 @@ struct MusicCard: View {
                 }
             }
             if let own = session.ownMusic { OwnMusicButton(music: own, allowed: m.guestsPlay) }
+            JamRowView(jam: m.jam)
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 14).fill(Ct.raised))

@@ -75,11 +75,15 @@ struct PlayView: View {
             Color.black.ignoresSafeArea()
             // The picture: fitted, zoomed or stretched, at the quality chosen (GameVideoView decides how it is drawn)
             GameVideoView(session: session, fit: fit, zoom: zoom, quality: quality, smooth: smooth).ignoresSafeArea()
+            // The pointer hidden over the game while nothing is open over it (Settings › Mouse pointer, Picture.swift)
+            PointerHider(active: session.phase == .playing && !menu && !chatOpen).frame(width: 0, height: 0)
             controllerOnly
             controls
             overlay
             rejoining
             extras
+            // Weak connection (PlayNotes.swift)
+            if playing { PlayNotes(session: session) }
             statsCard
             noteCard
             if menu && playing { menuCard }

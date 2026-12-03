@@ -255,6 +255,8 @@ final class FriendsNotify: NSObject, ObservableObject, UNUserNotificationCenterD
         }
         NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in start() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 15) { start() }
+        // The tests send the app to the background only after this line: before it, the going would be missed
+        NSLog("ControlTogether friends: the tests' look waits for the background")
     }
 
     // ---------------------------------------------------------------- the app's own Friends
@@ -290,9 +292,12 @@ final class FriendsNotify: NSObject, ObservableObject, UNUserNotificationCenterD
         let tag = (item["tag"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "psrpt-friends"
         let chat = item["chat"] as? String ?? ""
         let title = item["title"] as? String ?? ""
-        let body = item["body"] as? String ?? ""
-        let fresh = (item["lines"] as? [String]).flatMap { $0.isEmpty ? nil : $0 } ?? [body]
+        // Show the words in notifications (Settings › Notifications): off, who wrote and not what
+        let words = AppOptions.notifyWords || kind != "message"
         let count = max(1, item["count"] as? Int ?? 1)
+        let said = item["body"] as? String ?? ""
+        let fresh = !words ? [] : (item["lines"] as? [String]).flatMap { $0.isEmpty ? nil : $0 } ?? [said]
+        let body = words ? said : "New message"
         posting.async {
             let center = UNUserNotificationCenter.current()
             let wait = DispatchSemaphore(value: 0)
@@ -305,11 +310,11 @@ final class FriendsNotify: NSObject, ObservableObject, UNUserNotificationCenterD
                 wait.wait()
             }
             let before = shown as? [AnyHashable: Any] ?? [:]
-            let lines = Array((((before["lines"] as? [String]) ?? []) + fresh).suffix(Self.maxLines))
+            let lines = !words ? [] : Array((((before["lines"] as? [String]) ?? []) + fresh).suffix(Self.maxLines))
             let total = (before["count"] as? Int ?? 0) + count
             let content = UNMutableNotificationContent()
             content.title = title
-            content.body = lines.count > 1 ? lines.joined(separator: "\n") : body
+            content.body = lines.count > 1 ? lines.joined(separator: "\n") : !words && total > 1 ? "\(total) new messages" : body
             if total > 1 { content.subtitle = "\(total) new messages" }
             content.threadIdentifier = tag
             content.sound = .default
