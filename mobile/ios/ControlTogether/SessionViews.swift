@@ -1,19 +1,18 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
 // What the session settings show over the game (SessionSettings.swift): the stop question of
-// Closing the stream, Reconnect by itself's note, On this device's note, the teach dialog, and the
-// controller's way around the stream menu (iOS moves no focus with a controller by itself).
+// Closing the stream, one's own console's Reconnect by itself, On this device's note, and the
+// controller's way around the session's menu (iOS moves no focus with a controller by itself).
 
-import CTCore
-import GameController
 import SwiftUI
 
 // ==================================================================== the controller in the menu
 
 /**
- The stream menu opened from the controller (Stream menu on the controller), moved around with it as
- on the desktop: the D-pad or the left stick go from button to button, Cross presses, Circle goes
- back. Buttons take part with padFocus; a box over the menu (the stop question) is a layer above it.
+ The session's menu (a friend's, PlayView; one's own console's, ConsolePlayView) moved around with
+ the controller as on the desktop: the D-pad or the left stick go from button to button, Cross
+ presses, Circle goes back (AppModel.focusInput). Buttons take part with padFocus; a box over the
+ menu (the stop question) is a layer above it.
  */
 final class PadFocus: ObservableObject {
     static let shared = PadFocus()
@@ -74,19 +73,30 @@ final class PadFocus: ObservableObject {
     func back() { backs[top]?() }
 }
 
+/// What a button does as it is drawn now (its words and what it captures change while it stays).
+private final class PadAction {
+    var run: () -> Void = {}
+}
+
 private struct PadFocusable: ViewModifier {
     let id: String
     let layer: Int
     let action: () -> Void
     @ObservedObject private var focus = PadFocus.shared
+    @State private var latest = PadAction()
 
     func body(content: Content) -> some View {
-        content
+        // A press with the controller does what a tap does now, not what it did when the button appeared
+        latest.run = action
+        let latest = self.latest
+        return content
+            // PadFocusScroll keeps the lit one in sight by it
+            .id(id)
             .overlay(Capsule().stroke(Ct.focus, lineWidth: 2.5).padding(-4).opacity(focus.focused == id ? 1 : 0).allowsHitTesting(false))
             .background(GeometryReader { g in
                 Color.clear
-                    .onAppear { focus.register(id, layer: layer, frame: g.frame(in: .global), action: action) }
-                    .onChange(of: g.frame(in: .global)) { focus.register(id, layer: layer, frame: $0, action: action) }
+                    .onAppear { focus.register(id, layer: layer, frame: g.frame(in: .global)) { latest.run() } }
+                    .onChange(of: g.frame(in: .global)) { focus.register(id, layer: layer, frame: $0) { latest.run() } }
             })
             .onDisappear { focus.unregister(id) }
     }
@@ -99,24 +109,53 @@ extension View {
     }
 }
 
-/// The app's button, reached with the controller too.
+/// The app's button (`small`: the settings' smaller one), reached with the controller too.
 struct PadButton: View {
     let title: String
     var primary = true
+    var small = false
     let id: String
     var layer = 0
     let action: () -> Void
 
-    init(_ title: String, primary: Bool = true, id: String, layer: Int = 0, action: @escaping () -> Void) {
+    init(_ title: String, primary: Bool = true, small: Bool = false, id: String, layer: Int = 0, action: @escaping () -> Void) {
         self.title = title
         self.primary = primary
+        self.small = small
         self.id = id
         self.layer = layer
         self.action = action
     }
 
     var body: some View {
-        Button(title, action: action).buttonStyle(CtButtonStyle(primary: primary)).padFocus(id, layer: layer, action)
+        Group {
+            if small {
+                Button(title, action: action).buttonStyle(SmallButton(primary: primary))
+            } else {
+                Button(title, action: action).buttonStyle(CtButtonStyle(primary: primary))
+            }
+        }
+        .padFocus(id, layer: layer, action)
+    }
+}
+
+/// A scrolling menu the controller moves around in (PadFocus): the lit button is kept in sight.
+struct PadFocusScroll<Content: View>: View {
+    @ObservedObject private var focus = PadFocus.shared
+    private let content: Content
+
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView { content }
+                .onChange(of: focus.focused) { id in
+                    guard let id else { return }
+                    withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id) }
+                }
+        }
     }
 }
 
@@ -174,7 +213,7 @@ struct StopDialog: View {
     }
 }
 
-/// Reconnect by itself: what it waits for, and Leave (a guest) or Cancel (one's own console).
+/// One's own console's Reconnect by itself: what it waits for, and Cancel (a guest's is the core's, PlayView's).
 struct ReconnectNote: View {
     let text: String
     let button: String
@@ -231,263 +270,17 @@ struct PictureOffNote: View {
     }
 }
 
-/// Over everything (RootView): the stop question, Reconnect by itself's note, the teach dialog.
+/// Over everything (RootView): the stop question, one's own console's Reconnect by itself.
 struct SessionOverlays: View {
     @EnvironmentObject var model: AppModel
-    @ObservedObject private var teach = TeachPad.shared
 
     var body: some View {
         if let note = model.reconnectNote {
-            ReconnectNote(text: note, button: model.reconnectGuest ? "Leave" : "Cancel") {
-                if model.reconnectGuest { model.leave() } else { model.leaveConsole() }
-            }
+            ReconnectNote(text: note, button: "Cancel") { model.leaveConsole() }
         }
         if let ask = model.stopAsk {
             StopDialog(ask: ask, rest: { model.stopAnswered(rest: true) }, leave: { model.stopAnswered(rest: false) },
                        keepPlaying: { model.stopAsk = nil })
-        }
-        if teach.step != nil { TeachPadOverlay() }
-    }
-}
-
-// ==================================================================== Teach a controller its buttons
-
-/**
- Controllers › Teach a controller its buttons, as the desktop's: "Press a button on the controller"
- picks the controller (or, for Reset…, gives it back the buttons it came with), then the dialog shows
- each PlayStation button with the controller's one or two that do it; tapping one waits for the
- button on the controller (Pads hands it every change first meanwhile).
- */
-final class TeachPad: ObservableObject {
-    static let shared = TeachPad()
-    enum Step: Equatable {
-        case waiting(reset: Bool)
-        case told(title: String, text: String)
-        case teaching(id: String, name: String)
-    }
-    @Published var step: Step?
-
-    func start(reset: Bool) { step = .waiting(reset: reset) }
-}
-
-struct TeachPadOverlay: View {
-    @ObservedObject private var teach = TeachPad.shared
-    var body: some View {
-        switch teach.step {
-        case .waiting(let reset): TeachWaiting(reset: reset)
-        case .told(let title, let text):
-            TeachCard(title: title, text: text, kicker: "", busy: false, button: "OK") { teach.step = nil }
-        case .teaching(let id, let name): TeachDialog(id: id, name: name).id(id)
-        case nil: EmptyView()
-        }
-    }
-}
-
-/// Press a button on the controller: which one is taught (or reset).
-private struct TeachWaiting: View {
-    let reset: Bool
-    var body: some View {
-        TeachCard(title: "Press a button on the controller",
-                  text: reset ? "Any button on the controller that should get back the buttons it came with."
-                      : "Any button on the controller you want to teach. Then you show it which button is which.",
-                  kicker: "", busy: true, button: "Cancel") { TeachPad.shared.step = nil }
-            .onAppear {
-                PadCapture.listen("waiting") { c, p in
-                    guard !PadCapture.active(p, whole: false).isEmpty else { return true }
-                    let id = PadMap.id(of: c)
-                    let t = TeachPad.shared
-                    if !reset {
-                        t.step = .teaching(id: id, name: c.vendorName ?? "")
-                    } else if PlaySettings.mapping(id).isEmpty {
-                        t.step = .told(title: "Nothing to reset", text: "This controller was never taught here: it has the buttons it came with.")
-                    } else {
-                        PlaySettings.setMapping(id, "")
-                        t.step = .told(title: "Its buttons are back", text: "The controller has the buttons it came with again.")
-                    }
-                    return true
-                }
-            }
-            .onDisappear { PadCapture.stop("waiting") }
-    }
-}
-
-/// What the dialog holds while it is open.
-private final class TeachModel: ObservableObject {
-    let id: String
-    @Published var sticks: Bool
-    @Published var sources: [Int: [String]]
-    /// The slot waiting for a button: target, and 0 the first or 1 the second.
-    @Published var asking: (target: Int, which: Int)?
-    /// What was held already when the asking began, and since: only a new press counts.
-    private var seen: Set<String> = []
-
-    init(id: String) {
-        self.id = id
-        let start = PadMap.read(PlaySettings.mapping(id))
-        sticks = start?.sticks ?? false
-        sources = start?.sources ?? PadMap.standard()
-    }
-
-    private func whole(_ t: Int) -> Bool { (PadMap.lx...PadMap.ry).contains(t) }
-
-    func ask(_ t: Int, _ which: Int) {
-        asking = (t, which)
-        let c = GCController.controllers().first { PadMap.id(of: $0) == id }
-        seen = Set(c.map { PadCapture.active($0.physicalInputProfile, whole: whole(t)) } ?? [])
-    }
-
-    func take(_ c: GCController, _ p: GCPhysicalInputProfile) -> Bool {
-        guard let a = asking else { return false } // the controller plays on meanwhile (the test)
-        guard PadMap.id(of: c) == id else { return false }
-        let t = a.target, which = a.which
-        let now = PadCapture.active(p, whole: whole(t))
-        let fresh = now.filter { !seen.contains($0) }
-        seen = Set(now)
-        guard let src = fresh.first else { return true }
-        var list = sources[t] ?? []
-        if which == 0 {
-            if list.isEmpty { list.append(src) } else { list[0] = src }
-        } else {
-            if list.count < 2 { list.append(src) } else { list[1] = src }
-        }
-        var out: [String] = []
-        for s in list where !out.contains(s) { out.append(s) }
-        sources[t] = out
-        asking = nil
-        return true
-    }
-
-    func clear() {
-        guard let a = asking else { return }
-        var list = sources[a.target] ?? []
-        if a.which < list.count { list.remove(at: a.which) }
-        sources[a.target] = list
-        asking = nil
-    }
-
-    func save() {
-        var keep: [Int: [String]] = [:]
-        for t in PadMap.targets(sticks) { if let list = sources[t], !list.isEmpty { keep[t] = list } }
-        PlaySettings.setMapping(id, PadMap(sticks: sticks, sources: keep).text)
-    }
-}
-
-/// The dialog: the controller's buttons for each PlayStation one, the sticks and L2 / R2 with the switch.
-private struct TeachDialog: View {
-    let name: String
-    @StateObject private var model: TeachModel
-
-    init(id: String, name: String) {
-        self.name = name
-        _model = StateObject(wrappedValue: TeachModel(id: id))
-    }
-
-    var body: some View {
-        ZStack {
-            LinearGradient(colors: [Ct.ground, Ct.field], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(alignment: .center) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Teach a controller its buttons").font(Ct.font(24, .heavy)).foregroundColor(Ct.text)
-                            if !name.isEmpty { Text(name).font(Ct.font(14)).foregroundColor(Ct.textSoft) }
-                        }
-                        Spacer(minLength: 8)
-                        Flow(spacing: 6) {
-                            Button("Cancel") { TeachPad.shared.step = nil }.buttonStyle(SmallButton(primary: false))
-                            Button("Save the buttons") { model.save(); TeachPad.shared.step = nil }.buttonStyle(SmallButton(primary: true))
-                        }
-                    }
-                    .padding(.top, 18)
-                    Text("CONTROLLER").font(Ct.font(12, .bold)).foregroundColor(Ct.heading).padding(.top, 8)
-                    CtCard {
-                        MoreSwitch(title: "Also the sticks and L2 / R2", text: "Teaches the sticks and the analogue triggers as well.", on: $model.sticks)
-                    }
-                    Text("BUTTONS").font(Ct.font(12, .bold)).foregroundColor(Ct.heading).padding(.top, 8)
-                    Text("Tap a button, then press the one on your controller that should do it. A second one is optional. Save at the top right.")
-                        .font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 10)], spacing: 8) {
-                        ForEach(PadMap.targets(model.sticks), id: \.self) { t in
-                            let list = model.sources[t] ?? []
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(PadMap.names[t]).font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
-                                Flow(spacing: 6) {
-                                    Button(list.count > 0 ? PadCapture.shown(list[0]) : "Not set") { model.ask(t, 0) }.buttonStyle(SmallButton(primary: false))
-                                    Button(list.count > 1 ? PadCapture.shown(list[1]) : "Add") { model.ask(t, 1) }.buttonStyle(SmallButton(primary: false))
-                                }
-                            }
-                            .padding(.horizontal, 14).padding(.vertical, 10)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(RoundedRectangle(cornerRadius: 14).fill(Ct.card))
-                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Ct.line, lineWidth: 1))
-                        }
-                    }
-                }
-                .frame(maxWidth: 980)
-                .padding(.horizontal, 20)
-                .padding(.bottom, 28)
-                .frame(maxWidth: .infinity)
-            }
-            if let asking = model.asking {
-                let buttonName = PadMap.names[asking.target]
-                let set = (model.sources[asking.target] ?? []).count > asking.which
-                TeachCard(title: asking.which == 0 ? "Press the button for \(buttonName)" : "Press a second button for \(buttonName)",
-                          text: "Press the button on your \(name.isEmpty ? "controller" : name) that should be \(buttonName), or cancel.",
-                          kicker: "Controller buttons", busy: true, button: "Cancel",
-                          clear: set ? model.clear : nil) { model.asking = nil }
-            }
-        }
-        .onAppear { PadCapture.listen("teaching") { [weak m = model] c, p in m?.take(c, p) ?? false } }
-        .onDisappear { PadCapture.stop("teaching") }
-    }
-}
-
-/// A box over everything in the look of the others: what to do, waiting for a button, its buttons.
-private struct TeachCard: View {
-    let title: String
-    let text: String
-    let kicker: String
-    let busy: Bool
-    let button: String
-    /// A phone has no Delete key for it: clearing the slot is a button here.
-    var clear: (() -> Void)?
-    let action: () -> Void
-
-    init(title: String, text: String, kicker: String, busy: Bool, button: String, clear: (() -> Void)? = nil, action: @escaping () -> Void) {
-        self.title = title
-        self.text = text
-        self.kicker = kicker
-        self.busy = busy
-        self.button = button
-        self.clear = clear
-        self.action = action
-    }
-
-    var body: some View {
-        ZStack {
-            Color.black.opacity(0.6).ignoresSafeArea()
-            VStack(alignment: .leading, spacing: 0) {
-                if !kicker.isEmpty { Text(kicker.uppercased()).font(Ct.font(12, .bold)).foregroundColor(Ct.headingSoft) }
-                Text(title).font(Ct.font(22, .bold)).foregroundColor(Ct.text).padding(.top, 2).fixedSize(horizontal: false, vertical: true)
-                Text(text).font(Ct.font(14)).foregroundColor(Ct.textSoft).padding(.top, 6).fixedSize(horizontal: false, vertical: true)
-                if busy {
-                    HStack(spacing: 10) {
-                        ProgressView().tint(Ct.focus)
-                        Text("Waiting for a button…").font(Ct.font(12)).foregroundColor(Ct.textDim)
-                    }
-                    .padding(.top, 14)
-                }
-                Flow(spacing: 8) {
-                    Button(button, action: action).buttonStyle(CtButtonStyle(primary: !busy))
-                    if let clear { Button("Clear", action: clear).buttonStyle(CtButtonStyle(primary: false)) }
-                }
-                .padding(.top, 16)
-            }
-            .padding(22)
-            .frame(maxWidth: 460, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 22).fill(Ct.card))
-            .overlay(RoundedRectangle(cornerRadius: 22).stroke(Ct.lineStrong, lineWidth: 1))
-            .padding(20)
         }
     }
 }

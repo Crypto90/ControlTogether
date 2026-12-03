@@ -62,6 +62,8 @@ targets:
           UIColorName: ""
         UIApplicationSupportsIndirectInputEvents: true
         UIRequiresFullScreen: false
+        # Blend pictures draws at the screen's own rate: 120 Hz iPhones allow above 60 only with this
+        CADisableMinimumFrameDurationOnPhone: true
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft

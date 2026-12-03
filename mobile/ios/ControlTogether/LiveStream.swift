@@ -87,10 +87,20 @@ final class LiveStream: ObservableObject {
     private var viewerGen = 0
 
     private let fan = LiveFan()
+    private var noStreamsTold = UserDefaults.standard.bool(forKey: "no_streams")
 
     private init() {
         NotificationCenter.default.addObserver(forName: LiveSettings.didChange, object: nil, queue: .main) { [weak self] _ in
             self?.settingsChanged()
+        }
+        // Leave me out of their streams (Voice & webcam): told again when it changes
+        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            let now = UserDefaults.standard.bool(forKey: "no_streams")
+            if now != self.noStreamsTold {
+                self.noStreamsTold = now
+                self.applyFlags()
+            }
         }
     }
 
@@ -199,7 +209,8 @@ final class LiveStream: ObservableObject {
     // ------------------------------------------------------------------ what the others see, what goes in
 
     private func applyFlags() {
-        let leave = LiveSettings.bool("live/leave_me_out") ? Int32(1) : 0
+        // Settings › Voice & webcam › When others go live (GuestSettings.swift, "no_streams"): for the host too
+        let leave = UserDefaults.standard.bool(forKey: "no_streams") ? Int32(1) : 0
         let on = toldLive ? Int32(1) : 0
         guest?.withLiveHandle { ct_session_set_live($0, on, leave) }
         host?.withLiveHandle { ct_host_set_live($0, on, leave) }
@@ -604,20 +615,4 @@ private final class LiveFan: DisplayFeed {
     func inputs(_ json: String) { hud?.inputs(json); stage?.feedInputs(json) }
     func blob(_ hash: String, _ data: Data, skin: Bool) { hud?.blob(hash, data, skin: skin); stage?.feedBlob(hash, data, skin: skin) }
     func cam(_ slot: Int, _ jpeg: Data) { hud?.cam(slot, jpeg); stage?.feedCam(slot, jpeg) }
-}
-
-extension ct_pad {
-    /// A viewer action of the live stream held on top of what goes to the game (AppModel.sendPad): both count.
-    func merged(_ o: PadState) -> ct_pad {
-        func bigger(_ a: Int16, _ b: Int16) -> Int16 { abs(Int(a)) >= abs(Int(b)) ? a : b }
-        var p = self
-        p.buttons |= o.buttons
-        p.l2 = max(p.l2, o.l2)
-        p.r2 = max(p.r2, o.r2)
-        p.left_x = bigger(p.left_x, o.lx)
-        p.left_y = bigger(p.left_y, o.ly)
-        p.right_x = bigger(p.right_x, o.rx)
-        p.right_y = bigger(p.right_y, o.ry)
-        return p
-    }
 }

@@ -3,6 +3,7 @@
 // ControlTogether for iPhone and iPad: join a friend's session (their link, room code, or a public
 // room) and play with them, with a controller or on the glass.
 
+import AVFoundation
 import Combine
 import CTCore
 import SwiftUI
@@ -54,11 +55,31 @@ final class AppModel: ObservableObject {
     /// Settings (over the start or the session), kept in UserDefaults.
     @Published var settingsOpen = false {
         didSet {
-            if !settingsOpen { sendPad() }
+            if !settingsOpen {
+                teachOpen = false
+                teachReset = false
+                applyGuestSettings()
+                playAsks.settings += 1
+                sendPad()
+            }
             syncAway()
         }
     }
+    /// Settings open at a part of it (its ids: "voice", "controllers"), once.
+    @Published var settingsAt: String?
     let settings = AppSettings()
+    /// What the session's screen is asked from here: the shortcuts, the controller's menu buttons, the lobby's tap.
+    let playAsks = PlayAsks()
+    /// Teaching a controller its buttons (the Teach page, over Settings).
+    @Published var teachOpen = false {
+        didSet { syncAway() }
+    }
+    /// Reset…: the desktop's way, a press on the controller that should get back the buttons it came with.
+    @Published var teachReset = false {
+        didSet { syncAway() }
+    }
+    /// Keyboard & mouse (web/keys.html), over the settings or the session.
+    @Published var keysWeb: KeysWeb?
     /// The intro film over everything: at the first start of a new installation, and from How it works.
     @Published var introOpen = false
 
@@ -90,22 +111,82 @@ final class AppModel: ObservableObject {
         return me.keyMouse && r.source != 0
     }
 
-    private var keysTaken: Bool { (session != nil || consoleSession != nil) && !settingsOpen && looks == nil && !friendsOpen }
+    private var keysTaken: Bool {
+        (session != nil || consoleSession != nil) && !settingsOpen && looks == nil && !friendsOpen && keysWeb == nil
+    }
     private func keyNow() -> UInt64 { UInt64(ProcessInfo.processInfo.systemUptime * 1000) }
 
+    /// Settings › Keyboard & mouse: the keyboard plays as a controller (off: its keys do nothing in a game, nor aims the mouse).
+    private var keyboardOn = true
+    /// The keys page's "Mouse as the touchpad": where the mouse does not aim, a drag swipes on the touchpad.
+    private var mouseTouch = true
+    /// The keys page's own choice whether the mouse aims at all.
+    private var mouseAimsAtAll = true
+    /// The mouse let go with the catch key (F8, as on the desktop), until it catches it again.
+    private var mouseLetGo = false
+    /// The mouse moves the stick (the desktop's caught mouse).
+    private var aiming: Bool { keyboardOn && mouseAimsAtAll && !mouseLetGo }
+    /// The mouse's finger on the touchpad while its left button is held (id -1 none), where it is (0...1919, 0...1079).
+    private var mouseFinger = ct_touch(id: -1, x: 0, y: 0)
+    private var mouseAt = (x: 960.0, y: 540.0)
+    private var mouseFingerId: Int32 = 64
+    /// Another mouse button held: it presses the touchpad.
+    private var mouseTouchPress = false
+    /// ⌘ and ⇧ held on the keyboard, and the shortcuts' keys while held (none of them reaches the game).
+    private var modifiers = Set<Int>()
+    private var shortcutKeys = Set<Int>()
+
+    /// The mouse plays the touchpad now: it does not aim, and a game of ours or a friend's runs.
+    private var mouseTouches: Bool { mouseTouch && !aiming && !rawKeyMouse }
+
     func onKey(_ usage: Int, _ down: Bool) {
+        if [0xE1, 0xE3, 0xE5, 0xE7].contains(usage) { if down { modifiers.insert(usage) } else { modifiers.remove(usage) } }
         guard keysTaken, usage > 0, usage < 256 else { return }
+        if shortcut(usage, down) { return }
         if rawKeyMouse {
             if down { if !rawKeys.contains(UInt8(usage)) { rawKeys.append(UInt8(usage)) } } else { rawKeys.removeAll { $0 == UInt8(usage) } }
             sendRawKeyMouse()
             return
         }
-        if ct_keypad_press(keypad, UInt32(usage), down ? 1 : 0) != 0 { refreshKeyPad() }
+        guard keyboardOn else { return }
+        let r = ct_keypad_press(keypad, UInt32(usage), down ? 1 : 0)
+        if r == Int32(CT_KEYPAD_CATCH) {
+            // The catch key lets the mouse go (it may play the touchpad then), and catches it again
+            mouseLetGo.toggle()
+            syncAim()
+            liftMouseFinger()
+        }
+        if r != 0 { refreshKeyPad() }
+    }
+
+    /// ⌘O the menu, ⌘T the chat, ⌘⇧S the statistics: true when the key was one of them.
+    private func shortcut(_ usage: Int, _ down: Bool) -> Bool {
+        if !down { return shortcutKeys.remove(usage) != nil }
+        if shortcutKeys.contains(usage) { return true }
+        guard modifiers.contains(0xE3) || modifiers.contains(0xE7) else { return false }
+        let shift = modifiers.contains(0xE1) || modifiers.contains(0xE5)
+        switch usage {
+        case 0x12 where !shift: playAsks.menuToggle += 1 // O
+        case 0x17 where !shift && session != nil: playAsks.chat += 1 // T
+        case 0x16 where shift && session != nil: playAsks.stats += 1 // S
+        default: return false
+        }
+        shortcutKeys.insert(usage)
+        return true
     }
 
     func onMouseMove(_ dx: Double, _ dy: Double) {
         guard keysTaken else { return }
         if rawKeyMouse { rawMoveX += Int(dx); rawMoveY += Int(dy); sendRawKeyMouse(); return }
+        if mouseFinger.id >= 0 {
+            // A drag on the touchpad: the finger goes as the mouse, about the screen's width across it
+            mouseAt = (min(1919, max(0, mouseAt.x + dx * 2)), min(1079, max(0, mouseAt.y + dy * 2)))
+            mouseFinger.x = Int32(mouseAt.x)
+            mouseFinger.y = Int32(mouseAt.y)
+            sendExtras()
+            return
+        }
+        guard aiming else { return }
         ct_keypad_move(keypad, dx, dy, keyNow())
         refreshKeyPad()
     }
@@ -118,6 +199,26 @@ final class AppModel: ObservableObject {
             sendRawKeyMouse()
             return
         }
+        // The mouse as the touchpad, as the page's: the left button held swipes on it (from its middle), another presses it
+        if n == 1 && !down && mouseFinger.id >= 0 { return liftMouseFinger() }
+        if mouseTouches {
+            if n == 1 {
+                if down {
+                    mouseAt = (960, 540)
+                    mouseFinger = ct_touch(id: mouseFingerId, x: 960, y: 540)
+                    mouseFingerId = (mouseFingerId + 1) & 0x7f
+                    sendExtras()
+                }
+            } else if mouseTouchPress != down {
+                mouseTouchPress = down
+                sendPad()
+            }
+            return
+        }
+        if !down && mouseTouchPress {
+            mouseTouchPress = false
+            sendPad()
+        }
         ct_keypad_press(keypad, UInt32(CT_KEYPAD_MOUSE) + UInt32(n), down ? 1 : 0)
         refreshKeyPad()
     }
@@ -127,6 +228,147 @@ final class AppModel: ObservableObject {
         if rawKeyMouse { rawWheel += notches * 120; sendRawKeyMouse(); return }
         ct_keypad_wheel(keypad, Int32(notches), keyNow())
         refreshKeyPad()
+    }
+
+    private func liftMouseFinger() {
+        let had = mouseFinger.id >= 0 || mouseTouchPress
+        mouseFinger.id = -1
+        mouseTouchPress = false
+        if had { sendExtras(); sendPad() }
+    }
+
+    private func syncAim() { ct_keypad_aim(keypad, aiming ? 1 : 0) }
+
+    /**
+     What the keys page set (its {type:'keys'} message, kept as keys_json): each function's keys and
+     mouse buttons, how the mouse aims, and its two switches. Nothing set: the core's own layout, as
+     the app plays before anything is set.
+     */
+    func applyKeys(_ json: String) {
+        guard let data = json.data(using: .utf8), let m = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+        keyboardOn = m["keyboard"] as? Bool ?? true
+        mouseTouch = m["mouseTouch"] as? Bool ?? true
+        defer { syncAim() }
+        guard let hid = m["hid"] as? [Any] else { return }
+        ct_keypad_unbind_all(keypad)
+        for case let pair as [Any] in hid where pair.count >= 2 {
+            let function = (pair[0] as? NSNumber)?.int32Value ?? -1
+            let input = (pair[1] as? NSNumber)?.uint32Value ?? 0
+            if function >= 0 && input > 0 { ct_keypad_bind(keypad, function, input) }
+        }
+        guard let o = m["options"] as? [String: Any] else { return }
+        func number(_ key: String, _ fallback: Double) -> Double { (o[key] as? NSNumber)?.doubleValue ?? fallback }
+        let c = (o["curve"] as? [Any] ?? []).compactMap { ($0 as? NSNumber)?.doubleValue }
+        let curve = c.count == 4 ? c : [0.2, 0.4, 0.6, 0.8]
+        let aimButton: Int32 = (o["aimButton"] as? String ?? "l2") == "l2" ? 0 : (o["aimButton"] as? String) == "l1" ? 1 : 2
+        ct_keypad_options(keypad, (o["rightStick"] as? Bool ?? true) ? 1 : 0, number("sensX", 1), number("sensY", 1), curve,
+                          number("deadZone", 0.12), Int32(number("smoothingMs", 24)), number("aimFactor", 0.6), aimButton,
+                          (o["invertY"] as? Bool ?? false) ? 1 : 0, number("walk", 0.5))
+        mouseAimsAtAll = o["aim"] as? Bool ?? true
+    }
+
+    func openKeys() {
+        letGoKeyMouse()
+        if keysWeb == nil {
+            // The controller its "Try it" picture shows
+            let skin: String
+            switch shownKind() {
+            case Int32(CT_CONTROLLER_DUALSHOCK4): skin = "PS4"
+            case Int32(CT_CONTROLLER_XBOX), Int32(CT_CONTROLLER_OTHER): skin = "Xbox"
+            default: skin = "PS5"
+            }
+            let k = KeysWeb(settings: settings, skin: skin)
+            k.onKeys = { [weak self] json in self?.applyKeys(json) }
+            k.onClose = { [weak self] in self?.closeKeys() }
+            keysWeb = k
+        }
+        syncAway()
+    }
+
+    func closeKeys() {
+        keysWeb?.close()
+        keysWeb = nil
+        sendPad()
+        syncAway()
+    }
+
+    /// Settings, at a part of it.
+    func openSettings(at part: String) {
+        settingsAt = part
+        settingsOpen = true
+    }
+
+    // ---- a guest's extras between the controller and the game: the stream menu's buttons and the D-pad
+    // as the touchpad (padfx), the touchpad's fingers and the motion
+
+    private let padFx = ct_padfx_new()
+    /// The D-pad's finger on the touchpad while it swipes (id -1 none).
+    private var dpadFinger = ct_touch(id: -1, x: 0, y: 0)
+    private var sentTouches: [ct_touch] = []
+    /// A swipe goes on by itself: the next look in about 10 ms.
+    private var padAgain: Timer?
+
+    /// The stream menu's buttons (0 when it is off), as padfx has them.
+    private var menuBits: UInt32 = 0
+
+    /// The stream menu's buttons and the D-pad as the touchpad, from the settings (SessionSettings.swift).
+    private func applyPadFx() {
+        menuBits = PlaySettings.menuCombo ? PadButtons.bits(PlaySettings.menuButtons) : 0
+        ct_padfx_set_menu_buttons(padFx, menuBits)
+        ct_padfx_set_dpad_touch(padFx, PlaySettings.dpadTouch ? Int32(PlaySettings.dpadStep) : 0, PadButtons.bits(PlaySettings.dpadButtons))
+    }
+
+    /// What the settings changed, at once: the controller's extras, and in a session what comes to us and the webcam.
+    func applyGuestSettings() {
+        applyPadFx()
+        guard let s = session else { return }
+        s.setMusicDuck(settings.musicDuck)
+        s.setCams(settings.showCams)
+        s.setNoStreams(settings.noStreams)
+        s.setRejoin(PlaySettings.reconnect)
+        // The webcam with the camera and the size chosen now
+        if s.camera && webcam != nil && webcamSetup != "\(settings.camFacing)/\(settings.camSize)" { camera(true) }
+    }
+
+    /// The touchpad's fingers (the controller's, the D-pad's while it swipes, the mouse's) and the motion, to the game;
+    /// none while the session's menu has the controller, or another app is in front and the controller may not play then.
+    private func sendExtras() {
+        guard session != nil || consoleSession != nil else { return }
+        let quiet = menuHasPad || (!inFront && !PlaySettings.background)
+        let held: [ct_touch] = quiet ? [] : pads.touches
+        var t: [ct_touch] = Array(held.prefix(2))
+        while t.count < 2 { t.append(ct_touch(id: -1, x: 0, y: 0)) }
+        for extra in [dpadFinger, mouseFinger] where extra.id >= 0 && !quiet {
+            t[t[0].id < 0 ? 0 : 1] = extra
+        }
+        if !Self.same(t, sentTouches) {
+            sentTouches = t
+            session?.setTouches(t)
+            consoleSession?.setTouches(t)
+        }
+        let m = quiet ? nil : pads.motion
+        session?.setMotion(m)
+        consoleSession?.setMotion(m)
+    }
+
+    private static func same(_ a: [ct_touch], _ b: [ct_touch]) -> Bool {
+        guard a.count == b.count else { return false }
+        for i in a.indices where a[i].id != b[i].id || a[i].x != b[i].x || a[i].y != b[i].y { return false }
+        return true
+    }
+
+    /// A game starts or ends: the controller's motion only while playing; the fingers start empty.
+    private func extrasFor(playing: Bool) {
+        if playing { pads.startSensors() } else { pads.stopSensors() }
+        padAgain?.invalidate()
+        padAgain = nil
+        dpadFinger = ct_touch(id: -1, x: 0, y: 0)
+        mouseFinger.id = -1
+        mouseTouchPress = false
+        sentTouches = []
+        // Each game starts with the mouse aiming, as the app always has (F8 lets it go)
+        mouseLetGo = false
+        syncAim()
     }
 
     private func refreshKeyPad() {
@@ -151,6 +393,8 @@ final class AppModel: ObservableObject {
         keyPad = PadState()
         rawKeys = []
         rawButtons = 0
+        shortcutKeys = []
+        liftMouseFinger()
     }
 
     /// Sharing one's own console or game computer with friends from this device.
@@ -344,9 +588,8 @@ final class AppModel: ObservableObject {
         stopFinder()
         touch = PadState()
         sentKind = -1
-        playInput.reset()
-        ownConsole = nil
         padPlayers.reset()
+        ownConsole = nil
         let s = ConsoleSession(target: .gameComputer(g, appId: gcStore.appId, appName: appName), height: own.gcHeight, fps: own.gcFps,
                                own: own, gcWake: wake, players: max(1, PadPlayers.connected), micAtStart: own.micAtStart, weakAt: own.wifiWarn)
         s.volume = Float(settings.gameVolume) / 100
@@ -354,6 +597,7 @@ final class AppModel: ObservableObject {
         s.onRumble = { [weak self] l, r in self?.rumble(l, r) }
         playingComputer = g
         consoleSession = s
+        extrasFor(playing: true)
         s.begin()
         UIApplication.shared.isIdleTimerDisabled = true
         ownActivityToFriends()
@@ -496,7 +740,6 @@ final class AppModel: ObservableObject {
         stopFinder()
         touch = PadState()
         sentKind = -1
-        playInput.reset()
         // Reconnect by itself: on the network, not through PSN
         if case .console = target { ownConsole = c } else { ownConsole = nil }
         // Settings › Stream quality for at home or away; resting on this network: Wake up & play
@@ -508,6 +751,7 @@ final class AppModel: ObservableObject {
         s.onEffect = { [weak self] o in self?.pads.effect(o) }
         s.onRumble = { [weak self] l, r in self?.rumble(l, r) }
         consoleSession = s
+        extrasFor(playing: true)
         s.begin()
         watchOwn(s)
         UIApplication.shared.isIdleTimerDisabled = true
@@ -527,6 +771,7 @@ final class AppModel: ObservableObject {
         playingComputer = nil
         padPlayers.reset()
         letGoKeyMouse()
+        extrasFor(playing: false)
         pads.clearEffects()
         consoleSession?.close()
         consoleSession = nil
@@ -577,6 +822,9 @@ final class AppModel: ObservableObject {
         stopHud()
         let h = HudWeb()
         h.onWant = { [weak s] on in s?.wantInputs(on) }
+        // Just talk: a tap on the lobby's room opens the menu; the lobby or the plain view, as kept
+        h.onMenu = { [weak self] in self?.playAsks.menuOpen += 1 }
+        h.lobby(settings.lobby, note: lobbyNote)
         h.start()
         hud = h
         s.attach(h)
@@ -600,7 +848,7 @@ final class AppModel: ObservableObject {
 
     /// The display steps back while something of the app's is in front of the game.
     func syncAway() {
-        hud?.away(front || settingsOpen || friendsOpen || looks != nil)
+        hud?.away(front || settingsOpen || friendsOpen || looks != nil || keysWeb != nil || teachOpen || teachReset)
     }
 
     /// The Controller shape chosen in Controller skins, while a controller is held; else the one held.
@@ -618,6 +866,7 @@ final class AppModel: ObservableObject {
     @Published var notice: String?
     private var friendLink = ""
     private var watch: AnyCancellable?
+    private var startWatch: AnyCancellable?
     private static var avatarURL: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("avatar.jpg")
     }
@@ -637,7 +886,7 @@ final class AppModel: ObservableObject {
     init() {
         // The log and the newer settings (SettingsPages.swift)
         AppOptions.registerDefaults()
-        PlaySettings.registerDefaults() // the desktop's session settings (SessionSettings.swift)
+        PlaySettings.registerDefaults() // the desktop's session settings, the older keys moved once (SessionSettings.swift)
         AppLog.start()
         // The intro film by itself once, at the first start of a new installation (one from before the film has seen it)
         let firstStart = UserDefaults.standard.string(forKey: "name") == nil && UserDefaults.standard.data(forKey: "recent") == nil
@@ -654,6 +903,17 @@ final class AppModel: ObservableObject {
         pads.onMouseMove = { [weak self] in self?.onMouseMove($0, $1) }
         pads.onMouseButton = { [weak self] in self?.onMouseButton($0, $1) }
         pads.onWheel = { [weak self] in self?.onWheel($0) }
+        // The controllers' touchpad and motion, and the controller's extras of the settings
+        pads.onExtras = { [weak self] in self?.sendExtras() }
+        // A taught "Mic button", as the desktop's: the microphone one's own console or game computer hears,
+        // on or off; a guest's voice chat it leaves alone
+        pads.onMicButton = { [weak self] in
+            guard let c = self?.consoleSession else { return }
+            c.setMic(!c.mic)
+        }
+        applyPadFx()
+        // The keys and the mouse as Settings › Keyboard & mouse set them
+        applyKeys(settings.keysJson)
         pads.onChange = { [weak self] state in
             guard let self else { return }
             self.sendPad()
@@ -720,18 +980,56 @@ final class AppModel: ObservableObject {
     }
 
     private var webcam: Webcam?
+    /// The camera and picture size the webcam runs with ("front/1").
+    private var webcamSetup = ""
 
-    /// Our webcam for the others (iOS asks for the camera the first time).
+    /// Our webcam for the others (iOS asks for the camera the first time), with Settings › Webcam's camera and picture size.
     func camera(_ on: Bool) {
         guard let s = session else { return }
         s.setCamera(on)
         if on {
-            if webcam == nil { webcam = Webcam() }
-            webcam?.onFrame = { [weak s] jpeg in s?.sendCam(jpeg) }
-            webcam?.start()
+            // Made anew: the camera or the size may have changed
+            webcam?.stop()
+            webcamSetup = "\(settings.camFacing)/\(settings.camSize)"
+            let w = Webcam(facing: settings.camFacing, size: settings.camSize)
+            w.onFrame = { [weak s] jpeg in s?.sendCam(jpeg) }
+            w.onDenied = { [weak s] in DispatchQueue.main.async { s?.setCamera(false) } }
+            webcam = w
+            w.start()
         } else {
             webcam?.stop()
         }
+    }
+
+    /// Our microphone in the voice chat (iOS asks for it the first time).
+    func talk(_ on: Bool, then: (() -> Void)? = nil) {
+        guard let s = session else { return }
+        let audio = AVAudioSession.sharedInstance()
+        guard on, audio.recordPermission == .undetermined else {
+            s.talk(on)
+            then?()
+            return
+        }
+        audio.requestRecordPermission { granted in
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.session === s else { return }
+                if granted { s.talk(true) }
+                then?()
+            }
+        }
+    }
+
+    /// In: the voice chat (the microphone, muted where Settings say so) and the webcam, as Settings start them;
+    /// one question of iOS's at a time, the camera's after the microphone's.
+    private func startVoiceAndCam(_ s: Session) {
+        guard session === s else { return }
+        let camToo = settings.camOnStart && Webcam.available
+        guard settings.voiceOn else {
+            if camToo { camera(true) }
+            return
+        }
+        if settings.voiceStartMuted { s.mute(true) }
+        talk(true) { [weak self] in if camToo { self?.camera(true) } }
     }
 
     func openFriends() {
@@ -775,11 +1073,15 @@ final class AppModel: ObservableObject {
         link = ""
         touch = PadState()
         sentKind = -1
-        playInput.reset()
+        // What comes to us, as Settings and the join card's "With my controller only" say
+        let choices = GuestChoices(pictureAndSound: !settings.controllerOnly, voice: settings.voiceOn, musicOn: !settings.musicMuted,
+                                   musicDuck: settings.musicDuck, cams: settings.showCams, noStreams: settings.noStreams, rejoin: PlaySettings.reconnect)
         let s = Session(invite: invite, name: name.isEmpty ? "Player" : name, playerId: playerId, controller: shownKind(),
-                        avatar: avatar, picture: Int32(picture), meet: settings.meet, stun: settings.stun, look: settings.ownLook())
+                        avatar: avatar, picture: Int32(picture), meet: settings.meet, stun: settings.stun, look: settings.ownLook(),
+                        choices: choices)
         s.controllerOnly = AppOptions.controllerOnly
         session = s
+        extrasFor(playing: true)
         applyVolumes()
         startHud(s)
         s.onRumble = { [weak self] l, r in self?.rumble(l, r) }
@@ -790,20 +1092,30 @@ final class AppModel: ObservableObject {
         watch = s.$room.compactMap { $0?.hostName }.filter { !$0.isEmpty }.first().sink { [weak self] host in
             self?.recent = Recent.remember(invite: invite, host: host)
         }
-        watchGuest(s)
+        // In: the voice chat and the webcam as Settings start them
+        startWatch = s.$phase.first { p in
+            switch p {
+            case .playing, .failed, .ended: return true
+            default: return false
+            }
+        }.sink { [weak self, weak s] p in
+            guard let self, let s, p == .playing else { return }
+            self.startVoiceAndCam(s)
+        }
         UIApplication.shared.isIdleTimerDisabled = true
     }
 
-    /// `resting`: and the host's console to rest, where the host lets us (General › Closing the stream).
-    func leave(resting: Bool = false) {
-        stopReconnect()
+    /// Leaves the session; with `rest` the host's console goes to rest as we go (where our player may).
+    func leave(rest: Bool = false) {
         stopAsk = nil
-        guestWatch = nil
         letGoKeyMouse()
+        extrasFor(playing: false)
         pads.clearEffects()
         webcam?.stop()
+        webcam = nil
+        startWatch = nil
         stopHud()
-        session?.close(resting: resting)
+        session?.close(rest: rest)
         session = nil
         friends.setPlaying(nil)
         UIApplication.shared.isIdleTimerDisabled = false
@@ -866,70 +1178,95 @@ final class AppModel: ObservableObject {
         sendPad()
     }
 
-    /// The controller to the session: the one in hand, the touch controls, the keyboard, and a
-    /// viewer action of the live stream held on top (LiveStream.viewer) while the game has the controller.
+    /// The controller to the session; a viewer action of the live stream (LiveStream.viewer) held on top
+    /// while the game has the controller.
     func sendPad() {
-        let viewer = LiveStream.shared.viewer
-        let c = consoleSession
-        let s = session
-        guard c != nil || s != nil, !settingsOpen, looks == nil else { return }
+        padAgain?.invalidate()
+        padAgain = nil
+        guard session != nil || consoleSession != nil, !settingsOpen, looks == nil else { return }
+        // A game computer with several controllers in hand (each its own player): the extras go with player 1's
+        let several = consoleSession?.isComputer == true && padPlayers.count > 1
+        var held = (several ? padPlayers.states.first?.0 ?? PadState() : pads.state).merged(touch).merged(keyPad)
+        if mouseTouchPress { held.buttons |= UInt32(CT_BUTTON_TOUCHPAD) }
+        // Controllers › Also when another window is in front off: nothing is pressed while another app is in front
+        let away = !inFront && !PlaySettings.background
+        if away { held = PadState() }
+        // The session's menu or the stop question open: the controller moves around it (PadFocus) and the game gets
+        // an idle controller; only the stream menu's buttons still count, to close the menu again
+        let menu = menuHasPad
+        focusInput(held, open: menu)
+        let quiet = menu || away
+        let out = padExtras(menu ? PadState(buttons: held.buttons & menuBits) : held).merged(quiet ? PadState() : LiveStream.shared.viewer)
+        let toGame = quiet ? PadState() : out
         let kind = shownKind()
-        if kind != sentKind {
-            sentKind = kind
-            if let c { c.setController(kind) } else { s?.setController(kind) }
-        }
-        // A game computer with several controllers in hand: each its own player, player 1 with the touch controls and
-        // the keyboard. The stream menu's buttons count from player 1; the menu open, or another app in front, nobody presses
-        if let c, c.isComputer, padPlayers.count > 1 {
-            let players = padPlayers.states
-            let first = (players.first?.0 ?? PadState()).merged(touch).merged(keyPad)
-            let menuOpen = menuFront || stopAsk != nil
-            focusInput(first, open: menuOpen)
-            _ = playInput.process(first, now: UInt64(ProcessInfo.processInfo.systemUptime * 1000), inFront: inFront, toGame: false)
-            let quiet = menuOpen || (!inFront && !PlaySettings.background)
-            c.setPads(players.enumerated().map { i, p in (quiet ? PadState() : i == 0 ? first.merged(viewer) : p.0, p.1) })
+        if let c = consoleSession {
+            if kind != sentKind {
+                sentKind = kind
+                c.setController(kind)
+            }
+            // A game computer with several controllers in hand: each its own player, player 1 with the touch
+            // controls, the keyboard and the settings' extras
+            if c.isComputer && padPlayers.count > 1 {
+                c.setPads(padPlayers.states.enumerated().map { i, p in (quiet ? PadState() : i == 0 ? out : p.0, p.1) })
+                return
+            }
+            c.setPad(toGame)
             return
         }
-        // The stream menu's buttons, the D-pad as a finger on the touchpad, nothing while another app is in front
-        // (SessionSettings.swift); the menu open, the controller moves around it and the game gets nothing
-        let held = pads.state.merged(touch).merged(keyPad)
-        let menuOpen = menuFront || stopAsk != nil
-        focusInput(held, open: menuOpen)
-        var pad = playInput.process(held, now: UInt64(ProcessInfo.processInfo.systemUptime * 1000), inFront: inFront, toGame: !menuOpen)
-        if !menuOpen { pad = pad.merged(viewer) }
-        if let c { c.setPadFull(pad) } else { s?.setPadFull(pad) }
-        if playInput.busy && padTimer == nil {
-            padTimer = Timer.scheduledTimer(withTimeInterval: 0.01, repeats: false) { [weak self] _ in
-                guard let self else { return }
-                self.padTimer = nil
-                if self.playInput.busy { self.sendPad() }
-            }
+        guard let s = session else { return }
+        if kind != sentKind {
+            sentKind = kind
+            s.setController(kind)
         }
+        s.setPad(toGame)
+    }
+
+    /// The settings' extras between the controller and the game: the stream menu's buttons, the D-pad swiping on the touchpad.
+    private func padExtras(_ held: PadState) -> PadState {
+        var pad = ct_pad()
+        pad.buttons = held.buttons
+        pad.l2 = held.l2
+        pad.r2 = held.r2
+        pad.left_x = held.lx
+        pad.left_y = held.ly
+        pad.right_x = held.rx
+        pad.right_y = held.ry
+        var out = ct_pad()
+        var finger = ct_touch(id: -1, x: 0, y: 0)
+        let r = ct_padfx_apply(padFx, &pad, keyNow(), &out, &finger)
+        if finger.id != dpadFinger.id || finger.x != dpadFinger.x || finger.y != dpadFinger.y {
+            dpadFinger = finger
+            sendExtras()
+        }
+        if r & Int32(CT_PADFX_MENU) != 0 && !settingsOpen && looks == nil && keysWeb == nil && stopAsk == nil { playAsks.menuToggle += 1 }
+        // A swipe goes on by itself
+        if r & Int32(CT_PADFX_AGAIN) != 0 {
+            padAgain = Timer.scheduledTimer(withTimeInterval: 0.01, repeats: false) { [weak self] _ in self?.sendPad() }
+        }
+        return PadState(buttons: out.buttons, l2: out.l2, r2: out.r2, lx: out.left_x, ly: out.left_y, rx: out.right_x, ry: out.right_y)
     }
 
     // ---- The desktop's session settings (SessionSettings.swift, SettingsSession.swift, SessionViews.swift): the
-    // controller on its way, the stream menu's buttons, Closing the stream, Reconnect by itself, When this
-    // device sleeps
+    // controller in the session's menu, Also when another window is in front, Closing the stream, one's own
+    // console's Reconnect by itself, When this device sleeps
 
-    private let playInput = PlayInput()
     /// The app is the one in front (Controllers › Also when another window is in front).
     private var inFront = true
-    /// The stream menu is open over the game: the controller moves around it.
+    /// The session's menu is open over the game: the controller moves around it.
     var menuFront = false {
-        didSet { if menuFront != oldValue { sendPad() } }
+        didSet { if menuFront != oldValue { sendPad(); sendExtras() } }
     }
-    private var padTimer: Timer?
     /// Closing the stream: the question while it is asked.
     @Published var stopAsk: StopAsk? {
-        didSet { if (stopAsk == nil) != (oldValue == nil) { sendPad() } }
+        didSet { if (stopAsk == nil) != (oldValue == nil) { sendPad(); sendExtras() } }
     }
-    /// Reconnect by itself: what it waits for (nil: nothing), and whether as a guest.
+    /// The menu or the stop question has the controller.
+    private var menuHasPad: Bool { menuFront || stopAsk != nil }
+    /// One's own console's Reconnect by itself: what it waits for (nil: nothing).
     @Published private(set) var reconnectNote: String?
-    @Published private(set) var reconnectGuest = false
     private var reconnectTask: Task<Void, Never>?
     /// One's own console played on the network (Reconnect by itself gets it back).
     private var ownConsole: MyConsole?
-    private var guestWatch: AnyCancellable?
     private var ownWatch: AnyCancellable?
     private var sessionSettingsWatch: [AnyCancellable] = []
 
@@ -940,12 +1277,11 @@ final class AppModel: ObservableObject {
             center.publisher(for: UIApplication.willResignActiveNotification).sink { [weak self] _ in self?.frontChanged(false) },
             // When this device sleeps: it locks while one's own console plays
             center.publisher(for: UIApplication.protectedDataWillBecomeUnavailableNotification).sink { [weak self] _ in self?.deviceLocks() },
-            // A taught Mic button: as a guest, the voice chat's mute while talking; with one's own console or game
-            // computer, the microphone it hears (the stream menu's microphone button)
-            StreamMenu.shared.$mic.dropFirst().sink { [weak self] _ in
-                if let c = self?.consoleSession { c.setMic(!c.mic) }
-                guard let s = self?.session, s.talking else { return }
-                s.mute(!s.muted)
+            // A session setting changed (in Settings or the share sheet): the controller's extras and joining again at once
+            PlaySettings.shared.$version.dropFirst().sink { [weak self] _ in
+                guard let self else { return }
+                self.applyPadFx()
+                self.session?.setRejoin(PlaySettings.reconnect)
             },
         ]
     }
@@ -953,7 +1289,10 @@ final class AppModel: ObservableObject {
     private func frontChanged(_ on: Bool) {
         guard inFront != on else { return }
         inFront = on
-        if session != nil || consoleSession != nil { sendPad() }
+        if session != nil || consoleSession != nil {
+            sendPad()
+            sendExtras()
+        }
     }
 
     // The controller in the open menu (PadFocus): D-pad or left stick move, Cross presses, Circle goes back
@@ -973,22 +1312,23 @@ final class AppModel: ObservableObject {
         // Only presses after it opened count (not the buttons that opened it)
         guard open, wasOpen else { return }
         let f = PadFocus.shared
-        func hit(_ b: Int) -> Bool { fresh & UInt32(b) != 0 }
-        if hit(Int(CT_BUTTON_DPAD_UP)) || (sy == -1 && stickBefore.y != -1) { f.move(0, -1) }
-        if hit(Int(CT_BUTTON_DPAD_DOWN)) || (sy == 1 && stickBefore.y != 1) { f.move(0, 1) }
-        if hit(Int(CT_BUTTON_DPAD_LEFT)) || (sx == -1 && stickBefore.x != -1) { f.move(-1, 0) }
-        if hit(Int(CT_BUTTON_DPAD_RIGHT)) || (sx == 1 && stickBefore.x != 1) { f.move(1, 0) }
-        if hit(Int(CT_BUTTON_CROSS)) { f.press() }
-        if hit(Int(CT_BUTTON_CIRCLE)) { f.back() }
+        func hit(_ b: UInt32) -> Bool { fresh & b != 0 }
+        if hit(UInt32(CT_BUTTON_DPAD_UP)) || (sy == -1 && stickBefore.y != -1) { f.move(0, -1) }
+        if hit(UInt32(CT_BUTTON_DPAD_DOWN)) || (sy == 1 && stickBefore.y != 1) { f.move(0, 1) }
+        if hit(UInt32(CT_BUTTON_DPAD_LEFT)) || (sx == -1 && stickBefore.x != -1) { f.move(-1, 0) }
+        if hit(UInt32(CT_BUTTON_DPAD_RIGHT)) || (sx == 1 && stickBefore.x != 1) { f.move(1, 0) }
+        if hit(UInt32(CT_BUTTON_CROSS)) { f.press() }
+        if hit(UInt32(CT_BUTTON_CIRCLE)) { f.back() }
     }
 
-    /// Leaving a friend's session: Closing the stream asks first, where the host lets us put its console to rest.
+    /**
+     Leave in a friend's session, as the desktop's: where the host lets us put its console to rest (our player's
+     maySleep, the last one out) and Closing the stream is not Leave it on, the stop question asks first; a guest
+     never sends it to rest without being asked. While it joins again by itself there is nothing to ask about.
+     */
     func askLeave() {
-        guard let s = session, let r = s.room else { return leave() }
-        // As the desktop: a guest is asked (Ask me or Rest mode), never sent to rest without it
-        guard reconnectNote == nil, s.phase == .playing, r.me?.maySleep == true, PlaySettings.closing != PlaySettings.closeLeaveOn else {
-            return leave()
-        }
+        guard let s = session, let r = s.room, s.phase == .playing, s.rejoin.isEmpty, r.me?.maySleep == true,
+              PlaySettings.closing != PlaySettings.closeLeaveOn else { return leave() }
         stopAsk = StopAsk(guest: true, alone: r.players.filter { !$0.host }.count <= 1, hostName: r.hostName, consoleName: "")
     }
 
@@ -1015,7 +1355,7 @@ final class AppModel: ObservableObject {
         guard let a = stopAsk else { return }
         stopAsk = nil
         if a.guest {
-            leave(resting: rest)
+            leave(rest: rest)
         } else if rest, let c = consoleSession {
             restThenLeave(c)
         } else {
@@ -1057,53 +1397,6 @@ final class AppModel: ObservableObject {
         reconnectNote = nil
     }
 
-    /// As a guest: the connection lost (or the host getting its console back), and Reconnect by itself joins again.
-    private func watchGuest(_ s: Session) {
-        guestWatch = s.$phase.sink { [weak self, weak s] p in
-            guard let self, let s, case .ended(let reason) = p else { return }
-            DispatchQueue.main.async {
-                guard self.session === s, PlaySettings.reconnect, self.reconnectTask == nil else { return }
-                guard reason == Int32(CT_END_LOST) || reason == Int32(CT_END_HOST_RECONNECTING) else { return }
-                self.rejoin(hostReconnecting: reason == Int32(CT_END_HOST_RECONNECTING))
-            }
-        }
-    }
-
-    /// As the desktop: every two seconds for a minute and a half (first a moment's wait while the host gets its console back).
-    private func rejoin(hostReconnecting: Bool) {
-        let invite = lastInvite
-        reconnectGuest = true
-        reconnectNote = hostReconnecting ? "The host lost its console — waiting for it to come back…" : "Connection to the host lost — reconnecting…"
-        AppLog.info("Joining again by itself" + (hostReconnecting ? " (the host gets its console back)" : ""))
-        reconnectTask = Task { @MainActor [weak self] in
-            let until = Date().addingTimeInterval(90)
-            if hostReconnecting { try? await Task.sleep(nanoseconds: 1_500_000_000) }
-            while !Task.isCancelled && Date() < until {
-                guard let self else { return }
-                self.join(invite)
-                guard let s = self.session else { break }
-                var result = Phase.connecting
-                for await p in s.$phase.values where p != .connecting {
-                    result = p
-                    break
-                }
-                if Task.isCancelled { return }
-                if result == .playing || result == .waiting {
-                    self.reconnectNote = nil
-                    self.reconnectTask = nil
-                    return
-                }
-                if case .ended(let r) = result, r == Int32(CT_END_HOST_ENDED) || r == Int32(CT_END_REMOVED) { break }
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
-            }
-            // Given up: the last try's screen says why
-            if !Task.isCancelled {
-                self?.reconnectNote = nil
-                self?.reconnectTask = nil
-            }
-        }
-    }
-
     /// One's own console: Reconnect by itself after a loss (on the network, not through PSN, not while shared).
     private func watchOwn(_ c: ConsoleSession) {
         ownWatch = c.$state.sink { [weak self, weak c] st in
@@ -1118,7 +1411,6 @@ final class AppModel: ObservableObject {
 
     /// As the desktop: tries after 1.5, 2.5, 4, 6, then every 8 seconds, for a minute.
     private func reconnectConsole(_ mc: MyConsole) {
-        reconnectGuest = false
         reconnectNote = "Connection lost — reconnecting…"
         AppLog.info("Connecting to the console again by itself")
         reconnectTask = Task { @MainActor [weak self] in
@@ -1138,10 +1430,10 @@ final class AppModel: ObservableObject {
                 s.volume = Float(self.settings.gameVolume) / 100
                 s.onEffect = { [weak self] o in self?.pads.effect(o) }
                 s.onRumble = { [weak self] l, r in self?.rumble(l, r) }
-                self.playInput.reset()
                 self.sentKind = -1
                 old?.close()
                 self.consoleSession = s
+                self.extrasFor(playing: true)
                 s.begin()
                 var result = ConsoleSession.State.connecting
                 for await st in s.$state.values where st != .connecting {
@@ -1174,7 +1466,8 @@ struct RootView: View {
                 // A console woken in the room that stayed is a session of its own: its picture anew
                 ConsolePlayView(session: console, pads: model.pads).id(ObjectIdentifier(console))
             } else if let session = model.session {
-                PlayView(session: session, pads: model.pads)
+                // Each session its own screen: joining again starts with nothing of the last one's (menu, turn notes)
+                PlayView(session: session, pads: model.pads, asks: model.playAsks).id(ObjectIdentifier(session))
             } else {
                 HomeView()
             }
@@ -1200,10 +1493,22 @@ struct RootView: View {
             if model.settingsOpen {
                 SettingsView()
             }
-            // Closing the stream's question, Reconnect by itself's note, the teach dialog (SessionViews.swift)
+            if model.teachOpen && model.settingsOpen {
+                TeachView(pads: model.pads) { model.teachOpen = false }
+                    .background(Ct.ground.ignoresSafeArea())
+            }
+            if model.teachReset && model.settingsOpen {
+                ResetTeachView(pads: model.pads) { model.teachReset = false }
+            }
+            // Closing the stream's question, one's own console's Reconnect by itself (SessionViews.swift)
             SessionOverlays()
             if let looks = model.looks {
                 LooksView(web: looks)
+                    .ignoresSafeArea(edges: .bottom)
+                    .background(Ct.ground.ignoresSafeArea())
+            }
+            if let keys = model.keysWeb {
+                KeysView(web: keys)
                     .ignoresSafeArea(edges: .bottom)
                     .background(Ct.ground.ignoresSafeArea())
             }
@@ -1265,12 +1570,13 @@ struct Recent: Codable, Identifiable, Equatable {
     }
 }
 
-/// The display over the game picture: touches go through it, unless it is being arranged.
+/// The display over the game picture: touches go through it, unless it is being arranged or shows the Just talk lobby
+/// (not while something of the app's is in front of it).
 struct HudLayer: View {
     @ObservedObject var web: HudWeb
     var body: some View {
         HudView(web: web)
             .ignoresSafeArea()
-            .allowsHitTesting(web.touching)
+            .allowsHitTesting(web.touching && !web.stepped)
     }
 }

@@ -30,6 +30,8 @@ class HudWeb(
     private val onTouch: (Boolean) -> Unit,
     /** Its page is gone (its renderer crashed): the session goes on without overlays. */
     private val onGone: () -> Unit = {},
+    /** A tap on the Just talk lobby's room: the session's menu, please. */
+    private val onMenu: () -> Unit = {},
 ) : DisplayFeed {
     private val main = Handler(Looper.getMainLooper())
     private val loader = WebViewAssetLoader.Builder()
@@ -40,9 +42,11 @@ class HudWeb(
     /** The display takes touches (arranging, its options); otherwise they go to what is under it. */
     @Volatile var touching = false
         private set
+    /** Something of the app's is in front (its menu, Settings): touches go to that, even while the lobby shows. */
+    @Volatile private var stepped = false
 
     val view: WebView = object : WebView(context) {
-        override fun dispatchTouchEvent(event: MotionEvent): Boolean = if (touching) super.dispatchTouchEvent(event) else false
+        override fun dispatchTouchEvent(event: MotionEvent): Boolean = if (touching && !stepped) super.dispatchTouchEvent(event) else false
     }.apply {
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
@@ -97,7 +101,10 @@ class HudWeb(
         js("ctHud.chat(${JSONObject().put("slot", slot).put("name", name).put("text", text)})")
     fun chatOpen(open: Boolean) = js("ctHud.chatOpen($open)")
     /** Something of the app's is in front (its menu, chat, Friends, Settings): the display steps back. */
-    fun away(on: Boolean) = js("ctHud.away($on)")
+    fun away(on: Boolean) {
+        stepped = on
+        js("ctHud.away($on)")
+    }
     fun options() = js("ctHud.options()")
     fun arrange() = js("ctHud.arrange()")
     fun clear() = js("ctHud.clear()")
@@ -107,6 +114,9 @@ class HudWeb(
     init {
         LiveStream.hudMade(this)
     }
+
+    /** Just talk: the lobby (on) or the plain view; `note` says how the menu opens. */
+    fun lobby(on: Boolean, note: String) = js("ctHud.lobby($on, ${JSONObject.quote(note)})")
 
     private inner class Bridge {
         @JavascriptInterface
@@ -121,6 +131,7 @@ class HudWeb(
                     }
                     // Also while the stream's page wants them (LiveStream)
                     "want" -> onWant(LiveStream.hudWant(m.optBoolean("inputs")))
+                    "menu" -> onMenu()
                     "touch" -> {
                         touching = m.optBoolean("on")
                         view.isFocusable = touching

@@ -212,10 +212,9 @@ struct LiveButtonStyle: ButtonStyle {
     }
 }
 
-/// In Settings: Live streaming (its six pages, livesettings.html), and "When others go live".
+/// In Settings: Live streaming (its six pages, livesettings.html). "When others go live › Leave me out of
+/// their streams" is Voice & webcam's (GuestSettings.swift), one place for it as in the desktop's.
 struct LiveSettingsGroups: View {
-    @State private var leaveOut = LiveSettings.bool("live/leave_me_out")
-
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             group("Live streaming") {
@@ -223,14 +222,7 @@ struct LiveSettingsGroups: View {
                     Button("Open") { LiveStream.shared.openSettings() }.buttonStyle(LiveSmallButton())
                 }
             }
-            group("When others go live") {
-                option("Leave me out of their streams", "Your voice, webcam and name stay out of what the other players stream. Players with an older version of the app do not know this yet.") {
-                    Toggle("", isOn: $leaveOut).labelsHidden().tint(Ct.buttonFrom)
-                        .onChange(of: leaveOut) { LiveSettings.set("live/leave_me_out", $0) }
-                }
-            }
         }
-        .onAppear { leaveOut = LiveSettings.bool("live/leave_me_out") }
     }
 
     private func group<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {

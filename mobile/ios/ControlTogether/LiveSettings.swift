@@ -26,7 +26,6 @@ enum LiveSettings {
         "live/game_level": 100,
         "live/voices_level": 100,
         "live/mic_level": 100,
-        "live/leave_me_out": false,
         "scenes/look": "",
     ]
 

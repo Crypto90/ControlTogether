@@ -93,7 +93,13 @@ object LiveStream {
         app = context.applicationContext
         LiveSound.init(app)
         LiveSettings.watch { settingsChanged() }
+        // Leave me out of their streams (Voice & webcam, Keep.noStreams): the host says it too
+        app.getSharedPreferences("controltogether", Context.MODE_PRIVATE).registerOnSharedPreferenceChangeListener(noStreamsWatch)
         thread(name = "ct-live-certs") { caFile() }
+    }
+
+    private val noStreamsWatch = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == "no_streams") main.post { applyFlags() }
     }
 
     // ---- what the app tells (LiveHost, main thread)
@@ -253,7 +259,8 @@ object LiveStream {
 
     private fun applyFlags() {
         if (!::app.isInitialized) return
-        val leave = LiveSettings.bool(app, "live/leave_me_out")
+        // Settings › Voice & webcam › When others go live (Keep.noStreams): for the host too
+        val leave = app.getSharedPreferences("controltogether", Context.MODE_PRIVATE).getBoolean("no_streams", false)
         val on = toldLive
         val login = twitchLogin
         guest?.withLiveHandle {
@@ -690,20 +697,6 @@ object LiveStream {
         resendPad?.invoke()
         if (ms <= 0) return
         main.postDelayed({ if (viewerGen == gen) clearViewer() }, min(ms, 10000).toLong())
-    }
-
-    /** The viewer action held now, onto what goes to the game (PlayInput's 13 ints: buttons, l2, r2, lx, ly, rx, ry, touch). */
-    fun viewerOnto(pad: IntArray) {
-        val v = viewer
-        if (v == PadState() || pad.size < 7) return
-        fun bigger(a: Int, b: Int) = if (kotlin.math.abs(a) >= kotlin.math.abs(b)) a else b
-        pad[0] = pad[0] or v.buttons
-        pad[1] = maxOf(pad[1], v.l2)
-        pad[2] = maxOf(pad[2], v.r2)
-        pad[3] = bigger(pad[3], v.lx)
-        pad[4] = bigger(pad[4], v.ly)
-        pad[5] = bigger(pad[5], v.rx)
-        pad[6] = bigger(pad[6], v.ry)
     }
 
     private fun clearViewer() {

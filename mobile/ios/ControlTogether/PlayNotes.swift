@@ -22,15 +22,7 @@ struct PlayNotes: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .padding(.top, 58)
             }
-            if session.controllerOnly {
-                VStack(spacing: 6) {
-                    Text("Controller only").font(Ct.font(22, .heavy)).foregroundColor(Ct.text)
-                    Text("Controller only: no picture and sound here. Your controller plays along.")
-                        .font(Ct.font(14)).foregroundColor(Ct.textSoft).multilineTextAlignment(.center)
-                }
-                .frame(maxWidth: 420)
-                .padding(24)
-            }
+            // Controller only: the session screen says it (PlayView), as long as Picture and sound is off
         }
         .allowsHitTesting(false)
     }

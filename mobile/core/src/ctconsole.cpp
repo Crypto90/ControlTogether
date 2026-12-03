@@ -8,7 +8,7 @@
 #include "ctinternal.h"
 #include "ctconsole_internal.h"
 #include "ctlive_internal.h"
-#include "ctplay_internal.h"
+#include "ctguest_internal.h"
 
 #include <chiaki/audiosender.h>
 #include <chiaki/base64.h>
@@ -722,15 +722,36 @@ void ct_console_cancel(ct_console *c)
 
 void ct_console_set_pad(ct_console *c, const ct_pad *p)
 {
+	if(c && p)
+		ctguest::Remember(c, *p); // with the touchpad and motion of ct_console_set_touches() and the rest
 	if(!c || !p || !c->started)
 		return;
 	// Shared: the host mixes ours with the guests' and gives the console that (ctinternal::ConsoleMixed)
 	if(coplay::Host *h = c->share.load())
 	{
-		h->SetLocalInput(ctplay::Pad(*p)); // the touchpad's fingers too
+		PadState s;
+		s.buttons = p->buttons;
+		s.l2 = p->l2;
+		s.r2 = p->r2;
+		s.left_x = p->left_x;
+		s.left_y = p->left_y;
+		s.right_x = p->right_x;
+		s.right_y = p->right_y;
+		ctguest::Extras(c, s);
+		h->SetLocalInput(s);
 		return;
 	}
-	ctinternal::ConsoleMixed(c, ctplay::Pad(*p));
+	std::lock_guard<std::mutex> lock(c->pad_mutex);
+	// The same buttons as the console library's (coplay::PadButton follows them)
+	c->pad.buttons = p->buttons;
+	c->pad.l2_state = p->l2;
+	c->pad.r2_state = p->r2;
+	c->pad.left_x = p->left_x;
+	c->pad.left_y = p->left_y;
+	c->pad.right_x = p->right_x;
+	c->pad.right_y = p->right_y;
+	ctguest::ExtrasInto(c, c->pad);
+	chiaki_session_set_controller_state(&c->session, &c->pad);
 }
 
 void ct_console_login_pin(ct_console *c, const char *pin)
@@ -810,6 +831,7 @@ void ct_console_free(ct_console *c)
 	}
 	chiaki_session_fini(&c->session);
 	ctlive::SourceFreed(c);
+	ctguest::Forget(c);
 	delete c;
 }
 
@@ -909,13 +931,7 @@ void ConsoleMixed(ct_console *c, const coplay::PadState &p)
 	c->pad.left_y = p.left_y;
 	c->pad.right_x = p.right_x;
 	c->pad.right_y = p.right_y;
-	// The touchpad's fingers (Touchpad from the D-pad, a guest's touchpad)
-	for(int i = 0; i < CHIAKI_CONTROLLER_TOUCHES_MAX; i++)
-	{
-		c->pad.touches[i].x = p.touches[i].x;
-		c->pad.touches[i].y = p.touches[i].y;
-		c->pad.touches[i].id = p.touches[i].id;
-	}
+	ctguest::TouchAndMotionInto(p, p.HasMotion(), c->pad); // the players' touchpads and motion too
 	chiaki_session_set_controller_state(&c->session, &c->pad);
 }
 

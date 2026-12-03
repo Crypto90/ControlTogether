@@ -35,13 +35,15 @@ final class AppPageFiles: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
 }
 
-private func jsQuote(_ s: String) -> String {
+/// A string as a JavaScript string's text, quotes included (for the pages' calls; KeysWeb's too).
+func jsQuote(_ s: String) -> String {
     let data = (try? JSONSerialization.data(withJSONObject: [s])) ?? Data("[\"\"]".utf8)
     let text = String(data: data, encoding: .utf8) ?? "[\"\"]"
     return String(text.dropFirst().dropLast())
 }
 
-private func makeView(_ handler: WKScriptMessageHandler, files: AppPageFiles, page: String, clear: Bool) -> WKWebView {
+/// A page of the app's in a web view of its own, its messages to `handler` (as "ct"); KeysWeb's too.
+func makeView(_ handler: WKScriptMessageHandler, files: AppPageFiles, page: String, clear: Bool) -> WKWebView {
     let config = WKWebViewConfiguration()
     config.setURLSchemeHandler(files, forURLScheme: "ctapp")
     config.userContentController.add(handler, name: "ct")
@@ -61,7 +63,11 @@ private func makeView(_ handler: WKScriptMessageHandler, files: AppPageFiles, pa
 /// web/hud.html over the game picture: touches go through it, unless it is being arranged.
 final class HudWeb: NSObject, WKScriptMessageHandler, DisplayFeed, ObservableObject {
     @Published private(set) var touching = false
+    /// Something of the app's is in front (its menu, Settings): touches go to that, even while the lobby shows.
+    @Published private(set) var stepped = false
     var onWant: ((Bool) -> Void)?
+    /// A tap on the Just talk lobby's room: the session's menu, please.
+    var onMenu: (() -> Void)?
     private let files = AppPageFiles()
     private var ready = false
     private var waiting: [String] = []
@@ -89,11 +95,16 @@ final class HudWeb: NSObject, WKScriptMessageHandler, DisplayFeed, ObservableObj
         js("ctHud.chat({slot: \(slot), name: \(jsQuote(name)), text: \(jsQuote(text))})")
     }
     /// Something of the app's is in front (its menu, chat, Friends, Settings): the display steps back.
-    func away(_ on: Bool) { js("ctHud.away(\(on))") }
+    func away(_ on: Bool) {
+        if stepped != on { stepped = on }
+        js("ctHud.away(\(on))")
+    }
     func options() { js("ctHud.options()") }
     func clear() { js("ctHud.clear()") }
     /// This player is live: players who asked to be left out of streams show NOT IN STREAM.
     func live(_ on: Bool) { js("ctHud.live(\(on))") }
+    /// Just talk: the lobby (on) or the plain view; `note` says how the menu opens.
+    func lobby(_ on: Bool, note: String) { js("ctHud.lobby(\(on), \(jsQuote(note)))") }
 
     /// Gone with its session: the page lets go of this object.
     func close() {
@@ -110,6 +121,8 @@ final class HudWeb: NSObject, WKScriptMessageHandler, DisplayFeed, ObservableObj
             waiting.removeAll()
         case "want":
             onWant?(m["inputs"] as? Bool ?? false)
+        case "menu":
+            onMenu?()
         case "touch":
             touching = m["on"] as? Bool ?? false
         default:

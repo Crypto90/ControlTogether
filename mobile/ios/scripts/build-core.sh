@@ -105,10 +105,10 @@ for p in iphoneos iphonesimulator; do
 	core "$p"
 done
 
-# ---- The page's parts in the app: Friends, the display on the game picture, Controller skins (project.yml: build/web)
+# ---- The page's parts in the app: Friends, the display on the game picture, Controller skins, Keyboard & mouse (project.yml: build/web)
 rm -rf "$OUT/web"
 mkdir -p "$OUT/web"
-(cd "$ROOT/web" && cp -R friends.html hud.html looks.html css js fonts img pad "$OUT/web/")
+(cd "$ROOT/web" && cp -R friends.html hud.html looks.html keys.html css js fonts img pad "$OUT/web/")
 # Going live (web/js/live/bridge.js): its pages, the desktop's own OBS pages for the scenes, the alerts
 # and the Twitch elements with their icons, and the alerts' sounds and the scenes' music
 (cd "$ROOT/web" && cp live.html livesettings.html livescene.html livealerts.html livetwitch.html looknotice.html "$OUT/web/")
@@ -131,10 +131,11 @@ cp /etc/ssl/cert.pem "$OUT/certs/psn-certificates.pem"
 H="$OUT/headers"
 rm -rf "$H" "$OUT/CTCore.xcframework"
 mkdir -p "$H"
-# ctmobile.h and the room's extras it includes (ctroom.h: one's own music, the chat's emoji and previews, the stats' line;
-# ctown.h: one's own console and game computer's quality, microphone, waking and Steam; ctplay.h: the session settings);
+# ctmobile.h and the extras it includes (ctroom.h: one's own music, the chat's emoji and previews, the stats' line;
+# ctguest.h: a guest's choices, joining again, the touchpad and motion, the sounds;
+# ctown.h: one's own console and game computer's quality, microphone, waking and Steam);
 # going live (ctlive.h) and the stream scenes' looks (ctlooks.h, where there is one)
-cp "$ROOT/mobile/core/include/ctmobile.h" "$ROOT/mobile/core/include/ctroom.h" "$ROOT/mobile/core/include/ctown.h" "$ROOT/mobile/core/include/ctplay.h" \
+cp "$ROOT/mobile/core/include/ctmobile.h" "$ROOT/mobile/core/include/ctroom.h" "$ROOT/mobile/core/include/ctguest.h" "$ROOT/mobile/core/include/ctown.h" \
 	"$ROOT/mobile/core/include/ctlive.h" "$H/"
 LOOKS_HEADER=""
 if [ -f "$ROOT/mobile/core/include/ctlooks.h" ]; then
@@ -145,7 +146,7 @@ cat > "$H/module.modulemap" <<MAP
 module CTCore {
     header "ctmobile.h"
     header "ctroom.h"
-    header "ctplay.h"
+    header "ctguest.h"
     header "ctown.h"
     header "ctlive.h"
 $LOOKS_HEADER

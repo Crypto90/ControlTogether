@@ -380,6 +380,8 @@ fun ConsolePlayScreen(
     onHostTalk: (Boolean) -> Unit = {},
     /** The host's webcam (the app asks for the camera first); null without one. */
     onHostCamera: ((Boolean) -> Unit)? = null,
+    /** The controller's menu buttons or Ctrl+O (a count: each new one opens or closes the menu). */
+    menuAsk: Int = 0,
     /** The microphone the console or game computer hears (the app asks for the microphone first). */
     onMic: (Boolean) -> Unit = {},
     /** A game computer wakes over the network (sleeping is no goodbye). */
@@ -402,16 +404,10 @@ fun ConsolePlayScreen(
     val state by session.state.collectAsState()
     val stats by session.stats.collectAsState()
     var menu by remember { mutableStateOf(false) }
+    // The controller's menu buttons or Ctrl+O open and close the menu (General › Stream menu on the controller)
+    val menuSeen = remember { intArrayOf(menuAsk) }
+    LaunchedEffect(menuAsk) { if (menuAsk != menuSeen[0]) { menuSeen[0] = menuAsk; if (state is ConsoleSession.State.Playing && !hostOpen) menu = !menu } }
     LaunchedEffect(menu, hostOpen) { onFront(menu || hostOpen) }
-    // General › Stream menu on the controller: its buttons held together open and close the menu
-    val menuAsked by net.gamernova.controltogether.StreamMenu.asked.collectAsState()
-    var menuSeen by remember { mutableStateOf(menuAsked) }
-    LaunchedEffect(menuAsked) {
-        if (menuAsked != menuSeen) {
-            menuSeen = menuAsked
-            if (state is ConsoleSession.State.Playing && !hostOpen) menu = !menu
-        }
-    }
     // General › While streaming › On this device (PlaySettings): read again when it changes
     val playSettings by net.gamernova.controltogether.PlaySettings.version.collectAsState()
     var touch by remember { mutableStateOf(true) }

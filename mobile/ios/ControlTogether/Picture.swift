@@ -113,11 +113,16 @@ final class PictureStage {
         }
     }
 
+    /// The processor's decoder is the one now: Off: the processor, or Auto after the graphics chip's failed (where the build has it).
+    var processorWanted: Bool {
+        PictureSettings.processorDecoder && (PictureSettings.decoder == 2 || (PictureSettings.decoder == 0 && fellBack))
+    }
+
     /// A frame: decoded and coloured here when the settings want it, and shown on `layer`.
     func take(_ sample: CMSampleBuffer, annexB: Data, key: Bool, codec: Int32, format: CMVideoFormatDescription,
               layer: AVSampleBufferDisplayLayer) -> Bool {
         let adjust = PictureSettings.adjust
-        let wantProcessor = PictureSettings.processorDecoder && (PictureSettings.decoder == 2 || (PictureSettings.decoder == 0 && fellBack))
+        let wantProcessor = processorWanted
         let now = wantProcessor ? 2 : adjust != nil ? 1 : 0
         if now != mode {
             // Another decoder from here on: the layer is emptied for it, and it starts at a key frame
@@ -131,7 +136,9 @@ final class PictureStage {
             waitKey = false
         }
         guard now != 0 else { return false }
-        let image = now == 2 ? decodeOnProcessor(key ? config + annexB : annexB, codec: codec) : decodeOnChip(sample, format: format)
+        var lost = false
+        let image = now == 2 ? decodeOnProcessor(key ? config + annexB : annexB, codec: codec, lost: &lost) : decodeOnChip(sample, format: format)
+        if lost { startAtKey() }
         guard let image else { return true }
         guard let shown = colour(image, adjust) ?? (adjust == nil ? image : nil), let out = sampleBuffer(shown) else { return true }
         layer.enqueue(out)
@@ -177,7 +184,12 @@ final class PictureStage {
         return out
     }
 
-    private func decodeOnProcessor(_ data: Data, codec: Int32) -> CVPixelBuffer? {
+    /**
+     A frame through the processor's decoder (the parameter sets before a key frame): its picture
+     (8-bit NV12 the graphics chip can read), or nil while none is ready. `lost` when it lost its
+     place: frames again from the next key frame. Also for the graphics chip's way (Video.swift).
+     */
+    func decodeOnProcessor(_ data: Data, codec: Int32, lost: inout Bool) -> CVPixelBuffer? {
         if processor == nil || processorCodec != codec {
             if let p = processor { ct_softdec_free(p) }
             processor = ct_softdec_new(codec)
@@ -189,7 +201,7 @@ final class PictureStage {
             ct_softdec_decode(p, raw.bindMemory(to: UInt8.self).baseAddress, data.count, &w, &h, &full)
         }
         if r < 0 {
-            startAtKey()
+            lost = true
             return nil
         }
         guard r == 1, w > 0, h > 0 else { return nil }

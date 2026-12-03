@@ -86,13 +86,6 @@ typedef struct ct_pad
 	uint32_t buttons;
 	uint8_t l2, r2; /* 0..255 */
 	int16_t left_x, left_y, right_x, right_y; /* -32768..32767, y down */
-	/*
-	 * Up to two fingers on the touchpad (x 0..1920, y 0..1079): touch_id 0 is none, else the
-	 * finger's id plus one (a new id is a new touch; ids go round in 1..128). A zeroed pad touches
-	 * nothing.
-	 */
-	uint8_t touch_id[2];
-	uint16_t touch_x[2], touch_y[2];
 } ct_pad;
 
 typedef struct ct_callbacks
@@ -736,8 +729,8 @@ const char *ct_version(void);
 
 /* The room's extras: one's own music to the room, the chat's emoji and link previews, the statistics' line */
 #include "ctroom.h"
-/* What the desktop's settings do to a session: the D-pad as a touchpad, the voice tests, leaving with Rest mode */
-#include "ctplay.h"
+/* A guest's choices and extras: picture and sound, voice, joining again, the touchpad and motion, sounds */
+#include "ctguest.h"
 /* One's own console and game computer: quality, microphone, waking, Steam, several controllers */
 #include "ctown.h"
 

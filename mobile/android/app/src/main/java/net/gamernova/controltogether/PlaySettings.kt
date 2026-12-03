@@ -7,52 +7,19 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * The shared core's part of the session settings (mobile/core/include/ctplay.h,
- * src/main/cpp/jni_play.cpp). A controller as 13 ints: buttons, l2, r2, lx, ly, rx, ry, then two
- * fingers on the touchpad as id (0 none, else the finger's id + 1), x (0..1920), y (0..1079).
- */
-object PlayNative {
-    init {
-        System.loadLibrary("controltogether")
-    }
-
-    /** The controller with its touchpad's fingers, to whatever the handle plays (a friend's session, one's console or game computer). */
-    external fun setPad(handle: Long, pad: IntArray)
-
-    // ---- Touchpad from the D-pad
-    external fun dpadNew(): Long
-    external fun dpadFree(t: Long)
-    external fun dpadSetup(t: Long, on: Boolean, step: Int, buttons: Int)
-    external fun dpadReset(t: Long)
-    external fun dpadSwiping(t: Long): Boolean
-    /** The pad changed in place into what goes to the game; true while it changes by itself (again in 10 ms). */
-    external fun dpadApply(t: Long, pad: IntArray, now: Long): Boolean
-
-    // ---- Voice: the tests
-    /** How loud, 0..100 (-60..0 dBFS), as the desktop's Microphone test shows it. */
-    external fun micLevel(pcm: ShortArray, count: Int): Int
-    /** The voice chat's mark on that scale: from here on friends hear you. */
-    external fun micGate(): Int
-    /** The Speaker test's chime: 48 kHz stereo, interleaved; left, then right from CHIME_RIGHT_MS, then both from CHIME_BOTH_MS. */
-    external fun chime(): ShortArray
-
-    /** Closing the stream with Rest mode, as a guest: the handle's free() asks the host to put its console to rest. */
-    external fun restOnLeave(handle: Long)
-
-    const val CHIME_RIGHT_MS = 850
-    const val CHIME_BOTH_MS = 1700
-    const val CHIME_MS = 3200
-}
-
-/**
- * The desktop's settings for a session (General, Sound, Voice and Controllers) that the phone app
- * had not: kept with the app's other settings, read where they act.
+ * The desktop's settings for a session (General › When a session ends and While streaming, Sound ›
+ * Sound buffer, Controllers › Buttons and Touchpad from the D-pad, a controller's taught buttons),
+ * kept with the app's other settings under the iOS app's keys, read where they act. `version` goes
+ * up with every change: what uses them reads them again (MainActivity applies them at once).
  */
 object PlaySettings {
     private var prefs: SharedPreferences? = null
 
     fun attach(context: Context) {
-        if (prefs == null) prefs = context.applicationContext.getSharedPreferences("controltogether", Context.MODE_PRIVATE)
+        if (prefs != null) return
+        val p = context.applicationContext.getSharedPreferences("controltogether", Context.MODE_PRIVATE)
+        prefs = p
+        moveEarlierKeys(p)
     }
 
     private fun int(key: String, default: Int) = prefs?.getInt(key, default) ?: default
@@ -67,11 +34,11 @@ object PlaySettings {
 
     // ---- General › When a session ends
 
-    /** Closing the stream: what happens to one's own console when one leaves. CLOSE_*. */
+    /** Closing the stream: one's own console when one leaves, and a guest's question where the host lets it decide. CLOSE_*. */
     var closing: Int
         get() = int("play_closing", CLOSE_ASK)
         set(v) = setInt("play_closing", v)
-    /** When this device locks: CLOSE_REST or CLOSE_LEAVE_ON. */
+    /** When this device sleeps: CLOSE_REST or CLOSE_LEAVE_ON. */
     var whenLocked: Int
         get() = int("play_when_locked", CLOSE_LEAVE_ON)
         set(v) = setInt("play_when_locked", v)
@@ -89,7 +56,7 @@ object PlaySettings {
     var noSound: Boolean
         get() = bool("play_no_sound", false)
         set(v) = setBool("play_no_sound", v)
-    /** Stream menu on the controller: on, and its buttons (button choices, 0 none). */
+    /** Stream menu on the controller: on, and its buttons (the desktop's numbering, up to four, 0 none). */
     var menuCombo: Boolean
         get() = bool("play_menu_combo", true)
         set(v) = setBool("play_menu_combo", v)
@@ -125,7 +92,7 @@ object PlaySettings {
         get() = choices("play_dpad_buttons", listOf(9, 10, 7, 0))
         set(v) = setChoices("play_dpad_buttons", v)
 
-    /** A controller's taught buttons (PadMaps), by its kind ("vendor:product:name"); "" none. */
+    /** A controller's taught buttons (Pads), by its kind ("vendor:product:name", the ids in hex); "" none. */
     fun mapping(id: String): String = prefs?.getString("play_padmap_$id", "") ?: ""
     fun setMapping(id: String, text: String) {
         prefs?.edit()?.apply { if (text.isEmpty()) remove("play_padmap_$id") else putString("play_padmap_$id", text) }?.apply()
@@ -138,80 +105,39 @@ object PlaySettings {
         return if (list.size == 4) list else default
     }
 
+    private fun choicesText(v: List<Int>) = (v.map { it.coerceIn(0, 16) } + listOf(0, 0, 0, 0)).take(4).joinToString(",")
+
     private fun setChoices(key: String, v: List<Int>) {
-        prefs?.edit()?.putString(key, (v + listOf(0, 0, 0, 0)).take(4).joinToString(","))?.apply()
+        prefs?.edit()?.putString(key, choicesText(v))?.apply()
         changed()
+    }
+
+    /**
+     * An earlier version of this app kept some of these under keys of its own: each moves over once
+     * (where the new key is not set yet) and the old one goes.
+     */
+    private fun moveEarlierKeys(p: SharedPreferences) {
+        val e = p.edit()
+        var moved = false
+        fun move(old: String, new: String, put: () -> Unit) {
+            if (!p.contains(old)) return
+            if (!p.contains(new)) runCatching { put() }
+            e.remove(old)
+            moved = true
+        }
+        fun list(old: String) = choicesText((p.getString(old, null) ?: "").split(',').map { it.trim().toIntOrNull() ?: 0 })
+        move("close_action", "play_closing") { e.putInt("play_closing", p.getInt("close_action", CLOSE_ASK).coerceIn(0, 2)) }
+        move("rejoin", "play_reconnect") { e.putBoolean("play_reconnect", p.getBoolean("rejoin", true)) }
+        move("menu_on", "play_menu_combo") { e.putBoolean("play_menu_combo", p.getBoolean("menu_on", true)) }
+        move("menu_buttons", "play_menu_buttons") { e.putString("play_menu_buttons", list("menu_buttons")) }
+        move("buttons_by_position", "play_by_position") { e.putBoolean("play_by_position", p.getBoolean("buttons_by_position", false)) }
+        move("dpad_touch", "play_dpad_touch") { e.putBoolean("play_dpad_touch", p.getBoolean("dpad_touch", true)) }
+        move("dpad_touch_step", "play_dpad_step") { e.putInt("play_dpad_step", p.getInt("dpad_touch_step", 30).coerceIn(1, 1079)) }
+        move("dpad_touch_buttons", "play_dpad_buttons") { e.putString("play_dpad_buttons", list("dpad_touch_buttons")) }
+        if (moved) e.apply()
     }
 
     const val CLOSE_LEAVE_ON = 0
     const val CLOSE_REST = 1
     const val CLOSE_ASK = 2
-}
-
-/** The desktop's button choices (General › Stream menu on the controller, Controllers › Touchpad from the D-pad). */
-object ButtonChoices {
-    /** 0 is none; choice i is the button bit 1 shl (i - 1) (Native's, the console's). */
-    val names = listOf("None", "Cross", "Circle", "Square", "Triangle", "D-pad left", "D-pad right", "D-pad up", "D-pad down",
-        "L1", "R1", "L3", "R3", "Options", "Create", "Touchpad", "PS")
-    /** The same on a key cap. */
-    val caps = listOf("", "✕", "○", "□", "△", "←", "→", "↑", "↓", "L1", "R1", "L3", "R3", "Options", "Create", "Touchpad", "PS")
-
-    fun bits(choices: List<Int>): Int = choices.filter { it in 1..16 }.fold(0) { a, c -> a or (1 shl (c - 1)) }
-}
-
-/** Opening the session's menu from the controller (Stream menu on the controller): each ask once. */
-object StreamMenu {
-    private val _asked = MutableStateFlow(0)
-    val asked: StateFlow<Int> = _asked
-    fun ask() { _asked.value++ }
-
-    /** The controller's Mic button (a taught one): the microphone of the session on or off. */
-    private val _mic = MutableStateFlow(0)
-    val mic: StateFlow<Int> = _mic
-    fun micButton() { _mic.value++ }
-}
-
-/**
- * The controller on its way to the game, as the desktop's stream does it: the stream menu's buttons
- * (all held, then one let go: the menu opens, the buttons still reach the game) and Touchpad from the
- * D-pad (the core's ct_dpad_touch). Also when another window is in front: off, nothing is pressed
- * while the app is not the one in front.
- */
-class PlayInput {
-    private val dpad = PlayNative.dpadNew()
-    private var lastButtons = 0
-    private var setupSeen = -1
-    /** The D-pad's finger moves by itself: ask again in 10 ms. */
-    var busy = false
-        private set
-
-    fun reset() {
-        PlayNative.dpadReset(dpad)
-        lastButtons = 0
-        busy = false
-    }
-
-    fun release() = PlayNative.dpadFree(dpad)
-
-    /**
-     * What goes to the game (13 ints) for the controller held now. toGame false: the stream menu is
-     * open and takes the controller (the game gets nothing, its buttons still close the menu).
-     */
-    fun process(p: PadState, now: Long, inFront: Boolean, toGame: Boolean = true): IntArray {
-        val v = PlaySettings.version.value
-        if (v != setupSeen) {
-            setupSeen = v
-            PlayNative.dpadSetup(dpad, PlaySettings.dpadTouch, PlaySettings.dpadStep, ButtonChoices.bits(PlaySettings.dpadButtons))
-        }
-        val held = if (inFront || PlaySettings.background) p else PadState()
-        if (PlaySettings.menuCombo) {
-            val combo = ButtonChoices.bits(PlaySettings.menuButtons)
-            if (combo != 0 && (lastButtons and combo) == combo && (held.buttons and combo) != combo) StreamMenu.ask()
-        }
-        lastButtons = held.buttons
-        val g = if (toGame) held else PadState()
-        val pad = intArrayOf(g.buttons, g.l2, g.r2, g.lx, g.ly, g.rx, g.ry, 0, 0, 0, 0, 0, 0)
-        busy = PlayNative.dpadApply(dpad, pad, now)
-        return pad
-    }
 }

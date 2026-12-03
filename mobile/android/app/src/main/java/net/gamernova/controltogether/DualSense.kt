@@ -28,6 +28,7 @@ import org.json.JSONObject
 import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 import kotlin.math.abs
+import kotlin.math.max
 
 /**
  * What the console gives a DualSense beyond Android's own controller support, while playing.
@@ -39,15 +40,20 @@ import kotlin.math.abs
  * On a USB cable the app takes the DualSense over for the session (Android asks once whether it
  * may): its haptics play on the controller's own sound device, channels 3 and 4, as the desktop
  * app plays them; its adaptive triggers, light bar, player lights and strength come as the
- * controller's output reports; and as Android no longer reads it then, its buttons and sticks are
- * read here (the USB input report) and go to the game as the controller in hand. Leaving the
- * session gives it back to Android.
+ * controller's output reports; and as Android no longer reads it then, its buttons and sticks, its
+ * touchpad and its motion sensors are read here (the USB input report) and go to the game as the
+ * controller in hand. Leaving the session gives it back to Android.
  */
 object DualSense {
     private const val SONY = 0x054C
     /** DualSense, DualSense Edge. */
     private val DUALSENSE = setOf(0x0CE6, 0x0DF2)
     private const val PERMISSION = "net.gamernova.controltogether.DUALSENSE_PERMISSION"
+    private val DEGREE = (Math.PI / 180).toFloat()
+    /** The gyroscope's step without a calibration: 2048 degrees a second over the 16 bits' half (as Linux's driver). */
+    private val GYRO_STEP = 2048f / 32767f * DEGREE
+    /** The accelerometer's: 4 g over the 16 bits' half. */
+    private val ACCEL_STEP = 4f / 32767f
 
     private var app: Context? = null
     private val main = Handler(Looper.getMainLooper())
@@ -114,6 +120,35 @@ object DualSense {
     /** What the controller on the cable does now (nothing pressed when there is none). */
     @Volatile var pad = PadState()
         private set
+
+    /** Its touchpad's fingers: [id0, x0, y0, id1, x1, y1] (x 0..1919, y 0..1079 from the top left), id -1 for none. */
+    @Volatile var touches = intArrayOf(-1, 0, 0, -1, 0, 0)
+        private set
+
+    /**
+     * Its motion: [rotation x, y, z in radians a second, acceleration x, y, z in g, gravity in it],
+     * in the controller's own axes, which are SDL's (x to the right, y up, z towards the player:
+     * SDL's and Linux's DualSense drivers pass them on as they come). Null: none.
+     */
+    @Volatile var motion: FloatArray? = null
+        private set
+
+    /** When the motion was measured: microseconds of a steady clock (the controller's own, as it counts). */
+    @Volatile var motionUs = 0L
+        private set
+
+    /** Called on the main thread when the touchpad or the motion changed (Pads hands it on). */
+    @Volatile var onExtras: (() -> Unit)? = null
+    private val extrasPosted = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val extrasRun = Runnable {
+        extrasPosted.set(false)
+        onExtras?.invoke()
+    }
+
+    /** At most one call waiting on the main thread: the reports come faster than it needs them. */
+    private fun extrasChanged() {
+        if (onExtras != null && extrasPosted.compareAndSet(false, true)) main.post(extrasRun)
+    }
 
     // ---- the console's effects (any thread)
 
@@ -346,6 +381,9 @@ object DualSense {
         val c = cable ?: return
         cable = null
         pad = PadState()
+        touches = intArrayOf(-1, 0, 0, -1, 0, 0)
+        motion = null
+        extrasChanged()
         synchronized(this) {
             track?.release()
             track = null
@@ -402,8 +440,88 @@ object DualSense {
             val info = ByteArray(64)
             val n = runCatching { connection.controlTransfer(0xA1, 0x01, 0x0320, iface.id, info, info.size, 500) }.getOrDefault(-1)
             if (n >= 46) firmware = (info[44].toInt() and 0xff) or ((info[45].toInt() and 0xff) shl 8)
+            calibrate()
             send()
             reader = thread(name = "ct-dualsense-in") { read() }
+        }
+
+        // The motion sensors' steps: radians a second and g for one step of each axis, and where
+        // the accelerometer's zero lies; Linux's hid-playstation's numbers until calibrated
+        private val gyroScale = FloatArray(3) { GYRO_STEP }
+        private val accelScale = FloatArray(3) { ACCEL_STEP }
+        private val accelBias = FloatArray(3)
+        /** The controller's own sensor clock (a third of a microsecond a step), and ours made of it. */
+        private var stamp = -1L
+        private var stampUs = 0L
+
+        /**
+         * The calibration (feature report 0x05), read as Linux's hid-playstation reads it: the
+         * gyroscope's speed for its plus and minus steps of each axis (the firmware has taken the
+         * bias off already), the accelerometer's plus and minus g. Numbers far from the usual (a
+         * copy of a controller, or none) are left out: the usual steps then.
+         */
+        private fun calibrate() {
+            val b = ByteArray(41)
+            val n = runCatching { connection.controlTransfer(0xA1, 0x01, 0x0305, iface.id, b, b.size, 500) }.getOrDefault(-1)
+            if (n < 35 || b[0].toInt() != 0x05) return
+            fun s16(i: Int) = ((b[i].toInt() and 0xff) or (b[i + 1].toInt() shl 8)).toShort().toInt()
+            val speed2x = (s16(19) + s16(21)).toFloat()
+            fun gyro(i: Int, bias: Int, plus: Int, minus: Int) {
+                val denominator = abs(plus - bias) + abs(minus - bias)
+                if (denominator <= 0 || speed2x <= 0f) return
+                val step = speed2x / denominator * DEGREE
+                if (step > GYRO_STEP / 2 && step < GYRO_STEP * 2) gyroScale[i] = step
+            }
+            gyro(0, s16(1), s16(7), s16(9))
+            gyro(1, s16(3), s16(11), s16(13))
+            gyro(2, s16(5), s16(15), s16(17))
+            fun accel(i: Int, plus: Int, minus: Int) {
+                val range = plus - minus
+                if (range <= 0) return
+                val step = 2f / range
+                if (step > ACCEL_STEP / 2 && step < ACCEL_STEP * 2) {
+                    accelScale[i] = step
+                    accelBias[i] = plus - range / 2f
+                }
+            }
+            accel(0, s16(23), s16(25))
+            accel(1, s16(27), s16(29))
+            accel(2, s16(31), s16(33))
+        }
+
+        /** The touchpad and the motion sensors of an input report (USB: id 0x01 at 0, 64 bytes). */
+        private fun extras(b: ByteArray) {
+            fun u(i: Int) = b[i].toInt() and 0xff
+            fun s16(i: Int) = (u(i) or (u(i + 1) shl 8)).toShort().toInt()
+            // Two fingers of four bytes from 33: bit 7 of the first set when there is none, its
+            // low seven bits the finger's number; then x and y of 12 bits each
+            val t = IntArray(6)
+            for (f in 0..1) {
+                val o = 33 + 4 * f
+                val contact = u(o)
+                if (contact and 0x80 != 0) {
+                    t[3 * f] = -1
+                } else {
+                    t[3 * f] = contact and 0x7f
+                    t[3 * f + 1] = (u(o + 1) or ((u(o + 2) and 0x0f) shl 8)).coerceIn(0, 1919)
+                    t[3 * f + 2] = ((u(o + 2) shr 4) or (u(o + 3) shl 4)).coerceIn(0, 1079)
+                }
+            }
+            // From 16: the gyroscope's x, y, z, then the accelerometer's, 16 bits each
+            val m = FloatArray(6)
+            for (i in 0..2) m[i] = s16(16 + 2 * i) * gyroScale[i]
+            for (i in 0..2) m[3 + i] = (s16(22 + 2 * i) - accelBias[i]) * accelScale[i]
+            // When: the controller's clock from 28 (a third of a microsecond a step), else when it came
+            val now = SystemClock.elapsedRealtimeNanos() / 1000
+            val raw = u(28).toLong() or (u(29).toLong() shl 8) or (u(30).toLong() shl 16) or (u(31).toLong() shl 24)
+            val steps = if (stamp < 0) -1L else (raw - stamp) and 0xFFFFFFFFL
+            stamp = raw
+            stampUs = if (steps in 1L..3_000_000L) stampUs + (steps + 1) / 3 else max(stampUs + 1, now)
+            if (cable !== this) return
+            if (!t.contentEquals(touches)) touches = t
+            motionUs = stampUs
+            motion = m
+            extrasChanged()
         }
 
         private fun read() {
@@ -425,6 +543,8 @@ object DualSense {
                     pad = p
                     main.post { onPad?.invoke(p) }
                 }
+                // The touchpad and the motion (Pads hands them to the game)
+                if (n >= 41) extras(buf)
             }
             if (running) lost(this)
         }

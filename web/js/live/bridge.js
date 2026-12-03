@@ -87,7 +87,8 @@
 //   live/service "twitch" | "custom"; live/server ""; live/quality "720p30" ("720p60", "1080p30",
 //   "1080p60"); live/video_kbps 0 (0: what the quality calls for: 3000, 4500, 4500, 6000);
 //   live/overlays true; live/voices true; live/own_mic true; live/game_level 100;
-//   live/voices_level 100; live/mic_level 100; live/leave_me_out false; scenes/look "".
+//   live/voices_level 100; live/mic_level 100; scenes/look "". Leave me out of their streams is the
+//   apps' own Voice & webcam setting ("no_streams"), not one of these.
 //
 // ---- added by the pages' side (compatible: an app that does not know them loses nothing else)
 //   page -> app

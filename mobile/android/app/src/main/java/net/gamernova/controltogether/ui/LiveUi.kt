@@ -30,8 +30,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -333,12 +331,14 @@ private fun LiveEntry(text: String, chosen: Boolean = false, enabled: Boolean = 
     }
 }
 
-/** In Settings: Live streaming (its six pages, livesettings.html), and "When others go live". */
+/**
+ * In Settings: Live streaming (its six pages, livesettings.html). "When others go live › Leave me out of
+ * their streams" is Voice & webcam's (GuestSettings.kt), one place for it as in the desktop's.
+ */
 @Composable
 fun LiveSettingsGroups() {
     val context = LocalContext.current
     remember { LiveStream.init(context); true }
-    var leaveOut by remember { mutableStateOf(LiveSettings.bool(context, "live/leave_me_out")) }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         LiveGroup("Live streaming") {
             LiveOption(
@@ -346,18 +346,6 @@ fun LiveSettingsGroups() {
                 "Stream what you see and hear to Twitch, straight from this device, without OBS. Host and guests each go live on their own; everybody in the session sees who is live.",
             ) {
                 CtButton("Open", onClick = { LiveStream.openSettings(context) }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-            }
-        }
-        LiveGroup("When others go live") {
-            LiveOption(
-                "Leave me out of their streams",
-                "Your voice, webcam and name stay out of what the other players stream. Players with an older version of the app do not know this yet.",
-            ) {
-                Switch(
-                    checked = leaveOut,
-                    onCheckedChange = { leaveOut = it; LiveSettings.set(context, "live/leave_me_out", it) },
-                    colors = SwitchDefaults.colors(checkedTrackColor = Ct.brandFrom, checkedThumbColor = Color.White, uncheckedTrackColor = Ct.raised),
-                )
             }
         }
     }

@@ -45,7 +45,6 @@ object LiveSettings {
         "live/game_level" to 100,
         "live/voices_level" to 100,
         "live/mic_level" to 100,
-        "live/leave_me_out" to false,
         "scenes/look" to "",
     )
 

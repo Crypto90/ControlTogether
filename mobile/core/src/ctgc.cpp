@@ -8,7 +8,7 @@
 #include "ctmobile.h"
 #include "ctinternal.h"
 #include "ctlive_internal.h"
-#include "ctplay_internal.h"
+#include "ctguest_internal.h"
 #include "ctgc_own.h"
 
 #include <coplay/gamecomputer.h>
@@ -417,9 +417,19 @@ int ct_gc_connect(ct_gc *gc, char *error, size_t error_size)
 
 void ct_gc_set_pad(ct_gc *gc, const ct_pad *p, int kind)
 {
+	if(gc && p)
+		ctguest::Remember(gc, *p, kind); // with the touchpad and motion of ct_gc_set_touches() and the rest
 	if(!gc || !p || !gc->started)
 		return;
-	const PadState s = ctplay::Pad(*p); // the touchpad's fingers too
+	PadState s;
+	s.buttons = p->buttons;
+	s.l2 = p->l2;
+	s.r2 = p->r2;
+	s.left_x = p->left_x;
+	s.left_y = p->left_y;
+	s.right_x = p->right_x;
+	s.right_y = p->right_y;
+	ctguest::Extras(gc, s);
 	const uint8_t k = kind == CT_CONTROLLER_DUALSENSE ? kGcPadDualSense : kind == CT_CONTROLLER_DUALSHOCK4 ? kGcPadDualShock4 : kGcPadXbox360;
 	// The host's own alone, also before sharing (what it holds counts from the start of a sharing on)
 	bool changed = false;
@@ -510,6 +520,7 @@ void ct_gc_free(ct_gc *gc)
 	if(gc->client)
 		gc->client->Stop();
 	ctlive::SourceFreed(gc);
+	ctguest::Forget(gc);
 	delete gc;
 }
 
@@ -913,7 +924,15 @@ void ct_gc_set_players(ct_gc *gc, int pads)
 
 void ct_gc_set_pads(ct_gc *gc, const ct_pad *pads, const int *kinds, size_t count)
 {
-	if(!gc || !pads || !count || !gc->started)
+	if(!gc || !pads || !count)
+		return;
+	if(count == 1)
+	{
+		ct_gc_set_pad(gc, &pads[0], kinds ? kinds[0] : CT_CONTROLLER_XBOX);
+		return;
+	}
+	ctguest::RememberAll(gc, pads, kinds, count); // player 1 with the touchpad and motion of ct_gc_set_touches()
+	if(!gc->started)
 		return;
 	// Shared with friends: the first is the host's own, mixed with the guests' (as ct_gc_set_pad)
 	if(gc->share.load())
@@ -933,6 +952,8 @@ void ct_gc_set_pads(ct_gc *gc, const ct_pad *pads, const int *kinds, size_t coun
 		s.left_y = pads[i].left_y;
 		s.right_x = pads[i].right_x;
 		s.right_y = pads[i].right_y;
+		if(i == 0)
+			ctguest::Extras(gc, s);
 		list.push_back(s);
 		kind_list.push_back(OwnKind(kinds ? kinds[i] : CT_CONTROLLER_XBOX));
 	}

@@ -25,8 +25,14 @@ struct Player: Identifiable, Equatable {
     let avatar: String
     /// The host lets them play a game on its computer with mouse and keyboard.
     var keyMouse = false
-    /// Leaving, they may put the host's console to rest (the last friend in, where the host lets them).
+    /// Leaving, they may put the host's console to rest (the last one out).
     var maySleep = false
+    /// They stream the room (Go live).
+    var live = false
+    /// Muted by the host.
+    var silenced = false
+    /// Left out of the others' streams.
+    var noStreams = false
 }
 
 /// One at a time: who plays, who is next, how long is left.
@@ -62,6 +68,10 @@ struct RoomState: Equatable {
     let control: Control?
     let picture: PictureNow?
     let players: [Player]
+    /// Just talk: no game is shared.
+    var talkOnly = false
+    /// When it came (systemUptime): the turn's time left counts from here.
+    var receivedAt: TimeInterval = 0
 
     var me: Player? { players.first { $0.slot == you } }
     var hostName: String { players.first { $0.host }?.name ?? "" }
@@ -98,8 +108,11 @@ struct RoomState: Equatable {
                     web: p["web"] as? Bool ?? false, supporter: p["supporter"] as? Bool ?? false,
                     mayWake: p["mayWake"] as? Bool ?? false, battery: p["battery"] as? Int ?? 255,
                     media: p["media"] as? Int ?? 0, avatar: p["avatar"] as? String ?? "", keyMouse: p["keyMouse"] as? Bool ?? false,
-                    maySleep: p["maySleep"] as? Bool ?? false)
-            })
+                    maySleep: p["maySleep"] as? Bool ?? false, live: p["live"] as? Bool ?? false,
+                    silenced: p["silenced"] as? Bool ?? false, noStreams: p["noStreams"] as? Bool ?? false)
+            },
+            talkOnly: o["talkOnly"] as? Bool ?? false,
+            receivedAt: ProcessInfo.processInfo.systemUptime)
     }
 }
 
@@ -169,6 +182,8 @@ struct Stats: Equatable {
     /// Pictures shown a second here, and dropped here since the last (-1 not known).
     var shown: Double = -1
     var dropped: Int = -1
+    /// A picture's time in the decoder here, in ms (-1 not known).
+    var decodeMs: Double = -1
 }
 
 enum Phase: Equatable {
@@ -208,6 +223,24 @@ struct OwnLook {
     var seed: Data?
 }
 
+/**
+ A guest's choices from the settings, set before the session connects; each can change while it
+ runs too (Session's setters).
+ */
+struct GuestChoices: Equatable {
+    /// Off: "With my controller only".
+    var pictureAndSound = true
+    /// Take part in the voice chat: the others' voices come.
+    var voice = true
+    var musicOn = true
+    var musicDuck = true
+    /// Show the other players' webcams.
+    var cams = true
+    var noStreams = false
+    /// Reconnect by itself.
+    var rejoin = true
+}
+
 /// What the display on the game picture (HudWeb) gets from the session, on the session's threads.
 protocol DisplayFeed: AnyObject {
     func state(_ json: String)
@@ -232,8 +265,28 @@ final class Session: ObservableObject {
     @Published private(set) var marks = Marks()
     /// Who is talking now (their voice was heard in the last half second), by slot.
     @Published private(set) var speaking: Set<Int> = []
-    /// Players muted just for us: their voice is not played here.
+    /// Players muted just for us: the core drops their voice, nor lets it lower the music.
     @Published private(set) var mutedForMe: Set<Int> = []
+    // ---- a guest's choices (ctguest.h): all before connecting too
+    /// Picture and sound here; off is "With my controller only".
+    @Published private(set) var pictureAndSound: Bool
+    /// Taking part in the voice chat (the others' voices come); the microphone is `talking`.
+    @Published private(set) var voice: Bool
+    @Published private(set) var voicesHeard = true
+    @Published private(set) var musicOn: Bool
+    /// Disconnect controller: the game gets nothing from us.
+    @Published private(set) var controllerOff = false
+    /// Joining again by itself: "lost" (the connection), "host" (the host's console); "" not.
+    @Published private(set) var rejoin = ""
+    /// It ended because the host came back with other video settings: join again for its picture.
+    @Published private(set) var codecChanged = false
+    /// The same choices for the core, who is muted just for us, voices on, the controller off (with lock).
+    private var choices: GuestChoices
+    private var mutedNow: Set<Int> = []
+    private var voicesHeardNow = true
+    private var controllerOffNow = false
+    /// Pictures that arrived here but were not shown, since joining (the joining thread's).
+    private var droppedTotal = 0
     private var heardAt: [Int: Date] = [:]
     private let avatarData: Data?
     private let pictureChoice: Int32
@@ -301,7 +354,11 @@ final class Session: ObservableObject {
     }
 
     init(invite: String, name: String, playerId: UInt64, controller: Int32, avatar: Data? = nil, picture: Int32 = 0,
-         meet: Bool = true, stun: String = "", look: OwnLook = OwnLook()) {
+         meet: Bool = true, stun: String = "", look: OwnLook = OwnLook(), choices: GuestChoices = GuestChoices()) {
+        self.choices = choices
+        pictureAndSound = choices.pictureAndSound
+        voice = choices.voice
+        musicOn = choices.musicOn
         self.meet = meet
         self.stun = stun
         self.look = look
@@ -400,7 +457,6 @@ final class Session: ObservableObject {
                 let s = Session.of(user)
                 if stream >= 16 {
                     let slot = Int(stream) - 16
-                    if s.mutedNow.contains(slot) { return }
                     var peak: Int32 = 0
                     for i in 0..<Int(frames) { peak = max(peak, abs(Int32(pcm[i]))) }
                     if peak > 1500 { s.heard(slot) }
@@ -454,7 +510,7 @@ final class Session: ObservableObject {
             }
             cb.ended = { user, reason in
                 AppLog.info("The session ended (reason \(reason))")
-                Session.of(user).publish { $0.phase = .ended(reason) }
+                Session.of(user).publish { $0.rejoin = ""; $0.phase = .ended(reason) }
             }
             cb.rumble = { user, left, right in Session.of(user).publish { $0.onRumble?(Int(left), Int(right)) } }
             // The DualSense's haptics and effects of the host's console, as one's own console's
@@ -465,7 +521,22 @@ final class Session: ObservableObject {
             cb.console = { user, json in
                 guard let json, let data = String(cString: json).data(using: .utf8),
                       let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
-                Session.of(user).publish { $0.onEffect?(o) }
+                let s = Session.of(user)
+                // Joining again by itself after a drop (ct_session_set_rejoin): said over the game
+                if o["event"] as? String == "rejoin" {
+                    switch o["state"] as? String ?? "" {
+                    case "lost": s.publish { $0.rejoin = "lost" }
+                    case "host": s.publish { $0.rejoin = "host" }
+                    case "back":
+                        s.publish { $0.rejoin = "" }
+                        // The decoder starts at the host's next key frame (asked off the core's thread)
+                        DispatchQueue.global().async { s.requestKeyframe() }
+                    case "codec": s.publish { $0.rejoin = ""; $0.codecChanged = true }
+                    default: break
+                    }
+                    return
+                }
+                s.publish { $0.onEffect?(o) }
             }
 
             var error = [CChar](repeating: 0, count: 256)
@@ -479,6 +550,7 @@ final class Session: ObservableObject {
             if closed { lock.unlock(); ct_session_free(h); return }
             handle = h
             connecting = true
+            applyChoices(h)
             lock.unlock()
             if let a = avatarData {
                 a.withUnsafeBytes { ct_session_set_avatar(h, $0.bindMemory(to: UInt8.self).baseAddress, a.count) }
@@ -529,11 +601,16 @@ final class Session: ObservableObject {
             var buf = [CChar](repeating: 0, count: 512)
             while true {
                 Thread.sleep(forTimeInterval: 1)
+                // What this device did with the picture: shown a second, dropped (since the last)
+                let shown = video.takeCounts()
+                droppedTotal += shown.dropped
                 lock.lock()
                 guard !closed, let h = handle else { lock.unlock(); return }
                 ct_session_stats_json(h, &buf, buf.count)
+                // The same numbers for the host's statistics of its guests (dropped: since joining; the decoder's time
+                // only where this device decodes itself, -1 on the layer's way)
+                ct_session_set_shown_stats(h, Double(shown.shown), video.takeDecodeMs(), Int64(droppedTotal))
                 lock.unlock()
-                let shown = video.takeCounts()
                 if let data = String(cString: buf).data(using: .utf8),
                    let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
                     let s = Stats(rtt: o["rtt"] as? Int ?? 0, fps: (o["fps"] as? NSNumber)?.doubleValue ?? 0,
@@ -612,21 +689,8 @@ final class Session: ObservableObject {
     func withLiveHandle(_ body: (OpaquePointer) -> Void) { withHandle(body) }
 
     func setPad(_ p: PadState) {
-        var pad = ct_pad()
-        pad.buttons = p.buttons
-        pad.l2 = p.l2
-        pad.r2 = p.r2
-        pad.left_x = p.lx
-        pad.left_y = p.ly
-        pad.right_x = p.rx
-        pad.right_y = p.ry
-        setPadFull(pad)
-    }
-
-    /// The controller with its touchpad's fingers (Touchpad from the D-pad, SessionSettings.swift).
-    func setPadFull(_ p: ct_pad) {
         withHandle { h in
-            var pad = p
+            var pad = ct_pad(buttons: p.buttons, l2: p.l2, r2: p.r2, left_x: p.lx, left_y: p.ly, right_x: p.rx, right_y: p.ry)
             ct_session_set_pad(h, &pad)
         }
     }
@@ -671,14 +735,81 @@ final class Session: ObservableObject {
     }
     func react(_ seq: Int, _ emoji: String, _ on: Bool) { withHandle { ct_session_react($0, UInt32(seq), emoji, on ? 1 : 0) } }
 
-    /// Mute a player just for us, or hear them again.
+    /// Mute a player just for us, or hear them again (the core drops their voice, nor lets it lower the music).
     func muteForMe(_ slot: Int, _ on: Bool) {
         if on { mutedForMe.insert(slot) } else { mutedForMe.remove(slot) }
-        lock.lock(); mutedNow = mutedForMe; lock.unlock()
+        let all = mutedForMe
+        choose({ _ in mutedNow = all }) { ct_session_mute_player($0, Int32(slot), on ? 1 : 0) }
     }
 
-    /// Read on the sound's thread: who is muted just for us.
-    fileprivate var mutedNow: Set<Int> = []
+    // ---- a guest's choices: kept for the core under the lock, and handed to it while there is one
+
+    /// A choice changed: kept (for a session still joining) and to the core at once.
+    private func choose(_ change: (inout GuestChoices) -> Void, _ apply: (OpaquePointer) -> Void) {
+        lock.lock()
+        defer { lock.unlock() }
+        change(&choices)
+        if !closed, let h = handle { apply(h) }
+    }
+
+    /// All choices into a new session, before it connects (under the lock).
+    private func applyChoices(_ h: OpaquePointer) {
+        let c = choices
+        ct_session_set_picture_and_sound(h, c.pictureAndSound ? 1 : 0)
+        ct_session_set_voice(h, c.voice ? 1 : 0)
+        ct_session_set_voices_heard(h, voicesHeardNow ? 1 : 0)
+        ct_session_set_music_on(h, c.musicOn ? 1 : 0)
+        ct_session_set_music_duck(h, c.musicDuck ? 1 : 0)
+        ct_session_set_cams(h, c.cams ? 1 : 0)
+        ct_session_set_no_streams(h, c.noStreams ? 1 : 0)
+        ct_session_set_rejoin(h, c.rejoin ? 1 : 0)
+        if controllerOffNow { ct_session_set_controller_off(h, 1) }
+        for slot in mutedNow { ct_session_mute_player(h, Int32(slot), 1) }
+    }
+
+    func setPictureAndSound(_ on: Bool) {
+        pictureAndSound = on
+        choose({ $0.pictureAndSound = on }) { ct_session_set_picture_and_sound($0, on ? 1 : 0) }
+    }
+
+    func setVoice(_ on: Bool) {
+        voice = on
+        choose({ $0.voice = on }) { ct_session_set_voice($0, on ? 1 : 0) }
+    }
+
+    func setVoicesHeard(_ on: Bool) {
+        voicesHeard = on
+        choose({ _ in voicesHeardNow = on }) { ct_session_set_voices_heard($0, on ? 1 : 0) }
+    }
+
+    func setMusicOn(_ on: Bool) {
+        musicOn = on
+        choose({ $0.musicOn = on }) { ct_session_set_music_on($0, on ? 1 : 0) }
+    }
+
+    func setMusicDuck(_ on: Bool) { choose({ $0.musicDuck = on }) { ct_session_set_music_duck($0, on ? 1 : 0) } }
+    func setCams(_ on: Bool) { choose({ $0.cams = on }) { ct_session_set_cams($0, on ? 1 : 0) } }
+    func setNoStreams(_ on: Bool) { choose({ $0.noStreams = on }) { ct_session_set_no_streams($0, on ? 1 : 0) } }
+    func setRejoin(_ on: Bool) { choose({ $0.rejoin = on }) { ct_session_set_rejoin($0, on ? 1 : 0) } }
+
+    /// Disconnect controller (true): the game gets nothing from us and nobody sees our controller, until connected again.
+    func setControllerOff(_ off: Bool) {
+        controllerOff = off
+        choose({ _ in controllerOffNow = off }) { ct_session_set_controller_off($0, off ? 1 : 0) }
+    }
+
+    /// The fingers on the controller's touchpad (two places; id -1 for none).
+    func setTouches(_ t: [ct_touch]) {
+        guard t.count >= 2 else { return }
+        withHandle { h in t.withUnsafeBufferPointer { ct_session_set_touches(h, $0.baseAddress) } }
+    }
+
+    /// The controller's motion, or nil (it lies still).
+    func setMotion(_ m: ct_motion?) {
+        withHandle { h in
+            if var m { ct_session_set_motion(h, &m) } else { ct_session_set_motion(h, nil) }
+        }
+    }
 
     fileprivate func heard(_ slot: Int) {
         let now = Date()
@@ -709,9 +840,11 @@ final class Session: ObservableObject {
     func wake() { withHandle { ct_session_wake($0) } }
     func requestKeyframe() { withHandle { ct_session_request_keyframe($0) } }
 
-    /// Leaves: says goodbye to the host off the main thread. `resting`: and asks it to put its console
-    /// to rest, where the host lets us (General › Closing the stream, ct_session_free_resting).
-    func close(resting: Bool = false) {
+    /**
+     Leaves: says goodbye to the host off the main thread; with `rest` the host's console goes to
+     rest as we go, where the host lets us (our player's maySleep: the last one out).
+     */
+    func close(rest: Bool = false) {
         lock.lock()
         if closed { lock.unlock(); return }
         closed = true
@@ -725,7 +858,10 @@ final class Session: ObservableObject {
         if joining { return } // the joining thread frees it once connect has returned
         DispatchQueue.global().async { [audio] in
             own?.close() // before the session it plays to
-            if let h { if resting { _ = ct_session_free_resting(h) } else { ct_session_free(h) } }
+            if let h {
+                if rest { ct_session_set_leave_rest(h, 1) }
+                ct_session_free(h)
+            }
             audio.stop()
         }
     }

@@ -29,7 +29,7 @@ val openssl: String = (findProperty("ctOpenssl") as String?) ?: rootProject.file
 val webAssets = layout.buildDirectory.dir("generated/webassets")
 val copyWeb by tasks.registering(Sync::class) {
     from(rootProject.file("../../web")) {
-        include("friends.html", "hud.html", "looks.html", "css/**", "js/**", "fonts/**", "img/**", "pad/**")
+        include("friends.html", "hud.html", "looks.html", "keys.html", "css/**", "js/**", "fonts/**", "img/**", "pad/**")
         // Going live (web/js/live/bridge.js): its five pages
         include("live.html", "livesettings.html", "livescene.html", "livealerts.html", "livetwitch.html", "looknotice.html")
     }
