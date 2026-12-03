@@ -146,6 +146,9 @@ fun SettingsScreen(
             }
         }
 
+        // One's own console and game computer: stream quality, the console microphone, hidden consoles (OwnSettings.kt)
+        ownSettings()
+
         item {
             Group("Sound") {
                 var game by remember { mutableIntStateOf(keep.gameVolume) }

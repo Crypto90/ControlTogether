@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -91,11 +92,15 @@ fun ConsolesCard(
     onAddress: (String) -> Unit,
     /** Playing it away from home, through PSN. */
     onPlayAway: (MyConsole) -> Unit = {},
+    /** Consoles on this network that are not one's own, hidden from here (Settings › Your consoles shows them again). */
+    hidden: List<net.gamernova.controltogether.OwnSettings.Hidden> = emptyList(),
+    onHide: (FoundConsole) -> Unit = {},
 ) {
     var address by remember { mutableStateOf("") }
     val away = PsnAway.get(LocalContext.current)
     var signingIn by remember { mutableStateOf(false) }
     var signInError by remember { mutableStateOf("") }
+    var hiding by remember { mutableStateOf<FoundConsole?>(null) }
     LaunchedEffect(away.signedIn) { away.update() }
     CtCard {
         Text("Your PS5 or PS4", style = MaterialTheme.typography.titleMedium)
@@ -107,25 +112,38 @@ fun ConsolesCard(
             val seen = found.values.firstOrNull { it.id == c.id && c.id.isNotEmpty() } ?: found[c.host]
             // Not on this network and PSN reaches it: away from home (on the network it plays directly)
             val reachable = seen == null && away.duidFor(c) != null
+            val resting = seen?.state == "standby"
             ConsoleRow(
                 name = c.name.ifBlank { if (c.ps5) "PS5" else "PS4" },
                 line = when (seen?.state) {
                     "ready" -> if (seen.running.isNotBlank()) "On · ${seen.running}" else "On"
-                    "standby" -> "Resting"
+                    "standby" -> "Rest mode"
                     else -> if (reachable) "Not on this network · away from home through PSN" else "Not seen on this network · ${c.host}"
                 },
                 ps5 = c.ps5,
             ) {
-                if (seen?.state == "standby") CtButton("Wake up", primary = false, onClick = { onWake(c) }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
                 if (reachable) CtButton("Play away from home", onClick = { onPlayAway(c) }, padding = PaddingValues(horizontal = 16.dp, vertical = 8.dp))
-                CtButton("Play", primary = !reachable, onClick = { onPlay(c) }, padding = PaddingValues(horizontal = 16.dp, vertical = 8.dp))
+                // Resting: woken first, played once it is up (the desktop's Wake up & play)
+                CtButton(if (resting) "Wake up & play" else "Play", primary = !reachable, onClick = { onPlay(c) },
+                    padding = PaddingValues(horizontal = 16.dp, vertical = 8.dp))
+                // Not seen here: woken at its address, as the desktop's Wake
+                if (seen == null) CtButton("Wake", primary = false, onClick = { onWake(c) }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
                 CtButton("Forget", primary = false, onClick = { onForget(c) }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
             }
         }
-        found.values.filter { f -> mine.none { (it.id.isNotEmpty() && it.id == f.id) || it.host == f.host } }.forEach { f ->
-            ConsoleRow(f.name.ifBlank { if (f.ps5) "PS5" else "PS4" }, "Found on this network · not registered here yet", f.ps5) {
-                CtButton("Register", onClick = { onRegister(f) }, padding = PaddingValues(horizontal = 16.dp, vertical = 8.dp))
+        found.values.filter { f -> mine.none { (it.id.isNotEmpty() && it.id == f.id) || it.host == f.host } }
+            .filter { f -> hidden.none { it.id == f.id.ifEmpty { f.host } } }.forEach { f ->
+                // Signed in to PSN and PSN knows it: it registers by itself
+                val auto = away.registerDuid(f) != null
+                ConsoleRow(f.name.ifBlank { if (f.ps5) "PS5" else "PS4" },
+                    if (auto) "Found on this network · automatic registration available" else "Found on this network · not registered here yet", f.ps5) {
+                    CtButton("Register", onClick = { onRegister(f) }, padding = PaddingValues(horizontal = 16.dp, vertical = 8.dp))
+                    CtButton("Hide", primary = false, onClick = { hiding = f }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
+                }
             }
+        hiding?.let { f ->
+            OwnQuestion("Hide this console?", "You can show it again under Settings › Your consoles › Hidden from the start page.", "Hide",
+                onYes = { hiding = null; onHide(f) }, onNo = { hiding = null })
         }
         if (mine.isEmpty() && found.isEmpty())
             Text("Looking on this network… A console resting or switched off with Remote Play allowed shows up too.",
@@ -209,11 +227,43 @@ fun RegisterScreen(console: FoundConsole, store: ConsoleStore, onDone: (MyConsol
         )
         return
     }
+    // Signed in to PSN and PSN knows it: it registers by itself, without the PIN (the desktop's "Register by itself")
+    val away = PsnAway.get(LocalContext.current)
+    val auto = away.registerDuid(console) != null
+    var autoBusy by remember { mutableStateOf(false) }
     Column(
-        Modifier.fillMaxSize().background(Ct.ground).systemBarsPadding().padding(20.dp),
+        Modifier.fillMaxSize().background(Ct.ground).systemBarsPadding().padding(20.dp)
+            .verticalScroll(androidx.compose.foundation.rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("Register ${console.name.ifBlank { "the console" }}", style = MaterialTheme.typography.headlineSmall)
+        if (auto) {
+            CtCard {
+                Text("Register it by itself", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    if (console.ps5) "With your PSN account the app registers the console by itself. Or register it by hand, with the number the console shows."
+                    else "With your PSN account the app registers the console by itself, if it is the main PS4 of that account. Or register it by hand, with the number the console shows.",
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp),
+                )
+                ButtonRow(Modifier.padding(top = 10.dp)) {
+                    CtButton(if (autoBusy) "Registering…" else "Register by itself", enabled = !autoBusy && !busy, onClick = {
+                        autoBusy = true
+                        error = ""
+                        scope.launch {
+                            val r = withContext(Dispatchers.IO) { runCatching { away.register(console) } }
+                            autoBusy = false
+                            r.onSuccess { answer ->
+                                val name = runCatching { JSONObject(answer).optString("nickname") }.getOrDefault("").ifBlank { console.name }
+                                onDone(MyConsole(console.id, console.host, name, console.ps5, answer))
+                            }.onFailure { error = it.message ?: "Registering through PSN did not work." }
+                        }
+                    })
+                }
+                if (autoBusy) Text("Through PSN: this takes a few seconds, up to a minute.", style = MaterialTheme.typography.bodySmall,
+                    color = Ct.textDim, modifier = Modifier.padding(top = 6.dp))
+            }
+            Text("Or by hand", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
+        }
         Text(
             "Once for this device. On the console: Settings › System › Remote Play › Pair device, then type the number it shows.",
             style = MaterialTheme.typography.bodyMedium,
@@ -322,8 +372,15 @@ fun ConsolePlayScreen(
     onHostTalk: (Boolean) -> Unit = {},
     /** The host's webcam (the app asks for the camera first); null without one. */
     onHostCamera: ((Boolean) -> Unit)? = null,
+    /** The microphone the console or game computer hears (the app asks for the microphone first). */
+    onMic: (Boolean) -> Unit = {},
+    /** A game computer wakes over the network (sleeping is no goodbye). */
+    wakes: Boolean = false,
 ) {
     var hostOpen by remember { mutableStateOf(false) }
+    var gamesOpen by remember { mutableStateOf(false) }
+    var asking by remember { mutableStateOf<OwnAsk?>(null) }
+    val waking by session.waking.collectAsState()
     BackHandler { onLeave() }
     val state by session.state.collectAsState()
     val stats by session.stats.collectAsState()
@@ -376,7 +433,14 @@ fun ConsolePlayScreen(
         when (val s = state) {
             is ConsoleSession.State.Connecting -> Centre {
                 CircularProgressIndicator(color = Ct.focus)
-                Text("Connecting to ${session.name}…", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 14.dp))
+                Text(if (waking) "Waking ${session.name}…" else "Connecting to ${session.name}…", style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(top = 14.dp))
+                // Wake up & play, in the desktop's words
+                if (waking) Text(
+                    if (session.computer) "It was asleep: the app woke it over the network. It connects by itself as soon as it is up."
+                    else "A console in rest mode takes a few seconds to wake.",
+                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp),
+                )
                 if (session.away) {
                     // As the desktop's PSN view: over the internet, its three steps
                     val step by session.step.collectAsState()
@@ -402,7 +466,12 @@ fun ConsolePlayScreen(
             }
             is ConsoleSession.State.Ended -> Centre {
                 Text(
-                    if (session.away && !session.played) "Couldn't connect over the internet" else if (s.error) "The session ended" else "The session is over",
+                    when {
+                        session.away && !session.played -> "Couldn't connect over the internet"
+                        session.woken && !session.played && !session.computer -> "The console didn’t wake up"
+                        s.error -> "The session ended"
+                        else -> "The session is over"
+                    },
                     style = MaterialTheme.typography.headlineSmall,
                 )
                 Text(s.why, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp, bottom = 14.dp))
@@ -410,9 +479,12 @@ fun ConsolePlayScreen(
             }
             is ConsoleSession.State.Playing -> {}
         }
+        // A game computer switching modes: the session stays, the picture comes back (the menu goes over it)
+        if (playing) OwnSwitchingLayer(session, onMenu = { menu = true })
         if (menu && playing) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)).clickable { menu = false }, contentAlignment = Alignment.Center) {
-                Column(Modifier.widthIn(max = 440.dp).padding(20.dp).clip(RoundedCornerShape(22.dp)).background(Ct.card).padding(20.dp)) {
+                Column(Modifier.widthIn(max = 480.dp).padding(20.dp).clip(RoundedCornerShape(22.dp)).background(Ct.card)
+                    .verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(20.dp)) {
                     Text(session.name, style = MaterialTheme.typography.headlineSmall)
                     Text("Your own ${if (session.label == "Game computer") "game computer" else session.label}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 12.dp))
                     ButtonRow {
@@ -421,6 +493,9 @@ fun ConsolePlayScreen(
                             onClick = { showStats = (showStats + 1) % 3; keep.statsLevel = showStats })
                         if (session.label == "Game computer" && !tv) CtButton("Its desktop", primary = false, onClick = { menu = false; desktop = true })
                     }
+                    // Its microphone, a game computer's modes, Steam and power (the desktop's stream menu)
+                    OwnMenuExtras(session, onMic = onMic, onClose = { menu = false }, onGames = { menu = false; gamesOpen = true },
+                        onAsk = { menu = false; asking = it })
                     Spacer(Modifier.size(10.dp))
                     ButtonRow(Modifier.padding(bottom = 10.dp)) {
                         CtButton(if (host == null) "Share with friends" else "Friends here", onClick = {
@@ -431,11 +506,18 @@ fun ConsolePlayScreen(
                     }
                     ButtonRow {
                         CtButton("Back to the game", primary = false, onClick = { menu = false })
-                        CtButton(if (session.label == "Game computer") "Sleep" else "Put it to rest", primary = false, onClick = { menu = false; session.sleep() })
+                        // A game computer sleeps from its own menu above, asked first
+                        if (!session.computer) CtButton("Put it to rest", primary = false, onClick = { menu = false; session.sleep() })
                         CtButton("Leave", primary = false, onClick = onLeave)
                     }
                 }
             }
+        }
+        OwnNotice(session, Modifier.align(Alignment.TopCenter))
+        if (gamesOpen) GcGamesDialog(session, onClose = { gamesOpen = false })
+        asking?.let { a ->
+            OwnAskDialog(a, session, wakes = wakes, friends = (host?.room?.value?.players?.count { !it.host } ?: 0) > 0,
+                onDone = { asking = null })
         }
         // Friends' webcams over the game while it is shared, as in a session
         if (host != null && state is ConsoleSession.State.Playing && !hostOpen)
@@ -467,8 +549,15 @@ fun GameComputersCard(
     onPlay: (MyGameComputer) -> Unit,
     onPair: (FoundGameComputer) -> Unit,
     onForget: (MyGameComputer) -> Unit,
+    /** It said which adapters wake it: not found, it is asleep and Play wakes it first. */
+    wakes: (MyGameComputer) -> Boolean = { false },
+    /** Older than this app: its card's Update asks it to update. */
+    onUpdate: (MyGameComputer) -> Unit = {},
+    /** What it shares: its whole screen, or one of its windows or screens. */
+    onShares: (MyGameComputer) -> Unit = {},
 ) {
     if (mine.isEmpty() && found.isEmpty()) return
+    var forgetting by remember { mutableStateOf<MyGameComputer?>(null) }
     CtCard(Modifier.padding(top = 14.dp)) {
         Text("Your game computer", style = MaterialTheme.typography.titleMedium)
         Text(
@@ -477,16 +566,25 @@ fun GameComputersCard(
         )
         mine.forEach { g ->
             val seen = found[g.id]
+            val asleep = seen == null && wakes(g)
+            val outdated = seen != null && olderThanApp(seen.version)
             ConsoleRow(g.name.ifBlank { "Game computer" },
                 when {
-                    seen == null -> "Not seen on this network · ${g.address}"
+                    asleep -> "Asleep · ${g.address}"
+                    seen == null -> "Not found · ${g.address}"
                     seen.busy -> "Someone plays on it"
-                    seen.game.isNotBlank() -> "On · ${seen.game}"
-                    else -> "On"
-                }, ps5 = false, badge = "PC") {
-                CtButton("Play", onClick = { onPlay(g) }, padding = PaddingValues(horizontal = 16.dp, vertical = 8.dp))
-                CtButton("Forget", primary = false, onClick = { onForget(g) }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
+                    seen.game.isNotBlank() -> "Ready · ${seen.game}"
+                    else -> "Ready"
+                } + if (outdated) " · Update available" else "", ps5 = false, badge = "PC") {
+                CtButton(if (asleep) "Wake up & play" else "Play", onClick = { onPlay(g) }, padding = PaddingValues(horizontal = 16.dp, vertical = 8.dp))
+                if (outdated) CtButton("Update", primary = false, onClick = { onUpdate(g) }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
+                CtButton("What it shares…", primary = false, onClick = { onShares(g) }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
+                CtButton("Forget", primary = false, onClick = { forgetting = g }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
             }
+        }
+        forgetting?.let { g ->
+            OwnQuestion("Forget ${g.name.ifBlank { "the game computer" }}?", "To play on it again, pair it again with the PIN it shows.", "Forget",
+                onYes = { forgetting = null; onForget(g) }, onNo = { forgetting = null }, danger = true)
         }
         found.values.filter { f -> mine.none { it.id == f.id } }.forEach { f ->
             ConsoleRow(f.name.ifBlank { "Game computer" }, "Found on this network · not paired here yet", ps5 = false, badge = "PC") {
