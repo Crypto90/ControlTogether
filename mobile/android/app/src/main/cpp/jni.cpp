@@ -298,6 +298,8 @@ struct Session
 	int gc_kind = 0;
 	Video video;
 	std::atomic<bool> closing{false};
+	/** Closing the stream with Rest mode, as a guest: free() asks the host to put its console to rest. */
+	std::atomic<bool> resting{false};
 
 	static Session *Of(void *user) { return static_cast<Session *>(user); }
 };
@@ -1407,6 +1409,8 @@ JNIEXPORT void JNICALL FN(free)(JNIEnv *env, jobject, jlong h)
 		ct_gc_free(s->gc);
 	else if(s->console)
 		ct_console_free(s->console);
+	else if(s->resting)
+		ct_session_free_resting(s->session);
 	else
 		ct_session_free(s->session);
 	s->session = nullptr;
@@ -1448,6 +1452,11 @@ namespace ctjni {
 JNIEnv *ThreadEnv() { return Env(); }
 ct_session *SessionOf(jlong h) { return h ? From(h)->session : nullptr; }
 ct_host *HostOfHandle(jlong h) { return HostOf(h); }
+// For the session's settings (jni_play.cpp): one's own console or game computer of a handle
+ct_console *ConsoleOf(jlong h) { return h ? From(h)->console : nullptr; }
+ct_gc *GcOf(jlong h) { return h ? From(h)->gc : nullptr; }
+int GcKindOf(jlong h) { return h ? From(h)->gc_kind : 0; }
+void Resting(jlong h) { if(h) From(h)->resting = true; }
 
 void VideoNumbers(jlong h, uint64_t &shown, uint64_t &dropped, double &decode_ms)
 {

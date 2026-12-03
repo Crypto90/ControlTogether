@@ -120,11 +120,12 @@ H="$OUT/headers"
 rm -rf "$H" "$OUT/CTCore.xcframework"
 mkdir -p "$H"
 # ctmobile.h and the room's extras it includes (ctroom.h: one's own music, the chat's emoji and previews, the stats' line)
-cp "$ROOT/mobile/core/include/ctmobile.h" "$ROOT/mobile/core/include/ctroom.h" "$H/"
+cp "$ROOT/mobile/core/include/ctmobile.h" "$ROOT/mobile/core/include/ctroom.h" "$ROOT/mobile/core/include/ctplay.h" "$H/"
 cat > "$H/module.modulemap" <<'MAP'
 module CTCore {
     header "ctmobile.h"
     header "ctroom.h"
+    header "ctplay.h"
     export *
 }
 MAP

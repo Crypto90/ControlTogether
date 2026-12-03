@@ -319,7 +319,8 @@ class ConsoleSession private constructor(
         data object Connecting : State()
         data object Playing : State()
         data class Pin(val incorrect: Boolean) : State()
-        data class Ended(val why: String, val error: Boolean) : State()
+        /** lost: the connection broke (not stopped, not put to rest): Reconnect by itself may get it back. */
+        data class Ended(val why: String, val error: Boolean, val lost: Boolean = false) : State()
     }
 
     private val _state = MutableStateFlow<State>(State.Connecting)
@@ -338,8 +339,15 @@ class ConsoleSession private constructor(
     private var closed = false
     /** The start runs (blocking, not under the lock): close() asks it to give up, and it is freed after. */
     private var starting = false
-    private val out = AudioOut()
+    private val out = AudioOut(game = true)
     @Volatile var volume = 1f
+    /** A console, not a game computer (General › Closing the stream, Reconnect by itself). */
+    val console: Boolean get() = label != "Game computer"
+    /** We asked it to rest or sleep: its end is no loss. */
+    @Volatile private var sleepAsked = false
+
+    /** General › While streaming › On this device: the picture off here (friends still get it). */
+    private fun shownSurface(): Surface? = if (PlaySettings.noPicture) null else surface
 
     fun begin() {
         thread(name = "ct-own") {
@@ -356,7 +364,7 @@ class ConsoleSession private constructor(
                 }
                 handle = h
                 starting = true
-                Native.setSurface(h, surface)
+                Native.setSurface(h, shownSurface())
             }
             // A game computer's start waits for its picture, one through PSN for the way: not under the lock
             val why = start(h)
@@ -416,7 +424,7 @@ class ConsoleSession private constructor(
 
     fun setSurface(s: Surface?) = synchronized(lock) {
         surface = s
-        if (handle != 0L && !closed) Native.setSurface(handle, s)
+        if (handle != 0L && !closed) Native.setSurface(handle, shownSurface())
     }
 
     fun surfaceGone(s: Surface) = synchronized(lock) {
@@ -430,6 +438,9 @@ class ConsoleSession private constructor(
         if (handle != 0L && !closed) Native.setPad(handle, p.buttons, p.l2, p.r2, p.lx, p.ly, p.rx, p.ry)
     }
 
+    /** The controller with the touchpad's fingers (PlayInput: Touchpad from the D-pad). */
+    fun setPadFull(pad: IntArray) = synchronized(lock) { if (handle != 0L && !closed) PlayNative.setPad(handle, pad) }
+
     fun loginPin(pin: String) = synchronized(lock) {
         if (handle != 0L && !closed) {
             Native.consoleLoginPin(handle, pin)
@@ -438,7 +449,12 @@ class ConsoleSession private constructor(
     }
 
     /** Puts it to rest (a console) or to sleep (a game computer); the session ends with it. */
-    fun sleep() = synchronized(lock) { if (handle != 0L && !closed) toSleep(handle) }
+    fun sleep() = synchronized(lock) {
+        if (handle != 0L && !closed) {
+            sleepAsked = true
+            toSleep(handle)
+        }
+    }
 
     fun close() {
         val h: Long
@@ -469,13 +485,16 @@ class ConsoleSession private constructor(
             }
             "psn" -> _step.value = o.optString("step")
             "pin" -> _state.value = State.Pin(o.optBoolean("incorrect"))
-            "quit" -> _state.value = State.Ended(o.optString("reason"), o.optBoolean("error"))
+            "quit" -> o.optBoolean("error").let { error ->
+                _state.value = State.Ended(o.optString("reason"), error, lost = error && played && !sleepAsked)
+            }
             "waiting", "status", "reconnecting", "power" -> {}
             else -> onEffect(o)
         }
     }
 
     override fun onAudio(stream: Int, pcm: ShortArray, count: Int, channels: Int, rate: Int) {
+        if (PlaySettings.noSound) return // General › While streaming › On this device: no sound here
         out.volume = volume
         out.write(pcm, count, channels, rate)
     }

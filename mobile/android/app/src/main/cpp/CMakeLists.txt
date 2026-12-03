@@ -20,5 +20,5 @@ set(OPENSSL_USE_STATIC_LIBS TRUE)
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../../../../core" ctmobile)
 
 # picture.cpp: the decoder chosen and the picture's own colours (OpenGL ES, the system's EGL and GLESv2)
-add_library(controltogether SHARED jni.cpp jni_room.cpp hdr.cpp picture.cpp)
+add_library(controltogether SHARED jni.cpp jni_room.cpp jni_play.cpp hdr.cpp picture.cpp)
 target_link_libraries(controltogether PRIVATE ctmobile android log mediandk dl EGL GLESv2)
