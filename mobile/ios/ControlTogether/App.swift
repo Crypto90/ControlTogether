@@ -170,6 +170,99 @@ final class AppModel: ObservableObject {
         // The sound runs from now on, so iOS keeps the app, and the sharing, going in the background
         s.audio.keepRunning()
         h.start(s)
+        // The room stays while the console sleeps, where the host wants it; friends ask to wake it
+        h.onWake = { [weak self] who in self?.wakeRoomConsole(who) }
+        h.onSlept = { [weak self, weak h] who in
+            self?.say("\(who) left and put \(h?.gameComputer == true ? "the game computer" : "the console") to sleep.")
+        }
+        watchConsole(s)
+    }
+
+    /// The console sleeps and the room stays (Room stays while it sleeps), and while it is being woken.
+    @Published var roomAsleep = false
+    @Published var roomWaking = false
+    private var consoleWatch: AnyCancellable?
+    private var wakeWatch: AnyCancellable?
+    private var wakeFinder: ConsoleFinder?
+
+    /// A short notice on the start page or over the game, gone after a few seconds.
+    private func say(_ text: String) {
+        notice = text
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in if self?.notice == text { self?.notice = nil } }
+    }
+
+    /**
+     * While shared: one's own console's session ends (put to rest, lost) and the room stays, where the
+     * host wants it; once a woken console plays again, it is shared in that room.
+     */
+    private func watchConsole(_ s: ConsoleSession) {
+        consoleWatch = s.$state.sink { [weak self, weak s] st in
+            guard let self, let s, let h = self.hostShare else { return }
+            switch st {
+            case .playing:
+                guard self.roomAsleep else { return }
+                // $state says it before the session has it: shared a moment later
+                DispatchQueue.main.async {
+                    h.shareAgain(s)
+                    self.roomAsleep = false
+                    self.roomWaking = false
+                }
+            case .ended:
+                if self.roomAsleep {
+                    self.roomWaking = false // it did not wake: the room stays as it was
+                } else if self.settings.hostKeepRoomAsleep && !s.away && !s.isComputer {
+                    h.setAsleep(true)
+                    self.roomAsleep = true
+                }
+            default:
+                break
+            }
+        }
+    }
+
+    /// Wakes the console of the room that stayed (the host, or a friend who asks), then plays it again once it answers.
+    func wakeRoomConsole(_ who: String = "") {
+        guard roomAsleep, !roomWaking, hostShare != nil, let old = consoleSession, case .console(let c) = old.target else { return }
+        roomWaking = true
+        if !who.isEmpty { say("\(who) wakes the console…") }
+        DispatchQueue.global().async { _ = ct_console_wake(c.host, c.ps5 ? 1 : 0, c.key) }
+        let f = ConsoleFinder(address: c.host)
+        wakeFinder = f
+        wakeWatch = f.$found.sink { [weak self] map in
+            let ready = map.values.contains { (!c.consoleId.isEmpty && $0.consoleId == c.consoleId || $0.host == c.host) && $0.state == "ready" }
+            guard ready else { return }
+            DispatchQueue.main.async { self?.resumeRoomConsole(c) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self, weak f] in
+            guard let self, let f, self.wakeFinder === f else { return }
+            self.stopWakeWatch()
+            self.roomWaking = false
+            self.say("The console did not wake up.")
+        }
+    }
+
+    private func stopWakeWatch() {
+        wakeWatch = nil
+        wakeFinder?.close()
+        wakeFinder = nil
+    }
+
+    /// The woken console: a session of its own again, with the same sound (friends' voices and the music go on).
+    private func resumeRoomConsole(_ c: MyConsole) {
+        guard wakeFinder != nil else { return }
+        stopWakeWatch()
+        guard roomAsleep, hostShare != nil else { return }
+        let old = consoleSession
+        let s = ConsoleSession(target: .console(c), height: consoleStore.height, fps: consoleStore.fps, audio: old?.audio)
+        s.volume = Float(settings.gameVolume) / 100
+        s.audio.setVolumes(game: Float(settings.gameVolume) / 100, voices: Float(settings.voiceVolume) / 100,
+                           music: Float(settings.musicVolume) / 100)
+        s.onEffect = { [weak self] o in self?.pads.effect(o) }
+        s.onRumble = { [weak self] l, r in self?.rumble(l, r) }
+        consoleSession = s
+        s.begin()
+        watchConsole(s)
+        old?.close(keepSound: true)
     }
 
     /// This device's screen for friends: what the broadcast extension is to do, then iOS's window that starts it.
@@ -186,6 +279,12 @@ final class AppModel: ObservableObject {
             "supporter": settings.validSupporterKey,
             "meet": settings.meet,
             "stun": settings.stun,
+            // The room controls' and the Network page's (HostShare.roomSetup, in the extension)
+            "preview": choice.preview,
+            "port": settings.hostPort,
+            "webPort": settings.hostWebPort,
+            "address": settings.hostAddress,
+            "upnp": settings.hostUpnp,
         ])
     }
 
@@ -270,6 +369,10 @@ final class AppModel: ObservableObject {
     }
 
     func leaveConsole() {
+        consoleWatch = nil
+        stopWakeWatch()
+        roomAsleep = false
+        roomWaking = false
         stopSharing()
         letGoKeyMouse()
         pads.clearEffects()
@@ -581,7 +684,8 @@ struct RootView: View {
     var body: some View {
         ZStack {
             if let console = model.consoleSession {
-                ConsolePlayView(session: console, pads: model.pads)
+                // A console woken in the room that stayed is a session of its own: its picture anew
+                ConsolePlayView(session: console, pads: model.pads).id(ObjectIdentifier(console))
             } else if let session = model.session {
                 PlayView(session: session, pads: model.pads)
             } else {

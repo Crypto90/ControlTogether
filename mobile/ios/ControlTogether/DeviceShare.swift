@@ -10,6 +10,7 @@ import CTCore
 import ReplayKit
 import SwiftUI
 import UIKit
+import UserNotifications
 
 final class DeviceShare: ObservableObject {
     /// The room, while this device is shared.
@@ -58,10 +59,15 @@ final class DeviceShare: ObservableObject {
         problem = ""
         asking = true
         askedAt = Date().timeIntervalSince1970
-        // The microphone first (the voice chat as a call, with its echo taken out), then iOS's window
-        // that starts the broadcast, after the setup's card has gone
+        // The microphone first (the voice chat as a call, with its echo taken out), notifications once
+        // (somebody knocks while the app is behind the game), then iOS's window that starts the
+        // broadcast, after the setup's card has gone
         AVAudioSession.sharedInstance().requestRecordPermission { _ in
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.pickerTap += 1 }
+            UNUserNotificationCenter.current().getNotificationSettings { s in
+                let go = { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.pickerTap += 1 } }
+                guard s.authorizationStatus == .notDetermined else { return go() }
+                UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in go() }
+            }
         }
     }
 
