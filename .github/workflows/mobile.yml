@@ -420,7 +420,12 @@ jobs:
           grep -q '^codec_name=aac' dist/android-live-probe.txt
           grep -q '^width=1280' dist/android-live-probe.txt
           awk -F= '/^duration=/ { if ($2 + 0 < 8.0) { print "too short: " $2; exit 1 } }' dist/android-live-probe.txt
-          ffmpeg -v error -i dist/android-live.flv -f null - 2> dist/android-live-decode.txt || true
+          # The pictures' times as sent: each later than the one before (the emulator's software encoder
+          # makes few of them, at uneven times), and enough of them
+          ffprobe -v error -select_streams v -show_entries packet=dts -of csv=p=0 dist/android-live.flv > dist/android-live-times.txt
+          awk 'NR > 1 && $1 + 0 <= last + 0 { print "picture " NR " not later: " $1 " after " last; bad = 1 } { last = $1 } END { print NR " pictures"; if (bad || NR < 40) exit 1 }' dist/android-live-times.txt
+          # Decoded in FLV's own time base, milliseconds (FFmpeg's guessed frame rate would fold uneven pictures together)
+          ffmpeg -v error -i dist/android-live.flv -enc_time_base 1:1000 -f null - 2> dist/android-live-decode.txt || true
           cat dist/android-live-decode.txt
           test ! -s dist/android-live-decode.txt
           # A picture from the middle of the stream, to look at

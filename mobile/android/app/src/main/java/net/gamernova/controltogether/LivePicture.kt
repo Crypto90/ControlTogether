@@ -280,6 +280,11 @@ class LivePicture(context: Context, val width: Int, val height: Int, fps: Int, v
         var joined = ByteBuffer.allocateDirect(1 shl 20)
         var offsetMs = Long.MIN_VALUE
         var lastTime = -1L
+        // The stream's steady clock, as the desktop's encoder keeps it: each picture in a slot of its
+        // own on the 1/fps grid (the display hands pictures over unevenly, the repeated one close to
+        // a new one), never ahead of the sound by more than one slot
+        val slotMs = 1000.0 / fps
+        var lastSlot = Long.MIN_VALUE
         try {
             while (running) {
                 if (LiveNative.takeKeyframe()) requestKey(codec)
@@ -295,8 +300,17 @@ class LivePicture(context: Context, val width: Int, val height: Int, fps: Int, v
                     } else {
                         val ptsMs = info.presentationTimeUs / 1000
                         if (offsetMs == Long.MIN_VALUE) offsetMs = LiveNative.clockMs() - ptsMs
-                        var time = ptsMs + offsetMs
+                        val real = ptsMs + offsetMs
+                        var slot = Math.round(real / slotMs)
+                        if (slot <= lastSlot) slot = lastSlot + 1
+                        var time = Math.round(slot * slotMs)
+                        if (time > real + slotMs) {
+                            // More pictures than slots for a moment: off the grid rather than ahead
+                            time = maxOf(real, lastTime + 1)
+                            slot = Math.floor(time / slotMs).toLong()
+                        }
                         if (time <= lastTime) time = lastTime + 1
+                        lastSlot = slot
                         lastTime = time
                         val key = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
                         val c = config
