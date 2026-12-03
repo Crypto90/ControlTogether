@@ -196,11 +196,14 @@ jobs:
           xcrun simctl launch "$device" net.gamernova.controltogether --friends-check
           sleep 4
           xcrun simctl launch "$device" com.apple.Preferences
+          # (only the app's lines: the log tool's own line names what it looks for)
           for i in $(seq 1 40); do
-            xcrun simctl spawn "$device" log show --last 2m --predicate 'eventMessage CONTAINS "a look in the background"' --style compact | grep -q "a look in the background" && break
-            sleep 1
+            xcrun simctl spawn "$device" log show --last 2m --style compact \
+              --predicate 'process == "ControlTogether" AND eventMessage CONTAINS "a look in the background"' | grep -qE "a look in the background(:| gave)" && break
+            sleep 2
           done
-          xcrun simctl spawn "$device" log show --last 3m --predicate 'eventMessage CONTAINS "ControlTogether friends"' --style compact | tee ../../dist/ios-friends-check.txt
+          xcrun simctl spawn "$device" log show --last 4m --style compact \
+            --predicate 'process == "ControlTogether" AND eventMessage CONTAINS "ControlTogether friends"' | tee ../../dist/ios-friends-check.txt
           grep -q "a look in the background: off" ../../dist/ios-friends-check.txt
           xcrun simctl terminate "$device" com.apple.Preferences || true
           xcrun simctl terminate "$device" net.gamernova.controltogether || true
