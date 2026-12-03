@@ -21,7 +21,7 @@ FFMPEG_SHA256=733984395e0dbbe5c046abda2dc49a5544e7e0e1e2366bba849222ae9e3a03b1
 PLACEBO_TAG=v7.387.0
 GLSLANG_TAG=16.7.0
 MOLTENVK_VERSION=v1.4.2
-MOLTENVK_SHA256=b5d947b1660e6e9fed40b9cd2387e160aaab9e80b775c0cef7e14059405178c1
+MOLTENVK_SHA256=562a15a29bc358446a56a4091c5f7e08f604184187c1d34f712148b61ef17276
 MIN_IOS=16.0
 
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
@@ -150,20 +150,18 @@ EOF
 }
 
 # ---- MoltenVK (Vulkan on Metal), its static library for devices and for the simulator (arm64)
+#      (MoltenVK-ios.tar has only the devices' slice: the simulator's is in MoltenVK-all.tar)
 moltenvk() {
 	[ -f "$OUT/moltenvk/libMoltenVK-iphonesimulator.a" ] && return
-	local work x sim
+	local work x=MoltenVK/MoltenVK/static/MoltenVK.xcframework
 	work="$(mktemp -d)"
-	curl -fsSL -o "$work/m.tar" "https://github.com/KhronosGroup/MoltenVK/releases/download/$MOLTENVK_VERSION/MoltenVK-ios.tar"
+	curl -fsSL -o "$work/m.tar" "https://github.com/KhronosGroup/MoltenVK/releases/download/$MOLTENVK_VERSION/MoltenVK-all.tar"
 	echo "$MOLTENVK_SHA256  $work/m.tar" | shasum -a 256 -c - > /dev/null
-	tar xf "$work/m.tar" -C "$work"
-	x="$(find "$work" -type d -path '*static/MoltenVK.xcframework' | head -1)"
-	[ -n "$x" ] || { echo "No static MoltenVK.xcframework in MoltenVK-ios.tar"; find "$work" -maxdepth 4 -type d | head -20; exit 1; }
+	tar xf "$work/m.tar" -C "$work" "$x/ios-arm64/libMoltenVK.a" "$x/ios-arm64_x86_64-simulator/libMoltenVK.a"
+	rm -f "$work/m.tar"
 	mkdir -p "$OUT/moltenvk"
-	cp "$x/ios-arm64/libMoltenVK.a" "$OUT/moltenvk/libMoltenVK-iphoneos.a"
-	sim="$(find "$x" -maxdepth 1 -type d -name 'ios-*simulator' | head -1)"
-	lipo "$sim/libMoltenVK.a" -thin arm64 -output "$OUT/moltenvk/libMoltenVK-iphonesimulator.a" 2> /dev/null \
-		|| cp "$sim/libMoltenVK.a" "$OUT/moltenvk/libMoltenVK-iphonesimulator.a"
+	cp "$work/$x/ios-arm64/libMoltenVK.a" "$OUT/moltenvk/libMoltenVK-iphoneos.a"
+	lipo "$work/$x/ios-arm64_x86_64-simulator/libMoltenVK.a" -thin arm64 -output "$OUT/moltenvk/libMoltenVK-iphonesimulator.a"
 	rm -rf "$work"
 	ls -la "$OUT/moltenvk"
 }

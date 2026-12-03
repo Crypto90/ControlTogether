@@ -73,6 +73,7 @@ object Automation {
         hooks = h
         GamePicture.attach(activity)
         GamePicture.testSetup(intent?.getBooleanExtra("picture_test", false) == true) // the tests' way in (mobile.yml)
+        Rendering.testSetup(intent?.getStringExtra("render_test"))
         shortcuts(activity)
         val action = intent?.action ?: return false
         when (action) {

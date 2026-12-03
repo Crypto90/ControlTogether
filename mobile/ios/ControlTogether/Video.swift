@@ -6,7 +6,8 @@
 // shared console's sound goes on there) the layer gets nothing, as iOS lets no decoder work there;
 // back in front, it starts anew with a key frame. An HDR picture (a PS5's H.265 HDR10) carries its
 // colours in the format description: the layer shows it in HDR (EDR) where the screen can, and maps
-// it to SDR elsewhere.
+// it to SDR elsewhere. While Settings › Picture's Rendering or Your screen ask for the renderer
+// (Rendering.swift), each frame is decoded here and drawn by it onto a Metal layer over this one.
 
 import AVFoundation
 import CTCore
@@ -17,6 +18,9 @@ import VideoToolbox
 
 final class VideoLayer {
     let layer = AVSampleBufferDisplayLayer()
+    /// The renderer's layer, over the display layer; shown while the renderer draws (Rendering.swift).
+    let metal = CAMetalLayer()
+    let renderer: PictureRenderer
     /// The layer failed or a frame was refused: the host should send a key frame.
     var onNeedKeyframe: (() -> Void)?
 
@@ -39,7 +43,20 @@ final class VideoLayer {
         layer.videoGravity = .resizeAspect
         layer.backgroundColor = UIColor.black.cgColor
         if #available(iOS 17.0, *) { layer.wantsExtendedDynamicRangeContent = true }
+        metal.isHidden = true
+        renderer = PictureRenderer(layer: metal)
         stage.onNeedKeyframe = { [weak self] in self?.onNeedKeyframe?() }
+        stage.renderer = renderer
+        stage.showRenderer = { [weak self] on in
+            DispatchQueue.main.async {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                self?.metal.isHidden = !on
+                CATransaction.commit()
+            }
+        }
+        // The renderer failed here: the display layer shows the picture again, from a key frame
+        renderer.onFailed = { [weak self] in self?.restart() }
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil) { [weak self] _ in
             self?.queue.async { self?.away = true }
@@ -58,6 +75,7 @@ final class VideoLayer {
             hevc = codec != Int32(CT_CODEC_H264)
             self.codec = codec
             stage.config = data
+            stage.colour = streamColour(data)
             makeFormat(from: data)
             needKey = true
         }
@@ -188,6 +206,18 @@ final class VideoLayer {
         if let made { format = made }
     }
 
+    /// The picture's colours as its parameter sets say (HDR10 when only the codec says HDR), for the renderer.
+    private func streamColour(_ data: Data) -> ct_video_color? {
+        var c = ct_video_color()
+        let read = data.withUnsafeBytes { raw in
+            ct_video_color_read(codec, raw.bindMemory(to: UInt8.self).baseAddress, data.count, &c)
+        }
+        if read != 0 { return c }
+        guard codec == Int32(CT_CODEC_H265_HDR) else { return nil }
+        c.primaries = 9; c.transfer = 16; c.matrix = 9; c.full_range = 0; c.bit_depth = 10; c.hdr = 1
+        return c
+    }
+
     /**
      An HDR picture's colours (PQ or HLG in BT.2020, as its sequence parameter set says, or HDR10 when
      only the codec says so) for its format description; nil for SDR, whose description stays as the
@@ -274,7 +304,14 @@ struct VideoView: UIViewRepresentable {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             video?.layer.frame = bounds
+            // The renderer's layer over it, as many pixels as the screen has there
+            let scale = window?.screen.scale ?? UIScreen.main.scale
+            video?.metal.frame = bounds
+            video?.metal.contentsScale = scale
             CATransaction.commit()
+            if bounds.width > 0 && bounds.height > 0 {
+                video?.renderer.resize(width: Int(bounds.width * scale), height: Int(bounds.height * scale))
+            }
         }
     }
 
@@ -283,6 +320,7 @@ struct VideoView: UIViewRepresentable {
         v.backgroundColor = .black
         v.video = video
         v.layer.addSublayer(video.layer)
+        v.layer.addSublayer(video.metal)
         return v
     }
 

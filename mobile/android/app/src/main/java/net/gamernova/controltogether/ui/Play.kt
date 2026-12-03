@@ -108,6 +108,8 @@ fun PlayScreen(
     var showStats by remember { mutableStateOf(keep.statsLevel) }
     /** One's own music to the room: its player over the game. */
     var musicOpen by remember { mutableStateOf(false) }
+    /** The custom renderer settings, opened from the menu's Placebo…. */
+    var placebo by remember { mutableStateOf(false) }
     var touch by remember { mutableStateOf(!tv) }
     var lastSeen by remember { mutableStateOf(0) }
     var toast by remember { mutableStateOf<String?>(null) }
@@ -289,6 +291,8 @@ fun PlayScreen(
                     Text(modeText(room?.mode), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 2.dp, bottom = 12.dp))
                     room?.players?.forEach { PlayerRow(it, it.slot == room?.you, session) }
                     room?.let { r -> RoomActions(r, session) }
+                    // Quality and smoother motion, as the desktop's stream menu (SettingsRendering.kt)
+                    StreamPictureMenu(onPlacebo = { menu = false; placebo = true })
                     MusicCard(session, onOwnMusic = session.ownMusic?.let { { menu = false; musicOpen = true } })
                     Spacer(Modifier.size(14.dp))
                     ButtonRow {
@@ -326,6 +330,9 @@ fun PlayScreen(
 
         // One's own music to the room
         if (musicOpen) session.ownMusic?.let { m -> MusicOverlay(m, onClose = { musicOpen = false }) }
+
+        // The custom renderer settings from the menu's Placebo… (SettingsRendering.kt)
+        if (placebo) RendererDialog(onClose = { placebo = false })
     }
 }
 

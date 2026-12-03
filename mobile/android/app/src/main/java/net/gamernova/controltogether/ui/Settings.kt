@@ -154,6 +154,9 @@ fun SettingsScreen(
             }
         }
 
+        // Picture › Rendering and Your screen, and the custom renderer settings (SettingsRendering.kt)
+        item { RenderingGroups() }
+
         // Picture › Rendering's Colour, and Sound & Wi-Fi › Devices before the volumes (SettingsMore.kt)
         item { ColourGroup() }
         item { DevicesGroup() }

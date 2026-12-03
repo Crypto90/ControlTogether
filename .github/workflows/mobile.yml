@@ -289,6 +289,27 @@ jobs:
           xcrun simctl launch "$device" net.gamernova.controltogether --looks --looks-skins
           sleep 30
           xcrun simctl io "$device" screenshot ../../dist/ios-skins-2.png
+      - name: Settings › Picture's renderer in the simulator (colour bars with three settings)
+        working-directory: mobile/ios
+        run: |
+          device=$(xcrun simctl list devices booted | grep -m1 -oE '[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}')
+          # The renderer (Rendering.swift: libplacebo on MoltenVK) on the app's colour bars: Fast, High quality,
+          # and Fast for a screen said to be linear (darker, as on the desktop)
+          for which in fast hq linear; do
+            xcrun simctl terminate "$device" net.gamernova.controltogether || true
+            xcrun simctl launch "$device" net.gamernova.controltogether --render-test "$which"
+            sleep 10
+            xcrun simctl io "$device" screenshot "../../dist/ios-render-$which.png"
+          done
+          xcrun simctl terminate "$device" net.gamernova.controltogether || true
+          xcrun simctl spawn "$device" log show --last 3m --style compact \
+            --predicate 'process == "ControlTogether" AND eventMessage CONTAINS "renderer"' | tee ../../dist/ios-render-log.txt | tail -40
+          if grep -q "renderer test: the renderer draws here" ../../dist/ios-render-log.txt; then
+            swift scripts/render-check.swift ../../dist/ios-render-fast.png ../../dist/ios-render-hq.png ../../dist/ios-render-linear.png \
+              | tee ../../dist/ios-render-check.txt
+          else
+            echo "::warning::The simulator gave the renderer no Vulkan (MoltenVK on its Metal) here: its pixels were not checked"
+          fi
       - name: Why the app stopped
         if: failure()
         run: |
@@ -328,6 +349,14 @@ jobs:
           # As people get it: with the project's name (coplay-sim prints the old one, which every version reads)
           grep -oE '(psrpt|controltogether)://[^ ]+' build/host.log | head -1 | sed 's#^psrpt://#controltogether://#' > build/invite.txt
           cat build/invite.txt
+          # A second host with a still picture (SMPTE bars), for Settings › Picture's renderer (render-check.sh)
+          ffmpeg -loglevel error -f lavfi -i smptehdbars=size=1280x720:rate=60 -t 20 -c:v libx264 -preset ultrafast \
+            -tune zerolatency -g 60 -bf 0 -pix_fmt yuv420p -bsf:v h264_mp4toannexb build/bars.h264
+          nohup build/coplay/coplay-sim host build/bars.h264 --address 10.0.2.2 --port 9297 --name Bars --seconds 900 \
+            > build/host-bars.log 2>&1 &
+          for i in $(seq 1 30); do grep -q "Invite:" build/host-bars.log && break; sleep 1; done
+          grep -oE '(psrpt|controltogether)://[^ ]+' build/host-bars.log | head -1 | sed 's#^psrpt://#controltogether://#' > build/invite-bars.txt
+          cat build/invite-bars.txt
       - name: KVM for the emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -421,9 +450,39 @@ jobs:
             grep -q "decoder: the processor's" dist/android-log-colours.txt
             grep -q "colours: adjusted" dist/android-log-colours.txt
             grep -q "Local automation is off" dist/android-automation.txt
+            # Settings › Picture's renderer (Rendering.kt, picture.cpp, the core's ctrender.h) on the still picture:
+            # Fast leaves it to the system, High quality draws it with libplacebo, a linear screen darkens it
+            adb shell am force-stop net.gamernova.controltogether
+            adb logcat -c
+            adb shell am start -n net.gamernova.controltogether/.MainActivity -a net.gamernova.controltogether.action.JOIN --es invite "$(cat build/invite-bars.txt)" --es render_test fast
+            sleep 20
+            adb exec-out screencap -p > dist/android-render-fast.png
+            adb logcat -d -s ControlTogether:* > dist/android-log-render-fast.txt || true
+            adb shell am force-stop net.gamernova.controltogether
+            adb logcat -c
+            adb shell am start -n net.gamernova.controltogether/.MainActivity -a net.gamernova.controltogether.action.JOIN --es invite "$(cat build/invite-bars.txt)" --es render_test hq
+            sleep 20
+            adb exec-out screencap -p > dist/android-render-hq.png
+            adb logcat -d -s ControlTogether:* > dist/android-log-render-hq.txt || true
+            adb shell am force-stop net.gamernova.controltogether
+            adb logcat -c
+            adb shell am start -n net.gamernova.controltogether/.MainActivity -a net.gamernova.controltogether.action.JOIN --es invite "$(cat build/invite-bars.txt)" --es render_test linear
+            sleep 20
+            adb exec-out screencap -p > dist/android-render-linear.png
+            adb logcat -d -s ControlTogether:* > dist/android-log-render-linear.txt || true
+            grep -h -E "renderer|colours|decoder started" dist/android-log-render-*.txt || true
+            grep -q "decoder started" dist/android-log-render-fast.txt
+            ! grep -q "renderer: drawing" dist/android-log-render-fast.txt
+            grep -q "renderer: drawing the picture" dist/android-log-render-hq.txt
+            grep -q "renderer: High quality" dist/android-log-render-hq.txt
+            grep -q "renderer: drawing the picture" dist/android-log-render-linear.txt
+            ! grep -q "renderer: it failed" dist/android-log-render-hq.txt dist/android-log-render-linear.txt
+            bash mobile/android/scripts/render-check.sh dist/android-render-fast.png dist/android-render-hq.png dist/android-render-linear.png | tee dist/android-render-check.txt
       - name: What the host saw
         if: always()
-        run: tail -40 build/host.log
+        run: |
+          tail -40 build/host.log
+          tail -20 build/host-bars.log || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:

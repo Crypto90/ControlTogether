@@ -927,6 +927,8 @@ struct ConsolePlayView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(session.name).font(Ct.font(22, .bold)).foregroundColor(Ct.text)
                     Text("Your own \(session.isComputer ? "game computer" : session.label)").font(Ct.font(14)).foregroundColor(Ct.textSoft)
+                    // Quality and smoother motion, as the desktop's stream menu (SettingsRendering.swift)
+                    StreamPictureMenu()
                     Flow(spacing: 8) {
                         Button(touch ? "Hide touch" : "Touch controls") { touch.toggle() }.buttonStyle(CtButtonStyle(primary: false))
                         Button(showStats ? "Hide stats" : "Stats") { showStats.toggle() }.buttonStyle(CtButtonStyle(primary: false))

@@ -296,6 +296,9 @@ struct SettingsView: View {
                     if model.consoleSession != nil { note("HDR changes when you next play your PS5.") }
                 }
 
+                // Picture › Rendering and Your screen, and the custom renderer settings (SettingsRendering.swift)
+                RenderingSections()
+
                 group("Stream statistics") {
                     option("Stream statistics while playing", statsLevel == 1 ? "One small line of what you choose below."
                            : statsLevel == 2 ? "Every number on a card." : "The stats button in the stream menu steps through these too.") {

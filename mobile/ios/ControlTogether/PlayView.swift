@@ -183,6 +183,8 @@ struct PlayView: View {
                     PlayerRow(player: p, you: p.slot == session.room?.you, session: session)
                 }
                 if let room = session.room { RoomActions(room: room, session: session) }
+                // Quality and smoother motion, as the desktop's stream menu (SettingsRendering.swift)
+                StreamPictureMenu()
                 MusicCard(session: session)
                 Flow(spacing: 8) {
                     Button("Chat") { chatOpen = true; menu = false }.buttonStyle(CtButtonStyle())
