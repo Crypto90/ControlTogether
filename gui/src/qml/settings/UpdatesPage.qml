@@ -8,7 +8,7 @@ import "../controls" as C
 
 // Updates & logs: which version this is and whether a newer one is out, updating to it
 // from here (Chiaki.updater, appupdater.h), what is new in each version, the update check,
-// logs for bug reports, and the credits and licenses.
+// logs for bug reports, the apps for phones (a QR code of their page), and the credits and licenses.
 C.SettingsPage {
     id: page
     title: qsTr("Updates & logs")
@@ -817,6 +817,65 @@ C.SettingsPage {
                     text: "GitHub"
                     Accessible.name: qsTr("Report a problem on GitHub, opens in your browser")
                     onClicked: Qt.openUrlExternally("https://github.com/Crypto90/ControlTogether/issues")
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------ on your phone
+
+    // The apps for phones, tablets and TVs (mobile/): a QR code of their page on the website, drawn as
+    // the stream scenes draw the room's (LiveScenes::QrRows), for the phone's camera
+    C.SettingsGroup {
+        title: qsTr("On your phone")
+
+        C.SettingsRow {
+            title: qsTr("ControlTogether for Android phones, tablets and TVs and for iPhone and iPad")
+            subtitle: qsTr("Scan the code with your phone's camera, or open controltogether.com/app there.")
+            keywords: qsTr("phone phones mobile app apps android iphone ipad tablet tv fire tv android tv ayn thor apk ipa qr code download")
+            textMinimum: 200
+
+            Rectangle {
+                id: appsQr
+                readonly property string address: "https://controltogether.com/app"
+
+                implicitWidth: 132
+                implicitHeight: 132
+                radius: 12
+                color: "#f3f1ff"
+                Accessible.role: Accessible.Graphic
+                Accessible.name: qsTr("QR code of controltogether.com/app")
+
+                Canvas {
+                    id: appsQrCode
+                    anchors.fill: parent
+                    // A quiet edge of about three modules, for the camera
+                    anchors.margins: 12
+                    property var rows: Chiaki.qrRows(appsQr.address) || []
+                    onRowsChanged: requestPaint()
+                    onPaint: {
+                        const ctx = getContext("2d");
+                        ctx.clearRect(0, 0, width, height);
+                        const n = rows.length;
+                        if (!n)
+                            return;
+                        const cell = width / n;
+                        ctx.fillStyle = "#15122b";
+                        for (let y = 0; y < n; ++y) {
+                            const line = rows[y];
+                            for (let x = 0; x < line.length; ++x) {
+                                if (line[x] === "1")
+                                    ctx.fillRect(Math.floor(x * cell), Math.floor(y * cell), Math.ceil(cell), Math.ceil(cell));
+                            }
+                        }
+                    }
+                }
+
+                // A click opens the page in the browser
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: Qt.openUrlExternally(appsQr.address)
                 }
             }
         }

@@ -696,6 +696,14 @@ QByteArray LiveScenes::DemoQrSvg()
 	return svg;
 }
 
+QVariantList LiveScenes::QrRows(const QString &url)
+{
+	QVariantList rows;
+	if(!url.isEmpty())
+		QrCodeSvg(url, &rows);
+	return rows;
+}
+
 void LiveScenes::BuildQr(const QString &url)
 {
 	if(url == qr_url)

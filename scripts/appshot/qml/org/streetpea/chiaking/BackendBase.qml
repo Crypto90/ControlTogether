@@ -67,6 +67,7 @@ QtObject {
     function pcCanSetUpControllers() { return false; }
     function pcSetUpControllers() { return undefined; }
     function pcFixCommand() { return ""; }
+    function qrRows() { return []; }
     function pcCopyFixCommand() { return undefined; }
     function pcPermission() { return ""; }
     function pcAskPermission() { return undefined; }
