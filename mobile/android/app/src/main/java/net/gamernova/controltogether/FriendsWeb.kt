@@ -105,6 +105,9 @@ class FriendsWeb(context: Context, private val events: Events) {
     /** In a friend's session (the game's name, or empty), or in none (null). */
     fun setPlaying(game: String?) = js("ctFriends.setPlaying(${if (game == null) "null" else JSONObject.quote(game)})")
 
+    /** What we do, as the status says it ("Playing Astro Bot on PS5"), "" for nothing. */
+    fun setActivity(text: String) = js("ctFriends.setActivity(${JSONObject.quote(text)})")
+
     /** Hosting: the session's card as friends see it (HostShare.friendsCard), or null when it ends. */
     fun setHosting(card: JSONObject?) = js("ctFriends.setHosting(${card?.toString() ?: "null"})")
 

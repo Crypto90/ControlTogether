@@ -156,9 +156,11 @@ class MainActivity : ComponentActivity() {
         HostingService.onProjection = null
         hostWebcam?.stop()
         hostWebcam = null
-        if (hostShare != null) friends?.setHosting(null)
+        val wasHosting = hostShare != null
+        if (wasHosting) friends?.setHosting(null)
         hostShare?.close()
         hostShare = null
+        if (wasHosting) ownActivityToFriends()
         hostTalkAsked = false
         HostingService.stop(this)
     }
@@ -211,6 +213,7 @@ class MainActivity : ComponentActivity() {
         consoleSession = s
         s.begin()
         enterGame(true)
+        ownActivityToFriends()
     }
 
     /** Looking for consoles while the start page shows (and at an address typed there). */
@@ -250,12 +253,35 @@ class MainActivity : ComponentActivity() {
     /** One's own console that plays now (for what a shared room says it plays). */
     private var playingConsole: MyConsole? = null
 
+    /**
+     * What friends see us do with our own console or game computer while not sharing it, in the
+     * desktop's words (updateFriendsActivity): "Playing Astro Bot on PS5", "Playing on Deck"; "" for nothing.
+     */
+    private fun ownActivity(): String {
+        val s = consoleSession ?: return ""
+        val pc = playingConsole
+        val game = pc?.let { c -> (found.values.firstOrNull { it.id.isNotEmpty() && it.id == c.id } ?: found[c.host])?.running }.orEmpty()
+        val console = if (pc != null) s.label else s.name
+        return if (game.isBlank()) "Playing on $console" else "Playing $game on $console"
+    }
+
+    /** The status while no friend's session or our own sharing says more. */
+    private fun ownActivityToFriends() {
+        if (session == null && hostShare == null) friends?.setActivity(ownActivity())
+    }
+
     /** Plays one's own console: on the network or at its address, or away from home through PSN (PsnAway). */
     private fun playConsole(c: MyConsole, away: Boolean = false) {
         val s = if (away) {
             PsnAway.get(this).session(c, consoleStore.height, consoleStore.fps, onRumble = { l, r -> rumble(l, r) }, onEffect = { effect(it) }) ?: return
         } else {
             ConsoleSession.console(c, consoleStore.height, consoleStore.fps, onRumble = { l, r -> rumble(l, r) }, onEffect = { effect(it) })
+        }
+        // What it plays, from the network, before the finder stops (for friends' status)
+        val activity = run {
+            val game = (found.values.firstOrNull { it.id.isNotEmpty() && it.id == c.id } ?: found[c.host])?.running.orEmpty()
+            val console = if (c.ps5) "PS5" else "PS4"
+            if (game.isBlank()) "Playing on $console" else "Playing $game on $console"
         }
         playingConsole = c
         stopFinder()
@@ -265,6 +291,7 @@ class MainActivity : ComponentActivity() {
         consoleSession = s
         s.begin()
         enterGame(true)
+        if (session == null && hostShare == null) friends?.setActivity(activity)
     }
 
     private fun leaveConsole() {
@@ -274,6 +301,7 @@ class MainActivity : ComponentActivity() {
         clearLights()
         consoleSession?.close()
         consoleSession = null
+        if (session == null) friends?.setActivity("")
         enterGame(false)
         startFinder()
     }
@@ -516,6 +544,7 @@ class MainActivity : ComponentActivity() {
                 friends?.setProfile(name, avatar)
                 friends?.setPlaying(if (session != null) "" else null)
                 hostShare?.friendsCard()?.let { friends?.setHosting(it) }
+                ownActivityToFriends()
                 showFriendLink()
             }
         })

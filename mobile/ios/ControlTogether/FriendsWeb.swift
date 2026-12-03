@@ -60,6 +60,8 @@ final class FriendsWeb: NSObject, WKScriptMessageHandler, WKURLSchemeHandler, WK
     }
     /// In a friend's session (the game's name, or empty), or in none (nil).
     func setPlaying(_ game: String?) { js("ctFriends.setPlaying(\(game.map { quote($0) } ?? "null"))") }
+    /// What we do, as the status says it ("Playing Astro Bot on PS5"), "" for nothing.
+    func setActivity(_ text: String) { js("ctFriends.setActivity(\(quote(text)))") }
     /// Hosting: the session's card as friends see it (HostShare.friendsCard), or nil when it ends.
     func setHosting(_ card: [String: Any]?) {
         let json = card.flatMap { try? JSONSerialization.data(withJSONObject: $0) }.map { String(decoding: $0, as: UTF8.self) } ?? "null"

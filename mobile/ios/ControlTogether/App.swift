@@ -205,9 +205,11 @@ final class AppModel: ObservableObject {
     }
 
     func stopSharing() {
-        if hostShare != nil { friends.setHosting(nil) }
+        let was = hostShare != nil
+        if was { friends.setHosting(nil) }
         hostShare?.close()
         hostShare = nil
+        if was { ownActivityToFriends() }
     }
 
     // Your game computer
@@ -229,6 +231,7 @@ final class AppModel: ObservableObject {
         consoleSession = s
         s.begin()
         UIApplication.shared.isIdleTimerDisabled = true
+        ownActivityToFriends()
     }
 
     func forgetComputer(_ g: MyGameComputer) { myComputers = gcStore.forget(g) }
@@ -269,6 +272,26 @@ final class AppModel: ObservableObject {
     /// What one's own console said it plays when it was last seen on the network (for a shared room).
     var playingSeen: FoundConsole?
 
+    /**
+     * What friends see us do with our own console or game computer while not sharing it, in the
+     * desktop's words (updateFriendsActivity): "Playing Astro Bot on PS5", "Playing on Deck"; "" for nothing.
+     */
+    func ownActivity() -> String {
+        guard let s = consoleSession else { return "" }
+        let game = s.isComputer ? "" : (playingSeen?.running ?? "")
+        let console: String
+        switch s.target {
+        case .console(let c), .away(let c, _, _, _): console = c.ps5 ? "PS5" : "PS4"
+        case .gameComputer: console = s.name
+        }
+        return game.isEmpty ? "Playing on \(console)" : "Playing \(game) on \(console)"
+    }
+
+    /// The status while no friend's session or our own sharing says more.
+    func ownActivityToFriends() {
+        if session == nil && hostShare == nil && deviceShare.host == nil { friends.setActivity(ownActivity()) }
+    }
+
     /// Plays one's own console: on the network or at its address, or away from home through PSN (PsnAway).
     func playConsole(_ c: MyConsole, away: Bool = false) {
         guard let target = away ? PsnAway.shared.target(for: c) : ConsoleSession.Target.console(c) else { return }
@@ -283,6 +306,7 @@ final class AppModel: ObservableObject {
         consoleSession = s
         s.begin()
         UIApplication.shared.isIdleTimerDisabled = true
+        ownActivityToFriends()
     }
 
     func leaveConsole() {
@@ -291,6 +315,7 @@ final class AppModel: ObservableObject {
         pads.clearEffects()
         consoleSession?.close()
         consoleSession = nil
+        if session == nil { friends.setActivity("") }
         UIApplication.shared.isIdleTimerDisabled = false
     }
 
@@ -433,6 +458,7 @@ final class AppModel: ObservableObject {
             self.friends.setProfile(name: self.name, avatar: self.avatar)
             self.friends.setPlaying(self.session != nil ? "" : nil)
             if let card = self.hostShare?.friendsCard() ?? self.deviceShare.host?.friendsCard() { self.friends.setHosting(card) }
+            self.ownActivityToFriends()
             if !self.friendLink.isEmpty { self.friendsOpen = true; self.friends.showLink(self.friendLink); self.friendLink = "" }
         }
         // Friends start with the app, so that their news and messages come while it is open
