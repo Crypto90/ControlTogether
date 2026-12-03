@@ -381,6 +381,7 @@ final class HostShare: ObservableObject {
         talking = on
         if device {
             remote?.send(["do": "mic", "open": on, "muted": muted])
+            remote?.microphone(on && !muted)
             return
         }
         guard let audio else { return }
@@ -394,7 +395,10 @@ final class HostShare: ObservableObject {
 
     func mute(_ on: Bool) {
         muted = on
-        if device { remote?.send(["do": "mic", "open": talking, "muted": on]) } else { withHandle { ct_host_set_mic($0, talking ? 1 : 0, on ? 1 : 0) } }
+        if device {
+            remote?.send(["do": "mic", "open": talking, "muted": on])
+            remote?.microphone(talking && !on)
+        } else { withHandle { ct_host_set_mic($0, talking ? 1 : 0, on ? 1 : 0) } }
     }
 
     /// This device: the broadcast ends.
@@ -500,10 +504,8 @@ struct HostPanel: View {
 
             heading("Voice chat")
             if host.device {
-                if host.micSeen { talkButtons }
-                Text(host.micSeen
-                     ? "Your friends hear you. Their voices cannot be played here while this device is shared."
-                     : "To talk, switch on the microphone in iOS's window when you start sharing. Your friends' voices cannot be played here while this device is shared.")
+                talkButtons
+                Text("Your friends' voices play here as in a call, also while you are in the game; with Talk they hear you, the echo taken out.")
                     .font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
             } else {
                 talkButtons

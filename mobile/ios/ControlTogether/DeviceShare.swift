@@ -5,6 +5,8 @@
 // to do (the setup), opens iOS's window that starts it, shows the room from the state it writes,
 // and sends it the panel's commands (Shared/ShareChannel.swift).
 
+import AVFoundation
+import CTCore
 import ReplayKit
 import SwiftUI
 import UIKit
@@ -24,6 +26,15 @@ final class DeviceShare: ObservableObject {
     /// The commands' numbers: from the time, so that they are always newer than an earlier sharing's.
     private var seq = Int64(Date().timeIntervalSince1970 * 1000)
     private var askedAt = 0.0
+    /**
+     * The voice chat while this device is shared, as voice apps that share a screen do it: friends'
+     * voices (from the extension) play here as a call, and the microphone goes from here to the
+     * extension with the system's echo cancellation. The call also keeps this app running behind the game.
+     */
+    private var link: VoiceLink?
+    private var voices: AudioOut?
+    /// The Voices volume of Settings, 0...1.
+    var voiceVolume: () -> Float = { 1 }
 
     /// Whether this copy can share its screen: it is signed with its app group.
     var possible: Bool { ShareChannel.folder != nil }
@@ -47,14 +58,50 @@ final class DeviceShare: ObservableObject {
         problem = ""
         asking = true
         askedAt = Date().timeIntervalSince1970
-        // After the setup's card has gone: iOS's window comes over the page
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.pickerTap += 1 }
+        // The microphone first (the voice chat as a call, with its echo taken out), then iOS's window
+        // that starts the broadcast, after the setup's card has gone
+        AVAudioSession.sharedInstance().requestRecordPermission { _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.pickerTap += 1 }
+        }
+    }
+
+    /// The call starts with the sharing (the app is still in front then), and ends with it.
+    private func startVoices() {
+        guard link == nil, let l = VoiceLink(own: VoiceLink.appSocket, peer: VoiceLink.extensionSocket) else { return }
+        let out = AudioOut()
+        out.voiceCall = true
+        out.setVolumes(game: 1, voices: voiceVolume(), music: 1)
+        out.onMic = { [weak l] pcm, frames, rate in
+            l?.send(kind: VoiceLink.kindMic, slot: 0, channels: 1, rate: rate, pcm, frames: frames)
+        }
+        l.onPacket = { [weak out] kind, slot, channels, rate, samples in
+            guard kind == VoiceLink.kindVoice, channels > 0, let base = samples.baseAddress else { return }
+            out?.play(stream: Int32(CT_STREAM_VOICE) + Int32(slot), base, frames: samples.count / channels, channels: channels, rate: Double(rate))
+        }
+        out.keepRunning()
+        link = l
+        voices = out
+    }
+
+    private func stopVoices() {
+        link?.close()
+        link = nil
+        voices?.stop()
+        voices = nil
+    }
+
+    /// The panel's Talk and Mute: the microphone's sound goes to the friends or not.
+    func microphone(_ on: Bool) {
+        voices?.microphone(on)
     }
 
     /// What the extension wrote: the room while it runs (its time is recent), else why it ended.
     func refresh() {
         guard let o = ShareChannel.read(ShareChannel.stateFile) as? [String: Any] else {
-            if host != nil { host = nil }
+            if host != nil {
+                host = nil
+                stopVoices()
+            }
             return
         }
         let running = o["running"] as? Bool ?? false
@@ -66,9 +113,13 @@ final class DeviceShare: ObservableObject {
                 host = h
                 asking = false
                 problem = ""
+                startVoices()
             }
         } else {
-            if host != nil { host = nil }
+            if host != nil {
+                host = nil
+                stopVoices()
+            }
             // A problem of this start (not of an earlier one) is shown on the start page
             let why = HostShare.plain(o["problem"] as? String ?? "")
             if !running && !why.isEmpty && time >= askedAt && askedAt > 0 && why != problem {

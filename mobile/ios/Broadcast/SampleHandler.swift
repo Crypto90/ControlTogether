@@ -20,8 +20,16 @@ final class SampleHandler: RPBroadcastSampleHandler {
     private var commandWatch: DarwinWatch?
     /// The microphone: heard yet (switched on in the system's sheet), talking, muted.
     private var micSeen = false
-    private var talk = true
+    private var talk = false
     private var muted = false
+    /**
+     * The voice chat with the app (Shared/VoiceLink.swift): friends' voices go there, where they play
+     * as a call, and the microphone comes from there, the call's echo taken out (systemUptime of
+     * its last sound: while it comes, the broadcast's own microphone is not used).
+     */
+    private var link: VoiceLink? // with linkLock, which the core's callbacks may take
+    private let linkLock = NSLock()
+    private var appMicAt = 0.0
 
     private let appSound = SoundReader()
     private let micSound = SoundReader()
@@ -56,6 +64,17 @@ final class SampleHandler: RPBroadcastSampleHandler {
             end("Open ControlTogether and choose Share this device first.")
             return
         }
+        let voices = VoiceLink(own: VoiceLink.extensionSocket, peer: VoiceLink.appSocket)
+        voices?.onPacket = { [weak self] kind, _, channels, rate, samples in
+            guard let self, kind == VoiceLink.kindMic, channels == 1, let base = samples.baseAddress else { return }
+            self.lock.lock()
+            self.appMicAt = ProcessInfo.processInfo.systemUptime
+            self.lock.unlock()
+            self.withHost { ct_host_mic($0, base, samples.count, Int32(rate)) }
+        }
+        linkLock.lock()
+        link = voices
+        linkLock.unlock()
         let screen = UIScreen.main.nativeBounds.size
         let size = ScreenEncoder.size(screen: screen)
         let encoder = ScreenEncoder(width: size.0, height: size.1, fps: 30)
@@ -111,6 +130,15 @@ final class SampleHandler: RPBroadcastSampleHandler {
             SampleHandler.of(user)?.chatCame(o)
         }
         cb.keyframe = { user in SampleHandler.of(user)?.currentEncoder()?.forceKeyFrame() }
+        // Friends' voices, decoded, to the app that plays them
+        cb.audio = { user, stream, pcm, frames, channels, rate in
+            guard let pcm, stream >= Int32(CT_STREAM_VOICE), let s = SampleHandler.of(user) else { return }
+            s.linkLock.lock()
+            let l = s.link
+            s.linkLock.unlock()
+            l?.send(kind: VoiceLink.kindVoice, slot: UInt8(truncatingIfNeeded: stream - Int32(CT_STREAM_VOICE)),
+                    channels: Int(channels), rate: Int(rate), pcm, frames: Int(frames))
+        }
         cb.blob = { user, hash, data, size in
             guard let hash, let data, let s = SampleHandler.of(user) else { return }
             s.faces.blob(String(cString: hash), Data(bytes: data, count: size))
@@ -191,6 +219,11 @@ final class SampleHandler: RPBroadcastSampleHandler {
         case .audioMic:
             guard let got = micSound.read(sampleBuffer, mono: true) else { return }
             lock.lock()
+            // The app's microphone (the call's, its echo taken out) goes instead while it comes
+            if ProcessInfo.processInfo.systemUptime - appMicAt < 1 {
+                lock.unlock()
+                return
+            }
             let first = !micSeen && host != nil
             if first {
                 micSeen = true
@@ -249,7 +282,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
     /// On `files`: the state for the app, with the time (while it is recent, the sharing runs).
     private func writeState(tell: Bool) {
         lock.lock()
-        let mic: [String: Any] = ["micSeen": micSeen, "talking": micSeen && talk, "muted": muted]
+        let mic: [String: Any] = ["micSeen": micSeen || appMicAt > 0, "talking": talk, "muted": muted]
         lock.unlock()
         var o: [String: Any] = ["host": state, "running": running, "time": Date().timeIntervalSince1970, "problem": problem,
                                 "relayProblem": relayProblem, "public": isPublic]
@@ -301,7 +334,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
                 lock.lock()
                 talk = c["open"] as? Bool ?? talk
                 muted = c["muted"] as? Bool ?? muted
-                if let h = host, micSeen, !ended { ct_host_set_mic(h, talk ? 1 : 0, muted ? 1 : 0) }
+                if let h = host, !ended { ct_host_set_mic(h, talk ? 1 : 0, muted ? 1 : 0) }
                 lock.unlock()
                 writeState(tell: true)
             case "stop":
@@ -335,6 +368,11 @@ final class SampleHandler: RPBroadcastSampleHandler {
         host = nil
         commandWatch = nil
         lock.unlock()
+        linkLock.lock()
+        let voices = link
+        link = nil
+        linkLock.unlock()
+        voices?.close()
         encoderLock.lock()
         let e = encoder
         encoder = nil

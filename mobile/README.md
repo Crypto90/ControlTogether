@@ -45,7 +45,6 @@ screen, as the desktop app's Host page does.
 - **Friends' news while the app is closed:** messages, requests and friends who start hosting as the
   system's notifications; Android looks every 15 minutes at most, iOS when iOS lets it.
 
-On iOS, friends' voices are not heard while This device is shared (iOS would send them back to them).
 
 ## Installing them
 

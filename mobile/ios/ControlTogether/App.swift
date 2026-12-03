@@ -154,7 +154,11 @@ final class AppModel: ObservableObject {
     /// Sharing one's own console or game computer with friends from this device.
     @Published var hostShare: HostShare?
     /// Sharing this device's own screen (the broadcast extension).
-    let deviceShare = DeviceShare()
+    lazy var deviceShare: DeviceShare = {
+        let d = DeviceShare()
+        d.voiceVolume = { [weak self] in Float(self?.settings.voiceVolume ?? 100) / 100 }
+        return d
+    }()
 
     func startSharing(_ choice: ShareChoice) {
         guard let s = consoleSession, hostShare == nil else { return }
