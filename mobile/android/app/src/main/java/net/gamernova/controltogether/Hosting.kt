@@ -538,7 +538,7 @@ class HostShare(private val context: Context, private val keep: Keep, private va
         // The controller came back to the host (desktop: a guest's "Your turn")
         if (now.mode == "turns" && c.policy != "pickup" && c.holder == 0 && before.control.holder > 0)
             notice(if (c.policy == "turns") "Your turn: the controller is yours now." else "You have the controller now.")
-        armTurnNotice(now)
+        main.post { armTurnNotice(now) } // its timer lives on the main thread
         val card = friendsCard()
         val text = card?.toString()
         if (text != cardSent) {

@@ -411,15 +411,16 @@ void ct_gc_set_pad(ct_gc *gc, const ct_pad *p, int kind)
 	s.right_x = p->right_x;
 	s.right_y = p->right_y;
 	const uint8_t k = kind == CT_CONTROLLER_DUALSENSE ? kGcPadDualSense : kind == CT_CONTROLLER_DUALSHOCK4 ? kGcPadDualShock4 : kGcPadXbox360;
+	// The host's own alone, also before sharing (what it holds counts from the start of a sharing on)
+	bool changed = false;
+	{
+		std::lock_guard<std::mutex> lock(gc->mutex);
+		changed = !(gc->own_pad == s) || gc->own_kind != k;
+		gc->own_pad = s;
+		gc->own_kind = k;
+	}
 	if(coplay::Host *h = gc->share.load())
 	{
-		bool changed = false;
-		{
-			std::lock_guard<std::mutex> lock(gc->mutex);
-			changed = !(gc->own_pad == s) || gc->own_kind != k;
-			gc->own_pad = s;
-			gc->own_kind = k;
-		}
 		h->SetLocalInput(s); // mixed with the guests' (ctinternal::GcMixed, GcPads)
 		// Where the mix does not say it (Steam's menus hold the guests'), the host's own alone
 		if(changed)
