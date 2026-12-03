@@ -384,6 +384,7 @@ struct SettingsView: View {
                     // The desktop's Network page, for hosting ("Your connection"): one's own address, the ports, the router
                     option("Own internet address", "Only for a name of your own, such as myhome.dyndns.org, that stays valid when your address changes.") {
                         settingField("Found by itself", text: $hostAddress) { model.settings.hostAddress = $0 }
+                            .modifier(StreamerMasked(filled: !hostAddress.isEmpty))
                     }
                     option("UDP port", "Forward it in your router only if a friend cannot connect.") {
                         settingField("Any", text: $hostPort) { savePort($0, web: false) }.keyboardType(.numberPad)

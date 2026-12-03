@@ -84,6 +84,24 @@ final class Streamer: ObservableObject {
     static func hideCode(_ code: String) -> String { shared.on && !code.isEmpty ? "•••• •••• ••••" : code }
 }
 
+/// Streamer mode over a field (the own internet address): its text hidden unless it is being typed, as the desktop's.
+struct StreamerMasked: ViewModifier {
+    let filled: Bool
+    @ObservedObject private var streamer = Streamer.shared
+    @FocusState private var typing: Bool
+    func body(content: Content) -> some View {
+        content.focused($typing).overlay {
+            if streamer.on && filled && !typing {
+                RoundedRectangle(cornerRadius: 9).fill(Ct.field).padding(1)
+                    .overlay(alignment: .leading) {
+                        Text("••••••••••••").font(Ct.font(15)).foregroundColor(Ct.text).padding(.horizontal, 12)
+                    }
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+}
+
 /// The core's form POST (ct_callbacks.http_post) where no session is (Recent sessions' look).
 enum CoreHttp {
     static let post: @convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?, UnsafePointer<CChar>?, UnsafePointer<CChar>?, UInt32) -> Int32 = { _, answer, url, body, timeout in

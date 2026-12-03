@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -56,6 +57,8 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import net.gamernova.controltogether.BuildConfig
@@ -340,7 +343,8 @@ private fun HostingNetwork(keep: Keep, web: Boolean) {
     var upnp by remember { mutableStateOf(keep.hostUpnp) }
     var address by remember { mutableStateOf(keep.hostAddress) }
     Option("Own internet address", "Only for a name of your own, such as myhome.dyndns.org, that stays valid when your address changes.") {
-        SettingField(address, { address = it; keep.hostAddress = it.trim() }, "Found by itself")
+        // Streamer mode (Settings › General): hidden unless it is being typed, as the desktop's
+        SettingField(address, { address = it; keep.hostAddress = it.trim() }, "Found by itself", hidden = net.gamernova.controltogether.Streamer.on)
     }
     var port by remember { mutableStateOf(keep.hostPort.takeIf { it > 0 }?.toString() ?: "") }
     var webPort by remember { mutableStateOf(keep.hostWebPort.takeIf { it > 0 }?.toString() ?: "") }
@@ -394,11 +398,13 @@ internal fun Option(title: String, text: String, control: @Composable () -> Unit
 }
 
 @Composable
-private fun SettingField(value: String, onChange: (String) -> Unit, placeholder: String) {
+private fun SettingField(value: String, onChange: (String) -> Unit, placeholder: String, hidden: Boolean = false) {
+    var typing by remember { mutableStateOf(false) }
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
         singleLine = true,
+        visualTransformation = if (hidden && !typing) PasswordVisualTransformation() else VisualTransformation.None,
         placeholder = { Text(placeholder, color = Ct.textDim) },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
         colors = OutlinedTextFieldDefaults.colors(
@@ -407,7 +413,7 @@ private fun SettingField(value: String, onChange: (String) -> Unit, placeholder:
             cursorColor = Ct.focus, focusedTextColor = Ct.text, unfocusedTextColor = Ct.text,
         ),
         textStyle = TextStyle(fontFamily = Jakarta, fontSize = 15.sp, color = Ct.text),
-        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp).onFocusChanged { typing = it.isFocused },
     )
 }
 
