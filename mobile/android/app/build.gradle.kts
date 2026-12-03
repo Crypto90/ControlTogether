@@ -30,6 +30,28 @@ val webAssets = layout.buildDirectory.dir("generated/webassets")
 val copyWeb by tasks.registering(Sync::class) {
     from(rootProject.file("../../web")) {
         include("friends.html", "hud.html", "looks.html", "css/**", "js/**", "fonts/**", "img/**", "pad/**")
+        // Going live (web/js/live/bridge.js): its five pages
+        include("live.html", "livesettings.html", "livescene.html", "livealerts.html", "livetwitch.html", "looknotice.html")
+    }
+    // ... the desktop's own OBS pages for the scenes, the alerts and the Twitch elements, with their icons
+    // (one Sync for all of web/: a second one into the same folder would delete what this one copies)
+    from(rootProject.file("../../gui/res/overlay")) {
+        include("scene.js", "scene.css", "alerts.js", "alerts.css", "twitch.js", "twitch.css")
+        into("live/obs")
+    }
+    from(rootProject.file("../../gui/src/qml/scenes/AlertMotion.js")) {
+        rename { "alertmotion.js" }
+        into("live/obs")
+    }
+    from(rootProject.file("../../gui/res/twitch")) {
+        include("*.svg")
+        into("live/obs/twitch")
+    }
+    // ... and the alerts' sounds and the scenes' music
+    from(rootProject.file("../../gui/res/sounds")) {
+        include("*.flac")
+        exclude("intro.flac")
+        into("live/sounds")
     }
     into(webAssets.map { it.dir("web") })
 }

@@ -768,6 +768,39 @@ class MainActivity : ComponentActivity() {
                 val f = friends
                 if (friendsOpen && f != null)
                     net.gamernova.controltogether.ui.FriendsScreen(f, inGame = session != null, onClose = { friendsOpen = false })
+                // ---- Going live (LiveStream, ui/LiveUi.kt): the stream follows what plays, a viewer action is held on
+                // top of the controller (sendPad), its settings page and "Viewers see: …" come over everything, and
+                // the display on the game picture steps back while those settings are open
+                net.gamernova.controltogether.ui.LiveHost(
+                    session = session, console = consoleSession, host = hostShare, name = name.ifBlank { defaultName() },
+                    game = { playingConsole?.let { pc -> found.values.firstOrNull { it.id.isNotEmpty() && it.id == pc.id } ?: found[pc.host] }?.running.orEmpty() },
+                    relay = keep.relayMode != 0,
+                    sendPad = { sendPad() },
+                )
+                val liveSettings = LiveStream.settingsPage
+                androidx.compose.runtime.LaunchedEffect(liveSettings) { if (liveSettings != null) hud?.away(true) else syncAway() }
+                // ---- end of Going live
+                // ---- The stream scenes' looks (LooksNotice.kt, LiveLooks.kt): this week's look's notice over the
+                // start screen only, never during a session, over another question, the intro or another page
+                LooksNoticeLayer(
+                    allowed = session == null && consoleSession == null && hostShare == null && !settingsOpen && looks == null
+                        && !introOpen && !friendsOpen && pairing == null && registering == null && shareAsk == 0
+                        && LiveStream.settingsPage == null && !LiveLooks.pageOpen(),
+                    inSession = { session != null || consoleSession != null || hostShare != null },
+                    held = { listOf(pads.kind).filter { it != Native.CONTROLLER_NONE } },
+                    onSeeIt = {
+                        LiveLooks.openScenes?.invoke() ?: run {
+                            LiveStream.openSettings(this@MainActivity)
+                            LiveStream.settingsPage?.js("location.hash='#looks'")
+                        }
+                    },
+                    onSkins = {
+                        LiveStream.closeSettings()
+                        openLooks()
+                        looks?.showAtReady = "Bought on Ko-fi"
+                    },
+                )
+                // ---- end of the stream scenes' looks
               }
             }
         }

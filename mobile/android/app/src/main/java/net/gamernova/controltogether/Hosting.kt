@@ -324,8 +324,12 @@ class HostShare(private val context: Context, private val keep: Keep, name: Stri
         props.linkAddresses.map { it.address }.firstOrNull { it is Inet4Address && !it.isLoopbackAddress }?.hostAddress ?: ""
     }.getOrDefault("")
 
+    /** Going live (LiveStream): the host for its flags (LIVE, left out of streams) and its Twitch login. */
+    fun withLiveHandle(f: (Long) -> Unit) = call(f)
+
     override fun onState(json: ByteArray) {
         val o = runCatching { JSONObject(String(json, Charsets.UTF_8)) }.getOrNull() ?: return
+        LiveStream.hostState(this, o) // the stream's display: the same players a guest sees
         val pl = o.optJSONArray("players")
         val players = (0 until (pl?.length() ?: 0)).map { pl!!.getJSONObject(it) }.map {
             Player(it.optInt("slot"), it.optString("name"), it.optBoolean("host"), it.optBoolean("inControl"), it.optBoolean("canControl"),

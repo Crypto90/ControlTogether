@@ -210,6 +210,9 @@ fun SettingsScreen(
             }
         }
 
+        // Going live: Live streaming (its pages) and When others go live (LiveUi.kt)
+        item { LiveSettingsGroups() }
+
         item {
             Group("Network & invites") {
                 var meet by remember { mutableStateOf(keep.meet) }

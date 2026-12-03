@@ -302,6 +302,7 @@ fun PlayScreen(
                         if (talking) CtButton(if (muted) "Unmute" else "Mute", primary = false, onClick = { session.mute(!muted) })
                         onCamera?.let { cam -> CtButton(if (cameraOn) "Camera off" else "Camera", primary = false, onClick = { cam(!cameraOn) }) }
                     }
+                    LiveMenuSection(close = { menu = false })
                     Spacer(Modifier.size(10.dp))
                     ButtonRow {
                         CtButton("Back to the game", primary = false, onClick = { menu = false })

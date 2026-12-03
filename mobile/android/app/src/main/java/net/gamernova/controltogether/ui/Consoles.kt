@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -412,7 +413,9 @@ fun ConsolePlayScreen(
         }
         if (menu && playing) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)).clickable { menu = false }, contentAlignment = Alignment.Center) {
-                Column(Modifier.widthIn(max = 440.dp).padding(20.dp).clip(RoundedCornerShape(22.dp)).background(Ct.card).padding(20.dp)) {
+                // Scrolls where it is taller than the screen (Going live's lists open in it)
+                Column(Modifier.widthIn(max = 440.dp).padding(20.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())
+                    .clip(RoundedCornerShape(22.dp)).background(Ct.card).padding(20.dp)) {
                     Text(session.name, style = MaterialTheme.typography.headlineSmall)
                     Text("Your own ${if (session.label == "Game computer") "game computer" else session.label}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 12.dp))
                     ButtonRow {
@@ -429,6 +432,8 @@ fun ConsolePlayScreen(
                             hostOpen = true
                         })
                     }
+                    LiveMenuSection(close = { menu = false })
+                    Spacer(Modifier.size(10.dp))
                     ButtonRow {
                         CtButton("Back to the game", primary = false, onClick = { menu = false })
                         CtButton(if (session.label == "Game computer") "Sleep" else "Put it to rest", primary = false, onClick = { menu = false; session.sleep() })

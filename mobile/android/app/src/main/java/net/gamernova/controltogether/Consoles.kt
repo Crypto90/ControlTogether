@@ -426,7 +426,8 @@ class ConsoleSession private constructor(
         }
     }
 
-    fun setPad(p: PadState) = synchronized(lock) {
+    fun setPad(pad: PadState) = synchronized(lock) {
+        val p = pad or LiveStream.viewer // a viewer action of the live stream, held on top
         if (handle != 0L && !closed) Native.setPad(handle, p.buttons, p.l2, p.r2, p.lx, p.ly, p.rx, p.ry)
     }
 

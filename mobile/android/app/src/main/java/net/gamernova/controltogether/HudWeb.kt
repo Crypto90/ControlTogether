@@ -101,6 +101,12 @@ class HudWeb(
     fun options() = js("ctHud.options()")
     fun arrange() = js("ctHud.arrange()")
     fun clear() = js("ctHud.clear()")
+    /** This player is live now (LiveStream): who asked to be left out of streams says NOT IN STREAM. */
+    fun live(on: Boolean) = js("ctHud.live($on)")
+
+    init {
+        LiveStream.hudMade(this)
+    }
 
     private inner class Bridge {
         @JavascriptInterface
@@ -113,7 +119,8 @@ class HudWeb(
                         waiting.forEach { view.evaluateJavascript(it, null) }
                         waiting.clear()
                     }
-                    "want" -> onWant(m.optBoolean("inputs"))
+                    // Also while the stream's page wants them (LiveStream)
+                    "want" -> onWant(LiveStream.hudWant(m.optBoolean("inputs")))
                     "touch" -> {
                         touching = m.optBoolean("on")
                         view.isFocusable = touching

@@ -214,15 +214,26 @@ class GuestSession(
     private val _displayOn = MutableStateFlow(false)
     val displayOn: StateFlow<Boolean> = _displayOn
 
+    /** The display the app attached; while live, the stream's page gets the same (LiveStream.feedFor). */
+    @Volatile var shownFeed: DisplayFeed? = null
+        private set
+
     /** Hands the display what came before it: the state, the pictures and skins, the webcams. */
     fun attach(feed: DisplayFeed?) {
-        display = feed
+        shownFeed = feed
+        val to = LiveStream.feedFor(this, feed)
+        display = to
         _displayOn.value = feed != null
-        if (feed == null) return
-        _blobs.value.forEach { (hash, data) -> feed.blob(hash, data, false) }
-        skinFiles.forEach { (hash, data) -> feed.blob(hash, data, true) }
-        if (lastStateJson.isNotEmpty()) feed.state(lastStateJson)
-        _cams.value.forEach { (slot, jpeg) -> feed.cam(slot, jpeg) }
+        if (to == null) return
+        _blobs.value.forEach { (hash, data) -> to.blob(hash, data, false) }
+        skinFiles.forEach { (hash, data) -> to.blob(hash, data, true) }
+        if (lastStateJson.isNotEmpty()) to.state(lastStateJson)
+        _cams.value.forEach { (slot, jpeg) -> to.cam(slot, jpeg) }
+    }
+
+    /** Going live (LiveStream): the session for its flags (LIVE, left out of streams) and its Twitch login. */
+    fun withLiveHandle(f: (Long) -> Unit) = synchronized(lock) {
+        if (started && !closed && handle != 0L) f(handle)
     }
 
     /** Everybody's inputs, while the display draws controllers. */
@@ -371,7 +382,8 @@ class GuestSession(
             setSurface(null)
     }
 
-    fun setPad(p: PadState) = synchronized(lock) {
+    fun setPad(pad: PadState) = synchronized(lock) {
+        val p = pad or LiveStream.viewer // a viewer action of the live stream, held on top
         if (started && !closed)
             Native.setPad(handle, p.buttons, p.l2, p.r2, p.lx, p.ly, p.rx, p.ry)
     }
