@@ -692,6 +692,7 @@ class AudioOut(private val voice: Boolean = false) {
             channels = ch
             rate = r
         }
+        track?.let { SoundDevices.route(it) } // Settings › Sound › Devices: the chosen speakers
         track?.write(pcm, 0, count, AudioTrack.WRITE_NON_BLOCKING)
     }
 
@@ -741,9 +742,11 @@ class MicIn(private val out: (ShortArray, Int, Int) -> Unit) {
             val buf = ShortArray(960)
             record.startRecording()
             while (running) {
+                SoundDevices.route(record) // Settings › Sound › Devices: the chosen microphone
                 val n = record.read(buf, 0, buf.size)
                 if (n > 0) out(buf, n, rate)
             }
+            SoundDevices.done(record)
             record.stop()
             record.release()
         }

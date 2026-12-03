@@ -335,10 +335,12 @@ fun ConsolePlayScreen(
     var showStats by remember { mutableStateOf(keep.statsLevel) }
     var pin by remember { mutableStateOf("") }
     var desktop by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    // The pointer hidden over the game while nothing is open over it (Settings › Mouse pointer, SettingsMore.kt)
+    Box(Modifier.fillMaxSize().background(Color.Black).gamePointer(state is ConsoleSession.State.Playing && !menu && !hostOpen)) {
         AndroidView(
             factory = { context ->
                 SurfaceView(context).apply {
+                    net.gamernova.controltogether.GamePicture.prepare(this) // the decoder and colours chosen (GamePicture.kt)
                     holder.addCallback(object : SurfaceHolder.Callback {
                         override fun surfaceCreated(h: SurfaceHolder) = session.setSurface(h.surface)
                         override fun surfaceChanged(h: SurfaceHolder, format: Int, width: Int, height: Int) {}

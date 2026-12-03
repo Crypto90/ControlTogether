@@ -248,6 +248,9 @@ struct SettingsView: View {
                 }
                 .padding(.top, 18)
 
+                // The desktop's Picture › Window (the pointer) and Decoding, before the picture's size (SettingsMore.swift)
+                PictureDecodingSections()
+
                 group("Picture") {
                     option("Picture size", "Auto takes the smaller picture when the connection is too slow for the original.") {
                         Flow(spacing: 6) {
@@ -295,6 +298,10 @@ struct SettingsView: View {
                         }
                     }
                 }
+
+                // Picture › Rendering's Colour, and Sound & Wi-Fi › Devices before the volumes (SettingsMore.swift)
+                ColourSection()
+                DevicesSection()
 
                 group("Sound") {
                     volume("Game sound", "What the console or computer plays.", $game) { model.settings.gameVolume = $0 }
@@ -367,6 +374,9 @@ struct SettingsView: View {
                     }
                     if model.session != nil { note("Network settings count from the next join.") }
                 }
+
+                // Network & invites › Automation, as the desktop's (SettingsMore.swift)
+                AutomationSection()
 
                 group("Hosting") {
                     option("Friends in a web browser", "Friends without the app join in their web browser with a link.") {

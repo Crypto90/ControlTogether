@@ -118,6 +118,9 @@ fun SettingsScreen(
             }
         }
 
+        // The desktop's Picture › Window (the pointer) and Decoding, before the picture's size (SettingsMore.kt)
+        item { PictureDecodingGroups() }
+
         item {
             Group("Picture") {
                 Option("Picture size", "Auto takes the smaller picture when the connection is too slow for the original.") {
@@ -145,6 +148,10 @@ fun SettingsScreen(
                 if (inGame) Note("The picture size changes at the next join.")
             }
         }
+
+        // Picture › Rendering's Colour, and Sound & Wi-Fi › Devices before the volumes (SettingsMore.kt)
+        item { ColourGroup() }
+        item { DevicesGroup() }
 
         item {
             Group("Sound") {
@@ -275,6 +282,9 @@ fun SettingsScreen(
                 if (inGame) Note("Network settings count from the next join.")
             }
         }
+
+        // Network & invites › Automation, as the desktop's (SettingsMore.kt)
+        item { AutomationGroup() }
 
         item {
             Group("Hosting") {

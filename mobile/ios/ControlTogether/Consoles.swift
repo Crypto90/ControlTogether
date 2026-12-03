@@ -847,6 +847,8 @@ struct ConsolePlayView: View {
         ZStack {
             Color.black.ignoresSafeArea()
             VideoView(video: session.video).ignoresSafeArea()
+            // The pointer hidden over the game while nothing is open over it (Settings › Mouse pointer, Picture.swift)
+            PointerHider(active: session.state == .playing && !menu && !hostOpen && !setupOpen).frame(width: 0, height: 0)
             if desktop && session.state == .playing {
                 DesktopLayer(ratio: 16 / 9, send: { b, x, y, w, k in session.desktop(buttons: b, x: x, y: y, wheelY: w, keys: k) },
                              done: { desktop = false })

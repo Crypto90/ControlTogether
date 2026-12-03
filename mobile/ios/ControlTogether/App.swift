@@ -20,6 +20,8 @@ struct ControlTogetherApp: App {
                 .environmentObject(model)
                 .preferredColorScheme(.dark)
                 .onOpenURL { url in model.open(url.absoluteString) }
+                // Shortcuts, Siri and the icon's quick actions: the desktop's command line and automation (Automation.swift)
+                .modifier(AutomationHook(model: model))
                 .onReceive(FriendsNotify.shared.$opened.compactMap { $0 }) { chat in
                     FriendsNotify.shared.opened = nil
                     model.friendsOpen = true

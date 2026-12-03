@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL -->
+<!-- The app icon's shortcuts (res/xml/shortcuts.xml) -->
+<resources>
+    <string name="shortcut_join">Join</string>
+    <string name="shortcut_join_long">Join with a link or room code</string>
+    <string name="shortcut_share">This device</string>
+    <string name="shortcut_share_long">Share this device with friends</string>
+</resources>
