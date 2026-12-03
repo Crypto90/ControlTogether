@@ -19,8 +19,8 @@ enum AppOptions {
     private static var d: UserDefaults { .standard }
 
     static func registerDefaults() {
-        d.register(defaults: ["weak_wifi": 3, "voice_clean": true, "log_sanitize": true, "device_height": 720, "device_fps": 30,
-                              "device_mbps": 5, "update_check": true])
+        d.register(defaults: ["weak_wifi": 3, "voice_clean": true, "log_sanitize": true, "device_height": 1080, "device_fps": 60,
+                              "device_kbps": 0, "update_check": true])
     }
 
     // ---- Network & invites › Servers: "" the project's own, or one's own address
@@ -61,9 +61,8 @@ enum AppOptions {
     // ---- This device
     static var deviceHeight: Int { get { d.integer(forKey: "device_height") } set { d.set(newValue, forKey: "device_height") } }
     static var deviceFps: Int { get { d.integer(forKey: "device_fps") } set { d.set(newValue, forKey: "device_fps") } }
-    static var deviceMbps: Int { get { d.integer(forKey: "device_mbps") } set { d.set(max(1, min(30, newValue)), forKey: "device_mbps") } }
-    /// The picture's width for the broadcast: 540p, 720p or 1080p as a 16:9 picture is wide.
-    static var deviceWide: Int { deviceHeight == 540 ? 960 : deviceHeight == 1080 ? 1920 : 1280 }
+    /// kbit/s for each friend: 0 Auto (by the picture), else Fixed, 1 to 100 Mbit/s.
+    static var deviceKbps: Int { get { d.integer(forKey: "device_kbps") } set { d.set(max(0, min(100_000, newValue)), forKey: "device_kbps") } }
 }
 
 /// Streamer mode, as the screens read it: invites, room codes and addresses are hidden while it is on.
@@ -249,7 +248,7 @@ enum SettingSets {
                                       "stats_items", "look_kind", "look_colour", "look_colour_ds4", "look_colour_xb", "look_shape",
                                       "supporter_key", "meet_server", "rooms_server", "rooms_server_kept", "page_server", "streamer_mode",
                                       "notify_words", "weak_wifi", "controller_only", "log_sanitize", "log_verbose", "device_height",
-                                      "device_fps", "device_mbps", "host_web"]
+                                      "device_fps", "device_kbps", "host_web", "voice_clean"]
     private static var avatarURL: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("avatar.jpg")
     }
@@ -429,11 +428,12 @@ final class ReleaseCheck: ObservableObject {
     @Published private(set) var state: State = .idle
     let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
 
-    /// Once a day at the start: a notice when a newer one is out (once per version).
+    /// At the start: a notice when a newer one is out (once per version).
     func checkDaily(notice: @escaping (String) -> Void) {
         guard AppOptions.updateCheck else { return }
         let d = UserDefaults.standard
-        guard Date().timeIntervalSince1970 - d.double(forKey: "update_checked") > 24 * 3600 else { return }
+        // At every start, as the desktop's (not twice within a minute)
+        guard Date().timeIntervalSince1970 - d.double(forKey: "update_checked") > 60 else { return }
         check { found in
             guard let found, d.string(forKey: "update_told") != found else { return }
             d.set(found, forKey: "update_told")
@@ -552,61 +552,74 @@ private func moreField(_ prompt: String, text: Binding<String>) -> some View {
 
 // ---- Network & invites
 
-/// Settings › Network & invites, as the desktop's: the meeting point and the public rooms (on or off,
-/// the project's server or one's own), the page for browsers, the address lookup (STUN).
+/// Settings › Network & invites, its Servers as the desktop's: the meeting point and the public rooms
+/// (on or off, the default server or one's own), the page for browsers, the address lookup (STUN).
 struct NetworkSection: View {
     @EnvironmentObject var model: AppModel
     @State private var meet = true
     @State private var roomsOn = true
     @State private var stun = ""
-    @State private var own = ""
-    @State private var ownOpen = false
-    @State private var ownError = ""
+
+    private static func isOff(_ s: String) -> Bool { s.trimmingCharacters(in: .whitespaces).lowercased() == "off" }
+    private static func defaultOf(_ kind: Int32) -> String { (AppOptions.serverUrl(kind, "") ?? "").replacingOccurrences(of: "https://", with: "") }
 
     var body: some View {
         SettingsGroupView(title: "Network & invites") {
+            // How it stands, as the desktop's banner on top
+            let ink = meet ? Ct.good : Ct.wait
+            VStack(alignment: .leading, spacing: 2) {
+                Text(meet ? "Friends get in through the meeting point. No port to open." : "The meeting point is off. Friends need a forwarded port.")
+                    .font(Ct.font(14, .heavy)).foregroundColor(meet ? Color(hex: 0xD7FBE9) : Color(hex: 0xFDE9C0))
+                Text(!meet ? "Friends in a web browser and public rooms need the meeting point."
+                     : Self.isOff(stun) ? "Your internet address is not looked up, so the Internet invite works through the meeting point only."
+                     : "Picture, sound and controllers go straight between you and your friends.")
+                    .font(Ct.font(13)).foregroundColor(meet ? Color(hex: 0xB5E8CF) : Color(hex: 0xF1D9A4)).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 16).fill(ink.opacity(0.10)))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(ink.opacity(0.40), lineWidth: 1))
+            .padding(.bottom, 10)
+
             MoreSwitch(title: "Meeting point",
                        text: meet ? "Lets friends in without a forwarded port. Each side leaves a short sealed note with its address there; nothing else passes through it."
                                   : "Off: friends need a forwarded port, friends in a web browser cannot come, and you cannot join others through it either.",
                        on: Binding(get: { meet }, set: { meet = $0; model.settings.meet = $0 }))
-            ServerRow(kind: Int32(CT_SERVER_MEET), value: AppOptions.meetServer, enabled: meet, defaultTitle: "Default server",
-                      hint: "example.org/meet.php", problem: "This address does not work, so no meeting point is used.") { AppOptions.meetServer = $0 }
+            ServerRow(value: AppOptions.meetServer, enabled: meet, defaultTitle: "Default server",
+                      defaultAddress: Self.defaultOf(Int32(CT_SERVER_MEET)), ownHint: Self.defaultOf(Int32(CT_SERVER_MEET)),
+                      problem: "This address does not work, so no meeting point is used.",
+                      valid: { !(AppOptions.serverUrl(Int32(CT_SERVER_MEET), $0) ?? "").isEmpty }) { AppOptions.meetServer = $0 }
             MoreSwitch(title: "Public rooms",
-                       text: roomsOn ? "The list on the start page, and where a public room of yours is listed. It only lists rooms."
-                                     : "Off: no list of public rooms on the start page, and no public room of your own.",
+                       text: roomsOn ? "The list under Join a friend and in Share with friends. It only lists rooms."
+                                     : "Off: no list of public rooms under Join a friend, and no public room of your own.",
                        on: Binding(get: { roomsOn }, set: { on in
                            roomsOn = on
                            if on { AppOptions.roomsServer = AppOptions.roomsServerKept } else {
-                               if AppOptions.roomsServer.lowercased() != "off" { AppOptions.roomsServerKept = AppOptions.roomsServer }
+                               if !Self.isOff(AppOptions.roomsServer) { AppOptions.roomsServerKept = AppOptions.roomsServer }
                                AppOptions.roomsServer = "off"
                            }
                        }))
-            ServerRow(kind: Int32(CT_SERVER_ROOMS), value: roomsOn ? AppOptions.roomsServer : AppOptions.roomsServerKept, enabled: roomsOn,
-                      defaultTitle: "Default server", hint: "example.org/rooms.php",
-                      problem: "This address does not work. It needs https://, except on this device.") {
+            ServerRow(value: roomsOn ? AppOptions.roomsServer : AppOptions.roomsServerKept, enabled: roomsOn, defaultTitle: "Default server",
+                      defaultAddress: Self.defaultOf(Int32(CT_SERVER_ROOMS)), ownHint: Self.defaultOf(Int32(CT_SERVER_ROOMS)),
+                      problem: "This address does not work. It needs https://, except on this device.",
+                      valid: { !(AppOptions.serverUrl(Int32(CT_SERVER_ROOMS), $0) ?? "").isEmpty }) {
                 if roomsOn { AppOptions.roomsServer = $0 } else { AppOptions.roomsServerKept = $0 }
             }
             .id(roomsOn)
             MoreOption(title: "Page for browsers", text: "Where friends without the app open your link.") { EmptyView() }
-            ServerRow(kind: Int32(CT_SERVER_PAGE), value: AppOptions.pageServer, enabled: true, defaultTitle: "Default page",
-                      hint: "example.org/play/", problem: "This address does not work.", ownTitle: "Your own copy of the page") { AppOptions.pageServer = $0 }
-            MoreOption(title: "Address lookup (STUN)", text: stun == "off"
-                       ? "Never asked: your internet address is not looked up. Friends find you through the meeting point, or the address in the invite."
-                       : !stun.isEmpty ? "Your own server: \(stun)"
-                       : "Asked only for your internet address, so the meeting point can connect you. Google's, then Cloudflare's.") {
-                Flow(spacing: 6) {
-                    Button("Default") { setStun(""); ownOpen = false }.buttonStyle(SmallButton(primary: stun.isEmpty && !ownOpen))
-                    Button("Never") { setStun("off"); ownOpen = false }.buttonStyle(SmallButton(primary: stun == "off"))
-                    Button("Use my own…") { ownOpen = true }.buttonStyle(SmallButton(primary: ownOpen))
-                }
-            }
-            if ownOpen {
-                HStack(spacing: 8) {
-                    moreField("host:port", text: $own).onSubmit { saveOwn() }.onChange(of: own) { _ in ownError = "" }
-                    Button("Use") { saveOwn() }.buttonStyle(SmallButton(primary: true))
-                }
-                .padding(.top, 4)
-                if !ownError.isEmpty { Text(ownError).font(Ct.font(12)).foregroundColor(Ct.bad).padding(.top, 6) }
+            ServerRow(value: AppOptions.pageServer, enabled: true, defaultTitle: "Default page",
+                      defaultAddress: Self.defaultOf(Int32(CT_SERVER_PAGE)), ownHint: Self.defaultOf(Int32(CT_SERVER_PAGE)),
+                      problem: "This address does not work.", valid: { AppOptions.serverUrl(Int32(CT_SERVER_PAGE), $0) != nil },
+                      ownTitle: "Your own copy of the page") { AppOptions.pageServer = $0 }
+            MoreOption(title: "Address lookup (STUN)", text: "Asked only for your internet address, for the Internet invite.") { EmptyView() }
+            ServerRow(value: stun, enabled: true, defaultTitle: "Google's, then Cloudflare's",
+                      defaultAddress: "stun.l.google.com:19302, stun.cloudflare.com:3478", ownHint: "host:port, or “off”",
+                      problem: "That is no server address. Write it as host:port, such as stun.example.org:3478.",
+                      valid: { Self.isOff($0) || ct_stun_check($0) != 0 },
+                      offHere: true, offTitle: "Never asked",
+                      offText: "Your internet address is not looked up. Enter it yourself, or rely on the meeting point.") { v in
+                let value = Self.isOff(v) ? "off" : v
+                stun = value
+                model.settings.stun = value
             }
             if model.session != nil || model.hostShare != nil {
                 moreNote("Network settings count from the next join, and from the next time you share.")
@@ -614,34 +627,26 @@ struct NetworkSection: View {
         }
         .onAppear {
             meet = model.settings.meet
-            roomsOn = AppOptions.roomsServer.lowercased() != "off"
+            roomsOn = !Self.isOff(AppOptions.roomsServer)
             stun = model.settings.stun
-            own = stun == "off" ? "" : stun
-            ownOpen = !stun.isEmpty && stun != "off"
         }
-    }
-
-    private func setStun(_ value: String) {
-        stun = value
-        model.settings.stun = value
-        ownError = ""
-    }
-
-    private func saveOwn() {
-        let t = own.trimmingCharacters(in: .whitespaces)
-        if ct_stun_check(t) != 0 { setStun(t) } else { ownError = "That is no server address. Write it as host:port, such as stun.example.org:3478." }
     }
 }
 
-/// Which server a service uses: the default one (its address shown), or one's own, typed in when wanted.
+/// Which server a service uses, as the desktop's: the default one (its address shown), or one's own,
+/// typed in when wanted ("Use my own…", and "Default" back); "off" where the service has no switch.
 private struct ServerRow: View {
-    let kind: Int32
     let value: String
     let enabled: Bool
     let defaultTitle: String
-    let hint: String
+    let defaultAddress: String
+    let ownHint: String
     let problem: String
+    let valid: (String) -> Bool
     var ownTitle = "Your own server"
+    var offHere = false
+    var offTitle = ""
+    var offText = ""
     let commit: (String) -> Void
     @State private var saved: String?
     @State private var text = ""
@@ -650,15 +655,19 @@ private struct ServerRow: View {
 
     var body: some View {
         let current = saved ?? value
-        let own = !current.isEmpty
+        let off = current.trimmingCharacters(in: .whitespaces).lowercased() == "off"
+        let own = !current.isEmpty && (!off || offHere)
         VStack(alignment: .leading, spacing: 2) {
-            Text(own && !editing ? ownTitle : defaultTitle).font(Ct.font(14, .semibold)).foregroundColor(Ct.text)
+            Text(off && offHere && !editing ? offTitle : own && !editing ? ownTitle : defaultTitle)
+                .font(Ct.font(14, .semibold)).foregroundColor(Ct.text)
+            if off && offHere && !editing {
+                Text(offText).font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
+            }
             if !(editing || own) {
-                Text((AppOptions.serverUrl(kind, "") ?? "").replacingOccurrences(of: "https://", with: ""))
-                    .font(Ct.font(12)).foregroundColor(Ct.textDim)
+                Text(defaultAddress).font(Ct.font(12)).foregroundColor(Ct.textDim)
                 Button("Use my own…") { editing = true; text = ""; error = "" }.buttonStyle(SmallButton(primary: false)).padding(.top, 8)
             } else {
-                moreField(hint, text: $text).onSubmit { use() }.onChange(of: text) { _ in error = "" }.padding(.top, 6)
+                moreField(ownHint, text: $text).onSubmit { use() }.onChange(of: text) { _ in error = "" }.padding(.top, 6)
                 Flow(spacing: 8) {
                     Button("Use") { use() }.buttonStyle(SmallButton(primary: true)).disabled(text.trimmingCharacters(in: .whitespaces) == current)
                     Button("Default") { text = ""; use() }.buttonStyle(SmallButton(primary: false))
@@ -677,7 +686,7 @@ private struct ServerRow: View {
         let t = text.trimmingCharacters(in: .whitespaces)
         if t.isEmpty {
             saved = ""; editing = false; error = ""; commit("")
-        } else if t.lowercased() == "off" || AppOptions.serverUrl(kind, t) == nil {
+        } else if (t.lowercased() == "off" && !offHere) || !valid(t) {
             error = problem
         } else {
             saved = t; editing = false; error = ""; commit(t)
@@ -692,7 +701,7 @@ struct GeneralSection: View {
     var body: some View {
         SettingsGroupView(title: "General") {
             MoreSwitch(title: "Streamer mode",
-                       text: "Hides addresses, invites and room codes while your screen is on a stream, or shared with friends as This device.",
+                       text: "Hides addresses, invites and console IDs while your screen is on a stream.",
                        on: $streamer.on)
         }
     }
@@ -719,20 +728,22 @@ struct WeakConnectionSection: View {
     }
 }
 
-/// The voice chat's microphone: iOS's voice processing, which removes echo and noise together; how
-/// strongly is iOS's own, and its Mic Mode (Standard, Voice Isolation, Wide Spectrum) is chosen in
-/// Control Center while the voice chat runs.
+/// Cleaner voice, as the desktop's: Remove noise and echo. iOS's voice processing removes both
+/// together; how strongly is iOS's own: its Mic Mode (Standard, Voice Isolation, Wide Spectrum),
+/// chosen in Control Center while the voice chat runs, instead of the desktop's Noise and Echo in dB.
 struct CleanerVoiceSection: View {
     @State private var clean = AppOptions.voiceClean
     var body: some View {
         SettingsGroupView(title: "Cleaner voice") {
             MoreSwitch(title: "Remove noise and echo",
-                       text: "iOS's voice processing for your microphone in the voice chat, as in calls. Off, your voice goes as the microphone hears it: best with headphones.",
+                       text: "Noise suppression and echo cancellation for your microphone in the voice chat.",
                        on: Binding(get: { clean }, set: { clean = $0; AppOptions.voiceClean = $0 }))
-            MoreOption(title: "How strongly", text: "iOS has no levels to choose here. Its Mic Mode does it: Voice Isolation removes the most, Wide Spectrum none. It is in Control Center while the voice chat runs.") {
-                Button("Choose in Control Center") { AVCaptureDeviceShim.showMicModes() }.buttonStyle(SmallButton(primary: false))
+            MoreOption(title: "Noise and echo", text: "iOS sets how strongly, with its Mic Mode: Voice Isolation removes the most, Wide Spectrum none.") {
+                Button("Mic Mode…") { AVCaptureDeviceShim.showMicModes() }.buttonStyle(SmallButton(primary: false))
             }
-            moreNote("From the next time you switch your microphone on.")
+            .padding(.leading, 14)
+            .opacity(clean ? 1 : 0.5)
+            .disabled(!clean)
         }
     }
 }
@@ -744,32 +755,81 @@ enum AVCaptureDeviceShim {
     }
 }
 
+/// This device, as the desktop's This computer on its Host page: the picture's height in the
+/// screen's own shape, the frame rate, the bit rate (Auto by the picture, or Fixed).
 struct ThisDeviceSection: View {
+    @EnvironmentObject var model: AppModel
     @State private var height = AppOptions.deviceHeight
     @State private var fps = AppOptions.deviceFps
-    @State private var mbps = Double(AppOptions.deviceMbps)
+    @State private var kbps = AppOptions.deviceKbps
+    @State private var fixed = Double(max(1, AppOptions.deviceKbps / 1000))
     let sharing: Bool
     init(sharing: Bool) { self.sharing = sharing }
+
     var body: some View {
+        let p = DevicePicture.of(height: height, fps: fps, kbps: kbps)
+        let relay = model.settings.hostRelay != 0
         SettingsGroupView(title: "This device") {
-            MoreOption(title: "Picture size", text: "What friends get of this device's screen, in its own shape. A bigger picture needs a faster upload.") {
+            MoreOption(title: "Picture", text: "\(p.width) × \(p.height) in the screen's own shape, at \(p.fps) frames a second.") {
                 Flow(spacing: 6) {
-                    ForEach([(540, "540p"), (720, "720p"), (1080, "1080p")], id: \.0) { h, label in
+                    ForEach([(720, "720p"), (1080, "1080p"), (1440, "1440p"), (2160, "4K")], id: \.0) { h, label in
                         Button(label) { height = h; AppOptions.deviceHeight = h }.buttonStyle(SmallButton(primary: height == h))
                     }
                 }
             }
-            MoreOption(title: "Frame rate", text: "Pictures per second. 60 is smoother; 30 needs half the upload and less battery.") {
+            MoreOption(title: "Frame rate", text: "Pictures per second") {
                 Flow(spacing: 6) {
                     ForEach([(30, "30 fps"), (60, "60 fps")], id: \.0) { f, label in
                         Button(label) { fps = f; AppOptions.deviceFps = f }.buttonStyle(SmallButton(primary: fps == f))
                     }
                 }
             }
-            ValueSlider(title: "Bit rate", text: "Stays at what you choose: more is sharper, and each friend gets a copy of it.", value: $mbps,
-                        range: 1...30, shown: "\(Int(mbps.rounded())) Mbit/s") { AppOptions.deviceMbps = Int($0.rounded()) }
+            MoreOption(title: "Bit rate", text: relay && p.auto ? "About \(p.mbps) Mbit/s. This device sends it once, and the relay sends each friend a copy. Less plays better for friends on a phone or a slow connection."
+                       : relay ? "At most \(p.mbps) Mbit/s. This device sends it once, and the relay sends each friend a copy."
+                       : p.auto ? "About \(p.mbps) Mbit/s of your upload for each friend: each gets a copy of their own. Less plays better for friends on a phone or a slow connection."
+                       : "At most \(p.mbps) Mbit/s of your upload for each friend: each gets a copy of their own.") {
+                Flow(spacing: 6) {
+                    Button("Auto") { kbps = 0; AppOptions.deviceKbps = 0 }.buttonStyle(SmallButton(primary: kbps <= 0))
+                    // Fixed starts where Auto is for this picture
+                    Button("Fixed") {
+                        if kbps <= 0 { kbps = max(1, p.mbps) * 1000; fixed = Double(kbps / 1000); AppOptions.deviceKbps = kbps }
+                    }.buttonStyle(SmallButton(primary: kbps > 0))
+                }
+            }
+            if kbps > 0 {
+                ValueSlider(title: "", text: "", value: $fixed, range: 1...100, shown: "\(Int(fixed.rounded())) Mbit/s") {
+                    kbps = Int($0.rounded()) * 1000
+                    AppOptions.deviceKbps = kbps
+                }
+            }
             if sharing { moreNote("Counts from the next time you share this device.") }
         }
+    }
+}
+
+/// What This device sends, as the desktop's This computer (gui/src/pcsource.cpp): the height chosen in
+/// the screen's own shape (never more than it has), and the bit rate, Auto by the picture or Fixed.
+struct DevicePicture {
+    let width: Int
+    let height: Int
+    let fps: Int
+    let kbps: Int
+    let auto: Bool
+    var mbps: Int { Int((Double(kbps) / 1000).rounded()) }
+
+    static func of(height: Int, fps: Int, kbps: Int) -> DevicePicture {
+        let screen = UIScreen.main.nativeBounds.size
+        let long = max(screen.width, screen.height), short = max(1, min(screen.width, screen.height))
+        let h = max(368, min(height, Int(short)) / 16 * 16)
+        let w = Int((Double(h) * Double(long / short) / 16).rounded()) * 16
+        let f = fps >= 60 ? 60 : 30
+        return DevicePicture(width: w, height: h, fps: f, kbps: kbps > 0 ? kbps : auto(w, h, f), auto: kbps <= 0)
+    }
+
+    /// PcSource::BitrateFor: 15 Mbit/s for 1080p at 60, between 4 and 40.
+    static func auto(_ w: Int, _ h: Int, _ fps: Int) -> Int {
+        let pixels = Double(w) * Double(h) * Double(max(10, fps))
+        return min(40000, max(4000, Int((15000 * pow(pixels / (1920.0 * 1080.0 * 60.0), 0.8)).rounded())))
     }
 }
 
@@ -784,8 +844,8 @@ private struct ValueSlider: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
-                    Text(text).font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
+                    if !title.isEmpty { Text(title).font(Ct.font(15, .semibold)).foregroundColor(Ct.text) }
+                    if !text.isEmpty { Text(text).font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true) }
                 }
                 Spacer()
                 Text(shown).font(Ct.font(14, .bold)).foregroundColor(Ct.headingSoft)
@@ -827,7 +887,7 @@ struct SetsSection: View {
 
     var body: some View {
         SettingsGroupView(title: "Setting sets") {
-            Text("Complete sets of settings, each with its own consoles and PSN sign-in: for example one for each person who uses this device.")
+            Text("Complete sets of settings, each with its own consoles and PSN login: for example one for each person who uses this device.")
                 .font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true).padding(.bottom, 8)
             ForEach(names, id: \.self) { n in setRow(n) }
             if newOpen {
@@ -901,7 +961,7 @@ struct SetsSection: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(shown(n)).font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
                         Text((s.consoles == 0 ? "No consoles" : s.consoles == 1 ? "1 console" : "\(s.consoles) consoles") + " · "
-                             + (s.psn ? "PSN signed in" : "PSN not signed in") + (s.streamer ? " · streamer mode on" : ""))
+                             + (s.psn ? "PSN logged in" : "PSN not logged in") + (s.streamer ? " · streamer mode on" : ""))
                             .font(Ct.font(12)).foregroundColor(Ct.textDim)
                     }
                     Spacer()
@@ -910,7 +970,7 @@ struct SetsSection: View {
                 Flow(spacing: 8) {
                     if !inUse {
                         Button("Switch to it") {
-                            asking = SetAsk(title: "Switch to “\(shown(n))”?", text: "Its settings, consoles and PSN sign-in. Open ControlTogether again to use them.", yes: "Switch") {
+                            asking = SetAsk(title: "Switch to “\(shown(n))”?", text: "Its settings, consoles and PSN login. Open ControlTogether again to use them.", yes: "Switch") {
                                 SettingSets.switchTo(n)
                                 reopen = shown(n)
                             }
@@ -919,7 +979,7 @@ struct SetsSection: View {
                     if !n.isEmpty { Button("Rename") { renaming = n; renameText = n; problem = "" }.buttonStyle(SmallButton(primary: false)) }
                     if !inUse {
                         Button("Delete") {
-                            asking = SetAsk(title: "Delete the set “\(shown(n))”?", text: "Its settings, consoles and PSN sign-in go with it.", yes: "Delete", danger: true) {
+                            asking = SetAsk(title: "Delete the set “\(shown(n))”?", text: "Its settings, consoles and PSN login go with it.", yes: "Delete", danger: true) {
                                 SettingSets.delete(n)
                                 names = SettingSets.names()
                             }
@@ -951,7 +1011,7 @@ private struct ReopenView: View {
     var body: some View {
         VStack(spacing: 14) {
             Text("“\(name)” is ready").font(Ct.font(24, .heavy)).foregroundColor(Ct.text)
-            Text("Close ControlTogether and open it again: it starts with the set's settings, consoles and PSN sign-in.")
+            Text("Close ControlTogether and open it again: it starts with the set's settings, consoles and PSN login.")
                 .font(Ct.font(15)).foregroundColor(Ct.textSoft).multilineTextAlignment(.center)
             Button("Close the app") { exit(0) }.buttonStyle(CtButtonStyle())
         }
@@ -967,40 +1027,55 @@ private struct ReopenView: View {
 struct UpdatesSection: View {
     @ObservedObject private var check = ReleaseCheck.shared
     @State private var automatic = AppOptions.updateCheck
+    @State private var checkedNow = false
     var body: some View {
         SettingsGroupView(title: "Updates") {
+            // As the desktop's Updates & logs: the version, a newer one, its download page
             switch check.state {
-            case .idle, .checking:
-                HStack {
-                    line("ControlTogether \(check.version)", "Looking for a newer version…")
-                    Spacer()
-                    ProgressView().tint(Ct.focus)
-                }
-            case let .upToDate(elsewhere):
-                line("Up to date", "You have the newest version, \(check.version)." + (elsewhere.isEmpty ? "" : " Version \(elsewhere) is out for computers; the app for iPhone and iPad follows with a later version."))
-                Button("Check now") { check.check() }.buttonStyle(SmallButton(primary: false)).padding(.top, 8)
             case let .available(version, page):
-                line("Version \(version) is out", "You have \(check.version). iOS lets apps update only through the App Store, so ControlTogether cannot update itself here: install the new version as you installed this one, from its release on GitHub.")
-                Flow(spacing: 8) {
-                    if let url = URL(string: page) { Link("Open the download page", destination: url).buttonStyle(SmallButton(primary: true)) }
-                    Button("Check now") { check.check() }.buttonStyle(SmallButton(primary: false))
+                line("ControlTogether", "Version \(version) is out")
+                Text("\(version) is out").font(Ct.font(15, .heavy)).foregroundColor(Ct.text).padding(.top, 6)
+                // iOS installs apps only from the App Store or signed by the user: no Update and restart here
+                Text("iOS lets apps update only through the App Store: install the new version as you installed this one.")
+                    .font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
+                if let url = URL(string: page) {
+                    Link("Open the download page", destination: url).buttonStyle(SmallButton(primary: true)).padding(.top, 8)
                 }
-                .padding(.top, 8)
             case let .failed(why):
-                line("Could not look for updates", why)
-                Button("Try again") { check.check() }.buttonStyle(SmallButton(primary: true)).padding(.top, 8)
+                line("ControlTogether", "Version \(check.version)")
+                Text(why).font(Ct.font(12)).foregroundColor(Ct.bad).padding(.top, 4)
+                if automatic { Button("Check now") { checkedNow = true; check.check() }.buttonStyle(SmallButton(primary: false)).padding(.top, 8) }
+            default:
+                line("ControlTogether", "Version \(check.version)")
+                if automatic {
+                    Button(check.state == .checking ? "Checking…" : "Check now") { checkedNow = true; check.check() }
+                        .buttonStyle(SmallButton(primary: false)).disabled(check.state == .checking).padding(.top, 8)
+                    if checkedNow, case .upToDate = check.state {
+                        Text("No newer version found").font(Ct.font(12)).foregroundColor(Ct.textDim).padding(.top, 4)
+                    }
+                }
             }
-            MoreSwitch(title: "Check for updates", text: "Asks GitHub once a day, when the app starts, whether a newer version is out. Nothing is downloaded by itself.",
+            MoreSwitch(title: "Check for updates", text: "Asks GitHub at start whether a newer version exists. Nothing is downloaded by itself.",
                        on: Binding(get: { automatic }, set: { automatic = $0; AppOptions.updateCheck = $0 }))
                 .padding(.top, 12)
             MoreOption(title: "Support the project", text: "A coffee on Ko-fi, opens in your browser.") {
-                Link("Ko-fi", destination: URL(string: "https://ko-fi.com/crypto90")!).buttonStyle(SmallButton(primary: false))
+                // Ko-fi's button as the desktop's: a heart and the name, in Ko-fi's coral
+                Link(destination: URL(string: "https://ko-fi.com/crypto90")!) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "heart.fill").font(.system(size: 12, weight: .bold))
+                        Text("Ko-fi").font(Ct.font(14, .bold))
+                    }
+                    .foregroundColor(Color(hex: 0xFFB3B1))
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(Capsule().fill(Color(hex: 0xFF5E5B).opacity(0.1)))
+                    .overlay(Capsule().stroke(Color(hex: 0xFF5E5B).opacity(0.6), lineWidth: 1))
+                }
             }
             MoreOption(title: "Community", text: "Questions, news and people to play with, on Reddit. Opens in your browser.") {
                 Link("Reddit", destination: URL(string: "https://www.reddit.com/r/ControlTogether/")!).buttonStyle(SmallButton(primary: false))
             }
         }
-        .onAppear { if case .idle = check.state { check.check() } }
+        .onAppear { if automatic, case .idle = check.state { check.check() } }
     }
 
     private func line(_ title: String, _ text: String) -> some View {
@@ -1026,7 +1101,7 @@ struct LogsSection: View {
             MoreOption(title: "The log", text: "What the app did, this time and the time before, with what iOS kept of it. To read, send or save.") {
                 Button("See the log") { showing = true }.buttonStyle(SmallButton(primary: false))
             }
-            MoreOption(title: "Report a problem", text: "On GitHub, opens in your browser. The log above helps to find it: send it along.") {
+            MoreOption(title: "Report a problem", text: "On GitHub, opens in your browser. A log from above helps to find it.") {
                 Link("GitHub", destination: URL(string: "https://github.com/Crypto90/ControlTogether/issues")!).buttonStyle(SmallButton(primary: false))
             }
         }

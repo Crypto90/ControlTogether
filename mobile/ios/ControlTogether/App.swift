@@ -190,9 +190,11 @@ final class AppModel: ObservableObject {
             "meetServer": AppOptions.meetServer,
             "roomsServer": AppOptions.roomsServer,
             "pageServer": AppOptions.pageServer,
-            "wide": AppOptions.deviceWide,
+            "height": DevicePicture.of(height: AppOptions.deviceHeight, fps: AppOptions.deviceFps, kbps: AppOptions.deviceKbps).height,
             "fps": AppOptions.deviceFps,
-            "mbps": AppOptions.deviceMbps,
+            "kbps": DevicePicture.of(height: AppOptions.deviceHeight, fps: AppOptions.deviceFps, kbps: AppOptions.deviceKbps).kbps,
+            // Streamer mode: no picture of the screen for the list of public rooms
+            "streamer": Streamer.shared.on,
         ])
     }
 

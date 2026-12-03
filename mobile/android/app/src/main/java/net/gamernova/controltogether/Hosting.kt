@@ -141,7 +141,8 @@ class HostShare(private val context: Context, private val keep: Keep, name: Stri
             Thread.sleep(1000)
             val every = _room.value.previewMs
             val take = snapshot
-            if (every <= 0 || take == null || System.currentTimeMillis() < next) continue
+            // No picture of the screen for the list while streamer mode is on, as the desktop's
+            if (every <= 0 || take == null || Streamer.on || System.currentTimeMillis() < next) continue
             next = System.currentTimeMillis() + maxOf(every, 15000)
             take { bitmap ->
                 if (bitmap != null) thread(name = "ct-room-jpeg") {

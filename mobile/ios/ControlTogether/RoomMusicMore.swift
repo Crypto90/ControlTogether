@@ -48,6 +48,7 @@ struct HostJamView: View {
         VStack(alignment: .leading, spacing: 6) {
             if host.jam.isEmpty {
                 Button("Share your Spotify Jam…") { text = ""; problem = ""; open = true }.buttonStyle(SmallButton(primary: false))
+                Text("Friends listen along in Spotify, from a button in the room").font(Ct.font(12)).foregroundColor(Ct.textDim)
             } else {
                 JamRowView(jam: host.jam, mine: true) { text = host.jam; problem = ""; open = true }
             }
@@ -60,7 +61,7 @@ struct HostJamView: View {
                 Text("Your Spotify Jam").font(Ct.font(20, .heavy)).foregroundColor(Ct.text)
                 Text("Start a Jam in Spotify (Premium), choose Share → Copy link, and paste it here. Everybody in the room gets Join the Jam, and listens along in Spotify on their own account.")
                     .font(Ct.font(14)).foregroundColor(Ct.textSoft).fixedSize(horizontal: false, vertical: true)
-                TextField("", text: $text, prompt: Text("https://open.spotify.com/…").foregroundColor(Ct.textDim))
+                TextField("", text: $text, prompt: Text("https://spotify.link/…").foregroundColor(Ct.textDim))
                     .font(Ct.font(15)).foregroundColor(Ct.text)
                     .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                     .padding(12)
@@ -69,9 +70,9 @@ struct HostJamView: View {
                     .onChange(of: text) { _ in problem = "" }
                 if !problem.isEmpty { Text(problem).font(Ct.font(12)).foregroundColor(Ct.bad) }
                 Flow(spacing: 8) {
-                    Button("Save") { save(text) }.buttonStyle(CtButtonStyle())
-                    if !host.jam.isEmpty { Button("No Jam") { save("") }.buttonStyle(CtButtonStyle(primary: false)) }
+                    if !host.jam.isEmpty { Button("Remove") { save("") }.buttonStyle(CtButtonStyle(primary: false)) }
                     Button("Cancel") { open = false }.buttonStyle(CtButtonStyle(primary: false))
+                    Button("Share") { save(text) }.buttonStyle(CtButtonStyle())
                 }
                 Spacer()
             }

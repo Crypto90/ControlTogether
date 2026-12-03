@@ -25,6 +25,8 @@ object SettingsNative {
     /** Before connecting: "With my controller only", no picture, sound, voices, music or webcams. */
     external fun setControllerOnly(session: Long, on: Boolean)
     external fun jamCheck(link: String): Boolean
+    /** The co-play protocol's version: a public room's has to be the same to be joined. */
+    external fun protocolVersion(): Int
     /** Hosting, after the start: one's Spotify Jam for the room ("" none). */
     external fun hostSetJam(host: Long, link: String): Boolean
     /** Hosting: another app's sound as the room's music (a RoomNative music player's handle); musicStop or musicPlay ends it. */

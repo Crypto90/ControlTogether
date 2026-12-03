@@ -6,6 +6,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -103,10 +105,9 @@ private fun isOff(s: String) = s.trim().equals("off", ignoreCase = true)
 // ==================================================================== Network & invites
 
 /**
- * Settings › Network & invites, as the desktop's: the meeting point and the list of public rooms,
- * each on or off and the project's server or one's own, the page for friends in a web browser, and
- * the address lookup (STUN). Guests' sessions take them from the next join, hosting from the next
- * time one shares.
+ * Settings › Network & invites, its Servers as the desktop's: the meeting point and the public rooms
+ * (each on or off, the default server or one's own), the page for browsers, the address lookup
+ * (STUN). Guests' sessions take them from the next join, hosting from the next time one shares.
  */
 @Composable
 fun NetworkGroup(keep: Keep, inGame: Boolean) {
@@ -114,22 +115,41 @@ fun NetworkGroup(keep: Keep, inGame: Boolean) {
     val options = remember { Options(context) }
     Group("Network & invites") {
         var meet by remember { mutableStateOf(keep.meet) }
+        // How it stands, as the desktop's banner on top
+        val good = meet
+        val ink = if (good) Ct.good else Ct.wait
+        Column(Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(16.dp)).background(ink.copy(alpha = 0.10f))
+            .border(1.dp, ink.copy(alpha = 0.40f), RoundedCornerShape(16.dp)).padding(14.dp)) {
+            Text(
+                if (good) "Friends get in through the meeting point. No port to open." else "The meeting point is off. Friends need a forwarded port.",
+                style = MaterialTheme.typography.titleSmall, color = if (good) Color(0xFFD7FBE9) else Color(0xFFFDE9C0),
+            )
+            Text(
+                when {
+                    !good -> "Friends in a web browser and public rooms need the meeting point."
+                    isOff(keep.stun) -> "Your internet address is not looked up, so the Internet invite works through the meeting point only."
+                    else -> "Picture, sound and controllers go straight between you and your friends."
+                },
+                style = MaterialTheme.typography.bodySmall, color = if (good) Color(0xFFB5E8CF) else Color(0xFFF1D9A4), modifier = Modifier.padding(top = 2.dp),
+            )
+        }
         Option(
             "Meeting point",
             if (meet) "Lets friends in without a forwarded port. Each side leaves a short sealed note with its address there; nothing else passes through it."
             else "Off: friends need a forwarded port, friends in a web browser cannot come, and you cannot join others through it either.",
         ) { CtSwitch(meet) { meet = it; keep.meet = it } }
         ServerRow(
-            kind = SettingsNative.SERVER_MEET, value = options.meetServer, enabled = meet,
-            defaultTitle = "Default server", hint = "example.org/meet.php",
+            value = options.meetServer, enabled = meet, defaultTitle = "Default server",
+            defaultAddress = serverDefault(SettingsNative.SERVER_MEET), ownHint = serverDefault(SettingsNative.SERVER_MEET),
             problem = "This address does not work, so no meeting point is used.",
+            valid = { SettingsNative.serverUrl(SettingsNative.SERVER_MEET, it).let { u -> u != null && u.isNotEmpty() } },
         ) { options.meetServer = it }
 
         var roomsOn by remember { mutableStateOf(!isOff(options.roomsServer)) }
         Option(
             "Public rooms",
-            if (roomsOn) "The list on the start page, and where a public room of yours is listed. It only lists rooms."
-            else "Off: no list of public rooms on the start page, and no public room of your own.",
+            if (roomsOn) "The list under Join a friend and in Share with friends. It only lists rooms."
+            else "Off: no list of public rooms under Join a friend, and no public room of your own.",
         ) {
             CtSwitch(roomsOn) { on ->
                 roomsOn = on
@@ -141,127 +161,97 @@ fun NetworkGroup(keep: Keep, inGame: Boolean) {
             }
         }
         ServerRow(
-            kind = SettingsNative.SERVER_ROOMS, value = if (roomsOn) options.roomsServer else options.roomsServerKept, enabled = roomsOn,
-            defaultTitle = "Default server", hint = "example.org/rooms.php",
+            value = if (roomsOn) options.roomsServer else options.roomsServerKept, enabled = roomsOn, defaultTitle = "Default server",
+            defaultAddress = serverDefault(SettingsNative.SERVER_ROOMS), ownHint = serverDefault(SettingsNative.SERVER_ROOMS),
             problem = "This address does not work. It needs https://, except on this device.",
+            valid = { SettingsNative.serverUrl(SettingsNative.SERVER_ROOMS, it).let { u -> u != null && u.isNotEmpty() } },
         ) { if (roomsOn) options.roomsServer = it else options.roomsServerKept = it }
 
         Option("Page for browsers", "Where friends without the app open your link.") {}
         ServerRow(
-            kind = SettingsNative.SERVER_PAGE, value = options.pageServer, enabled = true,
-            defaultTitle = "Default page", ownTitle = "Your own copy of the page", hint = "example.org/play/",
+            value = options.pageServer, enabled = true, defaultTitle = "Default page", ownTitle = "Your own copy of the page",
+            defaultAddress = serverDefault(SettingsNative.SERVER_PAGE), ownHint = serverDefault(SettingsNative.SERVER_PAGE),
             problem = "This address does not work.",
+            valid = { SettingsNative.serverUrl(SettingsNative.SERVER_PAGE, it) != null },
         ) { options.pageServer = it }
 
-        StunOption(keep)
+        Option("Address lookup (STUN)", "Asked only for your internet address, for the Internet invite.") {}
+        ServerRow(
+            value = keep.stun, enabled = true, defaultTitle = "Google's, then Cloudflare's",
+            defaultAddress = "stun.l.google.com:19302, stun.cloudflare.com:3478", ownHint = "host:port, or “off”",
+            offHere = true, offTitle = "Never asked",
+            offText = "Your internet address is not looked up. Enter it yourself, or rely on the meeting point.",
+            problem = "That is no server address. Write it as host:port, such as stun.example.org:3478.",
+            valid = { isOff(it) || Native.checkStun(it) },
+        ) { keep.stun = if (isOff(it)) "off" else it }
         if (inGame) MoreNote("Network settings count from the next join, and from the next time you share.")
     }
 }
 
+/** A server's default address as the settings show it (without https://). */
+private fun serverDefault(kind: Int) = SettingsNative.serverUrl(kind, "")?.removePrefix("https://").orEmpty()
+
 /**
- * Which server a service uses: the default one (its address shown), or one's own, typed in when
- * wanted; under the row that names the service, as the desktop's.
+ * Which server a service uses, as the desktop's: the default one (its address shown), or one's own,
+ * typed in when wanted ("Use my own…", and "Default" back); "off" where the service has no switch.
  */
 @Composable
 private fun ServerRow(
-    kind: Int,
     value: String,
     enabled: Boolean,
     defaultTitle: String,
-    hint: String,
+    defaultAddress: String,
+    ownHint: String,
     problem: String,
+    valid: (String) -> Boolean,
     ownTitle: String = "Your own server",
+    offHere: Boolean = false,
+    offTitle: String = "",
+    offText: String = "",
     onCommit: (String) -> Unit,
 ) {
     var saved by remember(value) { mutableStateOf(value) }
     var text by remember(value) { mutableStateOf(value) }
     var editing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
-    val own = saved.isNotEmpty()
+    val off = isOff(saved)
+    val own = saved.isNotEmpty() && (!off || offHere)
     val open = editing || own
-    val defaultAddress = remember(kind) { SettingsNative.serverUrl(kind, "")?.removePrefix("https://").orEmpty() }
     fun use() {
         val t = text.trim()
         when {
             t.isEmpty() -> { saved = ""; editing = false; error = ""; onCommit("") }
-            isOff(t) || SettingsNative.serverUrl(kind, t) == null -> error = problem
+            (isOff(t) && !offHere) || !valid(t) -> error = problem
             else -> { saved = t; editing = false; error = ""; onCommit(t) }
         }
     }
     Column(Modifier.fillMaxWidth().padding(start = 14.dp, bottom = 8.dp).alpha(if (enabled) 1f else 0.5f)) {
-        Text(if (own && !editing) ownTitle else defaultTitle, style = MaterialTheme.typography.titleSmall)
+        Text(if (off && offHere && !editing) offTitle else if (own && !editing) ownTitle else defaultTitle, style = MaterialTheme.typography.titleSmall)
+        val line = if (off && offHere && !editing) offText else if (open) error else defaultAddress
+        if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodySmall, color = if (open && error.isNotEmpty()) Ct.bad else Color.Unspecified,
+            modifier = Modifier.padding(top = 2.dp))
         if (!open) {
-            Text(defaultAddress, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp))
             ButtonRow(Modifier.padding(top = 8.dp)) {
                 CtButton("Use my own…", primary = false, enabled = enabled, onClick = { editing = true; text = ""; error = "" }, padding = small)
             }
         } else {
-            Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it; error = "" },
-                    enabled = enabled,
-                    singleLine = true,
-                    placeholder = { Text(hint, color = Ct.textDim) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { use() }),
-                    colors = fieldColors(),
-                    textStyle = TextStyle(fontFamily = Jakarta, fontSize = 15.sp, color = Ct.text),
-                    modifier = Modifier.weight(1f),
-                )
-            }
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it; error = "" },
+                enabled = enabled,
+                singleLine = true,
+                placeholder = { Text(ownHint, color = Ct.textDim) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { use() }),
+                colors = fieldColors(),
+                textStyle = TextStyle(fontFamily = Jakarta, fontSize = 15.sp, color = Ct.text),
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+            )
             ButtonRow(Modifier.padding(top = 8.dp)) {
                 CtButton("Use", enabled = enabled && text.trim() != saved, onClick = { use() }, padding = small)
                 CtButton("Default", primary = false, enabled = enabled, onClick = { text = ""; use() }, padding = small)
             }
-            if (error.isNotEmpty()) Text(error, color = Ct.bad, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
         }
-    }
-}
-
-/** The address lookup (STUN): Google's, then Cloudflare's; never; or one's own. */
-@Composable
-private fun StunOption(keep: Keep) {
-    var stun by remember { mutableStateOf(keep.stun) }
-    var own by remember { mutableStateOf(keep.stun.takeIf { it != "off" }.orEmpty()) }
-    var ownOpen by remember { mutableStateOf(keep.stun.isNotEmpty() && keep.stun != "off") }
-    var ownError by remember { mutableStateOf("") }
-    Option(
-        "Address lookup (STUN)",
-        when {
-            stun == "off" -> "Never asked: your internet address is not looked up. Friends find you through the meeting point, or the address in the invite."
-            stun.isNotEmpty() -> "Your own server: $stun"
-            else -> "Asked only for your internet address, so the meeting point can connect you. Google's, then Cloudflare's."
-        },
-    ) {
-        ButtonRow(spacing = 6.dp) {
-            CtButton("Default", primary = stun.isEmpty() && !ownOpen, onClick = { stun = ""; keep.stun = ""; ownOpen = false; ownError = "" }, padding = small)
-            CtButton("Never", primary = stun == "off", onClick = { stun = "off"; keep.stun = "off"; ownOpen = false; ownError = "" }, padding = small)
-            CtButton("Use my own…", primary = ownOpen, onClick = { ownOpen = true }, padding = small)
-        }
-    }
-    if (ownOpen) {
-        fun save() {
-            val t = own.trim()
-            if (Native.checkStun(t)) { stun = t; keep.stun = t; ownError = "" }
-            else ownError = "That is no server address. Write it as host:port, such as stun.example.org:3478."
-        }
-        Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = own,
-                onValueChange = { own = it; ownError = "" },
-                singleLine = true,
-                placeholder = { Text("host:port", color = Ct.textDim) },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { save() }),
-                colors = fieldColors(),
-                textStyle = TextStyle(fontFamily = Jakarta, fontSize = 15.sp, color = Ct.text),
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(8.dp))
-            CtButton("Use", onClick = { save() }, padding = PaddingValues(horizontal = 16.dp, vertical = 10.dp))
-        }
-        if (ownError.isNotEmpty()) Text(ownError, color = Ct.bad, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
     }
 }
 
@@ -284,10 +274,9 @@ private fun GeneralGroup() {
     val context = LocalContext.current
     val options = remember { Options(context) }
     Group("General") {
-        Option(
-            "Streamer mode",
-            "Hides addresses, invites and room codes while your screen is on a stream, or shared with friends as This device.",
-        ) { CtSwitch(Streamer.on) { options.streamerMode = it } }
+        Option("Streamer mode", "Hides addresses, invites and console IDs while your screen is on a stream.") {
+            CtSwitch(Streamer.on) { options.streamerMode = it }
+        }
     }
 }
 
@@ -305,8 +294,9 @@ private fun WeakConnectionGroup() {
 }
 
 /**
- * The voice chat's microphone: Android's own noise suppressor and echo canceller, each on or off
- * (Android sets how strongly; there are no levels to choose, as the desktop's Speex has).
+ * Cleaner voice, as the desktop's: Remove noise and echo, then Noise and Echo. Android cleans the
+ * voice chat's microphone with its own noise suppressor and echo canceller, each on or off: it has
+ * no levels in dB to choose, as the desktop's Speex has.
  */
 @Composable
 private fun CleanerVoiceGroup() {
@@ -315,62 +305,85 @@ private fun CleanerVoiceGroup() {
     val noiseThere = remember { android.media.audiofx.NoiseSuppressor.isAvailable() }
     val echoThere = remember { android.media.audiofx.AcousticEchoCanceler.isAvailable() }
     Group("Cleaner voice") {
+        var clean by remember { mutableStateOf(options.voiceClean) }
         var noise by remember { mutableStateOf(options.voiceNoise) }
         var echo by remember { mutableStateOf(options.voiceEcho) }
-        Option(
-            "Remove noise",
-            if (noiseThere) "Android's noise suppression for your microphone in the voice chat. Android sets how strongly: it has no levels to choose."
-            else "This device has no noise suppression of its own: Android's voice mode for calls cleans your voice as far as it can.",
-        ) { CtSwitch(noise && noiseThere, enabled = noiseThere) { noise = it; options.voiceNoise = it } }
-        Option(
-            "Remove echo",
-            if (echoThere) "So friends do not hear themselves from your speaker. Best left on without headphones."
-            else "This device has no echo cancelling of its own: with headphones nobody hears an echo.",
-        ) { CtSwitch(echo && echoThere, enabled = echoThere) { echo = it; options.voiceEcho = it } }
-        MoreNote("From the next time you switch your microphone on. With both off your voice goes as the microphone hears it.")
+        Option("Remove noise and echo", "Noise suppression and echo cancellation for your microphone in the voice chat.") {
+            CtSwitch(clean) { clean = it; options.voiceClean = it }
+        }
+        Column(Modifier.padding(start = 14.dp).alpha(if (clean) 1f else 0.5f)) {
+            Option("Noise", if (noiseThere) "Android sets how strongly." else "This device has no noise suppression of its own.") {
+                CtSwitch(noise && noiseThere, enabled = clean && noiseThere) { noise = it; options.voiceNoise = it }
+            }
+            Option("Echo", if (echoThere) "Android sets how strongly." else "This device has no echo cancellation of its own.") {
+                CtSwitch(echo && echoThere, enabled = clean && echoThere) { echo = it; options.voiceEcho = it }
+            }
+        }
     }
 }
 
-/** What friends get of this device's screen when you share it (This device), as the desktop's Picture and Quality. */
+/**
+ * This device, as the desktop's This computer on its Host page: the picture's size in the screen's
+ * own shape, the frame rate, and the bit rate (Auto by the picture, or Fixed).
+ */
 @Composable
 private fun ThisDeviceGroup(sharing: Boolean) {
     val context = LocalContext.current
     val options = remember { Options(context) }
+    val keep = remember { Keep(context) }
     Group("This device") {
         var height by remember { mutableIntStateOf(options.deviceHeight) }
         var fps by remember { mutableIntStateOf(options.deviceFps) }
-        var mbps by remember { mutableIntStateOf(options.deviceMbps) }
-        Option("Picture size", "What friends get of this device's screen, in its own shape. A bigger picture needs a faster upload.") {
+        var kbps by remember { mutableIntStateOf(options.deviceKbps) }
+        val picture = remember(height, fps, kbps) { net.gamernova.controltogether.DevicePicture.of(context, height, fps, kbps) }
+        Option("Picture", "${picture.width} × ${picture.height} in the screen's own shape, at ${picture.fps} frames a second.") {
             ButtonRow(spacing = 6.dp) {
-                listOf(540 to "540p", 720 to "720p", 1080 to "1080p").forEach { (h, label) ->
+                listOf(720 to "720p", 1080 to "1080p", 1440 to "1440p", 2160 to "4K").forEach { (h, label) ->
                     CtButton(label, primary = height == h, onClick = { height = h; options.deviceHeight = h }, padding = small)
                 }
             }
         }
-        Option("Frame rate", "Pictures per second. 60 is smoother; 30 needs half the upload and less battery.") {
+        Option("Frame rate", "Pictures per second") {
             ButtonRow(spacing = 6.dp) {
                 listOf(30 to "30 fps", 60 to "60 fps").forEach { (f, label) ->
                     CtButton(label, primary = fps == f, onClick = { fps = f; options.deviceFps = f }, padding = small)
                 }
             }
         }
-        ValueSlider("Bit rate", "Stays at what you choose: more is sharper, and each friend gets a copy of it.", mbps, 1, 30, 1, "$mbps Mbit/s") {
-            mbps = it
-            options.deviceMbps = it
+        val relay = keep.relayMode != 0
+        Option(
+            "Bit rate",
+            when {
+                relay && picture.auto -> "About ${picture.mbps} Mbit/s. This device sends it once, and the relay sends each friend a copy. Less plays better for friends on a phone or a slow connection."
+                relay -> "At most ${picture.mbps} Mbit/s. This device sends it once, and the relay sends each friend a copy."
+                picture.auto -> "About ${picture.mbps} Mbit/s of your upload for each friend: each gets a copy of their own. Less plays better for friends on a phone or a slow connection."
+                else -> "At most ${picture.mbps} Mbit/s of your upload for each friend: each gets a copy of their own."
+            },
+        ) {
+            ButtonRow(spacing = 6.dp) {
+                CtButton("Auto", primary = kbps <= 0, onClick = { kbps = 0; options.deviceKbps = 0 }, padding = small)
+                // Fixed starts where Auto is for this picture
+                CtButton("Fixed", primary = kbps > 0, onClick = { if (kbps <= 0) { kbps = maxOf(1, picture.mbps) * 1000; options.deviceKbps = kbps } }, padding = small)
+            }
+        }
+        if (kbps > 0) ValueSlider("", "", kbps / 1000, 1, 100, 1, "${kbps / 1000} Mbit/s") {
+            kbps = it * 1000
+            options.deviceKbps = kbps
         }
         if (sharing) MoreNote("Counts from the next time you share this device.")
     }
 }
 
 /** A value on a slider, its number beside the title; a TV remote's left and right move it a step. */
+
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun ValueSlider(title: String, text: String, value: Int, min: Int, max: Int, step: Int, valueText: String, onChange: (Int) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                Text(title, style = MaterialTheme.typography.titleSmall)
-                Text(text, style = MaterialTheme.typography.bodySmall)
+                if (title.isNotEmpty()) Text(title, style = MaterialTheme.typography.titleSmall)
+                if (text.isNotEmpty()) Text(text, style = MaterialTheme.typography.bodySmall)
             }
             Text(valueText, style = MaterialTheme.typography.labelLarge, color = Ct.headingSoft)
         }
@@ -441,7 +454,7 @@ private fun SetsGroup() {
 
     Group("Setting sets") {
         Text(
-            "Complete sets of settings, each with its own consoles and PSN sign-in: for example one for each person who uses this device.",
+            "Complete sets of settings, each with its own consoles and PSN login: for example one for each person who uses this device.",
             style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 8.dp),
         )
         names.forEach { n ->
@@ -473,7 +486,7 @@ private fun SetsGroup() {
                             Text(shown(n), style = MaterialTheme.typography.titleSmall)
                             Text(
                                 (if (s.consoles == 0) "No consoles" else if (s.consoles == 1) "1 console" else "${s.consoles} consoles") + " · " +
-                                    (if (s.psn) "PSN signed in" else "PSN not signed in") + (if (s.streamer) " · streamer mode on" else ""),
+                                    (if (s.psn) "PSN logged in" else "PSN not logged in") + (if (s.streamer) " · streamer mode on" else ""),
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
@@ -481,11 +494,11 @@ private fun SetsGroup() {
                     }
                     ButtonRow(Modifier.padding(top = 8.dp)) {
                         if (!inUse) CtButton("Switch to it", onClick = {
-                            asking = Ask("Switch to “${shown(n)}”?", "The app starts again with its settings, consoles and PSN sign-in.", "Switch") { sets.switchTo(n); sets.restartApp() }
+                            asking = Ask("Switch to “${shown(n)}”?", "The app starts again with its settings, consoles and PSN login.", "Switch") { sets.switchTo(n); sets.restartApp() }
                         }, padding = small)
                         if (n.isNotEmpty()) CtButton("Rename", primary = false, onClick = { renaming = n; renameText = n; problem = "" }, padding = small)
                         if (!inUse) CtButton("Delete", primary = false, onClick = {
-                            asking = Ask("Delete the set “${shown(n)}”?", "Its settings, consoles and PSN sign-in go with it.", "Delete", danger = true) {
+                            asking = Ask("Delete the set “${shown(n)}”?", "Its settings, consoles and PSN login go with it.", "Delete", danger = true) {
                                 sets.delete(n)
                                 names = sets.names()
                             }
@@ -573,7 +586,7 @@ fun LogsGroup() {
         Option("The log", "What the app did, this time and the time before, with what Android says about it. To read, send or save.") {
             CtButton("See the log", primary = false, onClick = { showing = true }, padding = small)
         }
-        Option("Report a problem", "On GitHub, opens in your browser. The log above helps to find it: send it along.") {
+        Option("Report a problem", "On GitHub, opens in your browser. A log from above helps to find it.") {
             CtButton("GitHub", primary = false, onClick = { runCatching { uri.openUri("https://github.com/Crypto90/ControlTogether/issues") } }, padding = small)
         }
     }
@@ -635,10 +648,30 @@ fun HelpRows() {
     val uri = LocalUriHandler.current
     Column(Modifier.fillMaxWidth().padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Option("Support the project", "A coffee on Ko-fi, opens in your browser.") {
-            CtButton("Ko-fi", primary = false, onClick = { runCatching { uri.openUri("https://ko-fi.com/crypto90") } }, padding = small)
+            KofiButton { runCatching { uri.openUri("https://ko-fi.com/crypto90") } }
         }
         Option("Community", "Questions, news and people to play with, on Reddit. Opens in your browser.") {
             CtButton("Reddit", primary = false, onClick = { runCatching { uri.openUri("https://www.reddit.com/r/ControlTogether/") } }, padding = small)
         }
+    }
+}
+
+/** Ko-fi's button as the desktop's: a heart and the name, in Ko-fi's coral; the remote's focus shows as the app's. */
+@Composable
+private fun KofiButton(onClick: () -> Unit) {
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val shape = RoundedCornerShape(999.dp)
+    val coral = Color(0xFFFF5E5B)
+    Row(
+        Modifier.clip(shape).background(coral.copy(alpha = 0.1f))
+            .border(if (focused) 2.dp else 1.dp, if (focused) Ct.focus else coral.copy(alpha = 0.6f), shape)
+            .clickable(interactionSource = interaction, indication = null, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("♥", color = Color(0xFFFFB3B1), style = MaterialTheme.typography.labelLarge)
+        Spacer(Modifier.width(6.dp))
+        Text("Ko-fi", color = Color(0xFFFFB3B1), style = MaterialTheme.typography.labelLarge)
     }
 }

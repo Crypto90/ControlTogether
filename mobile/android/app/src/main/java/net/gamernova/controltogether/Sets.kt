@@ -197,7 +197,7 @@ class Sets(private val context: Context) {
             "name", "vol_game", "vol_voice", "vol_music", "meet", "stun", "rumble_level", "stats_level", "stats_items", "look_kind",
             "look_colour", "look_colour_ds4", "look_colour_xb", "look_shape", "supporter_key", "meet_server", "rooms_server",
             "rooms_server_kept", "page_server", "streamer_mode", "notify_words", "weak_wifi", "controller_only", "log_sanitize",
-            "log_verbose", "device_height", "device_fps", "device_mbps", "host_web",
+            "log_verbose", "device_height", "device_fps", "device_kbps", "host_web", "voice_clean",
         )
     }
 }

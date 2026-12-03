@@ -189,7 +189,8 @@ final class HostShare: ObservableObject {
 
     /// Every second: a picture of the game as often as the list of public rooms takes one.
     private func roomPicture() {
-        guard previewMs > 0, Date() >= nextPicture, let take = snapshot else { return }
+        // No picture of the screen for the list while streamer mode is on, as the desktop's
+        guard previewMs > 0, !Streamer.shared.on, Date() >= nextPicture, let take = snapshot else { return }
         nextPicture = Date().addingTimeInterval(Double(max(previewMs, 15000)) / 1000)
         take { [weak self] image in
             guard let image, let jpeg = RoomPictures.jpeg(image, width: 640, height: 360, most: 48 * 1024) else { return }

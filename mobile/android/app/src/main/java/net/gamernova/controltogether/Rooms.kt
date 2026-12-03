@@ -32,6 +32,8 @@ data class PublicRoom(
     val faces: List<String> = emptyList(),
     /** Who streams it on Twitch: channel names. */
     val twitch: List<String> = emptyList(),
+    /** The room's co-play protocol: one of another version of the app cannot be joined. */
+    val compatible: Boolean = true,
 ) {
     val full: Boolean get() = max > 0 && players >= max
 }
@@ -59,6 +61,7 @@ object Rooms {
         private set
 
     private val roomId = Regex("^[0-9a-f]{16}$")
+    private val protocol by lazy { SettingsNative.protocolVersion() }
     private val twitchLogin = Regex("^[a-z0-9_]{3,25}$")
 
     /** An address of the list with what is asked of it. */
@@ -119,6 +122,7 @@ object Rooms {
         return room.copy(
             web = r.optBoolean("web"), since = r.optLong("since"), cover = cover, picture = picture,
             initials = initials, faces = faces, twitch = twitch,
+            compatible = r.optInt("proto") == protocol,
             title = room.title.take(60), game = room.game.take(80), host = room.host.take(32), lang = room.lang.take(2),
             policy = room.policy.takeIf { it == "watch" || it == "open" } ?: "ask",
             control = room.control.takeIf { it == "turns" || it == "host" || it == "each" } ?: "all",

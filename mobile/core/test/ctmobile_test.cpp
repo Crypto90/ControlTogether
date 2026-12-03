@@ -669,6 +669,7 @@ int main()
 		CHECK(ct_server_url(CT_SERVER_PAGE, "", url, sizeof(url)) == 1 && std::string(url).rfind("https://", 0) == 0);
 		CHECK(ct_server_url(CT_SERVER_PAGE, "example.org/play/", url, sizeof(url)) == 1 && std::string(url) == "https://example.org/play/");
 		CHECK(ct_server_url(CT_SERVER_PAGE, "example.org/#x", url, sizeof(url)) == 0);
+		CHECK(ct_protocol_version() > 0);
 		CHECK(ct_jam_check("https://open.spotify.com/socialsession/abc") == 1);
 		CHECK(ct_jam_check(" https://spotify.link/abc ") == 1);
 		CHECK(ct_jam_check("https://open.spotify.com/") == 0);

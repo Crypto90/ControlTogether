@@ -112,7 +112,7 @@ struct PublicRoomsSection: View {
             }
             if !off && !rooms.isEmpty { filters }
             if off {
-                Text("Public rooms are switched off in Settings › Network & invites.").font(Ct.font(14)).foregroundColor(Ct.textSoft)
+                Text("Public rooms are switched off in the settings (Network & invites).").font(Ct.font(14)).foregroundColor(Ct.textSoft)
             } else if all == nil && loading {
                 ProgressView().tint(Ct.focus).frame(maxWidth: .infinity).padding(24)
             } else if !error.isEmpty {
@@ -283,7 +283,8 @@ private struct RoomCard: View {
                 Spacer(minLength: 0)
             }
             Flow(spacing: 8) {
-                Button(room.full ? "Full" : "Join", action: join).buttonStyle(CtButtonStyle()).disabled(room.full)
+                Button(room.full ? "Full" : "Join", action: join).buttonStyle(CtButtonStyle(primary: room.compatible && !room.full))
+                    .disabled(room.full || !room.compatible)
                 // Only channel names come from the list; the addresses are made here
                 ForEach(Array(room.twitch.prefix(3)), id: \.self) { login in
                     if let url = URL(string: "https://www.twitch.tv/\(login)") {
@@ -292,6 +293,9 @@ private struct RoomCard: View {
                 }
             }
             .padding(.top, 10)
+            if !room.compatible {
+                Text("Needs another version of the app").font(Ct.font(12)).foregroundColor(Ct.textDim).padding(.top, 6)
+            }
         }
     }
 }
@@ -299,6 +303,18 @@ private struct RoomCard: View {
 /// Recent sessions, as the desktop's: whether each host shares now, Join, Remove from this list.
 struct RecentSessionsSection: View {
     @EnvironmentObject var model: AppModel
+
+    /// When a session was joined, in the desktop's words.
+    static func joinedText(_ date: Date) -> String {
+        let minutes = Int(Date().timeIntervalSince(date) / 60)
+        if minutes < 1 { return "Joined just now" }
+        if minutes < 60 { return "Joined \(minutes) min ago" }
+        if minutes < 24 * 60 { return "Joined \(minutes / 60) h ago" }
+        let days = minutes / (24 * 60)
+        if days == 1 { return "Joined yesterday" }
+        if days < 30 { return "Joined \(days) days ago" }
+        return "Joined on " + DateFormatter.localizedString(from: date, dateStyle: .short, timeStyle: .none)
+    }
     /// By invite: 1 checking, 2 open now, 3 not open right now.
     @State private var status: [String: Int] = [:]
 
@@ -310,22 +326,19 @@ struct RecentSessionsSection: View {
             ForEach(model.recent) { r in
                 CtCard {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(r.host.isEmpty ? "A friend's session" : "\(r.host)'s session").font(Ct.font(14, .semibold)).foregroundColor(Ct.text)
-                        HStack(spacing: 4) {
-                            Text("Joined").font(Ct.font(12)).foregroundColor(Ct.textDim)
-                            Text(r.time, style: .relative).font(Ct.font(12)).foregroundColor(Ct.textDim)
-                            Text("ago").font(Ct.font(12)).foregroundColor(Ct.textDim)
-                        }
+                        Text(r.host.isEmpty ? "A friend's session" : r.host).font(Ct.font(14, .semibold)).foregroundColor(Ct.text)
+                        Text(Self.joinedText(r.time)).font(Ct.font(12)).foregroundColor(Ct.textDim)
                         switch status[r.invite] {
                         case 2: Pill(text: "Open now", color: Ct.good).padding(.top, 6)
-                        case 1: Pill(text: "Checking…", color: Ct.textDim).padding(.top, 6)
+                        case 1: Pill(text: "Checking…", color: Ct.wait).padding(.top, 6)
                         case 3: Pill(text: "Not open right now", color: Ct.textDim).padding(.top, 6)
                         default: EmptyView()
                         }
                     }
                     Flow(spacing: 8) {
-                        Button("Join") { model.join(r.invite) }.buttonStyle(CtButtonStyle())
-                        Button("Remove from this list") { model.recent = Recent.forget(r.invite) }.buttonStyle(CtButtonStyle(primary: false))
+                        Button("Join") { model.join(r.invite) }.buttonStyle(CtButtonStyle(primary: status[r.invite] != 3))
+                        Button { model.recent = Recent.forget(r.invite) } label: { Image(systemName: "xmark") }
+                            .buttonStyle(CtButtonStyle(primary: false)).accessibilityLabel("Remove from this list")
                     }
                     .padding(.top, 10)
                 }

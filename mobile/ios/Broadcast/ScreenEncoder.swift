@@ -69,6 +69,17 @@ final class ScreenEncoder {
         }
     }
 
+    /// The size sent for a screen of `screen` pixels: landscape, `high` pixels high in the screen's own shape
+    /// (as the app's Settings › This device chose it), both multiples of 16, never more than the screen.
+    static func size(screen: CGSize, high: Int) -> (Int, Int) {
+        let long = max(screen.width, screen.height)
+        let short = min(screen.width, screen.height)
+        guard long > 0, short > 0 else { return (1280, 720) }
+        let h = max(368, min(high, Int(short)) / 16 * 16)
+        let w = Int((Double(h) * Double(long / short) / 16).rounded()) * 16
+        return (w, h)
+    }
+
     /// The size sent for a screen of `screen` pixels: landscape, `wide` pixels wide, both multiples of 16.
     static func size(screen: CGSize, wide: Int = 1280) -> (Int, Int) {
         let long = max(screen.width, screen.height)

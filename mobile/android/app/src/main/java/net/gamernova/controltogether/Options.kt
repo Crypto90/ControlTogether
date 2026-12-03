@@ -58,7 +58,10 @@ class Options(context: Context) {
     var weakWifi: Int
         get() = prefs.getInt("weak_wifi", 3)
         set(v) = prefs.edit().putInt("weak_wifi", v.coerceIn(0, 100)).apply()
-    /** The voice chat's microphone: Android's noise suppressor and echo canceller (both on at first). */
+    /** Cleaner voice: Remove noise and echo, then Noise and Echo (Android's suppressor and canceller), all on at first. */
+    var voiceClean: Boolean
+        get() = prefs.getBoolean("voice_clean", true)
+        set(v) = prefs.edit().putBoolean("voice_clean", v).apply()
     var voiceNoise: Boolean
         get() = prefs.getBoolean("voice_noise", true)
         set(v) = prefs.edit().putBoolean("voice_noise", v).apply()
@@ -80,17 +83,17 @@ class Options(context: Context) {
 
     // ---- This device: what friends get of this device's screen
 
-    /** The picture's height: 540, 720 or 1080 (the screen's own shape, never more than it has). */
+    /** The picture's height, as the desktop's This computer: 720, 1080, 1440 or 2160 (the screen's own shape, never more than it has). */
     var deviceHeight: Int
-        get() = prefs.getInt("device_height", 720)
+        get() = prefs.getInt("device_height", 1080)
         set(v) = prefs.edit().putInt("device_height", v).apply()
     var deviceFps: Int
-        get() = prefs.getInt("device_fps", 30)
+        get() = prefs.getInt("device_fps", 60)
         set(v) = prefs.edit().putInt("device_fps", v).apply()
-    /** Mbit/s, 1..30. */
-    var deviceMbps: Int
-        get() = prefs.getInt("device_mbps", 6)
-        set(v) = prefs.edit().putInt("device_mbps", v.coerceIn(1, 30)).apply()
+    /** kbit/s for each friend: 0 Auto (by the picture), else Fixed, 1 to 100 Mbit/s. */
+    var deviceKbps: Int
+        get() = prefs.getInt("device_kbps", 0)
+        set(v) = prefs.edit().putInt("device_kbps", v.coerceIn(0, 100_000)).apply()
 
     companion object {
         /** At the app's start: what the screens and the microphone read without a context. */
@@ -105,8 +108,8 @@ class Options(context: Context) {
 
 /** The voice chat's microphone (MicIn): Android's noise suppressor and echo canceller, as Settings › Cleaner voice says. */
 object VoiceClean {
-    fun noise(context: Context?) = context == null || Options(context).voiceNoise
-    fun echo(context: Context?) = context == null || Options(context).voiceEcho
+    fun noise(context: Context?) = context == null || Options(context).let { it.voiceClean && it.voiceNoise }
+    fun echo(context: Context?) = context == null || Options(context).let { it.voiceClean && it.voiceEcho }
     /** The app's context, for MicIn, which has none of its own. */
     @Volatile var app: Context? = null
 }
@@ -124,4 +127,30 @@ object Streamer {
 
     /** A room code (twelve digits) in streamer mode. */
     fun hideCode(code: String): String = if (on && code.isNotEmpty()) "•••• •••• ••••" else code
+}
+
+/**
+ * What This device sends, as the desktop's This computer (gui/src/pcsource.cpp): the height chosen,
+ * in the screen's own shape and never more than it has, and the bit rate, Auto by the picture
+ * (PcSource::BitrateFor: 15 Mbit/s for 1080p at 60, 4 to 40) or Fixed.
+ */
+data class DevicePicture(val width: Int, val height: Int, val fps: Int, val kbps: Int, val auto: Boolean) {
+    val mbps: Int get() = Math.round(kbps / 1000.0).toInt()
+
+    companion object {
+        fun of(context: Context, height: Int, fps: Int, kbps: Int): DevicePicture {
+            val dm = context.resources.displayMetrics
+            val long = maxOf(dm.widthPixels, dm.heightPixels).coerceAtLeast(1)
+            val short = minOf(dm.widthPixels, dm.heightPixels).coerceAtLeast(1)
+            val h = (minOf(height, short) / 16 * 16).coerceAtLeast(368)
+            val w = (Math.round(h.toDouble() * long / short / 16) * 16).toInt()
+            val f = if (fps >= 60) 60 else 30
+            return DevicePicture(w, h, f, if (kbps > 0) kbps else auto(w, h, f), kbps <= 0)
+        }
+
+        fun auto(width: Int, height: Int, fps: Int): Int {
+            val pixels = width.toDouble() * height * maxOf(10, fps)
+            return Math.round(15000.0 * Math.pow(pixels / (1920.0 * 1080.0 * 60.0), 0.8)).toInt().coerceIn(4000, 40000)
+        }
+    }
 }

@@ -48,6 +48,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -126,6 +128,20 @@ private class RoomFilters {
 private fun consoleName(kind: String) = when (kind) { "ps5" -> "PS5"; "ps4" -> "PS4"; "pc" -> "PC"; "xbox" -> "Xbox"; else -> "" }
 private fun languageName(code: String) = RoomLanguages.firstOrNull { it.first == code }?.second ?: code.uppercase()
 
+/** When a session was joined, in the desktop's words. */
+private fun joinedText(ms: Long): String {
+    if (ms <= 0) return "Joined before"
+    val minutes = (System.currentTimeMillis() - ms) / 60000
+    return when {
+        minutes < 1 -> "Joined just now"
+        minutes < 60 -> "Joined $minutes min ago"
+        minutes < 24 * 60 -> "Joined ${minutes / 60} h ago"
+        minutes / (24 * 60) == 1L -> "Joined yesterday"
+        minutes / (24 * 60) < 30 -> "Joined ${minutes / (24 * 60)} days ago"
+        else -> "Joined on " + java.text.DateFormat.getDateInstance(java.text.DateFormat.SHORT).format(java.util.Date(ms))
+    }
+}
+
 private fun openFor(since: Long, nowMs: Long): String {
     if (since <= 0) return ""
     val minutes = ((nowMs / 1000 - since) / 60).coerceAtLeast(0)
@@ -202,7 +218,7 @@ fun PublicRoomsSection(tv: Boolean, onJoin: (PublicRoom) -> Unit) {
         }
         if (!off && rooms.isNotEmpty()) Filters(filters, tv)
         when {
-            off -> Text("Public rooms are switched off in Settings › Network & invites.", style = MaterialTheme.typography.bodyMedium)
+            off -> Text("Public rooms are switched off in the settings (Network & invites).", style = MaterialTheme.typography.bodyMedium)
             all == null && loading -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Ct.focus) }
             error.isNotEmpty() -> Text(error, style = MaterialTheme.typography.bodyMedium)
             rooms.isEmpty() -> Text("No public rooms right now. Host one yourself: choose Public when you share.", style = MaterialTheme.typography.bodyMedium)
@@ -319,13 +335,16 @@ private fun RoomCard(r: PublicRoom, now: Long, onJoin: () -> Unit) {
             }
         }
         ButtonRow(Modifier.padding(top = 10.dp)) {
-            CtButton(if (r.full) "Full" else "Join", enabled = !r.full, onClick = onJoin, padding = PaddingValues(horizontal = 18.dp, vertical = 9.dp))
+            val joinable = r.compatible && !r.full
+            CtButton(if (r.full) "Full" else "Join", primary = joinable, enabled = joinable, onClick = onJoin, padding = PaddingValues(horizontal = 18.dp, vertical = 9.dp))
             // Only channel names come from the list; the addresses are made here
             r.twitch.take(3).forEach { login ->
                 CtButton(if (r.twitch.size > 1) "Watch $login" else "Watch on Twitch", primary = false,
                     onClick = { runCatching { uri.openUri("https://www.twitch.tv/$login") } }, padding = small)
             }
         }
+        if (!r.compatible) Text("Needs another version of the app", style = MaterialTheme.typography.bodySmall, color = Ct.textDim,
+            modifier = Modifier.padding(top = 6.dp))
     }
 }
 
@@ -362,20 +381,20 @@ fun RecentSessions(recent: List<Recent>, meet: Boolean, onJoin: (String) -> Unit
             CtCard(Modifier.padding(bottom = 10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(if (r.host.isBlank()) "A friend's session" else "${r.host}'s session", style = MaterialTheme.typography.titleSmall)
-                        Text("Joined " + android.text.format.DateUtils.getRelativeTimeSpanString(r.time).toString().replaceFirstChar { it.lowercase() },
-                            style = MaterialTheme.typography.bodySmall)
+                        Text(r.host.ifBlank { "A friend's session" }, style = MaterialTheme.typography.titleSmall)
+                        Text(joinedText(r.time), style = MaterialTheme.typography.bodySmall)
                         when (status[r.invite]) {
                             2 -> Pill("Open now", Ct.good, Modifier.padding(top = 6.dp))
-                            1 -> Pill("Checking…", Ct.textDim, Modifier.padding(top = 6.dp))
+                            1 -> Pill("Checking…", Ct.wait, Modifier.padding(top = 6.dp))
                             3 -> Pill("Not open right now", Ct.textDim, Modifier.padding(top = 6.dp))
                             else -> {}
                         }
                     }
                 }
                 ButtonRow(Modifier.padding(top = 10.dp)) {
-                    CtButton("Join", onClick = { onJoin(r.invite) }, padding = PaddingValues(horizontal = 18.dp, vertical = 9.dp))
-                    CtButton("Remove from this list", primary = false, onClick = { onForget(r.invite) }, padding = small)
+                    CtButton("Join", primary = status[r.invite] != 3, onClick = { onJoin(r.invite) }, padding = PaddingValues(horizontal = 18.dp, vertical = 9.dp))
+                    CtButton("✕", primary = false, onClick = { onForget(r.invite) }, padding = small,
+                        modifier = Modifier.semantics { contentDescription = "Remove from this list" })
                 }
             }
         }

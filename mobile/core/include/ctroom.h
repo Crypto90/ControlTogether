@@ -239,6 +239,8 @@ int ct_recent_look(const char *invite, const ct_callbacks *callbacks);
  * screen): no picture, sound, voices, music or webcams come; the controller plays as ever.
  */
 void ct_session_set_controller_only(ct_session *session, int on);
+/* The co-play protocol's version: a public room's "proto" in the list has to be the same to be joined. */
+int ct_protocol_version(void);
 /* Whether `link` is a Spotify Jam's link that a room carries (https://open.spotify.com/… or https://spotify.link/…). */
 int ct_jam_check(const char *link);
 /* Hosting, after ct_host_start: one's Spotify Jam for the room ("" none): friends get Join the Jam. 0 when it is no Jam's link. */

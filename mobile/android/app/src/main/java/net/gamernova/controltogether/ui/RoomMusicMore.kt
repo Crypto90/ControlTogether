@@ -78,6 +78,7 @@ fun HostJam(host: HostShare) {
         ButtonRow(Modifier.padding(top = 8.dp)) {
             CtButton("Share your Spotify Jam…", primary = false, onClick = { open = true }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
         }
+        Text("Friends listen along in Spotify, from a button in the room", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
     } else {
         JamRow(jam, mine = true, onChange = { open = true }, modifier = Modifier.padding(top = 10.dp))
     }
@@ -209,7 +210,7 @@ private fun JamDialog(current: String, onSave: (String) -> Boolean, onClose: () 
             )
             OutlinedTextField(
                 value = text, onValueChange = { text = it; problem = "" }, singleLine = true,
-                placeholder = { Text("https://open.spotify.com/…", color = Ct.textDim) },
+                placeholder = { Text("https://spotify.link/…", color = Ct.textDim) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { save(text) }),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -222,9 +223,9 @@ private fun JamDialog(current: String, onSave: (String) -> Boolean, onClose: () 
             )
             if (problem.isNotEmpty()) Text(problem, color = Ct.bad, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
             ButtonRow(Modifier.padding(top = 14.dp)) {
-                CtButton("Save", onClick = { save(text) }, padding = PaddingValues(horizontal = 18.dp, vertical = 10.dp))
-                if (current.isNotEmpty()) CtButton("No Jam", primary = false, onClick = { save("") }, padding = PaddingValues(horizontal = 16.dp, vertical = 10.dp))
+                if (current.isNotEmpty()) CtButton("Remove", primary = false, onClick = { save("") }, padding = PaddingValues(horizontal = 16.dp, vertical = 10.dp))
                 CtButton("Cancel", primary = false, onClick = onClose, padding = PaddingValues(horizontal = 16.dp, vertical = 10.dp))
+                CtButton("Share", onClick = { save(text) }, padding = PaddingValues(horizontal = 18.dp, vertical = 10.dp))
             }
         }
     }

@@ -9,6 +9,7 @@
 
 #include <coplay/invite.h>
 #include <coplay/meet.h>
+#include <coplay/protocol.h>
 #include <coplay/web.h>
 
 #include <algorithm>
@@ -165,6 +166,11 @@ int ct_recent_look(const char *invite_text, const ct_callbacks *callbacks)
 		case HostLook::NotThere: return 2;
 		default: return 0;
 	}
+}
+
+int ct_protocol_version(void)
+{
+	return kProtocolVersion;
 }
 
 int ct_jam_check(const char *link)

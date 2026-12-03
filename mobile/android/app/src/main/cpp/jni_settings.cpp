@@ -117,6 +117,11 @@ JNIEXPORT void JNICALL FN(setControllerOnly)(JNIEnv *, jobject, jlong session, j
 	ct_session_set_controller_only(ctjni::SessionOf(session), on ? 1 : 0);
 }
 
+JNIEXPORT jint JNICALL FN(protocolVersion)(JNIEnv *, jobject)
+{
+	return ct_protocol_version();
+}
+
 JNIEXPORT jboolean JNICALL FN(jamCheck)(JNIEnv *env, jobject, jstring link)
 {
 	return ct_jam_check(Str(env, link).c_str()) ? JNI_TRUE : JNI_FALSE;

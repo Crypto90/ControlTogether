@@ -35,6 +35,9 @@ struct PublicRoom: Identifiable, Equatable {
     /// Who streams it on Twitch: channel names.
     var twitch: [String] = []
 
+    /// The room's co-play protocol: one of another version of the app cannot be joined.
+    var compatible = true
+
     var full: Bool { max > 0 && players >= max }
 }
 
@@ -84,6 +87,7 @@ enum Rooms {
             room.lang = String((r["lang"] as? String ?? "").prefix(2))
             room.control = ["turns", "host", "each"].contains(control) ? control : "all"
             room.web = r["web"] as? Bool ?? false
+            room.compatible = (r["proto"] as? Int ?? 0) == Int(ct_protocol_version())
             room.since = (r["since"] as? NSNumber)?.intValue ?? 0
             let cover = r["cover"] as? String ?? ""
             room.cover = cover.hasPrefix("https://image.api.playstation.com/") && cover.count < 400 ? cover : ""
