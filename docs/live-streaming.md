@@ -118,6 +118,30 @@ left out of streams, and its list of guests says which of them is live. `PSRPT_L
 an RTMPS server with, for a test server with a certificate of its own (FFmpeg cannot
 listen on RTMPS itself; put a TLS front such as stunnel before the plain listener).
 
+## In the phone, tablet and TV apps
+
+The Android and iOS apps (`mobile/`) go live the same way, from a friend's session, one's own
+console or game computer, and while hosting, with the desktop's settings, words and drawings:
+
+- **The pages:** `web/livesettings.html` holds all six settings pages (Live streaming, Twitch, Stream
+  scenes, Alerts, Twitch elements, Viewer actions); `web/live.html` is the stream's picture over the
+  game: the display as broadcast (`web/js/hud.js`), the Twitch elements, the scene and the alerts,
+  drawn by the desktop's own OBS pages (`gui/res/overlay`, copied into the apps when they are built).
+  The scenes', alerts', Twitch's and viewer actions' logic is ported to `web/js/live/`; what the
+  pages and the apps say to each other is in `web/js/live/bridge.js`.
+- **The core** (`mobile/core/include/ctlive.h`, `src/ctlive.cpp`, `src/ctlive_rtmp.cpp`): the
+  stream's sound mix on a steady clock and the sender (FLV over RTMP or RTMPS with OpenSSL, the
+  desktop's reconnects and its way of leaving pictures out). The sessions hand it their picture and
+  sound themselves. `ctlive-test` streams to an RTMP and RTMPS server of its own; CI also streams a
+  real picture and sound to FFmpeg's RTMP server and decodes the result.
+- **Android:** a private virtual display of the stream's size feeds the H.264 encoder (MediaCodec):
+  the game picture decoded a second time, the live page over it; AAC with MediaCodec; the keys in
+  the Android Keystore.
+- **iOS:** the game picture decoded a second time (VideoToolbox), the live page drawn over it at the
+  stream's frame rate, H.264 with VideoToolbox, AAC with AudioToolbox; the keys in the keychain.
+  Going live while sharing this device's own screen is not possible there (that host runs in the
+  broadcast extension).
+
 ## Not yet
 
 - Logging in to Twitch (title, category) and Twitch chat in the app.

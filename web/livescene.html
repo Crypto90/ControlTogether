@@ -1,0 +1,20 @@
+<!doctype html>
+<!--
+  A stream scene in the apps' live stream (mobile/): the desktop's own OBS page (gui/res/overlay/scene.js
+  and scene.css, copied into the app as live/obs/), fed by live.html around it through js/live/obsshim.js.
+  Not linked from the page.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; media-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Scene</title>
+<script src="js/live/obsshim.js" data-kind="scene" data-css="live/obs/scene.css" data-js="live/obs/scene.js"></script>
+</head>
+<body>
+<div id="stage" aria-live="polite"></div>
+</body>
+</html>

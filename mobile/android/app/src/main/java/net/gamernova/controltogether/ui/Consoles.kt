@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -560,6 +561,8 @@ fun ConsolePlayScreen(
                             hostOpen = true
                         })
                     }
+                    LiveMenuSection(close = { menu = false })
+                    Spacer(Modifier.size(10.dp))
                     ButtonRow {
                         CtButton("Back to the game", primary = false, onClick = { menu = false })
                         // A game computer sleeps from its own menu above, asked first

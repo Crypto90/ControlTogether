@@ -1,0 +1,36 @@
+<!doctype html>
+<!--
+  Going live, for the phone, tablet and TV apps (mobile/): the desktop app's pages Live streaming,
+  Twitch, Stream scenes, Alerts, Twitch elements and Viewer actions in one page (js/live/settingsapp.js),
+  opened from the app's Settings and the session's menu; #streaming, #twitch, #scenes, #alerts,
+  #elements or #actions opens that one. Not linked from the page.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data: https://static-cdn.jtvnw.net; font-src 'self'; media-src 'self' blob:; connect-src 'self' wss://eventsub.wss.twitch.tv; frame-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Live streaming</title>
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/game.css">
+<link rel="stylesheet" href="css/mobileapp.css">
+<link rel="stylesheet" href="css/livesettings.css">
+<script type="module" src="js/live/settingsapp.js"></script>
+</head>
+<body class="looks-app live-settings-app">
+<main class="dialog settings looks-page live-settings">
+  <div class="looks-head">
+    <div>
+      <h2 id="title">Live streaming</h2>
+      <p id="intro"></p>
+    </div>
+    <button id="done" class="primary" type="button">Done</button>
+  </div>
+  <nav id="tabs" class="live-tabs" role="tablist" aria-label="Going live"></nav>
+  <div id="body" class="set-body"></div>
+</main>
+</body>
+</html>

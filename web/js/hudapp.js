@@ -15,6 +15,7 @@
 //                                               checked (ct_skin_check): checked true
 //                   ctHud.talking([slots]), ctHud.cam(slot, jpegBase64 | ''), ctHud.chat({slot, name, text})
 //                   ctHud.chatOpen(bool), ctHud.away(bool)  the app's chat or menu is in front
+//                   ctHud.live(bool)            this player is live: NOT IN STREAM on who asked to be left out
 //                   ctHud.options(), ctHud.arrange(), ctHud.clear()
 //                   ctHud.lobby(on, note)       "Just talk" (nobody shares a game): the lobby, as the app's and
 //                                               the page's (lobby.js), while the state says talkOnly; off: the
@@ -105,6 +106,9 @@ function playerOf(p, s) {
     muted: (p.media & P.MEDIA_MUTED) !== 0,
     silenced: (p.media & P.MEDIA_SILENCED) !== 0,
     camera: (p.media & P.MEDIA_CAMERA) !== 0,
+    // Streams the session live (the red LIVE); asks to be left out of everybody else's streams
+    live: (p.media & P.MEDIA_LIVE) !== 0,
+    noStreams: (p.media & P.MEDIA_NO_STREAMS) !== 0,
     battery: p.battery,
     controller: p.controller,
     live: (p.media & P.MEDIA_LIVE) !== 0,
@@ -242,6 +246,12 @@ window.ctHud = {
   },
   away(on) {
     hud.root.classList.toggle('away', !!on);
+  },
+  /** This player is live now: who asked to be left out of streams says NOT IN STREAM. */
+  live(on) {
+    if (hud.meLive === !!on) return;
+    hud.meLive = !!on;
+    hud.settingsChanged();
   },
   options() {
     if (hud.editing) hud.setEditing(false);

@@ -379,6 +379,8 @@ struct SettingsView: View {
                     }
                 }
 
+                LiveSettingsGroups()
+
                 NetworkSection()
 
                 // Network & invites › Automation, as the desktop's (SettingsMore.swift)
